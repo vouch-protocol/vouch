@@ -1158,11 +1158,32 @@ def _signing_key(key: Any) -> Tuple[str, Callable[[bytes], Any]]:
     )
 
 
-def _first_entry(did: str, scid: str, update_key: str, version_time: str) -> Dict[str, Any]:
+def _own_mldsa_public(key: Any) -> Optional[bytes]:
+    """The ML-DSA public key that a :class:`vouch.Signer` or a
+    :class:`vouch.keys.KeyPair` holds, or None (any other key, or one with
+    no ML-DSA key)."""
+    from vouch.signer import Signer
+
+    if isinstance(key, Signer):
+        if getattr(key, "_mldsa_secret", None) is None and not key.has_saved_mldsa_key():
+            return None
+        return key.public_key_mldsa()
+    pair = getattr(key, "mldsa_keypair", None)
+    if callable(pair):
+        found = pair()
+        return None if found is None else bytes(found[0])
+    return None
+
+
+def _first_entry(
+    did: str, scid: str, update_key: str, version_time: str, mldsa_key: Optional[str] = None
+) -> Dict[str, Any]:
     """The first log entry, without its proof, for ``did`` (which may hold
     the ``{SCID}`` placeholder, with ``scid`` the placeholder too). Its
-    versionId is the SCID, which is what the first entry hash chains to."""
-    return {
+    versionId is the SCID, which is what the first entry hash chains to.
+    ``mldsa_key`` (an ML-DSA Multikey) is listed as ``#key-2`` too."""
+    methods = [did + "#key-1"]
+    entry: Dict[str, Any] = {
         "versionId": scid,
         "versionTime": version_time,
         "parameters": {
@@ -1183,9 +1204,20 @@ def _first_entry(did: str, scid: str, update_key: str, version_time: str) -> Dic
                 }
             ],
             "authentication": [did + "#key-1"],
-            "assertionMethod": [did + "#key-1"],
+            "assertionMethod": methods,
         },
     }
+    if mldsa_key is not None:
+        entry["state"]["verificationMethod"].append(
+            {
+                "id": did + "#key-2",
+                "type": "Multikey",
+                "controller": did,
+                "publicKeyMultibase": mldsa_key,
+            }
+        )
+        methods.append(did + "#key-2")
+    return entry
 
 
 def create_log(
@@ -1193,6 +1225,8 @@ def create_log(
     domain: str,
     path: Optional[Union[str, Sequence[str]]] = None,
     now: Optional[datetime] = None,
+    mldsa_public_key: Optional[bytes] = None,
+    post_quantum: bool = True,
 ) -> Tuple[str, bytes]:
     """Create a new did:webvh DID for an Ed25519 key, with its log (spec
     3.6.1, "Create (Register)").
@@ -1226,6 +1260,14 @@ def create_log(
         ``/.well-known/``.
       now: the entry's versionTime (an aware datetime, cut to whole
         seconds); the current time when None.
+      mldsa_public_key: the identity's ML-DSA public key (raw bytes, any
+        level), listed as ``#key-2`` for its assertions. Verifiers that read
+        the log then require the ML-DSA proof on what the DID signs. Left
+        out, it is the ML-DSA key of ``private_key_or_signer`` when that is a
+        :class:`vouch.Signer` or a :class:`vouch.keys.KeyPair` holding one.
+      post_quantum: list the identity's own ML-DSA key as ``#key-2`` (the
+        default). False leaves it out, for an identity that signs with its
+        Ed25519 key alone. A ``mldsa_public_key`` given is always listed.
 
     Returns:
       ``(did, log_bytes)``: the new DID and the ``did.jsonl`` contents.
@@ -1237,8 +1279,13 @@ def create_log(
     """
     from vouch.crypto import data_integrity
 
+    if post_quantum is not True and post_quantum is not False:
+        raise TypeError("post_quantum is True or False")
     location = _location(domain, path)
     update_key, sign = _signing_key(private_key_or_signer)
+    if mldsa_public_key is None and post_quantum:
+        mldsa_public_key = _own_mldsa_public(private_key_or_signer)
+    mldsa_key = None if mldsa_public_key is None else multikey.encode_mldsa_public(mldsa_public_key)
     moment = timefmt.resolve_now(now).astimezone(timezone.utc).replace(microsecond=0)
     # Four-digit years always: strftime writes year 1 as "1" on some systems.
     version_time = (
@@ -1247,9 +1294,9 @@ def create_log(
     )
 
     template = f"{PREFIX}{SCID_PLACEHOLDER}:{location}"
-    scid = _jcs_hash(_first_entry(template, SCID_PLACEHOLDER, update_key, version_time))
+    scid = _jcs_hash(_first_entry(template, SCID_PLACEHOLDER, update_key, version_time, mldsa_key))
     did = f"{PREFIX}{scid}:{location}"
-    entry = _first_entry(did, scid, update_key, version_time)
+    entry = _first_entry(did, scid, update_key, version_time, mldsa_key)
     entry["versionId"] = "1-" + _jcs_hash(entry)
     proof: Dict[str, Any] = {
         "type": PROOF_TYPE,

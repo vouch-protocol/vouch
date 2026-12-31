@@ -54,19 +54,42 @@ def vouch_command() -> List[str]:
     return _console_entry()
 
 
-def _env(home: Path) -> Dict[str, str]:
+SIDECAR_SOURCE = REPO / "go-sidecar"
+
+
+@pytest.fixture(scope="module")
+def sidecar_binary(tmp_path_factory) -> str:
+    """The sidecar built from this tree, never a published release: this
+    test checks the sidecar and the Python wizard of the same change. It
+    needs Go and the core library the Go build links (go-sidecar/lib, made
+    by go-sidecar/build-native.sh)."""
+    go = shutil.which("go")
+    if go is None:
+        pytest.skip("Go is not installed, so the sidecar of this tree cannot be built")
+    library = SIDECAR_SOURCE / "lib" / "libvouch_core_uniffi.a"
+    if not library.is_file():
+        pytest.skip("go-sidecar/lib has no core library: run go-sidecar/build-native.sh")
+    out = tmp_path_factory.mktemp("sidecar") / "vouch-sidecar"
+    env = dict(os.environ, CGO_ENABLED="1")
+    built = subprocess.run(
+        [go, "build", "-o", str(out), "./cmd/vouch-sidecar"],
+        cwd=SIDECAR_SOURCE,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=600,
+    )
+    assert built.returncode == 0, built.stdout + built.stderr
+    return str(out)
+
+
+def _env(home: Path, sidecar: str) -> Dict[str, str]:
     env = {
         k: v for k, v in os.environ.items() if not (k.startswith("VOUCH_") and k != "VOUCH_VAULT")
     }
-    # `vouch sidecar` runs the Go binary; keep the path to it when one is set.
-    if os.environ.get("VOUCH_SIDECAR_BIN"):
-        env["VOUCH_SIDECAR_BIN"] = os.environ["VOUCH_SIDECAR_BIN"]
-    else:
-        # The released sidecar it downloads may predate the OS vault, so the
-        # identity is locked with a passphrase it reads. With a sidecar built
-        # here, the lock goes to the test's stand-in vault.
-        env["VOUCH_VAULT"] = "none"
-        env["VOUCH_KEY_PASSPHRASE"] = "onboard test passphrase"
+    # `vouch sidecar` runs the Go binary built from this tree, so the
+    # identity's lock goes to the test's stand-in vault.
+    env["VOUCH_SIDECAR_BIN"] = sidecar
     env["HOME"] = str(home)
     env["USERPROFILE"] = str(home)
     env["PYTHONPATH"] = os.pathsep.join(
@@ -115,23 +138,21 @@ def _load(path: Path, name: str) -> dict:
 
 
 @pytest.mark.parametrize("post_quantum", [False, True], ids=["ed25519", "post-quantum"])
-def test_onboard_quick_sidecar_toolwire_and_verifier_agree(tmp_path, vouch_command, post_quantum):
+def test_onboard_quick_sidecar_toolwire_and_verifier_agree(
+    tmp_path, vouch_command, sidecar_binary, post_quantum
+):
     pytest.importorskip("fastapi")
     pytest.importorskip("httpx")
     from fastapi.testclient import TestClient
-
-    if post_quantum:
-        pytest.importorskip("pqcrypto")
 
     home = tmp_path / "home"
     home.mkdir()
     out = tmp_path / "project"
     out.mkdir()
-    env = _env(home)
+    env = _env(home, sidecar_binary)
 
     argv = [*vouch_command, "onboard", "--quick", "--out-dir", str(out)]
-    if post_quantum:
-        argv.append("--post-quantum")
+    argv.append("--post-quantum" if post_quantum else "--no-post-quantum")
     wizard = subprocess.run(
         argv,
         cwd=out,

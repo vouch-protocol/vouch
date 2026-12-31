@@ -64,7 +64,7 @@ Console.WriteLine(d.Allowed ? "go ahead" : d.Help);   // Help says what to do ne
 - To accept callers who hold a grant from you, name yourself as the root: `new Rules(target: "crm", trustedRoot: boss.Did)`.
 - Used credentials are remembered in this process. When several servers take the same calls, give them one shared `IReplayStore` in `GuardOptions`.
 
-## Heartbeats and live passes (new in 4.5.0)
+## Heartbeats and live passes (new in 5.0.0)
 
 An agent can show every minute that it is still running and still itself. A vitals service checks each heartbeat and answers with a short-lived live pass, which the agent sends with its calls.
 
@@ -91,7 +91,7 @@ me.StopHeartbeats();
 - `HeartbeatSession` and `CanaryChain` are there when you want to drive the steps yourself.
 
 
-## Stop an agent from code (new in 4.5.0)
+## Stop an agent from code (new in 5.0.0)
 
 Something went wrong with an agent, and you want it out now. A guard can stop it for you, and let it in again later.
 
@@ -108,7 +108,7 @@ gate.Unrevoke("did:key:z6Mk...");                     // let it in again
 - The guard needs its policy in a file, or a list named in `checks.revokedList`. A policy written only in code has no list, so it throws `PolicyException`.
 - Status-list slots, on the computer that gave a grant, stay with the terminal command `vouch revoke` there.
 
-## Every decision is recorded (new in 4.5.0)
+## Every decision is recorded (new in 5.0.0)
 
 A guard writes one line for each decision, allowed or refused, before its answer goes back. The file is `vouch-audit.jsonl` next to your policy file, or in the working directory when the rules are written in code. Each line holds the time, the agent's DID, the tool or action, what it acts on, the decision, the reason for a refusal, the credential's id and the policy's id. It never holds the call's arguments or the credential. Read it with `vouch history <DID>`.
 
@@ -132,7 +132,7 @@ new Guard(policy, new GuardOptions { Audit = Audit.Required });                 
 
 The same thing has the same name in every Vouch Protocol SDK, and each thing has one name.
 
-- `Vouch.VerifyWithKeys(credentialJson, options)` verifies a credential with the keys you hold. The options are `PublicKeyB64` (required), `Mldsa44PublicKeyB64`, `Slhdsa128PublicKeyB64`, `Now`, `ClockSkewSeconds`, `TrustedRoot` and `RequirePostQuantum`. C++, Java and Swift use the same option names.
+- `Vouch.VerifyWithKeys(credentialJson, options)` verifies a credential with the keys you hold. The options are `PublicKeyB64` (required), `MldsaPublicKeyB64`, `Slhdsa128PublicKeyB64`, `Now`, `ClockSkewSeconds`, `TrustedRoot` and `RequirePostQuantum`. C++, Java and Swift use the same option names.
 - `TrustedRoot` says who may start a chain of grants: one DID, a list of DIDs, or a map from DID to key. With none, or with an empty list, nobody is trusted.
 - `VouchFleet.VerifyDelegatedChain(credentials, options)` takes `TrustedRoot` too: a map from DID to key, or did:key DIDs, which carry their own key.
 - `Vouch.AttachProof` adds one signature (Ed25519) to a finished credential.

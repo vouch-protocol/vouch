@@ -46,11 +46,13 @@ def new_signer() -> Signer:
     return Signer.from_keypair(generate_identity())
 ```
 
-**1. Record each frame and seal the log.** `PerceptionLog.record` hashes the frame and links the record. `build_perception_attestation` signs a frame hash together with the log head and count. `verify_perception_segment` checks that a log matches what the car sealed, and `verify_perception_attestation(..., frame=...)` checks that a frame someone hands you is the one recorded.
+**1. Record each frame and seal the log.** `PerceptionLog.record` hashes the frame and links the record. `build_perception_attestation` signs a frame hash together with the log head and count. `verify_perception_segment` checks that a log matches what the car sealed, and `verify_perception_attestation(..., frame=...)` checks that a frame someone hands you is the one recorded. Every signature check in this guide now gets the signer's ML-DSA key too.
 
 ```python
 car = new_signer()
 car_key = {car.did: car.get_public_key_multikey()}
+# Each credential carries two proofs, Ed25519 and ML-DSA. A check needs both keys.
+car_mldsa = {car.did: car.public_key_mldsa_multikey()}
 
 # 1. Record each frame's hash at capture. The frames stay on the car.
 frames = {
@@ -72,18 +74,22 @@ seal = build_perception_attestation(
     log_head=log.head(),
     log_count=log.count(),
 )
-ok, reason = verify_perception_segment(log.entries(), seal, car_key)
+ok, reason = verify_perception_segment(log.entries(), seal, car_key, mldsa_keys=car_mldsa)
 print("1. perception log matches the signed seal:", ok)
 
 # An investigator holding the camera frame confirms it is the one recorded.
-ok, _ = verify_perception_attestation(seal, car_key, frame=frames["cam-front"][0])
+ok, _ = verify_perception_attestation(
+    seal, car_key, frame=frames["cam-front"][0], mldsa_keys=car_mldsa
+)
 print("   original camera frame:", ok)
-ok, _ = verify_perception_attestation(seal, car_key, frame=b"edited camera frame")
+ok, _ = verify_perception_attestation(
+    seal, car_key, frame=b"edited camera frame", mldsa_keys=car_mldsa
+)
 print("   edited camera frame:", ok)
 
 # Someone deletes the radar record from the log.
 trimmed = log.entries()[:2]
-ok, reason = verify_perception_segment(trimmed, seal, car_key)
+ok, reason = verify_perception_segment(trimmed, seal, car_key, mldsa_keys=car_mldsa)
 print("   log with a record removed:", ok, "|", reason)
 ```
 
@@ -100,11 +106,13 @@ fused = build_fused_attestation(
     input_frame_hashes=inputs,
     fused_output=world_model,
 )
-ok, _ = verify_fused_attestation(fused, car_key, fused_output=world_model)
+ok, _ = verify_fused_attestation(fused, car_key, fused_output=world_model, mldsa_keys=car_mldsa)
 print("2. fused world model verifies:", ok)
 ok, missing = verify_fusion_inputs(fused, log.entries())
 print("   every fused input is in the perception log:", ok)
-ok, _ = verify_fused_attestation(fused, car_key, fused_output=b"occupancy grid: lane clear")
+ok, _ = verify_fused_attestation(
+    fused, car_key, fused_output=b"occupancy grid: lane clear", mldsa_keys=car_mldsa
+)
 print("   a different world model presented later:", ok)
 sneaky = build_fused_attestation(
     car,
@@ -145,8 +153,10 @@ rsus = [new_signer() for _ in range(3)]
 rsu_positions = [[0.0, 30.0, 6.0], [120.0, -20.0, 6.0], [-80.0, -40.0, 6.0]]
 true_position = [40.0, 0.0, 0.0]
 
+
 def distance(a, b):
     return sum((x - y) ** 2 for x, y in zip(a, b)) ** 0.5
+
 
 observations = [
     build_range_observation(
@@ -160,6 +170,7 @@ observations = [
     for i, (rsu, pos) in enumerate(zip(rsus, rsu_positions))
 ]
 rsu_keys = {r.did: r.get_public_key_multikey() for r in rsus}
+rsu_mldsa = {r.did: r.public_key_mldsa_multikey() for r in rsus}
 for label, claim in (
     ("claimed (40, 0, 0)", true_position),
     ("claimed (240, 0, 0)", [240.0, 0.0, 0.0]),
@@ -171,6 +182,7 @@ for label, claim in (
         threshold=2,
         target_did=car.did,
         public_keys=rsu_keys,
+        mldsa_keys=rsu_mldsa,
     )
     print(f"4. {label}, 2 of 3 roadside units agree:", ok)
 ```

@@ -13,8 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/cloudflare/circl/sign/mldsa/mldsa44"
-
+	"github.com/cloudflare/circl/sign"
 	"github.com/vouch-protocol/vouch/go-sidecar/attenuation"
 	"github.com/vouch-protocol/vouch/go-sidecar/internal/jcs"
 )
@@ -433,10 +432,10 @@ func TestSignHybridUnderAGrantChain(t *testing.T) {
 	if got, _ := verifyDelegationChainCfg(jsonRoundTrip(t, leaf), cfg); got != reasonSignatureInvalid {
 		t.Fatalf("hybrid grants with no ML-DSA-44 keys known: %q", got)
 	}
-	cfg.mldsaResolver = func(did string) (*mldsa44.PublicKey, error) {
+	cfg.mldsaResolver = func(did string) (sign.PublicKey, error) {
 		for _, s := range []*Signer{p.root, p.a, p.b} {
 			if s.DID() == did {
-				return s.PublicKeyMLDSA44(), nil
+				return s.PublicKeyMLDSA(), nil
 			}
 		}
 		return nil, errors.New("unknown")

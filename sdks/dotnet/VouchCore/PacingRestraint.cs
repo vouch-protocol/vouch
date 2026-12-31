@@ -6,7 +6,7 @@ namespace VouchProtocol.Core;
 
 // The core's pacing.restraint rules: proving a period stayed within its limits.
 // Records and nested values are JSON text, named as in the Python SDK. An argument left null
-// is left out. Anything thrown means refuse. New in the next release.
+// is left out. Anything thrown means refuse. New in 5.0.0.
 public static partial class Pacing
 {
     /// <summary>The blinded handle of a workload.</summary>

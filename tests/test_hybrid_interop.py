@@ -23,10 +23,9 @@ from pathlib import Path
 
 import pytest
 
-pqcrypto = pytest.importorskip("pqcrypto.sign.ml_dsa_44")
-
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
+from vouch import _core
 from vouch.crypto import data_integrity, data_integrity_hybrid, jcs, multikey
 
 
@@ -63,13 +62,13 @@ def test_the_composite_credential_carries_two_valid_signatures():
     assert proof["cryptosuite"] == "hybrid-eddsa-mldsa44-jcs-2026"
 
     ed_pub = Ed25519PublicKey.from_public_bytes(base64.b64decode(vec["ed25519"]["public_key_b64"]))
-    ml_pub = base64.b64decode(vec["mldsa44"]["public_key_b64"])
+    ml_pub = base64.b64decode(vec["mldsa"]["public_key_b64"])
     unsigned = {k: v for k, v in proof.items() if k != "proofValue"}
     digest = data_integrity.legacy_proof_digest(cred, unsigned)
     combined = multikey._b58decode(proof["proofValue"][1:])
     assert len(combined) == 64 + 2420
     ed_pub.verify(combined[:64], digest)
-    assert data_integrity_hybrid._mldsa44_verify(pqcrypto, ml_pub, digest, combined[64:])
+    assert _core.mldsa_verify_proof(ml_pub, digest, combined[64:])
 
 
 def test_every_python_verifier_refuses_the_composite_credential():
@@ -85,18 +84,16 @@ def test_every_python_verifier_refuses_the_composite_credential():
     }
     cred = vec["signed_credential"]
     ed_pub = Ed25519PublicKey.from_public_bytes(base64.b64decode(vec["ed25519"]["public_key_b64"]))
-    ml_pub = base64.b64decode(vec["mldsa44"]["public_key_b64"])
+    ml_pub = base64.b64decode(vec["mldsa"]["public_key_b64"])
     now = datetime.strptime(vec["now"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
 
-    for keys in ({"mldsa44_public_key": ml_pub}, {}):
+    for keys in ({"mldsa_public_key": ml_pub}, {}):
         outcome = Verifier.verify(cred, public_key=ed_pub, now=now, replay_store=False, **keys)
         assert outcome.valid is vec["expected"]["valid"]
         assert outcome.reason == vec["expected"]["reason"]
 
     with pytest.raises(ValueError):
-        data_integrity_hybrid.verify_dual(
-            cred, ed25519_public_key=ed_pub, mldsa44_public_key=ml_pub
-        )
+        data_integrity_hybrid.verify_dual(cred, ed25519_public_key=ed_pub, mldsa_public_key=ml_pub)
     with pytest.raises(ValueError):
         data_integrity.verify_proof(cred, ed_pub)
     assert robot_pq.is_post_quantum(cred) is False

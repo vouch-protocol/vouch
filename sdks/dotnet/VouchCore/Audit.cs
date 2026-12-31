@@ -4,7 +4,7 @@ using System.Text.Json;
 namespace VouchProtocol.Core;
 
 /// <summary>
-/// Where a <see cref="Guard"/> records each decision, set in code (new in 4.5.0). It wins
+/// Where a <see cref="Guard"/> records each decision, set in code (new in 5.0.0). It wins
 /// over the policy's <c>"audit"</c>.
 /// <para>
 /// By default a guard writes one entry for each decision, allowed or refused, to

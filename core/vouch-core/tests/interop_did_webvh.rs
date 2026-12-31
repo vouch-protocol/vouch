@@ -12,6 +12,62 @@ use std::fs;
 
 use vouch_core::did_webvh::{self, LogClock, LogSet, Query, VerifyOptions};
 
+// The checks in this file are about the classical (Ed25519) rules, so they
+// opt out of the post-quantum default (require_pq true since 5.0). The
+// default itself is checked in pq_default.rs and the unit tests.
+#[allow(dead_code)]
+fn classic_opts<'a>() -> vouch_core::delegation::ChainOptions<'a> {
+    vouch_core::delegation::ChainOptions {
+        require_pq: false,
+        ..Default::default()
+    }
+}
+
+#[allow(dead_code)]
+fn classic_verify(
+    c: &serde_json::Value,
+    k: &[u8],
+    now: &str,
+    skew: i64,
+) -> vouch_core::error::Result<vouch_core::credentials::VerifyResult> {
+    vouch_core::credentials::verify_explained(c, k, now, skew, &classic_opts()).map(|r| r.0)
+}
+
+#[allow(dead_code)]
+fn classic_verify_with_roots(
+    c: &serde_json::Value,
+    k: &[u8],
+    now: &str,
+    skew: i64,
+    roots: &[String],
+) -> vouch_core::error::Result<vouch_core::credentials::VerifyResult> {
+    let opts = vouch_core::delegation::ChainOptions {
+        trusted_root: Some(roots),
+        ..classic_opts()
+    };
+    vouch_core::credentials::verify_explained(c, k, now, skew, &opts).map(|r| r.0)
+}
+
+#[allow(dead_code)]
+fn classic_chain(
+    credential: &serde_json::Value,
+    now: &str,
+    skew: i64,
+    root_keys: &std::collections::BTreeMap<String, Vec<u8>>,
+    root_dids: Option<&[String]>,
+) -> Option<String> {
+    vouch_core::delegation::verify_delegation_chain_with(
+        credential,
+        now,
+        skew,
+        &vouch_core::delegation::ChainOptions {
+            trusted_root: root_dids,
+            grant_keys: Some(root_keys),
+            ..classic_opts()
+        },
+    )
+}
+
 fn vector() -> Value {
     let path = concat!(
         env!("CARGO_MANIFEST_DIR"),
@@ -305,7 +361,7 @@ mod credentials_with_a_log {
     use vouch_core::data_integrity::{sign, BuildProofOptions};
     use vouch_core::delegation::ChainOptions;
     use vouch_core::hybrid::sign_dual;
-    use vouch_core::pq::MlDsa44KeyPair;
+    use vouch_core::pq::MlDsaKeyPair;
 
     const NOW: &str = "2026-11-30T00:00:00Z";
 
@@ -358,14 +414,7 @@ mod credentials_with_a_log {
         log: &str,
         seen: Option<&str>,
     ) -> vouch_core::credentials::DidWebvhVerifyOutcome {
-        verify_with_did_webvh_log(
-            cred,
-            &logs(cred, log, seen),
-            NOW,
-            0,
-            &ChainOptions::default(),
-        )
-        .unwrap()
+        verify_with_did_webvh_log(cred, &logs(cred, log, seen), NOW, 0, &classic_opts()).unwrap()
     }
 
     fn verify(cred: &Value, log: &str) -> vouch_core::credentials::DidWebvhVerifyOutcome {
@@ -481,11 +530,10 @@ mod credentials_with_a_log {
         .unwrap();
         let b64 = |p: &str| {
             STANDARD
-                .decode(hybrid["mldsa44"][p].as_str().unwrap())
+                .decode(hybrid["mldsa"][p].as_str().unwrap())
                 .unwrap()
         };
-        let ml =
-            MlDsa44KeyPair::from_bytes(&b64("secret_key_b64"), &b64("public_key_b64")).unwrap();
+        let ml = MlDsaKeyPair::from_bytes(&b64("secret_key_b64"), &b64("public_key_b64")).unwrap();
         let cred = credential(did);
         let dual = sign_dual(
             &cred,
@@ -521,9 +569,7 @@ mod credentials_with_a_log {
             let set = LogSet::new(LogClock::System)
                 .unwrap()
                 .with_log(issuer, log.as_bytes().to_vec());
-            assert!(
-                verify_with_did_webvh_log(&cred, &set, NOW, 0, &ChainOptions::default()).is_err()
-            );
+            assert!(verify_with_did_webvh_log(&cred, &set, NOW, 0, &classic_opts()).is_err());
         }
         // A did:webvh issuer whose log is not in the set is the caller's
         // mistake, not a refusal.
@@ -534,7 +580,7 @@ mod credentials_with_a_log {
             &empty,
             NOW,
             0,
-            &ChainOptions::default()
+            &classic_opts()
         )
         .is_err());
     }
@@ -545,12 +591,15 @@ mod credentials_with_a_log {
         let v = vector();
         let create = case(&v, "create");
         let did = create["did"].as_str().unwrap();
+        // The issuer's state publishes Ed25519 alone, so the verifier opts
+        // out of the post-quantum default.
         let req = json!({
             "credential": signed(did, 100, "#key-1"),
             "issuerLog": create["log"],
             "now": NOW,
             "clockSkewSeconds": 30,
             "trustedRoot": [],
+            "requirePostQuantum": false,
         });
         let out = did_webvh::verify_credential_json(&req).unwrap();
         assert_eq!(out["valid"], true, "{out}");
@@ -584,7 +633,7 @@ mod credentials_with_a_log {
             ("trustedRoot", json!(["did:webvh:{SCID}:example.com"])),
             ("seenVersionId", json!("x")),
             ("grantKeys", json!({"did:web:a": "!"})),
-            ("grantMldsa44Keys", json!({"did:web:a": "!"})),
+            ("grantMldsaKeys", json!({"did:web:a": "!"})),
             ("grantLogs", json!({"did:web:a": "x"})),
             ("grantLogs", json!({did: "x"})),
             ("grantLogs", json!(["x"])),
@@ -600,9 +649,15 @@ mod credentials_with_a_log {
             r[name] = bad;
             assert!(did_webvh::verify_credential_json(&r).is_err(), "{name}");
         }
-        // Requiring post-quantum refuses the single classical proof.
+        // Requiring post-quantum refuses the single classical proof, and so
+        // does the default.
         let mut pq = req.clone();
         pq["requirePostQuantum"] = json!(true);
+        assert_eq!(
+            did_webvh::verify_credential_json(&pq).unwrap()["proofValid"],
+            false
+        );
+        pq.as_object_mut().unwrap().remove("requirePostQuantum");
         assert_eq!(
             did_webvh::verify_credential_json(&pq).unwrap()["proofValid"],
             false
@@ -630,8 +685,7 @@ mod credentials_with_a_log {
         )
         .unwrap();
         let system = logs(&cred, log, None);
-        let out =
-            verify_with_did_webvh_log(&cred, &system, early, 0, &ChainOptions::default()).unwrap();
+        let out = verify_with_did_webvh_log(&cred, &system, early, 0, &classic_opts()).unwrap();
         assert!(out.result.is_valid(), "{out:?}");
         // A fixed log clock (tests, replays) is used when given.
         let at = |when: &str| {
@@ -641,8 +695,7 @@ mod credentials_with_a_log {
             .unwrap()
             .with_log(did, log.as_bytes().to_vec())
         };
-        let out = verify_with_did_webvh_log(&cred, &at(early), early, 0, &ChainOptions::default())
-            .unwrap();
+        let out = verify_with_did_webvh_log(&cred, &at(early), early, 0, &classic_opts()).unwrap();
         assert!(!out.result.proof_valid);
         assert_eq!(
             out.log.unwrap_err().text,
@@ -650,7 +703,8 @@ mod credentials_with_a_log {
         );
         // The JSON request: logNow fixes the log clock; without it the logs
         // use the clock the caller of the JSON function gives.
-        let req = json!({"credential": cred, "issuerLog": log, "now": early});
+        let req = json!({"credential": cred, "issuerLog": log, "now": early,
+                         "requirePostQuantum": false});
         assert_eq!(
             did_webvh::verify_credential_json(&req).unwrap()["valid"],
             true
@@ -753,6 +807,9 @@ mod credentials_with_a_log {
         .unwrap()
     }
 
+    /// The leaf is Ed25519 only, so the verifier opts out of the
+    /// post-quantum default. A post-quantum key a grant issuer's log
+    /// publishes is still required on its grant.
     fn leaf_request(cred: &Value, leaf: &(String, [u8; 32]), extra: Value) -> Value {
         let mut req = json!({
             "credential": cred,
@@ -760,6 +817,7 @@ mod credentials_with_a_log {
                 vouch_core::keys::Ed25519KeyPair::from_seed(&leaf.1).public_key()),
             "now": CHAIN_NOW,
             "clockSkewSeconds": 30,
+            "requirePostQuantum": false,
         });
         for (k, val) in extra.as_object().unwrap() {
             req[k] = val.clone();
@@ -900,7 +958,7 @@ mod credentials_with_a_log {
         for (name, bad) in [
             ("publicKey", json!(null)),
             ("publicKey", json!("!")),
-            ("mldsa44PublicKey", json!(7)),
+            ("mldsaPublicKey", json!(7)),
             ("grantLogs", json!({"did:key:z6Mk": "x"})),
             ("issuerLog", json!("x")),
         ] {
@@ -947,11 +1005,10 @@ mod credentials_with_a_log {
         .unwrap();
         let b64 = |p: &str| {
             STANDARD
-                .decode(hybrid["mldsa44"][p].as_str().unwrap())
+                .decode(hybrid["mldsa"][p].as_str().unwrap())
                 .unwrap()
         };
-        let ml =
-            MlDsa44KeyPair::from_bytes(&b64("secret_key_b64"), &b64("public_key_b64")).unwrap();
+        let ml = MlDsaKeyPair::from_bytes(&b64("secret_key_b64"), &b64("public_key_b64")).unwrap();
         let dual = |pq_fragment: &str| {
             sign_dual(
                 &grant_body(root, &leaf.0),
@@ -965,9 +1022,10 @@ mod credentials_with_a_log {
         };
         let out = request(dual("#key-pq"));
         assert_eq!(out["valid"], true, "{out}");
-        // The ML-DSA-44 member must name the state's ML-DSA-44 key.
+        // The ML-DSA-44 member must name the state's ML-DSA-44 key: the
+        // Ed25519 key named instead is no ML-DSA key, so none is known.
         let out = request(dual("#key-1"));
-        assert_eq!(out["chainReason"], "delegation_signature_invalid");
+        assert_eq!(out["chainReason"], "missing_mldsa_key");
     }
 
     #[test]
@@ -1002,6 +1060,7 @@ mod credentials_with_a_log {
         let req = json!({
             "credential": cred, "issuerLog": update["log"], "now": CHAIN_NOW,
             "clockSkewSeconds": 30, "trustedRoot": [root], "grantLogs": {root: root_log},
+            "requirePostQuantum": false,
         });
         let out = did_webvh::verify_credential_json(&req).unwrap();
         assert_eq!(out["valid"], true, "{out}");

@@ -1,5 +1,5 @@
 /**
- * Reputation (new in the next release), as `vouch.profiles.reputation` does it
+ * Reputation (new in 6.0.0), as `vouch.profiles.reputation` does it
  * in Python. {@link ReputationLedger} collects receipts that others signed
  * about an agent and works out the same score everyone else would from them.
  * {@link ReputationEngine} keeps a simple score of your own in a limit store:

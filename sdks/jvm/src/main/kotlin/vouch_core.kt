@@ -1360,7 +1360,7 @@ internal interface UniffiLib : Library {
     ): RustBuffer.ByValue
     fun uniffi_vouch_core_uniffi_fn_func_check_attached_authority_state(`stateJson`: RustBuffer.ByValue,`requestJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_vouch_core_uniffi_fn_func_check_credential_status(`credentialJson`: RustBuffer.ByValue,`statusListsJson`: RustBuffer.ByValue,`issuerPublicKey`: RustBuffer.ByValue,`issuerMldsa44PublicKey`: RustBuffer.ByValue,`nowIso`: RustBuffer.ByValue,`clockSkewSeconds`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_vouch_core_uniffi_fn_func_check_credential_status(`credentialJson`: RustBuffer.ByValue,`statusListsJson`: RustBuffer.ByValue,`issuerPublicKey`: RustBuffer.ByValue,`issuerMldsaPublicKey`: RustBuffer.ByValue,`nowIso`: RustBuffer.ByValue,`clockSkewSeconds`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_vouch_core_uniffi_fn_func_check_json_no_duplicates(`text`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
@@ -1396,7 +1396,7 @@ internal interface UniffiLib : Library {
     ): RustBuffer.ByValue
     fun uniffi_vouch_core_uniffi_fn_func_generate_ed25519(uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_vouch_core_uniffi_fn_func_generate_mldsa44(uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_vouch_core_uniffi_fn_func_generate_mldsa(`level`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_vouch_core_uniffi_fn_func_generate_slhdsa128(uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
@@ -1438,9 +1438,9 @@ internal interface UniffiLib : Library {
     ): RustBuffer.ByValue
     fun uniffi_vouch_core_uniffi_fn_func_media_rules(`requestJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_vouch_core_uniffi_fn_func_mldsa44_sign(`secret`: RustBuffer.ByValue,`publicKey`: RustBuffer.ByValue,`message`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_vouch_core_uniffi_fn_func_mldsa_sign(`secret`: RustBuffer.ByValue,`publicKey`: RustBuffer.ByValue,`message`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_vouch_core_uniffi_fn_func_mldsa44_verify(`publicKey`: RustBuffer.ByValue,`message`: RustBuffer.ByValue,`signature`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_vouch_core_uniffi_fn_func_mldsa_verify(`publicKey`: RustBuffer.ByValue,`message`: RustBuffer.ByValue,`signature`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Byte
     fun uniffi_vouch_core_uniffi_fn_func_normalize_trusted_root(`requestJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
@@ -1474,7 +1474,7 @@ internal interface UniffiLib : Library {
     ): RustBuffer.ByValue
     fun uniffi_vouch_core_uniffi_fn_func_robot_tools_rules(`requestJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_vouch_core_uniffi_fn_func_robotics_accept_trust_state_update(`paramsJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_vouch_core_uniffi_fn_func_robotics_accept_trust_state_update(`paramsJson`: RustBuffer.ByValue,`postQuantumJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_vouch_core_uniffi_fn_func_robotics_attach_status(`credentialJson`: RustBuffer.ByValue,`signerSeed`: RustBuffer.ByValue,`paramsJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
@@ -1484,7 +1484,7 @@ internal interface UniffiLib : Library {
     ): Byte
     fun uniffi_vouch_core_uniffi_fn_func_robotics_attenuates_grant(`paramsJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_vouch_core_uniffi_fn_func_robotics_authorize_access(`paramsJson`: RustBuffer.ByValue,`operatorPublicKey`: RustBuffer.ByValue,`robotPublicKey`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_vouch_core_uniffi_fn_func_robotics_authorize_access(`paramsJson`: RustBuffer.ByValue,`operatorPublicKey`: RustBuffer.ByValue,`robotPublicKey`: RustBuffer.ByValue,`postQuantumJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_vouch_core_uniffi_fn_func_robotics_autonomy_permits(`paramsJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
@@ -1494,7 +1494,7 @@ internal interface UniffiLib : Library {
     ): RustBuffer.ByValue
     fun uniffi_vouch_core_uniffi_fn_func_robotics_blackbox_open(`entryJson`: RustBuffer.ByValue,`key`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_vouch_core_uniffi_fn_func_robotics_build_accept(`signerSeed`: RustBuffer.ByValue,`helloJson`: RustBuffer.ByValue,`helloPublicKey`: RustBuffer.ByValue,`policyJson`: RustBuffer.ByValue,`paramsJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_vouch_core_uniffi_fn_func_robotics_build_accept(`signerSeed`: RustBuffer.ByValue,`helloJson`: RustBuffer.ByValue,`helloPublicKey`: RustBuffer.ByValue,`policyJson`: RustBuffer.ByValue,`paramsJson`: RustBuffer.ByValue,`postQuantumJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_vouch_core_uniffi_fn_func_robotics_build_access_grant(`operatorSeed`: RustBuffer.ByValue,`paramsJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
@@ -1512,7 +1512,7 @@ internal interface UniffiLib : Library {
     ): RustBuffer.ByValue
     fun uniffi_vouch_core_uniffi_fn_func_robotics_build_conditional_revocation(`seed`: RustBuffer.ByValue,`paramsJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_vouch_core_uniffi_fn_func_robotics_build_confirm(`signerSeed`: RustBuffer.ByValue,`fromDid`: RustBuffer.ByValue,`sessionJson`: RustBuffer.ByValue,`created`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_vouch_core_uniffi_fn_func_robotics_build_confirm(`signerSeed`: RustBuffer.ByValue,`fromDid`: RustBuffer.ByValue,`sessionJson`: RustBuffer.ByValue,`created`: RustBuffer.ByValue,`paramsJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_vouch_core_uniffi_fn_func_robotics_build_conformance_attestation(`signerSeed`: RustBuffer.ByValue,`paramsJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
@@ -1614,13 +1614,13 @@ internal interface UniffiLib : Library {
     ): RustBuffer.ByValue
     fun uniffi_vouch_core_uniffi_fn_func_robotics_call_limited(`name`: RustBuffer.ByValue,`requestJson`: RustBuffer.ByValue,`maxInputBytes`: Long,`maxItems`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_vouch_core_uniffi_fn_func_robotics_check_action(`scopeCredentialJson`: RustBuffer.ByValue,`actionJson`: RustBuffer.ByValue,`publicKey`: RustBuffer.ByValue,`issuerDid`: RustBuffer.ByValue,`robotDid`: RustBuffer.ByValue,`nowIso`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_vouch_core_uniffi_fn_func_robotics_check_action(`scopeCredentialJson`: RustBuffer.ByValue,`actionJson`: RustBuffer.ByValue,`publicKey`: RustBuffer.ByValue,`issuerDid`: RustBuffer.ByValue,`robotDid`: RustBuffer.ByValue,`nowIso`: RustBuffer.ByValue,`postQuantumJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_vouch_core_uniffi_fn_func_robotics_check_conformance(`credentialsJson`: RustBuffer.ByValue,`profileId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_vouch_core_uniffi_fn_func_robotics_check_control_continuity(`paramsJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_vouch_core_uniffi_fn_func_robotics_check_credential_status_signed(`paramsJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_vouch_core_uniffi_fn_func_robotics_check_credential_status_signed(`paramsJson`: RustBuffer.ByValue,`postQuantumJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_vouch_core_uniffi_fn_func_robotics_check_in_domain(`paramsJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
@@ -1630,17 +1630,17 @@ internal interface UniffiLib : Library {
     ): RustBuffer.ByValue
     fun uniffi_vouch_core_uniffi_fn_func_robotics_check_status(`credentialJson`: RustBuffer.ByValue,`statusListCredentialJson`: RustBuffer.ByValue,`statusPurpose`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Byte
-    fun uniffi_vouch_core_uniffi_fn_func_robotics_conditional_revocation_active(`paramsJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_vouch_core_uniffi_fn_func_robotics_conditional_revocation_active(`paramsJson`: RustBuffer.ByValue,`postQuantumJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_vouch_core_uniffi_fn_func_robotics_config_hash(`configJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_vouch_core_uniffi_fn_func_robotics_controller_at(`paramsJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_vouch_core_uniffi_fn_func_robotics_count_consistent(`paramsJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_vouch_core_uniffi_fn_func_robotics_count_consistent(`paramsJson`: RustBuffer.ByValue,`postQuantumJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_vouch_core_uniffi_fn_func_robotics_cross_check_perception(`paramsJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_vouch_core_uniffi_fn_func_robotics_cross_check_perception(`paramsJson`: RustBuffer.ByValue,`postQuantumJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_vouch_core_uniffi_fn_func_robotics_custody_chain_ok(`paramsJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_vouch_core_uniffi_fn_func_robotics_custody_chain_ok(`paramsJson`: RustBuffer.ByValue,`postQuantumJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_vouch_core_uniffi_fn_func_robotics_decay_permits(`paramsJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
@@ -1654,7 +1654,7 @@ internal interface UniffiLib : Library {
     ): RustBuffer.ByValue
     fun uniffi_vouch_core_uniffi_fn_func_robotics_epoch_gap_budget(`paramsJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_vouch_core_uniffi_fn_func_robotics_evaluate_snapshot_freshness(`paramsJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_vouch_core_uniffi_fn_func_robotics_evaluate_snapshot_freshness(`paramsJson`: RustBuffer.ByValue,`postQuantumJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_vouch_core_uniffi_fn_func_robotics_expected_doppler_hz(`paramsJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
@@ -1682,15 +1682,15 @@ internal interface UniffiLib : Library {
     ): Byte
     fun uniffi_vouch_core_uniffi_fn_func_robotics_is_pq(`credentialJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Byte
-    fun uniffi_vouch_core_uniffi_fn_func_robotics_is_quarantined(`paramsJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_vouch_core_uniffi_fn_func_robotics_is_quarantined(`paramsJson`: RustBuffer.ByValue,`postQuantumJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_vouch_core_uniffi_fn_func_robotics_kinematically_reachable(`paramsJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_vouch_core_uniffi_fn_func_robotics_lease_permits(`paramsJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_vouch_core_uniffi_fn_func_robotics_lease_permits(`paramsJson`: RustBuffer.ByValue,`postQuantumJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Byte
     fun uniffi_vouch_core_uniffi_fn_func_robotics_locate_condition_change(`paramsJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_vouch_core_uniffi_fn_func_robotics_location_confirmed(`paramsJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_vouch_core_uniffi_fn_func_robotics_location_confirmed(`paramsJson`: RustBuffer.ByValue,`postQuantumJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_vouch_core_uniffi_fn_func_robotics_migrate_to_pq(`credentialJson`: RustBuffer.ByValue,`ed25519Seed`: RustBuffer.ByValue,`mldsaSecret`: RustBuffer.ByValue,`mldsaPublic`: RustBuffer.ByValue,`created`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
@@ -1698,7 +1698,7 @@ internal interface UniffiLib : Library {
     ): RustBuffer.ByValue
     fun uniffi_vouch_core_uniffi_fn_func_robotics_motion_digest(`paramsJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_vouch_core_uniffi_fn_func_robotics_node_standing(`paramsJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_vouch_core_uniffi_fn_func_robotics_node_standing(`paramsJson`: RustBuffer.ByValue,`postQuantumJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_vouch_core_uniffi_fn_func_robotics_nonce_acceptable(`paramsJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
@@ -1738,145 +1738,145 @@ internal interface UniffiLib : Library {
     ): Byte
     fun uniffi_vouch_core_uniffi_fn_func_robotics_validate_safety_summary(`paramsJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_vouch_core_uniffi_fn_func_robotics_verify_accept(`acceptJson`: RustBuffer.ByValue,`acceptPublicKey`: RustBuffer.ByValue,`helloJson`: RustBuffer.ByValue,`expectedNonce`: RustBuffer.ByValue,`policyJson`: RustBuffer.ByValue,`responderDid`: RustBuffer.ByValue,`nowIso`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_vouch_core_uniffi_fn_func_robotics_verify_accept(`acceptJson`: RustBuffer.ByValue,`acceptPublicKey`: RustBuffer.ByValue,`helloJson`: RustBuffer.ByValue,`expectedNonce`: RustBuffer.ByValue,`policyJson`: RustBuffer.ByValue,`responderDid`: RustBuffer.ByValue,`nowIso`: RustBuffer.ByValue,`postQuantumJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_vouch_core_uniffi_fn_func_robotics_verify_access_grant(`credentialJson`: RustBuffer.ByValue,`operatorPublicKey`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_vouch_core_uniffi_fn_func_robotics_verify_access_grant(`credentialJson`: RustBuffer.ByValue,`operatorPublicKey`: RustBuffer.ByValue,`postQuantumJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_vouch_core_uniffi_fn_func_robotics_verify_action_authorization(`paramsJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_vouch_core_uniffi_fn_func_robotics_verify_action_authorization(`paramsJson`: RustBuffer.ByValue,`postQuantumJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_vouch_core_uniffi_fn_func_robotics_verify_autonomy_schedule(`paramsJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_vouch_core_uniffi_fn_func_robotics_verify_autonomy_schedule(`paramsJson`: RustBuffer.ByValue,`postQuantumJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_vouch_core_uniffi_fn_func_robotics_verify_beam_presence(`paramsJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_vouch_core_uniffi_fn_func_robotics_verify_beam_presence(`paramsJson`: RustBuffer.ByValue,`postQuantumJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_vouch_core_uniffi_fn_func_robotics_verify_blackbox_head(`paramsJson`: RustBuffer.ByValue,`robotPublicKey`: RustBuffer.ByValue,`issuerDid`: RustBuffer.ByValue,`nowIso`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_vouch_core_uniffi_fn_func_robotics_verify_blackbox_head(`paramsJson`: RustBuffer.ByValue,`robotPublicKey`: RustBuffer.ByValue,`issuerDid`: RustBuffer.ByValue,`nowIso`: RustBuffer.ByValue,`postQuantumJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_vouch_core_uniffi_fn_func_robotics_verify_bundle_trust(`paramsJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_vouch_core_uniffi_fn_func_robotics_verify_bundle_trust(`paramsJson`: RustBuffer.ByValue,`postQuantumJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_vouch_core_uniffi_fn_func_robotics_verify_chain(`entriesJson`: RustBuffer.ByValue,`genesisPrevHash`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_vouch_core_uniffi_fn_func_robotics_verify_chain_against_head(`paramsJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_vouch_core_uniffi_fn_func_robotics_verify_collective_action(`paramsJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_vouch_core_uniffi_fn_func_robotics_verify_collective_action(`paramsJson`: RustBuffer.ByValue,`postQuantumJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_vouch_core_uniffi_fn_func_robotics_verify_conditional_revocation(`paramsJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_vouch_core_uniffi_fn_func_robotics_verify_conditional_revocation(`paramsJson`: RustBuffer.ByValue,`postQuantumJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_vouch_core_uniffi_fn_func_robotics_verify_confirm(`confirmJson`: RustBuffer.ByValue,`confirmPublicKey`: RustBuffer.ByValue,`acceptJson`: RustBuffer.ByValue,`initiatorDid`: RustBuffer.ByValue,`nowIso`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_vouch_core_uniffi_fn_func_robotics_verify_confirm(`confirmJson`: RustBuffer.ByValue,`confirmPublicKey`: RustBuffer.ByValue,`acceptJson`: RustBuffer.ByValue,`initiatorDid`: RustBuffer.ByValue,`nowIso`: RustBuffer.ByValue,`postQuantumJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Byte
-    fun uniffi_vouch_core_uniffi_fn_func_robotics_verify_conformance_attestation(`credentialJson`: RustBuffer.ByValue,`publicKey`: RustBuffer.ByValue,`issuerDid`: RustBuffer.ByValue,`nowIso`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_vouch_core_uniffi_fn_func_robotics_verify_conformance_attestation(`credentialJson`: RustBuffer.ByValue,`publicKey`: RustBuffer.ByValue,`issuerDid`: RustBuffer.ByValue,`nowIso`: RustBuffer.ByValue,`postQuantumJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_vouch_core_uniffi_fn_func_robotics_verify_consent_evidence(`paramsJson`: RustBuffer.ByValue,`robotPublicKey`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_vouch_core_uniffi_fn_func_robotics_verify_consent_evidence(`paramsJson`: RustBuffer.ByValue,`robotPublicKey`: RustBuffer.ByValue,`postQuantumJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_vouch_core_uniffi_fn_func_robotics_verify_consent_token(`paramsJson`: RustBuffer.ByValue,`bystanderPublicKey`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_vouch_core_uniffi_fn_func_robotics_verify_consent_token(`paramsJson`: RustBuffer.ByValue,`bystanderPublicKey`: RustBuffer.ByValue,`postQuantumJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_vouch_core_uniffi_fn_func_robotics_verify_continuity_chain(`paramsJson`: RustBuffer.ByValue,`agentPublicKey`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_vouch_core_uniffi_fn_func_robotics_verify_continuity_chain(`paramsJson`: RustBuffer.ByValue,`agentPublicKey`: RustBuffer.ByValue,`postQuantumJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_vouch_core_uniffi_fn_func_robotics_verify_control_chain(`paramsJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_vouch_core_uniffi_fn_func_robotics_verify_control_chain(`paramsJson`: RustBuffer.ByValue,`postQuantumJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_vouch_core_uniffi_fn_func_robotics_verify_control_handoff(`paramsJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_vouch_core_uniffi_fn_func_robotics_verify_control_handoff(`paramsJson`: RustBuffer.ByValue,`postQuantumJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_vouch_core_uniffi_fn_func_robotics_verify_custody_chain(`paramsJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_vouch_core_uniffi_fn_func_robotics_verify_custody_chain(`paramsJson`: RustBuffer.ByValue,`postQuantumJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_vouch_core_uniffi_fn_func_robotics_verify_custody_transfer(`paramsJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_vouch_core_uniffi_fn_func_robotics_verify_custody_transfer(`paramsJson`: RustBuffer.ByValue,`postQuantumJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_vouch_core_uniffi_fn_func_robotics_verify_decommission(`credentialJson`: RustBuffer.ByValue,`publicKey`: RustBuffer.ByValue,`trustedAuthoritiesJson`: RustBuffer.ByValue,`issuerDid`: RustBuffer.ByValue,`nowIso`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_vouch_core_uniffi_fn_func_robotics_verify_decommission(`credentialJson`: RustBuffer.ByValue,`publicKey`: RustBuffer.ByValue,`trustedAuthoritiesJson`: RustBuffer.ByValue,`issuerDid`: RustBuffer.ByValue,`nowIso`: RustBuffer.ByValue,`postQuantumJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_vouch_core_uniffi_fn_func_robotics_verify_distress_attestation(`paramsJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_vouch_core_uniffi_fn_func_robotics_verify_distress_attestation(`paramsJson`: RustBuffer.ByValue,`postQuantumJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_vouch_core_uniffi_fn_func_robotics_verify_embodiment(`credentialJson`: RustBuffer.ByValue,`agentPublicKey`: RustBuffer.ByValue,`issuerDid`: RustBuffer.ByValue,`nowIso`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_vouch_core_uniffi_fn_func_robotics_verify_embodiment(`credentialJson`: RustBuffer.ByValue,`agentPublicKey`: RustBuffer.ByValue,`issuerDid`: RustBuffer.ByValue,`nowIso`: RustBuffer.ByValue,`postQuantumJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_vouch_core_uniffi_fn_func_robotics_verify_freshness_token(`paramsJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_vouch_core_uniffi_fn_func_robotics_verify_freshness_token(`paramsJson`: RustBuffer.ByValue,`postQuantumJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_vouch_core_uniffi_fn_func_robotics_verify_fused_attestation(`credentialJson`: RustBuffer.ByValue,`publicKey`: RustBuffer.ByValue,`fusedOutputMb`: RustBuffer.ByValue,`issuerDid`: RustBuffer.ByValue,`nowIso`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_vouch_core_uniffi_fn_func_robotics_verify_fused_attestation(`credentialJson`: RustBuffer.ByValue,`publicKey`: RustBuffer.ByValue,`fusedOutputMb`: RustBuffer.ByValue,`issuerDid`: RustBuffer.ByValue,`nowIso`: RustBuffer.ByValue,`postQuantumJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_vouch_core_uniffi_fn_func_robotics_verify_fusion_inputs(`paramsJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_vouch_core_uniffi_fn_func_robotics_verify_geoscoped_grant(`paramsJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_vouch_core_uniffi_fn_func_robotics_verify_geoscoped_grant(`paramsJson`: RustBuffer.ByValue,`postQuantumJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_vouch_core_uniffi_fn_func_robotics_verify_handoff(`credentialJson`: RustBuffer.ByValue,`receiverPublicKey`: RustBuffer.ByValue,`issuerDid`: RustBuffer.ByValue,`nowIso`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_vouch_core_uniffi_fn_func_robotics_verify_handoff(`credentialJson`: RustBuffer.ByValue,`receiverPublicKey`: RustBuffer.ByValue,`issuerDid`: RustBuffer.ByValue,`nowIso`: RustBuffer.ByValue,`postQuantumJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_vouch_core_uniffi_fn_func_robotics_verify_handoff_chain(`paramsJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_vouch_core_uniffi_fn_func_robotics_verify_handoff_chain(`paramsJson`: RustBuffer.ByValue,`postQuantumJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_vouch_core_uniffi_fn_func_robotics_verify_handover_ack(`paramsJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_vouch_core_uniffi_fn_func_robotics_verify_handover_ack(`paramsJson`: RustBuffer.ByValue,`postQuantumJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_vouch_core_uniffi_fn_func_robotics_verify_heartbeat(`credentialJson`: RustBuffer.ByValue,`robotPublicKey`: RustBuffer.ByValue,`issuerDid`: RustBuffer.ByValue,`nowIso`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_vouch_core_uniffi_fn_func_robotics_verify_heartbeat(`credentialJson`: RustBuffer.ByValue,`robotPublicKey`: RustBuffer.ByValue,`issuerDid`: RustBuffer.ByValue,`nowIso`: RustBuffer.ByValue,`postQuantumJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_vouch_core_uniffi_fn_func_robotics_verify_human_handover(`paramsJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_vouch_core_uniffi_fn_func_robotics_verify_human_handover(`paramsJson`: RustBuffer.ByValue,`postQuantumJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_vouch_core_uniffi_fn_func_robotics_verify_identity(`credentialJson`: RustBuffer.ByValue,`robotPublicKey`: RustBuffer.ByValue,`issuerDid`: RustBuffer.ByValue,`hardwareRootMb`: RustBuffer.ByValue,`nowIso`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_vouch_core_uniffi_fn_func_robotics_verify_identity(`credentialJson`: RustBuffer.ByValue,`robotPublicKey`: RustBuffer.ByValue,`issuerDid`: RustBuffer.ByValue,`hardwareRootMb`: RustBuffer.ByValue,`nowIso`: RustBuffer.ByValue,`postQuantumJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_vouch_core_uniffi_fn_func_robotics_verify_integrity_chain(`paramsJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_vouch_core_uniffi_fn_func_robotics_verify_integrity_chain(`paramsJson`: RustBuffer.ByValue,`postQuantumJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_vouch_core_uniffi_fn_func_robotics_verify_integrity_risk_attestation(`paramsJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_vouch_core_uniffi_fn_func_robotics_verify_integrity_risk_attestation(`paramsJson`: RustBuffer.ByValue,`postQuantumJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_vouch_core_uniffi_fn_func_robotics_verify_interaction_attestation(`paramsJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_vouch_core_uniffi_fn_func_robotics_verify_interaction_attestation(`paramsJson`: RustBuffer.ByValue,`postQuantumJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_vouch_core_uniffi_fn_func_robotics_verify_key_continuity(`paramsJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_vouch_core_uniffi_fn_func_robotics_verify_key_continuity(`paramsJson`: RustBuffer.ByValue,`postQuantumJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_vouch_core_uniffi_fn_func_robotics_verify_key_history(`paramsJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_vouch_core_uniffi_fn_func_robotics_verify_key_history(`paramsJson`: RustBuffer.ByValue,`postQuantumJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_vouch_core_uniffi_fn_func_robotics_verify_key_rotation(`credentialJson`: RustBuffer.ByValue,`oldPublicKey`: RustBuffer.ByValue,`robotDid`: RustBuffer.ByValue,`nowIso`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_vouch_core_uniffi_fn_func_robotics_verify_key_rotation(`credentialJson`: RustBuffer.ByValue,`oldPublicKey`: RustBuffer.ByValue,`robotDid`: RustBuffer.ByValue,`nowIso`: RustBuffer.ByValue,`postQuantumJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_vouch_core_uniffi_fn_func_robotics_verify_killswitch(`credentialJson`: RustBuffer.ByValue,`publicKey`: RustBuffer.ByValue,`trustedAuthoritiesJson`: RustBuffer.ByValue,`issuerDid`: RustBuffer.ByValue,`nowIso`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_vouch_core_uniffi_fn_func_robotics_verify_killswitch(`credentialJson`: RustBuffer.ByValue,`publicKey`: RustBuffer.ByValue,`trustedAuthoritiesJson`: RustBuffer.ByValue,`issuerDid`: RustBuffer.ByValue,`nowIso`: RustBuffer.ByValue,`postQuantumJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_vouch_core_uniffi_fn_func_robotics_verify_lease(`credentialJson`: RustBuffer.ByValue,`publicKey`: RustBuffer.ByValue,`nowIso`: RustBuffer.ByValue,`parentScopeJson`: RustBuffer.ByValue,`issuerDid`: RustBuffer.ByValue,`expectedRobot`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_vouch_core_uniffi_fn_func_robotics_verify_lease(`credentialJson`: RustBuffer.ByValue,`publicKey`: RustBuffer.ByValue,`nowIso`: RustBuffer.ByValue,`parentScopeJson`: RustBuffer.ByValue,`issuerDid`: RustBuffer.ByValue,`expectedRobot`: RustBuffer.ByValue,`postQuantumJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_vouch_core_uniffi_fn_func_robotics_verify_lease_chain(`paramsJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_vouch_core_uniffi_fn_func_robotics_verify_lease_chain(`paramsJson`: RustBuffer.ByValue,`postQuantumJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_vouch_core_uniffi_fn_func_robotics_verify_non_revocation(`paramsJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_vouch_core_uniffi_fn_func_robotics_verify_non_revocation(`paramsJson`: RustBuffer.ByValue,`postQuantumJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_vouch_core_uniffi_fn_func_robotics_verify_non_revocation_proof(`paramsJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_vouch_core_uniffi_fn_func_robotics_verify_odd_conformance(`paramsJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_vouch_core_uniffi_fn_func_robotics_verify_odd_conformance(`paramsJson`: RustBuffer.ByValue,`postQuantumJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_vouch_core_uniffi_fn_func_robotics_verify_odd_credential(`paramsJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_vouch_core_uniffi_fn_func_robotics_verify_odd_credential(`paramsJson`: RustBuffer.ByValue,`postQuantumJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_vouch_core_uniffi_fn_func_robotics_verify_ownership_transfer(`credentialJson`: RustBuffer.ByValue,`publicKey`: RustBuffer.ByValue,`issuerDid`: RustBuffer.ByValue,`robotDid`: RustBuffer.ByValue,`nowIso`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_vouch_core_uniffi_fn_func_robotics_verify_ownership_transfer(`credentialJson`: RustBuffer.ByValue,`publicKey`: RustBuffer.ByValue,`issuerDid`: RustBuffer.ByValue,`robotDid`: RustBuffer.ByValue,`nowIso`: RustBuffer.ByValue,`postQuantumJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_vouch_core_uniffi_fn_func_robotics_verify_passport(`passportJson`: RustBuffer.ByValue,`publicKey`: RustBuffer.ByValue,`nowIso`: RustBuffer.ByValue,`issuerDid`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_vouch_core_uniffi_fn_func_robotics_verify_passport(`passportJson`: RustBuffer.ByValue,`publicKey`: RustBuffer.ByValue,`nowIso`: RustBuffer.ByValue,`issuerDid`: RustBuffer.ByValue,`postQuantumJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_vouch_core_uniffi_fn_func_robotics_verify_passport_summary(`paramsJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_vouch_core_uniffi_fn_func_robotics_verify_passport_summary(`paramsJson`: RustBuffer.ByValue,`postQuantumJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_vouch_core_uniffi_fn_func_robotics_verify_passport_uri(`uri`: RustBuffer.ByValue,`publicKey`: RustBuffer.ByValue,`nowIso`: RustBuffer.ByValue,`issuerDid`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_vouch_core_uniffi_fn_func_robotics_verify_passport_uri(`uri`: RustBuffer.ByValue,`publicKey`: RustBuffer.ByValue,`nowIso`: RustBuffer.ByValue,`issuerDid`: RustBuffer.ByValue,`postQuantumJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_vouch_core_uniffi_fn_func_robotics_verify_perception(`credentialJson`: RustBuffer.ByValue,`publicKey`: RustBuffer.ByValue,`frameMb`: RustBuffer.ByValue,`issuerDid`: RustBuffer.ByValue,`nowIso`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_vouch_core_uniffi_fn_func_robotics_verify_perception(`credentialJson`: RustBuffer.ByValue,`publicKey`: RustBuffer.ByValue,`frameMb`: RustBuffer.ByValue,`issuerDid`: RustBuffer.ByValue,`nowIso`: RustBuffer.ByValue,`postQuantumJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_vouch_core_uniffi_fn_func_robotics_verify_perception_claim(`paramsJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_vouch_core_uniffi_fn_func_robotics_verify_perception_claim(`paramsJson`: RustBuffer.ByValue,`postQuantumJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_vouch_core_uniffi_fn_func_robotics_verify_perception_log(`entriesJson`: RustBuffer.ByValue,`genesisPrevHash`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_vouch_core_uniffi_fn_func_robotics_verify_perception_segment(`paramsJson`: RustBuffer.ByValue,`publicKey`: RustBuffer.ByValue,`issuerDid`: RustBuffer.ByValue,`nowIso`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_vouch_core_uniffi_fn_func_robotics_verify_perception_segment(`paramsJson`: RustBuffer.ByValue,`publicKey`: RustBuffer.ByValue,`issuerDid`: RustBuffer.ByValue,`nowIso`: RustBuffer.ByValue,`postQuantumJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_vouch_core_uniffi_fn_func_robotics_verify_pq(`credentialJson`: RustBuffer.ByValue,`ed25519Public`: RustBuffer.ByValue,`mldsa44Public`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_vouch_core_uniffi_fn_func_robotics_verify_pq(`credentialJson`: RustBuffer.ByValue,`ed25519Public`: RustBuffer.ByValue,`mldsaPublic`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Byte
-    fun uniffi_vouch_core_uniffi_fn_func_robotics_verify_presence_attestation(`paramsJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_vouch_core_uniffi_fn_func_robotics_verify_presence_attestation(`paramsJson`: RustBuffer.ByValue,`postQuantumJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_vouch_core_uniffi_fn_func_robotics_verify_provenance(`attestationJson`: RustBuffer.ByValue,`publicKey`: RustBuffer.ByValue,`configJson`: RustBuffer.ByValue,`issuerDid`: RustBuffer.ByValue,`nowIso`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_vouch_core_uniffi_fn_func_robotics_verify_provenance(`attestationJson`: RustBuffer.ByValue,`publicKey`: RustBuffer.ByValue,`configJson`: RustBuffer.ByValue,`issuerDid`: RustBuffer.ByValue,`nowIso`: RustBuffer.ByValue,`postQuantumJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_vouch_core_uniffi_fn_func_robotics_verify_provenance_chain(`paramsJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_vouch_core_uniffi_fn_func_robotics_verify_provenance_chain(`paramsJson`: RustBuffer.ByValue,`postQuantumJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_vouch_core_uniffi_fn_func_robotics_verify_range_observation(`paramsJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_vouch_core_uniffi_fn_func_robotics_verify_range_observation(`paramsJson`: RustBuffer.ByValue,`postQuantumJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_vouch_core_uniffi_fn_func_robotics_verify_robot_credential(`credentialJson`: RustBuffer.ByValue,`ed25519Public`: RustBuffer.ByValue,`mldsa44Public`: RustBuffer.ByValue,`issuerDid`: RustBuffer.ByValue,`nowIso`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_vouch_core_uniffi_fn_func_robotics_verify_robot_credential(`credentialJson`: RustBuffer.ByValue,`ed25519Public`: RustBuffer.ByValue,`mldsaPublic`: RustBuffer.ByValue,`issuerDid`: RustBuffer.ByValue,`nowIso`: RustBuffer.ByValue,`requirePostQuantum`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Byte
     fun uniffi_vouch_core_uniffi_fn_func_robotics_verify_robot_identity_chain(`paramsJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_vouch_core_uniffi_fn_func_robotics_verify_safety_evidence(`credentialJson`: RustBuffer.ByValue,`robotPublicKey`: RustBuffer.ByValue,`entriesJson`: RustBuffer.ByValue,`issuerDid`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_vouch_core_uniffi_fn_func_robotics_verify_safety_evidence(`credentialJson`: RustBuffer.ByValue,`robotPublicKey`: RustBuffer.ByValue,`entriesJson`: RustBuffer.ByValue,`issuerDid`: RustBuffer.ByValue,`postQuantumJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_vouch_core_uniffi_fn_func_robotics_verify_safety_log(`entriesJson`: RustBuffer.ByValue,`genesisPrevHash`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_vouch_core_uniffi_fn_func_robotics_verify_safety_record(`credentialJson`: RustBuffer.ByValue,`publicKey`: RustBuffer.ByValue,`entriesJson`: RustBuffer.ByValue,`issuerDid`: RustBuffer.ByValue,`nowIso`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_vouch_core_uniffi_fn_func_robotics_verify_safety_record(`credentialJson`: RustBuffer.ByValue,`publicKey`: RustBuffer.ByValue,`entriesJson`: RustBuffer.ByValue,`issuerDid`: RustBuffer.ByValue,`nowIso`: RustBuffer.ByValue,`postQuantumJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_vouch_core_uniffi_fn_func_robotics_verify_swarm_membership(`paramsJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_vouch_core_uniffi_fn_func_robotics_verify_swarm_membership(`paramsJson`: RustBuffer.ByValue,`postQuantumJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_vouch_core_uniffi_fn_func_robotics_verify_time_quality_attestation(`paramsJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_vouch_core_uniffi_fn_func_robotics_verify_time_quality_attestation(`paramsJson`: RustBuffer.ByValue,`postQuantumJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_vouch_core_uniffi_fn_func_robotics_verify_trust_state_update(`paramsJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_vouch_core_uniffi_fn_func_robotics_verify_trust_state_update(`paramsJson`: RustBuffer.ByValue,`postQuantumJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_vouch_core_uniffi_fn_func_robotics_verify_validity_witness(`paramsJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_vouch_core_uniffi_fn_func_robotics_verify_validity_witness(`paramsJson`: RustBuffer.ByValue,`postQuantumJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_vouch_core_uniffi_fn_func_robotics_verify_wear_attestation(`credentialJson`: RustBuffer.ByValue,`publicKey`: RustBuffer.ByValue,`issuerDid`: RustBuffer.ByValue,`nowIso`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_vouch_core_uniffi_fn_func_robotics_verify_wear_attestation(`credentialJson`: RustBuffer.ByValue,`publicKey`: RustBuffer.ByValue,`issuerDid`: RustBuffer.ByValue,`nowIso`: RustBuffer.ByValue,`postQuantumJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_vouch_core_uniffi_fn_func_robotics_verify_wear_chain(`paramsJson`: RustBuffer.ByValue,`publicKey`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_vouch_core_uniffi_fn_func_robotics_verify_wear_chain(`paramsJson`: RustBuffer.ByValue,`publicKey`: RustBuffer.ByValue,`postQuantumJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_vouch_core_uniffi_fn_func_robotics_within_beam(`paramsJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
@@ -1946,11 +1946,11 @@ internal interface UniffiLib : Library {
     ): Byte
     fun uniffi_vouch_core_uniffi_fn_func_verify_with_did_webvh_log(`requestJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_vouch_core_uniffi_fn_func_verify_with_keys(`credentialJson`: RustBuffer.ByValue,`ed25519PublicKey`: RustBuffer.ByValue,`mldsa44PublicKey`: RustBuffer.ByValue,`slhdsa128PublicKey`: RustBuffer.ByValue,`nowIso`: RustBuffer.ByValue,`clockSkewSeconds`: Long,`trustedRoot`: RustBuffer.ByValue,`requirePostQuantum`: Byte,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_vouch_core_uniffi_fn_func_verify_with_keys(`credentialJson`: RustBuffer.ByValue,`ed25519PublicKey`: RustBuffer.ByValue,`mldsaPublicKey`: RustBuffer.ByValue,`slhdsa128PublicKey`: RustBuffer.ByValue,`nowIso`: RustBuffer.ByValue,`clockSkewSeconds`: Long,`trustedRoot`: RustBuffer.ByValue,`requirePostQuantum`: Byte,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_vouch_core_uniffi_fn_func_verify_with_root_keys(`credentialJson`: RustBuffer.ByValue,`publicKey`: RustBuffer.ByValue,`nowIso`: RustBuffer.ByValue,`clockSkewSeconds`: Long,`rootKeys`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_vouch_core_uniffi_fn_func_verify_with_root_keys(`credentialJson`: RustBuffer.ByValue,`publicKey`: RustBuffer.ByValue,`mldsaPublicKey`: RustBuffer.ByValue,`nowIso`: RustBuffer.ByValue,`clockSkewSeconds`: Long,`rootKeys`: RustBuffer.ByValue,`grantMldsaKeys`: RustBuffer.ByValue,`requirePostQuantum`: Byte,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_vouch_core_uniffi_fn_func_verify_with_roots(`credentialJson`: RustBuffer.ByValue,`publicKey`: RustBuffer.ByValue,`nowIso`: RustBuffer.ByValue,`clockSkewSeconds`: Long,`trustedRoot`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_vouch_core_uniffi_fn_func_verify_with_roots(`credentialJson`: RustBuffer.ByValue,`publicKey`: RustBuffer.ByValue,`mldsaPublicKey`: RustBuffer.ByValue,`nowIso`: RustBuffer.ByValue,`clockSkewSeconds`: Long,`trustedRoot`: RustBuffer.ByValue,`grantMldsaKeys`: RustBuffer.ByValue,`requirePostQuantum`: Byte,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_vouch_core_uniffi_fn_func_version(uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
@@ -2122,7 +2122,7 @@ internal interface UniffiLib : Library {
     ): Short
     fun uniffi_vouch_core_uniffi_checksum_func_generate_ed25519(
     ): Short
-    fun uniffi_vouch_core_uniffi_checksum_func_generate_mldsa44(
+    fun uniffi_vouch_core_uniffi_checksum_func_generate_mldsa(
     ): Short
     fun uniffi_vouch_core_uniffi_checksum_func_generate_slhdsa128(
     ): Short
@@ -2164,9 +2164,9 @@ internal interface UniffiLib : Library {
     ): Short
     fun uniffi_vouch_core_uniffi_checksum_func_media_rules(
     ): Short
-    fun uniffi_vouch_core_uniffi_checksum_func_mldsa44_sign(
+    fun uniffi_vouch_core_uniffi_checksum_func_mldsa_sign(
     ): Short
-    fun uniffi_vouch_core_uniffi_checksum_func_mldsa44_verify(
+    fun uniffi_vouch_core_uniffi_checksum_func_mldsa_verify(
     ): Short
     fun uniffi_vouch_core_uniffi_checksum_func_normalize_trusted_root(
     ): Short
@@ -2727,7 +2727,7 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_vouch_core_uniffi_checksum_func_check_attached_authority_state() != 27605.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_vouch_core_uniffi_checksum_func_check_credential_status() != 16727.toShort()) {
+    if (lib.uniffi_vouch_core_uniffi_checksum_func_check_credential_status() != 55905.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_vouch_core_uniffi_checksum_func_check_json_no_duplicates() != 12868.toShort()) {
@@ -2781,7 +2781,7 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_vouch_core_uniffi_checksum_func_generate_ed25519() != 59430.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_vouch_core_uniffi_checksum_func_generate_mldsa44() != 54513.toShort()) {
+    if (lib.uniffi_vouch_core_uniffi_checksum_func_generate_mldsa() != 33060.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_vouch_core_uniffi_checksum_func_generate_slhdsa128() != 4621.toShort()) {
@@ -2844,10 +2844,10 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_vouch_core_uniffi_checksum_func_media_rules() != 15450.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_vouch_core_uniffi_checksum_func_mldsa44_sign() != 3237.toShort()) {
+    if (lib.uniffi_vouch_core_uniffi_checksum_func_mldsa_sign() != 44100.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_vouch_core_uniffi_checksum_func_mldsa44_verify() != 13517.toShort()) {
+    if (lib.uniffi_vouch_core_uniffi_checksum_func_mldsa_verify() != 64823.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_vouch_core_uniffi_checksum_func_normalize_trusted_root() != 9751.toShort()) {
@@ -2898,7 +2898,7 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_vouch_core_uniffi_checksum_func_robot_tools_rules() != 622.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_accept_trust_state_update() != 35023.toShort()) {
+    if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_accept_trust_state_update() != 34902.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_attach_status() != 52868.toShort()) {
@@ -2913,7 +2913,7 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_attenuates_grant() != 44327.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_authorize_access() != 6849.toShort()) {
+    if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_authorize_access() != 62666.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_autonomy_permits() != 26913.toShort()) {
@@ -2928,7 +2928,7 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_blackbox_open() != 17922.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_build_accept() != 60704.toShort()) {
+    if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_build_accept() != 53496.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_build_access_grant() != 38822.toShort()) {
@@ -2955,7 +2955,7 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_build_conditional_revocation() != 50090.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_build_confirm() != 40890.toShort()) {
+    if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_build_confirm() != 7175.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_build_conformance_attestation() != 65460.toShort()) {
@@ -3108,7 +3108,7 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_call_limited() != 2251.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_check_action() != 42107.toShort()) {
+    if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_check_action() != 47810.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_check_conformance() != 59136.toShort()) {
@@ -3117,7 +3117,7 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_check_control_continuity() != 30038.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_check_credential_status_signed() != 28308.toShort()) {
+    if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_check_credential_status_signed() != 48556.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_check_in_domain() != 29637.toShort()) {
@@ -3132,7 +3132,7 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_check_status() != 18116.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_conditional_revocation_active() != 56457.toShort()) {
+    if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_conditional_revocation_active() != 37812.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_config_hash() != 26297.toShort()) {
@@ -3141,13 +3141,13 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_controller_at() != 32156.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_count_consistent() != 61920.toShort()) {
+    if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_count_consistent() != 64891.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_cross_check_perception() != 5614.toShort()) {
+    if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_cross_check_perception() != 18249.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_custody_chain_ok() != 48876.toShort()) {
+    if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_custody_chain_ok() != 29796.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_decay_permits() != 60697.toShort()) {
@@ -3168,7 +3168,7 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_epoch_gap_budget() != 12640.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_evaluate_snapshot_freshness() != 19.toShort()) {
+    if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_evaluate_snapshot_freshness() != 58924.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_expected_doppler_hz() != 28058.toShort()) {
@@ -3210,19 +3210,19 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_is_pq() != 7362.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_is_quarantined() != 55883.toShort()) {
+    if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_is_quarantined() != 58809.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_kinematically_reachable() != 32984.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_lease_permits() != 56902.toShort()) {
+    if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_lease_permits() != 163.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_locate_condition_change() != 12213.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_location_confirmed() != 35582.toShort()) {
+    if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_location_confirmed() != 50182.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_migrate_to_pq() != 13346.toShort()) {
@@ -3234,7 +3234,7 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_motion_digest() != 12330.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_node_standing() != 38916.toShort()) {
+    if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_node_standing() != 19842.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_nonce_acceptable() != 58816.toShort()) {
@@ -3294,25 +3294,25 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_validate_safety_summary() != 36170.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_verify_accept() != 32295.toShort()) {
+    if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_verify_accept() != 42124.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_verify_access_grant() != 64720.toShort()) {
+    if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_verify_access_grant() != 18054.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_verify_action_authorization() != 15411.toShort()) {
+    if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_verify_action_authorization() != 37735.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_verify_autonomy_schedule() != 42164.toShort()) {
+    if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_verify_autonomy_schedule() != 44898.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_verify_beam_presence() != 54458.toShort()) {
+    if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_verify_beam_presence() != 2841.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_verify_blackbox_head() != 37966.toShort()) {
+    if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_verify_blackbox_head() != 60634.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_verify_bundle_trust() != 37757.toShort()) {
+    if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_verify_bundle_trust() != 11264.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_verify_chain() != 44543.toShort()) {
@@ -3321,187 +3321,187 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_verify_chain_against_head() != 52923.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_verify_collective_action() != 24330.toShort()) {
+    if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_verify_collective_action() != 46353.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_verify_conditional_revocation() != 18951.toShort()) {
+    if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_verify_conditional_revocation() != 11793.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_verify_confirm() != 3374.toShort()) {
+    if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_verify_confirm() != 45405.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_verify_conformance_attestation() != 62171.toShort()) {
+    if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_verify_conformance_attestation() != 43932.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_verify_consent_evidence() != 5661.toShort()) {
+    if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_verify_consent_evidence() != 61622.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_verify_consent_token() != 62520.toShort()) {
+    if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_verify_consent_token() != 6135.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_verify_continuity_chain() != 24137.toShort()) {
+    if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_verify_continuity_chain() != 45127.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_verify_control_chain() != 53944.toShort()) {
+    if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_verify_control_chain() != 18961.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_verify_control_handoff() != 58027.toShort()) {
+    if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_verify_control_handoff() != 43716.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_verify_custody_chain() != 41057.toShort()) {
+    if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_verify_custody_chain() != 52444.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_verify_custody_transfer() != 48502.toShort()) {
+    if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_verify_custody_transfer() != 35086.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_verify_decommission() != 44268.toShort()) {
+    if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_verify_decommission() != 3499.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_verify_distress_attestation() != 60448.toShort()) {
+    if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_verify_distress_attestation() != 47837.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_verify_embodiment() != 22584.toShort()) {
+    if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_verify_embodiment() != 53887.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_verify_freshness_token() != 37858.toShort()) {
+    if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_verify_freshness_token() != 39768.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_verify_fused_attestation() != 7846.toShort()) {
+    if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_verify_fused_attestation() != 25183.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_verify_fusion_inputs() != 39097.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_verify_geoscoped_grant() != 2270.toShort()) {
+    if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_verify_geoscoped_grant() != 55440.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_verify_handoff() != 38032.toShort()) {
+    if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_verify_handoff() != 53170.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_verify_handoff_chain() != 49788.toShort()) {
+    if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_verify_handoff_chain() != 65329.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_verify_handover_ack() != 54706.toShort()) {
+    if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_verify_handover_ack() != 44641.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_verify_heartbeat() != 56921.toShort()) {
+    if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_verify_heartbeat() != 17622.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_verify_human_handover() != 28872.toShort()) {
+    if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_verify_human_handover() != 27832.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_verify_identity() != 62865.toShort()) {
+    if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_verify_identity() != 6333.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_verify_integrity_chain() != 39421.toShort()) {
+    if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_verify_integrity_chain() != 23384.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_verify_integrity_risk_attestation() != 35024.toShort()) {
+    if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_verify_integrity_risk_attestation() != 30862.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_verify_interaction_attestation() != 13785.toShort()) {
+    if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_verify_interaction_attestation() != 47327.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_verify_key_continuity() != 10388.toShort()) {
+    if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_verify_key_continuity() != 25402.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_verify_key_history() != 38289.toShort()) {
+    if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_verify_key_history() != 5999.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_verify_key_rotation() != 153.toShort()) {
+    if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_verify_key_rotation() != 33614.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_verify_killswitch() != 42552.toShort()) {
+    if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_verify_killswitch() != 38795.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_verify_lease() != 56222.toShort()) {
+    if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_verify_lease() != 16512.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_verify_lease_chain() != 27277.toShort()) {
+    if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_verify_lease_chain() != 39439.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_verify_non_revocation() != 7759.toShort()) {
+    if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_verify_non_revocation() != 35458.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_verify_non_revocation_proof() != 59402.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_verify_odd_conformance() != 51079.toShort()) {
+    if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_verify_odd_conformance() != 44480.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_verify_odd_credential() != 10010.toShort()) {
+    if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_verify_odd_credential() != 55239.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_verify_ownership_transfer() != 2350.toShort()) {
+    if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_verify_ownership_transfer() != 6007.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_verify_passport() != 21383.toShort()) {
+    if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_verify_passport() != 43126.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_verify_passport_summary() != 29283.toShort()) {
+    if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_verify_passport_summary() != 55830.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_verify_passport_uri() != 61184.toShort()) {
+    if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_verify_passport_uri() != 32896.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_verify_perception() != 42647.toShort()) {
+    if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_verify_perception() != 67.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_verify_perception_claim() != 16759.toShort()) {
+    if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_verify_perception_claim() != 31433.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_verify_perception_log() != 23171.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_verify_perception_segment() != 22094.toShort()) {
+    if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_verify_perception_segment() != 10256.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_verify_pq() != 39365.toShort()) {
+    if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_verify_pq() != 1924.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_verify_presence_attestation() != 9035.toShort()) {
+    if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_verify_presence_attestation() != 5832.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_verify_provenance() != 54411.toShort()) {
+    if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_verify_provenance() != 3322.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_verify_provenance_chain() != 7048.toShort()) {
+    if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_verify_provenance_chain() != 26366.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_verify_range_observation() != 35090.toShort()) {
+    if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_verify_range_observation() != 8348.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_verify_robot_credential() != 34982.toShort()) {
+    if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_verify_robot_credential() != 47150.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_verify_robot_identity_chain() != 54366.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_verify_safety_evidence() != 26331.toShort()) {
+    if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_verify_safety_evidence() != 65228.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_verify_safety_log() != 12587.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_verify_safety_record() != 51673.toShort()) {
+    if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_verify_safety_record() != 7076.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_verify_swarm_membership() != 60933.toShort()) {
+    if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_verify_swarm_membership() != 59141.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_verify_time_quality_attestation() != 59182.toShort()) {
+    if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_verify_time_quality_attestation() != 62066.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_verify_trust_state_update() != 57612.toShort()) {
+    if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_verify_trust_state_update() != 26096.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_verify_validity_witness() != 13044.toShort()) {
+    if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_verify_validity_witness() != 22371.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_verify_wear_attestation() != 63093.toShort()) {
+    if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_verify_wear_attestation() != 30387.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_verify_wear_chain() != 39839.toShort()) {
+    if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_verify_wear_chain() != 53178.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_within_beam() != 30678.toShort()) {
@@ -3606,13 +3606,13 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_vouch_core_uniffi_checksum_func_verify_with_did_webvh_log() != 11734.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_vouch_core_uniffi_checksum_func_verify_with_keys() != 17307.toShort()) {
+    if (lib.uniffi_vouch_core_uniffi_checksum_func_verify_with_keys() != 59921.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_vouch_core_uniffi_checksum_func_verify_with_root_keys() != 17566.toShort()) {
+    if (lib.uniffi_vouch_core_uniffi_checksum_func_verify_with_root_keys() != 62031.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_vouch_core_uniffi_checksum_func_verify_with_roots() != 23450.toShort()) {
+    if (lib.uniffi_vouch_core_uniffi_checksum_func_verify_with_roots() != 61861.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_vouch_core_uniffi_checksum_func_version() != 28413.toShort()) {
@@ -3962,7 +3962,9 @@ data class FleetOptions (
     var `requireResource`: kotlin.String?, 
     var `checkStatus`: kotlin.Boolean, 
     var `statusListsJson`: kotlin.String?, 
-    var `maxDepth`: kotlin.UInt? = null
+    var `maxDepth`: kotlin.UInt? = null, 
+    var `mldsaKeys`: Map<kotlin.String, kotlin.ByteArray>? = null, 
+    var `requirePostQuantum`: kotlin.Boolean = true
 ) {
     
     companion object
@@ -3983,6 +3985,8 @@ public object FfiConverterTypeFleetOptions: FfiConverterRustBuffer<FleetOptions>
             FfiConverterBoolean.read(buf),
             FfiConverterOptionalString.read(buf),
             FfiConverterOptionalUInt.read(buf),
+            FfiConverterOptionalMapStringByteArray.read(buf),
+            FfiConverterBoolean.read(buf),
         )
     }
 
@@ -3995,7 +3999,9 @@ public object FfiConverterTypeFleetOptions: FfiConverterRustBuffer<FleetOptions>
             FfiConverterOptionalString.allocationSize(value.`requireResource`) +
             FfiConverterBoolean.allocationSize(value.`checkStatus`) +
             FfiConverterOptionalString.allocationSize(value.`statusListsJson`) +
-            FfiConverterOptionalUInt.allocationSize(value.`maxDepth`)
+            FfiConverterOptionalUInt.allocationSize(value.`maxDepth`) +
+            FfiConverterOptionalMapStringByteArray.allocationSize(value.`mldsaKeys`) +
+            FfiConverterBoolean.allocationSize(value.`requirePostQuantum`)
     )
 
     override fun write(value: FleetOptions, buf: ByteBuffer) {
@@ -4008,6 +4014,8 @@ public object FfiConverterTypeFleetOptions: FfiConverterRustBuffer<FleetOptions>
             FfiConverterBoolean.write(value.`checkStatus`, buf)
             FfiConverterOptionalString.write(value.`statusListsJson`, buf)
             FfiConverterOptionalUInt.write(value.`maxDepth`, buf)
+            FfiConverterOptionalMapStringByteArray.write(value.`mldsaKeys`, buf)
+            FfiConverterBoolean.write(value.`requirePostQuantum`, buf)
     }
 }
 
@@ -4347,6 +4355,38 @@ public object FfiConverterOptionalLong: FfiConverterRustBuffer<kotlin.Long?> {
 /**
  * @suppress
  */
+public object FfiConverterOptionalBoolean: FfiConverterRustBuffer<kotlin.Boolean?> {
+    override fun read(buf: ByteBuffer): kotlin.Boolean? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterBoolean.read(buf)
+    }
+
+    override fun allocationSize(value: kotlin.Boolean?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterBoolean.allocationSize(value)
+        }
+    }
+
+    override fun write(value: kotlin.Boolean?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterBoolean.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterOptionalString: FfiConverterRustBuffer<kotlin.String?> {
     override fun read(buf: ByteBuffer): kotlin.String? {
         if (buf.get().toInt() == 0) {
@@ -4401,6 +4441,38 @@ public object FfiConverterOptionalByteArray: FfiConverterRustBuffer<kotlin.ByteA
         } else {
             buf.put(1)
             FfiConverterByteArray.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterOptionalMapStringByteArray: FfiConverterRustBuffer<Map<kotlin.String, kotlin.ByteArray>?> {
+    override fun read(buf: ByteBuffer): Map<kotlin.String, kotlin.ByteArray>? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterMapStringByteArray.read(buf)
+    }
+
+    override fun allocationSize(value: Map<kotlin.String, kotlin.ByteArray>?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterMapStringByteArray.allocationSize(value)
+        }
+    }
+
+    override fun write(value: Map<kotlin.String, kotlin.ByteArray>?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterMapStringByteArray.write(value, buf)
         }
     }
 }
@@ -4571,11 +4643,11 @@ public object FfiConverterMapStringByteArray: FfiConverterRustBuffer<Map<kotlin.
     }
     
 
-    @Throws(VouchException::class) fun `checkCredentialStatus`(`credentialJson`: kotlin.String, `statusListsJson`: kotlin.String, `issuerPublicKey`: kotlin.ByteArray?, `issuerMldsa44PublicKey`: kotlin.ByteArray?, `nowIso`: kotlin.String, `clockSkewSeconds`: kotlin.Long): kotlin.String {
+    @Throws(VouchException::class) fun `checkCredentialStatus`(`credentialJson`: kotlin.String, `statusListsJson`: kotlin.String, `issuerPublicKey`: kotlin.ByteArray?, `issuerMldsaPublicKey`: kotlin.ByteArray?, `nowIso`: kotlin.String, `clockSkewSeconds`: kotlin.Long): kotlin.String {
             return FfiConverterString.lift(
     uniffiRustCallWithError(VouchException) { _status ->
     UniffiLib.INSTANCE.uniffi_vouch_core_uniffi_fn_func_check_credential_status(
-        FfiConverterString.lower(`credentialJson`),FfiConverterString.lower(`statusListsJson`),FfiConverterOptionalByteArray.lower(`issuerPublicKey`),FfiConverterOptionalByteArray.lower(`issuerMldsa44PublicKey`),FfiConverterString.lower(`nowIso`),FfiConverterLong.lower(`clockSkewSeconds`),_status)
+        FfiConverterString.lower(`credentialJson`),FfiConverterString.lower(`statusListsJson`),FfiConverterOptionalByteArray.lower(`issuerPublicKey`),FfiConverterOptionalByteArray.lower(`issuerMldsaPublicKey`),FfiConverterString.lower(`nowIso`),FfiConverterLong.lower(`clockSkewSeconds`),_status)
 }
     )
     }
@@ -4748,11 +4820,11 @@ public object FfiConverterMapStringByteArray: FfiConverterRustBuffer<Map<kotlin.
     }
     
 
-    @Throws(VouchException::class) fun `generateMldsa44`(): MlDsaKeyPair {
+    @Throws(VouchException::class) fun `generateMldsa`(`level`: kotlin.String?): MlDsaKeyPair {
             return FfiConverterTypeMlDsaKeyPair.lift(
     uniffiRustCallWithError(VouchException) { _status ->
-    UniffiLib.INSTANCE.uniffi_vouch_core_uniffi_fn_func_generate_mldsa44(
-        _status)
+    UniffiLib.INSTANCE.uniffi_vouch_core_uniffi_fn_func_generate_mldsa(
+        FfiConverterOptionalString.lower(`level`),_status)
 }
     )
     }
@@ -4956,20 +5028,20 @@ public object FfiConverterMapStringByteArray: FfiConverterRustBuffer<Map<kotlin.
     }
     
 
-    @Throws(VouchException::class) fun `mldsa44Sign`(`secret`: kotlin.ByteArray, `publicKey`: kotlin.ByteArray, `message`: kotlin.ByteArray): kotlin.ByteArray {
+    @Throws(VouchException::class) fun `mldsaSign`(`secret`: kotlin.ByteArray, `publicKey`: kotlin.ByteArray, `message`: kotlin.ByteArray): kotlin.ByteArray {
             return FfiConverterByteArray.lift(
     uniffiRustCallWithError(VouchException) { _status ->
-    UniffiLib.INSTANCE.uniffi_vouch_core_uniffi_fn_func_mldsa44_sign(
+    UniffiLib.INSTANCE.uniffi_vouch_core_uniffi_fn_func_mldsa_sign(
         FfiConverterByteArray.lower(`secret`),FfiConverterByteArray.lower(`publicKey`),FfiConverterByteArray.lower(`message`),_status)
 }
     )
     }
     
 
-    @Throws(VouchException::class) fun `mldsa44Verify`(`publicKey`: kotlin.ByteArray, `message`: kotlin.ByteArray, `signature`: kotlin.ByteArray): kotlin.Boolean {
+    @Throws(VouchException::class) fun `mldsaVerify`(`publicKey`: kotlin.ByteArray, `message`: kotlin.ByteArray, `signature`: kotlin.ByteArray): kotlin.Boolean {
             return FfiConverterBoolean.lift(
     uniffiRustCallWithError(VouchException) { _status ->
-    UniffiLib.INSTANCE.uniffi_vouch_core_uniffi_fn_func_mldsa44_verify(
+    UniffiLib.INSTANCE.uniffi_vouch_core_uniffi_fn_func_mldsa_verify(
         FfiConverterByteArray.lower(`publicKey`),FfiConverterByteArray.lower(`message`),FfiConverterByteArray.lower(`signature`),_status)
 }
     )
@@ -5134,11 +5206,11 @@ public object FfiConverterMapStringByteArray: FfiConverterRustBuffer<Map<kotlin.
     }
     
 
-    @Throws(VouchException::class) fun `roboticsAcceptTrustStateUpdate`(`paramsJson`: kotlin.String): kotlin.String {
+    @Throws(VouchException::class) fun `roboticsAcceptTrustStateUpdate`(`paramsJson`: kotlin.String, `postQuantumJson`: kotlin.String?): kotlin.String {
             return FfiConverterString.lift(
     uniffiRustCallWithError(VouchException) { _status ->
     UniffiLib.INSTANCE.uniffi_vouch_core_uniffi_fn_func_robotics_accept_trust_state_update(
-        FfiConverterString.lower(`paramsJson`),_status)
+        FfiConverterString.lower(`paramsJson`),FfiConverterOptionalString.lower(`postQuantumJson`),_status)
 }
     )
     }
@@ -5184,11 +5256,11 @@ public object FfiConverterMapStringByteArray: FfiConverterRustBuffer<Map<kotlin.
     }
     
 
-    @Throws(VouchException::class) fun `roboticsAuthorizeAccess`(`paramsJson`: kotlin.String, `operatorPublicKey`: kotlin.ByteArray, `robotPublicKey`: kotlin.ByteArray): kotlin.String {
+    @Throws(VouchException::class) fun `roboticsAuthorizeAccess`(`paramsJson`: kotlin.String, `operatorPublicKey`: kotlin.ByteArray, `robotPublicKey`: kotlin.ByteArray, `postQuantumJson`: kotlin.String?): kotlin.String {
             return FfiConverterString.lift(
     uniffiRustCallWithError(VouchException) { _status ->
     UniffiLib.INSTANCE.uniffi_vouch_core_uniffi_fn_func_robotics_authorize_access(
-        FfiConverterString.lower(`paramsJson`),FfiConverterByteArray.lower(`operatorPublicKey`),FfiConverterByteArray.lower(`robotPublicKey`),_status)
+        FfiConverterString.lower(`paramsJson`),FfiConverterByteArray.lower(`operatorPublicKey`),FfiConverterByteArray.lower(`robotPublicKey`),FfiConverterOptionalString.lower(`postQuantumJson`),_status)
 }
     )
     }
@@ -5234,11 +5306,11 @@ public object FfiConverterMapStringByteArray: FfiConverterRustBuffer<Map<kotlin.
     }
     
 
-    @Throws(VouchException::class) fun `roboticsBuildAccept`(`signerSeed`: kotlin.ByteArray, `helloJson`: kotlin.String, `helloPublicKey`: kotlin.ByteArray, `policyJson`: kotlin.String, `paramsJson`: kotlin.String): kotlin.String {
+    @Throws(VouchException::class) fun `roboticsBuildAccept`(`signerSeed`: kotlin.ByteArray, `helloJson`: kotlin.String, `helloPublicKey`: kotlin.ByteArray, `policyJson`: kotlin.String, `paramsJson`: kotlin.String, `postQuantumJson`: kotlin.String?): kotlin.String {
             return FfiConverterString.lift(
     uniffiRustCallWithError(VouchException) { _status ->
     UniffiLib.INSTANCE.uniffi_vouch_core_uniffi_fn_func_robotics_build_accept(
-        FfiConverterByteArray.lower(`signerSeed`),FfiConverterString.lower(`helloJson`),FfiConverterByteArray.lower(`helloPublicKey`),FfiConverterString.lower(`policyJson`),FfiConverterString.lower(`paramsJson`),_status)
+        FfiConverterByteArray.lower(`signerSeed`),FfiConverterString.lower(`helloJson`),FfiConverterByteArray.lower(`helloPublicKey`),FfiConverterString.lower(`policyJson`),FfiConverterString.lower(`paramsJson`),FfiConverterOptionalString.lower(`postQuantumJson`),_status)
 }
     )
     }
@@ -5324,11 +5396,11 @@ public object FfiConverterMapStringByteArray: FfiConverterRustBuffer<Map<kotlin.
     }
     
 
-    @Throws(VouchException::class) fun `roboticsBuildConfirm`(`signerSeed`: kotlin.ByteArray, `fromDid`: kotlin.String, `sessionJson`: kotlin.String, `created`: kotlin.String): kotlin.String {
+    @Throws(VouchException::class) fun `roboticsBuildConfirm`(`signerSeed`: kotlin.ByteArray, `fromDid`: kotlin.String, `sessionJson`: kotlin.String, `created`: kotlin.String, `paramsJson`: kotlin.String): kotlin.String {
             return FfiConverterString.lift(
     uniffiRustCallWithError(VouchException) { _status ->
     UniffiLib.INSTANCE.uniffi_vouch_core_uniffi_fn_func_robotics_build_confirm(
-        FfiConverterByteArray.lower(`signerSeed`),FfiConverterString.lower(`fromDid`),FfiConverterString.lower(`sessionJson`),FfiConverterString.lower(`created`),_status)
+        FfiConverterByteArray.lower(`signerSeed`),FfiConverterString.lower(`fromDid`),FfiConverterString.lower(`sessionJson`),FfiConverterString.lower(`created`),FfiConverterString.lower(`paramsJson`),_status)
 }
     )
     }
@@ -5834,11 +5906,11 @@ public object FfiConverterMapStringByteArray: FfiConverterRustBuffer<Map<kotlin.
     }
     
 
-    @Throws(VouchException::class) fun `roboticsCheckAction`(`scopeCredentialJson`: kotlin.String, `actionJson`: kotlin.String, `publicKey`: kotlin.ByteArray, `issuerDid`: kotlin.String?, `robotDid`: kotlin.String?, `nowIso`: kotlin.String?): kotlin.String {
+    @Throws(VouchException::class) fun `roboticsCheckAction`(`scopeCredentialJson`: kotlin.String, `actionJson`: kotlin.String, `publicKey`: kotlin.ByteArray, `issuerDid`: kotlin.String?, `robotDid`: kotlin.String?, `nowIso`: kotlin.String?, `postQuantumJson`: kotlin.String?): kotlin.String {
             return FfiConverterString.lift(
     uniffiRustCallWithError(VouchException) { _status ->
     UniffiLib.INSTANCE.uniffi_vouch_core_uniffi_fn_func_robotics_check_action(
-        FfiConverterString.lower(`scopeCredentialJson`),FfiConverterString.lower(`actionJson`),FfiConverterByteArray.lower(`publicKey`),FfiConverterOptionalString.lower(`issuerDid`),FfiConverterOptionalString.lower(`robotDid`),FfiConverterOptionalString.lower(`nowIso`),_status)
+        FfiConverterString.lower(`scopeCredentialJson`),FfiConverterString.lower(`actionJson`),FfiConverterByteArray.lower(`publicKey`),FfiConverterOptionalString.lower(`issuerDid`),FfiConverterOptionalString.lower(`robotDid`),FfiConverterOptionalString.lower(`nowIso`),FfiConverterOptionalString.lower(`postQuantumJson`),_status)
 }
     )
     }
@@ -5864,11 +5936,11 @@ public object FfiConverterMapStringByteArray: FfiConverterRustBuffer<Map<kotlin.
     }
     
 
-    @Throws(VouchException::class) fun `roboticsCheckCredentialStatusSigned`(`paramsJson`: kotlin.String): kotlin.String {
+    @Throws(VouchException::class) fun `roboticsCheckCredentialStatusSigned`(`paramsJson`: kotlin.String, `postQuantumJson`: kotlin.String?): kotlin.String {
             return FfiConverterString.lift(
     uniffiRustCallWithError(VouchException) { _status ->
     UniffiLib.INSTANCE.uniffi_vouch_core_uniffi_fn_func_robotics_check_credential_status_signed(
-        FfiConverterString.lower(`paramsJson`),_status)
+        FfiConverterString.lower(`paramsJson`),FfiConverterOptionalString.lower(`postQuantumJson`),_status)
 }
     )
     }
@@ -5914,11 +5986,11 @@ public object FfiConverterMapStringByteArray: FfiConverterRustBuffer<Map<kotlin.
     }
     
 
-    @Throws(VouchException::class) fun `roboticsConditionalRevocationActive`(`paramsJson`: kotlin.String): kotlin.String {
+    @Throws(VouchException::class) fun `roboticsConditionalRevocationActive`(`paramsJson`: kotlin.String, `postQuantumJson`: kotlin.String?): kotlin.String {
             return FfiConverterString.lift(
     uniffiRustCallWithError(VouchException) { _status ->
     UniffiLib.INSTANCE.uniffi_vouch_core_uniffi_fn_func_robotics_conditional_revocation_active(
-        FfiConverterString.lower(`paramsJson`),_status)
+        FfiConverterString.lower(`paramsJson`),FfiConverterOptionalString.lower(`postQuantumJson`),_status)
 }
     )
     }
@@ -5944,31 +6016,31 @@ public object FfiConverterMapStringByteArray: FfiConverterRustBuffer<Map<kotlin.
     }
     
 
-    @Throws(VouchException::class) fun `roboticsCountConsistent`(`paramsJson`: kotlin.String): kotlin.String {
+    @Throws(VouchException::class) fun `roboticsCountConsistent`(`paramsJson`: kotlin.String, `postQuantumJson`: kotlin.String?): kotlin.String {
             return FfiConverterString.lift(
     uniffiRustCallWithError(VouchException) { _status ->
     UniffiLib.INSTANCE.uniffi_vouch_core_uniffi_fn_func_robotics_count_consistent(
-        FfiConverterString.lower(`paramsJson`),_status)
+        FfiConverterString.lower(`paramsJson`),FfiConverterOptionalString.lower(`postQuantumJson`),_status)
 }
     )
     }
     
 
-    @Throws(VouchException::class) fun `roboticsCrossCheckPerception`(`paramsJson`: kotlin.String): kotlin.String {
+    @Throws(VouchException::class) fun `roboticsCrossCheckPerception`(`paramsJson`: kotlin.String, `postQuantumJson`: kotlin.String?): kotlin.String {
             return FfiConverterString.lift(
     uniffiRustCallWithError(VouchException) { _status ->
     UniffiLib.INSTANCE.uniffi_vouch_core_uniffi_fn_func_robotics_cross_check_perception(
-        FfiConverterString.lower(`paramsJson`),_status)
+        FfiConverterString.lower(`paramsJson`),FfiConverterOptionalString.lower(`postQuantumJson`),_status)
 }
     )
     }
     
 
-    @Throws(VouchException::class) fun `roboticsCustodyChainOk`(`paramsJson`: kotlin.String): kotlin.String {
+    @Throws(VouchException::class) fun `roboticsCustodyChainOk`(`paramsJson`: kotlin.String, `postQuantumJson`: kotlin.String?): kotlin.String {
             return FfiConverterString.lift(
     uniffiRustCallWithError(VouchException) { _status ->
     UniffiLib.INSTANCE.uniffi_vouch_core_uniffi_fn_func_robotics_custody_chain_ok(
-        FfiConverterString.lower(`paramsJson`),_status)
+        FfiConverterString.lower(`paramsJson`),FfiConverterOptionalString.lower(`postQuantumJson`),_status)
 }
     )
     }
@@ -6034,11 +6106,11 @@ public object FfiConverterMapStringByteArray: FfiConverterRustBuffer<Map<kotlin.
     }
     
 
-    @Throws(VouchException::class) fun `roboticsEvaluateSnapshotFreshness`(`paramsJson`: kotlin.String): kotlin.String {
+    @Throws(VouchException::class) fun `roboticsEvaluateSnapshotFreshness`(`paramsJson`: kotlin.String, `postQuantumJson`: kotlin.String?): kotlin.String {
             return FfiConverterString.lift(
     uniffiRustCallWithError(VouchException) { _status ->
     UniffiLib.INSTANCE.uniffi_vouch_core_uniffi_fn_func_robotics_evaluate_snapshot_freshness(
-        FfiConverterString.lower(`paramsJson`),_status)
+        FfiConverterString.lower(`paramsJson`),FfiConverterOptionalString.lower(`postQuantumJson`),_status)
 }
     )
     }
@@ -6170,11 +6242,11 @@ public object FfiConverterMapStringByteArray: FfiConverterRustBuffer<Map<kotlin.
     }
     
 
-    @Throws(VouchException::class) fun `roboticsIsQuarantined`(`paramsJson`: kotlin.String): kotlin.String {
+    @Throws(VouchException::class) fun `roboticsIsQuarantined`(`paramsJson`: kotlin.String, `postQuantumJson`: kotlin.String?): kotlin.String {
             return FfiConverterString.lift(
     uniffiRustCallWithError(VouchException) { _status ->
     UniffiLib.INSTANCE.uniffi_vouch_core_uniffi_fn_func_robotics_is_quarantined(
-        FfiConverterString.lower(`paramsJson`),_status)
+        FfiConverterString.lower(`paramsJson`),FfiConverterOptionalString.lower(`postQuantumJson`),_status)
 }
     )
     }
@@ -6190,11 +6262,11 @@ public object FfiConverterMapStringByteArray: FfiConverterRustBuffer<Map<kotlin.
     }
     
 
-    @Throws(VouchException::class) fun `roboticsLeasePermits`(`paramsJson`: kotlin.String): kotlin.Boolean {
+    @Throws(VouchException::class) fun `roboticsLeasePermits`(`paramsJson`: kotlin.String, `postQuantumJson`: kotlin.String?): kotlin.Boolean {
             return FfiConverterBoolean.lift(
     uniffiRustCallWithError(VouchException) { _status ->
     UniffiLib.INSTANCE.uniffi_vouch_core_uniffi_fn_func_robotics_lease_permits(
-        FfiConverterString.lower(`paramsJson`),_status)
+        FfiConverterString.lower(`paramsJson`),FfiConverterOptionalString.lower(`postQuantumJson`),_status)
 }
     )
     }
@@ -6210,11 +6282,11 @@ public object FfiConverterMapStringByteArray: FfiConverterRustBuffer<Map<kotlin.
     }
     
 
-    @Throws(VouchException::class) fun `roboticsLocationConfirmed`(`paramsJson`: kotlin.String): kotlin.String {
+    @Throws(VouchException::class) fun `roboticsLocationConfirmed`(`paramsJson`: kotlin.String, `postQuantumJson`: kotlin.String?): kotlin.String {
             return FfiConverterString.lift(
     uniffiRustCallWithError(VouchException) { _status ->
     UniffiLib.INSTANCE.uniffi_vouch_core_uniffi_fn_func_robotics_location_confirmed(
-        FfiConverterString.lower(`paramsJson`),_status)
+        FfiConverterString.lower(`paramsJson`),FfiConverterOptionalString.lower(`postQuantumJson`),_status)
 }
     )
     }
@@ -6250,11 +6322,11 @@ public object FfiConverterMapStringByteArray: FfiConverterRustBuffer<Map<kotlin.
     }
     
 
-    @Throws(VouchException::class) fun `roboticsNodeStanding`(`paramsJson`: kotlin.String): kotlin.String {
+    @Throws(VouchException::class) fun `roboticsNodeStanding`(`paramsJson`: kotlin.String, `postQuantumJson`: kotlin.String?): kotlin.String {
             return FfiConverterString.lift(
     uniffiRustCallWithError(VouchException) { _status ->
     UniffiLib.INSTANCE.uniffi_vouch_core_uniffi_fn_func_robotics_node_standing(
-        FfiConverterString.lower(`paramsJson`),_status)
+        FfiConverterString.lower(`paramsJson`),FfiConverterOptionalString.lower(`postQuantumJson`),_status)
 }
     )
     }
@@ -6450,71 +6522,71 @@ public object FfiConverterMapStringByteArray: FfiConverterRustBuffer<Map<kotlin.
     }
     
 
-    @Throws(VouchException::class) fun `roboticsVerifyAccept`(`acceptJson`: kotlin.String, `acceptPublicKey`: kotlin.ByteArray, `helloJson`: kotlin.String, `expectedNonce`: kotlin.String?, `policyJson`: kotlin.String?, `responderDid`: kotlin.String?, `nowIso`: kotlin.String?): kotlin.String {
+    @Throws(VouchException::class) fun `roboticsVerifyAccept`(`acceptJson`: kotlin.String, `acceptPublicKey`: kotlin.ByteArray, `helloJson`: kotlin.String, `expectedNonce`: kotlin.String?, `policyJson`: kotlin.String?, `responderDid`: kotlin.String?, `nowIso`: kotlin.String?, `postQuantumJson`: kotlin.String?): kotlin.String {
             return FfiConverterString.lift(
     uniffiRustCallWithError(VouchException) { _status ->
     UniffiLib.INSTANCE.uniffi_vouch_core_uniffi_fn_func_robotics_verify_accept(
-        FfiConverterString.lower(`acceptJson`),FfiConverterByteArray.lower(`acceptPublicKey`),FfiConverterString.lower(`helloJson`),FfiConverterOptionalString.lower(`expectedNonce`),FfiConverterOptionalString.lower(`policyJson`),FfiConverterOptionalString.lower(`responderDid`),FfiConverterOptionalString.lower(`nowIso`),_status)
+        FfiConverterString.lower(`acceptJson`),FfiConverterByteArray.lower(`acceptPublicKey`),FfiConverterString.lower(`helloJson`),FfiConverterOptionalString.lower(`expectedNonce`),FfiConverterOptionalString.lower(`policyJson`),FfiConverterOptionalString.lower(`responderDid`),FfiConverterOptionalString.lower(`nowIso`),FfiConverterOptionalString.lower(`postQuantumJson`),_status)
 }
     )
     }
     
 
-    @Throws(VouchException::class) fun `roboticsVerifyAccessGrant`(`credentialJson`: kotlin.String, `operatorPublicKey`: kotlin.ByteArray): kotlin.String {
+    @Throws(VouchException::class) fun `roboticsVerifyAccessGrant`(`credentialJson`: kotlin.String, `operatorPublicKey`: kotlin.ByteArray, `postQuantumJson`: kotlin.String?): kotlin.String {
             return FfiConverterString.lift(
     uniffiRustCallWithError(VouchException) { _status ->
     UniffiLib.INSTANCE.uniffi_vouch_core_uniffi_fn_func_robotics_verify_access_grant(
-        FfiConverterString.lower(`credentialJson`),FfiConverterByteArray.lower(`operatorPublicKey`),_status)
+        FfiConverterString.lower(`credentialJson`),FfiConverterByteArray.lower(`operatorPublicKey`),FfiConverterOptionalString.lower(`postQuantumJson`),_status)
 }
     )
     }
     
 
-    @Throws(VouchException::class) fun `roboticsVerifyActionAuthorization`(`paramsJson`: kotlin.String): kotlin.String {
+    @Throws(VouchException::class) fun `roboticsVerifyActionAuthorization`(`paramsJson`: kotlin.String, `postQuantumJson`: kotlin.String?): kotlin.String {
             return FfiConverterString.lift(
     uniffiRustCallWithError(VouchException) { _status ->
     UniffiLib.INSTANCE.uniffi_vouch_core_uniffi_fn_func_robotics_verify_action_authorization(
-        FfiConverterString.lower(`paramsJson`),_status)
+        FfiConverterString.lower(`paramsJson`),FfiConverterOptionalString.lower(`postQuantumJson`),_status)
 }
     )
     }
     
 
-    @Throws(VouchException::class) fun `roboticsVerifyAutonomySchedule`(`paramsJson`: kotlin.String): kotlin.String {
+    @Throws(VouchException::class) fun `roboticsVerifyAutonomySchedule`(`paramsJson`: kotlin.String, `postQuantumJson`: kotlin.String?): kotlin.String {
             return FfiConverterString.lift(
     uniffiRustCallWithError(VouchException) { _status ->
     UniffiLib.INSTANCE.uniffi_vouch_core_uniffi_fn_func_robotics_verify_autonomy_schedule(
-        FfiConverterString.lower(`paramsJson`),_status)
+        FfiConverterString.lower(`paramsJson`),FfiConverterOptionalString.lower(`postQuantumJson`),_status)
 }
     )
     }
     
 
-    @Throws(VouchException::class) fun `roboticsVerifyBeamPresence`(`paramsJson`: kotlin.String): kotlin.String {
+    @Throws(VouchException::class) fun `roboticsVerifyBeamPresence`(`paramsJson`: kotlin.String, `postQuantumJson`: kotlin.String?): kotlin.String {
             return FfiConverterString.lift(
     uniffiRustCallWithError(VouchException) { _status ->
     UniffiLib.INSTANCE.uniffi_vouch_core_uniffi_fn_func_robotics_verify_beam_presence(
-        FfiConverterString.lower(`paramsJson`),_status)
+        FfiConverterString.lower(`paramsJson`),FfiConverterOptionalString.lower(`postQuantumJson`),_status)
 }
     )
     }
     
 
-    @Throws(VouchException::class) fun `roboticsVerifyBlackboxHead`(`paramsJson`: kotlin.String, `robotPublicKey`: kotlin.ByteArray, `issuerDid`: kotlin.String?, `nowIso`: kotlin.String?): kotlin.String {
+    @Throws(VouchException::class) fun `roboticsVerifyBlackboxHead`(`paramsJson`: kotlin.String, `robotPublicKey`: kotlin.ByteArray, `issuerDid`: kotlin.String?, `nowIso`: kotlin.String?, `postQuantumJson`: kotlin.String?): kotlin.String {
             return FfiConverterString.lift(
     uniffiRustCallWithError(VouchException) { _status ->
     UniffiLib.INSTANCE.uniffi_vouch_core_uniffi_fn_func_robotics_verify_blackbox_head(
-        FfiConverterString.lower(`paramsJson`),FfiConverterByteArray.lower(`robotPublicKey`),FfiConverterOptionalString.lower(`issuerDid`),FfiConverterOptionalString.lower(`nowIso`),_status)
+        FfiConverterString.lower(`paramsJson`),FfiConverterByteArray.lower(`robotPublicKey`),FfiConverterOptionalString.lower(`issuerDid`),FfiConverterOptionalString.lower(`nowIso`),FfiConverterOptionalString.lower(`postQuantumJson`),_status)
 }
     )
     }
     
 
-    @Throws(VouchException::class) fun `roboticsVerifyBundleTrust`(`paramsJson`: kotlin.String): kotlin.String {
+    @Throws(VouchException::class) fun `roboticsVerifyBundleTrust`(`paramsJson`: kotlin.String, `postQuantumJson`: kotlin.String?): kotlin.String {
             return FfiConverterString.lift(
     uniffiRustCallWithError(VouchException) { _status ->
     UniffiLib.INSTANCE.uniffi_vouch_core_uniffi_fn_func_robotics_verify_bundle_trust(
-        FfiConverterString.lower(`paramsJson`),_status)
+        FfiConverterString.lower(`paramsJson`),FfiConverterOptionalString.lower(`postQuantumJson`),_status)
 }
     )
     }
@@ -6540,161 +6612,161 @@ public object FfiConverterMapStringByteArray: FfiConverterRustBuffer<Map<kotlin.
     }
     
 
-    @Throws(VouchException::class) fun `roboticsVerifyCollectiveAction`(`paramsJson`: kotlin.String): kotlin.String {
+    @Throws(VouchException::class) fun `roboticsVerifyCollectiveAction`(`paramsJson`: kotlin.String, `postQuantumJson`: kotlin.String?): kotlin.String {
             return FfiConverterString.lift(
     uniffiRustCallWithError(VouchException) { _status ->
     UniffiLib.INSTANCE.uniffi_vouch_core_uniffi_fn_func_robotics_verify_collective_action(
-        FfiConverterString.lower(`paramsJson`),_status)
+        FfiConverterString.lower(`paramsJson`),FfiConverterOptionalString.lower(`postQuantumJson`),_status)
 }
     )
     }
     
 
-    @Throws(VouchException::class) fun `roboticsVerifyConditionalRevocation`(`paramsJson`: kotlin.String): kotlin.String {
+    @Throws(VouchException::class) fun `roboticsVerifyConditionalRevocation`(`paramsJson`: kotlin.String, `postQuantumJson`: kotlin.String?): kotlin.String {
             return FfiConverterString.lift(
     uniffiRustCallWithError(VouchException) { _status ->
     UniffiLib.INSTANCE.uniffi_vouch_core_uniffi_fn_func_robotics_verify_conditional_revocation(
-        FfiConverterString.lower(`paramsJson`),_status)
+        FfiConverterString.lower(`paramsJson`),FfiConverterOptionalString.lower(`postQuantumJson`),_status)
 }
     )
     }
     
 
-    @Throws(VouchException::class) fun `roboticsVerifyConfirm`(`confirmJson`: kotlin.String, `confirmPublicKey`: kotlin.ByteArray, `acceptJson`: kotlin.String, `initiatorDid`: kotlin.String?, `nowIso`: kotlin.String?): kotlin.Boolean {
+    @Throws(VouchException::class) fun `roboticsVerifyConfirm`(`confirmJson`: kotlin.String, `confirmPublicKey`: kotlin.ByteArray, `acceptJson`: kotlin.String, `initiatorDid`: kotlin.String?, `nowIso`: kotlin.String?, `postQuantumJson`: kotlin.String?): kotlin.Boolean {
             return FfiConverterBoolean.lift(
     uniffiRustCallWithError(VouchException) { _status ->
     UniffiLib.INSTANCE.uniffi_vouch_core_uniffi_fn_func_robotics_verify_confirm(
-        FfiConverterString.lower(`confirmJson`),FfiConverterByteArray.lower(`confirmPublicKey`),FfiConverterString.lower(`acceptJson`),FfiConverterOptionalString.lower(`initiatorDid`),FfiConverterOptionalString.lower(`nowIso`),_status)
+        FfiConverterString.lower(`confirmJson`),FfiConverterByteArray.lower(`confirmPublicKey`),FfiConverterString.lower(`acceptJson`),FfiConverterOptionalString.lower(`initiatorDid`),FfiConverterOptionalString.lower(`nowIso`),FfiConverterOptionalString.lower(`postQuantumJson`),_status)
 }
     )
     }
     
 
-    @Throws(VouchException::class) fun `roboticsVerifyConformanceAttestation`(`credentialJson`: kotlin.String, `publicKey`: kotlin.ByteArray, `issuerDid`: kotlin.String?, `nowIso`: kotlin.String?): kotlin.String {
+    @Throws(VouchException::class) fun `roboticsVerifyConformanceAttestation`(`credentialJson`: kotlin.String, `publicKey`: kotlin.ByteArray, `issuerDid`: kotlin.String?, `nowIso`: kotlin.String?, `postQuantumJson`: kotlin.String?): kotlin.String {
             return FfiConverterString.lift(
     uniffiRustCallWithError(VouchException) { _status ->
     UniffiLib.INSTANCE.uniffi_vouch_core_uniffi_fn_func_robotics_verify_conformance_attestation(
-        FfiConverterString.lower(`credentialJson`),FfiConverterByteArray.lower(`publicKey`),FfiConverterOptionalString.lower(`issuerDid`),FfiConverterOptionalString.lower(`nowIso`),_status)
+        FfiConverterString.lower(`credentialJson`),FfiConverterByteArray.lower(`publicKey`),FfiConverterOptionalString.lower(`issuerDid`),FfiConverterOptionalString.lower(`nowIso`),FfiConverterOptionalString.lower(`postQuantumJson`),_status)
 }
     )
     }
     
 
-    @Throws(VouchException::class) fun `roboticsVerifyConsentEvidence`(`paramsJson`: kotlin.String, `robotPublicKey`: kotlin.ByteArray): kotlin.String {
+    @Throws(VouchException::class) fun `roboticsVerifyConsentEvidence`(`paramsJson`: kotlin.String, `robotPublicKey`: kotlin.ByteArray, `postQuantumJson`: kotlin.String?): kotlin.String {
             return FfiConverterString.lift(
     uniffiRustCallWithError(VouchException) { _status ->
     UniffiLib.INSTANCE.uniffi_vouch_core_uniffi_fn_func_robotics_verify_consent_evidence(
-        FfiConverterString.lower(`paramsJson`),FfiConverterByteArray.lower(`robotPublicKey`),_status)
+        FfiConverterString.lower(`paramsJson`),FfiConverterByteArray.lower(`robotPublicKey`),FfiConverterOptionalString.lower(`postQuantumJson`),_status)
 }
     )
     }
     
 
-    @Throws(VouchException::class) fun `roboticsVerifyConsentToken`(`paramsJson`: kotlin.String, `bystanderPublicKey`: kotlin.ByteArray): kotlin.String {
+    @Throws(VouchException::class) fun `roboticsVerifyConsentToken`(`paramsJson`: kotlin.String, `bystanderPublicKey`: kotlin.ByteArray, `postQuantumJson`: kotlin.String?): kotlin.String {
             return FfiConverterString.lift(
     uniffiRustCallWithError(VouchException) { _status ->
     UniffiLib.INSTANCE.uniffi_vouch_core_uniffi_fn_func_robotics_verify_consent_token(
-        FfiConverterString.lower(`paramsJson`),FfiConverterByteArray.lower(`bystanderPublicKey`),_status)
+        FfiConverterString.lower(`paramsJson`),FfiConverterByteArray.lower(`bystanderPublicKey`),FfiConverterOptionalString.lower(`postQuantumJson`),_status)
 }
     )
     }
     
 
-    @Throws(VouchException::class) fun `roboticsVerifyContinuityChain`(`paramsJson`: kotlin.String, `agentPublicKey`: kotlin.ByteArray): kotlin.String {
+    @Throws(VouchException::class) fun `roboticsVerifyContinuityChain`(`paramsJson`: kotlin.String, `agentPublicKey`: kotlin.ByteArray, `postQuantumJson`: kotlin.String?): kotlin.String {
             return FfiConverterString.lift(
     uniffiRustCallWithError(VouchException) { _status ->
     UniffiLib.INSTANCE.uniffi_vouch_core_uniffi_fn_func_robotics_verify_continuity_chain(
-        FfiConverterString.lower(`paramsJson`),FfiConverterByteArray.lower(`agentPublicKey`),_status)
+        FfiConverterString.lower(`paramsJson`),FfiConverterByteArray.lower(`agentPublicKey`),FfiConverterOptionalString.lower(`postQuantumJson`),_status)
 }
     )
     }
     
 
-    @Throws(VouchException::class) fun `roboticsVerifyControlChain`(`paramsJson`: kotlin.String): kotlin.String {
+    @Throws(VouchException::class) fun `roboticsVerifyControlChain`(`paramsJson`: kotlin.String, `postQuantumJson`: kotlin.String?): kotlin.String {
             return FfiConverterString.lift(
     uniffiRustCallWithError(VouchException) { _status ->
     UniffiLib.INSTANCE.uniffi_vouch_core_uniffi_fn_func_robotics_verify_control_chain(
-        FfiConverterString.lower(`paramsJson`),_status)
+        FfiConverterString.lower(`paramsJson`),FfiConverterOptionalString.lower(`postQuantumJson`),_status)
 }
     )
     }
     
 
-    @Throws(VouchException::class) fun `roboticsVerifyControlHandoff`(`paramsJson`: kotlin.String): kotlin.String {
+    @Throws(VouchException::class) fun `roboticsVerifyControlHandoff`(`paramsJson`: kotlin.String, `postQuantumJson`: kotlin.String?): kotlin.String {
             return FfiConverterString.lift(
     uniffiRustCallWithError(VouchException) { _status ->
     UniffiLib.INSTANCE.uniffi_vouch_core_uniffi_fn_func_robotics_verify_control_handoff(
-        FfiConverterString.lower(`paramsJson`),_status)
+        FfiConverterString.lower(`paramsJson`),FfiConverterOptionalString.lower(`postQuantumJson`),_status)
 }
     )
     }
     
 
-    @Throws(VouchException::class) fun `roboticsVerifyCustodyChain`(`paramsJson`: kotlin.String): kotlin.String {
+    @Throws(VouchException::class) fun `roboticsVerifyCustodyChain`(`paramsJson`: kotlin.String, `postQuantumJson`: kotlin.String?): kotlin.String {
             return FfiConverterString.lift(
     uniffiRustCallWithError(VouchException) { _status ->
     UniffiLib.INSTANCE.uniffi_vouch_core_uniffi_fn_func_robotics_verify_custody_chain(
-        FfiConverterString.lower(`paramsJson`),_status)
+        FfiConverterString.lower(`paramsJson`),FfiConverterOptionalString.lower(`postQuantumJson`),_status)
 }
     )
     }
     
 
-    @Throws(VouchException::class) fun `roboticsVerifyCustodyTransfer`(`paramsJson`: kotlin.String): kotlin.String {
+    @Throws(VouchException::class) fun `roboticsVerifyCustodyTransfer`(`paramsJson`: kotlin.String, `postQuantumJson`: kotlin.String?): kotlin.String {
             return FfiConverterString.lift(
     uniffiRustCallWithError(VouchException) { _status ->
     UniffiLib.INSTANCE.uniffi_vouch_core_uniffi_fn_func_robotics_verify_custody_transfer(
-        FfiConverterString.lower(`paramsJson`),_status)
+        FfiConverterString.lower(`paramsJson`),FfiConverterOptionalString.lower(`postQuantumJson`),_status)
 }
     )
     }
     
 
-    @Throws(VouchException::class) fun `roboticsVerifyDecommission`(`credentialJson`: kotlin.String, `publicKey`: kotlin.ByteArray, `trustedAuthoritiesJson`: kotlin.String?, `issuerDid`: kotlin.String?, `nowIso`: kotlin.String?): kotlin.String {
+    @Throws(VouchException::class) fun `roboticsVerifyDecommission`(`credentialJson`: kotlin.String, `publicKey`: kotlin.ByteArray, `trustedAuthoritiesJson`: kotlin.String?, `issuerDid`: kotlin.String?, `nowIso`: kotlin.String?, `postQuantumJson`: kotlin.String?): kotlin.String {
             return FfiConverterString.lift(
     uniffiRustCallWithError(VouchException) { _status ->
     UniffiLib.INSTANCE.uniffi_vouch_core_uniffi_fn_func_robotics_verify_decommission(
-        FfiConverterString.lower(`credentialJson`),FfiConverterByteArray.lower(`publicKey`),FfiConverterOptionalString.lower(`trustedAuthoritiesJson`),FfiConverterOptionalString.lower(`issuerDid`),FfiConverterOptionalString.lower(`nowIso`),_status)
+        FfiConverterString.lower(`credentialJson`),FfiConverterByteArray.lower(`publicKey`),FfiConverterOptionalString.lower(`trustedAuthoritiesJson`),FfiConverterOptionalString.lower(`issuerDid`),FfiConverterOptionalString.lower(`nowIso`),FfiConverterOptionalString.lower(`postQuantumJson`),_status)
 }
     )
     }
     
 
-    @Throws(VouchException::class) fun `roboticsVerifyDistressAttestation`(`paramsJson`: kotlin.String): kotlin.String {
+    @Throws(VouchException::class) fun `roboticsVerifyDistressAttestation`(`paramsJson`: kotlin.String, `postQuantumJson`: kotlin.String?): kotlin.String {
             return FfiConverterString.lift(
     uniffiRustCallWithError(VouchException) { _status ->
     UniffiLib.INSTANCE.uniffi_vouch_core_uniffi_fn_func_robotics_verify_distress_attestation(
-        FfiConverterString.lower(`paramsJson`),_status)
+        FfiConverterString.lower(`paramsJson`),FfiConverterOptionalString.lower(`postQuantumJson`),_status)
 }
     )
     }
     
 
-    @Throws(VouchException::class) fun `roboticsVerifyEmbodiment`(`credentialJson`: kotlin.String, `agentPublicKey`: kotlin.ByteArray, `issuerDid`: kotlin.String?, `nowIso`: kotlin.String?): kotlin.String {
+    @Throws(VouchException::class) fun `roboticsVerifyEmbodiment`(`credentialJson`: kotlin.String, `agentPublicKey`: kotlin.ByteArray, `issuerDid`: kotlin.String?, `nowIso`: kotlin.String?, `postQuantumJson`: kotlin.String?): kotlin.String {
             return FfiConverterString.lift(
     uniffiRustCallWithError(VouchException) { _status ->
     UniffiLib.INSTANCE.uniffi_vouch_core_uniffi_fn_func_robotics_verify_embodiment(
-        FfiConverterString.lower(`credentialJson`),FfiConverterByteArray.lower(`agentPublicKey`),FfiConverterOptionalString.lower(`issuerDid`),FfiConverterOptionalString.lower(`nowIso`),_status)
+        FfiConverterString.lower(`credentialJson`),FfiConverterByteArray.lower(`agentPublicKey`),FfiConverterOptionalString.lower(`issuerDid`),FfiConverterOptionalString.lower(`nowIso`),FfiConverterOptionalString.lower(`postQuantumJson`),_status)
 }
     )
     }
     
 
-    @Throws(VouchException::class) fun `roboticsVerifyFreshnessToken`(`paramsJson`: kotlin.String): kotlin.String {
+    @Throws(VouchException::class) fun `roboticsVerifyFreshnessToken`(`paramsJson`: kotlin.String, `postQuantumJson`: kotlin.String?): kotlin.String {
             return FfiConverterString.lift(
     uniffiRustCallWithError(VouchException) { _status ->
     UniffiLib.INSTANCE.uniffi_vouch_core_uniffi_fn_func_robotics_verify_freshness_token(
-        FfiConverterString.lower(`paramsJson`),_status)
+        FfiConverterString.lower(`paramsJson`),FfiConverterOptionalString.lower(`postQuantumJson`),_status)
 }
     )
     }
     
 
-    @Throws(VouchException::class) fun `roboticsVerifyFusedAttestation`(`credentialJson`: kotlin.String, `publicKey`: kotlin.ByteArray, `fusedOutputMb`: kotlin.String?, `issuerDid`: kotlin.String?, `nowIso`: kotlin.String?): kotlin.String {
+    @Throws(VouchException::class) fun `roboticsVerifyFusedAttestation`(`credentialJson`: kotlin.String, `publicKey`: kotlin.ByteArray, `fusedOutputMb`: kotlin.String?, `issuerDid`: kotlin.String?, `nowIso`: kotlin.String?, `postQuantumJson`: kotlin.String?): kotlin.String {
             return FfiConverterString.lift(
     uniffiRustCallWithError(VouchException) { _status ->
     UniffiLib.INSTANCE.uniffi_vouch_core_uniffi_fn_func_robotics_verify_fused_attestation(
-        FfiConverterString.lower(`credentialJson`),FfiConverterByteArray.lower(`publicKey`),FfiConverterOptionalString.lower(`fusedOutputMb`),FfiConverterOptionalString.lower(`issuerDid`),FfiConverterOptionalString.lower(`nowIso`),_status)
+        FfiConverterString.lower(`credentialJson`),FfiConverterByteArray.lower(`publicKey`),FfiConverterOptionalString.lower(`fusedOutputMb`),FfiConverterOptionalString.lower(`issuerDid`),FfiConverterOptionalString.lower(`nowIso`),FfiConverterOptionalString.lower(`postQuantumJson`),_status)
 }
     )
     }
@@ -6710,171 +6782,171 @@ public object FfiConverterMapStringByteArray: FfiConverterRustBuffer<Map<kotlin.
     }
     
 
-    @Throws(VouchException::class) fun `roboticsVerifyGeoscopedGrant`(`paramsJson`: kotlin.String): kotlin.String {
+    @Throws(VouchException::class) fun `roboticsVerifyGeoscopedGrant`(`paramsJson`: kotlin.String, `postQuantumJson`: kotlin.String?): kotlin.String {
             return FfiConverterString.lift(
     uniffiRustCallWithError(VouchException) { _status ->
     UniffiLib.INSTANCE.uniffi_vouch_core_uniffi_fn_func_robotics_verify_geoscoped_grant(
-        FfiConverterString.lower(`paramsJson`),_status)
+        FfiConverterString.lower(`paramsJson`),FfiConverterOptionalString.lower(`postQuantumJson`),_status)
 }
     )
     }
     
 
-    @Throws(VouchException::class) fun `roboticsVerifyHandoff`(`credentialJson`: kotlin.String, `receiverPublicKey`: kotlin.ByteArray, `issuerDid`: kotlin.String?, `nowIso`: kotlin.String?): kotlin.String {
+    @Throws(VouchException::class) fun `roboticsVerifyHandoff`(`credentialJson`: kotlin.String, `receiverPublicKey`: kotlin.ByteArray, `issuerDid`: kotlin.String?, `nowIso`: kotlin.String?, `postQuantumJson`: kotlin.String?): kotlin.String {
             return FfiConverterString.lift(
     uniffiRustCallWithError(VouchException) { _status ->
     UniffiLib.INSTANCE.uniffi_vouch_core_uniffi_fn_func_robotics_verify_handoff(
-        FfiConverterString.lower(`credentialJson`),FfiConverterByteArray.lower(`receiverPublicKey`),FfiConverterOptionalString.lower(`issuerDid`),FfiConverterOptionalString.lower(`nowIso`),_status)
+        FfiConverterString.lower(`credentialJson`),FfiConverterByteArray.lower(`receiverPublicKey`),FfiConverterOptionalString.lower(`issuerDid`),FfiConverterOptionalString.lower(`nowIso`),FfiConverterOptionalString.lower(`postQuantumJson`),_status)
 }
     )
     }
     
 
-    @Throws(VouchException::class) fun `roboticsVerifyHandoffChain`(`paramsJson`: kotlin.String): kotlin.String {
+    @Throws(VouchException::class) fun `roboticsVerifyHandoffChain`(`paramsJson`: kotlin.String, `postQuantumJson`: kotlin.String?): kotlin.String {
             return FfiConverterString.lift(
     uniffiRustCallWithError(VouchException) { _status ->
     UniffiLib.INSTANCE.uniffi_vouch_core_uniffi_fn_func_robotics_verify_handoff_chain(
-        FfiConverterString.lower(`paramsJson`),_status)
+        FfiConverterString.lower(`paramsJson`),FfiConverterOptionalString.lower(`postQuantumJson`),_status)
 }
     )
     }
     
 
-    @Throws(VouchException::class) fun `roboticsVerifyHandoverAck`(`paramsJson`: kotlin.String): kotlin.String {
+    @Throws(VouchException::class) fun `roboticsVerifyHandoverAck`(`paramsJson`: kotlin.String, `postQuantumJson`: kotlin.String?): kotlin.String {
             return FfiConverterString.lift(
     uniffiRustCallWithError(VouchException) { _status ->
     UniffiLib.INSTANCE.uniffi_vouch_core_uniffi_fn_func_robotics_verify_handover_ack(
-        FfiConverterString.lower(`paramsJson`),_status)
+        FfiConverterString.lower(`paramsJson`),FfiConverterOptionalString.lower(`postQuantumJson`),_status)
 }
     )
     }
     
 
-    @Throws(VouchException::class) fun `roboticsVerifyHeartbeat`(`credentialJson`: kotlin.String, `robotPublicKey`: kotlin.ByteArray, `issuerDid`: kotlin.String?, `nowIso`: kotlin.String?): kotlin.String {
+    @Throws(VouchException::class) fun `roboticsVerifyHeartbeat`(`credentialJson`: kotlin.String, `robotPublicKey`: kotlin.ByteArray, `issuerDid`: kotlin.String?, `nowIso`: kotlin.String?, `postQuantumJson`: kotlin.String?): kotlin.String {
             return FfiConverterString.lift(
     uniffiRustCallWithError(VouchException) { _status ->
     UniffiLib.INSTANCE.uniffi_vouch_core_uniffi_fn_func_robotics_verify_heartbeat(
-        FfiConverterString.lower(`credentialJson`),FfiConverterByteArray.lower(`robotPublicKey`),FfiConverterOptionalString.lower(`issuerDid`),FfiConverterOptionalString.lower(`nowIso`),_status)
+        FfiConverterString.lower(`credentialJson`),FfiConverterByteArray.lower(`robotPublicKey`),FfiConverterOptionalString.lower(`issuerDid`),FfiConverterOptionalString.lower(`nowIso`),FfiConverterOptionalString.lower(`postQuantumJson`),_status)
 }
     )
     }
     
 
-    @Throws(VouchException::class) fun `roboticsVerifyHumanHandover`(`paramsJson`: kotlin.String): kotlin.String {
+    @Throws(VouchException::class) fun `roboticsVerifyHumanHandover`(`paramsJson`: kotlin.String, `postQuantumJson`: kotlin.String?): kotlin.String {
             return FfiConverterString.lift(
     uniffiRustCallWithError(VouchException) { _status ->
     UniffiLib.INSTANCE.uniffi_vouch_core_uniffi_fn_func_robotics_verify_human_handover(
-        FfiConverterString.lower(`paramsJson`),_status)
+        FfiConverterString.lower(`paramsJson`),FfiConverterOptionalString.lower(`postQuantumJson`),_status)
 }
     )
     }
     
 
-    @Throws(VouchException::class) fun `roboticsVerifyIdentity`(`credentialJson`: kotlin.String, `robotPublicKey`: kotlin.ByteArray, `issuerDid`: kotlin.String?, `hardwareRootMb`: kotlin.String?, `nowIso`: kotlin.String?): kotlin.String {
+    @Throws(VouchException::class) fun `roboticsVerifyIdentity`(`credentialJson`: kotlin.String, `robotPublicKey`: kotlin.ByteArray, `issuerDid`: kotlin.String?, `hardwareRootMb`: kotlin.String?, `nowIso`: kotlin.String?, `postQuantumJson`: kotlin.String?): kotlin.String {
             return FfiConverterString.lift(
     uniffiRustCallWithError(VouchException) { _status ->
     UniffiLib.INSTANCE.uniffi_vouch_core_uniffi_fn_func_robotics_verify_identity(
-        FfiConverterString.lower(`credentialJson`),FfiConverterByteArray.lower(`robotPublicKey`),FfiConverterOptionalString.lower(`issuerDid`),FfiConverterOptionalString.lower(`hardwareRootMb`),FfiConverterOptionalString.lower(`nowIso`),_status)
+        FfiConverterString.lower(`credentialJson`),FfiConverterByteArray.lower(`robotPublicKey`),FfiConverterOptionalString.lower(`issuerDid`),FfiConverterOptionalString.lower(`hardwareRootMb`),FfiConverterOptionalString.lower(`nowIso`),FfiConverterOptionalString.lower(`postQuantumJson`),_status)
 }
     )
     }
     
 
-    @Throws(VouchException::class) fun `roboticsVerifyIntegrityChain`(`paramsJson`: kotlin.String): kotlin.String {
+    @Throws(VouchException::class) fun `roboticsVerifyIntegrityChain`(`paramsJson`: kotlin.String, `postQuantumJson`: kotlin.String?): kotlin.String {
             return FfiConverterString.lift(
     uniffiRustCallWithError(VouchException) { _status ->
     UniffiLib.INSTANCE.uniffi_vouch_core_uniffi_fn_func_robotics_verify_integrity_chain(
-        FfiConverterString.lower(`paramsJson`),_status)
+        FfiConverterString.lower(`paramsJson`),FfiConverterOptionalString.lower(`postQuantumJson`),_status)
 }
     )
     }
     
 
-    @Throws(VouchException::class) fun `roboticsVerifyIntegrityRiskAttestation`(`paramsJson`: kotlin.String): kotlin.String {
+    @Throws(VouchException::class) fun `roboticsVerifyIntegrityRiskAttestation`(`paramsJson`: kotlin.String, `postQuantumJson`: kotlin.String?): kotlin.String {
             return FfiConverterString.lift(
     uniffiRustCallWithError(VouchException) { _status ->
     UniffiLib.INSTANCE.uniffi_vouch_core_uniffi_fn_func_robotics_verify_integrity_risk_attestation(
-        FfiConverterString.lower(`paramsJson`),_status)
+        FfiConverterString.lower(`paramsJson`),FfiConverterOptionalString.lower(`postQuantumJson`),_status)
 }
     )
     }
     
 
-    @Throws(VouchException::class) fun `roboticsVerifyInteractionAttestation`(`paramsJson`: kotlin.String): kotlin.String {
+    @Throws(VouchException::class) fun `roboticsVerifyInteractionAttestation`(`paramsJson`: kotlin.String, `postQuantumJson`: kotlin.String?): kotlin.String {
             return FfiConverterString.lift(
     uniffiRustCallWithError(VouchException) { _status ->
     UniffiLib.INSTANCE.uniffi_vouch_core_uniffi_fn_func_robotics_verify_interaction_attestation(
-        FfiConverterString.lower(`paramsJson`),_status)
+        FfiConverterString.lower(`paramsJson`),FfiConverterOptionalString.lower(`postQuantumJson`),_status)
 }
     )
     }
     
 
-    @Throws(VouchException::class) fun `roboticsVerifyKeyContinuity`(`paramsJson`: kotlin.String): kotlin.String {
+    @Throws(VouchException::class) fun `roboticsVerifyKeyContinuity`(`paramsJson`: kotlin.String, `postQuantumJson`: kotlin.String?): kotlin.String {
             return FfiConverterString.lift(
     uniffiRustCallWithError(VouchException) { _status ->
     UniffiLib.INSTANCE.uniffi_vouch_core_uniffi_fn_func_robotics_verify_key_continuity(
-        FfiConverterString.lower(`paramsJson`),_status)
+        FfiConverterString.lower(`paramsJson`),FfiConverterOptionalString.lower(`postQuantumJson`),_status)
 }
     )
     }
     
 
-    @Throws(VouchException::class) fun `roboticsVerifyKeyHistory`(`paramsJson`: kotlin.String): kotlin.String {
+    @Throws(VouchException::class) fun `roboticsVerifyKeyHistory`(`paramsJson`: kotlin.String, `postQuantumJson`: kotlin.String?): kotlin.String {
             return FfiConverterString.lift(
     uniffiRustCallWithError(VouchException) { _status ->
     UniffiLib.INSTANCE.uniffi_vouch_core_uniffi_fn_func_robotics_verify_key_history(
-        FfiConverterString.lower(`paramsJson`),_status)
+        FfiConverterString.lower(`paramsJson`),FfiConverterOptionalString.lower(`postQuantumJson`),_status)
 }
     )
     }
     
 
-    @Throws(VouchException::class) fun `roboticsVerifyKeyRotation`(`credentialJson`: kotlin.String, `oldPublicKey`: kotlin.ByteArray, `robotDid`: kotlin.String?, `nowIso`: kotlin.String?): kotlin.String {
+    @Throws(VouchException::class) fun `roboticsVerifyKeyRotation`(`credentialJson`: kotlin.String, `oldPublicKey`: kotlin.ByteArray, `robotDid`: kotlin.String?, `nowIso`: kotlin.String?, `postQuantumJson`: kotlin.String?): kotlin.String {
             return FfiConverterString.lift(
     uniffiRustCallWithError(VouchException) { _status ->
     UniffiLib.INSTANCE.uniffi_vouch_core_uniffi_fn_func_robotics_verify_key_rotation(
-        FfiConverterString.lower(`credentialJson`),FfiConverterByteArray.lower(`oldPublicKey`),FfiConverterOptionalString.lower(`robotDid`),FfiConverterOptionalString.lower(`nowIso`),_status)
+        FfiConverterString.lower(`credentialJson`),FfiConverterByteArray.lower(`oldPublicKey`),FfiConverterOptionalString.lower(`robotDid`),FfiConverterOptionalString.lower(`nowIso`),FfiConverterOptionalString.lower(`postQuantumJson`),_status)
 }
     )
     }
     
 
-    @Throws(VouchException::class) fun `roboticsVerifyKillswitch`(`credentialJson`: kotlin.String, `publicKey`: kotlin.ByteArray, `trustedAuthoritiesJson`: kotlin.String?, `issuerDid`: kotlin.String?, `nowIso`: kotlin.String?): kotlin.String {
+    @Throws(VouchException::class) fun `roboticsVerifyKillswitch`(`credentialJson`: kotlin.String, `publicKey`: kotlin.ByteArray, `trustedAuthoritiesJson`: kotlin.String?, `issuerDid`: kotlin.String?, `nowIso`: kotlin.String?, `postQuantumJson`: kotlin.String?): kotlin.String {
             return FfiConverterString.lift(
     uniffiRustCallWithError(VouchException) { _status ->
     UniffiLib.INSTANCE.uniffi_vouch_core_uniffi_fn_func_robotics_verify_killswitch(
-        FfiConverterString.lower(`credentialJson`),FfiConverterByteArray.lower(`publicKey`),FfiConverterOptionalString.lower(`trustedAuthoritiesJson`),FfiConverterOptionalString.lower(`issuerDid`),FfiConverterOptionalString.lower(`nowIso`),_status)
+        FfiConverterString.lower(`credentialJson`),FfiConverterByteArray.lower(`publicKey`),FfiConverterOptionalString.lower(`trustedAuthoritiesJson`),FfiConverterOptionalString.lower(`issuerDid`),FfiConverterOptionalString.lower(`nowIso`),FfiConverterOptionalString.lower(`postQuantumJson`),_status)
 }
     )
     }
     
 
-    @Throws(VouchException::class) fun `roboticsVerifyLease`(`credentialJson`: kotlin.String, `publicKey`: kotlin.ByteArray, `nowIso`: kotlin.String?, `parentScopeJson`: kotlin.String?, `issuerDid`: kotlin.String?, `expectedRobot`: kotlin.String): kotlin.String {
+    @Throws(VouchException::class) fun `roboticsVerifyLease`(`credentialJson`: kotlin.String, `publicKey`: kotlin.ByteArray, `nowIso`: kotlin.String?, `parentScopeJson`: kotlin.String?, `issuerDid`: kotlin.String?, `expectedRobot`: kotlin.String, `postQuantumJson`: kotlin.String?): kotlin.String {
             return FfiConverterString.lift(
     uniffiRustCallWithError(VouchException) { _status ->
     UniffiLib.INSTANCE.uniffi_vouch_core_uniffi_fn_func_robotics_verify_lease(
-        FfiConverterString.lower(`credentialJson`),FfiConverterByteArray.lower(`publicKey`),FfiConverterOptionalString.lower(`nowIso`),FfiConverterOptionalString.lower(`parentScopeJson`),FfiConverterOptionalString.lower(`issuerDid`),FfiConverterString.lower(`expectedRobot`),_status)
+        FfiConverterString.lower(`credentialJson`),FfiConverterByteArray.lower(`publicKey`),FfiConverterOptionalString.lower(`nowIso`),FfiConverterOptionalString.lower(`parentScopeJson`),FfiConverterOptionalString.lower(`issuerDid`),FfiConverterString.lower(`expectedRobot`),FfiConverterOptionalString.lower(`postQuantumJson`),_status)
 }
     )
     }
     
 
-    @Throws(VouchException::class) fun `roboticsVerifyLeaseChain`(`paramsJson`: kotlin.String): kotlin.String {
+    @Throws(VouchException::class) fun `roboticsVerifyLeaseChain`(`paramsJson`: kotlin.String, `postQuantumJson`: kotlin.String?): kotlin.String {
             return FfiConverterString.lift(
     uniffiRustCallWithError(VouchException) { _status ->
     UniffiLib.INSTANCE.uniffi_vouch_core_uniffi_fn_func_robotics_verify_lease_chain(
-        FfiConverterString.lower(`paramsJson`),_status)
+        FfiConverterString.lower(`paramsJson`),FfiConverterOptionalString.lower(`postQuantumJson`),_status)
 }
     )
     }
     
 
-    @Throws(VouchException::class) fun `roboticsVerifyNonRevocation`(`paramsJson`: kotlin.String): kotlin.String {
+    @Throws(VouchException::class) fun `roboticsVerifyNonRevocation`(`paramsJson`: kotlin.String, `postQuantumJson`: kotlin.String?): kotlin.String {
             return FfiConverterString.lift(
     uniffiRustCallWithError(VouchException) { _status ->
     UniffiLib.INSTANCE.uniffi_vouch_core_uniffi_fn_func_robotics_verify_non_revocation(
-        FfiConverterString.lower(`paramsJson`),_status)
+        FfiConverterString.lower(`paramsJson`),FfiConverterOptionalString.lower(`postQuantumJson`),_status)
 }
     )
     }
@@ -6890,81 +6962,81 @@ public object FfiConverterMapStringByteArray: FfiConverterRustBuffer<Map<kotlin.
     }
     
 
-    @Throws(VouchException::class) fun `roboticsVerifyOddConformance`(`paramsJson`: kotlin.String): kotlin.String {
+    @Throws(VouchException::class) fun `roboticsVerifyOddConformance`(`paramsJson`: kotlin.String, `postQuantumJson`: kotlin.String?): kotlin.String {
             return FfiConverterString.lift(
     uniffiRustCallWithError(VouchException) { _status ->
     UniffiLib.INSTANCE.uniffi_vouch_core_uniffi_fn_func_robotics_verify_odd_conformance(
-        FfiConverterString.lower(`paramsJson`),_status)
+        FfiConverterString.lower(`paramsJson`),FfiConverterOptionalString.lower(`postQuantumJson`),_status)
 }
     )
     }
     
 
-    @Throws(VouchException::class) fun `roboticsVerifyOddCredential`(`paramsJson`: kotlin.String): kotlin.String {
+    @Throws(VouchException::class) fun `roboticsVerifyOddCredential`(`paramsJson`: kotlin.String, `postQuantumJson`: kotlin.String?): kotlin.String {
             return FfiConverterString.lift(
     uniffiRustCallWithError(VouchException) { _status ->
     UniffiLib.INSTANCE.uniffi_vouch_core_uniffi_fn_func_robotics_verify_odd_credential(
-        FfiConverterString.lower(`paramsJson`),_status)
+        FfiConverterString.lower(`paramsJson`),FfiConverterOptionalString.lower(`postQuantumJson`),_status)
 }
     )
     }
     
 
-    @Throws(VouchException::class) fun `roboticsVerifyOwnershipTransfer`(`credentialJson`: kotlin.String, `publicKey`: kotlin.ByteArray, `issuerDid`: kotlin.String?, `robotDid`: kotlin.String?, `nowIso`: kotlin.String?): kotlin.String {
+    @Throws(VouchException::class) fun `roboticsVerifyOwnershipTransfer`(`credentialJson`: kotlin.String, `publicKey`: kotlin.ByteArray, `issuerDid`: kotlin.String?, `robotDid`: kotlin.String?, `nowIso`: kotlin.String?, `postQuantumJson`: kotlin.String?): kotlin.String {
             return FfiConverterString.lift(
     uniffiRustCallWithError(VouchException) { _status ->
     UniffiLib.INSTANCE.uniffi_vouch_core_uniffi_fn_func_robotics_verify_ownership_transfer(
-        FfiConverterString.lower(`credentialJson`),FfiConverterByteArray.lower(`publicKey`),FfiConverterOptionalString.lower(`issuerDid`),FfiConverterOptionalString.lower(`robotDid`),FfiConverterOptionalString.lower(`nowIso`),_status)
+        FfiConverterString.lower(`credentialJson`),FfiConverterByteArray.lower(`publicKey`),FfiConverterOptionalString.lower(`issuerDid`),FfiConverterOptionalString.lower(`robotDid`),FfiConverterOptionalString.lower(`nowIso`),FfiConverterOptionalString.lower(`postQuantumJson`),_status)
 }
     )
     }
     
 
-    @Throws(VouchException::class) fun `roboticsVerifyPassport`(`passportJson`: kotlin.String, `publicKey`: kotlin.ByteArray, `nowIso`: kotlin.String, `issuerDid`: kotlin.String?): kotlin.String {
+    @Throws(VouchException::class) fun `roboticsVerifyPassport`(`passportJson`: kotlin.String, `publicKey`: kotlin.ByteArray, `nowIso`: kotlin.String, `issuerDid`: kotlin.String?, `postQuantumJson`: kotlin.String?): kotlin.String {
             return FfiConverterString.lift(
     uniffiRustCallWithError(VouchException) { _status ->
     UniffiLib.INSTANCE.uniffi_vouch_core_uniffi_fn_func_robotics_verify_passport(
-        FfiConverterString.lower(`passportJson`),FfiConverterByteArray.lower(`publicKey`),FfiConverterString.lower(`nowIso`),FfiConverterOptionalString.lower(`issuerDid`),_status)
+        FfiConverterString.lower(`passportJson`),FfiConverterByteArray.lower(`publicKey`),FfiConverterString.lower(`nowIso`),FfiConverterOptionalString.lower(`issuerDid`),FfiConverterOptionalString.lower(`postQuantumJson`),_status)
 }
     )
     }
     
 
-    @Throws(VouchException::class) fun `roboticsVerifyPassportSummary`(`paramsJson`: kotlin.String): kotlin.String {
+    @Throws(VouchException::class) fun `roboticsVerifyPassportSummary`(`paramsJson`: kotlin.String, `postQuantumJson`: kotlin.String?): kotlin.String {
             return FfiConverterString.lift(
     uniffiRustCallWithError(VouchException) { _status ->
     UniffiLib.INSTANCE.uniffi_vouch_core_uniffi_fn_func_robotics_verify_passport_summary(
-        FfiConverterString.lower(`paramsJson`),_status)
+        FfiConverterString.lower(`paramsJson`),FfiConverterOptionalString.lower(`postQuantumJson`),_status)
 }
     )
     }
     
 
-    @Throws(VouchException::class) fun `roboticsVerifyPassportUri`(`uri`: kotlin.String, `publicKey`: kotlin.ByteArray, `nowIso`: kotlin.String, `issuerDid`: kotlin.String?): kotlin.String {
+    @Throws(VouchException::class) fun `roboticsVerifyPassportUri`(`uri`: kotlin.String, `publicKey`: kotlin.ByteArray, `nowIso`: kotlin.String, `issuerDid`: kotlin.String?, `postQuantumJson`: kotlin.String?): kotlin.String {
             return FfiConverterString.lift(
     uniffiRustCallWithError(VouchException) { _status ->
     UniffiLib.INSTANCE.uniffi_vouch_core_uniffi_fn_func_robotics_verify_passport_uri(
-        FfiConverterString.lower(`uri`),FfiConverterByteArray.lower(`publicKey`),FfiConverterString.lower(`nowIso`),FfiConverterOptionalString.lower(`issuerDid`),_status)
+        FfiConverterString.lower(`uri`),FfiConverterByteArray.lower(`publicKey`),FfiConverterString.lower(`nowIso`),FfiConverterOptionalString.lower(`issuerDid`),FfiConverterOptionalString.lower(`postQuantumJson`),_status)
 }
     )
     }
     
 
-    @Throws(VouchException::class) fun `roboticsVerifyPerception`(`credentialJson`: kotlin.String, `publicKey`: kotlin.ByteArray, `frameMb`: kotlin.String?, `issuerDid`: kotlin.String?, `nowIso`: kotlin.String?): kotlin.String {
+    @Throws(VouchException::class) fun `roboticsVerifyPerception`(`credentialJson`: kotlin.String, `publicKey`: kotlin.ByteArray, `frameMb`: kotlin.String?, `issuerDid`: kotlin.String?, `nowIso`: kotlin.String?, `postQuantumJson`: kotlin.String?): kotlin.String {
             return FfiConverterString.lift(
     uniffiRustCallWithError(VouchException) { _status ->
     UniffiLib.INSTANCE.uniffi_vouch_core_uniffi_fn_func_robotics_verify_perception(
-        FfiConverterString.lower(`credentialJson`),FfiConverterByteArray.lower(`publicKey`),FfiConverterOptionalString.lower(`frameMb`),FfiConverterOptionalString.lower(`issuerDid`),FfiConverterOptionalString.lower(`nowIso`),_status)
+        FfiConverterString.lower(`credentialJson`),FfiConverterByteArray.lower(`publicKey`),FfiConverterOptionalString.lower(`frameMb`),FfiConverterOptionalString.lower(`issuerDid`),FfiConverterOptionalString.lower(`nowIso`),FfiConverterOptionalString.lower(`postQuantumJson`),_status)
 }
     )
     }
     
 
-    @Throws(VouchException::class) fun `roboticsVerifyPerceptionClaim`(`paramsJson`: kotlin.String): kotlin.String {
+    @Throws(VouchException::class) fun `roboticsVerifyPerceptionClaim`(`paramsJson`: kotlin.String, `postQuantumJson`: kotlin.String?): kotlin.String {
             return FfiConverterString.lift(
     uniffiRustCallWithError(VouchException) { _status ->
     UniffiLib.INSTANCE.uniffi_vouch_core_uniffi_fn_func_robotics_verify_perception_claim(
-        FfiConverterString.lower(`paramsJson`),_status)
+        FfiConverterString.lower(`paramsJson`),FfiConverterOptionalString.lower(`postQuantumJson`),_status)
 }
     )
     }
@@ -6980,71 +7052,71 @@ public object FfiConverterMapStringByteArray: FfiConverterRustBuffer<Map<kotlin.
     }
     
 
-    @Throws(VouchException::class) fun `roboticsVerifyPerceptionSegment`(`paramsJson`: kotlin.String, `publicKey`: kotlin.ByteArray, `issuerDid`: kotlin.String?, `nowIso`: kotlin.String?): kotlin.String {
+    @Throws(VouchException::class) fun `roboticsVerifyPerceptionSegment`(`paramsJson`: kotlin.String, `publicKey`: kotlin.ByteArray, `issuerDid`: kotlin.String?, `nowIso`: kotlin.String?, `postQuantumJson`: kotlin.String?): kotlin.String {
             return FfiConverterString.lift(
     uniffiRustCallWithError(VouchException) { _status ->
     UniffiLib.INSTANCE.uniffi_vouch_core_uniffi_fn_func_robotics_verify_perception_segment(
-        FfiConverterString.lower(`paramsJson`),FfiConverterByteArray.lower(`publicKey`),FfiConverterOptionalString.lower(`issuerDid`),FfiConverterOptionalString.lower(`nowIso`),_status)
+        FfiConverterString.lower(`paramsJson`),FfiConverterByteArray.lower(`publicKey`),FfiConverterOptionalString.lower(`issuerDid`),FfiConverterOptionalString.lower(`nowIso`),FfiConverterOptionalString.lower(`postQuantumJson`),_status)
 }
     )
     }
     
 
-    @Throws(VouchException::class) fun `roboticsVerifyPq`(`credentialJson`: kotlin.String, `ed25519Public`: kotlin.ByteArray, `mldsa44Public`: kotlin.ByteArray): kotlin.Boolean {
+    @Throws(VouchException::class) fun `roboticsVerifyPq`(`credentialJson`: kotlin.String, `ed25519Public`: kotlin.ByteArray, `mldsaPublic`: kotlin.ByteArray): kotlin.Boolean {
             return FfiConverterBoolean.lift(
     uniffiRustCallWithError(VouchException) { _status ->
     UniffiLib.INSTANCE.uniffi_vouch_core_uniffi_fn_func_robotics_verify_pq(
-        FfiConverterString.lower(`credentialJson`),FfiConverterByteArray.lower(`ed25519Public`),FfiConverterByteArray.lower(`mldsa44Public`),_status)
+        FfiConverterString.lower(`credentialJson`),FfiConverterByteArray.lower(`ed25519Public`),FfiConverterByteArray.lower(`mldsaPublic`),_status)
 }
     )
     }
     
 
-    @Throws(VouchException::class) fun `roboticsVerifyPresenceAttestation`(`paramsJson`: kotlin.String): kotlin.String {
+    @Throws(VouchException::class) fun `roboticsVerifyPresenceAttestation`(`paramsJson`: kotlin.String, `postQuantumJson`: kotlin.String?): kotlin.String {
             return FfiConverterString.lift(
     uniffiRustCallWithError(VouchException) { _status ->
     UniffiLib.INSTANCE.uniffi_vouch_core_uniffi_fn_func_robotics_verify_presence_attestation(
-        FfiConverterString.lower(`paramsJson`),_status)
+        FfiConverterString.lower(`paramsJson`),FfiConverterOptionalString.lower(`postQuantumJson`),_status)
 }
     )
     }
     
 
-    @Throws(VouchException::class) fun `roboticsVerifyProvenance`(`attestationJson`: kotlin.String, `publicKey`: kotlin.ByteArray, `configJson`: kotlin.String?, `issuerDid`: kotlin.String?, `nowIso`: kotlin.String?): kotlin.String {
+    @Throws(VouchException::class) fun `roboticsVerifyProvenance`(`attestationJson`: kotlin.String, `publicKey`: kotlin.ByteArray, `configJson`: kotlin.String?, `issuerDid`: kotlin.String?, `nowIso`: kotlin.String?, `postQuantumJson`: kotlin.String?): kotlin.String {
             return FfiConverterString.lift(
     uniffiRustCallWithError(VouchException) { _status ->
     UniffiLib.INSTANCE.uniffi_vouch_core_uniffi_fn_func_robotics_verify_provenance(
-        FfiConverterString.lower(`attestationJson`),FfiConverterByteArray.lower(`publicKey`),FfiConverterOptionalString.lower(`configJson`),FfiConverterOptionalString.lower(`issuerDid`),FfiConverterOptionalString.lower(`nowIso`),_status)
+        FfiConverterString.lower(`attestationJson`),FfiConverterByteArray.lower(`publicKey`),FfiConverterOptionalString.lower(`configJson`),FfiConverterOptionalString.lower(`issuerDid`),FfiConverterOptionalString.lower(`nowIso`),FfiConverterOptionalString.lower(`postQuantumJson`),_status)
 }
     )
     }
     
 
-    @Throws(VouchException::class) fun `roboticsVerifyProvenanceChain`(`paramsJson`: kotlin.String): kotlin.String {
+    @Throws(VouchException::class) fun `roboticsVerifyProvenanceChain`(`paramsJson`: kotlin.String, `postQuantumJson`: kotlin.String?): kotlin.String {
             return FfiConverterString.lift(
     uniffiRustCallWithError(VouchException) { _status ->
     UniffiLib.INSTANCE.uniffi_vouch_core_uniffi_fn_func_robotics_verify_provenance_chain(
-        FfiConverterString.lower(`paramsJson`),_status)
+        FfiConverterString.lower(`paramsJson`),FfiConverterOptionalString.lower(`postQuantumJson`),_status)
 }
     )
     }
     
 
-    @Throws(VouchException::class) fun `roboticsVerifyRangeObservation`(`paramsJson`: kotlin.String): kotlin.String {
+    @Throws(VouchException::class) fun `roboticsVerifyRangeObservation`(`paramsJson`: kotlin.String, `postQuantumJson`: kotlin.String?): kotlin.String {
             return FfiConverterString.lift(
     uniffiRustCallWithError(VouchException) { _status ->
     UniffiLib.INSTANCE.uniffi_vouch_core_uniffi_fn_func_robotics_verify_range_observation(
-        FfiConverterString.lower(`paramsJson`),_status)
+        FfiConverterString.lower(`paramsJson`),FfiConverterOptionalString.lower(`postQuantumJson`),_status)
 }
     )
     }
     
 
-    @Throws(VouchException::class) fun `roboticsVerifyRobotCredential`(`credentialJson`: kotlin.String, `ed25519Public`: kotlin.ByteArray, `mldsa44Public`: kotlin.ByteArray?, `issuerDid`: kotlin.String?, `nowIso`: kotlin.String?): kotlin.Boolean {
+    @Throws(VouchException::class) fun `roboticsVerifyRobotCredential`(`credentialJson`: kotlin.String, `ed25519Public`: kotlin.ByteArray, `mldsaPublic`: kotlin.ByteArray?, `issuerDid`: kotlin.String?, `nowIso`: kotlin.String?, `requirePostQuantum`: kotlin.Boolean?): kotlin.Boolean {
             return FfiConverterBoolean.lift(
     uniffiRustCallWithError(VouchException) { _status ->
     UniffiLib.INSTANCE.uniffi_vouch_core_uniffi_fn_func_robotics_verify_robot_credential(
-        FfiConverterString.lower(`credentialJson`),FfiConverterByteArray.lower(`ed25519Public`),FfiConverterOptionalByteArray.lower(`mldsa44Public`),FfiConverterOptionalString.lower(`issuerDid`),FfiConverterOptionalString.lower(`nowIso`),_status)
+        FfiConverterString.lower(`credentialJson`),FfiConverterByteArray.lower(`ed25519Public`),FfiConverterOptionalByteArray.lower(`mldsaPublic`),FfiConverterOptionalString.lower(`issuerDid`),FfiConverterOptionalString.lower(`nowIso`),FfiConverterOptionalBoolean.lower(`requirePostQuantum`),_status)
 }
     )
     }
@@ -7060,11 +7132,11 @@ public object FfiConverterMapStringByteArray: FfiConverterRustBuffer<Map<kotlin.
     }
     
 
-    @Throws(VouchException::class) fun `roboticsVerifySafetyEvidence`(`credentialJson`: kotlin.String, `robotPublicKey`: kotlin.ByteArray, `entriesJson`: kotlin.String, `issuerDid`: kotlin.String?): kotlin.String {
+    @Throws(VouchException::class) fun `roboticsVerifySafetyEvidence`(`credentialJson`: kotlin.String, `robotPublicKey`: kotlin.ByteArray, `entriesJson`: kotlin.String, `issuerDid`: kotlin.String?, `postQuantumJson`: kotlin.String?): kotlin.String {
             return FfiConverterString.lift(
     uniffiRustCallWithError(VouchException) { _status ->
     UniffiLib.INSTANCE.uniffi_vouch_core_uniffi_fn_func_robotics_verify_safety_evidence(
-        FfiConverterString.lower(`credentialJson`),FfiConverterByteArray.lower(`robotPublicKey`),FfiConverterString.lower(`entriesJson`),FfiConverterOptionalString.lower(`issuerDid`),_status)
+        FfiConverterString.lower(`credentialJson`),FfiConverterByteArray.lower(`robotPublicKey`),FfiConverterString.lower(`entriesJson`),FfiConverterOptionalString.lower(`issuerDid`),FfiConverterOptionalString.lower(`postQuantumJson`),_status)
 }
     )
     }
@@ -7080,71 +7152,71 @@ public object FfiConverterMapStringByteArray: FfiConverterRustBuffer<Map<kotlin.
     }
     
 
-    @Throws(VouchException::class) fun `roboticsVerifySafetyRecord`(`credentialJson`: kotlin.String, `publicKey`: kotlin.ByteArray, `entriesJson`: kotlin.String?, `issuerDid`: kotlin.String?, `nowIso`: kotlin.String?): kotlin.String {
+    @Throws(VouchException::class) fun `roboticsVerifySafetyRecord`(`credentialJson`: kotlin.String, `publicKey`: kotlin.ByteArray, `entriesJson`: kotlin.String?, `issuerDid`: kotlin.String?, `nowIso`: kotlin.String?, `postQuantumJson`: kotlin.String?): kotlin.String {
             return FfiConverterString.lift(
     uniffiRustCallWithError(VouchException) { _status ->
     UniffiLib.INSTANCE.uniffi_vouch_core_uniffi_fn_func_robotics_verify_safety_record(
-        FfiConverterString.lower(`credentialJson`),FfiConverterByteArray.lower(`publicKey`),FfiConverterOptionalString.lower(`entriesJson`),FfiConverterOptionalString.lower(`issuerDid`),FfiConverterOptionalString.lower(`nowIso`),_status)
+        FfiConverterString.lower(`credentialJson`),FfiConverterByteArray.lower(`publicKey`),FfiConverterOptionalString.lower(`entriesJson`),FfiConverterOptionalString.lower(`issuerDid`),FfiConverterOptionalString.lower(`nowIso`),FfiConverterOptionalString.lower(`postQuantumJson`),_status)
 }
     )
     }
     
 
-    @Throws(VouchException::class) fun `roboticsVerifySwarmMembership`(`paramsJson`: kotlin.String): kotlin.String {
+    @Throws(VouchException::class) fun `roboticsVerifySwarmMembership`(`paramsJson`: kotlin.String, `postQuantumJson`: kotlin.String?): kotlin.String {
             return FfiConverterString.lift(
     uniffiRustCallWithError(VouchException) { _status ->
     UniffiLib.INSTANCE.uniffi_vouch_core_uniffi_fn_func_robotics_verify_swarm_membership(
-        FfiConverterString.lower(`paramsJson`),_status)
+        FfiConverterString.lower(`paramsJson`),FfiConverterOptionalString.lower(`postQuantumJson`),_status)
 }
     )
     }
     
 
-    @Throws(VouchException::class) fun `roboticsVerifyTimeQualityAttestation`(`paramsJson`: kotlin.String): kotlin.String {
+    @Throws(VouchException::class) fun `roboticsVerifyTimeQualityAttestation`(`paramsJson`: kotlin.String, `postQuantumJson`: kotlin.String?): kotlin.String {
             return FfiConverterString.lift(
     uniffiRustCallWithError(VouchException) { _status ->
     UniffiLib.INSTANCE.uniffi_vouch_core_uniffi_fn_func_robotics_verify_time_quality_attestation(
-        FfiConverterString.lower(`paramsJson`),_status)
+        FfiConverterString.lower(`paramsJson`),FfiConverterOptionalString.lower(`postQuantumJson`),_status)
 }
     )
     }
     
 
-    @Throws(VouchException::class) fun `roboticsVerifyTrustStateUpdate`(`paramsJson`: kotlin.String): kotlin.String {
+    @Throws(VouchException::class) fun `roboticsVerifyTrustStateUpdate`(`paramsJson`: kotlin.String, `postQuantumJson`: kotlin.String?): kotlin.String {
             return FfiConverterString.lift(
     uniffiRustCallWithError(VouchException) { _status ->
     UniffiLib.INSTANCE.uniffi_vouch_core_uniffi_fn_func_robotics_verify_trust_state_update(
-        FfiConverterString.lower(`paramsJson`),_status)
+        FfiConverterString.lower(`paramsJson`),FfiConverterOptionalString.lower(`postQuantumJson`),_status)
 }
     )
     }
     
 
-    @Throws(VouchException::class) fun `roboticsVerifyValidityWitness`(`paramsJson`: kotlin.String): kotlin.String {
+    @Throws(VouchException::class) fun `roboticsVerifyValidityWitness`(`paramsJson`: kotlin.String, `postQuantumJson`: kotlin.String?): kotlin.String {
             return FfiConverterString.lift(
     uniffiRustCallWithError(VouchException) { _status ->
     UniffiLib.INSTANCE.uniffi_vouch_core_uniffi_fn_func_robotics_verify_validity_witness(
-        FfiConverterString.lower(`paramsJson`),_status)
+        FfiConverterString.lower(`paramsJson`),FfiConverterOptionalString.lower(`postQuantumJson`),_status)
 }
     )
     }
     
 
-    @Throws(VouchException::class) fun `roboticsVerifyWearAttestation`(`credentialJson`: kotlin.String, `publicKey`: kotlin.ByteArray, `issuerDid`: kotlin.String?, `nowIso`: kotlin.String?): kotlin.String {
+    @Throws(VouchException::class) fun `roboticsVerifyWearAttestation`(`credentialJson`: kotlin.String, `publicKey`: kotlin.ByteArray, `issuerDid`: kotlin.String?, `nowIso`: kotlin.String?, `postQuantumJson`: kotlin.String?): kotlin.String {
             return FfiConverterString.lift(
     uniffiRustCallWithError(VouchException) { _status ->
     UniffiLib.INSTANCE.uniffi_vouch_core_uniffi_fn_func_robotics_verify_wear_attestation(
-        FfiConverterString.lower(`credentialJson`),FfiConverterByteArray.lower(`publicKey`),FfiConverterOptionalString.lower(`issuerDid`),FfiConverterOptionalString.lower(`nowIso`),_status)
+        FfiConverterString.lower(`credentialJson`),FfiConverterByteArray.lower(`publicKey`),FfiConverterOptionalString.lower(`issuerDid`),FfiConverterOptionalString.lower(`nowIso`),FfiConverterOptionalString.lower(`postQuantumJson`),_status)
 }
     )
     }
     
 
-    @Throws(VouchException::class) fun `roboticsVerifyWearChain`(`paramsJson`: kotlin.String, `publicKey`: kotlin.ByteArray): kotlin.String {
+    @Throws(VouchException::class) fun `roboticsVerifyWearChain`(`paramsJson`: kotlin.String, `publicKey`: kotlin.ByteArray, `postQuantumJson`: kotlin.String?): kotlin.String {
             return FfiConverterString.lift(
     uniffiRustCallWithError(VouchException) { _status ->
     UniffiLib.INSTANCE.uniffi_vouch_core_uniffi_fn_func_robotics_verify_wear_chain(
-        FfiConverterString.lower(`paramsJson`),FfiConverterByteArray.lower(`publicKey`),_status)
+        FfiConverterString.lower(`paramsJson`),FfiConverterByteArray.lower(`publicKey`),FfiConverterOptionalString.lower(`postQuantumJson`),_status)
 }
     )
     }
@@ -7489,31 +7561,31 @@ public object FfiConverterMapStringByteArray: FfiConverterRustBuffer<Map<kotlin.
     }
     
 
-    @Throws(VouchException::class) fun `verifyWithKeys`(`credentialJson`: kotlin.String, `ed25519PublicKey`: kotlin.ByteArray, `mldsa44PublicKey`: kotlin.ByteArray?, `slhdsa128PublicKey`: kotlin.ByteArray?, `nowIso`: kotlin.String, `clockSkewSeconds`: kotlin.Long, `trustedRoot`: List<kotlin.String>, `requirePostQuantum`: kotlin.Boolean): VerifyResult {
+    @Throws(VouchException::class) fun `verifyWithKeys`(`credentialJson`: kotlin.String, `ed25519PublicKey`: kotlin.ByteArray, `mldsaPublicKey`: kotlin.ByteArray?, `slhdsa128PublicKey`: kotlin.ByteArray?, `nowIso`: kotlin.String, `clockSkewSeconds`: kotlin.Long, `trustedRoot`: List<kotlin.String>, `requirePostQuantum`: kotlin.Boolean): VerifyResult {
             return FfiConverterTypeVerifyResult.lift(
     uniffiRustCallWithError(VouchException) { _status ->
     UniffiLib.INSTANCE.uniffi_vouch_core_uniffi_fn_func_verify_with_keys(
-        FfiConverterString.lower(`credentialJson`),FfiConverterByteArray.lower(`ed25519PublicKey`),FfiConverterOptionalByteArray.lower(`mldsa44PublicKey`),FfiConverterOptionalByteArray.lower(`slhdsa128PublicKey`),FfiConverterString.lower(`nowIso`),FfiConverterLong.lower(`clockSkewSeconds`),FfiConverterSequenceString.lower(`trustedRoot`),FfiConverterBoolean.lower(`requirePostQuantum`),_status)
+        FfiConverterString.lower(`credentialJson`),FfiConverterByteArray.lower(`ed25519PublicKey`),FfiConverterOptionalByteArray.lower(`mldsaPublicKey`),FfiConverterOptionalByteArray.lower(`slhdsa128PublicKey`),FfiConverterString.lower(`nowIso`),FfiConverterLong.lower(`clockSkewSeconds`),FfiConverterSequenceString.lower(`trustedRoot`),FfiConverterBoolean.lower(`requirePostQuantum`),_status)
 }
     )
     }
     
 
-    @Throws(VouchException::class) fun `verifyWithRootKeys`(`credentialJson`: kotlin.String, `publicKey`: kotlin.ByteArray, `nowIso`: kotlin.String, `clockSkewSeconds`: kotlin.Long, `rootKeys`: Map<kotlin.String, kotlin.ByteArray>): VerifyResult {
+    @Throws(VouchException::class) fun `verifyWithRootKeys`(`credentialJson`: kotlin.String, `publicKey`: kotlin.ByteArray, `mldsaPublicKey`: kotlin.ByteArray?, `nowIso`: kotlin.String, `clockSkewSeconds`: kotlin.Long, `rootKeys`: Map<kotlin.String, kotlin.ByteArray>, `grantMldsaKeys`: Map<kotlin.String, kotlin.ByteArray>?, `requirePostQuantum`: kotlin.Boolean): VerifyResult {
             return FfiConverterTypeVerifyResult.lift(
     uniffiRustCallWithError(VouchException) { _status ->
     UniffiLib.INSTANCE.uniffi_vouch_core_uniffi_fn_func_verify_with_root_keys(
-        FfiConverterString.lower(`credentialJson`),FfiConverterByteArray.lower(`publicKey`),FfiConverterString.lower(`nowIso`),FfiConverterLong.lower(`clockSkewSeconds`),FfiConverterMapStringByteArray.lower(`rootKeys`),_status)
+        FfiConverterString.lower(`credentialJson`),FfiConverterByteArray.lower(`publicKey`),FfiConverterOptionalByteArray.lower(`mldsaPublicKey`),FfiConverterString.lower(`nowIso`),FfiConverterLong.lower(`clockSkewSeconds`),FfiConverterMapStringByteArray.lower(`rootKeys`),FfiConverterOptionalMapStringByteArray.lower(`grantMldsaKeys`),FfiConverterBoolean.lower(`requirePostQuantum`),_status)
 }
     )
     }
     
 
-    @Throws(VouchException::class) fun `verifyWithRoots`(`credentialJson`: kotlin.String, `publicKey`: kotlin.ByteArray, `nowIso`: kotlin.String, `clockSkewSeconds`: kotlin.Long, `trustedRoot`: List<kotlin.String>): VerifyResult {
+    @Throws(VouchException::class) fun `verifyWithRoots`(`credentialJson`: kotlin.String, `publicKey`: kotlin.ByteArray, `mldsaPublicKey`: kotlin.ByteArray?, `nowIso`: kotlin.String, `clockSkewSeconds`: kotlin.Long, `trustedRoot`: List<kotlin.String>, `grantMldsaKeys`: Map<kotlin.String, kotlin.ByteArray>?, `requirePostQuantum`: kotlin.Boolean): VerifyResult {
             return FfiConverterTypeVerifyResult.lift(
     uniffiRustCallWithError(VouchException) { _status ->
     UniffiLib.INSTANCE.uniffi_vouch_core_uniffi_fn_func_verify_with_roots(
-        FfiConverterString.lower(`credentialJson`),FfiConverterByteArray.lower(`publicKey`),FfiConverterString.lower(`nowIso`),FfiConverterLong.lower(`clockSkewSeconds`),FfiConverterSequenceString.lower(`trustedRoot`),_status)
+        FfiConverterString.lower(`credentialJson`),FfiConverterByteArray.lower(`publicKey`),FfiConverterOptionalByteArray.lower(`mldsaPublicKey`),FfiConverterString.lower(`nowIso`),FfiConverterLong.lower(`clockSkewSeconds`),FfiConverterSequenceString.lower(`trustedRoot`),FfiConverterOptionalMapStringByteArray.lower(`grantMldsaKeys`),FfiConverterBoolean.lower(`requirePostQuantum`),_status)
 }
     )
     }

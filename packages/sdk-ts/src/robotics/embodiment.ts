@@ -37,6 +37,7 @@ import {
   untilOf,
   wrapAs,
 } from './core-bridge';
+import { type PostQuantumCheck, type PostQuantumSigning, pqRule } from './post-quantum-rule';
 import type { Keys } from './verify';
 
 export const EMBODIMENT_TYPE = 'AgentEmbodimentCredential';
@@ -45,7 +46,7 @@ export const EMBODIMENT_TYPE = 'AgentEmbodimentCredential';
 // Embodiment credential + continuity chain
 // ---------------------------------------------------------------------------
 
-export interface BuildEmbodimentOptions {
+export interface BuildEmbodimentOptions extends PostQuantumSigning {
   agentDid: string;
   bodyDid: string;
   bodyHardwareRoot: string;
@@ -73,11 +74,12 @@ export async function buildEmbodiment(
         validUntil: untilOf(issued, opts.validSeconds),
       }),
     },
-    wrapAs(RoboticsError)
+    wrapAs(RoboticsError),
+    opts.postQuantum
   );
 }
 
-export interface VerifyEmbodimentOptions {
+export interface VerifyEmbodimentOptions extends PostQuantumCheck {
   /** Pins each body DID to its hardware root. */
   bodyHardwareRoots?: Record<string, string>;
   now?: Date | string;
@@ -99,12 +101,12 @@ export function verifyEmbodiment(
     credential,
     agentKeys,
     { bodyHardwareRoots: opts.bodyHardwareRoots },
-    opts.now
+    opts
   );
   return subject ? { ok: true, subject } : { ok: false };
 }
 
-export interface VerifyContinuityChainOptions {
+export interface VerifyContinuityChainOptions extends PostQuantumCheck {
   originBody?: string;
   bodyHardwareRoots?: Record<string, string>;
   now?: Date | string;
@@ -124,6 +126,7 @@ export function verifyContinuityChain(
 ): { ok: boolean; currentBody?: string } {
   if (!Array.isArray(embodiments)) return { ok: false };
   if (embodiments.length === 0) return { ok: true, currentBody: opts.originBody };
+  const rule = pqRule(opts);
   const k = keyArgs(embodiments[0], agentKeys);
   if (!k) return { ok: false };
   try {
@@ -136,6 +139,7 @@ export function verifyContinuityChain(
         now: nowArg(opts.now),
       }),
       agentPublicKey: k.publicKey,
+      ...rule,
     });
     return r.ok ? { ok: true, currentBody: r.currentBody ?? undefined } : { ok: false };
   } catch {

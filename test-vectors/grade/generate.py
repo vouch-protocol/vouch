@@ -35,6 +35,8 @@ from cryptography.hazmat.primitives.asymmetric import ec, rsa
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from vouch.crypto import data_integrity, multikey
+from vouch.profiles.reputation.grade import evidence_signals
+from vouch.status.list import StatusList
 from vouch.profiles.reputation.grade import (
     KEY_FORMATS,
     declared_did_signals,
@@ -319,7 +321,7 @@ def _mldsa_vm(fragment: str = "mldsa44-1", raw: bytes = MLDSA_PUB, controller: s
         "id": f"{DID}#{fragment}",
         "type": "Multikey",
         "controller": controller,
-        "publicKeyMultibase": "z" + multikey._b58encode(multikey.MLDSA44_PUB_PREFIX + raw),
+        "publicKeyMultibase": "u" + _b64u(multikey.MLDSA44_PUB_PREFIX + raw),
     }
 
 
@@ -458,12 +460,13 @@ def _with_id(doc_id) -> dict:
     return dict(BASE_DOC, id=doc_id)
 
 
-def _multikey_vm(fragment: str, prefix: bytes, raw: bytes) -> dict:
+def _multikey_vm(fragment: str, prefix: bytes, raw: bytes, base: str = "z") -> dict:
+    text = "z" + multikey._b58encode(prefix + raw) if base == "z" else "u" + _b64u(prefix + raw)
     return {
         "id": f"{DID}#{fragment}",
         "type": "Multikey",
         "controller": DID,
-        "publicKeyMultibase": "z" + multikey._b58encode(prefix + raw),
+        "publicKeyMultibase": text,
     }
 
 
@@ -592,7 +595,7 @@ def identity_cases() -> list:
             doc=build_did_document(
                 DID,
                 json.dumps({"kty": "OKP", "crv": "Ed25519", "x": _b64u(_raw_pub(KEY1))}),
-                multikey.encode_mldsa44_public(MLDSA_PUB),
+                multikey.encode_mldsa_public(MLDSA_PUB),
                 multikey.encode_slhdsa128_public(SLHDSA_PUB),
             ),
         ),
@@ -600,6 +603,15 @@ def identity_cases() -> list:
             "multikey-mldsa44-only",
             "The only key is an ML-DSA-44 Multikey, a post-quantum key with no Ed25519 "
             "key beside it.",
+            doc=_doc(
+                [_multikey_vm("key-2", multikey.MLDSA44_PUB_PREFIX, MLDSA_PUB, "u")],
+                [f"{DID}#key-2"],
+            ),
+        ),
+        _case(
+            "multikey-mldsa44-base58",
+            "The only key is an ML-DSA-44 Multikey in base58btc (z). A post-quantum key "
+            "is written in base64url (u), so it is not read.",
             doc=_doc(
                 [_multikey_vm("key-2", multikey.MLDSA44_PUB_PREFIX, MLDSA_PUB)],
                 [f"{DID}#key-2"],
@@ -658,7 +670,7 @@ def identity_cases() -> list:
             "The only key is an ML-DSA-44 key under a draft multicodec (0x1207) that "
             "was never registered.",
             doc=_doc(
-                [_multikey_vm("key-2", bytes([0x87, 0x24]), MLDSA_PUB)],
+                [_multikey_vm("key-2", bytes([0x87, 0x24]), MLDSA_PUB, "u")],
                 [f"{DID}#key-2"],
             ),
         ),

@@ -97,6 +97,7 @@ def sign_tools(
     valid_seconds: Optional[int] = None,
     on_signed: Optional[OnSigned] = None,
     on_refused: str = "answer",
+    post_quantum: bool = True,
 ) -> List[Any]:
     """Sign the tools you pass to ``create_sdk_mcp_server``.
 
@@ -107,7 +108,9 @@ def sign_tools(
     Anything else raises ``TypeError``, so a tool is never passed through
     unsigned.
 
-    The options are those of :class:`vouch.integrations._toolsign.CallSigner`.
+    The options are those of :class:`vouch.integrations._toolsign.CallSigner`:
+    each call carries both proofs, Ed25519 and ML-DSA, and
+    ``post_quantum=False`` signs with the Ed25519 key alone.
 
     Raises:
         TypeError: an entry is not an ``SdkMcpTool``.
@@ -123,6 +126,7 @@ def sign_tools(
         valid_seconds=valid_seconds,
         on_signed=on_signed,
         on_refused=on_refused,
+        post_quantum=post_quantum,
     )
     out: List[Any] = []
     for t in tools:
@@ -131,7 +135,7 @@ def sign_tools(
                 f"vouch sign_tools() cannot sign a {type(t).__name__}: pass the tools made "
                 "with claude_agent_sdk.tool, and sign other tools with signing_hook"
             )
-        handler = to_wrap(t.handler, signing.has_options)
+        handler = to_wrap(t.handler, signing.given_settings)
         if handler is None:
             out.append(t)  # signed already, and nothing new to sign it with
             continue
@@ -167,6 +171,7 @@ def signing_hook(
     valid_seconds: Optional[int] = None,
     on_signed: Optional[OnSigned] = None,
     on_refused: str = "answer",
+    post_quantum: bool = True,
 ) -> Callable[..., Any]:
     """A ``PreToolUse`` hook callback that signs every tool call.
 
@@ -217,6 +222,7 @@ def signing_hook(
         valid_seconds=valid_seconds,
         on_signed=on_signed,
         on_refused=on_refused,
+        post_quantum=post_quantum,
     )
 
     async def vouch_signing(input_data: Any, tool_use_id: Any, context: Any) -> Dict[str, Any]:

@@ -16,14 +16,13 @@ import types
 
 import pytest
 
-pytest.importorskip("pqcrypto.sign.ml_dsa_44", reason="post-quantum package not installed")
 
 import vouch  # noqa: E402
 from vouch import cli  # noqa: E402
 import _go_sidecar  # noqa: E402
 from vouch.keys import (  # noqa: E402
     MLDSA44,
-    MLDSA44_KEY_ID,
+    MLDSA_KEY_ID,
     KeyManager,
     StoredKey,
     generate_identity,
@@ -96,7 +95,7 @@ def pq(keys):
 
 def hybrid_verifies(credential, keys, pq_public):
     return vouch.Verifier.verify(
-        credential, public_key=keys.public_key_jwk, mldsa44_public_key=pq_public
+        credential, public_key=keys.public_key_jwk, mldsa_public_key=pq_public
     )[0]
 
 
@@ -113,7 +112,7 @@ def test_both_keys_survive_a_save_and_reload(km, password):
 
     assert pq(first).public_key == pq(second).public_key == pq(keys).public_key
     assert pq(first).private_key == pq(keys).private_key
-    assert pq(first).id == MLDSA44_KEY_ID
+    assert pq(first).id == MLDSA_KEY_ID
     assert first.private_key_jwk == keys.private_key_jwk
 
 
@@ -125,19 +124,26 @@ def test_a_later_run_publishes_the_key_an_earlier_run_signed_with(km, password):
 
     credential = run_one.sign_post_quantum(intent=INTENT)
 
-    assert run_one.public_key_mldsa44_multikey() == run_two.public_key_mldsa44_multikey()
+    assert run_one.public_key_mldsa_multikey() == run_two.public_key_mldsa_multikey()
     assert hybrid_verifies(
-        credential, km.load_identity(DID, password), run_two.public_key_mldsa44_multikey()
+        credential, km.load_identity(DID, password), run_two.public_key_mldsa_multikey()
     )
-    assert run_one.has_saved_mldsa44_key()
+    assert run_one.has_saved_mldsa_key()
 
 
-def test_a_signer_without_a_saved_key_still_makes_one_per_process():
-    keys = generate_identity("agent.example.com")
-    one, two = vouch.Signer.from_keypair(keys), vouch.Signer.from_keypair(keys)
+def test_a_signer_without_a_saved_key_never_makes_one():
+    """No key is made up for a run: no verifier could know it."""
+    keys = generate_identity("agent.example.com", post_quantum=False)
+    signer = vouch.Signer.from_keypair(keys)
 
-    assert not one.has_saved_mldsa44_key()
-    assert one.public_key_mldsa44_multikey() != two.public_key_mldsa44_multikey()
+    assert not signer.has_saved_mldsa_key()
+    for ask in (
+        lambda: signer.sign_post_quantum(intent=INTENT),
+        signer.public_key_mldsa_multikey,
+    ):
+        with pytest.raises(ValueError, match="holds no post-quantum key"):
+            ask()
+    assert not signer.has_saved_mldsa_key()
 
 
 def test_locked_file_keeps_the_post_quantum_private_key_locked(km):
@@ -308,10 +314,10 @@ def test_a_locked_row_cannot_be_moved_to_another_identity(km):
     [
         "not a list",
         ["not an object"],
-        [{"id": MLDSA44_KEY_ID, "alg": MLDSA44}],
+        [{"id": MLDSA_KEY_ID, "alg": MLDSA44}],
         [{"id": "#key-9", "alg": MLDSA44, "public_key": "z", "private_key": "AAAA"}],
-        [{"id": MLDSA44_KEY_ID, "alg": MLDSA44, "public_key": "z", "private_key": "!!!"}],
-        [{"id": MLDSA44_KEY_ID, "alg": MLDSA44, "public_key": 7, "private_key": "AAAA"}],
+        [{"id": MLDSA_KEY_ID, "alg": MLDSA44, "public_key": "z", "private_key": "!!!"}],
+        [{"id": MLDSA_KEY_ID, "alg": MLDSA44, "public_key": 7, "private_key": "AAAA"}],
     ],
 )
 def test_a_malformed_key_list_is_an_error_not_a_new_key(km, keys_field):
@@ -363,7 +369,7 @@ def test_a_key_type_from_a_later_release_is_left_alone(km):
 def test_saving_refuses_a_key_whose_halves_do_not_belong_together(km):
     keys = generate_identity("agent.example.com")
     a, b = new_post_quantum_key(), new_post_quantum_key()
-    keys.additional_keys.append(StoredKey(MLDSA44_KEY_ID, MLDSA44, a.public_key, b.private_key))
+    keys.additional_keys.append(StoredKey(MLDSA_KEY_ID, MLDSA44, a.public_key, b.private_key))
     with pytest.raises(ValueError):
         km.save_identity(keys)
 
@@ -376,7 +382,7 @@ def test_saving_refuses_a_key_whose_halves_do_not_belong_together(km):
 def test_the_signer_refuses_a_key_of_the_wrong_size():
     keys = generate_identity("agent.example.com")
     with pytest.raises(ValueError):
-        vouch.Signer(keys.private_key_jwk, DID, mldsa44_keypair=(b"short", b"short"))
+        vouch.Signer(keys.private_key_jwk, DID, mldsa_keypair=(b"short", b"short"))
 
 
 def test_the_private_key_is_not_printed_with_the_identity():
@@ -396,12 +402,14 @@ def init(domain="agent.example.com"):
     )
 
 
+@pytest.mark.post_quantum_default
 def test_vouch_init_creates_both_keys(temp_keystore, capsys):
     assert init() == 0
     loaded = KeyManager().load_identity(DID)
-    assert pq(loaded) is not None and pq(loaded).id == MLDSA44_KEY_ID
+    assert pq(loaded) is not None and pq(loaded).id == MLDSA_KEY_ID
 
 
+@pytest.mark.post_quantum_default
 def test_vouch_init_again_keeps_the_identity(temp_keystore, capsys):
     assert init() == 0
     before = KeyManager().load_identity(DID)
@@ -446,6 +454,7 @@ def go_home(temp_keystore):
     )
 
 
+@pytest.mark.post_quantum_default
 def test_two_sidecar_runs_publish_the_same_post_quantum_key(temp_keystore):
     init()
     home = go_home(temp_keystore)
@@ -454,7 +463,7 @@ def test_two_sidecar_runs_publish_the_same_post_quantum_key(temp_keystore):
         first_doc = _go_sidecar.get(url, "/.well-known/did.json")
         assert _go_sidecar.get(url, "/health")["postQuantumKey"] == "saved"
     with _go_sidecar.running([], home, policy={"signing": {"hybrid": True}}) as url:
-        published = _go_sidecar.get(url, "/pubkey")["mldsa44"]["publicKeyMultibase"]
+        published = _go_sidecar.get(url, "/pubkey")["mldsa"]["publicKeyMultibase"]
         assert _go_sidecar.get(url, "/.well-known/did.json") == first_doc
     assert status == 200
     assert hybrid_verifies(credential, KeyManager().load_identity(DID), published)
@@ -474,7 +483,10 @@ def test_hybrid_sidecar_tells_an_older_identity_how_to_add_its_key(temp_keystore
 def test_sidecar_without_a_saved_key_refuses_post_quantum_signing(temp_keystore):
     old = generate_identity("agent.example.com")
     KeyManager().save_identity(old)
-    with _go_sidecar.running([], go_home(temp_keystore)) as url:  # no signing.hybrid
+    # Signing with Ed25519 alone is the opt-out now: without it, the sidecar
+    # would refuse to start for the missing key (the test above).
+    classical = {"signing": {"hybrid": False}}
+    with _go_sidecar.running([], go_home(temp_keystore), policy=classical) as url:
         status, text = _go_sidecar.post(url, "/sign/hybrid", {"intent": INTENT})
         assert status == 409 and "post-quantum key" in text
         assert _go_sidecar.post(url, "/sign", {"intent": INTENT})[0] == 200
@@ -491,7 +503,6 @@ def test_a_converted_key_file_carries_both_keys_to_the_sidecar(temp_keystore, tm
     """An identity file copied out of the keystore is converted once into a
     Multikey key file, which the sidecar reads with --key, post-quantum key
     included. The identity file itself is refused by --key."""
-    pytest.importorskip("pqcrypto.sign.ml_dsa_44")
     keys = generate_identity("agent.example.com", post_quantum=True)
     KeyManager().save_identity(keys)
     outside = tmp_path / "outside" / "agent-identity.json"
@@ -528,7 +539,7 @@ def test_auto_signing_saves_the_key_on_first_post_quantum_use(temp_keystore, mon
     assert hybrid_verifies(credential, old, stored.public_key)
 
     autosign.reset_default_signer()
-    assert autosign.resolve_signer().public_key_mldsa44_multikey() == stored.public_key
+    assert autosign.resolve_signer().public_key_mldsa_multikey() == stored.public_key
     autosign.reset_default_signer()
 
 
@@ -688,10 +699,16 @@ def test_old_temporary_files_are_swept_on_the_next_save(km):
     assert os.path.exists(fresh)
 
 
-def test_a_per_run_key_is_not_reported_as_saved():
-    signer = vouch.Signer.from_keypair(generate_identity("agent.example.com"))
+def test_only_a_key_handed_to_the_signer_is_reported_as_saved():
+    """There are no per-run keys: a signer holds the key it was handed, the
+    same on every run, or none."""
+    pair = generate_identity("agent.example.com", post_quantum=True).mldsa_keypair()
+    keys = generate_identity("agent.example.com", post_quantum=False)
+    signer = vouch.Signer(keys.private_key_jwk, keys.did, mldsa_keypair=pair)
     signer.sign_post_quantum(intent=INTENT)
-    assert not signer.has_saved_mldsa44_key()
+    assert signer.has_saved_mldsa_key()
+    assert signer.public_key_mldsa() == pair[0]
+    assert not vouch.Signer(keys.private_key_jwk, keys.did).has_saved_mldsa_key()
 
 
 # ---------------------------------------------------------------------------
@@ -743,6 +760,7 @@ def _damage_row(km):
     write(km, data)
 
 
+@pytest.mark.post_quantum_default
 def test_vouch_init_reports_a_damaged_identity(temp_keystore, capsys):
     assert init() == 0
     _damage_row(KeyManager())
@@ -836,6 +854,7 @@ def test_a_keystore_made_by_another_process_meanwhile_is_used(tmp_path, monkeypa
         KeyManager(str(tmp_path / "file"))
 
 
+@pytest.mark.post_quantum_default
 def test_sidecar_reports_a_damaged_identity(temp_keystore):
     init()
     _damage_row(KeyManager())
@@ -852,6 +871,7 @@ def test_sidecar_hybrid_with_an_environment_key_explains_the_key_source(temp_key
     assert "post-quantum" in out and inline not in out
 
 
+@pytest.mark.post_quantum_default
 def test_wizard_reports_a_damaged_identity(temp_keystore, tmp_path, capsys):
     from vouch.tools import onboard
 
@@ -902,6 +922,7 @@ def test_wizard_publishes_the_saved_post_quantum_key(
         assert json.load(f)["signing"] == {"hybrid": True}
 
 
+@pytest.mark.post_quantum_default
 def test_autosign_stops_on_a_damaged_identity(temp_keystore, monkeypatch, caplog):
     import vouch.autosign as autosign
 
@@ -929,33 +950,21 @@ def test_autosign_uses_the_saved_key_for_an_environment_identity(temp_keystore, 
     autosign.reset_default_signer()
     try:
         signer = autosign.resolve_signer()
-        assert signer.has_saved_mldsa44_key()
-        assert signer.public_key_mldsa44_multikey() == pq(keys).public_key
+        assert signer.has_saved_mldsa_key()
+        assert signer.public_key_mldsa_multikey() == pq(keys).public_key
     finally:
         autosign.reset_default_signer()
 
 
-def test_vouch_init_works_without_the_post_quantum_package(temp_keystore, monkeypatch, capsys):
-    from vouch.crypto import data_integrity_hybrid
-
-    def missing():
-        raise ImportError("Hybrid post-quantum cryptosuite requires the 'pqcrypto' package")
-
-    monkeypatch.setattr(data_integrity_hybrid, "_import_pqcrypto", missing)
+@pytest.mark.post_quantum_default
+def test_vouch_init_always_makes_the_post_quantum_key(temp_keystore):
+    # ML-DSA runs on the Rust core inside the wheel, so no install can lack it.
     assert init() == 0
-    assert "pqcrypto" in capsys.readouterr().out
-    assert pq(KeyManager().load_identity(DID)) is None
+    assert pq(KeyManager().load_identity(DID)) is not None
 
 
-def test_a_two_key_identity_loads_without_the_post_quantum_package(km, monkeypatch):
-    from vouch.crypto import data_integrity_hybrid
-
+def test_a_two_key_identity_loads(km):
     keys = saved(km)
-
-    def missing():
-        raise ImportError("no pqcrypto")
-
-    monkeypatch.setattr(data_integrity_hybrid, "_import_pqcrypto", missing)
     loaded = km.load_identity(DID)
     assert loaded.private_key_jwk == keys.private_key_jwk
     assert pq(loaded).public_key == pq(keys).public_key
@@ -996,8 +1005,9 @@ def test_wizard_did_json_and_sidecar_command_agree_without_post_quantum(
     assert ids == [f"{DID}#key-1"]
     printed = capsys.readouterr().out
     assert f"vouch sidecar --did {DID} --policy" in printed and "--hybrid" not in printed
+    # signing.hybrid is on by default, so the policy turns it off.
     with open(out / "vouch-policy.json") as f:
-        assert "signing" not in json.load(f)
+        assert json.load(f)["signing"] == {"hybrid": False}
 
 
 def test_wizard_leaves_out_an_unchecked_key_of_a_locked_identity(
@@ -1089,16 +1099,10 @@ def test_keep_path_refuses_a_file_of_another_did(temp_keystore, capsys):
     assert read(KeyManager(), "did:web:a:b") == before
 
 
-def test_without_the_post_quantum_package(temp_keystore, monkeypatch, capsys):
-    from vouch.crypto import data_integrity_hybrid
-
+@pytest.mark.post_quantum_default
+def test_a_rerun_next_to_a_classical_identity(temp_keystore):
     init()
-
-    def missing():
-        raise ImportError("no pqcrypto")
-
-    monkeypatch.setattr(data_integrity_hybrid, "_import_pqcrypto", missing)
-    old = generate_identity("old.example.com")
+    old = generate_identity("old.example.com", post_quantum=False)
     KeyManager().save_identity(old)
     assert init("old.example.com") == 0  # a plain rerun still succeeds
 
@@ -1354,39 +1358,41 @@ def test_fifo_is_refused_without_blocking(tmp_path):
 
 
 # ---------------------------------------------------------------------------
-# Files saved under the retired ML-DSA-44 multicodec
+# Files with an ML-DSA key in base58btc ("z")
 # ---------------------------------------------------------------------------
 
 
 @pytest.mark.parametrize("password", [None, PASSWORD])
-def test_a_file_saved_under_the_retired_codec_opens_and_is_rewritten(km, monkeypatch, password):
+@pytest.mark.parametrize("spelling", ["retired codec", "base58"])
+def test_a_file_with_a_base58_mldsa_key_is_refused(km, monkeypatch, password, spelling):
+    """ML-DSA keys are written in base64url ("u"). A file an earlier release
+    wrote in base58btc, under the retired code or the current one, is
+    refused as damaged and left as it is. There is no fallback."""
     from vouch import keys as keys_module
     from vouch.crypto import multikey
 
     keys = generate_identity("agent.example.com", post_quantum=True)
-    current = pq(keys).public_key
-    raw = multikey.decode(current)[1]
-    retired = "z" + multikey._b58encode(bytes([0x87, 0x24]) + raw)
+    raw = multikey.decode(pq(keys).public_key)[1]
+    prefix = bytes([0x87, 0x24]) if spelling == "retired codec" else multikey.MLDSA44_PUB_PREFIX
+    old = "z" + multikey._b58encode(prefix + raw)
     keys.additional_keys = [
-        StoredKey(
-            id=MLDSA44_KEY_ID, alg=MLDSA44, public_key=retired, private_key=pq(keys).private_key
-        )
+        StoredKey(id=MLDSA_KEY_ID, alg=MLDSA44, public_key=old, private_key=pq(keys).private_key)
     ]
-    # Write the file the way an earlier release did: the row (and, when
-    # locked, its sealed private key) names the key under the retired code.
+    # Write the file the way an earlier release did.
     with monkeypatch.context() as m:
         m.setattr(keys_module, "_check_stored_key", lambda key: None)
         km.save_identity(keys, password)
-    assert read(km)["keys"][0]["public_key"] == retired
+    assert read(km)["keys"][0]["public_key"] == old
+    before = read(km)
 
-    loaded = km.load_identity(DID, password)
-    assert pq(loaded).public_key == current
-    assert pq(loaded).private_key == pq(keys).private_key
-
-    km.save_identity(loaded, password)
-    assert read(km)["keys"][0]["public_key"] == current
-    assert pq(km.load_identity(DID, password)).public_key == current
-
-    # Everywhere else the retired code is refused.
+    with pytest.raises(IdentityDamagedError) as refused:
+        km.load_identity(DID, password)
+    said = str(refused.value)
+    if spelling == "base58":
+        assert multikey.REASON_PQ_KEY_NOT_BASE64URL in said
+    else:
+        assert "is not a Multikey" in said
+    assert read(km) == before
+    # Everywhere else it is refused too.
     with pytest.raises(ValueError):
-        multikey.decode(retired)
+        multikey.decode(old)

@@ -8,11 +8,18 @@ public struct ReplicaOptions {
     public var validSeconds: Int64
     /// A status list entry (JSON text), so the parent can revoke the grant later.
     public var credentialStatus: String?
+    /// Sign the grant with the post-quantum keys too. True when left out.
+    /// False signs with the Ed25519 key alone.
+    public var postQuantum: Bool
 
-    public init(replica: AgentIdentity? = nil, validSeconds: Int64 = 86400, credentialStatus: String? = nil) {
+    public init(
+        replica: AgentIdentity? = nil, validSeconds: Int64 = 86400, credentialStatus: String? = nil,
+        postQuantum: Bool = true
+    ) {
         self.replica = replica
         self.validSeconds = validSeconds
         self.credentialStatus = credentialStatus
+        self.postQuantum = postQuantum
     }
 }
 
@@ -61,12 +68,12 @@ public extension AgentIdentity {
             what["credentialStatus"] = entry
         }
         if let held = held {
-            let grant = try made(what, validSeconds: nil, reputationScore: nil, parentCredential: held, postQuantum: false)
+            let grant = try made(what, validSeconds: nil, reputationScore: nil, parentCredential: held, postQuantum: options.postQuantum)
             let chain = try AgentIdentity.chained(try JsonReader.read(held), grant)
             replica.held = chain
             return (replica, chain)
         }
-        let grant = try signAlone(what)
+        let grant = try signAlone(what, postQuantum: options.postQuantum)
         replica.held = "[\(grant)]"
         return (replica, grant)
     }

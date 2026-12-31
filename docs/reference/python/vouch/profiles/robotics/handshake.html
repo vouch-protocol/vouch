@@ -395,7 +395,7 @@ empty segment has no name and is never trusted.</p>
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">build_hello</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">signer</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">proposed_scope</span><span class="p">:</span> <span class="n">List</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>,</span><span class="param">	<span class="n">nonce</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">peer_did</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
+        <span class="name">build_hello</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">signer</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">proposed_scope</span><span class="p">:</span> <span class="n">List</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>,</span><span class="param">	<span class="n">nonce</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">peer_did</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
 
         
     </div>
@@ -403,6 +403,10 @@ empty segment has no name and is never trusted.</p>
     
             <div class="docstring"><p>A: open the handshake with a proposed scope and a fresh nonce, addressed to
 <code>peer_did</code> when known.</p>
+
+<p><code>post_quantum</code> (True by default) signs the HELLO with two proofs, the
+Ed25519 one and an ML-DSA one, so the signer must hold an ML-DSA key.
+<code>post_quantum=False</code> signs with the Ed25519 key alone.</p>
 </div>
 
 
@@ -411,7 +415,7 @@ empty segment has no name and is never trusted.</p>
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">build_accept</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">signer</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">hello</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="n">hello_public_key</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="n">policy</span><span class="p">:</span> <span class="n"><a href="#TrustPolicy">TrustPolicy</a></span>,</span><span class="param">	<span class="n">offered_scope</span><span class="p">:</span> <span class="n">List</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>,</span><span class="param">	<span class="n">valid_seconds</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">300</span>,</span><span class="param">	<span class="n">session_id</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">now</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">clock_skew_seconds</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">30</span>,</span><span class="param">	<span class="n">max_hello_age_seconds</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">300</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
+        <span class="name">build_accept</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">signer</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">hello</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="n">hello_public_key</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="n">policy</span><span class="p">:</span> <span class="n"><a href="#TrustPolicy">TrustPolicy</a></span>,</span><span class="param">	<span class="n">offered_scope</span><span class="p">:</span> <span class="n">List</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>,</span><span class="param">	<span class="n">valid_seconds</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">300</span>,</span><span class="param">	<span class="n">session_id</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">now</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">clock_skew_seconds</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">30</span>,</span><span class="param">	<span class="n">max_hello_age_seconds</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">300</span>,</span><span class="param">	<span class="n">post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>,</span><span class="param">	<span class="n">mldsa_keys</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">require_post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
 
         
     </div>
@@ -425,11 +429,20 @@ must be addressed to this responder (<code>to</code> unset or equal to this sign
 DID), and its <code>issuedAt</code> must be within <code>max_hello_age_seconds</code> (plus the
 clock skew) of <code>now</code>. The trust policy is applied to the verified <code>from</code>.</p>
 
+<p><code>post_quantum</code> (True by default) signs the ACCEPT with two proofs, the
+Ed25519 one and an ML-DSA one; <code>post_quantum=False</code> signs with the
+Ed25519 key alone. The HELLO must carry both proofs by default:
+<code>mldsa_keys</code> (<code>{DID: ML-DSA public key}</code>) gives the initiator's ML-DSA
+key, and <code>require_post_quantum=False</code> accepts a HELLO with the Ed25519
+proof alone (unless the initiator's ML-DSA key is in <code>mldsa_keys</code>).</p>
+
 <h6 id="raises">Raises:</h6>
 
 <ul>
 <li><strong>HandshakeError:</strong>  The HELLO is invalid, stale, misaddressed, or from an
 untrusted peer.</li>
+<li><strong>ValueError:</strong>  The signer holds no ML-DSA key (add one, or pass
+<code>post_quantum=False</code>), or a post-quantum argument is unusable.</li>
 </ul>
 </div>
 
@@ -439,7 +452,7 @@ untrusted peer.</li>
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">verify_accept</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">accept</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="n">accept_public_key</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">hello</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="n">expected_nonce</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">policy</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n"><a href="#TrustPolicy">TrustPolicy</a></span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">now</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">clock_skew_seconds</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">30</span>,</span><span class="param">	<span class="n">max_accept_age_seconds</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">300</span>,</span><span class="param">	<span class="n">max_session_seconds</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">3600</span></span><span class="return-annotation">) -> <span class="nb">tuple</span><span class="p">[</span><span class="nb">bool</span><span class="p">,</span> <span class="n">typing</span><span class="o">.</span><span class="n">Optional</span><span class="p">[</span><span class="n"><a href="#BoundedSession">BoundedSession</a></span><span class="p">]]</span>:</span></span>
+        <span class="name">verify_accept</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">accept</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="n">accept_public_key</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">hello</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="n">expected_nonce</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">policy</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n"><a href="#TrustPolicy">TrustPolicy</a></span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">now</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">clock_skew_seconds</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">30</span>,</span><span class="param">	<span class="n">max_accept_age_seconds</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">300</span>,</span><span class="param">	<span class="n">max_session_seconds</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">3600</span>,</span><span class="param">	<span class="n">mldsa_keys</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">require_post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span></span><span class="return-annotation">) -> <span class="nb">tuple</span><span class="p">[</span><span class="nb">bool</span><span class="p">,</span> <span class="n">typing</span><span class="o">.</span><span class="n">Optional</span><span class="p">[</span><span class="n"><a href="#BoundedSession">BoundedSession</a></span><span class="p">]]</span>:</span></span>
 
         
     </div>
@@ -460,6 +473,11 @@ and not in the future (both with <code>clock_skew_seconds</code>). Its session m
 last at most <code>max_session_seconds</code> from <code>issuedAt</code>, so a responder
 cannot hand out a session that never ends.</p>
 
+<p>The ACCEPT must carry two proofs, Ed25519 and ML-DSA, by default:
+<code>mldsa_keys</code> (<code>{DID: ML-DSA public key}</code>) gives the responder's
+ML-DSA key. <code>require_post_quantum=False</code> accepts the Ed25519 proof
+alone, unless the responder's ML-DSA key is in <code>mldsa_keys</code>.</p>
+
 <h6 id="returns">Returns:</h6>
 
 <blockquote>
@@ -473,13 +491,17 @@ cannot hand out a session that never ends.</p>
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">build_confirm</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">signer</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">session</span><span class="p">:</span> <span class="n"><a href="#BoundedSession">BoundedSession</a></span>,</span><span class="param">	<span class="n">now</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
+        <span class="name">build_confirm</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">signer</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">session</span><span class="p">:</span> <span class="n"><a href="#BoundedSession">BoundedSession</a></span>,</span><span class="param">	<span class="n">now</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
 
         
     </div>
     <a class="headerlink" href="#build_confirm"></a>
     
             <div class="docstring"><p>A: confirm the bounded session to B. Refuses an expired session.</p>
+
+<p><code>post_quantum</code> (True by default) signs the CONFIRM with two proofs, the
+Ed25519 one and an ML-DSA one; <code>post_quantum=False</code> signs with the
+Ed25519 key alone.</p>
 </div>
 
 
@@ -488,7 +510,7 @@ cannot hand out a session that never ends.</p>
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">verify_confirm</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">confirm</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="n">confirm_public_key</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">accept</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="n">now</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="nb">bool</span>:</span></span>
+        <span class="name">verify_confirm</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">confirm</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="n">confirm_public_key</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">accept</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="n">now</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">mldsa_keys</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">require_post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span></span><span class="return-annotation">) -> <span class="nb">bool</span>:</span></span>
 
         
     </div>
@@ -500,6 +522,11 @@ cannot hand out a session that never ends.</p>
 its <code>from</code> DID, which must be the initiator (the ACCEPT's <code>to</code>); it
 must be addressed to B, name the same session and nonce, accept a scope
 within the bounded scope, and arrive while the session is still valid.</p>
+
+<p>The CONFIRM must carry two proofs, Ed25519 and ML-DSA, by default:
+<code>mldsa_keys</code> (<code>{DID: ML-DSA public key}</code>) gives the initiator's
+ML-DSA key. <code>require_post_quantum=False</code> accepts the Ed25519 proof
+alone, unless the initiator's ML-DSA key is in <code>mldsa_keys</code>.</p>
 </div>
 
 

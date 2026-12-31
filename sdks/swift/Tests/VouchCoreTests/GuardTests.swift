@@ -803,7 +803,7 @@ final class GuardTests: XCTestCase {
 
     func testAnAgentUnderAPolicyFromStartToEnd() throws {
         let agent = try AgentIdentity.create()
-        let rules = try Rules(target: "crm", issuers: [agent.did])
+        let rules = try Rules(target: "crm", issuers: [agent.did], sections: PinnedKeys.sections(agent))
             .allow("read_customer", resource: "customers/**", except: ["customers/vip/**"])
         let gate = try Guard(rules, replayStore: MemoryReplayStore(), log: { _ in })
         let call = Call("read_customer", "customers/7")
@@ -859,7 +859,7 @@ final class GuardTests: XCTestCase {
     func testAToolCallWithTheSchemaOfTheTool() throws {
         let agent = try AgentIdentity.create()
         let gate = try Guard(
-            Rules(target: "crm", issuers: [agent.did]).allow("read", resource: "**"),
+            Rules(target: "crm", issuers: [agent.did], sections: PinnedKeys.sections(agent)).allow("read", resource: "**"),
             replayStore: MemoryReplayStore(), log: { _ in })
         let schema = #"{"type":"object","properties":{"id":{"type":"integer"},"limit":{"type":"integer","default":5}}}"#
         func params(_ arguments: String, _ resource: String, _ more: String = "") throws -> String {

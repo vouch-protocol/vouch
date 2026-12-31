@@ -194,7 +194,7 @@ reported to you instead, because it means a second copy of the key is running.
 
 ## Signed media, envelopes and tool checks
 
-Every SDK can sign a picture or a sound and check who made it (new in 4.5.0 outside Python). It can also send a credential in a sealed envelope, sign where an agent can be reached, and check a signed tool before calling it.
+Every SDK can sign a picture or a sound and check who made it (new in 5.0.0 outside Python). It can also send a credential in a sealed envelope, sign where an agent can be reached, and check a signed tool before calling it.
 
 ```typescript
 const { record } = signImageNative(data, seed, { did, displayName: 'Ana' });
@@ -280,7 +280,7 @@ eddsa-jcs-2022 vector. Every SDK makes the exact same proofValue from the same
 inputs and verifies the same signed credential. If two SDKs ever disagreed, a
 build would fail.
 
-## Which workload calls, and what it may name (new in the next release)
+## Which workload calls, and what it may name (new in 5.0.0)
 
 A guard in Rust, C++, .NET, Java and Swift can read the caller's SPIFFE ID from the client certificate of its TLS connection, with the same rules and refusal codes as Python. Give the guard a `PeerCertificate` with the certificate authorities of each trust domain you accept, and pass each call the certificate chain your TLS layer checked.
 
@@ -298,7 +298,7 @@ A guard in Rust, C++, .NET, Java and Swift can read the caller's SPIFFE ID from 
 
 The same five languages also work out what a call must name as its resource, from its arguments and an optional template such as `"reports/{path}"`: `sdk::call_resource`, `vouch::call_resource`, `Guard.CallResource` and `Guard.callResource`.
 
-In Go, `signer.WithGuardAuthority` (new in the next release) gives the guard your answer to "does the authority behind this call still stand?". A policy tier that checks the authority epoch or asks for a live co-sign needs it. An `*signer.AuthorityEpochs` can be that answer as it is, and then what an authority on the guard's revoked list said never counts, as in Python and TypeScript.
+In Go, `signer.WithGuardAuthority` (new in sidecar 1.0.0) gives the guard your answer to "does the authority behind this call still stand?". A policy tier that checks the authority epoch or asks for a live co-sign needs it. An `*signer.AuthorityEpochs` can be that answer as it is, and then what an authority on the guard's revoked list said never counts, as in Python and TypeScript.
 
 ## One name in every language
 
@@ -338,7 +338,7 @@ The identity chain check (`verify_identity_chain`) takes both: `trusted_root` is
 
 In the fleet check, a trusted root named by its DID alone works only for a did:key, because a did:key carries its own key. Give any other root's key in the map, for example `{"did:web:yourcompany.com": key}`. You can name a root by its DID alone in Python, TypeScript, .NET and Swift. All four answer the same way: a did:web root with no key, a did:key whose key does not read back, or text that is not a DID at all, is refused with "a trusted root given without its key must be an Ed25519 did:key: give its key too, a fleet root is always a key you hold". A value that is not text, a list or a map, such as a number, raises a TypeError in Python and TypeScript. In both, a set of DIDs works the same as a list. In Go, Java and C++ the fleet check takes the map of keys only.
 
-The options of `verifyWithKeys` have the same names in C++, .NET, Java and Swift, each in its own spelling: `publicKeyB64` (required), `mldsa44PublicKeyB64`, `slhdsa128PublicKeyB64`, `now`, `clockSkewSeconds` (30), `trustedRoot` (nobody) and `requirePostQuantum` (false). Swift drops `B64` and takes raw bytes.
+The options of `verifyWithKeys` have the same names in C++, .NET, Java and Swift, each in its own spelling: `publicKeyB64` (required), `mldsaPublicKeyB64`, `slhdsa128PublicKeyB64`, `now`, `clockSkewSeconds` (30), `trustedRoot` (nobody) and `requirePostQuantum` (false). Swift drops `B64` and takes raw bytes.
 
 ```python
 # Python
@@ -366,18 +366,18 @@ Vouch Protocol has three signatures: Ed25519 (today's signature), ML-DSA-44 and 
 
 | Call | Signatures it makes |
 |---|---|
-| `sign`, `AgentIdentity.sign` | one signature (Ed25519), even when the signer holds post-quantum keys |
+| `sign`, `AgentIdentity.sign`, `delegate` | Ed25519 and ML-DSA-44, and SLH-DSA too when the signer holds that key. `post_quantum=False` makes Ed25519 alone |
 | `sign_post_quantum`, `signPostQuantum`, `SignPostQuantum` | Ed25519 and ML-DSA-44, and SLH-DSA too when the signer holds that key. `post_quantum_suites` can pick ML-DSA-44, SLH-DSA or both |
 | `attach_proof_set`, `attachProofSet`, `AttachProofSet` | the same as `sign_post_quantum`, on a finished credential |
 | `attachProof` | one signature (Ed25519). It replaces any proof already there, so a proof set is dropped. Python's `build_proof` returns the Ed25519 proof for you to add |
 | Go `AttachHybridProof` | Ed25519 and ML-DSA-44, never SLH-DSA. Use `AttachProofSet` for SLH-DSA |
 | `sign_dual`, `signDual`, `SignDual` | Ed25519 and ML-DSA-44. In TypeScript and Go, SLH-DSA too when you pass that key |
 | `sign_proof_set`, `signProofSet`, `SignProofSet` | Ed25519, with ML-DSA-44, SLH-DSA or both, for the keys you give |
-| `IssueCredential` (C++, .NET, Java, Swift) | Ed25519; with `postQuantum`, also ML-DSA-44, SLH-DSA or both, for the keys you give |
+| `IssueCredential` (C++, .NET, Java, Swift) | Ed25519 and the post-quantum proofs for the keys you give (`postQuantum` is on by default) |
 | `build_agent_identity_credential` | one signature (Ed25519) |
-| The sidecar's `/sign` and `/sign/hybrid` | `/sign`: Ed25519. `/sign/hybrid`: Ed25519 and ML-DSA-44, and SLH-DSA too when the identity holds that key |
+| The sidecar's `/sign` and `/sign/hybrid` | Ed25519 and ML-DSA-44 (both by default), and SLH-DSA too when the identity holds that key. `signing.hybrid: false` makes `/sign` Ed25519 alone |
 
-A verifier always needs the Ed25519 proof. Every other proof on the credential must check out too. When you hand over an ML-DSA-44 or SLH-DSA key, or the issuer's DID document publishes one, that proof is required.
+A verifier always needs the Ed25519 proof. Every other proof on the credential must check out too. By default it also needs the post-quantum proof. Even with the opt-out, when you hand over an ML-DSA-44 or SLH-DSA key, or the issuer's DID document publishes one, that proof is required.
 
 ### Names that look alike and stay apart
 

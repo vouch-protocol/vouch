@@ -1042,7 +1042,7 @@ class GuardTest {
     @Test
     void theToolsOwnSchemaCounts() {
         AgentIdentity boss = AgentIdentity.create(null);
-        Guard gate = new Guard(new Rules().target("crm").issuers(boss.did()).allow("read_customer", "**"),
+        Guard gate = new Guard(PinnedKeys.pin(new Rules().target("crm"), boss).issuers(boss.did()).allow("read_customer", "**"),
                 new Guard.Options().replayStore(new MemoryReplayStore()).log((line, d) -> { }));
         Supplier<String> signed = () -> boss.sign("read_customer", "crm", "customers/7");
         Guard.Tool tool = new Guard.Tool().resource("customers/{id}")
@@ -1082,7 +1082,7 @@ class GuardTest {
     void aSignedCallIsAllowedOnceAndNothingElseIs() throws Exception {
         AgentIdentity boss = AgentIdentity.create(null);
         AgentIdentity other = AgentIdentity.create(null);
-        Guard gate = new Guard(new Rules().target("crm").issuers(boss.did()).allow("read_customer", "customers/**"),
+        Guard gate = new Guard(PinnedKeys.pin(new Rules().target("crm"), boss).issuers(boss.did()).allow("read_customer", "customers/**"),
                 new Guard.Options().replayStore(new MemoryReplayStore()).log((line, d) -> { }));
         Call call = new Call("read_customer", "customers/7");
         String signed = boss.sign("read_customer", "crm", "customers/7");

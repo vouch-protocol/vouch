@@ -28,14 +28,18 @@ from vouch import (
     generate_identity,
     sign_tools as sign_tools,
 )
+from vouch.keys import keyfile
 
 # --- Principal: a human/supervisor with their own identity --------------------
+# generate_identity makes both keys: Ed25519 and ML-DSA (post-quantum), and
+# from_keypair hands both to the signer.
 principal = generate_identity(domain="alice.example.com")
-principal_signer = Signer(private_key=principal.private_key_jwk, did=principal.did)
+principal_signer = Signer.from_keypair(principal)
 
 # --- Worker agent: identity resolved automatically from the environment -------
+# VOUCH_KEY holds the agent's key file text, so the signer gets both its keys.
 agent = generate_identity(domain="billing-agent.example.com")
-os.environ["VOUCH_KEY"] = agent.private_key_jwk
+os.environ["VOUCH_KEY"] = keyfile.dumps(keyfile.from_key_pair(agent))
 os.environ["VOUCH_DID"] = agent.did
 
 # 1) The principal delegates narrow authority in ONE call.
@@ -73,11 +77,18 @@ chain = cred["credentialSubject"]["delegationChain"]
 print("\nAgent acted. Its credential carries a delegation chain:")
 print(f"  {chain[0]['issuer']}  ->  {chain[0]['subject']}")
 
-# The verifier pins the principal as the trusted root of the chain.
+# The verifier pins the principal as the trusted root of the chain. It also
+# knows the ML-DSA key of each signer, to check the post-quantum proofs. (Left
+# out, it would read them from each did:web DID document.)
+mldsa_keys = {
+    principal.did: principal.key_for("ML-DSA").public_key,
+    agent.did: agent.key_for("ML-DSA").public_key,
+}
 ok, passport = Verifier.verify(
     cred,
     agent.public_key_jwk,
     trusted_root={principal.did: principal.public_key_jwk},
+    mldsa_key_resolver=mldsa_keys.get,
 )
 print(f"\nVerifies: {ok} | agent intent: {passport.intent['resource']}")
 print("The verifier can see the action was authorized by the principal,")

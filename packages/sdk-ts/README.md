@@ -29,7 +29,7 @@ initCore(bytes);
 
 This package exports these complementary APIs:
 
-1. **Cryptographic SDK** (v1.0+): issue and verify Verifiable Credentials with Data Integrity proofs (`eddsa-jcs-2022`), Multikey verification methods, and an optional post-quantum proof set (`eddsa-jcs-2022` with `mldsa44-jcs-2024`, and `slhdsa128-jcs-2024` when the signer holds that key). Use for direct cryptographic agent identity.
+1. **Cryptographic SDK** (v1.0+): issue and verify Verifiable Credentials with Data Integrity proofs (`eddsa-jcs-2022`), Multikey verification methods, and a post-quantum proof set by default (`eddsa-jcs-2022` with `mldsa44-jcs-2024` or `mldsa65-jcs-2024`, and `slhdsa128-jcs-2024` when the signer holds that key). Use for direct cryptographic agent identity.
 2. **Guard**: one engine that decides whether a call may run, from a policy file, with adapters for handlers and HTTP requests.
 3. **Sidecar client and launcher**: a client for the local signing sidecar, and `vouch-sidecar-ts`, which starts it. Use when the key should stay out of the agent's process.
 
@@ -40,14 +40,12 @@ This example uses top-level `await`, so save it as `try-vouch.mts`, or as `try-v
 ```typescript
 import { Signer, Verifier, generateIdentity } from '@vouch-protocol-official/sdk';
 
-// Generate a fresh agent identity
+// Generate a fresh agent identity: an Ed25519 key and an ML-DSA key
 const keys = await generateIdentity('agent.example.org');
 
-// Issue a Verifiable Credential bound to a specific intent
-const signer = new Signer({
-  privateKey: keys.privateKeyJwk,
-  did: keys.did!,
-});
+// Issue a Verifiable Credential bound to a specific intent. It carries two
+// proofs by default: Ed25519 and ML-DSA (post-quantum).
+const signer = Signer.fromKeypair(keys);
 
 const credential = await signer.sign({
   intent: {
@@ -57,8 +55,10 @@ const credential = await signer.sign({
   },
 });
 
-// Verify on the receiving side
-const result = await Verifier.verify(credential, keys.publicKeyJwk);
+// Verify on the receiving side, with both public keys of the agent
+const result = await Verifier.verify(credential, keys.publicKeyJwk, 30, {
+  mldsaPublicKey: signer.publicKeyMLDSA(),
+});
 if (result.valid) {
   console.log('Verified agent:', result.passport!.issuer);
   console.log('Authorized intent:', result.passport!.intent);
@@ -71,7 +71,7 @@ A verifier accepts each credential once, so verifying the same credential a seco
 
 One agent can hand another a smaller permission. A guard then lets a call run only when the permission covers it.
 
-(`AgentIdentity` and `Rules` are new in the next release)
+(`AgentIdentity` and `Rules` are new in 6.0.0)
 
 ```typescript
 import { AgentIdentity, Guard, Rules } from '@vouch-protocol-official/sdk';
@@ -99,7 +99,7 @@ console.log(decision.allowed); // true
 
 A failed check says which check it was in `reason`. When the signature holds and only the time is wrong, `windowTime` gives the signed time.
 
-(`windowTime` and `AgentIdentity` are new in the next release)
+(`windowTime` and `AgentIdentity` are new in 6.0.0)
 
 ```typescript
 import { AgentIdentity, verify } from '@vouch-protocol-official/sdk';
@@ -124,7 +124,7 @@ console.log(result.revokedEntry); // set when your own revoked list refused it
 
 A policy can cap how long a grant may last. An `except` list leaves resources out of a rule. Rules written in code take the same limit: `new Rules({ credential: { maxGrantLifetime: '1h' } })`.
 
-(`credential.maxGrantLifetime`, `except`, `AgentIdentity` and `Rules` are new in the next release)
+(`credential.maxGrantLifetime`, `except`, `AgentIdentity` and `Rules` are new in 6.0.0)
 
 ```typescript
 import { AgentIdentity, Guard, policyFromObject } from '@vouch-protocol-official/sdk';
@@ -183,7 +183,7 @@ What the verifier checks, in order:
 1. The credential's shape: the VC 2.0 context first, the `VerifiableCredential` and `VouchCredential` types, an issuer DID, a supported `vouchVersion`, a non-empty `intent.resource`, and the validity window. Every proof must be made for `assertionMethod` by a verification method of the issuer, and a proof's `created` and `expires`, when present, are checked too.
 2. For a delegation chain: a chain larger than 1 MiB is refused, the trusted starting points must be known, the links must run unbroken from a trusted root to the issuer, and every grant must be bound to the grant before it (`delegation_parent_mismatch` otherwise), all before any key is looked up or any document fetched. There is no fixed depth limit; pass `maxDepth` to set one.
 3. The delegation chain, from the trusted root down: every grant's signature, linkage and window, and that no step is broader than the one before it. Each DID in the chain, and the issuer at the end of it, is looked up only after the grant that names it has verified, so a DID no trusted party named is never fetched. A credential whose chain and own proof are both broken reports the chain's reason.
-4. The issuer's key, then the signature. When no key can be found the answer is "no key to check the signature with". For a did:key issuer, any key you pass (directly, in trusted roots or from a resolver) must be the key the DID encodes, and a key you pinned that cannot be used is refused rather than replaced. The Ed25519 proof is always needed, and a post-quantum proof set needs every proof in it to verify: the ML-DSA-44 proof and the SLH-DSA proof too, when it carries them. When you pass `mldsa44PublicKey`, `slhdsa128PublicKey` or `requirePostQuantum`, or the issuer's DID document publishes a post-quantum key, an Ed25519 proof alone is refused.
+4. The issuer's key, then the signature. When no key can be found the answer is "no key to check the signature with". For a did:key issuer, any key you pass (directly, in trusted roots or from a resolver) must be the key the DID encodes, and a key you pinned that cannot be used is refused rather than replaced. The Ed25519 proof is always needed, and a post-quantum proof set needs every proof in it to verify: the ML-DSA proof and the SLH-DSA proof too, when it carries them. An Ed25519 proof alone is refused by default. With `requirePostQuantum: false` it is accepted, unless you pass `mldsaPublicKey` or `slhdsa128PublicKey` or the issuer's DID document publishes a post-quantum key.
 5. `credentialStatus`, when present, on the credential and on every grant. The status list is fetched over https with a deadline and a size limit, its signature and issuer are checked, and any failure refuses the credential (`revoked`, `suspended` or `status_unavailable`). Pass `checkStatus: false` to turn this off.
 6. Replay. Vouch Protocol remembers every short-lived credential it accepts until it expires, so it can never be used twice; long-lived ones such as badges are meant to be shown many times. A second presentation of a credential valid for 12 hours or less is refused with "this credential was already used"; `maxReplayWindowSeconds` changes the 12 hours. `verify()` keeps one in-memory store and each `Verifier` keeps its own; if you run more than one server, give them one shared store (`replayStore`, for example Redis), or pass `replayStore: false` to turn this off.
 
@@ -251,7 +251,7 @@ A span never carries the call's arguments, the resource, keys or proof values. A
 
 ## Keys from `VOUCH_KEY`
 
-`parseKeySpec`, `keySpec`, `loadPrivateKey`, `readKeyFile`, `keyFileText` and `signerFromVouchKey` read `VOUCH_KEY` and a key file the same way the Python SDK and the sidecar do, including the file's ML-DSA-44 key (the `Signer` option `mldsa44Key`).
+`parseKeySpec`, `keySpec`, `loadPrivateKey`, `readKeyFile`, `keyFileText` and `signerFromVouchKey` read `VOUCH_KEY` and a key file the same way the Python SDK and the sidecar do, including the file's ML-DSA key (the `Signer` option `mldsaKey`).
 
 ## Heartbeats and a vitals service
 
@@ -295,7 +295,7 @@ The vitals services can also be a map of `{DID: key}`, where the key is a Multik
 
 `Verifier.checkStructureOnly(credential)` checks shape and dates without any signature. It never says who made a credential, so use it to reject junk early, never to trust one.
 
-Times everywhere follow one strict grammar, `YYYY-MM-DDTHH:MM:SS[.fraction](Z|+HH:MM|-HH:MM)`, with real calendar days and up to nine fraction digits compared at full precision. Keys and signatures are checked strictly as well: an Ed25519 key or signature point that is not canonical or has small order is refused, and ML-DSA-44 keys use the registered multicodec `mldsa-44-pub` (0x1210). Saved identities written with the earlier code keep loading and are written back with the registered one.
+Times everywhere follow one strict grammar, `YYYY-MM-DDTHH:MM:SS[.fraction](Z|+HH:MM|-HH:MM)`, with real calendar days and up to nine fraction digits compared at full precision. Keys and signatures are checked strictly as well: an Ed25519 key or signature point that is not canonical or has small order is refused, and ML-DSA keys use the registered multicodecs (`mldsa-44-pub` 0x1210, `mldsa-65-pub` 0x1211), written in base64url.
 
 ## Guarding a tool handler
 
@@ -330,7 +330,7 @@ The answer a caller gets (`refusalPayload`, `refusalResponse`) has a `code` when
 
 For HTTP, `checkRequest(guard, request, { action })` takes a web-standard `Request`, reads the `Vouch-Credential` header, binds POST, PUT and PATCH bodies (and a DELETE body) by default, with a resource of `METHOD url#sha256:<hex>` (`bindBody: false` gives `METHOD url`). With `resource: 'reports/{name}'` and `params` (the route's path parameters: `c.req.param()` in Hono, `req.params` in Express) a grant for `reports` covers the route. `amount: 'total'` holds a spending cap in the caller's grant to what the request spends. It reads `total` from `params`, else from the JSON body (from the query, for a GET). If the handler of a POST reads it from the query, write `amount: 'query:total'`. `refusalResponse(decision, action)` gives the matching 401, 403, 413 or 503. `requireAll(guard, handlers)` guards a list with one replay store. For MCP servers use `@vouch-protocol-official/mcp-guard` (`guardServer`, `McpServer`). A guard throws when it is built with a policy that cannot protect anything, and the policy file's sections are described in the main README.
 
-### Job cards (new in the next release)
+### Job cards (new in 6.0.0)
 
 You give your agent one job. A job card says what the agent, and every helper it makes, may do freely, may do only so many times, and must ask you about first. You sign it once, and the guard counts every call in one place.
 
@@ -351,9 +351,11 @@ await callMcpTool(agent, client, 'crm_lookup', { customer_id: 'C1' }, { parentCr
 - `callMcpTool` signs a call under a card for you. To sign one by hand, use `jobCallResource(cardId, arguments)` as the resource.
 - `store.read()` shows the counts and the calls that wait for you. Sign your yes to one of them with `owner.signJobApproval(card, request)` and keep it with `store.approve(n, approval, card)`. `owner.signJobStop(card)` signs a stop of that card, for `store.stop(stop, card)`.
 - `jobCardText`, `jobCardFromText` and `showJobCard` give the card's text and the screen the owner reads.
-- When the owner's key has an ML-DSA-44 part, the card, the yes and the stop carry two signatures, Ed25519 and ML-DSA-44, and the guard checks both.
+- When the owner's key has an ML-DSA part, the card, the yes and the stop carry two signatures, Ed25519 and ML-DSA-44, and the guard checks both.
+- `agent.helper(...)` and `agent.signCall(...)` sign with the Ed25519 key alone by default. A helper is made while the job runs, so no guard can pin its ML-DSA key. A guard lets such a call through, with the post-quantum default left on, only under a card whose owner it pins with both keys in `trust.keys`: `"<owner DID>": {"ed25519": "z6Mk...", "mldsa": "u..."}`. Give `postQuantum: true` for an agent whose ML-DSA key the guard pins, since a pinned key always needs its proof.
+- When a guard refuses a credential because it trusts a did:key with no ML-DSA key pinned, its log line says so and shows the pin to add. The caller is told no more than before.
 
-### Stop an agent from code (new in 4.5.0)
+### Stop an agent from code (new in SDK 6.0.0)
 
 Sometimes you need to stop one agent right away. Or one grant it was given. You can do it from your own code, the same way `vouch revoke` does it in the terminal:
 
@@ -377,7 +379,7 @@ This works in Node only, because it changes a file. A guard whose policy was wri
 
 Status-list slots, which the computer that gave a grant publishes, stay with the terminal command `vouch revoke` on that computer.
 
-### Every decision is recorded (new in 4.5.0)
+### Every decision is recorded (new in SDK 6.0.0)
 
 A guard writes one line for each decision, allowed or refused, before the answer goes back. The file is `vouch-audit.jsonl`, next to your policy file. With rules written in code and no policy file, it is in the current folder. When the guard starts, it says where, once:
 
@@ -404,7 +406,7 @@ Every guard in one program shares one writer for each file. Programs in any lang
 
 ### The SPIFFE bridge
 
-If your workloads already have SPIFFE identities, `SpiffeBindings` ties each agent to the workload it runs as. The agent signs a binding with `issueBinding`, the server gives the guard its bindings (`new Guard(policy, { spiffe })`, as a list or as the name of the file that `vouch bind` writes), and the guard allows a call only when the mTLS peer is the workload the verified issuer is bound to. Add `peerCertificate: { socket: req.socket, peer: new PeerSpiffe({ bundles }) }` to `checkRequest` and the guard reads the peer from the client certificate Node.js verified. It reads it only when `socket.authorized` is true, never from a header, and it needs exactly one `spiffe://` URI SAN on a non-CA certificate that chains to the trust bundle of the domain the ID names. `examples/spiffe-peer-guard.ts` runs the whole flow, and `docs/spiffe-bridge.md` in the repository explains it.
+If your workloads already have SPIFFE identities, `SpiffeBindings` ties each agent to the workload it runs as. The agent signs a binding with `issueBinding`, which carries two proofs, Ed25519 and ML-DSA (give it `mldsaSecretKey`, or `postQuantum: false` for Ed25519 alone). The server gives the guard its bindings (`new Guard(policy, { spiffe })`, as a list or as the name of the file that `vouch bind` writes), and the guard allows a call only when the mTLS peer is the workload the verified issuer is bound to. Add `peerCertificate: { socket: req.socket, peer: new PeerSpiffe({ bundles }) }` to `checkRequest` and the guard reads the peer from the client certificate Node.js verified. It reads it only when `socket.authorized` is true, never from a header, and it needs exactly one `spiffe://` URI SAN on a non-CA certificate that chains to the trust bundle of the domain the ID names. `examples/spiffe-peer-guard.ts` runs the whole flow, and `docs/spiffe-bridge.md` in the repository explains it.
 
 ### More things a guard can check
 
@@ -422,7 +424,7 @@ Each block here runs on its own. Save it as a `.mts` file and run it.
 
 `Signer.fromBackend` signs with a key that stays in a key service. You give it the DID, the public key and a function that signs. `signTools` signs every call your functions make. `ed25519KeyFromDidKey` reads the key inside a did:key.
 
-(`signTools` is new in the next release)
+(`signTools` is new in 6.0.0)
 
 ```typescript
 import * as crypto from 'node:crypto';
@@ -446,7 +448,7 @@ console.log(await tools.search({ q: 'vouch' }));
 
 `callResource` works out what a call must name as its resource. `REASONS` lists the fixed words a guard can give for a no. A live pass travels in an MCP call under `LIVE_PASS_META_KEY`. `safeFetchJson` fetches a document from the web and refuses private addresses.
 
-(`LIVE_PASS_META_KEY` is new in the next release)
+(`LIVE_PASS_META_KEY` is new in 6.0.0)
 
 ```typescript
 import {
@@ -470,7 +472,7 @@ enableTelemetry({
   },
 } as never);
 const keys = await generateIdentity('agent.example.org');
-const signer = new Signer({ privateKey: keys.privateKeyJwk, did: keys.did! });
+const signer = Signer.fromKeypair(keys);
 await signer.sign({ intent: { action: 'read', target: 'reports-api', resource: 'reports/q3' } }); // prints vouch.sign
 disableTelemetry();
 ```
@@ -523,10 +525,10 @@ console.log(verifyEquivocationProof(proof, agentKey));
 
 Say what you expect before an action, and sign what came of it after. A reasoned action seals the reason into the credential. A big action can wait, so a person can stop it.
 
-(`commitOutcome`, `signReasonedAction` and `commitIntent` are new in the next release)
+(`commitOutcome`, `signReasonedAction` and `commitIntent` are new in 6.0.0)
 
 ```typescript
-import { generateDidKeyIdentity, commitOutcome, signReasonedAction, commitIntent } from '@vouch-protocol-official/sdk';
+import { generateDidKeyIdentity, decodeMultikey, commitOutcome, signReasonedAction, commitIntent } from '@vouch-protocol-official/sdk';
 
 const keys = await generateDidKeyIdentity();
 const seed = Buffer.from(JSON.parse(keys.privateKeyJwk).d, 'base64url').toString('base64');
@@ -537,8 +539,11 @@ const commit = commitOutcome({ signer, claim: { price: 10 }, settlement: { metho
 console.log(Object.keys(commit));
 
 const intent = { action: 'pay', target: 'account:9911' };
+// A reasoned action carries two proofs, Ed25519 and ML-DSA, so it takes the identity's ML-DSA key too.
+const mldsa = keys.additionalKeys[0];
 const reasoned = signReasonedAction({
   seed, issuerDid: keys.did!, verificationMethod, intent,
+  mldsaSecretKey: mldsa.privateKey, mldsaPublicKey: decodeMultikey(mldsa.publicKey).rawKey,
   justification: { intent, evidenceAnchors: [], commitmentLevel: 1 },
   validFrom: '2026-01-01T00:00:00Z', credentialId: 'urn:uuid:1',
 });
@@ -560,7 +565,7 @@ import * as crypto from 'node:crypto';
 import {
   generateDidKeyIdentity, splitIdentity, recoverIdentity,
   thresholdGenerateKey, thresholdCommit, thresholdSignShare, thresholdAggregate,
-  generateMLDSA44KeyPair, signDual, verifyDualProof,
+  generateMLDSAKeyPair, signDual, verifyDualProof,
 } from '@vouch-protocol-official/sdk';
 
 const keys = await generateDidKeyIdentity();
@@ -579,11 +584,11 @@ const parts = {
 console.log((await thresholdAggregate(message, commitments, parts, group.groupPublicKey)).length); // 64
 
 const pair = crypto.generateKeyPairSync('ed25519');
-const pq = generateMLDSA44KeyPair();
+const pq = generateMLDSAKeyPair();
 const signed = signDual(
   { '@context': ['https://www.w3.org/ns/credentials/v2'], id: 'urn:uuid:2', type: ['VerifiableCredential'], issuer: keys.did },
   { ed25519PrivateKey: pair.privateKey, ed25519VerificationMethod: `${keys.did}#key-1`,
-    mldsa44SecretKey: pq.secretKey, mldsa44VerificationMethod: `${keys.did}#key-2` },
+    mldsaSecretKey: pq.secretKey, mldsaVerificationMethod: `${keys.did}#key-2` },
 );
 console.log(verifyDualProof(signed, pair.publicKey, pq.publicKey)); // true
 ```
@@ -602,7 +607,29 @@ console.log(verifyDidWebvhLog(did, Buffer.from(log)).document.id === did);
 
 ### Robots, signed media and messages
 
-(`signImageNative`, `verifyImageNative`, `buildEnvelope` and `TransportManager` are new in the next release)
+(`signImageNative`, `verifyImageNative`, `buildEnvelope` and `TransportManager` are new in 6.0.0)
+
+Robot credentials carry two proofs by default: an Ed25519 proof (`eddsa-jcs-2022`) and an ML-DSA proof (`mldsa44-jcs-2024`, under the signer's `#key-2`). So every robot builder needs a `Signer` that holds its ML-DSA key, such as `Signer.fromKeypair(await generateIdentity(...))`. A `Signer` with the Ed25519 key alone is refused, with words that say how to add the key. Pass `postQuantum: false` to sign with the Ed25519 key alone.
+
+Every robot check requires the ML-DSA proof by default. Give it the ML-DSA keys you know in `mldsaKeys`, as `{ [did]: key }` (raw bytes or a "u" Multikey), because a DID names only its Ed25519 key. A credential with the Ed25519 proof alone is refused. `requirePostQuantum: false` lets the Ed25519 proof decide, but only for an issuer whose ML-DSA key you did not give: a known key always needs its proof, so a proof set cut down to its Ed25519 proof is still refused.
+
+One record can point at another: a wear attestation's `prevProof`, a consent token in consent evidence, a handover in its acknowledgement. `proofReference(record)` gives that pointer. For one proof it is the proof's value. For the two proofs it is a hash over both, so changing or dropping either one breaks the link.
+
+```typescript
+import { buildRobotHeartbeat, verifyRobotHeartbeat, MotionCollector, Signer, generateIdentity } from '@vouch-protocol-official/sdk';
+
+const robot = Signer.fromKeypair(await generateIdentity('arm-7.example.com'));
+const beat = await buildRobotHeartbeat(robot, {
+  sessionId: 'shift-1',
+  intervalIndex: 0,
+  intervalSeconds: 5,
+  motionDigest: new MotionCollector({ maxSpeedMps: 1 }).digest(),
+});
+const keys = { [robot.getDid()]: await robot.getPublicKeyMultikey() };
+const mldsaKeys = { [robot.getDid()]: robot.publicKeyMLDSA() };
+console.log(verifyRobotHeartbeat(beat, keys, { mldsaKeys }).ok); // true
+console.log(verifyRobotHeartbeat(beat, keys).ok); // false: no ML-DSA key known
+```
 
 ```typescript
 import * as crypto from 'node:crypto';
@@ -612,11 +639,12 @@ import {
 } from '@vouch-protocol-official/sdk';
 
 const keys = await generateDidKeyIdentity();
-const robot = new Signer({ privateKey: keys.privateKeyJwk, did: keys.did! });
+const robot = Signer.fromKeypair(keys); // holds the Ed25519 and the ML-DSA key
 const identity = await mintRobotIdentity(robot, new SoftwareRootOfTrust(), {
   make: 'Acme', model: 'Arm-7', serial: 'SN-1',
 });
 console.log((identity.type as string[]).length > 0); // true
+console.log((identity.proof as unknown[]).length); // 2: Ed25519 and ML-DSA
 
 const seed = Buffer.from(JSON.parse(keys.privateKeyJwk).d, 'base64url');
 const photo = new TextEncoder().encode('pretend these are image bytes');
@@ -641,20 +669,23 @@ const credential = await sidecar.sign({
 });
 ```
 
-The client reads its token from the `token` option, then `VOUCH_SIDECAR_TOKEN`, then (in Node.js) the file `~/.vouch/sidecar-token` the sidecar writes when browser origins are allowed. Over plain http it sends the token only to a nearby sidecar: this machine (127.0.0.1, ::1 or localhost), a private address such as 10.0.0.5, or a one-word service name such as `vouch-sidecar`. Give a sidecar anywhere else an https address. The saved file goes to this machine only. Pass `token: ''` to send none. It follows no redirect, and it does not use an answer larger than 4 MiB. In Node.js it uses no proxy from the environment (such as `http_proxy`), and it skips a proxy the app set for Node's global agents or for `fetch`. The wait counts for the whole call, from the name lookup to the end of the answer, and `timeoutSeconds: Infinity` means no time limit. An answer that stops before its end is not used. `sign` takes `validSeconds`, `parentCredential` (a grant, or a grant chain, root first), `reputationScore`, `credentialStatus` and `postQuantum`. With `postQuantum: true` the credential carries a proof set: Ed25519 and ML-DSA-44, and SLH-DSA too when the sidecar's identity has that key. The client waits `timeoutSeconds` for an answer (10 by default). A refusal throws `SidecarError` with the status and the reason. `delegationLinks(parentCredential, intent, agentDid)` builds the same delegation links the sidecar does, for a keyless agent.
+The client reads its token from the `token` option, then `VOUCH_SIDECAR_TOKEN`, then (in Node.js) the file `~/.vouch/sidecar-token` the sidecar writes when browser origins are allowed. Over plain http it sends the token only to a nearby sidecar: this machine (127.0.0.1, ::1 or localhost), a private address such as 10.0.0.5, or a one-word service name such as `vouch-sidecar`. Give a sidecar anywhere else an https address. The saved file goes to this machine only. Pass `token: ''` to send none. It follows no redirect, and it does not use an answer larger than 4 MiB. In Node.js it uses no proxy from the environment (such as `http_proxy`), and it skips a proxy the app set for Node's global agents or for `fetch`. The wait counts for the whole call, from the name lookup to the end of the answer, and `timeoutSeconds: Infinity` means no time limit. An answer that stops before its end is not used. `sign` takes `validSeconds`, `parentCredential` (a grant, or a grant chain, root first), `reputationScore`, `credentialStatus` and `postQuantum`. By default the credential carries a proof set: Ed25519 and ML-DSA, and SLH-DSA too when the sidecar's identity has that key. `postQuantum: false` asks for the Ed25519 signature alone. The client waits `timeoutSeconds` for an answer (10 by default). A refusal throws `SidecarError` with the status and the reason. `delegationLinks(parentCredential, intent, agentDid)` builds the same delegation links the sidecar does, for a keyless agent.
 
 ## Hybrid Post-Quantum Profile
 
-The optional post-quantum profile signs a credential with a proof set: separate Data Integrity proofs over the same canonical bytes, one for each signature. `signPostQuantum` makes an `eddsa-jcs-2022` proof (Ed25519) and an `mldsa44-jcs-2024` proof (ML-DSA-44). A `Signer` given `slhdsa128SecretKey` adds an `slhdsa128-jcs-2024` proof (SLH-DSA, FIPS 205) as a third, and `postQuantumSuites` chooses the post-quantum proofs by name, so a set can be Ed25519 with ML-DSA-44, SLH-DSA, or both. Each proof verifies on its own, and a verifier accepts the credential only when every proof in the set does. `attachProofSet` adds the same proofs to a credential you built yourself. The earlier composite `hybrid-eddsa-mldsa44-jcs-2026` proof is refused by every verifier as of 4.0; issue such credentials again as a proof set.
+Vouch Protocol is post-quantum by default. `sign` and `delegate` put a proof set on each credential: separate Data Integrity proofs over the same canonical bytes, one for each signature. That is an `eddsa-jcs-2022` proof (Ed25519) and an ML-DSA proof of the key's level: `mldsa44-jcs-2024` (ML-DSA-44, the default) or `mldsa65-jcs-2024` (ML-DSA-65, which hashes with SHA-384 as the W3C draft says). A `Signer` given `slhdsa128SecretKey` adds an `slhdsa128-jcs-2024` proof (SLH-DSA, FIPS 205) as a third, and `postQuantumSuites` chooses the post-quantum proofs by name. Each proof verifies on its own, and a verifier accepts the credential only when every proof in the set does. `attachProofSet` adds the same proofs to a credential you built yourself.
+
+Every verifier requires the post-quantum proof by default. `requirePostQuantum: false` accepts a credential with the Ed25519 proof alone, unless the issuer's ML-DSA key is known (given, looked up, pinned in the policy file, or published in its DID document): a known key always asks for its proof. `postQuantum: false` signs with the Ed25519 proof alone.
+
+`mldsa87-jcs-2024` is refused for now: the W3C draft does not define it yet. The earlier composite `hybrid-eddsa-mldsa44-jcs-2026` proof is refused by every verifier.
 
 ```typescript
-import { Signer, verify, generateIdentity } from '@vouch-protocol-official/sdk';
+import { AgentIdentity, verify } from '@vouch-protocol-official/sdk';
 
-const keys = await generateIdentity('agent.example.org');
-const signer = new Signer({ privateKey: keys.privateKeyJwk, did: keys.did! });
-
-// The signer makes its ML-DSA-44 key the first time it signs under the profile.
-const credential = await signer.signPostQuantum({
+// A new identity holds an ML-DSA-44 key from the start.
+// Pass { postQuantumSuite: 'mldsa65-jcs-2024' } for ML-DSA-65.
+const agent = await AgentIdentity.create(undefined, { persist: false });
+const credential = await agent.sign({
   intent: {
     action: 'read_database',
     target: 'users_table',
@@ -662,14 +693,16 @@ const credential = await signer.signPostQuantum({
   },
 });
 
-// A did:key carries only the Ed25519 key, so hand the verifier the ML-DSA-44 key
+// A did:key carries only the Ed25519 key, so hand the verifier the ML-DSA key
 // too. A did:web DID lists it in its DID document, and the verifier finds it there.
-const result = await verify(credential, keys.publicKeyJwk, {
-  mldsa44PublicKey: signer.publicKeyMLDSA44(),
+const result = await verify(credential, agent.publicKeyJwk, {
+  mldsaPublicKey: agent.signer.publicKeyMLDSA(),
 });
 ```
 
-Without the ML-DSA-44 key the answer is not valid, with the reason "missing ML-DSA-44 key". Each `Signer` built like this makes a new ML-DSA-44 key, so keep the same `Signer` (or publish its key) for as long as verifiers need to check what it signed. To sign with one saved key on every run, open the identity: `const agent = await AgentIdentity.fromStore(did, store)`, then `agent.signer.signPostQuantum(...)`. `Signer.fromKeypair(await store.load(did))` uses the saved keys too. A new `AgentIdentity` holds its post-quantum key from the start and saves it with the identity. An identity loaded without one says how to get one. The Python SDK takes the same key as `mldsa44_public_key=`.
+Without the ML-DSA key the answer is not valid, with the reason "missing ML-DSA key". A signer never makes up a key on the spot, since no verifier could know it. A `Signer` with no ML-DSA key refuses to sign by default and says how to add one: `vouch init --add-post-quantum-key`, or sign with `postQuantum: false`. Give a `Signer` its saved key with `mldsaKey`, or open the identity: `const agent = await AgentIdentity.fromStore(did, store)`, then `agent.sign(...)`. `Signer.fromKeypair(await store.load(did))` uses the saved keys too.
+
+ML-DSA and SLH-DSA public keys are written in base64url (`u...`), as the W3C draft writes them. A key written in base58btc (`z...`) is refused with "ML-DSA and SLH-DSA keys are now written in base64url (u), as in the W3C draft". The Python SDK takes the same key as `mldsa_public_key=`.
 
 See the full implementation guide at [docs/hybrid-pq-implementation-guide.md](https://github.com/vouch-protocol/vouch/blob/main/docs/hybrid-pq-implementation-guide.md).
 
@@ -701,7 +734,7 @@ the same trail should share one writer process.
 
 ## Saved identities
 
-`EncryptedFileKeyStore` keeps identities in `~/.vouch/keys`, in the same files `vouch init` writes. An identity made by `vouch init` opens here, and one saved here opens in `vouch init`, `vouch sidecar` and the Go sidecar. Each file holds the Ed25519 key and, when the identity has one, its ML-DSA-44 key in the `#key-2` slot. With a passphrase, both private keys are sealed with scrypt and ChaCha20-Poly1305.
+`EncryptedFileKeyStore` keeps identities in `~/.vouch/keys`, in the same files `vouch init` writes. An identity made by `vouch init` opens here, and one saved here opens in `vouch init`, `vouch sidecar` and the Go sidecar. Each file holds the Ed25519 key and, when the identity has one, its ML-DSA key (ML-DSA-44 or ML-DSA-65) in the `#key-2` slot. With a passphrase, both private keys are sealed with scrypt and ChaCha20-Poly1305.
 
 ```typescript
 import { EncryptedFileKeyStore, WrongPasswordError } from '@vouch-protocol-official/sdk';
@@ -730,7 +763,7 @@ A few more methods answer without opening a key:
 - `getPublicKey(did)` gives the saved public key JWK, or `null` when the store does not hold that identity in the current layout.
 - `filename(did)` gives the file an identity is saved under.
 
-`ensurePostQuantumKey(did)` loads an identity and throws when it has no saved post-quantum key, with the `vouch init --did <your DID> --add-post-quantum-key` advice. `delete(did)` removes the file saved under that name, a damaged one included, and refuses a folder or a readable file that names another DID. A loaded identity carries `additionalKeys` (such as its ML-DSA-44 key in `#key-2`) and `otherKeys` (rows of key types this release does not know, kept so that saving the identity again carries them through).
+`ensurePostQuantumKey(did)` loads an identity and throws when it has no saved post-quantum key, with the `vouch init --did <your DID> --add-post-quantum-key` advice. `delete(did)` removes the file saved under that name, a damaged one included, and refuses a folder or a readable file that names another DID. A loaded identity carries `additionalKeys` (such as its ML-DSA key in `#key-2`) and `otherKeys` (rows of key types this release does not know, kept so that saving the identity again carries them through).
 
 ## Signing sidecar
 
@@ -788,14 +821,14 @@ curl -s http://127.0.0.1:8877/sign -H 'Content-Type: application/json' \
 
 ### Post-quantum signing
 
-`signing.hybrid` signs with the identity's saved ML-DSA-44 key from its `#key-2` slot, so the same key signs on every run and the published DID document stays true. When the identity has no saved post-quantum key, the sidecar does not start, and the message says to run `vouch init --did <your DID> --add-post-quantum-key`, which keeps your key and adds the post-quantum one.
+`signing.hybrid` (on by default) signs with the identity's saved ML-DSA key from its `#key-2` slot, so the same key signs on every run and the published DID document stays true. When the identity has no saved post-quantum key, the sidecar does not start, and the message says to run `vouch init --did <your DID> --add-post-quantum-key`, which keeps your key and adds the post-quantum one.
 
 ## What's exported
 
 - `Signer`, `Verifier`, `generateIdentity`, credential issuance and verification (v1.0+)
 - `buildVouchCredential`, `VouchCredential`, `Intent`, `DelegationLink`, credential construction primitives
 - `canonicalize`, `canonicalizeToString`, RFC 8785 JCS canonicalization
-- `encodeEd25519Public`, `encodeMLDSA44Public`, `decodeMultikey`, `multikeyAlgorithm`, Multikey verification methods
+- `encodeEd25519Public`, `encodeMLDSAPublic`, `decodeMultikey`, `multikeyAlgorithm`, Multikey verification methods
 - `verify`, `verifyDelegationChain`, `MemoryReplayStore`, `normalizeRoot`, verification with delegation chains, trusted roots and replay protection
 - `verifyLivePass`, `evaluateTrust`, LivePass checks (one vitals service or M of N) and decayed trust, with the types `TrustedVitals`, `VerifyLivePassOptions`, `LivePassVerdict` and `SessionTrustEvaluation`
 - `initCore`, loads the Rust core from `.wasm` bytes in a browser or edge runtime (Node loads it on first use)
@@ -803,7 +836,7 @@ curl -s http://127.0.0.1:8877/sign -H 'Content-Type: application/json' \
 - `verifyStatus`, `verifyCredentialStatus`, `decodeBitstring`, BitstringStatusList checks
 - `parseProtocolTimeNs`, `windowState`, `checkClockSkew`, the one protocol time grammar
 - `buildProof`, `verifyProof`, `eddsa-jcs-2022` Data Integrity primitives (write a whole number past 64 bits, such as an amount in wei, as text)
-- `buildProofSet`, `signProofSet`, `verifyProofSet`, `buildDualProof`, `verifyDualProof`, `generateMLDSA44KeyPair`, `generateSLHDSA128KeyPair`, `slhdsa128Sign`, `slhdsa128Verify`, post-quantum proof set primitives
+- `buildProofSet`, `signProofSet`, `verifyProofSet`, `buildDualProof`, `verifyDualProof`, `generateMLDSAKeyPair`, `generateSLHDSA128KeyPair`, `slhdsa128Sign`, `slhdsa128Verify`, post-quantum proof set primitives
 - `MemoryKeyStore`, `EncryptedFileKeyStore`, `openKeystore`, saved identities, with the errors `IdentityError`, `IdentityLockedError`, `WrongPasswordError`, `IdentityDamagedError`, `IdentityExistsError` and `IdentityNotFoundError`
 - `splitIdentity`, `recoverIdentity`, `splitSecret`, `combineShares`, recovery shares, and `RECOVERY_SHARE_PREFIX` (`vouch-recovery-2:`, the text every share starts with)
 - `Guard`, `policyFromObject`, `loadPolicy`, `requireGuard`, `requireAll`, `checkRequest`, `refusalResponse`, `Refused`, the guard engine and its adapters
@@ -826,12 +859,12 @@ Apache-2.0. See [LICENSE](https://github.com/vouch-protocol/vouch/blob/main/LICE
 
 ## Budgets, pacing, reputation and task limits
 
-New in the next release. Give an agent a spending budget, keep its total across a restart, hold a training run to an agreed pace, score an agent from signed receipts, and limit each tool call of a task. The names match Python's, and so do the refusal words.
+New in 6.0.0. Give an agent a spending budget, keep its total across a restart, hold a training run to an agreed pace, score an agent from signed receipts, and limit each tool call of a task. The names match Python's, and so do the refusal words.
 
 Start with `BudgetVerifier`, `FileLimitStore`, `PaceKeeper`, `ReputationEngine`, `compileTask`, `TaskGrantGuard`, `IssuingEpochs`. The guide is at https://vouch-protocol.org/help/#limits-every-language
 
 `FileLimitStore` keeps totals over a restart on Linux and macOS. It does not open on Windows, because there it cannot check who else may change the file. Use `MemoryLimitStore` there, or keep the file on Linux or macOS.
 
-Also new in the next release: a signed list of an operator's devices. Start with `enrollCensusDevice` and `buildCensus`.
+Also new in 6.0.0: a signed list of an operator's devices. Start with `enrollCensusDevice` and `buildCensus`.
 
-Also new in the next release: the rest of the pacing checks, from proven ordering to proof of restraint. Start with `provePosition`, `checkPipelineStep`, `checkAdvancement`, `registerConcern`, `decideStepAdmission`, `checkRedlineOrdering`, `collectDisclosureRound`, `authorizeOversightStep`, `admitWorkload`, `attestRestraint`.
+Also new in 6.0.0: the rest of the pacing checks, from proven ordering to proof of restraint. Start with `provePosition`, `checkPipelineStep`, `checkAdvancement`, `registerConcern`, `decideStepAdmission`, `checkRedlineOrdering`, `collectDisclosureRound`, `authorizeOversightStep`, `admitWorkload`, `attestRestraint`.

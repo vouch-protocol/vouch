@@ -31,11 +31,13 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from vouch import Signer
+from vouch.crypto.data_integrity_hybrid import generate_mldsa_keypair
+from vouch.identity.root_of_trust import _sign
 from vouch.heartbeat.intent import (
     TIER_CRITICAL,
     TIER_HIGH,
     TIER_ROUTINE,
-    default_requirement,
+    reference_requirement,
     verify_intent_freshness,
 )
 from vouch.profiles.reasoning import (
@@ -72,12 +74,15 @@ def _b64u(b: bytes) -> str:
 
 
 def _signer(seed: bytes, did: str):
+    """A signer with a fixed Ed25519 key and a new ML-DSA-44 key (test
+    material only): reasoned actions and receipts carry both proofs."""
     priv = Ed25519PrivateKey.from_private_bytes(seed)
     raw_pub = priv.public_key().public_bytes(
         serialization.Encoding.Raw, serialization.PublicFormat.Raw
     )
     jwk = json.dumps({"kty": "OKP", "crv": "Ed25519", "d": _b64u(seed), "x": _b64u(raw_pub)})
-    return Signer(private_key=jwk, did=did), raw_pub
+    ml = generate_mldsa_keypair()
+    return Signer(private_key=jwk, did=did, mldsa_keypair=ml), raw_pub
 
 
 def _dt(s: str) -> datetime:
@@ -91,14 +96,9 @@ def _anchor():
 
 
 def _resign(doc, signer):
-    """Sign `doc` again after a field was written by hand."""
-    from vouch.crypto import data_integrity
-
+    """Sign `doc` again, with both proofs, after a field was written by hand."""
     unsigned = {k: v for k, v in doc.items() if k != "proof"}
-    unsigned["proof"] = data_integrity.build_proof(
-        unsigned, signer._raw_priv, signer.verification_method_id()
-    )
-    return unsigned
+    return _sign(signer, unsigned)
 
 
 AGENT, AGENT_PUB = _signer(SEED, DID)
@@ -120,6 +120,8 @@ def _case(
     escrow=None,
     null_receipt=False,
     receipt_proof_context=False,
+    receipt_post_quantum=True,
+    agent_post_quantum=True,
     expected_freshness,
     expected_check,
 ):
@@ -132,6 +134,7 @@ def _case(
             committed_digest=receipt_digest or justification_digest(just),
             deposited_at=_dt(deposited_at),
             credential_id=cred_id + "-receipt",
+            post_quantum=receipt_post_quantum,
         )
         if receipt["credentialSubject"]["depositedAt"] != deposited_at:
             # A fraction the builder rounds away: write it as given and re-sign.
@@ -140,8 +143,9 @@ def _case(
             receipt = _resign(receipt, escrow or ESCROW)
         if receipt_proof_context == "absent":
             # The same signed receipt without the @context the escrow copies
-            # into its proof: the form written before proofs carried it.
-            del receipt["proof"]["@context"]
+            # into its proofs: the form written before proofs carried it.
+            for member in receipt["proof"]:
+                del member["@context"]
         elif receipt_proof_context == "partial":
             # A receipt whose proof @context is only the start of its own,
             # signed over that shorter context. General Data Integrity
@@ -151,12 +155,13 @@ def _case(
             from vouch.crypto.multikey import _b58encode
 
             unsigned = {k: v for k, v in receipt.items() if k != "proof"}
-            proof = {k: v for k, v in receipt["proof"].items() if k != "proofValue"}
+            ed, ml = receipt["proof"]
+            proof = {k: v for k, v in ed.items() if k != "proofValue"}
             proof["@context"] = list(receipt["@context"])[:1]
             signer = escrow or ESCROW
             signature = signer._raw_priv.sign(data_integrity.hash_data(unsigned, proof))
             proof["proofValue"] = "z" + _b58encode(signature)
-            receipt = dict(unsigned, proof=proof)
+            receipt = dict(unsigned, proof=[proof, ml])
     cred = sign_reasoned_action(
         AGENT,
         intent=INTENT,
@@ -165,6 +170,7 @@ def _case(
         valid_from=_dt(exec_at),
         sealed_at=_dt(sealed_at) if sealed_at else None,
         credential_id=cred_id,
+        post_quantum=agent_post_quantum,
     )
     jblock = cred["credentialSubject"]["justification"]
     changed = False
@@ -188,13 +194,20 @@ def _case(
         cred,
         tier,
         LAST_PULSE,
-        default_requirement(tier),
+        reference_requirement(tier),
         escrow_public_key=escrow_pub,
+        escrow_mldsa_public_key=ESCROW.public_key_mldsa(),
         now=moment,
         clock_skew_seconds=SKEW,
     )
     check = check_reasoned_action(
-        cred, agent_pub, escrow_public_key=escrow_pub, now=moment, clock_skew_seconds=SKEW
+        cred,
+        agent_pub,
+        escrow_public_key=escrow_pub,
+        now=moment,
+        clock_skew_seconds=SKEW,
+        mldsa_public_key=AGENT.public_key_mldsa(),
+        escrow_mldsa_public_key=ESCROW.public_key_mldsa(),
     )
     if freshness != expected_freshness:
         raise SystemExit(f"{name}: freshness {freshness!r}, expected {expected_freshness!r}")
@@ -450,11 +463,38 @@ def main():
             expected_freshness=None,
             expected_check=None,
         ),
+        _case(
+            "reject_receipt_with_the_ed25519_proof_alone",
+            TIER_HIGH,
+            "2026-08-02T10:00:20Z",
+            "2026-08-02T10:00:20Z",
+            "urn:uuid:00000000-0000-4000-8000-000000000023",
+            sealed_at="2026-08-02T10:00:10Z",
+            deposited_at="2026-08-02T10:00:10Z",
+            receipt_post_quantum=False,
+            expected_freshness="escrow_receipt_invalid",
+            expected_check="escrow_receipt_invalid",
+        ),
+        _case(
+            "reject_action_with_the_ed25519_proof_alone",
+            TIER_HIGH,
+            "2026-08-02T10:00:20Z",
+            "2026-08-02T10:00:20Z",
+            "urn:uuid:00000000-0000-4000-8000-000000000024",
+            sealed_at="2026-08-02T10:00:10Z",
+            deposited_at="2026-08-02T10:00:10Z",
+            agent_post_quantum=False,
+            expected_freshness=None,
+            expected_check="invalid_proof",
+        ),
     ]
     vector = {
         "description": (
             "Event-triggered intent recheck. High and critical tiers need a seal an "
             "escrow witnessed: the seal time is the escrow receipt's verified depositedAt. "
+            "Every record carries two proofs, Ed25519 and ML-DSA-44: the agent's keys are "
+            "public_key_hex and mldsa_public_key (a Multikey), the escrow's are "
+            "escrow_public_key_hex and escrow_mldsa_public_key. "
             "Every SDK must verify the agent's signature with public_key_hex, recompute "
             "justification_digest to expected_justification_digest, and for each case "
             "return expected_reason from verify_intent_freshness(credential, tier, "
@@ -476,9 +516,11 @@ def main():
         ),
         "module": "vouch.heartbeat.intent",
         "spec_reference": "Specification 11.9",
-        "version": "2.1",
+        "version": "3.0",
         "public_key_hex": AGENT_PUB.hex(),
         "escrow_public_key_hex": ESCROW_PUB.hex(),
+        "mldsa_public_key": AGENT.public_key_mldsa_multikey(),
+        "escrow_mldsa_public_key": ESCROW.public_key_mldsa_multikey(),
         "escrow_did": ESCROW_DID,
         "clock_skew_seconds": SKEW,
         "did": DID,

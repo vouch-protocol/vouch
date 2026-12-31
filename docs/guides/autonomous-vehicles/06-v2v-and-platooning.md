@@ -60,9 +60,14 @@ def new_signer() -> Signer:
 
 def key_of(*signers: Signer) -> dict:
     return {s.did: s.get_public_key_multikey() for s in signers}
+
+
+def mldsa_of(*signers: Signer) -> dict:
+    # Each credential carries two proofs, Ed25519 and ML-DSA. A check needs both keys.
+    return {s.did: s.public_key_mldsa_multikey() for s in signers}
 ```
 
-**1. Agree a bounded session.** Truck B signs an ACCEPT only if truck A's HELLO verifies and its domain passes B's trust policy. The ACCEPT must be fresh (at most 300 seconds old) and the session lasts at most an hour.
+**1. Agree a bounded session.** Truck B signs an ACCEPT only if truck A's HELLO verifies and its domain passes B's trust policy. The ACCEPT must be fresh (at most 300 seconds old) and the session lasts at most an hour. Every signature check in this guide now gets the signers' ML-DSA keys too.
 
 ```python
 # 1. Two trucks from different fleets agree a bounded session.
@@ -80,11 +85,21 @@ accept = build_accept(
     hello_public_key=key_of(truck_a),
     policy=policy,
     offered_scope=["platoon-follow", "share-hazards"],
+    mldsa_keys=mldsa_of(truck_a),
 )
-ok, session = verify_accept(accept, key_of(truck_b), hello=hello, expected_nonce=hello["nonce"])
+ok, session = verify_accept(
+    accept,
+    key_of(truck_b),
+    hello=hello,
+    expected_nonce=hello["nonce"],
+    mldsa_keys=mldsa_of(truck_b),
+)
 confirm = build_confirm(truck_a, session=session)
 print("1. session agreed:", ok, "| scope:", session.scope)
-print("   confirm verifies:", verify_confirm(confirm, key_of(truck_a), accept=accept))
+print(
+    "   confirm verifies:",
+    verify_confirm(confirm, key_of(truck_a), accept=accept, mldsa_keys=mldsa_of(truck_a)),
+)
 
 stranger = did_web("unknown.example")
 hello_x = build_hello(stranger, proposed_scope=["platoon-follow"], peer_did=truck_b.did)
@@ -95,6 +110,7 @@ try:
         hello_public_key=key_of(stranger),
         policy=policy,
         offered_scope=["platoon-follow"],
+        mldsa_keys=mldsa_of(stranger),
     )
     print("   truck from an untrusted domain: accepted")
 except Exception as exc:  # the responder refuses to sign an ACCEPT
@@ -139,7 +155,9 @@ brake = build_collective_action(
     action="coordinated-brake-to-60kph",
     participants=[m.did for m in members],
 )
-ok, unverified = verify_collective_action(brake, key_of(coordinator), memberships=memberships)
+ok, unverified = verify_collective_action(
+    brake, key_of(coordinator), memberships=memberships, mldsa_keys=mldsa_of(coordinator)
+)
 print(
     "3. group brake attributed to admitted members:",
     ok,
@@ -153,7 +171,9 @@ padded = build_collective_action(
     action="coordinated-brake-to-60kph",
     participants=[m.did for m in members] + [outsider.did],
 )
-ok, unverified = verify_collective_action(padded, key_of(coordinator), memberships=memberships)
+ok, unverified = verify_collective_action(
+    padded, key_of(coordinator), memberships=memberships, mldsa_keys=mldsa_of(coordinator)
+)
 print("   a participant who was never admitted:", ok, "| named:", unverified == [outsider.did])
 ```
 
@@ -169,7 +189,9 @@ claims = [
     )
     for c, v in zip(cars, readings)
 ]
-verdict = cross_check_perception(claims, tolerance=1.0, threshold=2, public_keys=key_of(*cars))
+verdict = cross_check_perception(
+    claims, tolerance=1.0, threshold=2, public_keys=key_of(*cars), mldsa_keys=mldsa_of(*cars)
+)
 liar_flagged = verdict["flagged"] == [cars[3].did]
 print(
     "4. corroborated reports:",
@@ -202,6 +224,7 @@ q = is_quarantined(
     member_dids=member_set,
     window=(895, 905),
     public_keys=key_of(*cars),
+    mldsa_keys=mldsa_of(*cars),
 )
 print("5. three peers report the rogue, quarantined:", q)
 q = is_quarantined(
@@ -211,6 +234,7 @@ q = is_quarantined(
     member_dids=member_set,
     window=(895, 905),
     public_keys=key_of(*cars),
+    mldsa_keys=mldsa_of(*cars),
 )
 print("   one peer sends its report three times:", q)
 q = is_quarantined(
@@ -220,6 +244,7 @@ q = is_quarantined(
     member_dids=member_set,
     window=(950, 960),
     public_keys=key_of(*cars),
+    mldsa_keys=mldsa_of(*cars),
 )
 print("   same reports after the window has passed:", q)
 ```

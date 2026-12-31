@@ -1122,8 +1122,11 @@ def issue_binding(
     valid_seconds: int = DEFAULT_BINDING_SECONDS,
     now: Optional[datetime] = None,
     credential_id: Optional[str] = None,
+    post_quantum: bool = True,
 ) -> Dict[str, Any]:
-    """Sign a binding between the signer's DID and a SPIFFE ID.
+    """Sign a binding between the signer's DID and a SPIFFE ID, with two
+    proofs, Ed25519 and ML-DSA, or with ``post_quantum=False`` the Ed25519
+    proof alone.
 
     Args:
       signer: the agent, as a :class:`vouch.Signer` or a
@@ -1136,6 +1139,8 @@ def issue_binding(
         one day). It is independent of the SVID's: SVIDs rotate every hour or
         so, and the binding names the workload, which stays the same.
       now: the issue time (default now).
+      post_quantum: sign with the ML-DSA key too (the default). The signer
+        must hold one in this process.
 
     Returns:
       The signed ``VouchSpiffeBinding`` credential.
@@ -1143,10 +1148,14 @@ def issue_binding(
     Raises:
       SpiffeError: the SVID has expired or is not valid yet, or the SPIFFE
         ID is malformed.
-      ValueError: ``valid_seconds`` is out of range or the signer cannot sign.
+      ValueError: ``valid_seconds`` is out of range, or the signer cannot
+        sign (it holds no ML-DSA key, or its key is held elsewhere: the
+        message says to add one or to sign with ``post_quantum=False``).
     """
     from vouch._lifetime import check_valid_seconds
 
+    if post_quantum is not True and post_quantum is not False:
+        raise ValueError("post_quantum is True or False")
     if valid_seconds is None:
         raise ValueError("valid_seconds must be a whole number of seconds greater than zero")
     check_valid_seconds(valid_seconds)
@@ -1177,6 +1186,10 @@ def issue_binding(
             "trustDomain": spiffe_id.trust_domain,
         },
     }
+    if post_quantum:
+        from vouch.identity.root_of_trust import _sign
+
+        return _sign(signer, credential, created=issued, post_quantum=True)
     key = getattr(signer, "_raw_priv", None) or getattr(signer, "_sign_func", None)
     if key is None:
         raise ValueError("the signer holds no key and no signing backend")
@@ -1214,7 +1227,7 @@ def is_binding(value: Any) -> bool:
     return isinstance(types, list) and BINDING_TYPE in types
 
 
-def _binding_fields(binding: Any) -> Tuple[str, str, str, str, Dict[str, Any]]:
+def _binding_fields(binding: Any) -> Tuple[str, str, str, str, Any]:
     """(did, spiffe id, validFrom, validUntil, proof), or SpiffeError."""
     if not isinstance(binding, dict):
         raise SpiffeError(REASON_BINDING_MALFORMED)
@@ -1243,10 +1256,15 @@ def _binding_fields(binding: Any) -> Tuple[str, str, str, str, Dict[str, Any]]:
     valid_from, valid_until = binding.get("validFrom"), binding.get("validUntil")
     if not timefmt.is_protocol_time(valid_from) or not timefmt.is_protocol_time(valid_until):
         raise SpiffeError(REASON_BINDING_MALFORMED)
+    # One Ed25519 proof, or a set of it and an ML-DSA proof, by the issuer.
     proof = binding.get("proof")
-    if not isinstance(proof, dict):
+    members = proof if isinstance(proof, list) else [proof]
+    if not all(
+        isinstance(one, dict) and data_integrity._proof_bound_to_issuer(one, issuer)
+        for one in members
+    ):
         raise SpiffeError(REASON_BINDING_MALFORMED)
-    if not data_integrity._proof_bound_to_issuer(proof, issuer):
+    if isinstance(proof, list) and not _is_proof_set(proof):
         raise SpiffeError(REASON_BINDING_MALFORMED)
     return issuer, str(spiffe_id), valid_from, valid_until, proof
 
@@ -1292,16 +1310,25 @@ def verify_binding(
     clock_skew_seconds: int = 30,
     max_lifetime_seconds: int = MAX_BINDING_SECONDS,
     check_window: bool = True,
+    mldsa_public_key: Any = None,
+    require_post_quantum: bool = True,
 ) -> BindingCheck:
     """Verify a ``VouchSpiffeBinding`` credential.
 
     Checks, in order (the first failure wins): its shape (types, issuer is
-    the subject, a workload SPIFFE ID with its trust domain, the window, one
-    eddsa-jcs-2022 proof by the issuer's DID); the issuer's key (``public_key``,
-    then ``key_resolver(did)``, then a did:key's own key; a did:key binding
-    must be signed by the key its DID carries); the signature; the lifetime
-    cap; the window (unless ``check_window`` is False); the accepted trust
+    the subject, a workload SPIFFE ID with its trust domain, the window, an
+    eddsa-jcs-2022 proof by the issuer's DID, alone or in a set with an
+    ML-DSA proof); the issuer's key (``public_key``, then
+    ``key_resolver(did)``, then a did:key's own key; a did:key binding must
+    be signed by the key its DID carries); the signatures; the lifetime cap;
+    the window (unless ``check_window`` is False); the accepted trust
     domains.
+
+    Both proofs must hold, the ML-DSA one under ``mldsa_public_key`` (raw
+    bytes or a "u" Multikey: the agent's ML-DSA key, as you pin it, since a
+    did:key does not carry it). The Ed25519 proof alone is refused unless
+    ``require_post_quantum=False`` and no ML-DSA key is given. With both of
+    those, a set counts on its Ed25519 proof.
 
     Returns:
       A :class:`BindingCheck`; ``reason`` is a fixed code when not valid.
@@ -1313,12 +1340,7 @@ def verify_binding(
     shown = BindingCheck(False, None, did, spiffe_id, valid_until)
     try:
         key = _binding_key(did, public_key, key_resolver)
-        try:
-            ok = data_integrity.verify_proof(binding, key)
-        except (ValueError, TypeError):
-            ok = False
-        if not ok:
-            raise SpiffeError(REASON_BINDING_SIGNATURE)
+        _check_proofs(binding, key, mldsa_public_key, require_post_quantum)
         _check_lifetime(valid_from, valid_until, max_lifetime_seconds)
         if check_window:
             state = timefmt.window_state(
@@ -1332,6 +1354,76 @@ def verify_binding(
     except SpiffeError as exc:
         return BindingCheck(False, exc.reason, did, spiffe_id, valid_until)
     return BindingCheck(True, None, shown.did, shown.spiffe_id, shown.valid_until)
+
+
+def _check_proofs(binding: Any, key: Any, mldsa_key: Any, require_post_quantum: bool) -> None:
+    """The proofs of a binding under the rule :func:`verify_binding` states,
+    or SpiffeError."""
+    from vouch.crypto import data_integrity_hybrid
+    from vouch.verifier import _coerce_mldsa_public_key
+
+    if require_post_quantum is not True and require_post_quantum is not False:
+        raise ValueError("require_post_quantum is True or False")
+    ml: Optional[bytes] = None
+    if mldsa_key is not None:
+        ml = _coerce_mldsa_public_key(mldsa_key)
+        if ml is None:
+            raise ValueError("mldsa_public_key is not an ML-DSA public key")
+    proof = binding["proof"]
+    try:
+        if ml is not None:
+            ok = isinstance(proof, list) and data_integrity_hybrid.verify_dual(
+                binding, ed25519_public_key=key, mldsa_public_key=ml
+            )
+        elif require_post_quantum:
+            ok = False
+        elif isinstance(proof, list):
+            # Opted out, with no ML-DSA key to check: the set counts on its
+            # Ed25519 proof, as a grant in a chain does.
+            ok = _ed25519_member_holds(binding, key)
+        else:
+            ok = data_integrity.verify_proof(binding, key)
+    except (ValueError, TypeError):
+        ok = False
+    if not ok:
+        raise SpiffeError(REASON_BINDING_SIGNATURE)
+
+
+def _is_proof_set(proof: List[Any]) -> bool:
+    """Whether ``proof`` is a proof set: one Ed25519 proof, at most one ML-DSA
+    proof (of any level) and one SLH-DSA proof, at least one of those two, and
+    no other."""
+    from vouch.crypto import data_integrity_hybrid as hybrid
+
+    kinds = []
+    for one in proof:
+        suite = one.get("cryptosuite")
+        if suite == hybrid.CRYPTOSUITE_EDDSA:
+            kinds.append("eddsa")
+        elif suite in hybrid.MLDSA_LEVEL_OF_SUITE:
+            kinds.append("mldsa")
+        elif suite == hybrid.CRYPTOSUITE_SLHDSA128:
+            kinds.append("slhdsa128")
+        else:
+            return False
+    return (
+        kinds.count("eddsa") == 1
+        and len(set(kinds)) == len(kinds)
+        and ("mldsa" in kinds or "slhdsa128" in kinds)
+    )
+
+
+def _ed25519_member_holds(binding: Dict[str, Any], key: Any) -> bool:
+    """Whether the Ed25519 proof of ``binding``'s proof set holds under
+    ``key``."""
+    from vouch.crypto import data_integrity_hybrid
+
+    ed = next(
+        one
+        for one in binding["proof"]
+        if one.get("cryptosuite") == data_integrity_hybrid.CRYPTOSUITE_EDDSA
+    )
+    return data_integrity.verify_proof({**binding, "proof": ed}, key)
 
 
 def _check_lifetime(valid_from: str, valid_until: str, longest: int) -> None:
@@ -1395,6 +1487,9 @@ class _Held:
     checked: bool
     asked: Optional[datetime] = None
     told: Tuple[str, ...] = ()
+    #: The ML-DSA key both its proofs last held under, so a call checked
+    #: with that key does not check them again.
+    held_with: Optional[bytes] = None
 
 
 _Kept = Dict[str, List[_Held]]
@@ -1505,12 +1600,15 @@ class SpiffeBindings:
         return self._add_to(self._by_did, binding, self._resolver)
 
     def _add_to(self, kept: _Kept, binding: Any, resolver: Any) -> BindingCheck:
+        # Its Ed25519 proof now; its ML-DSA proof at each call, with the key
+        # that call was checked with.
         check = verify_binding(
             binding,
             key_resolver=resolver,
             trust_domains=self._trust,
             max_lifetime_seconds=self._max,
             check_window=False,
+            require_post_quantum=False,
         )
         # A did:key holds its key. Any other key may be found later: a lookup
         # that fails now is made again when the agent calls.
@@ -1586,14 +1684,42 @@ class SpiffeBindings:
     def _kept(self, did: str) -> List[_Held]:
         return self._by_did.get(did, []) + self._in_the_file().get(did, [])
 
-    def _signed(self, held: _Held, did: str, key: Any, resolver: Any, moment: datetime) -> bool:
+    def _signed(
+        self,
+        held: _Held,
+        did: str,
+        key: Any,
+        resolver: Any,
+        moment: datetime,
+        rule: Tuple[bool, Optional[bytes]] = (False, None),
+    ) -> bool:
         """Whether ``held`` is signed by ``did``, whose call was checked with
-        ``key``. The log says why not, once for each reason."""
+        ``key``, under ``rule``: (post-quantum asked of ``did``, the ML-DSA
+        key its call was checked with). The log says why not, once for each
+        reason."""
+        post_quantum, mldsa_key = rule
+        if mldsa_key is not None or post_quantum:
+            # Both proofs, the ML-DSA one under the key of this call.
+            if mldsa_key is None or held.held_with != mldsa_key:
+                held.held_with = None
+                return self._check_held(held, did, key, resolver, moment, rule)
         if held.checked:
             return True
         asked = held.asked
         if asked is not None and abs(moment - asked) <= _KEY_COUNTS_FOR:
             return True
+        return self._check_held(held, did, key, resolver, moment, rule)
+
+    def _check_held(
+        self,
+        held: _Held,
+        did: str,
+        key: Any,
+        resolver: Any,
+        moment: datetime,
+        rule: Tuple[bool, Optional[bytes]],
+    ) -> bool:
+        post_quantum, mldsa_key = rule
         check = verify_binding(
             held.binding,
             public_key=key,
@@ -1601,7 +1727,11 @@ class SpiffeBindings:
             trust_domains=self._trust,
             max_lifetime_seconds=self._max,
             check_window=False,
+            mldsa_public_key=mldsa_key,
+            require_post_quantum=post_quantum,
         )
+        if check.valid and mldsa_key is not None:
+            held.held_with = mldsa_key
         # The agent's own key may change from call to call. The answer of your
         # key_resolver is kept for a while.
         held.asked = moment if check.valid and resolver is not None else None
@@ -1635,6 +1765,7 @@ class SpiffeBindings:
         presented: Any = None,
         post_quantum: bool = False,
         issuer_key: Any = None,
+        issuer_mldsa_key: Any = None,
     ) -> Optional[str]:
         """None when ``peer_spiffe_id`` is bound to ``did``, else the fixed
         detail of the refusal.
@@ -1642,11 +1773,12 @@ class SpiffeBindings:
         ``issuer_key``: the key ``did``'s call was checked with. The binding of
         an agent that is not a did:key must be signed with it.
 
-        ``post_quantum``: the issuer signs with a post-quantum key too (its
-        call carried such a proof, that key is pinned, or the policy requires
-        one). A binding carries the Ed25519 proof alone, so for such an issuer
-        only a binding configured here counts; one that came with the call
-        does not."""
+        ``post_quantum``: post-quantum is asked of the issuer (its call
+        carried such a proof, that key is pinned, or the policy requires
+        one). ``issuer_mldsa_key``: the ML-DSA key its call was checked with
+        (raw bytes or a "u" Multikey). A binding then counts with both
+        proofs, the ML-DSA one under that key, and one with the Ed25519 proof
+        alone does not."""
         return self._refusal_until(
             did,
             peer_spiffe_id,
@@ -1654,6 +1786,7 @@ class SpiffeBindings:
             presented=presented,
             post_quantum=post_quantum,
             issuer_key=issuer_key,
+            issuer_mldsa_key=issuer_mldsa_key,
         )[0]
 
     def _refusal_until(
@@ -1665,6 +1798,7 @@ class SpiffeBindings:
         presented: Any = None,
         post_quantum: bool = False,
         issuer_key: Any = None,
+        issuer_mldsa_key: Any = None,
     ) -> Tuple[Optional[str], Optional[int]]:
         """What :meth:`refusal` answers, and with a yes the last moment the
         binding that counted still counts (its validUntil plus the clock
@@ -1681,6 +1815,7 @@ class SpiffeBindings:
             return DETAIL_TRUST_DOMAIN, None
         moment = clock()
         key = issuer_key if self._resolver is None else None
+        rule = (bool(post_quantum), _mldsa_raw(issuer_mldsa_key))
 
         resolver = _asked_once(self._resolver, did)
 
@@ -1695,7 +1830,7 @@ class SpiffeBindings:
         bound: List[str] = []
         matched: Optional[int] = None
         for held in current:
-            if not self._signed(held, did, key, resolver, moment) or not self._counts_until(
+            if not self._signed(held, did, key, resolver, moment, rule) or not self._counts_until(
                 held.valid_until, clock()
             ):
                 continue
@@ -1703,7 +1838,7 @@ class SpiffeBindings:
                 return None, self._last_moment(held.valid_until)
             bound.append(held.spiffe_id)
         stale = bool(kept) and not bound
-        if presented is not None and self._accept_presented and not post_quantum:
+        if presented is not None and self._accept_presented:
             check = verify_binding(
                 presented,
                 public_key=key,
@@ -1712,6 +1847,8 @@ class SpiffeBindings:
                 now=moment,
                 clock_skew_seconds=self._skew,
                 max_lifetime_seconds=self._max,
+                mldsa_public_key=rule[1],
+                require_post_quantum=rule[0],
             )
             if (
                 check.valid
@@ -1725,8 +1862,6 @@ class SpiffeBindings:
                     matched = self._last_moment(check.valid_until)
             else:
                 stale = True
-        elif presented is not None and self._accept_presented:
-            stale = True
         if peer in bound:
             return None, matched
         if bound:
@@ -1743,6 +1878,18 @@ class SpiffeBindings:
         at ``valid_until`` still counts: its end plus this check's clock
         skew."""
         return timefmt.parse_protocol_time_ns(valid_until) + int(self._skew * 10**9)
+
+
+def _mldsa_raw(key: Any) -> Optional[bytes]:
+    """The raw ML-DSA key of ``key`` (raw bytes or a "u" Multikey), or None."""
+    if key is None:
+        return None
+    from vouch.verifier import _coerce_mldsa_public_key
+
+    raw = _coerce_mldsa_public_key(key)
+    if raw is None:
+        raise ValueError("issuer_mldsa_key is not an ML-DSA public key")
+    return raw
 
 
 def binding_digest(binding: Dict[str, Any]) -> str:

@@ -31,6 +31,7 @@ import { helpFor } from './help';
 import { canonicalizeToString } from './jcs';
 import { JOB_RESOURCE_PREFIX, jobCallResource } from './job';
 import { grantFor, grantedIntent, signChecked, type Under } from './operator-grant';
+import { signsPostQuantum } from './pq-defaults';
 import { isPrintableChar } from './pycompat';
 import { checkResource, fillTemplate } from './template';
 import type { SignOptions } from './types';
@@ -81,6 +82,13 @@ export interface McpCallOptions {
    * one the environment variable `VOUCH_GRANT` names, when there is one.
    */
   parentCredential?: VouchCredential | VouchCredential[];
+  /**
+   * Sign each call with the ML-DSA key too (default true): two proofs,
+   * Ed25519 and ML-DSA. `false` signs with the Ed25519 key alone. An agent
+   * with no ML-DSA key does not send the call, and the refusal says how to
+   * add one.
+   */
+  postQuantum?: boolean;
 }
 
 /**
@@ -158,6 +166,7 @@ export async function callMcpTool<C extends McpClient>(
     throw new TypeError('callMcpTool takes the tool\'s name as text, such as "read_customer"');
   }
   if (!isObj(args)) throw new TypeError('callMcpTool takes the arguments as an object');
+  const postQuantum = signsPostQuantum(options?.postQuantum);
   if (options?.target !== undefined && (typeof options.target !== 'string' || !options.target)) {
     throw new TypeError('target must be the target\'s name as text, such as "crm"');
   }
@@ -190,7 +199,7 @@ export async function callMcpTool<C extends McpClient>(
   const signed = async (round: number, more: Obj = {}): Promise<Parameters<McpClient['callTool']>[0]> => {
     let credential: VouchCredential;
     try {
-      const request: SignOptions = { intent: intent as SignOptions['intent'], validSeconds: VALID_SECONDS };
+      const request: SignOptions = { intent: intent as SignOptions['intent'], validSeconds: VALID_SECONDS, postQuantum };
       if (under.parent !== undefined) request.parentCredential = under.parent;
       credential = await signChecked(agent, request, under.parent);
     } catch (error) {

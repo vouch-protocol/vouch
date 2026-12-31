@@ -118,6 +118,7 @@ def _play_counter(store: Any) -> None:
                 now=event["now"],
                 seconds=event["seconds"],
                 seed=event["seed"],
+                mldsaSecretKey=event["mldsaSecretKey"],
             )["approval"]
             store.approve(event["n"], approval, COUNTER["card"], now=event["now"])
         checked = step["check"]

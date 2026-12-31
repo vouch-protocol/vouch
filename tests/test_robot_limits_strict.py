@@ -168,6 +168,7 @@ def test_a_misspelt_scope_limit_never_reaches_the_signed_credential():
                     "maxForceNN": 20,
                     "maxSpeedMps": 0.5,
                     "validFrom": "2026-01-01T00:00:00Z",
+                    "postQuantum": False,
                 },
             },
         )
@@ -187,6 +188,7 @@ def test_a_misspelt_grant_parameter_is_refused():
                     "region": SPHERE,
                     "physicalScopee": {"maxForceN": 1},
                     "validSeconds": 600,
+                    "postQuantum": False,
                 },
             },
         )
@@ -202,6 +204,7 @@ def test_a_misspelt_grant_parameter_is_refused():
                     "operations": ["open"],
                     "zonee": "bay-A",
                     "grantedAt": "2026-01-01T00:00:00Z",
+                    "postQuantum": False,
                 },
             },
         )

@@ -6,7 +6,8 @@ use base64::{engine::general_purpose::STANDARD, Engine};
 use serde_json::{json, Value};
 use vouch_core::data_integrity::{sign, BuildProofOptions};
 use vouch_core::sdk::{
-    AgentIdentity, Call, Guard, GuardOptions, PeerCertificate, Rules, SpiffeBindings, ToolOptions,
+    AgentIdentity, Call, Guard, GuardOptions, PeerCertificate, Rules, SignOptions, SpiffeBindings,
+    ToolOptions,
 };
 
 const AGENT: &str = "spiffe://example.org/ns/prod/sa/agent";
@@ -110,10 +111,15 @@ fn gate(with_reader: bool) -> (AgentIdentity, Guard) {
         ),
     )
     .unwrap();
+    // The binding here carries the Ed25519 proof alone, so the agent signs
+    // with Ed25519 alone and the guard opts out of post-quantum.
     let rules = Rules::new("crm")
         .trusted_root(agent.did())
         .allow("read_customer", "customers/**")
         .unwrap();
+    let mut doc: Value = serde_json::from_str(&rules.to_json()).unwrap();
+    doc["credential"] = json!({"requirePostQuantum": false});
+    let rules = Rules::from_json(&doc.to_string()).unwrap();
     let mut options = GuardOptions::new().spiffe(SpiffeBindings::new(vec![binding]));
     if with_reader {
         options = options.peer_certificate(reader());
@@ -122,7 +128,13 @@ fn gate(with_reader: bool) -> (AgentIdentity, Guard) {
 }
 
 fn credential(agent: &AgentIdentity) -> String {
-    agent.sign("read_customer", "crm", "customers/7").unwrap()
+    let ed25519_alone = SignOptions {
+        post_quantum: false,
+        ..Default::default()
+    };
+    agent
+        .sign_with("read_customer", "crm", "customers/7", ed25519_alone)
+        .unwrap()
 }
 
 fn call(peer: Option<&str>, name: Option<&str>) -> Call {

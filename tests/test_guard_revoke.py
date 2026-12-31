@@ -422,6 +422,11 @@ def test_a_stopped_agent_is_refused_in_another_process(world):
     call on."""
     world.guard().revoke(world.helper)
     world.guard().unrevoke(world.helper)
+    # The second process runs with the real defaults, and this world signs
+    # with Ed25519 alone: its policy says it accepts that.
+    written = json.loads(Path(world.policy).read_text())
+    written.setdefault("credential", {})["requirePostQuantum"] = False
+    Path(world.policy).write_text(json.dumps(written))
     script = (
         "import sys, json\n"
         "from vouch.guard import Call, Guard\n"

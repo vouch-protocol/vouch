@@ -63,8 +63,12 @@ def main() -> None:
         identity=identity, recognition=recognition, action=action, root=root_cred
     )
 
+    # A did:key names only its Ed25519 key, so the verifier also holds the ML-DSA
+    # key of each signer, to check the post-quantum proofs.
+    mldsa_keys = {s.did: s.public_key_mldsa_multikey() for s in (root, operator, agent)}
+
     # A verifier that pins ONLY the root DID checks the whole bundle offline.
-    result = verify_bundle(bundle, trusted_root=root.did)
+    result = verify_bundle(bundle, trusted_root=root.did, mldsa_keys=mldsa_keys)
     print("Enrolled agent (bundle pinned to the real root):")
     print(f"  verified   : {result.ok}")
     print(f"  agent      : {result.agent_did}")
@@ -78,7 +82,7 @@ def main() -> None:
     forger_root = signer("Forger's own root")
     forged_recognition = build_recognized_issuer(forger_root, issuer_did=operator.did)
     forged_bundle = build_identity_bundle(identity=identity, recognition=forged_recognition)
-    forged = verify_bundle(forged_bundle, trusted_root=root.did)
+    forged = verify_bundle(forged_bundle, trusted_root=root.did, mldsa_keys=mldsa_keys)
     print("Forged bundle (chains to a root the verifier did not pin):")
     print(f"  verified   : {forged.ok}")
     print(f"  reason     : {forged.reason}")

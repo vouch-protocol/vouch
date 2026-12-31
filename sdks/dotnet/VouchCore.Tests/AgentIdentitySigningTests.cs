@@ -39,7 +39,10 @@ public class AgentIdentitySigningTests
         string signedByB = b.Sign("read", "t", "https://x/y");
         // A did:key carries its key, but carrying a key is not being trusted.
         Assert.False(a.Verify(signedByB));
+        // The DID names only the Ed25519 key: the ML-DSA key is pinned too.
         a.Trust(b.Did, b.PublicKeyB64);
+        Assert.False(a.Verify(signedByB));
+        a.Trust(b.Did, b.PublicKeyB64, b.MldsaPublicKeyB64);
         Assert.True(a.Verify(signedByB));
         // A short-lived credential is accepted once.
         Assert.False(a.Verify(signedByB));
@@ -79,11 +82,12 @@ public class AgentIdentitySigningTests
         AgentIdentity a = AgentIdentity.Create();
         AgentIdentity b = AgentIdentity.Create("b.example");
         AgentIdentity mallory = AgentIdentity.Create("b.example");
-        a.Trust(b.Did, b.PublicKeyB64);
+        a.Trust(b.Did, b.PublicKeyB64, b.MldsaPublicKeyB64);
         Assert.False(a.Verify(mallory.Sign("read", "t", "https://x/y")));
         string good = b.Sign("read", "t", "https://x/y");
         Assert.False(a.Verify(good.Replace("https://x/y", "https://x/z")));
-        Assert.False(a.Verify(b.Sign("read", "t", "https://x/old", -120)));
+        // A lifetime that has already ended is refused when signing.
+        Assert.Throws<VouchException>(() => b.Sign("read", "t", "https://x/old", -120));
         Assert.False(a.Verify("not json"));
         Assert.False(a.Verify("{}"));
         Assert.True(a.Verify(b.Sign("read", "t", "{\"valid\":true}")));
@@ -104,7 +108,9 @@ public class AgentIdentitySigningTests
     {
         AgentIdentity agent = AgentIdentity.Create("agent.example");
         string signed = agent.Sign("read", "t", "https://x/y");
-        Assert.True(AgentIdentity.VerifyWith(signed, agent.PublicKeyB64));
+        // The proof set needs both keys.
+        Assert.False(AgentIdentity.VerifyWith(signed, agent.PublicKeyB64));
+        Assert.True(AgentIdentity.VerifyWith(signed, agent.PublicKeyB64, agent.MldsaPublicKeyB64));
     }
 
     [Fact]

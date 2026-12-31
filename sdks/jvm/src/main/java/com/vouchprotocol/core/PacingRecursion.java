@@ -7,7 +7,7 @@ import java.util.Map;
 /**
  * How far a piece of work is from the last person who looked at it. A graph is a list of {@code {"add", "credential", "publicKey"}}.
  * Records and lists of records are JSON text; anything that cannot be decided
- * is thrown, which means refuse. New in the next release.
+ * is thrown, which means refuse. New in 5.0.0.
  */
 public final class PacingRecursion {
     private PacingRecursion() {}

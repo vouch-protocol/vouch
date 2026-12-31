@@ -131,12 +131,20 @@ final class AgentIdentityParityTests: XCTestCase {
         let sign: (Data) throws -> Data = { try ed25519Sign(seed: pair.seed, message: $0) }
 
         let held = try AgentIdentity.fromBackend(did: pair.didKey, publicKey: multikey, sign: sign)
-        XCTAssertTrue(try held.verify(held.sign(action: "read", target: "files", resource: "a")))
+        // A key held elsewhere signs with the Ed25519 key alone, once told to.
+        let classical = SignOptions(postQuantum: false)
+        XCTAssertTrue(try held.verify(
+            held.sign(action: "read", target: "files", resource: "a", options: classical),
+            status: .lists([:]), requirePostQuantum: false).valid)
         XCTAssertThrowsError(try held.save())
+        XCTAssertThrowsError(try held.sign(action: "read", target: "files", resource: "a"))
         XCTAssertThrowsError(
             try held.sign(action: "read", target: "files", resource: "a", options: SignOptions(postQuantum: true)))
+        XCTAssertThrowsError(try held.delegate(
+            to: AgentIdentity.create().did, action: "read", target: "files", resource: "reports"))
         XCTAssertFalse(try held.delegate(
-            to: AgentIdentity.create().did, action: "read", target: "files", resource: "reports").isEmpty)
+            to: AgentIdentity.create().did, action: "read", target: "files", resource: "reports",
+            options: DelegateOptions(postQuantum: false)).isEmpty)
 
         let other = String(try AgentIdentity.create().did.dropFirst("did:key:".count))
         let wrong: [(String, String, (Data) throws -> Data)] = [
@@ -147,7 +155,7 @@ final class AgentIdentityParityTests: XCTestCase {
         for (did, key, signer) in wrong {
             XCTAssertThrowsError(
                 try AgentIdentity.fromBackend(did: did, publicKey: key, sign: signer)
-                    .sign(action: "read", target: "files", resource: "a"))
+                    .sign(action: "read", target: "files", resource: "a", options: classical))
         }
         XCTAssertThrowsError(try AgentIdentity.fromBackend(did: pair.didKey, publicKey: "nonsense", sign: sign))
     }
@@ -156,6 +164,9 @@ final class AgentIdentityParityTests: XCTestCase {
         let boss = try AgentIdentity.create()
         let helper = try AgentIdentity.create()
         let checker = try AgentIdentity.create()
+        // A DID names only the Ed25519 key: the checker pins each ML-DSA key.
+        checker.trust(did: boss.did, publicKey: boss.publicKey, mldsaPublicKey: boss.mldsaPublicKey)
+        checker.trust(did: helper.did, publicKey: helper.publicKey, mldsaPublicKey: helper.mldsaPublicKey)
         let grant = try boss.delegate(
             to: helper.did, action: "pay", target: "bank", resource: "accounts/7",
             options: DelegateOptions(maxSpend: 50))
@@ -177,8 +188,19 @@ final class AgentIdentityParityTests: XCTestCase {
                 .replacingOccurrences(of: "accounts/7", with: "accounts/8"), options: from).valid)
         XCTAssertTrue(try checker.verify(credential, options: from).valid)
         XCTAssertEqual(try checker.verify(credential, options: from).reason, "this credential was already used")
+        // A chain signed with the Ed25519 keys alone is refused, by default and
+        // under the opt-out too, as the checker knows both ML-DSA keys.
+        let classicalGrant = try boss.delegate(
+            to: helper.did, action: "pay", target: "bank", resource: "accounts/7",
+            options: DelegateOptions(maxSpend: 50, postQuantum: false))
+        func classicalPay() throws -> String {
+            try helper.sign(
+                action: "pay", target: "bank", resource: "accounts/7",
+                options: SignOptions(amount: 20, parentCredential: classicalGrant, postQuantum: false))
+        }
+        XCTAssertFalse(try checker.verify(classicalPay(), options: from).valid)
         XCTAssertFalse(try checker.verify(
-            pay(20), options: AgentVerifyOptions(trustedRoot: [boss.did], requirePostQuantum: true)).valid)
+            classicalPay(), options: AgentVerifyOptions(trustedRoot: [boss.did], requirePostQuantum: false)).valid)
         XCTAssertFalse(try checker.verify("not json", options: from).valid)
     }
 

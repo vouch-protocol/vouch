@@ -792,7 +792,7 @@ public partial class AgentIdentity
     /// <see cref="JobCardOptions.Approve"/>, and only true signs. Without it nothing is
     /// signed: a library never waits for someone to type. The card is a root grant,
     /// never signed under a grant this identity holds. An identity that keeps an
-    /// ML-DSA-44 key names it in the card and signs with both proofs.
+    /// ML-DSA key names it in the card and signs with both proofs.
     /// </remarks>
     /// <example>
     /// <code>
@@ -863,9 +863,9 @@ public partial class AgentIdentity
             ("agentDid", options.To),
             ("target", options.Target),
         };
-        // The card names the owner's ML-DSA-44 key, so its yeses and stops need both proofs.
-        if (OwnMldsa44() is { } own)
-            members.Add(("mldsa44PublicKey", Multikey.EncodeMldsa44Public(Convert.FromBase64String(own.Public))));
+        // The card names the owner's ML-DSA key, so its yeses and stops need both proofs.
+        if (OwnMldsa() is { } own)
+            members.Add(("mldsaPublicKey", Multikey.EncodeMldsaPublic(Convert.FromBase64String(own.Public))));
         JsonObject issued = Job.Ask("job.issue", members.ToArray());
         string card = SignCard(issued, now);
         // A folder store keeps its card beside its counts, for vouch job.
@@ -891,7 +891,7 @@ public partial class AgentIdentity
             ("seed", OwnerSeedHex()),
         };
         if (seconds is int given) members.Add(("seconds", given));
-        if (OwnMldsa44() is { } own) members.Add(("mldsa44SecretKey", own.Secret));
+        if (OwnMldsa() is { } own) members.Add(("mldsaSecretKey", own.Secret));
         return LimitRules.Obj(Job.Ask("approval.build", members.ToArray())["approval"]).ToJsonString(TrustNative.Writing);
     }
 
@@ -908,14 +908,14 @@ public partial class AgentIdentity
             ("card", LimitRules.Object(cardJson, "card")),
             ("seed", OwnerSeedHex()),
         };
-        if (OwnMldsa44() is { } own) members.Add(("mldsa44SecretKey", own.Secret));
+        if (OwnMldsa() is { } own) members.Add(("mldsaSecretKey", own.Secret));
         return LimitRules.Obj(Job.Ask("job.stopBuild", members.ToArray())["stop"]).ToJsonString(TrustNative.Writing);
     }
 
-    // The ML-DSA-44 key pair this identity keeps (base64), or null. With one, the
+    // The ML-DSA key pair this identity keeps (base64), or null. With one, the
     // card, the yes and the stop carry two proofs; the core decides by the card.
-    private (string Secret, string Public)? OwnMldsa44()
-        => _backend is null && _extra["mldsa44SecretKey"] is JsonNode secret && _extra["mldsa44PublicKey"] is JsonNode shown
+    private (string Secret, string Public)? OwnMldsa()
+        => _backend is null && _extra["mldsaSecretKey"] is JsonNode secret && _extra["mldsaPublicKey"] is JsonNode shown
             ? (secret.GetValue<string>(), shown.GetValue<string>())
             : null;
 
@@ -944,12 +944,12 @@ public partial class AgentIdentity
         if (_backend is null)
         {
             request["ed25519Seed"] = _seedB64;
-            // Only the ML-DSA-44 key is given, so the proofs are Ed25519 then ML-DSA-44.
-            if (OwnMldsa44() is { } own)
+            // Only the ML-DSA key is given, so the proofs are Ed25519 then ML-DSA-44.
+            if (OwnMldsa() is { } own)
             {
                 request["postQuantum"] = true;
-                request["mldsa44SecretKey"] = own.Secret;
-                request["mldsa44PublicKey"] = own.Public;
+                request["mldsaSecretKey"] = own.Secret;
+                request["mldsaPublicKey"] = own.Public;
             }
             return Vouch.IssueCredential(request.ToJsonString(TrustNative.Writing));
         }

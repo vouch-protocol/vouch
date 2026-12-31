@@ -29,7 +29,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Any, Callable, Dict, Optional
+from typing import Any, Callable, Dict, Mapping, Optional, Union
 
 from vouch.identity import root_of_trust
 from vouch.verifier import _coerce_ed25519_public_key
@@ -76,6 +76,7 @@ def build_robot_identity_credential(
     credential_status: Optional[Dict[str, Any]] = None,
     credential_id: Optional[str] = None,
     hardware_root_key_multibase: Optional[str] = None,
+    post_quantum: bool = True,
 ) -> Dict[str, Any]:
     """
     Issue an authority robot identity: a recognized manufacturer binds `robot_did`,
@@ -89,6 +90,11 @@ def build_robot_identity_credential(
     (TPM or SE attestation key) as the manufacturer recorded it at production. Bind
     it so a verifier can tell the robot's hardware attestation comes from genuine
     hardware; without it, the chain verifies but is never marked hardware-rooted.
+
+    The credential carries two proofs by default, Ed25519 and ML-DSA, made with
+    the manufacturer's keys (``issuer_signer`` holds both). ``post_quantum=False``
+    signs with the Ed25519 key alone. The robot's own hardware credential is a
+    separate thing and stays Ed25519: its key lives in the secure element.
     """
     credential = root_of_trust._build(
         "robotIdentity",
@@ -102,7 +108,9 @@ def build_robot_identity_credential(
         attributes=attributes,
         hardwareRootKeyMultibase=hardware_root_key_multibase,
     )
-    return root_of_trust._sign(issuer_signer, credential, created=created)
+    return root_of_trust._sign(
+        issuer_signer, credential, created=created, post_quantum=post_quantum
+    )
 
 
 def verify_robot_identity_chain(
@@ -117,6 +125,8 @@ def verify_robot_identity_chain(
     clock_skew_seconds: int = 30,
     is_revoked: Optional[Callable[[Dict[str, Any]], bool]] = None,
     pinned_keys: Optional[Dict[str, str]] = None,
+    require_post_quantum: bool = True,
+    mldsa_keys: Optional[Mapping[str, Union[bytes, str]]] = None,
 ) -> RobotIdentityChainResult:
     """
     Verify a robot's identity against a single pinned Vouch root, confirming both
@@ -139,6 +149,12 @@ def verify_robot_identity_chain(
     nothing is fetched for that DID. Use it for an issuer whose DID is not a
     did:key. It is a different thing from
     `trusted_root`, the one root you trust, so the two go together.
+
+    `require_post_quantum` (the default) needs the ML-DSA proof on the
+    recognition and the manufacturer's identity, checked with the key
+    `mldsa_keys` pins for each issuer (raw bytes or a "u" Multikey, by DID).
+    False takes links signed with the Ed25519 key alone, unless the issuer's
+    ML-DSA key is pinned. The robot's hardware credential is Ed25519.
 
     Returns a :class:`RobotIdentityChainResult` with a reason code on any failure,
     matching the anchor-once, reason-code style of the underlying root_of_trust.
@@ -165,6 +181,7 @@ def verify_robot_identity_chain(
             "trustedRoot": root_of_trust.root_of_trust_pin(trusted_root),
             "root": root_credential,
             "clockSkewSeconds": clock_skew_seconds,
+            **root_of_trust.post_quantum_members(require_post_quantum, mldsa_keys),
         },
         credentials={"recognized": recognized_issuer_credential, "identity": authority_identity},
         pinned_keys=pinned_keys,

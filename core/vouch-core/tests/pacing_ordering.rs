@@ -9,10 +9,9 @@ use vouch_core::limits::rules_json;
 #[test]
 fn every_case_answers_as_python_does() {
     // Some records here nest past the plain reader's limit.
-    let file: Value = vouch_core::jcs::parse_deep(include_str!(
-        "../../../test-vectors/pacing/ordering.json"
-    ))
-    .unwrap();
+    let file: Value =
+        vouch_core::jcs::parse_deep(include_str!("../../../test-vectors/pacing/ordering.json"))
+            .unwrap();
     let cases = file["cases"].as_array().unwrap();
     assert!(!cases.is_empty());
     for case in cases {

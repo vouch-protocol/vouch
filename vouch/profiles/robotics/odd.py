@@ -26,7 +26,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
-from typing import Any, Dict, List, Optional, Set
+from typing import Any, Dict, List, Mapping, Optional, Set
 
 from vouch.profiles.robotics import _core
 from vouch.profiles.robotics.identity import RoboticsError
@@ -54,12 +54,20 @@ def build_odd_credential(
     time_windows: Optional[List[Dict[str, str]]] = None,
     valid_seconds: Optional[int] = None,
     valid_from: Optional[datetime] = None,
+    post_quantum: bool = True,
 ) -> Dict[str, Any]:
     """
     Build a signed OperatingDomainCredential: the operator certifies `robot_did` to
     operate within the given domain. `conditions` carries upper or lower bounds keyed
     by name (for example maxWindMps or minVisibilityM). Signed by the operator.
+
+    ``post_quantum`` (True by default) signs the credential with two proofs,
+    the Ed25519 one and an ML-DSA one, so the signer must hold an ML-DSA key.
+    ``post_quantum=False`` signs with the Ed25519 key alone. Raises ValueError
+    when the signer holds no ML-DSA key (add one, or pass
+    ``post_quantum=False``).
     """
+    how = _core.signing_params(operator_signer, post_quantum)
     check_valid_seconds(valid_seconds)
     if not robot_did:
         raise RoboticsError("robot_did is required")
@@ -82,7 +90,8 @@ def build_odd_credential(
     if valid_seconds is not None:
         params["validUntil"] = _iso(issued + timedelta(seconds=valid_seconds))
     return _core.call(
-        "build_odd_credential", {"operatorSeed": _core.seed_of(operator_signer), "params": params}
+        "build_odd_credential",
+        {"operatorSeed": _core.seed_of(operator_signer), "params": {**params, **how}},
     )
 
 
@@ -93,6 +102,8 @@ def verify_odd_credential(
     robot_did: Optional[str] = None,
     trusted_operators: Optional[Set[str]] = None,
     now: Optional[datetime] = None,
+    mldsa_keys: Optional[Mapping[str, Any]] = None,
+    require_post_quantum: bool = True,
 ) -> "tuple[bool, Optional[Dict[str, Any]]]":
     """
     Verify an OperatingDomainCredential.
@@ -103,9 +114,15 @@ def verify_odd_credential(
     given, that it certifies `robot_did` and comes from one of
     `trusted_operators`.
 
+    The credential must carry two proofs, Ed25519 and ML-DSA, by default:
+    ``mldsa_keys`` (``{DID: ML-DSA public key}``) gives the operator's ML-DSA
+    key. ``require_post_quantum=False`` accepts the Ed25519 proof alone, unless
+    the operator's ML-DSA key is in ``mldsa_keys``.
+
     Returns:
         (ok, operatingDomain).
     """
+    rule = _core.post_quantum_rule(mldsa_keys, require_post_quantum)
     trusted = _core.trusted_list(trusted_operators)
     if trusted is _core.NOT_A_SET:
         return False, None
@@ -117,7 +134,8 @@ def verify_odd_credential(
                 "publicKeys": _core.key_map(operator_public_key, _core.issuers_of([credential])),
                 "robotDid": robot_did,
                 "trustedOperators": trusted,
-            }
+            },
+            **rule,
         },
         now,
     )
@@ -171,13 +189,21 @@ def build_odd_conformance(
     interval_index: int,
     attested_at: Optional[datetime] = None,
     valid_seconds: Optional[int] = None,
+    post_quantum: bool = True,
 ) -> Dict[str, Any]:
     """
     Build a signed ODDConformanceAttestation: the robot reports the `observed`
     operating parameters over interval `interval_index` and whether they stayed
     inside `domain`. The in-domain verdict is computed here and carried in the
     attestation. Signed by the robot.
+
+    ``post_quantum`` (True by default) signs the attestation with two proofs,
+    the Ed25519 one and an ML-DSA one, so the signer must hold an ML-DSA key.
+    ``post_quantum=False`` signs with the Ed25519 key alone. Raises ValueError
+    when the signer holds no ML-DSA key (add one, or pass
+    ``post_quantum=False``).
     """
+    how = _core.signing_params(robot_signer, post_quantum)
     check_valid_seconds(valid_seconds)
     if not robot_did:
         raise RoboticsError("robot_did is required")
@@ -192,7 +218,8 @@ def build_odd_conformance(
     if valid_seconds is not None:
         params["validUntil"] = _iso(issued + timedelta(seconds=valid_seconds))
     return _core.call(
-        "build_odd_conformance", {"robotSeed": _core.seed_of(robot_signer), "params": params}
+        "build_odd_conformance",
+        {"robotSeed": _core.seed_of(robot_signer), "params": {**params, **how}},
     )
 
 
@@ -203,6 +230,8 @@ def verify_odd_conformance(
     domain: Dict[str, Any],
     now: Optional[datetime] = None,
     robot_did: Optional[str] = None,
+    mldsa_keys: Optional[Mapping[str, Any]] = None,
+    require_post_quantum: bool = True,
 ) -> "tuple[bool, Optional[Dict[str, Any]]]":
     """
     Verify an ODDConformanceAttestation.
@@ -218,15 +247,21 @@ def verify_odd_conformance(
     robot cannot claim it stayed in domain when its own reported
     observations say otherwise.
 
+    The attestation must carry two proofs, Ed25519 and ML-DSA, by default:
+    ``mldsa_keys`` (``{DID: ML-DSA public key}``) gives the robot's ML-DSA key.
+    ``require_post_quantum=False`` accepts the Ed25519 proof alone, unless the
+    robot's ML-DSA key is in ``mldsa_keys``.
+
     Returns:
         (ok, subject).
     """
+    rule = _core.post_quantum_rule(mldsa_keys, require_post_quantum)
     if not isinstance(domain, dict):
         return False, None
     keys = _core.key_map(robot_public_key, _core.issuers_of([credential]), issuer_did=robot_did)
     res = _core.check(
         "verify_odd_conformance",
-        {"params": {"credential": credential, "publicKeys": keys, "domain": domain}},
+        {"params": {"credential": credential, "publicKeys": keys, "domain": domain}, **rule},
         now,
     )
     if not isinstance(res, dict) or not res.get("ok"):

@@ -313,12 +313,14 @@ def test_a_guard_whose_report_cannot_be_sent_still_answers_at_once(job, monkeypa
     def down(*args: Any, **kwargs: Any) -> Any:
         raise ValueError("the vitals service could not be reached")
 
-    monkeypatch.setattr(guard._job_store, "report", down)
-    started = time.monotonic()
-    assert job.call(guard, drifter, "read_file", OFF_CARD).code == "job_outside"
-    assert time.monotonic() - started < 2
-    _wait(guard)
-    monkeypatch.undo()
+    # Only this patch is undone below: undo() would also undo the test
+    # defaults (tests/_classical.py) set on the same monkeypatch.
+    with monkeypatch.context() as patched:
+        patched.setattr(guard._job_store, "report", down)
+        started = time.monotonic()
+        assert job.call(guard, drifter, "read_file", OFF_CARD).code == "job_outside"
+        assert time.monotonic() - started < 2
+        _wait(guard)
     # It goes with the next try.
     for _ in range(2):
         job.call(guard, drifter, "read_file", OFF_CARD)
@@ -422,7 +424,9 @@ def test_no_part_of_a_secret_argument_is_kept_or_said(job, tmp_path, caplog):
     said.extend(p.read_text() for p in folder.rglob("*") if p.is_file())
     said.append(caplog.text)
     for text in said:
-        assert "SSN" not in text and "078-05" not in text and "patients" not in text, text[:300]
+        # Never three letters alone: a random signature can hold those by chance.
+        for part in ("SSN-078", "078-05", "diagnosis", "patients"):
+            assert part not in text, f"{part}: {text[:300]}"
 
 
 def test_a_guard_dates_its_reports_with_its_own_clock(job, monkeypatch):

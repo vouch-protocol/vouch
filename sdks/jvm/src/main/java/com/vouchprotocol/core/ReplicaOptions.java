@@ -5,6 +5,7 @@ public final class ReplicaOptions {
     private AgentIdentity replica;
     private Integer validSeconds;
     private String credentialStatus;
+    private boolean postQuantum = true;
 
     /** The replica's identity. Left out, a fresh did:key identity is made. */
     public ReplicaOptions replica(AgentIdentity value) {
@@ -24,6 +25,12 @@ public final class ReplicaOptions {
         return this;
     }
 
+    /** Sign the grant with the post-quantum keys too. Default: true. False signs with the Ed25519 key alone. */
+    public ReplicaOptions postQuantum(boolean value) {
+        postQuantum = value;
+        return this;
+    }
+
     AgentIdentity replica() {
         return replica;
     }
@@ -34,5 +41,9 @@ public final class ReplicaOptions {
 
     String credentialStatus() {
         return credentialStatus;
+    }
+
+    boolean postQuantum() {
+        return postQuantum;
     }
 }

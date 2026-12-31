@@ -13,7 +13,7 @@ import (
 	"github.com/vouch-protocol/vouch/go-sidecar/internal/core"
 )
 
-// The task governor (new in the next release), as vouch.profiles.governor does
+// The task governor (new in sidecar 1.0.0), as vouch.profiles.governor does
 // it in Python. A governor decides what a worker agent may do for one request
 // and hands it grants that hold only that: these tools, these arguments, this
 // many calls. In the order the pieces are used:
@@ -51,20 +51,48 @@ func taskAsk(request map[string]any) (map[string]any, error) {
 }
 
 // attachUnsigned signs what a rule left to sign, with the identity rule
-// "attach". The key stays in the signer.
+// "attach". The Ed25519 key stays in the signer. A signer that holds an
+// ML-DSA key hands it to the core, which adds the ML-DSA proof beside the
+// Ed25519 one, so the record carries both.
 func attachUnsigned(s *Signer, unsigned map[string]any) (map[string]any, error) {
+	return attachWith(s, unsigned, true)
+}
+
+// attachWith is attachUnsigned; withMLDSA false gives the record the Ed25519
+// proof alone (an authority state, which the tools check with the governor key
+// they were given).
+func attachWith(s *Signer, unsigned map[string]any, withMLDSA bool) (map[string]any, error) {
 	input, _ := unsigned["signingInput"].(string)
 	signature, err := s.signInput(input)
 	if err != nil {
 		return nil, err
 	}
-	out, err := identityRule(map[string]any{
+	request := map[string]any{
 		"fn":        "attach",
 		"prepared":  unsigned["prepared"],
 		"publicKey": base64.StdEncoding.EncodeToString(s.PublicKeyEd25519()),
 		"signature": signature,
-	})
+	}
+	secrets := map[string][]byte{}
+	if withMLDSA && !isNilValue(s.mldsaPrivate) {
+		secret, err := s.mldsaPrivate.MarshalBinary()
+		if err != nil {
+			return nil, fmt.Errorf("marshal ML-DSA private: %w", err)
+		}
+		defer clear(secret)
+		public, err := s.mldsaPublic.MarshalBinary()
+		if err != nil {
+			return nil, fmt.Errorf("marshal ML-DSA public: %w", err)
+		}
+		request["mldsaPublicKey"] = b64std(public)
+		secrets["mldsaSecretKey"] = secret
+	}
+	raw, err := core.IdentityRulesSecret(request, secrets)
 	if err != nil {
+		return nil, coreError(err)
+	}
+	var out map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &out); err != nil {
 		return nil, err
 	}
 	var credential map[string]any
@@ -101,18 +129,26 @@ func policyText(kind string, params map[string]any) ([]byte, error) {
 
 // InputPolicy is the policy of the governor's guard for InputLevels, as JSON
 // text for policy.Parse: the owner is the root, and others speak only under the
-// owner's grant. maxLifetime "" keeps the default.
-func InputPolicy(ownerDID, governorDID, maxLifetime string) ([]byte, error) {
+// owner's grant. maxLifetime "" keeps the default. A credential needs both
+// proofs, Ed25519 and ML-DSA. keys pins keys by DID, as trust.keys
+// ({did: {"ed25519": ..., "mldsa": ...}}, each a Multikey): a did:key names
+// only its Ed25519 key, so the guard finds a did:key's ML-DSA key there. nil
+// pins nothing.
+func InputPolicy(ownerDID, governorDID, maxLifetime string, keys map[string]any) ([]byte, error) {
 	params := map[string]any{"owner": ownerDID, "governor": governorDID}
 	if maxLifetime != "" {
 		params["maxLifetime"] = maxLifetime
+	}
+	if keys != nil {
+		params["keys"] = keys
 	}
 	return policyText("inputPolicy", params)
 }
 
 // ToolPolicy is the policy of a tool's guard, as JSON text for policy.Parse.
 // params is {"owner", "target", "tools": {tool: "routine" | "sensitive" |
-// "critical"}, "vitals"?, "sealMaxAge"?}.
+// "critical"}, "vitals"?, "sealMaxAge"?, "keys"?}. A credential needs both
+// proofs; "keys" pins keys by DID as in InputPolicy.
 func ToolPolicy(params map[string]any) ([]byte, error) {
 	return policyText("toolPolicy", params)
 }
@@ -945,9 +981,9 @@ func (e *IssuingEpochs) drive(op, worker string, unsure bool) (limitAnswer, erro
 			}
 			stored = map[string]any{step.Key: text}
 		case step.Next == "publish":
-			signed, err := attachUnsigned(e.governor, map[string]any{
+			signed, err := attachWith(e.governor, map[string]any{
 				"prepared": step.Prepared, "signingInput": step.SigningInput,
-			})
+			}, false)
 			if err != nil {
 				return nil, err
 			}

@@ -1090,12 +1090,12 @@ behavioral collector, and an action tracker for the current interval.</p>
 </blockquote>
 
 <p>Give the agent alone, <code>HeartbeatSession(agent)</code>: the session takes its
-DID and its signer from it. <code>Agent.heartbeat()</code> does this for you.</p>
+DID and its signer from it. <code>AgentIdentity.heartbeat()</code> does this for you.</p>
 
 <h6 id="attributes">Attributes:</h6>
 
 <ul>
-<li><strong>subject_did:</strong>  The agent's DID, or the agent itself (an <code>Agent</code>, or
+<li><strong>subject_did:</strong>  The agent's DID, or the agent itself (an <code>AgentIdentity</code>, or
 anything with a <code>did</code> and a <code><a href="#HeartbeatSession.signer">signer</a></code>). A signer of another DID is
 refused, unless <code><a href="#HeartbeatSession.allow_foreign_signer">allow_foreign_signer</a></code> is set.</li>
 <li><strong>session_id:</strong>  A stable identifier for this run of the agent.</li>

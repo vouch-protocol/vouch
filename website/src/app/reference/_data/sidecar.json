@@ -1,7 +1,7 @@
 {
   "openapi": "go-sidecar/openapi.json",
   "base": "http://127.0.0.1:8877",
-  "version": "0.8.0",
+  "version": "1.0.0",
   "routes": [
     {
       "path": "/sign",
@@ -374,7 +374,7 @@
       "path": "/pubkey",
       "method": "GET",
       "summary": "The public keys",
-      "description": "The Ed25519 public key as a Multikey and, when the sidecar has one, the ML-DSA-44 public key under mldsa44.",
+      "description": "The Ed25519 public key as a Multikey and, when the sidecar has one, the ML-DSA-44 public key under mldsa.",
       "auth": false,
       "consent": false,
       "request": null,

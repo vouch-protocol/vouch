@@ -49,6 +49,7 @@ import type {
   VouchCredential,
 } from '../src';
 import { TRUSTED_ROOT_NEEDS_KEY } from '../src/fleet';
+import { generateMLDSAKeyPair } from '../src/data-integrity-hybrid';
 
 type Obj = Record<string, unknown>;
 
@@ -545,7 +546,7 @@ describe('trustedRoot in the fleet check: who may issue the first credential', (
     // the grant. Named by its DID alone, the key is read from the DID and
     // pinned the same way, so every form gives the same answer, as in Python.
     const keys = await generateDidKeyIdentity();
-    const root = new Signer({ privateKey: keys.privateKeyJwk, did: keys.did });
+    const root = new Signer({ mldsaKey: generateMLDSAKeyPair(), privateKey: keys.privateKeyJwk, did: keys.did });
     const device = await AgentIdentity.create(undefined, { persist: false });
     const grant = await root.signPostQuantum({
       intent: { action: 'charge', target: 'api.bank', resource: 'https://api.bank/invoices', delegatee: device.did },
@@ -570,7 +571,7 @@ describe('trustedRoot in the fleet check: who may issue the first credential', (
         replayStore: false,
       });
       expect(result.ok).toBe(false);
-      expect(result.reason).toBe('credential 0 needs an ML-DSA-44 key');
+      expect(result.reason).toBe('credential 0 needs an ML-DSA key');
     }
   });
 });
@@ -682,8 +683,8 @@ describe('signPostQuantum and attachProofSet on a Signer', () => {
     return {
       keys,
       slh,
-      plain: new Signer({ privateKey: keys.privateKeyJwk, did: keys.did }),
-      withSlh: new Signer({ privateKey: keys.privateKeyJwk, did: keys.did, slhdsa128SecretKey: slh.secretKey }),
+      plain: new Signer({ mldsaKey: generateMLDSAKeyPair(), privateKey: keys.privateKeyJwk, did: keys.did }),
+      withSlh: new Signer({ mldsaKey: generateMLDSAKeyPair(), privateKey: keys.privateKeyJwk, did: keys.did, slhdsa128SecretKey: slh.secretKey }),
     };
   }
 
@@ -706,7 +707,7 @@ describe('signPostQuantum and attachProofSet on a Signer', () => {
       expect(suitesOf(credential)).toEqual([ED, ML, SLH]);
 
       const options: VerifyOptions = {
-        mldsa44PublicKey: withSlh.publicKeyMLDSA44(),
+        mldsaPublicKey: withSlh.publicKeyMLDSA(),
         slhdsa128PublicKey: slh.publicKey,
         requireSuites: [ED, ML, SLH],
         replayStore: false,
@@ -776,7 +777,7 @@ describe('signPostQuantum and attachProofSet on a Signer', () => {
         return super.attachProofSet(credential, opts);
       }
     }
-    const signer = new Counting({ privateKey: keys.privateKeyJwk, did: keys.did });
+    const signer = new Counting({ mldsaKey: generateMLDSAKeyPair(), privateKey: keys.privateKeyJwk, did: keys.did });
     await signer.signPostQuantum({ intent: INTENT });
     await signer.attachProofSet({ id: 'urn:x' });
     expect(calls).toEqual(['signPostQuantum', 'attachProofSet']);
@@ -798,10 +799,10 @@ describe('signPostQuantum and attachProofSet on a Signer', () => {
       // The set verifies with the three keys. It does not once the document
       // changes, or without the SLH-DSA key.
       const ed25519 = crypto.createPublicKey({ key: JSON.parse(keys.publicKeyJwk), format: 'jwk' });
-      const setKeys = { mldsa44PublicKey: withSlh.publicKeyMLDSA44(), slhdsa128PublicKey: slh.publicKey };
+      const setKeys = { mldsaPublicKey: withSlh.publicKeyMLDSA(), slhdsa128PublicKey: slh.publicKey };
       expect(verifyProofSet(made, ed25519, setKeys)).toBe(true);
       expect(verifyProofSet({ ...made, id: 'urn:uuid:2' }, ed25519, setKeys)).toBe(false);
-      expect(verifyProofSet(made, ed25519, { mldsa44PublicKey: setKeys.mldsa44PublicKey })).toBe(false);
+      expect(verifyProofSet(made, ed25519, { mldsaPublicKey: setKeys.mldsaPublicKey })).toBe(false);
     },
     SLOW
   );
@@ -1098,7 +1099,7 @@ describe('VERSION is the version of the package', () => {
 describe('look-alike names stay apart', () => {
   test('defaultExpirySeconds is set once on an identity, validSeconds is for one credential', async () => {
     const keys = await generateDidKeyIdentity();
-    const signer = new Signer({ privateKey: keys.privateKeyJwk, did: keys.did, defaultExpirySeconds: 600 });
+    const signer = new Signer({ mldsaKey: generateMLDSAKeyPair(), privateKey: keys.privateKeyJwk, did: keys.did, defaultExpirySeconds: 600 });
     const lifetime = (c: VouchCredential): number =>
       (Date.parse(c.validUntil as string) - Date.parse(c.validFrom as string)) / 1000;
     const intent = { action: 'read', target: 't', resource: 'r' };

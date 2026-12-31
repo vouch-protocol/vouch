@@ -29,8 +29,9 @@ export default function HalosDemosPage() {
             in your browser.
           </p>
           <p className="footnote mt-5">
-            The credential here is an ordinary
-            {' '}<code className="font-mono text-[0.85em]">eddsa-jcs-2022</code> Verifiable Credential, signed and verified
+            The credential here is an ordinary Verifiable Credential with two proofs,
+            {' '}<code className="font-mono text-[0.85em]">eddsa-jcs-2022</code> and
+            {' '}<code className="font-mono text-[0.85em]">mldsa44-jcs-2024</code>, signed and verified
             by the same core that powers every SDK: Python, TypeScript, Go, JVM, .NET, C, and Swift. The keys are throwaway,
             generated in the browser, and never leave it.
           </p>

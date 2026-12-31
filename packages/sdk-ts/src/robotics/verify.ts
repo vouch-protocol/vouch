@@ -31,6 +31,7 @@ import * as crypto from 'crypto';
 import { roboticsCall } from '../core';
 import { ed25519RawPublicKey } from '../data-integrity';
 import { defined, nowArg, paramKeys } from './core-bridge';
+import { type PostQuantumCheck, pqRule } from './post-quantum-rule';
 import { decode as decodeMultikey } from '../multikey';
 import { resolveNowNs, tryParseProtocolTimeNs } from '../timefmt';
 
@@ -97,7 +98,7 @@ export interface VerifiedPair {
   readonly subject: Record<string, unknown>;
 }
 
-export interface VerifyOptions {
+export interface VerifyOptions extends PostQuantumCheck {
   window?: Window;
   now?: Date | string | null;
   clockSkewSeconds?: number;
@@ -200,6 +201,7 @@ export function verifyRoboticsCredential(
     trusted = issuerSet(options.trustedIssuers);
     if (trusted === null) return fail('trustedIssuers must be a set of DIDs');
   }
+  const rule = pqRule(options);
   const pin = keys instanceof PinnedIssuer ? keys.did : (options.issuerDid ?? null);
   const k = paramKeys(keys, [credential], [], pin);
   if (!k) return fail('unusable public key');
@@ -214,6 +216,7 @@ export function verifyRoboticsCredential(
     const r = roboticsCall<{ ok: boolean; issuer: string | null; subject: Record<string, unknown> | null; reason: string | null }>(
       'verify_robotics_credential',
       defined({
+        ...rule,
         publicKey: k.publicKey,
         params: defined({
           credential,
@@ -257,8 +260,10 @@ export function collectVerified(
   now?: Date | string | null,
   window: Window = 'if_present',
   roleField: string | null = null,
-  trustedIssuers: Set<string> | string[] | null = null
+  trustedIssuers: Set<string> | string[] | null = null,
+  check: PostQuantumCheck = {}
 ): VerifiedPair[] {
+  const rule = pqRule(check);
   const out: VerifiedPair[] = [];
   if (!Array.isArray(credentials)) return out;
   let trusted: Set<string> | null = null;
@@ -273,6 +278,7 @@ export function collectVerified(
   let pairs: Array<{ issuer: string; subject: Record<string, unknown> }>;
   try {
     pairs = roboticsCall('collect_verified', defined({
+      ...rule,
       publicKey: k.publicKey,
       params: defined({
         credentials,

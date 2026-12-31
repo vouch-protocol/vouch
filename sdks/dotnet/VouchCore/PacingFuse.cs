@@ -6,7 +6,7 @@ namespace VouchProtocol.Core;
 
 // The core's pacing.fuse rules: the sequential delay between capability steps.
 // Records and nested values are JSON text, named as in the Python SDK. An argument left null
-// is left out. Anything thrown means refuse. New in the next release.
+// is left out. Anything thrown means refuse. New in 5.0.0.
 public static partial class Pacing
 {
     /// <summary>How many delay steps an increment needs.</summary>

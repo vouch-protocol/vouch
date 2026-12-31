@@ -136,8 +136,8 @@ class VouchNamesTest {
         VerifyOptions fresh = new VerifyOptions();
         assertEquals("required", defaults.get("publicKeyB64"));
         assertNull(fresh.publicKeyB64);
-        assertEquals("none", defaults.get("mldsa44PublicKeyB64"));
-        assertNull(fresh.mldsa44PublicKeyB64);
+        assertEquals("none", defaults.get("mldsaPublicKeyB64"));
+        assertNull(fresh.mldsaPublicKeyB64);
         assertEquals("none", defaults.get("slhdsa128PublicKeyB64"));
         assertNull(fresh.slhdsa128PublicKeyB64);
         assertEquals("the current time", defaults.get("now"));
@@ -156,9 +156,11 @@ class VouchNamesTest {
         String now;
         List<String> roots = new ArrayList<>();
         boolean expected;
+        // The case says whether a post-quantum proof is required (left out: it is).
+        boolean requirePq = true;
 
         VerifyOptions options() {
-            return new VerifyOptions().publicKeyB64(key).now(now);
+            return new VerifyOptions().publicKeyB64(key).now(now).requirePostQuantum(requirePq);
         }
     }
 
@@ -180,6 +182,7 @@ class VouchNamesTest {
                 one.roots.add((String) root);
             }
             one.expected = c.get("expected") == null;
+            one.requirePq = !Boolean.FALSE.equals(c.get("requirePostQuantum"));
             cases.add(one);
         }
         return cases;
@@ -286,22 +289,27 @@ class VouchNamesTest {
     }
 
     @Test
-    void aMapOfKeysCannotBeMixedWithAPostQuantumOption() throws Exception {
+    void aMapOfKeysTakesThePostQuantumOptions() throws Exception {
+        // A map of keys gives the answer the list of its DIDs gives, under
+        // every post-quantum option: the chain here is Ed25519 alone, so it is
+        // refused unless requirePostQuantum is false.
         ChainCase c = acceptedChain();
         Map<String, String> keys = new HashMap<>();
         keys.put(c.roots.get(0), AgentIdentity.publicKeyForIssuer(c.roots.get(0)));
-        assertTrue(flag(Vouch.verifyWithKeys(c.credential, c.options().trustedRoot(keys)), "valid"));
-
-        List<VerifyOptions> mixes = Arrays.asList(
-                c.options().trustedRoot(keys).requirePostQuantum(true),
-                c.options().trustedRoot(keys).mldsa44PublicKeyB64("AAAA"),
-                c.options().trustedRoot(keys).slhdsa128PublicKeyB64("AAAA"),
-                c.options().requirePostQuantum(true).trustedRoot(new HashMap<>()));
-        for (VerifyOptions mix : mixes) {
-            IllegalArgumentException refused =
-                    assertThrows(IllegalArgumentException.class, () -> Vouch.verifyWithKeys(c.credential, mix));
-            assertTrue(refused.getMessage().contains("verifyCredentialRequest"));
-            assertTrue(refused.getMessage().contains("grantKeys"));
+        VerifyOptions base = new VerifyOptions().publicKeyB64(c.key).now(c.now);
+        assertTrue(flag(Vouch.verifyWithKeys(c.credential, base.trustedRoot(keys).requirePostQuantum(false)), "valid"));
+        assertFalse(flag(Vouch.verifyWithKeys(c.credential,
+                new VerifyOptions().publicKeyB64(c.key).now(c.now).trustedRoot(keys)), "valid"));
+        for (boolean requirePq : new boolean[] {true, false}) {
+            for (String mldsa : new String[] {null, "AAAA"}) {
+                java.util.function.Supplier<VerifyOptions> with = () -> {
+                    VerifyOptions o = new VerifyOptions().publicKeyB64(c.key).now(c.now).requirePostQuantum(requirePq);
+                    return mldsa == null ? o : o.mldsaPublicKeyB64(mldsa);
+                };
+                assertEquals(answer(() -> Vouch.verifyWithKeys(c.credential, with.get().trustedRoot(c.roots))),
+                        answer(() -> Vouch.verifyWithKeys(c.credential, with.get().trustedRoot(keys))),
+                        "requirePostQuantum " + requirePq + ", ML-DSA key " + mldsa);
+            }
         }
     }
 
@@ -338,9 +346,14 @@ class VouchNamesTest {
         // With no time given, the check runs at the current time.
         AgentIdentity agent = AgentIdentity.create(null);
         String fresh = agent.sign("read", "t", "https://x/y");
-        assertTrue(flag(Vouch.verifyWithKeys(fresh, new VerifyOptions().publicKeyB64(agent.publicKeyB64())), "valid"));
-        String old = agent.sign("read", "t", "https://x/y", -600);
-        assertFalse(flag(Vouch.verifyWithKeys(old, new VerifyOptions().publicKeyB64(agent.publicKeyB64())), "timeValid"));
+        VerifyOptions both = new VerifyOptions().publicKeyB64(agent.publicKeyB64()).mldsaPublicKeyB64(agent.mldsaPublicKeyB64());
+        assertTrue(flag(Vouch.verifyWithKeys(fresh, both), "valid"));
+        assertFalse(flag(Vouch.verifyWithKeys(fresh, new VerifyOptions().publicKeyB64(agent.publicKeyB64())), "valid"),
+                "the ML-DSA proof needs its key");
+        // A credential checked an hour on is out of its time.
+        String later = java.time.Instant.now().plusSeconds(3600).truncatedTo(java.time.temporal.ChronoUnit.SECONDS).toString();
+        assertFalse(flag(Vouch.verifyWithKeys(fresh, new VerifyOptions().publicKeyB64(agent.publicKeyB64())
+                .mldsaPublicKeyB64(agent.mldsaPublicKeyB64()).now(later)), "timeValid"));
     }
 
     private static List<String> suitesOf(String credentialJson) {
@@ -360,29 +373,30 @@ class VouchNamesTest {
         String credential = Json.write(all.get("credential"));
         String now = (String) all.get("now");
         String ed = (String) map(hybrid.get("ed25519")).get("public_key_b64");
-        String ml = (String) map(hybrid.get("mldsa44")).get("public_key_b64");
+        String ml = (String) map(hybrid.get("mldsa")).get("public_key_b64");
         String slhKey = (String) map(slh.get("keys")).get("publicKey_b64");
         String slhOther = (String) map(slh.get("otherKeys")).get("publicKey_b64");
         assertEquals(Arrays.asList("eddsa-jcs-2022", "mldsa44-jcs-2024", "slhdsa128-jcs-2024"), suitesOf(credential));
 
         // Ed25519, ML-DSA-44 and SLH-DSA: every signature present needs its key.
         String three = Vouch.verifyWithKeys(credential,
-                new VerifyOptions().publicKeyB64(ed).mldsa44PublicKeyB64(ml).slhdsa128PublicKeyB64(slhKey).now(now));
+                new VerifyOptions().publicKeyB64(ed).mldsaPublicKeyB64(ml).slhdsa128PublicKeyB64(slhKey).now(now));
         assertTrue(flag(three, "valid"));
-        assertTrue(flag(Vouch.verifyWithKeys(credential, new VerifyOptions().publicKeyB64(ed).mldsa44PublicKeyB64(ml)
+        assertTrue(flag(Vouch.verifyWithKeys(credential, new VerifyOptions().publicKeyB64(ed).mldsaPublicKeyB64(ml)
                 .slhdsa128PublicKeyB64(slhKey).now(now).requirePostQuantum(true)), "valid"));
-        String noSlh = Vouch.verifyWithKeys(credential, new VerifyOptions().publicKeyB64(ed).mldsa44PublicKeyB64(ml).now(now));
+        String noSlh = Vouch.verifyWithKeys(credential, new VerifyOptions().publicKeyB64(ed).mldsaPublicKeyB64(ml).now(now));
         assertFalse(flag(noSlh, "proofValid"));
         assertFalse(flag(Vouch.verifyWithKeys(credential,
                 new VerifyOptions().publicKeyB64(ed).slhdsa128PublicKeyB64(slhKey).now(now)), "proofValid"));
         assertFalse(flag(Vouch.verifyWithKeys(credential, new VerifyOptions().publicKeyB64(ed).now(now)), "proofValid"));
         assertFalse(flag(Vouch.verifyWithKeys(credential,
-                new VerifyOptions().publicKeyB64(ed).mldsa44PublicKeyB64(ml).slhdsa128PublicKeyB64(slhOther).now(now)), "proofValid"));
+                new VerifyOptions().publicKeyB64(ed).mldsaPublicKeyB64(ml).slhdsa128PublicKeyB64(slhOther).now(now)), "proofValid"));
         assertThrows(Vouch.VouchException.class, () -> Vouch.verifyWithKeys(credential,
-                new VerifyOptions().publicKeyB64(ed).mldsa44PublicKeyB64(ml).slhdsa128PublicKeyB64(ed + "AA").now(now)));
+                new VerifyOptions().publicKeyB64(ed).mldsaPublicKeyB64(ml).slhdsa128PublicKeyB64(ed + "AA").now(now)));
 
-        // One signature (Ed25519): a post-quantum key given, or
-        // requirePostQuantum, asks for a signature it does not have.
+        // One signature (Ed25519): accepted only under the opt-out. A
+        // post-quantum key given, or requirePostQuantum, asks for a signature
+        // it does not have.
         Map<String, Object> pair = Json.parseObject(Vouch.generateEd25519());
         String pub = (String) pair.get("public_b64");
         String unsigned = VouchCredentials.build("did:web:names.example", "read", "t", "https://x/y",
@@ -390,9 +404,11 @@ class VouchNamesTest {
         String one = Vouch.attachProof(unsigned, (String) pair.get("seed_b64"), "did:web:names.example#key-1", "2026-12-01T10:00:00Z");
         assertEquals(Collections.singletonList("eddsa-jcs-2022"), suitesOf(one));
         String at = "2026-12-01T10:01:00Z";
-        assertTrue(flag(Vouch.verifyWithKeys(one, new VerifyOptions().publicKeyB64(pub).now(at)), "valid"));
+        assertTrue(flag(Vouch.verifyWithKeys(one, new VerifyOptions().publicKeyB64(pub).now(at).requirePostQuantum(false)), "valid"));
+        assertFalse(flag(Vouch.verifyWithKeys(one, new VerifyOptions().publicKeyB64(pub).now(at)), "proofValid"));
         assertFalse(flag(Vouch.verifyWithKeys(one, new VerifyOptions().publicKeyB64(pub).now(at).requirePostQuantum(true)), "proofValid"));
-        assertFalse(flag(Vouch.verifyWithKeys(one, new VerifyOptions().publicKeyB64(pub).now(at).mldsa44PublicKeyB64(ml)), "proofValid"));
+        assertFalse(flag(Vouch.verifyWithKeys(one, new VerifyOptions().publicKeyB64(pub).now(at).mldsaPublicKeyB64(ml)
+                .requirePostQuantum(false)), "proofValid"));
         assertFalse(flag(Vouch.verifyWithKeys(one, new VerifyOptions().publicKeyB64(pub).now(at).slhdsa128PublicKeyB64(slhKey)), "proofValid"));
     }
 
@@ -445,6 +461,10 @@ class VouchNamesTest {
                 "{\"publicKey\":\"" + other.get("publicKey") + "\",\"message\":\"AQID\",\"signature\":\"" + signature + "\"}"));
     }
 
+    private static VouchFleet.ChainResult classical(List<String> credentials, Map<String, String> roots, boolean requirePq) {
+        return VouchFleet.verifyDelegatedChain(credentials, roots, null, 30, null, null, null, true, null, null, requirePq);
+    }
+
     @Test
     void theFleetCheckTakesItsTrustedRootByPosition() throws Exception {
         for (Object o : list(shared("delegation-chain", "flat.json").get("fleet"))) {
@@ -460,14 +480,17 @@ class VouchNamesTest {
             for (String did : map(c.get("trustedRoot")).keySet()) {
                 trustedRoot.put(did, AgentIdentity.publicKeyForIssuer(did));
             }
-            assertTrue(VouchFleet.verifyDelegatedChain(credentials, trustedRoot).ok);
+            // The shared chain carries the Ed25519 proof alone: the case says so.
+            boolean requirePq = (Boolean) c.get("requirePostQuantum");
+            assertTrue(classical(credentials, trustedRoot, requirePq).ok);
+            assertFalse(VouchFleet.verifyDelegatedChain(credentials, trustedRoot).ok);
             // An empty map trusts nobody.
-            assertFalse(VouchFleet.verifyDelegatedChain(credentials, new HashMap<>()).ok);
+            assertFalse(classical(credentials, new HashMap<>(), requirePq).ok);
             // The right DID under another key is refused.
             String did = trustedRoot.keySet().iterator().next();
             Map<String, String> wrongKey = new HashMap<>();
             wrongKey.put(did, AgentIdentity.create(null).publicKeyB64());
-            assertFalse(VouchFleet.verifyDelegatedChain(credentials, wrongKey).ok);
+            assertFalse(classical(credentials, wrongKey, requirePq).ok);
             return;
         }
         fail("the shared fleet case was not found");

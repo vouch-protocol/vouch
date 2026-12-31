@@ -33,9 +33,9 @@ The root key comes from the first of these that is given:
   VOUCH_KEY  the private JWK, in the environment
 
 A locked identity is opened with VOUCH_KEY_PASSPHRASE, or a prompt. The
-ML-DSA-44 secret for --post-quantum comes from --mldsa44-secret FILE (base64,
-as scripts/mint_delegation.py saves it), VOUCH_MLDSA44_SECRET_KEY, or the
-identity's own post-quantum key, in that order. --mldsa44-secret-out FILE makes
+ML-DSA-44 secret for --post-quantum comes from --mldsa-secret FILE (base64,
+as scripts/mint_delegation.py saves it), VOUCH_MLDSA_SECRET_KEY, or the
+identity's own post-quantum key, in that order. --mldsa-secret-out FILE makes
 a new one when there is none.
 
 The key must be the one the root DID document lists at #key-1; any other key is
@@ -82,7 +82,7 @@ from verify_root_chain import (  # noqa: E402
 GRANT_VALID_SECONDS = 10 * 365 * 86400
 # The status list lasts 90 days, as the one it replaces did.
 STATUS_LIST_DAYS = 90
-MLDSA44_SECRET_ENV = "VOUCH_MLDSA44_SECRET_KEY"
+MLDSA_SECRET_ENV = "VOUCH_MLDSA_SECRET_KEY"
 PASSPHRASE_ENV = "VOUCH_KEY_PASSPHRASE"
 MULTIKEY_CONTEXT = "https://w3id.org/security/multikey/v1"
 
@@ -110,7 +110,7 @@ class RootKey:
     private_jwk: str = field(repr=False)
     source: str
     did: Optional[str] = None
-    mldsa44: Optional[Tuple[bytes, bytes]] = field(default=None, repr=False)
+    mldsa: Optional[Tuple[bytes, bytes]] = field(default=None, repr=False)
 
     def public_raw(self) -> bytes:
         """The public key, derived from the private half (never read from
@@ -150,12 +150,12 @@ def _from_keypair(keypair: Any, source: str) -> RootKey:
     from jwcrypto import jwk
 
     private = jwk.JWK.from_json(keypair.private_key_jwk)
-    pair = keypair.mldsa44_keypair() if hasattr(keypair, "mldsa44_keypair") else None
+    pair = keypair.mldsa_keypair() if hasattr(keypair, "mldsa_keypair") else None
     return RootKey(
         private_jwk=private.export_private(),
         source=source,
         did=getattr(keypair, "did", None),
-        mldsa44=pair,
+        mldsa=pair,
     )
 
 
@@ -234,10 +234,10 @@ def check_root_key(key: RootKey, root_document: Dict[str, Any]) -> None:
         )
 
 
-def root_signer(key: RootKey, mldsa44: Optional[Tuple[bytes, bytes]]) -> Any:
+def root_signer(key: RootKey, mldsa: Optional[Tuple[bytes, bytes]]) -> Any:
     from vouch import Signer
 
-    return Signer(private_key=key.private_jwk, did=ROOT_DID, mldsa44_keypair=mldsa44)
+    return Signer(private_key=key.private_jwk, did=ROOT_DID, mldsa_keypair=mldsa)
 
 
 # ---------------------------------------------------------------------------
@@ -254,19 +254,19 @@ def _save_secret(path: str, secret: bytes) -> None:
 
 
 def _decode_secret(text: str, label: str) -> Tuple[bytes, bytes]:
-    from vouch.crypto.mldsa_check import mldsa44_public_from_secret
+    from vouch.crypto.mldsa_check import mldsa_public_from_secret
 
     try:
         secret = base64.b64decode(text.strip(), validate=True)
     except (binascii.Error, ValueError):
         raise RemintError(f"{label} is not base64") from None
-    public = mldsa44_public_from_secret(secret)
+    public = mldsa_public_from_secret(secret)
     if public is None:
         raise RemintError(f"{label} is not an ML-DSA-44 secret key")
     return public, secret
 
 
-def load_mldsa44(
+def load_mldsa(
     key: RootKey, secret_file: Optional[str], secret_out: Optional[str]
 ) -> Tuple[Tuple[bytes, bytes], str]:
     """((public, secret), where it came from) for a post-quantum run.
@@ -284,37 +284,64 @@ def load_mldsa44(
         except (OSError, UnicodeDecodeError):
             raise RemintError(f"{path} cannot be read") from None
         return _decode_secret(text, path), f"ML-DSA-44 secret file {path}"
-    encoded = os.environ.get(MLDSA44_SECRET_ENV)
+    encoded = os.environ.get(MLDSA_SECRET_ENV)
     if encoded:
-        return _decode_secret(encoded, MLDSA44_SECRET_ENV), MLDSA44_SECRET_ENV
-    if key.mldsa44 is not None:
-        return key.mldsa44, f"the post-quantum key saved with the {key.source}"
+        return _decode_secret(encoded, MLDSA_SECRET_ENV), MLDSA_SECRET_ENV
+    if key.mldsa is not None:
+        return key.mldsa, f"the post-quantum key saved with the {key.source}"
     if secret_out:
-        from vouch.crypto.data_integrity_hybrid import generate_mldsa44_keypair
+        from vouch.crypto.data_integrity_hybrid import generate_mldsa_keypair
 
         path = os.path.abspath(os.path.expanduser(secret_out))
         if os.path.exists(path):
             raise RemintError(f"{path} already exists; it is never overwritten")
-        public, secret = generate_mldsa44_keypair()
+        public, secret = generate_mldsa_keypair()
         _save_secret(path, secret)
         return (public, secret), f"a new ML-DSA-44 key, its secret saved to {path} (0600)"
     raise RemintError(
-        "--post-quantum needs the root's ML-DSA-44 secret: pass --mldsa44-secret FILE, set "
-        f"{MLDSA44_SECRET_ENV}, use an identity that holds a post-quantum key, or name a file "
-        "for a new one with --mldsa44-secret-out FILE. Nothing was signed."
+        "--post-quantum needs the root's ML-DSA-44 secret: pass --mldsa-secret FILE, set "
+        f"{MLDSA_SECRET_ENV}, use an identity that holds a post-quantum key, or name a file "
+        "for a new one with --mldsa-secret-out FILE. Nothing was signed."
     )
 
 
-def _mldsa44_methods(document: Dict[str, Any]) -> List[Tuple[str, bytes]]:
-    """(id, raw key) for every ML-DSA-44 Multikey in the document."""
+# An ML-DSA-44 public key written the older way: base58btc ("z") of the
+# multicodec 0x1210 (as a varint) and the 1312 key bytes.
+_OLD_MLDSA44_PREFIX = b"\x90\x24"
+_OLD_MLDSA44_SIZE = len(_OLD_MLDSA44_PREFIX) + 1312
+
+
+def _old_mldsa_key(value: str) -> Optional[bytes]:
+    """The raw key of an ML-DSA-44 key written the older way, in base58btc
+    ("z"), or None when ``value`` is not one. Verifiers no longer read that
+    form, so a run writes such a key again in base64url ("u")."""
+    from vouch.crypto import multikey
+
+    if not value.startswith("z"):
+        return None
+    try:
+        data = multikey.b58decode_exact(value[1:], _OLD_MLDSA44_SIZE)
+    except ValueError:
+        return None
+    if data[: len(_OLD_MLDSA44_PREFIX)] != _OLD_MLDSA44_PREFIX:
+        return None
+    return data[len(_OLD_MLDSA44_PREFIX) :]
+
+
+def _mldsa_methods(document: Dict[str, Any]) -> List[Tuple[str, bytes]]:
+    """(id, raw key) for every ML-DSA-44 Multikey in the document, in either
+    the base64url form or the older base58btc one."""
     from vouch.crypto import multikey
 
     found: List[Tuple[str, bytes]] = []
     for vm in document.get("verificationMethod") or []:
         if not isinstance(vm, dict) or not isinstance(vm.get("publicKeyMultibase"), str):
             continue
+        old = _old_mldsa_key(vm["publicKeyMultibase"])
         try:
-            algorithm, raw = multikey.decode(vm["publicKeyMultibase"])
+            algorithm, raw = (
+                ("ML-DSA-44", old) if old else multikey.decode(vm["publicKeyMultibase"])
+            )
         except ValueError:
             continue
         if algorithm == "ML-DSA-44":
@@ -326,7 +353,7 @@ def _mldsa44_methods(document: Dict[str, Any]) -> List[Tuple[str, bytes]]:
 
 
 def updated_did_document(
-    document: Dict[str, Any], post_quantum: bool, mldsa44_public: Optional[bytes]
+    document: Dict[str, Any], post_quantum: bool, mldsa_public: Optional[bytes]
 ) -> Tuple[Dict[str, Any], List[str]]:
     """The root DID document after this run, and what changed and why.
 
@@ -342,19 +369,27 @@ def updated_did_document(
 
     doc = copy.deepcopy(document)
     notes: List[str] = []
+    # A key written the older way is written again in base64url, the only
+    # form verifiers read now. The key itself stays the same.
+    for vm in doc.get("verificationMethod") or []:
+        if isinstance(vm, dict) and isinstance(vm.get("publicKeyMultibase"), str):
+            old = _old_mldsa_key(vm["publicKeyMultibase"])
+            if old is not None:
+                vm["publicKeyMultibase"] = multikey.encode_mldsa_public(old)
+                notes.append(f"wrote {vm.get('id')} in base64url (u), the form verifiers read")
     assertion = doc.get("assertionMethod")
     assertion = list(assertion) if isinstance(assertion, list) else []
-    methods = _mldsa44_methods(doc)
+    methods = _mldsa_methods(doc)
 
     def absolute(ref: Any) -> Any:
         ref_id = ref.get("id") if isinstance(ref, dict) else ref
         return ROOT_DID + ref_id if isinstance(ref_id, str) and ref_id.startswith("#") else ref_id
 
     if post_quantum:
-        if mldsa44_public is None:
+        if mldsa_public is None:
             raise RemintError("a post-quantum run needs the ML-DSA-44 public key")
         existing = [raw for vm_id, raw in methods if vm_id == ROOT_KEY_2]
-        if existing and existing[0] != mldsa44_public:
+        if existing and existing[0] != mldsa_public:
             raise RemintError(
                 f"the root DID document already lists another ML-DSA-44 key at {ROOT_KEY_2}. "
                 "This secret is not that key. Nothing was signed."
@@ -367,7 +402,7 @@ def updated_did_document(
                     "id": ROOT_KEY_2,
                     "type": "Multikey",
                     "controller": ROOT_DID,
-                    "publicKeyMultibase": multikey.encode_mldsa44_public(mldsa44_public),
+                    "publicKeyMultibase": multikey.encode_mldsa_public(mldsa_public),
                 }
             )
             doc["verificationMethod"] = vms
@@ -388,7 +423,7 @@ def updated_did_document(
             )
         for vm_id, raw in methods:
             if vm_id != ROOT_KEY_2:
-                same = "the same key as" if raw == mldsa44_public else "a different key from"
+                same = "the same key as" if raw == mldsa_public else "a different key from"
                 notes.append(
                     f"{vm_id} stays listed under verificationMethod only; it is {same} {ROOT_KEY_2}"
                 )
@@ -511,7 +546,7 @@ def _load_script(name: str) -> Any:
     return module
 
 
-def _issuer_document(did: str, ed_jwk: str, mldsa44_public: Optional[bytes]) -> Dict[str, Any]:
+def _issuer_document(did: str, ed_jwk: str, mldsa_public: Optional[bytes]) -> Dict[str, Any]:
     from vouch.crypto import multikey
     from vouch.crypto.ed25519_check import raw_public_key
     from vouch.verifier import _coerce_ed25519_public_key
@@ -525,13 +560,13 @@ def _issuer_document(did: str, ed_jwk: str, mldsa44_public: Optional[bytes]) -> 
             "publicKeyMultibase": multikey.encode_ed25519_public(raw),
         }
     ]
-    if mldsa44_public is not None:
+    if mldsa_public is not None:
         methods.append(
             {
                 "id": did + "#key-2",
                 "type": "Multikey",
                 "controller": did,
-                "publicKeyMultibase": multikey.encode_mldsa44_public(mldsa44_public),
+                "publicKeyMultibase": multikey.encode_mldsa_public(mldsa_public),
             }
         )
     return {
@@ -555,16 +590,16 @@ def mint_test_badge(
     the real one must.
     """
     from vouch import generate_identity
-    from vouch.crypto.data_integrity_hybrid import generate_mldsa44_keypair
+    from vouch.crypto.data_integrity_hybrid import generate_mldsa_keypair
 
     issuer = generate_identity()
     published = documents.raw(spec.delegatee)
     from vouch.did import web as did_web
 
-    needs_pq = did_web.DIDDocument.from_json(published).publishes_mldsa44_assertion_key(
+    needs_pq = did_web.DIDDocument.from_json(published).publishes_mldsa_assertion_key(
         spec.delegatee
     )
-    pair = generate_mldsa44_keypair() if needs_pq else None
+    pair = generate_mldsa_keypair() if needs_pq else None
     stand_in = documents.with_overrides(
         {spec.delegatee: _issuer_document(spec.delegatee, issuer.public_key_jwk, pair and pair[0])}
     )
@@ -665,7 +700,7 @@ def plan_remint(
     repo: str,
     key: RootKey,
     post_quantum: bool,
-    mldsa44: Optional[Tuple[bytes, bytes]],
+    mldsa: Optional[Tuple[bytes, bytes]],
     now: datetime,
     status_days: int = STATUS_LIST_DAYS,
     published_root_document: Optional[Dict[str, Any]] = None,
@@ -686,15 +721,15 @@ def plan_remint(
     except checks.CheckError as e:
         raise RemintError(str(e)) from None
     check_root_key(key, root_document)
-    if post_quantum and mldsa44 is None:
+    if post_quantum and mldsa is None:
         raise RemintError("--post-quantum needs the root's ML-DSA-44 key. Nothing was signed.")
 
     new_document, notes = updated_did_document(
-        root_document, post_quantum, mldsa44[0] if mldsa44 else None
+        root_document, post_quantum, mldsa[0] if mldsa else None
     )
     revoked = verify_existing_status_list(old_list, published_root_document or root_document)
 
-    signer = root_signer(key, mldsa44 if post_quantum else None)
+    signer = root_signer(key, mldsa if post_quantum else None)
     grants = {spec.path: mint_grant(signer, spec, post_quantum, now) for spec in GRANTS}
     new_list = resign_status_list(old_list, signer, post_quantum, now, status_days)
 
@@ -788,8 +823,8 @@ def key_hint(args: argparse.Namespace) -> str:
         parts.append(f"--key-file {args.key_file}")
     elif getattr(args, "identity", None):
         parts.append("--identity" if args.identity == ROOT_DID else f"--identity {args.identity}")
-    if getattr(args, "mldsa44_secret", None):
-        parts.append(f"--mldsa44-secret {args.mldsa44_secret}")
+    if getattr(args, "mldsa_secret", None):
+        parts.append(f"--mldsa-secret {args.mldsa_secret}")
     return " ".join(parts)
 
 
@@ -816,12 +851,12 @@ def run(args: argparse.Namespace) -> int:
     print(f"Root key: {key.source} (it matches {ROOT_KEY_1})")
     if key.did and key.did != ROOT_DID:
         print(f"  (it is saved as {key.did}; it signs as {ROOT_DID})")
-    mldsa44 = None
+    mldsa = None
     if args.post_quantum:
-        mldsa44, where = load_mldsa44(key, args.mldsa44_secret, args.mldsa44_secret_out)
+        mldsa, where = load_mldsa(key, args.mldsa_secret, args.mldsa_secret_out)
         print(f"ML-DSA-44 key: {where}")
     now = datetime.now(timezone.utc).replace(microsecond=0)
-    plan = plan_remint(repo, key, args.post_quantum, mldsa44, now, args.status_days)
+    plan = plan_remint(repo, key, args.post_quantum, mldsa, now, args.status_days)
     report_plan(plan, repo)
     write_plan(repo, plan)
     print("Wrote:")
@@ -872,7 +907,7 @@ def _swap_root_key(folder: str, public_jwk: str) -> None:
             vm.pop("publicKeyMultibase", None)
             vm["type"] = "JsonWebKey2020"
             vm["publicKeyJwk"] = {"kty": "OKP", "crv": "Ed25519", "x": x}
-    real_pq = {vm_id for vm_id, _ in _mldsa44_methods(document)}
+    real_pq = {vm_id for vm_id, _ in _mldsa_methods(document)}
     real_pq |= {"#" + vm_id.split("#", 1)[1] for vm_id in real_pq if "#" in vm_id}
     document["verificationMethod"] = [
         vm
@@ -905,7 +940,7 @@ def dry_run(repo: str, post_quantum: bool, keep: bool = False) -> int:
     """Everything a real run does, into a temporary folder, with throwaway
     keys. The repository is never written."""
     from vouch import generate_identity
-    from vouch.crypto.data_integrity_hybrid import generate_mldsa44_keypair
+    from vouch.crypto.data_integrity_hybrid import generate_mldsa_keypair
     from vouch.status.list import StatusList
 
     repo = os.path.abspath(repo)
@@ -928,12 +963,12 @@ def dry_run(repo: str, post_quantum: bool, keep: bool = False) -> int:
             handle.write(root.private_key_jwk)
         _swap_root_key(folder, root.public_key_jwk)
         key = load_root_key(key_path, None)
-        mldsa44 = None
+        mldsa = None
         if post_quantum:
-            secret_path = os.path.join(folder, "throwaway-root-mldsa44.key")
-            pair = generate_mldsa44_keypair()
+            secret_path = os.path.join(folder, "throwaway-root-mldsa.key")
+            pair = generate_mldsa_keypair()
             _save_secret(secret_path, pair[1])
-            mldsa44, _ = load_mldsa44(key, secret_path, None)
+            mldsa, _ = load_mldsa(key, secret_path, None)
 
         lines.append(
             _expect_refusal(
@@ -951,7 +986,7 @@ def dry_run(repo: str, post_quantum: bool, keep: bool = False) -> int:
             lines.append(
                 _expect_refusal(
                     "--post-quantum without the ML-DSA-44 secret",
-                    lambda: load_mldsa44(key, None, None),
+                    lambda: load_mldsa(key, None, None),
                 )
             )
         published_grant = checks.load_json(os.path.join(repo, GRANTS[0].path))
@@ -965,7 +1000,7 @@ def dry_run(repo: str, post_quantum: bool, keep: bool = False) -> int:
 
         # The run itself, written into the temporary folder.
         plan = plan_remint(
-            folder, key, post_quantum, mldsa44, now, published_root_document=published_root
+            folder, key, post_quantum, mldsa, now, published_root_document=published_root
         )
         report_plan(plan, repo)
         write_plan(folder, plan)
@@ -1017,7 +1052,7 @@ def dry_run(repo: str, post_quantum: bool, keep: bool = False) -> int:
         sample = StatusList(status_list_id=checks.STATUS_LIST_URL)
         for index in sample_indexes:
             sample.revoke(index)
-        signer = root_signer(key, mldsa44 if post_quantum else None)
+        signer = root_signer(key, mldsa if post_quantum else None)
         sample_signed = signer.sign_status_list(
             sample,
             valid_seconds=86400,
@@ -1042,7 +1077,7 @@ def dry_run(repo: str, post_quantum: bool, keep: bool = False) -> int:
         for line in lines:
             print(f"  {line}")
         print("The real run then prints:")
-        hint = "--key-file <root key>" + (" --mldsa44-secret <file>" if post_quantum else "")
+        hint = "--key-file <root key>" + (" --mldsa-secret <file>" if post_quantum else "")
         print(next_steps(plan, hint))
         print("Dry run passed.")
         return 0
@@ -1079,10 +1114,10 @@ def build_parser() -> argparse.ArgumentParser:
         help="sign everything with a proof set (Ed25519 and ML-DSA-44) and list #key-2",
     )
     parser.add_argument(
-        "--mldsa44-secret", metavar="FILE", help="the root's ML-DSA-44 secret (base64)"
+        "--mldsa-secret", metavar="FILE", help="the root's ML-DSA-44 secret (base64)"
     )
     parser.add_argument(
-        "--mldsa44-secret-out",
+        "--mldsa-secret-out",
         metavar="FILE",
         help="make a new ML-DSA-44 key when none is given, and save its secret here (0600)",
     )
@@ -1106,7 +1141,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     args = build_parser().parse_args(argv)
     try:
         if args.dry_run:
-            if args.key_file or args.identity or args.mldsa44_secret or args.mldsa44_secret_out:
+            if args.key_file or args.identity or args.mldsa_secret or args.mldsa_secret_out:
                 raise RemintError("--dry-run uses a throwaway key; leave out the key options")
             return dry_run(args.repo, args.post_quantum, args.keep)
         return run(args)

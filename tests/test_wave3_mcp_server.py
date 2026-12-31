@@ -179,8 +179,15 @@ def test_l3_sign_takes_a_jcs_resource_over_mcp(own, monkeypatch):
 
     async def main():
         async with connect(notary.mcp) as client:
+            # This server's key is Ed25519 alone: it signs with post_quantum off.
             return await client.call_tool(
-                "sign", {"action": "transfer", "target": "bank", "resource": resource}
+                "sign",
+                {
+                    "action": "transfer",
+                    "target": "bank",
+                    "resource": resource,
+                    "post_quantum": False,
+                },
             )
 
     result = asyncio.run(main())

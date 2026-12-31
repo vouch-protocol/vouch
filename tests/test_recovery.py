@@ -110,7 +110,6 @@ def test_too_few_shares_does_not_recover_identity():
 
 
 def _pq_identity():
-    pytest.importorskip("pqcrypto")
     return generate_identity("root.example", post_quantum=True)
 
 
@@ -139,7 +138,7 @@ def test_recovered_identity_saves_and_loads_with_both_keys(tmp_path):
     km = KeyManager(str(tmp_path))
     km.create_identity(recovered, password="pw")
     loaded = km.load_identity(keys.did, "pw")
-    assert loaded.mldsa44_keypair() == keys.mldsa44_keypair()
+    assert loaded.mldsa_keypair() == keys.mldsa_keypair()
 
 
 def test_did_comes_from_the_shares_and_must_match():
@@ -215,7 +214,7 @@ def test_agent_backup_keeps_the_post_quantum_key():
     keys = _pq_identity()
     agent = AgentIdentity.from_keypair(keys, allow_key_export=True)
     recovered = recover_identity(split_identity(agent, threshold=2, shares=3)[:2])
-    assert recovered.mldsa44_keypair() == keys.mldsa44_keypair()
+    assert recovered.mldsa_keypair() == keys.mldsa_keypair()
 
 
 def test_split_refuses_what_recovery_would_refuse():
@@ -232,20 +231,13 @@ def test_split_refuses_what_recovery_would_refuse():
         split_identity(generate_identity(), threshold=2.5, shares=3)
 
 
-def test_post_quantum_key_is_checked_and_backed_up_without_pqcrypto(monkeypatch):
-    from vouch.crypto import data_integrity_hybrid
-
+def test_post_quantum_key_is_checked_and_backed_up():
     keys = _pq_identity()
 
-    def missing():
-        raise ImportError("no pqcrypto")
-
-    # Checking a key recomputes its public half, which needs no package: a
-    # backup can be made, and recovered, where pqcrypto is not installed.
-    monkeypatch.setattr(data_integrity_hybrid, "_import_pqcrypto", missing)
+    # Checking a key recomputes its public half from the secret key.
     shares = split_identity(keys, threshold=2, shares=3)
-    assert recover_identity(shares[:2]).mldsa44_keypair() == keys.mldsa44_keypair()
-    # A damaged key is still refused without it.
+    assert recover_identity(shares[:2]).mldsa_keypair() == keys.mldsa_keypair()
+    # A damaged key is refused.
     damaged = bytearray(keys.additional_keys[0].private_key)
     damaged[-1] ^= 0x01  # inside t0
     keys.additional_keys[0].private_key = bytes(damaged)
@@ -280,8 +272,6 @@ def test_recovery_vector(case):
         with pytest.raises(ValueError):
             recover_identity(shares, did=did)
         return
-    if case["expected"]["keys"]:
-        pytest.importorskip("pqcrypto")
     assert isinstance(case["expected"]["did"], str)
     recovered = recover_identity(shares, did=did)
     want = case["expected"]

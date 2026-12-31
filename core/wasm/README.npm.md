@@ -93,14 +93,15 @@ input. Highlights:
 - `generateEd25519() -> {seed_b64, public_b64, multikey, did_key}` (JSON)
 - `ed25519Sign(seed_b64, message_b64) -> string`, `ed25519Verify(public_b64, message_b64, signature_b64) -> bool`
 - `encodeEd25519Multikey(public_b64) -> string`, `decodeMultikey(mk) -> {algorithm, raw_b64}`
+- `generateMldsa() -> {secret_b64, public_b64}` (JSON) and `encodeMldsaMultikey(public_b64) -> string`: an ML-DSA key pair for a robot builder's `mldsaSecretKey` and `mldsaPublicKey`, and its public key as a check's `mldsaKeys` takes it
 - `didKeyFromEd25519(public_b64) -> string`, `ed25519FromDidKey(did) -> string`
 - `buildProof(credentialJson, seed_b64, verificationMethod, createdIso) -> proofJson`
 - `attachProof(credentialJson, seed_b64, verificationMethod, created) -> string`, `verifyProof(credentialJson, public_b64) -> bool`
 - `verify(credentialJson, public_b64, nowIso, clockSkewSeconds) -> {proofValid, timeValid, valid}`
-- `verifyWithKeys(credentialJson, ed25519_b64, mldsa44_b64?, nowIso, clockSkewSeconds, trustedRootJson, requirePostQuantum, slhdsa128_b64?)`: the same verdict, for every proof shape, with the trusted root a delegation chain must start from (a JSON array of DIDs, or a JSON object of DID to base64 Ed25519 key)
+- `verifyWithKeys(credentialJson, ed25519_b64, mldsa_b64?, nowIso, clockSkewSeconds, trustedRootJson, requirePostQuantum, slhdsa128_b64?)`: the same verdict, for every proof shape, with the trusted root a delegation chain must start from (a JSON array of DIDs, or a JSON object of DID to base64 Ed25519 key)
 - `verifyChainTimeBound(chainJson, nowIso, clockSkewSeconds) -> bool`
-- `generateMldsa44() -> {secret_b64, public_b64}`, `mldsa44Sign(...)`, `mldsa44Verify(...)`
-- `signDual(...)`, `verifyDual(...)`, `verifyProofSet(credentialJson, ed25519_b64, mldsa44_b64?, slhdsa128_b64?) -> bool`
+- `generateMldsa(level?) -> {secret_b64, public_b64}` (level "ML-DSA-44", the default, or "ML-DSA-65"), `mldsaSign(...)`, `mldsaVerify(...)`
+- `signDual(...)`, `verifyDual(...)`, `verifyProofSet(credentialJson, ed25519_b64, mldsa_b64?, slhdsa128_b64?) -> bool`
 - `generateSlhdsa128()`, `slhdsa128PublicKey(requestJson)`, `slhdsa128Sign(requestJson)`, `slhdsa128Verify(requestJson)` (JSON in, JSON out)
 - `verifyStatus(credentialStatusJson, statusListCredentialJson) -> bool`
 - `statusListRules(requestJson)`: the status list rules (`keysNeeded`, `validate`, `bit`, `decode`)

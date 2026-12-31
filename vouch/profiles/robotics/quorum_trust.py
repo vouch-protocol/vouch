@@ -23,11 +23,10 @@ and detection of misbehavior are the caller's concern.
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Any, Dict, List, Optional, Set, Tuple, Union
+from typing import Any, Dict, List, Mapping, Optional, Set, Tuple, Union
 
 from vouch.profiles.robotics import _core
 from vouch.profiles.robotics.identity import RoboticsError
-from vouch.profiles.robotics._signing import attach_proof
 from vouch.profiles.robotics._verify import (
     WINDOW_IF_PRESENT,
     KeySource,
@@ -61,23 +60,31 @@ def build_distress_attestation(
     reason: str,
     evidence_ref: str,
     epoch: int,
+    post_quantum: bool = True,
 ) -> Dict[str, Any]:
-    """An attested observer signs evidence-bound distress against a misbehaving target."""
+    """An attested observer signs evidence-bound distress against a misbehaving target.
+
+    ``post_quantum`` (True by default) signs the attestation with two proofs, the
+    Ed25519 one and an ML-DSA one, so the signer must hold an ML-DSA key.
+    ``post_quantum=False`` signs with the Ed25519 key alone.
+    """
+    how = _core.signing_params(observer_signer, post_quantum)
     if not (target_did and reason and evidence_ref):
         raise RoboticsError("target_did, reason, and evidence_ref are required")
-    credential: Dict[str, Any] = {
-        "@context": [VC_CONTEXT_V2, VOUCH_CONTEXT_V1],
-        "type": ["VerifiableCredential", DISTRESS_TYPE],
-        "issuer": observer_signer.get_did(),
-        "credentialSubject": {
-            "id": target_did,
-            "observer": observer_signer.get_did(),
-            "reason": reason,
-            "evidenceRef": evidence_ref,
-            "epoch": int(epoch),
+    return _core.call(
+        "build_distress_attestation",
+        {
+            "seed": _core.seed_of(observer_signer),
+            "params": {
+                "observerDid": observer_signer.get_did(),
+                "targetDid": target_did,
+                "reason": reason,
+                "evidenceRef": evidence_ref,
+                "epoch": int(epoch),
+                **how,
+            },
         },
-    }
-    return attach_proof(credential, observer_signer)
+    )
 
 
 def verify_distress_attestation(
@@ -86,8 +93,16 @@ def verify_distress_attestation(
     *,
     now: Now = None,
     observer_did: Optional[str] = None,
+    mldsa_keys: Optional[Mapping[str, Any]] = None,
+    require_post_quantum: bool = True,
 ) -> "Tuple[bool, Optional[Dict[str, Any]]]":
-    """Verify one distress attestation, bound to its issuer, whose ``observer`` is that issuer."""
+    """Verify one distress attestation, bound to its issuer, whose ``observer`` is that issuer.
+
+    The attestation must carry two proofs, Ed25519 and ML-DSA, by default:
+    ``mldsa_keys`` (``{DID: ML-DSA public key}``) gives the observer's ML-DSA key.
+    ``require_post_quantum=False`` accepts the Ed25519 proof alone, unless
+    the observer's ML-DSA key is in ``mldsa_keys``.
+    """
     res = verify_robotics_credential(
         attestation,
         observer_public_key,
@@ -95,6 +110,8 @@ def verify_distress_attestation(
         now=now,
         window=WINDOW_IF_PRESENT,
         issuer_did=observer_did,
+        mldsa_keys=mldsa_keys,
+        require_post_quantum=require_post_quantum,
     )
     if not res.ok or res.subject.get("observer") != res.issuer:
         return False, None
@@ -129,6 +146,8 @@ def is_quarantined(
     trusted_issuers: Optional[Set[str]] = None,
     dedupe_by_key: bool = False,
     now: Optional[datetime] = None,
+    mldsa_keys: Optional[Mapping[str, Any]] = None,
+    require_post_quantum: bool = True,
 ) -> bool:
     """
     True if at least `threshold` distinct attested members signed distress against
@@ -145,7 +164,13 @@ def is_quarantined(
     counts. Honest-majority
     assumption: sound while fewer than `threshold` present members are
     malicious.
+
+    Each attestation must carry two proofs, Ed25519 and ML-DSA, by default:
+    ``mldsa_keys`` (``{DID: ML-DSA public key}``) gives its observer's ML-DSA key.
+    ``require_post_quantum=False`` accepts the Ed25519 proof alone, unless
+    its observer's ML-DSA key is in ``mldsa_keys``.
     """
+    rule = _core.post_quantum_rule(mldsa_keys, require_post_quantum)
     if not is_strict_int(threshold) or threshold <= 0:
         raise RoboticsError("threshold must be a positive integer")
     if (
@@ -174,7 +199,8 @@ def is_quarantined(
                     "window": list(window),
                     **keys,
                     "dedupeByKey": bool(dedupe_by_key),
-                }
+                },
+                **rule,
             },
             now,
         )
@@ -194,36 +220,60 @@ def build_trust_state_update(
     change: Dict[str, Any],
     epoch: int,
     failure_domain: str,
+    post_quantum: bool = True,
 ) -> Dict[str, Any]:
     """
     An anchor asserts a trust-state change (an anchor add/remove, a revocation
     delta, a freshness-epoch advance). The ``failureDomain`` it declares is
     informational: a verifier takes each anchor's failure domain from its own
     provisioned anchor map (see :func:`accept_trust_state_update`).
+
+    ``post_quantum`` (True by default) signs the update with two proofs, the
+    Ed25519 one and an ML-DSA one, so the signer must hold an ML-DSA key.
+    ``post_quantum=False`` signs with the Ed25519 key alone.
     """
+    how = _core.signing_params(anchor_signer, post_quantum)
     if not (scope and failure_domain):
         raise RoboticsError("scope and failure_domain are required")
-    credential: Dict[str, Any] = {
-        "@context": [VC_CONTEXT_V2, VOUCH_CONTEXT_V1],
-        "type": ["VerifiableCredential", TRUST_STATE_UPDATE_TYPE],
-        "issuer": anchor_signer.get_did(),
-        "credentialSubject": {
-            "id": anchor_signer.get_did(),
-            "scope": scope,
-            "change": change,
-            "epoch": int(epoch),
-            "failureDomain": failure_domain,
+    return _core.call(
+        "build_trust_state_update",
+        {
+            "seed": _core.seed_of(anchor_signer),
+            "params": {
+                "anchorDid": anchor_signer.get_did(),
+                "scope": scope,
+                "change": change,
+                "epoch": int(epoch),
+                "failureDomain": failure_domain,
+                **how,
+            },
         },
-    }
-    return attach_proof(credential, anchor_signer)
+    )
 
 
 def verify_trust_state_update(
-    update: Dict[str, Any], anchor_public_key: Any, *, now: Now = None
+    update: Dict[str, Any],
+    anchor_public_key: Any,
+    *,
+    now: Now = None,
+    mldsa_keys: Optional[Mapping[str, Any]] = None,
+    require_post_quantum: bool = True,
 ) -> "Tuple[bool, Optional[Dict[str, Any]]]":
-    """Verify one trust-state update, bound to its issuer, whose subject ``id`` is that issuer."""
+    """Verify one trust-state update, bound to its issuer, whose subject ``id`` is that issuer.
+
+    The update must carry two proofs, Ed25519 and ML-DSA, by default:
+    ``mldsa_keys`` (``{DID: ML-DSA public key}``) gives the anchor's ML-DSA key.
+    ``require_post_quantum=False`` accepts the Ed25519 proof alone, unless
+    the anchor's ML-DSA key is in ``mldsa_keys``.
+    """
     res = verify_robotics_credential(
-        update, anchor_public_key, TRUST_STATE_UPDATE_TYPE, now=now, window=WINDOW_IF_PRESENT
+        update,
+        anchor_public_key,
+        TRUST_STATE_UPDATE_TYPE,
+        now=now,
+        window=WINDOW_IF_PRESENT,
+        mldsa_keys=mldsa_keys,
+        require_post_quantum=require_post_quantum,
     )
     if not res.ok or res.subject.get("id") != res.issuer:
         return False, None
@@ -238,6 +288,8 @@ def accept_trust_state_update(
     threshold: int,
     accepted: Optional[Set[Tuple[str, int]]] = None,
     now: Now = None,
+    mldsa_keys: Optional[Mapping[str, Any]] = None,
+    require_post_quantum: bool = True,
 ) -> bool:
     """
     Accept a trust-state change only on corroboration by independent anchors.
@@ -256,6 +308,10 @@ def accept_trust_state_update(
             An update for a pair already in it is refused, and on acceptance
             the pair is added.
         now: Moment to check any validity window at.
+        mldsa_keys: The anchors' ML-DSA public keys, ``{DID: key}``.
+        require_post_quantum: True (the default) counts only updates with two
+            proofs, Ed25519 and ML-DSA. False accepts the Ed25519 proof alone,
+            unless the anchor's ML-DSA key is in ``mldsa_keys``.
 
     Every verified update must agree on the same (scope, change, epoch); two
     verified updates that disagree are a conflict and nothing is accepted.
@@ -270,6 +326,7 @@ def accept_trust_state_update(
     Returns:
         True when the change is accepted.
     """
+    _core.post_quantum_rule(mldsa_keys, require_post_quantum)  # refuse bad input first
     if not is_strict_int(threshold) or threshold <= 0:
         raise RoboticsError("threshold must be a positive integer")
     if not is_strict_int(current_epoch):
@@ -294,7 +351,9 @@ def accept_trust_state_update(
     agreed: Optional[Tuple[Any, Any, Any]] = None
     signers: Set[str] = set()
     for update in updates:
-        ok, subject = verify_trust_state_update(update, keys, now=now)
+        ok, subject = verify_trust_state_update(
+            update, keys, now=now, mldsa_keys=mldsa_keys, require_post_quantum=require_post_quantum
+        )
         if not ok or subject is None:
             continue
         triple = (subject.get("scope"), subject.get("change"), subject.get("epoch"))
@@ -330,12 +389,18 @@ def build_key_continuity_predelegation(
     member_dids: List[str],
     threshold: int,
     epoch_window: Tuple[int, int],
+    post_quantum: bool = True,
 ) -> Dict[str, Any]:
     """
     The authority pre-delegates, while in contact, a threshold of members to
     re-issue `mission_credential_id`. Approvals count only when their epoch is
     inside the inclusive `epoch_window` the authority signs here.
+
+    ``post_quantum`` (True by default) signs the pre-delegation with two proofs, the
+    Ed25519 one and an ML-DSA one, so the signer must hold an ML-DSA key.
+    ``post_quantum=False`` signs with the Ed25519 key alone.
     """
+    how = _core.signing_params(authority_signer, post_quantum)
     if threshold <= 0 or threshold > len(set(member_dids)):
         raise RoboticsError("threshold must be in 1..len(member_dids)")
     if (
@@ -345,19 +410,20 @@ def build_key_continuity_predelegation(
         or epoch_window[0] > epoch_window[1]
     ):
         raise RoboticsError("epoch_window must be (first_epoch, last_epoch) integers")
-    credential: Dict[str, Any] = {
-        "@context": [VC_CONTEXT_V2, VOUCH_CONTEXT_V1],
-        "type": ["VerifiableCredential", KEY_CONTINUITY_PREDELEGATION_TYPE],
-        "issuer": authority_signer.get_did(),
-        "credentialSubject": {
-            "id": mission_credential_id,
-            "members": sorted(set(member_dids)),
-            "threshold": int(threshold),
-            "epochWindow": [int(epoch_window[0]), int(epoch_window[1])],
-            "bound": "preserve_or_narrow",
+    return _core.call(
+        "build_key_continuity_predelegation",
+        {
+            "seed": _core.seed_of(authority_signer),
+            "params": {
+                "authorityDid": authority_signer.get_did(),
+                "missionCredentialId": mission_credential_id,
+                "memberDids": list(member_dids),
+                "threshold": int(threshold),
+                "epochWindow": [int(epoch_window[0]), int(epoch_window[1])],
+                **how,
+            },
         },
-    }
-    return attach_proof(credential, authority_signer)
+    )
 
 
 def build_continuity_approval(
@@ -366,20 +432,28 @@ def build_continuity_approval(
     reissuance_id: str,
     supersedes: str,
     epoch: int,
+    post_quantum: bool = True,
 ) -> Dict[str, Any]:
-    """A member signs approval of a re-issuance carrying a continuity link to the retired credential."""
-    credential: Dict[str, Any] = {
-        "@context": [VC_CONTEXT_V2, VOUCH_CONTEXT_V1],
-        "type": ["VerifiableCredential", CONTINUITY_APPROVAL_TYPE],
-        "issuer": member_signer.get_did(),
-        "credentialSubject": {
-            "id": reissuance_id,
-            "member": member_signer.get_did(),
-            "supersedes": supersedes,
-            "epoch": int(epoch),
+    """A member signs approval of a re-issuance carrying a continuity link to the retired credential.
+
+    ``post_quantum`` (True by default) signs the approval with two proofs, the
+    Ed25519 one and an ML-DSA one, so the signer must hold an ML-DSA key.
+    ``post_quantum=False`` signs with the Ed25519 key alone.
+    """
+    how = _core.signing_params(member_signer, post_quantum)
+    return _core.call(
+        "build_continuity_approval",
+        {
+            "seed": _core.seed_of(member_signer),
+            "params": {
+                "memberDid": member_signer.get_did(),
+                "reissuanceId": reissuance_id,
+                "supersedes": supersedes,
+                "epoch": int(epoch),
+                **how,
+            },
         },
-    }
-    return attach_proof(credential, member_signer)
+    )
 
 
 def verify_key_continuity(
@@ -393,6 +467,8 @@ def verify_key_continuity(
     superseded_credential: Dict[str, Any],
     reissued_credential: Dict[str, Any],
     now: Now = None,
+    mldsa_keys: Optional[Mapping[str, Any]] = None,
+    require_post_quantum: bool = True,
 ) -> bool:
     """
     Confirm an offline re-issuance.
@@ -414,15 +490,23 @@ def verify_key_continuity(
        :func:`preserves_or_narrows`. The caller verifies the two credentials'
        own signatures by their type.
 
+    The pre-delegation and each approval must carry two proofs, Ed25519 and ML-DSA, by default:
+    ``mldsa_keys`` (``{DID: ML-DSA public key}``) gives its signer's ML-DSA key.
+    ``require_post_quantum=False`` accepts the Ed25519 proof alone, unless
+    its signer's ML-DSA key is in ``mldsa_keys``.
+
     Returns:
         True when the re-issuance is confirmed.
     """
+    _core.post_quantum_rule(mldsa_keys, require_post_quantum)  # refuse bad input first
     pre = verify_robotics_credential(
         predelegation,
         authority_public_key,
         KEY_CONTINUITY_PREDELEGATION_TYPE,
         now=now,
         window=WINDOW_IF_PRESENT,
+        mldsa_keys=mldsa_keys,
+        require_post_quantum=require_post_quantum,
     )
     if not pre.ok:
         return False
@@ -458,6 +542,8 @@ def verify_key_continuity(
             now=now,
             window=WINDOW_IF_PRESENT,
             trusted_issuers=members,
+            mldsa_keys=mldsa_keys,
+            require_post_quantum=require_post_quantum,
         )
         if not res.ok:
             continue

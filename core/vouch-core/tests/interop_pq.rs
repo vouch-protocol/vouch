@@ -34,7 +34,7 @@ fn hybrid_vector() -> Value {
 fn verifies_noble_mldsa_signature() {
     let v = hybrid_vector();
     let mldsa_pub = STANDARD
-        .decode(v["mldsa44"]["public_key_b64"].as_str().unwrap())
+        .decode(v["mldsa"]["public_key_b64"].as_str().unwrap())
         .unwrap();
 
     let sc = &v["signed_credential"];
@@ -52,7 +52,7 @@ fn verifies_noble_mldsa_signature() {
     let mldsa_sig = &combined[ED25519_SIG_LEN..];
 
     assert!(
-        pq::verify(&mldsa_pub, &digest, mldsa_sig).unwrap(),
+        pq::verify(pq::MlDsaLevel::L44, &mldsa_pub, &digest, mldsa_sig).unwrap(),
         "Rust FIPS-204 must verify the SDK's @noble ML-DSA-44 signature"
     );
 }
@@ -63,17 +63,17 @@ fn imports_shared_keypair_and_signs() {
     // confirming the key import path works on standard FIPS 204 key bytes.
     let v = hybrid_vector();
     let pk = STANDARD
-        .decode(v["mldsa44"]["public_key_b64"].as_str().unwrap())
+        .decode(v["mldsa"]["public_key_b64"].as_str().unwrap())
         .unwrap();
     let sk = STANDARD
-        .decode(v["mldsa44"]["secret_key_b64"].as_str().unwrap())
+        .decode(v["mldsa"]["secret_key_b64"].as_str().unwrap())
         .unwrap();
-    let kp = pq::MlDsa44KeyPair::from_bytes(&sk, &pk).unwrap();
+    let kp = pq::MlDsaKeyPair::from_bytes(&sk, &pk).unwrap();
     assert_eq!(kp.public_key().to_vec(), pk);
     // Signing is hedged with fresh randomness, which only the std build has.
     if cfg!(feature = "std") {
         let sig = kp.sign(b"interop").unwrap();
-        assert!(pq::verify(&kp.public_key(), b"interop", &sig).unwrap());
+        assert!(pq::verify(kp.level(), &kp.public_key(), b"interop", &sig).unwrap());
     }
 }
 
@@ -91,7 +91,7 @@ fn every_verifier_refuses_the_composite_credential() {
         .decode(v["ed25519"]["public_key_b64"].as_str().unwrap())
         .unwrap();
     let ml_pub = STANDARD
-        .decode(v["mldsa44"]["public_key_b64"].as_str().unwrap())
+        .decode(v["mldsa"]["public_key_b64"].as_str().unwrap())
         .unwrap();
     let cred = &v["signed_credential"];
     let now = v["now"].as_str().unwrap();
@@ -108,9 +108,9 @@ fn every_verifier_refuses_the_composite_credential() {
 
     // The verifier's decision, which gives the reason.
     let ed_mk = vouch_core::multikey::encode_ed25519_public(&ed_pub).unwrap();
-    let ml_mk = vouch_core::multikey::encode_mldsa44_public(&ml_pub).unwrap();
+    let ml_mk = vouch_core::multikey::encode_mldsa_public(&ml_pub).unwrap();
     for keys in [
-        serde_json::json!({"publicKey": ed_mk, "mldsa44PublicKey": ml_mk}),
+        serde_json::json!({"publicKey": ed_mk, "mldsaPublicKey": ml_mk}),
         serde_json::json!({"publicKey": ed_mk}),
     ] {
         let mut request = keys;

@@ -172,7 +172,7 @@ Response (`200 OK`):
 }
 ```
 
-With `signing.hybrid` set (or on `/sign/hybrid`), `proof` is an array of two proofs over the same document: one `eddsa-jcs-2022` (`proofValue` in base58btc) and one `mldsa44-jcs-2024` (`proofValue` in base64url-nopad multibase).
+By default, since `signing.hybrid` is on, `proof` is an array of two proofs over the same document: one `eddsa-jcs-2022` (`proofValue` in base58btc) and one `mldsa44-jcs-2024` (`proofValue` in base64url-nopad multibase).
 
 The sidecar signs exactly what was sent. So it refuses, with a 400, a request that holds any of these:
 
@@ -190,7 +190,7 @@ Rules for the request itself:
 - It sends its body with a Content-Length header. A body sent with Transfer-Encoding is refused, and so is a body shorter than its Content-Length.
 - A Content-Length above the 1 MiB limit gets 413 before anything is read.
 
-`credentialStatus` is signed on `/sign/hybrid` too. When the identity has no saved post-quantum key, `/sign/hybrid` answers 409 with the advice to run `vouch init --did <did> --add-post-quantum-key` (then set `signing.hybrid`).
+`credentialStatus` is signed on `/sign/hybrid` too. When the identity has no saved post-quantum key, the sidecar does not start: run `vouch init --did <did> --add-post-quantum-key`, or set `"signing": {"hybrid": false}` to sign with Ed25519 alone.
 
 ### Other endpoints
 
@@ -267,7 +267,7 @@ docker run --rm -p 127.0.0.1:8877:8877 \
   -e VOUCH_SIDECAR_TOKEN -e VOUCH_POLICY=/policy/vouch-policy.json \
   -v "$HOME/.vouch/keys:/home/vouch/.vouch/keys:ro" \
   -v "$PWD:/policy:ro" \
-  ghcr.io/vouch-protocol/sidecar:0.8.0 --host 0.0.0.0
+  ghcr.io/vouch-protocol/sidecar:1.0.0 --host 0.0.0.0
 ```
 
 Inside a container, the sidecar listens on all addresses so the port mapping can reach it. So it needs `VOUCH_SIDECAR_TOKEN`.
@@ -295,7 +295,7 @@ How it behaves:
 
 - It uses the usual AWS credential chain, or Google application default credentials.
 - Without `--did`, it signs as a `did:key` of the key's public half. A `--did` that's the did:key of a different key is refused.
-- A cloud key can't be combined with `signing.hybrid`. A cloud key signs Ed25519 proofs only, so `/sign/hybrid` with a cloud key answers 409. The post-quantum key stays with a saved identity.
+- A cloud key needs `"signing": {"hybrid": false}`. A cloud key signs Ed25519 proofs only, so `/sign/hybrid` with a cloud key answers 409. The post-quantum key stays with a saved identity.
 
 AWS setup:
 
@@ -419,7 +419,7 @@ For an HTTP server:
 - `reader.CallFromRequest(r, call)` puts the peer on a `GuardCall`, replacing any value already there. The guard needs `signer.WithGuardPeerCheck(bindings)`: without it, a call read this way is refused with `this server does not check which workspace a call comes from`.
 - A header, two SPIFFE URI SANs, a CA leaf, a certificate from another domain's CA or a trust domain outside the list gives no peer.
 - Certificates may use ECDSA P-256 or P-384 with SHA-256 or SHA-384, RSA (PKCS #1 v1.5 or PSS) of 2048 to 16384 bits with SHA-256, SHA-384 or SHA-512, or ML-DSA-44, -65 or -87; anything else, such as Ed25519, P-521 or SHA-1, is refused with `svid_untrusted` and a detail that names it. The Vouch Protocol core checks the chain, the same as in every SDK.
-- `signer.WithGuardAuthority(source)` (new in the next release) gives the guard your answer to "does the authority behind this call still stand?", which a tier that checks the authority epoch or asks for a live co-sign needs. An `*signer.AuthorityEpochs` can be that answer as it is.
+- `signer.WithGuardAuthority(source)` (new in sidecar 1.0.0) gives the guard your answer to "does the authority behind this call still stand?", which a tier that checks the authority epoch or asks for a live co-sign needs. An `*signer.AuthorityEpochs` can be that answer as it is.
 
 The shared vectors are `test-vectors/spiffe/binding.json` and `test-vectors/spiffe/svid-chains.json`.
 

@@ -1,7 +1,7 @@
 /**
  * Which key a DID document gives a proof (src/did-resolve.ts), rule for rule
  * with the Python reference (vouch/did_web.py: DIDDocument.assertion_key,
- * _key_material and publishes_mldsa44_assertion_key). A did:web document and
+ * _key_material and publishes_mldsa_assertion_key). A did:web document and
  * a did:webvh state go through the same rules.
  *
  * The sixteen document cases at the top are the cross-language edge cases:
@@ -14,11 +14,11 @@ import {
   assertionKey,
   DidResolutionError,
   ed25519KeyFromDocument,
-  mldsa44KeyFromDocument,
-  publishesMlDsa44Key,
+  mldsaKeyFromDocument,
+  publishesMlDsaKey,
 } from '../src/did-resolve';
-import { b58decode, b58encode, MLDSA44_PUB_PREFIX } from '../src/multikey';
-import { mk, mldsa44Multikey, rawPublic } from './did-webvh-helpers';
+import { decode, MLDSA44_PUB_PREFIX } from '../src/multikey';
+import { mk, mldsaMultikey, rawPublic } from './did-webvh-helpers';
 
 type Obj = Record<string, unknown>;
 
@@ -55,7 +55,7 @@ function edJwk(alg?: string) {
 }
 
 function pqMethod(extra: Obj = {}): Obj {
-  return { id: PQ, type: 'Multikey', controller: DID, publicKeyMultibase: mldsa44Multikey(), ...extra };
+  return { id: PQ, type: 'Multikey', controller: DID, publicKeyMultibase: mldsaMultikey(), ...extra };
 }
 
 /** Ed25519 for KEY1: true when the key is given, else the refusal's text. */
@@ -88,7 +88,7 @@ const CASES: Array<[string, (d: Obj) => void, boolean, boolean]> = [
   [
     'mldsa-as-jwk-classical-cred',
     (d) => {
-      const pub = b58decode(mldsa44Multikey().slice(1)).subarray(2);
+      const pub = decode(mldsaMultikey()).rawKey;
       methods(d).push({ id: PQ, type: 'JsonWebKey', controller: DID, publicKeyJwk: { kty: 'AKP', alg: 'ML-DSA-44', pub: b64url(pub) } });
       (d.assertionMethod as string[]).push(PQ);
     },
@@ -98,8 +98,8 @@ const CASES: Array<[string, (d: Obj) => void, boolean, boolean]> = [
   [
     'mldsa-prefix-short-key-classical-cred',
     (d) => {
-      const pub = b58decode(mldsa44Multikey().slice(1)).subarray(2, 102);
-      const short = 'z' + b58encode(Uint8Array.from([...MLDSA44_PUB_PREFIX, ...pub]));
+      const pub = decode(mldsaMultikey()).rawKey.subarray(0, 100);
+      const short = 'u' + Buffer.from(Uint8Array.from([...MLDSA44_PUB_PREFIX, ...pub])).toString('base64url');
       methods(d).push(pqMethod({ publicKeyMultibase: short }));
       (d.assertionMethod as string[]).push(PQ);
     },
@@ -149,7 +149,7 @@ describe('the sixteen document edge cases', () => {
       const d = doc();
       edit(d);
       expect(edOutcome(d) === true).toBe(keyGiven);
-      expect(publishesMlDsa44Key(d, DID)).toBe(pqRequired);
+      expect(publishesMlDsaKey(d, DID)).toBe(pqRequired);
     });
   }
 });
@@ -158,7 +158,7 @@ describe('the assertion key rules, in order', () => {
   it('needs the document to be the DID own', () => {
     const d = { ...doc(), id: 'did:web:other.example.com' };
     expect(edOutcome(d)).toBe("the DID document's id is not the DID");
-    expect(publishesMlDsa44Key({ ...doc(), id: 7 }, DID)).toBe(false);
+    expect(publishesMlDsaKey({ ...doc(), id: 7 }, DID)).toBe(false);
   });
 
   it('needs the method to be the DID plus a fragment', () => {
@@ -210,19 +210,19 @@ describe('the assertion key rules, in order', () => {
     expect(edOutcome(listed)).toBe('a None verificationMethod cannot carry this key');
   });
 
-  it('reads an ML-DSA-44 key only from a Multikey method', () => {
+  it('reads an ML-DSA key only from a Multikey method', () => {
     const d = doc();
     methods(d).push(pqMethod());
     (d.assertionMethod as string[]).push(PQ);
-    expect(mldsa44KeyFromDocument(d, DID, PQ).length).toBe(1312);
-    expect(publishesMlDsa44Key(d, DID)).toBe(true);
-    // The Ed25519 key is not an ML-DSA-44 key, and the other way round.
-    expect(() => mldsa44KeyFromDocument(d, DID, KEY1)).toThrow('holds an Ed25519 key, not ML-DSA-44');
+    expect(mldsaKeyFromDocument(d, DID, PQ).length).toBe(1312);
+    expect(publishesMlDsaKey(d, DID)).toBe(true);
+    // The Ed25519 key is not an ML-DSA key, and the other way round.
+    expect(() => mldsaKeyFromDocument(d, DID, KEY1)).toThrow('holds an Ed25519 key, not ML-DSA');
     expect(() => ed25519KeyFromDocument(d, DID, PQ)).toThrow('holds an ML-DSA-44 key, not Ed25519');
     const legacy = doc();
     methods(legacy).push(pqMethod({ type: 'Ed25519VerificationKey2020' }));
     (legacy.assertionMethod as string[]).push(PQ);
-    expect(() => mldsa44KeyFromDocument(legacy, DID, PQ)).toThrow(
+    expect(() => mldsaKeyFromDocument(legacy, DID, PQ)).toThrow(
       "a 'Ed25519VerificationKey2020' verificationMethod cannot carry this key"
     );
   });

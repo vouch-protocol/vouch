@@ -3304,7 +3304,7 @@
       "next": "done",
       "outcome": {
        "valid": false,
-       "reason": "no ML-DSA-44 key to check the post-quantum proof with",
+       "reason": "no ML-DSA key to check the post-quantum proof with",
        "code": null,
        "issuer": null,
        "passport": null,
@@ -3408,7 +3408,7 @@
       "next": "done",
       "outcome": {
        "valid": false,
-       "reason": "no ML-DSA-44 key to check the post-quantum proof with",
+       "reason": "no ML-DSA key to check the post-quantum proof with",
        "code": null,
        "issuer": null,
        "passport": null,
@@ -3457,50 +3457,16 @@
       }
      },
      "reply": {
-      "next": "mark",
-      "replay": {
-       "key": "b1afb5af546afff7a4684d26f9d15e6ceb82350f75a6886007653f5c6403f2f4",
-       "expiresAt": 1777637160.0
-      },
-      "seen": {},
-      "ifFirst": {
-       "valid": true,
-       "reason": null,
-       "code": null,
-       "issuer": "did:web:agent.example",
-       "passport": {
-        "sub": "did:web:agent.example",
-        "issuer": "did:web:agent.example",
-        "validFrom": "2026-05-01T11:59:00Z",
-        "validUntil": "2026-05-01T12:04:00Z",
-        "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000001",
-        "intent": {
-         "action": "read",
-         "target": "did:web:files.example",
-         "resource": "https://files.example/q3"
-        },
-        "reputationScore": null,
-        "delegationChain": [],
-        "parentGrantDigest": null
-       },
-       "keep": []
-      },
-      "ifUsed": {
+      "next": "done",
+      "outcome": {
        "valid": false,
-       "reason": "this credential was already used",
+       "reason": "a post-quantum proof is required",
        "code": null,
        "issuer": null,
        "passport": null,
        "keep": []
       },
-      "ifFailed": {
-       "valid": false,
-       "reason": "the replay store could not answer",
-       "code": null,
-       "issuer": null,
-       "passport": null,
-       "keep": []
-      }
+      "seen": {}
      }
     }
    ]
@@ -3632,7 +3598,7 @@
       "next": "done",
       "outcome": {
        "valid": false,
-       "reason": "no SLH-DSA key to check the post-quantum proof with",
+       "reason": "the credential's proofs do not include a required cryptosuite",
        "code": null,
        "issuer": null,
        "passport": null,
@@ -3733,50 +3699,16 @@
       }
      },
      "reply": {
-      "next": "mark",
-      "replay": {
-       "key": "b1afb5af546afff7a4684d26f9d15e6ceb82350f75a6886007653f5c6403f2f4",
-       "expiresAt": 1777637160.0
-      },
-      "seen": {},
-      "ifFirst": {
-       "valid": true,
-       "reason": null,
-       "code": null,
-       "issuer": "did:web:agent.example",
-       "passport": {
-        "sub": "did:web:agent.example",
-        "issuer": "did:web:agent.example",
-        "validFrom": "2026-05-01T11:59:00Z",
-        "validUntil": "2026-05-01T12:04:00Z",
-        "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000001",
-        "intent": {
-         "action": "read",
-         "target": "did:web:files.example",
-         "resource": "https://files.example/q3"
-        },
-        "reputationScore": null,
-        "delegationChain": [],
-        "parentGrantDigest": null
-       },
-       "keep": []
-      },
-      "ifUsed": {
+      "next": "done",
+      "outcome": {
        "valid": false,
-       "reason": "this credential was already used",
+       "reason": "a post-quantum proof is required",
        "code": null,
        "issuer": null,
        "passport": null,
        "keep": []
       },
-      "ifFailed": {
-       "valid": false,
-       "reason": "the replay store could not answer",
-       "code": null,
-       "issuer": null,
-       "passport": null,
-       "keep": []
-      }
+      "seen": {}
      }
     }
    ]
@@ -3822,7 +3754,7 @@
       "next": "done",
       "outcome": {
        "valid": false,
-       "reason": "no ML-DSA-44 key to check the post-quantum proof with",
+       "reason": "the credential's proofs do not include a required cryptosuite",
        "code": null,
        "issuer": null,
        "passport": null,
@@ -3960,7 +3892,7 @@
       "next": "done",
       "outcome": {
        "valid": false,
-       "reason": "no ML-DSA-44 key to check the post-quantum proof with",
+       "reason": "no ML-DSA key to check the post-quantum proof with",
        "code": null,
        "issuer": null,
        "passport": null,
@@ -4009,50 +3941,16 @@
       }
      },
      "reply": {
-      "next": "mark",
-      "replay": {
-       "key": "b1afb5af546afff7a4684d26f9d15e6ceb82350f75a6886007653f5c6403f2f4",
-       "expiresAt": 1777637160.0
-      },
-      "seen": {},
-      "ifFirst": {
-       "valid": true,
-       "reason": null,
-       "code": null,
-       "issuer": "did:web:agent.example",
-       "passport": {
-        "sub": "did:web:agent.example",
-        "issuer": "did:web:agent.example",
-        "validFrom": "2026-05-01T11:59:00Z",
-        "validUntil": "2026-05-01T12:04:00Z",
-        "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000001",
-        "intent": {
-         "action": "read",
-         "target": "did:web:files.example",
-         "resource": "https://files.example/q3"
-        },
-        "reputationScore": null,
-        "delegationChain": [],
-        "parentGrantDigest": null
-       },
-       "keep": []
-      },
-      "ifUsed": {
+      "next": "done",
+      "outcome": {
        "valid": false,
-       "reason": "this credential was already used",
+       "reason": "a post-quantum proof is required",
        "code": null,
        "issuer": null,
        "passport": null,
        "keep": []
       },
-      "ifFailed": {
-       "valid": false,
-       "reason": "the replay store could not answer",
-       "code": null,
-       "issuer": null,
-       "passport": null,
-       "keep": []
-      }
+      "seen": {}
      }
     }
    ]
@@ -4095,50 +3993,16 @@
       }
      },
      "reply": {
-      "next": "mark",
-      "replay": {
-       "key": "b1afb5af546afff7a4684d26f9d15e6ceb82350f75a6886007653f5c6403f2f4",
-       "expiresAt": 1777637160.0
-      },
-      "seen": {},
-      "ifFirst": {
-       "valid": true,
-       "reason": null,
-       "code": null,
-       "issuer": "did:web:agent.example",
-       "passport": {
-        "sub": "did:web:agent.example",
-        "issuer": "did:web:agent.example",
-        "validFrom": "2026-05-01T11:59:00Z",
-        "validUntil": "2026-05-01T12:04:00Z",
-        "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000001",
-        "intent": {
-         "action": "read",
-         "target": "did:web:files.example",
-         "resource": "https://files.example/q3"
-        },
-        "reputationScore": null,
-        "delegationChain": [],
-        "parentGrantDigest": null
-       },
-       "keep": []
-      },
-      "ifUsed": {
+      "next": "done",
+      "outcome": {
        "valid": false,
-       "reason": "this credential was already used",
+       "reason": "the credential's proofs do not include a required cryptosuite",
        "code": null,
        "issuer": null,
        "passport": null,
        "keep": []
       },
-      "ifFailed": {
-       "valid": false,
-       "reason": "the replay store could not answer",
-       "code": null,
-       "issuer": null,
-       "passport": null,
-       "keep": []
-      }
+      "seen": {}
      }
     }
    ]
@@ -4181,50 +4045,16 @@
       }
      },
      "reply": {
-      "next": "mark",
-      "replay": {
-       "key": "b1afb5af546afff7a4684d26f9d15e6ceb82350f75a6886007653f5c6403f2f4",
-       "expiresAt": 1777637160.0
-      },
-      "seen": {},
-      "ifFirst": {
-       "valid": true,
-       "reason": null,
-       "code": null,
-       "issuer": "did:web:agent.example",
-       "passport": {
-        "sub": "did:web:agent.example",
-        "issuer": "did:web:agent.example",
-        "validFrom": "2026-05-01T11:59:00Z",
-        "validUntil": "2026-05-01T12:04:00Z",
-        "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000001",
-        "intent": {
-         "action": "read",
-         "target": "did:web:files.example",
-         "resource": "https://files.example/q3"
-        },
-        "reputationScore": null,
-        "delegationChain": [],
-        "parentGrantDigest": null
-       },
-       "keep": []
-      },
-      "ifUsed": {
+      "next": "done",
+      "outcome": {
        "valid": false,
-       "reason": "this credential was already used",
+       "reason": "the credential's proofs do not include a required cryptosuite",
        "code": null,
        "issuer": null,
        "passport": null,
        "keep": []
       },
-      "ifFailed": {
-       "valid": false,
-       "reason": "the replay store could not answer",
-       "code": null,
-       "issuer": null,
-       "passport": null,
-       "keep": []
-      }
+      "seen": {}
      }
     }
    ]
@@ -4442,7 +4272,7 @@
       "next": "done",
       "outcome": {
        "valid": false,
-       "reason": "no ML-DSA-44 key to check the post-quantum proof with",
+       "reason": "no ML-DSA key to check the post-quantum proof with",
        "code": null,
        "issuer": null,
        "passport": null,
@@ -4546,7 +4376,7 @@
       "next": "done",
       "outcome": {
        "valid": false,
-       "reason": "no ML-DSA-44 key to check the post-quantum proof with",
+       "reason": "no ML-DSA key to check the post-quantum proof with",
        "code": null,
        "issuer": null,
        "passport": null,
@@ -5030,7 +4860,7 @@
       "next": "done",
       "outcome": {
        "valid": false,
-       "reason": "no ML-DSA-44 key to check the post-quantum proof with",
+       "reason": "no ML-DSA key to check the post-quantum proof with",
        "code": null,
        "issuer": null,
        "passport": null,
@@ -5324,7 +5154,7 @@
       "next": "done",
       "outcome": {
        "valid": false,
-       "reason": "the signature does not verify",
+       "reason": "the credential's proofs do not include a required cryptosuite",
        "code": null,
        "issuer": null,
        "passport": null,
@@ -5425,50 +5255,16 @@
       }
      },
      "reply": {
-      "next": "mark",
-      "replay": {
-       "key": "b1afb5af546afff7a4684d26f9d15e6ceb82350f75a6886007653f5c6403f2f4",
-       "expiresAt": 1777637160.0
-      },
-      "seen": {},
-      "ifFirst": {
-       "valid": true,
-       "reason": null,
-       "code": null,
-       "issuer": "did:web:agent.example",
-       "passport": {
-        "sub": "did:web:agent.example",
-        "issuer": "did:web:agent.example",
-        "validFrom": "2026-05-01T11:59:00Z",
-        "validUntil": "2026-05-01T12:04:00Z",
-        "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000001",
-        "intent": {
-         "action": "read",
-         "target": "did:web:files.example",
-         "resource": "https://files.example/q3"
-        },
-        "reputationScore": null,
-        "delegationChain": [],
-        "parentGrantDigest": null
-       },
-       "keep": []
-      },
-      "ifUsed": {
+      "next": "done",
+      "outcome": {
        "valid": false,
-       "reason": "this credential was already used",
+       "reason": "the credential's proofs do not include a required cryptosuite",
        "code": null,
        "issuer": null,
        "passport": null,
        "keep": []
       },
-      "ifFailed": {
-       "valid": false,
-       "reason": "the replay store could not answer",
-       "code": null,
-       "issuer": null,
-       "passport": null,
-       "keep": []
-      }
+      "seen": {}
      }
     }
    ]
@@ -5527,7 +5323,7 @@
           "id": "did:web:agent.example#key-2",
           "type": "Multikey",
           "controller": "did:web:agent.example",
-          "publicKeyMultibase": "z4sdjHqGpZdRNEwJ2yvjbDJT3LNk6B5pnkYJRqhAVB8hu2sUavi55buAkVSwotkBNkQhJBXTsSy8vuGYoxC4bWBZYFjfXz36iwgWQVJL42upz6x4rekXhMnc6ikkz3dkM1YeGnBZiU4Z5Cpe3hCSQCqm9KVuTzjLEbGccoLYCZje873Ym7SzniqzYGLL7edPWqRGQmEe6TZw9hveZ71xWyfYUXhauNhpprNC5WvRfm1oYbFKXiLiGwRFk4Y5xZAxdJfy3MY9NCFZEqmqwG3tr87WHp6N69d3EbveeVcwVVSfa3kiSPXenxUfgi1UFQFtgpLSR6F8eR1seYGhM4irTBCUPyuL7dq5pNq2zJ2F5XMMxyJ5es6b1bn1E1DuTGNseBzysf2TrYEjh1zZrS1iWtpTBtQ3FkiPKD5K8w8cSeeCSBLUa9C31TKBKJgLFc6dWeHKWxH5SCAB785zJ8LVpiaNEvyKbDuuCHMkz2T1kU2pyhwmMxgpyoDLtAcyv2LWrFKcGXqa3eKjMHnT1vBLPmxiWN4FcESs1WJ8oRqaVWKrEUgYMLyFJdcVvE9SN7J2zvewXJgxL5dcRSpFFmzeVraNkqR1U4K9BFrBTLwesbQ18zez52MF1N25HDq6Wm7KeDkSmzBh2F8CgJiBjhmmfnc9M4yZP3DcroJ2uWV4DCWqMoHPcfw3Hzys96gJ5ViCyf9TKU4zcG1do1ZtiEGGXnAMMjqAXpw94JhSAS2hvBYxMzf5MXWMu1G9wjcE9jA8bQg3yFWKLkFKrMQXMqKsfsi9oEfxSrLAFtL7kD4T5N5g9CqM86dFMwVbXezBEEKLrJ95dPfm75Kt39bivYMWGUsowsF1KTgRaWFKdAFCGXbd89B1QuZm3k4NtGjHhCa2LqfJsx5SBKUx8oEuuaM1hhp6QMHttvBQKB1qLw1TmNZWKcKTGGnPnqoictn82o37uaf3BdTifGdm3kzrtRiniHLB3wqzdogqzRfMoU86qJk757hLAkJrqRUAXKvCJaeTM43pvBFT3k9cAmEtNUbhF9RuBrgy6KQXyyJXdPSWs4qShfdPZNVFSKF2R6sfzuWungE1VgJMcFYF5YTCtSpDrb2yHPoV632SHvMVR4p9BnjXpDVX9ZxKbGJB2xNvqC1mrH2qZTmwvRqdwQSG5GcnToDHhi1dLLCMv3qMSU5Ud1DURiDn5TzFJGmKMzCvuXTWgMFhXw2WfCfvcPNJSbCg7YV1yLm9FUKYEFJArVNMjBWqFasNnHNpShZNcN9R8XsYoihdNhAa1JfWFke3EyHcvfo34EJdAJKj71WbKvV6PLw4aPY8zop3Ab7cyNYCgc89YD7Hn5LPjPemXQVP1Yhb5CHiNLJ15fhAfx6VyMHr6NR2kBrHqkZrZxbL7P4LcJztYhBCqYxvPYubUrs8Z8cuFKWDDk82rDbexBvkDNaqVEpzmXJPHsqnBCUY5bheoJAVGuoA4M417vbgNMsEJAh8Hk2KoWTUjccGPrgeDDwmPu7CiWZ8y6rnzzP77jJTBdjh5Zvp3BSGkE6d36U9UEwMpwDD6gUhwGVghjE7UmgiryMhTrMUSfcixpfGGHvdga3PSVEvJfNYb77XQx6qTYzygCHHkZG7ot8qjDETsvLFAREPyjDPDvYd1FRykakiHoNHXUZKm3K1Pj69Vg2rafebNQbi3v1kNYkvHW53rQ2NmxRkhL667xFYuusJZgpioN8oXPHZ5M4F7yXFCTkjUsnCAYz2zrkSQ3zComYi4yw3S7W499F5DYYy88DqAS9bbRhHDec1"
+          "publicKeyMultibase": "ukCRcR9PCuZ4s63_7xziTcWhu0VyquYn3kkKH1BiJt5lUCbDzBfjL7QdKL7Db6Y3doEWmkh2xJZ3nAG2U_sLFC6t0iOvfLLuMTjdh-jvqgDhT1jVESBYOVA3tjtNdVby3fWNtnNmV0EE8k70LyKhge4ynAP468Dl6blUUluJ5MU1suVf-taqm4lcWITsmxHtcZtCawJQv63_WTp1rPkP8F8r99lBjEvfTi-wMDt2Q8X0115-RaJFel7r-QfSP34PPwVzUBGaRlztxsAcbyUfJuxqDEF0k_q0QU_9yzaaUGQ5_h6S5G25FuxvhCinjagtp9XM1TyAA92Ja13SFBsI8lpKjrr9bLSqHrQg12IHxWZtA8zbcM-dsOemh9v1MbeG8M_5Lj5iwME2D5Wzc4ndvtVpf0ZhZJ98f-yLaEUS2bBwTckyZjqGSLeqvzT9Ejvvk675dfOCjotaGK39U9Wh0Nr27WPSG1_kJRndi4awwnNWTt6UuYwTnlJl5Hf2p6bkYEMM8jWxRkCSU026TXqu5SeATppWEgajYH6o0SLIMYkSkDWOf9fOO8fxETEeBGZHKIiSKclxxlgWdKdJ3slVPz6gCM6JYC17z8ErMhLpe3IHEatvTT5fb-GZ0dzbVy4aii1ojNyUtEVjWz-Y5TeE7q2LbxBz2aM8zXs0FRHQhue0ZO8uiW7nLNP8G3iHH86lSkuY9SlgVSwAKQoVlqfsuekYGiANedsrgc2kVXzA2tCYPNe6T1XoqP44Tsl_YmBda_S8rPqzJQaXtlTsWMVuOwBRCwB0txJC2HVgzWDJP0w-qMPyxaih7EHBbtWyQgi3H6sTC11x2MiHJGP2157uDzlTel3OuEGT63fDuokDGHK0woPq1XVOtaBXYo0ugKe8jl3YDeeps9ZMH537y0uQk9E0vfdty1ok_41oTZIw2HIWOZk1_kHA1IjKjGcP7imjSDtxAoxvfp6kDuBSvfa6LhQQFhcOs2aWv3-P1tAC57XBEKz5JqXBpKm_s_gD_rhXKJeSp0PM9DIbRXwN3W916CArPYSsldB71erNBFwK06Ny63WuKklLwFJoo0Y2ciiZ8hLKFAtlXJAhwPhTZ2zcxC7DC8wUUYkkLJwjb7HuLK3ReV9rlFre5oE-9L9ICCURSUsRVb342Z7XOA9KygXYTKieQj5aywBfYqYYc3JyEVDxNyo8qxQam5x0vjtB06SUaovG2p9xpK-TscYHHktRseuhVTBuxzYRutzilQGTXhXmMm-aiLg8K19LCAoSCGRQ_8_QFc1H2FXU8TtCYZdWBWvDnKzYTwotJV0fWs0xHz01l76dLour0EVa9Vcr9ZfnS43EyxLL2FrZhAUTSs49Q3O-D6DBm2ew5Y8Rrje5Gs8rvp-TLCmpRlKKn0LFpeWBjNdjYRXU5c31ljxffSqRSsLtnm5w4ZsQtgtQ-zEFvk_23Z8S1b5cd3fRbcaytzNojzJA0gE1DHt1ipZdFmDMCT31a9WncIE2ZT1NSwJOudjuziMS8_oH1E_7IpCWqYu5zT3dYysRtrh4qKLqGvovvML5I_EXkRJOjfGmLEnGViF5Lt2yv4jgS6xAyf7UwMHVUINYRTgdj8FNJ6ETLZ63AbIP8lDsdgxM3hHgJN0NFQ4zhbjOynm-UvMCab-bTxbMado1Pusfom0D6mJMknDtyUVeWu2OL--vN8xmh0jZFj9NTmQzt2SeLGJRPNx-W7ViJjMOnuZ9b0cyiDTj3mx564zRg"
          }
         ],
         "assertionMethod": [
@@ -5569,7 +5365,7 @@
     {
      "answers": {
       "documents": {
-       "did:web:agent.example": "{\"@context\": [\"https://www.w3.org/ns/did/v1\", \"https://w3id.org/security/multikey/v1\"], \"id\": \"did:web:agent.example\", \"verificationMethod\": [{\"id\": \"did:web:agent.example#key-1\", \"type\": \"Multikey\", \"controller\": \"did:web:agent.example\", \"publicKeyMultibase\": \"z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP\"}, {\"id\": \"did:web:agent.example#key-2\", \"type\": \"Multikey\", \"controller\": \"did:web:agent.example\", \"publicKeyMultibase\": \"z4sdjHqGpZdRNEwJ2yvjbDJT3LNk6B5pnkYJRqhAVB8hu2sUavi55buAkVSwotkBNkQhJBXTsSy8vuGYoxC4bWBZYFjfXz36iwgWQVJL42upz6x4rekXhMnc6ikkz3dkM1YeGnBZiU4Z5Cpe3hCSQCqm9KVuTzjLEbGccoLYCZje873Ym7SzniqzYGLL7edPWqRGQmEe6TZw9hveZ71xWyfYUXhauNhpprNC5WvRfm1oYbFKXiLiGwRFk4Y5xZAxdJfy3MY9NCFZEqmqwG3tr87WHp6N69d3EbveeVcwVVSfa3kiSPXenxUfgi1UFQFtgpLSR6F8eR1seYGhM4irTBCUPyuL7dq5pNq2zJ2F5XMMxyJ5es6b1bn1E1DuTGNseBzysf2TrYEjh1zZrS1iWtpTBtQ3FkiPKD5K8w8cSeeCSBLUa9C31TKBKJgLFc6dWeHKWxH5SCAB785zJ8LVpiaNEvyKbDuuCHMkz2T1kU2pyhwmMxgpyoDLtAcyv2LWrFKcGXqa3eKjMHnT1vBLPmxiWN4FcESs1WJ8oRqaVWKrEUgYMLyFJdcVvE9SN7J2zvewXJgxL5dcRSpFFmzeVraNkqR1U4K9BFrBTLwesbQ18zez52MF1N25HDq6Wm7KeDkSmzBh2F8CgJiBjhmmfnc9M4yZP3DcroJ2uWV4DCWqMoHPcfw3Hzys96gJ5ViCyf9TKU4zcG1do1ZtiEGGXnAMMjqAXpw94JhSAS2hvBYxMzf5MXWMu1G9wjcE9jA8bQg3yFWKLkFKrMQXMqKsfsi9oEfxSrLAFtL7kD4T5N5g9CqM86dFMwVbXezBEEKLrJ95dPfm75Kt39bivYMWGUsowsF1KTgRaWFKdAFCGXbd89B1QuZm3k4NtGjHhCa2LqfJsx5SBKUx8oEuuaM1hhp6QMHttvBQKB1qLw1TmNZWKcKTGGnPnqoictn82o37uaf3BdTifGdm3kzrtRiniHLB3wqzdogqzRfMoU86qJk757hLAkJrqRUAXKvCJaeTM43pvBFT3k9cAmEtNUbhF9RuBrgy6KQXyyJXdPSWs4qShfdPZNVFSKF2R6sfzuWungE1VgJMcFYF5YTCtSpDrb2yHPoV632SHvMVR4p9BnjXpDVX9ZxKbGJB2xNvqC1mrH2qZTmwvRqdwQSG5GcnToDHhi1dLLCMv3qMSU5Ud1DURiDn5TzFJGmKMzCvuXTWgMFhXw2WfCfvcPNJSbCg7YV1yLm9FUKYEFJArVNMjBWqFasNnHNpShZNcN9R8XsYoihdNhAa1JfWFke3EyHcvfo34EJdAJKj71WbKvV6PLw4aPY8zop3Ab7cyNYCgc89YD7Hn5LPjPemXQVP1Yhb5CHiNLJ15fhAfx6VyMHr6NR2kBrHqkZrZxbL7P4LcJztYhBCqYxvPYubUrs8Z8cuFKWDDk82rDbexBvkDNaqVEpzmXJPHsqnBCUY5bheoJAVGuoA4M417vbgNMsEJAh8Hk2KoWTUjccGPrgeDDwmPu7CiWZ8y6rnzzP77jJTBdjh5Zvp3BSGkE6d36U9UEwMpwDD6gUhwGVghjE7UmgiryMhTrMUSfcixpfGGHvdga3PSVEvJfNYb77XQx6qTYzygCHHkZG7ot8qjDETsvLFAREPyjDPDvYd1FRykakiHoNHXUZKm3K1Pj69Vg2rafebNQbi3v1kNYkvHW53rQ2NmxRkhL667xFYuusJZgpioN8oXPHZ5M4F7yXFCTkjUsnCAYz2zrkSQ3zComYi4yw3S7W499F5DYYy88DqAS9bbRhHDec1\"}], \"assertionMethod\": [\"did:web:agent.example#key-1\", \"did:web:agent.example#key-2\"], \"x\": 1, \"x\": 2}"
+       "did:web:agent.example": "{\"@context\": [\"https://www.w3.org/ns/did/v1\", \"https://w3id.org/security/multikey/v1\"], \"id\": \"did:web:agent.example\", \"verificationMethod\": [{\"id\": \"did:web:agent.example#key-1\", \"type\": \"Multikey\", \"controller\": \"did:web:agent.example\", \"publicKeyMultibase\": \"z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP\"}, {\"id\": \"did:web:agent.example#key-2\", \"type\": \"Multikey\", \"controller\": \"did:web:agent.example\", \"publicKeyMultibase\": \"ukCRcR9PCuZ4s63_7xziTcWhu0VyquYn3kkKH1BiJt5lUCbDzBfjL7QdKL7Db6Y3doEWmkh2xJZ3nAG2U_sLFC6t0iOvfLLuMTjdh-jvqgDhT1jVESBYOVA3tjtNdVby3fWNtnNmV0EE8k70LyKhge4ynAP468Dl6blUUluJ5MU1suVf-taqm4lcWITsmxHtcZtCawJQv63_WTp1rPkP8F8r99lBjEvfTi-wMDt2Q8X0115-RaJFel7r-QfSP34PPwVzUBGaRlztxsAcbyUfJuxqDEF0k_q0QU_9yzaaUGQ5_h6S5G25FuxvhCinjagtp9XM1TyAA92Ja13SFBsI8lpKjrr9bLSqHrQg12IHxWZtA8zbcM-dsOemh9v1MbeG8M_5Lj5iwME2D5Wzc4ndvtVpf0ZhZJ98f-yLaEUS2bBwTckyZjqGSLeqvzT9Ejvvk675dfOCjotaGK39U9Wh0Nr27WPSG1_kJRndi4awwnNWTt6UuYwTnlJl5Hf2p6bkYEMM8jWxRkCSU026TXqu5SeATppWEgajYH6o0SLIMYkSkDWOf9fOO8fxETEeBGZHKIiSKclxxlgWdKdJ3slVPz6gCM6JYC17z8ErMhLpe3IHEatvTT5fb-GZ0dzbVy4aii1ojNyUtEVjWz-Y5TeE7q2LbxBz2aM8zXs0FRHQhue0ZO8uiW7nLNP8G3iHH86lSkuY9SlgVSwAKQoVlqfsuekYGiANedsrgc2kVXzA2tCYPNe6T1XoqP44Tsl_YmBda_S8rPqzJQaXtlTsWMVuOwBRCwB0txJC2HVgzWDJP0w-qMPyxaih7EHBbtWyQgi3H6sTC11x2MiHJGP2157uDzlTel3OuEGT63fDuokDGHK0woPq1XVOtaBXYo0ugKe8jl3YDeeps9ZMH537y0uQk9E0vfdty1ok_41oTZIw2HIWOZk1_kHA1IjKjGcP7imjSDtxAoxvfp6kDuBSvfa6LhQQFhcOs2aWv3-P1tAC57XBEKz5JqXBpKm_s_gD_rhXKJeSp0PM9DIbRXwN3W916CArPYSsldB71erNBFwK06Ny63WuKklLwFJoo0Y2ciiZ8hLKFAtlXJAhwPhTZ2zcxC7DC8wUUYkkLJwjb7HuLK3ReV9rlFre5oE-9L9ICCURSUsRVb342Z7XOA9KygXYTKieQj5aywBfYqYYc3JyEVDxNyo8qxQam5x0vjtB06SUaovG2p9xpK-TscYHHktRseuhVTBuxzYRutzilQGTXhXmMm-aiLg8K19LCAoSCGRQ_8_QFc1H2FXU8TtCYZdWBWvDnKzYTwotJV0fWs0xHz01l76dLour0EVa9Vcr9ZfnS43EyxLL2FrZhAUTSs49Q3O-D6DBm2ew5Y8Rrje5Gs8rvp-TLCmpRlKKn0LFpeWBjNdjYRXU5c31ljxffSqRSsLtnm5w4ZsQtgtQ-zEFvk_23Z8S1b5cd3fRbcaytzNojzJA0gE1DHt1ipZdFmDMCT31a9WncIE2ZT1NSwJOudjuziMS8_oH1E_7IpCWqYu5zT3dYysRtrh4qKLqGvovvML5I_EXkRJOjfGmLEnGViF5Lt2yv4jgS6xAyf7UwMHVUINYRTgdj8FNJ6ETLZ63AbIP8lDsdgxM3hHgJN0NFQ4zhbjOynm-UvMCab-bTxbMado1Pusfom0D6mJMknDtyUVeWu2OL--vN8xmh0jZFj9NTmQzt2SeLGJRPNx-W7ViJjMOnuZ9b0cyiDTj3mx564zRg\"}], \"assertionMethod\": [\"did:web:agent.example#key-1\", \"did:web:agent.example#key-2\"], \"x\": 1, \"x\": 2}"
       }
      },
      "reply": {
@@ -5604,7 +5400,7 @@
     {
      "answers": {
       "documents": {
-       "did:web:agent.example": "{\"@context\": [\"https://www.w3.org/ns/did/v1\", \"https://w3id.org/security/multikey/v1\"], \"id\": \"did:web:agent.example\", \"verificationMethod\": [{\"id\": \"did:web:agent.example#key-1\", \"type\": \"Multikey\", \"controller\": \"did:web:agent.example\", \"publicKeyMultibase\": \"z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP\"}, {\"id\": \"did:web:agent.example#key-2\", \"type\": \"Multikey\", \"controller\": \"did:web:agent.example\", \"publicKeyMultibase\": \"z4sdjHqGpZdRNEwJ2yvjbDJT3LNk6B5pnkYJRqhAVB8hu2sUavi55buAkVSwotkBNkQhJBXTsSy8vuGYoxC4bWBZYFjfXz36iwgWQVJL42upz6x4rekXhMnc6ikkz3dkM1YeGnBZiU4Z5Cpe3hCSQCqm9KVuTzjLEbGccoLYCZje873Ym7SzniqzYGLL7edPWqRGQmEe6TZw9hveZ71xWyfYUXhauNhpprNC5WvRfm1oYbFKXiLiGwRFk4Y5xZAxdJfy3MY9NCFZEqmqwG3tr87WHp6N69d3EbveeVcwVVSfa3kiSPXenxUfgi1UFQFtgpLSR6F8eR1seYGhM4irTBCUPyuL7dq5pNq2zJ2F5XMMxyJ5es6b1bn1E1DuTGNseBzysf2TrYEjh1zZrS1iWtpTBtQ3FkiPKD5K8w8cSeeCSBLUa9C31TKBKJgLFc6dWeHKWxH5SCAB785zJ8LVpiaNEvyKbDuuCHMkz2T1kU2pyhwmMxgpyoDLtAcyv2LWrFKcGXqa3eKjMHnT1vBLPmxiWN4FcESs1WJ8oRqaVWKrEUgYMLyFJdcVvE9SN7J2zvewXJgxL5dcRSpFFmzeVraNkqR1U4K9BFrBTLwesbQ18zez52MF1N25HDq6Wm7KeDkSmzBh2F8CgJiBjhmmfnc9M4yZP3DcroJ2uWV4DCWqMoHPcfw3Hzys96gJ5ViCyf9TKU4zcG1do1ZtiEGGXnAMMjqAXpw94JhSAS2hvBYxMzf5MXWMu1G9wjcE9jA8bQg3yFWKLkFKrMQXMqKsfsi9oEfxSrLAFtL7kD4T5N5g9CqM86dFMwVbXezBEEKLrJ95dPfm75Kt39bivYMWGUsowsF1KTgRaWFKdAFCGXbd89B1QuZm3k4NtGjHhCa2LqfJsx5SBKUx8oEuuaM1hhp6QMHttvBQKB1qLw1TmNZWKcKTGGnPnqoictn82o37uaf3BdTifGdm3kzrtRiniHLB3wqzdogqzRfMoU86qJk757hLAkJrqRUAXKvCJaeTM43pvBFT3k9cAmEtNUbhF9RuBrgy6KQXyyJXdPSWs4qShfdPZNVFSKF2R6sfzuWungE1VgJMcFYF5YTCtSpDrb2yHPoV632SHvMVR4p9BnjXpDVX9ZxKbGJB2xNvqC1mrH2qZTmwvRqdwQSG5GcnToDHhi1dLLCMv3qMSU5Ud1DURiDn5TzFJGmKMzCvuXTWgMFhXw2WfCfvcPNJSbCg7YV1yLm9FUKYEFJArVNMjBWqFasNnHNpShZNcN9R8XsYoihdNhAa1JfWFke3EyHcvfo34EJdAJKj71WbKvV6PLw4aPY8zop3Ab7cyNYCgc89YD7Hn5LPjPemXQVP1Yhb5CHiNLJ15fhAfx6VyMHr6NR2kBrHqkZrZxbL7P4LcJztYhBCqYxvPYubUrs8Z8cuFKWDDk82rDbexBvkDNaqVEpzmXJPHsqnBCUY5bheoJAVGuoA4M417vbgNMsEJAh8Hk2KoWTUjccGPrgeDDwmPu7CiWZ8y6rnzzP77jJTBdjh5Zvp3BSGkE6d36U9UEwMpwDD6gUhwGVghjE7UmgiryMhTrMUSfcixpfGGHvdga3PSVEvJfNYb77XQx6qTYzygCHHkZG7ot8qjDETsvLFAREPyjDPDvYd1FRykakiHoNHXUZKm3K1Pj69Vg2rafebNQbi3v1kNYkvHW53rQ2NmxRkhL667xFYuusJZgpioN8oXPHZ5M4F7yXFCTkjUsnCAYz2zrkSQ3zComYi4yw3S7W499F5DYYy88DqAS9bbRhHDec1\"}], \"assertionMethod\": [\"did:web:agent.example#key-1\", \"did:web:agent.example#key-2\"], \"x\": NaN}"
+       "did:web:agent.example": "{\"@context\": [\"https://www.w3.org/ns/did/v1\", \"https://w3id.org/security/multikey/v1\"], \"id\": \"did:web:agent.example\", \"verificationMethod\": [{\"id\": \"did:web:agent.example#key-1\", \"type\": \"Multikey\", \"controller\": \"did:web:agent.example\", \"publicKeyMultibase\": \"z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP\"}, {\"id\": \"did:web:agent.example#key-2\", \"type\": \"Multikey\", \"controller\": \"did:web:agent.example\", \"publicKeyMultibase\": \"ukCRcR9PCuZ4s63_7xziTcWhu0VyquYn3kkKH1BiJt5lUCbDzBfjL7QdKL7Db6Y3doEWmkh2xJZ3nAG2U_sLFC6t0iOvfLLuMTjdh-jvqgDhT1jVESBYOVA3tjtNdVby3fWNtnNmV0EE8k70LyKhge4ynAP468Dl6blUUluJ5MU1suVf-taqm4lcWITsmxHtcZtCawJQv63_WTp1rPkP8F8r99lBjEvfTi-wMDt2Q8X0115-RaJFel7r-QfSP34PPwVzUBGaRlztxsAcbyUfJuxqDEF0k_q0QU_9yzaaUGQ5_h6S5G25FuxvhCinjagtp9XM1TyAA92Ja13SFBsI8lpKjrr9bLSqHrQg12IHxWZtA8zbcM-dsOemh9v1MbeG8M_5Lj5iwME2D5Wzc4ndvtVpf0ZhZJ98f-yLaEUS2bBwTckyZjqGSLeqvzT9Ejvvk675dfOCjotaGK39U9Wh0Nr27WPSG1_kJRndi4awwnNWTt6UuYwTnlJl5Hf2p6bkYEMM8jWxRkCSU026TXqu5SeATppWEgajYH6o0SLIMYkSkDWOf9fOO8fxETEeBGZHKIiSKclxxlgWdKdJ3slVPz6gCM6JYC17z8ErMhLpe3IHEatvTT5fb-GZ0dzbVy4aii1ojNyUtEVjWz-Y5TeE7q2LbxBz2aM8zXs0FRHQhue0ZO8uiW7nLNP8G3iHH86lSkuY9SlgVSwAKQoVlqfsuekYGiANedsrgc2kVXzA2tCYPNe6T1XoqP44Tsl_YmBda_S8rPqzJQaXtlTsWMVuOwBRCwB0txJC2HVgzWDJP0w-qMPyxaih7EHBbtWyQgi3H6sTC11x2MiHJGP2157uDzlTel3OuEGT63fDuokDGHK0woPq1XVOtaBXYo0ugKe8jl3YDeeps9ZMH537y0uQk9E0vfdty1ok_41oTZIw2HIWOZk1_kHA1IjKjGcP7imjSDtxAoxvfp6kDuBSvfa6LhQQFhcOs2aWv3-P1tAC57XBEKz5JqXBpKm_s_gD_rhXKJeSp0PM9DIbRXwN3W916CArPYSsldB71erNBFwK06Ny63WuKklLwFJoo0Y2ciiZ8hLKFAtlXJAhwPhTZ2zcxC7DC8wUUYkkLJwjb7HuLK3ReV9rlFre5oE-9L9ICCURSUsRVb342Z7XOA9KygXYTKieQj5aywBfYqYYc3JyEVDxNyo8qxQam5x0vjtB06SUaovG2p9xpK-TscYHHktRseuhVTBuxzYRutzilQGTXhXmMm-aiLg8K19LCAoSCGRQ_8_QFc1H2FXU8TtCYZdWBWvDnKzYTwotJV0fWs0xHz01l76dLour0EVa9Vcr9ZfnS43EyxLL2FrZhAUTSs49Q3O-D6DBm2ew5Y8Rrje5Gs8rvp-TLCmpRlKKn0LFpeWBjNdjYRXU5c31ljxffSqRSsLtnm5w4ZsQtgtQ-zEFvk_23Z8S1b5cd3fRbcaytzNojzJA0gE1DHt1ipZdFmDMCT31a9WncIE2ZT1NSwJOudjuziMS8_oH1E_7IpCWqYu5zT3dYysRtrh4qKLqGvovvML5I_EXkRJOjfGmLEnGViF5Lt2yv4jgS6xAyf7UwMHVUINYRTgdj8FNJ6ETLZ63AbIP8lDsdgxM3hHgJN0NFQ4zhbjOynm-UvMCab-bTxbMado1Pusfom0D6mJMknDtyUVeWu2OL--vN8xmh0jZFj9NTmQzt2SeLGJRPNx-W7ViJjMOnuZ9b0cyiDTj3mx564zRg\"}], \"assertionMethod\": [\"did:web:agent.example#key-1\", \"did:web:agent.example#key-2\"], \"x\": NaN}"
       }
      },
      "reply": {
@@ -5639,7 +5435,7 @@
     {
      "answers": {
       "documents": {
-       "did:web:agent.example": "{\"@context\": [\"https://www.w3.org/ns/did/v1\", \"https://w3id.org/security/multikey/v1\"], \"id\": \"did:web:agent.example\", \"verificationMethod\": [{\"id\": \"did:web:agent.example#key-1\", \"type\": \"Multikey\", \"controller\": \"did:web:agent.example\", \"publicKeyMultibase\": \"z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP\"}, {\"id\": \"did:web:agent.example#key-2\", \"type\": \"Multikey\", \"controller\": \"did:web:agent.example\", \"publicKeyMultibase\": \"z4sdjHqGpZdRNEwJ2yvjbDJT3LNk6B5pnkYJRqhAVB8hu2sUavi55buAkVSwotkBNkQhJBXTsSy8vuGYoxC4bWBZYFjfXz36iwgWQVJL42upz6x4rekXhMnc6ikkz3dkM1YeGnBZiU4Z5Cpe3hCSQCqm9KVuTzjLEbGccoLYCZje873Ym7SzniqzYGLL7edPWqRGQmEe6TZw9hveZ71xWyfYUXhauNhpprNC5WvRfm1oYbFKXiLiGwRFk4Y5xZAxdJfy3MY9NCFZEqmqwG3tr87WHp6N69d3EbveeVcwVVSfa3kiSPXenxUfgi1UFQFtgpLSR6F8eR1seYGhM4irTBCUPyuL7dq5pNq2zJ2F5XMMxyJ5es6b1bn1E1DuTGNseBzysf2TrYEjh1zZrS1iWtpTBtQ3FkiPKD5K8w8cSeeCSBLUa9C31TKBKJgLFc6dWeHKWxH5SCAB785zJ8LVpiaNEvyKbDuuCHMkz2T1kU2pyhwmMxgpyoDLtAcyv2LWrFKcGXqa3eKjMHnT1vBLPmxiWN4FcESs1WJ8oRqaVWKrEUgYMLyFJdcVvE9SN7J2zvewXJgxL5dcRSpFFmzeVraNkqR1U4K9BFrBTLwesbQ18zez52MF1N25HDq6Wm7KeDkSmzBh2F8CgJiBjhmmfnc9M4yZP3DcroJ2uWV4DCWqMoHPcfw3Hzys96gJ5ViCyf9TKU4zcG1do1ZtiEGGXnAMMjqAXpw94JhSAS2hvBYxMzf5MXWMu1G9wjcE9jA8bQg3yFWKLkFKrMQXMqKsfsi9oEfxSrLAFtL7kD4T5N5g9CqM86dFMwVbXezBEEKLrJ95dPfm75Kt39bivYMWGUsowsF1KTgRaWFKdAFCGXbd89B1QuZm3k4NtGjHhCa2LqfJsx5SBKUx8oEuuaM1hhp6QMHttvBQKB1qLw1TmNZWKcKTGGnPnqoictn82o37uaf3BdTifGdm3kzrtRiniHLB3wqzdogqzRfMoU86qJk757hLAkJrqRUAXKvCJaeTM43pvBFT3k9cAmEtNUbhF9RuBrgy6KQXyyJXdPSWs4qShfdPZNVFSKF2R6sfzuWungE1VgJMcFYF5YTCtSpDrb2yHPoV632SHvMVR4p9BnjXpDVX9ZxKbGJB2xNvqC1mrH2qZTmwvRqdwQSG5GcnToDHhi1dLLCMv3qMSU5Ud1DURiDn5TzFJGmKMzCvuXTWgMFhXw2WfCfvcPNJSbCg7YV1yLm9FUKYEFJArVNMjBWqFasNnHNpShZNcN9R8XsYoihdNhAa1JfWFke3EyHcvfo34EJdAJKj71WbKvV6PLw4aPY8zop3Ab7cyNYCgc89YD7Hn5LPjPemXQVP1Yhb5CHiNLJ15fhAfx6VyMHr6NR2kBrHqkZrZxbL7P4LcJztYhBCqYxvPYubUrs8Z8cuFKWDDk82rDbexBvkDNaqVEpzmXJPHsqnBCUY5bheoJAVGuoA4M417vbgNMsEJAh8Hk2KoWTUjccGPrgeDDwmPu7CiWZ8y6rnzzP77jJTBdjh5Zvp3BSGkE6d36U9UEwMpwDD6gUhwGVghjE7UmgiryMhTrMUSfcixpfGGHvdga3PSVEvJfNYb77XQx6qTYzygCHHkZG7ot8qjDETsvLFAREPyjDPDvYd1FRykakiHoNHXUZKm3K1Pj69Vg2rafebNQbi3v1kNYkvHW53rQ2NmxRkhL667xFYuusJZgpioN8oXPHZ5M4F7yXFCTkjUsnCAYz2zrkSQ3zComYi4yw3S7W499F5DYYy88DqAS9bbRhHDec1\"}], \"assertionMethod\": [\"did:web:agent.example#key-1\", \"did:web:agent.example#key-2\"], \"x\": 9999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999}"
+       "did:web:agent.example": "{\"@context\": [\"https://www.w3.org/ns/did/v1\", \"https://w3id.org/security/multikey/v1\"], \"id\": \"did:web:agent.example\", \"verificationMethod\": [{\"id\": \"did:web:agent.example#key-1\", \"type\": \"Multikey\", \"controller\": \"did:web:agent.example\", \"publicKeyMultibase\": \"z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP\"}, {\"id\": \"did:web:agent.example#key-2\", \"type\": \"Multikey\", \"controller\": \"did:web:agent.example\", \"publicKeyMultibase\": \"ukCRcR9PCuZ4s63_7xziTcWhu0VyquYn3kkKH1BiJt5lUCbDzBfjL7QdKL7Db6Y3doEWmkh2xJZ3nAG2U_sLFC6t0iOvfLLuMTjdh-jvqgDhT1jVESBYOVA3tjtNdVby3fWNtnNmV0EE8k70LyKhge4ynAP468Dl6blUUluJ5MU1suVf-taqm4lcWITsmxHtcZtCawJQv63_WTp1rPkP8F8r99lBjEvfTi-wMDt2Q8X0115-RaJFel7r-QfSP34PPwVzUBGaRlztxsAcbyUfJuxqDEF0k_q0QU_9yzaaUGQ5_h6S5G25FuxvhCinjagtp9XM1TyAA92Ja13SFBsI8lpKjrr9bLSqHrQg12IHxWZtA8zbcM-dsOemh9v1MbeG8M_5Lj5iwME2D5Wzc4ndvtVpf0ZhZJ98f-yLaEUS2bBwTckyZjqGSLeqvzT9Ejvvk675dfOCjotaGK39U9Wh0Nr27WPSG1_kJRndi4awwnNWTt6UuYwTnlJl5Hf2p6bkYEMM8jWxRkCSU026TXqu5SeATppWEgajYH6o0SLIMYkSkDWOf9fOO8fxETEeBGZHKIiSKclxxlgWdKdJ3slVPz6gCM6JYC17z8ErMhLpe3IHEatvTT5fb-GZ0dzbVy4aii1ojNyUtEVjWz-Y5TeE7q2LbxBz2aM8zXs0FRHQhue0ZO8uiW7nLNP8G3iHH86lSkuY9SlgVSwAKQoVlqfsuekYGiANedsrgc2kVXzA2tCYPNe6T1XoqP44Tsl_YmBda_S8rPqzJQaXtlTsWMVuOwBRCwB0txJC2HVgzWDJP0w-qMPyxaih7EHBbtWyQgi3H6sTC11x2MiHJGP2157uDzlTel3OuEGT63fDuokDGHK0woPq1XVOtaBXYo0ugKe8jl3YDeeps9ZMH537y0uQk9E0vfdty1ok_41oTZIw2HIWOZk1_kHA1IjKjGcP7imjSDtxAoxvfp6kDuBSvfa6LhQQFhcOs2aWv3-P1tAC57XBEKz5JqXBpKm_s_gD_rhXKJeSp0PM9DIbRXwN3W916CArPYSsldB71erNBFwK06Ny63WuKklLwFJoo0Y2ciiZ8hLKFAtlXJAhwPhTZ2zcxC7DC8wUUYkkLJwjb7HuLK3ReV9rlFre5oE-9L9ICCURSUsRVb342Z7XOA9KygXYTKieQj5aywBfYqYYc3JyEVDxNyo8qxQam5x0vjtB06SUaovG2p9xpK-TscYHHktRseuhVTBuxzYRutzilQGTXhXmMm-aiLg8K19LCAoSCGRQ_8_QFc1H2FXU8TtCYZdWBWvDnKzYTwotJV0fWs0xHz01l76dLour0EVa9Vcr9ZfnS43EyxLL2FrZhAUTSs49Q3O-D6DBm2ew5Y8Rrje5Gs8rvp-TLCmpRlKKn0LFpeWBjNdjYRXU5c31ljxffSqRSsLtnm5w4ZsQtgtQ-zEFvk_23Z8S1b5cd3fRbcaytzNojzJA0gE1DHt1ipZdFmDMCT31a9WncIE2ZT1NSwJOudjuziMS8_oH1E_7IpCWqYu5zT3dYysRtrh4qKLqGvovvML5I_EXkRJOjfGmLEnGViF5Lt2yv4jgS6xAyf7UwMHVUINYRTgdj8FNJ6ETLZ63AbIP8lDsdgxM3hHgJN0NFQ4zhbjOynm-UvMCab-bTxbMado1Pusfom0D6mJMknDtyUVeWu2OL--vN8xmh0jZFj9NTmQzt2SeLGJRPNx-W7ViJjMOnuZ9b0cyiDTj3mx564zRg\"}], \"assertionMethod\": [\"did:web:agent.example#key-1\", \"did:web:agent.example#key-2\"], \"x\": 9999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999}"
       }
      },
      "reply": {
@@ -5674,7 +5470,7 @@
     {
      "answers": {
       "documents": {
-       "did:web:agent.example": "{\"@context\": [\"https://www.w3.org/ns/did/v1\", \"https://w3id.org/security/multikey/v1\"], \"id\": \"did:web:agent.example\", \"verificationMethod\": [{\"id\": \"did:web:agent.example#key-1\", \"type\": \"Multikey\", \"controller\": \"did:web:agent.example\", \"publicKeyMultibase\": \"z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP\"}, {\"id\": \"did:web:agent.example#key-2\", \"type\": \"Multikey\", \"controller\": \"did:web:agent.example\", \"publicKeyMultibase\": \"z4sdjHqGpZdRNEwJ2yvjbDJT3LNk6B5pnkYJRqhAVB8hu2sUavi55buAkVSwotkBNkQhJBXTsSy8vuGYoxC4bWBZYFjfXz36iwgWQVJL42upz6x4rekXhMnc6ikkz3dkM1YeGnBZiU4Z5Cpe3hCSQCqm9KVuTzjLEbGccoLYCZje873Ym7SzniqzYGLL7edPWqRGQmEe6TZw9hveZ71xWyfYUXhauNhpprNC5WvRfm1oYbFKXiLiGwRFk4Y5xZAxdJfy3MY9NCFZEqmqwG3tr87WHp6N69d3EbveeVcwVVSfa3kiSPXenxUfgi1UFQFtgpLSR6F8eR1seYGhM4irTBCUPyuL7dq5pNq2zJ2F5XMMxyJ5es6b1bn1E1DuTGNseBzysf2TrYEjh1zZrS1iWtpTBtQ3FkiPKD5K8w8cSeeCSBLUa9C31TKBKJgLFc6dWeHKWxH5SCAB785zJ8LVpiaNEvyKbDuuCHMkz2T1kU2pyhwmMxgpyoDLtAcyv2LWrFKcGXqa3eKjMHnT1vBLPmxiWN4FcESs1WJ8oRqaVWKrEUgYMLyFJdcVvE9SN7J2zvewXJgxL5dcRSpFFmzeVraNkqR1U4K9BFrBTLwesbQ18zez52MF1N25HDq6Wm7KeDkSmzBh2F8CgJiBjhmmfnc9M4yZP3DcroJ2uWV4DCWqMoHPcfw3Hzys96gJ5ViCyf9TKU4zcG1do1ZtiEGGXnAMMjqAXpw94JhSAS2hvBYxMzf5MXWMu1G9wjcE9jA8bQg3yFWKLkFKrMQXMqKsfsi9oEfxSrLAFtL7kD4T5N5g9CqM86dFMwVbXezBEEKLrJ95dPfm75Kt39bivYMWGUsowsF1KTgRaWFKdAFCGXbd89B1QuZm3k4NtGjHhCa2LqfJsx5SBKUx8oEuuaM1hhp6QMHttvBQKB1qLw1TmNZWKcKTGGnPnqoictn82o37uaf3BdTifGdm3kzrtRiniHLB3wqzdogqzRfMoU86qJk757hLAkJrqRUAXKvCJaeTM43pvBFT3k9cAmEtNUbhF9RuBrgy6KQXyyJXdPSWs4qShfdPZNVFSKF2R6sfzuWungE1VgJMcFYF5YTCtSpDrb2yHPoV632SHvMVR4p9BnjXpDVX9ZxKbGJB2xNvqC1mrH2qZTmwvRqdwQSG5GcnToDHhi1dLLCMv3qMSU5Ud1DURiDn5TzFJGmKMzCvuXTWgMFhXw2WfCfvcPNJSbCg7YV1yLm9FUKYEFJArVNMjBWqFasNnHNpShZNcN9R8XsYoihdNhAa1JfWFke3EyHcvfo34EJdAJKj71WbKvV6PLw4aPY8zop3Ab7cyNYCgc89YD7Hn5LPjPemXQVP1Yhb5CHiNLJ15fhAfx6VyMHr6NR2kBrHqkZrZxbL7P4LcJztYhBCqYxvPYubUrs8Z8cuFKWDDk82rDbexBvkDNaqVEpzmXJPHsqnBCUY5bheoJAVGuoA4M417vbgNMsEJAh8Hk2KoWTUjccGPrgeDDwmPu7CiWZ8y6rnzzP77jJTBdjh5Zvp3BSGkE6d36U9UEwMpwDD6gUhwGVghjE7UmgiryMhTrMUSfcixpfGGHvdga3PSVEvJfNYb77XQx6qTYzygCHHkZG7ot8qjDETsvLFAREPyjDPDvYd1FRykakiHoNHXUZKm3K1Pj69Vg2rafebNQbi3v1kNYkvHW53rQ2NmxRkhL667xFYuusJZgpioN8oXPHZ5M4F7yXFCTkjUsnCAYz2zrkSQ3zComYi4yw3S7W499F5DYYy88DqAS9bbRhHDec1\"}], \"assertionMethod\": [\"did:web:agent.example#key-1\", \"did:web:agent.example#key-2\"], \"x\": [[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]}"
+       "did:web:agent.example": "{\"@context\": [\"https://www.w3.org/ns/did/v1\", \"https://w3id.org/security/multikey/v1\"], \"id\": \"did:web:agent.example\", \"verificationMethod\": [{\"id\": \"did:web:agent.example#key-1\", \"type\": \"Multikey\", \"controller\": \"did:web:agent.example\", \"publicKeyMultibase\": \"z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP\"}, {\"id\": \"did:web:agent.example#key-2\", \"type\": \"Multikey\", \"controller\": \"did:web:agent.example\", \"publicKeyMultibase\": \"ukCRcR9PCuZ4s63_7xziTcWhu0VyquYn3kkKH1BiJt5lUCbDzBfjL7QdKL7Db6Y3doEWmkh2xJZ3nAG2U_sLFC6t0iOvfLLuMTjdh-jvqgDhT1jVESBYOVA3tjtNdVby3fWNtnNmV0EE8k70LyKhge4ynAP468Dl6blUUluJ5MU1suVf-taqm4lcWITsmxHtcZtCawJQv63_WTp1rPkP8F8r99lBjEvfTi-wMDt2Q8X0115-RaJFel7r-QfSP34PPwVzUBGaRlztxsAcbyUfJuxqDEF0k_q0QU_9yzaaUGQ5_h6S5G25FuxvhCinjagtp9XM1TyAA92Ja13SFBsI8lpKjrr9bLSqHrQg12IHxWZtA8zbcM-dsOemh9v1MbeG8M_5Lj5iwME2D5Wzc4ndvtVpf0ZhZJ98f-yLaEUS2bBwTckyZjqGSLeqvzT9Ejvvk675dfOCjotaGK39U9Wh0Nr27WPSG1_kJRndi4awwnNWTt6UuYwTnlJl5Hf2p6bkYEMM8jWxRkCSU026TXqu5SeATppWEgajYH6o0SLIMYkSkDWOf9fOO8fxETEeBGZHKIiSKclxxlgWdKdJ3slVPz6gCM6JYC17z8ErMhLpe3IHEatvTT5fb-GZ0dzbVy4aii1ojNyUtEVjWz-Y5TeE7q2LbxBz2aM8zXs0FRHQhue0ZO8uiW7nLNP8G3iHH86lSkuY9SlgVSwAKQoVlqfsuekYGiANedsrgc2kVXzA2tCYPNe6T1XoqP44Tsl_YmBda_S8rPqzJQaXtlTsWMVuOwBRCwB0txJC2HVgzWDJP0w-qMPyxaih7EHBbtWyQgi3H6sTC11x2MiHJGP2157uDzlTel3OuEGT63fDuokDGHK0woPq1XVOtaBXYo0ugKe8jl3YDeeps9ZMH537y0uQk9E0vfdty1ok_41oTZIw2HIWOZk1_kHA1IjKjGcP7imjSDtxAoxvfp6kDuBSvfa6LhQQFhcOs2aWv3-P1tAC57XBEKz5JqXBpKm_s_gD_rhXKJeSp0PM9DIbRXwN3W916CArPYSsldB71erNBFwK06Ny63WuKklLwFJoo0Y2ciiZ8hLKFAtlXJAhwPhTZ2zcxC7DC8wUUYkkLJwjb7HuLK3ReV9rlFre5oE-9L9ICCURSUsRVb342Z7XOA9KygXYTKieQj5aywBfYqYYc3JyEVDxNyo8qxQam5x0vjtB06SUaovG2p9xpK-TscYHHktRseuhVTBuxzYRutzilQGTXhXmMm-aiLg8K19LCAoSCGRQ_8_QFc1H2FXU8TtCYZdWBWvDnKzYTwotJV0fWs0xHz01l76dLour0EVa9Vcr9ZfnS43EyxLL2FrZhAUTSs49Q3O-D6DBm2ew5Y8Rrje5Gs8rvp-TLCmpRlKKn0LFpeWBjNdjYRXU5c31ljxffSqRSsLtnm5w4ZsQtgtQ-zEFvk_23Z8S1b5cd3fRbcaytzNojzJA0gE1DHt1ipZdFmDMCT31a9WncIE2ZT1NSwJOudjuziMS8_oH1E_7IpCWqYu5zT3dYysRtrh4qKLqGvovvML5I_EXkRJOjfGmLEnGViF5Lt2yv4jgS6xAyf7UwMHVUINYRTgdj8FNJ6ETLZ63AbIP8lDsdgxM3hHgJN0NFQ4zhbjOynm-UvMCab-bTxbMado1Pusfom0D6mJMknDtyUVeWu2OL--vN8xmh0jZFj9NTmQzt2SeLGJRPNx-W7ViJjMOnuZ9b0cyiDTj3mx564zRg\"}], \"assertionMethod\": [\"did:web:agent.example#key-1\", \"did:web:agent.example#key-2\"], \"x\": [[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]}"
       }
      },
      "reply": {
@@ -5709,7 +5505,7 @@
     {
      "answers": {
       "documents": {
-       "did:web:agent.example": "{\"@context\": [\"https://www.w3.org/ns/did/v1\", \"https://w3id.org/security/multikey/v1\"], \"id\": \"did:web:agent.example\", \"verificationMethod\": [{\"id\": \"did:web:agent.example#key-1\", \"type\": \"Multikey\", \"controller\": \"did:web:agent.example\", \"publicKeyMultibase\": \"z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP\"}, {\"id\": \"did:web:agent.example#key-2\", \"type\": \"Multikey\", \"controller\": \"did:web:agent.example\", \"publicKeyMultibase\": \"z4sdjHqGpZdRNEwJ2yvjbDJT3LNk6B5pnkYJRqhAVB8hu2sUavi55buAkVSwotkBNkQhJBXTsSy8vuGYoxC4bWBZYFjfXz36iwgWQVJL42upz6x4rekXhMnc6ikkz3dkM1YeGnBZiU4Z5Cpe3hCSQCqm9KVuTzjLEbGccoLYCZje873Ym7SzniqzYGLL7edPWqRGQmEe6TZw9hveZ71xWyfYUXhauNhpprNC5WvRfm1oYbFKXiLiGwRFk4Y5xZAxdJfy3MY9NCFZEqmqwG3tr87WHp6N69d3EbveeVcwVVSfa3kiSPXenxUfgi1UFQFtgpLSR6F8eR1seYGhM4irTBCUPyuL7dq5pNq2zJ2F5XMMxyJ5es6b1bn1E1DuTGNseBzysf2TrYEjh1zZrS1iWtpTBtQ3FkiPKD5K8w8cSeeCSBLUa9C31TKBKJgLFc6dWeHKWxH5SCAB785zJ8LVpiaNEvyKbDuuCHMkz2T1kU2pyhwmMxgpyoDLtAcyv2LWrFKcGXqa3eKjMHnT1vBLPmxiWN4FcESs1WJ8oRqaVWKrEUgYMLyFJdcVvE9SN7J2zvewXJgxL5dcRSpFFmzeVraNkqR1U4K9BFrBTLwesbQ18zez52MF1N25HDq6Wm7KeDkSmzBh2F8CgJiBjhmmfnc9M4yZP3DcroJ2uWV4DCWqMoHPcfw3Hzys96gJ5ViCyf9TKU4zcG1do1ZtiEGGXnAMMjqAXpw94JhSAS2hvBYxMzf5MXWMu1G9wjcE9jA8bQg3yFWKLkFKrMQXMqKsfsi9oEfxSrLAFtL7kD4T5N5g9CqM86dFMwVbXezBEEKLrJ95dPfm75Kt39bivYMWGUsowsF1KTgRaWFKdAFCGXbd89B1QuZm3k4NtGjHhCa2LqfJsx5SBKUx8oEuuaM1hhp6QMHttvBQKB1qLw1TmNZWKcKTGGnPnqoictn82o37uaf3BdTifGdm3kzrtRiniHLB3wqzdogqzRfMoU86qJk757hLAkJrqRUAXKvCJaeTM43pvBFT3k9cAmEtNUbhF9RuBrgy6KQXyyJXdPSWs4qShfdPZNVFSKF2R6sfzuWungE1VgJMcFYF5YTCtSpDrb2yHPoV632SHvMVR4p9BnjXpDVX9ZxKbGJB2xNvqC1mrH2qZTmwvRqdwQSG5GcnToDHhi1dLLCMv3qMSU5Ud1DURiDn5TzFJGmKMzCvuXTWgMFhXw2WfCfvcPNJSbCg7YV1yLm9FUKYEFJArVNMjBWqFasNnHNpShZNcN9R8XsYoihdNhAa1JfWFke3EyHcvfo34EJdAJKj71WbKvV6PLw4aPY8zop3Ab7cyNYCgc89YD7Hn5LPjPemXQVP1Yhb5CHiNLJ15fhAfx6VyMHr6NR2kBrHqkZrZxbL7P4LcJztYhBCqYxvPYubUrs8Z8cuFKWDDk82rDbexBvkDNaqVEpzmXJPHsqnBCUY5bheoJAVGuoA4M417vbgNMsEJAh8Hk2KoWTUjccGPrgeDDwmPu7CiWZ8y6rnzzP77jJTBdjh5Zvp3BSGkE6d36U9UEwMpwDD6gUhwGVghjE7UmgiryMhTrMUSfcixpfGGHvdga3PSVEvJfNYb77XQx6qTYzygCHHkZG7ot8qjDETsvLFAREPyjDPDvYd1FRykakiHoNHXUZKm3K1Pj69Vg2rafebNQbi3v1kNYkvHW53rQ2NmxRkhL667xFYuusJZgpioN8oXPHZ5M4F7yXFCTkjUsnCAYz2zrkSQ3zComYi4yw3S7W499F5DYYy88DqAS9bbRhHDec1\"}], \"assertionMethod\": [\"did:web:agent.example#key-1\", \"did:web:agent.example#key-2\"], \"x\": \"\\ud800\"}"
+       "did:web:agent.example": "{\"@context\": [\"https://www.w3.org/ns/did/v1\", \"https://w3id.org/security/multikey/v1\"], \"id\": \"did:web:agent.example\", \"verificationMethod\": [{\"id\": \"did:web:agent.example#key-1\", \"type\": \"Multikey\", \"controller\": \"did:web:agent.example\", \"publicKeyMultibase\": \"z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP\"}, {\"id\": \"did:web:agent.example#key-2\", \"type\": \"Multikey\", \"controller\": \"did:web:agent.example\", \"publicKeyMultibase\": \"ukCRcR9PCuZ4s63_7xziTcWhu0VyquYn3kkKH1BiJt5lUCbDzBfjL7QdKL7Db6Y3doEWmkh2xJZ3nAG2U_sLFC6t0iOvfLLuMTjdh-jvqgDhT1jVESBYOVA3tjtNdVby3fWNtnNmV0EE8k70LyKhge4ynAP468Dl6blUUluJ5MU1suVf-taqm4lcWITsmxHtcZtCawJQv63_WTp1rPkP8F8r99lBjEvfTi-wMDt2Q8X0115-RaJFel7r-QfSP34PPwVzUBGaRlztxsAcbyUfJuxqDEF0k_q0QU_9yzaaUGQ5_h6S5G25FuxvhCinjagtp9XM1TyAA92Ja13SFBsI8lpKjrr9bLSqHrQg12IHxWZtA8zbcM-dsOemh9v1MbeG8M_5Lj5iwME2D5Wzc4ndvtVpf0ZhZJ98f-yLaEUS2bBwTckyZjqGSLeqvzT9Ejvvk675dfOCjotaGK39U9Wh0Nr27WPSG1_kJRndi4awwnNWTt6UuYwTnlJl5Hf2p6bkYEMM8jWxRkCSU026TXqu5SeATppWEgajYH6o0SLIMYkSkDWOf9fOO8fxETEeBGZHKIiSKclxxlgWdKdJ3slVPz6gCM6JYC17z8ErMhLpe3IHEatvTT5fb-GZ0dzbVy4aii1ojNyUtEVjWz-Y5TeE7q2LbxBz2aM8zXs0FRHQhue0ZO8uiW7nLNP8G3iHH86lSkuY9SlgVSwAKQoVlqfsuekYGiANedsrgc2kVXzA2tCYPNe6T1XoqP44Tsl_YmBda_S8rPqzJQaXtlTsWMVuOwBRCwB0txJC2HVgzWDJP0w-qMPyxaih7EHBbtWyQgi3H6sTC11x2MiHJGP2157uDzlTel3OuEGT63fDuokDGHK0woPq1XVOtaBXYo0ugKe8jl3YDeeps9ZMH537y0uQk9E0vfdty1ok_41oTZIw2HIWOZk1_kHA1IjKjGcP7imjSDtxAoxvfp6kDuBSvfa6LhQQFhcOs2aWv3-P1tAC57XBEKz5JqXBpKm_s_gD_rhXKJeSp0PM9DIbRXwN3W916CArPYSsldB71erNBFwK06Ny63WuKklLwFJoo0Y2ciiZ8hLKFAtlXJAhwPhTZ2zcxC7DC8wUUYkkLJwjb7HuLK3ReV9rlFre5oE-9L9ICCURSUsRVb342Z7XOA9KygXYTKieQj5aywBfYqYYc3JyEVDxNyo8qxQam5x0vjtB06SUaovG2p9xpK-TscYHHktRseuhVTBuxzYRutzilQGTXhXmMm-aiLg8K19LCAoSCGRQ_8_QFc1H2FXU8TtCYZdWBWvDnKzYTwotJV0fWs0xHz01l76dLour0EVa9Vcr9ZfnS43EyxLL2FrZhAUTSs49Q3O-D6DBm2ew5Y8Rrje5Gs8rvp-TLCmpRlKKn0LFpeWBjNdjYRXU5c31ljxffSqRSsLtnm5w4ZsQtgtQ-zEFvk_23Z8S1b5cd3fRbcaytzNojzJA0gE1DHt1ipZdFmDMCT31a9WncIE2ZT1NSwJOudjuziMS8_oH1E_7IpCWqYu5zT3dYysRtrh4qKLqGvovvML5I_EXkRJOjfGmLEnGViF5Lt2yv4jgS6xAyf7UwMHVUINYRTgdj8FNJ6ETLZ63AbIP8lDsdgxM3hHgJN0NFQ4zhbjOynm-UvMCab-bTxbMado1Pusfom0D6mJMknDtyUVeWu2OL--vN8xmh0jZFj9NTmQzt2SeLGJRPNx-W7ViJjMOnuZ9b0cyiDTj3mx564zRg\"}], \"assertionMethod\": [\"did:web:agent.example#key-1\", \"did:web:agent.example#key-2\"], \"x\": \"\\ud800\"}"
       }
      },
      "reply": {
@@ -5744,7 +5540,7 @@
     {
      "answers": {
       "documents": {
-       "did:web:agent.example": "{\"@context\": [\"https://www.w3.org/ns/did/v1\", \"https://w3id.org/security/multikey/v1\"], \"id\": \"did:web:agent.example\", \"verificationMethod\": [{\"id\": \"did:web:agent.example#key-1\", \"type\": \"Multikey\", \"controller\": \"did:web:agent.example\", \"publicKeyMultibase\": \"z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP\"}, {\"id\": \"did:web:agent.example#key-2\", \"type\": \"Multikey\", \"controller\": \"did:web:agent.example\", \"publicKeyMultibase\": \"z4sdjHqGpZdRNEwJ2yvjbDJT3LNk6B5pnkYJRqhAVB8hu2sUavi55buAkVSwotkBNkQhJBXTsSy8vuGYoxC4bWBZYFjfXz36iwgWQVJL42upz6x4rekXhMnc6ikkz3dkM1YeGnBZiU4Z5Cpe3hCSQCqm9KVuTzjLEbGccoLYCZje873Ym7SzniqzYGLL7edPWqRGQmEe6TZw9hveZ71xWyfYUXhauNhpprNC5WvRfm1oYbFKXiLiGwRFk4Y5xZAxdJfy3MY9NCFZEqmqwG3tr87WHp6N69d3EbveeVcwVVSfa3kiSPXenxUfgi1UFQFtgpLSR6F8eR1seYGhM4irTBCUPyuL7dq5pNq2zJ2F5XMMxyJ5es6b1bn1E1DuTGNseBzysf2TrYEjh1zZrS1iWtpTBtQ3FkiPKD5K8w8cSeeCSBLUa9C31TKBKJgLFc6dWeHKWxH5SCAB785zJ8LVpiaNEvyKbDuuCHMkz2T1kU2pyhwmMxgpyoDLtAcyv2LWrFKcGXqa3eKjMHnT1vBLPmxiWN4FcESs1WJ8oRqaVWKrEUgYMLyFJdcVvE9SN7J2zvewXJgxL5dcRSpFFmzeVraNkqR1U4K9BFrBTLwesbQ18zez52MF1N25HDq6Wm7KeDkSmzBh2F8CgJiBjhmmfnc9M4yZP3DcroJ2uWV4DCWqMoHPcfw3Hzys96gJ5ViCyf9TKU4zcG1do1ZtiEGGXnAMMjqAXpw94JhSAS2hvBYxMzf5MXWMu1G9wjcE9jA8bQg3yFWKLkFKrMQXMqKsfsi9oEfxSrLAFtL7kD4T5N5g9CqM86dFMwVbXezBEEKLrJ95dPfm75Kt39bivYMWGUsowsF1KTgRaWFKdAFCGXbd89B1QuZm3k4NtGjHhCa2LqfJsx5SBKUx8oEuuaM1hhp6QMHttvBQKB1qLw1TmNZWKcKTGGnPnqoictn82o37uaf3BdTifGdm3kzrtRiniHLB3wqzdogqzRfMoU86qJk757hLAkJrqRUAXKvCJaeTM43pvBFT3k9cAmEtNUbhF9RuBrgy6KQXyyJXdPSWs4qShfdPZNVFSKF2R6sfzuWungE1VgJMcFYF5YTCtSpDrb2yHPoV632SHvMVR4p9BnjXpDVX9ZxKbGJB2xNvqC1mrH2qZTmwvRqdwQSG5GcnToDHhi1dLLCMv3qMSU5Ud1DURiDn5TzFJGmKMzCvuXTWgMFhXw2WfCfvcPNJSbCg7YV1yLm9FUKYEFJArVNMjBWqFasNnHNpShZNcN9R8XsYoihdNhAa1JfWFke3EyHcvfo34EJdAJKj71WbKvV6PLw4aPY8zop3Ab7cyNYCgc89YD7Hn5LPjPemXQVP1Yhb5CHiNLJ15fhAfx6VyMHr6NR2kBrHqkZrZxbL7P4LcJztYhBCqYxvPYubUrs8Z8cuFKWDDk82rDbexBvkDNaqVEpzmXJPHsqnBCUY5bheoJAVGuoA4M417vbgNMsEJAh8Hk2KoWTUjccGPrgeDDwmPu7CiWZ8y6rnzzP77jJTBdjh5Zvp3BSGkE6d36U9UEwMpwDD6gUhwGVghjE7UmgiryMhTrMUSfcixpfGGHvdga3PSVEvJfNYb77XQx6qTYzygCHHkZG7ot8qjDETsvLFAREPyjDPDvYd1FRykakiHoNHXUZKm3K1Pj69Vg2rafebNQbi3v1kNYkvHW53rQ2NmxRkhL667xFYuusJZgpioN8oXPHZ5M4F7yXFCTkjUsnCAYz2zrkSQ3zComYi4yw3S7W499F5DYYy88DqAS9bbRhHDec1\"}], \"assertionMethod\": [\"did:web:agent.example#key-1\", \"did:web:agent.example#key-2\"]"
+       "did:web:agent.example": "{\"@context\": [\"https://www.w3.org/ns/did/v1\", \"https://w3id.org/security/multikey/v1\"], \"id\": \"did:web:agent.example\", \"verificationMethod\": [{\"id\": \"did:web:agent.example#key-1\", \"type\": \"Multikey\", \"controller\": \"did:web:agent.example\", \"publicKeyMultibase\": \"z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP\"}, {\"id\": \"did:web:agent.example#key-2\", \"type\": \"Multikey\", \"controller\": \"did:web:agent.example\", \"publicKeyMultibase\": \"ukCRcR9PCuZ4s63_7xziTcWhu0VyquYn3kkKH1BiJt5lUCbDzBfjL7QdKL7Db6Y3doEWmkh2xJZ3nAG2U_sLFC6t0iOvfLLuMTjdh-jvqgDhT1jVESBYOVA3tjtNdVby3fWNtnNmV0EE8k70LyKhge4ynAP468Dl6blUUluJ5MU1suVf-taqm4lcWITsmxHtcZtCawJQv63_WTp1rPkP8F8r99lBjEvfTi-wMDt2Q8X0115-RaJFel7r-QfSP34PPwVzUBGaRlztxsAcbyUfJuxqDEF0k_q0QU_9yzaaUGQ5_h6S5G25FuxvhCinjagtp9XM1TyAA92Ja13SFBsI8lpKjrr9bLSqHrQg12IHxWZtA8zbcM-dsOemh9v1MbeG8M_5Lj5iwME2D5Wzc4ndvtVpf0ZhZJ98f-yLaEUS2bBwTckyZjqGSLeqvzT9Ejvvk675dfOCjotaGK39U9Wh0Nr27WPSG1_kJRndi4awwnNWTt6UuYwTnlJl5Hf2p6bkYEMM8jWxRkCSU026TXqu5SeATppWEgajYH6o0SLIMYkSkDWOf9fOO8fxETEeBGZHKIiSKclxxlgWdKdJ3slVPz6gCM6JYC17z8ErMhLpe3IHEatvTT5fb-GZ0dzbVy4aii1ojNyUtEVjWz-Y5TeE7q2LbxBz2aM8zXs0FRHQhue0ZO8uiW7nLNP8G3iHH86lSkuY9SlgVSwAKQoVlqfsuekYGiANedsrgc2kVXzA2tCYPNe6T1XoqP44Tsl_YmBda_S8rPqzJQaXtlTsWMVuOwBRCwB0txJC2HVgzWDJP0w-qMPyxaih7EHBbtWyQgi3H6sTC11x2MiHJGP2157uDzlTel3OuEGT63fDuokDGHK0woPq1XVOtaBXYo0ugKe8jl3YDeeps9ZMH537y0uQk9E0vfdty1ok_41oTZIw2HIWOZk1_kHA1IjKjGcP7imjSDtxAoxvfp6kDuBSvfa6LhQQFhcOs2aWv3-P1tAC57XBEKz5JqXBpKm_s_gD_rhXKJeSp0PM9DIbRXwN3W916CArPYSsldB71erNBFwK06Ny63WuKklLwFJoo0Y2ciiZ8hLKFAtlXJAhwPhTZ2zcxC7DC8wUUYkkLJwjb7HuLK3ReV9rlFre5oE-9L9ICCURSUsRVb342Z7XOA9KygXYTKieQj5aywBfYqYYc3JyEVDxNyo8qxQam5x0vjtB06SUaovG2p9xpK-TscYHHktRseuhVTBuxzYRutzilQGTXhXmMm-aiLg8K19LCAoSCGRQ_8_QFc1H2FXU8TtCYZdWBWvDnKzYTwotJV0fWs0xHz01l76dLour0EVa9Vcr9ZfnS43EyxLL2FrZhAUTSs49Q3O-D6DBm2ew5Y8Rrje5Gs8rvp-TLCmpRlKKn0LFpeWBjNdjYRXU5c31ljxffSqRSsLtnm5w4ZsQtgtQ-zEFvk_23Z8S1b5cd3fRbcaytzNojzJA0gE1DHt1ipZdFmDMCT31a9WncIE2ZT1NSwJOudjuziMS8_oH1E_7IpCWqYu5zT3dYysRtrh4qKLqGvovvML5I_EXkRJOjfGmLEnGViF5Lt2yv4jgS6xAyf7UwMHVUINYRTgdj8FNJ6ETLZ63AbIP8lDsdgxM3hHgJN0NFQ4zhbjOynm-UvMCab-bTxbMado1Pusfom0D6mJMknDtyUVeWu2OL--vN8xmh0jZFj9NTmQzt2SeLGJRPNx-W7ViJjMOnuZ9b0cyiDTj3mx564zRg\"}], \"assertionMethod\": [\"did:web:agent.example#key-1\", \"did:web:agent.example#key-2\"]"
       }
      },
      "reply": {
@@ -5814,7 +5610,7 @@
     {
      "answers": {
       "documents": {
-       "did:web:agent.example": "{\"@context\": [\"https://www.w3.org/ns/did/v1\", \"https://w3id.org/security/multikey/v1\"], \"id\": \"did:web:agent.example\", \"verificationMethod\": [{\"id\": \"did:web:agent.example#key-1\", \"type\": \"Multikey\", \"controller\": \"did:web:agent.example\", \"publicKeyMultibase\": \"z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP\"}, {\"id\": \"did:web:agent.example#key-2\", \"type\": \"Multikey\", \"controller\": \"did:web:agent.example\", \"publicKeyMultibase\": \"z4sdjHqGpZdRNEwJ2yvjbDJT3LNk6B5pnkYJRqhAVB8hu2sUavi55buAkVSwotkBNkQhJBXTsSy8vuGYoxC4bWBZYFjfXz36iwgWQVJL42upz6x4rekXhMnc6ikkz3dkM1YeGnBZiU4Z5Cpe3hCSQCqm9KVuTzjLEbGccoLYCZje873Ym7SzniqzYGLL7edPWqRGQmEe6TZw9hveZ71xWyfYUXhauNhpprNC5WvRfm1oYbFKXiLiGwRFk4Y5xZAxdJfy3MY9NCFZEqmqwG3tr87WHp6N69d3EbveeVcwVVSfa3kiSPXenxUfgi1UFQFtgpLSR6F8eR1seYGhM4irTBCUPyuL7dq5pNq2zJ2F5XMMxyJ5es6b1bn1E1DuTGNseBzysf2TrYEjh1zZrS1iWtpTBtQ3FkiPKD5K8w8cSeeCSBLUa9C31TKBKJgLFc6dWeHKWxH5SCAB785zJ8LVpiaNEvyKbDuuCHMkz2T1kU2pyhwmMxgpyoDLtAcyv2LWrFKcGXqa3eKjMHnT1vBLPmxiWN4FcESs1WJ8oRqaVWKrEUgYMLyFJdcVvE9SN7J2zvewXJgxL5dcRSpFFmzeVraNkqR1U4K9BFrBTLwesbQ18zez52MF1N25HDq6Wm7KeDkSmzBh2F8CgJiBjhmmfnc9M4yZP3DcroJ2uWV4DCWqMoHPcfw3Hzys96gJ5ViCyf9TKU4zcG1do1ZtiEGGXnAMMjqAXpw94JhSAS2hvBYxMzf5MXWMu1G9wjcE9jA8bQg3yFWKLkFKrMQXMqKsfsi9oEfxSrLAFtL7kD4T5N5g9CqM86dFMwVbXezBEEKLrJ95dPfm75Kt39bivYMWGUsowsF1KTgRaWFKdAFCGXbd89B1QuZm3k4NtGjHhCa2LqfJsx5SBKUx8oEuuaM1hhp6QMHttvBQKB1qLw1TmNZWKcKTGGnPnqoictn82o37uaf3BdTifGdm3kzrtRiniHLB3wqzdogqzRfMoU86qJk757hLAkJrqRUAXKvCJaeTM43pvBFT3k9cAmEtNUbhF9RuBrgy6KQXyyJXdPSWs4qShfdPZNVFSKF2R6sfzuWungE1VgJMcFYF5YTCtSpDrb2yHPoV632SHvMVR4p9BnjXpDVX9ZxKbGJB2xNvqC1mrH2qZTmwvRqdwQSG5GcnToDHhi1dLLCMv3qMSU5Ud1DURiDn5TzFJGmKMzCvuXTWgMFhXw2WfCfvcPNJSbCg7YV1yLm9FUKYEFJArVNMjBWqFasNnHNpShZNcN9R8XsYoihdNhAa1JfWFke3EyHcvfo34EJdAJKj71WbKvV6PLw4aPY8zop3Ab7cyNYCgc89YD7Hn5LPjPemXQVP1Yhb5CHiNLJ15fhAfx6VyMHr6NR2kBrHqkZrZxbL7P4LcJztYhBCqYxvPYubUrs8Z8cuFKWDDk82rDbexBvkDNaqVEpzmXJPHsqnBCUY5bheoJAVGuoA4M417vbgNMsEJAh8Hk2KoWTUjccGPrgeDDwmPu7CiWZ8y6rnzzP77jJTBdjh5Zvp3BSGkE6d36U9UEwMpwDD6gUhwGVghjE7UmgiryMhTrMUSfcixpfGGHvdga3PSVEvJfNYb77XQx6qTYzygCHHkZG7ot8qjDETsvLFAREPyjDPDvYd1FRykakiHoNHXUZKm3K1Pj69Vg2rafebNQbi3v1kNYkvHW53rQ2NmxRkhL667xFYuusJZgpioN8oXPHZ5M4F7yXFCTkjUsnCAYz2zrkSQ3zComYi4yw3S7W499F5DYYy88DqAS9bbRhHDec1\"}], \"assertionMethod\": [\"did:web:agent.example#key-1\", \"did:web:agent.example#key-2\"], \"x\": 1, \"x\": 2}"
+       "did:web:agent.example": "{\"@context\": [\"https://www.w3.org/ns/did/v1\", \"https://w3id.org/security/multikey/v1\"], \"id\": \"did:web:agent.example\", \"verificationMethod\": [{\"id\": \"did:web:agent.example#key-1\", \"type\": \"Multikey\", \"controller\": \"did:web:agent.example\", \"publicKeyMultibase\": \"z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP\"}, {\"id\": \"did:web:agent.example#key-2\", \"type\": \"Multikey\", \"controller\": \"did:web:agent.example\", \"publicKeyMultibase\": \"ukCRcR9PCuZ4s63_7xziTcWhu0VyquYn3kkKH1BiJt5lUCbDzBfjL7QdKL7Db6Y3doEWmkh2xJZ3nAG2U_sLFC6t0iOvfLLuMTjdh-jvqgDhT1jVESBYOVA3tjtNdVby3fWNtnNmV0EE8k70LyKhge4ynAP468Dl6blUUluJ5MU1suVf-taqm4lcWITsmxHtcZtCawJQv63_WTp1rPkP8F8r99lBjEvfTi-wMDt2Q8X0115-RaJFel7r-QfSP34PPwVzUBGaRlztxsAcbyUfJuxqDEF0k_q0QU_9yzaaUGQ5_h6S5G25FuxvhCinjagtp9XM1TyAA92Ja13SFBsI8lpKjrr9bLSqHrQg12IHxWZtA8zbcM-dsOemh9v1MbeG8M_5Lj5iwME2D5Wzc4ndvtVpf0ZhZJ98f-yLaEUS2bBwTckyZjqGSLeqvzT9Ejvvk675dfOCjotaGK39U9Wh0Nr27WPSG1_kJRndi4awwnNWTt6UuYwTnlJl5Hf2p6bkYEMM8jWxRkCSU026TXqu5SeATppWEgajYH6o0SLIMYkSkDWOf9fOO8fxETEeBGZHKIiSKclxxlgWdKdJ3slVPz6gCM6JYC17z8ErMhLpe3IHEatvTT5fb-GZ0dzbVy4aii1ojNyUtEVjWz-Y5TeE7q2LbxBz2aM8zXs0FRHQhue0ZO8uiW7nLNP8G3iHH86lSkuY9SlgVSwAKQoVlqfsuekYGiANedsrgc2kVXzA2tCYPNe6T1XoqP44Tsl_YmBda_S8rPqzJQaXtlTsWMVuOwBRCwB0txJC2HVgzWDJP0w-qMPyxaih7EHBbtWyQgi3H6sTC11x2MiHJGP2157uDzlTel3OuEGT63fDuokDGHK0woPq1XVOtaBXYo0ugKe8jl3YDeeps9ZMH537y0uQk9E0vfdty1ok_41oTZIw2HIWOZk1_kHA1IjKjGcP7imjSDtxAoxvfp6kDuBSvfa6LhQQFhcOs2aWv3-P1tAC57XBEKz5JqXBpKm_s_gD_rhXKJeSp0PM9DIbRXwN3W916CArPYSsldB71erNBFwK06Ny63WuKklLwFJoo0Y2ciiZ8hLKFAtlXJAhwPhTZ2zcxC7DC8wUUYkkLJwjb7HuLK3ReV9rlFre5oE-9L9ICCURSUsRVb342Z7XOA9KygXYTKieQj5aywBfYqYYc3JyEVDxNyo8qxQam5x0vjtB06SUaovG2p9xpK-TscYHHktRseuhVTBuxzYRutzilQGTXhXmMm-aiLg8K19LCAoSCGRQ_8_QFc1H2FXU8TtCYZdWBWvDnKzYTwotJV0fWs0xHz01l76dLour0EVa9Vcr9ZfnS43EyxLL2FrZhAUTSs49Q3O-D6DBm2ew5Y8Rrje5Gs8rvp-TLCmpRlKKn0LFpeWBjNdjYRXU5c31ljxffSqRSsLtnm5w4ZsQtgtQ-zEFvk_23Z8S1b5cd3fRbcaytzNojzJA0gE1DHt1ipZdFmDMCT31a9WncIE2ZT1NSwJOudjuziMS8_oH1E_7IpCWqYu5zT3dYysRtrh4qKLqGvovvML5I_EXkRJOjfGmLEnGViF5Lt2yv4jgS6xAyf7UwMHVUINYRTgdj8FNJ6ETLZ63AbIP8lDsdgxM3hHgJN0NFQ4zhbjOynm-UvMCab-bTxbMado1Pusfom0D6mJMknDtyUVeWu2OL--vN8xmh0jZFj9NTmQzt2SeLGJRPNx-W7ViJjMOnuZ9b0cyiDTj3mx564zRg\"}], \"assertionMethod\": [\"did:web:agent.example#key-1\", \"did:web:agent.example#key-2\"], \"x\": 1, \"x\": 2}"
       }
      },
      "reply": {
@@ -5833,133 +5629,35 @@
    ]
   },
   {
-   "case": "post-quantum: it holds ML-DSA-44, its credential carries ML-DSA-44 under its older name",
+   "case": "post-quantum: it holds ML-DSA-44, its credential carries ML-DSA-44 under its older name (refused)",
    "rounds": [
     {
      "answers": {},
      "reply": {
-      "next": "fetch",
-      "fetch": {
-       "documents": [
-        "did:web:agent.example"
-       ]
-      }
-     }
-    },
-    {
-     "answers": {
-      "documents": {
-       "did:web:agent.example": {
-        "@context": [
-         "https://www.w3.org/ns/did/v1",
-         "https://w3id.org/security/multikey/v1"
-        ],
-        "id": "did:web:agent.example",
-        "verificationMethod": [
-         {
-          "id": "did:web:agent.example#key-1",
-          "type": "Multikey",
-          "controller": "did:web:agent.example",
-          "publicKeyMultibase": "z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP"
-         }
-        ],
-        "assertionMethod": [
-         "did:web:agent.example#key-1"
-        ]
-       }
-      }
-     },
-     "reply": {
-      "next": "mark",
-      "replay": {
-       "key": "b1afb5af546afff7a4684d26f9d15e6ceb82350f75a6886007653f5c6403f2f4",
-       "expiresAt": 1777637160.0
-      },
-      "seen": {},
-      "ifFirst": {
-       "valid": true,
-       "reason": null,
-       "code": null,
-       "issuer": "did:web:agent.example",
-       "passport": {
-        "sub": "did:web:agent.example",
-        "issuer": "did:web:agent.example",
-        "validFrom": "2026-05-01T11:59:00Z",
-        "validUntil": "2026-05-01T12:04:00Z",
-        "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000001",
-        "intent": {
-         "action": "read",
-         "target": "did:web:files.example",
-         "resource": "https://files.example/q3"
-        },
-        "reputationScore": null,
-        "delegationChain": [],
-        "parentGrantDigest": null
-       },
-       "keep": []
-      },
-      "ifUsed": {
+      "next": "done",
+      "outcome": {
        "valid": false,
-       "reason": "this credential was already used",
+       "reason": "a proof uses an unsupported cryptosuite",
        "code": null,
        "issuer": null,
        "passport": null,
        "keep": []
       },
-      "ifFailed": {
-       "valid": false,
-       "reason": "the replay store could not answer",
-       "code": null,
-       "issuer": null,
-       "passport": null,
-       "keep": []
-      }
+      "seen": {}
      }
     }
    ]
   },
   {
-   "case": "post-quantum: it holds ML-DSA-44, its credential's proof is given the older name",
+   "case": "post-quantum: it holds ML-DSA-44, its credential's proof is given the older name (refused)",
    "rounds": [
     {
      "answers": {},
      "reply": {
-      "next": "fetch",
-      "fetch": {
-       "documents": [
-        "did:web:agent.example"
-       ]
-      }
-     }
-    },
-    {
-     "answers": {
-      "documents": {
-       "did:web:agent.example": {
-        "@context": [
-         "https://www.w3.org/ns/did/v1",
-         "https://w3id.org/security/multikey/v1"
-        ],
-        "id": "did:web:agent.example",
-        "verificationMethod": [
-         {
-          "id": "did:web:agent.example#key-1",
-          "type": "Multikey",
-          "controller": "did:web:agent.example",
-          "publicKeyMultibase": "z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP"
-         }
-        ],
-        "assertionMethod": [
-         "did:web:agent.example#key-1"
-        ]
-       }
-      }
-     },
-     "reply": {
       "next": "done",
       "outcome": {
        "valid": false,
-       "reason": "the signature does not verify",
+       "reason": "a proof uses an unsupported cryptosuite",
        "code": null,
        "issuer": null,
        "passport": null,
@@ -5978,7 +5676,7 @@
      "reply": {
       "next": "mark",
       "replay": {
-       "key": "9325bd2c702f777e2e4fc31652c5d013dedacacb4ac10d6932b38b681149b8c5",
+       "key": "884fca7ea76e834f5c99461b09afc3f63eabda4ca05027dee5168f691ff12743",
        "expiresAt": 1777637160.0
       },
       "seen": {},
@@ -6084,64 +5782,16 @@
     {
      "answers": {},
      "reply": {
-      "next": "mark",
-      "replay": {
-       "key": "8b7d6cf75d139875fad8996550de59ecd9efde719e600c3229f9b65ebf357235",
-       "expiresAt": 1777637160.0
-      },
-      "seen": {},
-      "ifFirst": {
-       "valid": true,
-       "reason": null,
-       "code": null,
-       "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
-       "passport": {
-        "sub": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
-        "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
-        "validFrom": "2026-05-01T11:59:00Z",
-        "validUntil": "2026-05-01T12:04:00Z",
-        "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000001",
-        "intent": {
-         "action": "read",
-         "target": "did:web:files.example",
-         "resource": "https://files.example/q3"
-        },
-        "reputationScore": null,
-        "delegationChain": [
-         {
-          "issuer": "did:key:z6Mkj1MDZKcfx9AX5CeXHdysiGkRLzBbALyFuShD6wNeY1E3",
-          "subject": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
-          "intent": {
-           "action": "read",
-           "target": "did:web:files.example",
-           "resource": "https://files.example/",
-           "delegatee": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX"
-          },
-          "validFrom": "2026-05-01T11:58:00Z",
-          "validUntil": "2026-05-01T12:58:00Z",
-          "parentProofValue": "zt8HEURzp5qsDRxHAjpmJNCVyY1pRPMTzBPxgfD9WvTaQiLKraumccPzayZr4bE5"
-         }
-        ],
-        "parentGrantDigest": null
-       },
-       "keep": []
-      },
-      "ifUsed": {
+      "next": "done",
+      "outcome": {
        "valid": false,
-       "reason": "this credential was already used",
+       "reason": "delegation_signature_invalid",
        "code": null,
        "issuer": null,
        "passport": null,
        "keep": []
       },
-      "ifFailed": {
-       "valid": false,
-       "reason": "the replay store could not answer",
-       "code": null,
-       "issuer": null,
-       "passport": null,
-       "keep": []
-      }
+      "seen": {}
      }
     }
    ]

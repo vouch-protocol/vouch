@@ -143,17 +143,23 @@ public class AgentIdentityParityTests
         Func<byte[], byte[]> sign = input => SignWith(seed, input);
 
         AgentIdentity held = AgentIdentity.FromBackend(did, multikey, sign);
-        string credential = held.Sign("read", "files", "a");
-        Assert.True(held.Verify(credential));
+        // Post-quantum by default: a key held elsewhere signs with PostQuantum = false.
+        var refused = Assert.Throws<VouchException>(() => held.Sign("read", "files", "a"));
+        Assert.Contains("PostQuantum = false", refused.Message);
+        var classical = new SignOptions { PostQuantum = false };
+        string credential = held.Sign("read", "files", "a", classical);
+        Assert.False(held.Verify(credential));
+        Assert.True(held.Verify(credential, StatusCheck.NoLists, requirePostQuantum: false).Valid);
         Assert.Throws<VouchException>(() => held.Save());
         Assert.Throws<VouchException>(() => held.Sign("read", "files", "a", new SignOptions { PostQuantum = true }));
-        Assert.NotEmpty(held.Delegate(AgentIdentity.Create().Did, "read", "files", "reports"));
+        Assert.Throws<VouchException>(() => held.Delegate(AgentIdentity.Create().Did, "read", "files", "reports"));
+        Assert.NotEmpty(held.Delegate(AgentIdentity.Create().Did, "read", "files", "reports", new DelegateOptions { PostQuantum = false }));
 
         string other = AgentIdentity.Create().Did.Substring(8);
-        Assert.Throws<VouchException>(() => AgentIdentity.FromBackend("did:web:a.example", other, sign).Sign("read", "files", "a"));
-        Assert.Throws<VouchException>(() => AgentIdentity.FromBackend(did, multikey, _ => throw new IOException("down")).Sign("read", "files", "a"));
+        Assert.Throws<VouchException>(() => AgentIdentity.FromBackend("did:web:a.example", other, sign).Sign("read", "files", "a", classical));
+        Assert.Throws<VouchException>(() => AgentIdentity.FromBackend(did, multikey, _ => throw new IOException("down")).Sign("read", "files", "a", classical));
         Assert.Throws<VouchException>(() => AgentIdentity.FromBackend(did, "nonsense", sign));
-        Assert.Throws<VouchException>(() => AgentIdentity.FromBackend(did, multikey, _ => new byte[64]).Sign("read", "files", "a"));
+        Assert.Throws<VouchException>(() => AgentIdentity.FromBackend(did, multikey, _ => new byte[64]).Sign("read", "files", "a", classical));
     }
 
     [Fact]
@@ -170,6 +176,9 @@ public class AgentIdentityParityTests
     public void AChainIsCheckedFromTheRootYouName()
     {
         AgentIdentity boss = AgentIdentity.Create(), helper = AgentIdentity.Create(), checker = AgentIdentity.Create();
+        // A did:key names only its Ed25519 key: the checker pins each ML-DSA key.
+        checker.Trust(boss.Did, boss.PublicKeyB64, boss.MldsaPublicKeyB64);
+        checker.Trust(helper.Did, helper.PublicKeyB64, helper.MldsaPublicKeyB64);
         string grant = boss.Delegate(helper.Did, "pay", "bank", "accounts/7", new DelegateOptions { MaxSpend = 50 });
         Assert.Throws<VouchException>(() => helper.Sign("pay", "bank", "accounts/7", new SignOptions { ParentCredential = grant, Amount = 80 }));
         var pay = new SignOptions { ParentCredential = grant, Amount = 20 };
@@ -183,8 +192,11 @@ public class AgentIdentityParityTests
         Assert.False(checker.VerifyWithOptions(Swapped(credential, "accounts/7", "accounts/8"), from).Valid);
         Assert.True(checker.VerifyWithOptions(credential, from).Valid);
         Assert.Equal("this credential was already used", checker.VerifyWithOptions(credential, from).Reason);
-        var quantum = new AgentVerifyOptions { TrustedRoot = new[] { boss.Did }, RequirePostQuantum = true };
-        Assert.False(checker.VerifyWithOptions(helper.Sign("pay", "bank", "accounts/7", pay), quantum).Valid);
+        var classicalPay = new SignOptions { ParentCredential = grant, Amount = 20, PostQuantum = false };
+        Assert.False(checker.VerifyWithOptions(helper.Sign("pay", "bank", "accounts/7", classicalPay), from).Valid);
+        // The opt-out still refuses it: the helper's ML-DSA key is known.
+        var loose = new AgentVerifyOptions { TrustedRoot = new[] { boss.Did }, RequirePostQuantum = false };
+        Assert.False(checker.VerifyWithOptions(helper.Sign("pay", "bank", "accounts/7", classicalPay), loose).Valid);
         Assert.False(checker.VerifyWithOptions("not json", from).Valid);
     }
 }

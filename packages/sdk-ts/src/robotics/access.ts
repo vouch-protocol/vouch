@@ -36,6 +36,7 @@ import {
   untilOf,
   wrapAs,
 } from './core-bridge';
+import { type PostQuantumCheck, type PostQuantumSigning, pqRule } from './post-quantum-rule';
 import { type Keys, PinnedIssuer, issuerSet, noKeySource } from './verify';
 
 export const ACCESS_GRANT_TYPE = 'InfrastructureAccessGrant';
@@ -45,7 +46,7 @@ export const ACCESS_REQUEST_TYPE = 'InfrastructureAccessRequest';
 // Access grant (operator -> robot)
 // ---------------------------------------------------------------------------
 
-export interface BuildAccessGrantOptions {
+export interface BuildAccessGrantOptions extends PostQuantumSigning {
   robotDid: string;
   resource: string;
   operations: string[];
@@ -74,7 +75,8 @@ export async function buildAccessGrant(
         validUntil: untilOf(issued, opts.validSeconds),
       }),
     },
-    wrapAs(RoboticsError)
+    wrapAs(RoboticsError),
+    opts.postQuantum
   );
 }
 
@@ -86,8 +88,9 @@ export async function buildAccessGrant(
 export function verifyAccessGrant(
   grant: Record<string, unknown>,
   operatorKeys: Keys,
-  opts: { now?: Date | string; trustedOperators?: Set<string> } = {}
+  opts: { now?: Date | string; trustedOperators?: Set<string> } & PostQuantumCheck = {}
 ): { ok: boolean; subject?: Record<string, unknown> } {
+  const rule = pqRule(opts);
   const k = keyArgs(grant, operatorKeys);
   if (!k) return { ok: false };
   const trusted = trustedList(opts.trustedOperators);
@@ -95,6 +98,7 @@ export function verifyAccessGrant(
   const subject = rverify('verify_access_grant', {
     credential: defined({ grant, operatorDid: k.issuerDid, trustedOperators: trusted, now: nowArg(opts.now) }),
     operatorPublicKey: k.publicKey,
+    ...rule,
   });
   return subject ? { ok: true, subject } : { ok: false };
 }
@@ -109,7 +113,7 @@ function trustedList(t: Set<string> | undefined): string[] | undefined | null {
 // Access request (robot) + authorize decision (resource, offline)
 // ---------------------------------------------------------------------------
 
-export interface BuildAccessRequestOptions {
+export interface BuildAccessRequestOptions extends PostQuantumSigning {
   robotDid: string;
   resource: string;
   operation: string;
@@ -138,7 +142,8 @@ export async function buildAccessRequest(
         zone: opts.zone,
       },
     },
-    wrapAs(RoboticsError)
+    wrapAs(RoboticsError),
+    opts.postQuantum
   );
 }
 
@@ -154,7 +159,7 @@ export interface AuthorizeResult {
 /** How old an access request may be by default (seconds). */
 export const DEFAULT_MAX_REQUEST_AGE_SECONDS = 60;
 
-export interface AuthorizeAccessOptions {
+export interface AuthorizeAccessOptions extends PostQuantumCheck {
   now?: Date | string;
   /** Required: nonces already used; the request's nonce is added on allow. */
   seenNonces: Set<string>;
@@ -182,6 +187,7 @@ export function authorizeAccess(
   if (!opts || !(opts.seenNonces instanceof Set)) {
     throw new RoboticsError('seenNonces is required (replay protection)');
   }
+  const rule = pqRule(opts);
   const op = keyArgs(grant, operatorKeys);
   if (!op) return { ok: false, reasons: ['grant invalid or out of window'] };
   const granted = (grant?.credentialSubject as Record<string, unknown> | undefined)?.id;
@@ -209,6 +215,7 @@ export function authorizeAccess(
       }),
       operatorPublicKey: op.publicKey,
       robotPublicKey: robot.publicKey,
+      ...rule,
     });
   } catch (e) {
     return { ok: false, reasons: [coreMessage(e)] };

@@ -196,9 +196,9 @@ The sidecar speaks the same HTTP to every language.
 - `GET /pubkey`
 - `GET /.well-known/did.json`
 
-When the identity has no saved post-quantum key, `/sign/hybrid` answers 409. The
-advice is to run `vouch init --did <did> --add-post-quantum-key` (then set
-`signing.hybrid`).
+Both proofs are the default. When the identity has no saved post-quantum key,
+the sidecar does not start: run `vouch init --did <did> --add-post-quantum-key`,
+or set `"signing": {"hybrid": false}` to sign with Ed25519 alone.
 
 **What a request carries.** A request carries `intent`. It may add
 `validSeconds`, `reputationScore`, `credentialStatus` and `parentCredential` (a
@@ -482,7 +482,7 @@ services:
             - vouch-sidecar
 
     vouch-sidecar:
-        image: ghcr.io/vouch-protocol/sidecar:0.8.0
+        image: ghcr.io/vouch-protocol/sidecar:1.0.0
         user: "1000:1000" # your own user and group ids, from `id -u` and `id -g`
         command: --did did:web:agent.example.com --key /keys/agent.json --policy /policy/vouch-policy.json
         volumes:
@@ -499,7 +499,7 @@ runs as your own user.
 each release (such as `0.3.0`) and `latest`. It works on Intel and Arm machines
 and runs one binary. It's signed with cosign and a build provenance record. Check
 an image with
-`gh attestation verify oci://ghcr.io/vouch-protocol/sidecar:0.8.0 --repo vouch-protocol/vouch`.
+`gh attestation verify oci://ghcr.io/vouch-protocol/sidecar:1.0.0 --repo vouch-protocol/vouch`.
 
 The sidecar listens on `127.0.0.1` by default. The app shares the sidecar's
 network here, so it reaches the sidecar at `http://127.0.0.1:8877`, and nothing
@@ -534,7 +534,7 @@ spec:
         - name: llm-app
           image: your-llm-app
         - name: vouch-sidecar
-          image: ghcr.io/vouch-protocol/sidecar:0.8.0
+          image: ghcr.io/vouch-protocol/sidecar:1.0.0
           args: ["--did", "did:web:agent.example.com", "--key", "/keys/agent.json", "--policy", "/etc/vouch/vouch-policy.json"]
           volumeMounts:
               - name: vouch-key
@@ -582,7 +582,7 @@ chain, or Google application default credentials.
 
 - Without `--did`, the cloud key signs as a `did:key` of its public key. A
   `--did` that is the did:key of a different key is refused.
-- A cloud key can't be combined with `signing.hybrid`. A cloud key signs Ed25519
+- A cloud key needs `"signing": {"hybrid": false}`. A cloud key signs Ed25519
   proofs only, so `/sign/hybrid` with a cloud key answers 409. The post-quantum
   key stays with a saved identity.
 - AWS: make the key with key spec `ECC_NIST_EDWARDS25519` and key usage

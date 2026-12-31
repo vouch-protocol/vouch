@@ -48,6 +48,6 @@ def test_the_real_vault_keeps_a_lock_and_gives_it_back(real_vault):
         assert how.startswith("locked by "), how
         again = km.load_identity(pair.did)
         assert again.private_key_jwk == pair.private_key_jwk
-        assert again.mldsa44_keypair() == pair.mldsa44_keypair()
+        assert again.mldsa_keypair() == pair.mldsa_keypair()
     finally:
         vault.forget(params)

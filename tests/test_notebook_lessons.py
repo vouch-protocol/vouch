@@ -158,9 +158,9 @@ def test_the_first_lesson_runs_in_a_throwaway_folder():
     assert "tempfile.TemporaryDirectory(" in source
     assert "lesson.cleanup()" in source
     # Whoever installs the lesson gets a version that has AgentIdentity.
-    assert 'pip install "vouch-protocol[mcp]>=4.5.0"' in source
+    assert 'pip install "vouch-protocol[mcp]>=5.0.0"' in source
     readme = (NOTEBOOKS / "README.md").read_text(encoding="utf-8")
-    assert 'pip install "vouch-protocol[mcp]>=4.5.0"' in readme
+    assert 'pip install "vouch-protocol[mcp]>=5.0.0"' in readme
 
 
 def test_the_first_lesson_allows_and_refuses_what_it_says(tmp_path):
@@ -182,7 +182,9 @@ def test_the_first_lesson_allows_and_refuses_what_it_says(tmp_path):
         "not a sub-resource of parent 'customer/7'. You asked to sign for 'customer/8', and "
         "the grant you sign under covers only 'customer/7'. Sign for a resource inside the "
         "grant, or ask whoever gave you the grant for a wider one)",
-        "refused: untrusted issuer",
+        # The policy lists the helper's keys, so it is known, and a call of
+        # its own still needs a grant from the AI assistant.
+        "refused: credential did not verify",
     ], "\n".join(out)
     # The rules written in Python are the policy file's rules.
     assert "the same rules as the file: True" in out

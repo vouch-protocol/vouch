@@ -65,6 +65,8 @@ describe('Root of Trust: verify a Python-signed chain (interop)', () => {
     const result = await verifyIdentityChain(vector.agentIdentity, vector.recognizedIssuer, {
       trustedRoot: vector.trustedRoot,
       rootCredential: vector.rootOfTrust,
+      // The shared vector is signed with Ed25519 alone.
+      requirePostQuantum: false,
     });
 
     expect(result.ok).toBe(true);
@@ -139,6 +141,8 @@ describe('Root of Trust: adversarial rejection', () => {
     const result = await verifyIdentityChain(tampered, vector.recognizedIssuer, {
       trustedRoot: vector.trustedRoot,
       rootCredential: vector.rootOfTrust,
+      // The shared vector is signed with Ed25519 alone.
+      requirePostQuantum: false,
     });
     expect(result.ok).toBe(false);
     expect(result.reason).toBe('identity_proof_invalid');
@@ -157,6 +161,8 @@ describe('Root of Trust: adversarial rejection', () => {
     const result = await verifyIdentityChain(tampered, vector.recognizedIssuer, {
       trustedRoot: vector.trustedRoot,
       rootCredential: vector.rootOfTrust,
+      // The shared vector is signed with Ed25519 alone.
+      requirePostQuantum: false,
     });
 
     expect(result.ok).toBe(false);
@@ -180,6 +186,7 @@ describe('Root of Trust: the action credential is accepted once', () => {
     verifyIdentityChain(vector.agentIdentity, vector.recognizedIssuer, {
       trustedRoot: vector.trustedRoot,
       actionCredential: action,
+      requirePostQuantum: false,
       ...extra,
     });
 

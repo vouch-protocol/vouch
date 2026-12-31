@@ -144,7 +144,7 @@ def _forget(signer: Any) -> None:
     """Let go of the owner key before the agent starts, so it does not sit in
     this process's memory for the whole run. Python cannot wipe the bytes, so
     every reference is dropped and the memory is collected."""
-    for name in ("_key", "_raw_priv", "_mldsa44_secret", "_slhdsa128_secret"):
+    for name in ("_key", "_raw_priv", "_mldsa_secret", "_slhdsa128_secret"):
         if hasattr(signer, name):
             setattr(signer, name, None)
     gc.collect()
@@ -330,22 +330,29 @@ def cmd_job_start(args: Any) -> int:
         return 1
     ids = rule("job.newIds")
     store = FileJobStore(ids["storeId"], create=True)
-    card = issue_card(owner, agent.did, body, store_id=store.store_id, target=target)
+    try:
+        card = issue_card(owner, agent.did, body, store_id=store.store_id, target=target)
+    except ValueError as e:
+        # For example an owner key with no ML-DSA part: the message says what to run.
+        _forget(owner)
+        raise SystemExit(f"vouch job: the card was not signed: {e}") from None
     _forget(owner)
     del owner
     card_path = store.keep_card(card)
     _say(f"vouch job: signed. The job is {store.store_id}; its card is {card_path}")
     if isinstance(card.get("proof"), list):
         _say(
-            "vouch job: your key has an ML-DSA-44 part, so the card carries two signatures, "
+            "vouch job: your key has an ML-DSA part, so the card carries two signatures, "
             "Ed25519 and ML-DSA-44, and so will your yes and your stop"
         )
-        pin = _mldsa44_pin(card)
+        pin = _mldsa_pin(card)
         if pin:
             _say(
-                "vouch job: the card names your ML-DSA-44 key itself, so on its own it is only as "
-                "strong as Ed25519. Give each guard this pin, under trust.keys in its policy, "
-                "and set credential.requirePostQuantumJobCards there to refuse cards with no pin:"
+                "vouch job: the card names your ML-DSA key itself, so on its own it is only as "
+                "strong as Ed25519. Give each guard this pin, under trust.keys in its policy: "
+                "with it, the guard keeps its post-quantum default and takes the agents' own "
+                "Ed25519 calls under this card. Also set "
+                "credential.requirePostQuantumJobCards there to refuse cards with no pin:"
             )
             _say(f"  {pin}")
     _say(f"vouch job: to stop it: vouch revoke {shlex.quote(card_path)}")
@@ -394,21 +401,21 @@ def _card_of(store_id: str) -> Optional[Dict[str, Any]]:
     return card
 
 
-def _mldsa44_pin(card: Mapping[str, Any]) -> Optional[str]:
+def _mldsa_pin(card: Mapping[str, Any]) -> Optional[str]:
     """The trust.keys entry that pins the card owner's keys, as one line of
-    JSON, when the owner is a did:key and the card names an ML-DSA-44 key."""
+    JSON, when the owner is a did:key and the card names an ML-DSA key."""
     owner = card.get("issuer")
     owner = owner.get("id") if isinstance(owner, dict) else owner
-    mldsa44 = (job_of(card) or {}).get("mldsa44PublicKey")
-    if not isinstance(owner, str) or not owner.startswith("did:key:") or not mldsa44:
+    mldsa = (job_of(card) or {}).get("mldsaPublicKey")
+    if not isinstance(owner, str) or not owner.startswith("did:key:") or not mldsa:
         return None
-    entry = {owner: {"ed25519": owner[len("did:key:") :], "mldsa44": mldsa44}}
+    entry = {owner: {"ed25519": owner[len("did:key:") :], "mldsa": mldsa}}
     return json.dumps(entry)[1:-1]
 
 
 def _yours_checked(card: Any) -> Optional[Dict[str, Any]]:
     """The card, when its proofs hold (both, when it names the owner's
-    ML-DSA-44 key) and it was signed by an identity saved on this computer;
+    ML-DSA key) and it was signed by an identity saved on this computer;
     else None."""
     try:
         if rule("job.cardVerify", card=card)["owner"] not in _yours():

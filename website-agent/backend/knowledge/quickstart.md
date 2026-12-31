@@ -1,8 +1,227 @@
 # Quickstart
 
-There are two quick ways to start. You can make an agent sign every tool call
-with one line of code, or you can sign a single credential by hand. Each takes
-about five minutes.
+The 5-minute quickstart below is the fastest way to see every part work
+together. After it, there are two more quick ways to start: make an agent sign
+every tool call with one line of code, or sign a single credential by hand.
+
+## 5-minute quickstart, in Python and TypeScript
+
+In 5 minutes you go from nothing to a working result. You make an identity, sign a credential, and check it. Then you give a helper a job card from one prompt, and watch a guard refuse a call the card does not allow.
+
+Everything runs on your own computer. You need no domain and no server. It needs Vouch Protocol 5.0.0 or newer (the TypeScript SDK 6.0.0 or newer).
+
+### Step 1: install
+
+```bash
+pip install vouch-protocol                # Python, and the vouch command
+npm i @vouch-protocol-official/sdk        # TypeScript
+```
+
+The `vouch` command comes with the Python package. For TypeScript, install both: pip gives you `vouch init`, npm gives you the SDK.
+
+### Step 2: make your identity
+
+```bash
+vouch init
+```
+
+It prints your new DID, the name others know you by. Yours is different:
+
+```
+🔑 NEW AGENT IDENTITY GENERATED
+
+DID: did:key:z6MknVDoE9wyyV6CmQg9RKSHP8fCzRgEVNyGeLp8EkJ1iShQ
+```
+
+Your identity holds two keys. One is Ed25519, the signature in wide use today. The other is ML-DSA, which is built to hold up against quantum computers. Your computer's own vault keeps the lock (the macOS Keychain, Windows, or the keyring or TPM on Linux), so there is nothing to type.
+
+No vault on this computer, such as a server or a container? Then `vouch init` stops and says so. To try things out there, run `vouch init --no-passphrase`. It saves the identity in a file only you can read.
+
+### Step 3: sign a credential
+
+A credential is a signed note that says what your agent did. It now carries both signatures by default.
+
+```python
+from vouch import AgentIdentity
+
+me = AgentIdentity.load()  # the identity `vouch init` saved
+credential = me.sign(action="read", target="crm", resource="customers/7")
+print("Signatures:", ", ".join(proof["cryptosuite"] for proof in credential["proof"]))
+```
+
+```
+Signatures: eddsa-jcs-2022, mldsa44-jcs-2024
+```
+
+### Step 4: check it
+
+```python
+ok, passport = me.verify(credential)
+print("Valid:", ok, "| signed by me:", passport.issuer == me.did)
+```
+
+```
+Valid: True | signed by me: True
+```
+
+### Step 5: give a helper a job card from one prompt
+
+A job card is a permission for one job. You write one prompt, and Vouch Protocol drafts the card. You read it and say yes once. It uses plain word rules, no AI model.
+
+```python
+from vouch.job import MemoryJobStore
+
+helper = AgentIdentity(persist=False)  # a helper agent, kept in memory
+tools = [
+    {"name": "look_up_customer", "arguments": ["customer_id"]},
+    {"name": "delete_customer", "arguments": ["customer_id"]},
+]
+store = MemoryJobStore()  # the card's count, kept in memory
+
+
+def say_yes(screen, body):
+    print(screen)
+    return True  # in your app, ask the person here
+
+
+card = me.job_card(
+    "Look up 3 customers",
+    to=helper.did,
+    tools=tools,
+    target="crm",
+    store=store,
+    approve=say_yes,
+)
+```
+
+You see the card. The prompt asked for 3 lookups, so the helper gets 3. It never asked for a delete, so a delete waits for your yes:
+
+```
+JOB CARD    ends in 1 hour
+"Look up 3 customers"
+
+For:        this agent (did:key:z6Mk...uSW)
+Shared by:  this agent and every helper it creates
+
+LIMITED
+  look up customer     look_up_customer 3 different customers
+
+ASK ME FIRST
+  delete customer      delete_customer
+
+Everything else is refused.
+Counted at: this computer
+Fence: off. Your agent's own code could reach anything you can.
+That includes the counts on this computer: the limits hold for an agent that plays fair, and only the fence makes them hold for one that does not.
+Your key is not locked. An agent that reads it can sign as you.
+```
+
+"This agent" is the helper, and its DID ends differently in yours. The last line shows because this run used `vouch init --no-passphrase`.
+
+You also see a note on stderr: `AgentIdentity minted identity did:key:... (did:key, in memory only, not persisted)`. It is about the helper. A helper is made for one run and never saved, so this note is expected.
+
+### Step 6: watch a call outside the card get refused
+
+A guard stands in front of your tools and checks every call. It trusts cards you sign, so it pins both of your keys.
+
+```python
+from vouch import Guard
+from vouch.policy import Rules
+
+rules = Rules(target="crm", roots=[me.did]).trust_key(me)
+for tool in tools:
+    rules = rules.allow(tool["name"], resource="job:*/*")
+guard = Guard(rules, job_store=store, audit=False)
+
+
+def ask(action, **arguments):
+    request = helper.sign_call(action, parent_credential=card, **arguments)
+    decision = guard.check_call(request)
+    return "ALLOWED" if decision.allowed else "REFUSED: " + (decision.help or decision.reason)
+
+
+for number in range(1, 5):
+    print(f"Look up customer {number}:", ask("look_up_customer", customer_id=f"C{number}"))
+print("Delete customer 1:", ask("delete_customer", customer_id="C1"))
+```
+
+```
+Look up customer 1: ALLOWED
+Look up customer 2: ALLOWED
+Look up customer 3: ALLOWED
+Look up customer 4: REFUSED: This kind of action has used up its number on the job card, for the agent and all its helpers. The rest of the work can go on, and the owner can allow one more with vouch job approve.
+Delete customer 1: REFUSED: The job card says this action needs the owner's yes first. Wait for the owner to approve the request, then sign the call again.
+```
+
+Three lookups go through. The 4th is over the card's limit, and the delete needs your yes, so the guard refuses both. The guard also writes one line per call to its log (stderr), such as `DENY ... job limit reached`.
+
+All of it is in one file: [examples/quickstart_5min.py](https://github.com/vouch-protocol/vouch/blob/main/examples/quickstart_5min.py). Run `vouch init` once, then `python examples/quickstart_5min.py`.
+
+### The same in TypeScript
+
+Run `vouch init` first, as in step 2. Then save this as `quickstart.mjs` and run `node quickstart.mjs`:
+
+```js
+import { AgentIdentity, Guard, MemoryJobStore, policyFromObject } from '@vouch-protocol-official/sdk';
+
+// Steps 3 and 4: sign with two signatures, then check
+const me = await AgentIdentity.load(); // the identity `vouch init` saved
+const credential = await me.sign({ action: 'read', target: 'crm', resource: 'customers/7' });
+console.log('Signatures:', credential.proof.map((proof) => proof.cryptosuite).join(', '));
+const result = await me.verify(credential);
+console.log('Valid:', result.valid, '| signed by me:', result.passport?.issuer === me.did);
+
+// Step 5: one prompt becomes a job card for a helper
+const helper = await AgentIdentity.create(undefined, { persist: false });
+const tools = [
+  { name: 'look_up_customer', arguments: ['customer_id'] },
+  { name: 'delete_customer', arguments: ['customer_id'] },
+];
+const store = new MemoryJobStore();
+const card = await me.jobCard('Look up 3 customers', {
+  to: helper.did,
+  tools,
+  target: 'crm',
+  store,
+  approve: (screen) => {
+    console.log(screen);
+    return true; // in your app, ask the person here
+  },
+});
+
+// Step 6: a guard that trusts cards you sign, with both of your keys pinned
+const myKeys = { ed25519: await me.signer.getPublicKeyMultikey(), mldsa: me.signer.publicKeyMLDSAMultikey() };
+const policy = policyFromObject({
+  version: 1,
+  target: 'crm',
+  trust: { roots: [me.did], keys: { [me.did]: myKeys } },
+  rules: [{ did: '*', allow: tools.map((tool) => ({ action: tool.name, resource: 'job:*/*' })) }],
+});
+const guard = new Guard(policy, { jobStore: store, audit: false });
+
+async function ask(action, args) {
+  const request = await helper.signCall(action, args, { parentCredential: card });
+  const decision = await guard.checkCall(request);
+  return decision.allowed ? 'ALLOWED' : `REFUSED: ${decision.help ?? decision.reason}`;
+}
+for (let n = 1; n <= 4; n++) {
+  console.log(`Look up customer ${n}:`, await ask('look_up_customer', { customer_id: `C${n}` }));
+}
+console.log('Delete customer 1:', await ask('delete_customer', { customer_id: 'C1' }));
+```
+
+It prints the same lines as the Python steps, with `Valid: true | signed by me: true` in lower case.
+
+If `vouch init` kept the lock in your computer's vault, TypeScript opens it through the `vouch-sidecar` program. When that program is missing, `AgentIdentity.load()` says so, and the first `npx vouch-sidecar-ts` run downloads it.
+
+### What you just did
+
+- Made one identity with two keys.
+- Signed a credential with both signatures, and checked it.
+- Turned one prompt into a job card, and said yes once.
+- Saw the guard let 3 lookups through, and refuse the 4th and the delete.
+
+Next: write the card's limits yourself (`vouch job --limits card.yaml`), or put a guard in front of a real MCP server with [the first lesson](https://github.com/vouch-protocol/vouch/blob/main/docs/lessons/first-protected-mcp-server.md).
 
 ## Fastest start, no code
 
@@ -37,8 +256,8 @@ That one command writes:
 
 It also prints the command that starts the sidecar with the policy.
 
-Add `--post-quantum` to sign with both proofs. Then did.json also lists the
-post-quantum key (`#key-2`), and the policy it writes sets `signing.hybrid`.
+It signs with both proofs: did.json also lists the post-quantum key
+(`#key-2`). Add `--no-post-quantum` only for an Ed25519-only setup.
 
 When you're ready to write code against the SDK, carry on below.
 
@@ -304,8 +523,8 @@ write the DID document for it:
 vouch did-document --out did.json
 ```
 
-(`--post-quantum` also lists the post-quantum key. Use it only when you sign with
-both proofs, for example when the sidecar's policy sets `signing.hybrid`.)
+(It lists the post-quantum key too. Add `--no-post-quantum` only when you sign
+with Ed25519 alone.)
 
 Publish the file at `https://your-domain.example.com/.well-known/did.json`. Your
 domain's HTTPS server (Vercel, Netlify, GitHub Pages, Cloudflare Workers) serves
@@ -329,7 +548,7 @@ Swift (iOS and macOS), JVM (Java and Kotlin) and C/C++ are also available. See
 
 ## Next steps
 
-- With Vouch Protocol 4.5.0 or newer, you can also run the notebook lesson: [01-first-guarded-server.ipynb](https://github.com/vouch-protocol/vouch/blob/main/examples/notebooks/01-first-guarded-server.ipynb). It starts a guarded server, signs a call and shares a smaller permission with a second agent.
+- With Vouch Protocol 5.0.0 or newer, you can also run the notebook lesson: [01-first-guarded-server.ipynb](https://github.com/vouch-protocol/vouch/blob/main/examples/notebooks/01-first-guarded-server.ipynb). It starts a guarded server, signs a call and shares a smaller permission with a second agent.
 - Read `language-sdks.md` for every platform and its install command.
 - Read `credential-format.md` to understand the wire format.
 - Read `delegation.md` to chain credentials across principals.

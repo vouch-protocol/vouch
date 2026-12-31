@@ -23,7 +23,7 @@ Invoke when the user:
 - Mentions Vouch by name or package (`vouch-protocol`, `@vouch-protocol-official/core-wasm`, `vouch-sidecar`)
 - Wants to add agent identity to their LangChain / LangGraph / CrewAI / MCP / AutoGen / Goose / Vertex AI flow
 - Asks about Verifiable Credentials, Data Integrity proofs, or DIDs in the context of AI agents
-- Needs post-quantum signatures for regulated deployments (an `eddsa-jcs-2022` proof plus an `mldsa44-jcs-2024` proof on the same credential)
+- Asks about post-quantum signatures (from 5.0.0 every credential carries an `eddsa-jcs-2022` proof plus an `mldsa44-jcs-2024` proof by default)
 - Is building a multi-agent system and needs delegation chains
 - Asks how to revoke compromised agent credentials
 - Is debugging cross-language credential verification
@@ -52,7 +52,7 @@ Invoke when the user:
 - The robotics regulatory evidence pack (a robot's credentials checked against all five built-in conformance profiles, EU AI Act high-risk, ISO 10218, ISO/TS 15066, EU Machinery Regulation 2023/1230, and UL 3300, with one signed conformance attestation per profile) and the VLA accountability loop (verified model provenance on load, a pre-actuation physical scope gate, and a tamper-evident black box around a vision-language-action planner such as Gemini Robotics ER 2); triggers include EU AI Act robot evidence, robot conformance profiles, evidence pack, VLA accountability, robot black box, and pre-actuation gate.
 - The policy file (`vouch-policy.json`, one file read by every guard, the MCP signer, the vitals service, the sidecar and the media server), its `rules` (a rule matches an action, a target, and a resource with glob patterns on the resource: '*' is one path segment, '**' is any depth, and an optional `except` list that keeps part of what an entry allows closed, for that entry's action, to the callers of its block and everyone under their grants; calls it covers must name a plain resource of their own), and the one guard engine (`vouch.guard.Guard`) behind `vouch.guard.mcp.FastMCP` (a drop-in replacement for the MCP SDK's FastMCP in which every registered tool is protected by default and refuses to run without a Vouch Credential that verifies and passes the policy), `vouch.guard.fastapi.RouteGuard`, and the OpenAI, A2A and Hasura guards; triggers include vouch.guard, vouch-policy.json, `vouch policy init`, protected MCP server, policy rules, policy except, `--except`, action target resource, VOUCH_POLICY, VOUCH_KEY, unprotected tool, and MCP tool call authorization; the TypeScript equivalents are `Guard` and `requireGuard` in @vouch-protocol-official/sdk and `McpServer` and `guardServer` from @vouch-protocol-official/mcp-guard.
 - Swarms of agents and job cards (new in 5.0.0): the owner signs one job card, written by hand or drafted from the prompt, with what the agent is free to do, what it may do only so many times, and what it must ask about first; the agent and every helper it makes share one set of limits, and it works in all eight languages; triggers include job card, `vouch job`, `vouch job approve`, swarm, helpers, sub-agents sharing a limit, `AgentIdentity.job_card`, `jobCard`, `JobCard`, `MemoryJobStore`, `job_full`, `job_ask` and `job_outside`. See `reference/swarms.md`.
-- The Pacing Profile (`vouch.profiles.pacing` in Python, and in every language from the next release), verification primitives for proving a party held to an agreed pace of autonomous system development: compute census and restraint, autonomy depth (recursion), pre-registered steps, compute custody, pace epochs, sequential fuse, committed red lines, oversight ratio, weight-bound load authorization, sealed dissent, and simultaneous-reveal disclosure; triggers include Pacing Profile, vouch.profiles.pacing, red line commitment, pace epoch, compute census, and sealed dissent.
+- The Pacing Profile (`vouch.profiles.pacing` in Python, and in every language since 5.0.0), verification primitives for proving a party held to an agreed pace of autonomous system development: compute census and restraint, autonomy depth (recursion), pre-registered steps, compute custody, pace epochs, sequential fuse, committed red lines, oversight ratio, weight-bound load authorization, sealed dissent, and simultaneous-reveal disclosure; triggers include Pacing Profile, vouch.profiles.pacing, red line commitment, pace epoch, compute census, and sealed dissent.
 - Signed tool calls in Microsoft Agent Framework, Pydantic AI, AWS Strands Agents, LlamaIndex and the Claude Agent SDK (`vouch.integrations.agent_framework`, `pydantic_ai`, `strands`, `llama_index`, `claude_agent_sdk`, each with `sign_tools`, plus `signing_middleware`, `sign_toolset` or `signing_hook`) and in Mastra (`signMastraTools`); the ROS 2 action gate (`vouch_ros2`: signed action requests, operator grants, `sign_action_request`, `sign_operator_grant`, `verify_blackbox_file`) and Raspberry Pi wheels; the SPIFFE bridge (`vouch.identity.spiffe`, `VouchSpiffeBinding`, SPIRE, SVID, mTLS peer SPIFFE ID, `Guard(spiffe=...)`, the Go `spiffe` package); OpenTelemetry traces (`vouch.telemetry.enable`, `enableTelemetry`, `record_refused_issuers`, the `tracing` extra); and `vouch history` (one agent's timeline from local records, each one checked).
 
 ## Integration: lead with one line
@@ -103,10 +103,10 @@ deterministic path, then show lower-level APIs only if they ask:
   do next. When a chain of grants is the problem, or a credential was already
   used, it also has a fixed `code`, such as `scope_exceeds_parent` or
   `nonce_replay`. The code is spelled the same in every language. In a program,
-  match on the `code` when there is one, else on the `reason` (`code` and `help` are new in 4.5.0; not in 4.4.1), and show the
+  match on the `code` when there is one, else on the `reason` (`code` and `help` are new in 5.0.0; not in 4.4.1), and show the
   `help` to the user. The 12 codes are in `reference/troubleshooting.md`.
 - A server can cap how long a grant may last with `credential.maxGrantLifetime`
-  (such as `30d`), and keep part of a rule closed with `except` (both are new in 4.5.0; not in 4.4.1). A credential that
+  (such as `30d`), and keep part of a rule closed with `except` (both are new in 5.0.0; not in 4.4.1). A credential that
   ends while it is being checked is refused. `vouch scan` never prints a key.
 - Delegate with `vouch.delegate(..., to=agent_did)` plus `vouch.sign_tools([...], parent_credential=grant)`. To pass a grant on, give it as `parent_credential=`; the new grant names its parent by a digest, and the delegatee is handed the grant chain from `vouch.grant_chain(parent, sub_grant)`, a list of grants with the root first. A sub-grant handed on alone is refused. `vouch.verify` checks every grant in the chain: signature, delegatee, currency, that the chain starts at a trusted root, and that no step is broader than the one before it.
 - `import vouch` gives a small set of names (`AgentIdentity`, `Signer`, `Verifier`, `Guard`, `sign_tools`, `delegate`, `grant_chain`, `verify`, `resolve_did`, and a few more). Everything else is imported from its module, for example `from vouch.crypto import jcs`, `from vouch.did import webvh`, `from vouch.identity import threshold` or `from vouch.profiles.robotics import ...`.
@@ -121,7 +121,7 @@ A Vouch credential is a JSON object that:
 
 1. Names an agent (`did:web:agent.example.com` or `did:key:z6Mk...`)
 2. Names the action (`intent.action`, `intent.target`, `intent.resource`)
-3. Carries a Data Integrity proof (Ed25519), or a proof set adding an ML-DSA-44 proof
+3. Carries two Data Integrity proofs by default, Ed25519 and ML-DSA-44 (post-quantum)
 4. Optionally lists a delegation chain back to the human principal
 5. Optionally references a `credentialStatus` for per-credential revocation
 
@@ -143,6 +143,15 @@ versa.
 
 ## Tasks and quickstarts
 
+### "Can I see it all work in 5 minutes?"
+
+Yes: the "5-minute quickstart" section of `reference/quickstart.md`. It goes from
+`pip install vouch-protocol` (or `npm i @vouch-protocol-official/sdk`) and
+`vouch init` to a credential with two signatures, a check, a job card from one
+prompt, and a guard refusing a call outside the card. Each step shows its exact
+output. The Python steps are one file: `examples/quickstart_5min.py`. It needs
+Vouch Protocol 5.0.0 or newer.
+
 ### "What is the fastest way to get started, with no code?"
 
 Install the CLI in one line on Linux or macOS (on Windows, `pip install vouch-protocol`):
@@ -153,7 +162,7 @@ curl -fsSL https://vouch-protocol.org/install.sh | sh
 
 Then run `vouch` with no arguments for a short menu (sign git commits, or create an agent identity). For a full agent setup with recommended defaults and no prompts, `vouch onboard --quick` writes a working identity, a `vouch-policy.json`, a verifier, and heartbeat config in one command. Point non-programmers here first, then move to the SDK snippets below when they want to write code.
 
-For someone new who wants to learn by doing, and has Vouch Protocol 4.5.0 or newer, point them to the notebook lesson: `examples/notebooks/01-first-guarded-server.ipynb` (https://github.com/vouch-protocol/vouch/blob/main/examples/notebooks/01-first-guarded-server.ipynb). It starts a guarded server, signs a call and shares a smaller permission with a second agent.
+For someone new who wants to learn by doing, and has Vouch Protocol 5.0.0 or newer, point them to the notebook lesson: `examples/notebooks/01-first-guarded-server.ipynb` (https://github.com/vouch-protocol/vouch/blob/main/examples/notebooks/01-first-guarded-server.ipynb). It starts a guarded server, signs a call and shares a smaller permission with a second agent.
 
 ### "How do I sign my agent's action?"
 
@@ -176,7 +185,7 @@ proof attached as a sibling object. It is human-readable JSON.
 
 TypeScript and Go equivalents in `reference/typescript-sdk.md` and
 `reference/go-sidecar.md`. The lower-level way, with `generate_identity` and
-`Signer`, is in `reference/python-sdk.md`. New in the next release, in Python:
+`Signer`, is in `reference/python-sdk.md`. New in 5.0.0, in Python:
 `Signer(private_key=Path("agent.key.json"))` loads a key file, and `did` comes
 from the file.
 
@@ -212,34 +221,35 @@ revocation is its own check: give a guard a `RevocationRegistry`
 
 ### "How do I add post-quantum signatures?"
 
-Use the post-quantum profile. The post-quantum library is bundled with
-`pip install vouch-protocol`, so there is nothing else to install. Then:
-
+They are already on (from 5.0.0). `sign` and `delegate` add an `eddsa-jcs-2022`
+proof (Ed25519, 64 bytes) and an `mldsa44-jcs-2024` proof (ML-DSA-44, 2,420
+bytes) over the same document, and an SLH-DSA proof too when the signer holds
+that key. Verifiers expect both.
 
 ```python
 from vouch import Verifier
 
-signed = agent.signer.sign_post_quantum(
+signed = agent.signer.sign(
     action="submit_claim",
     target="claim:HC-001",
     resource="https://insurance.example.com/claims/HC-001",
 )
 # The verifier needs the ML-DSA-44 key too. A did:web DID lists it in its DID
-# document (`vouch did-document --post-quantum`); for a local check, pass it.
+# document; for a did:key or a local check, pass it.
 ok, passport = Verifier.verify(
     signed,
     public_key=agent.public_key_jwk,
-    mldsa44_public_key=agent.signer.public_key_mldsa44(),
+    mldsa_public_key=agent.signer.public_key_mldsa(),
 )
 ```
 
-`sign_post_quantum` adds an
-ML-DSA-44 proof, and an SLH-DSA proof too when the signer holds that key. Here
-the signer holds no SLH-DSA key, so the `proof` becomes an array of two Data
-Integrity proofs over the same document: an `eddsa-jcs-2022` proof (Ed25519 signature, 64 bytes, base58btc
-proofValue) and an `mldsa44-jcs-2024` proof (ML-DSA-44 signature, 2,420 bytes,
-base64url-nopad proofValue). Each verifies on its own, and both must verify for
-the credential to be accepted.
+- Ed25519 only: `post_quantum=False` when signing, and
+  `require_post_quantum=False` (policy `"credential": {"requirePostQuantum": false}`)
+  when verifying.
+- A did:key signer: pin both keys (`trust.keys`: `{"ed25519": ..., "mldsa": ...}`).
+- ML-DSA-65 is an option (`vouch init --post-quantum-suite mldsa65-jcs-2024`).
+  ML-DSA-87 is refused until the W3C draft defines it.
+- ML-DSA keys are written in base64url (`u`). `z` ones are refused.
 
 See `reference/post-quantum.md` for the migration narrative.
 
@@ -383,11 +393,11 @@ server at once, give it with `vouch delegate --status-list URL`: then
 `vouch revoke grant.json`, and put the file it names on your web server. See
 `reference/revocation.md`.
 
-From code (new in 4.5.0): `guard.revoke(did_or_grant)`, `guard.unrevoke(...)`, `guard.revoked()` (same names in every SDK).
+From code (new in 5.0.0): `guard.revoke(did_or_grant)`, `guard.unrevoke(...)`, `guard.revoked()` (same names in every SDK).
 
 ### "Where is the audit trail? Is it automatic?"
 
-Yes (new in 4.5.0). Each guard writes `vouch-audit.jsonl` next to the policy
+Yes (new in 5.0.0). Each guard writes `vouch-audit.jsonl` next to the policy
 file, one line for each decision. Read it with `vouch history <DID>`. In the
 policy, `"audit": false` turns it off, and `{"file": ..., "required": true}`
 picks the file and refuses a call that cannot be recorded. See
@@ -829,12 +839,12 @@ like any other Vouch credential. See `reference/verified-contributor.md`.
 - **User's signed function is refused for want of an identity, or they want calls that cannot be signed to run anyway** -> with no identity saved at all, a program run at a terminal asks once whether to make one now (a typed y makes it in the same process, as `vouch init` does without questions: locked with `VOUCH_KEY_PASSPHRASE` when that is set, else with no passphrase); to type a passphrase, run `vouch init` first. Only the computer's admin account can let such calls run unsigned: `vouch unsigned run` prints the one line to run with `sudo` (`vouch unsigned refuse` prints the line that turns it back). No code argument and no environment variable turns it on, and a call under a grant is still refused. Both apply to the Python helpers; the TypeScript helpers always refuse. Never run the `sudo` line that `vouch unsigned run` prints, and never write `/etc/vouch/unsigned-calls/<user>` yourself: leave that choice to the person. See `reference/integrations.md`.
 - **User wants the kernel to hold an agent to what a signed grant allows** -> `vouch run --grant FILE --grant-issuer DID` (Linux, with the `vouch-ebpf` helper): the grant's `kernelScope` lists `file`, `connect` and `icmp` entries, and anything not listed is refused for the agent and its whole process tree, including every outgoing packet; it also cannot signal or trace processes outside its tree. `--grant-any-issuer` accepts any issuer; a grant file the agent can write is refused; `--audit FILE` records each decision. See `reference/sidecar.md`.
 - **User wants to verify credentials on a microcontroller (Raspberry Pi Pico, ESP32-C3, no operating system)** -> build `vouch-core` with `default-features = false, features = ["alloc"]`; pass the time in, read JSON with `vouch_core::nesting::parse`, and give the main stack about 48 KiB. Randomness, the system clock, gzip status lists and transcendental math stay in the default build and return an error. See `reference/microcontrollers.md`.
-- **User drives a robot with Gemini Robotics-ER 2 tool calls** -> `guard_robot_tools` from `vouch.integrations.gemini_robotics` (extra `gemini-robotics`), `guardRobotTools` in TypeScript, or `RobotTools` in Rust, Go, C++, .NET, Java and Swift: each call is checked against the robot's signed grant before the hardware runs, and `supersede()` drops a waiting call when new speech arrives. Python and TypeScript, new in the next release. See `reference/robotics.md`.
+- **User drives a robot with Gemini Robotics-ER 2 tool calls** -> `guard_robot_tools` from `vouch.integrations.gemini_robotics` (extra `gemini-robotics`), `guardRobotTools` in TypeScript, or `RobotTools` in Rust, Go, C++, .NET, Java and Swift: each call is checked against the robot's signed grant before the hardware runs, and `supersede()` drops a waiting call when new speech arrives. New in 5.0.0 (TypeScript SDK 6.0.0, Go sidecar 1.0.0). See `reference/robotics.md`.
 - **User runs a robot on ROS 2, or on a Raspberry Pi** -> the `vouch_ros2` action gate (signed action requests from trusted planners, or under an operator's grant; only checked fields reach the actuators, the rest under `extra`; `verify_blackbox_file` checks the log). Ready-made aarch64 and armv7 wheels cover 64-bit and 32-bit Raspberry Pi OS. See `reference/robotics.md`.
 - **User has a grant and wants the agent to work under it** -> `VOUCH_GRANT=grant.json` in the agent's environment. Tools that say what they act on (`resource="orders/{order_id}"`) need no code changes: every call the agent signs is signed under that grant, and a call outside it does not run. The CLI, the MCP signer, the sidecar and the TypeScript wrappers read it too. `parent_credential=` in code comes first; `--no-parent` signs without it. See `reference/delegation.md`.
 - **User wants Codex, Claude Code or another MCP client to use a protected MCP server (such as one for your files or GitHub)** -> one command, `VOUCH_GRANT=grant.json vouch connect https://tools.example.org/mcp` (extra `mcp`; `vouch connect -- python3 server.py` for a server that is a program). It shows what each tool's calls are signed for, saves it, and prints the `codex mcp add` and `claude mcp add` lines. Each call is then signed on the way, and the model sees no credential. Run it with `--save` when there is no terminal, as when you run it for the user. See `reference/ai-assistants.md`.
 - **User wants Codex or Claude Code to sign other things, on request** -> `pip install "vouch-protocol[mcp-signer]"`, `vouch init -y`, `vouch policy init --signer --action ACTION`. The last one prints the `codex mcp add` line and the `claude mcp add` line. See `reference/ai-assistants.md`.
-- **Reading the caller's workload from its certificate in Rust, C++, .NET, Java or Swift** (new in the next release) -> give the guard a `PeerCertificate` and each call its certificate chain; see `reference/language-sdks.md`.
+- **Reading the caller's workload from its certificate in Rust, C++, .NET, Java or Swift** (new in 5.0.0) -> give the guard a `PeerCertificate` and each call its certificate chain; see `reference/language-sdks.md`.
 - **User already runs SPIFFE or SPIRE** -> the SPIFFE bridge: the agent signs a `VouchSpiffeBinding` from its checked SVID (`vouch.identity.spiffe.issue_binding`, Go `spiffe.IssueBinding`), and `Guard(policy, spiffe=SpiffeBindings(...))` refuses a call whose mTLS peer is not the bound workload (extra `spiffe`). From the command line, `vouch bind alice.pem` writes that binding to `bindings.json`, and `SpiffeBindings("bindings.json")` reads it again at every call. The MCP and HTTP guards can read the peer from the verified TLS client certificate on request (`peer_certificate=PeerCertificate({domain: "workspaces-ca.pem"})` on `FastMCP` (with `hostname=`), `guard_server` and `RouteGuard`, always together with `spiffe=` on the guard, served by uvicorn with `--http vouch.integrations.uvicorn_tls:HTTPProtocol`; TypeScript `new McpServer(info, { guard, peerCertificate: new PeerSpiffe({ bundles }) })` and `checkRequest(..., { peerCertificate: { socket, peer } })`, Go `spiffe.NewPeerReader`), checked against the trust bundle of the domain the ID names, never from a header. TypeScript has the bridge too. See `reference/python-sdk.md`, `reference/typescript-sdk.md` and `reference/go-sidecar.md`.
 - **User wants decisions in traces, or what one agent did** -> `vouch.telemetry.enable()` / `enableTelemetry(tracer)` for OpenTelemetry spans (no arguments, keys or refused issuers on a span unless named with `record_refused_issuers`; a refused call shows `<action>` on its span and digests of the tool name and resource in the guard log), and `vouch history <did>` for one checked timeline from local records. See `reference/python-sdk.md`.
 - **User wants to test, certify, or prove that an implementation, SDK, or port is conformant** -> the conformance levels L1 to L3 and the self-test runner (`python -m vouch.tools.conformance`), with a hosted verifier that mints a re-checkable badge coming. See `reference/conformance.md`.
@@ -867,7 +877,7 @@ For depth on any topic, read the relevant file under `reference/`:
 - `reference/disconnected-edge.md` - Trust at the disconnected edge (space, subsea, tactical): offline verification and bounded-staleness revocation
 - `reference/ai-assistants.md` - The four AI surfaces (Claude Skill, OpenAI GPT, Gemini Gem, Vouch Protocol AI Assistant) and how they compare
 - `reference/conformance.md` - Implementation conformance levels (L1-L3), the self-test runner, and the verified re-checkable badge
-- `reference/pacing-profile.md` - The Pacing Profile (`vouch.profiles.pacing`; every part is in every language from the next release): what each of the eleven modules answers, the main function names, how they compose, and a minimal example
+- `reference/pacing-profile.md` - The Pacing Profile (`vouch.profiles.pacing`; every part is in every language since 5.0.0): what each of the eleven modules answers, the main function names, how they compose, and a minimal example
 - `reference/troubleshooting.md` - Common errors and fixes
 - `reference/verified-contributor.md` - The Vouch Verified Contributor credential earned on a merged PR, and how to verify it
 - `reference/cli-flags.md` - Every `vouch` command-line flag with a note on when to use it and a real case

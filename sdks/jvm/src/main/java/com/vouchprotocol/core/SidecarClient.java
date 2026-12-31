@@ -46,7 +46,7 @@ public final class SidecarClient {
         private String parentCredential;
         private Integer reputationScore;
         private String credentialStatus;
-        private boolean postQuantum;
+        private boolean postQuantum = true;
 
         public SignOptions validSeconds(int value) {
             validSeconds = value;
@@ -69,7 +69,7 @@ public final class SidecarClient {
             return this;
         }
 
-        /** Ask for post-quantum signatures too. */
+        /** Ask for post-quantum signatures too. Default: true. False asks for the Ed25519 signature alone. */
         public SignOptions postQuantum(boolean value) {
             postQuantum = value;
             return this;

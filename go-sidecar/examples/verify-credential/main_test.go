@@ -10,17 +10,29 @@ import (
 	"github.com/vouch-protocol/vouch/go-sidecar/signer"
 )
 
-func writeFixture(t *testing.T) (string, string, []byte) {
+// writeFixture signs a credential with both proofs (the default), or with
+// the Ed25519 proof alone when classical, and returns its file, the issuer's
+// DID and ML-DSA Multikey, and its bytes.
+func writeFixture(t *testing.T, classical bool) (string, string, string, []byte) {
 	t.Helper()
 
 	identity, err := signer.GenerateIdentity("")
 	if err != nil {
 		t.Fatal(err)
 	}
+	_, mldsa, err := signer.GenerateMLDSAKey(signer.AlgorithmMLDSA44)
+	if err != nil {
+		t.Fatal(err)
+	}
 	issuer, err := signer.New(signer.Config{
-		DID:         identity.DID,
-		Ed25519Seed: identity.Seed,
+		DID:             identity.DID,
+		Ed25519Seed:     identity.Seed,
+		MLDSAPrivateKey: mldsa,
 	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mldsaMultikey, err := issuer.PublicKeyMLDSAMultikey()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -30,6 +42,7 @@ func writeFixture(t *testing.T) (string, string, []byte) {
 		Target:       "reports-api",
 		Resource:     "reports/q3",
 		ValidSeconds: 60,
+		PostQuantum:  signer.Bool(!classical),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -43,17 +56,17 @@ func writeFixture(t *testing.T) (string, string, []byte) {
 	if err := os.WriteFile(path, raw, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	return path, issuer.DID(), raw
+	return path, issuer.DID(), mldsaMultikey, raw
 }
 
 func TestVerifyCredentialAcceptsFixtureAndRefusesTampering(t *testing.T) {
-	path, issuer, raw := writeFixture(t)
+	path, issuer, mldsa, raw := writeFixture(t, false)
 	readRaw, credential, err := loadCredential(path)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	valid, reason, err := verifyCredential(readRaw, credential, issuer)
+	valid, reason, err := verifyCredential(readRaw, credential, issuer, mldsa)
 	if err != nil || !valid || reason != "" {
 		t.Fatalf("valid credential: valid=%v reason=%q err=%v", valid, reason, err)
 	}
@@ -66,7 +79,7 @@ func TestVerifyCredentialAcceptsFixtureAndRefusesTampering(t *testing.T) {
 	if err := json.Unmarshal(tampered, &tamperedCredential); err != nil {
 		t.Fatal(err)
 	}
-	valid, reason, err = verifyCredential(tampered, tamperedCredential, issuer)
+	valid, reason, err = verifyCredential(tampered, tamperedCredential, issuer, mldsa)
 	if err != nil {
 		t.Fatalf("tampered credential returned an error: %v", err)
 	}
@@ -82,5 +95,28 @@ func TestLoadCredentialRejectsTrailingJSON(t *testing.T) {
 	}
 	if _, _, err := loadCredential(path); err == nil {
 		t.Fatal("loadCredential accepted trailing JSON")
+	}
+}
+
+// Without the issuer's ML-DSA key a dual-proof credential cannot be checked,
+// and an Ed25519-only credential is refused by default.
+func TestVerifyCredentialNeedsThePostQuantumProof(t *testing.T) {
+	path, issuer, _, _ := writeFixture(t, false)
+	raw, credential, err := loadCredential(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if valid, reason, err := verifyCredential(raw, credential, issuer, ""); valid || (reason == "" && err == nil) {
+		t.Fatalf("a dual-proof credential passed without the ML-DSA key: %q %v", reason, err)
+	}
+	path, issuer, mldsa, _ := writeFixture(t, true)
+	raw, credential, err = loadCredential(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{"", mldsa} {
+		if valid, reason, _ := verifyCredential(raw, credential, issuer, key); valid || reason == "" {
+			t.Fatalf("an Ed25519-only credential passed (ML-DSA key given: %v)", key != "")
+		}
 	}
 }

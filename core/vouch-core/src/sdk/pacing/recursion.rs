@@ -6,7 +6,7 @@
 //! The rules are those of `vouch.profiles.pacing.recursion` in Python. Records
 //! are JSON values. An error is a refusal.
 //!
-//! New in the next release.
+//! New in 5.0.0.
 
 use std::time::SystemTime;
 

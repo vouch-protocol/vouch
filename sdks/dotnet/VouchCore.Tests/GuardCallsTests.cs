@@ -180,7 +180,11 @@ public class GuardCallsTests
             ["credentialSubject"] = new JsonObject { ["id"] = did, ["spiffeId"] = Agent, ["trustDomain"] = "example.org" },
         };
         string signed = Vouch.AttachProof(binding.ToJsonString(), seed, did + "#" + did["did:key:".Length..], At(0));
-        Rules rules = new Rules("crm", trustedRoot: did).Allow("read_customer", "customers/**");
+        // This is about certificates, so the agent holds the Ed25519 key alone and
+        // the guard takes that alone.
+        Rules rules = new Rules("crm", trustedRoot: did,
+                sections: new JsonObject { ["credential"] = new JsonObject { ["requirePostQuantum"] = false } })
+            .Allow("read_customer", "customers/**");
         var gate = new Guard(rules.ToPolicy(), new GuardOptions
         {
             Audit = Audit.Off,
@@ -192,7 +196,7 @@ public class GuardCallsTests
     }
 
     private static string Credential(AgentIdentity agent, string action = "read_customer", string resource = "customers/7")
-        => agent.Sign(action, "crm", resource);
+        => agent.Sign(action, "crm", resource, new SignOptions { PostQuantum = false });
 
     [Fact]
     public void TheWorkloadComesFromTheCertificateAlone()
@@ -253,7 +257,7 @@ public class GuardCallsTests
     public void AToolThatExistsButIsNotAllowedAndAResourceOutsideTheTemplate()
     {
         AgentIdentity agent = AgentIdentity.Create();
-        var gate = new Guard(new Rules("crm", trustedRoot: agent.Did).Allow("read_customer", "customers/**").ToPolicy(),
+        var gate = new Guard(new Rules("crm", trustedRoot: agent.Did).TrustKey(agent).Allow("read_customer", "customers/**").ToPolicy(),
             new GuardOptions { Audit = Audit.Off, ReplayStore = new MemoryReplayStore() });
         Decision Ask(string tool, JsonNode id, string signedFor)
         {
@@ -261,7 +265,7 @@ public class GuardCallsTests
             {
                 ["name"] = tool,
                 ["arguments"] = new JsonObject { ["id"] = id },
-                ["_meta"] = new JsonObject { ["com.vouch-protocol/credential"] = Credential(agent, tool, signedFor) },
+                ["_meta"] = new JsonObject { ["com.vouch-protocol/credential"] = agent.Sign(tool, "crm", signedFor) },
             };
             return gate.CheckToolCall(parameters.ToJsonString(), "customers/{id}");
         }

@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/cloudflare/circl/sign"
 	"github.com/cloudflare/circl/sign/mldsa/mldsa44"
 )
 
@@ -37,7 +38,7 @@ func edKey(v any) (ed25519.PublicKey, bool) {
 	return ed25519.PublicKey(raw), true
 }
 
-func mlKey(v any) (*mldsa44.PublicKey, bool) {
+func mlKey(v any) (sign.PublicKey, bool) {
 	text, ok := v.(string)
 	if !ok {
 		return nil, false
@@ -81,12 +82,12 @@ func apiOptions(r map[string]any) ([]VerifyOption, *spyReplayStore, bool) {
 		}
 		opts = append(opts, WithPublicKey(k))
 	}
-	if v, ok := r["mldsa44PublicKey"]; ok {
+	if v, ok := r["mldsaPublicKey"]; ok {
 		k, good := mlKey(v)
 		if !good {
 			return nil, nil, false
 		}
-		opts = append(opts, WithMLDSA44PublicKey(k))
+		opts = append(opts, WithMLDSAPublicKey(k))
 	}
 	if v, ok := r["slhdsa128PublicKey"]; ok {
 		text, _ := v.(string)
@@ -143,8 +144,8 @@ func apiOptions(r map[string]any) ([]VerifyOption, *spyReplayStore, bool) {
 			return nil, nil // not in the case: no answer
 		}))
 	}
-	if v, ok := r["mldsa44Keys"].(map[string]any); ok {
-		keys := map[string]*mldsa44.PublicKey{}
+	if v, ok := r["mldsaKeys"].(map[string]any); ok {
+		keys := map[string]sign.PublicKey{}
 		unusable := map[string]bool{}
 		for did, raw := range v {
 			if k, good := mlKey(raw); good {
@@ -154,7 +155,7 @@ func apiOptions(r map[string]any) ([]VerifyOption, *spyReplayStore, bool) {
 				unusable[did] = true
 			}
 		}
-		opts = append(opts, WithMLDSA44KeyResolver(func(did string) (*mldsa44.PublicKey, error) {
+		opts = append(opts, WithMLDSAKeyResolver(func(did string) (sign.PublicKey, error) {
 			if k, ok := keys[did]; ok {
 				return k, nil
 			}
@@ -164,9 +165,16 @@ func apiOptions(r map[string]any) ([]VerifyOption, *spyReplayStore, bool) {
 			return nil, nil
 		}))
 	}
-	if b, ok := r["requirePostQuantum"].(bool); ok && b {
-		opts = append(opts, WithRequirePostQuantum())
+	// As the core reads the request: absent means required.
+	require := true
+	if v, ok := r["requirePostQuantum"]; ok {
+		b, isBool := v.(bool)
+		if !isBool {
+			return nil, nil, false
+		}
+		require = b
 	}
+	opts = append(opts, WithRequirePostQuantum(require))
 	if s, ok := r["expectedResource"].(string); ok {
 		opts = append(opts, WithExpectedResource(s))
 	}
@@ -227,9 +235,9 @@ func TestVerifyDecisionVectorThroughVerifyWith(t *testing.T) {
 			}
 			valid, passport, reason, err := VerifyWithReason(cred, append([]VerifyOption{WithoutPinnedDidKey()}, opts...)...)
 			switch c.Expect["error"] {
-			case "missing_mldsa44_key":
-				if !errors.Is(err, ErrMissingMLDSA44Key) {
-					t.Fatalf("err = %v, want ErrMissingMLDSA44Key", err)
+			case "missing_mldsa_key":
+				if !errors.Is(err, ErrMissingMLDSAKey) {
+					t.Fatalf("err = %v, want ErrMissingMLDSAKey", err)
 				}
 				return
 			case "invalid_request":

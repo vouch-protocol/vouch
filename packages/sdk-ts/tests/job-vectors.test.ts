@@ -150,7 +150,7 @@ function playCounter(store: MemoryJobStore): void {
       step: { what: string; now: string; check: JobCheck; arguments: Record<string, unknown>; taken: unknown; answer: unknown },
       i: number,
     ) => {
-      for (const event of COUNTER.events as { after: number; kind: string; n: number; seed: string; seconds: number; now: string }[]) {
+      for (const event of COUNTER.events as { after: number; kind: string; n: number; seed: string; seconds: number; now: string; mldsaSecretKey: string }[]) {
         if (event.after !== i) continue;
         if (event.kind === 'stop') {
           store.stop();
@@ -163,6 +163,7 @@ function playCounter(store: MemoryJobStore): void {
           now: event.now,
           seconds: event.seconds,
           seed: event.seed,
+          mldsaSecretKey: event.mldsaSecretKey,
         });
         store.approve(event.n, approval, COUNTER.card, event.now);
       }
@@ -210,9 +211,10 @@ describe('the family counter (shared vector)', () => {
         now: COUNTER.owner.now,
         seconds: 300,
         seed,
+        mldsaSecretKey: COUNTER.owner.mldsaSecretKey,
       }).approval;
     // Another key cannot even make one.
-    expect(() => build('11'.repeat(32))).toThrow(/does not verify/);
+    expect(() => build('11'.repeat(32))).toThrow(/do not both verify under the owner's keys/);
     // The owner's yes to another request is not a yes to this one.
     const other = build(COUNTER.owner.seed, { ...request, requestId: 'AAAAAAAAAAAAAAAAAAAAAA' });
     expect(() => store.approve(1, other, COUNTER.card, COUNTER.owner.now)).toThrow();
@@ -237,6 +239,7 @@ describe('a yes counts only when it checks out at use', () => {
       now: COUNTER.owner.now,
       seconds: 60,
       seed: COUNTER.owner.seed,
+      mldsaSecretKey: COUNTER.owner.mldsaSecretKey,
     });
     store.approve(1, approval, COUNTER.card, COUNTER.owner.now);
     // Two minutes on, the yes ran out: the call is asked about again.
@@ -259,6 +262,7 @@ describe('a yes counts only when it checks out at use', () => {
       now: COUNTER.owner.now,
       seconds: 300,
       seed: COUNTER.owner.seed,
+      mldsaSecretKey: COUNTER.owner.mldsaSecretKey,
     });
     store.approve(1, approval, COUNTER.card, COUNTER.owner.now);
     expect(store.take(other.check, other.arguments, COUNTER.owner.now).answer).toBe('need_approval');

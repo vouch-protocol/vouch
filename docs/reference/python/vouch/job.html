@@ -744,7 +744,7 @@ carry to a device as a file.</p>
 <p>A yes to a request a device filed on its own (it names its <code>store</code>)
 names that store, so only that device may spend it, and it lasts until the
 card ends by default. Any other yes lasts 300 seconds by default and at
-most 900. A card that names the owner's ML-DSA-44 key gets a yes with both
+most 900. A card that names the owner's ML-DSA key gets a yes with both
 proofs, Ed25519 and ML-DSA-44.</p>
 
 <h6 id="raises">Raises:</h6>
@@ -797,7 +797,7 @@ pause, or a value is not one the core takes.</li>
     
             <div class="docstring"><p>Sign the owner's stop of a card: a file every device that counts the
 card honours (<code>store.stop(stop, card)</code>), for the card's whole window. A
-card that names the owner's ML-DSA-44 key gets a stop with both proofs.</p>
+card that names the owner's ML-DSA key gets a stop with both proofs.</p>
 
 <h6 id="raises">Raises:</h6>
 

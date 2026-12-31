@@ -127,7 +127,7 @@ Where you find the code:
 - `@signed` and the framework helpers: `.code` on `SigningRefusedError`.
 - C++, .NET, JVM and Swift: a `code` on the error. In C, `vouch_code_for` gives the code of a reason.
 
-(The `code` and `help` values, and `code_for`, are new in 4.5.0; not in 4.4.1.)
+(The `code` and `help` values, and `code_for`, are new in 5.0.0; not in 4.4.1.)
 
 To get the code of a reason you already have, use `code_for` from `vouch.refusals`
 in Python, `codeFor` in TypeScript and the JVM, `help.CodeFor` in Go,
@@ -143,18 +143,6 @@ Good to know:
 - A code is for programs, logs and tests to read. The check itself decides whether a call may run.
 
 ## Installation
-
-### `pip install vouch-protocol` fails while building `pqcrypto`
-
-**Why.** `pqcrypto` is the post-quantum library. It ships ready-made wheels for
-common platforms. On an unusual one, pip builds it from source, which needs a C
-compiler and the Python headers.
-
-**Fix.** Install those, then retry:
-
-- macOS: `xcode-select --install` then retry
-- Ubuntu/Debian: `apt install build-essential python3-dev` then retry
-- Windows: install Visual C++ Build Tools or use WSL
 
 ### `npm install @vouch-protocol-official/sdk` fails on Node 16
 
@@ -482,10 +470,11 @@ guard's log line ends with the cause:
 
 - `[a proof whose key is not known]`: the grant or the list carries a
   post-quantum proof, and the issuer does not publish that key. Sign it with
-  Ed25519 alone: `sign` for a grant, `sign_status_list(lst)` for a list.
+  Ed25519 alone: `post_quantum=False` on `sign` for a grant, or on
+  `sign_status_list` for a list.
 - `[a post-quantum proof is missing]`: the issuer publishes a post-quantum key.
-  Sign with it too: `sign_post_quantum` for a grant,
-  `sign_status_list(lst, post_quantum=True)` for a list.
+  Sign with it too, which is the default: `sign` for a grant,
+  `sign_status_list(lst)` for a list.
 
 ### "credential does not match request" or "credential already used"
 
@@ -827,13 +816,13 @@ When a credential does not verify, the `help` says which check failed. For examp
 
 A time is shown only when the signature checks out, because otherwise the time could have been changed. When the signature does not check out, the help says the request was changed after it was signed, or was not signed with this signer's key. Python, TypeScript and Go use the same words. The reasons, details and codes stay as they were.
 
-The signed time is in code too: `window_time` on Python's `VerifyOutcome`, `windowTime` on TypeScript's `VerifyOutcome`, `WindowTime` on Go's `VerifyOutcome`, and `"windowTime"` in the core's decision and fetch-plan answers. It is the end time for an expired request, or the start time for one not valid yet, in UTC. It is empty when the signature does not check out. New in the next release.
+The signed time is in code too: `window_time` on Python's `VerifyOutcome`, `windowTime` on TypeScript's `VerifyOutcome`, `WindowTime` on Go's `VerifyOutcome`, and `"windowTime"` in the core's decision and fetch-plan answers. It is the end time for an expired request, or the start time for one not valid yet, in UTC. It is empty when the signature does not check out. New in 5.0.0.
 
 ## The tool exists but is not allowed
 
 If a caller can see a tool in the server's tool list and a call is refused for "no matching rule", the help says: "This tool exists, but the server's policy does not allow this identity to use it on this target. Ask the owner of this server whether it should be allowed."
 
-A tool the list does not show the caller gets the same answer as a tool that does not exist, also when the call sends a `credential` argument. A call your code makes straight to the server object, such as `server.call_tool(...)` in a notebook, keeps the older help, because the server cannot tell which tools that caller may see. Connect a client to get the clearer words. The server's log tells its owner which policy file and action to change. `mcp-guard` for TypeScript does the same. New in the next release.
+A tool the list does not show the caller gets the same answer as a tool that does not exist, also when the call sends a `credential` argument. A call your code makes straight to the server object, such as `server.call_tool(...)` in a notebook, keeps the older help, because the server cannot tell which tools that caller may see. Connect a client to get the clearer words. The server's log tells its owner which policy file and action to change. `mcp-guard` for TypeScript does the same. New in 5.0.0.
 
 ## A private key file is refused
 

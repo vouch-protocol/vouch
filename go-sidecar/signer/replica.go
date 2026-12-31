@@ -18,6 +18,9 @@ type ReplicaOptions struct {
 	// CredentialStatus is a status list entry, so this agent can revoke the
 	// grant later.
 	CredentialStatus map[string]any
+	// PostQuantum is as in SignOptions: the grant carries both proofs unless
+	// it is Bool(false).
+	PostQuantum *bool
 }
 
 // IssueReplica makes a replica identity of this agent, and the chain it acts
@@ -68,6 +71,7 @@ func (a *AgentIdentity) IssueReplica(action, target, resource string, opts Repli
 		},
 		ValidSeconds:     valid,
 		CredentialStatus: opts.CredentialStatus,
+		PostQuantum:      opts.PostQuantum,
 		ParentChain:      held,
 	})
 	if err != nil {

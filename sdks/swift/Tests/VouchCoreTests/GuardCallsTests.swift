@@ -116,6 +116,8 @@ final class GuardCallsTests: XCTestCase {
         XCTAssertEqual(read(no, try chain("a long-lived ECDSA workload"), Date()), "svid_untrusted")
     }
 
+    private static let ed25519Accepted = #"{"credential":{"requirePostQuantum":false}}"#
+
     private func gate(reads: Bool) throws -> (AgentIdentity, Guard) {
         let keys = try Vouch.generateEd25519()
         let did = keys.didKey
@@ -132,7 +134,8 @@ final class GuardCallsTests: XCTestCase {
         let signed = try Vouch.attachProof(
             binding, seed: keys.seed, verificationMethod: "\(did)#\(did.dropFirst("did:key:".count))",
             created: format.string(from: now))
-        let rules = try Rules(target: "crm", trustedRoot: did).allow("read_customer", resource: "customers/**")
+        // The workload here holds an Ed25519 key alone, so this guard accepts that.
+        let rules = try Rules(target: "crm", trustedRoot: did, sections: GuardCallsTests.ed25519Accepted).allow("read_customer", resource: "customers/**")
         let guarded = try Guard(
             rules, replayStore: MemoryReplayStore(), spiffe: try SpiffeBindings(bindings: [signed]),
             peerCertificate: reads ? try PeerCertificate(bundles: bundles()) : nil, log: { _ in }, audit: .off)
@@ -140,7 +143,9 @@ final class GuardCallsTests: XCTestCase {
     }
 
     private func credential(_ agent: AgentIdentity) throws -> String {
-        try agent.sign(action: "read_customer", target: "crm", resource: "customers/7")
+        try agent.sign(
+            action: "read_customer", target: "crm", resource: "customers/7",
+            options: SignOptions(postQuantum: false))
     }
 
     func testTheWorkloadComesFromTheCertificateAlone() throws {
@@ -200,10 +205,9 @@ final class GuardCallsTests: XCTestCase {
     }
 
     func testAToolThatExistsButIsNotAllowedAndAResourceOutsideTheTemplate() throws {
-        let keys = try Vouch.generateEd25519()
-        let agent = AgentIdentity.load(did: keys.didKey, seed: keys.seed, publicKey: keys.publicKey)
+        let agent = try AgentIdentity.create()
         let guarded = try Guard(
-            try Rules(target: "crm", trustedRoot: keys.didKey).allow("read_customer", resource: "customers/**"),
+            try Rules(target: "crm", trustedRoot: agent.did, sections: PinnedKeys.sections(agent)).allow("read_customer", resource: "customers/**"),
             replayStore: MemoryReplayStore(), log: { _ in }, audit: .off)
         func ask(_ tool: String, _ id: String, signedFor: String) throws -> Decision {
             let credential = try agent.sign(action: tool, target: "crm", resource: signedFor)

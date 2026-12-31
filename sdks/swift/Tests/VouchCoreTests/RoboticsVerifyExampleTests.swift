@@ -41,11 +41,11 @@ final class RoboticsVerifyExampleTests: XCTestCase {
     private func signedScope() throws -> String {
         try VouchRobotics.buildPhysicalScopeCredential(
             signerSeed: assessorSeed,
-            paramsJson: """
+            paramsJson: Classical.params("""
                 {"issuerDid":"did:web:assessor.example.com","subjectDid":"did:web:robot.example.com",\
                 "maxForceN":80.0,"maxSpeedMps":1.5,"maxSpeedNearHumansMps":0.5,\
                 "allowedZones":["cell-3"],"validFrom":"2026-01-01T00:00:00Z"}
-                """
+                """)
         )
     }
 
@@ -54,12 +54,16 @@ final class RoboticsVerifyExampleTests: XCTestCase {
         let credential = try jsonString(v["robot_identity_credential"]!)
         let robotKey = try jwkPublicKey(v["robot_public_key_jwk"]!)
 
-        let subject = try VouchRobotics.verifyRobotIdentity(credential, robotPublicKey: robotKey, issuerDid: robotDid)
+        let subject = try VouchRobotics.verifyRobotIdentity(credential, robotPublicKey: robotKey, issuerDid: robotDid, postQuantumJson: Classical.rule)
         XCTAssertNotEqual(subject, "null", "the Python-minted identity must verify")
         XCTAssertTrue(subject.contains("\"make\":\"Acme Robotics\""))
 
+        // The vector's identity is classical: refused by default since 5.0,
+        // verified with the opt-out.
+        XCTAssertFalse(try VouchRobotics.verifyRobotCredential(credential, ed25519Public: robotKey, issuerDid: robotDid))
         XCTAssertTrue(
-            try VouchRobotics.verifyRobotCredential(credential, ed25519Public: robotKey, issuerDid: robotDid),
+            try VouchRobotics.verifyRobotCredential(
+                credential, ed25519Public: robotKey, issuerDid: robotDid, requirePostQuantum: false),
             "the identity credential proof must verify under the robot key"
         )
     }
@@ -123,13 +127,14 @@ final class RoboticsVerifyExampleTests: XCTestCase {
                 """
             let attestation = try VouchRobotics.buildConformanceAttestation(
                 signerSeed: assessorSeed,
-                paramsJson: params
+                paramsJson: Classical.params(params)
             )
 
             let subject = try VouchRobotics.verifyConformanceAttestation(
                 attestation,
                 publicKey: assessorKey,
-                issuerDid: assessorDid
+                issuerDid: assessorDid,
+                postQuantumJson: Classical.rule
             )
             XCTAssertNotEqual(subject, "null", "\(pid) attestation must verify")
             XCTAssertTrue(subject.contains("\"profileId\":\"\(pid)\""))
@@ -137,7 +142,7 @@ final class RoboticsVerifyExampleTests: XCTestCase {
             // A wrong key must not verify the attestation.
             XCTAssertEqual(
                 try VouchRobotics.verifyConformanceAttestation(
-                    attestation, publicKey: robotKey, issuerDid: assessorDid),
+                    attestation, publicKey: robotKey, issuerDid: assessorDid, postQuantumJson: Classical.rule),
                 "null"
             )
         }
@@ -151,7 +156,8 @@ final class RoboticsVerifyExampleTests: XCTestCase {
             actionJson: "{\"forceN\":20.0,\"speedMps\":0.3,\"nearHumans\":true,\"zone\":\"cell-3\"}",
             publicKey: assessorKey,
             issuerDid: assessorDid,
-            robotDid: robotDid
+            robotDid: robotDid,
+            postQuantumJson: Classical.rule
         )
         XCTAssertTrue(pick.contains("\"ok\":true"), "safe pick should pass: \(pick)")
 
@@ -160,7 +166,8 @@ final class RoboticsVerifyExampleTests: XCTestCase {
             actionJson: "{\"forceN\":10.0,\"speedMps\":0.2,\"nearHumans\":true,\"zone\":\"cell-3\"}",
             publicKey: assessorKey,
             issuerDid: assessorDid,
-            robotDid: robotDid
+            robotDid: robotDid,
+            postQuantumJson: Classical.rule
         )
         XCTAssertTrue(hand.contains("\"ok\":true"), "safe handover should pass: \(hand)")
 
@@ -169,7 +176,8 @@ final class RoboticsVerifyExampleTests: XCTestCase {
             actionJson: "{\"speedMps\":2.5,\"nearHumans\":true,\"zone\":\"cell-3\"}",
             publicKey: assessorKey,
             issuerDid: assessorDid,
-            robotDid: robotDid
+            robotDid: robotDid,
+            postQuantumJson: Classical.rule
         )
         XCTAssertTrue(sprint.contains("\"ok\":false"), "over-speed sprint should fail: \(sprint)")
         XCTAssertTrue(sprint.contains("speed_exceeded"))
@@ -179,7 +187,8 @@ final class RoboticsVerifyExampleTests: XCTestCase {
             actionJson: "{\"forceN\":15.0,\"speedMps\":0.5,\"zone\":\"loading-bay\"}",
             publicKey: assessorKey,
             issuerDid: assessorDid,
-            robotDid: robotDid
+            robotDid: robotDid,
+            postQuantumJson: Classical.rule
         )
         XCTAssertTrue(fetch.contains("\"ok\":false"), "out-of-zone fetch should fail: \(fetch)")
         XCTAssertTrue(fetch.contains("zone_not_allowed"))

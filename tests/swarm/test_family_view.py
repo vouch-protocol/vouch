@@ -820,6 +820,8 @@ def test_a_change_held_back_or_replayed_on_the_way_says_not_confirmed(swarm, med
     from vouch.job.family import family_events_as
     from vouch.job.vitals import NotConfirmed, VitalsJobStore
 
+    # The four helpers whose calls below are the changes on the way.
+    swarm.make_helpers(4)
     assert _call(swarm, swarm.agents[0], "read_file", {"path": "acme-app/a.py"}).allowed
 
     class Relay(BaseHTTPRequestHandler):
@@ -969,8 +971,12 @@ def test_after_a_pause_the_watch_reads_the_family_again_by_itself(swarm):
 
 
 _SERVE = """
-import sys, threading, time
+import os, sys, threading, time, traceback
 sys.path.insert(0, sys.argv[1])
+sys.path.insert(0, os.path.dirname(sys.argv[1]))
+# The same Ed25519-alone defaults the swarm tests run with in pytest.
+import _classical
+_classical.apply_here()
 from harness import Settings, Swarm, signers_on
 from test_family_view import _call, _owner_store
 from vouch.job.family import family_code_as
@@ -981,6 +987,15 @@ server = vitals_server(s.app, "127.0.0.1", 0, log_level="error")
 
 
 def ready():
+    try:
+        started()
+    except BaseException:
+        # Say why, and end at once: the test waits for the first line.
+        traceback.print_exc()
+        os._exit(1)
+
+
+def started():
     while not server.started:
         time.sleep(0.02)
     s.port = server.servers[0].sockets[0].getsockname()[1]

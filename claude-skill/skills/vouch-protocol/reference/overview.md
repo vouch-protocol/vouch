@@ -26,7 +26,7 @@ No. It checks each guarded action against the limits you set, and it records sig
 
 ## Layers
 
-1. **Credential layer**: Verifiable Credentials 2.0, with intent fields (what the agent wants to do) specific to the protocol. Signed with Ed25519 by default. A post-quantum profile is available for deployments that want to plan ahead.
+1. **Credential layer**: Verifiable Credentials 2.0, with intent fields (what the agent wants to do) specific to the protocol. Signed twice by default, with Ed25519 and with ML-DSA-44 (post-quantum), and verifiers expect both.
 2. **State Verifiability layer**: LivePass credentials that carry a trust score that decays over time.
    - Agents renew them with the Heartbeat Protocol. A heartbeat carries the agent's own summary of what it did, and a canary commitment chain, which catches an agent that has silently failed. A heartbeat shows the agent is alive and still allowed, never that it behaves. Guards decide what it may do, one call at a time.
    - Authority Freshness adds the authority's own state to the same decision. An authority publishes a signed `AuthorityState` with a counter that only goes up.
@@ -109,7 +109,7 @@ On ROS 2, the `vouch_ros2` action gate lets only signed actions that fit the rob
 - `vouch history <did>` reads every local record about one agent and checks each one.
 - A team that already runs SPIFFE or SPIRE (workload identity systems) can tie an agent to the workload it runs as. Then a stolen credential sent from another workload is refused.
 - The HTTP guard adapters can read the caller's SPIFFE ID from the verified TLS client certificate (Python, TypeScript and Go).
-- New in the next release: a guard in Rust, C++, .NET, Java and Swift reads the caller's SPIFFE ID from that certificate too.
+- New in 5.0.0: a guard in Rust, C++, .NET, Java and Swift reads the caller's SPIFFE ID from that certificate too.
 
 See python-sdk.md, typescript-sdk.md and go-sidecar.md.
 

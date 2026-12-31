@@ -2,7 +2,7 @@ import Foundation
 
 // The store a limit keeps its totals in, the loop that uses it, and the signing
 // the limit records share. The Rust core works out every total and every reason.
-// New in the next release.
+// New in 5.0.0.
 
 /// Keeps one text record under each key.
 ///
@@ -358,11 +358,20 @@ enum Limits {
     }
 
     /// The credential of a step that answered `prepared` and `signingInput`.
-    static func attach(_ signer: RecordSigner, _ step: Json) throws -> Json {
+    /// With `withMldsa`, the signer's ML-DSA proof beside the Ed25519 one
+    /// when it holds an ML-DSA key: the governor's records, checked under the
+    /// default rule that both proofs are there.
+    static func attach(_ signer: RecordSigner, _ step: Json, withMldsa: Bool = false) throws -> Json {
+        // An AgentIdentity holds its ML-DSA key pair here: the record then
+        // carries the ML-DSA proof beside the Ed25519 one. Another signer
+        // signs with Ed25519 alone.
+        let keys = withMldsa ? (signer as? AgentIdentity)?.mldsaKeys : nil
         let request = Json.object(object([
             ("fn", .string("attach")), ("prepared", try need(step["prepared"])),
             ("publicKey", .string(signer.publicKey.base64EncodedString())),
             ("signature", .string(try signature(signer, step["signingInput"]))),
+            ("mldsaSecretKey", keys.map { .string($0.secret) }),
+            ("mldsaPublicKey", keys.map { .string($0.publicKey) }),
         ]))
         let answer = try JsonReader.read(identityRules(requestJson: request.text))
         if let refusal = answer["refusal"]?.string { throw VouchError.Core(message: refusal) }

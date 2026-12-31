@@ -1,6 +1,6 @@
-"""Job cards with two signatures: an owner whose key has an ML-DSA-44 part
+"""Job cards with two signatures: an owner whose key has an ML-DSA part
 signs the card, the yes and the stop with an Ed25519 proof and then an
-ML-DSA-44 proof. The guard checks both; a card, yes or stop whose ML-DSA-44
+ML-DSA proof. The guard checks both; a card, yes or stop whose ML-DSA-44
 proof was stripped, made with another key, taken from another card or
 forged counts for nothing. An owner with Ed25519 alone works as before.
 """
@@ -40,6 +40,13 @@ def _own_home(tmp_path, monkeypatch):
     monkeypatch.delenv("VOUCH_KEY", raising=False)
 
 
+def owner_with_mldsa() -> AgentIdentity:
+    """An owner whose key has an ML-DSA part. The tests here run with the
+    Ed25519-alone defaults (tests/_classical.py), so the lead signs its own
+    calls with Ed25519 alone, and the owner is given its ML-DSA key here."""
+    return AgentIdentity.from_keypair(generate_identity(post_quantum=True))
+
+
 def suites(doc: Dict[str, Any]) -> Any:
     proof = doc["proof"]
     if isinstance(proof, dict):
@@ -75,7 +82,7 @@ class Job:
         keys: Optional[Dict[str, Any]] = None,
         credential: Optional[Dict[str, Any]] = None,
     ) -> None:
-        self.owner = owner if owner is not None else AgentIdentity(persist=False)
+        self.owner = owner if owner is not None else owner_with_mldsa()
         self.lead = AgentIdentity(persist=False)
         self.store = MemoryJobStore()
         self.card = issue_card(
@@ -139,19 +146,19 @@ class Job:
         return caught.value.decision
 
 
-def pins(owner: AgentIdentity, mldsa44: Optional[str] = None) -> Dict[str, Any]:
+def pins(owner: AgentIdentity, mldsa: Optional[str] = None) -> Dict[str, Any]:
     signer = owner._signer
     return {
         "ed25519": signer.get_public_key_multikey(),
-        "mldsa44": mldsa44 or signer.public_key_mldsa44_multikey(),
+        "mldsa": mldsa or signer.public_key_mldsa_multikey(),
     }
 
 
 def test_the_card_the_yes_and_the_stop_carry_both_proofs():
     job = Job()
     assert suites(job.card) == ["eddsa-jcs-2022", "mldsa44-jcs-2024"]
-    named = job.card["credentialSubject"]["intent"]["policy"]["job"]["mldsa44PublicKey"]
-    assert named == job.owner._signer.public_key_mldsa44_multikey()
+    named = job.card["credentialSubject"]["intent"]["policy"]["job"]["mldsaPublicKey"]
+    assert named == job.owner._signer.public_key_mldsa_multikey()
     assert job.call("crm_lookup", customer_id="C1") == "C1"
     assert job.refused("deploy", env="prod").code == "job_ask"
     yes = approve_request(job.owner, job.store, 1, job.card)
@@ -214,16 +221,16 @@ def test_a_yes_or_stop_without_a_good_mldsa44_proof_counts_for_nothing():
 
 
 def test_a_pinned_mldsa44_key_must_be_the_one_the_card_was_signed_with():
-    owner = AgentIdentity(persist=False)
+    owner = owner_with_mldsa()
     job = Job(owner=owner, keys=pins(owner))
     assert job.call("crm_lookup", customer_id="C1") == "C1"
-    stranger = AgentIdentity(persist=False)
-    wrong = Job(owner=owner, keys=pins(owner, stranger._signer.public_key_mldsa44_multikey()))
+    stranger = owner_with_mldsa()
+    wrong = Job(owner=owner, keys=pins(owner, stranger._signer.public_key_mldsa_multikey()))
     assert not wrong.refused("crm_lookup", customer_id="C1").allowed
 
 
 def test_require_post_quantum_job_cards_asks_the_owners_pin_and_not_the_agents():
-    owner = AgentIdentity(persist=False)
+    owner = owner_with_mldsa()
     switch = {"requirePostQuantumJobCards": True}
     job = Job(owner=owner, keys=pins(owner), credential=switch)
     # The lead's own call carries the Ed25519 proof alone, and passes.
@@ -249,7 +256,7 @@ def test_an_owner_with_ed25519_alone_signs_once_as_before():
     owner = Signer.from_keypair(keys)
     job = Job(owner=owner)
     assert suites(job.card) == "eddsa-jcs-2022"
-    assert "mldsa44PublicKey" not in job.card["credentialSubject"]["intent"]["policy"]["job"]
+    assert "mldsaPublicKey" not in job.card["credentialSubject"]["intent"]["policy"]["job"]
     assert job.refused("deploy", env="prod").code == "job_ask"
     yes = approve_request(owner, job.store, 1, job.card)
     assert suites(yes) == "eddsa-jcs-2022"

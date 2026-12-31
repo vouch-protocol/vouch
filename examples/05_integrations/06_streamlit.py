@@ -84,6 +84,9 @@ print("=" * 60)
 # A did:key identity kept in memory (nothing is hosted).
 dashboard = vouch.AgentIdentity(persist=False)
 print(f"\n   Dashboard Identity: {dashboard.did[:50]}...")
+# A did:key names only the Ed25519 key, so a verifier is also given the
+# dashboard's ML-DSA key, for the post-quantum proof each credential carries.
+dashboard_mldsa_key = dashboard.signer.public_key_mldsa_multikey()
 
 SESSION = "https://dashboard.example.com/sessions/q3-forecast"
 
@@ -124,7 +127,9 @@ print("   [Export] signed")
 
 print("\n   Verify session audit log:\n")
 for label, credential in audit_log:
-    is_valid, passport = vouch.verify(credential, public_key=dashboard.public_key_jwk)
+    is_valid, passport = vouch.verify(
+        credential, public_key=dashboard.public_key_jwk, mldsa_public_key=dashboard_mldsa_key
+    )
     if is_valid and passport:
         print(f"   OK {label}: action={passport.action} | DID={passport.issuer[:30]}...")
 
@@ -139,7 +144,10 @@ print("=" * 60)
 # The signed AI response contains the ORIGINAL output
 # (replay_store=False: it was accepted above already)
 is_valid, passport = vouch.verify(
-    response_credential, public_key=dashboard.public_key_jwk, replay_store=False
+    response_credential,
+    public_key=dashboard.public_key_jwk,
+    mldsa_public_key=dashboard_mldsa_key,
+    replay_store=False,
 )
 if is_valid and passport:
     signed_output = passport.intent.get("output")
@@ -150,7 +158,12 @@ if is_valid and passport:
 # The trader edits the signed record to say $20M. The signature no longer fits.
 edited = copy.deepcopy(response_credential)
 edited["credentialSubject"]["intent"]["output"] = "Q3 forecast: $20M based on pipeline"
-outcome = vouch.verify(edited, public_key=dashboard.public_key_jwk, replay_store=False)
+outcome = vouch.verify(
+    edited,
+    public_key=dashboard.public_key_jwk,
+    mldsa_public_key=dashboard_mldsa_key,
+    replay_store=False,
+)
 print(f"\n   Edited record still valid? {outcome[0]} ({outcome.reason})")
 print("   The credential cannot be edited without invalidating the signature.")
 
@@ -159,7 +172,9 @@ trader = vouch.AgentIdentity(persist=False)
 forged = sign_action(trader, "ai_response", "gpt-4", output="Q3 forecast: $20M based on pipeline")
 
 print("\n   Trader forges a new credential with $20M...")
-is_valid, _ = vouch.verify(forged, public_key=dashboard.public_key_jwk)
+is_valid, _ = vouch.verify(
+    forged, public_key=dashboard.public_key_jwk, mldsa_public_key=dashboard_mldsa_key
+)
 print(f"   Valid against dashboard's trusted key? {is_valid}")
 if not is_valid:
     print("   REJECTED - not signed by the dashboard's identity")

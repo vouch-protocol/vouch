@@ -216,8 +216,7 @@
           "code": null,
           "sources": [
             "vouch/guard/_engine.py"
-          ],
-          "newIn": "4.5.0"
+          ]
         }
       ]
     },
@@ -314,8 +313,7 @@
           "code": null,
           "sources": [
             "vouch/guard/_engine.py"
-          ],
-          "newIn": "4.5.0"
+          ]
         },
         {
           "reason": "a delegating grant is not valid yet",
@@ -426,8 +424,7 @@
           "sources": [
             "vouch/guard/_engine.py",
             "core/vouch-core/src/live_pass.rs"
-          ],
-          "newIn": "4.5.0"
+          ]
         },
         {
           "reason": "the live pass did not verify",
@@ -438,8 +435,7 @@
           "sources": [
             "vouch/guard/_engine.py",
             "core/vouch-core/src/live_pass.rs"
-          ],
-          "newIn": "4.5.0"
+          ]
         },
         {
           "reason": "no live pass came with the call",
@@ -450,8 +446,7 @@
           "sources": [
             "vouch/guard/_engine.py",
             "core/vouch-core/src/live_pass.rs"
-          ],
-          "newIn": "4.5.0"
+          ]
         },
         {
           "reason": "the live pass is not valid yet",
@@ -462,8 +457,7 @@
           "sources": [
             "vouch/guard/_engine.py",
             "core/vouch-core/src/live_pass.rs"
-          ],
-          "newIn": "4.5.0"
+          ]
         },
         {
           "reason": "the live pass is not for this identity",
@@ -474,8 +468,7 @@
           "sources": [
             "vouch/guard/_engine.py",
             "core/vouch-core/src/live_pass.rs"
-          ],
-          "newIn": "4.5.0"
+          ]
         },
         {
           "reason": "a copy of an agent cannot hand this on: ask the agent it was copied from",
@@ -485,8 +478,7 @@
           "code": null,
           "sources": [
             "vouch/guard/_engine.py"
-          ],
-          "newIn": "4.5.0"
+          ]
         },
         {
           "reason": "intent.resource does not match these arguments",
@@ -546,8 +538,7 @@
           "code": null,
           "sources": [
             "vouch/guard/_engine.py"
-          ],
-          "newIn": "4.5.0"
+          ]
         },
         {
           "reason": "the resource holds '*', which a rule reads as a pattern for many names: a resource function gives one name",
@@ -557,8 +548,7 @@
           "code": null,
           "sources": [
             "vouch/guard/_engine.py"
-          ],
-          "newIn": "4.5.0"
+          ]
         },
         {
           "reason": "replay store unavailable",
@@ -608,8 +598,7 @@
           "code": null,
           "sources": [
             "vouch/guard/a2a.py"
-          ],
-          "newIn": "4.5.0"
+          ]
         },
         {
           "reason": "the card does not match its credential: it was changed after signing, or the credential was signed for another card",
@@ -629,8 +618,7 @@
           "code": null,
           "sources": [
             "vouch/guard/a2a.py"
-          ],
-          "newIn": "4.5.0"
+          ]
         },
         {
           "reason": "no SPIFFE ID from the mTLS peer",
@@ -767,6 +755,16 @@
           ]
         },
         {
+          "reason": "no ML-DSA key to check the post-quantum proof with",
+          "meaning": "The credential carries an ML-DSA proof, and the verifier has no ML-DSA key for the issuer. A did:key names only the Ed25519 key.",
+          "fix": "Publish the ML-DSA key in the issuer's DID document, or pin it in trust.keys under mldsa.",
+          "help": "The credential has a post-quantum signature, and the verifier has no post-quantum key for the issuer. Ask the issuer to publish that key in its identity document, or pass it from a source you trust.",
+          "code": null,
+          "sources": [
+            "core/vouch-core/src/decision.rs"
+          ]
+        },
+        {
           "reason": "the chain's starting point is not trusted: run `vouch trust <root DID>`",
           "meaning": "The credential carries a delegation chain, and no trusted roots were given, so nothing says where a chain may start.",
           "fix": "Trust the chain's root: run the vouch trust command shown, or add the root to trust.roots.",
@@ -840,7 +838,7 @@
         {
           "reason": "a proof set must be one eddsa-jcs-2022 proof and one proof of each post-quantum suite it carries",
           "meaning": "The credential's proof is an array that is not a proof set: it lacks the eddsa-jcs-2022 proof, carries two proofs of one suite, or carries a suite that is not supported.",
-          "fix": "Sign again with sign_post_quantum (signPostQuantum): one eddsa-jcs-2022 proof plus one mldsa44-jcs-2024 proof, one slhdsa128-jcs-2024 proof, or both.",
+          "fix": "Sign again with a current SDK: one eddsa-jcs-2022 proof plus one ML-DSA proof (mldsa44-jcs-2024 or mldsa65-jcs-2024), one slhdsa128-jcs-2024 proof, or both.",
           "help": "The credential's set of signatures is not in the right shape: it needs one standard signature and at most one of each post-quantum kind. Sign it again with the SDK's post-quantum signing, which builds the set for you.",
           "code": null,
           "sources": [
@@ -1078,9 +1076,9 @@
           ]
         },
         {
-          "reason": "an ML-DSA-44 proof needs its eddsa-jcs-2022 partner in a proof set",
-          "meaning": "The credential has an ML-DSA-44 proof alone. Post-quantum credentials carry both proofs.",
-          "fix": "Sign with both proofs (signing.hybrid, or sign_post_quantum).",
+          "reason": "an ML-DSA proof needs its eddsa-jcs-2022 partner in a proof set",
+          "meaning": "The credential has an ML-DSA proof alone. A post-quantum credential carries both proofs.",
+          "fix": "Sign again with a current SDK: sign adds both proofs by default.",
           "help": "The credential has a post-quantum signature without the standard signature it must sit next to. Sign it again with both, using the SDK's post-quantum signing.",
           "code": null,
           "sources": [
@@ -1099,19 +1097,9 @@
         },
         {
           "reason": "a post-quantum proof is required",
-          "meaning": "The verifier needs the ML-DSA-44 proof too (credential.requirePostQuantum, or the issuer publishes an ML-DSA-44 key), and the credential has the Ed25519 proof only.",
-          "fix": "Sign with both proofs: set signing.hybrid, or use sign_post_quantum.",
+          "meaning": "The verifier needs a post-quantum proof too (credential.requirePostQuantum, on by default, or it knows the issuer's ML-DSA key), and the credential has the Ed25519 proof only.",
+          "fix": "Sign with both proofs, as sign does by default. A verifier that accepts the Ed25519 proof alone from issuers whose post-quantum key it does not know sets credential.requirePostQuantum to false.",
           "help": "This verifier needs a post-quantum signature too, and the credential has only the standard one. Sign it again with both signatures.",
-          "code": null,
-          "sources": [
-            "core/vouch-core/src/decision.rs"
-          ]
-        },
-        {
-          "reason": "no ML-DSA-44 key to check the post-quantum proof with",
-          "meaning": "The credential carries a post-quantum proof, and the verifier has no ML-DSA-44 key for the issuer.",
-          "fix": "Publish the ML-DSA-44 key in the issuer's DID document, or pin it in trust.keys under mldsa44.",
-          "help": "The credential has a post-quantum signature, and the verifier has no post-quantum key for the issuer. Ask the issuer to publish that key in its identity document, or pass it from a source you trust.",
           "code": null,
           "sources": [
             "core/vouch-core/src/decision.rs"
@@ -1190,10 +1178,10 @@
           ]
         },
         {
-          "reason": "the ML-DSA-44 public key given is not a 1312-byte key",
-          "meaning": "The ML-DSA-44 key passed is not the right size.",
-          "fix": "Pass the issuer's ML-DSA-44 public key, which is 1,312 bytes.",
-          "help": "The post-quantum key passed to the verifier is the wrong size. Pass the issuer's own post-quantum public key.",
+          "reason": "the ML-DSA public key given is not a usable ML-DSA key",
+          "meaning": "The ML-DSA key passed is not the size of any ML-DSA level (1,312, 1,952 or 2,592 bytes).",
+          "fix": "Pass the issuer's ML-DSA public key as its Multikey (a u followed by base64url) or as its raw bytes.",
+          "help": "The post-quantum key passed to the verifier is not an ML-DSA public key this verifier reads. Pass the issuer's own post-quantum public key, as a Multikey that starts with u.",
           "code": null,
           "sources": [
             "core/vouch-core/src/decision.rs"
@@ -1204,6 +1192,16 @@
           "meaning": "The SLH-DSA-SHA2-128s key handed to the verifier is not a 32-byte public key.",
           "fix": "Pass the issuer's SLH-DSA public key as its Multikey (vouch keys convert prints it).",
           "help": "The post-quantum key passed to the verifier is the wrong size. Pass the issuer's own post-quantum public key.",
+          "code": null,
+          "sources": [
+            "core/vouch-core/src/decision.rs"
+          ]
+        },
+        {
+          "reason": "the ML-DSA proof is <value> and the issuer's ML-DSA key is <value>",
+          "meaning": "The ML-DSA proof is of one level (ML-DSA-44 or ML-DSA-65) and the issuer's ML-DSA key is of another, so the key cannot check it.",
+          "fix": "Check it with the issuer's ML-DSA key of the level the proof names, or ask the issuer which key it signs with.",
+          "help": "The post-quantum signature is of one ML-DSA level and the issuer's post-quantum key is of another, so they cannot match. Check it with the issuer's key of the level the signature names, or ask the issuer which key it signs with.",
           "code": null,
           "sources": [
             "core/vouch-core/src/decision.rs"
@@ -1221,7 +1219,7 @@
         },
         {
           "reason": "a proof uses an unsupported cryptosuite",
-          "meaning": "A proof's cryptosuite is not eddsa-jcs-2022 or mldsa44-jcs-2024.",
+          "meaning": "A proof's cryptosuite is not one a verifier accepts: eddsa-jcs-2022, mldsa44-jcs-2024, mldsa65-jcs-2024 or slhdsa128-jcs-2024. The old composite suite hybrid-eddsa-mldsa44-jcs-2026 gets this answer, and so does mldsa87-jcs-2024 while the W3C draft does not define it.",
           "fix": "Sign with a current SDK.",
           "help": "A signature on the credential uses a method this verifier does not support. Sign it again with a current Vouch Protocol SDK.",
           "code": null,
@@ -1435,8 +1433,7 @@
           "code": "job_card_misplaced",
           "sources": [
             "core/vouch-core/src/grant_chain.rs"
-          ],
-          "newIn": "4.5.0"
+          ]
         },
         {
           "reason": "currency_mismatch",
@@ -1446,8 +1443,7 @@
           "code": null,
           "sources": [
             "test-vectors"
-          ],
-          "newIn": "4.5.0"
+          ]
         }
       ]
     },
@@ -1464,8 +1460,7 @@
           "code": null,
           "sources": [
             "core/vouch-core/src/live_pass.rs"
-          ],
-          "newIn": "4.5.0"
+          ]
         },
         {
           "reason": "live_pass_expired",
@@ -1475,8 +1470,7 @@
           "code": null,
           "sources": [
             "core/vouch-core/src/live_pass.rs"
-          ],
-          "newIn": "4.5.0"
+          ]
         },
         {
           "reason": "live_pass_not_yet_valid",
@@ -1486,8 +1480,7 @@
           "code": null,
           "sources": [
             "core/vouch-core/src/live_pass.rs"
-          ],
-          "newIn": "4.5.0"
+          ]
         },
         {
           "reason": "live_pass_unverified:<value>",
@@ -1497,8 +1490,7 @@
           "code": null,
           "sources": [
             "core/vouch-core/src/live_pass.rs"
-          ],
-          "newIn": "4.5.0"
+          ]
         },
         {
           "reason": "live_pass_signature_invalid",
@@ -1508,8 +1500,7 @@
           "code": null,
           "sources": [
             "core/vouch-core/src/live_pass.rs"
-          ],
-          "newIn": "4.5.0"
+          ]
         },
         {
           "reason": "live_pass_self_issued",
@@ -1519,8 +1510,7 @@
           "code": null,
           "sources": [
             "core/vouch-core/src/live_pass.rs"
-          ],
-          "newIn": "4.5.0"
+          ]
         },
         {
           "reason": "live_pass_copies_differ",
@@ -1530,8 +1520,7 @@
           "code": null,
           "sources": [
             "core/vouch-core/src/live_pass.rs"
-          ],
-          "newIn": "4.5.0"
+          ]
         },
         {
           "reason": "agent_equivocated",
@@ -1561,8 +1550,7 @@
           "code": null,
           "sources": [
             "core/vouch-core/src/live_pass.rs"
-          ],
-          "newIn": "4.5.0"
+          ]
         }
       ]
     },
@@ -1614,7 +1602,7 @@
         {
           "reason": "status list carries a proof whose key is not known",
           "meaning": "The status list carries a post-quantum proof, and the verifier knows no key of its issuer to check it with. A proof that cannot be checked is never ignored, so the list does not decide revocation.",
-          "fix": "Sign the list with Ed25519 alone (the default). To keep the post-quantum proof, publish its key in the issuer's DID document, or pin it in trust.keys.",
+          "fix": "Publish the post-quantum key in the issuer's DID document, or pin it in trust.keys. An issuer whose verifiers accept the Ed25519 proof alone can sign the list with post_quantum=False.",
           "help": "The status list carries a post-quantum signature whose key this verifier does not know, so the list is not used. Ask the issuer to publish that key in its identity document.",
           "code": null,
           "sources": [
@@ -1624,7 +1612,7 @@
         {
           "reason": "status list proof does not carry the post-quantum proof the verifier requires",
           "meaning": "The verifier requires post-quantum proofs, and the status list was signed with Ed25519 alone, so it does not decide revocation.",
-          "fix": "Sign the status list with post_quantum=True, and give the verifier the issuer's ML-DSA-44 key. Do this for every issuer whose post-quantum key a verifier knows (published, pinned or looked up) or whose verifiers require post-quantum proofs. Other issuers sign the list with the Ed25519 proof alone, the default.",
+          "fix": "Sign the status list with both proofs (post_quantum=True, the default), and give the verifier the issuer's ML-DSA key: publish it in the DID document, or pin it.",
           "help": "The verifier needs a post-quantum signature on the status list, and the list has only the standard one. Ask the issuer to sign the list with both signatures.",
           "code": null,
           "sources": [
@@ -1977,8 +1965,7 @@
           "code": null,
           "sources": [
             "core/vouch-core/src/reasoning.rs"
-          ],
-          "newIn": "4.5.0"
+          ]
         },
         {
           "reason": "intent_seal_stale",
@@ -2146,8 +2133,7 @@
           "code": null,
           "sources": [
             "vouch/profiles/reasoning/deliberation.py"
-          ],
-          "newIn": "4.5.0"
+          ]
         },
         {
           "reason": "window_missing",
@@ -2157,8 +2143,7 @@
           "code": null,
           "sources": [
             "vouch/profiles/reasoning/deliberation.py"
-          ],
-          "newIn": "4.5.0"
+          ]
         },
         {
           "reason": "closed_in_future",
@@ -2168,8 +2153,7 @@
           "code": null,
           "sources": [
             "vouch/profiles/reasoning/deliberation.py"
-          ],
-          "newIn": "4.5.0"
+          ]
         },
         {
           "reason": "window_not_witnessed",
@@ -2179,8 +2163,7 @@
           "code": null,
           "sources": [
             "vouch/profiles/reasoning/deliberation.py"
-          ],
-          "newIn": "4.5.0"
+          ]
         },
         {
           "reason": "veto_not_checked",
@@ -2190,8 +2173,7 @@
           "code": null,
           "sources": [
             "vouch/profiles/reasoning/deliberation.py"
-          ],
-          "newIn": "4.5.0"
+          ]
         },
         {
           "reason": "class_below_minimum",
@@ -2201,8 +2183,7 @@
           "code": null,
           "sources": [
             "vouch/profiles/reasoning/deliberation.py"
-          ],
-          "newIn": "4.5.0"
+          ]
         },
         {
           "reason": "intent_weakened",
@@ -2212,8 +2193,7 @@
           "code": null,
           "sources": [
             "vouch/profiles/reasoning/deliberation.py"
-          ],
-          "newIn": "4.5.0"
+          ]
         },
         {
           "reason": "other_intent_not_checked",
@@ -2223,8 +2203,7 @@
           "code": null,
           "sources": [
             "vouch/profiles/reasoning/deliberation.py"
-          ],
-          "newIn": "4.5.0"
+          ]
         }
       ]
     },
@@ -2488,8 +2467,7 @@
           "code": null,
           "sources": [
             "integrations/ros2/vouch_ros2/grants.py"
-          ],
-          "newIn": "4.5.0"
+          ]
         },
         {
           "reason": "outside_grant",
@@ -2527,8 +2505,7 @@
   "codes": [
     {
       "code": "link_signature_invalid",
-      "meaning": "A grant in the chain is not signed, its signature does not check out, or the key to check it was not found.",
-      "newIn": "4.5.0"
+      "meaning": "A grant in the chain is not signed, its signature does not check out, or the key to check it was not found."
     },
     {
       "code": "delegation_parent_mismatch",
@@ -2536,8 +2513,7 @@
     },
     {
       "code": "subject_issuer_mismatch",
-      "meaning": "A grant was used, or passed on, by someone other than the one it was given to.",
-      "newIn": "4.5.0"
+      "meaning": "A grant was used, or passed on, by someone other than the one it was given to."
     },
     {
       "code": "delegation_cycle",
@@ -2553,8 +2529,7 @@
     },
     {
       "code": "outside_validity_window",
-      "meaning": "A grant in the chain has expired, or is not valid yet.",
-      "newIn": "4.5.0"
+      "meaning": "A grant in the chain has expired, or is not valid yet."
     },
     {
       "code": "delegation_revoked",
@@ -2574,103 +2549,85 @@
     },
     {
       "code": "nonce_replay",
-      "meaning": "The credential was already accepted once, and each credential works only once.",
-      "newIn": "4.5.0"
+      "meaning": "The credential was already accepted once, and each credential works only once."
     },
     {
       "code": "job_outside",
-      "meaning": "The call is not on the job card the owner approved.",
-      "newIn": "4.5.0"
+      "meaning": "The call is not on the job card the owner approved."
     },
     {
       "code": "job_full",
-      "meaning": "A limited line of the job card has used up its number, for the whole family of agents.",
-      "newIn": "4.5.0"
+      "meaning": "A limited line of the job card has used up its number, for the whole family of agents."
     },
     {
       "code": "job_ask",
-      "meaning": "The job card says this action needs the owner's yes first.",
-      "newIn": "4.5.0"
+      "meaning": "The job card says this action needs the owner's yes first."
     },
     {
       "code": "job_arguments_mismatch",
-      "meaning": "The call's arguments are not the ones its credential signed.",
-      "newIn": "4.5.0"
+      "meaning": "The call's arguments are not the ones its credential signed."
     },
     {
       "code": "job_no_card",
-      "meaning": "The call names a job, and no job card is in its chain.",
-      "newIn": "4.5.0"
+      "meaning": "The call names a job, and no job card is in its chain."
     },
     {
       "code": "job_card_misplaced",
-      "meaning": "A job card sits somewhere other than the first grant of the chain.",
-      "newIn": "4.5.0"
+      "meaning": "A job card sits somewhere other than the first grant of the chain."
     },
     {
       "code": "job_wrong_store",
-      "meaning": "The server counts the job in another place than the one the card names.",
-      "newIn": "4.5.0"
+      "meaning": "The server counts the job in another place than the one the card names."
     },
     {
       "code": "job_store_unavailable",
-      "meaning": "The job's counter could not be read or written.",
-      "newIn": "4.5.0"
+      "meaning": "The job's counter could not be read or written."
     },
     {
       "code": "job_stopped",
-      "meaning": "The owner stopped the job.",
-      "newIn": "4.5.0"
+      "meaning": "The owner stopped the job."
     },
     {
       "code": "job_already_used",
-      "meaning": "This signed call was counted once already.",
-      "newIn": "4.5.0"
+      "meaning": "This signed call was counted once already."
     },
     {
       "code": "job_pass_missing",
-      "meaning": "The call came with no job pass from the card's vitals service, or with a pass that is not for this card.",
-      "newIn": "4.5.0"
+      "meaning": "The call came with no job pass from the card's vitals service, or with a pass that is not for this card."
     },
     {
       "code": "job_pass_wrong_vitals",
-      "meaning": "The job pass is not signed by the vitals service the job card names.",
-      "newIn": "4.5.0"
+      "meaning": "The job pass is not signed by the vitals service the job card names."
     },
     {
       "code": "job_pass_stale",
-      "meaning": "The job pass is more than 30 seconds old, is ahead of the guard's clock, lasts longer than a job pass may, or runs past the end of the card.",
-      "newIn": "4.5.0"
+      "meaning": "The job pass is more than 30 seconds old, is ahead of the guard's clock, lasts longer than a job pass may, or runs past the end of the card."
     },
     {
       "code": "job_session_proof_missing",
-      "meaning": "The call came without a proof by the session key its job pass names.",
-      "newIn": "4.5.0"
+      "meaning": "The call came without a proof by the session key its job pass names."
     },
     {
       "code": "job_session_proof_invalid",
-      "meaning": "The session proof is not by the pass's session key, is for another call, or is too old.",
-      "newIn": "4.5.0"
+      "meaning": "The session proof is not by the pass's session key, is for another call, or is too old."
     },
     {
       "code": "job_paused",
-      "meaning": "The owner paused this agent and any helper it made, or a rule paused this agent and any helper it made after that, or the whole job after agents kept trying. The rest of the job keeps working.",
-      "newIn": "4.5.0"
+      "meaning": "The owner paused this agent and any helper it made, or a rule paused this agent and any helper it made after that, or the whole job after agents kept trying. The rest of the job keeps working."
     },
     {
       "code": "job_frozen",
-      "meaning": "A second copy of this agent's key opened a session of its own, so the vitals service gives it no job pass and counts none of its calls. Only the owner can lift it.",
-      "newIn": "4.5.0"
+      "meaning": "A second copy of this agent's key opened a session of its own, so the vitals service gives it no job pass and counts none of its calls. Only the owner can lift it."
     }
   ],
   "released": {
-    "version": "4.4.1",
-    "next": "4.5.0",
+    "version": "5.0.0",
+    "next": "5.1.0",
     "packages": {
-      "python": "4.4.1",
-      "typescript": "5.4.1",
-      "dotnet": "4.4.0",
-      "swift": "4.4.0"
+      "python": "5.0.0",
+      "typescript": "6.0.0",
+      "dotnet": "5.0.0",
+      "swift": "5.0.0"
     }
   }
 }

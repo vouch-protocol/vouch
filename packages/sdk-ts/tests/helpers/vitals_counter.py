@@ -274,6 +274,10 @@ class Service:
 
 
 def main() -> int:
+    # The TypeScript side runs with the opt-out, so this service does too.
+    import classical_defaults
+
+    classical_defaults.apply()
     service = Service(sys.argv[1])
     service.up()
     print(

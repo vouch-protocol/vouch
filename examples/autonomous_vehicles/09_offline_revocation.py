@@ -46,6 +46,8 @@ def main() -> None:
     car = new_signer()
     fleet_key = {fleet.did: fleet.get_public_key_multikey()}
     now = datetime.now(timezone.utc)
+    # Each credential carries two proofs, Ed25519 and ML-DSA. A check needs both keys.
+    fleet_mldsa = {fleet.did: fleet.public_key_mldsa_multikey()}
 
     # 1. A lease bound to a status list, and two snapshots of that list.
     status = StatusList(status_list_id="https://fleet.example/status/1")
@@ -65,7 +67,10 @@ def main() -> None:
     )
     fresh = fleet.sign_status_list(status, valid_from=now - timedelta(minutes=20))
 
-    def resolver(issuer, _vm):
+    def resolver(issuer, vm):
+        # The snapshot carries two proofs: each names the key it was made with.
+        if issuer == fleet.did and vm == fleet.mldsa_verification_method_id():
+            return fleet.public_key_mldsa_multikey()
         return fleet_key.get(issuer)
 
     def judge(snapshot, tier):
@@ -105,7 +110,7 @@ def main() -> None:
     deadman = build_conditional_revocation(
         fleet, target_credential_id="lease-77", subject_did=car.did, deadline_epoch=1000
     )
-    ok, sub = verify_conditional_revocation(deadman, fleet_key)
+    ok, sub = verify_conditional_revocation(deadman, fleet_key, mldsa_keys=fleet_mldsa)
     print("2. dead-man revocation verifies:", ok)
     print(
         "   epoch 1000, before the deadline passes, active:",
@@ -119,7 +124,12 @@ def main() -> None:
         fleet, target_credential_id="lease-77", subject_did=car.did, renewal_epoch=1000
     )
     active = conditional_revocation_active(
-        sub, current_epoch=1001, authority_did=fleet.did, renewals=[renewal], public_keys=fleet_key
+        sub,
+        current_epoch=1001,
+        authority_did=fleet.did,
+        renewals=[renewal],
+        public_keys=fleet_key,
+        mldsa_keys=fleet_mldsa,
     )
     print("   epoch 1001, renewal from the fleet seen, active:", active)
     thief = new_signer()
@@ -132,6 +142,7 @@ def main() -> None:
         authority_did=fleet.did,
         renewals=[fake],
         public_keys={thief.did: thief.get_public_key_multikey()},
+        mldsa_keys={thief.did: thief.public_key_mldsa_multikey()},
     )
     print("   epoch 1001, renewal forged by a thief, active:", active)
 
@@ -145,6 +156,7 @@ def main() -> None:
         authority_public_key=fleet_key,
         credential_id="lease-77",
         verifier_epoch=1000,
+        mldsa_keys=fleet_mldsa,
     )
     print("3. carried validity proof checks out:", ok, "| root epoch:", epoch)
     ok, _ = verify_validity_witness(
@@ -153,6 +165,7 @@ def main() -> None:
         authority_public_key=fleet_key,
         credential_id="lease-12",
         verifier_epoch=1000,
+        mldsa_keys=fleet_mldsa,
     )
     print("   same proof presented for another lease:", ok)
     ok, _ = verify_validity_witness(
@@ -161,20 +174,32 @@ def main() -> None:
         authority_public_key=fleet_key,
         credential_id="lease-77",
         verifier_epoch=1010,
+        mldsa_keys=fleet_mldsa,
     )
     print("   root 10 epochs old, critical action:", ok)
 
     # 4. The relay at the tunnel mouth signs the current epoch for this car.
     relay = new_signer()
     relay_key = {relay.did: relay.get_public_key_multikey()}
+    relay_mldsa = {relay.did: relay.public_key_mldsa_multikey()}
     token = build_freshness_token(relay, subject_did=car.did, epoch=1000, nonce="tunnel-A7-0612")
     seen = set()
     ok, _ = verify_freshness_token(
-        token, relay_key, verifier_epoch=1000, expected_subject=car.did, seen_nonces=seen
+        token,
+        relay_key,
+        verifier_epoch=1000,
+        expected_subject=car.did,
+        seen_nonces=seen,
+        mldsa_keys=relay_mldsa,
     )
     print("4. relay freshness token:", ok)
     ok, _ = verify_freshness_token(
-        token, relay_key, verifier_epoch=1000, expected_subject=car.did, seen_nonces=seen
+        token,
+        relay_key,
+        verifier_epoch=1000,
+        expected_subject=car.did,
+        seen_nonces=seen,
+        mldsa_keys=relay_mldsa,
     )
     print("   the same token replayed:", ok)
 
@@ -188,7 +213,9 @@ def main() -> None:
             {"maxStalenessEpochs": 36, "physicalScope": {"maxSpeedMps": 3.0}},
         ],
     )
-    ok, ssub = verify_autonomy_schedule(schedule, fleet_key, expected_subject=car.did)
+    ok, ssub = verify_autonomy_schedule(
+        schedule, fleet_key, expected_subject=car.did, mldsa_keys=fleet_mldsa
+    )
     cruise = PhysicalAction(speed_mps=22.0)
     print("5. schedule verifies:", ok)
     crawl = PhysicalAction(speed_mps=2.5)

@@ -142,7 +142,7 @@ auditor's own DID, the issuer, not the agent)</li>
                             <div id="Auditor.__init__" class="classattr">
                                 <div class="attr function">
             
-        <span class="name">Auditor</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">private_key_json</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">issuer_did</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">'did:web:vouch-authority'</span>,</span><span class="param">	<span class="n">default_expiry</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">86400</span></span>)</span>
+        <span class="name">Auditor</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">private_key_json</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">issuer_did</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">'did:web:vouch-authority'</span>,</span><span class="param">	<span class="n">default_expiry</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">86400</span>,</span><span class="param">	<span class="n">mldsa_keypair</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Tuple</span><span class="p">[</span><span class="nb">bytes</span><span class="p">,</span> <span class="nb">bytes</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span></span>)</span>
 
         
     </div>
@@ -153,9 +153,13 @@ auditor's own DID, the issuer, not the agent)</li>
 <h6 id="arguments">Arguments:</h6>
 
 <ul>
-<li><strong>private_key_json:</strong>  JWK JSON string of the Ed25519 private key.</li>
+<li><strong>private_key_json:</strong>  JWK JSON string of the Ed25519 private key, or
+the text of a key file, which also holds the ML-DSA key.</li>
 <li><strong>issuer_did:</strong>  The DID of this auditor/authority.</li>
 <li><strong>default_expiry:</strong>  Default certificate validity period in seconds.</li>
+<li><strong>mldsa_keypair:</strong>  The auditor's ML-DSA key as raw <code>(public, secret)</code>
+bytes. Certificates are signed with both keys by default, so
+give it unless <code>private_key_json</code> is a key file that holds it.</li>
 </ul>
 
 <h6 id="raises">Raises:</h6>

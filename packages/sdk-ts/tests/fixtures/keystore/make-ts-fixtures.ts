@@ -18,9 +18,9 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 
-import { generateMLDSA44KeyPair } from '../../../src/data-integrity-hybrid';
+import { generateMLDSAKeyPair } from '../../../src/data-integrity-hybrid';
 import { EncryptedFileKeyStore, type StoredIdentity } from '../../../src/keystore';
-import { encodeMLDSA44Public } from '../../../src/multikey';
+import { encodeMLDSAPublic } from '../../../src/multikey';
 import { generateIdentity } from '../../../src/signer';
 
 const HERE = path.dirname(new URL(import.meta.url).pathname);
@@ -30,7 +30,7 @@ const UNICODE_DID = 'did:web:café.example:\u{1f600}: :\u007f';
 
 async function identity(did: string): Promise<StoredIdentity> {
   const keys = await generateIdentity();
-  const pq = generateMLDSA44KeyPair();
+  const pq = generateMLDSAKeyPair();
   return {
     did,
     privateKeyJwk: keys.privateKeyJwk,
@@ -39,7 +39,7 @@ async function identity(did: string): Promise<StoredIdentity> {
       {
         id: '#key-2',
         alg: 'ML-DSA-44',
-        publicKey: encodeMLDSA44Public(pq.publicKey),
+        publicKey: encodeMLDSAPublic(pq.publicKey),
         privateKey: pq.secretKey,
       },
     ],
@@ -62,7 +62,7 @@ function summary(id: StoredIdentity): Record<string, string> {
     private_key_jwk: id.privateKeyJwk,
     public_key_jwk: id.publicKeyJwk,
     ed25519_seed_hex: Buffer.from(jwk.d, 'base64url').toString('hex'),
-    mldsa44_public_key: pq.publicKey,
+    mldsa_public_key: pq.publicKey,
     mldsa44_private_key_sha256: crypto.createHash('sha256').update(pq.privateKey).digest('hex'),
   };
 }

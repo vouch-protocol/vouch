@@ -94,37 +94,37 @@ const LANGUAGE_TILES = [
     name: 'Go',
     install: 'docker run ghcr.io/vouch-protocol/sidecar:latest',
     repoPath: 'go-sidecar/',
-    note: 'The one sidecar, for every language. A long-running daemon for the Identity Sidecar pattern, with an HTTP /sign endpoint, ed25519 and post-quantum signing, driven by a policy file. Its rules run on the Rust core, linked in through cgo. Ready-made binaries for Linux, macOS and Windows are on the sidecar-v* GitHub releases. The Go signer package is a full SDK too. New in the next release: AgentIdentity, a guard with policy rules, guarded MCP calls and audit trails.',
+    note: 'The one sidecar, for every language. A long-running daemon for the Identity Sidecar pattern, with an HTTP /sign endpoint, ed25519 and post-quantum signing, driven by a policy file. Its rules run on the Rust core, linked in through cgo. Ready-made binaries for Linux, macOS and Windows are on the sidecar-v* GitHub releases. The Go signer package is a full SDK too. New in sidecar 1.0.0: AgentIdentity, a guard with policy rules, guarded MCP calls and audit trails.',
   },
   {
     name: 'Swift (iOS / macOS)',
     install: 'https://github.com/vouch-protocol/vouch-swift',
     repoPath: 'sdks/swift/',
-    note: 'Add via Swift Package Manager. Over the core via UniFFI, packaged as an XCFramework. New in the next release: AgentIdentity, a guard with policy rules, guarded MCP calls, audit trails, signed media and robot checks.',
+    note: 'Add via Swift Package Manager. Over the core via UniFFI, packaged as an XCFramework. New in 5.0.0: AgentIdentity, a guard with policy rules, guarded MCP calls, audit trails, signed media and robot checks.',
   },
   {
     name: 'JVM (Java / Kotlin)',
     install: 'io.github.vouch-protocol:vouch-core',
     repoPath: 'sdks/jvm/',
-    note: 'Gradle module. Plain Java classes, plus the generated Kotlin binding. New in the next release: AgentIdentity, a guard with policy rules, guarded MCP calls, audit trails, signed media and robot checks.',
+    note: 'Gradle module. Plain Java classes, plus the generated Kotlin binding. New in 5.0.0: AgentIdentity, a guard with policy rules, guarded MCP calls, audit trails, signed media and robot checks.',
   },
   {
     name: '.NET',
     install: 'dotnet add package VouchProtocol.Core',
     repoPath: 'sdks/dotnet/',
-    note: 'Over the C ABI via P/Invoke. NuGet package. New in the next release: AgentIdentity, a guard with policy rules, guarded MCP calls, audit trails, signed media and robot checks.',
+    note: 'Over the C ABI via P/Invoke. NuGet package. New in 5.0.0: AgentIdentity, a guard with policy rules, guarded MCP calls, audit trails, signed media and robot checks.',
   },
   {
     name: 'C / C++',
     install: 'header + prebuilt library',
     repoPath: 'sdks/cpp/',
-    note: 'The C bindings shipped with the core, with a Makefile and CMake example. New in the next release: in C++, vouch::AgentIdentity and vouch::Guard, with policy rules, guarded MCP calls and audit trails.',
+    note: 'The C bindings shipped with the core, with a Makefile and CMake example. New in 5.0.0: in C++, vouch::AgentIdentity and vouch::Guard, with policy rules, guarded MCP calls and audit trails.',
   },
   {
     name: 'Rust',
     install: 'cargo add vouch-core --features sdk',
     repoPath: 'core/vouch-core/',
-    note: 'The shared core every SDK runs on. The sdk feature (new in the next release) adds AgentIdentity, a guard with policy rules, guarded MCP calls and audit trails.',
+    note: 'The shared core every SDK runs on. The sdk feature (new in 5.0.0) adds AgentIdentity, a guard with policy rules, guarded MCP calls and audit trails.',
   },
   {
     name: 'Microcontrollers (Rust)',
@@ -444,7 +444,7 @@ export default function HomePage() {
                 language: 'python',
                 code: `# One line makes an agent sign every tool call.
 # Run \`vouch init --yes\` once; identity is resolved automatically.
-from vouch import sign_tools, verify, current_credential
+from vouch import AgentIdentity, sign_tools, current_credential
 
 def submit_claim(claim_id, amount):
     return charge_api(claim_id, amount)
@@ -453,25 +453,22 @@ def submit_claim(claim_id, amount):
 agent_tools = sign_tools([submit_claim])
 agent_tools[0]("HC-001", 250)
 
-# Verify on the receiving side. In real use, list the DIDs you trust.
-credential = current_credential()
-ok, passport = verify(credential, trusted_root=[credential["issuer"]])
+# Check it. This machine knows both of its own public keys.
+# Another machine is given both: the Ed25519 one and the ML-DSA one.
+ok, passport = AgentIdentity.load().verify(current_credential())
 print(ok, passport.intent["action"])  # True submit_claim
 `,
               },
               {
                 label: 'TypeScript',
                 language: 'typescript',
-                code: `import { Signer, generateIdentity } from '@vouch-protocol-official/sdk';
+                code: `import { AgentIdentity } from '@vouch-protocol-official/sdk';
 
-const identity = await generateIdentity('agent.example.com');
-const signer = new Signer({
-  privateKey: identity.privateKeyJwk,
-  did: identity.did!,
-});
+// A new identity holds both keys: Ed25519 and ML-DSA-44.
+const agent = await AgentIdentity.create('agent.example.com');
 
 // sign takes the intent directly (action, target, resource).
-const signed = await signer.sign({
+const signed = await agent.signer.sign({
   intent: {
     action: 'submit_claim',
     target: 'claim:HC-001',
@@ -480,7 +477,7 @@ const signed = await signer.sign({
   validSeconds: 300,
 });
 
-console.log(signed.proof); // proofValue is the Ed25519 signature
+console.log(signed.proof); // two proofs: Ed25519 and ML-DSA-44
 `,
               },
               {
@@ -518,7 +515,10 @@ func main() {
 
 	var signed map[string]any
 	json.NewDecoder(resp.Body).Decode(&signed)
-	fmt.Println(signed["proof"].(map[string]any)["proofValue"])
+	// Two proofs by default: Ed25519 and ML-DSA-44.
+	for _, p := range signed["proof"].([]any) {
+		fmt.Println(p.(map[string]any)["cryptosuite"])
+	}
 }
 `,
               },
@@ -529,13 +529,12 @@ func main() {
 
 // VouchCore wraps the one Rust core via UniFFI, so a credential
 // verified on iOS matches the exact bytes from every other SDK.
-let keys = try Vouch.generateEd25519()
-let signed = try Vouch.attachProof(credentialJson, seed: keys.seed,
-  verificationMethod: keys.didKey + "#key-1", created: "2026-04-26T10:00:00Z")
+// sign adds an Ed25519 proof and a post-quantum proof.
+let agent = try AgentIdentity.create()
+let signed = try agent.sign(
+  action: "read", target: "crm", resource: "https://crm.example.com/customers/7")
 
-let result = try Vouch.verify(
-  signed, publicKey: keys.publicKey, now: "2026-04-26T10:02:00Z")
-print(result)
+print(try agent.verify(signed))
 `,
               },
               {
@@ -589,6 +588,7 @@ const ok = core.verifyProof(signed, kp.public_b64);   // true
             <span className="eyebrow text-burgundy shrink-0">Quickstarts</span>
             <div className="flex flex-wrap gap-x-5 gap-y-2">
               {[
+                { href: '/help/#quickstart-5-minutes', label: '5 minutes' },
                 { href: '/help/#quickstart-python', label: 'Python' },
                 { href: '/help/#quickstart-typescript', label: 'TypeScript' },
                 { href: '/help/#quickstart-go', label: 'Go' },

@@ -86,6 +86,52 @@ public final class Rules {
     }
 
     /**
+     * Pin the keys of a DID: its Ed25519 key and its ML-DSA key, as Multikeys
+     * ("z..." and "u..."). A did:key names only its Ed25519 key, so the guard
+     * needs the ML-DSA key pinned here to check a post-quantum proof.
+     *
+     * @param did the DID
+     * @param ed25519 its Ed25519 key, "z..."
+     * @param mldsa its ML-DSA key, "u...", or null when it has none
+     * @return the new rules
+     * @throws PolicyException the keys of this DID are pinned already
+     */
+    public Rules trustKey(String did, String ed25519, String mldsa) {
+        Map<String, Object> trust = new LinkedHashMap<>();
+        if (document.containsKey("trust")) trust.putAll(GuardNative.object(document.get("trust")));
+        Map<String, Object> keys = new LinkedHashMap<>();
+        if (trust.containsKey("keys")) keys.putAll(GuardNative.object(trust.get("keys")));
+        if (keys.containsKey(did)) throw new PolicyException("the keys of " + did + " are pinned twice: pin them once");
+        Map<String, Object> pin = new LinkedHashMap<>();
+        pin.put("ed25519", ed25519);
+        if (mldsa != null) pin.put("mldsa", mldsa);
+        keys.put(did, pin);
+        trust.put("keys", keys);
+        Map<String, Object> next = new LinkedHashMap<>(document);
+        next.put("trust", trust);
+        return checked(next);
+    }
+
+    /** {@link #trustKey(String, String, String)} with the Ed25519 key alone. */
+    public Rules trustKey(String did, String ed25519) {
+        return trustKey(did, ed25519, null);
+    }
+
+    /**
+     * {@link #trustKey(String, String, String)} for an identity you hold: its
+     * DID, its Ed25519 key, and its ML-DSA key when it has one.
+     */
+    public Rules trustKey(AgentIdentity identity) {
+        java.util.Objects.requireNonNull(identity, "identity");
+        StringBuilder standard = new StringBuilder(identity.publicKeyB64().replace('-', '+').replace('_', '/'));
+        while (standard.length() % 4 != 0) standard.append('=');
+        String ed25519 = Multikey.encodeEd25519Public(java.util.Base64.getDecoder().decode(standard.toString()));
+        String key = identity.mldsaPublicKeyB64();
+        String mldsa = key == null ? null : Multikey.encodeMldsaPublic(java.util.Base64.getDecoder().decode(key));
+        return trustKey(identity.did(), ed25519, mldsa);
+    }
+
+    /**
      * Any other part of a policy file, such as {@code checks} or
      * {@code credential}, as the file writes it.
      *

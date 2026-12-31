@@ -523,6 +523,9 @@ class CallSigning:
       session: the session to list the tools on, when they are needed.
       strict: sign only what the server publishes, read with
         :func:`read_listing`, and never send a call unsigned.
+      post_quantum: sign each call with both proofs, Ed25519 and ML-DSA (the
+        default). False signs with the Ed25519 key alone, for a server that
+        takes it (``require_post_quantum=False``).
     """
 
     def __init__(
@@ -539,7 +542,10 @@ class CallSigning:
         published: Optional[Dict[str, Any]] = None,
         session: Any = None,
         strict: bool = False,
+        post_quantum: bool = True,
     ) -> None:
+        if post_quantum is not True and post_quantum is not False:
+            raise ValueError("post_quantum is True or False")
         self.signer = signer
         self.parent = parent
         self.action = action
@@ -551,6 +557,7 @@ class CallSigning:
         self.published: Optional[Dict[str, Any]] = dict(published) if published else None
         self.session = session
         self.strict = strict
+        self.post_quantum = post_quantum
 
     async def meta_for(
         self, name: str, args: Dict[str, Any], target: Optional[str]
@@ -620,7 +627,10 @@ class CallSigning:
         since = checks_so_far()
         try:
             made = signer.sign(
-                copy.deepcopy(intent), parent_credential=parent, valid_seconds=self.valid_seconds
+                copy.deepcopy(intent),
+                parent_credential=parent,
+                valid_seconds=self.valid_seconds,
+                post_quantum=self.post_quantum,
             )
         except ValueError as e:
             # Outside the grant: nothing widened is signed, and nothing is sent.

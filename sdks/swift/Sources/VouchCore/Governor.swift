@@ -4,7 +4,7 @@ import Foundation
 // governor turns them into one grant for each tool, a worker signs each call,
 // and the tool checks it. A worker's epoch cancels its tasks. The Rust core
 // holds every rule.
-// New in the next release.
+// New in 5.0.0.
 
 /// The text of a request part: plain text, or the JSON of an object or a list.
 private func content(_ text: String, isJson: Bool) throws -> Json {
@@ -23,23 +23,36 @@ private func governorPolicy(_ kind: String, _ members: [(String, Json?)]) throws
 }
 
 /// The policy of the governor's guard for ``InputLevels``: the owner is the
-/// root, and others speak only under the owner's grant.
-public func inputPolicy(ownerDid: String, governorDid: String, maxLifetime: String? = nil) throws -> Policy {
+/// root, and others speak only under the owner's grant. A credential needs
+/// both proofs, Ed25519 and ML-DSA. `keysJson` pins keys by DID, as
+/// `trust.keys`: `{did: {"ed25519": ..., "mldsa": ...}}`, each a Multikey. A
+/// did:key names only its Ed25519 key, so the guard finds a did:key's ML-DSA
+/// key there.
+public func inputPolicy(
+    ownerDid: String, governorDid: String, maxLifetime: String? = nil, keysJson: String? = nil
+) throws -> Policy {
     try governorPolicy(
         "inputPolicy",
-        [("owner", .string(ownerDid)), ("governor", .string(governorDid)), ("maxLifetime", Limits.string(maxLifetime))])
+        [
+            ("owner", .string(ownerDid)), ("governor", .string(governorDid)), ("maxLifetime", Limits.string(maxLifetime)),
+            ("keys", try keysJson.map { try JsonReader.read($0) }),
+        ])
 }
 
 /// The policy of a tool's guard. Each tool is `routine`, `sensitive` or
 /// `critical`; the last two need `vitals`, the DIDs of the heartbeat services.
+/// A credential needs both proofs; `keysJson` pins keys by DID as in
+/// ``inputPolicy(ownerDid:governorDid:maxLifetime:keysJson:)``.
 public func toolPolicy(
-    ownerDid: String, target: String, tools: [String: String], vitals: [String]? = nil, sealMaxAge: String? = nil
+    ownerDid: String, target: String, tools: [String: String], vitals: [String]? = nil, sealMaxAge: String? = nil,
+    keysJson: String? = nil
 ) throws -> Policy {
     try governorPolicy(
         "toolPolicy",
         [
             ("owner", .string(ownerDid)), ("target", .string(target)), ("tools", Limits.map(tools)),
             ("vitals", Limits.list(vitals)), ("sealMaxAge", Limits.string(sealMaxAge)),
+            ("keys", try keysJson.map { try JsonReader.read($0) }),
         ])
 }
 
@@ -53,7 +66,7 @@ private func signedInput(
     _ kind: String, _ signer: RecordSigner, _ members: [(String, Json?)], now: Date?
 ) throws -> String {
     let step = try governorInput(kind, members + [("did", .string(signer.did)), ("now", try Limits.time(now))])
-    return try Limits.attach(signer, step).text
+    return try Limits.attach(signer, step, withMldsa: true).text
 }
 
 /// The owner's credential for a request.
@@ -261,7 +274,7 @@ public func compileTask(
     var grants: [String: String] = [:]
     guard let unsigned = out["grants"]?.members else { throw Limits.noStep }
     for member in unsigned {
-        let grant = try Limits.attach(governor, member.value)
+        let grant = try Limits.attach(governor, member.value, withMldsa: true)
         let request = Json.object([
             Json.Member("fn", .string("grantChain")), Json.Member("parent", parent), Json.Member("grant", grant),
         ])
@@ -307,8 +320,8 @@ public func signGovernedCall(
         step = try Limits.rule("governor.prepareCall", request)
     }
     return GovernedCall(
-        credential: try Limits.attach(worker, step).text,
-        reasonedAction: try Limits.attach(worker, try Limits.need(step["reasonedAction"])).text)
+        credential: try Limits.attach(worker, step, withMldsa: true).text,
+        reasonedAction: try Limits.attach(worker, try Limits.need(step["reasonedAction"]), withMldsa: true).text)
 }
 
 // MARK: - The check at the tool

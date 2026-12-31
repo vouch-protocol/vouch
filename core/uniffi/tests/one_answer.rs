@@ -91,8 +91,11 @@ fn structure_and_chain() {
     assert!(ask(&late)["problem"].is_string());
 
     let ask = |root: &str| {
+        // The grants carry the Ed25519 proof alone, so the check opts out
+        // of the post-quantum proof.
         let request = json!({
             "credential": call, "now": NOW, "clockSkewSeconds": 30, "trustedRoot": [root],
+            "requirePostQuantum": false,
         });
         same(
             c::vouch_verify_delegation_chain_request,

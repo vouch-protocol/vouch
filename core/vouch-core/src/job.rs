@@ -251,24 +251,24 @@ pub struct Card {
     /// What still runs while the vitals cannot be reached: from `after`
     /// seconds on, only these lines. Only on a card counted at a vitals.
     pub offline: Vec<Offline>,
-    /// The owner's ML-DSA-44 public key, as a Multikey, when the owner signs
-    /// with one. The card then carries two proofs, Ed25519 and ML-DSA-44, and
+    /// The owner's ML-DSA public key, as a Multikey, when the owner signs
+    /// with one. The card then carries two proofs, Ed25519 and ML-DSA, and
     /// so must every yes and stop for it.
-    pub mldsa44: Option<String>,
+    pub mldsa: Option<String>,
 }
 
-/// Where a card names its owner's ML-DSA-44 key (`policy.job`).
-pub const MLDSA44_MEMBER: &str = "mldsa44PublicKey";
+/// Where a card names its owner's ML-DSA key (`policy.job`).
+pub const CARD_MLDSA_MEMBER: &str = "mldsaPublicKey";
 
-/// The owner's ML-DSA-44 key as a card names it: a Multikey of the
-/// ML-DSA-44 codec, the form a trust pin takes.
-fn read_mldsa44(value: Option<&Value>) -> Result<Option<String>> {
+/// The owner's ML-DSA key as a card names it: an ML-DSA Multikey, the form
+/// a trust pin takes.
+fn read_mldsa(value: Option<&Value>) -> Result<Option<String>> {
     match value {
         None => Ok(None),
-        Some(v) => match crate::decision::mldsa44_key_from_json(v) {
+        Some(v) => match crate::decision::mldsa_key_from_json(v) {
             Some(_) => Ok(v.as_str().map(String::from)),
             None => Err(bad(format!(
-                "\"{MLDSA44_MEMBER}\" must be the owner's ML-DSA-44 public key, as a Multikey"
+                "\"{CARD_MLDSA_MEMBER}\" must be the owner's ML-DSA public key, as a Multikey"
             ))),
         },
     }
@@ -827,11 +827,11 @@ impl Card {
                 "countedAt",
                 "watchedBy",
                 "offline",
-                MLDSA44_MEMBER,
+                CARD_MLDSA_MEMBER,
             ],
         )
         .map_err(|_| {
-            bad("a job card holds only: format, title, lines, countedAt, watchedBy, offline, mldsa44PublicKey")
+            bad("a job card holds only: format, title, lines, countedAt, watchedBy, offline, mldsaPublicKey")
         })?;
         if members.get("format").and_then(Value::as_u64) != Some(FORMAT) {
             return Err(bad(
@@ -886,7 +886,7 @@ impl Card {
             vitals,
             watched_by,
             offline,
-            mldsa44: read_mldsa44(members.get(MLDSA44_MEMBER))?,
+            mldsa: read_mldsa(members.get(CARD_MLDSA_MEMBER))?,
         })
     }
 
@@ -909,8 +909,8 @@ impl Card {
                     .collect(),
             );
         }
-        if let Some(key) = &self.mldsa44 {
-            out[MLDSA44_MEMBER] = json!(key);
+        if let Some(key) = &self.mldsa {
+            out[CARD_MLDSA_MEMBER] = json!(key);
         }
         out
     }
@@ -1004,8 +1004,8 @@ pub fn issue(
     )
 }
 
-/// [`issue`] for an owner who signs with an ML-DSA-44 key too: the card names
-/// that key (`mldsa44`, a Multikey), so the owner signs it with both proofs,
+/// [`issue`] for an owner who signs with an ML-DSA key too: the card names
+/// that key (`mldsa`, a Multikey), so the owner signs it with both proofs,
 /// and every yes and stop for it carries both as well.
 #[allow(clippy::too_many_arguments)]
 pub fn issue_signed_by(
@@ -1016,7 +1016,7 @@ pub fn issue_signed_by(
     owner_did: &str,
     agent_did: &str,
     target: &str,
-    mldsa44: Option<&str>,
+    mldsa: Option<&str>,
 ) -> Result<Value> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); body);
     let (title, ends_in, lines) = read_body(body)?;
@@ -1093,7 +1093,7 @@ pub fn issue_signed_by(
         vitals,
         watched_by,
         offline,
-        mldsa44: read_mldsa44(mldsa44.map(|k| json!(k)).as_ref())?,
+        mldsa: read_mldsa(mldsa.map(|k| json!(k)).as_ref())?,
     };
     let job = card.to_json();
     // What is issued reads back as the same card.
@@ -1460,10 +1460,10 @@ pub fn placement_problem(views: &[Value]) -> Option<&'static str> {
     crate::attenuation::job_misplaced(views).then_some(CODE_MISPLACED)
 }
 
-/// The owner's ML-DSA-44 key (raw bytes) a root grant names, when it is a
+/// The owner's ML-DSA key (raw bytes) a root grant names, when it is a
 /// job card that names one. A grant under another grant is never a card, so
 /// a helper's grant that carries the card along names no key of its own.
-pub fn root_card_mldsa44(grant: &Value) -> Option<Vec<u8>> {
+pub fn root_card_mldsa(grant: &Value) -> Option<Vec<u8>> {
     crate::nesting::deep_guard!(None; grant);
     let subject = grant.get("credentialSubject")?;
     let under_another = subject.get("parentGrantDigest").is_some()
@@ -1474,8 +1474,8 @@ pub fn root_card_mldsa44(grant: &Value) -> Option<Vec<u8>> {
     if under_another {
         return None;
     }
-    let key = Card::read(job_of(grant)?).ok()?.mldsa44?;
-    crate::decision::mldsa44_key_from_json(&json!(key))
+    let key = Card::read(job_of(grant)?).ok()?.mldsa?;
+    crate::decision::mldsa_key_from_json(&json!(key))
 }
 
 /// The grants of a credential's embedded chain, root first.
@@ -1711,12 +1711,12 @@ pub fn check(
             "the job card's resource is not job:<card id>",
         ));
     }
-    // A card that names the owner's ML-DSA-44 key carries both proofs, in
+    // A card that names the owner's ML-DSA key carries both proofs, in
     // the order the owner signs them, and both verify here: its yeses and its
     // stop are checked under that key. One with the Ed25519 proof alone was
     // checked with the chain.
     let owner = issuer_of(root).unwrap_or_default();
-    match crate::job_approval::owner_proofs(root, &owner, card.mldsa44.as_deref(), "the job card") {
+    match crate::job_approval::owner_proofs(root, &owner, card.mldsa.as_deref(), "the job card") {
         Ok(_) => {}
         Err(CoreError::Json(why)) => return Ok(refusal(CODE_NO_CARD, why)),
         Err(e) => return Ok(refusal(CODE_NO_CARD, e.to_string())),
@@ -1808,8 +1808,8 @@ pub fn check(
             out["cardVitals"] = json!(vitals);
         }
         // A yes for this card carries both proofs, the second under this key.
-        if let Some(key) = &card.mldsa44 {
-            out["cardMldsa44PublicKey"] = json!(key);
+        if let Some(key) = &card.mldsa {
+            out["cardMldsaPublicKey"] = json!(key);
         }
         out
     };
@@ -2064,7 +2064,7 @@ pub fn take_step(request: &Value) -> Result<Value> {
             caller: field("caller"),
             store: check.get("countStore").and_then(Value::as_str),
             card_until: check.get("cardUntil").and_then(Value::as_str),
-            mldsa44: check.get("cardMldsa44PublicKey").and_then(Value::as_str),
+            mldsa: check.get("cardMldsaPublicKey").and_then(Value::as_str),
         };
         if crate::job_approval::verify_parts(approval, &wanted, now).is_ok() {
             return Ok(json!({"answer": "allowed", "writes": writes, "useApproval": request_id}));
@@ -2398,15 +2398,15 @@ fn issue_json(request: &Value) -> Result<Value> {
             "ownerDid",
             "agentDid",
             "target",
-            MLDSA44_MEMBER,
+            CARD_MLDSA_MEMBER,
         ],
     )?;
-    let mldsa44 = match m.get(MLDSA44_MEMBER) {
+    let mldsa = match m.get(CARD_MLDSA_MEMBER) {
         None | Some(Value::Null) => None,
         Some(Value::String(key)) => Some(key.as_str()),
         Some(_) => {
             return Err(bad(format!(
-                "\"{MLDSA44_MEMBER}\" must be the owner's ML-DSA-44 public key, as a Multikey"
+                "\"{CARD_MLDSA_MEMBER}\" must be the owner's ML-DSA public key, as a Multikey"
             )))
         }
     };
@@ -2418,7 +2418,7 @@ fn issue_json(request: &Value) -> Result<Value> {
         text(m, "ownerDid")?,
         text(m, "agentDid")?,
         text(m, "target")?,
-        mldsa44,
+        mldsa,
     )
 }
 

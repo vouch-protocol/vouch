@@ -31,6 +31,7 @@ import { STATUS_PURPOSE_REVOCATION, StatusListError, type StatusPurpose } from '
 
 import { RoboticsError } from './identity';
 import { defined, isoSeconds, keyMap, nowArg, rcall, signedBuild, wrapAs } from './core-bridge';
+import { type PostQuantumCheck, type PostQuantumSigning, pqRule } from './post-quantum-rule';
 import type { Keys } from './verify';
 
 // Re-export the status-list primitives a robot fleet uses for surgical
@@ -41,7 +42,7 @@ export {
   buildStatusListEntry,
 } from '../status-list';
 
-export interface AttachCredentialStatusOptions {
+export interface AttachCredentialStatusOptions extends PostQuantumSigning {
   statusListCredential: string;
   statusListIndex: number;
   statusPurpose?: StatusPurpose;
@@ -70,11 +71,12 @@ export async function attachCredentialStatus(
         created: isoSeconds(new Date()),
       }),
     },
-    wrapAs(StatusListError)
+    wrapAs(StatusListError),
+    opts.postQuantum
   );
 }
 
-export interface CheckCredentialStatusOptions {
+export interface CheckCredentialStatusOptions extends PostQuantumCheck {
   statusPurpose?: StatusPurpose;
   keys?: Keys;
   now?: Date | string;
@@ -97,6 +99,7 @@ export function checkCredentialStatus(
   let r: { result: boolean };
   try {
     r = rcall('check_credential_status_signed', {
+      ...pqRule(opts),
       params: defined({
         credential,
         statusList: statusListCredential,
@@ -113,7 +116,7 @@ export function checkCredentialStatus(
 }
 
 /** Options for {@link checkRobotCredentialStatus}: `keys` is required. */
-export interface CheckRobotCredentialStatusOptions {
+export interface CheckRobotCredentialStatusOptions extends PostQuantumCheck {
   /** Which bit to read (revocation by default). */
   statusPurpose?: StatusPurpose;
   /** The key of the list's issuer: a `{did: key}` map, a resolver, or the bare key of a did:key issuer. */
@@ -154,9 +157,10 @@ export const KEYS_NEEDED =
  *   statusListIndex: 0,
  * });
  * list.revoke(0);
- * const published = await owner.attachProof(buildStatusListCredential({ issuerDid: fleet.did, statusList: list }));
- * // The list's own signature is checked with the key of its issuer.
- * console.log(checkRobotCredentialStatus(credential, published, { keys: fleet.publicKeyMultikey })); // true
+ * const published = await owner.attachProofSet(buildStatusListCredential({ issuerDid: fleet.did, statusList: list }));
+ * // The list's own signatures are checked with the keys of its issuer.
+ * const mldsaKeys = { [fleet.did]: owner.publicKeyMLDSA() };
+ * console.log(checkRobotCredentialStatus(credential, published, { keys: fleet.publicKeyMultikey, mldsaKeys })); // true
  * ```
  */
 export function checkRobotCredentialStatus(
@@ -171,5 +175,7 @@ export function checkRobotCredentialStatus(
     statusPurpose: opts.statusPurpose,
     keys: opts.keys,
     now: opts.now,
+    mldsaKeys: opts.mldsaKeys,
+    requirePostQuantum: opts.requirePostQuantum,
   });
 }

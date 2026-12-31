@@ -17,6 +17,8 @@ import (
 // conforms to all five built-in profiles, each signed attestation verifies,
 // the VLA gate allows the safe actions and denies the over-speed and
 // out-of-zone ones, and the black-box chain verifies and detects tampering.
+// As in the examples, every party signs with both proofs and every check
+// needs both.
 
 var exampleProfileIDs = []string{
 	"eu-ai-act-high-risk",
@@ -124,6 +126,7 @@ func exampleEvidencePack(t *testing.T, robot, authority *signer.Signer, robotDID
 }
 
 func TestEvidencePackConformsToAllProfiles(t *testing.T) {
+	realDefaults(t)
 	robotDID := "did:web:ar7.example.com"
 	robot := newRobot(t, robotDID)
 	authority := newRobot(t, "did:web:assessor.example.com")
@@ -156,6 +159,7 @@ func TestEvidencePackConformsToAllProfiles(t *testing.T) {
 }
 
 func TestEvidencePackAttestationsVerify(t *testing.T) {
+	realDefaults(t)
 	robotDID := "did:web:ar7.example.com"
 	robot := newRobot(t, robotDID)
 	assessor := newRobot(t, "did:web:assessor.example.com")
@@ -172,20 +176,21 @@ func TestEvidencePackAttestationsVerify(t *testing.T) {
 		if err != nil {
 			t.Fatalf("BuildConformanceAttestation(%s): %v", pid, err)
 		}
-		ok, subject := VerifyConformanceAttestation(att, kd(att, assessor.PublicKeyEd25519()), VerifyConformanceAttestationOptions{})
+		ok, subject := VerifyConformanceAttestation(att, both(assessor), VerifyConformanceAttestationOptions{})
 		if !ok {
 			t.Fatalf("attestation for %s does not verify", pid)
 		}
 		if subject["profileId"] != pid || subject["conforms"] != true {
 			t.Errorf("attestation subject for %s wrong: %v", pid, subject)
 		}
-		if wrongOK, _ := VerifyConformanceAttestation(att, kd(att, robot.PublicKeyEd25519()), VerifyConformanceAttestationOptions{}); wrongOK {
+		if wrongOK, _ := VerifyConformanceAttestation(att, both(robot), VerifyConformanceAttestationOptions{}); wrongOK {
 			t.Errorf("attestation for %s verified under the wrong key", pid)
 		}
 	}
 }
 
 func TestVlaLoopGateAndBlackbox(t *testing.T) {
+	realDefaults(t)
 	robotDID := "did:web:ar7.example.com"
 	robot := newRobot(t, robotDID)
 

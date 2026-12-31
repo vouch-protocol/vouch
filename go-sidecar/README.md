@@ -165,15 +165,15 @@ The module carries more than the sidecar:
 
 - `signer`: sign and verify credentials on the Rust core. A verifier given no key source accepts a did:key issuer only once it is named (`WithPublicKey`, `WithKeyResolver`, `WithTrustedRootKeys` or `WithTrustedRoot`); `WithoutPinnedDidKey()` is for a host that decides issuer trust itself. `WithRequireSuites` names the proofs a credential must carry, and `WithSLHDSA128PublicKey` / `WithSLHDSA128KeyResolver` supply SLH-DSA keys. `WithDIDDocumentFetcher` reads a `did:web` DID document and `WithDIDLogFetcher` a `did:webvh` log: the keys come from there, and a post-quantum key listed there for signing makes that proof required.
 - `signer.LoadAgentIdentity(signer.Config{UseSaved: true})` opens the identity `vouch init` saved. `signer.AgentIdentityFromBackend` signs with a key held in a key service.
-- The same thing has the same name in every Vouch Protocol SDK. In Go: `WithTrustedRoot` names who a chain may start from (one DID, or several), `VerifyDelegatedChainOptions.TrustedRoot` does it for a chain of devices, and `VerifyIdentityChainOptions.PinnedKeys` gives keys you already hold. `SignPostQuantum` signs with Ed25519 and ML-DSA-44, and with SLH-DSA too when the signer holds that key. `BuildAgentIdentityCredential` makes the credential that says who an agent is, with one Ed25519 signature. `BuildProofSetOptions` holds the keys of a proof set.
+- The same thing has the same name in every Vouch Protocol SDK. In Go: `WithTrustedRoot` names who a chain may start from (one DID, or several), `VerifyDelegatedChainOptions.TrustedRoot` does it for a chain of devices, and `VerifyIdentityChainOptions.PinnedKeys` gives keys you already hold. `SignPostQuantum` signs with Ed25519 and ML-DSA-44, and with SLH-DSA too when the signer holds that key. `BuildAgentIdentityCredential` makes the credential that says who an agent is, with an Ed25519 and an ML-DSA signature by default. `BuildProofSetOptions` holds the keys of a proof set.
 - `policy`: the policy file loader (`policy.Load`), with every section the other SDKs read, including `credential.requireSuites` and the `robotics` limits.
-- `signer.Guard` (`p.Guard()` from a loaded policy, or `signer.NewGuard`): decides one call with the same steps and refusal words as the Python and TypeScript guards. `WithGuardDIDDocumentFetcher` and `WithGuardDIDLogFetcher` let it read the DID documents of the agents and grant issuers that your policy accepts. You give each a function that fetches from a URL. The function should use HTTPS only, follow no redirects, reach public addresses only, set a time limit and a size limit, and refuse a document that names a member twice (read the body, call `signer.CheckNoDuplicateKeys(body)`, then `json.Unmarshal`). `WithGuardKeyResolver` gives it one key for a DID, so it checks one signature with it. `WithGuardAuthority` (new in the next release) gives it your answer to "does the authority behind this call still stand?", which a tier that checks the authority epoch or asks for a live co-sign needs. An `*signer.AuthorityEpochs` can be that answer as it is.
-- Stop an agent from code (new in 4.5.0): `g.Revoke(did)` stops an agent, or one grant, at this server, and `g.Unrevoke(did)` lets it in again. See below.
+- `signer.Guard` (`p.Guard()` from a loaded policy, or `signer.NewGuard`): decides one call with the same steps and refusal words as the Python and TypeScript guards. `WithGuardDIDDocumentFetcher` and `WithGuardDIDLogFetcher` let it read the DID documents of the agents and grant issuers that your policy accepts. You give each a function that fetches from a URL. The function should use HTTPS only, follow no redirects, reach public addresses only, set a time limit and a size limit, and refuse a document that names a member twice (read the body, call `signer.CheckNoDuplicateKeys(body)`, then `json.Unmarshal`). `WithGuardKeyResolver` gives it one key for a DID, so it checks one signature with it. `WithGuardAuthority` (new in sidecar 1.0.0) gives it your answer to "does the authority behind this call still stand?", which a tier that checks the authority epoch or asks for a live co-sign needs. An `*signer.AuthorityEpochs` can be that answer as it is.
+- Stop an agent from code (new in sidecar 1.0.0): `g.Revoke(did)` stops an agent, or one grant, at this server, and `g.Unrevoke(did)` lets it in again. See below.
 - `help`: what to do next after a refusal, and its fixed code. `help.CodeFor(reason, detail)` gives the code when there is one, and `help.RefusalCodes()` lists them all. `VerifyOutcome`, `FleetResult` and `GuardDecision` have a `Code` too. The one on `GuardDecision` can say more than the reason does, so keep it for your own log. Send a caller `help.CodeFor(d.Reason, d.Detail)`.
 - `robotics`: the robotics profile on the core, with `VerifyLogStream` and `CheckNoForkStream` for long logs.
-- `spiffe`: the SPIFFE bridge, built on go-spiffe. `IssueBinding` signs an agent's binding to the SPIFFE ID of its workload, `NewBindings` loads the bindings a server accepts, `PeerID` reads the mTLS peer's SPIFFE ID, a `PeerReader` (`NewPeerReader`) reads it from an HTTP request's client certificate, checked by the Vouch Protocol core against the bundle of its own trust domain (never from a header; ECDSA P-256 or P-384, RSA of 2048 to 16384 bits or ML-DSA certificates, anything else refused by name), and `signer.WithGuardPeerCheck` makes the guard refuse a call from any other workload. A binding made here is byte for byte the one the Python SDK makes. See [docs/spiffe-bridge.md](../docs/spiffe-bridge.md).
+- `spiffe`: the SPIFFE bridge, built on go-spiffe. `IssueBinding` signs an agent's binding to the SPIFFE ID of its workload, with two proofs, Ed25519 and ML-DSA (`IssueOptions.MLDSAPrivateKey`, or `PostQuantum: signer.Bool(false)` for the Ed25519 proof alone), `NewBindings` loads the bindings a server accepts, `PeerID` reads the mTLS peer's SPIFFE ID, a `PeerReader` (`NewPeerReader`) reads it from an HTTP request's client certificate, checked by the Vouch Protocol core against the bundle of its own trust domain (never from a header; ECDSA P-256 or P-384, RSA of 2048 to 16384 bits or ML-DSA certificates, anything else refused by name), and `signer.WithGuardPeerCheck` makes the guard refuse a call from any other workload. An Ed25519-alone binding made here is byte for byte the one the Python SDK makes. See [docs/spiffe-bridge.md](../docs/spiffe-bridge.md).
 
-### Stop an agent from code (new in 4.5.0)
+### Stop an agent from code (new in sidecar 1.0.0)
 
 Sometimes you need to stop one agent right away. Or one grant it was given. You can do it from your own Go code, the same way `vouch revoke` does it in the terminal:
 
@@ -194,7 +194,7 @@ The change goes to the server's revoked list, the file next to the policy (or th
 
 Only the server's owner makes these calls: no sidecar route reaches them. Status-list slots, which the computer that gave a grant publishes, stay with the terminal command `vouch revoke` on that computer.
 
-### Audit trail of every decision (new in 4.5.0)
+### Audit trail of every decision (new in sidecar 1.0.0)
 
 A guard writes down every decision it makes, allowed or refused, before its answer goes back. You do not have to turn it on. The trail is `vouch-audit.jsonl` next to the policy file, or in the current folder when the rules are written in code. When the guard starts, the log says where it records. Read the trail with `vouch history <DID>`.
 
@@ -245,7 +245,7 @@ _, err = trail.Append(signer.AuditEntry{Action: "pay", Actor: "did:web:agent.exa
 
 ## Use each feature from Go
 
-Names marked (new in the next release) are not in `sidecar-v0.8.0`.
+Names marked (new in sidecar 1.0.0) are not in `sidecar-v0.8.0`.
 
 ### Install
 
@@ -263,7 +263,7 @@ Save a program as `main.go` in `myagent`, then run `go mod tidy && go run .`.
 
 ### Sign, verify, delegate and guard
 
-(`NewAgentIdentity`, `Delegate`, `policy.NewRules` and its options are new in the next release)
+(`NewAgentIdentity`, `Delegate`, `policy.NewRules` and its options are new in sidecar 1.0.0)
 
 ```go
 package main
@@ -316,7 +316,7 @@ func main() {
 
 A failed check says which check it was. A policy can also cap how long a grant may last, and an `except` list leaves resources out of a rule. In code, `policy.WithSection("credential", map[string]any{"maxGrantLifetime": "1h"})` sets the same limit. Write an `except` list in the policy file.
 
-(`WindowTime`, `credential.maxGrantLifetime`, `except`, `NewAgentIdentity` and `Delegate` are new in the next release)
+(`WindowTime`, `credential.maxGrantLifetime`, `except`, `NewAgentIdentity` and `Delegate` are new in sidecar 1.0.0)
 
 ```go
 package main
@@ -410,7 +410,7 @@ func main() {
 
 ### Identity and keys
 
-(new in the next release: `NewAgentIdentity`, `LoadAgentIdentity`, `AgentIdentityFromBackend` and `Config.UseSaved`)
+(new in sidecar 1.0.0: `NewAgentIdentity`, `LoadAgentIdentity`, `AgentIdentityFromBackend` and `Config.UseSaved`)
 
 ```go
 // import: crypto/ed25519, fmt, os, signer
@@ -437,7 +437,7 @@ fmt.Println(remote.DID()) // signer.NewBackend does the same for a signer.Signer
 
 ### Sign and delegate
 
-(new in the next release: `NewAgentIdentity`, `Delegate`, `SignTools` and `McpSession`)
+(new in sidecar 1.0.0: `NewAgentIdentity`, `Delegate`, `SignTools` and `McpSession`)
 
 Grant resources are plain paths: a grant for `reports` covers `reports/q3`.
 
@@ -491,7 +491,7 @@ fmt.Println(must(signer.VerifyDataIntegrityProof(doc, pub)))
 
 ### Verify
 
-(new in the next release: `NewAgentIdentity`, `Delegate`, `CheckStructureOnly` and `SafeFetchJSON`)
+(new in sidecar 1.0.0: `NewAgentIdentity`, `Delegate`, `CheckStructureOnly` and `SafeFetchJSON`)
 
 ```go
 // import: context, fmt, signer
@@ -531,7 +531,7 @@ fmt.Println("refused:", err)
 
 ### Guard
 
-(new in the next release: `NewAgentIdentity`, `policy.NewRules` and its options, `GuardFunction`, `CallResource`, the tool call and agent card checks, and the Hasura hook)
+(new in sidecar 1.0.0: `NewAgentIdentity`, `policy.NewRules` and its options, `GuardFunction`, `CallResource`, the tool call and agent card checks, and the Hasura hook)
 
 A guard answers one question: may this call run?
 
@@ -593,7 +593,7 @@ http.Handle("/hasura-auth", hook)
 
 ### More checks a guard can make
 
-(new in the next release: `NewAgentIdentity`, `policy.NewRules` and the revocation registry)
+(new in sidecar 1.0.0: `NewAgentIdentity`, `policy.NewRules` and the revocation registry)
 
 A revocation registry, grant epochs, a SPIFFE workload check and a live session.
 
@@ -634,7 +634,7 @@ fmt.Println(d.Allowed, d.Reason, d.Detail)
 
 ### Policy
 
-(new in the next release: `NewAgentIdentity`, the `help` package, and `Revoke` and `Unrevoke`)
+(new in sidecar 1.0.0: `NewAgentIdentity`, the `help` package, and `Revoke` and `Unrevoke`)
 
 ```go
 // import: fmt, os, signer, policy, help
@@ -656,7 +656,7 @@ fmt.Println(rules.Check(agent.DID(), "pay", "billing", "invoice/1"))
 // The revoked list next to the policy
 fmt.Println(p.RevokedList().Check())
 
-// Stop an agent from code, then let it in again (new in 4.5.0)
+// Stop an agent from code, then let it in again (new in sidecar 1.0.0)
 must(g.Revoke(agent.DID()))
 cred := must(agent.Sign(signer.SignOptions{Action: "pay", Target: "billing", Resource: "invoice/1"}))
 d := g.Check(cred, signer.GuardCall{Action: "pay", Resource: "invoice/1"})
@@ -670,10 +670,10 @@ must(g.Unrevoke(agent.DID()))
 
 ### Status lists, devices and chains
 
-(new in the next release: `NewAgentIdentity`)
+(new in sidecar 1.0.0: `NewAgentIdentity`)
 
 ```go
-// import: fmt, time, signer, attenuation
+// import: fmt, time, signer, attenuation, sign (github.com/cloudflare/circl/sign)
 root := must(signer.NewAgentIdentity(""))
 device := must(signer.NewAgentIdentity(""))
 
@@ -702,12 +702,15 @@ devices.Enroll(device.DID(), grant)
 leaf := must(device.Sign(signer.SignOptions{Action: "read", Target: "files", Resource: "cam/1",
     ParentChain: []map[string]any{grant}}))
 keys := map[string][]byte{root.DID(): root.PublicKey()}
+// A did:key names only the Ed25519 key, so pin each ML-DSA key too.
+// RequirePostQuantum: signer.Bool(false) accepts Ed25519-only chains.
+mldsa := map[string]sign.PublicKey{root.DID(): root.Signer().PublicKeyMLDSA(), device.DID(): device.Signer().PublicKeyMLDSA()}
 out := signer.VerifyDelegatedChain([]map[string]any{grant, leaf}, signer.VerifyDelegatedChainOptions{
-    TrustedRoot: keys, Revoked: devices.IsRevoked})
+    TrustedRoot: keys, MLDSAKeys: mldsa, Revoked: devices.IsRevoked})
 fmt.Println(out.OK, out.Reason)
 devices.Revoke(device.DID())
 out = signer.VerifyDelegatedChain([]map[string]any{grant, leaf}, signer.VerifyDelegatedChainOptions{
-    TrustedRoot: keys, Revoked: devices.IsRevoked})
+    TrustedRoot: keys, MLDSAKeys: mldsa, Revoked: devices.IsRevoked})
 fmt.Println(out.OK, out.Reason)
 
 // Each permission in a chain must be no wider than the one before
@@ -719,7 +722,7 @@ fmt.Println(verdict["valid"], verdict["code"])
 
 ### Live pass and authority
 
-(new in the next release: `VerifyLivePass` and `LivePassOptions`)
+(new in sidecar 1.0.0: `VerifyLivePass` and `LivePassOptions`)
 
 This block reads two files you were sent: `live-pass.json` (a live pass from a vitals service you trust) and `proof.json` (a proof that one key signed two versions of a session).
 
@@ -754,7 +757,7 @@ fmt.Println(result.IsValid(), must(signer.ReadAuthorityStatus(state)))
 
 ### Records and reasoning
 
-(new in the next release: the audit trail, commitments, capabilities and waiting actions in this block)
+(new in sidecar 1.0.0: the audit trail, commitments, capabilities and waiting actions in this block)
 
 The first part opens `audit.jsonl`. The package `rand` here is `crypto/rand`.
 
@@ -826,18 +829,21 @@ fmt.Println(must(signer.CheckExecution(ask)))
 
 ### Sealed reasons
 
+A reasoned action and an escrow receipt carry two separate proofs, Ed25519 and ML-DSA, and each check needs both. `PostQuantum: signer.Bool(false)` signs with Ed25519 alone, and `RequirePostQuantum: signer.Bool(false)` accepts such a record when you hold no ML-DSA key for its signer.
+
 ```go
 // import: crypto/ed25519, fmt, time, signer
 pub, priv, _ := ed25519.GenerateKey(nil)
 did := "did:web:agent.example"
+mlPub, mlKey, _ := signer.GenerateMLDSAKey("") // ML-DSA-44, for the second proof
 // Seal the reason for an action when you sign it, and check the seal later
 intent := map[string]any{"action": "pay", "target": "billing", "resource": "invoice/7"}
 anchor := must(signer.EvidenceAnchor("the invoice is due", "invoice-7", map[string]any{"due": true}, "", ""))
 why := must(signer.BuildJustification(intent, []map[string]any{anchor}, nil))
 cred := must(signer.SignReasonedAction(priv, did, did+"#key-1", intent, why,
     time.Now().UTC().Format(time.RFC3339), "urn:uuid:1d4b9c1e-0000-4000-8000-000000000001",
-    signer.SignReasonedActionOptions{}))
-ok, subject := signer.VerifyReasonedAction(cred, pub, nil, false)
+    signer.SignReasonedActionOptions{MLDSAKey: mlKey}))
+ok, subject := signer.VerifyReasonedAction(cred, pub, nil, false, signer.RecordCheckOptions{MLDSAKey: mlPub})
 fmt.Println(ok)
 fmt.Printf("%q\n", signer.VerifyJustification(why, subject, func(ref string) any {
     return map[string]any{"due": true}
@@ -873,12 +879,12 @@ fmt.Println(ed25519.Verify(pub, msg, sig))
 
 ### DIDs and the organization behind an agent
 
-(new in the next release: `NewAgentIdentity`)
+(new in sidecar 1.0.0: `NewAgentIdentity`)
 
 `did.jsonl` is the history file of a did:webvh identity, and `WEBVH_DID` holds its DID.
 
 ```go
-// import: crypto/ed25519, fmt, os, time, signer
+// import: crypto/ed25519, fmt, os, time, signer, sign (github.com/cloudflare/circl/sign)
 // did:key: a public key as a DID, and back
 pub, _, _ := ed25519.GenerateKey(nil)
 did := must(signer.DIDKeyFromEd25519(pub))
@@ -903,14 +909,17 @@ recognized := must(signer.BuildRecognizedIssuer(org.Signer(), signer.RecognizedI
     IssuerDID: issuer.DID(), RecognizedActions: []string{signer.ActionIssueAgentIdentity}, ValidSeconds: 3600}))
 who := must(signer.BuildAgentIdentityCredential(issuer.Signer(), signer.BuildAgentIdentityCredentialOptions{
     SubjectDID: agent.DID(), Attributes: map[string]any{"name": "billing bot"}, ValidSeconds: 3600}))
+// Each credential carries an Ed25519 and an ML-DSA proof: pin the ML-DSA keys.
+pinned := map[string]sign.PublicKey{org.DID(): org.Signer().PublicKeyMLDSA(), issuer.DID(): issuer.Signer().PublicKeyMLDSA()}
 chain := signer.VerifyIdentityChain(signer.VerifyIdentityChainOptions{
-    IdentityCredential: who, RecognizedIssuerCredential: recognized, TrustedRoot: org.DID(), RequiredAction: signer.ActionIssueAgentIdentity})
+    IdentityCredential: who, RecognizedIssuerCredential: recognized, TrustedRoot: org.DID(),
+    RequiredAction: signer.ActionIssueAgentIdentity, MLDSAKeys: pinned})
 fmt.Println(chain.Ok, chain.Reason, chain.RootDID == org.DID())
 ```
 
 ### Post-quantum, canonical JSON and time
 
-(new in the next release: `LoadAgentIdentity` and `SignPostQuantum`)
+(new in sidecar 1.0.0: `LoadAgentIdentity` and `SignPostQuantum`)
 
 `mldsa44` is `github.com/cloudflare/circl/sign/mldsa/mldsa44`. This block opens the identity saved on this computer.
 
@@ -920,7 +929,7 @@ fmt.Println(chain.Ok, chain.Reason, chain.RootDID == org.DID())
 s := must(signer.LoadAgentIdentity(signer.Config{UseSaved: true})).Signer()
 cred := must(s.SignPostQuantum(signer.SignOptions{Action: "read", Target: "files", Resource: "a"}))
 fmt.Println(signer.ProofSuites(cred))
-fmt.Println(must(signer.VerifyProof(cred, s.PublicKeyEd25519(), s.PublicKeyMLDSA44())))
+fmt.Println(must(signer.VerifyProof(cred, s.PublicKeyEd25519(), s.PublicKeyMLDSA())))
 
 // The same on any JSON document, with keys you hold
 edPub, edKey, _ := ed25519.GenerateKey(nil)
@@ -945,7 +954,13 @@ fmt.Println(must(signer.ParseProtocolTime("2026-01-02T03:04:05Z")).Unix())
 
 ### Robotics
 
-(new in the next release: `NewAgentIdentity` and `CheckSignedPhysicalAction`)
+(new in sidecar 1.0.0: `NewAgentIdentity` and `CheckSignedPhysicalAction`)
+
+A robot credential carries two proofs by default: the Ed25519 one and an ML-DSA (post-quantum) one beside it. So the signer needs its ML-DSA key, which `NewAgentIdentity` makes. A check needs both proofs too, so it needs the issuer's ML-DSA public key: `BothKeysFor` names both keys of one DID.
+
+To sign with the Ed25519 key alone, set `PostQuantum: signer.Bool(false)` in a builder's options (a builder that takes its inputs one by one takes `robotics.Signing{PostQuantum: signer.Bool(false)}` last). To let a check take such a credential, set `RequirePostQuantum: signer.Bool(false)` in its `Keys`. A known ML-DSA key in `MLDSAKeys` always needs its proof.
+
+A record that names another record's proof (a wear reading's `PrevProof`, a consent token reference, a handover acknowledgement) uses `robotics.ProofReference(record)`.
 
 ```go
 // import: crypto/rand, fmt, time, signer, robotics
@@ -953,11 +968,15 @@ robot := must(signer.NewAgentIdentity(""))
 seed := make([]byte, 32)
 rand.Read(seed)
 chip := must(robotics.NewSoftwareRoot(seed, "software")) // a real robot uses its hardware chip
+// Both public keys of an identity, for the checks below
+keysOf := func(a *signer.AgentIdentity) robotics.Keys {
+    return robotics.BothKeysFor(a.DID(), a.PublicKey(), a.Signer().PublicKeyMLDSA())
+}
 
 // Identity
 id := must(robotics.MintRobotIdentity(robot.Signer(), chip, robotics.MintOptions{
     Make: "Acme", Model: "Arm-7", Serial: "A1", ValidSeconds: 3600}))
-ok, _ := robotics.VerifyRobotIdentity(id, robotics.PinnedDID(robot.DID()),
+ok, _ := robotics.VerifyRobotIdentity(id, keysOf(robot),
     robotics.VerifyRobotIdentityOptions{HardwareRootKey: chip.PublicKeyRaw()})
 fmt.Println(ok)
 
@@ -967,7 +986,7 @@ limits := must(robotics.BuildPhysicalScopeCredential(robot.Signer(), robotics.Bu
     SubjectDID: robot.DID(), MaxSpeedMps: &maxSpeed, AllowedZones: []string{"bay-1"}, ValidSeconds: 3600}))
 fast := 2.0
 res := robotics.CheckSignedPhysicalAction(limits, robotics.PhysicalAction{SpeedMps: &fast, Zone: "bay-1"},
-    robotics.KeyFor(robot.DID(), robot.PublicKey()), robot.DID(), time.Now())
+    keysOf(robot), robot.DID(), time.Now())
 fmt.Println(res.OK, res.Reasons)
 
 // Black box: an encrypted log that shows tampering
@@ -980,15 +999,17 @@ peer := must(signer.NewAgentIdentity(""))
 trust := robotics.NewTrustPolicy(nil, true)
 hello := must(robotics.BuildHello(robot.Signer(), robotics.BuildHelloOptions{ProposedScope: []string{"lift"}}))
 accept := must(robotics.BuildAccept(peer.Signer(), robotics.BuildAcceptOptions{
-    Hello: hello, HelloKeys: robotics.PinnedDID(robot.DID()), Policy: trust, OfferedScope: []string{"lift"}}))
-ok, session := robotics.VerifyAccept(accept, robotics.PinnedDID(peer.DID()),
+    Hello: hello, HelloKeys: keysOf(robot), Policy: trust, OfferedScope: []string{"lift"}}))
+ok, session := robotics.VerifyAccept(accept, keysOf(peer),
     robotics.VerifyAcceptOptions{Hello: hello, Policy: trust})
 fmt.Println(ok, session != nil && session.IsCurrent(time.Now()))
 ```
 
-### Gemini Robotics tool calls (new in the next release)
+### Gemini Robotics tool calls (new in sidecar 1.0.0)
 
 A guard checks each robot tool call that Gemini Robotics-ER 2 asks for before the tool runs: it must fit the robot's signed grant, work area and limits. A refused call never reaches the hardware, and the model gets the reason in plain words.
+
+Every grant, signed call, approval and hand-over carries two proofs, Ed25519 and ML-DSA-44, and both must hold.
 
 ```go
 package main
@@ -1000,21 +1021,27 @@ import (
 	"time"
 
 	"github.com/vouch-protocol/vouch/go-sidecar/robotics"
+	"github.com/vouch-protocol/vouch/go-sidecar/signer"
 )
 
 func main() {
 	// Fresh keys, for trying it out.
 	operatorPub, operatorKey, _ := ed25519.GenerateKey(nil)
 	_, robotKey, _ := ed25519.GenerateKey(nil)
+	operatorMLDSAPub, operatorMLDSA, _ := signer.GenerateMLDSAKey(signer.AlgorithmMLDSA44)
+	_, robotMLDSA, _ := signer.GenerateMLDSAKey(signer.AlgorithmMLDSA44)
+	operatorRaw, _ := operatorMLDSAPub.MarshalBinary()
+	operatorMultikey, _ := signer.EncodeMLDSAPublic(operatorRaw)
 	operatorDID, robotDID := "did:web:operator.example", "did:web:robot.example"
 
 	// The operator signs what this robot may do, once.
 	grant, err := robotics.IssueRobotGrant(operatorDID, operatorKey, robotics.RobotGrantOptions{
-		Robot:  robotDID,
-		Tools:  []string{"move_arm"},
-		Area:   map[string]any{"type": "box", "minM": []any{0, 0, 0}, "maxM": []any{1, 1, 1}},
-		Limits: map[string]any{"maxForceN": 20, "maxSpeedMps": 0.5},
-		Valid:  time.Hour,
+		Robot:    robotDID,
+		Tools:    []string{"move_arm"},
+		Area:     map[string]any{"type": "box", "minM": []any{0, 0, 0}, "maxM": []any{1, 1, 1}},
+		Limits:   map[string]any{"maxForceN": 20, "maxSpeedMps": 0.5},
+		Valid:    time.Hour,
+		MLDSAKey: operatorMLDSA,
 	})
 	if err != nil {
 		panic(err)
@@ -1031,8 +1058,13 @@ func main() {
 
 	nobodyNear := false
 	tools, err := robotics.GuardRobotTools([]robotics.RobotTool{moveArm}, robotDID, robotKey, grant,
-		map[string]any{operatorDID: base64.RawURLEncoding.EncodeToString(operatorPub)},
+		// The operator's pin: both public keys.
+		map[string]any{operatorDID: map[string]any{
+			"ed25519": base64.RawURLEncoding.EncodeToString(operatorPub),
+			"mldsa":   operatorMultikey,
+		}},
 		robotics.RobotToolsOptions{
+			MLDSAKey:   robotMLDSA,
 			NearHumans: func() (*bool, error) { return &nobodyNear, nil },
 			// The record sink: each decision line, before the tool runs.
 			OnRecord: func(line string) error { fmt.Println(line); return nil },
@@ -1049,14 +1081,18 @@ func main() {
 
 - The record sink is `OnRecord`. It gets each decision line before the tool runs. If it fails, the call is refused.
 - `Declarations()` gives the Gemini function declarations to hand to the model. A Go map has no order, so set `ParameterOrder` on a `RobotTool` to keep its required arguments in the order the tool takes them (name order otherwise).
-- `Close()` wipes the guard's copy of the robot's seed. Calls after that fail.
-- For a did:web robot, give `CheckMotorCommand` the robot's public key in `MotorCommand.RobotKey`.
+- Each trusted key (`trust`, `Approvers`, `StopAuthorities`, `Peers`) is a pin with both public keys: `{"ed25519": key, "mldsa": ML-DSA Multikey}`.
+- `PostQuantum: signer.Bool(false)` is the opt-out, and it is logged. The robot then signs with Ed25519 alone, and a signer pinned by its Ed25519 key alone is accepted. A pinned ML-DSA key still needs its proof.
+- An emergency stop counts with its Ed25519 proof alone.
+- `RobotPeerMessage` takes the sender's ML-DSA key, and `IssueRobotGrant` takes the operator's in `RobotGrantOptions.MLDSAKey`.
+- `Close()` wipes the guard's copy of the robot's seed and ML-DSA key. Calls after that fail.
+- Give `CheckMotorCommand` the robot's pin in `MotorCommand.RobotKey`. A did:web robot needs it, and so does a did:key robot unless `PostQuantum` is false.
 
 The full guide, with approvals, stops, image points and hand-off tools, is [Gemini Robotics-ER 2 with Vouch Protocol](https://github.com/vouch-protocol/vouch/blob/main/docs/integrations/gemini-robotics.md).
 
 ### Media and transport
 
-(new in the next release: the `media` and `transport` packages)
+(new in sidecar 1.0.0: the `media` and `transport` packages)
 
 The type goes outside the function.
 
@@ -1087,7 +1123,7 @@ fmt.Println(sent.Transport)
 
 ### Sidecar client
 
-(new in the next release: `NewSidecarClient` and `SidecarSignOptions`)
+(new in sidecar 1.0.0: `NewSidecarClient` and `SidecarSignOptions`)
 
 ```go
 // import: context, fmt, signer
@@ -1102,7 +1138,7 @@ fmt.Println(cred.(map[string]any)["issuer"])
 
 ### Telemetry
 
-(new in the next release: `EnableTelemetry`, `DisableTelemetry` and `TelemetrySpan`)
+(new in sidecar 1.0.0: `EnableTelemetry`, `DisableTelemetry` and `TelemetrySpan`)
 
 The types go outside the function.
 
@@ -1151,7 +1187,7 @@ guard := must(p.Guard(signer.WithGuardJobStore(store)))
 
 The guard sends each signed call to the vitals service, which checks it again, counts it and signs its answer. The guard believes only that service's answer to that very call, and asks once more, right before it allows the call, whether the job was stopped. Plain http goes only to this machine; use https for any other. When the counter cannot be reached, every call under the card is refused. A call can use a slot and still be refused, when its answer comes too late or the job was stopped in between, so a limit is never passed.
 
-When the owner's key has an ML-DSA-44 part, as `NewAgentIdentity` makes it, the card, the yes and the stop carry two signatures, Ed25519 and ML-DSA-44. The guard checks both.
+When the owner's key has an ML-DSA part, as `NewAgentIdentity` makes it, the card, the yes and the stop carry two signatures, Ed25519 and ML-DSA-44. The guard checks both.
 Helpers and calls take one line each. A helper is a new identity with a grant for just the tools you name, under the card. It remembers its chain, so its own calls and helpers need no grant passed in:
 
 ```go
@@ -1159,6 +1195,8 @@ helper := must(agent.Helper([]string{"crm_lookup"}, signer.HelperOptions{ParentC
 request := must(helper.SignCall("crm_lookup", map[string]any{"customer_id": "C1"}, signer.SignCallOptions{}))
 decision := guard.CheckCall(request, signer.CheckCallOptions{LivePass: pass}) // at the tool's server; run the tool with request["arguments"]
 ```
+
+A helper's grant and its calls carry the Ed25519 proof alone by default. A helper is made while the job runs, so no guard can pin its ML-DSA key. The guard lets these calls through under its default policy when it pins the card's owner with both keys in `trust.keys`, and the card itself still needs both proofs. Set `PostQuantum: signer.Bool(true)` in `HelperOptions` or `SignCallOptions` for an agent whose ML-DSA key the guard pins: a pinned key always needs its proof. When a call fails because the policy pins no ML-DSA key for a did:key it trusts, the guard's log line says so and shows the `trust.keys` entry to add. The caller is told no more than before.
 
 The lead keeps the card it was given once, so its next `Helper` or `SignCall` needs no `ParentChain`. `CheckCall` works out the resource from the arguments that came, so changed arguments are refused. Pass what else came with the call, such as the live pass, in `CheckCallOptions`. `IssueReplica` gives back the replica and the chain it works under, root first: the replica grant alone, or under a card the whole chain with the replica grant last. The replica remembers that chain. Under a card it may make helpers, never another replica.
 
@@ -1178,12 +1216,12 @@ The Python and TypeScript tests that start the real sidecar build it first and s
 
 ## Budgets, pacing, reputation and task limits
 
-New in the next release. Give an agent a spending budget, keep its total across a restart, hold a training run to an agreed pace, score an agent from signed receipts, and limit each tool call of a task. The names match Python's, and so do the refusal words.
+New in sidecar 1.0.0. Give an agent a spending budget, keep its total across a restart, hold a training run to an agreed pace, score an agent from signed receipts, and limit each tool call of a task. The names match Python's, and so do the refusal words.
 
 Start with `signer.NewBudgetVerifier`, `signer.NewFileLimitStore`, `signer.NewPaceKeeper`, `signer.NewReputationEngine`, `signer.CompileTask`, `signer.NewTaskGrantGuard`, `signer.NewIssuingEpochs`. The guide is at https://vouch-protocol.org/help/#limits-every-language
 
 `signer.NewFileLimitStore` keeps totals over a restart on Linux, macOS and Windows. The file and its folder have to be yours alone. On Windows the store reads who owns them and who may change them, and it makes a new file for your user only. If other users could change them, it refuses and shows the command that fixes it.
 
-Also new in the next release: a signed list of an operator's devices. Start with `signer.EnrollCensusDevice` and `signer.BuildCensus`.
+Also new in sidecar 1.0.0: a signed list of an operator's devices. Start with `signer.EnrollCensusDevice` and `signer.BuildCensus`.
 
-Also new in the next release: the rest of the pacing checks, from proven ordering to proof of restraint. Start with `signer.ProvePosition`, `signer.CheckPipelineStep`, `signer.CheckAdvancement`, `signer.RegisterConcern`, `signer.DecideStepAdmission`, `signer.CheckRedlineOrdering`, `signer.CollectDisclosureRound`, `signer.AuthorizeOversightStep`, `signer.AdmitWorkload`, `signer.AttestRestraint`.
+Also new in sidecar 1.0.0: the rest of the pacing checks, from proven ordering to proof of restraint. Start with `signer.ProvePosition`, `signer.CheckPipelineStep`, `signer.CheckAdvancement`, `signer.RegisterConcern`, `signer.DecideStepAdmission`, `signer.CheckRedlineOrdering`, `signer.CollectDisclosureRound`, `signer.AuthorizeOversightStep`, `signer.AdmitWorkload`, `signer.AttestRestraint`.

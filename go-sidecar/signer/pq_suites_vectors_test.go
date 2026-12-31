@@ -28,6 +28,7 @@ import (
 
 	"github.com/cloudflare/circl/sign/mldsa/mldsa44"
 
+	"github.com/cloudflare/circl/sign"
 	"github.com/vouch-protocol/vouch/go-sidecar/internal/core"
 )
 
@@ -69,7 +70,7 @@ func runDecisionCase(t *testing.T, c pqCase, request map[string]any) {
 		if err == nil {
 			t.Fatalf("core: answered %s, want the error %s", answer, wantError)
 		}
-		if strings.Contains(err.Error(), "missing_mldsa44_key") != (wantError == "missing_mldsa44_key") {
+		if strings.Contains(err.Error(), "missing_mldsa_key") != (wantError == "missing_mldsa_key") {
 			t.Fatalf("core: error %v, want %s", err, wantError)
 		}
 	} else {
@@ -100,9 +101,9 @@ func runDecisionCase(t *testing.T, c pqCase, request map[string]any) {
 	cred := request["credential"].(map[string]any)
 	valid, _, reason, err := VerifyWithReason(cred, opts...)
 	switch wantError {
-	case "missing_mldsa44_key":
-		if !errors.Is(err, ErrMissingMLDSA44Key) {
-			t.Fatalf("VerifyWithReason: err = %v, want ErrMissingMLDSA44Key", err)
+	case "missing_mldsa_key":
+		if !errors.Is(err, ErrMissingMLDSAKey) {
+			t.Fatalf("VerifyWithReason: err = %v, want ErrMissingMLDSAKey", err)
 		}
 	case "invalid_request":
 		if err == nil {
@@ -266,7 +267,7 @@ func TestSLHDSA128Vector(t *testing.T) {
 func TestProofSetOfAllThreeSuitesVector(t *testing.T) {
 	var v struct {
 		PublicKey  string         `json:"publicKey"`
-		MLDSA44    string         `json:"mldsa44PublicKey"`
+		MLDSA44    string         `json:"mldsaPublicKey"`
 		SLHDSA128  string         `json:"slhdsa128PublicKey"`
 		Credential map[string]any `json:"credential"`
 		Cases      []pqCase       `json:"cases"`
@@ -295,10 +296,10 @@ func TestProofSetOfAllThreeSuitesVector(t *testing.T) {
 	if err := ml.UnmarshalBinary(mlRaw); err != nil {
 		t.Fatal(err)
 	}
-	if got := ProofSuites(v.Credential); !reflect.DeepEqual(got, ProofSetSuites) {
+	if got := ProofSuites(v.Credential); !reflect.DeepEqual(got, allThreeSuites) {
 		t.Fatalf("ProofSuites = %v", got)
 	}
-	check := func(name string, ml *mldsa44.PublicKey, slh []byte, want bool) {
+	check := func(name string, ml sign.PublicKey, slh []byte, want bool) {
 		t.Helper()
 		got, err := VerifyProofSet(v.Credential, ed, ml, slh)
 		if err != nil || got != want {
@@ -350,7 +351,7 @@ func TestProofSetOfAllThreeSuitesVector(t *testing.T) {
 				}
 				return false
 			}
-			var mlKey *mldsa44.PublicKey
+			var mlKey sign.PublicKey
 			if has(CryptosuiteMLDSA44Jcs2024) {
 				mlKey = ml
 			}
@@ -377,7 +378,7 @@ func TestSLHDSA128KeyResolver(t *testing.T) {
 		t.Fatal(err)
 	}
 	seed := bytes.Repeat([]byte{9}, ed25519.SeedSize)
-	s, err := New(Config{DID: "did:web:slh-resolver.example.com", Ed25519Seed: seed, SLHDSA128SecretKey: secret})
+	s, err := New(Config{DID: "did:web:slh-resolver.example.com", Ed25519Seed: seed, SLHDSA128SecretKey: secret, MLDSAPrivateKey: testMLDSAKey(t)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -391,7 +392,7 @@ func TestSLHDSA128KeyResolver(t *testing.T) {
 	}
 	found := []VerifyOption{
 		WithKeyResolver(func(string) (ed25519.PublicKey, error) { return s.PublicKeyEd25519(), nil }),
-		WithMLDSA44KeyResolver(func(string) (*mldsa44.PublicKey, error) { return s.PublicKeyMLDSA44(), nil }),
+		WithMLDSAKeyResolver(func(string) (sign.PublicKey, error) { return s.PublicKeyMLDSA(), nil }),
 		WithoutReplayStore(),
 	}
 	verify := func(cred map[string]any, opts ...VerifyOption) (bool, string) {
@@ -459,7 +460,7 @@ func TestRequireSuitesVector(t *testing.T) {
 		Cases       []pqCase                  `json:"cases"`
 	}
 	loadPQVector(t, "require-suites/vector.json", &v)
-	if v.Reason != ReasonRequiredSuiteMissing || !reflect.DeepEqual(v.Suites, ProofSetSuites) || len(v.Cases) < 30 {
+	if v.Reason != ReasonRequiredSuiteMissing || !reflect.DeepEqual(v.Suites, allThreeSuites) || len(v.Cases) < 30 {
 		t.Fatalf("unexpected vector header: %q %v %d", v.Reason, v.Suites, len(v.Cases))
 	}
 	for _, c := range v.Cases {
@@ -486,7 +487,7 @@ func TestSignerWithAnSLHDSAKey(t *testing.T) {
 		t.Fatal(err)
 	}
 	seed := bytes.Repeat([]byte{7}, ed25519.SeedSize)
-	s, err := New(Config{DID: "did:web:slh.example.com", Ed25519Seed: seed, SLHDSA128SecretKey: secret})
+	s, err := New(Config{DID: "did:web:slh.example.com", Ed25519Seed: seed, SLHDSA128SecretKey: secret, MLDSAPrivateKey: testMLDSAKey(t)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -501,7 +502,7 @@ func TestSignerWithAnSLHDSAKey(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := suitesOf(full); !reflect.DeepEqual(got, ProofSetSuites) {
+	if got := suitesOf(full); !reflect.DeepEqual(got, allThreeSuites) {
 		t.Fatalf("suites %v", got)
 	}
 	if vm := full["proof"].([]any)[2].(map[string]any)["verificationMethod"]; vm != s.DID()+"#key-3" {
@@ -516,11 +517,11 @@ func TestSignerWithAnSLHDSAKey(t *testing.T) {
 		}
 		return valid, reason
 	}
-	both := []VerifyOption{WithMLDSA44PublicKey(s.PublicKeyMLDSA44()), WithSLHDSA128PublicKey(s.PublicKeySLHDSA128())}
+	both := []VerifyOption{WithMLDSAPublicKey(s.PublicKeyMLDSA()), WithSLHDSA128PublicKey(s.PublicKeySLHDSA128())}
 	if valid, reason := verify(full, both...); !valid {
 		t.Fatalf("three proofs: %s", reason)
 	}
-	if _, reason := verify(full, WithMLDSA44PublicKey(s.PublicKeyMLDSA44())); reason != "no SLH-DSA key to check the post-quantum proof with" {
+	if _, reason := verify(full, WithMLDSAPublicKey(s.PublicKeyMLDSA())); reason != "no SLH-DSA key to check the post-quantum proof with" {
 		t.Fatalf("no SLH-DSA key: %q", reason)
 	}
 	// Stripping the SLH-DSA proof while its key is handed over is refused.
@@ -572,7 +573,15 @@ func TestSignerWithAnSLHDSAKey(t *testing.T) {
 	}
 	otherPublic, _, _ := GenerateSLHDSA128KeyPair()
 	spliced := append(append([]byte{}, secret[:32]...), otherPublic...)
-	if _, err := New(Config{DID: "did:web:slh.example.com", Ed25519Seed: seed, SLHDSA128SecretKey: spliced}); err == nil {
+	if _, err := New(Config{DID: "did:web:slh.example.com", Ed25519Seed: seed, SLHDSA128SecretKey: spliced, MLDSAPrivateKey: testMLDSAKey(t)}); err == nil {
 		t.Fatal("a spliced SLH-DSA secret key was accepted")
+	}
+}
+
+// Every suite of a full proof set is one ProofSetSuites names, in that order.
+func TestProofSetSuitesNameEveryLevel(t *testing.T) {
+	want := []string{CryptosuiteEddsaJcs2022, CryptosuiteMLDSA44Jcs2024, CryptosuiteMLDSA65Jcs2024, CryptosuiteMLDSA87Jcs2024, CryptosuiteSLHDSA128Jcs2024}
+	if !reflect.DeepEqual(ProofSetSuites, want) {
+		t.Fatalf("ProofSetSuites = %v", ProofSetSuites)
 	}
 }

@@ -23,6 +23,8 @@ credential twice pass `replay_store=False` and say so.
 
 `AgentIdentity` holds an identity and signs with it.
 
+Brand new? Run `vouch init`, then `python quickstart_5min.py`. In 5 minutes you sign a credential with two signatures, check it, give a helper a job card from one prompt, and see a call outside the card refused. It is the one example that opens the identity `vouch init` saved.
+
 New to this? Start with the lessons in [notebooks/](notebooks/): short notebooks you run from top to bottom. The first one starts a guarded server and shares a smaller permission with a second agent.
 
 ## Run Them All
@@ -58,7 +60,7 @@ count that as a failure instead.
 | [02a_verify_credential.py](02_core/02a_verify_credential.py) | Verifies a modern Vouch Protocol credential and detects tampering. | `python 02_core/02a_verify_credential.py` |
 | [03_delegation_chain.py](02_core/03_delegation_chain.py) | Delegates from a person to an orchestrator to a worker with grant chains. | `python 02_core/03_delegation_chain.py` |
 | [04_audit_trail.py](02_core/04_audit_trail.py) | Issues credentials and records an audit trail. | `python 02_core/04_audit_trail.py` |
-| [05_why_refused.py](02_core/05_why_refused.py) | Shows why a check said no, the longest a grant may last, and a rule that leaves part out (new in the next release). | `python 02_core/05_why_refused.py` |
+| [05_why_refused.py](02_core/05_why_refused.py) | Shows why a check said no, the longest a grant may last, and a rule that leaves part out (new in 5.0.0). | `python 02_core/05_why_refused.py` |
 
 ## Media And Audio
 

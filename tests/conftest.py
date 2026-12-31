@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 from jwcrypto import jwk
 
+import _classical
 import _own_home
 
 from vouch import Signer, Verifier, generate_identity, KeyPair
@@ -20,6 +21,10 @@ def pytest_configure(config):
     run with no audit trail in the repository folder: a guard whose rules are
     written in code records there, so each run would add to the last one."""
     _own_home.note_real_folders(config)
+    config.addinivalue_line(
+        "markers",
+        "post_quantum_default: run with the real post-quantum defaults (see tests/_classical.py)",
+    )
     repo = Path(__file__).resolve().parents[1]
     if not hasattr(config, "workerinput") and Path.cwd().resolve() == repo:
         for name in ("vouch-audit.jsonl", "vouch-audit.jsonl.lock"):
@@ -29,6 +34,15 @@ def pytest_configure(config):
 def pytest_sessionfinish(session, exitstatus):
     """Fail the run if a test wrote to a real Vouch Protocol folder."""
     _own_home.check_real_folders(session)
+
+
+@pytest.fixture(autouse=True)
+def _ed25519_alone_unless_marked(request, monkeypatch):
+    """Tests about something else sign with Ed25519 alone and verify with the
+    opt-out (see ``tests/_classical.py``). A test marked
+    ``post_quantum_default`` runs with the real defaults."""
+    if request.node.get_closest_marker("post_quantum_default") is None:
+        _classical.apply(monkeypatch)
 
 
 @pytest.fixture(autouse=True)

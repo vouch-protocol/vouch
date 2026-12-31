@@ -328,7 +328,7 @@ final class PolicyTests: XCTestCase {
         }
         try files.createSymbolicLink(atPath: folder.path("current"), withDestinationPath: "releases/v1")
         let agent = try AgentIdentity.create()
-        let policy = #"{"version":1,"target":"crm","trust":{"issuers":["\#(agent.did)"]},"rules":[{"did":"*","allow":[{"action":"read","resource":"a/**"}]}]}"#
+        let policy = #"{"version":1,"target":"crm","trust":{"keys":\#(try PinnedKeys.text(agent)),"issuers":["\#(agent.did)"]},"rules":[{"did":"*","allow":[{"action":"read","resource":"a/**"}]}]}"#
         try folder.write("releases/shared/vouch-policy.json", policy)
         // Where the path would lead if `current/..` were taken out as text: the same
         // policy, and nobody revoked.

@@ -177,11 +177,13 @@ def test_cli_sign_and_delegate_refuse_a_did_key_of_another_key(tmp_path, vouch_c
     granted = _run(vouch_command, home, "delegate", *flags, *delegate)
     assert granted.returncode == 1 and "--did" in granted.stderr
 
-    # The matching key signs.
+    # The matching key signs. It is an Ed25519 key alone, so it signs with
+    # --no-post-quantum.
     ok = _run(
         vouch_command,
         home,
         "sign",
+        "--no-post-quantum",
         "--json",
         json.dumps(INTENT),
         env={"VOUCH_DID": mine.did, "VOUCH_KEY": mine.private_key_jwk},

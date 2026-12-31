@@ -57,6 +57,7 @@ func (h *vectorHost) amount() (float64, error) {
 }
 
 func TestGuardLateVector(t *testing.T) {
+	realPQDefaults(t)
 	var vector struct {
 		Cases []*lateCase `json:"cases"`
 	}

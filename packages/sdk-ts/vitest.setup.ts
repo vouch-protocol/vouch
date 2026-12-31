@@ -20,6 +20,13 @@ import { beforeAll, beforeEach } from 'vitest';
 
 // Making and exporting a key can freeze Node 20; see the file.
 import './tests/safe-keygen.cjs';
+import { resetPostQuantumDefaults } from './tests/pq-defaults-helper';
+
+// Most tests check one other rule with Ed25519-only identities, so they run
+// with the post-quantum opt-out; a file about the post-quantum defaults turns
+// the real ones back on (see tests/pq-defaults-helper.ts).
+resetPostQuantumDefaults();
+beforeEach(() => resetPostQuantumDefaults());
 
 // Each test file gets a home folder of its own, so nothing a test saves
 // reaches the real ~/.vouch, and the settings that would point at a real

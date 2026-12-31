@@ -156,6 +156,65 @@ class Rules:
         made._policy = made._read()
         return made
 
+    def trust_key(
+        self, did: Any, ed25519: Optional[str] = None, mldsa: Optional[str] = None
+    ) -> "Rules":
+        """A new ``Rules`` that also pins an issuer's keys (the policy's
+        ``trust.keys``): its Ed25519 Multikey (``z...``), and its ML-DSA
+        Multikey (``u...``) for its post-quantum proof.
+
+        A did:key names only its Ed25519 key, so pin its ML-DSA key here:
+        without it, its post-quantum credentials and grants are refused. Once
+        pinned, its ML-DSA proof is always required. Pinning a key lets nobody
+        new call: with trusted roots, the DID still needs a grant from one.
+
+        Args:
+          did: the DID, or an identity you hold (an :class:`~vouch.AgentIdentity`
+            or a :class:`~vouch.Signer`): then its DID, its Ed25519 key and its
+            ML-DSA key when it has one are pinned.
+          ed25519: the Ed25519 Multikey, with a DID.
+          mldsa: the ML-DSA Multikey, with a DID.
+
+        Raises:
+          PolicyError: the keys of ``did`` are pinned already, or a key is not
+            one the policy file would load, with the file's message.
+          TypeError: a DID without its Ed25519 key, or an identity with keys
+            given beside it.
+
+        Example::
+
+            from vouch import AgentIdentity
+            from vouch.policy import Rules
+
+            boss = AgentIdentity(persist=False)
+            rules = Rules(target="crm", roots=[boss.did]).trust_key(boss)
+            print(rules.policy().trust.keys[boss.did].mldsa.startswith("u"))  # True
+        """
+        if not isinstance(did, str):
+            if ed25519 is not None or mldsa is not None:
+                raise TypeError("trust_key takes an identity alone, or a DID and its keys")
+            did, ed25519, mldsa = _keys_of(did)
+        elif not did or not isinstance(ed25519, str):
+            raise TypeError("trust_key takes the DID and its Ed25519 Multikey as text")
+        top = _copy(self._top)
+        trust = top.get("trust")
+        trust = dict(trust) if isinstance(trust, Mapping) else {}
+        keys = trust.get("keys")
+        keys = dict(keys) if isinstance(keys, Mapping) else {}
+        if did in keys:
+            raise PolicyError(f"the keys of {did} are pinned twice: pin them once")
+        pin: Dict[str, Any] = {"ed25519": ed25519}
+        if mldsa is not None:
+            pin["mldsa"] = mldsa
+        keys[did] = pin
+        trust["keys"] = keys
+        top["trust"] = trust
+        made = Rules.__new__(Rules)
+        made._top = top
+        made._entries = self._entries
+        made._policy = made._read()
+        return made
+
     def to_dict(self) -> Dict[str, Any]:
         """The policy document these rules are, as ``vouch-policy.json``
         holds it. Save it with ``json.dump`` when the rules outgrow the code."""
@@ -194,6 +253,23 @@ class Rules:
     def _read(self) -> Policy:
         """The document, through the file's loader. Raises its PolicyError."""
         return Policy.from_dict(_as_file(self.to_dict()), source=SOURCE, env={})
+
+
+def _keys_of(identity: Any) -> Tuple[str, str, Optional[str]]:
+    """The DID, the Ed25519 Multikey and the ML-DSA Multikey (or None) of an
+    identity: an AgentIdentity or a Signer.
+
+    Raises:
+      TypeError: it is neither.
+    """
+    signer = getattr(identity, "signer", identity)
+    did = getattr(signer, "did", None)
+    multikey = getattr(signer, "get_public_key_multikey", None)
+    if not isinstance(did, str) or not callable(multikey):
+        raise TypeError("trust_key takes a DID, an AgentIdentity or a Signer")
+    has_mldsa = getattr(signer, "_mldsa_public", None) is not None or signer.has_saved_mldsa_key()
+    mldsa = signer.public_key_mldsa_multikey() if has_mldsa else None
+    return did, multikey(), mldsa
 
 
 def _as_file(document: Dict[str, Any]) -> Dict[str, Any]:

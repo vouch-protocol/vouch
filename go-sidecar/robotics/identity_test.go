@@ -14,6 +14,7 @@ import (
 
 func loadVector(t *testing.T) map[string]any {
 	t.Helper()
+	classicalFor(t)
 	data, err := os.ReadFile(filepath.Join("..", "..", "test-vectors", "robotics", "vector.json"))
 	if err != nil {
 		t.Fatalf("read vector: %v", err)
@@ -41,7 +42,7 @@ func newRobot(t *testing.T, did string) *signer.Signer {
 	if _, err := rand.Read(seed); err != nil {
 		t.Fatal(err)
 	}
-	s, err := signer.New(signer.Config{DID: did, Ed25519Seed: seed})
+	s, err := signer.New(signer.Config{DID: did, Ed25519Seed: seed, MLDSAPrivateKey: mldsaTestKey(t)})
 	if err != nil {
 		t.Fatal(err)
 	}

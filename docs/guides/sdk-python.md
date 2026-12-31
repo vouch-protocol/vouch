@@ -6,11 +6,11 @@ The [README](../../README.md) shows how to sign, verify, hand on a permission an
 pip install vouch-protocol
 ```
 
-Most blocks use `AgentIdentity`, which is new in the next release. On 4.4.1 it is called `Agent`. Other names that 4.4.1 does not have are marked (new in the next release).
+Most blocks use `AgentIdentity`, which is new in 5.0.0. On 4.4.1 it is called `Agent`. Other names that 4.4.1 does not have are marked (new in 5.0.0).
 
 ## Keys
 
-`load_private_key` reads the key that `VOUCH_KEY` names: a key file, a saved identity or the key itself. `Signer.from_backend` signs with a key that stays in a key service (giving it the raw public key bytes is new in the next release). A did:key holds its own public key.
+`load_private_key` reads the key that `VOUCH_KEY` names: a key file, a saved identity or the key itself. `Signer.from_backend` signs with a key that stays in a key service (giving it the raw public key bytes is new in 5.0.0). A did:key holds its own public key.
 
 ```python
 import os
@@ -30,7 +30,8 @@ key = Ed25519PrivateKey.generate()                 # stands in for your key serv
 public = key.public_key().public_bytes_raw()
 did = did_key_from_ed25519_public(public)
 signer = Signer.from_backend(did, public, key.sign)
-credential = signer.sign(action="read", target="reports-api", resource="reports/q3")
+# A key held elsewhere signs with Ed25519 alone, so say so.
+credential = signer.sign(action="read", target="reports-api", resource="reports/q3", post_quantum=False)
 print(credential["issuer"] == did)
 print(multikey.encode_ed25519_public(public) == did.split(":")[2])
 ```
@@ -57,7 +58,7 @@ print(parse_protocol_time("2026-01-02T03:04:05Z").hour)  # 3
 
 ## Reading and looking at a credential
 
-`Credential` reads what a credential says. `check_structure_only` checks its shape without trusting it. When a check says no, `help` says what to do next (new in the next release).
+`Credential` reads what a credential says. `check_structure_only` checks its shape without trusting it. When a check says no, `help` says what to do next (new in 5.0.0).
 
 ```python
 from vouch import AgentIdentity
@@ -94,7 +95,7 @@ asyncio.run(main())
 
 ## More checks a guard can make
 
-A guard can refuse a DID that a revocation registry lists, check the workload a call comes from, check that an authority still stands, and tie a grant to a moment (an epoch) so older grants stop. (`LIVE_PASS_META_KEY` is new in the next release.)
+A guard can refuse a DID that a revocation registry lists, check the workload a call comes from, check that an authority still stands, and tie a grant to a moment (an epoch) so older grants stop. (`LIVE_PASS_META_KEY` is new in 5.0.0.)
 
 ```python
 from vouch import AgentIdentity
@@ -138,7 +139,7 @@ print(decision.allow)      # True
 
 A refusal says which check failed. `reason` is the fixed reason, and a guard's `detail` names the exact check. When a credential is checked outside its time, `window_time` is the time it was signed with. `cause` and `revoked_entry` say more when a grant, a status list or the policy's own revoked list said no.
 
-`credential.maxGrantLifetime` in the policy is the longest any grant in a chain may last. A rule's `except` list leaves part of what it allows out. All of these are new in the next release.
+`credential.maxGrantLifetime` in the policy is the longest any grant in a chain may last. A rule's `except` list leaves part of what it allows out. All of these are new in 5.0.0.
 
 ```python
 from datetime import datetime, timedelta, timezone
@@ -234,7 +235,7 @@ print(validate_chain([], now_iso="2026-01-01T00:00:00Z")["valid"])
 
 ## Live passes and authority
 
-A vitals service answers a heartbeat with a short-lived live pass. Check it with the vitals service's key. An authority can sign a statement saying whether it still stands. (`vouch.heartbeat.live_pass` is new in the next release.)
+A vitals service answers a heartbeat with a short-lived live pass. Check it with the vitals service's key. An authority can sign a statement saying whether it still stands. (`vouch.heartbeat.live_pass` is new in 5.0.0.)
 
 ```python
 from datetime import datetime, timezone
@@ -311,21 +312,21 @@ print(len(aggregate(message, commitments, parts, group.group_public_key)))   # 6
 
 ## Post-quantum signatures
 
-`sign_dual` adds an ML-DSA-44 signature next to the Ed25519 one. SLH-DSA is a second kind built to hold up against quantum computers.
+`sign` already adds an ML-DSA-44 signature next to the Ed25519 one. `sign_dual` does the same to any JSON document. SLH-DSA is a second kind built to hold up against quantum computers.
 
 ```python
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from vouch.crypto.data_integrity_hybrid import (
-    generate_mldsa44_keypair, generate_slhdsa128_keypair, sign_dual, slhdsa128_sign, slhdsa128_verify,
+    generate_mldsa_keypair, generate_slhdsa128_keypair, sign_dual, slhdsa128_sign, slhdsa128_verify,
     verify_dual,
 )
 
 key = Ed25519PrivateKey.generate()
-mldsa_public, mldsa_secret = generate_mldsa44_keypair()
+mldsa_public, mldsa_secret = generate_mldsa_keypair()
 signed = sign_dual({"id": "urn:uuid:2", "note": "hello"}, ed25519_private_key=key,
-                   mldsa44_secret_key=mldsa_secret, ed25519_verification_method="did:web:a.example#key-1",
-                   mldsa44_verification_method="did:web:a.example#key-2")
-print(verify_dual(signed, ed25519_public_key=key.public_key(), mldsa44_public_key=mldsa_public))     # True
+                   mldsa_secret_key=mldsa_secret, ed25519_verification_method="did:web:a.example#key-1",
+                   mldsa_verification_method="did:web:a.example#key-2")
+print(verify_dual(signed, ed25519_public_key=key.public_key(), mldsa_public_key=mldsa_public))     # True
 
 slh_public, slh_secret = generate_slhdsa128_keypair()
 signature = slhdsa128_sign(slh_secret, b"hello")

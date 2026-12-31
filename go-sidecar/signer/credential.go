@@ -16,9 +16,10 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/cloudflare/circl/sign/mldsa/mldsa44"
+	"github.com/cloudflare/circl/sign"
 
 	"github.com/vouch-protocol/vouch/go-sidecar/internal/core"
+	"github.com/vouch-protocol/vouch/go-sidecar/internal/pqdefault"
 	"github.com/vouch-protocol/vouch/go-sidecar/internal/shown"
 )
 
@@ -89,16 +90,31 @@ type SignOptions struct {
 	// as the `credentialStatus` property.
 	CredentialStatus map[string]any
 
-	// PostQuantumSuites, for SignPostQuantum, names the post-quantum proofs of the proof set:
-	// mldsa44-jcs-2024, slhdsa128-jcs-2024 or both. nil means the ML-DSA-44
-	// proof, plus the SLH-DSA proof when the signer holds an SLH-DSA key. The
-	// Ed25519 proof is always there.
+	// PostQuantum says whether the credential carries the post-quantum
+	// proofs too. nil, the default, means yes: the Ed25519 proof plus one
+	// proof for each post-quantum key the signer holds (its ML-DSA key, and
+	// its SLH-DSA key when it has one). Bool(false) signs with the Ed25519
+	// key alone (post_quantum=False in Python). A signer with no ML-DSA key
+	// refuses by default and says how to add one.
+	PostQuantum *bool
+
+	// PostQuantumSuites names the post-quantum proofs of the proof set: the
+	// signer's ML-DSA suite (mldsa44-jcs-2024 or mldsa65-jcs-2024),
+	// slhdsa128-jcs-2024, or one of each. nil means the ML-DSA proof, plus
+	// the SLH-DSA proof when the signer holds an SLH-DSA key. The Ed25519
+	// proof is always there. It needs PostQuantum left on.
 	PostQuantumSuites []string
 }
 
-// Sign issues a Verifiable Credential with a Data Integrity proof using the
-// eddsa-jcs-2022 cryptosuite (Specification §5, §7.1). Returns the credential
-// as a map suitable for JSON serialization.
+// Bool returns a pointer to b, for the options where nil means the default
+// (SignOptions.PostQuantum, GuardPolicy.RequirePostQuantum).
+func Bool(b bool) *bool { return &b }
+
+// Sign issues a Verifiable Credential with Data Integrity proofs
+// (Specification §5, §7.1, §13.2): by default a proof set, the eddsa-jcs-2022
+// proof plus one post-quantum proof for each post-quantum key the signer
+// holds. With PostQuantum: Bool(false), one eddsa-jcs-2022 proof. Returns the
+// credential as a map suitable for JSON serialization.
 func (s *Signer) Sign(opts SignOptions) (cred map[string]any, err error) {
 	end := s.startSignSpan(opts)
 	defer func() { end(cred, err) }()
@@ -106,6 +122,12 @@ func (s *Signer) Sign(opts SignOptions) (cred map[string]any, err error) {
 }
 
 func (s *Signer) sign(opts SignOptions) (map[string]any, error) {
+	if pqdefault.Resolve(opts.PostQuantum) {
+		return s.signPostQuantum(opts)
+	}
+	if opts.PostQuantumSuites != nil {
+		return nil, errors.New("vouch: PostQuantumSuites chooses post-quantum proofs; leave PostQuantum on with it")
+	}
 	request, err := s.issueRequest(opts)
 	if err != nil {
 		return nil, err
@@ -191,17 +213,14 @@ func (s *Signer) PublicKeyMultikey() (string, error) {
 	return EncodeEd25519Public(s.ed25519Public)
 }
 
-// PublicKeyMLDSA44Multikey returns the signer's ML-DSA-44 public key as a
-// Multikey.
-func (s *Signer) PublicKeyMLDSA44Multikey() (string, error) {
-	if s.mldsa44Public == nil {
-		return "", errors.New("vouch: this signer has no ML-DSA-44 key")
+// PublicKeyMLDSAMultikey returns the signer's ML-DSA public key as a
+// Multikey ("u", base64url, with its level's multicodec header).
+func (s *Signer) PublicKeyMLDSAMultikey() (string, error) {
+	raw := mldsaPublicBytes(s.mldsaPublic)
+	if raw == nil {
+		return "", errors.New("vouch: this signer has no ML-DSA key")
 	}
-	pubBytes, err := s.mldsa44Public.MarshalBinary()
-	if err != nil {
-		return "", fmt.Errorf("marshal ML-DSA-44 public: %w", err)
-	}
-	return EncodeMLDSA44Public(pubBytes)
+	return EncodeMLDSAPublic(raw)
 }
 
 // HoldsPrivateKey reports whether the Ed25519 private key is in this process
@@ -215,23 +234,29 @@ func (s *Signer) PublicKeyEd25519() ed25519.PublicKey {
 	return s.ed25519Public
 }
 
-// PublicKeyMLDSA44 returns the signer's ML-DSA-44 public key (nil for a
-// backend Signer).
-func (s *Signer) PublicKeyMLDSA44() *mldsa44.PublicKey {
-	return s.mldsa44Public
+// PublicKeyMLDSA returns the signer's ML-DSA public key, of its level (nil
+// when it holds none, as a backend Signer does).
+func (s *Signer) PublicKeyMLDSA() sign.PublicKey {
+	return s.mldsaPublic
 }
+
+// MLDSALevel is the level of the signer's ML-DSA key: "ML-DSA-44",
+// "ML-DSA-65" or "ML-DSA-87", or "" when it holds none.
+func (s *Signer) MLDSALevel() string { return mldsaLevel(s.mldsaPublic) }
 
 // DID returns the signer's DID.
 func (s *Signer) DID() string {
 	return s.did
 }
 
-// noMLDSA44 is the refusal of a signer that holds no ML-DSA-44 key: an identity
-// saved or opened without one.
-func (s *Signer) noMLDSA44() error {
-	return fmt.Errorf("vouch: this signer has no ML-DSA-44 key, so it cannot sign post-quantum. Add one to the "+
-		"saved identity with `vouch init --did %s --add-post-quantum-key`, which keeps your key, and load it again",
-		shown.DID(s.did))
+// noMLDSA is the refusal of a signer that holds no ML-DSA key: an identity
+// saved or opened without one. The core's words, then this language's way
+// out.
+func (s *Signer) noMLDSA() error {
+	return fmt.Errorf("%s holds no post-quantum key, so it cannot sign with one. Add one with "+
+		"`vouch init --did %s --add-post-quantum-key`, which keeps your key, and load it again, "+
+		"or sign with PostQuantum: signer.Bool(false)",
+		shown.DID(s.did), shown.DID(s.did))
 }
 
 // AttachProof signs an already-built credential with an eddsa-jcs-2022 proof.
@@ -247,30 +272,30 @@ func (s *Signer) AttachProof(credential map[string]any) (map[string]any, error) 
 	return credential, nil
 }
 
-// MLDSA44VerificationMethodID returns the ML-DSA-44 verification method that
+// MLDSAVerificationMethodID returns the ML-DSA verification method that
 // pairs with VerificationMethodID (the DID's #key-2).
-func (s *Signer) MLDSA44VerificationMethodID() string {
+func (s *Signer) MLDSAVerificationMethodID() string {
 	_, mldsaVM := HybridVerificationMethodPair(s.VerificationMethodID())
 	return mldsaVM
 }
 
 // AttachHybridProof signs an already-built credential with two signatures,
-// each a separate proof: Ed25519 (eddsa-jcs-2022) and ML-DSA-44
-// (mldsa44-jcs-2024). It makes those two whatever keys the signer holds,
+// each a separate proof: Ed25519 (eddsa-jcs-2022) and ML-DSA (the suite of
+// the key's level). It makes those two whatever keys the signer holds,
 // never SLH-DSA; use AttachProofSet for a proof set that can carry the
 // SLH-DSA signature too.
 func (s *Signer) AttachHybridProof(credential map[string]any) (map[string]any, error) {
 	if s.signFunc != nil {
 		return nil, errors.New("vouch: AttachHybridProof needs the raw keys and is not available for a backend Signer")
 	}
-	if s.mldsa44Private == nil {
-		return nil, s.noMLDSA44()
+	if isNilValue(s.mldsaPrivate) {
+		return nil, s.noMLDSA()
 	}
 	proof, err := BuildDualProof(credential, BuildProofSetOptions{
 		Ed25519PrivateKey:         s.ed25519Private,
-		MLDSA44PrivateKey:         s.mldsa44Private,
+		MLDSAPrivateKey:           s.mldsaPrivate,
 		Ed25519VerificationMethod: s.VerificationMethodID(),
-		MLDSA44VerificationMethod: s.MLDSA44VerificationMethodID(),
+		MLDSAVerificationMethod:   s.MLDSAVerificationMethodID(),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("attach hybrid proof: %w", err)
@@ -307,35 +332,54 @@ func (s *Signer) SLHDSA128VerificationMethodID() string {
 }
 
 // postQuantumSuites is the post-quantum proofs a proof set gets: the ones
-// named, else ML-DSA-44 plus SLH-DSA when this signer holds that key.
+// named, else the ML-DSA proof of the key held plus SLH-DSA when this signer
+// holds that key. Every one needs its key: none is made up on the spot.
 func (s *Signer) postQuantumSuites(named []string) (ml, slh bool, err error) {
+	held := MLDSACryptosuite(s.MLDSALevel())
 	if named == nil {
+		if held == "" {
+			return false, false, s.noMLDSA()
+		}
 		return true, s.HasSLHDSA128Key(), nil
 	}
-	bad := errors.New("vouch: PostQuantumSuites names the post-quantum proofs: mldsa44-jcs-2024, slhdsa128-jcs-2024 or both")
+	bad := errors.New("vouch: PostQuantumSuites names the post-quantum proofs: one ML-DSA suite " +
+		"(mldsa44-jcs-2024, mldsa65-jcs-2024), slhdsa128-jcs-2024, or one of each")
 	if len(named) == 0 {
 		return false, false, bad
 	}
+	mlNamed := ""
 	for _, suite := range named {
 		switch {
-		case suite == CryptosuiteMLDSA44Jcs2024 && !ml:
-			ml = true
+		case isMLDSASuite(suite) && mlNamed == "":
+			mlNamed = suite
 		case suite == CryptosuiteSLHDSA128Jcs2024 && !slh:
 			slh = true
 		default:
 			return false, false, bad
 		}
 	}
+	if mlNamed == CryptosuiteMLDSA87Jcs2024 {
+		return false, false, errors.New(ReasonSuiteNotDefined)
+	}
 	if slh && !s.HasSLHDSA128Key() {
 		return false, false, errors.New("vouch: this signer holds no SLH-DSA-SHA2-128s key")
 	}
-	return ml, slh, nil
+	if mlNamed != "" {
+		if held == "" {
+			return false, false, s.noMLDSA()
+		}
+		if mlNamed != held {
+			return false, false, fmt.Errorf("%s holds an ML-DSA key for %s, so it cannot sign with %s",
+				shown.DID(s.did), held, mlNamed)
+		}
+	}
+	return mlNamed != "", slh, nil
 }
 
 // AttachProofSet signs an already-built credential with a proof set: the
-// eddsa-jcs-2022 proof and the post-quantum proofs named in suites
-// (mldsa44-jcs-2024, slhdsa128-jcs-2024 or both). With no suites it is the
-// ML-DSA-44 proof, plus the SLH-DSA proof when this signer holds that key.
+// eddsa-jcs-2022 proof and the post-quantum proofs named in suites (the
+// signer's ML-DSA suite, slhdsa128-jcs-2024 or both). With no suites it is
+// the ML-DSA proof, plus the SLH-DSA proof when this signer holds that key.
 func (s *Signer) AttachProofSet(credential map[string]any, suites ...string) (map[string]any, error) {
 	if s.signFunc != nil {
 		return nil, errors.New("vouch: AttachProofSet needs the raw keys and is not available for a backend Signer")
@@ -348,17 +392,14 @@ func (s *Signer) AttachProofSet(credential map[string]any, suites ...string) (ma
 	if err != nil {
 		return nil, err
 	}
-	if ml && s.mldsa44Private == nil {
-		return nil, s.noMLDSA44()
-	}
 	opts := BuildProofSetOptions{
 		Ed25519PrivateKey:           s.ed25519Private,
 		Ed25519VerificationMethod:   s.VerificationMethodID(),
-		MLDSA44VerificationMethod:   s.MLDSA44VerificationMethodID(),
+		MLDSAVerificationMethod:     s.MLDSAVerificationMethodID(),
 		SLHDSA128VerificationMethod: s.SLHDSA128VerificationMethodID(),
 	}
 	if ml {
-		opts.MLDSA44PrivateKey = s.mldsa44Private
+		opts.MLDSAPrivateKey = s.mldsaPrivate
 	}
 	if slh {
 		opts.SLHDSA128SecretKey = s.slhdsa128Secret
@@ -371,21 +412,25 @@ func (s *Signer) AttachProofSet(credential map[string]any, suites ...string) (ma
 	return credential, nil
 }
 
-// SignPostQuantum signs an intent with post-quantum signatures too. Every
-// Vouch Protocol SDK uses this name (signPostQuantum, sign_post_quantum).
+// SignPostQuantum signs an intent with post-quantum signatures too, as Sign
+// does by default. Every Vouch Protocol SDK uses this name (signPostQuantum,
+// sign_post_quantum). opts.PostQuantum is not read: this call always signs
+// the proof set.
 //
 // The credential carries a proof set: separate proofs over the same document
 // (Specification §13.2). Which signatures it makes:
 //
 //   - Ed25519 (eddsa-jcs-2022), always.
-//   - With opts.PostQuantumSuites nil: ML-DSA-44 (mldsa44-jcs-2024), and
-//     SLH-DSA (slhdsa128-jcs-2024) too when the signer holds an SLH-DSA key.
-//   - With opts.PostQuantumSuites set: the ones it names, ML-DSA-44, SLH-DSA
-//     or both.
+//   - With opts.PostQuantumSuites nil: the ML-DSA proof of the key's level
+//     (mldsa44-jcs-2024 or mldsa65-jcs-2024), and SLH-DSA
+//     (slhdsa128-jcs-2024) too when the signer holds an SLH-DSA key.
+//   - With opts.PostQuantumSuites set: the ones it names, the ML-DSA suite,
+//     SLH-DSA or both.
 //
 // So by default a signer with an SLH-DSA key makes three signatures, and one
-// without it makes two (Ed25519 and ML-DSA-44). An empty list, a name given
-// twice, or SLH-DSA named without that key is refused.
+// without it makes two (Ed25519 and ML-DSA). An empty list, a name given
+// twice, an ML-DSA suite of another level than the key, mldsa87-jcs-2024
+// (ReasonSuiteNotDefined), or SLH-DSA named without that key is refused.
 func (s *Signer) SignPostQuantum(opts SignOptions) (cred map[string]any, err error) {
 	end := s.startSignSpan(opts)
 	defer func() { end(cred, err) }()
@@ -394,14 +439,12 @@ func (s *Signer) SignPostQuantum(opts SignOptions) (cred map[string]any, err err
 
 func (s *Signer) signPostQuantum(opts SignOptions) (map[string]any, error) {
 	if s.signFunc != nil {
-		return nil, errors.New("vouch: SignPostQuantum is not supported for a backend Signer")
+		return nil, fmt.Errorf("the key of %s is held elsewhere, so this signer signs with the Ed25519 key "+
+			"alone: sign with PostQuantum: signer.Bool(false)", shown.DID(s.did))
 	}
 	ml, slh, err := s.postQuantumSuites(opts.PostQuantumSuites)
 	if err != nil {
 		return nil, err
-	}
-	if ml && (s.mldsa44Private == nil || s.mldsa44Public == nil) {
-		return nil, s.noMLDSA44()
 	}
 	request, err := s.issueRequest(opts)
 	if err != nil {
@@ -411,17 +454,17 @@ func (s *Signer) signPostQuantum(opts SignOptions) (map[string]any, error) {
 	defer clear(seed)
 	secrets := map[string][]byte{"ed25519Seed": seed}
 	if ml {
-		secret, err := s.mldsa44Private.MarshalBinary()
+		secret, err := s.mldsaPrivate.MarshalBinary()
 		if err != nil {
-			return nil, fmt.Errorf("marshal ML-DSA-44 private: %w", err)
+			return nil, fmt.Errorf("marshal ML-DSA private: %w", err)
 		}
 		defer clear(secret)
-		public, err := s.mldsa44Public.MarshalBinary()
+		public, err := s.mldsaPublic.MarshalBinary()
 		if err != nil {
-			return nil, fmt.Errorf("marshal ML-DSA-44 public: %w", err)
+			return nil, fmt.Errorf("marshal ML-DSA public: %w", err)
 		}
-		secrets["mldsa44SecretKey"] = secret
-		secrets["mldsa44PublicKey"] = public
+		secrets["mldsaSecretKey"] = secret
+		secrets["mldsaPublicKey"] = public
 	}
 	if slh {
 		secrets["slhdsa128SecretKey"] = s.slhdsa128Secret

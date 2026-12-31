@@ -167,11 +167,19 @@ static void guard_reads_certificates(const fs::path& vectors) {
       seed, method, iso(now));
 
   const vouch::AgentIdentity agent = vouch::AgentIdentity::load(did, seed, key.at("public_b64").as_text());
+  // This is about certificates, so the agent holds the Ed25519 key alone and
+  // the guard takes that alone.
   const auto credential = [&](const std::string& action, const std::string& resource) {
-    return agent.sign(action, "crm", resource);
+    vouch::SignOptions options;
+    options.post_quantum = false;
+    return agent.sign(action, "crm", resource, options);
   };
 
-  const vouch::Rules rules = vouch::Rules("crm").trusted_root(did).allow("read_customer", "customers/**");
+  const vouch::Rules rules =
+      vouch::Rules::from_json(
+          R"({"version": 1, "target": "crm", "rules": [], "credential": {"requirePostQuantum": false}})")
+          .trusted_root(did)
+          .allow("read_customer", "customers/**");
   const auto gate = [&](bool reads) {
     vouch::GuardOptions options;
     options.audit = vouch::Audit::off();

@@ -203,6 +203,8 @@ def build():
         "now": h.NOW,
         "trustedRoot": [company.did],
         "resolvedKeys": keys,
+        # The grants and the call carry the Ed25519 proof alone.
+        "requirePostQuantum": False,
         "grants": {"top": top, "passedOn": passed_on, "sibling": sibling},
         "digests": {"top": digest(top), "passedOn": digest(passed_on), "sibling": digest(sibling)},
         "cases": [
@@ -228,6 +230,7 @@ def request(vector, case):
         "trustedRoot": vector["trustedRoot"],
         "resolvedKeys": vector["resolvedKeys"],
         "checkStatus": False,
+        "requirePostQuantum": vector["requirePostQuantum"],
         "revokedList": case["revokedList"],
     }
 

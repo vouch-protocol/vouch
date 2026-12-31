@@ -8,8 +8,13 @@ policy compiles to, the check at the tool (attacks included), the worker's
 authority epoch (start, cancel, restart), the level of every input, the signed
 decision record, and whether a value stands in a text.
 
-Every identity is a did:key from a fixed seed. Python is the reference: each
-expected answer is what Python gives, and each attack is also asserted here.
+Every identity is a did:key from a fixed seed, and holds an ML-DSA-44 key too:
+each credential carries both proofs, Ed25519 and ML-DSA, as Vouch Protocol
+signs by default. A did:key names only its Ed25519 key, so each person's
+ML-DSA key is in ``people`` and the guards pin it in ``trust.keys``. ML-DSA
+keys are not made from a seed, so the keys of the vector already written are
+kept and only a missing one is made. Python is the reference: each expected
+answer is what Python gives, and each attack is also asserted here.
 
 Run: python scripts/gen_governor_vectors.py
 """
@@ -35,7 +40,7 @@ from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat 
 from jwcrypto import jwk  # noqa: E402
 
 from vouch import limit_store  # noqa: E402
-from vouch.crypto import multikey  # noqa: E402
+from vouch.crypto import data_integrity_hybrid, multikey  # noqa: E402
 from vouch.delegation.grants import grant_chain  # noqa: E402
 from vouch.guard import Guard  # noqa: E402
 from vouch.profiles import governor as g  # noqa: E402
@@ -53,22 +58,47 @@ def _seed(name: str) -> bytes:
     return hashlib.sha256(f"vouch-governor-vector:{name}".encode()).digest()
 
 
+def _kept_mldsa(name: str) -> Any:
+    """The ML-DSA key pair (public, secret) the written vector holds for
+    ``name``, or a new one."""
+    try:
+        person = json.loads(OUT.read_text(encoding="utf-8"))["people"][name]
+        return (
+            base64.b64decode(person["mldsaPublicKey"]),
+            base64.b64decode(person["mldsaSecretKey"]),
+        )
+    except (OSError, ValueError, KeyError):
+        return data_integrity_hybrid.generate_mldsa_keypair(44)
+
+
 def _signer(name: str) -> Signer:
     priv = Ed25519PrivateKey.from_private_bytes(_seed(name))
     raw_pub = priv.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
     did = "did:key:" + multikey.encode_ed25519_public(raw_pub)
-    return Signer(private_key=jwk.JWK.from_pyca(priv).export_private(), did=did)
-
-
-OWNER, GOVERNOR, WORKER, PEER, MALLORY = (
-    _signer(n) for n in ("owner", "governor", "worker", "peer", "mallory")
-)
-PEOPLE = {
-    name: {"did": s.did, "seed": _seed(name).hex()}
-    for name, s in zip(
-        ("owner", "governor", "worker", "peer", "mallory"),
-        (OWNER, GOVERNOR, WORKER, PEER, MALLORY),
+    return Signer(
+        private_key=jwk.JWK.from_pyca(priv).export_private(),
+        did=did,
+        mldsa_keypair=_kept_mldsa(name),
     )
+
+
+NAMES = ("owner", "governor", "worker", "peer", "mallory")
+OWNER, GOVERNOR, WORKER, PEER, MALLORY = (_signer(n) for n in NAMES)
+PEOPLE = {
+    name: {
+        "did": s.did,
+        "seed": _seed(name).hex(),
+        "mldsa": s.public_key_mldsa_multikey(),
+        "mldsaPublicKey": base64.b64encode(s.public_key_mldsa()).decode(),
+        "mldsaSecretKey": base64.b64encode(s._mldsa_secret).decode(),
+    }
+    for name, s in zip(NAMES, (OWNER, GOVERNOR, WORKER, PEER, MALLORY))
+}
+#: The pins every guard of the vector holds: the two keys of each person the
+#: owner knows. Mallory is a stranger, so no guard pins her keys.
+PINS = {
+    s.did: {"ed25519": s.get_public_key_multikey(), "mldsa": s.public_key_mldsa_multikey()}
+    for s in (OWNER, GOVERNOR, WORKER, PEER)
 }
 START = datetime.now(timezone.utc).replace(microsecond=0)
 NOW = format_protocol_time(START + timedelta(seconds=1))
@@ -117,7 +147,7 @@ SPANS = [{"level": 2, "content": REQUEST_TEXT, "sha256": _digest(REQUEST_TEXT)}]
 
 def _assignment() -> Any:
     levels = g.InputLevels(
-        Guard(g.input_policy(governor_did=GOVERNOR.did, owner_did=OWNER.did)),
+        Guard(g.input_policy(governor_did=GOVERNOR.did, owner_did=OWNER.did, keys=PINS)),
         owner_did=OWNER.did,
         worker_did=WORKER.did,
     )
@@ -189,7 +219,9 @@ def compile_cases() -> Dict[str, Any]:
 
 def _tool_guard(**more: Any) -> Guard:
     return Guard(
-        g.tool_policy(owner_did=OWNER.did, target=TARGET, tools={t: "routine" for t in TOOLS}),
+        g.tool_policy(
+            owner_did=OWNER.did, target=TARGET, tools={t: "routine" for t in TOOLS}, keys=PINS
+        ),
         **more,
     )
 
@@ -605,7 +637,7 @@ def level_cases() -> List[Dict[str, Any]]:
     for name, request in requests.items():
         if request.get("owner_signature", 0) is None:
             del request["owner_signature"]
-        guard = Guard(g.input_policy(governor_did=GOVERNOR.did, owner_did=OWNER.did))
+        guard = Guard(g.input_policy(governor_did=GOVERNOR.did, owner_did=OWNER.did, keys=PINS))
         results: List[Dict[str, Any]] = []
         checked = guard._checked
 
@@ -875,8 +907,12 @@ def main() -> None:
             else:
                 unassigned.append([point, point])
     vector = {
-        "about": "Made by scripts/gen_governor_vectors.py from the Python reference.",
+        "about": (
+            "Made by scripts/gen_governor_vectors.py from the Python reference. Every "
+            "credential carries both proofs; the guards hold the keys in pins."
+        ),
         "people": PEOPLE,
+        "pins": PINS,
         "compile": compile_cases(),
         "task": task_cases(),
         "epoch": epoch_cases(),

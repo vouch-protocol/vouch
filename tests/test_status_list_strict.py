@@ -305,7 +305,7 @@ def test_window_skew_applies_to_the_list():
 def test_proof_set_with_both_keys_verifies():
     from vouch.crypto import data_integrity_hybrid as hybrid
 
-    ml_pub, ml_priv = hybrid.generate_mldsa44_keypair()
+    ml_pub, ml_priv = hybrid.generate_mldsa_keypair()
     lst = StatusList(status_list_id=URL)
     lst.revoke(7)
     doc = build_status_list_credential(issuer_did=DID_WEB, status_list=lst, valid_from=NOW)
@@ -313,8 +313,8 @@ def test_proof_set_with_both_keys_verifies():
         doc,
         ed25519_private_key=KEY,
         ed25519_verification_method=DID_WEB + "#ed",
-        mldsa44_secret_key=ml_priv,
-        mldsa44_verification_method=DID_WEB + "#ml",
+        mldsa_secret_key=ml_priv,
+        mldsa_verification_method=DID_WEB + "#ml",
         created=NOW,
     )
     keys = {DID_WEB + "#ed": PUB, DID_WEB + "#ml": ml_pub}

@@ -22,7 +22,7 @@ migration are out of scope for the open layer.
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
-from typing import Any, Dict, List, Optional, Union
+from typing import Any, Dict, List, Mapping, Optional, Union
 
 from vouch.profiles.robotics import _core
 from vouch.profiles.robotics._verify import (
@@ -52,6 +52,7 @@ def build_embodiment(
     from_body: Optional[str] = None,
     embodied_at: Optional[datetime] = None,
     valid_seconds: Optional[int] = None,
+    post_quantum: bool = True,
 ) -> Dict[str, Any]:
     """
     Build a signed embodiment credential: the agent `agent_did` authorizes running
@@ -60,7 +61,12 @@ def build_embodiment(
     signed by one accountable identity. `from_body` links this embodiment to the
     body the agent left, forming the chain. `valid_seconds`, when given, bounds the
     active window (used by fork detection).
+
+    ``post_quantum`` (True by default) signs the credential with two proofs,
+    the Ed25519 one and an ML-DSA one, so the signer must hold an ML-DSA
+    key. ``post_quantum=False`` signs with the Ed25519 key alone.
     """
+    how = _core.signing_params(agent_signer, post_quantum)
     check_valid_seconds(valid_seconds)
     if not agent_did or not body_did or not body_hardware_root:
         raise RoboticsError("agent_did, body_did, and body_hardware_root are required")
@@ -75,7 +81,7 @@ def build_embodiment(
     if valid_seconds is not None:
         params["validUntil"] = _iso(issued + timedelta(seconds=valid_seconds))
     return _core.call(
-        "build_embodiment", {"agentSeed": _core.seed_of(agent_signer), "params": params}
+        "build_embodiment", {"agentSeed": _core.seed_of(agent_signer), "params": {**params, **how}}
     )
 
 
@@ -86,6 +92,8 @@ def verify_embodiment(
     body_hardware_roots: Optional[Dict[str, str]] = None,
     now: Now = None,
     agent_did: Optional[str] = None,
+    mldsa_keys: Optional[Mapping[str, Any]] = None,
+    require_post_quantum: bool = True,
 ) -> "tuple[bool, Optional[Dict[str, Any]]]":
     """
     Verify an embodiment credential.
@@ -95,6 +103,11 @@ def verify_embodiment(
     the validity window at ``now``. When ``body_hardware_roots`` (a map from
     body DID to the hardware-root key the verifier trusts for it) is given,
     the credential's ``bodyHardwareRoot`` must match the entry for its body.
+
+    The credential must carry two proofs, Ed25519 and ML-DSA, by default:
+    ``mldsa_keys`` (``{DID: ML-DSA public key}``) gives the agent's ML-DSA
+    key. ``require_post_quantum=False`` accepts the Ed25519 proof alone,
+    unless the agent's ML-DSA key is in ``mldsa_keys``.
 
     Returns:
         (ok, subject).
@@ -108,6 +121,8 @@ def verify_embodiment(
         {"bodyHardwareRoots": body_hardware_roots},
         now,
         issuer_did=agent_did,
+        mldsa_keys=mldsa_keys,
+        require_post_quantum=require_post_quantum,
     )
     if not isinstance(subject, dict):
         return False, None
@@ -122,6 +137,8 @@ def verify_continuity_chain(
     body_hardware_roots: Optional[Dict[str, str]] = None,
     now: Now = None,
     agent_did: Optional[str] = None,
+    mldsa_keys: Optional[Mapping[str, Any]] = None,
+    require_post_quantum: bool = True,
 ) -> "tuple[bool, Optional[str]]":
     """
     Verify an ordered list of embodiment credentials forms a valid continuity chain.
@@ -135,9 +152,15 @@ def verify_continuity_chain(
     every link must be its own, and with ``agent_public_key`` None a did:key
     agent verifies under its own key only when ``agent_did`` names it.
 
+    Every link must carry two proofs, Ed25519 and ML-DSA, by default:
+    ``mldsa_keys`` (``{DID: ML-DSA public key}``) gives the agent's ML-DSA
+    key. ``require_post_quantum=False`` accepts the Ed25519 proof alone,
+    unless the agent's ML-DSA key is in ``mldsa_keys``.
+
     Returns:
         (ok, current_body).
     """
+    rule = _core.post_quantum_rule(mldsa_keys, require_post_quantum)
     if not isinstance(embodiments, list):
         return False, None
     if body_hardware_roots is not None and not isinstance(body_hardware_roots, dict):
@@ -156,6 +179,7 @@ def verify_continuity_chain(
                 "bodyHardwareRoots": body_hardware_roots,
             },
             "agentPublicKey": key[0],
+            **rule,
         },
         now,
     )

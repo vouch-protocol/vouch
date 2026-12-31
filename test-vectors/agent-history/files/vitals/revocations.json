@@ -1,18 +1,18 @@
 {
  "revocations": [
   {
-   "did": "did:key:z6Mkfx3Amws2KDYNY9Rq68fffDmNW71uTeaY5ZmQwudoD1AU",
+   "did": "did:key:z6MkpGRk8DvBsecgdW8R3GULedaoJvtX9o6EjwadwH2yiH63",
+   "effective_from": null,
+   "reason": "key copied",
+   "revoked_at": 1764590400,
+   "revoked_by": "did:key:z6MkiYGT63CnB2Q3pBZ8a1TmywVqvcq1beHo9VZN3efbcVGC"
+  },
+  {
+   "did": "did:key:z6MksbVHiPhqLyqwFXu75X2HQY3eFEPHH7U3PTFy9HevbToa",
    "effective_from": null,
    "reason": "other",
    "revoked_at": 1764590400,
    "revoked_by": null
-  },
-  {
-   "did": "did:key:z6MkmoPHh3iD1JrBvA1RVHnM5rZPZf3E6cna5MPcRPo2xRvv",
-   "effective_from": null,
-   "reason": "key copied",
-   "revoked_at": 1764590400,
-   "revoked_by": "did:key:z6Mkrvfz3gh2hUktR1iDKwG7voQbBxdSLjtQs1xPpPNy3bPX"
   }
  ],
  "version": 1

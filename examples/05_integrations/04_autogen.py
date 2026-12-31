@@ -87,6 +87,10 @@ print(f"\n   Assistant DID:  {assistant.did[:45]}...")
 print(f"   UserProxy DID:  {user_proxy.did[:45]}...")
 print(f"   Coder DID:      {coder.did[:45]}...")
 
+# A did:key names only its Ed25519 key, so the Assistant also keeps each
+# member's ML-DSA key, by DID, to check the post-quantum proofs.
+mldsa_keys = {a.did: a.signer.public_key_mldsa_multikey() for a in (assistant, user_proxy, coder)}
+
 CONVERSATION = "https://autogen.example.com/conversations/fibonacci"
 
 
@@ -150,7 +154,9 @@ signed_conversation = [
     ("Assistant -> UserProxy", token4),
 ]
 for label, credential in signed_conversation:
-    is_valid, passport = vouch.verify(credential, trusted_root=[user_proxy.did])
+    is_valid, passport = vouch.verify(
+        credential, trusted_root=[user_proxy.did], mldsa_key_resolver=mldsa_keys.get
+    )
     if is_valid and passport:
         chain_depth = len(passport.delegation_chain)
         print(f"   OK {label} | chain_depth={chain_depth} | DID={passport.issuer[:25]}...")
@@ -173,7 +179,9 @@ forged = message(
 print("\n   Attacker forges a Coder message with backdoored code")
 
 # Verify against the Coder's real public key: it fails.
-is_valid, passport = vouch.verify(forged, public_key=coder.public_key_jwk)
+is_valid, passport = vouch.verify(
+    forged, public_key=coder.public_key_jwk, mldsa_public_key=mldsa_keys[coder.did]
+)
 print("\n   Verify against Coder's public key:")
 print(f"   Valid? {is_valid}")
 if not is_valid:
@@ -182,16 +190,19 @@ if not is_valid:
     print("   messages that verify against Coder's known public key.")
 
 # Anyone can make a did:key, so a message from a DID nobody named is refused
-# even when its own signature is fine. The Assistant names the conversation's
-# members; the attacker is not one of them.
+# even when its own signatures are fine, and even when the attacker hands over
+# its own ML-DSA key. The Assistant names the conversation's members; the
+# attacker is not one of them.
 members = {user_proxy.did, assistant.did, coder.did}
-outcome = vouch.verify(forged)
+outcome = vouch.verify(forged, mldsa_public_key=attacker.signer.public_key_mldsa_multikey())
 print(f"\n   Forged message accepted from an unnamed DID? {outcome.valid}")
 print(f"   Reason: {outcome.reason}")
 print(f"   Sender is a conversation member: {attacker.did in members}")
 
 # Real Coder message still verifies (replay_store=False: it was accepted above)
-is_valid, _ = vouch.verify(token3, trusted_root=[user_proxy.did], replay_store=False)
+is_valid, _ = vouch.verify(
+    token3, trusted_root=[user_proxy.did], mldsa_key_resolver=mldsa_keys.get, replay_store=False
+)
 print(f"\n   Real Coder message still valid? {is_valid}")
 
 print("""

@@ -1006,7 +1006,7 @@ fn attach_post_quantum(env: &Env, did: &str, keys: &mut Value) {
     let Ok(saved) = store.load(env, did, passphrase.as_deref()) else {
         return;
     };
-    for name in ["mldsa44SecretKey", "mldsa44PublicKey"] {
+    for name in ["mldsaSecretKey", "mldsaPublicKey"] {
         if let Some(value) = saved.get(name) {
             keys[name] = value.clone();
         }

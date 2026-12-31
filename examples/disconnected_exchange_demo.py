@@ -135,13 +135,13 @@ def main() -> None:
     # fleet CA; nodes A and B belong to different operators (different did:web
     # domains), which is exactly what the handshake's trust policy is for.
     authority_kp = generate_identity(domain="control.example.org")
-    authority = Signer(private_key=authority_kp.private_key_jwk, did=authority_kp.did)
+    authority = Signer.from_keypair(authority_kp)
 
     a_kp = generate_identity(domain="surveyor.operator-a.example")
-    node_a = Signer(private_key=a_kp.private_key_jwk, did=a_kp.did)
+    node_a = Signer.from_keypair(a_kp)
 
     b_kp = generate_identity(domain="relay.operator-b.example")
-    node_b = Signer(private_key=b_kp.private_key_jwk, did=b_kp.did)
+    node_b = Signer.from_keypair(b_kp)
 
     print("Nodes:")
     print(f"  authority  {authority.get_did()}")
@@ -162,6 +162,8 @@ def main() -> None:
         node_b.get_did(): b_kp.public_key_jwk,
         authority.get_did(): authority_kp.public_key_jwk,  # the lease issuer's anchor
     }
+    # Each credential carries two proofs, Ed25519 and ML-DSA. A check needs both keys.
+    mldsa = {s.get_did(): s.public_key_mldsa_multikey() for s in (node_a, node_b, authority)}
     print("  synced peer trust policies and public keys (the trust anchors)")
 
     # The authority grants node A a short, scope-bounded delegation lease while it
@@ -239,6 +241,7 @@ def main() -> None:
             policy=b_trust,
             offered_scope=["relay_uplink", "handoff_payload"],  # B won't offer wide_broadcast
             valid_seconds=1800,
+            mldsa_keys=mldsa,
         )
         link.send("B", accept)
 
@@ -247,13 +250,14 @@ def main() -> None:
             anchors,
             hello=hello,
             policy=a_trust,
+            mldsa_keys=mldsa,
         )
         assert ok_accept and session is not None
         print(f"  [handshake] A verified B's ACCEPT. Bounded session scope: {session.scope}")
 
         confirm = build_confirm(node_a, session=session)
         link.send("A", confirm)
-        ok_confirm = verify_confirm(confirm, anchors, accept=accept)
+        ok_confirm = verify_confirm(confirm, anchors, accept=accept, mldsa_keys=mldsa)
         assert ok_confirm
         print("  [handshake] B verified A's CONFIRM. Both hold the same bounded session.")
         print("  [handshake] note the scope narrowed to the intersection, never the union.")
@@ -262,21 +266,24 @@ def main() -> None:
         print("\n  [lease] A presents its authority-issued delegation lease.")
         link.send("A", {"type": "lease_presentation"})
         ok_lease, subject = verify_delegation_lease(
-            lease, anchors, expected_robot=node_a.get_did(), trusted_issuers={authority.get_did()}
+            lease,
+            anchors,
+            expected_robot=node_a.get_did(),
+            trusted_issuers={authority.get_did()},
+            mldsa_keys=mldsa,
         )
         assert ok_lease and subject is not None
         print(f"  [lease] B verified the lease offline. lease_id={subject['leaseId']}")
 
         proposed = PhysicalAction(speed_mps=1.2, zone="sector-7")
-        permitted = lease_permits(subject, proposed, lease, public_key=anchors)
+        permitted = lease_permits(subject, proposed, lease, public_key=anchors, mldsa_keys=mldsa)
         print(f"  [lease] proposed move (1.2 m/s in sector-7): permitted={permitted}")
         too_fast = PhysicalAction(speed_mps=3.0, zone="sector-7")
-        print(
-            f"  [lease] proposed move (3.0 m/s): permitted={lease_permits(subject, too_fast, lease, public_key=anchors)}"
-        )
+        permitted = lease_permits(subject, too_fast, lease, public_key=anchors, mldsa_keys=mldsa)
+        print(f"  [lease] proposed move (3.0 m/s): permitted={permitted}")
 
         # --- 2c. Passport scan, offline ------------------------------------ #
-        ok_passport, psub = verify_passport(passport, anchors)
+        ok_passport, psub = verify_passport(passport, anchors, mldsa_keys=mldsa)
         print(
             f"\n  [passport] B scanned A's passport offline: ok={ok_passport}, "
             f"status={psub.get('status')}"
@@ -289,8 +296,12 @@ def main() -> None:
         print("\n  [freshness] B judges its revocation snapshot against action consequence:")
         print("  (signature and issuer first, then the lease's bit, then the snapshot's age)")
 
-        def anchor_key(issuer: str, _vm: str) -> Any:
-            return json.loads(anchors[issuer]) if issuer in anchors else None
+        def anchor_key(issuer: str, vm: str) -> Any:
+            if issuer not in anchors:
+                return None
+            if vm == authority.mldsa_verification_method_id():
+                return mldsa[issuer]
+            return json.loads(anchors[issuer])
 
         tiered_actions = [
             (CONSEQUENCE_ROUTINE, "send a telemetry beacon"),

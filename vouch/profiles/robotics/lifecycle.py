@@ -22,7 +22,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime, timedelta, timezone
-from typing import Any, Dict, List, Optional, Set, Union
+from typing import Any, Dict, List, Mapping, Optional, Set, Union
 
 from vouch.profiles.robotics.identity import RoboticsError
 from vouch.profiles.robotics import _core
@@ -55,6 +55,7 @@ def build_ownership_transfer(
     prev_transfer_id: Optional[str] = None,
     transferred_at: Optional[datetime] = None,
     credential_id: Optional[str] = None,
+    post_quantum: bool = True,
 ) -> Dict[str, Any]:
     """
     Build a signed transfer of `robot_did` from the current owner to `to_owner`.
@@ -62,7 +63,12 @@ def build_ownership_transfer(
     `prev_transfer_id` links this transfer to the previous one, forming a chain:
     it must be the previous transfer's ``id``. `credential_id` sets this
     transfer's ``id`` (a fresh urn:uuid by default).
+
+    ``post_quantum`` (True by default) signs the transfer with two proofs,
+    the Ed25519 one and an ML-DSA one, so the signer must hold an ML-DSA
+    key. ``post_quantum=False`` signs with the Ed25519 key alone.
     """
+    how = _core.signing_params(current_owner_signer, post_quantum)
     if not robot_did or not to_owner:
         raise RoboticsError("robot_did and to_owner are required")
     issued = (transferred_at or datetime.now(timezone.utc)).astimezone(timezone.utc)
@@ -77,7 +83,7 @@ def build_ownership_transfer(
     }
     return _core.call(
         "build_ownership_transfer",
-        {"currentOwnerSeed": _core.seed_of(current_owner_signer), "params": params},
+        {"currentOwnerSeed": _core.seed_of(current_owner_signer), "params": {**params, **how}},
     )
 
 
@@ -88,10 +94,17 @@ def verify_ownership_transfer(
     robot_did: Optional[str] = None,
     now: Now = None,
     from_owner: Optional[str] = None,
+    mldsa_keys: Optional[Mapping[str, Any]] = None,
+    require_post_quantum: bool = True,
 ) -> "tuple[bool, Optional[Dict[str, Any]]]":
     """
     Verify a transfer: the current owner's proof, and that the verified issuer
     is the fromOwner (only the current owner can transfer the robot).
+
+    The transfer must carry two proofs, Ed25519 and ML-DSA, by default:
+    ``mldsa_keys`` (``{DID: ML-DSA public key}``) gives the owner's ML-DSA
+    key. ``require_post_quantum=False`` accepts the Ed25519 proof alone,
+    unless the owner's ML-DSA key is in ``mldsa_keys``.
 
     Args:
         credential: The transfer credential.
@@ -106,12 +119,19 @@ def verify_ownership_transfer(
     Returns:
         (ok, credentialSubject).
     """
+    rule = _core.post_quantum_rule(mldsa_keys, require_post_quantum)
     key = _core.issuer_key(credential, current_owner_public_key, issuer_did=from_owner)
     if key is None:
         return False, None
     subject = _core.check(
         "verify_ownership_transfer",
-        {"credential": credential, "publicKey": key[0], "issuerDid": key[1], "robotDid": robot_did},
+        {
+            "credential": credential,
+            "publicKey": key[0],
+            "issuerDid": key[1],
+            "robotDid": robot_did,
+            **rule,
+        },
         now,
     )
     if not isinstance(subject, dict):
@@ -127,6 +147,7 @@ def build_ownership_head(
     head_transfer_id: Optional[str] = None,
     challenge: Optional[str] = None,
     attested_at: Optional[datetime] = None,
+    post_quantum: bool = True,
 ) -> Dict[str, Any]:
     """
     Build a ``RobotCustodyHead``: the robot signs who owns it now and which
@@ -136,6 +157,10 @@ def build_ownership_head(
     verifier asks (pass the verifier's ``challenge`` so the answer can't be
     replayed). A former owner no longer holds the robot, so it can't get a
     fresh head that names itself after a sale.
+
+    ``post_quantum`` (True by default) signs the head with two proofs, the
+    Ed25519 one and an ML-DSA one, so the signer must hold an ML-DSA key.
+    ``post_quantum=False`` signs with the Ed25519 key alone.
 
     Args:
         robot_signer: The robot's own signer.
@@ -149,6 +174,7 @@ def build_ownership_head(
     Returns:
         The signed credential.
     """
+    how = _core.signing_params(robot_signer, post_quantum)
     if not robot_did or not owner:
         raise RoboticsError("robot_did and owner are required")
     params: Dict[str, Any] = {
@@ -160,7 +186,8 @@ def build_ownership_head(
     if attested_at is not None:
         params["attestedAt"] = _iso(attested_at)
     return _core.call(
-        "build_custody_head", {"robotSeed": _core.seed_of(robot_signer), "params": params}
+        "build_custody_head",
+        {"robotSeed": _core.seed_of(robot_signer), "params": {**params, **how}},
     )
 
 
@@ -175,6 +202,8 @@ def verify_ownership_chain(
     max_age_seconds: Optional[int] = None,
     history_only: bool = False,
     now: Now = None,
+    mldsa_keys: Optional[Mapping[str, Any]] = None,
+    require_post_quantum: bool = True,
 ) -> "tuple[bool, Optional[str]]":
     """
     Verify a chain of custody and who owns the robot now.
@@ -196,9 +225,16 @@ def verify_ownership_chain(
     ``history_only=True`` checks the links alone, for an audit of past sales.
     The result then names no current owner.
 
+    Every transfer and the custody head must carry two proofs, Ed25519 and
+    ML-DSA, by default: ``mldsa_keys`` (``{DID: ML-DSA public key}``) gives
+    each signer's ML-DSA key. ``require_post_quantum=False`` accepts the
+    Ed25519 proof alone, unless that signer's ML-DSA key is in
+    ``mldsa_keys``.
+
     Returns:
         (ok, current_owner). With ``history_only``, (ok, None).
     """
+    rule = _core.post_quantum_rule(mldsa_keys, require_post_quantum)
     if not isinstance(robot_did, str) or not robot_did or not isinstance(transfers, list):
         return False, None
     if not isinstance(origin_owner, str) or not origin_owner:
@@ -219,7 +255,8 @@ def verify_ownership_chain(
                 "challenge": challenge,
                 "maxAgeSeconds": max_age_seconds,
                 "historyOnly": bool(history_only),
-            }
+            },
+            **rule,
         },
         now,
     )
@@ -240,12 +277,18 @@ def build_key_rotation(
     new_key_multibase: str,
     reason: Optional[str] = None,
     rotated_at: Optional[datetime] = None,
+    post_quantum: bool = True,
 ) -> Dict[str, Any]:
     """
     Build a key-rotation credential in which the robot's current (old) key
     authorizes a new key. Signed by the old key, so anyone trusting the old key
     can trust the new one.
+
+    ``post_quantum`` (True by default) signs the rotation with two proofs,
+    the Ed25519 one and an ML-DSA one, so the signer must hold an ML-DSA
+    key. ``post_quantum=False`` signs with the Ed25519 key alone.
     """
+    how = _core.signing_params(old_key_signer, post_quantum)
     if not new_key_multibase:
         raise RoboticsError("new_key_multibase is required")
     issued = (rotated_at or datetime.now(timezone.utc)).astimezone(timezone.utc)
@@ -256,7 +299,8 @@ def build_key_rotation(
         "validFrom": _iso(issued),
     }
     return _core.call(
-        "build_key_rotation", {"oldKeySeed": _core.seed_of(old_key_signer), "params": params}
+        "build_key_rotation",
+        {"oldKeySeed": _core.seed_of(old_key_signer), "params": {**params, **how}},
     )
 
 
@@ -278,6 +322,8 @@ def verify_key_rotation(
     *,
     robot_did: Optional[str] = None,
     now: Now = None,
+    mldsa_keys: Optional[Mapping[str, Any]] = None,
+    require_post_quantum: bool = True,
 ) -> "tuple[bool, Optional[Dict[str, Any]]]":
     """
     Verify a key rotation: the robot's OLD key signed it, binding the new key.
@@ -286,6 +332,11 @@ def verify_key_rotation(
     (``credentialSubject.id``), and ``previousKey`` must decode to exactly
     the key the caller trusts as the robot's current key (``old_public_key``).
     The proof is checked under that key.
+
+    The rotation must carry two proofs, Ed25519 and ML-DSA, by default:
+    ``mldsa_keys`` (``{DID: ML-DSA public key}``) gives the robot's ML-DSA
+    key. ``require_post_quantum=False`` accepts the Ed25519 proof alone,
+    unless the robot's ML-DSA key is in ``mldsa_keys``.
 
     Args:
         credential: The rotation credential.
@@ -297,6 +348,7 @@ def verify_key_rotation(
     Returns:
         (ok, credentialSubject) with ``newKey`` the authorized successor.
     """
+    rule = _core.post_quantum_rule(mldsa_keys, require_post_quantum)
     if not isinstance(credential, dict):
         return False, None
     issuer = issuer_id(credential.get("issuer"))
@@ -307,7 +359,12 @@ def verify_key_rotation(
         return False, None
     subject = _core.check(
         "verify_key_rotation",
-        {"credential": credential, "oldPublicKey": _core.b64(trusted_raw), "robotDid": robot_did},
+        {
+            "credential": credential,
+            "oldPublicKey": _core.b64(trusted_raw),
+            "robotDid": robot_did,
+            **rule,
+        },
         now,
     )
     if not isinstance(subject, dict):
@@ -322,6 +379,8 @@ def verify_key_history(
     *,
     robot_did: Optional[str] = None,
     now: Now = None,
+    mldsa_keys: Optional[Mapping[str, Any]] = None,
+    require_post_quantum: bool = True,
 ) -> "tuple[bool, Optional[str]]":
     """
     Verify an ordered list of key rotations forms one linear key history.
@@ -341,9 +400,15 @@ def verify_key_history(
     repeated rotation use a DID method whose key can change (did:web,
     did:webvh) with the history checked here.
 
+    Every rotation must carry two proofs, Ed25519 and ML-DSA, by default:
+    ``mldsa_keys`` (``{DID: ML-DSA public key}``) gives the robot's ML-DSA
+    key. ``require_post_quantum=False`` accepts the Ed25519 proof alone,
+    unless the robot's ML-DSA key is in ``mldsa_keys``.
+
     Returns:
         (ok, current_key).
     """
+    rule = _core.post_quantum_rule(mldsa_keys, require_post_quantum)
     del public_keys  # keys come from the multibase values, never a caller label map
     if not isinstance(rotations, list) or not isinstance(origin_key_multibase, str):
         return False, None
@@ -354,7 +419,8 @@ def verify_key_history(
                 "rotations": rotations,
                 "originKey": origin_key_multibase,
                 "robotDid": robot_did,
-            }
+            },
+            **rule,
         },
         now,
     )
@@ -376,13 +442,19 @@ def build_decommission(
     final_disposition: Optional[str] = None,
     decommissioned_at: Optional[datetime] = None,
     valid_seconds: Optional[int] = None,
+    post_quantum: bool = True,
 ) -> Dict[str, Any]:
     """
     Build a signed decommission credential retiring `robot_did`. After
     decommissioning, a verifier should refuse to trust the robot. `signer` is the
     owner or an authority; `final_disposition` records the outcome (for example
     recycled, destroyed, or transferred to parts).
+
+    ``post_quantum`` (True by default) signs the credential with two proofs,
+    the Ed25519 one and an ML-DSA one, so the signer must hold an ML-DSA
+    key. ``post_quantum=False`` signs with the Ed25519 key alone.
     """
+    how = _core.signing_params(signer, post_quantum)
     check_valid_seconds(valid_seconds)
     if not reason:
         raise RoboticsError("reason is required")
@@ -396,7 +468,9 @@ def build_decommission(
     }
     if valid_seconds is not None:
         params["validUntil"] = _iso(issued + timedelta(seconds=valid_seconds))
-    return _core.call("build_decommission", {"signerSeed": _core.seed_of(signer), "params": params})
+    return _core.call(
+        "build_decommission", {"signerSeed": _core.seed_of(signer), "params": {**params, **how}}
+    )
 
 
 def verify_decommission(
@@ -406,6 +480,8 @@ def verify_decommission(
     trusted_authorities: Optional[Set[str]] = None,
     robot_did: Optional[str] = None,
     now: Now = None,
+    mldsa_keys: Optional[Mapping[str, Any]] = None,
+    require_post_quantum: bool = True,
 ) -> "tuple[bool, Optional[Dict[str, Any]]]":
     """
     Verify a decommission credential.
@@ -415,6 +491,11 @@ def verify_decommission(
     ``decommissionedBy`` must be that issuer. When ``trusted_authorities`` is
     supplied, the verified issuer DID must be in it, so only an attested
     authority can retire the robot.
+
+    The credential must carry two proofs, Ed25519 and ML-DSA, by default:
+    ``mldsa_keys`` (``{DID: ML-DSA public key}``) gives the issuer's ML-DSA
+    key. ``require_post_quantum=False`` accepts the Ed25519 proof alone,
+    unless the issuer's ML-DSA key is in ``mldsa_keys``.
 
     Returns:
         (ok, credentialSubject).
@@ -428,6 +509,8 @@ def verify_decommission(
         public_key,
         {"trustedAuthorities": trusted, "robotDid": robot_did},
         now,
+        mldsa_keys=mldsa_keys,
+        require_post_quantum=require_post_quantum,
     )
     if not isinstance(subject, dict):
         return False, None

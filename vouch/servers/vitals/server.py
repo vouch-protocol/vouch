@@ -1137,7 +1137,6 @@ def create_vitals_app(
         # one freeze, once.
         from vouch.guard import Call, Guard
         from vouch.heartbeat.job_freezes import UNFREEZE_ACTION, FreezeChanged, proof_digest
-        from vouch.policy import Rules
 
         if counter is None:
             return _refused("counter_not_enabled", 404)
@@ -1173,13 +1172,13 @@ def create_vitals_app(
             proof = _freeze_proof(did)
             if proof is None:
                 return _refused("not_frozen", 409), "", ""
-            owner = card.get("issuer")
-            owner = owner.get("id") if isinstance(owner, dict) else owner
             named = proof_digest(proof)
             resource = f"agents/{did}/{named}"
-            rules = Rules(target=signer.did, issuers=[owner]).allow(
-                UNFREEZE_ACTION, resource=resource
-            )
+            # The owner's keys: pinned, or the ML-DSA key its card names.
+            owner_rules = counter.owner_rules(card, signer.did)
+            if owner_rules is None:
+                return _refused("not_the_owners_word", 403), "", ""
+            rules = owner_rules.allow(UNFREEZE_ACTION, resource=resource)
             used = any(
                 getattr(one, "job_freezes", None) is not None
                 and one.job_freezes.word_used(word.get("id"))
@@ -2394,6 +2393,44 @@ def _trusted_authorities(entries: Sequence[str]) -> Dict[str, Optional[str]]:
     return out
 
 
+def _owner_keys(
+    entries: Sequence[str], trusted: Mapping[str, Optional[str]]
+) -> Dict[str, Dict[str, str]]:
+    """--mldsa-key values (DID=KEY) as the counter's owner pins: each
+    owner's Ed25519 key from its --trusted-authority, and the ML-DSA key
+    given here.
+
+    Raises:
+      VitalsSetupError: a value is not DID=KEY, or names a DID that is not a
+        --trusted-authority, or names one DID twice.
+    """
+    from vouch.crypto import multikey
+    from vouch.servers.vitals.count import _owner_pins
+    from vouch.status.authority import trusted_authority_keys
+
+    out: Dict[str, Dict[str, str]] = {}
+    for entry in entries:
+        did, sep, key = entry.strip().partition("=")
+        if not sep or not did.startswith("did:") or not key:
+            raise VitalsSetupError(
+                f"--mldsa-key {entry!r}: give DID=KEY, the owner's DID and the ML-DSA key "
+                "that `vouch whoami --mldsa-key` prints for it"
+            )
+        if did not in trusted:
+            raise VitalsSetupError(
+                f"--mldsa-key {did}: pin the key of a job card owner, given as --trusted-authority"
+            )
+        if did in out and out[did]["mldsa"] != key:
+            raise VitalsSetupError(f"--mldsa-key names {did} twice, with two different keys")
+        raw = trusted_authority_keys({did: trusted[did]})[did].public_bytes_raw()
+        out[did] = {"ed25519": multikey.encode_ed25519_public(raw), "mldsa": key}
+    try:
+        _owner_pins(out, list(trusted))
+    except ValueError as e:
+        raise VitalsSetupError(f"--mldsa-key: {e}") from None
+    return out
+
+
 def build_vitals(args: Any) -> Tuple[FastAPI, str]:
     """Turn `vouch vitals` flags and the policy into the app and the
     vitals service's DID.
@@ -2560,7 +2597,12 @@ def _counter(
         raise VitalsSetupError(
             f"{VITALS_COUNT_TOKEN_ENV}: {_TOKEN_TEXT_RULE.replace('revoke token', 'count token')}"
         )
+    pinned = list(getattr(args, "mldsa_keys", None) or [])
     if not getattr(args, "counter", False):
+        if pinned:
+            raise VitalsSetupError(
+                "--mldsa-key pins the ML-DSA key of a job card owner counted here: give --counter"
+            )
         return None, count_token
     if not trusted:
         raise VitalsSetupError(
@@ -2579,6 +2621,18 @@ def _counter(
             f"{VITALS_COUNT_TOKEN_ENV} and give it to each guard, or keep the default --host "
             "127.0.0.1"
         )
+    owner_keys = _owner_keys(pinned, trusted)
+    for owner in trusted:
+        if owner not in owner_keys:
+            # Helpers sign with Ed25519 alone, and are counted only under the
+            # cards of an owner pinned with both keys.
+            logger.warning(
+                "vouch vitals: calls under the job cards of %s are refused until its ML-DSA "
+                "key is pinned: add --mldsa-key %s=KEY, with the key that "
+                "`vouch whoami --mldsa-key` prints for that owner",
+                owner,
+                owner,
+            )
     from vouch.job import FileJobStore
     from vouch.servers.vitals.count import VitalsCounter
 
@@ -2608,6 +2662,7 @@ def _counter(
             store,
             signer=signer,
             owners=list(trusted),
+            owner_keys=owner_keys,
             clock=lambda: _coordinator_now(vitals),
             held=held,
             revocation=revocation,

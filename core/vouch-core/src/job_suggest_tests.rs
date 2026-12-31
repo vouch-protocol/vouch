@@ -733,4 +733,3 @@ fn a_model_may_pin_only_an_address_the_prompt_wrote_whole() {
     assert!(same.get("ask").is_none(), "{same}");
     assert_eq!(same["where"]["to"], json!({"value": "bob@ACME.com"}));
 }
-

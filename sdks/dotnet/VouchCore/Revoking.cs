@@ -6,7 +6,7 @@ using System.Text.Json;
 
 namespace VouchProtocol.Core;
 
-/// <summary>What a call to revoke, or to let in again, came to (new in 4.5.0).</summary>
+/// <summary>What a call to revoke, or to let in again, came to (new in 5.0.0).</summary>
 /// <param name="Stopped">The agent's DID, or the grant ("the grant from A to B").</param>
 /// <param name="Path">The revoked list. Null when nothing had to be done: a grant that ended already.</param>
 /// <param name="Changed">Whether the list now differs.</param>
@@ -22,7 +22,7 @@ public sealed record RevokeResult(
 
 /// <summary>
 /// Stopping an agent, or one grant, at this server from a script that has no guard,
-/// and letting it in again (new in 4.5.0). A guard does the same with
+/// and letting it in again (new in 5.0.0). A guard does the same with
 /// <see cref="Guard.Revoke"/>, <see cref="Guard.Unrevoke"/> and <see cref="Guard.Revoked"/>.
 /// </summary>
 /// <remarks>

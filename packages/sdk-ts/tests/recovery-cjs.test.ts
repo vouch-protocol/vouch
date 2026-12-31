@@ -21,8 +21,8 @@ const SCRIPT = `
 const crypto = require('crypto');
 const sdk = require(process.argv[1]);
 const jwk = JSON.stringify(crypto.generateKeyPairSync('ed25519').privateKey.export({ format: 'jwk' }));
-const pq = sdk.generateMLDSA44KeyPair();
-const key = { id: '#key-2', alg: 'ML-DSA-44', publicKey: sdk.encodeMLDSA44Public(pq.publicKey), privateKey: pq.secretKey };
+const pq = sdk.generateMLDSAKeyPair();
+const key = { id: '#key-2', alg: 'ML-DSA-44', publicKey: sdk.encodeMLDSAPublic(pq.publicKey), privateKey: pq.secretKey };
 const shares = sdk.splitIdentity({ privateKeyJwk: jwk, did: 'did:web:cjs.example', additionalKeys: [key] }, { threshold: 2, shares: 3 });
 const back = sdk.recoverIdentity([shares[2], shares[0]]);
 // A key whose rho and tr still match but whose s1 does not: only the probe

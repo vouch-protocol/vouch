@@ -102,6 +102,7 @@ func readJSON(t *testing.T, path string, into any) {
 
 // The shared decision vectors give the same answers through Rules.
 func TestRulesGiveTheSharedDecisions(t *testing.T) {
+	realPQDefaults(t)
 	dir := "../../test-vectors/policy-rules"
 	var shared struct {
 		DID          string `json:"did"`
@@ -160,6 +161,7 @@ func TestRulesGiveTheSharedDecisions(t *testing.T) {
 // is one the file gives. Rules stops at the first step that fails, and the file
 // reads to the end.
 func TestEveryLoaderErrorIsTheSameThroughRules(t *testing.T) {
+	realPQDefaults(t)
 	var vectors struct {
 		Cases []struct {
 			Name     string   `json:"name"`
@@ -355,6 +357,8 @@ func TestRulesNeverChange(t *testing.T) {
 
 // Rules take a file's place in a guard, and a grant from the trusted root counts.
 func TestAGuardRunsOnRules(t *testing.T) {
+	// Rules in code record in the working folder: a temporary one here.
+	t.Chdir(t.TempDir())
 	boss, err := signer.GenerateIdentity("")
 	if err != nil {
 		t.Fatal(err)

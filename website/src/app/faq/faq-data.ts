@@ -83,7 +83,7 @@ Vouch Protocol turns each action into a signed record that answers those questio
 
 Python, TypeScript and Go all run on the same Rust core. Published test vectors keep every language giving the same answers.
 
-Live trust ships too. Agents send heartbeats, and a vitals service checks them, in Python, TypeScript, Go, Rust, C++, .NET, Java and Swift (new in 4.5.0 outside Python).`,
+Live trust ships too. Agents send heartbeats, and a vitals service checks them, in Python, TypeScript, Go, Rust, C++, .NET, Java and Swift (new in 5.0.0 outside Python).`,
       },
       {
         q: 'Is it free? What is the license?',
@@ -250,6 +250,8 @@ request = helper.sign_call("look_up_customer", customer_id="C1")
 decision = guard.check_call(request)
 \`\`\`
 
+Both lines sign with Ed25519 alone by default. The guard needs one thing: your keys, both of them, in its \`trust.keys\`. See "Are helper calls under a job card post-quantum?".
+
 \`helper\` makes a new identity with a grant for those actions under the card. Its calls count against the card's limits with the whole family's. \`sign_call\` finds the card and signs the call for exactly these arguments. On the tool's server, \`check_call\` gives the same answer as \`check\`, and a changed argument is refused.
 
 The names are the same in every language, in its own style: \`helper\`, \`signCall\` and \`checkCall\` in TypeScript, Java and Swift, \`Helper\`, \`SignCall\` and \`CheckCall\` in Go and .NET, \`helper\`, \`sign_call\` and \`check_call\` in Rust and C++.`,
@@ -309,7 +311,7 @@ This protects a call only where the guard requires a live pass. Once a guard's p
       },
       {
         q: 'Which languages can send heartbeats and run a vitals service?',
-        a: `All eight: Python, TypeScript, Go, Rust, C++, .NET, Java and Swift (new in 4.5.0 outside Python). The names follow each language's style:
+        a: `All eight: Python, TypeScript, Go, Rust, C++, .NET, Java and Swift (new in 5.0.0 outside Python). The names follow each language's style:
 
 | Language | Send one | Check it | Keep beating |
 |---|---|---|---|
@@ -372,17 +374,31 @@ Then run \`vouch\` with no arguments and pick from a short menu: sign your git c
 
 Want a full agent setup with no questions? \`vouch onboard --quick\` writes an identity, a policy file (\`vouch-policy.json\`), a verifier and a heartbeat config in one go.
 
-New to this and want to learn by doing? [The first lesson](https://github.com/vouch-protocol/vouch/blob/main/docs/lessons/first-protected-mcp-server.md) builds a protected MCP server (one with customer tools) in about ten minutes. With Vouch Protocol 4.5.0 or newer, [a second notebook](https://github.com/vouch-protocol/vouch/blob/main/examples/notebooks/01-first-guarded-server.ipynb) lets you start a guarded server, sign a call, and share a smaller permission with a second agent.`,
+New to this and want to learn by doing? [The first lesson](https://github.com/vouch-protocol/vouch/blob/main/docs/lessons/first-protected-mcp-server.md) builds a protected MCP server (one with customer tools) in about ten minutes. With Vouch Protocol 5.0.0 or newer, [a second notebook](https://github.com/vouch-protocol/vouch/blob/main/examples/notebooks/01-first-guarded-server.ipynb) lets you start a guarded server, sign a call, and share a smaller permission with a second agent.`,
         helpLinks: [
           { label: 'Python quickstart', href: '/help/#quickstart-python' },
           { label: 'Onboarding wizard', href: '/onboard/' },
         ],
       },
       {
+        q: 'Can I see it all work in 5 minutes?',
+        a: `Yes. The 5-minute quickstart takes you from nothing to a working result, in Python or TypeScript:
+
+1. Install: \`pip install vouch-protocol\` (and \`npm i @vouch-protocol-official/sdk\` for TypeScript).
+2. Run \`vouch init\` to make your identity.
+3. Sign a credential. It carries two signatures by default: Ed25519, and ML-DSA, which is built to hold up against quantum computers.
+4. Check it.
+5. Give a helper a job card from one prompt, such as "Look up 3 customers".
+6. Watch the guard let 3 lookups through, and refuse the 4th and a delete the prompt never asked for.
+
+Each step is one command or a few lines, and the guide shows what you will see. It needs Vouch Protocol 5.0.0 or newer. The Python steps are also one file you can run: [examples/quickstart_5min.py](https://github.com/vouch-protocol/vouch/blob/main/examples/quickstart_5min.py).`,
+        helpLinks: [{ label: '5-minute quickstart', href: '/help/#quickstart-5-minutes' }],
+      },
+      {
         q: 'How do I use the identity I saved, the next time my Python program runs?',
         a: `One line opens it:
 
-(new in 4.5.0: \`AgentIdentity.load()\` with no key; on 4.4.1, \`sign_tools\` already finds the identity \`vouch init\` saved)
+(new in 5.0.0: \`AgentIdentity.load()\` with no key; on 4.4.1, \`sign_tools\` already finds the identity \`vouch init\` saved)
 
 \`\`\`python
 from vouch import AgentIdentity
@@ -420,7 +436,7 @@ On the receiving side, \`vouch.verify(credential, trusted_root=[agent_did])\` ch
 - **.NET**: \`dotnet add package VouchProtocol.Core\`.
 - **Swift, Java and Kotlin, C and C++**: native wrappers over the same core.
 
-Signed media, sealed envelopes and signed tool checks come to every one of these in the next release.
+Signed media, sealed envelopes and signed tool checks are in every one of these since 5.0.0 (TypeScript SDK 6.0.0, Go sidecar 1.0.0).
 
 Heartbeats and the vitals service run in all eight (the Rust SDK is \`vouch-core\` with its \`sdk\` feature).
 
@@ -569,7 +585,7 @@ Unknown or duplicate keys are refused, and \`vouch policy check\` points at each
         q: 'Can I write the rules in Python instead of JSON?',
         a: `Yes. \`Rules\` writes the same rules as the policy file, in Python:
 
-(\`Rules\` is new in 4.5.0; on 4.4.1 write the rules in a policy file.)
+(\`Rules\` is new in 5.0.0; on 4.4.1 write the rules in a policy file.)
 
 \`\`\`python
 from vouch.policy import Rules
@@ -632,7 +648,7 @@ To start, run \`vouch policy init --root yourcompany.com\`. To add another compa
         q: 'How do I let an agent into a folder but keep a few files out?',
         a: `Add an \`except\` list to the rule. It names the parts the rule leaves out.
 
-(\`except\` and \`--except\` are new in 4.5.0; not in 4.4.1.)
+(\`except\` and \`--except\` are new in 5.0.0; not in 4.4.1.)
 
 \`\`\`json
 {
@@ -698,7 +714,7 @@ The verifier has its own cap too: \`credential.maxLifetime\`, 1 hour by default 
       },
       {
         q: 'Can my server limit how long a grant may last?',
-        a: `Yes. Add \`maxGrantLifetime\` (new in 4.5.0; not in 4.4.1) to the credential section of the server's policy:
+        a: `Yes. Add \`maxGrantLifetime\` (new in 5.0.0; not in 4.4.1) to the credential section of the server's policy:
 
 \`"credential": { "maxGrantLifetime": "30d" }\`
 
@@ -757,7 +773,7 @@ From the next call on, the server refuses that agent, and every call under a gra
       },
       {
         q: 'Can I stop an agent from Python?',
-        a: `Yes (new in 4.5.0). Ask the guard on your server:
+        a: `Yes (new in 5.0.0). Ask the guard on your server:
 
 \`\`\`python
 guard.revoke("did:key:z6Mk...")    # stop this agent
@@ -958,7 +974,7 @@ So if an agent announces a one-day wait and you saw it an hour ago, the action i
       },
       {
         q: 'Can I check a reputation proof as of an earlier date?',
-        a: `Yes. \`verify_reputation_proof\` and \`verify_reputation_credential\` take \`at=\`, the moment to check, and \`clock_skew_seconds=\` from 0 to 120. The proof counts between its \`validFrom\` and \`validUntil\` dates. If the score store cannot answer, you get \`ReputationStoreError\`, so treat that agent as one you do not know. This is in Python. New in the next release: \`at=\`, \`clock_skew_seconds=\` and \`ReputationStoreError\`.`,
+        a: `Yes. \`verify_reputation_proof\` and \`verify_reputation_credential\` take \`at=\`, the moment to check, and \`clock_skew_seconds=\` from 0 to 120. The proof counts between its \`validFrom\` and \`validUntil\` dates. If the score store cannot answer, you get \`ReputationStoreError\`, so treat that agent as one you do not know. This is in Python. New in 5.0.0: \`at=\`, \`clock_skew_seconds=\` and \`ReputationStoreError\`.`,
         helpLinks: [{ label: 'Reputation', href: '/help/#reputation' }],
       },
       {
@@ -968,7 +984,7 @@ So if an agent announces a one-day wait and you saw it an hour ago, the action i
       },
       {
         q: 'Why do I need a key to check a log receipt or an outcome?',
-        a: `A receipt is only worth something if you know who signed it. For a log or a committer with a \`did:key\`, the key is in the name. For any other party, such as a \`did:web\`, pass the key you know for them: \`log_public_key=\` for \`check_inclusion\` and \`check_consistency\`, and \`committer_public_key=\` for \`verify_attestation\`. Without it you get \`log_public_key_required\` or \`committer_public_key_required\`. New in the next release: these two reasons.`,
+        a: `A receipt is only worth something if you know who signed it. For a log or a committer with a \`did:key\`, the key is in the name. For any other party, such as a \`did:web\`, pass the key you know for them: \`log_public_key=\` for \`check_inclusion\` and \`check_consistency\`, and \`committer_public_key=\` for \`verify_attestation\`. Without it you get \`log_public_key_required\` or \`committer_public_key_required\`. New in 5.0.0: these two reasons.`,
         helpLinks: [{ label: 'Proving a track record', href: '/help/#outcome-evidence' }],
       },
       {
@@ -1125,7 +1141,7 @@ TypeScript has the same guard, and the Hasura webhook takes the same policy.`,
 
 **One call**: a grant can say how much a single call may spend: \`vouch delegate --to AGENT_DID --action pay --resource pay --max-spend 100\`. On the server, name the argument that holds the amount, with \`@mcp.tool(resource="pay/{to}", amount="amount")\`. The agent signs the amount, and the server refuses a call that spends another one.
 
-**Per day**: give the agent a signed budget credential, with limits per payment and per day. Check every payment with a \`BudgetVerifier\`. It checks and records in one step, so two payments at the same moment can't both use the same headroom. The day's and the month's total carry on when you renew the budget. To keep them over a restart too, add \`store=FileLimitStore("/var/lib/myapp/limits.db")\` (new in 4.5.0; not in 4.4.1), with the file's full path.
+**Per day**: give the agent a signed budget credential, with limits per payment and per day. Check every payment with a \`BudgetVerifier\`. It checks and records in one step, so two payments at the same moment can't both use the same headroom. The day's and the month's total carry on when you renew the budget. To keep them over a restart too, add \`store=FileLimitStore("/var/lib/myapp/limits.db")\` (new in 5.0.0; not in 4.4.1), with the file's full path.
 
 **Call rate**: a rate limiter caps how many calls one DID can make in a window. \`MemoryRateLimiter\` serves one process. \`RedisRateLimiter\` serves many, and says no when Redis can't be reached.`,
         helpLinks: [{ label: 'Budgets and rate limits', href: '/help/#budgets' }],
@@ -1155,7 +1171,7 @@ Each one is an ordinary signed credential.`,
       },
       {
         q: 'Where is the audit trail saved? Is it automatic?',
-        a: `Yes, it is automatic (new in 4.5.0). Each guard writes \`vouch-audit.jsonl\` next to your policy file. With rules written in code and no policy file, it is in the current folder.
+        a: `Yes, it is automatic (new in 5.0.0). Each guard writes \`vouch-audit.jsonl\` next to your policy file. With rules written in code and no policy file, it is in the current folder.
 
 - One line for each decision, allowed or refused, written before the answer goes back.
 - Each line holds the time, the agent's DID, the tool or route, what it acts on, the decision, the reason for a refusal, the credential's id and the policy's id. It never holds the call's arguments or secrets.
@@ -1196,7 +1212,7 @@ It also checks each record:
 
 An agent can't vouch for its own audit trail, so give \`--audit-head\` a signed head from a keeper you trust. The command never goes to the network, and it never shows call arguments or keys.
 
-If a signer uses post-quantum proofs, give its ML-DSA-44 key too, with \`--key DID=mldsa44:MULTIKEY\`. Then the whole proof set is checked, and a record from that signer with no ML-DSA-44 proof is marked FAILED. Without that key, history has no way to know a post-quantum proof was expected, so a record that lost that proof would still look fine.`,
+If a signer uses post-quantum proofs, give its ML-DSA-44 key too, with \`--key DID=mldsa:MULTIKEY\`. Then the whole proof set is checked, and a record from that signer with no ML-DSA-44 proof is marked FAILED. Without that key, history has no way to know a post-quantum proof was expected, so a record that lost that proof would still look fine.`,
         helpLinks: [{ label: 'One agent\'s history', href: '/help/#agent-history' }],
       },
       {
@@ -1242,7 +1258,7 @@ For example: did anyone go over a compute limit? Were safety thresholds fixed be
 
 Every record is an ordinary signed credential, so it checks like any other.
 
-All of them are in every language from the next release.`,
+All of them are in every language since 5.0.0.`,
         helpLinks: [{ label: 'The Pacing Profile', href: '/help/#pacing-profile-overview' }],
       },
       {
@@ -1274,14 +1290,14 @@ All of them are in every language from the next release.`,
         q: 'Can the Go guard read an agent\'s DID document?',
         a: `Yes. Give it one function that gets JSON from a URL, with \`signer.WithGuardDIDDocumentFetcher(getJSON)\`. The guard works out the address from the agent's \`did:web\` name and reads the keys from the document. If the agent lists a post-quantum key there, the guard asks for that signature too.
 
-It asks your function only for agents your policy accepts, and only for hosts in \`network.fetchHosts\`. Your function should use HTTPS only, follow no redirects, reach public addresses only, set a time limit and a size limit, and reject a document that names a member twice. \`signer.WithGuardDIDLogFetcher\` does the same for \`did:webvh\`. New in the next release.`,
+It asks your function only for agents your policy accepts, and only for hosts in \`network.fetchHosts\`. Your function should use HTTPS only, follow no redirects, reach public addresses only, set a time limit and a size limit, and reject a document that names a member twice. \`signer.WithGuardDIDLogFetcher\` does the same for \`did:webvh\`. New in 5.0.0.`,
         helpLinks: [{ label: 'Guards and policy rules', href: '/help/#guard-engine' }],
       },
       {
         q: 'Which languages can put a guard in front of their code?',
         a: `All eight: Python, TypeScript, Go, Rust, C++, .NET, Java and Swift. Each checks a credential the same way and gives the same answers, because they share one core.
 
-You give a guard your policy file, or rules written in code, and ask it about one call. In Java: \`new Guard(Policy.load()).run(credential, call, () -> readReport())\` runs \`readReport\` only when the call is allowed. Python has \`vouch.guard.require\`, TypeScript \`requireGuard\`, Go \`signer.GuardFunction\`, Rust \`sdk::Guard::run\`, .NET \`Guard.Run\`, Swift \`Guard.run\`, and C++ has \`vouch::Guard\`. New in the next release: the guard in Go, Rust, C++, .NET, Java and Swift.`,
+You give a guard your policy file, or rules written in code, and ask it about one call. In Java: \`new Guard(Policy.load()).run(credential, call, () -> readReport())\` runs \`readReport\` only when the call is allowed. Python has \`vouch.guard.require\`, TypeScript \`requireGuard\`, Go \`signer.GuardFunction\`, Rust \`sdk::Guard::run\`, .NET \`Guard.Run\`, Swift \`Guard.run\`, and C++ has \`vouch::Guard\`. New in 5.0.0: the guard in Go, Rust, C++, .NET, Java and Swift.`,
         helpLinks: [{ label: 'Guards in every language', href: '/help/#guards-every-language' }],
       },
       {
@@ -1292,28 +1308,28 @@ You give a guard your policy file, or rules written in code, and ask it about on
 - OpenAI tool call: \`check_tool_call\` (Python), \`checkToolCall\` (TypeScript), \`CheckOpenAIToolCall\` (Go, .NET), \`checkOpenAIToolCall\` (Java, Swift), \`check_openai_tool_call\` (Rust, C++).
 - Hasura: \`HasuraWebhook\` in every language.
 
-A guard can also ask a list of revoked agents. Go asks only through a function you give it. New in the next release: these checks outside Python.`,
+A guard can also ask a list of revoked agents. Go asks only through a function you give it. New in 5.0.0: these checks outside Python.`,
         helpLinks: [{ label: 'Guards in every language', href: '/help/#guards-every-language' }],
       },
       {
         q: 'How does my client know what to sign for a tool?',
         a: `The guarded MCP server (such as one for your files or GitHub) says so. Each tool carries it in \`_meta\`: a resource template, or \`{"arguments": "all"}\` when the whole set of arguments is signed. \`call\` reads that and signs exactly it.
 
-A tool whose resource or amount is worked out by a function says nothing there, because only the server knows the function. So \`call\` does not send a call to it, and tells you why. New in the next release: \`call\`.`,
+A tool whose resource or amount is worked out by a function says nothing there, because only the server knows the function. So \`call\` does not send a call to it, and tells you why. New in 5.0.0: \`call\`.`,
         helpLinks: [{ label: 'Call a guarded tool', href: '/help/#mcp-call' }],
       },
       {
         q: 'Can I keep an audit trail and commit to outcomes outside Python?',
         a: `Yes. TypeScript, Go, Rust, C++, .NET, Java and Swift can keep an audit trail, commit to an outcome before an action, read an agent's history, pass on a permission with limits, and make a big action wait so a person can stop it.
 
-The audit trail is \`AuditTrail\` in every language. Outcomes are \`commit_outcome\` (Python, C++), \`commitOutcome\` (TypeScript), \`signer.CommitOutcome\` (Go), \`sdk::commit_outcome\` (Rust) and \`Accountability.commitOutcome\` (.NET spells it \`CommitOutcome\`; Java and Swift \`commitOutcome\`). Waiting is \`commit_intent\` or \`commitIntent\`, in the same style. New in the next release: these records outside Python.`,
+The audit trail is \`AuditTrail\` in every language. Outcomes are \`commit_outcome\` (Python, C++), \`commitOutcome\` (TypeScript), \`signer.CommitOutcome\` (Go), \`sdk::commit_outcome\` (Rust) and \`Accountability.commitOutcome\` (.NET spells it \`CommitOutcome\`; Java and Swift \`commitOutcome\`). Waiting is \`commit_intent\` or \`commitIntent\`, in the same style. New in 5.0.0: these records outside Python.`,
         helpLinks: [{ label: 'Records in every language', href: '/help/#accountability-languages' }],
       },
       {
         q: 'Can I sign pictures, send sealed envelopes and check signed tools outside Python?',
         a: `Yes. TypeScript, Go, Rust, C++, .NET, Java and Swift can sign a picture or a sound and check who made it, send a credential in a sealed envelope, sign where an agent can be reached, and check a signed tool before calling it. Your own code still opens the files and connects to the network.
 
-For pictures it is \`sign_image_native\` in Python, \`signImageNative\` in TypeScript, Java and Swift, and \`SignImageNative\` in Go and .NET. New in the next release: these outside Python.`,
+For pictures it is \`sign_image_native\` in Python, \`signImageNative\` in TypeScript, Java and Swift, and \`SignImageNative\` in Go and .NET. New in 5.0.0: these outside Python.`,
         helpLinks: [{ label: 'Sign pictures and sound', href: '/help/#signed-media' }],
       },
     ],
@@ -1528,7 +1544,7 @@ The tool has to be in the robot's signed grant, from an operator the robot trust
 
 A refused call never reaches the hardware. The model is told why in plain words, so it can plan another step, and every decision goes into a record.
 
-This is the permission and record layer. It works alongside the robot's own stop and safety controller, which stay in place. It works in Python, TypeScript, Rust, Go, C++, .NET, Java and Swift, new in the next release.`,
+This is the permission and record layer. It works alongside the robot's own stop and safety controller, which stay in place. It works in Python, TypeScript, Rust, Go, C++, .NET, Java and Swift, new in 5.0.0.`,
         helpLinks: [{ label: 'Gemini Robotics-ER 2', href: '/help/#robotics-gemini' }],
       },
       {
@@ -1542,6 +1558,23 @@ pip install "vouch-protocol[gemini-robotics]"
 In Python, \`issue_robot_grant\` makes the grant and \`guard_robot_tools\` wraps the tools. Their names, arguments and docstrings stay the same, so the model sees the same function declarations. In TypeScript the same guard is \`guardRobotTools\`. Rust, Go, C++, .NET, Java and Swift have it too.
 
 For plain calls, hand \`robot_tools.tools\` to the model. For the Live API, send back what \`robot_tools.respond_async(message.tool_call)\` returns.`,
+        helpLinks: [{ label: 'Gemini Robotics-ER 2', href: '/help/#robotics-gemini' }],
+      },
+      {
+        q: 'Why does the Gemini Robotics guard ask for two keys for each operator?',
+        a: `Because every grant, approval and order carries two signatures, Ed25519 and ML-DSA, and the guard checks both.
+
+ML-DSA is a post-quantum signature: it stays hard to forge even for a future quantum computer. A check can only test it with the signer's ML-DSA public key, so you name that key next to the Ed25519 one:
+
+\`\`\`
+trust={operator_did: {"ed25519": operator_key, "mldsa": operator_mldsa_key}}
+\`\`\`
+
+This is the same pin a policy's \`trust.keys\` uses. \`approvers\`, \`peers\` and \`stop_authorities\` take pins the same way, and the controller's \`check_motor_command\` takes the robot's own pin as \`robot_key\`.
+
+A grant from an operator pinned by the Ed25519 key alone is refused, and so is a grant with its ML-DSA signature cut off. An emergency stop is different: one signed by a stop authority's Ed25519 key still stops the robot, so a stop never fails for a missing key.
+
+No ML-DSA keys yet? Pass \`post_quantum=False\` to \`guard_robot_tools\`, \`check_motor_command\` and \`issue_robot_grant\` (\`postQuantum: false\` in TypeScript). The guard logs a warning, and accepts an operator pinned by the Ed25519 key alone. A pin that names an ML-DSA key still needs that signature.`,
         helpLinks: [{ label: 'Gemini Robotics-ER 2', href: '/help/#robotics-gemini' }],
       },
       {
@@ -1607,7 +1640,7 @@ A robot credential signed in one language checks in every other. Status lists, w
       },
       {
         q: 'Why does is_live say my robot is not live?',
-        a: `A robot counts as live only when its heartbeat says its moves were checked against its limits (\`scopeChecked\` is true). So build the motion collector with the robot's scope, such as \`MotionCollector(scope=scope["physicalScope"])\` in Python. The heartbeat must also be recent, hold at least one move, and report no move outside the limits. With no setting of your own, a robot may miss 2 heartbeats. New in the next release: the \`scopeChecked\` rule and the grace of 2.`,
+        a: `A robot counts as live only when its heartbeat says its moves were checked against its limits (\`scopeChecked\` is true). So build the motion collector with the robot's scope, such as \`MotionCollector(scope=scope["physicalScope"])\` in Python. The heartbeat must also be recent, hold at least one move, and report no move outside the limits. With no setting of your own, a robot may miss 2 heartbeats. New in 5.0.0: the \`scopeChecked\` rule and the grace of 2.`,
         helpLinks: [{ label: 'Keep a robot live', href: '/help/#robot-liveness' }],
       },
     ],
@@ -1622,6 +1655,104 @@ A robot credential signed in one language checks in every other. Status lists, w
     title: 'Signatures that outlast quantum computers',
     items: [
       {
+        q: 'Why do credentials now carry two signatures?',
+        a: `So it stays hard to forge even after quantum computers arrive. From 5.0, every new identity has two keys, and \`sign\` and \`delegate\` use both: Ed25519 (today's signature) and ML-DSA-44 (the post-quantum one). Verifiers expect both.
+
+Think of a door with two locks. If one is ever picked, the other still holds. And a thief can't just remove the second lock, because a credential without it is refused.
+
+\`\`\`python
+agent.sign(action="read", target="crm", resource="customers/7")                      # two signatures
+agent.sign(action="read", target="crm", resource="customers/7", post_quantum=False)  # Ed25519 only
+\`\`\``,
+        helpLinks: [{ label: 'Post-quantum signing', href: '/help/#hybrid-pq' }],
+      },
+      {
+        q: 'How do I accept a credential signed with Ed25519 only?',
+        a: `Say so on the verifier. By default it is refused. Here \`public_key\` is the signer's Ed25519 public key.
+
+\`\`\`python
+# A credential signed the old way, with Ed25519 alone.
+credential = agent.sign(action="read", target="crm", resource="customers/7", post_quantum=False)
+ok, passport = vouch.verify(credential, public_key=public_key, require_post_quantum=False)
+\`\`\`
+
+In a policy file it is \`"credential": {"requirePostQuantum": false}\`. This helps with older signers and with keys held in a cloud key service, which sign Ed25519 only. If you already know the signer's ML-DSA key, the second signature is still required.`,
+        helpLinks: [{ label: 'Post-quantum signing', href: '/help/#hybrid-pq' }],
+      },
+      {
+        q: 'Do reasoned actions and escrow receipts carry two signatures too?',
+        a: `Yes, from 5.0. A reasoned action (the agent's reason, sealed before it acts) and an escrow receipt (a third party's stamp of when the reason was handed over) are signed with Ed25519 and ML-DSA-44, like any other credential. The check needs both signatures, so give it the ML-DSA keys too.
+
+\`\`\`python
+from vouch.profiles.reasoning import (
+    build_justification, check_reasoned_action, evidence_anchor, sign_reasoned_action,
+)
+
+why = build_justification(intent, [evidence_anchor("user asked", ref="msg:1", evidence=user_message)])
+cred = sign_reasoned_action(agent, intent=intent, justification=why)  # Ed25519 and ML-DSA
+reason = check_reasoned_action(cred, agent_pub, mldsa_public_key=agent.public_key_mldsa_multikey())
+assert reason is None
+\`\`\`
+
+With an escrow, also pass \`escrow_public_key\` and \`escrow_mldsa_public_key\`.
+
+A guard finds the escrow's ML-DSA key in your policy's \`trust.keys\`, next to the escrow's Ed25519 key, so pin both there. For an older record signed with Ed25519 alone, pass \`require_post_quantum=False\`.`,
+        helpLinks: [{ label: 'Accountable autonomy', href: '/help/#accountable-autonomy-overview' }],
+      },
+      {
+        q: 'How do I trust the post-quantum key of a did:key?',
+        a: `Pin it next to the Ed25519 key. A did:key holds only the Ed25519 key inside its name, so the verifier has to be told the other one.
+
+\`\`\`json
+"trust": {
+  "keys": {
+    "did:key:z6Mk...": { "ed25519": "z6Mk...", "mldsa": "u..." }
+  }
+}
+\`\`\`
+
+In Python you can also pass \`mldsa_public_key=\` to \`vouch.verify\`. An agent checking its own credential needs nothing, because it knows its own keys. A did:web or did:webvh lists both keys for you.`,
+        helpLinks: [{ label: 'Post-quantum signing', href: '/help/#hybrid-pq' }],
+      },
+      {
+        q: 'What are ML-DSA-65 and ML-DSA-87?',
+        a: `Stronger sizes of the same post-quantum signature. ML-DSA-44 is the default. ML-DSA-65 is an option you pick when you make the identity:
+
+\`\`\`
+vouch init --post-quantum-suite mldsa65-jcs-2024
+\`\`\`
+
+ML-DSA-87 is built, but every verifier refuses it for now. The W3C draft does not define it yet, and it is switched on once the draft does. Keys and signatures get bigger as the number goes up.`,
+        helpLinks: [{ label: 'Post-quantum signing', href: '/help/#hybrid-pq' }],
+      },
+      {
+        q: 'Why do ML-DSA keys now start with u?',
+        a: `Because that is how the W3C draft writes them: base64url, which starts with \`u\`. Ed25519 keys still start with \`z\`.
+
+An ML-DSA key starting with \`z\` is refused. So an identity saved before 5.0 has to be made again.`,
+        helpLinks: [{ label: 'Post-quantum signing', href: '/help/#hybrid-pq' }],
+      },
+      {
+        q: 'vouch init says my identity was made before 5.0. What do I do?',
+        a: `Run the command it prints:
+
+\`\`\`bash
+vouch init --replace-old-identity
+\`\`\`
+
+It makes the identity again. The old file is kept, with \`.before-5.0\` added to its name.
+
+A did:key gets a new DID, so update anything that names the old one. A did:web keeps its DID with new keys, so publish its new DID document.`,
+        helpLinks: [{ label: 'Post-quantum signing', href: '/help/#hybrid-pq' }],
+      },
+      {
+        q: 'Does checking a waited action need the escrow\'s post-quantum key?',
+        a: `Yes, when you give the check an escrow receipt. Pass the escrow's ML-DSA key to \`check_execution\` as \`escrow_mldsa_public_key\` (\`escrowMldsaPublicKey\` in TypeScript).
+
+The receipt then needs both signatures. A receipt with the Ed25519 signature alone is taken only if you pass \`require_post_quantum=False\` and no escrow ML-DSA key.`,
+        helpLinks: [{ label: 'Accountable autonomy', href: '/help/#accountable-autonomy-overview' }],
+      },
+      {
         q: 'Why does Vouch Protocol care about post-quantum?',
         a: `Because a large enough quantum computer will be able to forge today's signatures, Ed25519 included. Nobody knows when. Governments have already set migration deadlines (NIST CNSA 2.0, U.S. NSM-10).
 
@@ -1634,9 +1765,9 @@ Records you sign today may need to hold up for years. So it makes sense to sign 
 - \`eddsa-jcs-2022\`: today's Ed25519 signature
 - \`mldsa44-jcs-2024\`: the post-quantum one. It's the ML-DSA-44 cryptosuite from the W3C Quantum-Resistant Cryptosuites work, the post-quantum signature from NIST FIPS 204.
 
-Each proof checks on its own. A verifier that only knows Ed25519 checks the first and gets a valid classical signature. A Vouch Protocol verifier checks both, and accepts the credential only when both pass.
+Each proof checks on its own. A verifier that only knows Ed25519 checks the first and gets a valid classical signature. A Vouch Protocol verifier checks both, and by default refuses a credential that has only the first.
 
-So you can start signing post-quantum credentials today without waiting for every verifier to upgrade. The proof set uses standard W3C Data Integrity primitives.
+A verifier that only takes Ed25519 has to say so (\`require_post_quantum=False\`). The proof set uses standard W3C Data Integrity primitives.
 
 An issuer can add a third proof, \`slhdsa128-jcs-2024\` (SLH-DSA, the hash-based signature of FIPS 205), or use it in place of the ML-DSA-44 proof. Add the key with \`vouch init --add-post-quantum-key --slh-dsa\`. The Ed25519 proof is always there, and every proof in the set must verify. A verifier can name the suites it requires with \`credential.requireSuites\` in \`vouch-policy.json\`.
 
@@ -1668,36 +1799,67 @@ Its signature is large, so a credential that carries it grows by about 10.5 KB.`
 "credential": { "requireSuites": ["eddsa-jcs-2022", "mldsa44-jcs-2024"] }
 \`\`\`
 
-A credential that's missing any suite you name is refused before any signature is checked. The same rule covers every grant in its chain and the status lists it points to. Leave the line out and nothing changes.
+A credential that's missing any suite you name is refused before any signature is checked. The same rule covers every grant in its chain and the status lists it points to. Leave the line out and the default holds: both signatures are expected.
 
-You can also pin an issuer's post-quantum keys in \`trust.keys\` (\`mldsa44\`, \`slhdsa128\`). That issuer's credentials must then carry those proofs.`,
+You can also pin an issuer's post-quantum keys in \`trust.keys\` (\`mldsa\`, \`slhdsa128\`). That issuer's credentials must then carry those proofs.`,
         helpLinks: [{ label: 'Post-quantum signing', href: '/help/#hybrid-pq' }],
       },
       {
         q: 'Are job cards post-quantum too?',
-        a: `Yes, when your key has an ML-DSA-44 part. A new identity has one from the start.
+        a: `Yes. Job cards, yeses and stops carry both signatures by default: Ed25519 and ML-DSA-44. They are two separate signatures, not one combined one. A new identity has both keys from the start.
 
-Then \`vouch job\` signs the card twice: once with Ed25519 and once with ML-DSA-44. They are two separate signatures, not one combined one. The card also names your ML-DSA-44 key. Your yes to a waiting call and your stop file get the same two signatures.
+A guard checks them with your pinned keys, so pin both in its policy under \`trust.keys\`. \`vouch job\` prints the line to copy. Then a card made with any other key is refused, and so is a card that has lost a signature. A yes or a stop like that does nothing.
 
-A guard checks both. If one is missing, made with another key, or copied from another card, the card is refused. A yes or a stop like that does nothing.
-
-Now, the card names your ML-DSA-44 key under its own Ed25519 signature. So on its own, that key is only as strong as Ed25519. Someone who could forge Ed25519 could name a key of their own.
-
-So pin your key. \`vouch job\` prints the line to give each guard, under \`trust.keys\`. Then a card made with any other key is refused, and so is a card that has lost its ML-DSA-44 signature. Set \`credential.requirePostQuantumJobCards\` too, and a guard refuses any job card whose owner has no pinned key, so every yes and stop it counts is checked under your pinned key. Your agents' own calls can stay Ed25519.
-
-A key with Ed25519 alone works as before: one signature on the card, the yes and the stop.`,
+The key a card names for itself counts only when the guard opts out with \`"credential": {"requirePostQuantum": false}\`. A key with Ed25519 alone signs the card, the yes and the stop once, for guards that opt out that way.`,
         helpLinks: [{ label: 'Post-quantum signing', href: '/help/#hybrid-pq' }],
       },
       {
+        q: 'Are helper calls under a job card post-quantum?',
+        a: `No. Helper calls are signed with Ed25519 alone by default. A helper is made while the job runs, so no guard can pin its ML-DSA key.
+
+They work under the default policy. The only setup is your own pin in the guard's policy, with both keys:
+
+\`\`\`json
+"trust": {"keys": {"did:key:z6Mk...": {"ed25519": "z6Mk...", "mldsa": "u..."}}}
+\`\`\`
+
+The guard takes an Ed25519-only call just under a card whose owner is pinned this way, when the card names the same ML-DSA key. Your card is still checked with both signatures. Every other call still needs both.
+
+If the guard pins an agent's own ML-DSA key, that agent passes \`post_quantum=True\` to \`sign_call\` (\`postQuantum: true\` in TypeScript).
+
+This goes for the lead agent too. Under a job card, the agents' own calls carry Ed25519 alone, unless the guard pins that agent with an ML-DSA key. The card limits what those calls can do, and the card itself has both signatures.`,
+        helpLinks: [{ label: 'Job cards and post-quantum', href: '/help/#hybrid-pq' }],
+      },
+      {
+        q: 'Which messages stay Ed25519?',
+        a: `Count answers, freezes, live passes, vitals answers and sidecar heartbeats.
+
+They last seconds and are checked within seconds. Post-quantum signatures protect records that must stay trustworthy for years.`,
+        helpLinks: [{ label: 'Post-quantum signing', href: '/help/#hybrid-pq' }],
+      },
+      {
+        q: 'Can the vitals counter check the owner with both keys?',
+        a: `Yes. Give it the owner's pins. On the command line:
+
+\`\`\`bash
+vouch vitals --counter --trusted-authority YOUR_DID --mldsa-key YOUR_DID=KEY
+\`\`\`
+
+\`vouch whoami --mldsa-key\` prints the key. In Python, pass \`owner_keys={did: {"ed25519": ..., "mldsa": ...}}\` to \`VitalsCounter\`. With a pin, the owner's card, reads and family codes are checked with both keys.
+
+Calls under a card are counted only for an owner pinned this way. The counter warns at start-up about an owner with no ML-DSA pin.`,
+        helpLinks: [{ label: 'Watch a swarm', href: '/help/#watch-a-swarm' }],
+      },
+      {
         q: 'How do I turn it on?',
-        a: `In Python, call \`sign_post_quantum\` instead of \`sign\`. There's nothing extra to install.
+        a: `It is already on. \`sign\` makes both signatures, and there's nothing extra to install.
 
 \`\`\`python
 from vouch import Signer, generate_identity
 
 keys = generate_identity("agent.example.com")
-signer = Signer(private_key=keys.private_key_jwk, did=keys.did)
-signed = signer.sign_post_quantum(
+signer = Signer.from_keypair(keys)   # carries both keys
+signed = signer.sign(
   action="submit_claim", target="claim:HC-001",
   resource="https://insurance.example/claims/HC-001",
 )
@@ -1705,24 +1867,22 @@ signed = signer.sign_post_quantum(
 
 It makes an Ed25519 proof and an ML-DSA-44 proof, and an SLH-DSA proof too when the signer holds that key.
 
-In TypeScript, call \`signer.signPostQuantum(...)\`. For the sidecar, set \`signing.hybrid\` in the policy file. \`vouch onboard --post-quantum\` sets it up for you.
+In TypeScript, call \`signer.sign(...)\`. The sidecar signs both too. To switch a signer back to Ed25519 alone, pass \`post_quantum=False\` (TypeScript \`postQuantum: false\`), or set \`"signing": {"hybrid": false}\` for the sidecar.
 
-An \`AgentIdentity\` signs with the post-quantum key its identity holds, the same key on every run: \`agent.sign_post_quantum(action=..., target=..., resource=...)\` in Python, \`agent.signer.signPostQuantum(...)\` in TypeScript. A new \`AgentIdentity\` holds one from the start. An identity without one says so when it signs. In Python, \`agent.add_post_quantum_key()\` adds one, saved where the identity is saved, with the same DID. In TypeScript, run \`vouch init --did <did> --add-post-quantum-key\`, then open the identity again with \`AgentIdentity.fromStore\`.
-
-The verifier needs the ML-DSA-44 public key too. It comes from the issuer's DID document, or you pass it in (\`mldsa44_public_key=\` in Python, \`mldsa44PublicKey\` in TypeScript). Servers in Go need a function that fetches DID documents: \`signer.WithGuardDIDDocumentFetcher(fetch)\`. Python and TypeScript servers fetch them by themselves. An older identity gets the key with \`vouch init --did <did> --add-post-quantum-key\`.`,
+The verifier needs the ML-DSA-44 public key too. It comes from the issuer's DID document, or you pass it in (\`mldsa_public_key=\` in Python, \`mldsaPublicKey\` in TypeScript). Servers in Go need a function that fetches DID documents: \`signer.WithGuardDIDDocumentFetcher(fetch)\`. Python and TypeScript servers fetch them by themselves.`,
         helpLinks: [{ label: 'Post-quantum signing', href: '/help/#hybrid-pq' }],
       },
       {
         q: 'Is it slower, or bigger?',
         a: `A little slower: still well under a millisecond to sign on a laptop.
 
-The bigger change is size. A credential grows from under 1 KB to about 4 KB with ML-DSA-44, and by about 10.5 KB more with SLH-DSA.
+The bigger change is size. A credential grows from about 1 KB to about 4.5 KB with ML-DSA-44, and by about 10.5 KB more with SLH-DSA.
 
 Guards read the credential from the \`Vouch-Credential\` header and accept up to \`credential.maxBytes\` (256 KiB by default). So make sure every server and proxy on the path accepts a header that large.`,
       },
       {
         q: 'Can I load the key file `vouch init` made straight into the signer?',
-        a: `Yes, in Python. New in the next release: give \`Signer\` the path of the file. \`vouch init --no-passphrase\` writes one; a plain \`vouch init\` keeps the key's lock in your computer's vault and writes none (see the last part below).
+        a: `Yes, in Python. New in 5.0.0: give \`Signer\` the path of the file. \`vouch init --no-passphrase\` writes one; a plain \`vouch init\` keeps the key's lock in your computer's vault and writes none (see the last part below).
 
 \`\`\`python
 from pathlib import Path
@@ -1744,9 +1904,13 @@ Giving \`Signer\` a key file is Python only for now. In TypeScript, \`readKeyFil
       },
       {
         q: 'How do I sign post-quantum with an identity I already have?',
-        a: `In Python, \`agent.sign_post_quantum(action=..., target=..., resource=...)\` signs as \`agent.sign\` does and adds a post-quantum signature. If the identity has no post-quantum key yet, \`agent.add_post_quantum_key()\` makes one, saves it where the identity is saved and keeps the same DID.
+        a: `Add the second key once, then sign as usual.
 
-In TypeScript it is \`signPostQuantum\`, and in Go \`SignPostQuantum\`. A new identity in Go, Rust, C++, .NET, Java and Swift holds an ML-DSA-44 key from the start. New in the next release: \`sign_post_quantum\`, \`add_post_quantum_key\`, \`signPostQuantum\` and \`SignPostQuantum\`.`,
+\`\`\`
+vouch init --add-post-quantum-key
+\`\`\`
+
+In Python, \`agent.add_post_quantum_key()\` does the same: it makes the key, saves it where the identity is saved and keeps the same DID. After that, \`agent.sign(...)\` adds both signatures. An identity with no post-quantum key refuses to sign until you add one or pass \`post_quantum=False\`. An identity saved before 5.0 that already holds an ML-DSA key has to be made again, because those keys are now written in another form.`,
         helpLinks: [{ label: 'Post-quantum signing', href: '/help/#hybrid-pq' }],
       },
     ],
@@ -1785,7 +1949,7 @@ Choosing the lawful ground, the notice, encrypting the data itself, erasure, chi
 - **The middle number** (4.**3** to 4.**4**) means something new arrived: a new flag, a new check, or a change in what signatures look like. It can also tighten a security check on purpose, so a record made the old, weaker way is refused. The release notes list every such change under "Security-relevant behaviour", and every call that needs a new setting under "Changed". Read them before you upgrade.
 - **The first number** (**4** to **5**) means the everyday parts changed shape: how you sign, verify or name keys. Plan the upgrade.
 
-Each package has its own number. The Python package, the TypeScript SDK and the Go sidecar move together on the middle number. So a 4.4 release can ship as Python 4.4.0, TypeScript SDK 5.4.0 and sidecar 0.8.0.
+Each package has its own number, and only a package that changed gets a new one. So 5.0.0 shipped as Python 5.0.0, TypeScript SDK 6.0.0 and Go sidecar 1.0.0, and 4.4 shipped as Python 4.4.0, TypeScript SDK 5.4.0 and sidecar 0.8.0.
 
 An example: 4.4 adds new commands, such as \`vouch revoke\` and \`vouch connect\`. So it's not a 4.3.1. Signing and verifying work the same way, so it's not a 5.0.
 
@@ -1830,7 +1994,7 @@ vouch-sidecar --key kms:aws:alias/vouch-agent --did did:web:agent.example.com --
 
 Azure Key Vault and Azure Managed HSM don't offer Ed25519 keys. On Azure, use a passphrase-locked identity file, or a key in AWS or Google Cloud.
 
-A cloud key signs the Ed25519 proof. The post-quantum key stays with a saved identity.`,
+A cloud key signs the Ed25519 proof only. So sign with \`post_quantum=False\`, and have the verifier accept that with \`require_post_quantum=False\`. The post-quantum key stays with a saved identity.`,
         helpLinks: [{ label: 'Keys in a cloud KMS', href: '/help/#kms-integration' }],
       },
       {
@@ -1912,7 +2076,7 @@ Want to see refusals from partners you know? Name their DIDs with \`record_refus
 2. A server hands its guard the bindings it accepts, and passes the SPIFFE ID of each mutual TLS caller.
 3. A credential that arrives from any other workload is refused.
 
-It's in all eight SDKs (Python needs the \`spiffe\` extra), and it's off unless you turn it on. New in the next release, the guards in Rust, C++, .NET, Java and Swift read the ID from the caller's certificate too.
+It's in all eight SDKs (Python needs the \`spiffe\` extra), and it's off unless you turn it on. New in 5.0.0, the guards in Rust, C++, .NET, Java and Swift read the ID from the caller's certificate too.
 
 The MCP guard and the HTTP guards can also read the caller's SPIFFE ID from the client certificate of the TLS connection, so you don't pass it by hand. They check that it chains to the trust bundle of the domain it names, and they never read it from a header.`,
         helpLinks: [{ label: 'The SPIFFE bridge', href: '/help/#spiffe-bridge' }],
@@ -1924,7 +2088,7 @@ The MCP guard and the HTTP guards can also read the caller's SPIFFE ID from the 
 - In Python, that's a \`PeerCertificate\`, given as \`peer_certificate=\` to your MCP server or your route guard. An MCP server also needs the name your callers use, \`hostname="tools.example.org"\`. On uvicorn, add \`--http vouch.integrations.uvicorn_tls:HTTPProtocol\` to the command that starts it.
 - In TypeScript, it's the \`peerCertificate\` option on \`checkRequest\`, and on \`McpServer\` and \`guardServer\` from \`@vouch-protocol-official/mcp-guard\`, for servers on \`@modelcontextprotocol/sdk\` 1.x. There each request comes with its TLS connection.
 - In Go, it's \`spiffe.NewPeerReader\`.
-- In Rust, C++, .NET, Java and Swift (new in the next release), it's a \`PeerCertificate\` given to the guard, and you pass each call the certificate chain your TLS layer checked. Certificates may use ECDSA P-256 or P-384 with SHA-256 or SHA-384, RSA (PKCS #1 v1.5 or PSS) of 2048 to 16384 bits with SHA-256, SHA-384 or SHA-512, and ML-DSA-44, ML-DSA-65 and ML-DSA-87 (RFC 9881). An ML-DSA certificate marked for encryption is refused too. Anything else, such as Ed25519, P-521, SHA-1 or a smaller RSA key, is refused by name.
+- In Rust, C++, .NET, Java and Swift (new in 5.0.0), it's a \`PeerCertificate\` given to the guard, and you pass each call the certificate chain your TLS layer checked. Certificates may use ECDSA P-256 or P-384 with SHA-256 or SHA-384, RSA (PKCS #1 v1.5 or PSS) of 2048 to 16384 bits with SHA-256, SHA-384 or SHA-512, and ML-DSA-44, ML-DSA-65 and ML-DSA-87 (RFC 9881). An ML-DSA certificate marked for encryption is refused too. Anything else, such as Ed25519, P-521, SHA-1 or a smaller RSA key, is refused by name.
 
 Each one feeds the SPIFFE bridge.
 
@@ -1978,22 +2142,22 @@ A Vouch Protocol credential is a standard Verifiable Credential with one additio
 
 In Python it is \`AgentIdentity.from_backend(did, public_key, sign)\`, and \`Signer.from_backend\` for a bare signer. TypeScript has \`Signer.fromBackend\`, Go \`signer.NewBackend\`, Rust \`sdk::AgentIdentity::from_backend\`, C++ \`vouch::AgentIdentity::from_backend\`, .NET \`AgentIdentity.FromBackend\`, Java and Swift \`AgentIdentity.fromBackend\`.
 
-An identity like this can sign and delegate. It cannot sign post-quantum or save itself, because the key is not there. New in the next release: \`AgentIdentity.from_backend\` in Python and the Rust, C++, .NET, Java and Swift names.`,
+An identity like this can sign and delegate. It cannot sign post-quantum or save itself, because the key is not there. So pass \`post_quantum=False\` when it signs. New in 5.0.0: \`AgentIdentity.from_backend\` in Python and the Rust, C++, .NET, Java and Swift names.`,
         helpLinks: [{ label: 'Open a saved identity', href: '/help/#open-saved-identity' }],
       },
       {
         q: 'Which languages have budgets, pacing, reputation and task limits?',
-        a: `All eight, from the next release: Python, TypeScript, Go, Rust, C++, .NET, Java and Swift. They use the same names and the same refusal words. A budget is a \`BudgetVerifier\`, a score is a \`ReputationEngine\`, a training pace starts at \`paceEpoch\`, a list of devices at \`enrollCensusDevice\`, and a task's limits start at \`compileTask\`.`,
+        a: `All eight, since 5.0.0: Python, TypeScript, Go, Rust, C++, .NET, Java and Swift. They use the same names and the same refusal words. A budget is a \`BudgetVerifier\`, a score is a \`ReputationEngine\`, a training pace starts at \`paceEpoch\`, a list of devices at \`enrollCensusDevice\`, and a task's limits start at \`compileTask\`.`,
         helpLinks: [{ label: 'Limits in every language', href: '/help/#limits-every-language' }],
       },
       {
         q: 'Do spending totals survive a restart?',
-        a: `They do when you give the \`BudgetVerifier\` a file: \`store=FileLimitStore("/var/lib/myapp/limits.db")\`, from \`vouch.limit_store\`. Several processes on one computer can share that file. Use the full path. The file and its folder must belong to the user that runs the program. On Windows, Python users pick \`MemoryLimitStore\` or a store of their own. TypeScript, Go, Rust, C++, .NET, Java and Swift have \`FileLimitStore\` too, with its own file format, so give them a different file from Python's. On Windows it opens in Go, Rust, C++, .NET and Java, and makes a new file for your user only. In TypeScript it does not open on Windows. New in the next release.`,
+        a: `They do when you give the \`BudgetVerifier\` a file: \`store=FileLimitStore("/var/lib/myapp/limits.db")\`, from \`vouch.limit_store\`. Several processes on one computer can share that file. Use the full path. The file and its folder must belong to the user that runs the program. On Windows, Python users pick \`MemoryLimitStore\` or a store of their own. TypeScript, Go, Rust, C++, .NET, Java and Swift have \`FileLimitStore\` too, with its own file format, so give them a different file from Python's. On Windows it opens in Go, Rust, C++, .NET and Java, and makes a new file for your user only. In TypeScript it does not open on Windows. New in 5.0.0.`,
         helpLinks: [{ label: 'Limits that survive a restart', href: '/help/#limits-survive-restart' }],
       },
       {
         q: 'If my governor restarts, do cancels still hold?',
-        a: `Yes, when you give \`IssuingEpochs\` a \`store\`. It writes down each worker's epoch before it publishes it, so after a restart it carries on. \`cancel\` returns only when every tool says it holds the new epoch. \`publish_to(tools, vitals)\`, from \`vouch.profiles.governor.authority\`, makes the publish function for you. Every language has \`IssuingEpochs\`. New in the next release.`,
+        a: `Yes, when you give \`IssuingEpochs\` a \`store\`. It writes down each worker's epoch before it publishes it, so after a restart it carries on. \`cancel\` returns only when every tool says it holds the new epoch. \`publish_to(tools, vitals)\`, from \`vouch.profiles.governor.authority\`, makes the publish function for you. Every language has \`IssuingEpochs\`. New in 5.0.0.`,
         helpLinks: [{ label: 'Limits that survive a restart', href: '/help/#limits-survive-restart' }],
       },
     ],
@@ -2165,8 +2329,8 @@ Ask the person who gave you the grant for a fresh copy. \`vouch verify grant.jso
         q: 'A grant worked before I upgraded to 4.4 and is refused now. Why?',
         a: `Look at the guard's log line. It ends with the cause:
 
-- \`[a proof whose key is not known]\`: the grant or the status list carries a post-quantum proof, and its issuer doesn't publish that key. Sign it again with Ed25519 alone: \`sign\` for a grant, \`sign_status_list(lst)\` for a list.
-- \`[a post-quantum proof is missing]\`: its issuer publishes a post-quantum key. Sign it with that key too: \`sign_post_quantum\` for a grant, \`sign_status_list(lst, post_quantum=True)\` for a list.
+- \`[a proof whose key is not known]\`: the grant or the status list carries a post-quantum proof, and its issuer doesn't publish that key. Sign it again with Ed25519 alone: \`sign(..., post_quantum=False)\` for a grant, \`sign_status_list(lst, post_quantum=False)\` for a list.
+- \`[a post-quantum proof is missing]\`: its issuer publishes a post-quantum key. Sign it with that key too, which is the default: \`sign\` for a grant, \`sign_status_list(lst)\` for a list.
 
 Earlier versions skipped a proof they couldn't check. From 4.4 on, every proof on a grant counts. Grants made by \`vouch delegate\` carry one Ed25519 proof, so they work as they are.`,
         helpLinks: [{ label: 'Delegation chains', href: '/help/#delegation-chains' }],
@@ -2227,21 +2391,21 @@ Run it with \`--verbose\` to see the startup details.`,
         q: 'A request says it did not verify. How do I know which check failed?',
         a: `Read the \`help\` line. It says which check failed in plain words. For example: "This request has expired: the end time it was signed with has passed by this server's clock. Sign a new one for this call. It was valid until 2026-05-01T12:04:00Z."
 
-A time is shown only when the signature checks out, because otherwise the time could have been changed too. In code, the signed time is \`window_time\` in Python, \`windowTime\` in TypeScript and \`WindowTime\` in Go. Python, TypeScript and Go say the same words. New in the next release.`,
+A time is shown only when the signature checks out, because otherwise the time could have been changed too. In code, the signed time is \`window_time\` in Python, \`windowTime\` in TypeScript and \`WindowTime\` in Go. Python, TypeScript and Go say the same words. New in 5.0.0.`,
         helpLinks: [{ label: 'Why was a call refused', href: '/help/#why-refused' }],
       },
       {
         q: 'The server refused my call. Does the tool even exist?',
         a: `If you can see the tool in the server's tool list, the help says so: "This tool exists, but the server's policy does not allow this identity to use it on this target." So the fix is in the server's policy. Ask its owner.
 
-A tool that the list does not show you gets the same answer as a tool that does not exist. Call through a connected MCP client to get the clearer help. A call your own code makes straight to the server object gets the older words. New in the next release.`,
+A tool that the list does not show you gets the same answer as a tool that does not exist. Call through a connected MCP client to get the clearer help. A call your own code makes straight to the server object gets the older words. New in 5.0.0.`,
         helpLinks: [{ label: 'Why was a call refused', href: '/help/#why-refused' }],
       },
       {
         q: 'Why is my agent card refused because of an address?',
         a: `Every address in the card must belong to the signer, written as plain \`https\`. A card signed by \`did:web:agents.acme.com\` can list \`https://agents.acme.com/a2a\`. An address on another host is refused unless your policy lists the signer. \`sign_agent_card\` tells you which member to change before it signs.
 
-For your own computer, \`http://localhost:4000\` is fine when your policy lists the signer. New in the next release.`,
+For your own computer, \`http://localhost:4000\` is fine when your policy lists the signer. New in 5.0.0.`,
         helpLinks: [{ label: 'Guards in every language', href: '/help/#guards-every-language' }],
       },
     ],

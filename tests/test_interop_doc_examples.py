@@ -14,6 +14,9 @@ import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
+# Run the examples as a reader does: with both signatures, the real default.
+pytestmark = pytest.mark.post_quantum_default
+
 
 def _python_blocks(path: Path) -> List[str]:
     text = path.read_text(encoding="utf-8")

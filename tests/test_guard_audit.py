@@ -1,6 +1,6 @@
 """Audit by default: a guard writes one entry for each decision, allowed or
 refused, to ``vouch-audit.jsonl`` next to its policy, before the answer goes
-back (new in 4.5.0).
+back (new in 5.0.0).
 
 The place, the entry and the writing are the Rust core's
 (core/vouch-core/src/guard_audit.rs), the same in every SDK. The shared
@@ -434,6 +434,7 @@ def test_the_places_of_the_shared_vector(case):
         assert got[name] == case[name], name
 
 
+@pytest.mark.post_quantum_default  # the vector's ids come from the real defaults
 def test_a_policy_read_by_python_has_the_id_the_core_gives():
     from vouch.guard._engine import _policy_text
 

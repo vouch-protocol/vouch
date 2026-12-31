@@ -617,7 +617,7 @@ signs the C2PA claim.</li>
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">bind_identity</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">vouch_signer</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="n">identity</span><span class="p">:</span> <span class="n"><a href="#VouchIdentity">VouchIdentity</a></span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">media</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">content</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>,</span><span class="param">	<span class="n">claim_signer</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">title</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>,</span><span class="param">	<span class="n">claim_generator</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>,</span><span class="param">	<span class="n">valid_seconds</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">31536000</span></span><span class="return-annotation">) -> <span class="n"><a href="#VouchIdentity">VouchIdentity</a></span>:</span></span>
+        <span class="name">bind_identity</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">vouch_signer</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="n">identity</span><span class="p">:</span> <span class="n"><a href="#VouchIdentity">VouchIdentity</a></span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">media</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">content</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>,</span><span class="param">	<span class="n">claim_signer</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">title</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>,</span><span class="param">	<span class="n">claim_generator</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>,</span><span class="param">	<span class="n">valid_seconds</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">31536000</span>,</span><span class="param">	<span class="n">post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span></span><span class="return-annotation">) -> <span class="n"><a href="#VouchIdentity">VouchIdentity</a></span>:</span></span>
 
         
     </div>
@@ -647,13 +647,19 @@ certificate.</li>
 <li><strong>claim_generator:</strong>  The manifest's claim generator, as
 <code><a href="#manifest_claim_generator">manifest_claim_generator()</a></code> reads it from the manifest.</li>
 <li><strong>valid_seconds:</strong>  How long the credential stays valid.</li>
+<li><strong>post_quantum:</strong>  Sign the credential with both proofs, Ed25519 and
+ML-DSA (the default). False signs with the Ed25519 key alone: a
+signer whose key is held elsewhere needs it, and a verifier then
+needs <code>require_post_quantum=False</code>.</li>
 </ul>
 
 <h6 id="raises">Raises:</h6>
 
 <ul>
 <li><strong>ValueError:</strong>  the signer is not for <code>identity.did</code>, <code>media</code> is
-unknown, or an image has no content digest.</li>
+unknown, an image has no content digest, or the signer holds no
+post-quantum key (or its key is held elsewhere) and
+<code>post_quantum</code> is True.</li>
 </ul>
 </div>
 
@@ -1271,7 +1277,7 @@ not its orientation or colour settings.</p>
                             <div id="MediaSigner.__init__" class="classattr">
                                 <div class="attr function">
             
-        <span class="name">MediaSigner</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">private_key</span><span class="p">:</span> <span class="n">cryptography</span><span class="o">.</span><span class="n">hazmat</span><span class="o">.</span><span class="n">primitives</span><span class="o">.</span><span class="n">asymmetric</span><span class="o">.</span><span class="n">ed25519</span><span class="o">.</span><span class="n">Ed25519PrivateKey</span>,</span><span class="param">	<span class="n">certificate_chain</span><span class="p">:</span> <span class="nb">bytes</span>,</span><span class="param">	<span class="n">identity</span><span class="p">:</span> <span class="n"><a href="#VouchIdentity">VouchIdentity</a></span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">vouch_signer</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">identity_valid_seconds</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">31536000</span>,</span><span class="param">	<span class="n">tsa_url</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="s1">'http://timestamp.digicert.com'</span></span>)</span>
+        <span class="name">MediaSigner</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">private_key</span><span class="p">:</span> <span class="n">cryptography</span><span class="o">.</span><span class="n">hazmat</span><span class="o">.</span><span class="n">primitives</span><span class="o">.</span><span class="n">asymmetric</span><span class="o">.</span><span class="n">ed25519</span><span class="o">.</span><span class="n">Ed25519PrivateKey</span>,</span><span class="param">	<span class="n">certificate_chain</span><span class="p">:</span> <span class="nb">bytes</span>,</span><span class="param">	<span class="n">identity</span><span class="p">:</span> <span class="n"><a href="#VouchIdentity">VouchIdentity</a></span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">vouch_signer</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">identity_valid_seconds</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">31536000</span>,</span><span class="param">	<span class="n">tsa_url</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="s1">'http://timestamp.digicert.com'</span>,</span><span class="param">	<span class="n">post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span></span>)</span>
 
         
     </div>
@@ -1296,6 +1302,9 @@ an unverified claim.</li>
 (default one year). After it lapses the identity reads as
 unverified.</li>
 <li><strong>tsa_url:</strong>  RFC 3161 time-stamp authority, or None for none.</li>
+<li><strong>post_quantum:</strong>  Sign that credential with both proofs, Ed25519 and
+ML-DSA (the default). False signs with the Ed25519 key alone,
+as a signer whose key is held elsewhere must.</li>
 </ul>
 </div>
 
@@ -1393,7 +1402,7 @@ unverified.</li>
                             <div id="MediaVerifier.__init__" class="classattr">
                                 <div class="attr function">
             
-        <span class="name">MediaVerifier</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">allow_did_resolution</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>,</span><span class="param">	<span class="n">check_status</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>,</span><span class="param">	<span class="n">trust_anchors</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">bytes</span><span class="p">,</span> <span class="nb">str</span><span class="p">,</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span>)</span>
+        <span class="name">MediaVerifier</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">allow_did_resolution</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>,</span><span class="param">	<span class="n">check_status</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>,</span><span class="param">	<span class="n">trust_anchors</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">bytes</span><span class="p">,</span> <span class="nb">str</span><span class="p">,</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">require_post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>,</span><span class="param">	<span class="n">mldsa_keys</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Union</span><span class="p">[</span><span class="nb">bytes</span><span class="p">,</span> <span class="nb">str</span><span class="p">]]]</span> <span class="o">=</span> <span class="kc">None</span></span>)</span>
 
         
     </div>
@@ -1411,6 +1420,13 @@ credentials (default True). did:key needs no fetch.</li>
 verifier trusts, for example the test CA that
 <code><a href="#generate_self_signed_certificate">generate_self_signed_certificate()</a></code> makes, for local
 testing. Nothing extra is trusted by default.</li>
+<li><strong>require_post_quantum:</strong>  The identity credential must carry its
+ML-DSA proof (the default). False takes one signed with the
+Ed25519 key alone, unless its ML-DSA key is known.</li>
+<li><strong>mldsa_keys:</strong>  The ML-DSA public key of each identity DID you
+trust (raw bytes or a "u" Multikey), by DID. A did:key names
+only its Ed25519 key, so its ML-DSA key is pinned here. A
+did:web identity can publish it in its DID document instead.</li>
 </ul>
 
 <h6 id="raises">Raises:</h6>
@@ -1461,7 +1477,7 @@ image and, for a version 2 identity, to this manifest.</p>
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">verify_c2pa_bytes</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">data</span><span class="p">:</span> <span class="nb">bytes</span>,</span><span class="param">	<span class="n">mime_type</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">suffix</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">media</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">'image'</span>,</span><span class="param">	<span class="n">allow_did_resolution</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>,</span><span class="param">	<span class="n">check_status</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>,</span><span class="param">	<span class="n">trust_anchors</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">bytes</span><span class="p">,</span> <span class="nb">str</span><span class="p">,</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n"><a href="#VerificationResult">VerificationResult</a></span>:</span></span>
+        <span class="name">verify_c2pa_bytes</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">data</span><span class="p">:</span> <span class="nb">bytes</span>,</span><span class="param">	<span class="n">mime_type</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">suffix</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">media</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">'image'</span>,</span><span class="param">	<span class="n">allow_did_resolution</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>,</span><span class="param">	<span class="n">check_status</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>,</span><span class="param">	<span class="n">trust_anchors</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">bytes</span><span class="p">,</span> <span class="nb">str</span><span class="p">,</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">require_post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>,</span><span class="param">	<span class="n">mldsa_keys</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Union</span><span class="p">[</span><span class="nb">bytes</span><span class="p">,</span> <span class="nb">str</span><span class="p">]]]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n"><a href="#VerificationResult">VerificationResult</a></span>:</span></span>
 
         
     </div>
@@ -1485,6 +1501,10 @@ details by extension).</li>
 <li><strong>check_status:</strong>  Check the identity credential's revocation status.</li>
 <li><strong>trust_anchors:</strong>  PEM text of CA certificates to trust (see
 <code><a href="#MediaVerifier">MediaVerifier</a></code>).</li>
+<li><strong>require_post_quantum:</strong>  The identity credential must carry its ML-DSA
+proof (the default; see <code><a href="#MediaVerifier">MediaVerifier</a></code>).</li>
+<li><strong>mldsa_keys:</strong>  The ML-DSA public key of each identity DID you trust,
+by DID (see <code><a href="#MediaVerifier">MediaVerifier</a></code>).</li>
 </ul>
 </div>
 
@@ -1494,7 +1514,7 @@ details by extension).</li>
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">sign_image</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">source_path</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">pathlib</span><span class="o">.</span><span class="n">Path</span><span class="p">]</span>,</span><span class="param">	<span class="n">private_key</span><span class="p">:</span> <span class="n">cryptography</span><span class="o">.</span><span class="n">hazmat</span><span class="o">.</span><span class="n">primitives</span><span class="o">.</span><span class="n">asymmetric</span><span class="o">.</span><span class="n">ed25519</span><span class="o">.</span><span class="n">Ed25519PrivateKey</span>,</span><span class="param">	<span class="n">certificate_chain</span><span class="p">:</span> <span class="nb">bytes</span>,</span><span class="param">	<span class="n">identity</span><span class="p">:</span> <span class="n"><a href="#VouchIdentity">VouchIdentity</a></span>,</span><span class="param">	<span class="n">output_path</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">pathlib</span><span class="o">.</span><span class="n">Path</span><span class="p">,</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">vouch_signer</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">tsa_url</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="s1">'http://timestamp.digicert.com'</span></span><span class="return-annotation">) -> <span class="n"><a href="#SignedMediaResult">SignedMediaResult</a></span>:</span></span>
+        <span class="name">sign_image</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">source_path</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">pathlib</span><span class="o">.</span><span class="n">Path</span><span class="p">]</span>,</span><span class="param">	<span class="n">private_key</span><span class="p">:</span> <span class="n">cryptography</span><span class="o">.</span><span class="n">hazmat</span><span class="o">.</span><span class="n">primitives</span><span class="o">.</span><span class="n">asymmetric</span><span class="o">.</span><span class="n">ed25519</span><span class="o">.</span><span class="n">Ed25519PrivateKey</span>,</span><span class="param">	<span class="n">certificate_chain</span><span class="p">:</span> <span class="nb">bytes</span>,</span><span class="param">	<span class="n">identity</span><span class="p">:</span> <span class="n"><a href="#VouchIdentity">VouchIdentity</a></span>,</span><span class="param">	<span class="n">output_path</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">pathlib</span><span class="o">.</span><span class="n">Path</span><span class="p">,</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">vouch_signer</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">tsa_url</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="s1">'http://timestamp.digicert.com'</span>,</span><span class="param">	<span class="n">post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span></span><span class="return-annotation">) -> <span class="n"><a href="#SignedMediaResult">SignedMediaResult</a></span>:</span></span>
 
         
     </div>
@@ -1513,6 +1533,8 @@ details by extension).</li>
 <li><strong>vouch_signer:</strong>  Optional <code><a href="../../../vouch.html#Signer">vouch.Signer</a></code> for <code>identity.did</code>, so
 the identity can be verified (see <code><a href="#MediaSigner">MediaSigner</a></code>).</li>
 <li><strong>tsa_url:</strong>  RFC 3161 time-stamp authority, or None for none.</li>
+<li><strong>post_quantum:</strong>  Sign the identity credential with both proofs (the
+default); False signs with the Ed25519 key alone.</li>
 </ul>
 
 <h6 id="returns">Returns:</h6>
@@ -1528,7 +1550,7 @@ the identity can be verified (see <code><a href="#MediaSigner">MediaSigner</a></
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">verify_image</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">image_path</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">pathlib</span><span class="o">.</span><span class="n">Path</span><span class="p">]</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">allow_did_resolution</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>,</span><span class="param">	<span class="n">check_status</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>,</span><span class="param">	<span class="n">trust_anchors</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">bytes</span><span class="p">,</span> <span class="nb">str</span><span class="p">,</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n"><a href="#VerificationResult">VerificationResult</a></span>:</span></span>
+        <span class="name">verify_image</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">image_path</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">pathlib</span><span class="o">.</span><span class="n">Path</span><span class="p">]</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">allow_did_resolution</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>,</span><span class="param">	<span class="n">check_status</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>,</span><span class="param">	<span class="n">trust_anchors</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">bytes</span><span class="p">,</span> <span class="nb">str</span><span class="p">,</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">require_post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>,</span><span class="param">	<span class="n">mldsa_keys</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Union</span><span class="p">[</span><span class="nb">bytes</span><span class="p">,</span> <span class="nb">str</span><span class="p">]]]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n"><a href="#VerificationResult">VerificationResult</a></span>:</span></span>
 
         
     </div>
@@ -1544,6 +1566,9 @@ the identity can be verified (see <code><a href="#MediaSigner">MediaSigner</a></
 <li><strong>check_status:</strong>  Check the identity credential's revocation status.</li>
 <li><strong>trust_anchors:</strong>  PEM text of CA certificates to trust (see
 <code><a href="#MediaVerifier">MediaVerifier</a></code>).</li>
+<li><strong>require_post_quantum:</strong>  The identity credential must carry its ML-DSA
+proof (the default).</li>
+<li><strong>mldsa_keys:</strong>  The ML-DSA public key of each identity DID you trust.</li>
 </ul>
 
 <h6 id="returns">Returns:</h6>

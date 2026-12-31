@@ -42,7 +42,6 @@ import uuid
 from datetime import datetime
 from typing import Any, Callable, Dict, List, Optional, Tuple, Union
 
-from vouch.crypto import data_integrity
 from vouch import timefmt
 from vouch.crypto.jcs import canonicalize
 
@@ -115,11 +114,18 @@ def _raw_priv(signer: Any):
     return raw
 
 
-def _attach_proof(credential: Dict[str, Any], signer: Any) -> Dict[str, Any]:
-    credential["proof"] = data_integrity.build_proof(
-        credential, _raw_priv(signer), signer.verification_method_id()
-    )
-    return credential
+def _attach_proof(
+    credential: Dict[str, Any], signer: Any, post_quantum: bool = True
+) -> Dict[str, Any]:
+    """Sign with two proofs, Ed25519 and ML-DSA, or with
+    ``post_quantum=False`` the Ed25519 proof alone."""
+    from vouch.identity.root_of_trust import _sign
+
+    _raw_priv(signer)
+    try:
+        return _sign(signer, credential, post_quantum=post_quantum)
+    except ValueError as exc:
+        raise ReasonedActionError(str(exc)) from None
 
 
 def artifact_digest(artifact: Any) -> str:
@@ -224,9 +230,14 @@ def build_escrow_receipt(
     committed_digest: str,
     deposited_at: Optional[datetime] = None,
     credential_id: Optional[str] = None,
+    post_quantum: bool = True,
 ) -> Dict[str, Any]:
     """
     Issue a signed ``JustificationEscrowReceipt`` fixing a commitment in time.
+
+    The receipt carries two proofs, Ed25519 and ML-DSA, so the escrow signer
+    needs its ML-DSA key; ``post_quantum=False`` signs with the Ed25519 key
+    alone.
 
     The escrow sees only the justification *digest*, never the plaintext, so an
     agent's reasoning stays private while its commitment time is witnessed by a
@@ -247,7 +258,7 @@ def build_escrow_receipt(
             "credentialId": credential_id or f"urn:uuid:{uuid.uuid4()}",
         }
     )
-    return _attach_proof(receipt, escrow_signer)
+    return _attach_proof(receipt, escrow_signer, post_quantum)
 
 
 class LocalEscrow:
@@ -259,8 +270,9 @@ class LocalEscrow:
     receipt format it issues is identical, so callers verify both the same way.
     """
 
-    def __init__(self, escrow_signer: Any):
+    def __init__(self, escrow_signer: Any, *, post_quantum: bool = True):
         self._signer = escrow_signer
+        self._post_quantum = post_quantum
 
     @property
     def did(self) -> str:
@@ -278,6 +290,7 @@ class LocalEscrow:
             agent_did=agent_did,
             committed_digest=committed_digest,
             deposited_at=deposited_at,
+            post_quantum=self._post_quantum,
         )
 
 
@@ -296,9 +309,13 @@ def sign_reasoned_action(
     valid_from: Optional[datetime] = None,
     sealed_at: Optional[datetime] = None,
     credential_id: Optional[str] = None,
+    post_quantum: bool = True,
 ) -> Dict[str, Any]:
     """
     Issue a ``ReasonedActionCredential``: the action bound to its justification.
+
+    The credential carries two proofs, Ed25519 and ML-DSA, so the signer needs
+    its ML-DSA key; ``post_quantum=False`` signs with the Ed25519 key alone.
 
     The credential subject carries the ``intent`` and a ``justification`` block
     holding the commitment digest, the optional commitment level, the optional
@@ -351,7 +368,7 @@ def sign_reasoned_action(
     }
     if sealed_at is not None:
         request["sealedAt"] = _iso(sealed_at)
-    return _attach_proof(strict_rules(request), signer)
+    return _attach_proof(strict_rules(request), signer, post_quantum)
 
 
 def check_reasoned_action(
@@ -362,6 +379,9 @@ def check_reasoned_action(
     require_escrow: bool = False,
     now: Optional[datetime] = None,
     clock_skew_seconds: Union[int, float] = 30,
+    mldsa_public_key: Any = None,
+    escrow_mldsa_public_key: Any = None,
+    require_post_quantum: bool = True,
 ) -> Optional[str]:
     """
     Verify a reasoned-action credential; return None on success or a structured
@@ -369,8 +389,13 @@ def check_reasoned_action(
 
     Checks, in order:
 
-    1. The type, and the agent's proof (``proofPurpose: assertionMethod``, a key
-       of the issuer's DID, valid under ``public_key``) -> ``invalid_proof``.
+    1. The type, and the agent's proofs (``proofPurpose: assertionMethod``, a
+       key of the issuer's DID): the Ed25519 proof valid under ``public_key``
+       and the ML-DSA proof valid under ``mldsa_public_key`` (raw bytes or a
+       "u" Multikey) -> ``invalid_proof``. A credential with the Ed25519 proof
+       alone is refused unless ``require_post_quantum=False`` and no ML-DSA
+       key is given: a known ML-DSA key always needs its proof. The escrow
+       receipt follows the same rule with ``escrow_mldsa_public_key``.
     2. A commitment digest -> ``missing_commitment``. ``validFrom`` and any
        ``sealedAt`` follow the strict time grammar -> ``malformed_time``.
        Times are compared at full (nanosecond) precision.
@@ -399,7 +424,7 @@ def check_reasoned_action(
             0..120 (a caller error).
     """
     from vouch._limits import too_deep
-    from vouch.heartbeat.intent import _raw_key_b64, reasoning_rules
+    from vouch.heartbeat.intent import _raw_key_b64, post_quantum_rule, reasoning_rules
 
     moment = timefmt.resolve_now(now)
     skew = timefmt.check_clock_skew(clock_skew_seconds)
@@ -421,6 +446,13 @@ def check_reasoned_action(
     }
     if escrow_public_key is not None:
         request["escrowPublicKey"] = _raw_key_b64(escrow_public_key)
+    request.update(
+        post_quantum_rule(
+            require_post_quantum,
+            mldsaPublicKey=mldsa_public_key,
+            escrowMldsaPublicKey=escrow_mldsa_public_key,
+        )
+    )
     answer = reasoning_rules(request)
     if answer is None:
         return REASON_INVALID_PROOF
@@ -435,6 +467,9 @@ def verify_reasoned_action(
     require_escrow: bool = False,
     now: Optional[datetime] = None,
     clock_skew_seconds: Union[int, float] = 30,
+    mldsa_public_key: Any = None,
+    escrow_mldsa_public_key: Any = None,
+    require_post_quantum: bool = True,
 ) -> Tuple[bool, Optional[Dict[str, Any]]]:
     """
     Convenience wrapper over :func:`check_reasoned_action` returning
@@ -447,6 +482,9 @@ def verify_reasoned_action(
         require_escrow=require_escrow,
         now=now,
         clock_skew_seconds=clock_skew_seconds,
+        mldsa_public_key=mldsa_public_key,
+        escrow_mldsa_public_key=escrow_mldsa_public_key,
+        require_post_quantum=require_post_quantum,
     )
     if reason is not None:
         return False, None
@@ -535,6 +573,7 @@ def reseal_intent(
     credential_id: Optional[str] = None,
     include_reasoning: bool = True,
     escrow: Any = None,
+    post_quantum: bool = True,
 ) -> Dict[str, Any]:
     """
     Execution-time reseal helper (it uses :mod:`vouch.heartbeat.intent` tiers): seal the intent right now and issue a fresh
@@ -568,6 +607,7 @@ def reseal_intent(
         valid_from=stamped,
         sealed_at=stamped,
         credential_id=credential_id,
+        post_quantum=post_quantum,
     )
 
 

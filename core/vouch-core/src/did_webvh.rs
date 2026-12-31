@@ -2522,7 +2522,7 @@ pub(crate) const CHAIN_REQUEST_MEMBERS: [&str; 12] = [
     "trustedRoot",
     "requirePostQuantum",
     "grantKeys",
-    "grantMldsa44Keys",
+    "grantMldsaKeys",
     "grantSlhdsa128Keys",
     "grantLogs",
     "grantLogsB64",
@@ -2585,11 +2585,11 @@ fn key_map(obj: &Map<String, Value>, name: &str) -> Result<Option<BTreeMap<Strin
 ///   default 0): the credential's own clock;
 /// - `trustedRoot` (optional): the DIDs a delegation chain must start from;
 ///   without it a credential carrying a chain is refused;
-/// - `requirePostQuantum` (default false);
+/// - `requirePostQuantum` (default true);
 /// - `grantKeys` (optional): Ed25519 keys (base64) of grant issuers that are
 ///   not did:key, by DID. They resolve grant signatures only and never make
 ///   a DID a trusted root;
-/// - `grantMldsa44Keys` (optional): ML-DSA-44 keys (base64) of grant
+/// - `grantMldsaKeys` (optional): ML-DSA keys (base64) of grant
 ///   issuers, by DID;
 /// - `grantLogs` / `grantLogsB64` (optional): the `did.jsonl` of did:webvh
 ///   grant issuers, by DID, as text or base64 (a DID in at most one);
@@ -2619,7 +2619,7 @@ pub(crate) fn read_chain_request(
         ),
     };
     let require_pq = match present(obj, "requirePostQuantum") {
-        None => false,
+        None => true,
         Some(Value::Bool(b)) => *b,
         Some(_) => {
             return Err(CoreError::Json(
@@ -2628,7 +2628,7 @@ pub(crate) fn read_chain_request(
         }
     };
     let grant_keys = key_map(obj, "grantKeys")?;
-    let grant_mldsa_keys = key_map(obj, "grantMldsa44Keys")?;
+    let grant_mldsa_keys = key_map(obj, "grantMldsaKeys")?;
     let grant_slhdsa_keys = key_map(obj, "grantSlhdsa128Keys")?;
     let clock = match present(obj, "logNow") {
         None => clock,
@@ -2708,7 +2708,7 @@ pub fn verify_credential_json(request: &Value) -> Result<Value> {
 /// [`crate::credentials::verify_with_did_webvh_log`] as JSON. The request is
 /// `{"credential", "issuerLog" or "issuerLogB64", "seenVersionId"}` plus the
 /// members [`read_chain_request`] reads (`now`, `clockSkewSeconds`,
-/// `trustedRoot`, `requirePostQuantum`, `grantKeys`, `grantMldsa44Keys`,
+/// `trustedRoot`, `requirePostQuantum`, `grantKeys`, `grantMldsaKeys`,
 /// `grantLogs`, `grantLogsB64`, `grantSeenVersionIds`, `limits`, `logNow`):
 ///
 /// - `credential`: the credential (a JSON object) whose issuer is a

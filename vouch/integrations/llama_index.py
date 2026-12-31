@@ -128,7 +128,7 @@ def sign_tools(
     valid_seconds: Optional[int] = None,
     on_signed: Optional[OnSigned] = None,
     on_refused: str = "answer",
-    post_quantum: bool = False,
+    post_quantum: bool = True,
 ) -> List[BaseTool]:
     """Sign every tool in a list for a LlamaIndex agent.
 
@@ -185,13 +185,13 @@ def _sign_function_tool(tool: FunctionTool, signing: CallSigner) -> FunctionTool
     # a signed function in it. Made again from the unsigned one, it is signed
     # once, like the other.
     if _made_by(sync_to_async, asynchronous) and is_signed(sync):
-        unsigned = to_wrap(sync, signing.has_options)
+        unsigned = to_wrap(sync, signing.given_settings)
         if unsigned is None:
             return tool
         signing = signing.over(sync)
         sync, asynchronous = unsigned, sync_to_async(unsigned)
     elif _made_by(async_to_sync, sync) and is_signed(asynchronous):
-        unsigned = to_wrap(asynchronous, signing.has_options)
+        unsigned = to_wrap(asynchronous, signing.given_settings)
         if unsigned is None:
             return tool
         signing = signing.over(asynchronous)

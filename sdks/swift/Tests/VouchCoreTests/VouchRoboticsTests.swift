@@ -10,11 +10,11 @@ final class VouchRoboticsTests: XCTestCase {
     private func signedScope() throws -> String {
         try VouchRobotics.buildPhysicalScopeCredential(
             signerSeed: issuerSeed,
-            paramsJson: """
+            paramsJson: Classical.params("""
                 {"issuerDid":"did:web:assessor.example.com","subjectDid":"did:web:r",\
                 "maxForceN":80.0,"maxSpeedMps":1.5,"maxSpeedNearHumansMps":0.25,\
                 "allowedZones":["cell-3"],"validFrom":"2026-01-01T00:00:00Z"}
-                """
+                """)
         )
     }
     private func issuerKey() -> Data {
@@ -42,7 +42,8 @@ final class VouchRoboticsTests: XCTestCase {
             scopeCredentialJson: try signedScope(),
             actionJson: "{\"forceN\":10.0,\"speedMps\":0.2,\"nearHumans\":true,\"zone\":\"cell-3\"}",
             publicKey: issuerKey(),
-            issuerDid: issuerDid
+            issuerDid: issuerDid,
+            postQuantumJson: Classical.rule
         )
         XCTAssertTrue(report.contains("\"ok\":true"))
     }
@@ -52,7 +53,8 @@ final class VouchRoboticsTests: XCTestCase {
             scopeCredentialJson: try signedScope(),
             actionJson: "{\"speedMps\":1.2,\"nearHumans\":true,\"zone\":\"cell-3\"}",
             publicKey: issuerKey(),
-            issuerDid: issuerDid
+            issuerDid: issuerDid,
+            postQuantumJson: Classical.rule
         )
         XCTAssertTrue(report.contains("\"ok\":false"))
     }
@@ -87,7 +89,8 @@ final class VouchRoboticsTests: XCTestCase {
         let result = try VouchRobotics.authorizeAccess(
             paramsJson: params,
             operatorPublicKey: try jwkPublicKey(v["access_operator_key"]!),
-            robotPublicKey: try jwkPublicKey(v["access_robot_key"]!)
+            robotPublicKey: try jwkPublicKey(v["access_robot_key"]!),
+            postQuantumJson: Classical.rule
         )
         XCTAssertTrue(result.contains("\"ok\":true"))
     }
@@ -97,7 +100,8 @@ final class VouchRoboticsTests: XCTestCase {
         let subject = try VouchRobotics.verifyFusedAttestation(
             try jsonString(v["fused_perception_attestation"]!),
             publicKey: try jwkPublicKey(v["robot_public_key_jwk"]!),
-            issuerDid: "did:web:robot.example.com"
+            issuerDid: "did:web:robot.example.com",
+            postQuantumJson: Classical.rule
         )
         XCTAssertNotEqual(subject, "null")
         XCTAssertTrue(subject.contains("occupancy-grid-v1"))
@@ -110,7 +114,8 @@ final class VouchRoboticsTests: XCTestCase {
         let subject = try VouchRobotics.verifyWearAttestation(
             latest,
             publicKey: try jwkPublicKey(v["robot_public_key_jwk"]!),
-            issuerDid: "did:web:robot.example.com"
+            issuerDid: "did:web:robot.example.com",
+            postQuantumJson: Classical.rule
         )
         XCTAssertNotEqual(subject, "null")
     }
@@ -127,6 +132,7 @@ final class VouchRoboticsTests: XCTestCase {
                 "params": ["attestations": links, "robotDid": "did:web:robot.example.com"],
                 "publicKey": key,
                 "now": now,
+                "requirePostQuantum": false,
             ])
         }
         let whole = try VouchRobotics.call(name: "verify_wear_chain", requestJson: request(chain, v["wear_now"]!))
@@ -164,7 +170,8 @@ final class VouchRoboticsTests: XCTestCase {
         ])
         let subject = try VouchRobotics.verifyConsentEvidence(
             paramsJson: params,
-            robotPublicKey: try jwkPublicKey(v["robot_public_key_jwk"]!)
+            robotPublicKey: try jwkPublicKey(v["robot_public_key_jwk"]!),
+            postQuantumJson: Classical.rule
         )
         XCTAssertNotEqual(subject, "null")
         XCTAssertTrue(subject.contains("explicit-consent"))
@@ -178,7 +185,8 @@ final class VouchRoboticsTests: XCTestCase {
         ])
         let result = try VouchRobotics.verifyContinuityChain(
             paramsJson: params,
-            agentPublicKey: try jwkPublicKey(v["embodiment_agent_key"]!)
+            agentPublicKey: try jwkPublicKey(v["embodiment_agent_key"]!),
+            postQuantumJson: Classical.rule
         )
         XCTAssertTrue(result.contains("\"ok\":true"))
     }
@@ -198,7 +206,7 @@ final class VouchRoboticsTests: XCTestCase {
             "originActor": v["custody_origin_actor"]!,
             "taskId": v["custody_task_id"]!,
         ])
-        let result = try VouchRobotics.verifyHandoffChain(paramsJson: params)
+        let result = try VouchRobotics.verifyHandoffChain(paramsJson: params, postQuantumJson: Classical.rule)
         XCTAssertTrue(result.contains("\"ok\":true"))
     }
 

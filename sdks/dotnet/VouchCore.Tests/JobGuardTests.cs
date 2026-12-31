@@ -48,7 +48,8 @@ public sealed class JobGuardTests : IDisposable
         {
             Card = signCard?.Invoke(Owner, Agent.Did) ?? IssueCard(Owner, Agent.Did, Body, storeId);
             CardId = JobTesting.Text(JobTesting.Obj(Card)["credentialSubject"]!["intent"]!["resource"])["job:".Length..];
-            Policy policy = Policy.FromJson("{\"version\":1,\"target\":\"acme-dev\",\"trust\":{\"roots\":[\"" + Owner.Did + "\"]},"
+            // A did:key names only its Ed25519 key, so the ML-DSA keys are pinned.
+            Policy policy = Policy.FromJson("{\"version\":1,\"target\":\"acme-dev\",\"trust\":{\"roots\":[\"" + Owner.Did + "\"],\"keys\":" + PinnedKeys.Text(Owner, Agent) + "},"
                 + "\"checks\":{\"revocation\":false},\"rules\":[{\"did\":\"*\",\"allow\":[{\"action\":\"*\",\"resource\":\"**\"}]}]}");
             Guard = new Guard(policy, new GuardOptions { ReplayStore = new MemoryReplayStore(), Audit = audit ?? Audit.Off, Log = _ => { }, JobStore = store });
         }
@@ -73,9 +74,15 @@ public sealed class JobGuardTests : IDisposable
     internal static string IssueCard(AgentIdentity owner, string agentDid, string body, string storeId)
     {
         string now = AgentIdentity.Iso(DateTimeOffset.UtcNow);
-        JsonObject issued = JobTesting.Rule("job.issue", ("body", JobTesting.Obj(body)), ("cardId", JobTesting.Obj(Job.Rule("job.newIds"))["cardId"]),
-            ("storeId", storeId), ("nowIso", now), ("ownerDid", owner.Did), ("agentDid", agentDid), ("target", "acme-dev"));
-        return Vouch.IssueCredential(new JsonObject
+        var members = new List<(string Name, JsonNode? Value)>
+        {
+            ("body", JobTesting.Obj(body)), ("cardId", JobTesting.Obj(Job.Rule("job.newIds"))["cardId"]),
+            ("storeId", storeId), ("nowIso", now), ("ownerDid", owner.Did), ("agentDid", agentDid), ("target", "acme-dev"),
+        };
+        if (owner.MldsaPublicKeyB64 is string shown)
+            members.Add(("mldsaPublicKey", Multikey.EncodeMldsaPublic(Convert.FromBase64String(shown))));
+        JsonObject issued = JobTesting.Rule("job.issue", members.ToArray());
+        var request = new JsonObject
         {
             ["issuer"] = owner.Did,
             ["intent"] = issued["intent"]!.DeepClone(),
@@ -83,7 +90,14 @@ public sealed class JobGuardTests : IDisposable
             ["validFrom"] = issued["validFrom"]!.DeepClone(),
             ["validSeconds"] = issued["validSeconds"]!.DeepClone(),
             ["ed25519Seed"] = owner.SeedB64,
-        }.ToJsonString());
+        };
+        if (owner.MldsaPublicKeyB64 is string held)
+        {
+            request["postQuantum"] = true;
+            request["mldsaSecretKey"] = owner.MldsaSecretKeyB64;
+            request["mldsaPublicKey"] = held;
+        }
+        return Vouch.IssueCredential(request.ToJsonString());
     }
 
     private static string NewStoreId() => JobTesting.Text(JobTesting.Obj(Job.Rule("job.newIds"))["storeId"]);
@@ -149,7 +163,8 @@ public sealed class JobGuardTests : IDisposable
         Assert.Equal(new[] { "1" }, Column(store, "requests", "n"));
         JsonObject request = JobTesting.StripState(Read(store)["requests"]![0]);
         JsonNode? approval = JobTesting.Rule("approval.build", ("card", JobTesting.Obj(f.Card)), ("request", request),
-            ("now", AgentIdentity.Iso(DateTimeOffset.UtcNow)), ("seconds", 300), ("seed", JobTesting.HexSeed(f.Owner)))["approval"];
+            ("now", AgentIdentity.Iso(DateTimeOffset.UtcNow)), ("seconds", 300), ("seed", JobTesting.HexSeed(f.Owner)),
+            ("mldsaSecretKey", f.Owner.MldsaSecretKeyB64))["approval"];
         store.Approve(1, JobTesting.Json(approval), f.Card);
         string once = f.Sign("deploy", prod);
         Assert.Equal("allowed", Family.Code(f.Tool("deploy", prod, once)));
@@ -317,7 +332,7 @@ public sealed class JobGuardTests : IDisposable
     }
 
     [Fact]
-    public void AnOwnerWithAnMldsa44KeySignsTheCardTheYesAndTheStopWithTwoProofs()
+    public void AnOwnerWithAnMldsaKeySignsTheCardTheYesAndTheStopWithTwoProofs()
     {
         var store = new MemoryJobStore();
         var f = new Family(store.StoreId, store, signCard: (owner, agentDid) => owner.JobCard("Look up 2 customers", new JobCardOptions
@@ -332,7 +347,7 @@ public sealed class JobGuardTests : IDisposable
         JsonObject card = JobTesting.Obj(f.Card);
         JsonArray proofs = card["proof"]!.AsArray();
         Assert.Equal(new[] { "eddsa-jcs-2022", "mldsa44-jcs-2024" }, proofs.Select(p => JobTesting.Text(p!["cryptosuite"])));
-        string key = JobTesting.Text(card["credentialSubject"]!["intent"]!["policy"]!["job"]!["mldsa44PublicKey"]);
+        string key = JobTesting.Text(card["credentialSubject"]!["intent"]!["policy"]!["job"]!["mldsaPublicKey"]);
         Assert.Equal("ML-DSA-44", Multikey.AlgorithmOf(key));
 
         Assert.Equal("allowed", f.Code("crm_lookup", """{"customer_id":"C1"}"""));
@@ -354,11 +369,13 @@ public sealed class JobGuardTests : IDisposable
         Assert.Throws<VouchException>(() => f.Agent.Sign("crm_lookup", "acme-dev", Job.CallResource(f.CardId, second),
             new SignOptions { ParentCredential = stripped.ToJsonString() }));
         JsonObject forged = JobTesting.Obj(f.Sign("crm_lookup", second));
-        JsonNode proof = forged["proof"]!;
+        JsonArray own = forged["proof"]!.AsArray();
         forged.Remove("proof");
         forged["credentialSubject"]!["delegationChain"]![0]!["parentCredential"] = stripped;
-        Decision no = f.Tool("crm_lookup", second, Vouch.AttachProof(forged.ToJsonString(), f.Agent.SeedB64,
-            JobTesting.Text(proof["verificationMethod"]), JobTesting.Text(proof["created"])));
+        // Signed again with the agent's own two keys, so only the card is wrong.
+        Decision no = f.Tool("crm_lookup", second, Vouch.SignDual(forged.ToJsonString(), f.Agent.SeedB64,
+            f.Agent.MldsaSecretKeyB64!, f.Agent.MldsaPublicKeyB64!, JobTesting.Text(own[0]!["verificationMethod"]),
+            JobTesting.Text(own[1]!["verificationMethod"]), JobTesting.Text(own[0]!["created"])));
         Assert.False(no.Allowed);
         Assert.Equal(new[] { "1" }, Column(store, "lines", "n").Take(1));
 
@@ -454,7 +471,7 @@ public sealed class JobGuardTests : IDisposable
     public void APlainCredentialStillPassesWithAJobStore()
     {
         AgentIdentity agent = AgentIdentity.Create();
-        var guard = new Guard(new Rules(target: "crm", issuers: agent.Did).Allow("read", resource: "customers/**"),
+        var guard = new Guard(new Rules(target: "crm", issuers: agent.Did).TrustKey(agent).Allow("read", resource: "customers/**"),
             new GuardOptions { JobStore = new MemoryJobStore(), ReplayStore = new MemoryReplayStore(), Audit = Audit.Off, Log = _ => { } });
         Decision d = guard.Check(agent.Sign("read", "crm", "customers/7"), new Call("read", "customers/7"));
         Assert.True(d.Allowed, d.Reason);

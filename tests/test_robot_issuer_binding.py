@@ -211,7 +211,7 @@ class TestIssuerBinding:
         ks.pop("proof")
         ks["issuer"] = authority.did
         attach_proof(ks, mallory)
-        assert verify_robot_credential(ks, mkp.public_key_jwk) is False
+        assert verify_robot_credential(ks, mkp.public_key_jwk, require_post_quantum=False) is False
 
 
 # --------------------------------------------------------------------------- #

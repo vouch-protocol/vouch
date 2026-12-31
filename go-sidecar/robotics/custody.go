@@ -25,6 +25,8 @@ import (
 	"crypto/ed25519"
 	"time"
 
+	"github.com/cloudflare/circl/sign"
+
 	"github.com/vouch-protocol/vouch/go-sidecar/signer"
 )
 
@@ -40,13 +42,13 @@ const CustodyReleaseType = "CustodyReleaseCredential"
 
 // BuildRelease builds a signed custody release by the signer (the releasing
 // actor) of taskID to toActor, dated releasedAt (zero = now).
-func BuildRelease(releaserSigner *signer.Signer, taskID, toActor string, releasedAt time.Time) (map[string]any, error) {
+func BuildRelease(releaserSigner *signer.Signer, taskID, toActor string, releasedAt time.Time, how ...Signing) (map[string]any, error) {
 	if releasedAt.IsZero() {
 		releasedAt = time.Now().UTC()
 	}
 	return build(releaserSigner, "build_release", withParams(map[string]any{
 		"releaserDid": releaserSigner.DID(), "taskId": taskID, "toActor": toActor, "releasedAt": iso(releasedAt),
-	}))
+	}), signing(how))
 }
 
 // BuildHandoffOptions configures BuildHandoff. An empty Condition omits the
@@ -64,6 +66,10 @@ type BuildHandoffOptions struct {
 	Release       map[string]any
 	PrevHandoffID string
 	CredentialID  string
+	// PostQuantum says whether the credential carries the ML-DSA proof beside
+	// the Ed25519 one. nil, the default, means yes, so the signer needs its
+	// ML-DSA key. signer.Bool(false) signs with the Ed25519 key alone.
+	PostQuantum *bool
 }
 
 // BuildHandoff builds a signed custody handoff: the receiving actor ToActor
@@ -84,7 +90,7 @@ func BuildHandoff(receiverSigner *signer.Signer, opts BuildHandoffOptions) (map[
 	if _, err := windowArgs(p, opts.HandoffAt, opts.ValidSeconds, "handoffAt"); err != nil {
 		return nil, err
 	}
-	return build(receiverSigner, "build_handoff", withParams(p))
+	return build(receiverSigner, "build_handoff", withParams(p), opts.PostQuantum)
 }
 
 // VerifyHandoffOptions configures VerifyHandoff. TaskID, when not "", pins the
@@ -133,6 +139,15 @@ type VerifyHandoffChainOptions struct {
 	OriginActor    string
 	RequireRelease bool
 	Now            time.Time
+	// MLDSAKeys are the ML-DSA public keys you know, by DID. A credential
+	// from one of these DIDs must carry a good ML-DSA proof under that key,
+	// even with RequirePostQuantum false.
+	MLDSAKeys map[string]sign.PublicKey
+	// RequirePostQuantum: nil, the default, means true: a credential with the
+	// Ed25519 proof alone is refused, and so is a proof set whose issuer has
+	// no key in MLDSAKeys. signer.Bool(false) lets the Ed25519 proof decide
+	// when the issuer's ML-DSA key is not known.
+	RequirePostQuantum *bool
 }
 
 // VerifyHandoffChain verifies an ordered list of handoff credentials forms a
@@ -150,10 +165,10 @@ func VerifyHandoffChain(handoffs []map[string]any, publicKeys map[string]ed25519
 	if opts.TaskID == "" || opts.OriginActor == "" {
 		return false, ""
 	}
-	res, err := rcallObject("verify_handoff_chain", map[string]any{"now": nowArg(opts.Now), "params": map[string]any{
+	res, err := rcallObject("verify_handoff_chain", withRule(map[string]any{"now": nowArg(opts.Now), "params": map[string]any{
 		"handoffs": anyMaps(handoffs), "publicKeys": pubMap(publicKeys), "taskId": opts.TaskID,
 		"originActor": opts.OriginActor, "requireRelease": opts.RequireRelease,
-	}})
+	}}, optRule(opts.MLDSAKeys, opts.RequirePostQuantum)))
 	if err != nil || res["ok"] != true {
 		return false, ""
 	}

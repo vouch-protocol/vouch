@@ -375,7 +375,7 @@ KEY_FORMATS: Dict[str, Any] = {
         {"name": "P-384", "base": "z", "codec": 0x1201, "length": 49, "compressed": True},
         {"name": "secp256k1", "base": "z", "codec": 0xE7, "length": 33, "compressed": True},
         {"name": "RSA", "base": "z", "codec": 0x1205, "rsa": True},
-        {"name": "ML-DSA-44", "base": "z", "codec": 0x1210, "length": 1312},
+        {"name": "ML-DSA-44", "base": "u", "codec": 0x1210, "length": 1312},
         {"name": "SLH-DSA-SHA2-128s", "base": "u", "codec": 0x1220, "length": 32},
     ],
     # The private-key multicodecs, first and last: every code from
@@ -688,20 +688,25 @@ def _b58_decode(value: str) -> Optional[bytes]:
         return None
 
 
-def _mldsa44_claim(vm: Dict[str, Any]) -> Optional[Tuple[bool, str]]:
+def _mldsa_claim(vm: Dict[str, Any]) -> Optional[Tuple[bool, str]]:
     """None when `vm` does not present an ML-DSA-44 key at all, otherwise
     (usable, what is wrong with it). A JWK that carries its private key is
     never a usable public key."""
     from vouch.crypto.multikey import MLDSA44_PUB_PREFIX
 
     multibase = vm.get("publicKeyMultibase")
-    if vm.get("type") == "Multikey" and isinstance(multibase, str) and multibase.startswith("z"):
-        raw = _b58_decode(multibase[1:])
-        if raw is not None and raw[:2] == MLDSA44_PUB_PREFIX:
-            size = len(raw) - 2
-            return size == MLDSA44_PUBLIC_KEY_LENGTH, (
-                f"is malformed ({size} bytes, expected {MLDSA44_PUBLIC_KEY_LENGTH})"
-            )
+    if vm.get("type") == "Multikey" and isinstance(multibase, str):
+        if multibase.startswith("u"):
+            raw = _b64url_decode(multibase[1:])
+            if raw is not None and raw[:2] == MLDSA44_PUB_PREFIX:
+                size = len(raw) - 2
+                return size == MLDSA44_PUBLIC_KEY_LENGTH, (
+                    f"is malformed ({size} bytes, expected {MLDSA44_PUBLIC_KEY_LENGTH})"
+                )
+        elif multibase.startswith("z"):
+            raw = _b58_decode(multibase[1:])
+            if raw is not None and raw[:2] == MLDSA44_PUB_PREFIX:
+                return False, "is written in base58btc (z), write it in base64url (u)"
     jwk = vm.get("publicKeyJwk")
     if isinstance(jwk, dict) and jwk.get("kty") == "AKP" and jwk.get("alg") == "ML-DSA-44":
         if any(member in jwk for member in KEY_FORMATS["jwkPrivateMembers"]):
@@ -724,7 +729,7 @@ def post_quantum_signal(doc: Any, did: str) -> Tuple[bool, str]:
     assertion = _assertion_ids(doc, did)
     problems: List[str] = []
     for vm_id, vm in _methods(doc, did).items():
-        claim = _mldsa44_claim(vm)
+        claim = _mldsa_claim(vm)
         if claim is None:
             continue
         usable, problem = claim

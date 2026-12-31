@@ -68,16 +68,21 @@ public struct SignToolsOptions {
     public var validSeconds: Int?
     /// Called with each credential and tool name before the function runs.
     public var onSigned: ((String, String) -> Void)?
+    /// Sign each call with the post-quantum keys too. Default: true. False
+    /// signs with the Ed25519 key alone, as an identity with no ML-DSA key, or
+    /// one whose key is held elsewhere, must.
+    public var postQuantum: Bool
 
     public init(target: String? = nil, resource: String? = nil, amount: String? = nil,
                 parentCredential: String? = nil, validSeconds: Int? = nil,
-                onSigned: ((String, String) -> Void)? = nil) {
+                onSigned: ((String, String) -> Void)? = nil, postQuantum: Bool = true) {
         self.target = target
         self.resource = resource
         self.amount = amount
         self.parentCredential = parentCredential
         self.validSeconds = validSeconds
         self.onSigned = onSigned
+        self.postQuantum = postQuantum
     }
 }
 
@@ -135,7 +140,7 @@ extension AgentIdentity {
 
     // Sign the core's "sign" object. The grant VOUCH_GRANT names is read where
     // every credential is made, so only a grant the caller named goes in.
-    private func signCall(_ sign: Json, _ parentCredential: String?) throws -> String {
+    private func signCall(_ sign: Json, _ parentCredential: String?, postQuantum: Bool) throws -> String {
         let kept = (sign.members ?? []).filter {
             ["action", "target", "resource", "amount"].contains($0.name) && !$0.value.isNull
         }
@@ -143,11 +148,11 @@ extension AgentIdentity {
         else { throw VouchError.Core(message: "nothing was signed") }
         let seconds = count(sign["validSeconds"])
         return try made(what, validSeconds: seconds > 0 ? Int64(seconds) : nil, reputationScore: nil,
-                        parentCredential: parentCredential, postQuantum: false)
+                        parentCredential: parentCredential, postQuantum: postQuantum)
     }
 
     func callOnSession(_ session: McpSession, _ tool: String, arguments: String,
-                       target: String?, parentCredential: String?) throws -> String {
+                       target: String?, parentCredential: String?, postQuantum: Bool) throws -> String {
         let notSent = "\(tool) was not sent: "
         if tool.isEmpty { throw CallNotSent(message: "call() takes the tool's name as text, such as \"read_customer\"") }
         guard let sentArguments = readObject(arguments) else {
@@ -196,7 +201,7 @@ extension AgentIdentity {
             let start = round == 1 ? "\(tool) was not sent" : rounds["notSent"]?.string ?? "\(tool) was not sent"
             let credential: String
             do {
-                credential = try signCall(sign, grant.named ? parentCredential : nil)
+                credential = try signCall(sign, grant.named ? parentCredential : nil, postQuantum: postQuantum)
             } catch {
                 throw CallNotSent(message: "\(start): it cannot be signed\(grant.under) (\(said(error)))")
             }
@@ -276,7 +281,8 @@ extension AgentIdentity {
         }
         let credential: String
         do {
-            credential = try signCall(sign, grant.named ? options.parentCredential : nil)
+            credential = try signCall(sign, grant.named ? options.parentCredential : nil,
+                                      postQuantum: options.postQuantum)
         } catch {
             throw SigningRefused(message: cannot + "it cannot be signed\(grant.under) (\(said(error)))")
         }

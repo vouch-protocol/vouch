@@ -48,6 +48,7 @@ assert len(signed_records) == 1
 ok, passport = Verifier.verify(
     signed_records[0],
     public_key=agent.signer.get_public_key_jwk(),
+    mldsa_public_key=agent.signer.public_key_mldsa(),
 )
 assert ok is True
 assert passport.intent["action"] == "lookup_order"
@@ -138,8 +139,13 @@ card = owner.job_card(
 store_id = card["credentialSubject"]["intent"]["policy"]["job"]["countedAt"]["store"]
 store = FileJobStore(store_id)
 
+# The guard needs both of the owner's public keys: Ed25519 and ML-DSA.
+owner_keys = {
+    "ed25519": owner.signer.get_public_key_multikey(),
+    "mldsa": owner.signer.public_key_mldsa_multikey(),
+}
 rules = (
-    Rules(target="crm-tools", roots=[owner.did])
+    Rules(target="crm-tools", trust={"roots": [owner.did], "keys": {owner.did: owner_keys}})
     .allow("look_up_customer", resource="job:*/*")
     .allow("send_email", resource="job:*/*")
 )

@@ -31,8 +31,12 @@ fn public(k: &Value) -> Value {
     json!({"did": k["did"], "ed25519PublicKey": k["ed25519PublicKey"]})
 }
 
+/// These identities hold an Ed25519 key alone, so they sign with that proof
+/// alone.
 fn sign(k: &Value, s: Value) -> String {
-    let answer = call(&json!({"fn": "sign", "keys": k, "now": NOW, "sign": s})).unwrap();
+    let answer =
+        call(&json!({"fn": "sign", "keys": k, "now": NOW, "sign": s, "postQuantum": false}))
+            .unwrap();
     answer["credential"].to_string()
 }
 
@@ -53,10 +57,13 @@ fn document(k: &Value) -> Value {
     })
 }
 
+/// A verifyStep request. The credentials here carry the Ed25519 proof alone,
+/// so the request opts out of requiring the post-quantum proof unless `more`
+/// says otherwise.
 fn step(credential: &str, more: Value) -> Value {
     let mut request = json!({"fn": "verifyStep", "credential": credential, "now": NOW, "own": null,
                              "trusted": {}, "checkStatus": false, "can": ["documents", "logs", "statusLists"],
-                             "answers": {}});
+                             "answers": {}, "requirePostQuantum": false});
     for (name, value) in more.as_object().unwrap() {
         request[name] = value.clone();
     }
@@ -217,7 +224,7 @@ fn a_trusted_issuer_is_checked_with_the_key_it_was_given() {
         ["keys"]
         .clone();
     let with_ml =
-        json!({WEB: {"ed25519": agent["ed25519PublicKey"], "mldsa44": ml["mldsa44PublicKey"]}});
+        json!({WEB: {"ed25519": agent["ed25519PublicKey"], "mldsa": ml["mldsaPublicKey"]}});
     assert_eq!(
         run(
             step(&credential, json!({"trusted": with_ml})),
@@ -293,6 +300,11 @@ fn what_the_credential_says_decides_the_outcome() {
     assert_eq!(
         check(&credential, json!({"requirePostQuantum": true}))["valid"],
         false
+    );
+    // Left out, the post-quantum proof is required.
+    assert_eq!(
+        check(&credential, json!({"requirePostQuantum": null}))["reason"],
+        "a post-quantum proof is required"
     );
     let deep = format!("{}{}", "[".repeat(70), "]".repeat(70));
     assert_eq!(

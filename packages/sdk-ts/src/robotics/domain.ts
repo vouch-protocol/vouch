@@ -18,6 +18,7 @@ import type { Signer } from '../signer';
 import { coreMessage } from '../core';
 
 import { defined, isoSeconds, keyMap, nowArg, rbool, rcall, signedBuild, untilOf, wrapAs } from './core-bridge';
+import { type PostQuantumCheck, type PostQuantumSigning, pqRule } from './post-quantum-rule';
 import { RoboticsError } from './identity';
 import { type Keys, issuerSet } from './verify';
 
@@ -33,7 +34,7 @@ const isObj = (v: unknown): v is Obj => !!v && typeof v === 'object' && !Array.i
 /** Sign an OperatingDomainCredential: the operator certifies `robotDid` to operate inside `domain` (laid out by the core). */
 export async function buildOddCredential(
   operatorSigner: Signer,
-  opts: { robotDid: string; domain: Obj; validFrom?: Date; validSeconds?: number }
+  opts: { robotDid: string; domain: Obj; validFrom?: Date; validSeconds?: number } & PostQuantumSigning
 ): Promise<Obj> {
   const issued = opts.validFrom ?? new Date();
   return signedBuild(
@@ -48,7 +49,8 @@ export async function buildOddCredential(
         validUntil: untilOf(issued, opts.validSeconds),
       }),
     },
-    wrapAs(RoboticsError)
+    wrapAs(RoboticsError),
+    opts.postQuantum
   );
 }
 
@@ -60,7 +62,7 @@ export async function buildOddCredential(
 export function verifyOddCredential(
   credential: Obj,
   operatorKeys: Keys,
-  opts: { robotDid?: string; trustedOperators?: Set<string>; now?: Date | string } = {}
+  opts: { robotDid?: string; trustedOperators?: Set<string>; now?: Date | string } & PostQuantumCheck = {}
 ): { ok: boolean; domain?: Obj } {
   const trusted = setList(opts.trustedOperators);
   if (trusted === null) return { ok: false };
@@ -68,7 +70,7 @@ export function verifyOddCredential(
     robotDid: opts.robotDid,
     trustedOperators: trusted,
     now: opts.now,
-  });
+  }, opts);
   return r && r.ok && isObj(r.domain) ? { ok: true, domain: r.domain } : { ok: false };
 }
 
@@ -83,7 +85,15 @@ function setList(t: Set<string> | string[] | undefined | null): string[] | undef
  * Run a `{credential, publicKeys, ..., now}` verifier facade. A refused
  * request is undefined (a failed verification).
  */
-function mapCall<T>(name: string, credential: unknown, keys: Keys, extra: Obj, others: unknown[] = []): T | undefined {
+function mapCall<T>(
+  name: string,
+  credential: unknown,
+  keys: Keys,
+  extra: Obj,
+  check: PostQuantumCheck,
+  others: unknown[] = []
+): T | undefined {
+  const rule = pqRule(check);
   try {
     return rcall<T>(name, {
       params: defined({
@@ -92,6 +102,7 @@ function mapCall<T>(name: string, credential: unknown, keys: Keys, extra: Obj, o
         publicKeys: keyMap(keys, [credential, ...others]) ?? {},
         now: nowArg(extra.now as Date | string | undefined),
       }),
+      ...rule,
     });
   } catch {
     return undefined;
@@ -133,7 +144,7 @@ export function checkInDomain(domain: unknown, observed: unknown): OddResult {
 /** Sign an ODDConformanceAttestation: the robot's observations and the core's in-domain verdict. */
 export async function buildOddConformance(
   robotSigner: Signer,
-  opts: { domain: Obj; observed: Obj; intervalIndex: number; attestedAt?: Date; validSeconds?: number }
+  opts: { domain: Obj; observed: Obj; intervalIndex: number; attestedAt?: Date; validSeconds?: number } & PostQuantumSigning
 ): Promise<Obj> {
   const issued = opts.attestedAt ?? new Date();
   return signedBuild(
@@ -149,7 +160,8 @@ export async function buildOddConformance(
         validUntil: untilOf(issued, opts.validSeconds),
       }),
     },
-    wrapAs(RoboticsError)
+    wrapAs(RoboticsError),
+    opts.postQuantum
   );
 }
 
@@ -162,11 +174,11 @@ export async function buildOddConformance(
 export function verifyOddConformance(
   credential: Obj,
   robotKeys: Keys,
-  opts: { domain: Obj; now?: Date | string }
+  opts: { domain: Obj; now?: Date | string } & PostQuantumCheck
 ): { ok: boolean; subject?: Obj } {
   if (!isObj(opts?.domain)) return { ok: false };
   return subjectResult(
-    mapCall('verify_odd_conformance', credential, robotKeys, { domain: opts.domain, now: opts.now })
+    mapCall('verify_odd_conformance', credential, robotKeys, { domain: opts.domain, now: opts.now }, opts)
   );
 }
 
@@ -200,7 +212,7 @@ export async function buildHumanHandover(
     scope?: Obj;
     handoverAt?: Date;
     validSeconds?: number;
-  }
+  } & PostQuantumSigning
 ): Promise<Obj> {
   const issued = opts.handoverAt ?? new Date();
   return signedBuild(
@@ -218,7 +230,8 @@ export async function buildHumanHandover(
         validUntil: untilOf(issued, opts.validSeconds),
       }),
     },
-    wrapAs(RoboticsError)
+    wrapAs(RoboticsError),
+    opts.postQuantum
   );
 }
 
@@ -231,20 +244,20 @@ export async function buildHumanHandover(
 export function verifyHumanHandover(
   credential: Obj,
   robotKeys: Keys,
-  opts: { scope?: Obj | null; now?: Date | string } = {}
+  opts: { scope?: Obj | null; now?: Date | string } & PostQuantumCheck = {}
 ): { ok: boolean; subject?: Obj } {
   return subjectResult(
     mapCall('verify_human_handover', credential, robotKeys, {
       scope: opts.scope ?? undefined,
       now: opts.now,
-    })
+    }, opts)
   );
 }
 
 /** Sign a HandoverAcknowledgement by the recipient, bound to `handover` by its proof value (laid out by the core). */
 export async function buildHandoverAck(
   recipientSigner: Signer,
-  opts: { handover: Obj; acknowledgedAt?: Date }
+  opts: { handover: Obj; acknowledgedAt?: Date } & PostQuantumSigning
 ): Promise<Obj> {
   return signedBuild(
     'build_handover_ack',
@@ -256,7 +269,8 @@ export async function buildHandoverAck(
         validFrom: isoSeconds(opts.acknowledgedAt ?? new Date()),
       },
     },
-    wrapAs(RoboticsError)
+    wrapAs(RoboticsError),
+    opts.postQuantum
   );
 }
 
@@ -268,11 +282,11 @@ export async function buildHandoverAck(
 export function verifyHandoverAck(
   ack: Obj,
   recipientKeys: Keys,
-  opts: { handover: Obj; now?: Date | string }
+  opts: { handover: Obj; now?: Date | string } & PostQuantumCheck
 ): { ok: boolean; subject?: Obj } {
   if (!isObj(opts?.handover)) return { ok: false };
   return subjectResult(
-    mapCall('verify_handover_ack', ack, recipientKeys, { handover: opts.handover, now: opts.now })
+    mapCall('verify_handover_ack', ack, recipientKeys, { handover: opts.handover, now: opts.now }, opts)
   );
 }
 
@@ -286,7 +300,7 @@ const nonEmpty = (v: unknown): v is string => typeof v === 'string' && v.length 
 /** Sign a SwarmMembershipCredential: the coordinator admits `robotDid` to `swarmId` (laid out by the core). */
 export async function buildSwarmMembership(
   coordinatorSigner: Signer,
-  opts: { swarmId: string; robotDid: string; role?: string; validFrom?: Date; validSeconds?: number }
+  opts: { swarmId: string; robotDid: string; role?: string; validFrom?: Date; validSeconds?: number } & PostQuantumSigning
 ): Promise<Obj> {
   const issued = opts.validFrom ?? new Date();
   return signedBuild(
@@ -302,7 +316,8 @@ export async function buildSwarmMembership(
         validUntil: untilOf(issued, opts.validSeconds),
       }),
     },
-    wrapAs(RoboticsError)
+    wrapAs(RoboticsError),
+    opts.postQuantum
   );
 }
 
@@ -314,21 +329,21 @@ export async function buildSwarmMembership(
 export function verifySwarmMembership(
   credential: Obj,
   coordinatorKeys: Keys,
-  opts: { swarmId?: string; coordinatorDid?: string; now?: Date | string } = {}
+  opts: { swarmId?: string; coordinatorDid?: string; now?: Date | string } & PostQuantumCheck = {}
 ): { ok: boolean; subject?: Obj } {
   return subjectResult(
     mapCall('verify_swarm_membership', credential, coordinatorKeys, {
       swarmId: opts.swarmId,
       coordinatorDid: opts.coordinatorDid,
       now: opts.now,
-    })
+    }, opts)
   );
 }
 
 /** Sign a CollectiveActionAttestation for a swarm (laid out by the core). */
 export async function buildCollectiveAction(
   coordinatorSigner: Signer,
-  opts: { swarmId: string; action: string; participants: string[]; actionAt?: Date; validSeconds?: number }
+  opts: { swarmId: string; action: string; participants: string[]; actionAt?: Date; validSeconds?: number } & PostQuantumSigning
 ): Promise<Obj> {
   const issued = opts.actionAt ?? new Date();
   return signedBuild(
@@ -344,7 +359,8 @@ export async function buildCollectiveAction(
         validUntil: untilOf(issued, opts.validSeconds),
       }),
     },
-    wrapAs(RoboticsError)
+    wrapAs(RoboticsError),
+    opts.postQuantum
   );
 }
 
@@ -357,7 +373,7 @@ export async function buildCollectiveAction(
 export function verifyCollectiveAction(
   credential: Obj,
   coordinatorKeys: Keys,
-  opts: { memberships?: Obj[] | null; now?: Date | string; coordinatorDid?: string } = {}
+  opts: { memberships?: Obj[] | null; now?: Date | string; coordinatorDid?: string } & PostQuantumCheck = {}
 ): { ok: boolean; unverified: string[] } {
   const memberships = opts.memberships ?? undefined;
   const r = mapCall<{ ok: boolean; unverified: string[] }>(
@@ -365,6 +381,7 @@ export function verifyCollectiveAction(
     credential,
     coordinatorKeys,
     { memberships, coordinatorDid: opts.coordinatorDid, now: opts.now },
+    opts,
     memberships ?? []
   );
   return r ?? { ok: false, unverified: [] };
@@ -387,7 +404,7 @@ export async function buildControlHandoff(
     validSeconds?: number;
     prevHandoffId?: string;
     credentialId?: string;
-  }
+  } & PostQuantumSigning
 ): Promise<Obj> {
   const issued = opts.handoffAt ?? new Date();
   return signedBuild(
@@ -405,7 +422,8 @@ export async function buildControlHandoff(
         credentialId: opts.credentialId ?? `urn:uuid:${crypto.randomUUID()}`,
       }),
     },
-    wrapAs(RoboticsError)
+    wrapAs(RoboticsError),
+    opts.postQuantum
   );
 }
 
@@ -417,10 +435,10 @@ export async function buildControlHandoff(
 export function verifyControlHandoff(
   credential: Obj,
   receiverKeys: Keys,
-  opts: { robotDid?: string; now?: Date | string } = {}
+  opts: { robotDid?: string; now?: Date | string } & PostQuantumCheck = {}
 ): { ok: boolean; subject?: Obj } {
   return subjectResult(
-    mapCall('verify_control_handoff', credential, receiverKeys, { robotDid: opts.robotDid, now: opts.now })
+    mapCall('verify_control_handoff', credential, receiverKeys, { robotDid: opts.robotDid, now: opts.now }, opts)
   );
 }
 
@@ -433,10 +451,11 @@ export function verifyControlHandoff(
 export function verifyControlChain(
   handoffs: Obj[],
   keys: Keys,
-  opts: { robotDid: string; originController?: string; now?: Date | string }
+  opts: { robotDid: string; originController?: string; now?: Date | string } & PostQuantumCheck
 ): { ok: boolean; currentController?: string } {
   if (!opts?.robotDid || !Array.isArray(handoffs)) return { ok: false };
   if (!nonEmpty(opts.originController)) return { ok: false };
+  const rule = pqRule(opts);
   try {
     const r = rcall<{ ok: boolean; currentController: string | null }>('verify_control_chain', {
       params: defined({
@@ -446,6 +465,7 @@ export function verifyControlChain(
         originController: opts.originController,
         now: nowArg(opts.now),
       }),
+      ...rule,
     });
     return r.ok && typeof r.currentController === 'string'
       ? { ok: true, currentController: r.currentController }

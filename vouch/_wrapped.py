@@ -17,7 +17,18 @@ import functools
 import inspect
 import weakref
 from contextvars import ContextVar
-from typing import Any, AsyncIterator, Callable, Dict, Iterable, Iterator, List, Optional
+from typing import (
+    Any,
+    AsyncIterator,
+    Callable,
+    Dict,
+    Iterable,
+    Iterator,
+    List,
+    Mapping,
+    Optional,
+    Union,
+)
 
 #: Signs each call before the tool runs.
 SIGNED = "signed"
@@ -147,7 +158,46 @@ ALREADY_SIGNED_INSIDE = (
 )
 
 
-def to_sign(fn: Any, options: bool) -> Optional[Callable[..., Any]]:
+def _given(value: Any) -> bool:
+    return value not in (None, "", (), [])
+
+
+def _same(before: Any, now: Any) -> bool:
+    if before is now:
+        return True
+    try:
+        return type(before) is type(now) and bool(before == now)
+    except Exception:  # noqa: BLE001 - values that cannot be compared differ
+        return False
+
+
+def post_quantum_setting(value: Any, func: Callable[..., Any]) -> Optional[bool]:
+    """``post_quantum`` as a setting of a signing wrapper: None when it is
+    the default of ``func`` (nothing was chosen), else True or False.
+
+    Raises:
+      ValueError: it is not True or False.
+    """
+    if value is not True and value is not False:
+        raise ValueError("post_quantum is True or False")
+    default = inspect.signature(inspect.unwrap(func)).parameters["post_quantum"].default
+    return None if value is default else value
+
+
+def new_options(fn: Any, given: Mapping[str, Any]) -> bool:
+    """True when ``given`` (settings by the names of ``signed``'s parameters)
+    sets something the signing wrapper in ``fn`` does not sign with already.
+    A setting it already has, such as ``post_quantum=False`` on a function
+    signed with ``post_quantum=False``, is nothing new."""
+    inner = find_inside(fn, (SIGNED,), include_self=True)
+    before = settings_of(inner) if inner is not None else {}
+    return any(
+        _given(value) and not (name in before and _same(before[name], value))
+        for name, value in given.items()
+    )
+
+
+def to_sign(fn: Any, options: Union[bool, Mapping[str, Any]]) -> Optional[Callable[..., Any]]:
     """What to put a signing wrapper around for ``fn``, or None to keep ``fn``
     as it is.
 
@@ -155,13 +205,17 @@ def to_sign(fn: Any, options: bool) -> Optional[Callable[..., Any]]:
     it is when no ``options`` are given. With options (a grant, a signer, an
     intent field, a hook) our own signing wrapper is replaced, so each call is
     signed once and with them. The caller keeps every setting that was not
-    given again (:func:`settings_of`).
+    given again (:func:`settings_of`). ``options`` may be the settings given,
+    by name: then only those that differ from what ``fn`` signs with count
+    (:func:`new_options`).
 
     Raises:
       ValueError: options are given, and the signing wrapper is inside
         something else. Signing outside it as well would sign twice, and the
         tool would see the inner credential, made without these options.
     """
+    if isinstance(options, Mapping):
+        options = new_options(fn, options)
     own = own_mark(fn, SIGNED)
     if own is None:
         if not is_signed(fn):
@@ -261,7 +315,7 @@ def signed_outside(wrapper: Any) -> Optional[_HandOver]:
     return handed
 
 
-def function_is_signed(fn: Any, options: bool) -> bool:
+def function_is_signed(fn: Any, options: Union[bool, Mapping[str, Any]]) -> bool:
     """For an adapter that signs a framework's whole tool: True when the
     function ``fn`` inside the tool is signed already and there are no
     ``options``, so the tool stays as it is. With options the adapter signs
@@ -273,6 +327,8 @@ def function_is_signed(fn: Any, options: bool) -> bool:
     """
     if not is_signed(fn):
         return False
+    if isinstance(options, Mapping):
+        options = new_options(fn, options)
     if not options:
         return True
     own = own_mark(fn, SIGNED)

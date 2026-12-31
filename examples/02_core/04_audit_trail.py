@@ -11,6 +11,7 @@ import json
 
 import vouch
 from vouch.profiles.reputation.auditor import Auditor
+from vouch.keys import generate_identity, keyfile
 
 print("Audit Trail with Verifiable Credentials")
 print("=" * 50)
@@ -19,16 +20,20 @@ print("=" * 50)
 # Setup Auditor (Certificate Authority)
 # =============================================================================
 
-# The auditor is the authority that issues certificates. allow_key_export lets
-# us hand its key to the Auditor class. Both identities are did:key, in memory.
-auditor_identity = vouch.AgentIdentity(persist=False, allow_key_export=True)
+# The auditor is the authority that issues certificates. Its keys go to the
+# Auditor class as key file text, which holds both its keys, so certificates
+# carry both signatures. Both identities are did:key, in memory.
+auditor_keys = generate_identity()
+auditor_identity = vouch.AgentIdentity.from_keypair(auditor_keys)
 auditor = Auditor(
-    private_key_json=auditor_identity.private_key_jwk,
+    private_key_json=keyfile.dumps(keyfile.from_key_pair(auditor_keys)),
     issuer_did=auditor_identity.did,
 )
 
-# The agent whose actions we log.
+# The agent whose actions we log. A did:key names only its Ed25519 key, so the
+# auditor also keeps its ML-DSA key, to check the post-quantum proofs.
 agent = vouch.AgentIdentity(persist=False)
+agent_mldsa_key = agent.signer.public_key_mldsa_multikey()
 
 print(f"Auditor DID: {auditor.get_issuer_did()}")
 print(f"Agent DID:   {agent.did}")
@@ -55,7 +60,11 @@ print(f"   For agent: {agent.did}")
 # The certificate is an ordinary credential, so anyone who trusts the auditor
 # can verify it. Anyone can make a did:key, so a verifier names the ones it
 # trusts (here in trusted_root).
-ok, _ = vouch.verify(certificate, trusted_root=[auditor_identity.did])
+ok, _ = vouch.verify(
+    certificate,
+    trusted_root=[auditor_identity.did],
+    mldsa_public_key=auditor_identity.signer.public_key_mldsa_multikey(),
+)
 print(f"   Certificate verifies: {ok}")
 
 # =============================================================================
@@ -104,7 +113,10 @@ print(f"\n   Total logged events: {len(audit_log)}")
 export_data = []
 for i, entry in enumerate(audit_log):
     is_valid, passport = vouch.verify(
-        entry["credential"], trusted_root=[agent.did], replay_store=False
+        entry["credential"],
+        trusted_root=[agent.did],
+        mldsa_public_key=agent_mldsa_key,
+        replay_store=False,
     )
 
     if is_valid and passport:

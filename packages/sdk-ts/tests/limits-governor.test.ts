@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
 import { limitsCall } from '../src/limits/store';
+import { withRealDefaults } from './pq-defaults-helper';
 import {
   AuthorityEpochs,
   Guard,
@@ -30,13 +31,18 @@ import {
 
 const v = JSON.parse(readFileSync(new URL('../../../test-vectors/governor/vector.json', import.meta.url), 'utf8'));
 
-/** The signer of one of the vector's people, from their seed. */
+/** The signer of one of the vector's people, from their seed, with the ML-DSA key the vector holds. */
 function person(name: string): Signer {
-  const seed = Buffer.from(v.people[name].seed, 'hex');
+  const p = v.people[name];
+  const seed = Buffer.from(p.seed, 'hex');
   const der = Buffer.concat([Buffer.from('302e020100300506032b657004220420', 'hex'), seed]);
   const key = createPrivateKey({ key: der, format: 'der', type: 'pkcs8' });
   const jwk = key.export({ format: 'jwk' });
-  return new Signer({ privateKey: JSON.stringify(jwk), did: v.people[name].did });
+  const mldsaKey = {
+    publicKey: Buffer.from(p.mldsaPublicKey, 'base64'),
+    secretKey: Buffer.from(p.mldsaSecretKey, 'base64'),
+  };
+  return new Signer({ privateKey: JSON.stringify(jwk), did: p.did, mldsaKey });
 }
 
 async function party() {
@@ -122,6 +128,38 @@ describe('governor vectors', () => {
       now: new Date(c.now),
     });
     expect(call.credential.credentialSubject).toMatchObject(c.credentialSubject);
+    // Both proofs, and the justification added without dropping the ML-DSA one.
+    const suites = (call.credential.proof as any[]).map((p) => p.cryptosuite);
+    expect(suites).toEqual(['eddsa-jcs-2022', 'mldsa44-jcs-2024']);
+  });
+
+  it('a pinned tool guard takes a call with both proofs, under the real defaults', async () => {
+    await withRealDefaults(async () => {
+      const c = v.signing.call;
+      const now = new Date(c.now);
+      const call = await signGovernedCall(person('worker'), c.grant, c.tool, c.arguments, {
+        target: c.target,
+        anchors: c.anchors,
+        now,
+      });
+      const tools = { send_email: 'routine', transfer: 'routine' } as const;
+      const guardOf = (keys?: any) =>
+        new TaskGrantGuard(
+          new Guard(toolPolicy({ owner: v.people.owner.did, target: c.target, tools, keys }), {
+            log: false,
+            audit: false,
+            now: () => now,
+          }),
+          { governorDid: v.people.governor.did },
+        );
+      const ok = await guardOf(v.pins).check(call.credential, c.tool, c.arguments);
+      expect(ok, `${ok.reason} ${ok.detail}`).toMatchObject({ allowed: true });
+      // No pins: the did:key ML-DSA keys are unknown, so the default rule refuses.
+      expect((await guardOf().check(call.credential, c.tool, c.arguments)).allowed).toBe(false);
+      // The ML-DSA proof cut off: the pin asks for it.
+      const cut = { ...call.credential, proof: (call.credential.proof as any[])[0] };
+      expect((await guardOf(v.pins).check(cut, c.tool, c.arguments)).allowed).toBe(false);
+    });
   });
 
   it('the epoch of a worker', async () => {

@@ -36,10 +36,7 @@ type jobFamily struct {
 // extra map adds its members to the guard's policy.
 func newJobFamily(t *testing.T, prompt string, withStore bool, extra ...map[string]any) jobFamily {
 	t.Helper()
-	owner, err := signer.NewAgentIdentity("")
-	if err != nil {
-		t.Fatal(err)
-	}
+	owner := postQuantumOwner(t)
 	agent, err := signer.NewAgentIdentity("")
 	if err != nil {
 		t.Fatal(err)
@@ -79,6 +76,22 @@ func newJobFamily(t *testing.T, prompt string, withStore bool, extra ...map[stri
 		t.Fatal(err)
 	}
 	return jobFamily{owner: owner, agent: agent, store: store, card: card, cardID: strings.TrimPrefix(resource, "job:"), guard: guard}
+}
+
+// postQuantumOwner is a card owner who holds an ML-DSA-44 key as well, so
+// the card, the yes and the stop carry both proofs and the card names the
+// owner's ML-DSA key. The agents here sign Ed25519 alone.
+func postQuantumOwner(t *testing.T) *signer.AgentIdentity {
+	t.Helper()
+	made, err := signer.GenerateIdentity("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	owner, err := signer.LoadAgentIdentity(signer.Config{DID: made.DID, Ed25519Seed: made.Seed, MLDSAPrivateKey: signer.MLDSATestKey(t)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return owner
 }
 
 // signCall signs one call under the card, as the agent.
@@ -338,7 +351,7 @@ func TestJobCardSignsOnlyOnAYes(t *testing.T) {
 	if job["countedAt"].(map[string]any)["store"] != store.StoreID() {
 		t.Fatalf("countedAt: %v", job["countedAt"])
 	}
-	// A card with two proofs verifies plainly, with the ML-DSA-44 key it names.
+	// A card with two proofs verifies plainly, with the ML-DSA key it names.
 	if out, err := owner.Verify(card); err != nil || !out.Valid {
 		t.Fatalf("the card does not verify: %+v %v", out, err)
 	}
@@ -544,8 +557,8 @@ const bothSuites = "eddsa-jcs-2022,mldsa44-jcs-2024"
 
 func TestJobAPostQuantumOwnerSignsTheCardTheYesAndTheStopTwice(t *testing.T) {
 	f := newJobFamily(t, jobPrompt, true)
-	named := f.card["credentialSubject"].(map[string]any)["intent"].(map[string]any)["policy"].(map[string]any)["job"].(map[string]any)["mldsa44PublicKey"]
-	key, err := f.owner.Signer().PublicKeyMLDSA44Multikey()
+	named := f.card["credentialSubject"].(map[string]any)["intent"].(map[string]any)["policy"].(map[string]any)["job"].(map[string]any)["mldsaPublicKey"]
+	key, err := f.owner.Signer().PublicKeyMLDSAMultikey()
 	if err != nil || named != key {
 		t.Fatalf("the card names %v, not the owner's key: %v", named, err)
 	}
@@ -582,7 +595,7 @@ func TestJobAPostQuantumOwnerSignsTheCardTheYesAndTheStopTwice(t *testing.T) {
 	if got := f.run(t, "deploy", prod); got != "job_ask" {
 		t.Fatalf("deploy on a used yes: %s", got)
 	}
-	// Adversarial: the same card with its ML-DSA-44 proof removed.
+	// Adversarial: the same card with its ML-DSA proof removed.
 	// The agent refuses to sign under it, so it builds the chain by hand.
 	call := f.signCall(t, "run_tests", map[string]any{})
 	text, _ := json.Marshal(f.card)
@@ -605,7 +618,7 @@ func TestJobAPostQuantumOwnerSignsTheCardTheYesAndTheStopTwice(t *testing.T) {
 		return made
 	}
 	if got := f.check(byHand(stripped), "run_tests", map[string]any{}); got != "link_signature_invalid" {
-		t.Fatalf("a card without its ML-DSA-44 proof: %s", got)
+		t.Fatalf("a card without its ML-DSA proof: %s", got)
 	}
 	// The same hand-built call with the whole card runs, so only the proof matters.
 	if got := f.check(byHand(f.card), "run_tests", map[string]any{}); got != "allowed" {
@@ -646,7 +659,7 @@ func TestJobAnEd25519OwnerSignsOneProof(t *testing.T) {
 		t.Fatal(err)
 	}
 	job := card["credentialSubject"].(map[string]any)["intent"].(map[string]any)["policy"].(map[string]any)["job"].(map[string]any)
-	if _, named := job["mldsa44PublicKey"]; named || proofSuites(card) != "eddsa-jcs-2022" {
+	if _, named := job["mldsaPublicKey"]; named || proofSuites(card) != "eddsa-jcs-2022" {
 		t.Fatalf("the card: %s %v", proofSuites(card), job)
 	}
 	stop, err := owner.SignJobStop(card)
@@ -665,7 +678,7 @@ func TestJobRequirePostQuantumJobCardsAsksTheOwnersPinAndNotTheAgents(t *testing
 	if err != nil {
 		t.Fatal(err)
 	}
-	ml, err := f.owner.Signer().PublicKeyMLDSA44Multikey()
+	ml, err := f.owner.Signer().PublicKeyMLDSAMultikey()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -689,7 +702,7 @@ func TestJobRequirePostQuantumJobCardsAsksTheOwnersPinAndNotTheAgents(t *testing
 		}
 		return guard
 	}
-	f.guard = guardWith(map[string]any{"ed25519": ed, "mldsa44": ml})
+	f.guard = guardWith(map[string]any{"ed25519": ed, "mldsa": ml})
 	call := f.signCall(t, "crm_lookup", map[string]any{"customer_id": "C1"})
 	if got := proofSuites(call); got != "eddsa-jcs-2022" {
 		t.Fatalf("the agent's call carries %s", got)

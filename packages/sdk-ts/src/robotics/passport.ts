@@ -14,6 +14,7 @@ import { coreMessage } from '../core';
 import type { Signer } from '../signer';
 
 import { defined, isoSeconds, keyMap, nowArg, rcall, signedBuild, untilOf, wrapAs } from './core-bridge';
+import { type PostQuantumCheck, type PostQuantumSigning, pqRule } from './post-quantum-rule';
 import { type Keys, issuerSet } from './verify';
 
 export const ROBOT_PASSPORT_TYPE = 'RobotPassport';
@@ -24,7 +25,7 @@ export const STATUS_DECOMMISSIONED = 'decommissioned';
 
 export class PassportError extends Error {}
 
-export interface BuildPassportOptions {
+export interface BuildPassportOptions extends PostQuantumSigning {
   robotDid: string;
   make: string;
   model: string;
@@ -59,7 +60,8 @@ export async function buildPassport(
         validUntil: untilOf(issued, opts.validSeconds),
       }),
     },
-    wrapAs(PassportError)
+    wrapAs(PassportError),
+    opts.postQuantum
   );
 }
 
@@ -99,7 +101,7 @@ export interface PassportSummary {
 export function verifyPassport(
   passport: Record<string, any> | string,
   keys: Keys,
-  opts: { now?: Date | string; trustedIssuers?: Set<string> } = {}
+  opts: { now?: Date | string; trustedIssuers?: Set<string> } & PostQuantumCheck = {}
 ): { ok: boolean; summary?: PassportSummary } {
   let p: Record<string, any>;
   if (typeof passport === 'string') {
@@ -120,6 +122,7 @@ export function verifyPassport(
   let r: { ok: boolean; summary: Record<string, unknown> | null };
   try {
     r = rcall('verify_passport_summary', {
+      ...pqRule(opts),
       params: defined({ passport: p, publicKeys: keyMap(keys, [p]), trustedIssuers: trusted, now: nowArg(opts.now) }),
     });
   } catch {

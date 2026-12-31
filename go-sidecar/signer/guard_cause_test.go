@@ -34,11 +34,11 @@ func TestTheLogNamesWhichProofOfAGrantWasRefused(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			ml, err := root.PublicKeyMLDSA44Multikey()
+			ml, err := root.PublicKeyMLDSAMultikey()
 			if err != nil {
 				t.Fatal(err)
 			}
-			policy.Keys = map[string]GuardKey{root.DID(): {Ed25519: ed, MLDSA44: ml}}
+			policy.Keys = map[string]GuardKey{root.DID(): {Ed25519: ed, MLDSA: ml}}
 		}
 		var lines []string
 		g, err := NewGuard(policy, WithGuardReplayStore(NewMemoryReplayStore(10)),

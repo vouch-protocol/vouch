@@ -52,7 +52,9 @@ async def main():
 
     # -- Identities ------------------------------------------------------
     sender = generate_identity(domain="sender.example.com")
-    signer = Signer(private_key=sender.private_key_jwk, did=sender.did)
+    # from_keypair gives the signer both keys (Ed25519 and ML-DSA), so the
+    # credential carries both proofs.
+    signer = Signer.from_keypair(sender)
 
     udna_native_peer = UdnaTransport.generate_did(generate_identity().public_key_jwk)
     web_only_peer = "did:web:peer.example.com"
@@ -103,7 +105,7 @@ async def main():
     print("\n[3] Payload preservation across the transport boundary")
     wire = env1.to_wire()
     assert wire["payload"]["proof"] == credential["proof"], "proof must survive"
-    print("   ✅ Data Integrity proof, attestations, and provenance preserved verbatim")
+    print("   ✅ Data Integrity proofs, attestations, and provenance preserved verbatim")
     print(f"   🔎 content digest: {env1.content_digest()}")
 
     await manager.close()

@@ -59,7 +59,7 @@ const SCOPE: Record<string, unknown> = {
 describe('wear attestation (cross-language interop)', () => {
   it('verifies the Python-signed wear chain under the robot key', () => {
     const robotKey = publicKeyFromJwk(VECTOR.robot_public_key_jwk);
-    const res = verifyWearChain(VECTOR.wear_chain, anyDid(robotKey), { now: VECTOR.wear_now });
+    const res = verifyWearChain(VECTOR.wear_chain, anyDid(robotKey), { now: VECTOR.wear_now, requirePostQuantum: false });
     expect(res.ok).toBe(true);
     expect(res.latest?.wearLevel).toBe(0.3);
   });

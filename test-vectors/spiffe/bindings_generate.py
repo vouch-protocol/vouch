@@ -23,6 +23,67 @@ from extras_kit import guard as kit, write  # noqa: E402
 
 AGENT, HELPER = kit.Party(2), kit.Party(3)
 WEB = kit.Party(5, "did:web:agent.company.example")
+
+
+def _stored() -> Dict[str, Any]:
+    path = HERE / "bindings.json"
+    return json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+
+
+def _new_mldsa_public() -> str:
+    from vouch.crypto import data_integrity_hybrid, multikey
+
+    return multikey.encode_mldsa_public(data_integrity_hybrid.generate_mldsa_keypair(44)[0])
+
+
+def _agent_mldsa() -> Dict[str, str]:
+    """AGENT's ML-DSA-44 key pair: the one in bindings.json, else a new one.
+    An ML-DSA signature is new each time, so the bindings it signed are kept
+    too (:func:`both`)."""
+    kept = _stored().get("mldsa")
+    if kept:
+        return kept
+    from vouch.crypto import data_integrity_hybrid, multikey
+
+    public, secret = data_integrity_hybrid.generate_mldsa_keypair(44)
+    return {
+        "publicKey": multikey.encode_mldsa_public(public),
+        "secretKey": base64.b64encode(secret).decode("ascii"),
+    }
+
+
+AGENT_MLDSA = _agent_mldsa()
+#: Another ML-DSA-44 public key, that signed nothing here.
+OTHER_MLDSA: str = _stored().get("otherMldsa") or _new_mldsa_public()
+
+
+def both(body: Dict[str, Any], who: Any = AGENT) -> Dict[str, Any]:
+    """``body`` signed by ``who`` with both proofs, Ed25519 and ML-DSA-44: the
+    one bindings.json holds for this body, else a new one."""
+    from vouch.crypto import data_integrity, data_integrity_hybrid
+
+    body = {key: value for key, value in body.items() if key != "proof"}
+    for case in _stored().get("checks", []):
+        given = case.get("binding")
+        suites = (
+            [p.get("cryptosuite") for p in (given or {}).get("proof", []) if isinstance(p, dict)]
+            if isinstance(given, dict) and isinstance(given.get("proof"), list)
+            else []
+        )
+        if suites == ["eddsa-jcs-2022", "mldsa44-jcs-2024"]:
+            if {key: value for key, value in given.items() if key != "proof"} == body:
+                return given
+    method = data_integrity.signer_verification_method(who.did)
+    return data_integrity_hybrid.sign_proof_set(
+        body,
+        ed25519_private_key=who.key,
+        ed25519_verification_method=method,
+        mldsa_secret_key=base64.b64decode(AGENT_MLDSA["secretKey"]),
+        mldsa_verification_method=data_integrity_hybrid.hybrid_verification_method_pair(method)[1],
+        created=kit.CLOCK,
+    )
+
+
 HOME, AWAY = "spiffe://example.org/agent", "spiffe://example.org/other"
 DAY = 86400
 
@@ -57,6 +118,8 @@ def draft_of(case: Dict[str, Any]) -> Dict[str, Any]:
             now=parse_protocol_time(case["now"]),
             valid_seconds=case["validSeconds"],
             credential_id=case["credentialId"],
+            # The proofs are taken off: this is about what is signed.
+            post_quantum=False,
         )
     except SpiffeError as refused:
         return {"draft": None, "reason": refused.reason}
@@ -78,6 +141,8 @@ def check_of(case: Dict[str, Any]) -> Dict[str, Any]:
         clock_skew_seconds=case["clockSkewSeconds"],
         max_lifetime_seconds=case["maxLifetimeSeconds"],
         check_window=case["checkWindow"],
+        mldsa_public_key=case["mldsaPublicKey"],
+        require_post_quantum=case["requirePostQuantum"],
     )
     return {
         "valid": said.valid,
@@ -223,6 +288,8 @@ def checks() -> List[Dict[str, Any]]:
             "clockSkewSeconds": 30,
             "maxLifetimeSeconds": 30 * DAY,
             "checkWindow": True,
+            "mldsaPublicKey": None,
+            "requirePostQuantum": False,
             **more,
         }
         out.append({**case, "expect": check_of(case)})
@@ -361,6 +428,29 @@ def checks() -> List[Dict[str, Any]]:
         "about another agent, with no SPIFFE ID",
         lambda b: b["credentialSubject"].update(id="x", spiffeId="x"),
     )
+
+    # -- two proofs, Ed25519 and ML-DSA
+    ml, other_ml = AGENT_MLDSA["publicKey"], OTHER_MLDSA
+    two = both(binding())
+    alone = AGENT.sign(binding())
+    cut = {**two, "proof": [p for p in two["proof"] if p["cryptosuite"] == "eddsa-jcs-2022"]}
+    ml_only = {**two, "proof": [p for p in two["proof"] if p["cryptosuite"] != "eddsa-jcs-2022"]}
+    swapped = copy.deepcopy(two)
+    for p in swapped["proof"]:
+        if p["cryptosuite"] != "eddsa-jcs-2022":
+            p["proofValue"] = p["proofValue"][:-8] + "AAAAAAAA"
+    by_default = {"mldsaPublicKey": ml, "requirePostQuantum": True}
+    add("two proofs, with the agent's ML-DSA key", two, **by_default)
+    add("two proofs, and no ML-DSA key to check one", two, requirePostQuantum=True)
+    add("two proofs, opted out, and no ML-DSA key: its Ed25519 proof counts", two)
+    add("two proofs, opted out, and the ML-DSA key known", two, mldsaPublicKey=ml)
+    add("two proofs, checked with another ML-DSA key", two, mldsaPublicKey=other_ml)
+    add("two proofs, the ML-DSA one changed", swapped, **by_default)
+    add("the Ed25519 proof alone, when post-quantum is asked", alone, requirePostQuantum=True)
+    add("the Ed25519 proof alone, when the ML-DSA key is known", alone, mldsaPublicKey=ml)
+    add("a set with its ML-DSA proof cut", cut, **by_default)
+    add("a set of the ML-DSA proof alone", ml_only, **by_default)
+    add("two Ed25519 proofs", {**two, "proof": [alone["proof"], alone["proof"]]}, **by_default)
     return out
 
 
@@ -436,6 +526,8 @@ def build() -> Dict[str, Any]:
         "drafts": drafts(),
         "checks": made,
         "files": files(),
+        "mldsa": AGENT_MLDSA,
+        "otherMldsa": OTHER_MLDSA,
     }
 
 

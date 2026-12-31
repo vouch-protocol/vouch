@@ -59,7 +59,7 @@ public struct SidecarClient {
     /// whole grant chain when the intent names a delegatee.
     public func sign(_ intent: String, validSeconds: Int? = nil, parentCredential: String? = nil,
                      reputationScore: Int? = nil, credentialStatus: String? = nil,
-                     postQuantum: Bool = false) throws -> String {
+                     postQuantum: Bool = true) throws -> String {
         var body = [Json.Member("intent", try read(intent, "intent"))]
         if let validSeconds = validSeconds {
             body.append(Json.Member("validSeconds", .number(String(validSeconds))))

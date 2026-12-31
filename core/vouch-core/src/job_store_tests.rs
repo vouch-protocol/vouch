@@ -621,12 +621,16 @@ fn the_counter_vector_plays_the_same_on_the_file_store() {
                 "approve" => {
                     let request =
                         read()["requests"][event["n"].as_u64().unwrap() as usize - 1].clone();
-                    let approval = crate::job_approval::build_json(&json!({
+                    // The card names the owner's ML-DSA key, so a yes carries both proofs.
+                    let mut asked = json!({
                         "card": v["card"], "request": request, "now": event["now"],
                         "seconds": event["seconds"], "seed": event["seed"],
-                    }))
-                    .unwrap()["approval"]
-                        .clone();
+                    });
+                    if let Some(secret) = event.get("mldsaSecretKey") {
+                        asked["mldsaSecretKey"] = secret.clone();
+                    }
+                    let approval =
+                        crate::job_approval::build_json(&asked).unwrap()["approval"].clone();
                     approve_json(&json!({"fn": "job.storeApprove", "folder": folder_text,
                         "storeId": store_id, "n": event["n"], "approval": approval,
                         "card": v["card"], "now": event["now"]}))

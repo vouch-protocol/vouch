@@ -9,9 +9,9 @@ import * as crypto from 'crypto';
 import { describe, expect, test } from 'vitest';
 
 import { RECOVERY_SHARE_PREFIX } from '../src';
-import { generateMLDSA44KeyPair } from '../src/data-integrity-hybrid';
+import { generateMLDSAKeyPair } from '../src/data-integrity-hybrid';
 import { canonicalize } from '../src/jcs';
-import { encodeEd25519Public, encodeMLDSA44Public } from '../src/multikey';
+import { encodeEd25519Public, encodeMLDSAPublic } from '../src/multikey';
 import {
   combineShares,
   recoverIdentity,
@@ -32,11 +32,11 @@ const jwk = JSON.stringify(
     })
     .export({ format: 'jwk' })
 );
-const pq = generateMLDSA44KeyPair();
+const pq = generateMLDSAKeyPair();
 const pqKey: RecoveryKey = {
   id: '#key-2',
   alg: 'ML-DSA-44',
-  publicKey: encodeMLDSA44Public(pq.publicKey),
+  publicKey: encodeMLDSAPublic(pq.publicKey),
   privateKey: pq.secretKey,
 };
 
@@ -266,8 +266,8 @@ describe('reading the backup', () => {
       changed[at] ^= 0x01;
       expect([at, refusal(craft(backup({}, [row(changed)])))]).toEqual([at, mismatch]);
     }
-    const other = generateMLDSA44KeyPair();
-    expect(refusal(craft(backup({}, [row(pq.secretKey, encodeMLDSA44Public(other.publicKey))])))).toBe(mismatch);
+    const other = generateMLDSAKeyPair();
+    expect(refusal(craft(backup({}, [row(pq.secretKey, encodeMLDSAPublic(other.publicKey))])))).toBe(mismatch);
     expect(refusal(craft(backup({}, [row(pq.secretKey.subarray(0, 2559))])))).toBe(
       unreadable('saved ML-DSA-44 private key is the wrong size')
     );

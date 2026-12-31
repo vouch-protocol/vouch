@@ -17,7 +17,8 @@ fn file(name: &str) -> Value {
         "{}/../../test-vectors/heartbeat-vitals/{name}",
         env!("CARGO_MANIFEST_DIR")
     );
-    vouch_core::jcs::parse_deep(&fs::read_to_string(path).expect("read the vector")).expect("parse it")
+    vouch_core::jcs::parse_deep(&fs::read_to_string(path).expect("read the vector"))
+        .expect("parse it")
 }
 
 fn sha(value: &Value) -> Value {
@@ -40,7 +41,11 @@ fn rule(request: Value) -> Value {
 /// own.
 fn reason_kind(reason: &Value) -> Value {
     let text = reason.as_str().unwrap_or_default();
-    for prefix in ["schema_invalid:", "canary_chain_error:", "behavioral_digest_invalid:"] {
+    for prefix in [
+        "schema_invalid:",
+        "canary_chain_error:",
+        "behavioral_digest_invalid:",
+    ] {
         if text.starts_with(prefix) {
             return Value::from(prefix);
         }
@@ -63,7 +68,10 @@ fn session_view(state: &Value) -> Value {
                 out.insert("last_heartbeat_sha256".into(), sha(v));
             }
             "evidence" => {
-                let list = v.as_array().map(|l| l.iter().map(sha).collect()).unwrap_or_default();
+                let list = v
+                    .as_array()
+                    .map(|l| l.iter().map(sha).collect())
+                    .unwrap_or_default();
                 out.insert("evidence_sha256".into(), Value::Array(list));
             }
             _ => {
@@ -131,7 +139,8 @@ struct Played {
 
 impl Played {
     fn step(&mut self, now: &str, event: Value) -> Value {
-        let out = rule(json!({"fn": "vitalsStep", "vitals": self.vitals, "now": now, "event": event}));
+        let out =
+            rule(json!({"fn": "vitalsStep", "vitals": self.vitals, "now": now, "event": event}));
         self.vitals = out["vitals"].clone();
         out["answer"].clone()
     }
@@ -163,8 +172,13 @@ fn play(case: &Value) -> Result<(), String> {
                 got.insert("expect".into(), answer_view(&answer, quorum));
                 let body: Value = vouch_core::jcs::parse_deep(event["request"].as_str().unwrap())
                     .unwrap_or(Value::Null);
-                if let (Some(did), Some(sid)) = (body["subject_did"].as_str(), body["session_id"].as_str()) {
-                    let state = played.step(now, json!({"type": "session", "did": did, "sessionId": sid}));
+                if let (Some(did), Some(sid)) =
+                    (body["subject_did"].as_str(), body["session_id"].as_str())
+                {
+                    let state = played.step(
+                        now,
+                        json!({"type": "session", "did": did, "sessionId": sid}),
+                    );
                     got.insert("session".into(), session_view(&state["session"]));
                     let view = played.step(now, json!({"type": "lineage", "did": did}));
                     got.insert("lineage".into(), lineage_view(&view));
@@ -177,7 +191,10 @@ fn play(case: &Value) -> Result<(), String> {
                 got.insert("expect".into(), played.step(now, event.clone()));
                 let did = event["did"].as_str().unwrap();
                 if let Some(sid) = event["sessionId"].as_str() {
-                    let state = played.step(now, json!({"type": "session", "did": did, "sessionId": sid}));
+                    let state = played.step(
+                        now,
+                        json!({"type": "session", "did": did, "sessionId": sid}),
+                    );
                     got.insert("session".into(), session_view(&state["session"]));
                 }
                 let view = played.step(now, json!({"type": "lineage", "did": did}));

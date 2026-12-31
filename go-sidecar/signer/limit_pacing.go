@@ -6,8 +6,8 @@ import (
 	"time"
 )
 
-// Graduated pace control and weight-bound load authorization (new in the next
-// release), as vouch.profiles.pacing.pace and load_auth do them in Python. The
+// Graduated pace control and weight-bound load authorization (new in
+// sidecar 1.0.0), as vouch.profiles.pacing.pace and load_auth do them in Python. The
 // rules, and every reason, are the Rust core's. Records are JSON objects. An
 // error is a refusal.
 

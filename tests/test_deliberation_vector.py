@@ -15,6 +15,9 @@ from vouch.timefmt import parse_protocol_time
 FOLDER = Path(__file__).resolve().parent.parent / "test-vectors" / "deliberation"
 VECTOR = json.loads((FOLDER / "vector.json").read_text(encoding="utf-8"))
 
+# The cases that leave requirePostQuantum out are for its default, true.
+pytestmark = pytest.mark.post_quantum_default
+
 # camelCase member of the core's call -> keyword of check_execution.
 ARGS = {
     "intentPublicKey": "intent_public_key",
@@ -25,6 +28,8 @@ ARGS = {
     "seenAt": "seen_at",
     "escrowReceipt": "escrow_receipt",
     "escrowPublicKey": "escrow_public_key",
+    "escrowMldsaPublicKey": "escrow_mldsa_public_key",
+    "requirePostQuantum": "require_post_quantum",
     "logReceipt": "log_receipt",
     "logPublicKey": "log_public_key",
     "otherIntents": "other_intents",

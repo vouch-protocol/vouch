@@ -44,7 +44,7 @@ from vouch.job._rules import (
     issue,
     new_ids,
     now_text,
-    owner_mldsa44,
+    owner_mldsa,
     rule,
 )
 from vouch.policy import Rules
@@ -92,8 +92,8 @@ def _owner_keys_dict(owner: Any) -> Dict[str, str]:
     if key is None:
         raise ValueError("owner identity holds no Ed25519 key it can sign with")
     keys = {"seed": key.private_bytes_raw().hex()}
-    if owner_mldsa44(signer) is not None:
-        keys["mldsa44SecretKey"] = base64.b64encode(signer._mldsa44_secret).decode("ascii")
+    if owner_mldsa(signer) is not None:
+        keys["mldsaSecretKey"] = base64.b64encode(signer._mldsa_secret).decode("ascii")
     return keys
 
 
@@ -155,7 +155,7 @@ class AatVouchBridge:
         else:
             start_dt = _require_aware_utc(self._base_clock(), "clock()").replace(microsecond=0)
         owner_signer = self.owner.signer
-        mldsa44 = owner_mldsa44(owner_signer)
+        mldsa = owner_mldsa(owner_signer)
         issued = issue(
             dict(job_body),
             card_id=new_ids()["cardId"],
@@ -164,9 +164,9 @@ class AatVouchBridge:
             owner_did=owner_signer.get_did(),
             agent_did=self.lead.did,
             target=self.target,
-            mldsa44_public_key=mldsa44,
+            mldsa_public_key=mldsa,
         )
-        suites = None if mldsa44 is None else [MLDSA44_SUITE]
+        suites = None if mldsa is None else [MLDSA44_SUITE]
         made = NO_GRANT.grant(
             owner_signer,
             issued["intent"],
@@ -192,7 +192,14 @@ class AatVouchBridge:
                 }
             )
         )
-        rules = Rules(target=self.target, roots=[self.owner.did])
+        # The guard checks the owner's card with both of the owner's public keys.
+        owner_keys = {"ed25519": owner_signer.get_public_key_multikey()}
+        if mldsa is not None:
+            owner_keys["mldsa"] = owner_signer.public_key_mldsa_multikey()
+        rules = Rules(
+            target=self.target,
+            trust={"roots": [self.owner.did], "keys": {self.owner.did: owner_keys}},
+        )
         for action in self._card_actions:
             rules = rules.allow(action, resource=f"job:{self.card_id}/*")
         self.guard = Guard(
@@ -291,6 +298,10 @@ class AatVouchBridge:
             intent=child_intent,
             parent_credential=[self.card],
             valid_seconds=card_lifetime,
+            # A worker is made while the job runs, so nobody can pin its ML-DSA
+            # key: under the owner's card it signs with Ed25519 alone, as
+            # AgentIdentity.helper() and sign_call() do.
+            post_quantum=False,
             valid_from=self._card_valid_from_dt,
         )
         chain = grant_chain([self.card], child_grant)
@@ -509,6 +520,7 @@ class AatVouchBridge:
                         },
                         parent_credential=helper_chain,
                         valid_seconds=min(60, call_remaining),
+                        post_quantum=False,
                         valid_from=moment_dt,
                     )
                 except (TypeError, ValueError) as exc:
@@ -558,6 +570,7 @@ class AatVouchBridge:
                         args=plain_args,
                         now=moment_dt,
                         parent_credential=helper_chain,
+                        post_quantum=False,
                     )
 
                 return BridgeDecision(

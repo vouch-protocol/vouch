@@ -2,6 +2,18 @@
   "description": "Every security claim in CHANGELOG.md (Unreleased and every release from 4.0.0 on) and every normative refusal in the specification, with the tests that check it. tests/claims/check_claims.py keeps this list complete; languages names where the claim is checked; knownFailure names a recorded finding while a test is marked xfail.",
   "claims": [
     {
+      "id": "cl-quickstart-5min-call-outside-card-refused",
+      "source": "CHANGELOG.md",
+      "text": "**A 5-minute quickstart, in Python and TypeScript.** It takes you from install to a working result: make an identity, sign a credential with two signatures, check it, give a helper a job card from one prompt, and see a call outside the card refused.",
+      "tests": [
+        "tests/test_quickstart_5min.py::test_the_quickstart_runs_after_vouch_init",
+        "tests/test_quickstart_5min.py::test_the_python_steps_on_each_page_run_as_written"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
       "id": "cl-web-get-with-body-refused",
       "source": "CHANGELOG.md",
       "text": "**A GET or HEAD with a body is refused.** On a route that signs the body for POST, PUT, PATCH and DELETE (the default), both web guards refuse a request with another method, such as GET, HEAD or OPTIONS, when it carries a body: a `Content-Length` other than 0, a `Transfer-Encoding`, or any byte of a body, which HTTP/2 and HTTP/3 can send with neither header.",
@@ -406,6 +418,19 @@
       ]
     },
     {
+      "id": "cl-50-agent-identity-ed25519-alone-needs-opt-out",
+      "source": "CHANGELOG.md",
+      "text": "**Agent identity credentials are still signed with Ed25519 alone.** A verifier that checks one with the 5.0 defaults refuses it, so pass `require_post_quantum=False` there for now.",
+      "tests": [
+        "tests/test_pq_default.py::test_the_default_verifier_refuses_an_ed25519_only_credential",
+        "tests/test_pq_default.py::test_the_opt_out_accepts_ed25519_only_when_no_ml_dsa_key_is_known",
+        "tests/test_robot_pq.py::TestDualVerify::test_dual_verify_handles_classical"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
       "id": "cl-robot-10-an-autonomy-schedule-step-holds-only-its",
       "source": "CHANGELOG.md",
       "text": "**An autonomy schedule step holds only its staleness limit and its scope.** A limit placed on the step itself, outside its scope, is refused when you build it.",
@@ -689,6 +714,19 @@
       ]
     },
     {
+      "id": "cl-pq-two-signatures-by-default",
+      "source": "CHANGELOG.md",
+      "text": "**Signing with two signatures is now the default, and verifiers expect both.** If someone strips the post-quantum signature off, the credential is refused.",
+      "tests": [
+        "tests/test_pq_default.py::test_a_new_identity_signs_two_separate_proofs",
+        "tests/test_pq_default.py::test_a_stripped_ml_dsa_proof_is_refused",
+        "tests/test_pq_gaps_python.py::test_a_fleet_chain_with_a_stripped_proof_is_refused_even_on_the_opt_out"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
       "id": "changelog-live-pass-words",
       "source": "CHANGELOG.md",
       "text": "**Some refusal words changed.** A guard now says why a live pass failed: \"no live pass came with the call\", \"the live pass has expired\", \"the live pass is not valid yet\", \"the live pass is not for this identity\" or \"the live pass did not verify\".",
@@ -701,6 +739,18 @@
       "languages": [
         "python",
         "rust"
+      ]
+    },
+    {
+      "id": "cl-aat-bridge-two-signatures",
+      "source": "CHANGELOG.md",
+      "text": "**The AAT bridge works with two signatures.** With 5.0.0, its example in `integrations/aat` refused every call, because it named only one of the owner's two keys.",
+      "tests": [
+        "integrations/aat/tests/test_aat02_jws.py::test_readme_quickstart_code_executes_cleanly",
+        "integrations/aat/tests/test_aat02_jws.py::test_aat02_bridge_20_workers_share_one_pool_and_instant_stop"
+      ],
+      "languages": [
+        "python"
       ]
     },
     {
@@ -814,6 +864,19 @@
       ]
     },
     {
+      "id": "cl-pq-verifiers-refuse-ed25519-only",
+      "source": "CHANGELOG.md",
+      "text": "**Verifiers now refuse a credential or a grant with only an Ed25519 signature.** To accept one, pass `require_post_quantum=False`, or write `\"credential\": {\"requirePostQuantum\": false}` in your policy file.",
+      "tests": [
+        "tests/test_pq_default.py::test_the_default_verifier_refuses_an_ed25519_only_credential",
+        "tests/test_pq_default.py::test_the_opt_out_accepts_ed25519_only_when_no_ml_dsa_key_is_known",
+        "tests/test_pq_gaps_python.py::test_an_ed25519_only_fleet_chain_needs_the_opt_out"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
       "id": "cl-unrel-as-grant-takes-only-a-grant",
       "source": "CHANGELOG.md",
       "text": "**With a policy, `as_grant=True` in `vouch.verify` takes a delegation grant and nothing else.** A credential that is not a grant is refused there.",
@@ -903,7 +966,7 @@
       "source": "CHANGELOG.md",
       "text": "A SPIFFE binding sent with a call does not count for an issuer whose post-quantum key is pinned or under `requirePostQuantum`: only a binding the guard loaded does.",
       "tests": [
-        "tests/test_hardening_r3.py::test_a_presented_binding_does_not_count_for_a_post_quantum_issuer"
+        "tests/test_hardening_r3.py::test_a_binding_of_a_post_quantum_issuer_counts_with_both_proofs_alone"
       ],
       "languages": [
         "python"
@@ -916,7 +979,7 @@
       "tests": [
         "tests/test_hardening_r3.py::test_a_presented_binding_does_not_count_when_the_policy_requires_a_post_quantum_suite",
         "packages/sdk-ts/tests/spiffe-bridge.test.ts::a binding that comes with the call does not count when the policy requires a post-quantum suite",
-        "go-sidecar/signer::TestRequiredPostQuantumSuitesDropAPresentedBinding"
+        "go-sidecar/signer::TestRequiredPostQuantumSuitesAskPostQuantumOfTheBinding"
       ],
       "languages": [
         "go",
@@ -1481,6 +1544,17 @@
       ]
     },
     {
+      "id": "cl-50-robot-ed25519-alone-refused-by-default",
+      "source": "CHANGELOG.md",
+      "text": "A credential with the Ed25519 signature alone is refused too, unless you pass `require_post_quantum=False`.",
+      "tests": [
+        "tests/test_robotics_both_proofs.py::test_the_check_refuses_the_ed25519_proof_alone_by_default"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
       "id": "cl-23-a-credential-without-one-of-them-is-refused",
       "source": "CHANGELOG.md",
       "text": "A credential without one of them is refused.",
@@ -1999,6 +2073,18 @@
         "rust",
         "typescript",
         "go"
+      ]
+    },
+    {
+      "id": "cl-pq-a-z-key-is-refused",
+      "source": "CHANGELOG.md",
+      "text": "A key starting with `z` is refused.",
+      "tests": [
+        "tests/test_pq_default.py::test_a_z_ml_dsa_key_is_refused",
+        "tests/test_pq_gaps_python.py::test_a_root_of_trust_pin_must_be_an_ml_dsa_u_multikey"
+      ],
+      "languages": [
+        "python"
       ]
     },
     {
@@ -2549,6 +2635,17 @@
       ]
     },
     {
+      "id": "cl-escrow-receipt-ed25519-alone-is-refused",
+      "source": "CHANGELOG.md",
+      "text": "A receipt with the Ed25519 signature alone is now refused.",
+      "tests": [
+        "tests/test_deliberation_checks.py::test_the_escrow_receipt_needs_both_proofs"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
       "id": "cl-census-refuses-bad-records",
       "source": "CHANGELOG.md",
       "text": "A record that was changed, signed by another key, or given twice is refused.",
@@ -2797,6 +2894,17 @@
       "languages": [
         "python",
         "typescript"
+      ]
+    },
+    {
+      "id": "cl-50-maker-robot-identity-needs-keys-or-opt-out",
+      "source": "CHANGELOG.md",
+      "text": "A request with neither is refused unless it says `\"postQuantum\": false`.",
+      "tests": [
+        "core/vouch-core/src/robotics_json.rs::the_robot_identity_builder_signs_both_proofs_by_default"
+      ],
+      "languages": [
+        "rust"
       ]
     },
     {
@@ -3058,6 +3166,18 @@
       "languages": [
         "python",
         "typescript"
+      ]
+    },
+    {
+      "id": "cl-50-robot-signer-without-mldsa-key-refused",
+      "source": "CHANGELOG.md",
+      "text": "A signer with no ML-DSA key is refused unless it opts out.",
+      "tests": [
+        "tests/test_robotics_both_proofs.py::test_a_signer_without_an_mldsa_key_is_refused",
+        "tests/test_robotics_both_proofs.py::test_post_quantum_false_signs_the_ed25519_proof_alone"
+      ],
+      "languages": [
+        "python"
       ]
     },
     {
@@ -3838,6 +3958,18 @@
       ]
     },
     {
+      "id": "cl-50-gemini-ed25519-only-pin-refused",
+      "source": "CHANGELOG.md",
+      "text": "An operator pinned by the Ed25519 key alone is refused.",
+      "tests": [
+        "tests/test_gemini_robotics_both_proofs.py::test_an_operator_pinned_by_the_ed25519_key_alone_is_refused",
+        "tests/test_gemini_robotics_both_proofs.py::test_a_grant_with_its_mldsa_proof_cut_is_refused"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
       "id": "cl-typescript-renamed-option-is-refused",
       "source": "CHANGELOG.md",
       "text": "An option passed under its old name is refused with a TypeError that names the new one, so it is never dropped without a word.",
@@ -4085,6 +4217,18 @@
       ],
       "languages": [
         "typescript"
+      ]
+    },
+    {
+      "id": "cl-key-file-brings-its-ml-dsa-key",
+      "source": "CHANGELOG.md",
+      "text": "Before, they read the Ed25519 key alone and the default refused.",
+      "tests": [
+        "tests/test_autosign_key_file_post_quantum.py::test_a_key_file_signs_with_both_keys",
+        "tests/test_autosign_key_file_post_quantum.py::test_a_bare_key_holds_no_ml_dsa_key"
+      ],
+      "languages": [
+        "python"
       ]
     },
     {
@@ -4717,6 +4861,18 @@
       ]
     },
     {
+      "id": "cl-go-peer-keys-carry-the-mldsa-key",
+      "source": "CHANGELOG.md",
+      "text": "Go: `PeerCheck.Refusal` and `Bindings.Refusal`/`RefusalUntil` take a `signer.PeerKeys` (the Ed25519 key, the ML-DSA key and whether post-quantum is asked) in place of the Ed25519 key.",
+      "tests": [
+        "go-sidecar/spiffe::TestAPresentedBindingUnderAPostQuantumRule",
+        "go-sidecar/spiffe::TestAPresentedBindingAndAPostQuantumKeyInTheDocument"
+      ],
+      "languages": [
+        "go"
+      ]
+    },
+    {
       "id": "cl-40-go-signer-guard-signer-newguard-or-policy-policy",
       "source": "CHANGELOG.md",
       "text": "Go: `signer.Guard` (`signer.NewGuard`, or `policy.Policy.Guard()`) decides one call from a policy with the same steps and refusal words as the Python and TypeScript guards, and `signer.VerifySessionVoucher` and `signer.EvaluateTrust` check a SessionVoucher on the Rust core.",
@@ -5082,7 +5238,7 @@
       "tests": [
         "core/vouch-core/tests/interop_verify_decision.rs::artifacts_of_release_4_3_0",
         "tests/test_compat_430.py::test_case",
-        "packages/sdk-ts/tests/core-vectors.test.ts::three producers, sixteen cases each",
+        "packages/sdk-ts/tests/core-vectors.test.ts::three producers, sixteen cases each, and the 4.4 answer of each case 5.0 answers otherwise",
         "go-sidecar/internal/core::TestArtifactsOfRelease430"
       ],
       "languages": [
@@ -5325,6 +5481,24 @@
       ]
     },
     {
+      "id": "cl-a-stop-in-a-one-item-proof-list-counts",
+      "source": "CHANGELOG.md",
+      "text": "It counts when it comes as a list that holds that one proof, too, so a stop is never lost to its shape.",
+      "tests": [
+        "tests/test_gemini_robotics_both_proofs.py::test_a_stop_with_its_ed25519_proof_in_a_one_item_list_counts",
+        "tests/test_gemini_robotics_both_proofs.py::test_a_changed_stop_in_a_one_item_list_does_not_count",
+        "tests/test_gemini_robotics_both_proofs.py::test_a_grant_with_its_ed25519_proof_in_a_one_item_list_is_refused",
+        "tests/test_gemini_robotics_both_proofs.py::test_a_one_item_proof_list_counts_for_the_kill_switch_check_alone",
+        "core/vouch-core/tests/robot_tools_rules.rs::a_stop_counts_with_its_ed25519_proof_in_a_one_item_list",
+        "core/vouch-core/tests/robot_tools_rules.rs::a_grant_with_its_ed25519_proof_in_a_one_item_list_is_refused",
+        "core/vouch-core/src/robotics.rs::killswitch_build_verify_and_trust"
+      ],
+      "languages": [
+        "python",
+        "rust"
+      ]
+    },
+    {
       "id": "cl-153-it-hands-the-core-the-request-text-it-received-s",
       "source": "CHANGELOG.md",
       "text": "It hands the core the request text it received, so a member named twice is refused, and `RequestVerifier(post_quantum_keys=...)` makes a planner's or operator's ML-DSA-44 proof required and checked.",
@@ -5374,6 +5548,18 @@
         "dotnet",
         "jvm",
         "swift"
+      ]
+    },
+    {
+      "id": "cl-50-robot-known-mldsa-key-keeps-proof-required",
+      "source": "CHANGELOG.md",
+      "text": "It is refused even then if you named the issuer's ML-DSA key, because a signature was dropped.",
+      "tests": [
+        "tests/test_robotics_both_proofs.py::test_a_known_mldsa_key_refuses_the_ed25519_proof_alone_even_with_the_opt_out",
+        "tests/test_robotics_both_proofs.py::test_a_cut_mldsa_proof_is_refused"
+      ],
+      "languages": [
+        "python"
       ]
     },
     {
@@ -5666,6 +5852,18 @@
         "rust",
         "typescript",
         "go"
+      ]
+    },
+    {
+      "id": "cl-pq-ml-dsa-87-refused",
+      "source": "CHANGELOG.md",
+      "text": "ML-DSA-87 is refused for now, because the W3C draft does not define it yet.",
+      "tests": [
+        "tests/test_pq_default.py::test_ml_dsa_87_is_refused_while_it_is_off",
+        "tests/test_pq_default.py::test_vouch_init_refuses_ml_dsa_87_with_the_core_text"
+      ],
+      "languages": [
+        "python"
       ]
     },
     {
@@ -7919,6 +8117,18 @@
       ]
     },
     {
+      "id": "cl-ros2-status-list-both-signatures",
+      "source": "CHANGELOG.md",
+      "text": "The operator's ML-DSA key there also checks its status lists, which carry both signatures too, so a revoked grant is still refused.",
+      "tests": [
+        "tests/test_ros2_action_gate.py::TestTwoSignaturesByDefault::test_a_status_list_with_both_signatures_revokes_the_grant",
+        "tests/test_ros2_action_gate.py::TestTwoSignaturesByDefault::test_a_status_list_whose_ml_dsa_key_is_not_known_is_not_valid"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
       "id": "changelog-requests-asks-first-wording",
       "source": "CHANGELOG.md",
       "text": "The owner's list of waiting requests says \"(asks first)\" where it said \"(waiting)\", and puts refused calls of one limit on one line.",
@@ -8010,6 +8220,17 @@
         "python",
         "rust",
         "typescript"
+      ]
+    },
+    {
+      "id": "cl-pq-missing-mldsa-key-code",
+      "source": "CHANGELOG.md",
+      "text": "The refusal code `missing_mldsa44_key` is `missing_mldsa_key`.",
+      "tests": [
+        "tests/test_pq_gaps_python.py::test_a_chain_with_an_unknown_ml_dsa_key_is_refused_as_missing_mldsa_key"
+      ],
+      "languages": [
+        "python"
       ]
     },
     {
@@ -8573,7 +8794,7 @@
       "tests": [
         "tests/test_hardening_r3.py::test_a_presented_binding_does_not_count_when_the_policy_requires_a_post_quantum_suite",
         "packages/sdk-ts/tests/spiffe-bridge.test.ts::a binding that comes with the call does not count when the policy requires a post-quantum suite",
-        "go-sidecar/signer::TestRequiredPostQuantumSuitesDropAPresentedBinding"
+        "go-sidecar/signer::TestRequiredPostQuantumSuitesAskPostQuantumOfTheBinding"
       ],
       "languages": [
         "go",
@@ -9120,7 +9341,7 @@
       "source": "CHANGELOG.md",
       "text": "With the pin, a card that names another key is refused.",
       "tests": [
-        "core/vouch-core/src/job_pq_tests.rs::a_card_naming_an_attackers_mldsa44_key_is_refused_when_the_owner_is_pinned",
+        "core/vouch-core/src/job_pq_tests.rs::a_card_naming_an_attackers_mldsa_key_is_refused_when_the_owner_is_pinned",
         "core/vouch-core/src/job_pq_tests.rs::the_guard_checks_both_proofs_and_a_pin_stops_a_downgrade",
         "tests/test_job_post_quantum.py::test_a_pinned_mldsa44_key_must_be_the_one_the_card_was_signed_with",
         "tests/test_job_vectors.py::test_the_post_quantum_cases_of_the_edge_vector"
@@ -9156,6 +9377,17 @@
       "languages": [
         "python",
         "rust"
+      ]
+    },
+    {
+      "id": "cl-50-robot-two-proofs-without-key-refused",
+      "source": "CHANGELOG.md",
+      "text": "Without it, a robot credential with two signatures is refused.",
+      "tests": [
+        "tests/test_robotics_both_proofs.py::test_the_check_refuses_a_set_without_a_known_mldsa_key"
+      ],
+      "languages": [
+        "python"
       ]
     },
     {
@@ -10570,7 +10802,7 @@
     {
       "id": "spec-815-pq-job-cards-guard-switch",
       "source": "docs/specs/w3c-cg-report.md",
-      "text": "A guard's policy asks for this with `credential.requirePostQuantumJobCards`: it refuses a call under a card whose owner has no ML-DSA-44 key pinned in `trust.keys`, or whose card names another key, and it asks nothing more of the agent's own call.",
+      "text": "A guard's policy asks for this with `credential.requirePostQuantumJobCards`: it refuses a call under a card whose owner has no ML-DSA key pinned in `trust.keys`, or whose card names another key, and it asks nothing more of the agent's own call.",
       "tests": [
         "core/vouch-core/src/job_pq_tests.rs::require_post_quantum_job_cards_asks_the_owners_pin_and_not_the_agents",
         "tests/test_job_post_quantum.py::test_require_post_quantum_job_cards_asks_the_owners_pin_and_not_the_agents",
@@ -10620,6 +10852,18 @@
         "python",
         "rust",
         "typescript"
+      ]
+    },
+    {
+      "id": "spec-pq-a-key-has-one-level",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "A key has one level, read from its Multikey header, and a proof whose suite level differs from its key's level MUST be refused.",
+      "tests": [
+        "tests/test_pq_default.py::test_a_level_mismatch_is_refused",
+        "tests/test_pq_default.py::test_a_key_of_the_other_level_is_refused"
+      ],
+      "languages": [
+        "python"
       ]
     },
     {
@@ -10698,6 +10942,19 @@
       "tests": [
         "tests/test_report_codes_and_action_tree.py::test_an_inner_node_is_not_an_action",
         "tests/test_merkle.py::TestVerificationDefenses::test_second_preimage_attack_blocked_by_domain_separation"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
+      "id": "spec-pq-a-proof-with-no-key-is-refused",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "A post-quantum proof for which the verifier has no key MUST be refused.",
+      "tests": [
+        "tests/test_pq_gaps_python.py::test_a_chain_with_an_unknown_ml_dsa_key_is_refused_as_missing_mldsa_key",
+        "tests/test_pq_gaps_python.py::test_a_fleet_chain_without_a_pin_names_the_credential_that_needs_one",
+        "tests/test_pq_gaps_python.py::test_a_root_of_trust_chain_without_pins_needs_the_keys"
       ],
       "languages": [
         "python"
@@ -11258,6 +11515,17 @@
       ]
     },
     {
+      "id": "spec-pq-a-z-ml-dsa-key-is-refused",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "A verifier MUST refuse an ML-DSA key written in base58btc (`z`).",
+      "tests": [
+        "tests/test_pq_default.py::test_a_z_ml_dsa_key_is_refused"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
       "id": "spec-351-a-verifier-must-refuse-an-action-or-targ",
       "source": "docs/specs/w3c-cg-report.md",
       "text": "A verifier MUST refuse an `action` or `target` that is not a non-empty string or a non-empty array of non-empty strings (an empty array, an array holding an empty string, a number, a boolean or an object is refused), and a `delegatee` that is present and is not a DID.",
@@ -11369,13 +11637,13 @@
     {
       "id": "spec-1553-pq-pin-for-broken-ed25519",
       "source": "docs/specs/w3c-cg-report.md",
-      "text": "A verifier that needs protection against a broken Ed25519 MUST pin the owner's ML-DSA-44 key, and SHOULD refuse a card whose owner has no pinned key: a guard does so with `credential.requirePostQuantumJobCards`, which asks nothing of the agent's own calls.",
+      "text": "A verifier that needs protection against a broken Ed25519 MUST pin the owner's ML-DSA key, and SHOULD refuse a card whose owner has no pinned key: a guard does so with `credential.requirePostQuantumJobCards`, which asks nothing of the agent's own calls.",
       "tests": [
         "core/vouch-core/src/job_pq_tests.rs::require_post_quantum_job_cards_asks_the_owners_pin_and_not_the_agents",
         "tests/test_job_post_quantum.py::test_require_post_quantum_job_cards_asks_the_owners_pin_and_not_the_agents",
         "packages/sdk-ts/tests/job-guard.test.ts::with requirePostQuantumJobCards, wants the owner pinned and asks nothing more of the agent",
         "go-sidecar/signer::TestJobRequirePostQuantumJobCardsAsksTheOwnersPinAndNotTheAgents",
-        "core/vouch-core/src/job_pq_tests.rs::a_card_naming_an_attackers_mldsa44_key_is_refused_when_the_owner_is_pinned",
+        "core/vouch-core/src/job_pq_tests.rs::a_card_naming_an_attackers_mldsa_key_is_refused_when_the_owner_is_pinned",
         "core/vouch-core/src/job_pq_tests.rs::the_guard_checks_both_proofs_and_a_pin_stops_a_downgrade",
         "tests/test_job_post_quantum.py::test_a_pinned_mldsa44_key_must_be_the_one_the_card_was_signed_with"
       ],
@@ -11427,7 +11695,7 @@
     {
       "id": "spec-815-pq-require-refuses-unpinned",
       "source": "docs/specs/w3c-cg-report.md",
-      "text": "A verifier that sets `requirePostQuantum` MUST refuse a card, approval or stop whose owner has no pinned or published ML-DSA-44 key, even when both proofs check out under the key the card names.",
+      "text": "A verifier that sets `requirePostQuantum` MUST refuse a card, approval or stop whose owner has no pinned or published ML-DSA key, even when both proofs check out under the key the card names.",
       "tests": [
         "core/vouch-core/src/job_pq_tests.rs::require_post_quantum_with_no_pin_refuses_the_card_the_yes_and_the_stop",
         "core/vouch-core/src/job_pq_tests.rs::a_plain_verify_of_a_card_uses_the_key_it_names",
@@ -11810,9 +12078,11 @@
     {
       "id": "spec-974-there-is-no-negotiation-surface-a-verifier-confi",
       "source": "docs/specs/w3c-cg-report.md",
-      "text": "Attacker downgrades the cryptosuite to a weaker algorithm. | The cryptosuite is declared explicitly in `proof.cryptosuite`. There is no negotiation surface; a verifier configured to require ML-DSA-44 (per the dual-proof policy of Section 13.2 Mode B or C) MUST reject any credential whose `proof` array does not include a valid `mldsa44-jcs-2024` proof.",
+      "text": "Attacker downgrades the cryptosuite to a weaker algorithm. | The cryptosuite is declared explicitly in `proof.cryptosuite`. There is no negotiation surface; a verifier that requires the post-quantum proof (the default of the reference verifiers, Section 13.2) MUST reject any credential whose `proof` array does not include a valid ML-DSA proof. A verifier that knows the issuer's ML-DSA key MUST reject it even if it has opted out of the requirement.",
       "tests": [
-        "tests/claims/test_claims_verify.py::test_post_quantum_proof_set_rules"
+        "tests/claims/test_claims_verify.py::test_post_quantum_proof_set_rules",
+        "tests/test_pq_default.py::test_a_stripped_ml_dsa_proof_is_refused",
+        "tests/test_pq_default.py::test_a_known_ml_dsa_key_needs_its_proof_even_on_the_opt_out"
       ],
       "languages": [
         "python",
@@ -11824,7 +12094,7 @@
     {
       "id": "spec-963-a-verifier-must-resolve-the-did-fetch-the-multik",
       "source": "docs/specs/w3c-cg-report.md",
-      "text": "Attacker presents a credential claiming to be issued by another agent's DID. | The credential is signed by an Ed25519 / ML-DSA-44 key whose public counterpart is published in the issuer's DID Document (Sections 4, 6). A verifier MUST resolve the DID, fetch the Multikey of the verification method the proof names, and reject any credential whose signature does not validate against it, or whose method is not the issuer's and listed under the DID's `assertionMethod` (Section 8.3).",
+      "text": "Attacker presents a credential claiming to be issued by another agent's DID. | The credential is signed by an Ed25519 key and, under the dual-proof profile, an ML-DSA key whose public counterpart is published in the issuer's DID Document (Sections 4, 6). A verifier MUST resolve the DID, fetch the Multikey of the verification method the proof names, and reject any credential whose signature does not validate against it, or whose method is not the issuer's and listed under the DID's `assertionMethod` (Section 8.3).",
       "tests": [
         "tests/claims/test_claims_verify.py::test_did_document_rules",
         "tests/claims/test_claims_verify.py::test_a_credential_is_valid_only_when_its_proof_verifies"
@@ -12923,6 +13193,17 @@
       ]
     },
     {
+      "id": "cl-spec-job-card-is-the-first-grant-under-the-exception",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "The card MUST be the first grant of the chain.",
+      "tests": [
+        "tests/test_job_guard.py::test_a_self_made_card_under_an_ordinary_grant_is_refused"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
       "id": "spec-1236-the-comparison-is-equality-a-grant-behind-the-kn",
       "source": "docs/specs/w3c-cg-report.md",
       "text": "The comparison is equality: a grant behind the known epoch has ended, and a grant ahead of it is refused until the guard learns the newer state.",
@@ -12938,6 +13219,17 @@
         "python",
         "typescript",
         "go"
+      ]
+    },
+    {
+      "id": "spec-pq-ml-dsa-87-is-refused",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "The draft does not yet define an ML-DSA-87 suite, and the reference verifiers refuse `mldsa87-jcs-2024`.",
+      "tests": [
+        "tests/test_pq_default.py::test_ml_dsa_87_is_refused_while_it_is_off"
+      ],
+      "languages": [
+        "python"
       ]
     },
     {
@@ -13191,6 +13483,18 @@
       "text": "The reference validator refuses such an entry, for example one with padding, one in the standard base64 alphabet, one with other printable ASCII characters such as `!` inside, or one whose last character is not the canonical one.",
       "tests": [
         "tests/test_report_codes_and_action_tree.py::test_the_reference_vitals_refuses_the_same_bytes_in_another_spelling"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
+      "id": "spec-pq-reference-verifiers-require-the-post-quantum-proof",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "The reference verifiers require the post-quantum proof by default, so a credential carrying only a classical proof is refused unless the relying party opts out (`requirePostQuantum` false).",
+      "tests": [
+        "tests/test_pq_default.py::test_the_default_verifier_refuses_an_ed25519_only_credential",
+        "tests/test_pq_default.py::test_the_opt_out_accepts_ed25519_only_when_no_ml_dsa_key_is_known"
       ],
       "languages": [
         "python"
@@ -13529,6 +13833,20 @@
       ]
     },
     {
+      "id": "cl-spec-missing-pin-note-is-for-the-log-alone",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "When a call fails because the policy pins no ML-DSA key for a `did:key` it names (the caller or the card's owner), the log line SHOULD say which key to pin, and the caller MUST NOT be told more for it.",
+      "tests": [
+        "tests/test_job_helper_post_quantum.py::test_an_ed25519_call_outside_any_card_is_refused_with_a_note_on_the_pin",
+        "tests/test_job_helper_post_quantum.py::test_a_helper_call_under_a_card_whose_owner_is_not_pinned_with_its_key_is_refused",
+        "core/vouch-core/src/job_pq_tests.rs::only_a_call_under_a_pinned_owners_card_may_carry_ed25519_alone"
+      ],
+      "languages": [
+        "python",
+        "rust"
+      ]
+    },
+    {
       "id": "spec-job-655-0",
       "source": "docs/specs/w3c-cg-report.md",
       "text": "When a chain of grants is the problem, a credential was already used, or a job card refuses the call, it can also give a `code`: one fixed word, spelled the same in every implementation, so a program can match on it.",
@@ -13635,9 +13953,9 @@
     {
       "id": "spec-815-pq-pin-is-the-key",
       "source": "docs/specs/w3c-cg-report.md",
-      "text": "When the verifier's policy pins the owner's ML-DSA-44 key, the pin is the key: a card made with another key is refused, and so is a card with the ML-DSA-44 proof and the key name both removed, which leaves the Ed25519 proof alone.",
+      "text": "When the verifier's policy pins the owner's ML-DSA key, the pin is the key: a card made with another key is refused, and so is a card with the ML-DSA proof and the key name both removed, which leaves the Ed25519 proof alone.",
       "tests": [
-        "core/vouch-core/src/job_pq_tests.rs::a_card_naming_an_attackers_mldsa44_key_is_refused_when_the_owner_is_pinned",
+        "core/vouch-core/src/job_pq_tests.rs::a_card_naming_an_attackers_mldsa_key_is_refused_when_the_owner_is_pinned",
         "core/vouch-core/src/job_pq_tests.rs::the_guard_checks_both_proofs_and_a_pin_stops_a_downgrade",
         "tests/test_job_post_quantum.py::test_a_pinned_mldsa44_key_must_be_the_one_the_card_was_signed_with",
         "tests/test_job_vectors.py::test_the_post_quantum_cases_of_the_edge_vector"
@@ -14156,7 +14474,7 @@
     {
       "id": "spec-364-for-an-eddsa-jcs-2022-proof-by-a-did-key",
       "source": "docs/specs/w3c-cg-report.md",
-      "text": "`verificationMethod` | REQUIRED | DID URL of a verification method of the issuer (e.g., `did:web:agent.example.com#key-1`). The DID before `#` MUST equal `issuer`. A `did:key` issuer names its key the way the `did:key` method does, with the key value as the fragment: `did:key:<multibase>#<multibase>`. For an `eddsa-jcs-2022` proof by a `did:key` issuer, a verifier MUST accept exactly two names, that one and the earlier `did:key:<multibase>#key-1`, and MUST refuse any other fragment (another key's value, any other label) and a method with no fragment. Post-quantum proofs keep `#key-2` (ML-DSA-44) and `#key-3` (SLH-DSA) for every DID method, `did:key` included.",
+      "text": "`verificationMethod` | REQUIRED | DID URL of a verification method of the issuer (e.g., `did:web:agent.example.com#key-1`). The DID before `#` MUST equal `issuer`. A `did:key` issuer names its key the way the `did:key` method does, with the key value as the fragment: `did:key:<multibase>#<multibase>`. For an `eddsa-jcs-2022` proof by a `did:key` issuer, a verifier MUST accept exactly two names, that one and the earlier `did:key:<multibase>#key-1`, and MUST refuse any other fragment (another key's value, any other label) and a method with no fragment. Post-quantum proofs keep `#key-2` (ML-DSA) and `#key-3` (SLH-DSA) for every DID method, `did:key` included. A `did:key` encodes only its Ed25519 key, so its DID document has no `#key-2` or `#key-3` entry and those fragments cannot be resolved from the DID alone: a verifier checks a `did:key` issuer's post-quantum proofs with keys it was given out of band (pinned), and a verifier that only resolves DIDs cannot check them. A `did:web` or `did:webvh` issuer publishes those keys in its DID document.",
       "tests": [
         "tests/claims/test_claims_verify.py::test_a_did_key_signer_names_its_key_by_value_or_key_1_only",
         "tests/claims/test_claims_verify.py::test_every_proof_rule_refuses"

@@ -80,7 +80,9 @@ pub fn proof_method_names(proof: &Map<String, Value>, issuer: &str) -> bool {
         .and_then(Value::as_str)
         .and_then(Suite::of);
     match suite {
-        Some(Suite::Mldsa44 | Suite::Slhdsa128) => method_did(vm) == issuer,
+        Some(Suite::Mldsa44 | Suite::Mldsa65 | Suite::Mldsa87 | Suite::Slhdsa128) => {
+            method_did(vm) == issuer
+        }
         _ => ed25519_method_names(vm, issuer),
     }
 }

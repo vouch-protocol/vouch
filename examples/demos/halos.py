@@ -14,6 +14,8 @@ from vouch.profiles.robotics import (
 
 robot_keys = generate_identity()  # a throwaway robot identity
 robot = Signer.from_keypair(robot_keys)
+# Each credential carries two proofs, Ed25519 and ML-DSA. A check needs both keys.
+robot_mldsa = {robot_keys.did: robot.public_key_mldsa_multikey()}
 
 # 1. The robot records its safety-event stream. Each entry is encrypted and
 #    linked to the one before it.
@@ -43,7 +45,10 @@ seal = build_safety_evidence(
 def check(label, entries, expect, why=""):
     """A verifier holds the seal and the encrypted entries, but no black-box key."""
     ok, _ = verify_safety_evidence(
-        seal, {robot_keys.did: robot_keys.public_key_jwk}, entries=entries
+        seal,
+        {robot_keys.did: robot_keys.public_key_jwk},
+        entries=entries,
+        mldsa_keys=robot_mldsa,
     )
     assert ok == expect
     print(f"{label}: {'verified' if ok else 'refused (' + why + ')'}")

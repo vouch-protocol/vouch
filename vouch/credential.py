@@ -518,12 +518,10 @@ class Credential:
         signature is always checked. This call takes no ML-DSA-44 or SLH-DSA
         key. A credential that carries one of those signatures is checked
         with the key its issuer's DID document publishes. To give that key
-        yourself, use :func:`vouch.verify` (``mldsa44_public_key``,
-        ``slhdsa128_public_key``).
-
-        Raises:
-          vouch.verifier.MissingMLDSA44KeyError: ``public_key`` is given and
-            the credential carries a post-quantum signature.
+        yourself, use :func:`vouch.verify` (``mldsa_public_key``,
+        ``slhdsa128_public_key``). With ``public_key`` given, a credential
+        that carries an ML-DSA signature is refused (False), as
+        :func:`vouch.verify` refuses it: no ML-DSA key was given to check it.
         """
         return verify(
             self._cred,

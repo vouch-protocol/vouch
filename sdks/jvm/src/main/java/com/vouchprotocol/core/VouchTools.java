@@ -54,6 +54,7 @@ public final class VouchTools {
         private String parentCredential;
         private Integer validSeconds;
         private BiConsumer<String, String> onSigned;
+        private boolean postQuantum = true;
 
         /**
          * A template for the target. Left out, it is the grant's target, else the first of the arguments
@@ -87,6 +88,16 @@ public final class VouchTools {
 
         public SignToolsOptions validSeconds(int value) {
             validSeconds = value;
+            return this;
+        }
+
+        /**
+         * Sign each call with the post-quantum keys too. Default: true. False
+         * signs with the Ed25519 key alone, as an identity with no ML-DSA key,
+         * or one whose key is held elsewhere, must.
+         */
+        public SignToolsOptions postQuantum(boolean value) {
+            postQuantum = value;
             return this;
         }
 
@@ -141,7 +152,8 @@ public final class VouchTools {
         String under = parent == null ? "" : named ? " under the grant" : " under the grant VOUCH_GRANT names";
         String credential;
         try {
-            credential = VouchCalls.sign(agent, answer.get("sign"), named ? options.parentCredential : null);
+            credential = VouchCalls.sign(agent, answer.get("sign"), named ? options.parentCredential : null,
+                    options.postQuantum);
         } catch (AgentIdentity.AgentIdentityException e) {
             throw new SigningRefusedException(cannot + "it cannot be signed" + under + " (" + e.getMessage() + ")");
         }

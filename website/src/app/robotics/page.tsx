@@ -161,8 +161,8 @@ const CAPABILITIES = [
     },
     {
         num: 'xv.',
-        title: 'Post-quantum by default',
-        body: 'A robot fielded today runs for decades, longer than classical signatures are expected to stay safe. Robot credentials carry a post-quantum proof set, an eddsa-jcs-2022 proof and an mldsa44-jcs-2024 proof over the same document, and verification accepts a classical credential or a proof set so a fleet moves to post-quantum without breaking the credentials already in the field.',
+        title: 'Post-quantum ready',
+        body: 'A robot fielded today runs for decades, longer than classical signatures are expected to stay safe. One call gives a robot credential a post-quantum proof set, an eddsa-jcs-2022 proof and an mldsa44-jcs-2024 proof over the same document. Verification accepts a classical credential or a proof set, so a fleet moves to post-quantum without breaking the credentials already in the field.',
         module: 'vouch.profiles.robotics.pq',
     },
     {
@@ -345,7 +345,7 @@ export default function RoboticsPage() {
                                 for a person&apos;s signed approval. A refused call comes back to the
                                 model in plain words, so it can plan another step. This is the
                                 permission and record layer, alongside the robot&apos;s own safety
-                                controller. Python and TypeScript, new in the next release.
+                                controller. New in Python 5.0.0 and TypeScript SDK 6.0.0.
                             </p>
                             <span className="font-mono text-burgundy text-[0.72rem] tracking-wider">
                                 examples/robotics/gemini_er2_mujoco

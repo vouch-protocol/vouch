@@ -18,7 +18,7 @@ duck-types the Protocols with drivers for its own radio, IMU, GNSS, TPM, etc.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Dict, List, Optional, Protocol, Sequence, Set, runtime_checkable
+from typing import Any, Dict, List, Mapping, Optional, Protocol, Sequence, Set, runtime_checkable
 
 Vec3 = Sequence[float]
 
@@ -190,8 +190,14 @@ def capture_presence_attestation(
     range_sensor: RangeSensor,
     tolerance_m: float,
     claimed_velocity: Optional[Vec3] = None,
+    post_quantum: bool = True,
 ) -> Dict[str, Any]:
-    """Read a live range to `peer_did` and build a PAD-108 presence attestation."""
+    """Read a live range to `peer_did` and build a PAD-108 presence attestation.
+
+    ``post_quantum`` (True by default) signs the attestation with two proofs, the
+    Ed25519 one and an ML-DSA one, so the signer must hold an ML-DSA key.
+    ``post_quantum=False`` signs with the Ed25519 key alone.
+    """
     from vouch.profiles.robotics.presence import build_presence_attestation
 
     measured = range_sensor.measure_range_m(peer_did)
@@ -203,6 +209,7 @@ def capture_presence_attestation(
         measured_range_m=measured,
         tolerance_m=tolerance_m,
         claimed_velocity=claimed_velocity,
+        post_quantum=post_quantum,
     )
 
 
@@ -214,8 +221,16 @@ def verify_presence_live(
     expected_nonce: Optional[str] = None,
     seen_nonces: Optional[Set[str]] = None,
     max_tolerance_m: Optional[float] = None,
+    mldsa_keys: Optional[Mapping[str, Any]] = None,
+    require_post_quantum: bool = True,
 ):
-    """Verify a presence attestation using this verifier's own live position."""
+    """Verify a presence attestation using this verifier's own live position.
+
+    The attestation must carry two proofs, Ed25519 and ML-DSA, by default:
+    ``mldsa_keys`` (``{DID: ML-DSA public key}``) gives the issuer's ML-DSA key.
+    ``require_post_quantum=False`` accepts the Ed25519 proof alone, unless
+    the issuer's ML-DSA key is in ``mldsa_keys``.
+    """
     from vouch.profiles.robotics.presence import (
         DEFAULT_MAX_TOLERANCE_M,
         verify_presence_attestation,
@@ -228,6 +243,8 @@ def verify_presence_live(
         expected_nonce=expected_nonce,
         seen_nonces=seen_nonces,
         max_tolerance_m=DEFAULT_MAX_TOLERANCE_M if max_tolerance_m is None else max_tolerance_m,
+        mldsa_keys=mldsa_keys,
+        require_post_quantum=require_post_quantum,
     )
 
 
@@ -239,8 +256,14 @@ def capture_range_observation(
     range_sensor: RangeSensor,
     nonce: str,
     epoch_source: EpochSource,
+    post_quantum: bool = True,
 ) -> Dict[str, Any]:
-    """Read own position, a live range to the target, and the current epoch; build a PAD-113 observation."""
+    """Read own position, a live range to the target, and the current epoch; build a PAD-113 observation.
+
+    ``post_quantum`` (True by default) signs the observation with two proofs, the
+    Ed25519 one and an ML-DSA one, so the signer must hold an ML-DSA key.
+    ``post_quantum=False`` signs with the Ed25519 key alone.
+    """
     from vouch.profiles.robotics.localization import build_range_observation
 
     return build_range_observation(
@@ -250,6 +273,7 @@ def capture_range_observation(
         measured_range_m=range_sensor.measure_range_m(target_did),
         nonce=nonce,
         epoch=epoch_source.current_epoch(),
+        post_quantum=post_quantum,
     )
 
 
@@ -259,8 +283,14 @@ def capture_beam_presence(
     peer_did: str,
     nonce: str,
     pointing_source: PointingSource,
+    post_quantum: bool = True,
 ) -> Dict[str, Any]:
-    """Read the terminal's live pointing/beamwidth and build a PAD-121 beam-presence factor."""
+    """Read the terminal's live pointing/beamwidth and build a PAD-121 beam-presence factor.
+
+    ``post_quantum`` (True by default) signs the attestation with two proofs, the
+    Ed25519 one and an ML-DSA one, so the signer must hold an ML-DSA key.
+    ``post_quantum=False`` signs with the Ed25519 key alone.
+    """
     from vouch.profiles.robotics.localization import build_beam_presence
 
     return build_beam_presence(
@@ -269,6 +299,7 @@ def capture_beam_presence(
         nonce=nonce,
         pointing=pointing_source.pointing(),
         beamwidth_rad=pointing_source.beamwidth_rad(),
+        post_quantum=post_quantum,
     )
 
 
@@ -278,8 +309,14 @@ def capture_time_quality(
     clock: ClockSource,
     epoch_source: EpochSource,
     nonce: Optional[str] = None,
+    post_quantum: bool = True,
 ) -> Dict[str, Any]:
-    """Read the clock's live time quality and the current epoch; build a PAD-115 attestation."""
+    """Read the clock's live time quality and the current epoch; build a PAD-115 attestation.
+
+    ``post_quantum`` (True by default) signs the attestation with two proofs, the
+    Ed25519 one and an ML-DSA one, so the signer must hold an ML-DSA key.
+    ``post_quantum=False`` signs with the Ed25519 key alone.
+    """
     from vouch.profiles.robotics.edge_trust import build_time_quality_attestation
 
     tq = clock.time_quality()
@@ -290,6 +327,7 @@ def capture_time_quality(
         uncertainty_s=tq.uncertainty_s,
         epoch=epoch_source.current_epoch(),
         nonce=nonce,
+        post_quantum=post_quantum,
     )
 
 
@@ -300,8 +338,14 @@ def capture_integrity_risk(
     epoch_source: EpochSource,
     prev_hash: Optional[str] = None,
     nonce: Optional[str] = None,
+    post_quantum: bool = True,
 ) -> Dict[str, Any]:
-    """Read the integrity monitor and the current epoch; build a PAD-118 attestation."""
+    """Read the integrity monitor and the current epoch; build a PAD-118 attestation.
+
+    ``post_quantum`` (True by default) signs the attestation with two proofs, the
+    Ed25519 one and an ML-DSA one, so the signer must hold an ML-DSA key.
+    ``post_quantum=False`` signs with the Ed25519 key alone.
+    """
     from vouch.profiles.robotics.edge_trust import build_integrity_risk_attestation
 
     return build_integrity_risk_attestation(
@@ -311,17 +355,32 @@ def capture_integrity_risk(
         nonce=nonce,
         metrics=monitor.metrics(),
         prev_hash=prev_hash,
+        post_quantum=post_quantum,
     )
 
 
 def issue_freshness_token(
-    relay_signer: Any, *, subject_did: str, epoch_source: EpochSource, nonce: Optional[str] = None
+    relay_signer: Any,
+    *,
+    subject_did: str,
+    epoch_source: EpochSource,
+    nonce: Optional[str] = None,
+    post_quantum: bool = True,
 ) -> Dict[str, Any]:
-    """A relay reads its current epoch and issues a PAD-107 freshness token."""
+    """A relay reads its current epoch and issues a PAD-107 freshness token.
+
+    ``post_quantum`` (True by default) signs the token with two proofs, the
+    Ed25519 one and an ML-DSA one, so the signer must hold an ML-DSA key.
+    ``post_quantum=False`` signs with the Ed25519 key alone.
+    """
     from vouch.profiles.robotics.freshness import build_freshness_token
 
     return build_freshness_token(
-        relay_signer, subject_did=subject_did, epoch=epoch_source.current_epoch(), nonce=nonce
+        relay_signer,
+        subject_did=subject_did,
+        epoch=epoch_source.current_epoch(),
+        nonce=nonce,
+        post_quantum=post_quantum,
     )
 
 

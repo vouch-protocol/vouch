@@ -397,7 +397,7 @@ func sidecarCall(c vectorCase, client *signer.SidecarClient) (made bool, err err
 		if !ok {
 			return false, nil // A request with no intent cannot be made through this API.
 		}
-		options := signer.SidecarSignOptions{PostQuantum: c.Path == "/sign/hybrid"}
+		options := signer.SidecarSignOptions{PostQuantum: signer.Bool(c.Path == "/sign/hybrid")}
 		if v, ok := c.Body["validSeconds"].(float64); ok {
 			options.ValidSeconds = int(v)
 		}

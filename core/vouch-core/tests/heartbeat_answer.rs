@@ -399,7 +399,10 @@ fn beat_on(agent: &Value, reveal: Option<&str>) -> (Value, Value, String) {
         .decode(out["sign"]["signingInput"].as_str().unwrap())
         .unwrap();
     let signature = STANDARD.encode(key().sign(&input));
-    let done = step(&out["agent"], json!({"type": "signed", "signature": signature}));
+    let done = step(
+        &out["agent"],
+        json!({"type": "signed", "signature": signature}),
+    );
     (done["agent"].clone(), done["request"].clone(), secret)
 }
 
@@ -429,8 +432,11 @@ fn only_the_opening_names_the_session_key_and_a_new_session_drops_it() {
     let (_, bare, _) = beat_on(&fresh["agent"], None);
     assert!(bare.get("sessionKey").is_none());
     let reveal = new_secret();
-    let keyed = step(&fresh["agent"], json!({"type": "jobKey", "sessionKey": session_key(2),
-        "restartCommitment": commitment_of(&new_secret()), "predecessorReveal": reveal}));
+    let keyed = step(
+        &fresh["agent"],
+        json!({"type": "jobKey", "sessionKey": session_key(2),
+        "restartCommitment": commitment_of(&new_secret()), "predecessorReveal": reveal}),
+    );
     let (_, opening, _) = beat_on(&keyed["agent"], None);
     assert_eq!(opening["sessionKey"], session_key(2));
     assert_eq!(opening["predecessorReveal"], json!(reveal));

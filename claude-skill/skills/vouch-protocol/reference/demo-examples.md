@@ -22,6 +22,7 @@ from datetime import datetime, timedelta, timezone
 import vouch
 
 agent = vouch.generate_identity()  # a throwaway identity, kept in memory
+mldsa_key = agent.mldsa_keypair()[0]  # its post-quantum public key
 now = datetime.now(timezone.utc)
 intent = {"action": "pay", "target": "billing-api", "resource": "invoices/42"}
 
@@ -31,7 +32,12 @@ def check(label, credential, minutes_later=0, policy=None, expect=True):
     a fresh look, so we turn off the memory that refuses a second use."""
     at = now + timedelta(minutes=minutes_later)
     result = vouch.verify(
-        credential, agent.public_key_jwk, now=at, policy=policy, replay_store=False
+        credential,
+        agent.public_key_jwk,
+        mldsa_public_key=mldsa_key,  # for the second, post-quantum proof
+        now=at,
+        policy=policy,
+        replay_store=False,
     )
     assert result.valid == expect, result.reason
     print(f"{label}: {'accepted' if result.valid else 'refused (' + result.reason + ')'}")
@@ -73,13 +79,18 @@ VOUCH_DIR=sub-agent vouch init --yes > /dev/null
 ALICE=$(VOUCH_DIR=alice vouch whoami)
 ASSISTANT=$(VOUCH_DIR=assistant vouch whoami)
 SUB=$(VOUCH_DIR=sub-agent vouch whoami)
+# Each signs with two proofs, Ed25519 and post-quantum ML-DSA. A did:key names
+# the Ed25519 key alone, so the verifier pins each ML-DSA key.
+PINS="--mldsa-key $ALICE=$(VOUCH_DIR=alice vouch whoami --mldsa-key)"
+PINS="$PINS --mldsa-key $ASSISTANT=$(VOUCH_DIR=assistant vouch whoami --mldsa-key)"
+PINS="$PINS --mldsa-key $SUB=$(VOUCH_DIR=sub-agent vouch whoami --mldsa-key)"
 
 # 1. Alice grants her AI assistant "read" on reports, for one hour.
 VOUCH_DIR=alice vouch delegate --to "$ASSISTANT" --action read --resource reports --valid-for 1h --out grant.json > /dev/null
 
 # 2. The AI assistant reads reports/q3 under that grant. The verifier trusts only Alice.
 VOUCH_DIR=assistant vouch sign '{"action": "read", "target": "reports-api", "resource": "reports/q3"}' --json --parent grant.json > read.json
-vouch verify read.json --trust "$ALICE" > /dev/null
+vouch verify read.json --trust "$ALICE" $PINS > /dev/null
 echo "AI assistant reads reports/q3: accepted"
 
 # 3. Asking for more than the grant gives is refused before anything is signed.
@@ -91,16 +102,16 @@ echo "AI assistant reads payroll/q3: refused (the resource is outside the grant)
 # 4. The AI assistant passes a smaller piece on: read reports/q3 only, for 30 minutes.
 VOUCH_DIR=assistant vouch delegate --to "$SUB" --action read --resource reports/q3 --valid-for 30m --parent grant.json --out chain.json > /dev/null
 VOUCH_DIR=sub-agent vouch sign '{"action": "read", "target": "reports-api", "resource": "reports/q3"}' --json --parent chain.json > sub-read.json
-vouch verify sub-read.json --trust "$ALICE" > /dev/null
+vouch verify sub-read.json --trust "$ALICE" $PINS > /dev/null
 echo "sub-agent reads reports/q3 through the chain: accepted"
 
 # 5. A verifier that does not trust Alice refuses the same chain.
-if vouch verify sub-read.json > /dev/null; then echo "should have failed"; exit 1; fi
+if vouch verify sub-read.json $PINS > /dev/null; then echo "should have failed"; exit 1; fi
 echo "same chain, verifier that does not trust Alice: refused (untrusted starting point)"
 
 # 6. Someone edits the grant inside the credential to widen it. The signature breaks.
 sed 's/"resource": *"reports"/"resource": "everything"/' read.json > edited.json
-if vouch verify edited.json --trust "$ALICE" > /dev/null; then echo "should have failed"; exit 1; fi
+if vouch verify edited.json --trust "$ALICE" $PINS > /dev/null; then echo "should have failed"; exit 1; fi
 echo "grant edited to cover everything: refused (signature does not match)"
 ```
 
@@ -125,9 +136,16 @@ HELPER=$(VOUCH_DIR=$PWD/helper vouch whoami)
 VOUCH_DIR=$PWD/company vouch delegate --to "$AGENT" --action read --resource reports --out grant.json > /dev/null 2>&1
 VOUCH_DIR=$PWD/agent vouch delegate --to "$HELPER" --action read --resource reports/q3 --parent grant.json --out part.json > /dev/null 2>&1
 
-# 2. The server takes calls from anyone the company gave a grant to.
+# 2. The server takes calls from anyone the company gave a grant to. Each
+# party signs with two proofs, Ed25519 and post-quantum ML-DSA. A did:key
+# names the Ed25519 key alone, so the server pins each ML-DSA key.
 mkdir server
 (cd server && vouch policy init --root "$COMPANY" > /dev/null)
+for who in company agent helper; do
+  DID=$(VOUCH_DIR=$PWD/$who vouch whoami)
+  KEY=$(VOUCH_DIR=$PWD/$who vouch whoami --mldsa-key)
+  (cd server && vouch trust --mldsa-key "$DID=$KEY" > /dev/null)
+done
 
 # Both sign a call by themselves, under the grant in the file VOUCH_GRANT names.
 READ='{"action": "read", "target": "reports-api", "resource": "reports/q3"}'
@@ -176,6 +194,11 @@ VOUCH_DIR=agent vouch init --yes > /dev/null
 ROOT=$(VOUCH_DIR=root vouch whoami)
 ISSUER=$(VOUCH_DIR=issuer vouch whoami)
 AGENT=$(VOUCH_DIR=agent vouch whoami)
+# Each signs with two proofs, Ed25519 and post-quantum ML-DSA. A did:key names
+# the Ed25519 key alone, so the verifier pins each ML-DSA key too.
+PINS="--mldsa-key $ROOT=$(VOUCH_DIR=root vouch whoami --mldsa-key)"
+PINS="$PINS --mldsa-key $ISSUER=$(VOUCH_DIR=issuer vouch whoami --mldsa-key)"
+PINS="$PINS --mldsa-key $AGENT=$(VOUCH_DIR=agent vouch whoami --mldsa-key)"
 
 # 1. The root recognizes the issuer for one action: vouching for agent identities.
 VOUCH_DIR=root vouch root recognize --issuer "$ISSUER" --out recognition.json > /dev/null
@@ -189,19 +212,21 @@ VOUCH_DIR=agent vouch sign '{"action": "read", "target": "payments-api", "resour
 
 # 4. A verifier that pins only the root DID checks the chain and the action.
 vouch root verify-chain --identity identity.json --recognition recognition.json --root "$ROOT" \
-  --root-cred root-of-trust.json --action action.json > /dev/null
+  --root-cred root-of-trust.json --action action.json $PINS > /dev/null
 echo "genuine agent, chain back to the pinned root: accepted"
 
 # 5. An impostor sets up its own root and recognizes the same issuer.
 VOUCH_DIR=impostor vouch root init --yes --out impostor-root.json > /dev/null
 VOUCH_DIR=impostor vouch root recognize --issuer "$ISSUER" --out forged.json > /dev/null
-if vouch root verify-chain --identity identity.json --recognition forged.json --root "$ROOT" > /dev/null 2>&1; then echo "should have failed"; exit 1; fi
+IMPOSTOR="--mldsa-key $(VOUCH_DIR=impostor vouch whoami)=$(VOUCH_DIR=impostor vouch whoami --mldsa-key)"
+if vouch root verify-chain --identity identity.json --recognition forged.json --root "$ROOT" $PINS $IMPOSTOR > /dev/null 2>&1; then echo "should have failed"; exit 1; fi
 echo "recognition from a root the verifier never trusted: refused (recognized_issuer_not_from_root)"
 
 # 6. A different issuer, never recognized by the root, vouches for the agent.
 VOUCH_DIR=stranger vouch init --yes > /dev/null
 VOUCH_DIR=stranger vouch root issue-identity --subject "$AGENT" --attr owner=did:web:acme.example --out stranger-identity.json > /dev/null
-if vouch root verify-chain --identity stranger-identity.json --recognition recognition.json --root "$ROOT" > /dev/null 2>&1; then echo "should have failed"; exit 1; fi
+STRANGER="--mldsa-key $(VOUCH_DIR=stranger vouch whoami)=$(VOUCH_DIR=stranger vouch whoami --mldsa-key)"
+if vouch root verify-chain --identity stranger-identity.json --recognition recognition.json --root "$ROOT" $PINS $STRANGER > /dev/null 2>&1; then echo "should have failed"; exit 1; fi
 echo "identity from an issuer the root never recognized: refused (identity_not_from_recognized_issuer)"
 ```
 
@@ -233,6 +258,9 @@ grant = enroll_device(
     resource="https://api.bank/invoices",
 )
 registry.enroll(phone.did, grant)
+# Each credential carries two proofs, Ed25519 and post-quantum ML-DSA. A did:key
+# names the Ed25519 key alone, so the verifier pins each ML-DSA key.
+mldsa_keys = {who.did: who.mldsa_keypair()[0] for who in (root, phone, other_device)}
 
 
 def check(label, device, resource, expect):
@@ -244,7 +272,10 @@ def check(label, device, resource, expect):
         assert not expect, e
         return print(f"{label}: refused (the device's signer will not sign outside its grant)")
     result = verify_delegated_chain(
-        [grant, action], trusted_root={root.did: root.public_key_jwk}, revoked=registry.is_revoked
+        [grant, action],
+        trusted_root={root.did: root.public_key_jwk},
+        revoked=registry.is_revoked,
+        mldsa_key_resolver=mldsa_keys.get,
     )
     assert result.ok == expect, result.reason
     print(f"{label}: {'accepted' if result.ok else 'refused (' + str(result.reason) + ')'}")
@@ -272,6 +303,7 @@ assert recover_identity([shares[0], shares[2], shares[4]]).did == root.did
 print("recover from 3 of 5 shares: same identity")
 
 # 3. Three custodians share one key. Any two sign a normal credential together.
+# A shared key is Ed25519 alone, so this credential carries that one proof.
 group = generate_key(min_signers=2, max_signers=3)
 key = group.group_public_key
 signer = Signer.from_backend(
@@ -279,8 +311,10 @@ signer = Signer.from_backend(
     public_key=key.public_key_jwk,
     sign=ThresholdSigner(group.shares[:2], key).sign,
 )
-credential = signer.sign(action="approve", target="treasury", resource="payments/7")
-assert vouch.verify(credential, key.public_key_jwk).valid
+credential = signer.sign(
+    action="approve", target="treasury", resource="payments/7", post_quantum=False
+)
+assert vouch.verify(credential, key.public_key_jwk, require_post_quantum=False).valid
 print("custodians A + B sign together: accepted (a standard Ed25519 signature)")
 try:
     ThresholdSigner(group.shares[:1], key)
@@ -390,12 +424,19 @@ copies = [
 ]
 assert len({copy.did for copy, _ in copies}) == 3  # three different identities
 
+# Each one also signs with a post-quantum key. A did:key names only its Ed25519
+# key, so the verifier is given the others.
+mldsa_keys = {agent.did: agent.signer.public_key_mldsa_multikey()}
+mldsa_keys.update({copy.did: copy.signer.public_key_mldsa_multikey() for copy, _ in copies})
+
 
 def read(n, revoked=None):
     """Copy n signs a call, and a verifier that trusts the agent checks it."""
     copy, grant = copies[n - 1]
     call = copy.sign(action="read", target="crm", resource="customers/42", parent_credential=grant)
-    return vouch.verify(call, trusted_root=[agent.did], revoked_list=revoked)
+    return vouch.verify(
+        call, trusted_root=[agent.did], revoked_list=revoked, mldsa_key_resolver=mldsa_keys.get
+    )
 
 
 for n in (1, 2, 3):
@@ -460,9 +501,10 @@ from vouch.profiles.reasoning import (
 )
 
 agent_kp = generate_identity(domain="agent.example.com")
-agent = Signer(private_key=agent_kp.private_key_jwk, did=agent_kp.did)
+agent = Signer.from_keypair(agent_kp)  # signs with Ed25519 and ML-DSA
 escrow_kp = generate_identity(domain="escrow.example.com")
-escrow = LocalEscrow(Signer(private_key=escrow_kp.private_key_jwk, did=escrow_kp.did))
+escrow_signer = Signer.from_keypair(escrow_kp)
+escrow = LocalEscrow(escrow_signer)
 
 # The records the auditor can look up. The user's message is the only real one.
 user_message = {"from": "alice", "text": "please clean up the temp cache in /tmp"}
@@ -484,6 +526,8 @@ def act(reason):
         action,
         agent_kp.public_key_jwk,
         escrow_public_key=escrow_kp.public_key_jwk,
+        mldsa_public_key=agent.public_key_mldsa_multikey(),
+        escrow_mldsa_public_key=escrow_signer.public_key_mldsa_multikey(),
         require_escrow=True,
     )
     assert ok
@@ -675,9 +719,10 @@ from vouch.profiles.reasoning import (
 )
 
 agent_kp = generate_identity(domain="agent.example.com")
-agent = Signer(private_key=agent_kp.private_key_jwk, did=agent_kp.did)
+agent = Signer.from_keypair(agent_kp)  # signs with Ed25519 and ML-DSA
 escrow_kp = generate_identity(domain="escrow.example.com")
-escrow = LocalEscrow(Signer(private_key=escrow_kp.private_key_jwk, did=escrow_kp.did))
+escrow_signer = Signer.from_keypair(escrow_kp)
+escrow = LocalEscrow(escrow_signer)
 
 intent = {"action": "transfer_funds", "target": "acct:vendor-1", "resource": "usd:5000"}
 reasons = [evidence_anchor("invoice 42 is due", ref="inv:42", evidence={"invoice": 42})]
@@ -695,6 +740,7 @@ def check(label, action, expect_ok):
         last_pulse,
         reference_requirement(TIER_HIGH),
         escrow_public_key=escrow_kp.public_key_jwk,
+        escrow_mldsa_public_key=escrow_signer.public_key_mldsa_multikey(),
         now=now,
     )
     assert (why is None) == expect_ok, why
@@ -869,6 +915,7 @@ def digest(text):
 # 1. The agent writes a reply and signs a disclosure over the text's digest:
 #    "this content is AI generated, and I made it".
 agent = vouch.generate_identity()  # a throwaway identity, kept in memory
+mldsa_key = agent.mldsa_keypair()[0]  # its post-quantum public key
 reply = "Your refund of $42.18 was approved this morning and should reach your account within three business days."
 disclosure = vouch.sign(
     agent, action="disclose", target="ai-generated-content", resource=digest(reply)
@@ -879,7 +926,9 @@ def check(label, text, credential, expect):
     """A reader checks the signature, then checks that the disclosure covers
     this exact text. A disclosure can be checked again and again, so the
     memory that refuses a second use is turned off."""
-    result = vouch.verify(credential, agent.public_key_jwk, replay_store=False)
+    result = vouch.verify(
+        credential, agent.public_key_jwk, mldsa_public_key=mldsa_key, replay_store=False
+    )
     if not result.valid:
         verdict = f"refused ({result.reason})"
     elif result.passport.resource != digest(text):
@@ -920,6 +969,10 @@ from vouch.profiles.robotics import authorize_access, build_access_grant, build_
 operator, robot_a, robot_b = (generate_identity() for _ in range(3))
 # The door knows the operator's and the robots' public keys ahead of time.
 keys = {k.did: k.public_key_jwk for k in (operator, robot_a, robot_b)}
+# Each credential carries two proofs, Ed25519 and ML-DSA. A check needs both keys.
+mldsa = {
+    k.did: Signer.from_keypair(k).public_key_mldsa_multikey() for k in (operator, robot_a, robot_b)
+}
 seen = set()  # the door remembers each request it has allowed, so none is used twice
 
 # 1. The operator grants Robot A "open" and "close" on door-3, for one hour.
@@ -951,7 +1004,7 @@ def ask(label, robot, operation, grant, expect, request=None):
         operation=operation,
         zone="cell-3",
     )
-    result = authorize_access(grant, request, keys, keys, seen_nonces=seen)
+    result = authorize_access(grant, request, keys, keys, seen_nonces=seen, mldsa_keys=mldsa)
     assert result.ok == expect, result.reasons
     print(
         f"{label}: {'authorized' if result.ok else 'refused (' + '; '.join(result.reasons) + ')'}"
@@ -989,6 +1042,8 @@ from vouch.profiles.robotics import (
 
 robot_keys = generate_identity()  # a throwaway robot identity
 robot = Signer.from_keypair(robot_keys)
+# Each credential carries two proofs, Ed25519 and ML-DSA. A check needs both keys.
+robot_mldsa = {robot_keys.did: robot.public_key_mldsa_multikey()}
 
 # 1. The robot records its safety-event stream. Each entry is encrypted and
 #    linked to the one before it.
@@ -1018,7 +1073,10 @@ seal = build_safety_evidence(
 def check(label, entries, expect, why=""):
     """A verifier holds the seal and the encrypted entries, but no black-box key."""
     ok, _ = verify_safety_evidence(
-        seal, {robot_keys.did: robot_keys.public_key_jwk}, entries=entries
+        seal,
+        {robot_keys.did: robot_keys.public_key_jwk},
+        entries=entries,
+        mldsa_keys=robot_mldsa,
     )
     assert ok == expect
     print(f"{label}: {'verified' if ok else 'refused (' + why + ')'}")

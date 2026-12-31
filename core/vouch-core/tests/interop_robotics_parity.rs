@@ -158,6 +158,7 @@ fn run(c: &Value) -> Value {
                     Some(Keys::Bare(s.as_bytes())),
                     None,
                     now,
+                    true,
                 ),
                 m => {
                     let map: BTreeMap<String, Vec<u8>> = m
@@ -172,6 +173,7 @@ fn run(c: &Value) -> Value {
                         Some(Keys::Map(&map)),
                         None,
                         now,
+                        true,
                     )
                 }
             }
@@ -282,6 +284,8 @@ fn every_parity_case_matches_python() {
 /// The same cases through the JSON facades the WASM, C ABI and UniFFI layers
 /// wrap, so every binding reaches the Python verdict.
 fn run_facade(c: &Value) -> Value {
+    // The vectors are signed with the Ed25519 key alone: the opt-out.
+    let classical = Some(r#"{"requirePostQuantum": false}"#);
     use vouch_core::robotics_json as rj;
     let now = c["now"].as_str().unwrap_or("2026-01-01T00:02:00Z");
     let host = "2026-01-01T00:02:00Z";
@@ -293,6 +297,7 @@ fn run_facade(c: &Value) -> Value {
                         "trustedOperators": c["trustedOperators"], "now": now})
                 .to_string(),
                 host,
+                classical,
             )
             .unwrap(),
         ),
@@ -312,6 +317,7 @@ fn run_facade(c: &Value) -> Value {
                     &json!({"credential": c["credential"], "publicKeys": c["keys"], "domain": c["domain"], "now": now})
                         .to_string(),
                     host,
+                    classical,
                 )
                 .unwrap(),
             );
@@ -322,6 +328,7 @@ fn run_facade(c: &Value) -> Value {
                 &json!({"credential": c["credential"], "publicKeys": c["keys"], "scope": c["scope"], "now": now})
                     .to_string(),
                 host,
+                classical,
             )
             .unwrap(),
         ),
@@ -330,6 +337,7 @@ fn run_facade(c: &Value) -> Value {
                 &json!({"credential": c["credential"], "publicKeys": c["keys"], "handover": c["handover"], "now": now})
                     .to_string(),
                 host,
+                classical,
             )
             .unwrap(),
         ),
@@ -340,6 +348,7 @@ fn run_facade(c: &Value) -> Value {
                         "maxEpochGap": c["maxEpochGap"], "seenEpoch": c["seenEpoch"]})
                 .to_string(),
                 host,
+                classical,
             )
             .unwrap(),
         ),
@@ -349,6 +358,7 @@ fn run_facade(c: &Value) -> Value {
                         "credentialIssuer": c["credentialIssuer"], "publicKeys": c["keys"], "now": now})
                 .to_string(),
                 host,
+                classical,
             )
             .unwrap(),
         ),
@@ -357,7 +367,7 @@ fn run_facade(c: &Value) -> Value {
             if !c["keys"].is_null() {
                 p["publicKeys"] = c["keys"].clone();
             }
-            match rj::check_credential_status_signed(&p.to_string(), host) {
+            match rj::check_credential_status_signed(&p.to_string(), host, classical) {
                 Ok(s) => json!({"result": parse(s)["result"], "error": false}),
                 Err(_) => json!({"result": null, "error": true}),
             }
@@ -369,13 +379,14 @@ fn run_facade(c: &Value) -> Value {
                 Value::String(s) => s.as_bytes().to_vec(),
                 m => m.to_string().into_bytes(),
             };
-            json!({"ok": rj::verify_robot_credential(&c["credential"].to_string(), &ed, Some(&ml), Some(did), now).unwrap()})
+            json!({"ok": rj::verify_robot_credential(&c["credential"].to_string(), &ed, Some(&ml), Some(did), now, true).unwrap()})
         }
         "passport_issuer" => {
             let r = parse(
                 rj::verify_passport_summary(
                     &json!({"passport": c["credential"], "publicKeys": c["keys"], "now": now}).to_string(),
                     host,
+                    classical,
                 )
                 .unwrap(),
             );
@@ -387,6 +398,7 @@ fn run_facade(c: &Value) -> Value {
                         "coordinatorDid": c["coordinatorDid"], "now": now})
                 .to_string(),
                 host,
+                classical,
             )
             .unwrap(),
         ),
@@ -395,6 +407,7 @@ fn run_facade(c: &Value) -> Value {
                 &json!({"credential": c["credential"], "publicKeys": c["keys"], "memberships": c["memberships"], "now": now})
                     .to_string(),
                 host,
+                classical,
             )
             .unwrap(),
         ),
@@ -405,6 +418,7 @@ fn run_facade(c: &Value) -> Value {
                             "originController": c["originController"], "now": now})
                     .to_string(),
                     host,
+                    classical,
                 )
                 .unwrap(),
             );

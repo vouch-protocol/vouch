@@ -27,7 +27,7 @@ The resource is a plain prefix, not a pattern. `--resource orders` covers `order
 
 In code a grant lasts 5 minutes unless you give `valid_seconds`; `vouch delegate` gives 1 hour unless you give `--valid-for`. For example, `--valid-for 8h` fits a work day and `--valid-for 30d` a month. The command prints when it ends. If the agent spends money, `--max-spend 100` says the most one action may spend.
 
-A server can also limit how long a grant may last. With `"credential": {"maxGrantLifetime": "30d"}` (new in 4.5.0; not in 4.4.1) in its policy, a call is refused when any grant in its chain lasts longer than 30 days or has no end date, even when the last grant is short. The limit can be from `1m` to `400d`. Leave it out and a grant may last as long as its issuer chose.
+A server can also limit how long a grant may last. With `"credential": {"maxGrantLifetime": "30d"}` (new in 5.0.0; not in 4.4.1) in its policy, a call is refused when any grant in its chain lasts longer than 30 days or has no end date, even when the last grant is short. The limit can be from `1m` to `400d`. Leave it out and a grant may last as long as its issuer chose.
 
 2. The agent passes a narrower part on to a worker. `--parent` is the grant the agent holds. The file written is the grant chain for the worker:
 
@@ -227,10 +227,10 @@ To build a chain yourself, sign each credential under its parent.
 - There's no fixed chain-depth limit.
 
 ```python
-from vouch import Signer
+from vouch import Signer, generate_identity
 
 # Principal grants to the agent.
-principal_signer = Signer(private_key=principal_priv_jwk, did="did:web:cfo.example.com")
+principal_signer = Signer.from_keypair(generate_identity("cfo.example.com"))
 delegation_to_agent = principal_signer.sign(
     intent={"action": "submit_claim", "target": "claim:HC-001", "resource": "orders",
             "delegatee": "did:web:agent.example.com"},
@@ -238,7 +238,7 @@ delegation_to_agent = principal_signer.sign(
 )
 
 # Agent narrows and re-delegates to a sub-agent.
-agent_signer = Signer(private_key=agent_priv_jwk, did="did:web:agent.example.com")
+agent_signer = Signer.from_keypair(generate_identity("agent.example.com"))
 delegation_to_sub = agent_signer.sign(
     intent={"action": "submit_claim", "target": "claim:HC-001", "resource": "orders/HC-001",
             "delegatee": "did:web:sub.example.com"},
@@ -251,7 +251,7 @@ from vouch import grant_chain
 chain = grant_chain(delegation_to_agent, delegation_to_sub)
 
 # Sub-agent signs the action under the chain.
-sub_signer = Signer(private_key=sub_priv_jwk, did="did:web:sub.example.com")
+sub_signer = Signer.from_keypair(generate_identity("sub.example.com"))
 action = sub_signer.sign(
     intent={"action": "submit_claim", "target": "claim:HC-001", "resource": "orders/HC-001"},
     parent_credential=chain,
@@ -267,7 +267,7 @@ Before it signs, the signer checks the signature of every grant above it. A gran
 
 Signing never opens a connection, so the check uses the keys at hand:
 
-- A did:key grant is always checked, because the DID is the key.
+- A did:key grant's Ed25519 proof is always checked, because the DID is that key. Its ML-DSA proof is checked when the policy pins that key too.
 - A did:web or did:webvh grant is checked when the policy pins its issuer's key (`trust.keys`), or when you pass `key_resolver=` or `documents=` to the signer (`keyResolver` or `documents` in TypeScript, `GrantKeys` in Go).
 - For any other grant, the signer signs and says which signature it could not check. Whoever receives the call checks it.
 
@@ -401,10 +401,13 @@ keys = {
     agent.did: agent.public_key_jwk,
     worker.did: worker.public_key_jwk,
 }
+# The ML-DSA key of every DID too, because each step carries both proofs.
+mldsa = {a.did: a.signer.public_key_mldsa() for a in (company, agent, worker)}
 ok, passport = vouch.verify(
     action,
     trusted_root=[company.did],   # where the chain may start
-    key_resolver=keys.get,         # did -> key
+    key_resolver=keys.get,         # did -> Ed25519 key
+    mldsa_key_resolver=mldsa.get,  # did -> ML-DSA key
 )
 print(ok)   # True
 ```

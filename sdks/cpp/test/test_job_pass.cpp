@@ -98,10 +98,12 @@ struct Sent {
   Json credential, live_pass, session_proof;  // a null one is not sent
 };
 
-// A guard of its own each time, so no check is a replay of another.
+// A guard of its own each time, so no check is a replay of another. The shared
+// vectors sign with the Ed25519 key alone.
 static std::unique_ptr<vouch::Guard> new_guard(const std::string& owner) {
   Json policy = Json::parse(R"({"version": 1, "target": "acme-dev", "audit": false, "checks": {"revocation": false},
-    "rules": [{"did": "*", "allow": [{"action": "run_tests", "resource": "job:*/*"}]}]})");
+    "rules": [{"did": "*", "allow": [{"action": "run_tests", "resource": "job:*/*"}]}],
+    "credential": {"requirePostQuantum": false}})");
   Json roots = Json::array();
   roots.push(Json::text(owner));
   Json trust = Json::object();

@@ -22,7 +22,7 @@ Removing the extension fields leaves a completely valid base A2A Agent Card and 
 **What this extension proves:**
 - Which key and DID signed the Agent Card or task call, and whether it traces back to a configured trusted root.
 - That the Agent Card has not been edited after signing (`cardDigest`), and that every callable endpoint in the card belongs to the signer or its grant.
-- That each delegated hop narrowed (never widened) actions, targets, resources, budgets, and expiry.
+- That no delegated hop widened the actions, targets, resources, budgets, or expiry it was given.
 - That parallel delegated agents under one job card share one enforced call, distinct-item, or spend limit, and halt together when the owner signs a stop.
 
 **What this extension does not prove:**
@@ -65,10 +65,10 @@ An A2A agent that supports this extension MUST declare it in `capabilities.exten
         "cardDigest": "sha256:<64-lowercase-hex-chars>"
       }
     },
-    "proof": {
-      "type": "DataIntegrityProof",
-      "cryptosuite": "eddsa-jcs-2022"
-    }
+    "proof": [
+      { "type": "DataIntegrityProof", "cryptosuite": "eddsa-jcs-2022" },
+      { "type": "DataIntegrityProof", "cryptosuite": "mldsa44-jcs-2024" }
+    ]
   }
 }
 ```
@@ -100,7 +100,7 @@ The `vouchCredential` attached to the Agent Card MUST satisfy all of the followi
 - `intent.target` MUST equal the card's primary URL (`url` on A2A v0.3 cards, or `supportedInterfaces[0].url` on A2A v1.0 cards).
 - `intent.cardDigest` MUST match the recomputed `cardDigest` of the card. Any modification to the card after signing (including altering `skills`, `supportedInterfaces`, or `capabilities.extensions`) MUST cause verification to fail.
 - Every callable endpoint in the card (`url`, `supportedInterfaces[*].url`, `additionalInterfaces[*].url`, and any custom address fields) MUST be a plain `https://` address (or `http://localhost` for local testing) owned by the signer's `did:web` host, listed in a trusted root grant's `target`, or explicitly trusted by receiver policy.
-- Cryptographic proof MUST verify under `eddsa-jcs-2022` (Ed25519), or a hybrid Ed25519 + ML-DSA-44 (`mldsa44-jcs-2024`) proof set when post-quantum signing is enabled.
+- The credential carries two proofs by default, `eddsa-jcs-2022` (Ed25519) and `mldsa44-jcs-2024` (ML-DSA-44), and both MUST verify. A receiver MAY accept the Ed25519 proof alone only when its own policy says so.
 
 ## 4. Per-Message Delegated Authority and Shared Job Limits
 
@@ -144,7 +144,7 @@ For job-card calls, `credential.credentialSubject.intent.resource` MUST use the 
 
 Upon receiving an A2A message carrying `metadata["https://github.com/vouch-protocol/vouch/blob/main/docs/interop/a2a-extension-v1.md"]`:
 
-1. **Signature and Chain Check:** verify `credential` and every parent grant in its delegation chain up to a configured trusted root (`Rules(roots=[...])`). Every hop MUST strictly narrow (never widen) actions, target, resource scope, limits, and validity window.
+1. **Signature and Chain Check:** verify `credential` and every parent grant in its delegation chain up to a configured trusted root (`Rules(roots=[...])`). The owner's job card carries both proofs, and the receiver checks them with the owner's two pinned keys. A helper is made while the job runs, so its call carries the Ed25519 proof alone and counts only under that card. Every hop MUST stay within the grant above it and never widen its actions, target, resource scope, limits, or validity window.
 2. **Action and Argument Digest Binding:** verify that `action` equals `credential.credentialSubject.intent.action` and that `SHA-256(JCS(arguments))` matches the `sha256:<hex>` suffix in `credential.credentialSubject.intent.resource`.
 3. **Replay Protection:** enforce single-use replay tracking on call credentials (unlike published Agent Cards, which may be verified repeatedly by many peers).
 4. **Shared Job-Card Limits and Stop (Optional):** when the delegation root is a Vouch Protocol job card, evaluate the call against the shared `JobStore` (`MemoryJobStore` or `FileJobStore`). Parallel A2A workers under the same job card share one locked call, distinct-item, or spend cap, return `job_ask` for owner approval bound to `job.callDigest`, and halt immediately (`job_stopped`) once the owner signs a stop.
@@ -155,23 +155,32 @@ Upon receiving an A2A message carrying `metadata["https://github.com/vouch-proto
 Install Vouch Protocol (`pip install vouch-protocol`) and run both halves (Agent Card verification + delegated A2A message check under a shared job card):
 
 ```python
-from vouch import AgentIdentity, Guard, Signer, generate_identity
+from vouch import AgentIdentity, Guard
 from vouch.guard.a2a import check_agent_card
 from vouch.integrations.a2a import sign_agent_card
 from vouch.job import MemoryJobStore, sign_stop
 from vouch.policy import Policy, Rules
-from vouch.replay import MemoryNonceTracker
+from vouch.replay import MemoryReplayStore
 
 EXTENSION_URI = "https://github.com/vouch-protocol/vouch/blob/main/docs/interop/a2a-extension-v1.md"
 AGENT_URL = "https://agents.acme.com/billing"
 
 # 1. Sign and verify an A2A v1.0 Agent Card declaring this extension.
-org_kp = generate_identity()
-agent_kp = generate_identity()
-org = Signer(private_key=org_kp.private_key_jwk, did="did:web:acme.com")
-agent = Signer(private_key=agent_kp.private_key_jwk, did="did:web:agents.acme.com")
+# Each identity holds two keys, Ed25519 and ML-DSA, and signs with both.
+org = AgentIdentity(domain="acme.com", persist=False)
+agent = AgentIdentity(domain="agents.acme.com", persist=False)
 
-operate_grant = org.sign(
+
+def both_keys(identity):
+    """The two public keys a receiver pins for one identity in trust.keys."""
+    signer = identity.signer
+    return {
+        "ed25519": signer.get_public_key_multikey(),
+        "mldsa": signer.public_key_mldsa_multikey(),
+    }
+
+
+operate_grant = org.signer.sign(
     intent={
         "action": "operate",
         "target": AGENT_URL,
@@ -198,7 +207,7 @@ agent_card = {
     },
 }
 
-signed_card = sign_agent_card(agent, agent_card, parent_credential=operate_grant)
+signed_card = sign_agent_card(agent.signer, agent_card, parent_credential=operate_grant)
 
 card_guard = Guard(
     Policy.from_dict(
@@ -207,8 +216,8 @@ card_guard = Guard(
             "trust": {
                 "roots": [org.did],
                 "keys": {
-                    org.did: org.get_public_key_multikey(),
-                    agent.did: agent.get_public_key_multikey(),
+                    org.did: both_keys(org),
+                    agent.did: both_keys(agent),
                 },
             },
             "rules": [
@@ -222,7 +231,7 @@ card_guard = Guard(
         },
         env={},
     ),
-    replay_store=MemoryNonceTracker(),
+    replay_store=MemoryReplayStore(),
 )
 assert check_agent_card(card_guard, signed_card).allowed is True
 
@@ -248,7 +257,10 @@ card = owner.job_card(
 worker = lead.helper(actions=["look_up_customer"], parent_credential=card)
 
 task_guard = Guard(
-    Rules(target=AGENT_URL, roots=[owner.did]).allow("look_up_customer", resource="job:*/*"),
+    Rules(
+        target=AGENT_URL,
+        trust={"roots": [owner.did], "keys": {owner.did: both_keys(owner)}},
+    ).allow("look_up_customer", resource="job:*/*"),
     job_store=store,
 )
 

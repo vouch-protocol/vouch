@@ -72,8 +72,9 @@ fn the_json_entry_point_plays_the_vector() {
         let resource = c["resource"].as_str().unwrap();
         let sign =
             json!({"action": "read", "target": "files", "resource": resource, "delegatee": helper});
+        // The identity is Ed25519 only, so it signs with that key alone.
         let requests = [
-            json!({"fn": "sign", "keys": keys, "now": NOW, "sign": sign}),
+            json!({"fn": "sign", "keys": keys, "now": NOW, "sign": sign, "postQuantum": false}),
             json!({"fn": "prepare", "did": keys["did"], "publicKey": keys["ed25519PublicKey"],
                    "now": NOW, "sign": sign}),
         ];
@@ -100,5 +101,15 @@ fn a_replica_grant_is_left_as_it_was() {
     });
     let sign = json!({"action": "read", "target": "files", "resource": "reports/**",
                       "delegatee": replica, "replicaOf": pair.did_key()});
-    assert!(rules_json(&json!({"fn": "sign", "keys": keys, "now": NOW, "sign": sign})).is_ok());
+    // The identity is Ed25519 only: by default it refuses to sign, and it
+    // signs once it says so.
+    let refused = rules_json(&json!({"fn": "sign", "keys": keys, "now": NOW, "sign": sign}));
+    assert!(
+        words(refused.unwrap_err()).contains("holds no post-quantum key"),
+        "an Ed25519-only identity signed by default"
+    );
+    assert!(rules_json(
+        &json!({"fn": "sign", "keys": keys, "now": NOW, "sign": sign, "postQuantum": false})
+    )
+    .is_ok());
 }

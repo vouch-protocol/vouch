@@ -55,12 +55,13 @@ export default function FirstRunDemoPage() {
                 '# on the agent’s machine',
                 'pip install vouch-protocol',
                 'vouch init',
+                'vouch whoami --mldsa-key',
                 'vouch sign \'{"action": "pay", "target": "billing-api", "resource": "invoices/42", "amount": 50, "currency": "USD"}\' --json > credential.json',
                 '',
                 '# on the verifier’s machine, with a copy of credential.json',
                 'pip install vouch-protocol',
                 'vouch verify credential.json',
-                'vouch trust <the DID that vouch init printed>',
+                'vouch trust <the DID that vouch init printed> --mldsa-key <that DID>=<what vouch whoami --mldsa-key printed>',
                 'vouch verify credential.json',
               ].join('\n'), 'bash')}
             </pre>

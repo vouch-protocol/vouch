@@ -11,9 +11,16 @@ public struct HelperOptions {
     /// helper under, as JSON. Left out, it is the chain this identity was made
     /// with, else the grant VOUCH_GRANT names.
     public var parentCredential: String?
+    /// Sign the helper's grant with both keys, Ed25519 and ML-DSA. Off by
+    /// default: a helper is made while the job runs, so no guard can pin its
+    /// ML-DSA key. Its calls are let through with Ed25519 alone only under a
+    /// card whose owner the guard pins with both keys. Turn it on for an agent
+    /// whose ML-DSA key the guard pins.
+    public var postQuantum: Bool
 
-    public init(parentCredential: String? = nil) {
+    public init(parentCredential: String? = nil, postQuantum: Bool = false) {
         self.parentCredential = parentCredential
+        self.postQuantum = postQuantum
     }
 }
 
@@ -23,10 +30,15 @@ public struct SignCallOptions {
     public var target: String?
     /// As for ``HelperOptions/parentCredential``.
     public var parentCredential: String?
+    /// Sign the call with both keys, Ed25519 and ML-DSA. Off by default, as
+    /// for ``HelperOptions/postQuantum``. Turn it on for an agent whose ML-DSA
+    /// key the guard pins: a pinned key always needs its proof.
+    public var postQuantum: Bool
 
-    public init(target: String? = nil, parentCredential: String? = nil) {
+    public init(target: String? = nil, parentCredential: String? = nil, postQuantum: Bool = false) {
         self.target = target
         self.parentCredential = parentCredential
+        self.postQuantum = postQuantum
     }
 }
 
@@ -74,7 +86,8 @@ public extension AgentIdentity {
             "resource": try AgentIdentity.plain(own["resource"]), "delegatee": made.did,
         ]
         let grant = try self.made(
-            what, validSeconds: nil, reputationScore: nil, parentCredential: chain.text, postQuantum: false)
+            what, validSeconds: nil, reputationScore: nil, parentCredential: chain.text,
+            postQuantum: options.postQuantum)
         made.held = try AgentIdentity.chained(chain, grant)
         if !(options.parentCredential ?? "").isEmpty { keepChain(chain) }
         return made
@@ -117,7 +130,8 @@ public extension AgentIdentity {
         var what: [String: Any] = [:]
         for name in ["action", "target", "resource"] { what[name] = try AgentIdentity.plain(intent[name]) }
         let credential = try made(
-            what, validSeconds: nil, reputationScore: nil, parentCredential: chain.text, postQuantum: false)
+            what, validSeconds: nil, reputationScore: nil, parentCredential: chain.text,
+            postQuantum: options.postQuantum)
         let request = Json.object([
             Json.Member("action", .string(action)), Json.Member("arguments", given),
             Json.Member("credential", try JsonReader.read(credential)),

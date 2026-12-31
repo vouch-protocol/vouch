@@ -37,9 +37,16 @@ def key_of(*signers: Signer) -> dict:
     return {s.did: s.get_public_key_multikey() for s in signers}
 
 
+def mldsa_of(*signers: Signer) -> dict:
+    # Each credential carries two proofs, Ed25519 and ML-DSA. A check needs both keys.
+    return {s.did: s.public_key_mldsa_multikey() for s in signers}
+
+
 def main() -> None:
     depot = new_signer()
     car = new_signer()
+
+    depot_car_mldsa = mldsa_of(depot, car)
 
     # 1. Tonight's grant: open the yard gate and use charger bay 4.
     gate_grant = build_access_grant(
@@ -62,9 +69,23 @@ def main() -> None:
     req = build_access_request(
         car, robot_did=car.did, resource="depot-7/gate-north", operation="open"
     )
-    res = authorize_access(gate_grant, req, key_of(depot), key_of(car), seen_nonces=gate_seen)
+    res = authorize_access(
+        gate_grant,
+        req,
+        key_of(depot),
+        key_of(car),
+        seen_nonces=gate_seen,
+        mldsa_keys=depot_car_mldsa,
+    )
     print("1. gate opens for the car:", res.ok)
-    res = authorize_access(gate_grant, req, key_of(depot), key_of(car), seen_nonces=gate_seen)
+    res = authorize_access(
+        gate_grant,
+        req,
+        key_of(depot),
+        key_of(car),
+        seen_nonces=gate_seen,
+        mldsa_keys=depot_car_mldsa,
+    )
     print("   same request replayed by a recorder:", res.ok, "|", res.reasons)
 
     charger_seen = set()
@@ -75,7 +96,14 @@ def main() -> None:
         operation="start-charge",
         zone="bay-4",
     )
-    res = authorize_access(charge_grant, req, key_of(depot), key_of(car), seen_nonces=charger_seen)
+    res = authorize_access(
+        charge_grant,
+        req,
+        key_of(depot),
+        key_of(car),
+        seen_nonces=charger_seen,
+        mldsa_keys=depot_car_mldsa,
+    )
     print("   charger starts:", res.ok)
     req = build_access_request(
         car,
@@ -84,7 +112,14 @@ def main() -> None:
         operation="override-power-limit",
         zone="bay-4",
     )
-    res = authorize_access(charge_grant, req, key_of(depot), key_of(car), seen_nonces=charger_seen)
+    res = authorize_access(
+        charge_grant,
+        req,
+        key_of(depot),
+        key_of(car),
+        seen_nonces=charger_seen,
+        mldsa_keys=depot_car_mldsa,
+    )
     print("   car asks for an operation it was not granted:", res.ok, "|", res.reasons)
 
     other_car = new_signer()
@@ -96,7 +131,12 @@ def main() -> None:
         zone="bay-4",
     )
     res = authorize_access(
-        charge_grant, req, key_of(depot), key_of(other_car), seen_nonces=charger_seen
+        charge_grant,
+        req,
+        key_of(depot),
+        key_of(other_car),
+        seen_nonces=charger_seen,
+        mldsa_keys=mldsa_of(depot, other_car),
     )
     print("   a different car presents this car's grant:", res.ok)
 
@@ -146,7 +186,10 @@ def main() -> None:
         handoff_at=t0 + timedelta(hours=1),
     )
     keys = key_of(hub, van, robot)
-    ok, holder = verify_handoff_chain([h1, h2], keys, task_id="parcel-88123", origin_actor=hub.did)
+    custody_mldsa = mldsa_of(hub, van, robot)
+    ok, holder = verify_handoff_chain(
+        [h1, h2], keys, task_id="parcel-88123", origin_actor=hub.did, mldsa_keys=custody_mldsa
+    )
     print("2. custody chain verifies:", ok, "| holder now is the robot:", holder == robot.did)
     change = locate_condition_change([h1, h2])
     print(
@@ -157,7 +200,9 @@ def main() -> None:
         "| while the van held it:",
         change["responsibleHolder"] == van.did,
     )
-    ok, _ = verify_handoff_chain([h2], keys, task_id="parcel-88123", origin_actor=hub.did)
+    ok, _ = verify_handoff_chain(
+        [h2], keys, task_id="parcel-88123", origin_actor=hub.did, mldsa_keys=custody_mldsa
+    )
     print("   chain with the first hop cut out:", ok)
 
     # 3. The robot hands the parcel to the customer within its near-people limits.
@@ -172,13 +217,19 @@ def main() -> None:
         speed_mps=0.1,
         scope=envelope,
     )
-    ok, sub = verify_human_handover(handover, key_of(robot), scope=envelope)
+    ok, sub = verify_human_handover(
+        handover, key_of(robot), scope=envelope, mldsa_keys=mldsa_of(robot)
+    )
     print("3. handover verifies:", ok, "| inside the envelope:", sub["inEnvelope"])
     ack = build_handover_ack(customer, recipient_did=customer.did, handover=handover)
-    ok, _ = verify_handover_ack(ack, key_of(customer), handover=handover)
+    ok, _ = verify_handover_ack(
+        ack, key_of(customer), handover=handover, mldsa_keys=mldsa_of(customer)
+    )
     print("   customer's signed receipt:", ok)
     handover["credentialSubject"]["forceN"] = 2.0
-    ok, _ = verify_human_handover(handover, key_of(robot), scope=envelope)
+    ok, _ = verify_human_handover(
+        handover, key_of(robot), scope=envelope, mldsa_keys=mldsa_of(robot)
+    )
     print("   handover record edited afterwards:", ok)
 
 

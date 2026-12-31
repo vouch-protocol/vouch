@@ -220,7 +220,8 @@ class JobVectorsTest {
                 long n = ((Number) event.get("n")).longValue();
                 Object request = list(JsonReader.objectStrict(store.read()).get("requests")).get((int) n - 1);
                 Object approval = rule("approval.build", "card", card, "request", stripState(request), "now",
-                        event.get("now"), "seconds", event.get("seconds"), "seed", event.get("seed")).get("approval");
+                        event.get("now"), "seconds", event.get("seconds"), "seed", event.get("seed"),
+                        "mldsaSecretKey", event.get("mldsaSecretKey")).get("approval");
                 store.approve(n, json(approval), json(card), (String) event.get("now"));
             }
             Map<String, Object> step = map(steps.get(i));
@@ -306,7 +307,8 @@ class JobVectorsTest {
 
     private static Object build(Map<String, Object> counter, Object request, String seed, long seconds) {
         return rule("approval.build", "card", counter.get("card"), "request", request, "now",
-                map(counter.get("owner")).get("now"), "seconds", seconds, "seed", seed).get("approval");
+                map(counter.get("owner")).get("now"), "seconds", seconds, "seed", seed,
+                "mldsaSecretKey", map(counter.get("owner")).get("mldsaSecretKey")).get("approval");
     }
 
     @Test
@@ -322,7 +324,7 @@ class JobVectorsTest {
         // Another key cannot even make one.
         Vouch.VouchException other = assertThrows(Vouch.VouchException.class,
                 () -> build(counter, request, "11".repeat(32), 300));
-        assertTrue(other.getMessage().contains("does not verify"), other.getMessage());
+        assertTrue(other.getMessage().contains("do not both verify"), other.getMessage());
         // The owner's yes to another request is not a yes to this one.
         Map<String, Object> elsewhere = new LinkedHashMap<>(request);
         elsewhere.put("requestId", "AAAAAAAAAAAAAAAAAAAAAA");
@@ -636,14 +638,15 @@ class JobVectorsTest {
 
     @Test
     void jobCardSignsWithAKeyHeldElsewhere() throws Exception {
-        AgentIdentity local = AgentIdentity.create(null);
+        // A key held elsewhere signs with Ed25519 alone, so this owner has no ML-DSA key.
+        AgentIdentity local = AgentIdentity.create(null, 300, null);
         byte[] seed = Base64.getDecoder().decode(local.seedB64());
         AgentIdentity held = AgentIdentity.fromBackend(local.did(), jwk(local.publicKeyB64()),
                 in -> Base64.getDecoder().decode(Heartbeats.ed25519Sign(Base64.getEncoder().encodeToString(seed), Base64.getEncoder().encodeToString(in))));
         String card = held.jobCard("Look up 20 customers", new AgentIdentity.JobCardOptions()
                 .to(AgentIdentity.create(null).did()).tools(TOOLS).target("acme-dev").store(new MemoryJobStore())
                 .approve((s, b) -> true));
-        assertTrue(local.verify(card));
+        assertTrue(local.verify(card, StatusCheck.NO_LISTS, false).valid());
         AgentIdentity wrong = AgentIdentity.fromBackend(local.did(), jwk(local.publicKeyB64()),
                 in -> Base64.getDecoder().decode(Heartbeats.ed25519Sign(AgentIdentity.create(null).seedB64(), Base64.getEncoder().encodeToString(in))));
         assertThrows(AgentIdentity.AgentIdentityException.class, () -> wrong.jobCard("Look up 20 customers",

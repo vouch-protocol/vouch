@@ -28,12 +28,12 @@ from __future__ import annotations
 import base64
 from abc import ABC, abstractmethod
 from datetime import datetime, timedelta, timezone
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Mapping, Optional
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
-from vouch.crypto import multikey
+from vouch.crypto import data_integrity_hybrid, multikey
 from vouch.crypto.jcs import canonicalize
 from vouch.profiles.robotics._signing import attach_proof
 from vouch.profiles.robotics import _core
@@ -129,13 +129,23 @@ def mint_robot_identity(
     valid_seconds: Optional[int] = None,
     valid_from: Optional[datetime] = None,
     created: Optional[datetime] = None,
+    post_quantum: bool = True,
 ) -> Dict[str, Any]:
     """
     Mint a hardware-attested RobotIdentityCredential. The robot self-issues the
     credential with its Vouch key (`robot_signer`); the hardware root signs a
     binding over the robot DID and key, embedded as `hardwareRoot.attestation`.
     `created` overrides the proof timestamp for reproducible test vectors.
+
+    ``post_quantum`` (True by default) signs it with two proofs, the Ed25519
+    one and an ML-DSA one, so the robot must hold an ML-DSA key.
+    ``post_quantum=False`` signs with the Ed25519 key alone.
+
+    Raises:
+        ValueError: The robot holds no ML-DSA key (add one, or pass
+            ``post_quantum=False``).
     """
+    how = _core.signing_params(robot_signer, post_quantum)
     check_valid_seconds(valid_seconds)
     robot_did = robot_signer.get_did()
     robot_key_mb = robot_signer.get_public_key_multikey()
@@ -157,10 +167,20 @@ def mint_robot_identity(
     if valid_seconds is not None:
         params["validUntil"] = _iso(issued + timedelta(seconds=valid_seconds))
     credential = _core.call(
-        "mint_robot_identity", {"robotSeed": _core.seed_of(robot_signer), "params": params}
+        "mint_robot_identity",
+        {"robotSeed": _core.seed_of(robot_signer), "params": {**params, **how}},
     )
     if created is not None:
         credential.pop("proof", None)
+        if post_quantum:
+            return data_integrity_hybrid.sign_proof_set(
+                credential,
+                ed25519_private_key=robot_signer._raw_priv,
+                ed25519_verification_method=robot_signer.verification_method_id(),
+                mldsa_secret_key=robot_signer._mldsa_secret,
+                mldsa_verification_method=robot_signer.mldsa_verification_method_id(),
+                created=created,
+            )
         attach_proof(credential, robot_signer, created=created)
     return credential
 
@@ -172,6 +192,8 @@ def verify_robot_identity(
     hardware_root_key: Any = None,
     now: Optional[datetime] = None,
     robot_did: Optional[str] = None,
+    mldsa_keys: Optional[Mapping[str, Any]] = None,
+    require_post_quantum: bool = True,
 ) -> "tuple[bool, Optional[Dict[str, Any]]]":
     """
     Verify a RobotIdentityCredential.
@@ -189,10 +211,16 @@ def verify_robot_identity(
         hardware_root_key: When given, the credential's hardware-root key must
             be exactly this key (a pin from a manufacturer or a registry).
         now: Moment to check the window at (defaults to the wall clock).
+        mldsa_keys: The ML-DSA public keys you know, ``{DID: key}``. The
+            credential's ML-DSA proof must hold under the robot's key.
+        require_post_quantum: True (the default) refuses a credential with
+            the Ed25519 proof alone. False accepts it, unless the robot's
+            ML-DSA key is in ``mldsa_keys``.
 
     Returns:
         (ok, credentialSubject).
     """
+    rule = _core.post_quantum_rule(mldsa_keys, require_post_quantum)
     key = _core.issuer_key(credential, robot_public_key, issuer_did=robot_did)
     if key is None:
         return False, None
@@ -209,6 +237,7 @@ def verify_robot_identity(
             "robotPub": key[0],
             "issuerDid": key[1],
             "hardwareRootMb": pin,
+            **rule,
         },
         now,
     )

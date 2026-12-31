@@ -124,7 +124,7 @@ func TestSharedNamePostQuantumVector(t *testing.T) {
 	v := loadVector(t)
 	pub := ed25519FromJWK(t, v["robot_public_key_jwk"].(map[string]any))
 	cred := v["pq_robot_identity_credential"].(map[string]any)
-	ml := v["robot_mldsa44_public_multikey"].(string)
+	ml := v["robot_mldsa_public_multikey"].(string)
 	if !IsPostQuantum(cred) {
 		t.Fatal("the vector's credential carries two signatures")
 	}
@@ -154,7 +154,7 @@ func TestSharedNameSignRobotPostQuantum(t *testing.T) {
 			"credentialSubject": map[string]any{"id": s.DID(), "make": "Acme"},
 		}
 	}
-	ml, err := s.PublicKeyMLDSA44Multikey()
+	ml, err := s.PublicKeyMLDSAMultikey()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -283,6 +283,7 @@ type snChain struct {
 
 func snChainScenario(t *testing.T) snChain {
 	t.Helper()
+	realDefaults(t)
 	root := didKeySigner(t, 0x61)
 	maker := newRobot(t, "did:web:maker.example.com")
 	robot := didKeySigner(t, 0x62)
@@ -321,6 +322,7 @@ func snChainScenario(t *testing.T) snChain {
 func (s snChain) verify(pinned map[string]ed25519.PublicKey) RobotIdentityChainResult {
 	return VerifyRobotIdentityChain(s.authority, s.recognized, s.hw, VerifyRobotIdentityChainOptions{
 		TrustedRoot: s.root.DID(), RobotPublicKey: s.robot.PublicKeyEd25519(), PinnedKeys: pinned,
+		MLDSAKeys: mldsaPins(s.root, s.maker, s.robot),
 	})
 }
 
