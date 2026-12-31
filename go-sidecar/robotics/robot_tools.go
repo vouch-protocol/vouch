@@ -1195,6 +1195,11 @@ type RobotGrantOptions struct {
 	Limits map[string]any
 	// Rate is the call rate, for example {"limit": 30, "window": "PT1M"}.
 	Rate map[string]any
+	// NeedsApproval are the tools that need a person's approval, for example
+	// ["grip"]. Every guard under the grant asks a person before they run,
+	// and a step handed to the robot's controller may then do only what the
+	// other tools may do.
+	NeedsApproval []string
 	// Resource is the resource ("" is robot/<robot DID>).
 	Resource string
 	// GrantID is the work area's grant id ("" is a fresh urn:uuid).
@@ -1244,6 +1249,9 @@ func IssueRobotGrant(operatorDID string, operatorKey ed25519.PrivateKey, opts Ro
 	}
 	if opts.Rate != nil {
 		req["rate"] = opts.Rate
+	}
+	if len(opts.NeedsApproval) > 0 {
+		req["needsApproval"] = opts.NeedsApproval
 	}
 	if opts.Resource != "" {
 		req["resource"] = opts.Resource
@@ -1296,7 +1304,11 @@ type MotorCheck struct {
 // both keys) and holding
 // now, no revocation (statusLists fetches a list by URL; nil fetches none),
 // the point inside the signed work area and the force, speed, people-near
-// flag and zone inside the signed limits.
+// flag and zone inside the signed limits. When the order carries
+// handOffLimits (another tool needs a person's approval), the command must
+// fit them too, and those reasons start with "hand_off_limits: ". A hand-off
+// order with no such limits, under a grant that names tools needing approval,
+// is refused as order_not_verified, unless its own tool is on that list.
 func CheckMotorCommand(order map[string]any, robotDID string, trust map[string]any, command MotorCommand, statusLists func(url string) (map[string]any, error)) (MotorCheck, error) {
 	at := command.Now
 	if at.IsZero() {

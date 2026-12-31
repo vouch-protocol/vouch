@@ -9,7 +9,7 @@ final class FeatureNamesTests: XCTestCase {
     func testEveryNameInTheFeatureListExists() {
         _ = Accountability.commitOutcome(_:)
         _ = AgentIdentity.self
-        _ = AgentIdentity.agentLine()
+        _ = AgentIdentity.agentLine
         _ = AgentIdentity.call(_:_:arguments:target:parentCredential:)
         _ = AgentIdentity.checkStructureOnly(_:expectedResource:clockSkewSeconds:)
         _ = AgentIdentity.delegate(to:action:target:resource:options:)

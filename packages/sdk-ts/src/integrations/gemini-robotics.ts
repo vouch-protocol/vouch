@@ -71,6 +71,16 @@ export const ROBOT_GRANT_TYPE = 'RobotToolGrant';
 export const ROBOT_PEER_MESSAGE_TYPE = 'RobotPeerMessage';
 /** How long a signed order for a hand-off tool holds, in seconds. */
 export const ORDER_SECONDS = 300;
+/**
+ * The member of a hand-off order that holds the narrower limits its motor
+ * commands must fit, when another tool needs a person's approval.
+ */
+const HAND_OFF_LIMITS = 'handOffLimits';
+/** Each limit a hand-off order can narrow: the tool's amount and the limit's name. */
+const HAND_OFF_DIMENSIONS: Array<['force' | 'speed', 'maxForceN' | 'maxSpeedMps']> = [
+  ['force', 'maxForceN'],
+  ['speed', 'maxSpeedMps'],
+];
 /** How old a robot-to-robot message may be when it arrives, in seconds. */
 export const PEER_MESSAGE_SECONDS = 120;
 
@@ -101,7 +111,10 @@ export interface RobotTool {
    * The argument with a plain-language instruction for the robot's own
    * controller. The call is signed with the robot's physical limits (see
    * {@link currentRobotOrder}), so the controller checks each motor command
-   * itself with {@link checkMotorCommand}.
+   * itself with {@link checkMotorCommand}. When another tool needs a person's
+   * approval and this one does not, the order is narrowed to what the tools
+   * that run without a person may do, and setup refuses a tool set where
+   * that cannot keep a step from doing what the other tool needs approval for.
    */
   instruction?: string;
 }
@@ -528,7 +541,13 @@ export interface CheckMotorCommandOptions {
  * and a status that cannot be read refuses); that the work area it carries
  * is signed for this robot and holds; that the point is inside it; and that
  * force, speed, people near, zone and time of day fit the limits (a value the
- * limits need but the command leaves out is refused). Send the command only
+ * limits need but the command leaves out is refused). When another tool needs
+ * a person's approval, the order also carries `handOffLimits`: what the tools
+ * that run without a person may do. The command must fit those as well, so a
+ * step cannot do what a person said no to (its reasons then start with
+ * `hand_off_limits: `). A hand-off order under a grant that names tools
+ * needing approval (`needsApproval` in {@link issueRobotGrant}) and carries
+ * no such limits is refused as `order_not_verified`. Send the command only
  * when `ok`.
  *
  * @example
@@ -615,6 +634,18 @@ export async function checkMotorCommand(order: unknown, opts: CheckMotorCommandO
   if (!valid || typeof instruction !== 'string' || !isObj(areaGrant) || grants.length === 0 || !grants.every(isObj)) {
     return no(['order_not_verified']);
   }
+  // A grant that names tools needing a person's approval holds every hand-off
+  // order made under it to the hand-off limits, unless the hand-off tool
+  // itself needs approval. An order without them was not made by a guard that
+  // follows the grant.
+  const limited = Object.prototype.hasOwnProperty.call(intent, HAND_OFF_LIMITS);
+  for (const g of grants) {
+    const listed = approvalTools(g);
+    if (listed === undefined) return no(['order_not_verified']);
+    if (listed.length > 0 && !listed.includes((intent as Obj).action as string) && !limited) {
+      return no(['order_not_verified']);
+    }
+  }
   const status = await revocationCode([...grants, areaGrant], trust.ed25519, opts.statusLists, moment, trust.mldsa);
   if (status) return no([status], instruction);
   const subject = verifyGeoscopedGrant(areaGrant, trust.ed25519 as never, undefined, moment, {
@@ -626,20 +657,94 @@ export async function checkMotorCommand(order: unknown, opts: CheckMotorCommandO
   if (point.length !== 3 || !point.every(finite) || !geoscopePermits(subject, point as [number, number, number])) {
     return no(['outside_area'], instruction);
   }
+  const action: Obj = {
+    forceN: opts.forceN,
+    speedMps: opts.speedMps,
+    nearHumans: opts.nearHumans,
+    zone: opts.zone,
+    timeHm: hhmm(moment),
+  };
+  for (const k of Object.keys(action)) if (action[k] === undefined) delete action[k];
   const scope = subject.physicalScope;
   if (scope !== undefined && scope !== null) {
-    const action: Obj = {
-      forceN: opts.forceN,
-      speedMps: opts.speedMps,
-      nearHumans: opts.nearHumans,
-      zone: opts.zone,
-      timeHm: hhmm(moment),
-    };
-    for (const k of Object.keys(action)) if (action[k] === undefined) delete action[k];
     const result = checkPhysicalAction(scope as Obj, action as never);
     if (!result.ok) return no(['over_limits', ...result.reasons], instruction);
   }
+  if (Object.prototype.hasOwnProperty.call(intent, HAND_OFF_LIMITS)) {
+    // The robot signed narrower limits into the order: what its tools that
+    // run without a person may do. They only narrow the work area's limits.
+    const result = checkPhysicalAction((intent as Obj)[HAND_OFF_LIMITS] as Obj, action as never);
+    if (!result.ok) {
+      return no(['over_limits', ...result.reasons.map((r) => `hand_off_limits: ${r}`)], instruction);
+    }
+  }
   return { ok: true, reasons: [], instruction };
+}
+
+/**
+ * The tools the operator's grant says need a person's approval (the
+ * `needsApproval` list in the tool grant's intent), or undefined when the list
+ * cannot be read. A grant with no list names none.
+ */
+function approvalTools(toolGrant: unknown): string[] | undefined {
+  const subject = isObj(toolGrant) ? toolGrant.credentialSubject : undefined;
+  const intent = isObj(subject) ? subject.intent : undefined;
+  const listed = isObj(intent) && 'needsApproval' in intent ? intent.needsApproval : [];
+  if (!Array.isArray(listed) || !listed.every((n) => typeof n === 'string' && n)) return undefined;
+  return [...listed] as string[];
+}
+
+/**
+ * What a hand-off step may do when no person approves it: at most what the
+ * tools that run without a person may do (`tools`), within the work area's
+ * limits `scope`.
+ *
+ * For each of force and speed, a tool's fixed amount counts, and a tool that
+ * reads the amount from its arguments (or does not say) counts as the work
+ * area's limit. The highest one is the hand-off limit. When the work area has
+ * no limit there, and a tool may use any amount, there is no hand-off limit
+ * for it either.
+ */
+function handOffLimits(tools: ToolSpec[], scope: unknown): Obj {
+  const limits: Obj = {};
+  for (const [dim, key] of HAND_OFF_DIMENSIONS) {
+    const given = isObj(scope) ? scope[key] : undefined;
+    const cap = finite(given) && given >= 0 ? given : undefined; // undefined: no limit
+    let top: number | undefined = 0;
+    for (const spec of tools) {
+      const fixed = spec[dim];
+      let value: number | undefined;
+      if (finite(fixed)) {
+        value = Math.max(fixed, 0);
+        if (cap !== undefined) value = Math.min(value, cap);
+      } else {
+        value = cap;
+      }
+      if (value === undefined) {
+        top = undefined;
+        break;
+      }
+      top = Math.max(top, value);
+    }
+    if (top !== undefined) limits[key] = top;
+  }
+  return limits;
+}
+
+/**
+ * Whether the hand-off limits keep a hand-off step from doing what the tool
+ * `spec` (one that needs a person) does: the tool uses some force or speed
+ * above zero that the hand-off limits hold at zero. A hand-off tool can ask
+ * for anything in its instruction, so it is never held apart.
+ */
+function heldApart(spec: ToolSpec, limits: Obj): boolean {
+  if (spec.instruction) return false;
+  for (const [dim, key] of HAND_OFF_DIMENSIONS) {
+    const amount = spec[dim];
+    const aboveZero = typeof amount === 'string' || Array.isArray(amount) || (finite(amount) && amount > 0);
+    if (aboveZero && key in limits && limits[key] === 0) return true;
+  }
+  return false;
 }
 
 // ---------------------------------------------------------------------------
@@ -968,6 +1073,10 @@ export class RobotTools {
   private usedMs: number[] = [];
   private lastRun: Run | undefined;
   private readonly peerStore: ReplayStore;
+  /** The limits signed into each order of a hand-off tool that needs no person, when another tool needs one. */
+  private handOffLimits: Obj | undefined;
+  /** Whether the grant names tools that need a person's approval. */
+  private grantGates: string[] = [];
 
   constructor(tools: RobotToolDefinition[], opts: GuardRobotToolsOptions) {
     const did = opts?.robot && typeof opts.robot.getDid === 'function' ? opts.robot.getDid() : undefined;
@@ -1045,6 +1154,14 @@ export class RobotTools {
       this.declarations.push(def.declaration);
     }
     const all = [...this.tools.values()];
+    // A tool the operator's grant says needs a person's approval needs it
+    // here too, whatever its definition says.
+    const listed = approvalTools(opts.grant.toolGrant);
+    if (listed === undefined) throw new Error("the grant's needsApproval must list tool names");
+    this.grantGates = listed;
+    for (const t of all) {
+      if (listed.includes(t.name) && !t.spec.needsApproval) t.spec = { ...t.spec, needsApproval: true };
+    }
     if (all.some((t) => t.spec.needsApproval)) {
       if (!opts.approve || !opts.approvers || Object.keys(opts.approvers).length === 0) {
         throw new Error(
@@ -1053,11 +1170,57 @@ export class RobotTools {
       }
       if (threshold > Object.keys(opts.approvers).length) throw new Error('threshold is more than the number of approvers');
     }
+    this.handOffLimits = this.narrowHandOffs(all);
     for (const t of all) {
       if (t.spec.position === undefined && !t.spec.imagePoints && !t.spec.instruction && !opts.where) {
         throw new Error(`${t.name} names no point to move to, so give where (the robot's position [x, y, z] in meters)`);
       }
     }
+  }
+
+  /**
+   * The limits signed into each order of a hand-off tool that runs with no
+   * person's approval, when another tool needs one (here, or in the grant's
+   * `needsApproval` list); else undefined. Throws
+   * when those limits cannot keep a hand-off step from doing what a tool that
+   * needs a person does: then the hand-off tool needs a person's approval too.
+   */
+  private narrowHandOffs(all: Tool[]): Obj | undefined {
+    const listed = this.grantGates;
+    // A hand-off order that waited for a person carries no limits, and the
+    // controller accepts that only for a tool on the grant's list.
+    const unlisted = all
+      .filter((t) => listed.length > 0 && t.spec.instruction && t.spec.needsApproval && !listed.includes(t.name))
+      .map((t) => t.name);
+    if (unlisted.length > 0) {
+      const names = unlisted.join(', ');
+      const one = unlisted.length === 1;
+      throw new Error(
+        `${names} ${one ? 'needs' : 'need'} a person's approval, and the grant's needsApproval leaves ` +
+          `${one ? 'it' : 'them'} out, so the robot's controller would refuse ${one ? 'its' : 'their'} orders: ` +
+          `add ${names} to the grant's needsApproval`,
+      );
+    }
+    const handOffs = all.filter((t) => t.spec.instruction && !t.spec.needsApproval).map((t) => t.name);
+    const gated = all.filter((t) => t.spec.needsApproval);
+    if (handOffs.length === 0 || (gated.length === 0 && listed.length === 0)) return undefined;
+    const subject = (this.opts.grant.areaGrant as Obj).credentialSubject;
+    const scope = isObj(subject) ? subject.physicalScope : undefined;
+    const free = all.filter((t) => !t.spec.instruction && !t.spec.needsApproval).map((t) => t.spec);
+    const limits = handOffLimits(free, scope);
+    // This guard cannot tell what a tool on the grant's list that it does not
+    // have does, so no limit keeps a hand-off step from it.
+    const blocker =
+      gated.find((t) => !heldApart(t.spec, limits))?.name ?? listed.find((n) => !this.tools.has(n));
+    if (blocker !== undefined) {
+      const names = handOffs.join(', ');
+      const verb = handOffs.length === 1 ? 'hands' : 'hand';
+      throw new Error(
+        `${names} ${verb} steps to the robot's controller with no person's approval, and the robot's limits ` +
+          `cannot keep those steps from doing what ${blocker} needs approval for, so mark ${names} needsApproval: true`,
+      );
+    }
+    return limits;
   }
 
   /**
@@ -1406,6 +1569,7 @@ export class RobotTools {
     if (tool.spec.instruction) {
       intent.instruction = args[tool.spec.instruction];
       intent.areaGrant = this.opts.grant.areaGrant;
+      if (this.handOffLimits !== undefined && !tool.spec.needsApproval) intent[HAND_OFF_LIMITS] = { ...this.handOffLimits };
     }
     let credential: VouchCredential;
     try {
@@ -1805,6 +1969,12 @@ export interface IssueRobotGrantOptions {
   limits?: Obj;
   /** The call rate, for example `{limit: 30, window: 'PT1M'}`: at most 30 calls a minute. */
   rate?: { limit: number; window: string };
+  /**
+   * The tools that need a person's approval, for example `['grip']`. Every
+   * guard under the grant asks a person before they run, and a step it hands
+   * to the robot's controller may do only what its other tools may do.
+   */
+  needsApproval?: string[];
   /** Default: `robot/<robot DID>`. */
   resource?: string;
   /** Default: a fresh UUID URN. */
@@ -1819,8 +1989,8 @@ export interface IssueRobotGrantOptions {
 
 /**
  * Issue a robot's grant for Gemini Robotics tools, signed by `operator`: a
- * delegation grant naming the tools and, when given, the call rate
- * (`toolGrant`), and a geoscoped grant with the work area and limits
+ * delegation grant naming the tools and, when given, the call rate and the
+ * tools that need a person's approval (`toolGrant`), and a geoscoped grant with the work area and limits
  * (`areaGrant`), both for the robot's DID. To revoke them early, add a status
  * entry to each with `attachCredentialStatus`.
  *
@@ -1861,6 +2031,19 @@ export async function issueRobotGrant(operator: Signer, opts: IssueRobotGrantOpt
     delegatee: opts.robot,
   };
   if (opts.rate !== undefined) intent.rate = { ...opts.rate };
+  if (opts.needsApproval !== undefined) {
+    if (!Array.isArray(opts.needsApproval)) {
+      throw new Error("needsApproval must list the tools, for example ['grip']");
+    }
+    const gated: string[] = [];
+    for (const n of opts.needsApproval) {
+      if (typeof n !== 'string' || !names.includes(n) || gated.includes(n)) {
+        throw new Error(`needsApproval must list tools the grant names, once each, got ${JSON.stringify(n)}`);
+      }
+      gated.push(n);
+    }
+    if (gated.length > 0) intent.needsApproval = gated;
+  }
   const toolGrant = await operator.sign({ intent: intent as never, validSeconds: opts.validSeconds, postQuantum: opts.postQuantum });
   const areaGrant = await buildGeoscopedGrant(operator, {
     holderDid: opts.robot,

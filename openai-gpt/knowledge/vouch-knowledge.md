@@ -12999,7 +12999,25 @@ print(robot_tools.call("move_arm", {"x": 1.4, "y": 0.4, "z": 0.3, "speed_mps": 0
   controller gets a signed order. The controller checks each motor command with
   `check_motor_command`, so a stop or a revocation halts that order too. Give
   the controller the robot's pin, both public keys, with `robot_key=`
-  (`robotKey` in TypeScript), for did:key and did:web robots alike.
+  (`robotKey` in TypeScript), for did:key and did:web robots alike. New in the
+  next release: a hand-off step can only do what the tools that run without a
+  person may do: when another tool needs a person's approval, the order carries
+  `handOffLimits` (the most force and speed those tools may use), and
+  `check_motor_command` holds each motor command to them. So a grip that waits
+  for a person is refused when it is asked for through the hand-off, with
+  `hand_off_limits: force_exceeded`. When the limits cannot tell the two apart,
+  setup asks you to mark the hand-off tool `needs_approval=True`
+  (`needsApproval` in TypeScript). Each motor command must say the force and
+  speed these limits name. The operator can also list the tools that need a
+  person in the grant: `issue_robot_grant(..., needs_approval=["grip"])`
+  (`needsApproval: ['grip']` in TypeScript). Then every guard under that grant
+  asks a person before a grip, even when its own code does not mark it as risky,
+  and narrows its hand-off orders. A guard without a grip tool cannot tell what
+  a grip does, so setup asks you to mark its hand-off tools as needing a person
+  (adding the grip tool to the guard also works). The controller refuses a
+  hand-off order under that grant that carries no `handOffLimits`, as
+  `order_not_verified`, unless the hand-off tool is on the list itself. We
+  recommend listing your risky tools in the grant.
 - **Both signatures.** Grants, approvals and orders carry two signatures,
   Ed25519 and ML-DSA, and both are checked. Each key in `trust`, `approvers`,
   `peers` and `stop_authorities` is a pin with both public keys, as a policy's

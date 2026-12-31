@@ -3,6 +3,13 @@ import XCTest
 
 @testable import VouchCore
 
+private extension Json {
+    var bool: Bool? {
+        if case .bool(let yes) = self { return yes }
+        return nil
+    }
+}
+
 /// Grants that name the post-quantum keys of the agent they are for, through the
 /// identity, the guard and a replica. The shared vector is
 /// test-vectors/delegatee-keys.
@@ -59,9 +66,12 @@ final class DelegateeKeysTests: XCTestCase {
             let request = try XCTUnwrap(entry["request"])
             let expect = try XCTUnwrap(entry["expect"])
             let card = try XCTUnwrap(request["card"]).text
+            // A null in the vector is no key given.
+            var given = request["given"]?.text
+            if case .null? = request["given"] { given = nil }
             func ask() throws -> String {
                 try Job.vitalsKeys(
-                    card, ownerMldsaPublicKey: request["ownerMldsaPublicKey"]?.string, given: request["given"]?.text)
+                    card, ownerMldsaPublicKey: request["ownerMldsaPublicKey"]?.string, given: given)
             }
             if expect["error"] != nil {
                 XCTAssertThrowsError(try ask(), name)

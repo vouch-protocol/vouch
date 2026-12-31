@@ -102,17 +102,23 @@ fn approval(who: &Party, action_id: &str, robot: &str, decision: &str) -> Value 
 }
 
 type Ran = Arc<Mutex<Vec<String>>>;
+type Orders = Arc<Mutex<Vec<Option<Value>>>>;
 
 fn tools(v: &Value, ran: &Ran) -> Vec<RobotTool> {
-    v["tools"]
-        .as_array()
-        .unwrap()
+    tools_keeping(v["tools"].as_array().unwrap(), ran, &Orders::default())
+}
+
+/// The tools, each answering "<name> ran"; every call's signed order (a
+/// hand-off tool has one) goes into `orders`.
+fn tools_keeping(specs: &[Value], ran: &Ran, orders: &Orders) -> Vec<RobotTool> {
+    specs
         .iter()
         .map(|spec| {
             let name = spec["name"].as_str().unwrap().to_string();
-            let ran = ran.clone();
-            RobotTool::new(spec.clone(), move |_call| {
+            let (ran, orders) = (ran.clone(), orders.clone());
+            RobotTool::new(spec.clone(), move |call| {
                 ran.lock().unwrap().push(name.clone());
+                orders.lock().unwrap().push(call.order.clone());
                 Ok(json!(format!("{name} ran")))
             })
         })
@@ -132,6 +138,7 @@ fn play(v: &Value, case: &Value) -> Vec<Value> {
     let person = Arc::new(party(v, "person"));
     let stranger = Arc::new(party(v, "stranger"));
     let ran: Ran = Arc::default();
+    let orders: Orders = Arc::default();
     let trust = json!({operator.did.clone(): operator.pin.clone()});
     let mode = Arc::new(Mutex::new(String::new()));
     let kept: Arc<Mutex<Value>> = Arc::new(Mutex::new(Value::Null));
@@ -226,8 +233,9 @@ fn play(v: &Value, case: &Value) -> Vec<Value> {
         }));
     }
     let grant = v["grants"][case.get("grant").and_then(Value::as_str).unwrap_or("main")].clone();
+    let list = tools_keeping(v["tools"].as_array().unwrap(), &ran, &orders);
     let guard =
-        Arc::new(RobotTools::new(tools(v, &ran), &robot.identity, grant, trust, options).unwrap());
+        Arc::new(RobotTools::new(list, &robot.identity, grant, trust.clone(), options).unwrap());
     *guard_slot.lock().unwrap() = Some(guard.clone());
 
     let mut out = Vec::new();
@@ -249,22 +257,178 @@ fn play(v: &Value, case: &Value) -> Vec<Value> {
             let note = response["output"]["repeat"].as_str().unwrap().to_string();
             response["output"]["repeat"] = time_free(&note).into();
         }
-        out.push(json!({
+        let called = ran.lock().unwrap().len() > before;
+        let mut answer = json!({
             "decision": entry["decision"],
             "reasons": entry["metadata"]["reasons"],
             "response": response,
-            "hardwareCalled": ran.lock().unwrap().len() > before,
-        }));
+            "hardwareCalled": called,
+        });
+        if let Some(commands) = step.get("motor").and_then(Value::as_array) {
+            // The robot's controller checks each motor command against the order.
+            let order = orders.lock().unwrap().last().cloned().flatten();
+            let order = if called {
+                order.unwrap_or(Value::Null)
+            } else {
+                Value::Null
+            };
+            let mut checked = Vec::new();
+            for c in commands {
+                let command = MotorCommand {
+                    point: c["point"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .map(|n| n.as_f64().unwrap())
+                        .collect(),
+                    force_n: c["forceN"].as_f64(),
+                    speed_mps: c["speedMps"].as_f64(),
+                    near_humans: c["nearHumans"].as_bool(),
+                    robot_key: Some(robot.pin.clone()),
+                    ..Default::default()
+                };
+                let m = check_motor_command(&order, &robot.did, &trust, &command, None).unwrap();
+                checked.push(json!({"ok": m.ok, "reasons": m.reasons}));
+            }
+            answer["handOffLimits"] = order["credentialSubject"]["intent"]
+                .get("handOffLimits")
+                .cloned()
+                .unwrap_or(Value::Null);
+            answer["motor"] = checked.into();
+        }
+        out.push(answer);
     }
     drop(guard_slot.lock().unwrap().take());
     out
+}
+
+/// Numbers compared as numbers: Python writes 0 and 0.0 differently.
+fn same(a: &Value, b: &Value) -> bool {
+    match (a, b) {
+        (Value::Number(x), Value::Number(y)) => x.as_f64() == y.as_f64(),
+        (Value::Array(x), Value::Array(y)) => {
+            x.len() == y.len() && x.iter().zip(y).all(|(p, q)| same(p, q))
+        }
+        (Value::Object(x), Value::Object(y)) => {
+            x.len() == y.len() && x.iter().all(|(k, p)| y.get(k).is_some_and(|q| same(p, q)))
+        }
+        _ => a == b,
+    }
+}
+
+#[test]
+fn the_guard_builds_or_refuses_every_shared_setup() {
+    let v = vector();
+    let robot = party(&v, "robot");
+    let person = party(&v, "person");
+    let every: Vec<Value> = v["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .chain(v["setupTools"].as_array().unwrap())
+        .cloned()
+        .collect();
+    let setups = v["setups"].as_array().unwrap();
+    assert!(setups.len() >= 8);
+    for setup in setups {
+        let specs: Vec<Value> = setup["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|n| every.iter().find(|t| &t["name"] == n).unwrap().clone())
+            .collect();
+        let grant = &v["grants"][setup["grant"].as_str().unwrap_or("main")];
+        let mut options = robot_options(&robot);
+        options.where_ = Some(Arc::new(|| Ok(json!([0.5, 0.5, 0.5]))));
+        options.approvers = Some(json!({person.did.clone(): person.pin.clone()}));
+        options.approve = Some(Arc::new(|_| Ok(None)));
+        let built = RobotTools::new(
+            tools_keeping(&specs, &Ran::default(), &Orders::default()),
+            &robot.identity,
+            grant.clone(),
+            operator_trust(),
+            options,
+        );
+        let got = match built {
+            Ok(_) => {
+                // The limits a hand-off tool that needs no approval signs into
+                // its orders, as the core's setup gave them.
+                let started = vouch_core::robot_tools::rules_json(&json!({
+                    "fn": "start",
+                    "robot": {
+                        "did": robot.did,
+                        "mldsaSecretKey": robot.mldsa.0,
+                        "mldsaPublicKey": robot.mldsa.1,
+                    },
+                    "grant": grant,
+                    "trust": operator_trust(),
+                    "tools": specs,
+                    "where": true,
+                    "approve": true,
+                    "approvers": {person.did.clone(): person.pin.clone()},
+                }))
+                .unwrap();
+                let limits = started["tools"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .find_map(|t| t["robotTool"].get("handOffLimits").cloned())
+                    .unwrap_or(Value::Null);
+                json!({"refused": false, "mark": [], "handOffLimits": limits})
+            }
+            Err(e) => {
+                let text = e.to_string();
+                let start = text.find("so mark ").expect(&text) + "so mark ".len();
+                let end = text.find(" needsApproval: true").expect(&text);
+                let names: Vec<&str> = text[start..end].split(", ").collect();
+                json!({"refused": true, "mark": names, "handOffLimits": null})
+            }
+        };
+        assert!(same(&got, &setup["expect"]), "{}: got {got}", setup["name"]);
+    }
+}
+
+#[test]
+fn the_controller_checks_every_shared_order() {
+    let v = vector();
+    let robot = party(&v, "robot");
+    let orders = v["orders"].as_array().unwrap();
+    assert!(orders.len() >= 9);
+    for played in orders {
+        let mut got = Vec::new();
+        for c in played["commands"].as_array().unwrap() {
+            let command = MotorCommand {
+                point: c["point"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|n| n.as_f64().unwrap())
+                    .collect(),
+                force_n: c["forceN"].as_f64(),
+                speed_mps: c["speedMps"].as_f64(),
+                near_humans: c["nearHumans"].as_bool(),
+                robot_key: Some(robot.pin.clone()),
+                ..Default::default()
+            };
+            let m = check_motor_command(
+                &played["order"],
+                &robot.did,
+                &operator_trust(),
+                &command,
+                None,
+            )
+            .unwrap();
+            got.push(json!({"ok": m.ok, "reasons": m.reasons}));
+        }
+        assert_eq!(Value::from(got), played["expect"], "{}", played["name"]);
+    }
 }
 
 #[test]
 fn the_guard_plays_every_shared_case() {
     let v = vector();
     let cases = v["cases"].as_array().unwrap();
-    assert_eq!(cases.len(), 54);
+    assert_eq!(cases.len(), 55);
     let mut differ = Vec::new();
     for case in cases {
         let got = play(&v, case);
@@ -274,7 +438,7 @@ fn the_guard_plays_every_shared_case() {
             .iter()
             .map(|s| s["expect"].clone())
             .collect();
-        if got != want {
+        if !same(&Value::from(got.clone()), &Value::from(want.clone())) {
             differ.push(format!(
                 "{}\n  want {}\n  got  {}",
                 case["name"],
@@ -553,7 +717,7 @@ fn a_hand_off_order_is_checked_by_the_robot_controller() {
     let order = order.lock().unwrap().clone().unwrap();
     let inside = MotorCommand {
         point: vec![0.5, 0.5, 0.5],
-        force_n: Some(5.0),
+        force_n: Some(0.0),
         speed_mps: Some(0.2),
         near_humans: Some(false),
         robot_key: Some(robot.pin.clone()),
@@ -562,6 +726,55 @@ fn a_hand_off_order_is_checked_by_the_robot_controller() {
     let ok = check_motor_command(&order, &robot.did, &operator_trust(), &inside, None).unwrap();
     assert!(ok.ok, "{:?}", ok.reasons);
     assert_eq!(ok.instruction, "pick up the cup");
+    // grip needs a person, and the tools that run without one use no force,
+    // so a step handed to the controller may use no force either.
+    let limits = &order["credentialSubject"]["intent"]["handOffLimits"];
+    assert_eq!(limits["maxForceN"].as_f64(), Some(0.0));
+    assert_eq!(limits["maxSpeedMps"].as_f64(), Some(0.5));
+    let grip = MotorCommand {
+        force_n: Some(15.0),
+        speed_mps: Some(0.0),
+        ..inside.clone()
+    };
+    let no = check_motor_command(&order, &robot.did, &operator_trust(), &grip, None).unwrap();
+    assert_eq!(
+        no.reasons,
+        vec!["over_limits", "hand_off_limits: force_exceeded: 15N > 0N"]
+    );
+    let unsaid = MotorCommand {
+        force_n: None,
+        ..inside.clone()
+    };
+    let no = check_motor_command(&order, &robot.did, &operator_trust(), &unsaid, None).unwrap();
+    assert!(!no.ok);
+    let nan = MotorCommand {
+        force_n: Some(f64::NAN),
+        ..inside.clone()
+    };
+    assert!(
+        !check_motor_command(&order, &robot.did, &operator_trust(), &nan, None)
+            .unwrap()
+            .ok
+    );
+    for (name, value) in [
+        ("removed", None),
+        ("raised", Some(json!({"maxForceN": 20}))),
+    ] {
+        let mut changed = order.clone();
+        let intent = changed["credentialSubject"]["intent"]
+            .as_object_mut()
+            .unwrap();
+        match value {
+            None => {
+                intent.remove("handOffLimits");
+            }
+            Some(v) => {
+                intent.insert("handOffLimits".into(), v);
+            }
+        }
+        let no = check_motor_command(&changed, &robot.did, &operator_trust(), &grip, None).unwrap();
+        assert_eq!(no.reasons, vec!["order_not_verified"], "{name}");
+    }
     // Without the robot's pin its ML-DSA proof cannot be checked: refused.
     let no_pin = MotorCommand {
         robot_key: None,
@@ -875,7 +1088,7 @@ fn a_did_web_robot_hands_off_and_its_controller_checks_with_its_key() {
     let order = order.lock().unwrap().clone().unwrap();
     let mut inside = MotorCommand {
         point: vec![0.5, 0.5, 0.5],
-        force_n: Some(5.0),
+        force_n: Some(0.0),
         speed_mps: Some(0.2),
         near_humans: Some(false),
         robot_key: Some(pin_of(&robot)),
@@ -1118,7 +1331,7 @@ fn shift_windows_need_the_local_offset_from_utc() {
     };
     let mut command = MotorCommand {
         point: vec![0.5, 0.5, 0.5],
-        force_n: Some(5.0),
+        force_n: Some(0.0),
         speed_mps: Some(0.2),
         near_humans: Some(false),
         robot_key: Some(robot.pin.clone()),
@@ -1179,4 +1392,156 @@ fn an_approval_timeout_that_is_not_a_finite_number_is_refused() {
             "{err}"
         );
     }
+}
+
+#[test]
+fn a_grant_that_names_a_grip_gates_it_and_narrows_the_hand_off() {
+    let v = vector();
+    // An operator that holds both keys, so its grants carry both proofs.
+    let op = AgentIdentity::create().unwrap();
+    let robot = party(&v, "robot");
+    let options = |gated: Vec<String>| RobotGrantOptions {
+        robot: robot.did.clone(),
+        tools: vec![
+            "move_arm".into(),
+            "grip".into(),
+            "open_gripper".into(),
+            "run_instruction".into(),
+        ],
+        area: json!({"type": "box", "minM": [0, 0, 0], "maxM": [1, 1, 1]}),
+        limits: Some(json!({"maxForceN": 20, "maxSpeedMps": 0.5})),
+        valid_seconds: 3600,
+        needs_approval: gated,
+        ..Default::default()
+    };
+    assert!(issue_robot_grant(&op, &options(vec!["open_door".into()])).is_err());
+    let grant = issue_robot_grant(&op, &options(vec!["grip".into()])).unwrap();
+    assert_eq!(
+        grant["toolGrant"]["credentialSubject"]["intent"]["needsApproval"],
+        json!(["grip"])
+    );
+    // A grip whose own definition asks no person: the grant gates it.
+    let mut specs: Vec<Value> = ["move_arm", "grip", "open_gripper", "run_instruction"]
+        .iter()
+        .map(|n| {
+            v["tools"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|t| t["name"] == *n)
+                .unwrap()
+                .clone()
+        })
+        .collect();
+    specs[1]["robotTool"]
+        .as_object_mut()
+        .unwrap()
+        .remove("needsApproval");
+    let (ran, orders) = (Ran::default(), Orders::default());
+    let person = party(&v, "person");
+    let mut opts = robot_options(&robot);
+    opts.where_ = Some(Arc::new(|| Ok(json!([0.5, 0.5, 0.5]))));
+    opts.approvers = Some(json!({person.did.clone(): person.pin.clone()}));
+    opts.approve = Some(Arc::new(|_| Ok(None)));
+    let guard = RobotTools::new(
+        tools_keeping(&specs, &ran, &orders),
+        &robot.identity,
+        grant,
+        json!({op.did(): pin_of(&op)}),
+        opts,
+    )
+    .unwrap();
+    let g = guard.call("grip", &json!({"force_n": 15}), None);
+    assert!(g.get("error").is_some(), "{g}");
+    assert!(ran.lock().unwrap().is_empty());
+    let r = guard.call(
+        "run_instruction",
+        &json!({"instruction": "grip the red block with 15 N force"}),
+        None,
+    );
+    assert_eq!(r, json!({"output": "run_instruction ran"}));
+    let order = orders.lock().unwrap().last().cloned().flatten().unwrap();
+    let limits = &order["credentialSubject"]["intent"]["handOffLimits"];
+    assert_eq!(limits["maxForceN"].as_f64(), Some(0.0));
+    assert_eq!(limits["maxSpeedMps"].as_f64(), Some(0.5));
+    let grip = MotorCommand {
+        point: vec![0.4, 0.5, 0.2],
+        force_n: Some(15.0),
+        speed_mps: Some(0.0),
+        near_humans: Some(false),
+        robot_key: Some(robot.pin.clone()),
+        ..Default::default()
+    };
+    let trust = json!({op.did(): pin_of(&op)});
+    let no = check_motor_command(&order, &robot.did, &trust, &grip, None).unwrap();
+    assert_eq!(
+        no.reasons,
+        vec!["over_limits", "hand_off_limits: force_exceeded: 15N > 0N"]
+    );
+}
+
+#[test]
+fn a_tool_the_grant_lists_waits_for_a_person_and_a_gated_hand_off_must_be_listed() {
+    let v = vector();
+    // An operator that holds both keys, so its grants carry both proofs.
+    let op = AgentIdentity::create().unwrap();
+    let robot = party(&v, "robot");
+    let person = party(&v, "person");
+    let trust = json!({op.did(): pin_of(&op)});
+    let every: Vec<Value> = v["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .chain(v["setupTools"].as_array().unwrap())
+        .cloned()
+        .collect();
+    let spec = |n: &str| every.iter().find(|t| t["name"] == n).unwrap().clone();
+    let grant = |gated: &[&str]| {
+        issue_robot_grant(
+            &op,
+            &RobotGrantOptions {
+                robot: robot.did.clone(),
+                tools: vec![
+                    "move_arm".into(),
+                    "grip".into(),
+                    "drive".into(),
+                    "run_task".into(),
+                ],
+                area: json!({"type": "box", "minM": [0, 0, 0], "maxM": [1, 1, 1]}),
+                limits: Some(json!({"maxForceN": 20, "maxSpeedMps": 0.5})),
+                valid_seconds: 3600,
+                needs_approval: gated.iter().map(|s| s.to_string()).collect(),
+                ..Default::default()
+            },
+        )
+        .unwrap()
+    };
+    let build = |specs: Vec<Value>, grant: Value, ran: &Ran| {
+        let mut opts = robot_options(&robot);
+        opts.where_ = Some(Arc::new(|| Ok(json!([0.5, 0.5, 0.5]))));
+        opts.approvers = Some(json!({person.did.clone(): person.pin.clone()}));
+        opts.approve = Some(Arc::new(|_| Ok(None)));
+        RobotTools::new(
+            tools_keeping(&specs, ran, &Orders::default()),
+            &robot.identity,
+            grant,
+            trust.clone(),
+            opts,
+        )
+    };
+    // drive runs with no person by its own definition, but the grant lists it.
+    let ran = Ran::default();
+    let guard = build(vec![spec("drive")], grant(&["drive"]), &ran).unwrap();
+    let r = guard.call("drive", &json!({"vx": 0.1, "vy": 0.0}), None);
+    assert!(r.get("error").is_some(), "{r}");
+    assert!(ran.lock().unwrap().is_empty());
+    // A hand-off that waits for a person must be on the grant's list too.
+    let tools = vec![spec("move_arm"), spec("grip"), spec("run_task")];
+    let refused = build(tools.clone(), grant(&["grip"]), &Ran::default());
+    let text = refused.err().unwrap().to_string();
+    assert!(
+        text.contains("add run_task to the grant's needsApproval"),
+        "{text}"
+    );
+    assert!(build(tools, grant(&["grip", "run_task"]), &Ran::default()).is_ok());
 }

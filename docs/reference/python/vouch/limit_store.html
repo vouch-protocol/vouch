@@ -144,7 +144,8 @@ does that, in exact decimals.</p>
 default, and one is shared by everything in the process. The records end
 with the process.</li>
 <li><code><a href="#FileLimitStore">FileLimitStore</a></code> keeps them in one file. They survive a restart, and
-several processes on one computer can share the file.</li>
+several processes on one computer can share the file, in any language: it
+is the file the other Vouch Protocol SDKs keep too.</li>
 </ul>
 
 <p>Example::</p>
@@ -153,12 +154,14 @@ several processes on one computer can share the file.</li>
 from <a href="profiles/budgets.html">vouch.profiles.budgets</a> import BudgetVerifier
 
 budget = BudgetVerifier(credential, public_key=key, agent_did=agent<a href="did.html">vouch.did</a>,
-                        store=FileLimitStore("/var/lib/myapp/limits.db"))
+                        store=FileLimitStore("/var/lib/myapp/limits.json"))
 </code></pre>
 
-<p>Give the file's full path. A short name such as <code>limits.db</code> is looked up in
+<p>Give the file's full path. A short name such as <code>limits.json</code> is looked up in
 the folder the program was started from, so a start from another folder would
-begin a new file.</p>
+begin a new file. Every limit in a new file starts at zero. That goes for the
+move from 5.0.0 too, where Python kept a database, such as <code>limits.db</code>: this
+version needs a new file, and does not read the old totals.</p>
 
 <p>For several computers, write your own store over the database you have. In SQL
 the swap is ``UPDATE limits SET record = :new WHERE key = :key AND record =
@@ -182,46 +185,53 @@ the swap is ``UPDATE limits SET record = :new WHERE key = :key AND record =
     
             <div class="docstring"><p>Keeps the records in one file, so they survive a restart.</p>
 
-<p>Several processes on one computer can share the file. Each write is on the
-disk before <code><a href="#FileLimitStore.swap">swap</a></code> says True, and a program or a computer that stops in
-the middle of a write leaves the record as it was. The file is an SQLite
-database. Keep it on a local disk, because a network drive may not lock
-files. It never deletes a record.</p>
+<p>Several processes on one computer can share the file, in every language:
+it is the file the Go, Rust, C++, .NET, Java, Swift and TypeScript SDKs
+keep too, so a Python program and, say, a Go program on one computer count
+against the same limits. The Rust core reads and writes it, with the lock
+every language takes. Each write is on the disk before <code><a href="#FileLimitStore.swap">swap</a></code> says True,
+and a program or a computer that stops in the middle of a write leaves the
+record as it was. Keep the file on a local disk. It never deletes a record.</p>
 
-<p>Give the file's full path. A short name such as <code>limits.db</code> is looked up
-in the folder the program was started from. A file that is not there is
+<p>Give the file's full path. A short name such as <code>limits.json</code> is looked
+up in the folder the program was started from. A file that is not there is
 made, for its owner alone, and the store logs one warning with the full
-path, because every limit in a new file starts at zero.</p>
+path, because every limit in a new file starts at zero. Folders that are
+not there are made. On Linux and macOS each is for its owner alone. On
+Windows a new folder takes its access list from the folder above it, so
+keep the file under a folder of your own, such as one in %LOCALAPPDATA%.</p>
 
-<p>On Linux and macOS the store also checks who may change the file. A file
-that was there before has to belong to the user the program runs as, and no other
-user may be able to change it. Its folder has to belong to that user (or
-to root), and no other user may be able to add a file to it, because
-SQLite keeps files of its own next to the database. A file SQLite would
-read next to it (such as <code>limits.db-journal</code>) has to be this user's
-alone too. Each folder above it has to belong to that user or to root,
-and no other user may be able to rename what is in it (a shared folder
-with the sticky bit, such as /tmp, is fine). Folders that are not there
-are made, each for its owner alone.
-A link on the way to the file has to sit in such a folder too, and so does
-each link it leads to. The store then keeps to the file it checked: before
-and after each use it checks that the file and its folder are still the
-ones it checked, and still private. When either was replaced, the store
-stops with an error and never starts again from zero.</p>
+<p>The store checks who may change the file, the core's way, on every read
+and every write. The file has to belong to the user the program runs as,
+and no other user may be able to change it. Its folder has to belong to
+that user (or to root), and no other user may be able to add a file to
+it. Each folder above it has to belong to that user or to root, and no
+other user may be able to rename what is in it (a shared folder with the
+sticky bit, such as /tmp, is fine). A link on the way to the file has to
+sit in such a folder too, and so does each link it leads to. On Windows the
+same is read from the owner and the access list of each, where this user,
+the system and the Administrators are the ones trusted, and the error
+names the <code>icacls</code> command that fixes it. The store keeps to the file it
+used: a file that went away, another file or folder put in its place, or
+a file in which a count is missing or went back, is refused and never a
+new start at zero. So is a file that is not one of ours, an empty one too.
+Before 5.1.0 the file was an SQLite database. Such a file is refused with
+a message that says so: give a new file, in which every limit starts at
+zero.</p>
 
-<p>On Windows and other systems that are not POSIX, the store cannot check
-who owns the file and its folders, so it does not open: use
-<code><a href="#MemoryLimitStore">MemoryLimitStore</a></code> or a store of your own there. When this user may
-not make or open the file, the error says what to run.</p>
+<p>On other systems the store cannot check who owns the file and its
+folders, so it does not open: use <code><a href="#MemoryLimitStore">MemoryLimitStore</a></code> or a store of
+your own there.</p>
 
 <h6 id="arguments">Arguments:</h6>
 
 <ul>
 <li><strong>path:</strong>  the file. It is made, with its folder, when it is not there.</li>
-<li><strong>wait_seconds:</strong>  how long to wait for another process to finish with the
-file. A read or a write still waiting then raises
-<code><a href="#LimitStoreBusyError">LimitStoreBusyError</a></code> (<code>limit_store_busy</code>) and changes
-nothing.</li>
+<li><strong>wait_seconds:</strong>  how long a write waits for another process to finish with
+the file (10 seconds when not given). A write still waiting then
+raises <code><a href="#LimitStoreError">LimitStoreError</a></code> (<code>limit_store_unavailable</code>, as in
+every language) and changes nothing. A read never waits: a write puts
+the new file in place in one step.</li>
 <li><strong>create:</strong>  pass False once the file exists, so that a file that went away
 is an error and never a new start at zero.</li>
 </ul>
@@ -229,10 +239,10 @@ is an error and never a new start at zero.</li>
 <h6 id="raises">Raises:</h6>
 
 <ul>
-<li><strong>LimitStoreError:</strong>  the file cannot be used, or this system is not POSIX.
-The message says why.</li>
+<li><strong>LimitStoreError:</strong>  the file cannot be used, or this system is neither
+POSIX nor Windows. The message says why.</li>
 <li><strong>ValueError:</strong>  <code>create</code> is not True or False, or <code>wait_seconds</code> is
-not a number of seconds, zero or more.</li>
+not a number of seconds, from zero to a day.</li>
 </ul>
 </div>
 
@@ -291,16 +301,15 @@ not a number of seconds, zero or more.</li>
     </div>
     <a class="headerlink" href="#FileLimitStore.swap"></a>
     
-            <div class="docstring"><p>Write <code>new</code> if the stored text is still <code>old</code>. One statement in
-one transaction, so it is one step for every process that has the
-file open.</p>
+            <div class="docstring"><p>Write <code>new</code> if the stored text is still <code>old</code>, in one step for
+every process that shares the file. The file keeps every record for
+good, so <code>keep_until</code> is not written.</p>
 
 <h6 id="raises">Raises:</h6>
 
 <ul>
-<li><strong>LimitStoreBusyError:</strong>  another process kept the file locked for all
-of <code>wait_seconds</code>. Nothing was written.</li>
-<li><strong>LimitStoreError:</strong>  the file cannot be written.</li>
+<li><strong>LimitStoreError:</strong>  the file cannot be written, or another process kept
+it locked for all of <code>wait_seconds</code>. Nothing was written.</li>
 </ul>
 </div>
 
@@ -480,8 +489,9 @@ None to keep it for good.</li>
     </div>
     <a class="headerlink" href="#LimitStoreBusyError"></a>
     
-            <div class="docstring"><p>Others kept changing the record, or kept the file locked, so this
-change was not written.</p>
+            <div class="docstring"><p>Others kept changing the record, so this change was not written. A limit
+file another process keeps locked is a <code><a href="#LimitStoreError">LimitStoreError</a></code>
+(<code>limit_store_unavailable</code>), as in every language.</p>
 </div>
 
 

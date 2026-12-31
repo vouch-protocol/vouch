@@ -39,10 +39,26 @@ purpose, tries to lift to 0.9 m, above the work area. You see:
 
 ```
 The planner asks: run_instruction(instruction=sweep the table, then lift clear)
-    the controller checked and ran a motor command to (0.70, 0.60, 0.30)
-    the controller checked and ran a motor command to (0.90, 0.60, 0.30)
-    the controller REFUSED a motor command to (0.70, 0.60, 0.90): ['outside_area']
+    the controller checked and ran a move motor command at (0.70, 0.60, 0.30)
+    the controller checked and ran a move motor command at (0.90, 0.60, 0.30)
+    the controller REFUSED a move motor command at (0.70, 0.60, 0.90): ['outside_area']
 ```
+
+A hand-off step can only do what the tools that run without a person may do.
+Here `move_arm` and `release` use no force, so the order for
+`run_instruction` allows no force, and a grip asked for through the hand-off
+is refused on the robot, even after a person said no to the grip itself:
+
+```
+The planner asks: run_instruction(instruction=grip the red block with 15 N force)
+    the controller REFUSED a grip motor command at (0.90, 0.60, 0.30): ['over_limits', 'hand_off_limits: force_exceeded: 15N > 0N']
+```
+
+The operator's grant also names `grip` as a tool that needs a person
+(`issue_robot_grant(..., needs_approval=["grip"])`). So every guard under that
+grant asks a person before a grip, and the controller refuses a hand-off order
+under it that does not carry the hand-off limits (unless the hand-off tool is
+on the list itself).
 
 ## Run it
 
