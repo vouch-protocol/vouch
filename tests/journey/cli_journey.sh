@@ -20,10 +20,10 @@ PY=${PYTHON:-python}
 WORK=$(mktemp -d)
 export HOME="$WORK/home"
 mkdir -p "$HOME"
-# Locks every identity made here, on a machine with an OS vault or without one.
-export VOUCH_KEY_PASSPHRASE="journey-$RANDOM$RANDOM$RANDOM"
 cd "$WORK" || exit 1
 fail() { echo "!! $*"; exit 1; }
+# A refusal counts only when it is for the reason the step is about.
+refused_for() { tr "\n" " " < "$1" | grep -q "$2" || { cat "$1"; fail "refused, but not because: $2"; }; }
 step() { echo "== $*"; }
 lead() { VOUCH_DIR="$WORK/lead" $VOUCH "$@"; }
 helper() { VOUCH_DIR="$WORK/helper" $VOUCH "$@"; }
@@ -58,7 +58,8 @@ if lead verify tampered.json; then fail "a tampered credential verified"; fi
 # and a credential that runs out.
 verifier() { VOUCH_DIR="$WORK/verifier" $VOUCH "$@"; }
 step "another machine refuses an unnamed did:key until it is trusted"
-if verifier verify cred.json > unnamed.log 2>&1; then fail "an unnamed did:key verified"; fi
+if verifier verify cred.json --mldsa-key "$LEAD_KEY" > unnamed.log 2>&1; then fail "an unnamed did:key verified"; fi
+refused_for unnamed.log "not pinned or listed"
 verifier trust "$LEAD_DID" --mldsa-key "$LEAD_KEY" > trust.log 2>&1 || { cat trust.log; fail "vouch trust"; }
 verifier verify cred.json || fail "the credential did not verify once its signer was trusted"
 if verifier verify tampered.json; then fail "a tampered credential verified on the other machine"; fi
@@ -67,8 +68,9 @@ step "another agent signing in the trusted agent's name is refused"
 VOUCH_DIR="$WORK/impostor" $VOUCH init --yes > impostor-init.log 2>&1 || { cat impostor-init.log; fail "impostor vouch init"; }
 IMPOSTOR_DID=$(VOUCH_DIR="$WORK/impostor" $VOUCH whoami 2>/dev/null | grep -o 'did:[a-z]*:[A-Za-z0-9._:%-]*' | head -1)
 [ -n "$IMPOSTOR_DID" ] || fail "the impostor's whoami printed no DID"
-VOUCH_DIR="$WORK/impostor" $VOUCH sign --json "$INTENT" | sed "s/$IMPOSTOR_DID/$LEAD_DID/g" > forged.json || fail "impostor vouch sign"
-if verifier verify forged.json; then fail "a credential forged in the trusted agent's name verified"; fi
+VOUCH_DIR="$WORK/impostor" $VOUCH sign --json "$INTENT" | sed "s/${IMPOSTOR_DID#did:key:}/${LEAD_DID#did:key:}/g" > forged.json || fail "impostor vouch sign"
+if verifier verify forged.json > forged.log 2>&1; then fail "a credential forged in the trusted agent's name verified"; fi
+refused_for forged.log "signature does not verify"
 
 step "a credential that has run out is refused"
 lead sign --json --valid-for 1s "$INTENT" > short.json || fail "vouch sign --valid-for 1s"
@@ -141,9 +143,10 @@ PY
   SIDECAR_KEY=$($PY -c 'import json; print(next(m["publicKeyMultibase"] for m in json.load(open("sidecar-did.json"))["verificationMethod"] if m["publicKeyMultibase"].startswith("u")))' | tr -d '\r')
   [ -n "$SIDECAR_KEY" ] || fail "the sidecar's DID document holds no ML-DSA key"
   lead verify sidecar-only.json --trust "$SIDECAR_DID" --mldsa-key "$SIDECAR_DID=$SIDECAR_KEY" || fail "the sidecar's credential did not verify"
-  if lead verify sidecar-only.json > unpinned.log 2>&1; then
+  if lead verify sidecar-only.json --mldsa-key "$SIDECAR_DID=$SIDECAR_KEY" > unpinned.log 2>&1; then
     fail "a credential from a did:key nobody named verified"
   fi
+  refused_for unpinned.log "not pinned or listed"
   kill $SIDECAR 2>/dev/null
 fi
 
