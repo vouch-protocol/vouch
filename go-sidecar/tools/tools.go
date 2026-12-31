@@ -39,7 +39,9 @@ func ApproveTool(members Members) (Members, error) {
 func ToolDigest(members Members) (Members, error) { return run("toolDigest", members, false) }
 
 // AnalyzeTrifecta says whether a set of tools can read private data, take in
-// strange text and send things out ("capabilities", or a "credential").
+// strange text and send things out ("capabilities", or a "credential": the JSON
+// text of a credential, a grant or a grant chain). It gives an error when the
+// credential cannot be read in full, or names nothing.
 func AnalyzeTrifecta(members Members) (Members, error) { return run("trifecta", members, false) }
 
 // ScanText finds private keys in a text. The answer never holds a letter of a

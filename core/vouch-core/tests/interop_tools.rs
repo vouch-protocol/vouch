@@ -358,23 +358,120 @@ fn all_three_parts_are_lethal() {
 fn a_credential_is_read_from_its_signed_grants_only() {
     let credential = json!({
         "credentialSubject": {
-            "intent": {"action": "read", "target": "", "resource": 7},
-            "scope": ["web", 5],
+            "intent": {"action": "read", "target": ""},
+            "scope": ["web"],
             "delegationChain": [
                 // The link's own members are not signed by the grant: ignored.
                 {"intent": {"action": "send"}, "parentCredential": {"credentialSubject": {"intent": {"action": "fetch"}}}},
-                {"parentCredential": "not a grant"},
-                7
             ]
         }
     });
     let out = ok(json!({"fn": "trifecta", "credential": credential.to_string()}));
-    assert_eq!(out["capabilities"], json!(["read", "web", "5", "fetch"]));
+    assert_eq!(out["capabilities"], json!(["read", "web", "fetch"]));
     assert_eq!(out["lethal"], json!(false));
     assert_eq!(out["missing"], json!(["exfiltration"]));
-    // Not an object at all: nothing is named.
-    let out = ok(json!({"fn": "trifecta", "credential": "[1, 2]"}));
-    assert_eq!(out["capabilities"], json!([]));
+}
+
+/// A text or a list of texts, in the credential, in a grant of its chain and
+/// in a grant chain file (a list of grants).
+#[test]
+fn a_credential_may_name_several_of_each() {
+    let read = |credential: Value| {
+        ok(json!({"fn": "trifecta", "credential": credential.to_string()}))["capabilities"].take()
+    };
+    let grant = json!({"credentialSubject": {
+        "intent": {"action": ["read", "web"], "target": ["a", "b"], "resource": ["c", ""]},
+        "scope": "d",
+    }});
+    let all = json!(["read", "web", "a", "b", "c", "d"]);
+    assert_eq!(read(grant.clone()), all);
+    let call = json!({"credentialSubject": {
+        "intent": {"action": "send"},
+        "delegationChain": [{"parentCredential": grant}],
+    }});
+    let chained = json!(["send", "read", "web", "a", "b", "c", "d"]);
+    assert_eq!(read(call.clone()), chained);
+    assert_eq!(
+        read(json!([grant, {"credentialSubject": {"scope": ["e"]}}])),
+        json!(["read", "web", "a", "b", "c", "d", "e"])
+    );
+}
+
+/// What cannot be read in full is an error that names the part, never an
+/// answer about the rest.
+#[test]
+fn a_credential_that_cannot_be_read_in_full_has_no_answer() {
+    let of = |subject: Value| json!({"credentialSubject": subject});
+    let chain = |links: Value| of(json!({"intent": {"action": "read"}, "delegationChain": links}));
+    for (credential, says) in [
+        (
+            of(json!({"intent": {"action": {"any": "send"}}})),
+            "its action is not a text",
+        ),
+        (
+            of(json!({"intent": {"action": ["read", 5]}})),
+            "its action is not a text",
+        ),
+        (
+            of(json!({"intent": {"action": null}})),
+            "its action is not a text",
+        ),
+        (
+            of(json!({"intent": {"action": "read", "target": 5}})),
+            "its target is not a text",
+        ),
+        (
+            of(json!({"intent": {"action": "read", "resource": null}})),
+            "its resource is not a text",
+        ),
+        (
+            of(json!({"intent": {"action": "read"}, "scope": [["web"]]})),
+            "its scope is not a text",
+        ),
+        (
+            of(json!({"intent": {"action": "read"}, "scope": {"web": true}})),
+            "its scope is not a text",
+        ),
+        (
+            of(json!({"intent": {"resource": "inbox"}})),
+            "names no action",
+        ),
+        (
+            of(json!({"intent": ["read"]})),
+            "its intent is not an object",
+        ),
+        (
+            of(json!({"intent": {"action": [], "resource": ""}})),
+            "nothing to check",
+        ),
+        (of(json!({})), "nothing to check"),
+        (
+            json!({"credentialSubject": [{"intent": {"action": "read"}}]}),
+            "not an object",
+        ),
+        (json!({}), "not an object"),
+        (json!([1, 2]), "grant 1 of the list"),
+        (json!([]), "holds no grant"),
+        (json!("read"), "not an object"),
+        (chain(json!({})), "delegationChain is not a list"),
+        (
+            chain(json!([{"intent": {"action": "read"}}])),
+            "link 1 of its delegation chain",
+        ),
+        (
+            chain(json!([{"parentCredential": "{}"}])),
+            "carries no signed grant",
+        ),
+        (
+            chain(json!([{"parentCredential": of(json!({}))}])),
+            "nothing to check",
+        ),
+        (chain(json!([7])), "carries no signed grant"),
+    ] {
+        let said = call(json!({"fn": "trifecta", "credential": credential.to_string()}));
+        let said = said.expect_err(&credential.to_string()).to_string();
+        assert!(said.contains(says), "{credential}: {said}");
+    }
 }
 
 #[test]

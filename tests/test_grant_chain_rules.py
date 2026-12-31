@@ -983,12 +983,15 @@ def test_trifecta_reads_capabilities_from_each_grant(p, chain):
     lying["credentialSubject"]["delegationChain"] = links
     assert capabilities_from_credential(lying) == caps
     assert not analyze_credential(lying).lethal
-    # A link without a grant adds nothing; a grant's scope is read.
-    del links[1]["parentCredential"]
+    # A grant's scope is read. A link without its grant gives no answer.
     links[0]["parentCredential"]["credentialSubject"]["scope"] = ["http_post"]
+    g2_names = caps[-3:]
     assert capabilities_from_credential(lying) == (
-        ["read_email", "calendar", CAL] * 2 + ["http_post"]
+        ["read_email", "calendar", CAL] * 2 + ["http_post"] + g2_names
     )
+    del links[1]["parentCredential"]
+    with pytest.raises(ValueError, match="link 2 of its delegation chain, could not be read"):
+        capabilities_from_credential(lying)
 
 
 # ---------------------------------------------------------------------------

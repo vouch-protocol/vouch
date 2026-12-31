@@ -87,7 +87,7 @@ func TestSharedVectors(t *testing.T) {
 			}
 		}
 	}
-	if count != 81 {
+	if count != 100 {
 		t.Errorf("%d cases", count)
 	}
 }

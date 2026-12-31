@@ -41,7 +41,9 @@ pub fn tool_digest(members: Value) -> Result<Value> {
 }
 
 /// Whether a set of tools can read private data, take in strange text and
-/// send things out (`capabilities`, or a `credential`).
+/// send things out (`capabilities`, or a `credential`: the JSON text of a
+/// credential, a grant or a grant chain). An error when the credential cannot
+/// be read in full, or names nothing.
 pub fn analyze_trifecta(members: Value) -> Result<Value> {
     run("trifecta", members, false)
 }
