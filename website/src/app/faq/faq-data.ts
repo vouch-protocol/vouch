@@ -1542,7 +1542,7 @@ Built-in profiles map clauses of ISO 10218, ISO/TS 15066, the EU Machinery Regul
 
 The tool has to be in the robot's signed grant, from an operator the robot trusts. The point has to be inside the signed work area, and the force and speed inside the signed limits. A trusted emergency stop, a revoked grant, a stale heartbeat (when you give one) or a used-up call rate also refuses the call. A risky tool waits for a person's signed approval of that exact call. When a tool needs a person's yes, a step handed to the robot's own controller can only do what the tools that run without a person may do, so a grip that needs a person's yes is refused when it is asked for as a plain instruction.
 
-The operator can list the risky tools in the grant itself, for example \`needs_approval=["grip"]\` in \`issue_robot_grant\`. Then every guard under that grant asks a person before a grip, and we recommend doing it.
+New in the next release: the operator can list the risky tools in the grant itself, for example \`needs_approval=["grip"]\` in \`issue_robot_grant\`. Then every guard under that grant asks a person before a grip, and we recommend doing it.
 
 A refused call never reaches the hardware. The model is told why in plain words, so it can plan another step, and every decision goes into a record.
 
