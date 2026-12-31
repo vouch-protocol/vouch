@@ -899,7 +899,7 @@ static void the_default_policy_asks_for_both_signatures() {
   };
   const vouch::AgentIdentity helper = f.agent.helper({"crm_lookup"}, under);
   const vouch::AgentIdentity below = helper.helper({"crm_lookup"});
-  for (const vouch::AgentIdentity* agent : {&f.agent, &helper, &below}) {
+  for (const vouch::AgentIdentity* agent : std::initializer_list<const vouch::AgentIdentity*>{&f.agent, &helper, &below}) {
     const vouch::Decision d = f.guard->check_call(agent->sign_call("crm_lookup", args));
     check(d.allowed() && d.note().empty(), "a call with both signatures runs: " + d.reason() + " " + d.note());
   }

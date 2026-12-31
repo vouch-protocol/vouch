@@ -363,6 +363,7 @@ pub(crate) fn read_agent(agent: &str) -> Result<Line> {
 
 /// Put in a grant's `intent` whom it is for: an agent's line ([`read_line`])
 /// becomes its DID and the keys to name. A DID stays as it is.
+#[cfg(feature = "std")]
 pub(crate) fn split_delegatee(intent: &mut Map<String, Value>) -> Result<()> {
     let line = intent.get("delegatee").and_then(Value::as_str);
     let Some(line) = line.filter(|text| text.contains('=')) else {

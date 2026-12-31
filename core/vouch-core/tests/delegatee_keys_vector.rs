@@ -74,6 +74,7 @@ fn an_agents_line_is_read_and_written_the_same_way() {
     }
 }
 
+#[cfg(feature = "std")]
 #[test]
 fn a_policy_names_the_same_callers() {
     for case in vector("names") {
@@ -146,6 +147,7 @@ fn a_fleet_gets_the_answer_python_gives() {
     }
 }
 
+#[cfg(feature = "std")]
 #[test]
 fn a_call_has_the_strictest_tier_of_its_chain() {
     for entry in vector("tiers") {

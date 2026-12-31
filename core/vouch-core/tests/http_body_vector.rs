@@ -1,5 +1,6 @@
 //! Replays test-vectors/http-body/vector.json: request bodies that carry their
 //! credential themselves.
+#![cfg(feature = "std")]
 
 use serde_json::{json, Value};
 use std::path::Path;
