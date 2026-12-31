@@ -1,9 +1,10 @@
 # Post-Quantum Reference
 
-The post-quantum profile signs a credential twice: once with today's
+Every credential is signed twice by default (new in 5.0.0): once with today's
 signature (Ed25519) and once with a signature built to survive quantum
-computers (ML-DSA-44). Use it when a credential must stay trustworthy for
-years.
+computers (ML-DSA-44). `sign` and `delegate` add both, and verifiers expect
+both. Pass `post_quantum=False` to sign with Ed25519 alone, and
+`require_post_quantum=False` to accept that.
 
 Think of a document with two locks from two different makers. If one lock is
 ever picked, the other still holds.
@@ -28,17 +29,22 @@ proof is always there. See "SLH-DSA as a second post-quantum proof" below.
 - **Long-term audit trails.** Someone could record data now and break it later, once quantum computers exist (harvest-now-decrypt-later).
 - **Defense in depth.** If someone finds a way to break Ed25519, ML-DSA-44 still holds.
 
-What it costs: about 2.5 KB extra per credential, and about 3 ms extra signing
-time on M-series Apple silicon.
+What it costs: about 3.5 KB extra per credential, about 0.5 ms extra signing
+time and about 5 ms extra checking time on a laptop.
 
 ## Cryptosuite identifiers
 
-A cryptosuite is a named recipe for signing. These are the three Vouch Protocol uses:
+A cryptosuite is a named recipe for signing. These are the ones Vouch Protocol uses.
+ML-DSA-87 (`mldsa87-jcs-2024`) is built but refused until the W3C draft defines it.
+Pick the ML-DSA level when you make the identity
+(`vouch init --post-quantum-suite mldsa65-jcs-2024`). One key slot holds one
+ML-DSA key, and a proof whose level differs from its key is refused.
 
 | Cryptosuite | Algorithm | proofValue encoding |
 |---|---|---|
 | `eddsa-jcs-2022` | Ed25519 | base58btc multibase (`z`) |
-| `mldsa44-jcs-2024` | ML-DSA-44 (FIPS 204) | base64url-nopad multibase (`u`) |
+| `mldsa44-jcs-2024` | ML-DSA-44 (FIPS 204), the default | base64url-nopad multibase (`u`) |
+| `mldsa65-jcs-2024` | ML-DSA-65 (FIPS 204), an option | base64url-nopad multibase (`u`) |
 | `slhdsa128-jcs-2024` | SLH-DSA-SHA2-128s (FIPS 205) | base64url-nopad multibase (`u`) |
 
 `mldsa44-jcs-2024` and `slhdsa128-jcs-2024` are the identifiers from the W3C
@@ -119,7 +125,7 @@ keys side by side:
             "id": "did:web:agent.example.com#key-2",
             "type": "Multikey",
             "controller": "did:web:agent.example.com",
-            "publicKeyMultibase": "z4sd..."
+            "publicKeyMultibase": "u..."
         }
     ],
     "assertionMethod": [
@@ -130,17 +136,20 @@ keys side by side:
 ```
 
 - The Ed25519 key is written as a JsonWebKey2020 method with its JWK.
-- The ML-DSA-44 key is written as a Multikey (base58btc, `z`). It carries the
-  registered multicodec `mldsa-44-pub` (`0x1210`), so its Multikey starts with
-  `z4sd`.
+- The ML-DSA-44 key is written as a Multikey in base64url, starting with `u`,
+  as the W3C draft writes it. It carries the registered multicodec
+  `mldsa-44-pub` (`0x1210`; ML-DSA-65 is `0x1211`). A key starting with `z` is
+  refused, so identities saved before 5.0 must be made again.
+  `vouch init` says so and prints the command:
+  `vouch init --replace-old-identity`. It keeps the old file with
+  `.before-5.0` added to its name.
 - The SDKs sign the Ed25519 proof as `#key-1` and the ML-DSA-44 proof as
   `#key-2`. A did:key names the Ed25519 key by its key value instead,
   `did:key:z6Mk...#z6Mk...`.
 - The Vouch Protocol `multikey` modules handle encoding and decoding.
 
-One thing that trips people up: the multibase prefix for a Multikey and the one
-for a `proofValue` are set by different specifications. So the ML-DSA-44 key
-starts with `z`, while the ML-DSA-44 proof value starts with `u`.
+The first letter tells you how to read a value: Ed25519 keys and proof values
+start with `z`, and ML-DSA and SLH-DSA keys and proof values start with `u`.
 
 ## SLH-DSA as a second post-quantum proof
 
@@ -187,7 +196,7 @@ Add the key to a saved identity, then publish it:
 
 ```bash
 vouch init --domain agent.example.com --add-post-quantum-key --slh-dsa
-vouch did-document --did did:web:agent.example.com --post-quantum
+vouch did-document --did did:web:agent.example.com
 ```
 
 1. The first command keeps your existing keys and adds the SLH-DSA key. It
@@ -196,11 +205,9 @@ vouch did-document --did did:web:agent.example.com --post-quantum
 2. The second command prints the DID document with `#key-2` and `#key-3`
    listed for assertions.
 
-`sign_post_quantum` (new in 4.5.0; on 4.4.1 use `sign_hybrid`) always makes the Ed25519 proof and the ML-DSA-44 proof. A
-signer that holds an SLH-DSA key adds the third proof, SLH-DSA, by itself. Its
-earlier name, `sign_hybrid`, still works and makes the same proofs. You can also
-choose the post-quantum proofs by name with `post_quantum_suites=` (new in 4.5.0; on 4.4.1 use `suites=`) (earlier
-name `suites=`):
+`sign` makes the Ed25519 proof and the ML-DSA-44 proof by default. A
+signer that holds an SLH-DSA key adds the third proof, SLH-DSA, by itself. You can also
+choose the post-quantum proofs by name with `post_quantum_suites=`:
 
 ```python
 signed = signer.sign_post_quantum(action="read", target="files", resource="https://files.example/x")
@@ -213,21 +220,21 @@ signed = signer.sign_post_quantum(
 # proofs: eddsa-jcs-2022, slhdsa128-jcs-2024
 ```
 
-With an `Agent`, the short way is one call. `agent.add_post_quantum_key()` adds
+With an `AgentIdentity`, the short way is one call. `agent.add_post_quantum_key()` adds
 a post-quantum key to an identity that has none, saves it where the identity is
-saved and keeps the DID. A new `Agent` holds its ML-DSA-44 key from the start.
+saved and keeps the DID. A new `AgentIdentity` holds its ML-DSA-44 key from the start.
 
 ```python
-agent = Agent()
+agent = AgentIdentity()
 agent.add_post_quantum_key("slhdsa128-jcs-2024")
 signed = agent.sign_post_quantum(action="read", target="files", resource="https://files.example/x")
 ok, passport = agent.verify(signed, require_post_quantum=True)
 ```
 
-`Agent.from_backend(did, public_key, sign)` is an identity whose Ed25519 key stays
+`AgentIdentity.from_backend(did, public_key, sign)` is an identity whose Ed25519 key stays
 in a cloud key service or a hardware key. Each credential is checked against
-`public_key` before it is handed out. New in the next release: `add_post_quantum_key`,
-`sign_post_quantum` and `from_backend` on an `Agent`.
+`public_key` before it is handed out. New in 5.0.0: `add_post_quantum_key`,
+`sign_post_quantum` and `from_backend` on an `AgentIdentity`.
 
 In other languages:
 
@@ -267,7 +274,7 @@ A verifier can name the suites every credential must carry. It does this in
 - A credential whose proofs lack one of them is refused with "the credential's
   proofs do not include a required cryptosuite", before any signature is
   checked.
-- Leave the setting out and nothing changes.
+- Leave the setting out and the default holds: both signatures are expected.
 - The same rule is `require_suites=` in Python, `requireSuites` in TypeScript
   and `WithRequireSuites` in Go.
 
@@ -284,7 +291,7 @@ policy can pin an issuer's post-quantum keys next to its Ed25519 key, in
     "keys": {
       "did:web:agent.example.com": {
         "ed25519": "z6Mk...",
-        "mldsa44": "z...",
+        "mldsa": "u...",
         "slhdsa128": "u..."
       }
     }
@@ -294,7 +301,7 @@ policy can pin an issuer's post-quantum keys next to its Ed25519 key, in
 
 - A pinned post-quantum key checks that suite's proof. The issuer's
   credentials, and every grant it issues, must then carry that proof.
-- An SLH-DSA Multikey starts with `u`. The other two start with `z`.
+- ML-DSA and SLH-DSA Multikeys start with `u`. The Ed25519 one starts with `z`.
 - Without a policy, you have two choices:
   - hand the verifier the key (`slhdsa128_public_key=` in Python,
     `slhdsa128PublicKey` in TypeScript, `WithSLHDSA128PublicKey` in Go), or
@@ -312,12 +319,11 @@ grant in a delegation chain, as well as for the credential.
 A DID that signs grants or status lists (the published list of cancelled
 credentials) uses one form of proof on all of them:
 
-- **Ed25519 alone.** The default, for `sign` and for `sign_status_list`. Right
-  for a did:key, and for a did:web whose document lists the Ed25519 key only.
-- **Ed25519 and the post-quantum proofs.** For an issuer whose document
-  publishes a post-quantum key, or whose key is pinned in `trust.keys`. Sign
-  grants with `sign_post_quantum` and the list with `post_quantum=True`. Do that
-  first, and publish the key after it.
+- **Ed25519 and the post-quantum proofs.** The default, for `sign`, `delegate`
+  and `sign_status_list`.
+- **Ed25519 alone.** For a signer with no post-quantum key, or a key held in a
+  cloud key service. Pass `post_quantum=False`, and have verifiers set
+  `require_post_quantum=False`.
 
 A verifier refuses a grant or a list when a post-quantum proof is missing that
 the issuer's known keys call for, and when there is one whose key it does not
@@ -331,7 +337,7 @@ A verifier checks the proofs it understands:
 |---|---|
 | Understands `eddsa-jcs-2022` only | Picks that proof out of the array and validates it on its own |
 | Understands `mldsa44-jcs-2024` only | Picks that proof out of the array and validates it on its own |
-| Vouch Protocol verification | Validates both proofs, and accepts the credential when both pass |
+| Vouch Protocol verification | Validates both proofs, accepts the credential when both pass, and by default refuses one with only the Ed25519 proof |
 
 Verifiers go through the `proof` array and match on `cryptosuite`. So a
 verifier that doesn't support ML-DSA-44 yet still gets a useful classical
@@ -346,24 +352,29 @@ document. Then both the Ed25519 proof and the ML-DSA-44 proof must verify.
 ```python
 import vouch
 
-ok, passport = vouch.verify(signed, mldsa44_public_key=mldsa_pub)
+ok, passport = vouch.verify(signed, mldsa_public_key=mldsa_pub)
 ```
 
 ```ts
 // Ed25519 key, clock skew in seconds, then the ML-DSA-44 key in the options.
-const result = await Verifier.verify(signed, edPublicKey, 30, { mldsa44PublicKey: mldsaPub });
+const result = await Verifier.verify(signed, edPublicKey, 30, { mldsaPublicKey: mldsaPub });
 ```
 
 Without an ML-DSA-44 key, and with none in the issuer's DID document, the
 answer is not valid ("no ML-DSA-44 key to check the post-quantum proof with").
-When you pass only the Ed25519 key, Python raises `MissingMLDSA44KeyError`,
-which says which key to supply.
+`vouch.verify` in Python gives that answer too, as a refusal you can read.
+`Verifier.verify` raises `MissingMLDSAKeyError` there, which says which key
+to supply.
+
+An ML-DSA signature of one size cannot be checked with a key of the other.
+The reason says so, for example "the ML-DSA proof is ML-DSA-65 and the
+issuer's ML-DSA key is ML-DSA-44".
 
 The verifier also refuses a downgrade. A credential with only a classical proof
-is refused ("a post-quantum proof is required") in any of these cases:
+is refused ("a post-quantum proof is required") by default. It is refused even
+with `require_post_quantum=False` in any of these cases:
 
 - you supply an ML-DSA-44 key,
-- you set `require_post_quantum=True`, or
 - the issuer's DID document publishes an ML-DSA-44 key under `assertionMethod`.
 
 The ML-DSA-44 key you supply is the credential issuer's. So it requires the
@@ -372,10 +383,10 @@ post-quantum proof on the credential itself.
 A delegation grant (a signed hand-off of permission) needs its post-quantum
 proof in any of these cases:
 
-- the post-quantum profile is required,
+- the verifier keeps the default (`require_post_quantum` true),
 - `requireSuites` names it, or
 - the grant issuer's own ML-DSA-44 key is known: pinned, from
-  `mldsa44_key_resolver=`, or from its DID document.
+  `mldsa_key_resolver=`, or from its DID document.
 
 ## Issuing post-quantum credentials
 
@@ -392,8 +403,8 @@ import vouch
 from vouch import generate_identity, Signer
 
 keys = generate_identity("agent.example.com")
-signer = Signer(private_key=keys.private_key_jwk, did=keys.did)
-signed = signer.sign_post_quantum(
+signer = Signer.from_keypair(keys)   # carries both keys
+signed = signer.sign(
     action="submit_claim",
     target="claim:HC-001",
     resource="https://insurance.example.com/claims/HC-001",
@@ -401,12 +412,12 @@ signed = signer.sign_post_quantum(
 
 # This signer holds no SLH-DSA key, so the credential carries two proofs:
 # Ed25519 and ML-DSA-44. The verifier needs the ML-DSA-44 key
-# too. A did:web DID lists it in its DID document (`vouch did-document
-# --post-quantum` writes that version). For a local check, pass it:
+# too. A did:web DID lists it in its DID document (`vouch did-document`
+# writes it). For a local check, pass it:
 ok, passport = vouch.verify(
     signed,
     public_key=keys.public_key_jwk,
-    mldsa44_public_key=signer.public_key_mldsa44(),
+    mldsa_public_key=signer.public_key_mldsa(),
 )
 ```
 
@@ -417,19 +428,19 @@ npm install @vouch-protocol-official/sdk
 ```
 
 ```ts
-import { Signer, generateIdentity } from '@vouch-protocol-official/sdk';
+import { AgentIdentity } from '@vouch-protocol-official/sdk';
 
-const keys = await generateIdentity('agent.example.com');
-const signer = new Signer({ privateKey: keys.privateKeyJwk, did: keys.did! });
-const signed = await signer.signPostQuantum({
+// A new identity holds both keys.
+const agent = await AgentIdentity.create('agent.example.com');
+const signed = await agent.signer.sign({
   intent: {
     action: 'submit_claim',
     target: 'claim:HC-001',
     resource: 'https://insurance.example.com/claims/HC-001',
   },
 });
-// The signer makes its ML-DSA-44 key on first use. Give the verifier its public
-// half with signer.publicKeyMLDSA44() (see the verification example above).
+// Give the verifier the ML-DSA public key with agent.signer.publicKeyMLDSA()
+// (see the verification example above).
 ```
 
 The example uses top-level `await`. Save it as a `.mts` file, or as a `.ts`
@@ -438,34 +449,23 @@ file in a package with `"type": "module"`.
 ### Go
 
 Post-quantum signing is built into the sidecar (the small signing service
-that runs next to your app). To use it:
-
-1. Turn it on in the sidecar's policy file (`vouch-policy.json`) with
-   `signing.hybrid`.
-2. Start the sidecar with that policy.
-
-```json
-{
-  "version": 1,
-  "signing": { "hybrid": true }
-}
-```
+that runs next to your app), and it is on by default. All `/sign` requests
+produce credentials carrying both proofs.
 
 ```bash
 vouch-sidecar --did <your DID> --policy vouch-policy.json
 ```
 
-Your policy also needs the rules that let the sidecar sign, as `vouch onboard`
-writes them. `vouch policy check` lists any problem in the file.
-
-All `/sign` requests now produce credentials carrying the proof set.
+Your policy needs the rules that let the sidecar sign, as `vouch onboard`
+writes them. `vouch policy check` lists any problem in the file. For Ed25519
+alone, set `"signing": {"hybrid": false}`.
 
 A verifier needs the ML-DSA-44 key to check it:
 
 - For a did:web identity, host the DID document that lists both keys
-  (`vouch did-document --post-quantum` writes it).
+  (`vouch did-document` writes it).
 - A did:key carries only the Ed25519 key. So a verifier is given the ML-DSA-44
-  key directly (`mldsa44_public_key=` in Python, `mldsa44PublicKey` in
+  key directly (`mldsa_public_key=` in Python, `mldsaPublicKey` in
   TypeScript).
 - Servers in Go need a function that fetches DID documents:
   `signer.WithGuardDIDDocumentFetcher(fetch)`. Python and TypeScript servers
@@ -476,8 +476,8 @@ The sidecar signs with the two keys saved in your identity:
 - If the identity is locked with a passphrase, the sidecar opens it with
   `VOUCH_KEY_PASSPHRASE`, or asks for the passphrase when you run it in a
   terminal.
-- A cloud key (`kms:`) signs Ed25519 proofs only. So it can't be combined with
-  `signing.hybrid`, and `/sign/hybrid` with a cloud key answers 409.
+- A cloud key (`kms:`) signs Ed25519 proofs only. So it needs
+  `"signing": {"hybrid": false}`, and `/sign/hybrid` with a cloud key answers 409.
 - `vouch init` creates both keys, the Ed25519 key and the ML-DSA-44 key, and
   saves them together. So the same pair signs on every start, and the `#key-2`
   you publish stays true.
@@ -491,11 +491,10 @@ an identity made before the second key was saved:
 2. Run `vouch init --domain <your domain> --add-post-quantum-key` (or
    `--did <your DID>` in place of `--domain`, for any identity). The command
    keeps your existing key and adds the new one.
-3. Set `signing.hybrid`.
+3. Start the sidecar. It signs both proofs.
 
-A policy can also require the proof set from callers with
-`credential.requirePostQuantum`. Then a guard refuses a credential that carries
-only the classical proof. `credential.requireSuites` names the exact suites a
+A guard requires both proofs from callers by default. Set
+`"credential": {"requirePostQuantum": false}` to accept Ed25519 alone. `credential.requireSuites` names the exact suites a
 credential must carry (see "Requiring suites in the policy" above).
 
 ## Test vector
@@ -518,18 +517,90 @@ ML-DSA-44 and SLH-DSA signing use fresh randomness, so two signatures over one
 message differ. That's why the vectors are checked by verifying, never by
 comparing signature bytes.
 
+## Job cards, yeses and stops
+
+Job cards, yeses and stops carry both signatures by default, two separate
+proofs: the Ed25519 proof first, then the ML-DSA proof. The card names
+the owner's ML-DSA key in `policy.job.mldsaPublicKey`, under the
+Ed25519 proof. `vouch job`, `job_card`, `sign_job_approval` and
+`sign_job_stop` (and their names in the other languages) do this by
+themselves. An owner with an Ed25519 key alone signs everything once, and a
+guard takes that only when it opts out.
+
+A guard checks them with the owner's pinned keys, so put both keys in
+`trust.keys`:
+
+```json
+"trust": {"keys": {"did:key:z6Mk...": {"ed25519": "z6Mk...", "mldsa": "u..."}}}
+```
+
+`vouch job` prints the pin line to copy. The pin is the key: a card that
+names another key is refused with `job_no_card`, and so is a card that lost
+a proof. A yes or a stop like that counts for nothing. The key a card names
+for itself counts only when the guard opts out with
+`"credential": {"requirePostQuantum": false}`.
+The JSON rules that check a card, a yes or a stop on their own take
+`requirePostQuantum` too.
+
+### Helper calls
+
+Helpers work under the default policy. `helper` and `sign_call` (TypeScript
+`helper` and `signCall`) sign with Ed25519 alone by default, because a helper
+is made while the job runs and no guard can pin its ML-DSA key.
+
+The only setup is the owner's pin, with both keys, as above. A guard then
+takes a call with the Ed25519 signature alone only under a card whose owner
+is pinned this way, and only when the card names that same ML-DSA key. The
+card itself still needs both signatures. Every other call follows
+`requirePostQuantum`, which stays on.
+
+An agent whose own ML-DSA key the guard pins passes `post_quantum=True` to
+`sign_call`. A pinned key always needs its signature.
+
+This goes for the lead agent too. Under a job card, the agents' own calls
+carry the Ed25519 signature alone, unless the guard pins that agent with an
+ML-DSA key. The card limits what those calls can do, and the card itself has
+both signatures.
+
+`requirePostQuantumJobCards` is for a guard that turns
+`requirePostQuantum` off and still wants card owners pinned.
+
+### The guard log says which key to pin
+
+A call can fail because your policy has no ML-DSA key for a `did:key` it
+trusts: the caller, or the owner of the card. The guard's log line then says
+so and shows the `trust.keys` entry to add. The caller is not told.
+
+### What stays Ed25519
+
+Count answers, freezes, live passes, vitals answers and sidecar heartbeats
+stay Ed25519. They last seconds and are checked within seconds.
+Post-quantum signatures protect records that must stay trustworthy for
+years.
+
+### The vitals counter
+
+The vitals counter takes the owners' pins:
+`VitalsCounter(..., owner_keys={did: {"ed25519": ..., "mldsa": ...}})`, or
+`vouch vitals --counter --mldsa-key DID=KEY` (`vouch whoami --mldsa-key`
+prints the key). Calls under a card are counted only for an owner pinned
+this way, and the counter warns at start-up about an owner with no ML-DSA
+pin. With a pin, the owner's card,
+reads and family codes are checked with both keys.
+
+Every count, request id, yes and stop names the card by its digest, which
+covers both proofs, so a changed or dropped proof is another card.
+
 ## Migration sequence
 
-The proof set is the middle step in a three-phase move to post-quantum
-signatures, in line with NIST CNSA 2.0:
+From 5.0.0 the proof set is the default in Vouch Protocol, in line with NIST
+CNSA 2.0:
 
-1. **Current**: classical Ed25519 default, the post-quantum proof set OPTIONAL
-2. **As CNSA 2.0 phase-in advances**: the proof set becomes RECOMMENDED for regulated sectors
-3. **Long-term**: classical-only signatures reach end-of-life; the proof set or a pure-PQ proof REQUIRED
+1. **Now (the default)**: both proofs, Ed25519 and ML-DSA. Ed25519 alone is an
+   opt-out, for old signers and cloud-held keys.
+2. **Long-term**: classical-only signatures reach end-of-life.
 
-If you work in a regulated sector, adopt the proof set now for credentials
-you must keep for a long time (multi-year audit trails). Classical-only is
-still fine for short-lived credentials.
+A CNSA 2.0 rule that names ML-DSA-87 has to wait for the W3C draft to define it.
 
 ## Implementation files
 
@@ -546,21 +617,18 @@ The full implementation guide is at `docs/hybrid-pq-implementation-guide.md`.
 
 On Apple M2 (2024):
 
-| Operation | Ed25519 only | Post-quantum proof set |
+| Operation | Ed25519 only | Ed25519 and ML-DSA-44 |
 |---|---|---|
-| Sign | ~50 µs | ~3 ms |
-| Verify | ~150 µs | ~3 ms |
-| Credential size | ~700 bytes | ~3.2 KB |
+| Sign | ~0.3 ms | ~0.8 ms |
+| Verify | ~0.6 ms | ~5 ms |
+| Credential size | ~1 KB | ~4.5 KB |
 
-The proof set is ~20-60x slower for signing and ~5x bigger on the wire.
-
-- For most agent workflows (one credential per minute or less), that's fine.
-- For high-throughput inner loops (>100 credentials/second), consider
-  classical-only, and rotate the underlying key more often.
+Measured on a laptop with the Python SDK. Where size matters more than
+quantum safety, sign with `post_quantum=False`.
 
 ## HTTP header size
 
-A credential carrying the proof set is about 3 KB, and a delegation chain adds
+A credential carrying the proof set is about 4.5 KB, and a delegation chain adds
 the grants it carries.
 
 - Send it in the `Vouch-Credential` header, as for any credential.
@@ -574,10 +642,6 @@ the grants it carries.
 
 ## Common errors
 
-- **`pip install vouch-protocol` has to build `pqcrypto` from source**: the
-  package ships prebuilt wheels for mainstream platforms, so this only happens
-  on an unusual one. Install a C compiler and the Python headers (on Ubuntu,
-  `apt install build-essential python3-dev`), then try again.
 - **Verifier reads only the first proof**: `proof` is an array under this
   profile. Go through every item and match on `cryptosuite`.
 - **Verifier decodes every proof value as base58**: decode by the multibase
@@ -590,4 +654,4 @@ the grants it carries.
 
 ## A post-quantum key from your own lookup
 
-When your own key lookup (such as `mldsa44_key_resolver`) returns a post-quantum key for a signer, that signer's post-quantum proof becomes required. Nobody can strip it and pass on the Ed25519 proof alone. A key you pin in the policy counts the same way.
+When your own key lookup (such as `mldsa_key_resolver`) returns a post-quantum key for a signer, that signer's post-quantum proof becomes required. Nobody can strip it and pass on the Ed25519 proof alone. A key you pin in the policy counts the same way.

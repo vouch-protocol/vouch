@@ -43,7 +43,7 @@ public static class LiveCosign
             ["authorityEpoch"] = authorityEpoch,
             ["status"] = status,
             ["nonce"] = string.IsNullOrEmpty(nonce) ? null : nonce,
-            ["created"] = VouchAgent.Iso(created ?? DateTimeOffset.UtcNow),
+            ["created"] = AgentIdentity.Iso(created ?? DateTimeOffset.UtcNow),
         };
         var prepared = (JsonObject)JsonNode.Parse(Vouch.AuthorityStateRules(prepare.ToJsonString()))!;
         byte[]? signature;

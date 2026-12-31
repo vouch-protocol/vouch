@@ -154,6 +154,10 @@ type BuildPerceptionOptions struct {
 	LogCount     *int // the number of log entries up to LogHead; nil omits it
 	ValidSeconds int
 	ValidFrom    time.Time
+	// PostQuantum says whether the credential carries the ML-DSA proof beside
+	// the Ed25519 one. nil, the default, means yes, so the signer needs its
+	// ML-DSA key. signer.Bool(false) signs with the Ed25519 key alone.
+	PostQuantum *bool
 }
 
 // BuildPerceptionAttestation builds a signed PerceptionProvenanceCredential
@@ -171,7 +175,7 @@ func BuildPerceptionAttestation(s *signer.Signer, opts BuildPerceptionOptions) (
 	if _, err := windowArgs(p, opts.ValidFrom, opts.ValidSeconds, "validFrom"); err != nil {
 		return nil, err
 	}
-	cred, err := build(s, "build_perception_attestation", withParams(p))
+	cred, err := build(s, "build_perception_attestation", withParams(p), opts.PostQuantum)
 	if err != nil {
 		return nil, &PerceptionError{strings.TrimPrefix(err.Error(), "robotics: ")}
 	}

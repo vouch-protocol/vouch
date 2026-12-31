@@ -3,7 +3,7 @@ package signer
 import "time"
 
 // Compute counted in two books, the operator's and the provider's (new in
-// the next release), as vouch.profiles.pacing.custody does it in Python. The
+// sidecar 1.0.0), as vouch.profiles.pacing.custody does it in Python. The
 // rules, and every reason, are the Rust core's. Records are JSON objects. An
 // error is a refusal.
 

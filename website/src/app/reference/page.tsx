@@ -22,7 +22,7 @@ export const metadata: Metadata = {
         'The Vouch Protocol developer reference: every policy setting, command, sidecar route and refusal message, and the Python, TypeScript, Go, Rust, .NET, JVM and Swift APIs.',
 };
 
-/** The kind of an entry, with its "new in 4.5.0" mark when it has one. */
+/** The kind of an entry, with its "new in 5.0.0" mark when it has one. */
 function kindOf(kind: string, newIn?: string): string {
     return newIn ? `${kind} · new in ${newIn}` : kind;
 }

@@ -14,6 +14,7 @@ def digest(text):
 # 1. The agent writes a reply and signs a disclosure over the text's digest:
 #    "this content is AI generated, and I made it".
 agent = vouch.generate_identity()  # a throwaway identity, kept in memory
+mldsa_key = agent.mldsa_keypair()[0]  # its post-quantum public key
 reply = "Your refund of $42.18 was approved this morning and should reach your account within three business days."
 disclosure = vouch.sign(
     agent, action="disclose", target="ai-generated-content", resource=digest(reply)
@@ -24,7 +25,9 @@ def check(label, text, credential, expect):
     """A reader checks the signature, then checks that the disclosure covers
     this exact text. A disclosure can be checked again and again, so the
     memory that refuses a second use is turned off."""
-    result = vouch.verify(credential, agent.public_key_jwk, replay_store=False)
+    result = vouch.verify(
+        credential, agent.public_key_jwk, mldsa_public_key=mldsa_key, replay_store=False
+    )
     if not result.valid:
         verdict = f"refused ({result.reason})"
     elif result.passport.resource != digest(text):

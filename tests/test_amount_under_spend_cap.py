@@ -28,7 +28,7 @@ from vouch.guard import Call, Guard
 from vouch.guard._engine import DETAIL_AMOUNT, DETAIL_CALL_AMOUNT, DETAIL_SCOPE
 from vouch.identity.fleet import verify_delegated_chain
 from vouch.policy import Policy
-from vouch.replay import MemoryNonceTracker
+from vouch.replay import MemoryReplayStore
 from vouch.verifier import Verifier, verify_delegation_chain
 
 BANK = "https://bank.example/accounts/7"
@@ -68,11 +68,11 @@ class Capped:
         )
 
     def verdict(self, credential: Dict[str, Any]) -> Optional[str]:
-        return verify_delegation_chain(credential, trusted_roots=[self.root.did])
+        return verify_delegation_chain(credential, trusted_root=[self.root.did])
 
     def verifies(self, credential: Dict[str, Any]) -> bool:
         return Verifier.verify(
-            credential, public_key=self.b.get_public_key_multikey(), trusted_roots=[self.root.did]
+            credential, public_key=self.b.get_public_key_multikey(), trusted_root=[self.root.did]
         )[0]
 
 
@@ -198,7 +198,7 @@ def test_a_fleet_leaf_with_no_amount_under_a_cap_is_refused():
     leaf = world.b.sign(intent=dict(PAY), delegation_chain=links, valid_seconds=60)
     result = verify_delegated_chain(
         [world.root_grant, world.a_grant, leaf],
-        trusted_roots=roots,
+        trusted_root=roots,
         allow_did_resolution=False,
         check_status=False,
         replay_store=False,
@@ -207,7 +207,7 @@ def test_a_fleet_leaf_with_no_amount_under_a_cap_is_refused():
     honest = world.b.sign(intent=dict(PAY, amount=50), parent_credential=world.grants)
     result = verify_delegated_chain(
         [world.root_grant, world.a_grant, honest],
-        trusted_roots=roots,
+        trusted_root=roots,
         allow_did_resolution=False,
         check_status=False,
         replay_store=False,
@@ -232,7 +232,7 @@ def _guard(world: Capped) -> Guard:
             },
             env={},
         ),
-        replay_store=MemoryNonceTracker(),
+        replay_store=MemoryReplayStore(),
     )
 
 

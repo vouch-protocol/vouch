@@ -276,13 +276,12 @@ pub fn recover_identity(shares: &[Vec<u8>], did: Option<&str>) -> Result<Recover
 pub const SHARE_PREFIX: &str = "vouch-recovery-2:";
 const SET_ID_LEN: usize = 8;
 const BACKUP_VERSION: u64 = 2;
-const MLDSA44: &str = "ML-DSA-44";
-const MLDSA44_KEY_ID: &str = "#key-2";
+const MLDSA_KEY_ID: &str = "#key-2";
 /// The deepest nesting a backup's JSON may have (the reference's limit for
 /// every saved-identity text).
 const MAX_BACKUP_DEPTH: usize = 64;
 
-/// A further key of an identity carried in a backup, such as its ML-DSA-44
+/// A further key of an identity carried in a backup, such as its ML-DSA
 /// key in the "#key-2" slot. The private key is wiped from memory on drop.
 #[derive(Clone)]
 pub struct BackupKey {
@@ -329,7 +328,7 @@ impl Drop for RecoveredBackup {
 
 /// Checks one further key as the reference does: every field present, slot
 /// and algorithm agree, and a post-quantum key's halves belong together (an
-/// ML-DSA-44 private half is exactly the one key generation makes for its
+/// ML-DSA private half (of any level) is exactly the one key generation makes for its
 /// public half, see [`crate::mldsa_check`]; an SLH-DSA-SHA2-128s public key is
 /// the one its secret key makes). The texts are the reference's.
 fn check_backup_key(key: &BackupKey) -> core::result::Result<(), String> {
@@ -340,15 +339,15 @@ fn check_backup_key(key: &BackupKey) -> core::result::Result<(), String> {
     {
         return Err("a key entry is malformed".into());
     }
-    if (key.alg == MLDSA44) != (key.id == MLDSA44_KEY_ID) {
+    let level = crate::pq::MlDsaLevel::of_name(&key.alg);
+    if level.is_some() != (key.id == MLDSA_KEY_ID) {
         return Err("a key entry is malformed".into());
     }
     let (want_alg, public_len, private_len) = match key.alg.as_str() {
-        MLDSA44 => (
-            MLDSA44,
-            crate::pq::MLDSA44_PUBLIC_LEN,
-            crate::pq::MLDSA44_SECRET_LEN,
-        ),
+        _ if level.is_some() => {
+            let level = level.unwrap_or(crate::pq::MlDsaLevel::L44);
+            (level.name(), level.public_len(), level.secret_len())
+        }
         crate::multikey::SLHDSA128 => (
             crate::multikey::SLHDSA128,
             crate::slh::SLHDSA128_PUBLIC_LEN,
@@ -357,16 +356,21 @@ fn check_backup_key(key: &BackupKey) -> core::result::Result<(), String> {
         _ => return Ok(()),
     };
     let alg = &key.alg;
-    let (decoded_alg, public) = crate::proof_json::multikey_decode(&key.public_key)
-        .map_err(|_| format!("saved {alg} public key is not a Multikey"))?;
+    let (decoded_alg, public) =
+        crate::proof_json::multikey_decode(&key.public_key).map_err(|e| match e {
+            CoreError::Json(t) if t == crate::multikey::REASON_PQ_KEY_NOT_BASE64URL => {
+                format!("saved {alg} public key: {t}")
+            }
+            _ => format!("saved {alg} public key is not a Multikey"),
+        })?;
     if decoded_alg != want_alg || public.len() != public_len {
         return Err(format!("saved {alg} public key is not an {want_alg} key"));
     }
     if key.private_key.len() != private_len {
         return Err(format!("saved {alg} private key is the wrong size"));
     }
-    let matches = if want_alg == MLDSA44 {
-        crate::mldsa_check::mldsa44_keys_match(&public, &key.private_key)
+    let matches = if level.is_some() {
+        crate::mldsa_check::mldsa_keys_match(&public, &key.private_key)
     } else {
         crate::slh::SlhDsa128KeyPair::from_secret(&key.private_key)
             .is_ok_and(|pair| pair.public_key()[..] == public[..])
@@ -711,16 +715,16 @@ mod tests {
 
     fn mldsa_backup_key(private_key: Vec<u8>, public_key: &[u8]) -> BackupKey {
         BackupKey {
-            id: MLDSA44_KEY_ID.into(),
-            alg: MLDSA44.into(),
-            public_key: crate::multikey::encode_mldsa44_public(public_key).unwrap(),
+            id: MLDSA_KEY_ID.into(),
+            alg: "ML-DSA-44".into(),
+            public_key: crate::multikey::encode_mldsa_public(public_key).unwrap(),
             private_key,
         }
     }
 
     #[test]
     fn backup_keys_are_checked_by_recomputing_the_key() {
-        let pair = crate::pq::MlDsa44KeyPair::generate().unwrap();
+        let pair = crate::pq::MlDsaKeyPair::generate(crate::pq::MlDsaLevel::L44).unwrap();
         let (pk, sk) = (pair.public_key(), pair.secret_key());
         let seed = [4u8; ED25519_SEED_LEN];
         let good = mldsa_backup_key(sk.to_vec(), &pk);

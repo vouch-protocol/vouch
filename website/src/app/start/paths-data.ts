@@ -128,7 +128,7 @@ export const PATHS: VisitorPathData[] = [
     steps: [
       {
         title: 'Require post-quantum proofs',
-        body: 'A credential can carry an Ed25519 proof and an ML-DSA-44 proof over the same bytes, plus an optional hash-based SLH-DSA proof. Name the proofs you require with credential.requireSuites in the policy file, and a credential without one of them is refused.',
+        body: 'A credential carries an Ed25519 proof and an ML-DSA-44 proof over the same bytes, plus an optional hash-based SLH-DSA proof. Name the proofs you require with credential.requireSuites in the policy file, and a credential without one of them is refused.',
         command: 'vouch init --add-post-quantum-key --slh-dsa',
       },
       {

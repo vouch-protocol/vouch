@@ -159,6 +159,8 @@ def test_every_loader_error_vector_is_documented_on_its_key():
     assert missing == []
 
 
+# The documented defaults are the real ones, post-quantum included.
+@pytest.mark.post_quantum_default
 def test_policy_defaults_are_the_loaders():
     from vouch.policy import Policy
 
@@ -248,6 +250,15 @@ def test_every_cli_example_parses(path, command):
         if parser is None:
             pytest.skip("the media-server extra is not installed")
         parser.parse_args(argv[2:])
+        return
+    if argv[0] == "job":
+        # vouch job takes its agent's command after "--" off before argparse
+        # reads the rest, as cli.main does.
+        from vouch.cli._job import split_command, take_words
+
+        argv, command = split_command(argv)
+        args, rest = gen_cli.vouch_parser().parse_known_args(argv)
+        assert take_words(args, rest, command) == []
         return
     gen_cli.vouch_parser().parse_args(argv)
 

@@ -47,7 +47,8 @@ fn a_heartbeat_gets_a_live_pass_that_verifies() {
     let pass = v.check(&agent.heartbeat(v.did()).unwrap()).unwrap();
     let pass: Value = serde_json::from_str(&pass).unwrap();
     assert_eq!(pass["credentialSubject"]["id"], json!(agent.did()));
-    let verdict = verify_live_pass(&pass, Some(&json!(v.did())), now_us(), 30, false, None).unwrap();
+    let verdict =
+        verify_live_pass(&pass, Some(&json!(v.did())), now_us(), 30, false, None).unwrap();
     assert_eq!(verdict, Ok(()));
     // The next heartbeat goes on from it.
     assert!(v.check(&agent.heartbeat(v.did()).unwrap()).is_ok());
@@ -81,7 +82,11 @@ fn the_same_heartbeat_twice_is_refused() {
     let heartbeat = agent.heartbeat(v.did()).unwrap();
     assert!(v.check(&heartbeat).is_ok());
     let e = refused(v.check(&heartbeat));
-    assert!(e.reasons[0].starts_with("stale_interval_index"), "{:?}", e.reasons);
+    assert!(
+        e.reasons[0].starts_with("stale_interval_index"),
+        "{:?}",
+        e.reasons
+    );
     assert!(e.message.contains("already has a later heartbeat"));
     agent.stop_heartbeats();
 }
@@ -128,7 +133,9 @@ fn an_agent_is_never_its_own_vitals_service() {
         "audience": v.did(),
     }))
     .unwrap();
-    let step = vouch_core::canary::CanaryChain::new().next_heartbeat().unwrap();
+    let step = vouch_core::canary::CanaryChain::new()
+        .next_heartbeat()
+        .unwrap();
     let now = vouch_core::time::epoch_seconds_to_iso((now_us() / 1_000_000) as i64);
     let built = rules_json(&json!({"fn": "agentStep", "agent": start["agent"],
         "event": {"type": "build", "now": now, "commitment": step.commitment, "reveal": null}}))
@@ -156,7 +163,11 @@ fn heartbeats_out_of_order_are_refused() {
     // A missed heartbeat is covered by the earlier reveals the next carries.
     assert!(v.check(&third).is_ok());
     let e = refused(v.check(&second));
-    assert!(e.reasons[0].starts_with("stale_interval_index"), "{:?}", e.reasons);
+    assert!(
+        e.reasons[0].starts_with("stale_interval_index"),
+        "{:?}",
+        e.reasons
+    );
 }
 
 #[test]
@@ -201,7 +212,9 @@ fn a_retry_is_answered_again() {
 fn the_timer_keeps_a_live_pass() {
     let agent = AgentIdentity::create().unwrap();
     let v = Arc::new(vitals());
-    agent.start_heartbeats(&v, Duration::from_millis(50)).unwrap();
+    agent
+        .start_heartbeats(&v, Duration::from_millis(50))
+        .unwrap();
     assert!(agent.live_pass().is_some());
     assert!(agent.heartbeat(v.did()).is_err());
     std::thread::sleep(Duration::from_millis(180));
@@ -223,7 +236,9 @@ fn the_timer_tells_about_problems() {
         .start_heartbeats_with(
             target,
             Duration::from_secs(60),
-            Some(Arc::new(move |p: &str| heard.lock().unwrap().push(p.to_string()))),
+            Some(Arc::new(move |p: &str| {
+                heard.lock().unwrap().push(p.to_string())
+            })),
         )
         .unwrap();
     agent.stop_heartbeats();
@@ -298,7 +313,9 @@ fn beats_against(answer: Value) -> Vec<(String, u64)> {
             Ok(answer.to_string())
         }),
     };
-    agent.start_heartbeats_with(target, Duration::from_millis(30), None).unwrap();
+    agent
+        .start_heartbeats_with(target, Duration::from_millis(30), None)
+        .unwrap();
     std::thread::sleep(Duration::from_millis(140));
     agent.stop_heartbeats();
     let seen = seen.lock().unwrap().clone();

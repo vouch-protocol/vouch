@@ -1,6 +1,6 @@
 /// Who looks up whether a credential was cancelled. An issuer cancels one in its
 /// status list, a signed file on its website, and the credential names that
-/// file. ``VouchAgent/verify(_:)`` does not fetch it, so it refuses such a
+/// file. ``AgentIdentity/verify(_:)`` does not fetch it, so it refuses such a
 /// credential (`status_unavailable`) unless the call says one of these.
 public struct StatusCheck: Sendable {
     /// The lists handed over, URL to text. Nil when your own code checks the status.

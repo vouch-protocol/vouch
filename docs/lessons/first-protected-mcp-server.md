@@ -56,17 +56,17 @@ A newer number is fine.
 An identity is a private key and a public name for it, called a DID. The owner of the server signs with this identity. Save this as `make_owner.py`:
 
 ```python
-from vouch import Agent
+from vouch import AgentIdentity
 from vouch.keys.store import EncryptedFileKeyStore
 
-owner = Agent(store=EncryptedFileKeyStore())  # a new identity, saved in ~/.vouch/keys
+owner = AgentIdentity(store=EncryptedFileKeyStore())  # a new identity, saved in ~/.vouch/keys
 open("owner-did.txt", "w").write(owner.did)  # write down its name for the next steps
 print("owner:", owner.did)
 ```
 
 | New thing | What it does |
 |---|---|
-| `Agent` | Holds an identity and signs with it. One object does both. |
+| `AgentIdentity` | Holds an identity and signs with it. One object does both. |
 | `store=EncryptedFileKeyStore()` | Saves the key in `~/.vouch/keys`, so the next steps can use it. |
 | `owner.did` | The public name of the identity. It is safe to share. |
 
@@ -212,10 +212,10 @@ import sys
 from mcp import ClientSession, StdioServerParameters  # ordinary MCP
 from mcp.client.stdio import stdio_client  # ordinary MCP
 
-from vouch import Agent  # Vouch Protocol
+from vouch import AgentIdentity  # Vouch Protocol
 from vouch.keys.store import EncryptedFileKeyStore  # Vouch Protocol
 
-owner = Agent.from_store(open("owner-did.txt").read(), EncryptedFileKeyStore())
+owner = AgentIdentity.from_store(open("owner-did.txt").read(), EncryptedFileKeyStore())
 
 
 def signed(tool, customer_id):
@@ -248,7 +248,7 @@ asyncio.run(main())
 
 | New thing | What it does |
 |---|---|
-| `Agent.from_store(did, EncryptedFileKeyStore())` | Loads the owner's identity that Step 2 saved. |
+| `AgentIdentity.from_store(did, EncryptedFileKeyStore())` | Loads the owner's identity that Step 2 saved. |
 | `owner.sign(action=..., target=..., resource=...)` | Signs one call: this tool, on this server, for this customer. The signed result is called a credential. |
 | `{"com.vouch-protocol/credential": credential}` | Where the credential travels: in the call's `meta`, out of the model's sight. |
 | `StdioServerParameters`, `stdio_client`, `ClientSession`, `call_tool` | Ordinary MCP: start the server and call its tools. |
@@ -296,11 +296,11 @@ import sys
 from mcp import ClientSession, StdioServerParameters  # ordinary MCP
 from mcp.client.stdio import stdio_client  # ordinary MCP
 
-from vouch import Agent  # Vouch Protocol
+from vouch import AgentIdentity  # Vouch Protocol
 from vouch.keys.store import EncryptedFileKeyStore  # Vouch Protocol
 
-owner = Agent.from_store(open("owner-did.txt").read(), EncryptedFileKeyStore())
-helper = Agent(persist=False)  # a second identity, kept in memory only
+owner = AgentIdentity.from_store(open("owner-did.txt").read(), EncryptedFileKeyStore())
+helper = AgentIdentity(persist=False)  # a second identity, kept in memory only
 
 # The owner shares one thing: reading customer 42.
 grant = owner.delegate(
@@ -362,7 +362,7 @@ asyncio.run(main())
 
 | New thing | What it does |
 |---|---|
-| `Agent(persist=False)` | A second identity for the helper, kept in memory only. The helper is not in the rules file. Its permission comes from the grant. |
+| `AgentIdentity(persist=False)` | A second identity for the helper, kept in memory only. The helper is not in the rules file. Its permission comes from the grant. |
 | `owner.delegate(..., to=helper.did)` | The owner signs a grant: the helper may read customer 42, and nothing else. |
 | `parent_credential=grant` | The helper signs under that grant. The server checks the helper's signature, the grant, and that the grant came from a root. |
 
@@ -375,7 +375,7 @@ python helper.py
 Expected output (your DIDs will be different):
 
 ```
-vouch.Agent minted identity did:key:z6MkiHndtxmsFR9eFnpBHSjhytg4MRWqXjMvoe3T69uVrEqa (did:key, in memory only, not persisted). It is lost when this process exits; call agent.save(...) or set a store/password to keep it.
+vouch.AgentIdentity minted identity did:key:z6MkiHndtxmsFR9eFnpBHSjhytg4MRWqXjMvoe3T69uVrEqa (did:key, in memory only, not persisted). It is lost when this process exits; call agent.save(...) or set a store/password to keep it.
 Vouch Protocol: guarding 'customers' (target=customers, policy=vouch-policy.json, issuers=0, roots=1, chain=required, replay=memory)
 ALLOW  did:key:z6MkiHndtxmsFR9eFnpBHSjhytg4MRWqXjMvoe3T69uVrEqa  read_customer  customers/42 args=sha256:1869d7833cb920d1
 5. helper reads customer 42: Ada Lovelace

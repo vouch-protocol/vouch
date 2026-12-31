@@ -62,6 +62,10 @@
       "description": "A public key in Multikey form: a z followed by base58btc text. Ed25519 keys start with z6Mk."
     },
     {
+      "name": "mldsaMultikey",
+      "description": "An ML-DSA public key (ML-DSA-44 or ML-DSA-65) as a Multikey: a u followed by base64url with no padding, as the W3C draft writes it."
+    },
+    {
       "name": "slhdsa128Multikey",
       "description": "An SLH-DSA-SHA2-128s public key as a Multikey: base64url with no padding."
     },
@@ -213,7 +217,7 @@
       "key": "trust.keys",
       "pointer": "/trust/keys",
       "section": "trust",
-      "description": "Pinned keys: a DID and the public key it is checked against. A DID listed here is trusted, and its Ed25519 signature is checked with this key. Its DID document is still read when lookups are on (network.didResolution), so a post-quantum key listed there is asked for too. A Go guard reads it only when it is given a DID document fetcher. The value is an Ed25519 Multikey, or an object with ed25519 and mldsa44 keys. With mldsa44 set, that issuer's credentials must carry the post-quantum proof too.",
+      "description": "Pinned keys: a DID and the public key it is checked against. A DID listed here is trusted, and its Ed25519 signature is checked with this key. Its DID document is still read when lookups are on (network.didResolution), so a post-quantum key listed there is asked for too. A Go guard reads it only when it is given a DID document fetcher. The value is an Ed25519 Multikey, or an object with ed25519 and mldsa keys (the ML-DSA key of any level, ML-DSA-44 or ML-DSA-65). With mldsa set, that issuer's credentials must carry the post-quantum proof too, even when requirePostQuantum is false. A did:key names only its Ed25519 key, so pin its ML-DSA key here.",
       "type": "map of DID to key",
       "allowed": "",
       "example": {
@@ -240,7 +244,11 @@
         },
         {
           "value": null,
-          "message": "is not an ML-DSA-44 Multikey"
+          "message": "is not an ML-DSA Multikey"
+        },
+        {
+          "value": null,
+          "message": "ML-DSA and SLH-DSA keys are now written in base64url (u), as in the W3C draft"
         },
         {
           "value": null,
@@ -419,14 +427,13 @@
           "value": "999999999d",
           "message": "must be between 1m and 400d"
         }
-      ],
-      "newIn": "4.5.0"
+      ]
     },
     {
       "key": "credential.clockSkew",
       "pointer": "/credential/clockSkew",
       "section": "credential",
-      "description": "How much clock drift is allowed when reading validity windows.",
+      "description": "How much clock drift is allowed when reading validity windows. A live pass gets at most 5 seconds, whatever this says.",
       "type": "duration",
       "allowed": "A length of time: digits and one unit, s, m, h or d, such as \"90s\", \"5m\", \"1h\" or \"30d\". Bare numbers are refused.",
       "default": "30s",
@@ -452,15 +459,36 @@
       "key": "credential.requirePostQuantum",
       "pointer": "/credential/requirePostQuantum",
       "section": "credential",
-      "description": "Every credential, and every grant in its delegation chain, must carry the ML-DSA-44 post-quantum proof as well as the Ed25519 one.",
+      "description": "Every credential, and every grant in its delegation chain, must carry a post-quantum proof (ML-DSA or SLH-DSA) as well as the Ed25519 one. On by default. Set it to false to accept credentials signed with the Ed25519 key alone from issuers whose post-quantum key is not known.",
       "type": "boolean",
       "allowed": "true or false",
-      "default": false,
+      "default": true,
+      "example": false,
+      "snippet": {
+        "version": 1,
+        "credential": {
+          "requirePostQuantum": false
+        }
+      },
+      "refusals": [
+        {
+          "value": "yes",
+          "message": "must be a boolean"
+        }
+      ]
+    },
+    {
+      "key": "credential.requirePostQuantumJobCards",
+      "pointer": "/credential/requirePostQuantumJobCards",
+      "section": "credential",
+      "description": "A call under a job card is refused unless the card's owner has an ML-DSA key pinned in trust.keys and the card names that key. The card, its yeses and its stop then carry both signatures under the pinned key. The agent's own calls may stay Ed25519.",
+      "type": "boolean",
+      "allowed": "true or false",
       "example": true,
       "snippet": {
         "version": 1,
         "credential": {
-          "requirePostQuantum": true
+          "requirePostQuantumJobCards": true
         }
       },
       "refusals": [
@@ -476,7 +504,7 @@
       "section": "credential",
       "description": "The cryptosuites that every credential, and every grant in its delegation chain, must carry a proof for. A credential or grant without one of them is refused. Not set: no such rule.",
       "type": "list of strings",
-      "allowed": "at most 3 items; no repeats",
+      "allowed": "at most 4 items; no repeats",
       "example": [
         "eddsa-jcs-2022",
         "mldsa44-jcs-2024"
@@ -499,11 +527,11 @@
           "value": [
             "urgent"
           ],
-          "message": "must be \"eddsa-jcs-2022\", \"mldsa44-jcs-2024\" or \"slhdsa128-jcs-2024\""
+          "message": "must be \"eddsa-jcs-2022\", \"mldsa44-jcs-2024\", \"mldsa65-jcs-2024\" or \"slhdsa128-jcs-2024\""
         },
         {
           "value": null,
-          "message": "must have at most 3 items"
+          "message": "must have at most 4 items"
         }
       ]
     },
@@ -1159,8 +1187,7 @@
           ],
           "message": "must be a non-empty string"
         }
-      ],
-      "newIn": "4.5.0"
+      ]
     },
     {
       "key": "freshness",
@@ -1271,7 +1298,7 @@
       "key": "freshness.tiers.<tier>.requireSession",
       "pointer": "/freshness/tiers/<tier>/requireSession",
       "section": "freshness",
-      "description": "A call in this tier must come with a valid LivePass, which shows the caller has a live session with a trusted vitals service.",
+      "description": "A call in this tier must come with a valid LivePass, which shows the caller has a live session with a trusted vitals service. When heartbeat.vitals names a service, every tier requires this unless it writes false.",
       "type": "boolean",
       "allowed": "true or false",
       "defaults": {
@@ -1746,8 +1773,7 @@
           ],
           "message": "is not a DID"
         }
-      ],
-      "newIn": "4.5.0"
+      ]
     },
     {
       "key": "heartbeat.quorum",
@@ -1786,7 +1812,7 @@
       "key": "heartbeat.client",
       "pointer": "/heartbeat/client",
       "section": "heartbeat",
-      "description": "The agent side: where the agent sends its heartbeats and how often.",
+      "description": "The agent side: where the agent sends its heartbeats and how often. The signing sidecar reads it too, with the vitals service's DID pinned in heartbeat.vitals as its only entry: it then sends its own heartbeats, with facts only (how many requests it signed and when it signed the last). They show the sidecar is running and holds its key. They do not show that the agent behind it behaves.",
       "type": "object",
       "allowed": "",
       "refusals": []
@@ -1812,8 +1838,7 @@
           "value": "ftp://example",
           "message": "must be an http:// or https:// URL"
         }
-      ],
-      "newIn": "4.5.0"
+      ]
     },
     {
       "key": "heartbeat.client.interval",
@@ -1850,8 +1875,7 @@
       "description": "The vitals service side, read by vouch vitals: which agents it serves and how it scores them.",
       "type": "object",
       "allowed": "",
-      "refusals": [],
-      "newIn": "4.5.0"
+      "refusals": []
     },
     {
       "key": "heartbeat.vitalsService.agents",
@@ -1885,8 +1909,7 @@
           ],
           "message": "is not a DID"
         }
-      ],
-      "newIn": "4.5.0"
+      ]
     },
     {
       "key": "heartbeat.vitalsService.acceptAnyDidKey",
@@ -1910,8 +1933,7 @@
           "value": "yes",
           "message": "must be a boolean"
         }
-      ],
-      "newIn": "4.5.0"
+      ]
     },
     {
       "key": "heartbeat.vitalsService.interval",
@@ -1940,8 +1962,7 @@
           "value": "999999999d",
           "message": "must be between 1s and 1d"
         }
-      ],
-      "newIn": "4.5.0"
+      ]
     },
     {
       "key": "heartbeat.vitalsService.maxMissed",
@@ -1969,8 +1990,7 @@
           "value": -1,
           "message": "must be between 0 and 1000"
         }
-      ],
-      "newIn": "4.5.0"
+      ]
     },
     {
       "key": "heartbeat.vitalsService.livePassValidity",
@@ -2003,8 +2023,7 @@
           "value": null,
           "message": "a live pass must last at least one interval"
         }
-      ],
-      "newIn": "4.5.0"
+      ]
     },
     {
       "key": "heartbeat.vitalsService.requireAudience",
@@ -2028,8 +2047,7 @@
           "value": "yes",
           "message": "must be a boolean"
         }
-      ],
-      "newIn": "4.5.0"
+      ]
     },
     {
       "key": "heartbeat.vitalsService.quorumMembers",
@@ -2071,8 +2089,7 @@
           ],
           "message": "must name no vitals services, or 2 to 16"
         }
-      ],
-      "newIn": "4.5.0"
+      ]
     },
     {
       "key": "heartbeat.vitalsService.initialTrust",
@@ -2100,8 +2117,7 @@
           "value": 2,
           "message": "must be between 0 and 1"
         }
-      ],
-      "newIn": "4.5.0"
+      ]
     },
     {
       "key": "heartbeat.vitalsService.decayLambda",
@@ -2129,8 +2145,7 @@
           "value": 11,
           "message": "must be between more than 0 and 10"
         }
-      ],
-      "newIn": "4.5.0"
+      ]
     },
     {
       "key": "heartbeat.vitalsService.maxTtl",
@@ -2158,8 +2173,7 @@
           "value": "999999999d",
           "message": "must be between 1s and 30d"
         }
-      ],
-      "newIn": "4.5.0"
+      ]
     },
     {
       "key": "heartbeat.vitalsService.scope",
@@ -2201,8 +2215,7 @@
           "value": null,
           "message": "must name at least one scope"
         }
-      ],
-      "newIn": "4.5.0"
+      ]
     },
     {
       "key": "heartbeat.vitalsService.maxRequestAge",
@@ -2230,8 +2243,7 @@
           "value": "999999999d",
           "message": "must be between 1s and 1d"
         }
-      ],
-      "newIn": "4.5.0"
+      ]
     },
     {
       "key": "heartbeat.vitalsService.requireActionLeafHashes",
@@ -2255,8 +2267,7 @@
           "value": "yes",
           "message": "must be a boolean"
         }
-      ],
-      "newIn": "4.5.0"
+      ]
     },
     {
       "key": "signing",
@@ -2328,15 +2339,15 @@
       "key": "signing.hybrid",
       "pointer": "/signing/hybrid",
       "section": "signing",
-      "description": "Sign with both proofs, Ed25519 and ML-DSA-44, so the credential is post-quantum too.",
+      "description": "Sign with both proofs, Ed25519 and ML-DSA, so the credential is post-quantum too. On by default; false signs with Ed25519 alone.",
       "type": "boolean",
       "allowed": "true or false",
-      "default": false,
-      "example": true,
+      "default": true,
+      "example": false,
       "snippet": {
         "version": 1,
         "signing": {
-          "hybrid": true
+          "hybrid": false
         }
       },
       "refusals": [
@@ -2494,7 +2505,7 @@
       "key": "audit",
       "pointer": "/audit",
       "section": "audit",
-      "description": "Where a guard records each decision, allowed or refused, before its answer goes back (new in 4.5.0). Recording is on by default, in vouch-audit.jsonl next to this file. false turns it off. An entry holds the time, the agent's DID, the tool or route, what it acts on, the decision, the reason for a refusal, the credential's id and the policy's id, and never the call's arguments or secrets. Read it with: vouch history <DID>.",
+      "description": "Where a guard records each decision, allowed or refused, before its answer goes back (new in 5.0.0). Recording is on by default, in vouch-audit.jsonl next to this file. false turns it off. An entry holds the time, the agent's DID, the tool or route, what it acts on, the decision, the reason for a refusal, the credential's id and the policy's id, and never the call's arguments or secrets. Read it with: vouch history <DID>.",
       "type": "None",
       "allowed": "",
       "example": {
@@ -2508,18 +2519,17 @@
           "required": true
         }
       },
-      "refusals": [],
-      "newIn": "4.5.0"
+      "refusals": []
     }
   ],
   "released": {
-    "version": "4.4.1",
-    "next": "4.5.0",
+    "version": "5.0.0",
+    "next": "5.1.0",
     "packages": {
-      "python": "4.4.1",
-      "typescript": "5.4.1",
-      "dotnet": "4.4.0",
-      "swift": "4.4.0"
+      "python": "5.0.0",
+      "typescript": "6.0.0",
+      "dotnet": "5.0.0",
+      "swift": "5.0.0"
     }
   }
 }

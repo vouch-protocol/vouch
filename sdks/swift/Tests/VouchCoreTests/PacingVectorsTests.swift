@@ -120,14 +120,14 @@ private struct OtherType: Error {}
 /// A signer with any DID, over one fresh key.
 private struct NamedSigner: RecordSigner {
     let did: String
-    let key: VouchAgent
+    let key: AgentIdentity
     var publicKey: Data { key.publicKey }
     func signBytes(_ input: Data) throws -> Data { try key.signBytes(input) }
 }
 
 private struct PacingCase {
     let request: Json
-    let key: VouchAgent
+    let key: AgentIdentity
 
     func need<T>(_ value: T?) throws -> T {
         guard let value = value else { throw OtherType() }
@@ -1035,7 +1035,7 @@ final class PacingVectorsTests: XCTestCase {
     }
 
     func testTheWrappersGiveTheSharedAnswers() throws {
-        let key = try VouchAgent.create()
+        let key = try AgentIdentity.create()
         var called: Set<String> = []
         var inVectors: Set<String> = []
         var refusals = 0
@@ -1061,7 +1061,7 @@ final class PacingVectorsTests: XCTestCase {
                     let name = "\(rule): \(one["name"]?.string ?? "")"
                     XCTAssertThrowsError(try call(), name) { error in
                         var text = (error as? LocalizedError)?.errorDescription ?? "\(error)"
-                        if case CoreError.Core(let message) = error { text = message }
+                        if case VouchError.Core(let message) = error { text = message }
                         // Foundation says no text contains the empty string.
                         XCTAssertTrue(words.isEmpty || text.contains(words), "\(name): \(text)")
                     }

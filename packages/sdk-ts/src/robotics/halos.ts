@@ -29,6 +29,7 @@
 import type { Signer } from '../signer';
 
 import { defined, isoSeconds, keyArgs, nowArg, rcall, signedBuild, wrapAs } from './core-bridge';
+import { type PostQuantumCheck, type PostQuantumSigning, pqRule } from './post-quantum-rule';
 import type { Keys } from './verify';
 
 import { BlackBoxLog } from './blackbox';
@@ -97,7 +98,7 @@ export class SafetyEventRecorder {
   }
 }
 
-export interface BuildSafetyEvidenceOptions {
+export interface BuildSafetyEvidenceOptions extends PostQuantumSigning {
   halosStack: Record<string, unknown>;
   window: { from: string; to: string };
   recorder?: SafetyEventRecorder;
@@ -144,7 +145,8 @@ export async function buildSafetyEvidence(
         created: isoSeconds(opts.created ?? new Date()),
       }),
     },
-    wrapAs(HalosError)
+    wrapAs(HalosError),
+    opts.postQuantum
   );
 }
 
@@ -157,12 +159,13 @@ export async function buildSafetyEvidence(
 export function verifySafetyEvidence(
   credential: Record<string, any>,
   robotKeys: Keys,
-  opts: { entries?: Array<Record<string, any>>; now?: Date | string } = {}
+  opts: { entries?: Array<Record<string, any>>; now?: Date | string } & PostQuantumCheck = {}
 ): { ok: boolean; subject?: Record<string, unknown> } {
   const k = keyArgs(credential, robotKeys);
   if (!k) return { ok: false };
   try {
     const r = rcall<{ ok: boolean; subject: Record<string, unknown> | null }>('verify_safety_evidence', {
+      ...pqRule(opts),
       credential,
       robotPub: k.publicKey,
       issuerDid: k.issuerDid,

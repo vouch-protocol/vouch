@@ -78,7 +78,7 @@ async function signBlob(sidecar: SidecarClient, blob: Blob, name: string) {
 async function signText(sidecar: SidecarClient) {
     // Only a sidecar started with --consent signs text, after asking the person
     // at the machine. Give it more time than the default 10 seconds.
-    const consenting = new SidecarClient({ timeout: 60000 });
+    const consenting = new SidecarClient({ timeoutSeconds: 60 });
     const result = await consenting.signContent('Hello, World! This text was signed by Vouch Protocol.');
 
     console.log('Text signed.');

@@ -26,7 +26,7 @@ final class ThreeDoorsTests: XCTestCase {
     }
 
     private func message(_ error: Error) -> String {
-        if case CoreError.Core(let message) = error { return message }
+        if case VouchError.Core(let message) = error { return message }
         return "\(error)"
     }
 
@@ -47,7 +47,7 @@ final class ThreeDoorsTests: XCTestCase {
             let name = test["name"] as? String ?? "?"
             let request = try XCTUnwrap(test["request"] as? [String: Any])
             let expect = try XCTUnwrap(test["expect"] as? [String: Any])
-            let ask = { try VouchCore.identityRules(requestJson: VouchAgent.jsonText(request)) }
+            let ask = { try VouchCore.identityRules(requestJson: AgentIdentity.jsonText(request)) }
             if let words = expect["error"] as? String {
                 XCTAssertThrowsError(try ask(), name) { XCTAssertTrue(self.message($0).hasSuffix(words), name) }
                 continue
@@ -55,7 +55,7 @@ final class ThreeDoorsTests: XCTestCase {
             var made = try XCTUnwrap(try object(ask())["credential"] as? [String: Any], name)
             let keys = try XCTUnwrap(request["keys"] as? [String: Any])
             let key = try XCTUnwrap(Data(base64Encoded: keys["ed25519PublicKey"] as! String))
-            XCTAssertTrue(try Vouch.verifyProof(try VouchAgent.jsonText(made), publicKey: key), name)
+            XCTAssertTrue(try Vouch.verifyProof(try AgentIdentity.jsonText(made), publicKey: key), name)
             made["id"] = NSNull()
             var proof = try XCTUnwrap(made["proof"] as? [String: Any])
             proof["proofValue"] = NSNull()
@@ -76,8 +76,8 @@ final class ThreeDoorsTests: XCTestCase {
         let under = SignOptions(parentCredential: grant)
         let action = try copy.sign(action: "read", target: "crm", resource: "customers/7", options: under)
         let verifier = try AgentIdentity.create()
-        verifier.trust(did: parent.did, publicKey: parent.publicKey)
-        verifier.trust(did: copy.did, publicKey: copy.publicKey)
+        verifier.trust(did: parent.did, publicKey: parent.publicKey, mldsaPublicKey: parent.mldsaPublicKey)
+        verifier.trust(did: copy.did, publicKey: copy.publicKey, mldsaPublicKey: copy.mldsaPublicKey)
         XCTAssertTrue(try verifier.verify(action, status: .byCaller).valid)
 
         // Wider than the grant, handed on, or signed by someone else: refused.
@@ -121,7 +121,12 @@ final class ThreeDoorsTests: XCTestCase {
         let remote = try AgentIdentity.fromBackend(
             did: held.did, publicKey: Multikey.encodeEd25519Public(held.publicKey),
             sign: { try Vouch.sign(seed: seedData, message: $0) })
-        let (copy, grant) = try remote.issueReplica(action: "read", target: "crm", resource: "customers")
+        // A key held elsewhere signs the grant with the Ed25519 key alone, once told to.
+        XCTAssertThrowsError(try remote.issueReplica(action: "read", target: "crm", resource: "customers")) {
+            XCTAssertTrue("\($0)".contains("postQuantum: false"), "\($0)")
+        }
+        let (copy, grant) = try remote.issueReplica(
+            action: "read", target: "crm", resource: "customers", options: ReplicaOptions(postQuantum: false))
         XCTAssertNoThrow(try copy.sign(
             action: "read", target: "crm", resource: "customers/1", options: SignOptions(parentCredential: grant)))
     }
@@ -135,7 +140,7 @@ final class ThreeDoorsTests: XCTestCase {
                 let name = test["name"] as? String ?? "?"
                 let request = try XCTUnwrap(test["request"] as? [String: Any])
                 let expect = try XCTUnwrap(test["expect"] as? [String: Any])
-                let ask = { try Vouch.authorityStateRules(VouchAgent.jsonText(request)) }
+                let ask = { try Vouch.authorityStateRules(AgentIdentity.jsonText(request)) }
                 if let words = expect["error"] as? String {
                     XCTAssertThrowsError(try ask(), name) { XCTAssertTrue(self.message($0).hasSuffix(words), name) }
                 } else {
@@ -254,7 +259,7 @@ final class ThreeDoorsTests: XCTestCase {
     }
 
     private func verify(_ did: String, _ log: String, _ now: String) throws -> [String: Any] {
-        try object(Vouch.verifyDidWebvhLog(VouchAgent.jsonText(["did": did, "log": log, "now": now])))
+        try object(Vouch.verifyDidWebvhLog(AgentIdentity.jsonText(["did": did, "log": log, "now": now])))
     }
 
     func testAChangedLogIsRefused() throws {
@@ -265,13 +270,13 @@ final class ThreeDoorsTests: XCTestCase {
         var entry = try object(made.log)
         let versionId = try XCTUnwrap(entry["versionId"] as? String)
         entry["versionId"] = String(versionId.dropLast()) + (versionId.hasSuffix("a") ? "b" : "a")
-        let badHash = try VouchAgent.jsonText(entry) + "\n"
+        let badHash = try AgentIdentity.jsonText(entry) + "\n"
         XCTAssertNotNil(try verify(made.did, badHash, "2026-01-01T00:00:00Z")["error"])
 
         var second = try object(made.log)
         second["versionId"] = "2-QmUni12HE8NGkk9eSmijWiRnJKQqRh7A3mCQQanpKCa6hq"
         second["versionTime"] = "2026-01-01T00:00:01Z"
-        let broken = made.log + (try VouchAgent.jsonText(second)) + "\n"
+        let broken = made.log + (try AgentIdentity.jsonText(second)) + "\n"
         XCTAssertNotNil(try verify(made.did, broken, "2026-01-01T00:00:02Z")["error"])
 
         let otherKey = try DidWebvh.createLog(seed: seed(8), domain: "example.com", now: now)

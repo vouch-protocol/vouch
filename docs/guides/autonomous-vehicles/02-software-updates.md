@@ -45,6 +45,8 @@ def new_signer() -> Signer:
 maker = new_signer()
 car = new_signer()
 maker_key = {maker.did: maker.get_public_key_multikey()}
+# Each credential carries two proofs, Ed25519 and ML-DSA. A check needs both keys.
+maker_mldsa = {maker.did: maker.public_key_mldsa_multikey()}
 
 build_v1 = b"drive-stack 4.0 build image bytes"
 config_v1 = {"maxSpeedKph": 90, "followGapS": 2.0, "unprotectedLeftTurns": False}
@@ -76,25 +78,25 @@ v2 = build_provenance_attestation(
 )
 ```
 
-**3. Walk the history and check the car.** `verify_provenance_chain` checks every signature, that every record is about this car, that each one names the one before, that dates move forward, and that each earlier record was still valid when the next was made. Passing the live configuration to `verify_provenance_attestation` recomputes its hash and compares it with the signed one.
+**3. Walk the history and check the car.** `verify_provenance_chain` checks every signature, that every record is about this car, that each one names the one before, that dates move forward, and that each earlier record was still valid when the next was made. Passing the live configuration to `verify_provenance_attestation` recomputes its hash and compares it with the signed one. Both checks now get the manufacturer's ML-DSA key too.
 
 ```python
-ok, latest = verify_provenance_chain([v1, v2], maker_key, robot_did=car.did)
+ok, latest = verify_provenance_chain([v1, v2], maker_key, robot_did=car.did, mldsa_keys=maker_mldsa)
 print("OTA history verifies:", ok, "| running version:", latest["vla"]["version"])
 
 # The car (or an inspector) checks the installed image and config match the record.
 installed = hash_frame(build_v2)
 print("installed image matches the record:", installed == latest["vla"]["weightsHash"])
-ok, _ = verify_provenance_attestation(v2, maker_key, config=config_v2)
+ok, _ = verify_provenance_attestation(v2, maker_key, config=config_v2, mldsa_keys=maker_mldsa)
 print("running config matches the record:", ok)
 
 # Someone changes a setting on the car without a signed update.
 drifted = dict(config_v2, followGapS=0.8)
-ok, _ = verify_provenance_attestation(v2, maker_key, config=drifted)
+ok, _ = verify_provenance_attestation(v2, maker_key, config=drifted, mldsa_keys=maker_mldsa)
 print("config changed outside an update:", ok, "| recorded hash:", config_hash(config_v2)[:12])
 
 # An attacker reorders the history to make the old build look current.
-ok, _ = verify_provenance_chain([v2, v1], maker_key, robot_did=car.did)
+ok, _ = verify_provenance_chain([v2, v1], maker_key, robot_did=car.did, mldsa_keys=maker_mldsa)
 print("history replayed out of order:", ok)
 
 # An attacker signs an "update" with their own key.
@@ -108,7 +110,9 @@ fake = build_provenance_attestation(
     version="4.2",
     supersedes=provenance_attestation_id(v2),
 )
-ok, _ = verify_provenance_chain([v1, v2, fake], maker_key, robot_did=car.did)
+ok, _ = verify_provenance_chain(
+    [v1, v2, fake], maker_key, robot_did=car.did, mldsa_keys=maker_mldsa
+)
 print("update signed by someone else:", ok)
 ```
 

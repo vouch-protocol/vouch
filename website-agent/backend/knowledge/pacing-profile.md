@@ -7,7 +7,7 @@ on signed records and checks anyone can run.
 Picture two labs that agree to slow down together. Each wants proof the other
 really did. The Pacing Profile is a set of verification tools for that.
 
-- It lives in `vouch.profiles.pacing`. Every part of it is in every language from the next release.
+- It lives in `vouch.profiles.pacing`. Every part of it is in every language since 5.0.0.
 - The design document is `docs/pacing-profile.md` in the repository.
 - The disclosures are PAD-125 to PAD-135.
 
@@ -499,7 +499,7 @@ from vouch.profiles.pacing import (
 
 def principal(domain):
     kp = generate_identity(domain=domain)
-    return kp, Signer(private_key=kp.private_key_jwk, did=kp.did)
+    return kp, Signer.from_keypair(kp)
 
 operator_kp, operator = principal("operator.example.com")
 evaluator_kp, evaluator = principal("evaluator.example.org")
@@ -551,12 +551,12 @@ The script behind it is examples/pacing/pacing_walkthrough.py.
 ## Notes for answering
 
 - Pace records and load permission (`paceEpoch`, `PaceKeeper`, `checkLoad` and
-  the rest) are in every language from the next release.
+  the rest) are in every language since 5.0.0.
 - So is the device census (`enrollCensusDevice`, `decommissionCensusDevice`,
   `buildCensus`, `chainCensus`, `censusDeviceDids`), each in the language's own
   style. A record that was changed, signed by another key, or given twice is
   refused, and the reason says which.
-- The other checks are in every language too, new in the next release: ordering
+- The other checks are in every language too, new in 5.0.0: ordering
   (`provePosition`), the pipeline bound (`checkPipelineStep`), the sequential
   delay (`checkAdvancement`), sealed concerns (`registerConcern`), registered
   steps (`decideStepAdmission`), safety lines (`checkRedlineOrdering`), two sided
@@ -568,9 +568,9 @@ The script behind it is examples/pacing/pacing_walkthrough.py.
   https://vouch-protocol.org/demos/pacing/. It shows a wait before a step up in
   capability, safety thresholds fixed before testing, and enough human review
   behind a step, all in the browser through `limitsRules` in the WebAssembly
-  core (new in the next release). The script behind it is
+  core (from 5.0.0). The script behind it is
   examples/demos/pacing.py.
-- The MCP signer checks the same three: `pacing_check_advancement`,
+- The MCP signer checks the same three (new in 5.1.0): `pacing_check_advancement`,
   `pacing_verify_threshold` and `pacing_verify_oversight`. Each trusts the key
   the caller supplies.
 - These are verification tools. The checks run wherever a verifier chooses to run

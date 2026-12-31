@@ -36,7 +36,7 @@ import verify_root_chain as checks  # noqa: E402
 def sign_root_status_list(
     repo: str,
     key: "remint.RootKey",
-    mldsa44: Optional[tuple],
+    mldsa: Optional[tuple],
     now: datetime,
     days: int = remint.STATUS_LIST_DAYS,
     revoke: Sequence[int] = (),
@@ -55,15 +55,15 @@ def sign_root_status_list(
         raise remint.RemintError(str(e)) from None
     remint.check_root_key(key, document)
     post_quantum = checks.lists_post_quantum_key(document)
-    if post_quantum and mldsa44 is None:
+    if post_quantum and mldsa is None:
         raise remint.RemintError(
             f"the root DID document lists {checks.ROOT_KEY_2} under assertionMethod, so the list "
             "needs a post-quantum proof: give the root's ML-DSA-44 secret. Nothing was signed."
         )
     if post_quantum:
-        remint.updated_did_document(document, True, mldsa44[0])  # refuses a key that is not #key-2
+        remint.updated_did_document(document, True, mldsa[0])  # refuses a key that is not #key-2
     remint.verify_existing_status_list(published, document)
-    signer = remint.root_signer(key, mldsa44 if post_quantum else None)
+    signer = remint.root_signer(key, mldsa if post_quantum else None)
     signed = remint.resign_status_list(published, signer, post_quantum, now, days, revoke)
     problems = checks.status_list_problems(signed, document, now)
     problems += checks.did_document_problems(
@@ -90,7 +90,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         help=f"the root key from the local keystore (default {checks.ROOT_DID})",
     )
     parser.add_argument(
-        "--mldsa44-secret", metavar="FILE", help="the root's ML-DSA-44 secret (base64)"
+        "--mldsa-secret", metavar="FILE", help="the root's ML-DSA-44 secret (base64)"
     )
     parser.add_argument(
         "--revoke",
@@ -115,12 +115,12 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         key = remint.load_root_key(args.key_file, args.identity)
         document = checks.LocalDocuments(repo).raw(checks.ROOT_DID)
         remint.check_root_key(key, document)
-        mldsa44 = None
+        mldsa = None
         if checks.lists_post_quantum_key(document):
-            mldsa44, where = remint.load_mldsa44(key, args.mldsa44_secret, None)
+            mldsa, where = remint.load_mldsa(key, args.mldsa_secret, None)
             print(f"ML-DSA-44 key: {where}")
         now = datetime.now(timezone.utc).replace(microsecond=0)
-        signed = sign_root_status_list(repo, key, mldsa44, now, args.days, args.revoke)
+        signed = sign_root_status_list(repo, key, mldsa, now, args.days, args.revoke)
     except (remint.RemintError, checks.CheckError) as e:
         print(f"Refused: {e}", file=sys.stderr)
         return 1

@@ -14,7 +14,7 @@ import * as crypto from 'crypto';
 import * as dns from 'dns';
 
 import {
-  Agent,
+  AgentIdentity,
   GrantDigestError,
   NAMES_PARENT_GRANT,
   REASON_PARENT_MISMATCH,
@@ -37,6 +37,7 @@ import {
 import type { VouchCredential } from '../src';
 import { encodedSize } from '../src/attenuation';
 import { b58encode } from '../src/multikey';
+import { generateMLDSAKeyPair } from '../src/data-integrity-hybrid';
 
 type Obj = Record<string, unknown>;
 
@@ -53,7 +54,7 @@ function party(): Party {
   const jwk = privateKey.export({ format: 'jwk' }) as { x: string };
   const multikey = encodeEd25519Public(new Uint8Array(Buffer.from(jwk.x, 'base64url')));
   const did = `did:key:${multikey}`;
-  return { did, multikey, signer: new Signer({ privateKey: jwk as never, did }) };
+  return { did, multikey, signer: new Signer({ mldsaKey: generateMLDSAKeyPair(), privateKey: jwk as never, did }) };
 }
 
 function grantIntent(delegatee: string, extra: Obj = {}): Obj {
@@ -91,13 +92,13 @@ beforeEach(async () => {
 
 /** The reason code, after checking every full verifier path agrees. */
 async function verifyAll(cred: unknown, holder: Party, roots: string[]): Promise<string | null> {
-  const reason = await verifyDelegationChain(cred as Obj, { trustedRoots: roots });
-  const opts = { trustedRoots: roots, replayStore: false as const };
+  const reason = await verifyDelegationChain(cred as Obj, { trustedRoot: roots });
+  const opts = { trustedRoot: roots, replayStore: false as const };
   const explicit = await Verifier.verify(cred as Obj, holder.multikey, 30, opts);
   const instance = await new Verifier().checkVouchCredential(cred as Obj, { ...opts, allowDidResolution: false });
   for (const r of [explicit, instance]) {
-    expect(r.isValid, r.error).toBe(reason === null);
-    if (reason === REASON_PARENT_MISMATCH || reason === 'malformed_delegation') expect(r.error).toBe(reason);
+    expect(r.valid, r.reason).toBe(reason === null);
+    if (reason === REASON_PARENT_MISMATCH || reason === 'malformed_delegation') expect(r.reason).toBe(reason);
   }
   return reason;
 }
@@ -192,7 +193,7 @@ describe('grantDigest', () => {
     subjectOf(links[0].parentCredential).extra = NaN;
     expect(chainBindingProblem(links)).toBe('malformed_delegation');
     const cred = { credentialSubject: { delegationChain: links } };
-    expect(await verifyDelegationChain(cred, { trustedRoots: ['did:key:z'] })).toBe('malformed_delegation');
+    expect(await verifyDelegationChain(cred, { trustedRoot: ['did:key:z'] })).toBe('malformed_delegation');
   });
 });
 
@@ -214,13 +215,13 @@ describe('what the signer writes', () => {
   });
 
   test('the post-quantum path writes the same bare sub-grant', async () => {
-    const g3 = await parties.b.signer.signHybrid({
+    const g3 = await parties.b.signer.signPostQuantum({
       intent: grantIntent(parties.c.did) as never,
       parentCredential: bChain,
     });
     expect(subjectOf(g3).parentGrantDigest).toBe(grantDigest(g2));
     expect(subjectOf(g3).delegationChain).toBeUndefined();
-    const leaf = await parties.b.signer.signHybrid({ intent: read() as never, parentCredential: bChain });
+    const leaf = await parties.b.signer.signPostQuantum({ intent: read() as never, parentCredential: bChain });
     expect((subjectOf(leaf).delegationChain as Obj[]).map((l) => l.parentCredential)).toEqual([g1, g2]);
   });
 
@@ -434,9 +435,9 @@ describe('what the signer refuses', () => {
     ).toThrow(/digest string/);
   });
 
-  test('Agent.delegate takes a parent, and Agent.sign takes a grant chain', async () => {
-    const root = await Agent.create(undefined, { persist: false });
-    const a = await Agent.create(undefined, { persist: false });
+  test('AgentIdentity.delegate takes a parent, and AgentIdentity.sign takes a grant chain', async () => {
+    const root = await AgentIdentity.create(undefined, { persist: false });
+    const a = await AgentIdentity.create(undefined, { persist: false });
     const { b, c } = parties;
     const first = await root.delegate({ action: 'read', target: 'calendar', resource: CAL, to: a.did, validSeconds: 900 });
     const sub = await a.delegate({
@@ -448,8 +449,8 @@ describe('what the signer refuses', () => {
     });
     expect(subjectOf(sub).parentGrantDigest).toBe(grantDigest(first));
     const leaf = await signAs(b, read({ resource: `${CAL}/events/1` }), { parentCredential: grantChain(first, sub) });
-    const r = await Verifier.verify(leaf, undefined, 30, { trustedRoots: [root.did], replayStore: false });
-    expect(r.isValid, r.error).toBe(true);
+    const r = await Verifier.verify(leaf, undefined, 30, { trustedRoot: [root.did], replayStore: false });
+    expect(r.valid, r.reason).toBe(true);
     expect(r.passport!.delegationChain.map((l) => l.issuer)).toEqual([root.did, a.did]);
     const g3 = await a.sign({
       intent: grantIntent(c.did, { resource: `${CAL}/events` }) as never,
@@ -597,21 +598,21 @@ describe('the binding rule at verification', () => {
     const forged = await forge(parties.b, links);
     expect(
       await verifyDelegationChain(forged as unknown as Obj, {
-        trustedRoots: [rootDid],
+        trustedRoot: [rootDid],
         keyResolver: noLookup,
         allowDidResolution: true,
         fetchDidDocument: noFetch,
       })
     ).toBe(REASON_PARENT_MISMATCH);
     const outcome = await new Verifier().checkVouchCredential(forged, {
-      trustedRoots: [rootDid],
+      trustedRoot: [rootDid],
       keyResolver: noLookup,
       allowDidResolution: true,
       fetchDidDocument: noFetch,
       replayStore: false,
     });
-    expect(outcome.isValid).toBe(false);
-    expect(outcome.error).toBe(REASON_PARENT_MISMATCH);
+    expect(outcome.valid).toBe(false);
+    expect(outcome.reason).toBe(REASON_PARENT_MISMATCH);
   });
 
   test('a tampered grant is refused either way', async () => {
@@ -665,14 +666,14 @@ describe('fleet chains', () => {
 
   test('a bound chain is accepted', async () => {
     const { leaf, roots } = await fleet();
-    const result = await verifyDelegatedChain([g1, g2, leaf], { trustedRoots: roots, replayStore: false });
+    const result = await verifyDelegatedChain([g1, g2, leaf], { trustedRoot: roots, replayStore: false });
     expect(result.ok, result.reason).toBe(true);
     expect(presentedChainProblem([g1, g2, leaf])).toBeNull();
   });
 
   test('a digest mismatch is refused', async () => {
     const { g1Other, leaf, roots } = await fleet();
-    const result = await verifyDelegatedChain([g1Other, g2, leaf], { trustedRoots: roots, replayStore: false });
+    const result = await verifyDelegatedChain([g1Other, g2, leaf], { trustedRoot: roots, replayStore: false });
     expect(result.ok).toBe(false);
     expect(result.reason).toBe('credential 1: delegation_parent_mismatch');
   });
@@ -680,7 +681,7 @@ describe('fleet chains', () => {
   test('a first credential that names a parent is refused', async () => {
     const { leaf } = await fleet();
     const result = await verifyDelegatedChain([g2, leaf], {
-      trustedRoots: { [parties.a.did]: parties.a.multikey },
+      trustedRoot: { [parties.a.did]: parties.a.multikey },
       replayStore: false,
     });
     expect(result.reason).toBe('credential 0: delegation_parent_mismatch');
@@ -690,7 +691,7 @@ describe('fleet chains', () => {
     const { leaf, roots } = await fleet();
     for (const value of [{ u: 1 }, null, 5, ['u']]) {
       const sub = await withSubject(parties.a, grantIntent(parties.b.did), { parentGrantDigest: value });
-      const result = await verifyDelegatedChain([g1, sub, leaf], { trustedRoots: roots, replayStore: false });
+      const result = await verifyDelegatedChain([g1, sub, leaf], { trustedRoot: roots, replayStore: false });
       expect(result.reason).toBe('credential 1: malformed_delegation');
     }
     // Credential 0's digest type is checked before its place.
@@ -701,7 +702,7 @@ describe('fleet chains', () => {
   test('the binding is checked before any credential is verified', async () => {
     // An unsigned, untrusted pair is still refused for its binding first.
     const fake = { credentialSubject: { parentGrantDigest: 'uX' } };
-    const result = await verifyDelegatedChain([{ issuer: 'did:key:z' }, fake], { trustedRoots: {}, replayStore: false });
+    const result = await verifyDelegatedChain([{ issuer: 'did:key:z' }, fake], { trustedRoot: {}, replayStore: false });
     expect(result.reason).toBe('credential 1: delegation_parent_mismatch');
     // A previous credential with no JCS form is malformed, not a crash.
     expect(presentedChainProblem([{ n: NaN }, fake])).toEqual([1, 'malformed_delegation']);
@@ -716,7 +717,7 @@ describe('fleet chains', () => {
     const grant = await signAs(root, { action: 'read', resource: CAL, delegatee: a.did });
     const leaf = await signAs(a, read(), { parentCredential: grant });
     const result = await verifyDelegatedChain([grant, leaf], {
-      trustedRoots: { [root.did]: root.multikey },
+      trustedRoot: { [root.did]: root.multikey },
       replayStore: false,
     });
     expect(result.ok, result.reason).toBe(true);
@@ -748,7 +749,7 @@ describe('fleet chains', () => {
     });
     try {
       const result = await verifyDelegatedChain([grant, evil], {
-        trustedRoots: { [root.did]: root.multikey },
+        trustedRoot: { [root.did]: root.multikey },
         allowDidResolution: true,
         replayStore: false,
       });
@@ -770,7 +771,7 @@ describe('fleet chains', () => {
     });
     const action = await signAs(a, read(), { parentCredential: grant });
     const result = await verifyDelegatedChain([grant, action], {
-      trustedRoots: { [root.did]: root.multikey },
+      trustedRoot: { [root.did]: root.multikey },
       replayStore: false,
     });
     expect(result.ok, result.reason).toBe(true);

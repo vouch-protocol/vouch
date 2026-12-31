@@ -9,7 +9,7 @@ import * as path from 'path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { Agent, EncryptedFileKeyStore, MemoryKeyStore, generateIdentity } from '../src';
+import { AgentIdentity, EncryptedFileKeyStore, MemoryKeyStore, generateIdentity } from '../src';
 import { IdentityError, IdentityLockedError, WrongPasswordError, type StoredIdentity } from '../src/keystore';
 
 const MINE = 'did:web:mine.example';
@@ -40,8 +40,8 @@ async function swapped(password?: string): Promise<void> {
 const readers: Record<string, (s: EncryptedFileKeyStore) => Promise<unknown>> = {
   load: (s) => s.load(MINE),
   ensurePostQuantumKey: (s) => s.ensurePostQuantumKey(MINE),
-  'Agent.fromStore': (s) => Agent.fromStore(MINE, s),
-  'Agent.create': (s) => Agent.create('mine.example', { store: s }),
+  'AgentIdentity.fromStore': (s) => AgentIdentity.fromStore(MINE, s),
+  'AgentIdentity.create': (s) => AgentIdentity.create('mine.example', { store: s }),
 };
 
 describe('a file that names another DID', () => {
@@ -109,7 +109,7 @@ describe('a file that names another DID', () => {
     const memory = new MemoryKeyStore();
     await memory.save(await identityFor(OTHER));
     const lying = Object.assign(new MemoryKeyStore(), { load: () => memory.load(OTHER) });
-    await expect(Agent.fromStore(MINE, lying)).rejects.toThrow(WORDS);
-    expect((await Agent.fromStore(OTHER, lying)).did).toBe(OTHER);
+    await expect(AgentIdentity.fromStore(MINE, lying)).rejects.toThrow(WORDS);
+    expect((await AgentIdentity.fromStore(OTHER, lying)).did).toBe(OTHER);
   });
 });

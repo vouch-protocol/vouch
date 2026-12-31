@@ -44,7 +44,7 @@
       "signer = Signer.from_keypair(identity)",
       "",
       "# A proof set: an eddsa-jcs-2022 proof and an mldsa44-jcs-2024 proof.",
-      "credential = signer.sign_hybrid({",
+      "credential = signer.sign_post_quantum({",
       "    \"action\": \"${2:submit_claim}\",",
       "    \"target\": \"${3:claims-api}\",",
       "    \"resource\": \"${4:https://insurance.example.com/claims/HC-001}\",",

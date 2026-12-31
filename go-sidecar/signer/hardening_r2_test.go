@@ -2,10 +2,9 @@ package signer
 
 import (
 	"errors"
+	"github.com/cloudflare/circl/sign"
 	"strings"
 	"testing"
-
-	"github.com/cloudflare/circl/sign/mldsa/mldsa44"
 )
 
 // A post-quantum key a lookup answers keeps its proof required even when the
@@ -13,8 +12,8 @@ import (
 // a key of the wrong length, refuses rather than dropping the requirement.
 func TestAResolverPostQuantumKeyStaysRequired(t *testing.T) {
 	s := hybridSigner(t)
-	ml := s.PublicKeyMLDSA44()
-	res := func(did string) (*mldsa44.PublicKey, error) {
+	ml := s.PublicKeyMLDSA()
+	res := func(did string) (sign.PublicKey, error) {
 		if did == s.DID() {
 			return ml, nil
 		}
@@ -24,7 +23,7 @@ func TestAResolverPostQuantumKeyStaysRequired(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	hybrid, err := s.SignHybrid(SignOptions{Intent: validIntent()})
+	hybrid, err := s.SignPostQuantum(SignOptions{Intent: validIntent()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -34,15 +33,15 @@ func TestAResolverPostQuantumKeyStaysRequired(t *testing.T) {
 			t.Errorf("%s: accepted (%q)", name, reason)
 		}
 	}
-	refused("resolver only, classical", classical, WithTrustedRoots(s.DID()), WithMLDSA44KeyResolver(res))
-	refused("explicit Ed25519 key and resolver, classical", classical, WithPublicKey(s.PublicKeyEd25519()), WithMLDSA44KeyResolver(res))
-	if ok, _, reason, err := VerifyWithReason(hybrid, WithoutReplayStore(), WithPublicKey(s.PublicKeyEd25519()), WithMLDSA44KeyResolver(res)); !ok || err != nil {
+	refused("resolver only, classical", classical, WithTrustedRoot(s.DID()), WithMLDSAKeyResolver(res))
+	refused("explicit Ed25519 key and resolver, classical", classical, WithPublicKey(s.PublicKeyEd25519()), WithMLDSAKeyResolver(res))
+	if ok, _, reason, err := VerifyWithReason(hybrid, WithoutReplayStore(), WithPublicKey(s.PublicKeyEd25519()), WithMLDSAKeyResolver(res)); !ok || err != nil {
 		t.Errorf("explicit Ed25519 key and resolver, proof set: %v %q %v", ok, reason, err)
 	}
-	boom := func(string) (*mldsa44.PublicKey, error) { return nil, errors.New("kms down") }
-	refused("resolver error, classical", classical, WithTrustedRoots(s.DID()), WithMLDSA44KeyResolver(boom))
+	boom := func(string) (sign.PublicKey, error) { return nil, errors.New("kms down") }
+	refused("resolver error, classical", classical, WithTrustedRoot(s.DID()), WithMLDSAKeyResolver(boom))
 	short := func(string) ([]byte, error) { return []byte("short"), nil }
-	refused("SLH-DSA resolver answers 5 bytes, classical", classical, WithTrustedRoots(s.DID()), WithSLHDSA128KeyResolver(short))
+	refused("SLH-DSA resolver answers 5 bytes, classical", classical, WithTrustedRoot(s.DID()), WithSLHDSA128KeyResolver(short))
 }
 
 // A pinned post-quantum key that does not decode would never be required:
@@ -52,12 +51,12 @@ func TestAGuardWithAnUndecodablePinnedPostQuantumKeyIsRefused(t *testing.T) {
 	edmk, _ := s.PublicKeyMultikey()
 	p := GuardPolicy{
 		Target: "api.example",
-		Keys:   map[string]GuardKey{s.DID(): {Ed25519: edmk, MLDSA44: "zNOTAKEY"}},
+		Keys:   map[string]GuardKey{s.DID(): {Ed25519: edmk, MLDSA: "zNOTAKEY"}},
 		Rules: func(string, string, string, string) (bool, string, string, string) {
 			return true, "", "r1", ""
 		},
 	}
-	if _, err := NewGuard(p, WithGuardLog(nil)); err == nil || !strings.Contains(err.Error(), "mldsa44") {
+	if _, err := NewGuard(p, WithGuardLog(nil)); err == nil || !strings.Contains(err.Error(), "mldsa") {
 		t.Fatalf("guard built: %v", err)
 	}
 	p.Keys = map[string]GuardKey{s.DID(): {Ed25519: edmk, SLHDSA128: "uNOTAKEY"}}
@@ -73,7 +72,7 @@ func TestAStatusListWithNoValidFromIsRefusedByATier(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s, err := New(Config{DID: id.DID, Ed25519Seed: id.Seed, DefaultExpirySeconds: 300})
+	s, err := New(Config{DID: id.DID, Ed25519Seed: id.Seed, DefaultExpirySeconds: 300, MLDSAPrivateKey: testMLDSAKey(t)})
 	if err != nil {
 		t.Fatal(err)
 	}

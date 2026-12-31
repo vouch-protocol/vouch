@@ -10,7 +10,7 @@ proof, verifiable with the same `Verifier.verify` as any other credential.
 
 import logging
 import math
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Optional, Tuple
 
 from vouch.signer import Signer
 
@@ -47,14 +47,19 @@ class Auditor:
         private_key_json: str,
         issuer_did: str = "did:web:vouch-authority",
         default_expiry: int = DEFAULT_EXPIRY_SECONDS,
+        mldsa_keypair: Optional[Tuple[bytes, bytes]] = None,
     ):
         """
         Initialize the Auditor with signing credentials.
 
         Args:
-            private_key_json: JWK JSON string of the Ed25519 private key.
+            private_key_json: JWK JSON string of the Ed25519 private key, or
+                the text of a key file, which also holds the ML-DSA key.
             issuer_did: The DID of this auditor/authority.
             default_expiry: Default certificate validity period in seconds.
+            mldsa_keypair: The auditor's ML-DSA key as raw ``(public, secret)``
+                bytes. Certificates are signed with both keys by default, so
+                give it unless ``private_key_json`` is a key file that holds it.
 
         Raises:
             ValueError: If the private key is missing or invalid.
@@ -66,6 +71,7 @@ class Auditor:
             private_key=private_key_json,
             did=issuer_did,
             default_expiry_seconds=default_expiry,
+            mldsa_keypair=mldsa_keypair,
         )
         self._issuer_did = issuer_did
         self._default_expiry = default_expiry

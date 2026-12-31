@@ -27,6 +27,7 @@ Tools:
     create_session     Issue a trust-decaying live pass (Heartbeat).
     check_revocation   Check whether a credential or a grant chain was taken back.
     get_identity       Return this agent's DID.
+    job_status         Show the job card it signs under: counts and waiting requests.
     evaluate_freshness Bounded-staleness revocation gate for offline/DTN use.
     verify_disconnected_edge  Authenticate a disconnected-edge (DTN) credential.
     scan               Scan text for leaked private keys and key material.
@@ -868,6 +869,8 @@ def _under_grant(
             valid_seconds=valid_seconds,
             parent_credential=under.parent,
             key_resolver=_policy().trust.keys.get,
+            # A probe that is never handed out: the Ed25519 proof is enough.
+            post_quantum=False,
         )
     except ValueError as exc:
         return 0, f"Error: {exc}{_which_grant(under)}"
@@ -893,16 +896,86 @@ def _parent_argument(parent: Any) -> "tuple[Any, Optional[str]]":
     return (value, None) if value and isinstance(value, (dict, list)) else (None, problem)
 
 
+#: Why a call under a job card needs its arguments.
+JOB_ARGUMENTS_NEEDED = (
+    "this server signs under a job card, so give the call's arguments as 'arguments': "
+    "a JSON object with exactly the ones the tool will run with, its defaults filled in"
+)
+#: Why a call under a job card names no resource of its own.
+JOB_RESOURCE_GIVEN = (
+    "under a job card the resource is made from 'arguments', so leave 'resource' out"
+)
+#: Why 'arguments' is refused when there is no job card.
+JOB_ARGUMENTS_UNUSED = (
+    "'arguments' is only for a call under a job card, and this server signs under none. "
+    "Leave it out, and give the resource instead"
+)
+
+
+def _job_refusal(action: str, target: str, refusal: Dict[str, Any]) -> str:
+    """The core's refusal of a job call, in its own words, as the JSON
+    refusal every signing tool gives: ``code`` and ``help`` are added from
+    the help table."""
+    out = {"error": "refused", "reason": refusal.get("reason"), "action": action, "target": target}
+    if refusal.get("detail"):
+        out["detail"] = refusal["detail"]
+    return json.dumps(out, separators=(",", ":"))
+
+
+def _job_resource(
+    grant: Any, action: str, target: str, resource: str, arguments: Optional[str]
+) -> "tuple[str, Optional[str]]":
+    """``(the resource to sign, None)``, else ``("", the answer that refuses)``.
+
+    Under a job card the resource is ``job:<card id>/sha256:<hex>``, made
+    from the arguments the tool will run with, as the core's ``toolCall``
+    hands them to the tool. When the card is at hand, the core's job check
+    runs first, so a call the card does not allow is never signed, and the
+    refusal is the core's. Anywhere else it is ``resource`` (default: the
+    target).
+    """
+    from vouch.autosign import _job_card_id, job_call_checked
+
+    def error(problem: str) -> "tuple[str, Optional[str]]":
+        return "", f"Error issuing Vouch Credential: {problem}"
+
+    card_id = _job_card_id(grant) if grant is not None else None
+    if card_id is None:
+        if arguments is not None:
+            return error(JOB_ARGUMENTS_UNUSED)
+        return resource or target, None
+    if arguments is None:
+        return error(JOB_ARGUMENTS_NEEDED)
+    if resource:
+        return error(JOB_RESOURCE_GIVEN)
+    try:
+        given = _load_json(arguments)
+    except ValueError as exc:
+        return error(f"'arguments' is not valid JSON ({exc})")
+    if not isinstance(given, dict):
+        return error("'arguments' must be a JSON object: the names and values of the call")
+    try:
+        made, refusal = job_call_checked(card_id, grant, action, target, given)
+    except ValueError as exc:
+        # Arguments the core cannot name (two spellings of one name, a number
+        # JSON cannot hold) cannot be the ones a credential signs.
+        refusal = {"reason": "arguments do not match the credential", "detail": str(exc)}
+    if refusal is not None:
+        return "", _job_refusal(action, target, refusal)
+    return made, None
+
+
 @mcp.tool()
 @_helped
 def sign(
     action: str,
     target: str,
     resource: str = "",
-    post_quantum: bool = False,
+    post_quantum: bool = True,
     valid_seconds: Optional[int] = None,
     parent: OptionalJsonText = None,
     amount: Optional[float] = None,
+    arguments: OptionalJsonText = None,
 ) -> str:
     """Issue a Vouch Credential authorizing a single sensitive action.
 
@@ -916,10 +989,11 @@ def sign(
         resource: The specific object, e.g. 'customer:123'. Defaults to target.
             Signed exactly as given, so it can be the JCS text of a tool
             call's arguments.
-        post_quantum: If true, the credential carries a post-quantum proof
-            set: an eddsa-jcs-2022 proof and an mldsa44-jcs-2024 proof, each
-            checkable on its own. The post-quantum key is part of every
-            install.
+        post_quantum: True by default: the credential carries a
+            post-quantum proof set, an eddsa-jcs-2022 proof and an ML-DSA
+            proof (mldsa44-jcs-2024), each checkable on its own, made with
+            the saved post-quantum key. False signs with the Ed25519 key
+            alone; verifiers then need requirePostQuantum false.
         valid_seconds: How long the credential stays valid, in seconds.
             Leave it out for the default of five minutes. At most
             signing.maxValidity (default 3600).
@@ -931,6 +1005,11 @@ def sign(
         amount: What this action spends, as a number. A grant with a spending
             cap (maxSpend) needs it on every action: 0 for one that spends
             nothing.
+        arguments: Under a job card only: the tool call's arguments, as a JSON
+            object. Give exactly the ones the tool will run with, its defaults
+            filled in. The resource is made from them, so leave 'resource'
+            out. A call the card does not allow is refused here, before
+            anything is signed. See job_status for what is used so far.
 
     Signing needs policy rules that allow the action. Without
     one every request is refused, and the refusal carries a "fix": what the
@@ -945,7 +1024,6 @@ def sign(
     signer = resolve_signer()
     if signer is None:
         return _no_identity_message()
-    resolved_resource = resource or target
     requested = valid_seconds
     valid_seconds, problem = _lifetime(valid_seconds, _default_validity())
     if problem is not None:
@@ -964,6 +1042,10 @@ def sign(
     except ValueError as exc:
         return f"Error issuing Vouch Credential: {exc}"
 
+    resolved_resource, refused = _job_resource(grant, action, target, resource, arguments)
+    if refused is not None:
+        return refused
+
     # Consult the policy rules before signing. A credential is a statement this agent
     # authorised the action; if policy says it may not, there is nothing to
     # attest and no credential is issued. The refusal is structured so a caller
@@ -977,18 +1059,19 @@ def sign(
         intent["amount"] = spends
     try:
         if grant is not None:
-            credential = (signer.sign_hybrid if post_quantum else signer.sign)(
+            credential = signer.sign(
                 intent,
                 valid_seconds=valid_seconds,
                 parent_credential=grant,
                 key_resolver=_policy().trust.keys.get,
+                post_quantum=bool(post_quantum),
             )
         elif post_quantum:
-            credential = signer.sign_hybrid(intent, valid_seconds=valid_seconds)
+            credential = signer.sign_post_quantum(intent, valid_seconds=valid_seconds)
         elif requested is not None or valid_seconds != getattr(signer, "default_expiry", 300):
             # The caller chose how long this credential lasts, or the limit
             # is shorter than the default.
-            credential = signer.sign(intent=intent, valid_seconds=valid_seconds)
+            credential = signer.sign(intent=intent, valid_seconds=valid_seconds, post_quantum=False)
         else:
             credential = sign_intent(
                 action,
@@ -997,6 +1080,7 @@ def sign(
                 signer=signer,
                 extra=None if spends is None else {"amount": spends},
                 publish=False,
+                post_quantum=False,
             )
         return json.dumps(credential, separators=(",", ":"))
     except Exception as e:
@@ -1148,7 +1232,7 @@ def verify(
         return f"REJECTED: signature, validity window, or schema check failed.{note}"
 
     intent = getattr(passport, "intent", {}) or {}
-    issuer = getattr(passport, "iss", None) or getattr(passport, "sub", "(unknown)")
+    issuer = getattr(passport, "issuer", None) or getattr(passport, "sub", "(unknown)")
     mismatch = _intent_mismatch(intent, expected)
     if mismatch is not None:
         return mismatch + note
@@ -1287,14 +1371,14 @@ def _against_the_pin(credential: Any, key: Any) -> Optional[str]:
     return REASON_POLICY_KEY_NOT_PINNED
 
 
-def _held_to_the_pin(credential: Any, key: Any, mldsa44: Any = None) -> "tuple[Any, Optional[str]]":
+def _held_to_the_pin(credential: Any, key: Any, mldsa: Any = None) -> "tuple[Any, Optional[str]]":
     """``(the credential to check, None)`` for a tool that is given the
-    issuer's ``key`` (and perhaps its ``mldsa44`` one) and checks one proof, or
+    issuer's ``key`` (and perhaps its ``mldsa`` one) and checks one proof, or
     ``(.., why not)`` when the policy pins another key, or asks for a
     post-quantum proof that is not there or does not verify. Once a proof set
     is checked, its Ed25519 proof is left."""
     from vouch.policy import PinnedKey
-    from vouch.verifier import REASON_POLICY_KEY_NOT_PINNED, _coerce_mldsa44_public_key
+    from vouch.verifier import REASON_POLICY_KEY_NOT_PINNED, _coerce_mldsa_public_key
 
     unpinned = _against_the_pin(credential, key)
     if unpinned is not None:
@@ -1302,19 +1386,19 @@ def _held_to_the_pin(credential: Any, key: Any, mldsa44: Any = None) -> "tuple[A
     policy = _policy()
     pin = next(iter(_pins_of(*_issuers_of(credential))), None)
     asked = policy.credential.require_post_quantum or policy.credential.require_suites
-    if not asked and (pin is None or not (pin.mldsa44 or pin.slhdsa128)):
+    if not asked and (pin is None or not (pin.mldsa or pin.slhdsa128)):
         return credential, None
-    if mldsa44 and pin is not None and pin.mldsa44:
+    if mldsa and pin is not None and pin.mldsa:
         try:
-            same = _coerce_mldsa44_public_key(mldsa44) == _coerce_mldsa44_public_key(pin.mldsa44)
+            same = _coerce_mldsa_public_key(mldsa) == _coerce_mldsa_public_key(pin.mldsa)
         except (TypeError, ValueError):
             same = False
         if not same:
             return credential, REASON_POLICY_KEY_NOT_PINNED
-    elif mldsa44 and pin is not None:
-        return credential, "the policy pins no ML-DSA-44 key for this issuer"
-    elif mldsa44:
-        pin = PinnedKey(ed25519=key, mldsa44=mldsa44)
+    elif mldsa and pin is not None:
+        return credential, "the policy pins no ML-DSA key for this issuer"
+    elif mldsa:
+        pin = PinnedKey(ed25519=key, mldsa=mldsa)
     refusal = _post_quantum_refusal(credential, pin)
     if refusal is not None or not isinstance(credential.get("proof"), list):
         return credential, refusal
@@ -1366,7 +1450,7 @@ def _key_source() -> Any:
     return _KeySource(
         trusted_keys={did: key.ed25519 for did, key in pins.items()},
         key_resolver=_own_key_resolver(),
-        mldsa44_key_resolver=lambda did: pins[did].mldsa44 if did in pins else None,
+        mldsa_key_resolver=lambda did: pins[did].mldsa if did in pins else None,
         slhdsa128_key_resolver=lambda did: pins[did].slhdsa128 if did in pins else None,
         allow_did_resolution=policy.network.did_resolution,
         fetch_budget_seconds=policy.network.fetch_budget,
@@ -1807,7 +1891,7 @@ def _with_status(credential: Dict[str, Any], *, start: Optional[str], budget: fl
         check_status=True,
         status_fetch=_status_fetch,
         fetch_budget_seconds=max(0.0, budget),
-        trusted_roots=None if start is None else [start, _claimed_issuer(credential)],
+        trusted_root=None if start is None else [start, _claimed_issuer(credential)],
         did_webvh_record=None if start is None else _Unpinned(),
         # Reading the status does not use the credential up.
         replay_store=False,
@@ -1822,6 +1906,121 @@ def get_identity() -> str:
     if signer is None:
         return _no_identity_message()
     return f"Agent DID: {signer.did}"
+
+
+#: What job_status says when this server signs under no job card.
+NO_JOB_CARD = (
+    "This server signs under no job card, so there are no job counts to show. "
+    "A job card is the one grant an owner signs for a whole job (vouch job)."
+)
+
+
+def _card_at_hand(
+    signer: Any, grant: Any, *, operator: bool
+) -> "tuple[Optional[Dict[str, Any]], Optional[str]]":
+    """``(the job card, None)`` from the grant this server signs under, else
+    ``(None, why there is none to show)``. The card counts only when its
+    owner's proof holds and the grant it hands down ends at this server. A
+    card the caller passes (not the operator's) counts only when its owner is
+    one this server's policy trusts, so a card made up to name another job's
+    counter shows nothing of it."""
+    from vouch.job._rules import card_id_of, job_of, rule
+
+    chain = list(grant) if isinstance(grant, (list, tuple)) else [grant]
+    card = chain[0] if chain and isinstance(chain[0], dict) else None
+    if job_of(card) is None:
+        granted = _intent_of(chain[-1]).get("resource")
+        if isinstance(granted, str) and card_id_of(granted) is not None:
+            return None, (
+                "The grant this server signs under is below a job card, but the card itself is not "
+                "here. Give the whole grant chain, the card first."
+            )
+        return None, NO_JOB_CARD
+    if _intent_of(chain[-1]).get("delegatee") != signer.get_did():
+        return None, "The grant this server signs under is not for this server's DID."
+    try:
+        # The owner's proofs: both, when the card names an ML-DSA key.
+        issuer = rule("job.cardVerify", card=card)["owner"]
+        holds = True
+    except Exception:  # noqa: BLE001 - a card that cannot be checked is no card
+        holds = False
+    if not holds:
+        return None, "The job card's signature does not check out, so it is not shown."
+    if not operator and issuer not in set(_tool_trusted_roots() or []) | set(
+        _policy_trusted_issuers()
+    ):
+        return None, (
+            "The job card's owner is not one this server's policy trusts, so the card is not "
+            "shown. The operator can add the owner to trust.roots, or set VOUCH_GRANT to the card."
+        )
+    return card, None
+
+
+def _intent_of(grant: Any) -> Dict[str, Any]:
+    subject = grant.get("credentialSubject") if isinstance(grant, dict) else None
+    intent = subject.get("intent") if isinstance(subject, dict) else None
+    return intent if isinstance(intent, dict) else {}
+
+
+@mcp.tool()
+@_helped
+def job_status(parent: OptionalJsonText = None) -> str:
+    """Show the job card this server signs under, in plain words: how much of
+    each limited line is used, the helpers that called under it, and the
+    calls that wait for the owner's yes.
+
+    Only the card's owner can say yes to a waiting call (vouch job approve N)
+    or stop the job (vouch revoke), on their own computer, with their own key.
+    No tool here does either, since this server never holds the owner's key.
+
+    Args:
+        parent: The grant chain this server signs under (the job card first),
+            as for sign. Leave it out when the operator of this server set
+            the grant (VOUCH_GRANT).
+
+    Returns:
+        The card's title, the family, the counts and the open requests, one
+        per line.
+    """
+    from vouch.job import FileJobStore
+    from vouch.job._report import report_lines
+    from vouch.job._rules import job_of
+
+    signer = resolve_signer()
+    if signer is None:
+        return _no_identity_message()
+    if parent is not None:
+        grant, problem = _parent_argument(parent)
+        if problem is not None:
+            return f"Error: {problem}"
+    else:
+        try:
+            grant = _operator_grant(signer).parent
+        except ValueError as exc:
+            return f"Error: {exc}"
+    if grant is None:
+        return NO_JOB_CARD
+    card, why = _card_at_hand(signer, grant, operator=parent is None)
+    if card is None:
+        return str(why)
+    store_id = str((job_of(card).get("countedAt") or {}).get("store") or "")
+    try:
+        state = FileJobStore(store_id).read()
+    except ValueError:
+        return (
+            f'The job card "{job_of(card).get("title", "")}" is counted at store {store_id}, '
+            "which is not on this computer, so its counts cannot be shown here."
+        )
+    from vouch.delegation.grants import grant_digest
+
+    stopped = bool(state.get("stopped")) or grant_digest(card) in (state.get("stoppedCards") or [])
+    lines = report_lines(store_id, card, state, stopped=stopped)
+    if any(not r.get("used") and not r.get("approved") for r in state.get("requests") or []):
+        lines.append(
+            "Only the owner can say yes to a waiting request, on their own computer: "
+            "vouch job approve <number>"
+        )
+    return "\n".join(lines)
 
 
 # Disconnected-edge / DTN trust surface (PAD-106 to PAD-124). These let an MCP
@@ -2032,21 +2231,35 @@ def check_intent_freshness(
     if escrow_refusal is not None:
         return _answer(f"REJECTED (tier={tier}): {escrow_refusal}{note}", escrow_refusal)
     # The reasoned-action checks read the Ed25519 proof; a proof set's
-    # post-quantum members were checked above.
+    # post-quantum members were checked above. The escrow's receipt needs
+    # the ML-DSA proof of the key its pin names, which the policy's
+    # post-quantum rule needs it to have.
     credential = dict(credential, proof=ed_member)
+    escrow_mldsa = _escrow_mldsa(escrow_public_key)
+    if escrow_mldsa is None and escrow_public_key and _policy().credential.require_post_quantum:
+        refusal = "the escrow's ML-DSA key is not pinned: pin it in trust.keys"
+        return _answer(f"REJECTED (tier={tier}): {refusal}{note}", refusal)
 
     try:
         reason = check_reasoned_action(
             credential,
             agent_key,
             escrow_public_key=escrow_public_key,
+            escrow_mldsa_public_key=escrow_mldsa,
+            require_post_quantum=False,
             require_escrow=tier_value >= TIER_HIGH,
             now=now,
         )
         if reason is not None:
             return _answer(f"REJECTED (tier={tier}): {reason}{note}", reason)
         reason = verify_intent_freshness(
-            credential, tier_value, last_pulse, escrow_public_key=escrow_public_key, now=now
+            credential,
+            tier_value,
+            last_pulse,
+            escrow_public_key=escrow_public_key,
+            escrow_mldsa_public_key=escrow_mldsa,
+            require_post_quantum=False,
+            now=now,
         )
     except (ReasonedActionError, ValueError):
         return "Error: last_pulse must be a time like 'YYYY-MM-DDTHH:MM:SSZ'"
@@ -2062,14 +2275,17 @@ def _post_quantum_refusal(credential: dict, pinned: Any) -> Optional[str]:
     from vouch.crypto import data_integrity_hybrid as hybrid
     from vouch.verifier import (
         _coerce_ed25519_public_key,
-        _coerce_mldsa44_public_key,
+        _coerce_mldsa_public_key,
         _coerce_slhdsa128_public_key,
     )
 
     policy = _policy()
     required = set(policy.credential.require_suites or ())
-    if pinned is not None and pinned.mldsa44:
-        required.add(hybrid.CRYPTOSUITE_MLDSA44)
+    if pinned is not None and pinned.mldsa:
+        pinned_ml = _coerce_mldsa_public_key(pinned.mldsa)
+        required.add(
+            hybrid.mldsa_suite_of_public(pinned_ml) if pinned_ml else hybrid.CRYPTOSUITE_MLDSA44
+        )
     if pinned is not None and pinned.slhdsa128:
         required.add(hybrid.CRYPTOSUITE_SLHDSA128)
     proof = credential.get("proof")
@@ -2088,9 +2304,7 @@ def _post_quantum_refusal(credential: dict, pinned: Any) -> Optional[str]:
         ok = hybrid.verify_proof_set(
             credential,
             ed25519_public_key=_coerce_ed25519_public_key(pinned.ed25519),
-            mldsa44_public_key=_coerce_mldsa44_public_key(pinned.mldsa44)
-            if pinned.mldsa44
-            else None,
+            mldsa_public_key=_coerce_mldsa_public_key(pinned.mldsa) if pinned.mldsa else None,
             slhdsa128_public_key=(
                 _coerce_slhdsa128_public_key(pinned.slhdsa128) if pinned.slhdsa128 else None
             ),
@@ -2121,6 +2335,18 @@ def _escrow_refusal(
             return "this server revoked the escrow this key belongs to"
         return None
     return "the escrow key is not one the policy trusts: pin the escrow's key in trust.keys"
+
+
+def _escrow_mldsa(escrow_public_key: Optional[str]) -> Optional[str]:
+    """The ML-DSA key the policy pins next to this escrow key, if any."""
+    if not escrow_public_key:
+        return None
+    from vouch.verifier import _same_ed25519
+
+    for key in _policy().trust.keys.values():
+        if key.mldsa and _same_ed25519(escrow_public_key, key.ed25519):
+            return key.mldsa
+    return None
 
 
 #: Why check_intent_freshness has no key for the credential's issuer.
@@ -2193,7 +2419,11 @@ def verify_disconnected_edge(
     if refusal is not None:
         return f"REJECTED: {refusal}"
     keys: Any = {issuer_did: public_key} if issuer_did else public_key
-    res = verify_robotics_credential(signed, keys, edge_type, window=WINDOW_IF_PRESENT)
+    # The post-quantum proof was checked above against the policy and its pins;
+    # what is left to check here is the Ed25519 proof.
+    res = verify_robotics_credential(
+        signed, keys, edge_type, window=WINDOW_IF_PRESENT, require_post_quantum=False
+    )
     if not res.ok:
         return f"REJECTED: {res.reason}"
     stopped = _stopped_here(credential)
@@ -2430,7 +2660,7 @@ def delegate(
             signer=signer,
             valid_seconds=valid_seconds,
             reputation_score=reputation_score,
-            parent=parent_value,
+            parent_credential=parent_value,
             max_spend=max_spend,
         )
         if grant is None:
@@ -3482,7 +3712,10 @@ def robot_check_action(
     if refusal is not None:
         return f"REJECTED: {refusal}"
     keys: Any = {issuer_did: issuer_public_key} if issuer_did else issuer_public_key
-    ok, scope = verify_physical_scope_credential(signed, keys, subject_did=robot_did)
+    # The post-quantum proof was checked above against the policy and its pins.
+    ok, scope = verify_physical_scope_credential(
+        signed, keys, subject_did=robot_did, require_post_quantum=False
+    )
     if not ok or scope is None:
         text = (
             "REJECTED: the scope credential does not verify (signature, issuer, date, "
@@ -3636,7 +3869,8 @@ def robot_verify_conformance_attestation(
         return f"INVALID: {refusal}."
     keys: Any = {issuer_did: issuer_public_key_jwk} if issuer_did else issuer_public_key_jwk
     try:
-        ok, subject = verify_conformance_attestation(signed, keys)
+        # The post-quantum proof was checked above against the policy and its pins.
+        ok, subject = verify_conformance_attestation(signed, keys, require_post_quantum=False)
     except Exception as e:
         return f"Error verifying attestation: {e}"
     if not ok or subject is None:
@@ -3659,7 +3893,7 @@ def robot_verify_conformance_attestation(
 def robot_verify_credential(
     credential_json: JsonText,
     ed25519_public_key_jwk: JsonText,
-    mldsa44_public_key: OptionalJsonText = None,
+    mldsa_public_key: OptionalJsonText = None,
     issuer_did: Optional[str] = None,
 ) -> str:
     """Check a robot credential's signature, bound to its issuer, classical or post-quantum.
@@ -3678,8 +3912,9 @@ def robot_verify_credential(
     It does not apply the rules of a particular credential type (a kill
     switch's authority list, a chain's links, a quorum's threshold). Use the
     type's own verify function for those. A post-quantum credential requires
-    the ML-DSA-44 public key; a classical credential must be checked without
-    one.
+    the ML-DSA public key. A classical (Ed25519-only) credential is refused
+    unless the policy sets credential.requirePostQuantum to false, and is
+    then checked without an ML-DSA key.
 
     Trust model: VALID means the holder of the key you supplied signed the
     credential, and the reply names that verified issuer. It does not mean the
@@ -3691,7 +3926,7 @@ def robot_verify_credential(
         credential_json: The robot credential as JSON.
         ed25519_public_key_jwk: The issuer's Ed25519 public key as a JWK JSON
             string (or a Multikey).
-        mldsa44_public_key: Optional ML-DSA-44 public key (multikey string)
+        mldsa_public_key: Optional ML-DSA-44 public key (multikey string)
             for a post-quantum proof set.
         issuer_did: The DID the key belongs to. Required for a non-did:key
             issuer.
@@ -3710,14 +3945,20 @@ def robot_verify_credential(
     if not isinstance(credential, dict):
         return "INVALID: the credential must be a JSON object."
 
-    signed, refusal = _held_to_the_pin(credential, ed25519_public_key_jwk, mldsa44_public_key)
+    signed, refusal = _held_to_the_pin(credential, ed25519_public_key_jwk, mldsa_public_key)
     if refusal is not None:
         return f"INVALID: {refusal}."
     keys: Any = {issuer_did: ed25519_public_key_jwk} if issuer_did else ed25519_public_key_jwk
     try:
-        # A set that was checked above is not checked again.
-        given = mldsa44_public_key if signed is credential else None
-        ok = verify_robot_credential(signed, keys, mldsa44_public_key=given)
+        # A set that was checked above is not checked again. Otherwise the
+        # policy decides whether an Ed25519-only credential is refused
+        # (credential.requirePostQuantum, true by default since 5.0).
+        checked = signed is not credential
+        given = None if checked else mldsa_public_key
+        required = not checked and _policy().credential.require_post_quantum
+        ok = verify_robot_credential(
+            signed, keys, mldsa_public_key=given, require_post_quantum=required
+        )
     except Exception as e:
         return f"Error verifying credential: {e}"
 

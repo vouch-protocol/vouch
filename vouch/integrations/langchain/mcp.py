@@ -52,7 +52,7 @@ other tool on the server by its arguments::
 
     SignEachCall(session, target="files", resource={"read_file": "files/{path}"})
 
-Pass ``parent=`` (the grant the agent was handed) to sign under a delegation.
+Pass ``parent_credential=`` (the grant the agent was handed) to sign under a delegation.
 A call outside the grant is not sent: the model gets an error result instead.
 So does a call whose resource cannot be filled from its arguments. These
 refusals come back to the model as the tool's error text, where a plain tool
@@ -90,6 +90,7 @@ from vouch._mcp_sign import (
     check_resource_option as _check_resource,
     published_intent,
 )
+from vouch._wrapped import post_quantum_setting
 from vouch.signer import ParentCredential, Signer
 
 logger = logging.getLogger(__name__)
@@ -160,7 +161,7 @@ class SignEachCall:
             Resource templates the servers publish are not read in this mode,
             so the resource is ``resource=`` or the JCS form of the arguments.
         signer: The agent's signer. Default: the identity ``vouch init`` saved.
-        parent: The grant (or grant chain) the agent was handed, to sign under.
+        parent_credential: The grant (or grant chain) the agent was handed, to sign under.
         target: The target the server checks (the policy's ``target``, by default
             its name). Needed unless ``connections`` is given. With
             ``connections``, a ``{server_name: target}`` map instead (a single
@@ -192,6 +193,9 @@ class SignEachCall:
             of the argument that holds it, or a function of the arguments.
             Under a grant that caps spend (``maxSpend``) it is required, and a
             call over the cap is not sent.
+        post_quantum: Sign each call with both proofs, Ed25519 and ML-DSA
+            (the default). False signs with the Ed25519 key alone, for a
+            server that takes it.
 
     Raises:
         ValueError: no session or connection is given, no ``target`` is given
@@ -207,7 +211,7 @@ class SignEachCall:
         connection: Optional[Dict[str, Any]] = None,
         connections: Optional[Mapping[str, Dict[str, Any]]] = None,
         signer: Optional[Signer] = None,
-        parent: Optional[ParentCredential] = None,
+        parent_credential: Optional[ParentCredential] = None,
         target: Optional[Union[str, Mapping[str, str]]] = None,
         resource: Optional[ResourceSpec] = None,
         action: Optional[str] = None,
@@ -216,6 +220,7 @@ class SignEachCall:
         published: Optional[Dict[str, Any]] = None,
         use_published_resource: bool = False,
         amount: Optional[AmountField] = None,
+        post_quantum: bool = True,
     ) -> None:
         if amount is not None and not (isinstance(amount, str) or callable(amount)):
             raise ValueError("amount= must name an argument or be a function of the arguments")
@@ -258,7 +263,7 @@ class SignEachCall:
         self._connection = connection
         self._connections = connections
         self._signer = signer
-        self._parent = parent
+        self._parent = parent_credential
         self._target = target if isinstance(target, str) else None
         self._targets = targets
         self._resource = resource
@@ -270,7 +275,7 @@ class SignEachCall:
         # How each call is signed: the one signing path AgentIdentity.call shares.
         self._signing = CallSigning(
             signer=signer,
-            parent=parent,
+            parent=parent_credential,
             action=action,
             resource=resource,
             use_published_resource=self._use_published,
@@ -281,6 +286,7 @@ class SignEachCall:
             # so no listing is read.
             published=published if connections is None else None,
             session=session if connections is None else None,
+            post_quantum=post_quantum,
         )
 
     async def __call__(self, request: Any, handler: Callable[[Any], Awaitable[Any]]) -> Any:
@@ -302,7 +308,7 @@ class SignEachCall:
         """What the calls of a tool loaded under ``server_name`` are signed with."""
         settings = {
             "signer": self._signer,
-            "parent": self._parent,
+            "parent_credential": self._parent,
             "action": self._action,
             "target": self._target_for(server_name),
             "resource": self._resource,
@@ -310,6 +316,7 @@ class SignEachCall:
             "on_signed": self._on_signed,
             "amount": self._amount,
             "use_published_resource": self._use_published or None,
+            "post_quantum": post_quantum_setting(self._signing.post_quantum, SignEachCall.__init__),
         }
         # valid_seconds=None is a setting too: as long as the signer gives.
         return {k: v for k, v in settings.items() if v is not None or k == "valid_seconds"}
@@ -503,7 +510,7 @@ def sign_adapter_tool(
     tool: Any,
     *,
     signer: Optional[Signer] = None,
-    parent: Optional[ParentCredential] = None,
+    parent_credential: Optional[ParentCredential] = None,
     action: Optional[str] = None,
     target: Optional[str] = None,
     resource: Optional[ResourceSpec] = None,
@@ -511,6 +518,7 @@ def sign_adapter_tool(
     valid_seconds: Optional[int] = None,
     use_published_resource: bool = False,
     amount: Optional[AmountField] = None,
+    post_quantum: bool = True,
 ) -> Any:
     """Make an already-loaded langchain-mcp-adapters tool sign each call.
 
@@ -531,7 +539,8 @@ def sign_adapter_tool(
     :class:`SignEachCall`: a template, a function of the arguments, or a
     ``{tool_name: template_or_function}`` map, and the server's published
     template only when ``use_published_resource=True``. ``amount=`` works as
-    in :class:`SignEachCall`.
+    in :class:`SignEachCall`, and so does ``post_quantum=False``, which signs
+    with the Ed25519 key alone.
 
     Raises:
       ValueError: there is no ``target=`` and the tool was loaded without a
@@ -561,7 +570,7 @@ def sign_adapter_tool(
         server_name = None
     given = {
         "signer": signer,
-        "parent": parent,
+        "parent_credential": parent_credential,
         "action": action,
         "target": target,
         "resource": resource,
@@ -569,6 +578,8 @@ def sign_adapter_tool(
         "on_signed": on_signed,
         "amount": amount,
         "use_published_resource": use_published_resource or None,
+        # Given only when turned off: signing's default is on.
+        "post_quantum": post_quantum_setting(post_quantum, sign_adapter_tool),
     }
     if isinstance(resource, Mapping) and getattr(mcp_tool, "name", None) not in resource:
         given["resource"] = None  # the map says nothing about this tool
@@ -586,7 +597,7 @@ def sign_adapter_tool(
         session,
         connection=connection,
         signer=settings.get("signer"),
-        parent=settings.get("parent"),
+        parent_credential=settings.get("parent_credential"),
         target=target,
         resource=settings.get("resource"),
         action=settings.get("action"),
@@ -595,6 +606,7 @@ def sign_adapter_tool(
         published={mcp_tool.name: published_intent(mcp_tool)},
         use_published_resource=bool(settings.get("use_published_resource")),
         amount=settings.get("amount"),
+        post_quantum=settings.get("post_quantum") is not False,
     )
     # It stands in for an earlier SignEachCall on the tool, so a call is signed once.
     kept = [i for i in captured.get("tool_interceptors") or [] if not isinstance(i, SignEachCall)]

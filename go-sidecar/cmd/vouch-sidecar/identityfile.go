@@ -45,15 +45,16 @@ var jwkTextRules = pyjson.Options{MaxDepth: maxJSONDepth, AllowRepeats: true, Sh
 
 // damageError says an identity file is damaged, in the reference reader's
 // words: "identity file is damaged: <what>", or for a saved further key
-// "saved ML-DSA-44 <what>".
+// "saved <level> <what>", such as "saved ML-DSA-44 <what>".
 type damageError struct{ text, what string }
 
 func (e *damageError) Error() string { return e.text }
 
 func damaged(what string) error { return &damageError{"identity file is damaged: " + what, what} }
 
-// savedKeyDamaged is the reference reader's damage for a saved ML-DSA-44 key.
-func savedKeyDamaged(what string) error { return &damageError{"saved ML-DSA-44 " + what, what} }
+// savedKeyDamaged is the reference reader's damage for a saved ML-DSA key of
+// the level alg names.
+func savedKeyDamaged(alg, what string) error { return &damageError{"saved " + alg + " " + what, what} }
 
 // isDamage reports whether err says a file is damaged.
 func isDamage(err error) bool {

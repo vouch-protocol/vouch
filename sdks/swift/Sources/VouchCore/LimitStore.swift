@@ -2,7 +2,7 @@ import Foundation
 
 // The store a limit keeps its totals in, the loop that uses it, and the signing
 // the limit records share. The Rust core works out every total and every reason.
-// New in the next release.
+// New in 5.0.0.
 
 /// Keeps one text record under each key.
 ///
@@ -152,7 +152,7 @@ public struct LimitRefused: Error, LocalizedError, CustomStringConvertible, Send
     public var errorDescription: String? { description }
 }
 
-/// Who signs a record a limit makes. ``VouchAgent`` is one. For a key held
+/// Who signs a record a limit makes. ``AgentIdentity`` is one. For a key held
 /// elsewhere, implement this for your signer.
 public protocol RecordSigner {
     var did: String { get }
@@ -249,7 +249,7 @@ enum Limits {
         return format.date(from: text)
     }
 
-    static let noStep = CoreError.Core(message: "the core gave no usable answer")
+    static let noStep = VouchError.Core(message: "the core gave no usable answer")
 
     static func need(_ value: Json?) throws -> Json {
         guard let value = value else { throw noStep }
@@ -324,7 +324,7 @@ enum Limits {
     static func time(_ date: Date?) throws -> Json {
         let micros = ((date ?? Date()).timeIntervalSince1970 * 1_000_000).rounded(.down)
         guard micros >= 0, micros < 253_402_300_800_000_000 else {
-            throw CoreError.Core(message: "not a usable time")
+            throw VouchError.Core(message: "not a usable time")
         }
         let (seconds, rest) = Int64(micros).quotientAndRemainder(dividingBy: 1_000_000)
         let whole = Guard.protocolTime(Date(timeIntervalSince1970: TimeInterval(seconds)))
@@ -347,7 +347,7 @@ enum Limits {
         guard document.members != nil else { throw noStep }
         let prepared = try proofRule([
             ("op", .string("prepare")), ("document", document),
-            ("verificationMethod", .string(VouchAgent.signerMethod(signer.did))),
+            ("verificationMethod", .string(AgentIdentity.signerMethod(signer.did))),
             ("created", .string(Guard.protocolTime(now ?? Date()))),
         ])
         let attached = try proofRule([
@@ -358,14 +358,23 @@ enum Limits {
     }
 
     /// The credential of a step that answered `prepared` and `signingInput`.
-    static func attach(_ signer: RecordSigner, _ step: Json) throws -> Json {
+    /// With `withMldsa`, the signer's ML-DSA proof beside the Ed25519 one
+    /// when it holds an ML-DSA key: the governor's records, checked under the
+    /// default rule that both proofs are there.
+    static func attach(_ signer: RecordSigner, _ step: Json, withMldsa: Bool = false) throws -> Json {
+        // An AgentIdentity holds its ML-DSA key pair here: the record then
+        // carries the ML-DSA proof beside the Ed25519 one. Another signer
+        // signs with Ed25519 alone.
+        let keys = withMldsa ? (signer as? AgentIdentity)?.mldsaKeys : nil
         let request = Json.object(object([
             ("fn", .string("attach")), ("prepared", try need(step["prepared"])),
             ("publicKey", .string(signer.publicKey.base64EncodedString())),
             ("signature", .string(try signature(signer, step["signingInput"]))),
+            ("mldsaSecretKey", keys.map { .string($0.secret) }),
+            ("mldsaPublicKey", keys.map { .string($0.publicKey) }),
         ]))
         let answer = try JsonReader.read(identityRules(requestJson: request.text))
-        if let refusal = answer["refusal"]?.string { throw CoreError.Core(message: refusal) }
+        if let refusal = answer["refusal"]?.string { throw VouchError.Core(message: refusal) }
         return try need(answer["credential"])
     }
 }

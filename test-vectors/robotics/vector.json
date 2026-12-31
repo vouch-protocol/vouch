@@ -232,14 +232,14 @@
       ],
       "type": [
         "VerifiableCredential",
-        "PhysicalActionApprovalCredential"
+        "VouchApproval"
       ],
       "issuer": "did:web:approver-1.example.com",
       "validFrom": "2026-01-01T00:00:00Z",
       "validUntil": "2026-01-01T00:05:00Z",
       "credentialSubject": {
         "id": "did:web:approver-1.example.com",
-        "actionId": "vector-action-1",
+        "approves": "action:vector-action-1",
         "robotDid": "did:web:robot.example.com",
         "decision": "approve"
       },
@@ -253,7 +253,7 @@
         "created": "2026-01-01T00:00:00Z",
         "verificationMethod": "did:web:approver-1.example.com#key-1",
         "proofPurpose": "assertionMethod",
-        "proofValue": "z4JrpvktfotPhEzeS9h6BC1QQx7JxHTSX4WSMJBRKGos3Lu3pEqiU5Tabht6c5xA3pjaxLvoDdDU2SF2vv6pcih48"
+        "proofValue": "z3puEtL4r1WG5kj6eCxD3Tz3CHDVk7JfHAafBtvFvo3r3M3kY6P51Zhb3gP56kecHM1bd6uXpX27X3gV6B6r5C1Ka"
       }
     },
     {
@@ -263,14 +263,14 @@
       ],
       "type": [
         "VerifiableCredential",
-        "PhysicalActionApprovalCredential"
+        "VouchApproval"
       ],
       "issuer": "did:web:approver-2.example.com",
       "validFrom": "2026-01-01T00:00:00Z",
       "validUntil": "2026-01-01T00:05:00Z",
       "credentialSubject": {
         "id": "did:web:approver-2.example.com",
-        "actionId": "vector-action-1",
+        "approves": "action:vector-action-1",
         "robotDid": "did:web:robot.example.com",
         "decision": "approve"
       },
@@ -284,7 +284,7 @@
         "created": "2026-01-01T00:00:00Z",
         "verificationMethod": "did:web:approver-2.example.com#key-1",
         "proofPurpose": "assertionMethod",
-        "proofValue": "z3jpCfk6hmKhA53dwFxkpT2prxZVu7XpWdd2AP7ewG843CJEWh9acs7Whp3ViGLESbYBWqBXwqPzmBwUhErNDugpY"
+        "proofValue": "z4pAKUKvRNpfgBqv8HPPN5CP52aUaGdHCg7KxQywLrY9kDgeWmWAQnsGvGHp1urdMY52wbF6LyeVEbfyhH57hRWgT"
       }
     }
   ],
@@ -308,14 +308,14 @@
       ],
       "type": [
         "VerifiableCredential",
-        "PhysicalActionApprovalCredential"
+        "VouchApproval"
       ],
       "issuer": "did:web:approver-1.example.com",
       "validFrom": "2026-01-01T00:00:00Z",
       "validUntil": "2026-01-01T00:05:00Z",
       "credentialSubject": {
         "id": "did:web:approver-1.example.com",
-        "actionId": "vector-action-1",
+        "approves": "action:vector-action-1",
         "robotDid": "did:web:robot.example.com",
         "decision": "approve"
       }
@@ -327,14 +327,14 @@
       ],
       "type": [
         "VerifiableCredential",
-        "PhysicalActionApprovalCredential"
+        "VouchApproval"
       ],
       "issuer": "did:web:approver-1.example.com",
       "validFrom": "2026-01-01T00:00:00Z",
       "validUntil": "2026-01-01T00:05:00Z",
       "credentialSubject": {
         "id": "did:web:approver-1.example.com",
-        "actionId": "vector-action-1",
+        "approves": "action:vector-action-1",
         "robotDid": "did:web:robot.example.com",
         "decision": "approve"
       },
@@ -358,14 +358,14 @@
       ],
       "type": [
         "VerifiableCredential",
-        "PhysicalActionApprovalCredential"
+        "VouchApproval"
       ],
       "issuer": "did:web:approver-1.example.com",
       "validFrom": "2026-01-01T00:00:00Z",
       "validUntil": "2026-01-01T00:05:00Z",
       "credentialSubject": {
         "id": "did:web:approver-1.example.com",
-        "actionId": "vector-action-1",
+        "approves": "action:vector-action-1",
         "robotDid": "did:web:robot.example.com",
         "decision": "approve"
       },
@@ -378,14 +378,14 @@
       ],
       "type": [
         "VerifiableCredential",
-        "PhysicalActionApprovalCredential"
+        "VouchApproval"
       ],
       "issuer": "did:web:approver-1.example.com",
       "validFrom": "2026-01-01T00:00:00Z",
       "validUntil": "2026-01-01T00:05:00Z",
       "credentialSubject": {
         "id": "did:web:approver-1.example.com",
-        "actionId": "vector-action-1",
+        "approves": "action:vector-action-1",
         "robotDid": "did:web:robot.example.com",
         "decision": "approve"
       },
@@ -399,7 +399,7 @@
         "created": "2026-01-01T00:00:00Z",
         "verificationMethod": "did:web:approver-1.example.com#key-1",
         "proofPurpose": "assertionMethod",
-        "proofValue": "z4JrpvktfotPhEzeS9h6BC1QQx7JxHTSX4WSMJBRKGos3Lu3pEqiU5Tabht6c5xA3pjaxLvoDdDU2SF2vv6pcih48"
+        "proofValue": "z3puEtL4r1WG5kj6eCxD3Tz3CHDVk7JfHAafBtvFvo3r3M3kY6P51Zhb3gP56kecHM1bd6uXpX27X3gV6B6r5C1Ka"
       }
     },
     {
@@ -409,14 +409,14 @@
       ],
       "type": [
         "VerifiableCredential",
-        "PhysicalActionApprovalCredential"
+        "VouchApproval"
       ],
       "issuer": "did:web:approver-2.example.com",
       "validFrom": "2026-01-01T00:00:00Z",
       "validUntil": "2026-01-01T00:05:00Z",
       "credentialSubject": {
         "id": "did:web:approver-2.example.com",
-        "actionId": "vector-action-1",
+        "approves": "action:vector-action-1",
         "robotDid": "did:web:robot.example.com",
         "decision": "approve"
       },
@@ -430,7 +430,7 @@
         "created": "2026-01-01T00:00:00Z",
         "verificationMethod": "did:web:approver-2.example.com#key-1",
         "proofPurpose": "assertionMethod",
-        "proofValue": "z3jpCfk6hmKhA53dwFxkpT2prxZVu7XpWdd2AP7ewG843CJEWh9acs7Whp3ViGLESbYBWqBXwqPzmBwUhErNDugpY"
+        "proofValue": "z4pAKUKvRNpfgBqv8HPPN5CP52aUaGdHCg7KxQywLrY9kDgeWmWAQnsGvGHp1urdMY52wbF6LyeVEbfyhH57hRWgT"
       }
     }
   ],
@@ -598,6 +598,18 @@
         "totalEvents": 2,
         "logHead": "uHEAD"
       }
+    },
+    {
+      "type": [
+        "VerifiableCredential",
+        "KillSwitchCredential"
+      ],
+      "credentialSubject": {
+        "id": "did:web:robot.example.com",
+        "command": "emergency_stop",
+        "reason": "operator stop capability",
+        "issuedBy": "did:web:authority.example.com"
+      }
     }
   ],
   "conformance_profile_id": "eu-ai-act-high-risk",
@@ -606,11 +618,11 @@
     "regime": "EU AI Act high-risk systems",
     "version": "2024",
     "conforms": true,
-    "satisfiedCount": 4,
-    "totalCount": 4,
+    "satisfiedCount": 5,
+    "totalCount": 5,
     "citations": {
       "verified-primary": 0,
-      "unverified-secondary": 4,
+      "unverified-secondary": 5,
       "descriptive": 0
     },
     "requirements": [
@@ -636,7 +648,15 @@
         "title": "Human oversight through enforced operating limits",
         "satisfied": true,
         "citation": "unverified-secondary",
-        "citationNote": "Article number taken from a third-party reproduction of the Official Journal text, not from EUR-Lex itself. Art. 14 also requires a means for the overseer to intervene or stop the system, which an operating-limit scope alone does not evidence."
+        "citationNote": "Article number taken from a third-party reproduction of the Official Journal text, not from EUR-Lex itself."
+      },
+      {
+        "id": "eu-aia-human-interrupt",
+        "clause": "Reg (EU) 2024/1689, Art. 14(4)(e)",
+        "title": "Human oversight ability to intervene or interrupt (stop)",
+        "satisfied": true,
+        "citation": "unverified-secondary",
+        "citationNote": "Article number taken from a third-party reproduction of the Official Journal text, not from EUR-Lex itself."
       },
       {
         "id": "eu-aia-accuracy-robustness",
@@ -648,7 +668,7 @@
       }
     ]
   },
-  "expected_conformance_report_digest": "u3UyS_2gIlWA89dQ7nQBYLBV2vV2ls3PQMM4jyhnVZu4",
+  "expected_conformance_report_digest": "uF-qbq9wic4JtFtxwEm6b6EuZCaWQAYmgBn2AHg7F5os",
   "pq_robot_identity_credential": {
     "@context": [
       "https://www.w3.org/ns/credentials/v2",
@@ -686,10 +706,10 @@
         ],
         "type": "DataIntegrityProof",
         "cryptosuite": "eddsa-jcs-2022",
-        "created": "2026-12-24T18:32:57Z",
+        "created": "2026-12-30T12:33:41Z",
         "verificationMethod": "did:web:robot.example.com#key-1",
         "proofPurpose": "assertionMethod",
-        "proofValue": "z5dmuqi3v3GJUpgLcHXqhmV3EhMgWuTM2oZzYmSTrSzfXJKmakGJJ4tShmmzBz6tkwdzT2aUZpDpssZbc9Zqq54Jc"
+        "proofValue": "z67S4T3V7W7mBPKzmworwX1uxtZVCyv1RA12PxZKGYESRQiUP7Qiw1PNc25wgTnjJzmyLm24ArAqxibXNQRnuetYm"
       },
       {
         "@context": [
@@ -698,14 +718,14 @@
         ],
         "type": "DataIntegrityProof",
         "cryptosuite": "mldsa44-jcs-2024",
-        "created": "2026-12-24T18:32:57Z",
+        "created": "2026-12-30T12:33:41Z",
         "verificationMethod": "did:web:robot.example.com#key-2",
         "proofPurpose": "assertionMethod",
-        "proofValue": "u7iT7vwBp09LGVgbxa9gzR_NNcnWmZOkBbCAhXGz8rJZoROQn3EHiuMJ7PPOPXgx1CI5fxP-2j-V_A3mMadYDq0_LSmAbuF-39VOzl673v0wJFn9HDdH2Lcw__7yUNCzbqmctaX6IAy_vXv9o3KK4t34YVZT4qYbkSDtmmZXx-Ar34PCEuCgNIreXap_7VHNYqzzjLVMhfSsX1dnQt3o0db7nqyEj-wUCBANFfcR6T412XQeCmdgjqqwITw5vkBeTIUu0iMzTjfqQ4a2COGiZDIXhFneN1euDN8KP7nfBN5G6y534z__0MhbslGGuqvWOrfLelwVHxSIcn89mmwLWazfuH3LOaxRIlUl6siHZEwykHADB4lQWk1DH-e3zX2OQNNOuUnBUFP3KnbCviC_M1uBLDkZUoChmuM766_o98YEYMBK3YeSZ0rpfIXD-UhF55-aUCIBhe28E3qRPOg1Cf6uLez-LA-a4nxUdXvHMHqPbL7y_R5ztQHfTkX2SPuatwirZ3dEVhKp8SieHZlwtH0QwR2KgonD4HE6Hz9l9mD1IgVlpLftakbDPHsLC469HrvxFprJgwo0kV3sO7pWi76f2MlUsNLmVrsn2j0xlT9aYPfsSagPKhnIwWhjXpUqfvI0tlqenJVUhL9GeeyCB1wYgZPMHp3CPJuAwz-BBkyUhHEthnbK2L_sra6qlMaQx8l7uzDn6EMTDWueNZuVaz6GKulbLOZlP67GI3HWdU-Juvxz7H0aKd12xBmsK_BSbuNPgc6MrAH-K5vN39cxu-Ah01zsOI8Io2IItIDLh9aq1rpFyHCD0m-ZHRbClZLC1skHTK-oeVfxx8KbTXM0g1z6UP-pwLSo1ouMpqZSJxDTRNjIozukdG-GYcm1s1UO7JordAr3k5yFO2QtJhj-4fJO0h9UCVjElFvtducYgxmWxOY6YjlHmVqPy7kYAVoBiXAhlanL7kKvnMTQe03TPqeKtPqGupzrbtKXd9dNKLtyLIwydsYWO_3kQmFVMWTzZ5W1Qw9wobLbrTO2H0V38zOPof_TeSWKAViwXVC_KtpiyjKZd2h9aYy3IOZDe9tSVAe3o7rErgwKrCRF8_Eu1-_DT318MuVzqBLoeV7ExcqyWqmxESf2RhAZqRgKqJvINu51QVbDBqUHLlyPr4yZDzvi_loZfKFNKCCwSwF5wD2HrJwIeg7pryCDIbqUDgdE5bBQLATfLphdQOkiD1tuJK6Mur2rOEUppo9j_k9R-dMsr5z_e2NMxFphVZyf18gDydjzNXZ7RUYbY8nlBWZCSVJ4-nr4GEcWovyxquefwLZaNSMco0wzxLszOMkiaRoaewLIZ4kuynsbBPXKYupljFl_2-6KdhJIvE50sp8s4RKK0S0DnO8hrWo21vDHP-04Vj1Cs_1Vp5bxrcB-0xJqsMijfoYoVIo2hQvhOB0bLYGl2AhOpLYslkW5Q0pF_C1cLL7Fs3hBUcMOIioQNGV__hzJczpSdwmQrn2Z4ZeEVew3fAXESUIukqUhiBiRr3iISchAVvqLHVnH-KKpcDHXbGa8PrQxAz_d2qxCQuxunqG1zAOnBwCa8fYTmHEuZ_jdlsnP1EgW3btxEj5wVoIDebNGope0qPHw2TQX8n4qJry9cW2OEZRnaPOjjGg_68HAyclSKbRjmppsdLaHdojct8pGQnZYDbhWTgqs0oIujDJbUZw1DPyiHz-HiiFhSj2XH7bKjHc9ixPN0BUrJN7FkSw2lph6nul5uy3KzmcOUHeNNyKQ2iDMlGDoTj8IJkopxn7UqvhEfxjPrA8IeXccc3kJdmbTFHR9p5SRZPdw3cQ0nCCaOaGioFoDydUumgOOtZu4BrJHM7rPzNlt5lZ6Y6uf9sgqEj0plvz-162WL_3ifE_wV4DsFsxgRAEfLAVv5ocX8CrHuo7BjIIDl4-Z7FJX7Ikn0lZxLkRzrNpe8KHR00YMCMrkMN0KCxPF6qMDPGkAl7FiY9i7739FsV1_UCs624trxVixC7g16QW0Z6PwehSXk5PwWct3iOkPQsgZxzuKxtiPrZKhfiMD2EKy924LPZ7UdZ0_INn2G52dQb-FoUcMbTcME0yiK7hQ9BTcEqdXD8usb7A19RW7l0Wd7SNgQv-GiU4rGhy0ASVE-fzSUNakFTIn8Mn-TZX4U6zQ2OxYhlUS9RS9ntb73-6v8gjqqhYiPQjAMxHEGIItRjtVT9RE8PGnw0_yBhXD-lgEeuDOvaIRhsdwH57E6x6BIbp5TbkXxqUWvF9CSBD6Xz9527fSLH5hUtcQtYGq9tV4Gi4iI9dyLgCrdvQaUaUiT5y0JjHZhd6Lqiw7e44Dchm8lt5zyh3l-lNEiZzXLSEpphqtJRgj0RodwW10BvCz8l4bLJdtKENYdna_ON7u2ZFJQ3Y6NissFxpSYMqTxB_3uKvu6XrZzV6qhxGWJForSRz4Ozg_k-6k6rcLvqXumibRDqgJ6-IFQ1hkK-fH94y1jjgxccjPDNbnNxosliwxwrLVVCaYFt5Yy6nLBFMoCAxsyGTo3JkXPxjGbnh5u_6dt2TyiWPSiOFve32PxG9-Ob83fOe2AtXMmDKntiqk5iDziMZn-m9mBzTPwTdEtuFg6P_iG4URgC_HY_oDO13ZNcgOcuchEi5HgjFvTF4TwBrALoXQ4ItoLxMNmHg2Vj_x942Z4FNHQivmwOJL1mCvl2gETjz2Pbcb7rwbVzja7ykGsVPYhx613PPI8IKHXIPpy-VQA6pABiPfIB4q_vR7PpN4jFc3Nc52rxfJJVFUFPLUUQuM2QyV6XRR5WNbwlyQ0s8R2-sP3jOfRp5X0oYnzH4frYldDr_bH8cikARx-SoL3NeuUDrNTBdyzR-XN5oJ_1elw0PLOfirq2c6N3Z4Rr5nON0OtERrY9SUiVjddLG1A9uE6fG7cQ4dfZIjbWDoLg20g4Ir-mr-QtPrhQIVBdO3_47JZpd7AhW9gUmkd6JpZvcMLpS01YBU68XOdr2xMfrM77_yr2V4AKT-IjZAAcLWVbXY9uzoFMUrP_8pKhRBojmOw9WGSKSFfh8f3Wn7DK-60Z5rBxkF7VnKcw8pve8tMlXSMTEazfQ6XUQuVf_QKLi8wNDZQU1pmeIaarcDK3t_o9_n_IC83S2Z7f5Kx5enq7fn7CAoLDR0iJilAYXZ7qK69xdLX6e_wGSNrco6fo6Sx4fQAAAAAAAAAAAAAABYlOkU"
+        "proofValue": "uEx3yzJez44k-FL5jeSyRMUjzMs06Xh9kQzoS8OY8b8v8cWRUJCE3XcomMvwDqVPjjDb95fyOi5LPtWSTiYWYilR9khojBN7Wh2TTXLg_HhaNv8YImuyiX4Kplg4bRej2w0EdkttWO_XVZ7auXV2xnP8D6J9MK0WEVEQdckGgC2q-nYjrAKTkXXJ66M1RCwgWoJVxrKn1mL-jiElRifwqGA5ucnzLz1LvMYa7y-HZHvy3R9my1s2dbZEev4wAwr5uytr5bbmWgXhAOG49hClA9Tbi3_qbY6xRH0VApD8e_aZCwwVuG7GH4bomJREMAYV2RMPvMb1ISXBbLvwjZzOOfGaBdIo77zpvT7fsuBJ7jzCTg5yOdCu7CdvlsfplvrHBVi8RMmS38I6bUMi9T3Sub7Kr63t2q2R9cKBPH382lvq948bt8xU9b4mKFV5lpyJGtYeWZxeSrhBEWm058gdw9gno9XWtOLI6dw-L1aGmO12FdA0YWgeLz4RErdTTNn7mcMJrfj_64TTMRTzSFUn3AxtghPnX9L__OwM2teyyhx8qOdmKfrbKyOf2JsagDVhSC1PARZzFG8zwQccoUNg7QvR2KbPB5CRd4xK6SmtiIr62Cfn1derOxK9cHVKt1GPhC7T5q55Cjw3fRc70r4U9f18iYwGBPchnrk21lRq9b6WaPsF9uIH-q9YMMBzizRbaQL1wbI-InY3Yjwv81xHnT6lBxqDW2-y6icLPwuR5n9rRje8dS85-Kz8Qcoc3TCN_SRKdJDewHt6ccoNoaRZcC9kKXOQKKZWduN39hhHliX56RdixWeTvaFvC478lZOy7J1U0mGNskGDami8LV9o0svU16jtqqzQlsvxuVsIYjyZYf4NCSYqsuMmOakXNZCtfGt3f08XC1nwrB4vbOUSAcyLL9CaIBlRyUgOt73fBFY3GauWOSfGV6_fQpWQA4_fG3UOxXNY_XAeVq4lyejBBReFU_Zo4vs7gqYT3dfsvLh3BoXPQ8SyLpGoHjMaUPoQRJEHIF1l1PFcC3MgeVMNlBK0Rj_YURkHthlTgwAWbx6FSvnuMKMVDavUn23IngwSpDT2myOVrLcHt064qvjSOrswzmyZnhJFJm_OjMlS3CgvBfKhkl2uaR0X_U4UhexZFd0yZuhiNx3tvaAzWHApusvmhM3rHHVuPLYWnfDblOtTPie7ewD-TWgZ7HaSo_BQ63fTPUgLJis9moRp0hLqbS4RK23dwI6pXI4RE-6Qs8rrs1WcfUptd6yOlt7kcL36d0ewgQEfpmFZJxMqts-kUdwOt5LJA0cD4WXFreYJNR_o2BJ_Fwou424M6P4n42IZYXyfp2F6FNpG8ynOm0j8Ll21jWgAls1sbtcN5cGgCtN2iK5vLdkrBVAv7QfbR1IWF66w1zMZSQ6a9JlwUYpDl3O1RAaJAENFOddv5Mvy-mHIdqi__gxJySHs27K_B_aPljmPBbzlcH_og_2lzUQ6N_Uod7TK0fO1k4goHt3fCvVL_3e1JS4H-hvin8VXm8CEMD9-oY5wNNj7kL36qcReNKGvo0QdokKfyGePMAEbavr0iN4LYOEEF1NpvZWRx4zrZuV-4mhUry2SibAllQNT5eUP045SloIEgPidFMkvR_UpWXo0ZQJAQvgExA-2anUGirfVmd6SK31acwpwrFOlQrBP8_h10YIFnhnmbWDcSYT9z2BQsx3Zz5pqaUEvYaQn8mE1palOJJ4Ef8657k2H9Z4wV2m9EkspViQ3PrBqumnpsGVdDEA-UmEFflJCbJ0rqczd3cJMusxKMzYopju_3Kf15oC_yRDAwILJl99Cqmli63Xd_90D21q666FIlGFLu2O4noP-E_7JMB64Lt-tvFN23mgIQQSc6ppGj2iNSZ4W3-oBgIc0ZcOYkszTQbDybM3k4Cwx890FfAll9WNgD7QA6yyFiEu8vw95csewZY9QEmUEoji9RmUDdtN1daZsmHg-b8JfVEOGWzAXVQVY142rgADhPgm5OydzD-QUOk8T4b1W6tTzVd1ASKX17Po612Iet7LymjlvF8PbYJQEzDyhMLDPYQMCjGS5SwFJsBe85Vua0GfdJNgmAdwfMx8ChBa6E3AawGaTNYzaL5tCMuQchKNefiZ70wd20YPcR8JOe3IzQqc68NFj7-FRo8BrejmtTpQtA0nLHNjikfBuFeQRvup-hb-tqwB4e_Nx9d8vkpqc27RSf1NAKRSknmewOOidE91AHK2f5AU7hzPgBfleeAlclpZjGfFVimkF4b1dJUIPUntSSpyoc8KGsVZ1sGqtT9F5MYvxp9PoyPlZ0YuQx76K2xGeCWxTA3-egCp4DnZ87qur-pZINcR7Z2AOmzlbS82CuR00x25Ae_uaAhw5TvhTgyCDwMe0VYwz5QPZC9Pf8nLkwBQdQXTa9ECbK41YklFIKnJ2hzCmAnS9vUf34zVtaAuvz_JFCsaYSQtfCXXfVvz4wkRLyop6eHrGmFNfYwrqTKZDbqBs1CkdsojG_K4mEoHHUU7RufnNhCYGyPkHUbQd-fn2bnxJT_qFuobnEnmxJrKKxAIQziYcwpOm2tu9dnaPUpF2m-qqGik79KNxhtDlGS4Cv9762NB5KagPFIVEzFZnAaYz1EjduP57wln_ZOPKU8moBWp3j-4YyUemVfSZD1yPRZYyGVGUtuvDg4Yt2c6dXZyKe_Jhz6n86c28bUfK9dJ_2Y4m4U66LsfEt0nCYQLk6J37uizf5dDVDTKJq8vnPO8aV8G0K0s5Tm8llZMSZigt9qsUYfho-xoHH_yuNMs1dJG1O52lFsbj1Pzt_7kAAJk1_h25VHm9NMK-R_LW5bbBc6cYRD5nS_evriBl1kQytf6IbQCw0kG3taXL0wVNx5Mn9tLUi_IFoAGY7dQ995VwpY23PgpXU0A9OcSFq722m2cId5EQGkA5q6i6f-8qpq0nGrYTb0enwszinNCPFW5FJN0d5IKU4BK5zPwpcJ9bgAPj487o0wrIBCd5dPCiZgiHKW_H1eNuJv7Q2CzVZKRwwZlsEaLNJCw44xM3ViMg6VtyRxzAeXqllapopy_CDq-B3HVGItUfBMGbxDHDT6TbhBM76FMEEDRAtQEydnqKqsLGywMnS7DRBRktkcoyUmrK6z9Ll9ff6AQUPFDZKUoGDhZGius7e6AMvbnmRoMjL0eLq-gAAAAAAAAAAAAAAAAAAAAAAABEiMj4"
       }
     ]
   },
-  "robot_mldsa44_public_multikey": "z4sdopCvvPMcNMqxojPx9wYSDc5Cehd71oo6iypfNehncMeDPan994pEeauxNDULaZgFYGj2wDozibPxP6d74R4R4d5ev8uNwkGAgbiSq28E8TjEQFqehoK3PS7kYBUpTZfomZF8ZVEWoqY3o5WP4fuZwVbDEft2MpGgWuUiUetS8N94PQZE7eVTXK4tDeTdAxdALJXaqNke9U4NN4hxguFhTGoWGxHT4yq7ANQT8qq81RDmSK2qcbzKxRgyvbSoAsobAXttj54csH2SjdCVXyAJtnQd7QuKYrZqYMqGZARs8DjWttk3hWQpb13DL7hYnMebtk2dy94ByYLHKjuZDw2V7Pr83Z7y1zhkNWLG6Wn3SaswYGQDvxiwqmkp64Swd5iFUKbphhLXv1w87bzxTMFi1YPKkA2uQCRcoAVYe4vBD9xvRrCfPWUYdka8aNhEsFvrYN8iQLAjUiDrBopjf3muTrHcan4Y13Vvotfj2B6QQS9STxaCCnHiEe6AckB8zeCBmuCztGh9J3TJuY96D6NgyxL7kGhy44YpFyzDiPADTk3Rgk6uimf54z5dWDBmGjb8k2AUcfeES56BXDnn19pDKGBirfufYDb6Gmdat191eGtUjipWsAyLo88nKMfWhN7oggXehc9ExcWU6HfGwyx5uLboDNJwRykNfWug8peUEKMjiH3F5GDpw4yhZ3jiVfgWMaDJyjcpZiHYUArc9M8enepqkek8zTgZis1LNs2j43aSNmMuMrzDdKbLmWAz2o7Mm9s6HHncPkAnCq5JZUqb6Pkab6SrVR2KsBZsJkto2ZWamBd3FJNZz33h6zyraNLcBmTTk1KtqEUfbF7WzUPdmXdA7kY28iKq29KsrFLD5rrwdq99x44zHJwxzRJddKq4DafAMaXQwyxhFjFUoksrekMvBU6NuZiPrx3FEiZAWRAr7mzt1V4dC5jYF94rT5bax6w8qrNBubzvfUk3P2HckGcTqSHgt86WFevaCNvm9FMdLjyJShgD4Wx4gRbkERLa33UvnY7MKN37Wfdf4TmS4cZQ4kV2xL83V3FntXc1qDLzMDWUQ3zE8uA8jxFX9zwxPCrWDtp61erUGVFUKxNMDhPY8Q1XANQaHwJSmnp9AYrXePXvcAtd8B45aFCkR9SXFat5AzypEDPRxmNZ8Fo238Kz9n4DBG4ZSk9Q1GLwFtGMkc1gNqdfG2wqs2yHxw6foDkmq8aDi4Jbv6jLsDQdtLis3aKcMjaDt964SCxKpZYtBmLQ1ZwvcaMWYE2ZAZqGBh7etjiWfhhAk9W5PyQ5o6AFmAgyoKKBEWxkSJyZmgb4S3c5xgDtu3agePpasrkXZjZpSSNMrvwGE9uoeXp45yKoCnCywpGuRA5BmZi1qVLv7tRtjfuCxgYz9q1JLLdhRi7f2XinK9bT9Nup5rjc8byUDdJpKAQkURnbYJSDDQ1HygsEt4fB9pzvaR8Qyud7iiHVHsYQjkFHPx6JgiVydJ1pLXUE8bYEAGyvrLxWsFuSXTZom8D2gPYkt37EUY9YZMAnQHCvjmPKnYLoJxR4PPpxRQWbtbvu5vMVYstXd38EcM87w5xQH8bgadmUgCf3VtMLmVNQXMiQdUN4TafUMgXSzgpcA6ST47e8NRuZapHsYQT5WMJzBPZkbzYdpWaHGRi1GJVozJ3MmNHFRKZ2w358La9a28NzGcwiDynsv3pB1FJ6WD9wfKSMDFCNuiwH9ynCskLgMLPVaEjH957EJZ5mHHYYdMih1Fj6apEqVngUuq1iF98tnxjsTVsdgw8y",
+  "robot_mldsa_public_multikey": "ukCSLx3e188HepaYTTxKvZp1-bzOCXfRwq8wWHRb3fZYOzTKxLOk5zUdUPS5awmHAQ5HEZbgxMArqHtRrUAVDs38rnjLHnEJ06DPJkyyCM50uIlFofC65-8Ah-f4LTDAKxG3-yNt1pHeDheJSnxmoMxaierlfeV9nq8N_jNkBmsxF4IcUMZdkCkh6ha2ag9GA89-mAP0Q6oxMCzckNGdYl0RKxcRSV9eh2lv33zuKnOUlqr2CyseLHZ1-E4gGyrv2PGFQhoVIKVMHbGruTNUz9A4oiBVGDW2bzHj2JUwtTr_K4yJjZPyVgTDj93YAXC9xrQUmz0aKV1b5ueE6W83PK59GxdgX7tK4YVsQ4rn-HyjuHKHysa-mfPuBlWtj44shWu4_4dY7XZlluMozO4_fXW6Djw4tMOSWhUW9bRWwnp2pWWu3pyRsrXr6Ndrs86NoIT0BWvqmtIwWH-8O8b8kikvLw2sjWiikeaO34noSavQfzTmEcw-ScMQqk8M7lZBvHTIjNohs3qeeuVDK2NJlmMlvZf9FSaJ-9XONqcFKrIi_BEToMQ-p1pUnxcodd-jIdGerFB99cCuSG8zHNHgJS2pEVsahuT8R7Av0BlNTj_Ly-oXd5Ic5mj_nTiuNBrHFndjsyLG94FiY6_gfx43PRdeSuDMXtobDUgiC4hOCfEwRznIckmmOd7Pl1QdAWz6bhQEs8Rsd2Le8gMEkEKzyYHBEV-KWh6_AbRtclOK5l4fGzXZLxWqvl0SEQOpVjdUUa2cKlzuUvcZaEHf9ihF4atSCizzS68mP8Khlm1rfM2WVqSmtJ-rcYb-qTEnXoUTlzHg0iWpANkPouhu2Z_qZ2Xf59W6Mpx5waJRbf0aJCo4jcP1QTX-vfhwY7S7dsSc6RHuV8f7rWif6JPS5Tda_TMl9OSWxSPO30gfySPu_e-QQok52uymRynf1vjd3mXc5o3PVqcGDSW7-SYzTmbkk6bHLiV5MKRV8ciJsY93X7v0F1nog0O5sodmXs7pAEveuC9RWXV54biiqRBg6bgqzEIvAknLEBmYqId3115EFULU3kWdzPENqLFgulpHtwjke0y4vTapHsLjDmZJ0JGef3zKoEEuiU8-biBhqb-ROmc4tKCDNSjZaf1btXTuSCcI2d-JkTQeHhLh0vNct7EY7YO8X1p59f-PpfkI9hYDdNGS8a7G3Gb2zsmWnFSJOLUOFDD95oPuZMzicu0F8X8PPDZ4yQQIn2HskxD8Gr5RAUQQpy6UL-_wyQjmrmS5rjPsW4U_slPmI-xxTM7_AwioLlZhYuDtCfMcCXSC1TRUfrKolA_TOeYMVU6QBViALoApQxT56q8hUCYrFzGWfbbKVDBYPDZh6emS4s9b6FGyOEdiHVIrMYFWcy95aP_EefGVb1faPGSgk7AzGtQ-Wk1gUM7dKcofLGKU_mBVybFAKO6bRYbeAnbuGjUusP-91n0FMoIXhI3a8nxnY0EChSI-5aDdftAA4fkcjJ5Ok-dljZo3XO6KD-UvpxcNwLbRlbQ1dhTc2YGVqZKsemRpQe457JNNdvDUV8KTQ03psMNck5yKqCChJtxgk1EMd85Jbgq3FYL_zJlgetUF7Y1zb291ZHAI3UztLiS0VkKGRnEL61lh0f6OgCkS2EG85-Ke8eijFkqqpYyjVhQpWaq710EDNLNP9Ihd1iyqP3V2IWXr2iPLrMo7hBf2HvKxG6-wDxRd3dXXNqLFh12mTfd8_VccZjjZN",
   "embodiment_chain": [
     {
       "@context": [
@@ -964,7 +984,7 @@
       "id": "did:web:robot-a.example.com",
       "resource": "door-3",
       "operation": "open",
-      "nonce": "72ac03f4e700480ab90f10b0408ee30c",
+      "nonce": "5aaf8588bd32457e91972384d2df0f21",
       "zone": "cell-3"
     },
     "proof": {
@@ -977,7 +997,7 @@
       "created": "2026-01-01T00:00:00Z",
       "verificationMethod": "did:web:robot-a.example.com#key-1",
       "proofPurpose": "assertionMethod",
-      "proofValue": "z3LT4ASrMdJEa7vnVjhKJCVANDK8mSbKG3Ad9gvyfSe7qPyr5aNkzDeYXTk8rRhNis3PbRzUyQLGZYxmsj1prAUe6"
+      "proofValue": "z2C6m7q2dDXH7i9h3J4mYsm9csWCoKLjATagCCbjQt1GLNshjr11QCUCVg4j36QTncaafHDrKvzTYLWD7iXm5QE4p"
     }
   },
   "access_operator_key": {

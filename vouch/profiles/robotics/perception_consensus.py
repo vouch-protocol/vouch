@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import math
 from datetime import datetime
-from typing import Any, Collection, Dict, List, Optional, Sequence, Set, Tuple
+from typing import Any, Collection, Dict, List, Mapping, Optional, Sequence, Set, Tuple
 
 from vouch.profiles.robotics.identity import RoboticsError
 from vouch.profiles.robotics import _core
@@ -46,8 +46,15 @@ def build_perception_claim(
     feature: str,
     value: Any,
     epoch: int,
+    post_quantum: bool = True,
 ) -> Dict[str, Any]:
-    """A node signs its perception of a shared feature (a scalar or numeric vector value)."""
+    """A node signs its perception of a shared feature (a scalar or numeric vector value).
+
+    ``post_quantum`` (True by default) signs the claim with two proofs, the
+    Ed25519 one and an ML-DSA one, so the signer must hold an ML-DSA key.
+    ``post_quantum=False`` signs with the Ed25519 key alone.
+    """
+    how = _core.signing_params(signer, post_quantum)
     if not (scene_nonce and feature):
         raise RoboticsError("scene_nonce and feature are required")
     return _core.call(
@@ -60,6 +67,7 @@ def build_perception_claim(
                 "feature": feature,
                 "value": value,
                 "epoch": int(epoch),
+                **how,
             },
         },
     )
@@ -71,25 +79,42 @@ def verify_perception_claim(
     *,
     claimant_did: Optional[str] = None,
     now: Optional[datetime] = None,
+    mldsa_keys: Optional[Mapping[str, Any]] = None,
+    require_post_quantum: bool = True,
 ) -> "Tuple[bool, Optional[Dict[str, Any]]]":
     """Verify one claim, bound to its issuer, whose subject ``id`` is that issuer.
 
     With ``public_key`` None, a did:key claimant verifies under its own key
     only when ``claimant_did`` names it. ``now`` is the verifier's clock for
     any validity window (default: the wall clock).
+
+    The claim must carry two proofs, Ed25519 and ML-DSA, by default:
+    ``mldsa_keys`` (``{DID: ML-DSA public key}``) gives the claimant's ML-DSA key.
+    ``require_post_quantum=False`` accepts the Ed25519 proof alone, unless
+    the claimant's ML-DSA key is in ``mldsa_keys``.
     """
-    return _verified("verify_perception_claim", claim, public_key, pin=claimant_did, now=now)
+    rule = _core.post_quantum_rule(mldsa_keys, require_post_quantum)
+    return _verified(
+        "verify_perception_claim", claim, public_key, pin=claimant_did, now=now, rule=rule
+    )
 
 
 def _verified(
-    name: str, credential: Any, keys: Any, *, pin: Optional[str], now: Optional[datetime]
+    name: str,
+    credential: Any,
+    keys: Any,
+    *,
+    pin: Optional[str],
+    now: Optional[datetime],
+    rule: Dict[str, Any],
 ) -> "Tuple[bool, Optional[Dict[str, Any]]]":
     """Run a single-credential check on the core with the host's keys."""
     request = {
         "params": {
             "credential": credential,
             "publicKeys": _core.key_map(keys, _core.issuers_of([credential]), issuer_did=pin),
-        }
+        },
+        **rule,
     }
     subject = _core.check(name, request, now)
     if not isinstance(subject, dict):
@@ -107,6 +132,8 @@ def cross_check_perception(
     public_keys: Any = None,
     trusted_issuers: Optional[Collection[str]] = None,
     now: Optional[datetime] = None,
+    mldsa_keys: Optional[Mapping[str, Any]] = None,
+    require_post_quantum: bool = True,
 ) -> Dict[str, List[str]]:
     """
     Cross-check signed perception claims of one shared feature.
@@ -123,7 +150,13 @@ def cross_check_perception(
     or a resolver for the signers, `trusted_issuers` a set of member DIDs
     (with no keys, its did:key members verify under the keys inside their
     DIDs). With neither, nothing counts. `now` is the verifier's clock.
+
+    Each claim must carry two proofs, Ed25519 and ML-DSA, by default:
+    ``mldsa_keys`` (``{DID: ML-DSA public key}``) gives its signer's ML-DSA key.
+    ``require_post_quantum=False`` accepts the Ed25519 proof alone, unless
+    its signer's ML-DSA key is in ``mldsa_keys``.
     """
+    rule = _core.post_quantum_rule(mldsa_keys, require_post_quantum)
     if not is_strict_int(threshold) or threshold <= 0:
         raise RoboticsError("threshold must be a positive integer")
     if not is_finite_number(tolerance) or tolerance < 0:
@@ -145,7 +178,8 @@ def cross_check_perception(
                 "sceneNonce": scene_nonce,
                 "feature": feature,
                 **keys,
-            }
+            },
+            **rule,
         },
         now,
     )
@@ -165,8 +199,15 @@ def build_interaction_attestation(
     peer_did: str,
     outcome: str,
     epoch: int,
+    post_quantum: bool = True,
 ) -> Dict[str, Any]:
-    """A node signs that it successfully interacted with `peer_did` at `epoch`."""
+    """A node signs that it successfully interacted with `peer_did` at `epoch`.
+
+    ``post_quantum`` (True by default) signs the attestation with two proofs, the
+    Ed25519 one and an ML-DSA one, so the signer must hold an ML-DSA key.
+    ``post_quantum=False`` signs with the Ed25519 key alone.
+    """
+    how = _core.signing_params(signer, post_quantum)
     if not peer_did:
         raise RoboticsError("peer_did is required")
     return _core.call(
@@ -178,6 +219,7 @@ def build_interaction_attestation(
                 "peerDid": peer_did,
                 "outcome": outcome,
                 "epoch": int(epoch),
+                **how,
             },
         },
     )
@@ -189,19 +231,28 @@ def verify_interaction_attestation(
     *,
     attestor_did: Optional[str] = None,
     now: Optional[datetime] = None,
+    mldsa_keys: Optional[Mapping[str, Any]] = None,
+    require_post_quantum: bool = True,
 ) -> "Tuple[bool, Optional[Dict[str, Any]]]":
     """Verify one attestation, bound to its issuer, whose ``attestor`` is that issuer.
 
     With ``attestor_public_key`` None, a did:key attestor verifies under its
     own key only when ``attestor_did`` names it. ``now`` is the verifier's
     clock for any validity window (default: the wall clock).
+
+    The attestation must carry two proofs, Ed25519 and ML-DSA, by default:
+    ``mldsa_keys`` (``{DID: ML-DSA public key}``) gives the attestor's ML-DSA key.
+    ``require_post_quantum=False`` accepts the Ed25519 proof alone, unless
+    the attestor's ML-DSA key is in ``mldsa_keys``.
     """
+    rule = _core.post_quantum_rule(mldsa_keys, require_post_quantum)
     return _verified(
         "verify_interaction_attestation",
         attestation,
         attestor_public_key,
         pin=attestor_did,
         now=now,
+        rule=rule,
     )
 
 
@@ -216,6 +267,8 @@ def node_standing(
     public_keys: Any = None,
     trusted_issuers: Optional[Collection[str]] = None,
     now: Optional[datetime] = None,
+    mldsa_keys: Optional[Mapping[str, Any]] = None,
+    require_post_quantum: bool = True,
 ) -> float:
     """
     The decayed standing of `node_did` from signed interaction attestations.
@@ -231,7 +284,13 @@ def node_standing(
     or a resolver for the signers, `trusted_issuers` a set of member DIDs
     (with no keys, its did:key members verify under the keys inside their
     DIDs). With neither, nothing counts. `now` is the verifier's clock.
+
+    Each attestation must carry two proofs, Ed25519 and ML-DSA, by default:
+    ``mldsa_keys`` (``{DID: ML-DSA public key}``) gives its signer's ML-DSA key.
+    ``require_post_quantum=False`` accepts the Ed25519 proof alone, unless
+    its signer's ML-DSA key is in ``mldsa_keys``.
     """
+    rule = _core.post_quantum_rule(mldsa_keys, require_post_quantum)
     members = issuer_set(member_dids)
     if members is None:
         raise RoboticsError("member_dids must be a set of DIDs")
@@ -250,7 +309,8 @@ def node_standing(
                 "memberDids": sorted(members),
                 "positiveOutcomes": list(positive_outcomes),
                 **keys,
-            }
+            },
+            **rule,
         },
         now,
     )

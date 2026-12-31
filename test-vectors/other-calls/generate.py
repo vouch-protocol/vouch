@@ -114,7 +114,9 @@ def session(case: Dict[str, Any]) -> Dict[str, str]:
 
     given = json.loads(case["passport"])
     links = [SimpleNamespace(issuer=link["issuer"]) for link in given["delegationChain"]]
-    passport = SimpleNamespace(iss=given["iss"], intent=given["intent"], delegation_chain=links)
+    passport = SimpleNamespace(
+        issuer=given["issuer"], intent=given["intent"], delegation_chain=links
+    )
     webhook = SimpleNamespace(roles=roles_of(case["roles"]) or RoleMapping())
     webhook._role = lambda p: HasuraWebhook._role(webhook, p)
     return HasuraWebhook._session_vars(webhook, passport)
@@ -442,7 +444,7 @@ def sessions() -> List[Dict[str, Any]]:
         links = [{"issuer": who} for who in chain]
         text = intent if isinstance(intent, str) else json.dumps(intent)
         passport = (
-            f'{{"iss":{json.dumps(iss)},"delegationChain":{json.dumps(links)},"intent":{text}}}'
+            f'{{"issuer":{json.dumps(iss)},"delegationChain":{json.dumps(links)},"intent":{text}}}'
         )
         case: Dict[str, Any] = {"name": name, "passport": passport, "roles": roles}
         out.append({**case, "session": session(case)})
@@ -459,7 +461,11 @@ def sessions() -> List[Dict[str, Any]]:
     by_org = [["did:web:company.example", "company"]]
     add("a role by DID", roles={"didRoles": by_did})
     add("a DID that only starts the same", f"{agent}:two", roles={"didRoles": by_did})
-    add("a DID in capital letters", "did:web:Agent.company.example", roles={"didRoles": by_did})
+    add(
+        "a DID in capital letters",
+        "did:web:Agent.company.example",
+        roles={"didRoles": by_did},
+    )
     add("a role by organization", "did:web:company.example", roles={"orgRoles": by_org})
     add(
         "an organization given as a domain",

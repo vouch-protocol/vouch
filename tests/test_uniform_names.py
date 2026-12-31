@@ -1,15 +1,12 @@
 """
-One name for one thing: the shared names, in Python.
+One name for one thing: the names every SDK uses, in Python.
 
 ``test-vectors/names/names.json`` lists the name every Vouch Protocol SDK uses
 for each shared thing, and where it is in each language. These tests hold the
 Python side:
 
-- every Python name in the list exists, and the earlier name beside it still
-  does;
-- the earlier and the shared spelling give the same answer, for a good and a
-  bad input;
-- giving both in one call is refused, before the credential is read;
+- every Python name in the list exists;
+- the call each name carries answers right for a good and a bad input;
 - an empty list trusts nobody;
 - the signatures a call makes are checked by name (Ed25519, ML-DSA-44,
   SLH-DSA), with and without an SLH-DSA key.
@@ -30,11 +27,12 @@ import pytest
 
 import vouch
 from vouch import AgentIdentity, Verifier
-from vouch._names import BOTH_TRUSTED_ROOTS, both_given, one_of, switch_of
 from vouch.credential import Credential
+from vouch.delegation.attenuation import validate_chain
 from vouch.crypto import data_integrity_hybrid
 from vouch.identity import fleet, root_of_trust
 from vouch.keys import generate_identity
+from vouch.profiles.reasoning.caveats import verify_capability
 from vouch.signer import Signer
 from vouch.verifier import verify_delegation_chain
 
@@ -53,9 +51,15 @@ OFFLINE = {"allow_did_resolution": False, "replay_store": False}
 # ---------------------------------------------------------------------------
 
 
-def _signer(slh: bool = False) -> Signer:
-    """A fresh did:key signer, with an SLH-DSA key when asked."""
-    signer = Signer.from_keypair(root_of_trust.generate_did_key_identity())
+def _signer(slh: bool = False, pq: bool = False) -> Signer:
+    """A fresh did:key signer, with an ML-DSA-44 key and an SLH-DSA key when
+    asked (an Ed25519 key alone otherwise)."""
+    keys = root_of_trust.generate_did_key_identity()
+    signer = Signer(
+        private_key=keys.private_key_jwk,
+        did=keys.did,
+        mldsa_keypair=data_integrity_hybrid.generate_mldsa_keypair() if pq else None,
+    )
     if slh:
         signer._set_slhdsa128_keypair(data_integrity_hybrid.generate_slhdsa128_keypair())
     return signer
@@ -141,11 +145,11 @@ def test_the_list_has_every_linked_name_and_every_look_alike():
         for language in listed:
             for entry in row[language]:
                 assert entry["name"] and entry["kind"] in names["kinds"], (row["row"], entry)
-                # An entry is new, or it was there before: never both.
-                assert not (entry.get("already") and entry.get("old")), (row["row"], entry)
+                # One name each: no earlier spelling is listed beside it.
+                assert "old" not in entry, (row["row"], entry)
     for row in names["apart"]:
         assert len(row["names"]) >= 1 and row["difference"]
-    assert names["bothGiven"]["trustedRoot"] == BOTH_TRUSTED_ROOTS
+    assert "bothGiven" not in names
 
 
 def test_the_list_is_written_in_plain_words():
@@ -158,23 +162,14 @@ def test_the_list_is_written_in_plain_words():
 @pytest.mark.parametrize("row, entry", _python_entries())
 def test_every_python_name_exists(row, entry):
     owner = _resolve(entry["of"])
-    name, old = entry["name"], entry.get("old")
+    name = entry["name"]
     if entry["kind"] == "option":
-        parameters = list(inspect.signature(owner).parameters)
-        assert name in parameters, f"{entry['of']} has no {name}"
-        if old is not None:
-            # The earlier name keeps working, in its place. The shared name
-            # was added after it.
-            assert old in parameters, f"{entry['of']} lost {old}"
-            assert parameters.index(name) > parameters.index(old)
+        assert name in inspect.signature(owner).parameters, f"{entry['of']} has no {name}"
     elif entry["kind"] == "field":
         outcome = vouch.verify("not a credential", replay_store=False)
         assert isinstance(outcome, owner) and hasattr(outcome, name)
     else:
         assert hasattr(owner, name), f"{entry['of']} has no {name}"
-        if old is not None:
-            # One object, two names.
-            assert getattr(owner, name) is getattr(owner, old)
 
 
 def test_names_left_out_on_purpose_are_not_there():
@@ -204,50 +199,41 @@ def test_look_alikes_stay_apart():
     assert lifetime(signer.sign(INTENT, valid_seconds=60)) == 60
     # The identity chain check takes the one root and the key map together.
     chain_check = inspect.signature(root_of_trust.verify_identity_chain).parameters
-    assert {"trusted_root", "trusted_roots", "pinned_keys"} <= set(chain_check)
+    assert {"trusted_root", "pinned_keys"} <= set(chain_check)
 
 
 # ---------------------------------------------------------------------------
-# The helper
+# No second name
 # ---------------------------------------------------------------------------
 
 
-def test_one_of_gives_the_value_that_was_given():
-    assert one_of("new", None, "old", None) is None
-    assert one_of("new", "a", "old", None) == "a"
-    assert one_of("new", None, "old", "b") == "b"
-    # An empty list, an empty map and False are given.
-    assert one_of("new", [], "old", None) == []
-    assert one_of("new", None, "old", {}) == {}
-    assert one_of("new", False, "old", None) is False
+def _other_names():
+    """``(call, keyword)`` for keywords a call does not take."""
+    from vouch.integrations.a2a import sign_agent_card
+    from vouch.integrations.mlflow import sign_model, verify_model
+    from vouch.integrations.safetensors import sign_safetensors, verify_safetensors
+    from vouch.servers.sidecar.client import SidecarClient
+
+    roots = [vouch.verify, Verifier, Verifier.verify, Verifier.check_vouch_credential]
+    roots += [verify_delegation_chain, AgentIdentity.verify, Credential.verify]
+    roots += [fleet.verify_delegated_chain, verify_model, verify_safetensors]
+    roots += [root_of_trust.verify_identity_chain, root_of_trust.verify_bundle]
+    roots += [validate_chain, verify_capability]
+    switches = [SidecarClient.sign, sign_agent_card, sign_model, sign_safetensors]
+    grants = [vouch.sign_intent, vouch.delegate, vouch.signed, vouch.sign_tools]
+    for call in roots:
+        yield call, "trusted_roots"
+    for call in switches:
+        yield call, "hybrid"
+    for call in grants:
+        yield call, "parent"
+    yield Signer.sign_post_quantum, "suites"
+    yield SidecarClient, "timeout"
 
 
-@pytest.mark.parametrize("new, old", [("a", "b"), ([], []), ({}, []), (0, ""), (False, False)])
-def test_one_of_refuses_both(new, old):
-    with pytest.raises(TypeError, match="give this once, as new or old, not both"):
-        one_of("new", new, "old", old)
-    with pytest.raises(TypeError) as refused:
-        one_of("trusted_root", new, "trusted_roots", old)
-    assert str(refused.value) == BOTH_TRUSTED_ROOTS
-
-
-def test_the_refusal_texts_are_fixed():
-    assert BOTH_TRUSTED_ROOTS == (
-        "name the trusted root once, as trusted_root or trusted_roots, not both"
-    )
-    assert both_given("post_quantum", "hybrid") == (
-        "give this once, as post_quantum or hybrid, not both"
-    )
-
-
-def test_switch_of_reads_a_yes_or_no_option():
-    assert switch_of("new", None, "old", False) is False
-    assert switch_of("new", None, "old", True) is True
-    assert switch_of("new", True, "old", False) is True
-    assert switch_of("new", False, "old", False) is False
-    for given in (True, False):
-        with pytest.raises(TypeError, match="give this once, as new or old, not both"):
-            switch_of("new", given, "old", True)
+def test_each_option_is_taken_under_one_name():
+    for call, keyword in _other_names():
+        assert keyword not in inspect.signature(call).parameters, (call, keyword)
 
 
 # ---------------------------------------------------------------------------
@@ -276,94 +262,61 @@ def _verify_calls():
 
 
 @pytest.mark.parametrize("name", list(_verify_calls()))
-def test_verify_gives_the_same_answer_under_both_names(chain, name):
+def test_verify_answers_the_same_for_every_form_of_the_trusted_root(chain, name):
     call = _verify_calls()[name]
-    key = chain.root.get_public_key_multikey()
-    as_map = {chain.root.did: key}
-    # Verifier(trusted_roots=) takes a map only, as before.
-    old_good = as_map if name == "Verifier()" else [chain.root.did]
-    old_other = (
-        {chain.other.did: chain.other.get_public_key_multikey()}
-        if name == "Verifier()"
-        else [chain.other.did]
-    )
-    old_empty = {} if name == "Verifier()" else []
+    as_map = {chain.root.did: chain.root.get_public_key_multikey()}
 
-    # A good credential: accepted under the earlier name and under every
-    # form of the shared one.
-    accepted = _answer(call(chain.leaf(), trusted_roots=old_good))
-    assert accepted == (True, None, None)
+    # A good credential: accepted under every form.
+    accepted = (True, None, None)
     for form in (chain.root.did, [chain.root.did], (chain.root.did,), as_map):
         assert _answer(call(chain.leaf(), trusted_root=form)) == accepted
 
     # A root that did not start this chain: refused, the same way.
-    refused = _answer(call(chain.leaf(), trusted_roots=old_other))
+    other_map = {chain.other.did: chain.other.get_public_key_multikey()}
+    refused = _answer(call(chain.leaf(), trusted_root=other_map))
     assert refused[0] is False and refused[2] == "untrusted_principal"
     assert _answer(call(chain.leaf(), trusted_root=chain.other.did)) == refused
     assert _answer(call(chain.leaf(), trusted_root=[chain.other.did])) == refused
 
     # An empty list trusts nobody.
-    nobody = _answer(call(chain.leaf(), trusted_roots=old_empty))
+    nobody = _answer(call(chain.leaf(), trusted_root={}))
     assert nobody[0] is False and nobody[2] == "untrusted_principal"
-    for empty in ([], (), {}):
+    for empty in ([], ()):
         assert _answer(call(chain.leaf(), trusted_root=empty)) == nobody
 
-    # A tampered credential is refused under both names.
+    # A tampered credential is refused.
     bad = chain.tampered()
-    tampered = _answer(call(bad, trusted_roots=old_good))
+    tampered = _answer(call(bad, trusted_root=as_map))
     assert tampered[0] is False
     assert _answer(call(bad, trusted_root=chain.root.did)) == tampered
 
 
-@pytest.mark.parametrize("name", list(_verify_calls()))
-@pytest.mark.parametrize("credential", ["good", "not json", None])
-def test_verify_refuses_both_names_before_it_reads_the_credential(chain, name, credential):
-    call = _verify_calls()[name]
-    cred = chain.leaf() if credential == "good" else credential
-    for new, old in (
-        (chain.root.did, {chain.root.did: chain.root.get_public_key_multikey()}),
-        ([], {}),
-        ({}, {}),
-    ):
-        with pytest.raises(TypeError) as refused:
-            call(cred, trusted_root=new, trusted_roots=old)
-        assert str(refused.value) == BOTH_TRUSTED_ROOTS
-
-
-def test_a_wrong_key_for_the_root_is_refused_under_both_names(chain):
+def test_a_wrong_key_for_the_root_is_refused(chain):
     wrong = {chain.root.did: chain.other.get_public_key_multikey()}
-    old = _answer(vouch.verify(chain.leaf(), trusted_roots=wrong, **OFFLINE))
-    new = _answer(vouch.verify(chain.leaf(), trusted_root=wrong, **OFFLINE))
-    assert old == new and old[0] is False
+    assert not vouch.verify(chain.leaf(), trusted_root=wrong, **OFFLINE).valid
 
 
-def test_a_credential_is_used_once_under_the_shared_name(chain):
+def test_a_credential_is_used_once(chain):
     leaf = chain.leaf()
     first = vouch.verify(leaf, trusted_root=chain.root.did, allow_did_resolution=False)
     again = vouch.verify(leaf, trusted_root=chain.root.did, allow_did_resolution=False)
     assert first.valid and not again.valid
     assert again.code == "nonce_replay"
-    # The earlier name sees the same memory.
-    third = vouch.verify(leaf, trusted_roots=[chain.root.did], allow_did_resolution=False)
+    # A list of the same root sees the same memory.
+    third = vouch.verify(leaf, trusted_root=[chain.root.did], allow_did_resolution=False)
     assert _answer(third) == _answer(again)
 
 
 @pytest.mark.parametrize("bad", [5, [5], [None], {5: "key"}, object()])
-def test_a_root_that_is_not_text_is_a_type_error_under_both_names(chain, bad):
-    with pytest.raises(TypeError) as old:
-        vouch.verify(chain.leaf(), trusted_roots=bad, **OFFLINE)
-    with pytest.raises(TypeError) as new:
+def test_a_root_that_is_not_text_is_a_type_error(chain, bad):
+    with pytest.raises(TypeError, match="trusted_root"):
         vouch.verify(chain.leaf(), trusted_root=bad, **OFFLINE)
-    assert str(old.value) == str(new.value)
 
 
 @pytest.mark.parametrize("bad", ["", " yourcompany.com", ["not a domain!"], ["10.0.0.1"]])
-def test_a_root_that_is_no_did_or_domain_is_refused_under_both_names(chain, bad):
-    with pytest.raises(ValueError) as old:
-        vouch.verify(chain.leaf(), trusted_roots=bad, **OFFLINE)
-    with pytest.raises(ValueError) as new:
+def test_a_root_that_is_no_did_or_domain_is_refused(chain, bad):
+    with pytest.raises(ValueError):
         vouch.verify(chain.leaf(), trusted_root=bad, **OFFLINE)
-    assert str(old.value) == str(new.value)
     with pytest.raises(ValueError):
         Verifier(trusted_root=bad)
 
@@ -401,17 +354,13 @@ def test_a_verifier_with_no_roots_and_one_with_an_empty_list_are_different(chain
     assert unset._roots_given is False
     assert unset.check_vouch_credential(own(), require_pinned_did_key=False).valid
     # An empty list or map names roots, and there are none: nobody is trusted,
-    # with or without a chain. The earlier name answers the same.
-    old = Verifier(trusted_roots={}, **OFFLINE)
+    # with or without a chain.
     for empty in ([], (), {}):
         new = Verifier(trusted_root=empty, **OFFLINE)
-        assert new._roots_given is True and old._roots_given is True
+        assert new._roots_given is True
         for make in (chain.leaf, own):
             for pinned in (True, False):
                 answer = _answer(new.check_vouch_credential(make(), require_pinned_did_key=pinned))
-                assert answer == _answer(
-                    old.check_vouch_credential(make(), require_pinned_did_key=pinned)
-                )
                 assert answer[0] is False
         assert new.check_vouch_credential(own()).code == "delegation_chain_required"
 
@@ -419,50 +368,38 @@ def test_a_verifier_with_no_roots_and_one_with_an_empty_list_are_different(chain
 def test_a_call_can_name_its_own_root_on_a_verifier_that_has_others(chain):
     verifier = Verifier(trusted_root=chain.other.did, **OFFLINE)
     assert not verifier.check_vouch_credential(chain.leaf()).valid
-    old = verifier.check_vouch_credential(chain.leaf(), trusted_roots=[chain.root.did])
-    new = verifier.check_vouch_credential(chain.leaf(), trusted_root=chain.root.did)
-    assert _answer(old) == _answer(new) == (True, None, None)
-    # add_trusted_root is already singular and works as before.
+    listed = verifier.check_vouch_credential(chain.leaf(), trusted_root=[chain.root.did])
+    one = verifier.check_vouch_credential(chain.leaf(), trusted_root=chain.root.did)
+    assert _answer(listed) == _answer(one) == (True, None, None)
+    # add_trusted_root adds one root to the verifier.
     verifier.add_trusted_root(chain.root.did, chain.root.get_public_key_jwk())
     assert verifier.check_vouch_credential(chain.leaf()).valid
 
 
-def test_verify_delegation_chain_under_both_names(chain):
+def test_verify_delegation_chain_takes_every_form_of_the_trusted_root(chain):
     leaf = chain.leaf()
-    assert verify_delegation_chain(leaf, trusted_roots=[chain.root.did]) is None
     as_map = {chain.root.did: chain.root.get_public_key_multikey()}
-    assert verify_delegation_chain(leaf, trusted_roots=as_map) is None
     for form in (chain.root.did, [chain.root.did], as_map):
         assert verify_delegation_chain(leaf, trusted_root=form) is None
-    # The wrong key for the root, and a tampered credential: the same answer.
+    # The wrong key for the root, and a tampered credential.
     wrong = {chain.root.did: chain.other.get_public_key_multikey()}
     assert verify_delegation_chain(leaf, trusted_root=wrong) is not None
-    assert verify_delegation_chain(leaf, trusted_root=wrong) == verify_delegation_chain(
-        leaf, trusted_roots=wrong
-    )
     forged = copy.deepcopy(leaf)
     link = forged["credentialSubject"]["delegationChain"][0]
     link["parentCredential"]["credentialSubject"]["intent"]["resource"] = "everything"
-    assert verify_delegation_chain(forged, trusted_root=chain.root.did) is not None
-    assert verify_delegation_chain(forged, trusted_root=chain.root.did) == (
-        verify_delegation_chain(forged, trusted_roots=[chain.root.did])
-    )
+    for form in (chain.root.did, [chain.root.did]):
+        assert verify_delegation_chain(forged, trusted_root=form) is not None
     for kwargs in (
         {},
-        {"trusted_roots": []},
         {"trusted_root": []},
         {"trusted_root": {}},
-        {"trusted_roots": [chain.other.did]},
         {"trusted_root": chain.other.did},
+        {"trusted_root": [chain.other.did]},
     ):
         assert verify_delegation_chain(leaf, **kwargs) == "untrusted_principal", kwargs
-    for cred in (leaf, "not json"):
-        with pytest.raises(TypeError) as refused:
-            verify_delegation_chain(cred, trusted_root=[], trusted_roots=[])
-        assert str(refused.value) == BOTH_TRUSTED_ROOTS
 
 
-def test_the_identity_object_verifies_under_both_names():
+def test_the_identity_object_takes_the_trusted_root():
     boss, helper, other = (AgentIdentity(persist=False) for _ in range(3))
     grant = boss.delegate(action="read", target="reports-api", resource="reports", to=helper.did)
 
@@ -472,32 +409,24 @@ def test_the_identity_object_verifies_under_both_names():
     def check(cred, **roots):
         return _answer(other.verify(cred, allow_did_resolution=False, **roots))
 
-    assert check(leaf(), trusted_roots=[boss.did]) == check(leaf(), trusted_root=boss.did)
+    assert check(leaf(), trusted_root=boss.did)[0] is True
     assert check(leaf(), trusted_root=[boss.did])[0] is True
-    assert check(leaf(), trusted_roots=[]) == check(leaf(), trusted_root=[])
     assert check(leaf(), trusted_root=[])[0] is False
-    assert check(leaf(), trusted_roots=[other.did]) == check(leaf(), trusted_root=other.did)
     assert check(leaf(), trusted_root=other.did)[0] is False
-    for who in (helper, other):  # its own credential, and someone else's
-        with pytest.raises(TypeError) as refused:
-            who.verify(leaf(), trusted_root=boss.did, trusted_roots=[boss.did])
-        assert str(refused.value) == BOTH_TRUSTED_ROOTS
+    assert check(leaf())[0] is False
 
 
-def test_a_credential_object_verifies_under_both_names(chain):
+def test_a_credential_object_takes_the_trusted_root(chain):
     def check(**roots):
         return _answer(Credential(chain.leaf()).verify(allow_did_resolution=False, **roots))
 
-    assert check(trusted_roots=[chain.root.did]) == check(trusted_root=chain.root.did)
     assert check(trusted_root=chain.root.did)[0] is True
-    assert check(trusted_roots=[]) == check(trusted_root=[])
+    assert check(trusted_root=[chain.root.did])[0] is True
     assert check(trusted_root=[])[0] is False
-    with pytest.raises(TypeError) as refused:
-        Credential(chain.leaf()).verify(trusted_root=[], trusted_roots=[])
-    assert str(refused.value) == BOTH_TRUSTED_ROOTS
+    assert check(trusted_root=chain.other.did)[0] is False
 
 
-def test_a_policy_and_the_shared_name_work_together(chain):
+def test_a_policy_and_the_trusted_root_of_the_call_work_together(chain):
     policy = {"version": 1, "trust": {"issuers": [chain.agent.did], "roots": [chain.other.did]}}
 
     def check(**roots):
@@ -505,11 +434,8 @@ def test_a_policy_and_the_shared_name_work_together(chain):
 
     # The policy's own roots do not start this chain. The roots of the call do.
     assert check()[0] is False
-    assert check(trusted_roots=[chain.root.did]) == check(trusted_root=chain.root.did)
     assert check(trusted_root=chain.root.did)[0] is True
-    with pytest.raises(TypeError) as refused:
-        vouch.verify(chain.leaf(), policy=policy, trusted_root=[], trusted_roots=[])
-    assert str(refused.value) == BOTH_TRUSTED_ROOTS
+    assert check(trusted_root=[])[0] is False
 
 
 # ---------------------------------------------------------------------------
@@ -549,33 +475,26 @@ def _model_checks(tmp_path, signer):
 
 
 @pytest.mark.parametrize("name", ["verify_model", "verify_safetensors"])
-def test_a_model_verifies_under_both_names(tmp_path, name):
+def test_a_model_verifies_only_under_a_trusted_root(tmp_path, name):
     signer, other = _signer(), _signer()
     check, change_the_file = _model_checks(tmp_path, signer)[name]
 
-    good = _answer(check(trusted_roots=[signer.did]))
-    assert good == (True, None, None)
+    good = (True, None, None)
     for form in (signer.did, [signer.did], {signer.did: signer.get_public_key_multikey()}):
         assert _answer(check(trusted_root=form)) == good
-    # Another root: refused the same way.
-    assert _answer(check(trusted_roots=[other.did])) == _answer(check(trusted_root=other.did))
+    # Another root: refused.
     assert check(trusted_root=other.did).valid is False
+    assert check(trusted_root=[other.did]).valid is False
     # An empty list trusts nobody, and the reason keeps its words.
     for empty in ([], {}, ""):
-        assert _answer(check(trusted_roots=empty)) == _answer(check(trusted_root=empty))
         assert check(trusted_root=empty).valid is False
     assert check(trusted_root=[]).reason == (
-        "trusted_roots is empty: name at least one DID or domain you trust"
+        "trusted_root is empty: name at least one DID or domain you trust"
     )
-    # Something that is no DID is refused the same way.
-    assert _answer(check(trusted_roots=[5])) == _answer(check(trusted_root=[5]))
+    # Something that is no DID is refused.
     assert check(trusted_root=[5]).valid is False
-    with pytest.raises(TypeError) as refused:
-        check(trusted_root=signer.did, trusted_roots=[signer.did])
-    assert str(refused.value) == BOTH_TRUSTED_ROOTS
-    # A changed file is refused under both names.
+    # A changed file is refused.
     change_the_file()
-    assert _answer(check(trusted_roots=[signer.did])) == _answer(check(trusted_root=signer.did))
     assert check(trusted_root=signer.did).valid is False
 
 
@@ -588,8 +507,8 @@ _OWN = object()
 
 
 class _Fleet:
-    def __init__(self) -> None:
-        self.root, self.device, self.other = _signer(), _signer(), _signer()
+    def __init__(self, pq_root: bool = False) -> None:
+        self.root, self.device, self.other = _signer(pq=pq_root), _signer(), _signer()
         self.grant = fleet.enroll_device(
             self.root,
             device_did=self.device.did,
@@ -612,41 +531,33 @@ class _Fleet:
         return result.ok, result.reason, result.code
 
 
-def test_the_fleet_check_gives_the_same_answer_under_both_names():
+def test_the_fleet_check_takes_every_form_of_the_trusted_root():
     f = _Fleet()
-    good = f.check(trusted_roots={f.root.did: f.key})
-    assert good == (True, None, None)
-    # The shared name takes the map, one DID or a list of DIDs.
+    good = (True, None, None)
     for form in ({f.root.did: f.key}, f.root.did, [f.root.did], (f.other.did, f.root.did)):
         assert f.check(trusted_root=form) == good
     # A root that did not issue the first credential.
-    wrong = f.check(trusted_roots={f.other.did: f.other.get_public_key_multikey()})
+    wrong = f.check(trusted_root={f.other.did: f.other.get_public_key_multikey()})
     assert wrong[0] is False and wrong[2] == "untrusted_principal"
-    assert f.check(trusted_root={f.other.did: f.other.get_public_key_multikey()}) == wrong
     assert f.check(trusted_root=f.other.did) == wrong
     assert f.check(trusted_root=[f.other.did]) == wrong
     # Nobody named, and an empty list or map: nothing passes.
-    nobody = f.check(trusted_roots={})
-    assert nobody == wrong
     for empty in ({}, [], ()):
-        assert f.check(trusted_root=empty) == nobody
-    assert f.check() == nobody
+        assert f.check(trusted_root=empty) == wrong
+    assert f.check() == wrong
 
 
-def test_the_fleet_check_refuses_bad_chains_the_same_under_both_names():
+def test_the_fleet_check_refuses_bad_chains():
     f = _Fleet()
     # The wrong key for the root.
     wrong_key = {f.root.did: f.other.get_public_key_multikey()}
-    assert f.check(trusted_roots=wrong_key) == f.check(trusted_root=wrong_key)
     assert f.check(trusted_root=wrong_key)[0] is False
     # A tampered action.
     tampered = f.chain()
     tampered[1] = copy.deepcopy(tampered[1])
     tampered[1]["credentialSubject"]["intent"]["resource"] = "reports/q4"
-    old = f.check(tampered, trusted_roots={f.root.did: f.key})
-    assert old[0] is False
     for form in ({f.root.did: f.key}, f.root.did, [f.root.did]):
-        assert f.check(tampered, trusted_root=form) == old
+        assert f.check(tampered, trusted_root=form)[0] is False
     # A tampered grant, with the root trusted by its DID alone: the key read
     # from the DID refuses it.
     forged = f.chain()
@@ -659,13 +570,11 @@ def test_the_fleet_check_refuses_bad_chains_the_same_under_both_names():
     assert f.check([fake, f.chain()[1]], trusted_root=f.root.did)[0] is False
     # Not a chain at all.
     for junk in ([], None, 5, ["text"]):
-        assert f.check(junk, trusted_roots={f.root.did: f.key}) == f.check(
-            junk, trusted_root=f.root.did
-        )
+        assert f.check(junk, trusted_root={f.root.did: f.key})[0] is False
         assert f.check(junk, trusted_root=f.root.did)[0] is False
 
 
-def test_the_fleet_check_uses_the_action_once_under_the_shared_name():
+def test_the_fleet_check_uses_the_action_once():
     f = _Fleet()
     credentials = f.chain()
 
@@ -677,19 +586,6 @@ def test_the_fleet_check_uses_the_action_once_under_the_shared_name():
     assert once().ok
     again = once()
     assert not again.ok and again.code == "nonce_replay"
-
-
-@pytest.mark.parametrize("credentials", ["good", None])
-def test_the_fleet_check_refuses_both_names(credentials):
-    f = _Fleet()
-    for new, old in ((f.root.did, {f.root.did: f.key}), ([], {}), ({}, {})):
-        with pytest.raises(TypeError) as refused:
-            fleet.verify_delegated_chain(
-                f.chain() if credentials == "good" else credentials,
-                trusted_root=new,
-                trusted_roots=old,
-            )
-        assert str(refused.value) == BOTH_TRUSTED_ROOTS
 
 
 @pytest.mark.parametrize("bad", [5, [5], {5}])
@@ -724,7 +620,7 @@ def test_the_fleet_check_answers_for_text_that_is_not_a_did():
 def test_a_fleet_root_that_is_not_text_a_list_or_a_map_is_an_error():
     # As in TypeScript: the same TypeError, before the chain is read.
     f = _Fleet()
-    text = "trusted_roots must be a {did: key} map or a list of DIDs"
+    text = "trusted_root must be a {did: key} map or a list of DIDs"
     for bad in (5, 5.5, True, False, lambda: f.root.did):
         for credentials in (f.chain(), []):
             with pytest.raises(TypeError, match=re.escape(text)):
@@ -733,8 +629,6 @@ def test_a_fleet_root_that_is_not_text_a_list_or_a_map_is_an_error():
         f.check(trusted_root=[5])
     with pytest.raises(TypeError, match="keys must be DIDs"):
         f.check(trusted_root={5: f.key})
-    # The earlier name takes the map as before: a key that is no DID is no root.
-    assert f.check(trusted_roots={5: f.key})[0] is False
 
 
 def test_a_fleet_root_in_a_set_is_a_list_as_in_typescript():
@@ -814,7 +708,7 @@ def test_a_post_quantum_root_grant_gets_one_answer_by_did_or_by_map():
     # pins the root's Ed25519 key and takes no ML-DSA-44 key, so it refuses
     # the grant. Named by its DID alone, the root's key is read from the DID
     # and pinned the same way, so every form gives the same answer.
-    f = _Fleet()
+    f = _Fleet(pq_root=True)
     grant = f.root.sign_post_quantum(
         {
             "action": "read",
@@ -825,13 +719,12 @@ def test_a_post_quantum_root_grant_gets_one_answer_by_did_or_by_map():
     )
     assert len(grant["proof"]) == 2
     action = f.device.sign(intent=INTENT, parent_credential=grant)
-    expected = (False, "credential 0 needs an ML-DSA-44 key")
+    expected = (False, "credential 0 needs an ML-DSA key")
     by_map = {f.root.did: f.key}
     for form in (
         {"trusted_root": f.root.did},
         {"trusted_root": [f.root.did]},
         {"trusted_root": by_map},
-        {"trusted_roots": by_map},
     ):
         assert f.check([grant, action], **form)[:2] == expected
 
@@ -851,17 +744,13 @@ def test_a_fleet_map_keeps_its_keys_beside_a_root_named_by_did():
     # is still the one the did:web root is checked with, offline.
     mixed = {web.did: web_jwk, f.root.did: fleet.KEY_FROM_DID}
     assert f.check(chain(), trusted_root=mixed) == (True, None, None)
-    assert f.check(chain(), trusted_roots=mixed) == (True, None, None)
-    # A map is used as it is, under both names, the same as before the shared
-    # name came: the did:key root's own chain, whose action carries its chain,
-    # gets the same answer either way. Named by its DID alone it passes.
-    assert f.check(trusted_root=mixed) == f.check(trusted_roots=mixed)
+    # A map is used as it is: the did:key root's own chain, whose action
+    # carries its chain, is refused under it. Named by its DID alone it passes.
     assert f.check(trusted_root=mixed)[0] is False
     assert f.check(trusted_root=f.root.did) == (True, None, None)
     assert f.check(trusted_root=[f.root.did, f.other.did]) == (True, None, None)
-    # The wrong key for the did:web root is refused, under both names.
+    # The wrong key for the did:web root is refused.
     wrong = {web.did: other_jwk, f.root.did: fleet.KEY_FROM_DID}
-    assert f.check(chain(), trusted_root=wrong) == f.check(chain(), trusted_roots=wrong)
     assert f.check(chain(), trusted_root=wrong)[0] is False
     # The action's own chain is checked too: a grant inside it that another
     # key signed is refused, whatever the list in front of it says.
@@ -914,54 +803,28 @@ class _Identity:
         return result.ok, result.reason
 
 
-def test_the_identity_chain_gives_the_same_answer_under_both_names():
+def test_the_identity_chain_takes_the_root_and_the_pinned_keys():
     i = _Identity()
-    # trusted_root (the one root) and the key map are given together, under
-    # either name of the map.
-    assert i.check(trusted_roots=i.keys) == (True, None)
+    # trusted_root (the one root) and the key map are given together.
     assert i.check(pinned_keys=i.keys) == (True, None)
     # No keys held: these did:web keys are not known offline.
     no_keys = i.check()
     assert no_keys[0] is False
-    assert i.check(pinned_keys={}) == i.check(trusted_roots={}) == no_keys
+    assert i.check(pinned_keys={}) == no_keys
     # The wrong key for the root.
     _other, other_jwk = _web_signer("root.example")
     wrong = {i.root.did: other_jwk, i.issuer.did: i.issuer_jwk}
-    assert i.check(pinned_keys=wrong) == i.check(trusted_roots=wrong)
     assert i.check(pinned_keys=wrong)[0] is False
     # A tampered identity.
     tampered = copy.deepcopy(i.identity)
     tampered["credentialSubject"]["identity"]["owner"] = "Someone else"
-    assert i.check(tampered, pinned_keys=i.keys) == i.check(tampered, trusted_roots=i.keys)
     assert i.check(tampered, pinned_keys=i.keys)[0] is False
     # Holding a key does not make its DID the root you trust.
-    assert i.check(trusted_root="did:web:other.example", pinned_keys=i.keys) == i.check(
-        trusted_root="did:web:other.example", trusted_roots=i.keys
-    )
     assert i.check(trusted_root="did:web:other.example", pinned_keys=i.keys)[0] is False
     assert i.check(trusted_root=i.issuer.did, pinned_keys=i.keys)[0] is False
 
 
-def test_the_identity_chain_refuses_the_key_map_under_both_names():
-    i = _Identity()
-    for new, old in ((i.keys, i.keys), ({}, {})):
-        with pytest.raises(TypeError) as refused:
-            root_of_trust.verify_identity_chain(
-                i.identity,
-                i.recognition,
-                trusted_root=i.root.did,
-                pinned_keys=new,
-                trusted_roots=old,
-            )
-        assert str(refused.value) == "give this once, as pinned_keys or trusted_roots, not both"
-    # Before anything is read: junk credentials, the same refusal.
-    with pytest.raises(TypeError):
-        root_of_trust.verify_identity_chain(
-            "junk", None, trusted_root=i.root.did, pinned_keys={}, trusted_roots={}
-        )
-
-
-def test_an_identity_bundle_takes_the_keys_under_both_names():
+def test_an_identity_bundle_takes_the_pinned_keys():
     i = _Identity()
     bundle = root_of_trust.build_identity_bundle(identity=i.identity, recognition=i.recognition)
 
@@ -969,17 +832,12 @@ def test_an_identity_bundle_takes_the_keys_under_both_names():
         result = root_of_trust.verify_bundle(bundle, trusted_root=i.root.did, **keys)
         return result.ok, result.reason
 
-    assert check(pinned_keys=i.keys) == check(trusted_roots=i.keys) == (True, None)
-    assert check(pinned_keys={}) == check(trusted_roots={}) == check()
+    assert check(pinned_keys=i.keys) == (True, None)
+    assert check(pinned_keys={}) == check()
     assert check()[0] is False
-    for given in (bundle, "junk"):
-        with pytest.raises(TypeError, match="as pinned_keys or trusted_roots, not both"):
-            root_of_trust.verify_bundle(
-                given, trusted_root=i.root.did, pinned_keys=i.keys, trusted_roots=i.keys
-            )
 
 
-def test_an_action_is_checked_the_same_with_the_keys_under_both_names():
+def test_an_action_is_checked_against_the_pinned_keys():
     i = _Identity()
     with_agent = dict(i.keys)
     with_agent[i.agent.did] = i.agent.get_public_key_jwk()
@@ -1000,17 +858,14 @@ def test_an_action_is_checked_the_same_with_the_keys_under_both_names():
 
     # The agent's key is in the map: its action is accepted.
     assert check(action(), pinned_keys=with_agent) == (True, None)
-    assert check(action(), trusted_roots=with_agent) == (True, None)
-    # A map that does not hold the agent: the same answer under both names.
-    assert check(action(), pinned_keys=i.keys) == check(action(), trusted_roots=i.keys)
-    # An action someone else signed is refused under both names.
+    # A map that does not hold the agent.
+    assert check(action(), pinned_keys=i.keys) != (False, None)
+    # An action someone else signed is refused.
     forged = _signer().sign(intent=INTENT)
-    assert check(forged, pinned_keys=with_agent) == check(forged, trusted_roots=with_agent)
     assert check(forged, pinned_keys=with_agent)[0] is False
-    # A tampered action is refused under both names.
+    # A tampered action is refused.
     tampered = copy.deepcopy(action())
     tampered["credentialSubject"]["intent"]["resource"] = "reports/q4"
-    assert check(tampered, pinned_keys=with_agent) == check(tampered, trusted_roots=with_agent)
     assert check(tampered, pinned_keys=with_agent)[0] is False
 
 
@@ -1039,8 +894,7 @@ def test_an_action_is_used_once_with_pinned_keys():
 # ---------------------------------------------------------------------------
 
 
-def test_the_agent_identity_credential_has_one_builder_under_two_names():
-    assert root_of_trust.build_agent_identity_credential is root_of_trust.build_agent_identity
+def test_the_agent_identity_credential_is_built():
     assert "build_agent_identity_credential" in root_of_trust.__all__
     issuer, agent = _signer(), _signer()
     credential = root_of_trust.build_agent_identity_credential(
@@ -1067,81 +921,89 @@ def test_vouch_exports_the_passport_verify_returns():
 # ---------------------------------------------------------------------------
 
 
-def test_sign_makes_one_signature_whatever_keys_are_held():
-    assert _suites(_signer().sign(INTENT)) == [ED]
-    held = _signer(slh=True)
-    held._ensure_mldsa44_keypair()
-    assert _suites(held.sign(INTENT)) == [ED]
+@pytest.mark.post_quantum_default
+def test_sign_makes_every_signature_by_default_and_one_on_the_opt_out():
+    plain, held = _signer(pq=True), _signer(pq=True, slh=True)
+    assert _suites(plain.sign(INTENT)) == [ED, ML]
+    assert _suites(held.sign(INTENT)) == [ED, ML, SLH]
+    # post_quantum=False makes one signature, whatever keys are held.
+    for signer in (plain, held):
+        assert _suites(signer.sign(INTENT, post_quantum=False)) == [ED]
+    # A signer with no ML-DSA key refuses by default and says how to fix it.
+    bare = _signer()
+    with pytest.raises(ValueError, match="holds no post-quantum key.*post_quantum=False"):
+        bare.sign(INTENT)
+    assert _suites(bare.sign(INTENT, post_quantum=False)) == [ED]
 
 
-def test_sign_post_quantum_and_sign_hybrid_are_one_function():
-    assert Signer.sign_post_quantum is Signer.sign_hybrid
-    assert Signer.attach_proof_set is Signer.attach_hybrid_proof
-    # Signing a finished credential with one signature stays build_proof.
-    assert not hasattr(Signer, "attach_proof")
+def test_the_post_quantum_calls_have_one_name():
+    for gone in ("sign_hybrid", "attach_hybrid_proof", "attach_proof"):
+        # Signing a finished credential with one signature stays build_proof.
+        assert not hasattr(Signer, gone), gone
 
 
-@pytest.mark.parametrize("call", ["sign_post_quantum", "sign_hybrid"])
-def test_sign_post_quantum_makes_a_proof_set(call):
+def test_sign_post_quantum_makes_a_proof_set():
     # Without an SLH-DSA key: Ed25519 and ML-DSA-44.
-    assert _suites(getattr(_signer(), call)(INTENT)) == [ED, ML]
+    assert _suites(_signer(pq=True).sign_post_quantum(INTENT)) == [ED, ML]
     # With one: all three.
-    assert _suites(getattr(_signer(slh=True), call)(INTENT)) == [ED, ML, SLH]
+    assert _suites(_signer(pq=True, slh=True).sign_post_quantum(INTENT)) == [ED, ML, SLH]
 
 
-@pytest.mark.parametrize("option", ["post_quantum_suites", "suites"])
-def test_the_suites_option_picks_the_signatures_under_both_names(option):
-    held, plain = _signer(slh=True), _signer()
-    assert _suites(held.sign_post_quantum(INTENT, **{option: [SLH]})) == [ED, SLH]
-    assert _suites(held.sign_post_quantum(INTENT, **{option: [ML]})) == [ED, ML]
-    assert _suites(held.sign_post_quantum(INTENT, **{option: [SLH, ML]})) == [ED, ML, SLH]
-    assert _suites(plain.sign_post_quantum(INTENT, **{option: (ML,)})) == [ED, ML]
-    # An empty list, a repeat, a name that is no post-quantum suite, plain
-    # text, and SLH-DSA without the key: refused.
-    for bad in ([], [ML, ML], [ED], ["nope"], ML):
-        with pytest.raises(ValueError):
-            held.sign_post_quantum(INTENT, **{option: bad})
-    with pytest.raises(ValueError, match="holds no SLH-DSA-SHA2-128s key"):
-        plain.sign_post_quantum(INTENT, **{option: [SLH]})
+def test_post_quantum_suites_picks_the_signatures():
+    held, plain = _signer(pq=True, slh=True), _signer(pq=True)
 
+    def made(signer, suites):
+        return _suites(signer.sign_post_quantum(INTENT, post_quantum_suites=suites))
 
-def test_the_suites_option_refuses_the_same_under_both_names():
-    held = _signer(slh=True)
-    for bad in ([], [ML, ML], [ED], ML):
-        with pytest.raises(ValueError) as old:
-            held.sign_hybrid(INTENT, suites=bad)
-        with pytest.raises(ValueError) as new:
+    assert made(held, [SLH]) == [ED, SLH]
+    assert made(held, [ML]) == [ED, ML]
+    assert made(held, [SLH, ML]) == [ED, ML, SLH]
+    assert made(plain, (ML,)) == [ED, ML]
+    # An empty list, a repeat, a name that is no post-quantum suite, two
+    # ML-DSA levels, and the old composite suite: refused with one text.
+    # Plain text in place of a list is refused too.
+    named_wrong = (
+        "suites names the post-quantum proofs: one ML-DSA suite (mldsa44-jcs-2024, "
+        "mldsa65-jcs-2024), slhdsa128-jcs-2024, or one of each"
+    )
+    two_levels = [ML, "mldsa65-jcs-2024"]
+    for bad in ([], [ML, ML], [ED], ["nope"], two_levels, ["hybrid-eddsa-mldsa44-jcs-2026"]):
+        with pytest.raises(ValueError) as refused:
             held.sign_post_quantum(INTENT, post_quantum_suites=bad)
-        assert str(old.value) == str(new.value)
-    for new_value, old_value in (([ML], [ML]), ([], []), ([SLH], [ML])):
-        with pytest.raises(TypeError) as refused:
-            held.sign_post_quantum(INTENT, post_quantum_suites=new_value, suites=old_value)
-        assert str(refused.value) == "give this once, as post_quantum_suites or suites, not both"
-    # Refused before anything else is read: an intent that could not be signed.
-    with pytest.raises(TypeError):
-        held.sign_post_quantum({}, post_quantum_suites=[ML], suites=[ML])
+        assert str(refused.value) == named_wrong
+    with pytest.raises(ValueError, match="suites is a list"):
+        held.sign_post_quantum(INTENT, post_quantum_suites=ML)
+    with pytest.raises(ValueError, match="holds no SLH-DSA-SHA2-128s key"):
+        plain.sign_post_quantum(INTENT, post_quantum_suites=[SLH])
+    # ML-DSA-87 is switched off; ML-DSA-65 needs an ML-DSA-65 key.
+    with pytest.raises(ValueError) as refused:
+        held.sign_post_quantum(INTENT, post_quantum_suites=["mldsa87-jcs-2024"])
+    assert str(refused.value) == (
+        "a proof uses mldsa87-jcs-2024, which the W3C draft does not define yet"
+    )
+    with pytest.raises(ValueError, match="cannot sign with mldsa65-jcs-2024"):
+        held.sign_post_quantum(INTENT, post_quantum_suites=["mldsa65-jcs-2024"])
 
 
-@pytest.mark.parametrize("call", ["attach_proof_set", "attach_hybrid_proof"])
-def test_attach_proof_set_makes_the_same_signatures(call):
-    plain, held = _signer(), _signer(slh=True)
+def test_attach_proof_set_makes_the_same_signatures():
+    plain, held = _signer(pq=True), _signer(pq=True, slh=True)
     for signer, expected in ((plain, [ED, ML]), (held, [ED, ML, SLH])):
         unsigned = {k: v for k, v in signer.sign(INTENT).items() if k != "proof"}
-        signed = getattr(signer, call)(unsigned)
+        signed = signer.attach_proof_set(unsigned)
         assert _suites(signed) == expected
         # An earlier proof is replaced.
-        assert _suites(getattr(signer, call)(signed)) == expected
+        assert _suites(signer.attach_proof_set(signed)) == expected
     unsigned = {k: v for k, v in held.sign(INTENT).items() if k != "proof"}
-    assert _suites(getattr(held, call)(unsigned, suites=[SLH])) == [ED, SLH]
+    assert _suites(held.attach_proof_set(unsigned, suites=[SLH])) == [ED, SLH]
     with pytest.raises(ValueError):
-        getattr(held, call)(unsigned, suites=[])
+        held.attach_proof_set(unsigned, suites=[])
 
 
 def test_a_proof_set_verifies_only_with_every_key_and_untampered():
-    held = _signer(slh=True)
+    held = _signer(pq=True, slh=True)
     credential = held.sign_post_quantum(INTENT)
     keys = {
-        "mldsa44_public_key": held.public_key_mldsa44(),
+        "mldsa_public_key": held.public_key_mldsa(),
         "slhdsa128_public_key": held.public_key_slhdsa128(),
     }
     ed = held.get_public_key_multikey()
@@ -1183,39 +1045,14 @@ def _client(**kwargs):
     return SidecarClient("http://127.0.0.1:9", token="", **kwargs)
 
 
-def test_the_sidecar_client_asks_for_post_quantum_under_both_names():
+def test_the_sidecar_client_asks_for_post_quantum():
     client = _client()
     asked = []
     client._call = lambda method, path, body=None: asked.append((method, path)) or {}
     client.sign(INTENT)
-    client.sign(INTENT, hybrid=False)
     client.sign(INTENT, post_quantum=False)
-    client.sign(INTENT, hybrid=True)
     client.sign(INTENT, post_quantum=True)
-    client.sign(INTENT, hybrid=False, post_quantum=True)
-    assert [path for _method, path in asked] == [
-        "/sign",
-        "/sign",
-        "/sign",
-        "/sign/hybrid",
-        "/sign/hybrid",
-        "/sign/hybrid",
-    ]
-    # The earlier switch set, and the shared one given too: refused, and
-    # nothing is sent.
-    for given in (True, False):
-        with pytest.raises(TypeError) as refused:
-            client.sign(INTENT, hybrid=True, post_quantum=given)
-        assert str(refused.value) == "give this once, as post_quantum or hybrid, not both"
-    assert len(asked) == 6
-    # Any earlier value that reads as true asks for it, the same in TypeScript.
-    client.sign(INTENT, hybrid=1)
-    client.sign(INTENT, hybrid="true")
-    client.sign(INTENT, hybrid=0)
-    assert [path for _method, path in asked[6:]] == ["/sign/hybrid", "/sign/hybrid", "/sign"]
-    with pytest.raises(TypeError):
-        client.sign(INTENT, hybrid=1, post_quantum=True)
-    assert len(asked) == 9
+    assert [path for _method, path in asked] == ["/sign", "/sign", "/sign/hybrid"]
 
 
 def _helpers(tmp_path):
@@ -1237,34 +1074,21 @@ def _helpers(tmp_path):
     }
 
 
+@pytest.mark.post_quantum_default
 @pytest.mark.parametrize("name", ["sign_agent_card", "sign_model", "sign_safetensors"])
-def test_a_helper_signs_post_quantum_under_both_names(tmp_path, name):
+def test_a_helper_signs_post_quantum_by_default(tmp_path, name):
     sign = _helpers(tmp_path)[name]
-    plain, held = _signer(), _signer(slh=True)
-    # Left out, or False: one signature.
-    for kwargs in ({}, {"hybrid": False}, {"post_quantum": False}):
-        assert _suites(sign(held, **kwargs)) == [ED]
-    # Asked for, under either name: a proof set. SLH-DSA is in it when the
-    # signer holds that key.
-    for kwargs in ({"hybrid": True}, {"post_quantum": True}):
+    plain, held = _signer(pq=True), _signer(pq=True, slh=True)
+    # False: one signature.
+    assert _suites(sign(held, post_quantum=False)) == [ED]
+    # Left out, or asked for: a proof set. SLH-DSA is in it when the signer
+    # holds that key.
+    for kwargs in ({}, {"post_quantum": True}):
         assert _suites(sign(plain, **kwargs)) == [ED, ML]
         assert _suites(sign(held, **kwargs)) == [ED, ML, SLH]
-    assert _suites(sign(held, hybrid=False, post_quantum=True)) == [ED, ML, SLH]
-    for given in (True, False):
-        with pytest.raises(TypeError) as refused:
-            sign(held, hybrid=True, post_quantum=given)
-        assert str(refused.value) == "give this once, as post_quantum or hybrid, not both"
-
-
-def test_a_helper_refuses_both_names_before_it_reads_the_file(tmp_path):
-    from vouch.integrations.mlflow import sign_model
-    from vouch.integrations.safetensors import sign_safetensors
-
-    missing = str(tmp_path / "no-such-file")
-    with pytest.raises(TypeError):
-        sign_model(_signer(), missing, hybrid=True, post_quantum=True)
-    with pytest.raises(TypeError):
-        sign_safetensors(_signer(), missing, hybrid=True, post_quantum=True)
+    # A signer with no ML-DSA key refuses unless it opts out.
+    with pytest.raises(ValueError, match="holds no post-quantum key"):
+        sign(_signer())
 
 
 # ---------------------------------------------------------------------------
@@ -1291,8 +1115,7 @@ def _links(credential) -> list:
     return [link["parentProofValue"] for link in credential["credentialSubject"]["delegationChain"]]
 
 
-@pytest.mark.parametrize("option", ["parent_credential", "parent"])
-def test_sign_intent_signs_under_the_grant(option):
+def test_sign_intent_signs_under_the_grant():
     g = _Grant()
     credential = vouch.sign_intent(
         "read",
@@ -1300,7 +1123,7 @@ def test_sign_intent_signs_under_the_grant(option):
         resource="reports/q3",
         signer=g.agent,
         publish=False,
-        **{option: g.grant},
+        parent_credential=g.grant,
     )
     assert _links(credential) == [g.grant["proof"]["proofValue"][:64]]
     assert _suites(credential) == [ED]
@@ -1312,7 +1135,7 @@ def test_sign_intent_signs_under_the_grant(option):
         resource="reports/q3",
         signer=g.agent,
         publish=False,
-        **{option: [g.grant]},
+        parent_credential=[g.grant],
     )
     assert _links(listed) == _links(credential)
     # Outside the grant: refused.
@@ -1323,7 +1146,7 @@ def test_sign_intent_signs_under_the_grant(option):
             resource="reports/q3",
             signer=g.agent,
             publish=False,
-            **{option: g.grant},
+            parent_credential=g.grant,
         )
     # A grant made out to someone else: refused.
     with pytest.raises(ValueError):
@@ -1333,54 +1156,37 @@ def test_sign_intent_signs_under_the_grant(option):
             resource="reports/q3",
             signer=g.end,
             publish=False,
-            **{option: g.grant},
+            parent_credential=g.grant,
         )
 
 
-def test_sign_intent_refuses_the_same_under_both_names():
+def test_sign_intent_refuses_a_call_outside_the_grant():
     g = _Grant()
-
-    def refusal(option, signer, action="read"):
-        with pytest.raises(ValueError) as refused:
-            vouch.sign_intent(
-                action,
-                target="reports-api",
-                resource="reports/q3",
-                signer=signer,
-                publish=False,
-                **{option: g.grant},
-            )
-        return str(refused.value)
-
-    assert refusal("parent", g.agent, "delete") == refusal("parent_credential", g.agent, "delete")
-    assert refusal("parent", g.end) == refusal("parent_credential", g.end)
     tampered = copy.deepcopy(g.grant)
     tampered["credentialSubject"]["intent"]["resource"] = "everything"
-    for option in ("parent", "parent_credential"):
-        with pytest.raises(ValueError):
-            vouch.sign_intent(
-                "read",
-                target="reports-api",
-                resource="everything/else",
-                signer=g.agent,
-                publish=False,
-                **{option: tampered},
-            )
-    with pytest.raises(TypeError) as both:
-        vouch.sign_intent("read", signer=g.agent, parent=g.grant, parent_credential=g.grant)
-    assert str(both.value) == "give this once, as parent_credential or parent, not both"
+    with pytest.raises(ValueError):
+        vouch.sign_intent(
+            "read",
+            target="reports-api",
+            resource="everything/else",
+            signer=g.agent,
+            publish=False,
+            parent_credential=tampered,
+        )
 
 
-def test_sign_intent_with_post_quantum_makes_a_proof_set():
-    plain, held = _signer(), _signer(slh=True)
+@pytest.mark.post_quantum_default
+def test_sign_intent_makes_a_proof_set_by_default():
+    plain, held = _signer(pq=True), _signer(pq=True, slh=True)
     for signer, expected in ((plain, [ED, ML]), (held, [ED, ML, SLH])):
-        made = vouch.sign_intent("read", signer=signer, publish=False, post_quantum=True)
-        assert _suites(made) == expected
-        assert _suites(vouch.sign_intent("read", signer=signer, publish=False)) == [ED]
+        for kwargs in ({}, {"post_quantum": True}):
+            made = vouch.sign_intent("read", signer=signer, publish=False, **kwargs)
+            assert _suites(made) == expected
+        made = vouch.sign_intent("read", signer=signer, publish=False, post_quantum=False)
+        assert _suites(made) == [ED]
 
 
-@pytest.mark.parametrize("option", ["parent_credential", "parent"])
-def test_signed_signs_each_call_under_the_grant(option):
+def test_signed_signs_each_call_under_the_grant():
     g = _Grant()
     seen = []
 
@@ -1390,7 +1196,7 @@ def test_signed_signs_each_call_under_the_grant(option):
         resource="reports/{name}",
         signer=g.agent,
         on_signed=seen.append,
-        **{option: g.grant},
+        parent_credential=g.grant,
     )
     def read_report(name: str) -> str:
         return f"contents of {name}"
@@ -1407,7 +1213,7 @@ def test_signed_signs_each_call_under_the_grant(option):
         target="reports-api",
         resource="reports/{name}",
         signer=g.agent,
-        **{option: g.grant},
+        parent_credential=g.grant,
     )
     def delete_report(name: str) -> None:
         ran.append(name)
@@ -1419,8 +1225,7 @@ def test_signed_signs_each_call_under_the_grant(option):
     assert ran == []  # a call outside the grant does not run
 
 
-@pytest.mark.parametrize("option", ["parent_credential", "parent"])
-def test_sign_tools_signs_each_tool_under_the_grant(option):
+def test_sign_tools_signs_each_tool_under_the_grant():
     g = _Grant()
     seen = []
 
@@ -1434,37 +1239,14 @@ def test_sign_tools_signs_each_tool_under_the_grant(option):
         target="reports-api",
         resource="reports/{name}",
         on_signed=seen.append,
-        **{option: g.grant},
+        parent_credential=g.grant,
     )
     assert tool("q3") == "contents of q3"
     assert _links(seen[0]) == [g.grant["proof"]["proofValue"][:64]]
     assert g.accepted(seen[0])
 
 
-def test_signed_and_sign_tools_refuse_both_names():
-    g = _Grant()
-    text = "give this once, as parent_credential or parent, not both"
-
-    def tool() -> None:
-        raise AssertionError("never wrapped")
-
-    with pytest.raises(TypeError) as refused:
-        vouch.signed(tool, signer=g.agent, parent=g.grant, parent_credential=g.grant)
-    assert str(refused.value) == text
-    with pytest.raises(TypeError) as refused:
-        vouch.signed(signer=g.agent, parent=g.grant, parent_credential=g.grant)
-    assert str(refused.value) == text
-    with pytest.raises(TypeError) as refused:
-        vouch.sign_tools([tool], signer=g.agent, parent=g.grant, parent_credential=g.grant)
-    assert str(refused.value) == text
-    # Before the tools are looked at: something that is no tool at all.
-    with pytest.raises(TypeError) as refused:
-        vouch.sign_tools([5], parent=g.grant, parent_credential=g.grant)
-    assert str(refused.value) == text
-
-
-@pytest.mark.parametrize("option", ["parent_credential", "parent"])
-def test_delegate_passes_a_grant_on_under_both_names(option):
+def test_delegate_passes_a_grant_on():
     g = _Grant()
     sub = vouch.delegate(
         action="read",
@@ -1472,7 +1254,7 @@ def test_delegate_passes_a_grant_on_under_both_names(option):
         resource="reports/q3",
         to=g.end.did,
         signer=g.agent,
-        **{option: g.grant},
+        parent_credential=g.grant,
     )
     assert sub["credentialSubject"]["parentGrantDigest"] == vouch.grant_digest(g.grant)
     assert _suites(sub) == [ED]
@@ -1484,7 +1266,7 @@ def test_delegate_passes_a_grant_on_under_both_names(option):
             resource="everything",
             to=g.end.did,
             signer=g.agent,
-            **{option: g.grant},
+            parent_credential=g.grant,
         )
     # A grant made out to someone else is refused.
     with pytest.raises(ValueError):
@@ -1494,23 +1276,8 @@ def test_delegate_passes_a_grant_on_under_both_names(option):
             resource="reports/q3",
             to=g.agent.did,
             signer=g.end,
-            **{option: g.grant},
-        )
-
-
-def test_delegate_refuses_both_names():
-    g = _Grant()
-    with pytest.raises(TypeError) as refused:
-        vouch.delegate(
-            action="read",
-            target="reports-api",
-            resource="reports/q3",
-            to=g.end.did,
-            signer=g.agent,
-            parent=g.grant,
             parent_credential=g.grant,
         )
-    assert str(refused.value) == "give this once, as parent_credential or parent, not both"
 
 
 # ---------------------------------------------------------------------------
@@ -1518,19 +1285,25 @@ def test_delegate_refuses_both_names():
 # ---------------------------------------------------------------------------
 
 
-def test_the_replay_stores_have_one_class_under_two_names():
+def test_the_replay_stores_have_one_name_each():
     from vouch import replay
 
-    pairs = {
-        "ReplayStore": "NonceTrackerInterface",
-        "MemoryReplayStore": "MemoryNonceTracker",
-        "RedisReplayStore": "RedisNonceTracker",
-        "ReplayStoreError": "NonceStoreError",
-        "ReplayStoreFullError": "NonceStoreFullError",
-    }
-    for shared, earlier in pairs.items():
-        assert getattr(replay, shared) is getattr(replay, earlier)
-        assert shared in replay.__all__ and earlier in replay.__all__
+    for name in (
+        "ReplayStore",
+        "MemoryReplayStore",
+        "RedisReplayStore",
+        "ReplayStoreError",
+        "ReplayStoreFullError",
+    ):
+        assert name in replay.__all__ and hasattr(replay, name)
+    for gone in (
+        "NonceTrackerInterface",
+        "MemoryNonceTracker",
+        "RedisNonceTracker",
+        "NonceStoreError",
+        "NonceStoreFullError",
+    ):
+        assert not hasattr(replay, gone)
     assert issubclass(replay.MemoryReplayStore, replay.ReplayStore)
     assert issubclass(replay.ReplayStoreFullError, replay.ReplayStoreError)
     assert replay.DEFAULT_MAX_LIVE_ENTRIES == 1_000_000
@@ -1557,10 +1330,9 @@ def test_a_memory_replay_store_refuses_a_credential_shown_twice():
     assert not vouch.verify(agent.sign(INTENT), key, replay_store=Broken()).valid
 
 
-def test_a_full_memory_replay_store_refuses_under_the_shared_names():
-    from vouch.replay import MemoryNonceTracker, MemoryReplayStore, ReplayStoreFullError
+def test_a_full_memory_replay_store_refuses():
+    from vouch.replay import MemoryReplayStore, ReplayStoreFullError
 
-    assert inspect.signature(MemoryReplayStore) == inspect.signature(MemoryNonceTracker)
     agent = _signer()
     key = agent.get_public_key_multikey()
     store = MemoryReplayStore(max_size=1)
@@ -1576,41 +1348,38 @@ def test_a_full_memory_replay_store_refuses_under_the_shared_names():
 # ---------------------------------------------------------------------------
 
 
-def test_the_sidecar_client_takes_its_wait_under_both_names():
+def test_the_sidecar_client_takes_its_wait_in_seconds():
     from vouch.servers.sidecar.client import SidecarClient
 
-    assert _client().timeout == 10.0
-    assert _client(timeout=3).timeout == 3
-    assert _client(timeout_seconds=3).timeout == 3
-    assert _client(timeout_seconds=0.5).timeout == 0.5
-    # None under the earlier name keeps its meaning.
-    assert _client(timeout=None).timeout is None
-    # The earlier name keeps its place, third.
-    assert SidecarClient("http://127.0.0.1:9", "", 7).timeout == 7
-    for kwargs in (
-        {"timeout": 3, "timeout_seconds": 3},
-        {"timeout": 10.0, "timeout_seconds": 3},
-        {"timeout": None, "timeout_seconds": 3},
-    ):
-        with pytest.raises(TypeError) as refused:
-            _client(**kwargs)
-        assert str(refused.value) == "give this once, as timeout_seconds or timeout, not both"
+    assert _client().timeout_seconds == 10.0
+    assert _client(timeout_seconds=3).timeout_seconds == 3
+    assert _client(timeout_seconds=0.5).timeout_seconds == 0.5
+    # None means no time limit.
+    assert _client(timeout_seconds=None).timeout_seconds is None
+    # It is the third argument.
+    assert SidecarClient("http://127.0.0.1:9", "", 7).timeout_seconds == 7
     with pytest.raises(TypeError):
-        SidecarClient("http://127.0.0.1:9", "", 7, timeout_seconds=7)
+        _client(timeout=3)
 
 
-def test_the_wait_reaches_the_request_under_both_names(monkeypatch):
+def test_the_wait_reaches_the_request(monkeypatch):
     from vouch.servers.sidecar.client import SidecarClient
 
     waited = []
 
     def exchange(self, at, method, data, headers):
         # The wait the request is sent with: it bounds the whole call.
-        waited.append(self.timeout)
+        waited.append(self.timeout_seconds)
         return 200, "", b"{}"
 
     monkeypatch.setattr(SidecarClient, "_exchange", exchange)
-    _client(timeout=4).health()
     _client(timeout_seconds=4).health()
     _client().health()
-    assert waited == [4, 4, 10.0]
+    assert waited == [4, 10.0]
+
+
+def test_the_media_verify_url_has_one_name():
+    from vouch.profiles.media import config
+
+    assert config.get_verify_url("abc12345").endswith("/abc12345")
+    assert not hasattr(config, "get_redirect_url")

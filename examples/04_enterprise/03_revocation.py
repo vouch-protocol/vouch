@@ -93,7 +93,14 @@ async def main():
         """Verify a credential and check if the signer is revoked."""
         # First verify the signature (replay_store=False so we can re-check).
         # Anyone can make a did:key, so the verifier names the agent it trusts.
-        is_valid, passport = vouch.verify(credential, trusted_root=[agent.did], replay_store=False)
+        # A did:key names only its Ed25519 key, so the verifier is also given
+        # the agent's ML-DSA key, for the post-quantum proof.
+        is_valid, passport = vouch.verify(
+            credential,
+            trusted_root=[agent.did],
+            mldsa_public_key=agent.signer.public_key_mldsa_multikey(),
+            replay_store=False,
+        )
 
         if not is_valid or not passport:
             return {"valid": False, "reason": "Invalid signature"}

@@ -46,7 +46,9 @@ type rulesSettings struct {
 	top obj
 	// The DIDs each option named; nil when the option was not given.
 	root, roots, issuers *[]string
-	err                  error
+	// keys is trust.keys as WithTrustKey pins them; nil when none was.
+	keys obj
+	err  error
 }
 
 // name adds DIDs to one of the lists above, which counts as given from then on.
@@ -71,23 +73,41 @@ func WithTrustedRoot(dids ...string) RulesOption {
 	return func(s *rulesSettings) { name(&s.root, dids) }
 }
 
-// WithTrustedRoots is another name for WithTrustedRoot. Use one of the two.
-func WithTrustedRoots(dids ...string) RulesOption {
-	return func(s *rulesSettings) { name(&s.roots, dids) }
-}
-
 // WithIssuers names who may call on their own, with no grant (the policy's
 // trust.issuers).
 func WithIssuers(dids ...string) RulesOption {
 	return func(s *rulesSettings) { name(&s.issuers, dids) }
 }
 
+// WithTrustKey pins an issuer's keys (the policy's trust.keys): its Ed25519
+// Multikey ("z..."), and its ML-DSA Multikey ("u...") for its post-quantum
+// proof, or "" for none. A did:key names only its Ed25519 key, so pin its
+// ML-DSA key here: without it, its post-quantum credentials and grants are
+// refused. Once pinned, its ML-DSA proof is always required. Each DID is
+// pinned once.
+func WithTrustKey(did, ed25519, mldsa string) RulesOption {
+	return func(s *rulesSettings) {
+		if s.keys == nil {
+			s.keys = obj{}
+		}
+		if _, twice := s.keys[did]; twice {
+			s.refuse(fmt.Sprintf("the keys of %s are pinned twice: pin them once", did))
+			return
+		}
+		pin := obj{"ed25519": ed25519}
+		if mldsa != "" {
+			pin["mldsa"] = mldsa
+		}
+		s.keys[did] = pin
+	}
+}
+
 // WithSection gives any other part of a policy, as the file writes it:
 //
 //	policy.WithSection("credential", map[string]any{"maxLifetime": "10m"})
 //
-// "trust" may be given beside WithTrustedRoot and WithIssuers, as long as
-// nothing in it is given twice.
+// "trust" may be given beside WithTrustedRoot, WithIssuers and
+// WithTrustKey, as long as nothing in it is given twice.
 func WithSection(name string, value any) RulesOption { return section(name, value) }
 
 func section(name string, value any) RulesOption {
@@ -163,16 +183,13 @@ func NewRules(opts ...RulesOption) *Rules {
 			opt(s)
 		}
 	}
-	if s.root != nil && s.roots != nil {
-		s.refuse("name the trusted root once, as WithTrustedRoot or WithTrustedRoots, not both")
-	}
-	if s.root == nil {
-		s.root = s.roots
-	}
 	for key, dids := range map[string]*[]string{"roots": s.root, "issuers": s.issuers} {
 		if dids != nil {
 			WithSection("trust", map[string][]string{key: *dids})(s)
 		}
+	}
+	if s.keys != nil {
+		WithSection("trust", obj{"keys": s.keys})(s)
 	}
 	made := &Rules{top: s.top, err: s.err}
 	return made.checked()

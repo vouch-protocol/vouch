@@ -1,6 +1,7 @@
 package signer
 
 import (
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -9,11 +10,17 @@ import (
 	"reflect"
 	"testing"
 	"time"
+
+	"github.com/cloudflare/circl/sign/mldsa/mldsa44"
 )
 
 type governorVector struct {
-	People map[string]struct{ DID, Seed string }
-	Task   []struct {
+	People map[string]struct {
+		DID, Seed                      string
+		MldsaPublicKey, MldsaSecretKey string
+	}
+	Pins map[string]any
+	Task []struct {
 		Name            string
 		MaxTaskSeconds  any
 		Amounts, Epochs map[string]any
@@ -75,7 +82,15 @@ func (v governorVector) signer(t *testing.T, name string) *Signer {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s, err := New(Config{DID: v.People[name].DID, Ed25519Seed: seed})
+	raw, err := base64.StdEncoding.DecodeString(v.People[name].MldsaSecretKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ml := new(mldsa44.PrivateKey)
+	if err := ml.UnmarshalBinary(raw); err != nil {
+		t.Fatal(err)
+	}
+	s, err := New(Config{DID: v.People[name].DID, Ed25519Seed: seed, MLDSAPrivateKey: ml})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -219,6 +234,11 @@ func TestGovernorLevelAndSigningVectors(t *testing.T) {
 		if !same(subject[name], want) {
 			t.Error(name, subject[name])
 		}
+	}
+	// Both proofs: the justification is added without dropping the ML-DSA one.
+	proofs, _ := call.Credential["proof"].([]any)
+	if len(proofs) != 2 || proofs[1].(map[string]any)["cryptosuite"] != "mldsa44-jcs-2024" {
+		t.Fatalf("the call carries %v", call.Credential["proof"])
 	}
 }
 

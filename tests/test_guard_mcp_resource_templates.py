@@ -19,7 +19,7 @@ from test_guard_mcp_credential_forms import META_KEY, over_mcp, refusal, sign  #
 
 from vouch.guard import Guard  # noqa: E402
 from vouch.guard.mcp import FastMCP, guard_server  # noqa: E402
-from vouch.replay import MemoryNonceTracker  # noqa: E402
+from vouch.replay import MemoryReplayStore  # noqa: E402
 
 INTENT = "com.vouch-protocol/intent"
 
@@ -32,7 +32,7 @@ except ImportError:  # mcp 2.x
 def make_server(root, name="files", **kw):
     rules = [{"did": "*", "allow": [{"action": "*", "resource": "**", "target": "*"}]}]
     trusted = policy({"roots": [root]}, rules, target="files", checks={"revocation": False})
-    return FastMCP(name, guard=Guard(trusted, replay_store=MemoryNonceTracker()), **kw)
+    return FastMCP(name, guard=Guard(trusted, replay_store=MemoryReplayStore()), **kw)
 
 
 def listing(server):
@@ -196,7 +196,7 @@ def test_arguments_as_sent_count_over_a_real_connection():
         "files",
         guard=Guard(
             policy({"issuers": [did]}, [allow_all()], target="files", checks={"revocation": False}),
-            replay_store=MemoryNonceTracker(),
+            replay_store=MemoryReplayStore(),
         ),
     )
     ran = []
@@ -230,7 +230,7 @@ def test_what_was_sent_to_one_tool_never_counts_for_another():
         "files",
         guard=Guard(
             policy({"issuers": [did]}, [allow_all()], target="files", checks={"revocation": False}),
-            replay_store=MemoryNonceTracker(),
+            replay_store=MemoryReplayStore(),
         ),
     )
     ran = []
@@ -273,7 +273,7 @@ def test_a_langchain_client_signs_what_the_server_publishes(held):
         Session(),
         signer=agent,
         target="files",
-        parent=grant,
+        parent_credential=grant,
         use_published_resource=True,
     )
     spec = asyncio.run(signer._published_intent("read_file"))
@@ -316,7 +316,7 @@ def test_a_langchain_client_over_a_real_connection():
         async def run():
             async with connect(server._mcp_server) as session:
                 signing = SignEachCall(
-                    session, signer=agent, target="files", parent=grant(name), **options
+                    session, signer=agent, target="files", parent_credential=grant(name), **options
                 )
                 tools = await load_mcp_tools(session, tool_interceptors=[signing])
                 try:
@@ -358,14 +358,20 @@ def test_a_langchain_client_states_the_amount_the_server_names():
             return listed
 
     signing = SignEachCall(
-        Session(), signer=agent, target="files", parent=grant, use_published_resource=True
+        Session(),
+        signer=agent,
+        target="files",
+        parent_credential=grant,
+        use_published_resource=True,
     )
     spec = asyncio.run(signing._published_intent("pay"))
     assert signing._amount_for(spec) == "amount"
     assert signing._filled({"to": "bob"}, spec) == {"to": "bob", "amount": 7}
     assert signing._filled({"to": "bob", "amount": 5}, spec)["amount"] == 5
     # What the caller says counts first, and nothing is taken unasked.
-    own = SignEachCall(Session(), signer=agent, target="files", parent=grant, amount="cost")
+    own = SignEachCall(
+        Session(), signer=agent, target="files", parent_credential=grant, amount="cost"
+    )
     assert own._amount_for(spec) == "cost"
 
 
@@ -480,7 +486,7 @@ def test_a_value_never_leaves_the_folder_its_template_names(held, path):
     by_grant.tool(resource="reports/{path}")(read_file)
     rules = [{"did": "*", "allow": [{"action": "*", "resource": "reports/**", "target": "*"}]}]
     trusted = policy({"issuers": [agent.did]}, rules, target="files", checks={"revocation": False})
-    by_rule = FastMCP("files", guard=Guard(trusted, replay_store=MemoryNonceTracker()))
+    by_rule = FastMCP("files", guard=Guard(trusted, replay_store=MemoryReplayStore()))
     by_rule.tool(resource="reports/{path}")(read_file)
     intent = {"action": "read_file", "target": "files", "resource": f"reports/{path}"}
     assert send(by_rule, "read_file", {"path": path}, agent.sign(intent))["reason"]
@@ -498,7 +504,7 @@ def test_a_call_to_an_unprotected_tool_authorises_nothing_it_calls():
     ran, later = [], []
 
     def make():
-        return FastMCP("files", guard=Guard(trusted, replay_store=MemoryNonceTracker()))
+        return FastMCP("files", guard=Guard(trusted, replay_store=MemoryReplayStore()))
 
     @make().tool()
     def pay(to: str, amount: int = 1) -> str:

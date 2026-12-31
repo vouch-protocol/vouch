@@ -106,8 +106,7 @@ func TestOnlyRegularSmallValidFilesAreRead(t *testing.T) {
 }
 
 func TestScryptSettingsAreCheckedBeforeScryptRuns(t *testing.T) {
-	fixtures, _ := loadFixtures(t)
-	want := fixtures["locked-identity.json"]
+	want := lockedBoth(t)
 	params := func(d map[string]any) map[string]any {
 		return d["kdf"].(map[string]any)["params"].(map[string]any)
 	}
@@ -125,7 +124,7 @@ func TestScryptSettingsAreCheckedBeforeScryptRuns(t *testing.T) {
 			c["nonce"] = " " + c["nonce"].(string)
 		},
 	} {
-		dir := keystoreWith(t, "locked-identity.json", want.DID, edit)
+		dir := keystoreWith(t, want.Text, want.DID, edit)
 		started := time.Now()
 		_, err := resolveIdentity(keyOptions{keystoreDir: dir, passphrase: fixturePassphrase})
 		if err == nil || !strings.Contains(err.Error(), "damaged") {
@@ -261,12 +260,12 @@ func TestSignRequestsAreReadByExactNames(t *testing.T) {
 		t.Fatalf("ValidSeconds must be refused: %d %s", rec.Code, rec.Body.String())
 	}
 	var credential map[string]any
-	rec = do(t, h, http.MethodPost, "/sign", `{"intent":{"action":"read","target":"t","resource":"r"},"valid_seconds":30}`)
+	rec = do(t, h, http.MethodPost, "/sign", `{"intent":{"action":"read","target":"t","resource":"r"},"validSeconds":30}`)
 	json.Unmarshal(rec.Body.Bytes(), &credential)
 	from, _ := time.Parse(time.RFC3339, credential["validFrom"].(string))
 	until, _ := time.Parse(time.RFC3339, credential["validUntil"].(string))
 	if until.Sub(from) != 30*time.Second {
-		t.Fatalf("valid_seconds: %v", until.Sub(from))
+		t.Fatalf("validSeconds: %v", until.Sub(from))
 	}
 }
 
@@ -326,9 +325,8 @@ func TestReaderParityDetails(t *testing.T) {
 }
 
 func TestWrongPassphraseNamesTheIdentity(t *testing.T) {
-	fixtures, _ := loadFixtures(t)
-	want := fixtures["locked-identity.json"]
-	dir := keystoreWith(t, "locked-identity.json", want.DID, nil)
+	want := lockedBoth(t)
+	dir := keystoreWith(t, want.Text, want.DID, nil)
 	_, err := resolveIdentity(keyOptions{keystoreDir: dir, passphrase: "not it"})
 	if err == nil || err.Error() != "wrong passphrase for "+want.DID {
 		t.Fatalf("%v", err)
@@ -336,9 +334,8 @@ func TestWrongPassphraseNamesTheIdentity(t *testing.T) {
 }
 
 func TestScryptBlockMemoryIsLimitedToo(t *testing.T) {
-	fixtures, _ := loadFixtures(t)
-	want := fixtures["locked-identity.json"]
-	dir := keystoreWith(t, "locked-identity.json", want.DID, func(d map[string]any) {
+	want := lockedBoth(t)
+	dir := keystoreWith(t, want.Text, want.DID, func(d map[string]any) {
 		p := d["kdf"].(map[string]any)["params"].(map[string]any)
 		p["n"], p["r"], p["p"] = 4, 1, 1<<22
 	})

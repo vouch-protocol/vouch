@@ -3,7 +3,7 @@ package com.vouchprotocol.core;
 import java.util.List;
 import java.util.Map;
 
-/** What checking a signed reputation record found (new in the next release). */
+/** What checking a signed reputation record found (new in 5.0.0). */
 public final class RecordCheck {
     private final boolean allowed;
     private final List<String> reasons;

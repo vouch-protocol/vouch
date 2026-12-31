@@ -10,6 +10,7 @@ import * as crypto from 'crypto';
 import { Signer, generateIdentity } from '../src';
 import { verifyProof } from '../src/data-integrity';
 import { attestDecision, type AmnesiaEgressDecision } from '../src/integrations/amnesia';
+import { generateMLDSAKeyPair } from '../src/data-integrity-hybrid';
 
 const DECISION: AmnesiaEgressDecision = {
   workspace: 'w',
@@ -32,7 +33,7 @@ const DECISION: AmnesiaEgressDecision = {
 
 async function newSigner() {
   const keys = await generateIdentity('agent.example.com');
-  const signer = new Signer({ privateKey: keys.privateKeyJwk, did: 'did:web:agent.example.com' });
+  const signer = new Signer({ mldsaKey: generateMLDSAKeyPair(), privateKey: keys.privateKeyJwk, did: 'did:web:agent.example.com' });
   const publicKey = crypto.createPublicKey({ key: JSON.parse(keys.publicKeyJwk), format: 'jwk' });
   return { signer, publicKey };
 }

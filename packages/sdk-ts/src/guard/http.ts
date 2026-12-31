@@ -89,6 +89,9 @@ import { PeerSpiffe, type TlsSocketLike } from '../spiffe';
 import { TemplateError, checkResource, fillTemplate, namesNoArgument, resourceProblem } from '../template';
 import { callSpend, checkAmount } from './amount';
 
+/** The HTTP header that carries the session proof of a call under a card counted at a vitals service, as JSON. */
+export const SESSION_PROOF_HEADER = 'Vouch-Session-Proof';
+
 const NO_WORKSPACE_CHECK =
   'peerCertificate says which workspace a call comes from, and the guard does not check it. Say which workspace each ' +
   "agent may call from: new Guard(policy, { spiffe: new SpiffeBindings('bindings.json') })";
@@ -243,6 +246,7 @@ function encodedLabel(label: string): boolean {
   const text = punycodeDecode(label.slice(4));
   return (
     text !== undefined &&
+    // eslint-disable-next-line no-control-regex
     /[^\x00-\x7f]/.test(text) &&
     !/^\p{M}/u.test(text) &&
     !NOT_IN_A_NAME.test(text) &&
@@ -551,7 +555,6 @@ function sayElsewhere(action: string, found: string, change: string): void {
   const key = `${action} ${found}`;
   if (ELSEWHERE.has(key) || ELSEWHERE.size >= 1000) return;
   ELSEWHERE.add(key);
-  // eslint-disable-next-line no-console
   console.error(`Vouch Protocol: a request for ${action} ${found}. ${change}`);
 }
 
@@ -561,7 +564,6 @@ const UNSIGNED = new Set<string>();
 function sayUnsigned(action: string): void {
   if (UNSIGNED.has(action) || UNSIGNED.size >= 1000) return;
   UNSIGNED.add(action);
-  // eslint-disable-next-line no-console
   console.error(
     `Vouch Protocol: a signature for ${action} covers its resource and not the request's body or query. Leave ` +
       'resource out, and it covers the whole request',
@@ -576,7 +578,6 @@ function sayFixed(action: string, resource: string, params: string[]): void {
   const key = JSON.stringify([action, resource]);
   if (FIXED.has(key) || FIXED.size >= 1000) return;
   FIXED.add(key);
-  // eslint-disable-next-line no-console
   console.error(
     `Vouch Protocol: the resource '${resource}' for ${action} names none of the route's path parameters ` +
       `(${params.join(', ')}), so one signature covers the route whatever they hold. Name one in it, such as ` +
@@ -642,15 +643,16 @@ export async function checkRequest(guard: Guard, request: Request, options: Chec
   if (credential !== undefined && new TextEncoder().encode(credential).length > limit) {
     return early({ allowed: false, reason: REASON_NOT_READABLE, detail: DETAIL_TOO_LARGE });
   }
-  let livePass: unknown;
-  const livePassText = request.headers.get(options.livePassHeader ?? 'Vouch-Live-Pass');
-  if (livePassText && livePassText.length <= limit) {
+  const jsonHeader = (text: string | null): unknown => {
+    if (!text || text.length > limit) return undefined;
     try {
-      livePass = JSON.parse(livePassText);
+      return JSON.parse(text);
     } catch {
-      livePass = undefined;
+      return undefined;
     }
-  }
+  };
+  const livePass = jsonHeader(request.headers.get(options.livePassHeader ?? 'Vouch-Live-Pass'));
+  const sessionProof = jsonHeader(request.headers.get(SESSION_PROOF_HEADER));
   let resource = '';
   let resourceError: string | undefined;
   try {
@@ -709,6 +711,7 @@ export async function checkRequest(guard: Guard, request: Request, options: Chec
     resource,
     transport: 'http',
     livePass: livePass,
+    sessionProof,
     logResource: `${request.method} ${path}`,
     resourceError,
     amount,

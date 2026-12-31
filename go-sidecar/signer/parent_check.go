@@ -96,8 +96,8 @@ func (known GrantKeys) addTo(request map[string]any) {
 			if key.Ed25519 != "" {
 				put("resolvedKeys", did, key.Ed25519)
 			}
-			if key.MLDSA44 != "" {
-				put("mldsa44Keys", did, key.MLDSA44)
+			if key.MLDSA != "" {
+				put("mldsaKeys", did, key.MLDSA)
 			}
 			if key.SLHDSA128 != "" {
 				put("slhdsa128Keys", did, key.SLHDSA128)
@@ -153,7 +153,7 @@ func sayUnchecked(request map[string]any, tell func(UncheckedGrant)) {
 		return
 	}
 	ask := map[string]any{}
-	for _, member := range []string{"parentCredential", "now", "documents", "resolvedKeys", "mldsa44Keys", "slhdsa128Keys"} {
+	for _, member := range []string{"parentCredential", "now", "documents", "resolvedKeys", "mldsaKeys", "slhdsa128Keys"} {
 		if value, has := request[member]; has {
 			ask[member] = value
 		}

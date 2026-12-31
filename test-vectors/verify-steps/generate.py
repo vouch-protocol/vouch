@@ -119,7 +119,7 @@ class Host:
         """The shared store: it keeps a used credential until it ends, and
         the largest skew after that."""
         from vouch import timefmt
-        from vouch.replay import NonceStoreError
+        from vouch.replay import ReplayStoreError
 
         until = timefmt.parse_protocol_time(json.loads(self.credential)["validUntil"])
         self.replay = {
@@ -127,7 +127,7 @@ class Host:
             "expiresAt": (until + timedelta(seconds=LARGEST_SKEW)).timestamp(),
         }
         if self.store == "error":
-            raise NonceStoreError("the replay store did not answer")
+            raise ReplayStoreError("the replay store did not answer")
         return self.store == "first"
 
 
@@ -273,10 +273,10 @@ def run(case: Dict[str, Any], store: str) -> Tuple[Any, Host]:
     def held(suites: Tuple[str, ...], member: str) -> Any:
         def lookup(did: str) -> Any:
             if own is not None and did == own["did"]:
-                # The identity's own key, only for a proof it made here.
-                carries = any(s in suites for c in made for s in _suites(c))
+                # The identity knows its own keys, so each asks for its proof
+                # on what it made here, even when the caller opts out.
                 key = own.get(member)
-                return base64.b64decode(key) if carries and key else None
+                return base64.b64decode(key) if made and key else None
             key = trusted.get(did, {}).get(member.replace("PublicKey", ""))
             return base64.b64decode(key) if key else None
 
@@ -284,7 +284,7 @@ def run(case: Dict[str, Any], store: str) -> Tuple[Any, Host]:
 
     source = verifier._KeySource(
         trusted_keys=keys,
-        mldsa44_key_resolver=held((ML, ML_OLD), "mldsa44PublicKey"),
+        mldsa_key_resolver=held((ML,), "mldsaPublicKey"),
         slhdsa128_key_resolver=held((SLH,), "slhdsa128PublicKey"),
         allow_did_resolution=True,
         document_loader=host.document,
@@ -297,7 +297,7 @@ def run(case: Dict[str, Any], store: str) -> Tuple[Any, Host]:
         explicit_key=None,
         explicit_ml_key=None,
         source=source,
-        trusted_roots=roots,
+        trusted_root=roots,
         moment=timefmt.parse_protocol_time(case.get("now", NOW)),
         skew=case.get("clockSkewSeconds", 30),
         require_post_quantum=case.get("requirePostQuantum", False),
@@ -362,7 +362,7 @@ def outcome_of(outcome: Any, kept: List[str], case: Dict[str, Any]) -> Dict[str,
         "valid": outcome.valid,
         "reason": _start_hidden(outcome.reason, "trustedRoot" in case),
         "code": None,
-        "issuer": passport["iss"] if outcome.valid else None,
+        "issuer": passport["issuer"] if outcome.valid else None,
         "passport": passport,
         "keep": kept,
     }
@@ -487,7 +487,7 @@ def own_of(party: Any, ml: bool = False, slh: bool = False) -> Dict[str, Any]:
     """An identity's keys without the secret halves."""
     out = {"did": party.did, "ed25519PublicKey": _b64(party.pub)}
     if ml and party.ml:
-        out["mldsa44PublicKey"] = _b64(party.ml[0])
+        out["mldsaPublicKey"] = _b64(party.ml[0])
     if slh and party.slh:
         out["slhdsa128PublicKey"] = _b64(party.slh[0])
     return out
@@ -496,7 +496,7 @@ def own_of(party: Any, ml: bool = False, slh: bool = False) -> Dict[str, Any]:
 def trusted_of(party: Any, ml: bool = False, slh: bool = False) -> Dict[str, Any]:
     out = {"ed25519": _b64(party.pub)}
     if ml and party.ml:
-        out["mldsa44"] = _b64(party.ml[0])
+        out["mldsa"] = _b64(party.ml[0])
     if slh and party.slh:
         out["slhdsa128"] = _b64(party.slh[0])
     return out
@@ -510,7 +510,7 @@ def pq_material(new: bool, out: Path) -> Dict[str, Any]:
 
     made: Dict[str, Any] = {}
     for name in ("agentMl", "otherMl"):
-        pub, sec = hybrid.generate_mldsa44_keypair()
+        pub, sec = hybrid.generate_mldsa_keypair()
         made[name] = [_b64(pub), _b64(sec)]
     for name in ("agentSlh", "otherSlh"):
         pub, sec = hybrid.generate_slhdsa128_keypair()
@@ -553,6 +553,9 @@ def build_cases(pq: Dict[str, Any], new: bool) -> List[Dict[str, Any]]:
             "can": case.pop("can", list(KINDS)),
             "answers": case.pop("answers", {}),
             "store": case.pop("store", "first"),
+            # Every case says whether the post-quantum proof is required:
+            # the core requires it when this is left out.
+            "requirePostQuantum": case.pop("requirePostQuantum", False),
         }
         one.update(case)
         one.update(decide(one))
@@ -928,7 +931,7 @@ def build_cases(pq: Dict[str, Any], new: bool) -> List[Dict[str, Any]]:
         if not ml and not slh:
             return text(sign(web))
         suites = [s for s, on in ((ML, ml), (SLH, slh)) if on]
-        return pq_sign(f"own carries {suites}", web, suites=suites)
+        return pq_sign(f"own carries {suites}", web, post_quantum_suites=suites)
 
     names = {
         (False, False): "nothing",
@@ -958,7 +961,7 @@ def build_cases(pq: Dict[str, Any], new: bool) -> List[Dict[str, Any]]:
     other = Party(4, did=web.did, ml=other_ml, slh=other_slh)
     add(
         "post-quantum: its credential carries another ML-DSA-44 key's proof",
-        pq_sign("own with another ML-DSA-44 key", other, suites=[ML]),
+        pq_sign("own with another ML-DSA-44 key", other, post_quantum_suites=[ML]),
         own=own_of(web, True, True),
         answers={"documents": {web.did: web_doc}},
     )
@@ -1015,13 +1018,13 @@ def build_cases(pq: Dict[str, Any], new: bool) -> List[Dict[str, Any]]:
         answers={"documents": {web.did: published + ', "x": 1, "x": 2}'}},
     )
 
-    # The older name of the ML-DSA-44 suite: the identity's key checks it too.
+    # The older name of the ML-DSA-44 suite is refused since 5.0.
     if "own carries ML-DSA-44 under its older name" not in stored:
         stored["own carries ML-DSA-44 under its older name"] = text(
             older_name(json.loads(carrying(True, False)), web)
         )
     add(
-        "post-quantum: it holds ML-DSA-44, its credential carries ML-DSA-44 under its older name",
+        "post-quantum: it holds ML-DSA-44, its credential carries ML-DSA-44 under its older name (refused)",
         stored["own carries ML-DSA-44 under its older name"],
         own=own_of(web, True, False),
         answers={"documents": {web.did: web_doc}},
@@ -1029,7 +1032,7 @@ def build_cases(pq: Dict[str, Any], new: bool) -> List[Dict[str, Any]]:
     relabelled = json.loads(carrying(True, False))
     relabelled["proof"][1]["cryptosuite"] = ML_OLD
     add(
-        "post-quantum: it holds ML-DSA-44, its credential's proof is given the older name",
+        "post-quantum: it holds ML-DSA-44, its credential's proof is given the older name (refused)",
         relabelled,
         own=own_of(web, True, False),
         answers={"documents": {web.did: web_doc}},
@@ -1045,7 +1048,7 @@ def build_cases(pq: Dict[str, Any], new: bool) -> List[Dict[str, Any]]:
             intent=dict(decision.INTENT, resource="https://files.example/", delegatee=agent.did),
             seconds=3600,
             offset=-60,
-            suites=[ML],
+            post_quantum_suites=[ML],
         )
     )
     add(
@@ -1076,7 +1079,7 @@ def build_cases(pq: Dict[str, Any], new: bool) -> List[Dict[str, Any]]:
 
 def older_name(cred: Dict[str, Any], party: Any) -> Dict[str, Any]:
     """``cred`` with its ML-DSA-44 proof made again under the suite's older
-    name, ``mldsa44-jcs-2026``, which verifiers still take."""
+    name, ``mldsa44-jcs-2026``, which verifiers refuse since 5.0."""
     import hashlib
 
     from vouch.crypto import data_integrity
@@ -1091,7 +1094,9 @@ def older_name(cred: Dict[str, Any], party: Any) -> Dict[str, Any]:
     signing_input = (
         hashlib.sha256(canonicalize(config)).digest() + hashlib.sha256(canonicalize(base)).digest()
     )
-    signature = hybrid._import_pqcrypto().sign(party.ml[1], signing_input)
+    from vouch import _core
+
+    signature = bytes(_core.mldsa_sign_proof(bytes(party.ml[1]), signing_input))
     made = dict(unsigned, proofValue="u" + hybrid._b64u_encode(signature))
     return dict(base, proof=[ed_proof, made])
 

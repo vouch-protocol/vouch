@@ -1,4 +1,4 @@
-// Tests that a robot credential signed with SignPq verifies through the normal
+// Tests that a robot credential signed with SignRobotPostQuantum verifies through the normal
 // robot-identity path as well as through the post-quantum-specific verifier.
 
 package robotics
@@ -28,28 +28,28 @@ func mintedRobotIdentity(t *testing.T) (map[string]any, *SoftwareRootOfTrust, *s
 func TestSignPqThenVerifyRobotIdentity(t *testing.T) {
 	cred, _, s := mintedRobotIdentity(t)
 
-	signed, err := SignPq(cred, s)
+	signed, err := SignRobotPostQuantum(cred, s)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !IsPq(signed) {
+	if !IsPostQuantum(signed) {
 		t.Fatal("expected a post-quantum credential")
 	}
 
-	ok, subject := VerifyRobotIdentity(signed, kd(signed, s.PublicKeyEd25519()), VerifyRobotIdentityOptions{Mldsa44PublicKey: s.PublicKeyMLDSA44()})
+	ok, subject := VerifyRobotIdentity(signed, kd(signed, s.PublicKeyEd25519()), VerifyRobotIdentityOptions{MldsaPublicKey: s.PublicKeyMLDSA()})
 	if !ok {
-		t.Fatal("a SignPq robot credential must verify through VerifyRobotIdentity")
+		t.Fatal("a SignRobotPostQuantum robot credential must verify through VerifyRobotIdentity")
 	}
 	if subject["make"] != "Acme" {
 		t.Fatalf("unexpected subject: %v", subject)
 	}
 
 	// A Multikey string resolves the same way the raw key does.
-	mlMultikey, err := s.PublicKeyMLDSA44Multikey()
+	mlMultikey, err := s.PublicKeyMLDSAMultikey()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if ok, _ := VerifyRobotIdentity(signed, kd(signed, s.PublicKeyEd25519()), VerifyRobotIdentityOptions{Mldsa44PublicKey: mlMultikey}); !ok {
+	if ok, _ := VerifyRobotIdentity(signed, kd(signed, s.PublicKeyEd25519()), VerifyRobotIdentityOptions{MldsaPublicKey: mlMultikey}); !ok {
 		t.Fatal("expected a Multikey ML-DSA-44 argument to verify")
 	}
 }
@@ -59,7 +59,7 @@ func TestSignPqThenVerifyRobotIdentity(t *testing.T) {
 // post-quantum) must reject it, not accept it as a classical credential.
 func TestVerifyRobotIdentityRejectsStrippedProofSet(t *testing.T) {
 	cred, _, s := mintedRobotIdentity(t)
-	signed, err := SignPq(cred, s)
+	signed, err := SignRobotPostQuantum(cred, s)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -82,10 +82,10 @@ func TestVerifyRobotIdentityRejectsStrippedProofSet(t *testing.T) {
 	}
 	stripped["proof"] = classical
 
-	if IsPq(stripped) {
+	if IsPostQuantum(stripped) {
 		t.Fatal("stripped credential should not report as post-quantum")
 	}
-	if ok, _ := VerifyRobotIdentity(stripped, kd(stripped, s.PublicKeyEd25519()), VerifyRobotIdentityOptions{Mldsa44PublicKey: s.PublicKeyMLDSA44()}); ok {
+	if ok, _ := VerifyRobotIdentity(stripped, kd(stripped, s.PublicKeyEd25519()), VerifyRobotIdentityOptions{MldsaPublicKey: s.PublicKeyMLDSA()}); ok {
 		t.Fatal("a stripped proof set must not verify when the caller requires post-quantum")
 	}
 	// The extracted classical proof is genuine, so a caller with no ML-DSA key
@@ -98,13 +98,13 @@ func TestVerifyRobotIdentityRejectsStrippedProofSet(t *testing.T) {
 func TestVerifyRobotIdentityRejectsTamperedProofSet(t *testing.T) {
 	cred, _, s := mintedRobotIdentity(t)
 
-	signed, err := SignPq(cred, s)
+	signed, err := SignRobotPostQuantum(cred, s)
 	if err != nil {
 		t.Fatal(err)
 	}
 	signed["credentialSubject"].(map[string]any)["make"] = "Evil Corp"
 
-	if ok, _ := VerifyRobotIdentity(signed, kd(signed, s.PublicKeyEd25519()), VerifyRobotIdentityOptions{Mldsa44PublicKey: s.PublicKeyMLDSA44()}); ok {
+	if ok, _ := VerifyRobotIdentity(signed, kd(signed, s.PublicKeyEd25519()), VerifyRobotIdentityOptions{MldsaPublicKey: s.PublicKeyMLDSA()}); ok {
 		t.Fatal("expected a tampered proof set to fail through VerifyRobotIdentity")
 	}
 }
@@ -112,9 +112,10 @@ func TestVerifyRobotIdentityRejectsTamperedProofSet(t *testing.T) {
 // Without an ML-DSA-44 key a post-quantum robot credential must be reported
 // invalid, never accepted on the strength of its Ed25519 proof alone.
 func TestVerifyRobotIdentityNeedsMLDSAKeyForProofSet(t *testing.T) {
+	realDefaults(t)
 	cred, _, s := mintedRobotIdentity(t)
 
-	signed, err := SignPq(cred, s)
+	signed, err := SignRobotPostQuantum(cred, s)
 	if err != nil {
 		t.Fatal(err)
 	}

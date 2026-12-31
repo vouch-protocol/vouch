@@ -5,7 +5,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Says the level of every part of a request (new in the next release): the
+ * Says the level of every part of a request (new in 5.0.0): the
  * owner's word, vouched data, or anything else. The guard is built from
  * {@link Governor#inputPolicy}.
  */

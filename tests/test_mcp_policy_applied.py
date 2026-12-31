@@ -32,7 +32,13 @@ def _identity():
 
 @pytest.fixture
 def own(monkeypatch):
-    ident, signer = _identity()
+    from vouch.keys import KeyManager
+
+    # The identity is saved with its ML-DSA key, so a signer made from
+    # VOUCH_KEY finds that key when it is asked to sign post-quantum.
+    ident = generate_identity(post_quantum=True)
+    KeyManager().save_identity(ident)
+    signer = Signer.from_keypair(ident)
     monkeypatch.setenv("VOUCH_KEY", ident.private_key_jwk)
     monkeypatch.setenv("VOUCH_DID", ident.did)
     monkeypatch.setattr(notary, "_AAT_CHAIN", None)
@@ -213,7 +219,7 @@ def test_a_server_policy_does_not_let_this_server_sign_anything(own):
     # it, and the credential works where the root is trusted.
     grant = json.dumps(delegate(**wire, to=did, signer=root, valid_seconds=600))
     signed = json.loads(notary.sign(**wire, parent=grant))
-    assert vouch.verify(signed, trusted_roots=[root.get_did()]).valid
+    assert vouch.verify(signed, trusted_root=[root.get_did()]).valid
     signed = json.loads(notary.sign(**wire, parent=grant, post_quantum=True))
     assert [p["cryptosuite"] for p in signed["proof"]] == ["eddsa-jcs-2022", "mldsa44-jcs-2024"]
     assert signed["credentialSubject"]["delegationChain"][0]["issuer"] == root.get_did()
@@ -354,7 +360,7 @@ def test_intent_freshness_applies_the_policys_post_quantum_rules(own):
     _, escrow = _identity()
     pin = {
         "ed25519": agent.get_public_key_multikey(),
-        "mldsa44": agent.public_key_mldsa44_multikey(),
+        "mldsa": agent.public_key_mldsa_multikey(),
     }
     notary._use_policy(
         {
@@ -416,12 +422,15 @@ def test_arguments_that_hold_json_work_over_a_connection(own, as_text):
     are the same either way."""
     from test_guard_mcp_credential_forms import over_mcp
 
-    did, _ = own
+    did, me = own
     _, root = _identity()
     worker, _ = _identity()
     allow = [{"action": "read", "target": "files", "resource": "reports/**"}]
     rules = [{"did": did, "allow": allow}, {"did": worker.did, "allow": allow}]
-    trust = {"roots": [root.did], "issuers": [did]}
+    # Over a connection this server signs with both proofs, its default. A
+    # did:key names its Ed25519 key alone, so the policy pins its ML-DSA key.
+    pin = {"ed25519": me.get_public_key_multikey(), "mldsa": me.public_key_mldsa_multikey()}
+    trust = {"roots": [root.did], "issuers": [did], "keys": {did: pin}}
     notary._use_policy(
         {"version": 1, "trust": trust, "signing": {"allowGrants": True}, "rules": rules}
     )
@@ -475,3 +484,22 @@ def test_a_capped_grant_needs_an_amount_and_says_so(own):
     assert "proof" in json.loads(notary.sign(**INTENT, parent=json.dumps(grant), amount=0))
     said = notary.sign(**INTENT, parent=json.dumps(grant), amount=11)
     assert "this spends 11" in said and "allows at most 10 (maxSpend)" in said
+
+
+def test_an_amount_under_a_grant_in_one_currency_is_signed_in_it(own):
+    did, _ = own
+    _, root = _identity()
+    tree = {**INTENT, "resource": INTENT["resource"] + "/**"}  # what a grant covers
+    helper = _identity()[1].did
+    rules = [{"did": d, "allow": [INTENT, tree]} for d in (did, helper)]
+    notary._use_policy({"version": 1, "signing": {"allowGrants": True}, "rules": rules})
+    inr = {"maxSpend": 10, "currency": "INR"}
+    grant = root.sign({**INTENT, "delegatee": did, "policy": inr}, valid_seconds=900)
+    one = {**INTENT, "resource": INTENT["resource"] + "/a"}
+    said = notary.sign(**one, parent=json.dumps(grant), amount=5)
+    assert said.startswith("{") and "proof" in said, said
+    assert json.loads(said)["credentialSubject"]["intent"]["currency"] == "INR"
+    said = notary.delegate(**INTENT, to=helper, parent=json.dumps(grant), max_spend=5)
+    assert said.startswith("["), said
+    sub = json.loads(said)[-1]  # under a grant, the whole chain
+    assert sub["credentialSubject"]["intent"]["policy"] == {"maxSpend": 5, "currency": "INR"}

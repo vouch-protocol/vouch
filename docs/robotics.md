@@ -21,6 +21,19 @@ A robotics verifier needs to know whose signature it is willing to accept. Three
 - A handshake trust policy that names a domain trusts that domain only. `did:web:partner.example.com:evil` is a different peer from `did:web:partner.example.com`, so name the path (`"partner.example.com:evil"`) to trust it.
 - A lifetime of zero or less is refused when signing, and so is one that is not a whole number of seconds. Verifiers also refuse a window they cannot read, a record dated outside the 2^53 whole-number range, and an input larger than 1 MiB.
 
+Every robot credential is signed with two proofs by default: an `eddsa-jcs-2022` proof and an `mldsa44-jcs-2024` proof beside it, over the same document (a proof set). The signer gives its ML-DSA key pair; `post_quantum=False` (TypeScript `postQuantum: false`) signs with the Ed25519 key alone. Every check asks for both by default:
+
+- It needs the issuer's ML-DSA key (`mldsa_keys={did: key}`, TypeScript `mldsaKeys`). A proof set is refused without it, unless the check says `require_post_quantum=False`.
+- A credential with the Ed25519 proof alone is refused, unless the check says `require_post_quantum=False`. It is refused even then when the issuer's ML-DSA key is known, because the ML-DSA proof was dropped.
+- With the key, both proofs must hold.
+
+**Referring to a signed record.** Some records name another signed record: a wear attestation's `prevProof` names the previous attestation, a consent evidence's `consentTokenRefs` name the consent tokens, and a handover acknowledgement's `handoverRef` names the handover. The reference is:
+
+- for a record with one proof, its `proofValue`, as before;
+- for a record with the Ed25519 and ML-DSA proof set, `u` followed by the base64url (no padding) SHA-256 of the JCS form of `{<cryptosuite>: <proofValue>}` over both proofs.
+
+So changing or removing either proof of a set changes its reference. A set stripped to its Ed25519 proof gets that proof's value, which never matches the set's reference. Any other proof (none, an empty value, a list that is not that set) has no reference. Every SDK computes it with the robotics call `proof_reference` (`{"params": {"record": ...}}`), and `test-vectors/robotics/proof_reference_vector.json` holds the cases.
+
 Chains (ownership, custody handoff, control) need their origin (`origin_owner`, `origin_actor`, `origin_controller`). Verifiers take the moment to check at (`now`), and default to the host clock.
 
 ## 5.1 Hardware-rooted robot identity (`vouch.profiles.robotics.identity`)
@@ -263,7 +276,7 @@ from vouch.profiles.robotics import (
 )
 
 authority = generate_identity(domain="plant-ops.example.com")
-authority_signer = Signer(private_key=authority.private_key_jwk, did=authority.did)
+authority_signer = Signer.from_keypair(authority)
 authority_keys = {authority.did: authority.public_key_jwk}   # pre-distributed to the robot
 robot = "did:web:robot-7.example.com"
 
@@ -295,7 +308,7 @@ authorized, who = verify_action_authorization(approvals, action_id="weld-7", rob
 
 A robot outlives its first owner, so its transitions are made cryptographically
 accountable. The current owner signs an ownership transfer to a new owner, and
-linking each transfer forms a chain of custody (`verify_custody_chain`). The
+linking each transfer forms a chain of custody (`verify_ownership_chain`). The
 robot's current key authorizes a successor, forming a key history
 (`verify_key_history`), for a routine rotation or after a compromise. An owner or
 authority signs a decommission credential retiring the robot, after which a
@@ -322,7 +335,9 @@ clause. An assessing party signs a point-in-time attestation over that report.
 ```python
 from vouch.profiles.robotics import check_conformance, build_conformance_attestation
 
-report = check_conformance([identity, provenance, scope, safety_record], "eu-ai-act-high-risk")
+report = check_conformance(
+    [identity, provenance, scope, safety_record, killswitch], "eu-ai-act-high-risk"
+)
 attestation = build_conformance_attestation(assessor, robot_did=robot, report=report)
 ```
 
@@ -339,15 +354,15 @@ an `eddsa-jcs-2022` proof and an `mldsa44-jcs-2024` proof over the same document
 Each proof verifies on its own and both must verify for the credential to be
 accepted. `verify_robot_credential` verifies a credential whether it carries a
 classical proof or the proof set, detected from the credential, so a fleet moves
-to post-quantum without breaking the credentials already in the field. `migrate_to_pq` re-signs a fielded robot's classical credential under a
+to post-quantum without breaking the credentials already in the field. `migrate_to_post_quantum` re-signs a fielded robot's classical credential under a
 post-quantum key.
 
 ```python
-from vouch.profiles.robotics import sign_pq, verify_robot_credential, mint_robot_identity
+from vouch.profiles.robotics import sign_robot_post_quantum, verify_robot_credential, mint_robot_identity
 
-identity = sign_pq(mint_robot_identity(robot, root, make="Acme", model="AR-7", serial="SN-1"), robot)
+identity = sign_robot_post_quantum(mint_robot_identity(robot, root, make="Acme", model="AR-7", serial="SN-1"), robot)
 ok = verify_robot_credential(identity, robot_ed25519_public_key,
-                             mldsa44_public_key=robot.public_key_mldsa44_multikey())
+                             mldsa_public_key=robot.public_key_mldsa_multikey())
 ```
 
 A hybrid credential passes only when both signatures validate, so it is at least as
@@ -467,16 +482,16 @@ A robot does not stay as capable as it left the factory: actuators wear, sensors
 drift, and error rates creep up. `build_wear_attestation` signs a
 `RobotWearAttestation` carrying a normalized wear level (0 for as-new, 1 for fully
 worn) and optional metrics, bound to the robot's identity. Each attestation links to
-the previous one by its proof, so `verify_wear_chain` walks a tamper-evident wear
+the previous one by its proof reference (see "Who a verifier trusts"), so `verify_wear_chain` walks a tamper-evident wear
 history. `attenuate_for_wear` derives a physical scope whose numeric caps are scaled
 by (1 - wear level), and the result is a valid attenuation of the original scope, so
 the same attenuation check the rest of Vouch uses carries the derating.
 
 ```python
-from vouch.profiles.robotics import build_wear_attestation, verify_wear_chain, attenuate_for_wear
+from vouch.profiles.robotics import build_wear_attestation, verify_wear_chain, attenuate_for_wear, proof_reference
 
 w1 = build_wear_attestation(robot, robot_did=robot_did, wear_level=0.1)
-w2 = build_wear_attestation(robot, robot_did=robot_did, wear_level=0.3, prev_proof=w1["proof"]["proofValue"])
+w2 = build_wear_attestation(robot, robot_did=robot_did, wear_level=0.3, prev_proof=proof_reference(w1))
 ok, latest = verify_wear_chain([w1, w2], robot_key)
 narrowed = attenuate_for_wear(full_scope, latest["wearLevel"])
 ```
@@ -493,7 +508,7 @@ has a bystander sign over the hash of one capture and the robot's DID, so
 replayed to another recording. `build_consent_evidence` has the robot bind the capture
 hash to a consent basis, one of `CONSENT_BASES` (explicit-consent, posted-notice,
 legitimate-interest, or redacted), and for explicit consent it commits to the covering
-tokens by their proof value. `verify_consent_evidence` checks the robot's proof, that the
+tokens by their proof reference. `verify_consent_evidence` checks the robot's proof, that the
 basis is accepted, and, when given the raw capture, that its hash matches. Only hashes
 and the basis are stored, never an image or a bystander's identifying data.
 

@@ -370,7 +370,7 @@ public enum VouchFetch {
             if let why = allowed["refusal"]?.string { throw SafeFetchError(why) }
             return try network.exchange(found, portNumber, host, secure: true, request: bytes, kind: kind,
                                         deadline: deadline)
-        } catch CoreError.Core(let message) {
+        } catch VouchError.Core(let message) {
             throw SafeFetchError(message)
         }
     }

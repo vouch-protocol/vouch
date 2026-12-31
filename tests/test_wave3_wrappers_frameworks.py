@@ -168,7 +168,9 @@ class TestLangChain:
             """Pay."""
             return "paid"
 
-        [p] = sign_tools([pay], signer=agent, parent=grant, resource="invoices/{invoice}")
+        [p] = sign_tools(
+            [pay], signer=agent, parent_credential=grant, resource="invoices/{invoice}"
+        )
         p.invoke({"invoice": "42"})
         assert _intent(current_credential())["resource"] == "invoices/42"
         with pytest.raises(SigningRefusedError):
@@ -209,7 +211,9 @@ class TestLangChain:
             ran.append(invoice)
             return "paid"
 
-        [p] = sign_tools([pay], signer=agent, parent=grant, resource="invoices/{invoice}")
+        [p] = sign_tools(
+            [pay], signer=agent, parent_credential=grant, resource="invoices/{invoice}"
+        )
         with pytest.raises(SigningRefusedError):
             p.invoke({"invoice": "999", "amount": 10**6})
         assert ran == []
@@ -237,7 +241,7 @@ class TestLangChain:
 
         [refund] = sign_tools([refund], signer=agent)  # as autosign() would leave it
         [refund] = sign_tools(
-            [refund], signer=agent, parent=grant, resource="invoices/{invoice_id}"
+            [refund], signer=agent, parent_credential=grant, resource="invoices/{invoice_id}"
         )
         with pytest.raises(SigningRefusedError):
             refund.invoke({"invoice_id": "42"})
@@ -716,10 +720,10 @@ class TestMcpMeta:
     def test_one_new_setting_keeps_the_grant(self, loaded_signed):
         from langchain_mcp_adapters.tools import load_mcp_tools
 
-        from vouch import Agent
+        from vouch import AgentIdentity
         from vouch.integrations.langchain import CREDENTIAL_META_KEY, SignEachCall, sign_tools
 
-        owner, helper, seen = Agent(persist=False), Agent(persist=False), []
+        owner, helper, seen = AgentIdentity(persist=False), AgentIdentity(persist=False), []
         grant = owner.delegate(
             to=helper.did, action="read_events", target="my-calendar", resource="calendar/work"
         )
@@ -826,7 +830,7 @@ class TestMcpMeta:
             signing = SignEachCall(
                 session,
                 signer=agent,
-                parent=grant,
+                parent_credential=grant,
                 target="cal-target",
                 use_published_resource=True,
             )
@@ -1117,7 +1121,7 @@ class TestMcpServerChoices:
         from vouch.guard import Guard
         from vouch.guard.mcp import FastMCP as GuardedFastMCP
         from vouch.integrations.langchain import CREDENTIAL_META_KEY, SignEachCall
-        from vouch.replay import MemoryNonceTracker
+        from vouch.replay import MemoryReplayStore
         from vouch.policy import Policy
 
         signer = _signer()
@@ -1135,7 +1139,7 @@ class TestMcpServerChoices:
             },
             env={},
         )
-        real = GuardedFastMCP("calendar", guard=Guard(policy, replay_store=MemoryNonceTracker()))
+        real = GuardedFastMCP("calendar", guard=Guard(policy, replay_store=MemoryReplayStore()))
         deleted = []
 
         @real.tool(resource=lambda a: f"calendar/{a['owner']}/{a['day']}")
@@ -1432,7 +1436,7 @@ class TestOpenAIAgents:
         from vouch.guard import Guard, call_resource
         from vouch.guard.openai import check_tool_call
         from vouch.integrations.openai import sign_tool_call
-        from vouch.replay import MemoryNonceTracker
+        from vouch.replay import MemoryReplayStore
         from vouch.policy import Policy
 
         agent, mallory = _signer(), _signer()
@@ -1447,7 +1451,7 @@ class TestOpenAIAgents:
                 },
                 env={},
             ),
-            replay_store=MemoryNonceTracker(),
+            replay_store=MemoryReplayStore(),
         )
         call = {"function": {"name": "transfer", "arguments": json.dumps({"amount": 5})}}
         forged = sign_tool_call(call, signer=mallory, publish=False)

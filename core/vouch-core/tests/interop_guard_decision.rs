@@ -399,7 +399,8 @@ fn guards_with_other_clock_skews_give_the_store_one_answer() {
     let good = case(&vector("vector.json"), "a good credential");
     let mark = |skew: u64| {
         let mut policy: Value = serde_json::from_str(good["policy"].as_str().unwrap()).unwrap();
-        policy["credential"] = json!({ "clockSkew": format!("{skew}s") });
+        // Only the skew changes: the vector's other credential settings stay.
+        policy["credential"]["clockSkew"] = json!(format!("{skew}s"));
         let mut case = good.clone();
         case["policy"] = json!(policy.to_string());
         let accepts = |now: &str| {
@@ -1363,9 +1364,12 @@ fn long_chain(count: usize, forged: Option<usize>) -> Value {
             (did(i), document)
         })
         .collect();
+    // Every signer is Ed25519 only, so the policy opts out of the
+    // post-quantum default.
     let policy = json!({
         "version": 1, "target": "files", "trust": { "roots": [did(0)] },
         "rules": [{ "did": "*", "allow": [{ "action": "read", "resource": "reports/**" }] }],
+        "credential": { "requirePostQuantum": false },
     });
     json!({
         "name": "a long chain", "store": "first", "now": now, "revokedList": null,
@@ -1384,6 +1388,12 @@ fn a_long_chain_is_followed_one_grant_at_a_time() {
     let all: Vec<String> = names(count).collect();
     assert_eq!(end.asked, json!({ "documents": all }));
     assert_eq!(end.rounds, count + 1);
+    // Under the default policy the same Ed25519-only chain is refused.
+    let mut strict = long_chain(count, None);
+    let mut policy: Value = serde_json::from_str(strict["policy"].as_str().unwrap()).unwrap();
+    policy.as_object_mut().unwrap().remove("credential");
+    strict["policy"] = json!(policy.to_string());
+    assert_eq!(run(&strict).decision["allowed"], false);
 }
 
 #[test]

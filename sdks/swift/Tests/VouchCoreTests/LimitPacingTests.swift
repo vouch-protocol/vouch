@@ -5,7 +5,7 @@ import XCTest
 
 final class LimitPacingTests: XCTestCase {
     private struct Quorum {
-        let holders: [VouchAgent]
+        let holders: [AgentIdentity]
         let policy: QuorumPolicy
         let keys: [String: String]
 
@@ -17,7 +17,7 @@ final class LimitPacingTests: XCTestCase {
     }
 
     private func quorum() throws -> Quorum {
-        let holders = try (0..<3).map { _ in try VouchAgent.create() }
+        let holders = try (0..<3).map { _ in try AgentIdentity.create() }
         var keys: [String: String] = [:]
         for holder in holders { keys[holder.did] = try Multikey.encodeEd25519Public(holder.publicKey) }
         return Quorum(holders: holders, policy: try QuorumPolicy(holders: holders.map(\.did), minimum: 2), keys: keys)

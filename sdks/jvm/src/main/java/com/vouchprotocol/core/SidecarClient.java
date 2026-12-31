@@ -46,7 +46,7 @@ public final class SidecarClient {
         private String parentCredential;
         private Integer reputationScore;
         private String credentialStatus;
-        private boolean postQuantum;
+        private boolean postQuantum = true;
 
         public SignOptions validSeconds(int value) {
             validSeconds = value;
@@ -69,7 +69,7 @@ public final class SidecarClient {
             return this;
         }
 
-        /** Ask for post-quantum signatures too. */
+        /** Ask for post-quantum signatures too. Default: true. False asks for the Ed25519 signature alone. */
         public SignOptions postQuantum(boolean value) {
             postQuantum = value;
             return this;
@@ -110,9 +110,9 @@ public final class SidecarClient {
         if (found != null) found = found.trim();
         if (token == null && (found == null || found.isEmpty())) {
             try {
-                found = (String) VouchAgent.coreStore(VouchCalls.request("fn", "sidecarToken")).get("token");
+                found = (String) AgentIdentity.coreStore(VouchCalls.request("fn", "sidecarToken")).get("token");
                 saved = found != null;
-            } catch (VouchAgent.VouchAgentException e) {
+            } catch (AgentIdentity.AgentIdentityException e) {
                 why = e.getMessage();
             }
         }
@@ -171,10 +171,10 @@ public final class SidecarClient {
         String unreachable = "cannot reach the sidecar at " + url + ": ";
         Map<String, Object> at;
         try {
-            at = VouchAgent.coreRule(GuardNative.write(VouchCalls.request("fn", "sidecarRequest", "url", url,
+            at = AgentIdentity.coreRule(GuardNative.write(VouchCalls.request("fn", "sidecarRequest", "url", url,
                     "method", method, "path", path, "body", body, "token",
                     token == null || token.isEmpty() ? null : token, "savedToken", fromFile)));
-        } catch (VouchAgent.VouchAgentException | IllegalArgumentException e) {
+        } catch (AgentIdentity.AgentIdentityException | IllegalArgumentException e) {
             throw new SidecarException(0, e.getMessage());
         }
         if (at.get("refusal") != null) throw new SidecarException(0, (String) at.get("refusal"));
@@ -192,7 +192,7 @@ public final class SidecarClient {
             if (at.get("privateOnly") != null) {
                 List<String> ips = new ArrayList<>();
                 Arrays.stream(found).forEach(ip -> ips.add(ip.getHostAddress()));
-                Map<String, Object> kept = VouchAgent.coreRule(
+                Map<String, Object> kept = AgentIdentity.coreRule(
                         GuardNative.write(VouchCalls.request("fn", "nearbyAddresses", "ips", ips, "host", host)));
                 if (kept.get("refusal") != null) throw new SidecarException(0, (String) kept.get("refusal"));
                 found = parse((List<?>) kept.get("ips"));
@@ -218,7 +218,7 @@ public final class SidecarClient {
                         + "pass the token as token or VOUCH_SIDECAR_TOKEN)";
             }
             throw new SidecarException(e.status, why);
-        } catch (IOException | VouchAgent.VouchAgentException e) {
+        } catch (IOException | AgentIdentity.AgentIdentityException e) {
             throw new SidecarException(0, unreachable + e.getMessage());
         }
     }

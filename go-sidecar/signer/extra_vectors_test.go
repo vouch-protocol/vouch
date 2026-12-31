@@ -192,7 +192,7 @@ type spanDecision struct {
 	Issuer   string
 	RuleID   string `json:"ruleId"`
 	Passport *struct {
-		Iss          string `json:"iss"`
+		Issuer       string `json:"issuer"`
 		CredentialID string `json:"credentialId"`
 	}
 }
@@ -200,7 +200,7 @@ type spanDecision struct {
 func (d spanDecision) guard() GuardDecision {
 	out := GuardDecision{Allowed: d.Allowed, Reason: d.Reason, Detail: d.Detail, Issuer: d.Issuer, RuleID: d.RuleID}
 	if d.Passport != nil {
-		out.Passport = &CredentialPassport{Issuer: d.Passport.Iss, CredentialID: d.Passport.CredentialID}
+		out.Passport = &CredentialPassport{Issuer: d.Passport.Issuer, CredentialID: d.Passport.CredentialID}
 	}
 	return out
 }
@@ -236,7 +236,7 @@ func TestTelemetrySpanVector(t *testing.T) {
 			DID                   string `json:"did"`
 			Intent                map[string]any
 			Credential            json.RawMessage
-			TrustedRoots          []string `json:"trustedRoots"`
+			TrustedRoots          []string `json:"trustedRoot"`
 			LivePass              map[string]any
 			VitalsKey             string `json:"vitalsKey"`
 			Now                   string
@@ -329,7 +329,7 @@ func TestTelemetrySpanVector(t *testing.T) {
 				}
 				options := []VerifyOption{WithNow(given.Now), WithoutReplayStore()}
 				if len(given.TrustedRoots) > 0 {
-					options = append(options, WithTrustedRoots(given.TrustedRoots...))
+					options = append(options, WithTrustedRoot(given.TrustedRoots...))
 				}
 				_, _, _, _ = VerifyWithReason(credential, options...)
 			case "live_pass.verify":

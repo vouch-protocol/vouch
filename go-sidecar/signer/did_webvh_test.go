@@ -621,12 +621,12 @@ func newWebvhIssuerWith(t *testing.T, params map[string]any, withML bool, assert
 	mlMK := ""
 	if withML {
 		raw, _ := mlPub.MarshalBinary()
-		mlMK, _ = EncodeMLDSA44Public(raw)
+		mlMK, _ = EncodeMLDSAPublic(raw)
 	}
 	params["updateKeys"] = []any{update.mk}
 	l := newWebvhLog(t, params,
 		webvhDocument(webvhTestDIDTemplate, edMK, mlMK, assertion...), "2025-01-01T00:00:00Z", update)
-	s, err := New(Config{DID: l.did, Ed25519Seed: seed, MLDSA44PrivateKey: mlPriv, DefaultExpirySeconds: 300})
+	s, err := New(Config{DID: l.did, Ed25519Seed: seed, MLDSAPrivateKey: mlPriv, DefaultExpirySeconds: 300})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -725,7 +725,7 @@ func TestVerifyWithDIDWebVHAssertionMethodOnly(t *testing.T) {
 
 	// The update key signs the log, never a credential, unless listed.
 	update := newWebvhTestKey(t, 1)
-	s, err := New(Config{DID: w.log.did, Ed25519Seed: update.priv.Seed()})
+	s, err := New(Config{DID: w.log.did, Ed25519Seed: update.priv.Seed(), MLDSAPrivateKey: testMLDSAKey(t)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -743,7 +743,7 @@ func TestVerifyWithDIDWebVHPostQuantumDowngrade(t *testing.T) {
 	if ok, _, err := VerifyWith(classical, WithDIDLogFetcher(w.fetch), WithoutReplayStore()); ok || err != nil {
 		t.Fatalf("classical proof from a post-quantum issuer: ok=%v err=%v", ok, err)
 	}
-	hybrid, err := w.signer.SignHybrid(SignOptions{Intent: webvhIntent()})
+	hybrid, err := w.signer.SignPostQuantum(SignOptions{Intent: webvhIntent()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -754,7 +754,7 @@ func TestVerifyWithDIDWebVHPostQuantumDowngrade(t *testing.T) {
 	// An ML-DSA-44 key the document does not list for assertions is not used,
 	// and the proof set then has no key: invalid, not a caller error.
 	plain := newWebvhIssuer(t, true, "#key-1")
-	hybridPlain, _ := plain.signer.SignHybrid(SignOptions{Intent: webvhIntent()})
+	hybridPlain, _ := plain.signer.SignPostQuantum(SignOptions{Intent: webvhIntent()})
 	if ok, _, err := VerifyWith(hybridPlain, WithDIDLogFetcher(plain.fetch), WithoutReplayStore()); ok || err != nil {
 		t.Fatalf("unlisted ML-DSA-44 key: ok=%v err=%v", ok, err)
 	}
@@ -839,14 +839,14 @@ func TestVerifyWithDIDWebVHChainRoot(t *testing.T) {
 	intent["delegatee"] = agent.DID()
 	pqGrant, _ := pqRoot.signer.Sign(SignOptions{Intent: intent})
 	pqCred, _ := agent.Sign(SignOptions{Intent: webvhIntent(), ParentCredential: pqGrant})
-	ok, _, err := VerifyWith(pqCred, WithPublicKey(agent.PublicKeyEd25519()), WithTrustedRoots(pqRoot.log.did),
+	ok, _, err := VerifyWith(pqCred, WithPublicKey(agent.PublicKeyEd25519()), WithTrustedRoot(pqRoot.log.did),
 		WithDIDLogFetcher(pqRoot.fetch), WithoutReplayStore())
 	if ok || err != nil {
 		t.Fatalf("classical grant from a post-quantum root: ok=%v err=%v", ok, err)
 	}
-	hybridGrant, _ := pqRoot.signer.SignHybrid(SignOptions{Intent: intent})
+	hybridGrant, _ := pqRoot.signer.SignPostQuantum(SignOptions{Intent: intent})
 	hybridCred, _ := agent.Sign(SignOptions{Intent: webvhIntent(), ParentCredential: hybridGrant})
-	ok, _, err = VerifyWith(hybridCred, WithPublicKey(agent.PublicKeyEd25519()), WithTrustedRoots(pqRoot.log.did),
+	ok, _, err = VerifyWith(hybridCred, WithPublicKey(agent.PublicKeyEd25519()), WithTrustedRoot(pqRoot.log.did),
 		WithDIDLogFetcher(pqRoot.fetch), WithoutReplayStore())
 	if !ok || err != nil {
 		t.Fatalf("post-quantum grant: ok=%v err=%v", ok, err)

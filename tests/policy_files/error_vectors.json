@@ -286,7 +286,7 @@
      "keys": {
       "did:web:agents.acme.com:nightly": {
        "ed25519": "z6MkfNgp2mX1VXAdG8p2bfSamJrFyBFb4CTxzp2bHEdpctXz",
-       "mldsa44": "z6MkfNgp2mX1VXAdG8p2bfSamJrFyBFb4CTxzp2bHEdpctXz"
+       "mldsa": "u7QENr8k_OiWSESSHwuO6zeVEkjiT17-0mubEVqnUpNKSWQ"
       }
      }
     },
@@ -303,7 +303,36 @@
     ]
    },
    "errors": [
-    "vouch-policy.json: /trust/keys/did:web:agents.acme.com:nightly/mldsa44: is not an ML-DSA-44 Multikey"
+    "vouch-policy.json: /trust/keys/did:web:agents.acme.com:nightly/mldsa: is not an ML-DSA Multikey"
+   ]
+  },
+  {
+   "name": "mldsa in base58btc",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "keys": {
+      "did:web:agents.acme.com:nightly": {
+       "ed25519": "z6MkfNgp2mX1VXAdG8p2bfSamJrFyBFb4CTxzp2bHEdpctXz",
+       "mldsa": "z6MkfNgp2mX1VXAdG8p2bfSamJrFyBFb4CTxzp2bHEdpctXz"
+      }
+     }
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "*",
+        "resource": "**"
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /trust/keys/did:web:agents.acme.com:nightly/mldsa: ML-DSA and SLH-DSA keys are now written in base64url (u), as in the W3C draft"
    ]
   },
   {
@@ -3816,7 +3845,7 @@
     }
    },
    "errors": [
-    "vouch-policy.json: /credential/requireSuites/1: must be \"eddsa-jcs-2022\", \"mldsa44-jcs-2024\" or \"slhdsa128-jcs-2024\""
+    "vouch-policy.json: /credential/requireSuites/1: must be \"eddsa-jcs-2022\", \"mldsa44-jcs-2024\", \"mldsa65-jcs-2024\" or \"slhdsa128-jcs-2024\""
    ]
   },
   {
@@ -3830,7 +3859,7 @@
     }
    },
    "errors": [
-    "vouch-policy.json: /credential/requireSuites/0: must be \"eddsa-jcs-2022\", \"mldsa44-jcs-2024\" or \"slhdsa128-jcs-2024\""
+    "vouch-policy.json: /credential/requireSuites/0: must be \"eddsa-jcs-2022\", \"mldsa44-jcs-2024\", \"mldsa65-jcs-2024\" or \"slhdsa128-jcs-2024\""
    ]
   },
   {
@@ -3844,7 +3873,7 @@
     }
    },
    "errors": [
-    "vouch-policy.json: /credential/requireSuites/0: must be \"eddsa-jcs-2022\", \"mldsa44-jcs-2024\" or \"slhdsa128-jcs-2024\""
+    "vouch-policy.json: /credential/requireSuites/0: must be \"eddsa-jcs-2022\", \"mldsa44-jcs-2024\", \"mldsa65-jcs-2024\" or \"slhdsa128-jcs-2024\""
    ]
   },
   {
@@ -3874,24 +3903,25 @@
     }
    },
    "errors": [
-    "vouch-policy.json: /credential/requireSuites/1: must be \"eddsa-jcs-2022\", \"mldsa44-jcs-2024\" or \"slhdsa128-jcs-2024\""
+    "vouch-policy.json: /credential/requireSuites/1: must be \"eddsa-jcs-2022\", \"mldsa44-jcs-2024\", \"mldsa65-jcs-2024\" or \"slhdsa128-jcs-2024\""
    ]
   },
   {
-   "name": "requireSuites: more than three items",
+   "name": "requireSuites: more than four items",
    "document": {
     "version": 1,
     "credential": {
      "requireSuites": [
       "eddsa-jcs-2022",
       "mldsa44-jcs-2024",
+      "mldsa65-jcs-2024",
       "slhdsa128-jcs-2024",
       "eddsa-jcs-2022"
      ]
     }
    },
    "errors": [
-    "vouch-policy.json: /credential/requireSuites: must have at most 3 items"
+    "vouch-policy.json: /credential/requireSuites: must have at most 4 items"
    ]
   },
   {
@@ -3942,7 +3972,7 @@
      "keys": {
       "did:web:agents.acme.com:nightly": {
        "ed25519": "z6MkfNgp2mX1VXAdG8p2bfSamJrFyBFb4CTxzp2bHEdpctXz",
-       "slhdsa128": "z6MkfNgp2mX1VXAdG8p2bfSamJrFyBFb4CTxzp2bHEdpctXz"
+       "slhdsa128": "u7QENr8k_OiWSESSHwuO6zeVEkjiT17-0mubEVqnUpNKSWQ"
       }
      }
     },
@@ -4075,7 +4105,7 @@
     ]
    },
    "errors": [
-    "vouch-policy.json: /trust/keys/did:web:agents.acme.com:nightly/slhdsa128: is not an SLH-DSA-SHA2-128s Multikey"
+    "vouch-policy.json: /trust/keys/did:web:agents.acme.com:nightly/slhdsa128: ML-DSA and SLH-DSA keys are now written in base64url (u), as in the W3C draft"
    ]
   },
   {
@@ -4173,7 +4203,7 @@
      "keys": {
       "did:web:agents.acme.com:nightly": {
        "ed25519": "z6MkfNgp2mX1VXAdG8p2bfSamJrFyBFb4CTxzp2bHEdpctXz",
-       "mldsa44": "uoCSq2-kqBY9QTkSezUI0VBMFgmHRO-8LFDmMi2Vtk5JWhA"
+       "mldsa": "uoCSq2-kqBY9QTkSezUI0VBMFgmHRO-8LFDmMi2Vtk5JWhA"
       }
      }
     },
@@ -4190,7 +4220,7 @@
     ]
    },
    "errors": [
-    "vouch-policy.json: /trust/keys/did:web:agents.acme.com:nightly/mldsa44: is not an ML-DSA-44 Multikey"
+    "vouch-policy.json: /trust/keys/did:web:agents.acme.com:nightly/mldsa: is not an ML-DSA Multikey"
    ]
   },
   {

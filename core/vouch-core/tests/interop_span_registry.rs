@@ -102,7 +102,7 @@ fn the_words_of_the_span_vector() {
         );
     }
     for case in cases(&v, "texts") {
-        let passport = json!({"iss": AGENT, "credentialId": case["text"]});
+        let passport = json!({"issuer": AGENT, "credentialId": case["text"]});
         let decision = json!({"allowed": true, "passport": passport});
         let shown = guard(decision, json!({"action": case["text"]}), json!(null));
         assert_eq!(
@@ -148,7 +148,7 @@ fn the_spans_of_the_span_vector() {
             request[*name] = case[*name].clone();
         }
         if case["kind"] == json!("verify") {
-            let asked = ["credential", "trustedRoots", "now"];
+            let asked = ["credential", "trustedRoot", "now", "requirePostQuantum"];
             let asked = asked.map(|name| (name.to_string(), case[name].clone()));
             let decision = decide_json(&Value::Object(asked.into_iter().collect())).unwrap();
             assert_eq!(decision["valid"], case["valid"], "{case}");
@@ -571,7 +571,7 @@ fn refused(reason: &str, detail: Value, issuer: &str) -> Value {
 
 fn passport() -> Value {
     json!({
-        "sub": AGENT, "iss": AGENT, "credentialId": "urn:uuid:1",
+        "sub": AGENT, "issuer": AGENT, "credentialId": "urn:uuid:1",
         "intent": {"action": "read", "target": "SECRET", "resource": "SECRET", "note": "SECRET"},
         "delegationChain": [{"issuer": STRANGER, "subject": "SECRET"}],
         "reputationScore": "SECRET", "parentGrantDigest": "SECRET",
@@ -878,7 +878,7 @@ fn an_action_is_a_name_or_a_stand_in() {
             span(request)["attributes"]["vouch.intent.action"],
             json!(text)
         );
-        let passport = json!({"iss": AGENT, "intent": {"action": text}});
+        let passport = json!({"issuer": AGENT, "intent": {"action": text}});
         let decision = json!({"valid": true, "passport": passport});
         let request = json!({"fn": "span", "kind": "verify", "decision": decision});
         assert_eq!(
@@ -957,7 +957,7 @@ fn a_stranger_does_not_get_a_did_onto_a_span() {
 fn a_label_that_is_not_plain_text_gets_a_stand_in() {
     let ask = |text: &str| {
         let decision = json!({
-            "allowed": true, "ruleId": text, "passport": {"iss": text, "credentialId": text},
+            "allowed": true, "ruleId": text, "passport": {"issuer": text, "credentialId": text},
         });
         let call = json!({"action": text, "tier": text});
         let request = json!({

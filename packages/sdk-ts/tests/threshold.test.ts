@@ -75,7 +75,7 @@ describe.skipIf(!coreWasmAvailable)('threshold: FROST(Ed25519) ceremony', () => 
     );
     const credential = await vouchSigner.sign({ action: 'read', target: 't', resource: 'https://x/y' });
     const result = await Verifier.verify(credential, groupPublicKeyMultikey(generated.groupPublicKey));
-    expect(result.isValid).toBe(true);
+    expect(result.valid).toBe(true);
   });
 
   test('ThresholdSigner requires at least 2 shares', async () => {

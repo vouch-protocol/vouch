@@ -13,16 +13,31 @@ fn key() -> Vec<u8> {
         .to_vec()
 }
 
+// Each check runs under the post-quantum default (`None`) and under the
+// opt-out, and once with the input itself as the post-quantum rule.
+const OPT_OUT: &str = r#"{"requirePostQuantum": false}"#;
+
 fuzz_target!(|data: &[u8]| {
     let Ok(text) = std::str::from_utf8(data) else {
         return;
     };
     let k = key();
-    let _ = vouch_core::robotics_json::verify_robot_credential(text, &k, None, None, NOW);
-    let _ = vouch_core::robotics_json::verify_robot_identity(text, &k, None, None, NOW);
-    let _ = vouch_core::robotics_json::verify_passport(text, &k, NOW, None);
-    let _ = vouch_core::robotics_json::verify_robot_heartbeat(text, &k, None, NOW);
-    let _ = vouch_core::robotics_json::verify_lease_chain(text, NOW);
-    let _ = vouch_core::robotics_json::verify_custody_chain(text, NOW);
+    for rule in [None, Some(OPT_OUT), Some(text)] {
+        let _ = vouch_core::robotics_json::verify_robot_identity(text, &k, None, None, NOW, rule);
+        let _ = vouch_core::robotics_json::verify_passport(text, &k, NOW, None, rule);
+        let _ = vouch_core::robotics_json::verify_robot_heartbeat(text, &k, None, NOW, rule);
+        let _ = vouch_core::robotics_json::verify_lease_chain(text, NOW, rule);
+        let _ = vouch_core::robotics_json::verify_custody_chain(text, NOW, rule);
+    }
+    for require_post_quantum in [true, false] {
+        let _ = vouch_core::robotics_json::verify_robot_credential(
+            text,
+            &k,
+            None,
+            None,
+            NOW,
+            require_post_quantum,
+        );
+    }
     let _ = vouch_core::robotics_json::verify_robot_identity_chain(text, NOW);
 });

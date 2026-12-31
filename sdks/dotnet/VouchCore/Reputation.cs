@@ -6,7 +6,7 @@ using System.Text.Json.Nodes;
 
 namespace VouchProtocol.Core;
 
-/// <summary>What checking a signed reputation record found (new in the next release).</summary>
+/// <summary>What checking a signed reputation record found (new in 5.0.0).</summary>
 public sealed class RecordCheck
 {
     internal RecordCheck(JsonObject answer)
@@ -29,7 +29,7 @@ public sealed class RecordCheck
     public string? Assertions { get; }
 }
 
-/// <summary>How good a score must be (new in the next release).</summary>
+/// <summary>How good a score must be (new in 5.0.0).</summary>
 public sealed class ReputationPolicy
 {
     private readonly string? _stakes;
@@ -70,7 +70,7 @@ public sealed class ReputationPolicy
     }
 }
 
-/// <summary>Whether a score is good enough (new in the next release).</summary>
+/// <summary>Whether a score is good enough (new in 5.0.0).</summary>
 public sealed class ReputationDecision
 {
     internal ReputationDecision(JsonObject answer)
@@ -94,14 +94,14 @@ public sealed class ReputationDecision
 }
 
 /// <summary>
-/// Signed reputation records (new in the next release): receipts, disputes,
+/// Signed reputation records (new in 5.0.0): receipts, disputes,
 /// signed scores and proofs of a score, and the decision whether a score is good
 /// enough. Records are JSON text.
 /// </summary>
 public static class Reputation
 {
     // The record a rule makes, signed by the issuer.
-    private static string Signed(string fn, VouchAgent issuer, params (string Name, JsonNode? Value)[] members)
+    private static string Signed(string fn, AgentIdentity issuer, params (string Name, JsonNode? Value)[] members)
     {
         DateTimeOffset now = DateTimeOffset.UtcNow;
         JsonObject request = LimitRules.Request(members);
@@ -115,13 +115,13 @@ public static class Reputation
 
     /// <summary>A receipt for one interaction.</summary>
     /// <param name="result"><c>success</c> or <c>failure</c>.</param>
-    public static string BuildStateReceipt(VouchAgent issuer, string agent, string interactionId, string action,
+    public static string BuildStateReceipt(AgentIdentity issuer, string agent, string interactionId, string action,
         string result, bool? slaMet = null)
         => Signed("reputation.receipt", issuer, ("kind", "state"), ("agent", agent), ("interactionId", interactionId),
             ("action", action), ("result", result), ("slaMet", slaMet is bool met ? JsonValue.Create(met) : null));
 
     /// <summary>A receipt for a penalty.</summary>
-    public static string BuildPenaltyReceipt(VouchAgent issuer, string agent, string interactionId, string penaltyKind,
+    public static string BuildPenaltyReceipt(AgentIdentity issuer, string agent, string interactionId, string penaltyKind,
         double? severity = null, string? dimension = null)
         => Signed("reputation.receipt", issuer, ("kind", "penalty"), ("agent", agent), ("interactionId", interactionId),
             ("penaltyKind", penaltyKind), ("severity", LimitRules.Finite(severity, "severity")), ("dimension", dimension));
@@ -143,11 +143,11 @@ public static class Reputation
     }
 
     /// <summary>A signed dispute of a receipt.</summary>
-    public static string BuildDispute(VouchAgent challenger, string receipt, string reason)
+    public static string BuildDispute(AgentIdentity challenger, string receipt, string reason)
         => Signed("reputation.dispute", challenger, ("receipt", receipt), ("reason", reason));
 
     /// <summary>An arbiter's signed answer to a dispute.</summary>
-    public static string BuildDisputeResolution(VouchAgent arbiter, string dispute, bool upheld, string? rationale = null)
+    public static string BuildDisputeResolution(AgentIdentity arbiter, string dispute, bool upheld, string? rationale = null)
         => Signed("reputation.resolution", arbiter, ("dispute", dispute), ("upheld", upheld), ("rationale", rationale));
 
     public static RecordCheck VerifyDispute(string dispute, string publicKey) => Verify("dispute", dispute, publicKey);
@@ -156,7 +156,7 @@ public static class Reputation
 
     /// <summary>A signed score at one moment.</summary>
     /// <param name="score"><c>{"version", "composite", "dimensions"}</c> as JSON text.</param>
-    public static string BuildReputationCredential(VouchAgent issuer, string agent, string score, string? evidenceRoot = null,
+    public static string BuildReputationCredential(AgentIdentity issuer, string agent, string score, string? evidenceRoot = null,
         long? receiptCount = null, long? validSeconds = null)
         => Signed("reputation.snapshot", issuer, ("agent", agent), ("evidenceRoot", evidenceRoot),
             ("receiptCount", Whole(receiptCount)), ("validSeconds", Whole(validSeconds)),
@@ -169,7 +169,7 @@ public static class Reputation
     /// <summary>A proof of a score that says whether each predicate holds, and never the score.</summary>
     /// <param name="score"><c>{"composite", "dimensions"}</c> as JSON text.</param>
     /// <param name="predicates">A JSON array of <c>{"path", "op", "value"}</c>.</param>
-    public static string BuildReputationProof(VouchAgent issuer, string agent, string score, string predicates,
+    public static string BuildReputationProof(AgentIdentity issuer, string agent, string score, string predicates,
         string? audience = null, string? evidenceRoot = null, long? validSeconds = null)
         => Signed("reputation.proof", issuer, ("agent", agent), ("audience", audience), ("evidenceRoot", evidenceRoot),
             ("validSeconds", Whole(validSeconds)), ("score", LimitRules.Object(score, "score")),
@@ -243,7 +243,7 @@ public static class Reputation
             ("evidenceRoot", evidenceRoot)))["pointer"])!;
 }
 
-/// <summary>An agent's kept score (new in the next release).</summary>
+/// <summary>An agent's kept score (new in 5.0.0).</summary>
 public sealed class ReputationScore
 {
     internal ReputationScore(string did, JsonObject answer)
@@ -276,8 +276,8 @@ public sealed class ReputationScore
 }
 
 /// <summary>
-/// Keeps one score for each agent in an <see cref="ILimitStore"/> (new in the next
-/// release). Every method throws <see cref="LimitRefusedException"/> when the
+/// Keeps one score for each agent in an <see cref="ILimitStore"/> (new in
+/// 5.0.0). Every method throws <see cref="LimitRefusedException"/> when the
 /// store cannot answer: there is then no score.
 /// </summary>
 public sealed class ReputationEngine
@@ -320,7 +320,7 @@ public sealed class ReputationEngine
     }
 }
 
-/// <summary>Verified receipts in memory, each counted once (new in the next release).</summary>
+/// <summary>Verified receipts in memory, each counted once (new in 5.0.0).</summary>
 public sealed class ReputationLedger
 {
     private sealed record Held(string Text, string Issuer, string Digest, string WholeDigest);
@@ -454,7 +454,7 @@ public sealed class ReputationLedger
     }
 
     /// <summary>A signed score of the agent as the ledger has it now.</summary>
-    public string Snapshot(VouchAgent issuer, string agent, long? validSeconds = null)
+    public string Snapshot(AgentIdentity issuer, string agent, long? validSeconds = null)
     {
         lock (_lock)
         {

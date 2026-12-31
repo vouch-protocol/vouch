@@ -19,9 +19,10 @@ import (
 	"encoding/base64"
 	"time"
 
-	"github.com/cloudflare/circl/sign/mldsa/mldsa44"
+	"github.com/cloudflare/circl/sign"
 
 	"github.com/vouch-protocol/vouch/go-sidecar/internal/core"
+	"github.com/vouch-protocol/vouch/go-sidecar/internal/pqdefault"
 	"github.com/vouch-protocol/vouch/go-sidecar/internal/timefmt"
 )
 
@@ -60,16 +61,17 @@ type StatusCheckOptions struct {
 	// every key from the issuer's DID document, use VerifyWith with
 	// WithDIDDocumentFetcher and WithStatusFetcher.
 	IssuerKey ed25519.PublicKey
-	// IssuerMLDSA44Key is the issuer's ML-DSA-44 key. When set, a list's
-	// mldsa44-jcs-2024 proof is checked with it.
-	IssuerMLDSA44Key *mldsa44.PublicKey
+	// IssuerMLDSAKey is the issuer's ML-DSA key, of any level. When set, a
+	// list's ML-DSA proof of that level is checked with it.
+	IssuerMLDSAKey sign.PublicKey
 	// IssuerSLHDSA128Key is the issuer's SLH-DSA-SHA2-128s key (32 bytes).
 	// When set, a list's slhdsa128-jcs-2024 proof is checked with it. A key
 	// of any other length refuses every list.
 	IssuerSLHDSA128Key []byte
-	// RequirePostQuantum refuses a list that carries no verified
-	// post-quantum proof.
-	RequirePostQuantum bool
+	// RequirePostQuantum: nil, the default, refuses a list that carries no
+	// verified post-quantum proof; Bool(false) accepts an Ed25519-only list
+	// (a post-quantum key given still requires its proof).
+	RequirePostQuantum *bool
 	// RequireSuites names cryptosuites every list must carry and verify,
 	// as the verifier's own requireSuites does for credentials.
 	RequireSuites []string
@@ -243,17 +245,17 @@ func checkStatusList(
 	}
 	req := map[string]any{
 		"op": "validate", "list": lst, "issuer": issuer, "now": formatProtocolTime(now),
-		"clockSkewSeconds": opts.ClockSkewSeconds, "requirePostQuantum": opts.RequirePostQuantum,
+		"clockSkewSeconds": opts.ClockSkewSeconds, "requirePostQuantum": pqdefault.Resolve(opts.RequirePostQuantum),
 	}
 	if key != nil {
 		req["ed25519Key"] = base64.StdEncoding.EncodeToString(key)
 	}
-	if opts.IssuerMLDSA44Key != nil {
-		raw, err := opts.IssuerMLDSA44Key.MarshalBinary()
-		if err != nil {
+	if !isNilValue(opts.IssuerMLDSAKey) {
+		raw := mldsaPublicBytes(opts.IssuerMLDSAKey)
+		if raw == nil {
 			return "no key to check the status list signature with"
 		}
-		req["mldsa44Key"] = base64.StdEncoding.EncodeToString(raw)
+		req["mldsaKey"] = base64.StdEncoding.EncodeToString(raw)
 	}
 	if opts.IssuerSLHDSA128Key != nil {
 		if len(opts.IssuerSLHDSA128Key) != 32 {
@@ -266,7 +268,7 @@ func checkStatusList(
 	}
 	out, err := core.StatusListRules(req)
 	if err != nil {
-		return coreText(err.Error())
+		return err.Error()
 	}
 	var answer struct {
 		OK     bool   `json:"ok"`

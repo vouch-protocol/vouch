@@ -9,7 +9,7 @@ import { MockLanguageModelV3 } from 'ai/test';
 import { z } from 'zod';
 
 import {
-  Agent,
+  AgentIdentity,
   Guard,
   MemoryReplayStore,
   Signer,
@@ -116,7 +116,7 @@ async function decide(guard: Guard, credential: unknown) {
   return guard.check(credential as never, { action: intent.action as string, resource: intent.resource as string });
 }
 
-async function grantFor(root: Agent, agent: Agent, extra: Record<string, unknown> = {}) {
+async function grantFor(root: AgentIdentity, agent: AgentIdentity, extra: Record<string, unknown> = {}) {
   return root.sign({
     intent: { action: 'readDay', target: 'calendar', resource: 'calendar:alice', delegatee: agent.did, ...extra } as never,
   });
@@ -124,7 +124,7 @@ async function grantFor(root: Agent, agent: Agent, extra: Record<string, unknown
 
 describe('signMastraTools', () => {
   test('identity: a signed call is accepted, a tampered one refused', async () => {
-    const me = await Agent.create(undefined, { persist: false });
+    const me = await AgentIdentity.create(undefined, { persist: false });
     const ran: string[] = [];
     const signed: unknown[] = [];
     const tools = signMastraTools({ readDay: readDayTool(ran) }, { signer: me, onSigned: (c) => signed.push(c) });
@@ -145,7 +145,7 @@ describe('signMastraTools', () => {
   });
 
   test('the signed record keeps each Mastra tool a Mastra tool, and the originals stay unsigned', async () => {
-    const me = await Agent.create(undefined, { persist: false });
+    const me = await AgentIdentity.create(undefined, { persist: false });
     const ran: string[] = [];
     const original = readDayTool(ran);
     const out = signMastraTools({ readDay: original }, { signer: me });
@@ -156,7 +156,7 @@ describe('signMastraTools', () => {
   });
 
   test('the tool gets its own credential in its context', async () => {
-    const me = await Agent.create(undefined, { persist: false });
+    const me = await AgentIdentity.create(undefined, { persist: false });
     let got: unknown;
     const ping = createTool({
       id: 'ping',
@@ -172,9 +172,9 @@ describe('signMastraTools', () => {
   });
 
   test('delegation: a helper under a grant chain is accepted', async () => {
-    const root = await Agent.create(undefined, { persist: false });
-    const agent = await Agent.create(undefined, { persist: false });
-    const helper = await Agent.create(undefined, { persist: false });
+    const root = await AgentIdentity.create(undefined, { persist: false });
+    const agent = await AgentIdentity.create(undefined, { persist: false });
+    const helper = await AgentIdentity.create(undefined, { persist: false });
     const grant = await root.delegate({ action: 'readDay', target: 'calendar', resource: 'calendar:alice', to: agent.did });
     const sub = await agent.delegate({
       action: 'readDay',
@@ -188,7 +188,7 @@ describe('signMastraTools', () => {
     const signed: unknown[] = [];
     const tools = signMastraTools(
       { readDay: readDayTool(ran) },
-      { signer: helper, parent: chain, resource: 'calendar:alice/{day}', onSigned: (c) => signed.push(c) },
+      { signer: helper, parentCredential: chain, resource: 'calendar:alice/{day}', onSigned: (c) => signed.push(c) },
     );
     await run(tools, 'readDay', { user: 'alice', day: 'mon' });
     expect(ran).toEqual(['alice/mon']);
@@ -197,12 +197,12 @@ describe('signMastraTools', () => {
   });
 
   test('attenuation: outside the grant is refused to the model and the tool does not run', async () => {
-    const root = await Agent.create(undefined, { persist: false });
-    const agent = await Agent.create(undefined, { persist: false });
+    const root = await AgentIdentity.create(undefined, { persist: false });
+    const agent = await AgentIdentity.create(undefined, { persist: false });
     const ran: string[] = [];
     const tools = signMastraTools(
       { readDay: readDayTool(ran) },
-      { signer: agent, parent: await grantFor(root, agent), resource: 'calendar:{user}/{day}' },
+      { signer: agent, parentCredential: await grantFor(root, agent), resource: 'calendar:{user}/{day}' },
     );
     const answers = await run(tools, 'readDay', { user: 'bob', day: 'mon' });
     expect(ran).toEqual([]);
@@ -210,26 +210,26 @@ describe('signMastraTools', () => {
   });
 
   test('attenuation: over the amount is refused', async () => {
-    const root = await Agent.create(undefined, { persist: false });
-    const agent = await Agent.create(undefined, { persist: false });
+    const root = await AgentIdentity.create(undefined, { persist: false });
+    const agent = await AgentIdentity.create(undefined, { persist: false });
     const grant = await root.sign({
       intent: { action: 'pay', target: 'bank', resource: 'invoices', delegatee: agent.did, policy: { maxSpend: 100 } } as never,
     });
     const paid: number[] = [];
     const tools = signMastraTools(
       { pay: payTool(paid) },
-      { signer: agent, parent: grant, resource: 'invoices/{invoice}', amount: 'total' },
+      { signer: agent, parentCredential: grant, resource: 'invoices/{invoice}', amount: 'total' },
     );
     expect(await run(tools, 'pay', { invoice: '1', total: 60 })).not.toContain(REFUSED);
     expect(await run(tools, 'pay', { invoice: '2', total: 101 })).toContain(REFUSED);
-    const uncapped = signMastraTools({ pay: payTool(paid) }, { signer: agent, parent: grant, resource: 'invoices/{invoice}' });
+    const uncapped = signMastraTools({ pay: payTool(paid) }, { signer: agent, parentCredential: grant, resource: 'invoices/{invoice}' });
     expect(await run(uncapped, 'pay', { invoice: '3', total: 1 })).toMatch(/maxSpend/);
     expect(paid).toEqual([60]);
   });
 
   test('attenuation: an expired grant is refused', async () => {
-    const root = await Agent.create(undefined, { persist: false });
-    const agent = await Agent.create(undefined, { persist: false });
+    const root = await AgentIdentity.create(undefined, { persist: false });
+    const agent = await AgentIdentity.create(undefined, { persist: false });
     const past = new Date(Date.now() - 20 * 60 * 1000);
     const grant = await root.sign({
       intent: { action: 'readDay', target: 'calendar', resource: 'calendar:alice', delegatee: agent.did } as never,
@@ -239,7 +239,7 @@ describe('signMastraTools', () => {
     const ran: string[] = [];
     const tools = signMastraTools(
       { readDay: readDayTool(ran) },
-      { signer: agent, parent: grant, resource: 'calendar:{user}/{day}' },
+      { signer: agent, parentCredential: grant, resource: 'calendar:{user}/{day}' },
     );
     const answers = await run(tools, 'readDay', { user: 'alice', day: 'mon' });
     expect(ran).toEqual([]);
@@ -248,7 +248,7 @@ describe('signMastraTools', () => {
   });
 
   test('bad arguments are refused up front', async () => {
-    const me = await Agent.create(undefined, { persist: false });
+    const me = await AgentIdentity.create(undefined, { persist: false });
     expect(() => signMastraTools([] as never, { signer: me })).toThrow(TypeError);
     expect(() => signMastraTools({ a: readDayTool([]) }, {} as never)).toThrow(/needs a signer/);
   });
@@ -256,7 +256,7 @@ describe('signMastraTools', () => {
 
 describe('what the signer gives back', () => {
   test("a credential for another call, or one given before, is refused and the tool does not run", async () => {
-    const me = await Agent.create(undefined, { persist: false });
+    const me = await AgentIdentity.create(undefined, { persist: false });
     let kept: unknown;
     const keeps = { did: me.did, sign: async (request: never) => (kept ??= await me.sign(request)) } as never;
     const ran: string[] = [];
@@ -274,8 +274,8 @@ describe('what the signer gives back', () => {
   });
 
   test('a credential its own key did not sign, or one that leaves the grant out, is refused', async () => {
-    const me = await Agent.create(undefined, { persist: false });
-    const root = await Agent.create(undefined, { persist: false });
+    const me = await AgentIdentity.create(undefined, { persist: false });
+    const root = await AgentIdentity.create(undefined, { persist: false });
     const grant = await root.delegate({ action: 'readDay', target: 'calendar', resource: 'calendar:alice', to: me.did });
     type Execute = { execute: (i: unknown, o: unknown) => Promise<unknown> };
     const run = async (made: Record<string, unknown>) =>
@@ -291,11 +291,11 @@ describe('what the signer gives back', () => {
     } as never;
     const tools = signMastraTools(
       { readDay: readDayTool(ran) },
-      { signer: drops, parent: grant, resource: 'calendar:{user}/{day}' },
+      { signer: drops, parentCredential: grant, resource: 'calendar:{user}/{day}' },
     );
     expect(await run(tools)).toContain('the signer gave back a credential for another call');
     expect(ran).toEqual([]);
-    const honest = signMastraTools({ readDay: readDayTool(ran) }, { signer: me, parent: grant, resource: 'calendar:{user}/{day}' });
+    const honest = signMastraTools({ readDay: readDayTool(ran) }, { signer: me, parentCredential: grant, resource: 'calendar:{user}/{day}' });
     await run(honest);
     expect(ran).toEqual(['alice/mon']);
   });

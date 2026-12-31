@@ -65,8 +65,8 @@ from vouch.profiles.robotics import (
 )
 from vouch.profiles.robotics.blackbox import GENESIS_PREV_HASH as _BLACKBOX_GENESIS
 from vouch.profiles.robotics.capability import scope_problems
-from vouch.replay import MemoryNonceTracker, NonceStoreError
-from vouch.verifier import DEFAULT_MAX_REPLAY_WINDOW_SECONDS, MissingMLDSA44KeyError
+from vouch.replay import MemoryReplayStore, ReplayStoreError
+from vouch.verifier import DEFAULT_MAX_REPLAY_WINDOW_SECONDS, MissingMLDSAKeyError
 from vouch.verifier import verify as verify_credential
 
 from .grants import (
@@ -190,6 +190,10 @@ DEFAULT_MAX_REQUEST_SECONDS = 60
 
 #: Why a request carrying an ML-DSA-44 proof is refused when no ML-DSA-44 key
 #: is configured for its signer (``post_quantum_keys``).
+#: How vouch.verifier.verify refuses a credential with an ML-DSA proof and
+#: no ML-DSA key for its signer (it used to raise MissingMLDSAKeyError).
+_VERIFY_NO_MLDSA_KEY = 'no ML-DSA key to check the post-quantum proof with'
+
 REQUEST_NO_PQ_KEY = (
     'request carries a post-quantum proof, and no ML-DSA-44 key is configured for its signer'
 )
@@ -406,11 +410,11 @@ class ProposedAction:
         Return the payload to republish.
 
         It holds every field the gate checked, at the top level, under its
-        snake_case name and with the value it checked. Every other key the planner
+        camelCase name (``speedMps``) and with the value it checked. Every other key the planner
         sent goes, unchanged, under one ``extra`` object.
 
         So the top level holds only checked values. A key that looks like a
-        checked field (``SPEED_MPS``, ``speed``, ``limits.speed_mps``, a
+        checked field (``SPEEDMPS``, ``speed``, ``limits.speedMps``, a
         look-alike Unicode spelling) can only ever appear inside ``extra``,
         which actuators must not read limits from. Keys starting with
         ``vouch`` (any case) are dropped: only the gate sets those.
@@ -421,7 +425,7 @@ class ProposedAction:
             if name == 'near_humans' and not self.near_humans_given:
                 continue
             if value is not None and not (name in ('action_id', 'task') and value == ''):
-                out[name] = value
+                out[_camel(name)] = value
         extra = {
             key: value
             for key, value in self.raw.items()
@@ -504,13 +508,14 @@ def parse_action(payload: Any) -> ProposedAction:
     Parse a proposed-action payload into a :class:`ProposedAction`.
 
     Accepts a JSON string (what the node receives on a ``std_msgs/String``
-    topic) or an already-decoded mapping. Each field may be spelt in
-    snake_case or camelCase, but never both at once: a payload that carries
-    ``speed_mps`` and ``speedMps`` is refused, so the value the gate checks is
-    the only one an actuator can see. An empty string is refused too, and so
-    is a number that is not finite (NaN, infinity) or a ``near_humans`` that is
-    not a JSON boolean. Keys the gate does not read are kept in ``raw`` and
-    pass through to the actuators.
+    topic) or an already-decoded mapping. Each field has one name, in
+    camelCase: ``actionId``, ``task``, ``forceN``, ``speedMps``,
+    ``nearHumans``, ``zone`` and ``timeHm``. A field sent under its old
+    snake_case name (``speed_mps``) is refused with the name to use, so the
+    value the gate checks is the only one an actuator can see. An empty string
+    is refused too, and so is a number that is not finite (NaN, infinity) or a
+    ``nearHumans`` that is not a JSON boolean. Keys the gate does not read are
+    kept in ``raw`` and pass through to the actuators.
     """
     if isinstance(payload, (bytes, bytearray)):
         payload = bytes(payload).decode('utf-8', errors='replace')
@@ -528,32 +533,30 @@ def parse_action(payload: Any) -> ProposedAction:
             f'proposed action must be a JSON object, got {type(payload).__name__}'
         )
 
+    refuse_old_field_names(payload)
+
     def _value(key: str) -> Tuple[bool, Any]:
-        camel = _camel(key)
-        if camel != key and key in payload and camel in payload:
-            raise ActionGateError(
-                f'field {key!r} is given twice, as {key!r} and {camel!r}; send one spelling'
-            )
-        name = key if key in payload else camel
+        name = _camel(key)
         if name not in payload:
             return False, None
         value = payload[name]
         if isinstance(value, str) and value.strip() == '':
-            raise ActionGateError(f'field {key!r} is an empty string')
+            raise ActionGateError(f'field {name!r} is an empty string')
         return value is not None, value
 
     def _num(key: str) -> Optional[float]:
         given, value = _value(key)
         if not given:
             return None
+        name = _camel(key)
         if isinstance(value, bool):
-            raise ActionGateError(f'field {key!r} is not a number: {value!r}')
+            raise ActionGateError(f'field {name!r} is not a number: {value!r}')
         try:
             number = float(value)
         except (TypeError, ValueError, OverflowError) as exc:
-            raise ActionGateError(f'field {key!r} is not a number: {value!r}') from exc
+            raise ActionGateError(f'field {name!r} is not a number: {value!r}') from exc
         if not math.isfinite(number):
-            raise ActionGateError(f'field {key!r} is not a finite number: {value!r}')
+            raise ActionGateError(f'field {name!r} is not a finite number: {value!r}')
         return number
 
     def _str(key: str) -> Optional[str]:
@@ -562,7 +565,7 @@ def parse_action(payload: Any) -> ProposedAction:
 
     given_near, near = _value('near_humans')
     if given_near and type(near) is not bool:
-        raise ActionGateError(f"field 'near_humans' is not true or false: {near!r}")
+        raise ActionGateError(f"field 'nearHumans' is not true or false: {near!r}")
 
     return ProposedAction(
         action_id=_str('action_id') or '',
@@ -620,6 +623,20 @@ def _camel(snake: str) -> str:
 
 
 _CAMEL_FIELDS = frozenset(_camel(name) for name in ACTION_FIELDS)
+
+
+def refuse_old_field_names(action: Dict[str, Any]) -> None:
+    """
+    Refuse an action field sent under its old snake_case name.
+
+    Each field has one name, in camelCase. ``speed_mps`` is refused with
+    ``speed_mps was renamed: use speedMps``, never read and never passed on.
+    """
+    for name in ACTION_FIELDS:
+        camel = _camel(name)
+        if camel != name and name in action:
+            raise ActionGateError(f'{name} was renamed: use {camel}')
+
 
 #: The action field each scope dimension reads. An action that leaves out a
 #: field a scope limits is refused (``field_missing``), never let through.
@@ -694,13 +711,19 @@ def load_signer(
     """
     Build the robot's signer. Returns ``(signer, did, public_key_jwk)``.
 
-    The private key comes from ``private_key_jwk`` or from ``key_file`` (a
-    file holding the JWK), never both. A file keeps the key out of launch
-    arguments, process listings and parameter dumps.
+    The private key comes from ``private_key_jwk`` or from ``key_file``,
+    never both. A file keeps the key out of launch arguments, process
+    listings and parameter dumps. Either one is a Vouch Protocol key file,
+    which holds both of the robot's keys (Ed25519 and ML-DSA): the robot
+    signs what it publishes with two proofs. ``vouch keys convert
+    --from-keystore <DID> --out robot.key`` writes one. A bare Ed25519 JWK
+    holds no ML-DSA key: :class:`ActionGateCore` then refuses to start, with
+    a message that says so.
 
-    With no key material an ephemeral identity is generated so a bench run
-    works out of the box; the caller is expected to say so loudly, since an
-    ephemeral key makes the attestation unverifiable after the process exits.
+    With no key material an ephemeral identity with both keys is generated
+    so a bench run works out of the box; the caller is expected to say so
+    loudly, since an ephemeral key makes the attestation unverifiable after
+    the process exits.
     """
     if private_key_jwk and key_file:
         raise ActionGateError(
@@ -715,7 +738,7 @@ def load_signer(
         if not private_key_jwk:
             raise ActionGateError(f'the robot key file {key_file} is empty')
     if private_key_jwk and did:
-        signer = Signer(private_key=private_key_jwk, did=did)
+        signer = _robot_signer(private_key_jwk, did)
         try:
             public_key_jwk = signer.get_public_key_jwk()
         except Exception:  # noqa: BLE001 - a backend may not expose the public JWK
@@ -726,11 +749,28 @@ def load_signer(
     if private_key_jwk or did:
         raise ActionGateError('identity.private_key_jwk and identity.did must be set together')
     keypair = generate_identity(domain='robot.local')
-    return (
-        Signer(private_key=keypair.private_key_jwk, did=keypair.did),
-        keypair.did,
-        keypair.public_key_jwk,
-    )
+    return Signer.from_keypair(keypair), keypair.did, keypair.public_key_jwk
+
+
+def _robot_signer(text: str, did: str) -> Signer:
+    """Return the robot's signer from its key text: a key file with both keys."""
+    from vouch.keys.source import KeySourceError, KeySpec, load_keys
+
+    try:
+        private_jwk, named, mldsa, _slhdsa = load_keys(KeySpec('inline', text))
+    except KeySourceError as exc:
+        raise ActionGateError(f'the robot key is not readable: {exc}') from None
+    if named is not None and named != did:
+        raise ActionGateError(f'the robot key file is for {named}, and identity.did is {did}')
+    return Signer(private_key=private_jwk, did=did, mldsa_keypair=mldsa)
+
+
+#: Why the gate does not start with a robot key that holds no ML-DSA key.
+ROBOT_NO_MLDSA_KEY = (
+    'the robot key holds no ML-DSA key: the robot signs what it publishes with two '
+    'signatures, Ed25519 and ML-DSA. Give a Vouch Protocol key file that holds both '
+    '(vouch keys convert --from-keystore <DID> --out robot.key writes one)'
+)
 
 
 def load_blackbox_key(key_hex: str = '', key_file: str = '') -> bytes:
@@ -765,7 +805,7 @@ def sign_action_request(
     resource: str = DEFAULT_REQUEST_RESOURCE,
     valid_seconds: int = DEFAULT_REQUEST_VALID_SECONDS,
     valid_from: Optional[datetime] = None,
-    parent: Any = None,
+    parent_credential: Any = None,
 ) -> Dict[str, Any]:
     """
     Sign one proposed action as a planner, for the gate in front of ``robot_did``.
@@ -777,10 +817,11 @@ def sign_action_request(
     longer than its ``request.max_valid_seconds``.
 
     A planner the gate does not list passes the operator's grant (or grant
-    chain, root first) as ``parent``; see :func:`sign_operator_grant`.
+    chain, root first) as ``parent_credential``; see :func:`sign_operator_grant`.
     """
     if not isinstance(action, dict):
         raise ActionGateError('the action to sign must be a JSON object')
+    refuse_old_field_names(action)
     intent = {
         'action': REQUEST_ACTION,
         'target': robot_did,
@@ -791,7 +832,7 @@ def sign_action_request(
         intent=intent,
         valid_seconds=valid_seconds,
         valid_from=valid_from,
-        parent_credential=parent,
+        parent_credential=parent_credential,
     )
 
 
@@ -838,7 +879,7 @@ def sign_operator_grant(
     """
     Sign a grant, as an operator, that lets ``planner_did`` drive ``robot_did``.
 
-    The planner passes the grant as ``parent=`` to :func:`sign_action_request`.
+    The planner passes the grant as ``parent_credential=`` to :func:`sign_action_request`.
     ``physical_scope`` (same shape as the gate's scope) and ``allowed_tasks``
     narrow what the planner may ask for; they can only narrow the robot's own
     limits. Keep ``valid_seconds`` short: an offline robot cannot see a
@@ -914,6 +955,7 @@ class RequestVerifier:
         max_grant_valid_seconds: int = DEFAULT_MAX_GRANT_SECONDS,
         robot_scope: Optional[Dict[str, Any]] = None,
         status_source: Optional[StatusListSource] = None,
+        fail_closed_on_unreachable_status: bool = False,
         replay_store_path: str = '',
         post_quantum_keys: Optional[Dict[str, Any]] = None,
     ) -> None:
@@ -960,14 +1002,15 @@ class RequestVerifier:
         elif replay_store_path:
             try:
                 self.replay_store = FileReplayStore(replay_store_path)
-            except NonceStoreError as exc:
+            except ReplayStoreError as exc:
                 raise ActionGateError(str(exc)) from exc
         else:
-            self.replay_store = MemoryNonceTracker()
+            self.replay_store = MemoryReplayStore()
             started = now() if now is not None else datetime.now(timezone.utc)
             self.not_before = started.replace(microsecond=0)
         self.robot_scope = dict(robot_scope) if robot_scope else None
         self.status_source = status_source if status_source is not None else StatusListSource()
+        self.fail_closed_on_unreachable_status = bool(fail_closed_on_unreachable_status)
         self._now = now
 
     def _moment(self) -> datetime:
@@ -1043,7 +1086,7 @@ class RequestVerifier:
             outcome = verify_credential(
                 received if received is not None else credential,
                 public_key=self.trusted[issuer],
-                mldsa44_key_resolver=self._pq_key,
+                mldsa_key_resolver=self._pq_key,
                 allow_did_resolution=False,
                 check_status=False,
                 replay_store=self.replay_store,
@@ -1051,7 +1094,9 @@ class RequestVerifier:
                 clock_skew_seconds=self.clock_skew_seconds,
                 now=self._now() if self._now is not None else None,
             )
-        except MissingMLDSA44KeyError:
+        except MissingMLDSAKeyError:
+            return None, [REQUEST_NO_PQ_KEY], info
+        if not outcome.valid and outcome.reason == _VERIFY_NO_MLDSA_KEY:
             return None, [REQUEST_NO_PQ_KEY], info
         if not outcome.valid:
             return None, [f'request refused: {shown(outcome.reason, 512)}'], info
@@ -1160,16 +1205,18 @@ class RequestVerifier:
             outcome = verify_credential(
                 received if received is not None else credential,
                 allow_did_resolution=False,
-                trusted_roots=dict(self.operators),
+                trusted_root=dict(self.operators),
                 key_resolver=self._key_for,
-                mldsa44_key_resolver=self._pq_key,
+                mldsa_key_resolver=self._pq_key,
                 check_status=False,
                 replay_store=self.replay_store,
                 expected_resource=self.resource,
                 clock_skew_seconds=self.clock_skew_seconds,
                 now=self._now() if self._now is not None else None,
             )
-        except MissingMLDSA44KeyError:
+        except MissingMLDSAKeyError:
+            return None, [REQUEST_NO_PQ_KEY], info
+        if not outcome.valid and outcome.reason == _VERIFY_NO_MLDSA_KEY:
             return None, [REQUEST_NO_PQ_KEY], info
         if not outcome.valid:
             reason = str(outcome.reason or '')
@@ -1240,6 +1287,8 @@ class RequestVerifier:
                 lists,  # type: ignore[arg-type]
                 self._key_for,
                 clock_skew_seconds=self.clock_skew_seconds,
+                fail_closed_on_unreachable=self.fail_closed_on_unreachable_status,
+                mldsa_key_for=self._pq_key,
             )
             outcomes.append(status)
             if refusal:
@@ -1310,20 +1359,31 @@ class ActionGateCore:
         self._blackbox_path = blackbox_path
         self.request_verifier = request_verifier
 
-        self.provenance = build_provenance_attestation(
-            signer,
-            robot_did=robot_did,
-            model_name=model_name,
-            weights_hash=weights_hash,
-            safety_policy=safety_policy,
-            config=self.model_config,
-            version=model_version,
-        )
+        held = getattr(signer, 'has_saved_mldsa_key', None)
+        holds_mldsa = bool(callable(held) and held())
+        try:
+            self.provenance = build_provenance_attestation(
+                signer,
+                robot_did=robot_did,
+                model_name=model_name,
+                weights_hash=weights_hash,
+                safety_policy=safety_policy,
+                config=self.model_config,
+                version=model_version,
+            )
+        except ValueError:
+            if not holds_mldsa:
+                raise ActionGateError(ROBOT_NO_MLDSA_KEY) from None
+            raise
         self.provenance_verified = False
         if public_key_jwk:
-            # The key is accepted only for this robot's DID, the attestation's issuer.
+            # The keys are accepted only for this robot's DID, the attestation's issuer.
+            mldsa_key = signer.public_key_mldsa_multikey() if holds_mldsa else None
             self.provenance_verified, _subject = verify_provenance_attestation(
-                self.provenance, {signer.get_did(): public_key_jwk}, config=self.model_config
+                self.provenance,
+                {signer.get_did(): public_key_jwk},
+                config=self.model_config,
+                mldsa_keys={signer.get_did(): mldsa_key} if mldsa_key else None,
             )
 
         if int(memory_entries) < 1:
@@ -1622,6 +1682,7 @@ __all__ = [
     'REQUEST_ACTION',
     'REQUEST_ACTION_FIELD',
     'REQUEST_PREDATES_GATE',
+    'ROBOT_NO_MLDSA_KEY',
     'SCOPE_FIELDS',
     'ActionGateCore',
     'ActionGateError',

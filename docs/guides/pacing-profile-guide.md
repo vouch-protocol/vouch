@@ -78,7 +78,7 @@ from vouch.profiles.pacing import TrustedLog
 def party(domain):
     """A fresh key pair and a Signer for one participant."""
     keypair = generate_identity(domain=domain)
-    return keypair, Signer(private_key=keypair.private_key_jwk, did=keypair.did)
+    return keypair, Signer.from_keypair(keypair)
 
 
 def digest(data):

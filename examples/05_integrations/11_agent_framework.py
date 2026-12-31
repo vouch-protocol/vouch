@@ -74,7 +74,7 @@ async def main():
     tools = sign_tools(
         [read_day],
         signer=agent_id,
-        parent=grant,
+        parent_credential=grant,
         resource="calendar:{user}/{day}",
         on_signed=signed.append,
     )
@@ -89,7 +89,18 @@ async def main():
             {
                 "version": 1,
                 "target": "calendar",
-                "trust": {"roots": [person.did]},
+                # A did:key names only its Ed25519 key, so the guard pins both
+                # keys of the person and of the agent, for the post-quantum proofs.
+                "trust": {
+                    "roots": [person.did],
+                    "keys": {
+                        s.did: {
+                            "ed25519": s.get_public_key_multikey(),
+                            "mldsa": s.public_key_mldsa_multikey(),
+                        }
+                        for s in (person, agent_id)
+                    },
+                },
                 "network": {"didResolution": False},
                 "checks": {"revocation": False},
                 "rules": [{"did": "*", "allow": [{"action": "read_day", "resource": "**"}]}],

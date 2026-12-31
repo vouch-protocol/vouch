@@ -32,14 +32,24 @@ const ISSUER_KEY: [u8; 32] = [
 const NOW: &str = "2026-04-26T10:01:00Z";
 
 /// Verify the credential: proof, issuer binding and validity window.
+///
+/// This probe checks an Ed25519 credential on purpose: it measures the
+/// smallest check a chip can make. [`credentials::verify`] asks for the
+/// post-quantum proof too by default, so the probe says plainly that it takes
+/// the Ed25519 proof alone (`require_pq: false`).
 fn verify(text: &str, key: &[u8], now: &str) -> bool {
     // `nesting::parse` refuses text nested too deep before serde_json reads
     // it. Firmware should read every JSON input this way.
     let Ok(vector) = vouch_core::nesting::parse(text) else {
         return false;
     };
-    match credentials::verify(&vector["signed_credential"], key, now, 60) {
-        Ok(r) => r.proof_valid && r.time_valid && r.chain_valid,
+    let ed25519_alone = vouch_core::delegation::ChainOptions {
+        require_pq: false,
+        ..Default::default()
+    };
+    let credential = &vector["signed_credential"];
+    match credentials::verify_explained(credential, key, now, 60, &ed25519_alone) {
+        Ok((r, _)) => r.proof_valid && r.time_valid && r.chain_valid,
         Err(_) => false,
     }
 }
@@ -165,5 +175,12 @@ mod tests {
     #[test]
     fn the_probe_verifies_the_vector() {
         assert!(verify(VECTOR, &ISSUER_KEY, NOW));
+    }
+
+    #[test]
+    fn the_default_check_asks_for_the_post_quantum_proof_too() {
+        let vector = vouch_core::nesting::parse(VECTOR).unwrap();
+        let checked = credentials::verify(&vector["signed_credential"], &ISSUER_KEY, NOW, 60);
+        assert!(!checked.is_ok_and(|r| r.proof_valid && r.time_valid && r.chain_valid));
     }
 }

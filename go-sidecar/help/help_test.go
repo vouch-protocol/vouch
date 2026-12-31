@@ -105,7 +105,7 @@ func TestSharedCodeCases(t *testing.T) {
 func TestRefusalCodesAreTheSharedList(t *testing.T) {
 	c := loadCases(t)
 	got := RefusalCodes()
-	if len(got) != 12 || strings.Join(got, " ") != strings.Join(c.RefusalCodes, " ") {
+	if len(got) != 29 || strings.Join(got, " ") != strings.Join(c.RefusalCodes, " ") {
 		t.Fatalf("codes %v, want %v", got, c.RefusalCodes)
 	}
 	// The list is the caller's own copy.

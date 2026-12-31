@@ -91,6 +91,9 @@ print("=" * 60)
 # A did:key identity kept in memory (nothing is hosted).
 agent = vouch.AgentIdentity(persist=False)
 print(f"\n   Agent Identity: {agent.did[:50]}...")
+# A did:key names only the Ed25519 key, so a verifier is also given the
+# agent's ML-DSA key, for the post-quantum proof each credential carries.
+agent_mldsa_key = agent.signer.public_key_mldsa_multikey()
 
 
 def sign_function_call(signer, call, purpose):
@@ -123,7 +126,9 @@ for call, purpose in zip(function_calls, purposes):
 
 print("\n   Verify function call audit trail:\n")
 for credential in signed_calls:
-    is_valid, passport = vouch.verify(credential, public_key=agent.public_key_jwk)
+    is_valid, passport = vouch.verify(
+        credential, public_key=agent.public_key_jwk, mldsa_public_key=agent_mldsa_key
+    )
     if is_valid and passport:
         purpose = passport.intent.get("purpose")
         print(f'   OK {passport.action}: "{purpose}", signed by {passport.issuer[:30]}...')
@@ -138,7 +143,9 @@ print("=" * 60)
 
 # The booking was signed with nights=5 (replay_store=False: accepted above already)
 booking = signed_calls[2]
-is_valid, passport = vouch.verify(booking, public_key=agent.public_key_jwk, replay_store=False)
+is_valid, passport = vouch.verify(
+    booking, public_key=agent.public_key_jwk, mldsa_public_key=agent_mldsa_key, replay_store=False
+)
 if is_valid and passport:
     signed_nights = passport.intent["args"]["nights"]
     signed_purpose = passport.intent["purpose"]
@@ -153,7 +160,9 @@ if is_valid and passport:
 # If the middleware edits the signed credential itself, the proof breaks.
 edited = copy.deepcopy(booking)
 edited["credentialSubject"]["intent"]["args"]["nights"] = 50
-outcome = vouch.verify(edited, public_key=agent.public_key_jwk, replay_store=False)
+outcome = vouch.verify(
+    edited, public_key=agent.public_key_jwk, mldsa_public_key=agent_mldsa_key, replay_store=False
+)
 print(f"\n   Edited to nights=50, still valid? {outcome[0]} ({outcome.reason})")
 
 # Attacker tries to forge a new credential with its own key
@@ -164,7 +173,9 @@ forged = sign_function_call(
     "Hotel booking for 50-night stay",
 )
 print("\n   Attacker forges a credential with nights=50...")
-is_valid, _ = vouch.verify(forged, public_key=agent.public_key_jwk)
+is_valid, _ = vouch.verify(
+    forged, public_key=agent.public_key_jwk, mldsa_public_key=agent_mldsa_key
+)
 print(f"   Valid against agent's trusted key? {is_valid}")
 if not is_valid:
     print("   REJECTED - not signed by the Vertex AI agent's identity")

@@ -12,9 +12,16 @@ HELPER=$(VOUCH_DIR=$PWD/helper vouch whoami)
 VOUCH_DIR=$PWD/company vouch delegate --to "$AGENT" --action read --resource reports --out grant.json > /dev/null 2>&1
 VOUCH_DIR=$PWD/agent vouch delegate --to "$HELPER" --action read --resource reports/q3 --parent grant.json --out part.json > /dev/null 2>&1
 
-# 2. The server takes calls from anyone the company gave a grant to.
+# 2. The server takes calls from anyone the company gave a grant to. Each
+# party signs with two proofs, Ed25519 and post-quantum ML-DSA. A did:key
+# names the Ed25519 key alone, so the server pins each ML-DSA key.
 mkdir server
 (cd server && vouch policy init --root "$COMPANY" > /dev/null)
+for who in company agent helper; do
+  DID=$(VOUCH_DIR=$PWD/$who vouch whoami)
+  KEY=$(VOUCH_DIR=$PWD/$who vouch whoami --mldsa-key)
+  (cd server && vouch trust --mldsa-key "$DID=$KEY" > /dev/null)
+done
 
 # Both sign a call by themselves, under the grant in the file VOUCH_GRANT names.
 READ='{"action": "read", "target": "reports-api", "resource": "reports/q3"}'

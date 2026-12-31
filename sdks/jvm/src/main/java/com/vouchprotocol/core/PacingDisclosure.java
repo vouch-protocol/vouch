@@ -7,7 +7,7 @@ import java.util.Map;
 /**
  * Two sided disclosure rounds: everyone commits before anyone shows a value.
  * Records and lists of records are JSON text; anything that cannot be decided
- * is thrown, which means refuse. New in the next release.
+ * is thrown, which means refuse. New in 5.0.0.
  */
 public final class PacingDisclosure {
     private PacingDisclosure() {}
@@ -38,12 +38,12 @@ public final class PacingDisclosure {
     }
 
     /** The signed terms of a round, fixed before any commitment. */
-    public static String openDisclosureRound(VouchAgent convenor, String roundId, List<String> participants, String schema, long closingIndex, long revealIndex, String predicate) {
+    public static String openDisclosureRound(AgentIdentity convenor, String roundId, List<String> participants, String schema, long closingIndex, long revealIndex, String predicate) {
         return openDisclosureRound(convenor, roundId, participants, schema, closingIndex, revealIndex, predicate, null);
     }
 
     /** {@link #openDisclosureRound} with its optional members; {@code options} may be null. */
-    public static String openDisclosureRound(VouchAgent convenor, String roundId, List<String> participants, String schema, long closingIndex, long revealIndex, String predicate, OpenDisclosureRoundOptions options) {
+    public static String openDisclosureRound(AgentIdentity convenor, String roundId, List<String> participants, String schema, long closingIndex, long revealIndex, String predicate, OpenDisclosureRoundOptions options) {
         OpenDisclosureRoundOptions o = options == null ? new OpenDisclosureRoundOptions() : options;
         Instant now = PacingCall.now(o.validFrom);
         return new PacingCall("disclosure.openRound")
@@ -96,12 +96,12 @@ public final class PacingDisclosure {
     }
 
     /** A signed blinded commitment to a measurement. */
-    public static String commitMeasurement(VouchAgent participant, String descriptor, Number value, String blinding) {
+    public static String commitMeasurement(AgentIdentity participant, String descriptor, Number value, String blinding) {
         return commitMeasurement(participant, descriptor, value, blinding, null);
     }
 
     /** {@link #commitMeasurement} with its optional members; {@code options} may be null. */
-    public static String commitMeasurement(VouchAgent participant, String descriptor, Number value, String blinding, CommitMeasurementOptions options) {
+    public static String commitMeasurement(AgentIdentity participant, String descriptor, Number value, String blinding, CommitMeasurementOptions options) {
         CommitMeasurementOptions o = options == null ? new CommitMeasurementOptions() : options;
         Instant now = PacingCall.now(o.validFrom);
         return new PacingCall("disclosure.commitMeasurement")
@@ -133,12 +133,12 @@ public final class PacingDisclosure {
     }
 
     /** The signed value and blinding, after the round has closed. */
-    public static String revealMeasurement(VouchAgent participant, String descriptor, Number value, String blinding) {
+    public static String revealMeasurement(AgentIdentity participant, String descriptor, Number value, String blinding) {
         return revealMeasurement(participant, descriptor, value, blinding, null);
     }
 
     /** {@link #revealMeasurement} with its optional members; {@code options} may be null. */
-    public static String revealMeasurement(VouchAgent participant, String descriptor, Number value, String blinding, RevealMeasurementOptions options) {
+    public static String revealMeasurement(AgentIdentity participant, String descriptor, Number value, String blinding, RevealMeasurementOptions options) {
         RevealMeasurementOptions o = options == null ? new RevealMeasurementOptions() : options;
         Instant now = PacingCall.now(o.validFrom);
         return new PacingCall("disclosure.revealMeasurement")
@@ -213,12 +213,12 @@ public final class PacingDisclosure {
     }
 
     /** The signed closure of a round, naming who did not commit. */
-    public static String disclosureClosureRecord(VouchAgent signer, String descriptor, String state, long logSize) {
+    public static String disclosureClosureRecord(AgentIdentity signer, String descriptor, String state, long logSize) {
         return disclosureClosureRecord(signer, descriptor, state, logSize, null);
     }
 
     /** {@link #disclosureClosureRecord} valid from a given time; null is now. */
-    public static String disclosureClosureRecord(VouchAgent signer, String descriptor, String state, long logSize, Instant validFrom) {
+    public static String disclosureClosureRecord(AgentIdentity signer, String descriptor, String state, long logSize, Instant validFrom) {
         Instant now = PacingCall.now(validFrom);
         return new PacingCall("disclosure.closureRecord")
                 .put("signer", signer.did())

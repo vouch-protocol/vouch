@@ -7,6 +7,7 @@ import (
 
 	"github.com/cloudflare/circl/sign/mldsa/mldsa44"
 
+	"github.com/cloudflare/circl/sign"
 	"github.com/vouch-protocol/vouch/go-sidecar/signer"
 )
 
@@ -15,7 +16,7 @@ import (
 // is given as raw bytes, as the circl key, as a Multikey string or in a
 // {did: multikey} map, and a tampered credential must still fail.
 func TestAKeyWhoseFirstByteIsABraceVerifies(t *testing.T) {
-	var priv *mldsa44.PrivateKey
+	var priv sign.PrivateKey
 	var raw []byte
 	for i := 0; i < 5000 && priv == nil; i++ {
 		pub, candidate, err := mldsa44.GenerateKey(rand.Reader)
@@ -41,15 +42,15 @@ func TestAKeyWhoseFirstByteIsABraceVerifies(t *testing.T) {
 		t.Fatal(err)
 	}
 	did := "did:web:robot.example.com"
-	s, err := signer.New(signer.Config{DID: did, Ed25519Seed: seed, MLDSA44PrivateKey: priv})
+	s, err := signer.New(signer.Config{DID: did, Ed25519Seed: seed, MLDSAPrivateKey: priv})
 	if err != nil {
 		t.Fatal(err)
 	}
-	multikey, err := s.PublicKeyMLDSA44Multikey()
+	multikey, err := s.PublicKeyMLDSAMultikey()
 	if err != nil {
 		t.Fatal(err)
 	}
-	signed, err := SignPq(map[string]any{
+	signed, err := SignRobotPostQuantum(map[string]any{
 		"@context":          []any{vcContextV2, vouchContextV1},
 		"type":              []any{"VerifiableCredential", RobotIdentityType},
 		"issuer":            did,
@@ -62,17 +63,17 @@ func TestAKeyWhoseFirstByteIsABraceVerifies(t *testing.T) {
 	keys := kd(signed, s.PublicKeyEd25519())
 	for name, key := range map[string]any{
 		"raw bytes":  raw,
-		"circl key":  s.PublicKeyMLDSA44(),
+		"circl key":  s.PublicKeyMLDSA(),
 		"multikey":   multikey,
 		"map of did": map[string]string{did: multikey},
 	} {
-		if !VerifyRobotCredential(signed, keys, VerifyRobotCredentialOptions{Mldsa44PublicKey: key}) {
+		if !VerifyRobotCredential(signed, keys, VerifyRobotCredentialOptions{MldsaPublicKey: key}) {
 			t.Errorf("%s: a credential under a key starting with '{' did not verify", name)
 		}
 	}
 	signed["credentialSubject"].(map[string]any)["serial"] = "SN-999999"
 	for name, key := range map[string]any{"raw bytes": raw, "multikey": multikey} {
-		if VerifyRobotCredential(signed, keys, VerifyRobotCredentialOptions{Mldsa44PublicKey: key}) {
+		if VerifyRobotCredential(signed, keys, VerifyRobotCredentialOptions{MldsaPublicKey: key}) {
 			t.Errorf("%s: a tampered credential verified", name)
 		}
 	}

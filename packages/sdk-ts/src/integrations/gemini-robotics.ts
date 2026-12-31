@@ -32,7 +32,7 @@
  *
  * const robotTools = guardRobotTools(
  *   [{ declaration: moveArmDeclaration, run: moveArm, robotTool: { force: 0 } }],
- *   { robot: robotSigner, grant, trust: { [operatorDid]: operatorKey }, trail: 'robot-audit.jsonl' },
+ *   { robot: robotSigner, grant, trust: { [operatorDid]: { ed25519: operatorKey, mldsa: operatorMldsaKey } }, trail: 'robot-audit.jsonl' },
  * );
  * // Plain calls: config.tools = [{ functionDeclarations: robotTools.declarations }]
  * // Live API: session.sendToolResponse({ functionResponses: await robotTools.respond(message.toolCall) })
@@ -56,6 +56,7 @@ import { buildHandoff, buildRelease, verifyHandoff } from '../robotics/custody';
 import { geoscopePermits, verifyGeoscopedGrant } from '../robotics/dtn';
 import { isLive, verifyRobotHeartbeat } from '../robotics/liveness';
 import { verifyActionAuthorization } from '../robotics/physical_quorum';
+import type { MldsaKeys } from '../robotics/post-quantum-rule';
 import { checkRobotCredentialStatus } from '../robotics/revocation';
 import { MemoryReplayStore, type ReplayStore } from '../replay';
 import type { Signer } from '../signer';
@@ -155,9 +156,23 @@ export interface RobotWorldValues {
 export interface GuardRobotToolsOptions {
   /** The robot's Signer: its DID is the grant's holder, and it signs each allowed call. */
   robot: Signer;
+  /**
+   * `false` is the opt-out, logged when it is used: the robot signs with its
+   * Ed25519 key alone, and a signer pinned by its Ed25519 key alone is
+   * accepted. A pin that names an ML-DSA key still needs that proof.
+   * Left out, everything carries both signatures.
+   */
+  postQuantum?: boolean;
   /** The robot's grant: `{type: 'RobotToolGrant', toolGrant, areaGrant}`. */
   grant: Obj;
-  /** `{did: key}` of the operators whose grants the robot accepts. */
+  /**
+   * `{did: pin}` of the operators whose grants the robot accepts. Grants
+   * carry two signatures, Ed25519 and ML-DSA, and both must hold, so each pin
+   * names both keys, as a policy's `trust.keys` does:
+   * `{ ed25519: Multikey, mldsa: Multikey }`.
+   * `approvers`, `peers` and `stopAuthorities` take pins the same way. The
+   * robot's own ML-DSA key comes from its Signer.
+   */
   trust: Record<string, unknown>;
   /** The audit trail: a file path or an AuditTrail. Every decision is written to it. */
   trail: string | AuditTrail;
@@ -171,7 +186,7 @@ export interface GuardRobotToolsOptions {
   resolve?: (tool: string, args: Obj) => RobotWorldValues | undefined | Promise<RobotWorldValues | undefined>;
   /** Asks a person; returns their signed approval(s), or nothing. */
   approve?: (request: RobotApprovalRequest) => unknown | Promise<unknown>;
-  /** `{did: key}` of the people who may approve. */
+  /** `{did: pin}` of the people who may approve, each pin with both keys as in `trust`. */
   approvers?: Record<string, unknown>;
   /** How many approvers must agree (default 1). */
   threshold?: number;
@@ -182,7 +197,7 @@ export interface GuardRobotToolsOptions {
   approvalTimeoutSeconds?: number;
   /** Returns the emergency stops seen so far. Give it with `stopAuthorities`. */
   stops?: () => Obj[] | Promise<Obj[]>;
-  /** `{did: key}` of those allowed to stop this robot. */
+  /** `{did: pin}` of those allowed to stop this robot. A stop signed by the Ed25519 key counts, with or without its ML-DSA signature. */
   stopAuthorities?: Record<string, unknown>;
   /** Fleet or zone names a stop may name instead of the robot's DID. */
   fleet?: string[];
@@ -190,7 +205,7 @@ export interface GuardRobotToolsOptions {
   statusLists?: (url: string) => Obj | Promise<Obj>;
   /** Returns the robot's latest signed heartbeat. Given, a missing or stale one refuses every call. */
   heartbeat?: () => Obj | undefined | Promise<Obj | undefined>;
-  /** `{did: key}` of robots that may send this one messages. */
+  /** `{did: pin}` of robots that may send this one messages, each pin with both keys as in `trust`. */
   peers?: Record<string, unknown>;
   /**
    * Where messages already read are kept, until four minutes after they were
@@ -409,7 +424,9 @@ const ORDERS = new AsyncLocalStorage<Obj | undefined>();
  *   limits: { maxForceN: 20, maxSpeedMps: 0.5 },
  *   validSeconds: 3600,
  * });
- * const trust = { [operator.did]: await operator.signer.getPublicKeyMultikey() };
+ * // Grants and orders carry two signatures, so each pin names both keys.
+ * const pin = async (s: typeof robot.signer) => ({ ed25519: await s.getPublicKeyMultikey(), mldsa: s.publicKeyMLDSAMultikey() });
+ * const trust = { [operator.did]: await pin(operator.signer) };
  * let order: Record<string, unknown> | undefined;
  * const robotTools = guardRobotTools(
  *   [
@@ -428,6 +445,7 @@ const ORDERS = new AsyncLocalStorage<Obj | undefined>();
  * // In the controller, before each motor command:
  * const check = await checkMotorCommand(order, {
  *   robot: robot.did,
+ *   robotKey: await pin(robot.signer), // from the controller's own configuration
  *   trust,
  *   point: [0.5, 0.5, 0.2],
  *   forceN: 5,
@@ -452,15 +470,27 @@ export interface CheckMotorCommandOptions {
   /** The robot's DID: the order must be signed by it. */
   robot: string;
   /**
-   * The robot's public key. A did:key robot carries it in its DID; for any
-   * other robot (did:web, for example) pass it here, or the command is
-   * refused with `robot_key_needed`. Take it from the controller's own
+   * `false` is the opt-out, for a robot whose guard runs with it, and it is
+   * logged: an order or grant signed with the Ed25519 key alone is accepted
+   * when its signer's pin names no ML-DSA key.
+   */
+  postQuantum?: boolean;
+  /**
+   * The robot's pin: `{ ed25519, mldsa }`, its two public keys. The order
+   * carries both signatures, so a did:key robot, which carries its Ed25519
+   * key in its DID, still needs its pin for the ML-DSA key. For any other
+   * robot (did:web, for example) the command is refused with
+   * `robot_key_needed` when this is left out. Take it from the controller's own
    * configuration, never from the order or a message: it is what ties the
    * order to the robot. It only checks the robot's own signature and never
    * starts a grant.
    */
-  robotKey?: PublicKeyInput;
-  /** `{did: key}` of the operators whose grants the robot accepts. */
+  robotKey?: PublicKeyInput | { ed25519: PublicKeyInput; mldsa?: string | Uint8Array };
+  /**
+   * `{did: pin}` of the operators whose grants the robot accepts, each pin
+   * with both keys: `{ ed25519: Multikey, mldsa: Multikey }`. The order and
+   * its grants carry two signatures, Ed25519 and ML-DSA, and both must hold.
+   */
   trust: Record<string, unknown>;
   /** Where the command moves to, in meters, in the work area's frame. */
   point: number[];
@@ -476,7 +506,7 @@ export interface CheckMotorCommandOptions {
    * that cannot be read count as a stop.
    */
   stops?: () => Obj[] | Promise<Obj[]>;
-  /** `{did: key}` of those allowed to stop this robot. */
+  /** `{did: pin}` of those allowed to stop this robot. A stop signed by the Ed25519 key counts, with or without its ML-DSA signature. */
   stopAuthorities?: Record<string, unknown>;
   /** Fleet or zone names a stop may name instead of the robot's DID. */
   fleet?: string[];
@@ -517,7 +547,9 @@ export interface CheckMotorCommandOptions {
  *   limits: { maxForceN: 20, maxSpeedMps: 0.5 },
  *   validSeconds: 3600,
  * });
- * const trust = { [operator.did]: await operator.signer.getPublicKeyMultikey() };
+ * // Grants and orders carry two signatures, so each pin names both keys.
+ * const pin = async (s: typeof robot.signer) => ({ ed25519: await s.getPublicKeyMultikey(), mldsa: s.publicKeyMLDSAMultikey() });
+ * const trust = { [operator.did]: await pin(operator.signer) };
  * let order: Record<string, unknown> | undefined;
  * const robotTools = guardRobotTools(
  *   [
@@ -536,6 +568,7 @@ export interface CheckMotorCommandOptions {
  * // In the controller, before each motor command:
  * const check = await checkMotorCommand(order, {
  *   robot: robot.did,
+ *   robotKey: await pin(robot.signer), // from the controller's own configuration
  *   trust,
  *   point: [0.5, 0.5, 0.2],
  *   forceN: 5,
@@ -547,22 +580,27 @@ export interface CheckMotorCommandOptions {
  */
 export async function checkMotorCommand(order: unknown, opts: CheckMotorCommandOptions): Promise<MotorCheck> {
   checkStopOptions(opts.stops, opts.stopAuthorities, opts.fleet);
+  const both = postQuantumChoice(opts.postQuantum, 'checkMotorCommand');
   const moment = opts.now ?? new Date();
   const no = (reasons: string[], instruction = ''): MotorCheck => ({ ok: false, reasons, instruction });
   const targets = new Set([opts.robot, ...(opts.fleet ?? [])]);
-  if (await stopInForce(opts.stops, opts.stopAuthorities ?? {}, targets, moment)) return no(['stopped']);
+  const trust = pinned(opts.trust, 'trust');
+  const robotPin = pinned(opts.robotKey === undefined ? {} : { [opts.robot]: opts.robotKey }, 'robotKey');
+  if (await stopInForce(opts.stops, pinned(opts.stopAuthorities, 'stopAuthorities').ed25519, targets, moment)) return no(['stopped']);
   if (!isObj(order) || order.issuer !== opts.robot) return no(['order_not_verified']);
   if (opts.robotKey === undefined && !String(opts.robot).startsWith('did:key:')) return no(['robot_key_needed']);
   let valid = false;
   try {
-    const result = await verify(order as unknown as VouchCredential, opts.robotKey, {
-      trustedRoot: opts.trust as never,
+    const result = await verify(order as unknown as VouchCredential, robotPin.ed25519[opts.robot] as PublicKeyInput | undefined, {
+      trustedRoot: trust.ed25519 as never,
+      mldsaKeyResolver: mldsaLookup(trust.mldsa, opts.robot, robotPin.mldsa[opts.robot]),
+      requirePostQuantum: both,
       allowDidResolution: false,
       replayStore: false,
       checkStatus: false,
       now: moment,
     });
-    valid = result.isValid === true;
+    valid = result.valid === true;
   } catch {
     valid = false;
   }
@@ -574,9 +612,12 @@ export async function checkMotorCommand(order: unknown, opts: CheckMotorCommandO
   if (!valid || typeof instruction !== 'string' || !isObj(areaGrant) || grants.length === 0 || !grants.every(isObj)) {
     return no(['order_not_verified']);
   }
-  const status = await revocationCode([...grants, areaGrant], opts.trust, opts.statusLists, moment);
+  const status = await revocationCode([...grants, areaGrant], trust.ed25519, opts.statusLists, moment, trust.mldsa);
   if (status) return no([status], instruction);
-  const subject = verifyGeoscopedGrant(areaGrant, opts.trust as never, undefined, moment);
+  const subject = verifyGeoscopedGrant(areaGrant, trust.ed25519 as never, undefined, moment, {
+    mldsaKeys: trust.mldsa,
+    requirePostQuantum: both,
+  });
   if (!isObj(subject) || subject.id !== opts.robot) return no(['area_not_verified'], instruction);
   const point = Array.isArray(opts.point) ? opts.point : [];
   if (point.length !== 3 || !point.every(finite) || !geoscopePermits(subject, point as [number, number, number])) {
@@ -616,6 +657,53 @@ function checkStopOptions(stops: unknown, authorities: unknown, fleet?: unknown)
   }
 }
 
+/**
+ * Split `{did: key}` into its Ed25519 keys and its ML-DSA keys. A key is the
+ * DID's Ed25519 key, or a pin `{ ed25519, mldsa }`. Throws for a pin with no
+ * Ed25519 key, or with a key a robot check does not read.
+ */
+function pinned(keys: Record<string, unknown> | undefined, name: string): { ed25519: Record<string, unknown>; mldsa: MldsaKeys } {
+  const ed25519: Record<string, unknown> = {};
+  const mldsa: MldsaKeys = {};
+  for (const [did, key] of Object.entries(keys ?? {})) {
+    if (isObj(key) && ('ed25519' in key || 'mldsa' in key)) {
+      const other = Object.keys(key).filter((k) => k !== 'ed25519' && k !== 'mldsa').sort();
+      if (other.length > 0 || key.ed25519 === undefined || key.ed25519 === null) {
+        throw new Error(
+          `${name}: the pin of ${did.slice(0, 80)} names "ed25519" and "mldsa" keys only, and always its Ed25519 key` +
+            (other.length > 0 ? `, not "${other[0]}"` : ''),
+        );
+      }
+      ed25519[did] = key.ed25519;
+      if (key.mldsa !== undefined && key.mldsa !== null) mldsa[did] = key.mldsa as string | Uint8Array;
+    } else {
+      ed25519[did] = key;
+    }
+  }
+  return { ed25519, mldsa };
+}
+
+/**
+ * The guard's post-quantum choice: left out or true keeps the defaults (two
+ * signatures on everything the robot signs, both checked everywhere).
+ * `false` is the opt-out, and it is logged: the robot signs with its Ed25519
+ * key alone, and a signer pinned by its Ed25519 key alone is accepted. A pin
+ * that names an ML-DSA key still needs that proof.
+ */
+function postQuantumChoice(value: unknown, where: string): boolean | undefined {
+  if (value === undefined || value === true) return value;
+  if (value !== false) throw new TypeError('postQuantum must be true or false');
+  console.warn(
+    `${where} runs with postQuantum: false: the robot signs with its Ed25519 key alone, and a signer pinned by its Ed25519 key alone is accepted. A pinned ML-DSA key still needs its proof.`
+  );
+  return false;
+}
+
+/** A key lookup for the main verifier: `robot`'s own ML-DSA key, else the one pinned in `trust`. */
+function mldsaLookup(trust: MldsaKeys, robot: string, own: string | Uint8Array | undefined): (did: string) => string | Uint8Array | undefined {
+  return (did) => (did === robot ? own : Object.prototype.hasOwnProperty.call(trust, did) ? trust[did] : undefined);
+}
+
 /** Whether `entry` has the parts every signed stop has. Whether the signature holds is a separate question. */
 function readableStop(entry: unknown): boolean {
   if (!isObj(entry) || !entry.issuer || !entry.proof) return false;
@@ -646,9 +734,12 @@ async function stopInForce(
     if (!readableStop(credential)) return true;
     let answer: { ok: boolean; subject?: Obj };
     try {
+      // A stop fails safe: one signed by a trusted authority's Ed25519 key
+      // is honored, with or without its ML-DSA proof.
       answer = verifyKillswitchCredential(credential as Obj, authorities as never, {
         trustedAuthorities: new Set(Object.keys(authorities)),
         now,
+        requirePostQuantum: false,
       });
     } catch {
       continue;
@@ -667,6 +758,7 @@ async function revocationCode(
   trust: Record<string, unknown>,
   statusLists: ((url: string) => Obj | Promise<Obj>) | undefined,
   now: Date,
+  mldsaKeys: MldsaKeys | undefined,
 ): Promise<string | undefined> {
   for (const credential of credentials) {
     if (!isObj(credential)) return 'status_unknown';
@@ -679,7 +771,7 @@ async function revocationCode(
     for (const url of [...urls].sort() as string[]) {
       try {
         const list = await statusLists(url);
-        if (checkRobotCredentialStatus(credential, list, { keys: trust as never, now })) return 'revoked';
+        if (checkRobotCredentialStatus(credential, list, { keys: trust as never, now, mldsaKeys })) return 'revoked';
       } catch {
         return 'status_unknown';
       }
@@ -835,7 +927,9 @@ function specOf(def: RobotToolDefinition, params: string[]): ToolSpec {
  * const robotTools = guardRobotTools([moveArm], {
  *   robot: robot.signer,
  *   grant,
- *   trust: { [operator.did]: await operator.signer.getPublicKeyMultikey() },
+ *   trust: {
+ *     [operator.did]: { ed25519: await operator.signer.getPublicKeyMultikey(), mldsa: operator.signer.publicKeyMLDSAMultikey() },
+ *   },
  *   nearHumans: () => false,
  *   trail: path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'er2-')), 'robot-audit.jsonl'),
  * });
@@ -853,7 +947,13 @@ export class RobotTools {
   readonly trail: AuditTrail;
   private readonly tools = new Map<string, Tool>();
   private readonly usedActions = new Set<string>();
+  /** The options, with each pin's Ed25519 key in place of the pin. */
   private readonly opts: GuardRobotToolsOptions;
+  private readonly trustMldsa: MldsaKeys;
+  private readonly approversMldsa: MldsaKeys;
+  private readonly peersMldsa: MldsaKeys;
+  /** The guard's post-quantum choice: undefined keeps the defaults, false is the opt-out. */
+  private readonly both: boolean | undefined;
   private readonly threshold: number;
   private readonly timeoutMs: number;
   private readonly repeatWindow: number;
@@ -896,7 +996,20 @@ export class RobotTools {
     this.peerStore = peerStore;
     const repeat = opts.repeatWindowSeconds ?? 0;
     if (!finite(repeat) || repeat < 0) throw new Error('repeatWindowSeconds must be a number of seconds, zero or more');
-    this.opts = opts;
+    this.both = postQuantumChoice(opts.postQuantum, 'guardRobotTools');
+    const trust = pinned(opts.trust, 'trust');
+    const approvers = pinned(opts.approvers, 'approvers');
+    const peers = pinned(opts.peers, 'peers');
+    this.trustMldsa = trust.mldsa;
+    this.approversMldsa = approvers.mldsa;
+    this.peersMldsa = peers.mldsa;
+    this.opts = {
+      ...opts,
+      trust: trust.ed25519,
+      approvers: opts.approvers === undefined ? undefined : approvers.ed25519,
+      peers: opts.peers === undefined ? undefined : peers.ed25519,
+      stopAuthorities: opts.stopAuthorities === undefined ? undefined : pinned(opts.stopAuthorities, 'stopAuthorities').ed25519,
+    };
     this.threshold = threshold;
     this.timeoutMs = timeout * 1000;
     this.repeatWindow = repeat;
@@ -1116,11 +1229,17 @@ export class RobotTools {
         toActor: this.robotDid,
         release,
         validSeconds: PEER_MESSAGE_SECONDS,
+        postQuantum: this.both !== false && this.opts.robot.hasMLDSAKey(),
       });
       const ok = verifyHandoff(handoff, { [this.robotDid]: await this.opts.robot.getPublicKeyMultikey() } as never, {
+        mldsaKeys: {
+          ...(Object.prototype.hasOwnProperty.call(this.peersMldsa, sender) ? { [sender]: this.peersMldsa[sender] } : {}),
+          ...this.ownMldsaKeys(),
+        },
         taskId,
         releaserKeys: { [sender]: peers[sender] } as never,
         requireRelease: true,
+        requirePostQuantum: this.both,
         fromActor: sender,
         toActor: this.robotDid,
         now,
@@ -1234,13 +1353,27 @@ export class RobotTools {
     return stopInForce(this.opts.stops, this.opts.stopAuthorities ?? {}, this.stopTargets, this.now());
   }
 
+  /**
+   * `{robot DID: ML-DSA public key}` when the robot's Signer holds one, else
+   * empty. Empty with the opt-out too: the robot then signs with its Ed25519
+   * key alone.
+   */
+  private ownMldsaKeys(): MldsaKeys {
+    const robot = this.opts.robot;
+    return this.both !== false && robot.hasMLDSAKey() ? { [this.robotDid]: robot.publicKeyMLDSA() } : {};
+  }
+
   private async heartbeatLive(): Promise<boolean> {
     try {
       const beat = await this.opts.heartbeat!();
       if (!isObj(beat)) return false;
       const now = this.now();
       const key = await this.opts.robot.getPublicKeyMultikey();
-      const { ok } = verifyRobotHeartbeat(beat, { [this.robotDid]: key } as never, { now });
+      const { ok } = verifyRobotHeartbeat(beat, { [this.robotDid]: key } as never, {
+        now,
+        mldsaKeys: this.ownMldsaKeys(),
+        requirePostQuantum: this.both,
+      });
       return ok && isObj(beat.credentialSubject) && beat.credentialSubject.id === this.robotDid && isLive(beat, { now });
     } catch {
       return false;
@@ -1250,7 +1383,7 @@ export class RobotTools {
   /** undefined when neither grant is revoked; a refusal code otherwise. */
   private checkRevocation(): Promise<string | undefined> {
     const grant = this.opts.grant;
-    return revocationCode([grant.toolGrant, grant.areaGrant], this.opts.trust, this.opts.statusLists, this.now());
+    return revocationCode([grant.toolGrant, grant.areaGrant], this.opts.trust, this.opts.statusLists, this.now(), this.trustMldsa);
   }
 
   /**
@@ -1277,6 +1410,7 @@ export class RobotTools {
         intent: intent as never,
         parentCredential: this.opts.grant.toolGrant as never,
         validSeconds: ORDER_SECONDS,
+        postQuantum: this.both,
       });
     } catch (e) {
       const text = e instanceof Error ? e.message : String(e);
@@ -1293,12 +1427,14 @@ export class RobotTools {
     const robotKey = await this.opts.robot.getPublicKeyMultikey();
     const result = await verify(credential as unknown as VouchCredential, robotKey as never, {
       trustedRoot: this.opts.trust as never,
+      mldsaKeyResolver: mldsaLookup(this.trustMldsa, this.robotDid, this.ownMldsaKeys()[this.robotDid]),
+      requirePostQuantum: this.both,
       allowDidResolution: false,
       replayStore: false,
       checkStatus: false,
       now: this.now(),
     });
-    return result.isValid === true;
+    return result.valid === true;
   }
 
   private amount(value: RobotAmount | undefined, args: Obj): unknown {
@@ -1336,7 +1472,10 @@ export class RobotTools {
   }
 
   private async checkArea(tool: Tool, checked: Checked, cid: string): Promise<void> {
-    const subject = verifyGeoscopedGrant(this.opts.grant.areaGrant as Obj, this.opts.trust as never, undefined, this.now());
+    const subject = verifyGeoscopedGrant(this.opts.grant.areaGrant as Obj, this.opts.trust as never, undefined, this.now(), {
+      mldsaKeys: this.trustMldsa,
+      requirePostQuantum: this.both,
+    });
     if (!isObj(subject) || subject.id !== this.robotDid) throw this.no(tool, cid, 'area_not_verified');
     // A hand-off tool has no point here: the robot's own controller checks
     // each motor command against the signed order (checkMotorCommand).
@@ -1521,6 +1660,8 @@ export class RobotTools {
         threshold: this.threshold,
         approverSet: Object.keys(this.opts.approvers ?? {}),
         now: this.now(),
+        mldsaKeys: this.approversMldsa,
+        requirePostQuantum: this.both,
       });
     } catch {
       ok = false;
@@ -1627,7 +1768,9 @@ function sortKeys(v: unknown): unknown {
  * const robotTools = guardRobotTools([moveArm], {
  *   robot: robot.signer,
  *   grant,
- *   trust: { [operator.did]: await operator.signer.getPublicKeyMultikey() },
+ *   trust: {
+ *     [operator.did]: { ed25519: await operator.signer.getPublicKeyMultikey(), mldsa: operator.signer.publicKeyMLDSAMultikey() },
+ *   },
  *   nearHumans: () => false,
  *   trail: path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'er2-')), 'robot-audit.jsonl'),
  * });
@@ -1658,6 +1801,12 @@ export interface IssueRobotGrantOptions {
   resource?: string;
   /** Default: a fresh UUID URN. */
   grantId?: string;
+  /**
+   * `false` signs both grants with the Ed25519 key alone. A robot then
+   * accepts them only when its guard runs with `postQuantum: false` too.
+   * Left out, both carry two signatures, so the operator needs an ML-DSA key.
+   */
+  postQuantum?: boolean;
 }
 
 /**
@@ -1694,6 +1843,9 @@ export async function issueRobotGrant(operator: Signer, opts: IssueRobotGrantOpt
     throw new Error('validSeconds must be a positive whole number of seconds');
   }
   if (opts.rate !== undefined) takeRate(opts.rate, [], 0);
+  if (opts.postQuantum !== undefined && typeof opts.postQuantum !== 'boolean') {
+    throw new TypeError('postQuantum must be true or false');
+  }
   const intent: Obj = {
     action: names.length > 1 ? names : names[0],
     target: opts.robot,
@@ -1701,13 +1853,14 @@ export async function issueRobotGrant(operator: Signer, opts: IssueRobotGrantOpt
     delegatee: opts.robot,
   };
   if (opts.rate !== undefined) intent.rate = { ...opts.rate };
-  const toolGrant = await operator.sign({ intent: intent as never, validSeconds: opts.validSeconds });
+  const toolGrant = await operator.sign({ intent: intent as never, validSeconds: opts.validSeconds, postQuantum: opts.postQuantum });
   const areaGrant = await buildGeoscopedGrant(operator, {
     holderDid: opts.robot,
     grantId: opts.grantId ?? `urn:uuid:${crypto.randomUUID()}`,
     region: opts.area,
     validSeconds: opts.validSeconds,
     physicalScope: opts.limits,
+    postQuantum: opts.postQuantum,
   });
   return { type: ROBOT_GRANT_TYPE, toolGrant, areaGrant };
 }

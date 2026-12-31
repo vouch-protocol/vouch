@@ -17,6 +17,8 @@ import (
 // conforms to all five built-in profiles, each signed attestation verifies,
 // the VLA gate allows the safe actions and denies the over-speed and
 // out-of-zone ones, and the black-box chain verifies and detects tampering.
+// As in the examples, every party signs with both proofs and every check
+// needs both.
 
 var exampleProfileIDs = []string{
 	"eu-ai-act-high-risk",
@@ -31,7 +33,7 @@ func exampleDigest(data []byte) string {
 	return "u" + base64.RawURLEncoding.EncodeToString(sum[:])
 }
 
-// exampleEvidencePack builds the six-credential evidence pack the example
+// exampleEvidencePack builds the seven-credential evidence pack the example
 // command assembles: identity, provenance, scope, safety record, heartbeat,
 // and perception provenance.
 func exampleEvidencePack(t *testing.T, robot, authority *signer.Signer, robotDID string) []map[string]any {
@@ -86,6 +88,13 @@ func exampleEvidencePack(t *testing.T, robot, authority *signer.Signer, robotDID
 		t.Fatal(err)
 	}
 
+	killswitch, err := BuildKillswitchCredential(authority, BuildKillswitchOptions{
+		Target: robotDID, Reason: "pre-deployment emergency stop drill",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
 	scopeObj := scope["credentialSubject"].(map[string]any)["physicalScope"].(map[string]any)
 	collector := NewMotionCollector(scopeObj)
 	if err := collector.Record(MotionRecord{
@@ -113,10 +122,11 @@ func exampleEvidencePack(t *testing.T, robot, authority *signer.Signer, robotDID
 		t.Fatal(err)
 	}
 
-	return []map[string]any{identity, prov, scope, record, heartbeat, perception}
+	return []map[string]any{identity, prov, scope, record, killswitch, heartbeat, perception}
 }
 
 func TestEvidencePackConformsToAllProfiles(t *testing.T) {
+	realDefaults(t)
 	robotDID := "did:web:ar7.example.com"
 	robot := newRobot(t, robotDID)
 	authority := newRobot(t, "did:web:assessor.example.com")
@@ -134,7 +144,7 @@ func TestEvidencePackConformsToAllProfiles(t *testing.T) {
 
 	// Without the heartbeat and perception credentials, iso-ts-15066 and
 	// ul-3300 must report gaps while eu-ai-act-high-risk still conforms.
-	base := creds[:4]
+	base := creds[:5]
 	for pid, wantConforms := range map[string]bool{
 		"iso-ts-15066": false, "ul-3300": false, "eu-ai-act-high-risk": true,
 	} {
@@ -149,6 +159,7 @@ func TestEvidencePackConformsToAllProfiles(t *testing.T) {
 }
 
 func TestEvidencePackAttestationsVerify(t *testing.T) {
+	realDefaults(t)
 	robotDID := "did:web:ar7.example.com"
 	robot := newRobot(t, robotDID)
 	assessor := newRobot(t, "did:web:assessor.example.com")
@@ -165,20 +176,21 @@ func TestEvidencePackAttestationsVerify(t *testing.T) {
 		if err != nil {
 			t.Fatalf("BuildConformanceAttestation(%s): %v", pid, err)
 		}
-		ok, subject := VerifyConformanceAttestation(att, kd(att, assessor.PublicKeyEd25519()), VerifyConformanceAttestationOptions{})
+		ok, subject := VerifyConformanceAttestation(att, both(assessor), VerifyConformanceAttestationOptions{})
 		if !ok {
 			t.Fatalf("attestation for %s does not verify", pid)
 		}
 		if subject["profileId"] != pid || subject["conforms"] != true {
 			t.Errorf("attestation subject for %s wrong: %v", pid, subject)
 		}
-		if wrongOK, _ := VerifyConformanceAttestation(att, kd(att, robot.PublicKeyEd25519()), VerifyConformanceAttestationOptions{}); wrongOK {
+		if wrongOK, _ := VerifyConformanceAttestation(att, both(robot), VerifyConformanceAttestationOptions{}); wrongOK {
 			t.Errorf("attestation for %s verified under the wrong key", pid)
 		}
 	}
 }
 
 func TestVlaLoopGateAndBlackbox(t *testing.T) {
+	realDefaults(t)
 	robotDID := "did:web:ar7.example.com"
 	robot := newRobot(t, robotDID)
 

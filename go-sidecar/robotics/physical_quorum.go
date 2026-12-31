@@ -16,6 +16,8 @@ import (
 	"crypto/ed25519"
 	"encoding/base64"
 	"errors"
+	"github.com/cloudflare/circl/sign"
+
 	"github.com/vouch-protocol/vouch/go-sidecar/internal/core"
 	"time"
 
@@ -24,9 +26,9 @@ import (
 
 // Physical-quorum constants.
 const (
-	ActionApprovalType = "PhysicalActionApprovalCredential"
-	Approve            = "approve"
-	Reject             = "reject"
+	ApprovalType = "VouchApproval"
+	Approve      = "approve"
+	Reject       = "reject"
 	// DefaultApprovalSeconds is an approval's life when the builder is given
 	// none: approvals are short-lived.
 	DefaultApprovalSeconds = 300
@@ -43,6 +45,10 @@ type BuildApprovalOptions struct {
 	Decision     string
 	ValidSeconds int
 	ValidFrom    time.Time
+	// PostQuantum says whether the credential carries the ML-DSA proof beside
+	// the Ed25519 one. nil, the default, means yes, so the signer needs its
+	// ML-DSA key. signer.Bool(false) signs with the Ed25519 key alone.
+	PostQuantum *bool
 }
 
 // BuildActionApproval builds a signed approval (or rejection) by one approver for a
@@ -62,7 +68,7 @@ func BuildActionApproval(approver *signer.Signer, opts BuildApprovalOptions) (ma
 	if _, err := windowArgs(p, opts.ValidFrom, life, "validFrom"); err != nil {
 		return nil, err
 	}
-	return build(approver, "build_action_approval", withParams(p))
+	return build(approver, "build_action_approval", withParams(p), opts.PostQuantum)
 }
 
 // VerifyAuthorizationOptions configures VerifyActionAuthorization. ApproverKeys maps
@@ -76,6 +82,15 @@ type VerifyAuthorizationOptions struct {
 	Threshold    int
 	ApproverSet  map[string]bool
 	Now          time.Time
+	// MLDSAKeys are the ML-DSA public keys you know, by DID. A credential
+	// from one of these DIDs must carry a good ML-DSA proof under that key,
+	// even with RequirePostQuantum false.
+	MLDSAKeys map[string]sign.PublicKey
+	// RequirePostQuantum: nil, the default, means true: a credential with the
+	// Ed25519 proof alone is refused, and so is a proof set whose issuer has
+	// no key in MLDSAKeys. signer.Bool(false) lets the Ed25519 proof decide
+	// when the issuer's ML-DSA key is not known.
+	RequirePostQuantum *bool
 }
 
 // VerifyActionAuthorization verifies that a high-consequence physical action is
@@ -97,10 +112,10 @@ func VerifyActionAuthorization(approvals []map[string]any, opts VerifyAuthorizat
 			keys[did] = b64url(pub)
 		}
 	}
-	res, err := rcallObject("verify_action_authorization", map[string]any{"now": nowArg(opts.Now), "params": map[string]any{
+	res, err := rcallObject("verify_action_authorization", withRule(map[string]any{"now": nowArg(opts.Now), "params": map[string]any{
 		"approvals": anyMaps(approvals), "actionId": opts.ActionID, "robotDid": opts.RobotDID,
 		"approverKeys": keys, "threshold": opts.Threshold, "approverSet": setList(opts.ApproverSet),
-	}})
+	}}, optRule(opts.MLDSAKeys, opts.RequirePostQuantum)))
 	if err != nil {
 		return false, nil, errors.New("robotics: " + err.Error())
 	}

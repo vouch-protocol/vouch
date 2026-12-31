@@ -31,7 +31,7 @@
 //! # }
 //! ```
 //!
-//! New in the next release.
+//! New in 5.0.0.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;

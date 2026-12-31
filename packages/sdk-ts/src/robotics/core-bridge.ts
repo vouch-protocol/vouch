@@ -14,6 +14,7 @@ import { lifetimeMs } from '../lifetime';
 import { b58decode, decode as decodeMultikey } from '../multikey';
 import type { Signer } from '../signer';
 
+import { type PostQuantumCheck, pqRule, signingMembers } from './post-quantum-rule';
 import { type Keys, PinnedIssuer, issuerId, noKeySource, rawOf } from './verify';
 
 type Obj = Record<string, unknown>;
@@ -198,7 +199,8 @@ export function paramKeys(
 
 /**
  * Run a params-style verifier facade (`verify_*_params`): the credential, the
- * caller's key source and the facade's own options. Answers the subject, or
+ * caller's key source and the facade's own options. `check` carries the
+ * verifier's clock and its post-quantum rule. Answers the subject, or
  * undefined when it does not verify or the request is refused.
  */
 export function paramsVerify(
@@ -206,30 +208,44 @@ export function paramsVerify(
   credential: unknown,
   keys: Keys,
   extra: Obj,
-  now?: Date | string | null,
+  check: { now?: Date | string | null } & PostQuantumCheck,
   pin?: string | null,
   extraDids: Array<string | null | undefined> = []
 ): Obj | undefined {
+  const rule = pqRule(check);
   const k = paramKeys(keys, [credential], extraDids, pin);
   if (!k) return undefined;
   return rverify(name, {
     publicKey: k.publicKey,
-    params: defined({ ...extra, credential, ...k.keyParams, now: nowArg(now) }),
+    params: defined({ ...extra, credential, ...k.keyParams, now: nowArg(check.now) }),
+    ...rule,
   });
 }
 
 /**
- * Build and sign a robotics credential with any Signer, local or backend:
- * the core lays out the credential and its proof (`prepare:<builder>`), the
- * Signer signs that exact proof, and the core attaches and checks the
- * signature (`finish`). `request` is the builder's request without the seed.
+ * Build and sign a robotics credential with any Signer: the core lays out
+ * the credential and its proof (`prepare:<builder>`), the Signer signs that
+ * exact proof, and the core attaches and checks the signature (`finish`).
+ * `request` is the builder's request without the seed.
+ *
+ * By default `finish` also adds the ML-DSA proof from the Signer's ML-DSA
+ * key pair, so the credential carries two proofs. A Signer with no ML-DSA
+ * key (a backend Signer among them) is refused before anything is signed,
+ * unless `postQuantum` is false, which keeps the Ed25519 proof alone.
  */
 export async function signedBuild(
   builder: string,
   signer: Signer,
   request: Obj,
-  wrap: (e: unknown) => Error = (e) => (e instanceof Error ? e : new Error(String(e)))
+  wrap: (e: unknown) => Error = (e) => (e instanceof Error ? e : new Error(String(e))),
+  postQuantum?: boolean
 ): Promise<Record<string, unknown>> {
+  let how: Obj;
+  try {
+    how = signingMembers(signer, postQuantum);
+  } catch (e) {
+    throw wrap(e);
+  }
   const { rawKey } = decodeMultikey(await signer.getPublicKeyMultikey());
   const publicKey = b64(rawKey);
   let prepared: { credential: Obj; signingInput: string };
@@ -255,6 +271,7 @@ export async function signedBuild(
       credential: prepared.credential,
       signature: b64(b58decode(value.slice(1))),
       publicKey,
+      ...how,
     });
   } catch (e) {
     throw wrap(e);

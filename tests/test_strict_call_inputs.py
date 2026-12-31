@@ -24,7 +24,7 @@ from vouch._help import help_for
 from vouch.guard import Guard, http_resource
 from vouch.keys import generate_identity
 from vouch.policy import Policy
-from vouch.replay import MemoryNonceTracker
+from vouch.replay import MemoryReplayStore
 from vouch.telemetry import log_digest
 
 CARD_RULE = {
@@ -59,7 +59,7 @@ def _card_guard(*signers: Signer, trust: Optional[Dict[str, Any]] = None) -> Gua
         },
         env={},
     )
-    return Guard(policy, replay_store=MemoryNonceTracker(), did_fetch=lambda did: docs[did])
+    return Guard(policy, replay_store=MemoryReplayStore(), did_fetch=lambda did: docs[did])
 
 
 def _sign_as_is(signer: Signer, card: Dict[str, Any], **options: Any) -> Dict[str, Any]:
@@ -1020,7 +1020,7 @@ def _tool_guard(signer: Signer) -> Guard:
         },
         env={},
     )
-    return Guard(policy, replay_store=MemoryNonceTracker())
+    return Guard(policy, replay_store=MemoryReplayStore())
 
 
 REPEATED = [
@@ -1240,7 +1240,7 @@ def _http_guard(signer: Signer, **sections: Any) -> Guard:
         },
         env={},
     )
-    return Guard(policy, replay_store=MemoryNonceTracker())
+    return Guard(policy, replay_store=MemoryReplayStore())
 
 
 def _header_pairs(credential: str, other: str) -> List[List[Any]]:
@@ -1285,7 +1285,7 @@ def test_a_route_refuses_two_credential_headers(caplog: pytest.LogCaptureFixture
 
     @app.post("/charge")
     async def charge(passport: Any = Depends(route_guard())):  # noqa: B008
-        return {"agent": passport.iss}
+        return {"agent": passport.issuer}
 
     client = TestClient(app)
     body = b'{"amount":5}'
@@ -1296,7 +1296,9 @@ def test_a_route_refuses_two_credential_headers(caplog: pytest.LogCaptureFixture
 
     for pairs in _header_pairs(signed(), signed()):
         caplog.clear()
-        with caplog.at_level("INFO", logger="vouch.guard"):
+        # At DEBUG the guard says every refusal in full, so each request shows
+        # its own line (at INFO, the same refusal is counted after five).
+        with caplog.at_level("DEBUG", logger="vouch.guard"):
             answer = client.post("/charge", content=body, headers=pairs)
         assert answer.status_code == 401, pairs
         assert answer.json()["detail"] == {
@@ -1544,7 +1546,7 @@ def test_a_guard_refuses_a_call_when_the_list_names_a_member_twice(text: str) ->
     policy = _http_guard(signer).policy
     guard = Guard(
         policy,
-        replay_store=MemoryNonceTracker(),
+        replay_store=MemoryReplayStore(),
         revocation_registry=RevocationRegistry(_store(text)),
     )
     credential = signer.sign(action="read", target="api", resource="r")
@@ -1576,7 +1578,7 @@ def test_a_revocation_list_that_holds_nan_or_infinity_is_refused(text: str) -> N
         signer = _signer(did=did)
         guard = Guard(
             _http_guard(signer).policy,
-            replay_store=MemoryNonceTracker(),
+            replay_store=MemoryReplayStore(),
             revocation_registry=RevocationRegistry(_store(text)),
         )
         credential = signer.sign(action="read", target="api", resource="r")

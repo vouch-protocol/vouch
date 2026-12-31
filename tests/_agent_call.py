@@ -16,7 +16,7 @@ from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional
 
 from vouch.guard import AuthorityFacts, Call, Guard
-from vouch.replay import MemoryNonceTracker
+from vouch.replay import MemoryReplayStore
 from vouch.policy import Policy
 
 _FAILED = {
@@ -108,7 +108,7 @@ def agent_call(
     current_authority_status: Optional[str] = None,
     live_cosign_ok: Optional[bool] = None,
     check_status: bool = True,
-    trusted_roots: Any = None,
+    trusted_root: Any = None,
     allow_did_resolution: bool = True,
     expected_vitals: Any = None,
     live_pass_threshold: Optional[int] = None,
@@ -144,10 +144,8 @@ def agent_call(
         trust["keys"][issuer] = caller_key
     elif isinstance(issuer, str) and issuer.startswith("did:key:"):
         trust["issuers"] = [issuer]
-    if trusted_roots:
-        trust["roots"] = (
-            list(trusted_roots) if not isinstance(trusted_roots, str) else [trusted_roots]
-        )
+    if trusted_root:
+        trust["roots"] = list(trusted_root) if not isinstance(trusted_root, str) else [trusted_root]
 
     vitals_services: List[str] = []
     quorum = 1
@@ -230,7 +228,7 @@ def agent_call(
             equivocation_keys=equivocation_keys,
         )
 
-    store = replay_store if replay_store not in (None, False, True) else MemoryNonceTracker()
+    store = replay_store if replay_store not in (None, False, True) else MemoryReplayStore()
     if not callable(getattr(store, "check_and_mark_sync", None)):
 
         class _Unusable:

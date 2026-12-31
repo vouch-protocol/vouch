@@ -62,7 +62,7 @@ def _guarded(case: Dict[str, Any]) -> None:
 
     given = case["decision"]
     passport = given["passport"] and SimpleNamespace(
-        iss=given["passport"]["iss"], credential_id=given["passport"]["credentialId"]
+        issuer=given["passport"]["issuer"], credential_id=given["passport"]["credentialId"]
     )
     decision = Decision(
         given["allowed"],
@@ -94,10 +94,11 @@ def _verified(case: Dict[str, Any]) -> None:
 
     outcome = vouch.verify(
         case["credential"],
-        trusted_roots=case["trustedRoots"],
+        trusted_root=case["trustedRoot"],
         now=parse_protocol_time(case["now"]),
         replay_store=False,
         allow_did_resolution=False,
+        require_post_quantum=case["requirePostQuantum"],
     )
     assert (outcome.valid, outcome.reason) == (case["valid"], case["reason"]), outcome.reason
 
@@ -294,7 +295,7 @@ def guards() -> List[Dict[str, Any]]:
     from vouch.guard import _engine
 
     agent, partner = "did:web:agent.example", "did:web:partner.example"
-    seen = {"iss": agent, "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000001"}
+    seen = {"issuer": agent, "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000001"}
 
     def yes(**changes: Any) -> Dict[str, Any]:
         given = {"passport": dict(seen, **changes), "ruleId": "read-reports", "issuer": agent}
@@ -427,7 +428,9 @@ def checks() -> List[Dict[str, Any]]:
             "name": name,
             "kind": "verify",
             "credential": kit.compact(credential),
-            "trustedRoots": roots,
+            "trustedRoot": roots,
+            # The spans are about the check, made with the Ed25519 proof alone.
+            "requirePostQuantum": False,
             "now": kit.NOW,
             "valid": valid,
             "reason": reason,
@@ -483,10 +486,11 @@ def reason_of(case: Dict[str, Any]) -> Optional[str]:
         return verify_live_pass(case["livePass"], case["vitalsKey"], at_time=now)[1]
     return vouch.verify(
         case["credential"],
-        trusted_roots=case["trustedRoots"],
+        trusted_root=case["trustedRoot"],
         now=now,
         replay_store=False,
         allow_did_resolution=False,
+        require_post_quantum=case["requirePostQuantum"],
     ).reason
 
 

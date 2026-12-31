@@ -12,7 +12,7 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { McpServer as BaseMcpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { CallToolRequestSchema } from '@modelcontextprotocol/sdk/types.js';
-import { Agent, Guard, MemoryReplayStore, callResource, policyFromObject } from '@vouch-protocol-official/sdk';
+import { AgentIdentity, Guard, MemoryReplayStore, callResource, policyFromObject } from '@vouch-protocol-official/sdk';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 
@@ -45,7 +45,7 @@ describe('guardServer on an MCP SDK server', () => {
   });
 
   it('guards tools registered before and after the call, through tool() and registerTool(), and swapped handlers', async () => {
-    const agent = await Agent.create(undefined, { persist: false });
+    const agent = await AgentIdentity.create(undefined, { persist: false });
     const ran: string[] = [];
     const schema = { x: z.string(), credential: z.any().optional() };
     const server = new BaseMcpServer({ name: 'tools', version: '1.0.0' });
@@ -89,7 +89,7 @@ describe('guardServer on an MCP SDK server', () => {
   });
 
   it('a tools/call handler set later, written into the table, or an instance executeToolHandler runs only behind the check', async () => {
-    const agent = await Agent.create(undefined, { persist: false });
+    const agent = await AgentIdentity.create(undefined, { persist: false });
     const ran: string[] = [];
     for (const how of ['setRequestHandler', 'map', 'mapProto', 'executeToolHandler']) {
       const server = new BaseMcpServer({ name: 'tools', version: '1.0.0' });
@@ -119,7 +119,7 @@ describe('guardServer on an MCP SDK server', () => {
   });
 
   it('keeps the tools/call handler, and a fallback handler serves tools/call only behind the check', async () => {
-    const agent = await Agent.create(undefined, { persist: false });
+    const agent = await AgentIdentity.create(undefined, { persist: false });
     const ran: string[] = [];
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const low = new Server({ name: 'tools', version: '1.0.0' }, { capabilities: { tools: {} } }) as any;
@@ -146,7 +146,7 @@ describe('guardServer on an MCP SDK server', () => {
   });
 
   it('calling it twice is a no-op', async () => {
-    const agent = await Agent.create(undefined, { persist: false });
+    const agent = await AgentIdentity.create(undefined, { persist: false });
     const server = new BaseMcpServer({ name: 'tools', version: '1.0.0' });
     server.registerTool('w', { inputSchema: { x: z.string() } }, async () => ({ content: [{ type: 'text' as const, text: 'ran' }] }));
     const guard = guardFor(agent.did);

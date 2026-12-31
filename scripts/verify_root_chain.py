@@ -248,7 +248,7 @@ def lists_post_quantum_key(root_document: Dict[str, Any]) -> bool:
     everything the root signs (the downgrade rule)."""
     from vouch.did import web as did_web
 
-    return did_web.DIDDocument.from_json(root_document).publishes_mldsa44_assertion_key(ROOT_DID)
+    return did_web.DIDDocument.from_json(root_document).publishes_mldsa_assertion_key(ROOT_DID)
 
 
 def status_key_resolver(document: Dict[str, Any]) -> Callable[[str, str], Any]:
@@ -259,7 +259,7 @@ def status_key_resolver(document: Dict[str, Any]) -> Callable[[str, str], Any]:
     parsed = did_web.DIDDocument.from_json(document)
 
     def resolve(issuer: str, verification_method: str) -> Any:
-        for algorithm in ("Ed25519", "ML-DSA-44"):
+        for algorithm in ("Ed25519", "ML-DSA"):
             try:
                 return parsed.assertion_key(issuer, verification_method, algorithm)
             except ValueError:
@@ -310,7 +310,7 @@ def _verify(
     with offline_resolution(documents):
         return vouch.verify(
             credential,
-            trusted_roots=[ROOT_DID],
+            trusted_root=[ROOT_DID],
             now=now,
             replay_store=False,
             status_fetch=documents.status_fetch,

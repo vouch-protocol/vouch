@@ -17,7 +17,7 @@ from _mcp_kit import SdkServer, connect, is_error, lowlevel_server  # noqa: E402
 from vouch.crypto import jcs  # noqa: E402
 from vouch.guard import Guard  # noqa: E402
 from vouch.guard.mcp import FastMCP, guard_server  # noqa: E402
-from vouch.replay import MemoryNonceTracker  # noqa: E402
+from vouch.replay import MemoryReplayStore  # noqa: E402
 
 META_KEY = "com.vouch-protocol/credential"
 READ = {"path": "reports/q3"}
@@ -28,7 +28,7 @@ def make_guard(did, **sections):
     rules = [{"did": did, "allow": [{"action": "*", "resource": "**"}]}]
     return Guard(
         policy({"issuers": [did]}, rules, target="files", **sections),
-        replay_store=MemoryNonceTracker(),
+        replay_store=MemoryReplayStore(),
     )
 
 

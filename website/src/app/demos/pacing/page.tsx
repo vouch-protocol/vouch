@@ -28,7 +28,7 @@ export default function PacingDemosPage() {
           <p className="footnote mt-5">
             These demos run the same checks as
             {' '}<code className="font-mono text-[0.85em]">vouch.profiles.pacing</code> in Python, through the Vouch
-            Protocol core compiled to WebAssembly. The pacing checks are in every SDK from the next release: Python,
+            Protocol core compiled to WebAssembly. The pacing checks are in every SDK from 5.0.0: Python,
             TypeScript, Go, Rust, C++, .NET, Java and Swift.
           </p>
         </div>
@@ -42,7 +42,7 @@ export default function PacingDemosPage() {
             <p className="text-ink-soft text-[0.95rem] leading-relaxed">
               <strong className="text-ink">Run it yourself.</strong> This page calls one function of the WebAssembly
               package <code className="font-mono text-[0.85em]">@vouch-protocol-official/core-wasm</code>,
-              {' '}<code className="font-mono text-[0.85em]">limitsRules</code> (in the package from the next release),
+              {' '}<code className="font-mono text-[0.85em]">limitsRules</code> (in the package from 5.0.0),
               with the rule&apos;s name, such as
               {' '}<code className="font-mono text-[0.85em]">pacing.fuse.verify</code>. The MCP server can run three of
               these checks too. See the <a href="/help/#pacing-profile-overview" className="prose-link">guide</a> for

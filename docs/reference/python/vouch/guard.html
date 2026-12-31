@@ -65,6 +65,9 @@
                                 <a class="function" href="#Guard.check">check</a>
                         </li>
                         <li>
+                                <a class="function" href="#Guard.check_call">check_call</a>
+                        </li>
+                        <li>
                                 <a class="function" href="#Guard.acheck">acheck</a>
                         </li>
                 </ul>
@@ -110,6 +113,9 @@
                                 <a class="variable" href="#Call.spiffe_binding">spiffe_binding</a>
                         </li>
                         <li>
+                                <a class="variable" href="#Call.session_proof">session_proof</a>
+                        </li>
+                        <li>
                                 <a class="variable" href="#Call.resource_as_sent">resource_as_sent</a>
                         </li>
                         <li>
@@ -117,6 +123,12 @@
                         </li>
                         <li>
                                 <a class="variable" href="#Call.log_args">log_args</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#Call.arguments">arguments</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#Call.arguments_as_sent">arguments_as_sent</a>
                         </li>
                 </ul>
 
@@ -326,6 +338,12 @@
                     <a class="variable" href="#LIVE_PASS_META_KEY">LIVE_PASS_META_KEY</a>
             </li>
             <li>
+                    <a class="variable" href="#SESSION_PROOF_META_KEY">SESSION_PROOF_META_KEY</a>
+            </li>
+            <li>
+                    <a class="variable" href="#SESSION_PROOF_HEADER">SESSION_PROOF_HEADER</a>
+            </li>
+            <li>
                     <a class="variable" href="#BODY_BOUND_METHODS">BODY_BOUND_METHODS</a>
             </li>
             <li>
@@ -442,6 +460,12 @@ epoch (then <code>epochs</code> is the <code>last_seen_epoch</code> the source g
 for a DID asked with no live pass). Otherwise it runs only when
 <code>epochs</code> is given, so a guard that verifies offline with nothing
 live needs nothing.</li>
+<li><strong>identity:</strong>  this guard's own <code>AgentIdentity</code> (a did:key). A job card
+whose <code>watchedBy</code> names it gets a report of each call this guard
+refuses as outside the card, sent to the card's vitals service on a
+thread of its own (<code>job_store</code> must be a <code>VitalsJobStore</code>). The
+vitals service checks each reported call again, and pauses an agent
+after three real tries. A report never holds up or changes an answer.</li>
 <li><strong>audit:</strong>  where the guard records each decision (new in 4.5.0). By
 default it writes one entry for each decision, allowed or refused,
 to <code>vouch-audit.jsonl</code> next to the policy file (or in the current
@@ -487,7 +511,7 @@ named for the audit trail cannot be written.</li>
                             <div id="Guard.__init__" class="classattr">
                                 <div class="attr function">
             
-        <span class="name">Guard</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">policy</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="n"><a href="#Policy">Policy</a></span><span class="p">,</span> <span class="nb">str</span><span class="p">,</span> <span class="n">os</span><span class="o">.</span><span class="n">PathLike</span><span class="p">[</span><span class="nb">str</span><span class="p">],</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">],</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">replay_store</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">status_fetch</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[</span><span class="nb">str</span><span class="p">],</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">did_fetch</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[</span><span class="nb">str</span><span class="p">],</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">authority_source</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]],</span> <span class="n"><a href="#AuthorityFacts">AuthorityFacts</a></span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">clock</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[],</span> <span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">revocation_registry</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">spiffe</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">escrow_key</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">last_pulse</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[</span><span class="nb">str</span><span class="p">],</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">epochs</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">audit</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span></span>)</span>
+        <span class="name">Guard</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">policy</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="n"><a href="#Policy">Policy</a></span><span class="p">,</span> <span class="nb">str</span><span class="p">,</span> <span class="n">os</span><span class="o">.</span><span class="n">PathLike</span><span class="p">[</span><span class="nb">str</span><span class="p">],</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">],</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">replay_store</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">status_fetch</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[</span><span class="nb">str</span><span class="p">],</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">did_fetch</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[</span><span class="nb">str</span><span class="p">],</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">authority_source</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]],</span> <span class="n"><a href="#AuthorityFacts">AuthorityFacts</a></span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">clock</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[],</span> <span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">revocation_registry</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">spiffe</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">escrow_key</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">last_pulse</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[</span><span class="nb">str</span><span class="p">],</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">epochs</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">audit</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">job_store</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">identity</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span>)</span>
 
         
     </div>
@@ -685,6 +709,51 @@ with <a href="telemetry.html">vouch.telemetry</a> on, one <code><a href="">vouch
 
 
                             </div>
+                            <div id="Guard.check_call" class="classattr">
+                                <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">check_call</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span>, </span><span class="param"><span class="n">request</span><span class="p">:</span> <span class="n">Any</span>, </span><span class="param"><span class="o">**</span><span class="n">call</span><span class="p">:</span> <span class="n">Any</span></span><span class="return-annotation">) -> <span class="n"><a href="#Decision">Decision</a></span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#Guard.check_call"></a>
+    
+            <div class="docstring"><p>Decide one call signed with <code>vouch.AgentIdentity.sign_call()</code>:
+<code>{"action", "arguments", "credential"}</code>, as an object or as its JSON
+text. The same decision as <code><a href="#Guard.check">check()</a></code>::</p>
+
+<pre><code>decision = guard.check_call(request, live_pass=helper.live_pass)
+if decision.allowed:
+    result = look_up_customer(**request["arguments"])
+</code></pre>
+
+<p>Run the tool with exactly <code>request["arguments"]</code>: they are the ones
+the credential signed (their hash is its resource), and the guard
+checks them against the job card.</p>
+
+<h6 id="arguments">Arguments:</h6>
+
+<ul>
+<li><strong>request:</strong>  the signed call.</li>
+<li>**<strong>call:</strong>  what else came with the call, as <code><a href="#Call">Call</a></code> takes it,
+such as <code>live_pass=</code>, or for a card counted at a vitals service
+the job pass and its proof:
+<code>live_pass=agent.job_pass, session_proof=agent.session_proof(request)</code>.
+The action, resource and arguments come from the request alone.</li>
+</ul>
+
+<h6 id="raises">Raises:</h6>
+
+<ul>
+<li><strong>TypeError:</strong>  <code>call</code> names the action, resource or arguments, or
+something <code><a href="#Call">Call</a></code> does not take. A request itself never
+raises: a bad one is refused.</li>
+</ul>
+</div>
+
+
+                            </div>
                             <div id="Guard.acheck" class="classattr">
                                 <div class="attr function">
             
@@ -742,6 +811,15 @@ certificate (<code><a href="identity/spiffe.html#peer_spiffe_id">vouch.identity.
 built without <code>spiffe=</code> does not check it, so it refuses the call.</li>
 <li><strong>spiffe_binding:</strong>  a <code>VouchSpiffeBinding</code> that came with the call. Used
 only by a guard whose bindings accept presented ones.</li>
+<li><strong>session_proof:</strong>  the session proof that came beside the call: the call
+credential signed again by the session key its job pass names. A call
+under a card counted at a vitals service needs it.</li>
+<li><strong>arguments:</strong>  the call's arguments, as the caller sent them. A call under
+a job card signs their hash as its resource
+(<code>job:&lt;card id&gt;/sha256:&lt;hex&gt;</code>), and the job step matches the card's
+lines against them. Adapters that have them pass them.</li>
+<li><strong>arguments_as_sent:</strong>  the same arguments before defaults were filled in.
+A job call resource that hashes either set is the call's.</li>
 <li><strong>amount:</strong>  what this call really spends, read by the tool from its own
 arguments. When set, the credential's <code>intent.amount</code> must equal it,
 so an agent cannot state a small amount and spend a large one. A
@@ -777,7 +855,7 @@ credential that passed every other check.</li>
                             <div id="Call.__init__" class="classattr">
                                 <div class="attr function">
             
-        <span class="name">Call</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">action</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">resource</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">target</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">transport</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">'function'</span>,</span><span class="param">	<span class="n">consume</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>,</span><span class="param">	<span class="n">tier</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">live_pass</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">log_resource</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">resource_error</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">peer_spiffe_id</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">spiffe_binding</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">resource_as_sent</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">amount</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="n">NoneType</span><span class="p">,</span> <span class="nb">int</span><span class="p">,</span> <span class="nb">float</span><span class="p">,</span> <span class="n">Callable</span><span class="p">[[],</span> <span class="n">Union</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="nb">float</span><span class="p">]]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">log_args</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span>)</span>
+        <span class="name">Call</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">action</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">resource</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">target</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">transport</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">'function'</span>,</span><span class="param">	<span class="n">consume</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>,</span><span class="param">	<span class="n">tier</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">live_pass</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">log_resource</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">resource_error</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">peer_spiffe_id</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">spiffe_binding</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">session_proof</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">resource_as_sent</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">amount</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="n">NoneType</span><span class="p">,</span> <span class="nb">int</span><span class="p">,</span> <span class="nb">float</span><span class="p">,</span> <span class="n">Callable</span><span class="p">[[],</span> <span class="n">Union</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="nb">float</span><span class="p">]]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">log_args</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">arguments</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">arguments_as_sent</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span></span>)</span>
 
         
     </div>
@@ -916,6 +994,18 @@ credential that passed every other check.</li>
     
 
                             </div>
+                            <div id="Call.session_proof" class="classattr">
+                                <div class="attr variable">
+            <span class="name">session_proof</span><span class="annotation">: Optional[Any]</span>        =
+<span class="default_value">None</span>
+
+        
+    </div>
+    <a class="headerlink" href="#Call.session_proof"></a>
+    
+    
+
+                            </div>
                             <div id="Call.resource_as_sent" class="classattr">
                                 <div class="attr variable">
             <span class="name">resource_as_sent</span><span class="annotation">: Optional[str]</span>        =
@@ -948,6 +1038,30 @@ credential that passed every other check.</li>
         
     </div>
     <a class="headerlink" href="#Call.log_args"></a>
+    
+    
+
+                            </div>
+                            <div id="Call.arguments" class="classattr">
+                                <div class="attr variable">
+            <span class="name">arguments</span><span class="annotation">: Optional[Mapping[str, Any]]</span>        =
+<span class="default_value">None</span>
+
+        
+    </div>
+    <a class="headerlink" href="#Call.arguments"></a>
+    
+    
+
+                            </div>
+                            <div id="Call.arguments_as_sent" class="classattr">
+                                <div class="attr variable">
+            <span class="name">arguments_as_sent</span><span class="annotation">: Optional[Mapping[str, Any]]</span>        =
+<span class="default_value">None</span>
+
+        
+    </div>
+    <a class="headerlink" href="#Call.arguments_as_sent"></a>
     
     
 
@@ -2030,6 +2144,30 @@ same string with this function before it sends the request.</p>
         
     </div>
     <a class="headerlink" href="#LIVE_PASS_META_KEY"></a>
+    
+    
+
+                </section>
+                <section id="SESSION_PROOF_META_KEY">
+                    <div class="attr variable">
+            <span class="name">SESSION_PROOF_META_KEY</span>        =
+<span class="default_value">&#39;com.vouch-protocol/session-proof&#39;</span>
+
+        
+    </div>
+    <a class="headerlink" href="#SESSION_PROOF_META_KEY"></a>
+    
+    
+
+                </section>
+                <section id="SESSION_PROOF_HEADER">
+                    <div class="attr variable">
+            <span class="name">SESSION_PROOF_HEADER</span>        =
+<span class="default_value">&#39;Vouch-Session-Proof&#39;</span>
+
+        
+    </div>
+    <a class="headerlink" href="#SESSION_PROOF_HEADER"></a>
     
     
 

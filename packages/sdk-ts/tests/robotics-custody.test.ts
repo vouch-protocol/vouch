@@ -64,6 +64,7 @@ describe('custody handoff (cross-language interop)', () => {
       originActor: VECTOR.custody_origin_actor,
       taskId: VECTOR.custody_task_id,
       requireRelease: true,
+      requirePostQuantum: false,
     });
     expect(res.ok).toBe(true);
     expect(res.currentHolder).toBe(ROBOT_B);

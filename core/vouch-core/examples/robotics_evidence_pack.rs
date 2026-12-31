@@ -19,12 +19,13 @@ use sha2::{Digest, Sha256};
 
 use vouch_core::keys::Ed25519KeyPair;
 use vouch_core::robotics::{
-    build_conformance_attestation, build_perception_attestation, build_physical_scope_credential,
-    build_provenance_attestation, build_robot_heartbeat, build_safety_record, check_conformance,
-    hash_frame, mint_robot_identity, robot_identity_binding, verify_conformance_attestation,
-    BuildConformanceAttestation, BuildPerception, BuildPhysicalScope, BuildProvenance,
-    BuildRobotHeartbeat, BuildSafetyRecord, MintRobotIdentity, MotionCollector, MotionSample,
-    PerceptionLog, SafetyEventLog,
+    build_conformance_attestation, build_killswitch_credential, build_perception_attestation,
+    build_physical_scope_credential, build_provenance_attestation, build_robot_heartbeat,
+    build_safety_record, check_conformance, hash_frame, mint_robot_identity,
+    robot_identity_binding, verify_conformance_attestation, BuildConformanceAttestation,
+    BuildKillswitch, BuildPerception, BuildPhysicalScope, BuildProvenance, BuildRobotHeartbeat,
+    BuildSafetyRecord, MintRobotIdentity, MotionCollector, MotionSample, PerceptionLog,
+    SafetyEventLog,
 };
 use vouch_core::robotics_verify::Keys;
 
@@ -54,11 +55,11 @@ fn robot_config() -> Value {
     json!({"temperature": 0.0, "max_torque": 12.5})
 }
 
-/// Build the four base credentials: identity, model provenance, physical
-/// scope, and a safety record over a tamper-evident ledger. These satisfy
-/// eu-ai-act-high-risk, iso-10218, and eu-machinery-2023-1230, but leave gaps
-/// in iso-ts-15066 (no motion monitoring) and ul-3300 (no perception
-/// integrity).
+/// Build the five base credentials: identity, model provenance, physical
+/// scope, a safety record over a tamper-evident ledger, and a signed
+/// emergency-stop capability. These satisfy eu-ai-act-high-risk, iso-10218,
+/// and eu-machinery-2023-1230, but leave gaps in iso-ts-15066 (no motion
+/// monitoring) and ul-3300 (no perception integrity).
 fn build_base_credentials() -> Vec<Value> {
     let robot_kp = Ed25519KeyPair::from_seed(&ROBOT_SEED);
     let root_kp = Ed25519KeyPair::from_seed(&ROOT_SEED);
@@ -148,7 +149,21 @@ fn build_base_credentials() -> Vec<Value> {
     )
     .expect("build safety record");
 
-    vec![identity, provenance, scope, record]
+    let killswitch = build_killswitch_credential(
+        &ASSESSOR_SEED,
+        &BuildKillswitch {
+            issuer_did: ASSESSOR_DID.into(),
+            target: ROBOT_DID.into(),
+            reason: "pre-deployment emergency stop drill".into(),
+            command: None,
+            scope: None,
+            valid_from: NOW.into(),
+            valid_until: None,
+        },
+    )
+    .expect("build killswitch");
+
+    vec![identity, provenance, scope, record, killswitch]
 }
 
 /// Build the two credentials that close the remaining gaps: a heartbeat whose
@@ -280,7 +295,7 @@ fn main() {
 
     // The base credential set leaves gaps in two of the five profiles.
     let base = build_base_credentials();
-    println!("base credential set (identity, provenance, scope, safety record):");
+    println!("base credential set (identity, provenance, scope, safety record, emergency stop):");
     print_summary(&check_all_profiles(&base));
 
     // The heartbeat and perception credentials close them.

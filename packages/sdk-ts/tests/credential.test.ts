@@ -26,6 +26,7 @@ import {
   grantDigest,
 } from '../src';
 import type { VouchCredential, Intent } from '../src';
+import { generateMLDSAKeyPair } from '../src/data-integrity-hybrid';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -35,7 +36,7 @@ async function newSigner(
   did = 'did:web:agent.example.com'
 ): Promise<{ signer: Signer; publicKeyJwk: string }> {
   const keys = await generateIdentity('agent.example.com');
-  const signer = new Signer({ privateKey: keys.privateKeyJwk, did });
+  const signer = new Signer({ mldsaKey: generateMLDSAKeyPair(), privateKey: keys.privateKeyJwk, did });
   return { signer, publicKeyJwk: keys.publicKeyJwk };
 }
 
@@ -207,7 +208,7 @@ describe('Verifier.verify', () => {
     const pub = publicKeyObject(publicKeyJwk);
 
     const result = await Verifier.verify(cred, pub);
-    expect(result.isValid).toBe(true);
+    expect(result.valid).toBe(true);
     expect(result.passport!.sub).toBe(signer.getDid());
     expect(result.passport!.intent).toEqual(intent());
   });
@@ -216,7 +217,7 @@ describe('Verifier.verify', () => {
     const { signer, publicKeyJwk } = await newSigner();
     const cred = await signer.sign({ intent: intent() });
     const result = await Verifier.verify(cred, publicKeyJwk);
-    expect(result.isValid).toBe(true);
+    expect(result.valid).toBe(true);
   });
 
   test('accepts a Multikey string as the public key', async () => {
@@ -224,7 +225,7 @@ describe('Verifier.verify', () => {
     const cred = await signer.sign({ intent: intent() });
     const mk = await signer.getPublicKeyMultikey();
     const result = await Verifier.verify(cred, mk);
-    expect(result.isValid).toBe(true);
+    expect(result.valid).toBe(true);
   });
 
   test('accepts a JSON-encoded credential string', async () => {
@@ -234,7 +235,7 @@ describe('Verifier.verify', () => {
       json,
       publicKeyObject(publicKeyJwk)
     );
-    expect(result.isValid).toBe(true);
+    expect(result.valid).toBe(true);
   });
 
   test('rejects a tampered intent.resource', async () => {
@@ -245,7 +246,7 @@ describe('Verifier.verify', () => {
       cred,
       publicKeyObject(publicKeyJwk)
     );
-    expect(result.isValid).toBe(false);
+    expect(result.valid).toBe(false);
   });
 
   test('rejects a tampered issuer', async () => {
@@ -256,7 +257,7 @@ describe('Verifier.verify', () => {
       cred,
       publicKeyObject(publicKeyJwk)
     );
-    expect(result.isValid).toBe(false);
+    expect(result.valid).toBe(false);
   });
 
   test('rejects an expired credential', async () => {
@@ -272,7 +273,7 @@ describe('Verifier.verify', () => {
       publicKeyObject(publicKeyJwk),
       30
     );
-    expect(result.isValid).toBe(false);
+    expect(result.valid).toBe(false);
   });
 
   test('rejects a not-yet-valid credential', async () => {
@@ -287,7 +288,7 @@ describe('Verifier.verify', () => {
       publicKeyObject(publicKeyJwk),
       30
     );
-    expect(result.isValid).toBe(false);
+    expect(result.valid).toBe(false);
   });
 
   test('clock skew tolerance applies', async () => {
@@ -305,7 +306,7 @@ describe('Verifier.verify', () => {
       publicKeyObject(publicKeyJwk),
       30
     );
-    expect(withSkew.isValid).toBe(true);
+    expect(withSkew.valid).toBe(true);
 
     // 5s skew rejects it.
     const noSkew = await Verifier.verify(
@@ -313,7 +314,7 @@ describe('Verifier.verify', () => {
       publicKeyObject(publicKeyJwk),
       5
     );
-    expect(noSkew.isValid).toBe(false);
+    expect(noSkew.valid).toBe(false);
   });
 
   test('rejects credentials missing intent.resource', async () => {
@@ -323,7 +324,7 @@ describe('Verifier.verify', () => {
     // (structural rule per §5.4.1, §8.4).
     delete (cred.credentialSubject.intent as Partial<Intent>).resource;
     const result = await Verifier.verify(cred);
-    expect(result.isValid).toBe(false);
+    expect(result.valid).toBe(false);
   });
 });
 
@@ -372,9 +373,9 @@ describe('Delegation chains', () => {
 
     // The grantor is did:web, so its key is supplied as the trusted root.
     const result = await Verifier.verify(childCred, publicKeyObject(childKey), 30, {
-      trustedRoots: { [parent.getDid()]: parentKey },
+      trustedRoot: { [parent.getDid()]: parentKey },
     });
-    expect(result.isValid).toBe(true);
+    expect(result.valid).toBe(true);
     expect(result.passport!.delegationChain).toHaveLength(1);
   });
 
@@ -451,7 +452,7 @@ describe('Delegation chains', () => {
         delegatee: child.getDid(),
       },
     });
-    const proofSetParent = (await parent.attachProofHybrid(
+    const proofSetParent = (await parent.attachProofSet(
       classicalParent
     )) as unknown as VouchCredential;
     const parentProofs = (proofSetParent as unknown as { proof: unknown }).proof;
@@ -503,11 +504,11 @@ describe('values with no JSON form', () => {
   test('undefined in a list is refused, never read as null', async () => {
     const { signer, publicKeyJwk } = await newSigner();
     const signed = await signer.sign({ intent: { ...intent(), items: [1, null] } as Intent });
-    expect((await Verifier.verify(signed, publicKeyJwk)).isValid).toBe(true);
+    expect((await Verifier.verify(signed, publicKeyJwk)).valid).toBe(true);
     const changed = JSON.parse(JSON.stringify(signed));
     changed.credentialSubject.intent.items = [1, undefined];
     const result = await Verifier.verify(changed, publicKeyJwk).catch((error: unknown) => error);
-    expect(result instanceof Error || (result as { isValid: boolean }).isValid === false).toBe(true);
+    expect(result instanceof Error || (result as { valid: boolean }).valid === false).toBe(true);
     await expect(signer.sign({ intent: { ...intent(), items: [1, undefined] } as unknown as Intent })).rejects.toThrow(
       TypeError
     );

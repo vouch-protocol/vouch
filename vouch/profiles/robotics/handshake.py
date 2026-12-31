@@ -32,7 +32,7 @@ from __future__ import annotations
 import uuid
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
-from typing import Any, Dict, List, Optional, Set, Tuple
+from typing import Any, Dict, List, Mapping, Optional, Set, Tuple
 
 from vouch._corecall import message
 from vouch.profiles.robotics import _core
@@ -139,9 +139,15 @@ def build_hello(
     proposed_scope: List[str],
     nonce: Optional[str] = None,
     peer_did: Optional[str] = None,
+    post_quantum: bool = True,
 ) -> Dict[str, Any]:
     """A: open the handshake with a proposed scope and a fresh nonce, addressed to
-    `peer_did` when known."""
+    `peer_did` when known.
+
+    ``post_quantum`` (True by default) signs the HELLO with two proofs, the
+    Ed25519 one and an ML-DSA one, so the signer must hold an ML-DSA key.
+    ``post_quantum=False`` signs with the Ed25519 key alone."""
+    how = _core.signing_params(signer, post_quantum)
     return _core.call(
         "build_hello",
         {
@@ -152,6 +158,7 @@ def build_hello(
                 "nonce": nonce or uuid.uuid4().hex,
                 "peerDid": peer_did,
                 "issuedAt": _iso(datetime.now(timezone.utc)),
+                **how,
             },
         },
     )
@@ -169,6 +176,9 @@ def build_accept(
     now: Optional[datetime] = None,
     clock_skew_seconds: int = DEFAULT_CLOCK_SKEW_SECONDS,
     max_hello_age_seconds: int = DEFAULT_MAX_HELLO_AGE_SECONDS,
+    post_quantum: bool = True,
+    mldsa_keys: Optional[Mapping[str, Any]] = None,
+    require_post_quantum: bool = True,
 ) -> Dict[str, Any]:
     """
     B: verify A's HELLO, check A's domain, intersect the scope, and sign an acceptance.
@@ -179,12 +189,23 @@ def build_accept(
     DID), and its ``issuedAt`` must be within `max_hello_age_seconds` (plus the
     clock skew) of `now`. The trust policy is applied to the verified ``from``.
 
+    ``post_quantum`` (True by default) signs the ACCEPT with two proofs, the
+    Ed25519 one and an ML-DSA one; ``post_quantum=False`` signs with the
+    Ed25519 key alone. The HELLO must carry both proofs by default:
+    ``mldsa_keys`` (``{DID: ML-DSA public key}``) gives the initiator's ML-DSA
+    key, and ``require_post_quantum=False`` accepts a HELLO with the Ed25519
+    proof alone (unless the initiator's ML-DSA key is in ``mldsa_keys``).
+
     Raises:
         HandshakeError: The HELLO is invalid, stale, misaddressed, or from an
             untrusted peer.
+        ValueError: The signer holds no ML-DSA key (add one, or pass
+            ``post_quantum=False``), or a post-quantum argument is unusable.
     """
     if type(valid_seconds) is not int or valid_seconds <= 0:
         raise HandshakeError("valid_seconds must be a positive integer")
+    how = _core.signing_params(signer, post_quantum)
+    rule = _core.post_quantum_rule(mldsa_keys, require_post_quantum)
     key = _message_key(hello, hello_public_key)
     if key is None:
         raise HandshakeError("HELLO is not signed by the DID it is from")
@@ -206,7 +227,9 @@ def build_accept(
                     "helloFromDid": key[1],
                     "clockSkewSeconds": clock_skew_seconds,
                     "maxHelloAgeSeconds": max_hello_age_seconds,
+                    **how,
                 },
+                **rule,
             },
         )
     except (_core.CoreError, TypeError, ValueError) as exc:
@@ -224,6 +247,8 @@ def verify_accept(
     clock_skew_seconds: int = DEFAULT_CLOCK_SKEW_SECONDS,
     max_accept_age_seconds: int = DEFAULT_MAX_HELLO_AGE_SECONDS,
     max_session_seconds: int = DEFAULT_MAX_SESSION_SECONDS,
+    mldsa_keys: Optional[Mapping[str, Any]] = None,
+    require_post_quantum: bool = True,
 ) -> "tuple[bool, Optional[BoundedSession]]":
     """
     A: verify B's ACCEPT against the HELLO that A sent.
@@ -241,9 +266,15 @@ def verify_accept(
     last at most `max_session_seconds` from ``issuedAt``, so a responder
     cannot hand out a session that never ends.
 
+    The ACCEPT must carry two proofs, Ed25519 and ML-DSA, by default:
+    ``mldsa_keys`` (``{DID: ML-DSA public key}``) gives the responder's
+    ML-DSA key. ``require_post_quantum=False`` accepts the Ed25519 proof
+    alone, unless the responder's ML-DSA key is in ``mldsa_keys``.
+
     Returns:
         (ok, BoundedSession).
     """
+    rule = _core.post_quantum_rule(mldsa_keys, require_post_quantum)
     if not isinstance(hello, dict) or not isinstance(accept, dict):
         return False, None
     key = _message_key(accept, accept_public_key)
@@ -263,6 +294,7 @@ def verify_accept(
                 "maxAcceptAgeSeconds": max_accept_age_seconds,
                 "maxSessionSeconds": max_session_seconds,
             },
+            **rule,
         },
         now,
     )
@@ -279,9 +311,18 @@ def verify_accept(
 
 
 def build_confirm(
-    signer: Any, *, session: BoundedSession, now: Optional[datetime] = None
+    signer: Any,
+    *,
+    session: BoundedSession,
+    now: Optional[datetime] = None,
+    post_quantum: bool = True,
 ) -> Dict[str, Any]:
-    """A: confirm the bounded session to B. Refuses an expired session."""
+    """A: confirm the bounded session to B. Refuses an expired session.
+
+    ``post_quantum`` (True by default) signs the CONFIRM with two proofs, the
+    Ed25519 one and an ML-DSA one; ``post_quantum=False`` signs with the
+    Ed25519 key alone."""
+    how = _core.signing_params(signer, post_quantum)
     if not session.is_current(now):
         raise HandshakeError("the session has expired")
     created = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
@@ -293,6 +334,7 @@ def build_confirm(
                 "fromDid": signer.get_did(),
                 "session": _session_json(session),
                 "created": _iso(created),
+                "params": how,
             },
         )
     except (_core.CoreError, TypeError, ValueError) as exc:
@@ -305,6 +347,8 @@ def verify_confirm(
     *,
     accept: Dict[str, Any],
     now: Optional[datetime] = None,
+    mldsa_keys: Optional[Mapping[str, Any]] = None,
+    require_post_quantum: bool = True,
 ) -> bool:
     """
     B: verify A's CONFIRM closes the session B accepted.
@@ -313,7 +357,13 @@ def verify_confirm(
     its ``from`` DID, which must be the initiator (the ACCEPT's ``to``); it
     must be addressed to B, name the same session and nonce, accept a scope
     within the bounded scope, and arrive while the session is still valid.
+
+    The CONFIRM must carry two proofs, Ed25519 and ML-DSA, by default:
+    ``mldsa_keys`` (``{DID: ML-DSA public key}``) gives the initiator's
+    ML-DSA key. ``require_post_quantum=False`` accepts the Ed25519 proof
+    alone, unless the initiator's ML-DSA key is in ``mldsa_keys``.
     """
+    rule = _core.post_quantum_rule(mldsa_keys, require_post_quantum)
     if not isinstance(accept, dict) or not isinstance(confirm, dict):
         return False
     key = _message_key(confirm, confirm_public_key)
@@ -327,6 +377,7 @@ def verify_confirm(
                 "confirmPublicKey": key[0],
                 "accept": accept,
                 "initiatorDid": key[1],
+                **rule,
             },
             now,
         )

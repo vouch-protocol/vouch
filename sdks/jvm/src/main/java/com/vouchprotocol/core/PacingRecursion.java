@@ -7,7 +7,7 @@ import java.util.Map;
 /**
  * How far a piece of work is from the last person who looked at it. A graph is a list of {@code {"add", "credential", "publicKey"}}.
  * Records and lists of records are JSON text; anything that cannot be decided
- * is thrown, which means refuse. New in the next release.
+ * is thrown, which means refuse. New in 5.0.0.
  */
 public final class PacingRecursion {
     private PacingRecursion() {}
@@ -52,12 +52,12 @@ public final class PacingRecursion {
     }
 
     /** A signed record of who made an artifact. */
-    public static String authorshipCredential(VouchAgent author, String artifactDigest, String authorClass) {
+    public static String authorshipCredential(AgentIdentity author, String artifactDigest, String authorClass) {
         return authorshipCredential(author, artifactDigest, authorClass, null);
     }
 
     /** {@link #authorshipCredential} with its optional members; {@code options} may be null. */
-    public static String authorshipCredential(VouchAgent author, String artifactDigest, String authorClass, AuthorshipCredentialOptions options) {
+    public static String authorshipCredential(AgentIdentity author, String artifactDigest, String authorClass, AuthorshipCredentialOptions options) {
         AuthorshipCredentialOptions o = options == null ? new AuthorshipCredentialOptions() : options;
         Instant now = PacingCall.now(o.validFrom);
         return new PacingCall("recursion.authorshipCredential")
@@ -98,12 +98,12 @@ public final class PacingRecursion {
     }
 
     /** A person's signed review of one artifact. */
-    public static String humanReview(VouchAgent reviewer, String artifactDigest) {
+    public static String humanReview(AgentIdentity reviewer, String artifactDigest) {
         return humanReview(reviewer, artifactDigest, null);
     }
 
     /** {@link #humanReview} with its optional members; {@code options} may be null. */
-    public static String humanReview(VouchAgent reviewer, String artifactDigest, HumanReviewOptions options) {
+    public static String humanReview(AgentIdentity reviewer, String artifactDigest, HumanReviewOptions options) {
         HumanReviewOptions o = options == null ? new HumanReviewOptions() : options;
         Instant now = PacingCall.now(o.validFrom);
         return new PacingCall("recursion.humanReview")
@@ -149,12 +149,12 @@ public final class PacingRecursion {
     }
 
     /** A signed pipeline step, holding the distances measured from the graph. */
-    public static String pipelineStepCredential(VouchAgent operator, String stepId, List<String> inputs, List<String> graph, long bound) {
+    public static String pipelineStepCredential(AgentIdentity operator, String stepId, List<String> inputs, List<String> graph, long bound) {
         return pipelineStepCredential(operator, stepId, inputs, graph, bound, null);
     }
 
     /** {@link #pipelineStepCredential} with its optional members; {@code options} may be null. */
-    public static String pipelineStepCredential(VouchAgent operator, String stepId, List<String> inputs, List<String> graph, long bound, PipelineStepCredentialOptions options) {
+    public static String pipelineStepCredential(AgentIdentity operator, String stepId, List<String> inputs, List<String> graph, long bound, PipelineStepCredentialOptions options) {
         PipelineStepCredentialOptions o = options == null ? new PipelineStepCredentialOptions() : options;
         Instant now = PacingCall.now(o.validFrom);
         return new PacingCall("recursion.stepCredential")

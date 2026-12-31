@@ -616,13 +616,13 @@ def main():
     with open(os.path.join(here, "vector.json"), encoding="utf-8") as f:
         v = json.load(f)
     pq_cred = v["pq_robot_identity_credential"]
-    ml = v["robot_mldsa44_public_multikey"]
+    ml = v["robot_mldsa_public_multikey"]
     ed_x = v["robot_public_key_jwk"]["x"]
     pq_issuer = pq_cred["issuer"] if isinstance(pq_cred["issuer"], str) else pq_cred["issuer"]["id"]
 
     def pq_case(name, ml_keys):
         ok = pq.verify_robot_credential(
-            pq_cred, {pq_issuer: v["robot_public_key_jwk"]}, mldsa44_public_key=ml_keys, now=NOW
+            pq_cred, {pq_issuer: v["robot_public_key_jwk"]}, mldsa_public_key=ml_keys, now=NOW
         )
         cases.append(
             {

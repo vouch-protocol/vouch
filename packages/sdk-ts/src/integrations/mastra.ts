@@ -35,9 +35,6 @@
 import { signToolRecord } from './ai-sdk';
 import type { AiSdkSignOptions } from './ai-sdk';
 
-/** Options for `signMastraTools`: those of `signAiSdkTools`. */
-export type MastraSignOptions = AiSdkSignOptions;
-
 const MASTRA_TOOL = Symbol.for('mastra.core.tool.Tool');
 
 /**
@@ -70,7 +67,7 @@ const MASTRA_TOOL = Symbol.for('mastra.core.tool.Tool');
  * // alice is free on mon
  * ```
  */
-export function signMastraTools<T extends Record<string, unknown>>(tools: T, options: MastraSignOptions): T {
+export function signMastraTools<T extends Record<string, unknown>>(tools: T, options: AiSdkSignOptions): T {
   if (!tools || typeof tools !== 'object' || Array.isArray(tools)) {
     throw new TypeError('signMastraTools takes the record of tools you pass to a Mastra Agent');
   }

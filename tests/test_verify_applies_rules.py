@@ -14,9 +14,9 @@ import json
 import pytest
 
 import vouch
-from vouch import Agent, Signer, generate_identity
+from vouch import AgentIdentity, Signer, generate_identity
 from _rules_kit import Rules
-from vouch.replay import MemoryNonceTracker
+from vouch.replay import MemoryReplayStore
 
 
 def _signer():
@@ -60,7 +60,7 @@ def test_rules_dict_and_file_give_the_same_answer(intent, reason, tmp_path):
 
 
 def test_the_readme_example_refuses_what_the_rules_do_not_allow():
-    agent = Agent(persist=False)
+    agent = AgentIdentity(persist=False)
     rules = Rules(target="payments", issuers=[agent.did]).allow("pay", resource="invoice/*")
     paid = agent.sign(action="pay", target="payments", resource="invoice/42")
     ok, _ = vouch.verify(paid, policy=rules, replay_store=False)
@@ -160,7 +160,7 @@ def test_a_trusted_issuer_with_no_key_learns_nothing_of_the_rules():
 def test_a_rules_refusal_comes_only_after_the_credential_verifies():
     s = _signer()
     rules = Rules(target="crm", issuers=[s.did]).allow("read", resource="customers/**")
-    store = MemoryNonceTracker()
+    store = MemoryReplayStore()
     outside = s.sign(intent=_intent(resource="accounts/1"))
     out = vouch.verify(outside, policy=rules, replay_store=store)
     assert (out.valid, out.reason) == (False, "resource outside scope")
@@ -187,8 +187,8 @@ def test_as_grant_refuses_a_credential_that_is_not_a_grant(tmp_path):
 
 
 def test_as_grant_still_checks_a_real_grant():
-    boss = Agent(persist=False)
-    worker = Agent(persist=False)
+    boss = AgentIdentity(persist=False)
+    worker = AgentIdentity(persist=False)
     grant = boss.delegate(action="read", target="crm", resource="customers/", to=worker.did)
     rules = Rules(target="crm", issuers=[boss.did]).allow("read", resource="customers/**")
     assert vouch.verify(grant, policy=rules, as_grant=True, replay_store=False).valid
@@ -201,7 +201,7 @@ def test_as_grant_still_checks_a_real_grant():
 def test_a_credential_given_as_text_is_held_to_the_rules():
     s = _signer()
     rules = Rules(target="crm", issuers=[s.did]).allow("read", resource="customers/**")
-    store = MemoryNonceTracker()
+    store = MemoryReplayStore()
     inside = json.dumps(s.sign(intent=_intent()))
     outside = json.dumps(s.sign(intent=_intent(resource="accounts/1")))
     assert vouch.verify(inside, policy=rules, replay_store=store).valid
@@ -216,7 +216,7 @@ def test_a_long_lived_credential_under_rules_is_not_remembered():
     # meant to be shown many times.
     s = _signer()
     rules = Rules(target="crm", issuers=[s.did]).allow("read", resource="customers/**")
-    store = MemoryNonceTracker()
+    store = MemoryReplayStore()
     window = {"policy": rules, "replay_store": store, "max_replay_window": 300}
     credential = s.sign(intent=_intent(), valid_seconds=600)
     assert vouch.verify(credential, **window).valid
@@ -228,7 +228,7 @@ def test_a_long_lived_credential_under_rules_is_not_remembered():
 
 def test_a_credential_the_rules_refuse_is_not_used_up():
     s = _signer()
-    store = MemoryNonceTracker()
+    store = MemoryReplayStore()
     narrow = Rules(target="crm", issuers=[s.did]).allow("read", resource="reports/**")
     wide = Rules(target="crm", issuers=[s.did]).allow("read", resource="customers/**")
     credential = s.sign(intent=_intent())
@@ -241,8 +241,8 @@ def test_a_credential_the_rules_refuse_is_not_used_up():
 
 
 def test_a_delegate_is_held_to_the_rules_as_well_as_its_grant():
-    boss = Agent(persist=False)
-    worker = Agent(persist=False)
+    boss = AgentIdentity(persist=False)
+    worker = AgentIdentity(persist=False)
     grant = boss.delegate(action="read", target="crm", resource="customers/", to=worker.did)
     rules = Rules(target="crm", roots=[boss.did]).allow("read", resource="customers/public/**")
     public = worker.sign(
@@ -259,8 +259,8 @@ def test_a_delegate_is_held_to_the_rules_as_well_as_its_grant():
 def test_a_grant_checked_as_a_grant_is_not_held_to_the_call_rules():
     # A grant hands on authority; it is not a call. Checked as a grant
     # (as_grant=True), the rules that decide calls do not apply to it.
-    boss = Agent(persist=False)
-    worker = Agent(persist=False)
+    boss = AgentIdentity(persist=False)
+    worker = AgentIdentity(persist=False)
     grant = boss.delegate(action="read", target="crm", resource="customers/", to=worker.did)
     rules = Rules(target="crm", issuers=[boss.did]).allow("read", resource="customers/**")
     out = vouch.verify(grant, policy=rules, as_grant=True, replay_store=False)
@@ -437,15 +437,57 @@ def test_a_rule_whose_tier_only_a_guard_can_check_refuses(tier_settings, by_defa
     assert _answer(pay, policy) == (False, vouch.verifier.REASON_POLICY_GUARD_TIER)
 
 
+def test_a_vitals_service_makes_an_unwritten_tier_one_only_a_guard_can_check():
+    s = _signer()
+    policy = _tiered(s, {}, rule_tier="routine")
+    pay = s.sign(intent={"action": "pay", "target": "bank", "resource": "accounts/1"})
+    assert _answer(pay, policy) == (False, vouch.verifier.REASON_POLICY_GUARD_TIER)
+
+
+def test_a_file_with_no_vitals_service_and_one_added_in_code_needs_a_guard():
+    import dataclasses
+
+    from vouch.policy import Policy
+
+    s = _signer()
+    document = _tiered(s, {}, rule_tier="routine")
+    del document["heartbeat"]
+    loaded = Policy.from_dict(document)
+    pay = s.sign(intent={"action": "pay", "target": "bank", "resource": "accounts/1"})
+    assert _answer(pay, loaded) == (True, None)
+    added = dataclasses.replace(
+        loaded,
+        heartbeat=dataclasses.replace(loaded.heartbeat, trusted_vitals=(_signer().did,)),
+    )
+    assert _answer(pay, added) == (False, vouch.verifier.REASON_POLICY_GUARD_TIER)
+
+
+def test_a_tier_that_does_not_say_is_one_only_a_guard_can_check():
+    # A freshness built in code and not resolved for a policy: its tiers do
+    # not say whether a live pass is needed, so verify does not take the call.
+    from vouch.policy import FreshnessPolicy, Policy
+
+    s = _signer()
+    document = _tiered(s, {}, rule_tier="routine")
+    del document["heartbeat"]
+    rules = Policy.from_dict(document).rules
+    intent = {"action": "pay", "target": "bank", "resource": "accounts/1"}
+    refused = vouch.verifier._rules_refusal(rules, FreshnessPolicy(), intent, s.did, "bank")
+    assert refused == vouch.verifier.REASON_POLICY_GUARD_TIER
+    resolved = FreshnessPolicy().resolved(False)
+    assert vouch.verifier._rules_refusal(rules, resolved, intent, s.did, "bank") is None
+
+
 def test_a_tier_with_nothing_only_a_guard_sees_is_checked_here():
     s = _signer()
     # The critical tier's own defaults check the authority state only where
     # a guard has an authority source, so they ask nothing of verify.
-    policy = _tiered(s, {"trustThreshold": 0.9})
+    policy = _tiered(s, {"requireSession": False, "trustThreshold": 0.9})
     pay = s.sign(intent={"action": "pay", "target": "bank", "resource": "accounts/1"})
     assert _answer(pay, policy) == (True, None)
     # A guard-only tier that no matching rule names changes nothing.
     other = _tiered(s, {"requireSession": True}, rule_tier="routine")
+    other["freshness"]["tiers"]["routine"] = {"requireSession": False}
     assert _answer(pay, other) == (True, None)
 
 
@@ -485,7 +527,7 @@ def test_one_span_records_what_the_rules_and_the_replay_store_decide(monkeypatch
 
     s = _signer()
     rules = Rules(target="crm", issuers=[s.did]).allow("read", resource="customers/**")
-    store = MemoryNonceTracker()
+    store = MemoryReplayStore()
     inside = s.sign(intent=_intent())
     outside = s.sign(intent=_intent(resource="accounts/1"))
     tracer = _Tracer()

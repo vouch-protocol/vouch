@@ -617,7 +617,7 @@ fn writable(folder: &Path) -> bool {
 /// is older than [`LOCK_STALE`]. Never one younger than [`LOCK_MIN_AGE`].
 /// It is renamed first; when what was renamed is not what was judged, it is
 /// put back and this waits. Whether the lock may be tried again at once.
-fn clear_if_left_behind(lock: &Path) -> bool {
+pub(crate) fn clear_if_left_behind(lock: &Path) -> bool {
     let info = match fs::symlink_metadata(lock) {
         Ok(info) => info,
         Err(e) if e.kind() == ErrorKind::NotFound => return true, // gone already
@@ -641,7 +641,10 @@ fn clear_if_left_behind(lock: &Path) -> bool {
         return false;
     }
     let hex: String = random.iter().map(|b| format!("{b:02x}")).collect();
-    let aside = lock.with_file_name(format!("{LOCK_NAME}.{hex}.stale"));
+    let name = lock
+        .file_name()
+        .map_or_else(|| LOCK_NAME.into(), |n| n.to_string_lossy().into_owned());
+    let aside = lock.with_file_name(format!("{name}.{hex}.stale"));
     match fs::rename(lock, &aside) {
         Ok(()) => {}
         Err(e) if e.kind() == ErrorKind::NotFound => return true, // moved first

@@ -65,12 +65,14 @@ class VouchHelpTest {
                 creds.add(Json.write(cred));
             }
             Map<String, String> roots = new HashMap<>();
-            for (String did : ((Map<String, Object>) c.get("trustedRoots")).keySet()) {
-                roots.put(did, VouchAgent.publicKeyForIssuer(did));
+            for (String did : ((Map<String, Object>) c.get("trustedRoot")).keySet()) {
+                roots.put(did, AgentIdentity.publicKeyForIssuer(did));
             }
             List<Object> revoked = c.containsKey("revoked") ? (List<Object>) c.get("revoked") : new ArrayList<>();
             VouchFleet.ChainResult result =
-                    VouchFleet.verifyDelegatedChain(creds, roots, revoked::contains, 30, null, null, null);
+                    // The shared chains carry the Ed25519 proof alone: the case says so.
+                    VouchFleet.verifyDelegatedChain(creds, roots, revoked::contains, 30, null, null, null, true, null,
+                            null, (Boolean) c.get("requirePostQuantum"));
             assertFalse(result.ok, name);
             // A two-fault case carries the core's own answer.
             boolean core = c.containsKey("coreReason");

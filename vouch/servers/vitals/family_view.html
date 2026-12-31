@@ -1,0 +1,1442 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta name="color-scheme" content="light dark">
+<title>Family view - Vouch Protocol</title>
+<style nonce="{{NONCE}}">
+:root {
+  --bg: #FAF7EE; --warm: #F2EBD9; --deep: #EFE9D5; --ink: #0F172A; --ink-soft: #334155;
+  --ink-faint: #64748B; --accent: #7C2D3A; --accent-2: #9B4051; --rule: #D9CFB6;
+  --gold: #C8962E; --gold-ink: #8A6414; --card: #FFFFFF; --edge: #B9AC8E;
+  --run: #2E7D4F; --quiet: #64748B; --pause: #B7791F; --stop: #7C2D3A; --refuse: #D0342C;
+  --l1: #2B6F77; --l2: #4C5BA0; --l3: #7B4B8E; --l4: #3F7FB0; --l5: #6B7A2A;
+  --info-bg: #FBF1D9;
+  --serif: "Source Serif 4", "Source Serif Pro", Georgia, serif;
+  --mono: "JetBrains Mono", ui-monospace, "DejaVu Sans Mono", Menlo, Consolas, monospace;
+  --side: 400px;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #11121B; --warm: #1A1B26; --deep: #222432; --ink: #EAE6D7; --ink-soft: #C3BFAF;
+    --ink-faint: #918E82; --accent: #E67C8E; --accent-2: #F09AA8; --rule: #404150;
+    --gold: #D9A845; --gold-ink: #E6BC62; --card: #222432; --edge: #555769;
+    --run: #5CC48A; --quiet: #918E82; --pause: #E5A73B; --stop: #E67C8E; --refuse: #FF5A4F;
+    --l1: #6CC0C8; --l2: #99A6EE; --l3: #C795D8; --l4: #7FB6E0; --l5: #B8C46A;
+    --info-bg: #2A2618;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #11121B; --warm: #1A1B26; --deep: #222432; --ink: #EAE6D7; --ink-soft: #C3BFAF;
+  --ink-faint: #918E82; --accent: #E67C8E; --accent-2: #F09AA8; --rule: #404150;
+  --gold: #D9A845; --gold-ink: #E6BC62; --card: #222432; --edge: #555769;
+  --run: #5CC48A; --quiet: #918E82; --pause: #E5A73B; --stop: #E67C8E; --refuse: #FF5A4F;
+  --l1: #6CC0C8; --l2: #99A6EE; --l3: #C795D8; --l4: #7FB6E0; --l5: #B8C46A;
+  --info-bg: #2A2618;
+}
+* { box-sizing: border-box; }
+html { font-size: 17px; }
+html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink); }
+body { font-family: var(--serif); line-height: 1.4; overflow: hidden; -webkit-font-smoothing: antialiased; }
+[hidden] { display: none !important; }
+.app { display: flex; flex-direction: column; height: 100vh; }
+.app > .top, .app > .banner, .app > .foot { flex: 0 0 auto; }
+.eyebrow { font-family: var(--mono); font-size: 0.68rem; letter-spacing: 0.16em; text-transform: uppercase; color: var(--ink-faint); }
+.top { display: flex; align-items: flex-end; justify-content: space-between; gap: 24px; padding: 18px 28px 14px; border-bottom: 1px solid var(--rule); }
+.top h1 { margin: 4px 0 0; font-size: 1.85rem; font-weight: 600; letter-spacing: -0.01em; line-height: 1.15; max-width: 60vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.top-right { display: flex; align-items: center; gap: 22px; flex-shrink: 0; }
+.summary { font-family: var(--mono); font-size: 0.95rem; color: var(--ink-soft); }
+.status { display: flex; align-items: center; gap: 8px; font-family: var(--mono); font-size: 0.78rem; letter-spacing: 0.12em; text-transform: uppercase; color: var(--ink-soft); }
+.dot { width: 10px; height: 10px; border-radius: 50%; background: var(--ink-faint); display: inline-block; }
+.status.live .dot { background: var(--run); animation: breathe 2s ease-in-out infinite; }
+.status.retry .dot { background: var(--pause); }
+.status.ended .dot { background: var(--stop); }
+@keyframes breathe { 0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--run) 55%, transparent); } 50% { box-shadow: 0 0 0 6px color-mix(in srgb, var(--run) 0%, transparent); } }
+.btn { font-family: var(--mono); font-size: 0.72rem; letter-spacing: 0.12em; text-transform: uppercase; color: var(--ink-soft); background: transparent; border: 1px solid var(--rule); border-radius: 2px; padding: 6px 10px; cursor: pointer; }
+.btn:hover { border-color: var(--ink-faint); color: var(--ink); }
+.banner { background: var(--stop); color: #FFFFFF; padding: 10px 28px; font-size: 1.1rem; font-weight: 600; display: flex; align-items: center; gap: 12px; }
+:root[data-theme="dark"] .banner { color: #11121B; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .banner { color: #11121B; } }
+.banner .eyebrow { color: inherit; opacity: 0.85; }
+.main { flex: 1 1 auto; display: grid; grid-template-columns: minmax(0, 1fr) var(--side); min-height: 0; }
+.stage { position: relative; min-width: 0; min-height: 0; overflow: hidden; }
+.stage canvas { position: absolute; left: 0; top: 0; display: block; }
+.empty { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: var(--ink-faint); font-size: 1.15rem; pointer-events: none; }
+.legend { position: absolute; left: 20px; bottom: 12px; display: flex; flex-wrap: wrap; gap: 6px 18px; font-family: var(--mono); font-size: 0.68rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink-soft); background: color-mix(in srgb, var(--bg) 88%, transparent); padding: 6px 10px; border: 1px solid var(--rule); border-radius: 2px; max-width: calc(100% - 40px); pointer-events: none; }
+.legend span.k { display: inline-flex; align-items: center; gap: 7px; }
+.sw { width: 12px; height: 12px; border-radius: 50%; display: inline-block; border: 2px solid var(--run); background: var(--card); }
+.sw.quiet { border-color: var(--quiet); background: var(--warm); }
+.sw.paused { border-color: var(--pause); background: var(--pause); }
+.sw.stopped { border-color: var(--stop); background: var(--stop); }
+.sw.replica { border-style: dashed; border-color: var(--ink-faint); background: transparent; }
+.sw.refused { border-color: var(--refuse); background: transparent; box-shadow: 0 0 0 2px color-mix(in srgb, var(--refuse) 35%, transparent); }
+.sw.you { border-radius: 2px; border-color: var(--gold); background: color-mix(in srgb, var(--gold) 20%, var(--card)); }
+.sw.ring { border-color: var(--l1); background: transparent; border-right-color: transparent; border-bottom-color: transparent; transform: rotate(45deg); }
+.tip { position: absolute; z-index: 5; width: 380px; background: var(--card); border: 1px solid var(--rule); border-left: 3px solid var(--run); border-radius: 2px; padding: 12px 14px; font-size: 0.86rem; color: var(--ink-soft); pointer-events: none; box-shadow: 0 6px 24px rgba(15, 23, 42, 0.10); }
+.tip h3 { margin: 0 0 2px; font-size: 1.05rem; color: var(--ink); font-weight: 600; }
+.tip .did { font-family: var(--mono); font-size: 0.72rem; word-break: break-all; color: var(--ink-soft); margin: 4px 0 8px; }
+.tip .row { display: flex; gap: 10px; margin: 3px 0; }
+.tip .row .k { flex: 0 0 92px; font-family: var(--mono); font-size: 0.64rem; letter-spacing: 0.12em; text-transform: uppercase; color: var(--ink-faint); padding-top: 3px; }
+.tip .row .v { flex: 1; min-width: 0; }
+.tip .mono { font-family: var(--mono); font-size: 0.78rem; }
+.side { border-left: 1px solid var(--rule); background: var(--warm); overflow-y: auto; padding: 18px 22px 24px; display: flex; flex-direction: column; gap: 18px; }
+.side section { display: flex; flex-direction: column; gap: 8px; }
+.side h2 { margin: 0; font-family: var(--mono); font-weight: 500; font-size: 0.68rem; letter-spacing: 0.16em; text-transform: uppercase; color: var(--ink-faint); padding-bottom: 6px; border-bottom: 1px solid var(--rule); }
+.totals { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
+.totals .n { font-family: var(--mono); font-size: 1.9rem; line-height: 1.1; color: var(--ink); font-variant-numeric: tabular-nums; }
+.totals .l { font-size: 0.82rem; color: var(--ink-faint); }
+.states { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; margin-top: 4px; }
+.states > div { display: flex; flex-direction: column; }
+.states .n { font-family: var(--mono); font-size: 1.05rem; color: var(--ink); font-variant-numeric: tabular-nums; display: flex; align-items: center; gap: 7px; }
+.states .l { font-size: 0.78rem; color: var(--ink-faint); }
+.states .sw { width: 10px; height: 10px; }
+.meter { display: flex; flex-direction: column; gap: 4px; }
+.meter .head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
+.meter .name { font-family: var(--mono); font-size: 0.82rem; color: var(--ink); display: flex; align-items: center; gap: 8px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.meter .name i { width: 9px; height: 9px; border-radius: 50%; display: inline-block; flex-shrink: 0; }
+.meter .num { font-family: var(--mono); font-size: 0.82rem; color: var(--ink-soft); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.meter .what { font-size: 0.8rem; color: var(--ink-faint); }
+.meter .track { height: 6px; background: var(--deep); border: 1px solid var(--rule); border-radius: 1px; overflow: hidden; }
+.meter .fill { height: 100%; width: 0; transition: width 300ms ease; }
+.meter.full .num, .meter.full .what { color: var(--accent); font-weight: 600; }
+.meter.full .fill { background: var(--accent) !important; }
+.muted { color: var(--ink-faint); font-size: 0.86rem; }
+.info { display: flex; gap: 10px; align-items: flex-start; background: var(--info-bg); border: 1px solid var(--gold); border-radius: 2px; padding: 9px 11px; font-size: 0.88rem; color: var(--ink); }
+.info .i { flex: 0 0 20px; height: 20px; border-radius: 50%; background: var(--gold); color: #FFFFFF; font-family: var(--serif); font-style: italic; font-weight: 700; font-size: 0.8rem; display: flex; align-items: center; justify-content: center; margin-top: 1px; }
+.growth-plain { font-size: 0.9rem; color: var(--ink-soft); }
+.feed { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 5px; }
+.feed li { font-size: 0.85rem; color: var(--ink-soft); display: flex; gap: 9px; align-items: baseline; animation: slidein 300ms ease; border-left: 2px solid var(--refuse); padding-left: 8px; }
+.feed li.more { border-left-color: var(--rule); color: var(--ink-faint); }
+.feed time { font-family: var(--mono); font-size: 0.7rem; color: var(--ink-faint); flex-shrink: 0; }
+.feed b { color: var(--ink); font-weight: 600; }
+@keyframes slidein { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
+.note { background: var(--card); border: 1px solid var(--rule); border-left: 3px solid var(--gold); border-radius: 2px; padding: 9px 11px; font-size: 0.92rem; color: var(--ink); }
+.note.fresh { animation: pop 900ms ease; }
+@keyframes pop { 0% { opacity: 0; transform: translateY(6px); } 25% { opacity: 1; transform: none; box-shadow: 0 0 0 4px color-mix(in srgb, var(--gold) 35%, transparent); } 100% { box-shadow: 0 0 0 0 transparent; } }
+.foot { border-top: 1px solid var(--rule); padding: 7px 28px; font-family: var(--mono); font-size: 0.7rem; letter-spacing: 0.06em; color: var(--ink-faint); display: flex; justify-content: space-between; gap: 20px; }
+.gate { position: fixed; inset: 0; background: var(--bg); display: flex; align-items: center; justify-content: center; z-index: 20; padding: 24px; }
+.gate-card { max-width: 620px; border-top: 3px solid var(--accent); background: var(--card); border-left: 1px solid var(--rule); border-right: 1px solid var(--rule); border-bottom: 1px solid var(--rule); padding: 28px 32px; }
+.gate-card h2 { font-size: 1.6rem; margin: 10px 0 10px; font-weight: 600; }
+.gate-card p { margin: 0; color: var(--ink-soft); font-size: 1.05rem; }
+.gate.unconfirmed .gate-card { border-top: 6px solid var(--refuse); }
+.gate.unconfirmed h2 { color: var(--refuse); }
+.gate-card code { font-family: var(--mono); font-size: 0.92rem; background: var(--deep); padding: 1px 6px; border-radius: 2px; color: var(--ink); }
+@media (max-width: 1500px) { html { font-size: 15px; } :root { --side: 330px; } .top { padding: 12px 20px 10px; } .foot { padding: 5px 20px; } .side { padding: 14px 16px 18px; gap: 14px; } .tip { width: 330px; } }
+@media (max-height: 820px) { .totals .n { font-size: 1.5rem; } .side { gap: 12px; } }
+</style>
+</head>
+<body>
+<div class="app" id="app">
+  <header class="top">
+    <div>
+      <div class="eyebrow">Vouch Protocol &middot; Family view</div>
+      <h1 id="title">Your job</h1>
+    </div>
+    <div class="top-right">
+      <div class="summary" id="summary">Waiting for the family</div>
+      <div class="status" id="status"><span class="dot"></span><span id="status-text">connecting</span></div>
+      <button class="btn" id="theme-btn" type="button" title="Switch light or dark (key d)">Dark mode</button>
+    </div>
+  </header>
+  <div class="banner" id="banner" hidden><span class="eyebrow">Stopped</span><span>You stopped this job. Every agent is refused.</span></div>
+  <div class="main">
+    <section class="stage" id="stage" aria-label="The family of agents, drawn as a tree">
+      <canvas id="canvas"></canvas>
+      <div class="empty" id="empty" hidden>Waiting for the lead agent to start.</div>
+      <div class="legend" id="legend">
+        <span class="k"><i class="sw you"></i>You</span>
+        <span class="k"><i class="sw"></i>Running</span>
+        <span class="k"><i class="sw quiet"></i>Quiet</span>
+        <span class="k"><i class="sw paused"></i>Paused</span>
+        <span class="k"><i class="sw stopped"></i>Stopped</span>
+        <span class="k"><i class="sw replica"></i>Replica</span>
+        <span class="k"><i class="sw refused"></i>Just refused</span>
+        <span class="k"><i class="sw ring"></i>Share of a limit</span>
+      </div>
+      <div class="tip" id="tip" hidden></div>
+    </section>
+    <aside class="side" aria-label="Totals and limits">
+      <section>
+        <h2>The family</h2>
+        <div class="totals">
+          <div><div class="n" id="t-agents">0</div><div class="l">agents</div></div>
+          <div><div class="n" id="t-helpers">0</div><div class="l">helpers</div></div>
+          <div><div class="n" id="t-levels">0</div><div class="l">levels deep</div></div>
+        </div>
+        <div class="states">
+          <div><div class="n"><i class="sw"></i><span id="s-running">0</span></div><div class="l">running</div></div>
+          <div><div class="n"><i class="sw quiet"></i><span id="s-quiet">0</span></div><div class="l">quiet</div></div>
+          <div><div class="n"><i class="sw paused"></i><span id="s-paused">0</span></div><div class="l">paused</div></div>
+          <div><div class="n"><i class="sw stopped"></i><span id="s-stopped">0</span></div><div class="l">stopped</div></div>
+        </div>
+      </section>
+      <section>
+        <h2>Job card limits, shared by the family</h2>
+        <div id="meters"><div class="muted">No limits on this job card yet.</div></div>
+      </section>
+      <section>
+        <h2>Growth</h2>
+        <div id="growth"><div class="muted">Nothing to report yet.</div></div>
+      </section>
+      <section>
+        <h2>Latest note</h2>
+        <div id="note"><div class="muted">No notes yet.</div></div>
+      </section>
+      <section>
+        <h2>Refused <span id="refused-total"></span></h2>
+        <ul class="feed" id="feed"></ul>
+        <div class="muted" id="feed-empty">Nothing refused yet.</div>
+      </section>
+    </aside>
+  </div>
+  <footer class="foot"><span>Read-only. To stop the job: vouch revoke &lt;card file&gt;</span><span id="card-digest"></span></footer>
+</div>
+<div class="gate" id="gate" hidden>
+  <div class="gate-card">
+    <div class="eyebrow">Vouch Protocol &middot; Family view</div>
+    <h2 id="gate-title">Open this page from the link</h2>
+    <p id="gate-text"></p>
+  </div>
+</div>
+<script nonce="{{NONCE}}">
+(function () {
+  "use strict";
+
+  /* ---------- 1. Take the one-time code out of the address bar, first thing. ---------- */
+  var oneTimeCode = null, VITALS = null, STORE = null;
+  try {
+    var rawHash = location.hash || "";
+    if (rawHash.length > 1) {
+      var hp = new URLSearchParams(rawHash.slice(1));
+      oneTimeCode = hp.get("code");
+      VITALS = hp.get("vitals");
+      STORE = hp.get("store");
+    }
+  } finally {
+    if (location.hash || location.search) history.replaceState(null, "", location.pathname);
+  }
+
+  /* ---------- Test hooks ---------- */
+  var FV = { ready: false, nodes: 0, events: 0, errors: [], checked: 0, unconfirmed: null };
+  window.__familyView = FV;
+  function noteError(msg) { if (FV.errors.length < 100) FV.errors.push(String(msg)); }
+  window.addEventListener("error", function (e) { noteError(e.message || "error"); });
+  window.addEventListener("unhandledrejection", function (e) { noteError((e.reason && e.reason.message) || e.reason || "rejection"); });
+
+  /* ---------- Small helpers ---------- */
+  function $(id) { return document.getElementById(id); }
+  function el(tag, cls, text) {
+    var e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text !== undefined && text !== null) e.textContent = String(text);
+    return e;
+  }
+  function str(v, max) { if (v === null || v === undefined) return ""; var s = String(v); return s.length > (max || 300) ? s.slice(0, max || 300) : s; }
+  function num(v, d) { var n = Number(v); return isFinite(n) ? n : (d === undefined ? 0 : d); }
+  function plural(n, one, many) { return n + " " + (n === 1 ? one : many); }
+  function nowMs() { return performance.now(); }
+  function clamp01(t) { return t < 0 ? 0 : t > 1 ? 1 : t; }
+  function easeOut(t) { t = clamp01(t); return 1 - Math.pow(1 - t, 3); }
+  function shortDid(did) {
+    var s = str(did, 400);
+    var parts = s.split(":");
+    var u = parts.length >= 3 ? parts.slice(2).join(":") : s;
+    return u.length <= 14 ? u : u.slice(0, 6) + "\u2026" + u.slice(-6);
+  }
+  function clock(at) {
+    var d = isFinite(at) && at > 0 ? new Date(at * 1000) : new Date();
+    function p(n) { return n < 10 ? "0" + n : "" + n; }
+    return p(d.getHours()) + ":" + p(d.getMinutes()) + ":" + p(d.getSeconds());
+  }
+  var STATES = { running: 1, quiet: 1, paused: 1, stopped: 1 };
+
+  /* ---------- Theme ---------- */
+  var root = document.documentElement;
+  var mq = window.matchMedia ? window.matchMedia("(prefers-color-scheme: dark)") : null;
+  var themeBtn = $("theme-btn");
+  var C = {};
+  function isDark() { var t = root.getAttribute("data-theme"); return t ? t === "dark" : !!(mq && mq.matches); }
+  function readColors() {
+    var cs = getComputedStyle(root);
+    ["bg", "warm", "deep", "ink", "ink-soft", "ink-faint", "accent", "rule", "gold", "gold-ink", "card", "edge",
+      "run", "quiet", "pause", "stop", "refuse", "l1", "l2", "l3", "l4", "l5", "serif", "mono"].forEach(function (k) {
+      C[k] = cs.getPropertyValue("--" + k).trim();
+    });
+    C.lines = [C.l1, C.l2, C.l3, C.l4, C.l5];
+    C.dark = isDark();
+    themeBtn.textContent = C.dark ? "Light mode" : "Dark mode";
+    themeBtn.setAttribute("aria-pressed", C.dark ? "true" : "false");
+    panelDirty = true; drawDirty = true;
+  }
+  function toggleTheme() { root.setAttribute("data-theme", isDark() ? "light" : "dark"); readColors(); }
+  themeBtn.addEventListener("click", toggleTheme);
+  document.addEventListener("keydown", function (e) {
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.key === "d" || e.key === "D") toggleTheme();
+  });
+  if (mq && mq.addEventListener) mq.addEventListener("change", readColors);
+
+  /* ---------- Family state ---------- */
+  var S = null;
+  function emptyState() {
+    return {
+      title: "", owner: "", digest: "", quietAfter: 60, stopped: false, clockOffset: 0,
+      lines: [], lineMap: new Map(), members: new Map(), order: [],
+      growth: null, note: null, refusedTotal: 0, helperSeq: 0, leadSeq: 0, replicaSeq: 0
+    };
+  }
+  S = emptyState();
+  var oldNodes = new Map(); // positions kept across a fresh snapshot
+  var hasSnapshot = false;
+  var structureDirty = false, panelDirty = true, drawDirty = true;
+  var queue = [];
+  var owner = { x: 0, y: 0, x0: 0, y0: 0, tx: 0, ty: 0, t0: 0, w: 120, h: 40 };
+  var hover = null;
+  var feedQueue = [];
+
+  function serverNow() { return Date.now() / 1000 + S.clockOffset; }
+
+  function setLines(lines) {
+    S.lines = []; S.lineMap = new Map();
+    (Array.isArray(lines) ? lines : []).slice(0, 40).forEach(function (l, i) {
+      if (!l || typeof l !== "object") return;
+      var key = str(l.keyHex, 128);
+      if (!key || S.lineMap.has(key)) return;
+      var line = {
+        keyHex: key, action: str(l.action, 80) || "action", counts: str(l.counts, 120),
+        limit: (l.limit === null || l.limit === undefined) ? null : num(l.limit, null),
+        used: num(l.used), idx: S.lines.length
+      };
+      S.lines.push(line); S.lineMap.set(key, line);
+    });
+  }
+
+  function nameFor(m) {
+    if (m.isRoot) { S.leadSeq += 1; m.num = S.leadSeq; return S.leadSeq === 1 ? "lead" : "lead " + S.leadSeq; }
+    if (m.replica) { S.replicaSeq += 1; m.num = S.replicaSeq; return "replica " + S.replicaSeq; }
+    S.helperSeq += 1; m.num = S.helperSeq; return "helper " + S.helperSeq;
+  }
+
+  function makeMember(raw, fromSnapshot) {
+    var did = str(raw.did, 400);
+    if (!did) return null;
+    var parent = raw.parent === null || raw.parent === undefined ? null : str(raw.parent, 400);
+    var m = {
+      did: did, parent: parent, replica: !!raw.replica,
+      may: Array.isArray(raw.may) ? raw.may.slice(0, 50).map(function (a) { return str(a, 80); }) : [],
+      used: new Map(), refused: num(raw.refused), state: STATES[raw.state] ? raw.state : "running",
+      why: raw.why ? str(raw.why, 200) : null, seenAt: num(raw.seenAt, 0), lastAt: num(raw.lastAt, num(raw.seenAt, 0)),
+      isRoot: !(parent && S.members.has(parent)), depth: 0, children: [],
+      x: 0, y: 0, r: 0, x0: 0, y0: 0, r0: 0, tx: 0, ty: 0, tr: 0, t0: 0, dur: 450,
+      born: 0, fresh: true, tick: -1e9, flash: -1e9, name: "", num: 0, level: 0
+    };
+    if (raw.used && typeof raw.used === "object") {
+      Object.keys(raw.used).slice(0, 40).forEach(function (k) { m.used.set(str(k, 128), num(raw.used[k])); });
+    }
+    m.name = nameFor(m);
+    var old = oldNodes.get(did);
+    if (old) {
+      m.x = m.x0 = m.tx = old.x; m.y = m.y0 = m.ty = old.y; m.r = m.r0 = m.tr = old.r; m.t0 = 1;
+      m.fresh = false; m.name = old.name; m.num = old.num;
+      m.tick = old.tick; m.flash = old.flash;
+    }
+    return m;
+  }
+
+  function addMember(m) {
+    S.members.set(m.did, m);
+    S.order.push(m.did);
+  }
+
+  function applySnapshot(d) {
+    var keepSeq = S;
+    oldNodes = S.members;
+    var fresh = emptyState();
+    // keep numbering stable across a reconnect
+    fresh.helperSeq = keepSeq.helperSeq; fresh.leadSeq = keepSeq.leadSeq; fresh.replicaSeq = keepSeq.replicaSeq;
+    if (!oldNodes.size) { fresh.helperSeq = 0; fresh.leadSeq = 0; fresh.replicaSeq = 0; }
+    S = fresh;
+    S.title = str(d.title, 200);
+    S.owner = str(d.owner, 400);
+    S.digest = str(d.cardDigest, 200);
+    S.quietAfter = num(d.quietAfter, 60);
+    S.stopped = !!d.stopped;
+    if (isFinite(Number(d.now))) S.clockOffset = Number(d.now) - Date.now() / 1000;
+    setLines(d.lines);
+    var list = Array.isArray(d.members) ? d.members.slice(0, 5000) : [];
+    for (var i = 0; i < list.length; i++) {
+      var raw = list[i];
+      if (!raw || typeof raw !== "object") continue;
+      var did = str(raw.did, 400);
+      if (!did || S.members.has(did)) continue;
+      var m = makeMember(raw, true);
+      if (m) { m.born = i; addMember(m); }
+    }
+    oldNodes.forEach(function (o, did) { if (S.members.has(did)) S.members.get(did).fresh = false; });
+    if (S.stopped) stopAll();
+    S.growth = d.growth && typeof d.growth === "object" ? d.growth : null;
+    if (d.note) setNote(d.note, false);
+    oldNodes = new Map();
+    feedQueue = []; lastGrowthKey = ""; lastNote = null;
+    $("feed").textContent = "";
+    if (S.title) $("title").textContent = S.title;
+    $("card-digest").textContent = S.digest ? "job card " + shortDid("x:x:" + S.digest) : "";
+    hasSnapshot = true;
+    structureDirty = true; panelDirty = true; drawDirty = true;
+  }
+
+  function stopAll() {
+    S.stopped = true;
+    S.members.forEach(function (m) { m.state = "stopped"; if (!m.why) m.why = "you stopped the job"; });
+  }
+
+  function setNote(text, animate) {
+    var t = typeof text === "object" && text ? str(text.text, 300) : str(text, 300);
+    if (!t) return;
+    S.note = { text: t, fresh: animate };
+    panelDirty = true;
+  }
+
+  function applyEvent(name, d) {
+    if (name === "snapshot") { applySnapshot(d); return; }
+    if (!hasSnapshot) return; // events before the first snapshot have nothing to attach to
+    var m;
+    switch (name) {
+      case "member":
+        var did = str(d.did, 400);
+        if (!did || S.members.has(did)) return;
+        m = makeMember(d, false);
+        if (!m) return;
+        if (S.stopped) { m.state = "stopped"; m.why = "you stopped the job"; }
+        addMember(m);
+        structureDirty = true; panelDirty = true;
+        break;
+      case "count":
+        var line = S.lineMap.get(str(d.keyHex, 128));
+        if (line && d.lineUsed !== undefined) line.used = num(d.lineUsed, line.used);
+        m = S.members.get(str(d.did, 400));
+        if (m) {
+          m.used.set(str(d.keyHex, 128), num(d.used));
+          if (d.at) m.lastAt = num(d.at, m.lastAt);
+          m.tick = nowMs();
+        }
+        panelDirty = true; drawDirty = true;
+        break;
+      case "refusal":
+        m = S.members.get(str(d.did, 400));
+        S.refusedTotal += 1;
+        if (m) { m.refused += 1; m.flash = nowMs(); }
+        feedQueue.push({ who: m ? m.name : "an agent outside the family", action: str(d.action, 80), reason: str(d.reason, 200) || str(d.code, 80), at: num(d.at, 0) });
+        panelDirty = true; drawDirty = true;
+        break;
+      case "state":
+        m = S.members.get(str(d.did, 400));
+        if (m) { m.state = STATES[d.state] ? d.state : m.state; m.why = d.why ? str(d.why, 200) : null; }
+        panelDirty = true; drawDirty = true;
+        break;
+      case "stop":
+        stopAll();
+        panelDirty = true; drawDirty = true;
+        break;
+      case "growth":
+        S.growth = d;
+        panelDirty = true;
+        break;
+      case "note":
+        setNote(d, true);
+        break;
+      default:
+        return;
+    }
+  }
+
+  /* ---------- Canvas and layout ---------- */
+  var stage = $("stage"), canvas = $("canvas"), ctx = canvas.getContext("2d");
+  var W = 0, H = 0, DPR = 1;
+  var LEVELS = [
+    { r: 17, cw: 136, rh: 96, label: 2, rings: 3 },
+    { r: 12, cw: 104, rh: 64, label: 1, rings: 3 },
+    { r: 11, cw: 46, rh: 46, label: 0, rings: 2 },
+    { r: 8.5, cw: 32, rh: 34, label: 0, rings: 1 },
+    { r: 6.5, cw: 24, rh: 26, label: 0, rings: 1 },
+    { r: 5, cw: 18, rh: 20, label: 0, rings: 1 },
+    { r: 3.6, cw: 13, rh: 15, label: 0, rings: 0 },
+    { r: 2.6, cw: 9, rh: 11, label: 0, rings: 0 }
+  ];
+  var LEAD_R = 24;
+  var level = 0, fitScale = 1;
+
+  function resize() {
+    var rect = stage.getBoundingClientRect();
+    DPR = Math.max(1, Math.min(3, window.devicePixelRatio || 1));
+    W = Math.max(200, Math.floor(rect.width)); H = Math.max(200, Math.floor(rect.height));
+    canvas.width = Math.floor(W * DPR); canvas.height = Math.floor(H * DPR);
+    canvas.style.width = W + "px"; canvas.style.height = H + "px";
+    structureDirty = true; drawDirty = true;
+  }
+  if (window.ResizeObserver) new ResizeObserver(resize).observe(stage);
+  window.addEventListener("resize", resize);
+
+  // Isotonic placement: keep items in order, each at least its width (+gap)
+  // from the next, as close as possible to where it wants to be (under its
+  // maker), inside [lo, hi]. `desired` and the result are left edges.
+  function placeSpans(desired, widths, gap, lo, hi) {
+    var n = desired.length, blocks = [], pre = [], acc = 0;
+    for (var i = 0; i < n; i++) { pre.push(acc); acc += widths[i] + (i < n - 1 ? gap : 0); }
+    for (i = 0; i < n; i++) {
+      blocks.push({ v: desired[i] - pre[i], w: widths[i], n: 1 });
+      while (blocks.length > 1 && blocks[blocks.length - 2].v > blocks[blocks.length - 1].v) {
+        var b = blocks.pop(), a = blocks[blocks.length - 1];
+        a.v = (a.v * a.w + b.v * b.w) / (a.w + b.w); a.w += b.w; a.n += b.n;
+      }
+    }
+    var out = [], k = 0, minV = lo, maxV = hi - acc;
+    if (maxV < minV) minV = maxV = (lo + hi - acc) / 2;
+    blocks.forEach(function (b) {
+      var v = Math.max(minV, Math.min(maxV, b.v));
+      for (var j = 0; j < b.n; j++) { out.push(v + pre[k]); k++; }
+    });
+    return out;
+  }
+  function placeRow(centers, cw, lo, hi) {
+    var ws = centers.map(function () { return cw; });
+    return placeSpans(centers.map(function (c) { return c - cw / 2; }), ws, 0, lo - cw / 2, hi + cw / 2)
+      .map(function (x) { return x + cw / 2; });
+  }
+
+  function buildTree() {
+    var roots = [];
+    S.members.forEach(function (m) { m.children = []; });
+    S.order.forEach(function (did) {
+      var m = S.members.get(did);
+      var p = m.parent ? S.members.get(m.parent) : null;
+      if (p && p !== m) { p.children.push(m); m.isRoot = false; } else { roots.push(m); m.isRoot = true; }
+    });
+    // Replicas hang at the end of their maker's group.
+    S.members.forEach(function (m) {
+      if (m.children.length > 1) {
+        m.children.sort(function (a, b) { return (a.replica === b.replica) ? (a.born - b.born) : (a.replica ? 1 : -1); });
+      }
+    });
+    var bands = [], q = roots.slice(), seen = new Set();
+    roots.forEach(function (r) { r.depth = 0; seen.add(r); });
+    var qi = 0;
+    while (qi < q.length) {
+      var m = q[qi++];
+      (bands[m.depth] = bands[m.depth] || []).push(m);
+      for (var i = 0; i < m.children.length; i++) {
+        var c = m.children[i];
+        if (seen.has(c)) continue;
+        seen.add(c); c.depth = m.depth + 1; q.push(c);
+      }
+    }
+    return bands;
+  }
+
+  function groupsOf(band) {
+    var gs = [], cur = null;
+    band.forEach(function (m) {
+      if (!cur || cur.parent !== m.parent) { cur = { parent: m.parent, nodes: [], cols: 1, rows: 1 }; gs.push(cur); }
+      cur.nodes.push(m);
+    });
+    return gs;
+  }
+
+  var GAP_COLS = 0.32, FRAME_TOP = 10, FRAME_BOTTOM = 6, LINE_GAP = 16;
+
+  function packLines(gs, R, cap) {
+    // Deal the teams round-robin into as few lines as fit, so every line
+    // spans the whole width and each team stays close to its maker.
+    var items = gs.map(function (g) {
+      var n = g.nodes.length, c = Math.min(cap, Math.max(1, Math.ceil(n / R)));
+      return { g: g, cols: c, rows: Math.ceil(n / c) };
+    });
+    var total = 0; items.forEach(function (it, i) { total += it.cols + (i ? GAP_COLS : 0); });
+    var lines = null;
+    for (var k = Math.max(1, Math.ceil(total / cap)); k <= items.length; k++) {
+      var ls = []; for (var j = 0; j < k; j++) ls.push({ items: [], used: 0 });
+      items.forEach(function (it, i) { var ln = ls[i % k]; ln.used += it.cols + (ln.items.length ? GAP_COLS : 0); ln.items.push(it); });
+      if (ls.every(function (ln) { return ln.used <= cap + 1e-6; })) { lines = ls; break; }
+    }
+    if (!lines) lines = items.map(function (it) { return { items: [it], used: it.cols }; });
+    lines.forEach(function (ln) {
+      // spend spare columns on the tallest blocks so small teams lie flat
+      var spare = Math.floor(cap - ln.used), guard = 0;
+      while (spare > 0 && guard++ < 400) {
+        var best = null;
+        ln.items.forEach(function (it) {
+          if (it.cols >= it.g.nodes.length) return;
+          if (Math.ceil(it.g.nodes.length / (it.cols + 1)) < it.rows && (!best || it.rows > best.rows)) best = it;
+        });
+        if (!best) break;
+        best.cols++; best.rows = Math.ceil(best.g.nodes.length / best.cols); spare--;
+      }
+      ln.rows = 0; ln.framed = false;
+      ln.items.forEach(function (it) { if (it.rows > ln.rows) ln.rows = it.rows; if (it.g.nodes.length > 1) ln.framed = true; });
+    });
+    return lines;
+  }
+  function linesHeight(lines, rh) {
+    var h = 0;
+    lines.forEach(function (ln, i) { h += ln.rows * rh + (ln.framed ? FRAME_TOP + FRAME_BOTTOM : 0) + (i ? LINE_GAP : 0); });
+    return h;
+  }
+
+  // Lay out every level below the lead with one node size. Writes trial
+  // positions (_x, _y, _r, _frame) and returns the height used.
+  function tryLevel(bands, L, cx, yStart) {
+    var pad = 26, lo = pad, hi = W - pad, usableW = hi - lo;
+    var cw = L.cw, rh = L.rh, r = L.r;
+    var cap = Math.max(1, Math.floor(usableW / cw));
+    var y = yStart, frs = [];
+    function px(g) { var p = S.members.get(g.parent); return p ? p._x : cx; }
+    for (var d = 1; d < bands.length; d++) {
+      var gs = groupsOf(bands[d]);
+      gs.forEach(function (g, i) { g.i = i; g.px = px(g); });
+      gs.sort(function (a, b) { return (a.px - b.px) || (a.i - b.i); });
+      var n = bands[d].length;
+      if (n <= cap) {
+        var desired = [], band = [];
+        gs.forEach(function (g) {
+          var size = g.nodes.length;
+          g.nodes.forEach(function (m, k) { band.push(m); desired.push(g.px + (k - (size - 1) / 2) * cw); });
+        });
+        var xs = placeRow(desired, cw, lo + cw / 2, hi - cw / 2);
+        band.forEach(function (m, i) { m._x = xs[i]; m._y = y + r + 9; m._r = r; m._frame = null; });
+        y += rh;
+      } else {
+        var maxN = 0; gs.forEach(function (g) { if (g.nodes.length > maxN) maxN = g.nodes.length; });
+        var cands = [], minH = 1e9;
+        for (var R = 1; R <= Math.min(maxN, 60); R++) {
+          var lines = packLines(gs, R, cap), h = linesHeight(lines, rh);
+          cands.push({ h: h, lines: lines }); if (h < minH) minH = h;
+        }
+        // flatter teams read better: take the fewest rows within 15% of the least height
+        var best = null;
+        for (var ci = 0; ci < cands.length && !best; ci++) if (cands[ci].h <= minH * 1.15 + 1) best = cands[ci];
+        best.lines.forEach(function (ln, li) {
+          if (li) y += LINE_GAP;
+          var by = y + (ln.framed ? FRAME_TOP : 0);
+          var widths = ln.items.map(function (it) { return it.cols * cw; });
+          var want = ln.items.map(function (it, i) { return it.g.px - widths[i] / 2; });
+          var lefts = placeSpans(want, widths, GAP_COLS * cw, lo, hi);
+          ln.items.forEach(function (it, gi) {
+            var g = it.g, fr = g.nodes.length > 1 ? { parent: g.parent, nodes: g.nodes } : null;
+            if (fr) frs.push(fr);
+            g.nodes.forEach(function (m, k) {
+              var row = Math.floor(k / it.cols), col = k % it.cols;
+              var inRow = Math.min(it.cols, g.nodes.length - row * it.cols);
+              m._x = lefts[gi] + (col + 0.5) * cw + (it.cols - inRow) * cw / 2;
+              m._y = by + r + 9 + row * rh; m._r = r; m._frame = fr;
+            });
+          });
+          y += ln.rows * rh + (ln.framed ? FRAME_TOP + FRAME_BOTTOM : 0);
+        });
+      }
+      if (d < bands.length - 1) y += d === 1 ? 40 : 28;
+    }
+    return { height: y - yStart, frames: frs };
+  }
+
+  var frames = [];
+  function layout() {
+    var bands = buildTree();
+    var pad = 26, top = 18, bottomReserve = 56;
+    var ownerH = 42, leadBand = LEAD_R * 2 + 18 + 40;
+    var cx = W / 2;
+    var t = nowMs();
+    retarget(owner, cx, top + ownerH / 2, 0, t);
+    var y = top + ownerH + 34;
+    var roots = bands[0] || [];
+    var rootGap = Math.max(170, LEVELS[0].cw);
+    var rootX = placeRow(roots.map(function () { return cx; }), rootGap, pad + rootGap / 2, W - pad - rootGap / 2);
+    roots.forEach(function (m, i) { m._x = rootX[i]; m._y = y + LEAD_R + 6; m._r = LEAD_R; m._frame = null; });
+    var yStart = y + leadBand + 40;
+    var avail = H - yStart - bottomReserve;
+    var pick = -1, res = null;
+    for (var li = 0; li < LEVELS.length; li++) {
+      res = tryLevel(bands, LEVELS[li], cx, yStart);
+      // a labelled level may squeeze a little rather than lose its labels
+      if (res.height <= avail / (LEVELS[li].label ? 0.92 : 1)) { pick = li; break; }
+    }
+    if (pick < 0) pick = LEVELS.length - 1;
+    level = pick;
+    // squeeze vertically when it still does not fit
+    fitScale = res.height > avail && res.height > 0 ? Math.max(0.4, avail / res.height) : 1;
+    frames = res.frames;
+    S.members.forEach(function (m) {
+      m.frame = m._frame || null;
+      var yy = m.depth === 0 ? m._y : yStart + (m._y - yStart) * fitScale;
+      place(m, m._x, yy, m._r, t, m.depth);
+    });
+    FV.nodes = S.members.size;
+    structureDirty = false; drawDirty = true;
+  }
+
+  function curPos(o, t) {
+    var p = easeOut((t - o.t0) / (o.dur || 450));
+    o.x = o.x0 + (o.tx - o.x0) * p; o.y = o.y0 + (o.ty - o.y0) * p;
+    if (o.r0 !== undefined) o.r = o.r0 + (o.tr - o.r0) * p;
+    return p;
+  }
+
+  function retarget(o, x, y, r, t) {
+    if (o.t0) curPos(o, t); else { o.x = x; o.y = y; o.r = r; }
+    o.x0 = o.x; o.y0 = o.y; o.r0 = o.r; o.tx = x; o.ty = y; o.tr = r; o.t0 = t; o.dur = 450;
+  }
+
+  var freshCount = 0;
+  function place(m, x, y, r, t, depth) {
+    m.level = depth === 0 ? -1 : level;
+    if (m.fresh) {
+      var par = m.parent ? S.members.get(m.parent) : null;
+      var sx = par ? par.x : owner.x, sy = par ? par.y : owner.y;
+      if (par && par.fresh) { sx = par.x0; sy = par.y0; }
+      m.fresh = false;
+      m.x0 = sx; m.y0 = sy; m.r0 = r * 0.25; m.x = sx; m.y = sy; m.r = m.r0;
+      m.tx = x; m.ty = y; m.tr = r;
+      var delay = Math.min(500, freshCount * 6); freshCount++;
+      m.t0 = t + delay; m.dur = 520; m.birth = t + delay;
+      return;
+    }
+    retarget(m, x, y, r, t);
+  }
+
+  /* ---------- Drawing ---------- */
+  function stateColor(s) { return s === "paused" ? C.pause : s === "stopped" ? C.stop : s === "quiet" ? C.quiet : C.run; }
+  function font(weight, px, fam) { return weight + " " + px.toFixed(1) + "px " + fam; }
+
+  function haloText(text, x, y, color) {
+    ctx.lineWidth = 4; ctx.strokeStyle = C.bg; ctx.strokeText(text, x, y);
+    ctx.fillStyle = color; ctx.fillText(text, x, y);
+  }
+
+  function badge(text, x, y, color, px) {
+    ctx.font = font(600, px, C.mono);
+    if ("letterSpacing" in ctx) ctx.letterSpacing = "1px";
+    var w = ctx.measureText(text).width + 10, h = px + 7;
+    ctx.fillStyle = color;
+    roundRect(x - w / 2, y - h / 2, w, h, 2); ctx.fill();
+    ctx.fillStyle = C.dark ? "#11121B" : "#FFFFFF";
+    ctx.fillText(text, x, y + 0.5);
+    if ("letterSpacing" in ctx) ctx.letterSpacing = "0px";
+  }
+
+  function roundRect(x, y, w, h, r) {
+    ctx.beginPath();
+    if (ctx.roundRect) { ctx.roundRect(x, y, w, h, r); return; }
+    ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r);
+    ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath();
+  }
+
+  function edgeOff(m) {
+    var lab = m.level === -1 ? 2 : (LEVELS[m.level] || LEVELS[0]).label;
+    return lab === 2 ? m.r + 47 : lab === 1 ? m.r + 25 : m.r + 1;
+  }
+
+  function edgePath(x1, y1, x2, y2) {
+    var my = (y1 + y2) / 2;
+    ctx.moveTo(x1, y1);
+    ctx.bezierCurveTo(x1, my, x2, my, x2, y2);
+  }
+
+  function memberShares(m, maxRings) {
+    var out = [];
+    m.used.forEach(function (v, k) {
+      var line = S.lineMap.get(k);
+      if (!line || line.limit === null || !(line.limit > 0) || !(v > 0)) return;
+      out.push({ share: Math.min(1, v / line.limit), color: C.lines[line.idx % C.lines.length] });
+    });
+    out.sort(function (a, b) { return b.share - a.share; });
+    return out.slice(0, maxRings);
+  }
+
+  function drawNode(m, t) {
+    var r = m.r; if (r <= 0.3) return;
+    var a = m.birth && t < m.birth ? 0 : m.birth ? easeOut((t - m.birth) / 380) : 1;
+    if (a <= 0) return;
+    var isLead = m.level === -1;
+    var L = isLead ? LEVELS[0] : LEVELS[m.level];
+    var st = m.state, sc = stateColor(st);
+    var dim = st === "stopped" ? 0.62 : st === "quiet" ? 0.82 : 1;
+    ctx.globalAlpha = a * dim;
+    // activity glow
+    var since = t - m.tick;
+    if (since < 600 && st !== "stopped") {
+      ctx.beginPath(); ctx.arc(m.x, m.y, r + 4 + (since / 600) * 5, 0, Math.PI * 2);
+      ctx.fillStyle = C.run; ctx.globalAlpha = a * 0.22 * (1 - since / 600); ctx.fill();
+      ctx.globalAlpha = a * dim;
+    }
+    // body
+    var small = !isLead && L.label === 0;
+    ctx.beginPath(); ctx.arc(m.x, m.y, r, 0, Math.PI * 2);
+    if (st === "paused") ctx.fillStyle = C.pause;
+    else if (st === "stopped") ctx.fillStyle = C.stop;
+    else if (st === "quiet") ctx.fillStyle = C.warm;
+    else ctx.fillStyle = small && !m.replica ? C.run : C.card;
+    if (m.replica && (st === "running" || st === "quiet")) ctx.fillStyle = C.bg;
+    ctx.fill();
+    ctx.lineWidth = isLead ? 3 : small ? 1.5 : 2;
+    ctx.strokeStyle = sc;
+    if (m.replica) ctx.setLineDash(small ? [2, 2] : [4, 3]);
+    ctx.stroke();
+    if (m.replica) ctx.setLineDash([]);
+    // glyph inside
+    ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    var onFill = C.dark ? "#11121B" : "#FFFFFF";
+    if (st === "paused" && r >= 4.5) {
+      var gh = r * 0.9, gw = Math.max(1.5, r * 0.22);
+      ctx.fillStyle = onFill;
+      ctx.fillRect(m.x - gw * 1.6, m.y - gh / 2, gw, gh); ctx.fillRect(m.x + gw * 0.6, m.y - gh / 2, gw, gh);
+    } else if (st === "stopped" && r >= 4.5) {
+      var s = r * 0.42; ctx.strokeStyle = onFill; ctx.lineWidth = Math.max(1.5, r * 0.16);
+      ctx.beginPath(); ctx.moveTo(m.x - s, m.y - s); ctx.lineTo(m.x + s, m.y + s); ctx.moveTo(m.x + s, m.y - s); ctx.lineTo(m.x - s, m.y + s); ctx.stroke();
+    } else if (isLead) {
+      ctx.font = font(600, 10.5, C.mono); if ("letterSpacing" in ctx) ctx.letterSpacing = "1.5px";
+      ctx.fillStyle = C.ink; ctx.fillText("LEAD", m.x + 0.75, m.y + 0.5);
+      if ("letterSpacing" in ctx) ctx.letterSpacing = "0px";
+    } else if (r >= 10) {
+      var digits = String(m.num).length + (m.replica ? 1 : 0);
+      ctx.font = font(600, r >= 15 ? 12 : digits > 2 ? 8.5 : 9.5, C.mono);
+      ctx.fillStyle = st === "quiet" ? C["ink-faint"] : (small && !m.replica ? onFill : C.ink);
+      ctx.fillText(m.replica ? "R" + m.num : String(m.num), m.x, m.y + 0.5);
+    }
+    // share rings
+    var rings = memberShares(m, isLead ? 3 : L.rings);
+    var rw = small ? 1.6 : 2.2;
+    for (var i = 0; i < rings.length; i++) {
+      var rr = r + (small ? 2.6 : 4) + i * (rw + 1.4);
+      ctx.lineWidth = rw;
+      ctx.strokeStyle = C.rule; ctx.beginPath(); ctx.arc(m.x, m.y, rr, 0, Math.PI * 2); ctx.stroke();
+      ctx.strokeStyle = rings[i].color; ctx.beginPath();
+      ctx.arc(m.x, m.y, rr, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.max(0.03, rings[i].share)); ctx.stroke();
+    }
+    var ringOut = rings.length ? r + (small ? 2.6 : 4) + rings.length * (rw + 1.4) : r;
+    // labels
+    var lab = isLead ? 2 : L.label;
+    if (lab > 0 && a > 0.3) {
+      var ly = m.y + Math.max(ringOut, r + 9) + (lab === 2 ? 12 : 9);
+      ctx.textBaseline = "middle"; ctx.textAlign = "center";
+      var dpx = isLead ? 14 : lab === 2 ? 12.5 : 11;
+      if (lab === 1 && (st === "paused" || st === "stopped")) {
+        badge(st.toUpperCase(), m.x, ly, sc, 9.5);
+      } else {
+        ctx.font = font(500, dpx, C.mono);
+        haloText(shortDid(m.did), m.x, ly, st === "quiet" ? C["ink-faint"] : C["ink-soft"]);
+        if (lab === 2) {
+          var ly2 = ly + dpx + 6;
+          if (st === "paused" || st === "stopped" || st === "quiet") {
+            if (st === "quiet") {
+              ctx.font = font(600, 9.5, C.mono); if ("letterSpacing" in ctx) ctx.letterSpacing = "1.5px";
+              haloText("QUIET", m.x, ly2, C["ink-faint"]);
+              if ("letterSpacing" in ctx) ctx.letterSpacing = "0px";
+            } else badge(st.toUpperCase(), m.x, ly2 + 1, sc, 10);
+          } else {
+            ctx.font = font(500, 9.5, C.mono); if ("letterSpacing" in ctx) ctx.letterSpacing = "1.5px";
+            var role = isLead ? "LEAD AGENT" : m.replica ? "REPLICA" : "HELPER";
+            if (m.refused) role = (isLead ? "LEAD \u00b7 " : "") + m.refused + " REFUSED";
+            haloText(role, m.x, ly2, m.refused ? C.refuse : C["ink-faint"]);
+            if ("letterSpacing" in ctx) ctx.letterSpacing = "0px";
+          }
+        }
+      }
+    }
+    ctx.globalAlpha = 1;
+    // refusal pulse
+    var f = t - m.flash;
+    if (f >= 0 && f < 1200) {
+      var p = f / 1200;
+      for (var k = 0; k < 2; k++) {
+        var pk = p - k * 0.22; if (pk < 0) continue;
+        ctx.beginPath(); ctx.arc(m.x, m.y, ringOut + 2 + easeOut(pk) * (14 + r * 0.6), 0, Math.PI * 2);
+        ctx.strokeStyle = C.refuse; ctx.lineWidth = 2.5 * (1 - pk); ctx.globalAlpha = (1 - pk) * 0.95 * a; ctx.stroke();
+      }
+      ctx.beginPath(); ctx.arc(m.x, m.y, r + 1, 0, Math.PI * 2);
+      ctx.strokeStyle = C.refuse; ctx.lineWidth = 2.5; ctx.globalAlpha = (1 - p) * a; ctx.stroke();
+      ctx.globalAlpha = 1;
+    }
+  }
+
+  function drawOwner(t) {
+    curPos(owner, t);
+    ctx.font = font(600, 17, C.serif);
+    var tw = ctx.measureText("You").width;
+    var w = tw + 54, h = 36, x = owner.x - w / 2, y = owner.y - h / 2;
+    owner.w = w; owner.h = h;
+    ctx.fillStyle = C.dark ? "rgba(217,168,69,0.14)" : "rgba(200,150,46,0.14)";
+    roundRect(x, y, w, h, 3); ctx.fill();
+    ctx.lineWidth = 1.5; ctx.strokeStyle = C.gold; ctx.stroke();
+    // a small card in the owner's hand
+    var cx = x + 13, cy = owner.y - 7;
+    ctx.fillStyle = C.card; ctx.strokeStyle = C.gold; ctx.lineWidth = 1.3;
+    roundRect(cx, cy, 16, 13, 1.5); ctx.fill(); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(cx + 3, cy + 4.5); ctx.lineTo(cx + 13, cy + 4.5); ctx.moveTo(cx + 3, cy + 8.5); ctx.lineTo(cx + 10, cy + 8.5); ctx.stroke();
+    ctx.textAlign = "left"; ctx.textBaseline = "middle";
+    ctx.fillStyle = C.ink; ctx.fillText("You", cx + 23, owner.y + 1);
+    ctx.font = font(500, 10, C.mono); if ("letterSpacing" in ctx) ctx.letterSpacing = "1.6px";
+    ctx.fillStyle = C["gold-ink"]; ctx.fillText("HOLD THE JOB CARD", x + w + 12, owner.y + 1);
+    if ("letterSpacing" in ctx) ctx.letterSpacing = "0px";
+  }
+
+  function frameRect(fr, t) {
+    var x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9, any = false, lab = 0, r = 0;
+    for (var i = 0; i < fr.nodes.length; i++) {
+      var m = fr.nodes[i];
+      if (m.birth && t < m.birth) continue;
+      any = true;
+      if (m.x < x0) x0 = m.x; if (m.x > x1) x1 = m.x; if (m.y < y0) y0 = m.y; if (m.y > y1) y1 = m.y;
+      r = m.r; lab = (LEVELS[m.level] || LEVELS[0]).label;
+    }
+    if (!any) return null;
+    var ex = lab === 2 ? 60 : lab === 1 ? 48 : r + 7;
+    var eb = lab === 2 ? r + 50 : lab === 1 ? r + 28 : r + 6;
+    return { x: x0 - ex, y: y0 - r - 8, w: x1 - x0 + ex * 2, h: y1 - y0 + r + 8 + eb };
+  }
+
+  function drawCaptions(rects) {
+    var lab = (LEVELS[level] || LEVELS[0]).label;
+    if (!lab) return;
+    rects.forEach(function (rc, fr) {
+      var p = S.members.get(fr.parent);
+      if (!p) return;
+      var cap = "MADE BY " + p.name.toUpperCase() + " \u00b7 " + fr.nodes.length;
+      ctx.font = font(500, 9.5, C.mono); if ("letterSpacing" in ctx) ctx.letterSpacing = "1.4px";
+      ctx.textAlign = "left"; ctx.textBaseline = "middle";
+      var cw2 = ctx.measureText(cap).width;
+      if (cw2 < rc.w - 40) {
+        ctx.fillStyle = C.bg; ctx.fillRect(rc.x + 10, rc.y - 6, cw2 + 10, 12);
+        ctx.fillStyle = C["ink-faint"]; ctx.fillText(cap, rc.x + 15, rc.y + 0.5);
+      }
+      if ("letterSpacing" in ctx) ctx.letterSpacing = "0px";
+    });
+  }
+
+  function drawEdges(t) {
+    var hoverPath = new Set();
+    if (hover) { var h = hover, guard = 0; while (h && guard++ < 64) { hoverPath.add(h); h = h.parent ? S.members.get(h.parent) : null; } }
+    // team frames
+    var rects = new Map();
+    frames.forEach(function (fr) {
+      var rc = frameRect(fr, t); if (!rc) return;
+      rects.set(fr, rc);
+      ctx.globalAlpha = 0.6; ctx.fillStyle = C.warm;
+      roundRect(rc.x, rc.y, rc.w, rc.h, 3); ctx.fill();
+      ctx.globalAlpha = 1; ctx.lineWidth = 1; ctx.strokeStyle = C.rule; ctx.stroke();
+    });
+    ctx.lineWidth = 1.1; ctx.strokeStyle = C.edge; ctx.globalAlpha = 0.8;
+    ctx.beginPath();
+    var leadEdges = [];
+    S.members.forEach(function (m) {
+      if (m.r <= 0.3) return;
+      if (m.birth && t < m.birth) return;
+      if (m.isRoot) { leadEdges.push(m); return; }
+      if (m.frame && rects.has(m.frame)) return;
+      var p = S.members.get(m.parent); if (!p) return;
+      edgePath(p.x, p.y + edgeOff(p), m.x, m.y - m.r - 1);
+    });
+    rects.forEach(function (rc, fr) {
+      var p = S.members.get(fr.parent); if (!p) return;
+      edgePath(p.x, p.y + edgeOff(p), rc.x + rc.w / 2, rc.y);
+    });
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+    // owner to lead(s), gold
+    ctx.strokeStyle = C.gold; ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    leadEdges.forEach(function (m) { edgePath(owner.x, owner.y + owner.h / 2, m.x, m.y - m.r - 2); });
+    ctx.stroke();
+    if (hoverPath.size) {
+      ctx.strokeStyle = C.gold; ctx.lineWidth = 2.4; ctx.beginPath();
+      hoverPath.forEach(function (m) {
+        var p = m.parent ? S.members.get(m.parent) : null;
+        if (!p) return;
+        var rc = m.frame && rects.get(m.frame);
+        if (rc) {
+          edgePath(p.x, p.y + edgeOff(p), rc.x + rc.w / 2, rc.y);
+          ctx.moveTo(rc.x + rc.w / 2, rc.y);
+          ctx.lineTo(m.x, m.y - m.r - 1);
+        } else edgePath(p.x, p.y + edgeOff(p), m.x, m.y - m.r - 1);
+      });
+      ctx.stroke();
+      hoverPath.forEach(function (m) {
+        var rc = m.frame && rects.get(m.frame);
+        if (rc) { ctx.lineWidth = 1.5; roundRect(rc.x, rc.y, rc.w, rc.h, 3); ctx.stroke(); }
+      });
+    }
+    drawCaptions(rects);
+  }
+
+  var lastAnimating = false;
+  function draw(t) {
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    ctx.clearRect(0, 0, W, H);
+    var animating = false;
+    S.members.forEach(function (m) {
+      var p = curPos(m, t);
+      if (p < 1 || t - m.flash < 1200 || t - m.tick < 600 || (m.birth && t - m.birth < 400)) animating = true;
+    });
+    if (owner.t0 && t - owner.t0 < 460) animating = true;
+    drawEdges(t);
+    drawOwner(t);
+    S.members.forEach(function (m) { drawNode(m, t); });
+    if (hover && hover.r > 0) {
+      ctx.beginPath(); ctx.arc(hover.x, hover.y, hover.r + 3, 0, Math.PI * 2);
+      ctx.strokeStyle = C.gold; ctx.lineWidth = 2; ctx.stroke();
+    }
+    return animating;
+  }
+
+  /* ---------- Tooltip ---------- */
+  var tip = $("tip");
+  function tipRow(k, v, mono) {
+    var row = el("div", "row"); row.appendChild(el("div", "k", k));
+    var vv = el("div", "v" + (mono ? " mono" : ""), v); row.appendChild(vv); return row;
+  }
+  function showTip(m, mx, my) {
+    tip.textContent = "";
+    var title = m.isRoot ? "The lead agent" : (m.replica ? "Replica " + m.num : "Helper " + m.num);
+    tip.appendChild(el("h3", null, title));
+    tip.appendChild(el("div", "did", m.did));
+    var maker = m.isRoot ? "you" : (S.members.get(m.parent) ? S.members.get(m.parent).name : "an agent not shown");
+    tip.appendChild(tipRow("Made by", maker));
+    var st = m.state + (m.why ? ": " + m.why : "");
+    tip.appendChild(tipRow("State", st));
+    tip.appendChild(tipRow("May do", m.may.length ? m.may.join(", ") : "nothing listed", true));
+    var usedParts = [];
+    S.lines.forEach(function (line) {
+      var v = m.used.get(line.keyHex);
+      if (!v) return;
+      usedParts.push(line.action + ": " + v + (line.limit !== null ? " of the family's " + line.limit : "") + (line.counts ? " " + line.counts : ""));
+    });
+    tip.appendChild(tipRow("Used", usedParts.length ? usedParts.join("; ") : "nothing yet"));
+    tip.appendChild(tipRow("Refused", String(m.refused)));
+    var helpers = m.children.length;
+    if (helpers) tip.appendChild(tipRow("Its helpers", String(helpers)));
+    if (m.lastAt > 0) {
+      var ago = Math.max(0, Math.round(serverNow() - m.lastAt));
+      tip.appendChild(tipRow("Last active", ago < 2 ? "just now" : ago + " s ago"));
+    }
+    tip.style.borderLeftColor = stateColor(m.state);
+    placeTip(mx, my);
+  }
+  function placeTip(mx, my) {
+    tip.hidden = false;
+    var tw = tip.offsetWidth, th = tip.offsetHeight;
+    var x = mx + 18, y = my + 14;
+    if (x + tw > W - 8) x = mx - tw - 18;
+    if (y + th > H - 8) y = Math.max(8, H - th - 8);
+    tip.style.left = Math.max(8, x) + "px"; tip.style.top = y + "px";
+  }
+  function showOwnerTip(mx, my) {
+    tip.textContent = "";
+    tip.appendChild(el("h3", null, "You, the owner of the job card"));
+    if (S.owner) tip.appendChild(el("div", "did", S.owner));
+    if (S.digest) tip.appendChild(tipRow("Job card", S.digest, true));
+    tip.appendChild(tipRow("Can stop it", "Yes. Run vouch revoke with the card file."));
+    tip.style.borderLeftColor = C.gold;
+    placeTip(mx, my);
+  }
+  stage.addEventListener("mousemove", function (e) {
+    var rect = stage.getBoundingClientRect();
+    var mx = e.clientX - rect.left, my = e.clientY - rect.top;
+    var best = null, bd = 1e9;
+    S.members.forEach(function (m) {
+      var dx = m.x - mx, dy = m.y - my, d2 = dx * dx + dy * dy;
+      var reach = Math.max(m.r + 6, 10);
+      if (d2 < reach * reach && d2 < bd) { bd = d2; best = m; }
+    });
+    if (best !== hover) { hover = best; drawDirty = true; }
+    if (best) { showTip(best, mx, my); return; }
+    if (Math.abs(mx - owner.x) < owner.w / 2 + 4 && Math.abs(my - owner.y) < owner.h / 2 + 4) { showOwnerTip(mx, my); return; }
+    tip.hidden = true;
+  });
+  stage.addEventListener("mouseleave", function () { hover = null; tip.hidden = true; drawDirty = true; });
+
+  /* ---------- Side panel ---------- */
+  var meterEls = new Map(), meterKeys = "";
+  var lastFeedFlush = 0;
+  function buildMeters() {
+    var box = $("meters");
+    box.textContent = "";
+    meterEls = new Map();
+    if (!S.lines.length) { box.appendChild(el("div", "muted", "No limits on this job card yet.")); return; }
+    S.lines.forEach(function (line) {
+      var m = el("div", "meter");
+      var head = el("div", "head");
+      var name = el("div", "name");
+      var dot = el("i"); dot.style.background = C.lines[line.idx % C.lines.length];
+      name.appendChild(dot); name.appendChild(document.createTextNode(line.action));
+      var n = el("div", "num");
+      head.appendChild(name); head.appendChild(n);
+      var what = el("div", "what");
+      m.appendChild(head); m.appendChild(what);
+      var fill = null;
+      if (line.limit !== null) {
+        var track = el("div", "track"); fill = el("div", "fill");
+        fill.style.background = C.lines[line.idx % C.lines.length];
+        track.appendChild(fill); m.appendChild(track);
+      }
+      box.appendChild(m);
+      meterEls.set(line.keyHex, { root: m, num: n, what: what, fill: fill, dot: dot });
+    });
+  }
+  function updatePanel() {
+    var count = 0, leads = 0, replicas = 0, maxDepth = -1;
+    var st = { running: 0, quiet: 0, paused: 0, stopped: 0 };
+    S.members.forEach(function (m) {
+      count++; if (m.isRoot) leads++; if (m.replica) replicas++;
+      if (m.depth > maxDepth) maxDepth = m.depth; st[m.state] = (st[m.state] || 0) + 1;
+    });
+    // Levels of helpers below the lead, as the note counts them: a lead with
+    // helpers of its own is 1 level deep.
+    var helpers = count - leads, levels = Math.max(0, maxDepth);
+    $("t-agents").textContent = count; $("t-helpers").textContent = helpers; $("t-levels").textContent = levels;
+    $("s-running").textContent = st.running; $("s-quiet").textContent = st.quiet;
+    $("s-paused").textContent = st.paused; $("s-stopped").textContent = st.stopped;
+    var sum;
+    if (!count) sum = "No agents yet";
+    else sum = plural(leads, "lead", "leads") + ", " + plural(helpers, "helper", "helpers") + (replicas ? " (" + plural(replicas, "replica", "replicas") + ")" : "") + ", " + plural(levels, "level deep", "levels deep");
+    $("summary").textContent = sum;
+    $("empty").hidden = !(hasSnapshot && count === 0);
+    $("banner").hidden = !S.stopped;
+    if (S.stopped) setStatus("ended", "stopped");
+    // meters
+    var keys = S.lines.map(function (l) { return l.keyHex; }).join(",") + (C.dark ? "d" : "l");
+    if (keys !== meterKeys) { buildMeters(); meterKeys = keys; }
+    S.lines.forEach(function (line) {
+      var e = meterEls.get(line.keyHex); if (!e) return;
+      if (line.limit !== null) {
+        var full = line.limit > 0 && line.used >= line.limit;
+        e.num.textContent = line.used + " of " + line.limit + (full ? ", full" : "");
+        e.what.textContent = (line.counts || "uses") + (full ? ". The family used all of it." : "");
+        e.fill.style.width = (line.limit > 0 ? Math.min(100, 100 * line.used / line.limit) : 100) + "%";
+        e.root.classList.toggle("full", full);
+      } else {
+        e.num.textContent = String(line.used);
+        e.what.textContent = (line.counts || "uses") + " so far. No family limit on this line.";
+      }
+    });
+    // growth
+    var gkey = JSON.stringify(S.growth || null);
+    if (gkey !== lastGrowthKey) { lastGrowthKey = gkey; drawGrowth(); }
+    // note
+    if (S.note && S.note !== lastNote) {
+      lastNote = S.note;
+      var nb = $("note"); nb.textContent = "";
+      nb.appendChild(el("div", "note" + (S.note.fresh ? " fresh" : ""), S.note.text));
+      S.note.fresh = false;
+    }
+    $("refused-total").textContent = S.refusedTotal ? "(" + S.refusedTotal + ")" : "";
+  }
+  var lastGrowthKey = "", lastNote = null;
+  function drawGrowth() {
+    var g = $("growth"); g.textContent = "";
+    if (!S.growth) g.appendChild(el("div", "muted", "Nothing to report yet."));
+    else {
+      var text = str(S.growth.text, 200) || (num(S.growth.recent) + " helpers in " + num(S.growth.window) + " s");
+      if (S.growth.unusual) {
+        var box = el("div", "info"); box.appendChild(el("span", "i", "i"));
+        box.appendChild(el("span", null, "Unusual growth: " + text + ". This is information. Nothing was blocked."));
+        g.appendChild(box);
+      } else g.appendChild(el("div", "growth-plain", "Recent growth: " + text + "."));
+    }
+  }
+  function flushFeed(t) {
+    if (!feedQueue.length || t - lastFeedFlush < 500) return;
+    lastFeedFlush = t;
+    var feed = $("feed");
+    var items = feedQueue.splice(0, feedQueue.length);
+    var shown = items.length > 3 ? items.slice(-2) : items;
+    shown.forEach(function (it) {
+      var li = el("li");
+      li.appendChild(el("time", null, clock(it.at)));
+      var span = el("span");
+      span.appendChild(el("b", null, it.who));
+      span.appendChild(document.createTextNode(" tried " + (it.action || "something") + ": " + (it.reason || "refused")));
+      li.appendChild(span);
+      feed.insertBefore(li, feed.firstChild);
+    });
+    if (items.length > 3) {
+      var more = el("li", "more");
+      more.appendChild(el("time", null, clock(items[items.length - 1].at)));
+      more.appendChild(el("span", null, "and " + (items.length - 2) + " more refusals just now"));
+      feed.insertBefore(more, feed.firstChild);
+    }
+    while (feed.children.length > 6) feed.removeChild(feed.lastChild);
+    $("feed-empty").hidden = feed.children.length > 0;
+  }
+
+  /* ---------- Frame loop: events are applied in batches, once per frame ---------- */
+  var lastPanel = 0;
+  function frame() {
+    var t = nowMs();
+    if (queue.length) {
+      var batch = queue; queue = [];
+      for (var i = 0; i < batch.length; i++) {
+        try { applyEvent(batch[i].name, batch[i].data); FV.events++; }
+        catch (err) { noteError("event " + batch[i].name + ": " + (err && err.message)); }
+      }
+    }
+    if (structureDirty) { freshCount = 0; layout(); }
+    if (panelDirty && t - lastPanel > 150) { updatePanel(); panelDirty = false; lastPanel = t; }
+    flushFeed(t);
+    if (drawDirty || lastAnimating) {
+      drawDirty = false;
+      lastAnimating = draw(t);
+      if (hasSnapshot && !FV.ready) FV.ready = true;
+    }
+    requestAnimationFrame(frame);
+  }
+
+  /* ---------- Checking each change ----------
+     Every change is the vitals service's signed answer (eddsa-jcs-2022) to
+     this page's view token. It must be signed by the vitals DID that
+     `vouch job watch` put in the link, name the store in the link, and be an
+     answer to this token. A change that does not check out is never shown:
+     the page stops and says NOT confirmed. The terminal checks the same way,
+     and is the one to trust: a page is only as honest as the service that
+     sent it. */
+  var B58 = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
+  function b58(text) {
+    var out = [];
+    for (var i = 0; i < text.length; i++) {
+      var carry = B58.indexOf(text[i]);
+      if (carry < 0) throw new Error("not base58");
+      for (var j = 0; j < out.length; j++) { carry += out[j] * 58; out[j] = carry & 255; carry >>= 8; }
+      while (carry > 0) { out.push(carry & 255); carry >>= 8; }
+    }
+    for (var k = 0; k < text.length && text[k] === "1"; k++) out.push(0);
+    return new Uint8Array(out.reverse());
+  }
+  // RFC 8785: JSON.stringify gives the string and number forms; keys sort by UTF-16 units.
+  function jcs(v) {
+    if (v === null || typeof v !== "object") return JSON.stringify(v);
+    if (Array.isArray(v)) return "[" + v.map(jcs).join(",") + "]";
+    return "{" + Object.keys(v).sort().map(function (k) { return JSON.stringify(k) + ":" + jcs(v[k]); }).join(",") + "}";
+  }
+  var enc = new TextEncoder();
+  async function sha256(text) { return new Uint8Array(await crypto.subtle.digest("SHA-256", enc.encode(text))); }
+  function hex(bytes) { return Array.prototype.map.call(bytes, function (b) { return (b < 16 ? "0" : "") + b.toString(16); }).join(""); }
+  var vitalsKey = null, asked = null, drift = null;
+  // A fresh nonce for each connection: every answer on it is bound to it, so
+  // nothing sent on an earlier connection is taken on this one.
+  function freshNonce() {
+    var b = new Uint8Array(24); crypto.getRandomValues(b);
+    return btoa(String.fromCharCode.apply(null, b)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  }
+  async function askedFor(tok, nonce) {
+    return "sha256:" + hex(await sha256(jcs({ kind: "family", request: { nonce: nonce, view: tok } })));
+  }
+  async function prepareChecks(tok) {
+    if (!VITALS || !STORE || VITALS.indexOf("did:key:z") !== 0) throw new Error("the link names no vitals service to check against");
+    if (!window.crypto || !crypto.subtle) throw new Error("this browser cannot check signatures here");
+    var key = b58(VITALS.slice("did:key:z".length));
+    if (key.length !== 34 || key[0] !== 0xed || key[1] !== 0x01) throw new Error("the vitals DID is not an Ed25519 did:key");
+    try {
+      vitalsKey = await crypto.subtle.importKey("raw", key.slice(2), { name: "Ed25519" }, false, ["verify"]);
+    } catch (e) { throw new Error("this browser cannot check Ed25519 signatures"); }
+  }
+  async function checked(answer) {
+    if (!answer || typeof answer !== "object" || Array.isArray(answer)) throw new Error("a change is not a signed answer");
+    var types = answer.type;
+    if (!Array.isArray(types) || types.indexOf("VouchCountAnswer") < 0) throw new Error("a change is not a vitals answer");
+    if (answer.issuer !== VITALS) throw new Error("a change is not from the vitals service in the link");
+    var proof = answer.proof;
+    if (!proof || proof.type !== "DataIntegrityProof" || proof.cryptosuite !== "eddsa-jcs-2022") throw new Error("a change has no proof this page checks");
+    if (typeof proof.verificationMethod !== "string" || proof.verificationMethod.indexOf(VITALS + "#") !== 0) throw new Error("a change's proof names another key");
+    if (typeof proof.proofValue !== "string" || proof.proofValue[0] !== "z") throw new Error("a change's proof is not base58");
+    var config = Object.create(null), doc = Object.create(null);
+    Object.keys(proof).forEach(function (k) { if (k !== "proofValue") config[k] = proof[k]; });
+    if (!("@context" in config) && "@context" in answer) config["@context"] = answer["@context"];
+    Object.keys(answer).forEach(function (k) { if (k !== "proof") doc[k] = answer[k]; });
+    var a = await sha256(jcs(config)), b = await sha256(jcs(doc));
+    var input = new Uint8Array(64); input.set(a, 0); input.set(b, 32);
+    var sig = b58(proof.proofValue.slice(1));
+    if (sig.length !== 64 || !(await crypto.subtle.verify({ name: "Ed25519" }, vitalsKey, sig, input))) throw new Error("a change's signature does not check out");
+    var said = answer.credentialSubject || {};
+    if (said.kind !== "family" || said.asked !== asked || said.store !== STORE) throw new Error("a change is an answer to another read");
+    // Signed within 40 s of the vitals service's clock as this page first saw it.
+    var from = Date.parse(answer.validFrom);
+    if (!isFinite(from)) throw new Error("a change has no time");
+    var d = from - Date.now();
+    if (drift === null) drift = d;
+    else if (d - drift < -40000) { var late = new Error("a change was read late"); late.late = true; throw late; }
+    else if (d - drift > 40000) throw new Error("a change is from the future");
+    if (!said.event || typeof said.event !== "object") throw new Error("a change holds no event");
+    return said.event;
+  }
+  function distrust(why) {
+    ended = true; token = null; queue.length = 0;
+    if (current) { try { current.abort(); } catch (e) {} }
+    FV.unconfirmed = String(why);
+    setStatus("ended", "NOT confirmed");
+    $("gate").classList.add("unconfirmed");
+    gate("NOT confirmed", ["A change did not check out against the vitals service in the link (" + String(why) + "). Nothing more is shown. Run ", { code: "vouch job watch" }, " in the terminal: it checks every change too."]);
+  }
+  var checking = Promise.resolve(), lastSeq = -1, current = null, lastChecked = Date.now(), lateTries = 0, gen = 0;
+
+  /* ---------- Connection ---------- */
+  var token = null, lastEventId = null, attempt = 0, ended = false;
+  var BACKOFF = [1000, 2000, 5000];
+  function setStatus(kind, text) {
+    var s = $("status");
+    s.className = "status" + (kind ? " " + kind : "");
+    $("status-text").textContent = text;
+  }
+  function gate(title, html) {
+    $("gate-title").textContent = title;
+    var p = $("gate-text"); p.textContent = "";
+    html.forEach(function (part) { p.appendChild(part.code ? el("code", null, part.code) : document.createTextNode(part)); });
+    $("gate").hidden = false;
+  }
+  function expired() {
+    ended = true; token = null;
+    setStatus("ended", "ended");
+    gate("This link has run out", ["This link was used already or ran out. Run ", { code: "vouch job watch" }, " again for a new one."]);
+  }
+
+  function dispatch(name, dataLines, id) {
+    if (!dataLines.length) return;
+    var data;
+    try { data = JSON.parse(dataLines.join("\n")); }
+    catch (e) { distrust("a change is not JSON"); return; }
+    // Checked one after the other, in the order they came; none from a
+    // connection already given up.
+    var mine = gen;
+    checking = checking.then(async function () {
+      if (ended || mine !== gen) return;
+      var event;
+      try { event = await checked(data); }
+      catch (e) {
+        // Read late, as after the computer slept: no failed check. Read the
+        // family again, fresh; only a check that fails says NOT confirmed.
+        if (e && e.late && lateTries < 3) {
+          lateTries++;
+          gen++;
+          if (current) { try { current.abort(); } catch (x) {} }
+          return;
+        }
+        distrust(e.message || e); return;
+      }
+      if (name === "snapshot") lateTries = 0;
+      if (event.name !== name || String(event.seq) !== String(id)) { distrust("a change names another number or kind than the stream"); return; }
+      // The first on a connection is the family now, or the change after the
+      // last one shown; then each next one, none left out; a keepalive names
+      // the last change sent.
+      var ok;
+      if (name === "snapshot") ok = event.seq >= lastSeq;
+      else if (name === "alive") ok = event.seq === lastSeq;
+      else ok = lastSeq >= 0 && event.seq === lastSeq + 1;
+      if (!ok) { distrust("a change is missing, repeated or out of order"); return; }
+      lastSeq = event.seq;
+      lastChecked = Date.now();
+      FV.checked++;
+      if (name === "alive") return;
+      if (!event.data || typeof event.data !== "object") return;
+      queue.push({ name: name, data: event.data });
+      if (queue.length > 20000) queue.splice(0, queue.length - 20000);
+    });
+  }
+
+  async function connect() {
+    if (ended || !token) return;
+    var ctrl = new AbortController();
+    current = ctrl;
+    // Wait for the changes already read to be checked, then start this
+    // connection from the last one that checked out.
+    await checking;
+    if (ended) return;
+    gen++;
+    var nonce = freshNonce();
+    asked = await askedFor(token, nonce);
+    var headers = { "Authorization": "Bearer " + token, "Accept": "text/event-stream", "X-Family-Nonce": nonce };
+    if (lastSeq >= 0) headers["Last-Event-ID"] = String(lastSeq);
+    var res;
+    try {
+      res = await fetch("/family/events", { headers: headers, signal: ctrl.signal, cache: "no-store", credentials: "same-origin" });
+    } catch (e) { retry(); return; }
+    if (res.status === 401 || res.status === 403) { expired(); return; }
+    if (!res.ok || !res.body) { retry(); return; }
+    setStatus("live", S.stopped ? "stopped" : "live");
+    var reader = res.body.getReader(), dec = new TextDecoder();
+    var buf = "", evName = "message", dataLines = [], evId = null, lastByte = Date.now();
+    lastChecked = Date.now();
+    // A signed change or keepalive comes at least every 15 s; with none for
+    // 45 s, the page says so and connects again.
+    var watchdog = setInterval(function () { if (Date.now() - lastChecked > 45000) ctrl.abort(); }, 5000);
+    try {
+      for (;;) {
+        var chunk = await reader.read();
+        if (chunk.done) break;
+        lastByte = Date.now();
+        buf += dec.decode(chunk.value, { stream: true });
+        if (buf.length > 4 * 1024 * 1024) { noteError("event too large"); break; }
+        var nl;
+        while ((nl = buf.indexOf("\n")) >= 0) {
+          var line = buf.slice(0, nl); buf = buf.slice(nl + 1);
+          if (line.charCodeAt(line.length - 1) === 13) line = line.slice(0, -1);
+          if (line === "") {
+            if (dataLines.length) { dispatch(evName, dataLines, evId); attempt = 0; }
+            evName = "message"; dataLines = []; evId = null;
+            continue;
+          }
+          if (line.charCodeAt(0) === 58) continue; // ":" keepalive
+          var c = line.indexOf(":");
+          var field = c < 0 ? line : line.slice(0, c);
+          var value = c < 0 ? "" : line.slice(c + 1);
+          if (value.charCodeAt(0) === 32) value = value.slice(1);
+          if (field === "data") dataLines.push(value);
+          else if (field === "event") evName = value || "message";
+          else if (field === "id") { if (value.indexOf("\u0000") < 0) evId = value; }
+        }
+      }
+    } catch (e) { /* dropped: reconnect below */ }
+    clearInterval(watchdog);
+    try { ctrl.abort(); } catch (e) {}
+    retry();
+  }
+
+  function retry() {
+    if (ended) return;
+    if (!S.stopped) setStatus("retry", "reconnecting");
+    var wait = BACKOFF[Math.min(attempt, BACKOFF.length - 1)];
+    attempt++;
+    setTimeout(connect, wait);
+  }
+
+  async function start() {
+    readColors();
+    resize();
+    requestAnimationFrame(frame);
+    if (!oneTimeCode) {
+      setStatus("ended", "not connected");
+      gate("Open this page from the link", ["Open this page from the link that ", { code: "vouch job watch" }, " prints."]);
+      return;
+    }
+    var codeToSend = oneTimeCode; oneTimeCode = null;
+    var res, body = null;
+    try {
+      res = await fetch("/family/session", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ code: codeToSend }), cache: "no-store", credentials: "same-origin"
+      });
+      try { body = await res.json(); } catch (e) { body = null; }
+    } catch (e) {
+      setStatus("ended", "not connected");
+      gate("Cannot reach the vitals service", ["The page could not reach the vitals service on this computer. Check that it is running, then run ", { code: "vouch job watch" }, " again."]);
+      return;
+    }
+    if (!res.ok || !body || body.ok !== true || typeof body.token !== "string" || !body.token) { expired(); return; }
+    try { await prepareChecks(body.token); }
+    catch (e) { distrust(e.message || e); return; }
+    token = body.token;
+    connect();
+  }
+
+  start();
+})();
+</script>
+</body>
+</html>

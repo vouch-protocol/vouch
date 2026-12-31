@@ -27,7 +27,7 @@ import re
 import time
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
-from typing import Any, Callable, Dict, List, Optional, Tuple, Union
+from typing import Any, Callable, Dict, List, Mapping, Optional, Tuple, Union
 
 from vouch import timefmt
 from vouch._lifetime import check_valid_seconds
@@ -612,17 +612,18 @@ def _coerce_ed25519(key: Any) -> Any:
         return None
 
 
-def _coerce_mldsa44(key: Any) -> Optional[bytes]:
-    if isinstance(key, (bytes, bytearray)) and len(key) == 1312:
-        return bytes(key)
-    if isinstance(key, str) and key.startswith("z"):
-        from vouch.crypto import multikey
+def _coerce_mldsa(key: Any) -> Optional[bytes]:
+    """An ML-DSA public key of any level: raw bytes or a "u" Multikey."""
+    from vouch.crypto import multikey
 
+    if isinstance(key, (bytes, bytearray)) and multikey.mldsa_algorithm_of_length(len(key)):
+        return bytes(key)
+    if isinstance(key, str) and key.startswith("u"):
         try:
             alg, decoded = multikey.decode(key)
         except (ValueError, TypeError):
             return None
-        if alg == "ML-DSA-44" and len(decoded) == 1312:
+        if alg in multikey.MLDSA_ALGORITHMS:
             return decoded
     return None
 
@@ -645,7 +646,7 @@ def _coerce_slhdsa128(key: Any) -> Optional[bytes]:
 
 def _document_key(doc: Any, issuer: str, verification_method: str) -> Any:
     """The key a list proof names in the issuer's DID document: an
-    Ed25519PublicKey, or a Multikey string for an ML-DSA-44 or SLH-DSA key.
+    Ed25519PublicKey, or a Multikey string for an ML-DSA or SLH-DSA key.
     None when the method is not one of the issuer's assertionMethod keys."""
     from vouch.crypto import multikey
 
@@ -653,7 +654,7 @@ def _document_key(doc: Any, issuer: str, verification_method: str) -> Any:
     if ed is not None:
         return ed
     for algorithm, encode in (
-        ("ML-DSA-44", multikey.encode_mldsa44_public),
+        ("ML-DSA", multikey.encode_mldsa_public),
         (multikey.SLHDSA128, multikey.encode_slhdsa128_public),
     ):
         try:
@@ -745,8 +746,13 @@ def _from_the_issuer(
     # Each published key asks for its own proof, by name: a proof of the other
     # suite does not stand in for it.
     suites = list(require_suites)
-    if doc.publishes_mldsa44_assertion_key(issuer) and hybrid.CRYPTOSUITE_MLDSA44 not in suites:
-        suites.append(hybrid.CRYPTOSUITE_MLDSA44)
+    if doc.publishes_mldsa_assertion_key(issuer):
+        published = doc.get_mldsa_public_key()
+        ml_suite = (
+            hybrid.mldsa_suite_of_public(published) if published else hybrid.CRYPTOSUITE_MLDSA44
+        )
+        if ml_suite not in suites:
+            suites.append(ml_suite)
     if doc.publishes_slhdsa128_assertion_key(issuer) and hybrid.CRYPTOSUITE_SLHDSA128 not in suites:
         suites.append(hybrid.CRYPTOSUITE_SLHDSA128)
     return resolver, (require_post_quantum, suites)
@@ -765,7 +771,7 @@ def _check_list(
     key_resolver: KeyResolver,
     now: datetime,
     clock_skew_seconds: Union[int, float],
-    require_post_quantum: bool = False,
+    require_post_quantum: bool = True,
     require_suites: Optional[List[str]] = None,
 ) -> None:
     """The core's checks of one fetched list (issuer, window, every proof,
@@ -782,8 +788,8 @@ def _check_list(
         "clockSkewSeconds": clock_skew_seconds,
         **keys.request(),
     }
-    if require_post_quantum:
-        request["requirePostQuantum"] = True
+    # Always said: the core requires the proof when it is left out.
+    request["requirePostQuantum"] = bool(require_post_quantum)
     if require_suites:
         request["requireSuites"] = list(require_suites)
     if keys.missing:
@@ -805,7 +811,7 @@ class _ListKeys:
     a proof names could not be found."""
 
     ed25519: Optional[bytes] = None
-    mldsa44: Optional[bytes] = None
+    mldsa: Optional[bytes] = None
     slhdsa128: Optional[bytes] = None
     missing: bool = False
 
@@ -817,15 +823,22 @@ class _ListKeys:
 
         return {
             "ed25519Key": b64(self.ed25519),
-            "mldsa44Key": b64(self.mldsa44),
+            "mldsaKey": b64(self.mldsa),
             "slhdsa128Key": b64(self.slhdsa128),
         }
 
 
-def _list_keys(lst: Any, issuer: Optional[str], key_resolver: KeyResolver) -> _ListKeys:
+def _list_keys(
+    lst: Any,
+    issuer: Optional[str],
+    key_resolver: KeyResolver,
+    mldsa_pin: Optional[bytes] = None,
+) -> _ListKeys:
     """The issuer's keys for a list's proofs, from the resolver, each proof's
     key read as the kind its cryptosuite needs (Ed25519, ML-DSA-44 or
-    SLH-DSA). Raises _Unavailable for a list that is not a JSON object."""
+    SLH-DSA). With ``mldsa_pin`` (the issuer's pinned ML-DSA key), an ML-DSA
+    proof is checked with that key only, and the resolver is never asked for
+    one. Raises _Unavailable for a list that is not a JSON object."""
     from vouch import _corecall
     from vouch.crypto import data_integrity_hybrid as hybrid
     from vouch.crypto.ed25519_check import raw_public_key
@@ -842,16 +855,19 @@ def _list_keys(lst: Any, issuer: Optional[str], key_resolver: KeyResolver) -> _L
         if not data_integrity.proof_names_issuer(proof, issuer):
             continue  # the core refuses it as not the issuer's
         suite = proof["cryptosuite"]
-        try:
-            key = key_resolver(issuer, vm)
-        except Exception:  # noqa: BLE001 - a failed lookup is "no key"
-            key = None
-        if suite in (hybrid.CRYPTOSUITE_MLDSA44, hybrid.CRYPTOSUITE_MLDSA44_LEGACY):
-            raw = _coerce_mldsa44(key)
+        if suite in hybrid.MLDSA_LEVEL_OF_SUITE and mldsa_pin is not None:
+            key = mldsa_pin
+        else:
+            try:
+                key = key_resolver(issuer, vm)
+            except Exception:  # noqa: BLE001 - a failed lookup is "no key"
+                key = None
+        if suite in hybrid.MLDSA_LEVEL_OF_SUITE:
+            raw = _coerce_mldsa(key)
             if raw is None:
                 found.missing = True
-            elif found.mldsa44 is None:
-                found.mldsa44 = raw
+            elif found.mldsa is None:
+                found.mldsa = raw
         elif suite == hybrid.CRYPTOSUITE_SLHDSA128:
             raw = _coerce_slhdsa128(key)
             if raw is None:
@@ -880,6 +896,8 @@ def verify_status_list_signature(
     key_resolver: Optional[KeyResolver] = None,
     now: Optional[datetime] = None,
     clock_skew_seconds: Union[int, float] = 30,
+    *,
+    mldsa_keys: Optional[Mapping[str, Any]] = None,
 ) -> bool:
     """True when a status list credential is signed by the issuer it names.
 
@@ -892,6 +910,10 @@ def verify_status_list_signature(
     key the issuer's DID document lists. It does not judge the list's validity
     window; callers that weigh a snapshot's age (:func:`evaluate_freshness`) do
     that themselves.
+
+    ``mldsa_keys`` (``{DID: ML-DSA public key}``) pins the issuer's ML-DSA
+    key. A pinned issuer's list must carry an ML-DSA proof under that key,
+    and the key comes from the pin only, never from ``key_resolver``.
     """
     from vouch import _corecall
     from vouch._limits import too_deep
@@ -905,10 +927,18 @@ def verify_status_list_signature(
         return False
     issuer = _issuer_id(status_list_credential.get("issuer"))
     required: Tuple[bool, List[str]] = (False, [])
+    pin: Optional[bytes] = None
+    if mldsa_keys is not None and issuer in mldsa_keys:
+        pin = _coerce_mldsa(mldsa_keys[issuer])
+        if pin is None:
+            return False  # a pin that is not an ML-DSA key checks nothing
+        from vouch.crypto.data_integrity_hybrid import mldsa_suite_of_public
+
+        required = (True, [mldsa_suite_of_public(pin)])
     if key_resolver is None:
         key_resolver, required = _from_the_issuer(issuer or "", *required)
     try:
-        keys = _list_keys(status_list_credential, issuer, key_resolver)
+        keys = _list_keys(status_list_credential, issuer, key_resolver, pin)
     except _Unavailable:
         return False
     if keys.missing:
@@ -954,7 +984,7 @@ def check_credential_status(
     *,
     clock_skew_seconds: Union[int, float] = 30,
     deadline: Optional[float] = None,
-    require_post_quantum: bool = False,
+    require_post_quantum: bool = True,
     require_suites: Optional[List[str]] = None,
 ) -> StatusCheckResult:
     """Check every status entry a credential carries, failing closed.

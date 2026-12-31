@@ -79,7 +79,7 @@ public partial class VouchCallsTests
         Environment.SetEnvironmentVariable("VOUCH_GRANT", null);
         var vector = (JsonObject)JsonNode.Parse(Vector("mcp-call"))!;
         string did = vector["agent"]!.GetValue<string>();
-        VouchAgent agent = VouchAgent.Load(did, vector["agentSeed"]!.GetValue<string>(), PublicKey(did));
+        AgentIdentity agent = AgentIdentity.Load(did, vector["agentSeed"]!.GetValue<string>(), PublicKey(did));
         int ran = 0;
         foreach (JsonNode? one in (JsonArray)vector["cases"]!)
         {
@@ -101,7 +101,12 @@ public partial class VouchCallsTests
                 try
                 {
                     await agent.CallAsync(session, tool, arguments?.ToJsonString() ?? "{}",
-                        new CallOptions { Target = call["target"]?.GetValue<string>(), ParentCredential = parent?.ToJsonString() });
+                        new CallOptions
+                        {
+                            Target = call["target"]?.GetValue<string>(), ParentCredential = parent?.ToJsonString(),
+                            // The shared agent holds the Ed25519 key alone.
+                            PostQuantum = false,
+                        });
                 }
                 catch (Exception e) when (e is CallNotSentException or ArgumentException)
                 {
@@ -126,8 +131,8 @@ public partial class VouchCallsTests
     public async Task CallSignsEachRoundAndStopsOutsideTheGrant()
     {
         Environment.SetEnvironmentVariable("VOUCH_GRANT", null);
-        var boss = VouchAgent.Create();
-        var agent = VouchAgent.Create();
+        var boss = AgentIdentity.Create();
+        var agent = AgentIdentity.Create();
         string grant = boss.Delegate(agent.Did, "read", "crm", "customers");
         var sent = new List<ToolRequest>();
         var pages = (JsonArray)JsonNode.Parse(Pages)!;
@@ -150,7 +155,7 @@ public partial class VouchCallsTests
     public async Task SignToolsRunsOnlyWhatIsSigned()
     {
         Environment.SetEnvironmentVariable("VOUCH_GRANT", null);
-        var agent = VouchAgent.Create();
+        var agent = AgentIdentity.Create();
         int ran = 0;
         string? credential = null;
         var tools = VouchTools.SignTools(agent, new Dictionary<string, Func<string, string, Task<string>>>
@@ -171,7 +176,7 @@ public partial class VouchCallsTests
     public async Task SignToolsMatchesThePythonVector()
     {
         Environment.SetEnvironmentVariable("VOUCH_GRANT", null);
-        var agent = VouchAgent.Create();
+        var agent = AgentIdentity.Create();
         foreach (JsonNode? one in (JsonArray)JsonNode.Parse(Vector("sign-tools"))!["cases"]!)
         {
             string name = one!["name"]!.GetValue<string>(), tool = one["tool"]!.GetValue<string>();

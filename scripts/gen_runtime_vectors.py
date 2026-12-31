@@ -54,6 +54,7 @@ from vouch.heartbeat import vitals as hb_vitals
 from vouch.crypto import merkle as merkle_mod
 from vouch.heartbeat import quorum as quorum_mod
 from vouch.heartbeat import trust as te
+from vouch import timefmt
 
 # ---------------------------------------------------------------------------
 # Pinned constants
@@ -434,54 +435,33 @@ def build_canary_vector() -> dict:
 
 
 def build_behavioral_attestation_vector() -> dict:
-    # Drift samples are deliberately powers of two (0.5, 0.25, 0.0, 0.25) so
-    # their arithmetic mean (0.25) is exactly representable in IEEE-754 and the
-    # vector matches byte for byte on every runtime. Values like 0.1/0.2/0.3
-    # would make the mean depend on the summation algorithm: CPython 3.12+ uses
-    # compensated (Neumaier) summation in sum(), so sum([0.1, 0.2, 0.0, 0.3])/4
-    # is 0.15 there but 0.15000000000000002 on 3.11 and earlier. Keep these
-    # exactly representable; do not "naturalize" them back.
     api_calls = [
-        {
-            "endpoint": "https://api.example.com/orders",
-            "tokens": 120,
-            "resource": "order:1",
-            "drift": 0.5,
-        },
-        {
-            "endpoint": "https://api.example.com/orders",
-            "tokens": 80,
-            "resource": "order:1",
-            "drift": 0.25,
-        },
-        {
-            "endpoint": "https://api.example.com/users",
-            "tokens": 50,
-            "resource": "user:7",
-            "drift": 0.0,
-        },
+        {"endpoint": "https://api.example.com/orders", "tokens": 120, "resource": "order:1"},
+        {"endpoint": "https://api.example.com/orders", "tokens": 80, "resource": "order:1"},
+        {"endpoint": "https://api.example.com/users", "tokens": 50, "resource": "user:7"},
     ]
     resource_accesses = ["config:flags"]
-    drift_samples = [0.25]
 
+    # Every call is recorded at the pinned clock, so lastCallAt is FIXED_NOW.
     collector = ba.BehavioralCollector()
     for call in api_calls:
-        collector.record_api_call(
-            call["endpoint"], tokens=call["tokens"], resource=call["resource"], drift=call["drift"]
-        )
+        collector.record_api_call(call["endpoint"], tokens=call["tokens"], resource=call["resource"])
     for resource in resource_accesses:
         collector.record_resource_access(resource)
-    for sample in drift_samples:
-        collector.record_drift_sample(sample)
     digest = collector.digest()
 
-    scorer_samples = [0.5, 0.25, 0.0, 0.25]
-    ewma = ba.ewma_drift_scorer(alpha=0.3)
-
     invalid_digests = [
-        {"apiCalls": -1, "tokensConsumed": 0, "resourcesAccessed": [], "intentDriftScore": 0.0},
-        {"apiCalls": 1, "tokensConsumed": 0, "resourcesAccessed": [], "intentDriftScore": 1.5},
-        {"apiCalls": 1, "tokensConsumed": 0, "resourcesAccessed": []},
+        {"apiCalls": -1, "tokensConsumed": 0, "resourcesAccessed": []},
+        # The old drift score is no digest member any more.
+        {"apiCalls": 1, "tokensConsumed": 0, "resourcesAccessed": [], "intentDriftScore": 0.0},
+        {"apiCalls": 1, "tokensConsumed": 0},
+        {"apiCalls": 1, "tokensConsumed": 0, "resourcesAccessed": [], "lastCallAt": 1},
+        {
+            "apiCalls": 1,
+            "tokensConsumed": 0,
+            "resourcesAccessed": [],
+            "lastCallAt": "2026-01-15T10:30:00",
+        },
     ]
 
     cases = [
@@ -491,27 +471,9 @@ def build_behavioral_attestation_vector() -> dict:
             "input": {
                 "api_calls": api_calls,
                 "resource_accesses": resource_accesses,
-                "drift_samples": drift_samples,
+                "now": timefmt.format_protocol_time(FIXED_NOW),
             },
             "expected": {"digest": digest},
-        },
-        {
-            "name": "mean_drift_scorer",
-            "function": "mean_drift_scorer",
-            "input": {"samples": scorer_samples},
-            "expected": {"score": ba.mean_drift_scorer(scorer_samples)},
-        },
-        {
-            "name": "max_drift_scorer",
-            "function": "max_drift_scorer",
-            "input": {"samples": scorer_samples},
-            "expected": {"score": ba.max_drift_scorer(scorer_samples)},
-        },
-        {
-            "name": "ewma_drift_scorer_alpha_0.3",
-            "function": "ewma_drift_scorer",
-            "input": {"alpha": 0.3, "samples": scorer_samples},
-            "expected": {"score": ewma(scorer_samples)},
         },
         {
             "name": "validate_behavioral_digest_valid",
@@ -539,10 +501,10 @@ def build_behavioral_attestation_vector() -> dict:
     return {
         "description": (
             "Behavioural-attestation digest vectors (Specification 11.3). digest() "
-            "aggregates recorded signals (apiCalls, tokensConsumed, resourcesAccessed, "
-            "intentDriftScore=mean of drift samples). The scorer cases pin the three "
-            "reference aggregators; the validate cases give one valid and three "
-            "invalid digests (validate raises on the invalid ones)."
+            "counts recorded signals (apiCalls, tokensConsumed, resourcesAccessed, and "
+            "lastCallAt, the time of the latest call). The validate cases give one valid "
+            "and five invalid digests (validate raises on the invalid ones); any member "
+            "outside the list, such as the old intentDriftScore, is refused."
         ),
         "module": "vouch.heartbeat.behavioral",
         "spec_reference": "Specification 11.3",
@@ -554,7 +516,7 @@ def build_behavioral_attestation_vector() -> dict:
 def _heartbeat_session(session_id: str) -> hb_session.HeartbeatSession:
     collector = ba.BehavioralCollector()
     collector.record_api_call(
-        "https://api.example.com/orders", tokens=100, resource="order:1", drift=0.05
+        "https://api.example.com/orders", tokens=100, resource="order:1"
     )
     session = hb_session.HeartbeatSession(
         subject_did="did:web:agent.example.com",
@@ -574,7 +536,7 @@ def build_heartbeat_vector() -> dict:
     session = _heartbeat_session(session_id)
 
     req0 = session.build_request(now=FIXED_NOW).to_dict()
-    session.collector.record_api_call("https://api.example.com/users", tokens=40, drift=0.1)
+    session.collector.record_api_call("https://api.example.com/users", tokens=40)
     session.record_action(b"update:user:7")
     req1 = session.build_request(now=FIXED_NOW + timedelta(seconds=60)).to_dict()
 

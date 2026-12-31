@@ -47,6 +47,7 @@ import math
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 from vouch._corecall import CoreError, call
+from vouch._renamed import renamed
 
 _DIMENSIONS = ("action", "target", "resource", "time", "rate", "policy")
 
@@ -345,9 +346,10 @@ def _malformed(detail: str) -> Dict[str, Any]:
     return {"valid": False, "code": "malformed_delegation", "detail": detail}
 
 
+@renamed(trusted_roots="trusted_root")
 def validate_chain(
     chain: List[dict],
-    trusted_roots: Optional[List[str]] = None,
+    trusted_root: Optional[List[str]] = None,
     revoked_indices: Optional[List[int]] = None,
     budget: Optional[Dict[str, Any]] = None,
     now_iso: str = "",
@@ -365,7 +367,7 @@ def validate_chain(
 
     Args:
         chain: The links, root first.
-        trusted_roots: None skips the root check (the caller anchors trust
+        trusted_root: None skips the root check (the caller anchors trust
             elsewhere). A list names the trusted roots; an empty list trusts
             nobody.
         revoked_indices: Link indexes the caller resolved as revoked.
@@ -375,8 +377,8 @@ def validate_chain(
         clock_skew_seconds: 0 to 120 seconds.
     """
     request: Dict[str, Any] = {"chain": chain, "nowIso": now_iso}
-    if trusted_roots is not None:
-        request["trustedRoots"] = trusted_roots
+    if trusted_root is not None:
+        request["trustedRoot"] = trusted_root
     if revoked_indices is not None:
         request["revokedIndices"] = revoked_indices
     if budget is not None:
@@ -392,7 +394,7 @@ def validate_chain(
 def validate_chain_json(request_json: str) -> str:
     """JSON boundary matching the core: request in, verdict JSON out. Infallible.
 
-    Request: ``{"chain": [...], "trustedRoots"?: [str], "revokedIndices"?: [int],
+    Request: ``{"chain": [...], "trustedRoot"?: [str], "revokedIndices"?: [int],
     "budget"?: {"maxDepth"?: int, "maxCumulativeTtlSeconds"?: int},
     "nowIso": str, "clockSkewSeconds"?: int}``. An option that is present must
     be well formed (``null`` included). NaN, Infinity, a number too large to

@@ -5,7 +5,7 @@ using System.Text.Json.Nodes;
 
 namespace VouchProtocol.Core;
 
-/// <summary>The members of a new pace epoch (new in the next release).</summary>
+/// <summary>The members of a new pace epoch (new in 5.0.0).</summary>
 public sealed class NewPaceEpoch
 {
     /// <param name="epoch">Its number, which only goes up.</param>
@@ -55,7 +55,7 @@ public sealed class LambdaOptions
     public DateTimeOffset? At { get; init; }
 }
 
-/// <summary>The holders whose endorsements count, and how many are needed (new in the next release).</summary>
+/// <summary>The holders whose endorsements count, and how many are needed (new in 5.0.0).</summary>
 public sealed class QuorumPolicy
 {
     /// <exception cref="ArgumentException">The holders are not distinct, or the minimum cannot be met.</exception>
@@ -76,7 +76,7 @@ public sealed class QuorumPolicy
 }
 
 /// <summary>
-/// Pace epochs (new in the next release). A pace epoch says how fast permission
+/// Pace epochs (new in 5.0.0). A pace epoch says how fast permission
 /// fades. A quorum of holders signs it and every verifier applies it. Records and
 /// credentials are JSON text. Anything that cannot be decided is thrown, which
 /// means refuse. <see cref="PaceKeeper"/> keeps the pace in force in an
@@ -95,7 +95,7 @@ public static partial class Pacing
         return answer.ContainsKey(member) ? answer[member] : throw LimitRules.NoStep();
     }
 
-    internal static string Signed(VouchAgent signer, JsonNode? credential, DateTimeOffset now)
+    internal static string Signed(AgentIdentity signer, JsonNode? credential, DateTimeOffset now)
         => LimitRules.Json(LimitRules.WithProof(signer, LimitRules.Obj(credential), now))!;
 
     /// <summary>An unsigned pace epoch record.</summary>
@@ -116,7 +116,7 @@ public static partial class Pacing
         }, "digest"));
 
     /// <summary>One holder's signed endorsement of a pace epoch.</summary>
-    public static string EndorseEpoch(VouchAgent holder, string record, DateTimeOffset? validFrom = null)
+    public static string EndorseEpoch(AgentIdentity holder, string record, DateTimeOffset? validFrom = null)
     {
         DateTimeOffset now = validFrom ?? DateTimeOffset.UtcNow;
         return Signed(holder, Answer(new JsonObject
@@ -204,7 +204,7 @@ public static partial class Pacing
 }
 
 /// <summary>
-/// What <see cref="PaceKeeper.Accept"/> found (new in the next release). A refusal
+/// What <see cref="PaceKeeper.Accept"/> found (new in 5.0.0). A refusal
 /// never means "use your default rate": keep the last pace you had, or the
 /// stricter of that and your rate for a stale pace.
 /// </summary>
@@ -241,7 +241,7 @@ public sealed class PaceAnswer
 
 /// <summary>
 /// Keeps the pace in force, so it survives restarts and never goes back (new in
-/// the next release). On first use a keeper says where it starts: with the epoch
+/// 5.0.0). On first use a keeper says where it starts: with the epoch
 /// an earlier keeper last accepted, or as a keeper that never had a pace.
 /// </summary>
 public sealed class PaceKeeper
@@ -291,7 +291,7 @@ public sealed class PaceKeeper
     }
 }
 
-/// <summary>The members of a new load authorization (new in the next release).</summary>
+/// <summary>The members of a new load authorization (new in 5.0.0).</summary>
 public sealed class NewLoadAuthorization
 {
     /// <param name="weightIdentifier">The identifier of the weights.</param>
@@ -390,7 +390,7 @@ public sealed class LoadDecision
 }
 
 /// <summary>
-/// Permission to load a model (new in the next release). The same fading that
+/// Permission to load a model (new in 5.0.0). The same fading that
 /// <see cref="Pacing"/> applies decides whether a set of model weights may be
 /// loaded, and how far. Records, envelopes and credentials are JSON text.
 /// Tensors are names and bytes.
@@ -444,7 +444,7 @@ public static class LoadAuth
         }, "digest"));
 
     /// <summary>One holder's signed endorsement of a load authorization.</summary>
-    public static string EndorseAuthorization(VouchAgent holder, string record)
+    public static string EndorseAuthorization(AgentIdentity holder, string record)
     {
         DateTimeOffset now = DateTimeOffset.UtcNow;
         return Pacing.Signed(holder, Pacing.Answer(new JsonObject
@@ -457,7 +457,7 @@ public static class LoadAuth
     }
 
     /// <summary>A runtime's signed word on its own class and configuration (a JSON object).</summary>
-    public static string RuntimeAttestation(VouchAgent runtime, string runtimeClass, string configuration)
+    public static string RuntimeAttestation(AgentIdentity runtime, string runtimeClass, string configuration)
     {
         DateTimeOffset now = DateTimeOffset.UtcNow;
         return Pacing.Signed(runtime, Pacing.Answer(new JsonObject
@@ -498,7 +498,7 @@ public static class LoadAuth
             ("endorsements", LimitRules.Objects(load.Endorsements, "endorsement")))));
 }
 
-/// <summary>An operator's enrolled devices for one period (new in the next release).</summary>
+/// <summary>An operator's enrolled devices for one period (new in 5.0.0).</summary>
 public sealed class Census
 {
     internal Census(JsonObject census)
@@ -557,7 +557,7 @@ public static partial class Pacing
 {
     /// <summary>The operator's signed record that a device joins its census.
     /// The hardware attestation (a JSON object) is carried as given. The device class is "accelerator" when left out.</summary>
-    public static string EnrollCensusDevice(VouchAgent operatorIdentity, string deviceDid, string deviceId,
+    public static string EnrollCensusDevice(AgentIdentity operatorIdentity, string deviceDid, string deviceId,
         string hardwareAttestation, string? deviceClass = null, DateTimeOffset? validFrom = null)
         => CensusRecord(operatorIdentity, validFrom, LimitRules.Request(
             ("fn", "pacing.census.enrollDevice"), ("deviceDid", deviceDid), ("deviceId", deviceId),
@@ -566,13 +566,13 @@ public static partial class Pacing
 
     /// <summary>The operator's signed record of why a device does no work in a period.
     /// A census commitment digest ties it to that census.</summary>
-    public static string DecommissionCensusDevice(VouchAgent operatorIdentity, string deviceDid, string period,
+    public static string DecommissionCensusDevice(AgentIdentity operatorIdentity, string deviceDid, string period,
         string reason, string? censusCommitment = null, DateTimeOffset? validFrom = null)
         => CensusRecord(operatorIdentity, validFrom, LimitRules.Request(
             ("fn", "pacing.census.decommissionDevice"), ("deviceDid", deviceDid), ("period", period),
             ("reason", reason), ("censusCommitment", censusCommitment)));
 
-    private static string CensusRecord(VouchAgent operatorIdentity, DateTimeOffset? validFrom, JsonObject request)
+    private static string CensusRecord(AgentIdentity operatorIdentity, DateTimeOffset? validFrom, JsonObject request)
     {
         DateTimeOffset now = validFrom ?? DateTimeOffset.UtcNow;
         request["operator"] = operatorIdentity.Did;

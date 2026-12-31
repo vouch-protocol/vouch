@@ -240,7 +240,7 @@ class _Keys:
         self,
         keys: Optional[Mapping[str, Any]],
         resolver: Optional[Callable],
-        mldsa44_keys: Optional[Mapping[str, Any]] = None,
+        mldsa_keys: Optional[Mapping[str, Any]] = None,
     ) -> None:
         from vouch.verifier import _coerce_any_public_key
 
@@ -251,13 +251,13 @@ class _Keys:
                 raise ValueError(f"the key given for {_short(did)} is not an Ed25519 public key")
             self._keys[did] = coerced
         self._resolver = resolver
-        self._mldsa44: Dict[str, bytes] = {}
-        for did, key in (mldsa44_keys or {}).items():
-            self._mldsa44[did] = _mldsa44_key(did, key)
+        self._mldsa: Dict[str, bytes] = {}
+        for did, key in (mldsa_keys or {}).items():
+            self._mldsa[did] = _mldsa_key(did, key)
 
-    def mldsa44(self, did: Optional[str]) -> Optional[bytes]:
+    def mldsa(self, did: Optional[str]) -> Optional[bytes]:
         """The ML-DSA-44 key the caller gave for ``did``, if any."""
-        return self._mldsa44.get(did) if isinstance(did, str) else None
+        return self._mldsa.get(did) if isinstance(did, str) else None
 
     def given(self, did: Optional[str]) -> Any:
         """The key the caller gave for ``did`` (in ``keys`` or through the
@@ -288,19 +288,21 @@ class _Keys:
         return _resolve_did_key(did)
 
 
-def _mldsa44_key(did: str, key: Any) -> bytes:
-    """An ML-DSA-44 public key given as a Multikey string (or its 1312 raw
-    bytes)."""
+def _mldsa_key(did: str, key: Any) -> bytes:
+    """An ML-DSA public key (any level) given as a Multikey string (or its
+    raw bytes)."""
     from vouch.crypto import multikey
 
-    if isinstance(key, (bytes, bytearray)) and len(key) == multikey.PUBLIC_KEY_LENGTHS["ML-DSA-44"]:
+    if isinstance(key, (bytes, bytearray)) and multikey.mldsa_algorithm_of_length(len(key)):
         return bytes(key)
     try:
         alg, raw = multikey.decode(key) if isinstance(key, str) else (None, b"")
-    except ValueError:
+    except ValueError as e:
+        if str(e) == multikey.REASON_PQ_KEY_NOT_BASE64URL:
+            raise ValueError(f"the ML-DSA key given for {_short(did)}: {e}") from None
         alg, raw = None, b""
-    if alg != "ML-DSA-44":
-        raise ValueError(f"the ML-DSA-44 key given for {_short(did)} is not an ML-DSA-44 Multikey")
+    if alg not in multikey.MLDSA_ALGORITHMS:
+        raise ValueError(f"the ML-DSA key given for {_short(did)} is not an ML-DSA Multikey")
     return raw
 
 
@@ -327,21 +329,21 @@ def _proof_check(
     from vouch.crypto import data_integrity
     from vouch.crypto.data_integrity_hybrid import (
         CRYPTOSUITE_EDDSA,
-        CRYPTOSUITE_MLDSA44,
         CRYPTOSUITE_SLHDSA128,
+        mldsa_suite_of_public,
         proof_suites,
         verify_proof_set,
     )
 
     proof = document.get("proof")
     proof_set = isinstance(proof, list)
-    mldsa44_key = keys.mldsa44(signer_did)
+    mldsa_key = keys.mldsa(signer_did)
     whole = document
     if proof_set:
         suites = proof_suites(dict(document))
         if not suites:
             return FAILED, "proof_malformed"
-        if mldsa44_key is not None and CRYPTOSUITE_MLDSA44 not in suites:
+        if mldsa_key is not None and mldsa_suite_of_public(mldsa_key) not in suites:
             return FAILED, "post_quantum_proof_missing"
         classical = [
             p for p in proof if isinstance(p, dict) and p.get("cryptosuite") == "eddsa-jcs-2022"
@@ -365,10 +367,10 @@ def _proof_check(
     if not ok:
         return FAILED, "signature_invalid"
     if not proof_set:
-        if mldsa44_key is not None:
+        if mldsa_key is not None:
             return FAILED, "post_quantum_proof_missing"
         return VERIFIED, None
-    if mldsa44_key is None:
+    if mldsa_key is None:
         return UNVERIFIABLE, "post_quantum_proof_not_checked"
     # Check the Ed25519 and ML-DSA-44 proofs together. Each proof signs the
     # document on its own, so a member left out (an SLH-DSA proof, whose key
@@ -380,7 +382,7 @@ def _proof_check(
     ]
     try:
         pair_ok = verify_proof_set(
-            dict(whole, proof=checked), ed25519_public_key=key, mldsa44_public_key=mldsa44_key
+            dict(whole, proof=checked), ed25519_public_key=key, mldsa_public_key=mldsa_key
         )
     except (ValueError, TypeError):
         pair_ok = False
@@ -1014,7 +1016,7 @@ def build_history(
     keys: Optional[Mapping[str, Any]] = None,
     key_resolver: Optional[Callable[[str], Any]] = None,
     log_public_key: Any = None,
-    mldsa44_keys: Optional[Mapping[str, Any]] = None,
+    mldsa_keys: Optional[Mapping[str, Any]] = None,
 ) -> List[HistoryRecord]:
     """Every record about ``did`` from the given sources, checked and
     ordered by time (records whose source gives no time come last, in the
@@ -1047,7 +1049,7 @@ def build_history(
         a vitals service, is verified only with a key given here.
       key_resolver: ``did -> public key`` asked after ``keys``.
       log_public_key: the transparency log's key, to check its tree heads.
-      mldsa44_keys: ``{did: ML-DSA-44 public key}`` (a Multikey string) for
+      mldsa_keys: ``{did: ML-DSA-44 public key}`` (a Multikey string) for
         signers that sign with a post-quantum proof set. History cannot know
         a post-quantum proof was expected without it. With a key here, that
         signer's Ed25519 and ML-DSA-44 proof sets are checked whole, and a
@@ -1059,14 +1061,14 @@ def build_history(
 
     Raises:
       ValueError: ``did`` is not a DID, a key in ``keys`` is not an
-        Ed25519 public key, or a key in ``mldsa44_keys`` is not an ML-DSA-44
+        Ed25519 public key, or a key in ``mldsa_keys`` is not an ML-DSA-44
         Multikey.
     """
     if not isinstance(did, str) or not did.startswith("did:"):
         raise ValueError("history needs an agent DID, such as did:key:z6Mk...")
     if len(audit_heads) > len(audit_trails):
         raise ValueError("each signed audit head goes with one audit trail: name the trails too")
-    resolved = _Keys(keys, key_resolver, mldsa44_keys)
+    resolved = _Keys(keys, key_resolver, mldsa_keys)
     head_key = None
     if audit_head_key is not None:
         from vouch.verifier import _coerce_any_public_key

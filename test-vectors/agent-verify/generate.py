@@ -8,7 +8,9 @@ the agent class in the C++, .NET, Java and Swift SDKs answers.
   answer of ``verify``. The agent trusts the issuers in ``trusted``. ``check``
   is ``none`` (verify is called with the credential alone), ``lists`` (the
   caller hands over ``statusLists``, URL to the text it fetched) or
-  ``byCaller`` (the caller checks the status itself).
+  ``byCaller`` (the caller checks the status itself). ``requirePostQuantum``
+  is what the agent's verify is told: false, because these credentials carry
+  the Ed25519 proof alone.
 - ``answers``: an answer from the core, as text, and whether the agent may say
   yes to it. An answer with a part missing, or of the wrong kind, is a no.
 
@@ -89,6 +91,7 @@ def expect_status(trusted: Dict[str, str], case: Dict[str, Any]) -> Dict[str, An
             "requireTrustedIssuer": True,
             "checkStatus": case["check"] != "byCaller",
             "statusLists": readable(case.get("statusLists", {})),
+            "requirePostQuantum": case["requirePostQuantum"],
         }
     )
     return {"valid": verdict["valid"], "reason": verdict["reason"]}
@@ -96,7 +99,7 @@ def expect_status(trusted: Dict[str, str], case: Dict[str, Any]) -> Dict[str, An
 
 def expect_load(case: Dict[str, Any]) -> bool:
     """Whether the reference makes an identity of one ``load`` case."""
-    from vouch import Agent
+    from vouch import AgentIdentity
 
     def jwk(**members):
         return _text({"kty": "OKP", "crv": "Ed25519", **members})
@@ -107,14 +110,16 @@ def expect_load(case: Dict[str, Any]) -> bool:
     try:
         seed = base64.b64decode(case["seedB64"], validate=True)
         own_public = Ed25519PrivateKey.from_private_bytes(seed).public_key().public_bytes_raw()
-        agent = Agent.load(
+        agent = AgentIdentity.load(
             jwk(d=url(case["seedB64"]), x=url(_b64(own_public))),
             case["did"],
             public_key_jwk=jwk(x=url(case["publicKeyB64"])),
         )
         # An identity must be able to check what it signs.
-        credential = agent.signer.sign({"action": "check", "target": "self", "resource": "self"})
-        return bool(agent.verify(credential)[0])
+        credential = agent.signer.sign(
+            {"action": "check", "target": "self", "resource": "self"}, post_quantum=False
+        )
+        return bool(agent.verify(credential, require_post_quantum=False)[0])
     except Exception:
         return False
 
@@ -182,7 +187,7 @@ def status_cases(trusted: Dict[str, str], issuer, root, stranger) -> List[Dict[s
             lst.revoke(7)
         with _decision.frozen_clock():
             return party.signer().sign_status_list(
-                lst, valid_from=_decision._start(), valid_seconds=seconds
+                lst, valid_from=_decision._start(), valid_seconds=seconds, post_quantum=False
             )
 
     def entry(at, purpose="revocation"):
@@ -220,7 +225,14 @@ def status_cases(trusted: Dict[str, str], issuer, root, stranger) -> List[Dict[s
     cases = []
 
     def add(name, credential, check, lists=None):
-        case = {"name": name, "credential": _text(credential), "check": check}
+        # The credentials carry the Ed25519 proof alone: each case says the
+        # agent verifies with requirePostQuantum false.
+        case = {
+            "name": name,
+            "credential": _text(credential),
+            "check": check,
+            "requirePostQuantum": False,
+        }
         if check == "lists":
             case["statusLists"] = lists
         cases.append({**case, "expect": expect_status(trusted, case)})

@@ -17,7 +17,7 @@ from typing import Any, Dict, List, Optional
 
 import pytest
 
-from vouch import Agent
+from vouch import AgentIdentity
 from vouch.crypto import jcs
 from vouch.exceptions import CallNotSent, VouchError
 from vouch.keys import generate_identity
@@ -32,8 +32,8 @@ def _no_grant(monkeypatch):
     monkeypatch.delenv("VOUCH_GRANT", raising=False)
 
 
-def new_agent() -> Agent:
-    return Agent.from_keypair(generate_identity(), allow_key_export=False)
+def new_agent() -> AgentIdentity:
+    return AgentIdentity.from_keypair(generate_identity(), allow_key_export=False)
 
 
 def run(coroutine: Any) -> Any:
@@ -84,7 +84,7 @@ def tool(
 
 
 def call(
-    session: Any, name: str, *args: Any, agent_id: Optional[Agent] = None, **kwargs: Any
+    session: Any, name: str, *args: Any, agent_id: Optional[AgentIdentity] = None, **kwargs: Any
 ) -> Any:
     kwargs.setdefault("target", TARGET)
     return run((agent_id or new_agent()).call(session, name, *args, **kwargs))

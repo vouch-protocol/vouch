@@ -17,15 +17,15 @@ import * as crypto from 'crypto';
 import * as fs from 'fs';
 import * as path from 'path';
 
-import { Verifier, canonicalize, isPq, legacyProofDigest, verifyDualProof, verifyPq } from '../src';
-import { getMlDsa44 } from '../src/data-integrity-hybrid';
+import { Verifier, canonicalize, isPostQuantum, legacyProofDigest, verifyDualProof, verifyRobotPostQuantum } from '../src';
+import { getMlDsa } from '../src/data-integrity-hybrid';
 import { b58decode } from '../src/multikey';
 
 interface HybridVector {
   description: string;
   version: string;
   ed25519: { seed_b64: string; public_key_b64: string };
-  mldsa44: { public_key_b64: string; secret_key_b64: string };
+  mldsa: { public_key_b64: string; secret_key_b64: string };
   expected_canonical_sha256_b64: string;
   signed_credential: Record<string, unknown> & {
     proof: { proofValue: string; [k: string]: unknown };
@@ -75,13 +75,13 @@ describe('Hybrid cross-implementation interop', () => {
     return {
       jwk,
       ed25519PublicKey: crypto.createPublicKey({ key: jwk as crypto.JsonWebKey, format: 'jwk' }),
-      mldsa44PublicKey: b64(vec.mldsa44.public_key_b64),
+      mldsaPublicKey: b64(vec.mldsa.public_key_b64),
     };
   }
 
   test('the composite credential carries two valid signatures', () => {
     const vec = loadVector();
-    const { ed25519PublicKey, mldsa44PublicKey } = keys(vec);
+    const { ed25519PublicKey, mldsaPublicKey } = keys(vec);
     const cred = vec.signed_credential as Record<string, unknown>;
     const proof = cred.proof as Record<string, unknown>;
     expect(proof.cryptosuite).toBe('hybrid-eddsa-mldsa44-jcs-2026');
@@ -93,7 +93,7 @@ describe('Hybrid cross-implementation interop', () => {
     const combined = b58decode((proof.proofValue as string).slice(1));
     expect(combined.length).toBe(64 + 2420);
     expect(crypto.verify(null, digest, ed25519PublicKey, Buffer.from(combined.slice(0, 64)))).toBe(true);
-    expect(getMlDsa44().verify(mldsa44PublicKey, digest, combined.slice(64))).toBe(true);
+    expect(getMlDsa(44).verify(mldsaPublicKey, digest, combined.slice(64))).toBe(true);
   });
 
   test('every TypeScript verifier refuses the composite credential', async () => {
@@ -102,20 +102,20 @@ describe('Hybrid cross-implementation interop', () => {
       expected: { valid: boolean; reason: string };
     };
     expect(vec.expected).toEqual({ valid: false, reason: 'a proof uses an unsupported cryptosuite' });
-    const { jwk, ed25519PublicKey, mldsa44PublicKey } = keys(vec);
+    const { jwk, ed25519PublicKey, mldsaPublicKey } = keys(vec);
     const cred = vec.signed_credential as Record<string, unknown>;
-    for (const extra of [{ mldsa44PublicKey }, {}]) {
+    for (const extra of [{ mldsaPublicKey }, {}]) {
       const outcome = await Verifier.verify(cred, jwk as never, 30, {
         ...extra,
         now: vec.now,
         allowDidResolution: false,
         replayStore: false,
       });
-      expect(outcome.isValid).toBe(vec.expected.valid);
-      expect(outcome.error).toBe(vec.expected.reason);
+      expect(outcome.valid).toBe(vec.expected.valid);
+      expect(outcome.reason).toBe(vec.expected.reason);
     }
-    expect(() => verifyDualProof(cred, ed25519PublicKey, mldsa44PublicKey)).toThrow();
-    expect(isPq(cred)).toBe(false);
-    expect(verifyPq(cred, ed25519PublicKey, mldsa44PublicKey)).toBe(false);
+    expect(() => verifyDualProof(cred, ed25519PublicKey, mldsaPublicKey)).toThrow();
+    expect(isPostQuantum(cred)).toBe(false);
+    expect(verifyRobotPostQuantum(cred, ed25519PublicKey, mldsaPublicKey)).toBe(false);
   });
 });

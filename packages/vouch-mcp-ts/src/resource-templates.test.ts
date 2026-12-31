@@ -9,7 +9,7 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { McpServer as SdkServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
-import { Agent, Guard, MemoryReplayStore, callResource, policyFromObject } from '@vouch-protocol-official/sdk';
+import { AgentIdentity, Guard, MemoryReplayStore, callResource, policyFromObject } from '@vouch-protocol-official/sdk';
 import { beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
 import { z } from 'zod';
 
@@ -26,8 +26,8 @@ beforeEach(() => {
 });
 
 async function people() {
-  const company = await Agent.create(undefined, { persist: false });
-  const agent = await Agent.create(undefined, { persist: false });
+  const company = await AgentIdentity.create(undefined, { persist: false });
+  const agent = await AgentIdentity.create(undefined, { persist: false });
   const grant = await company.sign({
     intent: { action: 'read_file', target: 'files', resource: 'reports', delegatee: agent.did },
     validSeconds: 600,
@@ -142,8 +142,8 @@ it('refuses a template that could not work', () => {
 });
 
 it('starts, and refuses every call to a tool whose template names none of its arguments', async () => {
-  const company = await Agent.create(undefined, { persist: false });
-  const agent = await Agent.create(undefined, { persist: false });
+  const company = await AgentIdentity.create(undefined, { persist: false });
+  const agent = await AgentIdentity.create(undefined, { persist: false });
   const grant = await company.sign({
     intent: { action: 'read0', target: 'files', resource: 'calendar', delegatee: agent.did },
     validSeconds: 600,
@@ -184,8 +184,8 @@ it('starts, and refuses every call to a tool whose template names none of its ar
 });
 
 it('refuses a call with arguments to a tool whose template names none', async () => {
-  const company = await Agent.create(undefined, { persist: false });
-  const agent = await Agent.create(undefined, { persist: false });
+  const company = await AgentIdentity.create(undefined, { persist: false });
+  const agent = await AgentIdentity.create(undefined, { persist: false });
   const grant = await company.sign({
     intent: { action: 'ping', target: 'files', resource: 'calendar', delegatee: agent.did },
     validSeconds: 600,
@@ -559,8 +559,8 @@ describe('guardServer', () => {
 
 describe('amount', () => {
   async function payers() {
-    const company = await Agent.create(undefined, { persist: false });
-    const agent = await Agent.create(undefined, { persist: false });
+    const company = await AgentIdentity.create(undefined, { persist: false });
+    const agent = await AgentIdentity.create(undefined, { persist: false });
     const grant = await company.sign({
       intent: { action: 'pay', target: 'files', resource: 'pay', delegatee: agent.did, policy: { maxSpend: 100 } },
       validSeconds: 600,

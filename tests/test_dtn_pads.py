@@ -52,7 +52,7 @@ from vouch.profiles.robotics import (
     # bundle (124)
     bind_credential_to_bundle,
     verify_bundle_trust,
-    custody_chain_ok,
+    bundle_custody_chain_ok,
 )
 from vouch.profiles.robotics import PhysicalAction
 from vouch.profiles.robotics.identity import RoboticsError
@@ -606,12 +606,12 @@ def test_bundle_trust_and_custody_chain():
         [link("did:web:relay1", origin_did, 1), link("did:web:relay2", "did:web:relay1", 2)],
         "BundleCustodyTransfer",
     )
-    assert custody_chain_ok(
+    assert bundle_custody_chain_ok(
         transfers, bundle_id="b-1", originator=origin_did, public_keys=_keys(transfers)
     )
     broken = [transfers[0]] + _signed(
         [link("did:web:relay2", "did:web:GHOST", 2)], "BundleCustodyTransfer"
     )
-    assert not custody_chain_ok(
+    assert not bundle_custody_chain_ok(
         broken, bundle_id="b-1", originator=origin_did, public_keys=_keys(broken)
     )

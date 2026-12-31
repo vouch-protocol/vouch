@@ -16,7 +16,7 @@ import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { encodeEd25519Public } from './multikey';
 import {
   ACTION_ISSUE_AGENT_IDENTITY,
-  buildAgentIdentity,
+  buildAgentIdentityCredential,
   buildRecognizedIssuer,
   buildRootOfTrust,
   verifyIdentityChain,
@@ -65,6 +65,8 @@ describe('Root of Trust: verify a Python-signed chain (interop)', () => {
     const result = await verifyIdentityChain(vector.agentIdentity, vector.recognizedIssuer, {
       trustedRoot: vector.trustedRoot,
       rootCredential: vector.rootOfTrust,
+      // The shared vector is signed with Ed25519 alone.
+      requirePostQuantum: false,
     });
 
     expect(result.ok).toBe(true);
@@ -117,7 +119,7 @@ describe('Root of Trust: reproduce the vector byte-for-byte', () => {
   });
 
   it('reproduces the Agent Identity credential proofValue', async () => {
-    const cred = await buildAgentIdentity(issuerSigner, {
+    const cred = await buildAgentIdentityCredential(issuerSigner, {
       subjectDid: agentSigner.getDid(),
       attributes: ATTRIBUTES,
       validSeconds: VALID_SECONDS,
@@ -139,6 +141,8 @@ describe('Root of Trust: adversarial rejection', () => {
     const result = await verifyIdentityChain(tampered, vector.recognizedIssuer, {
       trustedRoot: vector.trustedRoot,
       rootCredential: vector.rootOfTrust,
+      // The shared vector is signed with Ed25519 alone.
+      requirePostQuantum: false,
     });
     expect(result.ok).toBe(false);
     expect(result.reason).toBe('identity_proof_invalid');
@@ -157,6 +161,8 @@ describe('Root of Trust: adversarial rejection', () => {
     const result = await verifyIdentityChain(tampered, vector.recognizedIssuer, {
       trustedRoot: vector.trustedRoot,
       rootCredential: vector.rootOfTrust,
+      // The shared vector is signed with Ed25519 alone.
+      requirePostQuantum: false,
     });
 
     expect(result.ok).toBe(false);
@@ -180,6 +186,7 @@ describe('Root of Trust: the action credential is accepted once', () => {
     verifyIdentityChain(vector.agentIdentity, vector.recognizedIssuer, {
       trustedRoot: vector.trustedRoot,
       actionCredential: action,
+      requirePostQuantum: false,
       ...extra,
     });
 
@@ -210,9 +217,8 @@ describe('Root of Trust: the action credential is accepted once', () => {
     const pinned = { [did]: JSON.stringify(publicKey.export({ format: 'jwk' })) };
     // Verified, then refused as not the agent's: not marked as used, so the
     // same answer comes back, and the credential is still fresh elsewhere.
-    expect((await chain(action, { trustedRoots: pinned })).reason).toBe('action_not_from_agent');
-    expect((await chain(action, { trustedRoots: pinned })).reason).toBe('action_not_from_agent');
-    expect((await verifyCredential(action, undefined, { trustedRoots: undefined, keyResolver: () => pinned[did] })).isValid).toBe(true);
+    expect((await chain(action, { pinnedKeys: pinned })).reason).toBe('action_not_from_agent');
+    expect((await verifyCredential(action, undefined, { trustedRoot: undefined, keyResolver: () => pinned[did] })).valid).toBe(true);
   });
 
   it('an unusable replayStore value is an error', async () => {

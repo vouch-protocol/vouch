@@ -56,7 +56,7 @@ def sign_tools(
     tools: Sequence[Any],
     *,
     signer: Optional[Signer] = None,
-    parent: Optional[ParentCredential] = None,
+    parent_credential: Optional[ParentCredential] = None,
     **signed_kwargs: Any,
 ) -> List[Any]:
     """Sign-wrap a list of CrewAI tools (or plain functions).
@@ -65,7 +65,7 @@ def sign_tools(
     ``@tool`` decorator have their function wrapped in place; a ``BaseTool``
     subclass has its ``_run`` (and its own ``_arun``) wrapped. Every call the
     agent makes is then signed under the tool's name, sync or async, and the
-    ``tools=[...]`` list keeps its shape. Takes ``parent``, ``target``,
+    ``tools=[...]`` list keeps its shape. Takes ``parent_credential``, ``target``,
     ``resource``, ``on_signed`` and ``valid_seconds`` like
     :func:`vouch.autosign.signed`.
 
@@ -76,16 +76,25 @@ def sign_tools(
         agent = Agent(role=..., goal=..., tools=sign_tools([charge_invoice]))
     """
     action = signed_kwargs.pop("action", None)
-    options = has_options(signer, parent, action, **signed_kwargs)
+    options = has_options(signer, parent_credential, action, **signed_kwargs)
     out: List[Any] = []
     for t in tools:
         if not _is_crewai_tool(t):
             if action:
                 signed_kwargs["action"] = action
-            out.append(_protect_callables([t], signer=signer, parent=parent, **signed_kwargs)[0])
+            out.append(
+                _protect_callables(
+                    [t], signer=signer, parent_credential=parent_credential, **signed_kwargs
+                )[0]
+            )
             signed_kwargs.pop("action", None)
             continue
-        given = {**signed_kwargs, "action": action, "signer": signer, "parent": parent}
+        given = {
+            **signed_kwargs,
+            "action": action,
+            "signer": signer,
+            "parent_credential": parent_credential,
+        }
 
         def wrap(
             fn: Callable[..., Any],

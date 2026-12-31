@@ -9,18 +9,18 @@ export type Core = {
   ed25519Verify: (publicB64: string, messageB64: string, signatureB64: string) => boolean;
   issueCredential: (requestJson: string) => string;
   generateMldsa44: () => string;
-  slhdsa128Generate: () => string;
+  generateSlhdsa128: () => string;
   verifyWithKeys: (
     credentialJson: string,
     ed25519PublicB64: string,
     mldsa44PublicB64: string | null,
     nowIso: string,
     skewSeconds: number,
-    trustedRootsJson: string,
+    trustedRootJson: string,
     requirePostQuantum: boolean,
     slhdsa128PublicB64: string | null,
   ) => string;
-  sign: (credentialJson: string, seedB64: string, verificationMethod: string, created: string) => string;
+  attachProof: (credentialJson: string, seedB64: string, verificationMethod: string, created: string) => string;
   recoverySplitIdentity: (seedB64: string, threshold: number, shares: number) => string;
   recoveryRecoverIdentity: (sharesJson: string, did: string) => string;
   checkParentGrants: (requestJson: string) => string;
@@ -33,6 +33,7 @@ export type Core = {
   guardAudit: (requestJson: string) => string;
   accountabilityRules: (requestJson: string) => string;
   limitsRules: (requestJson: string) => string;
+  jobRules: (requestJson: string) => string;
   verifierHelpCase: (reason: string, cause?: string) => string | undefined;
   helpForCase: (reason: string, detail?: string, helpCase?: string, time?: string) => string | undefined;
 };

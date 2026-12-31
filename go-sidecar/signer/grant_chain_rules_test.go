@@ -171,7 +171,7 @@ func TestASubGrantAloneVerifiesAndItsPassportNamesTheParent(t *testing.T) {
 	// With roots named, a digest is not a chain: from a non-root it is
 	// refused like any credential without one.
 	if ok, _, reason, _ := VerifyWithReason(c.g2, WithoutPinnedDidKey(), WithPublicKey(p.a.PublicKeyEd25519()),
-		WithTrustedRoots(p.root.DID()), WithoutReplayStore()); ok || reason != "delegation_chain_required" {
+		WithTrustedRoot(p.root.DID()), WithoutReplayStore()); ok || reason != "delegation_chain_required" {
 		t.Fatalf("with roots: %v %q", ok, reason)
 	}
 	ok, passport, err := VerifyWith(c.g2, WithoutPinnedDidKey(), WithoutReplayStore())
@@ -201,7 +201,7 @@ func TestASubGrantAloneVerifiesAndItsPassportNamesTheParent(t *testing.T) {
 		t.Fatalf("a root grant's passport names a parent: %s", out)
 	}
 	leaf := mustSign(t, p.b, SignOptions{Intent: readIntent(nil), ParentChain: mustGrantChain(t, []map[string]any{c.g1}, c.g2)})
-	ok, leafPassport, err := VerifyWith(leaf, WithoutPinnedDidKey(), WithTrustedRoots(p.root.DID()), WithoutReplayStore())
+	ok, leafPassport, err := VerifyWith(leaf, WithoutPinnedDidKey(), WithTrustedRoot(p.root.DID()), WithoutReplayStore())
 	if !ok || err != nil || leafPassport.ParentGrantDigest != "" {
 		t.Fatalf("leaf: %v, %v", ok, err)
 	}
@@ -223,7 +223,7 @@ func fleetRoots(signers ...*Signer) map[string][]byte {
 }
 
 func fleetOf(creds []map[string]any, roots map[string][]byte) FleetResult {
-	return VerifyDelegatedChain(creds, VerifyDelegatedChainOptions{TrustedRoots: roots, WithoutReplay: true})
+	return VerifyDelegatedChain(creds, VerifyDelegatedChainOptions{TrustedRoot: roots, WithoutReplay: true})
 }
 
 func TestFleetRefusesANestedSubGrantFromAnotherRoot(t *testing.T) {
@@ -427,7 +427,7 @@ func TestAFleetBindingRefusalVerifiesNothingAndLooksUpNoKey(t *testing.T) {
 		{"not_an_object", []map[string]any{c.g1, nil, leaf}, "credential 1 is not a JSON object"},
 	} {
 		r := VerifyDelegatedChain(tc.creds, VerifyDelegatedChainOptions{
-			TrustedRoots: fleetRoots(p.root, p.root2), Revoked: revoked, WithoutReplay: true,
+			TrustedRoot: fleetRoots(p.root, p.root2), Revoked: revoked, WithoutReplay: true,
 		})
 		if r.Reason != tc.reason {
 			t.Fatalf("%s: got %q, want %q", tc.name, r.Reason, tc.reason)
@@ -437,7 +437,7 @@ func TestAFleetBindingRefusalVerifiesNothingAndLooksUpNoKey(t *testing.T) {
 		}
 	}
 	// A bound chain reaches the revocation check.
-	VerifyDelegatedChain([]map[string]any{c.g1, c.g2, leaf}, VerifyDelegatedChainOptions{TrustedRoots: fleetRoots(p.root), Revoked: revoked, WithoutReplay: true})
+	VerifyDelegatedChain([]map[string]any{c.g1, c.g2, leaf}, VerifyDelegatedChainOptions{TrustedRoot: fleetRoots(p.root), Revoked: revoked, WithoutReplay: true})
 	if calls == 0 {
 		t.Fatal("a bound chain asked about no revocation")
 	}
@@ -496,7 +496,7 @@ func TestVerifyWithRefusesAChainFromItsLinkFieldsBeforeAnyKeyLookup(t *testing.T
 	// the counter counts.
 	leaf := mustSign(t, p.b, SignOptions{Intent: readIntent(nil), ParentChain: mustGrantChain(t, []map[string]any{c.g1}, c.g2)})
 	looked = 0
-	if ok, _, err := VerifyWith(leaf, WithoutPinnedDidKey(), WithTrustedRoots(p.root.DID()), WithKeyResolver(resolver), WithoutReplayStore()); !ok || err != nil {
+	if ok, _, err := VerifyWith(leaf, WithoutPinnedDidKey(), WithTrustedRoot(p.root.DID()), WithKeyResolver(resolver), WithoutReplayStore()); !ok || err != nil {
 		t.Fatalf("bound chain: %v, %v", ok, err)
 	}
 	if looked == 0 {
@@ -875,7 +875,7 @@ func TestASubGrantUnderAParentWithNoJCSFormIsRefused(t *testing.T) {
 	if errors.Is(err, ErrGrantDigest) {
 		t.Fatal("the refusal is a digest error")
 	}
-	_, err = p.a.SignHybrid(SignOptions{Intent: grantTo(p.b.DID(), nil), ParentCredential: badRoot, ValidSeconds: 60})
+	_, err = p.a.SignPostQuantum(SignOptions{Intent: grantTo(p.b.DID(), nil), ParentCredential: badRoot, ValidSeconds: 60})
 	wantErrExactly(t, err, parentNotPlain)
 
 	// The direct parent of a grant chain.

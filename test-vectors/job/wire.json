@@ -1,0 +1,1797 @@
+{
+  "about": [
+    "Job card wire values: the intent an owner signs, the call resource, the call digest, and the guard's job step.",
+    "job.issue is pure: the same body, ids, time and DIDs give the same intent and window.",
+    "A call under a card signs job:<card id>/sha256:<hex of the JCS of its arguments>.",
+    "job.check on each stored credential and call gives exactly the stored answer: the counter keys, value digests and card digest are the same in every language.",
+    "A call that leaves out an argument a line for its action rules on (a where, different or total argument) is refused: the tool could still run with its own value for it, so a looser line never takes over. Two arguments whose names are the same but for letter case are refused, since some languages read either one into the same field."
+  ],
+  "issue": [
+    {
+      "request": {
+        "body": {
+          "title": "Fix the login bug and email Asha when done",
+          "endsIn": 3600,
+          "lines": [
+            {
+              "action": "read_file",
+              "where": {
+                "path": {
+                  "within": "acme-app/"
+                }
+              }
+            },
+            {
+              "action": "crm_lookup",
+              "different": "customer_id",
+              "max": 20
+            },
+            {
+              "action": "send_email",
+              "max": 1,
+              "where": {
+                "to": {
+                  "value": "asha@acme.com"
+                }
+              }
+            },
+            {
+              "action": "deploy",
+              "ask": true
+            }
+          ]
+        },
+        "cardId": "CsFXbjXghw9E3bxgTZwZkQ",
+        "storeId": "st_SYjgm9eTNd96B9jJnGdzTJ",
+        "nowIso": "2026-12-28T12:00:00Z",
+        "ownerDid": "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK",
+        "agentDid": "did:key:z6MkjchhfUsD6mmvni8mCdXHw216Xrm9bQe2mBH1P5RDjVJG",
+        "target": "acme-dev"
+      },
+      "answer": {
+        "intent": {
+          "action": [
+            "crm_lookup",
+            "deploy",
+            "read_file",
+            "send_email"
+          ],
+          "target": "acme-dev",
+          "resource": "job:CsFXbjXghw9E3bxgTZwZkQ",
+          "delegatee": "did:key:z6MkjchhfUsD6mmvni8mCdXHw216Xrm9bQe2mBH1P5RDjVJG",
+          "policy": {
+            "job": {
+              "format": 1,
+              "title": "Fix the login bug and email Asha when done",
+              "lines": [
+                {
+                  "id": "f1",
+                  "action": "read_file",
+                  "where": {
+                    "path": {
+                      "within": "acme-app/"
+                    }
+                  }
+                },
+                {
+                  "id": "l1",
+                  "action": "crm_lookup",
+                  "different": "customer_id",
+                  "max": 20
+                },
+                {
+                  "id": "l2",
+                  "action": "send_email",
+                  "where": {
+                    "to": {
+                      "value": "asha@acme.com"
+                    }
+                  },
+                  "max": 1
+                },
+                {
+                  "id": "a1",
+                  "action": "deploy",
+                  "ask": true
+                }
+              ],
+              "countedAt": {
+                "store": "st_SYjgm9eTNd96B9jJnGdzTJ"
+              }
+            }
+          }
+        },
+        "validFrom": "2026-12-28T12:00:00Z",
+        "validUntil": "2026-12-28T13:00:00Z",
+        "validSeconds": 3600
+      }
+    }
+  ],
+  "callResource": [
+    {
+      "cardId": "CsFXbjXghw9E3bxgTZwZkQ",
+      "arguments": {
+        "customer_id": "C1"
+      },
+      "resource": "job:CsFXbjXghw9E3bxgTZwZkQ/sha256:c71c89258f8738fa891fe013869eef09fc7486f575f1a6ddca3390068f14dfea"
+    },
+    {
+      "cardId": "CsFXbjXghw9E3bxgTZwZkQ",
+      "arguments": {
+        "to": "asha@acme.com",
+        "body": "Done.\n"
+      },
+      "resource": "job:CsFXbjXghw9E3bxgTZwZkQ/sha256:89771ad0b8c9c38613293e2005d3b1531fe70639c8c815a1f4a98b4de4b8992d"
+    },
+    {
+      "cardId": "CsFXbjXghw9E3bxgTZwZkQ",
+      "arguments": {},
+      "resource": "job:CsFXbjXghw9E3bxgTZwZkQ/sha256:44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a"
+    },
+    {
+      "cardId": "CsFXbjXghw9E3bxgTZwZkQ",
+      "arguments": {
+        "n": 1.5,
+        "list": [
+          1,
+          "x",
+          null
+        ],
+        "nested": {
+          "b": 2,
+          "a": 1
+        },
+        "text": "é😀"
+      },
+      "resource": "job:CsFXbjXghw9E3bxgTZwZkQ/sha256:3034e93fb78e08d6c093cdad0c7e1ce5f0037dfd0e9b9befbd122b9689d90245"
+    }
+  ],
+  "callDigest": [
+    {
+      "action": "crm_lookup",
+      "target": "acme-dev",
+      "resource": "job:CsFXbjXghw9E3bxgTZwZkQ/sha256:c71c89258f8738fa891fe013869eef09fc7486f575f1a6ddca3390068f14dfea",
+      "callDigest": "638b201ada3a659c9d13a00ac3cde82d7af7f31d7b5d993bf59d8f52bdde3dc8"
+    }
+  ],
+  "check": [
+    {
+      "credential": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "id": "urn:uuid:b2352e0b-2b89-4353-b2fc-a9630d9f2368",
+        "type": [
+          "VerifiableCredential",
+          "VouchCredential"
+        ],
+        "issuer": "did:key:z6Mkswb1BtEMiQQigVBi3npzWnoVqKF4Q7t48JDrF16SoMeo",
+        "validFrom": "2026-12-28T18:48:52Z",
+        "validUntil": "2026-12-28T18:53:52Z",
+        "credentialSubject": {
+          "id": "did:key:z6Mkswb1BtEMiQQigVBi3npzWnoVqKF4Q7t48JDrF16SoMeo",
+          "vouchVersion": "1.0",
+          "intent": {
+            "action": "crm_lookup",
+            "target": "acme-dev",
+            "resource": "job:UhKB2P64ne7n9NTLwCnodp/sha256:c71c89258f8738fa891fe013869eef09fc7486f575f1a6ddca3390068f14dfea"
+          },
+          "delegationChain": [
+            {
+              "issuer": "did:key:z6MkfHt1VAvpdXRTU6r5gRj7sMfDEAJP3FRLRPyVdWESqAba",
+              "subject": "did:key:z6Mkswb1BtEMiQQigVBi3npzWnoVqKF4Q7t48JDrF16SoMeo",
+              "intent": {
+                "action": "crm_lookup",
+                "target": "acme-dev",
+                "resource": "job:UhKB2P64ne7n9NTLwCnodp/sha256:c71c89258f8738fa891fe013869eef09fc7486f575f1a6ddca3390068f14dfea"
+              },
+              "validFrom": "2026-12-28T18:48:52Z",
+              "validUntil": "2026-12-28T19:48:52Z",
+              "parentProofValue": "z277Msq1nZNoqCGTz2veD2g3EhkyC8BD5qwzNpEZM6mWqev9ufSoxtsPgZBZBmzn",
+              "parentCredential": {
+                "@context": [
+                  "https://www.w3.org/ns/credentials/v2",
+                  "https://vouch-protocol.com/contexts/v1"
+                ],
+                "id": "urn:uuid:4838de6d-90fe-47c0-ac48-caf5ca8e5ad1",
+                "type": [
+                  "VerifiableCredential",
+                  "VouchCredential"
+                ],
+                "issuer": "did:key:z6MkfHt1VAvpdXRTU6r5gRj7sMfDEAJP3FRLRPyVdWESqAba",
+                "validFrom": "2026-12-28T18:48:52Z",
+                "validUntil": "2026-12-28T19:48:52Z",
+                "credentialSubject": {
+                  "id": "did:key:z6MkfHt1VAvpdXRTU6r5gRj7sMfDEAJP3FRLRPyVdWESqAba",
+                  "vouchVersion": "1.0",
+                  "intent": {
+                    "action": [
+                      "crm_lookup",
+                      "deploy",
+                      "read_file",
+                      "send_email"
+                    ],
+                    "target": "acme-dev",
+                    "resource": "job:UhKB2P64ne7n9NTLwCnodp",
+                    "delegatee": "did:key:z6Mkswb1BtEMiQQigVBi3npzWnoVqKF4Q7t48JDrF16SoMeo",
+                    "policy": {
+                      "job": {
+                        "format": 1,
+                        "title": "Fix the login bug and email Asha when done",
+                        "lines": [
+                          {
+                            "id": "f1",
+                            "action": "read_file",
+                            "where": {
+                              "path": {
+                                "within": "acme-app/"
+                              }
+                            }
+                          },
+                          {
+                            "id": "l1",
+                            "action": "crm_lookup",
+                            "different": "customer_id",
+                            "max": 20
+                          },
+                          {
+                            "id": "l2",
+                            "action": "send_email",
+                            "where": {
+                              "to": {
+                                "value": "asha@acme.com"
+                              }
+                            },
+                            "max": 1
+                          },
+                          {
+                            "id": "a1",
+                            "action": "deploy",
+                            "ask": true
+                          }
+                        ],
+                        "countedAt": {
+                          "store": "st_SYjgm9eTNd96B9jJnGdzTJ"
+                        }
+                      }
+                    }
+                  }
+                },
+                "proof": {
+                  "@context": [
+                    "https://www.w3.org/ns/credentials/v2",
+                    "https://vouch-protocol.com/contexts/v1"
+                  ],
+                  "type": "DataIntegrityProof",
+                  "cryptosuite": "eddsa-jcs-2022",
+                  "created": "2026-12-28T18:48:52Z",
+                  "verificationMethod": "did:key:z6MkfHt1VAvpdXRTU6r5gRj7sMfDEAJP3FRLRPyVdWESqAba#z6MkfHt1VAvpdXRTU6r5gRj7sMfDEAJP3FRLRPyVdWESqAba",
+                  "proofPurpose": "assertionMethod",
+                  "proofValue": "z277Msq1nZNoqCGTz2veD2g3EhkyC8BD5qwzNpEZM6mWqev9ufSoxtsPgZBZBmznupDSos4Zi79ezN845BXY2N1yg"
+                }
+              }
+            }
+          ]
+        },
+        "proof": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-28T18:48:52Z",
+          "verificationMethod": "did:key:z6Mkswb1BtEMiQQigVBi3npzWnoVqKF4Q7t48JDrF16SoMeo#z6Mkswb1BtEMiQQigVBi3npzWnoVqKF4Q7t48JDrF16SoMeo",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "zMfU16jBwtABhkKGTFnWWCX5YKAJRE6E5ZfcdNJoS2n9FYxqFhoSdD7Na1JA2zqnZ6hZa12R6VtH3PDzemPHtPCt"
+        }
+      },
+      "call": {
+        "action": "crm_lookup",
+        "target": "acme-dev",
+        "resource": "job:UhKB2P64ne7n9NTLwCnodp/sha256:c71c89258f8738fa891fe013869eef09fc7486f575f1a6ddca3390068f14dfea",
+        "arguments": {
+          "customer_id": "C1"
+        }
+      },
+      "storeId": "st_SYjgm9eTNd96B9jJnGdzTJ",
+      "check": {
+        "kind": "limited",
+        "cardDigest": "uEiBwf1XX2TuLEZoO62I7d5eKAnMI7SSqsc-IsiCGUWoqIg",
+        "cardId": "UhKB2P64ne7n9NTLwCnodp",
+        "cardIssuer": "did:key:z6MkfHt1VAvpdXRTU6r5gRj7sMfDEAJP3FRLRPyVdWESqAba",
+        "cardStore": "st_SYjgm9eTNd96B9jJnGdzTJ",
+        "callDigest": "9b47e1356383cde11767d2041818084ff452cf4c75ca3e8585dd5275f770004b",
+        "requestKey": "fc5e49774a1c0ee7891a5614a6745d83862e6976847a6aff7d13ad00e6868581",
+        "credentialKey": "a15b93b9b5fe697a89f90101845f1ec6eb91096671f50a7fc0f69850df50cd38",
+        "caller": "did:key:z6Mkswb1BtEMiQQigVBi3npzWnoVqKF4Q7t48JDrF16SoMeo",
+        "family": [
+          {
+            "did": "did:key:z6Mkswb1BtEMiQQigVBi3npzWnoVqKF4Q7t48JDrF16SoMeo",
+            "parent": "did:key:z6MkfHt1VAvpdXRTU6r5gRj7sMfDEAJP3FRLRPyVdWESqAba"
+          }
+        ],
+        "action": "crm_lookup",
+        "target": "acme-dev",
+        "title": "Fix the login bug and email Asha when done",
+        "takes": [
+          {
+            "key": "job:uEiBwf1XX2TuLEZoO62I7d5eKAnMI7SSqsc-IsiCGUWoqIg:l1",
+            "keyHex": "686a6fc3fd0d0becb50b97a0ae67e49f2c0889f0ddb09e6b0a3e6cbb2f6c7e4b",
+            "kind": "different",
+            "lineId": "l1",
+            "noun": "customers",
+            "limit": 20,
+            "valueDigest": "b7b9f1b72c09eb1413a5b6f7f557cb7ff70059434aa1347a0704d578ed2074fb"
+          }
+        ]
+      }
+    },
+    {
+      "credential": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "id": "urn:uuid:9eae53e6-e58f-41a9-888d-5adb42227ff3",
+        "type": [
+          "VerifiableCredential",
+          "VouchCredential"
+        ],
+        "issuer": "did:key:z6MkpKCN2QkUSzs2JhXsZGPx7AfZ5Kfx73EKJ9wukqH5oFzM",
+        "validFrom": "2026-12-28T18:48:52Z",
+        "validUntil": "2026-12-28T18:53:51Z",
+        "credentialSubject": {
+          "id": "did:key:z6MkpKCN2QkUSzs2JhXsZGPx7AfZ5Kfx73EKJ9wukqH5oFzM",
+          "vouchVersion": "1.0",
+          "intent": {
+            "action": "crm_lookup",
+            "target": "acme-dev",
+            "resource": "job:UhKB2P64ne7n9NTLwCnodp/sha256:8f197e5d0fb57d028c8982fba8343346eb16aa4aeaaf89c2e58ab1be903e7b0d"
+          },
+          "delegationChain": [
+            {
+              "issuer": "did:key:z6MkfHt1VAvpdXRTU6r5gRj7sMfDEAJP3FRLRPyVdWESqAba",
+              "subject": "did:key:z6Mkswb1BtEMiQQigVBi3npzWnoVqKF4Q7t48JDrF16SoMeo",
+              "intent": {
+                "action": [
+                  "crm_lookup"
+                ],
+                "target": "acme-dev",
+                "resource": "job:UhKB2P64ne7n9NTLwCnodp",
+                "delegatee": "did:key:z6MkpKCN2QkUSzs2JhXsZGPx7AfZ5Kfx73EKJ9wukqH5oFzM"
+              },
+              "validFrom": "2026-12-28T18:48:52Z",
+              "validUntil": "2026-12-28T19:48:52Z",
+              "parentProofValue": "z277Msq1nZNoqCGTz2veD2g3EhkyC8BD5qwzNpEZM6mWqev9ufSoxtsPgZBZBmzn",
+              "parentCredential": {
+                "@context": [
+                  "https://www.w3.org/ns/credentials/v2",
+                  "https://vouch-protocol.com/contexts/v1"
+                ],
+                "id": "urn:uuid:4838de6d-90fe-47c0-ac48-caf5ca8e5ad1",
+                "type": [
+                  "VerifiableCredential",
+                  "VouchCredential"
+                ],
+                "issuer": "did:key:z6MkfHt1VAvpdXRTU6r5gRj7sMfDEAJP3FRLRPyVdWESqAba",
+                "validFrom": "2026-12-28T18:48:52Z",
+                "validUntil": "2026-12-28T19:48:52Z",
+                "credentialSubject": {
+                  "id": "did:key:z6MkfHt1VAvpdXRTU6r5gRj7sMfDEAJP3FRLRPyVdWESqAba",
+                  "vouchVersion": "1.0",
+                  "intent": {
+                    "action": [
+                      "crm_lookup",
+                      "deploy",
+                      "read_file",
+                      "send_email"
+                    ],
+                    "target": "acme-dev",
+                    "resource": "job:UhKB2P64ne7n9NTLwCnodp",
+                    "delegatee": "did:key:z6Mkswb1BtEMiQQigVBi3npzWnoVqKF4Q7t48JDrF16SoMeo",
+                    "policy": {
+                      "job": {
+                        "format": 1,
+                        "title": "Fix the login bug and email Asha when done",
+                        "lines": [
+                          {
+                            "id": "f1",
+                            "action": "read_file",
+                            "where": {
+                              "path": {
+                                "within": "acme-app/"
+                              }
+                            }
+                          },
+                          {
+                            "id": "l1",
+                            "action": "crm_lookup",
+                            "different": "customer_id",
+                            "max": 20
+                          },
+                          {
+                            "id": "l2",
+                            "action": "send_email",
+                            "where": {
+                              "to": {
+                                "value": "asha@acme.com"
+                              }
+                            },
+                            "max": 1
+                          },
+                          {
+                            "id": "a1",
+                            "action": "deploy",
+                            "ask": true
+                          }
+                        ],
+                        "countedAt": {
+                          "store": "st_SYjgm9eTNd96B9jJnGdzTJ"
+                        }
+                      }
+                    }
+                  }
+                },
+                "proof": {
+                  "@context": [
+                    "https://www.w3.org/ns/credentials/v2",
+                    "https://vouch-protocol.com/contexts/v1"
+                  ],
+                  "type": "DataIntegrityProof",
+                  "cryptosuite": "eddsa-jcs-2022",
+                  "created": "2026-12-28T18:48:52Z",
+                  "verificationMethod": "did:key:z6MkfHt1VAvpdXRTU6r5gRj7sMfDEAJP3FRLRPyVdWESqAba#z6MkfHt1VAvpdXRTU6r5gRj7sMfDEAJP3FRLRPyVdWESqAba",
+                  "proofPurpose": "assertionMethod",
+                  "proofValue": "z277Msq1nZNoqCGTz2veD2g3EhkyC8BD5qwzNpEZM6mWqev9ufSoxtsPgZBZBmznupDSos4Zi79ezN845BXY2N1yg"
+                }
+              }
+            },
+            {
+              "issuer": "did:key:z6Mkswb1BtEMiQQigVBi3npzWnoVqKF4Q7t48JDrF16SoMeo",
+              "subject": "did:key:z6MkpKCN2QkUSzs2JhXsZGPx7AfZ5Kfx73EKJ9wukqH5oFzM",
+              "intent": {
+                "action": "crm_lookup",
+                "target": "acme-dev",
+                "resource": "job:UhKB2P64ne7n9NTLwCnodp/sha256:8f197e5d0fb57d028c8982fba8343346eb16aa4aeaaf89c2e58ab1be903e7b0d"
+              },
+              "validFrom": "2026-12-28T18:48:52Z",
+              "validUntil": "2026-12-28T18:53:52Z",
+              "parentProofValue": "z667PisusHGZBaoeLvpCZyqBzUeUqT9ZchWvEngb6uzssQJZwkdoEB8wfXdfk2zZ",
+              "parentCredential": {
+                "@context": [
+                  "https://www.w3.org/ns/credentials/v2",
+                  "https://vouch-protocol.com/contexts/v1"
+                ],
+                "id": "urn:uuid:19cdbe40-140e-4212-a729-26e800510f30",
+                "type": [
+                  "VerifiableCredential",
+                  "VouchCredential"
+                ],
+                "issuer": "did:key:z6Mkswb1BtEMiQQigVBi3npzWnoVqKF4Q7t48JDrF16SoMeo",
+                "validFrom": "2026-12-28T18:48:52Z",
+                "validUntil": "2026-12-28T18:53:52Z",
+                "credentialSubject": {
+                  "id": "did:key:z6Mkswb1BtEMiQQigVBi3npzWnoVqKF4Q7t48JDrF16SoMeo",
+                  "vouchVersion": "1.0",
+                  "intent": {
+                    "action": [
+                      "crm_lookup"
+                    ],
+                    "target": "acme-dev",
+                    "resource": "job:UhKB2P64ne7n9NTLwCnodp",
+                    "delegatee": "did:key:z6MkpKCN2QkUSzs2JhXsZGPx7AfZ5Kfx73EKJ9wukqH5oFzM"
+                  },
+                  "parentGrantDigest": "uEiBwf1XX2TuLEZoO62I7d5eKAnMI7SSqsc-IsiCGUWoqIg"
+                },
+                "proof": {
+                  "@context": [
+                    "https://www.w3.org/ns/credentials/v2",
+                    "https://vouch-protocol.com/contexts/v1"
+                  ],
+                  "type": "DataIntegrityProof",
+                  "cryptosuite": "eddsa-jcs-2022",
+                  "created": "2026-12-28T18:48:52Z",
+                  "verificationMethod": "did:key:z6Mkswb1BtEMiQQigVBi3npzWnoVqKF4Q7t48JDrF16SoMeo#z6Mkswb1BtEMiQQigVBi3npzWnoVqKF4Q7t48JDrF16SoMeo",
+                  "proofPurpose": "assertionMethod",
+                  "proofValue": "z667PisusHGZBaoeLvpCZyqBzUeUqT9ZchWvEngb6uzssQJZwkdoEB8wfXdfk2zZQ8NExoaBLQWYXsDJXPoruHWqu"
+                }
+              }
+            }
+          ]
+        },
+        "proof": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-28T18:48:52Z",
+          "verificationMethod": "did:key:z6MkpKCN2QkUSzs2JhXsZGPx7AfZ5Kfx73EKJ9wukqH5oFzM#z6MkpKCN2QkUSzs2JhXsZGPx7AfZ5Kfx73EKJ9wukqH5oFzM",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z2BZqnwVnX3ujaReMeY4bR9ELHdtpR2pCXoLxPRqTqJZpmRVboeuMnmoKh8fBzWRYiguKMHs1sDP1Mih8ykNQhiCz"
+        }
+      },
+      "call": {
+        "action": "crm_lookup",
+        "target": "acme-dev",
+        "resource": "job:UhKB2P64ne7n9NTLwCnodp/sha256:8f197e5d0fb57d028c8982fba8343346eb16aa4aeaaf89c2e58ab1be903e7b0d",
+        "arguments": {
+          "customer_id": "C2"
+        }
+      },
+      "storeId": "st_SYjgm9eTNd96B9jJnGdzTJ",
+      "check": {
+        "kind": "limited",
+        "cardDigest": "uEiBwf1XX2TuLEZoO62I7d5eKAnMI7SSqsc-IsiCGUWoqIg",
+        "cardId": "UhKB2P64ne7n9NTLwCnodp",
+        "cardIssuer": "did:key:z6MkfHt1VAvpdXRTU6r5gRj7sMfDEAJP3FRLRPyVdWESqAba",
+        "cardStore": "st_SYjgm9eTNd96B9jJnGdzTJ",
+        "callDigest": "58343672d1be51f94224ed062697b2112f573769704ade2e3ab7f85fff19685f",
+        "requestKey": "eeb849c42f4a901924bfac53488e2461d7758d74b5051f7af7f69710f77dcdbd",
+        "credentialKey": "af71a438de246f2ae4cbcc8a0361dbc83566dc04996fe4dadefe9adb27408f24",
+        "caller": "did:key:z6MkpKCN2QkUSzs2JhXsZGPx7AfZ5Kfx73EKJ9wukqH5oFzM",
+        "family": [
+          {
+            "did": "did:key:z6Mkswb1BtEMiQQigVBi3npzWnoVqKF4Q7t48JDrF16SoMeo",
+            "parent": "did:key:z6MkfHt1VAvpdXRTU6r5gRj7sMfDEAJP3FRLRPyVdWESqAba"
+          },
+          {
+            "did": "did:key:z6MkpKCN2QkUSzs2JhXsZGPx7AfZ5Kfx73EKJ9wukqH5oFzM",
+            "parent": "did:key:z6Mkswb1BtEMiQQigVBi3npzWnoVqKF4Q7t48JDrF16SoMeo"
+          }
+        ],
+        "action": "crm_lookup",
+        "target": "acme-dev",
+        "title": "Fix the login bug and email Asha when done",
+        "takes": [
+          {
+            "key": "job:uEiBwf1XX2TuLEZoO62I7d5eKAnMI7SSqsc-IsiCGUWoqIg:l1",
+            "keyHex": "686a6fc3fd0d0becb50b97a0ae67e49f2c0889f0ddb09e6b0a3e6cbb2f6c7e4b",
+            "kind": "different",
+            "lineId": "l1",
+            "noun": "customers",
+            "limit": 20,
+            "valueDigest": "f6b9c57d15e3ef53b2d6c5610b593e360887b8cd528f9660d610e7a1c88f360b"
+          }
+        ]
+      }
+    },
+    {
+      "credential": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "id": "urn:uuid:419ea5d4-fc4f-4a1d-90e5-1d85d9e6ef30",
+        "type": [
+          "VerifiableCredential",
+          "VouchCredential"
+        ],
+        "issuer": "did:key:z6Mkswb1BtEMiQQigVBi3npzWnoVqKF4Q7t48JDrF16SoMeo",
+        "validFrom": "2026-12-28T18:48:52Z",
+        "validUntil": "2026-12-28T18:53:52Z",
+        "credentialSubject": {
+          "id": "did:key:z6Mkswb1BtEMiQQigVBi3npzWnoVqKF4Q7t48JDrF16SoMeo",
+          "vouchVersion": "1.0",
+          "intent": {
+            "action": "send_email",
+            "target": "acme-dev",
+            "resource": "job:UhKB2P64ne7n9NTLwCnodp/sha256:ff7ecd000482526ae65a4b9e2753f0d58a4727a5faedf1d72907e535da981fe5"
+          },
+          "delegationChain": [
+            {
+              "issuer": "did:key:z6MkfHt1VAvpdXRTU6r5gRj7sMfDEAJP3FRLRPyVdWESqAba",
+              "subject": "did:key:z6Mkswb1BtEMiQQigVBi3npzWnoVqKF4Q7t48JDrF16SoMeo",
+              "intent": {
+                "action": "send_email",
+                "target": "acme-dev",
+                "resource": "job:UhKB2P64ne7n9NTLwCnodp/sha256:ff7ecd000482526ae65a4b9e2753f0d58a4727a5faedf1d72907e535da981fe5"
+              },
+              "validFrom": "2026-12-28T18:48:52Z",
+              "validUntil": "2026-12-28T19:48:52Z",
+              "parentProofValue": "z277Msq1nZNoqCGTz2veD2g3EhkyC8BD5qwzNpEZM6mWqev9ufSoxtsPgZBZBmzn",
+              "parentCredential": {
+                "@context": [
+                  "https://www.w3.org/ns/credentials/v2",
+                  "https://vouch-protocol.com/contexts/v1"
+                ],
+                "id": "urn:uuid:4838de6d-90fe-47c0-ac48-caf5ca8e5ad1",
+                "type": [
+                  "VerifiableCredential",
+                  "VouchCredential"
+                ],
+                "issuer": "did:key:z6MkfHt1VAvpdXRTU6r5gRj7sMfDEAJP3FRLRPyVdWESqAba",
+                "validFrom": "2026-12-28T18:48:52Z",
+                "validUntil": "2026-12-28T19:48:52Z",
+                "credentialSubject": {
+                  "id": "did:key:z6MkfHt1VAvpdXRTU6r5gRj7sMfDEAJP3FRLRPyVdWESqAba",
+                  "vouchVersion": "1.0",
+                  "intent": {
+                    "action": [
+                      "crm_lookup",
+                      "deploy",
+                      "read_file",
+                      "send_email"
+                    ],
+                    "target": "acme-dev",
+                    "resource": "job:UhKB2P64ne7n9NTLwCnodp",
+                    "delegatee": "did:key:z6Mkswb1BtEMiQQigVBi3npzWnoVqKF4Q7t48JDrF16SoMeo",
+                    "policy": {
+                      "job": {
+                        "format": 1,
+                        "title": "Fix the login bug and email Asha when done",
+                        "lines": [
+                          {
+                            "id": "f1",
+                            "action": "read_file",
+                            "where": {
+                              "path": {
+                                "within": "acme-app/"
+                              }
+                            }
+                          },
+                          {
+                            "id": "l1",
+                            "action": "crm_lookup",
+                            "different": "customer_id",
+                            "max": 20
+                          },
+                          {
+                            "id": "l2",
+                            "action": "send_email",
+                            "where": {
+                              "to": {
+                                "value": "asha@acme.com"
+                              }
+                            },
+                            "max": 1
+                          },
+                          {
+                            "id": "a1",
+                            "action": "deploy",
+                            "ask": true
+                          }
+                        ],
+                        "countedAt": {
+                          "store": "st_SYjgm9eTNd96B9jJnGdzTJ"
+                        }
+                      }
+                    }
+                  }
+                },
+                "proof": {
+                  "@context": [
+                    "https://www.w3.org/ns/credentials/v2",
+                    "https://vouch-protocol.com/contexts/v1"
+                  ],
+                  "type": "DataIntegrityProof",
+                  "cryptosuite": "eddsa-jcs-2022",
+                  "created": "2026-12-28T18:48:52Z",
+                  "verificationMethod": "did:key:z6MkfHt1VAvpdXRTU6r5gRj7sMfDEAJP3FRLRPyVdWESqAba#z6MkfHt1VAvpdXRTU6r5gRj7sMfDEAJP3FRLRPyVdWESqAba",
+                  "proofPurpose": "assertionMethod",
+                  "proofValue": "z277Msq1nZNoqCGTz2veD2g3EhkyC8BD5qwzNpEZM6mWqev9ufSoxtsPgZBZBmznupDSos4Zi79ezN845BXY2N1yg"
+                }
+              }
+            }
+          ]
+        },
+        "proof": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-28T18:48:52Z",
+          "verificationMethod": "did:key:z6Mkswb1BtEMiQQigVBi3npzWnoVqKF4Q7t48JDrF16SoMeo#z6Mkswb1BtEMiQQigVBi3npzWnoVqKF4Q7t48JDrF16SoMeo",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z2wQq4CeqRYx7h4vajg6Y1CVQDJAKFD6j77vLPj3pptfxEddjTH9WDZpNWi3nv83KbjjsnQMnRvzGHapxjsVQVYfy"
+        }
+      },
+      "call": {
+        "action": "send_email",
+        "target": "acme-dev",
+        "resource": "job:UhKB2P64ne7n9NTLwCnodp/sha256:ff7ecd000482526ae65a4b9e2753f0d58a4727a5faedf1d72907e535da981fe5",
+        "arguments": {
+          "to": "asha@acme.com"
+        }
+      },
+      "storeId": "st_SYjgm9eTNd96B9jJnGdzTJ",
+      "check": {
+        "kind": "limited",
+        "cardDigest": "uEiBwf1XX2TuLEZoO62I7d5eKAnMI7SSqsc-IsiCGUWoqIg",
+        "cardId": "UhKB2P64ne7n9NTLwCnodp",
+        "cardIssuer": "did:key:z6MkfHt1VAvpdXRTU6r5gRj7sMfDEAJP3FRLRPyVdWESqAba",
+        "cardStore": "st_SYjgm9eTNd96B9jJnGdzTJ",
+        "callDigest": "c4d4cf3f5d544842dd87fd983cdc053ca22d810d72e5d1d768a848d201569a5d",
+        "requestKey": "f14ef8a673154026550ba9f9645e9910750feca83367969ca8cabc14d7fdb687",
+        "credentialKey": "bffb563e125af6637a1983a4e8ebed716354e38b1d52ba63928eb47f0c34c7c3",
+        "caller": "did:key:z6Mkswb1BtEMiQQigVBi3npzWnoVqKF4Q7t48JDrF16SoMeo",
+        "family": [
+          {
+            "did": "did:key:z6Mkswb1BtEMiQQigVBi3npzWnoVqKF4Q7t48JDrF16SoMeo",
+            "parent": "did:key:z6MkfHt1VAvpdXRTU6r5gRj7sMfDEAJP3FRLRPyVdWESqAba"
+          }
+        ],
+        "action": "send_email",
+        "target": "acme-dev",
+        "title": "Fix the login bug and email Asha when done",
+        "takes": [
+          {
+            "key": "job:uEiBwf1XX2TuLEZoO62I7d5eKAnMI7SSqsc-IsiCGUWoqIg:l2",
+            "keyHex": "2253d86a212ae2f580ab05328186ac3af095aadc5c900e1d663caafc57ea84f7",
+            "kind": "calls",
+            "lineId": "l2",
+            "noun": "calls to send_email",
+            "limit": 1
+          }
+        ]
+      }
+    },
+    {
+      "credential": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "id": "urn:uuid:3045b66b-8cac-4b0d-9b2c-f21a5daee4e8",
+        "type": [
+          "VerifiableCredential",
+          "VouchCredential"
+        ],
+        "issuer": "did:key:z6Mkswb1BtEMiQQigVBi3npzWnoVqKF4Q7t48JDrF16SoMeo",
+        "validFrom": "2026-12-28T18:48:52Z",
+        "validUntil": "2026-12-28T18:53:52Z",
+        "credentialSubject": {
+          "id": "did:key:z6Mkswb1BtEMiQQigVBi3npzWnoVqKF4Q7t48JDrF16SoMeo",
+          "vouchVersion": "1.0",
+          "intent": {
+            "action": "read_file",
+            "target": "acme-dev",
+            "resource": "job:UhKB2P64ne7n9NTLwCnodp/sha256:b9a2be41db311451f486c39e8cc9be031bc54de0906698cbb8d0c851f307e84a"
+          },
+          "delegationChain": [
+            {
+              "issuer": "did:key:z6MkfHt1VAvpdXRTU6r5gRj7sMfDEAJP3FRLRPyVdWESqAba",
+              "subject": "did:key:z6Mkswb1BtEMiQQigVBi3npzWnoVqKF4Q7t48JDrF16SoMeo",
+              "intent": {
+                "action": "read_file",
+                "target": "acme-dev",
+                "resource": "job:UhKB2P64ne7n9NTLwCnodp/sha256:b9a2be41db311451f486c39e8cc9be031bc54de0906698cbb8d0c851f307e84a"
+              },
+              "validFrom": "2026-12-28T18:48:52Z",
+              "validUntil": "2026-12-28T19:48:52Z",
+              "parentProofValue": "z277Msq1nZNoqCGTz2veD2g3EhkyC8BD5qwzNpEZM6mWqev9ufSoxtsPgZBZBmzn",
+              "parentCredential": {
+                "@context": [
+                  "https://www.w3.org/ns/credentials/v2",
+                  "https://vouch-protocol.com/contexts/v1"
+                ],
+                "id": "urn:uuid:4838de6d-90fe-47c0-ac48-caf5ca8e5ad1",
+                "type": [
+                  "VerifiableCredential",
+                  "VouchCredential"
+                ],
+                "issuer": "did:key:z6MkfHt1VAvpdXRTU6r5gRj7sMfDEAJP3FRLRPyVdWESqAba",
+                "validFrom": "2026-12-28T18:48:52Z",
+                "validUntil": "2026-12-28T19:48:52Z",
+                "credentialSubject": {
+                  "id": "did:key:z6MkfHt1VAvpdXRTU6r5gRj7sMfDEAJP3FRLRPyVdWESqAba",
+                  "vouchVersion": "1.0",
+                  "intent": {
+                    "action": [
+                      "crm_lookup",
+                      "deploy",
+                      "read_file",
+                      "send_email"
+                    ],
+                    "target": "acme-dev",
+                    "resource": "job:UhKB2P64ne7n9NTLwCnodp",
+                    "delegatee": "did:key:z6Mkswb1BtEMiQQigVBi3npzWnoVqKF4Q7t48JDrF16SoMeo",
+                    "policy": {
+                      "job": {
+                        "format": 1,
+                        "title": "Fix the login bug and email Asha when done",
+                        "lines": [
+                          {
+                            "id": "f1",
+                            "action": "read_file",
+                            "where": {
+                              "path": {
+                                "within": "acme-app/"
+                              }
+                            }
+                          },
+                          {
+                            "id": "l1",
+                            "action": "crm_lookup",
+                            "different": "customer_id",
+                            "max": 20
+                          },
+                          {
+                            "id": "l2",
+                            "action": "send_email",
+                            "where": {
+                              "to": {
+                                "value": "asha@acme.com"
+                              }
+                            },
+                            "max": 1
+                          },
+                          {
+                            "id": "a1",
+                            "action": "deploy",
+                            "ask": true
+                          }
+                        ],
+                        "countedAt": {
+                          "store": "st_SYjgm9eTNd96B9jJnGdzTJ"
+                        }
+                      }
+                    }
+                  }
+                },
+                "proof": {
+                  "@context": [
+                    "https://www.w3.org/ns/credentials/v2",
+                    "https://vouch-protocol.com/contexts/v1"
+                  ],
+                  "type": "DataIntegrityProof",
+                  "cryptosuite": "eddsa-jcs-2022",
+                  "created": "2026-12-28T18:48:52Z",
+                  "verificationMethod": "did:key:z6MkfHt1VAvpdXRTU6r5gRj7sMfDEAJP3FRLRPyVdWESqAba#z6MkfHt1VAvpdXRTU6r5gRj7sMfDEAJP3FRLRPyVdWESqAba",
+                  "proofPurpose": "assertionMethod",
+                  "proofValue": "z277Msq1nZNoqCGTz2veD2g3EhkyC8BD5qwzNpEZM6mWqev9ufSoxtsPgZBZBmznupDSos4Zi79ezN845BXY2N1yg"
+                }
+              }
+            }
+          ]
+        },
+        "proof": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-28T18:48:52Z",
+          "verificationMethod": "did:key:z6Mkswb1BtEMiQQigVBi3npzWnoVqKF4Q7t48JDrF16SoMeo#z6Mkswb1BtEMiQQigVBi3npzWnoVqKF4Q7t48JDrF16SoMeo",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z5jBDTobsGZ6aVhrg85YxjZZfJ9cmYegNkrVr1BaYRb6s9xF1fjYkmFtdZnUwj5fV78UMrJWCh9S26V9jea3Kv74R"
+        }
+      },
+      "call": {
+        "action": "read_file",
+        "target": "acme-dev",
+        "resource": "job:UhKB2P64ne7n9NTLwCnodp/sha256:b9a2be41db311451f486c39e8cc9be031bc54de0906698cbb8d0c851f307e84a",
+        "arguments": {
+          "path": "acme-app/x.py"
+        }
+      },
+      "storeId": "st_SYjgm9eTNd96B9jJnGdzTJ",
+      "check": {
+        "kind": "free",
+        "cardDigest": "uEiBwf1XX2TuLEZoO62I7d5eKAnMI7SSqsc-IsiCGUWoqIg",
+        "cardId": "UhKB2P64ne7n9NTLwCnodp",
+        "cardIssuer": "did:key:z6MkfHt1VAvpdXRTU6r5gRj7sMfDEAJP3FRLRPyVdWESqAba",
+        "cardStore": "st_SYjgm9eTNd96B9jJnGdzTJ",
+        "callDigest": "80af74246cd0954a441db6cf03b5417f6d2e245f76694018861da4a3d7edf94e",
+        "requestKey": "37520c78637af2642ea72321b8f99b4cc8e7b4260c858353bcdfe5da97e542a0",
+        "credentialKey": "1fe892ae02d3adf584f7c534651797a820a1ac035be50f6f0d8721e705f70f20",
+        "caller": "did:key:z6Mkswb1BtEMiQQigVBi3npzWnoVqKF4Q7t48JDrF16SoMeo",
+        "family": [
+          {
+            "did": "did:key:z6Mkswb1BtEMiQQigVBi3npzWnoVqKF4Q7t48JDrF16SoMeo",
+            "parent": "did:key:z6MkfHt1VAvpdXRTU6r5gRj7sMfDEAJP3FRLRPyVdWESqAba"
+          }
+        ],
+        "action": "read_file",
+        "target": "acme-dev",
+        "title": "Fix the login bug and email Asha when done"
+      }
+    },
+    {
+      "credential": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "id": "urn:uuid:654c65f5-bac5-4891-a0db-4efb505f277a",
+        "type": [
+          "VerifiableCredential",
+          "VouchCredential"
+        ],
+        "issuer": "did:key:z6Mkswb1BtEMiQQigVBi3npzWnoVqKF4Q7t48JDrF16SoMeo",
+        "validFrom": "2026-12-28T18:48:52Z",
+        "validUntil": "2026-12-28T18:53:52Z",
+        "credentialSubject": {
+          "id": "did:key:z6Mkswb1BtEMiQQigVBi3npzWnoVqKF4Q7t48JDrF16SoMeo",
+          "vouchVersion": "1.0",
+          "intent": {
+            "action": "read_file",
+            "target": "acme-dev",
+            "resource": "job:UhKB2P64ne7n9NTLwCnodp/sha256:181d962d5db3c0f521c7255c1230799fb849fc14f9882c17a11738d815db1733"
+          },
+          "delegationChain": [
+            {
+              "issuer": "did:key:z6MkfHt1VAvpdXRTU6r5gRj7sMfDEAJP3FRLRPyVdWESqAba",
+              "subject": "did:key:z6Mkswb1BtEMiQQigVBi3npzWnoVqKF4Q7t48JDrF16SoMeo",
+              "intent": {
+                "action": "read_file",
+                "target": "acme-dev",
+                "resource": "job:UhKB2P64ne7n9NTLwCnodp/sha256:181d962d5db3c0f521c7255c1230799fb849fc14f9882c17a11738d815db1733"
+              },
+              "validFrom": "2026-12-28T18:48:52Z",
+              "validUntil": "2026-12-28T19:48:52Z",
+              "parentProofValue": "z277Msq1nZNoqCGTz2veD2g3EhkyC8BD5qwzNpEZM6mWqev9ufSoxtsPgZBZBmzn",
+              "parentCredential": {
+                "@context": [
+                  "https://www.w3.org/ns/credentials/v2",
+                  "https://vouch-protocol.com/contexts/v1"
+                ],
+                "id": "urn:uuid:4838de6d-90fe-47c0-ac48-caf5ca8e5ad1",
+                "type": [
+                  "VerifiableCredential",
+                  "VouchCredential"
+                ],
+                "issuer": "did:key:z6MkfHt1VAvpdXRTU6r5gRj7sMfDEAJP3FRLRPyVdWESqAba",
+                "validFrom": "2026-12-28T18:48:52Z",
+                "validUntil": "2026-12-28T19:48:52Z",
+                "credentialSubject": {
+                  "id": "did:key:z6MkfHt1VAvpdXRTU6r5gRj7sMfDEAJP3FRLRPyVdWESqAba",
+                  "vouchVersion": "1.0",
+                  "intent": {
+                    "action": [
+                      "crm_lookup",
+                      "deploy",
+                      "read_file",
+                      "send_email"
+                    ],
+                    "target": "acme-dev",
+                    "resource": "job:UhKB2P64ne7n9NTLwCnodp",
+                    "delegatee": "did:key:z6Mkswb1BtEMiQQigVBi3npzWnoVqKF4Q7t48JDrF16SoMeo",
+                    "policy": {
+                      "job": {
+                        "format": 1,
+                        "title": "Fix the login bug and email Asha when done",
+                        "lines": [
+                          {
+                            "id": "f1",
+                            "action": "read_file",
+                            "where": {
+                              "path": {
+                                "within": "acme-app/"
+                              }
+                            }
+                          },
+                          {
+                            "id": "l1",
+                            "action": "crm_lookup",
+                            "different": "customer_id",
+                            "max": 20
+                          },
+                          {
+                            "id": "l2",
+                            "action": "send_email",
+                            "where": {
+                              "to": {
+                                "value": "asha@acme.com"
+                              }
+                            },
+                            "max": 1
+                          },
+                          {
+                            "id": "a1",
+                            "action": "deploy",
+                            "ask": true
+                          }
+                        ],
+                        "countedAt": {
+                          "store": "st_SYjgm9eTNd96B9jJnGdzTJ"
+                        }
+                      }
+                    }
+                  }
+                },
+                "proof": {
+                  "@context": [
+                    "https://www.w3.org/ns/credentials/v2",
+                    "https://vouch-protocol.com/contexts/v1"
+                  ],
+                  "type": "DataIntegrityProof",
+                  "cryptosuite": "eddsa-jcs-2022",
+                  "created": "2026-12-28T18:48:52Z",
+                  "verificationMethod": "did:key:z6MkfHt1VAvpdXRTU6r5gRj7sMfDEAJP3FRLRPyVdWESqAba#z6MkfHt1VAvpdXRTU6r5gRj7sMfDEAJP3FRLRPyVdWESqAba",
+                  "proofPurpose": "assertionMethod",
+                  "proofValue": "z277Msq1nZNoqCGTz2veD2g3EhkyC8BD5qwzNpEZM6mWqev9ufSoxtsPgZBZBmznupDSos4Zi79ezN845BXY2N1yg"
+                }
+              }
+            }
+          ]
+        },
+        "proof": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-28T18:48:52Z",
+          "verificationMethod": "did:key:z6Mkswb1BtEMiQQigVBi3npzWnoVqKF4Q7t48JDrF16SoMeo#z6Mkswb1BtEMiQQigVBi3npzWnoVqKF4Q7t48JDrF16SoMeo",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z3NtpVRJFnhhSWer9M2m9THsYiyn6Ba9snNLk36j9AbDqtr6VhAHAQiHsbGLP3bHsrUgCsWWvz2w6Y98YpEiEiy3X"
+        }
+      },
+      "call": {
+        "action": "read_file",
+        "target": "acme-dev",
+        "resource": "job:UhKB2P64ne7n9NTLwCnodp/sha256:181d962d5db3c0f521c7255c1230799fb849fc14f9882c17a11738d815db1733",
+        "arguments": {
+          "path": "etc/passwd"
+        }
+      },
+      "storeId": "st_SYjgm9eTNd96B9jJnGdzTJ",
+      "check": {
+        "kind": "refused",
+        "refusal": {
+          "code": "job_outside",
+          "reason": "outside the job card",
+          "detail": "'path' is outside 'acme-app/' on the job card"
+        }
+      }
+    },
+    {
+      "credential": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "id": "urn:uuid:ccabb765-39cc-4d2c-b052-680f36161ba1",
+        "type": [
+          "VerifiableCredential",
+          "VouchCredential"
+        ],
+        "issuer": "did:key:z6Mkswb1BtEMiQQigVBi3npzWnoVqKF4Q7t48JDrF16SoMeo",
+        "validFrom": "2026-12-28T18:48:52Z",
+        "validUntil": "2026-12-28T18:53:52Z",
+        "credentialSubject": {
+          "id": "did:key:z6Mkswb1BtEMiQQigVBi3npzWnoVqKF4Q7t48JDrF16SoMeo",
+          "vouchVersion": "1.0",
+          "intent": {
+            "action": "deploy",
+            "target": "acme-dev",
+            "resource": "job:UhKB2P64ne7n9NTLwCnodp/sha256:fdf65bc0fcace2d9faa201074629f8b59f8fed36951697309a4df91be5b0261b"
+          },
+          "delegationChain": [
+            {
+              "issuer": "did:key:z6MkfHt1VAvpdXRTU6r5gRj7sMfDEAJP3FRLRPyVdWESqAba",
+              "subject": "did:key:z6Mkswb1BtEMiQQigVBi3npzWnoVqKF4Q7t48JDrF16SoMeo",
+              "intent": {
+                "action": "deploy",
+                "target": "acme-dev",
+                "resource": "job:UhKB2P64ne7n9NTLwCnodp/sha256:fdf65bc0fcace2d9faa201074629f8b59f8fed36951697309a4df91be5b0261b"
+              },
+              "validFrom": "2026-12-28T18:48:52Z",
+              "validUntil": "2026-12-28T19:48:52Z",
+              "parentProofValue": "z277Msq1nZNoqCGTz2veD2g3EhkyC8BD5qwzNpEZM6mWqev9ufSoxtsPgZBZBmzn",
+              "parentCredential": {
+                "@context": [
+                  "https://www.w3.org/ns/credentials/v2",
+                  "https://vouch-protocol.com/contexts/v1"
+                ],
+                "id": "urn:uuid:4838de6d-90fe-47c0-ac48-caf5ca8e5ad1",
+                "type": [
+                  "VerifiableCredential",
+                  "VouchCredential"
+                ],
+                "issuer": "did:key:z6MkfHt1VAvpdXRTU6r5gRj7sMfDEAJP3FRLRPyVdWESqAba",
+                "validFrom": "2026-12-28T18:48:52Z",
+                "validUntil": "2026-12-28T19:48:52Z",
+                "credentialSubject": {
+                  "id": "did:key:z6MkfHt1VAvpdXRTU6r5gRj7sMfDEAJP3FRLRPyVdWESqAba",
+                  "vouchVersion": "1.0",
+                  "intent": {
+                    "action": [
+                      "crm_lookup",
+                      "deploy",
+                      "read_file",
+                      "send_email"
+                    ],
+                    "target": "acme-dev",
+                    "resource": "job:UhKB2P64ne7n9NTLwCnodp",
+                    "delegatee": "did:key:z6Mkswb1BtEMiQQigVBi3npzWnoVqKF4Q7t48JDrF16SoMeo",
+                    "policy": {
+                      "job": {
+                        "format": 1,
+                        "title": "Fix the login bug and email Asha when done",
+                        "lines": [
+                          {
+                            "id": "f1",
+                            "action": "read_file",
+                            "where": {
+                              "path": {
+                                "within": "acme-app/"
+                              }
+                            }
+                          },
+                          {
+                            "id": "l1",
+                            "action": "crm_lookup",
+                            "different": "customer_id",
+                            "max": 20
+                          },
+                          {
+                            "id": "l2",
+                            "action": "send_email",
+                            "where": {
+                              "to": {
+                                "value": "asha@acme.com"
+                              }
+                            },
+                            "max": 1
+                          },
+                          {
+                            "id": "a1",
+                            "action": "deploy",
+                            "ask": true
+                          }
+                        ],
+                        "countedAt": {
+                          "store": "st_SYjgm9eTNd96B9jJnGdzTJ"
+                        }
+                      }
+                    }
+                  }
+                },
+                "proof": {
+                  "@context": [
+                    "https://www.w3.org/ns/credentials/v2",
+                    "https://vouch-protocol.com/contexts/v1"
+                  ],
+                  "type": "DataIntegrityProof",
+                  "cryptosuite": "eddsa-jcs-2022",
+                  "created": "2026-12-28T18:48:52Z",
+                  "verificationMethod": "did:key:z6MkfHt1VAvpdXRTU6r5gRj7sMfDEAJP3FRLRPyVdWESqAba#z6MkfHt1VAvpdXRTU6r5gRj7sMfDEAJP3FRLRPyVdWESqAba",
+                  "proofPurpose": "assertionMethod",
+                  "proofValue": "z277Msq1nZNoqCGTz2veD2g3EhkyC8BD5qwzNpEZM6mWqev9ufSoxtsPgZBZBmznupDSos4Zi79ezN845BXY2N1yg"
+                }
+              }
+            }
+          ]
+        },
+        "proof": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-28T18:48:52Z",
+          "verificationMethod": "did:key:z6Mkswb1BtEMiQQigVBi3npzWnoVqKF4Q7t48JDrF16SoMeo#z6Mkswb1BtEMiQQigVBi3npzWnoVqKF4Q7t48JDrF16SoMeo",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z3qDozkvZjTHsMTtHnTbSuSLEyiHHygoAP4D8uv8mirnKrXSm9jJ8fiEQ92n4tnsshWCKGuKHAXoRmT1dhYvyXXWr"
+        }
+      },
+      "call": {
+        "action": "deploy",
+        "target": "acme-dev",
+        "resource": "job:UhKB2P64ne7n9NTLwCnodp/sha256:fdf65bc0fcace2d9faa201074629f8b59f8fed36951697309a4df91be5b0261b",
+        "arguments": {
+          "env": "prod"
+        }
+      },
+      "storeId": "st_SYjgm9eTNd96B9jJnGdzTJ",
+      "check": {
+        "kind": "ask",
+        "cardDigest": "uEiBwf1XX2TuLEZoO62I7d5eKAnMI7SSqsc-IsiCGUWoqIg",
+        "cardId": "UhKB2P64ne7n9NTLwCnodp",
+        "cardIssuer": "did:key:z6MkfHt1VAvpdXRTU6r5gRj7sMfDEAJP3FRLRPyVdWESqAba",
+        "cardStore": "st_SYjgm9eTNd96B9jJnGdzTJ",
+        "callDigest": "2d7345b9e58e7869a01935d33e263261d549921b75297224b0cebd0fbaad9090",
+        "requestKey": "453b320ec8f7574ab04687d3b1ec18b4f23cea886ad1b7f1ee0218a83d420b29",
+        "credentialKey": "f07fe17ea141f2716defa939cf319f11add42f1a2cb5a584a977285466ebac23",
+        "caller": "did:key:z6Mkswb1BtEMiQQigVBi3npzWnoVqKF4Q7t48JDrF16SoMeo",
+        "family": [
+          {
+            "did": "did:key:z6Mkswb1BtEMiQQigVBi3npzWnoVqKF4Q7t48JDrF16SoMeo",
+            "parent": "did:key:z6MkfHt1VAvpdXRTU6r5gRj7sMfDEAJP3FRLRPyVdWESqAba"
+          }
+        ],
+        "action": "deploy",
+        "target": "acme-dev",
+        "title": "Fix the login bug and email Asha when done",
+        "takes": [
+          {
+            "key": "job:uEiBwf1XX2TuLEZoO62I7d5eKAnMI7SSqsc-IsiCGUWoqIg:a1",
+            "keyHex": "073ca4527b5345f48cf3fc5f180428a7f1f91f28f89f50b025366f06fc74feae",
+            "kind": "ask",
+            "lineId": "a1",
+            "noun": "calls to deploy"
+          }
+        ]
+      }
+    },
+    {
+      "what": "a path that leaves its folder behind a ? is refused",
+      "credential": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "id": "urn:uuid:28dc09a5-9867-470a-a543-29514922bb62",
+        "type": [
+          "VerifiableCredential",
+          "VouchCredential"
+        ],
+        "issuer": "did:key:z6MkmpXQ7nk7YZ3jrXq8XankBCA4ZMLB4aQgioPFu99ZwGKJ",
+        "validFrom": "2026-12-28T21:40:26Z",
+        "validUntil": "2026-12-28T21:45:26Z",
+        "credentialSubject": {
+          "id": "did:key:z6MkmpXQ7nk7YZ3jrXq8XankBCA4ZMLB4aQgioPFu99ZwGKJ",
+          "vouchVersion": "1.0",
+          "intent": {
+            "action": "read_file",
+            "target": "acme-dev",
+            "resource": "job:JhjwqMuh9uorVQ2tnn1APX/sha256:7d452cf6da70e9029bc8ecf93dd1fb55b2719dacbfa31ff3212567caf6b5eeef"
+          },
+          "delegationChain": [
+            {
+              "issuer": "did:key:z6MknXmvbGB7DvXwahTsmwxyHRhqjtXDMswmk5s7MeVmcxx9",
+              "subject": "did:key:z6MkmpXQ7nk7YZ3jrXq8XankBCA4ZMLB4aQgioPFu99ZwGKJ",
+              "intent": {
+                "action": "read_file",
+                "target": "acme-dev",
+                "resource": "job:JhjwqMuh9uorVQ2tnn1APX/sha256:7d452cf6da70e9029bc8ecf93dd1fb55b2719dacbfa31ff3212567caf6b5eeef"
+              },
+              "validFrom": "2026-12-28T21:40:26Z",
+              "validUntil": "2026-12-28T22:40:26Z",
+              "parentProofValue": "z362FNdL94YSX796y6GKG8DUHPwykcsPPBQYj2jEn37ZjGui6gSMmMjRVwvyJWXK",
+              "parentCredential": {
+                "@context": [
+                  "https://www.w3.org/ns/credentials/v2",
+                  "https://vouch-protocol.com/contexts/v1"
+                ],
+                "id": "urn:uuid:75a6efe5-66d7-4b89-8b77-c507f073487d",
+                "type": [
+                  "VerifiableCredential",
+                  "VouchCredential"
+                ],
+                "issuer": "did:key:z6MknXmvbGB7DvXwahTsmwxyHRhqjtXDMswmk5s7MeVmcxx9",
+                "validFrom": "2026-12-28T21:40:26Z",
+                "validUntil": "2026-12-28T22:40:26Z",
+                "credentialSubject": {
+                  "id": "did:key:z6MknXmvbGB7DvXwahTsmwxyHRhqjtXDMswmk5s7MeVmcxx9",
+                  "vouchVersion": "1.0",
+                  "intent": {
+                    "action": [
+                      "crm_lookup",
+                      "deploy",
+                      "read_file",
+                      "send_email"
+                    ],
+                    "target": "acme-dev",
+                    "resource": "job:JhjwqMuh9uorVQ2tnn1APX",
+                    "delegatee": "did:key:z6MkmpXQ7nk7YZ3jrXq8XankBCA4ZMLB4aQgioPFu99ZwGKJ",
+                    "policy": {
+                      "job": {
+                        "format": 1,
+                        "title": "Fix the login bug and email Asha when done",
+                        "lines": [
+                          {
+                            "id": "f1",
+                            "action": "read_file",
+                            "where": {
+                              "path": {
+                                "within": "acme-app/"
+                              }
+                            }
+                          },
+                          {
+                            "id": "l1",
+                            "action": "crm_lookup",
+                            "different": "customer_id",
+                            "max": 20
+                          },
+                          {
+                            "id": "l2",
+                            "action": "send_email",
+                            "where": {
+                              "to": {
+                                "value": "asha@acme.com"
+                              }
+                            },
+                            "max": 1
+                          },
+                          {
+                            "id": "a1",
+                            "action": "deploy",
+                            "ask": true
+                          }
+                        ],
+                        "countedAt": {
+                          "store": "st_7MVMhKDpa7GpktK8d87WUu"
+                        }
+                      }
+                    }
+                  }
+                },
+                "proof": {
+                  "@context": [
+                    "https://www.w3.org/ns/credentials/v2",
+                    "https://vouch-protocol.com/contexts/v1"
+                  ],
+                  "type": "DataIntegrityProof",
+                  "cryptosuite": "eddsa-jcs-2022",
+                  "created": "2026-12-28T21:40:26Z",
+                  "verificationMethod": "did:key:z6MknXmvbGB7DvXwahTsmwxyHRhqjtXDMswmk5s7MeVmcxx9#z6MknXmvbGB7DvXwahTsmwxyHRhqjtXDMswmk5s7MeVmcxx9",
+                  "proofPurpose": "assertionMethod",
+                  "proofValue": "z362FNdL94YSX796y6GKG8DUHPwykcsPPBQYj2jEn37ZjGui6gSMmMjRVwvyJWXKfksp7JWkt7Rzs1BZtAoChpGKR"
+                }
+              }
+            }
+          ]
+        },
+        "proof": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-28T21:40:26Z",
+          "verificationMethod": "did:key:z6MkmpXQ7nk7YZ3jrXq8XankBCA4ZMLB4aQgioPFu99ZwGKJ#z6MkmpXQ7nk7YZ3jrXq8XankBCA4ZMLB4aQgioPFu99ZwGKJ",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z3VE8keXuXQxZvB9sGWsyvjRqvLZ789gP64Y79WqrRsDiYewaaTZCLuDJr9eemyyPV5jTQsYj6pCcLfKt12LX4FjH"
+        }
+      },
+      "call": {
+        "action": "read_file",
+        "target": "acme-dev",
+        "resource": "job:JhjwqMuh9uorVQ2tnn1APX/sha256:7d452cf6da70e9029bc8ecf93dd1fb55b2719dacbfa31ff3212567caf6b5eeef",
+        "arguments": {
+          "path": "acme-app/x?/../../etc/passwd"
+        }
+      },
+      "storeId": "st_7MVMhKDpa7GpktK8d87WUu",
+      "check": {
+        "kind": "refused",
+        "refusal": {
+          "code": "job_outside",
+          "reason": "outside the job card",
+          "detail": "'path' is outside 'acme-app/' on the job card"
+        }
+      }
+    },
+    {
+      "what": "a path that leaves its folder behind a # is refused",
+      "credential": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "id": "urn:uuid:2416f66c-a4c8-482e-b047-1a10b62797a9",
+        "type": [
+          "VerifiableCredential",
+          "VouchCredential"
+        ],
+        "issuer": "did:key:z6MkmpXQ7nk7YZ3jrXq8XankBCA4ZMLB4aQgioPFu99ZwGKJ",
+        "validFrom": "2026-12-28T21:40:26Z",
+        "validUntil": "2026-12-28T21:45:26Z",
+        "credentialSubject": {
+          "id": "did:key:z6MkmpXQ7nk7YZ3jrXq8XankBCA4ZMLB4aQgioPFu99ZwGKJ",
+          "vouchVersion": "1.0",
+          "intent": {
+            "action": "read_file",
+            "target": "acme-dev",
+            "resource": "job:JhjwqMuh9uorVQ2tnn1APX/sha256:1ca665d01d409c8fe132ad428f814276af808dde5f7e47f5530365d774439649"
+          },
+          "delegationChain": [
+            {
+              "issuer": "did:key:z6MknXmvbGB7DvXwahTsmwxyHRhqjtXDMswmk5s7MeVmcxx9",
+              "subject": "did:key:z6MkmpXQ7nk7YZ3jrXq8XankBCA4ZMLB4aQgioPFu99ZwGKJ",
+              "intent": {
+                "action": "read_file",
+                "target": "acme-dev",
+                "resource": "job:JhjwqMuh9uorVQ2tnn1APX/sha256:1ca665d01d409c8fe132ad428f814276af808dde5f7e47f5530365d774439649"
+              },
+              "validFrom": "2026-12-28T21:40:26Z",
+              "validUntil": "2026-12-28T22:40:26Z",
+              "parentProofValue": "z362FNdL94YSX796y6GKG8DUHPwykcsPPBQYj2jEn37ZjGui6gSMmMjRVwvyJWXK",
+              "parentCredential": {
+                "@context": [
+                  "https://www.w3.org/ns/credentials/v2",
+                  "https://vouch-protocol.com/contexts/v1"
+                ],
+                "id": "urn:uuid:75a6efe5-66d7-4b89-8b77-c507f073487d",
+                "type": [
+                  "VerifiableCredential",
+                  "VouchCredential"
+                ],
+                "issuer": "did:key:z6MknXmvbGB7DvXwahTsmwxyHRhqjtXDMswmk5s7MeVmcxx9",
+                "validFrom": "2026-12-28T21:40:26Z",
+                "validUntil": "2026-12-28T22:40:26Z",
+                "credentialSubject": {
+                  "id": "did:key:z6MknXmvbGB7DvXwahTsmwxyHRhqjtXDMswmk5s7MeVmcxx9",
+                  "vouchVersion": "1.0",
+                  "intent": {
+                    "action": [
+                      "crm_lookup",
+                      "deploy",
+                      "read_file",
+                      "send_email"
+                    ],
+                    "target": "acme-dev",
+                    "resource": "job:JhjwqMuh9uorVQ2tnn1APX",
+                    "delegatee": "did:key:z6MkmpXQ7nk7YZ3jrXq8XankBCA4ZMLB4aQgioPFu99ZwGKJ",
+                    "policy": {
+                      "job": {
+                        "format": 1,
+                        "title": "Fix the login bug and email Asha when done",
+                        "lines": [
+                          {
+                            "id": "f1",
+                            "action": "read_file",
+                            "where": {
+                              "path": {
+                                "within": "acme-app/"
+                              }
+                            }
+                          },
+                          {
+                            "id": "l1",
+                            "action": "crm_lookup",
+                            "different": "customer_id",
+                            "max": 20
+                          },
+                          {
+                            "id": "l2",
+                            "action": "send_email",
+                            "where": {
+                              "to": {
+                                "value": "asha@acme.com"
+                              }
+                            },
+                            "max": 1
+                          },
+                          {
+                            "id": "a1",
+                            "action": "deploy",
+                            "ask": true
+                          }
+                        ],
+                        "countedAt": {
+                          "store": "st_7MVMhKDpa7GpktK8d87WUu"
+                        }
+                      }
+                    }
+                  }
+                },
+                "proof": {
+                  "@context": [
+                    "https://www.w3.org/ns/credentials/v2",
+                    "https://vouch-protocol.com/contexts/v1"
+                  ],
+                  "type": "DataIntegrityProof",
+                  "cryptosuite": "eddsa-jcs-2022",
+                  "created": "2026-12-28T21:40:26Z",
+                  "verificationMethod": "did:key:z6MknXmvbGB7DvXwahTsmwxyHRhqjtXDMswmk5s7MeVmcxx9#z6MknXmvbGB7DvXwahTsmwxyHRhqjtXDMswmk5s7MeVmcxx9",
+                  "proofPurpose": "assertionMethod",
+                  "proofValue": "z362FNdL94YSX796y6GKG8DUHPwykcsPPBQYj2jEn37ZjGui6gSMmMjRVwvyJWXKfksp7JWkt7Rzs1BZtAoChpGKR"
+                }
+              }
+            }
+          ]
+        },
+        "proof": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-28T21:40:26Z",
+          "verificationMethod": "did:key:z6MkmpXQ7nk7YZ3jrXq8XankBCA4ZMLB4aQgioPFu99ZwGKJ#z6MkmpXQ7nk7YZ3jrXq8XankBCA4ZMLB4aQgioPFu99ZwGKJ",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z5HxwDwVPT8CgV4HvUFUqxTvwXT4jhjMfvVgLubTsMCp8LUFDTC5yAxKhwbzphqqRH41GaB4KT9Qw7yC5bF52ZirQ"
+        }
+      },
+      "call": {
+        "action": "read_file",
+        "target": "acme-dev",
+        "resource": "job:JhjwqMuh9uorVQ2tnn1APX/sha256:1ca665d01d409c8fe132ad428f814276af808dde5f7e47f5530365d774439649",
+        "arguments": {
+          "path": "acme-app/x#/../../etc/passwd"
+        }
+      },
+      "storeId": "st_7MVMhKDpa7GpktK8d87WUu",
+      "check": {
+        "kind": "refused",
+        "refusal": {
+          "code": "job_outside",
+          "reason": "outside the job card",
+          "detail": "'path' is outside 'acme-app/' on the job card"
+        }
+      }
+    },
+    {
+      "what": "a call that leaves out an argument an ask line rules on is refused, never taken by the free line for the same action",
+      "credential": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "id": "urn:uuid:ab49dec0-6185-4231-942d-74e45e731575",
+        "type": [
+          "VerifiableCredential",
+          "VouchCredential"
+        ],
+        "issuer": "did:key:z6MkmtWtY63GQVBrpMyRJWEzsnxfsGkemu6CtMDwGTv4RYj2",
+        "validFrom": "2026-12-28T10:00:00Z",
+        "validUntil": "2026-12-28T10:05:00Z",
+        "credentialSubject": {
+          "id": "did:key:z6MkmtWtY63GQVBrpMyRJWEzsnxfsGkemu6CtMDwGTv4RYj2",
+          "vouchVersion": "1.0",
+          "intent": {
+            "action": "deploy",
+            "target": "acme-dev",
+            "resource": "job:4Ld6nMnFzTpTqYz8uY1yLJ/sha256:44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a"
+          },
+          "delegationChain": [
+            {
+              "issuer": "did:key:z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP",
+              "subject": "did:key:z6MkmtWtY63GQVBrpMyRJWEzsnxfsGkemu6CtMDwGTv4RYj2",
+              "intent": {
+                "action": "deploy",
+                "target": "acme-dev",
+                "resource": "job:4Ld6nMnFzTpTqYz8uY1yLJ/sha256:44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a"
+              },
+              "validFrom": "2026-12-28T10:00:00Z",
+              "validUntil": "2026-12-28T11:00:00Z",
+              "parentProofValue": "z4J8NuMqimamUT8CBrmkoCyNyMqJsSTi1ochKD2JKwXJQKceaJpcvKXFYQmAbqEB",
+              "parentCredential": {
+                "@context": [
+                  "https://www.w3.org/ns/credentials/v2",
+                  "https://vouch-protocol.com/contexts/v1"
+                ],
+                "id": "urn:uuid:f7061729-bc17-470f-98f5-84831691454e",
+                "type": [
+                  "VerifiableCredential",
+                  "VouchCredential"
+                ],
+                "issuer": "did:key:z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP",
+                "validFrom": "2026-12-28T10:00:00Z",
+                "validUntil": "2026-12-28T11:00:00Z",
+                "credentialSubject": {
+                  "id": "did:key:z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP",
+                  "vouchVersion": "1.0",
+                  "intent": {
+                    "action": [
+                      "crm",
+                      "deploy"
+                    ],
+                    "target": "acme-dev",
+                    "resource": "job:4Ld6nMnFzTpTqYz8uY1yLJ",
+                    "delegatee": "did:key:z6MkmtWtY63GQVBrpMyRJWEzsnxfsGkemu6CtMDwGTv4RYj2",
+                    "policy": {
+                      "job": {
+                        "format": 1,
+                        "title": "t",
+                        "lines": [
+                          {
+                            "id": "f1",
+                            "action": "deploy"
+                          },
+                          {
+                            "id": "a1",
+                            "action": "deploy",
+                            "where": {
+                              "env": {
+                                "value": "prod"
+                              }
+                            },
+                            "ask": true
+                          },
+                          {
+                            "id": "l1",
+                            "action": "crm",
+                            "different": "customerId",
+                            "max": 1
+                          }
+                        ],
+                        "countedAt": {
+                          "store": "st_9QmAqGjPA3PbbJ1ZcDw5Hr"
+                        }
+                      }
+                    }
+                  }
+                },
+                "proof": {
+                  "@context": [
+                    "https://www.w3.org/ns/credentials/v2",
+                    "https://vouch-protocol.com/contexts/v1"
+                  ],
+                  "type": "DataIntegrityProof",
+                  "cryptosuite": "eddsa-jcs-2022",
+                  "created": "2026-12-28T10:00:00Z",
+                  "verificationMethod": "did:key:z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP#z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP",
+                  "proofPurpose": "assertionMethod",
+                  "proofValue": "z4J8NuMqimamUT8CBrmkoCyNyMqJsSTi1ochKD2JKwXJQKceaJpcvKXFYQmAbqEB8oFpssawFVm2iADxsjZA7kVLJ"
+                }
+              }
+            }
+          ]
+        },
+        "proof": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-28T10:00:00Z",
+          "verificationMethod": "did:key:z6MkmtWtY63GQVBrpMyRJWEzsnxfsGkemu6CtMDwGTv4RYj2#z6MkmtWtY63GQVBrpMyRJWEzsnxfsGkemu6CtMDwGTv4RYj2",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z2sv48JXjC3pWsL2BtomMg28UPitgxRSSPvrbGBD24XcHjDnxwifASZAjsgCmS3J9oxukb8vn8Gz1usNqvUTNe8VU"
+        }
+      },
+      "call": {
+        "action": "deploy",
+        "target": "acme-dev",
+        "resource": "job:4Ld6nMnFzTpTqYz8uY1yLJ/sha256:44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+        "arguments": {}
+      },
+      "storeId": "st_9QmAqGjPA3PbbJ1ZcDw5Hr",
+      "check": {
+        "kind": "refused",
+        "refusal": {
+          "code": "job_outside",
+          "reason": "outside the job card",
+          "detail": "the call has no 'env', which the job card rules on"
+        }
+      }
+    },
+    {
+      "what": "two arguments whose names differ only in letter case are refused",
+      "credential": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "id": "urn:uuid:f8054597-2feb-4bf0-9756-c2721f68bd90",
+        "type": [
+          "VerifiableCredential",
+          "VouchCredential"
+        ],
+        "issuer": "did:key:z6MkmtWtY63GQVBrpMyRJWEzsnxfsGkemu6CtMDwGTv4RYj2",
+        "validFrom": "2026-12-28T10:00:00Z",
+        "validUntil": "2026-12-28T10:05:00Z",
+        "credentialSubject": {
+          "id": "did:key:z6MkmtWtY63GQVBrpMyRJWEzsnxfsGkemu6CtMDwGTv4RYj2",
+          "vouchVersion": "1.0",
+          "intent": {
+            "action": "crm",
+            "target": "acme-dev",
+            "resource": "job:4Ld6nMnFzTpTqYz8uY1yLJ/sha256:402e88df74ccedf5fb2b3c32b144106e7c42306e72e0d17395b73152205d6b6c"
+          },
+          "delegationChain": [
+            {
+              "issuer": "did:key:z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP",
+              "subject": "did:key:z6MkmtWtY63GQVBrpMyRJWEzsnxfsGkemu6CtMDwGTv4RYj2",
+              "intent": {
+                "action": "crm",
+                "target": "acme-dev",
+                "resource": "job:4Ld6nMnFzTpTqYz8uY1yLJ/sha256:402e88df74ccedf5fb2b3c32b144106e7c42306e72e0d17395b73152205d6b6c"
+              },
+              "validFrom": "2026-12-28T10:00:00Z",
+              "validUntil": "2026-12-28T11:00:00Z",
+              "parentProofValue": "z4J8NuMqimamUT8CBrmkoCyNyMqJsSTi1ochKD2JKwXJQKceaJpcvKXFYQmAbqEB",
+              "parentCredential": {
+                "@context": [
+                  "https://www.w3.org/ns/credentials/v2",
+                  "https://vouch-protocol.com/contexts/v1"
+                ],
+                "id": "urn:uuid:f7061729-bc17-470f-98f5-84831691454e",
+                "type": [
+                  "VerifiableCredential",
+                  "VouchCredential"
+                ],
+                "issuer": "did:key:z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP",
+                "validFrom": "2026-12-28T10:00:00Z",
+                "validUntil": "2026-12-28T11:00:00Z",
+                "credentialSubject": {
+                  "id": "did:key:z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP",
+                  "vouchVersion": "1.0",
+                  "intent": {
+                    "action": [
+                      "crm",
+                      "deploy"
+                    ],
+                    "target": "acme-dev",
+                    "resource": "job:4Ld6nMnFzTpTqYz8uY1yLJ",
+                    "delegatee": "did:key:z6MkmtWtY63GQVBrpMyRJWEzsnxfsGkemu6CtMDwGTv4RYj2",
+                    "policy": {
+                      "job": {
+                        "format": 1,
+                        "title": "t",
+                        "lines": [
+                          {
+                            "id": "f1",
+                            "action": "deploy"
+                          },
+                          {
+                            "id": "a1",
+                            "action": "deploy",
+                            "where": {
+                              "env": {
+                                "value": "prod"
+                              }
+                            },
+                            "ask": true
+                          },
+                          {
+                            "id": "l1",
+                            "action": "crm",
+                            "different": "customerId",
+                            "max": 1
+                          }
+                        ],
+                        "countedAt": {
+                          "store": "st_9QmAqGjPA3PbbJ1ZcDw5Hr"
+                        }
+                      }
+                    }
+                  }
+                },
+                "proof": {
+                  "@context": [
+                    "https://www.w3.org/ns/credentials/v2",
+                    "https://vouch-protocol.com/contexts/v1"
+                  ],
+                  "type": "DataIntegrityProof",
+                  "cryptosuite": "eddsa-jcs-2022",
+                  "created": "2026-12-28T10:00:00Z",
+                  "verificationMethod": "did:key:z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP#z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP",
+                  "proofPurpose": "assertionMethod",
+                  "proofValue": "z4J8NuMqimamUT8CBrmkoCyNyMqJsSTi1ochKD2JKwXJQKceaJpcvKXFYQmAbqEB8oFpssawFVm2iADxsjZA7kVLJ"
+                }
+              }
+            }
+          ]
+        },
+        "proof": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-28T10:00:00Z",
+          "verificationMethod": "did:key:z6MkmtWtY63GQVBrpMyRJWEzsnxfsGkemu6CtMDwGTv4RYj2#z6MkmtWtY63GQVBrpMyRJWEzsnxfsGkemu6CtMDwGTv4RYj2",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z2MBGZiiUPh6pCXEEhzKj7FQZ5Xc6wLG1nwML1mRuq5V5EgYGVsMVaKxUEg12n9AvVVnWuKefe5CubpCx5P31N2Sy"
+        }
+      },
+      "call": {
+        "action": "crm",
+        "target": "acme-dev",
+        "resource": "job:4Ld6nMnFzTpTqYz8uY1yLJ/sha256:402e88df74ccedf5fb2b3c32b144106e7c42306e72e0d17395b73152205d6b6c",
+        "arguments": {
+          "customerId": "C1",
+          "customerid": "C9"
+        }
+      },
+      "storeId": "st_9QmAqGjPA3PbbJ1ZcDw5Hr",
+      "check": {
+        "kind": "refused",
+        "refusal": {
+          "code": "job_arguments_mismatch",
+          "reason": "arguments do not match the credential",
+          "detail": "the arguments 'customerId' and 'customerid' differ only in letter case, and a tool may read either one"
+        }
+      }
+    }
+  ]
+}

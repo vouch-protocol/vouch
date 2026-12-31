@@ -7,7 +7,7 @@ import java.util.Map;
 /**
  * Oversight work counted against the computing it watches over.
  * Records and lists of records are JSON text; anything that cannot be decided
- * is thrown, which means refuse. New in the next release.
+ * is thrown, which means refuse. New in 5.0.0.
  */
 public final class PacingOversight {
     private PacingOversight() {}
@@ -46,12 +46,12 @@ public final class PacingOversight {
     }
 
     /** A signed receipt for oversight work on named artifacts. */
-    public static String oversightReceipt(VouchAgent performer, String workClass, Number measure, String period, List<String> artifactDigests, String nonce) {
+    public static String oversightReceipt(AgentIdentity performer, String workClass, Number measure, String period, List<String> artifactDigests, String nonce) {
         return oversightReceipt(performer, workClass, measure, period, artifactDigests, nonce, null);
     }
 
     /** {@link #oversightReceipt} with its optional members; {@code options} may be null. */
-    public static String oversightReceipt(VouchAgent performer, String workClass, Number measure, String period, List<String> artifactDigests, String nonce, OversightReceiptOptions options) {
+    public static String oversightReceipt(AgentIdentity performer, String workClass, Number measure, String period, List<String> artifactDigests, String nonce, OversightReceiptOptions options) {
         OversightReceiptOptions o = options == null ? new OversightReceiptOptions() : options;
         Instant now = PacingCall.now(o.validFrom);
         return new PacingCall("oversight.oversightReceipt")
@@ -242,12 +242,12 @@ public final class PacingOversight {
     }
 
     /** A step's signed authorization and the ledger to keep after it. */
-    public static String authorizeOversightStep(VouchAgent operator, String stepId, Number computeMeasure, String accumulation, Number ratio, String ledger) {
+    public static String authorizeOversightStep(AgentIdentity operator, String stepId, Number computeMeasure, String accumulation, Number ratio, String ledger) {
         return authorizeOversightStep(operator, stepId, computeMeasure, accumulation, ratio, ledger, null);
     }
 
     /** {@link #authorizeOversightStep} with its optional members; {@code options} may be null. */
-    public static String authorizeOversightStep(VouchAgent operator, String stepId, Number computeMeasure, String accumulation, Number ratio, String ledger, AuthorizeOversightStepOptions options) {
+    public static String authorizeOversightStep(AgentIdentity operator, String stepId, Number computeMeasure, String accumulation, Number ratio, String ledger, AuthorizeOversightStepOptions options) {
         AuthorizeOversightStepOptions o = options == null ? new AuthorizeOversightStepOptions() : options;
         Instant now = PacingCall.now(o.validFrom);
         return new PacingCall("oversight.authorizeStep")

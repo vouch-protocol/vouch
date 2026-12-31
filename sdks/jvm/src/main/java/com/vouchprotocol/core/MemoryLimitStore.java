@@ -7,7 +7,7 @@ import java.util.Objects;
 import java.util.function.LongSupplier;
 
 /**
- * A {@link LimitStore} in this process's memory (new in the next release). The
+ * A {@link LimitStore} in this process's memory (new in 5.0.0). The
  * records end with the process, and no other process sees them. When it is
  * full, records past their time go first, and then a new one is refused.
  * Whether a record is past its time is judged by how long this process has run

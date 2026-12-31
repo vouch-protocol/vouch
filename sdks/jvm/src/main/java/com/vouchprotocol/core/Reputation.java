@@ -7,7 +7,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Signed reputation records (new in the next release): receipts, disputes,
+ * Signed reputation records (new in 5.0.0): receipts, disputes,
  * signed scores and proofs of a score, and the decision whether a score is good
  * enough. Records are JSON text.
  */
@@ -15,7 +15,7 @@ public final class Reputation {
     private Reputation() {}
 
     // The record a rule makes, signed by the issuer.
-    private static String signed(String fn, VouchAgent issuer, Map<String, Object> members,
+    private static String signed(String fn, AgentIdentity issuer, Map<String, Object> members,
             String... nameAndJson) {
         Instant now = Instant.now();
         Map<String, Object> request = LimitRules.request("fn", fn, "issuer", issuer.did(),
@@ -36,7 +36,7 @@ public final class Reputation {
      * @param slaMet whether what was promised was met, or null
      * @return the receipt
      */
-    public static String buildStateReceipt(VouchAgent issuer, String agent, String interactionId, String action,
+    public static String buildStateReceipt(AgentIdentity issuer, String agent, String interactionId, String action,
             String result, Boolean slaMet) {
         return signed("reputation.receipt", issuer, LimitRules.request("kind", "state", "agent", agent,
                 "interactionId", interactionId, "action", action, "result", result, "slaMet", slaMet));
@@ -53,7 +53,7 @@ public final class Reputation {
      * @param dimension which dimension of the score, or null
      * @return the receipt
      */
-    public static String buildPenaltyReceipt(VouchAgent issuer, String agent, String interactionId,
+    public static String buildPenaltyReceipt(AgentIdentity issuer, String agent, String interactionId,
             String penaltyKind, Double severity, String dimension) {
         return signed("reputation.receipt", issuer, LimitRules.request("kind", "penalty", "agent", agent,
                 "interactionId", interactionId, "penaltyKind", penaltyKind, "severity", severity,
@@ -79,13 +79,13 @@ public final class Reputation {
     }
 
     /** A signed dispute of a receipt. */
-    public static String buildDispute(VouchAgent challenger, String receipt, String reason) {
+    public static String buildDispute(AgentIdentity challenger, String receipt, String reason) {
         return signed("reputation.dispute", challenger,
                 LimitRules.request("receipt", receipt, "reason", reason));
     }
 
     /** An arbiter's signed answer to a dispute. */
-    public static String buildDisputeResolution(VouchAgent arbiter, String dispute, boolean upheld,
+    public static String buildDisputeResolution(AgentIdentity arbiter, String dispute, boolean upheld,
             String rationale) {
         return signed("reputation.resolution", arbiter,
                 LimitRules.request("dispute", dispute, "upheld", upheld, "rationale", rationale));
@@ -112,7 +112,7 @@ public final class Reputation {
      * @param validSeconds how long it lasts, or null
      * @return the credential
      */
-    public static String buildReputationCredential(VouchAgent issuer, String agent, String score,
+    public static String buildReputationCredential(AgentIdentity issuer, String agent, String score,
             String evidenceRoot, Long receiptCount, Long validSeconds) {
         return signed("reputation.snapshot", issuer, LimitRules.request("agent", agent,
                 "evidenceRoot", evidenceRoot, "receiptCount", receiptCount, "validSeconds", validSeconds),
@@ -145,7 +145,7 @@ public final class Reputation {
      * @param validSeconds how long it lasts, or null
      * @return the proof
      */
-    public static String buildReputationProof(VouchAgent issuer, String agent, String score, String predicates,
+    public static String buildReputationProof(AgentIdentity issuer, String agent, String score, String predicates,
             String audience, String evidenceRoot, Long validSeconds) {
         return signed("reputation.proof", issuer, LimitRules.request("agent", agent, "audience", audience,
                 "evidenceRoot", evidenceRoot, "validSeconds", validSeconds),

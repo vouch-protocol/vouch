@@ -1,6 +1,6 @@
 /**
  * Budgets: a signed limit on what an agent may spend per payment, day, month
- * and payee (new in the next release). The rules, and every reason, are the
+ * and payee (new in 6.0.0). The rules, and every reason, are the
  * Rust core's; this module runs the store and signs.
  *
  * ```ts

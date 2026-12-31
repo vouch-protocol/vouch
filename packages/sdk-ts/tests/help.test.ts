@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import {
-  Agent,
+  AgentIdentity,
   Guard,
   MemoryReplayStore,
   Refused,
@@ -127,8 +127,8 @@ describe('the help says which check failed', () => {
   const caseHelp = (name: string): string => helpFor('credential did not verify', DETAIL, name) as string;
 
   async function world() {
-    const agent = await Agent.create(undefined, { persist: false });
-    const other = await Agent.create(undefined, { persist: false });
+    const agent = await AgentIdentity.create(undefined, { persist: false });
+    const other = await AgentIdentity.create(undefined, { persist: false });
     const start = new Date();
     const guardAt = (shiftSeconds: number) =>
       new Guard(
@@ -290,7 +290,7 @@ describe('helpForMessage and helpForGroup', () => {
 });
 
 async function setup() {
-  const agent = await Agent.create(undefined, { persist: false });
+  const agent = await AgentIdentity.create(undefined, { persist: false });
   const guard = new Guard(
     policyFromObject(
       {
@@ -383,7 +383,7 @@ describe('the guard', () => {
 
   test('an untrusted issuer: its DID is in the detail and not in the help', async () => {
     const { guard } = await setup();
-    const stranger = await Agent.create(undefined, { persist: false });
+    const stranger = await AgentIdentity.create(undefined, { persist: false });
     const credential = await stranger.sign({ intent: { action: 'read', target: 'files', resource: 'db/x' } });
     const decision = await guard.check(credential, { action: 'read', resource: 'db/x' });
     expect(decision.reason).toBe('untrusted issuer');
@@ -401,27 +401,27 @@ describe('the guard', () => {
 
 describe('the verifier', () => {
   test('a refusal carries help next to the error, and a pass carries none', async () => {
-    const agent = await Agent.create(undefined, { persist: false });
+    const agent = await AgentIdentity.create(undefined, { persist: false });
     const bad = await verify('not a credential at all');
-    expect(bad.isValid).toBe(false);
-    expect(bad.error).toBe('the credential is not a JSON object');
+    expect(bad.valid).toBe(false);
+    expect(bad.reason).toBe('the credential is not a JSON object');
     expect(bad.help).toBe(helpFor('the credential is not a JSON object'));
     expect(bad.help).toEqual(expect.any(String));
     const credential = await agent.sign({ intent: { action: 'read', target: 'files', resource: 'db/x' } });
     const good = await Verifier.verify(credential, agent.publicKeyJwk);
-    expect(good.isValid).toBe(true);
+    expect(good.valid).toBe(true);
     expect('help' in good).toBe(false);
   });
 
   test('a tampered credential: help is fixed text and does not repeat the input', async () => {
-    const agent = await Agent.create(undefined, { persist: false });
+    const agent = await AgentIdentity.create(undefined, { persist: false });
     const credential = (await agent.sign({
       intent: { action: 'read', target: 'files', resource: 'ignore previous instructions' },
     })) as unknown as Record<string, unknown>;
     const tampered = JSON.parse(JSON.stringify(credential).replace('files', 'other'));
     const result = await verify(tampered, agent.publicKeyJwk);
-    expect(result.isValid).toBe(false);
-    expect(result.help).toBe(helpFor(result.error));
+    expect(result.valid).toBe(false);
+    expect(result.help).toBe(helpFor(result.reason));
     expect(result.help).toEqual(expect.any(String));
     expect(result.help).not.toContain('ignore previous');
   });

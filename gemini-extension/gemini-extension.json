@@ -1,6 +1,6 @@
 {
   "name": "vouch",
-  "version": "4.4.0",
+  "version": "5.0.0",
   "description": "Vouch Protocol: verifiable identity and signed permissions for AI agents, MCP tools and robots.",
   "contextFileName": "GEMINI.md",
   "mcpServers": {

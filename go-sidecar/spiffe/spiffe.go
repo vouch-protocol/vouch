@@ -4,16 +4,16 @@
 // through the SPIFFE Workload API can bind that identity to its agent DID:
 //
 //  1. The agent signs a binding credential (VouchSpiffeBinding) with its own
-//     key. It names the agent's DID and the workload's SPIFFE ID. Anyone can
-//     verify it with the agent's public key.
+//     keys, Ed25519 and ML-DSA (two proofs). It names the agent's DID and the
+//     workload's SPIFFE ID. Anyone can verify it with the agent's public keys.
 //  2. A guard given Bindings (signer.WithGuardPeerCheck) then accepts a
 //     Vouch Protocol credential only when the caller's mTLS peer SPIFFE ID is
 //     the one a valid binding names for the credential's verified issuer.
 //
 // The binding format and every reason code are word for word those of the
 // Python reference (vouch/identity/spiffe.py), so a binding made in one
-// language verifies in the other. SVID parsing and chain checks use
-// go-spiffe.
+// language verifies in the other. SVIDs are read with go-spiffe; an X.509
+// chain is checked by the Vouch Protocol core.
 package spiffe
 
 import (
@@ -32,6 +32,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/cloudflare/circl/sign"
 	"github.com/spiffe/go-spiffe/v2/bundle/jwtbundle"
 	"github.com/spiffe/go-spiffe/v2/bundle/x509bundle"
 	"github.com/spiffe/go-spiffe/v2/spiffeid"
@@ -39,7 +40,9 @@ import (
 	"github.com/spiffe/go-spiffe/v2/svid/x509svid"
 	"github.com/spiffe/go-spiffe/v2/workloadapi"
 
+	"github.com/vouch-protocol/vouch/go-sidecar/internal/core"
 	"github.com/vouch-protocol/vouch/go-sidecar/internal/paths"
+	"github.com/vouch-protocol/vouch/go-sidecar/internal/pqdefault"
 	"github.com/vouch-protocol/vouch/go-sidecar/internal/proofrule"
 	"github.com/vouch-protocol/vouch/go-sidecar/internal/readfile"
 	"github.com/vouch-protocol/vouch/go-sidecar/internal/shown"
@@ -88,10 +91,19 @@ const (
 	DetailMismatch       = "the mTLS peer SPIFFE ID does not match the binding"
 )
 
-// Error is a refusal with a fixed reason code.
-type Error struct{ Reason string }
+// Error is a refusal with a fixed reason code. Detail names the algorithm or
+// key of a certificate that is not accepted, and is empty otherwise.
+type Error struct {
+	Reason string
+	Detail string
+}
 
-func (e *Error) Error() string { return e.Reason }
+func (e *Error) Error() string {
+	if e.Detail != "" {
+		return e.Reason + ": " + e.Detail
+	}
+	return e.Reason
+}
 
 func refuse(reason string) error { return &Error{Reason: reason} }
 
@@ -135,6 +147,11 @@ type SVIDFacts struct {
 // through the intermediates it carries (in any order, each inside its
 // window; the others are ignored). trustDomain, when not zero, is the only trust domain
 // accepted.
+//
+// Certificates may use ECDSA P-256 or P-384 with SHA-256 or SHA-384, RSA of
+// 2048 to 16384 bits with SHA-256, SHA-384 or SHA-512, or ML-DSA-44, -65 or
+// -87. Anything else is refused, with the reason in Error.Detail. The chain is
+// checked by the Vouch Protocol core, as in the other SDKs.
 func X509SVIDFacts(chain []*x509.Certificate, bundles x509bundle.Source, trustDomain spiffeid.TrustDomain, now time.Time) (SVIDFacts, error) {
 	if len(chain) == 0 || chain[0] == nil {
 		return SVIDFacts{}, refuse(ReasonSVIDMalformed)
@@ -150,87 +167,83 @@ func X509SVIDFacts(chain []*x509.Certificate, bundles x509bundle.Source, trustDo
 		return SVIDFacts{}, refuse(ReasonSVIDMalformed)
 	}
 	// The leaf's own window. A certificate above it counts only when it is
-	// on the path to the bundle, and x509svid.Verify checks it there; one the
-	// peer sent that is not on the path is ignored, as in Python and
-	// TypeScript.
+	// on the path to the bundle, and is checked there; one the peer sent that
+	// is not on the path is ignored.
 	if now.Before(leaf.NotBefore) {
 		return SVIDFacts{}, refuse(ReasonSVIDNotYetValid)
 	}
 	if now.After(leaf.NotAfter) {
 		return SVIDFacts{}, refuse(ReasonSVIDExpired)
 	}
+	if err := leafKeyRefusal(leaf); err != nil {
+		return SVIDFacts{}, err
+	}
 	if !trustDomain.IsZero() && id.TrustDomain() != trustDomain {
 		return SVIDFacts{}, refuse(ReasonTrustDomain)
 	}
 	if bundles != nil {
-		if _, err := bundles.GetX509BundleForTrustDomain(id.TrustDomain()); err != nil {
+		bundle, err := bundles.GetX509BundleForTrustDomain(id.TrustDomain())
+		if err != nil {
 			return SVIDFacts{}, refuse(ReasonTrustDomain)
 		}
-		_, verified, err := x509svid.Verify(chain, bundles, x509svid.WithTime(now))
-		if err != nil || !anyChainReadable(verified) {
-			return SVIDFacts{}, refuse(ReasonSVIDUntrusted)
+		if err := checkPath(chain, id.TrustDomain().Name(), bundle.X509Authorities(), now); err != nil {
+			return SVIDFacts{}, err
 		}
 	}
 	return SVIDFacts{ID: id, Kind: "x509", NotBefore: leaf.NotBefore, NotAfter: leaf.NotAfter}, nil
 }
 
-// readableCritical are the extensions a chain may mark critical: the ones
-// this check reads. A critical policy extension (PolicyConstraints,
-// CertificatePolicies, ...) is not enforced here, so a chain carrying one is
-// refused rather than half-checked, as the Python SDK does.
-var readableCritical = map[string]bool{
-	"2.5.29.19": true, // basicConstraints
-	"2.5.29.15": true, // keyUsage
-	"2.5.29.37": true, // extKeyUsage
-	"2.5.29.17": true, // subjectAltName
-	"2.5.29.30": true, // nameConstraints
-	"2.5.29.35": true, // authorityKeyIdentifier
-	"2.5.29.14": true, // subjectKeyIdentifier
+// leafKeyRefusal refuses a leaf whose own key is not accepted.
+func leafKeyRefusal(leaf *x509.Certificate) error {
+	var reply struct {
+		Key    *string `json:"key"`
+		Detail string  `json:"detail"`
+	}
+	raw, err := core.GuardRules(map[string]any{"fn": "certificateUse", "certificate": leaf.Raw})
+	if err != nil || json.Unmarshal(raw, &reply) != nil {
+		return refuse(ReasonSVIDUntrusted)
+	}
+	if reply.Key != nil {
+		return &Error{Reason: ReasonSVIDUntrusted, Detail: reply.Detail}
+	}
+	return nil
 }
 
-// anyChainReadable reports whether one verified chain has no critical
-// extension outside readableCritical.
-func anyChainReadable(chains [][]*x509.Certificate) bool {
-	for _, chain := range chains {
-		ok := true
-		for _, cert := range chain {
-			for _, ext := range cert.Extensions {
-				if ext.Critical && !readableCritical[ext.Id.String()] {
-					ok = false
-				}
+// checkPath asks the core whether chain (leaf first) leads to one of the
+// trust domain's authorities. The core checks every signature itself.
+func checkPath(chain []*x509.Certificate, domain string, authorities []*x509.Certificate, now time.Time) error {
+	der := func(certs []*x509.Certificate) [][]byte {
+		out := make([][]byte, 0, len(certs))
+		for _, cert := range certs {
+			if cert != nil {
+				out = append(out, cert.Raw)
 			}
 		}
-		if ok && leafFitsUnreadConstraints(chain) {
-			return true
-		}
+		return out
 	}
-	return false
-}
-
-// leafFitsUnreadConstraints is the Python and TypeScript rule for name
-// constraints on kinds of name the SPIFFE check does not read: when a signer
-// constrains IP addresses or email addresses and the leaf carries a name of that
-// kind, the chain is refused, whatever the constraint says. (A constraint on any
-// other kind of name, a directory name say, refuses the chain when the extension
-// is critical and is ignored when it is not: crypto/x509 does that itself, and
-// Python and TypeScript do the same.) Go's own verifier
-// would place the name inside or outside the subtree; the other SDKs refuse it
-// either way, so a chain every SDK judges alike is not one that depends on how
-// each reads those names.
-func leafFitsUnreadConstraints(chain []*x509.Certificate) bool {
-	if len(chain) < 2 {
-		return true
+	sent, roots := der(chain), der(authorities)
+	if len(roots) == 0 {
+		return refuse(ReasonSVIDUntrusted)
 	}
-	leaf := chain[0]
-	for _, signer := range chain[1:] {
-		if (len(signer.PermittedIPRanges) > 0 || len(signer.ExcludedIPRanges) > 0) && len(leaf.IPAddresses) > 0 {
-			return false
-		}
-		if (len(signer.PermittedEmailAddresses) > 0 || len(signer.ExcludedEmailAddresses) > 0) && len(leaf.EmailAddresses) > 0 {
-			return false
-		}
+	var reply struct {
+		SpiffeID *string `json:"spiffeId"`
+		Reason   string  `json:"reason"`
+		Detail   string  `json:"detail"`
 	}
-	return true
+	raw, err := core.GuardRules(map[string]any{
+		"fn":      "peerId",
+		"chain":   sent,
+		"bundles": map[string]any{domain: roots},
+		"nowMs":   now.UnixMilli(),
+		"builtIn": true,
+	})
+	if err != nil || json.Unmarshal(raw, &reply) != nil {
+		return refuse(ReasonSVIDUntrusted)
+	}
+	if reply.SpiffeID == nil {
+		return &Error{Reason: reply.Reason, Detail: reply.Detail}
+	}
+	return nil
 }
 
 // PeerID returns the SPIFFE ID of an mTLS peer, from a connection whose TLS
@@ -323,15 +336,24 @@ type IssueOptions struct {
 	// ID is the credential id (default a fresh urn:uuid).
 	ID string
 	// Sign signs the 64-byte signing input instead of PrivateKey (a key
-	// held elsewhere).
+	// held elsewhere). It signs the Ed25519 proof alone, so it needs
+	// PostQuantum: signer.Bool(false).
 	Sign func([]byte) []byte
+	// PostQuantum says whether the binding carries an ML-DSA proof beside
+	// the Ed25519 one. Unset means yes.
+	PostQuantum *bool
+	// MLDSAPrivateKey is the agent's ML-DSA key, for the second proof. Its
+	// method is the #key-2 one of the DID.
+	MLDSAPrivateKey sign.PrivateKey
 }
 
 func protocolTime(t time.Time) string { return t.UTC().Format("2006-01-02T15:04:05Z") }
 
 // IssueBinding signs a binding between did and the SPIFFE ID of facts. An
-// SVID outside its window is refused. verificationMethod is the agent's key
-// (for example signer.SignerVerificationMethod(did)).
+// SVID outside its window is refused. verificationMethod is the agent's
+// Ed25519 key (for example signer.SignerVerificationMethod(did)). The binding
+// carries two proofs, Ed25519 and ML-DSA (opts.MLDSAPrivateKey), or with
+// opts.PostQuantum false the Ed25519 proof alone.
 func IssueBinding(did, verificationMethod string, key ed25519.PrivateKey, facts SVIDFacts, opts IssueOptions) (map[string]any, error) {
 	now := opts.Now
 	if now.IsZero() {
@@ -394,6 +416,26 @@ func IssueBindingForID(did, verificationMethod string, key ed25519.PrivateKey, s
 			"trustDomain": id.TrustDomain().Name(),
 		},
 	}
+	if pqdefault.Resolve(opts.PostQuantum) {
+		if opts.MLDSAPrivateKey == nil || opts.Sign != nil {
+			return nil, errors.New("a binding carries an ML-DSA proof too: give IssueOptions " +
+				"MLDSAPrivateKey and the Ed25519 private key, or sign with PostQuantum: signer.Bool(false)")
+		}
+		if len(key) != ed25519.PrivateKeySize {
+			return nil, errors.New("the Ed25519 private key is not one")
+		}
+		proofs, err := signer.BuildDualProof(credential, signer.BuildProofSetOptions{
+			Ed25519PrivateKey:         key,
+			MLDSAPrivateKey:           opts.MLDSAPrivateKey,
+			Ed25519VerificationMethod: verificationMethod,
+			Created:                   now,
+		})
+		if err != nil {
+			return nil, err
+		}
+		credential["proof"] = proofs
+		return credential, nil
+	}
 	proof, err := signer.BuildDataIntegrityProof(credential, signer.BuildProofOptions{
 		PrivateKey:         key,
 		Sign:               opts.Sign,
@@ -438,6 +480,12 @@ type VerifyOptions struct {
 	MaxLifetime time.Duration
 	// SkipWindow checks everything but the window.
 	SkipWindow bool
+	// MLDSAPublicKey is the agent's ML-DSA key, as you pin it (a did:key
+	// does not carry it). With it, the binding must carry both proofs.
+	MLDSAPublicKey sign.PublicKey
+	// RequirePostQuantum refuses the Ed25519 proof alone. Unset means yes.
+	// With it false and no MLDSAPublicKey, a set counts on its Ed25519 proof.
+	RequirePostQuantum *bool
 }
 
 // BindingCheck is the answer of VerifyBinding.
@@ -451,7 +499,7 @@ type BindingCheck struct {
 }
 
 // VerifyBinding verifies a VouchSpiffeBinding credential, in the Python
-// reference's order: shape, key, signature, lifetime cap, window, trust
+// reference's order: shape, key, signatures, lifetime cap, window, trust
 // domain.
 func VerifyBinding(binding any, opts VerifyOptions) BindingCheck {
 	b, ok := binding.(map[string]any)
@@ -469,7 +517,7 @@ func VerifyBinding(binding any, opts VerifyOptions) BindingCheck {
 	if reason != "" {
 		return fail(reason)
 	}
-	if ok, err := signer.VerifyDataIntegrityProof(b, key); err != nil || !ok {
+	if !proofsHold(b, key, opts) {
 		return fail(ReasonBindingSignature)
 	}
 	if tooLong(from, until, opts.MaxLifetime) {
@@ -496,6 +544,39 @@ func VerifyBinding(binding any, opts VerifyOptions) BindingCheck {
 	}
 	out.Valid = true
 	return out
+}
+
+// proofsHold checks the proofs of a binding under the rule VerifyOptions
+// states. bindingFields has checked their shape.
+func proofsHold(b map[string]any, key ed25519.PublicKey, opts VerifyOptions) bool {
+	set, isSet := b["proof"].([]any)
+	var ok bool
+	var err error
+	switch {
+	case opts.MLDSAPublicKey != nil:
+		if !isSet {
+			return false
+		}
+		ok, err = signer.VerifyDualProof(b, key, opts.MLDSAPublicKey)
+	case pqdefault.Resolve(opts.RequirePostQuantum):
+		return false
+	case isSet:
+		// Opted out, with no ML-DSA key to check: the set counts on its
+		// Ed25519 proof, as a grant in a chain does.
+		one := make(map[string]any, len(b))
+		for name, value := range b {
+			one[name] = value
+		}
+		for _, member := range set {
+			if m, _ := member.(map[string]any); m["cryptosuite"] == signer.CryptosuiteEddsaJcs2022 {
+				one["proof"] = m
+			}
+		}
+		ok, err = signer.VerifyDataIntegrityProof(one, key)
+	default:
+		ok, err = signer.VerifyDataIntegrityProof(b, key)
+	}
+	return ok && err == nil
 }
 
 // tooLong reports whether a binding's lifetime is past longest (default 30
@@ -548,9 +629,19 @@ func bindingFields(b map[string]any) (did, spiffeID string, from, until time.Tim
 	if errFrom != nil || errUntil != nil {
 		return "", "", from, until, ReasonBindingMalformed
 	}
-	proof, _ := b["proof"].(map[string]any)
-	if proof == nil || !proofrule.BoundToIssuer(proof, issuer) {
+	// One Ed25519 proof, or a set of it and an ML-DSA proof, by the issuer.
+	members, isSet := b["proof"].([]any)
+	if !isSet {
+		members = []any{b["proof"]}
+	} else if len(signer.ProofSuites(b)) == 0 {
+		// The core counts no suites in an array that is no proof set.
 		return "", "", from, until, ReasonBindingMalformed
+	}
+	for _, member := range members {
+		proof, _ := member.(map[string]any)
+		if proof == nil || !proofrule.BoundToIssuer(proof, issuer) {
+			return "", "", from, until, ReasonBindingMalformed
+		}
 	}
 	return issuer, id.String(), from, until, ""
 }
@@ -620,6 +711,9 @@ type kept struct {
 	checked     bool
 	asked       atomic.Int64
 	told        sync.Map
+	// heldWith is the ML-DSA key (raw, as a string) both proofs last held
+	// under, so a call checked with that key does not check them again.
+	heldWith atomic.Value
 }
 
 // keyCountsFor is how long a key that a KeyResolver gave counts before it is
@@ -802,8 +896,11 @@ func (b *Bindings) Add(binding map[string]any) error {
 // verified checks a binding (all but its window) and says whose it is.
 func (b *Bindings) verified(binding map[string]any, resolver signer.KeyResolver) (string, *kept, error) {
 	opts := b.opts
+	// The Ed25519 proof now; the ML-DSA proof at each call, with the key that
+	// call was checked with.
 	opts.SkipWindow = true
 	opts.KeyResolver = resolver
+	opts.RequirePostQuantum = signer.Bool(false)
 	check := VerifyBinding(binding, opts)
 	reason := check.Reason
 	// A did:key holds its key. Any other key may be found later: a lookup that
@@ -828,22 +925,51 @@ func (b *Bindings) verified(binding map[string]any, resolver signer.KeyResolver)
 	return check.DID, one, nil
 }
 
-// signed reports whether k is signed by did, whose call was checked with key.
-// The log says why not, once for each reason.
-func (b *Bindings) signed(k *kept, did string, key ed25519.PublicKey, resolver signer.KeyResolver, now time.Time) bool {
+// signed reports whether k is signed by did, whose call was checked with
+// keys. The log says why not, once for each reason.
+func (b *Bindings) signed(k *kept, did string, keys signer.PeerKeys, resolver signer.KeyResolver, now time.Time) bool {
+	ml := rawMLDSA(keys.MLDSA)
+	if keys.MLDSA != nil || keys.PostQuantum {
+		// Both proofs, the ML-DSA one under the key of this call.
+		if held, _ := k.heldWith.Load().(string); ml == "" || held != ml {
+			k.heldWith.Store("")
+			return b.checkKept(k, did, keys, resolver, now)
+		}
+	}
 	if k.checked {
 		return true
 	}
 	if asked := k.asked.Load(); asked != 0 && now.Sub(time.Unix(0, asked)).Abs() <= keyCountsFor {
 		return true
 	}
+	return b.checkKept(k, did, keys, resolver, now)
+}
+
+// rawMLDSA is the bytes of key, "" for none.
+func rawMLDSA(key sign.PublicKey) string {
+	if key == nil {
+		return ""
+	}
+	raw, err := key.MarshalBinary()
+	if err != nil {
+		return ""
+	}
+	return string(raw)
+}
+
+func (b *Bindings) checkKept(k *kept, did string, keys signer.PeerKeys, resolver signer.KeyResolver, now time.Time) bool {
 	opts := b.opts
 	opts.SkipWindow = true
 	opts.KeyResolver = resolver
 	if resolver == nil {
-		opts.PublicKey = key
+		opts.PublicKey = keys.Ed25519
 	}
+	opts.MLDSAPublicKey = keys.MLDSA
+	opts.RequirePostQuantum = signer.Bool(keys.PostQuantum)
 	check := VerifyBinding(k.binding, opts)
+	if check.Valid && keys.MLDSA != nil {
+		k.heldWith.Store(rawMLDSA(keys.MLDSA))
+	}
 	// The agent's own key may change from call to call. The answer of the
 	// KeyResolver is kept for a while.
 	if check.Valid && resolver != nil {
@@ -892,11 +1018,12 @@ func (b *Bindings) heldFor(did string) []*kept {
 }
 
 // Refusal implements signer.PeerCheck: "" when peerSpiffeID is bound to
-// issuer at now, else a fixed detail. issuerKey is the key issuer's call was
-// checked with: the binding of an agent that is not a did:key must be signed
-// with it.
-func (b *Bindings) Refusal(issuer, peerSpiffeID string, presented any, issuerKey ed25519.PublicKey, now time.Time) string {
-	detail, _ := b.RefusalUntil(issuer, peerSpiffeID, presented, issuerKey, func() time.Time { return now })
+// issuer at now, else a fixed detail. keys are what issuer's call was checked
+// with: the binding of an agent that is not a did:key must be signed with
+// keys.Ed25519. When keys.PostQuantum is set or keys.MLDSA is given, a binding
+// counts only with both proofs, the ML-DSA one under keys.MLDSA.
+func (b *Bindings) Refusal(issuer, peerSpiffeID string, presented any, keys signer.PeerKeys, now time.Time) string {
+	detail, _ := b.RefusalUntil(issuer, peerSpiffeID, presented, keys, func() time.Time { return now })
 	return detail
 }
 
@@ -908,7 +1035,7 @@ func (b *Bindings) Refusal(issuer, peerSpiffeID string, presented any, issuerKey
 // gives the last moment the binding that counted still counts (its
 // validUntil plus the clock skew), so the guard can judge it again before and
 // after it marks the credential used.
-func (b *Bindings) RefusalUntil(issuer, peerSpiffeID string, presented any, issuerKey ed25519.PublicKey, clock func() time.Time) (string, time.Time) {
+func (b *Bindings) RefusalUntil(issuer, peerSpiffeID string, presented any, keys signer.PeerKeys, clock func() time.Time) (string, time.Time) {
 	if peerSpiffeID == "" {
 		return DetailNoPeer, time.Time{}
 	}
@@ -934,7 +1061,7 @@ func (b *Bindings) RefusalUntil(issuer, peerSpiffeID string, presented any, issu
 			if (k.spiffeID == peer.String()) != naming || now.Add(skew).Before(k.from) || now.Add(-skew).After(k.until) {
 				continue
 			}
-			if !b.signed(k, issuer, issuerKey, resolver, now) || !counts(k.until) {
+			if !b.signed(k, issuer, keys, resolver, now) || !counts(k.until) {
 				continue
 			}
 			if naming {
@@ -950,8 +1077,10 @@ func (b *Bindings) RefusalUntil(issuer, peerSpiffeID string, presented any, issu
 		opts.Now = now
 		opts.KeyResolver = resolver
 		if resolver == nil {
-			opts.PublicKey = issuerKey
+			opts.PublicKey = keys.Ed25519
 		}
+		opts.MLDSAPublicKey = keys.MLDSA
+		opts.RequirePostQuantum = signer.Bool(keys.PostQuantum)
 		check := VerifyBinding(presented, opts)
 		if check.Valid && check.DID == issuer && counts(check.ValidUntil) {
 			bound = append(bound, check.SpiffeID)

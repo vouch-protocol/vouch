@@ -13,7 +13,7 @@ import { tmpdir } from 'os';
 import { join, resolve } from 'path';
 
 import {
-  Agent,
+  AgentIdentity,
   AuthorityEpochs,
   GRANT_EPOCH_KEY,
   Guard,
@@ -69,9 +69,9 @@ function authorityKey() {
 }
 
 async function world() {
-  const owner = await Agent.create(undefined, { persist: false });
-  const gov = await Agent.create(undefined, { persist: false });
-  const worker = await Agent.create(undefined, { persist: false });
+  const owner = await AgentIdentity.create(undefined, { persist: false });
+  const gov = await AgentIdentity.create(undefined, { persist: false });
+  const worker = await AgentIdentity.create(undefined, { persist: false });
   const authority = authorityKey();
   const standing = await owner.sign({
     intent: { ...PAY, resource: TOOL, delegatee: gov.did },

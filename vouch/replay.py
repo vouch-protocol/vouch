@@ -21,19 +21,6 @@ error until the clock is past that end.
 Two stores are provided: :class:`MemoryReplayStore` (one process) and
 :class:`RedisReplayStore` (shared by every verifier instance, using
 ``SET key 1 NX EX ttl``).
-
-These are the names every Vouch Protocol SDK uses. Each one is the same
-class as its earlier name, which keeps working:
-
-==========================  ==========================
-Shared name                 Earlier name
-==========================  ==========================
-``ReplayStore``             ``NonceTrackerInterface``
-``MemoryReplayStore``       ``MemoryNonceTracker``
-``RedisReplayStore``        ``RedisNonceTracker``
-``ReplayStoreError``        ``NonceStoreError``
-``ReplayStoreFullError``    ``NonceStoreFullError``
-==========================  ==========================
 """
 
 import hashlib
@@ -64,21 +51,21 @@ DEFAULT_MAX_LIVE_ENTRIES = 1_000_000
 KEEP_ENDED_SECONDS = 120.0
 
 
-class NonceStoreError(Exception):
+class ReplayStoreError(Exception):
     """The replay store could not answer. Callers refuse the credential."""
 
 
 def check_clock(moment: float, dropped: float) -> None:
-    """Raise :class:`NonceStoreError` when ``moment`` is not past ``dropped``,
+    """Raise :class:`ReplayStoreError` when ``moment`` is not past ``dropped``,
     the latest end of an entry a store no longer holds. Such an entry may still
     count at ``moment``, so the store cannot say whether it was used."""
     if moment <= dropped:
-        raise NonceStoreError(
+        raise ReplayStoreError(
             "the clock was set back, so the replay store cannot say what was used before"
         )
 
 
-class NonceStoreFullError(NonceStoreError):
+class ReplayStoreFullError(ReplayStoreError):
     """The in-memory store is full of live entries and cannot take another."""
 
 
@@ -93,16 +80,16 @@ class NonceEntry:
 def _store_key(key: str) -> str:
     """The fixed-size form a key is stored under (SHA-256, hex)."""
     if not isinstance(key, str) or not key:
-        raise NonceStoreError("a replay key is a non-empty string")
+        raise ReplayStoreError("a replay key is a non-empty string")
     return hashlib.sha256(key.encode("utf-8")).hexdigest()
 
 
 def _expiry(expires_at: Union[int, float]) -> float:
     if isinstance(expires_at, bool) or not isinstance(expires_at, (int, float)):
-        raise NonceStoreError("expires_at is a number of seconds since the epoch")
+        raise ReplayStoreError("expires_at is a number of seconds since the epoch")
     value = float(expires_at)
     if not math.isfinite(value):
-        raise NonceStoreError("expires_at must be finite")
+        raise ReplayStoreError("expires_at must be finite")
     return value
 
 
@@ -135,12 +122,12 @@ def replay_key(issuer: str, proof_value: str) -> str:
     never contains a NUL, so the two parts cannot run together.
 
     Raises:
-        NonceStoreError: either part is not a non-empty string.
+        ReplayStoreError: either part is not a non-empty string.
     """
     if not isinstance(issuer, str) or not issuer:
-        raise NonceStoreError("issuer must be a non-empty string")
+        raise ReplayStoreError("issuer must be a non-empty string")
     if not isinstance(proof_value, str) or not proof_value:
-        raise NonceStoreError("proofValue must be a non-empty string")
+        raise ReplayStoreError("proofValue must be a non-empty string")
     inner = hashlib.sha256(proof_value.encode("utf-8")).digest()
     return hashlib.sha256(issuer.encode("utf-8") + b"\x00" + inner).hexdigest()
 
@@ -171,7 +158,7 @@ def replay_expiry(
     return until.timestamp() + float(timefmt.MAX_CLOCK_SKEW_SECONDS)
 
 
-class NonceTrackerInterface(ABC):
+class ReplayStore(ABC):
     """Abstract interface for replay stores."""
 
     async def check_and_mark(
@@ -183,9 +170,9 @@ class NonceTrackerInterface(ABC):
         recorded) and False when it was (a replay).
 
         Raises:
-            NonceStoreError: the store cannot answer; refuse the credential.
+            ReplayStoreError: the store cannot answer; refuse the credential.
         """
-        raise NonceStoreError(f"{type(self).__name__} has no atomic check_and_mark")
+        raise ReplayStoreError(f"{type(self).__name__} has no atomic check_and_mark")
 
     def check_and_mark_sync(
         self, key: str, expires_at: Union[int, float], now: Optional[float] = None
@@ -193,9 +180,9 @@ class NonceTrackerInterface(ABC):
         """Synchronous :meth:`check_and_mark`, for synchronous verifiers.
 
         Raises:
-            NonceStoreError: the store cannot answer, or has no synchronous form.
+            ReplayStoreError: the store cannot answer, or has no synchronous form.
         """
-        raise NonceStoreError(f"{type(self).__name__} has no synchronous check_and_mark")
+        raise ReplayStoreError(f"{type(self).__name__} has no synchronous check_and_mark")
 
     @abstractmethod
     async def is_used(self, jti: str) -> bool:
@@ -215,27 +202,27 @@ class NonceTrackerInterface(ABC):
         """Remove expired nonces. Returns count removed."""
 
 
-class MemoryNonceTracker(NonceTrackerInterface):
+class MemoryReplayStore(ReplayStore):
     """
     In-memory replay store with automatic expiration.
 
     Suitable for single-instance deployments. For several servers or very
-    high traffic, use the shared Redis store (RedisNonceTracker).
+    high traffic, use the shared Redis store (RedisReplayStore).
 
     Each entry lives until its credential's ``validUntil`` plus 120 seconds
     (see :func:`replay_expiry`), so ``max_size`` (default 1,000,000) bounds
     the credentials used within that time. Size it for that. Keys
     are stored as SHA-256 hashes, so a long key costs no more memory than a
     short one. When the store holds ``max_size`` live entries it first drops
-    expired ones, then refuses new ones (:class:`NonceStoreFullError`) instead
+    expired ones, then refuses new ones (:class:`ReplayStoreFullError`) instead
     of forgetting a live one, which would let that credential be replayed.
 
     Set the clock back to before the end of an entry that was dropped, and the
-    store cannot say what was used before: it raises :class:`NonceStoreError`
+    store cannot say what was used before: it raises :class:`ReplayStoreError`
     until the clock is past that end.
 
     Example:
-        >>> tracker = MemoryNonceTracker()
+        >>> tracker = MemoryReplayStore()
         >>> key = replay_key(issuer_did, proof["proofValue"])
         >>> keep = replay_expiry(valid_until, 30)  # validUntil + 120 s, any skew
         >>> if not tracker.check_and_mark_sync(key, keep):
@@ -321,7 +308,7 @@ class MemoryNonceTracker(NonceTrackerInterface):
         """Check if a nonce was already used (not atomic with mark_used).
 
         Raises:
-            NonceStoreError: the clock was set back, so the store cannot say.
+            ReplayStoreError: the clock was set back, so the store cannot say.
         """
         stored = _store_key(jti)
         with self._lock:
@@ -337,7 +324,7 @@ class MemoryNonceTracker(NonceTrackerInterface):
         """Mark a nonce as used.
 
         Raises:
-            NonceStoreFullError: the store is full of live entries.
+            ReplayStoreFullError: the store is full of live entries.
         """
         stored = _store_key(jti)
         until = _expiry(expires_at)
@@ -366,7 +353,7 @@ class MemoryNonceTracker(NonceTrackerInterface):
                 self._cleanup_now(ended_by)
         if len(self._nonces) >= self._max_size:
             self._stats["refused_full"] += 1
-            raise NonceStoreFullError("replay store is full of live entries")
+            raise ReplayStoreFullError("replay store is full of live entries")
 
     def _cleanup_now(self, now: Optional[float] = None) -> int:
         """Remove expired nonces, soonest first. The caller holds the lock."""
@@ -415,13 +402,13 @@ async def _maybe_await(value: Any) -> Any:
     return value
 
 
-class RedisNonceTracker(NonceTrackerInterface):
+class RedisReplayStore(ReplayStore):
     """
     Redis-backed replay store for distributed deployments.
 
     ``check_and_mark`` is one ``SET key 1 NX EX ttl``: Redis records the key
     only if it is absent, so two verifier instances can never both accept the
-    same credential. Any Redis error raises :class:`NonceStoreError` (fail
+    same credential. Any Redis error raises :class:`ReplayStoreError` (fail
     closed). Keys are ``key_prefix`` plus the SHA-256 of the replay key.
 
     Keep the Redis server's clock and every verifier's clock within
@@ -431,7 +418,7 @@ class RedisNonceTracker(NonceTrackerInterface):
 
     Example:
         >>> import redis.asyncio as redis
-        >>> tracker = RedisNonceTracker(redis.Redis(host="localhost", port=6379))
+        >>> tracker = RedisReplayStore(redis.Redis(host="localhost", port=6379))
         >>> key = replay_key(issuer_did, proof["proofValue"])
         >>> keep = replay_expiry(valid_until, 30)  # validUntil + 120 s, any skew
         >>> if not await tracker.check_and_mark(key, keep):
@@ -470,7 +457,7 @@ class RedisNonceTracker(NonceTrackerInterface):
         """Synchronous :meth:`check_and_mark`, for a sync Redis client.
 
         Raises:
-            NonceStoreError: on any Redis error, or when the client is async.
+            ReplayStoreError: on any Redis error, or when the client is async.
         """
         name = self._key(key)
         ttl = self._ttl(expires_at, now)
@@ -479,12 +466,12 @@ class RedisNonceTracker(NonceTrackerInterface):
         try:
             created = self._redis.set(name, "1", nx=True, ex=ttl)
         except Exception as exc:  # noqa: BLE001 - any store failure fails closed
-            raise NonceStoreError("replay store unavailable") from exc
+            raise ReplayStoreError("replay store unavailable") from exc
         if inspect.isawaitable(created):
             close = getattr(created, "close", None)
             if close is not None:
                 close()
-            raise NonceStoreError("an async Redis client needs the async check_and_mark")
+            raise ReplayStoreError("an async Redis client needs the async check_and_mark")
         return bool(created)
 
     async def check_and_mark(
@@ -493,7 +480,7 @@ class RedisNonceTracker(NonceTrackerInterface):
         """Atomically record ``key`` with ``SET NX EX``; False when it was already there.
 
         Raises:
-            NonceStoreError: on any Redis error.
+            ReplayStoreError: on any Redis error.
         """
         name = self._key(key)
         ttl = self._ttl(expires_at, now)
@@ -502,7 +489,7 @@ class RedisNonceTracker(NonceTrackerInterface):
         try:
             created = await _maybe_await(self._redis.set(name, "1", nx=True, ex=ttl))
         except Exception as exc:  # noqa: BLE001 - any store failure fails closed
-            raise NonceStoreError("replay store unavailable") from exc
+            raise ReplayStoreError("replay store unavailable") from exc
         return bool(created)
 
     def _release_sync(self, key: str) -> None:
@@ -517,19 +504,19 @@ class RedisNonceTracker(NonceTrackerInterface):
         """Check if a key exists in Redis (not atomic with mark_used).
 
         Raises:
-            NonceStoreError: on any Redis error.
+            ReplayStoreError: on any Redis error.
         """
         try:
             exists = await _maybe_await(self._redis.exists(self._key(jti)))
         except Exception as exc:  # noqa: BLE001 - any store failure fails closed
-            raise NonceStoreError("replay store unavailable") from exc
+            raise ReplayStoreError("replay store unavailable") from exc
         return bool(exists)
 
     async def mark_used(self, jti: str, expires_at: int) -> None:
         """Mark a key as used with a TTL matching its expiry.
 
         Raises:
-            NonceStoreError: on any Redis error.
+            ReplayStoreError: on any Redis error.
         """
         ttl = self._ttl(expires_at, None)
         if ttl is None:
@@ -537,7 +524,7 @@ class RedisNonceTracker(NonceTrackerInterface):
         try:
             await _maybe_await(self._redis.setex(self._key(jti), ttl, "1"))
         except Exception as exc:  # noqa: BLE001 - any store failure fails closed
-            raise NonceStoreError("replay store unavailable") from exc
+            raise ReplayStoreError("replay store unavailable") from exc
 
     async def cleanup_expired(self) -> int:
         """Redis handles expiration automatically via TTL."""
@@ -555,23 +542,14 @@ class NonceTrackerFactory:
     """Factory for creating appropriate nonce tracker."""
 
     @staticmethod
-    def create_memory(max_size: int = DEFAULT_MAX_LIVE_ENTRIES) -> MemoryNonceTracker:
+    def create_memory(max_size: int = DEFAULT_MAX_LIVE_ENTRIES) -> MemoryReplayStore:
         """Create an in-memory nonce tracker."""
-        return MemoryNonceTracker(max_size=max_size)
+        return MemoryReplayStore(max_size=max_size)
 
     @staticmethod
-    def create_redis(redis_client, key_prefix: str = "vouch:nonce:") -> RedisNonceTracker:
+    def create_redis(redis_client, key_prefix: str = "vouch:nonce:") -> RedisReplayStore:
         """Create a Redis-backed nonce tracker."""
-        return RedisNonceTracker(redis_client, key_prefix=key_prefix)
-
-
-#: The names every Vouch Protocol SDK uses. Each is the same class as the
-#: earlier name beside it: one class, two names.
-ReplayStore = NonceTrackerInterface
-MemoryReplayStore = MemoryNonceTracker
-RedisReplayStore = RedisNonceTracker
-ReplayStoreError = NonceStoreError
-ReplayStoreFullError = NonceStoreFullError
+        return RedisReplayStore(redis_client, key_prefix=key_prefix)
 
 
 __all__ = [
@@ -581,12 +559,7 @@ __all__ = [
     "RedisReplayStore",
     "ReplayStoreError",
     "ReplayStoreFullError",
-    "NonceStoreError",
-    "NonceStoreFullError",
     "NonceEntry",
-    "NonceTrackerInterface",
-    "MemoryNonceTracker",
-    "RedisNonceTracker",
     "NonceTrackerFactory",
     "replay_key",
     "replay_expiry",

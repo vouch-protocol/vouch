@@ -53,7 +53,7 @@ export const BINARY_NAME = 'vouch-sidecar';
 export const NOT_FOUND_STATUS = 127;
 
 /** The sidecar release this package downloads (the `sidecar-v<version>` tag). */
-export const SIDECAR_VERSION = '0.8.0';
+export const SIDECAR_VERSION = '1.0.0';
 /** Download a different sidecar release. */
 export const VERSION_ENV = 'VOUCH_SIDECAR_VERSION';
 /** Where the releases are, for a mirror: https only (plain http only on this machine). */
@@ -164,8 +164,6 @@ export interface FindOptions extends PlatformOptions {
   /** Where progress lines go (default: standard error). */
   log?: (line: string) => void;
 }
-
-export type DownloadOptions = FindOptions;
 
 function executable(file: string): boolean {
   try {
@@ -528,7 +526,7 @@ function sameDigest(a: string, b: string): boolean {
  */
 export async function downloadSidecarBinary(
   env: NodeJS.ProcessEnv = process.env,
-  opts: DownloadOptions = {}
+  opts: FindOptions = {}
 ): Promise<string> {
   const log = opts.log ?? ((line: string) => process.stderr.write(`${line}\n`));
   const tag = platformTag(opts);
@@ -737,7 +735,7 @@ export function findSidecarBinary(env: NodeJS.ProcessEnv = process.env, opts: Fi
  * is not set, downloadSidecarBinary. */
 export async function findOrDownloadSidecarBinary(
   env: NodeJS.ProcessEnv = process.env,
-  opts: DownloadOptions = {}
+  opts: FindOptions = {}
 ): Promise<string> {
   try {
     return findSidecarBinary(env, opts);

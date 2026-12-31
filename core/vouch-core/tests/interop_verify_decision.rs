@@ -7,7 +7,7 @@ mod common;
 use serde_json::Value;
 use std::fs;
 
-use vouch_core::decision::{decide_json, MISSING_MLDSA44_KEY};
+use vouch_core::decision::{decide_json, MISSING_MLDSA_KEY};
 
 fn vector(folder: &str) -> Value {
     let path = format!(
@@ -30,10 +30,10 @@ fn decisions_match_reference() {
         match decide_json(&case["request"]) {
             Err(e) => {
                 let ok = match expect["error"].as_str() {
-                    Some("missing_mldsa44_key") => e.to_string().contains(MISSING_MLDSA44_KEY),
+                    Some("missing_mldsa_key") => e.to_string().contains(MISSING_MLDSA_KEY),
                     // The reference raised on a setting; the core refuses the
                     // request.
-                    Some("invalid_request") => !e.to_string().contains(MISSING_MLDSA44_KEY),
+                    Some("invalid_request") => !e.to_string().contains(MISSING_MLDSA_KEY),
                     _ => false,
                 };
                 if !ok && !common::needs_std(&e.to_string()) {
@@ -84,7 +84,9 @@ fn decisions_match_reference() {
 fn artifacts_of_release_4_3_0() {
     let v = vector("compat-4.3.0");
     let cases = v["cases"].as_array().expect("cases");
-    assert_eq!(cases.len(), 48);
+    // 16 requests for each of 3 producers, and 13 of each asked again with
+    // requirePostQuantum false, where 5.0 answers otherwise than 4.4.
+    assert_eq!(cases.len(), 87);
     for case in cases {
         let (name, expect) = (case["name"].as_str().unwrap(), &case["expect"]);
         let got = match decide_json(&case["request"]) {
@@ -160,7 +162,7 @@ fn fetch_plan_names_only_what_the_decision_needs() {
     assert!(plan["statusLists"].as_array().unwrap().is_empty());
     // No trusted roots: refused before any fetch.
     let mut untrusted = revoked;
-    untrusted.as_object_mut().unwrap().remove("trustedRoots");
+    untrusted.as_object_mut().unwrap().remove("trustedRoot");
     let plan = fetch_plan_json(&with_phase(untrusted, "documents")).unwrap();
     assert!(plan["refusal"]
         .as_str()

@@ -24,7 +24,7 @@ import java.util.concurrent.Future;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-/** Guard.revoke, unrevoke and revoked, and the script calls in Revoking (new in 4.5.0), with the real core. */
+/** Guard.revoke, unrevoke and revoked, and the script calls in Revoking (new in 5.0.0), with the real core. */
 class GuardRevokeTest {
 
     private static final String IN_MEMORY = "This guard's policy is in memory, so it has no revoked list. Give the "
@@ -67,7 +67,7 @@ class GuardRevokeTest {
     }
 
     private String policyText(String checks) {
-        return "{\n  \"version\": 1,\n  \"target\": \"crm\",\n  \"trust\": {\"issuers\": [\"" + agent.did() + "\"]},\n"
+        return "{\n  \"version\": 1,\n  \"target\": \"crm\",\n  \"trust\": {\"keys\": " + PinnedKeys.text(agent) + ", \"issuers\": [\"" + agent.did() + "\"]},\n"
                 + checks + "  \"rules\": [{\"did\": \"" + agent.did()
                 + "\", \"allow\": [{\"action\": \"read\", \"resource\": \"customers/**\"}]}]\n}\n";
     }
@@ -261,7 +261,7 @@ class GuardRevokeTest {
 
     @Test
     void aPolicyInMemoryHasNoList() {
-        Guard gate = new Guard(new Rules().target("crm").issuers(agent.did()).allow("read", "customers/**"));
+        Guard gate = new Guard(PinnedKeys.pin(new Rules().target("crm"), agent).issuers(agent.did()).allow("read", "customers/**"));
         assertEquals(IN_MEMORY, assertThrows(PolicyException.class, () -> gate.revoke(agent.did())).getMessage());
         assertEquals(IN_MEMORY, assertThrows(PolicyException.class, () -> gate.unrevoke(agent.did())).getMessage());
         assertEquals(IN_MEMORY, assertThrows(PolicyException.class, gate::revoked).getMessage());

@@ -94,7 +94,7 @@ def test_a_credential_from_a_did_webvh_issuer_verifies(served):
     log = served(gen.basic())
     cred = _signer(log.did).sign(intent=INTENT)
     ok, passport = Verifier(allow_did_resolution=True).check_vouch_credential(cred)
-    assert ok is True and passport.iss == log.did
+    assert ok is True and passport.issuer == log.did
     assert served.fetched == ["https://example.com/.well-known/did.jsonl"]
     ok, _ = vouch.verify(cred, replay_store=False)
     assert ok is True
@@ -182,13 +182,12 @@ def test_a_did_web_issuer_never_takes_the_did_webvh_path(monkeypatch):
 
 
 def test_a_published_mldsa44_key_makes_the_post_quantum_proof_required(served):
-    pytest.importorskip("pqcrypto", reason="pqcrypto not installed")
     vector = json.loads(
         (ROOT / "test-vectors" / "hybrid-eddsa-mldsa44" / "vector.json").read_text()
     )
     keypair = (
-        base64.b64decode(vector["mldsa44"]["public_key_b64"]),
-        base64.b64decode(vector["mldsa44"]["secret_key_b64"]),
+        base64.b64decode(vector["mldsa"]["public_key_b64"]),
+        base64.b64decode(vector["mldsa"]["secret_key_b64"]),
     )
     log = gen.Log()
     template = gen.TEMPLATE
@@ -199,13 +198,13 @@ def test_a_published_mldsa44_key_makes_the_post_quantum_proof_required(served):
     pq_vm["id"] = hybrid_verification_method_pair(template + "#key-1")[1]
     state["assertionMethod"][1] = pq_vm["id"]
     served(log.create([1], gen.at(0), gen.genesis([1]), state))
-    signer = _signer(log.did, mldsa44_keypair=keypair)
+    signer = _signer(log.did, mldsa_keypair=keypair)
     verifier = Verifier(allow_did_resolution=True, replay_store=False)
     ok, _ = verifier.check_vouch_credential(signer.sign(intent=INTENT))
     assert ok is False
     outcome = verifier.check_vouch_credential(signer.sign(intent=INTENT))
     assert outcome.reason == "a post-quantum proof is required"
-    ok, _ = verifier.check_vouch_credential(signer.sign_hybrid(intent=INTENT))
+    ok, _ = verifier.check_vouch_credential(signer.sign_post_quantum(intent=INTENT))
     assert ok is True
 
 
@@ -241,17 +240,17 @@ def test_a_delegation_chain_can_start_at_a_did_webvh_root(served):
         valid_seconds=3600,
     )
     leaf = agent.sign(intent=INTENT, parent_credential=grant)
-    assert verify_delegation_chain(leaf, trusted_roots=[log.did], allow_did_resolution=True) is None
+    assert verify_delegation_chain(leaf, trusted_root=[log.did], allow_did_resolution=True) is None
     assert (
-        verify_delegation_chain(leaf, trusted_roots=["example.com"], allow_did_resolution=True)
+        verify_delegation_chain(leaf, trusted_root=["example.com"], allow_did_resolution=True)
         == "untrusted_principal"
     )
     assert (
-        verify_delegation_chain(leaf, trusted_roots=[log.did], allow_did_resolution=False)
+        verify_delegation_chain(leaf, trusted_root=[log.did], allow_did_resolution=False)
         == "delegation_issuer_key_unresolved"
     )
     ok, _ = Verifier(allow_did_resolution=True, replay_store=False).check_vouch_credential(
-        leaf, trusted_roots=[log.did]
+        leaf, trusted_root=[log.did]
     )
     assert ok is True
 
@@ -262,12 +261,12 @@ def test_a_did_webvh_issuer_can_be_pinned_by_a_trusted_root_key(served):
     # is not found, so the pinned key decides.
     log = gen.basic()
     verifier = Verifier(
-        trusted_roots={log.did: _public_jwk(100)}, require_trusted_issuer=True, replay_store=False
+        trusted_root={log.did: _public_jwk(100)}, require_trusted_issuer=True, replay_store=False
     )
     ok, _ = verifier.check_vouch_credential(_signer(log.did).sign(intent=INTENT))
     assert ok is True
     assert [u for u in served.fetched if u.endswith("/did.jsonl")] == served.fetched
-    other = Verifier(trusted_roots={"example.com": _public_jwk(100)}, require_trusted_issuer=True)
+    other = Verifier(trusted_root={"example.com": _public_jwk(100)}, require_trusted_issuer=True)
     ok, _ = other.check_vouch_credential(_signer(log.did).sign(intent=INTENT))
     assert ok is False
 
@@ -353,7 +352,7 @@ def test_hasura_maps_a_did_webvh_issuer_by_its_exact_did():
     did = gen.basic("agents.acme.com").did
 
     class Passport:
-        iss = did
+        issuer = did
         delegation_chain = []
         reputation_score = None
 
@@ -525,7 +524,7 @@ def test_a_delegation_chain_root_cannot_be_rolled_back(served):
     leaf = agent.sign(intent=INTENT, parent_credential=grant)
     served(log)
     assert (
-        verify_delegation_chain(leaf, trusted_roots=[log.did], allow_did_resolution=True)
+        verify_delegation_chain(leaf, trusted_root=[log.did], allow_did_resolution=True)
         == "delegation_signature_invalid"
     )
     # The root is pinned: it stays in the record whatever else comes and goes.
@@ -533,12 +532,12 @@ def test_a_delegation_chain_root_cannot_be_rolled_back(served):
     served(log, log.truncated(1))
     _forget_states()
     assert (
-        verify_delegation_chain(leaf, trusted_roots=[log.did], allow_did_resolution=True)
+        verify_delegation_chain(leaf, trusted_root=[log.did], allow_did_resolution=True)
         == "delegation_issuer_key_unresolved"
     )
     assert (
         verify_delegation_chain(
-            leaf, trusted_roots=[log.did], allow_did_resolution=True, did_webvh_record=False
+            leaf, trusted_root=[log.did], allow_did_resolution=True, did_webvh_record=False
         )
         is None
     )
@@ -550,7 +549,7 @@ def test_the_verifier_pins_its_did_webvh_trusted_roots(served):
     record = did_webvh.MemoryVersionRecord(max_dids=1)
     verifier = Verifier(allow_did_resolution=True, replay_store=False, did_webvh_record=record)
     ok, _ = verifier.check_vouch_credential(
-        _signer(log.did).sign(intent=INTENT), trusted_roots=[log.did, web_root]
+        _signer(log.did).sign(intent=INTENT), trusted_root=[log.did, web_root]
     )
     assert ok is True
     assert list(record._pinned) == [log.did]
@@ -572,7 +571,7 @@ def test_a_log_fetcher_verifies_without_the_network(served):
         return log.bytes()
 
     ok, passport = vouch.verify(cred, replay_store=False, did_log_fetcher=fetch)
-    assert ok is True and passport.iss == log.did
+    assert ok is True and passport.issuer == log.did
     assert asked == ["https://example.com/dids/issuer/did.jsonl"]
     assert served.fetched == []
     ok, _ = Verifier.verify(cred, replay_store=False, did_log_fetcher=fetch)
@@ -651,7 +650,7 @@ def test_a_delegation_chain_takes_a_log_fetcher(served):
     leaf = agent.sign(intent=INTENT, parent_credential=grant)
     reason = verify_delegation_chain(
         leaf,
-        trusted_roots=[log.did],
+        trusted_root=[log.did],
         allow_did_resolution=True,
         did_log_fetcher=lambda url: log.bytes(),
     )
@@ -714,7 +713,7 @@ def test_a_created_did_issues_credentials_that_verify(served):
     keys.did = did
     cred = Signer.from_keypair(keys).sign(intent=INTENT)
     ok, passport = vouch.verify(cred, replay_store=False, did_log_fetcher=lambda url: log)
-    assert ok is True and passport.iss == did
+    assert ok is True and passport.issuer == did
     # Published at its URL, it verifies the same way over HTTPS.
     served.fetched.clear()
     did_webvh._STATES.clear()

@@ -10,7 +10,10 @@
 //! 2. The host signs the signing input with its key.
 //! 3. [`finish`] attaches the signature and checks the proof under the public
 //!    key, so a wrong key or a wrong signature never leaves the core as a
-//!    signed credential.
+//!    signed credential. It then adds the ML-DSA proof beside it from the
+//!    signer's ML-DSA key pair (`mldsaSecretKey` and `mldsaPublicKey`), as
+//!    every builder signs with both proofs by default; `postQuantum: false`
+//!    keeps the Ed25519 proof alone.
 //!
 //! How [`prepare`] builds without the seed: it runs the builder twice, each
 //! time with a fresh random stand-in seed, and puts the caller's key wherever
@@ -125,6 +128,17 @@ pub fn prepare(name: &str, request_json: &str, host_now: &str) -> Result<String>
     if public.len() != 32 {
         return Err(err("publicKey must be 32 bytes"));
     }
+    // The host signs the Ed25519 proof; finish adds the ML-DSA one. So the
+    // builder runs for the Ed25519 proof alone, and the ML-DSA key pair goes
+    // to finish, never here.
+    if let Some(Value::Object(params)) = request.get_mut("params") {
+        if params.contains_key("mldsaSecretKey") || params.contains_key("mldsaPublicKey") {
+            return Err(err(
+                "a prepare request carries no ML-DSA key: give it to finish",
+            ));
+        }
+        params.insert("postQuantum".into(), Value::Bool(false));
+    }
 
     let (first, proof) = strip(build_once(name, seed_field, &request, &real_mb, host_now)?)?;
     let (second, proof2) = strip(build_once(name, seed_field, &request, &real_mb, host_now)?)?;
@@ -146,9 +160,11 @@ pub fn prepare(name: &str, request_json: &str, host_now: &str) -> Result<String>
 }
 
 /// Attach the host's signature to a prepared credential: `{credential,
-/// signature, publicKey}` (signature and key in standard base64). The proof
-/// must verify under `publicKey`, or the call fails. Answers the signed
-/// credential.
+/// signature, publicKey, mldsaSecretKey?, mldsaPublicKey?, postQuantum?}`
+/// (signature and keys in standard base64). The proof must verify under
+/// `publicKey`, or the call fails. With the ML-DSA key pair the ML-DSA proof
+/// goes beside it; without one the call is refused unless `postQuantum` is
+/// false. Answers the signed credential.
 pub fn finish(request_json: &str) -> Result<String> {
     let request: Value = crate::authority_state::parse_json_no_duplicates(request_json)?;
     let b64 = |k: &str| -> Result<Vec<u8>> {
@@ -182,7 +198,12 @@ pub fn finish(request_json: &str) -> Result<String> {
     if !data_integrity::verify_proof(&credential, &public)? {
         return Err(err("the signature does not verify under publicKey"));
     }
-    Ok(credential.to_string())
+    match crate::hybrid::record_signer(&request, true)? {
+        None => Ok(credential.to_string()),
+        Some(key) => {
+            Ok(crate::robotics_json::with_mldsa_proof(&credential.to_string(), &key)?.to_string())
+        }
+    }
 }
 
 #[cfg(test)]
@@ -214,6 +235,7 @@ mod tests {
         let (kp, mut req) = seed_request(&seed);
         let mut with_seed = req.clone();
         with_seed["signerSeed"] = json!(STANDARD.encode(seed));
+        with_seed["params"]["postQuantum"] = json!(false);
         let direct: Value = serde_json::from_str(
             &robotics_call::call(
                 "build_physical_scope_credential",
@@ -239,6 +261,7 @@ mod tests {
                     "credential": prepared["credential"],
                     "signature": STANDARD.encode(sig),
                     "publicKey": STANDARD.encode(kp.public_key()),
+                    "postQuantum": false,
                 })
                 .to_string(),
             )
@@ -273,6 +296,7 @@ mod tests {
                 "credential": v["credential"],
                 "signature": STANDARD.encode(kp.sign(&input)),
                 "publicKey": STANDARD.encode(kp.public_key()),
+                "postQuantum": false,
             })
             .to_string(),
         );
@@ -299,10 +323,87 @@ mod tests {
                 "credential": prepared["credential"],
                 "signature": STANDARD.encode(bad),
                 "publicKey": STANDARD.encode(kp.public_key()),
+                "postQuantum": false,
             })
             .to_string(),
         );
         assert!(r.is_err());
+    }
+
+    /// Sign a prepared credential with the host's Ed25519 key and hand it to
+    /// finish with `extra` members.
+    fn finish_with(extra: Value) -> Result<String> {
+        let (kp, mut req) = seed_request(&[7u8; 32]);
+        req["publicKey"] = json!(STANDARD.encode(kp.public_key()));
+        let prepared: Value = serde_json::from_str(
+            &prepare("build_physical_scope_credential", &req.to_string(), NOW).unwrap(),
+        )
+        .unwrap();
+        let input = STANDARD
+            .decode(prepared["signingInput"].as_str().unwrap())
+            .unwrap();
+        let mut done = json!({
+            "credential": prepared["credential"],
+            "signature": STANDARD.encode(kp.sign(&input)),
+            "publicKey": STANDARD.encode(kp.public_key()),
+        });
+        for (k, v) in extra.as_object().unwrap() {
+            done[k] = v.clone();
+        }
+        finish(&done.to_string())
+    }
+
+    #[test]
+    #[cfg_attr(not(feature = "std"), ignore = "needs a random source (std)")]
+    fn finish_adds_the_mldsa_proof_by_default() {
+        let pq = crate::pq::MlDsaKeyPair::generate(crate::pq::MlDsaLevel::L44).unwrap();
+        let signed: Value = serde_json::from_str(
+            &finish_with(json!({
+                "mldsaSecretKey": STANDARD.encode(&pq.secret_key()[..]),
+                "mldsaPublicKey": STANDARD.encode(pq.public_key()),
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+        let proofs = signed["proof"].as_array().expect("a proof set");
+        assert_eq!(proofs.len(), 2);
+        assert_eq!(proofs[0]["cryptosuite"], json!("eddsa-jcs-2022"));
+        assert_eq!(proofs[1]["cryptosuite"], json!("mldsa44-jcs-2024"));
+        // Both proofs hold under the default rule once the ML-DSA key is known.
+        let kp = Ed25519KeyPair::from_seed(&[7u8; 32]);
+        let mldsa = crate::multikey::encode_mldsa_public(&pq.public_key()).unwrap();
+        let rule = json!({"mldsaKeys": {kp.did_key(): mldsa}}).to_string();
+        let out = crate::robotics_json::verify_physical_scope_credential(
+            &signed.to_string(),
+            &kp.public_key(),
+            None,
+            None,
+            NOW,
+            Some(&rule),
+        )
+        .unwrap();
+        assert_ne!(out, "null");
+    }
+
+    #[test]
+    #[cfg_attr(not(feature = "std"), ignore = "needs a random source (std)")]
+    fn finish_refuses_without_an_mldsa_key_unless_opted_out() {
+        let e = finish_with(json!({})).unwrap_err().to_string();
+        assert!(e.contains("ML-DSA") || e.contains("post-quantum"), "{e}");
+        let alone: Value =
+            serde_json::from_str(&finish_with(json!({"postQuantum": false})).unwrap()).unwrap();
+        assert!(alone["proof"].is_object());
+    }
+
+    #[test]
+    fn prepare_refuses_an_mldsa_key() {
+        let (kp, mut req) = seed_request(&[7u8; 32]);
+        req["publicKey"] = json!(STANDARD.encode(kp.public_key()));
+        req["params"]["mldsaSecretKey"] = json!("AAAA");
+        let e = prepare("build_physical_scope_credential", &req.to_string(), NOW)
+            .unwrap_err()
+            .to_string();
+        assert!(e.contains("finish"), "{e}");
     }
 
     #[test]

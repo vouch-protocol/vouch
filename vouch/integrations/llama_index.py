@@ -8,7 +8,7 @@ runs. It takes ``FunctionTool`` objects, any other LlamaIndex tool (a
 ``QueryEngineTool``, the tools ``McpToolSpec`` loads from an MCP server), or
 plain functions.
 
-Under a grant (``parent=``) every call is signed as a link of the grant's
+Under a grant (``parent_credential=``) every call is signed as a link of the grant's
 chain. A call outside the grant, over its ``maxSpend``, under an expired
 grant, or with no identity to sign it does not run: the model gets the
 refusal as the tool's output and the run goes on. Pass
@@ -120,7 +120,7 @@ def sign_tools(
     tools: Sequence[Any],
     *,
     signer: Optional[Signer] = None,
-    parent: Optional[ParentCredential] = None,
+    parent_credential: Optional[ParentCredential] = None,
     action: Optional[ActionField] = None,
     target: Optional[IntentField] = None,
     resource: Optional[IntentField] = None,
@@ -128,7 +128,7 @@ def sign_tools(
     valid_seconds: Optional[int] = None,
     on_signed: Optional[OnSigned] = None,
     on_refused: str = "answer",
-    post_quantum: bool = False,
+    post_quantum: bool = True,
 ) -> List[BaseTool]:
     """Sign every tool in a list for a LlamaIndex agent.
 
@@ -148,7 +148,7 @@ def sign_tools(
     signing = CallSigner(
         _FRAMEWORK,
         signer=signer,
-        parent=parent,
+        parent_credential=parent_credential,
         action=action,
         target=target,
         resource=resource,
@@ -185,13 +185,13 @@ def _sign_function_tool(tool: FunctionTool, signing: CallSigner) -> FunctionTool
     # a signed function in it. Made again from the unsigned one, it is signed
     # once, like the other.
     if _made_by(sync_to_async, asynchronous) and is_signed(sync):
-        unsigned = to_wrap(sync, signing.has_options)
+        unsigned = to_wrap(sync, signing.given_settings)
         if unsigned is None:
             return tool
         signing = signing.over(sync)
         sync, asynchronous = unsigned, sync_to_async(unsigned)
     elif _made_by(async_to_sync, sync) and is_signed(asynchronous):
-        unsigned = to_wrap(asynchronous, signing.has_options)
+        unsigned = to_wrap(asynchronous, signing.given_settings)
         if unsigned is None:
             return tool
         signing = signing.over(asynchronous)

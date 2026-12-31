@@ -423,11 +423,14 @@ _NAMED_MULTIBASE_RE = re.compile(
     rf"(?P<value>z{_B58}{{40,8000}}|u{_B64U}{{40,8000}})(?![A-Za-z0-9_-]){_Q}?"
 )
 # The fixed first letters of a private Multikey (ed25519-priv, mldsa-44-priv,
-# slhdsa-sha2-128s-priv) and its full length. Its codec is read as well.
+# mldsa-65-priv, mldsa-87-priv, slhdsa-sha2-128s-priv) and its full length.
+# Its codec is read as well. An ML-DSA key is written in base64url ("u") now,
+# and older files hold an ML-DSA-44 key in base58btc ("z").
 _BARE_MULTIKEY_RE = re.compile(
     _FREE
     + rf"(?P<value>(?:z3u2{_B58}{{44}}|zHF[TU]{_B58}{{3496}})(?![A-Za-z0-9])"
-    + rf"|unS[YZab]{_B64U}{{85}}(?!{_B64U}))"
+    + rf"|(?:unS[YZab]{_B64U}{{85}}|uly[YZab]{_B64U}{{3413}}|umC[YZab]{_B64U}{{5376}}"
+    + rf"|umS[YZab]{_B64U}{{6528}})(?!{_B64U}))"
 )
 
 _ED25519 = "Ed25519"
@@ -445,11 +448,18 @@ def _multikey(value: str) -> Tuple[Optional[str], Optional[bytes]]:
     prefix, key = raw[:2], raw[2:]
     if prefix == multikey.ED25519_PRIV_PREFIX:
         return _ED25519, key
-    if prefix in (multikey.MLDSA44_PRIV_PREFIX, multikey.SLHDSA128_PRIV_PREFIX):
+    if prefix in (
+        multikey.MLDSA44_PRIV_PREFIX,
+        multikey.MLDSA65_PRIV_PREFIX,
+        multikey.MLDSA87_PRIV_PREFIX,
+        multikey.SLHDSA128_PRIV_PREFIX,
+    ):
         return _POST_QUANTUM, key
     if prefix in (
         multikey.ED25519_PUB_PREFIX,
         multikey.MLDSA44_PUB_PREFIX,
+        multikey.MLDSA65_PUB_PREFIX,
+        multikey.MLDSA87_PUB_PREFIX,
         multikey.SLHDSA128_PUB_PREFIX,
     ):
         return "public", key
@@ -824,7 +834,7 @@ def find_did_document_keys(text: str) -> Iterator[Found]:
 # little too much in an error message does no harm.
 _BROKEN_RE = re.compile(
     rf"(?<![A-Za-z0-9])(?P<multikey>(?:z3u2[A-Za-z0-9]{{12,}}|zHF[TU][A-Za-z0-9]{{60,}}"
-    rf"|unS[YZab]{_B64U}{{40,}}))"
+    rf"|(?:unS|uly|umC|umS)[YZab]{_B64U}{{40,}}))"
     rf"|{_MEMBER_START}{_Q}d{_Q}{_SEP}[\[\s]{{0,20}}{_Q}?"
     r"(?P<d>(?:[A-Za-z0-9_+/-]|\\{1,15}u[0-9a-fA-F]{4}){16,}=*)"
     rf"|private_key{_Q}{_SEP}{_Q}(?P<row>[A-Za-z0-9+/]{{40,}}=*)"
@@ -1001,7 +1011,8 @@ def hide_name_keys(name: str) -> str:
 #: JSON, or 43 base64 letters and "=". The Go and TypeScript SDKs use the
 #: same rule.
 _SETTING_KEY_RE = re.compile(
-    r"(z3u2|zHF[TU]|unS[YZab])|(?i:seed|private)|[0-9a-fA-F]{64}|[A-Za-z0-9_-]{43}"
+    r"(z3u2|zHF[TU]|(?:unS|uly|umC|umS)[YZab])|(?i:seed|private)|[0-9a-fA-F]{64}"
+    r"|[A-Za-z0-9_-]{43}"
     r"|[{\[]|[A-Za-z0-9+/]{43}="
 )
 #: A run of base64 letters with a "+" in it, which a path seldom has.

@@ -20,7 +20,7 @@ from test_guard_mcp import META_KEY, make_guard, signed_args  # noqa: E402
 
 from vouch.guard import Guard  # noqa: E402
 from vouch.guard.mcp import FastMCP, guard_server  # noqa: E402
-from vouch.replay import MemoryNonceTracker  # noqa: E402
+from vouch.replay import MemoryReplayStore  # noqa: E402
 
 TARGET = "shop"
 TABLE = {"table": "users"}
@@ -169,7 +169,7 @@ def _trusting(dids, target):
     rules = [{"did": did, "allow": [{"action": "*", "resource": "**"}]} for did in dids]
     return Guard(
         policy({"issuers": list(dids)}, rules, target=target, checks={"revocation": False}),
-        replay_store=MemoryNonceTracker(),
+        replay_store=MemoryReplayStore(),
     )
 
 

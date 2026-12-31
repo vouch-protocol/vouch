@@ -2,7 +2,7 @@ package signer
 
 import "time"
 
-// Steps registered before they begin (new in the next release), as
+// Steps registered before they begin (new in sidecar 1.0.0), as
 // vouch.profiles.pacing.prereg does it in Python. The rules, and every
 // reason, are the Rust core's. Records are JSON objects. An error is a
 // refusal.

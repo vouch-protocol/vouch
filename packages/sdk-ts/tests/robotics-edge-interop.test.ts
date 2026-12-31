@@ -17,7 +17,7 @@ import { Signer } from '../src';
 import { verifyChainAgainstHead } from '../src/robotics/blackbox';
 import * as dtn from '../src/robotics/dtn';
 import { provenanceAttestationId, verifyProvenanceChain } from '../src/robotics/provenance';
-import { buildRobotIdentity, verifyRobotIdentityChain } from '../src/robotics/root-identity';
+import { buildRobotIdentityCredential, verifyRobotIdentityChain } from '../src/robotics/root-identity';
 import { validateSafetySummary } from '../src/robotics/safety_record';
 import type { Keys } from '../src/robotics/verify';
 
@@ -157,7 +157,7 @@ async function build(fn: string, s: Signer, p: Obj): Promise<Obj> {
         bundleId: p.bundleId, payloadHash: p.payloadHash, intent: p.intent, epoch: p.epoch, nonce: p.nonce,
       });
     case 'build_custody_transfer':
-      return dtn.buildCustodyTransfer(s, {
+      return dtn.buildBundleCustodyTransfer(s, {
         bundleId: p.bundleId, previousCustodian: p.previousCustodian ?? null, epoch: p.epoch,
       });
     case 'build_revocation_accumulator_root':
@@ -171,10 +171,12 @@ async function build(fn: string, s: Signer, p: Obj): Promise<Obj> {
         targetCredentialId: p.targetCredentialId, subjectDid: p.subjectDid, renewalEpoch: p.renewalEpoch,
       });
     case 'build_robot_identity':
-      return buildRobotIdentity(s, {
+      return buildRobotIdentityCredential(s, {
         robotDid: p.robotDid, hardwareKeyMultibase: p.hardwareKeyMultibase, attributes: p.attributes,
         validSeconds: p.validSeconds, validFrom: new Date(p.validFrom), created: new Date(p.created),
         credentialId: p.credentialId, hardwareRootKeyMultibase: opt(p.hardwareRootKeyMultibase),
+        // The vector's credentials carry the Ed25519 proof alone.
+        postQuantum: false,
       } as any);
     default:
       throw new Error(`no TS builder for ${fn}`);
@@ -319,9 +321,9 @@ async function check(fn: string, p: Obj): Promise<unknown> {
         payloadHash: p.payloadHash, replay: { ...replay(p), tier: p.tier ?? dtn.CONSEQUENCE_ROUTINE }, now,
       }));
     case 'verify_custody_transfer':
-      return orNull(dtn.verifyCustodyTransfer(p.credential, keys, now));
+      return orNull(dtn.verifyBundleCustodyTransfer(p.credential, keys, now));
     case 'custody_chain_ok':
-      return dtn.custodyChainOk(p.transfers, keys, p.bundleId, p.originator, {
+      return dtn.bundleCustodyChainOk(p.transfers, keys, p.bundleId, p.originator, {
         trustedIssuers: opt(p.trustedIssuers), now,
       });
     case 'sparse_merkle_root':
@@ -355,6 +357,8 @@ async function check(fn: string, p: Obj): Promise<unknown> {
           trustedRoot: p.trustedRoot,
           robotPublicKey: crypto.createPublicKey({ key: { kty: 'OKP', crv: 'Ed25519', x: p.robotPublicKey }, format: 'jwk' }),
           rootCredential: opt(p.rootCredential), now,
+          requirePostQuantum: p.requirePostQuantum,
+          mldsaKeys: opt(p.mldsaKeys),
         });
       return { ok: r.ok, reason: r.reason ?? null };
     }

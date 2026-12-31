@@ -20,6 +20,7 @@ use vouch_core::help::help_for as _;
 use vouch_core::hybrid::sign_dual as _;
 use vouch_core::issuance::issue_credential as _;
 use vouch_core::jcs::canonicalize as _;
+use vouch_core::job::issue as _;
 use vouch_core::keys::ed25519_to_did_key as _;
 use vouch_core::lineage::verify_equivocation_proof as _;
 use vouch_core::live_pass::verify_live_pass as _;
@@ -36,6 +37,8 @@ use vouch_core::sdk::attest_restraint as _;
 use vouch_core::sdk::authorize_oversight_step as _;
 #[cfg(feature = "sdk")]
 use vouch_core::sdk::build_census as _;
+#[cfg(feature = "sdk")]
+use vouch_core::sdk::call_resource as _;
 #[cfg(feature = "sdk")]
 use vouch_core::sdk::check_advancement as _;
 #[cfg(feature = "sdk")]
@@ -71,6 +74,8 @@ use vouch_core::sdk::AgentIdentity as _;
 #[cfg(feature = "sdk")]
 use vouch_core::sdk::AgentIdentity as _;
 #[cfg(feature = "sdk")]
+use vouch_core::sdk::AgentIdentity as _;
+#[cfg(feature = "sdk")]
 use vouch_core::sdk::Audit as _;
 #[cfg(feature = "sdk")]
 use vouch_core::sdk::AuditTrail as _;
@@ -90,6 +95,8 @@ use vouch_core::sdk::GuardOptions as _;
 use vouch_core::sdk::GuardOptions as _;
 #[cfg(feature = "sdk")]
 use vouch_core::sdk::GuardOptions as _;
+#[cfg(feature = "sdk")]
+use vouch_core::sdk::GuardReason as _;
 #[cfg(feature = "sdk")]
 use vouch_core::sdk::HasuraWebhook as _;
 #[cfg(feature = "sdk")]
@@ -120,6 +127,8 @@ fn every_name_in_the_feature_list_exists() {
     #[cfg(feature = "sdk")]
     let _ = vouch_core::sdk::AgentIdentity::call;
     #[cfg(feature = "sdk")]
+    let _ = vouch_core::sdk::AgentIdentity::helper;
+    #[cfg(feature = "sdk")]
     let _ = vouch_core::sdk::AgentIdentity::issue_replica;
     #[cfg(feature = "sdk")]
     let _ = vouch_core::sdk::AgentIdentity::load_saved;
@@ -127,8 +136,6 @@ fn every_name_in_the_feature_list_exists() {
     let _ = vouch_core::sdk::AgentIdentity::save;
     #[cfg(feature = "sdk")]
     let _ = vouch_core::sdk::AgentIdentity::verify;
-    #[cfg(feature = "sdk")]
-    let _ = vouch_core::sdk::AgentIdentity::verify_with;
     #[cfg(feature = "sdk")]
     let _ = vouch_core::sdk::Guard::check;
     #[cfg(feature = "sdk")]
@@ -141,5 +148,7 @@ fn every_name_in_the_feature_list_exists() {
     let _ = vouch_core::sdk::Policy::load;
     #[cfg(feature = "sdk")]
     let _ = vouch_core::sdk::Rules::allow;
+    #[cfg(feature = "sdk")]
+    let _ = vouch_core::sdk::Rules::trust_key;
     let _ = vouch_core::slh::SlhDsa128KeyPair::sign;
 }

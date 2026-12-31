@@ -347,10 +347,10 @@ def test_async_refuses_a_credential_without_an_issuer_to_check(agent):
 
 
 def test_registry_outage_does_not_use_up_the_credential(agent):
-    from vouch.replay import MemoryNonceTracker
+    from vouch.replay import MemoryReplayStore
 
     _, signer, cred = agent
-    store = MemoryNonceTracker()
+    store = MemoryReplayStore()
 
     class Flaky:
         calls = 0
@@ -378,10 +378,10 @@ def test_registry_outage_does_not_use_up_the_credential(agent):
 
 
 def test_refused_live_pass_does_not_use_up_the_credential(agent):
-    from vouch.replay import MemoryNonceTracker
+    from vouch.replay import MemoryReplayStore
 
     _, signer, cred = agent
-    store = MemoryNonceTracker()
+    store = MemoryReplayStore()
     key = signer.get_public_key_multikey()
     refused = verify_agent_call(
         cred,
@@ -405,9 +405,9 @@ def test_replay_store_off_and_broken_store(agent):
 
     class Broken:
         def check_and_mark_sync(self, key, expires_at, now=None):
-            from vouch.replay import NonceStoreError
+            from vouch.replay import ReplayStoreError
 
-            raise NonceStoreError("down")
+            raise ReplayStoreError("down")
 
     v = verify_agent_call(cred, public_key=key, replay_store=Broken())
     assert v.ok is False and v.reasons == ["replay_store_unavailable"]
@@ -418,10 +418,10 @@ def test_replay_store_off_and_broken_store(agent):
 def test_json_string_credential_is_marked_too(agent):
     import json
 
-    from vouch.replay import MemoryNonceTracker
+    from vouch.replay import MemoryReplayStore
 
     _, signer, cred = agent
-    store = MemoryNonceTracker()
+    store = MemoryReplayStore()
     key = signer.get_public_key_multikey()
     assert verify_agent_call(json.dumps(cred), public_key=key, replay_store=store).ok
     assert not verify_agent_call(cred, public_key=key, replay_store=store).ok
@@ -465,7 +465,7 @@ def _equivocation_proof(agent):
 
 def _equivocation_guard(trust, proofs, keys=None, did_fetch=None):
     from vouch.guard import AuthorityFacts, Guard
-    from vouch.replay import MemoryNonceTracker
+    from vouch.replay import MemoryReplayStore
     from vouch.policy import Policy
 
     policy = Policy.from_dict(
@@ -480,7 +480,7 @@ def _equivocation_guard(trust, proofs, keys=None, did_fetch=None):
     )
     return Guard(
         policy,
-        replay_store=MemoryNonceTracker(),
+        replay_store=MemoryReplayStore(),
         did_fetch=did_fetch,
         authority_source=lambda iss, v: AuthorityFacts(
             equivocations=proofs, equivocation_keys=keys
@@ -561,7 +561,7 @@ def test_a_proof_for_a_chain_did_with_no_known_key_refuses():
 def test_an_attached_state_that_is_not_utf8_is_refused():
     from vouch.guard import AuthorityFacts, Call, Guard
     from vouch.policy import Policy
-    from vouch.replay import MemoryNonceTracker
+    from vouch.replay import MemoryReplayStore
 
     ident = generate_identity()
     agent = Signer(private_key=ident.private_key_jwk, did=ident.did)
@@ -579,7 +579,7 @@ def test_an_attached_state_that_is_not_utf8_is_refused():
     def guard(state):
         return Guard(
             policy,
-            replay_store=MemoryNonceTracker(),
+            replay_store=MemoryReplayStore(),
             authority_source=lambda iss, v: AuthorityFacts(state=state),
         )
 

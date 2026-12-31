@@ -7,7 +7,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-/** Make a budget credential, and check an outside mandate against one (new in the next release). */
+/** Make a budget credential, and check an outside mandate against one (new in 5.0.0). */
 public final class Budgets {
     private Budgets() {}
 
@@ -141,7 +141,7 @@ public final class Budgets {
      * @return the credential as JSON text
      * @throws Vouch.VouchException when the budget cannot be made
      */
-    public static String buildBudgetCredential(VouchAgent issuer, NewBudget budget) {
+    public static String buildBudgetCredential(AgentIdentity issuer, NewBudget budget) {
         Instant now = budget.now == null ? Instant.now() : budget.now;
         Map<String, Object> answer = LimitRules.ask(LimitRules.request("fn", "budget.build",
                 "issuer", issuer.did(), "subjectDid", budget.subjectDid, "currency", budget.currency,

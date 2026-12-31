@@ -5,14 +5,14 @@ import unittest
 from vouch import Signer
 from vouch.identity.root_of_trust import (
     ACTION_ISSUE_AGENT_IDENTITY,
-    build_agent_identity,
+    build_agent_identity_credential,
     build_recognized_issuer,
     generate_did_key_identity,
 )
 from vouch.profiles.robotics import (
     ACTION_ISSUE_ROBOT_IDENTITY,
     SoftwareRootOfTrust,
-    build_robot_identity,
+    build_robot_identity_credential,
     mint_robot_identity,
     verify_robot_identity_chain,
 )
@@ -47,7 +47,7 @@ def _scenario(recognized_actions=None):
         robot, hw_root, make="Acme Robotics", model="AR-7", serial="SN-000123"
     )
     robot_key_mb = robot.get_public_key_multikey()
-    authority = build_robot_identity(
+    authority = build_robot_identity_credential(
         manufacturer,
         robot_did=robot.did,
         hardware_key_multibase=robot_key_mb,
@@ -105,7 +105,7 @@ class TestRobotIdentityChain(unittest.TestCase):
         # The authority identity binds a key that is not the robot's real key.
         s = _scenario()
         stray = _signer()
-        forged_authority = build_robot_identity(
+        forged_authority = build_robot_identity_credential(
             s["manufacturer"],
             robot_did=s["robot"].did,
             hardware_key_multibase=stray.get_public_key_multikey(),
@@ -150,7 +150,7 @@ class TestRobotIdentityChain(unittest.TestCase):
     def test_plain_agent_identity_has_no_hardware_key(self):
         # A recognized robot-issuer issues a plain agent identity with no hardware key.
         s = _scenario()
-        plain = build_agent_identity(
+        plain = build_agent_identity_credential(
             s["manufacturer"], subject_did=s["robot"].did, attributes={"make": "Acme"}
         )
         r = self._verify(s, authority=plain)

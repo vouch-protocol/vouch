@@ -292,18 +292,165 @@ fn b64u(raw: &[u8]) -> String {
     URL_SAFE_NO_PAD.encode(raw)
 }
 
-/// A `{did: key}` map: every key read, or an error naming the map.
-fn key_map(v: Option<&Value>, what: &str) -> Result<Map<String, Value>> {
+/// The keys of a `{did: key}` map: each DID's Ed25519 key (base64url) and,
+/// when its pin names one, its ML-DSA key (a Multikey).
+struct Pins {
+    ed: Map<String, Value>,
+    mldsa: Map<String, Value>,
+}
+
+/// One key of a map: an Ed25519 key, or a pin as a policy's `trust.keys`
+/// has it, `{"ed25519": key, "mldsa": Multikey}`. Robot credentials carry
+/// two proofs, Ed25519 and ML-DSA, and a check needs the signer's ML-DSA key
+/// from its pin to accept them.
+fn pin_of(key: &Value, did: &str, what: &str) -> Result<(Vec<u8>, Option<Value>)> {
+    let not_ed25519 = || bad(format!("{what}: the key for {did} is not an Ed25519 key"));
+    let Some(pin) = key
+        .as_object()
+        .filter(|p| p.contains_key("ed25519") || p.contains_key("mldsa"))
+    else {
+        return Ok((raw_key(key).ok_or_else(not_ed25519)?, None));
+    };
+    if pin.keys().any(|k| k != "ed25519" && k != "mldsa")
+        || matches!(pin.get("ed25519"), None | Some(Value::Null))
+    {
+        return Err(bad(format!(
+            "{what}: the pin of {did} names \"ed25519\" and \"mldsa\" keys only, \
+             and always its Ed25519 key"
+        )));
+    }
+    let ed25519 = raw_key(&pin["ed25519"]).ok_or_else(not_ed25519)?;
+    let mldsa = match pin.get("mldsa") {
+        None | Some(Value::Null) => None,
+        Some(m) if crate::decision::mldsa_key_from_json(m).is_some() => Some(m.clone()),
+        Some(_) => {
+            return Err(bad(format!(
+                "{what}: the mldsa key for {did} is not an ML-DSA Multikey"
+            )))
+        }
+    };
+    Ok((ed25519, mldsa))
+}
+
+/// A `{did: key or pin}` map: every key read, or an error naming the map.
+fn key_map(v: Option<&Value>, what: &str) -> Result<Pins> {
     let Some(m) = v.and_then(Value::as_object) else {
         return Err(bad(format!("{what} must map each DID to its public key")));
     };
-    let mut out = Map::new();
+    let mut pins = Pins {
+        ed: Map::new(),
+        mldsa: Map::new(),
+    };
     for (did, key) in m {
-        let raw = raw_key(key)
-            .ok_or_else(|| bad(format!("{what}: the key for {did} is not an Ed25519 key")))?;
-        out.insert(did.clone(), Value::String(b64u(&raw)));
+        let (ed25519, mldsa) = pin_of(key, did, what)?;
+        pins.ed.insert(did.clone(), Value::String(b64u(&ed25519)));
+        if let Some(mldsa) = mldsa {
+            pins.mldsa.insert(did.clone(), mldsa);
+        }
+    }
+    Ok(pins)
+}
+
+/// `postQuantum` of a request: true when left out. With false, the robot
+/// signs with its Ed25519 key alone, and a signer pinned by its Ed25519 key
+/// alone is accepted. A pinned ML-DSA key still needs its proof.
+fn post_quantum(o: &Map<String, Value>) -> Result<bool> {
+    match o.get("postQuantum") {
+        None | Some(Value::Null) => Ok(true),
+        Some(Value::Bool(b)) => Ok(*b),
+        Some(_) => Err(bad("postQuantum must be true or false")),
+    }
+}
+
+/// The words the host logs when a guard or a motor check runs with
+/// `postQuantum` false, or null.
+fn opt_out_warning(both: bool, what: &str) -> Value {
+    if both {
+        return Value::Null;
+    }
+    Value::String(format!(
+        "{what} runs with postQuantum: false: the robot signs with its Ed25519 key alone, \
+         and a signer pinned by its Ed25519 key alone is accepted. A pinned ML-DSA key \
+         still needs its proof."
+    ))
+}
+
+/// The ML-DSA key pair a signer gives beside its seed (`mldsaSecretKey` and
+/// `mldsaPublicKey`, standard base64, as an identity holds them), needed
+/// unless the request's `postQuantum` is false. None with the opt-out.
+fn signer_mldsa(
+    o: &Map<String, Value>,
+    signer: Option<&Value>,
+) -> Result<Option<crate::pq::MlDsaKeyPair>> {
+    let mut how = Map::new();
+    if let Some(s) = signer.and_then(Value::as_object) {
+        for k in ["mldsaSecretKey", "mldsaPublicKey"] {
+            if let Some(v) = s.get(k) {
+                how.insert(k.into(), v.clone());
+            }
+        }
+    }
+    if let Some(v) = o.get("postQuantum") {
+        how.insert("postQuantum".into(), v.clone());
+    }
+    let mut how = Value::Object(how);
+    let pair = crate::hybrid::record_signer(&how, true);
+    crate::jcs::wipe_strings(&mut how);
+    pair
+}
+
+/// `{did: ML-DSA Multikey}` of a signer's key pair, or empty with none.
+fn own_mldsa(did: &str, pair: Option<&crate::pq::MlDsaKeyPair>) -> Result<Map<String, Value>> {
+    let mut out = Map::new();
+    if let Some(pair) = pair {
+        let mk = crate::multikey::encode_mldsa_public(&pair.public_key())?;
+        out.insert(did.to_string(), Value::String(mk));
     }
     Ok(out)
+}
+
+/// A credential issued with the Ed25519 seed and, when given, the ML-DSA
+/// key pair: two proofs, or the Ed25519 proof alone with the opt-out.
+fn issue(
+    request: &crate::issuance::IssueRequest,
+    seed: &[u8],
+    mldsa: Option<&crate::pq::MlDsaKeyPair>,
+) -> Result<Value> {
+    match mldsa {
+        Some(pair) => crate::issuance::issue_credential_dual(request, seed, pair),
+        None => crate::issuance::issue_credential(request, seed),
+    }
+}
+
+/// The signer members a robotics builder takes in its params: the ML-DSA
+/// key pair, or `postQuantum` false.
+fn signer_params(params: &mut Value, o: &Map<String, Value>, signer: Option<&Value>) {
+    let both = !matches!(o.get("postQuantum"), Some(Value::Bool(false)));
+    if !both {
+        params["postQuantum"] = Value::Bool(false);
+        return;
+    }
+    for k in ["mldsaSecretKey", "mldsaPublicKey"] {
+        if let Some(v) = signer.and_then(|s| s.get(k)) {
+            params[k] = v.clone();
+        }
+    }
+}
+
+/// A check's request with the post-quantum rule beside its params.
+fn with_rule(mut request: Value, mldsa: Map<String, Value>, both: bool) -> Value {
+    request["mldsaKeys"] = Value::Object(mldsa);
+    request["requirePostQuantum"] = Value::Bool(both);
+    request
+}
+
+/// Two ML-DSA key maps as one.
+fn joined(a: &Map<String, Value>, b: &Map<String, Value>) -> Map<String, Value> {
+    let mut out = a.clone();
+    for (k, v) in b {
+        out.insert(k.clone(), v.clone());
+    }
+    out
 }
 
 /// The issuer of a credential: its text, or the `id` of an issuer object.
@@ -770,10 +917,20 @@ fn robot_public(seed: &[u8]) -> Result<Vec<u8>> {
     Ok(kp.public_key().to_vec())
 }
 
-/// `start` `{robot: {did}, grant, trust, tools, where, approve, approvers,
-/// threshold, approvalTimeoutSeconds, stops, stopAuthorities, fleet,
-/// repeatWindowSeconds}` to `{"tools", "declarations", "resource",
-/// "grantDigest", "statusUrls"}`, or an error that says what to fix.
+/// `start` `{robot: {did, mldsaPublicKey}, grant, trust, tools, where,
+/// approve, approvers, threshold, approvalTimeoutSeconds, stops,
+/// stopAuthorities, fleet, repeatWindowSeconds, postQuantum}` to `{"tools",
+/// "declarations", "resource", "grantDigest", "statusUrls", "warning"}`, or
+/// an error that says what to fix. `trust`, `approvers`, `stopAuthorities`
+/// (and `peers` in `readPeer`) map each DID to a pin, `{"ed25519": key,
+/// "mldsa": Multikey}`, or to an Ed25519 key alone. Every credential the
+/// robot reads and signs carries two proofs, Ed25519 and ML-DSA, so the
+/// robot gives its ML-DSA key pair (`mldsaPublicKey` here, and
+/// `mldsaSecretKey` too where it signs). `postQuantum` false is the
+/// opt-out: the robot signs with its Ed25519 key alone, and a signer pinned
+/// by its Ed25519 key alone is accepted. A pinned ML-DSA key still needs
+/// its proof. `warning` is then the sentence the host logs, null otherwise.
+/// An emergency stop counts with its Ed25519 proof alone.
 /// `approvalTimeoutSeconds` is at most [`ORDER_SECONDS`]: the robot signs
 /// the call before it waits, and that signed call must still hold when the
 /// person answers.
@@ -784,6 +941,11 @@ fn robot_public(seed: &[u8]) -> Result<Vec<u8>> {
 fn start(request: &Value) -> Result<Value> {
     let o = req_obj(request)?;
     robot_did(o)?;
+    let both = post_quantum(o)?;
+    let robot_mldsa = o.get("robot").and_then(|r| r.get("mldsaPublicKey"));
+    if both && matches!(robot_mldsa, None | Some(Value::Null)) {
+        return Err(bad(crate::hybrid::NO_POST_QUANTUM_KEY));
+    }
     let grant = member(o, "grant")?;
     let (tool_grant, area_grant) = grant_parts(grant)?;
     match o.get("trust") {
@@ -922,6 +1084,7 @@ fn start(request: &Value) -> Result<Value> {
         "resource": resource,
         "grantDigest": sha256_jcs(tool_grant),
         "statusUrls": urls,
+        "warning": opt_out_warning(both, "The robot tools guard"),
     }))
 }
 
@@ -1130,6 +1293,8 @@ fn stop_in_force(
             continue;
         };
         let Some(raw) = raw_key(key) else { continue };
+        // A stop fails safe: one signed by a trusted authority's Ed25519
+        // key is honored, with or without its ML-DSA proof.
         let subject = facade(
             "verify_killswitch_credential",
             json!({
@@ -1137,6 +1302,7 @@ fn stop_in_force(
                 "publicKey": STANDARD.encode(raw),
                 "issuerDid": issuer,
                 "trustedAuthorities": trusted,
+                "requirePostQuantum": false,
             }),
             now,
         );
@@ -1153,14 +1319,26 @@ fn stop_in_force(
 }
 
 /// Whether the robot's latest heartbeat (what the host's function returned)
-/// is signed by the robot and fresh.
-fn heartbeat_live(beat: &Value, robot: &str, robot_key: &[u8], now: &str) -> bool {
+/// is signed by the robot and fresh. `own` is the robot's ML-DSA key (empty
+/// with the opt-out).
+fn heartbeat_live(
+    beat: &Value,
+    robot: &str,
+    robot_key: &[u8],
+    own: &Map<String, Value>,
+    both: bool,
+    now: &str,
+) -> bool {
     if !beat.is_object() || issuer_of(beat) != Some(robot) {
         return false;
     }
     let verified = facade(
         "verify_robot_heartbeat",
-        json!({"credential": beat, "robotPublicKey": STANDARD.encode(robot_key), "issuerDid": robot}),
+        with_rule(
+            json!({"credential": beat, "robotPublicKey": STANDARD.encode(robot_key), "issuerDid": robot}),
+            own.clone(),
+            both,
+        ),
         now,
     );
     if !verified.as_ref().is_some_and(Value::is_object) {
@@ -1180,10 +1358,11 @@ fn heartbeat_live(beat: &Value, robot: &str, robot_key: &[u8], now: &str) -> boo
 
 /// None when none of `credentials` is revoked; `revoked`, or
 /// `status_unknown` when a status cannot be read (fail closed). `lists` is
-/// what the host's status fetch returned for each URL (None: no fetch).
+/// what the host's status fetch returned for each URL (None: no fetch). A
+/// list from a DID with a pinned ML-DSA key is checked with both keys.
 fn revocation_code(
     credentials: &[&Value],
-    trust: &Map<String, Value>,
+    trust: &Pins,
     lists: Option<&Map<String, Value>>,
     now: &str,
 ) -> Option<&'static str> {
@@ -1206,12 +1385,16 @@ fn revocation_code(
             };
             let answer = facade(
                 "check_credential_status_signed",
-                json!({"params": {
-                    "credential": credential,
-                    "statusList": list,
-                    "statusPurpose": STATUS_PURPOSE,
-                    "publicKeys": keys_for(trust, &[list]),
-                }}),
+                with_rule(
+                    json!({"params": {
+                        "credential": credential,
+                        "statusList": list,
+                        "statusPurpose": STATUS_PURPOSE,
+                        "publicKeys": keys_for(&trust.ed, &[list]),
+                    }}),
+                    trust.mldsa.clone(),
+                    false,
+                ),
                 now,
             );
             match answer.as_ref().and_then(|a| a.get("result")) {
@@ -1233,6 +1416,7 @@ fn revocation_code(
 #[allow(clippy::too_many_arguments)]
 fn sign_call(
     seed: &[u8],
+    mldsa: Option<&crate::pq::MlDsaKeyPair>,
     robot: &str,
     tool_grant: &Value,
     area_grant: &Value,
@@ -1264,7 +1448,7 @@ fn sign_call(
         parent_credential: Some(tool_grant.clone()),
         ..Default::default()
     };
-    match crate::issuance::issue_credential(&request, seed) {
+    match issue(&request, seed, mldsa) {
         Ok(c) => Ok(c),
         Err(e) if e.to_string().contains("'action'") => Err("tool_not_granted"),
         Err(_) => Err("grant_not_verified"),
@@ -1272,12 +1456,15 @@ fn sign_call(
 }
 
 /// Whether a credential the robot signed under a grant verifies now, under
-/// a grant from someone in `trust`.
+/// a grant from someone in `trust`. `own` is the robot's ML-DSA key (empty
+/// with the opt-out, or for a robot whose pin names none).
 fn signed_call_holds(
     credential: &Value,
     robot: &str,
     robot_key: &[u8],
-    trust: &Map<String, Value>,
+    own: &Map<String, Value>,
+    trust: &Pins,
+    both: bool,
     now: &str,
 ) -> bool {
     if issuer_of(credential) != Some(robot) {
@@ -1287,7 +1474,7 @@ fn signed_call_holds(
         return false;
     };
     let mut roots = Map::new();
-    for (did, key) in trust {
+    for (did, key) in &trust.ed {
         let Some(raw) = raw_key(key) else {
             return false;
         };
@@ -1299,8 +1486,10 @@ fn signed_call_holds(
     let answer = crate::decision::decide_json(&json!({
         "credential": credential,
         "now": now,
-        "trustedRoots": roots,
+        "trustedRoot": roots,
         "resolvedKeys": {robot: robot_mk},
+        "mldsaKeys": joined(&trust.mldsa, own),
+        "requirePostQuantum": both,
         "checkStatus": false,
     }));
     matches!(answer, Ok(a) if a["valid"] == true)
@@ -1313,17 +1502,22 @@ fn signed_call_holds(
 /// The work area's subject, when the area grant verifies now for this robot.
 fn area_subject(
     area_grant: &Value,
-    trust: &Map<String, Value>,
+    trust: &Pins,
+    both: bool,
     robot: &str,
     now: &str,
 ) -> Option<Value> {
     let subject = facade(
         "verify_geoscoped_grant",
-        json!({"params": {
-            "credential": area_grant,
-            "publicKeys": keys_for(trust, &[area_grant]),
-            "parentRegion": null,
-        }}),
+        with_rule(
+            json!({"params": {
+                "credential": area_grant,
+                "publicKeys": keys_for(&trust.ed, &[area_grant]),
+                "parentRegion": null,
+            }}),
+            trust.mldsa.clone(),
+            both,
+        ),
         now,
     )?;
     (subject.is_object() && text(subject.get("id")) == Some(robot)).then_some(subject)
@@ -1456,10 +1650,11 @@ fn world_of(got: &Value) -> Option<Value> {
 
 /// `check` reads one function call and runs every standing check on it.
 ///
-/// Request: `{robot: {did, seed}, grant, trust, name, tool (from start, or
-/// null for a name the robot has no tool for), arguments, callId, nowMs,
-/// utcOffsetMinutes?}` (the offset is needed when the work area's limits
-/// have shift windows) and what the host read just now:
+/// Request: `{robot: {did, seed, mldsaSecretKey, mldsaPublicKey}, grant,
+/// trust, name, tool (from start, or null for a name the robot has no tool
+/// for), arguments, callId, nowMs, utcOffsetMinutes?, postQuantum?}` (the
+/// offset is needed when the work area's limits have shift windows) and
+/// what the host read just now:
 ///
 /// - `stops` (left out: no stop function; else what it returned, `false`
 ///   when it failed), `stopAuthorities`, `fleet`;
@@ -1526,7 +1721,7 @@ fn check(request: &Value) -> Result<Value> {
     // 1. No emergency stop for this robot, and its heartbeat is fresh.
     if let Some(seen) = o.get("stops") {
         let authorities = match given(o, "stopAuthorities") {
-            Some(_) => key_map(o.get("stopAuthorities"), "stopAuthorities")?,
+            Some(_) => key_map(o.get("stopAuthorities"), "stopAuthorities")?.ed,
             None => Map::new(),
         };
         let mut targets = vec![robot.to_string()];
@@ -1545,8 +1740,11 @@ fn check(request: &Value) -> Result<Value> {
     }
     let seed = robot_seed(o)?;
     let robot_key = robot_public(&seed)?;
+    let both = post_quantum(o)?;
+    let mldsa = signer_mldsa(o, o.get("robot"))?;
+    let own = own_mldsa(robot, mldsa.as_ref())?;
     if let Some(beat) = o.get("heartbeat") {
-        if !heartbeat_live(beat, robot, &robot_key, &now) {
+        if !heartbeat_live(beat, robot, &robot_key, &own, both, &now) {
             return Ok(no("stale_heartbeat"));
         }
     }
@@ -1565,13 +1763,23 @@ fn check(request: &Value) -> Result<Value> {
                     && text(i.get("argumentsSha256")) == Some(sha256_jcs(&args).as_str())
                     && text(i.get("callId")) == Some(cid.as_str())
             });
-            if !bound || !signed_call_holds(s, robot, &robot_key, &trust, &now) {
+            if !bound || !signed_call_holds(s, robot, &robot_key, &own, &trust, both, &now) {
                 return Ok(no("grant_not_verified"));
             }
             s.clone()
         }
-        None => match sign_call(&seed, robot, tool_grant, area_grant, tool, &args, &cid, ms) {
-            Ok(s) if signed_call_holds(&s, robot, &robot_key, &trust, &now) => s,
+        None => match sign_call(
+            &seed,
+            mldsa.as_ref(),
+            robot,
+            tool_grant,
+            area_grant,
+            tool,
+            &args,
+            &cid,
+            ms,
+        ) {
+            Ok(s) if signed_call_holds(&s, robot, &robot_key, &own, &trust, both, &now) => s,
             Ok(_) => return Ok(no("grant_not_verified")),
             Err(code) => return Ok(no(code)),
         },
@@ -1588,7 +1796,7 @@ fn check(request: &Value) -> Result<Value> {
     };
 
     // 3. The point and the physical limits, from the signed work area.
-    let Some(subject) = area_subject(area_grant, &trust, robot, &now) else {
+    let Some(subject) = area_subject(area_grant, &trust, both, robot, &now) else {
         return Ok(no("area_not_verified"));
     };
     let done = |world: &Value| {
@@ -1741,9 +1949,9 @@ fn approval_request(request: &Value) -> Result<Value> {
 /// `approval` `{robot: {did}, actionId, tool, callId, arguments, answer
 /// (what the approve function returned; null for none, a failure or the
 /// end of the wait), used (whether this action id was already used),
-/// approvers, threshold, expires (from approvalRequest), nowMs}` to `{"ok":
-/// true, "approvers"}` (mark the action id used) or `{"ok": false,
-/// "decision"}`. An answer after `expires` is refused as no approval.
+/// approvers, threshold, expires (from approvalRequest), nowMs,
+/// postQuantum?}` to `{"ok": true, "approvers"}` (mark the action id used)
+/// or `{"ok": false, "decision"}`. An answer after `expires` is refused as no approval.
 fn approval(request: &Value) -> Result<Value> {
     let o = req_obj(request)?;
     let robot = robot_did(o)?;
@@ -1767,20 +1975,25 @@ fn approval(request: &Value) -> Result<Value> {
         return Ok(no("approval_not_valid"));
     }
     let keys = key_map(o.get("approvers"), "approvers")?;
+    let both = post_quantum(o)?;
     let threshold = given(o, "threshold").and_then(Value::as_i64).unwrap_or(1);
-    let mut set: Vec<&String> = keys.keys().collect();
+    let mut set: Vec<&String> = keys.ed.keys().collect();
     set.sort();
     let answer = facade(
         "verify_action_authorization",
-        json!({"params": {
-            "approvals": approvals,
-            "actionId": action_id,
-            "robotDid": robot,
-            "approverKeys": keys,
-            "threshold": threshold,
-            "approverSet": set,
-            "maxApprovalSeconds": MAX_APPROVAL_SECONDS,
-        }}),
+        with_rule(
+            json!({"params": {
+                "approvals": approvals,
+                "actionId": action_id,
+                "robotDid": robot,
+                "approverKeys": keys.ed,
+                "threshold": threshold,
+                "approverSet": set,
+                "maxApprovalSeconds": MAX_APPROVAL_SECONDS,
+            }}),
+            keys.mldsa.clone(),
+            both,
+        ),
         &iso_ms(ms),
     );
     match answer {
@@ -2043,28 +2256,40 @@ fn signed_record(request: &Value) -> Result<Value> {
 ///
 /// Request: `{order, robot (its DID), robotKey?, trust, point, forceN?,
 /// speedMps?, nearHumans?, zone?, nowMs, utcOffsetMinutes?, stops?,
-/// stopAuthorities?, fleet?, statusFetch, statusLists?}`. The offset is
-/// needed when the work area's limits have shift windows. `robotKey` is the
-/// robot's public key, needed for a robot whose DID is not a did:key (a
-/// did:web robot, for example): without it the command is refused with
-/// `robot_key_needed`, and a key that does not match gives
-/// `order_not_verified`. The host takes it from the controller's own
-/// configuration, never from the order or a message: it is what ties the
-/// order to the robot. It only checks the robot's own signature and never
-/// lets the robot start a grant. Answers `{"next": "fetch", "urls"}`
-/// (fetch these status lists, then ask again with `statusLists` `{url: list
-/// | null}`) or `{"next": "done", "ok", "reasons", "instruction"}`. Send the
-/// command only when `ok` is true.
+/// stopAuthorities?, fleet?, statusFetch, statusLists?, postQuantum?}`. The
+/// offset is needed when the work area's limits have shift windows. The
+/// order and the grants carry two proofs, Ed25519 and ML-DSA, and both must
+/// hold, so each key in `trust` is a pin, `{"ed25519": key, "mldsa":
+/// Multikey}`. `robotKey` is the robot's pin. A did:key robot carries its
+/// Ed25519 key in its DID, and its pin still names its ML-DSA key. For any
+/// other robot (did:web, for example) the command is refused with
+/// `robot_key_needed` when `robotKey` is left out, and a key that does not
+/// match gives `order_not_verified`. The host takes it from the
+/// controller's own configuration, never from the order or a message: it
+/// is what ties the order to the robot. It only checks the robot's own
+/// signature and never lets the robot start a grant. `postQuantum` false
+/// is the opt-out: an order or grant signed with the Ed25519 key alone is
+/// accepted when its signer's pin names no ML-DSA key. Answers `{"next":
+/// "fetch", "urls"}` (fetch these status lists, then ask again with
+/// `statusLists` `{url: list | null}`) or `{"next": "done", "ok",
+/// "reasons", "instruction", "warning"}`, where `warning` is the sentence
+/// the host logs for the opt-out (null otherwise). Send the command only
+/// when `ok` is true.
 fn motor_check(request: &Value) -> Result<Value> {
     let o = req_obj(request)?;
     let robot = text_member(o, "robot")?;
     let trust = key_map(o.get("trust"), "trust")?;
+    let both = post_quantum(o)?;
+    let warning = opt_out_warning(both, "The motor check");
     let ms = now_ms(o)?;
     let now = iso_ms(ms);
-    let answer = |ok: bool, reasons: Vec<String>, instruction: &str| json!({"next": "done", "ok": ok, "reasons": reasons, "instruction": instruction});
+    let answer = |ok: bool, reasons: Vec<String>, instruction: &str| {
+        json!({"next": "done", "ok": ok, "reasons": reasons, "instruction": instruction,
+               "warning": warning})
+    };
     let no = |code: &str, instruction: &str| answer(false, vec![code.to_string()], instruction);
     if let Some(seen) = o.get("stops") {
-        let authorities = key_map(o.get("stopAuthorities"), "stopAuthorities")?;
+        let authorities = key_map(o.get("stopAuthorities"), "stopAuthorities")?.ed;
         let mut targets = vec![robot.to_string()];
         for f in given(o, "fleet")
             .and_then(Value::as_array)
@@ -2087,13 +2312,17 @@ fn motor_check(request: &Value) -> Result<Value> {
     // robot carries it in its DID, any other robot (did:web, for example)
     // needs it in `robotKey`. It never lets the robot start a grant: only
     // `trust` can.
-    let named_key = match o.get("robotKey") {
-        None | Some(Value::Null) => None,
-        Some(k) => match raw_key(k) {
-            Some(raw) => Some(raw),
-            None => return Ok(no("order_not_verified", "")),
+    let (named_key, robot_mldsa) = match o.get("robotKey") {
+        None | Some(Value::Null) => (None, None),
+        Some(k) => match pin_of(k, robot, "robotKey") {
+            Ok((raw, mldsa)) => (Some(raw), mldsa),
+            Err(_) => return Ok(no("order_not_verified", "")),
         },
     };
+    let mut own = Map::new();
+    if let Some(mldsa) = robot_mldsa {
+        own.insert(robot.to_string(), mldsa);
+    }
     let robot_key = match (crate::keys::did_key_to_ed25519(robot).ok(), named_key) {
         (Some(own), Some(given)) if own.as_slice() != given.as_slice() => {
             return Ok(no("order_not_verified", ""));
@@ -2106,7 +2335,7 @@ fn motor_check(request: &Value) -> Result<Value> {
         }
         (None, None) => return Ok(no("robot_key_needed", "")),
     };
-    if !signed_call_holds(order, robot, &robot_key, &trust, &now) {
+    if !signed_call_holds(order, robot, &robot_key, &own, &trust, both, &now) {
         return Ok(no("order_not_verified", ""));
     }
     let subject = order.get("credentialSubject");
@@ -2157,7 +2386,7 @@ fn motor_check(request: &Value) -> Result<Value> {
     if let Some(code) = revocation_code(&credentials, &trust, lists.as_ref(), &now) {
         return Ok(no(code, instruction));
     }
-    let Some(area) = area_subject(area_grant, &trust, robot, &now) else {
+    let Some(area) = area_subject(area_grant, &trust, both, robot, &now) else {
         return Ok(no("area_not_verified", instruction));
     };
     let point: Vec<Value> = given(o, "point")
@@ -2212,10 +2441,11 @@ fn peer_replay_key(robot: &str, sender: &str, task_id: &str) -> String {
     sha256_hex(format!("robot-message:{robot}:{sender}:{task_id}").as_bytes())
 }
 
-/// `peerMessage` `{sender: {did, seed}, to, text, nowMs}` to a signed
-/// message from robot `sender` to the robot whose DID is `to`: `{"type",
-/// "text", "nonce", "release"}`. The release is signed by the sender and
-/// names a digest of the text and a one-time value.
+/// `peerMessage` `{sender: {did, seed, mldsaSecretKey, mldsaPublicKey}, to,
+/// text, nowMs}` to a signed message from robot `sender` to the robot whose
+/// DID is `to`: `{"type", "text", "nonce", "release"}`. The release is
+/// signed by the sender with both proofs, Ed25519 and ML-DSA, and names a
+/// digest of the text and a one-time value.
 fn peer_message(request: &Value) -> Result<Value> {
     let o = req_obj(request)?;
     let to = text(o.get("to")).filter(|t| !t.is_empty());
@@ -2233,14 +2463,16 @@ fn peer_message(request: &Value) -> Result<Value> {
     let seed = text_member(sender, "seed")?;
     let ms = now_ms(o)?;
     let nonce = random_hex(16)?;
+    let mut params = json!({
+        "releaserDid": did,
+        "taskId": peer_task_id(msg, &nonce),
+        "toActor": to,
+        "releasedAt": iso_seconds(ms),
+    });
+    signer_params(&mut params, o, o.get("sender"));
     let release = build(
         "build_release",
-        json!({"releaserSeed": seed, "params": {
-            "releaserDid": did,
-            "taskId": peer_task_id(msg, &nonce),
-            "toActor": to,
-            "releasedAt": iso_seconds(ms),
-        }}),
+        json!({"releaserSeed": seed, "params": params}),
         &iso_ms(ms),
     )?;
     Ok(json!({
@@ -2251,7 +2483,8 @@ fn peer_message(request: &Value) -> Result<Value> {
     }))
 }
 
-/// `readPeer` `{robot: {did, seed}, peers, message, nowMs}` checks a signed
+/// `readPeer` `{robot: {did, seed, mldsaSecretKey, mldsaPublicKey}, peers,
+/// message, nowMs, postQuantum?}` checks a signed
 /// message from another robot. Answers `{"ok": true, "text", "sender",
 /// "replayKey", "until", "textSha256"}` (mark `replayKey` in the replay store
 /// until `until`, seconds since 1970: a key already there drops the message)
@@ -2283,7 +2516,7 @@ fn read_peer(request: &Value) -> Result<Value> {
     else {
         return Ok(no());
     };
-    let Some(sender_key) = peers.get(sender_did) else {
+    let Some(sender_key) = peers.ed.get(sender_did) else {
         return Ok(no());
     };
     let ms = now_ms(o)?;
@@ -2300,34 +2533,50 @@ fn read_peer(request: &Value) -> Result<Value> {
     }
     let seed = robot_seed(o)?;
     let robot_key = robot_public(&seed)?;
+    let both = post_quantum(o)?;
+    let mldsa = signer_mldsa(o, o.get("robot"))?;
+    let own = own_mldsa(robot, mldsa.as_ref())?;
+    drop(mldsa);
+    let mut params = json!({
+        "taskId": task_id,
+        "fromActor": sender_did,
+        "toActor": robot,
+        "condition": null,
+        "handoffAt": iso_seconds(ms),
+        "release": release,
+        "prevHandoffId": null,
+        "credentialId": format!("urn:uuid:{}", uuid_v4()?),
+        "validUntil": iso_seconds(ms + PEER_MESSAGE_SECONDS * 1000),
+    });
+    signer_params(&mut params, o, o.get("robot"));
     let handoff = build(
         "build_handoff",
-        json!({"receiverSeed": STANDARD.encode(&*seed), "params": {
-            "taskId": task_id,
-            "fromActor": sender_did,
-            "toActor": robot,
-            "condition": null,
-            "handoffAt": iso_seconds(ms),
-            "release": release,
-            "prevHandoffId": null,
-            "credentialId": format!("urn:uuid:{}", uuid_v4()?),
-            "validUntil": iso_seconds(ms + PEER_MESSAGE_SECONDS * 1000),
-        }}),
+        json!({"receiverSeed": STANDARD.encode(&*seed), "params": params}),
         &now,
     );
     let Ok(handoff) = handoff else {
         return Ok(no());
     };
+    // The sender's pinned ML-DSA key checks its release, the robot's own
+    // key the hand-over it just signed.
+    let mut sender_mldsa = Map::new();
+    if let Some(k) = peers.mldsa.get(sender_did) {
+        sender_mldsa.insert(sender_did.to_string(), k.clone());
+    }
     let verified = facade(
         "verify_handoff_params",
-        json!({"publicKey": "", "params": {
-            "credential": handoff,
-            "publicKeys": {robot: b64u(&robot_key)},
-            "taskId": task_id,
-            "releaserKeys": {sender_did: sender_key},
-            "requireRelease": true,
-            "fromActor": sender_did,
-        }}),
+        with_rule(
+            json!({"publicKey": "", "params": {
+                "credential": handoff,
+                "publicKeys": {robot: b64u(&robot_key)},
+                "taskId": task_id,
+                "releaserKeys": {sender_did: sender_key},
+                "requireRelease": true,
+                "fromActor": sender_did,
+            }}),
+            joined(&sender_mldsa, &own),
+            both,
+        ),
         &now,
     );
     if !verified.as_ref().is_some_and(Value::is_object) {
@@ -2399,9 +2648,12 @@ fn fresh_urn_uuid() -> Result<String> {
     ))
 }
 
-/// `issueGrant` `{operator: {did, seed}, robot, tools, area, validSeconds,
-/// limits?, rate?, resource?, grantId?, nowMs}` to a `RobotToolGrant`
-/// signed by the operator: `{"type", "toolGrant", "areaGrant"}`.
+/// `issueGrant` `{operator: {did, seed, mldsaSecretKey, mldsaPublicKey},
+/// robot, tools, area, validSeconds, limits?, rate?, resource?, grantId?,
+/// nowMs, postQuantum?}` to a `RobotToolGrant` signed by the operator with
+/// both proofs, Ed25519 and ML-DSA: `{"type", "toolGrant", "areaGrant"}`.
+/// `postQuantum` false signs both with the Ed25519 key alone, which a robot
+/// accepts only when its guard runs with `postQuantum` false too.
 ///
 /// - `toolGrant`: a delegation grant naming the tools the robot may call
 ///   (its actions), on `resource` (default `robot/<robot DID>`), with the
@@ -2432,6 +2684,8 @@ fn issue_grant(request: &Value) -> Result<Value> {
     if robot.is_empty() {
         return Err(bad("robot must be the robot's DID"));
     }
+    post_quantum(o)?;
+    let mldsa = signer_mldsa(o, o.get("operator"))?;
     let names: Vec<&str> = match o.get("tools").and_then(Value::as_array) {
         Some(list) => list.iter().filter_map(Value::as_str).collect(),
         None => Vec::new(),
@@ -2473,7 +2727,7 @@ fn issue_grant(request: &Value) -> Result<Value> {
         })?;
         intent["rate"] = rate.clone();
     }
-    let tool_grant = crate::issuance::issue_credential(
+    let tool_grant = issue(
         &crate::issuance::IssueRequest {
             issuer_did: operator_did.into(),
             intent,
@@ -2482,7 +2736,9 @@ fn issue_grant(request: &Value) -> Result<Value> {
             ..Default::default()
         },
         &seed,
+        mldsa.as_ref(),
     )?;
+    drop(mldsa);
     let grant_id = match o.get("grantId") {
         None | Some(Value::Null) => fresh_urn_uuid()?,
         Some(Value::String(g)) if !g.is_empty() => g.clone(),
@@ -2499,6 +2755,7 @@ fn issue_grant(request: &Value) -> Result<Value> {
     if let Some(limits) = o.get("limits").filter(|l| !l.is_null()) {
         params["physicalScope"] = limits.clone();
     }
+    signer_params(&mut params, o, o.get("operator"));
     let seed_b64 = Zeroizing::new(STANDARD.encode(&*seed));
     let area_grant = build(
         "build_geoscoped_grant",

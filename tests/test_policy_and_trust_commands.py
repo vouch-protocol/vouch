@@ -21,7 +21,7 @@ from vouch.guard import Call, Guard
 from vouch.keys import generate_identity
 from vouch.keys.keyfile import encode_secret, from_key_pair, save
 from vouch.policy import load_policy
-from vouch.replay import MemoryNonceTracker
+from vouch.replay import MemoryReplayStore
 
 ISSUER = "did:web:partner.example"
 ROOT = "did:web:yourcompany.com"
@@ -77,7 +77,7 @@ def ask(policy, company, *, grant, call, target="files", action="read_file"):
     credential = agent.sign(
         {"action": action, "target": target, "resource": call}, parent_credential=held
     )
-    guard = Guard(policy, replay_store=MemoryNonceTracker())
+    guard = Guard(policy, replay_store=MemoryReplayStore())
     return guard.check(credential, Call(action, call, target=target))
 
 
@@ -386,7 +386,7 @@ def test_what_it_says_about_the_others_is_what_the_guard_does(capsys):
 
     def allowed():
         credential = partner.sign({"action": "read", "target": "files", "resource": "a"})
-        guard = Guard(load_policy(), replay_store=MemoryNonceTracker())
+        guard = Guard(load_policy(), replay_store=MemoryReplayStore())
         return guard.check(credential, Call("read", "a")).allowed
 
     assert allowed() is True
@@ -447,9 +447,9 @@ def test_to_stop_trusting_one_takes_it_out_everywhere(capsys):
     write(issuers=[did, ISSUER])
     credential = partner.sign({"action": "read", "target": "files", "resource": "a"})
     call = Call("read", "a")
-    assert Guard(load_policy(), replay_store=MemoryNonceTracker()).check(credential, call).allowed
+    assert Guard(load_policy(), replay_store=MemoryReplayStore()).check(credential, call).allowed
     assert run(capsys, "untrust", did)[0] == 0
-    assert not Guard(load_policy(), replay_store=MemoryNonceTracker()).check(credential, call)
+    assert not Guard(load_policy(), replay_store=MemoryReplayStore()).check(credential, call)
     code, out, _ = run(capsys, "untrust", did)
     assert code == 1 and "was not trusted" in out
 

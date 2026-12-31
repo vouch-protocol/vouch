@@ -9,6 +9,7 @@
 import * as crypto from 'crypto';
 
 import { Signer, buildVouchCredential, encodeEd25519Public, verify } from '../src';
+import { generateMLDSAKeyPair } from '../src/data-integrity-hybrid';
 
 type Obj = Record<string, unknown>;
 
@@ -19,7 +20,7 @@ function party(): { did: string; signer: Signer } {
   const { privateKey } = crypto.generateKeyPairSync('ed25519');
   const jwk = privateKey.export({ format: 'jwk' }) as { x: string };
   const did = `did:key:${encodeEd25519Public(new Uint8Array(Buffer.from(jwk.x, 'base64url')))}`;
-  return { did, signer: new Signer({ privateKey: jwk as never, did }) };
+  return { did, signer: new Signer({ mldsaKey: generateMLDSAKeyPair(), privateKey: jwk as never, did }) };
 }
 
 function proofs(cred: Obj): Obj[] {
@@ -46,7 +47,7 @@ describe('every credential the TypeScript signer writes', () => {
     const action = (await root.signer.sign({ intent: INTENT })) as unknown as Obj;
     const grant = (await root.signer.sign({ intent: { ...INTENT, delegatee: agent.did } as never })) as unknown as Obj;
     const delegated = (await agent.signer.sign({ intent: INTENT, parentCredential: grant as never })) as unknown as Obj;
-    const hybrid = (await root.signer.signHybrid({ intent: INTENT })) as unknown as Obj;
+    const hybrid = (await root.signer.signPostQuantum({ intent: INTENT })) as unknown as Obj;
     for (const [cred, isGrant] of [
       [action, false],
       [grant, true],
@@ -55,11 +56,11 @@ describe('every credential the TypeScript signer writes', () => {
     ] as Array<[Obj, boolean]>) {
       expectRequiredFields(cred, isGrant);
     }
-    const opts = { trustedRoots: [root.did], replayStore: false as const };
-    expect((await verify(action, undefined, opts)).isValid).toBe(true);
-    expect((await verify(delegated, undefined, opts)).isValid).toBe(true);
-    const ml = root.signer.publicKeyMLDSA44();
-    expect((await verify(hybrid, undefined, { ...opts, mldsa44PublicKey: ml })).isValid).toBe(true);
+    const opts = { trustedRoot: [root.did], replayStore: false as const };
+    expect((await verify(action, undefined, opts)).valid).toBe(true);
+    expect((await verify(delegated, undefined, opts)).valid).toBe(true);
+    const ml = root.signer.publicKeyMLDSA();
+    expect((await verify(hybrid, undefined, { ...opts, mldsaPublicKey: ml })).valid).toBe(true);
   });
 
   it.each([['missing'], [''], [null], [5], [['https://api.example/x']]])(
@@ -70,7 +71,7 @@ describe('every credential the TypeScript signer writes', () => {
       const intent: Obj = { action: 'read', target: 'api.example' };
       if (resource !== 'missing') intent.resource = resource;
       await expect(root.signer.sign({ intent: intent as never })).rejects.toThrow(/resource/);
-      await expect(root.signer.signHybrid({ intent: intent as never })).rejects.toThrow(/resource/);
+      await expect(root.signer.signPostQuantum({ intent: intent as never })).rejects.toThrow(/resource/);
       await expect(root.signer.sign({ intent: { ...intent, delegatee: agent.did } as never })).rejects.toThrow(
         /resource/
       );
@@ -96,7 +97,7 @@ describe('an intent the signer refuses', () => {
     const root = party();
     expect(() => buildVouchCredential({ issuerDid: root.did, intent: intent as never })).toThrow(/intent\./);
     await expect(root.signer.sign({ intent: intent as never })).rejects.toThrow(/intent\./);
-    await expect(root.signer.signHybrid({ intent: intent as never })).rejects.toThrow(/intent\./);
+    await expect(root.signer.signPostQuantum({ intent: intent as never })).rejects.toThrow(/intent\./);
   });
 
   it('lets a grant leave its target out, and a list of actions through', () => {
@@ -118,16 +119,16 @@ describe('a grant checked on its own', () => {
     const grant = await root.signer.sign({
       intent: { action: 'read', resource: INTENT.resource, delegatee: agent.did } as never,
     });
-    const opts = { trustedRoots: [root.did], replayStore: false as const };
+    const opts = { trustedRoot: [root.did], replayStore: false as const };
     const asLeaf = await verify(grant, undefined, opts);
-    expect(asLeaf.isValid).toBe(false);
-    expect(asLeaf.error).toMatch(/intent\.target is missing/);
-    expect((await verify(grant, undefined, { ...opts, asGrant: true })).isValid).toBe(true);
+    expect(asLeaf.valid).toBe(false);
+    expect(asLeaf.reason).toMatch(/intent\.target is missing/);
+    expect((await verify(grant, undefined, { ...opts, asGrant: true })).valid).toBe(true);
     // A credential with no delegatee still needs its target as a grant.
     const action = (await root.signer.sign({ intent: INTENT })) as unknown as Obj;
     const subject = action.credentialSubject as Obj;
     delete (subject.intent as Obj).target;
-    expect((await verify(action, undefined, { ...opts, asGrant: true })).isValid).toBe(false);
+    expect((await verify(action, undefined, { ...opts, asGrant: true })).valid).toBe(false);
   });
 });
 
@@ -139,12 +140,12 @@ describe('a verifier budget refusal', () => {
     const g1 = await root.signer.sign({ intent: { ...INTENT, delegatee: a.did } as never });
     const g2 = await a.signer.sign({ intent: { ...INTENT, delegatee: b.did } as never, parentCredential: g1 });
     const leaf = await b.signer.sign({ intent: INTENT, parentCredential: [g1, g2] });
-    return verify(leaf, undefined, { trustedRoots: [root.did], replayStore: false, maxDepth: 1 });
+    return verify(leaf, undefined, { trustedRoot: [root.did], replayStore: false, maxDepth: 1 });
   }
 
   it('is verifier_budget_exceeded', async () => {
     const r = await deep();
-    expect([r.isValid, r.error]).toEqual([false, 'verifier_budget_exceeded']);
+    expect([r.valid, r.reason]).toEqual([false, 'verifier_budget_exceeded']);
   });
 
   it('names the limit reached', async () => {

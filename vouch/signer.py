@@ -1,13 +1,14 @@
 """
 Vouch Protocol Signer.
 
-Issues Verifiable Credentials with Data Integrity proofs (eddsa-jcs-2022),
-the v1.0 format, via ``Signer.sign()``: one signature (Ed25519). A
-JSON-serialized form is available through ``Signer.sign_json()``, and the
-post-quantum profile through ``Signer.sign_post_quantum()``: a proof set,
-which is an Ed25519 proof with an ML-DSA-44 proof, an SLH-DSA proof, or both.
-``Signer.sign_hybrid()`` is the earlier name of ``sign_post_quantum`` and
-keeps working.
+Issues Verifiable Credentials with Data Integrity proofs via
+``Signer.sign()``. By default a credential carries a proof set: an Ed25519
+proof (eddsa-jcs-2022) and an ML-DSA proof (mldsa44-jcs-2024, or
+mldsa65-jcs-2024 for an ML-DSA-65 key), two separate proofs over the same
+document. ``post_quantum=False`` signs with the Ed25519 proof alone. A
+JSON-serialized form is available through ``Signer.sign_json()``, and
+``Signer.sign_post_quantum()`` picks which post-quantum proofs to add (an
+SLH-DSA proof too, say).
 """
 
 from __future__ import annotations
@@ -23,7 +24,6 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from jwcrypto import jwk
 
 from vouch.crypto import data_integrity, data_integrity_hybrid, multikey
-from vouch._names import one_of
 from vouch._template import plain_number
 from vouch._lifetime import INVALID_VALID_SECONDS, check_valid_seconds  # noqa: F401 (re-exported)
 from vouch.delegation.grants import GrantKeyResolver, known_grant_keys, unchecked_grant_note
@@ -36,6 +36,18 @@ logger = logging.getLogger(__name__)
 
 #: The refusal for a signer whose DID is not a DID.
 NOT_A_DID = "Vouch Signer requires 'did' to be a DID (did:<method>:...)"
+
+
+def no_post_quantum_key(did: str) -> str:
+    """Why a signer with no post-quantum key cannot sign with one, and what to
+    do. The core's words, then this language's calls."""
+    from vouch.verifier import shown_did
+
+    return (
+        f"{shown_did(did)} holds no post-quantum key, so it cannot sign with one. Add one "
+        "with `vouch init --add-post-quantum-key` (or add_post_quantum_key()), or sign "
+        "with post_quantum=False."
+    )
 
 
 def _check_did(did: Any) -> None:
@@ -178,7 +190,7 @@ class Signer:
       from vouch import Signer, generate_identity
 
       keys = generate_identity(domain="agent.example.com")
-      signer = Signer(private_key=keys.private_key_jwk, did=keys.did)
+      signer = Signer.from_keypair(keys)
       credential = signer.sign(intent={"action": "read", "target": "inbox", "resource": "mail/inbox"})
       print(credential["issuer"])  # did:web:agent.example.com
       ```
@@ -189,8 +201,8 @@ class Signer:
         private_key: Union[str, "os.PathLike[str]"],
         did: Optional[str] = None,
         default_expiry_seconds: int = 300,
-        mldsa44_keypair: Optional[Tuple[bytes, bytes]] = None,
-        mldsa44_provider: Optional[Callable[[], Tuple[bytes, bytes]]] = None,
+        mldsa_keypair: Optional[Tuple[bytes, bytes]] = None,
+        mldsa_provider: Optional[Callable[[], Tuple[bytes, bytes]]] = None,
         slhdsa128_keypair: Optional[Tuple[bytes, bytes]] = None,
     ):
         """
@@ -206,11 +218,14 @@ class Signer:
           did: The Decentralized Identifier (DID) of the signing agent. It can
             be left out for a key file, which names its own.
           default_expiry_seconds: Token validity period (default: 5 minutes).
-          mldsa44_keypair: The identity's saved ML-DSA-44 key as raw
-            (public, secret) bytes, used for post-quantum proofs.
-          mldsa44_provider: Called once, the first time a post-quantum proof
+          mldsa_keypair: The identity's saved ML-DSA key (ML-DSA-44 or
+            ML-DSA-65) as raw (public, secret) bytes, used for post-quantum
+            proofs.
+          mldsa_provider: Called once, the first time a post-quantum proof
             is needed, to fetch (and if need be create and save) that key.
-            With neither, a key is generated that lasts for this process only.
+            With neither, the signer holds no post-quantum key: it signs only
+            with ``post_quantum=False``, and refuses otherwise. A key is never
+            made up on the spot, because no verifier could know it.
           slhdsa128_keypair: The identity's saved SLH-DSA-SHA2-128s key as raw
             (public, secret) bytes. A signer that holds one adds an
             slhdsa128-jcs-2024 proof to its post-quantum proof sets.
@@ -219,7 +234,7 @@ class Signer:
           ValueError: If private_key or did is missing or invalid, a key file
             names a different DID, is locked or damaged, or (given as a path)
             other users can read or change it, the DID is a
-            did:key of a different key, or the ML-DSA-44 key is the wrong
+            did:key of a different key, or the ML-DSA key is the wrong
             size.
           OSError: private_key is a path that cannot be read.
         """
@@ -239,7 +254,7 @@ class Signer:
                         "Leave did out, or give the key file for that DID"
                     )
                 did = keys.did
-                mldsa44_keypair = _file_key("mldsa44_keypair", mldsa44_keypair, keys.mldsa44)
+                mldsa_keypair = _file_key("mldsa_keypair", mldsa_keypair, keys.mldsa)
                 slhdsa128_keypair = _file_key(
                     "slhdsa128_keypair", slhdsa128_keypair, keys.slhdsa128
                 )
@@ -293,15 +308,15 @@ class Signer:
         self._public_jwk_str: Optional[str] = None
         self._public_multikey: Optional[str] = None
 
-        self._mldsa44_provider = mldsa44_provider
-        # Set on an Agent's signer, which signs with the keys of its identity
-        # alone: called in place of making an ML-DSA-44 key, it raises and
-        # says how to add one.
+        self._mldsa_provider = mldsa_provider
+        # Set on an AgentIdentity's signer: called when it would sign
+        # post-quantum and holds no ML-DSA key, it raises and says how to add
+        # one in the AgentIdentity's words.
         self._no_key_of_its_own: Optional[Callable[[], None]] = None
-        self._mldsa44_saved = False
-        if mldsa44_keypair is not None:
-            self._set_mldsa44_keypair(mldsa44_keypair)
-            self._mldsa44_saved = True
+        self._mldsa_saved = False
+        if mldsa_keypair is not None:
+            self._set_mldsa_keypair(mldsa_keypair)
+            self._mldsa_saved = True
         self._slhdsa128_public: Optional[bytes] = None
         self._slhdsa128_secret: Optional[bytes] = None
         if slhdsa128_keypair is not None:
@@ -388,13 +403,13 @@ class Signer:
                 "Signer.from_keypair requires a keypair with a DID; generate_identity() "
                 "makes one (a did:key, or a did:web when given a domain)"
             )
-        saved = getattr(keypair, "mldsa44_keypair", None)
+        saved = getattr(keypair, "mldsa_keypair", None)
         saved_slh = getattr(keypair, "slhdsa128_keypair", None)
         return cls(
             private_key=keypair.private_key_jwk,
             did=did,
             default_expiry_seconds=default_expiry_seconds,
-            mldsa44_keypair=saved() if callable(saved) else None,
+            mldsa_keypair=saved() if callable(saved) else None,
             slhdsa128_keypair=saved_slh() if callable(saved_slh) else None,
         )
 
@@ -419,9 +434,10 @@ class Signer:
         credential_status: Optional[Dict[str, Any]] = None,
         key_resolver: Optional[GrantKeyResolver] = None,
         documents: Optional[Mapping[str, Dict[str, Any]]] = None,
+        post_quantum: bool = True,
     ) -> Dict[str, Any]:
         """
-        Issue a Verifiable Credential with a Data Integrity proof.
+        Issue a Verifiable Credential with Data Integrity proofs.
 
         This is the v1.0 issuance path per Specification §5 and §7.1. The
         returned credential is a dict that can be JSON-serialized and
@@ -470,16 +486,43 @@ class Signer:
             fetches nothing.
           documents: Optional DID documents of grant issuers, by DID, for the
             same check.
+          post_quantum: True (the default) signs a proof set: the Ed25519
+            proof and one proof for each post-quantum key this signer holds
+            (its ML-DSA key, and its SLH-DSA key when it holds one). False
+            signs with the Ed25519 proof alone. A signer with no
+            post-quantum key, or whose key is held elsewhere
+            (:meth:`from_backend`), refuses unless ``post_quantum=False``.
 
         Returns:
-          A signed Vouch Credential dict conforming to VC Data Model 2.0
-          with a `proof` object (eddsa-jcs-2022).
+          A signed Vouch Credential dict conforming to VC Data Model 2.0,
+          with a `proof` array (the proof set) or, with
+          ``post_quantum=False``, one `proof` object (eddsa-jcs-2022).
 
         Raises:
           ValueError: If the merged intent is missing required fields, the
             parent is refused (see :meth:`_extend_delegation_chain_from_parent`),
-            or no signing key/backend is available.
+            no signing key/backend is available, or a post-quantum proof is
+            asked for and this signer holds no post-quantum key.
         """
+        if post_quantum is not False and post_quantum is not True:
+            raise ValueError("post_quantum is True or False")
+        if post_quantum:
+            return self.sign_post_quantum(
+                intent,
+                action=action,
+                target=target,
+                resource=resource,
+                amount=amount,
+                valid_seconds=valid_seconds,
+                reputation_score=reputation_score,
+                delegation_chain=delegation_chain,
+                parent_credential=parent_credential,
+                valid_from=valid_from,
+                credential_id=credential_id,
+                credential_status=credential_status,
+                key_resolver=key_resolver,
+                documents=documents,
+            )
         return self._issue(
             intent,
             action=action,
@@ -510,7 +553,7 @@ class Signer:
             "(construct the Signer with a private key or via Signer.from_backend)"
         )
 
-    def sign_hybrid(
+    def sign_post_quantum(
         self,
         intent: Optional[Dict[str, Any]] = None,
         *,
@@ -525,29 +568,28 @@ class Signer:
         valid_from: Optional[datetime] = None,
         credential_id: Optional[str] = None,
         credential_status: Optional[Dict[str, Any]] = None,
-        suites: Optional[Iterable[str]] = None,
         key_resolver: Optional[GrantKeyResolver] = None,
         documents: Optional[Mapping[str, Dict[str, Any]]] = None,
         post_quantum_suites: Optional[Iterable[str]] = None,
     ) -> Dict[str, Any]:
         """Sign an intent with post-quantum signatures too (Specification
-        §13.2). :meth:`sign_post_quantum` and :meth:`sign_hybrid` are one
-        function under two names: the first is the name every Vouch Protocol
-        SDK uses, the second is the earlier name and keeps working.
+        §13.2).
 
         The credential carries a proof set: a `proof` ARRAY of independent
         Data Integrity proofs over the same unsecured document. There are
         three signatures it can hold:
 
           - Ed25519 (an eddsa-jcs-2022 proof), always;
-          - ML-DSA-44 (an mldsa44-jcs-2024 proof);
+          - ML-DSA (an mldsa44-jcs-2024 proof, or mldsa65-jcs-2024 for an
+            ML-DSA-65 key);
           - SLH-DSA (an slhdsa128-jcs-2024 proof), when this signer holds an
             SLH-DSA-SHA2-128s key (`slhdsa128_keypair`).
 
-        So a signer without an SLH-DSA key makes Ed25519 and ML-DSA-44, and a
-        signer with one makes all three. `post_quantum_suites` chooses the
-        post-quantum proofs by name instead: `["mldsa44-jcs-2024"]`,
-        `["slhdsa128-jcs-2024"]` or both. Verification REQUIRES every
+        So a signer without an SLH-DSA key makes Ed25519 and ML-DSA, and a
+        signer with one makes all three. This is what :meth:`sign` makes by
+        default. `post_quantum_suites` chooses the post-quantum proofs by
+        name instead: the ML-DSA suite of the key held
+        (`["mldsa44-jcs-2024"]`), `["slhdsa128-jcs-2024"]` or both. Verification REQUIRES every
         signature in the set to validate, providing safety against compromise
         of any one algorithm, and a verifier that understands only one of the
         cryptosuites can still check that proof on its own.
@@ -555,8 +597,8 @@ class Signer:
         Accepts the intent either as a dict or as the named `action`/`target`/
         `resource`/`amount` arguments, exactly like :meth:`sign`.
 
-        Note: this profile produces credentials roughly 2.5 KB larger than
-        the eddsa-jcs-2022 default. Implementations using this profile
+        Note: this profile produces credentials roughly 3.5 KB larger than
+        one eddsa-jcs-2022 proof alone. Implementations using this profile
         SHOULD transmit credentials in the HTTP request body (§5.6).
 
         `credential_status` is a W3C `credentialStatus` entry, as for
@@ -564,36 +606,31 @@ class Signer:
         grant chain, and `key_resolver` and `documents` check its signatures,
         exactly as for :meth:`sign`.
 
-        `suites` is the earlier name of `post_quantum_suites`. It means the
-        same and keeps working. Give one of the two: both in one call is a
-        `TypeError`. An empty list, or a name given twice, is refused.
+        An empty list of suites, or a name given twice, is refused.
 
-        A signer built on its own with no ML-DSA-44 key makes one on the first
-        call, which lasts for this process: hand it to whoever verifies
-        (:meth:`public_key_mldsa44`). The signer of a :class:`~vouch.agent.Agent`
-        signs with the key its identity holds.
-        Requires the `pqcrypto` package to be installed.
+        It signs only with keys this signer holds (or its ``mldsa_provider``
+        fetches), never with one made up on the spot: no verifier could know
+        it. A signer with no ML-DSA key refuses and says how to add one, or
+        to sign with ``post_quantum=False``. Hand the public key to whoever
+        verifies (:meth:`public_key_mldsa`), or publish it in the DID
+        document.
         """
-        suites = one_of("post_quantum_suites", post_quantum_suites, "suites", suites)
         check_valid_seconds(valid_seconds)
         if self._raw_priv is None:
             # The post-quantum profile needs an Ed25519 signature and at least
-            # one of ML-DSA-44 and SLH-DSA.
-            # A backend Signer only exposes the Ed25519 sign callback, so the
-            # hybrid path is not available there yet.
+            # one of ML-DSA and SLH-DSA. A backend Signer only exposes the
+            # Ed25519 sign callback.
             if self._sign_func is not None:
-                raise NotImplementedError(
-                    "sign_hybrid is not supported for a backend Signer "
-                    "(from_backend); use the eddsa-jcs-2022 path or hold the key locally"
+                raise ValueError(
+                    f"the key of {self.did} is held elsewhere, so this identity signs with the "
+                    "Ed25519 key alone: sign with post_quantum=False"
                 )
             raise ValueError(
                 "Cannot issue Data Integrity credentials: private key bytes "
                 "could not be derived from the JWK"
             )
 
-        chosen = self._post_quantum_suites(suites)
-        if data_integrity_hybrid.CRYPTOSUITE_MLDSA44 in chosen:
-            self._ensure_mldsa44_keypair()
+        chosen = self._post_quantum_suites(post_quantum_suites)
         return self._issue(
             intent,
             action=action,
@@ -612,10 +649,6 @@ class Signer:
             post_quantum=True,
             post_quantum_suites=chosen,
         )
-
-    #: The name every Vouch Protocol SDK uses for :meth:`sign_hybrid`. One
-    #: function, two names.
-    sign_post_quantum = sign_hybrid
 
     def _issue(self, intent: Optional[Dict[str, Any]], **options: Any) -> Dict[str, Any]:
         """:meth:`_issue_core`, inside a ``vouch.sign`` (or, for a grant,
@@ -756,10 +789,10 @@ class Signer:
             request["ed25519Seed"] = base64.b64encode(seed).decode("ascii")
             if post_quantum:
                 request["postQuantum"] = True
-                chosen = post_quantum_suites or (data_integrity_hybrid.CRYPTOSUITE_MLDSA44,)
-                if data_integrity_hybrid.CRYPTOSUITE_MLDSA44 in chosen:
-                    request["mldsa44SecretKey"] = base64.b64encode(self._mldsa44_secret).decode()
-                    request["mldsa44PublicKey"] = base64.b64encode(self._mldsa44_public).decode()
+                chosen = post_quantum_suites or (self._mldsa_suite(),)
+                if any(s in data_integrity_hybrid.MLDSA_LEVEL_OF_SUITE for s in chosen):
+                    request["mldsaSecretKey"] = base64.b64encode(self._mldsa_secret).decode()
+                    request["mldsaPublicKey"] = base64.b64encode(self._mldsa_public).decode()
                 if data_integrity_hybrid.CRYPTOSUITE_SLHDSA128 in chosen:
                     request["slhdsa128SecretKey"] = base64.b64encode(
                         self._slhdsa128_secret
@@ -805,7 +838,7 @@ class Signer:
         from vouch._corecall import call
 
         members = ("parentCredential", "now", "documents", "resolvedKeys")
-        members += ("mldsa44Keys", "slhdsa128Keys")
+        members += ("mldsaKeys", "slhdsa128Keys")
         answer = call("check_parent_grants", {m: request[m] for m in members if m in request})
         for unchecked in answer["unchecked"]:
             if self._on_unchecked_grant is not None:
@@ -823,21 +856,34 @@ class Signer:
                 unchecked_grant_note(unchecked),
             )
 
-    def public_key_mldsa44(self) -> bytes:
-        """Return the ML-DSA-44 public key bytes (1312 bytes).
+    def public_key_mldsa(self) -> bytes:
+        """Return the ML-DSA public key bytes (1312 for ML-DSA-44, 1952 for
+        ML-DSA-65).
 
         Used by callers that want to publish a second Multikey verification
         method in the DID Document for hybrid verification.
+
+        Raises:
+          ValueError: this signer holds no ML-DSA key.
         """
-        self._ensure_mldsa44_keypair()
-        return self._mldsa44_public
+        self._ensure_mldsa_keypair()
+        return self._mldsa_public
 
-    def public_key_mldsa44_multikey(self) -> str:
-        """Return the ML-DSA-44 public key in Multikey format."""
-        return multikey.encode_mldsa44_public(self.public_key_mldsa44())
+    def public_key_mldsa_multikey(self) -> str:
+        """Return the ML-DSA public key in Multikey format ("u", base64url)."""
+        return multikey.encode_mldsa_public(self.public_key_mldsa())
 
-    def mldsa44_verification_method_id(self) -> str:
-        """Return the verification method ID of this signer's ML-DSA-44 key,
+    def _mldsa_suite(self) -> str:
+        """The ML-DSA suite this signer's key signs with: mldsa44-jcs-2024 or
+        mldsa65-jcs-2024, by the key's level.
+
+        Raises:
+          ValueError: this signer holds no ML-DSA key.
+        """
+        return data_integrity_hybrid.mldsa_suite_of_public(self.public_key_mldsa())
+
+    def mldsa_verification_method_id(self) -> str:
+        """Return the verification method ID of this signer's ML-DSA key,
         the #key-2 slot of the same DID as the Ed25519 key."""
         _, mldsa_vm = data_integrity_hybrid.hybrid_verification_method_pair(
             self.verification_method_id()
@@ -872,29 +918,53 @@ class Signer:
 
     def _post_quantum_suites(self, suites: Optional[Iterable[str]]) -> Tuple[str, ...]:
         """The post-quantum proofs a proof set gets: the ones named, else
-        ML-DSA-44 plus SLH-DSA when this signer holds that key.
+        the ML-DSA proof of the key held, plus SLH-DSA when this signer holds
+        that key.
 
         Raises:
-          ValueError: a name is not a post-quantum suite, none is named, or
-            SLH-DSA is named and this signer holds no SLH-DSA key.
+          ValueError: a name is not a post-quantum suite, none is named, the
+            ML-DSA suite named is not the level of the key held, this signer
+            holds no ML-DSA key, or SLH-DSA is named and this signer holds no
+            SLH-DSA key.
         """
-        ml = data_integrity_hybrid.CRYPTOSUITE_MLDSA44
         slh = data_integrity_hybrid.CRYPTOSUITE_SLHDSA128
+        mldsa_suites = (
+            data_integrity_hybrid.CRYPTOSUITE_MLDSA44,
+            data_integrity_hybrid.CRYPTOSUITE_MLDSA65,
+            data_integrity_hybrid.CRYPTOSUITE_MLDSA87,
+        )
         if suites is None:
+            ml = self._mldsa_suite()
             return (ml, slh) if self.has_slhdsa128_key() else (ml,)
         if isinstance(suites, (str, bytes)):
             raise ValueError("suites is a list of cryptosuite names")
         named = list(suites)
-        if not named or any(s not in (ml, slh) for s in named) or len(set(named)) != len(named):
+        if (
+            not named
+            or any(not isinstance(s, str) or s not in (*mldsa_suites, slh) for s in named)
+            or len(set(named)) != len(named)
+            or sum(1 for s in named if s in mldsa_suites) > 1
+        ):
             raise ValueError(
-                "suites names the post-quantum proofs: mldsa44-jcs-2024, slhdsa128-jcs-2024 or both"
+                "suites names the post-quantum proofs: one ML-DSA suite (mldsa44-jcs-2024, "
+                "mldsa65-jcs-2024), slhdsa128-jcs-2024, or one of each"
             )
+        if data_integrity_hybrid.CRYPTOSUITE_MLDSA87 in named:
+            raise ValueError(data_integrity_hybrid.REASON_SUITE_NOT_DEFINED)
+        ml_named = [s for s in named if s in mldsa_suites]
         if slh in named and not self.has_slhdsa128_key():
             raise ValueError(
                 "this signer holds no SLH-DSA-SHA2-128s key; add one with "
                 "`vouch init --add-post-quantum-key --slh-dsa`"
             )
-        return tuple(s for s in (ml, slh) if s in named)
+        if ml_named:
+            held = self._mldsa_suite()
+            if ml_named[0] != held:
+                raise ValueError(
+                    f"{self.did} holds an ML-DSA key for {held}, so it cannot sign with "
+                    f"{ml_named[0]}"
+                )
+        return tuple(s for s in (*mldsa_suites, slh) if s in named)
 
     def _status_list_suites(self, suites: Optional[Iterable[str]]) -> Tuple[str, ...]:
         """The post-quantum proofs of a status list: the ones named, else one
@@ -904,20 +974,17 @@ class Signer:
         Raises:
           ValueError: no such key is held.
         """
-        ml = data_integrity_hybrid.CRYPTOSUITE_MLDSA44
         slh = data_integrity_hybrid.CRYPTOSUITE_SLHDSA128
-        has_ml = self.has_saved_mldsa44_key() or getattr(self, "_mldsa44_secret", None) is not None
-        if suites is None:
-            held = ((ml, has_ml), (slh, self.has_slhdsa128_key()))
-            chosen = tuple(name for name, has in held if has)
-        else:
-            chosen = self._post_quantum_suites(suites)
-        if not chosen or (ml in chosen and not has_ml):
+        has_ml = self.has_saved_mldsa_key() or getattr(self, "_mldsa_secret", None) is not None
+        if not has_ml:
             raise ValueError(
-                "this signer holds no ML-DSA-44 key to sign the list with; add one with "
-                "`vouch init --add-post-quantum-key`, or leave post_quantum out"
+                "this signer holds no ML-DSA key to sign the list with; add one with "
+                "`vouch init --add-post-quantum-key`, or sign with post_quantum=False"
             )
-        return chosen
+        if suites is None:
+            held = ((self._mldsa_suite(), True), (slh, self.has_slhdsa128_key()))
+            return tuple(name for name, has in held if has)
+        return self._post_quantum_suites(suites)
 
     def sign_status_list(
         self,
@@ -926,7 +993,7 @@ class Signer:
         valid_seconds: int = 30 * 24 * 60 * 60,
         valid_from: Optional[datetime] = None,
         credential_id: Optional[str] = None,
-        post_quantum: bool = False,
+        post_quantum: bool = True,
         suites: Optional[Iterable[str]] = None,
     ) -> Dict[str, Any]:
         """Sign a status list as a BitstringStatusListCredential issued by
@@ -945,17 +1012,17 @@ class Signer:
           valid_seconds: how long the list stays valid (default 30 days).
           valid_from: start of its validity (default: now, UTC).
           credential_id: the list credential's ``id`` (default: the list's URL).
-          post_quantum: False (the default) signs with the Ed25519 proof
-            alone. True signs a proof set: Ed25519 plus one proof for every
-            post-quantum key this signer holds. Every proof on a list must
+          post_quantum: True (the default) signs a proof set: Ed25519 plus
+            one proof for every post-quantum key this signer holds. False
+            signs with the Ed25519 proof alone. Every proof on a list must
             verify, so the list carries exactly the post-quantum proofs whose
             keys its verifiers know for this issuer (published in its DID
             document, pinned, or looked up) or require. A verifier refuses a
             list with one missing, and a list with one whose key it does not
             know. Needs the raw keys in this process.
           suites: with ``post_quantum=True``, the post-quantum proofs to make
-            (``mldsa44-jcs-2024``, ``slhdsa128-jcs-2024`` or both) instead of
-            one for every key held.
+            (the ML-DSA suite of the key held, ``slhdsa128-jcs-2024`` or both)
+            instead of one for every key held.
 
         Returns:
           The signed status list credential.
@@ -974,42 +1041,39 @@ class Signer:
             valid_from=valid_from,
         )
         if suites is not None and not post_quantum:
-            raise ValueError("suites chooses post-quantum proofs; pass post_quantum=True with it")
+            raise ValueError("suites chooses post-quantum proofs; leave post_quantum True with it")
         if post_quantum:
-            return self.attach_hybrid_proof(unsigned, suites=self._status_list_suites(suites))
+            return self.attach_proof_set(unsigned, suites=self._status_list_suites(suites))
         signed = dict(unsigned)
         signed["proof"] = data_integrity.build_proof(
             unsigned, self._credential_signer(), self.verification_method_id()
         )
         return signed
 
-    def attach_hybrid_proof(
+    def attach_proof_set(
         self, credential: Dict[str, Any], *, suites: Optional[Iterable[str]] = None
     ) -> Dict[str, Any]:
         """Attach a post-quantum proof set to a pre-built credential, for
         custom credential types the caller assembles directly rather than
-        from an intent. :meth:`attach_proof_set` and
-        :meth:`attach_hybrid_proof` are one function under two names: the
-        first is the name every Vouch Protocol SDK uses, the second is the
-        earlier name and keeps working.
+        from an intent.
 
         The set holds the same signatures :meth:`sign_post_quantum` makes: an
-        Ed25519 proof (eddsa-jcs-2022) with an ML-DSA-44 proof
-        (mldsa44-jcs-2024), and an SLH-DSA proof (slhdsa128-jcs-2024) too
+        Ed25519 proof (eddsa-jcs-2022) with an ML-DSA proof
+        (mldsa44-jcs-2024 or mldsa65-jcs-2024), and an SLH-DSA proof (slhdsa128-jcs-2024) too
         when this signer holds that key. Any existing proof is replaced.
         `suites` chooses the post-quantum proofs, as `post_quantum_suites`
         does for :meth:`sign_post_quantum`. The keys live in this process, so
         this is not available for a backend Signer."""
         if self._raw_priv is None:
             raise NotImplementedError(
-                "attach_hybrid_proof needs the raw keys and is not available for a backend Signer"
+                "attach_proof_set needs the raw keys and is not available for a backend Signer"
             )
         chosen = self._post_quantum_suites(suites)
         keys: Dict[str, Any] = {}
-        if data_integrity_hybrid.CRYPTOSUITE_MLDSA44 in chosen:
-            self._ensure_mldsa44_keypair()
-            keys["mldsa44_secret_key"] = self._mldsa44_secret
-            keys["mldsa44_verification_method"] = self.mldsa44_verification_method_id()
+        if any(s in data_integrity_hybrid.MLDSA_LEVEL_OF_SUITE for s in chosen):
+            self._ensure_mldsa_keypair()
+            keys["mldsa_secret_key"] = self._mldsa_secret
+            keys["mldsa_verification_method"] = self.mldsa_verification_method_id()
         if data_integrity_hybrid.CRYPTOSUITE_SLHDSA128 in chosen:
             keys["slhdsa128_secret_key"] = self._slhdsa128_secret
             keys["slhdsa128_verification_method"] = self.slhdsa128_verification_method_id()
@@ -1019,10 +1083,6 @@ class Signer:
             ed25519_verification_method=self.verification_method_id(),
             **keys,
         )
-
-    #: The name every Vouch Protocol SDK uses for :meth:`attach_hybrid_proof`.
-    #: One function, two names.
-    attach_proof_set = attach_hybrid_proof
 
     def _set_slhdsa128_keypair(self, keypair: Tuple[bytes, bytes]) -> None:
         public, secret = keypair
@@ -1035,38 +1095,46 @@ class Signer:
         self._slhdsa128_public = bytes(public)
         self._slhdsa128_secret = bytes(secret)
 
-    def _set_mldsa44_keypair(self, keypair: Tuple[bytes, bytes]) -> None:
+    def _set_mldsa_keypair(self, keypair: Tuple[bytes, bytes]) -> None:
         public, secret = keypair
-        if len(public) != 1312 or len(secret) != 2560:
-            raise ValueError("ML-DSA-44 key must be a 1312-byte public and 2560-byte secret key")
-        self._mldsa44_public = bytes(public)
-        self._mldsa44_secret = bytes(secret)
+        sizes = [size[:2] for size in data_integrity_hybrid.MLDSA_SIZES.values()]
+        if (len(public), len(secret)) not in sizes:
+            raise ValueError(
+                "the ML-DSA key must be an ML-DSA-44 key (a 1312-byte public and 2560-byte "
+                "secret key) or an ML-DSA-65 key (1952 and 4032 bytes)"
+            )
+        if len(public) == data_integrity_hybrid.MLDSA_SIZES[87][0]:
+            data_integrity_hybrid.mldsa_level_of_suite(data_integrity_hybrid.CRYPTOSUITE_MLDSA87)
+        self._mldsa_public = bytes(public)
+        self._mldsa_secret = bytes(secret)
 
-    def has_saved_mldsa44_key(self) -> bool:
-        """True when this signer's ML-DSA-44 key was supplied, or can be
+    def has_saved_mldsa_key(self) -> bool:
+        """True when this signer's ML-DSA key was supplied, or can be
         fetched, from saved storage, so it is the same key on every run."""
-        return bool(getattr(self, "_mldsa44_saved", False)) or (
-            getattr(self, "_mldsa44_provider", None) is not None
+        return bool(getattr(self, "_mldsa_saved", False)) or (
+            getattr(self, "_mldsa_provider", None) is not None
         )
 
-    def _ensure_mldsa44_keypair(self) -> None:
-        """Make the ML-DSA-44 key ready: the saved one when the signer has it,
-        otherwise one generated on first use that lasts for this process. An
-        Agent's signer holds the key of its identity, and makes none."""
-        if getattr(self, "_mldsa44_secret", None) is not None:
+    def _ensure_mldsa_keypair(self) -> None:
+        """Make the ML-DSA key ready: the saved one when the signer has it,
+        else the one its provider fetches. A key is never made up on the
+        spot: no verifier could know it.
+
+        Raises:
+          ValueError: this signer holds no ML-DSA key, saying how to add one
+            or to sign with post_quantum=False.
+        """
+        if getattr(self, "_mldsa_secret", None) is not None:
             return
-        provider = getattr(self, "_mldsa44_provider", None)
+        provider = getattr(self, "_mldsa_provider", None)
         if provider is not None:
-            self._set_mldsa44_keypair(provider())
-            self._mldsa44_saved = True
+            self._set_mldsa_keypair(provider())
+            self._mldsa_saved = True
             return
         refuse = getattr(self, "_no_key_of_its_own", None)
         if refuse is not None:
             refuse()
-            raise ValueError("this signer holds no ML-DSA-44 key")
-        pub, sec = data_integrity_hybrid.generate_mldsa44_keypair()
-        self._mldsa44_public = pub
-        self._mldsa44_secret = sec
+        raise ValueError(no_post_quantum_key(self.did))
 
     def sign_json(self, intent: Dict[str, Any], **kwargs: Any) -> str:
         """JSON-serialized form of :meth:`sign` for HTTP transport."""
@@ -1359,7 +1427,9 @@ def sign(
 
       keys = vouch.generate_identity()
       credential = vouch.sign(keys, action="read", target="reports-api", resource="reports/q3")
-      ok, passport = vouch.verify(credential, keys.public_key_jwk)
+      ok, passport = vouch.verify(
+          credential, keys.public_key_jwk, mldsa_public_key=keys.mldsa_keypair()[0]
+      )
       print(ok)  # True
       ```
     """

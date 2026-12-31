@@ -5,7 +5,7 @@ import * as path from 'path';
 
 import { expect, it } from 'vitest';
 
-import { Agent } from '../src/agent';
+import { AgentIdentity } from '../src/agent';
 import { EncryptedFileKeyStore } from '../src/keystore';
 import { readRegularFile, settled, vouchDir } from '../src/readfile';
 
@@ -48,18 +48,18 @@ it('does not make a new key while the saved one is still in ~/.vouch', async () 
     delete process.env.VOUCH_DIR;
     delete process.env.VOUCH_KEY;
     process.env.VOUCH_KEY_PASSPHRASE = 'correct horse battery';
-    const saved = await Agent.create('agent.example.com');
+    const saved = await AgentIdentity.create('agent.example.com');
     process.env.VOUCH_DIR = path.join(home, "my agent's");
-    const lost = await Agent.create('agent.example.com').catch((e: Error) => e);
+    const lost = await AgentIdentity.create('agent.example.com').catch((e: Error) => e);
     expect(String(lost)).toMatch(/is saved in .*\.vouch\/keys, and VOUCH_DIR now makes/);
-    const inMemory = await Agent.create('agent.example.com', { persist: false });
+    const inMemory = await AgentIdentity.create('agent.example.com', { persist: false });
     await expect(inMemory.save(undefined, { password: 'x' })).rejects.toThrow(/is saved in/);
     expect(fs.existsSync(path.join(process.env.VOUCH_DIR, 'keys'))).toBe(false);
     // The command it prints is the whole fix.
     execSync(String(lost).split('Move it: ')[1]);
-    expect((await Agent.create('agent.example.com')).publicKeyJwk).toBe(saved.publicKeyJwk);
+    expect((await AgentIdentity.create('agent.example.com')).publicKeyJwk).toBe(saved.publicKeyJwk);
     // Any other name is new here, and gets a key.
-    expect((await Agent.create('other.example.com')).did).toBe('did:web:other.example.com');
+    expect((await AgentIdentity.create('other.example.com')).did).toBe('did:web:other.example.com');
   } finally {
     process.env = before;
     fs.rmSync(home, { recursive: true });

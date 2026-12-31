@@ -137,7 +137,7 @@ public partial class PacingRulesTests
         },
         ["pacing.recursion.authorshipCredential"] = read =>
         {
-            VouchAgent? signer = read.Signer("author");
+            AgentIdentity? signer = read.Signer("author");
             var a0 = read.Text("artifactDigest");
             var a1 = read.Text("authorClass");
             var a2 = read.MaybeText("custodyClass");
@@ -151,7 +151,7 @@ public partial class PacingRulesTests
         },
         ["pacing.recursion.humanReview"] = read =>
         {
-            VouchAgent? signer = read.Signer("reviewer");
+            AgentIdentity? signer = read.Signer("reviewer");
             var a0 = read.Text("artifactDigest");
             var a1 = read.MaybeText("custodyClass");
             var a2 = read.MaybeText("statement");
@@ -169,7 +169,7 @@ public partial class PacingRulesTests
         },
         ["pacing.recursion.stepCredential"] = read =>
         {
-            VouchAgent? signer = read.Signer("operator");
+            AgentIdentity? signer = read.Signer("operator");
             var a0 = read.Text("stepId");
             var a1 = read.Texts("inputs");
             var a2 = read.Records("graph");
@@ -223,7 +223,7 @@ public partial class PacingRulesTests
         },
         ["pacing.fuse.advancementCredential"] = read =>
         {
-            VouchAgent? signer = read.Signer("operator");
+            AgentIdentity? signer = read.Signer("operator");
             var a0 = read.Text("stepId");
             var a1 = read.Number("increment");
             var a2 = read.Number("referencePoint");
@@ -380,7 +380,7 @@ public partial class PacingRulesTests
         },
         ["pacing.prereg.registerStep"] = read =>
         {
-            VouchAgent? signer = read.Signer("operator");
+            AgentIdentity? signer = read.Signer("operator");
             var a0 = read.Text("stepId");
             var a1 = read.Json("configuration");
             var a2 = read.Json("evaluationPlan");
@@ -395,7 +395,7 @@ public partial class PacingRulesTests
         },
         ["pacing.prereg.objectToStep"] = read =>
         {
-            VouchAgent? signer = read.Signer("objector");
+            AgentIdentity? signer = read.Signer("objector");
             var a0 = read.Json("registration");
             var a1 = read.Text("reasonCode");
             var a2 = read.MaybeText("statement");
@@ -406,7 +406,7 @@ public partial class PacingRulesTests
         },
         ["pacing.prereg.issueExecution"] = read =>
         {
-            VouchAgent? signer = read.Signer("operator");
+            AgentIdentity? signer = read.Signer("operator");
             var a0 = read.Json("registration");
             var a1 = read.MaybeWhole("logIndex");
             var a2 = read.MaybeWhole("logTreeSize");
@@ -442,7 +442,7 @@ public partial class PacingRulesTests
         },
         ["pacing.prereg.publishResults"] = read =>
         {
-            VouchAgent? signer = read.Signer("operator");
+            AgentIdentity? signer = read.Signer("operator");
             var a0 = read.Json("registration");
             var a1 = read.Json("results");
             var a2 = read.Stamped("validFrom");
@@ -507,7 +507,7 @@ public partial class PacingRulesTests
         },
         ["pacing.redline.publishPolicy"] = read =>
         {
-            VouchAgent? signer = read.Signer("operator");
+            AgentIdentity? signer = read.Signer("operator");
             var a0 = read.Json("policy");
             var a1 = read.MaybeWhole("logIndex");
             var a2 = read.MaybeText("supersedes");
@@ -519,7 +519,7 @@ public partial class PacingRulesTests
         },
         ["pacing.redline.measurementRecord"] = read =>
         {
-            VouchAgent? signer = read.Signer("evaluator");
+            AgentIdentity? signer = read.Signer("evaluator");
             var a0 = read.Text("measurement");
             var a1 = read.Number("value");
             var a2 = read.Text("subjectOfMeasurement");
@@ -557,7 +557,7 @@ public partial class PacingRulesTests
         },
         ["pacing.disclosure.openRound"] = read =>
         {
-            VouchAgent? signer = read.Signer("convenor");
+            AgentIdentity? signer = read.Signer("convenor");
             var a0 = read.Text("roundId");
             var a1 = read.Texts("participants");
             var a2 = read.Json("schema");
@@ -588,7 +588,7 @@ public partial class PacingRulesTests
         },
         ["pacing.disclosure.commitMeasurement"] = read =>
         {
-            VouchAgent? signer = read.Signer("participant");
+            AgentIdentity? signer = read.Signer("participant");
             var a0 = read.Json("descriptor");
             var a1 = read.Number("value");
             var a2 = read.Text("blinding");
@@ -600,7 +600,7 @@ public partial class PacingRulesTests
         },
         ["pacing.disclosure.revealMeasurement"] = read =>
         {
-            VouchAgent? signer = read.Signer("participant");
+            AgentIdentity? signer = read.Signer("participant");
             var a0 = read.Json("descriptor");
             var a1 = read.Number("value");
             var a2 = read.Text("blinding");
@@ -633,7 +633,7 @@ public partial class PacingRulesTests
         },
         ["pacing.disclosure.closureRecord"] = read =>
         {
-            VouchAgent? signer = read.Signer("signer");
+            AgentIdentity? signer = read.Signer("signer");
             var a0 = read.Json("descriptor");
             var a1 = read.Json("state");
             var a2 = read.Whole("logSize");
@@ -666,7 +666,7 @@ public partial class PacingRulesTests
         },
         ["pacing.oversight.oversightReceipt"] = read =>
         {
-            VouchAgent? signer = read.Signer("performer");
+            AgentIdentity? signer = read.Signer("performer");
             var a0 = read.Text("workClass");
             var a1 = read.Number("measure");
             var a2 = read.Text("period");
@@ -726,7 +726,7 @@ public partial class PacingRulesTests
         },
         ["pacing.oversight.authorizeStep"] = read =>
         {
-            VouchAgent? signer = read.Signer("operator");
+            AgentIdentity? signer = read.Signer("operator");
             var a0 = read.Text("stepId");
             var a1 = read.Number("computeMeasure");
             var a2 = read.Json("accumulation");
@@ -755,7 +755,7 @@ public partial class PacingRulesTests
         },
         ["pacing.custody.computeMandate"] = read =>
         {
-            VouchAgent? signer = read.Signer("issuer");
+            AgentIdentity? signer = read.Signer("issuer");
             var a0 = read.Text("operator");
             var a1 = read.Text("period");
             var a2 = read.Whole("envelope");
@@ -774,7 +774,7 @@ public partial class PacingRulesTests
         },
         ["pacing.custody.allocationReceipt"] = read =>
         {
-            VouchAgent? signer = read.Signer("signerDid");
+            AgentIdentity? signer = read.Signer("signerDid");
             var a0 = read.Json("mandate");
             var a1 = read.Text("workloadId");
             var a2 = read.Text("period");
@@ -797,7 +797,7 @@ public partial class PacingRulesTests
         },
         ["pacing.custody.admit"] = read =>
         {
-            VouchAgent? signer = read.Signer("signerDid");
+            AgentIdentity? signer = read.Signer("signerDid");
             var a0 = read.Json("mandate");
             var a1 = read.Text("mandatePublicKey");
             var a2 = read.Text("providerDid");
@@ -813,7 +813,7 @@ public partial class PacingRulesTests
         },
         ["pacing.custody.declaredLedger"] = read =>
         {
-            VouchAgent? signer = read.Signer("operator");
+            AgentIdentity? signer = read.Signer("operator");
             var a0 = read.Text("period");
             var a1 = read.Records("entries");
             var a2 = read.MaybeJson("mandate");
@@ -836,7 +836,7 @@ public partial class PacingRulesTests
         },
         ["pacing.custody.providerAggregate"] = read =>
         {
-            VouchAgent? signer = read.Signer("signerDid");
+            AgentIdentity? signer = read.Signer("signerDid");
             var a0 = read.Text("counterparty");
             var a1 = read.Text("period");
             var a2 = read.Whole("totalMagnitude");
@@ -855,7 +855,7 @@ public partial class PacingRulesTests
         },
         ["pacing.restraint.workRecord"] = read =>
         {
-            VouchAgent? signer = read.Signer("device");
+            AgentIdentity? signer = read.Signer("device");
             var a0 = read.Text("censusCommitment");
             var a1 = read.Text("period");
             var a2 = read.Text("workload");
@@ -941,7 +941,7 @@ public partial class PacingRulesTests
         },
         ["pacing.restraint.attestRestraint"] = read =>
         {
-            VouchAgent? signer = read.Signer("operator");
+            AgentIdentity? signer = read.Signer("operator");
             var a0 = read.Json("accounting");
             var a1 = read.Whole("ceiling");
             var a2 = read.Whole("quota");

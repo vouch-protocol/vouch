@@ -10,14 +10,14 @@ import * as path from 'node:path';
 
 import { vi } from 'vitest';
 
-import { Agent, Guard, MemoryReplayStore, PolicyError, argsDigest, callResource, policyFromObject, requireGuard } from '../src';
+import { AgentIdentity, Guard, MemoryReplayStore, PolicyError, argsDigest, callResource, policyFromObject, requireGuard } from '../src';
 import { refusedDetail, refusedNote } from '../src/guard/engine';
 import type { Decision, GuardOptions } from '../src';
 
 const ALL = [{ did: '*', allow: [{ action: '*', target: '*', resource: '**' }] }];
 
 async function setup(log?: GuardOptions['log']) {
-  const agent = await Agent.create(undefined, { persist: false });
+  const agent = await AgentIdentity.create(undefined, { persist: false });
   const policy = policyFromObject(
     { version: 1, target: 'files', trust: { issuers: [agent.did] }, checks: { revocation: false }, rules: ALL },
     { env: {} },
@@ -86,7 +86,7 @@ describe('a refused call logs no caller text', () => {
   const digest = (text: string) => `sha256:${crypto.createHash('sha256').update(text, 'utf8').digest('hex').slice(0, 16)}`;
 
   async function logged() {
-    const agent = await Agent.create(undefined, { persist: false });
+    const agent = await AgentIdentity.create(undefined, { persist: false });
     const policy = policyFromObject(
       { version: 1, target: 'files', trust: { issuers: [agent.did] }, checks: { revocation: false }, rules: ALL },
       { env: {} },
@@ -98,7 +98,7 @@ describe('a refused call logs no caller text', () => {
 
   test('each part the caller chose is a digest', async () => {
     const { guard, lines } = await logged();
-    const stranger = await Agent.create(undefined, { persist: false });
+    const stranger = await AgentIdentity.create(undefined, { persist: false });
     const fromStranger = await stranger.sign({
       action: STRANGER,
       target: 'files',
@@ -154,7 +154,7 @@ describe('a refused line shows its detail and note in fixed words', () => {
   });
 
   async function logged(roots: boolean) {
-    const agent = await Agent.create(undefined, { persist: false });
+    const agent = await AgentIdentity.create(undefined, { persist: false });
     const trust: Record<string, string[]> = { issuers: [agent.did] };
     if (roots) trust.roots = [agent.did];
     const policy = policyFromObject(

@@ -11,8 +11,7 @@ namespace VouchProtocol.Core.Tests;
 
 /// <summary>
 /// The names every Vouch Protocol SDK shares. The list is
-/// test-vectors/names/names.json. The earlier names keep working and give the
-/// same answer.
+/// test-vectors/names/names.json.
 /// </summary>
 public class VouchNamesTests
 {
@@ -38,14 +37,6 @@ public class VouchNamesTests
 
     private static IEnumerable<MethodInfo> Calls(string type, string name)
         => TypeNamed(type).GetMethods(BindingFlags.Public | BindingFlags.Static).Where(m => m.Name == name);
-
-    // "VerifyWithKeys, VerifyWithRoots (positional)" to its names.
-    private static IEnumerable<string> EarlierNames(string text)
-    {
-        int note = text.IndexOf(" (", StringComparison.Ordinal);
-        if (note >= 0) text = text.Substring(0, note);
-        return text.Split(',').Select(n => n.Trim()).Where(n => n.Length > 0);
-    }
 
     [Fact]
     public void EveryNameInTheSharedListExists()
@@ -78,47 +69,18 @@ public class VouchNamesTests
                         Assert.Fail($"names.json has a kind this test does not know: {kind}");
                         break;
                 }
-                if (entry.TryGetProperty("old", out var old))
-                {
-                    foreach (string earlier in EarlierNames(old.GetString()!))
-                    {
-                        Assert.True(Calls(of!, earlier).Any(), $"the earlier name {of}.{earlier} still exists");
-                    }
-                }
                 listed++;
             }
         }
         Assert.True(listed >= 16, $"only {listed} .NET names were listed");
 
-        // The shared shape: VerifyWithKeys(credential, options).
-        Assert.Contains(Calls("Vouch", "VerifyWithKeys"), m =>
-            m.GetParameters().Select(p => p.ParameterType).SequenceEqual(new[] { typeof(string), typeof(VerifyOptions) }));
-        // The earlier positional form is still there, with its order unchanged.
-        Assert.Contains(Calls("Vouch", "VerifyWithKeys"), m =>
-            m.GetParameters().Select(p => p.Name).SequenceEqual(new[]
-            {
-                "credentialJson", "ed25519PublicB64", "mldsaPublicB64", "nowIso", "rootsJson", "requirePostQuantum",
-                "clockSkewSeconds", "slhdsaPublicB64",
-            }));
-        Assert.Contains(Calls("VouchFleet", "VerifyDelegatedChain"), m =>
-            m.GetParameters().Select(p => p.ParameterType)
-                .SequenceEqual(new[] { typeof(IReadOnlyList<string>), typeof(VerifyDelegatedChainOptions) }));
-
-        // The two spellings are on different overloads: a call that takes the
-        // options takes nothing else beside the credential.
-        foreach (MethodInfo m in Calls("Vouch", "VerifyWithKeys").Concat(Calls("VouchFleet", "VerifyDelegatedChain")))
-        {
-            var types = m.GetParameters().Select(p => p.ParameterType).ToList();
-            if (types.Contains(typeof(VerifyOptions)) || types.Contains(typeof(VerifyDelegatedChainOptions)))
-            {
-                Assert.Equal(2, types.Count);
-            }
-            // Left out on purpose: no positional call takes a TrustedRoot.
-            Assert.DoesNotContain(typeof(TrustedRoot), types);
-            Assert.DoesNotContain(typeof(TrustedRoot?), types);
-        }
-        Assert.Contains(doc.GetProperty("notAdded").GetProperty("dotnet").EnumerateArray(),
-            n => n.GetProperty("name").GetString()!.Contains("positional TrustedRoot"));
+        // One shape each: the call takes the options and nothing else beside
+        // the credential.
+        MethodInfo verify = Assert.Single(Calls("Vouch", "VerifyWithKeys"));
+        Assert.Equal(new[] { typeof(string), typeof(VerifyOptions) }, verify.GetParameters().Select(p => p.ParameterType));
+        MethodInfo fleet = Assert.Single(Calls("VouchFleet", "VerifyDelegatedChain"));
+        Assert.Equal(new[] { typeof(IReadOnlyList<string>), typeof(VerifyDelegatedChainOptions) },
+            fleet.GetParameters().Select(p => p.ParameterType));
     }
 
     [Fact]
@@ -132,8 +94,8 @@ public class VouchNamesTests
         var fresh = new VerifyOptions();
         Assert.Equal("required", defaults["publicKeyB64"]);
         Assert.Null(fresh.PublicKeyB64);
-        Assert.Equal("none", defaults["mldsa44PublicKeyB64"]);
-        Assert.Null(fresh.Mldsa44PublicKeyB64);
+        Assert.Equal("none", defaults["mldsaPublicKeyB64"]);
+        Assert.Null(fresh.MldsaPublicKeyB64);
         Assert.Equal("none", defaults["slhdsa128PublicKeyB64"]);
         Assert.Null(fresh.Slhdsa128PublicKeyB64);
         Assert.Equal("the current time", defaults["now"]);
@@ -149,7 +111,9 @@ public class VouchNamesTests
         Assert.True(fleet.CheckStatus);
     }
 
-    private sealed record ChainCase(string Name, string Credential, string Key, string Now, List<string> Roots, bool Expected);
+    // RequirePq: the chains carry the Ed25519 proof alone, and each case says
+    // whether the post-quantum proof is required (left out: it is).
+    private sealed record ChainCase(string Name, string Credential, string Key, string Now, List<string> Roots, bool Expected, bool RequirePq);
 
     private static List<ChainCase> ChainCases(string file = "flat.json")
     {
@@ -157,12 +121,13 @@ public class VouchNamesTests
         foreach (var c in Shared("delegation-chain", file).GetProperty("cases").EnumerateArray())
         {
             string credential = c.GetProperty("credential").GetRawText();
-            string? key = VouchAgent.PublicKeyForIssuer(c.GetProperty("credential").GetProperty("issuer").GetString());
+            string? key = AgentIdentity.PublicKeyForIssuer(c.GetProperty("credential").GetProperty("issuer").GetString());
             Assert.NotNull(key);
             cases.Add(new ChainCase(
                 c.GetProperty("name").GetString()!, credential, key!, c.GetProperty("now").GetString()!,
-                c.GetProperty("trustedRoots").EnumerateArray().Select(r => r.GetString()!).ToList(),
-                c.GetProperty("expected").ValueKind == JsonValueKind.Null));
+                c.GetProperty("trustedRoot").EnumerateArray().Select(r => r.GetString()!).ToList(),
+                c.GetProperty("expected").ValueKind == JsonValueKind.Null,
+                !c.TryGetProperty("requirePostQuantum", out JsonElement pq) || pq.GetBoolean()));
         }
         return cases;
     }
@@ -185,7 +150,7 @@ public class VouchNamesTests
     }
 
     [Fact]
-    public void OptionsFormGivesTheSameAnswerAsEachEarlierCall()
+    public void EachFormOfTheTrustedRootGivesOneAnswer()
     {
         var cases = ChainCases();
         var wider = ChainCases("vector.json");
@@ -194,40 +159,35 @@ public class VouchNamesTests
         int good = 0, bad = 0, single = 0;
         foreach (ChainCase c in cases)
         {
-            string rootsJson = JsonSerializer.Serialize(c.Roots);
-            string withRoots = Answer(() => Vouch.VerifyWithRoots(c.Credential, c.Key, c.Now, rootsJson));
-            Assert.Equal(withRoots, Answer(() => Vouch.VerifyWithKeys(c.Credential, c.Key, null, c.Now, rootsJson)));
-
+            string listed = Answer(() => Vouch.VerifyWithKeys(c.Credential,
+                new VerifyOptions { PublicKeyB64 = c.Key, Now = c.Now, RequirePostQuantum = c.RequirePq, TrustedRoot = c.Roots }));
             // A list of DIDs, in each form a caller may hold one.
-            Assert.Equal(withRoots, Answer(() => Vouch.VerifyWithKeys(c.Credential,
-                new VerifyOptions { PublicKeyB64 = c.Key, Now = c.Now, TrustedRoot = c.Roots })));
-            Assert.Equal(withRoots, Answer(() => Vouch.VerifyWithKeys(c.Credential,
-                new VerifyOptions { PublicKeyB64 = c.Key, Now = c.Now, TrustedRoot = c.Roots.ToArray() })));
-            Assert.Equal(withRoots, Answer(() => Vouch.VerifyWithKeys(c.Credential,
-                new VerifyOptions { PublicKeyB64 = c.Key, Now = c.Now, TrustedRoot = TrustedRoot.Of(new HashSet<string>(c.Roots)) })));
+            Assert.Equal(listed, Answer(() => Vouch.VerifyWithKeys(c.Credential,
+                new VerifyOptions { PublicKeyB64 = c.Key, Now = c.Now, RequirePostQuantum = c.RequirePq, TrustedRoot = c.Roots.ToArray() })));
+            Assert.Equal(listed, Answer(() => Vouch.VerifyWithKeys(c.Credential,
+                new VerifyOptions { PublicKeyB64 = c.Key, Now = c.Now, RequirePostQuantum = c.RequirePq, TrustedRoot = TrustedRoot.Of(new HashSet<string>(c.Roots)) })));
 
             // One DID is a list of one.
             if (c.Roots.Count == 1)
             {
-                Assert.Equal(withRoots, Answer(() => Vouch.VerifyWithKeys(c.Credential,
-                    new VerifyOptions { PublicKeyB64 = c.Key, Now = c.Now, TrustedRoot = c.Roots[0] })));
+                Assert.Equal(listed, Answer(() => Vouch.VerifyWithKeys(c.Credential,
+                    new VerifyOptions { PublicKeyB64 = c.Key, Now = c.Now, RequirePostQuantum = c.RequirePq, TrustedRoot = c.Roots[0] })));
                 single++;
             }
 
-            // A map from DID to key gives the answer of VerifyWithRootKeys. A
-            // root that is not a did:key has no key in these vectors.
-            if (c.Roots.All(r => VouchAgent.PublicKeyForIssuer(r) is not null))
+            // A map from DID to key gives the same answer as the list of its
+            // DIDs. A root that is not a did:key has no key in these vectors.
+            if (c.Roots.All(r => AgentIdentity.PublicKeyForIssuer(r) is not null))
             {
-                var keys = c.Roots.ToDictionary(r => r, r => VouchAgent.PublicKeyForIssuer(r)!);
-                string withRootKeys = Answer(() => Vouch.VerifyWithRootKeys(c.Credential, c.Key, c.Now, keys));
-                Assert.Equal(withRootKeys, Answer(() => Vouch.VerifyWithKeys(c.Credential,
-                    new VerifyOptions { PublicKeyB64 = c.Key, Now = c.Now, TrustedRoot = keys })));
-                Assert.Equal(withRootKeys, Answer(() => Vouch.VerifyWithKeys(c.Credential,
-                    new VerifyOptions { PublicKeyB64 = c.Key, Now = c.Now, TrustedRoot = TrustedRoot.WithKeys(keys) })));
+                var keys = c.Roots.ToDictionary(r => r, r => AgentIdentity.PublicKeyForIssuer(r)!);
+                Assert.Equal(listed, Answer(() => Vouch.VerifyWithKeys(c.Credential,
+                    new VerifyOptions { PublicKeyB64 = c.Key, Now = c.Now, RequirePostQuantum = c.RequirePq, TrustedRoot = keys })));
+                Assert.Equal(listed, Answer(() => Vouch.VerifyWithKeys(c.Credential,
+                    new VerifyOptions { PublicKeyB64 = c.Key, Now = c.Now, RequirePostQuantum = c.RequirePq, TrustedRoot = TrustedRoot.WithKeys(keys) })));
             }
 
             // A case the core refuses outright has no JSON answer.
-            bool valid = !withRoots.StartsWith("refused: ", StringComparison.Ordinal) && Flag(withRoots, "valid");
+            bool valid = !listed.StartsWith("refused: ", StringComparison.Ordinal) && Flag(listed, "valid");
             Assert.True(valid == c.Expected, c.Name);
             if (c.Expected) good++; else bad++;
         }
@@ -239,14 +199,13 @@ public class VouchNamesTests
     public void AnEmptyListTrustsNobody()
     {
         ChainCase c = AcceptedChain();
-        VerifyOptions With(TrustedRoot? root) => new() { PublicKeyB64 = c.Key, Now = c.Now, TrustedRoot = root };
+        VerifyOptions With(TrustedRoot? root) => new() { PublicKeyB64 = c.Key, Now = c.Now, RequirePostQuantum = c.RequirePq, TrustedRoot = root };
 
         Assert.True(Flag(Vouch.VerifyWithKeys(c.Credential, With(c.Roots[0])), "valid"));
-        string refused = Vouch.VerifyWithRoots(c.Credential, c.Key, c.Now, "[]");
+        string refused = Vouch.VerifyWithKeys(c.Credential, With(Array.Empty<string>()));
         Assert.Equal("untrusted_principal", Parse(refused).GetProperty("chainReason").GetString());
         Assert.False(Flag(refused, "valid"));
 
-        Assert.Equal(refused, Vouch.VerifyWithKeys(c.Credential, With(Array.Empty<string>())));
         Assert.Equal(refused, Vouch.VerifyWithKeys(c.Credential, With(new List<string>())));
         Assert.Equal(refused, Vouch.VerifyWithKeys(c.Credential, With(null)));
         Assert.Equal(refused, Vouch.VerifyWithKeys(c.Credential, With(default(TrustedRoot))));
@@ -259,13 +218,10 @@ public class VouchNamesTests
         Assert.False(Flag(Vouch.VerifyWithKeys(c.Credential, With(TrustedRoot.WithKeys(null))), "valid"));
         // A list that holds something that is not a DID is refused by the core.
         Assert.Throws<VouchException>(() => Vouch.VerifyWithKeys(c.Credential, With(new string[] { null! })));
-        // Text that is not a DID is answered as the earlier call answers it,
-        // and never accepted.
+        // Text that is not the chain's root is never accepted.
         foreach (string odd in new[] { "", " ", "not a did", "did:web:", "example.com" })
         {
-            string earlier = Answer(() => Vouch.VerifyWithRoots(c.Credential, c.Key, c.Now, JsonSerializer.Serialize(new[] { odd })));
-            Assert.Equal(earlier, Answer(() => Vouch.VerifyWithKeys(c.Credential, With(odd))));
-            Assert.DoesNotContain("\"valid\":true", earlier);
+            Assert.DoesNotContain("\"valid\":true", Answer(() => Vouch.VerifyWithKeys(c.Credential, With(odd))));
         }
     }
 
@@ -274,32 +230,35 @@ public class VouchNamesTests
     {
         ChainCase c = AcceptedChain();
         var roots = new List<string> { c.Roots[0] };
-        var options = new VerifyOptions { PublicKeyB64 = c.Key, Now = c.Now, TrustedRoot = roots };
+        var options = new VerifyOptions { PublicKeyB64 = c.Key, Now = c.Now, RequirePostQuantum = c.RequirePq, TrustedRoot = roots };
         roots.Clear();
         roots.Add("did:web:someone-else.example");
         Assert.True(Flag(Vouch.VerifyWithKeys(c.Credential, options), "valid"));
     }
 
     [Fact]
-    public void AMapOfKeysCannotBeMixedWithAPostQuantumOption()
+    public void AMapOfKeysTakesThePostQuantumOptions()
     {
+        // A map of keys gives the answer the list of its DIDs gives, under
+        // every post-quantum option: the chain here is Ed25519 alone, so it is
+        // refused unless RequirePostQuantum is false.
         ChainCase c = AcceptedChain();
-        var keys = c.Roots.ToDictionary(r => r, r => VouchAgent.PublicKeyForIssuer(r)!);
+        var keys = c.Roots.ToDictionary(r => r, r => AgentIdentity.PublicKeyForIssuer(r)!);
         Assert.True(Flag(Vouch.VerifyWithKeys(c.Credential,
+            new VerifyOptions { PublicKeyB64 = c.Key, Now = c.Now, RequirePostQuantum = false, TrustedRoot = keys }), "valid"));
+        Assert.False(Flag(Vouch.VerifyWithKeys(c.Credential,
             new VerifyOptions { PublicKeyB64 = c.Key, Now = c.Now, TrustedRoot = keys }), "valid"));
-
-        var mixes = new[]
+        foreach (bool requirePq in new[] { true, false })
         {
-            new VerifyOptions { PublicKeyB64 = c.Key, Now = c.Now, TrustedRoot = keys, RequirePostQuantum = true },
-            new VerifyOptions { PublicKeyB64 = c.Key, Now = c.Now, TrustedRoot = keys, Mldsa44PublicKeyB64 = "AAAA" },
-            new VerifyOptions { PublicKeyB64 = c.Key, Now = c.Now, TrustedRoot = keys, Slhdsa128PublicKeyB64 = "AAAA" },
-            new VerifyOptions { PublicKeyB64 = c.Key, Now = c.Now, TrustedRoot = new Dictionary<string, string>(), RequirePostQuantum = true },
-        };
-        foreach (VerifyOptions mix in mixes)
-        {
-            var refused = Assert.Throws<ArgumentException>(() => Vouch.VerifyWithKeys(c.Credential, mix));
-            Assert.Contains("VerifyCredentialRequest", refused.Message);
-            Assert.Contains("grantKeys", refused.Message);
+            foreach (string? mldsa in new string?[] { null, "AAAA" })
+            {
+                VerifyOptions With(TrustedRoot root) => new VerifyOptions
+                {
+                    PublicKeyB64 = c.Key, Now = c.Now, RequirePostQuantum = requirePq, MldsaPublicKeyB64 = mldsa, TrustedRoot = root,
+                };
+                Assert.Equal(Answer(() => Vouch.VerifyWithKeys(c.Credential, With(c.Roots))),
+                    Answer(() => Vouch.VerifyWithKeys(c.Credential, With(keys))));
+            }
         }
     }
 
@@ -322,9 +281,9 @@ public class VouchNamesTests
         string changed = c.Credential.Replace("calendar", "calendaR");
         Assert.NotEqual(c.Credential, changed);
         Assert.False(Flag(Vouch.VerifyWithKeys(changed,
-            new VerifyOptions { PublicKeyB64 = c.Key, Now = c.Now, TrustedRoot = c.Roots }), "proofValid"));
+            new VerifyOptions { PublicKeyB64 = c.Key, Now = c.Now, RequirePostQuantum = c.RequirePq, TrustedRoot = c.Roots }), "proofValid"));
         Assert.Throws<VouchException>(() => Vouch.VerifyWithKeys("not json",
-            new VerifyOptions { PublicKeyB64 = c.Key, Now = c.Now }));
+            new VerifyOptions { PublicKeyB64 = c.Key, Now = c.Now, RequirePostQuantum = c.RequirePq }));
         Assert.Throws<VouchException>(() => Vouch.VerifyWithKeys(c.Credential,
             new VerifyOptions { PublicKeyB64 = "not base64!", Now = c.Now }));
     }
@@ -333,7 +292,7 @@ public class VouchNamesTests
     public void TheClockDefaultsToNowAndThirtySeconds()
     {
         ChainCase c = AcceptedChain();
-        var options = new VerifyOptions { PublicKeyB64 = c.Key, Now = c.Now, TrustedRoot = c.Roots };
+        var options = new VerifyOptions { PublicKeyB64 = c.Key, Now = c.Now, RequirePostQuantum = c.RequirePq, TrustedRoot = c.Roots };
         string answer = Vouch.VerifyWithKeys(c.Credential, options);
         options.ClockSkewSeconds = 30;
         Assert.Equal(answer, Vouch.VerifyWithKeys(c.Credential, options));
@@ -344,11 +303,13 @@ public class VouchNamesTests
         Assert.False(Flag(Vouch.VerifyWithKeys(c.Credential, options), "timeValid"));
 
         // With no time given, the check runs at the current time.
-        VouchAgent agent = VouchAgent.Create();
+        AgentIdentity agent = AgentIdentity.Create();
         string fresh = agent.Sign("read", "t", "https://x/y");
-        Assert.True(Flag(Vouch.VerifyWithKeys(fresh, new VerifyOptions { PublicKeyB64 = agent.PublicKeyB64 }), "valid"));
-        string old = agent.Sign("read", "t", "https://x/y", -600);
-        Assert.False(Flag(Vouch.VerifyWithKeys(old, new VerifyOptions { PublicKeyB64 = agent.PublicKeyB64 }), "timeValid"));
+        Assert.True(Flag(Vouch.VerifyWithKeys(fresh,
+            new VerifyOptions { PublicKeyB64 = agent.PublicKeyB64, MldsaPublicKeyB64 = agent.MldsaPublicKeyB64 }), "valid"));
+        Assert.False(Flag(Vouch.VerifyWithKeys(fresh, new VerifyOptions { PublicKeyB64 = agent.PublicKeyB64 }), "valid"));
+        // A lifetime that has already ended is refused when signing.
+        Assert.Throws<VouchException>(() => agent.Sign("read", "t", "https://x/y", -600));
     }
 
     private static List<string> SuitesOf(string credentialJson)
@@ -367,24 +328,22 @@ public class VouchNamesTests
         string credential = all.GetProperty("credential").GetRawText();
         string now = all.GetProperty("now").GetString()!;
         string ed = hybrid.GetProperty("ed25519").GetProperty("public_key_b64").GetString()!;
-        string ml = hybrid.GetProperty("mldsa44").GetProperty("public_key_b64").GetString()!;
+        string ml = hybrid.GetProperty("mldsa").GetProperty("public_key_b64").GetString()!;
         string slhKey = slh.GetProperty("keys").GetProperty("publicKey_b64").GetString()!;
         string slhOther = slh.GetProperty("otherKeys").GetProperty("publicKey_b64").GetString()!;
         Assert.Equal(new[] { "eddsa-jcs-2022", "mldsa44-jcs-2024", "slhdsa128-jcs-2024" }, SuitesOf(credential));
 
         VerifyOptions Keys(string? mldsa, string? slhdsa, bool requirePq = false) => new()
         {
-            PublicKeyB64 = ed, Mldsa44PublicKeyB64 = mldsa, Slhdsa128PublicKeyB64 = slhdsa, Now = now,
+            PublicKeyB64 = ed, MldsaPublicKeyB64 = mldsa, Slhdsa128PublicKeyB64 = slhdsa, Now = now,
             RequirePostQuantum = requirePq,
         };
 
         // Ed25519, ML-DSA-44 and SLH-DSA: every signature present needs its key.
         string three = Vouch.VerifyWithKeys(credential, Keys(ml, slhKey));
         Assert.True(Flag(three, "valid"));
-        Assert.Equal(Vouch.VerifyWithKeys(credential, ed, ml, now, slhdsaPublicB64: slhKey), three);
         Assert.True(Flag(Vouch.VerifyWithKeys(credential, Keys(ml, slhKey, requirePq: true)), "valid"));
         Assert.False(Flag(Vouch.VerifyWithKeys(credential, Keys(ml, null)), "proofValid"));
-        Assert.Equal(Vouch.VerifyWithKeys(credential, ed, ml, now), Vouch.VerifyWithKeys(credential, Keys(ml, null)));
         Assert.False(Flag(Vouch.VerifyWithKeys(credential, Keys(null, slhKey)), "proofValid"));
         Assert.False(Flag(Vouch.VerifyWithKeys(credential, Keys(null, null)), "proofValid"));
         Assert.False(Flag(Vouch.VerifyWithKeys(credential, Keys(ml, slhOther)), "proofValid"));
@@ -399,13 +358,14 @@ public class VouchNamesTests
             "2026-12-01T10:00:00Z", "2026-12-01T10:05:00Z", "urn:uuid:1");
         string one = Vouch.AttachProof(unsigned, seed, "did:web:names.example#key-1", "2026-12-01T10:00:00Z");
         Assert.Equal(new[] { "eddsa-jcs-2022" }, SuitesOf(one));
-        VerifyOptions One() => new() { PublicKeyB64 = pub, Now = "2026-12-01T10:01:00Z" };
+        VerifyOptions One() => new() { PublicKeyB64 = pub, Now = "2026-12-01T10:01:00Z", RequirePostQuantum = false };
+        Assert.False(Flag(Vouch.VerifyWithKeys(one, new VerifyOptions { PublicKeyB64 = pub, Now = "2026-12-01T10:01:00Z" }), "valid"));
         Assert.True(Flag(Vouch.VerifyWithKeys(one, One()), "valid"));
         VerifyOptions needsPq = One();
         needsPq.RequirePostQuantum = true;
         Assert.False(Flag(Vouch.VerifyWithKeys(one, needsPq), "proofValid"));
         VerifyOptions needsMl = One();
-        needsMl.Mldsa44PublicKeyB64 = ml;
+        needsMl.MldsaPublicKeyB64 = ml;
         Assert.False(Flag(Vouch.VerifyWithKeys(one, needsMl), "proofValid"));
         VerifyOptions needsSlh = One();
         needsSlh.Slhdsa128PublicKeyB64 = slhKey;
@@ -413,7 +373,7 @@ public class VouchNamesTests
     }
 
     [Fact]
-    public void AttachProofIsSignUnderTheSharedName()
+    public void AttachProofAddsOneSignature()
     {
         using var pair = JsonDocument.Parse(Vouch.GenerateEd25519());
         string seed = pair.RootElement.GetProperty("seed_b64").GetString()!;
@@ -423,9 +383,8 @@ public class VouchNamesTests
         string unsigned = VouchCredentials.Build("did:web:names.example", "read", "t", "https://x/y", null,
             created, "2026-12-01T10:05:00Z", "urn:uuid:1");
 
-        // One signature, Ed25519, and the same bytes as the earlier name gives.
+        // One signature, Ed25519.
         string attached = Vouch.AttachProof(unsigned, seed, vm, created);
-        Assert.Equal(Vouch.Sign(unsigned, seed, vm, created), attached);
         Assert.Equal(new[] { "eddsa-jcs-2022" }, SuitesOf(attached));
         Assert.Equal(Parse(Vouch.BuildProof(unsigned, seed, vm, created)).GetProperty("proofValue").GetString(),
             Parse(attached).GetProperty("proof").GetProperty("proofValue").GetString());
@@ -441,37 +400,31 @@ public class VouchNamesTests
         Assert.Equal(3, SuitesOf(set).Count);
         Assert.Equal(new[] { "eddsa-jcs-2022" }, SuitesOf(Vouch.AttachProof(set, seed, "did:web:pq.example#key-1", created)));
 
-        // The same refusals under both names.
         Assert.Throws<VouchException>(() => Vouch.AttachProof(unsigned, "AAAA", vm, created));
-        Assert.Throws<VouchException>(() => Vouch.Sign(unsigned, "AAAA", vm, created));
         Assert.Throws<VouchException>(() => Vouch.AttachProof("not json", seed, vm, created));
-        Assert.Throws<VouchException>(() => Vouch.Sign("not json", seed, vm, created));
     }
 
     [Fact]
-    public void GenerateSlhdsa128IsSlhdsa128GenerateUnderTheSharedName()
+    public void GenerateSlhdsa128MakesAWorkingKeyPair()
     {
         var made = Parse(Vouch.GenerateSlhdsa128());
-        var earlier = Parse(Vouch.Slhdsa128Generate());
-        foreach (JsonElement keys in new[] { made, earlier })
+        var other = Parse(Vouch.GenerateSlhdsa128());
+        foreach (JsonElement keys in new[] { made, other })
         {
             Assert.Equal(32, Convert.FromBase64String(keys.GetProperty("publicKey").GetString()!).Length);
             Assert.Equal(64, Convert.FromBase64String(keys.GetProperty("secretKey").GetString()!).Length);
             Assert.StartsWith("u", keys.GetProperty("publicKeyMultibase").GetString());
         }
-        Assert.Equal(
-            made.EnumerateObject().Select(p => p.Name).OrderBy(n => n),
-            earlier.EnumerateObject().Select(p => p.Name).OrderBy(n => n));
         string message = Convert.ToBase64String(new byte[] { 1, 2, 3 });
         string signature = Vouch.Slhdsa128Sign(made.GetProperty("secretKey").GetString()!, message);
         Assert.True(Vouch.Slhdsa128Verify(made.GetProperty("publicKey").GetString()!, message, signature));
-        Assert.False(Vouch.Slhdsa128Verify(earlier.GetProperty("publicKey").GetString()!, message, signature));
+        Assert.False(Vouch.Slhdsa128Verify(other.GetProperty("publicKey").GetString()!, message, signature));
     }
 
     private static string Outcome(VouchFleet.ChainResult r) => $"{r.Ok}|{r.Reason}|{r.Code}|{r.RootDid}|{r.Leaf?.Id}";
 
     [Fact]
-    public void TheFleetOptionsGiveTheSameAnswerAsThePositionalCall()
+    public void EachFormOfTheFleetTrustedRootGivesOneAnswer()
     {
         var fleet = Shared("delegation-chain", "flat.json").GetProperty("fleet");
         Assert.True(fleet.GetArrayLength() >= 12);
@@ -480,45 +433,39 @@ public class VouchNamesTests
         {
             string name = c.GetProperty("name").GetString()!;
             var credentials = c.GetProperty("credentials").EnumerateArray().Select(x => x.GetRawText()).ToList();
-            var keys = c.GetProperty("trustedRoots").EnumerateObject()
-                .ToDictionary(r => r.Name, r => VouchAgent.PublicKeyForIssuer(r.Name)!);
+            var keys = c.GetProperty("trustedRoot").EnumerateObject()
+                .ToDictionary(r => r.Name, r => AgentIdentity.PublicKeyForIssuer(r.Name)!);
             IReadOnlyDictionary<string, string> held = keys;
+            // The shared chains carry the Ed25519 proof alone: the case says so.
+            bool requirePq = c.GetProperty("requirePostQuantum").GetBoolean();
 
-            VouchFleet.ChainResult positional = VouchFleet.VerifyDelegatedChain(credentials, keys);
-            Assert.True(positional.Ok == (c.GetProperty("expected").ValueKind == JsonValueKind.Null), name);
-            if (positional.Ok) good++; else bad++;
+            VouchFleet.ChainResult Check(VerifyDelegatedChainOptions options)
+                => VouchFleet.VerifyDelegatedChain(credentials, options);
 
-            // The map, as a Dictionary and as any read-only map.
-            Assert.Equal(Outcome(positional), Outcome(VouchFleet.VerifyDelegatedChain(credentials,
-                new VerifyDelegatedChainOptions { TrustedRoot = keys })));
-            Assert.Equal(Outcome(positional), Outcome(VouchFleet.VerifyDelegatedChain(credentials,
-                new VerifyDelegatedChainOptions { TrustedRoot = TrustedRoot.WithKeys(held) })));
+            VouchFleet.ChainResult mapped = Check(new VerifyDelegatedChainOptions { RequirePostQuantum = requirePq, TrustedRoot = keys });
+            Assert.True(mapped.Ok == (c.GetProperty("expected").ValueKind == JsonValueKind.Null), name);
+            if (mapped.Ok) good++; else bad++;
+
+            // Any read-only map is a map.
+            Assert.Equal(Outcome(mapped), Outcome(Check(
+                new VerifyDelegatedChainOptions { RequirePostQuantum = requirePq, TrustedRoot = TrustedRoot.WithKeys(held) })));
             // did:key roots carry their keys, so their DIDs are enough.
-            Assert.Equal(Outcome(positional), Outcome(VouchFleet.VerifyDelegatedChain(credentials,
-                new VerifyDelegatedChainOptions { TrustedRoot = keys.Keys.ToList() })));
+            Assert.Equal(Outcome(mapped), Outcome(Check(
+                new VerifyDelegatedChainOptions { RequirePostQuantum = requirePq, TrustedRoot = keys.Keys.ToList() })));
             if (keys.Count == 1)
             {
-                Assert.Equal(Outcome(positional), Outcome(VouchFleet.VerifyDelegatedChain(credentials,
-                    new VerifyDelegatedChainOptions { TrustedRoot = keys.Keys.Single() })));
+                Assert.Equal(Outcome(mapped), Outcome(Check(
+                    new VerifyDelegatedChainOptions { RequirePostQuantum = requirePq, TrustedRoot = keys.Keys.Single() })));
             }
 
-            // Every other option is passed on as the positional call takes it.
-            VouchFleet.RevocationCheck all = _ => true;
-            Assert.Equal(
-                Outcome(VouchFleet.VerifyDelegatedChain(credentials, keys, all, 0, "write", "t", "r", checkStatus: false)),
-                Outcome(VouchFleet.VerifyDelegatedChain(credentials, new VerifyDelegatedChainOptions
-                {
-                    TrustedRoot = keys, Revoked = all, ClockSkewSeconds = 0, RequireAction = "write",
-                    RequireTarget = "t", RequireResource = "r", CheckStatus = false,
-                })));
-            Assert.Equal(
-                Outcome(VouchFleet.VerifyDelegatedChain(credentials, keys, requireAction: "write")),
-                Outcome(VouchFleet.VerifyDelegatedChain(credentials,
-                    new VerifyDelegatedChainOptions { TrustedRoot = keys, RequireAction = "write" })));
-            Assert.Equal(
-                Outcome(VouchFleet.VerifyDelegatedChain(credentials, keys, null, 30, null, null, null, true, "{}")),
-                Outcome(VouchFleet.VerifyDelegatedChain(credentials,
-                    new VerifyDelegatedChainOptions { TrustedRoot = keys, StatusListsJson = "{}" })));
+            // The other options reach the check.
+            if (mapped.Ok)
+            {
+                Assert.False(Check(new VerifyDelegatedChainOptions { RequirePostQuantum = requirePq, TrustedRoot = keys, Revoked = _ => true }).Ok, name);
+                Assert.False(Check(new VerifyDelegatedChainOptions { RequirePostQuantum = requirePq, TrustedRoot = keys, RequireAction = "no-such-action" }).Ok, name);
+                Assert.False(Check(new VerifyDelegatedChainOptions { RequirePostQuantum = requirePq, TrustedRoot = keys, RequireTarget = "no-such-target" }).Ok, name);
+                Assert.False(Check(new VerifyDelegatedChainOptions { RequirePostQuantum = requirePq, TrustedRoot = keys, RequireResource = "no-such-resource" }).Ok, name);
+            }
         }
         Assert.True(good >= 3 && bad >= 5, $"{good} accepted and {bad} refused");
     }
@@ -529,10 +476,11 @@ public class VouchNamesTests
         var c = Shared("delegation-chain", "flat.json").GetProperty("fleet").EnumerateArray()
             .First(x => x.GetProperty("name").GetString() == "fleet_valid");
         var credentials = c.GetProperty("credentials").EnumerateArray().Select(x => x.GetRawText()).ToList();
-        string root = c.GetProperty("trustedRoots").EnumerateObject().Single().Name;
+        string root = c.GetProperty("trustedRoot").EnumerateObject().Single().Name;
 
-        Assert.True(VouchFleet.VerifyDelegatedChain(credentials, new VerifyDelegatedChainOptions { TrustedRoot = root }).Ok);
-        string nobody = Outcome(VouchFleet.VerifyDelegatedChain(credentials, new Dictionary<string, string>()));
+        Assert.True(VouchFleet.VerifyDelegatedChain(credentials, new VerifyDelegatedChainOptions { RequirePostQuantum = false, TrustedRoot = root }).Ok);
+        string nobody = Outcome(VouchFleet.VerifyDelegatedChain(credentials,
+            new VerifyDelegatedChainOptions { RequirePostQuantum = false, TrustedRoot = new Dictionary<string, string>() }));
         Assert.StartsWith("False|", nobody);
         foreach (TrustedRoot? none in new TrustedRoot?[]
         {
@@ -540,22 +488,24 @@ public class VouchNamesTests
         })
         {
             Assert.Equal(nobody, Outcome(VouchFleet.VerifyDelegatedChain(credentials,
-                new VerifyDelegatedChainOptions { TrustedRoot = none })));
+                new VerifyDelegatedChainOptions { RequirePostQuantum = false, TrustedRoot = none })));
         }
         Assert.Throws<ArgumentNullException>(() =>
             VouchFleet.VerifyDelegatedChain(credentials, (VerifyDelegatedChainOptions)null!));
 
         // Another root is not trusted, with its key or without.
-        VouchAgent stranger = VouchAgent.Create();
+        AgentIdentity stranger = AgentIdentity.Create();
         Assert.False(VouchFleet.VerifyDelegatedChain(credentials,
-            new VerifyDelegatedChainOptions { TrustedRoot = stranger.Did }).Ok);
+            new VerifyDelegatedChainOptions { RequirePostQuantum = false, TrustedRoot = stranger.Did }).Ok);
         Assert.False(VouchFleet.VerifyDelegatedChain(credentials, new VerifyDelegatedChainOptions
         {
+            RequirePostQuantum = false,
             TrustedRoot = new Dictionary<string, string> { [stranger.Did] = stranger.PublicKeyB64 },
         }).Ok);
         // The right DID under another key is refused.
         Assert.False(VouchFleet.VerifyDelegatedChain(credentials, new VerifyDelegatedChainOptions
         {
+            RequirePostQuantum = false,
             TrustedRoot = new Dictionary<string, string> { [root] = stranger.PublicKeyB64 },
         }).Ok);
 
@@ -571,7 +521,7 @@ public class VouchNamesTests
         })
         {
             VouchFleet.ChainResult refused = VouchFleet.VerifyDelegatedChain(credentials,
-                new VerifyDelegatedChainOptions { TrustedRoot = needsKey });
+                new VerifyDelegatedChainOptions { RequirePostQuantum = false, TrustedRoot = needsKey });
             Assert.False(refused.Ok);
             // The same text in every SDK.
             Assert.Equal(
@@ -583,6 +533,6 @@ public class VouchNamesTests
         Assert.Equal(
             "a trusted root given without its key must be an Ed25519 did:key: give its key too, a fleet root is always a key you hold",
             VouchFleet.VerifyDelegatedChain(new List<string>(),
-            new VerifyDelegatedChainOptions { TrustedRoot = "did:key:z6MkeTG3bFFSLYVU7VqhgZxqr6YzpaGrQtFMh1uvqGy1vDnP" }).Reason);
+            new VerifyDelegatedChainOptions { RequirePostQuantum = false, TrustedRoot = "did:key:z6MkeTG3bFFSLYVU7VqhgZxqr6YzpaGrQtFMh1uvqGy1vDnP" }).Reason);
     }
 }

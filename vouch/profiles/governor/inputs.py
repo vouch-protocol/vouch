@@ -36,6 +36,7 @@ from vouch.profiles.governor._common import (
     Malformed,
     content_bytes,
     content_hash,
+    policy_trust,
     with_justification,
 )
 
@@ -110,18 +111,27 @@ def input_resource(value: Any) -> str:
 
 
 def input_policy(
-    *, governor_did: str, owner_did: str, max_lifetime: str = "10m", **sections: Any
+    *,
+    governor_did: str,
+    owner_did: str,
+    max_lifetime: str = "10m",
+    keys: Optional[Mapping[str, Any]] = None,
+    **sections: Any,
 ) -> Policy:
     """The guard policy for a governor's inputs: target the governor, trust
     the owner as root, ``request`` for the owner alone, the peer scopes for
-    the owner's delegates, and credentials of at most ``max_lifetime``. Other
-    policy sections (``checks``, ``network``, ...) pass through."""
+    the owner's delegates, and credentials of at most ``max_lifetime``. A
+    credential needs both proofs, Ed25519 and ML-DSA, under the default
+    rule. ``keys`` pins the owner's and the peers' keys (as ``trust.keys``):
+    a did:key names only its Ed25519 key, so the guard finds a did:key's
+    ML-DSA key here. Other policy sections (``checks``, ``network``, ...)
+    pass through."""
     pattern = INPUT_RESOURCE + "/**"
     return Policy.from_dict(
         {
             "version": 1,
             "target": governor_did,
-            "trust": {"roots": [owner_did]},
+            "trust": policy_trust(owner_did, keys),
             "credential": {"maxLifetime": max_lifetime},
             "rules": [
                 {"did": owner_did, "allow": [{"action": OWNER_ACTION, "resource": pattern}]},
@@ -198,7 +208,7 @@ def sign_peer_message(
         target=governor_did,
         resource=input_resource(content),
         signer=peer_signer,
-        parent=grant,
+        parent_credential=grant,
         publish=False,
         valid_seconds=valid_seconds,
     )
@@ -389,22 +399,22 @@ class InputLevels:
 
     def _level(self, role: str, passport: Any, clean: Mapping[str, bytes]) -> _Verdict:
         chain = passport.delegation_chain or []
-        named = {passport.iss}
+        named = {passport.issuer}
         named.update(d for link in chain for d in (link.issuer, link.subject))
         cid = passport.credential_id
         if self._worker is not None and self._worker in named:
-            return _refuse(WORKER_SIGNED, issuer=passport.iss)
+            return _refuse(WORKER_SIGNED, issuer=passport.issuer)
         if len(chain) > MAX_CHAIN_DEPTH:
-            return _refuse(CHAIN_TOO_DEEP, issuer=passport.iss)
+            return _refuse(CHAIN_TOO_DEEP, issuer=passport.issuer)
         action = (passport.intent or {}).get("action")
         if role == ROLE_OWNER:
-            if passport.iss != self.owner_did or chain or action != OWNER_ACTION:
-                return _refuse(NOT_OWNER, "E1", issuer=passport.iss)
-            return _Verdict(LEVEL_OWNER, OWNER_SIGNED, None, passport.iss, cid)
+            if passport.issuer != self.owner_did or chain or action != OWNER_ACTION:
+                return _refuse(NOT_OWNER, "E1", issuer=passport.issuer)
+            return _Verdict(LEVEL_OWNER, OWNER_SIGNED, None, passport.issuer, cid)
         problem = _inputs_problem(passport.raw_credential.get("credentialSubject"), clean)
         if problem is not None:
-            return _refuse(problem, issuer=passport.iss)
-        return _Verdict(LEVEL_PEER, VOUCHED_CLEAN, None, passport.iss, cid, action)
+            return _refuse(problem, issuer=passport.issuer)
+        return _Verdict(LEVEL_PEER, VOUCHED_CLEAN, None, passport.issuer, cid, action)
 
 
 def _inputs_problem(subject: Any, clean: Mapping[str, bytes]) -> Optional[str]:

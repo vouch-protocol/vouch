@@ -16,7 +16,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from vouch import Verifier, generate_identity
-from vouch.replay import MemoryNonceTracker
+from vouch.replay import MemoryReplayStore
 
 from vouch_agent import actions, sidecar, signer
 
@@ -116,7 +116,7 @@ def test_act_generate_starter_returns_verified_credential_bound_to_files(wired: 
     document = wired.get("/.well-known/did.json").json()
     # /act already verified this credential, which marked it used; check it again on a fresh store.
     ok, _ = Verifier.verify(
-        credential, public_key=_did_key(document), replay_store=MemoryNonceTracker()
+        credential, public_key=_did_key(document), replay_store=MemoryReplayStore()
     )
     assert ok
 

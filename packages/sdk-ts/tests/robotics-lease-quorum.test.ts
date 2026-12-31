@@ -20,7 +20,7 @@ import {
   DELEGATION_LEASE_TYPE,
   buildActionApproval,
   verifyActionAuthorization,
-  ACTION_APPROVAL_TYPE,
+  APPROVAL_TYPE,
 } from '../src';
 import { kd } from './robotics-test-keys';
 
@@ -52,7 +52,7 @@ async function newSigner(did: string) {
 describe('delegation lease', () => {
   it('verifies the Python-generated interop vector (cross-language)', () => {
     const robotPub = publicKeyFromJwk(VECTOR.robot_public_key_jwk);
-    const res = verifyDelegationLease(VECTOR.delegation_lease_credential, kd(VECTOR.delegation_lease_credential, robotPub), { expectedRobot: (VECTOR.delegation_lease_credential.credentialSubject as any).id });
+    const res = verifyDelegationLease(VECTOR.delegation_lease_credential, kd(VECTOR.delegation_lease_credential, robotPub), { expectedRobot: (VECTOR.delegation_lease_credential.credentialSubject as any).id, requirePostQuantum: false });
     expect(res.ok).toBe(true);
     expect(res.subject?.leaseId).toBe('lease-vector-1');
   });
@@ -151,6 +151,7 @@ describe('physical quorum', () => {
       approverKeys[did] = publicKeyFromJwk(jwk);
     }
     const [authorized, approvers] = verifyActionAuthorization(VECTOR.quorum_approvals, {
+      requirePostQuantum: false,
       now: VECTOR.quorum_now,
       actionId: VECTOR.quorum_action_id,
       robotDid: 'did:web:robot.example.com',
@@ -179,7 +180,7 @@ describe('physical quorum', () => {
       actionId: 'act-1',
       robotDid: 'did:web:robot.example.com',
     });
-    expect(ap1.type as string[]).toContain(ACTION_APPROVAL_TYPE);
+    expect(ap1.type as string[]).toContain(APPROVAL_TYPE);
     const [authorized, approvers] = verifyActionAuthorization([ap1, ap2], {
       actionId: 'act-1',
       robotDid: 'did:web:robot.example.com',

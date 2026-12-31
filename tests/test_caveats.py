@@ -174,9 +174,9 @@ class TestChainAndAccumulation:
         ctx = {"action": "refund", "resource": "usd:<=200", "shipped": True, "amount": 120}
         assert verify_capability(chain, keys.get, ctx) == REASON_UNTRUSTED_START
         assert verify_capability([chain[1]], keys.get, ctx) == REASON_UNTRUSTED_START
-        assert verify_capability(chain, keys.get, ctx, trusted_roots=[root]) is None
-        assert verify_capability(chain, keys.get, ctx, trusted_roots=[]) == REASON_UNTRUSTED_START
-        assert verify_capability([chain[1]], keys.get, ctx, trusted_roots=[root]) == REASON_UNROOTED
+        assert verify_capability(chain, keys.get, ctx, trusted_root=[root]) is None
+        assert verify_capability(chain, keys.get, ctx, trusted_root=[]) == REASON_UNTRUSTED_START
+        assert verify_capability([chain[1]], keys.get, ctx, trusted_root=[root]) == REASON_UNROOTED
 
     def test_context_must_name_what_the_chain_constrains(self):
         chain, keys, root = self._chain()

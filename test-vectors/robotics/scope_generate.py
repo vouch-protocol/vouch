@@ -41,6 +41,20 @@ FAST = {"forceN": 80.0, "speedMps": 2.0, "nearHumans": True}
 GENTLE = {"forceN": 10.0, "speedMps": 0.2, "nearHumans": True}
 
 
+# The checks here that follow the post-quantum rule.
+ED25519_ALONE_CHECKS = {
+    "authorize_access",
+    "check_physical_action",
+    "lease_permits",
+    "verify_access_grant",
+    "verify_delegation_lease",
+    "verify_geoscoped_grant",
+    "verify_geoscoped_sub_grant",
+    "verify_human_handover",
+    "verify_physical_scope_credential",
+}
+
+
 def std(raw: bytes) -> str:
     return base64.b64encode(raw).decode("ascii")
 
@@ -59,6 +73,12 @@ def main():
     def add(name, fn, request, want):
         """Record a case. `want` is "error", or a test the answer must pass."""
         request = {**request, "now": NOW}
+        # These credentials carry the Ed25519 proof alone: builders sign with
+        # postQuantum false and the checks run with requirePostQuantum false.
+        if fn.startswith("build_") and isinstance(request.get("params"), dict):
+            request["params"] = {**request["params"], "postQuantum": False}
+        elif fn in ED25519_ALONE_CHECKS:
+            request["requirePostQuantum"] = False
         ok, answer = run(fn, request)
         if want == "error":
             assert not ok, (name, answer)

@@ -1,6 +1,6 @@
 //! did:web identifiers and trusted-root shorthand, parsed strictly and the same
 //! way as the Python reference (`vouch.did_web.parse_did_web` and
-//! `vouch.trusted_roots.normalize_root`).
+//! `vouch.trusted_root.normalize_root`).
 //!
 //! The core never fetches a DID document; these rules only decide whether an
 //! identifier is well formed and which DID a trusted root names.

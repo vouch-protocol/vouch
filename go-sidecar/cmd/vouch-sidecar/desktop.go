@@ -277,7 +277,7 @@ func (h *handler) signContent(w http.ResponseWriter, r *http.Request) {
 		h.refuse(w, r, http.StatusInternalServerError, "signing failed")
 		return
 	}
-	h.lastSigned.Store(time.Now().UnixNano())
+	h.signedNow()
 	writeJSON(w, map[string]any{
 		"signature":    base64.StdEncoding.EncodeToString(signature),
 		"public_key":   base64.StdEncoding.EncodeToString(h.signer.PublicKeyEd25519()),

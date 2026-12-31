@@ -257,9 +257,24 @@ enforces it, with a regression test that fails without the fix.
 **The tables above describe the profiles as they stood when audited**, not as
 they stand now.
 
-P1 is now supported by the operative text (Art. 14(4)(e), quoted above) and
-remains open. P6, P7 and P8 remain open: each still needs a text that could not
-be reached from here.
+**P1 and P6 have since been implemented:**
+
+- **P1:** `eu-ai-act-high-risk` now includes `eu-aia-human-interrupt`, mapping
+  Reg (EU) 2024/1689, Art. 14(4)(e) (human oversight ability to intervene or
+  interrupt / stop) to `KillSwitchCredential` with a non-empty string `command`
+  field. Empty or whitespace-only commands and non-string values are refused,
+  and when `robot_did` is passed to `check_conformance`, only a stop credential
+  targeting that robot counts.
+- **P6:** `eu-mr-records` in `eu-machinery-2023-1230` has been re-pointed from
+  Annex III 1.2.1 to Reg (EU) 2023/1230, Annex III 1.1.9 (evidence of
+  legitimate or illegitimate intervention, evidenced by
+  `RobotSafetyRecordCredential` with both `totalEvents` and `logHead`), removing
+  the duplicate citation on Annex III 1.2.1 and noting Annex III 1.2.1's
+  separate five-year tracing-log and self-evolving decision-data recording
+  duties. Both requirements stay marked `unverified-secondary` until a notified
+  body or compliance review checks the Official Journal text directly.
+
+P7 and P8 remain open: each still needs the paywalled ISO or UL standard text.
 
 ## Why the regulatory citations are still unchanged
 

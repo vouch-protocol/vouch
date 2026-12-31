@@ -145,7 +145,9 @@ pub struct Collector {
     pub resources: Vec<String>,
     /// Other resources touched, each once, counted in `resourcesTotal`.
     pub more: Vec<String>,
-    pub drift: Vec<f64>,
+    /// When the last call was (the `now` of the record that carried it).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_call_at: Option<String>,
 }
 
 impl Collector {
@@ -158,14 +160,6 @@ impl Collector {
         } else {
             self.more.push(resource.to_string());
         }
-    }
-
-    fn add_drift(&mut self, drift: f64) -> Result<()> {
-        if !(0.0..=1.0).contains(&drift) {
-            return Err(no(format!("drift must be in [0, 1], got {drift:?}")));
-        }
-        self.drift.push(drift);
-        Ok(())
     }
 
     fn add_tokens(&mut self, tokens: &Value) -> Result<()> {
@@ -186,17 +180,12 @@ impl Collector {
 
     /// The `behavioralDigest` for what was collected.
     pub fn digest(&self) -> Result<Map<String, Value>> {
-        let drift = if self.drift.is_empty() {
-            0.0
-        } else {
-            self.drift.iter().sum::<f64>() / self.drift.len() as f64
-        };
         behavioral::build(&Activity {
             api_calls: self.api_calls,
             tokens_consumed: self.tokens,
             resources: self.resources.clone(),
             resources_total: Some((self.resources.len() + self.more.len()) as u64),
-            drift,
+            last_call_at: self.last_call_at.clone(),
         })
     }
 }
@@ -249,13 +238,6 @@ impl LineageFile {
     }
 
     fn save(&mut self) {
-        for name in ["pending", "openings"] {
-            match self.data.get_mut(name) {
-                Some(Value::Array(list)) => list.iter_mut().for_each(float_drift),
-                Some(one @ Value::Object(_)) => float_drift(one),
-                _ => {}
-            }
-        }
         self.text = Some(
             dumps_with(&Value::Object(self.data.clone()), FILE_STYLE, None).unwrap_or_default(),
         );
@@ -312,21 +294,6 @@ impl LineageFile {
         if waiting {
             self.data.insert("pending".into(), Value::Null);
             self.save();
-        }
-    }
-}
-
-/// A heartbeat's drift score is a float in the reference's file (`0.0`), even
-/// after a host's own JSON reader wrote it as `0`.
-fn float_drift(heartbeat: &mut Value) {
-    if let Some(score) = heartbeat
-        .get_mut("behavioralDigest")
-        .and_then(|d| d.get_mut("intentDriftScore"))
-    {
-        if let Some(f) = score.as_f64() {
-            if let Some(n) = serde_json::Number::from_f64(f) {
-                *score = Value::Number(n);
-            }
         }
     }
 }
@@ -427,6 +394,43 @@ pub struct AgentSession {
     pub forgotten_below: u64,
     pub lineage: Option<LineageFile>,
     pub signing: Option<Signing>,
+    /// The session's job members, sent in its opening only: its session key,
+    /// the commitment to its restart secret (no heartbeat reveals it), and
+    /// the restart secret of the session it follows.
+    #[serde(default)]
+    pub job_opening: Map<String, Value>,
+    /// The heartbeat being built is the session's last (`sessionEnd`).
+    #[serde(skip)]
+    pub ending: bool,
+}
+
+/// The job members of a new session as the host gives them: `sessionKey`
+/// (an Ed25519 Multikey), `restartCommitment` and `predecessorReveal`
+/// (canary values). A restart commitment needs a session key.
+fn job_opening(members: &Map<String, Value>) -> Result<Map<String, Value>> {
+    let mut out = Map::new();
+    for name in ["sessionKey", "restartCommitment", "predecessorReveal"] {
+        let Some(value) = members.get(name).filter(|v| !v.is_null()) else {
+            continue;
+        };
+        let fits = if name == "sessionKey" {
+            crate::lineage::is_session_key(value)
+        } else {
+            crate::lineage::is_canary_value(value)
+        };
+        if !fits {
+            return Err(no(if name == "sessionKey" {
+                "sessionKey must be an Ed25519 Multikey".to_string()
+            } else {
+                format!("{name} must be a canary value")
+            }));
+        }
+        out.insert(name.into(), value.clone());
+    }
+    if out.contains_key("restartCommitment") != out.contains_key("sessionKey") {
+        return Err(no("a session key and a restart commitment go together"));
+    }
+    Ok(out)
 }
 
 fn whole_seconds(text: &str) -> Result<i64> {
@@ -568,6 +572,8 @@ impl AgentSession {
             forgotten_below: 0,
             lineage: None,
             signing: None,
+            job_opening: job_opening(members)?,
+            ending: false,
         };
         if let Some(state) = members.get("authorityState").filter(|v| !v.is_null()) {
             session.set_authority_state(state)?;
@@ -628,8 +634,32 @@ impl AgentSession {
     }
 
     /// Record actions and calls the agent made since the last heartbeat.
-    /// Nothing is kept when any of them is refused.
+    /// `now` (a protocol time) is when the calls were made: the digest's
+    /// `lastCallAt`. Nothing is kept when any of them is refused.
     pub fn record(&mut self, members: &Map<String, Value>) -> Result<()> {
+        if let Some(name) = members.keys().find(|k| {
+            ![
+                "type",
+                "actions",
+                "leafHashes",
+                "calls",
+                "tokens",
+                "resources",
+                "now",
+            ]
+            .contains(&k.as_str())
+        }) {
+            return Err(no(format!("a record takes no {name}")));
+        }
+        let now = match members.get("now") {
+            None | Some(Value::Null) => None,
+            Some(v) => Some(
+                v.as_str()
+                    .filter(|t| crate::time::parse_protocol_time_ns(t).is_ok())
+                    .ok_or_else(|| no("now must be a protocol time"))?
+                    .to_string(),
+            ),
+        };
         let mut next = self.clone();
         if let Some(actions) = members.get("actions") {
             for action in actions
@@ -660,20 +690,13 @@ impl AgentSession {
         }
         if let Some(calls) = members.get("calls") {
             for call in calls.as_array().ok_or_else(|| no("calls must be a list"))? {
-                let call = object(call, &["endpoint", "tokens", "resource", "drift"])?;
+                let call = object(call, &["endpoint", "tokens", "resource"])?;
                 call.get("endpoint")
                     .and_then(Value::as_str)
                     .ok_or_else(|| no("endpoint must be text"))?;
                 let tokens = call.get("tokens").cloned().unwrap_or(json!(0));
-                let drift = match call.get("drift") {
-                    None | Some(Value::Null) => None,
-                    Some(v) => Some(v.as_f64().ok_or_else(|| no("drift must be a number"))?),
-                };
                 if let Some(n) = tokens.as_i64().filter(|n| *n < 0) {
                     return Err(no(format!("tokens must be non-negative, got {n}")));
-                }
-                if let Some(d) = drift.filter(|d| !(0.0..=1.0).contains(d)) {
-                    return Err(no(format!("drift must be in [0, 1], got {d:?}")));
                 }
                 next.collector.api_calls += 1;
                 next.collector.add_tokens(&tokens)?;
@@ -684,8 +707,8 @@ impl AgentSession {
                             .ok_or_else(|| no("resource must be text"))?,
                     );
                 }
-                if let Some(d) = drift {
-                    next.collector.add_drift(d)?;
+                if now.is_some() {
+                    next.collector.last_call_at = now.clone();
                 }
             }
         }
@@ -702,15 +725,6 @@ impl AgentSession {
                     .filter(|r| !r.is_empty())
                     .ok_or_else(|| no("resource is required"))?;
                 next.collector.add_resource(r);
-            }
-        }
-        if let Some(samples) = members.get("drift") {
-            for d in samples
-                .as_array()
-                .ok_or_else(|| no("drift must be a list"))?
-            {
-                next.collector
-                    .add_drift(d.as_f64().ok_or_else(|| no("drift must be a number"))?)?;
             }
         }
         *self = next;
@@ -816,6 +830,20 @@ impl AgentSession {
         }
         if opening && !self.predecessor.is_null() {
             d.insert("predecessor".into(), self.predecessor.clone());
+        }
+        if self.ending {
+            if opening {
+                return Err(no("a session's first heartbeat cannot be its last"));
+            }
+            d.insert("sessionEnd".into(), json!(true));
+        }
+        if opening {
+            for (name, value) in &self.job_opening {
+                // Only an opening that follows a session shows its secret.
+                if name != "predecessorReveal" || self.predecessor.is_object() {
+                    d.insert(name.clone(), value.clone());
+                }
+            }
         }
         if !self.authority_state.is_null() {
             d.insert("authorityState".into(), self.authority_state.clone());
@@ -1091,6 +1119,19 @@ impl AgentSession {
         self.signed_notes.clear();
         self.forgotten_below = 0;
         self.signing = None;
+        // A session key belongs to one session: the new one has none until
+        // the host gives it one (`jobKey`).
+        self.job_opening = Map::new();
+        Ok(())
+    }
+
+    /// Give this session its job members (see [`job_opening`]). Only before
+    /// the session's first heartbeat is built.
+    pub fn set_job_key(&mut self, members: &Map<String, Value>) -> Result<()> {
+        if self.interval_index != 0 || !self.pending.is_null() || self.signing.is_some() {
+            return Err(no("the session already built its first heartbeat"));
+        }
+        self.job_opening = job_opening(members)?;
         Ok(())
     }
 
@@ -1320,7 +1361,7 @@ impl AgentSession {
                     ));
                 }
                 let followed = head.get("session").and_then(Value::as_str);
-                let unnamed = sent.get("predecessor").map_or(true, Value::is_null);
+                let unnamed = sent.get("predecessor").is_none_or(Value::is_null);
                 let opening = sent.get("interval_index").and_then(Value::as_u64) == Some(0);
                 if let Some(followed) = followed {
                     if unnamed
@@ -1423,7 +1464,7 @@ impl AgentSession {
 /// A new agent session: `{"did", "publicKey", "verificationMethod"?,
 /// "sessionId", "to"? (the vitals service DIDs) or "audience"?, "earlierReveals"?, "predecessor"?,
 /// "authorityState"?, "authorityEpoch"?, "lineage"?: {"file": text|null,
-/// "create": bool}}` to `{"agent", "lineageFile"}`. The host keeps `agent`
+/// "create": bool}, "sessionKey"?, "restartCommitment"?, "predecessorReveal"?}` to `{"agent", "lineageFile"}`. The host keeps `agent`
 /// as private as the agent's key and saves `lineageFile` when it is text.
 pub(crate) fn agent_start_json(request: &Value) -> Result<Value> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); request);
@@ -1442,6 +1483,9 @@ pub(crate) fn agent_start_json(request: &Value) -> Result<Value> {
             "authorityState",
             "authorityEpoch",
             "lineage",
+            "sessionKey",
+            "restartCommitment",
+            "predecessorReveal",
             "asText",
         ],
     )?;
@@ -1456,11 +1500,13 @@ pub(crate) fn agent_start_json(request: &Value) -> Result<Value> {
 /// One event of the session: `{"agent", "event"}` to `{"agent", ...}`.
 ///
 /// Events: `record` `{"actions"?, "leafHashes"?, "calls"?, "tokens"?,
-/// "resources"?, "drift"?}`; `build` `{"now", "commitment", "reveal"}` (the host's canary step), `resend` `{"now"}`
+/// "resources"?, "now"?}` (`now`: when the calls were made); `build` `{"now", "commitment", "reveal", "end"?}` (the host's canary step; `end`: the session's signed last heartbeat), `resend` `{"now"}`
 /// and `openingResend` `{"now"}` answer `{"sign": {"signingInput"}}` (`sign`
 /// is null when there is no opening to send again); `signed`
 /// `{"signature"}` (base64) answers `{"request"}` to send; `newSession`
-/// `{"sessionId", "follow"?}`; `follow` `{"sessionId"}`; `answer`
+/// `{"sessionId", "follow"?}`; `follow` `{"sessionId"}`; `jobKey`
+/// `{"sessionKey", "restartCommitment", "predecessorReveal"?}` (before the
+/// session's first heartbeat; a new session drops the last one's); `answer`
 /// `{"answer", "newSessionId"}` (one vitals service's answer to the
 /// heartbeat sent last) answers `{"outcome", "resend", "problem",
 /// "sessionId"}` (see [`AgentSession::read_answer`]); `confirm`
@@ -1492,6 +1538,7 @@ pub(crate) fn agent_step_json(request: &Value) -> Result<Value> {
                 None | Some(Value::Null) => None,
                 Some(_) => Some(text("reveal")?),
             };
+            session.ending = crate::grant_chain::truthy(event.get("end"));
             session.build(text("now")?, text("commitment")?, reveal)?;
             answer.insert("sign".into(), session.signing_answer()?);
         }
@@ -1516,6 +1563,19 @@ pub(crate) fn agent_step_json(request: &Value) -> Result<Value> {
             answer.insert("sessionId".into(), json!(session.session_id));
         }
         Some("follow") => session.follow(text("sessionId")?)?,
+        Some("jobKey") => {
+            let given = Value::Object(event.clone());
+            let keep = object(
+                &given,
+                &[
+                    "type",
+                    "sessionKey",
+                    "restartCommitment",
+                    "predecessorReveal",
+                ],
+            )?;
+            session.set_job_key(keep)?
+        }
         Some("answer") => {
             let given = event
                 .get("answer")
@@ -1543,7 +1603,8 @@ pub(crate) fn agent_step_json(request: &Value) -> Result<Value> {
         _ => {
             return Err(no(
                 "event.type must be record, build, resend, openingResend, signed, newSession, \
-                 follow, answer, to, confirm, dropAudience, adoptAudience or authorityState",
+                 follow, jobKey, answer, to, confirm, dropAudience, adoptAudience or \
+                 authorityState",
             ))
         }
     }

@@ -15,13 +15,13 @@ import * as path from 'path';
 import {
   Signer,
   buildRecognizedIssuer,
-  buildAgentIdentity,
+  buildAgentIdentityCredential,
   ACTION_ISSUE_AGENT_IDENTITY,
   ACTION_ISSUE_ROBOT_IDENTITY,
   SoftwareRootOfTrust,
   mintRobotIdentity,
   encodeEd25519Public,
-  buildRobotIdentity,
+  buildRobotIdentityCredential,
   verifyRobotIdentityChain,
 } from '../src';
 
@@ -110,7 +110,7 @@ async function buildScenario(
     serial: 'SN-000123',
   });
   const robotKeyMb = await robot.getPublicKeyMultikey();
-  const authority = await buildRobotIdentity(manufacturer, {
+  const authority = await buildRobotIdentityCredential(manufacturer, {
     robotDid: robot.getDid(),
     hardwareKeyMultibase: robotKeyMb,
     attributes: ATTRS,
@@ -171,7 +171,7 @@ describe('robot identity chain', () => {
   it('rejects a manufacturer that vouched a different key', async () => {
     const s = await buildScenario();
     const stray = signerFromSeed(seed(0x0a));
-    const forgedAuthority = await buildRobotIdentity(s.manufacturer, {
+    const forgedAuthority = await buildRobotIdentityCredential(s.manufacturer, {
       robotDid: s.robot.getDid(),
       hardwareKeyMultibase: await stray.getPublicKeyMultikey(),
       attributes: ATTRS,
@@ -207,7 +207,7 @@ describe('robot identity chain', () => {
 
   it('rejects a plain agent identity with no hardware key', async () => {
     const s = await buildScenario();
-    const plain = await buildAgentIdentity(s.manufacturer, {
+    const plain = await buildAgentIdentityCredential(s.manufacturer, {
       subjectDid: s.robot.getDid(),
       attributes: { make: 'Acme' },
     });
@@ -246,7 +246,8 @@ describe('robot identity chain: interop vector', () => {
       VECTOR.robotAuthorityIdentity,
       VECTOR.robotRecognizedIssuer,
       VECTOR.robotHardwareCredential,
-      { trustedRoot: VECTOR.trustedRoot, robotPublicKey: robotPub }
+      // The shared vector is signed with Ed25519 alone.
+      { trustedRoot: VECTOR.trustedRoot, robotPublicKey: robotPub, requirePostQuantum: false }
     );
     expect(r.ok).toBe(true);
     expect(r.hardwareRooted).toBe(true);

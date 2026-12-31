@@ -1,0 +1,1885 @@
+{
+  "about": [
+    "The job counter, played step by step. One card, a lead, a helper, the helper's own helper and a second helper that may deploy.",
+    "Each step: the time, the core's job check of the call, its arguments, what a memory counter answers at that time (taken; the random request id left out), and job.answer.",
+    "events: after that many steps, 'approve' has the owner sign a yes to request n with approval.build (the test owner's seed, at 'now', lasting 'seconds'; the request id is each counter's own) and the counter keeps it; 'stop' stops the job.",
+    "A yes counts only for the agent that asked, and only while it lasts: the counter checks it again each time it would use it.",
+    "end: what the counter holds at the end (request ids left out), and job.family of its members."
+  ],
+  "storeId": "st_BuPEdV5hhjcrq5ANjSgY8a",
+  "owner": {
+    "seed": "0725fc1b2f5abbf28dee674deb862e607d5394fecd3c1e931c887c0f4106b4b3",
+    "mldsaPublicKey": "7IXflTHHexPxkV+gbdMDvKUmVEZFWjDlNI48KSYBhd9XZCli+eRBdMXrakoTlI/aJ/qul9PRJnbj90HdrCKSKvBLDdIVEuaQcI/YsNKHxgOd7UEP2RQ1N3NYOlAtEcvXS090ngvIGrV6plP2O7Urb8D2/SeUM7diFCfRzbN8dSURbT4Zm25NpbI2Jsn03Ez/N8NdnHsuRYc2JpuHmnTInikWaw5mYVgJfqPlXI1eiMvEUPe//TbrKFZtByZqKxfMmCz0WfSCYhU+WK6x/8EF0OgW0EWDuysa6djXo69eoP4qMWxBN757VPC3v5iNfcWxnwL+rlxAiSq7zxNKBbSod6R//5QXk0gNXv4g1qOr4h7vrvN98up5tw804mkzq74KMKEP9UBwoErwkBjvg8Zu4udluYGborx34BM312yQ2vmJhVs61OL0RJuYAq5ed+RxCHHK5rYDSjbfYOhzuvnDm9G3qvX6bhRMT0HBbAXG5KmQFwN8WBIy+JveywJhO+yinfXXrfjZpFZByf5uK20PPgzYxSvjA6pzirlMmg3IW5turktNlQwD9KBDe5IaGYOU8qhX9QOD7ZeLP/tBhinGCYr6Tp0k8RbsE+3UaUSo2Syc7KO+ULrtqnt577XTqOFv/jwcl984Su+VXXsoNcvT2W3nvOAn60gzAg3rrGZ7phyMZmrrHgZaYaPeBWgS7pMrHDgElc1Pp7MYrCb31hLnUJzY7ne6/KiBdo0SNh4hK7xN2SzsT8woyZz7ayDZRgu7NXUUp6WkHQV0qqDLLTEBULOb6YNGqklZZwcQ7J7+ypQhnTzJ3jVsbyO99eDE14sTA66Tp2IDK0fs+sZJm1D5AWMzgbd2XGg9SXED7HpIdZFKQuJ9AeJslq+3KrUJeolq7OFabWH3eQEJxTcfg/D741ueZ3ve4vYrHMv7xC/Eed0S4Pz6zh4djk06ORm+uuQyYAzZMxi8gfy+gGkJBUwQyorIvGUwlCkXzhQl3yL5mpM+NnkbIgrnS+/ojNb9uBRQ/Rle6rhm75SANOpptJ1wcjSkTZOjrVO0n0ags8DVLg+33TjcObreEeHV1gzlXC+29q8Iz90zCuG72ekLIN4FB7hhhtd8e1Bxq5x5vCPB5yFL9eccvCFWFFOQufRMm5fJVrs9XcXp/i8+UWo1PVvClfJfgd11W3DyT02bs/WJcEjINsWUDUeokzPbCfxWiwDKF4jv9PSs+63SlMQ7jpsjnTSrk7O+fBkP/nvgOCkYvz+UjJiMvf4WlEOJAh0MBFqVUVdV76Czlxk6gcKGSjzT6G69uSUIAsaNDP4wygmpR9OAv/JnfJVDYY2ZVum/d02nWnh7KwvyRzR1gdZ+7fCFR1dMLse9FWQbq2pvl8VrwarOOYVsGeiogIBT2b/JlKWDbOEC7T0xoCCyzk8dfkUxXtOvn58dpJ1+0UFzZf2JsGgJOuazQGZFq+5ZF0g+K5L8RZ//YVtiv4nx1lWXGNqNslzKYPvxHAHn6+i3RenOA4E3iFT6HWQpU/pE3kl9aIbcPBJP3LM5i2fps1ewtBi6uayqpIHqgbW4+DIhf1u3KSFvCq4H2asFQCAz426YviZJWE5k25eIImtGM81/CkF5b8x6AQ7TA1uB93RU3/+56OJnzCRiqoN/hZ1/dRAROgeFCW2R2JPG+/4dvZChbCGhkxPiU0xr8C+l8PiNvTnZh93CDv8eaBONTO+RVjo4WaEZqUaKMxIPxbrUDmpet7tE8w==",
+    "mldsaSecretKey": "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",
+    "now": "2026-12-28T12:05:00Z"
+  },
+  "card": {
+    "@context": [
+      "https://www.w3.org/ns/credentials/v2",
+      "https://vouch-protocol.com/contexts/v1"
+    ],
+    "id": "urn:uuid:c614e6c6-bd74-4af4-8a84-24cb08e8ae54",
+    "type": [
+      "VerifiableCredential",
+      "VouchCredential"
+    ],
+    "issuer": "did:key:z6MkkU87fiK4UvDvUyz1vLcUKA4fTgLUoqxLZ4hY5UTm1wRA",
+    "validFrom": "2026-12-30T12:25:00Z",
+    "validUntil": "2026-12-30T13:25:00Z",
+    "credentialSubject": {
+      "id": "did:key:z6MkkU87fiK4UvDvUyz1vLcUKA4fTgLUoqxLZ4hY5UTm1wRA",
+      "vouchVersion": "1.0",
+      "intent": {
+        "action": [
+          "crm_lookup",
+          "deploy",
+          "send_email"
+        ],
+        "target": "acme-dev",
+        "resource": "job:DzgkKtWNoz4N1N6GfSoMrY",
+        "delegatee": "did:key:z6Mkk82pVn8B76bbGGATTbqSZckYjNu7LCnqrnB8GgjpuCxa",
+        "policy": {
+          "job": {
+            "format": 1,
+            "title": "Look up customers and email Asha",
+            "lines": [
+              {
+                "id": "l1",
+                "action": "crm_lookup",
+                "different": "customer_id",
+                "max": 20
+              },
+              {
+                "id": "l2",
+                "action": "send_email",
+                "where": {
+                  "to": {
+                    "value": "asha@acme.com"
+                  }
+                },
+                "max": 1
+              },
+              {
+                "id": "a1",
+                "action": "deploy",
+                "ask": true
+              }
+            ],
+            "countedAt": {
+              "store": "st_BuPEdV5hhjcrq5ANjSgY8a"
+            },
+            "mldsaPublicKey": "ukCTshd-VMcd7E_GRX6Bt0wO8pSZURkVaMOU0jjwpJgGF31dkKWL55EF0xetqShOUj9on-q6X09EmduP3Qd2sIpIq8EsN0hUS5pBwj9iw0ofGA53tQQ_ZFDU3c1g6UC0Ry9dLT3SeC8gatXqmU_Y7tStvwPb9J5Qzt2IUJ9HNs3x1JRFtPhmbbk2lsjYmyfTcTP83w12cey5FhzYmm4eadMieKRZrDmZhWAl-o-VcjV6Iy8RQ97_9NusoVm0HJmorF8yYLPRZ9IJiFT5YrrH_wQXQ6BbQRYO7Kxrp2Nejr16g_ioxbEE3vntU8Le_mI19xbGfAv6uXECJKrvPE0oFtKh3pH__lBeTSA1e_iDWo6viHu-u833y6nm3DzTiaTOrvgowoQ_1QHCgSvCQGO-Dxm7i52W5gZuivHfgEzfXbJDa-YmFWzrU4vREm5gCrl535HEIccrmtgNKNt9g6HO6-cOb0beq9fpuFExPQcFsBcbkqZAXA3xYEjL4m97LAmE77KKd9det-NmkVkHJ_m4rbQ8-DNjFK-MDqnOKuUyaDchbm26uS02VDAP0oEN7khoZg5TyqFf1A4Ptl4s_-0GGKcYJivpOnSTxFuwT7dRpRKjZLJzso75Quu2qe3nvtdOo4W_-PByX3zhK75Vdeyg1y9PZbee84CfrSDMCDeusZnumHIxmauseBlpho94FaBLukyscOASVzU-nsxisJvfWEudQnNjud7r8qIF2jRI2HiErvE3ZLOxPzCjJnPtrINlGC7s1dRSnpaQdBXSqoMstMQFQs5vpg0aqSVlnBxDsnv7KlCGdPMneNWxvI7314MTXixMDrpOnYgMrR-z6xkmbUPkBYzOBt3ZcaD1JcQPsekh1kUpC4n0B4myWr7cqtQl6iWrs4VptYfd5AQnFNx-D8PvjW55ne97i9iscy_vEL8R53RLg_PrOHh2OTTo5Gb665DJgDNkzGLyB_L6AaQkFTBDKisi8ZTCUKRfOFCXfIvmakz42eRsiCudL7-iM1v24FFD9GV7quGbvlIA06mm0nXByNKRNk6OtU7SfRqCzwNUuD7fdONw5ut4R4dXWDOVcL7b2rwjP3TMK4bvZ6Qsg3gUHuGGG13x7UHGrnHm8I8HnIUv15xy8IVYUU5C59Eybl8lWuz1dxen-Lz5RajU9W8KV8l-B3XVbcPJPTZuz9YlwSMg2xZQNR6iTM9sJ_FaLAMoXiO_09Kz7rdKUxDuOmyOdNKuTs758GQ_-e-A4KRi_P5SMmIy9_haUQ4kCHQwEWpVRV1XvoLOXGTqBwoZKPNPobr25JQgCxo0M_jDKCalH04C_8md8lUNhjZlW6b93TadaeHsrC_JHNHWB1n7t8IVHV0wux70VZBuram-XxWvBqs45hWwZ6KiAgFPZv8mUpYNs4QLtPTGgILLOTx1-RTFe06-fnx2knX7RQXNl_YmwaAk65rNAZkWr7lkXSD4rkvxFn_9hW2K_ifHWVZcY2o2yXMpg-_EcAefr6LdF6c4DgTeIVPodZClT-kTeSX1ohtw8Ek_cszmLZ-mzV7C0GLq5rKqkgeqBtbj4MiF_W7cpIW8KrgfZqwVAIDPjbpi-JklYTmTbl4gia0YzzX8KQXlvzHoBDtMDW4H3dFTf_7no4mfMJGKqg3-FnX91EBE6B4UJbZHYk8b7_h29kKFsIaGTE-JTTGvwL6Xw-I29OdmH3cIO_x5oE41M75FWOjhZoRmpRoozEg_FutQOal63u0Tz"
+          }
+        }
+      }
+    },
+    "proof": [
+      {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": "DataIntegrityProof",
+        "cryptosuite": "eddsa-jcs-2022",
+        "created": "2026-12-30T12:25:00Z",
+        "verificationMethod": "did:key:z6MkkU87fiK4UvDvUyz1vLcUKA4fTgLUoqxLZ4hY5UTm1wRA#z6MkkU87fiK4UvDvUyz1vLcUKA4fTgLUoqxLZ4hY5UTm1wRA",
+        "proofPurpose": "assertionMethod",
+        "proofValue": "z4f5YeUvN7Rvd8Gvhkiuo42bZvoNLNFGezdNtqEwsKvFWMd1xVirV25uaeZ5VhN1Dm3rf576jR333JqUyboKHutqR"
+      },
+      {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": "DataIntegrityProof",
+        "cryptosuite": "mldsa44-jcs-2024",
+        "created": "2026-12-30T12:25:00Z",
+        "verificationMethod": "did:key:z6MkkU87fiK4UvDvUyz1vLcUKA4fTgLUoqxLZ4hY5UTm1wRA#key-2",
+        "proofPurpose": "assertionMethod",
+        "proofValue": "uKP65v8RIBvU1HzZfeKTVGrfmFLmOoB9VGamz7bkIkttbtPP141kqs4I94Kk3hrFJxBV0fef--UiE7ZJFl21bAR3yboBiJIcaUiABk2P3iNy27Xud0LCpd-Vd6FiLax9Tgk5St9dI5ZAwl4-wHiu5A33vxy_p7LjAvzLLUHmY6kxndKM5laHNE61X8es8x7NhVWZsNT1MTf-y59GTjCjBuE5O48iO5gpChCLSCF1nl-RwhKfoUbLQtMGJcD1aABqc4SKyaKHHInDvNQs4_urgsnsS1Kw5NS5B27zbzNJlTtbF1wMP8hYh2fSsmjrMmt4wmNe-we4WYW8cJslE6DcdGYAGAkA9sXt_5sBWKx7LE-vaIrY5Krt6M88vtBZpu-rhkYpkeGkCeS69iuYzZsp1fSwmnttpZ-rQE9jrHLWlgCbQS05BePJybjXyd_0Cb--KE3lsMrLV2O4eOZRbIsBlUsdoaY1Ftm9hsOAdE70dpkaS7WdDuONpJnpTqx_VqknPs3ehg5KZ4s1ICgRepMPBxr5xp6Mpr8Z-w0_TjCOVN8DpsGgGoT2Oyg-sV-jW-3zqOlQ3-CU1XQcIRR9pdrkpOYhQOcHLuPMfljCfpCMmolbd9UoLwYGNkHURN9fQnYkPzWDTSe058hF5LNJ52IYHBShe5n3Se28MDRh1aZow1yOAjeJF7-xNXpuaWdYODouQI6FXLDi_sHkfsHy8-sJRVeDrufP6ce3jAST4j8P1M73vV_EJkLoUrBPssqLMEqDeWs1-hrMHGUmVZsiFFLIdw_2svEB_y99ew7rnApGdAyaBeqryu8UedU1Ee4b1R0jwZD7L0Bpr-XD_8HRbdFEZ09MpDTO0UnUqXo_s3ddu7b1cIAmF_PcFb_0Te-wxOqtgOsIqLnm3AN__Ln8YgK390KqyNz-2EVWD_-ZDUcSvrd42cAV3Qxug7wh-ik0B4H-rFfB8K0AZTfVt34snbnVXYMErqw8ww70GHjaon6YL245976vzXviNuQCGlaitUnyV1jwPns9LKBAXWSWIKe4syK70UeS-wciCm833uoqYgSJbqaZJIwyfK32VbJ4hr4awYgLOp3htOWp88OHFV3-X3b2DlkTjkVjO64rehoTbSoiAj_oi08OD_HySr8VCfqaXlYzufqu5-KxcUHW9bTc5_9ZpteCWKlh63r9r8UZpqM9pJieKWX6--vliGhDfvxvMJQNktR4h3dmGwQ57Q-UDkn_Y797j6hZ6CFX-QBan0toeEIcJw-Z8n_IYi-_pT_xpRCuEZqhJNS8muYdJP8kmyNarCnR1n_7OW1iweZ-_aGZi_pEXYi5UniBx-s-YjbjOzqtPBLma6aAD0EcqiAynSA3hSssK_bMfNcHw_qHSSsheSIzKreOJEdUMcZZObyOqTq0uQkAkQ5JQ_Kc9rbyiKDatwlv8POmG_6dW5hz8w7IN_zOjHH_f8_4PC-Y8VYIC91-g74PobkjSLYx3xhiDfNvhOtWs86CG0_aTHKHAhlxJhToo9uK7J49RLvSwKSVSD14UrvRzXMlKpVNgNq5lvn0s2LRy_kYs3nTx2Mm5-CXA0Q2zOI8hraOf5e_NWry2S57ACFaCv9aVYppufNn7l1Z9AibJgiMHblKxm7YUrNxpUil43Lqk1rmBMHiIrbT1-1BWiNOwhpt_AHvlsLZIZyyZxusTnXu5AzNoMrhZVTgpuckEeKxczGvbjXjstcGBkjnojqyWJhdattpRPYezlgoa762sum0YqCKD0Y7gcvWyV5MO8DniPOwDY0xHWaSuYfGZMX5KsCWlZXBD1lO6u8fGoOPpVcadgXs0RDHA7GfZkxMou6AkQPXoy8HHd01qiNldr18KJR445NH5yMeANYFFVaSDupbYnfGxuAOasmQJkq15Jv31Vzjn-JrVCRKLDPA1GXkgPeWzXUH9-9pS5S6hquBk7uGXuYcxUmulOsgQIZvN_FHN_s30vq4uhcfHixutT2Ck1TIzRBsh1L6kUf2N6RG80r5koVNphzr9tJ-91Dkwppt1W3Fdu-tz3H47eopH1H-qjlXp4DJn_KQqH06HMmg4NG_aUfNq5hvSGgVJUAk2xSVjH0ADFlZt_25K4vjZEWZgTCV8WdcTmqW9ZZ3YBorzQ3GI2hMbBuJpEAlGfyZpHiI-fXejSdt4E6Eg4QgLtl1ESMR4rWT-P67CyOJEHUGqOt6p9PM4HU8F_lIfZdjZJ-KhdArzM8-Vl_fj5S1bQY1gw__FB1EUzxIfsg7uFKkcsrmS_swgyMeDQaT71TRU9spbGOJs-D5zyXg0WV0-qt1-XFfrxNIWfw_Uocj3kTbzGsyujzzWam-CNJM_rjHS13IRl5kA4q831aFodPpaZ0hFJ_wKQcjHVDbnQ4u7iijhR0UdfNuajw3O00rFIpoYcsBEWQmXsXZ739bWg2dFcueeJkXfG1EaFPX1AjYMXOyNi2QnNcbdXXlPN_bTh3cmeve8l0zKb9vZOZjcpadlpn91rkw-4hlwt3YfgOnohwofUovoajQdjMNZgWme-x18VhCXXbEjN6OQ8frSjG5weNK4DN51v2P72EdBvXHA--8rjS68pzvH9g1GPNDAu0V0TWSphlfsLrY0L-yfKSHA9RxTgO08_2TgyAmegAJPHuQLA3Io50SJIGHUOq-8IJLLgIvV0gGxdetc6vDiiJyPOdIAkelnqmesTOsxYnYi1rGz1F-1k-uVZcdZLYQgGt8p0Zi9k4H57DuMJPGhAfc-BjvWEFedu5msXbhQ7xIdTV7IVyQ3EJUtAgvpZ9A2n_hDQ67nSdAj8v_G-77zHzbfn94I__1vFgN_i9swdXvgf4NrUKXGLCGJvyzP8RUsA1shI-CEJCXxQ7jdywkrREgJTY0Li5oMlupITg6yKrK6IZaAdBA-ymluTZzNImy3KG3NAQed5ehFdfm_xt3y--UcNA7kne-pX_COggvsn-uwO5VXgBbytE5ISoq1vvrPeGnolgKBgLYpDMLx1evWFK3wcQDlFINp-TBHj7xxz5AmKZVWVWYnzLcptQlFZUHrBM87sIE4F8KYTq2L4069CbWIcVLEeG8vLoF-1EhXJXUTf9sTBNNozSC9Aby2zZYJEisuPF1jaY6jrs_a6AgLDREZJzlBTnyChaiut7jAx8nl8xwmQkZJVmR9hcLY9PgGLD9UX3CHlJbc7PwAAAAAAAAAAAAAAAAAAAAAAAAAAA4jMDw"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "what": "customer 1 of 20",
+      "now": "2026-12-28T12:05:00Z",
+      "check": {
+        "kind": "limited",
+        "cardDigest": "uEiA2m5kGun__f62tiBi802i3uWTcCYzlNsbrzWcG0SMzzA",
+        "cardId": "DzgkKtWNoz4N1N6GfSoMrY",
+        "cardIssuer": "did:key:z6MkkU87fiK4UvDvUyz1vLcUKA4fTgLUoqxLZ4hY5UTm1wRA",
+        "cardStore": "st_BuPEdV5hhjcrq5ANjSgY8a",
+        "callDigest": "85ae9417899b5a922c335a734174074884f96b5f1fcf1eb861d5b64855e564b3",
+        "requestKey": "79e9d05a3f10c60250959178848e20c456de19d612b4e5f27b462788c97f4cf1",
+        "credentialKey": "d22db5b759ce6a0185e7d4645a0f92fb43f122ca25d1622abd73069f6fb6f4f6",
+        "caller": "did:key:z6Mkk82pVn8B76bbGGATTbqSZckYjNu7LCnqrnB8GgjpuCxa",
+        "family": [
+          {
+            "did": "did:key:z6Mkk82pVn8B76bbGGATTbqSZckYjNu7LCnqrnB8GgjpuCxa",
+            "parent": "did:key:z6MkkU87fiK4UvDvUyz1vLcUKA4fTgLUoqxLZ4hY5UTm1wRA"
+          }
+        ],
+        "action": "crm_lookup",
+        "target": "acme-dev",
+        "title": "Look up customers and email Asha",
+        "cardMldsaPublicKey": "ukCTshd-VMcd7E_GRX6Bt0wO8pSZURkVaMOU0jjwpJgGF31dkKWL55EF0xetqShOUj9on-q6X09EmduP3Qd2sIpIq8EsN0hUS5pBwj9iw0ofGA53tQQ_ZFDU3c1g6UC0Ry9dLT3SeC8gatXqmU_Y7tStvwPb9J5Qzt2IUJ9HNs3x1JRFtPhmbbk2lsjYmyfTcTP83w12cey5FhzYmm4eadMieKRZrDmZhWAl-o-VcjV6Iy8RQ97_9NusoVm0HJmorF8yYLPRZ9IJiFT5YrrH_wQXQ6BbQRYO7Kxrp2Nejr16g_ioxbEE3vntU8Le_mI19xbGfAv6uXECJKrvPE0oFtKh3pH__lBeTSA1e_iDWo6viHu-u833y6nm3DzTiaTOrvgowoQ_1QHCgSvCQGO-Dxm7i52W5gZuivHfgEzfXbJDa-YmFWzrU4vREm5gCrl535HEIccrmtgNKNt9g6HO6-cOb0beq9fpuFExPQcFsBcbkqZAXA3xYEjL4m97LAmE77KKd9det-NmkVkHJ_m4rbQ8-DNjFK-MDqnOKuUyaDchbm26uS02VDAP0oEN7khoZg5TyqFf1A4Ptl4s_-0GGKcYJivpOnSTxFuwT7dRpRKjZLJzso75Quu2qe3nvtdOo4W_-PByX3zhK75Vdeyg1y9PZbee84CfrSDMCDeusZnumHIxmauseBlpho94FaBLukyscOASVzU-nsxisJvfWEudQnNjud7r8qIF2jRI2HiErvE3ZLOxPzCjJnPtrINlGC7s1dRSnpaQdBXSqoMstMQFQs5vpg0aqSVlnBxDsnv7KlCGdPMneNWxvI7314MTXixMDrpOnYgMrR-z6xkmbUPkBYzOBt3ZcaD1JcQPsekh1kUpC4n0B4myWr7cqtQl6iWrs4VptYfd5AQnFNx-D8PvjW55ne97i9iscy_vEL8R53RLg_PrOHh2OTTo5Gb665DJgDNkzGLyB_L6AaQkFTBDKisi8ZTCUKRfOFCXfIvmakz42eRsiCudL7-iM1v24FFD9GV7quGbvlIA06mm0nXByNKRNk6OtU7SfRqCzwNUuD7fdONw5ut4R4dXWDOVcL7b2rwjP3TMK4bvZ6Qsg3gUHuGGG13x7UHGrnHm8I8HnIUv15xy8IVYUU5C59Eybl8lWuz1dxen-Lz5RajU9W8KV8l-B3XVbcPJPTZuz9YlwSMg2xZQNR6iTM9sJ_FaLAMoXiO_09Kz7rdKUxDuOmyOdNKuTs758GQ_-e-A4KRi_P5SMmIy9_haUQ4kCHQwEWpVRV1XvoLOXGTqBwoZKPNPobr25JQgCxo0M_jDKCalH04C_8md8lUNhjZlW6b93TadaeHsrC_JHNHWB1n7t8IVHV0wux70VZBuram-XxWvBqs45hWwZ6KiAgFPZv8mUpYNs4QLtPTGgILLOTx1-RTFe06-fnx2knX7RQXNl_YmwaAk65rNAZkWr7lkXSD4rkvxFn_9hW2K_ifHWVZcY2o2yXMpg-_EcAefr6LdF6c4DgTeIVPodZClT-kTeSX1ohtw8Ek_cszmLZ-mzV7C0GLq5rKqkgeqBtbj4MiF_W7cpIW8KrgfZqwVAIDPjbpi-JklYTmTbl4gia0YzzX8KQXlvzHoBDtMDW4H3dFTf_7no4mfMJGKqg3-FnX91EBE6B4UJbZHYk8b7_h29kKFsIaGTE-JTTGvwL6Xw-I29OdmH3cIO_x5oE41M75FWOjhZoRmpRoozEg_FutQOal63u0Tz",
+        "takes": [
+          {
+            "key": "job:uEiA2m5kGun__f62tiBi802i3uWTcCYzlNsbrzWcG0SMzzA:l1",
+            "keyHex": "fc2057e8169748ddd8272455189b7783948bfd6724e430d3379ed74b6919204c",
+            "kind": "different",
+            "lineId": "l1",
+            "noun": "customers",
+            "limit": 20,
+            "valueDigest": "e094faff0828e65ec4f631feb0c0f9a38a213b1440d5a06ce6d82639ed14d306"
+          }
+        ]
+      },
+      "arguments": {
+        "customer_id": "C1"
+      },
+      "taken": {
+        "answer": "allowed"
+      },
+      "answer": {
+        "allowed": true
+      }
+    },
+    {
+      "what": "customer 2 of 20",
+      "now": "2026-12-28T12:05:00Z",
+      "check": {
+        "kind": "limited",
+        "cardDigest": "uEiA2m5kGun__f62tiBi802i3uWTcCYzlNsbrzWcG0SMzzA",
+        "cardId": "DzgkKtWNoz4N1N6GfSoMrY",
+        "cardIssuer": "did:key:z6MkkU87fiK4UvDvUyz1vLcUKA4fTgLUoqxLZ4hY5UTm1wRA",
+        "cardStore": "st_BuPEdV5hhjcrq5ANjSgY8a",
+        "callDigest": "9381d2f1f9bab6c25b96e2cd258cf9dbec64875c1fea4429b865f94b79e8ce72",
+        "requestKey": "d36d8ad6edfa95615db8d8cfd45f78132a9991c3423ec7c422f8716cf27cdd39",
+        "credentialKey": "eced1c07362ab5cd87faf697b44a4db2ba82d5a869902c8af0d2c3d99c439340",
+        "caller": "did:key:z6Mkk82pVn8B76bbGGATTbqSZckYjNu7LCnqrnB8GgjpuCxa",
+        "family": [
+          {
+            "did": "did:key:z6Mkk82pVn8B76bbGGATTbqSZckYjNu7LCnqrnB8GgjpuCxa",
+            "parent": "did:key:z6MkkU87fiK4UvDvUyz1vLcUKA4fTgLUoqxLZ4hY5UTm1wRA"
+          }
+        ],
+        "action": "crm_lookup",
+        "target": "acme-dev",
+        "title": "Look up customers and email Asha",
+        "cardMldsaPublicKey": "ukCTshd-VMcd7E_GRX6Bt0wO8pSZURkVaMOU0jjwpJgGF31dkKWL55EF0xetqShOUj9on-q6X09EmduP3Qd2sIpIq8EsN0hUS5pBwj9iw0ofGA53tQQ_ZFDU3c1g6UC0Ry9dLT3SeC8gatXqmU_Y7tStvwPb9J5Qzt2IUJ9HNs3x1JRFtPhmbbk2lsjYmyfTcTP83w12cey5FhzYmm4eadMieKRZrDmZhWAl-o-VcjV6Iy8RQ97_9NusoVm0HJmorF8yYLPRZ9IJiFT5YrrH_wQXQ6BbQRYO7Kxrp2Nejr16g_ioxbEE3vntU8Le_mI19xbGfAv6uXECJKrvPE0oFtKh3pH__lBeTSA1e_iDWo6viHu-u833y6nm3DzTiaTOrvgowoQ_1QHCgSvCQGO-Dxm7i52W5gZuivHfgEzfXbJDa-YmFWzrU4vREm5gCrl535HEIccrmtgNKNt9g6HO6-cOb0beq9fpuFExPQcFsBcbkqZAXA3xYEjL4m97LAmE77KKd9det-NmkVkHJ_m4rbQ8-DNjFK-MDqnOKuUyaDchbm26uS02VDAP0oEN7khoZg5TyqFf1A4Ptl4s_-0GGKcYJivpOnSTxFuwT7dRpRKjZLJzso75Quu2qe3nvtdOo4W_-PByX3zhK75Vdeyg1y9PZbee84CfrSDMCDeusZnumHIxmauseBlpho94FaBLukyscOASVzU-nsxisJvfWEudQnNjud7r8qIF2jRI2HiErvE3ZLOxPzCjJnPtrINlGC7s1dRSnpaQdBXSqoMstMQFQs5vpg0aqSVlnBxDsnv7KlCGdPMneNWxvI7314MTXixMDrpOnYgMrR-z6xkmbUPkBYzOBt3ZcaD1JcQPsekh1kUpC4n0B4myWr7cqtQl6iWrs4VptYfd5AQnFNx-D8PvjW55ne97i9iscy_vEL8R53RLg_PrOHh2OTTo5Gb665DJgDNkzGLyB_L6AaQkFTBDKisi8ZTCUKRfOFCXfIvmakz42eRsiCudL7-iM1v24FFD9GV7quGbvlIA06mm0nXByNKRNk6OtU7SfRqCzwNUuD7fdONw5ut4R4dXWDOVcL7b2rwjP3TMK4bvZ6Qsg3gUHuGGG13x7UHGrnHm8I8HnIUv15xy8IVYUU5C59Eybl8lWuz1dxen-Lz5RajU9W8KV8l-B3XVbcPJPTZuz9YlwSMg2xZQNR6iTM9sJ_FaLAMoXiO_09Kz7rdKUxDuOmyOdNKuTs758GQ_-e-A4KRi_P5SMmIy9_haUQ4kCHQwEWpVRV1XvoLOXGTqBwoZKPNPobr25JQgCxo0M_jDKCalH04C_8md8lUNhjZlW6b93TadaeHsrC_JHNHWB1n7t8IVHV0wux70VZBuram-XxWvBqs45hWwZ6KiAgFPZv8mUpYNs4QLtPTGgILLOTx1-RTFe06-fnx2knX7RQXNl_YmwaAk65rNAZkWr7lkXSD4rkvxFn_9hW2K_ifHWVZcY2o2yXMpg-_EcAefr6LdF6c4DgTeIVPodZClT-kTeSX1ohtw8Ek_cszmLZ-mzV7C0GLq5rKqkgeqBtbj4MiF_W7cpIW8KrgfZqwVAIDPjbpi-JklYTmTbl4gia0YzzX8KQXlvzHoBDtMDW4H3dFTf_7no4mfMJGKqg3-FnX91EBE6B4UJbZHYk8b7_h29kKFsIaGTE-JTTGvwL6Xw-I29OdmH3cIO_x5oE41M75FWOjhZoRmpRoozEg_FutQOal63u0Tz",
+        "takes": [
+          {
+            "key": "job:uEiA2m5kGun__f62tiBi802i3uWTcCYzlNsbrzWcG0SMzzA:l1",
+            "keyHex": "fc2057e8169748ddd8272455189b7783948bfd6724e430d3379ed74b6919204c",
+            "kind": "different",
+            "lineId": "l1",
+            "noun": "customers",
+            "limit": 20,
+            "valueDigest": "d86a0e3178fee48d0b4c043d8733514958614741505f32d3faaae8435f845f39"
+          }
+        ]
+      },
+      "arguments": {
+        "customer_id": "C2"
+      },
+      "taken": {
+        "answer": "allowed"
+      },
+      "answer": {
+        "allowed": true
+      }
+    },
+    {
+      "what": "customer 3 of 20",
+      "now": "2026-12-28T12:05:00Z",
+      "check": {
+        "kind": "limited",
+        "cardDigest": "uEiA2m5kGun__f62tiBi802i3uWTcCYzlNsbrzWcG0SMzzA",
+        "cardId": "DzgkKtWNoz4N1N6GfSoMrY",
+        "cardIssuer": "did:key:z6MkkU87fiK4UvDvUyz1vLcUKA4fTgLUoqxLZ4hY5UTm1wRA",
+        "cardStore": "st_BuPEdV5hhjcrq5ANjSgY8a",
+        "callDigest": "1a03e5077e3c2f175f0acf1108f7f724ecec3153ae44a4e34dff2c831aa46a49",
+        "requestKey": "58fbccfd88d99cc7c3cf22d082ca77ba0a1100c728b27c06d54e46525043e867",
+        "credentialKey": "c8ff0a89feb5f7fb8325717eaae1cc8d61aac2914f2a78131eec4dd51c735920",
+        "caller": "did:key:z6Mkk82pVn8B76bbGGATTbqSZckYjNu7LCnqrnB8GgjpuCxa",
+        "family": [
+          {
+            "did": "did:key:z6Mkk82pVn8B76bbGGATTbqSZckYjNu7LCnqrnB8GgjpuCxa",
+            "parent": "did:key:z6MkkU87fiK4UvDvUyz1vLcUKA4fTgLUoqxLZ4hY5UTm1wRA"
+          }
+        ],
+        "action": "crm_lookup",
+        "target": "acme-dev",
+        "title": "Look up customers and email Asha",
+        "cardMldsaPublicKey": "ukCTshd-VMcd7E_GRX6Bt0wO8pSZURkVaMOU0jjwpJgGF31dkKWL55EF0xetqShOUj9on-q6X09EmduP3Qd2sIpIq8EsN0hUS5pBwj9iw0ofGA53tQQ_ZFDU3c1g6UC0Ry9dLT3SeC8gatXqmU_Y7tStvwPb9J5Qzt2IUJ9HNs3x1JRFtPhmbbk2lsjYmyfTcTP83w12cey5FhzYmm4eadMieKRZrDmZhWAl-o-VcjV6Iy8RQ97_9NusoVm0HJmorF8yYLPRZ9IJiFT5YrrH_wQXQ6BbQRYO7Kxrp2Nejr16g_ioxbEE3vntU8Le_mI19xbGfAv6uXECJKrvPE0oFtKh3pH__lBeTSA1e_iDWo6viHu-u833y6nm3DzTiaTOrvgowoQ_1QHCgSvCQGO-Dxm7i52W5gZuivHfgEzfXbJDa-YmFWzrU4vREm5gCrl535HEIccrmtgNKNt9g6HO6-cOb0beq9fpuFExPQcFsBcbkqZAXA3xYEjL4m97LAmE77KKd9det-NmkVkHJ_m4rbQ8-DNjFK-MDqnOKuUyaDchbm26uS02VDAP0oEN7khoZg5TyqFf1A4Ptl4s_-0GGKcYJivpOnSTxFuwT7dRpRKjZLJzso75Quu2qe3nvtdOo4W_-PByX3zhK75Vdeyg1y9PZbee84CfrSDMCDeusZnumHIxmauseBlpho94FaBLukyscOASVzU-nsxisJvfWEudQnNjud7r8qIF2jRI2HiErvE3ZLOxPzCjJnPtrINlGC7s1dRSnpaQdBXSqoMstMQFQs5vpg0aqSVlnBxDsnv7KlCGdPMneNWxvI7314MTXixMDrpOnYgMrR-z6xkmbUPkBYzOBt3ZcaD1JcQPsekh1kUpC4n0B4myWr7cqtQl6iWrs4VptYfd5AQnFNx-D8PvjW55ne97i9iscy_vEL8R53RLg_PrOHh2OTTo5Gb665DJgDNkzGLyB_L6AaQkFTBDKisi8ZTCUKRfOFCXfIvmakz42eRsiCudL7-iM1v24FFD9GV7quGbvlIA06mm0nXByNKRNk6OtU7SfRqCzwNUuD7fdONw5ut4R4dXWDOVcL7b2rwjP3TMK4bvZ6Qsg3gUHuGGG13x7UHGrnHm8I8HnIUv15xy8IVYUU5C59Eybl8lWuz1dxen-Lz5RajU9W8KV8l-B3XVbcPJPTZuz9YlwSMg2xZQNR6iTM9sJ_FaLAMoXiO_09Kz7rdKUxDuOmyOdNKuTs758GQ_-e-A4KRi_P5SMmIy9_haUQ4kCHQwEWpVRV1XvoLOXGTqBwoZKPNPobr25JQgCxo0M_jDKCalH04C_8md8lUNhjZlW6b93TadaeHsrC_JHNHWB1n7t8IVHV0wux70VZBuram-XxWvBqs45hWwZ6KiAgFPZv8mUpYNs4QLtPTGgILLOTx1-RTFe06-fnx2knX7RQXNl_YmwaAk65rNAZkWr7lkXSD4rkvxFn_9hW2K_ifHWVZcY2o2yXMpg-_EcAefr6LdF6c4DgTeIVPodZClT-kTeSX1ohtw8Ek_cszmLZ-mzV7C0GLq5rKqkgeqBtbj4MiF_W7cpIW8KrgfZqwVAIDPjbpi-JklYTmTbl4gia0YzzX8KQXlvzHoBDtMDW4H3dFTf_7no4mfMJGKqg3-FnX91EBE6B4UJbZHYk8b7_h29kKFsIaGTE-JTTGvwL6Xw-I29OdmH3cIO_x5oE41M75FWOjhZoRmpRoozEg_FutQOal63u0Tz",
+        "takes": [
+          {
+            "key": "job:uEiA2m5kGun__f62tiBi802i3uWTcCYzlNsbrzWcG0SMzzA:l1",
+            "keyHex": "fc2057e8169748ddd8272455189b7783948bfd6724e430d3379ed74b6919204c",
+            "kind": "different",
+            "lineId": "l1",
+            "noun": "customers",
+            "limit": 20,
+            "valueDigest": "4084db6475e0a8e029d08fe362971b74b54bd763f0494aec67554659c51cd599"
+          }
+        ]
+      },
+      "arguments": {
+        "customer_id": "C3"
+      },
+      "taken": {
+        "answer": "allowed"
+      },
+      "answer": {
+        "allowed": true
+      }
+    },
+    {
+      "what": "customer 4 of 20",
+      "now": "2026-12-28T12:05:00Z",
+      "check": {
+        "kind": "limited",
+        "cardDigest": "uEiA2m5kGun__f62tiBi802i3uWTcCYzlNsbrzWcG0SMzzA",
+        "cardId": "DzgkKtWNoz4N1N6GfSoMrY",
+        "cardIssuer": "did:key:z6MkkU87fiK4UvDvUyz1vLcUKA4fTgLUoqxLZ4hY5UTm1wRA",
+        "cardStore": "st_BuPEdV5hhjcrq5ANjSgY8a",
+        "callDigest": "d073cb36639b88f5d0f463f40802b0df9941198bae83fb07b1df8c4e4f0f7974",
+        "requestKey": "e4e387e8917fcf07021f30cdf73d4e7d46c3562f3de51c872d06a601040a5958",
+        "credentialKey": "ae907c53c9f26ef8f6a54e7d97c374dd61372060c2550694919d8240cf9b071b",
+        "caller": "did:key:z6Mkk82pVn8B76bbGGATTbqSZckYjNu7LCnqrnB8GgjpuCxa",
+        "family": [
+          {
+            "did": "did:key:z6Mkk82pVn8B76bbGGATTbqSZckYjNu7LCnqrnB8GgjpuCxa",
+            "parent": "did:key:z6MkkU87fiK4UvDvUyz1vLcUKA4fTgLUoqxLZ4hY5UTm1wRA"
+          }
+        ],
+        "action": "crm_lookup",
+        "target": "acme-dev",
+        "title": "Look up customers and email Asha",
+        "cardMldsaPublicKey": "ukCTshd-VMcd7E_GRX6Bt0wO8pSZURkVaMOU0jjwpJgGF31dkKWL55EF0xetqShOUj9on-q6X09EmduP3Qd2sIpIq8EsN0hUS5pBwj9iw0ofGA53tQQ_ZFDU3c1g6UC0Ry9dLT3SeC8gatXqmU_Y7tStvwPb9J5Qzt2IUJ9HNs3x1JRFtPhmbbk2lsjYmyfTcTP83w12cey5FhzYmm4eadMieKRZrDmZhWAl-o-VcjV6Iy8RQ97_9NusoVm0HJmorF8yYLPRZ9IJiFT5YrrH_wQXQ6BbQRYO7Kxrp2Nejr16g_ioxbEE3vntU8Le_mI19xbGfAv6uXECJKrvPE0oFtKh3pH__lBeTSA1e_iDWo6viHu-u833y6nm3DzTiaTOrvgowoQ_1QHCgSvCQGO-Dxm7i52W5gZuivHfgEzfXbJDa-YmFWzrU4vREm5gCrl535HEIccrmtgNKNt9g6HO6-cOb0beq9fpuFExPQcFsBcbkqZAXA3xYEjL4m97LAmE77KKd9det-NmkVkHJ_m4rbQ8-DNjFK-MDqnOKuUyaDchbm26uS02VDAP0oEN7khoZg5TyqFf1A4Ptl4s_-0GGKcYJivpOnSTxFuwT7dRpRKjZLJzso75Quu2qe3nvtdOo4W_-PByX3zhK75Vdeyg1y9PZbee84CfrSDMCDeusZnumHIxmauseBlpho94FaBLukyscOASVzU-nsxisJvfWEudQnNjud7r8qIF2jRI2HiErvE3ZLOxPzCjJnPtrINlGC7s1dRSnpaQdBXSqoMstMQFQs5vpg0aqSVlnBxDsnv7KlCGdPMneNWxvI7314MTXixMDrpOnYgMrR-z6xkmbUPkBYzOBt3ZcaD1JcQPsekh1kUpC4n0B4myWr7cqtQl6iWrs4VptYfd5AQnFNx-D8PvjW55ne97i9iscy_vEL8R53RLg_PrOHh2OTTo5Gb665DJgDNkzGLyB_L6AaQkFTBDKisi8ZTCUKRfOFCXfIvmakz42eRsiCudL7-iM1v24FFD9GV7quGbvlIA06mm0nXByNKRNk6OtU7SfRqCzwNUuD7fdONw5ut4R4dXWDOVcL7b2rwjP3TMK4bvZ6Qsg3gUHuGGG13x7UHGrnHm8I8HnIUv15xy8IVYUU5C59Eybl8lWuz1dxen-Lz5RajU9W8KV8l-B3XVbcPJPTZuz9YlwSMg2xZQNR6iTM9sJ_FaLAMoXiO_09Kz7rdKUxDuOmyOdNKuTs758GQ_-e-A4KRi_P5SMmIy9_haUQ4kCHQwEWpVRV1XvoLOXGTqBwoZKPNPobr25JQgCxo0M_jDKCalH04C_8md8lUNhjZlW6b93TadaeHsrC_JHNHWB1n7t8IVHV0wux70VZBuram-XxWvBqs45hWwZ6KiAgFPZv8mUpYNs4QLtPTGgILLOTx1-RTFe06-fnx2knX7RQXNl_YmwaAk65rNAZkWr7lkXSD4rkvxFn_9hW2K_ifHWVZcY2o2yXMpg-_EcAefr6LdF6c4DgTeIVPodZClT-kTeSX1ohtw8Ek_cszmLZ-mzV7C0GLq5rKqkgeqBtbj4MiF_W7cpIW8KrgfZqwVAIDPjbpi-JklYTmTbl4gia0YzzX8KQXlvzHoBDtMDW4H3dFTf_7no4mfMJGKqg3-FnX91EBE6B4UJbZHYk8b7_h29kKFsIaGTE-JTTGvwL6Xw-I29OdmH3cIO_x5oE41M75FWOjhZoRmpRoozEg_FutQOal63u0Tz",
+        "takes": [
+          {
+            "key": "job:uEiA2m5kGun__f62tiBi802i3uWTcCYzlNsbrzWcG0SMzzA:l1",
+            "keyHex": "fc2057e8169748ddd8272455189b7783948bfd6724e430d3379ed74b6919204c",
+            "kind": "different",
+            "lineId": "l1",
+            "noun": "customers",
+            "limit": 20,
+            "valueDigest": "762d6aafcc6228ca12af879ec162e542689fc82603320bb6748d34947782e736"
+          }
+        ]
+      },
+      "arguments": {
+        "customer_id": "C4"
+      },
+      "taken": {
+        "answer": "allowed"
+      },
+      "answer": {
+        "allowed": true
+      }
+    },
+    {
+      "what": "customer 5 of 20",
+      "now": "2026-12-28T12:05:00Z",
+      "check": {
+        "kind": "limited",
+        "cardDigest": "uEiA2m5kGun__f62tiBi802i3uWTcCYzlNsbrzWcG0SMzzA",
+        "cardId": "DzgkKtWNoz4N1N6GfSoMrY",
+        "cardIssuer": "did:key:z6MkkU87fiK4UvDvUyz1vLcUKA4fTgLUoqxLZ4hY5UTm1wRA",
+        "cardStore": "st_BuPEdV5hhjcrq5ANjSgY8a",
+        "callDigest": "379e4de2bb56efe9faa039a9131af8f4f84e061b2a01e4a567e5afff444f06f8",
+        "requestKey": "48b607eca49c496f75b20fbc4a7aba6315e1b65e52451915900c90e66b47a1b3",
+        "credentialKey": "78476ed24e0868aa3ca159c989df4b2ce24a893be67134559bfb2a6a59837312",
+        "caller": "did:key:z6Mkk82pVn8B76bbGGATTbqSZckYjNu7LCnqrnB8GgjpuCxa",
+        "family": [
+          {
+            "did": "did:key:z6Mkk82pVn8B76bbGGATTbqSZckYjNu7LCnqrnB8GgjpuCxa",
+            "parent": "did:key:z6MkkU87fiK4UvDvUyz1vLcUKA4fTgLUoqxLZ4hY5UTm1wRA"
+          }
+        ],
+        "action": "crm_lookup",
+        "target": "acme-dev",
+        "title": "Look up customers and email Asha",
+        "cardMldsaPublicKey": "ukCTshd-VMcd7E_GRX6Bt0wO8pSZURkVaMOU0jjwpJgGF31dkKWL55EF0xetqShOUj9on-q6X09EmduP3Qd2sIpIq8EsN0hUS5pBwj9iw0ofGA53tQQ_ZFDU3c1g6UC0Ry9dLT3SeC8gatXqmU_Y7tStvwPb9J5Qzt2IUJ9HNs3x1JRFtPhmbbk2lsjYmyfTcTP83w12cey5FhzYmm4eadMieKRZrDmZhWAl-o-VcjV6Iy8RQ97_9NusoVm0HJmorF8yYLPRZ9IJiFT5YrrH_wQXQ6BbQRYO7Kxrp2Nejr16g_ioxbEE3vntU8Le_mI19xbGfAv6uXECJKrvPE0oFtKh3pH__lBeTSA1e_iDWo6viHu-u833y6nm3DzTiaTOrvgowoQ_1QHCgSvCQGO-Dxm7i52W5gZuivHfgEzfXbJDa-YmFWzrU4vREm5gCrl535HEIccrmtgNKNt9g6HO6-cOb0beq9fpuFExPQcFsBcbkqZAXA3xYEjL4m97LAmE77KKd9det-NmkVkHJ_m4rbQ8-DNjFK-MDqnOKuUyaDchbm26uS02VDAP0oEN7khoZg5TyqFf1A4Ptl4s_-0GGKcYJivpOnSTxFuwT7dRpRKjZLJzso75Quu2qe3nvtdOo4W_-PByX3zhK75Vdeyg1y9PZbee84CfrSDMCDeusZnumHIxmauseBlpho94FaBLukyscOASVzU-nsxisJvfWEudQnNjud7r8qIF2jRI2HiErvE3ZLOxPzCjJnPtrINlGC7s1dRSnpaQdBXSqoMstMQFQs5vpg0aqSVlnBxDsnv7KlCGdPMneNWxvI7314MTXixMDrpOnYgMrR-z6xkmbUPkBYzOBt3ZcaD1JcQPsekh1kUpC4n0B4myWr7cqtQl6iWrs4VptYfd5AQnFNx-D8PvjW55ne97i9iscy_vEL8R53RLg_PrOHh2OTTo5Gb665DJgDNkzGLyB_L6AaQkFTBDKisi8ZTCUKRfOFCXfIvmakz42eRsiCudL7-iM1v24FFD9GV7quGbvlIA06mm0nXByNKRNk6OtU7SfRqCzwNUuD7fdONw5ut4R4dXWDOVcL7b2rwjP3TMK4bvZ6Qsg3gUHuGGG13x7UHGrnHm8I8HnIUv15xy8IVYUU5C59Eybl8lWuz1dxen-Lz5RajU9W8KV8l-B3XVbcPJPTZuz9YlwSMg2xZQNR6iTM9sJ_FaLAMoXiO_09Kz7rdKUxDuOmyOdNKuTs758GQ_-e-A4KRi_P5SMmIy9_haUQ4kCHQwEWpVRV1XvoLOXGTqBwoZKPNPobr25JQgCxo0M_jDKCalH04C_8md8lUNhjZlW6b93TadaeHsrC_JHNHWB1n7t8IVHV0wux70VZBuram-XxWvBqs45hWwZ6KiAgFPZv8mUpYNs4QLtPTGgILLOTx1-RTFe06-fnx2knX7RQXNl_YmwaAk65rNAZkWr7lkXSD4rkvxFn_9hW2K_ifHWVZcY2o2yXMpg-_EcAefr6LdF6c4DgTeIVPodZClT-kTeSX1ohtw8Ek_cszmLZ-mzV7C0GLq5rKqkgeqBtbj4MiF_W7cpIW8KrgfZqwVAIDPjbpi-JklYTmTbl4gia0YzzX8KQXlvzHoBDtMDW4H3dFTf_7no4mfMJGKqg3-FnX91EBE6B4UJbZHYk8b7_h29kKFsIaGTE-JTTGvwL6Xw-I29OdmH3cIO_x5oE41M75FWOjhZoRmpRoozEg_FutQOal63u0Tz",
+        "takes": [
+          {
+            "key": "job:uEiA2m5kGun__f62tiBi802i3uWTcCYzlNsbrzWcG0SMzzA:l1",
+            "keyHex": "fc2057e8169748ddd8272455189b7783948bfd6724e430d3379ed74b6919204c",
+            "kind": "different",
+            "lineId": "l1",
+            "noun": "customers",
+            "limit": 20,
+            "valueDigest": "be8c5eaba5bd67d8df738d729cb14e70fb7ebdd75fbe37c0a8878238e69a1ec2"
+          }
+        ]
+      },
+      "arguments": {
+        "customer_id": "C5"
+      },
+      "taken": {
+        "answer": "allowed"
+      },
+      "answer": {
+        "allowed": true
+      }
+    },
+    {
+      "what": "customer 6 of 20",
+      "now": "2026-12-28T12:05:00Z",
+      "check": {
+        "kind": "limited",
+        "cardDigest": "uEiA2m5kGun__f62tiBi802i3uWTcCYzlNsbrzWcG0SMzzA",
+        "cardId": "DzgkKtWNoz4N1N6GfSoMrY",
+        "cardIssuer": "did:key:z6MkkU87fiK4UvDvUyz1vLcUKA4fTgLUoqxLZ4hY5UTm1wRA",
+        "cardStore": "st_BuPEdV5hhjcrq5ANjSgY8a",
+        "callDigest": "87253997cc18556cc6257d760c5f554627a0663b4c042f54d35dea68ca898f8b",
+        "requestKey": "3fc0c5eed2b2c57852f0c5fd458478d01d54d6d24da6348f2a6fa8df66044ab1",
+        "credentialKey": "6729cdadd1346191846c2e543216fd385f846688887e91f0f94fb210546a5043",
+        "caller": "did:key:z6Mkk82pVn8B76bbGGATTbqSZckYjNu7LCnqrnB8GgjpuCxa",
+        "family": [
+          {
+            "did": "did:key:z6Mkk82pVn8B76bbGGATTbqSZckYjNu7LCnqrnB8GgjpuCxa",
+            "parent": "did:key:z6MkkU87fiK4UvDvUyz1vLcUKA4fTgLUoqxLZ4hY5UTm1wRA"
+          }
+        ],
+        "action": "crm_lookup",
+        "target": "acme-dev",
+        "title": "Look up customers and email Asha",
+        "cardMldsaPublicKey": "ukCTshd-VMcd7E_GRX6Bt0wO8pSZURkVaMOU0jjwpJgGF31dkKWL55EF0xetqShOUj9on-q6X09EmduP3Qd2sIpIq8EsN0hUS5pBwj9iw0ofGA53tQQ_ZFDU3c1g6UC0Ry9dLT3SeC8gatXqmU_Y7tStvwPb9J5Qzt2IUJ9HNs3x1JRFtPhmbbk2lsjYmyfTcTP83w12cey5FhzYmm4eadMieKRZrDmZhWAl-o-VcjV6Iy8RQ97_9NusoVm0HJmorF8yYLPRZ9IJiFT5YrrH_wQXQ6BbQRYO7Kxrp2Nejr16g_ioxbEE3vntU8Le_mI19xbGfAv6uXECJKrvPE0oFtKh3pH__lBeTSA1e_iDWo6viHu-u833y6nm3DzTiaTOrvgowoQ_1QHCgSvCQGO-Dxm7i52W5gZuivHfgEzfXbJDa-YmFWzrU4vREm5gCrl535HEIccrmtgNKNt9g6HO6-cOb0beq9fpuFExPQcFsBcbkqZAXA3xYEjL4m97LAmE77KKd9det-NmkVkHJ_m4rbQ8-DNjFK-MDqnOKuUyaDchbm26uS02VDAP0oEN7khoZg5TyqFf1A4Ptl4s_-0GGKcYJivpOnSTxFuwT7dRpRKjZLJzso75Quu2qe3nvtdOo4W_-PByX3zhK75Vdeyg1y9PZbee84CfrSDMCDeusZnumHIxmauseBlpho94FaBLukyscOASVzU-nsxisJvfWEudQnNjud7r8qIF2jRI2HiErvE3ZLOxPzCjJnPtrINlGC7s1dRSnpaQdBXSqoMstMQFQs5vpg0aqSVlnBxDsnv7KlCGdPMneNWxvI7314MTXixMDrpOnYgMrR-z6xkmbUPkBYzOBt3ZcaD1JcQPsekh1kUpC4n0B4myWr7cqtQl6iWrs4VptYfd5AQnFNx-D8PvjW55ne97i9iscy_vEL8R53RLg_PrOHh2OTTo5Gb665DJgDNkzGLyB_L6AaQkFTBDKisi8ZTCUKRfOFCXfIvmakz42eRsiCudL7-iM1v24FFD9GV7quGbvlIA06mm0nXByNKRNk6OtU7SfRqCzwNUuD7fdONw5ut4R4dXWDOVcL7b2rwjP3TMK4bvZ6Qsg3gUHuGGG13x7UHGrnHm8I8HnIUv15xy8IVYUU5C59Eybl8lWuz1dxen-Lz5RajU9W8KV8l-B3XVbcPJPTZuz9YlwSMg2xZQNR6iTM9sJ_FaLAMoXiO_09Kz7rdKUxDuOmyOdNKuTs758GQ_-e-A4KRi_P5SMmIy9_haUQ4kCHQwEWpVRV1XvoLOXGTqBwoZKPNPobr25JQgCxo0M_jDKCalH04C_8md8lUNhjZlW6b93TadaeHsrC_JHNHWB1n7t8IVHV0wux70VZBuram-XxWvBqs45hWwZ6KiAgFPZv8mUpYNs4QLtPTGgILLOTx1-RTFe06-fnx2knX7RQXNl_YmwaAk65rNAZkWr7lkXSD4rkvxFn_9hW2K_ifHWVZcY2o2yXMpg-_EcAefr6LdF6c4DgTeIVPodZClT-kTeSX1ohtw8Ek_cszmLZ-mzV7C0GLq5rKqkgeqBtbj4MiF_W7cpIW8KrgfZqwVAIDPjbpi-JklYTmTbl4gia0YzzX8KQXlvzHoBDtMDW4H3dFTf_7no4mfMJGKqg3-FnX91EBE6B4UJbZHYk8b7_h29kKFsIaGTE-JTTGvwL6Xw-I29OdmH3cIO_x5oE41M75FWOjhZoRmpRoozEg_FutQOal63u0Tz",
+        "takes": [
+          {
+            "key": "job:uEiA2m5kGun__f62tiBi802i3uWTcCYzlNsbrzWcG0SMzzA:l1",
+            "keyHex": "fc2057e8169748ddd8272455189b7783948bfd6724e430d3379ed74b6919204c",
+            "kind": "different",
+            "lineId": "l1",
+            "noun": "customers",
+            "limit": 20,
+            "valueDigest": "2b78c2af5374e5b7608c5347c625658339eca8c4c0bb3aabe57fd3e7290fd3b4"
+          }
+        ]
+      },
+      "arguments": {
+        "customer_id": "C6"
+      },
+      "taken": {
+        "answer": "allowed"
+      },
+      "answer": {
+        "allowed": true
+      }
+    },
+    {
+      "what": "customer 7 of 20",
+      "now": "2026-12-28T12:05:00Z",
+      "check": {
+        "kind": "limited",
+        "cardDigest": "uEiA2m5kGun__f62tiBi802i3uWTcCYzlNsbrzWcG0SMzzA",
+        "cardId": "DzgkKtWNoz4N1N6GfSoMrY",
+        "cardIssuer": "did:key:z6MkkU87fiK4UvDvUyz1vLcUKA4fTgLUoqxLZ4hY5UTm1wRA",
+        "cardStore": "st_BuPEdV5hhjcrq5ANjSgY8a",
+        "callDigest": "3622a7c33b7f2da7f628756c20b1d4734068cf1b3268c9333dc2e5f73c82aa89",
+        "requestKey": "50034a810ecacc0fba1387f8030c71034d36a2fc67bf8e39faf2bfbd68c074f7",
+        "credentialKey": "f354e52d613ba5c9fb29f85d6b38175e2ab3594bd2d23f9577baf5fc52203093",
+        "caller": "did:key:z6Mkk82pVn8B76bbGGATTbqSZckYjNu7LCnqrnB8GgjpuCxa",
+        "family": [
+          {
+            "did": "did:key:z6Mkk82pVn8B76bbGGATTbqSZckYjNu7LCnqrnB8GgjpuCxa",
+            "parent": "did:key:z6MkkU87fiK4UvDvUyz1vLcUKA4fTgLUoqxLZ4hY5UTm1wRA"
+          }
+        ],
+        "action": "crm_lookup",
+        "target": "acme-dev",
+        "title": "Look up customers and email Asha",
+        "cardMldsaPublicKey": "ukCTshd-VMcd7E_GRX6Bt0wO8pSZURkVaMOU0jjwpJgGF31dkKWL55EF0xetqShOUj9on-q6X09EmduP3Qd2sIpIq8EsN0hUS5pBwj9iw0ofGA53tQQ_ZFDU3c1g6UC0Ry9dLT3SeC8gatXqmU_Y7tStvwPb9J5Qzt2IUJ9HNs3x1JRFtPhmbbk2lsjYmyfTcTP83w12cey5FhzYmm4eadMieKRZrDmZhWAl-o-VcjV6Iy8RQ97_9NusoVm0HJmorF8yYLPRZ9IJiFT5YrrH_wQXQ6BbQRYO7Kxrp2Nejr16g_ioxbEE3vntU8Le_mI19xbGfAv6uXECJKrvPE0oFtKh3pH__lBeTSA1e_iDWo6viHu-u833y6nm3DzTiaTOrvgowoQ_1QHCgSvCQGO-Dxm7i52W5gZuivHfgEzfXbJDa-YmFWzrU4vREm5gCrl535HEIccrmtgNKNt9g6HO6-cOb0beq9fpuFExPQcFsBcbkqZAXA3xYEjL4m97LAmE77KKd9det-NmkVkHJ_m4rbQ8-DNjFK-MDqnOKuUyaDchbm26uS02VDAP0oEN7khoZg5TyqFf1A4Ptl4s_-0GGKcYJivpOnSTxFuwT7dRpRKjZLJzso75Quu2qe3nvtdOo4W_-PByX3zhK75Vdeyg1y9PZbee84CfrSDMCDeusZnumHIxmauseBlpho94FaBLukyscOASVzU-nsxisJvfWEudQnNjud7r8qIF2jRI2HiErvE3ZLOxPzCjJnPtrINlGC7s1dRSnpaQdBXSqoMstMQFQs5vpg0aqSVlnBxDsnv7KlCGdPMneNWxvI7314MTXixMDrpOnYgMrR-z6xkmbUPkBYzOBt3ZcaD1JcQPsekh1kUpC4n0B4myWr7cqtQl6iWrs4VptYfd5AQnFNx-D8PvjW55ne97i9iscy_vEL8R53RLg_PrOHh2OTTo5Gb665DJgDNkzGLyB_L6AaQkFTBDKisi8ZTCUKRfOFCXfIvmakz42eRsiCudL7-iM1v24FFD9GV7quGbvlIA06mm0nXByNKRNk6OtU7SfRqCzwNUuD7fdONw5ut4R4dXWDOVcL7b2rwjP3TMK4bvZ6Qsg3gUHuGGG13x7UHGrnHm8I8HnIUv15xy8IVYUU5C59Eybl8lWuz1dxen-Lz5RajU9W8KV8l-B3XVbcPJPTZuz9YlwSMg2xZQNR6iTM9sJ_FaLAMoXiO_09Kz7rdKUxDuOmyOdNKuTs758GQ_-e-A4KRi_P5SMmIy9_haUQ4kCHQwEWpVRV1XvoLOXGTqBwoZKPNPobr25JQgCxo0M_jDKCalH04C_8md8lUNhjZlW6b93TadaeHsrC_JHNHWB1n7t8IVHV0wux70VZBuram-XxWvBqs45hWwZ6KiAgFPZv8mUpYNs4QLtPTGgILLOTx1-RTFe06-fnx2knX7RQXNl_YmwaAk65rNAZkWr7lkXSD4rkvxFn_9hW2K_ifHWVZcY2o2yXMpg-_EcAefr6LdF6c4DgTeIVPodZClT-kTeSX1ohtw8Ek_cszmLZ-mzV7C0GLq5rKqkgeqBtbj4MiF_W7cpIW8KrgfZqwVAIDPjbpi-JklYTmTbl4gia0YzzX8KQXlvzHoBDtMDW4H3dFTf_7no4mfMJGKqg3-FnX91EBE6B4UJbZHYk8b7_h29kKFsIaGTE-JTTGvwL6Xw-I29OdmH3cIO_x5oE41M75FWOjhZoRmpRoozEg_FutQOal63u0Tz",
+        "takes": [
+          {
+            "key": "job:uEiA2m5kGun__f62tiBi802i3uWTcCYzlNsbrzWcG0SMzzA:l1",
+            "keyHex": "fc2057e8169748ddd8272455189b7783948bfd6724e430d3379ed74b6919204c",
+            "kind": "different",
+            "lineId": "l1",
+            "noun": "customers",
+            "limit": 20,
+            "valueDigest": "e6a336686bd1bdeea056da6a493d1606aae18cd355a2ae959cefa791b9b1ceb0"
+          }
+        ]
+      },
+      "arguments": {
+        "customer_id": "C7"
+      },
+      "taken": {
+        "answer": "allowed"
+      },
+      "answer": {
+        "allowed": true
+      }
+    },
+    {
+      "what": "customer 8 of 20",
+      "now": "2026-12-28T12:05:00Z",
+      "check": {
+        "kind": "limited",
+        "cardDigest": "uEiA2m5kGun__f62tiBi802i3uWTcCYzlNsbrzWcG0SMzzA",
+        "cardId": "DzgkKtWNoz4N1N6GfSoMrY",
+        "cardIssuer": "did:key:z6MkkU87fiK4UvDvUyz1vLcUKA4fTgLUoqxLZ4hY5UTm1wRA",
+        "cardStore": "st_BuPEdV5hhjcrq5ANjSgY8a",
+        "callDigest": "b1c5b9c7261396ed16607a706cfa2e12dd03ffcda16078c640f6f3503d3b20f6",
+        "requestKey": "d09a79e02a8a0f5226202e22e43c2a2ba3722df430ce1659fb8bc95d9aea06c1",
+        "credentialKey": "717966f629e330f25ac294298766afaa921aa54339c5c1f6dfe4a81d866457b5",
+        "caller": "did:key:z6Mkk82pVn8B76bbGGATTbqSZckYjNu7LCnqrnB8GgjpuCxa",
+        "family": [
+          {
+            "did": "did:key:z6Mkk82pVn8B76bbGGATTbqSZckYjNu7LCnqrnB8GgjpuCxa",
+            "parent": "did:key:z6MkkU87fiK4UvDvUyz1vLcUKA4fTgLUoqxLZ4hY5UTm1wRA"
+          }
+        ],
+        "action": "crm_lookup",
+        "target": "acme-dev",
+        "title": "Look up customers and email Asha",
+        "cardMldsaPublicKey": "ukCTshd-VMcd7E_GRX6Bt0wO8pSZURkVaMOU0jjwpJgGF31dkKWL55EF0xetqShOUj9on-q6X09EmduP3Qd2sIpIq8EsN0hUS5pBwj9iw0ofGA53tQQ_ZFDU3c1g6UC0Ry9dLT3SeC8gatXqmU_Y7tStvwPb9J5Qzt2IUJ9HNs3x1JRFtPhmbbk2lsjYmyfTcTP83w12cey5FhzYmm4eadMieKRZrDmZhWAl-o-VcjV6Iy8RQ97_9NusoVm0HJmorF8yYLPRZ9IJiFT5YrrH_wQXQ6BbQRYO7Kxrp2Nejr16g_ioxbEE3vntU8Le_mI19xbGfAv6uXECJKrvPE0oFtKh3pH__lBeTSA1e_iDWo6viHu-u833y6nm3DzTiaTOrvgowoQ_1QHCgSvCQGO-Dxm7i52W5gZuivHfgEzfXbJDa-YmFWzrU4vREm5gCrl535HEIccrmtgNKNt9g6HO6-cOb0beq9fpuFExPQcFsBcbkqZAXA3xYEjL4m97LAmE77KKd9det-NmkVkHJ_m4rbQ8-DNjFK-MDqnOKuUyaDchbm26uS02VDAP0oEN7khoZg5TyqFf1A4Ptl4s_-0GGKcYJivpOnSTxFuwT7dRpRKjZLJzso75Quu2qe3nvtdOo4W_-PByX3zhK75Vdeyg1y9PZbee84CfrSDMCDeusZnumHIxmauseBlpho94FaBLukyscOASVzU-nsxisJvfWEudQnNjud7r8qIF2jRI2HiErvE3ZLOxPzCjJnPtrINlGC7s1dRSnpaQdBXSqoMstMQFQs5vpg0aqSVlnBxDsnv7KlCGdPMneNWxvI7314MTXixMDrpOnYgMrR-z6xkmbUPkBYzOBt3ZcaD1JcQPsekh1kUpC4n0B4myWr7cqtQl6iWrs4VptYfd5AQnFNx-D8PvjW55ne97i9iscy_vEL8R53RLg_PrOHh2OTTo5Gb665DJgDNkzGLyB_L6AaQkFTBDKisi8ZTCUKRfOFCXfIvmakz42eRsiCudL7-iM1v24FFD9GV7quGbvlIA06mm0nXByNKRNk6OtU7SfRqCzwNUuD7fdONw5ut4R4dXWDOVcL7b2rwjP3TMK4bvZ6Qsg3gUHuGGG13x7UHGrnHm8I8HnIUv15xy8IVYUU5C59Eybl8lWuz1dxen-Lz5RajU9W8KV8l-B3XVbcPJPTZuz9YlwSMg2xZQNR6iTM9sJ_FaLAMoXiO_09Kz7rdKUxDuOmyOdNKuTs758GQ_-e-A4KRi_P5SMmIy9_haUQ4kCHQwEWpVRV1XvoLOXGTqBwoZKPNPobr25JQgCxo0M_jDKCalH04C_8md8lUNhjZlW6b93TadaeHsrC_JHNHWB1n7t8IVHV0wux70VZBuram-XxWvBqs45hWwZ6KiAgFPZv8mUpYNs4QLtPTGgILLOTx1-RTFe06-fnx2knX7RQXNl_YmwaAk65rNAZkWr7lkXSD4rkvxFn_9hW2K_ifHWVZcY2o2yXMpg-_EcAefr6LdF6c4DgTeIVPodZClT-kTeSX1ohtw8Ek_cszmLZ-mzV7C0GLq5rKqkgeqBtbj4MiF_W7cpIW8KrgfZqwVAIDPjbpi-JklYTmTbl4gia0YzzX8KQXlvzHoBDtMDW4H3dFTf_7no4mfMJGKqg3-FnX91EBE6B4UJbZHYk8b7_h29kKFsIaGTE-JTTGvwL6Xw-I29OdmH3cIO_x5oE41M75FWOjhZoRmpRoozEg_FutQOal63u0Tz",
+        "takes": [
+          {
+            "key": "job:uEiA2m5kGun__f62tiBi802i3uWTcCYzlNsbrzWcG0SMzzA:l1",
+            "keyHex": "fc2057e8169748ddd8272455189b7783948bfd6724e430d3379ed74b6919204c",
+            "kind": "different",
+            "lineId": "l1",
+            "noun": "customers",
+            "limit": 20,
+            "valueDigest": "7ab6e56ccbd1fd43b04da3adaaa9d59a3c43cad9dd945251e2d93052a6a075ff"
+          }
+        ]
+      },
+      "arguments": {
+        "customer_id": "C8"
+      },
+      "taken": {
+        "answer": "allowed"
+      },
+      "answer": {
+        "allowed": true
+      }
+    },
+    {
+      "what": "customer 9 of 20",
+      "now": "2026-12-28T12:05:00Z",
+      "check": {
+        "kind": "limited",
+        "cardDigest": "uEiA2m5kGun__f62tiBi802i3uWTcCYzlNsbrzWcG0SMzzA",
+        "cardId": "DzgkKtWNoz4N1N6GfSoMrY",
+        "cardIssuer": "did:key:z6MkkU87fiK4UvDvUyz1vLcUKA4fTgLUoqxLZ4hY5UTm1wRA",
+        "cardStore": "st_BuPEdV5hhjcrq5ANjSgY8a",
+        "callDigest": "c37239f535274cfbd43d97ca7ffbabda69c8d5e6945a2aec0aa8023f21e39dad",
+        "requestKey": "7f437a8244e1f75c3c5cc75e52d8bb6288d2c8e563f6f6952100dd288ab7ee55",
+        "credentialKey": "b83a4b176e85560e60c673fa653d381c7bd5e5191247757487feb1f25b431f50",
+        "caller": "did:key:z6Mkk82pVn8B76bbGGATTbqSZckYjNu7LCnqrnB8GgjpuCxa",
+        "family": [
+          {
+            "did": "did:key:z6Mkk82pVn8B76bbGGATTbqSZckYjNu7LCnqrnB8GgjpuCxa",
+            "parent": "did:key:z6MkkU87fiK4UvDvUyz1vLcUKA4fTgLUoqxLZ4hY5UTm1wRA"
+          }
+        ],
+        "action": "crm_lookup",
+        "target": "acme-dev",
+        "title": "Look up customers and email Asha",
+        "cardMldsaPublicKey": "ukCTshd-VMcd7E_GRX6Bt0wO8pSZURkVaMOU0jjwpJgGF31dkKWL55EF0xetqShOUj9on-q6X09EmduP3Qd2sIpIq8EsN0hUS5pBwj9iw0ofGA53tQQ_ZFDU3c1g6UC0Ry9dLT3SeC8gatXqmU_Y7tStvwPb9J5Qzt2IUJ9HNs3x1JRFtPhmbbk2lsjYmyfTcTP83w12cey5FhzYmm4eadMieKRZrDmZhWAl-o-VcjV6Iy8RQ97_9NusoVm0HJmorF8yYLPRZ9IJiFT5YrrH_wQXQ6BbQRYO7Kxrp2Nejr16g_ioxbEE3vntU8Le_mI19xbGfAv6uXECJKrvPE0oFtKh3pH__lBeTSA1e_iDWo6viHu-u833y6nm3DzTiaTOrvgowoQ_1QHCgSvCQGO-Dxm7i52W5gZuivHfgEzfXbJDa-YmFWzrU4vREm5gCrl535HEIccrmtgNKNt9g6HO6-cOb0beq9fpuFExPQcFsBcbkqZAXA3xYEjL4m97LAmE77KKd9det-NmkVkHJ_m4rbQ8-DNjFK-MDqnOKuUyaDchbm26uS02VDAP0oEN7khoZg5TyqFf1A4Ptl4s_-0GGKcYJivpOnSTxFuwT7dRpRKjZLJzso75Quu2qe3nvtdOo4W_-PByX3zhK75Vdeyg1y9PZbee84CfrSDMCDeusZnumHIxmauseBlpho94FaBLukyscOASVzU-nsxisJvfWEudQnNjud7r8qIF2jRI2HiErvE3ZLOxPzCjJnPtrINlGC7s1dRSnpaQdBXSqoMstMQFQs5vpg0aqSVlnBxDsnv7KlCGdPMneNWxvI7314MTXixMDrpOnYgMrR-z6xkmbUPkBYzOBt3ZcaD1JcQPsekh1kUpC4n0B4myWr7cqtQl6iWrs4VptYfd5AQnFNx-D8PvjW55ne97i9iscy_vEL8R53RLg_PrOHh2OTTo5Gb665DJgDNkzGLyB_L6AaQkFTBDKisi8ZTCUKRfOFCXfIvmakz42eRsiCudL7-iM1v24FFD9GV7quGbvlIA06mm0nXByNKRNk6OtU7SfRqCzwNUuD7fdONw5ut4R4dXWDOVcL7b2rwjP3TMK4bvZ6Qsg3gUHuGGG13x7UHGrnHm8I8HnIUv15xy8IVYUU5C59Eybl8lWuz1dxen-Lz5RajU9W8KV8l-B3XVbcPJPTZuz9YlwSMg2xZQNR6iTM9sJ_FaLAMoXiO_09Kz7rdKUxDuOmyOdNKuTs758GQ_-e-A4KRi_P5SMmIy9_haUQ4kCHQwEWpVRV1XvoLOXGTqBwoZKPNPobr25JQgCxo0M_jDKCalH04C_8md8lUNhjZlW6b93TadaeHsrC_JHNHWB1n7t8IVHV0wux70VZBuram-XxWvBqs45hWwZ6KiAgFPZv8mUpYNs4QLtPTGgILLOTx1-RTFe06-fnx2knX7RQXNl_YmwaAk65rNAZkWr7lkXSD4rkvxFn_9hW2K_ifHWVZcY2o2yXMpg-_EcAefr6LdF6c4DgTeIVPodZClT-kTeSX1ohtw8Ek_cszmLZ-mzV7C0GLq5rKqkgeqBtbj4MiF_W7cpIW8KrgfZqwVAIDPjbpi-JklYTmTbl4gia0YzzX8KQXlvzHoBDtMDW4H3dFTf_7no4mfMJGKqg3-FnX91EBE6B4UJbZHYk8b7_h29kKFsIaGTE-JTTGvwL6Xw-I29OdmH3cIO_x5oE41M75FWOjhZoRmpRoozEg_FutQOal63u0Tz",
+        "takes": [
+          {
+            "key": "job:uEiA2m5kGun__f62tiBi802i3uWTcCYzlNsbrzWcG0SMzzA:l1",
+            "keyHex": "fc2057e8169748ddd8272455189b7783948bfd6724e430d3379ed74b6919204c",
+            "kind": "different",
+            "lineId": "l1",
+            "noun": "customers",
+            "limit": 20,
+            "valueDigest": "9cf28fe292fdf073960508ab42761a657fc17a106b7c769f33a2fb28b91b11a8"
+          }
+        ]
+      },
+      "arguments": {
+        "customer_id": "C9"
+      },
+      "taken": {
+        "answer": "allowed"
+      },
+      "answer": {
+        "allowed": true
+      }
+    },
+    {
+      "what": "customer 10 of 20",
+      "now": "2026-12-28T12:05:00Z",
+      "check": {
+        "kind": "limited",
+        "cardDigest": "uEiA2m5kGun__f62tiBi802i3uWTcCYzlNsbrzWcG0SMzzA",
+        "cardId": "DzgkKtWNoz4N1N6GfSoMrY",
+        "cardIssuer": "did:key:z6MkkU87fiK4UvDvUyz1vLcUKA4fTgLUoqxLZ4hY5UTm1wRA",
+        "cardStore": "st_BuPEdV5hhjcrq5ANjSgY8a",
+        "callDigest": "fbac4708ec9e3e8ee899034e22a1c922f2cfebbde9648daf6d84b213ec4897d7",
+        "requestKey": "37c17f0a5a137cc6a8509575fa784241ffb6508a4a2c67098121c7971479c2b0",
+        "credentialKey": "474d7f43968b15c78eb6f473f2b7f8080570669cc9b38475a68d86a8dc938f23",
+        "caller": "did:key:z6Mkk82pVn8B76bbGGATTbqSZckYjNu7LCnqrnB8GgjpuCxa",
+        "family": [
+          {
+            "did": "did:key:z6Mkk82pVn8B76bbGGATTbqSZckYjNu7LCnqrnB8GgjpuCxa",
+            "parent": "did:key:z6MkkU87fiK4UvDvUyz1vLcUKA4fTgLUoqxLZ4hY5UTm1wRA"
+          }
+        ],
+        "action": "crm_lookup",
+        "target": "acme-dev",
+        "title": "Look up customers and email Asha",
+        "cardMldsaPublicKey": "ukCTshd-VMcd7E_GRX6Bt0wO8pSZURkVaMOU0jjwpJgGF31dkKWL55EF0xetqShOUj9on-q6X09EmduP3Qd2sIpIq8EsN0hUS5pBwj9iw0ofGA53tQQ_ZFDU3c1g6UC0Ry9dLT3SeC8gatXqmU_Y7tStvwPb9J5Qzt2IUJ9HNs3x1JRFtPhmbbk2lsjYmyfTcTP83w12cey5FhzYmm4eadMieKRZrDmZhWAl-o-VcjV6Iy8RQ97_9NusoVm0HJmorF8yYLPRZ9IJiFT5YrrH_wQXQ6BbQRYO7Kxrp2Nejr16g_ioxbEE3vntU8Le_mI19xbGfAv6uXECJKrvPE0oFtKh3pH__lBeTSA1e_iDWo6viHu-u833y6nm3DzTiaTOrvgowoQ_1QHCgSvCQGO-Dxm7i52W5gZuivHfgEzfXbJDa-YmFWzrU4vREm5gCrl535HEIccrmtgNKNt9g6HO6-cOb0beq9fpuFExPQcFsBcbkqZAXA3xYEjL4m97LAmE77KKd9det-NmkVkHJ_m4rbQ8-DNjFK-MDqnOKuUyaDchbm26uS02VDAP0oEN7khoZg5TyqFf1A4Ptl4s_-0GGKcYJivpOnSTxFuwT7dRpRKjZLJzso75Quu2qe3nvtdOo4W_-PByX3zhK75Vdeyg1y9PZbee84CfrSDMCDeusZnumHIxmauseBlpho94FaBLukyscOASVzU-nsxisJvfWEudQnNjud7r8qIF2jRI2HiErvE3ZLOxPzCjJnPtrINlGC7s1dRSnpaQdBXSqoMstMQFQs5vpg0aqSVlnBxDsnv7KlCGdPMneNWxvI7314MTXixMDrpOnYgMrR-z6xkmbUPkBYzOBt3ZcaD1JcQPsekh1kUpC4n0B4myWr7cqtQl6iWrs4VptYfd5AQnFNx-D8PvjW55ne97i9iscy_vEL8R53RLg_PrOHh2OTTo5Gb665DJgDNkzGLyB_L6AaQkFTBDKisi8ZTCUKRfOFCXfIvmakz42eRsiCudL7-iM1v24FFD9GV7quGbvlIA06mm0nXByNKRNk6OtU7SfRqCzwNUuD7fdONw5ut4R4dXWDOVcL7b2rwjP3TMK4bvZ6Qsg3gUHuGGG13x7UHGrnHm8I8HnIUv15xy8IVYUU5C59Eybl8lWuz1dxen-Lz5RajU9W8KV8l-B3XVbcPJPTZuz9YlwSMg2xZQNR6iTM9sJ_FaLAMoXiO_09Kz7rdKUxDuOmyOdNKuTs758GQ_-e-A4KRi_P5SMmIy9_haUQ4kCHQwEWpVRV1XvoLOXGTqBwoZKPNPobr25JQgCxo0M_jDKCalH04C_8md8lUNhjZlW6b93TadaeHsrC_JHNHWB1n7t8IVHV0wux70VZBuram-XxWvBqs45hWwZ6KiAgFPZv8mUpYNs4QLtPTGgILLOTx1-RTFe06-fnx2knX7RQXNl_YmwaAk65rNAZkWr7lkXSD4rkvxFn_9hW2K_ifHWVZcY2o2yXMpg-_EcAefr6LdF6c4DgTeIVPodZClT-kTeSX1ohtw8Ek_cszmLZ-mzV7C0GLq5rKqkgeqBtbj4MiF_W7cpIW8KrgfZqwVAIDPjbpi-JklYTmTbl4gia0YzzX8KQXlvzHoBDtMDW4H3dFTf_7no4mfMJGKqg3-FnX91EBE6B4UJbZHYk8b7_h29kKFsIaGTE-JTTGvwL6Xw-I29OdmH3cIO_x5oE41M75FWOjhZoRmpRoozEg_FutQOal63u0Tz",
+        "takes": [
+          {
+            "key": "job:uEiA2m5kGun__f62tiBi802i3uWTcCYzlNsbrzWcG0SMzzA:l1",
+            "keyHex": "fc2057e8169748ddd8272455189b7783948bfd6724e430d3379ed74b6919204c",
+            "kind": "different",
+            "lineId": "l1",
+            "noun": "customers",
+            "limit": 20,
+            "valueDigest": "c718d6cc6c9469d5a1fb5b21a80eaf8c98a63ab55714cd675f3a1af3dc981976"
+          }
+        ]
+      },
+      "arguments": {
+        "customer_id": "C10"
+      },
+      "taken": {
+        "answer": "allowed"
+      },
+      "answer": {
+        "allowed": true
+      }
+    },
+    {
+      "what": "customer 11 of 20",
+      "now": "2026-12-28T12:05:00Z",
+      "check": {
+        "kind": "limited",
+        "cardDigest": "uEiA2m5kGun__f62tiBi802i3uWTcCYzlNsbrzWcG0SMzzA",
+        "cardId": "DzgkKtWNoz4N1N6GfSoMrY",
+        "cardIssuer": "did:key:z6MkkU87fiK4UvDvUyz1vLcUKA4fTgLUoqxLZ4hY5UTm1wRA",
+        "cardStore": "st_BuPEdV5hhjcrq5ANjSgY8a",
+        "callDigest": "0e8cfa17ed86fe9311ece6a885cf75e789b0e43066a1ce7543c37fd102dd8d6e",
+        "requestKey": "476cbd4c36ecc4678b13839b0c66f5b9f4a146f90773f3a53032e57666d4fc2b",
+        "credentialKey": "7bb356afbe18dc1f2827ae9bd8e4faae59c0d73852a2293dfc9d8f5fe7c6ae95",
+        "caller": "did:key:z6Mkk82pVn8B76bbGGATTbqSZckYjNu7LCnqrnB8GgjpuCxa",
+        "family": [
+          {
+            "did": "did:key:z6Mkk82pVn8B76bbGGATTbqSZckYjNu7LCnqrnB8GgjpuCxa",
+            "parent": "did:key:z6MkkU87fiK4UvDvUyz1vLcUKA4fTgLUoqxLZ4hY5UTm1wRA"
+          }
+        ],
+        "action": "crm_lookup",
+        "target": "acme-dev",
+        "title": "Look up customers and email Asha",
+        "cardMldsaPublicKey": "ukCTshd-VMcd7E_GRX6Bt0wO8pSZURkVaMOU0jjwpJgGF31dkKWL55EF0xetqShOUj9on-q6X09EmduP3Qd2sIpIq8EsN0hUS5pBwj9iw0ofGA53tQQ_ZFDU3c1g6UC0Ry9dLT3SeC8gatXqmU_Y7tStvwPb9J5Qzt2IUJ9HNs3x1JRFtPhmbbk2lsjYmyfTcTP83w12cey5FhzYmm4eadMieKRZrDmZhWAl-o-VcjV6Iy8RQ97_9NusoVm0HJmorF8yYLPRZ9IJiFT5YrrH_wQXQ6BbQRYO7Kxrp2Nejr16g_ioxbEE3vntU8Le_mI19xbGfAv6uXECJKrvPE0oFtKh3pH__lBeTSA1e_iDWo6viHu-u833y6nm3DzTiaTOrvgowoQ_1QHCgSvCQGO-Dxm7i52W5gZuivHfgEzfXbJDa-YmFWzrU4vREm5gCrl535HEIccrmtgNKNt9g6HO6-cOb0beq9fpuFExPQcFsBcbkqZAXA3xYEjL4m97LAmE77KKd9det-NmkVkHJ_m4rbQ8-DNjFK-MDqnOKuUyaDchbm26uS02VDAP0oEN7khoZg5TyqFf1A4Ptl4s_-0GGKcYJivpOnSTxFuwT7dRpRKjZLJzso75Quu2qe3nvtdOo4W_-PByX3zhK75Vdeyg1y9PZbee84CfrSDMCDeusZnumHIxmauseBlpho94FaBLukyscOASVzU-nsxisJvfWEudQnNjud7r8qIF2jRI2HiErvE3ZLOxPzCjJnPtrINlGC7s1dRSnpaQdBXSqoMstMQFQs5vpg0aqSVlnBxDsnv7KlCGdPMneNWxvI7314MTXixMDrpOnYgMrR-z6xkmbUPkBYzOBt3ZcaD1JcQPsekh1kUpC4n0B4myWr7cqtQl6iWrs4VptYfd5AQnFNx-D8PvjW55ne97i9iscy_vEL8R53RLg_PrOHh2OTTo5Gb665DJgDNkzGLyB_L6AaQkFTBDKisi8ZTCUKRfOFCXfIvmakz42eRsiCudL7-iM1v24FFD9GV7quGbvlIA06mm0nXByNKRNk6OtU7SfRqCzwNUuD7fdONw5ut4R4dXWDOVcL7b2rwjP3TMK4bvZ6Qsg3gUHuGGG13x7UHGrnHm8I8HnIUv15xy8IVYUU5C59Eybl8lWuz1dxen-Lz5RajU9W8KV8l-B3XVbcPJPTZuz9YlwSMg2xZQNR6iTM9sJ_FaLAMoXiO_09Kz7rdKUxDuOmyOdNKuTs758GQ_-e-A4KRi_P5SMmIy9_haUQ4kCHQwEWpVRV1XvoLOXGTqBwoZKPNPobr25JQgCxo0M_jDKCalH04C_8md8lUNhjZlW6b93TadaeHsrC_JHNHWB1n7t8IVHV0wux70VZBuram-XxWvBqs45hWwZ6KiAgFPZv8mUpYNs4QLtPTGgILLOTx1-RTFe06-fnx2knX7RQXNl_YmwaAk65rNAZkWr7lkXSD4rkvxFn_9hW2K_ifHWVZcY2o2yXMpg-_EcAefr6LdF6c4DgTeIVPodZClT-kTeSX1ohtw8Ek_cszmLZ-mzV7C0GLq5rKqkgeqBtbj4MiF_W7cpIW8KrgfZqwVAIDPjbpi-JklYTmTbl4gia0YzzX8KQXlvzHoBDtMDW4H3dFTf_7no4mfMJGKqg3-FnX91EBE6B4UJbZHYk8b7_h29kKFsIaGTE-JTTGvwL6Xw-I29OdmH3cIO_x5oE41M75FWOjhZoRmpRoozEg_FutQOal63u0Tz",
+        "takes": [
+          {
+            "key": "job:uEiA2m5kGun__f62tiBi802i3uWTcCYzlNsbrzWcG0SMzzA:l1",
+            "keyHex": "fc2057e8169748ddd8272455189b7783948bfd6724e430d3379ed74b6919204c",
+            "kind": "different",
+            "lineId": "l1",
+            "noun": "customers",
+            "limit": 20,
+            "valueDigest": "abdd371f890f785725ed3d90f970ca80a00f0cf60210589f9122bda5e58747f2"
+          }
+        ]
+      },
+      "arguments": {
+        "customer_id": "C11"
+      },
+      "taken": {
+        "answer": "allowed"
+      },
+      "answer": {
+        "allowed": true
+      }
+    },
+    {
+      "what": "customer 12 of 20",
+      "now": "2026-12-28T12:05:00Z",
+      "check": {
+        "kind": "limited",
+        "cardDigest": "uEiA2m5kGun__f62tiBi802i3uWTcCYzlNsbrzWcG0SMzzA",
+        "cardId": "DzgkKtWNoz4N1N6GfSoMrY",
+        "cardIssuer": "did:key:z6MkkU87fiK4UvDvUyz1vLcUKA4fTgLUoqxLZ4hY5UTm1wRA",
+        "cardStore": "st_BuPEdV5hhjcrq5ANjSgY8a",
+        "callDigest": "b7e80d0c0ef94a5f397ae300a0ea623626e5416fc47ce4e2fab981f91950a5d7",
+        "requestKey": "8844601ed8b967e0d0a974e1a5c71fd0c2ec4c6ec092b4657a1cd16ccf081c7a",
+        "credentialKey": "5716f997fa10b49a193c4e0e28ebe3b1a46597215dfcde110e29e1743cb49c0c",
+        "caller": "did:key:z6Mkk82pVn8B76bbGGATTbqSZckYjNu7LCnqrnB8GgjpuCxa",
+        "family": [
+          {
+            "did": "did:key:z6Mkk82pVn8B76bbGGATTbqSZckYjNu7LCnqrnB8GgjpuCxa",
+            "parent": "did:key:z6MkkU87fiK4UvDvUyz1vLcUKA4fTgLUoqxLZ4hY5UTm1wRA"
+          }
+        ],
+        "action": "crm_lookup",
+        "target": "acme-dev",
+        "title": "Look up customers and email Asha",
+        "cardMldsaPublicKey": "ukCTshd-VMcd7E_GRX6Bt0wO8pSZURkVaMOU0jjwpJgGF31dkKWL55EF0xetqShOUj9on-q6X09EmduP3Qd2sIpIq8EsN0hUS5pBwj9iw0ofGA53tQQ_ZFDU3c1g6UC0Ry9dLT3SeC8gatXqmU_Y7tStvwPb9J5Qzt2IUJ9HNs3x1JRFtPhmbbk2lsjYmyfTcTP83w12cey5FhzYmm4eadMieKRZrDmZhWAl-o-VcjV6Iy8RQ97_9NusoVm0HJmorF8yYLPRZ9IJiFT5YrrH_wQXQ6BbQRYO7Kxrp2Nejr16g_ioxbEE3vntU8Le_mI19xbGfAv6uXECJKrvPE0oFtKh3pH__lBeTSA1e_iDWo6viHu-u833y6nm3DzTiaTOrvgowoQ_1QHCgSvCQGO-Dxm7i52W5gZuivHfgEzfXbJDa-YmFWzrU4vREm5gCrl535HEIccrmtgNKNt9g6HO6-cOb0beq9fpuFExPQcFsBcbkqZAXA3xYEjL4m97LAmE77KKd9det-NmkVkHJ_m4rbQ8-DNjFK-MDqnOKuUyaDchbm26uS02VDAP0oEN7khoZg5TyqFf1A4Ptl4s_-0GGKcYJivpOnSTxFuwT7dRpRKjZLJzso75Quu2qe3nvtdOo4W_-PByX3zhK75Vdeyg1y9PZbee84CfrSDMCDeusZnumHIxmauseBlpho94FaBLukyscOASVzU-nsxisJvfWEudQnNjud7r8qIF2jRI2HiErvE3ZLOxPzCjJnPtrINlGC7s1dRSnpaQdBXSqoMstMQFQs5vpg0aqSVlnBxDsnv7KlCGdPMneNWxvI7314MTXixMDrpOnYgMrR-z6xkmbUPkBYzOBt3ZcaD1JcQPsekh1kUpC4n0B4myWr7cqtQl6iWrs4VptYfd5AQnFNx-D8PvjW55ne97i9iscy_vEL8R53RLg_PrOHh2OTTo5Gb665DJgDNkzGLyB_L6AaQkFTBDKisi8ZTCUKRfOFCXfIvmakz42eRsiCudL7-iM1v24FFD9GV7quGbvlIA06mm0nXByNKRNk6OtU7SfRqCzwNUuD7fdONw5ut4R4dXWDOVcL7b2rwjP3TMK4bvZ6Qsg3gUHuGGG13x7UHGrnHm8I8HnIUv15xy8IVYUU5C59Eybl8lWuz1dxen-Lz5RajU9W8KV8l-B3XVbcPJPTZuz9YlwSMg2xZQNR6iTM9sJ_FaLAMoXiO_09Kz7rdKUxDuOmyOdNKuTs758GQ_-e-A4KRi_P5SMmIy9_haUQ4kCHQwEWpVRV1XvoLOXGTqBwoZKPNPobr25JQgCxo0M_jDKCalH04C_8md8lUNhjZlW6b93TadaeHsrC_JHNHWB1n7t8IVHV0wux70VZBuram-XxWvBqs45hWwZ6KiAgFPZv8mUpYNs4QLtPTGgILLOTx1-RTFe06-fnx2knX7RQXNl_YmwaAk65rNAZkWr7lkXSD4rkvxFn_9hW2K_ifHWVZcY2o2yXMpg-_EcAefr6LdF6c4DgTeIVPodZClT-kTeSX1ohtw8Ek_cszmLZ-mzV7C0GLq5rKqkgeqBtbj4MiF_W7cpIW8KrgfZqwVAIDPjbpi-JklYTmTbl4gia0YzzX8KQXlvzHoBDtMDW4H3dFTf_7no4mfMJGKqg3-FnX91EBE6B4UJbZHYk8b7_h29kKFsIaGTE-JTTGvwL6Xw-I29OdmH3cIO_x5oE41M75FWOjhZoRmpRoozEg_FutQOal63u0Tz",
+        "takes": [
+          {
+            "key": "job:uEiA2m5kGun__f62tiBi802i3uWTcCYzlNsbrzWcG0SMzzA:l1",
+            "keyHex": "fc2057e8169748ddd8272455189b7783948bfd6724e430d3379ed74b6919204c",
+            "kind": "different",
+            "lineId": "l1",
+            "noun": "customers",
+            "limit": 20,
+            "valueDigest": "1c8b9293e11fdd758009036273e6d684d9d8acfc0c81733bc3c6ca751f410dbe"
+          }
+        ]
+      },
+      "arguments": {
+        "customer_id": "C12"
+      },
+      "taken": {
+        "answer": "allowed"
+      },
+      "answer": {
+        "allowed": true
+      }
+    },
+    {
+      "what": "customer 13 of 20",
+      "now": "2026-12-28T12:05:00Z",
+      "check": {
+        "kind": "limited",
+        "cardDigest": "uEiA2m5kGun__f62tiBi802i3uWTcCYzlNsbrzWcG0SMzzA",
+        "cardId": "DzgkKtWNoz4N1N6GfSoMrY",
+        "cardIssuer": "did:key:z6MkkU87fiK4UvDvUyz1vLcUKA4fTgLUoqxLZ4hY5UTm1wRA",
+        "cardStore": "st_BuPEdV5hhjcrq5ANjSgY8a",
+        "callDigest": "5e381b6e6bf51ca038082bab9b9c225526df3565e2ba72e65f0128c1bd4eba3b",
+        "requestKey": "613bd650991fd0701dcfffadbfc779576028e5ce0e62ddb15d258459a68b37a0",
+        "credentialKey": "2fa3efa1f9461e6df5507b22d3e90941cf4286e8d5f8ee9da737d54b1d69e62e",
+        "caller": "did:key:z6Mkk82pVn8B76bbGGATTbqSZckYjNu7LCnqrnB8GgjpuCxa",
+        "family": [
+          {
+            "did": "did:key:z6Mkk82pVn8B76bbGGATTbqSZckYjNu7LCnqrnB8GgjpuCxa",
+            "parent": "did:key:z6MkkU87fiK4UvDvUyz1vLcUKA4fTgLUoqxLZ4hY5UTm1wRA"
+          }
+        ],
+        "action": "crm_lookup",
+        "target": "acme-dev",
+        "title": "Look up customers and email Asha",
+        "cardMldsaPublicKey": "ukCTshd-VMcd7E_GRX6Bt0wO8pSZURkVaMOU0jjwpJgGF31dkKWL55EF0xetqShOUj9on-q6X09EmduP3Qd2sIpIq8EsN0hUS5pBwj9iw0ofGA53tQQ_ZFDU3c1g6UC0Ry9dLT3SeC8gatXqmU_Y7tStvwPb9J5Qzt2IUJ9HNs3x1JRFtPhmbbk2lsjYmyfTcTP83w12cey5FhzYmm4eadMieKRZrDmZhWAl-o-VcjV6Iy8RQ97_9NusoVm0HJmorF8yYLPRZ9IJiFT5YrrH_wQXQ6BbQRYO7Kxrp2Nejr16g_ioxbEE3vntU8Le_mI19xbGfAv6uXECJKrvPE0oFtKh3pH__lBeTSA1e_iDWo6viHu-u833y6nm3DzTiaTOrvgowoQ_1QHCgSvCQGO-Dxm7i52W5gZuivHfgEzfXbJDa-YmFWzrU4vREm5gCrl535HEIccrmtgNKNt9g6HO6-cOb0beq9fpuFExPQcFsBcbkqZAXA3xYEjL4m97LAmE77KKd9det-NmkVkHJ_m4rbQ8-DNjFK-MDqnOKuUyaDchbm26uS02VDAP0oEN7khoZg5TyqFf1A4Ptl4s_-0GGKcYJivpOnSTxFuwT7dRpRKjZLJzso75Quu2qe3nvtdOo4W_-PByX3zhK75Vdeyg1y9PZbee84CfrSDMCDeusZnumHIxmauseBlpho94FaBLukyscOASVzU-nsxisJvfWEudQnNjud7r8qIF2jRI2HiErvE3ZLOxPzCjJnPtrINlGC7s1dRSnpaQdBXSqoMstMQFQs5vpg0aqSVlnBxDsnv7KlCGdPMneNWxvI7314MTXixMDrpOnYgMrR-z6xkmbUPkBYzOBt3ZcaD1JcQPsekh1kUpC4n0B4myWr7cqtQl6iWrs4VptYfd5AQnFNx-D8PvjW55ne97i9iscy_vEL8R53RLg_PrOHh2OTTo5Gb665DJgDNkzGLyB_L6AaQkFTBDKisi8ZTCUKRfOFCXfIvmakz42eRsiCudL7-iM1v24FFD9GV7quGbvlIA06mm0nXByNKRNk6OtU7SfRqCzwNUuD7fdONw5ut4R4dXWDOVcL7b2rwjP3TMK4bvZ6Qsg3gUHuGGG13x7UHGrnHm8I8HnIUv15xy8IVYUU5C59Eybl8lWuz1dxen-Lz5RajU9W8KV8l-B3XVbcPJPTZuz9YlwSMg2xZQNR6iTM9sJ_FaLAMoXiO_09Kz7rdKUxDuOmyOdNKuTs758GQ_-e-A4KRi_P5SMmIy9_haUQ4kCHQwEWpVRV1XvoLOXGTqBwoZKPNPobr25JQgCxo0M_jDKCalH04C_8md8lUNhjZlW6b93TadaeHsrC_JHNHWB1n7t8IVHV0wux70VZBuram-XxWvBqs45hWwZ6KiAgFPZv8mUpYNs4QLtPTGgILLOTx1-RTFe06-fnx2knX7RQXNl_YmwaAk65rNAZkWr7lkXSD4rkvxFn_9hW2K_ifHWVZcY2o2yXMpg-_EcAefr6LdF6c4DgTeIVPodZClT-kTeSX1ohtw8Ek_cszmLZ-mzV7C0GLq5rKqkgeqBtbj4MiF_W7cpIW8KrgfZqwVAIDPjbpi-JklYTmTbl4gia0YzzX8KQXlvzHoBDtMDW4H3dFTf_7no4mfMJGKqg3-FnX91EBE6B4UJbZHYk8b7_h29kKFsIaGTE-JTTGvwL6Xw-I29OdmH3cIO_x5oE41M75FWOjhZoRmpRoozEg_FutQOal63u0Tz",
+        "takes": [
+          {
+            "key": "job:uEiA2m5kGun__f62tiBi802i3uWTcCYzlNsbrzWcG0SMzzA:l1",
+            "keyHex": "fc2057e8169748ddd8272455189b7783948bfd6724e430d3379ed74b6919204c",
+            "kind": "different",
+            "lineId": "l1",
+            "noun": "customers",
+            "limit": 20,
+            "valueDigest": "43c9b0e545f8772eaee322c798258e4333f3b6526677f82400002a03f103b196"
+          }
+        ]
+      },
+      "arguments": {
+        "customer_id": "C13"
+      },
+      "taken": {
+        "answer": "allowed"
+      },
+      "answer": {
+        "allowed": true
+      }
+    },
+    {
+      "what": "customer 14 of 20",
+      "now": "2026-12-28T12:05:00Z",
+      "check": {
+        "kind": "limited",
+        "cardDigest": "uEiA2m5kGun__f62tiBi802i3uWTcCYzlNsbrzWcG0SMzzA",
+        "cardId": "DzgkKtWNoz4N1N6GfSoMrY",
+        "cardIssuer": "did:key:z6MkkU87fiK4UvDvUyz1vLcUKA4fTgLUoqxLZ4hY5UTm1wRA",
+        "cardStore": "st_BuPEdV5hhjcrq5ANjSgY8a",
+        "callDigest": "d238ebd77134d6b899c39066db9f43580f092d4bf2e7734ccf7eb87d5e8d8605",
+        "requestKey": "292f025b5e7ebec5c1084f2f540f4f533a656874374294b2f99d4c3b192e7198",
+        "credentialKey": "377253a92d7151a986bc455c44d11c417e180e084bd60768904aa7036d1160c7",
+        "caller": "did:key:z6Mkk82pVn8B76bbGGATTbqSZckYjNu7LCnqrnB8GgjpuCxa",
+        "family": [
+          {
+            "did": "did:key:z6Mkk82pVn8B76bbGGATTbqSZckYjNu7LCnqrnB8GgjpuCxa",
+            "parent": "did:key:z6MkkU87fiK4UvDvUyz1vLcUKA4fTgLUoqxLZ4hY5UTm1wRA"
+          }
+        ],
+        "action": "crm_lookup",
+        "target": "acme-dev",
+        "title": "Look up customers and email Asha",
+        "cardMldsaPublicKey": "ukCTshd-VMcd7E_GRX6Bt0wO8pSZURkVaMOU0jjwpJgGF31dkKWL55EF0xetqShOUj9on-q6X09EmduP3Qd2sIpIq8EsN0hUS5pBwj9iw0ofGA53tQQ_ZFDU3c1g6UC0Ry9dLT3SeC8gatXqmU_Y7tStvwPb9J5Qzt2IUJ9HNs3x1JRFtPhmbbk2lsjYmyfTcTP83w12cey5FhzYmm4eadMieKRZrDmZhWAl-o-VcjV6Iy8RQ97_9NusoVm0HJmorF8yYLPRZ9IJiFT5YrrH_wQXQ6BbQRYO7Kxrp2Nejr16g_ioxbEE3vntU8Le_mI19xbGfAv6uXECJKrvPE0oFtKh3pH__lBeTSA1e_iDWo6viHu-u833y6nm3DzTiaTOrvgowoQ_1QHCgSvCQGO-Dxm7i52W5gZuivHfgEzfXbJDa-YmFWzrU4vREm5gCrl535HEIccrmtgNKNt9g6HO6-cOb0beq9fpuFExPQcFsBcbkqZAXA3xYEjL4m97LAmE77KKd9det-NmkVkHJ_m4rbQ8-DNjFK-MDqnOKuUyaDchbm26uS02VDAP0oEN7khoZg5TyqFf1A4Ptl4s_-0GGKcYJivpOnSTxFuwT7dRpRKjZLJzso75Quu2qe3nvtdOo4W_-PByX3zhK75Vdeyg1y9PZbee84CfrSDMCDeusZnumHIxmauseBlpho94FaBLukyscOASVzU-nsxisJvfWEudQnNjud7r8qIF2jRI2HiErvE3ZLOxPzCjJnPtrINlGC7s1dRSnpaQdBXSqoMstMQFQs5vpg0aqSVlnBxDsnv7KlCGdPMneNWxvI7314MTXixMDrpOnYgMrR-z6xkmbUPkBYzOBt3ZcaD1JcQPsekh1kUpC4n0B4myWr7cqtQl6iWrs4VptYfd5AQnFNx-D8PvjW55ne97i9iscy_vEL8R53RLg_PrOHh2OTTo5Gb665DJgDNkzGLyB_L6AaQkFTBDKisi8ZTCUKRfOFCXfIvmakz42eRsiCudL7-iM1v24FFD9GV7quGbvlIA06mm0nXByNKRNk6OtU7SfRqCzwNUuD7fdONw5ut4R4dXWDOVcL7b2rwjP3TMK4bvZ6Qsg3gUHuGGG13x7UHGrnHm8I8HnIUv15xy8IVYUU5C59Eybl8lWuz1dxen-Lz5RajU9W8KV8l-B3XVbcPJPTZuz9YlwSMg2xZQNR6iTM9sJ_FaLAMoXiO_09Kz7rdKUxDuOmyOdNKuTs758GQ_-e-A4KRi_P5SMmIy9_haUQ4kCHQwEWpVRV1XvoLOXGTqBwoZKPNPobr25JQgCxo0M_jDKCalH04C_8md8lUNhjZlW6b93TadaeHsrC_JHNHWB1n7t8IVHV0wux70VZBuram-XxWvBqs45hWwZ6KiAgFPZv8mUpYNs4QLtPTGgILLOTx1-RTFe06-fnx2knX7RQXNl_YmwaAk65rNAZkWr7lkXSD4rkvxFn_9hW2K_ifHWVZcY2o2yXMpg-_EcAefr6LdF6c4DgTeIVPodZClT-kTeSX1ohtw8Ek_cszmLZ-mzV7C0GLq5rKqkgeqBtbj4MiF_W7cpIW8KrgfZqwVAIDPjbpi-JklYTmTbl4gia0YzzX8KQXlvzHoBDtMDW4H3dFTf_7no4mfMJGKqg3-FnX91EBE6B4UJbZHYk8b7_h29kKFsIaGTE-JTTGvwL6Xw-I29OdmH3cIO_x5oE41M75FWOjhZoRmpRoozEg_FutQOal63u0Tz",
+        "takes": [
+          {
+            "key": "job:uEiA2m5kGun__f62tiBi802i3uWTcCYzlNsbrzWcG0SMzzA:l1",
+            "keyHex": "fc2057e8169748ddd8272455189b7783948bfd6724e430d3379ed74b6919204c",
+            "kind": "different",
+            "lineId": "l1",
+            "noun": "customers",
+            "limit": 20,
+            "valueDigest": "c90632b54b07d28817d94e8680dfb6abb6b1409d2e50de591ef8517cc3a172ab"
+          }
+        ]
+      },
+      "arguments": {
+        "customer_id": "C14"
+      },
+      "taken": {
+        "answer": "allowed"
+      },
+      "answer": {
+        "allowed": true
+      }
+    },
+    {
+      "what": "customer 15 of 20",
+      "now": "2026-12-28T12:05:00Z",
+      "check": {
+        "kind": "limited",
+        "cardDigest": "uEiA2m5kGun__f62tiBi802i3uWTcCYzlNsbrzWcG0SMzzA",
+        "cardId": "DzgkKtWNoz4N1N6GfSoMrY",
+        "cardIssuer": "did:key:z6MkkU87fiK4UvDvUyz1vLcUKA4fTgLUoqxLZ4hY5UTm1wRA",
+        "cardStore": "st_BuPEdV5hhjcrq5ANjSgY8a",
+        "callDigest": "f10fba131758584472751af461a6d2b1968f44cccf40113d0d36488b97a26877",
+        "requestKey": "bb55015ae27acbcf19d6c106c07845bdb7f8a5d287f422280123667e5b06a817",
+        "credentialKey": "a7f349139c04f9411f4cab75cc5b174e57d537aa13ba56492a566485f38120a4",
+        "caller": "did:key:z6Mkk82pVn8B76bbGGATTbqSZckYjNu7LCnqrnB8GgjpuCxa",
+        "family": [
+          {
+            "did": "did:key:z6Mkk82pVn8B76bbGGATTbqSZckYjNu7LCnqrnB8GgjpuCxa",
+            "parent": "did:key:z6MkkU87fiK4UvDvUyz1vLcUKA4fTgLUoqxLZ4hY5UTm1wRA"
+          }
+        ],
+        "action": "crm_lookup",
+        "target": "acme-dev",
+        "title": "Look up customers and email Asha",
+        "cardMldsaPublicKey": "ukCTshd-VMcd7E_GRX6Bt0wO8pSZURkVaMOU0jjwpJgGF31dkKWL55EF0xetqShOUj9on-q6X09EmduP3Qd2sIpIq8EsN0hUS5pBwj9iw0ofGA53tQQ_ZFDU3c1g6UC0Ry9dLT3SeC8gatXqmU_Y7tStvwPb9J5Qzt2IUJ9HNs3x1JRFtPhmbbk2lsjYmyfTcTP83w12cey5FhzYmm4eadMieKRZrDmZhWAl-o-VcjV6Iy8RQ97_9NusoVm0HJmorF8yYLPRZ9IJiFT5YrrH_wQXQ6BbQRYO7Kxrp2Nejr16g_ioxbEE3vntU8Le_mI19xbGfAv6uXECJKrvPE0oFtKh3pH__lBeTSA1e_iDWo6viHu-u833y6nm3DzTiaTOrvgowoQ_1QHCgSvCQGO-Dxm7i52W5gZuivHfgEzfXbJDa-YmFWzrU4vREm5gCrl535HEIccrmtgNKNt9g6HO6-cOb0beq9fpuFExPQcFsBcbkqZAXA3xYEjL4m97LAmE77KKd9det-NmkVkHJ_m4rbQ8-DNjFK-MDqnOKuUyaDchbm26uS02VDAP0oEN7khoZg5TyqFf1A4Ptl4s_-0GGKcYJivpOnSTxFuwT7dRpRKjZLJzso75Quu2qe3nvtdOo4W_-PByX3zhK75Vdeyg1y9PZbee84CfrSDMCDeusZnumHIxmauseBlpho94FaBLukyscOASVzU-nsxisJvfWEudQnNjud7r8qIF2jRI2HiErvE3ZLOxPzCjJnPtrINlGC7s1dRSnpaQdBXSqoMstMQFQs5vpg0aqSVlnBxDsnv7KlCGdPMneNWxvI7314MTXixMDrpOnYgMrR-z6xkmbUPkBYzOBt3ZcaD1JcQPsekh1kUpC4n0B4myWr7cqtQl6iWrs4VptYfd5AQnFNx-D8PvjW55ne97i9iscy_vEL8R53RLg_PrOHh2OTTo5Gb665DJgDNkzGLyB_L6AaQkFTBDKisi8ZTCUKRfOFCXfIvmakz42eRsiCudL7-iM1v24FFD9GV7quGbvlIA06mm0nXByNKRNk6OtU7SfRqCzwNUuD7fdONw5ut4R4dXWDOVcL7b2rwjP3TMK4bvZ6Qsg3gUHuGGG13x7UHGrnHm8I8HnIUv15xy8IVYUU5C59Eybl8lWuz1dxen-Lz5RajU9W8KV8l-B3XVbcPJPTZuz9YlwSMg2xZQNR6iTM9sJ_FaLAMoXiO_09Kz7rdKUxDuOmyOdNKuTs758GQ_-e-A4KRi_P5SMmIy9_haUQ4kCHQwEWpVRV1XvoLOXGTqBwoZKPNPobr25JQgCxo0M_jDKCalH04C_8md8lUNhjZlW6b93TadaeHsrC_JHNHWB1n7t8IVHV0wux70VZBuram-XxWvBqs45hWwZ6KiAgFPZv8mUpYNs4QLtPTGgILLOTx1-RTFe06-fnx2knX7RQXNl_YmwaAk65rNAZkWr7lkXSD4rkvxFn_9hW2K_ifHWVZcY2o2yXMpg-_EcAefr6LdF6c4DgTeIVPodZClT-kTeSX1ohtw8Ek_cszmLZ-mzV7C0GLq5rKqkgeqBtbj4MiF_W7cpIW8KrgfZqwVAIDPjbpi-JklYTmTbl4gia0YzzX8KQXlvzHoBDtMDW4H3dFTf_7no4mfMJGKqg3-FnX91EBE6B4UJbZHYk8b7_h29kKFsIaGTE-JTTGvwL6Xw-I29OdmH3cIO_x5oE41M75FWOjhZoRmpRoozEg_FutQOal63u0Tz",
+        "takes": [
+          {
+            "key": "job:uEiA2m5kGun__f62tiBi802i3uWTcCYzlNsbrzWcG0SMzzA:l1",
+            "keyHex": "fc2057e8169748ddd8272455189b7783948bfd6724e430d3379ed74b6919204c",
+            "kind": "different",
+            "lineId": "l1",
+            "noun": "customers",
+            "limit": 20,
+            "valueDigest": "aed54d78f067a96931eebfbe71d17eb121973206cb3215e847cf3a4688b89d8e"
+          }
+        ]
+      },
+      "arguments": {
+        "customer_id": "C15"
+      },
+      "taken": {
+        "answer": "allowed"
+      },
+      "answer": {
+        "allowed": true
+      }
+    },
+    {
+      "what": "customer 16 of 20",
+      "now": "2026-12-28T12:05:00Z",
+      "check": {
+        "kind": "limited",
+        "cardDigest": "uEiA2m5kGun__f62tiBi802i3uWTcCYzlNsbrzWcG0SMzzA",
+        "cardId": "DzgkKtWNoz4N1N6GfSoMrY",
+        "cardIssuer": "did:key:z6MkkU87fiK4UvDvUyz1vLcUKA4fTgLUoqxLZ4hY5UTm1wRA",
+        "cardStore": "st_BuPEdV5hhjcrq5ANjSgY8a",
+        "callDigest": "be7634b51685f4080d73a3b708cb81174d215a3ed6c5e9503995052c9849b63c",
+        "requestKey": "e6b8901e64ddec81be22b61a9feb3dddc1b1f0324d330a495c18d3bfe83715d4",
+        "credentialKey": "8a9b713a1a0bdb2673f180388310fd8dfa56afdde377a4291733b1c4220cedb3",
+        "caller": "did:key:z6Mkk82pVn8B76bbGGATTbqSZckYjNu7LCnqrnB8GgjpuCxa",
+        "family": [
+          {
+            "did": "did:key:z6Mkk82pVn8B76bbGGATTbqSZckYjNu7LCnqrnB8GgjpuCxa",
+            "parent": "did:key:z6MkkU87fiK4UvDvUyz1vLcUKA4fTgLUoqxLZ4hY5UTm1wRA"
+          }
+        ],
+        "action": "crm_lookup",
+        "target": "acme-dev",
+        "title": "Look up customers and email Asha",
+        "cardMldsaPublicKey": "ukCTshd-VMcd7E_GRX6Bt0wO8pSZURkVaMOU0jjwpJgGF31dkKWL55EF0xetqShOUj9on-q6X09EmduP3Qd2sIpIq8EsN0hUS5pBwj9iw0ofGA53tQQ_ZFDU3c1g6UC0Ry9dLT3SeC8gatXqmU_Y7tStvwPb9J5Qzt2IUJ9HNs3x1JRFtPhmbbk2lsjYmyfTcTP83w12cey5FhzYmm4eadMieKRZrDmZhWAl-o-VcjV6Iy8RQ97_9NusoVm0HJmorF8yYLPRZ9IJiFT5YrrH_wQXQ6BbQRYO7Kxrp2Nejr16g_ioxbEE3vntU8Le_mI19xbGfAv6uXECJKrvPE0oFtKh3pH__lBeTSA1e_iDWo6viHu-u833y6nm3DzTiaTOrvgowoQ_1QHCgSvCQGO-Dxm7i52W5gZuivHfgEzfXbJDa-YmFWzrU4vREm5gCrl535HEIccrmtgNKNt9g6HO6-cOb0beq9fpuFExPQcFsBcbkqZAXA3xYEjL4m97LAmE77KKd9det-NmkVkHJ_m4rbQ8-DNjFK-MDqnOKuUyaDchbm26uS02VDAP0oEN7khoZg5TyqFf1A4Ptl4s_-0GGKcYJivpOnSTxFuwT7dRpRKjZLJzso75Quu2qe3nvtdOo4W_-PByX3zhK75Vdeyg1y9PZbee84CfrSDMCDeusZnumHIxmauseBlpho94FaBLukyscOASVzU-nsxisJvfWEudQnNjud7r8qIF2jRI2HiErvE3ZLOxPzCjJnPtrINlGC7s1dRSnpaQdBXSqoMstMQFQs5vpg0aqSVlnBxDsnv7KlCGdPMneNWxvI7314MTXixMDrpOnYgMrR-z6xkmbUPkBYzOBt3ZcaD1JcQPsekh1kUpC4n0B4myWr7cqtQl6iWrs4VptYfd5AQnFNx-D8PvjW55ne97i9iscy_vEL8R53RLg_PrOHh2OTTo5Gb665DJgDNkzGLyB_L6AaQkFTBDKisi8ZTCUKRfOFCXfIvmakz42eRsiCudL7-iM1v24FFD9GV7quGbvlIA06mm0nXByNKRNk6OtU7SfRqCzwNUuD7fdONw5ut4R4dXWDOVcL7b2rwjP3TMK4bvZ6Qsg3gUHuGGG13x7UHGrnHm8I8HnIUv15xy8IVYUU5C59Eybl8lWuz1dxen-Lz5RajU9W8KV8l-B3XVbcPJPTZuz9YlwSMg2xZQNR6iTM9sJ_FaLAMoXiO_09Kz7rdKUxDuOmyOdNKuTs758GQ_-e-A4KRi_P5SMmIy9_haUQ4kCHQwEWpVRV1XvoLOXGTqBwoZKPNPobr25JQgCxo0M_jDKCalH04C_8md8lUNhjZlW6b93TadaeHsrC_JHNHWB1n7t8IVHV0wux70VZBuram-XxWvBqs45hWwZ6KiAgFPZv8mUpYNs4QLtPTGgILLOTx1-RTFe06-fnx2knX7RQXNl_YmwaAk65rNAZkWr7lkXSD4rkvxFn_9hW2K_ifHWVZcY2o2yXMpg-_EcAefr6LdF6c4DgTeIVPodZClT-kTeSX1ohtw8Ek_cszmLZ-mzV7C0GLq5rKqkgeqBtbj4MiF_W7cpIW8KrgfZqwVAIDPjbpi-JklYTmTbl4gia0YzzX8KQXlvzHoBDtMDW4H3dFTf_7no4mfMJGKqg3-FnX91EBE6B4UJbZHYk8b7_h29kKFsIaGTE-JTTGvwL6Xw-I29OdmH3cIO_x5oE41M75FWOjhZoRmpRoozEg_FutQOal63u0Tz",
+        "takes": [
+          {
+            "key": "job:uEiA2m5kGun__f62tiBi802i3uWTcCYzlNsbrzWcG0SMzzA:l1",
+            "keyHex": "fc2057e8169748ddd8272455189b7783948bfd6724e430d3379ed74b6919204c",
+            "kind": "different",
+            "lineId": "l1",
+            "noun": "customers",
+            "limit": 20,
+            "valueDigest": "f9ece2e2a72b00b0a0e8f27e5fdf1cbd99fc8278bf8d6e32d656f17d79472f22"
+          }
+        ]
+      },
+      "arguments": {
+        "customer_id": "C16"
+      },
+      "taken": {
+        "answer": "allowed"
+      },
+      "answer": {
+        "allowed": true
+      }
+    },
+    {
+      "what": "customer 17 of 20",
+      "now": "2026-12-28T12:05:00Z",
+      "check": {
+        "kind": "limited",
+        "cardDigest": "uEiA2m5kGun__f62tiBi802i3uWTcCYzlNsbrzWcG0SMzzA",
+        "cardId": "DzgkKtWNoz4N1N6GfSoMrY",
+        "cardIssuer": "did:key:z6MkkU87fiK4UvDvUyz1vLcUKA4fTgLUoqxLZ4hY5UTm1wRA",
+        "cardStore": "st_BuPEdV5hhjcrq5ANjSgY8a",
+        "callDigest": "e63bc0439df5729b2a824be2a8cb3dd0f6e9e14374bef1cd9d0e2273c6f8b78b",
+        "requestKey": "1c49b6c84603958aa547d3fa8fe3cdc55af33792f7e5a5c99d35700c8bee82cb",
+        "credentialKey": "462885866af96cd264e9f66ec2d643d1420d0b16b00a2e3003ff1e32c4b31dd1",
+        "caller": "did:key:z6Mkk82pVn8B76bbGGATTbqSZckYjNu7LCnqrnB8GgjpuCxa",
+        "family": [
+          {
+            "did": "did:key:z6Mkk82pVn8B76bbGGATTbqSZckYjNu7LCnqrnB8GgjpuCxa",
+            "parent": "did:key:z6MkkU87fiK4UvDvUyz1vLcUKA4fTgLUoqxLZ4hY5UTm1wRA"
+          }
+        ],
+        "action": "crm_lookup",
+        "target": "acme-dev",
+        "title": "Look up customers and email Asha",
+        "cardMldsaPublicKey": "ukCTshd-VMcd7E_GRX6Bt0wO8pSZURkVaMOU0jjwpJgGF31dkKWL55EF0xetqShOUj9on-q6X09EmduP3Qd2sIpIq8EsN0hUS5pBwj9iw0ofGA53tQQ_ZFDU3c1g6UC0Ry9dLT3SeC8gatXqmU_Y7tStvwPb9J5Qzt2IUJ9HNs3x1JRFtPhmbbk2lsjYmyfTcTP83w12cey5FhzYmm4eadMieKRZrDmZhWAl-o-VcjV6Iy8RQ97_9NusoVm0HJmorF8yYLPRZ9IJiFT5YrrH_wQXQ6BbQRYO7Kxrp2Nejr16g_ioxbEE3vntU8Le_mI19xbGfAv6uXECJKrvPE0oFtKh3pH__lBeTSA1e_iDWo6viHu-u833y6nm3DzTiaTOrvgowoQ_1QHCgSvCQGO-Dxm7i52W5gZuivHfgEzfXbJDa-YmFWzrU4vREm5gCrl535HEIccrmtgNKNt9g6HO6-cOb0beq9fpuFExPQcFsBcbkqZAXA3xYEjL4m97LAmE77KKd9det-NmkVkHJ_m4rbQ8-DNjFK-MDqnOKuUyaDchbm26uS02VDAP0oEN7khoZg5TyqFf1A4Ptl4s_-0GGKcYJivpOnSTxFuwT7dRpRKjZLJzso75Quu2qe3nvtdOo4W_-PByX3zhK75Vdeyg1y9PZbee84CfrSDMCDeusZnumHIxmauseBlpho94FaBLukyscOASVzU-nsxisJvfWEudQnNjud7r8qIF2jRI2HiErvE3ZLOxPzCjJnPtrINlGC7s1dRSnpaQdBXSqoMstMQFQs5vpg0aqSVlnBxDsnv7KlCGdPMneNWxvI7314MTXixMDrpOnYgMrR-z6xkmbUPkBYzOBt3ZcaD1JcQPsekh1kUpC4n0B4myWr7cqtQl6iWrs4VptYfd5AQnFNx-D8PvjW55ne97i9iscy_vEL8R53RLg_PrOHh2OTTo5Gb665DJgDNkzGLyB_L6AaQkFTBDKisi8ZTCUKRfOFCXfIvmakz42eRsiCudL7-iM1v24FFD9GV7quGbvlIA06mm0nXByNKRNk6OtU7SfRqCzwNUuD7fdONw5ut4R4dXWDOVcL7b2rwjP3TMK4bvZ6Qsg3gUHuGGG13x7UHGrnHm8I8HnIUv15xy8IVYUU5C59Eybl8lWuz1dxen-Lz5RajU9W8KV8l-B3XVbcPJPTZuz9YlwSMg2xZQNR6iTM9sJ_FaLAMoXiO_09Kz7rdKUxDuOmyOdNKuTs758GQ_-e-A4KRi_P5SMmIy9_haUQ4kCHQwEWpVRV1XvoLOXGTqBwoZKPNPobr25JQgCxo0M_jDKCalH04C_8md8lUNhjZlW6b93TadaeHsrC_JHNHWB1n7t8IVHV0wux70VZBuram-XxWvBqs45hWwZ6KiAgFPZv8mUpYNs4QLtPTGgILLOTx1-RTFe06-fnx2knX7RQXNl_YmwaAk65rNAZkWr7lkXSD4rkvxFn_9hW2K_ifHWVZcY2o2yXMpg-_EcAefr6LdF6c4DgTeIVPodZClT-kTeSX1ohtw8Ek_cszmLZ-mzV7C0GLq5rKqkgeqBtbj4MiF_W7cpIW8KrgfZqwVAIDPjbpi-JklYTmTbl4gia0YzzX8KQXlvzHoBDtMDW4H3dFTf_7no4mfMJGKqg3-FnX91EBE6B4UJbZHYk8b7_h29kKFsIaGTE-JTTGvwL6Xw-I29OdmH3cIO_x5oE41M75FWOjhZoRmpRoozEg_FutQOal63u0Tz",
+        "takes": [
+          {
+            "key": "job:uEiA2m5kGun__f62tiBi802i3uWTcCYzlNsbrzWcG0SMzzA:l1",
+            "keyHex": "fc2057e8169748ddd8272455189b7783948bfd6724e430d3379ed74b6919204c",
+            "kind": "different",
+            "lineId": "l1",
+            "noun": "customers",
+            "limit": 20,
+            "valueDigest": "5a8c29e140775ec08dc86f483470c5a7d8f53894ea7e9654278e8a62e2d851ad"
+          }
+        ]
+      },
+      "arguments": {
+        "customer_id": "C17"
+      },
+      "taken": {
+        "answer": "allowed"
+      },
+      "answer": {
+        "allowed": true
+      }
+    },
+    {
+      "what": "customer 18 of 20",
+      "now": "2026-12-28T12:05:00Z",
+      "check": {
+        "kind": "limited",
+        "cardDigest": "uEiA2m5kGun__f62tiBi802i3uWTcCYzlNsbrzWcG0SMzzA",
+        "cardId": "DzgkKtWNoz4N1N6GfSoMrY",
+        "cardIssuer": "did:key:z6MkkU87fiK4UvDvUyz1vLcUKA4fTgLUoqxLZ4hY5UTm1wRA",
+        "cardStore": "st_BuPEdV5hhjcrq5ANjSgY8a",
+        "callDigest": "e5984bad54375c258087423a631eeec9a3a394f690ba4003ef75d3857f24c78e",
+        "requestKey": "b10809afabcce9083d8a8077c9fbb2fd5b97ea4955a70a9cf998c82cdde937b3",
+        "credentialKey": "b15505e49aded261cc591f8722e5a141bf16d69e71bd9d29d046d708af617444",
+        "caller": "did:key:z6Mkk82pVn8B76bbGGATTbqSZckYjNu7LCnqrnB8GgjpuCxa",
+        "family": [
+          {
+            "did": "did:key:z6Mkk82pVn8B76bbGGATTbqSZckYjNu7LCnqrnB8GgjpuCxa",
+            "parent": "did:key:z6MkkU87fiK4UvDvUyz1vLcUKA4fTgLUoqxLZ4hY5UTm1wRA"
+          }
+        ],
+        "action": "crm_lookup",
+        "target": "acme-dev",
+        "title": "Look up customers and email Asha",
+        "cardMldsaPublicKey": "ukCTshd-VMcd7E_GRX6Bt0wO8pSZURkVaMOU0jjwpJgGF31dkKWL55EF0xetqShOUj9on-q6X09EmduP3Qd2sIpIq8EsN0hUS5pBwj9iw0ofGA53tQQ_ZFDU3c1g6UC0Ry9dLT3SeC8gatXqmU_Y7tStvwPb9J5Qzt2IUJ9HNs3x1JRFtPhmbbk2lsjYmyfTcTP83w12cey5FhzYmm4eadMieKRZrDmZhWAl-o-VcjV6Iy8RQ97_9NusoVm0HJmorF8yYLPRZ9IJiFT5YrrH_wQXQ6BbQRYO7Kxrp2Nejr16g_ioxbEE3vntU8Le_mI19xbGfAv6uXECJKrvPE0oFtKh3pH__lBeTSA1e_iDWo6viHu-u833y6nm3DzTiaTOrvgowoQ_1QHCgSvCQGO-Dxm7i52W5gZuivHfgEzfXbJDa-YmFWzrU4vREm5gCrl535HEIccrmtgNKNt9g6HO6-cOb0beq9fpuFExPQcFsBcbkqZAXA3xYEjL4m97LAmE77KKd9det-NmkVkHJ_m4rbQ8-DNjFK-MDqnOKuUyaDchbm26uS02VDAP0oEN7khoZg5TyqFf1A4Ptl4s_-0GGKcYJivpOnSTxFuwT7dRpRKjZLJzso75Quu2qe3nvtdOo4W_-PByX3zhK75Vdeyg1y9PZbee84CfrSDMCDeusZnumHIxmauseBlpho94FaBLukyscOASVzU-nsxisJvfWEudQnNjud7r8qIF2jRI2HiErvE3ZLOxPzCjJnPtrINlGC7s1dRSnpaQdBXSqoMstMQFQs5vpg0aqSVlnBxDsnv7KlCGdPMneNWxvI7314MTXixMDrpOnYgMrR-z6xkmbUPkBYzOBt3ZcaD1JcQPsekh1kUpC4n0B4myWr7cqtQl6iWrs4VptYfd5AQnFNx-D8PvjW55ne97i9iscy_vEL8R53RLg_PrOHh2OTTo5Gb665DJgDNkzGLyB_L6AaQkFTBDKisi8ZTCUKRfOFCXfIvmakz42eRsiCudL7-iM1v24FFD9GV7quGbvlIA06mm0nXByNKRNk6OtU7SfRqCzwNUuD7fdONw5ut4R4dXWDOVcL7b2rwjP3TMK4bvZ6Qsg3gUHuGGG13x7UHGrnHm8I8HnIUv15xy8IVYUU5C59Eybl8lWuz1dxen-Lz5RajU9W8KV8l-B3XVbcPJPTZuz9YlwSMg2xZQNR6iTM9sJ_FaLAMoXiO_09Kz7rdKUxDuOmyOdNKuTs758GQ_-e-A4KRi_P5SMmIy9_haUQ4kCHQwEWpVRV1XvoLOXGTqBwoZKPNPobr25JQgCxo0M_jDKCalH04C_8md8lUNhjZlW6b93TadaeHsrC_JHNHWB1n7t8IVHV0wux70VZBuram-XxWvBqs45hWwZ6KiAgFPZv8mUpYNs4QLtPTGgILLOTx1-RTFe06-fnx2knX7RQXNl_YmwaAk65rNAZkWr7lkXSD4rkvxFn_9hW2K_ifHWVZcY2o2yXMpg-_EcAefr6LdF6c4DgTeIVPodZClT-kTeSX1ohtw8Ek_cszmLZ-mzV7C0GLq5rKqkgeqBtbj4MiF_W7cpIW8KrgfZqwVAIDPjbpi-JklYTmTbl4gia0YzzX8KQXlvzHoBDtMDW4H3dFTf_7no4mfMJGKqg3-FnX91EBE6B4UJbZHYk8b7_h29kKFsIaGTE-JTTGvwL6Xw-I29OdmH3cIO_x5oE41M75FWOjhZoRmpRoozEg_FutQOal63u0Tz",
+        "takes": [
+          {
+            "key": "job:uEiA2m5kGun__f62tiBi802i3uWTcCYzlNsbrzWcG0SMzzA:l1",
+            "keyHex": "fc2057e8169748ddd8272455189b7783948bfd6724e430d3379ed74b6919204c",
+            "kind": "different",
+            "lineId": "l1",
+            "noun": "customers",
+            "limit": 20,
+            "valueDigest": "a9db42df9463c6f9cab857fc64fdce509af885f57b495a06f6f5ff8ab1901052"
+          }
+        ]
+      },
+      "arguments": {
+        "customer_id": "C18"
+      },
+      "taken": {
+        "answer": "allowed"
+      },
+      "answer": {
+        "allowed": true
+      }
+    },
+    {
+      "what": "customer 19 of 20",
+      "now": "2026-12-28T12:05:00Z",
+      "check": {
+        "kind": "limited",
+        "cardDigest": "uEiA2m5kGun__f62tiBi802i3uWTcCYzlNsbrzWcG0SMzzA",
+        "cardId": "DzgkKtWNoz4N1N6GfSoMrY",
+        "cardIssuer": "did:key:z6MkkU87fiK4UvDvUyz1vLcUKA4fTgLUoqxLZ4hY5UTm1wRA",
+        "cardStore": "st_BuPEdV5hhjcrq5ANjSgY8a",
+        "callDigest": "2a390d38f79e1676832150099a1fb38471e18b2458874757f38dd311f6ee20bb",
+        "requestKey": "85655a4ba98e75240c6d8c55ca630328c6d55f37f3dc466cc49f482e393c0b1c",
+        "credentialKey": "cfbc8a74d7d10945a6f7ff173479010ed8c72ea0e606f7066005663d0ada62b6",
+        "caller": "did:key:z6Mkk82pVn8B76bbGGATTbqSZckYjNu7LCnqrnB8GgjpuCxa",
+        "family": [
+          {
+            "did": "did:key:z6Mkk82pVn8B76bbGGATTbqSZckYjNu7LCnqrnB8GgjpuCxa",
+            "parent": "did:key:z6MkkU87fiK4UvDvUyz1vLcUKA4fTgLUoqxLZ4hY5UTm1wRA"
+          }
+        ],
+        "action": "crm_lookup",
+        "target": "acme-dev",
+        "title": "Look up customers and email Asha",
+        "cardMldsaPublicKey": "ukCTshd-VMcd7E_GRX6Bt0wO8pSZURkVaMOU0jjwpJgGF31dkKWL55EF0xetqShOUj9on-q6X09EmduP3Qd2sIpIq8EsN0hUS5pBwj9iw0ofGA53tQQ_ZFDU3c1g6UC0Ry9dLT3SeC8gatXqmU_Y7tStvwPb9J5Qzt2IUJ9HNs3x1JRFtPhmbbk2lsjYmyfTcTP83w12cey5FhzYmm4eadMieKRZrDmZhWAl-o-VcjV6Iy8RQ97_9NusoVm0HJmorF8yYLPRZ9IJiFT5YrrH_wQXQ6BbQRYO7Kxrp2Nejr16g_ioxbEE3vntU8Le_mI19xbGfAv6uXECJKrvPE0oFtKh3pH__lBeTSA1e_iDWo6viHu-u833y6nm3DzTiaTOrvgowoQ_1QHCgSvCQGO-Dxm7i52W5gZuivHfgEzfXbJDa-YmFWzrU4vREm5gCrl535HEIccrmtgNKNt9g6HO6-cOb0beq9fpuFExPQcFsBcbkqZAXA3xYEjL4m97LAmE77KKd9det-NmkVkHJ_m4rbQ8-DNjFK-MDqnOKuUyaDchbm26uS02VDAP0oEN7khoZg5TyqFf1A4Ptl4s_-0GGKcYJivpOnSTxFuwT7dRpRKjZLJzso75Quu2qe3nvtdOo4W_-PByX3zhK75Vdeyg1y9PZbee84CfrSDMCDeusZnumHIxmauseBlpho94FaBLukyscOASVzU-nsxisJvfWEudQnNjud7r8qIF2jRI2HiErvE3ZLOxPzCjJnPtrINlGC7s1dRSnpaQdBXSqoMstMQFQs5vpg0aqSVlnBxDsnv7KlCGdPMneNWxvI7314MTXixMDrpOnYgMrR-z6xkmbUPkBYzOBt3ZcaD1JcQPsekh1kUpC4n0B4myWr7cqtQl6iWrs4VptYfd5AQnFNx-D8PvjW55ne97i9iscy_vEL8R53RLg_PrOHh2OTTo5Gb665DJgDNkzGLyB_L6AaQkFTBDKisi8ZTCUKRfOFCXfIvmakz42eRsiCudL7-iM1v24FFD9GV7quGbvlIA06mm0nXByNKRNk6OtU7SfRqCzwNUuD7fdONw5ut4R4dXWDOVcL7b2rwjP3TMK4bvZ6Qsg3gUHuGGG13x7UHGrnHm8I8HnIUv15xy8IVYUU5C59Eybl8lWuz1dxen-Lz5RajU9W8KV8l-B3XVbcPJPTZuz9YlwSMg2xZQNR6iTM9sJ_FaLAMoXiO_09Kz7rdKUxDuOmyOdNKuTs758GQ_-e-A4KRi_P5SMmIy9_haUQ4kCHQwEWpVRV1XvoLOXGTqBwoZKPNPobr25JQgCxo0M_jDKCalH04C_8md8lUNhjZlW6b93TadaeHsrC_JHNHWB1n7t8IVHV0wux70VZBuram-XxWvBqs45hWwZ6KiAgFPZv8mUpYNs4QLtPTGgILLOTx1-RTFe06-fnx2knX7RQXNl_YmwaAk65rNAZkWr7lkXSD4rkvxFn_9hW2K_ifHWVZcY2o2yXMpg-_EcAefr6LdF6c4DgTeIVPodZClT-kTeSX1ohtw8Ek_cszmLZ-mzV7C0GLq5rKqkgeqBtbj4MiF_W7cpIW8KrgfZqwVAIDPjbpi-JklYTmTbl4gia0YzzX8KQXlvzHoBDtMDW4H3dFTf_7no4mfMJGKqg3-FnX91EBE6B4UJbZHYk8b7_h29kKFsIaGTE-JTTGvwL6Xw-I29OdmH3cIO_x5oE41M75FWOjhZoRmpRoozEg_FutQOal63u0Tz",
+        "takes": [
+          {
+            "key": "job:uEiA2m5kGun__f62tiBi802i3uWTcCYzlNsbrzWcG0SMzzA:l1",
+            "keyHex": "fc2057e8169748ddd8272455189b7783948bfd6724e430d3379ed74b6919204c",
+            "kind": "different",
+            "lineId": "l1",
+            "noun": "customers",
+            "limit": 20,
+            "valueDigest": "3d8b21b135bba50d56073ee8badc7efba3090f53d741d3d4716392e656d54d02"
+          }
+        ]
+      },
+      "arguments": {
+        "customer_id": "C19"
+      },
+      "taken": {
+        "answer": "allowed"
+      },
+      "answer": {
+        "allowed": true
+      }
+    },
+    {
+      "what": "a helper: c1 is not C1, the 20th",
+      "now": "2026-12-28T12:05:00Z",
+      "check": {
+        "kind": "limited",
+        "cardDigest": "uEiA2m5kGun__f62tiBi802i3uWTcCYzlNsbrzWcG0SMzzA",
+        "cardId": "DzgkKtWNoz4N1N6GfSoMrY",
+        "cardIssuer": "did:key:z6MkkU87fiK4UvDvUyz1vLcUKA4fTgLUoqxLZ4hY5UTm1wRA",
+        "cardStore": "st_BuPEdV5hhjcrq5ANjSgY8a",
+        "callDigest": "e0d500e01bed2f3682128eb7f14655287f8f4f579b24b01ffa49c6915d9dea96",
+        "requestKey": "3d24dec63f7e0dd4d1d0859fd2ef13901ebdae3494f0e1e16c126ef8ce668880",
+        "credentialKey": "44e71e73ce7a02c3e66a21c2627a62d154e199f54958658dacce42c17a098d2f",
+        "caller": "did:key:z6Mki5cCbm19rCwB1CaqLC2vfQwTPaQ8rjpMaNU32U51c9pp",
+        "family": [
+          {
+            "did": "did:key:z6Mkk82pVn8B76bbGGATTbqSZckYjNu7LCnqrnB8GgjpuCxa",
+            "parent": "did:key:z6MkkU87fiK4UvDvUyz1vLcUKA4fTgLUoqxLZ4hY5UTm1wRA"
+          },
+          {
+            "did": "did:key:z6Mki5cCbm19rCwB1CaqLC2vfQwTPaQ8rjpMaNU32U51c9pp",
+            "parent": "did:key:z6Mkk82pVn8B76bbGGATTbqSZckYjNu7LCnqrnB8GgjpuCxa"
+          }
+        ],
+        "action": "crm_lookup",
+        "target": "acme-dev",
+        "title": "Look up customers and email Asha",
+        "cardMldsaPublicKey": "ukCTshd-VMcd7E_GRX6Bt0wO8pSZURkVaMOU0jjwpJgGF31dkKWL55EF0xetqShOUj9on-q6X09EmduP3Qd2sIpIq8EsN0hUS5pBwj9iw0ofGA53tQQ_ZFDU3c1g6UC0Ry9dLT3SeC8gatXqmU_Y7tStvwPb9J5Qzt2IUJ9HNs3x1JRFtPhmbbk2lsjYmyfTcTP83w12cey5FhzYmm4eadMieKRZrDmZhWAl-o-VcjV6Iy8RQ97_9NusoVm0HJmorF8yYLPRZ9IJiFT5YrrH_wQXQ6BbQRYO7Kxrp2Nejr16g_ioxbEE3vntU8Le_mI19xbGfAv6uXECJKrvPE0oFtKh3pH__lBeTSA1e_iDWo6viHu-u833y6nm3DzTiaTOrvgowoQ_1QHCgSvCQGO-Dxm7i52W5gZuivHfgEzfXbJDa-YmFWzrU4vREm5gCrl535HEIccrmtgNKNt9g6HO6-cOb0beq9fpuFExPQcFsBcbkqZAXA3xYEjL4m97LAmE77KKd9det-NmkVkHJ_m4rbQ8-DNjFK-MDqnOKuUyaDchbm26uS02VDAP0oEN7khoZg5TyqFf1A4Ptl4s_-0GGKcYJivpOnSTxFuwT7dRpRKjZLJzso75Quu2qe3nvtdOo4W_-PByX3zhK75Vdeyg1y9PZbee84CfrSDMCDeusZnumHIxmauseBlpho94FaBLukyscOASVzU-nsxisJvfWEudQnNjud7r8qIF2jRI2HiErvE3ZLOxPzCjJnPtrINlGC7s1dRSnpaQdBXSqoMstMQFQs5vpg0aqSVlnBxDsnv7KlCGdPMneNWxvI7314MTXixMDrpOnYgMrR-z6xkmbUPkBYzOBt3ZcaD1JcQPsekh1kUpC4n0B4myWr7cqtQl6iWrs4VptYfd5AQnFNx-D8PvjW55ne97i9iscy_vEL8R53RLg_PrOHh2OTTo5Gb665DJgDNkzGLyB_L6AaQkFTBDKisi8ZTCUKRfOFCXfIvmakz42eRsiCudL7-iM1v24FFD9GV7quGbvlIA06mm0nXByNKRNk6OtU7SfRqCzwNUuD7fdONw5ut4R4dXWDOVcL7b2rwjP3TMK4bvZ6Qsg3gUHuGGG13x7UHGrnHm8I8HnIUv15xy8IVYUU5C59Eybl8lWuz1dxen-Lz5RajU9W8KV8l-B3XVbcPJPTZuz9YlwSMg2xZQNR6iTM9sJ_FaLAMoXiO_09Kz7rdKUxDuOmyOdNKuTs758GQ_-e-A4KRi_P5SMmIy9_haUQ4kCHQwEWpVRV1XvoLOXGTqBwoZKPNPobr25JQgCxo0M_jDKCalH04C_8md8lUNhjZlW6b93TadaeHsrC_JHNHWB1n7t8IVHV0wux70VZBuram-XxWvBqs45hWwZ6KiAgFPZv8mUpYNs4QLtPTGgILLOTx1-RTFe06-fnx2knX7RQXNl_YmwaAk65rNAZkWr7lkXSD4rkvxFn_9hW2K_ifHWVZcY2o2yXMpg-_EcAefr6LdF6c4DgTeIVPodZClT-kTeSX1ohtw8Ek_cszmLZ-mzV7C0GLq5rKqkgeqBtbj4MiF_W7cpIW8KrgfZqwVAIDPjbpi-JklYTmTbl4gia0YzzX8KQXlvzHoBDtMDW4H3dFTf_7no4mfMJGKqg3-FnX91EBE6B4UJbZHYk8b7_h29kKFsIaGTE-JTTGvwL6Xw-I29OdmH3cIO_x5oE41M75FWOjhZoRmpRoozEg_FutQOal63u0Tz",
+        "takes": [
+          {
+            "key": "job:uEiA2m5kGun__f62tiBi802i3uWTcCYzlNsbrzWcG0SMzzA:l1",
+            "keyHex": "fc2057e8169748ddd8272455189b7783948bfd6724e430d3379ed74b6919204c",
+            "kind": "different",
+            "lineId": "l1",
+            "noun": "customers",
+            "limit": 20,
+            "valueDigest": "5cd2a3e7afde99ae2c5663d30ef292f0f1a11f318c20c40a9ca43a84d5ed9c5f"
+          }
+        ]
+      },
+      "arguments": {
+        "customer_id": "c1"
+      },
+      "taken": {
+        "answer": "allowed"
+      },
+      "answer": {
+        "allowed": true
+      }
+    },
+    {
+      "what": "the 21st customer: full",
+      "now": "2026-12-28T12:05:00Z",
+      "check": {
+        "kind": "limited",
+        "cardDigest": "uEiA2m5kGun__f62tiBi802i3uWTcCYzlNsbrzWcG0SMzzA",
+        "cardId": "DzgkKtWNoz4N1N6GfSoMrY",
+        "cardIssuer": "did:key:z6MkkU87fiK4UvDvUyz1vLcUKA4fTgLUoqxLZ4hY5UTm1wRA",
+        "cardStore": "st_BuPEdV5hhjcrq5ANjSgY8a",
+        "callDigest": "3533d355361f580a5011d024f5d507d2a5e51fa2ad27644870d51bf3242e329d",
+        "requestKey": "acdc6d7fb7fdcd2ac1f9e9b1d88058015ec8e7633f6f97c31b8ac1d6f2b9a6da",
+        "credentialKey": "4bb469e4721a3d65d6f7a9254e5ba69412c164fc8cf818c32050dbf2348cde3d",
+        "caller": "did:key:z6MkkqryM3QWnDaz1hf6petr9a5xB4R463o6yBheoMGETqkE",
+        "family": [
+          {
+            "did": "did:key:z6Mkk82pVn8B76bbGGATTbqSZckYjNu7LCnqrnB8GgjpuCxa",
+            "parent": "did:key:z6MkkU87fiK4UvDvUyz1vLcUKA4fTgLUoqxLZ4hY5UTm1wRA"
+          },
+          {
+            "did": "did:key:z6Mki5cCbm19rCwB1CaqLC2vfQwTPaQ8rjpMaNU32U51c9pp",
+            "parent": "did:key:z6Mkk82pVn8B76bbGGATTbqSZckYjNu7LCnqrnB8GgjpuCxa"
+          },
+          {
+            "did": "did:key:z6MkkqryM3QWnDaz1hf6petr9a5xB4R463o6yBheoMGETqkE",
+            "parent": "did:key:z6Mki5cCbm19rCwB1CaqLC2vfQwTPaQ8rjpMaNU32U51c9pp"
+          }
+        ],
+        "action": "crm_lookup",
+        "target": "acme-dev",
+        "title": "Look up customers and email Asha",
+        "cardMldsaPublicKey": "ukCTshd-VMcd7E_GRX6Bt0wO8pSZURkVaMOU0jjwpJgGF31dkKWL55EF0xetqShOUj9on-q6X09EmduP3Qd2sIpIq8EsN0hUS5pBwj9iw0ofGA53tQQ_ZFDU3c1g6UC0Ry9dLT3SeC8gatXqmU_Y7tStvwPb9J5Qzt2IUJ9HNs3x1JRFtPhmbbk2lsjYmyfTcTP83w12cey5FhzYmm4eadMieKRZrDmZhWAl-o-VcjV6Iy8RQ97_9NusoVm0HJmorF8yYLPRZ9IJiFT5YrrH_wQXQ6BbQRYO7Kxrp2Nejr16g_ioxbEE3vntU8Le_mI19xbGfAv6uXECJKrvPE0oFtKh3pH__lBeTSA1e_iDWo6viHu-u833y6nm3DzTiaTOrvgowoQ_1QHCgSvCQGO-Dxm7i52W5gZuivHfgEzfXbJDa-YmFWzrU4vREm5gCrl535HEIccrmtgNKNt9g6HO6-cOb0beq9fpuFExPQcFsBcbkqZAXA3xYEjL4m97LAmE77KKd9det-NmkVkHJ_m4rbQ8-DNjFK-MDqnOKuUyaDchbm26uS02VDAP0oEN7khoZg5TyqFf1A4Ptl4s_-0GGKcYJivpOnSTxFuwT7dRpRKjZLJzso75Quu2qe3nvtdOo4W_-PByX3zhK75Vdeyg1y9PZbee84CfrSDMCDeusZnumHIxmauseBlpho94FaBLukyscOASVzU-nsxisJvfWEudQnNjud7r8qIF2jRI2HiErvE3ZLOxPzCjJnPtrINlGC7s1dRSnpaQdBXSqoMstMQFQs5vpg0aqSVlnBxDsnv7KlCGdPMneNWxvI7314MTXixMDrpOnYgMrR-z6xkmbUPkBYzOBt3ZcaD1JcQPsekh1kUpC4n0B4myWr7cqtQl6iWrs4VptYfd5AQnFNx-D8PvjW55ne97i9iscy_vEL8R53RLg_PrOHh2OTTo5Gb665DJgDNkzGLyB_L6AaQkFTBDKisi8ZTCUKRfOFCXfIvmakz42eRsiCudL7-iM1v24FFD9GV7quGbvlIA06mm0nXByNKRNk6OtU7SfRqCzwNUuD7fdONw5ut4R4dXWDOVcL7b2rwjP3TMK4bvZ6Qsg3gUHuGGG13x7UHGrnHm8I8HnIUv15xy8IVYUU5C59Eybl8lWuz1dxen-Lz5RajU9W8KV8l-B3XVbcPJPTZuz9YlwSMg2xZQNR6iTM9sJ_FaLAMoXiO_09Kz7rdKUxDuOmyOdNKuTs758GQ_-e-A4KRi_P5SMmIy9_haUQ4kCHQwEWpVRV1XvoLOXGTqBwoZKPNPobr25JQgCxo0M_jDKCalH04C_8md8lUNhjZlW6b93TadaeHsrC_JHNHWB1n7t8IVHV0wux70VZBuram-XxWvBqs45hWwZ6KiAgFPZv8mUpYNs4QLtPTGgILLOTx1-RTFe06-fnx2knX7RQXNl_YmwaAk65rNAZkWr7lkXSD4rkvxFn_9hW2K_ifHWVZcY2o2yXMpg-_EcAefr6LdF6c4DgTeIVPodZClT-kTeSX1ohtw8Ek_cszmLZ-mzV7C0GLq5rKqkgeqBtbj4MiF_W7cpIW8KrgfZqwVAIDPjbpi-JklYTmTbl4gia0YzzX8KQXlvzHoBDtMDW4H3dFTf_7no4mfMJGKqg3-FnX91EBE6B4UJbZHYk8b7_h29kKFsIaGTE-JTTGvwL6Xw-I29OdmH3cIO_x5oE41M75FWOjhZoRmpRoozEg_FutQOal63u0Tz",
+        "takes": [
+          {
+            "key": "job:uEiA2m5kGun__f62tiBi802i3uWTcCYzlNsbrzWcG0SMzzA:l1",
+            "keyHex": "fc2057e8169748ddd8272455189b7783948bfd6724e430d3379ed74b6919204c",
+            "kind": "different",
+            "lineId": "l1",
+            "noun": "customers",
+            "limit": 20,
+            "valueDigest": "b51e1b231ccff9f6d0b94106a636543f9a83d087f97ed7db1a3a9e3379ba3df6"
+          }
+        ]
+      },
+      "arguments": {
+        "customer_id": "C20"
+      },
+      "taken": {
+        "answer": "full",
+        "full": {
+          "lineId": "l1",
+          "used": 20,
+          "limit": 20,
+          "noun": "customers",
+          "kind": "different"
+        },
+        "request": 1
+      },
+      "answer": {
+        "allowed": false,
+        "code": "job_full",
+        "reason": "job limit reached",
+        "detail": "Stopped: 20 of 20 customers used. Ask the owner for more. Request 1 is waiting for the owner."
+      }
+    },
+    {
+      "what": "C5 again takes no slot",
+      "now": "2026-12-28T12:05:00Z",
+      "check": {
+        "kind": "limited",
+        "cardDigest": "uEiA2m5kGun__f62tiBi802i3uWTcCYzlNsbrzWcG0SMzzA",
+        "cardId": "DzgkKtWNoz4N1N6GfSoMrY",
+        "cardIssuer": "did:key:z6MkkU87fiK4UvDvUyz1vLcUKA4fTgLUoqxLZ4hY5UTm1wRA",
+        "cardStore": "st_BuPEdV5hhjcrq5ANjSgY8a",
+        "callDigest": "379e4de2bb56efe9faa039a9131af8f4f84e061b2a01e4a567e5afff444f06f8",
+        "requestKey": "48b607eca49c496f75b20fbc4a7aba6315e1b65e52451915900c90e66b47a1b3",
+        "credentialKey": "1dbf37acc8fdbb739f8f3c7c47ed90f66696d98d13f14ede69dd14e9c37c0bf6",
+        "caller": "did:key:z6Mkk82pVn8B76bbGGATTbqSZckYjNu7LCnqrnB8GgjpuCxa",
+        "family": [
+          {
+            "did": "did:key:z6Mkk82pVn8B76bbGGATTbqSZckYjNu7LCnqrnB8GgjpuCxa",
+            "parent": "did:key:z6MkkU87fiK4UvDvUyz1vLcUKA4fTgLUoqxLZ4hY5UTm1wRA"
+          }
+        ],
+        "action": "crm_lookup",
+        "target": "acme-dev",
+        "title": "Look up customers and email Asha",
+        "cardMldsaPublicKey": "ukCTshd-VMcd7E_GRX6Bt0wO8pSZURkVaMOU0jjwpJgGF31dkKWL55EF0xetqShOUj9on-q6X09EmduP3Qd2sIpIq8EsN0hUS5pBwj9iw0ofGA53tQQ_ZFDU3c1g6UC0Ry9dLT3SeC8gatXqmU_Y7tStvwPb9J5Qzt2IUJ9HNs3x1JRFtPhmbbk2lsjYmyfTcTP83w12cey5FhzYmm4eadMieKRZrDmZhWAl-o-VcjV6Iy8RQ97_9NusoVm0HJmorF8yYLPRZ9IJiFT5YrrH_wQXQ6BbQRYO7Kxrp2Nejr16g_ioxbEE3vntU8Le_mI19xbGfAv6uXECJKrvPE0oFtKh3pH__lBeTSA1e_iDWo6viHu-u833y6nm3DzTiaTOrvgowoQ_1QHCgSvCQGO-Dxm7i52W5gZuivHfgEzfXbJDa-YmFWzrU4vREm5gCrl535HEIccrmtgNKNt9g6HO6-cOb0beq9fpuFExPQcFsBcbkqZAXA3xYEjL4m97LAmE77KKd9det-NmkVkHJ_m4rbQ8-DNjFK-MDqnOKuUyaDchbm26uS02VDAP0oEN7khoZg5TyqFf1A4Ptl4s_-0GGKcYJivpOnSTxFuwT7dRpRKjZLJzso75Quu2qe3nvtdOo4W_-PByX3zhK75Vdeyg1y9PZbee84CfrSDMCDeusZnumHIxmauseBlpho94FaBLukyscOASVzU-nsxisJvfWEudQnNjud7r8qIF2jRI2HiErvE3ZLOxPzCjJnPtrINlGC7s1dRSnpaQdBXSqoMstMQFQs5vpg0aqSVlnBxDsnv7KlCGdPMneNWxvI7314MTXixMDrpOnYgMrR-z6xkmbUPkBYzOBt3ZcaD1JcQPsekh1kUpC4n0B4myWr7cqtQl6iWrs4VptYfd5AQnFNx-D8PvjW55ne97i9iscy_vEL8R53RLg_PrOHh2OTTo5Gb665DJgDNkzGLyB_L6AaQkFTBDKisi8ZTCUKRfOFCXfIvmakz42eRsiCudL7-iM1v24FFD9GV7quGbvlIA06mm0nXByNKRNk6OtU7SfRqCzwNUuD7fdONw5ut4R4dXWDOVcL7b2rwjP3TMK4bvZ6Qsg3gUHuGGG13x7UHGrnHm8I8HnIUv15xy8IVYUU5C59Eybl8lWuz1dxen-Lz5RajU9W8KV8l-B3XVbcPJPTZuz9YlwSMg2xZQNR6iTM9sJ_FaLAMoXiO_09Kz7rdKUxDuOmyOdNKuTs758GQ_-e-A4KRi_P5SMmIy9_haUQ4kCHQwEWpVRV1XvoLOXGTqBwoZKPNPobr25JQgCxo0M_jDKCalH04C_8md8lUNhjZlW6b93TadaeHsrC_JHNHWB1n7t8IVHV0wux70VZBuram-XxWvBqs45hWwZ6KiAgFPZv8mUpYNs4QLtPTGgILLOTx1-RTFe06-fnx2knX7RQXNl_YmwaAk65rNAZkWr7lkXSD4rkvxFn_9hW2K_ifHWVZcY2o2yXMpg-_EcAefr6LdF6c4DgTeIVPodZClT-kTeSX1ohtw8Ek_cszmLZ-mzV7C0GLq5rKqkgeqBtbj4MiF_W7cpIW8KrgfZqwVAIDPjbpi-JklYTmTbl4gia0YzzX8KQXlvzHoBDtMDW4H3dFTf_7no4mfMJGKqg3-FnX91EBE6B4UJbZHYk8b7_h29kKFsIaGTE-JTTGvwL6Xw-I29OdmH3cIO_x5oE41M75FWOjhZoRmpRoozEg_FutQOal63u0Tz",
+        "takes": [
+          {
+            "key": "job:uEiA2m5kGun__f62tiBi802i3uWTcCYzlNsbrzWcG0SMzzA:l1",
+            "keyHex": "fc2057e8169748ddd8272455189b7783948bfd6724e430d3379ed74b6919204c",
+            "kind": "different",
+            "lineId": "l1",
+            "noun": "customers",
+            "limit": 20,
+            "valueDigest": "be8c5eaba5bd67d8df738d729cb14e70fb7ebdd75fbe37c0a8878238e69a1ec2"
+          }
+        ]
+      },
+      "arguments": {
+        "customer_id": "C5"
+      },
+      "taken": {
+        "answer": "allowed"
+      },
+      "answer": {
+        "allowed": true
+      }
+    },
+    {
+      "what": "C20 again: the same open request",
+      "now": "2026-12-28T12:05:00Z",
+      "check": {
+        "kind": "limited",
+        "cardDigest": "uEiA2m5kGun__f62tiBi802i3uWTcCYzlNsbrzWcG0SMzzA",
+        "cardId": "DzgkKtWNoz4N1N6GfSoMrY",
+        "cardIssuer": "did:key:z6MkkU87fiK4UvDvUyz1vLcUKA4fTgLUoqxLZ4hY5UTm1wRA",
+        "cardStore": "st_BuPEdV5hhjcrq5ANjSgY8a",
+        "callDigest": "3533d355361f580a5011d024f5d507d2a5e51fa2ad27644870d51bf3242e329d",
+        "requestKey": "acdc6d7fb7fdcd2ac1f9e9b1d88058015ec8e7633f6f97c31b8ac1d6f2b9a6da",
+        "credentialKey": "fec3654c19975fae79269dae2b1b6124ecc1cd0936ec7e6bd760e2264ef92556",
+        "caller": "did:key:z6MkkqryM3QWnDaz1hf6petr9a5xB4R463o6yBheoMGETqkE",
+        "family": [
+          {
+            "did": "did:key:z6Mkk82pVn8B76bbGGATTbqSZckYjNu7LCnqrnB8GgjpuCxa",
+            "parent": "did:key:z6MkkU87fiK4UvDvUyz1vLcUKA4fTgLUoqxLZ4hY5UTm1wRA"
+          },
+          {
+            "did": "did:key:z6Mki5cCbm19rCwB1CaqLC2vfQwTPaQ8rjpMaNU32U51c9pp",
+            "parent": "did:key:z6Mkk82pVn8B76bbGGATTbqSZckYjNu7LCnqrnB8GgjpuCxa"
+          },
+          {
+            "did": "did:key:z6MkkqryM3QWnDaz1hf6petr9a5xB4R463o6yBheoMGETqkE",
+            "parent": "did:key:z6Mki5cCbm19rCwB1CaqLC2vfQwTPaQ8rjpMaNU32U51c9pp"
+          }
+        ],
+        "action": "crm_lookup",
+        "target": "acme-dev",
+        "title": "Look up customers and email Asha",
+        "cardMldsaPublicKey": "ukCTshd-VMcd7E_GRX6Bt0wO8pSZURkVaMOU0jjwpJgGF31dkKWL55EF0xetqShOUj9on-q6X09EmduP3Qd2sIpIq8EsN0hUS5pBwj9iw0ofGA53tQQ_ZFDU3c1g6UC0Ry9dLT3SeC8gatXqmU_Y7tStvwPb9J5Qzt2IUJ9HNs3x1JRFtPhmbbk2lsjYmyfTcTP83w12cey5FhzYmm4eadMieKRZrDmZhWAl-o-VcjV6Iy8RQ97_9NusoVm0HJmorF8yYLPRZ9IJiFT5YrrH_wQXQ6BbQRYO7Kxrp2Nejr16g_ioxbEE3vntU8Le_mI19xbGfAv6uXECJKrvPE0oFtKh3pH__lBeTSA1e_iDWo6viHu-u833y6nm3DzTiaTOrvgowoQ_1QHCgSvCQGO-Dxm7i52W5gZuivHfgEzfXbJDa-YmFWzrU4vREm5gCrl535HEIccrmtgNKNt9g6HO6-cOb0beq9fpuFExPQcFsBcbkqZAXA3xYEjL4m97LAmE77KKd9det-NmkVkHJ_m4rbQ8-DNjFK-MDqnOKuUyaDchbm26uS02VDAP0oEN7khoZg5TyqFf1A4Ptl4s_-0GGKcYJivpOnSTxFuwT7dRpRKjZLJzso75Quu2qe3nvtdOo4W_-PByX3zhK75Vdeyg1y9PZbee84CfrSDMCDeusZnumHIxmauseBlpho94FaBLukyscOASVzU-nsxisJvfWEudQnNjud7r8qIF2jRI2HiErvE3ZLOxPzCjJnPtrINlGC7s1dRSnpaQdBXSqoMstMQFQs5vpg0aqSVlnBxDsnv7KlCGdPMneNWxvI7314MTXixMDrpOnYgMrR-z6xkmbUPkBYzOBt3ZcaD1JcQPsekh1kUpC4n0B4myWr7cqtQl6iWrs4VptYfd5AQnFNx-D8PvjW55ne97i9iscy_vEL8R53RLg_PrOHh2OTTo5Gb665DJgDNkzGLyB_L6AaQkFTBDKisi8ZTCUKRfOFCXfIvmakz42eRsiCudL7-iM1v24FFD9GV7quGbvlIA06mm0nXByNKRNk6OtU7SfRqCzwNUuD7fdONw5ut4R4dXWDOVcL7b2rwjP3TMK4bvZ6Qsg3gUHuGGG13x7UHGrnHm8I8HnIUv15xy8IVYUU5C59Eybl8lWuz1dxen-Lz5RajU9W8KV8l-B3XVbcPJPTZuz9YlwSMg2xZQNR6iTM9sJ_FaLAMoXiO_09Kz7rdKUxDuOmyOdNKuTs758GQ_-e-A4KRi_P5SMmIy9_haUQ4kCHQwEWpVRV1XvoLOXGTqBwoZKPNPobr25JQgCxo0M_jDKCalH04C_8md8lUNhjZlW6b93TadaeHsrC_JHNHWB1n7t8IVHV0wux70VZBuram-XxWvBqs45hWwZ6KiAgFPZv8mUpYNs4QLtPTGgILLOTx1-RTFe06-fnx2knX7RQXNl_YmwaAk65rNAZkWr7lkXSD4rkvxFn_9hW2K_ifHWVZcY2o2yXMpg-_EcAefr6LdF6c4DgTeIVPodZClT-kTeSX1ohtw8Ek_cszmLZ-mzV7C0GLq5rKqkgeqBtbj4MiF_W7cpIW8KrgfZqwVAIDPjbpi-JklYTmTbl4gia0YzzX8KQXlvzHoBDtMDW4H3dFTf_7no4mfMJGKqg3-FnX91EBE6B4UJbZHYk8b7_h29kKFsIaGTE-JTTGvwL6Xw-I29OdmH3cIO_x5oE41M75FWOjhZoRmpRoozEg_FutQOal63u0Tz",
+        "takes": [
+          {
+            "key": "job:uEiA2m5kGun__f62tiBi802i3uWTcCYzlNsbrzWcG0SMzzA:l1",
+            "keyHex": "fc2057e8169748ddd8272455189b7783948bfd6724e430d3379ed74b6919204c",
+            "kind": "different",
+            "lineId": "l1",
+            "noun": "customers",
+            "limit": 20,
+            "valueDigest": "b51e1b231ccff9f6d0b94106a636543f9a83d087f97ed7db1a3a9e3379ba3df6"
+          }
+        ]
+      },
+      "arguments": {
+        "customer_id": "C20"
+      },
+      "taken": {
+        "answer": "full",
+        "full": {
+          "lineId": "l1",
+          "used": 20,
+          "limit": 20,
+          "noun": "customers",
+          "kind": "different"
+        },
+        "request": 1
+      },
+      "answer": {
+        "allowed": false,
+        "code": "job_full",
+        "reason": "job limit reached",
+        "detail": "Stopped: 20 of 20 customers used. Ask the owner for more. Request 1 is waiting for the owner."
+      }
+    },
+    {
+      "what": "another new customer: a new request",
+      "now": "2026-12-28T12:05:00Z",
+      "check": {
+        "kind": "limited",
+        "cardDigest": "uEiA2m5kGun__f62tiBi802i3uWTcCYzlNsbrzWcG0SMzzA",
+        "cardId": "DzgkKtWNoz4N1N6GfSoMrY",
+        "cardIssuer": "did:key:z6MkkU87fiK4UvDvUyz1vLcUKA4fTgLUoqxLZ4hY5UTm1wRA",
+        "cardStore": "st_BuPEdV5hhjcrq5ANjSgY8a",
+        "callDigest": "903c2f7daeb6b04e352188d47e768affb40123fc393c9c84796db374f0bb1224",
+        "requestKey": "90e68e740385e2c07c62b3454fcfa2bfe24c7e85960107ce38536cd6898c9739",
+        "credentialKey": "dac9313931abb3dd18a4ec2093f5d22f1aa1cd4aed38aa9a06eb6a571af172f0",
+        "caller": "did:key:z6Mkk82pVn8B76bbGGATTbqSZckYjNu7LCnqrnB8GgjpuCxa",
+        "family": [
+          {
+            "did": "did:key:z6Mkk82pVn8B76bbGGATTbqSZckYjNu7LCnqrnB8GgjpuCxa",
+            "parent": "did:key:z6MkkU87fiK4UvDvUyz1vLcUKA4fTgLUoqxLZ4hY5UTm1wRA"
+          }
+        ],
+        "action": "crm_lookup",
+        "target": "acme-dev",
+        "title": "Look up customers and email Asha",
+        "cardMldsaPublicKey": "ukCTshd-VMcd7E_GRX6Bt0wO8pSZURkVaMOU0jjwpJgGF31dkKWL55EF0xetqShOUj9on-q6X09EmduP3Qd2sIpIq8EsN0hUS5pBwj9iw0ofGA53tQQ_ZFDU3c1g6UC0Ry9dLT3SeC8gatXqmU_Y7tStvwPb9J5Qzt2IUJ9HNs3x1JRFtPhmbbk2lsjYmyfTcTP83w12cey5FhzYmm4eadMieKRZrDmZhWAl-o-VcjV6Iy8RQ97_9NusoVm0HJmorF8yYLPRZ9IJiFT5YrrH_wQXQ6BbQRYO7Kxrp2Nejr16g_ioxbEE3vntU8Le_mI19xbGfAv6uXECJKrvPE0oFtKh3pH__lBeTSA1e_iDWo6viHu-u833y6nm3DzTiaTOrvgowoQ_1QHCgSvCQGO-Dxm7i52W5gZuivHfgEzfXbJDa-YmFWzrU4vREm5gCrl535HEIccrmtgNKNt9g6HO6-cOb0beq9fpuFExPQcFsBcbkqZAXA3xYEjL4m97LAmE77KKd9det-NmkVkHJ_m4rbQ8-DNjFK-MDqnOKuUyaDchbm26uS02VDAP0oEN7khoZg5TyqFf1A4Ptl4s_-0GGKcYJivpOnSTxFuwT7dRpRKjZLJzso75Quu2qe3nvtdOo4W_-PByX3zhK75Vdeyg1y9PZbee84CfrSDMCDeusZnumHIxmauseBlpho94FaBLukyscOASVzU-nsxisJvfWEudQnNjud7r8qIF2jRI2HiErvE3ZLOxPzCjJnPtrINlGC7s1dRSnpaQdBXSqoMstMQFQs5vpg0aqSVlnBxDsnv7KlCGdPMneNWxvI7314MTXixMDrpOnYgMrR-z6xkmbUPkBYzOBt3ZcaD1JcQPsekh1kUpC4n0B4myWr7cqtQl6iWrs4VptYfd5AQnFNx-D8PvjW55ne97i9iscy_vEL8R53RLg_PrOHh2OTTo5Gb665DJgDNkzGLyB_L6AaQkFTBDKisi8ZTCUKRfOFCXfIvmakz42eRsiCudL7-iM1v24FFD9GV7quGbvlIA06mm0nXByNKRNk6OtU7SfRqCzwNUuD7fdONw5ut4R4dXWDOVcL7b2rwjP3TMK4bvZ6Qsg3gUHuGGG13x7UHGrnHm8I8HnIUv15xy8IVYUU5C59Eybl8lWuz1dxen-Lz5RajU9W8KV8l-B3XVbcPJPTZuz9YlwSMg2xZQNR6iTM9sJ_FaLAMoXiO_09Kz7rdKUxDuOmyOdNKuTs758GQ_-e-A4KRi_P5SMmIy9_haUQ4kCHQwEWpVRV1XvoLOXGTqBwoZKPNPobr25JQgCxo0M_jDKCalH04C_8md8lUNhjZlW6b93TadaeHsrC_JHNHWB1n7t8IVHV0wux70VZBuram-XxWvBqs45hWwZ6KiAgFPZv8mUpYNs4QLtPTGgILLOTx1-RTFe06-fnx2knX7RQXNl_YmwaAk65rNAZkWr7lkXSD4rkvxFn_9hW2K_ifHWVZcY2o2yXMpg-_EcAefr6LdF6c4DgTeIVPodZClT-kTeSX1ohtw8Ek_cszmLZ-mzV7C0GLq5rKqkgeqBtbj4MiF_W7cpIW8KrgfZqwVAIDPjbpi-JklYTmTbl4gia0YzzX8KQXlvzHoBDtMDW4H3dFTf_7no4mfMJGKqg3-FnX91EBE6B4UJbZHYk8b7_h29kKFsIaGTE-JTTGvwL6Xw-I29OdmH3cIO_x5oE41M75FWOjhZoRmpRoozEg_FutQOal63u0Tz",
+        "takes": [
+          {
+            "key": "job:uEiA2m5kGun__f62tiBi802i3uWTcCYzlNsbrzWcG0SMzzA:l1",
+            "keyHex": "fc2057e8169748ddd8272455189b7783948bfd6724e430d3379ed74b6919204c",
+            "kind": "different",
+            "lineId": "l1",
+            "noun": "customers",
+            "limit": 20,
+            "valueDigest": "1c482729ea266d55875f2844a22e4e2d753c47e959ea0c9e49094b1c10d86719"
+          }
+        ]
+      },
+      "arguments": {
+        "customer_id": "C21"
+      },
+      "taken": {
+        "answer": "full",
+        "full": {
+          "lineId": "l1",
+          "used": 20,
+          "limit": 20,
+          "noun": "customers",
+          "kind": "different"
+        },
+        "request": 2
+      },
+      "answer": {
+        "allowed": false,
+        "code": "job_full",
+        "reason": "job limit reached",
+        "detail": "Stopped: 20 of 20 customers used. Ask the owner for more. Request 2 is waiting for the owner."
+      }
+    },
+    {
+      "what": "one signed call shown twice",
+      "now": "2026-12-28T12:05:00Z",
+      "check": {
+        "kind": "limited",
+        "cardDigest": "uEiA2m5kGun__f62tiBi802i3uWTcCYzlNsbrzWcG0SMzzA",
+        "cardId": "DzgkKtWNoz4N1N6GfSoMrY",
+        "cardIssuer": "did:key:z6MkkU87fiK4UvDvUyz1vLcUKA4fTgLUoqxLZ4hY5UTm1wRA",
+        "cardStore": "st_BuPEdV5hhjcrq5ANjSgY8a",
+        "callDigest": "379e4de2bb56efe9faa039a9131af8f4f84e061b2a01e4a567e5afff444f06f8",
+        "requestKey": "48b607eca49c496f75b20fbc4a7aba6315e1b65e52451915900c90e66b47a1b3",
+        "credentialKey": "1dbf37acc8fdbb739f8f3c7c47ed90f66696d98d13f14ede69dd14e9c37c0bf6",
+        "caller": "did:key:z6Mkk82pVn8B76bbGGATTbqSZckYjNu7LCnqrnB8GgjpuCxa",
+        "family": [
+          {
+            "did": "did:key:z6Mkk82pVn8B76bbGGATTbqSZckYjNu7LCnqrnB8GgjpuCxa",
+            "parent": "did:key:z6MkkU87fiK4UvDvUyz1vLcUKA4fTgLUoqxLZ4hY5UTm1wRA"
+          }
+        ],
+        "action": "crm_lookup",
+        "target": "acme-dev",
+        "title": "Look up customers and email Asha",
+        "cardMldsaPublicKey": "ukCTshd-VMcd7E_GRX6Bt0wO8pSZURkVaMOU0jjwpJgGF31dkKWL55EF0xetqShOUj9on-q6X09EmduP3Qd2sIpIq8EsN0hUS5pBwj9iw0ofGA53tQQ_ZFDU3c1g6UC0Ry9dLT3SeC8gatXqmU_Y7tStvwPb9J5Qzt2IUJ9HNs3x1JRFtPhmbbk2lsjYmyfTcTP83w12cey5FhzYmm4eadMieKRZrDmZhWAl-o-VcjV6Iy8RQ97_9NusoVm0HJmorF8yYLPRZ9IJiFT5YrrH_wQXQ6BbQRYO7Kxrp2Nejr16g_ioxbEE3vntU8Le_mI19xbGfAv6uXECJKrvPE0oFtKh3pH__lBeTSA1e_iDWo6viHu-u833y6nm3DzTiaTOrvgowoQ_1QHCgSvCQGO-Dxm7i52W5gZuivHfgEzfXbJDa-YmFWzrU4vREm5gCrl535HEIccrmtgNKNt9g6HO6-cOb0beq9fpuFExPQcFsBcbkqZAXA3xYEjL4m97LAmE77KKd9det-NmkVkHJ_m4rbQ8-DNjFK-MDqnOKuUyaDchbm26uS02VDAP0oEN7khoZg5TyqFf1A4Ptl4s_-0GGKcYJivpOnSTxFuwT7dRpRKjZLJzso75Quu2qe3nvtdOo4W_-PByX3zhK75Vdeyg1y9PZbee84CfrSDMCDeusZnumHIxmauseBlpho94FaBLukyscOASVzU-nsxisJvfWEudQnNjud7r8qIF2jRI2HiErvE3ZLOxPzCjJnPtrINlGC7s1dRSnpaQdBXSqoMstMQFQs5vpg0aqSVlnBxDsnv7KlCGdPMneNWxvI7314MTXixMDrpOnYgMrR-z6xkmbUPkBYzOBt3ZcaD1JcQPsekh1kUpC4n0B4myWr7cqtQl6iWrs4VptYfd5AQnFNx-D8PvjW55ne97i9iscy_vEL8R53RLg_PrOHh2OTTo5Gb665DJgDNkzGLyB_L6AaQkFTBDKisi8ZTCUKRfOFCXfIvmakz42eRsiCudL7-iM1v24FFD9GV7quGbvlIA06mm0nXByNKRNk6OtU7SfRqCzwNUuD7fdONw5ut4R4dXWDOVcL7b2rwjP3TMK4bvZ6Qsg3gUHuGGG13x7UHGrnHm8I8HnIUv15xy8IVYUU5C59Eybl8lWuz1dxen-Lz5RajU9W8KV8l-B3XVbcPJPTZuz9YlwSMg2xZQNR6iTM9sJ_FaLAMoXiO_09Kz7rdKUxDuOmyOdNKuTs758GQ_-e-A4KRi_P5SMmIy9_haUQ4kCHQwEWpVRV1XvoLOXGTqBwoZKPNPobr25JQgCxo0M_jDKCalH04C_8md8lUNhjZlW6b93TadaeHsrC_JHNHWB1n7t8IVHV0wux70VZBuram-XxWvBqs45hWwZ6KiAgFPZv8mUpYNs4QLtPTGgILLOTx1-RTFe06-fnx2knX7RQXNl_YmwaAk65rNAZkWr7lkXSD4rkvxFn_9hW2K_ifHWVZcY2o2yXMpg-_EcAefr6LdF6c4DgTeIVPodZClT-kTeSX1ohtw8Ek_cszmLZ-mzV7C0GLq5rKqkgeqBtbj4MiF_W7cpIW8KrgfZqwVAIDPjbpi-JklYTmTbl4gia0YzzX8KQXlvzHoBDtMDW4H3dFTf_7no4mfMJGKqg3-FnX91EBE6B4UJbZHYk8b7_h29kKFsIaGTE-JTTGvwL6Xw-I29OdmH3cIO_x5oE41M75FWOjhZoRmpRoozEg_FutQOal63u0Tz",
+        "takes": [
+          {
+            "key": "job:uEiA2m5kGun__f62tiBi802i3uWTcCYzlNsbrzWcG0SMzzA:l1",
+            "keyHex": "fc2057e8169748ddd8272455189b7783948bfd6724e430d3379ed74b6919204c",
+            "kind": "different",
+            "lineId": "l1",
+            "noun": "customers",
+            "limit": 20,
+            "valueDigest": "be8c5eaba5bd67d8df738d729cb14e70fb7ebdd75fbe37c0a8878238e69a1ec2"
+          }
+        ]
+      },
+      "arguments": {
+        "customer_id": "C5"
+      },
+      "taken": {
+        "answer": "already_used"
+      },
+      "answer": {
+        "allowed": false,
+        "code": "job_already_used",
+        "reason": "call already counted",
+        "detail": "This signed call was counted once already. Sign the call again to make a new one."
+      }
+    },
+    {
+      "what": "the one email",
+      "now": "2026-12-28T12:05:00Z",
+      "check": {
+        "kind": "limited",
+        "cardDigest": "uEiA2m5kGun__f62tiBi802i3uWTcCYzlNsbrzWcG0SMzzA",
+        "cardId": "DzgkKtWNoz4N1N6GfSoMrY",
+        "cardIssuer": "did:key:z6MkkU87fiK4UvDvUyz1vLcUKA4fTgLUoqxLZ4hY5UTm1wRA",
+        "cardStore": "st_BuPEdV5hhjcrq5ANjSgY8a",
+        "callDigest": "c76de7ede500e9d82319c4d1f97429e9083b713c62eb43d86eb96a86c00dae5d",
+        "requestKey": "391139f354cd0437ebc310734cc1d0e35c774ea6dab23b281e08bc9d21c5f4a8",
+        "credentialKey": "bfaedfd74ac8253fc6769141f56fe960774954d58e45d58f5bc645b8fb7733cc",
+        "caller": "did:key:z6Mkk82pVn8B76bbGGATTbqSZckYjNu7LCnqrnB8GgjpuCxa",
+        "family": [
+          {
+            "did": "did:key:z6Mkk82pVn8B76bbGGATTbqSZckYjNu7LCnqrnB8GgjpuCxa",
+            "parent": "did:key:z6MkkU87fiK4UvDvUyz1vLcUKA4fTgLUoqxLZ4hY5UTm1wRA"
+          }
+        ],
+        "action": "send_email",
+        "target": "acme-dev",
+        "title": "Look up customers and email Asha",
+        "cardMldsaPublicKey": "ukCTshd-VMcd7E_GRX6Bt0wO8pSZURkVaMOU0jjwpJgGF31dkKWL55EF0xetqShOUj9on-q6X09EmduP3Qd2sIpIq8EsN0hUS5pBwj9iw0ofGA53tQQ_ZFDU3c1g6UC0Ry9dLT3SeC8gatXqmU_Y7tStvwPb9J5Qzt2IUJ9HNs3x1JRFtPhmbbk2lsjYmyfTcTP83w12cey5FhzYmm4eadMieKRZrDmZhWAl-o-VcjV6Iy8RQ97_9NusoVm0HJmorF8yYLPRZ9IJiFT5YrrH_wQXQ6BbQRYO7Kxrp2Nejr16g_ioxbEE3vntU8Le_mI19xbGfAv6uXECJKrvPE0oFtKh3pH__lBeTSA1e_iDWo6viHu-u833y6nm3DzTiaTOrvgowoQ_1QHCgSvCQGO-Dxm7i52W5gZuivHfgEzfXbJDa-YmFWzrU4vREm5gCrl535HEIccrmtgNKNt9g6HO6-cOb0beq9fpuFExPQcFsBcbkqZAXA3xYEjL4m97LAmE77KKd9det-NmkVkHJ_m4rbQ8-DNjFK-MDqnOKuUyaDchbm26uS02VDAP0oEN7khoZg5TyqFf1A4Ptl4s_-0GGKcYJivpOnSTxFuwT7dRpRKjZLJzso75Quu2qe3nvtdOo4W_-PByX3zhK75Vdeyg1y9PZbee84CfrSDMCDeusZnumHIxmauseBlpho94FaBLukyscOASVzU-nsxisJvfWEudQnNjud7r8qIF2jRI2HiErvE3ZLOxPzCjJnPtrINlGC7s1dRSnpaQdBXSqoMstMQFQs5vpg0aqSVlnBxDsnv7KlCGdPMneNWxvI7314MTXixMDrpOnYgMrR-z6xkmbUPkBYzOBt3ZcaD1JcQPsekh1kUpC4n0B4myWr7cqtQl6iWrs4VptYfd5AQnFNx-D8PvjW55ne97i9iscy_vEL8R53RLg_PrOHh2OTTo5Gb665DJgDNkzGLyB_L6AaQkFTBDKisi8ZTCUKRfOFCXfIvmakz42eRsiCudL7-iM1v24FFD9GV7quGbvlIA06mm0nXByNKRNk6OtU7SfRqCzwNUuD7fdONw5ut4R4dXWDOVcL7b2rwjP3TMK4bvZ6Qsg3gUHuGGG13x7UHGrnHm8I8HnIUv15xy8IVYUU5C59Eybl8lWuz1dxen-Lz5RajU9W8KV8l-B3XVbcPJPTZuz9YlwSMg2xZQNR6iTM9sJ_FaLAMoXiO_09Kz7rdKUxDuOmyOdNKuTs758GQ_-e-A4KRi_P5SMmIy9_haUQ4kCHQwEWpVRV1XvoLOXGTqBwoZKPNPobr25JQgCxo0M_jDKCalH04C_8md8lUNhjZlW6b93TadaeHsrC_JHNHWB1n7t8IVHV0wux70VZBuram-XxWvBqs45hWwZ6KiAgFPZv8mUpYNs4QLtPTGgILLOTx1-RTFe06-fnx2knX7RQXNl_YmwaAk65rNAZkWr7lkXSD4rkvxFn_9hW2K_ifHWVZcY2o2yXMpg-_EcAefr6LdF6c4DgTeIVPodZClT-kTeSX1ohtw8Ek_cszmLZ-mzV7C0GLq5rKqkgeqBtbj4MiF_W7cpIW8KrgfZqwVAIDPjbpi-JklYTmTbl4gia0YzzX8KQXlvzHoBDtMDW4H3dFTf_7no4mfMJGKqg3-FnX91EBE6B4UJbZHYk8b7_h29kKFsIaGTE-JTTGvwL6Xw-I29OdmH3cIO_x5oE41M75FWOjhZoRmpRoozEg_FutQOal63u0Tz",
+        "takes": [
+          {
+            "key": "job:uEiA2m5kGun__f62tiBi802i3uWTcCYzlNsbrzWcG0SMzzA:l2",
+            "keyHex": "9f1b57f8df6798b1c0f2ba6c7923166e47c11a681913a8124ad2d8aa3a29adf6",
+            "kind": "calls",
+            "lineId": "l2",
+            "noun": "calls to send_email",
+            "limit": 1
+          }
+        ]
+      },
+      "arguments": {
+        "to": "asha@acme.com"
+      },
+      "taken": {
+        "answer": "allowed"
+      },
+      "answer": {
+        "allowed": true
+      }
+    },
+    {
+      "what": "a second email: full",
+      "now": "2026-12-28T12:05:00Z",
+      "check": {
+        "kind": "limited",
+        "cardDigest": "uEiA2m5kGun__f62tiBi802i3uWTcCYzlNsbrzWcG0SMzzA",
+        "cardId": "DzgkKtWNoz4N1N6GfSoMrY",
+        "cardIssuer": "did:key:z6MkkU87fiK4UvDvUyz1vLcUKA4fTgLUoqxLZ4hY5UTm1wRA",
+        "cardStore": "st_BuPEdV5hhjcrq5ANjSgY8a",
+        "callDigest": "c76de7ede500e9d82319c4d1f97429e9083b713c62eb43d86eb96a86c00dae5d",
+        "requestKey": "391139f354cd0437ebc310734cc1d0e35c774ea6dab23b281e08bc9d21c5f4a8",
+        "credentialKey": "63d7ae34ce00e7f8ca20387153946040bc3593e76f5e5d15d9075396ab6b3e8a",
+        "caller": "did:key:z6Mkk82pVn8B76bbGGATTbqSZckYjNu7LCnqrnB8GgjpuCxa",
+        "family": [
+          {
+            "did": "did:key:z6Mkk82pVn8B76bbGGATTbqSZckYjNu7LCnqrnB8GgjpuCxa",
+            "parent": "did:key:z6MkkU87fiK4UvDvUyz1vLcUKA4fTgLUoqxLZ4hY5UTm1wRA"
+          }
+        ],
+        "action": "send_email",
+        "target": "acme-dev",
+        "title": "Look up customers and email Asha",
+        "cardMldsaPublicKey": "ukCTshd-VMcd7E_GRX6Bt0wO8pSZURkVaMOU0jjwpJgGF31dkKWL55EF0xetqShOUj9on-q6X09EmduP3Qd2sIpIq8EsN0hUS5pBwj9iw0ofGA53tQQ_ZFDU3c1g6UC0Ry9dLT3SeC8gatXqmU_Y7tStvwPb9J5Qzt2IUJ9HNs3x1JRFtPhmbbk2lsjYmyfTcTP83w12cey5FhzYmm4eadMieKRZrDmZhWAl-o-VcjV6Iy8RQ97_9NusoVm0HJmorF8yYLPRZ9IJiFT5YrrH_wQXQ6BbQRYO7Kxrp2Nejr16g_ioxbEE3vntU8Le_mI19xbGfAv6uXECJKrvPE0oFtKh3pH__lBeTSA1e_iDWo6viHu-u833y6nm3DzTiaTOrvgowoQ_1QHCgSvCQGO-Dxm7i52W5gZuivHfgEzfXbJDa-YmFWzrU4vREm5gCrl535HEIccrmtgNKNt9g6HO6-cOb0beq9fpuFExPQcFsBcbkqZAXA3xYEjL4m97LAmE77KKd9det-NmkVkHJ_m4rbQ8-DNjFK-MDqnOKuUyaDchbm26uS02VDAP0oEN7khoZg5TyqFf1A4Ptl4s_-0GGKcYJivpOnSTxFuwT7dRpRKjZLJzso75Quu2qe3nvtdOo4W_-PByX3zhK75Vdeyg1y9PZbee84CfrSDMCDeusZnumHIxmauseBlpho94FaBLukyscOASVzU-nsxisJvfWEudQnNjud7r8qIF2jRI2HiErvE3ZLOxPzCjJnPtrINlGC7s1dRSnpaQdBXSqoMstMQFQs5vpg0aqSVlnBxDsnv7KlCGdPMneNWxvI7314MTXixMDrpOnYgMrR-z6xkmbUPkBYzOBt3ZcaD1JcQPsekh1kUpC4n0B4myWr7cqtQl6iWrs4VptYfd5AQnFNx-D8PvjW55ne97i9iscy_vEL8R53RLg_PrOHh2OTTo5Gb665DJgDNkzGLyB_L6AaQkFTBDKisi8ZTCUKRfOFCXfIvmakz42eRsiCudL7-iM1v24FFD9GV7quGbvlIA06mm0nXByNKRNk6OtU7SfRqCzwNUuD7fdONw5ut4R4dXWDOVcL7b2rwjP3TMK4bvZ6Qsg3gUHuGGG13x7UHGrnHm8I8HnIUv15xy8IVYUU5C59Eybl8lWuz1dxen-Lz5RajU9W8KV8l-B3XVbcPJPTZuz9YlwSMg2xZQNR6iTM9sJ_FaLAMoXiO_09Kz7rdKUxDuOmyOdNKuTs758GQ_-e-A4KRi_P5SMmIy9_haUQ4kCHQwEWpVRV1XvoLOXGTqBwoZKPNPobr25JQgCxo0M_jDKCalH04C_8md8lUNhjZlW6b93TadaeHsrC_JHNHWB1n7t8IVHV0wux70VZBuram-XxWvBqs45hWwZ6KiAgFPZv8mUpYNs4QLtPTGgILLOTx1-RTFe06-fnx2knX7RQXNl_YmwaAk65rNAZkWr7lkXSD4rkvxFn_9hW2K_ifHWVZcY2o2yXMpg-_EcAefr6LdF6c4DgTeIVPodZClT-kTeSX1ohtw8Ek_cszmLZ-mzV7C0GLq5rKqkgeqBtbj4MiF_W7cpIW8KrgfZqwVAIDPjbpi-JklYTmTbl4gia0YzzX8KQXlvzHoBDtMDW4H3dFTf_7no4mfMJGKqg3-FnX91EBE6B4UJbZHYk8b7_h29kKFsIaGTE-JTTGvwL6Xw-I29OdmH3cIO_x5oE41M75FWOjhZoRmpRoozEg_FutQOal63u0Tz",
+        "takes": [
+          {
+            "key": "job:uEiA2m5kGun__f62tiBi802i3uWTcCYzlNsbrzWcG0SMzzA:l2",
+            "keyHex": "9f1b57f8df6798b1c0f2ba6c7923166e47c11a681913a8124ad2d8aa3a29adf6",
+            "kind": "calls",
+            "lineId": "l2",
+            "noun": "calls to send_email",
+            "limit": 1
+          }
+        ]
+      },
+      "arguments": {
+        "to": "asha@acme.com"
+      },
+      "taken": {
+        "answer": "full",
+        "full": {
+          "lineId": "l2",
+          "used": 1,
+          "limit": 1,
+          "noun": "calls to send_email",
+          "kind": "calls"
+        },
+        "request": 3
+      },
+      "answer": {
+        "allowed": false,
+        "code": "job_full",
+        "reason": "job limit reached",
+        "detail": "Stopped: 1 of 1 calls to send_email used. Ask the owner for more. Request 3 is waiting for the owner."
+      }
+    },
+    {
+      "what": "deploy waits for the owner",
+      "now": "2026-12-28T12:05:00Z",
+      "check": {
+        "kind": "ask",
+        "cardDigest": "uEiA2m5kGun__f62tiBi802i3uWTcCYzlNsbrzWcG0SMzzA",
+        "cardId": "DzgkKtWNoz4N1N6GfSoMrY",
+        "cardIssuer": "did:key:z6MkkU87fiK4UvDvUyz1vLcUKA4fTgLUoqxLZ4hY5UTm1wRA",
+        "cardStore": "st_BuPEdV5hhjcrq5ANjSgY8a",
+        "callDigest": "18d38e82af5da56334e8f6e3192c76b91ac5a57dbd5312ca19e7ce56283ca719",
+        "requestKey": "1c9a91d16a3ea174474bc5d4753ab5613d73706ff4574ea6b057456dc023b461",
+        "credentialKey": "1d365eac1b9bf7e309168946084ab3ecb54c1118a33b4f82c7a17493be233ee4",
+        "caller": "did:key:z6Mkk82pVn8B76bbGGATTbqSZckYjNu7LCnqrnB8GgjpuCxa",
+        "family": [
+          {
+            "did": "did:key:z6Mkk82pVn8B76bbGGATTbqSZckYjNu7LCnqrnB8GgjpuCxa",
+            "parent": "did:key:z6MkkU87fiK4UvDvUyz1vLcUKA4fTgLUoqxLZ4hY5UTm1wRA"
+          }
+        ],
+        "action": "deploy",
+        "target": "acme-dev",
+        "title": "Look up customers and email Asha",
+        "cardMldsaPublicKey": "ukCTshd-VMcd7E_GRX6Bt0wO8pSZURkVaMOU0jjwpJgGF31dkKWL55EF0xetqShOUj9on-q6X09EmduP3Qd2sIpIq8EsN0hUS5pBwj9iw0ofGA53tQQ_ZFDU3c1g6UC0Ry9dLT3SeC8gatXqmU_Y7tStvwPb9J5Qzt2IUJ9HNs3x1JRFtPhmbbk2lsjYmyfTcTP83w12cey5FhzYmm4eadMieKRZrDmZhWAl-o-VcjV6Iy8RQ97_9NusoVm0HJmorF8yYLPRZ9IJiFT5YrrH_wQXQ6BbQRYO7Kxrp2Nejr16g_ioxbEE3vntU8Le_mI19xbGfAv6uXECJKrvPE0oFtKh3pH__lBeTSA1e_iDWo6viHu-u833y6nm3DzTiaTOrvgowoQ_1QHCgSvCQGO-Dxm7i52W5gZuivHfgEzfXbJDa-YmFWzrU4vREm5gCrl535HEIccrmtgNKNt9g6HO6-cOb0beq9fpuFExPQcFsBcbkqZAXA3xYEjL4m97LAmE77KKd9det-NmkVkHJ_m4rbQ8-DNjFK-MDqnOKuUyaDchbm26uS02VDAP0oEN7khoZg5TyqFf1A4Ptl4s_-0GGKcYJivpOnSTxFuwT7dRpRKjZLJzso75Quu2qe3nvtdOo4W_-PByX3zhK75Vdeyg1y9PZbee84CfrSDMCDeusZnumHIxmauseBlpho94FaBLukyscOASVzU-nsxisJvfWEudQnNjud7r8qIF2jRI2HiErvE3ZLOxPzCjJnPtrINlGC7s1dRSnpaQdBXSqoMstMQFQs5vpg0aqSVlnBxDsnv7KlCGdPMneNWxvI7314MTXixMDrpOnYgMrR-z6xkmbUPkBYzOBt3ZcaD1JcQPsekh1kUpC4n0B4myWr7cqtQl6iWrs4VptYfd5AQnFNx-D8PvjW55ne97i9iscy_vEL8R53RLg_PrOHh2OTTo5Gb665DJgDNkzGLyB_L6AaQkFTBDKisi8ZTCUKRfOFCXfIvmakz42eRsiCudL7-iM1v24FFD9GV7quGbvlIA06mm0nXByNKRNk6OtU7SfRqCzwNUuD7fdONw5ut4R4dXWDOVcL7b2rwjP3TMK4bvZ6Qsg3gUHuGGG13x7UHGrnHm8I8HnIUv15xy8IVYUU5C59Eybl8lWuz1dxen-Lz5RajU9W8KV8l-B3XVbcPJPTZuz9YlwSMg2xZQNR6iTM9sJ_FaLAMoXiO_09Kz7rdKUxDuOmyOdNKuTs758GQ_-e-A4KRi_P5SMmIy9_haUQ4kCHQwEWpVRV1XvoLOXGTqBwoZKPNPobr25JQgCxo0M_jDKCalH04C_8md8lUNhjZlW6b93TadaeHsrC_JHNHWB1n7t8IVHV0wux70VZBuram-XxWvBqs45hWwZ6KiAgFPZv8mUpYNs4QLtPTGgILLOTx1-RTFe06-fnx2knX7RQXNl_YmwaAk65rNAZkWr7lkXSD4rkvxFn_9hW2K_ifHWVZcY2o2yXMpg-_EcAefr6LdF6c4DgTeIVPodZClT-kTeSX1ohtw8Ek_cszmLZ-mzV7C0GLq5rKqkgeqBtbj4MiF_W7cpIW8KrgfZqwVAIDPjbpi-JklYTmTbl4gia0YzzX8KQXlvzHoBDtMDW4H3dFTf_7no4mfMJGKqg3-FnX91EBE6B4UJbZHYk8b7_h29kKFsIaGTE-JTTGvwL6Xw-I29OdmH3cIO_x5oE41M75FWOjhZoRmpRoozEg_FutQOal63u0Tz",
+        "takes": [
+          {
+            "key": "job:uEiA2m5kGun__f62tiBi802i3uWTcCYzlNsbrzWcG0SMzzA:a1",
+            "keyHex": "46a6709c260a2314c0879a201e115150310ce7e12cdeb2cc982ca18d35183bc1",
+            "kind": "ask",
+            "lineId": "a1",
+            "noun": "calls to deploy"
+          }
+        ]
+      },
+      "arguments": {
+        "env": "prod"
+      },
+      "taken": {
+        "answer": "need_approval",
+        "request": 4
+      },
+      "answer": {
+        "allowed": false,
+        "code": "job_ask",
+        "reason": "needs the owner's approval",
+        "detail": "Waiting: 'deploy' needs the owner's yes first. Ask the owner. Request 4 is waiting for the owner."
+      }
+    },
+    {
+      "what": "another helper asks for the same deploy: the lead's yes is not its own",
+      "now": "2026-12-28T12:05:00Z",
+      "check": {
+        "kind": "ask",
+        "cardDigest": "uEiA2m5kGun__f62tiBi802i3uWTcCYzlNsbrzWcG0SMzzA",
+        "cardId": "DzgkKtWNoz4N1N6GfSoMrY",
+        "cardIssuer": "did:key:z6MkkU87fiK4UvDvUyz1vLcUKA4fTgLUoqxLZ4hY5UTm1wRA",
+        "cardStore": "st_BuPEdV5hhjcrq5ANjSgY8a",
+        "callDigest": "18d38e82af5da56334e8f6e3192c76b91ac5a57dbd5312ca19e7ce56283ca719",
+        "requestKey": "5a6212dcc5235ad186c943fb1516f78b05eee99bc81fd4e85c9e83225c28ab10",
+        "credentialKey": "383256c4825f4dfc785131d7d9b8aa5838d83b30430ab26cf0e7c6ed8cfd6f1f",
+        "caller": "did:key:z6MkiidTEmFPe9jVhykNQg6TEo6UpQkUQbBsTPr3NsVx3UMN",
+        "family": [
+          {
+            "did": "did:key:z6Mkk82pVn8B76bbGGATTbqSZckYjNu7LCnqrnB8GgjpuCxa",
+            "parent": "did:key:z6MkkU87fiK4UvDvUyz1vLcUKA4fTgLUoqxLZ4hY5UTm1wRA"
+          },
+          {
+            "did": "did:key:z6MkiidTEmFPe9jVhykNQg6TEo6UpQkUQbBsTPr3NsVx3UMN",
+            "parent": "did:key:z6Mkk82pVn8B76bbGGATTbqSZckYjNu7LCnqrnB8GgjpuCxa"
+          }
+        ],
+        "action": "deploy",
+        "target": "acme-dev",
+        "title": "Look up customers and email Asha",
+        "cardMldsaPublicKey": "ukCTshd-VMcd7E_GRX6Bt0wO8pSZURkVaMOU0jjwpJgGF31dkKWL55EF0xetqShOUj9on-q6X09EmduP3Qd2sIpIq8EsN0hUS5pBwj9iw0ofGA53tQQ_ZFDU3c1g6UC0Ry9dLT3SeC8gatXqmU_Y7tStvwPb9J5Qzt2IUJ9HNs3x1JRFtPhmbbk2lsjYmyfTcTP83w12cey5FhzYmm4eadMieKRZrDmZhWAl-o-VcjV6Iy8RQ97_9NusoVm0HJmorF8yYLPRZ9IJiFT5YrrH_wQXQ6BbQRYO7Kxrp2Nejr16g_ioxbEE3vntU8Le_mI19xbGfAv6uXECJKrvPE0oFtKh3pH__lBeTSA1e_iDWo6viHu-u833y6nm3DzTiaTOrvgowoQ_1QHCgSvCQGO-Dxm7i52W5gZuivHfgEzfXbJDa-YmFWzrU4vREm5gCrl535HEIccrmtgNKNt9g6HO6-cOb0beq9fpuFExPQcFsBcbkqZAXA3xYEjL4m97LAmE77KKd9det-NmkVkHJ_m4rbQ8-DNjFK-MDqnOKuUyaDchbm26uS02VDAP0oEN7khoZg5TyqFf1A4Ptl4s_-0GGKcYJivpOnSTxFuwT7dRpRKjZLJzso75Quu2qe3nvtdOo4W_-PByX3zhK75Vdeyg1y9PZbee84CfrSDMCDeusZnumHIxmauseBlpho94FaBLukyscOASVzU-nsxisJvfWEudQnNjud7r8qIF2jRI2HiErvE3ZLOxPzCjJnPtrINlGC7s1dRSnpaQdBXSqoMstMQFQs5vpg0aqSVlnBxDsnv7KlCGdPMneNWxvI7314MTXixMDrpOnYgMrR-z6xkmbUPkBYzOBt3ZcaD1JcQPsekh1kUpC4n0B4myWr7cqtQl6iWrs4VptYfd5AQnFNx-D8PvjW55ne97i9iscy_vEL8R53RLg_PrOHh2OTTo5Gb665DJgDNkzGLyB_L6AaQkFTBDKisi8ZTCUKRfOFCXfIvmakz42eRsiCudL7-iM1v24FFD9GV7quGbvlIA06mm0nXByNKRNk6OtU7SfRqCzwNUuD7fdONw5ut4R4dXWDOVcL7b2rwjP3TMK4bvZ6Qsg3gUHuGGG13x7UHGrnHm8I8HnIUv15xy8IVYUU5C59Eybl8lWuz1dxen-Lz5RajU9W8KV8l-B3XVbcPJPTZuz9YlwSMg2xZQNR6iTM9sJ_FaLAMoXiO_09Kz7rdKUxDuOmyOdNKuTs758GQ_-e-A4KRi_P5SMmIy9_haUQ4kCHQwEWpVRV1XvoLOXGTqBwoZKPNPobr25JQgCxo0M_jDKCalH04C_8md8lUNhjZlW6b93TadaeHsrC_JHNHWB1n7t8IVHV0wux70VZBuram-XxWvBqs45hWwZ6KiAgFPZv8mUpYNs4QLtPTGgILLOTx1-RTFe06-fnx2knX7RQXNl_YmwaAk65rNAZkWr7lkXSD4rkvxFn_9hW2K_ifHWVZcY2o2yXMpg-_EcAefr6LdF6c4DgTeIVPodZClT-kTeSX1ohtw8Ek_cszmLZ-mzV7C0GLq5rKqkgeqBtbj4MiF_W7cpIW8KrgfZqwVAIDPjbpi-JklYTmTbl4gia0YzzX8KQXlvzHoBDtMDW4H3dFTf_7no4mfMJGKqg3-FnX91EBE6B4UJbZHYk8b7_h29kKFsIaGTE-JTTGvwL6Xw-I29OdmH3cIO_x5oE41M75FWOjhZoRmpRoozEg_FutQOal63u0Tz",
+        "takes": [
+          {
+            "key": "job:uEiA2m5kGun__f62tiBi802i3uWTcCYzlNsbrzWcG0SMzzA:a1",
+            "keyHex": "46a6709c260a2314c0879a201e115150310ce7e12cdeb2cc982ca18d35183bc1",
+            "kind": "ask",
+            "lineId": "a1",
+            "noun": "calls to deploy"
+          }
+        ]
+      },
+      "arguments": {
+        "env": "prod"
+      },
+      "taken": {
+        "answer": "need_approval",
+        "request": 5
+      },
+      "answer": {
+        "allowed": false,
+        "code": "job_ask",
+        "reason": "needs the owner's approval",
+        "detail": "Waiting: 'deploy' needs the owner's yes first. Ask the owner. Request 5 is waiting for the owner."
+      }
+    },
+    {
+      "what": "the owner said yes: deploy goes once",
+      "now": "2026-12-28T12:05:00Z",
+      "check": {
+        "kind": "ask",
+        "cardDigest": "uEiA2m5kGun__f62tiBi802i3uWTcCYzlNsbrzWcG0SMzzA",
+        "cardId": "DzgkKtWNoz4N1N6GfSoMrY",
+        "cardIssuer": "did:key:z6MkkU87fiK4UvDvUyz1vLcUKA4fTgLUoqxLZ4hY5UTm1wRA",
+        "cardStore": "st_BuPEdV5hhjcrq5ANjSgY8a",
+        "callDigest": "18d38e82af5da56334e8f6e3192c76b91ac5a57dbd5312ca19e7ce56283ca719",
+        "requestKey": "1c9a91d16a3ea174474bc5d4753ab5613d73706ff4574ea6b057456dc023b461",
+        "credentialKey": "208b571f198d7925b7ff114284b3d80655558b7da0a2b284a5ac9680fe2db18d",
+        "caller": "did:key:z6Mkk82pVn8B76bbGGATTbqSZckYjNu7LCnqrnB8GgjpuCxa",
+        "family": [
+          {
+            "did": "did:key:z6Mkk82pVn8B76bbGGATTbqSZckYjNu7LCnqrnB8GgjpuCxa",
+            "parent": "did:key:z6MkkU87fiK4UvDvUyz1vLcUKA4fTgLUoqxLZ4hY5UTm1wRA"
+          }
+        ],
+        "action": "deploy",
+        "target": "acme-dev",
+        "title": "Look up customers and email Asha",
+        "cardMldsaPublicKey": "ukCTshd-VMcd7E_GRX6Bt0wO8pSZURkVaMOU0jjwpJgGF31dkKWL55EF0xetqShOUj9on-q6X09EmduP3Qd2sIpIq8EsN0hUS5pBwj9iw0ofGA53tQQ_ZFDU3c1g6UC0Ry9dLT3SeC8gatXqmU_Y7tStvwPb9J5Qzt2IUJ9HNs3x1JRFtPhmbbk2lsjYmyfTcTP83w12cey5FhzYmm4eadMieKRZrDmZhWAl-o-VcjV6Iy8RQ97_9NusoVm0HJmorF8yYLPRZ9IJiFT5YrrH_wQXQ6BbQRYO7Kxrp2Nejr16g_ioxbEE3vntU8Le_mI19xbGfAv6uXECJKrvPE0oFtKh3pH__lBeTSA1e_iDWo6viHu-u833y6nm3DzTiaTOrvgowoQ_1QHCgSvCQGO-Dxm7i52W5gZuivHfgEzfXbJDa-YmFWzrU4vREm5gCrl535HEIccrmtgNKNt9g6HO6-cOb0beq9fpuFExPQcFsBcbkqZAXA3xYEjL4m97LAmE77KKd9det-NmkVkHJ_m4rbQ8-DNjFK-MDqnOKuUyaDchbm26uS02VDAP0oEN7khoZg5TyqFf1A4Ptl4s_-0GGKcYJivpOnSTxFuwT7dRpRKjZLJzso75Quu2qe3nvtdOo4W_-PByX3zhK75Vdeyg1y9PZbee84CfrSDMCDeusZnumHIxmauseBlpho94FaBLukyscOASVzU-nsxisJvfWEudQnNjud7r8qIF2jRI2HiErvE3ZLOxPzCjJnPtrINlGC7s1dRSnpaQdBXSqoMstMQFQs5vpg0aqSVlnBxDsnv7KlCGdPMneNWxvI7314MTXixMDrpOnYgMrR-z6xkmbUPkBYzOBt3ZcaD1JcQPsekh1kUpC4n0B4myWr7cqtQl6iWrs4VptYfd5AQnFNx-D8PvjW55ne97i9iscy_vEL8R53RLg_PrOHh2OTTo5Gb665DJgDNkzGLyB_L6AaQkFTBDKisi8ZTCUKRfOFCXfIvmakz42eRsiCudL7-iM1v24FFD9GV7quGbvlIA06mm0nXByNKRNk6OtU7SfRqCzwNUuD7fdONw5ut4R4dXWDOVcL7b2rwjP3TMK4bvZ6Qsg3gUHuGGG13x7UHGrnHm8I8HnIUv15xy8IVYUU5C59Eybl8lWuz1dxen-Lz5RajU9W8KV8l-B3XVbcPJPTZuz9YlwSMg2xZQNR6iTM9sJ_FaLAMoXiO_09Kz7rdKUxDuOmyOdNKuTs758GQ_-e-A4KRi_P5SMmIy9_haUQ4kCHQwEWpVRV1XvoLOXGTqBwoZKPNPobr25JQgCxo0M_jDKCalH04C_8md8lUNhjZlW6b93TadaeHsrC_JHNHWB1n7t8IVHV0wux70VZBuram-XxWvBqs45hWwZ6KiAgFPZv8mUpYNs4QLtPTGgILLOTx1-RTFe06-fnx2knX7RQXNl_YmwaAk65rNAZkWr7lkXSD4rkvxFn_9hW2K_ifHWVZcY2o2yXMpg-_EcAefr6LdF6c4DgTeIVPodZClT-kTeSX1ohtw8Ek_cszmLZ-mzV7C0GLq5rKqkgeqBtbj4MiF_W7cpIW8KrgfZqwVAIDPjbpi-JklYTmTbl4gia0YzzX8KQXlvzHoBDtMDW4H3dFTf_7no4mfMJGKqg3-FnX91EBE6B4UJbZHYk8b7_h29kKFsIaGTE-JTTGvwL6Xw-I29OdmH3cIO_x5oE41M75FWOjhZoRmpRoozEg_FutQOal63u0Tz",
+        "takes": [
+          {
+            "key": "job:uEiA2m5kGun__f62tiBi802i3uWTcCYzlNsbrzWcG0SMzzA:a1",
+            "keyHex": "46a6709c260a2314c0879a201e115150310ce7e12cdeb2cc982ca18d35183bc1",
+            "kind": "ask",
+            "lineId": "a1",
+            "noun": "calls to deploy"
+          }
+        ]
+      },
+      "arguments": {
+        "env": "prod"
+      },
+      "taken": {
+        "answer": "allowed"
+      },
+      "answer": {
+        "allowed": true
+      }
+    },
+    {
+      "what": "a second deploy asks again",
+      "now": "2026-12-28T12:05:00Z",
+      "check": {
+        "kind": "ask",
+        "cardDigest": "uEiA2m5kGun__f62tiBi802i3uWTcCYzlNsbrzWcG0SMzzA",
+        "cardId": "DzgkKtWNoz4N1N6GfSoMrY",
+        "cardIssuer": "did:key:z6MkkU87fiK4UvDvUyz1vLcUKA4fTgLUoqxLZ4hY5UTm1wRA",
+        "cardStore": "st_BuPEdV5hhjcrq5ANjSgY8a",
+        "callDigest": "18d38e82af5da56334e8f6e3192c76b91ac5a57dbd5312ca19e7ce56283ca719",
+        "requestKey": "1c9a91d16a3ea174474bc5d4753ab5613d73706ff4574ea6b057456dc023b461",
+        "credentialKey": "2b1a5b181cedeb7e8266fcb36e70abf94a6e130bb484c4c05a91f1c80af46b04",
+        "caller": "did:key:z6Mkk82pVn8B76bbGGATTbqSZckYjNu7LCnqrnB8GgjpuCxa",
+        "family": [
+          {
+            "did": "did:key:z6Mkk82pVn8B76bbGGATTbqSZckYjNu7LCnqrnB8GgjpuCxa",
+            "parent": "did:key:z6MkkU87fiK4UvDvUyz1vLcUKA4fTgLUoqxLZ4hY5UTm1wRA"
+          }
+        ],
+        "action": "deploy",
+        "target": "acme-dev",
+        "title": "Look up customers and email Asha",
+        "cardMldsaPublicKey": "ukCTshd-VMcd7E_GRX6Bt0wO8pSZURkVaMOU0jjwpJgGF31dkKWL55EF0xetqShOUj9on-q6X09EmduP3Qd2sIpIq8EsN0hUS5pBwj9iw0ofGA53tQQ_ZFDU3c1g6UC0Ry9dLT3SeC8gatXqmU_Y7tStvwPb9J5Qzt2IUJ9HNs3x1JRFtPhmbbk2lsjYmyfTcTP83w12cey5FhzYmm4eadMieKRZrDmZhWAl-o-VcjV6Iy8RQ97_9NusoVm0HJmorF8yYLPRZ9IJiFT5YrrH_wQXQ6BbQRYO7Kxrp2Nejr16g_ioxbEE3vntU8Le_mI19xbGfAv6uXECJKrvPE0oFtKh3pH__lBeTSA1e_iDWo6viHu-u833y6nm3DzTiaTOrvgowoQ_1QHCgSvCQGO-Dxm7i52W5gZuivHfgEzfXbJDa-YmFWzrU4vREm5gCrl535HEIccrmtgNKNt9g6HO6-cOb0beq9fpuFExPQcFsBcbkqZAXA3xYEjL4m97LAmE77KKd9det-NmkVkHJ_m4rbQ8-DNjFK-MDqnOKuUyaDchbm26uS02VDAP0oEN7khoZg5TyqFf1A4Ptl4s_-0GGKcYJivpOnSTxFuwT7dRpRKjZLJzso75Quu2qe3nvtdOo4W_-PByX3zhK75Vdeyg1y9PZbee84CfrSDMCDeusZnumHIxmauseBlpho94FaBLukyscOASVzU-nsxisJvfWEudQnNjud7r8qIF2jRI2HiErvE3ZLOxPzCjJnPtrINlGC7s1dRSnpaQdBXSqoMstMQFQs5vpg0aqSVlnBxDsnv7KlCGdPMneNWxvI7314MTXixMDrpOnYgMrR-z6xkmbUPkBYzOBt3ZcaD1JcQPsekh1kUpC4n0B4myWr7cqtQl6iWrs4VptYfd5AQnFNx-D8PvjW55ne97i9iscy_vEL8R53RLg_PrOHh2OTTo5Gb665DJgDNkzGLyB_L6AaQkFTBDKisi8ZTCUKRfOFCXfIvmakz42eRsiCudL7-iM1v24FFD9GV7quGbvlIA06mm0nXByNKRNk6OtU7SfRqCzwNUuD7fdONw5ut4R4dXWDOVcL7b2rwjP3TMK4bvZ6Qsg3gUHuGGG13x7UHGrnHm8I8HnIUv15xy8IVYUU5C59Eybl8lWuz1dxen-Lz5RajU9W8KV8l-B3XVbcPJPTZuz9YlwSMg2xZQNR6iTM9sJ_FaLAMoXiO_09Kz7rdKUxDuOmyOdNKuTs758GQ_-e-A4KRi_P5SMmIy9_haUQ4kCHQwEWpVRV1XvoLOXGTqBwoZKPNPobr25JQgCxo0M_jDKCalH04C_8md8lUNhjZlW6b93TadaeHsrC_JHNHWB1n7t8IVHV0wux70VZBuram-XxWvBqs45hWwZ6KiAgFPZv8mUpYNs4QLtPTGgILLOTx1-RTFe06-fnx2knX7RQXNl_YmwaAk65rNAZkWr7lkXSD4rkvxFn_9hW2K_ifHWVZcY2o2yXMpg-_EcAefr6LdF6c4DgTeIVPodZClT-kTeSX1ohtw8Ek_cszmLZ-mzV7C0GLq5rKqkgeqBtbj4MiF_W7cpIW8KrgfZqwVAIDPjbpi-JklYTmTbl4gia0YzzX8KQXlvzHoBDtMDW4H3dFTf_7no4mfMJGKqg3-FnX91EBE6B4UJbZHYk8b7_h29kKFsIaGTE-JTTGvwL6Xw-I29OdmH3cIO_x5oE41M75FWOjhZoRmpRoozEg_FutQOal63u0Tz",
+        "takes": [
+          {
+            "key": "job:uEiA2m5kGun__f62tiBi802i3uWTcCYzlNsbrzWcG0SMzzA:a1",
+            "keyHex": "46a6709c260a2314c0879a201e115150310ce7e12cdeb2cc982ca18d35183bc1",
+            "kind": "ask",
+            "lineId": "a1",
+            "noun": "calls to deploy"
+          }
+        ]
+      },
+      "arguments": {
+        "env": "prod"
+      },
+      "taken": {
+        "answer": "need_approval",
+        "request": 6
+      },
+      "answer": {
+        "allowed": false,
+        "code": "job_ask",
+        "reason": "needs the owner's approval",
+        "detail": "Waiting: 'deploy' needs the owner's yes first. Ask the owner. Request 6 is waiting for the owner."
+      }
+    },
+    {
+      "what": "a yes that ran out is no yes when it is used: asked again",
+      "now": "2026-12-28T12:07:00Z",
+      "check": {
+        "kind": "ask",
+        "cardDigest": "uEiA2m5kGun__f62tiBi802i3uWTcCYzlNsbrzWcG0SMzzA",
+        "cardId": "DzgkKtWNoz4N1N6GfSoMrY",
+        "cardIssuer": "did:key:z6MkkU87fiK4UvDvUyz1vLcUKA4fTgLUoqxLZ4hY5UTm1wRA",
+        "cardStore": "st_BuPEdV5hhjcrq5ANjSgY8a",
+        "callDigest": "18d38e82af5da56334e8f6e3192c76b91ac5a57dbd5312ca19e7ce56283ca719",
+        "requestKey": "1c9a91d16a3ea174474bc5d4753ab5613d73706ff4574ea6b057456dc023b461",
+        "credentialKey": "bd746828655ffb61ab520b0652ef6fdd5effbeed590764a1b6ebedce6dee650b",
+        "caller": "did:key:z6Mkk82pVn8B76bbGGATTbqSZckYjNu7LCnqrnB8GgjpuCxa",
+        "family": [
+          {
+            "did": "did:key:z6Mkk82pVn8B76bbGGATTbqSZckYjNu7LCnqrnB8GgjpuCxa",
+            "parent": "did:key:z6MkkU87fiK4UvDvUyz1vLcUKA4fTgLUoqxLZ4hY5UTm1wRA"
+          }
+        ],
+        "action": "deploy",
+        "target": "acme-dev",
+        "title": "Look up customers and email Asha",
+        "cardMldsaPublicKey": "ukCTshd-VMcd7E_GRX6Bt0wO8pSZURkVaMOU0jjwpJgGF31dkKWL55EF0xetqShOUj9on-q6X09EmduP3Qd2sIpIq8EsN0hUS5pBwj9iw0ofGA53tQQ_ZFDU3c1g6UC0Ry9dLT3SeC8gatXqmU_Y7tStvwPb9J5Qzt2IUJ9HNs3x1JRFtPhmbbk2lsjYmyfTcTP83w12cey5FhzYmm4eadMieKRZrDmZhWAl-o-VcjV6Iy8RQ97_9NusoVm0HJmorF8yYLPRZ9IJiFT5YrrH_wQXQ6BbQRYO7Kxrp2Nejr16g_ioxbEE3vntU8Le_mI19xbGfAv6uXECJKrvPE0oFtKh3pH__lBeTSA1e_iDWo6viHu-u833y6nm3DzTiaTOrvgowoQ_1QHCgSvCQGO-Dxm7i52W5gZuivHfgEzfXbJDa-YmFWzrU4vREm5gCrl535HEIccrmtgNKNt9g6HO6-cOb0beq9fpuFExPQcFsBcbkqZAXA3xYEjL4m97LAmE77KKd9det-NmkVkHJ_m4rbQ8-DNjFK-MDqnOKuUyaDchbm26uS02VDAP0oEN7khoZg5TyqFf1A4Ptl4s_-0GGKcYJivpOnSTxFuwT7dRpRKjZLJzso75Quu2qe3nvtdOo4W_-PByX3zhK75Vdeyg1y9PZbee84CfrSDMCDeusZnumHIxmauseBlpho94FaBLukyscOASVzU-nsxisJvfWEudQnNjud7r8qIF2jRI2HiErvE3ZLOxPzCjJnPtrINlGC7s1dRSnpaQdBXSqoMstMQFQs5vpg0aqSVlnBxDsnv7KlCGdPMneNWxvI7314MTXixMDrpOnYgMrR-z6xkmbUPkBYzOBt3ZcaD1JcQPsekh1kUpC4n0B4myWr7cqtQl6iWrs4VptYfd5AQnFNx-D8PvjW55ne97i9iscy_vEL8R53RLg_PrOHh2OTTo5Gb665DJgDNkzGLyB_L6AaQkFTBDKisi8ZTCUKRfOFCXfIvmakz42eRsiCudL7-iM1v24FFD9GV7quGbvlIA06mm0nXByNKRNk6OtU7SfRqCzwNUuD7fdONw5ut4R4dXWDOVcL7b2rwjP3TMK4bvZ6Qsg3gUHuGGG13x7UHGrnHm8I8HnIUv15xy8IVYUU5C59Eybl8lWuz1dxen-Lz5RajU9W8KV8l-B3XVbcPJPTZuz9YlwSMg2xZQNR6iTM9sJ_FaLAMoXiO_09Kz7rdKUxDuOmyOdNKuTs758GQ_-e-A4KRi_P5SMmIy9_haUQ4kCHQwEWpVRV1XvoLOXGTqBwoZKPNPobr25JQgCxo0M_jDKCalH04C_8md8lUNhjZlW6b93TadaeHsrC_JHNHWB1n7t8IVHV0wux70VZBuram-XxWvBqs45hWwZ6KiAgFPZv8mUpYNs4QLtPTGgILLOTx1-RTFe06-fnx2knX7RQXNl_YmwaAk65rNAZkWr7lkXSD4rkvxFn_9hW2K_ifHWVZcY2o2yXMpg-_EcAefr6LdF6c4DgTeIVPodZClT-kTeSX1ohtw8Ek_cszmLZ-mzV7C0GLq5rKqkgeqBtbj4MiF_W7cpIW8KrgfZqwVAIDPjbpi-JklYTmTbl4gia0YzzX8KQXlvzHoBDtMDW4H3dFTf_7no4mfMJGKqg3-FnX91EBE6B4UJbZHYk8b7_h29kKFsIaGTE-JTTGvwL6Xw-I29OdmH3cIO_x5oE41M75FWOjhZoRmpRoozEg_FutQOal63u0Tz",
+        "takes": [
+          {
+            "key": "job:uEiA2m5kGun__f62tiBi802i3uWTcCYzlNsbrzWcG0SMzzA:a1",
+            "keyHex": "46a6709c260a2314c0879a201e115150310ce7e12cdeb2cc982ca18d35183bc1",
+            "kind": "ask",
+            "lineId": "a1",
+            "noun": "calls to deploy"
+          }
+        ]
+      },
+      "arguments": {
+        "env": "prod"
+      },
+      "taken": {
+        "answer": "need_approval",
+        "request": 7
+      },
+      "answer": {
+        "allowed": false,
+        "code": "job_ask",
+        "reason": "needs the owner's approval",
+        "detail": "Waiting: 'deploy' needs the owner's yes first. Ask the owner. Request 7 is waiting for the owner."
+      }
+    },
+    {
+      "what": "stopped: even a counted customer",
+      "now": "2026-12-28T12:05:00Z",
+      "check": {
+        "kind": "limited",
+        "cardDigest": "uEiA2m5kGun__f62tiBi802i3uWTcCYzlNsbrzWcG0SMzzA",
+        "cardId": "DzgkKtWNoz4N1N6GfSoMrY",
+        "cardIssuer": "did:key:z6MkkU87fiK4UvDvUyz1vLcUKA4fTgLUoqxLZ4hY5UTm1wRA",
+        "cardStore": "st_BuPEdV5hhjcrq5ANjSgY8a",
+        "callDigest": "85ae9417899b5a922c335a734174074884f96b5f1fcf1eb861d5b64855e564b3",
+        "requestKey": "79e9d05a3f10c60250959178848e20c456de19d612b4e5f27b462788c97f4cf1",
+        "credentialKey": "7fd2410a666636903a40a6bcacf97cd419c470f0b345ae86f91eeb9387c5f7fd",
+        "caller": "did:key:z6Mkk82pVn8B76bbGGATTbqSZckYjNu7LCnqrnB8GgjpuCxa",
+        "family": [
+          {
+            "did": "did:key:z6Mkk82pVn8B76bbGGATTbqSZckYjNu7LCnqrnB8GgjpuCxa",
+            "parent": "did:key:z6MkkU87fiK4UvDvUyz1vLcUKA4fTgLUoqxLZ4hY5UTm1wRA"
+          }
+        ],
+        "action": "crm_lookup",
+        "target": "acme-dev",
+        "title": "Look up customers and email Asha",
+        "cardMldsaPublicKey": "ukCTshd-VMcd7E_GRX6Bt0wO8pSZURkVaMOU0jjwpJgGF31dkKWL55EF0xetqShOUj9on-q6X09EmduP3Qd2sIpIq8EsN0hUS5pBwj9iw0ofGA53tQQ_ZFDU3c1g6UC0Ry9dLT3SeC8gatXqmU_Y7tStvwPb9J5Qzt2IUJ9HNs3x1JRFtPhmbbk2lsjYmyfTcTP83w12cey5FhzYmm4eadMieKRZrDmZhWAl-o-VcjV6Iy8RQ97_9NusoVm0HJmorF8yYLPRZ9IJiFT5YrrH_wQXQ6BbQRYO7Kxrp2Nejr16g_ioxbEE3vntU8Le_mI19xbGfAv6uXECJKrvPE0oFtKh3pH__lBeTSA1e_iDWo6viHu-u833y6nm3DzTiaTOrvgowoQ_1QHCgSvCQGO-Dxm7i52W5gZuivHfgEzfXbJDa-YmFWzrU4vREm5gCrl535HEIccrmtgNKNt9g6HO6-cOb0beq9fpuFExPQcFsBcbkqZAXA3xYEjL4m97LAmE77KKd9det-NmkVkHJ_m4rbQ8-DNjFK-MDqnOKuUyaDchbm26uS02VDAP0oEN7khoZg5TyqFf1A4Ptl4s_-0GGKcYJivpOnSTxFuwT7dRpRKjZLJzso75Quu2qe3nvtdOo4W_-PByX3zhK75Vdeyg1y9PZbee84CfrSDMCDeusZnumHIxmauseBlpho94FaBLukyscOASVzU-nsxisJvfWEudQnNjud7r8qIF2jRI2HiErvE3ZLOxPzCjJnPtrINlGC7s1dRSnpaQdBXSqoMstMQFQs5vpg0aqSVlnBxDsnv7KlCGdPMneNWxvI7314MTXixMDrpOnYgMrR-z6xkmbUPkBYzOBt3ZcaD1JcQPsekh1kUpC4n0B4myWr7cqtQl6iWrs4VptYfd5AQnFNx-D8PvjW55ne97i9iscy_vEL8R53RLg_PrOHh2OTTo5Gb665DJgDNkzGLyB_L6AaQkFTBDKisi8ZTCUKRfOFCXfIvmakz42eRsiCudL7-iM1v24FFD9GV7quGbvlIA06mm0nXByNKRNk6OtU7SfRqCzwNUuD7fdONw5ut4R4dXWDOVcL7b2rwjP3TMK4bvZ6Qsg3gUHuGGG13x7UHGrnHm8I8HnIUv15xy8IVYUU5C59Eybl8lWuz1dxen-Lz5RajU9W8KV8l-B3XVbcPJPTZuz9YlwSMg2xZQNR6iTM9sJ_FaLAMoXiO_09Kz7rdKUxDuOmyOdNKuTs758GQ_-e-A4KRi_P5SMmIy9_haUQ4kCHQwEWpVRV1XvoLOXGTqBwoZKPNPobr25JQgCxo0M_jDKCalH04C_8md8lUNhjZlW6b93TadaeHsrC_JHNHWB1n7t8IVHV0wux70VZBuram-XxWvBqs45hWwZ6KiAgFPZv8mUpYNs4QLtPTGgILLOTx1-RTFe06-fnx2knX7RQXNl_YmwaAk65rNAZkWr7lkXSD4rkvxFn_9hW2K_ifHWVZcY2o2yXMpg-_EcAefr6LdF6c4DgTeIVPodZClT-kTeSX1ohtw8Ek_cszmLZ-mzV7C0GLq5rKqkgeqBtbj4MiF_W7cpIW8KrgfZqwVAIDPjbpi-JklYTmTbl4gia0YzzX8KQXlvzHoBDtMDW4H3dFTf_7no4mfMJGKqg3-FnX91EBE6B4UJbZHYk8b7_h29kKFsIaGTE-JTTGvwL6Xw-I29OdmH3cIO_x5oE41M75FWOjhZoRmpRoozEg_FutQOal63u0Tz",
+        "takes": [
+          {
+            "key": "job:uEiA2m5kGun__f62tiBi802i3uWTcCYzlNsbrzWcG0SMzzA:l1",
+            "keyHex": "fc2057e8169748ddd8272455189b7783948bfd6724e430d3379ed74b6919204c",
+            "kind": "different",
+            "lineId": "l1",
+            "noun": "customers",
+            "limit": 20,
+            "valueDigest": "e094faff0828e65ec4f631feb0c0f9a38a213b1440d5a06ce6d82639ed14d306"
+          }
+        ]
+      },
+      "arguments": {
+        "customer_id": "C1"
+      },
+      "taken": {
+        "answer": "stopped"
+      },
+      "answer": {
+        "allowed": false,
+        "code": "job_stopped",
+        "reason": "job stopped",
+        "detail": "Stopped: the owner stopped this job."
+      }
+    }
+  ],
+  "events": [
+    {
+      "after": 28,
+      "kind": "approve",
+      "n": 4,
+      "seed": "0725fc1b2f5abbf28dee674deb862e607d5394fecd3c1e931c887c0f4106b4b3",
+      "mldsaSecretKey": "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",
+      "seconds": 300,
+      "now": "2026-12-28T12:05:00Z"
+    },
+    {
+      "after": 31,
+      "kind": "approve",
+      "n": 6,
+      "seed": "0725fc1b2f5abbf28dee674deb862e607d5394fecd3c1e931c887c0f4106b4b3",
+      "mldsaSecretKey": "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",
+      "seconds": 60,
+      "now": "2026-12-28T12:05:00Z"
+    },
+    {
+      "after": 32,
+      "kind": "stop"
+    }
+  ],
+  "end": {
+    "lines": [
+      {
+        "keyHex": "46a6709c260a2314c0879a201e115150310ce7e12cdeb2cc982ca18d35183bc1",
+        "n": 1,
+        "total": 0,
+        "values": 0
+      },
+      {
+        "keyHex": "9f1b57f8df6798b1c0f2ba6c7923166e47c11a681913a8124ad2d8aa3a29adf6",
+        "n": 1,
+        "total": 0,
+        "values": 0
+      },
+      {
+        "keyHex": "fc2057e8169748ddd8272455189b7783948bfd6724e430d3379ed74b6919204c",
+        "n": 20,
+        "total": 0,
+        "values": 20
+      }
+    ],
+    "requests": [
+      {
+        "kind": "full",
+        "lineId": "l1",
+        "callDigest": "3533d355361f580a5011d024f5d507d2a5e51fa2ad27644870d51bf3242e329d",
+        "cardDigest": "uEiA2m5kGun__f62tiBi802i3uWTcCYzlNsbrzWcG0SMzzA",
+        "cardId": "DzgkKtWNoz4N1N6GfSoMrY",
+        "action": "crm_lookup",
+        "target": "acme-dev",
+        "arguments": {
+          "customer_id": "C20"
+        },
+        "caller": "did:key:z6MkkqryM3QWnDaz1hf6petr9a5xB4R463o6yBheoMGETqkE",
+        "title": "Look up customers and email Asha",
+        "n": 1,
+        "approved": false,
+        "used": false
+      },
+      {
+        "kind": "full",
+        "lineId": "l1",
+        "callDigest": "903c2f7daeb6b04e352188d47e768affb40123fc393c9c84796db374f0bb1224",
+        "cardDigest": "uEiA2m5kGun__f62tiBi802i3uWTcCYzlNsbrzWcG0SMzzA",
+        "cardId": "DzgkKtWNoz4N1N6GfSoMrY",
+        "action": "crm_lookup",
+        "target": "acme-dev",
+        "arguments": {
+          "customer_id": "C21"
+        },
+        "caller": "did:key:z6Mkk82pVn8B76bbGGATTbqSZckYjNu7LCnqrnB8GgjpuCxa",
+        "title": "Look up customers and email Asha",
+        "n": 2,
+        "approved": false,
+        "used": false
+      },
+      {
+        "kind": "full",
+        "lineId": "l2",
+        "callDigest": "c76de7ede500e9d82319c4d1f97429e9083b713c62eb43d86eb96a86c00dae5d",
+        "cardDigest": "uEiA2m5kGun__f62tiBi802i3uWTcCYzlNsbrzWcG0SMzzA",
+        "cardId": "DzgkKtWNoz4N1N6GfSoMrY",
+        "action": "send_email",
+        "target": "acme-dev",
+        "arguments": {
+          "to": "asha@acme.com"
+        },
+        "caller": "did:key:z6Mkk82pVn8B76bbGGATTbqSZckYjNu7LCnqrnB8GgjpuCxa",
+        "title": "Look up customers and email Asha",
+        "n": 3,
+        "approved": false,
+        "used": false
+      },
+      {
+        "kind": "ask",
+        "lineId": "a1",
+        "callDigest": "18d38e82af5da56334e8f6e3192c76b91ac5a57dbd5312ca19e7ce56283ca719",
+        "cardDigest": "uEiA2m5kGun__f62tiBi802i3uWTcCYzlNsbrzWcG0SMzzA",
+        "cardId": "DzgkKtWNoz4N1N6GfSoMrY",
+        "action": "deploy",
+        "target": "acme-dev",
+        "arguments": {
+          "env": "prod"
+        },
+        "caller": "did:key:z6Mkk82pVn8B76bbGGATTbqSZckYjNu7LCnqrnB8GgjpuCxa",
+        "title": "Look up customers and email Asha",
+        "n": 4,
+        "approved": true,
+        "used": true
+      },
+      {
+        "kind": "ask",
+        "lineId": "a1",
+        "callDigest": "18d38e82af5da56334e8f6e3192c76b91ac5a57dbd5312ca19e7ce56283ca719",
+        "cardDigest": "uEiA2m5kGun__f62tiBi802i3uWTcCYzlNsbrzWcG0SMzzA",
+        "cardId": "DzgkKtWNoz4N1N6GfSoMrY",
+        "action": "deploy",
+        "target": "acme-dev",
+        "arguments": {
+          "env": "prod"
+        },
+        "caller": "did:key:z6MkiidTEmFPe9jVhykNQg6TEo6UpQkUQbBsTPr3NsVx3UMN",
+        "title": "Look up customers and email Asha",
+        "n": 5,
+        "approved": false,
+        "used": false
+      },
+      {
+        "kind": "ask",
+        "lineId": "a1",
+        "callDigest": "18d38e82af5da56334e8f6e3192c76b91ac5a57dbd5312ca19e7ce56283ca719",
+        "cardDigest": "uEiA2m5kGun__f62tiBi802i3uWTcCYzlNsbrzWcG0SMzzA",
+        "cardId": "DzgkKtWNoz4N1N6GfSoMrY",
+        "action": "deploy",
+        "target": "acme-dev",
+        "arguments": {
+          "env": "prod"
+        },
+        "caller": "did:key:z6Mkk82pVn8B76bbGGATTbqSZckYjNu7LCnqrnB8GgjpuCxa",
+        "title": "Look up customers and email Asha",
+        "n": 6,
+        "approved": true,
+        "used": false
+      },
+      {
+        "kind": "ask",
+        "lineId": "a1",
+        "callDigest": "18d38e82af5da56334e8f6e3192c76b91ac5a57dbd5312ca19e7ce56283ca719",
+        "cardDigest": "uEiA2m5kGun__f62tiBi802i3uWTcCYzlNsbrzWcG0SMzzA",
+        "cardId": "DzgkKtWNoz4N1N6GfSoMrY",
+        "action": "deploy",
+        "target": "acme-dev",
+        "arguments": {
+          "env": "prod"
+        },
+        "caller": "did:key:z6Mkk82pVn8B76bbGGATTbqSZckYjNu7LCnqrnB8GgjpuCxa",
+        "title": "Look up customers and email Asha",
+        "n": 7,
+        "approved": false,
+        "used": false
+      }
+    ],
+    "members": [
+      {
+        "did": "did:key:z6Mki5cCbm19rCwB1CaqLC2vfQwTPaQ8rjpMaNU32U51c9pp",
+        "parent": "did:key:z6Mkk82pVn8B76bbGGATTbqSZckYjNu7LCnqrnB8GgjpuCxa"
+      },
+      {
+        "did": "did:key:z6MkiidTEmFPe9jVhykNQg6TEo6UpQkUQbBsTPr3NsVx3UMN",
+        "parent": "did:key:z6Mkk82pVn8B76bbGGATTbqSZckYjNu7LCnqrnB8GgjpuCxa"
+      },
+      {
+        "did": "did:key:z6Mkk82pVn8B76bbGGATTbqSZckYjNu7LCnqrnB8GgjpuCxa",
+        "parent": "did:key:z6MkkU87fiK4UvDvUyz1vLcUKA4fTgLUoqxLZ4hY5UTm1wRA"
+      },
+      {
+        "did": "did:key:z6MkkqryM3QWnDaz1hf6petr9a5xB4R463o6yBheoMGETqkE",
+        "parent": "did:key:z6Mki5cCbm19rCwB1CaqLC2vfQwTPaQ8rjpMaNU32U51c9pp"
+      }
+    ],
+    "family": {
+      "members": [
+        {
+          "did": "did:key:z6Mkk82pVn8B76bbGGATTbqSZckYjNu7LCnqrnB8GgjpuCxa",
+          "parent": "did:key:z6MkkU87fiK4UvDvUyz1vLcUKA4fTgLUoqxLZ4hY5UTm1wRA",
+          "depth": 0,
+          "helpers": 2
+        },
+        {
+          "did": "did:key:z6Mki5cCbm19rCwB1CaqLC2vfQwTPaQ8rjpMaNU32U51c9pp",
+          "parent": "did:key:z6Mkk82pVn8B76bbGGATTbqSZckYjNu7LCnqrnB8GgjpuCxa",
+          "depth": 1,
+          "helpers": 1
+        },
+        {
+          "did": "did:key:z6MkiidTEmFPe9jVhykNQg6TEo6UpQkUQbBsTPr3NsVx3UMN",
+          "parent": "did:key:z6Mkk82pVn8B76bbGGATTbqSZckYjNu7LCnqrnB8GgjpuCxa",
+          "depth": 1,
+          "helpers": 0
+        },
+        {
+          "did": "did:key:z6MkkqryM3QWnDaz1hf6petr9a5xB4R463o6yBheoMGETqkE",
+          "parent": "did:key:z6Mki5cCbm19rCwB1CaqLC2vfQwTPaQ8rjpMaNU32U51c9pp",
+          "depth": 2,
+          "helpers": 0
+        }
+      ],
+      "count": 4,
+      "helpers": 3,
+      "depth": 2,
+      "note": "Your agent now has 3 helpers, 2 levels deep."
+    }
+  }
+}

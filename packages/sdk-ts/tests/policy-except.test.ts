@@ -6,7 +6,7 @@
  */
 
 import {
-  Agent,
+  AgentIdentity,
   Guard,
   MemoryReplayStore,
   PolicyError,
@@ -44,8 +44,8 @@ function intent(resource: string) {
 }
 
 async function world() {
-  const root = await Agent.create(undefined, { persist: false });
-  const helper = await Agent.create(undefined, { persist: false });
+  const root = await AgentIdentity.create(undefined, { persist: false });
+  const helper = await AgentIdentity.create(undefined, { persist: false });
   const grant = await root.delegate({ ...intent('reports'), to: helper.did } as never);
   return { root, helper, grant };
 }
@@ -67,9 +67,9 @@ describe('a fence at the guard', () => {
   });
 
   test('a fence in the middle of a two-grant chain holds', async () => {
-    const root = await Agent.create(undefined, { persist: false });
-    const alice = await Agent.create(undefined, { persist: false });
-    const helper = await Agent.create(undefined, { persist: false });
+    const root = await AgentIdentity.create(undefined, { persist: false });
+    const alice = await AgentIdentity.create(undefined, { persist: false });
+    const helper = await AgentIdentity.create(undefined, { persist: false });
     const g1 = await root.delegate({ ...intent('reports'), to: alice.did } as never);
     const handed: unknown = await alice.delegate({ ...intent('reports'), to: helper.did, parentCredential: g1 } as never);
     // The sub-grant, or the whole chain to hand on.
@@ -84,7 +84,7 @@ describe('a fence at the guard', () => {
   });
 
   test('a trusted root does not walk past a fence for everyone', async () => {
-    const root = await Agent.create(undefined, { persist: false });
+    const root = await AgentIdentity.create(undefined, { persist: false });
     const everyone = { did: '*', allow: [{ id: 'vault', action: '*', target: '*', resource: '**', except: ['vault/**'] }] };
     const g = guardFor({ roots: [root.did] }, [everyone, readAll(root.did, 'root', '**')]);
     const d = await g.check(await root.sign(intent('vault/keys')), { action: 'read', resource: 'vault/keys' });
@@ -114,7 +114,7 @@ describe('a fence at the guard', () => {
     'GET https://[0:0:0:0:0:ffff:a9fe:a9fe]/latest',
     'GET https://169.254.169.254/latest',
   ])('a fenced host is refused however it is written: %s', async (resource) => {
-    const agent = await Agent.create(undefined, { persist: false });
+    const agent = await AgentIdentity.create(undefined, { persist: false });
     const entry = {
       action: 'read',
       resource: 'GET https://*:*/**',
@@ -298,7 +298,7 @@ describe('the rules on their own', () => {
 
 describe('what the log says, and rules made by hand', () => {
   test('the log tells a covered call from one that is not in a strict form', async () => {
-    const root = await Agent.create(undefined, { persist: false });
+    const root = await AgentIdentity.create(undefined, { persist: false });
     const lines: Array<[string, Decision]> = [];
     const g = guardFor({ roots: [root.did] }, [fenced(root.did)], lines);
     const odd = await root.sign(intent('reports/$x/q3') as never);

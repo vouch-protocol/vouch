@@ -24,12 +24,13 @@
 
 import { REFUSAL_CODES, codeFor, helpFor, isTableText, type RefusalCode } from '../help';
 import { callResource } from '../guard/engine';
-import { oneOf } from '../names';
 import { Under, deepFreeze, grantFor, grantedIntent, signChecked } from '../operator-grant';
 import { fillTemplate } from '../template';
 import type { SignOptions, VouchCredential } from '../types';
+import { refuseRenamed } from '../renamed';
+import { signsPostQuantum } from '../pq-defaults';
 
-/** Anything that signs an intent: an `Agent` or a `Signer`. */
+/** Anything that signs an intent: an `AgentIdentity` or a `Signer`. */
 export interface IntentSigner {
   sign(opts: SignOptions): Promise<VouchCredential>;
 }
@@ -50,11 +51,6 @@ export interface AiSdkSignOptions {
    * every Vouch Protocol SDK.
    */
   parentCredential?: unknown;
-  /**
-   * The earlier name of `parentCredential`. It keeps working and means the
-   * same. Give one of the two names, never both.
-   */
-  parent?: unknown;
   /** The intent's action. Default: the tool's name in the record. */
   action?: string | ((toolName: string) => string);
   /** Default: the granted target under `parentCredential`, else `'ai-sdk:tool'`. */
@@ -73,6 +69,13 @@ export interface AiSdkSignOptions {
   amount?: string | ((input: Record<string, unknown>) => unknown);
   /** How long each call's credential stays valid, in seconds. */
   validSeconds?: number;
+  /**
+   * Sign each call with the ML-DSA key too (default true): two proofs,
+   * Ed25519 and ML-DSA. `false` signs with the Ed25519 key alone. A signer
+   * with no ML-DSA key does not run the call, and the refusal says how to
+   * add one.
+   */
+  postQuantum?: boolean;
   /** Receives each credential, with the tool's name. */
   onSigned?: (credential: VouchCredential, toolName: string) => void;
   /**
@@ -247,16 +250,6 @@ function plainInput(input: unknown): Record<string, unknown> {
 }
 
 /**
- * The grant the options name, as `parentCredential` (the shared name) or
- * `parent` (the earlier one).
- *
- * @throws TypeError both were given.
- */
-function parentOf(options: AiSdkSignOptions): unknown {
-  return oneOf('parentCredential', options.parentCredential, 'parent', options.parent);
-}
-
-/**
  * Sign every tool in an AI SDK tool record. Returns a new record; the tools
  * you passed are left as they are. A tool with no `execute` (one the client
  * runs, or a provider tool) is passed through, since nothing runs here.
@@ -293,12 +286,14 @@ export function signToolRecord<T extends Record<string, unknown>>(
     throw new TypeError('signAiSdkTools takes the record of tools you pass to generateText or streamText');
   }
   if (!options || !options.signer || typeof options.signer.sign !== 'function') {
-    throw new TypeError('signAiSdkTools needs a signer (an Agent or a Signer)');
+    throw new TypeError('signAiSdkTools needs a signer (an AgentIdentity or a Signer)');
   }
+  refuseRenamed(options, { parent: 'parentCredential' });
   if (options.onRefused !== undefined && options.onRefused !== 'answer' && options.onRefused !== 'throw') {
     throw new TypeError("onRefused is 'answer' or 'throw'");
   }
-  parentOf(options); // both names of the grant given is refused here, before any tool is signed
+  // Checked once, when the tools are wrapped: a bad value is the caller's mistake, not a refused call.
+  signsPostQuantum(options.postQuantum);
   const out: Record<string, unknown> = {};
   for (const [name, entry] of Object.entries(tools)) {
     if (!entry || typeof entry !== 'object') {
@@ -326,7 +321,7 @@ export function signToolRecord<T extends Record<string, unknown>>(
         // and not the other.
         input = inputCopy(given);
         fromCheck = true;
-        under = await grantFor(options.signer, parentOf(options));
+        under = await grantFor(options.signer, options.parentCredential);
         fromCheck = false;
         const request = callRequest(name, input, options, under.parent, defaultTarget, defaults);
         fromCheck = true;
@@ -398,5 +393,6 @@ function callRequest(
   const request: SignOptions = { intent: intent as SignOptions['intent'] };
   if (parent !== undefined) request.parentCredential = parent as SignOptions['parentCredential'];
   if (options.validSeconds !== undefined) request.validSeconds = options.validSeconds;
+  request.postQuantum = signsPostQuantum(options.postQuantum);
   return request;
 }

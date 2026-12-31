@@ -26,11 +26,11 @@ use std::path::PathBuf;
 use base64::{engine::general_purpose::STANDARD, Engine as _};
 use serde_json::{json, Map, Value};
 
-use vouch_core::decision::{decide_json, MISSING_MLDSA44_KEY};
+use vouch_core::decision::{decide_json, MISSING_MLDSA_KEY};
 use vouch_core::hybrid::{self, PqSigner};
 use vouch_core::keys::Ed25519KeyPair;
 use vouch_core::multikey;
-use vouch_core::pq::MlDsa44KeyPair;
+use vouch_core::pq::MlDsaKeyPair;
 use vouch_core::slh::{self, SlhDsa128KeyPair};
 use vouch_core::{data_integrity, jcs};
 
@@ -118,8 +118,8 @@ impl Cases {
                 json!({"valid": false, "reason": reason})
             }
             (Expect::Error(kind), Err(e)) => {
-                let missing = e.to_string().contains(MISSING_MLDSA44_KEY);
-                assert_eq!(missing, *kind == "missing_mldsa44_key", "{name}: {e}");
+                let missing = e.to_string().contains(MISSING_MLDSA_KEY);
+                assert_eq!(missing, *kind == "missing_mldsa_key", "{name}: {e}");
                 json!({ "error": kind })
             }
             (_, other) => panic!("{name}: unexpected answer {other:?}"),
@@ -155,12 +155,12 @@ fn main() {
     let ed_seed = unb64(&hybrid_vector["ed25519"]["seed_b64"]);
     let ed = Ed25519KeyPair::from_seed_slice(&ed_seed).unwrap();
     let ed_mk = multikey::encode_ed25519_public(&ed.public_key()).unwrap();
-    let ml = MlDsa44KeyPair::from_bytes(
-        &unb64(&hybrid_vector["mldsa44"]["secret_key_b64"]),
-        &unb64(&hybrid_vector["mldsa44"]["public_key_b64"]),
+    let ml = MlDsaKeyPair::from_bytes(
+        &unb64(&hybrid_vector["mldsa"]["secret_key_b64"]),
+        &unb64(&hybrid_vector["mldsa"]["public_key_b64"]),
     )
     .unwrap();
-    let ml_mk = multikey::encode_mldsa44_public(&ml.public_key()).unwrap();
+    let ml_mk = multikey::encode_mldsa_public(&ml.public_key()).unwrap();
 
     let existing = read_json("slhdsa128-jcs-2024/vector.json");
     let saved = |name: &str| -> Option<SlhDsa128KeyPair> {
@@ -553,8 +553,7 @@ fn main() {
 
     // ---- 2. proof-set/all-suites.json -------------------------------------
     let all = sign("urn:uuid:00000000-0000-4000-8000-0000000000e1", true, true);
-    let three =
-        json!({"publicKey": ed_mk, "mldsa44PublicKey": ml_mk, "slhdsa128PublicKey": slh_mk});
+    let three = json!({"publicKey": ed_mk, "mldsaPublicKey": ml_mk, "slhdsa128PublicKey": slh_mk});
     let method = |slot: &str, mk: &str| json!({"id": vm(slot), "type": "Multikey", "controller": DID, "publicKeyMultibase": mk});
     let document = |slots: &[(&str, &str)]| {
         json!({
@@ -591,7 +590,7 @@ fn main() {
     cases.add(
         "no SLH-DSA key",
         "a proof this verifier knows is never skipped",
-        request(&all, json!({"publicKey": ed_mk, "mldsa44PublicKey": ml_mk})),
+        request(&all, json!({"publicKey": ed_mk, "mldsaPublicKey": ml_mk})),
         Expect::Refused(NO_SLH_KEY),
     );
     cases.add(
@@ -601,7 +600,7 @@ fn main() {
             &all,
             json!({"publicKey": ed_mk, "slhdsa128PublicKey": slh_mk}),
         ),
-        Expect::Error("missing_mldsa44_key"),
+        Expect::Error("missing_mldsa_key"),
     );
     cases.add(
         "SLH-DSA proof dropped, its key handed over",
@@ -686,7 +685,7 @@ fn main() {
     let mut relabelled_proof = proofs[0].clone();
     relabelled_proof["cryptosuite"] = json!("hybrid-eddsa-mldsa44-jcs-2026");
     let mut legacy_ml = proofs[1].clone();
-    legacy_ml["cryptosuite"] = json!(hybrid::MLDSA44_LEGACY_CRYPTOSUITE_ID);
+    legacy_ml["cryptosuite"] = json!("mldsa44-jcs-2026");
     let extra_proofs = json!({
         "unknown": unknown,
         // The proof of test-vectors/hybrid-eddsa-mldsa44, a real composite
@@ -883,7 +882,7 @@ fn main() {
             "version": "1.0",
             "now": NOW,
             "publicKey": ed_mk,
-            "mldsa44PublicKey": ml_mk,
+            "mldsaPublicKey": ml_mk,
             "slhdsa128PublicKey": slh_mk,
             "credential": all,
             "cases": cases.0,
@@ -908,16 +907,20 @@ fn main() {
             .map(|x| x.id().to_string())
             .collect();
         if carried.iter().any(|x| x == m) {
-            r["mldsa44PublicKey"] = json!(ml_mk);
+            r["mldsaPublicKey"] = json!(ml_mk);
         }
         if carried.iter().any(|x| x == s) {
             r["slhdsa128PublicKey"] = json!(slh_mk);
         }
         r["requireSuites"] = suites;
+        // These cases are about requireSuites alone, so the verifier opts
+        // out of the post-quantum default (a classical credential is then
+        // judged by the suites rule only).
+        r["requirePostQuantum"] = json!(false);
         r
     };
     let mut legacy = ed_ml.clone();
-    legacy["proof"][1]["cryptosuite"] = json!(hybrid::MLDSA44_LEGACY_CRYPTOSUITE_ID);
+    legacy["proof"][1]["cryptosuite"] = json!("mldsa44-jcs-2026");
     let mut tampered = classical.clone();
     tampered["credentialSubject"]["intent"]["action"] = json!("write");
 
@@ -976,12 +979,12 @@ fn main() {
         }
     }
     add(
-        "the pre-alignment ML-DSA-44 identifier counts as mldsa44-jcs-2024".into(),
-        "the suite is required and present under its earlier name, so the rule is met; the proof then fails because its identifier was changed after signing",
+        "the pre-alignment ML-DSA-44 identifier is refused".into(),
+        "since 5.0 mldsa44-jcs-2026 is no longer read as mldsa44-jcs-2024: a proof under it is an unsupported cryptosuite",
         "Ed25519 and ML-DSA-44, pre-alignment identifier",
         &legacy,
         json!([m]),
-        Expect::Refused(NOT_VERIFIED),
+        Expect::Refused(UNSUPPORTED),
     );
     add(
         "the setting is checked before any signature".into(),
@@ -1020,13 +1023,13 @@ fn main() {
     write_json(
         "require-suites/vector.json",
         &json!({
-            "description": "The verifier's requireSuites setting (credential.requireSuites in vouch-policy.json): a list of cryptosuite identifiers, from eddsa-jcs-2022, mldsa44-jcs-2024 and slhdsa128-jcs-2024, that a credential's proofs must include. A credential without one of them is refused with the reason in `reason`, before any signature is checked. Not set, or an empty list, is no rule. Each case names its credential (a member of `credentials`); its `request` is the rest of a verifier decision request (add the credential as `credential`), and `expect` the verdict and refusal text, or the error. Generated from the Rust core (core/vouch-core/examples/gen_pq_vectors.rs).",
+            "description": "The verifier's requireSuites setting (credential.requireSuites in vouch-policy.json): a list of cryptosuite identifiers, from eddsa-jcs-2022, mldsa44-jcs-2024 and slhdsa128-jcs-2024, that a credential's proofs must include. A credential without one of them is refused with the reason in `reason`, before any signature is checked. Not set, or an empty list, is no rule. Every request sets requirePostQuantum false, so the cases test this setting alone. Each case names its credential (a member of `credentials`); its `request` is the rest of a verifier decision request (add the credential as `credential`), and `expect` the verdict and refusal text, or the error. Generated from the Rust core (core/vouch-core/examples/gen_pq_vectors.rs).",
             "version": "1.0",
             "now": NOW,
             "reason": REQUIRED_MISSING,
             "suites": [e, m, s],
             "publicKey": ed_mk,
-            "mldsa44PublicKey": ml_mk,
+            "mldsaPublicKey": ml_mk,
             "slhdsa128PublicKey": slh_mk,
             "credentials": stored,
             "cases": named,

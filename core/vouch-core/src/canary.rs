@@ -183,7 +183,10 @@ impl CanaryChain {
 
     /// [`Self::peek`] with the fresh secret given (32 random bytes as a
     /// canary value), for a host that makes its own randomness.
-    pub fn peek_with(&self, fresh: Zeroizing<String>) -> Result<(CanaryHeartbeat, Zeroizing<String>)> {
+    pub fn peek_with(
+        &self,
+        fresh: Zeroizing<String>,
+    ) -> Result<(CanaryHeartbeat, Zeroizing<String>)> {
         let step = CanaryHeartbeat {
             commitment: commitment(&fresh)?,
             reveal: self.pending.as_ref().map(|s| s.to_string()),
