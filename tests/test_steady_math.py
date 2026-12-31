@@ -534,3 +534,10 @@ def test_no_other_file_uses_the_systems_maths():
             ):
                 found.append(f"{where}:{node.lineno} math.{node.attr}")
     assert found == []
+
+
+def test_an_exact_total_of_whole_numbers_stays_whole():
+    for values, want in (([], 0), ([1, 2], 3)):
+        got = sm.exact_total(values)
+        assert got == want and isinstance(got, int)
+    assert sm.exact_total([0.1] * 10) == 1.0

@@ -44,8 +44,14 @@ def total(values: Iterable[float]) -> float:
 
 def exact_total(values: Iterable[float]) -> float:
     """The true sum of ``values``, rounded once, whatever their order. Only for
-    a sum the Rust core does not make too: the core adds in turn, as ``total``."""
-    return math.fsum(values)
+    a sum the Rust core does not make too: the core adds in turn, as ``total``.
+
+    Whole numbers, or no numbers at all, add up to a whole number, as with
+    ``sum``: so a count written out as JSON reads ``0`` and not ``0.0``."""
+    items = list(values)
+    if all(isinstance(v, int) for v in items):
+        return sum(items)
+    return math.fsum(items)
 
 
 def _round_once(value: Decimal) -> float:
