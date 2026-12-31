@@ -270,7 +270,8 @@ vouch whoami            # prints its DID, on one line
 ```
 
 **What `vouch init` makes.** On its own, it makes a did:key. The DID carries its
-own public key, so it needs nothing hosted and anyone can verify what it signs,
+Ed25519 public key, so it needs nothing hosted. Signed calls carry a second
+(ML-DSA) signature too, so anyone who has your two public keys can check them
 offline. Running it again keeps the same identity.
 
 It asks for no passphrase. The identity file in `~/.vouch/keys` is sealed, and its lock is kept in the computer's own vault (macOS Keychain, Windows DPAPI, or the TPM or desktop keyring on Linux), so it opens for you on this computer with nothing to type. The file alone is no backup: export one with `vouch keys convert --from-keystore <did> --out <file>`. With no vault (CI, containers), set `VOUCH_KEY_PASSPHRASE` or pass `--no-passphrase`.
@@ -307,7 +308,7 @@ now. Only the computer's admin account can let such calls run unsigned (see `vou
 
 
 ```python
-from vouch import sign_tools, verify, current_credential
+from vouch import AgentIdentity, sign_tools, current_credential
 
 # Your normal tool. It says nothing about Vouch Protocol.
 def charge_invoice(invoice_id, amount):
@@ -321,18 +322,19 @@ agent_tools = sign_tools([charge_invoice])
 # When a tool runs, the signed credential is available without any plumbing.
 agent_tools[0]("INV-42", 99.0)
 
-# Receiving side: verify in one line. Name the issuers you trust: a did:key
-# is accepted once it is listed (or its key is passed), and a did:web is read
-# from its DID document. Here the agent is your own.
+# Receiving side. Here the agent is your own, so your saved identity checks it.
 credential = current_credential()
-ok, passport = verify(credential, trusted_root=[credential["issuer"]])
+ok, passport = AgentIdentity.load().verify(credential)
 assert ok
+# For another agent's did:key credential, pass both of its public keys:
+# verify(credential, public_key=..., mldsa_public_key=...). A did:web agent needs
+# neither, because its web document lists both.
 ```
 
 A verifier accepts each credential once, so a copied credential can't be
 replayed. Calling `verify` a second time on the same credential returns
-`(False, None)`. To check one again in a demo, pass `replay_store=False`:
-`verify(credential, replay_store=False)`.
+`(False, None)`. To check one again in a demo, pass `replay_store=False` to
+`vouch.verify` along with both public keys.
 
 **Frameworks.** `sign_tools` works for plain functions. Through the extras
 (`pip install "vouch-protocol[langchain]"` and so on), it also works for CrewAI,
@@ -417,7 +419,7 @@ Save this as `try-vouch.mts` (or as a `.ts` file in a package whose
 import { Signer, Verifier, generateIdentity } from '@vouch-protocol-official/sdk';
 
 const keys = await generateIdentity('agent.example.com');
-const signer = new Signer({ privateKey: keys.privateKeyJwk, did: keys.did! });
+const signer = Signer.fromKeypair(keys);   // takes both keys: Ed25519 and ML-DSA
 
 // sign takes an options object whose required field is `intent`.
 const signed = await signer.sign({
@@ -428,9 +430,13 @@ const signed = await signer.sign({
     },
 });
 
-// verify returns { valid, passport, reason }. Pass the issuer's key, or leave
-// it out to find it from a did:key, did:web or did:webvh issuer.
-const result = await Verifier.verify(signed, keys.publicKeyJwk);
+// verify returns { valid, passport, reason }. The credential carries two
+// signatures, so pass both public keys. A did:web or did:webvh issuer whose DID
+// document is online needs neither.
+// The third value is the clock skew in seconds.
+const result = await Verifier.verify(signed, keys.publicKeyJwk, 30, {
+    mldsaPublicKey: keys.additionalKeys[0].publicKey,
+});
 console.assert(result.valid);
 ```
 

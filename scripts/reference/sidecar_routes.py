@@ -232,7 +232,7 @@ ROUTES: Dict[str, Dict[str, Any]] = {
     "/sign/content": {
         "method": "post",
         "summary": "Sign a piece of text, after asking",
-        "description": "For the browser extension: signs text the person approves. Served only when the "
+        "description": "For a browser client: signs text the person approves. Served only when the "
         "policy's signing.consent asks the person (first-use or always); otherwise it answers 404. The "
         "signature covers the text, its SHA-256, the calling origin and the time.",
         "auth": True,

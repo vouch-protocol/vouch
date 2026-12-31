@@ -10,10 +10,10 @@
  *
  * Usage:
  *
+ *  import { AgentIdentity } from '@vouch-protocol-official/sdk';
  *  import { attestDecision } from '@vouch-protocol-official/sdk/integrations/amnesia';
- *  import { Signer } from '@vouch-protocol-official/sdk';
  *
- *  const signer = await Signer.fromDidWeb('did:web:agent.example.com');
+ *  const { signer } = await AgentIdentity.create('agent.example.com');
  *  const vc = await attestDecision(decision, signer);
  *  // vc is a VC ready to POST, store, or pass to a verifier.
  */

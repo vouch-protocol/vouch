@@ -6,13 +6,13 @@
   },
   "metadata": {
     "description": "Vouch Protocol: verifiable identity and signed permissions for AI agents, MCP tools and robots.",
-    "version": "0.1.0"
+    "version": "0.1.1"
   },
   "plugins": [
     {
       "name": "vouch-protocol",
       "source": "./claude-skill",
-      "description": "Vouch Protocol: verifiable identity and signed permissions for AI agents, MCP tools and robots."
+      "description": "Add identity, signed actions and permission checks to AI agents and robots with Vouch Protocol: tool-call signing, guards for MCP servers and web APIs, delegation, job cards for swarms, spending limits and payment checks, revocation, post-quantum signatures and robotics, in eight languages."
     }
   ]
 }

@@ -264,7 +264,7 @@ fn play(v: &Value, case: &Value) -> Vec<Value> {
 fn the_guard_plays_every_shared_case() {
     let v = vector();
     let cases = v["cases"].as_array().unwrap();
-    assert_eq!(cases.len(), 52);
+    assert_eq!(cases.len(), 54);
     let mut differ = Vec::new();
     for case in cases {
         let got = play(&v, case);

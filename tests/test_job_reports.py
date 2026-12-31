@@ -424,7 +424,9 @@ def test_no_part_of_a_secret_argument_is_kept_or_said(job, tmp_path, caplog):
     said.extend(p.read_text() for p in folder.rglob("*") if p.is_file())
     said.append(caplog.text)
     for text in said:
-        assert "SSN" not in text and "078-05" not in text and "patients" not in text, text[:300]
+        # Never three letters alone: a random signature can hold those by chance.
+        for part in ("SSN-078", "078-05", "diagnosis", "patients"):
+            assert part not in text, f"{part}: {text[:300]}"
 
 
 def test_a_guard_dates_its_reports_with_its_own_clock(job, monkeypatch):

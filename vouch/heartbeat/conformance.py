@@ -38,7 +38,7 @@ from typing import Any, Dict, List, Optional, Tuple, Union
 
 from vouch.crypto import data_integrity
 from vouch.status import list as status_list
-from vouch import timefmt
+from vouch import _steady_math, timefmt
 from vouch.signer import Signer
 from vouch.verifier import _coerce_ed25519_public_key
 
@@ -393,7 +393,7 @@ def consumable_trust(
     # trust(t) = baseline * 0.5 ** (elapsed / half_life). Reusing the same model
     # keeps this consistent with LivePass decay across the SDK.
     half_life_seconds = half_life_days * 86400.0
-    return baseline * (0.5 ** (elapsed_seconds / half_life_seconds))
+    return baseline * _steady_math.pow(0.5, elapsed_seconds / half_life_seconds)
 
 
 def should_revoke(

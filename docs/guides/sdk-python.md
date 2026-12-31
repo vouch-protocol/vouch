@@ -156,13 +156,15 @@ helper = AgentIdentity(persist=False)
 # is the end time it was signed with.
 credential = boss.sign(action="read", target="crm", resource="customers/7")
 later = datetime.now(timezone.utc) + timedelta(hours=1)
-outcome = vouch.verify(credential, boss.public_key_jwk, now=later)
+outcome = vouch.verify(credential, boss.public_key_jwk,
+                       mldsa_public_key=boss.signer.public_key_mldsa(), now=later)
 print(outcome.reason, outcome.window_time)
 
 # Grants may last one day at most here, and the rule leaves the VIP customers out.
 rules = Rules(target="crm", roots=[boss.did], credential={"maxGrantLifetime": "1d"})
 rules = rules.allow("read", resource="customers/**", **{"except": ["customers/vip/**"]})
-gate = Guard(rules)
+# A did:key names one of its two public keys, so the guard is given both, for each signer.
+gate = Guard(rules.trust_key(boss).trust_key(helper))
 
 week = boss.delegate(to=helper.did, action="read", target="crm", resource="customers",
                      valid_seconds=7 * 86400)
@@ -187,6 +189,7 @@ print(no.allowed, no.reason)
 from vouch.guard.mcp import MCPServer
 from vouch.policy import Rules
 
+# A did:key caller also needs its two keys pinned: rules.trust_key(did, ed25519, mldsa).
 server = MCPServer("crm", policy=Rules(target="crm", issuers=["did:key:z6MkExample"]).allow("read_customer", resource="customers/**"))
 
 @server.tool(resource="customers/{id}")
@@ -323,7 +326,7 @@ from vouch.crypto.data_integrity_hybrid import (
 
 key = Ed25519PrivateKey.generate()
 mldsa_public, mldsa_secret = generate_mldsa_keypair()
-signed = sign_dual({"id": "urn:uuid:2", "note": "hello"}, ed25519_private_key=key,
+signed = sign_dual({"id": "urn:uuid:2", "issuer": "did:web:a.example", "note": "hello"}, ed25519_private_key=key,
                    mldsa_secret_key=mldsa_secret, ed25519_verification_method="did:web:a.example#key-1",
                    mldsa_verification_method="did:web:a.example#key-2")
 print(verify_dual(signed, ed25519_public_key=key.public_key(), mldsa_public_key=mldsa_public))     # True
@@ -348,7 +351,9 @@ recognized = build_recognized_issuer(root.signer, issuer_did=issuer.did,
                                      recognized_actions=[ACTION_ISSUE_AGENT_IDENTITY])
 identity = build_agent_identity_credential(issuer.signer, subject_did="did:web:agent.example",
                                 attributes={"owner": "Acme", "model": "m1", "capabilityClass": "shopping"})
-result = verify_identity_chain(identity, recognized, trusted_root=root.did)
+# A did:key names one of its two public keys, so pass the second one for each.
+mldsa_keys = {who.did: who.signer.public_key_mldsa_multikey() for who in (root, issuer)}
+result = verify_identity_chain(identity, recognized, trusted_root=root.did, mldsa_keys=mldsa_keys)
 print(result.ok, result.reason)
 ```
 

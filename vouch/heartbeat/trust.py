@@ -32,7 +32,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any, Dict, List, Mapping, Optional, Tuple
 
-from vouch import timefmt
+from vouch import _steady_math, timefmt
 
 # Threshold band conventions described in Specification §11.5. Implementers MAY
 # substitute their own per-operation thresholds; these are reference values.
@@ -205,7 +205,7 @@ def half_life_seconds(decay_lambda: float) -> float:
         raise TrustEntropyError(
             f"decayLambda must be positive to have a finite half-life, got {decay_lambda}"
         )
-    return math.log(2) / decay_lambda
+    return _steady_math.log(2.0) / decay_lambda
 
 
 def time_until_threshold(
@@ -242,7 +242,7 @@ def time_until_threshold(
     if decay_lambda == 0:
         return None  # constant trust
 
-    seconds_to_threshold = math.log(initial_trust / threshold) / decay_lambda
+    seconds_to_threshold = _steady_math.log(initial_trust / threshold) / decay_lambda
 
     from_time = timefmt.resolve_now(from_time, "from_time")
 

@@ -102,7 +102,7 @@ functions; Vallado / Curtis). Units are SI: meters, m/s, seconds; mu in m^3/s^2.
 under two-body gravity <code>mu</code>, using universal variables. Returns (r, v).</p>
 
 <p><code>dt</code> may be negative (propagate backward). Raises RoboticsError on a degenerate
-state or non-convergence.</p>
+state, non-convergence, or an orbit whose numbers are too large to work out.</p>
 </div>
 
 

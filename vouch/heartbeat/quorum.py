@@ -49,11 +49,13 @@ These defaults are configurable via QuorumPolicy.
 
 from __future__ import annotations
 
+import math
 import threading
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Callable, Dict, List, Optional, Set
 
+from vouch import _steady_math
 from vouch.heartbeat.session import HeartbeatError, HeartbeatRequest, _parse_iso
 from vouch.heartbeat.vitals import HeartbeatValidationResult, HeartbeatVitals
 from vouch.credential import build_live_pass
@@ -83,7 +85,8 @@ class QuorumVitals:
       weight: For weighted quorum schemes. Default 1.0 means each
         vitals service counts as one vote toward the threshold.
         Set higher to give a vitals service more voting power (e.g., 2.0
-        so its approval counts as two of the M threshold).
+        so its approval counts as two of the M threshold). Weights are
+        added exactly: ten weights of 0.1 reach a threshold of 1.0.
     """
 
     vitals: HeartbeatVitals
@@ -91,8 +94,8 @@ class QuorumVitals:
     weight: float = 1.0
 
     def __post_init__(self) -> None:
-        if self.weight <= 0:
-            raise QuorumError(f"weight must be positive, got {self.weight}")
+        if not math.isfinite(self.weight) or self.weight <= 0:
+            raise QuorumError(f"weight must be a positive finite number, got {self.weight}")
 
 
 @dataclass
@@ -172,9 +175,13 @@ class HeartbeatQuorum:
     def __post_init__(self) -> None:
         if not self.vitals_services:
             raise QuorumError("quorum requires at least one vitals service")
-        total_weight = sum(v.weight for v in self.vitals_services)
-        if self.threshold <= 0:
-            raise QuorumError(f"threshold must be positive, got {self.threshold}")
+        # The exact total, so ten weights of 0.1 reach 1.0 in any order.
+        try:
+            total_weight = _steady_math.exact_total(v.weight for v in self.vitals_services)
+        except OverflowError as exc:
+            raise QuorumError("the weights are too large to add up") from exc
+        if not math.isfinite(self.threshold) or self.threshold <= 0:
+            raise QuorumError(f"threshold must be a positive finite number, got {self.threshold}")
         if self.threshold > total_weight:
             raise QuorumError(
                 f"threshold {self.threshold} exceeds total quorum weight {total_weight}: "
@@ -209,7 +216,7 @@ class HeartbeatQuorum:
                 else:
                     rejections[qv.vitals.vitals_did] = result.reasons
 
-        votes_for = sum(qv.weight for qv in approving)
+        votes_for = _steady_math.exact_total(qv.weight for qv in approving)
 
         if votes_for < self.threshold:
             return QuorumResult(
@@ -310,7 +317,7 @@ class HeartbeatQuorum:
 
     @property
     def total_weight(self) -> float:
-        return sum(v.weight for v in self.vitals_services)
+        return _steady_math.exact_total(v.weight for v in self.vitals_services)
 
     @property
     def vitals_count(self) -> int:

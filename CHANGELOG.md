@@ -7,8 +7,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **A guide for LangChain and LangGraph, with examples you can run.** It shows how to sign tool calls, ask a person before one exact call, and share one limit between helpers (`docs/interop/langchain-middleware.md`).
+- **Fifteen new demos on the website.** Try spending limits, payment checks, signed media, outcome evidence, `vouch trifecta`, robot checks and more. Each one runs the Vouch Protocol core in your browser.
+- **More guides, answers and examples.** The FAQ, help pages, README, Tools page and AI assistant files now cover job cards for swarms, budgets, payment checks, reputation, key recovery, Gemini Robotics checks and the other features that were hard to find.
+- **TypeScript users can import the Amnesia bridge.** Write `import { attestDecision } from '@vouch-protocol-official/sdk/integrations/amnesia'` to sign each allow or block decision as a record anyone can check.
+
+### Fixed
+
+- **A robot's fading trust gets the same yes or no on every machine.** The weight a robot's trust has left is now worked out exactly, in every language. Before, it came from the computer's maths library, which can be one digit off in the last place, and Windows' can be more. So a weight right at a threshold, such as 0.9, could pass on Linux and fail on Windows. The same goes for the time until a live pass's trust drops to a threshold, and a pace grant's standing. A microcontroller build can now work out fading trust too, and gets the same answer as a server.
+- **Orbit checks, the narrow-beam check and sound marks give the same answer on every machine.** A spacecraft's predicted position, whether a peer sits inside a narrow beam, and the quiet tones of a sound mark now use sine, cosine and the like worked out exactly, in every language. Before, they came from the computer's maths library, so a claimed position or a peer right at the edge could pass on one machine and fail on another, and a marked sound could differ in its last bits. A microcontroller build can now run the orbit and beam checks too.
+- **Python's exact maths no longer depends on your program's decimal settings.** If your code set Python's `decimal` precision to a small number, the exact sine, cosine and the like used it too and came out wrong. They now always use their own settings.
 - **`vouch init` says why your computer's key vault said no.** If the Mac Keychain or another vault refuses to keep a new identity's lock, the message now gives the reason it got. Before, it only said there was no vault.
 - **Your TypeScript MCP server's output stays clean.** The SDK used to print a short note about where it records decisions. On a server that talks over standard output, that note landed in the middle of the conversation, and some apps showed an error. The note now goes to standard error.
+- **A power that lands exactly halfway between two numbers rounds the same way everywhere.** For example, 94906267 squared sits exactly halfway between two numbers a computer can hold. The Rust core sometimes picked the higher one, while Python and C pick the even one. Now every language picks the even one.
+- **Examples show both of an agent's keys.** An agent with a `did:key` identity signs with two keys, and its name holds only one. The README, guides and package pages now show how to give a server the second one: `vouch trust --mldsa-key AGENT_DID=KEY`.
+- **The browser extension checks the signed blocks it copies.** Sign some text, paste it on a page, and readers with the extension now see the badge there, with the signed text and who signed it.
+- **The browser extension says exactly what it sends.** Its store page and our privacy page now list what goes to our service when you sign, how long it is kept and who can read it. The extension no longer looks for a signing program on your computer.
+- **`vouch connect` no longer hangs when it is asked to stop.** Sometimes, under load, it kept waiting for a server program that had already gone. It now ends a few seconds after the stop signal at most.
+- **More checks add up and scale numbers the same way everywhere.** The hashing steps a capability increase needs, a robot's speed worked out from its parts, the weights in a vitals quorum, a reputation score and a conformance trust value could differ in the last digit from one computer or Python version to another. For example, a robot moving at 1.36, 1.83 and 0.48 m/s in three directions, with a limit of 2.33 m/s, was allowed on Python 3.12 and refused on 3.11. Now Python and TypeScript work these out the way the Rust core does. Quorum weights are now added exactly, so ten weights of 0.1 reach a threshold of 1.0 on every Python version.
+- **The AAT bridge works with two signatures.** With 5.0.0, its example in `integrations/aat` refused every call, because it named only one of the owner's two keys. Now it names both.
+- **An orbit that cannot be worked out is always refused with `RoboticsError` in Python.** For a very fast escape path, `propagate_two_body` could raise `OverflowError` or `ValueError` instead. In every language, a state with no finite answer now gives an error.
+- **Python's exact maths is safe to use from many threads at once.** Two threads could sometimes stop with "dictionary changed size during iteration".
+- **A vitals quorum takes only ordinary numbers.** Weights and the threshold must be above zero and finite. Anything else now gives a clear `QuorumError` when you set the quorum up.
 
 ## [5.0.0] - 2026-12-31
 

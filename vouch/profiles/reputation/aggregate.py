@@ -21,6 +21,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any, Callable, Dict, Iterable, List, Optional, Set, Tuple, Union
 
+from vouch import _steady_math
 from vouch.crypto import data_integrity
 from vouch.profiles.reputation.receipts import Signal, normalize_receipt, receipt_subject
 
@@ -64,7 +65,7 @@ def _clamp(x: float, lo: float, hi: float) -> float:
 def _decay(age_days: float, half_life_days: float) -> float:
     if half_life_days <= 0:
         return 1.0
-    return 0.5 ** (max(0.0, age_days) / half_life_days)
+    return _steady_math.pow(0.5, max(0.0, age_days) / half_life_days)
 
 
 def _issuer_weight(iw: IssuerWeight, issuer: str) -> float:
@@ -114,10 +115,9 @@ def aggregate(
         )
 
     if support:
-        total = sum(support.values())
-        composite = (
-            sum(dimensions[d] * support[d] for d in dimensions) / total if total > 0 else baseline
-        )
+        total = _steady_math.total(support.values())
+        weighted = _steady_math.total(dimensions[d] * support[d] for d in dimensions)
+        composite = weighted / total if total > 0 else baseline
     else:
         composite = baseline
 

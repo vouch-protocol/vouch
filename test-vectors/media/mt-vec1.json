@@ -949,7 +949,8 @@
     "payloadHash": "68ace5fe41a0a1c674bdac71285cd4b1c4abce0c4c70f4cedec199a62b9dab59",
     "audioHash": "49d360e7e5e55343d49c43c28f399bb55e92456cb1ca4f2bc2f06383da89a134"
    },
-   "markFound": true
+   "markFound": true,
+   "markedDigest": "87292193458fe6bdc5ddd2d231da6a1490bfc33adc60f719b22b2e4a50469bb9"
   },
   {
    "name": "no mark in a sound",

@@ -74,6 +74,9 @@ use crate::error::{CoreError, Result};
 use crate::fourier::Plan;
 use crate::rule_request::object;
 use crate::rule_text::{hex, sha256_hex};
+// sin, cos and powers worked out exactly, not by the system's maths library,
+// so a marked sound has the same samples on every machine.
+use crate::steady_math::{cos_f32, pow_f32, sin_f32};
 
 // The engine's fixed numbers. They are the numbers of `mobile/sonic-dsp`, and
 // a mark is found only when both sides use the same ones.
@@ -308,7 +311,7 @@ fn hann_window(size: usize) -> Vec<f32> {
         return vec![1.0; size];
     }
     (0..size)
-        .map(|n| 0.5 * (1.0 - (2.0 * core::f32::consts::PI * n as f32 / (size - 1) as f32).cos()))
+        .map(|n| 0.5 * (1.0 - cos_f32(2.0 * core::f32::consts::PI * n as f32 / (size - 1) as f32)))
         .collect()
 }
 
@@ -317,8 +320,8 @@ fn tone_pair(f0: f32, f1: f32, len: usize, sample_rate: f32) -> Vec<f32> {
     (0..len)
         .map(|s| {
             let t = s as f32 / sample_rate;
-            (2.0 * core::f32::consts::PI * f0 * t).sin()
-                + (2.0 * core::f32::consts::PI * f1 * t).sin()
+            sin_f32(2.0 * core::f32::consts::PI * f0 * t)
+                + sin_f32(2.0 * core::f32::consts::PI * f1 * t)
         })
         .collect()
 }
@@ -437,7 +440,7 @@ impl Masking {
     }
 
     fn amplitude(&mut self, samples: &[f32], sample_rate: f32, carrier_freq: f32) -> f32 {
-        let floor = compute_rms(samples) * 10.0_f32.powf(CARRIER_DB_BELOW_RMS / 20.0);
+        let floor = compute_rms(samples) * pow_f32(10.0, CARRIER_DB_BELOW_RMS / 20.0);
         let frame_size = 2048.min(samples.len());
         if frame_size < 256 {
             return floor;
@@ -487,7 +490,7 @@ impl Masking {
         } else {
             -48.0
         };
-        let threshold = masker_amplitude * 10.0_f32.powf(masking_offset_db / 20.0);
+        let threshold = masker_amplitude * pow_f32(10.0, masking_offset_db / 20.0);
         threshold.max(floor).max(0.0005)
     }
 }
@@ -509,11 +512,11 @@ fn gen_chirp(sample_rate: f32, amplitude: f32) -> Vec<f32> {
             let t = i as f32 / sample_rate;
             let phase = 2.0 * core::f32::consts::PI * (CHIRP_F0 * t + 0.5 * k * t * t);
             let w = if n > 1 {
-                0.5 - 0.5 * (2.0 * core::f32::consts::PI * i as f32 / (n as f32 - 1.0)).cos()
+                0.5 - 0.5 * cos_f32(2.0 * core::f32::consts::PI * i as f32 / (n as f32 - 1.0))
             } else {
                 1.0
             };
-            phase.sin() * amplitude * w
+            sin_f32(phase) * amplitude * w
         })
         .collect()
 }
@@ -618,7 +621,7 @@ fn embed_v3(samples: &[f32], payload: &[u8], sample_rate: f32) -> Vec<f32> {
     let mut output = samples.to_vec();
     let rms = compute_rms(samples);
     let base_amp = if rms > 1e-6 {
-        rms * 10.0_f32.powf(CARRIER_DB_BELOW_RMS / 20.0)
+        rms * pow_f32(10.0, CARRIER_DB_BELOW_RMS / 20.0)
     } else {
         0.001
     };

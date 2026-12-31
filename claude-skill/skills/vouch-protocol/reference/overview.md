@@ -57,7 +57,7 @@ Release 4.0 is a simplification. The protocol is the same. There are fewer ways 
   - binds it to the exact call,
   - accepts it once,
   - always applies the rules.
-- **One policy file.** `vouch-policy.json` says who may call, what each caller may do, how old a credential may be and what the network settings are. Every guard, the MCP signer, the vitals service, the sidecar and the media server read it. `vouch policy init --root yourcompany.com` writes one that works as it is, and `vouch policy check` checks one.
+- **One policy file.** `vouch-policy.json` says who may call, what each caller may do, how old a credential may be and what the network settings are. Every guard, the MCP signer, the vitals service, the sidecar and the media server read it. `vouch policy init --root yourcompany.com` writes a starting one, and `vouch policy check` checks one.
 - **One sidecar.** The Go `vouch-sidecar` is the signing sidecar for every language. `vouch sidecar` and `vouch-sidecar-ts` find and start it.
 - **One key variable.** `VOUCH_KEY` names the signing key: a key file, `kms:aws:<key>`, the key itself, or `ephemeral`.
 - **One package, small import.** `pip install vouch-protocol` is the core. Each profile, server, guard adapter and framework integration is an extra of the same name. `import vouch` gives you 46 names. The rest lives under `vouch.crypto`, `vouch.did`, `vouch.keys`, `vouch.identity`, `vouch.delegation`, `vouch.status`, `vouch.heartbeat`, `vouch.accountability`, `vouch.profiles`, `vouch.servers`, `vouch.tools` and `vouch.integrations`.
@@ -86,7 +86,7 @@ There is one sidecar, the Go `vouch-sidecar` binary, and it reads the policy fil
 
 ## Robotics
 
-Vouch Protocol covers robots and embodied agents (AI with a physical body) with twenty-one open capabilities. They're built on the same Verifiable Credentials as everything above.
+Vouch Protocol covers robots and embodied agents (AI with a physical body) with a set of open capabilities, in every SDK. They're built on the same Verifiable Credentials as everything above.
 
 The founding six are:
 
@@ -97,7 +97,7 @@ The founding six are:
 5. an encrypted tamper-evident black box with a verifiable kill switch,
 6. a scannable offline passport.
 
-The other fifteen add a liveness heartbeat, credential revocation, an accountable safety record, perception provenance, delegation leases, physical quorum, the robot lifecycle, regulatory conformance, post-quantum signing, identity continuity across bodies, physical custody handoff, bounded access to infrastructure, fused-sensor provenance, wear and degradation attestation, and bystander-consent evidence.
+The rest add a liveness heartbeat, credential revocation, an accountable safety record, perception provenance, delegation leases, physical quorum, the robot lifecycle, regulatory conformance, post-quantum signing, identity continuity across bodies, physical custody handoff, bounded access to infrastructure, fused-sensor provenance, wear and degradation attestation, bystander-consent evidence, position and operating-limit checks, handover to a remote operator, the ROS 2 action gate, Gemini Robotics tool-call checks, and safety evidence for NVIDIA Halos stacks.
 
 They're implemented in Python, TypeScript, Go, and the Rust core (which flows to the Swift, Kotlin/JVM, .NET, C/C++, and WebAssembly wrappers). So a robotics credential signed in any language verifies in every other.
 
