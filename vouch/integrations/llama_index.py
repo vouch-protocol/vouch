@@ -34,16 +34,17 @@ Install with ``pip install "vouch-protocol[llama-index]"``.
 
 from __future__ import annotations
 
-import copy
-from typing import Any, Callable, Dict, List, Optional, Sequence
+import functools
+from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional, Sequence
 
 from llama_index.core.tools import FunctionTool, ToolOutput
 from llama_index.core.tools.function_tool import async_to_sync, sync_to_async
 from llama_index.core.tools.types import AsyncBaseTool, BaseTool, ToolMetadata
 
-from vouch._person import offer_identity_soon
-from vouch._wrapped import is_signed
-from vouch.autosign import AmountField, IntentField, OnSigned, to_wrap
+from vouch._wrapped import Original, is_signed, signed_copy
+from vouch.autosign import AmountField, IntentField, OnSigned, Ready, run_signed, to_wrap
+from vouch.guard._resource import what_it_takes
+from vouch.integrations._toolclass import is_frameworks
 from vouch.integrations._toolsign import (
     ActionField,
     CallSigner,
@@ -52,6 +53,9 @@ from vouch.integrations._toolsign import (
     wrap_callable,
 )
 from vouch.signer import ParentCredential, Signer
+
+if TYPE_CHECKING:
+    from vouch.guard import Guard
 
 __all__ = ["sign_tools", "SignedTool", "SigningRefusedError", "refusal_text"]
 
@@ -81,39 +85,52 @@ class SignedTool(AsyncBaseTool):
     def metadata(self) -> ToolMetadata:
         return self._tool.metadata
 
-    def _sign(self, args: tuple, kwargs: Dict[str, Any]) -> Optional[ToolOutput]:
+    def _arguments(self, args: tuple, kwargs: Dict[str, Any]) -> Dict[str, Any]:
         arguments = {k: v for k, v in kwargs.items() if not _is_context(v)}
         if args:
             arguments["input"] = args[0] if len(args) == 1 else list(args)
-        try:
-            self._signing.sign(self.metadata.get_name(), arguments)
-        except SigningRefusedError as e:
-            text = self._signing.refused(e)
-            return ToolOutput(
-                tool_name=self.metadata.get_name(),
-                content=text,
-                raw_input={"args": args, "kwargs": kwargs},
-                raw_output=text,
-                is_error=True,
-            )
-        return None
+        return arguments
+
+    def _takes(self, args: tuple) -> Dict[str, Any]:
+        takes = what_it_takes(self.metadata.get_parameters_dict())
+        return {**takes, "takes": [*takes["takes"], "input"]} if args else takes
+
+    def _refused(
+        self, error: SigningRefusedError, args: tuple, kwargs: Dict[str, Any]
+    ) -> ToolOutput:
+        text = self._signing.refused(error)
+        return ToolOutput(
+            tool_name=self.metadata.get_name(),
+            content=text,
+            raw_input={"args": args, "kwargs": kwargs},
+            raw_output=text,
+            is_error=True,
+        )
 
     def call(self, *args: Any, **kwargs: Any) -> ToolOutput:
-        refused = self._sign(args, kwargs)
-        if refused is not None:
-            return refused
-        return self._tool(*args, **kwargs)
+        def prepare() -> Ready:
+            check = self._signing.signed(
+                self.metadata.get_name(), lambda: self._arguments(args, kwargs)
+            )
+            check = check._replace(takes=self._takes(args))
+            return check, functools.partial(self._tool, *args, **kwargs)
+
+        return run_signed(prepare, lambda e: self._refused(e, args, kwargs))
 
     async def acall(self, *args: Any, **kwargs: Any) -> ToolOutput:
-        signing = self._signing
-        await offer_identity_soon(self.metadata.get_name(), signing.signer, signing.parent)
-        refused = self._sign(args, kwargs)
-        if refused is not None:
-            return refused
+        try:
+            check = await self._signing.acheck(
+                self.metadata.get_name(),
+                lambda: self._arguments(args, kwargs),
+                self._takes(args),
+            )
+        except SigningRefusedError as e:
+            return self._refused(e, args, kwargs)
         tool = self._tool
-        if isinstance(tool, AsyncBaseTool):
-            return await tool.acall(*args, **kwargs)
-        return tool(*args, **kwargs)
+        with check.counted():
+            if isinstance(tool, AsyncBaseTool):
+                return await tool.acall(*args, **kwargs)
+            return tool(*args, **kwargs)
 
 
 def sign_tools(
@@ -128,16 +145,19 @@ def sign_tools(
     valid_seconds: Optional[int] = None,
     on_signed: Optional[OnSigned] = None,
     on_refused: str = "answer",
-    post_quantum: bool = True,
+    post_quantum: Optional[bool] = None,
+    guard: Optional[Guard] = None,
 ) -> List[BaseTool]:
     """Sign every tool in a list for a LlamaIndex agent.
 
     A ``FunctionTool`` is copied and its functions (sync and async) are
-    signed; the tool you passed stays as it is. A plain function is made a
+    signed. The tool you passed is signed too, for the first agent; signed for
+    a second agent, it refuses to run. A plain function is made a
     ``FunctionTool`` first. Any other LlamaIndex tool is held by a
-    :class:`SignedTool`. Each call is signed under the tool's name with the
-    arguments the agent passes it. Anything else raises ``TypeError``, so a
-    tool is never passed through unsigned.
+    :class:`SignedTool`, and the one you passed still runs unsigned: hand the
+    agent only the list that comes back. Each call is signed under the tool's
+    name with the arguments the agent passes it. Anything else raises
+    ``TypeError``, so a tool is never passed through unsigned.
 
     The options are those of :class:`vouch.integrations._toolsign.CallSigner`.
 
@@ -157,6 +177,7 @@ def sign_tools(
         on_signed=on_signed,
         on_refused=on_refused,
         post_quantum=post_quantum,
+        guard=guard,
     )
     out: List[BaseTool] = []
     options = signing.has_options
@@ -172,41 +193,55 @@ def sign_tools(
                     f"vouch sign_tools() cannot sign a {type(t).__name__}: pass a LlamaIndex "
                     "tool or a function"
                 )
-        if isinstance(t, FunctionTool):
-            out.append(_sign_function_tool(t, signing))
-        else:
+        runs = ("__call__", "call", "acall")
+        if isinstance(t, FunctionTool) and all(
+            is_frameworks(t, name, "llama_index.core.tools") for name in runs
+        ):
+            sign = functools.partial(_sign_function_tool, signing=signing)
+            out.append(signed_copy(t, _functions, signing.given_settings, sign))
+        else:  # it runs in a way of its own, so the whole call is signed
             out.append(SignedTool(t, signing))
     return out
 
 
-def _sign_function_tool(tool: FunctionTool, signing: CallSigner) -> FunctionTool:
+def _functions(tool: FunctionTool) -> List[Any]:
+    """The functions of the tool you wrote. LlamaIndex makes the missing one
+    of the two from the other, which hides a signed function in it."""
+    if _made_by(sync_to_async, tool._async_fn):
+        return [tool._fn]
+    if _made_by(async_to_sync, tool._fn):
+        return [tool._async_fn]
+    return [tool._fn, tool._async_fn]
+
+
+def _sign_function_tool(
+    tool: FunctionTool, original: Optional[Original], options: bool, signing: CallSigner
+) -> None:
+    """Sign a ``FunctionTool`` where it is."""
+    signing = signing.for_original(original)
     sync, asynchronous = tool._fn, tool._async_fn
-    # LlamaIndex makes the missing one of the two from the other, which hides
-    # a signed function in it. Made again from the unsigned one, it is signed
-    # once, like the other.
+    # Made again from the unsigned function, the other one is signed once too.
     if _made_by(sync_to_async, asynchronous) and is_signed(sync):
         unsigned = to_wrap(sync, signing.given_settings)
         if unsigned is None:
-            return tool
+            return
         signing = signing.over(sync)
         sync, asynchronous = unsigned, sync_to_async(unsigned)
     elif _made_by(async_to_sync, sync) and is_signed(asynchronous):
         unsigned = to_wrap(asynchronous, signing.given_settings)
         if unsigned is None:
-            return tool
+            return
         signing = signing.over(asynchronous)
         sync, asynchronous = async_to_sync(unsigned), unsigned
     name = tool.metadata.get_name()
-    signed = copy.copy(tool)
-    signed._fn = wrap_callable(sync, name, signing, is_context=_is_context)
-    signed._async_fn = wrap_callable(asynchronous, name, signing, is_context=_is_context)
+    takes = {"is_context": _is_context, "schema": tool.metadata.get_parameters_dict()}
     # The function the tool was made from, which CodeActAgent calls itself.
     real = getattr(tool, "_real_fn", None)
-    if real is not None and real is tool._fn:
-        signed._real_fn = signed._fn
-    elif real is not None and real is tool._async_fn:
-        signed._real_fn = signed._async_fn
-    return signed
+    was_sync, was_async = real is tool._fn, real is tool._async_fn
+    tool._fn = wrap_callable(sync, name, signing, **takes)
+    tool._async_fn = wrap_callable(asynchronous, name, signing, **takes)
+    if real is not None and (was_sync or was_async):
+        tool._real_fn = tool._fn if was_sync else tool._async_fn
 
 
 def _made_by(maker: Callable[[Any], Any], fn: Any) -> bool:

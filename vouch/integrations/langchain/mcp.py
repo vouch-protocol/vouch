@@ -90,7 +90,8 @@ from vouch._mcp_sign import (
     check_resource_option as _check_resource,
     published_intent,
 )
-from vouch._wrapped import post_quantum_setting
+from vouch._operator_grant import held_grant
+from vouch._wrapped import Original, post_quantum_setting
 from vouch.signer import ParentCredential, Signer
 
 logger = logging.getLogger(__name__)
@@ -161,9 +162,15 @@ class SignEachCall:
             Resource templates the servers publish are not read in this mode,
             so the resource is ``resource=`` or the JCS form of the arguments.
         signer: The agent's signer. Default: the identity ``vouch init`` saved.
+            Pass a helper made with :meth:`vouch.AgentIdentity.helper` itself,
+            and each call is signed under the job card it holds.
         parent_credential: The grant (or grant chain) the agent was handed, to sign under.
+            Default: the grant ``signer`` holds, else the one ``VOUCH_GRANT`` names.
         target: The target the server checks (the policy's ``target``, by default
-            its name). Needed unless ``connections`` is given. With
+            its name). Without it, a call to the one ``session`` or
+            ``connection`` is signed for the target its grant is for, so it
+            is needed there unless you give a grant or a signer that holds
+            one. With
             ``connections``, a ``{server_name: target}`` map instead (a single
             string is refused, so that a credential for one server is never
             accepted by another); a server with no entry is signed for its
@@ -193,9 +200,10 @@ class SignEachCall:
             of the argument that holds it, or a function of the arguments.
             Under a grant that caps spend (``maxSpend``) it is required, and a
             call over the cap is not sent.
-        post_quantum: Sign each call with both proofs, Ed25519 and ML-DSA
-            (the default). False signs with the Ed25519 key alone, for a
-            server that takes it.
+        post_quantum: True signs each call with both proofs, Ed25519 and
+            ML-DSA. False signs with the Ed25519 key alone, for a server that
+            takes it. Default: both proofs, or Ed25519 alone for a
+            helper under its job card.
 
     Raises:
         ValueError: no session or connection is given, no ``target`` is given
@@ -220,7 +228,7 @@ class SignEachCall:
         published: Optional[Dict[str, Any]] = None,
         use_published_resource: bool = False,
         amount: Optional[AmountField] = None,
-        post_quantum: bool = True,
+        post_quantum: Optional[bool] = None,
     ) -> None:
         if amount is not None and not (isinstance(amount, str) or callable(amount)):
             raise ValueError("amount= must name an argument or be a function of the arguments")
@@ -255,8 +263,9 @@ class SignEachCall:
                 )
         else:
             if target is None:
-                raise ValueError(f"SignEachCall needs a target: {_TARGET_NEEDED}")
-            if not isinstance(target, str) or not target:
+                if parent_credential is None and held_grant(signer, lambda _: True) is None:
+                    raise ValueError(f"SignEachCall needs a target: {_TARGET_NEEDED}")
+            elif not isinstance(target, str) or not target:
                 raise ValueError("SignEachCall target= must be a non-empty string")
         _check_resource(resource)
         self._session = session
@@ -272,6 +281,7 @@ class SignEachCall:
         self._valid_seconds = valid_seconds
         self._amount = amount
         self._on_signed = plain_on_signed(on_signed)
+        self._original: Optional[Original] = None  # set by sign_adapter_tool
         # How each call is signed: the one signing path AgentIdentity.call shares.
         self._signing = CallSigning(
             signer=signer,
@@ -297,6 +307,8 @@ class SignEachCall:
         server_name = getattr(request, "server_name", None)
         # Nothing signed yet for this call: no earlier credential may stand in for it.
         _current_credential.set(None)
+        if self._original is not None:
+            self._original.check(name)
         session, connection = self._route(name, server_name, handler)
         try:
             meta = await self._signing.meta_for(name, args, self._target_for(server_name))
@@ -316,7 +328,7 @@ class SignEachCall:
             "on_signed": self._on_signed,
             "amount": self._amount,
             "use_published_resource": self._use_published or None,
-            "post_quantum": post_quantum_setting(self._signing.post_quantum, SignEachCall.__init__),
+            "post_quantum": self._signing.post_quantum,
         }
         # valid_seconds=None is a setting too: as long as the signer gives.
         return {k: v for k, v in settings.items() if v is not None or k == "valid_seconds"}
@@ -380,8 +392,8 @@ class SignEachCall:
     # -- what to sign --------------------------------------------------------
 
     def _target_for(self, server_name: Optional[str]) -> Optional[str]:
-        if self._target is not None:
-            return self._target
+        if self._connections is None:
+            return self._target  # None: the one the grant is for
         # With connections=: _route already checked server_name is one of them.
         if self._targets is not None and server_name in self._targets:
             return self._targets[server_name]
@@ -500,6 +512,11 @@ def _sign_each_call_of(tool: Any) -> Optional[SignEachCall]:
     return signing[-1] if signing else None
 
 
+def signs_already(tool: Any) -> bool:
+    """Whether an adapter tool was loaded with a :class:`SignEachCall`."""
+    return _sign_each_call_of(tool) is not None
+
+
 def earlier_on_signed(tool: Any) -> Optional[OnSigned]:
     """The ``on_signed`` a loaded adapter tool has already, or None."""
     earlier = _sign_each_call_of(tool)
@@ -509,6 +526,7 @@ def earlier_on_signed(tool: Any) -> Optional[OnSigned]:
 def sign_adapter_tool(
     tool: Any,
     *,
+    original: Optional[Original] = None,
     signer: Optional[Signer] = None,
     parent_credential: Optional[ParentCredential] = None,
     action: Optional[str] = None,
@@ -518,13 +536,15 @@ def sign_adapter_tool(
     valid_seconds: Optional[int] = None,
     use_published_resource: bool = False,
     amount: Optional[AmountField] = None,
-    post_quantum: bool = True,
+    post_quantum: Optional[bool] = None,
 ) -> Any:
     """Make an already-loaded langchain-mcp-adapters tool sign each call.
 
     The tool is rebuilt with the same session (or connection) and its
     interceptors, plus a :class:`SignEachCall` last, and its ``coroutine``
-    is swapped in place. Returns the tool.
+    is swapped in place. Returns the tool. ``sign_tools()`` calls this on a
+    copy; ``original`` is its mark for the tool you gave it (see
+    :func:`vouch._wrapped.signed_copy`).
 
     A tool that has a :class:`SignEachCall` already (it was loaded with one,
     or signed here before) keeps each of its settings that is not given again,
@@ -533,7 +553,8 @@ def sign_adapter_tool(
     ``valid_seconds`` is 60 unless given. The target is ``target=``, else the
     server name the tool was loaded under
     (``load_mcp_tools(..., server_name=...)`` or the ``MultiServerMCPClient``
-    config name), which you chose. It is never read from the server.
+    config name), which you chose, else the target of the grant the calls are
+    signed under. It is never read from the server.
 
     ``resource=`` and ``use_published_resource=`` work as in
     :class:`SignEachCall`: a template, a function of the arguments, or a
@@ -543,16 +564,16 @@ def sign_adapter_tool(
     with the Ed25519 key alone.
 
     Raises:
-      ValueError: there is no ``target=`` and the tool was loaded without a
-        server name.
+      ValueError: there is no ``target=`` and no grant, and the tool was
+        loaded without a server name.
       TypeError: the tool was not made by a langchain-mcp-adapters version
         this knows; load it with ``tool_interceptors=[SignEachCall(session)]``.
     """
-    original = to_wrap(tool.coroutine, True)
+    unsigned = to_wrap(tool.coroutine, True)
     try:
         from langchain_mcp_adapters.tools import convert_mcp_tool_to_langchain_tool
 
-        captured = inspect.getclosurevars(original).nonlocals
+        captured = inspect.getclosurevars(unsigned).nonlocals
         mcp_tool = captured["tool"]
         session = captured.get("session")
         connection = captured.get("connection")
@@ -578,8 +599,7 @@ def sign_adapter_tool(
         "on_signed": on_signed,
         "amount": amount,
         "use_published_resource": use_published_resource or None,
-        # Given only when turned off: signing's default is on.
-        "post_quantum": post_quantum_setting(post_quantum, sign_adapter_tool),
+        "post_quantum": post_quantum_setting(post_quantum),
     }
     if isinstance(resource, Mapping) and getattr(mcp_tool, "name", None) not in resource:
         given["resource"] = None  # the map says nothing about this tool
@@ -587,7 +607,8 @@ def sign_adapter_tool(
     earlier = _sign_each_call_of(tool)
     settings = with_earlier(given, earlier._settings(server_name) if earlier else {})
     target = settings.get("target") or server_name or None
-    if target is None:
+    grant = settings.get("parent_credential") or held_grant(settings.get("signer"), lambda _: True)
+    if target is None and grant is None:
         raise ValueError(
             f"cannot sign the MCP tool {getattr(tool, 'name', tool)!r}: it was loaded without "
             f"a server name, so {_TARGET_NEEDED}"
@@ -606,8 +627,9 @@ def sign_adapter_tool(
         published={mcp_tool.name: published_intent(mcp_tool)},
         use_published_resource=bool(settings.get("use_published_resource")),
         amount=settings.get("amount"),
-        post_quantum=settings.get("post_quantum") is not False,
+        post_quantum=settings.get("post_quantum"),
     )
+    interceptor._original = original
     # It stands in for an earlier SignEachCall on the tool, so a call is signed once.
     kept = [i for i in captured.get("tool_interceptors") or [] if not isinstance(i, SignEachCall)]
     accepted = inspect.signature(convert_mcp_tool_to_langchain_tool).parameters
@@ -621,6 +643,7 @@ def sign_adapter_tool(
         session, mcp_tool, **{k: v for k, v in options.items() if k in accepted}
     )
     coroutine = rebuilt.coroutine
-    mark_signed(coroutine, original, settings=interceptor._settings(server_name))
+    settings = {**interceptor._settings(server_name), "original": original}
+    mark_signed(coroutine, unsigned, settings=settings)
     object.__setattr__(tool, "coroutine", coroutine)
     return tool

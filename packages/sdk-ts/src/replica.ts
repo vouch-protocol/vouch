@@ -14,9 +14,9 @@
  * nor may any helper below it. The rule is the Rust core's.
  */
 
-import { AgentIdentity, heldChainOf, holdChain } from './agent';
+import { AgentIdentity } from './agent';
 import { REPLICA_OF, grantChain } from './grant-chain';
-import { grantFor, grantedIntent, signChecked } from './operator-grant';
+import { grantFor, grantedIntent, heldChainOf, holdChain, signChecked } from './operator-grant';
 import { signsPostQuantum } from './pq-defaults';
 import type { Signer } from './signer';
 import type { Intent, SignOptions } from './types';

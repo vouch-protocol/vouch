@@ -5,7 +5,8 @@
  * key maker, untouched, so they prove it.
  */
 
-import { execFileSync } from 'node:child_process';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { createRequire, syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
@@ -111,8 +112,9 @@ process.stdout.write('done');
 `;
       // A small young generation makes the garbage collector run often.
       const args = ['--max-semi-space-size=1', '-e', loop];
-      const ran = execFileSync(process.execPath, args, { timeout: 60_000, killSignal: 'SIGKILL' });
-      expect(ran.toString()).toBe('done');
+      // The child runs beside the test, so the test worker keeps answering Vitest.
+      const ran = await promisify(execFile)(process.execPath, args, { timeout: 60_000, killSignal: 'SIGKILL' });
+      expect(ran.stdout).toBe('done');
     } finally {
       rmSync(out, { recursive: true, force: true });
     }

@@ -207,6 +207,13 @@ pub struct DecisionInput {
     /// grant checked on its own (a root grant a host publishes), which may
     /// leave `intent.target` out. JSON: `"credentialRole": "grant"`.
     pub credential_role: crate::credentials::SubjectRole,
+    /// A guard sets this for a call under a job card. When the card's owner
+    /// is in `mldsa_keys` with the very key the card names, and nothing asks
+    /// for a post-quantum proof of the signer, an ML-DSA proof below the card
+    /// with no key known for its signer does not refuse: the Ed25519 proof is
+    /// checked, and [`Decision::one_signature`] names the signer. The card
+    /// itself always needs both proofs. False by default.
+    pub mldsa_may_be_unchecked_under_card: bool,
     /// The server's own revoked list, or the refusal of one it cannot use:
     /// then every credential is refused.
     pub revoked: Option<core::result::Result<RevokedList, String>>,
@@ -245,6 +252,7 @@ impl DecisionInput {
             chain_required_outside_roots: false,
             grant_chain_checked_apart: false,
             credential_role: crate::credentials::SubjectRole::Leaf,
+            mldsa_may_be_unchecked_under_card: false,
             revoked: None,
             retired_pq_key: false,
         }
@@ -302,6 +310,14 @@ pub struct Decision {
     /// when the signature does not hold or was not checked, since the times
     /// could have been changed too.
     pub window_time: Option<String>,
+    /// Only when valid, and only under a job card with
+    /// [`DecisionInput::mldsa_may_be_unchecked_under_card`]: the signers below
+    /// the card (the givers of grants, then the caller) whose record was
+    /// checked on its Ed25519 proof alone.
+    pub one_signature: Vec<String>,
+    /// Those of [`Decision::one_signature`] whose record also carries an
+    /// ML-DSA proof, which was not checked: no key is known for them here.
+    pub mldsa_not_checked: Vec<String>,
     /// The DID or the grant digest on the server's revoked list that refused
     /// the credential ([`crate::revoked_list`]), or what is wrong with the
     /// list. For the host's log.
@@ -332,6 +348,8 @@ impl Decision {
             limit: None,
             cause: None,
             window_time: None,
+            one_signature: Vec::new(),
+            mldsa_not_checked: Vec::new(),
             revoked_entry: None,
         }
     }
@@ -1091,6 +1109,38 @@ fn verify_proof_set(cred: &Value, ed: &[u8], ml: Option<&[u8]>, slh: Option<&[u8
     Ok(ed_ok && pq_ok)
 }
 
+/// The member of a "yes" that names the signers whose record was checked on
+/// its Ed25519 proof alone.
+pub const ONE_SIGNATURE: &str = "oneSignature";
+
+/// The member of a "yes" that names those of [`ONE_SIGNATURE`] whose record
+/// carries an ML-DSA proof that was not checked.
+pub const MLDSA_NOT_CHECKED: &str = "mldsaNotChecked";
+
+/// Whether an ML-DSA proof below the card may be left unchecked, as
+/// [`DecisionInput::mldsa_may_be_unchecked_under_card`] says: the caller asked
+/// for it, asks for no post-quantum proof, and holds the very key the card
+/// names for its owner.
+fn may_leave_mldsa_unchecked(input: &DecisionInput) -> bool {
+    input.mldsa_may_be_unchecked_under_card
+        && !input.require_post_quantum
+        && crate::job::card_names_the_key_of(&input.credential, |owner| {
+            input.mldsa_keys.get(owner).cloned()
+        })
+}
+
+/// The credential with its Ed25519 proof only, when it carries that and an
+/// ML-DSA proof and nothing else.
+pub(crate) fn with_ed25519_proof_only(cred: &Value) -> Option<Value> {
+    let members = hybrid::set_members(cred.get("proof")?.as_array()?)?;
+    if members.mldsa.is_none() || members.slhdsa128.is_some() {
+        return None;
+    }
+    let mut alone = without_proof(cred);
+    alone["proof"] = members.eddsa.clone();
+    Some(alone)
+}
+
 enum ProofCheck {
     Ok,
     Refused(String),
@@ -1147,10 +1197,40 @@ fn check_proofs(
         }
         verify_proof_set(cred, ed, keys.mldsa.as_deref(), keys.slhdsa128.as_deref())
     };
+    proof_check(verdict)
+}
+
+fn proof_check(verdict: Checked) -> ProofCheck {
     match verdict {
         Ok(true) => ProofCheck::Ok,
         Ok(false) => ProofCheck::Refused("the signature does not verify".into()),
         Err(name) => ProofCheck::Refused(format!("the credential is malformed ({name})")),
+    }
+}
+
+/// The check of a credential that carries its Ed25519 proof alone.
+fn ed25519_check(alone: &Value, key: &[u8]) -> ProofCheck {
+    proof_check(verify_ed25519_proof(alone, key))
+}
+
+/// What a "yes" says of the signers checked on Ed25519 alone.
+#[derive(Default)]
+struct OneSignature {
+    all: Vec<String>,
+    mldsa_not_checked: Vec<String>,
+}
+
+/// Add the signer of `record`, when its Ed25519 proof was the only one
+/// checked: the only one it carries, or its ML-DSA proof was left `unchecked`.
+fn say_one_signature(said: &mut OneSignature, record: &Value, did: &str, unchecked: bool) {
+    let alone = hybrid::proof_suites(record)
+        .iter()
+        .all(|s| *s == hybrid::Suite::Eddsa);
+    if alone || unchecked {
+        said.all.push(did.to_string());
+    }
+    if unchecked {
+        said.mldsa_not_checked.push(did.to_string());
     }
 }
 
@@ -1814,6 +1894,8 @@ pub fn decide(input: &DecisionInput) -> Result<Decision> {
     // The delegation chain's signed grants, from the trusted root down,
     // before the credential issuer's own key is looked up (as the reference
     // verifier does).
+    let mldsa_may_be_unchecked = may_leave_mldsa_unchecked(input);
+    let mut said = OneSignature::default();
     let mut grants: Vec<&Value> = Vec::new();
     // Each principal of the chain with the Ed25519 key its signature was
     // checked with: two different principals with one key are one signer.
@@ -1846,6 +1928,7 @@ pub fn decide(input: &DecisionInput) -> Result<Decision> {
             require_pq: input.require_post_quantum,
             require_suites: &input.require_suites,
             max_depth: input.max_depth,
+            mldsa_may_be_unchecked,
             ..Default::default()
         };
         let mut cause = None;
@@ -1874,6 +1957,14 @@ pub fn decide(input: &DecisionInput) -> Result<Decision> {
                 did.to_string(),
                 crate::delegation::grant_ed25519_key(did, grant, &grant_keys, &opts),
             ));
+        }
+        if mldsa_may_be_unchecked {
+            for grant in grants.iter().skip(1) {
+                let did = issuer_did(grant).unwrap_or_default();
+                let unchecked =
+                    crate::delegation::grant_mldsa_unkeyed(did, grant, &grant_keys, &opts);
+                say_one_signature(&mut said, grant, did, unchecked);
+            }
         }
     }
 
@@ -1975,7 +2066,25 @@ pub fn decide(input: &DecisionInput) -> Result<Decision> {
         mldsa_levels: 0,
         slhdsa128: input.slhdsa128_public_key.is_some() || keys.publishes_slhdsa128 || resolved_slh,
     };
-    match check_proofs(cred, &proofs, &keys, required, explicit) {
+    let unchecked = mldsa_may_be_unchecked
+        && !required.any()
+        && input
+            .require_suites
+            .iter()
+            .all(|s| *s == hybrid::Suite::Eddsa)
+        && proofs.mldsa.is_some()
+        && keys.mldsa.is_none();
+    let alone = unchecked.then(|| with_ed25519_proof_only(cred)).flatten();
+    let verdict = match &alone {
+        // No key is known here for this signer's ML-DSA proof: the Ed25519
+        // proof decides, as for a call that carries it alone.
+        Some(alone) => ed25519_check(alone, keys.ed25519.as_deref().unwrap_or_default()),
+        None => check_proofs(cred, &proofs, &keys, required, explicit),
+    };
+    if mldsa_may_be_unchecked {
+        say_one_signature(&mut said, cred, &issuer, alone.is_some());
+    }
+    match verdict {
         ProofCheck::Ok => {}
         ProofCheck::Refused(reason) => return Ok(Decision::refuse(reason)),
         ProofCheck::MissingMldsaKey => {
@@ -2079,6 +2188,8 @@ pub fn decide(input: &DecisionInput) -> Result<Decision> {
         limit: None,
         cause: None,
         window_time: None,
+        one_signature: said.all,
+        mldsa_not_checked: said.mldsa_not_checked,
         revoked_entry: None,
     })
 }
@@ -2268,7 +2379,7 @@ pub fn fetch_plan(input: &DecisionInput, phase: FetchPhase) -> Result<FetchPlan>
 // JSON in, JSON out (for the bindings)
 // ---------------------------------------------------------------------------
 
-const REQUEST_MEMBERS: [&str; 29] = [
+const REQUEST_MEMBERS: [&str; 30] = [
     "credential",
     "now",
     "clockSkewSeconds",
@@ -2297,6 +2408,7 @@ const REQUEST_MEMBERS: [&str; 29] = [
     "chainRequiredOutsideRoots",
     "grantChainCheckedApart",
     "credentialRole",
+    "mldsaMayBeUncheckedUnderCard",
     "revokedList",
 ];
 
@@ -2590,6 +2702,12 @@ pub fn decide_json_with_clock(request: &Value, clock: crate::did_webvh::LogClock
     if let Some(key) = &decision.issuer_mldsa_key {
         out["issuerMldsaKey"] = json!(multikey::encode_mldsa_public(key)?);
     }
+    if !decision.one_signature.is_empty() {
+        out[ONE_SIGNATURE] = json!(decision.one_signature);
+    }
+    if !decision.mldsa_not_checked.is_empty() {
+        out[MLDSA_NOT_CHECKED] = json!(decision.mldsa_not_checked);
+    }
     if let Some(limit) = decision.limit {
         out["limit"] = json!(limit);
     }
@@ -2758,6 +2876,8 @@ fn read_request(
     input.chain_required_outside_roots =
         input.trusted_root.is_some() && bool_member(obj, "chainRequiredOutsideRoots", true)?;
     input.grant_chain_checked_apart = bool_member(obj, "grantChainCheckedApart", false)?;
+    input.mldsa_may_be_unchecked_under_card =
+        bool_member(obj, "mldsaMayBeUncheckedUnderCard", false)?;
     input.credential_role = role_member(obj)?;
     input.revoked = match present(obj, "revokedList") {
         None => None,
@@ -2995,6 +3115,7 @@ pub fn delegation_chain_json_with_clock(
         require_suites: &input.require_suites,
         max_depth: input.max_depth,
         through_link,
+        mldsa_may_be_unchecked: may_leave_mldsa_unchecked(&input),
         ..Default::default()
     };
     // `linksOnly`: only the checks that need no key, so a host asks for no

@@ -48,7 +48,10 @@
 <div class="tsd-comment tsd-typography"><p>The argument with a plain-language instruction for the robot's own
 controller. The call is signed with the robot's physical limits (see
 <a href="../functions/currentRobotOrder.html" class="tsd-kind-function">currentRobotOrder</a>), so the controller checks each motor command
-itself with <a href="../functions/checkMotorCommand.html" class="tsd-kind-function">checkMotorCommand</a>.</p>
+itself with <a href="../functions/checkMotorCommand.html" class="tsd-kind-function">checkMotorCommand</a>. When another tool needs a person's
+approval and this one does not, the order is narrowed to what the tools
+that run without a person may do, and setup refuses a tool set where
+that cannot keep a step from doing what the other tool needs approval for.</p>
 </div></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="needsapproval"><code class="tsd-tag">Optional</code><span>needs<wbr/>Approval</span><a href="#needsapproval" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>

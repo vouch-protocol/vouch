@@ -84,6 +84,7 @@ def check_tool_call(
         transport="openai",
         log_args=digest,
         resource_error=error,
+        arguments=arguments,
         amount=call_spend(arguments, amount),
     )
     return guard.check(credential, call)
