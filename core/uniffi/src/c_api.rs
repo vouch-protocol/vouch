@@ -5919,6 +5919,7 @@ mod tests {
             "trustedAuthorities": group["trusted_authorities"],
             "nowIso": group["now"],
             "clockSkewSeconds": group["skew"],
+            "requirePostQuantum": false, // the vector's states have one signature
         })
         .to_string();
         for case in group["cases"].as_array().unwrap() {
@@ -5956,6 +5957,7 @@ mod tests {
                 "livePass": live_pass,
                 "caller": "did:web:treasury.example.com",
                 "nowIso": group["now"],
+                "requirePostQuantum": false,
             })
             .to_string()
         };
@@ -7694,7 +7696,7 @@ mod wave4_abi_tests {
 
     #[test]
     fn authority_state_signs_verifies_and_refuses_bad_epochs() {
-        let (ed, _) = keys();
+        let (ed, ml) = keys();
         let did = ed["did_key"].as_str().unwrap();
         let request = |epoch: serde_json::Value| {
             serde_json::json!({
@@ -7702,19 +7704,26 @@ mod wave4_abi_tests {
                 "authorityEpoch": epoch, "status": "active",
                 "validFrom": "2026-12-04T00:00:00Z", "validUntil": "2026-12-04T01:00:00Z",
                 "seed": ed["seed_b64"], "verificationMethod": format!("{did}#key-1"),
+                "mldsaSecretKey": ml["secret_b64"], "mldsaPublicKey": ml["public_b64"],
                 "created": "2026-12-04T00:00:00Z",
             })
             .to_string()
         };
         let state = one(vouch_sign_authority_state, &request(serde_json::json!(7))).unwrap();
-        let verdict = one(
-            vouch_authority_state_rules,
-            &serde_json::json!({"fn": "verify", "credential": state, "publicKey": ed["public_b64"],
-                "now": "2026-12-04T00:30:00Z", "clockSkewSeconds": 30})
-            .to_string(),
-        )
-        .unwrap();
-        assert_eq!(json(&verdict)["valid"], true);
+        let ml_key = ml["multikey"].as_str().unwrap();
+        let verify = |ml_key: Option<&str>| {
+            one(
+                vouch_authority_state_rules,
+                &serde_json::json!({"fn": "verify", "credential": state, "publicKey": ed["public_b64"],
+                    "mldsaPublicKey": ml_key, "now": "2026-12-04T00:30:00Z", "clockSkewSeconds": 30})
+                .to_string(),
+            )
+        };
+        assert_eq!(json(&verify(Some(ml_key)).unwrap())["valid"], true);
+        // Without the authority's ML-DSA key the state is refused, and the words say what to give.
+        assert!(verify(None)
+            .unwrap_err()
+            .contains("no ML-DSA key was given"));
         for bad in [
             serde_json::json!(-1),
             serde_json::json!(9007199254740992u64),
