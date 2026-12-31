@@ -1775,29 +1775,11 @@ fn a_new_endorsement_gets_its_own_random_id() {
 // Python's answers
 // ---------------------------------------------------------------------------
 
-/// Whether two answers agree. Fading goes through `exp`, where the system
-/// library Python uses may differ from the core in the last digit, so a
-/// standing may differ by a few parts in 10^15 and what follows from it is
-/// not compared digit for digit.
-fn same(function: &str, got: &Value, want: &Value) -> bool {
-    let close = |a: &Value, b: &Value| match (a.as_f64(), b.as_f64()) {
-        (Some(x), Some(y)) => x == y || (x - y).abs() <= 1e-12 * x.abs().max(y.abs()),
-        _ => a == b,
-    };
-    match function {
-        "pacing.pace.effectiveStanding" => close(&got["standing"], &want["standing"]),
-        "pacing.loadAuth.checkLoad" => {
-            if got["admitted"] != want["admitted"] || got["reasons"] != want["reasons"] {
-                return false;
-            }
-            if got["standing"] == want["standing"] {
-                got == want
-            } else {
-                close(&got["standing"], &want["standing"])
-            }
-        }
-        _ => got == want,
-    }
+/// Whether two answers agree: exactly. Fading goes through `exp`, and both
+/// the core and Python work it out to the nearest double (Python with
+/// `vouch/_steady_math.py`), so a standing matches to the last bit.
+fn same(got: &Value, want: &Value) -> bool {
+    got == want
 }
 
 fn run_python_cases(text: &str) -> (usize, usize, Vec<String>) {
@@ -1808,7 +1790,7 @@ fn run_python_cases(text: &str) -> (usize, usize, Vec<String>) {
         count += 1;
         let strict = case["stricter"] == json!(true);
         match (call(&case["request"]), case["python"].get("ok")) {
-            (Ok(got), Some(want)) if same(function, &got, want) => {}
+            (Ok(got), Some(want)) if same(&got, want) => {}
             // A load the core does not admit: the stricter reading of a
             // runtime list.
             (Ok(got), _) if strict && got["admitted"] == json!(false) => stricter += 1,

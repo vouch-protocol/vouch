@@ -6,9 +6,10 @@
 //! versions give the same bits as the standard ones; the tests below check
 //! that against `std` on a large spread of inputs.
 //!
-//! Functions that need transcendental math (`powf`, `acos`, `sin`, `cosh`)
-//! have no exact definition to copy, so they stay in the `std` build and their
-//! callers refuse in a `no_std` build instead of computing a different value.
+//! Functions such as `exp`, `pow`, `sin` and `acos` have no exact definition
+//! to copy from `std`, and the system's may differ in the last digit from
+//! machine to machine. `steady_math` works those out exactly instead, the
+//! same in both builds.
 
 #[allow(unused_imports)]
 use crate::prelude::*;

@@ -80,6 +80,10 @@ func TestSharedVectors(t *testing.T) {
 				if err != nil || found["payloadHash"] != want.(map[string]any)["payloadHash"] {
 					t.Errorf("%s: the mark is not there", c["name"])
 				}
+				// The very same samples on every platform.
+				if digest, err := media.ComputeFileDigest(data); err != nil || digest != c["markedDigest"] {
+					t.Errorf("%s: the marked sound is not the same: %s %v", c["name"], digest, err)
+				}
 			}
 		}
 	}

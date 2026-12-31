@@ -50,9 +50,14 @@ fn every_vector_answers_as_the_reference_did() {
                 let (answer, out) = answer.unwrap_or_else(|e| panic!("{name}: {e}"));
                 assert_eq!(answer, case["expect"], "{name}");
                 if case["markFound"] == true {
+                    let marked = out.unwrap();
                     let ask = json!({"sampleRate": request["sampleRate"]});
-                    let found = detect_watermark(&out.unwrap(), ask).unwrap();
+                    let found = detect_watermark(&marked, ask).unwrap();
                     assert_eq!(found["payloadHash"], answer["payloadHash"], "{name}");
+                    // The very same samples on every platform.
+                    let (digest, _) =
+                        media_rules::bytes_json(&json!({"fn": "fileDigest"}), &marked).unwrap();
+                    assert_eq!(digest["digest"], case["markedDigest"], "{name}");
                 }
             }
             count += 1;
