@@ -57,6 +57,11 @@ pub const ROBOT_GRANT_TYPE: &str = "RobotToolGrant";
 pub const ROBOT_PEER_MESSAGE_TYPE: &str = "RobotPeerMessage";
 /// How long a signed order for a hand-off tool holds, in seconds.
 pub const ORDER_SECONDS: i64 = 300;
+/// The member of a hand-off order that holds the narrower limits its motor
+/// commands must fit, when another tool needs a person's approval.
+const HAND_OFF_LIMITS: &str = "handOffLimits";
+/// Each limit a hand-off order can narrow: the tool's amount and the limit's name.
+const HAND_OFF_DIMENSIONS: [(&str, &str); 2] = [("force", "maxForceN"), ("speed", "maxSpeedMps")];
 /// How old a robot-to-robot message may be when it arrives, in seconds.
 pub const PEER_MESSAGE_SECONDS: i64 = 120;
 /// The words every refusal ends with, the same in every SDK.
@@ -865,6 +870,24 @@ fn intent_of(tool_grant: &Value) -> Option<&Map<String, Value>> {
         .and_then(Value::as_object)
 }
 
+/// The tools the operator's grant says need a person's approval (the
+/// `needsApproval` list in the tool grant's intent), or an error when the
+/// list cannot be read. A grant with no list names none.
+fn approval_tools(tool_grant: &Value) -> Result<Vec<String>> {
+    let unreadable = || bad("the grant's needsApproval must list tool names");
+    match intent_of(tool_grant).and_then(|i| i.get("needsApproval")) {
+        None => Ok(Vec::new()),
+        Some(Value::Array(list)) => list
+            .iter()
+            .map(|n| match n.as_str() {
+                Some(name) if !name.is_empty() => Ok(name.to_string()),
+                _ => Err(unreadable()),
+            })
+            .collect(),
+        Some(_) => Err(unreadable()),
+    }
+}
+
 /// The status list URLs a credential names, sorted, or None when its status
 /// cannot be read (`Some(empty)`: it names no status).
 fn status_urls(credential: &Value) -> Option<Vec<String>> {
@@ -1036,6 +1059,17 @@ fn start(request: &Value) -> Result<Value> {
     if authorities {
         key_map(o.get("stopAuthorities"), "stopAuthorities")?;
     }
+    // A tool the operator's grant says needs a person's approval needs it
+    // here too, whatever the tool list says.
+    let listed = approval_tools(tool_grant)?;
+    for spec in specs.iter_mut() {
+        if listed
+            .iter()
+            .any(|n| spec["name"].as_str() == Some(n.as_str()))
+        {
+            spec["robotTool"]["needsApproval"] = Value::Bool(true);
+        }
+    }
     let approvers = given(o, "approvers").and_then(Value::as_object);
     if let Some(a) = approvers.filter(|a| !a.is_empty()) {
         key_map(Some(&Value::Object(a.clone())), "approvers")?;
@@ -1055,6 +1089,7 @@ fn start(request: &Value) -> Result<Value> {
             return Err(bad("threshold is more than the number of approvers"));
         }
     }
+    narrow_hand_offs(&mut specs, area_grant, &listed)?;
     for s in &specs {
         let rt = &s["robotTool"];
         if rt["position"].is_null()
@@ -1086,6 +1121,141 @@ fn start(request: &Value) -> Result<Value> {
         "statusUrls": urls,
         "warning": opt_out_warning(both, "The robot tools guard"),
     }))
+}
+
+/// What a hand-off step may do when no person approves it: at most what the
+/// tools that run without a person may do (`tools`), within the work area's
+/// limits `scope`.
+///
+/// For each of force and speed, a tool's fixed amount counts, and a tool
+/// that reads the amount from its arguments (or does not say) counts as the
+/// work area's limit. The highest one is the hand-off limit. When the work
+/// area has no limit there, and a tool may use any amount, there is no
+/// hand-off limit for it either. Ties keep the earlier value, as the Python
+/// reference does, so every SDK signs the same numbers.
+fn hand_off_limits(tools: &[&Value], scope: &Value) -> Map<String, Value> {
+    let mut limits = Map::new();
+    let zero = Value::from(0);
+    for (dim, key) in HAND_OFF_DIMENSIONS {
+        let cap = scope
+            .get(key)
+            .filter(|v| number_of(v).is_some_and(|f| f >= 0.0));
+        let mut top = Some(zero.clone());
+        for spec in tools {
+            let fixed = &spec["robotTool"][dim];
+            let value = if let Some(f) = fixed.as_f64() {
+                let mut value = if f >= 0.0 {
+                    fixed.clone()
+                } else {
+                    zero.clone()
+                };
+                if let Some(c) = cap {
+                    if value.as_f64() > c.as_f64() {
+                        value = c.clone();
+                    }
+                }
+                Some(value)
+            } else {
+                cap.cloned()
+            };
+            match (value, &top) {
+                (None, _) => {
+                    top = None;
+                    break;
+                }
+                (Some(v), Some(t)) if v.as_f64() > t.as_f64() => top = Some(v),
+                _ => {}
+            }
+        }
+        if let Some(t) = top {
+            limits.insert(key.into(), t);
+        }
+    }
+    limits
+}
+
+/// Whether the hand-off limits keep a hand-off step from doing what the tool
+/// `spec` (one that needs a person) does: the tool uses some force or speed
+/// above zero that the hand-off limits hold at zero. A hand-off tool can ask
+/// for anything in its instruction, so it is never held apart.
+fn held_apart(spec: &Value, limits: &Map<String, Value>) -> bool {
+    let rt = &spec["robotTool"];
+    if rt["instruction"].is_string() {
+        return false;
+    }
+    HAND_OFF_DIMENSIONS.iter().any(|(dim, key)| {
+        let above_zero = match &rt[*dim] {
+            Value::String(_) | Value::Array(_) => true,
+            v => v.as_f64().is_some_and(|f| f > 0.0),
+        };
+        above_zero && limits.get(*key).and_then(Value::as_f64) == Some(0.0)
+    })
+}
+
+/// When a tool needs a person's approval (here, or in the grant's
+/// `needsApproval` list: `listed`), each hand-off tool that does not
+/// gets the narrower limits its orders carry (`robotTool.handOffLimits`).
+/// An error when those limits cannot keep a hand-off step from doing what a
+/// tool that needs a person does: then the hand-off tool needs approval too.
+fn narrow_hand_offs(specs: &mut [Value], area_grant: &Value, listed: &[String]) -> Result<()> {
+    let gated = |s: &Value| s["robotTool"]["needsApproval"] == true;
+    let hand_off = |s: &Value| s["robotTool"]["instruction"].is_string();
+    let name = |s: &Value| s["name"].as_str().unwrap_or_default().to_string();
+    // A hand-off order that waited for a person carries no limits, and the
+    // controller accepts that only for a tool on the grant's list.
+    let unlisted: Vec<String> = specs
+        .iter()
+        .filter(|s| !listed.is_empty() && hand_off(s) && gated(s) && !listed.contains(&name(s)))
+        .map(name)
+        .collect();
+    if !unlisted.is_empty() {
+        let names = unlisted.join(", ");
+        let (verb, it, its) = if unlisted.len() == 1 {
+            ("needs", "it", "its")
+        } else {
+            ("need", "them", "their")
+        };
+        return Err(bad(format!(
+            "{names} {verb} a person's approval, and the grant's needsApproval leaves {it} \
+             out, so the robot's controller would refuse {its} orders: add {names} to the \
+             grant's needsApproval"
+        )));
+    }
+    let names: Vec<String> = specs
+        .iter()
+        .filter(|s| hand_off(s) && !gated(s))
+        .map(name)
+        .collect();
+    if names.is_empty() || !(!listed.is_empty() || specs.iter().any(gated)) {
+        return Ok(());
+    }
+    let free: Vec<&Value> = specs.iter().filter(|s| !hand_off(s) && !gated(s)).collect();
+    let limits = hand_off_limits(&free, &area_grant["credentialSubject"]["physicalScope"]);
+    // This guard cannot tell what a tool on the grant's list that it does not
+    // have does, so no limit keeps a hand-off step from it.
+    let blocker = specs
+        .iter()
+        .find(|s| gated(s) && !held_apart(s, &limits))
+        .map(name)
+        .or_else(|| {
+            listed
+                .iter()
+                .find(|n| !specs.iter().any(|s| &name(s) == *n))
+                .cloned()
+        });
+    if let Some(t) = blocker {
+        let verb = if names.len() == 1 { "hands" } else { "hand" };
+        let names = names.join(", ");
+        return Err(bad(format!(
+            "{names} {verb} steps to the robot's controller with no person's approval, and \
+             the robot's limits cannot keep those steps from doing what {t} needs approval \
+             for, so mark {names} needsApproval: true"
+        )));
+    }
+    for s in specs.iter_mut().filter(|s| hand_off(s) && !gated(s)) {
+        s["robotTool"][HAND_OFF_LIMITS] = Value::Object(limits.clone());
+    }
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -1439,6 +1609,9 @@ fn sign_call(
     if let Some(field) = tool["robotTool"]["instruction"].as_str() {
         intent["instruction"] = args.get(field).cloned().unwrap_or(Value::Null);
         intent["areaGrant"] = area_grant.clone();
+        if let Some(limits) = tool["robotTool"].get(HAND_OFF_LIMITS) {
+            intent[HAND_OFF_LIMITS] = limits.clone();
+        }
     }
     let request = crate::issuance::IssueRequest {
         issuer_did: robot.into(),
@@ -2365,6 +2538,23 @@ fn motor_check(request: &Value) -> Result<Value> {
     if grants.is_empty() || grants.len() != chain.len() || !grants.iter().all(|g| g.is_object()) {
         return Ok(no("order_not_verified", ""));
     }
+    // A grant that names tools needing a person's approval holds every
+    // hand-off order made under it to the hand-off limits, unless the
+    // hand-off tool itself needs approval. An order without them was not
+    // made by a guard that follows the grant.
+    let action = intent.and_then(|i| i.get("action")).and_then(Value::as_str);
+    let limited = intent.is_some_and(|i| i.get(HAND_OFF_LIMITS).is_some());
+    for g in &grants {
+        match approval_tools(g) {
+            Err(_) => return Ok(no("order_not_verified", "")),
+            Ok(listed) => {
+                let gated = action.is_some_and(|a| listed.iter().any(|n| n == a));
+                if !listed.is_empty() && !gated && !limited {
+                    return Ok(no("order_not_verified", ""));
+                }
+            }
+        }
+    }
     let mut credentials = grants.clone();
     credentials.push(area_grant);
     let fetching = o.get("statusFetch").and_then(Value::as_bool) == Some(true);
@@ -2404,24 +2594,38 @@ fn motor_check(request: &Value) -> Result<Value> {
     if !permits(&area, &point, &now) {
         return Ok(no("outside_area", instruction));
     }
-    if let Some(scope) = area.get("physicalScope").filter(|s| !s.is_null()) {
-        let hm = time_hm(ms, offset_for(o, scope)?);
-        let near = match o.get("nearHumans") {
-            Some(Value::Bool(b)) => Value::Bool(*b),
-            _ => Value::Null,
-        };
+    let near = match o.get("nearHumans") {
+        Some(Value::Bool(b)) => Value::Bool(*b),
+        _ => Value::Null,
+    };
+    // The reasons a command breaks `limits`, each after `prefix`.
+    let over = |limits: &Value, hm: &str, prefix: &str| -> Option<Vec<String>> {
         let problems = physical_problems(
-            scope,
+            limits,
             o.get("forceN").unwrap_or(&Value::Null),
             o.get("speedMps").unwrap_or(&Value::Null),
             &near,
             o.get("zone").unwrap_or(&Value::Null),
-            &hm,
+            hm,
             &now,
         );
-        if !problems.is_empty() {
-            let mut reasons = vec!["over_limits".to_string()];
-            reasons.extend(problems);
+        if problems.is_empty() {
+            return None;
+        }
+        let mut reasons = vec!["over_limits".to_string()];
+        reasons.extend(problems.iter().map(|r| format!("{prefix}{r}")));
+        Some(reasons)
+    };
+    if let Some(scope) = area.get("physicalScope").filter(|s| !s.is_null()) {
+        if let Some(reasons) = over(scope, &time_hm(ms, offset_for(o, scope)?), "") {
+            return Ok(answer(false, reasons, instruction));
+        }
+    }
+    if let Some(limits) = intent.and_then(|i| i.get(HAND_OFF_LIMITS)) {
+        // The robot signed narrower limits into the order: what its tools
+        // that run without a person may do. They only narrow the work area's.
+        let hm = time_hm(ms, offset_minutes(o)?);
+        if let Some(reasons) = over(limits, &hm, "hand_off_limits: ") {
             return Ok(answer(false, reasons, instruction));
         }
     }
@@ -2653,7 +2857,7 @@ fn fresh_urn_uuid() -> Result<String> {
 }
 
 /// `issueGrant` `{operator: {did, seed, mldsaSecretKey, mldsaPublicKey},
-/// robot, tools, area, validSeconds, limits?, rate?, resource?, grantId?,
+/// robot, tools, area, validSeconds, limits?, rate?, needsApproval?, resource?, grantId?,
 /// nowMs, postQuantum?}` to a `RobotToolGrant` signed by the operator with
 /// both proofs, Ed25519 and ML-DSA: `{"type", "toolGrant", "areaGrant"}`.
 /// `postQuantum` false signs both with the Ed25519 key alone, which a robot
@@ -2661,7 +2865,9 @@ fn fresh_urn_uuid() -> Result<String> {
 ///
 /// - `toolGrant`: a delegation grant naming the tools the robot may call
 ///   (its actions), on `resource` (default `robot/<robot DID>`), with the
-///   call `rate` when given (for example `{"limit": 30, "window": "PT1M"}`);
+///   call `rate` when given (for example `{"limit": 30, "window": "PT1M"}`),
+///   and the tools that need a person's approval when `needsApproval` lists
+///   them (for example `["grip"]`): every guard under the grant asks for it;
 /// - `areaGrant`: a geoscoped grant with the work area `area` (a box,
 ///   sphere or altitude band in meters) and the physical `limits` when given
 ///   (`maxForceN`, `maxSpeedMps`, `maxSpeedNearHumansMps`, `allowedZones`,
@@ -2730,6 +2936,33 @@ fn issue_grant(request: &Value) -> Result<Value> {
             ))
         })?;
         intent["rate"] = rate.clone();
+    }
+    match o.get("needsApproval") {
+        None | Some(Value::Null) => {}
+        Some(Value::Array(list)) => {
+            let mut gated: Vec<&str> = Vec::new();
+            for n in list {
+                match n.as_str() {
+                    Some(name) if names.contains(&name) && !gated.contains(&name) => {
+                        gated.push(name)
+                    }
+                    _ => {
+                        return Err(bad(format!(
+                            "needsApproval must list tools the grant names, once each, got {n}"
+                        )))
+                    }
+                }
+            }
+            if !gated.is_empty() {
+                intent["needsApproval"] = Value::from(gated);
+            }
+        }
+        Some(_) => {
+            return Err(bad(
+                "needsApproval must list the tools that need a person's approval, \
+                 for example [\"grip\"]",
+            ))
+        }
     }
     let tool_grant = issue(
         &crate::issuance::IssueRequest {

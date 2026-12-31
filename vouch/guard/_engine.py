@@ -354,8 +354,31 @@ class Call:
     takes_any: bool = field(default=False, repr=False, compare=False)
 
 
+class _KeepsSigners(_KeepsCode):
+    """Keeps who was checked on Ed25519 alone in a slot, outside the dataclass
+    fields and ``vars()``, as :class:`_KeepsCode` keeps the code."""
+
+    __slots__ = ("_one_signature",)
+
+    def _keep_one_signature(self, dids: Iterable[str]) -> None:
+        object.__setattr__(self, "_one_signature", tuple(dids))
+
+    def __getstate__(self) -> Tuple[Any, ...]:
+        state = super().__getstate__()
+        dids = getattr(self, "_one_signature", ())
+        return ("one_signature", dids, state, None) if dids else state
+
+    def __setstate__(self, state: Any) -> None:
+        dids: Any = ()
+        if isinstance(state, tuple) and len(state) == 4 and state[0] == "one_signature":
+            dids, state = state[1], state[2]
+        super().__setstate__(state)
+        named = isinstance(dids, tuple) and all(isinstance(did, str) for did in dids)
+        self._keep_one_signature(dids if named else ())
+
+
 @dataclass(frozen=True, init=False)
-class Decision(_KeepsCode):
+class Decision(_KeepsSigners):
     """The guard's answer. ``reason`` and ``detail`` are fixed strings.
 
     A refusal also has ``help``: what the caller can do next, in one or two
@@ -379,7 +402,7 @@ class Decision(_KeepsCode):
     A code given here stays with the reason and detail it was given for.
     ``copy`` and ``pickle`` keep it. Any copy made with ``dataclasses.replace``
     or ``Decision(**vars(d))``, changed or not, reads its code again from its
-    own reason and detail.
+    own reason and detail, and has an empty ``one_signature``.
 
     Example:
       ```python
@@ -406,7 +429,6 @@ class Decision(_KeepsCode):
     rule_id: Optional[str] = None
     issuer: Optional[str] = None
     note: Optional[str] = None
-    one_signature: Tuple[str, ...] = ()
 
     def __init__(
         self,
@@ -418,7 +440,6 @@ class Decision(_KeepsCode):
         issuer: Optional[str] = None,
         note: Optional[str] = None,
         code: Optional[str] = None,
-        one_signature: Tuple[str, ...] = (),
     ) -> None:
         values = {
             "allowed": allowed,
@@ -428,11 +449,15 @@ class Decision(_KeepsCode):
             "rule_id": rule_id,
             "issuer": issuer,
             "note": note,
-            "one_signature": tuple(one_signature),
         }
         for name, value in values.items():
             object.__setattr__(self, name, value)
         self._keep_code(code, reason, detail)
+
+    @property
+    def one_signature(self) -> Tuple[str, ...]:
+        """The agents below the job card that were checked on Ed25519 alone."""
+        return getattr(self, "_one_signature", ()) if self.allowed else ()
 
     @property
     def code(self) -> Optional[str]:
@@ -1405,8 +1430,8 @@ class Guard:
             passport=passport,
             rule_id=rules.rule_id,
             issuer=printable,
-            one_signature=one_signature if job is not None else (),
         )
+        allowed._keep_one_signature(one_signature if job is not None else ())
         if job is not None and not_checked:
             names = ", ".join(_loggable(did) for did in not_checked)
             allowed = _with(allowed, note=f"{NOTE_ONLY_ED25519_CHECKED} {names}")
@@ -2861,13 +2886,13 @@ def _with(decision: Decision, **extra: Any) -> Decision:
         "issuer": decision.issuer,
         "note": decision.note,
         "code": decision.code,
-        "one_signature": decision.one_signature,
     }
     for key, value in extra.items():
         if value is not None and values.get(key) is None:
             values[key] = value
     out = Decision(**values)
     out._keep_case(kept if kept is not None else case, out.reason, out.detail, time)
+    out._keep_one_signature(decision.one_signature)
     return out
 
 

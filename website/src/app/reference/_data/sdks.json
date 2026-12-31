@@ -3885,6 +3885,11 @@
               "summary": "The call rate, for example {\"limit\": 30, \"window\": \"PT1M\"}, or null."
             },
             {
+              "signature": "public IReadOnlyList<string> NeedsApproval",
+              "summary": "The tools that need a person's approval, for example [\"grip\"]. Every guard under the grant asks a person before they run, and a step handed to the robot's controller may then do only what the other tools may do.",
+              "newIn": "5.1.0"
+            },
+            {
               "signature": "public string? Resource",
               "summary": "The resource (null: robot/&lt;robot DID&gt;)."
             },
@@ -4038,7 +4043,7 @@
             },
             {
               "signature": "public static MotorCheck CheckMotorCommand(JsonObject order, string robotDid, JsonObject trust, MotorCommand command, Func<string, JsonObject?>? statusLists = null)",
-              "summary": "Checks one motor command on the robot's side against a signed order from a hand-off tool (`RobotCall.Order`): no trusted stop, the order signed by robotDid under a grant from someone in trust (DIDs and pins) and holding now, both proofs checked, no revocation (statusLists fetches a list by URL; null fetches none), the point inside the signed work area and the force, speed, people-near flag and zone inside the signed limits."
+              "summary": "Checks one motor command on the robot's side against a signed order from a hand-off tool (`RobotCall.Order`): no trusted stop, the order signed by robotDid under a grant from someone in trust (DIDs and pins) and holding now, both proofs checked, no revocation (statusLists fetches a list by URL; null fetches none), the point inside the signed work area and the force, speed, people-near flag and zone inside the signed limits. When the order carries handOffLimits (another tool needs a person's approval), the command must fit them too, and those reasons start with \"hand_off_limits: \". A hand-off order with no such limits, under a grant that names tools needing approval, is refused as order_not_verified, unless its own tool is on that list."
             }
           ],
           "file": "sdks/dotnet/VouchCore/RobotTools.cs"
@@ -6175,7 +6180,7 @@
           "file": "sdks/dotnet/VouchCore/VouchRobotics.cs"
         }
       ],
-      "memberCount": 1216,
+      "memberCount": 1217,
       "undocumented": 202
     },
     {
@@ -10021,6 +10026,11 @@
               "summary": "The call rate, for example `{\"limit\": 30, \"window\": \"PT1M\"`}."
             },
             {
+              "signature": "public RobotGrantOptions needsApproval(List<String> value)",
+              "summary": "The tools that need a person's approval, for example `[\"grip\"]`. Every guard under the grant asks a person before they run, and a step handed to the robot's controller may then do only what the other tools may do.",
+              "newIn": "5.1.0"
+            },
+            {
               "signature": "public RobotGrantOptions resource(String value)",
               "summary": "The resource. Left out, `robot/<robot DID>`."
             },
@@ -10134,7 +10144,7 @@
             },
             {
               "signature": "public static MotorCheck checkMotorCommand(Map<String, ?> order, String robotDid, Map<String, ?> trust, MotorCommand command, RobotToolsOptions.StatusFetch statusLists)",
-              "summary": "Checks one motor command on the robot's side against a signed order from a hand-off tool (`RobotCall#order()`): no trusted stop, the order signed by `robotDid` under a grant from someone in `trust` and holding now, both proofs checked, no revocation (`statusLists` fetches a list by URL; null fetches none), the point inside the signed work area and the force, speed, people-near flag and zone inside the signed limits."
+              "summary": "Checks one motor command on the robot's side against a signed order from a hand-off tool (`RobotCall#order()`): no trusted stop, the order signed by `robotDid` under a grant from someone in `trust` and holding now, both proofs checked, no revocation (`statusLists` fetches a list by URL; null fetches none), the point inside the signed work area and the force, speed, people-near flag and zone inside the signed limits. When the order carries `handOffLimits` (another tool needs a person's approval), the command must fit them too, and those reasons start with `\"hand_off_limits: \"`. A hand-off order with no such limits, under a grant that names tools needing approval, is refused as `order_not_verified`, unless its own tool is on that list."
             }
           ],
           "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/RobotTools.java"
@@ -12631,7 +12641,7 @@
           "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/VouchTransport.java"
         }
       ],
-      "memberCount": 1386,
+      "memberCount": 1387,
       "undocumented": 125
     },
     {
@@ -16347,6 +16357,11 @@
               "summary": "The call rate, JSON, for example {\"limit\": 30, \"window\": \"PT1M\"}; nil leaves it out."
             },
             {
+              "signature": "public var needsApproval: [String] = []",
+              "summary": "The tools that need a person's approval, for example [\"grip\"]. Every guard under the grant asks a person before they run, and a step handed to the robot's controller may then do only what the other tools may do.",
+              "newIn": "5.1.0"
+            },
+            {
               "signature": "public var resource: String?",
               "summary": "The resource (robot/<robot DID> when not given)."
             },
@@ -16452,7 +16467,7 @@
             },
             {
               "signature": "public static func checkMotorCommand(order: String, robotDid: String, trust: [String: KeyPin], command: MotorCommand, statusLists: ((String) throws -> String?)? = nil) throws -> MotorCheck",
-              "summary": "Checks one motor command on the robot's side against a signed order (JSON) from a hand-off tool (`RobotCall/order`): no trusted stop, the order signed by `robotDid` under a grant from someone in `trust` and holding now, both proofs checked, no revocation (`statusLists` fetches a list by URL; nil fetches none), the point inside the signed work area and the force, speed, people-near flag and zone inside the signed limits."
+              "summary": "Checks one motor command on the robot's side against a signed order (JSON) from a hand-off tool (`RobotCall/order`): no trusted stop, the order signed by `robotDid` under a grant from someone in `trust` and holding now, both proofs checked, no revocation (`statusLists` fetches a list by URL; nil fetches none), the point inside the signed work area and the force, speed, people-near flag and zone inside the signed limits. When the order carries handOffLimits (another tool needs a person's approval), the command must fit them too, and those reasons start with \"hand_off_limits: \". A hand-off order with no such limits, under a grant that names tools needing approval, is refused as order_not_verified, unless its own tool is on that list."
             }
           ],
           "file": "sdks/swift/Sources/VouchCore/RobotTools.swift"
@@ -18386,7 +18401,7 @@
           "file": "sdks/swift/Sources/VouchCore/VouchRobotics.swift"
         }
       ],
-      "memberCount": 1121,
+      "memberCount": 1122,
       "undocumented": 290
     }
   ],

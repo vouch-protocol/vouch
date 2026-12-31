@@ -25,7 +25,13 @@ neither grant was revoked (a grant that can be revoked needs <code>statusLists</
 and a status that cannot be read refuses); that the work area it carries
 is signed for this robot and holds; that the point is inside it; and that
 force, speed, people near, zone and time of day fit the limits (a value the
-limits need but the command leaves out is refused). Send the command only
+limits need but the command leaves out is refused). When another tool needs
+a person's approval, the order also carries <code>handOffLimits</code>: what the tools
+that run without a person may do. The command must fit those as well, so a
+step cannot do what a person said no to (its reasons then start with
+<code>hand_off_limits: </code>). A hand-off order under a grant that names tools
+needing approval (<code>needsApproval</code> in <a href="issueRobotGrant.html" class="tsd-kind-function">issueRobotGrant</a>) and carries
+no such limits is refused as <code>order_not_verified</code>. Send the command only
 when <code>ok</code>.</p>
 </div>
 <div class="tsd-parameters">

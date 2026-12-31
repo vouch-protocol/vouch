@@ -13,6 +13,7 @@ policy trusts with no ML-DSA pin gets a log note that says how to pin it.
 from __future__ import annotations
 
 import copy
+import pickle
 from typing import Any, Dict, List, Tuple
 
 import pytest
@@ -258,6 +259,15 @@ def test_an_unpinned_lead_that_signs_both_proofs_is_taken_and_the_answer_says_so
         decision = guard.check_call(both)
     assert decision.allowed, decision
     assert decision.one_signature == (lead.did,)
+    # A copy keeps it, and it is no field: the decision has the shape it had.
+    for again in (
+        copy.copy(decision),
+        copy.deepcopy(decision),
+        pickle.loads(pickle.dumps(decision)),
+    ):
+        assert again == decision and again.one_signature == (lead.did,)
+        assert again.note == decision.note
+    assert "one_signature" not in vars(decision)
     assert decision.note == f"{NOTE_ONLY_ED25519_CHECKED} {lead.did}"
     assert any(f"[{decision.note}]" in r.getMessage() for r in caplog.records)
     assert not guard.check_call(altered).allowed
