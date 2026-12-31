@@ -31,23 +31,26 @@ import time
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from enum import Enum
-from typing import Any, Callable, Dict, Optional, Tuple, Union
+from typing import TYPE_CHECKING, Any, Callable, Dict, NamedTuple, Optional, Tuple, Union
 
 from vouch._corecall import WholeNumberError, exact_canonical_text
 from vouch._person import offer_identity_soon
 from vouch._template import WIDE_FIELD
-from vouch._wrapped import SIGNED, mark, own_mark, settings_of
+from vouch._wrapped import SIGNED, mark, own_mark, post_quantum_setting, settings_of
 from vouch.autosign import (
     AmountField,
+    GuardCheck,
     IntentField,
-    _post_quantum_of,
+    Ready,
     SigningRefusedError,
     _current_credential,
     _intent_field,
     _parent_intent,
     _resource_hint,
+    arun_signed,
     call_amount,
     cannot_sign,
+    card_resource,
     with_own_defaults,
     by_keyword,
     call_arguments,
@@ -55,19 +58,28 @@ from vouch.autosign import (
     check_layout,
     check_signable,
     find_signer,
+    guard_setting,
     intent_of,
     no_signer_reason,
     is_async_callable,
+    proofs_for,
     resolve_signer,
     sign_intent,
     signing_grant,
     tell_signed,
     through_args,
     to_wrap,
+    what_a_function_takes,
     settings_action,
     with_earlier,
+    run_signed,
+    without_skipped,
 )
 from vouch.signer import ParentCredential, Signer
+
+if TYPE_CHECKING:
+    from vouch.agent import AgentIdentity
+    from vouch.guard import Guard
 
 # Configure module logger
 logger = logging.getLogger(__name__)
@@ -293,6 +305,24 @@ class AuditLogEntry:
     args_hash: Optional[str] = None
 
 
+#: One call as the risk policy judged it: its arguments by name, the
+#: evaluation, why the policy stops it (None: it may run), and whether it
+#: passed its arguments by position into a decorator's ``*args``.
+_Judged = Tuple[Dict[str, Any], RiskEvaluation, Optional[str], Union[bool, str]]
+
+
+class _SignedCall(NamedTuple):
+    """What signing one judged call gave: why it must not run (``error_msg``
+    from the policy, ``refusal`` from signing or the guard), or the signed
+    call the guard still has to check."""
+
+    timestamp: str
+    args_hash: Optional[str]
+    error_msg: Optional[str]
+    refusal: Union[str, SigningRefusedError]
+    check: Optional[GuardCheck]
+
+
 class VouchIntegrator:
     """Security middleware for Google ADK agents.
 
@@ -341,6 +371,8 @@ class VouchIntegrator:
         resource: Optional[IntentField] = None,
         amount: Optional[AmountField] = None,
         valid_seconds: Optional[int] = None,
+        post_quantum: Optional[bool] = None,
+        guard: Optional[Guard] = None,
     ):
         """Initialize the Vouch integrator.
 
@@ -358,20 +390,31 @@ class VouchIntegrator:
                 call's arguments, or a function of the arguments. Default:
                 the granted target under ``parent_credential``, else ``"adk:tool"``.
             signer: A Signer or an AgentIdentity to use. Without one (and without a key), the
-                identity ``vouch init`` saved is used.
+                identity ``vouch init`` saved is used. Pass a helper made
+                with ``AgentIdentity.helper`` itself, and each call is signed
+                under the job card it holds.
             parent_credential: A delegation grant (or the grant chain this agent was
                 handed). Every call is signed under it, and a call outside it
-                is refused and not run.
+                is refused and not run. Default: the grant ``signer`` holds,
+                else the one ``VOUCH_GRANT`` names.
             resource: What each call acts on (a string, template or
                 function, like ``target``). Default: the JCS form of the
                 call's arguments. Under a grant that narrows the resource,
                 pass a template that names the arguments, for example
-                ``"calendar:{user}/{day}"``.
+                ``"calendar:{user}/{day}"``. Not used under a job card, where
+                a call is signed for the hash of its arguments.
             amount: The argument that holds what a call spends, or a function
                 of the arguments that returns it, signed as
                 ``intent.amount``. Required under a grant that caps spend
                 (``maxSpend``).
             valid_seconds: How long each call's credential stays valid.
+            post_quantum: True signs each call with both proofs, Ed25519 and
+                ML-DSA, False with the Ed25519 key alone. Default: both
+                proofs, or Ed25519 alone for a helper under its job card.
+            guard: A ``vouch.Guard`` that checks each call under a job card
+                here, after it is signed and before the tool runs. A call it
+                refuses is logged as one that did not run. Leave it out when
+                a server with its own guard checks the call.
         """
         self._own_signer = signer is not None or private_key is not None
         key_from = "the private_key given" if private_key is not None else "VOUCH_KEY"
@@ -390,13 +433,14 @@ class VouchIntegrator:
         self._resource = resource
         self._amount = amount
         self._valid_seconds = valid_seconds
+        self._post_quantum = post_quantum_setting(post_quantum)
+        self._guard = guard_setting(guard)
 
         # Initialize signer
-        # A signer given that holds no key stays: each call is refused, and is
-        # never signed by another identity.
-        self._signer: Optional[Signer] = (
-            None if signer is None else (resolve_signer(signer) or signer)
-        )
+        # A signer given stays as it is: an AgentIdentity may hold a grant to
+        # sign under. One that holds no key stays too: each call is refused,
+        # and is never signed by another identity.
+        self._signer: Optional[Union[Signer, AgentIdentity]] = signer
         #: Why this integrator's own key cannot sign, said when a call is refused.
         self._signer_problem: Optional[str] = None
         if self._signer is None and self._private_key and did:
@@ -407,8 +451,8 @@ class VouchIntegrator:
                 logger.warning(f"Failed to initialize Vouch signer: {e}")
         elif self._signer is None and self._private_key:
             self._signer_problem = f"{key_from} has no DID to sign as: pass did="
-        found = self._signer
-        if found is None and not self._private_key:
+        found = None if self._signer is None else resolve_signer(self._signer)
+        if self._signer is None and not self._private_key:
             # The process's own identity: looked up on each call, as @signed
             # does, so one switched or saved since is used.
             found = resolve_signer()
@@ -472,6 +516,8 @@ class VouchIntegrator:
                 "resource": self._resource,
                 "amount": self._amount,
                 "valid_seconds": self._valid_seconds,
+                "post_quantum": self._post_quantum,
+                "guard": self._guard,
             },
             settings_of(tool),
         )
@@ -486,9 +532,7 @@ class VouchIntegrator:
         )
         accepts = _accepted_injections(tool)
 
-        def judge(
-            args: tuple, kwargs: Dict[str, Any]
-        ) -> Tuple[Dict[str, Any], RiskEvaluation, Optional[str], bool]:
+        def judge(args: tuple, kwargs: Dict[str, Any]) -> _Judged:
             """Check one call against the tool and the risk policy: its
             arguments by name, the evaluation, and why the policy stops it
             (None: it may run), and whether it passed its arguments by
@@ -515,21 +559,16 @@ class VouchIntegrator:
                     )
             return call_args, risk_eval, error_msg, through_args(tool, args)
 
-        def before(
-            judged: Tuple[Dict[str, Any], RiskEvaluation, Optional[str], bool],
-        ) -> Tuple[Dict[str, Any], RiskLevel]:
-            """Sign and log one call the policy has judged; raise when it must
-            not run. Returns the extra keyword arguments to inject."""
+        def sign(judged: _Judged) -> _SignedCall:
+            """Sign one call the policy has judged."""
             call_args, risk_eval, error_msg, through = judged
-            execution_allowed = error_msg is None
 
             # Step 3: Sign this exact call: the tool, the target, and the
             # arguments by name (their JCS form is the resource).
             timestamp = datetime.now(timezone.utc).isoformat()
-            vouch_signature: Any = "unsigned"
-            agent_id = self._did
             refusal: Union[str, SigningRefusedError] = ""
             args_hash: Optional[str] = None
+            check: Optional[GuardCheck] = None
             try:
                 canonical = _canonical_args(call_args)
                 args_hash = "sha256:" + hashlib.sha256(canonical.encode("utf-8")).hexdigest()
@@ -537,12 +576,11 @@ class VouchIntegrator:
                 # A whole number outside the 64-bit range: the call has no
                 # exact form to sign, so it never runs. The text names no
                 # value: it goes into the log.
-                if execution_allowed:
-                    execution_allowed = False
+                if error_msg is None:
                     error_msg = f"{tool_name} was not run: an argument {WIDE_FIELD}"
                     refusal = error_msg
-            if execution_allowed:
-                credential, refusal = self._sign_call(
+            if error_msg is None:
+                check, refusal = self._sign_call(
                     tool_name,
                     call_args,
                     risk_eval,
@@ -550,12 +588,37 @@ class VouchIntegrator:
                     with_own_defaults(tool, {}, _INJECTED),
                     through,
                 )
-                if credential is not None:  # signed by whom, maybe an identity saved since
-                    vouch_signature, agent_id = credential, credential["issuer"]
-                elif refusal:
-                    # Never run unsigned: a call that cannot be signed is refused.
-                    execution_allowed = False
-                    error_msg = str(refusal)
+                if check is not None:
+                    check = check._replace(takes=what_a_function_takes(tool))
+            return _SignedCall(timestamp, args_hash, error_msg, refusal, check)
+
+        def steps(
+            judged: _Judged, signed: _SignedCall, args: tuple, kwargs: Dict[str, Any]
+        ) -> Tuple[Callable[[], Ready], Callable[[SigningRefusedError], Any]]:
+            """What :func:`vouch.autosign.run_signed` runs: the tool once the
+            call is logged, and what to do with a call the guard refuses:
+            log it, then raise."""
+
+            def run() -> Any:
+                return tool(*args, **{**kwargs, **before(judged, signed)})
+
+            return lambda: (signed.check, run), lambda e: before(judged, signed._replace(refusal=e))
+
+        def before(judged: _Judged, signed: _SignedCall) -> Dict[str, Any]:
+            """Log one call the policy has judged, once it is signed and the
+            guard has checked it; raise when it must not run. Returns the
+            extra keyword arguments to inject."""
+            call_args, risk_eval, _, _ = judged
+            timestamp, args_hash, error_msg, refusal, check = signed
+            vouch_signature: Any = "unsigned"
+            agent_id = self._did
+            if check is not None and check.credential is not None:
+                # Signed by whom: maybe an identity saved since.
+                vouch_signature, agent_id = check.credential, check.credential["issuer"]
+            if refusal:
+                # Never run unsigned: a call that cannot be signed is refused.
+                error_msg = str(refusal)
+            execution_allowed = error_msg is None
 
             # Step 4: Create audit log entry
             log_entry = AuditLogEntry(
@@ -592,7 +655,7 @@ class VouchIntegrator:
                 extra["_vouch_signature"] = vouch_signature
             if "_vouch_risk_level" in accepts:
                 extra["_vouch_risk_level"] = risk_eval.level.value
-            return extra, risk_eval.level
+            return extra
 
         if is_async_callable(tool):
 
@@ -603,16 +666,15 @@ class VouchIntegrator:
                 if judged[2] is None and asking and not self._private_key:
                     # Only for a call the policy lets run.
                     await offer_identity_soon(tool_name, None, signing.get("parent_credential"))
-                extra, _ = before(judged)
-                return await tool(*args, **{**kwargs, **extra})
+                return await arun_signed(*steps(judged, sign(judged), args, kwargs))
 
             self._mark(async_wrapper)
             return async_wrapper
 
         @functools.wraps(tool)
         def wrapper(*args, **kwargs) -> Any:
-            extra, _ = before(judge(args, kwargs))
-            return tool(*args, **{**kwargs, **extra})
+            judged = judge(args, kwargs)
+            return run_signed(*steps(judged, sign(judged), args, kwargs))
 
         self._mark(wrapper)
         return wrapper
@@ -630,11 +692,13 @@ class VouchIntegrator:
         signing: Dict[str, Any],
         defaults: Dict[str, Any],
         through: Union[bool, str] = False,
-    ) -> Tuple[Optional[Dict[str, Any]], Union[str, SigningRefusedError]]:
+    ) -> Tuple[Optional[GuardCheck], Union[str, SigningRefusedError]]:
         """Sign one call with ``signing`` (the integrator's settings, and the
-        tool's earlier ones): ``(credential, "")``, or ``(None, why it was not
-        signed)``, as text or as the error that says so. The reason starts with the tool's name. ``(None, "")`` when
-        no identity can sign it and a person let such calls run unsigned. A
+        tool's earlier ones): ``(the signed call, "")``, which the ``guard``
+        given still has to check, or ``(None, why it was not signed)``, as
+        text or as the error that says so. The reason starts with the tool's
+        name. The signed call holds no credential when no identity can sign it
+        and a person let such calls run unsigned. A
         call refused for its own arguments never runs. ``through``: the call
         passed its arguments by position into a decorator's ``*args`` (see
         :func:`vouch.autosign.through_args`), which is refused."""
@@ -642,7 +706,7 @@ class VouchIntegrator:
 
         def cannot(
             cause: str, parent_credential: Any = None, error: Optional[BaseException] = None
-        ) -> Tuple[None, Union[str, SigningRefusedError]]:
+        ) -> Tuple[Optional[GuardCheck], Union[str, SigningRefusedError]]:
             try:
                 parent_credential = (
                     signing.get("parent_credential")
@@ -652,16 +716,29 @@ class VouchIntegrator:
                 cannot_sign(tool_name, cause, parent_credential, error)
             except SigningRefusedError as e:
                 return None, e
-            return None, ""  # a person let such calls run unsigned
+            return checked(None, parent_credential), ""  # a person let such calls run unsigned
+
+        def checked(credential: Optional[Dict[str, Any]], parent_credential: Any) -> GuardCheck:
+            return GuardCheck(
+                signing.get("guard"),
+                signer,
+                parent_credential,
+                tool_name,
+                settings_action(signing, tool_name),
+                lambda: call_args,
+                credential,
+            )
 
         resource_field = signing.get("resource")
-        call_args = {
-            k: v for k, v in call_args.items() if k not in signing.get("skip_arguments", ())
-        }
-        filled = {**defaults, **call_args}
         signer = signing.get("signer") or self._signer  # None: the process's own identity
         try:
-            given_under = signing_grant(tool_name, signer, signing.get("parent_credential"))
+            given_under = signing_grant(
+                tool_name,
+                signer,
+                signing.get("parent_credential"),
+                action=settings_action(signing, tool_name),
+                target=signing.get("target"),
+            )
         except SigningRefusedError as e:
             return None, e
         parent_credential, under = given_under.parent, given_under.words
@@ -672,6 +749,10 @@ class VouchIntegrator:
             moved = through if isinstance(through, str) else "arguments"
             return None, f"{not_run}: {by_keyword(tool_name, moved)}"
         try:
+            call_args = without_skipped(
+                call_args, signing.get("skip_arguments", ()), parent_credential
+            )
+            filled = {**defaults, **call_args}
             default_target = signing.get("default_target") or (lambda _: "adk:tool")
             target = (
                 _intent_field(signing.get("target"), filled)
@@ -679,12 +760,16 @@ class VouchIntegrator:
                 or default_target(call_args)
             )
             default_resource = signing.get("default_resource") or _canonical_args
-            resource = _intent_field(resource_field, filled) or default_resource(call_args)
+            action = settings_action(signing, tool_name)
+            resource = (
+                card_resource(parent_credential, action, target, call_args)
+                or _intent_field(resource_field, filled)
+                or default_resource(call_args)
+            )
             extra: Dict[str, Any] = {"riskLevel": risk_eval.level.value}
             spend = call_amount(signing.get("amount"), filled, parent_credential)
             if spend is not None:
                 extra["amount"] = spend
-            action = settings_action(signing, tool_name)
             # Whatever the signer would refuse in them refuses the call here.
             check_signable(intent_of(action, target, resource, extra=extra))
         except Exception as e:  # noqa: BLE001 - arguments that cannot be signed refuse the call
@@ -697,21 +782,21 @@ class VouchIntegrator:
         if signer is None and self._private_key:  # this integrator's own key cannot sign
             return cannot(self._no_signer_reason())
         try:
-            signer, _ = find_signer(tool_name, signer, under=given_under)
+            found, _ = find_signer(tool_name, signer, under=given_under)
         except SigningRefusedError as e:
             return None, str(e)
-        if signer is None:
-            return None, ""  # a person let such calls run unsigned
+        if found is None:
+            return checked(None, parent_credential), ""  # a person let such calls run unsigned
         try:
             credential = sign_intent(
                 action,
                 target=target,
                 resource=resource,
-                signer=signer,
+                signer=found,
                 parent_credential=parent_credential,
                 valid_seconds=signing.get("valid_seconds"),
                 extra=extra,
-                **_post_quantum_of(signing),
+                **proofs_for(signing.get("post_quantum"), parent_credential, signer),
             )
         except Exception as e:  # noqa: BLE001 - any signing failure refuses the call
             hint = (
@@ -725,7 +810,7 @@ class VouchIntegrator:
                 return None, str(e)
             except Exception as e:  # noqa: BLE001 - a failed audit refuses the call
                 return None, f"{tool_name} was not run: it cannot be signed{under} ({e})"
-        return credential, ""
+        return checked(credential, parent_credential), ""
 
     def _no_signer_reason(self) -> str:
         """Why a call has no identity to sign it: this integrator's own key

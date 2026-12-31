@@ -729,7 +729,7 @@ class TestMcpMeta:
         )
         settings = {
             "signer": helper.signer,
-            "parent": grant,
+            "parent_credential": grant,
             "target": "my-calendar",
             "resource": "calendar/{calendar}",
         }

@@ -250,6 +250,8 @@ def test_span_of_an_operation(case):
 
 
 def test_span_the_words_that_may_be_shown():
+    # The agent card check adds its fixed words when it is imported.
+    import vouch.guard.a2a  # noqa: F401
     from vouch import telemetry
 
     for case in SPANS["reasons"]:

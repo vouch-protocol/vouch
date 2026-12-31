@@ -1773,13 +1773,31 @@ grant = agent.delegate(to=helper.did, action=["crm_lookup"], parent_credential=[
 
 Helpers work under the default policy. `helper` and `sign_call` (TypeScript `helper` and `signCall`) sign with Ed25519 alone by default, because a helper is made while the job runs and no guard can pin its ML-DSA key.
 
-The only setup is your pin. Pin the owner with both keys in `trust.keys`: `{"ed25519": "z6Mk...", "mldsa": "u..."}`. A guard then takes a call with the Ed25519 signature alone only under a card whose owner is pinned this way, and only when the card names that same ML-DSA key. The card itself still needs both signatures, and so does every other call.
+The only setup is your pin. Pin the owner with both keys in `trust.keys`: `{"ed25519": "z6Mk...", "mldsa": "u..."}`. A guard then takes a call with the Ed25519 signature alone only under a card whose owner is pinned this way, and only when the card names that same ML-DSA key. The card itself still needs both signatures, and so does every call outside such a card.
 
-`delegate` signs both by default, so pass `post_quantum=False` (TypeScript `postQuantum: false`) on a grant you write for a helper by hand, as above. An agent whose own ML-DSA key the guard pins passes `post_quantum=True` to `sign_call`, because a pinned key always needs its signature.
+From 5.1.0 (TypeScript SDK 6.1.0): A lead's tools, `call` and `delegate` sign with both keys. When the guard does not know the lead's ML-DSA key, it checks the lead's Ed25519 signature, and the log and the answer (`one_signature`, `oneSignature` in TypeScript) name the lead.
+
+`delegate` signs both by default. If your guards still run 5.0.0, pass `post_quantum=False` (TypeScript `postQuantum: false`) on a grant you write for a helper by hand, as above. An agent whose own ML-DSA key the guard pins passes `post_quantum=True` to `sign_call`, because a pinned key always needs its signature.
 
 If a call fails because your policy has no ML-DSA key for a `did:key` it trusts, the guard's log line says so and shows the `trust.keys` entry to add. The caller is not told.
 
 The helper signs with its own key, so you can see which one did what. Its grant comes from the card, so it shares the card's limits. Twenty helpers get 20 customer look-ups between them, never 20 each.
+
+In a framework, pass the helper as the signer (from 5.1.0; TypeScript SDK 6.1.0):
+
+```python
+from vouch import sign_tools
+
+tools = sign_tools([crm_lookup], signer=helper, guard=guard)
+```
+
+`sign_tools` signs each call under the card the helper holds, so you pass no grant. Every framework wrapper takes the same `signer=`: LangChain, LangGraph, CrewAI, AutoGen, OpenAI, Google ADK, Pydantic AI, Microsoft Agent Framework, Strands, LlamaIndex and the Claude Agent SDK. In TypeScript: `signTools`, `signAiSdkTools`, `signMastraTools` and `callMcpTool`. Pass the helper itself, not `helper.signer`, which holds no grant.
+
+`guard=` is optional. The guard then checks and counts each call before the tool runs, in your own program. Leave it out when the tool's server has a guard: that guard counts the call, and a second check would refuse it as used already. For a card counted at a vitals service, the agent's job pass goes with each call by itself while its heartbeats run.
+
+`sign_tools` returns signed copies, so sign the same tools once for each agent and give each agent its own list. Every argument of a call is signed, and a call whose arguments change before the tool starts does not run. The guard also refuses an argument the tool does not take. A tool that takes any argument (`**kwargs`, or a schema with `additionalProperties`) must list each argument the call sends, when the card's line goes by an argument. If the tool lists none at all, it gets the ones the line names. A call that was counted still counts when the tool then fails, and the error says so. A lead that made helpers keeps its card: a call the card names is signed under it. Any other call of the lead is signed as an ordinary call in Python, and refused in TypeScript, where `signer: lead.signer` signs one on purpose. A helper signs every call under its grant. In Python, the tools of a replica with no job card sign ordinary calls: pass `parent_credential=grant` to sign them under its grant. In TypeScript, they sign under it always.
+
+`delegate(..., signer=helper)` under a card returns the whole chain. Hand it on as `parent_credential`.
 
 There is no built-in cap on how many helpers an agent makes. A cap pushes people to share keys instead. A card may only be the first grant of a chain, so no helper can write a card of its own.
 
@@ -4128,10 +4146,12 @@ card itself still needs both signatures. Every other call follows
 An agent whose own ML-DSA key the guard pins passes `post_quantum=True` to
 `sign_call`. A pinned key always needs its signature.
 
-This goes for the lead agent too. Under a job card, the agents' own calls
-carry the Ed25519 signature alone, unless the guard pins that agent with an
-ML-DSA key. The card limits what those calls can do, and the card itself has
-both signatures.
+From 5.1.0 (TypeScript SDK 6.1.0), a lead's tools, `call` and `delegate` sign
+with both keys. When the guard does not know the lead's ML-DSA key, it checks
+the lead's Ed25519 signature, and the log and the answer (`one_signature`,
+`oneSignature` in TypeScript) name the lead. Pin the lead's ML-DSA key too, and
+both are checked. The card limits what those calls can do, and the card itself
+has both signatures.
 
 `requirePostQuantumJobCards` is for a guard that turns
 `requirePostQuantum` off and still wants card owners pinned.
@@ -5355,6 +5375,7 @@ With `parent_credential=grant` (a delegation grant from someone above you):
 - Name what a call acts on with a template such as `resource="invoices/{invoice_id}"`.
 - Without a `resource=`, `sign_tools(parent_credential=...)` raises `SigningRefusedError`. That's because the call's resource then defaults to its first argument, which doesn't sit under the grant's resource.
 - `VOUCH_GRANT=grant.json` in the agent's environment does the same as `parent_credential=`, with no change to the code.
+- Pass a helper made with `lead.helper(...)` as `signer=`, and each call is signed under the job card it holds (from 5.1.0). You pass no `parent_credential=` and no `resource=`. `guard=` checks and counts each call before the tool runs.
 
 Inside `create_agent`, a refused call raises `SigningRefusedError` out of `agent.invoke` and `agent.ainvoke`. It isn't handed back to the model as a tool error, so catch it around the invoke call.
 
@@ -15416,7 +15437,7 @@ After the credential verifies, the guard looks for a valid binding signed by the
 - A refused call doesn't use the credential up.
 - The option is off unless given.
 - `accept_presented=True` lets a caller send its binding with `Call(spiffe_binding=...)`.
-- A binding carries two signatures, Ed25519 and ML-DSA, by default (`post_quantum=False`, or `vouch bind --no-post-quantum`, for Ed25519 alone). When post-quantum is asked of the agent (the default, or its call carried that proof, or you pinned its ML-DSA key), a binding counts only with both, loaded or sent with the call, and the ML-DSA one is checked with the key the call was checked with. Pin a did:key's ML-DSA key in `trust.keys`.
+- A binding carries two signatures, Ed25519 and ML-DSA, by default (`post_quantum=False`, or `vouch bind --no-post-quantum`, for Ed25519 alone). When post-quantum is asked of the agent (the default, or that proof on its call was checked, or you pinned its ML-DSA key), a binding counts only with both, loaded or sent with the call, and the ML-DSA one is checked with the key the call was checked with. Under a job card whose owner you pinned with both keys, an agent whose ML-DSA key the guard does not know is checked on Ed25519, its call and its binding alike. Pin a did:key's ML-DSA key in `trust.keys`.
 
 The Go sidecar has the same bridge (`go-sidecar/spiffe`), and a binding made in Python is byte for byte the one Go makes. The full guide is `docs/spiffe-bridge.md`.
 

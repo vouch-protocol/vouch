@@ -525,6 +525,8 @@ export class Under {
     readonly words = '',
     /** The file `VOUCH_GRANT` names, when the grant is that one. */
     readonly path?: string,
+    /** What a refused call is told on top, when it was signed under the job card a lead keeps. */
+    readonly hint = '',
   ) {}
 
   /** `error` again, naming the grant when the code did not give it. */
@@ -695,6 +697,16 @@ export function grantedIntent(parent: unknown): Record<string, unknown> {
   return intent && typeof intent === 'object' ? (intent as Record<string, unknown>) : {};
 }
 
+/**
+ * The card id when `parent` (a grant, or a chain with the root first) is a job
+ * card or a grant under one.
+ */
+export function cardIdOf(parent: unknown): string | undefined {
+  const granted = grantedIntent(parent).resource;
+  if (typeof granted !== 'string' || !granted.startsWith('job:') || granted.includes('/')) return undefined;
+  return granted.slice('job:'.length) || undefined;
+}
+
 /** The DID an `AgentIdentity`, a `Signer` or another signer signs as, when it says so. */
 function didOf(signer: unknown): string | undefined {
   const known = signer as { getDid?: () => unknown; did?: unknown };
@@ -703,13 +715,66 @@ function didOf(signer: unknown): string | undefined {
 }
 
 /**
+ * The grant chain each identity works under (root first): the one it was made
+ * with, by `helper` or as a replica, or the job card a lead made its helpers
+ * under. Kept here so no one can change it on the object.
+ */
+const heldChains = new WeakMap<object, VouchCredential[]>();
+/** The identities that were made with their chain. */
+const madeWithChain = new WeakSet<object>();
+
+/** The identities `helper` made. */
+const helpers = new WeakSet<object>();
+
+/** Note that `helper` made `agent`. @internal */
+export function markHelper(agent: object): void {
+  helpers.add(agent);
+}
+
+/** Whether `helper` made `agent`. @internal */
+export function isHelper(agent: unknown): boolean {
+  return helpers.has(agent as object);
+}
+
+/**
+ * Let `agent` work under `chain` (root first) from now on: its `sign`,
+ * `signCall` and `helper`, and the tools it signs, need no `parentCredential`.
+ * `made`: the agent was made with it, as a helper or a replica is.
+ *
+ * @internal
+ */
+export function holdChain(agent: object, chain: VouchCredential[], made = true): void {
+  heldChains.set(agent, [...chain]);
+  if (made) madeWithChain.add(agent);
+}
+
+/**
+ * The chain `agent` works under, when it was made with one.
+ *
+ * @internal
+ */
+export function heldChainOf(agent: unknown): VouchCredential[] | undefined {
+  const held = heldChains.get(agent as object);
+  return held === undefined ? undefined : [...held];
+}
+
+/** For a lead, which may sign outside the card too. A helper or a replica may not. */
+const LEAD_HINT =
+  '. This agent keeps the job card it made its helpers under, and signs its calls under it. ' +
+  'To sign an ordinary call on purpose, outside the job card, sign it with agent.signer';
+
+/**
  * What `signer` signs a call under: `parent` when it is given, else the grant
- * `VOUCH_GRANT` names when that one is for this agent.
+ * an `AgentIdentity` holds (a helper's, a replica's, or the job card a lead
+ * made its helpers under), else the grant `VOUCH_GRANT` names when that one is
+ * for this agent.
  *
  * @throws OperatorGrantError `VOUCH_GRANT` is set and names no usable grant.
  */
 export async function grantFor(signer: unknown, parent?: unknown): Promise<Under> {
   if (parent !== undefined && parent !== null) return new Under(parent as Parent, ' under the grant');
+  const held = heldChainOf(signer);
+  if (held) return new Under(held, ' under the grant', undefined, madeWithChain.has(signer as object) ? '' : LEAD_HINT);
   const source = typeof process === 'undefined' ? undefined : process.env?.[GRANT_ENV];
   if (source === undefined) return NO_GRANT;
   const did = didOf(signer);

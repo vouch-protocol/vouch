@@ -76,7 +76,10 @@ func TestAPinnedToolGuardTakesACallWithBothProofs(t *testing.T) {
 		check(err)
 		guard, err := signer.NewGuard(parsed.GuardPolicy(), signer.WithAudit(signer.Audit{Off: true}),
 			signer.WithGuardLog(func(string, signer.GuardDecision) {}),
-			signer.WithGuardClock(func() time.Time { return now }))
+			signer.WithGuardClock(func() time.Time { return now }),
+			// Its clock is not today's, so it keeps a store of its own: the one
+			// the process shares may have dropped an entry that ended after now.
+			signer.WithGuardReplayStore(signer.NewMemoryReplayStore(0)))
 		check(err)
 		return signer.NewTaskGrantGuard(guard, signer.TaskGrantGuardOptions{GovernorDID: v.People["governor"].DID})
 	}

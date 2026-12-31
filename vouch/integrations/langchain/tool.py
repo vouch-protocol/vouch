@@ -30,11 +30,22 @@ See :mod:`vouch.autosign` for the framework-agnostic core.
 import functools
 import inspect
 from contextvars import ContextVar
-from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
+from typing import (
+    Any,
+    Callable,
+    Dict,
+    List,
+    Mapping,
+    Optional,
+    Sequence,
+    Tuple,
+    get_type_hints,
+)
 
 from vouch import Signer
-from vouch._wrapped import settings_of
+from vouch._wrapped import SIGNED, Original, own_mark, settings_of, signed_copy
 from vouch.autosign import (  # noqa: F401
+    Injected,
     OnSigned,
     SigningRefusedError,
     _current_credential,
@@ -48,12 +59,24 @@ from vouch.autosign import (  # noqa: F401
     to_wrap,
 )
 from vouch.autosign import sign_tools as _protect_callables
-from vouch.integrations._toolclass import put_on_tool, signed_methods, unsigned_class
+from vouch.integrations._toolclass import (
+    args_of,
+    put_on_tool,
+    sign_parts,
+    signed_functions,
+    unsigned_class,
+    watch,
+    watch_too,
+)
 from vouch.signer import ParentCredential
 
-# Arguments LangChain itself passes to a tool's function, which are not part
-# of the call the model asked for.
-_PLUMBING = ("run_manager", "callbacks", "config", "runtime")
+#: Where LangChain keeps its own tool classes.
+_TOOLS = "langchain_core.tools"
+#: What runs a tool. ``stream`` is not among them: it answers piece by piece.
+_ENTRIES = ("invoke", "ainvoke", "run", "arun", "batch", "abatch")
+#: What LangChain itself passes to a tool that asks for it, by the name of the
+#: class: the callbacks of the run, and LangGraph's runtime.
+_PASSED_CLASSES = ("BaseCallbackManager", "BaseRunManager", "BaseCallbackHandler", "ToolRuntime")
 
 # One protected tool run, as seen from the code that called it: [the tool's
 # key, the credential signed for the run]. LangChain runs the tool in a copy of
@@ -79,11 +102,43 @@ def _base_tool_class() -> Any:
     return BaseTool
 
 
-def _set(obj: Any, attr: str, value: Any) -> None:
+def _is_run_object(value: Any) -> bool:
+    if isinstance(value, list):  # callbacks: a list of handlers
+        return bool(value) and all(map(_is_run_object, value))
+    return any(
+        cls.__name__ in _PASSED_CLASSES
+        and (cls.__module__ or "").split(".")[0] in ("langchain", "langchain_core", "langgraph")
+        for cls in type(value).__mro__
+    )
+
+
+def _config_parameter(fn: Callable[..., Any]) -> Optional[str]:
+    """The one parameter LangChain fills with the run's config, as LangChain
+    itself picks it: the first one annotated as exactly ``RunnableConfig``.
+    The model is shown any other (``Optional[RunnableConfig]``, a second
+    one), and what it gives there is an argument like the rest."""
     try:
-        object.__setattr__(obj, attr, value)  # pydantic models block plain setattr
-    except Exception:
-        setattr(obj, attr, value)
+        from langchain_core.tools.base import _get_runnable_config_param
+    except ImportError:  # a release that keeps it elsewhere
+        from langchain_core.runnables import RunnableConfig
+
+        try:
+            hints = get_type_hints(fn)
+        except Exception:  # noqa: BLE001 - annotations that cannot be read name no config
+            return None
+        return next((name for name, hint in hints.items() if hint is RunnableConfig), None)
+    return _get_runnable_config_param(fn) or None
+
+
+def _passed_by_langchain(fn: Callable[..., Any]) -> Injected:
+    """What LangChain passes to ``fn`` besides the model's arguments: the
+    objects of the run, and its config. A parameter that only has the name of
+    one (``runtime: str``) is the tool's own."""
+    config = _config_parameter(fn)
+    return Injected(
+        ("run_manager", "callbacks", "config", "runtime"),
+        lambda name, value: name == config or _is_run_object(value),
+    )
 
 
 def _is_mcp_adapter_tool(tool: Any) -> bool:
@@ -93,12 +148,15 @@ def _is_mcp_adapter_tool(tool: Any) -> bool:
     ).endswith("call_tool")
 
 
-def _hand_back_to_caller(base: type) -> Tuple[OnSigned, Dict[str, Callable[..., Any]]]:
+def _hand_back_to_caller(
+    base: type, watched: Mapping[str, Callable[..., Any]]
+) -> Tuple[OnSigned, Dict[str, Callable[..., Any]]]:
     """How a tool publishes its credential to the code that runs it.
 
     ``invoke``, ``ainvoke``, ``run`` and ``arun`` of the tool class ``base``,
     wrapped so that after each call :func:`current_credential` in the caller's
-    context is the credential signed for that call, or None; and the function
+    context is the credential signed for that call, or None (``watched`` holds
+    the ones to use in place of its own); and the function
     that records a credential signed for this tool.
     """
     key = object()
@@ -143,9 +201,12 @@ def _hand_back_to_caller(base: type) -> Tuple[OnSigned, Dict[str, Callable[..., 
 
         return handing_back
 
-    methods = {name: sync(getattr(base, name)) for name in ("invoke", "run")}
-    methods.update({name: asynchronous(getattr(base, name)) for name in ("ainvoke", "arun")})
-    return record, methods
+    def of(name: str) -> Callable[..., Any]:
+        return watched.get(name) or getattr(base, name)
+
+    methods = {name: sync(of(name)) for name in ("invoke", "run")}
+    methods.update({name: asynchronous(of(name)) for name in ("ainvoke", "arun")})
+    return record, {**watched, **methods}
 
 
 def _also_recording(record: OnSigned, on_signed: Optional[OnSigned]) -> OnSigned:
@@ -160,17 +221,33 @@ def _also_recording(record: OnSigned, on_signed: Optional[OnSigned]) -> OnSigned
     return both
 
 
+def _signers(tool: Any, other_agent: bool) -> List[Any]:
+    """The functions ``tool`` runs, which say how it is signed now. None for an
+    MCP tool loaded with a ``SignEachCall`` of yours when the calls are now for
+    an ``other_agent`` (or grant): your tool then stays as it is."""
+    loaded = _is_mcp_adapter_tool(tool) and own_mark(tool.coroutine, SIGNED) is None
+    if loaded and other_agent:
+        from vouch.integrations.langchain.mcp import signs_already
+
+        if signs_already(tool):
+            return []
+    return signed_functions(tool, _base_tool_class(), _TOOLS)
+
+
 def _sign_tool(
     tool: Any,
+    original: Optional[Original],
+    options: bool,
     *,
     signer: Optional[Signer],
     parent_credential: Optional[ParentCredential],
     action: Optional[str],
     signed_kwargs: Dict[str, Any],
 ) -> None:
-    """Sign every way a LangChain tool can run, in place."""
-    options = has_options(signer, parent_credential, action, **signed_kwargs)
-    record, hand_back = _hand_back_to_caller(unsigned_class(tool))
+    """Sign every way a LangChain tool can run, where it is."""
+    record, hand_back = _hand_back_to_caller(
+        unsigned_class(tool), watch(tool, _ENTRIES, "langchain_core")
+    )
     if _is_mcp_adapter_tool(tool):
         if to_wrap(tool.coroutine, options) is None:
             return
@@ -179,12 +256,19 @@ def _sign_tool(
         theirs = signed_kwargs.get("on_signed") or earlier_on_signed(tool)
         signed_kwargs = {**signed_kwargs, "on_signed": _also_recording(record, theirs)}
         sign_adapter_tool(
-            tool, signer=signer, parent_credential=parent_credential, action=action, **signed_kwargs
+            tool,
+            original=original,
+            signer=signer,
+            parent_credential=parent_credential,
+            action=action,
+            **signed_kwargs,
         )
         put_on_tool(tool, hand_back)
         return
 
-    def wrap(fn: Callable[..., Any], skip: Tuple[str, ...] = ()) -> Callable[..., Any]:
+    def wrap(
+        fn: Callable[..., Any], skip: Tuple[str, ...] = (), inside: Tuple[Any, ...] = ()
+    ) -> Callable[..., Any]:
         given = {
             **signed_kwargs,
             "action": action,
@@ -198,27 +282,15 @@ def _sign_tool(
             given,
             options=options,
             default_action=getattr(tool, "name", None),
-            also_skip=_PLUMBING + skip,
+            also_skip=skip,
+            injected=_passed_by_langchain(fn),
+            original=original,
+            schema=args_of(tool),
+            inside=inside,
         )
 
-    fields = getattr(type(tool), "model_fields", None) or {}
-    if "func" in fields or "coroutine" in fields:
-        # StructuredTool and Tool: the functions the tool was made from.
-        functions = {}
-        for attr in ("func", "coroutine"):
-            fn = getattr(tool, attr, None)
-            if callable(fn) and to_wrap(fn, options) is not None:
-                functions[attr] = wrap(fn)
-        for attr, fn in functions.items():
-            _set(tool, attr, fn)
-        if functions:
-            put_on_tool(tool, hand_back)
-        return
-
-    # A BaseTool subclass: its own _run, and _arun when it has one. The
-    # default _arun runs _run, which is then signed once.
-    methods = signed_methods(tool, _base_tool_class(), wrap, options)
-    if methods or any(attr in vars(tool) for attr in ("_run", "_arun")):
+    on_object, methods = sign_parts(tool, _base_tool_class(), _TOOLS, wrap, options)
+    if on_object or methods:
         put_on_tool(tool, {**hand_back, **methods})
 
 
@@ -232,8 +304,11 @@ def sign_tools(
     """Sign-wrap a list of LangChain tools (or plain functions).
 
     Plain callables are wrapped via the core signer. LangChain tool objects
-    (``BaseTool`` / ``StructuredTool``) are signed in place, sync and async
-    alike, under the tool's name, and the same object is returned. Tools
+    (``BaseTool`` / ``StructuredTool``) come back as signed copies, sync and async
+    alike, under the tool's name: give each agent the list signed for it (see
+    :func:`vouch.autosign.sign_tools`). Every argument the model gives is
+    signed. The objects LangChain passes itself (the run's callbacks and
+    config, LangGraph's runtime) are not. Tools
     loaded from an MCP server send the credential in the request's ``_meta``.
 
     Takes the keywords of :func:`vouch.autosign.signed`: ``parent_credential`` (a
@@ -286,14 +361,16 @@ def sign_tools(
                 kwargs["use_published_resource"] = True
         else:
             kwargs = _for_tool(signed_kwargs, getattr(t, "name", None))
-        _sign_tool(
-            t,
-            signer=signer,
-            parent_credential=parent_credential,
-            action=action,
-            signed_kwargs=kwargs,
-        )
-        out.append(t)
+        given = {
+            "signer": signer,
+            "parent_credential": parent_credential,
+            "action": action,
+        }
+        other_agent = signer is not None or parent_credential is not None
+        signers = functools.partial(_signers, other_agent=other_agent)
+        sign = functools.partial(_sign_tool, signed_kwargs=kwargs, **given)
+        made = signed_copy(t, signers, {**kwargs, **given}, sign)
+        out.append(watch_too(made, _ENTRIES, "langchain_core"))
     return out
 
 
