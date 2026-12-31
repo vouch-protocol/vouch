@@ -272,6 +272,8 @@ def _each_step(first, second, kind, folder, seconds):
 
 @pytest.mark.parametrize("kind, one, other", PAIRS)
 def test_a_program_stopped_at_any_step_loses_no_change(program, folder, kind, one, other):
+    if kind == "epochs" and sys.version_info < (3, 10):
+        pytest.skip("the epochs file is kept by the MCP signer server, which needs Python 3.10")
     if one != "node" and other == "node":
         pytest.skip("Node sees that the program runs, and waits: the next test has it")
     first = _start(program, one, kind, no_flock=True)
