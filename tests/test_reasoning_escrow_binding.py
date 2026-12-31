@@ -20,13 +20,16 @@ from vouch.timefmt import ProtocolTimeError
 
 def _identity(domain):
     kp = generate_identity(domain=domain)
-    return kp, Signer(private_key=kp.private_key_jwk, did=kp.did)
+    return kp, Signer.from_keypair(kp)
 
 
 AGENT_KP, AGENT = _identity("agent.example.com")
 ESCROW_KP, ESCROW_SIGNER = _identity("escrow.example.com")
 OTHER_KP, OTHER = _identity("other.example.com")
 ESCROW_PUB = ESCROW_KP.public_key_jwk
+ESCROW_MLDSA = ESCROW_SIGNER.public_key_mldsa_multikey()
+# Both proofs on every record: the real post-quantum defaults.
+pytestmark = pytest.mark.post_quantum_default
 
 T = lambda h, m, s=0: datetime(2026, 4, 26, h, m, s, tzinfo=timezone.utc)  # noqa: E731
 LAST_PULSE = "2026-04-26T10:00:00Z"
@@ -54,12 +57,25 @@ def _cred(valid_from, receipt=None, sealed_at=None, signer=AGENT):
 
 
 def _fresh(cred, now, tier=TIER_CRITICAL, escrow_pub=ESCROW_PUB):
-    return verify_intent_freshness(cred, tier, LAST_PULSE, escrow_public_key=escrow_pub, now=now)
+    return verify_intent_freshness(
+        cred,
+        tier,
+        LAST_PULSE,
+        escrow_public_key=escrow_pub,
+        escrow_mldsa_public_key=ESCROW_MLDSA,
+        now=now,
+    )
 
 
-def _check(cred, now, signer_kp=AGENT_KP, **kw):
+def _check(cred, now, signer_kp=AGENT_KP, signer=AGENT, **kw):
     return reasoning.check_reasoned_action(
-        cred, signer_kp.public_key_jwk, escrow_public_key=ESCROW_PUB, now=now, **kw
+        cred,
+        signer_kp.public_key_jwk,
+        escrow_public_key=ESCROW_PUB,
+        mldsa_public_key=signer.public_key_mldsa_multikey(),
+        escrow_mldsa_public_key=ESCROW_MLDSA,
+        now=now,
+        **kw,
     )
 
 
@@ -108,7 +124,10 @@ def test_deposit_after_execution_is_refused():
 def test_receipt_for_another_agent_is_refused():
     cred = _cred(T(10, 3), _receipt(T(10, 2)), signer=OTHER)
     assert _fresh(cred, now=T(10, 3)) == reasoning.REASON_ESCROW_AGENT_MISMATCH
-    assert _check(cred, now=T(10, 3), signer_kp=OTHER_KP) == reasoning.REASON_ESCROW_AGENT_MISMATCH
+    assert (
+        _check(cred, now=T(10, 3), signer_kp=OTHER_KP, signer=OTHER)
+        == reasoning.REASON_ESCROW_AGENT_MISMATCH
+    )
 
 
 def test_receipt_for_another_digest_is_refused():
@@ -123,10 +142,13 @@ def test_receipt_by_someone_else_or_without_a_key_is_refused():
     assert _fresh(good, now=T(10, 3), escrow_pub=None) == reasoning.REASON_ESCROW_INVALID
 
 
-def test_receipt_proof_bound_to_its_issuer():
+@pytest.mark.parametrize("member", [0, 1], ids=["ed25519", "ml-dsa"])
+def test_receipt_proof_bound_to_its_issuer(member):
     receipt = _receipt(T(10, 2))
-    receipt["proof"] = dict(receipt["proof"], proofPurpose="authentication")
-    ok, _ = reasoning.verify_escrow_receipt(receipt, ESCROW_PUB)
+    keys = {"escrow_mldsa_public_key": ESCROW_MLDSA}
+    assert reasoning.verify_escrow_receipt(receipt, ESCROW_PUB, **keys)[0]
+    receipt["proof"][member] = dict(receipt["proof"][member], proofPurpose="authentication")
+    ok, _ = reasoning.verify_escrow_receipt(receipt, ESCROW_PUB, **keys)
     assert not ok
 
 
@@ -162,6 +184,7 @@ def test_naive_now_and_bad_skew_are_caller_errors():
             TIER_HIGH,
             LAST_PULSE,
             escrow_public_key=ESCROW_PUB,
+            escrow_mldsa_public_key=ESCROW_MLDSA,
             now=T(10, 3),
             clock_skew_seconds=500,
         )

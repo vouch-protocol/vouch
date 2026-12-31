@@ -117,10 +117,14 @@ def test_encrypted_identity_still_verifies_without_a_password(temp_keystore, no_
 def test_post_quantum_credential_needs_both_proofs_checked(temp_keystore, no_network, capsys):
     """A proof set carries two proofs. With only the Ed25519 key at hand the
     command cannot check the second one, so it must not report VALID."""
-    pytest.importorskip("pqcrypto.sign.ml_dsa_44")
+    from vouch.crypto.data_integrity_hybrid import generate_mldsa_keypair
+
     keys = stored_identity()
-    signer = vouch.Signer(private_key=keys.private_key_jwk, did=keys.did)
-    credential = signer.sign_hybrid(intent=INTENT)
+    # The ML-DSA key is the signer's alone: the stored identity has none.
+    signer = vouch.Signer(
+        private_key=keys.private_key_jwk, did=keys.did, mldsa_keypair=generate_mldsa_keypair()
+    )
+    credential = signer.sign_post_quantum(intent=INTENT)
     assert isinstance(credential["proof"], list)
 
     assert run_verify(credential) == 1
@@ -210,7 +214,7 @@ def test_json_output(temp_keystore, no_network, capsys):
     assert run_verify(credential, as_json=True) == 0
     result = json.loads(capsys.readouterr().out)
     assert result["valid"] is True
-    assert result["iss"] == keys.did
+    assert result["issuer"] == keys.did
     assert result["intent"]["action"] == "read.file"
     assert result["key_source"] == "your local keystore"
 
@@ -218,7 +222,7 @@ def test_json_output(temp_keystore, no_network, capsys):
     refused = json.loads(capsys.readouterr().out)
     assert refused["valid"] is False
     assert refused["reason"] == "the signature does not verify"
-    assert refused["iss"] == keys.did
+    assert refused["issuer"] == keys.did
 
 
 @pytest.mark.parametrize("token", ["not json", "[]", '"a string"', "{}", '{"issuer": 7}'])

@@ -6,11 +6,11 @@ namespace VouchProtocol.Core;
 
 // The core's pacing.recursion rules: how many steps an artifact is from a person.
 // Records and nested values are JSON text, named as in the Python SDK. An argument left null
-// is left out. Anything thrown means refuse. New in the next release.
+// is left out. Anything thrown means refuse. New in 5.0.0.
 public static partial class Pacing
 {
     /// <summary>An authorship record, signed by its author.</summary>
-    public static string AuthorshipCredential(VouchAgent author, string artifactDigest, string authorClass,
+    public static string AuthorshipCredential(AgentIdentity author, string artifactDigest, string authorClass,
         string? custodyClass = null, string? authorizedBy = null, IEnumerable<string>? derivedFrom = null,
         string? artifactClass = null, DateTimeOffset? validFrom = null, string? credentialId = null)
     {
@@ -29,7 +29,7 @@ public static partial class Pacing
     }
 
     /// <summary>A person's review of an artifact, signed by the reviewer.</summary>
-    public static string HumanReview(VouchAgent reviewer, string artifactDigest, string? custodyClass = null,
+    public static string HumanReview(AgentIdentity reviewer, string artifactDigest, string? custodyClass = null,
         string? statement = null, DateTimeOffset? validFrom = null, string? credentialId = null)
     {
         DateTimeOffset when = validFrom ?? DateTimeOffset.UtcNow;
@@ -53,7 +53,7 @@ public static partial class Pacing
     }
 
     /// <summary>A pipeline step holding the distances measured from the graph, signed by the operator.</summary>
-    public static string PipelineStepCredential(VouchAgent operatorIdentity, string stepId, IEnumerable<string> inputs,
+    public static string PipelineStepCredential(AgentIdentity operatorIdentity, string stepId, IEnumerable<string> inputs,
         IEnumerable<string> graph, long bound, string? classBounds = null, string? policyReference = null,
         DateTimeOffset? validFrom = null, string? credentialId = null)
     {

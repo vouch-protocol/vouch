@@ -14,7 +14,7 @@ import * as crypto from 'crypto';
 
 import { legacyProofDigest, PROOF_TYPE } from '../src/data-integrity';
 import type { DataIntegrityProof } from '../src/data-integrity';
-import { getMlDsa44 } from '../src/data-integrity-hybrid';
+import { getMlDsa } from '../src/data-integrity-hybrid';
 import { b58encode } from '../src/multikey';
 
 export const COMPOSITE_CRYPTOSUITE = 'hybrid-eddsa-mldsa44-jcs-2026';
@@ -24,7 +24,7 @@ export function buildCompositeProof(
   credential: Record<string, unknown>,
   opts: {
     ed25519PrivateKey: crypto.KeyObject;
-    mldsa44SecretKey: Uint8Array;
+    mldsaSecretKey: Uint8Array;
     verificationMethod: string;
     created?: Date;
   }
@@ -40,7 +40,7 @@ export function buildCompositeProof(
   delete base.proof;
   const digest = legacyProofDigest(base, proof as unknown as Record<string, unknown>);
   const edSig = crypto.sign(null, digest, opts.ed25519PrivateKey);
-  const mlSig = getMlDsa44().sign(opts.mldsa44SecretKey, digest);
+  const mlSig = getMlDsa(44).sign(opts.mldsaSecretKey, digest);
   const combined = new Uint8Array(edSig.length + mlSig.length);
   combined.set(edSig, 0);
   combined.set(mlSig, edSig.length);

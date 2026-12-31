@@ -984,7 +984,12 @@ def test_fallback_filter_keeps_other_processes_settings(tmp_path, keys, fake_hel
     nr = fence._FILTER_ARCH[platform.machine()][1]
     target = subprocess.Popen(["sleep", "60"], start_new_session=True)
     try:
+        # The target starts with the settings of whatever runs these tests (a
+        # suite started with `nice` gives it a nice value of 10): the agent
+        # must leave them as they were.
         limit = resource.prlimit(target.pid, resource.RLIMIT_CORE)
+        priority = os.getpriority(os.PRIO_PROCESS, target.pid)
+        scheduler = os.sched_getscheduler(target.pid)
         ws = _workspace(tmp_path)
         out = ws / "results.json"
         code = fence.run_fenced(
@@ -1024,8 +1029,8 @@ def test_fallback_filter_keeps_other_processes_settings(tmp_path, keys, fake_hel
         ):
             assert got[name] == 0, (name, got)
         assert resource.prlimit(target.pid, resource.RLIMIT_CORE) == limit
-        assert os.getpriority(os.PRIO_PROCESS, target.pid) == 0
-        assert os.sched_getscheduler(target.pid) == os.SCHED_OTHER
+        assert os.getpriority(os.PRIO_PROCESS, target.pid) == priority
+        assert os.sched_getscheduler(target.pid) == scheduler
     finally:
         target.kill()
         target.wait()

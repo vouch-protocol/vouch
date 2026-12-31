@@ -23,6 +23,7 @@ import {
   Signer,
   SoftwareRootOfTrust,
   buildConformanceAttestation,
+  buildKillswitchCredential,
   buildPerceptionAttestation,
   buildPhysicalScopeCredential,
   buildProvenanceAttestation,
@@ -71,11 +72,11 @@ export function digest(data: Buffer | string): string {
 }
 
 /**
- * Build the four base credentials: identity, model provenance, physical
- * scope, and a safety record over a tamper-evident ledger. These satisfy
- * eu-ai-act-high-risk, iso-10218, and eu-machinery-2023-1230, but leave gaps
- * in iso-ts-15066 (no motion monitoring) and ul-3300 (no perception
- * integrity).
+ * Build the five base credentials: identity, model provenance, physical
+ * scope, a safety record over a tamper-evident ledger, and a signed
+ * emergency-stop capability. These satisfy eu-ai-act-high-risk, iso-10218,
+ * and eu-machinery-2023-1230, but leave gaps in iso-ts-15066 (no motion
+ * monitoring) and ul-3300 (no perception integrity).
  */
 export async function buildBaseCredentials(
   robot: Party,
@@ -113,7 +114,12 @@ export async function buildBaseCredentials(
     summary: ledger.summarize(),
   });
 
-  return [identity, provenance, scope, record];
+  const killswitch = await buildKillswitchCredential(authority.signer, {
+    target: robot.did,
+    reason: 'pre-deployment emergency stop drill',
+  });
+
+  return [identity, provenance, scope, record, killswitch];
 }
 
 /**
@@ -151,7 +157,7 @@ export async function buildMonitoringCredentials(
   return [heartbeat, perception];
 }
 
-/** Build the full six-credential evidence pack covering all five profiles. */
+/** Build the full seven-credential evidence pack covering all five profiles. */
 export async function buildEvidencePack(
   robot: Party,
   authority: Party
@@ -226,7 +232,7 @@ export async function main(): Promise<void> {
 
   // The base credential set leaves gaps in two of the five profiles.
   const base = await buildBaseCredentials(robot, assessor);
-  console.log('base credential set (identity, provenance, scope, safety record):');
+  console.log('base credential set (identity, provenance, scope, safety record, emergency stop):');
   printSummary(checkAllProfiles(base));
 
   // The heartbeat and perception credentials close them.

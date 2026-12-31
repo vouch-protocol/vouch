@@ -5,8 +5,8 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
- * Keeps one score for each agent in a {@link LimitStore} (new in the next
- * release). Every method throws {@link LimitRefusedException} when the store
+ * Keeps one score for each agent in a {@link LimitStore} (new in
+ * 5.0.0). Every method throws {@link LimitRefusedException} when the store
  * cannot answer: there is then no score.
  */
 public final class ReputationEngine {

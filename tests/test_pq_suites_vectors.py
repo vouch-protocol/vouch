@@ -22,7 +22,6 @@ from pathlib import Path
 
 import pytest
 
-pytest.importorskip("pqcrypto.sign.ml_dsa_44")
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
@@ -155,11 +154,15 @@ def test_the_w3c_draft_vector_verifies():
 # ---------------------------------------------------------------------------
 
 
+# The proofs of the all-suites vector, in proof-set order.
+THREE_SUITES = [H.CRYPTOSUITE_EDDSA, H.CRYPTOSUITE_MLDSA44, H.CRYPTOSUITE_SLHDSA128]
+
+
 def _keys(vector):
     ed = Ed25519PublicKey.from_public_bytes(multikey.decode(vector["publicKey"])[1])
     return (
         ed,
-        multikey.decode(vector["mldsa44PublicKey"])[1],
+        multikey.decode(vector["mldsaPublicKey"])[1],
         multikey.decode(vector["slhdsa128PublicKey"])[1],
     )
 
@@ -172,24 +175,24 @@ def test_all_suites_cases(case):
 def test_the_proof_set_helpers_on_all_three_proofs():
     credential = ALL["credential"]
     ed, ml, slh = _keys(ALL)
-    assert H.proof_suites(credential) == list(H.PROOF_SET_SUITES)
+    assert H.proof_suites(credential) == THREE_SUITES
     assert H.verify_proof_set(
-        credential, ed25519_public_key=ed, mldsa44_public_key=ml, slhdsa128_public_key=slh
+        credential, ed25519_public_key=ed, mldsa_public_key=ml, slhdsa128_public_key=slh
     )
     # A post-quantum proof with no key to check it fails the set.
-    assert not H.verify_proof_set(credential, ed25519_public_key=ed, mldsa44_public_key=ml)
+    assert not H.verify_proof_set(credential, ed25519_public_key=ed, mldsa_public_key=ml)
     assert not H.verify_proof_set(credential, ed25519_public_key=ed, slhdsa128_public_key=slh)
-    assert not H.verify_dual(credential, ed25519_public_key=ed, mldsa44_public_key=ml)
+    assert not H.verify_dual(credential, ed25519_public_key=ed, mldsa_public_key=ml)
     # Another key, and a truncated SLH-DSA proofValue.
     other = _b64(SLH["otherKeys"]["publicKey_b64"])
     assert not H.verify_proof_set(
-        credential, ed25519_public_key=ed, mldsa44_public_key=ml, slhdsa128_public_key=other
+        credential, ed25519_public_key=ed, mldsa_public_key=ml, slhdsa128_public_key=other
     )
     short = json.loads(json.dumps(credential))
     short["proof"][2]["proofValue"] = short["proof"][2]["proofValue"][:-4]
     with pytest.raises(ValueError):
         H.verify_proof_set(
-            short, ed25519_public_key=ed, mldsa44_public_key=ml, slhdsa128_public_key=slh
+            short, ed25519_public_key=ed, mldsa_public_key=ml, slhdsa128_public_key=slh
         )
 
 
@@ -212,11 +215,11 @@ def test_the_proof_set_primitive_refuses_what_is_not_a_proof_set(case):
     got = H.verify_proof_set(
         credential,
         ed25519_public_key=ed,
-        mldsa44_public_key=ml if H.CRYPTOSUITE_MLDSA44 in case["keys"] else None,
+        mldsa_public_key=ml if H.CRYPTOSUITE_MLDSA44 in case["keys"] else None,
         slhdsa128_public_key=slh if H.CRYPTOSUITE_SLHDSA128 in case["keys"] else None,
     )
     assert got is case["valid"]
-    assert H.verify_dual(credential, ed25519_public_key=ed, mldsa44_public_key=ml) is case["dual"]
+    assert H.verify_dual(credential, ed25519_public_key=ed, mldsa_public_key=ml) is case["dual"]
 
 
 def test_a_member_that_is_not_an_object_is_refused():
@@ -224,7 +227,7 @@ def test_a_member_that_is_not_an_object_is_refused():
     credential["proof"] = list(ALL["credential"]["proof"]) + ["x"]
     ed, ml, slh = _keys(ALL)
     assert not H.verify_proof_set(
-        credential, ed25519_public_key=ed, mldsa44_public_key=ml, slhdsa128_public_key=slh
+        credential, ed25519_public_key=ed, mldsa_public_key=ml, slhdsa128_public_key=slh
     )
 
 
@@ -241,5 +244,6 @@ def test_require_suites_cases(case):
 
 def test_the_require_suites_reason_is_fixed():
     assert REQUIRE["reason"] == H.REASON_REQUIRED_SUITE_MISSING
-    assert REQUIRE["suites"] == list(H.PROOF_SET_SUITES)
+    assert REQUIRE["suites"] == THREE_SUITES
+    assert all(suite in H.PROOF_SET_SUITES for suite in THREE_SUITES)
     assert len(REQUIRE["cases"]) >= 30

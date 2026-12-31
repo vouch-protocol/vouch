@@ -6,7 +6,7 @@ namespace VouchProtocol.Core;
 
 // The core's pacing.prereg rules: registering a step before it runs.
 // Records and nested values are JSON text, named as in the Python SDK. An argument left null
-// is left out. Anything thrown means refuse. New in the next release.
+// is left out. Anything thrown means refuse. New in 5.0.0.
 public static partial class Pacing
 {
     /// <summary>The digest of a configuration.</summary>
@@ -34,7 +34,7 @@ public static partial class Pacing
     }
 
     /// <summary>Register a step before it begins, signed by the operator.</summary>
-    public static string RegisterStep(VouchAgent operatorIdentity, string stepId, string configuration,
+    public static string RegisterStep(AgentIdentity operatorIdentity, string stepId, string configuration,
         string evaluationPlan, long minSeconds, IEnumerable<string> objectionAuthorities,
         DateTimeOffset? opensAt = null, string? supersedes = null, string? logReference = null,
         string? credentialId = null)
@@ -55,7 +55,7 @@ public static partial class Pacing
     }
 
     /// <summary>An objection to a registered step, signed by the objector.</summary>
-    public static string ObjectToStep(VouchAgent objector, string registration, string reasonCode,
+    public static string ObjectToStep(AgentIdentity objector, string registration, string reasonCode,
         string? statement = null, DateTimeOffset? validFrom = null, string? credentialId = null)
     {
         DateTimeOffset when = validFrom ?? DateTimeOffset.UtcNow;
@@ -70,7 +70,7 @@ public static partial class Pacing
     }
 
     /// <summary>The execution record of a step, signed by the operator.</summary>
-    public static string IssueExecution(VouchAgent operatorIdentity, string registration, long? logIndex = null,
+    public static string IssueExecution(AgentIdentity operatorIdentity, string registration, long? logIndex = null,
         long? logTreeSize = null, IEnumerable<string>? inclusionProof = null, DateTimeOffset? validFrom = null,
         string? credentialId = null)
     {
@@ -119,7 +119,7 @@ public static partial class Pacing
     }
 
     /// <summary>The results of a step, signed by the operator.</summary>
-    public static string PublishStepResults(VouchAgent operatorIdentity, string registration, string results,
+    public static string PublishStepResults(AgentIdentity operatorIdentity, string registration, string results,
         DateTimeOffset? validFrom = null, string? credentialId = null)
     {
         DateTimeOffset when = validFrom ?? DateTimeOffset.UtcNow;

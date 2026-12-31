@@ -14,7 +14,7 @@ import {
   buildStatusListEntry,
   verifyCredentialStatus as checkCredentialStatus,
   encodeEd25519Public,
-  generateMLDSA44KeyPair,
+  generateMLDSAKeyPair,
   generateSLHDSA128KeyPair,
 } from '../src';
 
@@ -32,7 +32,7 @@ async function listed() {
   const index = list.allocateIndex();
   const entry = buildStatusListEntry({ statusListCredential: URL, statusListIndex: index });
   const unsigned = buildStatusListCredential({ issuerDid: did, statusList: list }) as unknown as Obj;
-  const good = await signer.attachProofHybrid(unsigned, { suites: ['slhdsa128-jcs-2024'] });
+  const good = await signer.attachProofSet(unsigned, { suites: ['slhdsa128-jcs-2024'] });
   const bad = JSON.parse(JSON.stringify(good)) as Obj;
   const slhProof = (bad.proof as Obj[]).find((p) => p.cryptosuite === 'slhdsa128-jcs-2024')!;
   const value = slhProof.proofValue as string;
@@ -87,13 +87,13 @@ describe('a status list of an issuer whose DID document lists two post-quantum k
     const signer = new Signer({
       privateKey: privateKey.export({ format: 'jwk' }) as never,
       did: DID,
-      mldsa44Key: generateMLDSA44KeyPair(),
+      mldsaKey: generateMLDSAKeyPair(),
       slhdsa128SecretKey: slh.secretKey,
     });
     const method = (n: number, key: string) => ({ id: `${DID}#key-${n}`, type: 'Multikey', controller: DID, publicKeyMultibase: key });
     const document = (...keys: Array<'ml' | 'slh'>) => {
       const methods = [method(1, edKey)];
-      if (keys.includes('ml')) methods.push(method(2, signer.publicKeyMLDSA44Multikey()));
+      if (keys.includes('ml')) methods.push(method(2, signer.publicKeyMLDSAMultikey()));
       if (keys.includes('slh')) methods.push(method(3, signer.publicKeySLHDSA128Multikey()));
       return { id: DID, verificationMethod: methods, assertionMethod: methods.map((m) => m.id) };
     };
@@ -102,7 +102,7 @@ describe('a status list of an issuer whose DID document lists two post-quantum k
     const entry = buildStatusListEntry({ statusListCredential: URL, statusListIndex: list.allocateIndex() });
     const unsigned = buildStatusListCredential({ issuerDid: DID, statusList: list }) as unknown as Obj;
     const signed = (suites: string[]) =>
-      suites.length ? signer.attachProofHybrid(unsigned, { suites: suites as never }) : signer.attachProof(unsigned);
+      suites.length ? signer.attachProofSet(unsigned, { suites: suites as never }) : signer.attachProof(unsigned);
     const check = async (suites: string[], ...keys: Array<'ml' | 'slh'>) => {
       const listed = await signed(suites);
       const result = await checkCredentialStatus(

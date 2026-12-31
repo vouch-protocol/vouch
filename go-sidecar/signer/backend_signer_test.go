@@ -80,7 +80,7 @@ func TestBackendSignerBlocksCompositeAndHybrid(t *testing.T) {
 	if _, err := s.SignToken(SignRequest{}); err == nil {
 		t.Fatal("expected composite Sign to be blocked for a backend Signer")
 	}
-	if _, err := s.SignHybrid(SignOptions{
+	if _, err := s.SignPostQuantum(SignOptions{
 		Action: "a", Target: "b", Resource: "c",
 	}); err == nil {
 		t.Fatal("expected hybrid to be blocked for a backend Signer")

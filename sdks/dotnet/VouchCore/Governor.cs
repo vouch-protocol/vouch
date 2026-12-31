@@ -8,7 +8,7 @@ using System.Threading;
 
 namespace VouchProtocol.Core;
 
-/// <summary>What <see cref="Governor.CompileTask"/> is given (new in the next release).</summary>
+/// <summary>What <see cref="Governor.CompileTask"/> is given (new in 5.0.0).</summary>
 public sealed class TaskRequest
 {
     /// <param name="tools">What your policy compiler returned, a JSON object.</param>
@@ -139,7 +139,7 @@ public sealed class NewDecisionRecord
 public sealed record DecisionCheck(bool Ok, string? Reason);
 
 /// <summary>
-/// The governor of one task (new in the next release). A governor decides what a
+/// The governor of one task (new in 5.0.0). A governor decides what a
 /// worker agent may do for one request, and hands it grants that hold only that:
 /// these tools, these arguments, this many calls. The pieces, in order:
 /// <see cref="InputLevels"/> says which parts of a request may be acted on,
@@ -155,19 +155,24 @@ public static class Governor
     private static Policy PolicyFrom(JsonObject request)
         => Policy.FromJson(LimitRules.Json(LimitRules.Ask(request)["policy"]) ?? throw LimitRules.NoStep());
 
-    /// <summary>The policy of the governor's guard for <see cref="InputLevels"/>: the owner is the root, and others speak only under the owner's grant.</summary>
+    /// <summary>The policy of the governor's guard for <see cref="InputLevels"/>: the owner is the root, and others speak only under the owner's grant. A credential needs both proofs, Ed25519 and ML-DSA.</summary>
     /// <param name="maxLifetime">Such as <c>"1h"</c>.</param>
-    public static Policy InputPolicy(string ownerDid, string governorDid, string? maxLifetime = null)
+    /// <param name="keysJson">Keys pinned by DID, as <c>trust.keys</c>: <c>{did: {"ed25519": ..., "mldsa": ...}}</c>, each a Multikey. A did:key names only its Ed25519 key, so the guard finds a did:key's ML-DSA key here.</param>
+    public static Policy InputPolicy(string ownerDid, string governorDid, string? maxLifetime = null, string? keysJson = null)
         => PolicyFrom(LimitRules.Request(("fn", "governor.request"), ("kind", "inputPolicy"), ("owner", ownerDid),
-            ("governor", governorDid), ("maxLifetime", maxLifetime)));
+            ("governor", governorDid), ("maxLifetime", maxLifetime), ("keys", Pins(keysJson))));
 
-    /// <summary>The policy of a tool's guard.</summary>
+    /// <summary>The policy of a tool's guard. A credential needs both proofs, Ed25519 and ML-DSA.</summary>
     /// <param name="ownerDid">The owner.</param>
     /// <param name="target">The tool server's name.</param>
     /// <param name="tools">Each tool's tier: <c>routine</c>, <c>sensitive</c> or <c>critical</c>.</param>
-    public static Policy ToolPolicy(string ownerDid, string target, IReadOnlyDictionary<string, string> tools)
+    /// <param name="keysJson">Keys pinned by DID, as in <see cref="InputPolicy"/>.</param>
+    public static Policy ToolPolicy(string ownerDid, string target, IReadOnlyDictionary<string, string> tools,
+        string? keysJson = null)
         => PolicyFrom(LimitRules.Request(("fn", "governor.request"), ("kind", "toolPolicy"), ("owner", ownerDid),
-            ("target", target), ("tools", LimitRules.Map(tools))));
+            ("target", target), ("tools", LimitRules.Map(tools)), ("keys", Pins(keysJson))));
+
+    private static JsonObject? Pins(string? keysJson) => LimitRules.MaybeObject(keysJson, "keysJson");
 
     // A request's content: text, or a JSON object or list.
     private static string Hashed(JsonNode content, string member)
@@ -184,7 +189,7 @@ public static class Governor
     /// <summary>The resource that a credential for this content names.</summary>
     public static string InputResource(JsonNode content) => Hashed(content, "resource");
 
-    private static string SignedRequest(string kind, VouchAgent signer, DateTimeOffset? now,
+    private static string SignedRequest(string kind, AgentIdentity signer, DateTimeOffset? now,
         params (string Name, JsonNode? Value)[] members)
     {
         JsonObject request = LimitRules.Request(members);
@@ -192,17 +197,17 @@ public static class Governor
         request["kind"] = kind;
         request["did"] = signer.Did;
         request["now"] = LimitRules.Now(now);
-        return LimitRules.Json(LimitRules.Attach(signer, LimitRules.Ask(request)))!;
+        return LimitRules.Json(LimitRules.Attach(signer, LimitRules.Ask(request), true))!;
     }
 
     /// <summary>The owner's credential for a request.</summary>
-    public static string SignOwnerRequest(VouchAgent owner, JsonNode content, string governorDid, long validSeconds,
+    public static string SignOwnerRequest(AgentIdentity owner, JsonNode content, string governorDid, long validSeconds,
         DateTimeOffset? now = null)
         => SignedRequest("ownerRequest", owner, now, ("content", content.DeepClone()), ("governor", governorDid),
             ("validSeconds", validSeconds));
 
     /// <summary>The owner's grant that lets a peer speak to the governor in these scopes.</summary>
-    public static string PeerGrant(VouchAgent owner, string peerDid, IReadOnlyList<string> scopes, string governorDid,
+    public static string PeerGrant(AgentIdentity owner, string peerDid, IReadOnlyList<string> scopes, string governorDid,
         long validSeconds, DateTimeOffset? now = null)
         => SignedRequest("peerGrant", owner, now, ("peer", peerDid), ("scopes", LimitRules.Texts(scopes)),
             ("governor", governorDid), ("validSeconds", validSeconds));
@@ -210,14 +215,14 @@ public static class Governor
     /// <summary>A peer's credential for one message, under its grant, saying what it read.</summary>
     /// <param name="anchors">A JSON array of what the message rests on.</param>
     /// <param name="grant">The grant from <see cref="PeerGrant"/>.</param>
-    public static string SignPeerMessage(VouchAgent peer, JsonNode content, string scope, string governorDid,
+    public static string SignPeerMessage(AgentIdentity peer, JsonNode content, string scope, string governorDid,
         string anchors, string? grant, long validSeconds, DateTimeOffset? now = null)
         => SignedRequest("peerMessage", peer, now, ("content", content.DeepClone()), ("scope", scope),
             ("governor", governorDid), ("validSeconds", validSeconds), ("grant", grant),
             ("anchors", LimitRules.Array(anchors, "anchors")));
 
     /// <summary>Check a task policy against the levels of its request, and sign a grant for each tool.</summary>
-    public static TaskPlan CompileTask(VouchAgent governor, TaskRequest task)
+    public static TaskPlan CompileTask(AgentIdentity governor, TaskRequest task)
     {
         JsonNode standing = LimitRules.Value(task.Standing, "standing");
         JsonObject answer = LimitRules.Ask(LimitRules.Request(
@@ -234,7 +239,7 @@ public static class Governor
             var chain = new JsonArray();
             foreach (JsonNode? link in standing is JsonArray links ? links.ToArray() : new[] { standing })
                 chain.Add(link?.DeepClone());
-            chain.Add(LimitRules.Attach(governor, LimitRules.Obj(grant.Value)));
+            chain.Add(LimitRules.Attach(governor, LimitRules.Obj(grant.Value), true));
             grants[grant.Key] = LimitRules.Json(chain)!;
         }
         return new TaskPlan(grants, LimitRules.Json(answer["sources"])!, LimitRules.Text(answer["policyHash"]),
@@ -244,7 +249,7 @@ public static class Governor
     /// <summary>The worker signs one call under the grant chain issued for the tool.</summary>
     /// <param name="arguments">The JSON text of the tool's arguments.</param>
     /// <param name="anchors">A JSON array of why.</param>
-    public static GovernedCall SignGovernedCall(VouchAgent worker, string grant, string tool, string arguments,
+    public static GovernedCall SignGovernedCall(AgentIdentity worker, string grant, string tool, string arguments,
         string target, string anchors, GovernedCallOptions? options = null)
     {
         options ??= new GovernedCallOptions();
@@ -263,8 +268,8 @@ public static class Governor
             request["signNow"] = LimitRules.Now(options.Now);
             step = LimitRules.Ask(request);
         }
-        return new GovernedCall(LimitRules.Json(LimitRules.Attach(worker, step))!,
-            LimitRules.Json(LimitRules.Attach(worker, LimitRules.Obj(step["reasonedAction"])))!);
+        return new GovernedCall(LimitRules.Json(LimitRules.Attach(worker, step, true))!,
+            LimitRules.Json(LimitRules.Attach(worker, LimitRules.Obj(step["reasonedAction"]), true))!);
     }
 
     /// <summary>A publish function for tools this program can call: every tool gets the state, and the answer is the epoch each one holds.</summary>
@@ -313,7 +318,7 @@ public static class Governor
     }
 
     /// <summary>The record with the governor's proof.</summary>
-    public static string SignDecisionRecord(string record, VouchAgent governor)
+    public static string SignDecisionRecord(string record, AgentIdentity governor)
     {
         JsonObject read = LimitRules.Object(record, "record");
         if (read.ContainsKey("proof")) throw new ArgumentException("the record is signed already");
@@ -333,7 +338,7 @@ public static class Governor
 }
 
 /// <summary>
-/// Says the level of every part of a request (new in the next release): the
+/// Says the level of every part of a request (new in 5.0.0): the
 /// owner's word, vouched data, or anything else. The guard is built from
 /// <see cref="Governor.InputPolicy"/>.
 /// </summary>
@@ -417,8 +422,8 @@ public sealed class InputLevels
 }
 
 /// <summary>
-/// The check at the tool, for calls made under task grants (new in the next
-/// release). A call refused here is not marked used and takes none of the
+/// The check at the tool, for calls made under task grants (new in
+/// 5.0.0). A call refused here is not marked used and takes none of the
 /// grant's calls.
 /// </summary>
 public sealed class TaskGrantGuard
@@ -602,7 +607,7 @@ public sealed class EpochNotConfirmedException : Exception
 }
 
 /// <summary>
-/// The governor's side of each worker's epoch (new in the next release): stored,
+/// The governor's side of each worker's epoch (new in 5.0.0): stored,
 /// published to every tool, and only then used. A cancel succeeds only when the
 /// tools confirm the new epoch. Give it a store that outlives the program, so a
 /// restart carries on.
@@ -618,7 +623,7 @@ public sealed class IssuingEpochs
     private const int MaxRounds = 200;
 
     private readonly object _lock = new();
-    private readonly VouchAgent _governor;
+    private readonly AgentIdentity _governor;
     private readonly Func<string, IReadOnlyList<long>?> _publish;
     private readonly ILimitStore _store;
     private readonly long? _validSeconds;
@@ -630,7 +635,7 @@ public sealed class IssuingEpochs
     /// <param name="publish">Delivers a signed state (JSON text) to every tool and answers with the epoch each one holds, see <see cref="Governor.PublishTo"/>.</param>
     /// <param name="store">Where the epochs are kept. Left out: the process's memory store.</param>
     /// <param name="validSeconds">How long each published state lasts. Left out: 300 seconds.</param>
-    public IssuingEpochs(VouchAgent governor, Func<string, IReadOnlyList<long>?> publish, ILimitStore? store = null,
+    public IssuingEpochs(AgentIdentity governor, Func<string, IReadOnlyList<long>?> publish, ILimitStore? store = null,
         long? validSeconds = null)
     {
         _governor = governor ?? throw new ArgumentNullException(nameof(governor));

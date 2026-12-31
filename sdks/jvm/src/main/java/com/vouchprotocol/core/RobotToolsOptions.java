@@ -82,6 +82,9 @@ public final class RobotToolsOptions {
     private Duration repeatWindow = Duration.ZERO;
     private Clock clock;
     private RecordSink onRecord;
+    private byte[] mldsaSecretKey;
+    private byte[] mldsaPublicKey;
+    private boolean postQuantum = true;
 
     /**
      * The robot's position [x, y, z] in meters, for a tool with no point.
@@ -139,7 +142,9 @@ public final class RobotToolsOptions {
     }
 
     /**
-     * The DIDs of the people who may approve, each with its key.
+     * The DIDs of the people who may approve, each with its pin:
+     * {@code {"ed25519": key, "mldsa": Multikey}}, as a policy's
+     * {@code trust.keys} has it.
      *
      * @param value the approvers
      * @return these options
@@ -184,7 +189,8 @@ public final class RobotToolsOptions {
     }
 
     /**
-     * The DIDs that may stop this robot, each with its key.
+     * The DIDs that may stop this robot, each with its pin. A stop counts with
+     * its Ed25519 proof alone.
      *
      * @param value the stop authorities
      * @return these options
@@ -228,7 +234,7 @@ public final class RobotToolsOptions {
     }
 
     /**
-     * The DIDs of the robots that may message this one, each with its key.
+     * The DIDs of the robots that may message this one, each with its pin.
      *
      * @param value the peers
      * @return these options
@@ -284,6 +290,45 @@ public final class RobotToolsOptions {
         return this;
     }
 
+    /**
+     * The robot's ML-DSA-44 secret key, beside its Ed25519 seed. The guard
+     * takes its own copy and wipes it on close; the array you pass in is yours
+     * to wipe.
+     *
+     * @param value the secret key
+     * @return these options
+     */
+    public RobotToolsOptions mldsaSecretKey(byte[] value) {
+        mldsaSecretKey = value;
+        return this;
+    }
+
+    /**
+     * The robot's ML-DSA-44 public key.
+     *
+     * @param value the public key
+     * @return these options
+     */
+    public RobotToolsOptions mldsaPublicKey(byte[] value) {
+        mldsaPublicKey = value;
+        return this;
+    }
+
+    /**
+     * Both proofs, Ed25519 and ML-DSA (true by default): the robot signs with
+     * its ML-DSA key too, and every signer needs its ML-DSA proof. False is the
+     * opt-out, and it is logged: the robot signs with its Ed25519 key alone,
+     * and a signer pinned by its Ed25519 key alone is accepted. A pinned
+     * ML-DSA key still needs its proof.
+     *
+     * @param value whether both proofs are asked for
+     * @return these options
+     */
+    public RobotToolsOptions postQuantum(boolean value) {
+        postQuantum = value;
+        return this;
+    }
+
     /** A copy, so a guard keeps the options it was made with. */
     RobotToolsOptions copy() {
         RobotToolsOptions c = new RobotToolsOptions();
@@ -305,6 +350,9 @@ public final class RobotToolsOptions {
         c.repeatWindow = repeatWindow;
         c.clock = clock;
         c.onRecord = onRecord;
+        c.mldsaSecretKey = mldsaSecretKey;
+        c.mldsaPublicKey = mldsaPublicKey;
+        c.postQuantum = postQuantum;
         return c;
     }
 
@@ -378,5 +426,17 @@ public final class RobotToolsOptions {
 
     RecordSink onRecord() {
         return onRecord;
+    }
+
+    byte[] mldsaSecretKey() {
+        return mldsaSecretKey;
+    }
+
+    byte[] mldsaPublicKey() {
+        return mldsaPublicKey;
+    }
+
+    boolean postQuantum() {
+        return postQuantum;
     }
 }

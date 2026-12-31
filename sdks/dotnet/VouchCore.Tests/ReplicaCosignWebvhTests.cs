@@ -101,9 +101,22 @@ public class ReplicaCosignWebvhTests
         var under = new SignOptions { ParentCredential = grant };
         string action = copy.Sign("read", "crm", "customers/7", under);
         AgentIdentity verifier = AgentIdentity.Create();
+        // Each DID names only its Ed25519 key: the ML-DSA keys are pinned too.
         verifier.Trust(parent.Did, parent.PublicKeyB64);
         verifier.Trust(copy.Did, copy.PublicKeyB64);
+        Assert.False(verifier.Verify(action));
+        verifier.Trust(parent.Did, parent.PublicKeyB64, parent.MldsaPublicKeyB64);
+        verifier.Trust(copy.Did, copy.PublicKeyB64, copy.MldsaPublicKeyB64);
         Assert.True(verifier.Verify(action));
+        // The grant carries both proofs; PostQuantum = false signs it with the Ed25519 key alone.
+        Assert.Equal(2, ((JsonArray)g["proof"]!).Count);
+        var classical = JsonNode.Parse(parent.IssueReplica("read", "crm", "customers", new ReplicaOptions { PostQuantum = false }).Grant)!;
+        Assert.Equal("eddsa-jcs-2022", classical["proof"]!["cryptosuite"]!.GetValue<string>());
+        // The replica is an AgentIdentity that remembers its grant: no parent credential needed.
+        Assert.IsType<AgentIdentity>(copy);
+        Assert.True(verifier.Verify(copy.Sign("read", "crm", "customers/8", new SignOptions())));
+        Assert.True(verifier.Verify(copy.Sign("read", "crm", "customers/9")));
+        Assert.Throws<VouchException>(() => copy.Sign("read", "crm", "salaries/7", new SignOptions()));
 
         // Wider than the grant.
         Assert.Throws<VouchException>(() => copy.Sign("read", "crm", "salaries/7", under));
@@ -117,8 +130,10 @@ public class ReplicaCosignWebvhTests
         Assert.Throws<VouchException>(() => other.Sign("read", "crm", "customers/7", under));
         // A changed grant does not verify.
         string changed = grant.Replace("\"customers\"", "\"salaries\"");
-        Assert.False(Vouch.VerifyProof(changed, parent.PublicKeyB64));
-        Assert.False(Vouch.VerifyProof(grant, copy.PublicKeyB64));
+        Assert.True(AgentIdentity.VerifyWith(grant, parent.PublicKeyB64, parent.MldsaPublicKeyB64));
+        Assert.False(AgentIdentity.VerifyWith(changed, parent.PublicKeyB64, parent.MldsaPublicKeyB64));
+        Assert.False(AgentIdentity.VerifyWith(grant, copy.PublicKeyB64, parent.MldsaPublicKeyB64));
+        Assert.False(AgentIdentity.VerifyWith(grant, parent.PublicKeyB64, copy.MldsaPublicKeyB64));
     }
 
     [Fact]
@@ -157,11 +172,14 @@ public class ReplicaCosignWebvhTests
         AgentIdentity local = AgentIdentity.Create();
         byte[] localSeed = Convert.FromBase64String(local.SeedB64);
         AgentIdentity held = AgentIdentity.FromBackend(local.Did, Jwk(local.PublicKeyB64), input => Ed25519Sign(localSeed, input));
-        var (copy, grant) = held.IssueReplica("read", "crm", "customers");
+        // A key held elsewhere signs with the Ed25519 key alone, once told to.
+        Assert.Contains("PostQuantum = false",
+            Assert.Throws<VouchException>(() => held.IssueReplica("read", "crm", "customers")).Message);
+        var (copy, grant) = held.IssueReplica("read", "crm", "customers", new ReplicaOptions { PostQuantum = false });
         Assert.True(Vouch.VerifyProof(grant, local.PublicKeyB64));
         Assert.Equal(local.Did, JsonNode.Parse(grant)!["credentialSubject"]!["intent"]!["replicaOf"]!.GetValue<string>());
         AgentIdentity bad = AgentIdentity.FromBackend(local.Did, Jwk(local.PublicKeyB64), input => Ed25519Sign(Seed(5), input));
-        Assert.Throws<VouchException>(() => bad.IssueReplica("read", "crm", "customers", new ReplicaOptions { Replica = copy }));
+        Assert.Throws<VouchException>(() => bad.IssueReplica("read", "crm", "customers", new ReplicaOptions { Replica = copy, PostQuantum = false }));
     }
 
     private static string Jwk(string publicB64)

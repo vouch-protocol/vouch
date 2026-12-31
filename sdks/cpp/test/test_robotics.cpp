@@ -30,6 +30,14 @@ static void check(bool cond, const char* name) {
   }
 }
 
+// The shared vectors are signed with the Ed25519 key alone, so their checks
+// run with the opt-out: a check wrapper with {"requirePostQuantum": false}.
+static const char* const kClassical = "{\"requirePostQuantum\":false}";
+template <std::string (*Fn)(const std::string&, const std::string&)>
+static std::string classical(const std::string& params) {
+  return Fn(params, kClassical);
+}
+
 // ---- interop-vector helpers -----------------------------------------------
 //
 // The vector is a controlled, well-formed JSON document, so a small balanced
@@ -260,54 +268,54 @@ static void parity_checks() {
       got = vouch::robotics::verify_odd_credential(
           "{\"credential\":" + top_field(c, "credential") + ",\"publicKeys\":" + top_field(c, "keys") +
           ",\"robotDid\":" + top_field(c, "robotDid") + ",\"trustedOperators\":" +
-          top_field(c, "trustedOperators") + ",\"now\":" + now + "}");
+          top_field(c, "trustedOperators") + ",\"now\":" + now + "}", kClassical);
     } else if (kind == "\"check_in_domain\"") {
       got = vouch::robotics::check_in_domain("{\"domain\":" + top_field(c, "domain") +
                                              ",\"observed\":" + top_field(c, "observed") + "}");
     } else if (kind == "\"odd_conformance\"") {
       got = vouch::robotics::verify_odd_conformance(
           "{\"credential\":" + top_field(c, "credential") + ",\"publicKeys\":" + top_field(c, "keys") +
-          ",\"domain\":" + top_field(c, "domain") + ",\"now\":" + now + "}");
+          ",\"domain\":" + top_field(c, "domain") + ",\"now\":" + now + "}", kClassical);
     } else if (kind == "\"human_handover\"") {
       got = vouch::robotics::verify_human_handover(
           "{\"credential\":" + top_field(c, "credential") + ",\"publicKeys\":" + top_field(c, "keys") +
-          ",\"scope\":" + top_field(c, "scope") + ",\"now\":" + now + "}");
+          ",\"scope\":" + top_field(c, "scope") + ",\"now\":" + now + "}", kClassical);
     } else if (kind == "\"handover_ack\"") {
       got = vouch::robotics::verify_handover_ack(
           "{\"credential\":" + top_field(c, "credential") + ",\"publicKeys\":" + top_field(c, "keys") +
-          ",\"handover\":" + top_field(c, "handover") + ",\"now\":" + now + "}");
+          ",\"handover\":" + top_field(c, "handover") + ",\"now\":" + now + "}", kClassical);
     } else if (kind == "\"validity_witness\"") {
       got = vouch::robotics::verify_validity_witness(
           "{\"witness\":" + top_field(c, "witness") + ",\"signedRoot\":" + top_field(c, "signedRoot") +
           ",\"publicKeys\":" + top_field(c, "keys") + ",\"credentialId\":" + top_field(c, "credentialId") +
           ",\"verifierEpoch\":" + top_field(c, "verifierEpoch") + ",\"tier\":" + top_field(c, "tier") +
           ",\"maxEpochGap\":" + top_field(c, "maxEpochGap") + ",\"seenEpoch\":" +
-          top_field(c, "seenEpoch") + ",\"now\":\"2026-01-01T00:02:00Z\"}");
+          top_field(c, "seenEpoch") + ",\"now\":\"2026-01-01T00:02:00Z\"}", kClassical);
     } else if (kind == "\"snapshot_freshness\"") {
       want_key = "allow";
       got = vouch::robotics::evaluate_snapshot_freshness(
           "{\"tier\":" + top_field(c, "tier") + ",\"credentialStatus\":" +
           top_field(c, "credentialStatus") + ",\"snapshot\":" + top_field(c, "snapshot") +
           ",\"credentialIssuer\":" + top_field(c, "credentialIssuer") + ",\"publicKeys\":" +
-          top_field(c, "keys") + ",\"now\":" + now + "}");
+          top_field(c, "keys") + ",\"now\":" + now + "}", kClassical);
     } else if (kind == "\"passport_issuer\"") {
       got = vouch::robotics::verify_passport_summary(
           "{\"passport\":" + top_field(c, "credential") + ",\"publicKeys\":" + top_field(c, "keys") +
-          ",\"now\":" + now + "}");
+          ",\"now\":" + now + "}", kClassical);
     } else if (kind == "\"swarm_membership\"") {
       got = vouch::robotics::verify_swarm_membership(
           "{\"credential\":" + top_field(c, "credential") + ",\"publicKeys\":" + top_field(c, "keys") +
           ",\"swarmId\":" + top_field(c, "swarmId") + ",\"coordinatorDid\":" +
-          top_field(c, "coordinatorDid") + ",\"now\":" + now + "}");
+          top_field(c, "coordinatorDid") + ",\"now\":" + now + "}", kClassical);
     } else if (kind == "\"collective_action\"") {
       got = vouch::robotics::verify_collective_action(
           "{\"credential\":" + top_field(c, "credential") + ",\"publicKeys\":" + top_field(c, "keys") +
-          ",\"memberships\":" + top_field(c, "memberships") + ",\"now\":" + now + "}");
+          ",\"memberships\":" + top_field(c, "memberships") + ",\"now\":" + now + "}", kClassical);
     } else if (kind == "\"control_chain\"") {
       got = vouch::robotics::verify_control_chain(
           "{\"handoffs\":" + top_field(c, "handoffs") + ",\"publicKeys\":" + top_field(c, "keys") +
           ",\"robotDid\":" + top_field(c, "robotDid") + ",\"originController\":" +
-          top_field(c, "originController") + ",\"now\":" + now + "}");
+          top_field(c, "originController") + ",\"now\":" + now + "}", kClassical);
     } else {
       continue;
     }
@@ -368,20 +376,20 @@ static void edge_and_binding_checks() {
     bool verdict_only;
   };
   const Entry table[] = {
-      {"verify_freshness_token", r::verify_freshness_token, true},
-      {"verify_autonomy_schedule", r::verify_autonomy_schedule, true},
-      {"verify_conditional_revocation", r::verify_conditional_revocation, true},
-      {"verify_bundle_trust", r::verify_bundle_trust, true},
-      {"verify_geoscoped_grant", r::verify_geoscoped_grant, true},
-      {"verify_non_revocation", r::verify_non_revocation, true},
-      {"verify_integrity_chain", r::verify_integrity_chain, true},
-      {"count_consistent", r::count_consistent, false},
-      {"location_confirmed", r::location_confirmed, false},
-      {"cross_check_perception", r::cross_check_perception, false},
-      {"node_standing", r::node_standing, false},
-      {"is_quarantined", r::is_quarantined, false},
-      {"custody_chain_ok", r::custody_chain_ok, false},
-      {"conditional_revocation_active", r::conditional_revocation_active, false},
+      {"verify_freshness_token", classical<r::verify_freshness_token>, true},
+      {"verify_autonomy_schedule", classical<r::verify_autonomy_schedule>, true},
+      {"verify_conditional_revocation", classical<r::verify_conditional_revocation>, true},
+      {"verify_bundle_trust", classical<r::verify_bundle_trust>, true},
+      {"verify_geoscoped_grant", classical<r::verify_geoscoped_grant>, true},
+      {"verify_non_revocation", classical<r::verify_non_revocation>, true},
+      {"verify_integrity_chain", classical<r::verify_integrity_chain>, true},
+      {"count_consistent", classical<r::count_consistent>, false},
+      {"location_confirmed", classical<r::location_confirmed>, false},
+      {"cross_check_perception", classical<r::cross_check_perception>, false},
+      {"node_standing", classical<r::node_standing>, false},
+      {"is_quarantined", classical<r::is_quarantined>, false},
+      {"custody_chain_ok", classical<r::bundle_custody_chain_ok>, false},
+      {"conditional_revocation_active", classical<r::conditional_revocation_active>, false},
       {"preserves_or_narrows", r::preserves_or_narrows, false},
       {"epoch_acceptable", r::epoch_acceptable, false},
   };
@@ -430,15 +438,15 @@ static void edge_and_binding_checks() {
     robot = robot.substr(1, robot.size() - 2);
     std::string got;
     if (fn == "\"killswitch\"") {
-      got = r::verify_killswitch(cred, "", trusted == "null" ? "" : trusted, "", now);
+      got = r::verify_killswitch_credential(cred, "", trusted == "null" ? "" : trusted, "", now, kClassical);
     } else if (fn == "\"decommission\"") {
-      got = r::verify_decommission(cred, "", trusted == "null" ? "" : trusted, "", now);
+      got = r::verify_decommission(cred, "", trusted == "null" ? "" : trusted, "", now, kClassical);
     } else if (fn == "\"access_grant\"") {
       got = r::verify_access_grant("{\"grant\":" + cred + ",\"trustedOperators\":" + trusted +
                                        ",\"now\":\"" + now + "\"}",
-                                   "");
+                                   "", kClassical);
     } else if (fn == "\"lease\"" && trusted == "null") {
-      got = r::verify_lease(cred, "", now, "", "", robot);
+      got = r::verify_delegation_lease(cred, "", now, "", "", robot, kClassical);
     } else {
       continue;
     }
@@ -466,7 +474,7 @@ static void edge_and_binding_checks() {
     now = now.substr(1, now.size() - 2);
     std::string got = r::verify_blackbox_head(
         "{\"head\":" + top_field(c, "head") + ",\"entries\":" + top_field(c, "entries") + "}",
-        b64url_to_std(x), did, now);
+        b64url_to_std(x), did, now, kClassical);
     ran++;
     if (top_field(got, "ok") == top_field(top_field(c, "expect"), "ok")) {
       agreed++;
@@ -489,7 +497,7 @@ static void edge_and_binding_checks() {
                          ",\"custodyHead\":" + top_field(c, "custodyHead") +
                          ",\"historyOnly\":" + top_field(c, "historyOnly") +
                          ",\"now\":" + top_field(c, "now") + "}";
-    std::string got = r::verify_custody_chain(params);
+    std::string got = r::verify_ownership_chain(params, kClassical);
     std::string expect = top_field(c, "expect");
     ran++;
     if (top_field(got, "ok") == top_field(expect, "ok") &&
@@ -710,7 +718,7 @@ static void proof_set_issuer_checks() {
     return quoted.substr(1, quoted.size() - 2);
   };
   const std::string ed = key(member(hybrid, "ed25519"), "public_key_b64");
-  const std::string ml = key(member(hybrid, "mldsa44"), "public_key_b64");
+  const std::string ml = key(member(hybrid, "mldsa"), "public_key_b64");
   const std::string slh = key(member(slh_vector, "keys"), "publicKey_b64");
   auto cases = items_of(member(text, "cases"));
   const int failures_before = failures;
@@ -722,7 +730,7 @@ static void proof_set_issuer_checks() {
   };
   for (auto& c : cases) {
     const std::string credential = member(c, "credential"), keys = member(c, "keys");
-    const std::string ml_key = keys.find("mldsa44") != std::string::npos ? ml : "";
+    const std::string ml_key = keys.find("mldsa") != std::string::npos ? ml : "";
     const std::string slh_key = keys.find("slhdsa128") != std::string::npos ? slh : "";
     same(vouch::verify_proof_set(credential, ed, ml_key, slh_key) == "true", c, "valid");
     same(vouch::verify_dual(credential, ed, ml), c, "dual");
@@ -818,6 +826,165 @@ static void segment_vector_checks() {
   check(ceiling, "limits above the hard ceiling are refused");
 }
 
+// ---- two proofs by default -------------------------------------------------
+//
+// A builder signs with the Ed25519 proof and an ML-DSA-44 proof beside it, and
+// every check asks for both unless the caller opts out. These run the real
+// defaults: no test switch.
+static void both_proofs_checks() {
+  namespace r = vouch::robotics;
+  using Json = vouch::detail::Json;
+  const std::string seed = "AwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwM=";
+  const std::string pub = "7UkoxijRwsbq6QM4kFmVYSlZJzpcY/k2NsFGFKyHN9E=";
+  const std::string issuer = "did:web:assessor.example.com";
+  const std::string params =
+      "{\"issuerDid\":\"did:web:assessor.example.com\",\"subjectDid\":\"did:web:r\","
+      "\"maxForceN\":80.0,\"maxSpeedMps\":1.5,\"allowedZones\":[\"cell-3\"],"
+      "\"validFrom\":\"2026-01-01T00:00:00Z\"";
+  const std::string action = "{\"forceN\":10.0,\"speedMps\":0.2,\"zone\":\"cell-3\"}";
+  const std::string keys = vouch::generate_mldsa();
+  const std::string other = vouch::generate_mldsa();
+  const std::string signer = ",\"mldsaSecretKey\":\"" + vouch::detail::json_string(keys, "secret_b64") +
+                             "\",\"mldsaPublicKey\":\"" + vouch::detail::json_string(keys, "public_b64") +
+                             "\"}";
+  auto pin = [&](const std::string& multikey, const char* extra = "") {
+    return "{\"mldsaKeys\":{\"" + issuer + "\":\"" + multikey + "\"}" + extra + "}";
+  };
+  const std::string pinned = pin(vouch::detail::json_string(keys, "multikey"));
+  const std::string wrong = pin(vouch::detail::json_string(other, "multikey"));
+  auto allowed = [&](const std::string& credential, const std::string& rule) {
+    return r::check_signed_physical_action(credential, action, pub, issuer, "", rule)
+               .find("\"ok\":true") != std::string::npos;
+  };
+
+  const std::string both = r::build_physical_scope_credential(seed, params + signer);
+  const Json doc = Json::parse(both);
+  const std::vector<Json>& proofs = doc.at("proof").as_list();
+  check(proofs.size() == 2 && proofs[0].at("cryptosuite").as_text() == "eddsa-jcs-2022" &&
+            proofs[1].at("cryptosuite").as_text() == "mldsa44-jcs-2024",
+        "both proofs: a builder signs with the Ed25519 and the ML-DSA-44 proof");
+  check(proofs[1].at("verificationMethod").as_text() == issuer + "#key-2",
+        "both proofs: the ML-DSA proof names the issuer's #key-2");
+
+  bool refused = false;
+  try {
+    r::build_physical_scope_credential(seed, params + "}");
+  } catch (const vouch::VouchError& e) {
+    refused = std::string(e.what()).find("postQuantum false") != std::string::npos;
+  }
+  check(refused, "both proofs: a builder without an ML-DSA key is refused");
+  refused = false;
+  try {
+    r::build_physical_scope_credential(
+        seed, params + ",\"mldsaPublicKey\":\"" + vouch::detail::json_string(keys, "public_b64") + "\"}");
+  } catch (const vouch::VouchError&) {
+    refused = true;
+  }
+  check(refused, "both proofs: half an ML-DSA key pair is refused");
+
+  check(allowed(both, pinned), "both proofs: the pinned ML-DSA key passes the check");
+  check(!allowed(both, ""), "both proofs: the default rule refuses without the ML-DSA key");
+  check(!allowed(both, wrong), "both proofs: a wrong ML-DSA key is refused");
+  check(allowed(both, kClassical), "both proofs: the opt-out reads the Ed25519 member");
+
+  const std::string alone = r::build_physical_scope_credential(seed, params + ",\"postQuantum\":false}");
+  check(Json::parse(alone).at("proof").find("cryptosuite") != nullptr,
+        "both proofs: postQuantum false signs with the Ed25519 proof alone");
+  check(!allowed(alone, ""), "both proofs: the Ed25519 proof alone is refused by default");
+  check(allowed(alone, kClassical), "both proofs: the opt-out accepts the Ed25519 proof alone");
+  check(!allowed(alone, pin(vouch::detail::json_string(keys, "multikey"), ",\"requirePostQuantum\":false")),
+        "both proofs: a known ML-DSA key refuses the Ed25519 proof alone");
+
+  // The set cut to its Ed25519 proof, and the ML-DSA proof with one byte changed.
+  Json cut = Json::parse(both);
+  Json first = Json::array();
+  first.push(proofs[0]);
+  cut.set("proof", std::move(first));
+  check(!allowed(cut.dump(), pinned), "both proofs: a cut ML-DSA proof is refused");
+  Json changed = Json::parse(both);
+  Json ml = proofs[1];
+  std::string value = ml.at("proofValue").as_text();
+  value[value.size() / 2] = value[value.size() / 2] == 'A' ? 'B' : 'A';
+  ml.set("proofValue", Json::text(value));
+  Json set = Json::array();
+  set.push(proofs[0]);
+  set.push(std::move(ml));
+  changed.set("proof", std::move(set));
+  check(!allowed(changed.dump(), pinned), "both proofs: a changed ML-DSA byte is refused");
+
+  // The handshake: each step carries both proofs, and build_confirm takes the
+  // signer's ML-DSA keys in its params.
+  const std::string b_seed = "BAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQ=";
+  const std::string b_pub = "ypOsFwUYcHHWe4PH/w7+gQjo7EUwV113JoeTM9vavnw=";
+  const std::string a_did = "did:web:a.example.com", b_did = "did:web:b.example.com";
+  const std::string b_keys = vouch::generate_mldsa();
+  auto signer_of = [](const std::string& k) {
+    return "\"mldsaSecretKey\":\"" + vouch::detail::json_string(k, "secret_b64") +
+           "\",\"mldsaPublicKey\":\"" + vouch::detail::json_string(k, "public_b64") + "\"";
+  };
+  auto pin_did = [](const std::string& did, const std::string& k) {
+    return "{\"mldsaKeys\":{\"" + did + "\":\"" + vouch::detail::json_string(k, "multikey") + "\"}}";
+  };
+  const std::string now = "2026-06-01T00:00:00Z";
+  const std::string policy = "{\"trustedDomains\":[],\"acceptUnknown\":true}";
+  const std::string hello = r::build_hello(
+      seed, "{\"fromDid\":\"" + a_did + "\",\"proposedScope\":[\"carry\"],\"nonce\":\"n1\",\"issuedAt\":\"" + now +
+                "\"," + signer_of(keys) + "}");
+  const std::string accept_params = "{\"fromDid\":\"" + b_did +
+                                    "\",\"offeredScope\":[\"carry\"],\"sessionId\":\"s1\",\"validUntil\":"
+                                    "\"2026-06-01T01:00:00Z\",\"created\":\"" + now + "\",\"helloFromDid\":\"" +
+                                    a_did + "\"," + signer_of(b_keys) + "}";
+  refused = false;
+  try {
+    r::build_accept(b_seed, hello, pub, policy, accept_params);
+  } catch (const vouch::VouchError&) {
+    refused = true;
+  }
+  check(refused, "handshake: the HELLO is refused without A's ML-DSA key");
+  const std::string accept = r::build_accept(b_seed, hello, pub, policy, accept_params, pin_did(a_did, keys));
+  check(Json::parse(accept).at("proof").as_list().size() == 2, "handshake: the ACCEPT carries both proofs");
+  check(r::verify_accept(accept, b_pub, hello, "n1", policy, b_did, now) == "null",
+        "handshake: the ACCEPT is refused without B's ML-DSA key");
+  const std::string session = r::verify_accept(accept, b_pub, hello, "n1", policy, b_did, now, pin_did(b_did, b_keys));
+  check(session != "null", "handshake: the ACCEPT verifies with B's ML-DSA key");
+  refused = false;
+  try {
+    r::build_confirm(seed, a_did, session, now, "{}");
+  } catch (const vouch::VouchError&) {
+    refused = true;
+  }
+  check(refused, "handshake: build_confirm with no signer members is refused");
+  const std::string confirm = r::build_confirm(seed, a_did, session, now, "{" + signer_of(keys) + "}");
+  check(Json::parse(confirm).at("proof").as_list().size() == 2, "handshake: the CONFIRM carries both proofs");
+  check(r::verify_confirm(confirm, pub, accept, a_did, now, pin_did(a_did, keys)) == "true",
+        "handshake: the CONFIRM verifies with A's ML-DSA key");
+  check(r::verify_confirm(confirm, pub, accept, a_did, now) == "false",
+        "handshake: the CONFIRM is refused without A's ML-DSA key");
+  const std::string confirm_alone = r::build_confirm(seed, a_did, session, now, "{\"postQuantum\":false}");
+  check(r::verify_confirm(confirm_alone, pub, accept, a_did, now) == "false" &&
+            r::verify_confirm(confirm_alone, pub, accept, a_did, now, kClassical) == "true",
+        "handshake: an Ed25519-alone CONFIRM passes only with the opt-out");
+}
+
+// The reference a robot record gives to another signed record
+// (test-vectors/robotics/proof_reference_vector.json).
+static void proof_reference_checks() {
+  using Json = vouch::detail::Json;
+  const Json doc = Json::parse(read_file("../../../test-vectors/robotics/proof_reference_vector.json"));
+  int ran = 0, agreed = 0;
+  for (const Json& c : doc.at("cases").as_list()) {
+    ran++;
+    const Json& expect = c.at("expect");
+    const std::string got = vouch::robotics::proof_reference(c.at("record").dump());
+    if (got == (expect.is_null() ? std::string() : expect.as_text())) {
+      agreed++;
+    } else {
+      std::printf("  proof reference mismatch: %s -> %s\n", c.at("name").as_text().c_str(), got.c_str());
+    }
+  }
+  check(ran >= 13 && agreed == ran, "proof references match the vector");
+}
+
 int main() {
   // Edge facades (values from test-vectors/robotics/edge_vector.json, computed
   // by the Python reference).
@@ -834,7 +1001,7 @@ int main() {
           "edge: point outside the sphere");
     const std::string params =
         "{\"relayDid\":\"did:web:edge-a.example.com\",\"subjectDid\":\"did:web:node\","
-        "\"epoch\":100,\"nonce\":\"fx\",\"created\":\"2026-01-01T00:00:00Z\"}";
+        "\"epoch\":100,\"nonce\":\"fx\",\"created\":\"2026-01-01T00:00:00Z\",\"postQuantum\":false}";
     std::string tok = r::build_freshness_token("YWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWE=", params);
     check(tok.find("zX2VnxCc7mYoBrpuGMHPpgRua4cpBJ2FrucPztJDykZGvYsYrJW2sbKPgvp25o9AXTMdNw6KCwSySZcoMaMRnQGb") !=
               std::string::npos,
@@ -864,24 +1031,26 @@ int main() {
     const std::string seed = "AwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwM=";
     const std::string pub = "7UkoxijRwsbq6QM4kFmVYSlZJzpcY/k2NsFGFKyHN9E=";
     const std::string issuer = "did:web:assessor.example.com";
-    std::string scope = vouch::robotics::build_scope(
+    std::string scope = vouch::robotics::build_physical_scope_credential(
         seed,
         "{\"issuerDid\":\"did:web:assessor.example.com\",\"subjectDid\":\"did:web:r\","
         "\"maxForceN\":80.0,\"maxSpeedMps\":1.5,"
         "\"maxSpeedNearHumansMps\":0.25,\"allowedZones\":[\"cell-3\"],"
-        "\"validFrom\":\"2026-01-01T00:00:00Z\"}");
+        "\"validFrom\":\"2026-01-01T00:00:00Z\",\"postQuantum\":false}");
 
     std::string ok_action =
         "{\"forceN\":10.0,\"speedMps\":0.2,\"nearHumans\":true,\"zone\":\"cell-3\"}";
-    std::string ok_result = vouch::robotics::check_action(scope, ok_action, pub, issuer);
+    std::string ok_result =
+        vouch::robotics::check_signed_physical_action(scope, ok_action, pub, issuer, "", kClassical);
     check(ok_result.find("\"ok\":true") != std::string::npos, "action within scope allowed");
 
     std::string bad_action =
         "{\"speedMps\":1.2,\"nearHumans\":true,\"zone\":\"cell-3\"}";
-    std::string bad_result = vouch::robotics::check_action(scope, bad_action, pub, issuer);
+    std::string bad_result =
+        vouch::robotics::check_signed_physical_action(scope, bad_action, pub, issuer, "", kClassical);
     check(bad_result.find("\"ok\":false") != std::string::npos, "over-speed action denied");
     // A bare key never vouches for a did:web issuer, so the scope is not used.
-    std::string bare = vouch::robotics::check_action(scope, ok_action, pub);
+    std::string bare = vouch::robotics::check_signed_physical_action(scope, ok_action, pub, "", "", kClassical);
     check(bare.find("\"ok\":false") != std::string::npos, "unbound scope key refused");
   }
 
@@ -900,16 +1069,18 @@ int main() {
         "\"credentialSubject\":{\"id\":\"did:web:r\",\"physicalScope\":{\"maxForceN\":80.0,"
         "\"maxSpeedMps\":1.5,\"maxSpeedNearHumansMps\":0.25,\"allowedZones\":[\"cell-3\"]}}},"
         "{\"type\":[\"VerifiableCredential\",\"RobotSafetyRecordCredential\"],"
-        "\"credentialSubject\":{\"id\":\"did:web:r\",\"totalEvents\":2,\"logHead\":\"uHEAD\"}}"
+        "\"credentialSubject\":{\"id\":\"did:web:r\",\"totalEvents\":2,\"logHead\":\"uHEAD\"}},"
+        "{\"type\":[\"VerifiableCredential\",\"KillSwitchCredential\"],"
+        "\"credentialSubject\":{\"id\":\"did:web:r\",\"command\":\"emergency_stop\"}}"
         "]";
 
     std::string report = vouch::robotics::check_conformance(credentials, "eu-ai-act-high-risk");
     check(report.find("\"conforms\":true") != std::string::npos, "profile conforms");
-    check(report.find("\"totalCount\":4") != std::string::npos, "four requirements counted");
+    check(report.find("\"totalCount\":5") != std::string::npos, "five requirements counted");
     // CONFORMS says the evidence covers the clauses this profile maps, which
     // is weaker than compliance with the regulation. Every report states how
     // well-sourced its clause references are.
-    check(report.find("\"unverified-secondary\":4") != std::string::npos,
+    check(report.find("\"unverified-secondary\":5") != std::string::npos,
           "clause-citation provenance reported");
 
     // A heartbeat that reports an envelope breach is not evidence of having
@@ -951,7 +1122,7 @@ int main() {
                          ",\"now\":\"2026-01-01T00:00:30Z\",\"operatorDid\":\"" +
                          vouch::detail::json_string(grant, "issuer") + "\",\"robotDid\":\"" +
                          vouch::detail::json_string(request, "issuer") + "\"}";
-    std::string result = vouch::robotics::authorize_access(params, operator_pub, robot_pub);
+    std::string result = vouch::robotics::authorize_access(params, operator_pub, robot_pub, kClassical);
     check(result.find("\"ok\":true") != std::string::npos, "access request authorized");
   }
 
@@ -961,7 +1132,7 @@ int main() {
     std::string cred = field(v, "fused_perception_attestation");
     std::string robot_pub = pub_b64_from_jwk(field(v, "robot_public_key_jwk"));
     std::string subject = vouch::robotics::verify_fused_attestation(
-        cred, robot_pub, "", "did:web:robot.example.com");
+        cred, robot_pub, "", "did:web:robot.example.com", kClassical);
     check(subject != "null" && subject.find("\"fusionMethod\"") != std::string::npos,
           "fused attestation verified (subject non-null)");
   }
@@ -975,7 +1146,7 @@ int main() {
     std::string latest = last_array_element(chain);
     std::string robot_pub = pub_b64_from_jwk(field(v, "robot_public_key_jwk"));
     std::string subject =
-        vouch::robotics::verify_wear_attestation(latest, robot_pub, "did:web:robot.example.com");
+        vouch::robotics::verify_wear_attestation(latest, robot_pub, "did:web:robot.example.com", kClassical);
     check(subject != "null" && subject.find("\"wearLevel\"") != std::string::npos,
           "wear attestation verified (subject non-null)");
 
@@ -984,12 +1155,12 @@ int main() {
     std::string now = field(v, "wear_now");
     std::string req = "{\"params\":{\"attestations\":" + chain +
                       ",\"robotDid\":\"did:web:robot.example.com\"},\"publicKey\":\"" + robot_pub +
-                      "\",\"now\":" + now + "}";
+                      "\",\"now\":" + now + ",\"requirePostQuantum\":false}";
     std::string whole = vouch::robotics::call("verify_wear_chain", req);
     check(top_field(whole, "ok") == "true", "wear chain verified at wear_now");
     std::string stale = "{\"params\":{\"attestations\":" + chain +
                         ",\"robotDid\":\"did:web:robot.example.com\"},\"publicKey\":\"" + robot_pub +
-                        "\",\"now\":\"2026-03-01T00:00:00Z\"}";
+                        "\",\"now\":\"2026-03-01T00:00:00Z\",\"requirePostQuantum\":false}";
     check(top_field(vouch::robotics::call("verify_wear_chain", stale), "ok") == "false",
           "a stale wear chain is refused");
     std::vector<std::string> links = array_elements(chain);
@@ -999,7 +1170,7 @@ int main() {
       cut += "]";
       std::string cut_req = "{\"params\":{\"attestations\":" + cut +
                             ",\"robotDid\":\"did:web:robot.example.com\"},\"publicKey\":\"" + robot_pub +
-                            "\",\"now\":" + now + "}";
+                            "\",\"now\":" + now + ",\"requirePostQuantum\":false}";
       check(top_field(vouch::robotics::call("verify_wear_chain", cut_req), "ok") == "false",
             "a wear chain cut at the start is refused");
     }
@@ -1039,7 +1210,7 @@ int main() {
                          "],\"bystanderKeys\":{\"" + bystander_did + "\":\"u" + bystander_x +
                          "\"},\"robotDid\":\"did:web:robot.example.com\",\"now\":\"" + now +
                          "\"}";
-    std::string subject = vouch::robotics::verify_consent_evidence(params, robot_pub);
+    std::string subject = vouch::robotics::verify_consent_evidence(params, robot_pub, kClassical);
     check(subject != "null" && subject.find("\"basis\":\"explicit-consent\"") != std::string::npos,
           "consent evidence verified (subject non-null)");
   }
@@ -1051,7 +1222,7 @@ int main() {
     std::string agent_pub = pub_b64_from_jwk(field(v, "embodiment_agent_key"));
     std::string params = "{\"embodiments\":" + chain +
                          ",\"agentDid\":\"did:web:agent.example.com\"}";
-    std::string result = vouch::robotics::verify_continuity_chain(params, agent_pub);
+    std::string result = vouch::robotics::verify_continuity_chain(params, agent_pub, kClassical);
     check(result.find("\"ok\":true") != std::string::npos, "continuity chain verified");
     check(result.find("did:web:body-b.example.com") != std::string::npos,
           "continuity chain ends on body-b");
@@ -1083,7 +1254,7 @@ int main() {
     std::string params = "{\"handoffs\":" + chain + ",\"publicKeys\":" + public_keys +
                          ",\"originActor\":" + origin + ",\"taskId\":" +
                          field(v, "custody_task_id") + "}";
-    std::string result = vouch::robotics::verify_handoff_chain(params);
+    std::string result = vouch::robotics::verify_handoff_chain(params, kClassical);
     check(result.find("\"ok\":true") != std::string::npos, "custody handoff chain verified");
     check(result.find(did_b) != std::string::npos, "custody chain ends on robot-b");
   }
@@ -1094,6 +1265,8 @@ int main() {
   scope_wrapper_checks();
   scope_vector_checks();
   proof_set_issuer_checks();
+  both_proofs_checks();
+  proof_reference_checks();
 
   if (failures == 0) {
     std::printf("ALL C++ ROBOTICS TESTS PASSED\n");

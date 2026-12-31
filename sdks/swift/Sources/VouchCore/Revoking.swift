@@ -1,6 +1,6 @@
 import Foundation
 
-/// What a call to revoke, or to let in again, came to (new in 4.5.0).
+/// What a call to revoke, or to let in again, came to (new in 5.0.0).
 public struct RevokeResult: Sendable, CustomStringConvertible {
     /// The agent's DID, or the grant (`the grant from A to B`).
     public let stopped: String
@@ -20,7 +20,7 @@ public struct RevokeResult: Sendable, CustomStringConvertible {
 }
 
 /// Stopping an agent, or one grant, at a server from a script that has no
-/// guard, and letting it in again (new in 4.5.0). A guard does the same with
+/// guard, and letting it in again (new in 5.0.0). A guard does the same with
 /// ``Guard/revoke(_:)``, ``Guard/unrevoke(_:)`` and ``Guard/revoked()``.
 ///
 /// ```swift
@@ -148,7 +148,7 @@ public enum Revoking {
         let answer: Json
         do {
             answer = try JsonReader.read(revokedListFile(requestJson: Json.object(request).text))
-        } catch CoreError.Core(let message) {
+        } catch VouchError.Core(let message) {
             throw PolicyError(message)
         } catch {
             throw PolicyError("the core gave no usable answer about the revoked list")
@@ -177,7 +177,7 @@ extension Guard {
     }
 
     /// Stop an agent, or one grant, at this server, from its next call on (new
-    /// in 4.5.0). The change goes to this server's revoked list, with the same
+    /// in 5.0.0). The change goes to this server's revoked list, with the same
     /// locks as `vouch revoke`. Every guard reads the list again for each call,
     /// so it counts in every process.
     ///

@@ -9,11 +9,12 @@
 package robotics
 
 import (
-	"bytes"
 	"crypto/ed25519"
 	"encoding/base64"
 	"errors"
 	"time"
+
+	"github.com/cloudflare/circl/sign"
 
 	"github.com/vouch-protocol/vouch/go-sidecar/signer"
 )
@@ -100,6 +101,10 @@ type MintOptions struct {
 	Lifecycle    []map[string]any // optional; nil uses a default "commissioned" entry
 	ValidSeconds int              // 0 omits validUntil
 	ValidFrom    time.Time        // zero uses now
+	// PostQuantum says whether the credential carries the ML-DSA proof beside
+	// the Ed25519 one. nil, the default, means yes, so the signer needs its
+	// ML-DSA key. signer.Bool(false) signs with the Ed25519 key alone.
+	PostQuantum *bool
 }
 
 // MintRobotIdentity mints a hardware-attested RobotIdentityCredential. The robot
@@ -131,25 +136,26 @@ func MintRobotIdentity(robotSigner *signer.Signer, root HardwareRootOfTrust, opt
 	if _, err := windowArgs(p, opts.ValidFrom, opts.ValidSeconds, "validFrom"); err != nil {
 		return nil, err
 	}
-	return build(robotSigner, "mint_robot_identity", withParams(p))
+	return build(robotSigner, "mint_robot_identity", withParams(p), opts.PostQuantum)
 }
 
 // VerifyRobotIdentityOptions configures VerifyRobotIdentity. HardwareRootKey,
-// when non-nil, pins the hardware-root key. Mldsa44PublicKey (raw bytes or a
-// Multikey string) is required for a post-quantum identity credential. A zero
-// Now uses the host clock.
+// when non-nil, pins the hardware-root key. MldsaPublicKey (a sign.PublicKey,
+// raw bytes or a Multikey string) is the robot's ML-DSA public key; it joins
+// robotKeys.MLDSAKeys for the robot's DID. A zero Now uses the host clock.
 type VerifyRobotIdentityOptions struct {
-	HardwareRootKey  ed25519.PublicKey
-	Mldsa44PublicKey any
-	Now              time.Time
+	HardwareRootKey ed25519.PublicKey
+	MldsaPublicKey  any
+	Now             time.Time
 }
 
 // VerifyRobotIdentity verifies a RobotIdentityCredential: the proof bound to
 // the robot as issuer (which must also be credentialSubject.id), validFrom
 // present and the window current, AND the hardware-root attestation binding
 // the robot key to the hardware. robotKeys is a {robot DID: key} source (or,
-// for a did:key robot, the bare key). A post-quantum identity verifies through
-// VerifyRobotCredential and needs opts.Mldsa44PublicKey. Returns
+// for a did:key robot, the bare key). By default the identity needs both
+// proofs, with the robot's ML-DSA key in robotKeys.MLDSAKeys or
+// opts.MldsaPublicKey (see Keys.RequirePostQuantum). Returns
 // (ok, credentialSubject).
 func VerifyRobotIdentity(cred map[string]any, robotKeys Keys, opts VerifyRobotIdentityOptions) (bool, map[string]any) {
 	if cred == nil {
@@ -159,73 +165,50 @@ func VerifyRobotIdentity(cred map[string]any, robotKeys Keys, opts VerifyRobotId
 	if now.IsZero() {
 		now = time.Now().UTC()
 	}
-	var issuer string
-	var subject map[string]any
-	if IsPq(cred) {
-		if !VerifyRobotCredential(cred, robotKeys, VerifyRobotCredentialOptions{
-			Mldsa44PublicKey: opts.Mldsa44PublicKey, ExpectedType: RobotIdentityType, Now: now,
-		}) || WindowReason(cred, WindowFromRequired, now, 0) != "" {
-			return false, nil
-		}
-		issuer = IssuerID(cred["issuer"])
-		subject, _ = cred["credentialSubject"].(map[string]any)
-		if subject == nil || subject["id"] != issuer {
-			return false, nil
-		}
-	} else {
-		if opts.Mldsa44PublicKey != nil {
-			return false, nil
-		}
-		req, ok := singleKey(cred, robotKeys, "robotPub")
+	if opts.MldsaPublicKey != nil {
+		ml, ok := mldsaMultikey(opts.MldsaPublicKey)
 		if !ok {
 			return false, nil
 		}
-		if opts.HardwareRootKey != nil {
-			mb, err := signer.EncodeEd25519Public(opts.HardwareRootKey)
-			if err != nil {
-				return false, nil
-			}
-			req["hardwareRootMb"] = mb
+		known := map[string]sign.PublicKey{}
+		for did, key := range robotKeys.MLDSAKeys {
+			known[did] = key
 		}
-		return verifiedSubject("verify_robot_identity", with(req, "credential", cred, "now", nowArg(now)), cred)
+		known[IssuerID(cred["issuer"])] = ml
+		robotKeys.MLDSAKeys = known
 	}
-	// The credential already verified under robotKeys; resolve the same key,
-	// with the verified issuer pinned.
-	pinnedKeys := robotKeys
-	pinnedKeys.Pinned = issuer
-	robotKey, why := ResolveIssuerKey(issuer, pinnedKeys)
-	if robotKey == nil || why != "" {
+	req, ok := singleKey(cred, robotKeys, "robotPub")
+	if !ok {
 		return false, nil
 	}
-	hw, _ := subject["hardwareRoot"].(map[string]any)
-	hwMB, _ := hw["publicKeyMultibase"].(string)
-	att, _ := hw["attestation"].(string)
-	if hwMB == "" || att == "" {
-		return false, nil
+	if opts.HardwareRootKey != nil {
+		mb, err := signer.EncodeEd25519Public(opts.HardwareRootKey)
+		if err != nil {
+			return false, nil
+		}
+		req["hardwareRootMb"] = mb
 	}
-	alg, hwRaw, err := signer.MultikeyDecode(hwMB)
-	if err != nil || alg != "Ed25519" || len(hwRaw) != ed25519.PublicKeySize {
-		return false, nil
+	return verifiedSubject("verify_robot_identity", with(req, "credential", cred, "now", nowArg(now)), cred)
+}
+
+// mldsaMultikey reads an ML-DSA public key given as a sign.PublicKey, raw
+// bytes or a Multikey string.
+func mldsaMultikey(key any) (sign.PublicKey, bool) {
+	switch v := key.(type) {
+	case sign.PublicKey:
+		return v, v != nil
+	case []byte:
+		pub, err := signer.ParseMLDSAPublicKey(v)
+		return pub, err == nil
+	case string:
+		_, raw, err := signer.MultikeyDecode(v)
+		if err != nil {
+			return nil, false
+		}
+		pub, err := signer.ParseMLDSAPublicKey(raw)
+		return pub, err == nil
 	}
-	if opts.HardwareRootKey != nil && !bytes.Equal(opts.HardwareRootKey, hwRaw) {
-		return false, nil
-	}
-	attBytes, err := unmb64(att)
-	if err != nil {
-		return false, nil
-	}
-	robotKeyMB, err := signer.EncodeEd25519Public(robotKey)
-	if err != nil {
-		return false, nil
-	}
-	binding, err := bindingBytes(issuer, robotKeyMB)
-	if err != nil {
-		return false, nil
-	}
-	if !ed25519.Verify(ed25519.PublicKey(hwRaw), binding, attBytes) {
-		return false, nil
-	}
-	return true, subject
+	return nil, false
 }
 
 func hasType(field any, want string) bool {

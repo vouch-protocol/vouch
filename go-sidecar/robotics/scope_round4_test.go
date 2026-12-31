@@ -19,8 +19,11 @@ func TestASubGrantKeepsRootKeysAndHolderKeysApart(t *testing.T) {
 	big := map[string]any{"type": "sphere", "centerM": []any{0.0, 0.0, 0.0}, "radiusM": 100.0}
 	small := map[string]any{"type": "sphere", "centerM": []any{0.0, 0.0, 0.0}, "radiusM": 50.0}
 	huge := map[string]any{"type": "sphere", "centerM": []any{0.0, 0.0, 0.0}, "radiusM": 1e7}
+	// One clock for every grant and check: a sub-grant may not outlive its
+	// parent, so a second that ticks between two grants would refuse it.
+	at := time.Now().UTC().Truncate(time.Second)
 	grant := func(s *signer.Signer, holderDID, id string, region, scope map[string]any, parentID string) map[string]any {
-		g, err := BuildGeoscopedGrant(s, BuildGeoscopedGrantOptions{HolderDID: holderDID, GrantID: id, Region: region, PhysicalScope: scope, ParentGrantID: parentID, ValidSeconds: 600})
+		g, err := BuildGeoscopedGrant(s, BuildGeoscopedGrantOptions{HolderDID: holderDID, GrantID: id, Region: region, PhysicalScope: scope, ParentGrantID: parentID, ValidSeconds: 600, ValidFrom: at})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -28,27 +31,27 @@ func TestASubGrantKeepsRootKeysAndHolderKeysApart(t *testing.T) {
 	}
 	parent := grant(auth, holder.DID(), "g1", big, map[string]any{"maxForceN": 50.0, "maxSpeedMps": 2.0}, "")
 	good := grant(holder, "did:web:helper", "g2", small, map[string]any{"maxForceN": 20.0, "maxSpeedMps": 1.0}, "g1")
-	if got := VerifyGeoscopedSubGrant(good, parent, roots, Keys{}, time.Time{}); got == nil || got["id"] != "did:web:helper" {
+	if got := VerifyGeoscopedSubGrant(good, parent, roots, Keys{}, at); got == nil || got["id"] != "did:web:helper" {
 		t.Fatalf("the holder's sub-grant was refused: %v", got)
 	}
 	fakeRoot := grant(holder, holder.DID(), "g1", huge, nil, "")
 	wide := grant(holder, "did:web:helper", "g2", huge, nil, "g1")
 	holders := KeyFor(holder.DID(), holder.PublicKeyEd25519())
-	if VerifyGeoscopedSubGrant(wide, fakeRoot, roots, Keys{}, time.Time{}) != nil {
+	if VerifyGeoscopedSubGrant(wide, fakeRoot, roots, Keys{}, at) != nil {
 		t.Fatal("a root grant the holder signed for herself counted as a parent")
 	}
-	if VerifyGeoscopedSubGrant(wide, fakeRoot, roots, holders, time.Time{}) != nil {
+	if VerifyGeoscopedSubGrant(wide, fakeRoot, roots, holders, at) != nil {
 		t.Fatal("a holder key made a root grant")
 	}
-	if VerifyGeoscopedSubGrant(wide, parent, roots, Keys{}, time.Time{}) != nil {
+	if VerifyGeoscopedSubGrant(wide, parent, roots, Keys{}, at) != nil {
 		t.Fatal("a sub-grant wider than its parent verified")
 	}
 	selfish := grant(holder, holder.DID(), "g1", huge, nil, "g1")
 	both := KeyMap(map[string]ed25519.PublicKey{auth.DID(): auth.PublicKeyEd25519(), holder.DID(): holder.PublicKeyEd25519()})
-	if VerifyGeoscopedSubGrant(selfish, selfish, both, Keys{}, time.Time{}) != nil {
+	if VerifyGeoscopedSubGrant(selfish, selfish, both, Keys{}, at) != nil {
 		t.Fatal("a grant verified as its own parent")
 	}
-	if VerifyGeoscopedSubGrant(good, parent, Keys{}, Keys{}, time.Time{}) != nil {
+	if VerifyGeoscopedSubGrant(good, parent, Keys{}, Keys{}, at) != nil {
 		t.Fatal("a sub-grant verified with no root keys")
 	}
 }

@@ -1,7 +1,6 @@
 package signer_test
 
 import (
-	"crypto/ed25519"
 	"strings"
 	"testing"
 	"time"
@@ -13,7 +12,7 @@ import (
 // sayDetail is a peer check that refuses every call with one detail.
 type sayDetail string
 
-func (d sayDetail) Refusal(string, string, any, ed25519.PublicKey, time.Time) string {
+func (d sayDetail) Refusal(string, string, any, signer.PeerKeys, time.Time) string {
 	return string(d)
 }
 

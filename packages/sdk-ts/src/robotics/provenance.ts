@@ -21,6 +21,7 @@ import {
   signedBuild,
   untilOf,
 } from './core-bridge';
+import { type PostQuantumCheck, type PostQuantumSigning, pqRule } from './post-quantum-rule';
 import type { Keys } from './verify';
 
 export const MODEL_PROVENANCE_TYPE = 'ModelProvenanceAttestation';
@@ -30,7 +31,7 @@ export function configHash(config: Record<string, unknown>): string {
   return rcall<string>('config_hash', { config });
 }
 
-export interface BuildProvenanceOptions {
+export interface BuildProvenanceOptions extends PostQuantumSigning {
   robotDid: string;
   modelName: string;
   weightsHash: string;
@@ -61,7 +62,7 @@ export async function buildProvenanceAttestation(
       validFrom: isoSeconds(issued),
       validUntil: untilOf(issued, opts.validSeconds),
     }),
-  });
+  }, undefined, opts.postQuantum);
 }
 
 /**
@@ -74,11 +75,12 @@ export function verifyProvenanceAttestation(
   attestation: Record<string, unknown>,
   keys: Keys,
   config?: Record<string, unknown>,
-  opts: { now?: Date | string } = {}
+  opts: { now?: Date | string } & PostQuantumCheck = {}
 ): { ok: boolean; subject?: Record<string, unknown> } {
   const k = keyArgs(attestation, keys);
   if (!k) return { ok: false };
   const subject = rverify('verify_provenance_attestation', {
+    ...pqRule(opts),
     attestation,
     publicKey: k.publicKey,
     issuerDid: k.issuerDid,
@@ -106,10 +108,11 @@ export function provenanceAttestationId(attestation: Record<string, unknown>): s
 export function verifyProvenanceChain(
   attestations: Array<Record<string, unknown>>,
   keys: Keys,
-  opts: { robotDid: string; now?: Date | string }
+  opts: { robotDid: string; now?: Date | string } & PostQuantumCheck
 ): { ok: boolean; latest?: Record<string, unknown> } {
   if (!Array.isArray(attestations) || attestations.length === 0 || !opts?.robotDid) return { ok: false };
   const latest = rverify('verify_provenance_chain', {
+    ...pqRule(opts),
     params: { attestations, publicKeys: keyMap(keys, attestations), robotDid: opts.robotDid, now: nowArg(opts.now) },
   });
   return latest ? { ok: true, latest } : { ok: false };

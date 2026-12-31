@@ -48,16 +48,21 @@ OTHER = "did:key:z6MkjchhfUsD6mmvni8mCdXHw216Xrm9bQe2mBH1P5RDjVJG"
 COMPANY = "did:web:company.example"
 
 #: The policy pins the key of the company that gives the grant, so its
-#: signature can be checked with no DID document fetched.
+#: signature can be checked with no DID document fetched. The grant carries
+#: the Ed25519 proof alone, so the policy does not require the post-quantum
+#: one.
 TRUST = '{"allowAnyIssuer": true, "keys": {"did:web:company.example": "%s"}}'
+CREDENTIAL = '{"requirePostQuantum": false}'
 
 POLICY_NAMED = (
     '{\n  "version": 1,\n  "trust": ' + TRUST + ",\n"
+    '  "credential": ' + CREDENTIAL + ",\n"
     '  "checks": {"revokedList": "vouch-revoked.json"}\n}\n'
 )
-POLICY_PLAIN = '{"version": 1, "trust": ' + TRUST + "}\n"
+POLICY_PLAIN = '{"version": 1, "trust": ' + TRUST + ', "credential": ' + CREDENTIAL + "}\n"
 POLICY_CHECKS = (
     '{\n  "version": 1,\n  "trust": ' + TRUST + ",\n"
+    '  "credential": ' + CREDENTIAL + ",\n"
     '  "checks": {\n    "chain": "optional"\n  }\n}\n'
 )
 

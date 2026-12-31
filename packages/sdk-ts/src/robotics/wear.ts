@@ -41,11 +41,12 @@ import {
   untilOf,
   wrapAs,
 } from './core-bridge';
+import { type PostQuantumCheck, type PostQuantumSigning, pqRule } from './post-quantum-rule';
 import type { Keys } from './verify';
 
 export const WEAR_ATTESTATION_TYPE = 'RobotWearAttestation';
 
-export interface BuildWearAttestationOptions {
+export interface BuildWearAttestationOptions extends PostQuantumSigning {
   robotDid: string;
   wearLevel: number;
   metrics?: Record<string, unknown>;
@@ -78,7 +79,8 @@ export async function buildWearAttestation(
         challenge: opts.challenge,
       }),
     },
-    wrapAs(RoboticsError)
+    wrapAs(RoboticsError),
+    opts.postQuantum
   );
 }
 
@@ -89,11 +91,12 @@ export async function buildWearAttestation(
 export function verifyWearAttestation(
   credential: Record<string, unknown>,
   keys: Keys,
-  opts: { now?: Date | string } = {}
+  opts: { now?: Date | string } & PostQuantumCheck = {}
 ): { ok: boolean; subject?: Record<string, unknown> } {
   const k = keyArgs(credential, keys);
   if (!k) return { ok: false };
   const subject = rverify('verify_wear_attestation', {
+    ...pqRule(opts),
     credential,
     publicKey: k.publicKey,
     issuerDid: k.issuerDid,
@@ -121,13 +124,14 @@ export function verifyWearChain(
     maxAgeSeconds?: number;
     fromProof?: string;
     challenge?: string;
-  } = {}
+  } & PostQuantumCheck = {}
 ): { ok: boolean; latest?: Record<string, unknown> } {
   if (!Array.isArray(attestations) || attestations.length === 0) return { ok: false };
   const k = keyArgs(attestations[0], keys);
   if (!k) return { ok: false };
   try {
     const r = rcall<{ ok: boolean; latest: Record<string, unknown> | null }>('verify_wear_chain', {
+      ...pqRule(opts),
       params: defined({
         attestations,
         robotDid: k.issuerDid,

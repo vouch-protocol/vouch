@@ -35,8 +35,14 @@ class VouchDecisionTest {
                 + "#key-1\",\"ed25519Seed\":\"" + k.get("seed_b64") + "\"}");
     }
 
+    // The credentials here carry the Ed25519 proof alone, so the check opts out.
     private static Map<String, Object> decide(String credential) {
-        return Json.parseObject(Vouch.verifyDecision("{\"credential\":" + credential + ",\"now\":\"" + now() + "\",\"clockSkewSeconds\":30}"));
+        return decide(credential, false);
+    }
+
+    private static Map<String, Object> decide(String credential, boolean requirePostQuantum) {
+        return Json.parseObject(Vouch.verifyDecision("{\"credential\":" + credential + ",\"now\":\"" + now()
+                + "\",\"clockSkewSeconds\":30,\"requirePostQuantum\":" + requirePostQuantum + "}"));
     }
 
     @Test
@@ -44,6 +50,9 @@ class VouchDecisionTest {
         Map<String, Object> k = key();
         String credential = issue(k, "https://x/y");
         assertEquals(Boolean.TRUE, decide(credential).get("valid"));
+        assertEquals(Boolean.FALSE, decide(credential, true).get("valid"), "a post-quantum proof is required by default");
+        assertEquals(Boolean.FALSE, Json.parseObject(Vouch.verifyDecision("{\"credential\":" + credential + ",\"now\":\""
+                + now() + "\",\"clockSkewSeconds\":30}")).get("valid"), "and when the request leaves it out");
         assertEquals(Boolean.FALSE, decide(credential.replace("https://x/y", "https://x/z")).get("valid"));
         Map<String, Object> plan = Json.parseObject(Vouch.verifyInputsNeeded(
                 "{\"credential\":" + credential + ",\"now\":\"" + now() + "\",\"phase\":\"documents\"}"));
@@ -122,14 +131,24 @@ class VouchDecisionTest {
     void reasoningMatchesTheSharedVector() throws Exception {
         Map<String, Object> v = Json.parseObject(Files.readString(Path.of("../../test-vectors/intent-recheck/vector.json")));
         String escrow = Base64.getEncoder().encodeToString(HexFormat.of().parseHex((String) v.get("escrow_public_key_hex")));
+        String agent = Base64.getEncoder().encodeToString(HexFormat.of().parseHex((String) v.get("public_key_hex")));
+        String agentMl = Json.write(v.get("mldsa_public_key"));
+        String escrowMl = Json.write(v.get("escrow_mldsa_public_key"));
         for (Object c : (List<Object>) v.get("cases")) {
             Map<String, Object> cs = (Map<String, Object>) c;
             String request = "{\"fn\":\"recheckIntentFreshness\",\"credential\":" + Json.write(cs.get("credential"))
                     + ",\"tier\":" + Json.write(cs.get("tier")) + ",\"lastPulse\":" + Json.write(cs.get("last_pulse"))
                     + ",\"now\":" + Json.write(cs.get("now")) + ",\"clockSkewSeconds\":30,\"escrowPublicKey\":\"" + escrow + "\""
+                    + ",\"escrowMldsaPublicKey\":" + escrowMl
                     + reference(((Number) cs.get("tier")).intValue()) + "}";
             Map<String, Object> got = Json.parseObject(Vouch.reasoningRules(request));
             assertEquals(cs.get("expected_reason"), got.get("reason"), (String) cs.get("name"));
+            String check = "{\"credential\":" + Json.write(cs.get("credential")) + ",\"publicKey\":\"" + agent
+                    + "\",\"escrowPublicKey\":\"" + escrow + "\",\"mldsaPublicKey\":" + agentMl
+                    + ",\"escrowMldsaPublicKey\":" + escrowMl + ",\"requireEscrow\":false,\"now\":"
+                    + Json.write(cs.get("now")) + ",\"clockSkewSeconds\":30}";
+            assertEquals(cs.get("expected_check_reason"),
+                    Json.parseObject(Reasoning.checkReasonedAction(check)).get("reason"), (String) cs.get("name"));
         }
     }
 
@@ -145,10 +164,13 @@ class VouchDecisionTest {
                     + ",\"verificationMethod\":" + Json.write(v.get("verification_method"))
                     + ",\"validFrom\":" + Json.write(v.get("signed_at")) + ",\"credentialId\":\"urn:uuid:1\""
                     + ",\"intent\":" + Json.write(cs.get("intent"))
-                    + ",\"justification\":" + Json.write(cs.get("justification")) + "}";
+                    + ",\"justification\":" + Json.write(cs.get("justification"))
+                    + ",\"mldsaSecretKey\":" + Json.write(v.get("mldsa_secret_key_b64"))
+                    + ",\"mldsaPublicKey\":" + Json.write(v.get("mldsa_public_key_b64")) + "}";
             String reason = (String) cs.get("expected_reason");
             if (reason == null) {
                 Map<String, Object> signed = Json.parseObject(Vouch.reasoningRules(request));
+                assertEquals(2, ((List<Object>) signed.get("proof")).size(), name);
                 Map<String, Object> subject = (Map<String, Object>) signed.get("credentialSubject");
                 Map<String, Object> block = (Map<String, Object>) subject.get("justification");
                 assertEquals(cs.get("expected_digest"), ((Map<String, Object>) block.get("commitment")).get("digest"), name);
@@ -160,16 +182,16 @@ class VouchDecisionTest {
     }
 
     @Test
-    void mldsa44AndTheProofSet() {
+    void mldsaAndTheProofSet() {
         Map<String, Object> k = key();
         String did = (String) k.get("did_key");
-        Map<String, Object> ml = Json.parseObject(Vouch.generateMldsa44());
+        Map<String, Object> ml = Json.parseObject(Vouch.generateMldsa());
         String secret = (String) ml.get("secret_b64");
         String pub = (String) ml.get("public_b64");
         String message = Base64.getEncoder().encodeToString("hello".getBytes(StandardCharsets.UTF_8));
-        String sig = Vouch.mldsa44Sign(secret, pub, message);
-        assertTrue(Vouch.mldsa44Verify(pub, message, sig));
-        assertFalse(Vouch.mldsa44Verify(pub, Base64.getEncoder().encodeToString("hellp".getBytes(StandardCharsets.UTF_8)), sig));
+        String sig = Vouch.mldsaSign(secret, pub, message);
+        assertTrue(Vouch.mldsaVerify(pub, message, sig));
+        assertFalse(Vouch.mldsaVerify(pub, Base64.getEncoder().encodeToString("hellp".getBytes(StandardCharsets.UTF_8)), sig));
         String credential = "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\"],\"type\":[\"VerifiableCredential\"],\"issuer\":\""
                 + did + "\",\"credentialSubject\":{\"id\":\"" + did + "\"}}";
         String signed = Vouch.signDual(credential, (String) k.get("seed_b64"), secret, pub, did + "#key-1", did + "#key-2", "2026-12-04T00:00:00Z");
@@ -186,7 +208,7 @@ class VouchDecisionTest {
             String name = (String) c.get("name");
             String document = (String) c.get("document");
             String unsigned = (String) c.get("unsigned");
-            Supplier<String> sign = () -> Vouch.sign(unsigned, (String) v.get("seedB64"),
+            Supplier<String> sign = () -> Vouch.attachProof(unsigned, (String) v.get("seedB64"),
                     (String) v.get("verificationMethod"), "2026-12-24T00:00:00Z");
             if (Boolean.TRUE.equals(c.get("accepted"))) {
                 assertTrue(Vouch.verifyProof(document, key), name);

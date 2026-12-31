@@ -118,9 +118,10 @@ file first, and refuses what they do not allow.
 
 | Tool | What it does |
 |---|---|
-| `sign` | Sign one action (action, target, resource). With `post_quantum=True` the credential carries a proof set: an `eddsa-jcs-2022` proof and an `mldsa44-jcs-2024` proof. |
+| `sign` | Sign one action (action, target, resource). The credential carries a proof set by default: an `eddsa-jcs-2022` proof and an `mldsa44-jcs-2024` proof. `post_quantum=False` signs with Ed25519 alone. Under a job card, give the call's `arguments` instead of a resource; a call the card does not allow is refused before it is signed. |
 | `verify` | Check a credential another agent or service presented. An issuer this server does not trust answers `UNTRUSTED ISSUER`. |
 | `get_identity` | The DID this server signs as. |
+| `job_status` | The job card this server signs under: what is used so far, its helpers, and the calls waiting for the owner's yes. |
 | `delegate` | Issue a narrowed grant to another agent's DID, or pass on a grant this identity holds. |
 | `check_action` | Whether the policy lets a DID take one action. Answers `ALLOW` or `DENY`. |
 | `check_action_aat` | Whether an AAT delegation chain allows a tool call (needs `--aat-chain` and `--aat-root-key`). |

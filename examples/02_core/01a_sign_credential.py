@@ -1,11 +1,11 @@
 """
-Example: Sign a Vouch Protocol credential (a W3C VC with a Data Integrity proof).
+Example: Sign a Vouch Protocol credential (a W3C VC with Data Integrity proofs).
 
 The credential travels in the Vouch-Credential HTTP header and verifies with
 Verifier.verify() (see 02a_verify_credential.py).
 
-The credential is human-readable JSON. The Data Integrity proof attaches as a
-sibling object: no JOSE, no Base64-wrapped opaque payload.
+The credential is human-readable JSON. The Data Integrity proofs attach as a
+sibling list: no JOSE, no Base64-wrapped opaque payload.
 """
 
 import json
@@ -39,13 +39,14 @@ def main() -> None:
     print("Issued Vouch Protocol credential:")
     print(json.dumps(credential, indent=2))
 
-    # 4. The credential's `proof` object is the Data Integrity proof.
+    # 4. The credential's `proof` is a list of two Data Integrity proofs:
+    # Ed25519 (eddsa-jcs-2022) and post-quantum ML-DSA (mldsa44-jcs-2024).
     print("\nProof structure:")
-    proof = credential["proof"]
-    print(f" type:               {proof['type']}")
-    print(f" cryptosuite:        {proof['cryptosuite']}")
-    print(f" verificationMethod: {proof['verificationMethod']}")
-    print(f" proofValue length:  {len(proof['proofValue'])} chars (base58btc)")
+    for proof in credential["proof"]:
+        print(f" type:               {proof['type']}")
+        print(f" cryptosuite:        {proof['cryptosuite']}")
+        print(f" verificationMethod: {proof['verificationMethod']}")
+        print(f" proofValue length:  {len(proof['proofValue'])} chars")
 
     # 5. Send to your API. Transport:
     #  POST /api/resource HTTP/1.1

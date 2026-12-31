@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"reflect"
 	"testing"
 
@@ -27,6 +28,7 @@ func (n notYet) skip(t *testing.T) {
 }
 
 func TestAgentCardVector(t *testing.T) {
+	realPQDefaults(t)
 	var vector struct {
 		Cases []*struct {
 			guardCase
@@ -68,7 +70,7 @@ func TestAgentCardVector(t *testing.T) {
 	}
 	for _, given := range vector.Unreadable {
 		t.Run("unreadable "+given.Name, func(t *testing.T) {
-			p, err := Parse([]byte(given.Policy), "<vector>", func(string) string { return "" })
+			p, err := Parse([]byte(given.Policy), filepath.Join(t.TempDir(), "vouch-policy.json"), func(string) string { return "" })
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -84,6 +86,7 @@ func TestAgentCardVector(t *testing.T) {
 }
 
 func TestOpenAIToolCallVector(t *testing.T) {
+	realPQDefaults(t)
 	type openaiCase struct {
 		guardCase
 		notYet
@@ -180,6 +183,7 @@ func (r *hasuraRoles) mapping() signer.RoleMapping {
 }
 
 func TestHasuraVector(t *testing.T) {
+	realPQDefaults(t)
 	var vector struct {
 		Hasura []*struct {
 			guardCase
@@ -234,7 +238,7 @@ func TestHasuraVector(t *testing.T) {
 	for _, given := range vector.Sessions {
 		t.Run("session "+given.Name, func(t *testing.T) {
 			var passport struct {
-				Iss             string                  `json:"iss"`
+				Issuer          string                  `json:"issuer"`
 				DelegationChain []signer.DelegationLink `json:"delegationChain"`
 				Intent          json.RawMessage         `json:"intent"`
 			}
@@ -242,7 +246,7 @@ func TestHasuraVector(t *testing.T) {
 				t.Fatal(err)
 			}
 			got := given.Roles.mapping().SessionVariables(&signer.CredentialPassport{
-				Issuer: passport.Iss, DelegationChain: passport.DelegationChain,
+				Issuer: passport.Issuer, DelegationChain: passport.DelegationChain,
 				Intent: numbersAsWritten(t, passport.Intent),
 			})
 			if !reflect.DeepEqual(got, given.Session) {

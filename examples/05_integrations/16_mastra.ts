@@ -72,7 +72,7 @@ async function main() {
 
   const tools = signMastraTools(
     { readDay },
-    { signer: me, parent: grant, resource: 'calendar:{user}/{day}' },
+    { signer: me, parentCredential: grant, resource: 'calendar:{user}/{day}' },
   );
 
   for (const user of ['alice', 'bob']) {

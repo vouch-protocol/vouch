@@ -14,7 +14,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 vi.mock('../src/data-integrity-hybrid', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../src/data-integrity-hybrid')>()),
   postQuantumAvailable: () => false,
-  getMlDsa44: () => {
+  getMlDsa: () => {
     throw new Error('@noble/post-quantum is not installed');
   },
 }));

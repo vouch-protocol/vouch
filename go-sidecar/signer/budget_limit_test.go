@@ -19,14 +19,14 @@ func twoHopLeaf(t *testing.T, p flatParties) (g1, g2, leaf map[string]any) {
 func TestVerifyNamesTheDepthLimitItReached(t *testing.T) {
 	p := newFlatParties(t)
 	_, _, leaf := twoHopLeaf(t, p)
-	out, err := VerifyWithOutcome(leaf, WithTrustedRoots(p.root.DID()), WithMaxDepth(1), WithoutReplayStore())
+	out, err := VerifyWithOutcome(leaf, WithTrustedRoot(p.root.DID()), WithMaxDepth(1), WithoutReplayStore())
 	if err != nil {
 		t.Fatal(err)
 	}
 	if out.Valid || out.Reason != ReasonBudgetExceeded || out.Limit != LimitDepth {
 		t.Fatalf("depth 1: %+v", out)
 	}
-	out, err = VerifyWithOutcome(leaf, WithTrustedRoots(p.root.DID()), WithMaxDepth(2), WithoutReplayStore())
+	out, err = VerifyWithOutcome(leaf, WithTrustedRoot(p.root.DID()), WithMaxDepth(2), WithoutReplayStore())
 	if err != nil || !out.Valid || out.Limit != "" || out.Passport == nil {
 		t.Fatalf("depth 2: %+v %v", out, err)
 	}
@@ -40,7 +40,7 @@ func TestVerifyNamesTheSizeLimitItReached(t *testing.T) {
 	p := newFlatParties(t)
 	g1 := mustSign(t, p.root, SignOptions{Intent: grantTo(p.a.DID(), map[string]any{"note": strings.Repeat("a", MaxEncodedChainBytes)}), ValidSeconds: 3600})
 	leaf := mustSign(t, p.a, SignOptions{Intent: readIntent(nil), ParentCredential: g1, ValidSeconds: 300})
-	out, err := VerifyWithOutcome(leaf, WithTrustedRoots(p.root.DID()), WithoutReplayStore())
+	out, err := VerifyWithOutcome(leaf, WithTrustedRoot(p.root.DID()), WithoutReplayStore())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -57,7 +57,7 @@ func TestFleetRefusesAChainOverTheSizeBudget(t *testing.T) {
 	leaf := mustSign(t, p.a, SignOptions{Intent: readIntent(nil), ParentCredential: grant, ValidSeconds: 300})
 	asked := 0
 	r := VerifyDelegatedChain([]map[string]any{grant, leaf}, VerifyDelegatedChainOptions{
-		TrustedRoots:  map[string][]byte{p.root.DID(): p.root.PublicKeyEd25519()},
+		TrustedRoot:   map[string][]byte{p.root.DID(): p.root.PublicKeyEd25519()},
 		Revoked:       func(string) bool { asked++; return false },
 		StatusFetcher: func(string) (map[string]any, error) { asked++; return nil, nil },
 		WithoutReplay: true,
@@ -75,7 +75,7 @@ func TestFleetRefusesAChainOverTheDepthBudget(t *testing.T) {
 	chain := []map[string]any{g1, g2, leaf}
 	opts := func(depth int) VerifyDelegatedChainOptions {
 		return VerifyDelegatedChainOptions{
-			TrustedRoots:  map[string][]byte{p.root.DID(): p.root.PublicKeyEd25519()},
+			TrustedRoot:   map[string][]byte{p.root.DID(): p.root.PublicKeyEd25519()},
 			MaxDepth:      &depth,
 			WithoutReplay: true,
 		}

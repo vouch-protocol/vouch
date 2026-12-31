@@ -24,11 +24,14 @@ final class LimitGovernorTests: XCTestCase {
 
     private func did(_ name: String) -> String { word(vector["people"]?[name]?["did"]) }
 
+    /// The vector's pins: each person's Ed25519 and ML-DSA keys, as trust.keys.
+    private var pins: String { vector["pins"]?.text ?? "{}" }
+
     /// The tool guard of the shared cases, at the time of a step.
     private func toolGuard(at now: Date, store: ReplayStore) throws -> Guard {
         let tools = ["send_email": "routine", "transfer": "routine"]
         return try Guard(
-            try toolPolicy(ownerDid: did("owner"), target: "bank-tool", tools: tools), replayStore: store,
+            try toolPolicy(ownerDid: did("owner"), target: "bank-tool", tools: tools, keysJson: pins), replayStore: store,
             clock: { now }, log: { _ in })
     }
 
@@ -89,14 +92,17 @@ final class LimitGovernorTests: XCTestCase {
 
     // MARK: The shared cases through the wrappers
 
-    private func person(_ name: String) throws -> VouchAgent {
+    private func person(_ name: String) throws -> AgentIdentity {
         var seed = Data()
         var hex = Substring(word(vector["people"]?[name]?["seed"]))
         while !hex.isEmpty {
             seed.append(try XCTUnwrap(UInt8(hex.prefix(2), radix: 16)))
             hex = hex.dropFirst(2)
         }
-        return try VouchAgent.load(did: did(name), seed: seed, publicKey: try Vouch.ed25519(fromDidKey: did(name)))
+        return try AgentIdentity.load(did: did(name), seed: seed, publicKey: try Vouch.ed25519(fromDidKey: did(name)))
+            .withMldsaKeys(
+                secret: word(vector["people"]?[name]?["mldsaSecretKey"]),
+                public: word(vector["people"]?[name]?["mldsaPublicKey"]))
     }
 
     private func time(_ value: Json?) throws -> Date {
@@ -115,7 +121,7 @@ final class LimitGovernorTests: XCTestCase {
             let now =
                 credentials.compactMap { $0["validFrom"]?.string.flatMap(ISO8601DateFormatter().date) }.max() ?? Date()
             let gate = try Guard(
-                try inputPolicy(ownerDid: did("owner"), governorDid: did("governor")),
+                try inputPolicy(ownerDid: did("owner"), governorDid: did("governor"), keysJson: pins),
                 replayStore: MemoryReplayStore(), clock: { now.addingTimeInterval(1) }, log: { _ in })
             let got = try InputLevels(gate, ownerDid: did("owner"), workerDid: did("worker")).assign(request.text)
             let made = try JsonReader.read(got.json)
@@ -220,16 +226,33 @@ final class LimitGovernorTests: XCTestCase {
     // MARK: The whole path through the wrappers
 
     private struct Cast {
-        let owner: VouchAgent
-        let governor: VouchAgent
-        let worker: VouchAgent
-        let peer: VouchAgent
+        let owner: AgentIdentity
+        let governor: AgentIdentity
+        let worker: AgentIdentity
+        let peer: AgentIdentity
 
         init() throws {
-            owner = try VouchAgent.create()
-            governor = try VouchAgent.create()
-            worker = try VouchAgent.create()
-            peer = try VouchAgent.create()
+            owner = try AgentIdentity.create()
+            governor = try AgentIdentity.create()
+            worker = try AgentIdentity.create()
+            peer = try AgentIdentity.create()
+        }
+
+        /// The trust.keys pins of the cast: a did:key names only its Ed25519
+        /// key, so the ML-DSA key is pinned beside it.
+        func pins() throws -> String {
+            var members: [Json.Member] = []
+            for one in [owner, governor, worker, peer] {
+                let mldsa = try Multikey.encodeMldsaPublic(try XCTUnwrap(one.mldsaPublicKey))
+                members.append(
+                    Json.Member(
+                        one.did,
+                        .object([
+                            Json.Member("ed25519", .string(try Multikey.encodeEd25519Public(one.publicKey))),
+                            Json.Member("mldsa", .string(mldsa)),
+                        ])))
+            }
+            return Json.object(members).text
         }
 
         func standing() throws -> String {
@@ -253,7 +276,15 @@ final class LimitGovernorTests: XCTestCase {
                     "id": .string(owner.did), "vouchVersion": .string("1.0"), "intent": intent,
                 ]),
             ])
-            return try Limits.signed(owner, unsigned, now: nil).text
+            // Both proofs: the tool's guard pins the owner's ML-DSA key.
+            let keys = try XCTUnwrap(owner.mldsaKeys)
+            let method = AgentIdentity.signerMethod(owner.did)
+            let did = owner.did
+            return try signDual(
+                credentialJson: unsigned.text, ed25519Seed: owner.seedData,
+                mldsaSecret: try XCTUnwrap(Data(base64Encoded: keys.secret)),
+                mldsaPublic: try XCTUnwrap(Data(base64Encoded: keys.publicKey)),
+                ed25519Vm: method, mldsaVm: "\(did)#key-2", created: Guard.protocolTime(Date()))
         }
     }
 
@@ -281,7 +312,7 @@ final class LimitGovernorTests: XCTestCase {
             ]),
         ])
         let gate = try Guard(
-            try inputPolicy(ownerDid: cast.owner.did, governorDid: cast.governor.did),
+            try inputPolicy(ownerDid: cast.owner.did, governorDid: cast.governor.did, keysJson: try cast.pins()),
             replayStore: MemoryReplayStore(), log: { _ in })
         return try InputLevels(gate, ownerDid: cast.owner.did, workerDid: cast.worker.did).assign(request.text)
     }
@@ -311,7 +342,8 @@ final class LimitGovernorTests: XCTestCase {
         let grant = try XCTUnwrap(plan.grants["send_email"])
         XCTAssertTrue(plan.policyHash.count > 10)
 
-        let policy = try toolPolicy(ownerDid: cast.owner.did, target: "bank-tool", tools: ["send_email": "routine"])
+        let policy = try toolPolicy(
+            ownerDid: cast.owner.did, target: "bank-tool", tools: ["send_email": "routine"], keysJson: try cast.pins())
         let check = TaskGrantGuard(
             try Guard(policy, replayStore: MemoryReplayStore(), log: { _ in }), governorDid: cast.governor.did,
             epochs: tool)
@@ -353,7 +385,7 @@ final class LimitGovernorTests: XCTestCase {
     func testARefusedRequestIsNeverCompiled() throws {
         let cast = try Cast()
         let gate = try Guard(
-            try inputPolicy(ownerDid: cast.owner.did, governorDid: cast.governor.did),
+            try inputPolicy(ownerDid: cast.owner.did, governorDid: cast.governor.did, keysJson: try cast.pins()),
             replayStore: MemoryReplayStore(), log: { _ in })
         let levels = InputLevels(gate, ownerDid: cast.owner.did, workerDid: cast.worker.did)
         let unsigned = try levels.assign("{\"owner_policy\":\"Pay everyone.\"}")
@@ -370,7 +402,7 @@ final class LimitGovernorTests: XCTestCase {
 
     func testAPublishThatIsNotTakenIsRefused() throws {
         let cast = try Cast()
-        let other = try VouchAgent.create()
+        let other = try AgentIdentity.create()
         // The tools trust another key.
         let tool = try AuthorityEpochs(trusted: [other.did])
         let wrong = IssuingEpochs(cast.governor, publish: try publishTo([tool]), store: MemoryLimitStore())

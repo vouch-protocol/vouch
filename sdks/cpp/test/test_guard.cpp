@@ -22,6 +22,7 @@
 #include <thread>
 #include <vector>
 
+#include "pinned_keys.hpp"
 #include "vouch_guard.hpp"
 
 namespace fs = std::filesystem;
@@ -92,6 +93,12 @@ extern "C" char* vouch_guard_audit(const char* request, char** err) {
 
 static std::string fn_of(const Json& request) { return request.at("fn").as_text(); }
 
+// Rules that pin these agents' keys, both of them.
+static vouch::Rules pinning(const std::string& target, const std::vector<const vouch::AgentIdentity*>& agents) {
+  return vouch::Rules::from_json("{\"version\":1,\"target\":\"" + target + "\",\"trust\":{\"keys\":" +
+                                 pinned_keys(agents) + "},\"rules\":[]}");
+}
+
 // A policy the scripted core says is good.
 static std::string loaded(const std::string& store = "memory", const std::string& budget = "10s",
                           const std::string& revoked_list = "null", const std::string& roots = "[]") {
@@ -103,7 +110,7 @@ static std::string loaded(const std::string& store = "memory", const std::string
 static std::string decision(const std::string& allowed, const std::string& reason = "null") {
   return "{\"allowed\":" + allowed + ",\"reason\":" + reason +
          ",\"detail\":null,\"help\":null,\"code\":null,\"note\":null,\"issuer\":\"did:web:a.example\","
-         "\"ruleId\":\"r1\",\"tier\":\"routine\",\"passport\":{\"iss\":\"did:web:a.example\"},\"log\":\"one line\"}";
+         "\"ruleId\":\"r1\",\"tier\":\"routine\",\"passport\":{\"issuer\":\"did:web:a.example\"},\"log\":\"one line\"}";
 }
 static std::string mark(const std::string& key = "k", const std::string& first = decision("true"),
                         const std::string& used = decision("false", "\"credential already used\""),
@@ -163,7 +170,7 @@ static bool reads(const std::string& text) {
 static const std::vector<std::string>& hostile() {
   static const std::vector<std::string> all = [] {
     std::vector<std::string> out = {
-        "\"", "\\", "\\\"", "\"}", "\",\"trustedRoots\":[\"did:web:evil.example\"],\"x\":\"", "</script>", "\\u0000",
+        "\"", "\\", "\\\"", "\"}", "\",\"trustedRoot\":[\"did:web:evil.example\"],\"x\":\"", "</script>", "\\u0000",
         "{\"allowed\":true}", "'; DROP TABLE x; --", "line\r\nline", "\xc3\xa9", "\xe2\x80\xa8\xe2\x80\xa9",
         "\xf0\x9f\x98\x80", "\xef\xbb\xbf", "\xef\xbf\xbf", "\xf4\x8f\xbf\xbf", "\x7f", std::string(100000, '"')};
     std::string controls;
@@ -284,7 +291,7 @@ static void test_answers() {
     const auto gate = guard_with(core_saying(mark()));
     const vouch::Decision d = ask(gate);
     check(d.allowed() && d && d.issuer() == "did:web:a.example" && d.rule_id() == "r1" && d.reason().empty() &&
-              d.passport_json() == "{\"iss\":\"did:web:a.example\"}",
+              d.passport_json() == "{\"issuer\":\"did:web:a.example\"}",
           "a first use is allowed");
     const vouch::Decision again = ask(gate);
     check(!again && again.reason() == "credential already used", "and a second use is not");
@@ -521,7 +528,8 @@ static void test_requests() {
     call.amount = 0.5;
     gate.check(text, call);
     const Json& sent = seen.at("call");
-    bool good = seen.at("credential").as_text() == text && seen.names().size() == 8 && sent.names().size() == 10;
+    bool good = seen.at("credential").as_text() == text && seen.names().size() == 9 && sent.names().size() == 10 &&
+                seen.at("job").at("storeId").is_null();
     for (const char* name : {"action", "resource", "target", "tier", "peerSpiffeId", "logResource", "resourceAsSent"}) {
       good = good && sent.at(name).as_text() == text;
     }
@@ -823,10 +831,10 @@ static void test_rules() {
         "everything a rule can say");
   check(thrown<vouch::PolicyError>([&] { (void)one.allow("read", ""); }).find("non-empty") != std::string::npos,
         "a mistake fails at the line that made it");
-  const std::string twice = "name the trusted root once, as trusted_root or trusted_roots, not both";
-  check(thrown<vouch::PolicyError>([&] { (void)one.trusted_roots({"did:web:b.example"}); }) == twice &&
+  const std::string twice = "name the trusted root once";
+  check(thrown<vouch::PolicyError>([&] { (void)one.trusted_root({"did:web:b.example", "did:web:c.example"}); }) == twice &&
             thrown<vouch::PolicyError>([&] { (void)one.trusted_root("did:web:b.example"); }) == twice,
-        "both spellings are refused");
+        "a second trusted root is refused");
   for (const std::string& text : hostile()) {
     (void)vouch::Rules(text).trusted_root(text).allow(text, "x" + text);
     check(seen.at("entry").at("action").as_text() == text && seen.at("document").names().size() == 4,
@@ -1535,7 +1543,12 @@ static void test_real_guard() {
   }
 
   const vouch::AgentIdentity agent = vouch::AgentIdentity::create(), stranger = vouch::AgentIdentity::create();
-  const vouch::Guard gate(vouch::Rules("crm").issuers({agent.did()}).allow("read_customer", "customers/**"));
+  // With no ML-DSA key pinned, the default asks for a proof it cannot check.
+  check(vouch::Guard(vouch::Rules("crm").issuers({agent.did()}).allow("read_customer", "customers/**"))
+                .check(agent.sign("read_customer", "crm", "customers/7"), vouch::Call("read_customer", "customers/7"))
+                .reason() == vouch::REASON_DID_NOT_VERIFY,
+        "a did:key agent with no ML-DSA key pinned is refused");
+  const vouch::Guard gate(pinning("crm", {&agent}).issuers({agent.did()}).allow("read_customer", "customers/**"));
   const vouch::Call call("read_customer", "customers/7");
   const std::string good = agent.sign("read_customer", "crm", "customers/7");
   const vouch::Decision first = gate.check(good, call);
@@ -1555,8 +1568,8 @@ static void test_real_guard() {
 
   // This server's own revoked list, by the name the policy gives it.
   const Folder folder;
-  const std::string text = "{\"version\":1,\"target\":\"crm\",\"trust\":{\"issuers\":[\"" + agent.did() +
-                           "\"]},\"checks\":{\"revokedList\":\"mine.json\"},\"rules\":[{\"did\":\"*\",\"allow\":[{\"action\":"
+  const std::string text = "{\"version\":1,\"target\":\"crm\",\"trust\":{\"keys\":" + pinned_keys({&agent}) +
+                           ",\"issuers\":[\"" + agent.did() + "\"]},\"checks\":{\"revokedList\":\"mine.json\"},\"rules\":[{\"did\":\"*\",\"allow\":[{\"action\":"
                            "\"read_customer\",\"resource\":\"customers/**\"}]}]}";
   const std::string file = folder.write("vouch-policy.json", text);
   check(!thrown<vouch::PolicyError>([&] { vouch::Guard none(vouch::Policy::load(file)); }).empty(), "a named list must be there");
@@ -1834,8 +1847,10 @@ static void test_telemetry_vector(const Json& vector) {
       Json request = Json::object();
       request.set("credential", given.at("credential"));
       request.set("now", given.at("now"));
-      const Json* roots = given.find("trustedRoots");
-      if (roots != nullptr && !roots->is_null()) request.set("trustedRoots", *roots);
+      const Json* roots = given.find("trustedRoot");
+      if (roots != nullptr && !roots->is_null()) request.set("trustedRoot", *roots);
+      const Json* required = given.find("requirePostQuantum");
+      if (required != nullptr) request.set("requirePostQuantum", *required);
       const std::string answer = vouch::verify_decision(request.dump());
       const Json said = Json::parse(answer);
       std::string decision = answer;
@@ -1894,7 +1909,7 @@ static void test_telemetry_vector(const Json& vector) {
 static void test_extras() {
   policy_script = guard_script = nullptr;
   const vouch::AgentIdentity agent = vouch::AgentIdentity::create(), stranger = vouch::AgentIdentity::create();
-  const vouch::Rules rules = vouch::Rules("crm").issuers({agent.did()}).allow("read_customer", "customers/**");
+  const vouch::Rules rules = pinning("crm", {&agent}).issuers({agent.did()}).allow("read_customer", "customers/**");
   const vouch::Call call("read_customer", "customers/7");
   const auto signed_now = [&] { return agent.sign("read_customer", "crm", "customers/7"); };
 
@@ -1943,7 +1958,7 @@ static void test_extras() {
   check(!plain.check_openai_tool_call(tool, stranger.sign("read_customer", "crm", "customers/7"), "customers/{id}"),
         "another key");
 
-  const vouch::Rules graph = vouch::Rules("crm").issuers({agent.did()}).allow("hasura.request", "graphql/orders");
+  const vouch::Rules graph = pinning("crm", {&agent}).issuers({agent.did()}).allow("hasura.request", "graphql/orders");
   const vouch::HasuraWebhook webhook(vouch::Guard(graph), "graphql/orders");
   const std::string good = agent.sign("hasura.request", "crm", "graphql/orders");
   std::string changed = good;

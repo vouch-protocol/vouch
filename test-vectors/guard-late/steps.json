@@ -41,7 +41,7 @@
        "code": null,
        "passport": {
         "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
-        "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+        "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
         "validFrom": "2026-12-01T10:00:00Z",
         "validUntil": "2026-12-01T10:05:00Z",
         "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000001",
@@ -67,7 +67,7 @@
        "code": "nonce_replay",
        "passport": {
         "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
-        "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+        "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
         "validFrom": "2026-12-01T10:00:00Z",
         "validUntil": "2026-12-01T10:05:00Z",
         "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000001",
@@ -93,7 +93,7 @@
        "code": null,
        "passport": {
         "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
-        "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+        "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
         "validFrom": "2026-12-01T10:00:00Z",
         "validUntil": "2026-12-01T10:05:00Z",
         "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000001",
@@ -145,7 +145,7 @@
        "code": null,
        "passport": {
         "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
-        "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+        "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
         "validFrom": "2026-12-01T10:00:00Z",
         "validUntil": "2026-12-01T10:05:00Z",
         "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000001",
@@ -198,7 +198,7 @@
        "code": null,
        "passport": {
         "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
-        "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+        "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
         "validFrom": "2026-12-01T10:00:00Z",
         "validUntil": "2026-12-01T10:05:00Z",
         "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000001",
@@ -260,7 +260,7 @@
        "code": null,
        "passport": {
         "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
-        "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+        "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
         "validFrom": "2026-12-01T10:00:00Z",
         "validUntil": "2026-12-01T10:05:00Z",
         "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000006",
@@ -313,7 +313,7 @@
        "code": "nonce_replay",
        "passport": {
         "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
-        "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+        "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
         "validFrom": "2026-12-01T10:00:00Z",
         "validUntil": "2026-12-01T10:05:00Z",
         "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000006",
@@ -366,7 +366,7 @@
        "code": null,
        "passport": {
         "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
-        "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+        "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
         "validFrom": "2026-12-01T10:00:00Z",
         "validUntil": "2026-12-01T10:05:00Z",
         "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000006",
@@ -449,7 +449,7 @@
        "code": null,
        "passport": {
         "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
-        "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+        "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
         "validFrom": "2026-12-01T10:00:00Z",
         "validUntil": "2026-12-01T10:05:00Z",
         "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000006",
@@ -533,7 +533,7 @@
        "code": null,
        "passport": {
         "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
-        "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+        "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
         "validFrom": "2026-12-01T10:00:00Z",
         "validUntil": "2026-12-01T10:05:00Z",
         "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000006",
@@ -627,7 +627,7 @@
        "code": null,
        "passport": {
         "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
-        "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+        "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
         "validFrom": "2026-12-01T10:00:00Z",
         "validUntil": "2026-12-01T10:05:00Z",
         "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000009",
@@ -653,7 +653,7 @@
        "code": "nonce_replay",
        "passport": {
         "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
-        "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+        "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
         "validFrom": "2026-12-01T10:00:00Z",
         "validUntil": "2026-12-01T10:05:00Z",
         "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000009",
@@ -679,7 +679,7 @@
        "code": null,
        "passport": {
         "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
-        "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+        "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
         "validFrom": "2026-12-01T10:00:00Z",
         "validUntil": "2026-12-01T10:05:00Z",
         "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000009",
@@ -716,7 +716,7 @@
        "code": null,
        "passport": {
         "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
-        "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+        "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
         "validFrom": "2026-12-01T10:00:00Z",
         "validUntil": "2026-12-01T10:05:00Z",
         "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000009",
@@ -791,7 +791,7 @@
        "code": null,
        "passport": {
         "sub": "did:web:agent.example",
-        "iss": "did:web:agent.example",
+        "issuer": "did:web:agent.example",
         "validFrom": "2026-12-01T10:00:00Z",
         "validUntil": "2026-12-01T10:05:00Z",
         "credentialId": "urn:uuid:00000000-0000-4000-8000-00000000000c",
@@ -817,7 +817,7 @@
        "code": "nonce_replay",
        "passport": {
         "sub": "did:web:agent.example",
-        "iss": "did:web:agent.example",
+        "issuer": "did:web:agent.example",
         "validFrom": "2026-12-01T10:00:00Z",
         "validUntil": "2026-12-01T10:05:00Z",
         "credentialId": "urn:uuid:00000000-0000-4000-8000-00000000000c",
@@ -843,7 +843,7 @@
        "code": null,
        "passport": {
         "sub": "did:web:agent.example",
-        "iss": "did:web:agent.example",
+        "issuer": "did:web:agent.example",
         "validFrom": "2026-12-01T10:00:00Z",
         "validUntil": "2026-12-01T10:05:00Z",
         "credentialId": "urn:uuid:00000000-0000-4000-8000-00000000000c",
@@ -900,7 +900,7 @@
        "code": null,
        "passport": {
         "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
-        "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+        "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
         "validFrom": "2026-12-01T10:00:00Z",
         "validUntil": "2026-12-01T10:05:00Z",
         "credentialId": "urn:uuid:00000000-0000-4000-8000-00000000000f",
@@ -927,7 +927,7 @@
        "code": "nonce_replay",
        "passport": {
         "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
-        "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+        "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
         "validFrom": "2026-12-01T10:00:00Z",
         "validUntil": "2026-12-01T10:05:00Z",
         "credentialId": "urn:uuid:00000000-0000-4000-8000-00000000000f",
@@ -954,7 +954,7 @@
        "code": null,
        "passport": {
         "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
-        "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+        "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
         "validFrom": "2026-12-01T10:00:00Z",
         "validUntil": "2026-12-01T10:05:00Z",
         "credentialId": "urn:uuid:00000000-0000-4000-8000-00000000000f",
@@ -1007,7 +1007,7 @@
        "code": null,
        "passport": {
         "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
-        "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+        "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
         "validFrom": "2026-12-01T10:00:00Z",
         "validUntil": "2026-12-01T10:05:00Z",
         "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000015",
@@ -1061,7 +1061,7 @@
        "code": null,
        "passport": {
         "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
-        "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+        "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
         "validFrom": "2026-12-01T10:00:00Z",
         "validUntil": "2026-12-01T10:05:00Z",
         "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000018",
@@ -1139,7 +1139,7 @@
        "code": null,
        "passport": {
         "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
-        "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+        "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
         "validFrom": "2026-12-01T10:00:00Z",
         "validUntil": "2026-12-01T10:05:00Z",
         "credentialId": "urn:uuid:00000000-0000-4000-8000-00000000000d",
@@ -1195,7 +1195,7 @@
        "code": null,
        "passport": {
         "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
-        "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+        "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
         "validFrom": "2026-12-01T10:00:00Z",
         "validUntil": "2026-12-01T10:05:00Z",
         "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000026",
@@ -1263,7 +1263,7 @@
        "code": null,
        "passport": {
         "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
-        "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+        "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
         "validFrom": "2026-12-01T10:00:00Z",
         "validUntil": "2026-12-01T10:05:00Z",
         "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000028",
@@ -1302,7 +1302,7 @@
        "code": null,
        "passport": {
         "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
-        "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+        "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
         "validFrom": "2026-12-01T10:00:00Z",
         "validUntil": "2026-12-01T10:05:00Z",
         "credentialId": "urn:uuid:00000000-0000-4000-8000-00000000002d",
@@ -1409,7 +1409,7 @@
        "code": null,
        "passport": {
         "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
-        "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+        "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
         "validFrom": "2026-12-01T10:00:00Z",
         "validUntil": "2026-12-01T10:05:00Z",
         "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000030",
@@ -1451,7 +1451,7 @@
        "code": "nonce_replay",
        "passport": {
         "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
-        "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+        "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
         "validFrom": "2026-12-01T10:00:00Z",
         "validUntil": "2026-12-01T10:05:00Z",
         "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000030",
@@ -1493,7 +1493,7 @@
        "code": null,
        "passport": {
         "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
-        "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+        "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
         "validFrom": "2026-12-01T10:00:00Z",
         "validUntil": "2026-12-01T10:05:00Z",
         "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000030",

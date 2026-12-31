@@ -184,7 +184,7 @@ func VerifyChainAgainstHead(entries []map[string]any, head, count any, genesisPr
 // BuildBlackboxHead signs the head of a black-box log (entry count plus last
 // hash). The robot is the issuer and the subject. A zero validFrom uses now; a
 // zero validSeconds omits validUntil.
-func BuildBlackboxHead(robotSigner *signer.Signer, head string, entryCount int, validFrom time.Time, validSeconds int) (map[string]any, error) {
+func BuildBlackboxHead(robotSigner *signer.Signer, head string, entryCount int, validFrom time.Time, validSeconds int, how ...Signing) (map[string]any, error) {
 	p := map[string]any{"robotDid": robotSigner.DID(), "logHead": head, "entryCount": entryCount}
 	if validFrom.IsZero() {
 		validFrom = time.Now().UTC()
@@ -193,7 +193,7 @@ func BuildBlackboxHead(robotSigner *signer.Signer, head string, entryCount int, 
 	if validSeconds > 0 {
 		p["validUntil"] = iso(validFrom.Add(time.Duration(validSeconds) * time.Second))
 	}
-	return build(robotSigner, "build_blackbox_head", withParams(p))
+	return build(robotSigner, "build_blackbox_head", withParams(p), signing(how))
 }
 
 // VerifyBlackboxHead verifies a log against the robot's signed head: the head
@@ -222,6 +222,10 @@ type BuildKillswitchOptions struct {
 	Scope        []string // nil omits the field
 	ValidSeconds int      // 0 omits validUntil
 	ValidFrom    time.Time
+	// PostQuantum says whether the credential carries the ML-DSA proof beside
+	// the Ed25519 one. nil, the default, means yes, so the signer needs its
+	// ML-DSA key. signer.Bool(false) signs with the Ed25519 key alone.
+	PostQuantum *bool
 }
 
 // BuildKillswitchCredential builds a signed KillSwitchCredential proving who
@@ -236,7 +240,7 @@ func BuildKillswitchCredential(authority *signer.Signer, opts BuildKillswitchOpt
 	if _, err := windowArgs(p, opts.ValidFrom, opts.ValidSeconds, "validFrom"); err != nil {
 		return nil, err
 	}
-	return build(authority, "build_killswitch_credential", withParams(p))
+	return build(authority, "build_killswitch_credential", withParams(p), opts.PostQuantum)
 }
 
 // VerifyKillswitchCredential verifies a KillSwitchCredential bound to its

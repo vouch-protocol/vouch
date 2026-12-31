@@ -3,7 +3,6 @@ package signer
 import (
 	"bytes"
 	"crypto/ed25519"
-	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -15,8 +14,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/cloudflare/circl/sign/mldsa/mldsa44"
 	"github.com/vouch-protocol/vouch/go-sidecar/internal/core"
+	"github.com/vouch-protocol/vouch/go-sidecar/internal/pqdefault"
 	"github.com/vouch-protocol/vouch/go-sidecar/internal/pyjson"
 	"github.com/vouch-protocol/vouch/go-sidecar/internal/readfile"
 	"github.com/vouch-protocol/vouch/go-sidecar/internal/shown"
@@ -38,10 +37,45 @@ type AgentIdentity struct {
 	// signs with these and with no other: a key that is neither saved nor
 	// published is one nobody can check.
 	held map[string]any
+	// chain is the grant chain this identity works under (root first), when
+	// it was made by Helper or IssueReplica, or was given its job card once:
+	// Sign, Delegate, Helper and SignCall use it when no grant is given.
+	// chainMu guards it, as one identity may sign from many goroutines.
+	chainMu sync.Mutex
+	chain   []map[string]any
+}
+
+// heldOwn is the chain this identity holds, or nil.
+func (a *AgentIdentity) heldOwn() []map[string]any {
+	a.chainMu.Lock()
+	defer a.chainMu.Unlock()
+	return a.chain
+}
+
+// hold sets the chain this identity works under.
+func (a *AgentIdentity) hold(chain []map[string]any) {
+	a.chainMu.Lock()
+	defer a.chainMu.Unlock()
+	a.chain = chain
+}
+
+// keep remembers a chain given once, so later calls need no ParentChain. A
+// chain this identity already holds is kept.
+func (a *AgentIdentity) keep(chain, given []map[string]any) {
+	if given == nil {
+		return
+	}
+	a.chainMu.Lock()
+	defer a.chainMu.Unlock()
+	if a.chain == nil {
+		a.chain = chain
+	}
 }
 
 // NewAgentIdentity makes a new identity, with its Ed25519 key and its ML-DSA-44
-// post-quantum key. With a domain it is
+// post-quantum key: it signs both proofs by default. For an ML-DSA-65 key,
+// make one with GenerateMLDSAKey(AlgorithmMLDSA65) and pass it to
+// LoadAgentIdentity as Config.MLDSAPrivateKey. With a domain it is
 // did:web:<domain>; with "" it is a did:key, which anyone can check with
 // nothing to look up.
 //
@@ -52,12 +86,17 @@ func NewAgentIdentity(domain string) (*AgentIdentity, error) {
 	if err != nil {
 		return nil, err
 	}
-	// The identity holds its post-quantum key from the start, so Save keeps it.
-	_, postQuantum, err := mldsa44.GenerateKey(rand.Reader)
-	if err != nil {
-		return nil, fmt.Errorf("vouch: ML-DSA-44 keygen failed: %w", err)
+	cfg := Config{DID: made.DID, Ed25519Seed: made.Seed}
+	if pqdefault.On() {
+		// The identity holds its post-quantum key (ML-DSA-44) from the
+		// start, so it signs both proofs and Save keeps the key.
+		_, postQuantum, err := GenerateMLDSAKey(AlgorithmMLDSA44)
+		if err != nil {
+			return nil, fmt.Errorf("vouch: ML-DSA-44 keygen failed: %w", err)
+		}
+		cfg.MLDSAPrivateKey = postQuantum
 	}
-	return LoadAgentIdentity(Config{DID: made.DID, Ed25519Seed: made.Seed, MLDSA44PrivateKey: postQuantum})
+	return LoadAgentIdentity(cfg)
 }
 
 // LoadAgentIdentity opens an identity from the DID and the 32 byte seed you
@@ -103,23 +142,17 @@ func LoadAgentIdentity(cfg Config) (*AgentIdentity, error) {
 	}
 	// New makes keys of its own for the ones it is not given. An identity signs
 	// with its own keys only, so those are dropped.
-	if cfg.MLDSAPrivateKey == nil {
-		s.mldsaPrivate, s.mldsaPublic = nil, nil
-	}
-	if cfg.MLDSA44PrivateKey == nil {
-		s.mldsa44Private, s.mldsa44Public = nil, nil
+	if cfg.TokenMLDSA65PrivateKey == nil {
+		s.tokenPrivate, s.tokenPublic = nil, nil
 	}
 	held := map[string]any{}
-	if cfg.MLDSA44PrivateKey != nil {
-		secret, err := cfg.MLDSA44PrivateKey.MarshalBinary()
+	if !isNilValue(cfg.MLDSAPrivateKey) {
+		secret, err := cfg.MLDSAPrivateKey.MarshalBinary()
 		if err != nil {
 			return nil, err
 		}
-		public, err := cfg.MLDSA44PrivateKey.Public().(*mldsa44.PublicKey).MarshalBinary()
-		if err != nil {
-			return nil, err
-		}
-		held["mldsa44SecretKey"], held["mldsa44PublicKey"] = secret, public
+		public := mldsaPublicBytes(s.mldsaPublic)
+		held["mldsaSecretKey"], held["mldsaPublicKey"] = secret, public
 	}
 	if cfg.SLHDSA128SecretKey != nil {
 		held["slhdsa128SecretKey"], held["slhdsa128PublicKey"] = bytes.Clone(cfg.SLHDSA128SecretKey), s.slhdsa128Public
@@ -156,8 +189,8 @@ func openSaved(cfg *Config) error {
 		Keys struct {
 			DID             string `json:"did"`
 			Ed25519Seed     []byte `json:"ed25519Seed"`
-			MLDSA44Secret   []byte `json:"mldsa44SecretKey"`
-			MLDSA44Public   []byte `json:"mldsa44PublicKey"`
+			MLDSASecret     []byte `json:"mldsaSecretKey"`
+			MLDSAPublic     []byte `json:"mldsaPublicKey"`
 			SLHDSA128Secret []byte `json:"slhdsa128SecretKey"`
 		} `json:"keys"`
 	}
@@ -165,16 +198,16 @@ func openSaved(cfg *Config) error {
 		return err
 	}
 	cfg.DID, cfg.Ed25519Seed = found.Keys.DID, found.Keys.Ed25519Seed
-	if found.Keys.MLDSA44Secret != nil && cfg.MLDSA44PrivateKey == nil {
-		key := new(mldsa44.PrivateKey)
-		if err := key.UnmarshalBinary(found.Keys.MLDSA44Secret); err != nil {
+	if found.Keys.MLDSASecret != nil && cfg.MLDSAPrivateKey == nil {
+		key, err := ParseMLDSAPrivateKey(found.Keys.MLDSASecret)
+		if err != nil {
 			return errors.New("vouch: the saved post-quantum key cannot be read")
 		}
-		public, err := key.Public().(*mldsa44.PublicKey).MarshalBinary()
-		if err != nil || !bytes.Equal(public, found.Keys.MLDSA44Public) {
+		public := mldsaPublicBytes(mldsaPublicOf(key))
+		if public == nil || !bytes.Equal(public, found.Keys.MLDSAPublic) {
 			return errors.New("vouch: the saved post-quantum keys do not belong together")
 		}
-		cfg.MLDSA44PrivateKey = key
+		cfg.MLDSAPrivateKey = key
 	}
 	if found.Keys.SLHDSA128Secret != nil && cfg.SLHDSA128SecretKey == nil {
 		cfg.SLHDSA128SecretKey = found.Keys.SLHDSA128Secret
@@ -299,12 +332,15 @@ func (a *AgentIdentity) PublicKey() ed25519.PublicKey {
 func (a *AgentIdentity) Signer() *Signer { return a.signer }
 
 // Sign signs one action as a Vouch Credential, as Signer.Sign does. Under a
-// grant (ParentCredential, ParentChain, or the one VOUCH_GRANT names) an
-// action outside the grant is refused. Say what the action spends with
-// Intent: map[string]any{"amount": 50}.
+// grant (ParentCredential, ParentChain, the chain this identity was made with,
+// or the one VOUCH_GRANT names) an action outside the grant is refused. Say
+// what the action spends with Intent: map[string]any{"amount": 50}.
 func (a *AgentIdentity) Sign(opts SignOptions) (map[string]any, error) {
 	if len(opts.DelegationChain) > 0 {
 		return a.signer.Sign(opts)
+	}
+	if opts.ParentCredential == nil && opts.ParentChain == nil {
+		opts.ParentChain = a.heldOwn()
 	}
 	chain, err := a.grantFor(opts.ParentCredential, opts.ParentChain)
 	if err != nil {
@@ -335,8 +371,13 @@ type DelegateOptions struct {
 	// ReputationScore is this agent's own, from 0 to 100.
 	ReputationScore *int
 	// ParentChain is the grant chain this agent holds, to pass on part of it.
-	// Left out, it is the grant VOUCH_GRANT names, when there is one.
+	// Left out, it is the chain this identity was made with (Helper,
+	// IssueReplica), else the grant VOUCH_GRANT names, when there is one.
 	ParentChain []map[string]any
+	// PostQuantum says whether the grant carries the post-quantum proofs
+	// too. nil, the default, means yes; Bool(false) signs it with the
+	// Ed25519 key alone (as SignOptions.PostQuantum).
+	PostQuantum *bool
 }
 
 // Delegate gives another agent a permission, or part of the one this agent
@@ -350,6 +391,9 @@ func (a *AgentIdentity) Delegate(opts DelegateOptions) ([]map[string]any, error)
 		return nil, err
 	} else if problem != "" {
 		return nil, errors.New(problem)
+	}
+	if opts.ParentChain == nil {
+		opts.ParentChain = a.heldOwn()
 	}
 	intent := map[string]any{"action": opts.Action, "target": opts.Target, "resource": opts.Resource, "delegatee": opts.To}
 	if opts.MaxSpend != nil {
@@ -368,6 +412,7 @@ func (a *AgentIdentity) Delegate(opts DelegateOptions) ([]map[string]any, error)
 	}
 	grant, err := a.signer.Sign(SignOptions{
 		Intent: intent, ValidSeconds: opts.ValidSeconds, ReputationScore: opts.ReputationScore, ParentChain: chain,
+		PostQuantum: opts.PostQuantum,
 	})
 	if err != nil {
 		return nil, underOperatorGrant(operator, err)
@@ -379,8 +424,11 @@ func (a *AgentIdentity) Delegate(opts DelegateOptions) ([]map[string]any, error)
 }
 
 // Verify checks a credential, given as a JSON object or as its text. One this
-// agent signed is checked with its own key, and any other as VerifyWith checks
-// it: the options say whose key to use and who may start a chain of grants.
+// agent signed is checked with its own keys (Ed25519, and ML-DSA when it holds
+// one, whose proof is then required), and any other as VerifyWith checks it:
+// the options say whose key to use and who may start a chain of grants. As
+// every verifier, it refuses a credential with no post-quantum proof unless
+// WithRequirePostQuantum(false) is given.
 // Outcome.Valid is the answer, and Outcome.Reason says why not.
 //
 // A credential is accepted once. A second time it is refused, unless an option
@@ -395,7 +443,11 @@ func (a *AgentIdentity) Verify(credential any, opts ...VerifyOption) (VerifyOutc
 		opts = append([]VerifyOption{WithCredentialText(text)}, opts...)
 	}
 	if credentialIssuerDID(read) == a.DID() {
-		opts = append([]VerifyOption{WithPublicKey(a.signer.PublicKeyEd25519())}, opts...)
+		own := []VerifyOption{WithPublicKey(a.signer.PublicKeyEd25519())}
+		if mldsa := a.signer.PublicKeyMLDSA(); mldsa != nil {
+			own = append(own, WithMLDSAPublicKey(mldsa))
+		}
+		opts = append(own, opts...)
 	}
 	return VerifyWithOutcome(read, opts...)
 }

@@ -1,6 +1,6 @@
 package signer
 
-// Which record came first, shown by a public log (new in the next release),
+// Which record came first, shown by a public log (new in sidecar 1.0.0),
 // as vouch.profiles.pacing.ordering does it in Python. The rules, and every
 // reason, are the Rust core's. Records are JSON objects. An error is a
 // refusal.

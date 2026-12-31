@@ -166,7 +166,7 @@ function call(core: Core, world: World, n: number, list: string | null): Answer 
         now: iso(new Date()),
         clockSkewSeconds: 30,
         checkStatus: false,
-        trustedRoots: [world.agent.did_key],
+        trustedRoot: [world.agent.did_key],
         ...(list !== null && { revokedList: list }),
       }),
     ),

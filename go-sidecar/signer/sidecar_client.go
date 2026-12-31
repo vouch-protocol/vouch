@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/vouch-protocol/vouch/go-sidecar/help"
+	"github.com/vouch-protocol/vouch/go-sidecar/internal/pqdefault"
 )
 
 // DefaultSidecarURL is where a sidecar listens unless told otherwise.
@@ -118,8 +119,10 @@ type SidecarSignOptions struct {
 	ParentChain      []map[string]any
 	ReputationScore  *int
 	CredentialStatus map[string]any
-	// PostQuantum asks for post-quantum signatures too.
-	PostQuantum bool
+	// PostQuantum asks for post-quantum signatures too (/sign/hybrid). nil,
+	// the default, asks for them; Bool(false) asks for the Ed25519 one
+	// alone (/sign).
+	PostQuantum *bool
 }
 
 // Sign asks the sidecar to sign intent. It returns the credential (a
@@ -146,7 +149,7 @@ func (c *SidecarClient) Sign(ctx context.Context, intent map[string]any, options
 		body["credentialStatus"] = opts.CredentialStatus
 	}
 	path := "/sign"
-	if opts.PostQuantum {
+	if pqdefault.Resolve(opts.PostQuantum) {
 		path = "/sign/hybrid"
 	}
 	return c.call(ctx, "POST", path, body)

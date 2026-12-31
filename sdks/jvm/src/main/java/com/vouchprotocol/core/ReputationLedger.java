@@ -12,7 +12,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
 
-/** Verified receipts in memory, each counted once (new in the next release). */
+/** Verified receipts in memory, each counted once (new in 5.0.0). */
 public final class ReputationLedger {
 
     private static final class Held {
@@ -170,7 +170,7 @@ public final class ReputationLedger {
      * @param agent whose score
      * @param validSeconds how long it lasts, or null
      */
-    public synchronized String snapshot(VouchAgent issuer, String agent, Long validSeconds) {
+    public synchronized String snapshot(AgentIdentity issuer, String agent, Long validSeconds) {
         Map<String, Object> score = scored(agent, null);
         return Reputation.buildReputationCredential(issuer, agent, GuardNative.write(score.get("score")),
                 (String) score.get("evidenceRoot"), (long) counted(agent, score), validSeconds);

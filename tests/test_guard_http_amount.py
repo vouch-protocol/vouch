@@ -17,7 +17,7 @@ import pytest
 from _guard_kit import allow_all, identity, policy
 
 from vouch.guard import Guard
-from vouch.replay import MemoryNonceTracker
+from vouch.replay import MemoryReplayStore
 
 TARGET = "payments.example.com"
 #: FastAPI takes forms only with python-multipart.
@@ -54,7 +54,7 @@ def test_an_amount_counts_only_where_the_route_reads_it(caplog):
     route_guard = RouteGuard(
         Guard(
             policy({"roots": [root]}, [allow_all()], target=TARGET, checks={"revocation": False}),
-            replay_store=MemoryNonceTracker(),
+            replay_store=MemoryReplayStore(),
         )
     )
     ran = []
@@ -547,7 +547,7 @@ def test_the_routes_own_code_runs_only_for_a_caller_who_may():
     _, stranger = identity()
     api = FastAPI()
     rules = policy({"issuers": [did]}, [allow_all()], target=TARGET)
-    route_guard = RouteGuard(Guard(rules, replay_store=MemoryNonceTracker()))
+    route_guard = RouteGuard(Guard(rules, replay_store=MemoryReplayStore()))
     guarded = [Depends(route_guard(action="pay", resource="pay/bob", amount="total"))]
     looked_up, ran = [], []
 

@@ -6,7 +6,7 @@ import * as crypto from 'node:crypto';
 
 import { describe, expect, it } from 'vitest';
 
-import { Agent, MemoryReplayStore, ReplayStoreError, Verifier } from '../src/index';
+import { AgentIdentity, MemoryReplayStore, ReplayStoreError, Verifier } from '../src/index';
 
 const key = (name: string) => crypto.createHash('sha256').update(name).digest('hex');
 const MINUTE = 60_000;
@@ -75,7 +75,7 @@ describe('the memory replay store when the clock is set back', () => {
   });
 
   it('has the verifier refuse a used credential', async () => {
-    const agent = await Agent.create(undefined, { persist: false });
+    const agent = await AgentIdentity.create(undefined, { persist: false });
     const real = Math.floor(Date.now() / 1000) * 1000;
     // The computer's clock jumps ahead with the verifier's, and is set back.
     const store = new MemoryReplayStore({ maxEntries: 2, now: () => real + 120 * MINUTE });
@@ -89,10 +89,10 @@ describe('the memory replay store when the clock is set back', () => {
         requirePinnedDidKey: false,
         allowDidResolution: false,
       } as never);
-    expect((await check(used, real + 1000)).isValid).toBe(true);
+    expect((await check(used, real + 1000)).valid).toBe(true);
     store.checkAndMark(key('another'), real + MINUTE, real);
-    expect((await check(ahead, real + 120 * MINUTE + 1000)).isValid).toBe(true);
+    expect((await check(ahead, real + 120 * MINUTE + 1000)).valid).toBe(true);
     const again = await check(used, real + 5000);
-    expect([again.isValid, again.error]).toEqual([false, 'the replay store could not answer']);
+    expect([again.valid, again.reason]).toEqual([false, 'the replay store could not answer']);
   });
 });

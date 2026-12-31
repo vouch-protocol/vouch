@@ -299,7 +299,7 @@ def adapter():
 
         @api.get("/items")
         async def items(passport=Depends(route_guard(action="read"))):  # noqa: B008
-            return {"iss": passport.iss}
+            return {"iss": passport.issuer}
 
         return TestClient(InjectTls(api, tls), raise_server_exceptions=False)
 

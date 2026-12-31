@@ -12,7 +12,7 @@ the exact same bytes as every other Vouch SDK. Apache-2.0.
 - Data Integrity proofs (`eddsa-jcs-2022`): sign + verify, with validity-window checks
 - Post-quantum proof set verification (Ed25519 with ML-DSA-44, SLH-DSA-SHA2-128s, or both), and SLH-DSA keygen, sign and verify. The earlier composite proof is refused
 - BitstringStatusList revocation checks
-- `AgentIdentity` holds an identity, signs and verifies. It is a `VouchAgent` with a clearer name, so code that uses `VouchAgent` keeps working. Python, TypeScript, C++, Swift, .NET and Java all use the name `AgentIdentity`. (`AgentIdentity` is new in 4.5.0; on 4.4.1 use `VouchAgent`)
+- `AgentIdentity` holds an identity, signs and verifies.
 
 ## Build
 
@@ -64,7 +64,34 @@ Console.WriteLine(d.Allowed ? "go ahead" : d.Help);   // Help says what to do ne
 - To accept callers who hold a grant from you, name yourself as the root: `new Rules(target: "crm", trustedRoot: boss.Did)`.
 - Used credentials are remembered in this process. When several servers take the same calls, give them one shared `IReplayStore` in `GuardOptions`.
 
-## Stop an agent from code (new in 4.5.0)
+## Heartbeats and live passes (new in 5.0.0)
+
+An agent can show every minute that it is still running and still itself. A vitals service checks each heartbeat and answers with a short-lived live pass, which the agent sends with its calls.
+
+```csharp
+using System;
+using System.Text.Json.Nodes;
+using VouchProtocol.Core;
+
+var me = AgentIdentity.Create();
+var service = new Vitals(AgentIdentity.Create());
+
+JsonObject pass = service.Check(me.Heartbeat(service.Did));   // one heartbeat, one live pass
+
+me.StopHeartbeats();
+me.StartHeartbeats(service, every: 60, onProblem: Console.WriteLine);
+Console.WriteLine(me.LivePass?["validUntil"]);                // send me.LivePass with each call
+me.StopHeartbeats();
+```
+
+- `Check` gives the signed live pass, or throws `HeartbeatRefused`. Its message says why in plain words, and `Reasons` holds the codes.
+- For a vitals service on another server, call `StartHeartbeats(did, send)`. `send` delivers the heartbeat and gives back the service's answer.
+- `me.Heartbeat(did)` makes one heartbeat for you to send yourself. `me.Heartbeat(did, retry: true)` makes the last one again after a lost answer.
+- An agent cannot be its own vitals service.
+- `HeartbeatSession` and `CanaryChain` are there when you want to drive the steps yourself.
+
+
+## Stop an agent from code (new in 5.0.0)
 
 Something went wrong with an agent, and you want it out now. A guard can stop it for you, and let it in again later.
 
@@ -81,7 +108,7 @@ gate.Unrevoke("did:key:z6Mk...");                     // let it in again
 - The guard needs its policy in a file, or a list named in `checks.revokedList`. A policy written only in code has no list, so it throws `PolicyException`.
 - Status-list slots, on the computer that gave a grant, stay with the terminal command `vouch revoke` there.
 
-## Every decision is recorded (new in 4.5.0)
+## Every decision is recorded (new in 5.0.0)
 
 A guard writes one line for each decision, allowed or refused, before its answer goes back. The file is `vouch-audit.jsonl` next to your policy file, or in the working directory when the rules are written in code. Each line holds the time, the agent's DID, the tool or action, what it acts on, the decision, the reason for a refusal, the credential's id and the policy's id. It never holds the call's arguments or the credential. Read it with `vouch history <DID>`.
 
@@ -103,15 +130,13 @@ new Guard(policy, new GuardOptions { Audit = Audit.Required });                 
 
 ## Names shared with the other SDKs
 
-The same thing has the same name in every Vouch Protocol SDK. The earlier names keep working and give the same answer.
+The same thing has the same name in every Vouch Protocol SDK, and each thing has one name.
 
-(The options form, with `VerifyOptions` and `TrustedRoot`, is new in 4.5.0; on 4.4.1 pass the values by position, with `VerifyWithRoots` for trusted roots.)
-
-- `Vouch.VerifyWithKeys(credentialJson, options)` verifies a credential with the keys you hold. The options are `PublicKeyB64` (required), `Mldsa44PublicKeyB64`, `Slhdsa128PublicKeyB64`, `Now`, `ClockSkewSeconds`, `TrustedRoot` and `RequirePostQuantum`. C++, Java and Swift use the same option names. The positional `VerifyWithKeys`, `VerifyWithRoots` and `VerifyWithRootKeys` are the earlier forms.
+- `Vouch.VerifyWithKeys(credentialJson, options)` verifies a credential with the keys you hold. The options are `PublicKeyB64` (required), `MldsaPublicKeyB64`, `Slhdsa128PublicKeyB64`, `Now`, `ClockSkewSeconds`, `TrustedRoot` and `RequirePostQuantum`. C++, Java and Swift use the same option names.
 - `TrustedRoot` says who may start a chain of grants: one DID, a list of DIDs, or a map from DID to key. With none, or with an empty list, nobody is trusted.
 - `VouchFleet.VerifyDelegatedChain(credentials, options)` takes `TrustedRoot` too: a map from DID to key, or did:key DIDs, which carry their own key.
-- `Vouch.AttachProof` adds one signature (Ed25519) to a finished credential. `Vouch.Sign` is its earlier name.
-- `Vouch.GenerateSlhdsa128` makes an SLH-DSA key pair. `Vouch.Slhdsa128Generate` is its earlier name.
+- `Vouch.AttachProof` adds one signature (Ed25519) to a finished credential.
+- `Vouch.GenerateSlhdsa128` makes an SLH-DSA key pair.
 
 ```csharp
 string answer = Vouch.VerifyWithKeys(credentialJson, new VerifyOptions
@@ -126,7 +151,7 @@ There are three signatures: Ed25519, ML-DSA-44 and SLH-DSA. `VerifyWithKeys` alw
 ## Check a credential with your agent
 
 ```csharp
-var agent = VouchAgent.Create("agent.example");
+var agent = AgentIdentity.Create("agent.example");
 agent.Trust("did:web:partner.example", partnerPublicKeyB64);   // an issuer you accept
 
 if (agent.Verify(credentialJson))
@@ -152,7 +177,7 @@ if (agent.Verify(credentialJson))
 - **It does not check post-quantum signatures.** It refuses a credential that carries one. `Vouch.VerifyDecision` checks those.
 - **It remembers used credentials only in this agent object.** Another server, or the same program after a restart, does not know them.
 
-`VouchAgent.VerifyWith(credentialJson, publicKeyB64)` is a smaller check. It checks the signature and the dates under the key you give. It does not look at the issuer, at used credentials or at status lists.
+`AgentIdentity.VerifyWith(credentialJson, publicKeyB64)` is a smaller check. It checks the signature and the dates under the key you give. It does not look at the issuer, at used credentials or at status lists.
 
 ### Cancelled credentials
 
@@ -171,7 +196,7 @@ if (!outcome.Valid) Console.WriteLine(outcome.Reason);
 
 Fetch a list over https, and only from the website of an issuer you trust. `Verify` then checks that the issuer signed the list and that it has not ended. A cancelled credential is refused with `revoked` or `suspended`. When a grant is the one that was cancelled, the reason starts with `delegation_`. A grant can name its own status list. Hand that one over too: its URL is in the grant's `credentialStatus.statusListCredential`.
 
-`VouchAgent.Load(did, seedB64, publicKeyB64)` brings back a saved identity. The public key must be the seed's, and a did:key must be that key's own. If they are not, it throws a `VouchException`. Only a did:key is compared with the key. For any other DID, such as a did:web, it checks only that the public key is the seed's. The public key is the text the seed's key gives in base64 or base64url, with or without the "=" at the end.
+`AgentIdentity.Load(did, seedB64, publicKeyB64)` brings back a saved identity. The public key must be the seed's, and a did:key must be that key's own. If they are not, it throws a `VouchException`. Only a did:key is compared with the key. For any other DID, such as a did:web, it checks only that the public key is the seed's. The public key is the text the seed's key gives in base64 or base64url, with or without the "=" at the end.
 
 ## Interop
 

@@ -17,14 +17,13 @@ import { describe, expect, it } from 'vitest';
 
 import { validateChainJson } from '../src/attenuation';
 import { buildProof } from '../src/data-integrity';
-import { buildDualProof, generateMLDSA44KeyPair } from '../src/data-integrity-hybrid';
+import { buildDualProof, generateMLDSAKeyPair } from '../src/data-integrity-hybrid';
 import { buildCompositeProof } from './composite-helper';
 import { encodeEd25519Public } from '../src/multikey';
 import { buildStatusListCredential, buildStatusListEntry, checkCredentialStatus, StatusList, verifyStatus } from '../src/status-list';
 import {
   REASON_KEY_NOT_DID_KEY,
   REASON_NO_KEY,
-  REASON_START_NOT_LISTED,
   untrustedRootReason,
   Verifier,
   verify,
@@ -113,23 +112,23 @@ describe('D29 null is malformed, never absent', () => {
     const doc = unsigned(k.didKey);
     const proof = buildProof(doc, { privateKey: k.priv, verificationMethod: `${k.didKey}#key-1`, created: new Date(FROM) });
     const r = await Verifier.verify({ ...doc, proof: { ...proof, expires: null } }, undefined, 30, base);
-    expect(r.error).toBe("a proof's expires is not a valid time");
+    expect(r.reason).toBe("a proof's expires is not a valid time");
   });
 
   it('a delegationChain of null, {}, "", 0 or false refuses', async () => {
     for (const v of [null, {}, '', 0, false]) {
       const c = sign(unsigned(k.didKey, {}, { delegationChain: v }), k);
-      expect((await Verifier.verify(c, undefined, 30, base)).error, String(v)).toBe('malformed_delegation');
+      expect((await Verifier.verify(c, undefined, 30, base)).reason, String(v)).toBe('malformed_delegation');
     }
     // An empty list is no chain.
     const empty = sign(unsigned(k.didKey, {}, { delegationChain: [] }), k);
-    expect((await Verifier.verify(empty, undefined, 30, base)).isValid).toBe(true);
+    expect((await Verifier.verify(empty, undefined, 30, base)).valid).toBe(true);
   });
 
   it('a parentProofValue of null refuses', async () => {
     const root = newKey();
     const c = chain(root, k, undefined, { parentProofValue: null });
-    expect((await verify(c, undefined, { ...base, trustedRoots: [root.didKey] })).error).toBe('malformed_delegation');
+    expect((await verify(c, undefined, { ...base, trustedRoot: [root.didKey] })).reason).toBe('malformed_delegation');
   });
 
   it('a status list with a null bound refuses', async () => {
@@ -154,8 +153,8 @@ describe('round 3', () => {
 
   it('verifyDelegationChain refuses a delegationChain of null, like the full verifier', async () => {
     const c = sign(unsigned(k.didKey, {}, { delegationChain: null }), k);
-    expect(await verifyDelegationChain(c, { ...base, trustedRoots: [k.didKey] })).toBe('malformed_delegation');
-    expect((await Verifier.verify(c, undefined, 30, base)).error).toBe('malformed_delegation');
+    expect(await verifyDelegationChain(c, { ...base, trustedRoot: [k.didKey] })).toBe('malformed_delegation');
+    expect((await Verifier.verify(c, undefined, 30, base)).reason).toBe('malformed_delegation');
     const none = sign(unsigned(k.didKey), k);
     expect(await verifyDelegationChain(none, base)).toBeNull();
   });
@@ -163,9 +162,9 @@ describe('round 3', () => {
   it('only false turns replay protection off; null means the default; anything else is an error', async () => {
     const c = sign(unsigned(k.didKey), k);
     const o = { now: NOW, allowDidResolution: false, requirePinnedDidKey: false };
-    expect((await verify(c, undefined, { ...o, replayStore: null })).isValid).toBe(true);
-    expect((await verify(c, undefined, { ...o, replayStore: null })).error).toBe('this credential was already used');
-    expect((await verify(c, undefined, { ...o, replayStore: false })).isValid).toBe(true);
+    expect((await verify(c, undefined, { ...o, replayStore: null })).valid).toBe(true);
+    expect((await verify(c, undefined, { ...o, replayStore: null })).reason).toBe('this credential was already used');
+    expect((await verify(c, undefined, { ...o, replayStore: false })).valid).toBe(true);
     for (const bad of [0, '', 'no', {}, true, 1]) {
       await expect(verify(c, undefined, { ...o, replayStore: bad as never })).rejects.toThrow(TypeError);
       await expect(new Verifier().checkVouchCredential(c, { ...o, replayStore: bad as never })).rejects.toThrow(TypeError);
@@ -184,7 +183,7 @@ describe('round 3', () => {
         ).rejects.toThrow(TypeError);
       }
     }
-    expect((await Verifier.verify(c, undefined, 30, { ...base, maxReplayWindowSeconds: 1 })).isValid).toBe(true);
+    expect((await Verifier.verify(c, undefined, 30, { ...base, maxReplayWindowSeconds: 1 })).valid).toBe(true);
   });
 });
 
@@ -204,16 +203,16 @@ describe('D30 the chain is pre-checked before anything is fetched', () => {
         throw new Error('no');
       },
     };
-    const r = await Verifier.verify(c, undefined, 30, { ...base, ...spy, allowDidResolution: true, trustedRoots: ['did:web:other.example'] });
-    expect(r.error).toBe(untrustedRootReason(root.didKey, true));
-    expect(r.error).toBe(
+    const r = await Verifier.verify(c, undefined, 30, { ...base, ...spy, allowDidResolution: true, trustedRoot: ['did:web:other.example'] });
+    expect(r.reason).toBe(untrustedRootReason(root.didKey, true));
+    expect(r.reason).toBe(
       `the chain's starting point is not trusted: run \`vouch trust ${root.didKey}\` (it is not one of the trusted roots)`
     );
     const broken = JSON.parse(JSON.stringify(c));
     broken.credentialSubject.delegationChain[0].subject = 'did:key:someone-else';
-    const r2 = await Verifier.verify(sign(broken, leaf), undefined, 30, { ...base, ...spy, trustedRoots: [root.didKey] });
-    expect(r2.error).toBe('delegation_subject_issuer_mismatch');
-    expect(await verifyDelegationChain(c, { ...base, ...spy, trustedRoots: ['did:web:other.example'] })).toBe('untrusted_principal');
+    const r2 = await Verifier.verify(sign(broken, leaf), undefined, 30, { ...base, ...spy, trustedRoot: [root.didKey] });
+    expect(r2.reason).toBe('delegation_subject_issuer_mismatch');
+    expect(await verifyDelegationChain(c, { ...base, ...spy, trustedRoot: ['did:web:other.example'] })).toBe('untrusted_principal');
     expect(calls).toBe(0);
   });
 
@@ -228,7 +227,7 @@ describe('D30 the chain is pre-checked before anything is fetched', () => {
       maxFetchMs: 150,
       fetchDidDocument: () => new Promise(() => {}), // never answers
     });
-    expect(r.isValid).toBe(false);
+    expect(r.valid).toBe(false);
     expect(Date.now() - t).toBeLessThan(2000);
   });
 });
@@ -241,64 +240,65 @@ describe('D31 a supplied key must be the did:key issuer\'s key', () => {
   it('an explicit key of another key refuses even though it signed', async () => {
     // other signs a credential that claims k's did:key as issuer.
     const forged = sign(unsigned(k.didKey), other);
-    expect((await Verifier.verify(forged, other.multikey, 30, base)).error).toBe(REASON_KEY_NOT_DID_KEY);
-    expect((await Verifier.verify(c(), k.multikey, 30, base)).isValid).toBe(true);
+    expect((await Verifier.verify(forged, other.multikey, 30, base)).reason).toBe(REASON_KEY_NOT_DID_KEY);
+    expect((await Verifier.verify(c(), k.multikey, 30, base)).valid).toBe(true);
   });
 
   it('a trusted-root key or a resolver answer for a did:key must match too', async () => {
     const forged = sign(unsigned(k.didKey), other);
-    const v = new Verifier({ trustedRoots: { [k.didKey]: other.jwk as never } });
-    expect((await v.checkVouchCredential(forged, base)).error).toBe(REASON_NO_KEY);
+    const v = new Verifier({ trustedRoot: { [k.didKey]: other.jwk as never } });
+    expect((await v.checkVouchCredential(forged, base)).reason).toBe(REASON_NO_KEY);
     // The honest credential too: the pinned key is the only one used for the DID.
-    expect((await v.checkVouchCredential(c(), base)).error).toBe(REASON_NO_KEY);
+    expect((await v.checkVouchCredential(c(), base)).reason).toBe(REASON_NO_KEY);
     const viaResolver = await Verifier.verify(c(), undefined, 30, { ...base, keyResolver: () => other.multikey });
-    expect(viaResolver.error).toBe(REASON_NO_KEY);
+    expect(viaResolver.reason).toBe(REASON_NO_KEY);
   });
 
   it('an unusable pinned key refuses; it never falls back to the DID', async () => {
     const r = await Verifier.verify(c(), undefined, 30, { ...base, keyResolver: () => 'zNotAKey' });
-    expect(r.error).toBe(REASON_NO_KEY);
+    expect(r.reason).toBe(REASON_NO_KEY);
     const v = new Verifier();
-    (v as unknown as { trustedRootsRaw: Map<string, unknown> }).trustedRootsRaw.set(k.didKey, 'garbage');
-    expect((await v.checkVouchCredential(c(), base)).error).toBe(REASON_NO_KEY);
+    (v as unknown as { trustedKeys: Map<string, unknown> }).trustedKeys.set(k.didKey, 'garbage');
+    expect((await v.checkVouchCredential(c(), base)).reason).toBe(REASON_NO_KEY);
   });
 
   it('a did:key that does not decode refuses', async () => {
     const bad = 'did:key:z6MkNotAValidKey';
     const cred = sign(unsigned(bad), k);
-    expect((await Verifier.verify(cred, k.multikey, 30, base)).error).toBe(REASON_KEY_NOT_DID_KEY);
-    expect((await Verifier.verify(cred, undefined, 30, base)).error).toBe(REASON_NO_KEY);
+    expect((await Verifier.verify(cred, k.multikey, 30, base)).reason).toBe(REASON_KEY_NOT_DID_KEY);
+    expect((await Verifier.verify(cred, undefined, 30, base)).reason).toBe(REASON_NO_KEY);
   });
 });
 
 describe('D32 grant proofs', () => {
   const root = newKey();
   const leaf = newKey();
-  const ml = generateMLDSA44KeyPair();
+  const ml = generateMLDSAKeyPair();
   const grantDoc = unsigned(root.didKey, {}, {}, { resource: 'https://mail.example.com', delegatee: leaf.didKey });
   const dual = {
     ...grantDoc,
     proof: buildDualProof(grantDoc, {
       ed25519PrivateKey: root.priv,
-      mldsa44SecretKey: ml.secretKey,
+      mldsaSecretKey: ml.secretKey,
       ed25519VerificationMethod: `${root.didKey}#key-1`,
       created: new Date(FROM),
     }),
   };
   const badMl = JSON.parse(JSON.stringify(dual));
   badMl.proof[1].proofValue = 'u' + Buffer.alloc(2420, 7).toString('base64url');
-  const opts = { ...base, trustedRoots: [root.didKey] };
+  const opts = { ...base, trustedRoot: [root.didKey] };
 
   it('the ML-DSA member is checked with its key, and refuses the grant without one', async () => {
-    const known = { ...opts, mldsa44KeyResolver: (d: string) => (d === root.didKey ? ml.publicKey : null) };
-    expect((await verify(chain(root, leaf, dual), undefined, known)).isValid).toBe(true);
-    expect((await verify(chain(root, leaf, badMl), undefined, known)).error).toBe('delegation_signature_invalid');
+    const known = { ...opts, mldsaKeyResolver: (d: string) => (d === root.didKey ? ml.publicKey : null) };
+    expect((await verify(chain(root, leaf, dual), undefined, known)).valid).toBe(true);
+    expect((await verify(chain(root, leaf, badMl), undefined, known)).reason).toBe('delegation_signature_invalid');
     // Every proof on a grant verifies with a key the verifier knows, so an
     // ML-DSA member whose key is not known refuses the grant.
-    expect((await verify(chain(root, leaf, badMl), undefined, opts)).error).toBe('delegation_signature_invalid');
-    // Required (for the grants here): refused without the key, accepted with it.
+    expect((await verify(chain(root, leaf, badMl), undefined, opts)).reason).toBe('delegation_signature_invalid');
+    // Required (for the grants here): refused without the key, as a missing
+    // ML-DSA key, and accepted with it.
     expect(await verifyDelegationChain(chain(root, leaf, dual), { ...opts, requirePostQuantum: true })).toBe(
-      'delegation_signature_invalid'
+      'missing_mldsa_key'
     );
     expect(await verifyDelegationChain(chain(root, leaf, dual), { ...known, requirePostQuantum: true })).toBeNull();
   });
@@ -308,14 +308,14 @@ describe('D32 grant proofs', () => {
       ...grantDoc,
       proof: buildCompositeProof(grantDoc, {
         ed25519PrivateKey: root.priv,
-        mldsa44SecretKey: ml.secretKey,
+        mldsaSecretKey: ml.secretKey,
         verificationMethod: `${root.didKey}#key-1`,
         created: new Date(FROM),
       }),
     };
-    const known = { ...opts, mldsa44KeyResolver: () => ml.publicKey };
-    expect((await verify(chain(root, leaf, composite), undefined, known)).error).toBe('delegation_signature_invalid');
-    expect((await verify(chain(root, leaf, composite), undefined, opts)).error).toBe('delegation_signature_invalid');
+    const known = { ...opts, mldsaKeyResolver: () => ml.publicKey };
+    expect((await verify(chain(root, leaf, composite), undefined, known)).reason).toBe('delegation_signature_invalid');
+    expect((await verify(chain(root, leaf, composite), undefined, opts)).reason).toBe('delegation_signature_invalid');
   });
 
   it('a grant proof that expired, or a member that is not an object, refuses', async () => {
@@ -323,9 +323,9 @@ describe('D32 grant proofs', () => {
     const p = buildProof(doc, { privateKey: root.priv, verificationMethod: `${root.didKey}#key-1`, created: new Date(FROM) });
     // expires is part of the signed proof, so sign it in.
     const withExpires = { ...doc, proof: { ...p, expires: '2026-06-01T00:00:10Z' } };
-    expect((await verify(chain(root, leaf, withExpires), undefined, opts)).error).toBe('delegation_signature_invalid');
+    expect((await verify(chain(root, leaf, withExpires), undefined, opts)).reason).toBe('delegation_signature_invalid');
     const junk = { ...dual, proof: [...(dual.proof as unknown[]), 'junk'] };
-    expect((await verify(chain(root, leaf, junk), undefined, opts)).error).toBe('delegation_signature_invalid');
+    expect((await verify(chain(root, leaf, junk), undefined, opts)).reason).toBe('delegation_signature_invalid');
   });
 });
 
@@ -334,8 +334,8 @@ describe('D37 reason codes', () => {
     const root = newKey();
     const leaf = newKey();
     const g = sign(unsigned(root.didKey, {}, {}, { resource: 'https://mail.example.com', delegatee: 7 }), root);
-    const r = await verify(chain(root, leaf, g), undefined, { ...base, trustedRoots: [root.didKey] });
-    expect(r.error).toBe('malformed_delegation');
+    const r = await verify(chain(root, leaf, g), undefined, { ...base, trustedRoot: [root.didKey] });
+    expect(r.reason).toBe('malformed_delegation');
   });
 });
 

@@ -49,7 +49,7 @@ const BODY_B = 'did:web:body-b.example.com';
 describe('embodiment continuity (cross-language interop)', () => {
   it('verifies the Python-signed continuity chain under one agent key', () => {
     const agentKey = publicKeyFromJwk(VECTOR.embodiment_agent_key);
-    const res = verifyContinuityChain(VECTOR.embodiment_chain, anyDid(agentKey));
+    const res = verifyContinuityChain(VECTOR.embodiment_chain, anyDid(agentKey), { requirePostQuantum: false });
     expect(res.ok).toBe(true);
     expect(res.currentBody).toBe(BODY_B);
   });

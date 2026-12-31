@@ -20,8 +20,8 @@ public class GrantStarTests
     public void DelegateMatchesTheSharedVector()
     {
         Environment.SetEnvironmentVariable("VOUCH_GRANT", null);
-        VouchAgent agent = VouchAgent.Create();
-        string to = VouchAgent.Create().Did;
+        AgentIdentity agent = AgentIdentity.Create();
+        string to = AgentIdentity.Create().Did;
         int refused = 0, granted = 0;
         foreach (JsonNode? one in (JsonArray)JsonNode.Parse(Vector())!["cases"]!)
         {

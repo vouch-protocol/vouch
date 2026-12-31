@@ -51,7 +51,7 @@ def test_the_guard_is_one_mib():
 def test_chain_size_guard(case):
     base, credential = _inflated(case)
     got = verify_delegation_chain(
-        credential, now=_at(base["now"]), trusted_roots=base["trustedRoots"]
+        credential, now=_at(base["now"]), trusted_root=base["trustedRoot"]
     )
     assert got == case["expected"]
 
@@ -64,7 +64,7 @@ def test_the_full_verifiers_agree(case):
         credential,
         public_key=leaf_key,
         now=_at(base["now"]),
-        trusted_roots=base["trustedRoots"],
+        trusted_root=base["trustedRoot"],
         replay_store=False,  # chain logic, not replay
     )
     assert outcome[0] is False
@@ -78,7 +78,7 @@ def test_the_full_verifiers_agree(case):
             allow_did_resolution=False,
             replay_store=False,
             now=_at(base["now"]),
-            trusted_roots=base["trustedRoots"],
+            trusted_root=base["trustedRoot"],
         )
 
     async_outcome = asyncio.run(run())
@@ -92,7 +92,7 @@ def test_a_long_chain_is_not_refused_for_its_length():
     assert len(case["credential"]["credentialSubject"]["delegationChain"]) == 6
     assert (
         verify_delegation_chain(
-            case["credential"], now=_at(case["now"]), trusted_roots=case["trustedRoots"]
+            case["credential"], now=_at(case["now"]), trusted_root=case["trustedRoot"]
         )
         is None
     )
@@ -101,7 +101,7 @@ def test_a_long_chain_is_not_refused_for_its_length():
         verify_delegation_chain(
             case["credential"],
             now=_at(case["now"]),
-            trusted_roots=case["trustedRoots"],
+            trusted_root=case["trustedRoot"],
             max_depth=5,
         )
         == REASON_BUDGET
@@ -118,12 +118,12 @@ def test_a_deeply_nested_chain_is_malformed_not_a_crash():
         cursor = cursor["x"]
     credential["credentialSubject"]["delegationChain"][0]["parentCredential"]["deep"] = deep
     got = verify_delegation_chain(
-        credential, now=_at(case["now"]), trusted_roots=case["trustedRoots"]
+        credential, now=_at(case["now"]), trusted_root=case["trustedRoot"]
     )
     assert got == "malformed_delegation"
     leaf_key = credential["issuer"].split("did:key:", 1)[1]
     assert Verifier.verify(
-        credential, public_key=leaf_key, now=_at(case["now"]), trusted_roots=case["trustedRoots"]
+        credential, public_key=leaf_key, now=_at(case["now"]), trusted_root=case["trustedRoot"]
     ) == (False, None)
 
 
@@ -133,6 +133,6 @@ def test_a_self_loop_of_five_thousand_links_is_refused_cleanly():
     link = credential["credentialSubject"]["delegationChain"][0]
     credential["credentialSubject"]["delegationChain"] = [link] * 5000
     got = verify_delegation_chain(
-        credential, now=_at(case["now"]), trusted_roots=case["trustedRoots"]
+        credential, now=_at(case["now"]), trusted_root=case["trustedRoot"]
     )
     assert got == REASON_BUDGET

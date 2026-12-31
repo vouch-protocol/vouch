@@ -108,7 +108,7 @@ public sealed class VouchNetwork
             if (read == 0) stop.ThrowIfCancellationRequested();
             got.Write(buffer, 0, read);
             if (read != 0 && got.Length < needed) continue;
-            JsonObject answer = VouchAgent.CoreRule(new JsonObject
+            JsonObject answer = AgentIdentity.CoreRule(new JsonObject
             {
                 ["fn"] = "httpAnswer", ["kind"] = kind,
                 ["bytesB64"] = Convert.ToBase64String(got.GetBuffer(), 0, (int)got.Length), ["ended"] = read == 0,
@@ -153,7 +153,7 @@ public static class VouchFetch
         network ??= new VouchNetwork();
         try
         {
-            JsonObject at = VouchAgent.CoreRule(request.ToJsonString());
+            JsonObject at = AgentIdentity.CoreRule(request.ToJsonString());
             if (at["refusal"] is JsonNode refused) throw new SafeFetchException(refused.GetValue<string>());
             string host = at["host"]!.GetValue<string>();
             int port = at["port"]!.GetValue<int>();
@@ -163,7 +163,7 @@ public static class VouchFetch
                 IPAddress[] found = await network.Addresses(host, stop.Token).ConfigureAwait(false);
                 var ips = new JsonArray();
                 foreach (IPAddress ip in found) ips.Add(ip.ToString());
-                JsonObject allowed = VouchAgent.CoreRule(new JsonObject { ["fn"] = "addresses", ["ips"] = ips }.ToJsonString());
+                JsonObject allowed = AgentIdentity.CoreRule(new JsonObject { ["fn"] = "addresses", ["ips"] = ips }.ToJsonString());
                 if (allowed["refusal"] is JsonNode why) throw new SafeFetchException(why.GetValue<string>());
                 await using Stream stream = await network.Open(found, port, host, true, stop.Token).ConfigureAwait(false);
                 return await VouchNetwork.Exchange(stream, Convert.FromBase64String(at["request"]!.GetValue<string>()), kind, stop.Token).ConfigureAwait(false);

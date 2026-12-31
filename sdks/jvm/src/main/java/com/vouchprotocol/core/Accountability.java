@@ -99,7 +99,7 @@ public final class Accountability {
         return AccountabilityCore.accountability("accountabilityPointer", paramsJson);
     }
 
-    /** {"did", "auditTrails"?, "auditHeads"?, "flightRecorders"?, "transparency"?, "grants"?, "vitalsDirs"?, "livePasses"?, "keys"?, "auditHeadKey"?, "auditHeadSigners"?, "logPublicKey"?, "mldsa44Keys"?}: every record about one agent, each one checked. */
+    /** {"did", "auditTrails"?, "auditHeads"?, "flightRecorders"?, "transparency"?, "grants"?, "vitalsDirs"?, "livePasses"?, "keys"?, "auditHeadKey"?, "auditHeadSigners"?, "logPublicKey"?, "mldsaKeys"?}: every record about one agent, each one checked. */
     public static String buildHistory(String paramsJson) {
         return AccountabilityCore.trail("history", paramsJson);
     }

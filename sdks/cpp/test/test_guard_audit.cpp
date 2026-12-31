@@ -1,4 +1,4 @@
-// Tests for the guard's audit trail (new in 4.5.0): one entry for each
+// Tests for the guard's audit trail (new in 5.0.0): one entry for each
 // decision, written before the answer goes back, against the real core.
 //   g++ -std=c++17 -I../include test_guard_audit.cpp -o test_guard_audit -L../lib -lvouch_core_uniffi -pthread
 //   LD_LIBRARY_PATH=../lib ./test_guard_audit [the test-vectors folder]
@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "vouch_audit.hpp"
+#include "pinned_keys.hpp"
 #include "vouch_guard.hpp"
 
 namespace fs = std::filesystem;
@@ -105,8 +106,10 @@ static std::string refused(Work&& work) {
   return "";
 }
 
-static std::string policy_for(const std::string& did, const std::string& audit = "") {
-  return "{\n  \"version\": 1,\n  \"target\": \"crm\",\n  \"trust\": {\"issuers\": [\"" + did + "\"]},\n" +
+static std::string policy_for(const vouch::AgentIdentity& agent, const std::string& audit = "") {
+  const std::string did = agent.did();
+  return "{\n  \"version\": 1,\n  \"target\": \"crm\",\n  \"trust\": {\"keys\": " + pinned_keys({&agent}) +
+         ", \"issuers\": [\"" + did + "\"]},\n" +
          (audit.empty() ? "" : "  \"audit\": " + audit + ",\n") + "  \"rules\": [{\"did\": \"" + did +
          "\", \"allow\": [{\"action\": \"read\", \"resource\": \"customers/**\"}, "
          "{\"action\": \"pay\", \"resource\": \"**\"}]}]\n}\n";
@@ -125,7 +128,7 @@ static const vouch::Call kRead("read", "customers/7");
 static void test_default_place() {
   const vouch::AgentIdentity agent = vouch::AgentIdentity::create();
   const Folder folder;
-  const std::string policy = folder.write("vouch-policy.json", policy_for(agent.did()));
+  const std::string policy = folder.write("vouch-policy.json", policy_for(agent));
   std::optional<vouch::Guard> made;
   const std::string words = said([&] { made.emplace(vouch::Policy::load(policy)); });
   const vouch::Guard& gate = *made;
@@ -159,7 +162,10 @@ static void test_rules_in_code() {
   const Folder folder;
   const fs::path before = fs::current_path();
   fs::current_path(folder.path);
-  const vouch::Rules rules = vouch::Rules("crm").issuers({agent.did()}).allow("read", "customers/**");
+  const vouch::Rules rules =
+      vouch::Rules::from_json("{\"version\":1,\"target\":\"crm\",\"trust\":{\"keys\":" + pinned_keys({&agent}) + "},\"rules\":[]}")
+          .issuers({agent.did()})
+          .allow("read", "customers/**");
   std::optional<vouch::Guard> gate;
   said([&] { gate.emplace(rules); });
   fs::current_path(before);
@@ -186,7 +192,7 @@ static void test_cannot_write() {
   const vouch::AgentIdentity agent = vouch::AgentIdentity::create();
   {
     const Folder folder;
-    const std::string policy = folder.write("vouch-policy.json", policy_for(agent.did()));
+    const std::string policy = folder.write("vouch-policy.json", policy_for(agent));
     chmod(folder.path.c_str(), 0500);
     std::optional<vouch::Guard> gate;
     const std::string words = said([&] { gate.emplace(vouch::Policy::load(policy)); });
@@ -197,21 +203,21 @@ static void test_cannot_write() {
   }
   {
     const Folder folder;
-    const std::string policy = folder.write("vouch-policy.json", policy_for(agent.did()));
+    const std::string policy = folder.write("vouch-policy.json", policy_for(agent));
     fs::create_directory(folder.path + "/locked");
     chmod((folder.path + "/locked").c_str(), 0500);
     const std::string error = refused(
         [&] { vouch::Guard gate(vouch::Policy::load(policy), with(vouch::Audit::file("locked/audit.jsonl"))); });
     check(contains(error, "cannot record decisions in " + folder.path + "/locked/audit.jsonl"),
           "a named file stops the start: " + error);
-    const std::string named = folder.write("named.json", policy_for(agent.did(), "{\"file\": \"locked/a.jsonl\"}"));
+    const std::string named = folder.write("named.json", policy_for(agent, "{\"file\": \"locked/a.jsonl\"}"));
     check(contains(refused([&] { vouch::Guard gate(vouch::Policy::load(named)); }), "cannot record decisions"),
           "named in the policy: the same");
     chmod((folder.path + "/locked").c_str(), 0700);
   }
   {
     const Folder folder;
-    const std::string policy = folder.write("vouch-policy.json", policy_for(agent.did(), "{\"required\": true}"));
+    const std::string policy = folder.write("vouch-policy.json", policy_for(agent, "{\"required\": true}"));
     chmod(folder.path.c_str(), 0500);
     std::optional<vouch::Guard> gate;
     said([&] { gate.emplace(vouch::Policy::load(policy)); });
@@ -225,7 +231,7 @@ static void test_cannot_write() {
     check(got.size() == 1 && got[0].at("decision").as_text() == "allowed", "one entry, the allowed one");
     // Required in code, with the default place.
     const Folder other;
-    const std::string plain = other.write("vouch-policy.json", policy_for(agent.did()));
+    const std::string plain = other.write("vouch-policy.json", policy_for(agent));
     chmod(other.path.c_str(), 0500);
     std::optional<vouch::Guard> strict;
     said([&] { strict.emplace(vouch::Policy::load(plain), with(vouch::Audit::default_place().required())); });
@@ -240,7 +246,7 @@ static void test_cannot_write() {
 static void test_no_secrets() {
   const vouch::AgentIdentity agent = vouch::AgentIdentity::create();
   const Folder folder;
-  const std::string policy = folder.write("vouch-policy.json", policy_for(agent.did()));
+  const std::string policy = folder.write("vouch-policy.json", policy_for(agent));
   std::optional<vouch::Guard> made;
   said([&] { made.emplace(vouch::Policy::load(policy)); });
   const vouch::Guard& gate = *made;
@@ -263,8 +269,12 @@ static void test_no_secrets() {
   // the policy's own resource is what a refused entry shows.
   const std::string text = read_file(folder.trail());
   const Json signed_credential = Json::parse(credential);
-  const std::string proof_value = signed_credential.at("proof").at("proofValue").as_text();
-  check(!contains(text, secret) && !contains(text, proof_value) && !contains(text, "card"),
+  bool shows_a_proof = false;
+  for (const Json& proof : signed_credential.at("proof").as_list()) {
+    shows_a_proof = shows_a_proof || contains(text, proof.at("proofValue").as_text());
+  }
+  check(signed_credential.at("proof").as_list().size() == 2, "the credential carries both proofs");
+  check(!contains(text, secret) && !shows_a_proof && !contains(text, "card"),
         "no argument or credential in the trail");
   const std::vector<Json> got = entries(folder.trail());
   check(got.size() == 3, "three entries");
@@ -285,7 +295,8 @@ static void test_every_door() {
   const std::string did = agent.did();
   const std::string policy = folder.write(
       "vouch-policy.json",
-      "{\"version\": 1, \"target\": \"crm\", \"trust\": {\"issuers\": [\"" + did + "\"]}, \"rules\": [{\"did\": \"" +
+      "{\"version\": 1, \"target\": \"crm\", \"trust\": {\"keys\": " + pinned_keys({&agent}) + ", \"issuers\": [\"" +
+          did + "\"]}, \"rules\": [{\"did\": \"" +
           did + "\", \"allow\": [{\"action\": \"read\", \"resource\": \"customers/**\"}, {\"action\": "
                 "\"hasura.request\", \"resource\": \"graphql/orders\"}]}]}");
   std::vector<std::string> lines;
@@ -336,7 +347,7 @@ static void test_required_refusal_line() {
   }
   const vouch::AgentIdentity agent = vouch::AgentIdentity::create();
   const Folder folder;
-  const std::string policy = folder.write("vouch-policy.json", policy_for(agent.did(), "{\"required\": true}"));
+  const std::string policy = folder.write("vouch-policy.json", policy_for(agent, "{\"required\": true}"));
   std::vector<std::string> lines;
   vouch::GuardOptions options;
   options.log = [&](const std::string& line) { lines.push_back(line); };
@@ -361,7 +372,7 @@ static void test_required_refusal_line() {
 static void test_removed_folder() {
   const vouch::AgentIdentity agent = vouch::AgentIdentity::create();
   const Folder folder;
-  const std::string policy = folder.write("vouch-policy.json", policy_for(agent.did()));
+  const std::string policy = folder.write("vouch-policy.json", policy_for(agent));
   const fs::path back = fs::current_path();
   std::string gone = (fs::temp_directory_path() / "vouch-gone-XXXXXX").string();
   if (mkdtemp(&gone[0]) == nullptr) std::abort();
@@ -387,7 +398,7 @@ static void test_planted() {
   const vouch::AgentIdentity agent = vouch::AgentIdentity::create();
   {
     const Folder folder, elsewhere;
-    const std::string policy = folder.write("vouch-policy.json", policy_for(agent.did()));
+    const std::string policy = folder.write("vouch-policy.json", policy_for(agent));
     const std::string target = elsewhere.write("elsewhere.jsonl", "");
     fs::create_symlink(target, folder.trail());
     std::optional<vouch::Guard> gate;
@@ -400,7 +411,7 @@ static void test_planted() {
   }
   {
     const Folder folder;
-    const std::string policy = folder.write("vouch-policy.json", policy_for(agent.did()));
+    const std::string policy = folder.write("vouch-policy.json", policy_for(agent));
     const std::string shared = folder.write("shared.jsonl", "", 0666);
     check(!refused([&] { vouch::Guard named(vouch::Policy::load(policy), with(vouch::Audit::file("shared.jsonl"))); })
                .empty(),
@@ -414,11 +425,11 @@ static void test_planted() {
 static void test_off() {
   const vouch::AgentIdentity agent = vouch::AgentIdentity::create();
   const Folder in_policy, in_code;
-  const vouch::Guard off(vouch::Policy::load(in_policy.write("vouch-policy.json", policy_for(agent.did(), "false"))));
+  const vouch::Guard off(vouch::Policy::load(in_policy.write("vouch-policy.json", policy_for(agent, "false"))));
   off.check(agent.sign("read", "crm", "customers/7"), kRead);
   check(!off.audit_path(), "off in the policy: no path");
   const vouch::Guard off_too(
-      vouch::Policy::load(in_code.write("vouch-policy.json", policy_for(agent.did(), "{\"required\": true}"))),
+      vouch::Policy::load(in_code.write("vouch-policy.json", policy_for(agent, "{\"required\": true}"))),
       with(vouch::Audit::off()));
   off_too.check("", kRead);
   check(!off_too.audit_path(), "off in code: no path");
@@ -428,7 +439,7 @@ static void test_off() {
   const Folder named;
   std::optional<vouch::Guard> gate;
   said([&] {
-    gate.emplace(vouch::Policy::load(named.write("vouch-policy.json", policy_for(agent.did(), "false"))),
+    gate.emplace(vouch::Policy::load(named.write("vouch-policy.json", policy_for(agent, "false"))),
                  with(vouch::Audit::file("logs/audit.jsonl").required()));
   });
   check(gate->audit_path() == named.path + "/logs/audit.jsonl", "a file in code, next to the policy");
@@ -441,7 +452,7 @@ static void test_off() {
 static void test_two_writers() {
   const vouch::AgentIdentity agent = vouch::AgentIdentity::create();
   const Folder folder;
-  const std::string policy = folder.write("vouch-policy.json", policy_for(agent.did()));
+  const std::string policy = folder.write("vouch-policy.json", policy_for(agent));
   std::optional<vouch::Guard> one, two;
   said([&] {
     one.emplace(vouch::Policy::load(policy));

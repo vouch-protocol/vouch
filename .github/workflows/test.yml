@@ -35,7 +35,8 @@ jobs:
       code: ${{ steps.changed.outputs.code }}
       pages: ${{ steps.changed.outputs.pages }}
       native: ${{ steps.changed.outputs.native }}
-      desktop: ${{ steps.changed.outputs.desktop }}
+      windows: ${{ steps.changed.outputs.windows }}
+      macos: ${{ steps.changed-macos.outputs.macos }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -45,8 +46,21 @@ jobs:
           bash .github/scripts/changed.sh \
             code='!^(docs|website|website-agent|claude-skill|openai-gpt|gemini-gem)/|\.md$' \
             pages='^(docs/specs/|website/src/app/(help|onboard|reference/_data|specs)/)' \
-            desktop='^(core/|vouch/|pyproject\.toml|tests/test_trail_files\.py|\.github/(workflows/test\.yml|actions/))' \
+            windows='^(core/|vouch/|pyproject\.toml|tests/test_trail_files\.py|\.github/(workflows/test\.yml|actions/))' \
             native='^(core/|vouch/|tests/|test-vectors/|scripts/|pyproject\.toml|MANIFEST\.in|requirements\.txt|\.github/(workflows/test\.yml|actions/|scripts/))'
+      # Few macOS runners can run at once, so the macOS wheel runs only when
+      # something it builds or tests differently from Linux changes: the Rust
+      # core, the packaging, how the core is loaded, and the audit trail files
+      # (file locks and line ends). Pure Python changes behave the same on
+      # every system and are covered by the Linux wheel. This also applies to
+      # pushes to main.
+      - id: changed-macos
+        env:
+          CHANGED_ON_PUSH: "1"
+          PUSH_BEFORE: ${{ github.event.before }}
+        run: |
+          bash .github/scripts/changed.sh \
+            macos='^(core/|pyproject\.toml|MANIFEST\.in|vouch/(__init__\.py|_core|_paths\.py|accountability/)|tests/test_trail_files\.py|\.github/(workflows/test\.yml|actions/|scripts/changed\.sh))'
 
   # The Rust core is built once: the wheel (with the vouch._core extension) and
   # the Go sidecar, which the test and MCP jobs below download. Built on the
@@ -126,7 +140,15 @@ jobs:
         cache: pip
         cache-dependency-path: pyproject.toml
 
+    # GitHub's artifact service sometimes drops the connection; try once more.
     - uses: actions/download-artifact@v8
+      id: built-core
+      continue-on-error: true
+      with:
+        name: built-core
+        path: ${{ runner.temp }}/built
+    - uses: actions/download-artifact@v8
+      if: steps.built-core.outcome == 'failure'
       with:
         name: built-core
         path: ${{ runner.temp }}/built
@@ -195,9 +217,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # macOS and Windows join on a pull request when what the wheel is built
-        # from or tested with changes, and always on main.
-        os: ${{ fromJSON(needs.changes.outputs.desktop == 'true' && '["ubuntu-24.04", "macos-latest", "windows-latest"]' || '["ubuntu-24.04"]') }}
+        # Windows joins on a pull request when what the wheel is built from or
+        # tested with changes, and always on main. macOS joins only when the
+        # "changed-macos" step above says so, on pull requests and on main.
+        os: ${{ fromJSON(format('["ubuntu-24.04"{0}{1}]', needs.changes.outputs.macos == 'true' && ', "macos-latest"' || '', needs.changes.outputs.windows == 'true' && ', "windows-latest"' || '')) }}
     steps:
     - uses: actions/checkout@v7
     - uses: actions/setup-python@v7
@@ -340,7 +363,15 @@ jobs:
         cache: pip
         cache-dependency-path: pyproject.toml
 
+    # GitHub's artifact service sometimes drops the connection; try once more.
     - uses: actions/download-artifact@v8
+      id: built-core
+      continue-on-error: true
+      with:
+        name: built-core
+        path: ${{ runner.temp }}/built
+    - uses: actions/download-artifact@v8
+      if: steps.built-core.outcome == 'failure'
       with:
         name: built-core
         path: ${{ runner.temp }}/built

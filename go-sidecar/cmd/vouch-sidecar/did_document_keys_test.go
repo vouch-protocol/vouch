@@ -17,7 +17,7 @@ func TestEverySigningKeyIsInTheDIDDocument(t *testing.T) {
 	}
 	for name, secret := range map[string][]byte{"ML-DSA-44": nil, "with SLH-DSA": slh} {
 		for _, hybrid := range []bool{false, true} {
-			s, err := signer.New(signer.Config{DID: testDID, Ed25519Seed: seedOf(9), SLHDSA128SecretKey: secret})
+			s, err := signer.New(signer.Config{DID: testDID, Ed25519Seed: seedOf(9), SLHDSA128SecretKey: secret, MLDSAPrivateKey: testMLDSAKey(t)})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -47,7 +47,7 @@ func TestEverySigningKeyIsInTheDIDDocument(t *testing.T) {
 			}
 			options := []signer.VerifyOption{
 				signer.WithDIDDocumentFetcher(func(string) (map[string]any, error) { return doc, nil }),
-				signer.WithRequirePostQuantum(),
+				signer.WithRequirePostQuantum(true),
 				signer.WithoutReplayStore(),
 			}
 			if outcome, err := signer.VerifyWithOutcome(credential, options...); err != nil || !outcome.Valid {

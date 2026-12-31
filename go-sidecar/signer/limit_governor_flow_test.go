@@ -43,7 +43,7 @@ func TestTaskFromRequestToTool(t *testing.T) {
 		Scope: "data", GovernorDID: governor.DID(), Anchors: anchors, Grant: grant, ValidSeconds: 300,
 	})
 	check(err)
-	levels := signer.NewInputLevels(guardFor(signer.InputPolicy(owner.DID(), governor.DID(), "")),
+	levels := signer.NewInputLevels(guardFor(signer.InputPolicy(owner.DID(), governor.DID(), "", nil)),
 		signer.InputLevelsOptions{OwnerDID: owner.DID(), WorkerDID: worker.DID()})
 	assignment, err := levels.Assign(map[string]any{
 		"owner_policy":    request,

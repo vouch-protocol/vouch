@@ -116,6 +116,48 @@
                     <a class="function" href="#grade_signals">grade_signals</a>
             </li>
             <li>
+                    <a class="class" href="#NotJSON">NotJSON</a>
+                            <ul class="memberlist">
+                </ul>
+
+            </li>
+            <li>
+                    <a class="variable" href="#NOT_JSON">NOT_JSON</a>
+            </li>
+            <li>
+                    <a class="variable" href="#NOT_JSON_REASON">NOT_JSON_REASON</a>
+            </li>
+            <li>
+                    <a class="function" href="#parse_json">parse_json</a>
+            </li>
+            <li>
+                    <a class="function" href="#resolve_document">resolve_document</a>
+            </li>
+            <li>
+                    <a class="variable" href="#RSA_MODULUS_BITS">RSA_MODULUS_BITS</a>
+            </li>
+            <li>
+                    <a class="variable" href="#KEY_FORMATS">KEY_FORMATS</a>
+            </li>
+            <li>
+                    <a class="variable" href="#UNREADABLE_KEY">UNREADABLE_KEY</a>
+            </li>
+            <li>
+                    <a class="variable" href="#ED25519_P">ED25519_P</a>
+            </li>
+            <li>
+                    <a class="variable" href="#ED25519_D">ED25519_D</a>
+            </li>
+            <li>
+                    <a class="variable" href="#ED25519_SMALL_ORDER_Y">ED25519_SMALL_ORDER_Y</a>
+            </li>
+            <li>
+                    <a class="function" href="#read_multikey">read_multikey</a>
+            </li>
+            <li>
+                    <a class="function" href="#identity_signals">identity_signals</a>
+            </li>
+            <li>
                     <a class="function" href="#post_quantum_signal">post_quantum_signal</a>
             </li>
             <li>
@@ -126,6 +168,15 @@
             </li>
             <li>
                     <a class="function" href="#evidence_signals">evidence_signals</a>
+            </li>
+            <li>
+                    <a class="function" href="#did_signals">did_signals</a>
+            </li>
+            <li>
+                    <a class="function" href="#declared_did_signals">declared_did_signals</a>
+            </li>
+            <li>
+                    <a class="function" href="#fetch_did_document">fetch_did_document</a>
             </li>
             <li>
                     <a class="function" href="#inspect_domain">inspect_domain</a>
@@ -168,6 +219,11 @@ verification method. Post-quantum readiness, a revocation status list, and
 agent-card identity are reported as extra signals but do not change the score,
 exactly as the public Index measures it.</p>
 
+<p>A DID resolves when the document fetched for it names that DID as its <code>id</code>,
+as did:web resolution requires. A document published for another identifier
+is not this DID's document, so nothing in it counts for this DID: no points
+for its verification methods and no extra signals.</p>
+
 <p>The extra signals count only evidence that checks out:</p>
 
 <ul>
@@ -184,9 +240,9 @@ DID document; "declared" when the card only names a DID; "no" otherwise.</li>
 </ul>
 
 <p>Every signal carries its reason. Every network fetch goes through
-<code><a href="../../net/ssrf.html#fetch_json">vouch.net.ssrf.fetch_json</a></code>. The evidence checks are pure functions of the fetched
-documents, so the shared vectors in test-vectors/grade/ run them offline, here
-and in the web grader.</p>
+<code><a href="../../net/ssrf.html#fetch_json">vouch.net.ssrf.fetch_json</a></code>. The identity and evidence checks are pure functions of
+the fetched documents, so the shared vectors in test-vectors/grade/ run them
+offline, here and in the web grader.</p>
 
 <p>Open and hosting-free: grade from the command line, get an SVG badge to embed.</p>
 </div>
@@ -526,6 +582,194 @@ and in the web grader.</p>
 
 
                 </section>
+                <section id="NotJSON">
+                    <div class="attr class">
+            
+    <span class="def">class</span>
+    <span class="name">NotJSON</span>:
+
+        
+    </div>
+    <a class="headerlink" href="#NotJSON"></a>
+    
+            <div class="docstring"><p>Stands for a fetched DID document whose body is not strict JSON
+(RFC 8259): text that is not UTF-8, that does not parse, or that holds
+NaN, Infinity or -Infinity, which JSON has no words for.</p>
+</div>
+
+
+                </section>
+                <section id="NOT_JSON">
+                    <div class="attr variable">
+            <span class="name">NOT_JSON</span>        =
+<span class="default_value">NOT_JSON</span>
+
+        
+    </div>
+    <a class="headerlink" href="#NOT_JSON"></a>
+    
+    
+
+                </section>
+                <section id="NOT_JSON_REASON">
+                    <div class="attr variable">
+            <span class="name">NOT_JSON_REASON</span>        =
+<span class="default_value">&#39;DID document is not valid JSON&#39;</span>
+
+        
+    </div>
+    <a class="headerlink" href="#NOT_JSON_REASON"></a>
+    
+    
+
+                </section>
+                <section id="parse_json">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">parse_json</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">body</span><span class="p">:</span> <span class="nb">bytes</span></span><span class="return-annotation">) -> <span class="n">Any</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#parse_json"></a>
+    
+            <div class="docstring"><p>The JSON value of a fetched body, or NOT_JSON. Strict, as the web
+grader's JSON.parse and the Rust core read JSON: UTF-8 (one leading byte
+order mark is dropped), and NaN, Infinity and -Infinity are refused. A
+body nested more than <a href="../../net/ssrf.html#MAX_JSON_DEPTH">vouch.net.ssrf.MAX_JSON_DEPTH</a> levels deep is refused
+before it is parsed.</p>
+</div>
+
+
+                </section>
+                <section id="resolve_document">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">resolve_document</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">document</span><span class="p">:</span> <span class="n">Any</span>, </span><span class="param"><span class="n">did</span><span class="p">:</span> <span class="nb">str</span></span><span class="return-annotation">) -> <span class="n">Tuple</span><span class="p">[</span><span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]],</span> <span class="nb">str</span><span class="p">]</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#resolve_document"></a>
+    
+            <div class="docstring"><p>The DID document of <code>did</code>, or None, each with the reason.</p>
+
+<p>A fetched document is the DID document of <code>did</code> only when its <code>id</code> equals
+<code>did</code>, compared as exact strings. Another domain's document, a document
+with no <code>id</code>, and an <code>id</code> that differs in case or carries a path all belong
+to some other identifier. The verificationMethod member, when present, has
+to be a list of objects.</p>
+</div>
+
+
+                </section>
+                <section id="RSA_MODULUS_BITS">
+                    <div class="attr variable">
+            <span class="name">RSA_MODULUS_BITS</span>        =
+<span class="default_value">(2048, 3072, 4096)</span>
+
+        
+    </div>
+    <a class="headerlink" href="#RSA_MODULUS_BITS"></a>
+    
+    
+
+                </section>
+                <section id="KEY_FORMATS">
+                    <div class="attr variable">
+            <span class="name">KEY_FORMATS</span><span class="annotation">: Dict[str, Any]</span>        =
+<input id="KEY_FORMATS-view-value" class="view-value-toggle-state" type="checkbox" aria-hidden="true" tabindex="-1">
+            <label class="view-value-button pdoc-button" for="KEY_FORMATS-view-value"></label><span class="default_value">{&#39;multikey&#39;: [{&#39;name&#39;: &#39;Ed25519&#39;, &#39;base&#39;: &#39;z&#39;, &#39;codec&#39;: 237, &#39;length&#39;: 32, &#39;edwards&#39;: True}, {&#39;name&#39;: &#39;P-256&#39;, &#39;base&#39;: &#39;z&#39;, &#39;codec&#39;: 4608, &#39;length&#39;: 33, &#39;compressed&#39;: True}, {&#39;name&#39;: &#39;P-384&#39;, &#39;base&#39;: &#39;z&#39;, &#39;codec&#39;: 4609, &#39;length&#39;: 49, &#39;compressed&#39;: True}, {&#39;name&#39;: &#39;secp256k1&#39;, &#39;base&#39;: &#39;z&#39;, &#39;codec&#39;: 231, &#39;length&#39;: 33, &#39;compressed&#39;: True}, {&#39;name&#39;: &#39;RSA&#39;, &#39;base&#39;: &#39;z&#39;, &#39;codec&#39;: 4613, &#39;rsa&#39;: True}, {&#39;name&#39;: &#39;ML-DSA-44&#39;, &#39;base&#39;: &#39;z&#39;, &#39;codec&#39;: 4624, &#39;length&#39;: 1312}, {&#39;name&#39;: &#39;SLH-DSA-SHA2-128s&#39;, &#39;base&#39;: &#39;u&#39;, &#39;codec&#39;: 4640, &#39;length&#39;: 32}], &#39;privateCodecRange&#39;: [4864, 5119], &#39;jwk&#39;: [{&#39;name&#39;: &#39;Ed25519&#39;, &#39;kty&#39;: &#39;OKP&#39;, &#39;crv&#39;: &#39;Ed25519&#39;, &#39;members&#39;: {&#39;x&#39;: 32}, &#39;edwards&#39;: True}, {&#39;name&#39;: &#39;P-256&#39;, &#39;kty&#39;: &#39;EC&#39;, &#39;crv&#39;: &#39;P-256&#39;, &#39;members&#39;: {&#39;x&#39;: 32, &#39;y&#39;: 32}}, {&#39;name&#39;: &#39;P-384&#39;, &#39;kty&#39;: &#39;EC&#39;, &#39;crv&#39;: &#39;P-384&#39;, &#39;members&#39;: {&#39;x&#39;: 48, &#39;y&#39;: 48}}, {&#39;name&#39;: &#39;secp256k1&#39;, &#39;kty&#39;: &#39;EC&#39;, &#39;crv&#39;: &#39;secp256k1&#39;, &#39;members&#39;: {&#39;x&#39;: 32, &#39;y&#39;: 32}}, {&#39;name&#39;: &#39;RSA&#39;, &#39;kty&#39;: &#39;RSA&#39;, &#39;rsa&#39;: True}, {&#39;name&#39;: &#39;ML-DSA-44&#39;, &#39;kty&#39;: &#39;AKP&#39;, &#39;alg&#39;: &#39;ML-DSA-44&#39;, &#39;members&#39;: {&#39;pub&#39;: 1312}}, {&#39;name&#39;: &#39;SLH-DSA-SHA2-128s&#39;, &#39;kty&#39;: &#39;AKP&#39;, &#39;alg&#39;: &#39;SLH-DSA-SHA2-128s&#39;, &#39;members&#39;: {&#39;pub&#39;: 32}}], &#39;jwkPrivateMembers&#39;: [&#39;d&#39;, &#39;priv&#39;], &#39;rsaModulusBits&#39;: [2048, 3072, 4096]}</span>
+
+        
+    </div>
+    <a class="headerlink" href="#KEY_FORMATS"></a>
+    
+    
+
+                </section>
+                <section id="UNREADABLE_KEY">
+                    <div class="attr variable">
+            <span class="name">UNREADABLE_KEY</span>        =
+<span class="default_value">&#34;the grader can&#39;t read this key&#39;s format&#34;</span>
+
+        
+    </div>
+    <a class="headerlink" href="#UNREADABLE_KEY"></a>
+    
+    
+
+                </section>
+                <section id="ED25519_P">
+                    <div class="attr variable">
+            <span class="name">ED25519_P</span>        =
+<span class="default_value">57896044618658097711785492504343953926634992332820282019728792003956564819949</span>
+
+        
+    </div>
+    <a class="headerlink" href="#ED25519_P"></a>
+    
+    
+
+                </section>
+                <section id="ED25519_D">
+                    <div class="attr variable">
+            <span class="name">ED25519_D</span>        =
+<span class="default_value">37095705934669439343138083508754565189542113879843219016388785533085940283555</span>
+
+        
+    </div>
+    <a class="headerlink" href="#ED25519_D"></a>
+    
+    
+
+                </section>
+                <section id="ED25519_SMALL_ORDER_Y">
+                    <div class="attr variable">
+            <span class="name">ED25519_SMALL_ORDER_Y</span>        =
+<input id="ED25519_SMALL_ORDER_Y-view-value" class="view-value-toggle-state" type="checkbox" aria-hidden="true" tabindex="-1">
+            <label class="view-value-button pdoc-button" for="ED25519_SMALL_ORDER_Y-view-value"></label><span class="default_value">(0, 1, 57896044618658097711785492504343953926634992332820282019728792003956564819948, 2707385501144840649318225287225658788936804267575313519463743609750303402022, 55188659117513257062467267217118295137698188065244968500265048394206261417927)</span>
+
+        
+    </div>
+    <a class="headerlink" href="#ED25519_SMALL_ORDER_Y"></a>
+    
+    
+
+                </section>
+                <section id="read_multikey">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">read_multikey</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">multibase</span><span class="p">:</span> <span class="nb">str</span></span><span class="return-annotation">) -> <span class="n">Tuple</span><span class="p">[</span><span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">],</span> <span class="nb">str</span><span class="p">]</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#read_multikey"></a>
+    
+            <div class="docstring"><p>The name of the key a Multikey holds, or None with "private" or
+"format".</p>
+</div>
+
+
+                </section>
+                <section id="identity_signals">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">identity_signals</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">did</span><span class="p">:</span> <span class="nb">str</span>, </span><span class="param"><span class="n">document</span><span class="p">:</span> <span class="n">Any</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#identity_signals"></a>
+    
+            <div class="docstring"><p>The two scored signals for one DID, from the document fetched for it:
+whether the DID resolves, and whether its document holds a usable
+verification method. A document that is not this DID's earns neither.</p>
+</div>
+
+
+                </section>
                 <section id="post_quantum_signal">
                     <div class="attr function">
             
@@ -585,6 +829,72 @@ a valid BitstringStatusListCredential issued and signed under this DID.</p>
     
             <div class="docstring"><p>The post-quantum, revocation and agent-card signals for one DID, from
 its DID document, its agent cards, and a fetcher for status lists.</p>
+</div>
+
+
+                </section>
+                <section id="did_signals">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">did_signals</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">did</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">document</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="n">cards</span><span class="p">:</span> <span class="n">List</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="n">fetch</span><span class="p">:</span> <span class="n">Callable</span><span class="p">[[</span><span class="nb">str</span><span class="p">],</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="n">now</span><span class="p">:</span> <span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#did_signals"></a>
+    
+            <div class="docstring"><p>Every signal for one DID: the scored identity signals and the extra
+evidence signals, from the document fetched for the DID, its agent cards,
+and a fetcher for status lists.</p>
+</div>
+
+
+                </section>
+                <section id="declared_did_signals">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">declared_did_signals</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">domain</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">did</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">cards</span><span class="p">:</span> <span class="n">List</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="n">fetch_document</span><span class="p">:</span> <span class="n">Callable</span><span class="p">[[</span><span class="nb">str</span><span class="p">],</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="n">now</span><span class="p">:</span> <span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span></span><span class="return-annotation">) -> <span class="n">Tuple</span><span class="p">[</span><span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]],</span> <span class="nb">str</span><span class="p">]</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#declared_did_signals"></a>
+    
+            <div class="docstring"><p>The scored identity signals a DID named in one of <code>domain</code>'s agent
+cards earns for that domain, or None with the reason it earns nothing.</p>
+
+<p>A named DID counts only when it is tied to the domain:</p>
+
+<ul>
+<li>a did:web on the domain's own host (a path DID such as
+did:web:<domain>:agents:one), whose document, fetched with
+<code>fetch_document</code>, names that DID as its id. A did:web on another host
+is never fetched.</li>
+<li>a did:key that signed a vouchCredential on one of the domain's agent
+cards: issued by the did:key, about the did:key itself (its
+credentialSubject id), verified against its key, and bound to the
+card's url, an https URL on the domain.</li>
+</ul>
+
+<p>A DID the card only mentions, anywhere in its text, earns nothing.</p>
+</div>
+
+
+                </section>
+                <section id="fetch_did_document">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">fetch_did_document</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">did</span><span class="p">:</span> <span class="nb">str</span>, </span><span class="param"><span class="n">timeout</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mi">5</span></span><span class="return-annotation">) -> <span class="n">Any</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#fetch_did_document"></a>
+    
+            <div class="docstring"><p>The document served for a did:web, fetched with no redirects, as in
+did:web resolution: its JSON value, NOT_JSON when the body is not strict
+JSON, or None when nothing could be fetched. <code>vouch grade</code> and the Agent
+Trust Index read every did:web through this, as the web grader does.</p>
 </div>
 
 

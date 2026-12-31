@@ -4,77 +4,134 @@
 // JSON text. A signer is {did, verificationMethod, created, seed}, the seed in
 // standard base64. A request that cannot be used, or a rule that refuses to
 // sign, throws.
+//
+// A reasoned action carries two separate proofs by default, Ed25519
+// (eddsa-jcs-2022) and ML-DSA (mldsa44-jcs-2024), in a `proof` array, and each
+// check needs both.
 
-import { toJsonText } from './core';
-import { plain, strict, type Answer, type Params } from './records';
+import { b64, toJsonText } from './core';
+import { requiresPostQuantum, signsPostQuantum } from './pq-defaults';
+import { mldsaCheckKey, plain, strict, type Answer, type Params } from './records';
+
+/** The post-quantum members of a signing request. */
+export interface RecordSigningKeys {
+  /** The signer's ML-DSA secret key: the raw bytes, or them in standard base64. */
+  mldsaSecretKey?: Uint8Array | string;
+  /** The signer's ML-DSA public key, in the same forms. Given with the secret key. */
+  mldsaPublicKey?: Uint8Array | string;
+  /** `false` signs with the Ed25519 key alone. By default both proofs are made. */
+  postQuantum?: boolean;
+}
+
+/** The post-quantum members of a checking request. */
+export interface RecordCheckKeys {
+  /** The agent's ML-DSA public key: a Multikey (`u...`) or the raw bytes. */
+  mldsaPublicKey?: Uint8Array | string;
+  /** The escrow's ML-DSA public key, in the same forms. */
+  escrowMldsaPublicKey?: Uint8Array | string;
+  /**
+   * `false` accepts a record with the Ed25519 proof alone from a signer whose
+   * ML-DSA key is not given. By default both proofs are needed.
+   */
+  requirePostQuantum?: boolean;
+}
+
+function checking(params: Params): Params {
+  const request: Params = { ...params, requirePostQuantum: requiresPostQuantum(params.requirePostQuantum) };
+  for (const name of ['mldsaPublicKey', 'escrowMldsaPublicKey']) {
+    if (name in request) request[name] = mldsaCheckKey(request[name]);
+  }
+  return request;
+}
 
 /**
  * Signs an action with the reasons for it: {seed, issuerDid,
  * verificationMethod, intent, justification, validFrom, credentialId,
- * includeReasoning?, escrowReceipt?, sealedAt?, created?}. Returns the credential.
+ * includeReasoning?, escrowReceipt?, sealedAt?, created?, mldsaSecretKey?,
+ * mldsaPublicKey?, postQuantum?}. Returns the credential.
+ *
+ * With a seed, the credential gets both proofs, so the ML-DSA key pair is
+ * needed, or `postQuantum: false`.
  *
  * @example
  * ```ts
- * import { generateIdentity, signReasonedAction } from '@vouch-protocol-official/sdk';
- * const keys = await generateIdentity('agent.example');
+ * import { decodeMultikey, generateIdentity, signReasonedAction } from '@vouch-protocol-official/sdk';
+ * const keys = await generateIdentity('agent.example', { postQuantum: true });
  * const seed = Buffer.from(JSON.parse(keys.privateKeyJwk).d, 'base64url').toString('base64');
  * const signer = { did: 'did:web:agent.example', verificationMethod: 'did:web:agent.example#key-1', created: '2026-01-01T00:00:00Z', seed };
+ * const mldsa = keys.additionalKeys[0];
+ * const mldsaPublicKey = decodeMultikey(mldsa.publicKey).rawKey;
  * const justification = { intent: { action: 'pay', target: 'account:9911' }, evidenceAnchors: [], commitmentLevel: 1 };
- * const credential = signReasonedAction({ seed, issuerDid: signer.did, verificationMethod: signer.verificationMethod, intent: justification.intent, justification, validFrom: '2026-01-01T00:00:00Z', credentialId: 'urn:uuid:1' });
+ * const credential = signReasonedAction({ seed, issuerDid: signer.did, verificationMethod: signer.verificationMethod, intent: justification.intent, justification, validFrom: '2026-01-01T00:00:00Z', credentialId: 'urn:uuid:1', mldsaSecretKey: mldsa.privateKey, mldsaPublicKey });
  * ```
  */
-export function signReasonedAction(params: Params): Answer {
-  return plain('signReasonedAction', params);
+export function signReasonedAction(params: Params & RecordSigningKeys): Answer {
+  const request: Params = { ...params, postQuantum: signsPostQuantum(params.postQuantum) };
+  for (const name of ['mldsaSecretKey', 'mldsaPublicKey']) {
+    const key = request[name];
+    if (key instanceof Uint8Array) request[name] = b64(key);
+  }
+  return plain('signReasonedAction', request);
 }
 
 /**
  * Why a reasoned action does not hold up, or null when it does: {credential,
- * publicKey (base64), escrowPublicKey?, requireEscrow?, now?, clockSkewSeconds?}.
+ * publicKey (base64), escrowPublicKey?, requireEscrow?, now?, clockSkewSeconds?,
+ * mldsaPublicKey?, escrowMldsaPublicKey?, requirePostQuantum?}.
+ *
+ * The credential and its escrow receipt need both proofs. An Ed25519-only
+ * record passes only with `requirePostQuantum: false` and no ML-DSA key for
+ * its signer: a key you give always needs its proof.
  *
  * @example
  * ```ts
- * import { generateIdentity, signReasonedAction, checkReasonedAction } from '@vouch-protocol-official/sdk';
- * const keys = await generateIdentity('agent.example');
+ * import { decodeMultikey, generateIdentity, signReasonedAction, checkReasonedAction } from '@vouch-protocol-official/sdk';
+ * const keys = await generateIdentity('agent.example', { postQuantum: true });
  * const seed = Buffer.from(JSON.parse(keys.privateKeyJwk).d, 'base64url').toString('base64');
  * const signer = { did: 'did:web:agent.example', verificationMethod: 'did:web:agent.example#key-1', created: '2026-01-01T00:00:00Z', seed };
+ * const mldsa = keys.additionalKeys[0];
+ * const mldsaPublicKey = decodeMultikey(mldsa.publicKey).rawKey;
  * const justification = { intent: { action: 'pay', target: 'account:9911' }, evidenceAnchors: [], commitmentLevel: 1 };
- * const credential = signReasonedAction({ seed, issuerDid: signer.did, verificationMethod: signer.verificationMethod, intent: justification.intent, justification, validFrom: '2026-01-01T00:00:00Z', credentialId: 'urn:uuid:1' });
+ * const credential = signReasonedAction({ seed, issuerDid: signer.did, verificationMethod: signer.verificationMethod, intent: justification.intent, justification, validFrom: '2026-01-01T00:00:00Z', credentialId: 'urn:uuid:1', mldsaSecretKey: mldsa.privateKey, mldsaPublicKey });
  * const publicKey = Buffer.from(JSON.parse(keys.publicKeyJwk).x, 'base64url').toString('base64');
- * console.log(checkReasonedAction({ credential, publicKey })); // null: it holds up
+ * console.log(checkReasonedAction({ credential, publicKey, mldsaPublicKey })); // null: it holds up
  * ```
  */
-export function checkReasonedAction(params: Params): string | null {
-  return plain('checkReasonedAction', { requireEscrow: false, ...params }).reason as string | null;
+export function checkReasonedAction(params: Params & RecordCheckKeys): string | null {
+  return plain('checkReasonedAction', checking({ requireEscrow: false, ...params })).reason as string | null;
 }
 
 /**
  * Checks the reasons an agent shows against what it committed to: {justification,
- * credential, publicKey (base64)}. `resolve` fetches one piece of evidence and
+ * credential, publicKey (base64), mldsaPublicKey?, requirePostQuantum?}. The
+ * credential needs both proofs, as in `checkReasonedAction`. `resolve` fetches one piece of evidence and
  * answers {text}, {json} or {bytesB64}, or null when it cannot. This library
  * fetches nothing itself.
  *
  * @example
  * ```ts
  * import { createHash } from 'node:crypto';
- * import { generateIdentity, signReasonedAction, verifyJustification } from '@vouch-protocol-official/sdk';
- * const keys = await generateIdentity('agent.example');
+ * import { decodeMultikey, generateIdentity, signReasonedAction, verifyJustification } from '@vouch-protocol-official/sdk';
+ * const keys = await generateIdentity('agent.example', { postQuantum: true });
  * const seed = Buffer.from(JSON.parse(keys.privateKeyJwk).d, 'base64url').toString('base64');
  * const signer = { did: 'did:web:agent.example', verificationMethod: 'did:web:agent.example#key-1', created: '2026-01-01T00:00:00Z', seed };
+ * const mldsa = keys.additionalKeys[0];
+ * const mldsaPublicKey = decodeMultikey(mldsa.publicKey).rawKey;
  * const evidence = 'please pay the invoice';
  * const evidenceHash = 'u' + createHash('sha256').update(evidence).digest('base64url');
  * const justification = { intent: { action: 'pay', target: 'account:9911' }, evidenceAnchors: [{ type: 'record', claim: 'the owner asked', ref: 'urn:msg:42', evidenceHash }], commitmentLevel: 2 };
- * const credential = signReasonedAction({ seed, issuerDid: signer.did, verificationMethod: signer.verificationMethod, intent: justification.intent, justification, validFrom: '2026-01-01T00:00:00Z', credentialId: 'urn:uuid:1' });
+ * const credential = signReasonedAction({ seed, issuerDid: signer.did, verificationMethod: signer.verificationMethod, intent: justification.intent, justification, validFrom: '2026-01-01T00:00:00Z', credentialId: 'urn:uuid:1', mldsaSecretKey: mldsa.privateKey, mldsaPublicKey });
  * const publicKey = Buffer.from(JSON.parse(keys.publicKeyJwk).x, 'base64url').toString('base64');
- * const answer = await verifyJustification({ justification, credential, publicKey }, () => ({ text: evidence }));
+ * const answer = await verifyJustification({ justification, credential, publicKey, mldsaPublicKey }, () => ({ text: evidence }));
  * console.log(answer.reason); // null: it holds up
  * ```
  */
 export async function verifyJustification(
-  params: Params,
+  params: Params & Pick<RecordCheckKeys, 'mldsaPublicKey' | 'requirePostQuantum'>,
   resolve?: (ref: string) => unknown,
 ): Promise<Answer> {
   if ('artifacts' in params) throw new Error('the request holds a member this function fills in');
-  const request = { ...params };
+  const request = checking(params);
   const answer = strict('verifyJustification', request);
   const ask = answer.ask as { refs: string[] } | undefined;
   if (!ask) return answer;
@@ -94,7 +151,7 @@ export async function verifyJustification(
 
 /**
  * Whether a chain of limited permissions allows an action: {chain, context,
- * now?, clockSkewSeconds?, rootIssuer? or trustedRoots?, maxCaveats?}. `keyOf`
+ * now?, clockSkewSeconds?, rootIssuer? or trustedRoot?, maxCaveats?}. `keyOf`
  * gives an issuer's key (a Multikey, or null: a did:key then uses the key it
  * holds). `revoked` says whether a link id or a DID is revoked. A lookup that
  * fails refuses.
@@ -256,8 +313,28 @@ export function execute(params: Params): Answer {
   return strict('execute', params);
 }
 
+/** The post-quantum members of a {@link checkExecution} request. */
+export interface ExecutionCheckKeys {
+  /**
+   * The escrow's ML-DSA public key: a Multikey (`u...`) or the raw bytes.
+   * Given, the escrow's receipt needs both proofs, the ML-DSA one under this
+   * key.
+   */
+  escrowMldsaPublicKey?: Uint8Array | string;
+  /**
+   * `false` accepts an escrow receipt with the Ed25519 proof alone, when no
+   * `escrowMldsaPublicKey` is given. By default the receipt needs both proofs.
+   */
+  requirePostQuantum?: boolean;
+}
+
 /**
  * May the action run? {"ok", "reason"}. A witness of the announcement time is required unless "requireWitness" is false; "minClass" and "minWaitSeconds" are your own rule.
+ *
+ * An escrow's receipt needs both proofs by default, the ML-DSA one under
+ * `escrowMldsaPublicKey`. With `requirePostQuantum: false` and no
+ * `escrowMldsaPublicKey`, a receipt with the Ed25519 proof alone is taken.
+ * A receipt that does not hold up gives `escrow_receipt_invalid`.
  *
  * @example
  * ```ts
@@ -271,6 +348,12 @@ export function execute(params: Params): Answer {
  * console.log(answer.ok); // true
  * ```
  */
-export function checkExecution(params: Params): Answer {
-  return strict('checkExecution', params);
+export function checkExecution(params: Params & ExecutionCheckKeys): Answer {
+  const request: Params = { ...params };
+  // Left out (or null), the default; anything else goes to the core, which
+  // refuses it in its own words.
+  const given = params.requirePostQuantum as unknown;
+  request.requirePostQuantum = given === undefined || given === null ? requiresPostQuantum(undefined) : given;
+  if ('escrowMldsaPublicKey' in request) request.escrowMldsaPublicKey = mldsaCheckKey(request.escrowMldsaPublicKey);
+  return strict('checkExecution', request);
 }

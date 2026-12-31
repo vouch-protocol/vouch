@@ -9,8 +9,8 @@ document and status list served from the request instead of the network, and
 replay tracking left to the host.
 
 The verdict is ``{"valid", "reason", "passport", "replay"}``, or
-``{"error": "missing_mldsa44_key"}`` where the reference raises
-MissingMLDSA44KeyError, or ``{"error": "invalid_request"}`` where it raises on
+``{"error": "missing_mldsa_key"}`` where the reference raises
+MissingMLDSAKeyError, or ``{"error": "invalid_request"}`` where it raises on
 a setting (a trusted root that is not a DID or domain, for example).
 
 The verdicts follow the 4.0 rules: the earlier composite post-quantum proof
@@ -34,6 +34,7 @@ reference is checked against the stored vector on every test run.
 
 import base64
 import copy
+import functools
 import importlib.util
 import json
 import os
@@ -63,7 +64,7 @@ def _passport(p: Any) -> Optional[Dict[str, Any]]:
         return None
     return {
         "sub": p.sub,
-        "iss": p.iss,
+        "issuer": p.issuer,
         "validFrom": p.valid_from,
         "validUntil": p.valid_until,
         "credentialId": p.credential_id,
@@ -102,7 +103,7 @@ def decide(request: Dict[str, Any]) -> Dict[str, Any]:
     docs = req.get("documents") or {}
     lists = req.get("statusLists") or {}
     resolved = req.get("resolvedKeys")
-    ml_keys = req.get("mldsa44Keys")
+    ml_keys = req.get("mldsaKeys")
     now = timefmt.parse_protocol_time(req["now"])
     skew = req.get("clockSkewSeconds", 30)
     window = req.get("maxReplayWindowSeconds", verifier.DEFAULT_MAX_REPLAY_WINDOW_SECONDS)
@@ -132,12 +133,12 @@ def decide(request: Dict[str, Any]) -> Dict[str, Any]:
         with mock.patch.object(verifier, "_fetch_document", fetch_document):
             if "trustedKeys" in req or "requireTrustedIssuer" in req:
                 v = verifier.Verifier(
-                    trusted_roots=req.get("trustedKeys"),
+                    trusted_root=req.get("trustedKeys"),
                     clock_skew_seconds=skew,
                     replay_store=False,
                     check_status=req.get("checkStatus", True),
                     status_fetch=status_fetch,
-                    require_post_quantum=req.get("requirePostQuantum", False),
+                    require_post_quantum=req.get("requirePostQuantum", True),
                     max_replay_window=window,
                     require_trusted_issuer=req.get("requireTrustedIssuer", False),
                     require_suites=req.get("requireSuites"),
@@ -147,8 +148,8 @@ def decide(request: Dict[str, Any]) -> Dict[str, Any]:
                     req["credential"],
                     public_key=req.get("publicKey"),
                     key_resolver=key_resolver if resolved is not None else None,
-                    trusted_roots=req.get("trustedRoots"),
-                    mldsa44_public_key=req.get("mldsa44PublicKey"),
+                    trusted_root=req.get("trustedRoot"),
+                    mldsa_public_key=req.get("mldsaPublicKey"),
                     slhdsa128_public_key=req.get("slhdsa128PublicKey"),
                     now=now,
                     expected_resource=req.get("expectedResource"),
@@ -163,24 +164,24 @@ def decide(request: Dict[str, Any]) -> Dict[str, Any]:
                     public_key=req.get("publicKey"),
                     clock_skew_seconds=skew,
                     key_resolver=key_resolver if resolved is not None else None,
-                    trusted_roots=req.get("trustedRoots"),
+                    trusted_root=req.get("trustedRoot"),
                     now=now,
-                    mldsa44_public_key=req.get("mldsa44PublicKey"),
+                    mldsa_public_key=req.get("mldsaPublicKey"),
                     allow_did_resolution=True,
-                    require_post_quantum=req.get("requirePostQuantum", False),
+                    require_post_quantum=req.get("requirePostQuantum", True),
                     expected_resource=req.get("expectedResource"),
                     check_status=req.get("checkStatus", True),
                     status_fetch=status_fetch,
                     replay_store=False,
                     max_depth=req.get("maxDepth"),
-                    mldsa44_key_resolver=ml_resolver if ml_keys is not None else None,
+                    mldsa_key_resolver=ml_resolver if ml_keys is not None else None,
                     max_replay_window=window,
                     require_pinned_did_key=False,
                     slhdsa128_public_key=req.get("slhdsa128PublicKey"),
                     require_suites=req.get("requireSuites"),
                 )
-    except verifier.MissingMLDSA44KeyError:
-        return {"error": "missing_mldsa44_key"}
+    except verifier.MissingMLDSAKeyError:
+        return {"error": "missing_mldsa_key"}
     except (ValueError, TypeError):
         return {"error": "invalid_request"}
     replay = None
@@ -266,7 +267,7 @@ class Party:
         return Signer(
             private_key=self.jwk_private,
             did=self.did,
-            mldsa44_keypair=self.ml,
+            mldsa_keypair=self.ml,
             slhdsa128_keypair=self.slh,
         )
 
@@ -288,7 +289,7 @@ class Party:
                     "id": f"{self.did}#key-2",
                     "type": "Multikey",
                     "controller": self.did,
-                    "publicKeyMultibase": multikey.encode_mldsa44_public(self.ml[0]),
+                    "publicKeyMultibase": multikey.encode_mldsa_public(self.ml[0]),
                 }
             )
             assertion.append(f"{self.did}#key-2")
@@ -312,7 +313,7 @@ class Party:
     def ml_multikey(self) -> str:
         from vouch.crypto import multikey
 
-        return multikey.encode_mldsa44_public(self.ml[0])
+        return multikey.encode_mldsa_public(self.ml[0])
 
     def slh_multikey(self) -> str:
         from vouch.crypto import multikey
@@ -334,7 +335,7 @@ INTENT = {
 def sign(party: Party, intent=None, *, hybrid=False, offset=0, seconds=300, **kw) -> Dict[str, Any]:
     with frozen_clock():
         s = party.signer()
-        fn = s.sign_hybrid if hybrid else s.sign
+        fn = s.sign_post_quantum if hybrid else functools.partial(s.sign, post_quantum=False)
         return fn(
             dict(intent or INTENT),
             valid_from=_start(offset),
@@ -378,8 +379,8 @@ def build_cases():
 
     grant_chain = importlib.import_module("vouch.delegation.grants")
 
-    ml_agent = data_integrity_hybrid.generate_mldsa44_keypair()
-    ml_web = data_integrity_hybrid.generate_mldsa44_keypair()
+    ml_agent = data_integrity_hybrid.generate_mldsa_keypair()
+    ml_web = data_integrity_hybrid.generate_mldsa_keypair()
 
     agent = Party(1, ml=ml_agent)
     root = Party(2)
@@ -388,12 +389,20 @@ def build_cases():
     web = Party(4, did="did:web:agent.example")
     pq_web = Party(6, did="did:web:pq.example", ml=ml_web)
     grantor = Party(7, did="did:web:grantor.example")
+    # The same keys as root and other, plus an ML-DSA key, so their status
+    # lists carry a post-quantum proof set. Only their status lists are signed
+    # with these; their grants stay Ed25519.
+    root_lists = Party(2, ml=data_integrity_hybrid.generate_mldsa_keypair())
+    other_lists = Party(5, ml=data_integrity_hybrid.generate_mldsa_keypair())
 
     cases = []
 
     def add(name, credential, **request):
         req = {"credential": credential, "now": NOW}
         req.update(request)
+        # The cases are about other rules, so each says whether it asks for
+        # the post-quantum proof (the verifier's default is to ask).
+        req.setdefault("requirePostQuantum", False)
         cases.append({"name": name, "request": req})
 
     good = sign(agent)
@@ -592,12 +601,12 @@ def build_cases():
         documents={pq_web.did: pq_web.document(with_ml=False)},
     )
     add("require post-quantum, single proof", good, requirePostQuantum=True)
-    add("ML-DSA-44 key handed over, single proof", good, mldsa44PublicKey=agent.ml_multikey())
+    add("ML-DSA-44 key handed over, single proof", good, mldsaPublicKey=agent.ml_multikey())
     dual = sign(agent, hybrid=True)
     add(
         "did:key proof set, ML-DSA-44 key from the resolver",
         dual,
-        mldsa44Keys={agent.did: agent.ml_multikey()},
+        mldsaKeys={agent.did: agent.ml_multikey()},
     )
     add("did:key proof set, no ML-DSA-44 key", dual)
     add(
@@ -609,18 +618,18 @@ def build_cases():
         "did:key proof set, both keys handed over",
         dual,
         publicKey=agent.multikey,
-        mldsa44PublicKey=agent.ml_multikey(),
+        mldsaPublicKey=agent.ml_multikey(),
     )
     add(
         "ML-DSA-44 key handed over is not one",
         dual,
         publicKey=agent.multikey,
-        mldsa44PublicKey=agent.multikey,
+        mldsaPublicKey=agent.multikey,
     )
     add(
         "proof set, ML-DSA-44 key of someone else",
         dual,
-        mldsa44Keys={agent.did: pq_web.ml_multikey()},
+        mldsaKeys={agent.did: pq_web.ml_multikey()},
     )
     assert all(p["@context"] == dual["@context"] for p in dual["proof"])
     dual_no_ctx = copy.deepcopy(dual)
@@ -629,7 +638,7 @@ def build_cases():
     add(
         "did:key proof set without proof @context",
         dual_no_ctx,
-        mldsa44Keys={agent.did: agent.ml_multikey()},
+        mldsaKeys={agent.did: agent.ml_multikey()},
     )
     for index, suite in ((0, "Ed25519"), (1, "ML-DSA-44")):
         changed = copy.deepcopy(dual)
@@ -637,21 +646,21 @@ def build_cases():
         add(
             f"did:key proof set, {suite} proof @context tampered",
             changed,
-            mldsa44Keys={agent.did: agent.ml_multikey()},
+            mldsaKeys={agent.did: agent.ml_multikey()},
         )
     dual_tampered = copy.deepcopy(dual)
     dual_tampered["credentialSubject"]["intent"]["action"] = "write"
-    add("proof set, tampered", dual_tampered, mldsa44Keys={agent.did: agent.ml_multikey()})
+    add("proof set, tampered", dual_tampered, mldsaKeys={agent.did: agent.ml_multikey()})
     dual_bad_ml = copy.deepcopy(dual)
     dual_bad_ml["proof"][1]["proofValue"] = "u" + "A" * 10
     add(
         "proof set, ML-DSA-44 proofValue malformed",
         dual_bad_ml,
-        mldsa44Keys={agent.did: agent.ml_multikey()},
+        mldsaKeys={agent.did: agent.ml_multikey()},
     )
     dual_three = copy.deepcopy(dual)
     dual_three["proof"].append(copy.deepcopy(dual["proof"][0]))
-    add("proof set of three", dual_three, mldsa44Keys={agent.did: agent.ml_multikey()})
+    add("proof set of three", dual_three, mldsaKeys={agent.did: agent.ml_multikey()})
 
     with frozen_clock():
         unsigned = {k: v for k, v in good.items() if k != "proof"}
@@ -659,18 +668,18 @@ def build_cases():
         composite["proof"] = _composite_builder()(
             unsigned,
             ed25519_private_key=agent.priv,
-            mldsa44_secret_key=agent.ml[1],
+            mldsa_secret_key=agent.ml[1],
             verification_method=agent.vm,
             created=_start(),
         )
-    add("composite proof", composite, mldsa44Keys={agent.did: agent.ml_multikey()})
+    add("composite proof", composite, mldsaKeys={agent.did: agent.ml_multikey()})
     add("composite proof, no ML-DSA-44 key", composite)
 
     # Delegation chains.
     grant_intent = dict(INTENT, resource="https://files.example/", delegatee=agent.did)
     grant = sign(root, grant_intent, seconds=3600, offset=-60)
     chained = sign(agent, parent_credential=grant)
-    add("chain from a trusted root", chained, trustedRoots=[root.did])
+    add("chain from a trusted root", chained, trustedRoot=[root.did])
     # A sub-grant names its parent grant by digest. The digest is not looked
     # up, so from a non-root with roots named it is refused for having no
     # chain, as any credential without one is.
@@ -688,7 +697,7 @@ def build_cases():
                 ),
             ),
         ),
-        trustedRoots=[root.did],
+        trustedRoot=[root.did],
     )
     # requireSuites covers every grant, and a post-quantum key the resolver
     # knows for a grant issuer makes that proof required on its grants.
@@ -696,73 +705,73 @@ def build_cases():
     add(
         "requireSuites refuses a classical grant",
         pq_chained,
-        trustedRoots=[root.did],
-        mldsa44Keys={agent.did: agent.ml_multikey()},
+        trustedRoot=[root.did],
+        mldsaKeys={agent.did: agent.ml_multikey()},
         requireSuites=["mldsa44-jcs-2024"],
     )
     add(
         "a resolver's ML-DSA-44 key for the grant issuer requires its proof",
         pq_chained,
-        trustedRoots=[root.did],
-        mldsa44Keys={agent.did: agent.ml_multikey(), root.did: pq_web.ml_multikey()},
+        trustedRoot=[root.did],
+        mldsaKeys={agent.did: agent.ml_multikey(), root.did: pq_web.ml_multikey()},
     )
     add("chain with no trusted roots", chained)
-    add("chain from a root not listed", chained, trustedRoots=[mid.did])
-    add("chain over the depth budget", chained, trustedRoots=[root.did], maxDepth=0)
-    add("chain within the depth budget", chained, trustedRoots=[root.did], maxDepth=1)
+    add("chain from a root not listed", chained, trustedRoot=[mid.did])
+    add("chain over the depth budget", chained, trustedRoot=[root.did], maxDepth=0)
+    add("chain within the depth budget", chained, trustedRoot=[root.did], maxDepth=1)
     bad_link = copy.deepcopy(chained)
     bad_link["credentialSubject"]["delegationChain"][0]["subject"] = mid.did
-    add("chain link subject is not the issuer", bad_link, trustedRoots=[root.did])
+    add("chain link subject is not the issuer", bad_link, trustedRoot=[root.did])
     bad_grant = copy.deepcopy(chained)
     bad_grant["credentialSubject"]["delegationChain"][0]["parentCredential"]["credentialSubject"][
         "intent"
     ]["action"] = "write"
-    add("chain grant tampered, outer signature stale", bad_grant, trustedRoots=[root.did])
-    add("chain grant tampered", resign(agent, bad_grant), trustedRoots=[root.did])
+    add("chain grant tampered, outer signature stale", bad_grant, trustedRoot=[root.did])
+    add("chain grant tampered", resign(agent, bad_grant), trustedRoot=[root.did])
     no_grant = copy.deepcopy(chained)
     del no_grant["credentialSubject"]["delegationChain"][0]["parentCredential"]
-    add("chain link without its grant", resign(agent, no_grant), trustedRoots=[root.did])
+    add("chain link without its grant", resign(agent, no_grant), trustedRoot=[root.did])
     bad_bound = copy.deepcopy(chained)
     bad_bound["credentialSubject"]["delegationChain"][0]["parentProofValue"] = "zNotTheGrant"
-    add("chain link bound to another grant", resign(agent, bad_bound), trustedRoots=[root.did])
+    add("chain link bound to another grant", resign(agent, bad_bound), trustedRoot=[root.did])
 
     web_grant = sign(grantor, grant_intent, seconds=3600, offset=-60)
     web_chained = sign(agent, parent_credential=web_grant)
-    add("chain from a did:web root, no document", web_chained, trustedRoots=[grantor.did])
+    add("chain from a did:web root, no document", web_chained, trustedRoot=[grantor.did])
     add(
         "chain from a did:web root, key from its document",
         web_chained,
-        trustedRoots=[grantor.did],
+        trustedRoot=[grantor.did],
         documents={grantor.did: grantor.document()},
     )
     add(
         "chain from a did:web root, written as a domain",
         web_chained,
-        trustedRoots=["grantor.example"],
+        trustedRoot=["grantor.example"],
         documents={grantor.did: grantor.document()},
     )
     add(
         "chain from a did:web root, key in the trusted roots map",
         web_chained,
-        trustedRoots={grantor.did: grantor.multikey},
+        trustedRoot={grantor.did: grantor.multikey},
     )
     add(
         "chain from a did:web root, resolver answers",
         web_chained,
-        trustedRoots=[grantor.did],
+        trustedRoot=[grantor.did],
         resolvedKeys={grantor.did: grantor.multikey},
     )
     add(
         "chain from a did:web root, resolver answers an unusable key",
         web_chained,
-        trustedRoots=[grantor.did],
+        trustedRoot=[grantor.did],
         resolvedKeys={grantor.did: "zBad"},
         documents={grantor.did: grantor.document()},
     )
     add(
         "chain from a did:web root, resolver answers another key",
         web_chained,
-        trustedRoots=[grantor.did],
+        trustedRoot=[grantor.did],
         resolvedKeys={grantor.did: other.multikey},
     )
 
@@ -779,7 +788,7 @@ def build_cases():
             valid_from=_start(),
         )
     broad = resign(agent, broad)
-    add("chain child broader than its grant", broad, trustedRoots=[root.did])
+    add("chain child broader than its grant", broad, trustedRoot=[root.did])
 
     # A grant that has expired, under a child signed by hand.
     short = sign(root, grant_intent, seconds=60, offset=-600)
@@ -792,7 +801,7 @@ def build_cases():
             credential_id="urn:uuid:00000000-0000-4000-8000-000000000003",
             valid_from=_start(),
         )
-    add("chain grant expired", resign(agent, late), trustedRoots=[root.did])
+    add("chain grant expired", resign(agent, late), trustedRoot=[root.did])
 
     # did:webvh: the issuer's and a root's keys from their verified logs.
     from vouch.did import webvh as did_webvh
@@ -810,7 +819,7 @@ def build_cases():
     add(
         "chain from a did:webvh root, key from its log",
         sign(agent, parent_credential=vh_grant),
-        trustedRoots=[vr_did],
+        trustedRoot=[vr_did],
         didLogs={vr_did: vr_log.decode()},
     )
 
@@ -824,8 +833,8 @@ def build_cases():
         offset=-30,
     )
     two = sign(agent, parent_credential=grant_chain.grant_chain(g1, g2))
-    add("two-grant chain", two, trustedRoots=[root.did])
-    add("two-grant chain, mid is not a root", two, trustedRoots=[mid.did])
+    add("two-grant chain", two, trustedRoot=[root.did])
+    add("two-grant chain, mid is not a root", two, trustedRoot=[mid.did])
     add("sub-grant on its own", g2)
 
     # Status.
@@ -849,7 +858,7 @@ def build_cases():
         signed_suspended = agent.signer().sign_status_list(
             suspended, valid_from=_start(-3600), post_quantum=True
         )
-        signed_by_other = other.signer().sign_status_list(
+        signed_by_other = other_lists.signer().sign_status_list(
             lst, valid_from=_start(-3600), post_quantum=True
         )
     with_status = sign(agent, credential_status=entry)
@@ -884,7 +893,7 @@ def build_cases():
         "a classical status list for an issuer whose ML-DSA-44 key a lookup answers",
         sign(agent, hybrid=True, credential_status=entry),
         statusLists={url: classical_active},
-        mldsa44Keys={agent.did: agent.ml_multikey()},
+        mldsaKeys={agent.did: agent.ml_multikey()},
     )
     # A handed-over Ed25519 key keeps what the lookups require; an answer that
     # is not a key keeps the requirement and checks nothing.
@@ -892,12 +901,12 @@ def build_cases():
         "a lookup's ML-DSA-44 key stays required with the Ed25519 key handed over",
         good,
         publicKey=agent.multikey,
-        mldsa44Keys={agent.did: agent.ml_multikey()},
+        mldsaKeys={agent.did: agent.ml_multikey()},
     )
     add(
         "a lookup's unusable ML-DSA-44 answer refuses",
         good,
-        mldsa44Keys={agent.did: "unusable"},
+        mldsaKeys={agent.did: "unusable"},
     )
     # A whole number outside the 64-bit range has no exact reading.
     big_text = json.dumps(sign(agent, dict(INTENT, amount=1)), separators=(",", ":")).replace(
@@ -906,17 +915,59 @@ def build_cases():
     add("a whole number outside the 64-bit range", big_text)
     rurl = "https://root.example/status/1"
     with frozen_clock():
-        root_list_c = root.signer().sign_status_list(
+        root_list_c = root_lists.signer().sign_status_list(
             status_list.StatusList(status_list_id=rurl),
             valid_from=_start(-3600),
             post_quantum=True,
         )
         revoked_root = status_list.StatusList(status_list_id=rurl)
         revoked_root.revoke(3)
-        root_list_revoked = root.signer().sign_status_list(
+        root_list_revoked = root_lists.signer().sign_status_list(
             revoked_root, valid_from=_start(-3600), post_quantum=True
         )
     grant_with_status = sign(
+        root_lists,
+        grant_intent,
+        hybrid=True,
+        seconds=3600,
+        offset=-60,
+        credential_status=status_list.build_status_list_entry(
+            status_list_credential=rurl, status_list_index=3
+        ),
+    )
+    chained_status = sign(agent, parent_credential=grant_with_status)
+    root_pq = {root.did: root_lists.ml_multikey()}
+    add(
+        "grant status active",
+        chained_status,
+        trustedRoot=[root.did],
+        statusLists={rurl: root_list_c},
+        mldsaKeys=root_pq,
+    )
+    add(
+        "grant revoked",
+        chained_status,
+        trustedRoot=[root.did],
+        statusLists={rurl: root_list_revoked},
+        mldsaKeys=root_pq,
+    )
+    add(
+        "grant status not fetched",
+        chained_status,
+        trustedRoot=[root.did],
+        mldsaKeys=root_pq,
+    )
+    # The same checks for a grant and status lists signed with Ed25519 alone.
+    with frozen_clock():
+        root_list_ed = root.signer().sign_status_list(
+            status_list.StatusList(status_list_id=rurl),
+            valid_from=_start(-3600),
+            post_quantum=False,
+        )
+        root_list_ed_revoked = root.signer().sign_status_list(
+            revoked_root, valid_from=_start(-3600), post_quantum=False
+        )
+    ed_grant_with_status = sign(
         root,
         grant_intent,
         seconds=3600,
@@ -925,20 +976,24 @@ def build_cases():
             status_list_credential=rurl, status_list_index=3
         ),
     )
-    chained_status = sign(agent, parent_credential=grant_with_status)
+    ed_chained_status = sign(agent, parent_credential=ed_grant_with_status)
     add(
-        "grant status active",
-        chained_status,
-        trustedRoots=[root.did],
-        statusLists={rurl: root_list_c},
+        "grant status active, Ed25519 only",
+        ed_chained_status,
+        trustedRoot=[root.did],
+        statusLists={rurl: root_list_ed},
     )
     add(
-        "grant revoked",
-        chained_status,
-        trustedRoots=[root.did],
-        statusLists={rurl: root_list_revoked},
+        "grant revoked, Ed25519 only",
+        ed_chained_status,
+        trustedRoot=[root.did],
+        statusLists={rurl: root_list_ed_revoked},
     )
-    add("grant status not fetched", chained_status, trustedRoots=[root.did])
+    add(
+        "grant status not fetched, Ed25519 only",
+        ed_chained_status,
+        trustedRoot=[root.did],
+    )
 
     # Replay.
     long_lived = sign(agent, seconds=2 * 24 * 3600)
@@ -1060,12 +1115,12 @@ def build_cases():
     add(
         "trusted root ends in an information separator",
         chained,
-        trustedRoots=[root.did + "\x1f"],
+        trustedRoot=[root.did + "\x1f"],
     )
     add(
         "trusted root starts with an information separator",
         chained,
-        trustedRoots=["\x1cgrantor.example"],
+        trustedRoot=["\x1cgrantor.example"],
     )
     with frozen_clock():
         g_unsigned = {k: v for k, v in grant.items() if k != "proof"}
@@ -1073,7 +1128,7 @@ def build_cases():
         comp_grant["proof"] = _composite_builder()(
             g_unsigned,
             ed25519_private_key=root.priv,
-            mldsa44_secret_key=agent.ml[1],
+            mldsa_secret_key=agent.ml[1],
             verification_method=root.vm,
             created=_start(),
         )
@@ -1090,18 +1145,18 @@ def build_cases():
     add(
         "chain grant with the composite proof, ML-DSA-44 key known",
         resign(agent, comp_child),
-        trustedRoots=[root.did],
-        mldsa44Keys={root.did: agent.ml_multikey()},
+        trustedRoot=[root.did],
+        mldsaKeys={root.did: agent.ml_multikey()},
     )
     add(
         "composite proof, both keys handed over",
         composite,
         publicKey=agent.multikey,
-        mldsa44PublicKey=agent.ml_multikey(),
+        mldsaPublicKey=agent.ml_multikey(),
     )
 
-    add("no chain, roots named, issuer not a root", good, trustedRoots=[root.did])
-    add("no chain, roots named, issuer is a root", good, trustedRoots=[agent.did])
+    add("no chain, roots named, issuer not a root", good, trustedRoot=[root.did])
+    add("no chain, roots named, issuer is a root", good, trustedRoot=[agent.did])
     add(
         "no chain, trusted keys as roots, issuer not one",
         web_cred,
@@ -1120,21 +1175,21 @@ def build_cases():
         "proof set of three suites, all keys handed over",
         triple,
         publicKey=slh_web.multikey,
-        mldsa44PublicKey=slh_web.ml_multikey(),
+        mldsaPublicKey=slh_web.ml_multikey(),
         slhdsa128PublicKey=slh_web.slh_multikey(),
     )
     add(
         "proof set of three suites, no SLH-DSA key",
         triple,
         publicKey=slh_web.multikey,
-        mldsa44PublicKey=slh_web.ml_multikey(),
+        mldsaPublicKey=slh_web.ml_multikey(),
     )
     add(
         "proof set of three suites, document without the SLH-DSA key",
         triple,
         documents={slh_web.did: slh_web.document(with_slh=False)},
     )
-    ed_slh = sign(slh_web, hybrid=True, suites=["slhdsa128-jcs-2024"])
+    ed_slh = sign(slh_web, hybrid=True, post_quantum_suites=["slhdsa128-jcs-2024"])
     add(
         "Ed25519 and SLH-DSA proof set, keys handed over",
         ed_slh,
@@ -1143,7 +1198,7 @@ def build_cases():
     )
     add(
         "document publishes the SLH-DSA key, proof set without the SLH-DSA proof",
-        sign(slh_web, hybrid=True, suites=["mldsa44-jcs-2024"]),
+        sign(slh_web, hybrid=True, post_quantum_suites=["mldsa44-jcs-2024"]),
         documents=slh_doc,
     )
     add("document publishes the SLH-DSA key, single proof", sign(slh_web), documents=slh_doc)
@@ -1175,7 +1230,7 @@ def build_cases():
     add(
         "requireSuites not met by an Ed25519 and ML-DSA-44 proof set",
         dual,
-        mldsa44Keys={agent.did: agent.ml_multikey()},
+        mldsaKeys={agent.did: agent.ml_multikey()},
         requireSuites=["slhdsa128-jcs-2024"],
     )
     add("requireSuites names an unknown suite", good, requireSuites=["rsa-jcs-2099"])

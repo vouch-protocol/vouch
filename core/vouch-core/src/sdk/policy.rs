@@ -314,15 +314,11 @@ impl Rules {
     /// Who you trust to start a chain: one DID, or a list. They may call, and
     /// so may everyone they gave a permission to.
     pub fn trusted_root(self, dids: impl Into<DidList>) -> Self {
-        const TWICE: &str =
-            "name the trusted root once, as trusted_root or trusted_roots, not both";
-        self.trust("roots", dids.into(), TWICE)
-    }
-
-    /// Another spelling of [`trusted_root`](Self::trusted_root). Use one of
-    /// the two.
-    pub fn trusted_roots(self, dids: impl Into<DidList>) -> Self {
-        self.trusted_root(dids)
+        self.trust(
+            "roots",
+            dids.into(),
+            "name the trusted root once, as one list",
+        )
     }
 
     /// Who may call on their own, without a grant: one DID, or a list.
@@ -340,6 +336,53 @@ impl Rules {
                 trust.insert(member.into(), dids.into());
             }
             _ => self.problem = Some(PolicyError::new(twice)),
+        }
+        self
+    }
+
+    /// Pin an issuer's keys: its Ed25519 Multikey (`z...`), and its ML-DSA
+    /// Multikey (`u...`) for its post-quantum proof. A did:key names only its
+    /// Ed25519 key, so pin its ML-DSA key here: without it, its post-quantum
+    /// credentials and grants are refused. Once pinned, its ML-DSA proof is
+    /// always required. Written to the policy's `trust.keys`.
+    ///
+    /// ```
+    /// use vouch_core::sdk::{AgentIdentity, Rules};
+    /// use vouch_core::multikey::{encode_ed25519_public, encode_mldsa_public};
+    ///
+    /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
+    /// let boss = AgentIdentity::create()?;
+    /// let ed25519 = encode_ed25519_public(&boss.public_key())?;
+    /// let mldsa = encode_mldsa_public(&boss.mldsa_public_key().unwrap())?;
+    /// let rules = Rules::new("crm")
+    ///     .trusted_root(boss.did())
+    ///     .trust_key(boss.did(), &ed25519, Some(&mldsa))
+    ///     .allow("read_customer", "customers/**")?;
+    /// assert!(rules.to_json().contains(&mldsa));
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn trust_key(mut self, did: &str, ed25519: &str, mldsa: Option<&str>) -> Self {
+        let keys = self
+            .document
+            .as_object_mut()
+            .map(|d| d.entry("trust").or_insert(json!({})))
+            .and_then(Value::as_object_mut)
+            .map(|t| t.entry("keys").or_insert(json!({})))
+            .and_then(Value::as_object_mut);
+        match keys {
+            Some(keys) if !keys.contains_key(did) => {
+                let mut pin = json!({ "ed25519": ed25519 });
+                if let Some(mldsa) = mldsa {
+                    pin["mldsa"] = json!(mldsa);
+                }
+                keys.insert(did.into(), pin);
+            }
+            _ => {
+                self.problem = Some(PolicyError::new(format!(
+                    "the keys of {did} are pinned twice: pin them once"
+                )))
+            }
         }
         self
     }
@@ -688,15 +731,12 @@ mod tests {
 
     #[test]
     fn the_trusted_root_is_named_once() {
-        let want = "name the trusted root once, as trusted_root or trusted_roots, not both";
-        let one = || Rules::new("crm").trusted_root("did:web:a.example");
-        for twice in [
-            one().trusted_roots("did:web:b.example"),
-            one().trusted_root("did:web:b.example"),
-        ] {
-            assert_eq!(twice.clone().allow("a", "b").unwrap_err().to_string(), want);
-            assert_eq!(Policy::try_from(twice).unwrap_err().to_string(), want);
-        }
+        let want = "name the trusted root once, as one list";
+        let twice = Rules::new("crm")
+            .trusted_root("did:web:a.example")
+            .trusted_root("did:web:b.example");
+        assert_eq!(twice.clone().allow("a", "b").unwrap_err().to_string(), want);
+        assert_eq!(Policy::try_from(twice).unwrap_err().to_string(), want);
         let twice = Rules::new("crm")
             .issuers("did:web:a.example")
             .issuers("did:web:b.example");
@@ -706,7 +746,7 @@ mod tests {
     #[test]
     fn one_did_or_a_list_makes_the_same_policy() {
         let one = Rules::new("crm").trusted_root("did:web:a.example");
-        let list = Rules::new("crm").trusted_roots(["did:web:a.example"]);
+        let list = Rules::new("crm").trusted_root(["did:web:a.example"]);
         assert_eq!(one.document, list.document);
         assert_eq!(
             list.issuers(vec!["did:web:c.example".to_string()]).document,

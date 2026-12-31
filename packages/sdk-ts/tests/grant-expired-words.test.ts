@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { Agent, codeFor } from '../src';
+import { AgentIdentity, codeFor } from '../src';
 
 const FIRST = 'Delegation refused: the parent grant has expired';
 const ADVICE =
@@ -7,9 +7,9 @@ const ADVICE =
 
 describe('an expired grant', () => {
   it('says when it ended and what to do', async () => {
-    const owner = await Agent.create(undefined, { persist: false });
-    const helper = await Agent.create(undefined, { persist: false });
-    const other = await Agent.create(undefined, { persist: false });
+    const owner = await AgentIdentity.create(undefined, { persist: false });
+    const helper = await AgentIdentity.create(undefined, { persist: false });
+    const other = await AgentIdentity.create(undefined, { persist: false });
     const scope = { action: 'read', target: 'files', resource: 'reports' };
     // The grant is made at a fixed time long past, so it has ended.
     vi.useFakeTimers({ toFake: ['Date'] });

@@ -6,11 +6,11 @@ namespace VouchProtocol.Core;
 
 // The core's pacing.disclosure rules: two sided disclosure rounds.
 // Records and nested values are JSON text, named as in the Python SDK. An argument left null
-// is left out. Anything thrown means refuse. New in the next release.
+// is left out. Anything thrown means refuse. New in 5.0.0.
 public static partial class Pacing
 {
     /// <summary>The descriptor of a disclosure round, signed by the convenor.</summary>
-    public static string OpenDisclosureRound(VouchAgent convenor, string roundId, IEnumerable<string> participants,
+    public static string OpenDisclosureRound(AgentIdentity convenor, string roundId, IEnumerable<string> participants,
         string schema, long closingIndex, long revealIndex, string predicate, string? mode = null,
         double? referenceValue = null, DateTimeOffset? validFrom = null, string? credentialId = null)
     {
@@ -50,7 +50,7 @@ public static partial class Pacing
     }
 
     /// <summary>A commitment to a measurement, signed by the participant.</summary>
-    public static string CommitMeasurement(VouchAgent participant, string descriptor, double value, string blinding,
+    public static string CommitMeasurement(AgentIdentity participant, string descriptor, double value, string blinding,
         long? logIndex = null, DateTimeOffset? validFrom = null, string? credentialId = null)
     {
         DateTimeOffset when = validFrom ?? DateTimeOffset.UtcNow;
@@ -66,7 +66,7 @@ public static partial class Pacing
     }
 
     /// <summary>The reveal that opens a commitment, signed by the participant.</summary>
-    public static string RevealMeasurement(VouchAgent participant, string descriptor, double value, string blinding,
+    public static string RevealMeasurement(AgentIdentity participant, string descriptor, double value, string blinding,
         long? logIndex = null, DateTimeOffset? validFrom = null, string? credentialId = null)
     {
         DateTimeOffset when = validFrom ?? DateTimeOffset.UtcNow;
@@ -110,7 +110,7 @@ public static partial class Pacing
     }
 
     /// <summary>The signed closure of a round, naming who did not commit.</summary>
-    public static string DisclosureClosureRecord(VouchAgent signer, string descriptor, string state, long logSize,
+    public static string DisclosureClosureRecord(AgentIdentity signer, string descriptor, string state, long logSize,
         DateTimeOffset? validFrom = null, string? credentialId = null)
     {
         DateTimeOffset when = validFrom ?? DateTimeOffset.UtcNow;

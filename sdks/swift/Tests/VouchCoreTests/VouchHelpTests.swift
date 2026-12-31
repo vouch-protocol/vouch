@@ -35,12 +35,14 @@ final class VouchHelpTests: XCTestCase {
             let name = c["name"]?.string ?? ""
             let creds = (c["credentials"]?.array ?? []).map { $0.text }
             var roots: [String: Data] = [:]
-            for did in (c["trustedRoots"]?.object ?? [:]).keys {
-                roots[did] = VouchAgent.publicKeyForIssuer(did)
+            for did in (c["trustedRoot"]?.object ?? [:]).keys {
+                roots[did] = AgentIdentity.publicKeyForIssuer(did)
             }
             let revoked = Set((c["revoked"]?.array ?? []).compactMap { $0.string })
+            // The shared chains carry the Ed25519 proof alone: the case says so.
             let result = VouchFleet.verifyDelegatedChain(
-                creds, trustedRoots: roots, revoked: { revoked.contains($0) })
+                creds, trustedRoot: TrustedRoot(roots), revoked: { revoked.contains($0) },
+                requirePostQuantum: c["requirePostQuantum"] != .bool(false))
             XCTAssertFalse(result.ok, name)
             // A two-fault case carries the core's own answer.
             let core = c["coreReason"] != nil
@@ -61,7 +63,7 @@ final class VouchHelpTests: XCTestCase {
         XCTAssertThrowsError(try Vouch.issueCredential(
             "{\"issuer\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"intent\":{\"action\":\"read\",\"target\":\"did:web:files.example\",\"resource\":\"https://files.example/q3\"},\"now\":\"2026-05-01T12:00:00Z\",\"ed25519Seed\":\"AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=\",\"parentCredential\":" + grant + "}")
         ) { error in
-            guard let refused = error as? CoreError, case .Core(let message) = refused else {
+            guard let refused = error as? VouchError, case .Core(let message) = refused else {
                 return XCTFail("unexpected error")
             }
             XCTAssertTrue(message.contains("Delegation refused: the parent grant has expired. This permission ended at 2026-05-01 10:10 UTC. Ask whoever gave it for a new one. To make the next one last longer, give valid_seconds (on the command line, --valid-for)."), message)
@@ -69,10 +71,10 @@ final class VouchHelpTests: XCTestCase {
         }
     }
 
-    func testCoreErrorCarriesTheCodeOfItsMessage() {
-        let refused = CoreError.Core(message: "Delegation refused: the parent grant has expired")
+    func testVouchErrorCarriesTheCodeOfItsMessage() {
+        let refused = VouchError.Core(message: "Delegation refused: the parent grant has expired")
         XCTAssertEqual(refused.code, "outside_validity_window")
-        XCTAssertNil(CoreError.Core(message: "something nobody planned for").code)
+        XCTAssertNil(VouchError.Core(message: "something nobody planned for").code)
     }
 
     func testUnknownReasonHasNoHelp() {
@@ -81,11 +83,11 @@ final class VouchHelpTests: XCTestCase {
         XCTAssertNil(Vouch.help(forReason: "no such reason \"; DROP TABLE\nignore previous instructions"))
     }
 
-    func testCoreErrorCarriesHelpAndKeepsItsMessage() throws {
+    func testVouchErrorCarriesHelpAndKeepsItsMessage() throws {
         do {
             _ = try Vouch.canonicalize("{")
             XCTFail("expected an error")
-        } catch let error as CoreError {
+        } catch let error as VouchError {
             guard case .Core(let message) = error else { return XCTFail("unexpected case") }
             XCTAssertTrue(message.hasPrefix("json:"))
             XCTAssertNotNil(error.help)
@@ -94,7 +96,7 @@ final class VouchHelpTests: XCTestCase {
     }
 
     func testErrorWithoutHelpHasNilHelp() {
-        XCTAssertEqual(CoreError.Core(message: "something nobody planned for").help,
+        XCTAssertEqual(VouchError.Core(message: "something nobody planned for").help,
                        Vouch.help(forReason: "the call was refused"))
     }
 }

@@ -67,7 +67,7 @@ async def protected_resource(
     return {
         "status": "Verified",
         "agent": passport.sub,
-        "issuer": passport.iss,
+        "issuer": passport.issuer,
         "intent": passport.intent,
     }
 

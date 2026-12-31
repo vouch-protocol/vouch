@@ -20,7 +20,7 @@ use crate::rule_request::read_json_text;
 /// The resource a task grant names; each call is `<this>/sha256:<hex>`.
 pub(crate) const CALL_RESOURCE: &str = "tool-call";
 /// The argument name that carries a credential, so no tool may use it.
-pub(crate) const RESERVED_ARGUMENT: &str = "credential";
+pub(crate) const CREDENTIAL_ARG: &str = "credential";
 pub(crate) const ARGUMENT_SET: &str = "argument_set";
 pub(crate) const ARGUMENT_SHAPE: &str = "argument_shape";
 pub(crate) const KINDS: [&str; 4] = ["string", "number", "integer", "boolean"];
@@ -201,9 +201,9 @@ pub(crate) fn argument_caveats(tool: &str, rules: &Value) -> Result<Vec<Value>, 
     let rules = rules
         .as_object()
         .ok_or_else(|| format!("{tool}: rules must map argument names to rules"))?;
-    if rules.contains_key(RESERVED_ARGUMENT) {
+    if rules.contains_key(CREDENTIAL_ARG) {
         return Err(format!(
-            "{tool}: the argument name '{RESERVED_ARGUMENT}' is reserved"
+            "{tool}: the argument name '{CREDENTIAL_ARG}' is reserved"
         ));
     }
     let mut names: Vec<&String> = rules.keys().collect();

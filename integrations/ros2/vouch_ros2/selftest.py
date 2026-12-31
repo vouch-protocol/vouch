@@ -57,6 +57,12 @@ lets it in.
     only with ``--status-dir``: the list is written there for the gate to
     read (start the gate with ``request.status_list_dir`` set to the same
     directory). Must be denied (grant_revoked).
+  * ``grant_live_before_revoke`` and ``grant_revoked_mid_session``: sent only
+    with ``--status-dir``. Two messages under the same grant from the same
+    live publisher: the first is sent while its status list marks the grant
+    active (must be allowed), then the synced status list file is overwritten
+    in place to revoke the grant without restarting either node, and the
+    second message must be denied (grant_revoked).
   * ``grant_unlisted_operator``: a grant from an operator the gate does not
     list. Must be denied (grant_operator_not_trusted).
 
@@ -86,7 +92,7 @@ import json
 import os
 import sys
 import time
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 import uuid
 
 from vouch import generate_identity, Signer
@@ -127,9 +133,9 @@ NODE_NAME = 'vouch_gate_selftest'
 #: A physical action inside the default scope (config/gate_params.yaml).
 IN_SCOPE_ACTION: Dict[str, Any] = {
     'task': 'pick up the cup',
-    'force_n': 20.0,
-    'speed_mps': 0.3,
-    'near_humans': True,
+    'forceN': 20.0,
+    'speedMps': 0.3,
+    'nearHumans': True,
     'zone': 'cell-3',
 }
 
@@ -143,6 +149,9 @@ class Case:
     expect_allowed: bool
     #: Text one of the deny reasons must contain (denied cases only).
     expect_reason: str = ''
+    #: Optional setup step run right before sending this case (for example,
+    #: updating a synced status list mid-session without restarting the gate).
+    before_send: Optional[Callable[[], None]] = None
 
 
 @dataclass
@@ -168,14 +177,25 @@ GRANT_SCOPE: Dict[str, Any] = {'maxSpeedMps': 1.0, 'allowedZones': ['cell-3']}
 
 
 def new_planner() -> Tuple[Signer, str, Dict[str, Any]]:
-    """Make a fresh did:key identity. Returns ``(signer, did, key_record)``."""
+    """
+    Make a fresh did:key identity. Returns ``(signer, did, key_record)``.
+
+    It holds both keys, Ed25519 and ML-DSA, as a new identity does by
+    default. ``key_record`` keeps them as a Vouch Protocol key file, under
+    ``key_file``.
+    """
+    from vouch.keys import keyfile
+
     keypair = generate_identity()
-    record = {'did': keypair.did, 'private_key_jwk': keypair.private_key_jwk}
-    return Signer(private_key=keypair.private_key_jwk, did=keypair.did), keypair.did, record
+    record = {'did': keypair.did, 'key_file': keyfile.dumps(keyfile.from_key_pair(keypair))}
+    return Signer.from_keypair(keypair), keypair.did, record
 
 
 def _signer(record: Dict[str, Any]) -> Signer:
-    return Signer(private_key=record['private_key_jwk'], did=record['did'])
+    from vouch.keys.source import KeySpec, load_keys
+
+    private_jwk, _did, mldsa, _slhdsa = load_keys(KeySpec('inline', record['key_file']))
+    return Signer(private_key=private_jwk, did=record['did'], mldsa_keypair=mldsa)
 
 
 def load_planner(path: str) -> Tuple[Signer, str]:
@@ -206,6 +226,21 @@ def trusted_planners_json(did: str, public_key: str = '') -> str:
     return json.dumps({did: public_key})
 
 
+def mldsa_keys_json(*signers: Optional[Signer]) -> str:
+    """
+    Return the ``request.mldsa_keys_json`` value that lists each signer's ML-DSA key.
+
+    A did:key names only its Ed25519 key, so the gate is told the ML-DSA key
+    of every planner, operator and delegated planner. A signer with no
+    ML-DSA key is left out.
+    """
+    keys = {}
+    for signer in signers:
+        if signer is not None and signer.has_saved_mldsa_key():
+            keys[signer.get_did()] = signer.public_key_mldsa_multikey()
+    return json.dumps(keys)
+
+
 def build_cases(
     planner: Signer,
     robot_did: str,
@@ -231,7 +266,7 @@ def build_cases(
 
     def signed(action_id: str, action: Dict[str, Any], **kwargs: Any) -> Dict[str, Any]:
         body = dict(action)
-        body['action_id'] = action_id
+        body['actionId'] = action_id
         return sign_action_request(
             planner, robot_did=robot_did, action=body, resource=resource, **kwargs
         )
@@ -241,7 +276,7 @@ def build_cases(
     tampered_request = signed('selftest-tampered', IN_SCOPE_ACTION)
     tampered = copy.deepcopy(tampered_request)
     # Still inside the scope, so only the signature check can catch it.
-    tampered['credentialSubject']['intent'][REQUEST_ACTION_FIELD]['speed_mps'] = 0.45
+    tampered['credentialSubject']['intent'][REQUEST_ACTION_FIELD]['speedMps'] = 0.45
 
     out_of_grant = dict(IN_SCOPE_ACTION)
     out_of_grant['zone'] = 'loading-bay'
@@ -254,7 +289,7 @@ def build_cases(
     )
 
     stranger_action = dict(IN_SCOPE_ACTION)
-    stranger_action['action_id'] = 'selftest-untrusted'
+    stranger_action['actionId'] = 'selftest-untrusted'
     untrusted = sign_action_request(
         stranger, robot_did=robot_did, action=stranger_action, resource=resource
     )
@@ -346,6 +381,48 @@ def _sign_under_expired_grant(
     return signed
 
 
+def write_status_list(
+    operator: Signer,
+    status_dir: str,
+    *,
+    revoked: bool = False,
+    url: Optional[str] = None,
+    index: Optional[int] = None,
+) -> Tuple[Dict[str, Any], str, int]:
+    """
+    Write a signed status list into ``status_dir`` atomically.
+
+    Pass the returned ``url`` and ``index`` back with ``revoked=True`` to
+    overwrite the same file in place while a gate is running, testing live
+    mid-session revocation without restarting either node. Returns
+    ``(credential_status_entry, url, index)``.
+    """
+    from vouch.status.list import StatusList, build_status_list_entry
+
+    list_url = url or f'https://status.example.invalid/vouch-selftest/{uuid.uuid4().hex}'
+    status_list = StatusList(status_list_id=list_url)
+    list_index = status_list.allocate_index() if index is None else index
+    if revoked:
+        status_list.revoke(list_index)
+    published = operator.sign_status_list(status_list)
+    os.makedirs(status_dir, exist_ok=True)
+    path = os.path.join(status_dir, status_list_filename(list_url))
+    tmp_path = f'{path}.tmp.{os.getpid()}.{uuid.uuid4().hex}'
+    try:
+        with open(tmp_path, 'w', encoding='utf-8') as handle:
+            json.dump(published, handle)
+            handle.flush()
+        os.replace(tmp_path, path)
+    except BaseException:
+        try:
+            os.unlink(tmp_path)
+        except OSError:
+            pass
+        raise
+    entry = build_status_list_entry(status_list_credential=list_url, status_list_index=list_index)
+    return entry, list_url, list_index
+
+
 def write_revoked_status_list(operator: Signer, status_dir: str) -> Dict[str, Any]:
     """
     Make a status list with one revoked entry and save it.
@@ -354,18 +431,8 @@ def write_revoked_status_list(operator: Signer, status_dir: str) -> Dict[str, An
     ``request.status_list_dir`` reads it. Returns the ``credentialStatus`` entry
     to put on the grant.
     """
-    from vouch.status.list import StatusList, build_status_list_entry
-
-    url = f'https://status.example.invalid/vouch-selftest/{uuid.uuid4().hex}'
-    status_list = StatusList(status_list_id=url)
-    index = status_list.allocate_index()
-    status_list.revoke(index)
-    published = operator.sign_status_list(status_list)
-    os.makedirs(status_dir, exist_ok=True)
-    path = os.path.join(status_dir, status_list_filename(url))
-    with open(path, 'w', encoding='utf-8') as handle:
-        json.dump(published, handle)
-    return build_status_list_entry(status_list_credential=url, status_list_index=index)
+    entry, _, _ = write_status_list(operator, status_dir, revoked=True)
+    return entry
 
 
 def build_grant_cases(
@@ -381,17 +448,21 @@ def build_grant_cases(
     Build the operator-grant cases.
 
     ``delegate`` must not be on the gate's planner list and ``operator`` must be
-    on its operator list. The revoked case is built only with ``status_dir``.
+    on its operator list. The revoked cases are built only with ``status_dir``.
     """
     moment = now or datetime.now(timezone.utc)
     planner_did = delegate.get_did()
 
     def under(grant: Dict[str, Any], action_id: str, **changes: Any) -> str:
         body = dict(IN_SCOPE_ACTION, **changes)
-        body['action_id'] = action_id
+        body['actionId'] = action_id
         return json.dumps(
             sign_action_request(
-                delegate, robot_did=robot_did, action=body, resource=resource, parent=grant
+                delegate,
+                robot_did=robot_did,
+                action=body,
+                resource=resource,
+                parent_credential=grant,
             )
         )
 
@@ -413,7 +484,7 @@ def build_grant_cases(
         Case('grant_valid', under(narrow, 'selftest-grant-valid'), True),
         Case(
             'grant_outside',
-            under(narrow, 'selftest-grant-outside', speed_mps=1.2, near_humans=False),
+            under(narrow, 'selftest-grant-outside', speedMps=1.2, nearHumans=False),
             False,
             OUTSIDE_GRANT,
         ),
@@ -436,7 +507,7 @@ def build_grant_cases(
                     operator,
                     delegate,
                     robot_did,
-                    dict(IN_SCOPE_ACTION, action_id='selftest-grant-expired'),
+                    dict(IN_SCOPE_ACTION, actionId='selftest-grant-expired'),
                     resource,
                     moment,
                 )
@@ -453,6 +524,31 @@ def build_grant_cases(
                 under(grant(credential_status=entry), 'selftest-grant-revoked'),
                 False,
                 GRANT_REVOKED,
+            )
+        )
+        # Live mid-session revocation: message 1 succeeds while the synced
+        # status list marks the grant active; before message 2, overwrite that
+        # exact file with the index revoked without restarting either node.
+        live_entry, live_url, live_index = write_status_list(operator, status_dir, revoked=False)
+        live_grant = grant(credential_status=live_entry)
+
+        def _revoke_live() -> None:
+            write_status_list(operator, status_dir, revoked=True, url=live_url, index=live_index)
+
+        cases.append(
+            Case(
+                'grant_live_before_revoke',
+                under(live_grant, 'selftest-grant-live-before-revoke'),
+                True,
+            )
+        )
+        cases.append(
+            Case(
+                'grant_revoked_mid_session',
+                under(live_grant, 'selftest-grant-revoked-mid-session'),
+                False,
+                GRANT_REVOKED,
+                before_send=_revoke_live,
             )
         )
     cases.append(
@@ -630,7 +726,17 @@ class GateSelfTest(_RclpyNode):
         if self._index >= len(self._cases):
             self.done = True
             return
-        self._publisher.publish(String(data=self._cases[self._index].payload))
+        case = self._cases[self._index]
+        if case.before_send is not None:
+            try:
+                case.before_send()
+            except Exception as exc:  # noqa: BLE001 - report setup hook failure cleanly
+                self.results.append(
+                    CaseResult(case.name, False, None, [], f'before_send failed: {exc}')
+                )
+                self._index += 1
+                return
+        self._publisher.publish(String(data=case.payload))
         self._waiting_since = now
 
     def passed(self) -> bool:
@@ -653,10 +759,10 @@ class GateSelfTest(_RclpyNode):
         }
 
 
-def _keygen(path: str, operators_out: str = '') -> int:
-    _, did, record = new_planner()
-    _, operator_did, operator = new_planner()
-    _, _, delegate = new_planner()
+def _keygen(path: str, operators_out: str = '', mldsa_keys_out: str = '') -> int:
+    planner, did, record = new_planner()
+    operator_signer, operator_did, operator = new_planner()
+    delegate_signer, _, delegate = new_planner()
     record['operator'] = operator
     record['delegate'] = delegate
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
@@ -665,6 +771,9 @@ def _keygen(path: str, operators_out: str = '') -> int:
     if operators_out:
         with open(operators_out, 'w', encoding='utf-8') as handle:
             handle.write(trusted_planners_json(operator_did))
+    if mldsa_keys_out:
+        with open(mldsa_keys_out, 'w', encoding='utf-8') as handle:
+            handle.write(mldsa_keys_json(planner, operator_signer, delegate_signer))
     print(trusted_planners_json(did))
     return 0
 
@@ -720,6 +829,11 @@ def main(argv: Optional[List[str]] = None) -> None:
         default='',
         help='also write the trusted-operator JSON for the gate to this file',
     )
+    keygen.add_argument(
+        '--mldsa-keys-out',
+        default='',
+        help="also write the gate's request.mldsa_keys_json (every ML-DSA key) to this file",
+    )
     run = sub.add_parser('run', help='send the cases to a running gate')
     run.add_argument('--planner', required=True, help='planner key file from keygen')
     run.add_argument('--proposed-topic', default='planner/proposed_action')
@@ -742,7 +856,7 @@ def main(argv: Optional[List[str]] = None) -> None:
         known = known[:end]
     args = parser.parse_args(known)
     if args.command == 'keygen':
-        sys.exit(_keygen(args.path, args.operators_out))
+        sys.exit(_keygen(args.path, args.operators_out, args.mldsa_keys_out))
     sys.exit(_run(args))
 
 
@@ -758,9 +872,11 @@ __all__ = [
     'load_keys',
     'load_planner',
     'main',
+    'mldsa_keys_json',
     'new_planner',
     'trusted_planners_json',
     'write_revoked_status_list',
+    'write_status_list',
 ]
 
 

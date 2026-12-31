@@ -45,6 +45,7 @@ use serde_json::Value;
 use crate::attenuation::json_nesting_exceeds;
 use crate::data_integrity;
 use crate::error::{CoreError, Result};
+use crate::root_of_trust::TrustPostQuantum;
 use crate::time;
 
 /// The deepest nesting a robotics credential may have.
@@ -66,9 +67,80 @@ pub enum Window {
     IfPresent,
 }
 
-/// Where an issuer's Ed25519 key comes from.
+/// Where an issuer's Ed25519 key comes from, and the post-quantum rule a
+/// check runs under ([`Keys::with_rule`]).
+///
+/// The forms are built like enum variants (`Keys::One(did, key)`,
+/// `Keys::Embedded`); [`Keys::source`] is the form. A key source built that
+/// way carries no rule: a credential with the Ed25519 proof alone passes, and
+/// a proof set counts on its Ed25519 member. The facades every SDK calls
+/// ([`crate::robotics_json`]) give every check the default rule instead,
+/// which asks for both proofs.
 #[derive(Clone, Copy)]
-pub enum Keys<'a> {
+pub struct Keys<'a> {
+    /// Where the Ed25519 key comes from.
+    pub source: Source<'a>,
+    /// The post-quantum rule, when the caller gives one.
+    pub rule: Option<&'a TrustPostQuantum>,
+}
+
+#[allow(non_upper_case_globals, non_snake_case)]
+impl<'a> Keys<'a> {
+    /// No key from the caller. See [`Source::Embedded`].
+    pub const Embedded: Keys<'static> = Keys {
+        source: Source::Embedded,
+        rule: None,
+    };
+    /// See [`Source::Pinned`].
+    pub fn Pinned(did: &'a str) -> Self {
+        Source::Pinned(did).into()
+    }
+    /// See [`Source::Bare`].
+    pub fn Bare(key: &'a [u8]) -> Self {
+        Source::Bare(key).into()
+    }
+    /// See [`Source::One`].
+    pub fn One(did: &'a str, key: &'a [u8]) -> Self {
+        Source::One(did, key).into()
+    }
+    /// See [`Source::Map`].
+    pub fn Map(map: &'a BTreeMap<String, Vec<u8>>) -> Self {
+        Source::Map(map).into()
+    }
+    /// See [`Source::Resolver`].
+    pub fn Resolver(resolve: &'a dyn Fn(&str) -> Option<Vec<u8>>) -> Self {
+        Source::Resolver(resolve).into()
+    }
+    /// These keys under `rule`.
+    pub fn with_rule(self, rule: &'a TrustPostQuantum) -> Self {
+        Keys {
+            source: self.source,
+            rule: Some(rule),
+        }
+    }
+    /// Another key source under this one's rule (a check of a nested
+    /// credential keeps the rule of the outer check).
+    pub fn same_rule(self, source: Keys<'a>) -> Self {
+        source.under(self.rule)
+    }
+    /// These keys under `rule`, when one is given.
+    pub fn under(self, rule: Option<&'a TrustPostQuantum>) -> Self {
+        Keys {
+            source: self.source,
+            rule: rule.or(self.rule),
+        }
+    }
+}
+
+impl<'a> From<Source<'a>> for Keys<'a> {
+    fn from(source: Source<'a>) -> Self {
+        Keys { source, rule: None }
+    }
+}
+
+/// The forms of an Ed25519 key source.
+#[derive(Clone, Copy)]
+pub enum Source<'a> {
     /// No key from the caller. A `did:key` issuer verifies under the key
     /// inside its DID only when a non-empty trusted-issuer set names it.
     Embedded,
@@ -262,9 +334,9 @@ pub fn proof_unbound_reason(proof: &Value, issuer: &str) -> Option<&'static str>
 /// True when `keys` names no key at all: [`Keys::Embedded`], [`Keys::Pinned`]
 /// or an empty map.
 pub fn no_key_source(keys: &Keys<'_>) -> bool {
-    match keys {
-        Keys::Embedded | Keys::Pinned(_) => true,
-        Keys::Map(m) => m.is_empty(),
+    match keys.source {
+        Source::Embedded | Source::Pinned(_) => true,
+        Source::Map(m) => m.is_empty(),
         _ => false,
     }
 }
@@ -275,7 +347,7 @@ pub fn no_key_source(keys: &Keys<'_>) -> bool {
 /// named), so that party's did:key verifies under its own key.
 pub fn pin_if_keyless<'a>(keys: Keys<'a>, did: Option<&'a str>) -> Keys<'a> {
     match did {
-        Some(d) if !d.is_empty() && no_key_source(&keys) => Keys::Pinned(d),
+        Some(d) if !d.is_empty() && no_key_source(&keys) => keys.same_rule(Keys::Pinned(d)),
         _ => keys,
     }
 }
@@ -309,7 +381,7 @@ pub fn resolve_issuer_key_trusted(
     let short: String = issuer.chars().take(80).collect();
     if no_key_source(&keys) {
         let e = embedded.ok_or_else(|| format!("no key supplied for issuer {short}"))?;
-        let pinned = matches!(keys, Keys::Pinned(d) if d == issuer);
+        let pinned = matches!(keys.source, Source::Pinned(d) if d == issuer);
         let named = trusted.is_some_and(|t| !t.is_empty() && t.contains(issuer));
         if pinned || named {
             return Ok(e);
@@ -320,9 +392,9 @@ pub fn resolve_issuer_key_trusted(
                 .into(),
         );
     }
-    let candidate: Vec<u8> = match keys {
-        Keys::Embedded | Keys::Pinned(_) => unreachable!("handled above"),
-        Keys::Bare(k) => {
+    let candidate: Vec<u8> = match keys.source {
+        Source::Embedded | Source::Pinned(_) => unreachable!("handled above"),
+        Source::Bare(k) => {
             if embedded.is_none() {
                 return Err(
                     "a bare key is accepted only for a did:key issuer; pass {issuer_did: key}"
@@ -331,7 +403,7 @@ pub fn resolve_issuer_key_trusted(
             }
             k.to_vec()
         }
-        Keys::One(did, k) => {
+        Source::One(did, k) => {
             if !did.starts_with("did:") {
                 return Err("key map must be keyed by DID".into());
             }
@@ -340,7 +412,7 @@ pub fn resolve_issuer_key_trusted(
             }
             k.to_vec()
         }
-        Keys::Map(m) => {
+        Source::Map(m) => {
             if m.is_empty() || !m.keys().all(|d| d.starts_with("did:")) {
                 return Err("key map must be keyed by DID".into());
             }
@@ -349,7 +421,7 @@ pub fn resolve_issuer_key_trusted(
                 None => return Err(format!("issuer {short} is not in the key map")),
             }
         }
-        Keys::Resolver(f) => match f(issuer) {
+        Source::Resolver(f) => match f(issuer) {
             Some(k) => k,
             None => return Err(format!("resolver has no key for issuer {short}")),
         },
@@ -475,24 +547,14 @@ pub fn verify_robotics_credential(
         Some(i) if i.starts_with("did:") => i,
         _ => return Err("issuer is not a DID".into()),
     };
-    let proof = match obj.get("proof") {
-        Some(p @ Value::Object(_)) => p,
-        _ => return Err("no proof".into()),
-    };
-    if let Some(why) = proof_unbound_reason(proof, issuer) {
-        return Err(why.into());
-    }
-    if let Keys::Pinned(d) = keys {
+    let set = proof_shape(credential, issuer)?;
+    if let Source::Pinned(d) = keys.source {
         if d != issuer {
             return Err("issuer is not the expected issuer".into());
         }
     }
     let key = resolve_issuer_key_trusted(issuer, keys, opts.trusted_issuers)?;
-    match data_integrity::verify_proof(credential, &key) {
-        Ok(true) => {}
-        Ok(false) => return Err("proof does not verify".into()),
-        Err(_) => return Err("malformed proof".into()),
-    }
+    proofs_hold(credential, set, issuer, &key, keys.rule)?;
     if let Some(why) = window_reason(credential, opts.window, now_ns, opts.clock_skew_seconds) {
         return Err(why);
     }
@@ -505,6 +567,138 @@ pub fn verify_robotics_credential(
         issuer: issuer.to_string(),
         subject: subject.clone(),
     })
+}
+
+/// The proof of `obj`: one Ed25519 proof (`None`), or a proof set of the
+/// Ed25519 proof and one ML-DSA proof (its Ed25519 member). Every proof must
+/// be an assertion by `issuer`.
+pub(crate) fn proof_shape<'v>(
+    obj: &'v Value,
+    issuer: &str,
+) -> core::result::Result<Option<&'v Value>, String> {
+    match obj.get("proof") {
+        Some(p @ Value::Object(_)) => match proof_unbound_reason(p, issuer) {
+            Some(why) => Err(why.into()),
+            None => Ok(None),
+        },
+        Some(Value::Array(items)) => {
+            let members = match crate::hybrid::set_members(items) {
+                Some(m) if m.mldsa.is_some() && m.slhdsa128.is_none() => m,
+                _ => return Err(REASON_NOT_A_SET.into()),
+            };
+            for p in items {
+                if let Some(why) = proof_unbound_reason(p, issuer) {
+                    return Err(why.into());
+                }
+            }
+            Ok(Some(members.eddsa))
+        }
+        _ => Err("no proof".into()),
+    }
+}
+
+/// The reference to a signed record that another record carries (a wear
+/// attestation's `prevProof`, a consent evidence's token list, a handover
+/// acknowledgement's `handoverRef`).
+///
+/// - One proof: its `proofValue`, as before.
+/// - A proof set of the Ed25519 proof and one ML-DSA proof: `u` and the
+///   base64url (no padding) SHA-256 of the JCS form of
+///   `{<cryptosuite>: <proofValue>}` over both members.
+///
+/// So changing or removing either proof of a set changes its reference, and a
+/// set stripped to its Ed25519 proof gets that proof's own value, which never
+/// equals the set's reference. Anything else (no proof, an empty proof value,
+/// a list that is not that set) has no reference.
+pub fn proof_reference(record: &Value) -> Option<String> {
+    crate::nesting::deep_guard!(None; record);
+    match record.get("proof")? {
+        Value::Object(p) => p
+            .get("proofValue")
+            .and_then(Value::as_str)
+            .filter(|v| !v.is_empty())
+            .map(String::from),
+        Value::Array(items) => {
+            let members = crate::hybrid::set_members(items)?;
+            let mldsa = members.mldsa?;
+            if members.slhdsa128.is_some() || items.len() != 2 {
+                return None;
+            }
+            let mut by_suite = serde_json::Map::new();
+            for p in [members.eddsa, mldsa] {
+                let suite = p.get("cryptosuite").and_then(Value::as_str)?;
+                let value = p
+                    .get("proofValue")
+                    .and_then(Value::as_str)
+                    .filter(|v| !v.is_empty())?;
+                by_suite.insert(suite.into(), Value::String(value.into()));
+            }
+            use sha2::{Digest, Sha256};
+            let digest = Sha256::digest(crate::jcs::canonicalize(&Value::Object(by_suite)));
+            Some(format!(
+                "u{}",
+                base64::Engine::encode(&base64::engine::general_purpose::URL_SAFE_NO_PAD, digest)
+            ))
+        }
+        _ => None,
+    }
+}
+
+/// Whether `obj` is signed by `issuer` under `key`, following the
+/// post-quantum rule `keys` carries: the shape of [`proof_shape`], then the
+/// proofs it holds.
+pub(crate) fn signed_by(
+    obj: &Value,
+    issuer: &str,
+    key: &[u8],
+    keys: Keys<'_>,
+) -> core::result::Result<(), String> {
+    let set = proof_shape(obj, issuer)?;
+    proofs_hold(obj, set, issuer, key, keys.rule)
+}
+
+/// Why a `proof` array is refused: it is not the Ed25519 proof and one
+/// ML-DSA proof.
+pub const REASON_NOT_A_SET: &str = "proof is not a set of the Ed25519 proof and one ML-DSA proof";
+/// Why a credential with the Ed25519 proof alone is refused under the rule.
+pub const REASON_POST_QUANTUM_MISSING: &str = "a post-quantum proof is missing";
+/// Why a proof set is refused when the checker knows no ML-DSA key.
+pub const REASON_NO_MLDSA_KEY: &str =
+    "no ML-DSA key for the issuer: pin it, or set requirePostQuantum to false";
+
+/// The proofs of `credential` under `rule`. `set` is the Ed25519 member of a
+/// proof set, or None for one Ed25519 proof. Under a rule that asks for the
+/// post-quantum proof, or with the issuer's ML-DSA key known, a credential
+/// needs both proofs, the ML-DSA one under that key. With no rule, or with
+/// it off and no ML-DSA key known, one Ed25519 proof passes and a set counts
+/// on its Ed25519 member.
+fn proofs_hold(
+    credential: &Value,
+    set: Option<&Value>,
+    issuer: &str,
+    key: &[u8],
+    rule: Option<&TrustPostQuantum>,
+) -> core::result::Result<(), String> {
+    let require = rule.is_some_and(|r| r.require);
+    let mldsa = rule.and_then(|r| r.mldsa_keys.get(issuer));
+    let held = match (set, mldsa) {
+        (None, _) if require || mldsa.is_some() => return Err(REASON_POST_QUANTUM_MISSING.into()),
+        (None, _) => data_integrity::verify_proof(credential, key),
+        (Some(_), Some(ml)) => crate::hybrid::verify_dual_signed_by(credential, issuer, key, ml),
+        (Some(_), None) if require => return Err(REASON_NO_MLDSA_KEY.into()),
+        (Some(eddsa), None) => {
+            let mut alone = credential.clone();
+            if let Some(o) = alone.as_object_mut() {
+                o.insert("proof".into(), eddsa.clone());
+            }
+            data_integrity::verify_proof(&alone, key)
+        }
+    };
+    match held {
+        Ok(true) => Ok(()),
+        Ok(false) => Err("proof does not verify".into()),
+        Err(_) => Err("malformed proof".into()),
+    }
 }
 
 /// Verify many credentials and keep the good ones as [`VerifiedPair`]s. With
@@ -526,7 +720,7 @@ pub fn collect_verified(
     trusted: Option<&HashSet<String>>,
 ) -> Vec<VerifiedPair> {
     let mut out = Vec::new();
-    if no_key_source(&keys) && !matches!(keys, Keys::Pinned(_)) && trusted.is_none() {
+    if no_key_source(&keys) && !matches!(keys.source, Source::Pinned(_)) && trusted.is_none() {
         return out;
     }
     for c in credentials {

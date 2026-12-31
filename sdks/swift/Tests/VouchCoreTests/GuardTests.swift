@@ -40,7 +40,7 @@ final class GuardTests: XCTestCase {
 
         var core: GuardCore {
             GuardCore(
-                policyRules: { _ in throw CoreError.Core(message: "not used here") },
+                policyRules: { _ in throw VouchError.Core(message: "not used here") },
                 guardRules: { [self] question in
                     let question = try JsonReader.read(question)
                     if question["fn"]?.string == "start" { return #"{"errors":[]}"# }
@@ -179,9 +179,9 @@ final class GuardTests: XCTestCase {
             assertNotUsable(try gate([Self.mark()]).check("{}", Call("pay", "x", livePass: livePass)), livePass)
         }
         let errors: [(Error, String)] = [
-            (CoreError.Core(message: "params.name must be text"), "params.name must be text"),
-            (CoreError.Core(message: "x\nALLOW  did:key:zA"), "<unprintable>"),
-            (CoreError.Core(message: String(repeating: "x", count: 161)), "<unprintable>"), (Boom(), "Boom"),
+            (VouchError.Core(message: "params.name must be text"), "params.name must be text"),
+            (VouchError.Core(message: "x\nALLOW  did:key:zA"), "<unprintable>"),
+            (VouchError.Core(message: String(repeating: "x", count: 161)), "<unprintable>"), (Boom(), "Boom"),
         ]
         for (error, note) in errors {
             let throwing = GuardCore(guardRules: { question in
@@ -558,7 +558,7 @@ final class GuardTests: XCTestCase {
             ) { XCTAssertTrue($0 is PolicyError, reply) }
         }
         XCTAssertThrowsError(
-            try Guard(policy: policy(), core: GuardCore(guardRules: { _ in throw CoreError.Core(message: "old") }))
+            try Guard(policy: policy(), core: GuardCore(guardRules: { _ in throw VouchError.Core(message: "old") }))
         ) { XCTAssertEqual(($0 as? PolicyError)?.lines, ["<test>: old"]) }
         let shared = Policy(
             json: "{}", source: "p.json", text: "{}", replayStore: "redis://x", fetchBudget: 20, revokedList: nil)
@@ -803,7 +803,7 @@ final class GuardTests: XCTestCase {
 
     func testAnAgentUnderAPolicyFromStartToEnd() throws {
         let agent = try AgentIdentity.create()
-        let rules = try Rules(target: "crm", issuers: [agent.did])
+        let rules = try Rules(target: "crm", issuers: [agent.did], sections: PinnedKeys.sections(agent))
             .allow("read_customer", resource: "customers/**", except: ["customers/vip/**"])
         let gate = try Guard(rules, replayStore: MemoryReplayStore(), log: { _ in })
         let call = Call("read_customer", "customers/7")
@@ -859,7 +859,7 @@ final class GuardTests: XCTestCase {
     func testAToolCallWithTheSchemaOfTheTool() throws {
         let agent = try AgentIdentity.create()
         let gate = try Guard(
-            Rules(target: "crm", issuers: [agent.did]).allow("read", resource: "**"),
+            Rules(target: "crm", issuers: [agent.did], sections: PinnedKeys.sections(agent)).allow("read", resource: "**"),
             replayStore: MemoryReplayStore(), log: { _ in })
         let schema = #"{"type":"object","properties":{"id":{"type":"integer"},"limit":{"type":"integer","default":5}}}"#
         func params(_ arguments: String, _ resource: String, _ more: String = "") throws -> String {

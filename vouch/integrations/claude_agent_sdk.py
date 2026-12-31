@@ -17,7 +17,7 @@ Credential, with the agent's identity, before the tool runs. Two ways in:
 
 Use one or the other for a tool, so each call is signed once.
 
-Under a grant (``parent=``) every call is signed as a link of the grant's
+Under a grant (``parent_credential=``) every call is signed as a link of the grant's
 chain. A call outside the grant, over its ``maxSpend``, under an expired
 grant, with no identity to sign it, or whose ``on_signed`` callback fails
 does not run: a signed tool answers Claude with the refusal as an error
@@ -89,7 +89,7 @@ def sign_tools(
     tools: Sequence[Any],
     *,
     signer: Optional[Signer] = None,
-    parent: Optional[ParentCredential] = None,
+    parent_credential: Optional[ParentCredential] = None,
     action: Optional[ActionField] = None,
     target: Optional[IntentField] = None,
     resource: Optional[IntentField] = None,
@@ -97,6 +97,7 @@ def sign_tools(
     valid_seconds: Optional[int] = None,
     on_signed: Optional[OnSigned] = None,
     on_refused: str = "answer",
+    post_quantum: bool = True,
 ) -> List[Any]:
     """Sign the tools you pass to ``create_sdk_mcp_server``.
 
@@ -107,7 +108,9 @@ def sign_tools(
     Anything else raises ``TypeError``, so a tool is never passed through
     unsigned.
 
-    The options are those of :class:`vouch.integrations._toolsign.CallSigner`.
+    The options are those of :class:`vouch.integrations._toolsign.CallSigner`:
+    each call carries both proofs, Ed25519 and ML-DSA, and
+    ``post_quantum=False`` signs with the Ed25519 key alone.
 
     Raises:
         TypeError: an entry is not an ``SdkMcpTool``.
@@ -115,7 +118,7 @@ def sign_tools(
     """
     signing = _signing(
         signer=signer,
-        parent=parent,
+        parent_credential=parent_credential,
         action=action,
         target=target,
         resource=resource,
@@ -123,6 +126,7 @@ def sign_tools(
         valid_seconds=valid_seconds,
         on_signed=on_signed,
         on_refused=on_refused,
+        post_quantum=post_quantum,
     )
     out: List[Any] = []
     for t in tools:
@@ -131,7 +135,7 @@ def sign_tools(
                 f"vouch sign_tools() cannot sign a {type(t).__name__}: pass the tools made "
                 "with claude_agent_sdk.tool, and sign other tools with signing_hook"
             )
-        handler = to_wrap(t.handler, signing.has_options)
+        handler = to_wrap(t.handler, signing.given_settings)
         if handler is None:
             out.append(t)  # signed already, and nothing new to sign it with
             continue
@@ -159,7 +163,7 @@ def _signed_handler(
 def signing_hook(
     *,
     signer: Optional[Signer] = None,
-    parent: Optional[ParentCredential] = None,
+    parent_credential: Optional[ParentCredential] = None,
     action: Optional[ActionField] = None,
     target: Optional[IntentField] = None,
     resource: Optional[IntentField] = None,
@@ -167,6 +171,7 @@ def signing_hook(
     valid_seconds: Optional[int] = None,
     on_signed: Optional[OnSigned] = None,
     on_refused: str = "answer",
+    post_quantum: bool = True,
 ) -> Callable[..., Any]:
     """A ``PreToolUse`` hook callback that signs every tool call.
 
@@ -178,7 +183,7 @@ def signing_hook(
         options = ClaudeAgentOptions(
             hooks={
                 "PreToolUse": [
-                    HookMatcher(hooks=[signing_hook(parent=grant)], on_failure="block")
+                    HookMatcher(hooks=[signing_hook(parent_credential=grant)], on_failure="block")
                 ]
             },
         )
@@ -209,7 +214,7 @@ def signing_hook(
     """
     signing = _signing(
         signer=signer,
-        parent=parent,
+        parent_credential=parent_credential,
         action=action,
         target=target,
         resource=resource,
@@ -217,6 +222,7 @@ def signing_hook(
         valid_seconds=valid_seconds,
         on_signed=on_signed,
         on_refused=on_refused,
+        post_quantum=post_quantum,
     )
 
     async def vouch_signing(input_data: Any, tool_use_id: Any, context: Any) -> Dict[str, Any]:

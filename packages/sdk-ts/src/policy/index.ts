@@ -12,7 +12,8 @@
 import * as fs from 'fs';
 
 import { othersCanWrite, ownedByAnother } from '../file-mode';
-import { b58decode, decode as decodeMultikey } from '../multikey';
+import { b58decode, decode as decodeMultikey, MLDSA_ALGORITHMS, REASON_PQ_KEY_NOT_BASE64URL } from '../multikey';
+import { POST_QUANTUM_DEFAULTS } from '../pq-defaults';
 import { inFolder, pathAsWritten } from '../paths';
 import { shellQuote, vouchDir } from '../readfile';
 import { tryParseProtocolTimeNs } from '../timefmt';
@@ -70,7 +71,7 @@ export const CLI_POLICY_FILE = 'policy.json';
 
 export interface PinnedKey {
   ed25519: string;
-  mldsa44?: string;
+  mldsa?: string;
   /** An SLH-DSA-SHA2-128s Multikey ("u", base64url). */
   slhdsa128?: string;
 }
@@ -92,7 +93,11 @@ export interface AuthorityRule {
 export interface TierPolicy {
   name: string;
   statusMaxAge: number;
-  requireSession: boolean;
+  /**
+   * Whether a call on this tier must carry a live pass. Left out, it must when the policy
+   * names a vitals service; only `false` turns that off.
+   */
+  requireSession?: boolean;
   trustThreshold: number;
   /** As written in the policy; undefined means the tier's defaults. */
   authority?: AuthorityRule;
@@ -108,6 +113,14 @@ export interface Policy {
     maxPresentationLifetime: number;
     clockSkew: number;
     requirePostQuantum: boolean;
+    /**
+     * `requirePostQuantumJobCards`: a call under a job card is refused
+     * unless the card's owner has an ML-DSA key pinned in `trust.keys`
+     * and the card names that key. The card, its yeses and its stop then
+     * carry both signatures under the pinned key. The agent's own call is
+     * left as it is.
+     */
+    requirePostQuantumJobCards: boolean;
     /**
      * The cryptosuites a credential's proofs must include (requireSuites),
      * in the order written. Empty: no such rule.
@@ -138,7 +151,7 @@ export interface Policy {
   heartbeat: HeartbeatPolicy;
   signing: SigningPolicy;
   robotics: RoboticsPolicy;
-  /** Where a guard records each decision (`audit`, new in 4.5.0). */
+  /** Where a guard records each decision (`audit`, new in SDK 6.0.0). */
   audit: AuditPolicy;
   source: string;
   /**
@@ -149,7 +162,7 @@ export interface Policy {
 }
 
 /**
- * Where a guard records each decision (`audit`, new in 4.5.0). Recording is
+ * Where a guard records each decision (`audit`, new in SDK 6.0.0). Recording is
  * on by default, in `vouch-audit.jsonl` next to the policy file.
  * `"audit": false` turns it off, `{"file": ...}` names the file, and
  * `{"required": true}` refuses a call whose entry could not be written.
@@ -214,7 +227,7 @@ const TIER_DEFAULTS: Record<string, [number, number, boolean, boolean, number | 
 /** The defaults of one tier. */
 export function defaultTier(name: string): TierPolicy {
   const [age, threshold, , , seal] = TIER_DEFAULTS[name] ?? TIER_DEFAULTS.critical;
-  return { name, statusMaxAge: age, requireSession: false, trustThreshold: threshold, intentSealMaxAge: seal };
+  return { name, statusMaxAge: age, trustThreshold: threshold, intentSealMaxAge: seal };
 }
 
 /** The authority checks a tier applies (written, else its defaults). */
@@ -227,7 +240,12 @@ export function authorityRule(tier: TierPolicy): AuthorityRule {
 /** The settings of tier `name` (an unknown name is the strictest). */
 export function tierOf(policy: Policy, name: string | undefined): TierPolicy {
   const key = name && (TIERS as readonly string[]).includes(name) ? name : 'critical';
-  return policy.freshness.tiers.get(key) ?? defaultTier(key);
+  // A tier the policy does not hold, or one built in code that does not say, asks for a live
+  // pass when the policy names a vitals service, as a loaded policy's tiers do. Only an
+  // explicit `requireSession: false` turns that off.
+  const tier = policy.freshness.tiers.get(key) ?? defaultTier(key);
+  if (tier.requireSession !== undefined) return tier;
+  return { ...tier, requireSession: policy.heartbeat.vitals.length > 0 };
 }
 
 /** Whether delegates (unlisted issuers with a chain from a root) are accepted. */
@@ -262,15 +280,16 @@ function asABrowserSends(origin: string): string {
 }
 
 const MULTIKEY_RE = /^z[1-9A-HJ-NP-Za-km-z]+$/;
-const SLHDSA128_MULTIKEY_RE = /^u[A-Za-z0-9_-]{46}$/;
+/** A post-quantum Multikey: base64url ("u"), as the W3C draft writes it. */
+const PQ_MULTIKEY_RE = /^u[A-Za-z0-9_-]+$/;
 const REPLAY_RE = /^(memory|(redis|rediss|unix):\/\/[\s\S]+)$/;
 const URL_RE = /^https?:\/\//;
 const NAME_MAX = 256;
 const LIST_MAX = 10000;
 const HOSTS_MAX = 1000;
 /** The cryptosuites credential.requireSuites can name. */
-export const REQUIRE_SUITES = ['eddsa-jcs-2022', 'mldsa44-jcs-2024', 'slhdsa128-jcs-2024'];
-const NOT_A_SUITE = 'must be "eddsa-jcs-2022", "mldsa44-jcs-2024" or "slhdsa128-jcs-2024"';
+export const REQUIRE_SUITES = ['eddsa-jcs-2022', 'mldsa44-jcs-2024', 'mldsa65-jcs-2024', 'slhdsa128-jcs-2024'];
+const NOT_A_SUITE = 'must be "eddsa-jcs-2022", "mldsa44-jcs-2024", "mldsa65-jcs-2024" or "slhdsa128-jcs-2024"';
 const DAY = 86400;
 
 /** Duration limits, in seconds, that JSON Schema cannot say on strings. */
@@ -572,16 +591,23 @@ class Reader {
   multikey(
     value: unknown,
     pointer: string,
-    kind: 'Ed25519' | 'ML-DSA-44' | 'SLH-DSA-SHA2-128s'
+    kind: 'Ed25519' | 'ML-DSA' | 'SLH-DSA-SHA2-128s'
   ): string | undefined {
-    // An SLH-DSA Multikey is base64url ("u"); the other two are base58btc.
-    const shape = kind === 'SLH-DSA-SHA2-128s' ? SLHDSA128_MULTIKEY_RE : MULTIKEY_RE;
+    // A post-quantum key (ML-DSA of any level, SLH-DSA) is base64url ("u"),
+    // as the W3C draft writes it; an Ed25519 key is base58btc ("z").
+    const shape = kind === 'Ed25519' ? MULTIKEY_RE : PQ_MULTIKEY_RE;
     if (typeof value !== 'string' || value.length > 4096 || !shape.test(value)) {
-      this.err(pointer, `is not an ${kind} Multikey`);
+      if (kind !== 'Ed25519' && typeof value === 'string' && value.startsWith('z')) {
+        this.err(pointer, REASON_PQ_KEY_NOT_BASE64URL);
+      } else {
+        this.err(pointer, `is not an ${kind} Multikey`);
+      }
       return undefined;
     }
     try {
-      if (decodeMultikey(value).algorithm !== kind) throw new Error();
+      const algorithm = decodeMultikey(value).algorithm;
+      const fits = algorithm === kind || (kind === 'ML-DSA' && (MLDSA_ALGORITHMS as readonly string[]).includes(algorithm));
+      if (!fits) throw new Error();
       return value;
     } catch {
       if (kind === 'Ed25519' && isWeakEd25519(value)) this.err(pointer, 'is a weak Ed25519 key');
@@ -856,17 +882,17 @@ export function policyFromObject(
     let ml: string | undefined;
     let slh: string | undefined;
     if (isObj(rawKey)) {
-      const k = r.obj(rawKey, kp, ['ed25519', 'mldsa44', 'slhdsa128']);
+      const k = r.obj(rawKey, kp, ['ed25519', 'mldsa', 'slhdsa128']);
       if (!own(k, 'ed25519')) r.err(kp, 'ed25519 is required');
       else ed = r.multikey(k.ed25519, `${kp}/ed25519`, 'Ed25519');
-      if (own(k, 'mldsa44')) ml = r.multikey(k.mldsa44, `${kp}/mldsa44`, 'ML-DSA-44');
+      if (own(k, 'mldsa')) ml = r.multikey(k.mldsa, `${kp}/mldsa`, 'ML-DSA');
       if (own(k, 'slhdsa128')) slh = r.multikey(k.slhdsa128, `${kp}/slhdsa128`, 'SLH-DSA-SHA2-128s');
     } else {
       ed = r.multikey(rawKey, kp, 'Ed25519');
     }
     if (did !== undefined && keys.has(did)) r.err(kp, `"${cut(did)}" is listed twice`);
     else if (did !== undefined && ed !== undefined) {
-      keys.set(did, { ed25519: ed, ...(ml ? { mldsa44: ml } : {}), ...(slh ? { slhdsa128: slh } : {}) });
+      keys.set(did, { ed25519: ed, ...(ml ? { mldsa: ml } : {}), ...(slh ? { slhdsa128: slh } : {}) });
     }
   }
   let acceptDelegates = t.acceptDelegates as boolean | undefined;
@@ -883,12 +909,13 @@ export function policyFromObject(
   };
 
   // credential
-  const c = r.obj(doc.credential, '/credential', ['maxLifetime', 'maxPresentationLifetime', 'clockSkew', 'requirePostQuantum', 'requireSuites', 'maxBytes', 'maxGrantLifetime']);
+  const c = r.obj(doc.credential, '/credential', ['maxLifetime', 'maxPresentationLifetime', 'clockSkew', 'requirePostQuantum', 'requirePostQuantumJobCards', 'requireSuites', 'maxBytes', 'maxGrantLifetime']);
   const credential = {
     maxLifetime: r.seconds(c, 'maxLifetime', '/credential', DEFAULT_MAX_LIFETIME, 'maxLifetime'),
     maxPresentationLifetime: r.seconds(c, 'maxPresentationLifetime', '/credential', DEFAULT_MAX_PRESENTATION_LIFETIME, 'maxPresentationLifetime'),
     clockSkew: r.seconds(c, 'clockSkew', '/credential', 30, 'clockSkew'),
-    requirePostQuantum: r.bool(c, 'requirePostQuantum', '/credential', false),
+    requirePostQuantum: r.bool(c, 'requirePostQuantum', '/credential', POST_QUANTUM_DEFAULTS.verify),
+    requirePostQuantumJobCards: r.bool(c, 'requirePostQuantumJobCards', '/credential', false),
     requireSuites: r.suites(c, 'requireSuites', '/credential'),
     maxBytes: r.int(c, 'maxBytes', '/credential', DEFAULT_MAX_BYTES, 1024, 4194304),
     maxGrantLifetime: own(c, 'maxGrantLifetime') ? r.seconds(c, 'maxGrantLifetime', '/credential', 0, 'maxGrantLifetime') : undefined,
@@ -941,7 +968,10 @@ export function policyFromObject(
     tiers.set(name, {
       name,
       statusMaxAge: r.seconds(tv, 'statusMaxAge', tp, base.statusMaxAge, 'statusMaxAge'),
-      requireSession: r.bool(tv, 'requireSession', tp, false),
+      // Not written: left out, so the tier asks for a live pass whenever the
+      // policy names a vitals service, even one added in code after the file
+      // was read.
+      requireSession: own(tv, 'requireSession') ? r.bool(tv, 'requireSession', tp, true) : undefined,
       trustThreshold: threshold,
       authority,
       intentSealMaxAge: seal,
@@ -1010,7 +1040,7 @@ export function policyFromObject(
   const signing: SigningPolicy = {
     defaultValidity,
     maxValidity,
-    hybrid: r.bool(sg, 'hybrid', '/signing', false),
+    hybrid: r.bool(sg, 'hybrid', '/signing', true),
     consent,
     allowAnyAction: r.bool(sg, 'allowAnyAction', '/signing', false),
     allowGrants: r.bool(sg, 'allowGrants', '/signing', false),
@@ -1190,7 +1220,7 @@ type YamlParse = (text: string) => unknown;
 
 function defaultYamlParse(): YamlParse | undefined {
   try {
-    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
     const yaml = require('yaml');
     return (text: string) => {
       const doc = yaml.parseDocument(text, { schema: 'core', merge: false, uniqueKeys: true, prettyErrors: false });

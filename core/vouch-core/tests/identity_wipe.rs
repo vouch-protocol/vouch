@@ -110,7 +110,7 @@ fn no_rule_leaves_a_key_in_freed_memory() {
     let seed = text_of("ed25519Seed");
     let raw_seed = decoded(&seed);
     let url_seed = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(&raw_seed);
-    let ml = text_of("mldsa44SecretKey");
+    let ml = text_of("mldsaSecretKey");
     let raw_ml = decoded(&ml);
     let slh = text_of("slhdsa128SecretKey");
     let raw_slh = decoded(&slh);

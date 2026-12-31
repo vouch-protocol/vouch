@@ -47,6 +47,8 @@ def test_vector_chain_verifies():
         vector["agentIdentity"],
         vector["recognizedIssuer"],
         trusted_root=vector["trustedRoot"],
+        # The vector carries the Ed25519 proof alone.
+        require_post_quantum=False,
         root_credential=vector["rootOfTrust"],
     )
     assert result.ok, result.reason
@@ -65,6 +67,8 @@ def test_vector_tamper_breaks_chain():
         identity,
         vector["recognizedIssuer"],
         trusted_root=vector["trustedRoot"],
+        # The vector carries the Ed25519 proof alone.
+        require_post_quantum=False,
     )
     assert not result.ok
     assert result.reason in ("identity_proof_invalid", "identity_proof_malformed")

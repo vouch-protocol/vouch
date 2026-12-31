@@ -23,8 +23,12 @@ for its declaration (no grant names it): it has a description, an object
 argument, an argument of a kind the mapping does not know (it gets no type)
 and a default of None (written as no default, so the argument is required).
 
-The parties are fixed Ed25519 seeds. Each tool answers `<name> ran` when it
-runs. A step's `approval` says what the approval function returns:
+The parties are fixed Ed25519 seeds, each with an ML-DSA-44 key pair
+(`mldsaPublicKey` and `mldsaSecretKey`, base64) made when the file is
+written. Every grant, approval, stop, heartbeat and status list carries both
+proofs, and a player checks both: it gives the guard the operator and the
+person as pins, `{did: {"ed25519": key, "mldsa": Multikey}}`. Each tool
+answers `<name> ran` when it runs. A step's `approval` says what the approval function returns:
 
 | approval | the approval function returns |
 |---|---|

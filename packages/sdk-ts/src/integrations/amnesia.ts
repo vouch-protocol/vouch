@@ -127,7 +127,7 @@ export async function attestDecision(
     credential = await signer.attachProof(vc);
   } else if (cryptosuite === 'mldsa44-jcs-2024') {
     // Post-quantum: attach the proof set.
-    credential = await signer.attachProofHybrid(vc);
+    credential = await signer.attachProofSet(vc);
   } else {
     throw new Error(`unsupported cryptosuite: ${String(cryptosuite)}`);
   }

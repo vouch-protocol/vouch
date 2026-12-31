@@ -163,8 +163,20 @@ def _detail_reasons() -> Dict[str, str]:
         e.DETAIL_REVOKED_AGENT: e.REASON_REVOKED,
         e.DETAIL_REVOKED_GRANT: e.REASON_GRANT_REVOKED,
         e.DETAIL_REVOKED_LIST: e.REASON_STATUS_UNAVAILABLE,
+        e.DETAIL_REPLICA: e.REASON_DID_NOT_VERIFY,
+        e.DETAIL_SIGNED_CALL: e.REASON_MISMATCH,
+        e.DETAIL_PASS_MISSING: e.REASON_NO_SESSION,
+        e.DETAIL_PASS_EXPIRED: e.REASON_NO_SESSION,
+        e.DETAIL_PASS_NOT_YET: e.REASON_NO_SESSION,
+        e.DETAIL_PASS_OTHER: e.REASON_NO_SESSION,
+        e.DETAIL_PASS_FAILED: e.REASON_NO_SESSION,
         e.DETAIL_GRANT_EPOCH: e.REASON_AUTHORITY,
         e.DETAIL_NO_WORKSPACE_CHECK: e.REASON_UNTRUSTED_ISSUER,
+        e.DETAIL_PASS_MISSING: e.REASON_NO_SESSION,
+        e.DETAIL_PASS_EXPIRED: e.REASON_NO_SESSION,
+        e.DETAIL_PASS_NOT_YET: e.REASON_NO_SESSION,
+        e.DETAIL_PASS_OTHER: e.REASON_NO_SESSION,
+        e.DETAIL_PASS_FAILED: e.REASON_NO_SESSION,
         a2a.DETAIL_CARD_CHANGED: e.REASON_MISMATCH,
         # Also given under untrusted issuer: see the test of card addresses.
         a2a.DETAIL_CARD_ADDRESS: e.REASON_NOT_READABLE,
@@ -406,14 +418,14 @@ def mcp_server():
     pytest.importorskip("mcp", reason="MCP SDK not installed")
     from vouch.guard import Guard
     from vouch.guard.mcp import FastMCP
-    from vouch.replay import MemoryNonceTracker
+    from vouch.replay import MemoryReplayStore
     from _guard_kit import policy
 
     did, signer = identity()
     rules = [{"did": did, "allow": [{"action": "read_file", "resource": "reports/**"}]}]
     g = Guard(
         policy({"issuers": [did]}, rules, target="files", checks={"revocation": False}),
-        replay_store=MemoryNonceTracker(),
+        replay_store=MemoryReplayStore(),
     )
     server = FastMCP("files", guard=g)
     ran: List[str] = []
@@ -496,7 +508,7 @@ def http_app():
 
     @api.get("/items")
     async def items(passport=Depends(route_guard())):  # noqa: B008
-        return {"iss": passport.iss}
+        return {"iss": passport.issuer}
 
     return TestClient(api, raise_server_exceptions=False), did, signer
 

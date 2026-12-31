@@ -20,6 +20,7 @@ import {
 } from './index';
 import { ANY, type RuleSet } from './rules';
 import { MAX_DEPTH } from './strict-json';
+import { refuseRenamed, TRUSTED_ROOT_RENAMED } from '../renamed';
 
 /** Where an error in a `Rules` says it was found, as a file's name would. */
 const SOURCE = '<rules>';
@@ -35,8 +36,6 @@ export interface RulesOptions {
    * list. A bare domain is short for its did:web. An empty list trusts nobody.
    */
   trustedRoot?: string | readonly string[];
-  /** Another name for `trustedRoot`. Use one of the two. */
-  trustedRoots?: string | readonly string[];
   /** Who may call on their own, with no grant (the policy's `trust.issuers`). */
   issuers?: readonly string[];
   /** Any other part of a policy, as the file writes it. */
@@ -83,8 +82,11 @@ export interface RuleOptions {
  * import { AgentIdentity, Guard, Rules } from '@vouch-protocol-official/sdk';
  *
  * const boss = await AgentIdentity.create(undefined, { persist: false });
+ * // A did:key names only its Ed25519 key, so pin the boss's ML-DSA key too.
+ * const ed25519 = await boss.signer.getPublicKeyMultikey();
  * const guard = new Guard(
  *   new Rules({ target: 'crm', trustedRoot: boss.did })
+ *     .trustKey(boss.did, ed25519, boss.signer.publicKeyMLDSAMultikey())
  *     .allow('read_customer', { resource: 'customers/**' })
  *     .allow('send_email', { resource: 'mail/**', tier: 'sensitive' }),
  * );
@@ -113,8 +115,7 @@ export class Rules implements Policy {
 
   /**
    * @throws PolicyError what is given is not part of a usable policy.
-   * @throws TypeError the trusted root is given under both names, something in
-   *   `trust` is given twice, or `rules` is given here (use `allow`).
+   * @throws TypeError something in `trust` is given twice, or `rules` is given here (use `allow`).
    */
   constructor(options: RulesOptions = {}) {
     // `allow` hands over a finished document; nobody else can make one.
@@ -147,6 +148,44 @@ export class Rules implements Policy {
   }
 
   /**
+   * New `Rules` that also pin an issuer's keys (the policy's `trust.keys`):
+   * its Ed25519 Multikey (`z...`), and its ML-DSA Multikey (`u...`) for its
+   * post-quantum proof. A did:key names only its Ed25519 key, so pin its
+   * ML-DSA key here: without it, its post-quantum credentials and grants are
+   * refused. Once pinned, its ML-DSA proof is always required.
+   *
+   * @throws PolicyError the keys of `did` are pinned already, or a key is not
+   *   one the policy file would load, with the file's message.
+   *
+   * @example
+   * ```ts
+   * import { Rules, encodeMLDSAPublic, generateDidKeyIdentity, generateMLDSAKeyPair } from '@vouch-protocol-official/sdk';
+   *
+   * const boss = await generateDidKeyIdentity();
+   * const mldsa = encodeMLDSAPublic(generateMLDSAKeyPair().publicKey); // the boss's ML-DSA key, "u..."
+   * const rules = new Rules({ target: 'crm', trustedRoot: boss.did })
+   *   .trustKey(boss.did, boss.publicKeyMultikey, mldsa)
+   *   .allow('read_customer', { resource: 'customers/**' });
+   * console.log(rules.trust.keys.get(boss.did)?.mldsa === mldsa); // true
+   * ```
+   */
+  trustKey(did: string, ed25519: string, mldsa?: string): Rules {
+    if (typeof did !== 'string' || !did) throw new TypeError('trustKey takes the DID as text');
+    const document = this.toJSON() as Obj;
+    const trust = (document.trust ?? {}) as Obj;
+    const keys = (trust.keys ?? {}) as Obj;
+    if (Object.prototype.hasOwnProperty.call(keys, did)) {
+      throw new PolicyError(`the keys of ${did} are pinned twice: pin them once`);
+    }
+    const pin: Obj = { ed25519 };
+    if (mldsa !== undefined) pin.mldsa = mldsa;
+    const pinned: Obj = { ...keys };
+    Object.defineProperty(pinned, did, { value: pin, enumerable: true, writable: true, configurable: true });
+    document.trust = { ...trust, keys: pinned };
+    return new Rules(new Finished(document) as RulesOptions);
+  }
+
+  /**
    * The policy document these rules are. `JSON.stringify(rules)` writes the
    * file: save it as `vouch-policy.json` when the rules outgrow the code.
    */
@@ -162,12 +201,9 @@ class Finished {
 
 /** The document for the options `new Rules` was given, with no rule in it. */
 function start(options: RulesOptions): Obj {
-  const { trustedRoot, trustedRoots, issuers, ...sections } = (options ?? {}) as Obj;
+  refuseRenamed(options, TRUSTED_ROOT_RENAMED);
+  const { trustedRoot: root, issuers, ...sections } = (options ?? {}) as Obj;
   if (sections.rules !== undefined) throw new TypeError('add rules with .allow(...), one at a time');
-  if (trustedRoot !== undefined && trustedRoots !== undefined) {
-    throw new TypeError('name the trusted root once, as trustedRoot or trustedRoots, not both');
-  }
-  const root = trustedRoot === undefined ? trustedRoots : trustedRoot;
   const document: Obj = { version: 1, ...sections, rules: [] };
   const named: [string, unknown][] = [
     ['roots', typeof root === 'string' ? [root] : root],

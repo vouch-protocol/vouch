@@ -150,19 +150,18 @@ def split_identity(
     Raises:
       ValueError: bad parameters, a key that does not check out, or an
         identity holding a key type this release does not know (it would be
-        left out of the backup). The keys are checked without the
-        post-quantum package, so a backup can be made where it is missing.
+        left out of the backup).
     """
     if isinstance(keypair, str):
         private_jwk, did, keys, others = keypair, None, [], []
     else:
         inner = getattr(keypair, "_keypair", None)
         if inner is not None and not isinstance(keypair, KeyPair):
-            # An Agent: its KeyPair is behind the export gate.
+            # An AgentIdentity: its KeyPair is behind the export gate.
             keypair = keypair.keypair
         private_jwk = getattr(keypair, "private_key_jwk", None)
         if private_jwk is None:
-            raise TypeError("split_identity needs a KeyPair, Agent, or private JWK string")
+            raise TypeError("split_identity needs a KeyPair, AgentIdentity, or private JWK string")
         did = getattr(keypair, "did", None)
         keys = list(getattr(keypair, "additional_keys", None) or [])
         others = list(getattr(keypair, "other_keys", None) or [])

@@ -47,7 +47,7 @@ async def main():
 
     # 1. Your own tools, signed before the in-process MCP server serves them.
     [signed_read_day] = sign_tools(
-        [read_day], signer=agent_id, parent=grant, resource="calendar:{user}/{day}"
+        [read_day], signer=agent_id, parent_credential=grant, resource="calendar:{user}/{day}"
     )
     calendar = create_sdk_mcp_server("calendar", tools=[signed_read_day])
 
@@ -57,7 +57,7 @@ async def main():
     # its full name, so the grant never covers it.
     hook = signing_hook(
         signer=agent_id,
-        parent=grant,
+        parent_credential=grant,
         action=mcp_server_action("calendar"),
         resource="calendar:{user}/{day}",
     )

@@ -82,9 +82,9 @@ def mint_credential(
     if mldsa_secret is not None and mldsa_public is not None:
         # Post-quantum hybrid badge: inject the persistent issuer ML-DSA-44 key
         # so the signer does not generate a fresh random one per run.
-        signer._mldsa44_secret = mldsa_secret
-        signer._mldsa44_public = mldsa_public
-        return signer.sign_hybrid(
+        signer._mldsa_secret = mldsa_secret
+        signer._mldsa_public = mldsa_public
+        return signer.sign_post_quantum(
             intent=intent,
             valid_seconds=valid_days * 86400,
             parent_credential=parent_credential,
@@ -167,13 +167,13 @@ def main(argv: list[str] | None = None) -> int:
     mldsa_public = None
     sec_b64 = os.getenv("VOUCH_CONFORMANCE_MLDSA_SECRET")
     if sec_b64:
-        from vouch.crypto.mldsa_check import mldsa44_public_from_secret
+        from vouch.crypto.mldsa_check import mldsa_public_from_secret
 
         try:
             mldsa_secret = base64.b64decode(sec_b64, validate=True)
         except ValueError:
             mldsa_secret = None
-        mldsa_public = mldsa44_public_from_secret(mldsa_secret) if mldsa_secret else None
+        mldsa_public = mldsa_public_from_secret(mldsa_secret) if mldsa_secret else None
         if mldsa_public is None:
             print("VOUCH_CONFORMANCE_MLDSA_SECRET is not an ML-DSA-44 secret key.", file=sys.stderr)
             return 1

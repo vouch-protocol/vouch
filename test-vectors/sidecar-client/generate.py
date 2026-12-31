@@ -85,7 +85,9 @@ def python_request(module: Any, case: Dict[str, Any]) -> Dict[str, Any]:
             mock.patch.object(http.client.HTTPSConnection, "connect", connect),
             mock.patch.object(module, "_saved_token", lambda: None),
         ):
-            client = module.SidecarClient(url=case["url"], token=case["token"] or "", timeout=10)
+            client = module.SidecarClient(
+                url=case["url"], token=case["token"] or "", timeout_seconds=10
+            )
             if case.get("tokenSaved"):
                 # As if the token had come from ~/.vouch/sidecar-token.
                 client.token, client._from_file = case["token"], True

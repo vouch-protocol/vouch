@@ -121,7 +121,7 @@ function cardRefusal(trust: TrustPolicy, card: Record<string, unknown>, decision
   if (unreadable !== undefined) {
     return { ...refuse(REASON_NOT_READABLE, DETAIL_CARD_ADDRESS, unreadable.place()), passport };
   }
-  const signer = passport.iss as string;
+  const signer = passport.issuer as string;
   if (trust.issuers.includes(signer) || trust.keys.has(signer) || trust.roots.includes(signer)) return undefined;
   const grants = grantsOfARoot(passport, trust);
   const foreign = foreignAddress(addresses, signer, grants);

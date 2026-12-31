@@ -2,7 +2,7 @@ package signer
 
 import "slices"
 
-// The operator's device census (new in the next release), as
+// The operator's device census (new in sidecar 1.0.0), as
 // vouch.profiles.pacing.census does it in Python. The rules, and every
 // reason, are the Rust core's.
 

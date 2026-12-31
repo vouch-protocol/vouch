@@ -135,7 +135,7 @@ class TestAuditorVerification:
         is_valid, passport = Verifier.verify(result["certificate"], public_key=_ed_pub(public_key))
 
         assert is_valid is True
-        assert passport.iss == auditor.get_issuer_did()
+        assert passport.issuer == auditor.get_issuer_did()
         assert passport.intent["target"] == "did:web:test-agent.com"
 
     def test_certificate_has_vc_claims(self, auditor, auditor_keypair):

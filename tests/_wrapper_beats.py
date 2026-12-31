@@ -19,7 +19,7 @@ import vouch
 from vouch import Signer, generate_identity
 from vouch.guard import Call, Guard, call_resource
 from vouch.policy import Policy
-from vouch.replay import MemoryNonceTracker
+from vouch.replay import MemoryReplayStore
 
 REFUSED = "Refused by Vouch Protocol, so the tool did not run"
 
@@ -44,7 +44,7 @@ def guard(trust: Dict[str, Any], target: str) -> Guard:
             },
             env={},
         ),
-        replay_store=MemoryNonceTracker(),
+        replay_store=MemoryReplayStore(),
     )
 
 
@@ -98,7 +98,7 @@ def helper_chain(
         resource="calendar:alice",
         to=helper.did,
         signer=agent,
-        parent=grant,
+        parent_credential=grant,
     )
     return vouch.grant_chain(grant, sub)
 

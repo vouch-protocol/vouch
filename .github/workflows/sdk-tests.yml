@@ -38,7 +38,8 @@ concurrency:
 
 jobs:
   # On a pull request, each SDK job runs only when the SDK, the Rust core, the
-  # shared vectors or something its tests read has changed. On main every job runs.
+  # shared vectors or something its tests read has changed. On main every job
+  # runs, except the macOS Swift job, which checks what changed there too.
   changes:
     name: What changed
     runs-on: ubuntu-latest
@@ -54,7 +55,7 @@ jobs:
       wasm: ${{ steps.changed.outputs.wasm }}
       c: ${{ steps.changed.outputs.c }}
       dotnet: ${{ steps.changed.outputs.dotnet }}
-      swift: ${{ steps.changed.outputs.swift }}
+      swift: ${{ steps.changed-macos.outputs.swift }}
       jvm: ${{ steps.changed.outputs.jvm }}
     steps:
       - uses: actions/checkout@v7
@@ -63,19 +64,27 @@ jobs:
       - id: changed
         run: |
           bash .github/scripts/changed.sh \
-            go='^(core/|test-vectors/|\.github/(workflows/sdk-tests\.yml|actions/|scripts/))|^(go-sidecar/|sdks/cpp/include/|vouch/|examples/|schemas/|tests/policy_files/|docs/spiffe-bridge\.md)' \
+            go='^(core/|test-vectors/|\.github/(workflows/sdk-tests\.yml|actions/|scripts/))|^(go-sidecar/|sdks/cpp/include/|vouch/|examples/|schemas/|tests/policy_files/|docs/spiffe-bridge\.md|packages/sdk-ts/tests/helpers/|pyproject\.toml)' \
             rust='^(core/|test-vectors/|\.github/(workflows/sdk-tests\.yml|actions/|scripts/))' \
             microcontrollers='^(core/|test-vectors/|\.github/(workflows/sdk-tests\.yml|actions/|scripts/))' \
             typescript='^(core/|test-vectors/|\.github/(workflows/sdk-tests\.yml|actions/|scripts/))|^(packages/sdk-ts/|go-sidecar/|sdks/cpp/include/|vouch/|scripts/|schemas/|tests/policy_files/|pyproject\.toml|MANIFEST\.in|tests/test_limit_file_shared\.py|tests/xlang/limit_file_runner\.ts)' \
-            vouch-mcp-ts='^(core/|test-vectors/|\.github/(workflows/sdk-tests\.yml|actions/|scripts/))|^(packages/(sdk-ts|vouch-mcp-ts)/|scripts/)' \
+            vouch-mcp-ts='^(core/|test-vectors/|\.github/(workflows/sdk-tests\.yml|actions/|scripts/))|^(packages/(sdk-ts|vouch-mcp-ts)/|scripts/|vouch/|pyproject\.toml)' \
             grader-worker='^(core/|test-vectors/|\.github/(workflows/sdk-tests\.yml|actions/|scripts/))|^(agent-trust-index/)' \
             com-domain-worker='^(core/|test-vectors/|\.github/(workflows/sdk-tests\.yml|actions/|scripts/))|^(com-domain-worker/)' \
             revocation-registry-worker='^(core/|test-vectors/|\.github/(workflows/sdk-tests\.yml|actions/|scripts/))|^(revocation-registry-worker/)' \
             wasm='^(core/|test-vectors/|\.github/(workflows/sdk-tests\.yml|actions/|scripts/))' \
-            c='^(core/|test-vectors/|\.github/(workflows/sdk-tests\.yml|actions/|scripts/))|^(sdks/cpp/)' \
-            dotnet='^(core/|test-vectors/|\.github/(workflows/sdk-tests\.yml|actions/|scripts/))|^(sdks/dotnet/|sdks/cpp/include/)' \
-            swift='^(core/(vouch-core|uniffi)/|sdks/swift/|test-vectors/|\.github/workflows/sdk-tests\.yml)' \
-            jvm='^(core/|test-vectors/|\.github/(workflows/sdk-tests\.yml|actions/|scripts/))|^(sdks/jvm/)'
+            c='^(core/|test-vectors/|\.github/(workflows/sdk-tests\.yml|actions/|scripts/))|^(sdks/cpp/|packages/sdk-ts/tests/helpers/vitals_counter\.py|vouch/servers/vitals/|vouch/job/|pyproject\.toml)' \
+            dotnet='^(core/|test-vectors/|\.github/(workflows/sdk-tests\.yml|actions/|scripts/))|^(sdks/dotnet/|sdks/cpp/include/|packages/sdk-ts/tests/helpers/vitals_counter\.py|vouch/servers/vitals/|vouch/job/|pyproject\.toml)' \
+            jvm='^(core/|test-vectors/|\.github/(workflows/sdk-tests\.yml|actions/|scripts/))|^(sdks/jvm/|packages/sdk-ts/tests/helpers/vitals_counter\.py|vouch/servers/vitals/|vouch/job/|pyproject\.toml)'
+      # The Swift job runs on macOS, and few macOS runners can run at once, so
+      # it checks what changed on pushes to main too, not only on pull requests.
+      - id: changed-macos
+        env:
+          CHANGED_ON_PUSH: "1"
+          PUSH_BEFORE: ${{ github.event.before }}
+        run: |
+          bash .github/scripts/changed.sh \
+            swift='^(core/(vouch-core|uniffi)/|sdks/swift/|test-vectors/|\.github/(workflows/sdk-tests\.yml|scripts/changed\.sh)|packages/sdk-ts/tests/helpers/vitals_counter\.py|vouch/servers/vitals/|vouch/job/|pyproject\.toml)'
 
   go:
     name: Go SDK
@@ -99,6 +108,14 @@ jobs:
       - name: Build the Rust core for cgo
         working-directory: go-sidecar
         run: bash build-native.sh
+      # The job counter tests run Go guards against a Python vitals counter.
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - name: Install the Python package for the interop tests
+        run: python -m pip install -e ".[vitals]"
       - name: Build and test
         working-directory: go-sidecar
         env:
@@ -131,6 +148,8 @@ jobs:
         run: cargo test --manifest-path core/vouch-core/Cargo.toml --features sdk
       - name: Build the UniFFI facade
         run: cargo build --manifest-path core/uniffi/Cargo.toml
+      - name: Test the UniFFI facade and the C ABI
+        run: cargo test --manifest-path core/uniffi/Cargo.toml
       - name: Build the WebAssembly facade
         run: cargo build --manifest-path core/wasm/Cargo.toml --target wasm32-unknown-unknown
 
@@ -227,7 +246,9 @@ jobs:
           cache: pip
           cache-dependency-path: pyproject.toml
       - name: Install the Python package for the interop tests
-        run: python -m pip install -e .
+        # With the vitals extra (fastapi and uvicorn): the job counter tests
+        # run TypeScript guards against a Python vitals counter.
+        run: python -m pip install -e ".[vitals]"
       # The sidecar client tests run against the Go sidecar binary, which
       # links the Rust core (the Rust toolchain is set up above).
       - uses: actions/setup-go@v7
@@ -251,6 +272,9 @@ jobs:
           # registry has. The change to package.json stays in this checkout.
           npm pkg set 'dependencies.@vouch-protocol-official/core-wasm=file:../../core/wasm/pkg'
           npm install --legacy-peer-deps
+          # Lint: catches a promise that is never awaited, code that is never
+          # used, and other common mistakes (eslint.config.js has the rules).
+          npm run lint
           # Type-check the AgentIdentity test: the two names are one type, and
           # neither can call the private constructor. Vitest runs tests
           # without checking types, so this is the step that would catch it.
@@ -260,7 +284,7 @@ jobs:
           ../../scripts/watch_tests.sh npm test
 
   typescript-windows:
-    name: TypeScript limit file on Windows
+    name: TypeScript limit file and job counter on Windows
     needs: changes
     if: needs.changes.outputs.typescript == 'true'
     runs-on: windows-latest
@@ -291,16 +315,17 @@ jobs:
         working-directory: core/wasm
         shell: bash
         run: bash build-npm.sh
-      # Who may change the limit file is read from Windows itself, through
-      # PowerShell. These run the file store, its checks and a budget kept in
-      # the file there.
-      - name: Test the limit file on Windows
+      # Who may change the limit file, and the job counter folder's access
+      # list, are read from Windows itself, through PowerShell; the core
+      # judges them. These run the file store, its checks, a budget kept in
+      # the file and the job counter folder there.
+      - name: Test the limit file and the job counter folder on Windows
         working-directory: packages/sdk-ts
         shell: bash
         run: |
           npm pkg set 'dependencies.@vouch-protocol-official/core-wasm=file:../../core/wasm/pkg'
           npm install --legacy-peer-deps
-          npx vitest run tests/limits-windows.test.ts tests/limits-budget.test.ts
+          npx vitest run tests/limits-windows.test.ts tests/limits-budget.test.ts tests/job-file.test.ts
       - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
@@ -348,6 +373,15 @@ jobs:
       - name: Build the WASM core the SDK runs on
         working-directory: core/wasm
         run: bash build-npm.sh
+      # The job counter tests run guarded MCP servers against a Python vitals
+      # counter, so the Python package comes with fastapi and uvicorn.
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - name: Install the Python package with the vitals service
+        run: python -m pip install -e ".[vitals]"
       - name: Install the SDK it builds on
         working-directory: packages/sdk-ts
         run: |
@@ -469,6 +503,14 @@ jobs:
             -L"$GITHUB_WORKSPACE/core/uniffi/target/release" -lvouch_core_uniffi
           cd sdks/cpp/examples
           LD_LIBRARY_PATH="$GITHUB_WORKSPACE/core/uniffi/target/release" ./example
+      # The job counter tests run guards against a Python vitals counter.
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - name: Install the Python package for the interop tests
+        run: python -m pip install -e ".[vitals]"
       - name: Build and run the C++ tests
         run: |
           mkdir -p sdks/cpp/lib
@@ -507,6 +549,14 @@ jobs:
       - name: Build the native core
         working-directory: sdks/dotnet
         run: bash build-native.sh
+      # The job counter tests run guards against a Python vitals counter.
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - name: Install the Python package for the interop tests
+        run: python -m pip install -e ".[vitals]"
       - name: Test
         working-directory: sdks/dotnet
         run: dotnet test --nologo
@@ -581,6 +631,14 @@ jobs:
             cp "$target" "$link"
             echo "resolved $link"
           done
+      # The job counter tests run guards against a Python vitals counter.
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - name: Install the Python package for the interop tests
+        run: python -m pip install -e ".[vitals]"
       - name: Test
         working-directory: sdks/swift
         shell: bash
@@ -627,6 +685,14 @@ jobs:
       - name: Build the native core and refresh the binding
         working-directory: sdks/jvm
         run: bash build-native.sh
+      # The job counter tests run guards against a Python vitals counter.
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - name: Install the Python package for the interop tests
+        run: python -m pip install -e ".[vitals]"
       - name: Test
         working-directory: sdks/jvm
         run: |

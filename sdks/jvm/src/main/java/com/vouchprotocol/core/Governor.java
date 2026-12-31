@@ -11,7 +11,7 @@ import java.util.function.BiFunction;
 import java.util.function.Function;
 
 /**
- * The governor of one task (new in the next release). A governor decides what a
+ * The governor of one task (new in 5.0.0). A governor decides what a
  * worker agent may do for one request, and hands it grants that hold only that:
  * these tools, these arguments, this many calls. The pieces, in order:
  *
@@ -37,25 +37,34 @@ public final class Governor {
 
     /**
      * The policy of the governor's guard for {@link InputLevels}: the owner is
-     * the root, and others speak only under the owner's grant.
+     * the root, and others speak only under the owner's grant. A credential needs both proofs, Ed25519
+     * and ML-DSA.
      *
      * @param maxLifetime such as {@code "1h"}, or null
+     * @param keysJson keys pinned by DID, as {@code trust.keys}: {@code {did: {"ed25519": ..., "mldsa": ...}}},
+     *     each a Multikey, or null. A did:key names only its Ed25519 key, so the guard finds a did:key's
+     *     ML-DSA key here.
      */
-    public static Policy inputPolicy(String ownerDid, String governorDid, String maxLifetime) {
+    public static Policy inputPolicy(String ownerDid, String governorDid, String maxLifetime, String keysJson) {
         return policy(LimitRules.request("fn", "governor.request", "kind", "inputPolicy", "owner", ownerDid,
-                "governor", governorDid, "maxLifetime", maxLifetime));
+                "governor", governorDid, "maxLifetime", maxLifetime, "keys", pins(keysJson)));
     }
 
     /**
-     * The policy of a tool's guard.
+     * The policy of a tool's guard. A credential needs both proofs, Ed25519 and ML-DSA.
      *
      * @param ownerDid the owner
      * @param target the tool server's name
      * @param tools each tool's tier: {@code routine}, {@code sensitive} or {@code critical}
+     * @param keysJson keys pinned by DID, as in {@link #inputPolicy}, or null
      */
-    public static Policy toolPolicy(String ownerDid, String target, Map<String, String> tools) {
+    public static Policy toolPolicy(String ownerDid, String target, Map<String, String> tools, String keysJson) {
         return policy(LimitRules.request("fn", "governor.request", "kind", "toolPolicy", "owner", ownerDid,
-                "target", target, "tools", tools));
+                "target", target, "tools", tools, "keys", pins(keysJson)));
+    }
+
+    private static Map<String, Object> pins(String keysJson) {
+        return keysJson == null ? null : JsonReader.objectStrict(keysJson);
     }
 
     private static String hashed(Object content, String member) {
@@ -73,13 +82,13 @@ public final class Governor {
         return hashed(content, "resource");
     }
 
-    private static String signedRequest(String kind, VouchAgent signer, Instant now, Map<String, Object> members,
+    private static String signedRequest(String kind, AgentIdentity signer, Instant now, Map<String, Object> members,
             String... nameAndJson) {
         Map<String, Object> request = LimitRules.request("fn", "governor.request", "kind", kind,
                 "did", signer.did(), "now", LimitRules.time(now == null ? Instant.now() : now));
         request.putAll(members);
         return GuardNative.write(LimitRules.attach(signer,
-                LimitRules.askText(LimitRules.with(request, nameAndJson))));
+                LimitRules.askText(LimitRules.with(request, nameAndJson)), true));
     }
 
     /**
@@ -88,14 +97,14 @@ public final class Governor {
      * @param content the request: text, a map or a list
      * @param now the time, or null for now
      */
-    public static String signOwnerRequest(VouchAgent owner, Object content, String governorDid, long validSeconds,
+    public static String signOwnerRequest(AgentIdentity owner, Object content, String governorDid, long validSeconds,
             Instant now) {
         return signedRequest("ownerRequest", owner, now,
                 LimitRules.request("content", content, "governor", governorDid, "validSeconds", validSeconds));
     }
 
     /** The owner's grant that lets a peer speak to the governor in these scopes. */
-    public static String peerGrant(VouchAgent owner, String peerDid, List<String> scopes, String governorDid,
+    public static String peerGrant(AgentIdentity owner, String peerDid, List<String> scopes, String governorDid,
             long validSeconds, Instant now) {
         return signedRequest("peerGrant", owner, now, LimitRules.request("peer", peerDid, "scopes", scopes,
                 "governor", governorDid, "validSeconds", validSeconds));
@@ -107,7 +116,7 @@ public final class Governor {
      * @param anchors a JSON array of what the message rests on
      * @param grant the grant from {@link #peerGrant}, or null
      */
-    public static String signPeerMessage(VouchAgent peer, Object content, String scope, String governorDid,
+    public static String signPeerMessage(AgentIdentity peer, Object content, String scope, String governorDid,
             String anchors, String grant, long validSeconds, Instant now) {
         return signedRequest("peerMessage", peer, now, LimitRules.request("content", content, "scope", scope,
                 "governor", governorDid, "validSeconds", validSeconds, "grant", grant),
@@ -171,7 +180,7 @@ public final class Governor {
     }
 
     /** Check a task policy against the levels of its request, and sign a grant for each tool. */
-    public static TaskPlan compileTask(VouchAgent governor, TaskRequest task) {
+    public static TaskPlan compileTask(AgentIdentity governor, TaskRequest task) {
         Object standing = JsonReader.parseStrict(task.standing);
         Map<String, Object> request = LimitRules.request("fn", "governor.compile", "standing", task.standing,
                 "governor", governor.did(), "worker", task.workerDid, "target", task.target,
@@ -183,7 +192,7 @@ public final class Governor {
         Map<String, String> grants = new LinkedHashMap<>();
         for (Map.Entry<String, Object> grant : GuardNative.object(out.get("grants")).entrySet()) {
             // The chain the worker signs under: the standing chain, then this grant.
-            Map<String, Object> signed = LimitRules.attach(governor, GuardNative.object(grant.getValue()));
+            Map<String, Object> signed = LimitRules.attach(governor, GuardNative.object(grant.getValue()), true);
             grants.put(grant.getKey(), GuardNative.write(LimitRules.grantChain(standing, signed)));
         }
         return new TaskPlan(grants, LimitRules.json(out.get("sources")), LimitRules.text(out.get("policyHash")),
@@ -249,7 +258,7 @@ public final class Governor {
      * @param anchors a JSON array of why
      * @param options the rest, or null
      */
-    public static GovernedCall signGovernedCall(VouchAgent worker, String grant, String tool, String arguments,
+    public static GovernedCall signGovernedCall(AgentIdentity worker, String grant, String tool, String arguments,
             String target, String anchors, CallOptions options) {
         CallOptions o = options == null ? new CallOptions() : options;
         Instant now = o.now == null ? Instant.now() : o.now;
@@ -268,8 +277,8 @@ public final class Governor {
             request.put("signNow", LimitRules.time(o.now == null ? Instant.now() : o.now));
             step = LimitRules.askText(LimitRules.with(request, "anchors", why));
         }
-        return new GovernedCall(GuardNative.write(LimitRules.attach(worker, step)),
-                GuardNative.write(LimitRules.attach(worker, GuardNative.object(step.get("reasonedAction")))));
+        return new GovernedCall(GuardNative.write(LimitRules.attach(worker, step, true)),
+                GuardNative.write(LimitRules.attach(worker, GuardNative.object(step.get("reasonedAction")), true)));
     }
 
     // -- ending a worker's authority ---------------------------------------------------
@@ -404,7 +413,7 @@ public final class Governor {
     }
 
     /** The record with the governor's proof. */
-    public static String signDecisionRecord(String record, VouchAgent governor) {
+    public static String signDecisionRecord(String record, AgentIdentity governor) {
         Map<String, Object> read = JsonReader.objectStrict(record);
         if (read.containsKey("proof")) {
             throw new IllegalArgumentException("the record is signed already");

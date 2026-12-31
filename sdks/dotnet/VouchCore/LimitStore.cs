@@ -7,7 +7,7 @@ using System.Text.Json.Nodes;
 namespace VouchProtocol.Core;
 
 /// <summary>
-/// Where a limit keeps its records (new in the next release). Write one over a
+/// Where a limit keeps its records (new in 5.0.0). Write one over a
 /// database your servers already use, or use <see cref="MemoryLimitStore"/> or
 /// <see cref="FileLimitStore"/>.
 /// <list type="number">
@@ -40,7 +40,7 @@ public sealed class LimitRefusedException : Exception
 }
 
 /// <summary>
-/// An <see cref="ILimitStore"/> in this process's memory (new in the next release).
+/// An <see cref="ILimitStore"/> in this process's memory (new in 5.0.0).
 /// The records end with the process, and no other process sees them. When it is
 /// full, records past their time go first, and then a new one is refused. A
 /// clock set ahead never ends a record early.
@@ -134,9 +134,9 @@ public sealed class MemoryLimitStore : ILimitStore
 
 /// <summary>
 /// An <see cref="ILimitStore"/> in one file, so the records survive a restart
-/// (new in the next release). Several programs on one computer can share the
+/// (new in 5.0.0). Several programs on one computer can share the
 /// file: this SDK and every other Vouch Protocol SDK, Python and TypeScript
-/// too, keep it the same way. A file that is not there
+/// too (new in 5.1.0), keep it the same way. A file that is not there
 /// is made on the first write, for its owner alone. A file that other
 /// users may change, or that cannot be read, is an error, which a limit answers
 /// with a refusal. It keeps every record.
@@ -154,7 +154,7 @@ public sealed class FileLimitStore : ILimitStore
 
     /// <summary>The records in this file.</summary>
     /// <param name="path">The file's full path.</param>
-    /// <param name="waitSeconds">How long a change waits for another program, from 0 to 86400 seconds.</param>
+    /// <param name="waitSeconds">How long a change waits for another program, from 0 to 86400 seconds (new in 5.1.0).</param>
     /// <exception cref="ArgumentException">It is not a full path, or the wait is not from 0 to 86400 seconds.</exception>
     public FileLimitStore(string path, double waitSeconds = 10)
     {

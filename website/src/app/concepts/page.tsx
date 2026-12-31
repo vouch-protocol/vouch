@@ -8,7 +8,7 @@ import { CONCEPTS, PARTS, REQUEST_FLOW } from './concepts-data';
 export const metadata: Metadata = {
   title: 'Concepts explained',
   description:
-    'The core ideas and parts of Vouch Protocol, one page each, in plain words: identity, signing, trust, organisations, delegation, revocation, keys, heartbeats, policy, guards, vouch connect, the MCP signer, the sidecar, audit trails, post-quantum signatures and versions.',
+    'The core ideas and parts of Vouch Protocol, one page each, in plain words: identity, signing, trust, organisations, delegation, swarms of agents and their job cards, revocation, keys, heartbeats, long sessions, policy, guards, vouch connect, the MCP signer, the sidecar, audit trails, post-quantum signatures and versions.',
 };
 
 export default function ConceptsPage() {
@@ -76,6 +76,43 @@ export default function ConceptsPage() {
             </table>
           </div>
           <FlowDiagram steps={REQUEST_FLOW} title="One call, from the agent, through the guard, to the tool" />
+        </div>
+      </section>
+
+      <section className="border-b border-rule" aria-labelledby="swarms">
+        <div className="container-wide py-14">
+          <h2 id="swarms" className="font-serif font-semibold text-ink text-[1.6rem] tracking-tight mb-4 scroll-mt-24">
+            Swarms
+          </h2>
+          <div className="max-w-prose space-y-4 text-ink-soft leading-relaxed mb-6">
+            <p>One prompt can start one agent, and that agent can start dozens of helpers.</p>
+            <p>
+              You approve one job card. It says what the agent is free to do, what it may do only so many times, and
+              what it must ask you about first. The agent and every helper it creates work under that one card.
+            </p>
+            <p>
+              Every call goes through a guard, a small check in front of each tool. The guard checks the call against
+              the card and counts it against limits the whole family shares. A helper gets the same card or less,
+              never more.
+            </p>
+            <p>When something goes past the card, that one kind of action stops, and the rest of the work carries on.</p>
+          </div>
+          <ul className="list-none grid sm:grid-cols-2 gap-4 max-w-[880px]">
+            {[
+              { href: '/concepts/swarms/', title: 'Swarms of agents', line: 'One job card, one family, one set of limits.' },
+              { href: '/concepts/long-sessions/', title: 'Long sessions', line: 'Stay trusted all night, and stop it in the middle.' },
+            ].map((item) => (
+              <li key={item.href}>
+                <Link
+                  href={item.href}
+                  className="flex flex-col h-full p-5 border border-rule bg-parchment-warm no-underline hover:border-burgundy transition-colors"
+                >
+                  <span className="font-serif font-semibold text-ink text-[1.15rem] tracking-tight">{item.title} &rarr;</span>
+                  <span className="text-ink-soft leading-relaxed mt-1">{item.line}</span>
+                </Link>
+              </li>
+            ))}
+          </ul>
         </div>
       </section>
 

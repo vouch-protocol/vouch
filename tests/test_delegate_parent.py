@@ -1,4 +1,4 @@
-"""vouch.delegate (the one-call helper) can pass a grant on: with ``parent=``
+"""vouch.delegate (the one-call helper) can pass a grant on: with ``parent_credential=``
 it issues a sub-grant that names its parent by digest, and
 ``vouch.delegation.grants`` gives the delegatee the chain to hand on."""
 
@@ -38,7 +38,7 @@ def test_delegate_with_parent_names_the_parent_by_digest():
         resource=CAL + "/a",
         to=leaf.did,
         signer=mid_signer,
-        parent=top,
+        parent_credential=top,
     )
     assert sub["credentialSubject"]["parentGrantDigest"] == grant_digest(top)
     assert grant_chain(top, sub) == [top, sub]
@@ -56,7 +56,7 @@ def test_delegate_with_a_grant_chain_parent():
         resource=CAL + "/a",
         to=leaf.did,
         signer=mid_signer,
-        parent=top,
+        parent_credential=top,
     )
     chain = grant_chain(top, sub)
     sub2 = vouch.delegate(
@@ -65,7 +65,7 @@ def test_delegate_with_a_grant_chain_parent():
         resource=CAL + "/a/b",
         to=end.did,
         signer=leaf_signer,
-        parent=chain,
+        parent_credential=chain,
     )
     assert sub2["credentialSubject"]["parentGrantDigest"] == grant_digest(sub)
     assert len(grant_chain(chain, sub2)) == 3
@@ -84,7 +84,7 @@ def test_delegate_refuses_a_parent_that_names_someone_else():
             resource=CAL,
             to=leaf.did,
             signer=stranger_signer,
-            parent=top,
+            parent_credential=top,
         )
 
 
@@ -100,5 +100,5 @@ def test_delegate_refuses_to_widen_the_parent():
             resource="https://calendar.example.com/other",
             to=leaf.did,
             signer=mid_signer,
-            parent=top,
+            parent_credential=top,
         )

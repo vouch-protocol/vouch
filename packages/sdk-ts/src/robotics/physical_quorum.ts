@@ -19,9 +19,10 @@ import type { Signer } from '../signer';
 
 import { RoboticsError } from './identity';
 import { defined, isoSeconds, nowArg, plainKeyMap, rcall, signedBuild, wrapAs } from './core-bridge';
+import { type PostQuantumCheck, type PostQuantumSigning, pqRule } from './post-quantum-rule';
 import { issuerSet } from './verify';
 
-export const ACTION_APPROVAL_TYPE = 'PhysicalActionApprovalCredential';
+export const APPROVAL_TYPE = 'VouchApproval';
 export const APPROVE = 'approve';
 export const REJECT = 'reject';
 /** An approval's life when the builder is given none: approvals are short-lived. */
@@ -29,7 +30,7 @@ export const DEFAULT_APPROVAL_SECONDS = 300;
 /** The longest approval life a verifier accepts. */
 export const MAX_APPROVAL_SECONDS = 900;
 
-export interface BuildActionApprovalOptions {
+export interface BuildActionApprovalOptions extends PostQuantumSigning {
   actionId: string;
   robotDid: string;
   decision?: string;
@@ -57,11 +58,12 @@ export async function buildActionApproval(
         validUntil: isoSeconds(new Date(issued.getTime() + life * 1000)),
       }),
     },
-    wrapAs(RoboticsError)
+    wrapAs(RoboticsError),
+    opts.postQuantum
   );
 }
 
-export interface VerifyActionAuthorizationOptions {
+export interface VerifyActionAuthorizationOptions extends PostQuantumCheck {
   actionId: string;
   robotDid: string;
   approverKeys: Record<string, crypto.KeyObject | Uint8Array | Record<string, unknown>>;
@@ -94,6 +96,7 @@ export function verifyActionAuthorization(
   }
   try {
     const r = rcall<{ authorized: boolean; approvers: string[] }>('verify_action_authorization', {
+      ...pqRule(opts),
       params: defined({
         approvals,
         actionId: opts.actionId,

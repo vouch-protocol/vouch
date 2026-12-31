@@ -7,7 +7,7 @@ import java.util.Map;
 /**
  * Steps registered before they begin, with a window in which to object.
  * Records and lists of records are JSON text; anything that cannot be decided
- * is thrown, which means refuse. New in the next release.
+ * is thrown, which means refuse. New in 5.0.0.
  */
 public final class PacingPrereg {
     private PacingPrereg() {}
@@ -59,12 +59,12 @@ public final class PacingPrereg {
     }
 
     /** A signed registration of a step before it begins. The window opens at opensAt, or now. */
-    public static String registerStep(VouchAgent operator, String stepId, String configuration, String evaluationPlan, long minSeconds, List<String> objectionAuthorities) {
+    public static String registerStep(AgentIdentity operator, String stepId, String configuration, String evaluationPlan, long minSeconds, List<String> objectionAuthorities) {
         return registerStep(operator, stepId, configuration, evaluationPlan, minSeconds, objectionAuthorities, null);
     }
 
     /** {@link #registerStep} with its optional members; {@code options} may be null. */
-    public static String registerStep(VouchAgent operator, String stepId, String configuration, String evaluationPlan, long minSeconds, List<String> objectionAuthorities, RegisterStepOptions options) {
+    public static String registerStep(AgentIdentity operator, String stepId, String configuration, String evaluationPlan, long minSeconds, List<String> objectionAuthorities, RegisterStepOptions options) {
         RegisterStepOptions o = options == null ? new RegisterStepOptions() : options;
         Instant now = Instant.now();
         return new PacingCall("prereg.registerStep")
@@ -99,12 +99,12 @@ public final class PacingPrereg {
     }
 
     /** A signed objection to a registered step. */
-    public static String objectToStep(VouchAgent objector, String registration, String reasonCode) {
+    public static String objectToStep(AgentIdentity objector, String registration, String reasonCode) {
         return objectToStep(objector, registration, reasonCode, null);
     }
 
     /** {@link #objectToStep} with its optional members; {@code options} may be null. */
-    public static String objectToStep(VouchAgent objector, String registration, String reasonCode, ObjectToStepOptions options) {
+    public static String objectToStep(AgentIdentity objector, String registration, String reasonCode, ObjectToStepOptions options) {
         ObjectToStepOptions o = options == null ? new ObjectToStepOptions() : options;
         Instant now = PacingCall.now(o.validFrom);
         return new PacingCall("prereg.objectToStep")
@@ -149,12 +149,12 @@ public final class PacingPrereg {
     }
 
     /** The signed execution record, once the window has closed. */
-    public static String issueExecution(VouchAgent operator, String registration) {
+    public static String issueExecution(AgentIdentity operator, String registration) {
         return issueExecution(operator, registration, null);
     }
 
     /** {@link #issueExecution} with its optional members; {@code options} may be null. */
-    public static String issueExecution(VouchAgent operator, String registration, IssueExecutionOptions options) {
+    public static String issueExecution(AgentIdentity operator, String registration, IssueExecutionOptions options) {
         IssueExecutionOptions o = options == null ? new IssueExecutionOptions() : options;
         Instant now = PacingCall.now(o.validFrom);
         return new PacingCall("prereg.issueExecution")
@@ -267,12 +267,12 @@ public final class PacingPrereg {
     }
 
     /** A step's signed results, bound to its evaluation plan. */
-    public static String publishStepResults(VouchAgent operator, String registration, String results) {
+    public static String publishStepResults(AgentIdentity operator, String registration, String results) {
         return publishStepResults(operator, registration, results, null);
     }
 
     /** {@link #publishStepResults} valid from a given time; null is now. */
-    public static String publishStepResults(VouchAgent operator, String registration, String results, Instant validFrom) {
+    public static String publishStepResults(AgentIdentity operator, String registration, String results, Instant validFrom) {
         Instant now = PacingCall.now(validFrom);
         return new PacingCall("prereg.publishResults")
                 .put("operator", operator.did())

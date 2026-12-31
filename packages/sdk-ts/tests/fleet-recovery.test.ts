@@ -7,7 +7,7 @@ import * as crypto from 'crypto';
 import * as dns from 'dns';
 
 import {
-  Agent,
+  AgentIdentity,
   DeviceRegistry,
   Signer,
   Verifier,
@@ -30,12 +30,12 @@ afterEach(() => {
 });
 
 async function rootAndDevice() {
-  const root = await Agent.create('root.example', { persist: false });
-  const device = await Agent.create(undefined, { persist: false }); // did:key
+  const root = await AgentIdentity.create('root.example', { persist: false });
+  const device = await AgentIdentity.create(undefined, { persist: false }); // did:key
   return { root, device };
 }
 
-async function signedChain(root: Agent, device: Agent) {
+async function signedChain(root: AgentIdentity, device: AgentIdentity) {
   const grant = await enrollDevice(root, {
     deviceDid: device.did,
     action: 'charge',
@@ -56,7 +56,7 @@ describe('fleet: per-device delegation', () => {
     const { root, device } = await rootAndDevice();
     const { grant, action } = await signedChain(root, device);
     const result = await verifyDelegatedChain([grant, action], {
-      trustedRoots: { [root.did]: root.publicKeyJwk },
+      trustedRoot: { [root.did]: root.publicKeyJwk },
     });
     expect(result.ok).toBe(true);
     expect(result.rootDid).toBe(root.did);
@@ -66,9 +66,9 @@ describe('fleet: per-device delegation', () => {
   test('untrusted root rejected', async () => {
     const { root, device } = await rootAndDevice();
     const { grant, action } = await signedChain(root, device);
-    const result = await verifyDelegatedChain([grant, action], { trustedRoots: {} });
+    const result = await verifyDelegatedChain([grant, action], { trustedRoot: {} });
     expect(result.ok).toBe(false);
-    expect(result.reason).toContain('trustedRoots');
+    expect(result.reason).toContain('trustedRoot');
   });
 
   test('wrong device issuer rejected', async () => {
@@ -79,7 +79,7 @@ describe('fleet: per-device delegation', () => {
       target: 'api.bank',
       resource: 'https://api.bank/invoices',
     });
-    const impostor = await Agent.create(undefined, { persist: false });
+    const impostor = await AgentIdentity.create(undefined, { persist: false });
     // The signer refuses to chain under a grant naming someone else ...
     await expect(
       impostor.sign({
@@ -96,7 +96,7 @@ describe('fleet: per-device delegation', () => {
       resource: 'https://api.bank/invoices/42',
     });
     const result = await verifyDelegatedChain([grant, action], {
-      trustedRoots: { [root.did]: root.publicKeyJwk },
+      trustedRoot: { [root.did]: root.publicKeyJwk },
     });
     expect(result.ok).toBe(false);
     expect(result.reason).toContain('delegatee');
@@ -108,7 +108,7 @@ describe('fleet: per-device delegation', () => {
     (action.credentialSubject.intent as Record<string, unknown>).resource =
       'https://api.bank/invoices/evil';
     const result = await verifyDelegatedChain([grant, action], {
-      trustedRoots: { [root.did]: root.publicKeyJwk },
+      trustedRoot: { [root.did]: root.publicKeyJwk },
     });
     expect(result.ok).toBe(false);
   });
@@ -117,40 +117,40 @@ describe('fleet: per-device delegation', () => {
     const { root, device } = await rootAndDevice();
     const { grant, action } = await signedChain(root, device);
     const roots = { [root.did]: root.publicKeyJwk };
-    expect((await verifyDelegatedChain([grant, action], { trustedRoots: roots, requireAction: 'charge' })).ok).toBe(true);
-    expect((await verifyDelegatedChain([grant, action], { trustedRoots: roots, requireAction: 'refund' })).ok).toBe(false);
+    expect((await verifyDelegatedChain([grant, action], { trustedRoot: roots, requireAction: 'charge' })).ok).toBe(true);
+    expect((await verifyDelegatedChain([grant, action], { trustedRoot: roots, requireAction: 'refund' })).ok).toBe(false);
   });
 
   test('the leaf is accepted once', async () => {
     const { root, device } = await rootAndDevice();
     const { grant, action } = await signedChain(root, device);
     const roots = { [root.did]: root.publicKeyJwk };
-    expect((await verifyDelegatedChain([grant, action], { trustedRoots: roots })).ok).toBe(true);
-    const again = await verifyDelegatedChain([grant, action], { trustedRoots: roots });
+    expect((await verifyDelegatedChain([grant, action], { trustedRoot: roots })).ok).toBe(true);
+    const again = await verifyDelegatedChain([grant, action], { trustedRoot: roots });
     expect(again.ok).toBe(false);
     expect(again.reason).toBe('this credential was already used');
   });
 
   test('a refused chain does not use up its leaf', async () => {
     const { root, device } = await rootAndDevice();
-    const someoneElse = await Agent.create(undefined, { persist: false });
+    const someoneElse = await AgentIdentity.create(undefined, { persist: false });
     const scope = { action: 'charge', target: 'api.bank', resource: 'https://api.bank/invoices' };
     const grant = await enrollDevice(root, { deviceDid: device.did, ...scope });
     const wrongGrant = await enrollDevice(root, { deviceDid: someoneElse.did, ...scope });
     const action = await device.sign({ action: 'charge', target: 'api.bank', resource: 'https://api.bank/invoices/42' });
     const roots = { [root.did]: root.publicKeyJwk };
     // Refused on the link check, and on a leaf policy check: neither marks the leaf.
-    const wrong = await verifyDelegatedChain([wrongGrant, action], { trustedRoots: roots });
+    const wrong = await verifyDelegatedChain([wrongGrant, action], { trustedRoot: roots });
     expect(wrong.ok).toBe(false);
     expect(wrong.reason).toContain('delegatee');
-    expect((await verifyDelegatedChain([grant, action], { trustedRoots: roots, requireAction: 'refund' })).ok).toBe(false);
-    expect((await verifyDelegatedChain([grant, action], { trustedRoots: roots })).ok).toBe(true);
+    expect((await verifyDelegatedChain([grant, action], { trustedRoot: roots, requireAction: 'refund' })).ok).toBe(false);
+    expect((await verifyDelegatedChain([grant, action], { trustedRoot: roots })).ok).toBe(true);
   });
 
   test('an unusable replayStore value is an error', async () => {
     const { root, device } = await rootAndDevice();
     const { grant, action } = await signedChain(root, device);
-    const opts = { trustedRoots: { [root.did]: root.publicKeyJwk }, replayStore: 0 as unknown as false };
+    const opts = { trustedRoot: { [root.did]: root.publicKeyJwk }, replayStore: 0 as unknown as false };
     await expect(verifyDelegatedChain([grant, action], opts)).rejects.toThrow(TypeError);
   });
 });
@@ -161,9 +161,9 @@ describe('fleet: device revocation', () => {
     const { grant, action } = await signedChain(root, device);
     const roots = { [root.did]: root.publicKeyJwk };
     // The same action is checked twice here, so the replay store is off.
-    expect((await verifyDelegatedChain([grant, action], { trustedRoots: roots, replayStore: false })).ok).toBe(true);
+    expect((await verifyDelegatedChain([grant, action], { trustedRoot: roots, replayStore: false })).ok).toBe(true);
     const result = await verifyDelegatedChain([grant, action], {
-      trustedRoots: roots,
+      trustedRoot: roots,
       revoked: new Set([device.did]),
       replayStore: false,
     });
@@ -178,7 +178,7 @@ describe('fleet: device revocation', () => {
     const registry = new DeviceRegistry();
     registry.enroll(device.did, grant);
     expect(registry.activeDevices()).toEqual([device.did]);
-    const opts = { trustedRoots: roots, revoked: registry.isRevoked, replayStore: false as const };
+    const opts = { trustedRoot: roots, revoked: registry.isRevoked, replayStore: false as const };
     expect((await verifyDelegatedChain([grant, action], opts)).ok).toBe(true);
     registry.revoke(device.did);
     expect(registry.activeDevices()).toEqual([]);
@@ -214,8 +214,8 @@ describe('recovery: Shamir', () => {
     // the ORIGINAL public key.
     const signer = new Signer({ privateKey: recovered.privateKeyJwk, did: keys.did! });
     const cred = await signer.sign({ action: 'read', target: 't', resource: 'https://x/y' });
-    const { isValid } = await Verifier.verify(cred, keys.publicKeyJwk);
-    expect(isValid).toBe(true);
+    const { valid } = await Verifier.verify(cred, keys.publicKeyJwk);
+    expect(valid).toBe(true);
   });
 
   test('invalid parameters throw', () => {

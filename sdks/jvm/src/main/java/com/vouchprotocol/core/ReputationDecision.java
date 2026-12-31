@@ -4,7 +4,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 
-/** Whether a score is good enough (new in the next release). */
+/** Whether a score is good enough (new in 5.0.0). */
 public final class ReputationDecision {
     private final boolean allowed;
     private final List<String> reasons;

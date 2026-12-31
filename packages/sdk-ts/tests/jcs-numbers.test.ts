@@ -108,9 +108,9 @@ describe('JCS text', () => {
     expect(() =>
       buildDualProof(credential, {
         ed25519PrivateKey: privateKey,
-        mldsa44SecretKey: new Uint8Array(2560),
+        mldsaSecretKey: new Uint8Array(2560),
         ed25519VerificationMethod: vm,
-        mldsa44VerificationMethod: 'did:example:x#key-2',
+        mldsaVerificationMethod: 'did:example:x#key-2',
         created,
       })
     ).toThrow(NOT_UNICODE);

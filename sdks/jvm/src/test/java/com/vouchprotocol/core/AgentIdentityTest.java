@@ -2,22 +2,29 @@ package com.vouchprotocol.core;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import java.lang.reflect.Method;
-import java.lang.reflect.Modifier;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
 import org.junit.jupiter.api.Test;
 
-/** AgentIdentity is the clearer name for VouchAgent, and works wherever it does. */
+/** AgentIdentity: loading, verifying each other, refusals and fleets. */
 class AgentIdentityTest {
+    // Signs with the Ed25519 key alone.
+    private static final AgentIdentity.SignOptions CLASSICAL = new AgentIdentity.SignOptions().postQuantum(false);
+
+    // An Ed25519-only credential checks only with the post-quantum opt-out.
+    private static boolean verifiesClassical(String credential, String publicB64) {
+        return Vouch.verifyWithKeys(credential, new VerifyOptions().publicKeyB64(publicB64).requirePostQuantum(false))
+                .contains("\"valid\":true");
+    }
 
     @Test
-    void factoriesReturnTheNewType() {
+    void factoriesGiveTheIdentityAskedFor() {
         AgentIdentity web = AgentIdentity.create("agent.example");
         assertEquals(AgentIdentity.class, web.getClass());
         assertEquals("did:web:agent.example", web.did());
@@ -30,79 +37,63 @@ class AgentIdentityTest {
         assertEquals(AgentIdentity.class, loaded.getClass());
         assertEquals(web.did(), loaded.did());
         assertEquals(web.publicKeyB64(), loaded.publicKeyB64());
-        // The old factories still give a plain VouchAgent.
-        assertEquals(VouchAgent.class, VouchAgent.create(null).getClass());
-        assertEquals(VouchAgent.class, VouchAgent.load(web.did(), web.seedB64(), web.publicKeyB64()).getClass());
-        // An AgentIdentity is a VouchAgent.
-        VouchAgent asOld = web;
-        assertEquals(web.did(), asOld.did());
     }
 
     @Test
-    void agentIdentityAddsNothing() {
-        // It declares only its factories and holds no state of its own, and no
-        // VouchAgent method can be overridden, so it signs and verifies exactly
-        // as VouchAgent does.
-        assertTrue(Modifier.isFinal(AgentIdentity.class.getModifiers()));
-        assertEquals(VouchAgent.class, AgentIdentity.class.getSuperclass());
-        assertEquals(0, AgentIdentity.class.getDeclaredFields().length);
-        for (Method m : AgentIdentity.class.getDeclaredMethods()) {
-            assertTrue(Modifier.isStatic(m.getModifiers()), m.getName() + " is a factory");
-            assertEquals(AgentIdentity.class, m.getReturnType(), m.getName() + " returns an AgentIdentity");
-        }
-        for (Method m : VouchAgent.class.getDeclaredMethods()) {
-            int mod = m.getModifiers();
-            if (!Modifier.isStatic(mod) && !Modifier.isPrivate(mod) && !m.isSynthetic()) {
-                assertTrue(Modifier.isFinal(mod), m.getName() + " can not be overridden");
-            }
-        }
+    void loadingGivesTheSameIdentity() {
+        AgentIdentity first = AgentIdentity.create(null);
+        AgentIdentity made = AgentIdentity.load(first.did(), first.seedB64(), first.publicKeyB64());
+        // Loaded from the Ed25519 key alone, it holds no ML-DSA key: it signs
+        // with the Ed25519 key once told to.
+        assertNull(made.mldsaPublicKeyB64());
+        AgentIdentity.AgentIdentityException refused = assertThrows(AgentIdentity.AgentIdentityException.class,
+                () -> made.sign("read", "reports-api", "reports/q3"));
+        assertTrue(refused.getMessage().contains("postQuantum(false)"), refused.getMessage());
+        String signedOne = first.sign("read", "reports-api", "reports/q3");
+        String signedTwo = made.sign("read", "reports-api", "reports/q3", CLASSICAL);
+        assertTrue(AgentIdentity.verifyWith(signedOne, made.publicKeyB64(), first.mldsaPublicKeyB64()));
+        assertFalse(AgentIdentity.verifyWith(signedTwo, first.publicKeyB64()), "Ed25519 alone is refused by default");
+        assertTrue(verifiesClassical(signedTwo, first.publicKeyB64()));
+        assertTrue(first.verify(signedOne), "the same identity accepts its own credential");
+        assertTrue(made.verify(signedTwo, StatusCheck.NO_LISTS, false).valid(), "the opt-out, no ML-DSA key known");
+        assertFalse(first.verify(signedTwo, StatusCheck.NO_LISTS, false).valid(), "its own ML-DSA key is known");
     }
 
     @Test
-    void theTwoNamesLoadTheSameIdentity() {
-        VouchAgent old = VouchAgent.create(null);
-        AgentIdentity made = AgentIdentity.load(old.did(), old.seedB64(), old.publicKeyB64());
-        String signedOld = old.sign("read", "reports-api", "reports/q3");
-        String signedNew = made.sign("read", "reports-api", "reports/q3");
-        assertTrue(AgentIdentity.verifyWith(signedOld, made.publicKeyB64()));
-        assertTrue(VouchAgent.verifyWith(signedNew, old.publicKeyB64()));
-        assertTrue(made.verify(signedOld), "the same identity accepts its own credential");
-        assertTrue(old.verify(signedNew), "the same identity accepts its own credential");
+    void twoIdentitiesVerifyEachOther() {
+        AgentIdentity oneName = AgentIdentity.create("one.example");
+        AgentIdentity otherName = AgentIdentity.create("other.example");
+        String fromOne = oneName.sign("read", "t", "https://x/new");
+        String fromOther = otherName.sign("read", "t", "https://x/old");
+        assertFalse(otherName.verify(fromOne), "not trusted yet");
+        assertFalse(oneName.verify(fromOther), "not trusted yet");
+        otherName.trust(oneName.did(), oneName.publicKeyB64(), oneName.mldsaPublicKeyB64());
+        oneName.trust(otherName.did(), otherName.publicKeyB64(), otherName.mldsaPublicKeyB64());
+        assertTrue(otherName.verify(fromOne));
+        assertTrue(oneName.verify(fromOther));
+        assertFalse(otherName.verify(fromOne), "a short-lived credential is accepted once");
+        assertFalse(oneName.verify(fromOther), "a short-lived credential is accepted once");
     }
 
     @Test
-    void eachNameVerifiesWhatTheOtherSigned() {
-        AgentIdentity newName = AgentIdentity.create("new.example");
-        VouchAgent oldName = VouchAgent.create("old.example");
-        String fromNew = newName.sign("read", "t", "https://x/new");
-        String fromOld = oldName.sign("read", "t", "https://x/old");
-        assertFalse(oldName.verify(fromNew), "not trusted yet");
-        assertFalse(newName.verify(fromOld), "not trusted yet");
-        oldName.trust(newName.did(), newName.publicKeyB64());
-        newName.trust(oldName.did(), oldName.publicKeyB64());
-        assertTrue(oldName.verify(fromNew));
-        assertTrue(newName.verify(fromOld));
-        assertFalse(oldName.verify(fromNew), "a short-lived credential is accepted once");
-        assertFalse(newName.verify(fromOld), "a short-lived credential is accepted once");
-    }
-
-    @Test
-    void refusalsHoldUnderTheNewName() {
+    void refusalsHold() {
         AgentIdentity checker = AgentIdentity.create(null);
         AgentIdentity issuer = AgentIdentity.create("b.example");
         AgentIdentity impostor = AgentIdentity.create("b.example");
-        checker.trust(issuer.did(), issuer.publicKeyB64());
+        checker.trust(issuer.did(), issuer.publicKeyB64(), issuer.mldsaPublicKeyB64());
         assertFalse(checker.verify(impostor.sign("read", "t", "https://x/y")), "same DID, another key");
         String good = issuer.sign("read", "t", "https://x/y");
         assertFalse(checker.verify(good.replace("https://x/y", "https://x/z")), "tampered");
-        assertFalse(checker.verify(issuer.sign("read", "t", "https://x/old", -120)), "expired");
+        assertThrows(AgentIdentity.AgentIdentityException.class, () -> issuer.sign("read", "t", "https://x/old", -120),
+                "a lifetime that has already ended");
         assertFalse(checker.verify("not json"));
         assertFalse(checker.verify("{}"));
-        assertFalse(AgentIdentity.verifyWith(good, checker.publicKeyB64()), "wrong key");
+        assertFalse(AgentIdentity.verifyWith(good, checker.publicKeyB64(), issuer.mldsaPublicKeyB64()), "wrong key");
+        assertFalse(AgentIdentity.verifyWith(good, issuer.publicKeyB64(), checker.mldsaPublicKeyB64()), "wrong ML-DSA key");
         // A seed and a public key that do not belong together are refused at load.
-        VouchAgent other = VouchAgent.create(null);
+        AgentIdentity other = AgentIdentity.create(null);
         assertThrows(
-                VouchAgent.VouchAgentException.class,
+                AgentIdentity.AgentIdentityException.class,
                 () -> AgentIdentity.load(issuer.did(), other.seedB64(), issuer.publicKeyB64()));
     }
 
@@ -113,30 +104,38 @@ class AgentIdentityTest {
         String grant = VouchFleet.enrollDevice(root, device.did(), "charge", "api.bank", "https://api.bank/invoices");
         // Every grant is made before the action, so the action's dates sit
         // inside each grant's dates even when the clock ticks over a second.
-        VouchAgent oldRoot = VouchAgent.create("old-root.example");
-        String oldGrant = VouchFleet.enrollDevice(oldRoot, device.did(), "charge", "api.bank", "https://api.bank/invoices");
+        AgentIdentity otherRoot = AgentIdentity.create("other-root.example");
+        String otherGrant = VouchFleet.enrollDevice(otherRoot, device.did(), "charge", "api.bank", "https://api.bank/invoices");
+        AgentIdentity otherDevice = AgentIdentity.create(null);
+        String secondGrant = VouchFleet.enrollDevice(root, otherDevice.did(), "charge", "api.bank", "https://api.bank/invoices");
+        // Both proofs on every credential; the verifier pins each ML-DSA key.
         String action = device.sign("charge", "api.bank", "https://api.bank/invoices/42");
-        VouchFleet.ChainResult result = VouchFleet.verifyDelegatedChain(List.of(grant, action), roots(root));
+        Map<String, String> pins = new HashMap<>();
+        for (AgentIdentity a : List.of(root, otherRoot, device, otherDevice)) pins.put(a.did(), a.mldsaPublicKeyB64());
+        VouchFleet.ChainResult result = fleet(List.of(grant, action), roots(root), pins);
         assertTrue(result.ok, result.reason);
         assertEquals(root.did(), result.rootDid);
         assertEquals(device.did(), result.leaf.issuer());
 
-        // An old-name root enrolls a new-name device, and the other way round.
-        assertTrue(VouchFleet.verifyDelegatedChain(List.of(oldGrant, action), roots(oldRoot)).ok);
-        VouchAgent oldDevice = VouchAgent.create(null);
-        String newGrant = VouchFleet.enrollDevice(root, oldDevice.did(), "charge", "api.bank", "https://api.bank/invoices");
-        String oldAction = oldDevice.sign("charge", "api.bank", "https://api.bank/invoices/7");
-        assertTrue(VouchFleet.verifyDelegatedChain(List.of(newGrant, oldAction), roots(root)).ok);
+        // A second root enrolls the device, and the root enrolls a second device.
+        assertTrue(fleet(List.of(otherGrant, action), roots(otherRoot), pins).ok);
+        String otherAction = otherDevice.sign("charge", "api.bank", "https://api.bank/invoices/7");
+        assertTrue(fleet(List.of(secondGrant, otherAction), roots(root), pins).ok);
 
         // The chain is still refused when the root is not trusted, when another
-        // device signs, or when the action is changed.
-        assertFalse(VouchFleet.verifyDelegatedChain(List.of(grant, action), new HashMap<>()).ok);
-        assertFalse(VouchFleet.verifyDelegatedChain(List.of(grant, oldAction), roots(root)).ok);
+        // device signs, when the action is changed, or without the ML-DSA keys.
+        assertFalse(fleet(List.of(grant, action), new HashMap<>(), pins).ok);
+        assertFalse(fleet(List.of(grant, otherAction), roots(root), pins).ok);
         String changed = action.replace("https://api.bank/invoices/42", "https://api.bank/invoices/43");
-        assertFalse(VouchFleet.verifyDelegatedChain(List.of(grant, changed), roots(root)).ok);
+        assertFalse(fleet(List.of(grant, changed), roots(root), pins).ok);
+        assertFalse(VouchFleet.verifyDelegatedChain(List.of(grant, action), roots(root)).ok);
     }
 
-    private static Map<String, String> roots(VouchAgent root) {
+    private static VouchFleet.ChainResult fleet(List<String> chain, Map<String, String> roots, Map<String, String> pins) {
+        return VouchFleet.verifyDelegatedChain(chain, roots, null, 30, null, null, null, true, null, pins, true);
+    }
+
+    private static Map<String, String> roots(AgentIdentity root) {
         Map<String, String> roots = new HashMap<>();
         roots.put(root.did(), root.publicKeyB64());
         return roots;

@@ -32,7 +32,8 @@
 import { codeFor, helpFor, type RefusalCode } from './help';
 import { throughForeignLink } from './link-owner';
 import { nodeBuiltin } from './node-builtin';
-import { oneOf } from './names';
+import { refuseRenamed } from './renamed';
+import { POST_QUANTUM_DEFAULTS } from './pq-defaults';
 
 /** Where a sidecar listens unless told otherwise. */
 export const DEFAULT_SIDECAR_URL = 'http://127.0.0.1:8877';
@@ -80,13 +81,6 @@ export interface SidecarClientConfig {
    * Protocol SDK.
    */
   timeoutSeconds?: number;
-  /**
-   * The earlier name of `timeoutSeconds`, in milliseconds (default 10000).
-   * It keeps working and keeps its unit. Infinity means no time limit. A
-   * value that is not a number of 0 or more is refused when the client is
-   * made. Give one of the two names, never both.
-   */
-  timeout?: number;
 }
 
 export interface SidecarSignOptions {
@@ -97,18 +91,13 @@ export interface SidecarSignOptions {
   reputationScore?: number;
   credentialStatus?: Record<string, unknown>;
   /**
-   * Ask for post-quantum signatures too (/sign/hybrid). The credential then
-   * carries a proof set: Ed25519 and ML-DSA-44, and SLH-DSA too when the
-   * sidecar's identity has that key. Left out, null or false: one
-   * signature, Ed25519. The same name in every Vouch Protocol SDK.
+   * Ask for post-quantum signatures too (/sign/hybrid), the default (left
+   * out or null). The credential then carries a proof set: Ed25519 and
+   * ML-DSA, and SLH-DSA too when the sidecar's identity has that key.
+   * `false`: one signature, Ed25519. The same name in every Vouch Protocol
+   * SDK.
    */
   postQuantum?: boolean;
-  /**
-   * The earlier name of `postQuantum`. It keeps working and means the same.
-   * Give one of the two names. `hybrid: true` beside `postQuantum` is
-   * refused. `hybrid: false` counts as left out, as in Python.
-   */
-  hybrid?: boolean;
 }
 
 /** What /sign/content returns. */
@@ -146,7 +135,6 @@ function isNode(): boolean {
 }
 
 /** A module built into Node.js, or undefined outside Node.js or when it cannot be loaded. */
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 function nodeModule(name: string): any {
   return isNode() ? nodeBuiltin(name) : undefined;
 }
@@ -342,6 +330,7 @@ function pageBase(): string | undefined {
  * takes the host of the page's base.
  */
 function writtenAddress(url: string): string {
+  // eslint-disable-next-line no-control-regex
   const plain = url.replace(/^[\x00-\x20]+/, '');
   if (/^[a-z][a-z0-9+.-]*:/i.test(plain)) return url;
   if (/^[/\\]{2}/.test(plain)) return `http:${plain}`;
@@ -371,6 +360,7 @@ function namesHost(url: string): boolean {
 
 /** `url` as the URL parser reads it: no space or control character at either end, no tab or line break. */
 function asParsed(url: string): string {
+  // eslint-disable-next-line no-control-regex
   return url.replace(/^[\x00-\x20]+|[\x00-\x20]+$/g, '').replace(/[\t\n\r]/g, '');
 }
 
@@ -425,10 +415,8 @@ export class SidecarClient {
   private readonly tokenIsSaved: boolean;
   private readonly timeout: number;
 
-  /** @throws TypeError `timeoutSeconds` and `timeout` are both given. */
+  /** @throws RangeError `timeoutSeconds` is not a number of 0 or more. */
   constructor(config: SidecarClientConfig = {}) {
-    const seconds = config.timeoutSeconds;
-    oneOf('timeoutSeconds', seconds, 'timeout', config.timeout);
     const envUrl = isNode() ? globalThis.process.env?.VOUCH_SIDECAR_URL : undefined;
     this.url = (config.url ?? envUrl ?? DEFAULT_SIDECAR_URL).replace(/\/+$/, '');
     // A token given here, also '', is the one used.
@@ -436,23 +424,14 @@ export class SidecarClient {
       config.token != null ? { token: config.token.trim() || undefined, fromFile: false } : findSidecarToken();
     this.token = found.token;
     this.tokenIsSaved = found.fromFile;
-    // Kept in milliseconds. The shared name counts in seconds.
-    const inSeconds = seconds !== undefined && seconds !== null;
-    const timeout: unknown = inSeconds
-      ? typeof seconds === 'number'
-        ? seconds * 1000
-        : seconds
-      : (config.timeout ?? 10000);
-    if (typeof timeout !== 'number' || Number.isNaN(timeout) || timeout < 0) {
-      const shown: unknown = inSeconds ? seconds : timeout;
-      const text = typeof shown === 'string' ? JSON.stringify(shown) : String(shown);
-      throw new RangeError(
-        inSeconds
-          ? `timeoutSeconds is a number of seconds, or Infinity for no limit, not ${text}`
-          : `timeout is a number of milliseconds, or Infinity for no limit, not ${text}`
-      );
+    // Kept in milliseconds.
+    refuseRenamed(config, { timeout: 'timeoutSeconds' });
+    const seconds: unknown = config.timeoutSeconds ?? 10;
+    if (typeof seconds !== 'number' || Number.isNaN(seconds) || seconds < 0) {
+      const text = typeof seconds === 'string' ? JSON.stringify(seconds) : String(seconds);
+      throw new RangeError(`timeoutSeconds is a number of seconds, or Infinity for no limit, not ${text}`);
     }
-    this.timeout = timeout;
+    this.timeout = seconds * 1000;
   }
 
   /**
@@ -462,12 +441,9 @@ export class SidecarClient {
    * `parentCredential` out. When `intent` names a `delegatee` it then resolves
    * to the whole grant chain (a list), ready to hand on.
    *
-   * The credential carries one signature, Ed25519. With `postQuantum: true`
-   * it carries a proof set: Ed25519 and ML-DSA-44, and SLH-DSA too when the
-   * sidecar's identity has that key.
-   *
-   * @throws TypeError `postQuantum` is given and `hybrid` is true (the
-   *   promise rejects).
+   * By default the credential carries a proof set: Ed25519 and ML-DSA, and
+   * SLH-DSA too when the sidecar's identity has that key. With
+   * `postQuantum: false` it carries one signature, Ed25519.
    */
   async sign(
     intent: Record<string, unknown> & { delegatee: string },
@@ -478,20 +454,17 @@ export class SidecarClient {
     intent: Record<string, unknown>,
     options: SidecarSignOptions = {}
   ): Promise<Record<string, unknown> | Record<string, unknown>[]> {
-    // Read the same way as Python's sidecar client: `postQuantum: null`
-    // counts as left out, `hybrid: false` reads as left out, and any other
-    // value that reads as true asks for the post-quantum signatures.
-    const postQuantum = oneOf(
-      'postQuantum',
-      options.postQuantum ?? undefined,
-      'hybrid',
-      options.hybrid ? true : undefined
-    );
+    refuseRenamed(options, { hybrid: 'postQuantum' });
     const body: Record<string, unknown> = { intent };
     if (options.validSeconds !== undefined) body.validSeconds = options.validSeconds;
     if (options.parentCredential !== undefined) body.parentCredential = options.parentCredential;
     if (options.reputationScore !== undefined) body.reputationScore = options.reputationScore;
     if (options.credentialStatus !== undefined) body.credentialStatus = options.credentialStatus;
+    // Left out or null: the default (both proofs); any other value as it reads.
+    const postQuantum =
+      options.postQuantum === undefined || options.postQuantum === null
+        ? POST_QUANTUM_DEFAULTS.sign
+        : Boolean(options.postQuantum);
     return this.call('POST', postQuantum ? '/sign/hybrid' : '/sign', body);
   }
 
@@ -713,7 +686,6 @@ function startTimer(onTimeout: () => void, timeout: number): ReturnType<typeof s
 }
 
 function nodeExchange(
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   transport: any,
   at: URL,
   method: string,

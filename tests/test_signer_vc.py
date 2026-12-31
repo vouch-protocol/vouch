@@ -206,9 +206,12 @@ def test_delegation_chain_appends_link_from_parent():
 def test_delegation_from_proof_set_parent_binds_to_classical_member():
     from vouch.signer import _parent_proof_binding_value
 
-    parent = _new_signer("did:web:alice.example.com")
+    from vouch import generate_identity
+
+    # The parent holds its own ML-DSA key: a key is never made up on the spot.
+    parent = Signer.from_keypair(generate_identity("alice.example.com", post_quantum=True))
     child = _new_signer("did:web:assistant.example.com")
-    proof_set_parent = parent.sign_hybrid(
+    proof_set_parent = parent.sign_post_quantum(
         intent={
             "action": "plan_trip",
             "target": "destination:Paris",

@@ -9,6 +9,10 @@ from vouch.profiles.robotics import authorize_access, build_access_grant, build_
 operator, robot_a, robot_b = (generate_identity() for _ in range(3))
 # The door knows the operator's and the robots' public keys ahead of time.
 keys = {k.did: k.public_key_jwk for k in (operator, robot_a, robot_b)}
+# Each credential carries two proofs, Ed25519 and ML-DSA. A check needs both keys.
+mldsa = {
+    k.did: Signer.from_keypair(k).public_key_mldsa_multikey() for k in (operator, robot_a, robot_b)
+}
 seen = set()  # the door remembers each request it has allowed, so none is used twice
 
 # 1. The operator grants Robot A "open" and "close" on door-3, for one hour.
@@ -40,7 +44,7 @@ def ask(label, robot, operation, grant, expect, request=None):
         operation=operation,
         zone="cell-3",
     )
-    result = authorize_access(grant, request, keys, keys, seen_nonces=seen)
+    result = authorize_access(grant, request, keys, keys, seen_nonces=seen, mldsa_keys=mldsa)
     assert result.ok == expect, result.reasons
     print(
         f"{label}: {'authorized' if result.ok else 'refused (' + '; '.join(result.reasons) + ')'}"

@@ -29,10 +29,15 @@ final class VouchDecisionTests: XCTestCase {
     func testIssueThenDecide() throws {
         let kp = try Vouch.generateEd25519()
         let credential = try issue(kp)
-        let good = try object(try Vouch.verifyDecision("{\"credential\":\(credential),\"now\":\"\(now())\",\"clockSkewSeconds\":30}"))
+        // The credential carries the Ed25519 proof alone, so the check opts out.
+        let good = try object(try Vouch.verifyDecision(
+            "{\"credential\":\(credential),\"now\":\"\(now())\",\"clockSkewSeconds\":30,\"requirePostQuantum\":false}"))
         XCTAssertEqual(good["valid"] as? Bool, true)
         let tampered = credential.replacingOccurrences(of: "https://x/y", with: "https://x/z")
-        let bad = try object(try Vouch.verifyDecision("{\"credential\":\(tampered),\"now\":\"\(now())\",\"clockSkewSeconds\":30}"))
+        let strict = try object(try Vouch.verifyDecision("{\"credential\":\(credential),\"now\":\"\(now())\",\"clockSkewSeconds\":30}"))
+        XCTAssertEqual(strict["valid"] as? Bool, false, "a post-quantum proof is required by default")
+        let bad = try object(try Vouch.verifyDecision(
+            "{\"credential\":\(tampered),\"now\":\"\(now())\",\"clockSkewSeconds\":30,\"requirePostQuantum\":false}"))
         XCTAssertEqual(bad["valid"] as? Bool, false)
         let plan = try object(try Vouch.verifyInputsNeeded("{\"credential\":\(credential),\"now\":\"\(now())\",\"phase\":\"documents\"}"))
         XCTAssertTrue(plan["refusal"] is NSNull)
@@ -73,7 +78,7 @@ final class VouchDecisionTests: XCTestCase {
             """
         // The core's refusal starts with its error kind, and still has the code of the words after it.
         XCTAssertThrowsError(try Vouch.issueCredential(request)) { error in
-            guard let refused = error as? CoreError else { return XCTFail("\(error)") }
+            guard let refused = error as? VouchError else { return XCTFail("\(error)") }
             XCTAssertEqual(refused.code, "subject_issuer_mismatch")
         }
     }
@@ -107,10 +112,13 @@ final class VouchDecisionTests: XCTestCase {
     /// A justification is signed only for the action it names.
     func testAJustificationIsSignedOnlyForItsAction() throws {
         let kp = try Vouch.generateEd25519()
+        let ml = try Vouch.generateMldsa()
         func sign(_ named: String) throws -> String {
             try Vouch.reasoningRules("""
                 {"fn":"signReasonedAction","seed":"\(kp.seed.base64EncodedString())",\
                 "issuerDid":"\(kp.didKey)","verificationMethod":"\(kp.didKey)#key-1",\
+                "mldsaSecretKey":"\(ml.secretKey.base64EncodedString())",\
+                "mldsaPublicKey":"\(ml.publicKey.base64EncodedString())",\
                 "validFrom":"2026-12-24T10:00:00Z","credentialId":"urn:uuid:1",\
                 "intent":{"action":"pay","target":"acme","resource":"invoice/7"},\
                 "justification":{"intent":\(named),"evidenceAnchors":[{"claim":"it is due"}]}}

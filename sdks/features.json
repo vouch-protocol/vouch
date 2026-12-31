@@ -9,7 +9,7 @@
     "onlyInC and onlyInUniffi: functions that one of the two bindings has and the other does not, each with the reason.",
     "After a change, run: python3 scripts/reference/check_features.py --write"
   ],
-  "mayBeMissing": 26,
+  "mayBeMissing": 6,
   "onlyInC": {
     "evaluate_authority_freshness": "UniFFI has it as evaluate_authority_freshness_json.",
     "robotics_verify_passport_json": "UniFFI has it as robotics_verify_passport.",
@@ -44,7 +44,7 @@
         "AgentIdentity.from_keypair", "AgentIdentity.load", "AgentIdentity.privateKeyJwk",
         "AgentIdentity.public_key_b64", "AgentIdentity.SignerMethod", "CheckEd25519PublicKey",
         "didKeyFor", "generate_identity", "generateDidKeyIdentity", "GenerateEd25519", "initCore",
-        "IsDIDSyntax", "KeyPair", "KeyPair.key_for", "KeyPair.mldsa44_keypair",
+        "IsDIDSyntax", "KeyPair", "KeyPair.key_for", "KeyPair.mldsa_keypair",
         "KeyPair.slhdsa128_keypair", "Seconds", "signerVerificationMethod", "version", "Vouch",
         "VouchCredentials", "keys::Ed25519KeyPair::generate", "New", "AgentIdentity.PublicKey",
         "AgentIdentity.Signer", "AgentIdentity::create_for_domain",
@@ -112,10 +112,9 @@
         "swift": "AgentIdentity.issueReplica(action:target:resource:options:)"
       },
       "also": [
-        "vouch.delegation.replica.*", "VouchAgent.IssueReplica", "VouchAgent.issueReplica",
-        "VouchAgent.issueReplica(action:target:resource:options:)", "Replica", "Replica.grant",
-        "Replica.identity", "ReplicaOptions", "ReplicaOptions.credentialStatus",
-        "ReplicaOptions.replica", "ReplicaOptions.validSeconds"
+        "vouch.delegation.replica.*", "AgentIdentity.IssueReplica", "AgentIdentity.issueReplica",
+        "AgentIdentity.issueReplica(action:target:resource:options:)", "ReplicaOptions",
+        "ReplicaOptions.credentialStatus", "ReplicaOptions.replica", "ReplicaOptions.validSeconds"
       ]
     },
     {
@@ -151,15 +150,15 @@
       "also": [
         "AgentIdentity.sign", "build_credential", "buildVouchCredential", "CheckLifetime",
         "checkValidSeconds", "credentials::*", "issuance::*", "issue_credential", "sign",
-        "sign_intent", "Signer", "Signer.attach_hybrid_proof", "Signer.attachProof",
-        "Signer.attachProofHybrid", "Signer.AttachProofSet", "Signer.CheckSignOptions",
-        "Signer.DID", "Signer.from_keypair", "Signer.get_did", "Signer.get_public_key_jwk",
-        "Signer.get_public_key_multikey", "Signer.has_saved_mldsa44_key",
-        "Signer.has_slhdsa128_key", "Signer.HoldsPrivateKey",
-        "Signer.mldsa44_verification_method_id", "Signer.public_key_mldsa44",
-        "Signer.public_key_mldsa44_multikey", "Signer.public_key_slhdsa128",
-        "Signer.public_key_slhdsa128_multikey", "Signer.PublicKeyEd25519",
-        "Signer.PublicKeyMultikey", "Signer.sign", "Signer.sign_hybrid", "Signer.sign_json",
+        "sign_intent", "Signer", "Signer.AttachHybridProof", "Signer.attachProof",
+        "Signer.AttachProofSet", "Signer.CheckSignOptions", "Signer.DID", "Signer.from_keypair",
+        "Signer.get_did", "Signer.get_public_key_jwk", "Signer.get_public_key_multikey",
+        "Signer.has_saved_mldsa_key", "Signer.has_slhdsa128_key", "Signer.HoldsPrivateKey",
+        "Signer.mldsa_verification_method_id", "Signer.public_key_mldsa", "Signer.hasMLDSAKey",
+        "Signer.MLDSALevel", "AgentIdentity::mldsa_public_key",
+        "AgentIdentity::mldsa_public_key_b64", "Signer.public_key_mldsa_multikey",
+        "Signer.public_key_slhdsa128", "Signer.public_key_slhdsa128_multikey",
+        "Signer.PublicKeyEd25519", "Signer.PublicKeyMultikey", "Signer.sign", "Signer.sign_json",
         "Signer.sign_status_list", "Signer.SignBytes", "Signer.SignToken",
         "Signer.slhdsa128_verification_method_id", "Signer.verification_method_id",
         "vouch.signer.*", "VouchCredentials.Build", "AgentIdentity::sign_with"
@@ -180,7 +179,7 @@
       },
       "also": [
         "callSpend", "checkAmount", "SignOptions", "AgentIdentity.SignOptions",
-        "VouchAgent.SignOptions", "VouchAgent.SignOptions.*"
+        "AgentIdentity.SignOptions.*"
       ]
     },
     {
@@ -204,8 +203,7 @@
         "isGrantIntent", "isReplicaGrant", "knownGrantKeys", "parentGrants", "parentProofBinding",
         "presentedChainProblem", "UncheckedGrant", "UncheckedGrant.String",
         "vouch.delegation.grants.*", "WithGrantRole", "AgentIdentity::delegate_with",
-        "DelegateOptions", "AgentIdentity.DelegateOptions", "VouchAgent.DelegateOptions",
-        "VouchAgent.DelegateOptions.*"
+        "DelegateOptions", "AgentIdentity.DelegateOptions", "AgentIdentity.DelegateOptions.*"
       ]
     },
     {
@@ -244,7 +242,7 @@
         "MotorCommand.*", "RobotApprovalRequest.*", "RobotCall.*", "RobotGrantOptions.*",
         "RobotTool.*", "RobotToolsOptions.*", "RobotToolsOptions.peerReplayStore",
         "RobotTools::declarations", "RobotTools.Declarations", "RobotTools.Dispose",
-        "RobotTools.close", "RobotTools.declarations", "RobotTools.declarations()"
+        "RobotTools.close", "RobotTools.declarations", "RobotTools.declarations()", "KeyPin"
       ]
     },
     {
@@ -256,7 +254,7 @@
         "go": "signer.AgentIdentity.Call",
         "rust": "sdk::AgentIdentity::call",
         "cpp": "vouch::AgentIdentity::call",
-        "dotnet": "VouchAgent.CallAsync",
+        "dotnet": "AgentIdentity.CallAsync",
         "java": "AgentIdentity.call",
         "swift": "AgentIdentity.call(_:_:arguments:target:parentCredential:)"
       },
@@ -277,7 +275,7 @@
         "cpp": "vouch::build_proof",
         "dotnet": "Vouch.BuildProof",
         "java": "Vouch.buildProof",
-        "swift": "Vouch.sign(_:seed:verificationMethod:created:)"
+        "swift": "Vouch.attachProof(_:seed:verificationMethod:created:)"
       },
       "also": [
         "build_proof", "data_integrity::*", "hashData", "legacyProofDigest", "proof_json::*",
@@ -312,7 +310,7 @@
       "names": {
         "python": "vouch.verifier.verify",
         "typescript": "verify",
-        "go": "signer.WithTrustedRoots",
+        "go": "signer.WithTrustedRoot",
         "rust": "sdk::AgentIdentity::verify_with",
         "cpp": "vouch::AgentIdentity::verify",
         "dotnet": "AgentIdentity.VerifyWithOptions",
@@ -332,9 +330,8 @@
         "WithExpectedResource", "WithKeyResolver", "WithMaxDepth", "WithNow", "WithPublicKey",
         "WithRequirePostQuantum", "WithRequireSuites", "WithTrustedRootKeys", "TrustedRoot",
         "TrustedRoot.*", "AgentVerifyOptions", "AgentIdentity.VerifyWithOptions",
-        "VouchAgent.VerifyWithOptions", "AgentIdentity.verifyWithOptions",
-        "VouchAgent.verifyWithOptions", "AgentIdentity.AgentVerifyOptions",
-        "VouchAgent.AgentVerifyOptions", "VouchAgent.AgentVerifyOptions.*"
+        "AgentIdentity.verifyWithOptions", "AgentIdentity.AgentVerifyOptions",
+        "AgentIdentity.AgentVerifyOptions.*"
       ]
     },
     {
@@ -352,8 +349,7 @@
       },
       "also": [
         "check_structure_only", "CheckStructureOnly", "checkStructureOnly",
-        "AgentIdentity.CheckStructureOnly", "VouchAgent.CheckStructureOnly",
-        "AgentIdentity.checkStructureOnly", "VouchAgent.checkStructureOnly"
+        "AgentIdentity.CheckStructureOnly", "AgentIdentity.checkStructureOnly"
       ]
     },
     {
@@ -407,7 +403,7 @@
       "id": "replay.store",
       "what": "Remember which credentials were used, in a store you can share or replace.",
       "names": {
-        "python": "vouch.replay.MemoryNonceTracker",
+        "python": "vouch.replay.MemoryReplayStore",
         "typescript": "MemoryReplayStore",
         "go": "signer.MemoryReplayStore",
         "rust": "sdk::MemoryReplayStore",
@@ -418,29 +414,28 @@
       },
       "also": [
         "check_replay_window", "credentials::replay_key", "DefaultReplayStore",
-        "MemoryNonceTracker.check_and_mark", "MemoryNonceTracker.check_and_mark_sync",
-        "MemoryNonceTracker.cleanup_expired", "MemoryNonceTracker.is_used",
-        "MemoryNonceTracker.mark_used", "MemoryReplayStore.checkAndMark",
+        "MemoryReplayStore.check_and_mark", "MemoryReplayStore.check_and_mark_sync",
+        "MemoryReplayStore.cleanup_expired", "MemoryReplayStore.is_used",
+        "MemoryReplayStore.mark_used", "MemoryReplayStore.checkAndMark",
         "MemoryReplayStore.CheckAndMarkAt", "MemoryReplayStore.Len", "NewMemoryReplayStore",
-        "NonceEntry", "NonceTrackerFactory", "NonceTrackerFactory.create_memory",
-        "NonceTrackerInterface", "NonceTrackerInterface.check_and_mark",
-        "NonceTrackerInterface.check_and_mark_sync", "NonceTrackerInterface.cleanup_expired",
-        "NonceTrackerInterface.is_used", "NonceTrackerInterface.mark_used", "replay_expiry",
-        "replay_identity", "replay_key", "replay_store_for", "replayExpiryMs",
+        "NonceEntry", "NonceTrackerFactory", "NonceTrackerFactory.create_memory", "ReplayStore",
+        "ReplayStore.check_and_mark", "ReplayStore.check_and_mark_sync",
+        "ReplayStore.cleanup_expired", "ReplayStore.is_used", "ReplayStore.mark_used",
+        "replay_expiry", "replay_identity", "replay_key", "replay_store_for", "replayExpiryMs",
         "robotics_dtn::Replay::remembering", "vouch.profiles.governor.uses.ReplayStoreUseCounter",
         "vouch.profiles.governor.uses.ReplayStoreUseCounter.check_and_increment_sync",
         "vouch.verifier.default_replay_store", "vouch.verifier.replay_identity",
         "vouch.verifier.replay_window_too_long", "WithMaxReplayWindow", "WithoutReplayStore",
         "WithReplayStore", "AgentIdentity::replay_store", "MemoryReplayStore.size",
-        "MemoryReplayStore::new", "MemoryReplayStore::with_capacity", "ReplayStore",
-        "ReplayStore.check_and_mark", "MemoryReplayStore", "check_clock", "MemoryNonceTracker"
+        "MemoryReplayStore::new", "MemoryReplayStore::with_capacity", "MemoryReplayStore",
+        "check_clock"
       ]
     },
     {
       "id": "replay.redis",
       "what": "Remember used credentials in Redis, with the store that comes with the SDK.",
       "names": {
-        "python": "vouch.replay.RedisNonceTracker",
+        "python": "vouch.replay.RedisReplayStore",
         "typescript": {"cannot": "A Redis client is a separate package, and this SDK adds no dependency. You pass in your own store instead."},
         "go": {"cannot": "A Redis client is a separate package, and this SDK adds no dependency. You pass in your own store instead."},
         "rust": {"cannot": "A Redis client is a separate package, and this SDK adds no dependency. You pass in your own store instead."},
@@ -450,10 +445,10 @@
         "swift": {"cannot": "A Redis client is a separate package, and this SDK adds no dependency. You pass in your own store instead."}
       },
       "also": [
-        "NonceTrackerFactory.create_redis", "RedisNonceTracker.check_and_mark",
-        "RedisNonceTracker.check_and_mark_sync", "RedisNonceTracker.cleanup_expired",
-        "RedisNonceTracker.is_used", "RedisNonceTracker.mark_used", "RedisNonceTracker.ping",
-        "RedisNonceTracker"
+        "NonceTrackerFactory.create_redis", "RedisReplayStore.check_and_mark",
+        "RedisReplayStore.check_and_mark_sync", "RedisReplayStore.cleanup_expired",
+        "RedisReplayStore.is_used", "RedisReplayStore.mark_used", "RedisReplayStore.ping",
+        "RedisReplayStore"
       ]
     },
     {
@@ -471,18 +466,19 @@
       },
       "also": [
         "Guard.checkWithAmount", "Call", "Decision", "Decision.refusal", "Decision.refusal_text",
-        "Guard", "Guard.acheck", "Guard.describe", "NewGuard", "refusalPayload", "WithGuardClock",
-        "WithGuardEscrowKey", "WithGuardKeyResolver", "WithGuardLog", "WithGuardReplayStore",
-        "WithGuardStatusFetcher", "Call.amount", "Call.consume", "Call.livePass", "Call.target",
-        "Call.tier", "Call::new", "CallerPassport", "Decision.allowed", "Decision.arguments",
-        "Decision.arguments_json", "Decision.code", "Decision.detail", "Decision.help",
-        "Decision.issuer", "Decision.note", "Decision.passport", "Decision.passport_json",
-        "Decision.reason", "Decision.refusal_json", "Decision.rule_id", "Decision.tier",
-        "Decision.tool", "Guard.Options", "Guard.Options.authoritySource", "Guard.Options.clock",
-        "Guard.Options.epochs", "Guard.Options.escrowKey", "Guard.Options.fetchDidLog",
-        "Guard.Options.fetchDocument", "Guard.Options.fetchStatusList", "Guard.Options.lastPulse",
-        "Guard.Options.log", "Guard.Options.replayStore", "Guard.policy", "Guard::new",
-        "Guard::with_options", "GuardDecision", "GuardDecision.RefusalText", "GuardOptions",
+        "Guard", "Guard.Close", "Guard.Dispose", "Guard.acheck", "Guard.describe", "NewGuard",
+        "refusalPayload", "WithGuardClock", "WithGuardEscrowKey", "WithGuardKeyResolver",
+        "WithGuardLog", "WithGuardReplayStore", "WithGuardStatusFetcher", "Call.amount",
+        "Call.consume", "Call.livePass", "Call.target", "Call.tier", "Call::new",
+        "CallerPassport", "Decision.allowed", "Decision.arguments", "Decision.arguments_json",
+        "Decision.code", "Decision.detail", "Decision.help", "Decision.issuer", "Decision.note",
+        "Decision.passport", "Decision.passport_json", "Decision.reason", "Decision.refusal_json",
+        "Decision.rule_id", "Decision.tier", "Decision.tool", "Guard.Options",
+        "Guard.Options.authoritySource", "Guard.Options.clock", "Guard.Options.epochs",
+        "Guard.Options.escrowKey", "Guard.Options.fetchDidLog", "Guard.Options.fetchDocument",
+        "Guard.Options.fetchStatusList", "Guard.Options.lastPulse", "Guard.Options.log",
+        "Guard.Options.replayStore", "Guard.policy", "Guard::new", "Guard::with_options",
+        "GuardDecision", "GuardDecision.RefusalText", "GuardOptions",
         "GuardOptions::authority_source", "GuardOptions::clock", "GuardOptions::epochs",
         "GuardOptions::escrow_key", "GuardOptions::fetch_did_log", "GuardOptions::fetch_document",
         "GuardOptions::fetch_status_list", "GuardOptions::last_pulse", "GuardOptions::log",
@@ -535,7 +531,7 @@
         "cpp": "vouch::Guard::check_tool_call",
         "dotnet": "Guard.CheckToolCall",
         "java": "Guard.checkToolCall",
-        "swift": "Guard.checkToolCall(_:resource:amount:inputSchema:schemaDefaults:)"
+        "swift": "Guard.checkToolCall(_:resource:amount:inputSchema:schemaDefaults:peerCertificate:)"
       },
       "also": [
         "credential_instructions", "FastMCP", "FastMCP.add_tool", "FastMCP.call_tool",
@@ -582,7 +578,7 @@
       "names": {
         "python": "vouch.guard.AuthorityFacts",
         "typescript": "Guard",
-        "go": {"missing": "planned"},
+        "go": "signer.WithGuardAuthority",
         "rust": "sdk::GuardOptions::authority_source",
         "cpp": "vouch::GuardOptions",
         "dotnet": "GuardOptions",
@@ -590,7 +586,8 @@
         "swift": "Guard"
       },
       "also": [
-        "guard_authority_refusal"
+        "guard_authority_refusal", "AuthorityEpochs.Facts", "AuthorityEpochs.WithoutRevoked",
+        "AuthoritySourceFunc", "AuthoritySourceFunc.Facts"
       ]
     },
     {
@@ -614,7 +611,7 @@
     },
     {
       "id": "guard.workspace_identity",
-      "what": "Check that a call comes from the workload (SPIFFE) its credential is tied to.",
+      "what": "Check that a call comes from the workload (SPIFFE) its credential is tied to. All eight SDKs accept certificates with ECDSA P-256 or P-384 (SHA-256 or SHA-384), RSA of 2048 to 16384 bits (SHA-256, SHA-384 or SHA-512), or ML-DSA-44, -65 or -87, and refuse other keys and signatures by name, and an ML-DSA certificate marked for encryption.",
       "names": {
         "python": "vouch.identity.spiffe.SpiffeBindings",
         "typescript": "SpiffeBindings",
@@ -626,17 +623,23 @@
         "swift": "SpiffeBindings"
       },
       "also": [
-        "spiffe_binding::Workspace", "spiffe_binding::Workspace::check",
-        "spiffe_binding::Workspace::problems", "spiffe_binding::Workspace::read",
-        "Call.peerSpiffeId", "Call.spiffeBinding", "Guard.Options.spiffe",
-        "SpiffeBindings.acceptPresented", "SpiffeBindings.clockSkewSeconds",
-        "SpiffeBindings.fromFile", "SpiffeBindings.of", "SpiffeBindings.trustDomains",
-        "GuardOptions::spiffe", "SpiffeBindings::new", "bindingDigest", "issueBinding",
-        "parseSpiffeId", "PeerSpiffe", "PeerSpiffe.fromChain", "PeerSpiffe.fromSocket",
-        "PeerSpiffe.tryFromSocket", "peerSpiffeIdFromCertificate", "peerSpiffeIdFromSocket",
-        "spiffe.*", "SpiffeBindings.add", "SpiffeBindings.refusal", "SpiffeBindings.spiffeIds",
-        "verifyBinding", "vouch.identity.spiffe.*", "WithGuardPeerCheck",
-        "SpiffeBindings.refusal_until"
+        "PeerCertificate.ReadOrNull", "PeerCertificate.readOrNull",
+        "PeerCertificate.readOrNil(_:at:)", "Call.peerCertificate",
+        "Guard.Options.peerCertificate", "Guard.Tool.peerCertificate", "SignatureCheck",
+        "SignatureCheck.algorithm", "SignatureCheck.message", "SignatureCheck.publicKey",
+        "SignatureCheck.signature", "spiffe_binding::Workspace",
+        "spiffe_binding::Workspace::check", "spiffe_binding::Workspace::problems",
+        "spiffe_binding::Workspace::read", "Call.peerSpiffeId", "Call.spiffeBinding",
+        "Guard.Options.spiffe", "SpiffeBindings.acceptPresented",
+        "SpiffeBindings.clockSkewSeconds", "SpiffeBindings.fromFile", "SpiffeBindings.of",
+        "SpiffeBindings.trustDomains", "GuardOptions::spiffe", "SpiffeBindings::new",
+        "bindingDigest", "issueBinding", "parseSpiffeId", "PeerSpiffe", "PeerSpiffe.fromChain",
+        "PeerSpiffe.fromSocket", "PeerSpiffe.tryFromSocket", "peerSpiffeIdFromCertificate",
+        "peerSpiffeIdFromSocket", "spiffe.*", "SpiffeBindings.add", "SpiffeBindings.refusal",
+        "SpiffeBindings.spiffeIds", "verifyBinding", "vouch.identity.spiffe.*",
+        "WithGuardPeerCheck", "SpiffeBindings.refusal_until", "GuardOptions::peer_certificate",
+        "PeerCertificate::new", "PeerCertificate::read", "PeerCertificate::read_at",
+        "PeerCertificate::read_or_none", "PeerCertificate::verify_with", "PeerCertificate"
       ]
     },
     {
@@ -659,12 +662,12 @@
         "MemoryRevocationStore", "MemoryRevocationStore.addRevocation",
         "MemoryRevocationStore.getRevocation", "MemoryRevocationStore.isRevoked",
         "MemoryRevocationStore.listRevocations", "MemoryRevocationStore.removeRevocation",
-        "RevocationUnavailable", "HTTPRevocationStore", "HTTPRevocationStore.IsRevoked",
-        "MemoryRevocationStore", "MemoryRevocationStore.AddRevocation",
-        "MemoryRevocationStore.GetRevocation", "MemoryRevocationStore.IsRevoked",
-        "MemoryRevocationStore.ListRevocations", "MemoryRevocationStore.RemoveRevocation",
-        "NewHTTPRevocationStore", "NewMemoryRevocationStore", "NewRevocationRegistry",
-        "RevocationRecord", "RevocationRecord.InEffect", "WithGuardRevocationRegistry",
+        "RevocationUnavailable", "HTTPRevocationStore.IsRevoked",
+        "MemoryRevocationStore.AddRevocation", "MemoryRevocationStore.GetRevocation",
+        "MemoryRevocationStore.IsRevoked", "MemoryRevocationStore.ListRevocations",
+        "MemoryRevocationStore.RemoveRevocation", "NewHTTPRevocationStore",
+        "NewMemoryRevocationStore", "NewRevocationRegistry", "RevocationRecord",
+        "RevocationRecord.InEffect", "WithGuardRevocationRegistry",
         "GuardOptions::revocation_registry", "RevocationRegistry::domain_lists",
         "RevocationRegistry::new", "Guard.Options.revocationRegistry",
         "RevocationRegistry.ListResponse", "RevocationRegistry.export_for_wellknown",
@@ -741,8 +744,8 @@
         "python": "vouch.guard.REASONS",
         "typescript": "REASONS",
         "go": "signer.GuardReasonNoCredential",
-        "rust": {"missing": "being built"},
-        "cpp": {"missing": "being built", "as": "vouch::GuardReason"},
+        "rust": "sdk::GuardReason",
+        "cpp": "vouch::GuardReason",
         "dotnet": "GuardReason",
         "java": "GuardReason",
         "swift": "GuardReason"
@@ -769,15 +772,16 @@
         "check_vitals", "ChecksPolicy", "cli_policy_path", "CredentialPolicy",
         "delegatesAccepted", "Find", "find_policy_file", "FreshnessPolicy",
         "FreshnessPolicy.needs_authority", "FreshnessPolicy.needs_session",
-        "FreshnessPolicy.tier", "HeartbeatClientPolicy", "HeartbeatPolicy", "HumanDuration",
-        "NetworkPolicy", "NetworkPolicy.per_host_limit", "no_policy_message", "OthersCanWrite",
-        "Parse", "PinnedKey", "pointer_token", "Policy", "Policy.chain_required",
-        "Policy.ChainRoots", "Policy.CheckSigner", "Policy.DelegatesAccepted", "Policy.from_dict",
-        "Policy.Guard", "Policy.GuardPolicy", "Policy.PinnedKeys", "Policy.rules_naming",
-        "Policy.signer_may_sign", "Policy.signer_rules", "Policy.to_dict", "policy_schema",
-        "read_policy_document", "ReadFile", "resolve_policy", "schema_path", "ShellQuote",
-        "signerMaySign", "signing_policy_path", "SigningPolicy", "TierPolicy",
-        "TierPolicy.authority_rule", "TierPolicy.default", "TrustPolicy",
+        "FreshnessPolicy.tier", "FreshnessPolicy.resolved", "HeartbeatClientPolicy",
+        "HeartbeatPolicy", "HumanDuration", "NetworkPolicy", "NetworkPolicy.per_host_limit",
+        "no_policy_message", "OthersCanWrite", "Parse", "PinnedKey", "pointer_token", "Policy",
+        "Policy.chain_required", "Policy.ChainRoots", "Policy.CheckSigner",
+        "Policy.DelegatesAccepted", "Policy.from_dict", "Policy.Guard", "Policy.GuardPolicy",
+        "Policy.PinnedKeys", "Policy.rules_naming", "Policy.signer_may_sign",
+        "Policy.signer_rules", "Policy.to_dict", "policy_schema", "read_policy_document",
+        "ReadFile", "resolve_policy", "schema_path", "ShellQuote", "signerMaySign",
+        "signing_policy_path", "SigningPolicy", "TierPolicy", "TierPolicy.authority_rule",
+        "TierPolicy::requires_session", "TierPolicy.default", "TrustPolicy",
         "TrustPolicy.chain_roots", "VitalsPolicy", "vouch_dir", "load", "load_bytes",
         "Policy.from_json", "Policy.parse", "Policy.source", "Policy.target", "Policy.to_json",
         "Policy::load_file", "TrustPolicy::delegates_accepted", "TrustPolicy::key",
@@ -803,9 +807,25 @@
         "Rules.Allow.except", "Rules.Allow.id", "Rules.Allow.target", "Rules.Allow.tier",
         "Rules.Err", "Rules.Guard", "Rules.MarshalJSON", "Rules.ToPolicy", "Rules.from_json",
         "Rules.issuers", "Rules.section", "Rules.target", "Rules.to_json", "Rules.trusted_root",
-        "Rules.trusted_roots", "Rules::allow_with", "Rules::new", "WithID", "WithIssuers",
-        "WithSection", "WithTarget", "WithTier", "WithTrustedRoot", "WithTrustedRoots",
-        "WithExcept"
+        "Rules::allow_with", "Rules::new", "WithID", "WithIssuers", "WithExcept", "WithSection",
+        "WithTarget", "WithTier", "WithTrustedRoot"
+      ]
+    },
+    {
+      "id": "policy.trust_key",
+      "what": "Pin a trusted identity's keys in the rules, its ML-DSA key too, since a did:key names only its Ed25519 key.",
+      "names": {
+        "python": "vouch.policy.Rules.trust_key",
+        "typescript": "Rules.trustKey",
+        "go": "policy.WithTrustKey",
+        "rust": "sdk::Rules::trust_key",
+        "cpp": "vouch::Rules::trust_key",
+        "dotnet": "Rules.TrustKey",
+        "java": "Rules.trustKey",
+        "swift": "Rules.trustKey(_:ed25519:mldsa:)"
+      },
+      "also": [
+        "Rules.trustKey(_:)", "MLDSAKeysText"
       ]
     },
     {
@@ -833,7 +853,7 @@
         "url_text", "RuleSet.fenceHit", "RuleSet.fenceMap", "Decision.FenceNote", "IsURL",
         "LooksLikeURL", "RuleSet.CheckChain", "RuleSet.CoversEverythingUnderChain",
         "RuleSet.FenceHit", "RuleSet.FenceHitChain", "RuleSet.HasExcepts", "URLParts", "URLTail",
-        "RuleSet::fence_hit"
+        "RuleSet::fence_hit", "RuleSet::action_tiers"
       ]
     },
     {
@@ -856,7 +876,7 @@
     },
     {
       "id": "guard.audit_by_default",
-      "what": "A guard records each decision in an audit trail next to its policy, before its answer goes back, and can be turned off, pointed at a file or made strict (new in 4.5.0).",
+      "what": "A guard records each decision in an audit trail next to its policy, before its answer goes back, and can be turned off, pointed at a file or made strict (new in 5.0.0).",
       "names": {
         "python": "vouch.guard.Guard.audit_path",
         "typescript": "Guard",
@@ -877,7 +897,7 @@
     },
     {
       "id": "policy.revoke_from_code",
-      "what": "Stop an agent or one grant at this server from code, and let it in again (new in 4.5.0).",
+      "what": "Stop an agent or one grant at this server from code, and let it in again (new in 5.0.0).",
       "names": {
         "python": "vouch.guard.Guard.revoke",
         "typescript": "Guard.revoke",
@@ -904,15 +924,15 @@
         "python": "vouch.guard.call_resource",
         "typescript": "callResource",
         "go": "signer.CallResource",
-        "rust": {"missing": "being built"},
-        "cpp": {"missing": "being built"},
-        "dotnet": {"missing": "being built"},
-        "java": {"missing": "being built"},
-        "swift": {"missing": "being built"}
+        "rust": "sdk::call_resource",
+        "cpp": "vouch::call_resource",
+        "dotnet": "Guard.CallResource",
+        "java": "Guard.callResource",
+        "swift": "Guard.callResource(_:template:)"
       },
       "also": [
         "checkResource", "resourceProblem", "call_text::fill_template",
-        "call_text::template_problem"
+        "call_text::template_problem", "call_text::resource_of_call"
       ]
     },
     {
@@ -929,7 +949,7 @@
         "swift": "Vouch.help(forReason:detail:)"
       },
       "also": [
-        "help.*", "help::*", "help_for", "helpForGroup", "helpForMessage"
+        "help.*", "help::*", "help_for", "helpForGroup", "helpForMessage", "error::plain_words"
       ]
     },
     {
@@ -1008,7 +1028,7 @@
         "cpp": "vouch::check_credential_status",
         "dotnet": "Vouch.CheckCredentialStatus",
         "java": "Vouch.checkCredentialStatus",
-        "swift": "Vouch.checkCredentialStatus(_:statusListsJson:issuerPublicKey:issuerMldsa44PublicKey:now:clockSkewSeconds:)"
+        "swift": "Vouch.checkCredentialStatus(_:statusListsJson:issuerPublicKey:issuerMldsaPublicKey:now:clockSkewSeconds:)"
       },
       "also": [
         "check_credential_status", "CheckCredentialStatusList", "decodeBitstring",
@@ -1044,10 +1064,10 @@
         "typescript": "HeartbeatSession",
         "go": "signer.HeartbeatSession",
         "rust": "sdk::HeartbeatSession",
-        "cpp": {"missing": "planned"},
-        "dotnet": {"missing": "planned"},
-        "java": {"missing": "planned"},
-        "swift": {"missing": "planned"}
+        "cpp": "vouch::HeartbeatSession",
+        "dotnet": "HeartbeatSession",
+        "java": "HeartbeatSession",
+        "swift": "HeartbeatSession"
       },
       "also": [
         "HeartbeatScheduler", "HeartbeatScheduler.beat_once", "HeartbeatScheduler.start",
@@ -1057,14 +1077,15 @@
         "HeartbeatSession.record_action", "HeartbeatSession.retry_request",
         "HeartbeatSession.set_authority_state", "HeartbeatSession.start_new_session",
         "HeartbeatSession.take_opening_resend", "StripHeartbeatSidecars",
-        "vouch.heartbeat.behavioral.*", "vouch.heartbeat.session.*", "Agent.heartbeat",
-        "Agent.start_heartbeats", "Agent.stop_heartbeats", "AgentIdentity.heartbeat",
+        "vouch.heartbeat.behavioral.*", "vouch.heartbeat.session.*", "AgentIdentity.heartbeat",
         "AgentIdentity.start_heartbeats", "AgentIdentity.stop_heartbeats",
         "HeartbeatSession.build", "HeartbeatSession.check_to", "HeartbeatSession.confirm",
         "HeartbeatSession.interval_index", "HeartbeatSession.new", "HeartbeatSession.retry",
         "HeartbeatSession.record_api_call", "HeartbeatSession.session_id", "NewHeartbeatSession",
         "heartbeat_agent::*", "AgentIdentity.heartbeat_to", "AgentIdentity.live_pass",
-        "AgentIdentity.retry_heartbeat", "AgentIdentity.start_heartbeats_with"
+        "AgentIdentity.retry_heartbeat", "AgentIdentity.start_heartbeats_with",
+        "HeartbeatSession.RecordCalls", "HeartbeatSession.Send", "NewSignerHeartbeatSession",
+        "NewSignerHeartbeatSessionWith", "HeartbeatSession.SessionKey"
       ]
     },
     {
@@ -1075,12 +1096,14 @@
         "typescript": "Vitals",
         "go": "signer.Vitals",
         "rust": "sdk::Vitals",
-        "cpp": {"missing": "planned"},
-        "dotnet": {"missing": "planned"},
-        "java": {"missing": "planned"},
-        "swift": {"missing": "planned"}
+        "cpp": "vouch::Vitals",
+        "dotnet": "Vitals",
+        "java": "Vitals",
+        "swift": "Vitals"
       },
       "also": [
+        "HeartbeatRefused.answer", "HeartbeatRefused.reasons", "Vitals.Options",
+        "Vitals.Options.every", "Vitals.Options.settings",
         "HeartbeatVitals.highest_authority_epoch", "HeartbeatVitals.known_sessions",
         "HeartbeatVitals.push_authority_state", "HeartbeatVitals.reset_authority",
         "HeartbeatVitals.reset_session", "HeartbeatVitals.reset_unlisted_lapsed",
@@ -1103,15 +1126,16 @@
         "typescript": "CanaryChain",
         "go": "signer.CanaryChain",
         "rust": "canary::CanaryChain",
-        "cpp": {"missing": "planned"},
-        "dotnet": {"missing": "planned"},
-        "java": {"missing": "planned"},
-        "swift": {"missing": "planned"}
+        "cpp": "vouch::CanaryChain",
+        "dotnet": "CanaryChain",
+        "java": "CanaryChain",
+        "swift": "CanaryChain"
       },
       "also": [
-        "vouch.crypto.merkle.*", "vouch.heartbeat.canary.*", "canary::*", "canary_commitment",
-        "canary_secret", "CanaryChain.keep", "CanaryChain.next", "CanaryChain.peek",
-        "CanaryChain.has_pending_reveal"
+        "CanaryChain.Step", "CanaryChain.Step.commitment", "CanaryChain.Step.fresh",
+        "CanaryChain.Step.reveal", "vouch.crypto.merkle.*", "vouch.heartbeat.canary.*",
+        "canary::*", "canary_commitment", "canary_secret", "CanaryChain.keep", "CanaryChain.next",
+        "CanaryChain.peek", "CanaryChain.has_pending_reveal"
       ]
     },
     {
@@ -1358,14 +1382,13 @@
         "swift": "RootOfTrust.verifyIdentityChain(identityCredential:recognizedIssuerCredential:trustedRoot:options:)"
       },
       "also": [
-        "buildAgentIdentity", "buildRecognizedIssuer", "buildRootOfTrust", "BuildTrustCredential",
+        "buildRecognizedIssuer", "buildRootOfTrust", "BuildTrustCredential",
         "registerRecognizedIssuer", "root_of_trust::*", "root_of_trust::rules_json",
         "root_of_trust::rules_json_text", "root_of_trust_rules", "vouch.identity.root_of_trust.*",
         "WalkRootOfTrust", "build_agent_identity_credential",
-        "root_of_trust.build_agent_identity", "root_of_trust.build_agent_identity_credential",
-        "root_of_trust.build_recognized_issuer", "root_of_trust.build_root_of_trust",
-        "root_of_trust.generate_did_key_identity", "RootOfTrust", "RootOfTrust.BuildOptions",
-        "RootOfTrust.ChainOptions"
+        "root_of_trust.build_agent_identity_credential", "root_of_trust.build_recognized_issuer",
+        "root_of_trust.build_root_of_trust", "root_of_trust.generate_did_key_identity",
+        "RootOfTrust", "RootOfTrust.BuildOptions", "RootOfTrust.ChainOptions"
       ]
     },
     {
@@ -1427,10 +1450,10 @@
       "also": [
         "AgentIdentity.PublicKeyForIssuer", "assertionKey", "did_web::*", "didWebToUrl",
         "ed25519", "Ed25519FromDIDKey", "ed25519KeyFromDocument", "IsDIDKey", "keys::*",
-        "mldsa44KeyFromDocument", "parseDidWeb", "publishesMlDsa44Key", "resolveDidWebDocument",
+        "mldsaKeyFromDocument", "parseDidWeb", "publishesMlDsaKey", "resolveDidWebDocument",
         "verification_method::*", "vouch.did.key.*", "vouch.did.web.*", "WithoutPinnedDidKey",
-        "VouchAgent.PublicKeyForIssuer", "VouchAgent.publicKeyForIssuer", "didKey",
-        "ed25519_public_from_did_key", "DidKey.Ed25519PublicFromDidKey", "DidKey.IsDidKey"
+        "AgentIdentity.publicKeyForIssuer", "didKey", "ed25519_public_from_did_key",
+        "DidKey.Ed25519PublicFromDidKey", "DidKey.IsDidKey"
       ]
     },
     {
@@ -1447,14 +1470,16 @@
         "swift": "signDual(credentialJson:ed25519Seed:mldsaSecret:mldsaPublic:ed25519Vm:mldsaVm:created:)"
       },
       "also": [
-        "buildDualProof", "buildProofSet", "CurrentMLDSA44Multikey", "DecryptVault",
-        "encodeMLDSA44Public", "generate_mldsa44", "GenerateKEMKeyPair", "generateMLDSA44KeyPair",
-        "hybrid::*", "hybridVerificationMethodPair", "isMlDsaCryptosuite", "mldsa44_sign",
-        "mldsa44_verify", "MLDSA44KeysMatch", "mldsa_check::*", "pq::*", "proofSuites",
-        "sign_dual", "signProofSet", "verify_dual", "VerifyCompositeJWS", "verifyDualProof",
-        "verifyProofSet", "vouch.crypto.data_integrity_hybrid.*", "vouch.crypto.mldsa_check.*",
-        "WithMLDSA44KeyResolver", "WithMLDSA44PublicKey", "AgentIdentity.sign_post_quantum",
-        "AgentIdentity.add_post_quantum_key", "Signer.sign_post_quantum"
+        "buildDualProof", "buildProofSet", "DecryptVault", "encodeMLDSAPublic", "generate_mldsa",
+        "GenerateKEMKeyPair", "generateMLDSAKeyPair", "hybrid::*", "hybridVerificationMethodPair",
+        "isMlDsaCryptosuite", "mldsa_sign", "mldsa_verify", "MLDSAKeysMatch", "mldsa_check::*",
+        "pq::*", "proofSuites", "sign_dual", "signProofSet", "verify_dual", "VerifyCompositeJWS",
+        "verifyDualProof", "verifyProofSet", "vouch.crypto.data_integrity_hybrid.*",
+        "vouch.crypto.mldsa_check.*", "WithMLDSAKeyResolver", "WithMLDSAPublicKey",
+        "mldsaSuiteOfPublic", "ReplicaOptions.postQuantum", "Bool", "GenerateMLDSAKey",
+        "MLDSACryptosuite", "ParseMLDSAPrivateKey", "ParseMLDSAPublicKey",
+        "AgentIdentity.sign_post_quantum", "AgentIdentity.add_post_quantum_key",
+        "Signer.sign_post_quantum"
       ]
     },
     {
@@ -1512,7 +1537,7 @@
         "decodeMultikey", "isStrictEd25519Signature", "isWeakEd25519Point", "multicodecVarint",
         "multikey::*", "multikeyAlgorithm", "MultikeyDecode", "VerifyEd25519Strict",
         "vouch.crypto.ed25519_check.*", "vouch.crypto.multikey.*", "multikey.algorithm_of",
-        "multikey.decode", "multikey.encode", "multikey.encode_mldsa44_public",
+        "multikey.decode", "multikey.encode", "multikey.encode_mldsa_public",
         "multikey.encode_slhdsa128_public", "Multikey", "Multikey.Decoded",
         "Multikey.Decoded.algorithm", "Multikey.Decoded.publicKey"
       ]
@@ -1547,22 +1572,23 @@
         "typescript": "mintRobotIdentity",
         "go": "robotics.MintRobotIdentity",
         "rust": "robotics::mint_robot_identity",
-        "cpp": "vouch::robotics::mint_identity",
-        "dotnet": "VouchRobotics.MintIdentity",
-        "java": "VouchRobotics.mintIdentity",
-        "swift": "VouchRobotics.mintIdentity(robotSeed:paramsJson:)"
+        "cpp": "vouch::robotics::mint_robot_identity",
+        "dotnet": "VouchRobotics.MintRobotIdentity",
+        "java": "VouchRobotics.mintRobotIdentity",
+        "swift": "VouchRobotics.mintRobotIdentity(robotSeed:paramsJson:)"
       },
       "also": [
-        "robotics*::*", "robotics.*", "robotics.NewTrustPolicy", "robotics.TrustPolicy",
-        "robotics.TrustPolicy.IsTrusted", "robotics/*", "robotics::RequestReplay",
-        "robotics::RequestReplay::new", "robotics::TrustPolicy::new", "robotics_dtn::Replay",
-        "robotics_dtn::Replay::expecting", "robotics_json::trust_policy_is_trusted",
-        "RoboticsPolicy", "TrustPolicy.isTrusted", "TrustPolicy.toJson",
-        "vouch.profiles.robotics.*", "vouch.profiles.robotics.freshness.check_replay_args",
+        "approval::*", "robotics*::*", "robotics.*", "robotics.NewTrustPolicy",
+        "robotics.TrustPolicy", "robotics.TrustPolicy.IsTrusted", "robotics/*",
+        "robotics::RequestReplay", "robotics::RequestReplay::new", "robotics::TrustPolicy::new",
+        "robotics_dtn::Replay", "robotics_dtn::Replay::expecting",
+        "robotics_json::trust_policy_is_trusted", "RoboticsPolicy", "TrustPolicy.isTrusted",
+        "TrustPolicy.toJson", "vouch.profiles.robotics.*",
+        "vouch.profiles.robotics.freshness.check_replay_args",
         "vouch.profiles.robotics.freshness.replay_fields",
         "vouch.profiles.robotics.handshake.TrustPolicy",
         "vouch.profiles.robotics.handshake.TrustPolicy.is_trusted", "vouch::robotics::*",
-        "vouch_robotics_*", "VouchRobotics*"
+        "vouch_robotics_*", "VouchRobotics*", "Signer.FinishRobotics"
       ]
     },
     {
@@ -1642,6 +1668,79 @@
         "Budgets.NewBudget.monthly", "Budgets.NewBudget.now", "Budgets.NewBudget.perCounterparty",
         "Budgets.NewBudget.perTransaction", "Budgets.NewBudget.scope",
         "Budgets.NewBudget.validSeconds", "MemoryLimitStore.shared"
+      ]
+    },
+    {
+      "id": "job.card",
+      "what": "Give an agent one signed job card for a whole job: what it and every helper it makes may do freely, only so many times, or only after asking the owner, counted in one place.",
+      "names": {
+        "python": "vouch.agent.AgentIdentity.job_card",
+        "typescript": "AgentIdentity.jobCard",
+        "go": "signer.AgentIdentity.JobCard",
+        "rust": "job::issue",
+        "cpp": "vouch::AgentIdentity::job_card",
+        "dotnet": "AgentIdentity.JobCard",
+        "java": "AgentIdentity.jobCard",
+        "swift": "AgentIdentity.jobCard(_:to:tools:target:options:)"
+      },
+      "also": [
+        "vouch.job.*", "vouch.job.store.*", "job::*", "job_counter::*", "job_guard::guard_json",
+        "job_rules", "job::rules_json", "job::rules_json_text", "jobRules", "MemoryJobStore",
+        "MemoryJobStore.approve", "MemoryJobStore.free", "MemoryJobStore.read",
+        "MemoryJobStore.stop", "MemoryJobStore.take", "MemoryJobStore.storeId", "FileJobStore*",
+        "countsSignedCalls", "VitalsJobStore", "VitalsJobStore.approve", "VitalsJobStore.count",
+        "VitalsJobStore.free", "VitalsJobStore.lastLook", "VitalsJobStore.read",
+        "VitalsJobStore.stillAllowed", "VitalsJobStore.stop", "VitalsJobStore.take",
+        "VitalsJobStore.StoreID", "NewVitalsJobStore", "FileJobStore", "FileJobStore.approve",
+        "FileJobStore.folder", "FileJobStore.free", "FileJobStore.keepCard", "FileJobStore.read",
+        "FileJobStore.stop", "FileJobStore.storeId", "FileJobStore.take",
+        "AgentIdentity.signJobApproval", "AgentIdentity.signJobStop", "signJobApproval",
+        "signJobStop", "signJobPause", "VitalsJobStore.report", "Guard.reportsSent",
+        "WithGuardIdentity", "Guard.Options.identity", "checkJobCall", "jobAnswer",
+        "jobCallDigest", "jobCardFromText", "jobCardText", "jobFamily", "jobLookAlike",
+        "newJobIds", "showJobCard", "withJobBoot", "jobCallResource", "jobsFolder",
+        "newMemoryJobStore", "openFileJobStore", "withGuardJobStore", "vouch::job::*",
+        "JobStore*", "Job", "Job.rule", "Job.callResource", "JobCardOptions*",
+        "AgentIdentity.JobCardOptions*", "AgentIdentity.JobCardOptions.policy",
+        "AgentIdentity.JobCardOptions.policy", "Call.arguments", "Guard.Options.jobStore",
+        "session_proof", "session_proof::*", "job_pass_issue::*", "job_pass_context",
+        "session_key_of", "session_proof_problem", "vitals_at", "Job.pass_context",
+        "Job.session_key_of", "Job.session_proof", "Job.session_proof_problem",
+        "Call.session_proof", "vouch.heartbeat.job_freezes.*", "HeartbeatSession.job_session",
+        "HeartbeatSession.restart_secret", "HeartbeatVitals.job_frozen",
+        "HeartbeatVitals.job_session", "HeartbeatVitals.unfreeze_job_passes",
+        "Job.passContext(_:)", "Job.sessionKeyOf(_:)", "Job.sessionProof(_:sessionSeed:created:)",
+        "Job.sessionProofProblem(_:call:sessionKey:now:)", "AgentIdentity.session_proof",
+        "AgentIdentity.job_pass", "jobPassContext", "sessionKeyOf", "sessionProof",
+        "sessionProofProblem", "Job.PassContext", "Job.SessionKeyOf", "Job.SessionProof",
+        "Job.SessionProofProblem", "Call.sessionProof", "Job.passContext", "Job.sessionKeyOf",
+        "Job.sessionProof", "Job.sessionProofProblem", "GuardOptions::job_store",
+        "MemoryJobStore::new", "MemoryJobStore::with_id"
+      ]
+    },
+    {
+      "id": "job.calls",
+      "what": "Under a job card, make a helper for a few of the card's tools in one line, sign one tool call in one line, and check that call at the tool's server in one line.",
+      "names": {
+        "python": "vouch.agent.AgentIdentity.helper",
+        "typescript": "AgentIdentity.helper",
+        "go": "signer.AgentIdentity.Helper",
+        "rust": "sdk::AgentIdentity::helper",
+        "cpp": "vouch::AgentIdentity::helper",
+        "dotnet": "AgentIdentity.Helper",
+        "java": "AgentIdentity.helper",
+        "swift": "AgentIdentity.helper(_:options:)"
+      },
+      "also": [
+        "AgentIdentity.signCall", "Guard.checkCall", "AgentIdentity.helper",
+        "AgentIdentity.signCall", "HelperOptions*", "SignCallOptions*",
+        "AgentIdentity.HelperOptions*", "AgentIdentity.SignCallOptions*",
+        "AgentIdentity.signCall(_:arguments:options:)", "Guard.checkCall(_:)",
+        "Guard.CheckCallOptions", "Guard.CheckCallOptions.amount",
+        "Guard.CheckCallOptions.consume", "Guard.CheckCallOptions.livePass",
+        "Guard.CheckCallOptions.peerSpiffeId", "Guard.CheckCallOptions.sessionProof",
+        "Guard.CheckCallOptions.spiffeBinding", "Guard.CheckCallOptions.peerCertificate",
+        "Guard.CheckCallOptions.target", "Guard.CheckCallOptions.tier"
       ]
     },
     {

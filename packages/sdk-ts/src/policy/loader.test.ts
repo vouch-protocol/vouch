@@ -5,6 +5,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { parse as parseYaml } from 'yaml';
 
 import { Guard, requireGuard } from '../index';
 
@@ -73,7 +74,7 @@ describe('valid files', () => {
 
   it('reads worked example B with its meaning', () => {
     const p = loadPolicy(EXAMPLE_B, { env: {} });
-    expect(p.trust.keys.get('did:web:agents.example.org:payer')?.mldsa44).toBeDefined();
+    expect(p.trust.keys.get('did:web:agents.example.org:payer')?.mldsa).toBeDefined();
     expect(p.heartbeat.vitalsService?.interval).toBe(30);
     expect(p.heartbeat.vitalsService?.livePassValidity).toBe(45);
     expect(p.heartbeat.vitalsService?.requireAudience).toBe(true);
@@ -82,15 +83,14 @@ describe('valid files', () => {
 
   it('fills defaults for the smallest policy', () => {
     const p = policyFromObject({ version: 1 }, { env: {} });
-    expect(p.signing).toEqual({ defaultValidity: 300, maxValidity: 3600, hybrid: false, consent: 'never', allowAnyAction: false, allowGrants: false });
+    expect(p.signing).toEqual({ defaultValidity: 300, maxValidity: 3600, hybrid: true, consent: 'never', allowAnyAction: false, allowGrants: false });
     expect(p.heartbeat.vitalsService).toBeUndefined();
     expect(Object.isFrozen(p)).toBe(true);
   });
 
   it('reads YAML when the name says so, with an injected parser', () => {
     const file = write('vouch-policy.yaml', 'version: 1\ntarget: t\n');
-    const yaml = require('yaml');
-    const p = loadPolicy(file, { env: {}, yamlParse: (t: string) => yaml.parse(t, { schema: 'core' }) });
+    const p = loadPolicy(file, { env: {}, yamlParse: (t: string) => parseYaml(t, { schema: 'core' }) });
     expect(p.target).toBe('t');
   });
 });
@@ -148,7 +148,6 @@ describe('the search order', () => {
     expect(new Guard(path.join(dir, 'vouch-policy.json')).policy.target).toBe('t');
     expect(new Guard(base()).policy.target).toBe('t');
     for (const wrong of [null, 5, true]) {
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
       expect(() => new Guard(wrong as any)).toThrow(PolicyError);
     }
     const rules = [{ did: '*', allow: [{ action: '*', target: '*', resource: '**' }] }];

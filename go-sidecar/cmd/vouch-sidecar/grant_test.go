@@ -95,24 +95,22 @@ func verifiesUnderRoot(t *testing.T, p grantParties, cred map[string]any) {
 func TestSignsUnderAGrantSentAsParentCredential(t *testing.T) {
 	p := newGrantParties(t)
 	grant := readGrant(t, p.root, testDID, nil)
-	for _, name := range []string{"parentCredential", "parent_credential"} {
-		code, cred := signUnder(t, p, map[string]any{
-			"intent": intentFor("read", grantRS+"/1"),
-			name:     grant,
-		})
-		if code != http.StatusOK {
-			t.Fatalf("%s: %d %v", name, code, cred)
-		}
-		chain, _ := cred["credentialSubject"].(map[string]any)["delegationChain"].([]any)
-		if len(chain) != 1 {
-			t.Fatalf("%s: the sidecar did not build the link: %v", name, cred["credentialSubject"])
-		}
-		link := chain[0].(map[string]any)
-		if link["issuer"] != rootDID || link["subject"] != testDID || link["parentCredential"] == nil {
-			t.Fatalf("%s: link is not built from the grant: %v", name, link)
-		}
-		verifiesUnderRoot(t, p, cred)
+	code, cred := signUnder(t, p, map[string]any{
+		"intent":           intentFor("read", grantRS+"/1"),
+		"parentCredential": grant,
+	})
+	if code != http.StatusOK {
+		t.Fatalf("%d %v", code, cred)
 	}
+	chain, _ := cred["credentialSubject"].(map[string]any)["delegationChain"].([]any)
+	if len(chain) != 1 {
+		t.Fatalf("the sidecar did not build the link: %v", cred["credentialSubject"])
+	}
+	link := chain[0].(map[string]any)
+	if link["issuer"] != rootDID || link["subject"] != testDID || link["parentCredential"] == nil {
+		t.Fatalf("link is not built from the grant: %v", link)
+	}
+	verifiesUnderRoot(t, p, cred)
 }
 
 func TestSignsUnderAGrantChain(t *testing.T) {
@@ -192,7 +190,7 @@ func TestParentCredentialShapes(t *testing.T) {
 	cases := map[string]map[string]any{
 		"parentCredential must be a grant": {"parentCredential": "x"},
 		"is empty":                         {"parentCredential": []any{}},
-		"not both":                         {"parentCredential": grant, "parent_credential": grant},
+		"unknown field in the request":     {"parentCredential": grant, "parent_credential": grant},
 	}
 	cases["parentCredential must be a grant"+" (list)"] = map[string]any{"parentCredential": []any{grant, 1}}
 	for want, extra := range cases {

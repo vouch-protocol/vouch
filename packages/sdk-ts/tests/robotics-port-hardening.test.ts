@@ -52,6 +52,7 @@ describe('shared vector: clock and quorum', () => {
 
   it('skips malformed approvals and still authorizes', () => {
     const [ok, who] = verifyActionAuthorization(VECTOR.quorum_approvals_with_malformed, {
+      requirePostQuantum: false,
       now: VECTOR.quorum_now,
       actionId: VECTOR.quorum_action_id,
       robotDid: 'did:web:robot.example.com',

@@ -25,7 +25,7 @@ import struct
 import subprocess
 
 import pytest
-from vouch.replay import NonceStoreError
+from vouch.replay import ReplayStoreError
 from vouch_ros2 import _winacl, replaystore
 from vouch_ros2.replaystore import FileReplayStore
 
@@ -166,7 +166,7 @@ def test_a_folder_others_cannot_delete_in_is_used(tmp_path, mode):
 @pytest.mark.parametrize('mode', [0o770, 0o775, 0o707, 0o777, 0o2775])
 def test_a_folder_others_can_write_is_refused_with_the_fix(tmp_path, mode):
     folder = _folder(tmp_path, mode)
-    with pytest.raises(NonceStoreError) as refused:
+    with pytest.raises(ReplayStoreError) as refused:
         FileReplayStore(str(folder / 'replay.jsonl'))
     assert f'chmod 700 {os.path.realpath(folder)}' in str(refused.value)
     assert os.listdir(str(folder)) == []
@@ -193,16 +193,16 @@ def test_a_folder_or_file_of_another_user_is_refused(tmp_path, monkeypatch):
     owner = os.stat(path).st_uid
     if owner == 0:
         os.chown(str(folder), 12345, -1)
-        with pytest.raises(NonceStoreError, match='folder .* belongs to another user'):
+        with pytest.raises(ReplayStoreError, match='folder .* belongs to another user'):
             FileReplayStore(path)
         os.chown(str(folder), 0, -1)
         os.chown(path + '.lock', 12345, -1)
     else:
         monkeypatch.setattr(os, 'geteuid', lambda: owner + 1)
-        with pytest.raises(NonceStoreError, match='folder .* belongs to another user'):
+        with pytest.raises(ReplayStoreError, match='folder .* belongs to another user'):
             FileReplayStore(path)
         monkeypatch.setattr(replaystore, '_check_folder', lambda folder: None)
-    with pytest.raises(NonceStoreError, match='lock: it belongs to another user'):
+    with pytest.raises(ReplayStoreError, match='lock: it belongs to another user'):
         FileReplayStore(path)
 
 
@@ -258,7 +258,7 @@ def test_a_store_or_lock_others_can_change_is_refused(tmp_path):
         path = str(folder / 'replay.jsonl')
         FileReplayStore(path).close()
         _let_everyone_change(str(folder / victim))
-        with pytest.raises(NonceStoreError, match='writable by their owner only'):
+        with pytest.raises(ReplayStoreError, match='writable by their owner only'):
             FileReplayStore(path)
 
 
@@ -266,7 +266,7 @@ def test_a_store_or_lock_others_can_change_is_refused(tmp_path):
 def test_a_store_that_cannot_be_made_owner_only_does_not_start(tmp_path, monkeypatch):
     monkeypatch.setattr(_winacl, 'problem', lambda fd: 'a test says so')
     path = str(tmp_path / 'replay.jsonl')
-    with pytest.raises(NonceStoreError, match='owner-only: a test says so'):
+    with pytest.raises(ReplayStoreError, match='owner-only: a test says so'):
         FileReplayStore(path)
     assert os.listdir(str(tmp_path)) == []
 
@@ -278,7 +278,7 @@ def test_a_folder_others_can_delete_in_is_refused_and_the_fix_works(tmp_path):
     path = str(folder / 'replay.jsonl')
     FileReplayStore(path).close()
     _let_everyone_change(str(folder))
-    with pytest.raises(NonceStoreError, match='refusing the replay store folder') as refused:
+    with pytest.raises(ReplayStoreError, match='refusing the replay store folder') as refused:
         FileReplayStore(path)
     command = str(refused.value).split('Fix it with: ')[1].split(' (or set ')[0]
     subprocess.run(command, shell=True, check=True, timeout=60)

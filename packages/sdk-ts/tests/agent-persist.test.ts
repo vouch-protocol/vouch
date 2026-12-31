@@ -1,5 +1,5 @@
 /**
- * An Agent made twice for the same domain keeps the identity it saved the
+ * An AgentIdentity made twice for the same domain keeps the identity it saved the
  * first time, as `vouch init` keeps an existing identity, and saving an
  * identity that is already saved changes nothing.
  */
@@ -11,7 +11,7 @@ import * as path from 'path';
 
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 
-import { Agent, EncryptedFileKeyStore, IdentityExistsError, generateIdentity } from '../src';
+import { AgentIdentity, EncryptedFileKeyStore, IdentityExistsError, generateIdentity } from '../src';
 
 const INTENT = { action: 'read', target: 'did:web:files', resource: 'https://files/x' };
 
@@ -26,7 +26,7 @@ afterEach(() => {
   fs.rmSync(home, { recursive: true, force: true });
 });
 
-describe('Agent persistence', () => {
+describe('AgentIdentity persistence', () => {
   test('a second run with a password keeps the saved identity', () => {
     // The default store lives in the home folder, so each run is a separate
     // process with HOME pointed at a temporary folder (a test worker cannot
@@ -34,8 +34,8 @@ describe('Agent persistence', () => {
     const script = path.join(home, 'run.ts');
     fs.writeFileSync(
       script,
-      `import { Agent } from ${JSON.stringify(path.join(__dirname, '..', 'src'))};\n` +
-      `Agent.create('agent.example', { password: 'pw' }).then(async (a) => {\n` +
+      `import { AgentIdentity } from ${JSON.stringify(path.join(__dirname, '..', 'src'))};\n` +
+      `AgentIdentity.create('agent.example', { password: 'pw' }).then(async (a) => {\n` +
       `  const signed = await a.sign(${JSON.stringify(INTENT)});\n` +
       `  console.log(JSON.stringify({ did: a.did, key: a.publicKeyJwk, at: a.storedAt, signed }));\n` +
       `});\n`
@@ -63,21 +63,21 @@ describe('Agent persistence', () => {
 
   test('a second run with an explicit store keeps the saved identity', async () => {
     const store = new EncryptedFileKeyStore({ keyDir, password: 'pw' });
-    const first = await Agent.create('agent.example', { store });
-    const second = await Agent.create('agent.example', { store });
+    const first = await AgentIdentity.create('agent.example', { store });
+    const second = await AgentIdentity.create('agent.example', { store });
     expect(second.publicKeyJwk).toBe(first.publicKeyJwk);
     // A wrong password is still an error, not a new identity.
     await expect(
-      Agent.create('agent.example', { store: new EncryptedFileKeyStore({ keyDir, password: 'wrong' }) })
+      AgentIdentity.create('agent.example', { store: new EncryptedFileKeyStore({ keyDir, password: 'wrong' }) })
     ).rejects.toThrow();
   });
 
   test('saving an agent loaded from its store changes nothing', async () => {
     const store = new EncryptedFileKeyStore({ keyDir, password: 'pw' });
-    const made = await Agent.create('agent.example', { store });
+    const made = await AgentIdentity.create('agent.example', { store });
     const file = store.filename(made.did);
     const before = fs.readFileSync(file);
-    const loaded = await Agent.fromStore(made.did, store);
+    const loaded = await AgentIdentity.fromStore(made.did, store);
     expect(await loaded.save(undefined, { keyDir, password: 'pw' })).toContain('encrypted');
     expect(await loaded.save(store)).toContain('encrypted');
     expect(fs.readFileSync(file)).toEqual(before);
@@ -85,16 +85,16 @@ describe('Agent persistence', () => {
 
   test('a different identity under the same DID is still refused', async () => {
     const store = new EncryptedFileKeyStore({ keyDir, password: 'pw' });
-    await Agent.create('agent.example', { store });
+    await AgentIdentity.create('agent.example', { store });
     const other = await generateIdentity('agent.example');
-    const impostor = Agent.load(other.privateKeyJwk, other.did!, { publicKeyJwk: other.publicKeyJwk });
+    const impostor = AgentIdentity.load(other.privateKeyJwk, other.did!, { publicKeyJwk: other.publicKeyJwk });
     await expect(impostor.save(store)).rejects.toBeInstanceOf(IdentityExistsError);
   });
 
   test('a did:key agent is new on every run', async () => {
     const store = new EncryptedFileKeyStore({ keyDir, password: 'pw' });
-    const a = await Agent.create(undefined, { store });
-    const b = await Agent.create(undefined, { store });
+    const a = await AgentIdentity.create(undefined, { store });
+    const b = await AgentIdentity.create(undefined, { store });
     expect(a.did).not.toBe(b.did);
   });
 });

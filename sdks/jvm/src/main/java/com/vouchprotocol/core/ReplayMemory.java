@@ -5,7 +5,7 @@ import java.util.Iterator;
 import java.util.Map;
 
 /**
- * The short-lived credentials a {@link VouchAgent} has accepted (replay key to
+ * The short-lived credentials a {@link AgentIdentity} has accepted (replay key to
  * keep-until, epoch seconds), the same rule as the Python, TypeScript and Go
  * replay stores. An entry is kept two minutes after its end. When the clock is
  * set back to before the end of an entry that was dropped, it cannot say what

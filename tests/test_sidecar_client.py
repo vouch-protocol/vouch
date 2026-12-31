@@ -354,7 +354,7 @@ def test_a_one_word_name_that_resolves_outside_the_private_network_gets_no_token
     tried = []
     monkeypatch.setattr(socket.socket, "connect", lambda self, at: tried.append(at))
     with pytest.raises(SidecarError, match="vouch-sidecar.*private.*https") as refused:
-        SidecarClient("http://vouch-sidecar:8877", TOKEN, timeout=2).health()
+        SidecarClient("http://vouch-sidecar:8877", TOKEN, timeout_seconds=2).health()
     assert refused.value.status == 0 and TOKEN not in str(refused.value)
     assert tried == []
 
@@ -362,7 +362,7 @@ def test_a_one_word_name_that_resolves_outside_the_private_network_gets_no_token
 def test_a_one_word_name_goes_only_to_its_private_addresses(serve, monkeypatch):
     sidecar = serve()
     _resolve(monkeypatch, {"vouch-sidecar": ["8.8.8.8", "127.0.0.1"]})
-    client = SidecarClient(f"http://vouch-sidecar:{sidecar.port}", TOKEN, timeout=2)
+    client = SidecarClient(f"http://vouch-sidecar:{sidecar.port}", TOKEN, timeout_seconds=2)
     assert client.health() == {"ready": True}
     assert sidecar.tokens() == [f"Bearer {TOKEN}"]
 
@@ -376,9 +376,9 @@ def test_a_one_word_name_over_https_or_with_no_token_is_not_limited(monkeypatch)
 
     monkeypatch.setattr(client_module, "_connect", connect)
     for client in (
-        SidecarClient("https://vouch-sidecar:8877", TOKEN, timeout=2),
-        SidecarClient("http://vouch-sidecar:8877", "", timeout=2),
-        SidecarClient("http://10.0.0.5:8877", TOKEN, timeout=2),
+        SidecarClient("https://vouch-sidecar:8877", TOKEN, timeout_seconds=2),
+        SidecarClient("http://vouch-sidecar:8877", "", timeout_seconds=2),
+        SidecarClient("http://10.0.0.5:8877", TOKEN, timeout_seconds=2),
     ):
         with pytest.raises(SidecarError, match="stop here"):
             client.health()
@@ -424,7 +424,7 @@ def test_localhost_is_reached_on_this_machine_whatever_a_name_server_says(serve,
         return real("192.0.2.10" if host == "localhost" else host, *args, **kwargs)
 
     monkeypatch.setattr(socket, "getaddrinfo", elsewhere)
-    client = SidecarClient(f"http://localhost:{sidecar.port}", TOKEN, timeout=2)
+    client = SidecarClient(f"http://localhost:{sidecar.port}", TOKEN, timeout_seconds=2)
     assert client.health() == {"ready": True}
     assert sidecar.tokens() == [f"Bearer {TOKEN}"]
     assert "localhost" not in looked_up
@@ -704,7 +704,7 @@ def test_a_sidecar_that_does_not_speak_http_cannot_be_reached(serve, answer):
 def test_a_sidecar_that_does_not_answer_in_time_cannot_be_reached(serve):
     done = threading.Event()
     try:
-        client = SidecarClient(serve(lambda r: done.wait(20)).url, TOKEN, timeout=0.3)
+        client = SidecarClient(serve(lambda r: done.wait(20)).url, TOKEN, timeout_seconds=0.3)
         with pytest.raises(SidecarError, match="cannot reach the sidecar"):
             client.health()
     finally:
@@ -728,7 +728,9 @@ def _trickle(request, headers_too=False):
 
 @pytest.mark.parametrize("headers_too", [False, True])
 def test_a_sidecar_that_answers_bit_by_bit_is_held_to_the_timeout(serve, headers_too):
-    client = SidecarClient(serve(lambda r: _trickle(r, headers_too)).url, TOKEN, timeout=0.5)
+    client = SidecarClient(
+        serve(lambda r: _trickle(r, headers_too)).url, TOKEN, timeout_seconds=0.5
+    )
     started = time.monotonic()
     with pytest.raises(SidecarError, match="cannot reach the sidecar.*within 0.5 seconds"):
         client.health()
@@ -745,7 +747,7 @@ def test_nobody_listening_cannot_be_reached():
         free.bind(("127.0.0.1", 0))
         port = free.getsockname()[1]
     with pytest.raises(SidecarError, match="cannot reach the sidecar at http://127.0.0.1"):
-        SidecarClient(f"http://127.0.0.1:{port}", TOKEN, timeout=2).health()
+        SidecarClient(f"http://127.0.0.1:{port}", TOKEN, timeout_seconds=2).health()
 
 
 # ---------------------------------------------------------------------------
@@ -825,19 +827,21 @@ def test_no_time_limit_waits_for_the_answer(serve, no_limit):
         time.sleep(0.2)
         json_answer(request)
 
-    assert SidecarClient(serve(slow).url, TOKEN, timeout=no_limit).health() == {"ready": True}
+    assert SidecarClient(serve(slow).url, TOKEN, timeout_seconds=no_limit).health() == {
+        "ready": True
+    }
 
 
 @pytest.mark.parametrize("bad", [-1, float("nan"), float("-inf"), "0.2", "5", True, False, [1]])
 def test_a_timeout_that_is_no_number_of_seconds_is_refused(bad):
     with pytest.raises(ValueError, match="timeout is a number of seconds"):
-        SidecarClient("http://127.0.0.1:8877", TOKEN, timeout=bad)
+        SidecarClient("http://127.0.0.1:8877", TOKEN, timeout_seconds=bad)
 
 
 def test_a_whole_number_timeout_is_said_as_it_was_given(serve):
     done = threading.Event()
     try:
-        client = SidecarClient(serve(lambda r: done.wait(20)).url, TOKEN, timeout=1)
+        client = SidecarClient(serve(lambda r: done.wait(20)).url, TOKEN, timeout_seconds=1)
         with pytest.raises(SidecarError, match="did not answer within 1 seconds"):
             client.health()
     finally:
@@ -876,7 +880,7 @@ def test_each_address_tried_shares_the_one_timeout(no_accept, monkeypatch):
     monkeypatch.setattr(socket, "getaddrinfo", three)
     started = time.monotonic()
     with pytest.raises(SidecarError) as refused:
-        SidecarClient(f"http://sidecar.test:{no_accept}", "", timeout=0.6).health()
+        SidecarClient(f"http://sidecar.test:{no_accept}", "", timeout_seconds=0.6).health()
     assert time.monotonic() - started < 1.2
     assert "did not answer within 0.6 seconds" in refused.value.reason
 
@@ -891,7 +895,7 @@ def test_a_slow_name_lookup_is_held_to_the_timeout(monkeypatch):
     monkeypatch.setattr(socket, "getaddrinfo", slow)
     started = time.monotonic()
     with pytest.raises(SidecarError, match="did not answer within 0.4 seconds"):
-        SidecarClient("http://sidecar.test:8877", "", timeout=0.4).health()
+        SidecarClient("http://sidecar.test:8877", "", timeout_seconds=0.4).health()
     assert time.monotonic() - started < 1.5
 
 
@@ -913,7 +917,7 @@ def test_lookups_that_run_out_of_time_do_not_pile_up(monkeypatch):
     try:
         for _ in range(20):
             with pytest.raises(SidecarError, match="did not answer within 0.02 seconds"):
-                SidecarClient("http://slow.example:1", "", timeout=0.02).health()
+                SidecarClient("http://slow.example:1", "", timeout_seconds=0.02).health()
         assert threading.active_count() <= before + 1  # the one lookup is shared
     finally:
         _wait_for_lookups_to_end()
@@ -931,17 +935,17 @@ def test_too_many_waiting_lookups_are_refused_at_once(monkeypatch):
     try:
         for n in range(3):
             with pytest.raises(SidecarError, match="within 0.02 seconds"):
-                SidecarClient(f"http://slow{n}.example:1", "", timeout=0.02).health()
+                SidecarClient(f"http://slow{n}.example:1", "", timeout_seconds=0.02).health()
         started = time.monotonic()
         with pytest.raises(SidecarError, match="3 earlier name lookups have not ended yet"):
-            SidecarClient("http://slow9.example:1", "", timeout=5).health()
+            SidecarClient("http://slow9.example:1", "", timeout_seconds=5).health()
         assert time.monotonic() - started < 0.5
     finally:
         _wait_for_lookups_to_end()
     # Once they end, lookups start again.
     monkeypatch.setattr(socket, "getaddrinfo", _no_such_name)
     with pytest.raises(SidecarError, match="no such name"):
-        SidecarClient("http://slow9.example:1", "", timeout=5).health()
+        SidecarClient("http://slow9.example:1", "", timeout_seconds=5).health()
 
 
 def _no_such_name(*args, **kwargs):

@@ -3,7 +3,7 @@ import Foundation
 // Sealed concerns, and the conditions that open them. Salts, blindings, secrets and keys are multibase text.
 // Records and lists of records are JSON text. The Rust core holds every rule,
 // and anything that cannot be decided is thrown, which means refuse.
-// New in the next release.
+// New in 5.0.0.
 
 /// Sealed concerns, and the conditions that open them.
 public enum PacingDissent {

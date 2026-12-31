@@ -34,15 +34,8 @@ public struct TrustEntropyError: Error, LocalizedError, CustomStringConvertible 
 }
 
 private func coreMessage(_ error: Error) -> String {
-    if case CoreError.Core(let message) = error { return message }
+    if case VouchError.Core(let message) = error { return message }
     return String(describing: error)
-}
-
-/// A core refusal without its "crypto error: " prefix.
-private func words(_ error: Error) -> String {
-    let message = coreMessage(error)
-    let prefix = "crypto error: "
-    return message.hasPrefix(prefix) ? String(message.dropFirst(prefix.count)) : message
 }
 
 private extension Json {
@@ -86,7 +79,7 @@ private func micros(_ date: Date) -> String {
     let at = date.timeIntervalSince1970
     let seconds = at.rounded(.down)
     let rest = min(999_999, Int((at - seconds) * 1_000_000))
-    let whole = VouchAgent.iso(Date(timeIntervalSince1970: seconds)).dropLast()
+    let whole = AgentIdentity.iso(Date(timeIntervalSince1970: seconds)).dropLast()
     return "\(whole).\(String(String(1_000_000 + rest).dropFirst()))Z"
 }
 
@@ -108,7 +101,7 @@ public enum ProtocolTime {
         do {
             return try askCore({ try VouchCore.timeRules(requestJson: $0) }, request)
         } catch {
-            throw ProtocolTimeError(message: words(error))
+            throw ProtocolTimeError(message: coreMessage(error))
         }
     }
 
@@ -150,7 +143,7 @@ public enum ProtocolTime {
 
     /// "YYYY-MM-DDTHH:MM:SSZ", whole seconds, UTC.
     public static func formatProtocolTime(_ date: Date) -> String {
-        VouchAgent.iso(Date(timeIntervalSince1970: date.timeIntervalSince1970.rounded(.down)))
+        AgentIdentity.iso(Date(timeIntervalSince1970: date.timeIntervalSince1970.rounded(.down)))
     }
 }
 
@@ -160,7 +153,7 @@ private func proofRule(_ pairs: [(String, Json)]) throws -> Json {
     do {
         return try askCore({ try VouchCore.proofRules(requestJson: $0) }, object(pairs))
     } catch {
-        throw TrustError(message: words(error))
+        throw TrustError(message: coreMessage(error))
     }
 }
 
@@ -183,8 +176,10 @@ public enum Multikey {
         try encode("Ed25519", publicKey)
     }
 
-    public static func encodeMldsa44Public(_ publicKey: Data) throws -> String {
-        try encode("ML-DSA-44", publicKey)
+    /// An ML-DSA public key as a Multikey. The key's length says its level:
+    /// 1312 bytes is ML-DSA-44, 1952 ML-DSA-65 and 2592 ML-DSA-87.
+    public static func encodeMldsaPublic(_ publicKey: Data) throws -> String {
+        try encode(publicKey.count == 1952 ? "ML-DSA-65" : publicKey.count == 2592 ? "ML-DSA-87" : "ML-DSA-44", publicKey)
     }
 
     public static func encodeSlhdsa128Public(_ publicKey: Data) throws -> String {
@@ -245,7 +240,7 @@ private func statusRule(_ pairs: [(String, Json)]) throws -> Json {
     do {
         return try askCore({ try VouchCore.statusListRules(requestJson: $0) }, object(pairs))
     } catch {
-        throw StatusListError(message: words(error))
+        throw StatusListError(message: coreMessage(error))
     }
 }
 
@@ -423,7 +418,7 @@ public enum Attenuation {
     /// What a chain is checked against.
     public struct Options {
         /// Nil: the caller anchors trust elsewhere. Empty: nobody.
-        public var trustedRoots: [String]?
+        public var trustedRoot: [String]?
         public var revokedIndices: [Int64] = []
         public var maxDepth: Int64?
         public var maxCumulativeTtlSeconds: Int64?
@@ -458,7 +453,7 @@ public enum Attenuation {
             links.append(value)
         }
         var pairs: [(String, Json)] = [("chain", .array(links))]
-        if let roots = options.trustedRoots { pairs.append(("trustedRoots", texts(roots))) }
+        if let roots = options.trustedRoot { pairs.append(("trustedRoot", texts(roots))) }
         if !options.revokedIndices.isEmpty {
             pairs.append(("revokedIndices", .array(options.revokedIndices.map { .number(String($0)) })))
         }
@@ -549,7 +544,7 @@ public enum LivePass {
         do {
             answer = try askCore({ try VouchCore.evaluateTrust(requestJson: $0) }, request)
         } catch {
-            throw TrustEntropyError(message: words(error))
+            throw TrustEntropyError(message: coreMessage(error))
         }
         func number(_ name: String) -> Double { answer[name]?.double ?? 0 }
         return TrustEvaluation(
@@ -593,7 +588,7 @@ public enum LivePass {
         } catch {
             // A live pass the core cannot read is a refusal, never an error.
             if coreMessage(error).hasPrefix("json:") { return malformed }
-            throw TrustError(message: words(error))
+            throw TrustError(message: coreMessage(error))
         }
     }
 }
@@ -612,6 +607,9 @@ public enum RootOfTrust {
         public var created: Date?
         public var credentialStatusJson: String?
         public var credentialId: String?
+        /// Sign with the signer's ML-DSA key too. Default: true. False signs
+        /// with the Ed25519 key alone, as a signer with no ML-DSA key must.
+        public var postQuantum = true
         public init() {}
     }
 
@@ -622,6 +620,12 @@ public enum RootOfTrust {
         public var requiredAction = RootOfTrust.actionIssueAgentIdentity
         /// DID to Ed25519 public key: the keys you already hold.
         public var pinnedKeys: [String: Data] = [:]
+        /// DID to ML-DSA public key, as ``AgentIdentity/mldsaPublicKey`` gives
+        /// it. A did:key names only its Ed25519 key, so pin each ML-DSA key here.
+        public var mldsaKeys: [String: Data] = [:]
+        /// Default: true. False accepts the Ed25519 proof alone from a signer
+        /// whose ML-DSA key is not pinned. A proof set is still checked in full.
+        public var requirePostQuantum = true
         public var clockSkewSeconds: Int64 = 30
         public var isRevoked: ((String) -> Bool)?
         /// Where an accepted action is remembered. Nil: this process's.
@@ -650,13 +654,13 @@ public enum RootOfTrust {
     private static let used = MemoryReplayStore()
 
     /// A fresh did:key identity.
-    public static func generateDidKeyIdentity() throws -> VouchAgent {
-        try VouchAgent.create()
+    public static func generateDidKeyIdentity() throws -> AgentIdentity {
+        try AgentIdentity.create()
     }
 
     /// The root's own credential. A nil scope is ["ai-agent", "robot"].
     public static func buildRootOfTrust(
-        _ root: VouchAgent, name: String, scope: [String]? = nil, options: BuildOptions = BuildOptions()
+        _ root: AgentIdentity, name: String, scope: [String]? = nil, options: BuildOptions = BuildOptions()
     ) throws -> String {
         var pairs: [(String, Json)] = [("kind", .string("root")), ("name", .string(name))]
         if let scope = scope { pairs.append(("scope", texts(scope))) }
@@ -665,7 +669,7 @@ public enum RootOfTrust {
 
     /// The root recognizes `issuerDid`. Nil actions is ["issueAgentIdentity"].
     public static func buildRecognizedIssuer(
-        _ root: VouchAgent, issuerDid: String, recognizedActions: [String]? = nil,
+        _ root: AgentIdentity, issuerDid: String, recognizedActions: [String]? = nil,
         options: BuildOptions = BuildOptions()
     ) throws -> String {
         var pairs: [(String, Json)] = [("kind", .string("recognizedIssuer")), ("subjectDid", .string(issuerDid))]
@@ -674,8 +678,8 @@ public enum RootOfTrust {
     }
 
     /// A recognized issuer binds an agent's DID to its attributes (a JSON object).
-    public static func buildAgentIdentity(
-        _ issuer: VouchAgent, subjectDid: String, attributesJson: String, options: BuildOptions = BuildOptions()
+    public static func buildAgentIdentityCredential(
+        _ issuer: AgentIdentity, subjectDid: String, attributesJson: String, options: BuildOptions = BuildOptions()
     ) throws -> String {
         guard let attributes = readValue(attributesJson) else {
             throw TrustError(message: "attributes must be a non-empty dict")
@@ -686,23 +690,17 @@ public enum RootOfTrust {
             options)
     }
 
-    /// The same call under the name every Vouch Protocol SDK shares.
-    public static func buildAgentIdentityCredential(
-        _ issuer: VouchAgent, subjectDid: String, attributesJson: String, options: BuildOptions = BuildOptions()
-    ) throws -> String {
-        try buildAgentIdentity(issuer, subjectDid: subjectDid, attributesJson: attributesJson, options: options)
-    }
-
     private static func rule(_ request: Json) throws -> Json {
         do {
             return try askCore({ try VouchCore.rootOfTrustRules(requestJson: $0) }, request)
         } catch {
-            throw TrustError(message: words(error))
+            throw TrustError(message: coreMessage(error))
         }
     }
 
-    // Build the unsigned credential in the core, then sign it with one signature.
-    private static func build(_ signer: VouchAgent, _ head: [(String, Json)], _ options: BuildOptions) throws -> String {
+    // Build the unsigned credential in the core, then sign it: both proofs, or
+    // the Ed25519 proof alone with postQuantum false.
+    private static func build(_ signer: AgentIdentity, _ head: [(String, Json)], _ options: BuildOptions) throws -> String {
         var pairs = head
         pairs.append(("op", .string("build")))
         pairs.append(("issuerDid", .string(signer.did)))
@@ -717,9 +715,18 @@ public enum RootOfTrust {
         guard let credential = try rule(object(pairs))["credential"] else {
             throw TrustError(message: "no credential was built")
         }
-        return try Vouch.sign(
-            credential.text, seed: signer.seedData, verificationMethod: VouchAgent.signerMethod(signer.did),
-            created: ProtocolTime.formatProtocolTime(options.created ?? Date()))
+        do {
+            return try signer.signBuilt(
+                credential.text, created: ProtocolTime.formatProtocolTime(options.created ?? Date()),
+                postQuantum: options.postQuantum, optOut: "set postQuantum = false in the BuildOptions")
+        } catch {
+            throw TrustError(message: coreMessage(error))
+        }
+    }
+
+    // The ML-DSA pins as the core takes them: DID to "u..." Multikey.
+    private static func mldsaMultikeys(_ keys: [String: Data]) throws -> Json {
+        try object(keys.sorted { $0.key < $1.key }.map { ($0.key, .string(try Multikey.encodeMldsaPublic($0.value))) })
     }
 
     private struct Used {
@@ -737,6 +744,7 @@ public enum RootOfTrust {
         options: ChainOptions = ChainOptions()
     ) throws -> ChainResult {
         try ProtocolTime.checkClockSkew(options.clockSkewSeconds)
+        let mldsaKeys = try mldsaMultikeys(options.mldsaKeys)
         guard let identity = readValue(identityCredential), let recognized = readValue(recognizedIssuerCredential) else {
             return .refused("malformed_request")
         }
@@ -759,6 +767,7 @@ public enum RootOfTrust {
                 ("clockSkewSeconds", .number(String(options.clockSkewSeconds))),
                 ("keys", .array(keys)), ("checkRevoked", .bool(options.isRevoked != nil)),
                 ("revoked", object(revoked)), ("now", .string(micros(Date()))),
+                ("requirePostQuantum", .bool(options.requirePostQuantum)), ("mldsaKeys", mldsaKeys),
             ]
             if let root = root { pairs.append(("root", root)) }
             if let verdict = verdict { pairs.append(("action", verdict)) }
@@ -771,7 +780,7 @@ public enum RootOfTrust {
             switch question?["kind"]?.string {
             case "key":
                 let did = question?["did"]?.string ?? ""
-                let key = options.pinnedKeys[did] ?? VouchAgent.publicKeyForIssuer(did)
+                let key = options.pinnedKeys[did] ?? AgentIdentity.publicKeyForIssuer(did)
                 keys.append(
                     object([
                         ("did", .string(did)), ("vm", question?["vm"] ?? .null),
@@ -782,7 +791,7 @@ public enum RootOfTrust {
                 let text = which == "identity" ? identityCredential : recognizedIssuerCredential
                 revoked.append((which, .bool(options.isRevoked?(text) ?? false)))
             case "action" where options.actionCredential != nil:
-                used = decideAction(options)
+                used = decideAction(options, mldsaKeys)
                 verdict = object([("valid", .bool(used != nil)), ("issuer", .text(used?.issuer))])
             default:
                 return .refused("malformed_request")
@@ -813,11 +822,12 @@ public enum RootOfTrust {
     }
 
     // The core's decision on the action credential, nil when it does not verify.
-    private static func decideAction(_ options: ChainOptions) -> Used? {
+    private static func decideAction(_ options: ChainOptions, _ mldsaKeys: Json) -> Used? {
         var pairs: [(String, Json)] = [
             ("credential", .text(options.actionCredential)), ("now", .string(micros(Date()))),
             ("clockSkewSeconds", .number(String(options.clockSkewSeconds))),
             ("statusLists", object([])), ("checkStatus", .bool(true)),
+            ("requirePostQuantum", .bool(options.requirePostQuantum)), ("mldsaKeys", mldsaKeys),
         ]
         if !options.pinnedKeys.isEmpty {
             let keys = options.pinnedKeys.sorted { $0.key < $1.key }.map { entry -> (String, Json) in
@@ -830,7 +840,7 @@ public enum RootOfTrust {
         }
         guard let answer = try? askCore({ try VouchCore.verifyDecision(requestJson: $0) }, object(pairs)),
             answer["valid"]?.bool == true,
-            let issuer = answer["passport"]?["iss"]?.string,
+            let issuer = answer["passport"]?["issuer"]?.string,
             let replay = answer["replay"], let key = replay["key"]?.string,
             let expires = replay["expiresAt"]?.double, let single = replay["singleUse"]?.bool
         else { return nil }

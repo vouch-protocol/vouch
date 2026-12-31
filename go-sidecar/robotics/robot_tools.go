@@ -15,6 +15,13 @@ package robotics
 // Vouch Protocol is the permission and record layer. It is not collision
 // avoidance and not a safety-rated controller: keep the robot's own
 // emergency stop, limits and safety controller in place.
+//
+// Every grant, signed call, approval and hand-over carries two proofs,
+// Ed25519 and ML-DSA, and both must hold, so each trusted key (operators,
+// approvers, stop authorities, peers) is a pin with both public keys:
+// {"ed25519": key, "mldsa": ML-DSA Multikey}. PostQuantum: signer.Bool(false)
+// is the opt-out, and it is logged: a signer pinned by its Ed25519 key alone
+// is then accepted. An emergency stop counts with its Ed25519 proof alone.
 
 import (
 	"bytes"
@@ -23,13 +30,18 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"math"
+	"reflect"
 	"slices"
 	"strconv"
 	"sync"
 	"time"
 
+	"github.com/cloudflare/circl/sign"
+
 	"github.com/vouch-protocol/vouch/go-sidecar/internal/core"
+	"github.com/vouch-protocol/vouch/go-sidecar/internal/pqdefault"
 	"github.com/vouch-protocol/vouch/go-sidecar/signer"
 )
 
@@ -131,7 +143,17 @@ type RobotToolsOptions struct {
 	// Approve asks a person and returns the signed approvals (one or a
 	// list), or nil.
 	Approve func(request RobotApprovalRequest) (any, error)
-	// Approvers maps the DIDs of the people who may approve to their keys.
+	// MLDSAKey is the robot's ML-DSA-44 private key: the robot signs its
+	// calls and hand-overs with it too. Its public half is worked out from it.
+	MLDSAKey sign.PrivateKey
+	// PostQuantum says whether the guard uses both proofs, Ed25519 and
+	// ML-DSA. nil, the default, means yes, so MLDSAKey is needed and every
+	// signer needs its ML-DSA proof. signer.Bool(false) is the opt-out, and it
+	// is logged: the robot signs with its Ed25519 key alone, and a signer
+	// pinned by its Ed25519 key alone is accepted. A pinned ML-DSA key still
+	// needs its proof.
+	PostQuantum *bool
+	// Approvers maps the DIDs of the people who may approve to their pins.
 	Approvers map[string]any
 	// Threshold is how many of them must approve (default 1).
 	Threshold int
@@ -140,7 +162,8 @@ type RobotToolsOptions struct {
 	ApprovalTimeout time.Duration
 	// Stops gives the emergency stops seen so far (a list).
 	Stops func() (any, error)
-	// StopAuthorities maps the DIDs that may stop this robot to their keys.
+	// StopAuthorities maps the DIDs that may stop this robot to their pins. A
+	// stop counts with its Ed25519 proof alone.
 	StopAuthorities map[string]any
 	// Fleet names the fleets this robot answers to.
 	Fleet []string
@@ -148,7 +171,7 @@ type RobotToolsOptions struct {
 	StatusLists func(url string) (map[string]any, error)
 	// Heartbeat gives the robot's latest signed heartbeat.
 	Heartbeat func() (map[string]any, error)
-	// Peers maps the DIDs of robots that may message this one to their keys.
+	// Peers maps the DIDs of robots that may message this one to their pins.
 	Peers map[string]any
 	// PeerReplayStore keeps the messages already read (in memory by default).
 	PeerReplayStore signer.ReplayStore
@@ -181,17 +204,21 @@ func (l *lastRun) json() any {
 
 // RobotTools are the guarded tools. Build them with GuardRobotTools.
 type RobotTools struct {
-	robotDID   string
-	seed       []byte
-	grant      map[string]any
-	trust      map[string]any
-	tools      map[string]RobotTool
-	specs      map[string]any
-	declared   []any
-	resource   any
-	statusURLs []string
-	opts       RobotToolsOptions
-	peerStore  signer.ReplayStore
+	robotDID string
+	seed     []byte
+	// The robot's ML-DSA key pair, nil with the opt-out.
+	mldsaSecret []byte
+	mldsaPublic []byte
+	postQuantum bool
+	grant       map[string]any
+	trust       map[string]any
+	tools       map[string]RobotTool
+	specs       map[string]any
+	declared    []any
+	resource    any
+	statusURLs  []string
+	opts        RobotToolsOptions
+	peerStore   signer.ReplayStore
 
 	mu          sync.Mutex
 	ran         *sync.Cond
@@ -212,10 +239,39 @@ func rules(req map[string]any) (map[string]any, error) {
 	return answerOf(core.RobotToolsRules(req))
 }
 
-// signedRules runs a rule that signs: the member who gets the DID and the
-// seed, which the core package splices in and wipes after the call.
-func signedRules(req map[string]any, who, did string, seed []byte) (map[string]any, error) {
-	return answerOf(core.RobotToolsRulesSigned(req, who, did, seed))
+// signedRules runs a rule that signs: the member who gets the DID, the seed
+// and, when given, the ML-DSA key pair, which the core package splices in and
+// wipes after the call.
+func signedRules(req map[string]any, who, did string, seed, mldsaSecret, mldsaPublic []byte) (map[string]any, error) {
+	return answerOf(core.RobotToolsRulesSigned(req, who, did, seed, mldsaSecret, mldsaPublic))
+}
+
+// robotKeyPair is the two halves of a signer's ML-DSA private key as bytes:
+// nil and nil when there is none to send (no key, or the opt-out), which the
+// core refuses unless postQuantum is false. The caller clears the secret.
+func robotKeyPair(key sign.PrivateKey, postQuantum bool) (secret, public []byte, err error) {
+	if v := reflect.ValueOf(key); !postQuantum || key == nil || (v.Kind() == reflect.Pointer && v.IsNil()) {
+		return nil, nil, nil
+	}
+	bad := errors.New("vouch: MLDSAKey must be an ML-DSA private key")
+	half, ok := key.Public().(sign.PublicKey)
+	if !ok {
+		return nil, nil, bad
+	}
+	if public, err = half.MarshalBinary(); err != nil {
+		return nil, nil, bad
+	}
+	if secret, err = key.MarshalBinary(); err != nil {
+		return nil, nil, bad
+	}
+	return secret, public, nil
+}
+
+// logWarning logs the sentence the core gives with the opt-out.
+func logWarning(answer map[string]any) {
+	if words, ok := answer["warning"].(string); ok {
+		log.Printf("Vouch Protocol: %s", words)
+	}
 }
 
 func answerOf(out []byte, err error) (map[string]any, error) {
@@ -236,9 +292,11 @@ func answerOf(out []byte, err error) (map[string]any, error) {
 }
 
 // GuardRobotTools guards tools for the robot whose DID is robotDID and whose
-// Ed25519 key is robotKey (it signs each call under the grant), with the
-// robot's grant (a RobotToolGrant) and trust, the DIDs and keys of the
-// operators whose grants the robot accepts. An error says what to fix.
+// Ed25519 key is robotKey (it signs each call under the grant, with
+// opts.MLDSAKey too), with the robot's grant (a RobotToolGrant) and trust, the
+// DIDs and pins of the operators whose grants the robot accepts. A pin names
+// both public keys, {"ed25519": key, "mldsa": ML-DSA Multikey}, as a policy's
+// trust.keys has it. An error says what to fix.
 func GuardRobotTools(tools []RobotTool, robotDID string, robotKey ed25519.PrivateKey, grant, trust map[string]any, opts RobotToolsOptions) (*RobotTools, error) {
 	if len(robotKey) != ed25519.PrivateKeySize {
 		return nil, errors.New("vouch: robotKey must be the robot's Ed25519 private key")
@@ -270,15 +328,32 @@ func GuardRobotTools(tools []RobotTool, robotDID string, robotKey ed25519.Privat
 		}
 		specs = append(specs, spec)
 	}
+	postQuantum := pqdefault.Resolve(opts.PostQuantum)
+	mldsaSecret, mldsaPublic, err := robotKeyPair(opts.MLDSAKey, postQuantum)
+	if err != nil {
+		return nil, err
+	}
+	// Wiped on a failure; the guard keeps it otherwise.
+	kept := false
+	defer func() {
+		if !kept {
+			clear(mldsaSecret)
+		}
+	}()
+	robot := map[string]any{"did": robotDID}
+	if mldsaPublic != nil {
+		robot["mldsaPublicKey"] = base64.StdEncoding.EncodeToString(mldsaPublic)
+	}
 	req := map[string]any{
-		"fn":      "start",
-		"robot":   map[string]any{"did": robotDID},
-		"grant":   grant,
-		"trust":   trust,
-		"tools":   specs,
-		"where":   opts.Where != nil,
-		"approve": opts.Approve != nil,
-		"stops":   opts.Stops != nil,
+		"fn":          "start",
+		"robot":       robot,
+		"postQuantum": postQuantum,
+		"grant":       grant,
+		"trust":       trust,
+		"tools":       specs,
+		"where":       opts.Where != nil,
+		"approve":     opts.Approve != nil,
+		"stops":       opts.Stops != nil,
 	}
 	if opts.Approvers != nil {
 		req["approvers"] = opts.Approvers
@@ -302,6 +377,7 @@ func GuardRobotTools(tools []RobotTool, robotDID string, robotKey ed25519.Privat
 	if err != nil {
 		return nil, err
 	}
+	logWarning(started)
 	declared, _ := started["declarations"].([]any)
 	// Seed() returns a fresh copy: keep one copy and wipe the other.
 	s := robotKey.Seed()
@@ -310,6 +386,9 @@ func GuardRobotTools(tools []RobotTool, robotDID string, robotKey ed25519.Privat
 	rt := &RobotTools{
 		robotDID:    robotDID,
 		seed:        seed,
+		mldsaSecret: mldsaSecret,
+		mldsaPublic: mldsaPublic,
+		postQuantum: postQuantum,
 		grant:       grant,
 		trust:       trust,
 		tools:       map[string]RobotTool{},
@@ -338,6 +417,7 @@ func GuardRobotTools(tools []RobotTool, robotDID string, robotKey ed25519.Privat
 			rt.statusURLs = append(rt.statusURLs, s)
 		}
 	}
+	kept = true
 	return rt, nil
 }
 
@@ -359,7 +439,7 @@ func (rt *RobotTools) Declarations() []map[string]any {
 	return out
 }
 
-// Close wipes the guard's copy of the robot's seed. A call still waiting is
+// Close wipes the guard's copy of the robot's seed and ML-DSA key. A call still waiting is
 // refused, and calls, peer messages and the signed record then fail. The
 // trail can still be read.
 func (rt *RobotTools) Close() error {
@@ -368,24 +448,31 @@ func (rt *RobotTools) Close() error {
 	rt.closed = true
 	rt.generation++
 	clear(rt.seed)
+	clear(rt.mldsaSecret)
 	rt.ran.Broadcast()
 	return nil
 }
 
 var errClosed = errors.New("vouch: this guard is closed")
 
-// signing runs a rule that signs with the robot's seed (check, readPeer and
-// signedRecord).
-func (rt *RobotTools) signing(req map[string]any) (map[string]any, error) {
+// signing runs a rule that signs as the robot: check and readPeer with its
+// seed and ML-DSA key, signedRecord with its seed alone (withMLDSA false).
+func (rt *RobotTools) signing(req map[string]any, withMLDSA bool) (map[string]any, error) {
 	rt.mu.Lock()
 	if rt.closed {
 		rt.mu.Unlock()
 		return nil, errClosed
 	}
 	seed := append([]byte(nil), rt.seed...)
+	var secret, public []byte
+	if withMLDSA {
+		secret = append(secret, rt.mldsaSecret...)
+		public = rt.mldsaPublic
+	}
 	rt.mu.Unlock()
 	defer clear(seed)
-	return signedRules(req, "robot", rt.robotDID, seed)
+	defer clear(secret)
+	return signedRules(req, "robot", rt.robotDID, seed, secret, public)
 }
 
 func (rt *RobotTools) nowMs() int64 {
@@ -420,6 +507,7 @@ func (rt *RobotTools) request(fn string) map[string]any {
 		"fn":               fn,
 		"grant":            rt.grant,
 		"trust":            rt.trust,
+		"postQuantum":      rt.postQuantum,
 		"nowMs":            now.UnixMilli(),
 		"utcOffsetMinutes": utcOffsetMinutes(now),
 	}
@@ -609,7 +697,7 @@ func (rt *RobotTools) check(name string, args any, cid string, earlier map[strin
 			req["world"] = earlier["world"]
 		}
 	}
-	answer, err := rt.signing(req)
+	answer, err := rt.signing(req, true)
 	if err != nil {
 		return nil, err
 	}
@@ -623,7 +711,7 @@ func (rt *RobotTools) check(name string, args any, cid string, earlier map[strin
 		}
 		req["signed"] = answer["signed"]
 		req["callId"] = answer["callId"]
-		return rt.signing(req)
+		return rt.signing(req, true)
 	}
 	return answer, nil
 }
@@ -1013,7 +1101,7 @@ func (rt *RobotTools) ReadPeerMessage(message map[string]any) (string, bool, err
 	req := rt.request("readPeer")
 	req["peers"] = rt.opts.Peers
 	req["message"] = plainJSON(message)
-	answer, err := rt.signing(req)
+	answer, err := rt.signing(req, true)
 	if err != nil {
 		return "", false, err
 	}
@@ -1061,7 +1149,7 @@ func (rt *RobotTools) TrailText() string {
 func (rt *RobotTools) SignedRecord() (map[string]any, error) {
 	req := rt.request("signedRecord")
 	req["text"] = rt.TrailText()
-	answer, err := rt.signing(req)
+	answer, err := rt.signing(req, false)
 	if err != nil {
 		return nil, err
 	}
@@ -1070,19 +1158,25 @@ func (rt *RobotTools) SignedRecord() (map[string]any, error) {
 }
 
 // RobotPeerMessage is a signed message from the robot senderDID (its key
-// senderKey) to the robot whose DID is to, read with ReadPeerMessage.
-func RobotPeerMessage(senderDID string, senderKey ed25519.PrivateKey, to, text string) (map[string]any, error) {
+// senderKey and its ML-DSA-44 key senderMLDSAKey: the message carries both
+// proofs) to the robot whose DID is to, read with ReadPeerMessage.
+func RobotPeerMessage(senderDID string, senderKey ed25519.PrivateKey, senderMLDSAKey sign.PrivateKey, to, text string) (map[string]any, error) {
 	if len(senderKey) != ed25519.PrivateKeySize {
 		return nil, errors.New("vouch: senderKey must be an Ed25519 private key")
 	}
 	seed := senderKey.Seed()
 	defer clear(seed)
+	secret, public, err := robotKeyPair(senderMLDSAKey, true)
+	if err != nil {
+		return nil, err
+	}
+	defer clear(secret)
 	return signedRules(map[string]any{
 		"fn":    "peerMessage",
 		"to":    to,
 		"text":  text,
 		"nowMs": time.Now().UnixMilli(),
-	}, "sender", senderDID, seed)
+	}, "sender", senderDID, seed, secret, public)
 }
 
 // RobotGrantOptions is what IssueRobotGrant is given beside the operator.
@@ -1105,13 +1199,21 @@ type RobotGrantOptions struct {
 	Resource string
 	// GrantID is the work area's grant id ("" is a fresh urn:uuid).
 	GrantID string
+	// MLDSAKey is the operator's ML-DSA-44 private key, for the second proof
+	// on both grants.
+	MLDSAKey sign.PrivateKey
+	// PostQuantum says whether both grants carry both proofs. nil, the
+	// default, means yes, so MLDSAKey is needed. signer.Bool(false) signs with
+	// the Ed25519 key alone, which a robot accepts only when its guard runs
+	// with PostQuantum false too.
+	PostQuantum *bool
 }
 
 // IssueRobotGrant is a robot's grant for its tools (a RobotToolGrant), signed
 // by the operator whose DID is operatorDID and whose Ed25519 key is
 // operatorKey: a tool grant naming the tools the robot may call and a work
 // area grant with its area and physical limits. Give it to GuardRobotTools;
-// the robot trusts the operator's key.
+// the robot trusts the operator's pin, both public keys.
 func IssueRobotGrant(operatorDID string, operatorKey ed25519.PrivateKey, opts RobotGrantOptions) (map[string]any, error) {
 	if len(operatorKey) != ed25519.PrivateKeySize {
 		return nil, errors.New("vouch: operatorKey must be the operator's Ed25519 private key")
@@ -1122,8 +1224,15 @@ func IssueRobotGrant(operatorDID string, operatorKey ed25519.PrivateKey, opts Ro
 	for i, t := range opts.Tools {
 		tools[i] = t
 	}
+	postQuantum := pqdefault.Resolve(opts.PostQuantum)
+	secret, public, err := robotKeyPair(opts.MLDSAKey, postQuantum)
+	if err != nil {
+		return nil, err
+	}
+	defer clear(secret)
 	req := map[string]any{
 		"fn":           "issueGrant",
+		"postQuantum":  postQuantum,
 		"robot":        opts.Robot,
 		"tools":        tools,
 		"area":         opts.Area,
@@ -1142,7 +1251,7 @@ func IssueRobotGrant(operatorDID string, operatorKey ed25519.PrivateKey, opts Ro
 	if opts.GrantID != "" {
 		req["grantId"] = opts.GrantID
 	}
-	return signedRules(req, "operator", operatorDID, seed)
+	return signedRules(req, "operator", operatorDID, seed, secret, public)
 }
 
 // MotorCommand is what CheckMotorCommand is given beside the order.
@@ -1158,13 +1267,18 @@ type MotorCommand struct {
 	Stops           any
 	StopAuthorities map[string]any
 	Fleet           []string
-	// RobotKey is the robot's public key, for a robot whose DID is not a
-	// did:key (a did:web robot, for example). Without it such a command is
-	// refused with robot_key_needed. Take it from the controller's own
-	// configuration, never from the order or a message: it is what ties the
-	// order to the robot. It only checks the robot's own signature: it never
-	// lets the robot start a grant.
-	RobotKey ed25519.PublicKey
+	// RobotKey is the robot's pin, {"ed25519": key, "mldsa": ML-DSA
+	// Multikey}. It is needed for a robot whose DID is not a did:key (a
+	// did:web robot, for example), and, unless PostQuantum is false, for a
+	// did:key robot too (its ML-DSA key is not in its DID). Take it from the
+	// controller's own configuration, never from the order or a message: it is
+	// what ties the order to the robot. It only checks the robot's own
+	// signature: it never lets the robot start a grant.
+	RobotKey map[string]any
+	// PostQuantum says whether the order and its grants need both proofs.
+	// nil, the default, means yes. signer.Bool(false) is the opt-out, and it
+	// is logged.
+	PostQuantum *bool
 	// Now is the time to check at (zero: now).
 	Now time.Time
 }
@@ -1178,7 +1292,8 @@ type MotorCheck struct {
 
 // CheckMotorCommand checks one motor command on the robot's side against a
 // signed order from a hand-off tool (RobotCall.Order): no trusted stop, the
-// order signed by robotDID under a grant from someone in trust and holding
+// order signed by robotDID under a grant from someone in trust (pins with
+// both keys) and holding
 // now, no revocation (statusLists fetches a list by URL; nil fetches none),
 // the point inside the signed work area and the force, speed, people-near
 // flag and zone inside the signed limits.
@@ -1192,13 +1307,14 @@ func CheckMotorCommand(order map[string]any, robotDID string, trust map[string]a
 		"order":            order,
 		"robot":            robotDID,
 		"trust":            trust,
+		"postQuantum":      pqdefault.Resolve(command.PostQuantum),
 		"point":            finiteList(command.Point),
 		"nowMs":            at.UnixMilli(),
 		"utcOffsetMinutes": utcOffsetMinutes(at),
 		"statusFetch":      statusLists != nil,
 	}
 	if command.RobotKey != nil {
-		req["robotKey"] = base64.StdEncoding.EncodeToString(command.RobotKey)
+		req["robotKey"] = command.RobotKey
 	}
 	if command.ForceN != nil {
 		req["forceN"] = plainJSON(*command.ForceN)
@@ -1237,6 +1353,7 @@ func CheckMotorCommand(order map[string]any, robotDID string, trust map[string]a
 			}
 			continue
 		}
+		logWarning(answer)
 		check := MotorCheck{Ok: answer["ok"] == true}
 		check.Instruction, _ = answer["instruction"].(string)
 		reasons, _ := answer["reasons"].([]any)

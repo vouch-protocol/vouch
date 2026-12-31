@@ -145,7 +145,7 @@ impl<'a> McpSession<'a> {
 }
 
 /// What [`AgentIdentity::call_with`] can also say.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone)]
 pub struct CallOptions<'a> {
     /// The name the server's policy checks calls against. Left out, it is the
     /// one your grant is for. It is never read from the server.
@@ -153,6 +153,20 @@ pub struct CallOptions<'a> {
     /// The grant, or grant chain, to sign under, as JSON text. Left out, it is
     /// the one `VOUCH_GRANT` names.
     pub parent_credential: Option<&'a str>,
+    /// Sign each call with the identity's post-quantum key too. On by
+    /// default; `false` signs with the Ed25519 key alone, for a key held
+    /// elsewhere or a server that opted out.
+    pub post_quantum: bool,
+}
+
+impl Default for CallOptions<'_> {
+    fn default() -> Self {
+        CallOptions {
+            target: None,
+            parent_credential: None,
+            post_quantum: true,
+        }
+    }
 }
 
 /// The grant to sign under, the words that say which it is, and whether
@@ -180,7 +194,12 @@ fn grant(
 }
 
 /// Sign the core's `sign` object with `agent`.
-fn issue(agent: &AgentIdentity, sign: &Value, parent: Option<Value>) -> Result<String, String> {
+fn issue(
+    agent: &AgentIdentity,
+    sign: &Value,
+    parent: Option<Value>,
+    post_quantum: bool,
+) -> Result<String, String> {
     let mut intent = json!({
         "action": sign["action"], "target": sign["target"], "resource": sign["resource"],
     });
@@ -188,7 +207,7 @@ fn issue(agent: &AgentIdentity, sign: &Value, parent: Option<Value>) -> Result<S
         intent["amount"] = amount.clone();
     }
     agent
-        .issue(intent, sign["validSeconds"].as_i64(), parent, false)
+        .issue(intent, sign["validSeconds"].as_i64(), parent, post_quantum)
         .map_err(|e| e.to_string())
 }
 
@@ -259,7 +278,7 @@ impl AgentIdentity {
                 1 => format!("{tool} was not sent"),
                 _ => rounds["notSent"].as_str().unwrap_or_default().to_string(),
             };
-            let credential = issue(self, sign, parent.clone())
+            let credential = issue(self, sign, parent.clone(), options.post_quantum)
                 .map_err(|e| not_sent(format!("{start}: it cannot be signed{under} ({e})")))?;
             let credential: Value = serde_json::from_str(&credential).map_err(not_sent)?;
             let result = (session.call_tool)(ToolRequest {
@@ -305,7 +324,6 @@ fn read_listing(session: &mut McpSession, tool: &str) -> Result<(), CallError> {
         })?;
         let next = page
             .get("nextCursor")
-            .or_else(|| page.get("next_cursor"))
             .and_then(Value::as_str)
             .filter(|c| !c.is_empty())
             .map(String::from);
@@ -333,7 +351,7 @@ fn read_listing(session: &mut McpSession, tool: &str) -> Result<(), CallError> {
 pub type Tool<'a> = Box<dyn Fn(&Value, &str) -> Result<Value, BoxError> + 'a>;
 
 /// What [`sign_tools`] signs each call for.
-#[derive(Default, Clone, Copy)]
+#[derive(Clone, Copy)]
 pub struct SignToolsOptions<'a> {
     /// A template for the target, such as `"billing-api"`. Left out, it is the
     /// grant's target, else the first of the arguments `target`, `url`,
@@ -354,6 +372,23 @@ pub struct SignToolsOptions<'a> {
     pub valid_seconds: Option<i64>,
     /// Called with each credential before the function runs.
     pub on_signed: Option<&'a dyn Fn(&str)>,
+    /// Sign each call with the identity's post-quantum key too. On by
+    /// default; `false` signs with the Ed25519 key alone.
+    pub post_quantum: bool,
+}
+
+impl Default for SignToolsOptions<'_> {
+    fn default() -> Self {
+        SignToolsOptions {
+            target: None,
+            resource: None,
+            amount: None,
+            parent_credential: None,
+            valid_seconds: None,
+            on_signed: None,
+            post_quantum: true,
+        }
+    }
 }
 
 /// A function that signs each call before it runs.
@@ -383,8 +418,13 @@ impl SignedTool<'_> {
         if let Some(why) = answer["refusal"].as_str() {
             return Err(not_sent(why));
         }
-        let credential = issue(self.agent, &answer["sign"], parent)
-            .map_err(|e| cannot(format!("it cannot be signed{under} ({e})")))?;
+        let credential = issue(
+            self.agent,
+            &answer["sign"],
+            parent,
+            self.options.post_quantum,
+        )
+        .map_err(|e| cannot(format!("it cannot be signed{under} ({e})")))?;
         if let Some(on_signed) = self.options.on_signed {
             on_signed(&credential);
         }
@@ -410,4 +450,38 @@ pub fn sign_tools<'a>(
             (name.to_string(), signed)
         })
         .collect()
+}
+
+/// Why [`call_resource`] could not make a resource.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CallResourceError(String);
+
+impl fmt::Display for CallResourceError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for CallResourceError {}
+
+/// What a call with these arguments must name as its resource, so the sending
+/// side signs the same text a guard checks.
+///
+/// `arguments_json` is the call's arguments as a JSON object. An argument named
+/// `credential` is left out. Without a `template` the resource is the canonical
+/// text of all of them. With one, such as `reports/{path}`, it is the template
+/// filled from them.
+///
+/// ```
+/// use vouch_core::sdk::call_resource;
+///
+/// assert_eq!(call_resource(r#"{"to":"bob","amount":10}"#, None).unwrap(), r#"{"amount":10,"to":"bob"}"#);
+/// assert_eq!(call_resource(r#"{"path":"q3"}"#, Some("reports/{path}")).unwrap(), "reports/q3");
+/// assert!(call_resource(r#"{"path":"../secrets"}"#, Some("reports/{path}")).is_err());
+/// ```
+pub fn call_resource(
+    arguments_json: &str,
+    template: Option<&str>,
+) -> Result<String, CallResourceError> {
+    crate::call_text::resource_of_call(arguments_json, template).map_err(CallResourceError)
 }

@@ -27,7 +27,7 @@ pub(crate) const AMOUNTS_KEY: &str = "toolAmounts";
 const DEFAULT_TASK_SECONDS: i64 = 120;
 pub(crate) const MAX_TASK_SECONDS: i64 = 3600;
 /// The most calls one task grant may allow.
-pub(crate) const MAX_TOOL_CALLS: i64 = 100;
+pub(crate) const MAX_USES: i64 = 100;
 
 /// Every fixed reason this file gives. `limits.reasons` lists them.
 pub(crate) const REASONS: &[&str] = &[];
@@ -208,8 +208,8 @@ fn tool_spec<'a>(tool: &str, entry: &'a Value) -> Result<Tool<'a>> {
         None => 1,
         Some(v) => v
             .as_i64()
-            .filter(|n| (1..=MAX_TOOL_CALLS).contains(n))
-            .ok_or_else(|| refused(format!("{tool}: calls must be 1 to {MAX_TOOL_CALLS}")))?,
+            .filter(|n| (1..=MAX_USES).contains(n))
+            .ok_or_else(|| refused(format!("{tool}: calls must be 1 to {MAX_USES}")))?,
     };
     let amount = match members.get("amount") {
         None | Some(Value::Null) => None,

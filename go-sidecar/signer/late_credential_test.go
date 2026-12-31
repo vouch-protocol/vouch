@@ -17,6 +17,8 @@ import (
 const (
 	lateLife = 300 * time.Second
 	lateSkew = 30 * time.Second
+	// A live pass gets at most 5 seconds of the guard's clock allowance.
+	livePassSkew = 5 * time.Second
 	// Two seconds before and one second after the last moment it counts.
 	lateBefore = lateLife + lateSkew - 2*time.Second
 	lateAfter  = lateLife + lateSkew + time.Second
@@ -96,7 +98,7 @@ func (e lateEpochs) Epoch(string) (int64, bool, error) { e.lookUp(); return 3, t
 
 type latePeer struct{ *lateClock }
 
-func (p latePeer) Refusal(string, string, any, ed25519.PublicKey, time.Time) string {
+func (p latePeer) Refusal(string, string, any, PeerKeys, time.Time) string {
 	p.lookUp()
 	return ""
 }
@@ -217,7 +219,7 @@ func TestTheGuardRefusesACredentialThatEndedWhileItsStatusListCame(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	s, err := New(Config{DID: id.DID, Ed25519Seed: id.Seed, DefaultExpirySeconds: 300})
+	s, err := New(Config{DID: id.DID, Ed25519Seed: id.Seed, DefaultExpirySeconds: 300, MLDSAPrivateKey: testMLDSAKey(t)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -303,15 +305,15 @@ func TestASessionThatEndsDuringTheCheckIsRefused(t *testing.T) {
 	}
 	g := lateGuard(t, c, GuardPolicy{
 		Issuers: []string{agent.DID()}, TrustedVitals: []string{vitals.DID()}, Rules: allowRules("sensitive"),
-		Tiers: map[string]GuardTier{"sensitive": {RequireSession: true}},
+		Tiers: map[string]GuardTier{"sensitive": {RequireSession: ptrTrue()}},
 	}, WithGuardPeerCheck(latePeer{c}))
 	call := lateCall()
 	call.LivePass, call.PeerSpiffeID = livePass, "spiffe://example.org/a"
 	if d := g.Check(signLate(t, agent, c, SignOptions{}), call); !d.Allowed {
 		t.Fatalf("a live session: %+v", d)
 	}
-	c.at(time.Minute + lateSkew - time.Second)
-	c.to = time.Minute + lateSkew + time.Second
+	c.at(time.Minute + livePassSkew - time.Second)
+	c.to = time.Minute + livePassSkew + time.Second
 	if d := g.Check(signLate(t, agent, c, SignOptions{}), call); d.Allowed || d.Reason != GuardReasonNoSession {
 		t.Fatalf("a session that ended: %+v", d)
 	}
@@ -335,15 +337,15 @@ func TestASessionThatEndsWhileTheStoreAnswersIsRefused(t *testing.T) {
 	}
 	g := lateGuard(t, c, GuardPolicy{
 		Issuers: []string{agent.DID()}, TrustedVitals: []string{vitals.DID()}, Rules: allowRules("sensitive"),
-		Tiers: map[string]GuardTier{"sensitive": {RequireSession: true}},
+		Tiers: map[string]GuardTier{"sensitive": {RequireSession: ptrTrue()}},
 	}, WithGuardReplayStore(lateStore{c, NewMemoryReplayStore(10)}))
 	call := lateCall()
 	call.LivePass = livePass
 	if d := g.Check(signLate(t, agent, c, SignOptions{}), call); !d.Allowed {
 		t.Fatalf("a live session: %+v", d)
 	}
-	c.at(time.Minute + lateSkew - time.Second)
-	c.to = time.Minute + lateSkew + time.Second
+	c.at(time.Minute + livePassSkew - time.Second)
+	c.to = time.Minute + livePassSkew + time.Second
 	asked := c.asked
 	if d := g.Check(signLate(t, agent, c, SignOptions{}), call); d.Allowed || d.Reason != GuardReasonNoSession {
 		t.Fatalf("a session that ended while the store answered: %+v", d)
@@ -583,9 +585,9 @@ func TestADeviceChainWhoseLastStepEndsDuringTheCheckIsRefused(t *testing.T) {
 	store := NewMemoryReplayStore(10)
 	c.secondUse(t, func() (bool, string) {
 		result := VerifyDelegatedChain([]map[string]any{grant, action}, VerifyDelegatedChainOptions{
-			TrustedRoots: map[string][]byte{rootDID: root.PublicKeyEd25519()},
-			ReplayStore:  store,
-			Revoked:      func(string) bool { c.lookUp(); return false },
+			TrustedRoot: map[string][]byte{rootDID: root.PublicKeyEd25519()},
+			ReplayStore: store,
+			Revoked:     func(string) bool { c.lookUp(); return false },
 		})
 		return result.OK, result.Reason
 	})
@@ -681,7 +683,7 @@ func TestAnIdentityThatEndsDuringTheWalkIsRefused(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ident, err := BuildAgentIdentity(issuer, AgentIdentityOptions{
+	ident, err := BuildAgentIdentityCredential(issuer, BuildAgentIdentityCredentialOptions{
 		SubjectDID: agent.DID(), Attributes: map[string]any{"owner": "Acme"},
 		ValidSeconds: int(lateLife / time.Second), ValidFrom: c.start, Created: c.start,
 	})
@@ -695,6 +697,8 @@ func TestAnIdentityThatEndsDuringTheWalkIsRefused(t *testing.T) {
 		result, err := WalkRootOfTrust(map[string]any{
 			"op": "verifyChain", "identity": ident, "recognized": rec, "trustedRoot": root.DID(),
 			"requiredAction": ActionIssueAgentIdentity, "clockSkewSeconds": int64(lateSkew / time.Second), "hasAction": true,
+			// The credentials here carry the Ed25519 proof alone.
+			"requirePostQuantum": false,
 		}, nil, func() (bool, string) { c.lookUp(); return true, agent.DID() })
 		if err != nil {
 			t.Fatal(err)
@@ -777,8 +781,8 @@ func TestASeparateGrantWhoseProofEndsDuringTheCheckIsRefused(t *testing.T) {
 			t.Fatal(err)
 		}
 		return VerifyDelegatedChain([]map[string]any{grant, action}, VerifyDelegatedChainOptions{
-			TrustedRoots: map[string][]byte{rootDID: root.PublicKeyEd25519()},
-			ReplayStore:  store,
+			TrustedRoot: map[string][]byte{rootDID: root.PublicKeyEd25519()},
+			ReplayStore: store,
 			Revoked: func(string) bool {
 				if revokedSlow {
 					c.lookUp()

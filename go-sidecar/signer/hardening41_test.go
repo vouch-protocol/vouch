@@ -32,7 +32,7 @@ func TestAParentGrantDigestFromAStrangerIsRefusedWithRootsNamed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	stranger, err := New(Config{DID: id.DID, Ed25519Seed: id.Seed, DefaultExpirySeconds: 300})
+	stranger, err := New(Config{DID: id.DID, Ed25519Seed: id.Seed, DefaultExpirySeconds: 300, MLDSAPrivateKey: testMLDSAKey(t)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -44,8 +44,8 @@ func TestAParentGrantDigestFromAStrangerIsRefusedWithRootsNamed(t *testing.T) {
 	forged := resignWith(t, cred, id.Seed, stranger.VerificationMethodID())
 	for name, opts := range map[string][]VerifyOption{
 		"no roots":              {WithoutReplayStore()},
-		"roots":                 {WithoutReplayStore(), WithTrustedRoots(root.DID())},
-		"roots, chain rule off": {WithoutReplayStore(), WithTrustedRoots(root.DID()), WithChainOutsideRoots()},
+		"roots":                 {WithoutReplayStore(), WithTrustedRoot(root.DID())},
+		"roots, chain rule off": {WithoutReplayStore(), WithTrustedRoot(root.DID()), WithChainOutsideRoots()},
 	} {
 		if ok, _, reason, _ := VerifyWithReason(forged, opts...); ok {
 			t.Errorf("%s: a forged sub-grant was accepted (%q)", name, reason)
@@ -70,7 +70,7 @@ func TestTheCoreDecidesOnTheReceivedText(t *testing.T) {
 		if err := json.Unmarshal(raw, &decoded); err != nil {
 			return false
 		}
-		ok, _, _, _ := VerifyWithReason(decoded, WithCredentialText(raw), WithoutReplayStore(), WithTrustedRoots(s.DID()))
+		ok, _, _, _ := VerifyWithReason(decoded, WithCredentialText(raw), WithoutReplayStore(), WithTrustedRoot(s.DID()))
 		return ok
 	}
 	if !accept(text) {
@@ -123,10 +123,10 @@ func TestAGuardTierThatChecksAuthorityStateIsRefused(t *testing.T) {
 func TestAnUnknownTierIsCritical(t *testing.T) {
 	p := GuardPolicy{Tiers: map[string]GuardTier{
 		"routine":  {TrustThreshold: 0.1},
-		"critical": {RequireSession: true, TrustThreshold: 0.95, StatusMaxAge: Seconds(60)},
+		"critical": {RequireSession: ptrTrue(), TrustThreshold: 0.95, StatusMaxAge: Seconds(60)},
 	}}
 	got, name := p.tierSettings("no-such-tier")
-	if name != "critical" || !got.RequireSession || got.TrustThreshold != 0.95 || *got.StatusMaxAge != 60 {
+	if name != "critical" || (got.RequireSession == nil || !*got.RequireSession) || got.TrustThreshold != 0.95 || *got.StatusMaxAge != 60 {
 		t.Fatalf("unknown tier read as %q %+v", name, got)
 	}
 	got, _ = GuardPolicy{}.tierSettings("sensitive")

@@ -46,7 +46,7 @@ class VouchRoboticsParityTest {
             case "odd_credential":
                 return Json.parseObject(VouchRobotics.verifyOddCredential(Json.write(params(
                     "credential", c.get("credential"), "publicKeys", c.get("keys"), "robotDid", c.get("robotDid"),
-                    "trustedOperators", c.get("trustedOperators"), "now", now))));
+                    "trustedOperators", c.get("trustedOperators"), "now", now)), Classical.RULE));
             case "check_in_domain": {
                 Map<String, Object> r = Json.parseObject(VouchRobotics.checkInDomain(Json.write(params(
                     "domain", c.get("domain"), "observed", c.get("observed")))));
@@ -58,7 +58,7 @@ class VouchRoboticsParityTest {
             }
             case "odd_conformance": {
                 Map<String, Object> r = Json.parseObject(VouchRobotics.verifyOddConformance(Json.write(params(
-                    "credential", c.get("credential"), "publicKeys", c.get("keys"), "domain", c.get("domain"), "now", now))));
+                    "credential", c.get("credential"), "publicKeys", c.get("keys"), "domain", c.get("domain"), "now", now)), Classical.RULE));
                 got.put("ok", r.get("ok"));
                 Object sub = r.get("subject");
                 got.put("inDomain", sub instanceof Map ? ((Map<String, Object>) sub).get("inDomain") : null);
@@ -66,24 +66,24 @@ class VouchRoboticsParityTest {
             }
             case "human_handover":
                 return Json.parseObject(VouchRobotics.verifyHumanHandover(Json.write(params(
-                    "credential", c.get("credential"), "publicKeys", c.get("keys"), "scope", c.get("scope"), "now", now))));
+                    "credential", c.get("credential"), "publicKeys", c.get("keys"), "scope", c.get("scope"), "now", now)), Classical.RULE));
             case "handover_ack":
                 return Json.parseObject(VouchRobotics.verifyHandoverAck(Json.write(params(
-                    "credential", c.get("credential"), "publicKeys", c.get("keys"), "handover", c.get("handover"), "now", now))));
+                    "credential", c.get("credential"), "publicKeys", c.get("keys"), "handover", c.get("handover"), "now", now)), Classical.RULE));
             case "validity_witness":
                 return Json.parseObject(VouchRobotics.verifyValidityWitness(Json.write(params(
                     "witness", c.get("witness"), "signedRoot", c.get("signedRoot"), "publicKeys", c.get("keys"),
                     "credentialId", c.get("credentialId"), "verifierEpoch", c.get("verifierEpoch"), "tier", c.get("tier"),
-                    "maxEpochGap", c.get("maxEpochGap"), "seenEpoch", c.get("seenEpoch"), "now", "2026-01-01T00:02:00Z"))));
+                    "maxEpochGap", c.get("maxEpochGap"), "seenEpoch", c.get("seenEpoch"), "now", "2026-01-01T00:02:00Z")), Classical.RULE));
             case "snapshot_freshness":
                 return Json.parseObject(VouchRobotics.evaluateSnapshotFreshness(Json.write(params(
                     "tier", c.get("tier"), "credentialStatus", c.get("credentialStatus"), "snapshot", c.get("snapshot"),
-                    "credentialIssuer", c.get("credentialIssuer"), "publicKeys", c.get("keys"), "now", now))));
+                    "credentialIssuer", c.get("credentialIssuer"), "publicKeys", c.get("keys"), "now", now)), Classical.RULE));
             case "status_check": {
                 Map<String, Object> p = params("credential", c.get("credential"), "statusList", c.get("statusList"), "now", now);
                 if (c.get("keys") != null) p.put("publicKeys", c.get("keys"));
                 try {
-                    got.put("result", Json.parseObject(VouchRobotics.checkCredentialStatusSigned(Json.write(p))).get("result"));
+                    got.put("result", Json.parseObject(VouchRobotics.checkCredentialStatusSigned(Json.write(p), Classical.RULE)).get("result"));
                     got.put("error", false);
                 } catch (RuntimeException e) {
                     got.put("result", null);
@@ -103,7 +103,7 @@ class VouchRoboticsParityTest {
             }
             case "passport_issuer": {
                 Map<String, Object> r = Json.parseObject(VouchRobotics.verifyPassportSummary(Json.write(params(
-                    "passport", c.get("credential"), "publicKeys", c.get("keys"), "now", now))));
+                    "passport", c.get("credential"), "publicKeys", c.get("keys"), "now", now)), Classical.RULE));
                 got.put("ok", r.get("ok"));
                 Object s = r.get("summary");
                 got.put("issuer", s instanceof Map ? ((Map<String, Object>) s).get("issuer") : null);
@@ -112,14 +112,14 @@ class VouchRoboticsParityTest {
             case "swarm_membership":
                 return Json.parseObject(VouchRobotics.verifySwarmMembership(Json.write(params(
                     "credential", c.get("credential"), "publicKeys", c.get("keys"), "swarmId", c.get("swarmId"),
-                    "coordinatorDid", c.get("coordinatorDid"), "now", now))));
+                    "coordinatorDid", c.get("coordinatorDid"), "now", now)), Classical.RULE));
             case "collective_action":
                 return Json.parseObject(VouchRobotics.verifyCollectiveAction(Json.write(params(
-                    "credential", c.get("credential"), "publicKeys", c.get("keys"), "memberships", c.get("memberships"), "now", now))));
+                    "credential", c.get("credential"), "publicKeys", c.get("keys"), "memberships", c.get("memberships"), "now", now)), Classical.RULE));
             case "control_chain": {
                 Map<String, Object> r = Json.parseObject(VouchRobotics.verifyControlChain(Json.write(params(
                     "handoffs", c.get("handoffs"), "publicKeys", c.get("keys"), "robotDid", c.get("robotDid"),
-                    "originController", c.get("originController"), "now", now))));
+                    "originController", c.get("originController"), "now", now)), Classical.RULE));
                 r.put("controllerAt", Json.parseObject(VouchRobotics.controllerAt(Json.write(params(
                     "handoffs", c.get("handoffs"), "at", "2026-01-01T00:00:10Z")))).get("controller"));
                 r.put("continuous", Json.parseObject(VouchRobotics.checkControlContinuity(Json.write(params(
@@ -154,6 +154,6 @@ class VouchRoboticsParityTest {
         assertEquals("uu7jnZnVYqG02Itr8xA6oRgXRg1qHsG7kfqitrEi-jXo",
                 VouchRobotics.configHash("{\"b\":1,\"a\":[2,\"x\"]}"));
         assertEquals("false",
-                VouchRobotics.isPq("{\"proof\":{\"cryptosuite\":\"eddsa-jcs-2022\"}}"));
+                VouchRobotics.isPostQuantum("{\"proof\":{\"cryptosuite\":\"eddsa-jcs-2022\"}}"));
     }
 }

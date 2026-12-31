@@ -41,21 +41,28 @@ var robotConfig = map[string]any{"temperature": 0.0, "max_torque": 12.5}
 
 type party struct {
 	signer *signer.Signer
-	pub    ed25519.PublicKey
+	keys   robotics.Keys
 	did    string
 }
 
 // makeParty generates an identity for one party and wraps it in a Signer.
+// The party holds an Ed25519 key and an ML-DSA (post-quantum) key, so each
+// credential it signs carries both proofs, and keys checks both.
 func makeParty(did string) (party, error) {
 	seed := make([]byte, ed25519.SeedSize)
 	if _, err := rand.Read(seed); err != nil {
 		return party{}, err
 	}
-	s, err := signer.New(signer.Config{DID: did, Ed25519Seed: seed})
+	_, mldsa, err := signer.GenerateMLDSAKey(signer.AlgorithmMLDSA44)
 	if err != nil {
 		return party{}, err
 	}
-	return party{signer: s, pub: s.PublicKeyEd25519(), did: did}, nil
+	s, err := signer.New(signer.Config{DID: did, Ed25519Seed: seed, MLDSAPrivateKey: mldsa})
+	if err != nil {
+		return party{}, err
+	}
+	keys := robotics.BothKeysFor(did, s.PublicKeyEd25519(), s.PublicKeyMLDSA())
+	return party{signer: s, keys: keys, did: did}, nil
 }
 
 // digest is the multibase (base64url) SHA-256, the hash form Vouch credentials carry.
@@ -66,11 +73,11 @@ func digest(data []byte) string {
 
 func f(v float64) *float64 { return &v }
 
-// buildBaseCredentials builds the four base credentials: identity, model
-// provenance, physical scope, and a safety record over a tamper-evident
-// ledger. These satisfy eu-ai-act-high-risk, iso-10218, and
-// eu-machinery-2023-1230, but leave gaps in iso-ts-15066 (no motion
-// monitoring) and ul-3300 (no perception integrity).
+// buildBaseCredentials builds the five base credentials: identity, model
+// provenance, physical scope, a safety record over a tamper-evident ledger,
+// and a signed emergency-stop capability. These satisfy eu-ai-act-high-risk,
+// iso-10218, and eu-machinery-2023-1230, but leave gaps in iso-ts-15066 (no
+// motion monitoring) and ul-3300 (no perception integrity).
 func buildBaseCredentials(robot, authority party) ([]map[string]any, error) {
 	rootSeed := make([]byte, ed25519.SeedSize)
 	if _, err := rand.Read(rootSeed); err != nil {
@@ -128,7 +135,14 @@ func buildBaseCredentials(robot, authority party) ([]map[string]any, error) {
 		return nil, err
 	}
 
-	return []map[string]any{identity, provenance, scope, record}, nil
+	killswitch, err := robotics.BuildKillswitchCredential(authority.signer, robotics.BuildKillswitchOptions{
+		Target: robot.did, Reason: "pre-deployment emergency stop drill",
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	return []map[string]any{identity, provenance, scope, record, killswitch}, nil
 }
 
 // buildMonitoringCredentials builds the two credentials that close the
@@ -247,7 +261,7 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	fmt.Println("base credential set (identity, provenance, scope, safety record):")
+	fmt.Println("base credential set (identity, provenance, scope, safety record, emergency stop):")
 	reports, err := checkAllProfiles(base)
 	if err != nil {
 		log.Fatal(err)
@@ -276,7 +290,7 @@ func main() {
 		if err != nil {
 			log.Fatal(err)
 		}
-		ok, subject := robotics.VerifyConformanceAttestation(attestation, robotics.KeyFor(assessor.did, assessor.pub), robotics.VerifyConformanceAttestationOptions{RobotDID: robot.did})
+		ok, subject := robotics.VerifyConformanceAttestation(attestation, assessor.keys, robotics.VerifyConformanceAttestationOptions{RobotDID: robot.did})
 		reportDigest, _ := subject["reportDigest"].(string)
 		if len(reportDigest) > 16 {
 			reportDigest = reportDigest[:16]

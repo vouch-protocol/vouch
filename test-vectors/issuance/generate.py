@@ -4,7 +4,7 @@ Generate the issuance vector (test-vectors/issuance/vector.json).
 Each case is one issuance request, in the JSON shape the Rust core's issuer
 reads (core/vouch-core/src/issuance.rs), and what the Python reference
 ``vouch.signer.Signer`` gives for it with the clock fixed at the request's
-``now``: the signed credential (``Signer.sign``, or ``Signer.sign_hybrid``
+``now``: the signed credential (``Signer.sign``, or ``Signer.sign_post_quantum``
 for ``postQuantum``), or the refusal text it raises.
 
 The eddsa-jcs-2022 proof is deterministic, so a credential signed with one
@@ -21,6 +21,7 @@ Run from the repository root:
 
 import base64
 import copy
+import functools
 import importlib
 import json
 import sys
@@ -106,17 +107,23 @@ def issue(request: Dict[str, Any]) -> Dict[str, Any]:
     ml = None
     if req.get("postQuantum"):
         ml = (
-            base64.b64decode(req["mldsa44PublicKey"]),
-            base64.b64decode(req["mldsa44SecretKey"]),
+            base64.b64decode(req["mldsaPublicKey"]),
+            base64.b64decode(req["mldsaSecretKey"]),
         )
     now = timefmt.parse_protocol_time(req["now"])
     try:
         with frozen_clock(now):
             if req["issuer"]:
                 _rule_4_0_did(req["issuer"])
-            signer = Signer(private_key=jwk, did=req["issuer"], mldsa44_keypair=ml)
+            signer = Signer(private_key=jwk, did=req["issuer"], mldsa_keypair=ml)
             _rule_4_0_valid_seconds(req.get("validSeconds"))
-            fn = signer.sign_hybrid if req.get("postQuantum") else signer.sign
+            # The core's issuer signs the Ed25519 proof alone unless the
+            # request says postQuantum: true.
+            fn = (
+                signer.sign_post_quantum
+                if req.get("postQuantum")
+                else functools.partial(signer.sign, post_quantum=False)
+            )
             valid_from = req.get("validFrom")
             credential = fn(
                 req.get("intent"),
@@ -143,7 +150,7 @@ def _known_keys(req: Dict[str, Any]) -> Dict[str, Any]:
         name: req.get(member) or {}
         for name, member in (
             ("ed25519", "resolvedKeys"),
-            ("mldsa44", "mldsa44Keys"),
+            ("mldsa", "mldsaKeys"),
             ("slhdsa128", "slhdsa128Keys"),
         )
     }
@@ -190,7 +197,7 @@ def build_cases():
     root = Party(2)
     mid = Party(3)
     web = Party(4, did="did:web:agent.example")
-    ml_pub, ml_sec = data_integrity_hybrid.generate_mldsa44_keypair()
+    ml_pub, ml_sec = data_integrity_hybrid.generate_mldsa_keypair()
 
     cases = []
 
@@ -387,8 +394,8 @@ def build_cases():
                 "validFrom": "2026-05-01T11:30:00Z",
                 "validSeconds": 3600,
                 "postQuantum": True,
-                "mldsa44PublicKey": base64.b64encode(ml_pub).decode(),
-                "mldsa44SecretKey": base64.b64encode(ml_sec).decode(),
+                "mldsaPublicKey": base64.b64encode(ml_pub).decode(),
+                "mldsaSecretKey": base64.b64encode(ml_sec).decode(),
             }
         )
         return r["credential"]
@@ -406,7 +413,7 @@ def build_cases():
 
     from vouch.crypto import multikey as mk
 
-    ml_key = mk.encode_mldsa44_public(ml_pub)
+    ml_key = mk.encode_mldsa_public(ml_pub)
     company = Party(5, did="did:web:company.example")
 
     def document(party, *, post_quantum=False, fragment="key-1", **extra):
@@ -481,7 +488,7 @@ def build_cases():
     under("did:web grant with both proofs, a document that lists one key", web_pq, documents=own)
     under("did:web grant with both proofs, no key at hand", web_pq)
     key_pq = pq_grant(root)
-    pinned = {"mldsa44Keys": {root.did: ml_key}}
+    pinned = {"mldsaKeys": {root.did: ml_key}}
     under("did:key grant with both proofs, no ML-DSA-44 key at hand", key_pq)
     under("did:key grant with both proofs, its ML-DSA-44 key handed over", key_pq, **pinned)
     under("did:key grant, its ML-DSA-44 proof damaged, no key at hand", damaged_pq(key_pq))
@@ -507,8 +514,8 @@ def build_cases():
 
     pq = {
         "postQuantum": True,
-        "mldsa44PublicKey": base64.b64encode(ml_pub).decode(),
-        "mldsa44SecretKey": base64.b64encode(ml_sec).decode(),
+        "mldsaPublicKey": base64.b64encode(ml_pub).decode(),
+        "mldsaSecretKey": base64.b64encode(ml_sec).decode(),
     }
     add("post-quantum proof set", agent, **pq)
     add("post-quantum proof set under a grant", agent, parentCredential=grant, **pq)
@@ -524,7 +531,7 @@ CHECK_MEMBERS = (
     "now",
     "documents",
     "resolvedKeys",
-    "mldsa44Keys",
+    "mldsaKeys",
     "slhdsa128Keys",
 )
 
@@ -557,7 +564,7 @@ def main() -> None:
     vector = {
         "description": (
             "Credential issuance: for each request, the credential the Python reference "
-            "vouch.signer.Signer signs (sign, or sign_hybrid for postQuantum) with its clock "
+            "vouch.signer.Signer signs (sign, or sign_post_quantum for postQuantum) with its clock "
             "fixed at now, or the refusal it raises. One eddsa-jcs-2022 proof is compared byte "
             "for byte; for a post-quantum proof set, the ML-DSA-44 proofValue is randomized, so "
             "it is verified instead of compared. parentChecks holds, for every request with a "

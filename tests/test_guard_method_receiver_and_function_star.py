@@ -20,7 +20,7 @@ from _guard_kit import identity, policy
 from vouch.guard import Guard, Refused, require
 from vouch.guard._resource import STAR_FROM_FUNCTION, call_resource
 from vouch._template import TemplateError
-from vouch.replay import MemoryNonceTracker
+from vouch.replay import MemoryReplayStore
 
 TARGET = "files"
 
@@ -31,7 +31,7 @@ def kit():
     rules = [{"did": did, "allow": [{"action": "*", "resource": "**"}]}]
     guard = Guard(
         policy({"issuers": [did]}, rules, target=TARGET, checks={"revocation": False}),
-        replay_store=MemoryNonceTracker(),
+        replay_store=MemoryReplayStore(),
     )
     return guard, signer
 

@@ -36,28 +36,28 @@ from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Set, 
 
 from vouch import timefmt
 from vouch._help import _KeepsCode, code_for, grant_code_for
-from vouch._names import one_of
 from vouch.delegation.attenuation import capability_view, inherit, non_expansion
 from vouch.delegation.grants import presented_chain_problem
 from vouch.signer import Signer
 from vouch.verifier import (
     REASON_EXPIRED,
     CredentialPassport,
-    MissingMLDSA44KeyError,
+    MissingMLDSAKeyError,
     _has_ended,
     _status_refusal,
     verify,
 )
+from vouch._renamed import renamed
 
 
 def _root_signer(root: Any) -> Signer:
-    """Accept a Signer or an Agent (or anything exposing `.signer`)."""
+    """Accept a Signer or an AgentIdentity (or anything exposing `.signer`)."""
     if isinstance(root, Signer):
         return root
     signer = getattr(root, "signer", None)
     if isinstance(signer, Signer):
         return signer
-    raise TypeError("enroll_device requires a Signer or an Agent as the root")
+    raise TypeError("enroll_device requires a Signer or an AgentIdentity as the root")
 
 
 def enroll_device(
@@ -69,6 +69,7 @@ def enroll_device(
     resource: str,
     valid_seconds: int = 86400,
     reputation_score: Optional[int] = None,
+    post_quantum: bool = True,
 ) -> Dict[str, Any]:
     """Issue a delegation grant from the root identity to a device's DID.
 
@@ -78,12 +79,15 @@ def enroll_device(
     sees or holds the device's key.
 
     Args:
-      root: the root Signer or Agent (the durable user identity).
+      root: the root Signer or AgentIdentity (the durable user identity).
       device_did: the DID of the device's own key (for example a did:key the
         device minted locally).
       action / target / resource: the scope the device is allowed to act within.
       valid_seconds: how long the device grant is valid (default 1 day).
       reputation_score: optional self-reported score in [0, 100].
+      post_quantum: sign with two proofs, Ed25519 and ML-DSA (the default).
+        False signs with the Ed25519 key alone, for a root key held
+        elsewhere; the verifier then needs ``require_post_quantum=False``.
 
     Returns:
       The signed delegation grant credential (a dict), to hand to the device.
@@ -99,6 +103,7 @@ def enroll_device(
         intent,
         valid_seconds=valid_seconds,
         reputation_score=reputation_score,
+        post_quantum=post_quantum,
     )
 
 
@@ -133,7 +138,7 @@ def _roots_by_did(trusted_root: Any) -> Optional[Mapping[str, Any]]:
     """
     if isinstance(trusted_root, Mapping):
         if not all(isinstance(did, str) for did in trusted_root):
-            raise TypeError("trusted_roots keys must be DIDs (strings)")
+            raise TypeError("trusted_root keys must be DIDs (strings)")
         return trusted_root
     from vouch.did.key import ed25519_public_from_did_key
     from vouch.trusted_roots import TrustedRootError
@@ -197,10 +202,11 @@ class FleetResult(_KeepsCode):
         return None if self.ok else self._code_of(self.reason, None)
 
 
+@renamed(trusted_roots="trusted_root")
 def verify_delegated_chain(
     credentials: Iterable[Dict[str, Any]],
     *,
-    trusted_roots: Optional[Dict[str, Any]] = None,
+    trusted_root: Union[None, str, Iterable[str], Mapping[str, Any]] = None,
     allow_did_resolution: bool = True,
     revoked: Optional[Union[Iterable[str], Callable[[str], bool]]] = None,
     require_action: Optional[str] = None,
@@ -209,7 +215,8 @@ def verify_delegated_chain(
     check_status: bool = True,
     replay_store: Optional[Any] = None,
     grants_only: bool = False,
-    trusted_root: Union[None, str, Iterable[str], Mapping[str, Any]] = None,
+    require_post_quantum: bool = True,
+    mldsa_key_resolver: Optional[Callable[[str], Any]] = None,
 ) -> FleetResult:
     """Verify a delegation chain from a trusted root down to a leaf action.
 
@@ -244,10 +251,11 @@ def verify_delegated_chain(
 
     A credential with neither binding is read as before.
 
-    Which signatures: each credential needs its Ed25519 signature. The keys
-    given here are Ed25519 keys. A credential that also carries an ML-DSA-44
-    or SLH-DSA signature is checked with the key its issuer's DID document
-    publishes.
+    Which signatures: each credential needs its Ed25519 signature and, by
+    default, its ML-DSA signature too. The keys in ``trusted_root`` are
+    Ed25519 keys. A did:key names only its Ed25519 key, so pin each issuer's
+    ML-DSA key with ``mldsa_key_resolver``. A did:web or did:webvh issuer can
+    publish it in its DID document instead.
 
     Each credential's issuer is read as the ``issuer`` string, the first
     entry of an issuer list, or an issuer object's string ``id``; anything
@@ -264,11 +272,7 @@ def verify_delegated_chain(
         its key in the map. The root credential's
         issuer MUST appear here. Other links resolve their key from a map
         given here, then ``did:key``/``did:web``. Left out, or empty, nobody
-        is trusted and nothing passes. This is the name every Vouch Protocol
-        SDK uses.
-      trusted_roots: the earlier name of ``trusted_root``, for a
-        ``{did: public_key}`` map. It means the same and keeps working. Give
-        one of the two.
+        is trusted and nothing passes.
       allow_did_resolution: allow network ``did:web`` resolution for non-root
         links (``did:key`` always resolves offline).
       revoked: revocation oracle. Either a collection of revoked identifiers
@@ -288,16 +292,23 @@ def verify_delegated_chain(
         after every other check passes (by default the process-wide in-memory
         store; False turns it off). The grants are standing authority and are
         not remembered.
+      require_post_quantum: every credential must carry its post-quantum
+        proof (the default). False takes credentials signed with the Ed25519
+        proof alone. A known ML-DSA key still asks for its proof.
+      mldsa_key_resolver: ``did -> ML-DSA public key`` (raw bytes or a "u"
+        Multikey), asked for the issuer of every credential in the chain and
+        of every grant a credential embeds. ``{did: key}.get`` pins a map.
+        A credential with an ML-DSA proof and no ML-DSA key for its issuer
+        is refused (``"credential N needs an ML-DSA key"``).
 
     Returns:
       A FleetResult. ``ok`` is True only when every check passes.
 
     Raises:
-      TypeError: ``trusted_root`` and ``trusted_roots`` are both given, or
-        ``trusted_root`` is not text, a list of text or a map (a set is a
+      TypeError: ``trusted_root`` is not text, a list of text or a map (a set is a
         list), or a map under it has a key that is not text.
     """
-    one_of("trusted_root", trusted_root, "trusted_roots", trusted_roots)
+    keys: Optional[Dict[str, Any]] = None
     if trusted_root is not None:
         # A did:key carries its own key, which is read from it and pinned.
         # Any other root named without its key is refused: a fleet root is
@@ -305,11 +316,16 @@ def verify_delegated_chain(
         roots = _roots_by_did(trusted_root)
         if roots is None:
             return FleetResult(ok=False, reason=TRUSTED_ROOT_NEEDS_KEY)
-        trusted_roots = dict(roots)
+        keys = dict(roots)
     return _verify_delegated_chain(
         credentials,
-        trusted_roots,
-        {"allow_did_resolution": allow_did_resolution, "check_status": check_status},
+        keys,
+        {
+            "allow_did_resolution": allow_did_resolution,
+            "check_status": check_status,
+            "require_post_quantum": bool(require_post_quantum),
+            "mldsa_key_resolver": mldsa_key_resolver,
+        },
         revoked=revoked,
         required=(
             ("action", require_action),
@@ -323,7 +339,7 @@ def verify_delegated_chain(
 
 def _verify_delegated_chain(
     credentials: Iterable[Dict[str, Any]],
-    trusted_roots: Optional[Dict[str, Any]],
+    root_keys: Optional[Dict[str, Any]],
     options: Dict[str, Any],
     *,
     revoked: Optional[Union[Iterable[str], Callable[[str], bool]]] = None,
@@ -351,15 +367,15 @@ def _verify_delegated_chain(
     if unbound is not None:
         index, code = unbound
         return _refused(f"credential {index}: {code}", code)
-    trusted_roots = trusted_roots or {}
+    root_keys = root_keys or {}
     is_revoked = _revocation_oracle(revoked)
     also = options.get("key_resolver")
 
     def resolve_key(did: str) -> Any:
         """The keys given here, for grants embedded in a credential's own
         chain too. Any other key is read from its DID."""
-        if did in trusted_roots and trusted_roots[did] is not KEY_FROM_DID:
-            return trusted_roots[did]
+        if did in root_keys and root_keys[did] is not KEY_FROM_DID:
+            return root_keys[did]
         return also(did) if also is not None else None
 
     passports: List[CredentialPassport] = []
@@ -372,12 +388,10 @@ def _verify_delegated_chain(
             return _refused(f"credential {index} has no issuer", _MALFORMED)
 
         # The root anchor must be explicitly trusted. Later links resolve their
-        # key from trusted_roots if present, otherwise by DID.
-        key = trusted_roots.get(issuer)
+        # key from root_keys if present, otherwise by DID.
+        key = root_keys.get(issuer)
         if index == 0 and key is None:
-            return _refused(
-                f"root issuer {issuer!r} is not in trusted_roots", "untrusted_principal"
-            )
+            return _refused(f"root issuer {issuer!r} is not in trusted_root", "untrusted_principal")
         if key is KEY_FROM_DID:
             key = None
         if index > 0:
@@ -405,18 +419,20 @@ def _verify_delegated_chain(
                 # A presented link carries no chain of its own: the fleet walk
                 # below binds it to its parent. Only an embedded chain is
                 # checked against the trusted roots here.
-                trusted_roots=trusted_roots if _embeds_chain(cred) else None,
+                trusted_root=root_keys if _embeds_chain(cred) else None,
                 replay_store=False,
                 # The fleet walk below decides which issuers it trusts.
                 require_pinned_did_key=False,
                 as_grant=is_grant,
                 _list_ends=ends,
+                # Say which credential needs its ML-DSA key.
+                _mldsa_key_error=True,
             )
-        except MissingMLDSA44KeyError:
+        except MissingMLDSAKeyError:
             return FleetResult(
                 ok=False,
-                reason=f"credential {index} needs an ML-DSA-44 key",
-                code=code_of("missing_mldsa44_key"),
+                reason=f"credential {index} needs an ML-DSA key",
+                code=code_of("missing_mldsa_key"),
             )
         ok, passport = outcome
         if not ok or passport is None:

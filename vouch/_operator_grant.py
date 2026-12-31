@@ -50,7 +50,7 @@ from vouch.crypto import data_integrity
 from vouch.signer import ParentCredential, Signer
 
 if TYPE_CHECKING:
-    from vouch.agent import Agent
+    from vouch.agent import AgentIdentity
 
 logger = logging.getLogger("vouch.autosign")
 
@@ -83,11 +83,11 @@ NO_CREDENTIAL = "the signer gave back no credential"
 OTHER_CALL = "the signer gave back a credential for another call"
 #: What a signer that gave back a credential it gave before is told.
 GIVEN_BEFORE = "the signer gave back a credential it gave before"
-#: What a signer that gave back a copy of the credential an Agent made for
+#: What a signer that gave back a copy of the credential an AgentIdentity made for
 #: this call is told: the helper above takes the very object back, nothing else.
 COPY_GIVEN = (
-    "the signer gave back a copy of the credential its Agent made: hand back the very "
-    "object Agent.sign returned"
+    "the signer gave back a copy of the credential its AgentIdentity made: hand back the very "
+    "object AgentIdentity.sign returned"
 )
 #: What a signer that gave back a credential its own key did not sign is told.
 NOT_SIGNED = "the signer gave back a credential it did not sign"
@@ -136,7 +136,7 @@ class _Given:
         self.floor: Optional[int] = None
         #: How many credentials were taken in, so far.
         self.checks = 0
-        #: The newest credentials an Agent's own check handed on, at most
+        #: The newest credentials an AgentIdentity's own check handed on, at most
         #: :data:`_MOST_HANDED`: only those keep their copy.
         self.handing: Deque[_Kept] = collections.deque()
         self.lock = threading.Lock()
@@ -155,21 +155,21 @@ class _Given:
         """Take in the credential ``given``, or refuse it. ``made`` is the
         object the signer gave back, and ``ours`` the copy this check gives
         back. ``hand_on``: this is the check in :meth:`Under.sign` (inside
-        ``Agent.sign``, :func:`vouch.sign` and the n8n helper), whose copy a
+        ``AgentIdentity.sign``, :func:`vouch.sign` and the n8n helper), whose copy a
         helper above may use.
 
         A helper that called a signer which checked the credential itself
-        (an ``Agent``, or an adapter around one) uses it once more: one
+        (an ``AgentIdentity``, or an adapter around one) uses it once more: one
         taken in after ``since``, the count when that helper called its
         signer, and only when the signer gave back the very copy the
-        Agent's check gave back. Any other use is a second one: a signer
+        AgentIdentity's check gave back. Any other use is a second one: a signer
         that keeps what it gave and hands it to two calls never gets a
         second use, even when the two calls overlap, and a credential a
         helper's own check took in is never used again.
 
         Raises:
           NoCredentialError: it was given before, it is a copy of the one
-            the Agent gave, or it is too old to tell.
+            the AgentIdentity gave, or it is too old to tell.
         """
         with self.lock:
             kept = self.ids.get(given)
@@ -210,7 +210,7 @@ class _Given:
             del self.ids[given]
 
 
-#: How many copies an Agent's own check keeps for the helper above it,
+#: How many copies an AgentIdentity's own check keeps for the helper above it,
 #: the newest ones: a helper uses its copy at once, so older ones are let go.
 _MOST_HANDED = 1000
 
@@ -249,6 +249,24 @@ def intent_copy(intent: Any) -> Optional[Dict[str, Any]]:
     except Exception:  # noqa: BLE001 - the signer says what it cannot sign
         return None
     return meant if isinstance(meant, dict) else None
+
+
+def in_grant_currency(parent: Any, intent: Any) -> Any:
+    """``intent`` as a signer signs it under ``parent`` (a grant or a grant
+    chain), from the Rust core: an ``amount``, or a sub-grant's ``policy``,
+    with no ``currency`` gets the currency the grants' policy names. The
+    intent as it is when there is no parent or nothing to add.
+
+    Grants the core cannot read add nothing here: signing under them is
+    refused anyway, in the signing checks' own words."""
+    from vouch._corecall import CoreError, call
+
+    if parent is None or not isinstance(intent, dict):
+        return intent
+    try:
+        return call("intent_in_grant_currency", {"parentCredential": parent, "intent": intent})
+    except (CoreError, TypeError, ValueError, RecursionError):
+        return intent  # compared as it is, so a credential that differs is refused
 
 
 def _bound_same(made: Any, meant: Any) -> bool:
@@ -292,7 +310,7 @@ def _ed25519_key(key: str) -> Any:
 
 
 def _signer_keys(signer: Any) -> Tuple[Optional[str], Any, Optional[bytes], Optional[bytes]]:
-    """``(did, ed25519, ml_dsa_44, slh_dsa)``: the DID ``signer`` signs as
+    """``(did, ed25519, ml_dsa, slh_dsa)``: the DID ``signer`` signs as
     and the public keys it holds, each None when it does not say. A did:key
     is its own key."""
     get_did = getattr(signer, "get_did", None)
@@ -318,7 +336,7 @@ def _signer_keys(signer: Any) -> Tuple[Optional[str], Any, Optional[bytes], Opti
         value = getattr(signer, name, None) if isinstance(signer, Signer) else None
         return bytes(value) if isinstance(value, (bytes, bytearray)) else None
 
-    return did, ed25519, held("_mldsa44_public"), held("_slhdsa128_public")
+    return did, ed25519, held("_mldsa_public"), held("_slhdsa128_public")
 
 
 def _well_formed(proof: Dict[str, Any]) -> bool:
@@ -326,12 +344,14 @@ def _well_formed(proof: Dict[str, Any]) -> bool:
     of a known suite whose proofValue is one signature of that suite."""
     from vouch.crypto import data_integrity_hybrid as hybrid
 
+    suite = proof.get("cryptosuite")
+    if suite in hybrid.MLDSA_LEVEL_OF_SUITE and proof.get("type") == hybrid.PROOF_TYPE:
+        hybrid.decode_mldsa_proof_value(proof.get("proofValue"), suite)
+        return True
     decode = {
         hybrid.CRYPTOSUITE_EDDSA: data_integrity.decode_proof_value,
-        hybrid.CRYPTOSUITE_MLDSA44: hybrid.decode_mldsa44_proof_value,
-        hybrid.CRYPTOSUITE_MLDSA44_LEGACY: hybrid.decode_mldsa44_proof_value,
         hybrid.CRYPTOSUITE_SLHDSA128: hybrid.decode_slhdsa128_proof_value,
-    }.get(proof.get("cryptosuite"))
+    }.get(suite)
     if decode is None or proof.get("type") != hybrid.PROOF_TYPE:
         return False
     decode(proof.get("proofValue"))
@@ -355,13 +375,13 @@ def _signed_by(made: Dict[str, Any], keys: Tuple[Any, ...]) -> bool:
         if not isinstance(proof, list):
             return data_integrity.verify_proof(made, ed25519)
         suites = {p.get("cryptosuite") for p in proofs}
-        needs_ml = bool(suites & {hybrid.CRYPTOSUITE_MLDSA44, hybrid.CRYPTOSUITE_MLDSA44_LEGACY})
+        needs_ml = bool(suites & set(hybrid.MLDSA_LEVEL_OF_SUITE))
         needs_slh = hybrid.CRYPTOSUITE_SLHDSA128 in suites
         if (ml_dsa or not needs_ml) and (slh_dsa or not needs_slh):
             return hybrid.verify_proof_set(
                 made,
                 ed25519_public_key=ed25519,
-                mldsa44_public_key=ml_dsa if needs_ml else None,
+                mldsa_public_key=ml_dsa if needs_ml else None,
                 slhdsa128_public_key=slh_dsa if needs_slh else None,
             )
         classical = [p for p in proofs if p.get("cryptosuite") == hybrid.CRYPTOSUITE_EDDSA]
@@ -433,7 +453,7 @@ def check_credential(
 
     ``since`` is :func:`checks_so_far` just before the signer was called.
     ``hand_on``: only :meth:`Under.sign` sets it, the check inside
-    ``Agent.sign``, :func:`vouch.sign` and the n8n helper, whose credential
+    ``AgentIdentity.sign``, :func:`vouch.sign` and the n8n helper, whose credential
     goes back to the code that called them. A helper that called one of
     them may then check the copy it gave back once more (see
     :meth:`_Given.take`); a credential any other check took in is never
@@ -469,6 +489,8 @@ def check_credential(
     if starts > ends or ends < now_ns or starts > now_ns + _SKEW_NS:
         raise NoCredentialError(NOT_NOW)
     bound = ours["credentialSubject"].get("intent")
+    # The signer adds the grants' currency to an amount that names none.
+    meant = in_grant_currency(parent, meant)
     if not (isinstance(bound, dict) and isinstance(meant, dict) and _bound_same(bound, meant)):
         raise NoCredentialError(OTHER_CALL)
     if parent is not None and not _under(ours, meant, parent):
@@ -510,7 +532,7 @@ class Under(NamedTuple):
     ) -> Dict[str, Any]:
         """Sign the call ``intent`` describes, and check what the signer gives
         back (:func:`check_credential`). With ``suites``, the signer makes a
-        post-quantum proof set with those proofs (``sign_hybrid``)."""
+        post-quantum proof set with those proofs (``sign_post_quantum``)."""
         self.check(intent)
         try:
             return self._signed(signer, intent, options, hand_on=True, suites=suites)
@@ -536,8 +558,8 @@ class Under(NamedTuple):
         if suites is None:
             made = signer.sign(request, parent_credential=self.parent, **options)
         else:
-            made = signer.sign_hybrid(
-                request, parent_credential=self.parent, suites=list(suites), **options
+            made = signer.sign_post_quantum(
+                request, parent_credential=self.parent, post_quantum_suites=list(suites), **options
             )
         return check_credential(
             made,
@@ -562,10 +584,16 @@ class Under(NamedTuple):
             )
 
     def grant(
-        self, signer: Signer, intent: Dict[str, Any], **options: Any
+        self,
+        signer: Signer,
+        intent: Dict[str, Any],
+        suites: Optional[Sequence[str]] = None,
+        **options: Any,
     ) -> Union[Dict[str, Any], List[Dict[str, Any]]]:
         """Sign the grant ``intent`` describes. Under ``VOUCH_GRANT`` the caller
-        never held the grant above it, so the whole chain comes back."""
+        never held the grant above it, so the whole chain comes back.
+        ``suites``: the post-quantum proofs to add next to the Ed25519 one, as
+        for :meth:`sign`."""
         from vouch.delegation.grants import grant_chain, grant_resource_problem, is_grant_intent
 
         if self.path is not None and not is_grant_intent(intent):
@@ -574,7 +602,7 @@ class Under(NamedTuple):
         if problem is not None:
             raise ValueError(problem)
         try:
-            made = self._signed(signer, intent, options)
+            made = self._signed(signer, intent, options, suites=suites)
             return made if self.path is None else grant_chain(self.parent, made)
         except ValueError as e:
             self.refuse(e)
@@ -769,11 +797,11 @@ def ends_at(source: str) -> str:
 
 
 def signer_grant(
-    signer: Union[Signer, Agent, None], parent: Optional[ParentCredential] = None
+    signer: Union[Signer, AgentIdentity, None], parent: Optional[ParentCredential] = None
 ) -> Under:
     """:func:`grant_for` for a call that ``signer`` (default: the process's
     own identity) signs. Reads no identity when there is nothing to decide."""
-    # An Agent signs with the signer it holds.
+    # An AgentIdentity signs with the signer it holds.
     signer = getattr(signer, "signer", signer)
     if parent is not None or GRANT_ENV not in os.environ:
         return grant_for(None, parent)

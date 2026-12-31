@@ -48,6 +48,8 @@ type bindingsVector struct {
 		ClockSkewSeconds   int64     `json:"clockSkewSeconds"`
 		MaxLifetimeSeconds int64     `json:"maxLifetimeSeconds"`
 		CheckWindow        bool      `json:"checkWindow"`
+		MLDSAPublicKey     *string   `json:"mldsaPublicKey"`
+		RequirePostQuantum bool      `json:"requirePostQuantum"`
 		Expect             struct {
 			Valid      bool      `json:"valid"`
 			Reason     string    `json:"reason"`
@@ -164,6 +166,16 @@ func TestBindingCheckVector(t *testing.T) {
 				}
 				options.PublicKey = raw
 			}
+			options.RequirePostQuantum = signer.Bool(given.RequirePostQuantum)
+			if given.MLDSAPublicKey != nil {
+				_, raw, err := signer.MultikeyDecode(*given.MLDSAPublicKey)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if options.MLDSAPublicKey, err = signer.ParseMLDSAPublicKey(raw); err != nil {
+					t.Fatal(err)
+				}
+			}
 			got, want := spiffe.VerifyBinding(given.Binding, options), given.Expect
 			if got.Valid != want.Valid || got.Reason != want.Reason || got.DID != want.DID || got.SpiffeID != want.SpiffeID ||
 				!got.ValidUntil.Equal(want.ValidUntil) {
@@ -218,7 +230,7 @@ func TestBindingsFileVector(t *testing.T) {
 			if given.TrustDomains != nil {
 				domain = given.TrustDomains[0]
 			}
-			if detail := running.Refusal("did:web:nobody.example", "spiffe://"+domain+"/x", nil, nil, now); detail != spiffe.DetailNoBinding {
+			if detail := running.Refusal("did:web:nobody.example", "spiffe://"+domain+"/x", nil, signer.PeerKeys{}, now); detail != spiffe.DetailNoBinding {
 				t.Errorf("somebody who is not in the file: %q", detail)
 			}
 			var wrong []string
@@ -248,7 +260,7 @@ func TestBindingsFileVector(t *testing.T) {
 // whether a binding of it is kept.
 func counts(bindings *spiffe.Bindings, did, id string, now time.Time) bool {
 	for _, moment := range []time.Time{now, now.Add(-90 * time.Minute), now.Add(3 * time.Hour)} {
-		detail := bindings.Refusal(did, id, nil, nil, moment)
+		detail := bindings.Refusal(did, id, nil, signer.PeerKeys{}, moment)
 		if detail == "" || (!signer.IsDIDKey(did) && detail == spiffe.DetailBindingInvalid) {
 			return true
 		}

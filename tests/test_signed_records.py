@@ -253,17 +253,17 @@ def test_verify_refuses_a_credential_signed_elsewhere_with_such_a_number():
     credential = signer.sign(
         {"action": "pay", "target": "bank", "resource": "pay/bob", "memo": 1},
     )
-    assert verify(credential, trusted_roots=[keys.did], replay_store=False).valid
+    assert verify(credential, trusted_root=[keys.did], replay_store=False).valid
     credential["credentialSubject"]["intent"]["memo"] = BIG
     signed = lossy_proof(credential, signer)
     for given in (signed, json.dumps(signed), json.dumps(signed).encode()):
-        assert not verify(given, trusted_roots=[keys.did], replay_store=False).valid
+        assert not verify(given, trusted_root=[keys.did], replay_store=False).valid
     # A record that holds the double 1e20 keeps verifying. A new one is not
     # signed with it, as in JavaScript and Go: RFC 8785 writes it as the
     # whole number.
     as_text = copy.deepcopy(signed)
     as_text["credentialSubject"]["intent"]["memo"] = 1e20
-    assert verify(as_text, trusted_roots=[keys.did], replay_store=False).valid
+    assert verify(as_text, trusted_root=[keys.did], replay_store=False).valid
     with pytest.raises(ValueError, match="the whole number 100000000000000000000 is outside"):
         signer.sign({"action": "pay", "target": "bank", "resource": "pay/bob", "memo": 1e20})
 
@@ -1583,7 +1583,12 @@ def test_signed_records_of_4_4_1_still_verify(made):
     from vouch.verifier import _coerce_ed25519_public_key
 
     assert data_integrity.verify_proof(made["document"], _coerce_ed25519_public_key(key)) is True
-    assert reasoning.check_reasoned_action(made["reasonedAction"], key) is None
+    # A 4.4.1 reasoned action carries the Ed25519 proof alone: refused by
+    # default, taken with the opt-out.
+    action = made["reasonedAction"]
+    refused = reasoning.check_reasoned_action(action, key, require_post_quantum=True)
+    assert refused == "invalid_proof"
+    assert reasoning.check_reasoned_action(action, key, require_post_quantum=False) is None
     got = caveats.verify_capability(
         made["capability"],
         made["capabilityKeys"].get,
@@ -1684,7 +1689,7 @@ def test_a_call_with_a_float_whose_json_is_another_whole_number_is_refused(amoun
 def test_a_guarded_function_refuses_an_amount_past_64_bits():
     from vouch.guard import Call, Guard, call_resource
     from vouch.guard._resource import resource_problem
-    from vouch.replay import MemoryNonceTracker
+    from vouch.replay import MemoryReplayStore
 
     keys, signer = identity()
     guard = Guard(
@@ -1695,7 +1700,7 @@ def test_a_guarded_function_refuses_an_amount_past_64_bits():
             "rules": [{"did": "*", "allow": [{"action": "*", "target": "*", "resource": "**"}]}],
             "checks": {"revocation": False},
         },
-        replay_store=MemoryNonceTracker(),
+        replay_store=MemoryReplayStore(),
     )
     # A credential for the exact text of the amount, as a signer that skips
     # the number check would make it.
@@ -2043,7 +2048,7 @@ def test_a_did_document_with_a_wide_number_still_gives_its_key(extra):
     ):
         wide = DIDDocument.from_json(doc)
         assert wide.assertion_key(did, did + "#key-1", "Ed25519") == expected
-        assert wide.publishes_mldsa44_assertion_key(did) is False
+        assert wide.publishes_mldsa_assertion_key(did) is False
         assert wide.publishes_slhdsa128_assertion_key(did) is False
     # A number where the rules want text is still refused, as before.
     for bad in (document(id=2**64), document(verificationMethod=[dict(method, controller=2**64)])):

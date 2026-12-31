@@ -19,7 +19,7 @@ type chainConfig struct {
 	rootKeys      map[string]ed25519.PublicKey
 	rootDIDs      []string
 	keyResolver   KeyResolver
-	mldsaResolver MLDSA44KeyResolver
+	mldsaResolver MLDSAKeyResolver
 	requirePQ     bool
 }
 
@@ -32,7 +32,7 @@ func verifyDelegationChainCfg(credential map[string]any, cfg chainConfig) (strin
 		"credential":         credential,
 		"now":                formatProtocolTime(cfg.now),
 		"clockSkewSeconds":   cfg.skew,
-		"trustedRoots":       append([]string{}, cfg.rootDIDs...),
+		"trustedRoot":        append([]string{}, cfg.rootDIDs...),
 		"requirePostQuantum": cfg.requirePQ,
 	}
 	run := func() string {
@@ -66,7 +66,7 @@ func verifyDelegationChainCfg(credential map[string]any, cfg chainConfig) (strin
 		}
 	}
 	request["resolvedKeys"] = resolved
-	request["mldsa44Keys"] = mldsa
+	request["mldsaKeys"] = mldsa
 	if reason := run(); reason != "" {
 		return reason, nil
 	}

@@ -3,7 +3,7 @@
  *
  * Splits a root identity into n shares so any threshold reconstruct it and
  * fewer reveal nothing. The shares carry the DID, the Ed25519 key and further
- * keys such as the ML-DSA-44 key, with a check value that catches a bad share.
+ * keys such as the ML-DSA key, with a check value that catches a bad share.
  * Hand the shares to guardians or separate locations, and gather a threshold
  * only during a deliberate recovery. This is the recovery and escrow primitive
  * (the seed is reconstructed at recovery time); it is distinct from threshold
@@ -84,7 +84,7 @@ export function combineShares(shares: Uint8Array[]): Uint8Array {
 // Vouch identity recovery
 // ---------------------------------------------------------------------------
 
-/** A further key of an identity, such as its ML-DSA-44 key in "#key-2". */
+/** A further key of an identity, such as its ML-DSA key in "#key-2". */
 export interface RecoveryKey {
   id: string;
   alg: string;
@@ -133,7 +133,7 @@ function row(k: RecoveryKey): Record<string, unknown> {
 
 /**
  * Split an identity into recovery shares, any `threshold` of which bring it
- * back. An identity object's DID and further keys (such as the ML-DSA-44 key
+ * back. An identity object's DID and further keys (such as the ML-DSA key
  * in "#key-2") go into the shares too, so a recovered identity keeps the
  * post-quantum key its DID document publishes. Returns strings that start
  * with "vouch-recovery-2:".
@@ -181,7 +181,7 @@ export interface RecoveredIdentity {
    * neither, the did:key of the Ed25519 key.
    */
   did: string;
-  /** Further keys the shares carried, such as the ML-DSA-44 key in "#key-2". */
+  /** Further keys the shares carried, such as the ML-DSA key in "#key-2". */
   additionalKeys: RecoveryKey[];
 }
 

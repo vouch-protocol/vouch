@@ -16,7 +16,7 @@
 // The rules are those of the Python SDK, under the same names. Records are JSON
 // text. A thrown VouchError is a refusal.
 //
-// New in the next release.
+// New in 5.0.0.
 
 #ifndef VOUCH_GOVERNOR_HPP
 #define VOUCH_GOVERNOR_HPP
@@ -89,7 +89,7 @@ inline std::string signed_input(const char* kind, const RecordSigner& signer, Js
                                 const std::optional<Time>& now) {
   request.set("did", text_of(signer.did()));
   request.set("now", time_of(now));
-  return limits_detail::attach(signer, input(kind, std::move(request))).dump();
+  return limits_detail::attach_both(signer, input(kind, std::move(request))).dump();
 }
 
 inline Policy policy_from(const Json& answer) {
@@ -101,19 +101,25 @@ inline Policy policy_from(const Json& answer) {
 // -- the owner's and a peer's side -------------------------------------------------
 
 // The policy of the governor's guard for InputLevels: the owner is the root,
-// and others speak only under the owner's grant.
+// and others speak only under the owner's grant. A credential needs both
+// proofs, Ed25519 and ML-DSA. `keys_json` pins keys by DID, as trust.keys
+// ({did: {"ed25519": ..., "mldsa": ...}}, each a Multikey): a did:key names
+// only its Ed25519 key, so the guard finds a did:key's ML-DSA key there.
 inline Policy input_policy(const std::string& owner_did, const std::string& governor_did,
-                           const std::optional<std::string>& max_lifetime = std::nullopt) {
+                           const std::optional<std::string>& max_lifetime = std::nullopt,
+                           const std::optional<std::string>& keys_json = std::nullopt) {
   using namespace governor_detail;
   Json request = object();
   request.set("owner", text_of(owner_did));
   request.set("governor", text_of(governor_did));
   if (max_lifetime) request.set("maxLifetime", text_of(*max_lifetime));
+  if (keys_json) request.set("keys", limits_detail::parsed(*keys_json));
   return policy_from(input("inputPolicy", std::move(request)));
 }
 
 // The policy of a tool's guard: {"owner", "target", "tools": {tool: "routine",
-// "sensitive" or "critical"}, "vitals"?, "sealMaxAge"?}.
+// "sensitive" or "critical"}, "vitals"?, "sealMaxAge"?, "keys"?}. A credential
+// needs both proofs; "keys" pins keys by DID as in input_policy.
 inline Policy tool_policy(const std::string& params_json) {
   using namespace governor_detail;
   return policy_from(input("toolPolicy", limits_detail::request_of(params_json)));
@@ -308,7 +314,7 @@ inline TaskPlan compile_task(const RecordSigner& governor, const std::string& pa
       Json chain = object();
       chain.set("fn", text_of("grantChain"));
       chain.set("parent", standing);
-      chain.set("grant", limits_detail::attach(governor, grants.at(tool)));
+      chain.set("grant", limits_detail::attach_both(governor, grants.at(tool)));
       char* err = nullptr;
       const std::string answer = detail::take(vouch_grant_chain_rules(detail::cstr(chain.dump()), &err), err);
       const Json made = Json::parse(answer);
@@ -373,8 +379,8 @@ inline GovernedCall sign_governed_call(const RecordSigner& worker, const std::st
     step = limits_detail::rule("governor.prepareCall", std::move(request));
   }
   GovernedCall out;
-  out.credential = limits_detail::attach(worker, step).dump();
-  out.reasoned_action = limits_detail::attach(worker, limits_detail::at(step, "reasonedAction")).dump();
+  out.credential = limits_detail::attach_both(worker, step).dump();
+  out.reasoned_action = limits_detail::attach_both(worker, limits_detail::at(step, "reasonedAction")).dump();
   return out;
 }
 

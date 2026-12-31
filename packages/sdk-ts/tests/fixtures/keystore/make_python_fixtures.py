@@ -55,7 +55,7 @@ def _summary(keys):
         "private_key_jwk": keys.private_key_jwk,
         "public_key_jwk": keys.public_key_jwk,
         "ed25519_seed_hex": seed.hex(),
-        "mldsa44_public_key": pq.public_key,
+        "mldsa_public_key": pq.public_key,
         "mldsa44_private_key_sha256": hashlib.sha256(pq.private_key).hexdigest(),
     }
 

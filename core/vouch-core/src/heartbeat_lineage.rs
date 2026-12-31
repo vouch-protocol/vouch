@@ -894,7 +894,7 @@ pub(crate) fn opening_signed_by(link: &Value, did: &str, key: &str) -> bool {
     let signed = strip_sidecars(members);
     if heartbeat_request::shape_problem(&Value::Object(signed.clone())).is_some()
         || signed.get("subject_did").and_then(Value::as_str) != Some(did)
-        || signed.get("predecessor").map_or(true, Value::is_null)
+        || signed.get("predecessor").is_none_or(Value::is_null)
     {
         return false;
     }

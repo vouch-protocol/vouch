@@ -11,6 +11,9 @@ import { exactJsonText } from './jcs';
 /** A refusal of the strict Ed25519 rules (a weak key or signature). */
 export class WeakKey extends Error {}
 
+/** How the core's strict Ed25519 rules start a refusal of a key or signature. */
+const WEAK = ['Ed25519 public key ', 'Ed25519 signature '];
+
 /**
  * One proof rule in the core (`proofRules`). A refusal throws with the
  * reference's text; a key or signature the strict Ed25519 rules refuse throws
@@ -25,8 +28,10 @@ export function proofCall<T>(request: Record<string, unknown>): T {
     answer = core().proofRules(text);
   } catch (e) {
     const message = coreMessage(e);
-    if (message.startsWith('crypto error: ')) throw new WeakKey(stripKind(message));
-    throw new Error(stripKind(message));
+    const words = stripKind(message);
+    // core-wasm 4.4.0 marks a weak key with "crypto error: "; removable once sdk-ts needs core-wasm 4.4.1 or later.
+    if (message.startsWith('crypto error: ') || WEAK.some((lead) => words.startsWith(lead))) throw new WeakKey(words);
+    throw new Error(words);
   }
   return JSON.parse(answer) as T;
 }

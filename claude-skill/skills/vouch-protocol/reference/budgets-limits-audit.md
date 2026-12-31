@@ -126,7 +126,7 @@ What to know:
   memory serves the whole process, and it ends with the process. It is for one
   process. To keep the totals over a restart, or to share them between
   processes on one computer, pass
-  `store=FileLimitStore("/var/lib/myapp/limits.json")` (new in 4.5.0; not in 4.4.1) (from
+  `store=FileLimitStore("/var/lib/myapp/limits.json")` (new in 5.0.0; not in 4.4.1) (from
   `vouch.limit_store`). For several computers, write your own store. It has
   two methods, `read` and `swap`. A payment is allowed only once it is
   counted. When the store can't answer, the payment is refused
@@ -152,10 +152,10 @@ What to know:
   program runs, each payment is refused (`limit_store_unavailable`) until the
   same file is back in place, or the program is started again with the right
   file.
-- **One file for every language.** Python keeps its totals in the same file
+- **One file for every language (new in 5.1.0).** Python keeps its totals in the same file
   as Go, Rust, C++, .NET, Java, Swift and TypeScript, so programs in different
   languages on one computer count against the same limits.
-- **When another program is writing.** A write waits for it up to
+- **When another program is writing (new in 5.1.0).** A write waits for it up to
   `wait_seconds` (10 by default, at most a day), then is refused with
   `limit_store_unavailable`, as in every language, and changes nothing. A read
   never waits. Every language takes the same wait: `waitSeconds` in
@@ -349,7 +349,7 @@ What to know:
   reviewed the action. Check one with
   `verify_human_oversight_attestation(attestation, key)`, with its issuer's key.
 
-### Every guard records by itself (new in 4.5.0)
+### Every guard records by itself (new in 5.0.0)
 
 Yes, it is automatic. Each guard writes one entry for each decision, allowed or
 refused, before the answer goes back to the caller. Guards in all 8 SDKs and
@@ -461,7 +461,7 @@ evaluate_reputation(score, policy, subject="did:key:z6MkExample", allow_unsigned
 
 ## The same records in every language
 
-TypeScript, Go, Rust, C++, .NET, Java and Swift can keep the audit trail, commit to an outcome before an action, read an agent's history, pass on a permission with limits, and make a big action wait so a person can stop it. They can also check the reasons given for an action. Writers in every language take turns through a lock file next to the trail, so they can share one file. New in the next release: these records outside Python.
+TypeScript, Go, Rust, C++, .NET, Java and Swift can keep the audit trail, commit to an outcome before an action, read an agent's history, pass on a permission with limits, and make a big action wait so a person can stop it. They can also check the reasons given for an action. Writers in every language take turns through a lock file next to the trail, so they can share one file. New in 5.0.0: these records outside Python.
 
 | What | Python | TypeScript | Go | Rust | C++ | .NET | Java and Swift |
 |---|---|---|---|---|---|---|---|
@@ -474,11 +474,11 @@ TypeScript, Go, Rust, C++, .NET, Java and Swift can keep the audit trail, commit
 
 `IssuingEpochs` takes a `store`, such as `FileLimitStore` from `vouch.limit_store`. It writes down each worker's epoch before it publishes it. After a restart, `start` publishes the stored epoch again and returns it, and `cancel` works at once. If the tools turn out to be ahead, `start` goes one epoch after theirs.
 
-`cancel` returns only when every tool says it holds the new epoch. Otherwise it raises `EpochNotConfirmed`, and you call it again. `publish_to(tools, vitals)` from `vouch.profiles.governor.authority` gives each state to every tool first, then to the vitals service, and returns what the tools answered. If one is away, the others still get the state and then it raises. A publish function you write yourself returns what the tools answered. This is in Python. New in the next release.
+`cancel` returns only when every tool says it holds the new epoch. Otherwise it raises `EpochNotConfirmed`, and you call it again. `publish_to(tools, vitals)` from `vouch.profiles.governor.authority` gives each state to every tool first, then to the vitals service, and returns what the tools answered. If one is away, the others still get the state and then it raises. A publish function you write yourself returns what the tools answered. This is in Python. New in 5.0.0.
 
 ## Budgets, pacing, reputation and task limits in every language
 
-New in the next release. These four began in Python. Now TypeScript, Go, Rust,
+New in 5.0.0. These four began in Python. Now TypeScript, Go, Rust,
 C++, .NET, Java and Swift have them too, with the same names (in each
 language's own style) and the same refusal words.
 
@@ -528,7 +528,8 @@ What to know:
   who may change them, and a new file is made for your user only. If other
   users could change them, the store refuses and shows the command that fixes
   it. TypeScript asks Windows PowerShell who may change the file, so each read
-  or write takes a moment longer there.
+  or write takes a moment longer there. Python and TypeScript check this
+  from 5.1.0.
 - **Money is exact.** Pass amounts as text, such as `"40.25"`.
 - **A refusal from a pace keeper never means "use your default rate".** Keep
   the last pace.

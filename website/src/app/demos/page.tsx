@@ -75,8 +75,8 @@ export default function DemosPage() {
         <div className="container-wide py-16">
           <div className="border-l-2 border-burgundy bg-burgundy/[0.03] px-5 py-4 max-w-prose-wide">
             <p className="text-ink-soft text-[0.95rem] leading-relaxed">
-              <strong className="text-ink">Run it yourself.</strong> Steps 6 to 9 each have a runnable example in the
-              repo:
+              <strong className="text-ink">Run it yourself.</strong> Four of these steps have a runnable example in
+              the repo:
               {' '}<code className="font-mono text-[0.85em]">examples/authority_freshness_demo.py</code>,
               {' '}<code className="font-mono text-[0.85em]">examples/reasoned_action_demo.py</code>,
               {' '}<code className="font-mono text-[0.85em]">examples/deliberation_demo.py</code> and

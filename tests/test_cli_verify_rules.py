@@ -228,9 +228,9 @@ def test_the_command_holds_the_status_list_to_the_tiers_age(
 
 
 def _agents(count):
-    from vouch import Agent
+    from vouch import AgentIdentity
 
-    return [Agent(persist=False) for _ in range(count)]
+    return [AgentIdentity(persist=False) for _ in range(count)]
 
 
 PAYROLL = "intent.target is 'payroll', this server is 'crm'"

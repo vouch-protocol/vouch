@@ -17,19 +17,20 @@ Two entry points over the same native core:
 
 - JCS canonicalization, Ed25519, did:key/multikey
 - Data Integrity proofs (`eddsa-jcs-2022`): sign + verify, with validity-window checks
-- Post-quantum proof set verification (Ed25519 with ML-DSA-44, SLH-DSA-SHA2-128s, or both), and SLH-DSA keygen, sign and verify (the earlier composite proof is refused)
+- Post-quantum by default: each credential carries an Ed25519 proof and an ML-DSA proof (ML-DSA-44, or ML-DSA-65), and each check asks for both. Proof sets with SLH-DSA-SHA2-128s too, and SLH-DSA keygen, sign and verify (the earlier composite proof is refused)
 - BitstringStatusList revocation checks
-- `VouchAgent.verify` decides on the Rust core. It accepts the agent's own credentials and those of issuers named with `agent.trust(did, publicKeyB64)`; a did:key is accepted only once named, and a short-lived credential is accepted once
-- `AgentIdentity` holds an identity and signs with it. It is a `VouchAgent` with a clearer name, so it works everywhere a `VouchAgent` is taken, such as `VouchFleet`. Code that uses `VouchAgent` keeps working. Every Vouch Protocol SDK uses the name `AgentIdentity`. (`AgentIdentity` is new in 4.5.0; on 4.4.1 use `VouchAgent`)
+- `AgentIdentity.verify` decides on the Rust core. It accepts the agent's own credentials and those of issuers named with `agent.trust(did, publicKeyB64, mldsaPublicKeyB64)`; a did:key is accepted only once named, and a short-lived credential is accepted once
+- `AgentIdentity` holds an identity and signs with it. Every Vouch Protocol SDK uses this name. (It is new in 5.0.0; in 4.4.0 the class is `VouchAgent`.)
 - `AgentIdentity.load()` opens the identity `vouch init` saved. `AgentIdentity.fromBackend` signs with a key held in a key service.
 - `Guard` decides whether a call may run, from the same `vouch-policy.json` that every other SDK reads, or from `Rules` written in Java
 - The core's JSON entry points: the verifier's decision, issuance, replay identity, authority state, reasoned actions, and the robotics entry point (`call` / `callLimited`), whose log and history checks take the host's limits (64 MiB and 1,000,000 items by default, up to 1 GiB and 50,000,000)
 - Robotics (`VouchRobotics`): verify a robot credential (classical or post-quantum, auto-detected), mint and verify identity, regulatory conformance, passport, and physical action checks
   The black-box head, perception segment and robot credential checks take the moment to check at (`nowIso`; leave it out for the host clock), and a robot credential from a did:key issuer needs a key or a trusted set to verify.
+  Robot credentials carry two proofs by default, the Ed25519 proof and an ML-DSA-44 proof beside it. A builder's params give the signer's `mldsaSecretKey` and `mldsaPublicKey`, or `"postQuantum": false` for the Ed25519 proof alone. Each robot check has a form with a last `postQuantumJson` argument, `{"mldsaKeys": {DID: ML-DSA Multikey}, "requirePostQuantum": bool}`; null, and the form without it, keep the default rule, which asks for both proofs. `proofReference` gives the reference one record makes to another signed record.
 
 ## Install
 
-Build from source, with the steps below. Version 4.4.0 has `Vouch`, `VouchAgent`, `VouchCredentials`, `VouchFleet` and `VouchRobotics`. The other names in this file are new in the next release.
+Build from source, with the steps below. Version 4.4.0 has `Vouch`, `VouchAgent`, `VouchCredentials`, `VouchFleet` and `VouchRobotics`. The other names in this file are new in 5.0.0.
 
 ## Build
 
@@ -64,7 +65,7 @@ public class SignAndVerify {
             + "\"issuer\":\"" + did + "\",\"validFrom\":\"2026-04-26T09:00:00Z\",\"validUntil\":\"2026-04-26T12:00:00Z\","
             + "\"credentialSubject\":{\"vouchVersion\":\"1.0\",\"id\":\"" + did + "\","
             + "\"intent\":{\"action\":\"read\",\"target\":\"crm\",\"resource\":\"customers/7\"}}}";
-        // attachProof is new in the next release; in 4.4.0 it is Vouch.sign
+        // attachProof is new in 5.0.0; in 4.4.0 it is Vouch.sign
         String signed = Vouch.attachProof(credentialJson, field(kp, "seed_b64"), did + "#key-1", "2026-04-26T10:00:00Z");
         boolean ok = Vouch.verifyProof(signed, publicB64);
         String result = Vouch.verify(signed, publicB64, "2026-04-26T10:00:00Z", 30);  // JSON {proofValid, timeValid, valid}
@@ -75,7 +76,7 @@ public class SignAndVerify {
 
 Binary values are base64 strings; credentials and proofs are JSON strings.
 
-## Sign, verify and delegate (new in the next release)
+## Sign, verify and delegate (new in 5.0.0)
 
 ```java
 import com.vouchprotocol.core.*;
@@ -92,17 +93,18 @@ public class Delegate {
         // give the helper part of your permission; the helper signs under it
         String grant = boss.delegate(helper.did(), "read", "crm", "customers");
         String underGrant = helper.sign("read", "crm", "customers/7",
-            new VouchAgent.SignOptions().parentCredential(grant));
+            new AgentIdentity.SignOptions().parentCredential(grant));
 
-        // check it, naming who may start the chain
+        // check it, naming who may start the chain; the helper's ML-DSA key is pinned first
+        boss.trust(helper.did(), helper.publicKeyB64(), helper.mldsaPublicKeyB64());
         VerifyOutcome outcome = boss.verifyWithOptions(underGrant,
-            new VouchAgent.AgentVerifyOptions().trustedRoot(boss.did()).expectedResource("customers/7"));
+            new AgentIdentity.AgentVerifyOptions().trustedRoot(boss.did()).expectedResource("customers/7"));
         System.out.println(outcome.valid() ? "yes" : outcome.reason());
     }
 }
 ```
 
-## Guard a call (Java, new in the next release)
+## Guard a call (Java, new in 5.0.0)
 
 Your server hands the guard the credential that came with a call. The guard checks who signed it, that it is for exactly this call, that the rules allow it, and that it was not used before.
 
@@ -112,7 +114,10 @@ import com.vouchprotocol.core.*;
 public class GuardACall {
     public static void main(String[] args) {
         AgentIdentity agent = AgentIdentity.create((String) null);   // the caller
+        // The caller signs with two proofs, Ed25519 and ML-DSA. A did:key names only
+        // the Ed25519 key, so the rules pin the caller's ML-DSA key with trustKey.
         Guard gate = new Guard(new Rules().target("crm").issuers(agent.did())
+            .trustKey(agent)
             .allow("read_customer", "customers/**"));
         // to keep the rules in vouch-policy.json instead: new Guard(Policy.load())
 
@@ -125,6 +130,8 @@ public class GuardACall {
 
 `run` calls your function only when the guard says yes. Otherwise it throws `RefusedException`, and its `help()` says what the caller can do next. Use `check` to get the `Decision` itself. For an MCP server, `checkToolCall(paramsJson, "customers/{id}")` takes the `params` of a `tools/call`, and the tool should run with the `arguments()` of its decision.
 
+`trustKey(did, ed25519Multikey, mldsaMultikey)` pins a DID's keys, or `trustKey(identity)` for an identity you hold. The guard needs a did:key signer's ML-DSA key pinned to check its post-quantum proof. A DID's keys are pinned once. To accept callers who hold a grant from you, name yourself with `trustedRoot(boss.did())` and pin your keys and theirs.
+
 A guard remembers used credentials in memory. If you run several servers, give them one store that they share: `new Guard(policy, new Guard.Options().replayStore(...))`. Anything that goes wrong is a no.
 
 The guard also takes a revocation registry, authority epochs, SPIFFE bindings and a span hook, and checks agent cards (`checkAgentCard`), OpenAI tool calls (`checkOpenAIToolCall`) and Hasura requests (`HasuraWebhook`).
@@ -133,9 +140,56 @@ The guard also takes a revocation registry, authority epochs, SPIFFE bindings an
 
 `RevocationRegistry` keeps the DIDs you revoke in memory, so they are gone after a restart. To keep them in Redis or a database, or to share them between servers, write your own `RevocationStore` (three methods: ask, revoke, reinstate) and give it to the registry.
 
-`Telemetry.enable(hook)` gives your tracer one span for each `VouchAgent` sign and verify, with the same names and fields as the Python SDK. A guard gives its own spans to its span option.
+`Telemetry.enable(hook)` gives your tracer one span for each `AgentIdentity` sign and verify, with the same names and fields as the Python SDK. A guard gives its own spans to its span option.
 
-## Stop an agent from code (new in 4.5.0)
+## Job cards (new in 5.0.0)
+
+You give your agent one job. A job card says what it, and every helper it makes, may do freely, may do only so many times, and must ask you about first. You sign it once, and the guard counts every call in one place.
+
+```java
+import com.vouchprotocol.core.*;
+
+AgentIdentity owner = AgentIdentity.create((String) null);
+AgentIdentity agent = AgentIdentity.create((String) null);
+MemoryJobStore store = new MemoryJobStore();
+
+String card = owner.jobCard("Look up 20 customers", new AgentIdentity.JobCardOptions()
+        .to(agent.did())
+        .tools("[{\"name\":\"crm_lookup\",\"arguments\":[\"customer_id\"]}]")
+        .target("acme-dev")
+        .store(store)
+        .approve((screen, body) -> { System.out.println(screen); return true; }));   // only true signs
+
+Guard gate = new Guard(Policy.load(), new Guard.Options().jobStore(store));     // the same store
+```
+
+- `approve` gets the card's screen and its body. Without `approve` nothing is signed, and a "no" signs nothing either.
+- `MemoryJobStore` counts in this process. `FileJobStore` counts in a folder (`~/.vouch/jobs/<store>`) that every guard on the computer shares. Both are a `JobStore`.
+- The agent signs each call under the card for `Job.callResource(cardId, argumentsJson)`. `Job.rule(fn, requestJson)` runs any of the core's job rules.
+- A guard with no `jobStore` counts in the folder the card names. Without a store or that folder, every call under a card is refused.
+- Sign your yes to a waiting call with `owner.signJobApproval(card, request)` and keep it with `store.approve(n, approval, card, null)`. `owner.signJobStop(card)` signs a stop of that card, for `store.stop(stop, card, null)`.
+- Guards on several servers count one card at the vitals service it names (`vouch vitals --counter`): `new Guard.Options().jobStore(new VitalsJobStore("http://127.0.0.1:8088", vitalsDid, storeId))`, where `storeId` is the card's `countedAt.store`, or the vitals DID when the card names `countedAt.vitals`. The guard sends each signed call to the vitals service, which checks it again, counts it and signs its answer. The guard believes only that service's answer to that very call, and asks once more, right before it allows the call, whether the job was stopped. Plain http goes only to this machine; use https for any other. When the counter cannot be reached, every call under the card is refused. A call can use a slot and still be refused, when its answer comes too late or the job was stopped in between, so a limit is never passed.
+- When the owner's key has an ML-DSA part, the card, the yes and the stop carry two signatures, Ed25519 and ML-DSA-44, and the guard checks both.
+
+Helpers and calls take one line each. The agent makes a helper for some of the card's tools, the helper signs a call, and the tool's server checks it:
+
+```java
+AgentIdentity helper = agent.helper(List.of("crm_lookup"),
+        new AgentIdentity.HelperOptions().parentCredential(card));      // once; helpers remember their card
+String request = helper.signCall("crm_lookup", "{\"customer_id\":\"C1\"}");
+Decision d = gate.checkCall(request);                                  // run the tool with d.arguments()
+```
+
+- A helper's grant and its calls carry the Ed25519 proof alone by default. A helper is made while the job runs, so no guard can pin its ML-DSA key. The guard lets these calls through under its default policy when it pins the card's owner with both keys in `trust.keys`, and the card itself still needs both proofs. Use `.postQuantum(true)` on `HelperOptions` or `SignCallOptions` for an agent whose ML-DSA key the guard pins: a pinned key always needs its proof.
+
+- A helper may do only what the agent may, and only the tools named. Its calls count against the card's limits with the whole family's. A helper makes helpers of its own the same way, with no card given.
+- The agent keeps the card you gave it once, so its next `helper` and `signCall` need no card.
+- A live pass or anything else that came with the call goes in `gate.checkCall(request, new Guard.CheckCallOptions().livePass(pass))`.
+- Under `vouch job` the agent finds its card by itself (`VOUCH_GRANT`), so `agent.helper(List.of("crm_lookup"))` is enough.
+- `signCall` refuses a tool that is not on the card or not in the helper's grant, before anything is signed. `checkCall` refuses a request whose arguments were changed after signing, and never throws.
+- `issueReplica` gives back the copy as an `AgentIdentity` (the entry's key) with its grant (the value). The copy remembers its grant, so it signs with no parent credential.
+
+## Stop an agent from code (new in 5.0.0)
 
 Something went wrong with an agent, and you want it out now. A guard can stop it for you, and let it in again later.
 
@@ -155,7 +209,7 @@ gate.unrevoke(bad);                     // let it in again
 - The guard needs its policy in a file, or a list named in `checks.revokedList`. A policy written only in code has no list, so it throws `PolicyException`.
 - Status-list slots, on the computer that gave a grant, stay with the terminal command `vouch revoke` there.
 
-## Every decision is recorded (new in 4.5.0)
+## Every decision is recorded (new in 5.0.0)
 
 A guard writes one line for each decision, allowed or refused, before its answer goes back. The file is `vouch-audit.jsonl` next to your policy file, or in the working directory when the rules are written in code. Each line holds the time, the agent's DID, the tool or action, what it acts on, the decision, the reason for a refusal, the credential's id and the policy's id. It never holds the call's arguments or the credential. Read it with `vouch history <DID>`.
 
@@ -178,13 +232,47 @@ new Guard(policy, new Guard.Options().audit(Audit.defaultPlace().required()));  
 - With `required()`, a call whose line could not be written is refused with the reason `audit not written`.
 - Several guards and processes, in any language, can share one file safely.
 
+## Heartbeats (Java)
+
+An agent proves every interval that it is still running and still itself. A vitals service answers with a short-lived live pass the agent sends with each call.
+
+```java
+AgentIdentity agent = AgentIdentity.create((String) null);
+Vitals vitals = new Vitals(AgentIdentity.create((String) null));    // runs apart from the agent
+
+// One heartbeat at a time
+String livePass = vitals.check(agent.heartbeat(vitals.did()));
+
+// Or on a timer, every 60 seconds
+agent.startHeartbeats(vitals, 60, problem -> System.err.println(problem));
+String latest = agent.livePass();    // null when there is no valid pass
+agent.stopHeartbeats();
+```
+
+`check` throws `HeartbeatRefused` when the service says no; its message says why. A vitals service never gives a live pass to a heartbeat from its own DID or key. For a service somewhere else, call `agent.startHeartbeats(did, send)` with your own function that sends the heartbeat and gives back the answer, both as JSON. `HeartbeatSession` and `CanaryChain` are there when you want to run the steps yourself.
+
+## The caller's workload (new in 5.0.0)
+
+The guard can read the caller's SPIFFE ID from its TLS client certificate. An ID your code passes in then does not count.
+
+```java
+Guard gate = new Guard(policy, new Guard.Options()
+        .spiffe(bindings)  // which workload each agent runs as
+        .peerCertificate(new PeerCertificate(Map.of("example.org", caPem))));
+gate.check(credential, new Call("read", resource).peerCertificate(chain));  // DER, leaf first
+```
+
+Certificates may use ECDSA P-256 or P-384 with SHA-256 or SHA-384, RSA (PKCS #1 v1.5 or PSS) of 2048 to 16384 bits with SHA-256, SHA-384 or SHA-512, and ML-DSA-44, ML-DSA-65 and ML-DSA-87 (RFC 9881). An ML-DSA certificate marked for encryption is refused too. Anything else, such as Ed25519, P-521, SHA-1 or a smaller RSA key, is refused by name.
+
+`Guard.callResource(argumentsJson, "reports/{path}")` gives what a call must name as its resource.
+
 ## Check a credential with your agent
 
 ```java
 import com.vouchprotocol.core.*;
 
-VouchAgent agent = VouchAgent.create("agent.example");
-agent.trust("did:web:partner.example", partnerPublicKeyB64);   // an issuer you accept
+AgentIdentity agent = AgentIdentity.create("agent.example");
+agent.trust("did:web:partner.example", partnerPublicKeyB64, partnerMldsaPublicKeyB64);   // an issuer you accept
 
 if (agent.verify(credentialJson)) {
     VouchCredentials.Credential asked = new VouchCredentials.Credential(credentialJson);
@@ -195,7 +283,7 @@ if (agent.verify(credentialJson)) {
 `verify` says yes only when all of this is true:
 
 - The issuer is this agent, or one you named with `trust`. A did:key counts only once you have named it.
-- The signature is good, and that issuer's key made it.
+- The signatures are good, and that issuer's keys made them: the Ed25519 one, and the post-quantum one under the ML-DSA key you gave to trust.
 - The credential has started and has not ended (30 seconds of slack).
 - If it comes with grants, they start at an issuer you trust and every step allows the next.
 - You see it for the first time. A credential that lasts more than 12 hours can be shown again.
@@ -205,12 +293,11 @@ if (agent.verify(credentialJson)) {
 
 - **It does not compare the credential with the call you are about to run.** Read its action, target and resource, and check that they are the ones of this call.
 - **It fetches nothing.** It does not look up a DID document or a status list.
-- **It does not check post-quantum signatures.** It refuses a credential that carries one. `Vouch.verifyDecision` checks those.
 - **It remembers used credentials only in this agent object.** Another server, or the same program after a restart, does not know them.
 
-`VouchAgent.verifyWith(credentialJson, publicKeyB64)` is a smaller check. It checks the signature and the dates under the key you give. It does not look at the issuer, at used credentials or at status lists.
+`AgentIdentity.verifyWith(credentialJson, publicKeyB64, mldsaPublicKeyB64)` is a smaller check. It checks the signatures and the dates under the keys you give. A credential with a post-quantum proof needs the ML-DSA key. It does not look at the issuer, at used credentials or at status lists.
 
-### Cancelled credentials (new in the next release)
+### Cancelled credentials (new in 5.0.0)
 
 An issuer can cancel a credential before it ends. It writes that in a status list, a signed file on its website, and the credential names the file. `verify` does not fetch the file. So it refuses such a credential, with the reason `status_unavailable`, unless you say one of these:
 
@@ -229,9 +316,25 @@ if (!outcome.valid()) System.out.println(outcome.reason());
 
 Fetch a list over https, and only from the website of an issuer you trust. `verify` then checks that the issuer signed the list and that it has not ended. A cancelled credential is refused with `revoked` or `suspended`. When a grant is the one that was cancelled, the reason starts with `delegation_`. A grant can name its own status list. Hand that one over too: its URL is in the grant's `credentialStatus.statusListCredential`.
 
-`VouchAgent.load(did, seedB64, publicKeyB64)` brings back a saved identity. The public key must be the seed's, and a did:key must be that key's own. If they are not, it throws a `VouchAgentException`. Only a did:key is compared with the key. For any other DID, such as a did:web, it checks only that the public key is the seed's. The public key is the text the seed's key gives in base64 or base64url, with or without the "=" at the end.
+`AgentIdentity.load(did, seedB64, publicKeyB64)` brings back a saved identity. The public key must be the seed's, and a did:key must be that key's own. If they are not, it throws a `AgentIdentityException`. Only a did:key is compared with the key. For any other DID, such as a did:web, it checks only that the public key is the seed's. The public key is the text the seed's key gives in base64 or base64url, with or without the "=" at the end.
 
-## Audit trail, history and actions that wait (new in the next release)
+## Post-quantum by default
+
+`sign`, `delegate` and `issueReplica` put two proofs on each credential: one made with the Ed25519 key and one made with the ML-DSA key. `verify` asks for both.
+
+A DID holds only the Ed25519 key. So when you trust an issuer, give its ML-DSA key too. The issuer reads it with `mldsaPublicKeyB64()`.
+
+```java
+server.trust(partnerDid, partnerPublicKeyB64, partnerMldsaPublicKeyB64);
+```
+
+- `AgentIdentity.create(null)` makes an ML-DSA-44 key. `AgentIdentity.create(null, 300, "mldsa65-jcs-2024")` makes an ML-DSA-65 key instead. `Vouch.generateMldsa("ML-DSA-87")` makes an ML-DSA-87 key, but nothing signs or verifies with ML-DSA-87 yet.
+- To sign with the Ed25519 key alone, use `postQuantum(false)` on `SignOptions`, `DelegateOptions`, `ReplicaOptions` or `VouchTools.SignToolsOptions`, pass `false` as the last argument of `call`, `VouchFleet.enrollDevice` and `VouchMedia.bindMediaIdentity`, or set `postQuantum = false` in `RootOfTrust.BuildOptions`. An identity with no ML-DSA key, such as one loaded from an Ed25519 key alone or one whose key is held elsewhere, has to do this.
+- To accept a credential with the Ed25519 proof alone, use `requirePostQuantum(false)` on `AgentVerifyOptions` or `VerifyOptions`, pass `false` as the last argument of the longest `VouchFleet.verifyDelegatedChain`, or set `requirePostQuantum = false` in `RootOfTrust.ChainOptions`. This works only while you know no ML-DSA key for that issuer. Once you know one, its proof is always needed. Pin a did:key issuer's ML-DSA key with the `mldsaKeys` map of those calls.
+- Reasoned actions and escrow receipts carry the same two proofs. To sign one, give `mldsaSecretKey` and `mldsaPublicKey` beside the seed, or `"postQuantum": false`. To check one, give the signer's ML-DSA Multikey as `mldsaPublicKey` (the escrow's as `escrowMldsaPublicKey`), or `"requirePostQuantum": false` to accept the Ed25519 proof alone.
+- An ML-DSA key is written as a Multikey that starts with "u". The older "z" form is refused.
+
+## Audit trail, history and actions that wait (new in 5.0.0)
 
 Keep a log where a changed or missing line shows, look back at what an agent
 did, pass on a permission with limits, and make a big action wait so a person
@@ -255,34 +358,32 @@ val signed = sign(credentialJson, kp.seed, "${kp.didKey}#key-1", "2026-04-26T10:
 val ok = verifyProof(signed, kp.publicKey)     // ByteArray keys, native types
 ```
 
-## Trust data (new in the next release)
+## Trust data (new in 5.0.0)
 
 `StatusList`, `Attenuation`, `LivePass`, `RootOfTrust`, `DidKey`, `Multikey` and `ProtocolTime` cover cancelled credential lists, the narrowing check, live passes, following an agent back to its organization, and keys and times. Each one gives the same answers as the Python SDK. Sign a status list before you publish it.
 
 ## Names shared with the other SDKs
 
-The same thing has the same name in every Vouch Protocol SDK. The earlier names keep working and give the same answer.
+The same thing has the same name in every Vouch Protocol SDK, and each thing has one name.
 
-(The options form, with `VerifyOptions` and `trustedRoot`, is new in 4.5.0; on 4.4.1 pass the values by position, with `verifyWithRoots` for trusted roots.)
-
-- `Vouch.verifyWithKeys(credentialJson, options)` verifies a credential with the keys you hold. The options are `publicKeyB64` (required), `mldsa44PublicKeyB64`, `slhdsa128PublicKeyB64`, `now`, `clockSkewSeconds`, `trustedRoot` and `requirePostQuantum`. C++, .NET and Swift use the same option names. The positional `verifyWithKeys`, `verifyWithRoots` and `verifyWithRootKeys` are the earlier forms.
+- `Vouch.verifyWithKeys(credentialJson, options)` verifies a credential with the keys you hold. The options are `publicKeyB64` (required), `mldsaPublicKeyB64`, `slhdsa128PublicKeyB64`, `now`, `clockSkewSeconds`, `trustedRoot` and `requirePostQuantum`. C++, .NET and Swift use the same option names.
 - `trustedRoot` says who may start a chain of grants: one DID, a list of DIDs, or a map from DID to key. With none, or with an empty list, nobody is trusted.
-- `VouchFleet.verifyDelegatedChain(credentials, trustedRoot)` takes its trusted root by position, as a map from DID to key.
-- `Vouch.attachProof` (new in the next release) adds one signature (Ed25519) to a finished credential. `Vouch.sign` is its earlier name.
-- `Vouch.generateSlhdsa128` makes an SLH-DSA key pair. `Vouch.slhdsa128Generate` is its earlier name.
+- `VouchFleet.verifyDelegatedChain(credentials, trustedRoot)` takes its trusted root by position, as a map from DID to key. Its longest form also takes `mldsaKeys` (DID to ML-DSA key, base64) and `requirePostQuantum`.
+- `Vouch.attachProof` (new in 5.0.0) adds one signature (Ed25519) to a finished credential.
+- `Vouch.generateSlhdsa128` makes an SLH-DSA key pair.
 
 ```java
 String answer = Vouch.verifyWithKeys(credentialJson,
     new VerifyOptions().publicKeyB64(publicB64).trustedRoot("did:web:yourcompany.com"));
 ```
 
-There are three signatures: Ed25519, ML-DSA-44 and SLH-DSA. `verifyWithKeys` always needs the Ed25519 signature. Giving the ML-DSA-44 key or the SLH-DSA key makes that signature required too.
+There are three signatures: Ed25519, ML-DSA (ML-DSA-44 or ML-DSA-65; the key's length says which) and SLH-DSA. `verifyWithKeys` always needs the Ed25519 signature. It also needs a post-quantum signature, unless `requirePostQuantum` is false. Giving the ML-DSA key or the SLH-DSA key makes that signature required too.
 
 ## Text rules
 
 A call that sends text holding a zero character, or half of a character pair, stops with a clear error. Text goes to the core as UTF-8 on every computer. A credential or answer is read as JSON only: a key named twice in one object is refused.
 
-## Help for errors (new in the next release)
+## Help for errors (new in 5.0.0)
 
 A `Vouch.VouchException` has a `help()` method that says what to do next, in one or two plain sentences, or `null` when there is none. The error message is the same as before. `Vouch.helpFor(reason, detail)` looks up the help for a reason you already have.
 
@@ -292,9 +393,9 @@ When a chain of grants is refused, or a credential was already used, there is al
 
 Each block needs `import com.vouchprotocol.core.*;` and the imports shown at its top. A later block may use `me`, `boss` or an identity made in an earlier one. Names a block does not declare, such as `keyService`, `mcpListTools`, `livePassJson` or `token`, stand for your own code or for what you received. `field` reads one text value from a JSON answer. `object` reads JSON text into a `Map` and `json` writes it back, with the JSON library you already use.
 
-Version 4.4.0 has `Vouch`, `VouchAgent`, `VouchCredentials`, `VouchFleet` and `VouchRobotics`. Every other class named below is new in the next release, and so are `Vouch.attachProof`, `Vouch.helpFor` and `Vouch.generateSlhdsa128`. In 4.4.0, `Vouch.attachProof` is `Vouch.sign`.
+Version 4.4.0 has `Vouch`, `VouchAgent`, `VouchCredentials`, `VouchFleet` and `VouchRobotics`. Every other class named below is new in 5.0.0, and so are `Vouch.attachProof`, `Vouch.helpFor` and `Vouch.generateSlhdsa128`. In 4.4.0, `Vouch.attachProof` is `Vouch.sign`.
 
-### Identities and signing (new in the next release)
+### Identities and signing (new in 5.0.0)
 
 ```java
 AgentIdentity me = AgentIdentity.create("agent.example");
@@ -303,23 +404,26 @@ AgentIdentity again = AgentIdentity.load(me.did());      // load(): the key VOUC
 
 // A key that stays in a key service. You give the public key (Multikey, JWK or PEM text) and a function that signs bytes.
 AgentIdentity held = AgentIdentity.fromBackend("did:web:held.example", kmsPublic, keyService);
+// The ML-DSA key is not here, so it signs with the Ed25519 key alone.
+String paid = held.sign("pay", "bank", "accounts/7", new AgentIdentity.SignOptions().postQuantum(false));
 
 AgentIdentity boss = AgentIdentity.create((String) null);
 AgentIdentity helper = AgentIdentity.create((String) null);
 
 // sign with an amount
 String payment = boss.sign("pay", "billing", "invoices/42",
-    new VouchAgent.SignOptions().amount(25).validSeconds(60));
+    new AgentIdentity.SignOptions().amount(25).validSeconds(60));
 
 // give a helper part of your permission; the helper signs under it
 String grant = boss.delegate(helper.did(), "read", "crm", "customers",
-    new VouchAgent.DelegateOptions().validSeconds(600));
+    new AgentIdentity.DelegateOptions().validSeconds(600));
 String underGrant = helper.sign("read", "crm", "customers/7",
-    new VouchAgent.SignOptions().parentCredential(grant));
+    new AgentIdentity.SignOptions().parentCredential(grant));
 
-// check it, naming who may start the chain
+// check it, naming who may start the chain; the helper's ML-DSA key is pinned first
+boss.trust(helper.did(), helper.publicKeyB64(), helper.mldsaPublicKeyB64());
 VerifyOutcome outcome = boss.verifyWithOptions(underGrant,
-    new VouchAgent.AgentVerifyOptions().trustedRoot(boss.did()).expectedResource("customers/7"));
+    new AgentIdentity.AgentVerifyOptions().trustedRoot(boss.did()).expectedResource("customers/7"));
 
 // checks the shape and dates only, never the signature
 VerifyOutcome shape = AgentIdentity.checkStructureOnly(underGrant, "customers/7");
@@ -335,7 +439,7 @@ String proof = Vouch.buildProof(doc, seedB64, didKey + "#key-1", created);      
 String signedDoc = Vouch.attachProof(doc, seedB64, didKey + "#key-1", created);   // the document with its proof
 ```
 
-### Signing tool calls (new in the next release)
+### Signing tool calls (new in 5.0.0)
 
 ```java
 import java.util.*;
@@ -355,7 +459,7 @@ Function<String, String> pay = VouchTools.signTools(me, tools, new VouchTools.Si
 pay.apply("{\"invoice\":\"42\",\"cost\":10}");
 ```
 
-### More guard checks (new in the next release)
+### More guard checks (new in 5.0.0)
 
 ```java
 import java.time.Instant;
@@ -422,9 +526,11 @@ VouchFleet.DeviceRegistry devices = new VouchFleet.DeviceRegistry();
 String deviceGrant = VouchFleet.enrollDevice(root, device.did(), "read", "sensors", "line-1");
 devices.enroll(device.did(), deviceGrant);
 String reading = device.sign("read", "sensors", "line-1/temp",
-    new VouchAgent.SignOptions().parentCredential(deviceGrant));
+    new AgentIdentity.SignOptions().parentCredential(deviceGrant));
+// both carry two proofs; a did:key names only its Ed25519 key, so the ML-DSA keys are pinned
 VouchFleet.ChainResult chain = VouchFleet.verifyDelegatedChain(
-    List.of(deviceGrant, reading), Map.of(root.did(), root.publicKeyB64()));
+    List.of(deviceGrant, reading), Map.of(root.did(), root.publicKeyB64()), null, 30, null, null, null, true, null,
+    Map.of(root.did(), root.mldsaPublicKeyB64(), device.did(), device.mldsaPublicKeyB64()), true);
 devices.revoke(device.did());
 
 // does each link stay inside the one before it? A link is who, to whom, what and until when.
@@ -465,8 +571,11 @@ String state = Vouch.verifyAuthorityStateBound(stateJson, request);     // {"val
 
 // follow an agent back to its organization and a root you trust
 String recognized = RootOfTrust.buildRecognizedIssuer(rootKey, org.did(), null, null);
-String identity = RootOfTrust.buildAgentIdentity(org, agent.did(), "{\"owner\":\"Acme\"}", null);
-RootOfTrust.ChainResult trusted = RootOfTrust.verifyIdentityChain(identity, recognized, rootKey.did());
+String identity = RootOfTrust.buildAgentIdentityCredential(org, agent.did(), "{\"owner\":\"Acme\"}", null);
+// each link carries two proofs; pin the ML-DSA keys of the root and the organization
+RootOfTrust.ChainOptions pins = new RootOfTrust.ChainOptions();
+pins.mldsaKeys = Map.of(rootKey.did(), rootKey.mldsaPublicKeyB64(), org.did(), org.mldsaPublicKeyB64());
+RootOfTrust.ChainResult trusted = RootOfTrust.verifyIdentityChain(identity, recognized, rootKey.did(), pins);
 
 // check a did:webvh log you downloaded
 String resolved = Vouch.verifyDidWebvhLog("{\"did\":\"" + webvhDid + "\",\"log\":"
@@ -478,7 +587,7 @@ String canonical = Vouch.canonicalize("{\"b\":2,\"a\":1}");       // {"a":1,"b":
 Instant when = ProtocolTime.parseProtocolTime("2026-04-26T10:00:00Z");
 ```
 
-### Records and reasons (new in the next release)
+### Records and reasons (new in 5.0.0)
 
 ```java
 // Accountability and Reasoning take JSON and give JSON.
@@ -507,7 +616,9 @@ String anchor = Vouch.reasoningRules("{\"fn\":\"evidenceAnchor\",\"claim\":\"the
     + "\"reference\":\"urn:msg:42\",\"evidence\":{\"text\":\"pay it\"},\"anchorType\":\"record\"}");
 String why = Vouch.reasoningRules("{\"fn\":\"buildJustification\",\"intent\":" + intent
     + ",\"anchors\":[" + anchor + "]}");
-String reasoned = Reasoning.signReasonedAction("{\"seed\":\"" + seed + "\",\"issuerDid\":\"" + did
+Map<String, Object> pq = object(Vouch.generateMldsa());      // the signer's ML-DSA key pair
+String reasoned = Reasoning.signReasonedAction("{\"mldsaSecretKey\":\"" + pq.get("secret_b64")
+    + "\",\"mldsaPublicKey\":\"" + pq.get("public_b64") + "\",\"seed\":\"" + seed + "\",\"issuerDid\":\"" + did
     + "\",\"verificationMethod\":\"" + did + "#key-1\",\"intent\":" + intent + ",\"justification\":" + why
     + ",\"validFrom\":\"2026-07-01T12:00:00Z\",\"credentialId\":\"urn:uuid:1\"}");
 
@@ -549,7 +660,7 @@ String signature = Vouch.thresholdAggregate(message, json(commitments), json(par
     json(group.get("group_public_key")));                       // one ordinary Ed25519 signature
 
 // post-quantum: Ed25519 and ML-DSA-44 as two separate proofs
-String mldsa = Vouch.generateMldsa44();
+String mldsa = Vouch.generateMldsa();
 String dual = Vouch.signDual("{\"issuer\":\"" + didKey + "\",\"note\":\"hello\"}", seed,
     field(mldsa, "secret_b64"), field(mldsa, "public_b64"), didKey + "#key-1", didKey + "#key-2",
     "2026-04-26T10:00:00Z");
@@ -560,7 +671,7 @@ String slh = Vouch.generateSlhdsa128();                          // {secretKey, 
 String sig = Vouch.slhdsa128Sign("{\"secretKey\":\"" + field(slh, "secretKey") + "\",\"message\":\"aGVsbG8=\"}");
 ```
 
-### Sidecar and safe fetching (new in the next release)
+### Sidecar and safe fetching (new in 5.0.0)
 
 ```java
 // the sidecar holds the key; your app asks it to sign
@@ -573,25 +684,31 @@ String listJson = VouchFetch.safeFetchJson("https://vouch-protocol.org/.well-kno
 
 ### Robots, media and delivery
 
-`VouchMedia` and `VouchTransport` are new in the next release.
+`VouchMedia` and `VouchTransport` are new in 5.0.0.
 
 ```java
 import java.util.*;
 
+// robot credentials carry two proofs: the Ed25519 proof and an ML-DSA-44 proof.
+// Vouch.generateMldsa() gives {secret_b64, public_b64, multikey}; read it with your JSON library.
+String signer = ",\"mldsaSecretKey\":\"" + mldsaSecret + "\",\"mldsaPublicKey\":\"" + mldsaPublic + "\"}";
+
 // a robot's identity. attestation is its secure chip's signature over the robot's key.
 String params = "{\"robotDid\":\"" + did + "\",\"make\":\"Acme\",\"model\":\"AR-7\",\"serial\":\"SN-1\","
     + "\"rootKind\":\"TPM\",\"rootPublicMultibase\":\"z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK\","
-    + "\"attestation\":\"" + attestation + "\",\"validFrom\":\"2026-01-01T00:00:00Z\"}";
-String robot = VouchRobotics.mintIdentity(seed, params);
+    + "\"attestation\":\"" + attestation + "\",\"validFrom\":\"2026-01-01T00:00:00Z\"" + signer;
+String robot = VouchRobotics.mintRobotIdentity(seed, params);
 
-// check an identity a robot shows you; "null" means no
-String subject = VouchRobotics.verifyIdentity(robotCredential, robotKey, "did:web:robot.example.com");
+// check an identity a robot shows you, with its ML-DSA key pinned; "null" means no
+String subject = VouchRobotics.verifyRobotIdentity(robotCredential, robotKey, "did:web:robot.example.com",
+    "{\"mldsaKeys\":{\"did:web:robot.example.com\":\"" + robotMldsaMultikey + "\"}}");
 
 // what the robot may do, and one action checked against it
-String scope = VouchRobotics.buildScope(seed, "{\"issuerDid\":\"" + did + "\",\"subjectDid\":\"did:web:r\","
-    + "\"maxSpeedMps\":1.5,\"allowedZones\":[\"cell-3\"],\"validFrom\":\"2026-01-01T00:00:00Z\"}");
-String verdict = VouchRobotics.checkAction(scope, "{\"speedMps\":0.2,\"zone\":\"cell-3\"}",
-    publicB64, did, null);      // {"ok":true,...}
+String scope = VouchRobotics.buildPhysicalScopeCredential(seed, "{\"issuerDid\":\"" + did + "\",\"subjectDid\":\"did:web:r\","
+    + "\"maxSpeedMps\":1.5,\"allowedZones\":[\"cell-3\"],\"validFrom\":\"2026-01-01T00:00:00Z\"" + signer);
+String verdict = VouchRobotics.checkSignedPhysicalAction(scope, "{\"speedMps\":0.2,\"zone\":\"cell-3\"}",
+    publicB64, did, null, "{\"mldsaKeys\":{\"" + did + "\":\"" + mldsaMultikey + "\"}}");      // {"ok":true,...}
+// a credential with the Ed25519 proof alone passes only with "{\"requirePostQuantum\":false}"
 
 // sign a file, then check it
 String record = (String) VouchMedia.signImageNative(file, seedBytes,
@@ -610,7 +727,7 @@ VouchTransport.Transport http = new VouchTransport.Transport() {
 VouchTransport.DeliveryResult sent = new VouchTransport.TransportManager(List.of(http)).dispatch(wire);
 ```
 
-### Why a credential was refused (new in the next release)
+### Why a credential was refused (new in 5.0.0)
 
 `Vouch.verifyDecision` answers in JSON. `reason` says which check failed. `windowTime` is the signed end or start time of a credential that is out of date. `revokedEntry` is what your own revoked list names. `cause`, when present, says more: for an out of date credential it confirms that the signature holds, and for a grant or status list it says which proof was the problem.
 
@@ -620,7 +737,7 @@ import java.time.Instant;
 import java.util.*;
 
 AgentIdentity bot = AgentIdentity.create((String) null);
-String old = bot.sign("read", "crm", "customers/7", new VouchAgent.SignOptions().validSeconds(60));
+String old = bot.sign("read", "crm", "customers/7", new AgentIdentity.SignOptions().validSeconds(60));
 
 Map<String, Object> ask = new LinkedHashMap<>();
 ask.put("credential", old);
@@ -634,7 +751,7 @@ String stopped = Vouch.verifyDecision(json(ask));    // "reason" and "revokedEnt
 System.out.println(late + "\n" + stopped);
 ```
 
-### Limit how long a grant lasts, and leave things out (new in the next release)
+### Limit how long a grant lasts, and leave things out (new in 5.0.0)
 
 `maxGrantLifetime` refuses a grant that lasts longer than you allow. `except` cuts a part out of one rule. In `vouch-policy.json` they are `credential.maxGrantLifetime` and a rule's `except` list.
 
@@ -651,16 +768,16 @@ Rules limited = new Rules().target("crm").trustedRoot(boss.did())
 Guard door = new Guard(limited);
 
 String shortGrant = boss.delegate(helper.did(), "read", "crm", "customers",
-    new VouchAgent.DelegateOptions().validSeconds(600));
+    new AgentIdentity.DelegateOptions().validSeconds(600));
 
 for (String name : List.of("customers/7", "customers/vip/1")) {
-    String call = helper.sign("read", "crm", name, new VouchAgent.SignOptions().parentCredential(shortGrant));
+    String call = helper.sign("read", "crm", name, new AgentIdentity.SignOptions().parentCredential(shortGrant));
     Decision answer = door.check(call, new Call("read", name));
     System.out.println(name + ": " + answer.allowed() + " " + answer.reason());   // yes, then no
 }
 ```
 
-### Gemini Robotics tool calls (new in the next release)
+### Gemini Robotics tool calls (new in 5.0.0)
 
 A guard checks each robot tool call that Gemini Robotics-ER 2 asks for before the tool runs: it must fit the robot's signed grant, work area and limits. A refused call never reaches the hardware, and the model gets the reason in plain words.
 
@@ -670,12 +787,17 @@ import java.time.Duration;
 import java.util.*;
 
 public class GuardARobot {
-    // The keys come from your own key store: 32-byte seeds, and the operator's public key in base64.
+    // The keys come from your own key store: each party's 32-byte Ed25519 seed and
+    // ML-DSA-44 key pair, and the operator's Ed25519 public key in base64.
     static void moveTheArm(String operatorDid, byte[] operatorSeed, String operatorPublicKey,
-                           String robotDid, byte[] robotSeed) {
+                           byte[] operatorMldsaSecret, byte[] operatorMldsaPublic,
+                           String robotDid, byte[] robotSeed,
+                           byte[] robotMldsaSecret, byte[] robotMldsaPublic) {
         // The operator signs what this robot may do, once.
         Map<String, Object> grant = RobotTools.issueRobotGrant(operatorDid, operatorSeed, new RobotGrantOptions()
             .robot(robotDid)
+            .mldsaSecretKey(operatorMldsaSecret)
+            .mldsaPublicKey(operatorMldsaPublic)
             .tools(List.of("move_arm"))
             .area(Map.of("type", "box", "minM", List.of(0, 0, 0), "maxM", List.of(1, 1, 1)))
             .limits(Map.of("maxForceN", 20, "maxSpeedMps", 0.5))
@@ -687,12 +809,18 @@ public class GuardARobot {
             "robotTool", Map.of("force", 0)),
             call -> "moved");
 
+        // The pin the robot trusts the operator by: both public keys.
+        Map<String, Object> operatorPin = Map.of("ed25519", operatorPublicKey,
+            "mldsa", Multikey.encodeMldsaPublic(operatorMldsaPublic));
+
         RobotToolsOptions options = new RobotToolsOptions()
+            .mldsaSecretKey(robotMldsaSecret)
+            .mldsaPublicKey(robotMldsaPublic)
             .nearHumans(() -> false)
             .onRecord(line -> System.out.println(line));   // the record sink
 
         try (RobotTools tools = new RobotTools(List.of(moveArm), robotDid, robotSeed, grant,
-                Map.of(operatorDid, operatorPublicKey), options)) {
+                Map.of(operatorDid, operatorPin), options)) {
             Map<String, Object> response =
                 tools.call("move_arm", Map.of("x", 0.2, "y", 0.3, "z", 0.1, "speed_mps", 0.2));
             System.out.println(response);   // {output=moved}
@@ -701,10 +829,14 @@ public class GuardARobot {
 }
 ```
 
+- Every grant, signed call, approval and hand-over carries two proofs, Ed25519 and ML-DSA-44, and both must hold. So each entry in the trust map, `approvers`, `peers` and `stopAuthorities` is a pin: `{"ed25519": key, "mldsa": Multikey}`.
+- The robot, the operator (`RobotGrantOptions`) and a peer sending a message (`robotPeerMessage`) each give their ML-DSA key pair.
+- `postQuantum(false)` is the opt-out, and it is logged: the robot signs with Ed25519 alone, and a signer pinned by its Ed25519 key alone is accepted. A pinned ML-DSA key still needs its proof.
+- An emergency stop counts with its Ed25519 proof alone.
 - The record sink is `onRecord`. It gets each decision line before the tool runs. If it throws, the call is refused.
 - `declarations()` gives the Gemini function declarations to hand to the model.
-- `close()` (here through try-with-resources) wipes the guard's copy of the robot's seed. Calls after that throw.
-- For a did:web robot, give `checkMotorCommand` the robot's public key with `MotorCommand.robotKey(...)`.
+- `close()` (here through try-with-resources) wipes the guard's copy of the robot's seed and ML-DSA secret key. Calls after that throw.
+- Give `checkMotorCommand` the robot's pin with `MotorCommand.robotKey(...)`. Its ML-DSA key is not in its DID, so this is needed for a did:key robot too.
 
 The full guide, with approvals, stops, image points and hand-off tools, is [Gemini Robotics-ER 2 with Vouch Protocol](https://github.com/vouch-protocol/vouch/blob/main/docs/integrations/gemini-robotics.md).
 
@@ -721,12 +853,12 @@ java -cp build/classes:lib/jna-5.14.0.jar -Djna.library.path=$(pwd)/lib com.vouc
 
 ## Budgets, pacing, reputation and task limits
 
-New in the next release. Give an agent a spending budget, keep its total across a restart, hold a training run to an agreed pace, score an agent from signed receipts, and limit each tool call of a task. The names match Python's, and so do the refusal words.
+New in 5.0.0. Give an agent a spending budget, keep its total across a restart, hold a training run to an agreed pace, score an agent from signed receipts, and limit each tool call of a task. The names match Python's, and so do the refusal words.
 
 Start with `BudgetVerifier`, `FileLimitStore`, `PaceKeeper`, `ReputationEngine`, `Governor.compileTask`, `TaskGrantGuard`, `IssuingEpochs`. The guide is at https://vouch-protocol.org/help/#limits-every-language
 
 `FileLimitStore` keeps totals over a restart on Linux, macOS and Windows. The file and its folder have to be yours alone. On Windows the store reads who owns them and who may change them, and it makes a new file for your user only. If other users could change them, it refuses and shows the command that fixes it.
 
-Also new in the next release: a signed list of an operator's devices. Start with `Pacing.enrollCensusDevice` and `Pacing.buildCensus`.
+Also new in 5.0.0: a signed list of an operator's devices. Start with `Pacing.enrollCensusDevice` and `Pacing.buildCensus`.
 
-Also new in the next release: the other pacing rules, one class for each part, such as `PacingOrdering.provePosition`, `PacingPrereg.decideStepAdmission`, `PacingCustody.admitWorkload` and `PacingRestraint.attestRestraint`. Records go in and come out as JSON text.
+Also new in 5.0.0: the other pacing rules, one class for each part, such as `PacingOrdering.provePosition`, `PacingPrereg.decideStepAdmission`, `PacingCustody.admitWorkload` and `PacingRestraint.attestRestraint`. Records go in and come out as JSON text.

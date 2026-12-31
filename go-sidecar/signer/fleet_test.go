@@ -17,11 +17,11 @@ func rootAndDeviceSigners(t *testing.T) (*Signer, *Signer, string, string) {
 	if err != nil {
 		t.Fatalf("GenerateIdentity device: %v", err)
 	}
-	rootSigner, err := New(Config{DID: root.DID, Ed25519Seed: root.Seed, DefaultExpirySeconds: 300})
+	rootSigner, err := New(Config{DID: root.DID, Ed25519Seed: root.Seed, DefaultExpirySeconds: 300, MLDSAPrivateKey: testMLDSAKey(t)})
 	if err != nil {
 		t.Fatalf("New root: %v", err)
 	}
-	deviceSigner, err := New(Config{DID: device.DID, Ed25519Seed: device.Seed, DefaultExpirySeconds: 300})
+	deviceSigner, err := New(Config{DID: device.DID, Ed25519Seed: device.Seed, DefaultExpirySeconds: 300, MLDSAPrivateKey: testMLDSAKey(t)})
 	if err != nil {
 		t.Fatalf("New device: %v", err)
 	}
@@ -51,7 +51,7 @@ func TestEnrollAndVerifyChain(t *testing.T) {
 	grant, action := signedChain(t, root, device, deviceDID)
 
 	result := VerifyDelegatedChain([]map[string]any{grant, action}, VerifyDelegatedChainOptions{
-		TrustedRoots: map[string][]byte{rootDID: root.PublicKeyEd25519()},
+		TrustedRoot: map[string][]byte{rootDID: root.PublicKeyEd25519()},
 	})
 	if !result.OK {
 		t.Fatalf("expected ok, got reason: %s", result.Reason)
@@ -72,7 +72,7 @@ func TestUntrustedRootRejected(t *testing.T) {
 	grant, action := signedChain(t, root, device, deviceDID)
 
 	result := VerifyDelegatedChain([]map[string]any{grant, action}, VerifyDelegatedChainOptions{
-		TrustedRoots: map[string][]byte{},
+		TrustedRoot: map[string][]byte{},
 	})
 	if result.OK {
 		t.Fatal("expected untrusted root to be rejected")
@@ -92,7 +92,7 @@ func TestWrongDeviceIssuerRejected(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GenerateIdentity impostor: %v", err)
 	}
-	impostorSigner, err := New(Config{DID: impostor.DID, Ed25519Seed: impostor.Seed, DefaultExpirySeconds: 300})
+	impostorSigner, err := New(Config{DID: impostor.DID, Ed25519Seed: impostor.Seed, DefaultExpirySeconds: 300, MLDSAPrivateKey: testMLDSAKey(t)})
 	if err != nil {
 		t.Fatalf("New impostor: %v", err)
 	}
@@ -112,7 +112,7 @@ func TestWrongDeviceIssuerRejected(t *testing.T) {
 	}
 
 	result := VerifyDelegatedChain([]map[string]any{grant, action}, VerifyDelegatedChainOptions{
-		TrustedRoots: map[string][]byte{rootDID: root.PublicKeyEd25519()},
+		TrustedRoot: map[string][]byte{rootDID: root.PublicKeyEd25519()},
 	})
 	if result.OK {
 		t.Fatal("expected wrong device issuer to be rejected")
@@ -125,7 +125,7 @@ func TestTamperedActionRejected(t *testing.T) {
 	action["credentialSubject"].(map[string]any)["intent"].(map[string]any)["resource"] = "https://api.bank/invoices/evil"
 
 	result := VerifyDelegatedChain([]map[string]any{grant, action}, VerifyDelegatedChainOptions{
-		TrustedRoots: map[string][]byte{rootDID: root.PublicKeyEd25519()},
+		TrustedRoot: map[string][]byte{rootDID: root.PublicKeyEd25519()},
 	})
 	if result.OK {
 		t.Fatal("expected tampered action to be rejected")
@@ -138,13 +138,13 @@ func TestLeafIntentPolicy(t *testing.T) {
 	roots := map[string][]byte{rootDID: root.PublicKeyEd25519()}
 
 	ok := VerifyDelegatedChain([]map[string]any{grant, action}, VerifyDelegatedChainOptions{
-		TrustedRoots: roots, RequireAction: "charge",
+		TrustedRoot: roots, RequireAction: "charge",
 	})
 	if !ok.OK {
 		t.Fatalf("expected charge action to pass policy, reason: %s", ok.Reason)
 	}
 	bad := VerifyDelegatedChain([]map[string]any{grant, action}, VerifyDelegatedChainOptions{
-		TrustedRoots: roots, RequireAction: "refund",
+		TrustedRoot: roots, RequireAction: "refund",
 	})
 	if bad.OK {
 		t.Fatal("expected refund policy to reject a charge action")
@@ -156,14 +156,14 @@ func TestRevokedDeviceDIDRejected(t *testing.T) {
 	grant, action := signedChain(t, root, device, deviceDID)
 	roots := map[string][]byte{rootDID: root.PublicKeyEd25519()}
 
-	before := VerifyDelegatedChain([]map[string]any{grant, action}, VerifyDelegatedChainOptions{TrustedRoots: roots})
+	before := VerifyDelegatedChain([]map[string]any{grant, action}, VerifyDelegatedChainOptions{TrustedRoot: roots})
 	if !before.OK {
 		t.Fatalf("expected valid before revocation, reason: %s", before.Reason)
 	}
 
 	after := VerifyDelegatedChain([]map[string]any{grant, action}, VerifyDelegatedChainOptions{
-		TrustedRoots: roots,
-		Revoked:      func(id string) bool { return id == deviceDID },
+		TrustedRoot: roots,
+		Revoked:     func(id string) bool { return id == deviceDID },
 	})
 	if after.OK {
 		t.Fatal("expected revoked device to be rejected")
@@ -182,7 +182,7 @@ func TestDeviceRegistry(t *testing.T) {
 	}
 
 	ok := VerifyDelegatedChain([]map[string]any{grant, action}, VerifyDelegatedChainOptions{
-		TrustedRoots: roots, Revoked: registry.IsRevoked,
+		TrustedRoot: roots, Revoked: registry.IsRevoked,
 	})
 	if !ok.OK {
 		t.Fatalf("expected ok before revoke, reason: %s", ok.Reason)
@@ -193,7 +193,7 @@ func TestDeviceRegistry(t *testing.T) {
 		t.Fatal("expected 0 active devices after revoke")
 	}
 	after := VerifyDelegatedChain([]map[string]any{grant, action}, VerifyDelegatedChainOptions{
-		TrustedRoots: roots, Revoked: registry.IsRevoked,
+		TrustedRoot: roots, Revoked: registry.IsRevoked,
 	})
 	if after.OK {
 		t.Fatal("expected rejection after revoke")
@@ -217,7 +217,7 @@ func TestDidKeyLinkResolvesWithoutTrustMap(t *testing.T) {
 
 	// Only the root key is supplied; the device link (did:key) resolves offline.
 	result := VerifyDelegatedChain([]map[string]any{grant, action}, VerifyDelegatedChainOptions{
-		TrustedRoots: map[string][]byte{rootDID: root.PublicKeyEd25519()},
+		TrustedRoot: map[string][]byte{rootDID: root.PublicKeyEd25519()},
 	})
 	if !result.OK {
 		t.Fatalf("expected did:key link to resolve offline, reason: %s", result.Reason)
@@ -319,7 +319,7 @@ func TestFleetRefusesARevokedLeaf(t *testing.T) {
 	leafList := newHeldList(t, p.a, "https://a.example/status/1", StatusPurposeRevocation)
 	creds := statusChain(t, p, nil, leafList.entry)
 	pub := newPublisher(t, leafList)
-	opts := VerifyDelegatedChainOptions{TrustedRoots: fleetRoots(p.root), StatusFetcher: pub.fetch, WithoutReplay: true}
+	opts := VerifyDelegatedChainOptions{TrustedRoot: fleetRoots(p.root), StatusFetcher: pub.fetch, WithoutReplay: true}
 
 	wantFleet(t, VerifyDelegatedChain(creds, opts), "")
 	if pub.fetches[leafList.list.StatusListID()] != 1 {
@@ -347,7 +347,7 @@ func TestFleetRefusesARevokedRootGrant(t *testing.T) {
 	p := newFlatParties(t)
 	rootList := newHeldList(t, p.root, "https://root.example/status/1", StatusPurposeRevocation)
 	creds := statusChain(t, p, rootList.entry, nil)
-	opts := VerifyDelegatedChainOptions{TrustedRoots: fleetRoots(p.root), StatusFetcher: newPublisher(t, rootList).fetch, WithoutReplay: true}
+	opts := VerifyDelegatedChainOptions{TrustedRoot: fleetRoots(p.root), StatusFetcher: newPublisher(t, rootList).fetch, WithoutReplay: true}
 	wantFleet(t, VerifyDelegatedChain(creds, opts), "")
 	_ = rootList.list.Revoke(rootList.index)
 	wantFleet(t, VerifyDelegatedChain(creds, opts), "credential 0 failed verification")
@@ -360,31 +360,31 @@ func TestFleetRefusesAStatusItCannotEstablish(t *testing.T) {
 	roots := fleetRoots(p.root)
 
 	// No fetcher: the status cannot be read, so it is not a good status.
-	wantFleet(t, VerifyDelegatedChain(creds, VerifyDelegatedChainOptions{TrustedRoots: roots, WithoutReplay: true}),
+	wantFleet(t, VerifyDelegatedChain(creds, VerifyDelegatedChainOptions{TrustedRoot: roots, WithoutReplay: true}),
 		"credential 1 failed verification")
 	// A fetch that fails.
 	failing := func(string) (map[string]any, error) { return nil, errors.New("connection refused") }
-	wantFleet(t, VerifyDelegatedChain(creds, VerifyDelegatedChainOptions{TrustedRoots: roots, StatusFetcher: failing, WithoutReplay: true}),
+	wantFleet(t, VerifyDelegatedChain(creds, VerifyDelegatedChainOptions{TrustedRoot: roots, StatusFetcher: failing, WithoutReplay: true}),
 		"credential 1 failed verification")
 	// A fetch that returns nothing.
 	empty := func(string) (map[string]any, error) { return nil, nil }
-	wantFleet(t, VerifyDelegatedChain(creds, VerifyDelegatedChainOptions{TrustedRoots: roots, StatusFetcher: empty, WithoutReplay: true}),
+	wantFleet(t, VerifyDelegatedChain(creds, VerifyDelegatedChainOptions{TrustedRoot: roots, StatusFetcher: empty, WithoutReplay: true}),
 		"credential 1 failed verification")
 	// A list signed by someone other than the leaf's issuer.
 	forged := func(string) (map[string]any, error) { return leafList.signed(t, p.mallory), nil }
-	wantFleet(t, VerifyDelegatedChain(creds, VerifyDelegatedChainOptions{TrustedRoots: roots, StatusFetcher: forged, WithoutReplay: true}),
+	wantFleet(t, VerifyDelegatedChain(creds, VerifyDelegatedChainOptions{TrustedRoot: roots, StatusFetcher: forged, WithoutReplay: true}),
 		"credential 1 failed verification")
 
 	// A chain with no status entry needs no fetcher.
 	plain := statusChain(t, p, nil, nil)
-	wantFleet(t, VerifyDelegatedChain(plain, VerifyDelegatedChainOptions{TrustedRoots: roots, WithoutReplay: true}), "")
+	wantFleet(t, VerifyDelegatedChain(plain, VerifyDelegatedChainOptions{TrustedRoot: roots, WithoutReplay: true}), "")
 }
 
 func TestFleetRefusesASuspendedLeaf(t *testing.T) {
 	p := newFlatParties(t)
 	suspension := newHeldList(t, p.a, "https://a.example/status/suspended", StatusPurposeSuspension)
 	creds := statusChain(t, p, nil, suspension.entry)
-	opts := VerifyDelegatedChainOptions{TrustedRoots: fleetRoots(p.root), StatusFetcher: newPublisher(t, suspension).fetch, WithoutReplay: true}
+	opts := VerifyDelegatedChainOptions{TrustedRoot: fleetRoots(p.root), StatusFetcher: newPublisher(t, suspension).fetch, WithoutReplay: true}
 	wantFleet(t, VerifyDelegatedChain(creds, opts), "")
 	_ = suspension.list.Revoke(suspension.index)
 	wantFleet(t, VerifyDelegatedChain(creds, opts), "credential 1 failed verification")
@@ -400,19 +400,19 @@ func TestFleetStatusCheckCanBeTurnedOff(t *testing.T) {
 	pub := newPublisher(t, rootList, leafList)
 	roots := fleetRoots(p.root)
 
-	wantFleet(t, VerifyDelegatedChain(creds, VerifyDelegatedChainOptions{TrustedRoots: roots, StatusFetcher: pub.fetch, WithoutReplay: true}),
+	wantFleet(t, VerifyDelegatedChain(creds, VerifyDelegatedChainOptions{TrustedRoot: roots, StatusFetcher: pub.fetch, WithoutReplay: true}),
 		"credential 0 failed verification")
 	pub.fetches = map[string]int{}
-	off := VerifyDelegatedChainOptions{TrustedRoots: roots, StatusFetcher: pub.fetch, WithoutStatusCheck: true, WithoutReplay: true}
+	off := VerifyDelegatedChainOptions{TrustedRoot: roots, StatusFetcher: pub.fetch, WithoutStatusCheck: true, WithoutReplay: true}
 	wantFleet(t, VerifyDelegatedChain(creds, off), "")
 	if len(pub.fetches) != 0 {
 		t.Fatalf("a list was fetched with the status check off: %v", pub.fetches)
 	}
 	// Off with no fetcher at all.
-	wantFleet(t, VerifyDelegatedChain(creds, VerifyDelegatedChainOptions{TrustedRoots: roots, WithoutStatusCheck: true, WithoutReplay: true}), "")
+	wantFleet(t, VerifyDelegatedChain(creds, VerifyDelegatedChainOptions{TrustedRoot: roots, WithoutStatusCheck: true, WithoutReplay: true}), "")
 	// The other checks still run.
 	r := VerifyDelegatedChain(creds, VerifyDelegatedChainOptions{
-		TrustedRoots: roots, WithoutStatusCheck: true, WithoutReplay: true,
+		TrustedRoot: roots, WithoutStatusCheck: true, WithoutReplay: true,
 		Revoked: func(id string) bool { return id == p.a.DID() },
 	})
 	if r.OK || !strings.HasPrefix(r.Reason, "credential 1 issuer ") || !strings.HasSuffix(r.Reason, " is revoked") {
@@ -426,9 +426,9 @@ func TestFleetStatusCheckCanBeTurnedOff(t *testing.T) {
 
 func mustSignHybrid(t *testing.T, s *Signer, opts SignOptions) map[string]any {
 	t.Helper()
-	cred, err := s.SignHybrid(opts)
+	cred, err := s.SignPostQuantum(opts)
 	if err != nil {
-		t.Fatalf("SignHybrid: %v", err)
+		t.Fatalf("SignPostQuantum: %v", err)
 	}
 	return cred
 }
@@ -437,13 +437,13 @@ func TestFleetSaysAPostQuantumCredentialNeedsItsMLDSA44Key(t *testing.T) {
 	p := newFlatParties(t)
 	pqGrant := mustSignHybrid(t, p.root, SignOptions{Intent: grantTo(p.a.DID(), nil), ValidSeconds: 3600})
 	leaf := mustSign(t, p.a, SignOptions{Intent: readIntent(nil), ParentCredential: pqGrant, ValidSeconds: 300})
-	wantFleet(t, fleetOf([]map[string]any{pqGrant, leaf}, fleetRoots(p.root)), "credential 0 needs an ML-DSA-44 key")
+	wantFleet(t, fleetOf([]map[string]any{pqGrant, leaf}, fleetRoots(p.root)), "credential 0 needs an ML-DSA key")
 
 	// A later credential whose issuer is in the trusted roots too.
 	grant := mustSign(t, p.root, SignOptions{Intent: grantTo(p.a.DID(), nil), ValidSeconds: 3600})
 	pqLeaf := mustSignHybrid(t, p.a, SignOptions{Intent: readIntent(nil), ParentCredential: grant, ValidSeconds: 300})
 	creds := []map[string]any{grant, pqLeaf}
-	wantFleet(t, fleetOf(creds, fleetRoots(p.root, p.a)), "credential 1 needs an ML-DSA-44 key")
+	wantFleet(t, fleetOf(creds, fleetRoots(p.root, p.a)), "credential 1 needs an ML-DSA key")
 	// Its key read from its did:key instead: it simply fails.
 	wantFleet(t, fleetOf(creds, fleetRoots(p.root)), "credential 1 failed verification")
 }
@@ -469,6 +469,6 @@ func TestFleetAsksForAnMLDSA44KeyOnlyWithAUsableEd25519Key(t *testing.T) {
 	pqGrant := mustSignHybrid(t, root, SignOptions{Intent: grantTo(a.DID(), nil), ValidSeconds: 3600})
 	leaf := mustSign(t, a, SignOptions{Intent: readIntent(nil), ParentCredential: pqGrant, ValidSeconds: 300})
 	creds := []map[string]any{pqGrant, leaf}
-	wantFleet(t, fleetOf(creds, map[string][]byte{root.DID(): root.PublicKeyEd25519()}), "credential 0 needs an ML-DSA-44 key")
+	wantFleet(t, fleetOf(creds, map[string][]byte{root.DID(): root.PublicKeyEd25519()}), "credential 0 needs an ML-DSA key")
 	wantFleet(t, fleetOf(creds, map[string][]byte{root.DID(): root.PublicKeyEd25519()[:31]}), "credential 0 failed verification")
 }

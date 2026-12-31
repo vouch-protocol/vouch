@@ -8,7 +8,7 @@ import (
 )
 
 // Budgets: a signed limit on what an agent may spend per payment, day, month
-// and payee (new in the next release). The rules, and every reason, are the
+// and payee (new in sidecar 1.0.0). The rules, and every reason, are the
 // Rust core's; this file runs the store and signs. Amounts are decimal text,
 // such as "40.25", never a binary float.
 //

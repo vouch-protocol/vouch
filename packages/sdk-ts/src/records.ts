@@ -1,6 +1,7 @@
 // How a request reaches the accountability and reasoning rules of the core.
 
 import { ruleCall, toJsonText } from './core';
+import { encodeMLDSAPublic } from './multikey';
 
 /** A request: one object, as the Rust core's rules take it, without "fn". */
 export type Params = Record<string, unknown>;
@@ -49,4 +50,9 @@ export function strict(fn: string, params: Params): Answer {
 /** A reasoning rule that takes its records as objects. */
 export function plain(fn: string, params: Params): Answer {
   return ruleCall<Answer>('reasoningRules', named(fn, params));
+}
+
+/** An ML-DSA public key as the core's checks read it: a Multikey. */
+export function mldsaCheckKey(key: unknown): unknown {
+  return key instanceof Uint8Array ? encodeMLDSAPublic(key) : key;
 }

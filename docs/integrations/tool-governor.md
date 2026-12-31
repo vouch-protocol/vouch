@@ -134,7 +134,7 @@ Booleans, null, objects and lists never match, and dates and times get no specia
 - `intent.action`: its one tool;
 - `intent.rate`: the tool's call count as `{"limit": n, "window": w}`, with a window that covers the grant's lifetime, so `n` is the most calls the grant allows;
 - `intent.policy`: the standing grant's policy, carried forward unchanged (a `maxSpend` cap, for example), plus `toolArguments` (the tool's argument rules, as caveats) and, for a tool that spends, `toolAmounts` (its amount argument);
-- `intent.delegateeEpoch`, when issued with `worker_epoch`: the worker's authority epoch the grant was issued under. This is the Vouch Protocol grant epoch, which a guard checks (`vouch.guard.GRANT_EPOCH_KEY`, exported here as `gv.EPOCH_KEY`).
+- `intent.delegateeEpoch`, when issued with `worker_epoch`: the worker's authority epoch the grant was issued under. This is the Vouch Protocol grant epoch, which a guard checks (`vouch.guard.GRANT_EPOCH_KEY`, exported here as `gv.GRANT_EPOCH_KEY`).
 
 The Vouch Protocol signer refuses a grant wider than the standing grant, and attenuation keeps all of this in every grant below it. A standing grant whose policy already has `toolArguments` or `toolAmounts` is refused.
 
@@ -163,7 +163,7 @@ The tool runs `TaskGrantGuard` over the Vouch Protocol guard. `gv.tool_policy` w
 policy = gv.tool_policy(owner_did=owner_did, target="tools", vitals_dids=[vitals_did],
                         tools={"send_email": "routine", "search": "sensitive",
                                "delete_file": "critical", "transfer": "critical"})
-epochs = gv.WorkerEpochs({governor_did: governor_key})
+epochs = gv.AuthorityEpochs({governor_did: governor_key})
 guard = Guard(policy, replay_store=store, escrow_key=escrow_key, authority_source=epochs)
 tool_guard = gv.TaskGrantGuard(guard, governor_did=governor_did, amounts={"transfer": "amount"})
 decision = tool_guard.check(call.credential, "send_email", arguments, live_pass=live_pass)
@@ -217,7 +217,7 @@ Only the task grant's own rate is counted. A rate on the standing grant limits w
 
 A task grant ends at its `validUntil`, or when its calls are used up. To end a worker's authority sooner, when its task completes or the owner cancels it, the governor raises the worker's authority epoch.
 
-The governor keeps each worker's epoch in `gv.IssuingEpochs`. Its `publish` function delivers a signed AuthorityState to every tool's `gv.WorkerEpochs` and to the heartbeat vitals service (which lists the governor in its `trusted_authorities`). `gv.publish_to` makes that function. It gives the state to every tool first and returns the epoch each tool answered, then gives it to the vitals service, and raises when one of them did not take it. The vitals service records the state in the live passes it mints for that worker. Without it, the sensitive and critical tiers refuse the worker (`authority_state_missing`), and so they do for a live pass that records no state.
+The governor keeps each worker's epoch in `gv.IssuingEpochs`. Its `publish` function delivers a signed AuthorityState to every tool's `gv.AuthorityEpochs` and to the heartbeat vitals service (which lists the governor in its `trusted_authorities`). `gv.publish_to` makes that function. It gives the state to every tool first and returns the epoch each tool answered, then gives it to the vitals service, and raises when one of them did not take it. The vitals service records the state in the live passes it mints for that worker. Without it, the sensitive and critical tiers refuse the worker (`authority_state_missing`), and so they do for a live pass that records no state.
 
 ```python
 from vouch.limit_store import FileLimitStore
@@ -242,7 +242,7 @@ Without `store=`, the epochs are kept in memory and end with the process. That s
 
 A worker belongs to one governor: one key and one store. A tool answers with the highest epoch any governor it trusts gave the worker, so give each worker to one governor key. Governors that sign with one key need the same store. In one program they share each worker's epoch, so the `publish` of each has to reach every tool.
 
-Each task grant records the epoch it was issued under (`intent.delegateeEpoch`). A guard whose authority source serves epochs, as `gv.WorkerEpochs` does, refuses a call unless its grant records exactly the worker's current epoch, on every tier, routine included. This is the Vouch Protocol grant-epoch check in `vouch.guard`, and its refusal is `authority not fresh` with the detail `a delegating grant is not under its delegate's current authority epoch` (`gv.DETAIL_EPOCH`). So after a cancel:
+Each task grant records the epoch it was issued under (`intent.delegateeEpoch`). A guard whose authority source serves epochs, as `gv.AuthorityEpochs` does, refuses a call unless its grant records exactly the worker's current epoch, on every tier, routine included. This is the Vouch Protocol grant-epoch check in `vouch.guard`, and its refusal is `authority not fresh` with the detail `a delegating grant is not under its delegate's current authority epoch` (`gv.DETAIL_GRANT_EPOCH`). So after a cancel:
 
 - the sensitive and critical tiers refuse a live pass minted under an older epoch;
 - every tool refuses every grant issued before the cancel, whatever live pass the worker holds, so the worker's next call is refused even though its grant has not ended, and the grant stays refused after the worker gets a new live pass;

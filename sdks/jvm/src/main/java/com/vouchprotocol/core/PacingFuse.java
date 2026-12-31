@@ -6,7 +6,7 @@ import java.util.List;
 /**
  * Waiting times that can be checked by working them out again.
  * Records and lists of records are JSON text; anything that cannot be decided
- * is thrown, which means refuse. New in the next release.
+ * is thrown, which means refuse. New in 5.0.0.
  */
 public final class PacingFuse {
     private PacingFuse() {}
@@ -112,12 +112,12 @@ public final class PacingFuse {
     }
 
     /** Run the required delay and sign the advancement. */
-    public static String advancementCredential(VouchAgent operator, String stepId, Number increment, Number referencePoint, Number measurement, String logRoot, String registrationDigest) {
+    public static String advancementCredential(AgentIdentity operator, String stepId, Number increment, Number referencePoint, Number measurement, String logRoot, String registrationDigest) {
         return advancementCredential(operator, stepId, increment, referencePoint, measurement, logRoot, registrationDigest, null);
     }
 
     /** {@link #advancementCredential} with its optional members; {@code options} may be null. */
-    public static String advancementCredential(VouchAgent operator, String stepId, Number increment, Number referencePoint, Number measurement, String logRoot, String registrationDigest, AdvancementCredentialOptions options) {
+    public static String advancementCredential(AgentIdentity operator, String stepId, Number increment, Number referencePoint, Number measurement, String logRoot, String registrationDigest, AdvancementCredentialOptions options) {
         AdvancementCredentialOptions o = options == null ? new AdvancementCredentialOptions() : options;
         Instant now = PacingCall.now(o.validFrom);
         return new PacingCall("fuse.advancementCredential")

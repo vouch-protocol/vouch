@@ -9,7 +9,6 @@ import json
 
 import pytest
 
-pytest.importorskip("pqcrypto.sign.ml_dsa_44")
 
 import vouch
 from vouch import Signer, generate_identity
@@ -39,7 +38,7 @@ def _identity(domain="agent.example.com"):
 def _document(signer: Signer, slots=("key-1", "key-2", "key-3")):
     keys = {
         "key-1": signer.get_public_key_multikey(),
-        "key-2": signer.public_key_mldsa44_multikey(),
+        "key-2": signer.public_key_mldsa_multikey(),
         "key-3": signer.public_key_slhdsa128_multikey(),
     }
     did = signer.did
@@ -71,7 +70,7 @@ def test_a_saved_identity_keeps_its_slhdsa_key(tmp_path, password):
     km.save_identity(identity, password)
     loaded = km.load_identity(identity.did, password)
     assert loaded.slhdsa128_keypair() == identity.slhdsa128_keypair()
-    assert loaded.mldsa44_keypair() == identity.mldsa44_keypair()
+    assert loaded.mldsa_keypair() == identity.mldsa_keypair()
     row = loaded.key_for(SLHDSA128)
     assert row.id == SLHDSA128_KEY_ID and row.public_key.startswith("u")
     assert km.slhdsa128_public_key(identity.did, password) == row.public_key
@@ -86,7 +85,7 @@ def test_ensure_slhdsa128_key_adds_one_key_once(tmp_path):
     second = km.ensure_slhdsa128_key(identity.did)
     assert first.slhdsa128_keypair() == second.slhdsa128_keypair() is not None
     # The other keys are left as they are.
-    assert first.mldsa44_keypair() == identity.mldsa44_keypair()
+    assert first.mldsa_keypair() == identity.mldsa_keypair()
     assert first.private_key_jwk == identity.private_key_jwk
 
 
@@ -172,7 +171,7 @@ def test_a_key_file_carries_the_slhdsa_key():
     assert third["secretKeyMultibase"].startswith("u")
     loaded = keyfile.loads(text)
     assert loaded.slhdsa128 == identity.slhdsa128_keypair()
-    assert loaded.mldsa44 == identity.mldsa44_keypair()
+    assert loaded.mldsa == identity.mldsa_keypair()
     pair = keyfile.to_key_pair(loaded)
     assert pair.key_for(SLHDSA128).private_key == identity.key_for(SLHDSA128).private_key
     assert pair.key_for(MLDSA44) is not None
@@ -265,8 +264,8 @@ def _verify(credential, signer, **options):
 
 
 def test_a_signer_with_an_slhdsa_key_signs_three_proofs(signer):
-    credential = signer.sign_hybrid(INTENT)
-    assert [p["cryptosuite"] for p in credential["proof"]] == list(H.PROOF_SET_SUITES)
+    credential = signer.sign_post_quantum(INTENT)
+    assert [p["cryptosuite"] for p in credential["proof"]] == [H.CRYPTOSUITE_EDDSA, ML, SLH_SUITE]
     assert [p["verificationMethod"].split("#")[1] for p in credential["proof"]] == [
         "key-1",
         "key-2",
@@ -281,11 +280,11 @@ def test_a_signer_with_an_slhdsa_key_signs_three_proofs(signer):
     [
         ([ML], [H.CRYPTOSUITE_EDDSA, ML]),
         ([SLH_SUITE], [H.CRYPTOSUITE_EDDSA, SLH_SUITE]),
-        ([SLH_SUITE, ML], list(H.PROOF_SET_SUITES)),
+        ([SLH_SUITE, ML], [H.CRYPTOSUITE_EDDSA, ML, SLH_SUITE]),
     ],
 )
 def test_the_post_quantum_proofs_can_be_chosen(signer, suites, carried):
-    credential = signer.sign_hybrid(INTENT, suites=suites)
+    credential = signer.sign_post_quantum(INTENT, post_quantum_suites=suites)
     assert [p["cryptosuite"] for p in credential["proof"]] == carried
     # Verified with the keys the proofs name, from a document that lists
     # exactly those keys.
@@ -293,7 +292,7 @@ def test_the_post_quantum_proofs_can_be_chosen(signer, suites, carried):
         ["key-1"] + (["key-2"] if ML in suites else []) + (["key-3"] if SLH_SUITE in suites else [])
     )
     assert _verify(credential, signer, document=_document(signer, slots)).valid is True
-    attached = signer.attach_hybrid_proof(
+    attached = signer.attach_proof_set(
         {k: v for k, v in credential.items() if k != "proof"}, suites=suites
     )
     assert [p["cryptosuite"] for p in attached["proof"]] == carried
@@ -302,18 +301,18 @@ def test_the_post_quantum_proofs_can_be_chosen(signer, suites, carried):
 @pytest.mark.parametrize("suites", [[], ["eddsa-jcs-2022"], [ML, ML], "mldsa44-jcs-2024", ["x"]])
 def test_bad_suite_choices_are_refused(signer, suites):
     with pytest.raises(ValueError):
-        signer.sign_hybrid(INTENT, suites=suites)
+        signer.sign_post_quantum(INTENT, post_quantum_suites=suites)
 
 
 def test_a_signer_without_the_key_cannot_sign_slhdsa():
     plain = Signer.from_keypair(generate_identity("plain.example.com", post_quantum=True))
     assert plain.has_slhdsa128_key() is False
-    assert [p["cryptosuite"] for p in plain.sign_hybrid(INTENT)["proof"]] == [
+    assert [p["cryptosuite"] for p in plain.sign_post_quantum(INTENT)["proof"]] == [
         H.CRYPTOSUITE_EDDSA,
         ML,
     ]
     with pytest.raises(ValueError):
-        plain.sign_hybrid(INTENT, suites=[SLH_SUITE])
+        plain.sign_post_quantum(INTENT, post_quantum_suites=[SLH_SUITE])
     with pytest.raises(ValueError):
         plain.public_key_slhdsa128()
     public, secret = H.generate_slhdsa128_keypair()
@@ -327,12 +326,12 @@ def test_a_signer_without_the_key_cannot_sign_slhdsa():
 def test_a_published_slhdsa_key_makes_its_proof_required(signer):
     """Stripping the SLH-DSA proof from a set, or signing without it, is
     refused when the issuer's DID document publishes the key."""
-    full = signer.sign_hybrid(INTENT)
+    full = signer.sign_post_quantum(INTENT)
     assert _verify(full, signer).valid is True
     stripped = dict(full, proof=full["proof"][:2])
     outcome = _verify(stripped, signer)
     assert (outcome.valid, outcome.reason) == (False, H.REASON_REQUIRED_SUITE_MISSING)
-    without = signer.sign_hybrid(INTENT, suites=[ML])
+    without = signer.sign_post_quantum(INTENT, post_quantum_suites=[ML])
     assert _verify(without, signer).reason == H.REASON_REQUIRED_SUITE_MISSING
     assert _verify(signer.sign(intent=INTENT), signer).reason == "a post-quantum proof is required"
     # A document that does not publish it does not require it.
@@ -346,12 +345,12 @@ def test_a_published_slhdsa_key_makes_its_proof_required(signer):
 
 
 def test_a_tampered_or_swapped_slhdsa_proof_is_refused(signer):
-    full = signer.sign_hybrid(INTENT)
+    full = signer.sign_post_quantum(INTENT)
     tampered = json.loads(json.dumps(full))
     tampered["credentialSubject"]["intent"]["action"] = "write"
     assert _verify(tampered, signer).reason == "the signature does not verify"
     # The SLH-DSA proof of another credential from the same signer.
-    other = signer.sign_hybrid(dict(INTENT, action="write"))
+    other = signer.sign_post_quantum(dict(INTENT, action="write"))
     swapped = json.loads(json.dumps(full))
     swapped["proof"][2] = other["proof"][2]
     assert _verify(swapped, signer).reason == "the signature does not verify"
@@ -366,7 +365,7 @@ def test_a_tampered_or_swapped_slhdsa_proof_is_refused(signer):
 
 def test_require_suites_through_the_verifier_and_a_policy(signer):
     document = _document(signer, ("key-1", "key-2"))
-    dual = signer.sign_hybrid(INTENT, suites=[ML])
+    dual = signer.sign_post_quantum(INTENT, post_quantum_suites=[ML])
     assert _verify(dual, signer, document=document, require_suites=[ML]).valid is True
     refused = _verify(dual, signer, document=document, require_suites=[ML, SLH_SUITE])
     assert (refused.valid, refused.reason) == (False, H.REASON_REQUIRED_SUITE_MISSING)
@@ -387,9 +386,9 @@ def test_require_suites_through_the_verifier_and_a_policy(signer):
         return did_web.DIDDocument.from_json(copy.deepcopy(_document(signer)))
 
     with mock.patch.object(verifier, "_fetch_document", fetch):
-        full = signer.sign_hybrid(INTENT)
+        full = signer.sign_post_quantum(INTENT)
         assert vouch.verify(full, policy=policy, replay_store=False).valid is True
-        with_ml = signer.sign_hybrid(INTENT, suites=[ML])
+        with_ml = signer.sign_post_quantum(INTENT, post_quantum_suites=[ML])
     with mock.patch.object(
         verifier,
         "_fetch_document",
@@ -417,7 +416,7 @@ def _offline(credential, **options):
 
 
 def test_the_slhdsa_key_resolver_supplies_the_issuers_key(signer):
-    full = signer.sign_hybrid(INTENT)
+    full = signer.sign_post_quantum(INTENT)
     asked = []
 
     def slh(did):
@@ -426,7 +425,7 @@ def test_the_slhdsa_key_resolver_supplies_the_issuers_key(signer):
 
     resolvers = {
         "key_resolver": lambda did: signer.get_public_key_multikey(),
-        "mldsa44_key_resolver": lambda did: signer.public_key_mldsa44(),
+        "mldsa_key_resolver": lambda did: signer.public_key_mldsa(),
     }
     assert _offline(full, slhdsa128_key_resolver=slh, **resolvers).valid is True
     assert asked == [signer.did]
@@ -453,11 +452,11 @@ def test_the_slhdsa_key_resolver_supplies_the_issuers_key(signer):
 def test_a_resolved_slhdsa_key_checks_the_proof_and_the_explicit_key_requires_it(signer):
     slh = lambda did: signer.public_key_slhdsa128_multikey()  # noqa: E731
     ed = lambda did: signer.get_public_key_multikey()  # noqa: E731
-    ml = lambda did: signer.public_key_mldsa44()  # noqa: E731
-    dual = signer.sign_hybrid(INTENT, suites=[ML])
+    ml = lambda did: signer.public_key_mldsa()  # noqa: E731
+    dual = signer.sign_post_quantum(INTENT, post_quantum_suites=[ML])
     # A resolved key makes its proof required, as a pinned or handed-over key
     # does: the SLH-DSA proof cannot be stripped from the issuer's credential.
-    found = {"key_resolver": ed, "mldsa44_key_resolver": ml, "slhdsa128_key_resolver": slh}
+    found = {"key_resolver": ed, "mldsa_key_resolver": ml, "slhdsa128_key_resolver": slh}
     refused = _offline(dual, **found)
     assert (refused.valid, refused.reason) == (False, H.REASON_REQUIRED_SUITE_MISSING)
     # A resolver that answers nothing for the issuer requires nothing.
@@ -468,12 +467,12 @@ def test_a_resolved_slhdsa_key_checks_the_proof_and_the_explicit_key_requires_it
     refused = _offline(
         dual,
         key_resolver=ed,
-        mldsa44_key_resolver=ml,
+        mldsa_key_resolver=ml,
         slhdsa128_public_key=signer.public_key_slhdsa128_multikey(),
     )
     assert (refused.valid, refused.reason) == (False, H.REASON_REQUIRED_SUITE_MISSING)
     # vouch.verify takes the resolver too.
-    full = signer.sign_hybrid(INTENT, suites=[SLH_SUITE])
+    full = signer.sign_post_quantum(INTENT, post_quantum_suites=[SLH_SUITE])
     outcome = vouch.verify(
         full,
         key_resolver=ed,
@@ -494,7 +493,7 @@ def test_a_policy_pins_an_slhdsa_key(signer):
     from vouch.policy import Policy
 
     slh = signer.public_key_slhdsa128_multikey()
-    document = _pin(signer, mldsa44=signer.public_key_mldsa44_multikey(), slhdsa128=slh)
+    document = _pin(signer, mldsa=signer.public_key_mldsa_multikey(), slhdsa128=slh)
     policy = Policy.from_dict(document, source="vouch-policy.json", env={})
     pinned = policy.trust.keys[signer.did]
     assert pinned.slhdsa128 == slh
@@ -506,18 +505,20 @@ def test_a_policy_pins_an_slhdsa_key(signer):
         "slhdsa128": slh,
     }
 
-    full = signer.sign_hybrid(INTENT)
+    full = signer.sign_post_quantum(INTENT)
     kwargs = {"allow_did_resolution": False, "replay_store": False}
     assert vouch.verify(full, policy=document, **kwargs).valid is True
     # The pinned key makes the SLH-DSA proof required.
-    refused = vouch.verify(signer.sign_hybrid(INTENT, suites=[ML]), policy=document, **kwargs)
+    refused = vouch.verify(
+        signer.sign_post_quantum(INTENT, post_quantum_suites=[ML]), policy=document, **kwargs
+    )
     assert (refused.valid, refused.reason) == (False, H.REASON_REQUIRED_SUITE_MISSING)
     refused = vouch.verify(signer.sign(INTENT), policy=document, **kwargs)
     assert (refused.valid, refused.reason) == (False, "a post-quantum proof is required")
     # A pin on another SLH-DSA key refuses the issuer's own proof.
     wrong = _pin(
         signer,
-        mldsa44=signer.public_key_mldsa44_multikey(),
+        mldsa=signer.public_key_mldsa_multikey(),
         slhdsa128=new_slhdsa128_key().public_key,
     )
     refused = vouch.verify(full, policy=wrong, **kwargs)
@@ -527,7 +528,8 @@ def test_a_policy_pins_an_slhdsa_key(signer):
 @pytest.mark.parametrize(
     "value",
     [
-        "z6MkfNgp2mX1VXAdG8p2bfSamJrFyBFb4CTxzp2bHEdpctXz",  # an Ed25519 Multikey
+        # An Ed25519 Multikey: base58btc ("z") in a post-quantum slot.
+        "z6MkfNgp2mX1VXAdG8p2bfSamJrFyBFb4CTxzp2bHEdpctXz",
         "u" + "A" * 46,  # base64url of the right length, another codec
         "uoCQ",  # too short
         "u" + "A" * 47,
@@ -541,11 +543,19 @@ def test_a_policy_refuses_a_pin_that_is_not_an_slhdsa_key(signer, value):
     from vouch.exceptions import PolicyError
     from vouch.policy import Policy
 
-    with pytest.raises(PolicyError, match="/slhdsa128: is not an SLH-DSA-SHA2-128s Multikey"):
+    from vouch.crypto.multikey import REASON_PQ_KEY_NOT_BASE64URL
+
+    why = (
+        REASON_PQ_KEY_NOT_BASE64URL
+        if isinstance(value, str) and value.startswith("z")
+        else "is not an SLH-DSA-SHA2-128s Multikey"
+    )
+    with pytest.raises(PolicyError) as refused:
         Policy.from_dict(_pin(signer, slhdsa128=value), source="vouch-policy.json", env={})
-    # And an SLH-DSA key is not an Ed25519 or ML-DSA-44 key.
+    assert f"/slhdsa128: {why}" in str(refused.value)
+    # And an SLH-DSA key is not an Ed25519 or ML-DSA key.
     slh = signer.public_key_slhdsa128_multikey()
-    for slot, name in (("ed25519", "Ed25519"), ("mldsa44", "ML-DSA-44")):
+    for slot, name in (("ed25519", "Ed25519"), ("mldsa", "ML-DSA")):
         document = _pin(signer)
         document["trust"]["keys"][signer.did][slot] = slh
         with pytest.raises(PolicyError, match=f"is not an {name} Multikey"):
@@ -567,7 +577,7 @@ def test_the_did_document_and_the_key_source_give_the_slhdsa_key(signer):
     )
     # The key of another slot, or another algorithm, is not this key.
     assert document.get_slhdsa128_public_key(f"{did}#key-2") is None
-    assert document.get_mldsa44_public_key(f"{did}#key-3") is None
+    assert document.get_mldsa_public_key(f"{did}#key-3") is None
     with pytest.raises(ValueError):
         document.assertion_key(did, f"{did}#key-3", "Ed25519")
     without = did_web.DIDDocument.from_json(_document(signer, ("key-1", "key-2")))
@@ -585,7 +595,7 @@ def test_the_did_document_and_the_key_source_give_the_slhdsa_key(signer):
     )
     found = source.keys(did, f"{did}#key-1", f"{did}#key-2", f"{did}#key-3")
     assert (found.slhdsa128, found.publishes_slhdsa128) == (raw, True)
-    assert found.mldsa44 is not None and found.publishes_mldsa44 is True
+    assert found.mldsa is not None and found.publishes_mldsa is True
     # Asked for no SLH-DSA method, the source still says the key is published.
     found = source.keys(did, f"{did}#key-1", None)
     assert (found.slhdsa128, found.publishes_slhdsa128) == (None, True)
@@ -629,13 +639,15 @@ def test_the_slhdsa_key_resolver_checks_a_grant_issuers_proof(signer):
         return agent.sign(intent=INTENT, delegation_chain=[link])
 
     grant_intent = dict(INTENT, delegatee=agent.did)
-    with_slh = leaf_under(signer.sign_hybrid(grant_intent, valid_seconds=3600, suites=[SLH_SUITE]))
+    with_slh = leaf_under(
+        signer.sign_post_quantum(grant_intent, valid_seconds=3600, post_quantum_suites=[SLH_SUITE])
+    )
     roots = {signer.did: signer.get_public_key_multikey()}
     slh = signer.public_key_slhdsa128_multikey()
     other = new_slhdsa128_key().public_key
 
     def check(leaf, **options):
-        return verify_delegation_chain(leaf, trusted_roots=roots, **options)
+        return verify_delegation_chain(leaf, trusted_root=roots, **options)
 
     assert check(with_slh, slhdsa128_key_resolver=lambda did: slh) is None
     assert check(with_slh, slhdsa128_key_resolver=lambda did: other) == (
@@ -675,19 +687,19 @@ def test_a_guard_checks_a_pinned_slhdsa_key(signer):
         intent = {"action": "read", "target": TARGET, "resource": "reports/q3"}
         if options.pop("classical", False):
             return json.dumps(signer.sign(intent))
-        return json.dumps(signer.sign_hybrid(intent, **options))
+        return json.dumps(signer.sign_post_quantum(intent, **options))
 
     def pinned(slh):
         entry = {
             "ed25519": signer.get_public_key_multikey(),
-            "mldsa44": signer.public_key_mldsa44_multikey(),
+            "mldsa": signer.public_key_mldsa_multikey(),
             "slhdsa128": slh,
         }
         return guard({"keys": {signer.did: entry}})
 
     g = pinned(signer.public_key_slhdsa128_multikey())
     assert g.check(signed(), call()).allowed
-    assert g.check(signed(suites=[ML]), call()).reason == "credential did not verify"
+    assert g.check(signed(post_quantum_suites=[ML]), call()).reason == "credential did not verify"
     assert g.check(signed(classical=True), call()).reason == "credential did not verify"
     # A pin on another SLH-DSA key refuses the issuer's own proof.
     other = pinned(new_slhdsa128_key().public_key)

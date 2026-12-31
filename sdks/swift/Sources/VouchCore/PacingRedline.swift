@@ -3,7 +3,7 @@ import Foundation
 // Red lines fixed and published before anything is measured against them.
 // Records and lists of records are JSON text. The Rust core holds every rule,
 // and anything that cannot be decided is thrown, which means refuse.
-// New in the next release.
+// New in 5.0.0.
 
 /// Red lines fixed and published before anything is measured against them.
 public enum PacingRedline {

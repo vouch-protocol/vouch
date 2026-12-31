@@ -19,14 +19,16 @@ from vouch.profiles.robotics import (
 
 def main() -> None:
     kp = generate_identity(domain="robot.example.com")
-    robot = Signer(private_key=kp.private_key_jwk, did=kp.did)
+    robot = Signer.from_keypair(kp)
+    # Each credential carries two proofs, Ed25519 and ML-DSA. A check needs both keys.
+    mldsa = {kp.did: robot.public_key_mldsa_multikey()}
 
     # 5.1 hardware-rooted identity
     root = SoftwareRootOfTrust(kind="TPM")  # reference; real deployment uses a TPM
     identity = mint_robot_identity(
         robot, root, make="Acme Robotics", model="AR-7", serial="SN-000123"
     )
-    ok, subject = verify_robot_identity(identity, {kp.did: kp.public_key_jwk})
+    ok, subject = verify_robot_identity(identity, {kp.did: kp.public_key_jwk}, mldsa_keys=mldsa)
     print(
         f"identity verifies: {ok}  {subject['make']} {subject['model']} (root={subject['hardwareRoot']['kind']})"
     )
@@ -42,7 +44,9 @@ def main() -> None:
         config=config,
         version="2.1.0",
     )
-    ok, psub = verify_provenance_attestation(prov, {kp.did: kp.public_key_jwk}, config=config)
+    ok, psub = verify_provenance_attestation(
+        prov, {kp.did: kp.public_key_jwk}, config=config, mldsa_keys=mldsa
+    )
     print(
         f"provenance verifies: {ok}  model={psub['vla']['modelName']} configHash={psub['vla']['configHash'][:12]}..."
     )

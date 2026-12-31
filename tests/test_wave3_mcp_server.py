@@ -18,7 +18,7 @@ from vouch.autosign import reset_default_signer  # noqa: E402
 from vouch.servers import mcp_signer as notary
 from vouch.keys import generate_identity  # noqa: E402
 from vouch.guard import Call, Guard  # noqa: E402
-from vouch.replay import MemoryNonceTracker  # noqa: E402
+from vouch.replay import MemoryReplayStore  # noqa: E402
 from vouch.policy import Policy  # noqa: E402
 
 
@@ -138,7 +138,7 @@ def test_h3_a_grant_from_delegate_does_not_authorise_a_protected_call(own, monke
             },
             env={},
         ),
-        replay_store=MemoryNonceTracker(),
+        replay_store=MemoryReplayStore(),
     )
     refusal = guard.check(grant, Call("transfer", resource))
     assert refusal.reason == "credential does not match request"
@@ -179,8 +179,15 @@ def test_l3_sign_takes_a_jcs_resource_over_mcp(own, monkeypatch):
 
     async def main():
         async with connect(notary.mcp) as client:
+            # This server's key is Ed25519 alone: it signs with post_quantum off.
             return await client.call_tool(
-                "sign", {"action": "transfer", "target": "bank", "resource": resource}
+                "sign",
+                {
+                    "action": "transfer",
+                    "target": "bank",
+                    "resource": resource,
+                    "post_quantum": False,
+                },
             )
 
     result = asyncio.run(main())
@@ -251,7 +258,7 @@ def test_aat_gate_denies_without_an_operator_root_key(own, monkeypatch):
 def _guarded(policy_doc, **kw):
     from vouch.guard import require
 
-    guard = Guard(Policy.from_dict(policy_doc, env={}), replay_store=MemoryNonceTracker(), **kw)
+    guard = Guard(Policy.from_dict(policy_doc, env={}), replay_store=MemoryReplayStore(), **kw)
 
     @require(guard, action="a", resource=lambda args: "r")
     def handler(x):

@@ -10,7 +10,7 @@
 //! The rules are those of `vouch.profiles.reputation` in Python. Records are
 //! JSON text or values, and keys are a Multikey, a JWK or 32 bytes in base64.
 //!
-//! New in the next release.
+//! New in 5.0.0.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;

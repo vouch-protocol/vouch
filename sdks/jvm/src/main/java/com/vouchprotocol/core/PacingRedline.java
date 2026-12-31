@@ -7,7 +7,7 @@ import java.util.Map;
 /**
  * Red lines fixed and published before anything is measured against them.
  * Records and lists of records are JSON text; anything that cannot be decided
- * is thrown, which means refuse. New in the next release.
+ * is thrown, which means refuse. New in 5.0.0.
  */
 public final class PacingRedline {
     private PacingRedline() {}
@@ -116,12 +116,12 @@ public final class PacingRedline {
     }
 
     /** The signed commitment to a policy, showing no red line. */
-    public static String publishRedlinePolicy(VouchAgent operator, String policy) {
+    public static String publishRedlinePolicy(AgentIdentity operator, String policy) {
         return publishRedlinePolicy(operator, policy, null);
     }
 
     /** {@link #publishRedlinePolicy} with its optional members; {@code options} may be null. */
-    public static String publishRedlinePolicy(VouchAgent operator, String policy, PublishRedlinePolicyOptions options) {
+    public static String publishRedlinePolicy(AgentIdentity operator, String policy, PublishRedlinePolicyOptions options) {
         PublishRedlinePolicyOptions o = options == null ? new PublishRedlinePolicyOptions() : options;
         Instant now = PacingCall.now(o.validFrom);
         return new PacingCall("redline.publishPolicy")
@@ -153,12 +153,12 @@ public final class PacingRedline {
     }
 
     /** An evaluator's signed measurement. */
-    public static String measurementRecord(VouchAgent evaluator, String measurement, Number value, String subjectOfMeasurement) {
+    public static String measurementRecord(AgentIdentity evaluator, String measurement, Number value, String subjectOfMeasurement) {
         return measurementRecord(evaluator, measurement, value, subjectOfMeasurement, null);
     }
 
     /** {@link #measurementRecord} with its optional members; {@code options} may be null. */
-    public static String measurementRecord(VouchAgent evaluator, String measurement, Number value, String subjectOfMeasurement, MeasurementRecordOptions options) {
+    public static String measurementRecord(AgentIdentity evaluator, String measurement, Number value, String subjectOfMeasurement, MeasurementRecordOptions options) {
         MeasurementRecordOptions o = options == null ? new MeasurementRecordOptions() : options;
         Instant now = PacingCall.now(o.validFrom);
         return new PacingCall("redline.measurementRecord")

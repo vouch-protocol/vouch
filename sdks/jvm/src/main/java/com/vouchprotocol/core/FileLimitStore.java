@@ -8,10 +8,10 @@ import java.util.Map;
 import java.util.Objects;
 
 /**
- * A {@link LimitStore} in one file, so the records survive a restart (new in the
- * next release). Several programs on one computer can share the file: this SDK
- * and every other Vouch Protocol SDK, Python and TypeScript too, keep it the
- * same way. Give the file's full path. A file
+ * A {@link LimitStore} in one file, so the records survive a restart (new in
+ * 5.0.0). Several programs on one computer can share the file: this SDK
+ * and every other Vouch Protocol SDK, Python and TypeScript too (new in 5.1.0), keep
+ * it the same way. Give the file's full path. A file
  * that is not there is made on the first write, for its owner alone. A file that
  * other users may change, or that cannot be read, is an error, which a limit
  * answers with a refusal. It keeps every record.
@@ -37,7 +37,8 @@ public final class FileLimitStore implements LimitStore {
     }
 
     /**
-     * The records in this file, with changes that wait up to {@code waitSeconds}.
+     * The records in this file, with changes that wait up to {@code waitSeconds}
+     * (new in 5.1.0).
      *
      * @param path the file's full path
      * @param waitSeconds how long a change waits for another program, from 0 to 86400 seconds

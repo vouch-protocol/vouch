@@ -1,4 +1,4 @@
-// What Agent::load and Agent::verify answer, from the cases every SDK runs
+// What AgentIdentity::load and AgentIdentity::verify answer, from the cases every SDK runs
 // (test-vectors/agent-verify/vector.json). Build and run:
 //   g++ -std=c++17 -I../include test_agent_verify.cpp -o test_agent_verify -L../lib -lvouch_core_uniffi
 //   LD_LIBRARY_PATH=../lib ./test_agent_verify
@@ -108,6 +108,14 @@ struct Reader {
   }
 };
 
+// Sign with the Ed25519 key alone: an identity loaded from its seed holds no
+// ML-DSA key.
+static vouch::SignOptions classical() {
+  vouch::SignOptions options;
+  options.post_quantum = false;
+  return options;
+}
+
 static std::string issue(const std::string& did, const std::string& seed, const std::string& extra) {
   return vouch::issue_credential(
       "{\"issuer\":\"" + did + "\",\"intent\":{\"action\":\"read\",\"target\":\"t\",\"resource\":\"r\"},\"now\":\"" +
@@ -129,12 +137,26 @@ int main() {
   for (const Json& c : vector.at("load").items) {
     bool loads = true;
     try {
-      vouch::Agent agent =
-          vouch::Agent::load(c.at("did").text, c.at("seedB64").text, c.at("publicKeyB64").text);
+      vouch::AgentIdentity agent =
+          vouch::AgentIdentity::load(c.at("did").text, c.at("seedB64").text, c.at("publicKeyB64").text);
       // Its credential verifies under its public key. (The core does not take
-      // every DID as a trusted name, so verify is not asked here.)
-      check(vouch::Agent::verify_with(agent.sign("read", "t", "r"), agent.public_key_b64()),
-            "load: " + c.at("name").text + ": signs with its own key");
+      // every DID as a trusted name, so verify is not asked here, and it signs
+      // nothing for a DID no verifier takes.)
+      std::string made;
+      try {
+        made = agent.sign("read", "t", "r", classical());
+      } catch (const vouch::VouchError& e) {
+        check(std::string(e.what()).find("the identity's DID is not one a verifier takes") != std::string::npos,
+              "load: " + c.at("name").text + ": signs, or says the DID is not one to sign with");
+      }
+      if (!made.empty()) {
+        // Signed with Ed25519 alone, so it checks with the opt-out.
+        vouch::VerifyOptions opt_out;
+        opt_out.public_key_b64 = agent.public_key_b64();
+        opt_out.require_post_quantum = false;
+        check(vouch::detail::json_member(vouch::verify_with_keys(made, opt_out), "valid") == "true",
+              "load: " + c.at("name").text + ": signs with its own key");
+      }
     } catch (const vouch::VouchError& e) {
       loads = false;
       check(std::string(e.what()) == "the DID, the seed and the public key do not belong together",
@@ -146,19 +168,27 @@ int main() {
   // What verify says about a credential that names a status list.
   for (const Json& c : vector.at("status").items) {
     const std::string name = "status: " + c.at("name").text;
-    vouch::Agent agent = vouch::Agent::create();
+    vouch::AgentIdentity agent = vouch::AgentIdentity::create();
     for (const auto& issuer : vector.at("trusted").members) agent.trust(issuer.first, issuer.second.text);
     const std::string credential = c.at("credential").text;
     const std::string how = c.at("check").text;
     std::map<std::string, std::string> lists;
     if (how == "lists")
       for (const auto& list : c.at("statusLists").members) lists[list.first] = list.second.text;
+    // The credentials carry the Ed25519 proof alone; each case says whether
+    // verify requires the post-quantum proof (left out: it does).
+    const Json* said = c.find("requirePostQuantum");
+    const bool require_pq = said == nullptr || said->flag;
     const vouch::VerifyOutcome outcome = agent.verify(
-        credential, how == "byCaller" ? vouch::StatusCheck::by_caller() : vouch::StatusCheck::lists(lists));
+        credential, how == "byCaller" ? vouch::StatusCheck::by_caller() : vouch::StatusCheck::lists(lists), require_pq);
     check(outcome.valid == c.at("expect").at("valid").flag, name);
     check(outcome.reason == (c.at("expect").at("reason").kind == Json::Null ? "" : c.at("expect").at("reason").text),
           name + ": the reason, not " + outcome.reason);
-    if (how == "none") check(agent.verify(credential) == c.at("expect").at("valid").flag, name + ": one argument");
+    if (how == "none" && require_pq) {
+      check(agent.verify(credential) == c.at("expect").at("valid").flag, name + ": one argument");
+    } else if (how == "none") {
+      check(!agent.verify(credential), name + ": one argument requires the post-quantum proof");
+    }
   }
 
   // Which answers of the core are a yes.
@@ -183,28 +213,29 @@ int main() {
   // A short-lived credential that was refused over its status is not used up,
   // and one that was accepted is, whichever way verify is called next.
   {
-    vouch::Agent agent = vouch::Agent::load(did, seed, pub);
+    vouch::AgentIdentity agent = vouch::AgentIdentity::load(did, seed, pub);
     const std::string named = issue(
         did, seed,
         ",\"credentialStatus\":{\"id\":\"https://a.example/1#7\",\"type\":\"BitstringStatusListEntry\","
         "\"statusPurpose\":\"revocation\",\"statusListIndex\":\"7\","
         "\"statusListCredential\":\"https://a.example/1\"}");
     check(!agent.verify(named), "short-lived: refused when nobody looked at its status");
-    check(agent.verify(named, vouch::StatusCheck::by_caller()).valid, "short-lived: then accepted once");
-    const vouch::VerifyOutcome again = agent.verify(named, vouch::StatusCheck::by_caller());
+    check(!agent.verify(named, vouch::StatusCheck::by_caller()).valid, "short-lived: the Ed25519 proof alone is refused");
+    check(agent.verify(named, vouch::StatusCheck::by_caller(), false).valid, "short-lived: then accepted once");
+    const vouch::VerifyOutcome again = agent.verify(named, vouch::StatusCheck::by_caller(), false);
     check(!again.valid && again.reason == "this credential was already used", "short-lived: used");
-    vouch::Agent copy = agent;
-    check(!copy.verify(named, vouch::StatusCheck::by_caller()).valid, "short-lived: a copy knows it was used");
+    vouch::AgentIdentity copy = agent;
+    check(!copy.verify(named, vouch::StatusCheck::by_caller(), false).valid, "short-lived: a copy knows it was used");
   }
 
   // Many threads, one credential: one of them gets a yes.
   {
-    vouch::Agent agent = vouch::Agent::load(did, seed, pub);
-    const std::string credential = agent.sign("read", "t", "r");
+    vouch::AgentIdentity agent = vouch::AgentIdentity::load(did, seed, pub);
+    const std::string credential = agent.sign("read", "t", "r", classical());
     std::vector<int> yes(8, 0);
     std::vector<std::thread> threads;
     for (size_t n = 0; n < yes.size(); n++)
-      threads.emplace_back([&, n] { yes[n] = agent.verify(credential) ? 1 : 0; });
+      threads.emplace_back([&, n] { yes[n] = agent.verify(credential, vouch::StatusCheck::lists({}), false).valid ? 1 : 0; });
     for (std::thread& t : threads) t.join();
     int total = 0;
     for (int y : yes) total += y;
@@ -216,14 +247,15 @@ int main() {
     std::string url = pub;
     for (char& ch : url) ch = ch == '+' ? '-' : ch == '/' ? '_' : ch;
     while (!url.empty() && url.back() == '=') url.pop_back();
-    vouch::Agent agent = vouch::Agent::load(did, seed, url);
+    vouch::AgentIdentity agent = vouch::AgentIdentity::load(did, seed, url);
     check(agent.public_key_b64() == url, "the public key stays as it was given");
-    check(agent.verify(agent.sign("read", "t", "r")), "a base64url public key verifies");
+    check(agent.verify(agent.sign("read", "t", "r", classical()), vouch::StatusCheck::lists({}), false).valid,
+          "a base64url public key verifies");
   }
 
   // trust takes a DID and a 32-byte key in base64, and nothing else.
   {
-    vouch::Agent agent = vouch::Agent::create();
+    vouch::AgentIdentity agent = vouch::AgentIdentity::create();
     for (const std::string& key : {std::string(), std::string("AAAA"), pub + "\",\"use\":\"sig",
                                    pub.substr(0, 42) + "!", pub + "==",
                                    pub.substr(0, 42) + "B="}) {
@@ -242,13 +274,25 @@ int main() {
       refused = true;
     }
     check(refused, "trust refuses an empty DID");
+    // The ML-DSA key: any level, and nothing else.
+    const vouch::AgentIdentity other = vouch::AgentIdentity::create();
+    for (const std::string& key : {std::string("AAAA"), pub, other.mldsa_public_key_b64() + "AAAA",
+                                   std::string("not base64!")}) {
+      bool bad = false;
+      try {
+        agent.trust(other.did(), other.public_key_b64(), key);
+      } catch (const vouch::VouchError&) {
+        bad = true;
+      }
+      check(bad, "trust refuses an ML-DSA key that is not one");
+    }
     agent.trust("did:web:other.example", pub);
     check(agent.verify(agent.sign("read", "t", "r")), "a good trust leaves verify working");
   }
 
   // Text that is not a credential is a refusal, never an exception.
   {
-    vouch::Agent agent = vouch::Agent::create();
+    vouch::AgentIdentity agent = vouch::AgentIdentity::create();
     for (const std::string& text : {std::string(), std::string("null"), std::string("[]"), std::string("{"),
                                     std::string("\0", 1), std::string("\"},\"checkStatus\":false,\"x\":\"")}) {
       check(!agent.verify(text), "not a credential");

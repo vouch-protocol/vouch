@@ -13,6 +13,12 @@ type Benefit = {
   tryIt?: string;
 };
 
+const SWARM_POINTS = [
+  'One limit for the whole swarm, however many agents it creates.',
+  'Hit a limit, and only that kind of action stops. The rest carries on.',
+  'Every copy traces back to its owner.',
+];
+
 const BENEFITS: Benefit[] = [
   {
     problem: 'Something goes wrong. Which agent did it?',
@@ -30,15 +36,15 @@ const BENEFITS: Benefit[] = [
   },
   {
     problem: 'An agent spends money without permission.',
-    title: 'Stop a harmful action before it happens.',
+    title: 'Stop an action you didn\'t allow, before it happens.',
     body: "A call outside the agent's permission is refused before your tool does anything, with a plain reason.",
     seeHow: '/concepts/guards/',
     tryIt: '/demos/envelope/',
   },
   {
     problem: 'An agent goes beyond its limits.',
-    title: "Take back an agent's permission the moment it goes too far.",
-    body: 'Cancel it once, and every service that checks it says no from then on.',
+    title: "Take back an agent's permission when it goes too far.",
+    body: 'Cancel it once, and each service that checks it says no once it has your updated list.',
     seeHow: '/concepts/revocation/',
     tryIt: '/demos/stop-an-agent/',
   },
@@ -52,7 +58,7 @@ const BENEFITS: Benefit[] = [
   {
     problem: 'An agent stops, and something else keeps using its name.',
     title: "Agents stay trusted only while they keep proving they're alive and still allowed.",
-    body: 'The agent checks in every minute. If it goes quiet, its trust runs out on its own. If it is suspended, checks refuse it.',
+    body: 'The agent checks in every minute. If it goes quiet, its trust runs out on its own. If it is suspended, checks refuse it. This applies where your guard requires a live pass.',
     seeHow: '/concepts/heartbeats/',
     tryIt: '/demos/authority-freshness/',
   },
@@ -88,37 +94,37 @@ const LANGUAGE_TILES = [
     name: 'Go',
     install: 'docker run ghcr.io/vouch-protocol/sidecar:latest',
     repoPath: 'go-sidecar/',
-    note: 'The one sidecar, for every language. A long-running daemon for the Identity Sidecar pattern, with an HTTP /sign endpoint, ed25519 and post-quantum signing, driven by a policy file. Its rules run on the Rust core, linked in through cgo. Ready-made binaries for Linux, macOS and Windows are on the sidecar-v* GitHub releases. The Go signer package is a full SDK too. New in the next release: AgentIdentity, a guard with policy rules, guarded MCP calls and audit trails.',
+    note: 'The one sidecar, for every language. A long-running daemon for the Identity Sidecar pattern, with an HTTP /sign endpoint, ed25519 and post-quantum signing, driven by a policy file. Its rules run on the Rust core, linked in through cgo. Ready-made binaries for Linux, macOS and Windows are on the sidecar-v* GitHub releases. The Go signer package is a full SDK too. New in sidecar 1.0.0: AgentIdentity, a guard with policy rules, guarded MCP calls and audit trails.',
   },
   {
     name: 'Swift (iOS / macOS)',
     install: 'https://github.com/vouch-protocol/vouch-swift',
     repoPath: 'sdks/swift/',
-    note: 'Add via Swift Package Manager. Over the core via UniFFI, packaged as an XCFramework. New in the next release: AgentIdentity, a guard with policy rules, guarded MCP calls, audit trails, signed media and robot checks.',
+    note: 'Add via Swift Package Manager. Over the core via UniFFI, packaged as an XCFramework. New in 5.0.0: AgentIdentity, a guard with policy rules, guarded MCP calls, audit trails, signed media and robot checks.',
   },
   {
     name: 'JVM (Java / Kotlin)',
     install: 'io.github.vouch-protocol:vouch-core',
     repoPath: 'sdks/jvm/',
-    note: 'Gradle module. Plain Java classes, plus the generated Kotlin binding. New in the next release: AgentIdentity, a guard with policy rules, guarded MCP calls, audit trails, signed media and robot checks.',
+    note: 'Gradle module. Plain Java classes, plus the generated Kotlin binding. New in 5.0.0: AgentIdentity, a guard with policy rules, guarded MCP calls, audit trails, signed media and robot checks.',
   },
   {
     name: '.NET',
     install: 'dotnet add package VouchProtocol.Core',
     repoPath: 'sdks/dotnet/',
-    note: 'Over the C ABI via P/Invoke. NuGet package. New in the next release: AgentIdentity, a guard with policy rules, guarded MCP calls, audit trails, signed media and robot checks.',
+    note: 'Over the C ABI via P/Invoke. NuGet package. New in 5.0.0: AgentIdentity, a guard with policy rules, guarded MCP calls, audit trails, signed media and robot checks.',
   },
   {
     name: 'C / C++',
     install: 'header + prebuilt library',
     repoPath: 'sdks/cpp/',
-    note: 'The C bindings shipped with the core, with a Makefile and CMake example. New in the next release: in C++, vouch::AgentIdentity and vouch::Guard, with policy rules, guarded MCP calls and audit trails.',
+    note: 'The C bindings shipped with the core, with a Makefile and CMake example. New in 5.0.0: in C++, vouch::AgentIdentity and vouch::Guard, with policy rules, guarded MCP calls and audit trails.',
   },
   {
     name: 'Rust',
     install: 'cargo add vouch-core --features sdk',
     repoPath: 'core/vouch-core/',
-    note: 'The shared core every SDK runs on. The sdk feature (new in the next release) adds AgentIdentity, a guard with policy rules, guarded MCP calls and audit trails.',
+    note: 'The shared core every SDK runs on. The sdk feature (new in 5.0.0) adds AgentIdentity, a guard with policy rules, guarded MCP calls and audit trails.',
   },
   {
     name: 'Microcontrollers (Rust)',
@@ -203,6 +209,45 @@ export default function HomePage() {
             </div>
           </div>
           <SignFirstAction />
+        </div>
+      </section>
+
+      {/* Swarms */}
+      <section className="border-b border-rule bg-parchment-warm" aria-labelledby="swarms-band">
+        <div className="container-wide py-14 md:py-16">
+          <div className="eyebrow mb-4">Swarms of agents</div>
+          <h2
+            id="swarms-band"
+            className="font-serif font-semibold text-ink leading-[1.15] tracking-tight mb-4 max-w-[820px] text-[clamp(1.6rem,3vw,2.2rem)]"
+          >
+            Approve the job once. Every helper stays inside it.
+          </h2>
+          <p className="text-ink-soft text-[1.05rem] leading-relaxed max-w-prose mb-8">
+            You write one job card, or check a draft made from your prompt, and read it in ten seconds. Your agent and every helper it makes share
+            one set of limits.
+          </p>
+          <ul className="grid gap-x-10 gap-y-6 sm:grid-cols-3 max-w-[960px] mb-8">
+            {SWARM_POINTS.map((point) => (
+              <li key={point} className="border-t border-rule pt-4 font-serif text-ink text-[1.08rem] leading-snug">
+                {point}
+              </li>
+            ))}
+          </ul>
+          <div className="flex flex-wrap gap-x-6 gap-y-3 items-center">
+            <Link href="/demos/job-card/" className="btn-primary">
+              Make a job card &rarr;
+            </Link>
+            <Link href="/concepts/swarms/" className="text-burgundy no-underline border-b border-burgundy">
+              See how it works
+            </Link>
+          </div>
+          <p className="text-ink-soft text-[1.02rem] leading-relaxed max-w-prose mt-8">
+            <span className="font-semibold text-ink">Long sessions.</span> Heartbeats keep trust live while the agent works. The job card keeps it inside the job. An agent that works all night stays trusted
+            all night, and you can stop it in the middle.{' '}
+            <Link href="/concepts/long-sessions/" className="text-burgundy no-underline border-b border-burgundy">
+              Long sessions
+            </Link>
+          </p>
         </div>
       </section>
 
@@ -399,7 +444,7 @@ export default function HomePage() {
                 language: 'python',
                 code: `# One line makes an agent sign every tool call.
 # Run \`vouch init --yes\` once; identity is resolved automatically.
-from vouch import sign_tools, verify, current_credential
+from vouch import AgentIdentity, sign_tools, current_credential
 
 def submit_claim(claim_id, amount):
     return charge_api(claim_id, amount)
@@ -408,25 +453,22 @@ def submit_claim(claim_id, amount):
 agent_tools = sign_tools([submit_claim])
 agent_tools[0]("HC-001", 250)
 
-# Verify on the receiving side. In real use, list the DIDs you trust.
-credential = current_credential()
-ok, passport = verify(credential, trusted_roots=[credential["issuer"]])
+# Check it. This machine knows both of its own public keys.
+# Another machine is given both: the Ed25519 one and the ML-DSA one.
+ok, passport = AgentIdentity.load().verify(current_credential())
 print(ok, passport.intent["action"])  # True submit_claim
 `,
               },
               {
                 label: 'TypeScript',
                 language: 'typescript',
-                code: `import { Signer, generateIdentity } from '@vouch-protocol-official/sdk';
+                code: `import { AgentIdentity } from '@vouch-protocol-official/sdk';
 
-const identity = await generateIdentity('agent.example.com');
-const signer = new Signer({
-  privateKey: identity.privateKeyJwk,
-  did: identity.did!,
-});
+// A new identity holds both keys: Ed25519 and ML-DSA-44.
+const agent = await AgentIdentity.create('agent.example.com');
 
 // sign takes the intent directly (action, target, resource).
-const signed = await signer.sign({
+const signed = await agent.signer.sign({
   intent: {
     action: 'submit_claim',
     target: 'claim:HC-001',
@@ -435,7 +477,7 @@ const signed = await signer.sign({
   validSeconds: 300,
 });
 
-console.log(signed.proof); // proofValue is the Ed25519 signature
+console.log(signed.proof); // two proofs: Ed25519 and ML-DSA-44
 `,
               },
               {
@@ -473,7 +515,10 @@ func main() {
 
 	var signed map[string]any
 	json.NewDecoder(resp.Body).Decode(&signed)
-	fmt.Println(signed["proof"].(map[string]any)["proofValue"])
+	// Two proofs by default: Ed25519 and ML-DSA-44.
+	for _, p := range signed["proof"].([]any) {
+		fmt.Println(p.(map[string]any)["cryptosuite"])
+	}
 }
 `,
               },
@@ -484,13 +529,12 @@ func main() {
 
 // VouchCore wraps the one Rust core via UniFFI, so a credential
 // verified on iOS matches the exact bytes from every other SDK.
-let keys = try Vouch.generateEd25519()
-let signed = try Vouch.sign(credentialJson, seed: keys.seed,
-  verificationMethod: keys.didKey + "#key-1", created: "2026-04-26T10:00:00Z")
+// sign adds an Ed25519 proof and a post-quantum proof.
+let agent = try AgentIdentity.create()
+let signed = try agent.sign(
+  action: "read", target: "crm", resource: "https://crm.example.com/customers/7")
 
-let result = try Vouch.verify(
-  signed, publicKey: keys.publicKey, now: "2026-04-26T10:02:00Z")
-print(result)
+print(try agent.verify(signed))
 `,
               },
               {
@@ -499,7 +543,7 @@ print(result)
                 code: `import com.vouchprotocol.core.Vouch;
 
 String kp = Vouch.generateEd25519();   // {seed_b64, public_b64, multikey, did_key}
-String signed = Vouch.sign(
+String signed = Vouch.attachProof(
     credentialJson, seedB64, didKey + "#key-1", "2026-04-26T10:00:00Z");
 boolean ok = Vouch.verifyProof(signed, publicB64);
 `,
@@ -510,7 +554,7 @@ boolean ok = Vouch.verifyProof(signed, publicB64);
                 code: `using VouchProtocol.Core;
 
 string kp = Vouch.GenerateEd25519();
-string signed = Vouch.Sign(
+string signed = Vouch.AttachProof(
     credentialJson, seedB64, didKey + "#key-1", "2026-04-26T10:00:00Z");
 bool ok = Vouch.VerifyProof(signed, publicB64);
 `,
@@ -533,7 +577,7 @@ if (res) vouch_string_free(res); else vouch_string_free(err);
 await init(); // fetches the .wasm next to the module
 
 const kp = JSON.parse(core.generateEd25519());
-const signed = core.sign(JSON.stringify(credential),
+const signed = core.attachProof(JSON.stringify(credential),
   kp.seed_b64, kp.did_key + '#key-1', '2026-04-26T10:00:00Z');
 const ok = core.verifyProof(signed, kp.public_b64);   // true
 `,
@@ -544,6 +588,7 @@ const ok = core.verifyProof(signed, kp.public_b64);   // true
             <span className="eyebrow text-burgundy shrink-0">Quickstarts</span>
             <div className="flex flex-wrap gap-x-5 gap-y-2">
               {[
+                { href: '/help/#quickstart-5-minutes', label: '5 minutes' },
                 { href: '/help/#quickstart-python', label: 'Python' },
                 { href: '/help/#quickstart-typescript', label: 'TypeScript' },
                 { href: '/help/#quickstart-go', label: 'Go' },

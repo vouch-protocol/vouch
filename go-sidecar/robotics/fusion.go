@@ -83,6 +83,10 @@ type BuildFusedAttestationOptions struct {
 	CapturedAt       time.Time
 	ValidSeconds     int
 	ValidFrom        time.Time
+	// PostQuantum says whether the credential carries the ML-DSA proof beside
+	// the Ed25519 one. nil, the default, means yes, so the signer needs its
+	// ML-DSA key. signer.Bool(false) signs with the Ed25519 key alone.
+	PostQuantum *bool
 }
 
 // BuildFusedAttestation builds a signed FusedPerceptionAttestation: the robot
@@ -102,7 +106,7 @@ func BuildFusedAttestation(robotSigner *signer.Signer, opts BuildFusedAttestatio
 	if _, err := windowArgs(p, opts.ValidFrom, opts.ValidSeconds, "validFrom"); err != nil {
 		return nil, err
 	}
-	return build(robotSigner, "build_fused_attestation", withParams(p))
+	return build(robotSigner, "build_fused_attestation", withParams(p), opts.PostQuantum)
 }
 
 // VerifyFusedAttestation verifies a FusedPerceptionAttestation: the proof

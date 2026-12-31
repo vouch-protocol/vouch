@@ -1,5 +1,5 @@
 /**
- * Audit by default (new in 4.5.0): every guard records each decision, allowed
+ * Audit by default (new in SDK 6.0.0): every guard records each decision, allowed
  * or refused, in `vouch-audit.jsonl` next to its policy file, before the
  * answer goes back. The entries and places are in test-vectors/guard-audit,
  * the same in every SDK.
@@ -13,7 +13,7 @@ import * as path from 'node:path';
 import { afterAll, afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
 import {
-  Agent,
+  AgentIdentity,
   AuditTrail,
   Guard,
   MemoryReplayStore,
@@ -78,7 +78,7 @@ afterAll(() => {
   }
 });
 
-let agent: Agent;
+let agent: AgentIdentity;
 let dir: string;
 let policyFile: string;
 let infos: string[];
@@ -115,7 +115,7 @@ beforeEach(async () => {
   warnings = [];
   vi.spyOn(console, 'info').mockImplementation((text: unknown) => void infos.push(String(text)));
   vi.spyOn(console, 'warn').mockImplementation((text: unknown) => void warnings.push(String(text)));
-  agent = await Agent.create(undefined, { persist: false });
+  agent = await AgentIdentity.create(undefined, { persist: false });
   warnings.length = 0;
   dir = newFolder();
   policyFile = path.join(dir, 'vouch-policy.json');

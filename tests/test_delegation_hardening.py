@@ -278,14 +278,14 @@ def _link(i, s, **extra):
 def test_validate_chain_python_api_refuses_bad_options():
     chain = [_link("did:example:r", "a")]
     assert validate_chain(chain, now_iso=NOW_ISO)["valid"] is True
-    assert validate_chain(chain, now_iso=NOW_ISO, trusted_roots=("did:example:r",))["valid"] is True
+    assert validate_chain(chain, now_iso=NOW_ISO, trusted_root=("did:example:r",))["valid"] is True
     # A root is a DID or a domain name: a bare label names no one.
-    assert validate_chain(chain, now_iso=NOW_ISO, trusted_roots=("r",))["valid"] is False
+    assert validate_chain(chain, now_iso=NOW_ISO, trusted_root=("r",))["valid"] is False
     for kwargs in (
         {"clock_skew_seconds": True},
         {"clock_skew_seconds": 121},
-        {"trusted_roots": {"r"}},
-        {"trusted_roots": "r"},
+        {"trusted_root": {"r"}},
+        {"trusted_root": "r"},
         {"revoked_indices": [True]},
         {"budget": {"maxDepth": False}},
     ):
@@ -353,7 +353,7 @@ def _random_value(rng, depth=0):
         "validFrom",
         "validUntil",
         "chain",
-        "trustedRoots",
+        "trustedRoot",
         "revokedIndices",
         "budget",
         "maxDepth",
@@ -465,7 +465,7 @@ def test_trailing_slash_parent_round_trips():
         action="read", target="c", resource=CAL, parent_credential=grant, valid_from=_now
     )
     assert (
-        verify_delegation_chain(child, now=_now + timedelta(minutes=1), trusted_roots=[root.did])
+        verify_delegation_chain(child, now=_now + timedelta(minutes=1), trusted_root=[root.did])
         is None
     )
 
@@ -494,7 +494,7 @@ def test_long_signed_chain_has_no_depth_limit():
     assert len(cred["credentialSubject"]["delegationChain"]) == 7
     assert (
         verify_delegation_chain(
-            cred, now=_now + timedelta(minutes=1), trusted_roots=[signers[0].did]
+            cred, now=_now + timedelta(minutes=1), trusted_root=[signers[0].did]
         )
         is None
     )
@@ -788,9 +788,9 @@ def test_caveat_roots_are_checked_before_any_key_is_resolved(parties):
     )
     assert asked == []
     with pytest.raises(CaveatError):
-        verify_capability([root], resolver, ctx, now=NOW, trusted_roots="did:web:x")
+        verify_capability([root], resolver, ctx, now=NOW, trusted_root="did:web:x")
     with pytest.raises(CaveatError):
-        verify_capability([root], resolver, ctx, now=NOW, trusted_roots=["not a root"])
+        verify_capability([root], resolver, ctx, now=NOW, trusted_root=["not a root"])
 
 
 def test_caveat_key_resolver_failures_refuse(parties):

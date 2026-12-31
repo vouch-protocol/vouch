@@ -39,7 +39,7 @@ CARD_RULES = [
 def _card_guard(*signers, trust=None):
     """A card guard. did:web documents for ``signers`` are served from memory."""
     from vouch.guard import Guard
-    from vouch.replay import MemoryNonceTracker
+    from vouch.replay import MemoryReplayStore
     from vouch.tools.onboard import _ed25519_did_document
     from vouch.policy import Policy
 
@@ -58,7 +58,7 @@ def _card_guard(*signers, trust=None):
             },
             env={},
         ),
-        replay_store=MemoryNonceTracker(),
+        replay_store=MemoryReplayStore(),
         did_fetch=did_fetch,
     )
 

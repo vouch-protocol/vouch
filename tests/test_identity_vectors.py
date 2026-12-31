@@ -71,8 +71,8 @@ K_MEMBERS = {
     "did",
     "ed25519Seed",
     "ed25519PublicKey",
-    "mldsa44SecretKey",
-    "mldsa44PublicKey",
+    "mldsaSecretKey",
+    "mldsaPublicKey",
     "slhdsa128SecretKey",
     "slhdsa128PublicKey",
     "other",
@@ -195,8 +195,8 @@ def test_what_is_signed_verifies_under_the_identity_keys(name):
         assert hybrid.verify_proof_set(
             last,
             ed25519_public_key=ed,
-            mldsa44_public_key=(
-                base64.b64decode(keys["mldsa44PublicKey"])
+            mldsa_public_key=(
+                base64.b64decode(keys["mldsaPublicKey"])
                 if hybrid.CRYPTOSUITE_MLDSA44 in suites
                 else None
             ),
@@ -223,10 +223,10 @@ def test_what_is_signed_verifies_under_the_identity_keys(name):
     ],
 )
 def test_agent_sign_refuses_an_amount_no_cap_could_hold(name):
-    from vouch.agent import Agent
+    from vouch.agent import AgentIdentity
 
     request = SIGNED[name]["request"]
-    agent = Agent.from_keypair(signing.files.pair_of(request["keys"]))
+    agent = AgentIdentity.from_keypair(signing.files.pair_of(request["keys"]))
     given = request["sign"]
     with pytest.raises(ValueError, match="amount must be"):
         agent.sign(

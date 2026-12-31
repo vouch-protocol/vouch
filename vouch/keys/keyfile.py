@@ -15,14 +15,15 @@ half in ``secretKeyMultibase``::
       ]
     }
 
-The Ed25519 key (``#key-1``) is required; the ML-DSA-44 key (``#key-2``) is
-optional and makes the post-quantum proof set possible. An SLH-DSA-SHA2-128s
+The Ed25519 key (``#key-1``) is required; the ML-DSA key (``#key-2``, of any
+level) is optional and makes the post-quantum proof set possible. An SLH-DSA-SHA2-128s
 key (``#key-3``) is optional too, and adds its proof to the set. Public keys
 use the same Multikey encoding the protocol already uses in DID documents;
-secret keys use the ``ed25519-priv`` (0x1300), ``mldsa-44-priv`` (0x1317) and
-``slhdsa-sha2-128s-priv`` (0x131d) multicodecs. The Ed25519 and ML-DSA-44
-keys are base58btc (``z``); the SLH-DSA key is base64url (``u``), as the W3C
-Quantum-Resistant Cryptosuites draft writes it. The sidecar's ``--key`` reads
+secret keys use the ``ed25519-priv`` (0x1300), ``mldsa-44-priv`` (0x1317),
+``mldsa-65-priv`` (0x1318), ``mldsa-87-priv`` (0x1319) and
+``slhdsa-sha2-128s-priv`` (0x131d) multicodecs. The Ed25519 key is base58btc
+(``z``); the ML-DSA and SLH-DSA keys are base64url (``u``), as the W3C
+Quantum-Resistant Cryptosuites draft writes them. The sidecar's ``--key`` reads
 this file.
 
 Older key files (a private Ed25519 JWK, or an identity file copied out of the
@@ -73,8 +74,8 @@ class KeyFile:
 
     did: str
     ed25519_seed: bytes = field(repr=False)
-    # The ML-DSA-44 key as raw (public, secret) bytes, or None.
-    mldsa44: Optional[Tuple[bytes, bytes]] = field(default=None, repr=False)
+    # The ML-DSA key (of any level) as raw (public, secret) bytes, or None.
+    mldsa: Optional[Tuple[bytes, bytes]] = field(default=None, repr=False)
     # The SLH-DSA-SHA2-128s key as raw (public, secret) bytes, or None.
     slhdsa128: Optional[Tuple[bytes, bytes]] = field(default=None, repr=False)
 
@@ -140,15 +141,17 @@ def dumps(keys: KeyFile) -> str:
             "secretKeyMultibase": encode_secret("Ed25519", keys.ed25519_seed),
         }
     ]
-    if keys.mldsa44 is not None:
-        public, secret = keys.mldsa44
+    if keys.mldsa is not None:
+        public, secret = keys.mldsa
         methods.append(
             {
                 "id": f"{keys.did}#key-2",
                 "type": "Multikey",
                 "controller": keys.did,
-                "publicKeyMultibase": multikey.encode_mldsa44_public(public),
-                "secretKeyMultibase": encode_secret("ML-DSA-44", secret),
+                "publicKeyMultibase": multikey.encode_mldsa_public(public),
+                "secretKeyMultibase": encode_secret(
+                    multikey.decode(multikey.encode_mldsa_public(public))[0], secret
+                ),
             }
         )
     if keys.slhdsa128 is not None:
@@ -206,23 +209,32 @@ def loads(text: str) -> KeyFile:
     for number, method in enumerate(methods, 1):
         try:
             if _is_slhdsa128_method(method):
-                if slh is not None:
-                    raise KeyFileError("the key file holds two SLH-DSA keys")
-                slh = _read_slhdsa128_method(did, method)
+                slh = _read_slhdsa128_method(did, method, slh is not None)
             else:
                 seed, pq = _read_method(did, method, seed, pq)
         except KeyFileError as e:
             raise KeyFileError(f"key {number} of the key file: {e}") from None
     if seed is None:
         raise KeyFileError("the key file holds no Ed25519 key (#key-1)")
-    return KeyFile(did=did, ed25519_seed=seed, mldsa44=pq, slhdsa128=slh)
+    return KeyFile(did=did, ed25519_seed=seed, mldsa=pq, slhdsa128=slh)
+
+
+#: The algorithm the core names for an SLH-DSA secret key.
+_SLHDSA128_ALGORITHM = "SLH-DSA-SHA2-128s"
 
 
 def _is_slhdsa128_method(method: Any) -> bool:
-    """True for a method whose secret key is written in base64url ("u"), the
-    spelling only an SLH-DSA key has."""
+    """True for a method whose secret key is an SLH-DSA key, by its Multikey
+    header. ML-DSA keys are written in base64url ("u") too, so the spelling
+    does not tell them apart. A secret that cannot be read is not one: the
+    other path says why, after the checks that come first."""
     secret = method.get("secretKeyMultibase") if isinstance(method, dict) else None
-    return isinstance(secret, str) and secret.startswith("u")
+    if not isinstance(secret, str):
+        return False
+    try:
+        return decode_secret(secret)[0] == _SLHDSA128_ALGORITHM
+    except (KeyFileError, ValueError):
+        return False
 
 
 def _plain_name(name: str) -> bool:
@@ -249,7 +261,9 @@ def _named(did: str, slot: Optional[str] = None) -> str:
     return did if slot is None else f"{did}#{slot}"
 
 
-def _read_slhdsa128_method(did: str, method: Dict[str, Any]) -> Tuple[bytes, bytes]:
+def _read_slhdsa128_method(
+    did: str, method: Dict[str, Any], have_one: bool = False
+) -> Tuple[bytes, bytes]:
     unknown = sorted(set(method) - set(_METHOD_MEMBERS))
     if unknown:
         raise KeyFileError(_unknown_in_key(unknown[0]))
@@ -258,6 +272,8 @@ def _read_slhdsa128_method(did: str, method: Dict[str, Any]) -> Tuple[bytes, byt
     if method.get("controller") != did:
         raise KeyFileError(f"its controller is not {_named(did)}")
     _algorithm, secret = decode_secret(method.get("secretKeyMultibase"))
+    if have_one:
+        raise KeyFileError("the key file holds two SLH-DSA keys")
     if method.get("id") != f"{did}#key-3":
         raise KeyFileError(f"the SLH-DSA key's id must be {_named(did, 'key-3')}")
     from vouch.crypto.data_integrity_hybrid import slhdsa128_public_key
@@ -297,29 +313,28 @@ def _read_method(
             raise KeyFileError("its publicKeyMultibase does not match its secret key")
         return raw, pq
     if pq is not None:
-        raise KeyFileError("the key file holds two ML-DSA-44 keys")
+        raise KeyFileError("the key file holds two ML-DSA keys")
     if method.get("id") != f"{did}#key-2":
-        raise KeyFileError(f"the ML-DSA-44 key's id must be {_named(did, 'key-2')}")
+        raise KeyFileError(f"the ML-DSA key's id must be {_named(did, 'key-2')}")
     try:
-        public = multikey.decode(public_text)[1] if isinstance(public_text, str) else b""
-    except ValueError:
-        public = b""
-    if len(public) != multikey.PUBLIC_KEY_LENGTHS["ML-DSA-44"] or not _mldsa44_pair(public, raw):
+        public_alg, public = (
+            multikey.decode(public_text) if isinstance(public_text, str) else ("", b"")
+        )
+    except ValueError as e:
+        if str(e) == multikey.REASON_PQ_KEY_NOT_BASE64URL:
+            raise KeyFileError(str(e)) from None
+        public_alg, public = "", b""
+    if public_alg != algorithm or not _mldsa_pair(public, raw):
         raise KeyFileError("its publicKeyMultibase does not match its secret key")
     return seed, (public, raw)
 
 
-def _mldsa44_pair(public: bytes, secret: bytes) -> bool:
-    """True when the ML-DSA-44 secret key signs what the public key checks."""
-    from vouch.crypto.data_integrity_hybrid import _import_pqcrypto, _mldsa44_verify
+def _mldsa_pair(public: bytes, secret: bytes) -> bool:
+    """True when the ML-DSA secret key is the one key generation makes for
+    the public key (both of one level). The Rust core checks it."""
+    from vouch.crypto.mldsa_check import mldsa_keys_match
 
-    ml_dsa_44 = _import_pqcrypto()
-    message = b"vouch key file check"
-    try:
-        signature = ml_dsa_44.sign(secret, message)
-    except Exception:
-        return False
-    return _mldsa44_verify(ml_dsa_44, public, message, bytes(signature))
+    return mldsa_keys_match(public, secret)
 
 
 #: Why a key file that other users can read is refused.
@@ -520,7 +535,7 @@ def from_key_pair(pair: Any, did: Optional[str] = None) -> KeyFile:
     return KeyFile(
         did=chosen,
         ed25519_seed=seed,
-        mldsa44=pair.mldsa44_keypair(),
+        mldsa=pair.mldsa_keypair(),
         slhdsa128=slh() if callable(slh) else None,
     )
 
@@ -544,8 +559,7 @@ def to_key_pair(keys: KeyFile) -> Any:
     """The `vouch.keys.KeyPair` for a key file, the form `vouch.Signer` and the
     keystore take."""
     from vouch.keys import (
-        MLDSA44,
-        MLDSA44_KEY_ID,
+        MLDSA_KEY_ID,
         SLHDSA128,
         SLHDSA128_KEY_ID,
         KeyPair,
@@ -555,13 +569,13 @@ def to_key_pair(keys: KeyFile) -> Any:
 
     private_jwk, public_jwk = _ed25519_jwk_pair(keys.ed25519_seed)
     rows = []
-    if keys.mldsa44 is not None:
-        public, secret = keys.mldsa44
+    if keys.mldsa is not None:
+        public, secret = keys.mldsa
         rows.append(
             StoredKey(
-                id=MLDSA44_KEY_ID,
-                alg=MLDSA44,
-                public_key=multikey.encode_mldsa44_public(public),
+                id=MLDSA_KEY_ID,
+                alg=multikey.decode(multikey.encode_mldsa_public(public))[0],
+                public_key=multikey.encode_mldsa_public(public),
                 private_key=secret,
             )
         )

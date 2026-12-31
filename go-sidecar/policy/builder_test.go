@@ -102,6 +102,7 @@ func readJSON(t *testing.T, path string, into any) {
 
 // The shared decision vectors give the same answers through Rules.
 func TestRulesGiveTheSharedDecisions(t *testing.T) {
+	realPQDefaults(t)
 	dir := "../../test-vectors/policy-rules"
 	var shared struct {
 		DID          string `json:"did"`
@@ -160,6 +161,7 @@ func TestRulesGiveTheSharedDecisions(t *testing.T) {
 // is one the file gives. Rules stops at the first step that fails, and the file
 // reads to the end.
 func TestEveryLoaderErrorIsTheSameThroughRules(t *testing.T) {
+	realPQDefaults(t)
 	var vectors struct {
 		Cases []struct {
 			Name     string   `json:"name"`
@@ -288,8 +290,6 @@ func TestAMistakeGivesTheFilesMessage(t *testing.T) {
 		{"a number for a duration", NewRules(WithSection("credential", map[string]any{"maxLifetime": 3600})), "<rules>: /credential/maxLifetime: must be a duration"},
 		{"the second rule", base.Allow("a", "**").Allow("b", ""), "<rules>: /rules/0/allow/1/resource: must be a non-empty string"},
 		{"rules as a section", NewRules(WithSection("rules", []any{})), "add rules with Allow(...), one at a time"},
-		{"both spellings", NewRules(WithTrustedRoot(builderDID), WithTrustedRoots(builderDID)), "name the trusted root once, as WithTrustedRoot or WithTrustedRoots, not both"},
-		{"both spellings, one empty", NewRules(WithTrustedRoot(), WithTrustedRoots(builderDID)), "name the trusted root once"},
 		{"roots twice", NewRules(WithTrustedRoot(builderDID), WithSection("trust", map[string]any{"roots": []string{builderDID}})), "trust.roots is given twice"},
 		{"issuers twice", NewRules(WithSection("trust", map[string]any{"issuers": []string{}}), WithIssuers(builderDID)), "trust.issuers is given twice"},
 		{"a section twice", NewRules(WithTarget("crm"), WithTarget("other")), `"target" is given twice`},
@@ -357,6 +357,8 @@ func TestRulesNeverChange(t *testing.T) {
 
 // Rules take a file's place in a guard, and a grant from the trusted root counts.
 func TestAGuardRunsOnRules(t *testing.T) {
+	// Rules in code record in the working folder: a temporary one here.
+	t.Chdir(t.TempDir())
 	boss, err := signer.GenerateIdentity("")
 	if err != nil {
 		t.Fatal(err)
@@ -376,7 +378,8 @@ func TestAGuardRunsOnRules(t *testing.T) {
 		}
 		return made
 	}
-	for name, root := range map[string]RulesOption{"one": WithTrustedRoot(boss.DID), "plural": WithTrustedRoots(boss.DID)} {
+	{
+		name, root := "one", WithTrustedRoot(boss.DID)
 		gate, err := NewRules(WithTarget("crm"), root).Allow("read", "customers/**").Guard(
 			signer.WithGuardReplayStore(signer.NewMemoryReplayStore(0)), signer.WithGuardClock(time.Now), signer.WithGuardLog(nil))
 		if err != nil {

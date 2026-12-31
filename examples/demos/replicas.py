@@ -5,22 +5,29 @@ grant on, and can be stopped alone while the others keep working."""
 import json
 
 import vouch
-from vouch import Agent
+from vouch import AgentIdentity
 from vouch.delegation.replica import issue_replica_identity
 
-agent = Agent(persist=False)  # the agent you run three copies of
+agent = AgentIdentity(persist=False)  # the agent you run three copies of
 copies = [
     issue_replica_identity(agent, action="read", target="crm", resource="customers")
     for _ in range(3)
 ]
 assert len({copy.did for copy, _ in copies}) == 3  # three different identities
 
+# Each one also signs with a post-quantum key. A did:key names only its Ed25519
+# key, so the verifier is given the others.
+mldsa_keys = {agent.did: agent.signer.public_key_mldsa_multikey()}
+mldsa_keys.update({copy.did: copy.signer.public_key_mldsa_multikey() for copy, _ in copies})
+
 
 def read(n, revoked=None):
     """Copy n signs a call, and a verifier that trusts the agent checks it."""
     copy, grant = copies[n - 1]
     call = copy.sign(action="read", target="crm", resource="customers/42", parent_credential=grant)
-    return vouch.verify(call, trusted_roots=[agent.did], revoked_list=revoked)
+    return vouch.verify(
+        call, trusted_root=[agent.did], revoked_list=revoked, mldsa_key_resolver=mldsa_keys.get
+    )
 
 
 for n in (1, 2, 3):
@@ -37,7 +44,7 @@ except ValueError as no:
     print("copy 1 deletes: not signed")
 
 # A copy can't hand its grant on.
-helper = Agent(persist=False)
+helper = AgentIdentity(persist=False)
 try:
     copy.sign(
         intent={

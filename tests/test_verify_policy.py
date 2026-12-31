@@ -9,7 +9,7 @@ import pytest
 import vouch
 from vouch import Signer, generate_identity
 from vouch.exceptions import PolicyError
-from vouch.replay import MemoryNonceTracker
+from vouch.replay import MemoryReplayStore
 
 INTENT = {"action": "read", "target": "calendar", "resource": "https://api.example.org/cal"}
 ANY_RULE = [{"did": "*", "allow": [{"action": "*", "target": "*", "resource": "**"}]}]
@@ -35,7 +35,7 @@ def test_a_listed_issuer_is_accepted():
 def test_an_issuer_the_policy_does_not_trust_is_refused_and_not_used_up():
     s = _signer()
     cred = s.sign(intent=INTENT)
-    store = MemoryNonceTracker()
+    store = MemoryReplayStore()
     other = _policy(trust={"issuers": ["did:web:someone-else.example"]})
     out = vouch.verify(cred, policy=other, replay_store=store)
     assert not out.valid and out.reason == "the policy does not trust this issuer"
@@ -113,5 +113,5 @@ def test_a_policy_that_does_not_load_raises():
 def test_without_a_policy_verify_uses_only_its_arguments():
     s = _signer()
     assert vouch.verify(
-        s.sign(intent=dict(INTENT, resource="unspecified")), trusted_roots=[s.did]
+        s.sign(intent=dict(INTENT, resource="unspecified")), trusted_root=[s.did]
     ).valid

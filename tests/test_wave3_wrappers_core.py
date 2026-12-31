@@ -74,7 +74,9 @@ class TestDelegatedCalls:
             ran.append(invoice)
             return "paid"
 
-        [p] = sign_tools([pay], signer=agent, parent=grant, resource="invoices/{invoice}")
+        [p] = sign_tools(
+            [pay], signer=agent, parent_credential=grant, resource="invoices/{invoice}"
+        )
         with pytest.raises(autosign.SigningRefusedError):
             p(invoice="999", amount=10**6)
         assert ran == []
@@ -87,7 +89,11 @@ class TestDelegatedCalls:
             return "paid"
 
         [p] = sign_tools(
-            [pay], signer=agent, parent=grant, resource="invoices/{invoice}", on_signed=seen.append
+            [pay],
+            signer=agent,
+            parent_credential=grant,
+            resource="invoices/{invoice}",
+            on_signed=seen.append,
         )
         p(invoice="42")
         assert _intent(seen[0])["resource"] == "invoices/42"
@@ -103,7 +109,7 @@ class TestDelegatedCalls:
             ran.append(1)
             return "paid"
 
-        [p] = sign_tools([pay], signer=agent, parent=grant)
+        [p] = sign_tools([pay], signer=agent, parent_credential=grant)
         with pytest.raises(autosign.SigningRefusedError, match="resource="):
             p(invoice="42")
         assert ran == []
@@ -116,7 +122,9 @@ class TestDelegatedCalls:
             ran.append(1)
             return "refunded"
 
-        [r] = sign_tools([refund], signer=agent, parent=grant, resource="invoices/{invoice}")
+        [r] = sign_tools(
+            [refund], signer=agent, parent_credential=grant, resource="invoices/{invoice}"
+        )
         with pytest.raises(autosign.SigningRefusedError):
             r(invoice="42")
         assert ran == []
@@ -126,7 +134,7 @@ class TestDelegatedCalls:
         grant = _grant(company, other)
         ran = []
 
-        @signed(action="pay", target="bank", resource="invoices/42", parent=grant)
+        @signed(action="pay", target="bank", resource="invoices/42", parent_credential=grant)
         def pay():
             ran.append(1)
 
@@ -142,7 +150,9 @@ class TestDelegatedCalls:
             ran.append(1)
             return "paid"
 
-        [p] = sign_tools([pay], signer=agent, parent=grant, resource="invoices/{invoice}")
+        [p] = sign_tools(
+            [pay], signer=agent, parent_credential=grant, resource="invoices/{invoice}"
+        )
         with pytest.raises(autosign.SigningRefusedError):
             asyncio.run(p(invoice="7"))
         assert ran == []
@@ -158,7 +168,9 @@ class TestDelegatedCalls:
             ran.append(1)
             return "refunded"
 
-        [r] = sign_tools([refund], signer=agent, parent=grant, resource="invoices/{invoice}")
+        [r] = sign_tools(
+            [refund], signer=agent, parent_credential=grant, resource="invoices/{invoice}"
+        )
         with pytest.raises(autosign.SigningRefusedError):
             r(invoice="42")
         assert ran == []
@@ -172,13 +184,17 @@ class TestDelegatedCalls:
             return "paid"
 
         [p] = sign_tools(
-            [pay], signer=agent, parent=grant, resource="invoices/{invoice}", on_signed=seen.append
+            [pay],
+            signer=agent,
+            parent_credential=grant,
+            resource="invoices/{invoice}",
+            on_signed=seen.append,
         )
         assert p("42") == "paid"
         ok, passport = Verifier.verify(
             seen[0],
             agent.get_public_key_multikey(),
-            trusted_roots={company.get_did(): company.get_public_key_multikey()},
+            trusted_root={company.get_did(): company.get_public_key_multikey()},
         )
         assert ok, getattr(passport, "reason", None)
 
@@ -307,7 +323,9 @@ class TestStaleCredential:
         def pay(invoice: str) -> None:
             return None
 
-        [p] = sign_tools([pay], signer=agent, parent=grant, resource="invoices/{invoice}")
+        [p] = sign_tools(
+            [pay], signer=agent, parent_credential=grant, resource="invoices/{invoice}"
+        )
         with pytest.raises(autosign.SigningRefusedError):
             p(invoice="nope")
         assert current_credential() is None

@@ -3,7 +3,7 @@ package com.vouchprotocol.core;
 import java.util.List;
 import java.util.Map;
 
-/** A census, or why there is none (new in the next release). With any reason there is no census. */
+/** A census, or why there is none (new in 5.0.0). With any reason there is no census. */
 public final class CensusAnswer {
     private final Census census;
     private final List<String> reasons;

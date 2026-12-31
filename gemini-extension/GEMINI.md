@@ -8,19 +8,23 @@ an `eddsa-jcs-2022` Data Integrity proof. The key never reaches the model.
 ## The tools you will use most
 
 - `sign(action, target, resource="", amount=None, parent=None,
-  post_quantum=False, valid_seconds=None)`:
+  post_quantum=True, valid_seconds=None)`:
   sign one action before an authenticated call. The server checks the action
   against the rules in its policy file and refuses anything they do not
   allow. A refusal carries a `fix`: the command the user runs to allow it. It
   can also carry a `code` to match on and `help` on what to do next. The policy
   can keep part of a rule closed (`except`) and cap how long a grant lasts
   (`credential.maxGrantLifetime`). Pass
-  the grant the user gave you as `parent`, and `amount` when it spends. With
-  `post_quantum=True` the credential carries a proof set: an `eddsa-jcs-2022`
-  proof and an `mldsa44-jcs-2024` proof.
+  the grant the user gave you as `parent`, and `amount` when it spends. By
+  default the credential carries a proof set: an `eddsa-jcs-2022` proof and an
+  `mldsa44-jcs-2024` proof. `post_quantum=False` signs with Ed25519 alone, and
+  only a verifier that opts out accepts that.
 - `verify(credential_json, ...)`: check a credential another agent or service
   presented. An issuer this server does not trust answers `UNTRUSTED ISSUER`.
 - `get_identity()`: the DID this server signs as.
+- `job_status()`: under a job card, what is used so far and the calls waiting
+  for the owner's yes. Under a card, give `sign` the call's `arguments` (a JSON
+  object) instead of a resource. Only the owner can approve or stop the job.
 - `delegate(action, target, resource, to=None, valid_seconds=None, max_spend=None, ...)`:
   hand a narrowed grant to another agent's DID. `max_spend` caps what one
   action under it may spend.
@@ -46,9 +50,8 @@ scanning text for leaked keys). Their descriptions say what each one does.
 4. Never ask the user to paste a private key, a JWK or a seed into the chat.
    The key lives with the server. If a user pastes one, tell them to replace
    that key, and do not use it.
-5. Do not invent tool names, field names or cryptosuite ids. The default is
-   `eddsa-jcs-2022`. The post-quantum option adds an `mldsa44-jcs-2024` proof
-   beside it.
+5. Do not invent tool names, field names or cryptosuite ids. The default is two
+   proofs, `eddsa-jcs-2022` and `mldsa44-jcs-2024`, side by side.
 
 ## When the server has no identity or no policy
 

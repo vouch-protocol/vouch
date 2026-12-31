@@ -2,6 +2,8 @@
 
 from datetime import datetime, timedelta, timezone
 
+import pytest
+
 from vouch import Signer, generate_identity
 from vouch.heartbeat.intent import (
     REASON_INTENT_SEAL_EXPIRED,
@@ -29,7 +31,7 @@ from vouch.profiles.reasoning import (
 
 def _identity(domain: str = "agent.example.com"):
     kp = generate_identity(domain=domain)
-    return kp, Signer(private_key=kp.private_key_jwk, did=kp.did)
+    return kp, Signer.from_keypair(kp)
 
 
 USER_MSG = {"from": "did:web:alice.example", "text": "move $500 to savings"}
@@ -41,6 +43,9 @@ INTERVAL = 60
 ESCROW_KP, ESCROW_SIGNER = _identity("escrow.example.com")
 ESCROW = LocalEscrow(ESCROW_SIGNER)
 ESCROW_PUB = ESCROW_KP.public_key_jwk
+ESCROW_MLDSA = ESCROW_SIGNER.public_key_mldsa_multikey()
+# Both proofs on every record: the real post-quantum defaults.
+pytestmark = pytest.mark.post_quantum_default
 
 
 def _anchor():
@@ -70,7 +75,25 @@ def _sealed_action(signer, sealed_at, exec_at, level=TIER_HIGH):
 
 
 def _check(cred, tier, last_pulse, now):
-    return verify_intent_freshness(cred, tier, last_pulse, escrow_public_key=ESCROW_PUB, now=now)
+    return verify_intent_freshness(
+        cred,
+        tier,
+        last_pulse,
+        escrow_public_key=ESCROW_PUB,
+        escrow_mldsa_public_key=ESCROW_MLDSA,
+        now=now,
+    )
+
+
+def _check_action(cred, kp, signer, now):
+    return check_reasoned_action(
+        cred,
+        kp.public_key_jwk,
+        escrow_public_key=ESCROW_PUB,
+        mldsa_public_key=signer.public_key_mldsa_multikey(),
+        escrow_mldsa_public_key=ESCROW_MLDSA,
+        now=now,
+    )
 
 
 class TestPulseWindow:
@@ -92,10 +115,7 @@ class TestIntentFreshnessMatrix:
         now = PULSE + timedelta(seconds=20)
         assert _check(cred, TIER_HIGH, "2026-08-02T10:00:00Z", now) is None
         # signature and commitment still verify independently
-        assert (
-            check_reasoned_action(cred, kp.public_key_jwk, escrow_public_key=ESCROW_PUB, now=now)
-            is None
-        )
+        assert _check_action(cred, kp, signer, now) is None
 
     def test_stale_seal_in_gap_rejects(self):
         # attacker times the action: sealed before the pulse, executed after it
@@ -123,10 +143,7 @@ class TestIntentFreshnessMatrix:
         )
         # last pulse advanced to 10:05:00
         assert _check(cred, TIER_HIGH, "2026-08-02T10:05:00Z", now) is None
-        assert (
-            check_reasoned_action(cred, kp.public_key_jwk, escrow_public_key=ESCROW_PUB, now=now)
-            is None
-        )
+        assert _check_action(cred, kp, signer, now) is None
         assert seal_timestamp(cred) == "2026-08-02T10:05:00Z"
 
     def test_non_sensitive_tier_ignores_stale_seal(self):
@@ -161,6 +178,7 @@ class TestIntentFreshnessMatrix:
             "2026-08-02T10:00:00Z",
             requirement=reference_requirement(TIER_CRITICAL),
             escrow_public_key=ESCROW_PUB,
+            escrow_mldsa_public_key=ESCROW_MLDSA,
             now=pulse + timedelta(seconds=90),
         )
         assert reason is not None and reason.startswith(REASON_INTENT_SEAL_EXPIRED)
@@ -218,7 +236,7 @@ def _w2_setup():
 
     def ident(d):
         kp = generate_identity(domain=d)
-        return kp, Signer(private_key=kp.private_key_jwk, did=kp.did)
+        return kp, Signer.from_keypair(kp)
 
     ekp, es = ident("escrow.example.com")
     escrow = LocalEscrow(es)
@@ -245,7 +263,7 @@ def _w2_setup():
         for s in (0, 20)
     ]
     pulse = (now - timedelta(seconds=5)).strftime("%Y-%m-%dT%H:%M:%SZ")
-    return ekp, creds, now, pulse
+    return ekp, es.public_key_mldsa_multikey(), creds, now, pulse
 
 
 def test_l4_one_receipt_backs_two_executions_unless_consumed_set_given():
@@ -257,28 +275,54 @@ def test_l4_one_receipt_backs_two_executions_unless_consumed_set_given():
         verify_intent_freshness,
     )
 
-    ekp, creds, now, pulse = _w2_setup()
+    ekp, mldsa, creds, now, pulse = _w2_setup()
     key = ekp.public_key_jwk
     # documented default: reuse within max age passes
     assert (
-        verify_intent_freshness(creds[0], TIER_CRITICAL, pulse, escrow_public_key=key, now=now)
+        verify_intent_freshness(
+            creds[0],
+            TIER_CRITICAL,
+            pulse,
+            escrow_public_key=key,
+            escrow_mldsa_public_key=mldsa,
+            now=now,
+        )
         is None
     )
     at20 = now + timedelta(seconds=20)
     assert (
-        verify_intent_freshness(creds[1], TIER_CRITICAL, pulse, escrow_public_key=key, now=at20)
+        verify_intent_freshness(
+            creds[1],
+            TIER_CRITICAL,
+            pulse,
+            escrow_public_key=key,
+            escrow_mldsa_public_key=mldsa,
+            now=at20,
+        )
         is None
     )
     # single-use mode
     used = set()
     assert (
         verify_intent_freshness(
-            creds[0], TIER_CRITICAL, pulse, escrow_public_key=key, now=now, consumed_receipts=used
+            creds[0],
+            TIER_CRITICAL,
+            pulse,
+            escrow_public_key=key,
+            escrow_mldsa_public_key=mldsa,
+            now=now,
+            consumed_receipts=used,
         )
         is None
     )
     again = verify_intent_freshness(
-        creds[1], TIER_CRITICAL, pulse, escrow_public_key=key, now=at20, consumed_receipts=used
+        creds[1],
+        TIER_CRITICAL,
+        pulse,
+        escrow_public_key=key,
+        escrow_mldsa_public_key=mldsa,
+        now=at20,
+        consumed_receipts=used,
     )
     assert again and again.startswith(REASON_INTENT_SEAL_REUSED)
 
@@ -286,7 +330,7 @@ def test_l4_one_receipt_backs_two_executions_unless_consumed_set_given():
 def test_l4_failed_check_does_not_consume_the_receipt():
     from vouch.heartbeat.intent import TIER_CRITICAL, verify_intent_freshness
 
-    ekp, creds, now, pulse = _w2_setup()
+    ekp, mldsa, creds, now, pulse = _w2_setup()
     used = set()
     stale_pulse = (now.replace(year=now.year + 1)).strftime("%Y-%m-%dT%H:%M:%SZ")
     assert verify_intent_freshness(
@@ -294,6 +338,7 @@ def test_l4_failed_check_does_not_consume_the_receipt():
         TIER_CRITICAL,
         stale_pulse,
         escrow_public_key=ekp.public_key_jwk,
+        escrow_mldsa_public_key=mldsa,
         now=now,
         consumed_receipts=used,
     )
@@ -306,10 +351,15 @@ def test_l4_bad_tier_is_refused_cleanly():
     from vouch.heartbeat.intent import default_requirement, verify_intent_freshness
     from vouch.profiles.reasoning import ReasonedActionError
 
-    ekp, creds, now, pulse = _w2_setup()
+    ekp, mldsa, creds, now, pulse = _w2_setup()
     for bad in ("4", 4.0, None, True, [4]):
         out = verify_intent_freshness(
-            creds[0], bad, pulse, escrow_public_key=ekp.public_key_jwk, now=now
+            creds[0],
+            bad,
+            pulse,
+            escrow_public_key=ekp.public_key_jwk,
+            escrow_mldsa_public_key=mldsa,
+            now=now,
         )
         assert out and out.startswith("intent_tier_invalid")
         with pytest.raises(ReasonedActionError):

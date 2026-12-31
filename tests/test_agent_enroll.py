@@ -20,7 +20,7 @@ from vouch.signer import Signer
 from vouch.identity.root_of_trust import (
     ACTION_ISSUE_AGENT_IDENTITY,
     IDENTITY_BUNDLE_TYPE,
-    build_agent_identity,
+    build_agent_identity_credential,
     build_identity_bundle,
     build_recognized_issuer,
     build_root_of_trust,
@@ -65,7 +65,7 @@ def test_bundle_happy_path():
     recognition = build_recognized_issuer(
         root, issuer_did=issuer.did, recognized_actions=[ACTION_ISSUE_AGENT_IDENTITY]
     )
-    identity = build_agent_identity(
+    identity = build_agent_identity_credential(
         issuer,
         subject_did=agent.did,
         attributes={"owner": "Acme", "model": "gpt-x", "capabilityClass": "shopping"},
@@ -102,7 +102,9 @@ def test_bundle_omits_optional_keys_when_none():
     issuer = _signer()
     agent = _signer()
     recognition = build_recognized_issuer(root, issuer_did=issuer.did)
-    identity = build_agent_identity(issuer, subject_did=agent.did, attributes={"owner": "Acme"})
+    identity = build_agent_identity_credential(
+        issuer, subject_did=agent.did, attributes={"owner": "Acme"}
+    )
 
     bundle = build_identity_bundle(identity=identity, recognition=recognition)
     assert "action" not in bundle
@@ -116,7 +118,9 @@ def test_bundle_wrong_root_rejected():
     issuer = _signer()
     agent = _signer()
     recognition = build_recognized_issuer(root, issuer_did=issuer.did)
-    identity = build_agent_identity(issuer, subject_did=agent.did, attributes={"owner": "Acme"})
+    identity = build_agent_identity_credential(
+        issuer, subject_did=agent.did, attributes={"owner": "Acme"}
+    )
     bundle = build_identity_bundle(identity=identity, recognition=recognition)
 
     wrong_root = _signer()

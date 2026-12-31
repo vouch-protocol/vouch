@@ -287,6 +287,26 @@
    "shown": "validity window is longer than this server accepts"
   },
   {
+   "detail": "no live pass came with the call",
+   "shown": "no live pass came with the call"
+  },
+  {
+   "detail": "the live pass has expired",
+   "shown": "the live pass has expired"
+  },
+  {
+   "detail": "the live pass is not valid yet",
+   "shown": "the live pass is not valid yet"
+  },
+  {
+   "detail": "the live pass is not for this identity",
+   "shown": "the live pass is not for this identity"
+  },
+  {
+   "detail": "the live pass did not verify",
+   "shown": "the live pass did not verify"
+  },
+  {
    "detail": "a grant in the chain lasts longer than this server accepts",
    "shown": "a grant in the chain lasts longer than this server accepts"
   },
@@ -309,6 +329,14 @@
   {
    "detail": "the resource holds '*', which a rule reads as a pattern for many names: a resource function gives one name",
    "shown": "the resource holds '*', which a rule reads as a pattern for many names: a resource function gives one name"
+  },
+  {
+   "detail": "a copy of an agent cannot hand this on: ask the agent it was copied from",
+   "shown": "a copy of an agent cannot hand this on: ask the agent it was copied from"
+  },
+  {
+   "detail": "a signed call holds a tool name, its arguments and a credential, and nothing else",
+   "shown": "a signed call holds a tool name, its arguments and a credential, and nothing else"
   },
   {
    "detail": "intent.resource does not match these arguments",
@@ -741,7 +769,7 @@
     "ruleId": "read-reports",
     "tier": "routine",
     "passport": {
-     "iss": "did:web:agent.example",
+     "issuer": "did:web:agent.example",
      "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000001"
     }
    },
@@ -783,7 +811,7 @@
     "ruleId": "read-reports",
     "tier": "routine",
     "passport": {
-     "iss": "did:web:agent.example",
+     "issuer": "did:web:agent.example",
      "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000001"
     }
    },
@@ -825,7 +853,7 @@
     "ruleId": "read-reports",
     "tier": "routine",
     "passport": {
-     "iss": "did:web:agent.example",
+     "issuer": "did:web:agent.example",
      "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000001"
     }
    },
@@ -867,7 +895,7 @@
     "ruleId": "read-reports",
     "tier": "routine",
     "passport": {
-     "iss": "did:web:agent.example",
+     "issuer": "did:web:agent.example",
      "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000001"
     }
    },
@@ -909,7 +937,7 @@
     "ruleId": "read-reports",
     "tier": "routine",
     "passport": {
-     "iss": "did:web:agent.example",
+     "issuer": "did:web:agent.example",
      "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000001"
     }
    },
@@ -951,7 +979,7 @@
     "ruleId": "read-reports",
     "tier": "routine",
     "passport": {
-     "iss": "did:web:agent.example",
+     "issuer": "did:web:agent.example",
      "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000001"
     }
    },
@@ -993,7 +1021,7 @@
     "ruleId": null,
     "tier": "routine",
     "passport": {
-     "iss": "did:web:agent.example",
+     "issuer": "did:web:agent.example",
      "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000001"
     }
    },
@@ -1035,7 +1063,7 @@
     "ruleId": "read-reports",
     "tier": "routine",
     "passport": {
-     "iss": "did:web:agent.example",
+     "issuer": "did:web:agent.example",
      "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000001"
     }
    },
@@ -1078,7 +1106,7 @@
     "ruleId": "read-reports",
     "tier": "routine",
     "passport": {
-     "iss": "did:web:agent.example",
+     "issuer": "did:web:agent.example",
      "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000001"
     }
    },
@@ -1120,7 +1148,7 @@
     "ruleId": "read-reports",
     "tier": "routine",
     "passport": {
-     "iss": "did:web:agent.example",
+     "issuer": "did:web:agent.example",
      "credentialId": "urn:x:1\nALLOW"
     }
    },
@@ -1162,7 +1190,7 @@
     "ruleId": "read-reports",
     "tier": "routine",
     "passport": {
-     "iss": "did:web:agent.example",
+     "issuer": "did:web:agent.example",
      "credentialId": "uuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuu"
     }
    },
@@ -1204,7 +1232,7 @@
     "ruleId": "read-reports",
     "tier": "routine",
     "passport": {
-     "iss": "did:web:agent.example",
+     "issuer": "did:web:agent.example",
      "credentialId": null
     }
    },
@@ -1245,7 +1273,7 @@
     "ruleId": "read-reports",
     "tier": "routine",
     "passport": {
-     "iss": "did:web:agent.example",
+     "issuer": "did:web:agent.example",
      "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000001"
     }
    },
@@ -1287,7 +1315,7 @@
     "ruleId": "read-reports",
     "tier": "routine",
     "passport": {
-     "iss": "did:web:agent.example",
+     "issuer": "did:web:agent.example",
      "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000001"
     }
    },
@@ -1407,7 +1435,7 @@
     "ruleId": "read-reports",
     "tier": null,
     "passport": {
-     "iss": "did:web:agent.example",
+     "issuer": "did:web:agent.example",
      "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000001"
     }
    },
@@ -1889,7 +1917,7 @@
     "ruleId": "read-reports",
     "tier": "routine",
     "passport": {
-     "iss": "did:web:agent.example",
+     "issuer": "did:web:agent.example",
      "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000001"
     }
    },
@@ -2128,9 +2156,10 @@
    "name": "verified",
    "kind": "verify",
    "credential": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"id\":\"urn:uuid:00000000-0000-4000-8000-000000000001\",\"type\":[\"VerifiableCredential\",\"VouchCredential\"],\"issuer\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"validFrom\":\"2026-12-01T10:00:00Z\",\"validUntil\":\"2026-12-01T10:05:00Z\",\"credentialSubject\":{\"id\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"vouchVersion\":\"1.0\",\"intent\":{\"action\":\"read\",\"target\":\"files\",\"resource\":\"reports/q3?token=a-secret\"}},\"proof\":{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-12-01T10:01:00Z\",\"verificationMethod\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH#z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z3VMybPEzYFE9iaiZWjdYCATyYPQ7aB8Dm6to21zBCsDS9Ezs4tuzDhEgEoWWYBUXJxUSY6AR1zjMqqo3vYmdcMtr\"}}",
-   "trustedRoots": [
+   "trustedRoot": [
     "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH"
    ],
+   "requirePostQuantum": false,
    "now": "2026-12-01T10:01:00Z",
    "valid": true,
    "reason": null,
@@ -2158,9 +2187,10 @@
    "name": "verified, under a grant",
    "kind": "verify",
    "credential": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"id\":\"urn:uuid:00000000-0000-4000-8000-000000000003\",\"type\":[\"VerifiableCredential\",\"VouchCredential\"],\"issuer\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"validFrom\":\"2026-12-01T10:00:00Z\",\"validUntil\":\"2026-12-01T10:05:00Z\",\"credentialSubject\":{\"id\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"vouchVersion\":\"1.0\",\"intent\":{\"action\":\"read\",\"target\":\"files\",\"resource\":\"reports/q3\"},\"delegationChain\":[{\"issuer\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"subject\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"intent\":{\"action\":\"read\",\"target\":\"files\",\"resource\":\"reports/q3\"},\"validFrom\":\"2026-12-01T10:00:00Z\",\"validUntil\":\"2026-12-01T11:00:00Z\",\"parentProofValue\":\"z2UVVaMdivsQqQZNZR9PjZjbvDyRF2Dzd5m7qSpEnzYkFkBTZcJyWbuXQeAbZrYJ\",\"parentCredential\":{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"id\":\"urn:uuid:00000000-0000-4000-8000-000000000002\",\"type\":[\"VerifiableCredential\",\"VouchCredential\"],\"issuer\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"validFrom\":\"2026-12-01T10:00:00Z\",\"validUntil\":\"2026-12-01T11:00:00Z\",\"credentialSubject\":{\"id\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"vouchVersion\":\"1.0\",\"intent\":{\"action\":\"read\",\"target\":\"files\",\"resource\":\"reports\",\"delegatee\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\"}},\"proof\":{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-12-01T10:01:00Z\",\"verificationMethod\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z2UVVaMdivsQqQZNZR9PjZjbvDyRF2Dzd5m7qSpEnzYkFkBTZcJyWbuXQeAbZrYJQW153t1qiLUZqmHKYTYtHHyJh\"}}}]},\"proof\":{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-12-01T10:01:00Z\",\"verificationMethod\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH#z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"zhHJa8sPDSbg3jdaETbNT47DvpjeyZ4ciVe1v6TtRgt87t7sMgN7Foa4RuDyfLWV4FCFJbjK9xFWQemPCKL7e4jB\"}}",
-   "trustedRoots": [
+   "trustedRoot": [
     "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX"
    ],
+   "requirePostQuantum": false,
    "now": "2026-12-01T10:01:00Z",
    "valid": true,
    "reason": null,
@@ -2188,9 +2218,10 @@
    "name": "an id that cannot be shown",
    "kind": "verify",
    "credential": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"id\":\"urn:x:\\n\",\"type\":[\"VerifiableCredential\",\"VouchCredential\"],\"issuer\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"validFrom\":\"2026-12-01T10:00:00Z\",\"validUntil\":\"2026-12-01T10:05:00Z\",\"credentialSubject\":{\"id\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"vouchVersion\":\"1.0\",\"intent\":{\"action\":\"read\",\"target\":\"files\",\"resource\":\"reports/q3?token=a-secret\"}},\"proof\":{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-12-01T10:01:00Z\",\"verificationMethod\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH#z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z23G8HJo9oAsAZ3eWjwsone87E9ExEQaBDWRh3FVmmwjcdSHbXoRqNpw9s3rb4GK66oLXTyEq8om2aaui98FcfM81\"}}",
-   "trustedRoots": [
+   "trustedRoot": [
     "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH"
    ],
+   "requirePostQuantum": false,
    "now": "2026-12-01T10:01:00Z",
    "valid": true,
    "reason": null,
@@ -2218,9 +2249,10 @@
    "name": "an action that cannot be shown",
    "kind": "verify",
    "credential": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"id\":\"urn:uuid:00000000-0000-4000-8000-000000000005\",\"type\":[\"VerifiableCredential\",\"VouchCredential\"],\"issuer\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"validFrom\":\"2026-12-01T10:00:00Z\",\"validUntil\":\"2026-12-01T10:05:00Z\",\"credentialSubject\":{\"id\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"vouchVersion\":\"1.0\",\"intent\":{\"action\":\"read\\nx\",\"target\":\"files\",\"resource\":\"reports/q3?token=a-secret\"}},\"proof\":{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-12-01T10:01:00Z\",\"verificationMethod\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH#z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z3YWW4s47y8bNcPhPkNgQUbcgqrVu6h32QekyBpYQYkmKKcKS6GznHPWpWd5qh5fD7g2YEkDosX4V4JKdhFiRvVd3\"}}",
-   "trustedRoots": [
+   "trustedRoot": [
     "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH"
    ],
+   "requirePostQuantum": false,
    "now": "2026-12-01T10:01:00Z",
    "valid": true,
    "reason": null,
@@ -2248,9 +2280,10 @@
    "name": "changed after it was signed",
    "kind": "verify",
    "credential": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"id\":\"urn:uuid:00000000-0000-4000-8000-000000000001\",\"type\":[\"VerifiableCredential\",\"VouchCredential\"],\"issuer\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"validFrom\":\"2026-12-01T10:00:00Z\",\"validUntil\":\"2026-12-01T10:05:00Z\",\"credentialSubject\":{\"id\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"vouchVersion\":\"1.0\",\"intent\":{\"action\":\"delete\",\"target\":\"files\",\"resource\":\"reports/q3?token=a-secret\"}},\"proof\":{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-12-01T10:01:00Z\",\"verificationMethod\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH#z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z3VMybPEzYFE9iaiZWjdYCATyYPQ7aB8Dm6to21zBCsDS9Ezs4tuzDhEgEoWWYBUXJxUSY6AR1zjMqqo3vYmdcMtr\"}}",
-   "trustedRoots": [
+   "trustedRoot": [
     "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH"
    ],
+   "requirePostQuantum": false,
    "now": "2026-12-01T10:01:00Z",
    "valid": false,
    "reason": "the signature does not verify",
@@ -2276,9 +2309,10 @@
    "name": "it has ended",
    "kind": "verify",
    "credential": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"id\":\"urn:uuid:00000000-0000-4000-8000-000000000006\",\"type\":[\"VerifiableCredential\",\"VouchCredential\"],\"issuer\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"validFrom\":\"2026-12-01T09:46:00Z\",\"validUntil\":\"2026-12-01T09:51:00Z\",\"credentialSubject\":{\"id\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"vouchVersion\":\"1.0\",\"intent\":{\"action\":\"read\",\"target\":\"files\",\"resource\":\"reports/q3?token=a-secret\"}},\"proof\":{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-12-01T10:01:00Z\",\"verificationMethod\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH#z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z4xvBY2fExyW31afKmXPGhL3rLoaUq815HC72DR6Zs6aytVhJPNKzmoyao6aNnh4Hf97rjVnqE8SvGSDANxDB3tAb\"}}",
-   "trustedRoots": [
+   "trustedRoot": [
     "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH"
    ],
+   "requirePostQuantum": false,
    "now": "2026-12-01T10:01:00Z",
    "valid": false,
    "reason": "the credential expired",
@@ -2304,9 +2338,10 @@
    "name": "from a root that is not trusted",
    "kind": "verify",
    "credential": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"id\":\"urn:uuid:00000000-0000-4000-8000-000000000003\",\"type\":[\"VerifiableCredential\",\"VouchCredential\"],\"issuer\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"validFrom\":\"2026-12-01T10:00:00Z\",\"validUntil\":\"2026-12-01T10:05:00Z\",\"credentialSubject\":{\"id\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"vouchVersion\":\"1.0\",\"intent\":{\"action\":\"read\",\"target\":\"files\",\"resource\":\"reports/q3\"},\"delegationChain\":[{\"issuer\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"subject\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"intent\":{\"action\":\"read\",\"target\":\"files\",\"resource\":\"reports/q3\"},\"validFrom\":\"2026-12-01T10:00:00Z\",\"validUntil\":\"2026-12-01T11:00:00Z\",\"parentProofValue\":\"z2UVVaMdivsQqQZNZR9PjZjbvDyRF2Dzd5m7qSpEnzYkFkBTZcJyWbuXQeAbZrYJ\",\"parentCredential\":{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"id\":\"urn:uuid:00000000-0000-4000-8000-000000000002\",\"type\":[\"VerifiableCredential\",\"VouchCredential\"],\"issuer\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"validFrom\":\"2026-12-01T10:00:00Z\",\"validUntil\":\"2026-12-01T11:00:00Z\",\"credentialSubject\":{\"id\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"vouchVersion\":\"1.0\",\"intent\":{\"action\":\"read\",\"target\":\"files\",\"resource\":\"reports\",\"delegatee\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\"}},\"proof\":{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-12-01T10:01:00Z\",\"verificationMethod\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z2UVVaMdivsQqQZNZR9PjZjbvDyRF2Dzd5m7qSpEnzYkFkBTZcJyWbuXQeAbZrYJQW153t1qiLUZqmHKYTYtHHyJh\"}}}]},\"proof\":{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-12-01T10:01:00Z\",\"verificationMethod\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH#z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"zhHJa8sPDSbg3jdaETbNT47DvpjeyZ4ciVe1v6TtRgt87t7sMgN7Foa4RuDyfLWV4FCFJbjK9xFWQemPCKL7e4jB\"}}",
-   "trustedRoots": [
+   "trustedRoot": [
     "did:key:z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2"
    ],
+   "requirePostQuantum": false,
    "now": "2026-12-01T10:01:00Z",
    "valid": false,
    "reason": "the chain's starting point is not trusted: run `vouch trust did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX` (it is not one of the trusted roots)",
@@ -2332,9 +2367,10 @@
    "name": "not an object",
    "kind": "verify",
    "credential": "[]",
-   "trustedRoots": [
+   "trustedRoot": [
     "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH"
    ],
+   "requirePostQuantum": false,
    "now": "2026-12-01T10:01:00Z",
    "valid": false,
    "reason": "the credential is not a JSON object",

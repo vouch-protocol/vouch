@@ -77,8 +77,8 @@
                   "ed25519": {
                     "$ref": "#/$defs/multikey"
                   },
-                  "mldsa44": {
-                    "$ref": "#/$defs/multikey"
+                  "mldsa": {
+                    "$ref": "#/$defs/mldsaMultikey"
                   },
                   "slhdsa128": {
                     "$ref": "#/$defs/slhdsa128Multikey"
@@ -87,7 +87,7 @@
               }
             ]
           },
-          "description": "Pinned keys: a DID and the public key it is checked against. A DID listed here is trusted, and its Ed25519 signature is checked with this key. Its DID document is still read when lookups are on (network.didResolution), so a post-quantum key listed there is asked for too. A Go guard reads it only when it is given a DID document fetcher. The value is an Ed25519 Multikey, or an object with ed25519 and mldsa44 keys. With mldsa44 set, that issuer's credentials must carry the post-quantum proof too.",
+          "description": "Pinned keys: a DID and the public key it is checked against. A DID listed here is trusted, and its Ed25519 signature is checked with this key. Its DID document is still read when lookups are on (network.didResolution), so a post-quantum key listed there is asked for too. A Go guard reads it only when it is given a DID document fetcher. The value is an Ed25519 Multikey, or an object with ed25519 and mldsa keys (the ML-DSA key of any level, ML-DSA-44 or ML-DSA-65). With mldsa set, that issuer's credentials must carry the post-quantum proof too, even when requirePostQuantum is false. A did:key names only its Ed25519 key, so pin its ML-DSA key here.",
           "examples": [
             {
               "did:web:agents.acme.com:nightly": "z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK"
@@ -152,14 +152,22 @@
         },
         "clockSkew": {
           "$ref": "#/$defs/duration",
-          "description": "How much clock drift is allowed when reading validity windows.",
+          "description": "How much clock drift is allowed when reading validity windows. A live pass gets at most 5 seconds, whatever this says.",
           "examples": [
             "1m"
           ]
         },
         "requirePostQuantum": {
           "type": "boolean",
-          "description": "Every credential, and every grant in its delegation chain, must carry the ML-DSA-44 post-quantum proof as well as the Ed25519 one.",
+          "description": "Every credential, and every grant in its delegation chain, must carry a post-quantum proof (ML-DSA or SLH-DSA) as well as the Ed25519 one. On by default. Set it to false to accept credentials signed with the Ed25519 key alone from issuers whose post-quantum key is not known.",
+          "default": true,
+          "examples": [
+            false
+          ]
+        },
+        "requirePostQuantumJobCards": {
+          "type": "boolean",
+          "description": "A call under a job card is refused unless the card's owner has an ML-DSA key pinned in trust.keys and the card names that key. The card, its yeses and its stop then carry both signatures under the pinned key. The agent's own calls may stay Ed25519.",
           "examples": [
             true
           ]
@@ -167,12 +175,13 @@
         "requireSuites": {
           "description": "The cryptosuites that every credential, and every grant in its delegation chain, must carry a proof for. A credential or grant without one of them is refused. Not set: no such rule.",
           "type": "array",
-          "maxItems": 3,
+          "maxItems": 4,
           "uniqueItems": true,
           "items": {
             "enum": [
               "eddsa-jcs-2022",
               "mldsa44-jcs-2024",
+              "mldsa65-jcs-2024",
               "slhdsa128-jcs-2024"
             ]
           },
@@ -526,7 +535,7 @@
               ]
             }
           },
-          "description": "The agent side: where the agent sends its heartbeats and how often."
+          "description": "The agent side: where the agent sends its heartbeats and how often. The signing sidecar reads it too, with the vitals service's DID pinned in heartbeat.vitals as its only entry: it then sends its own heartbeats, with facts only (how many requests it signed and when it signed the last). They show the sidecar is running and holds its key. They do not show that the agent behind it behaves."
         },
         "vitalsService": {
           "type": "object",
@@ -686,9 +695,10 @@
         },
         "hybrid": {
           "type": "boolean",
-          "description": "Sign with both proofs, Ed25519 and ML-DSA-44, so the credential is post-quantum too.",
+          "description": "Sign with both proofs, Ed25519 and ML-DSA, so the credential is post-quantum too. On by default; false signs with Ed25519 alone.",
+          "default": true,
           "examples": [
-            true
+            false
           ]
         },
         "consent": {
@@ -745,7 +755,7 @@
       "description": "Limits for the robotics log checks and the fork check: how much one call may read. A longer log is checked in segments, whose memory does not grow with the log."
     },
     "audit": {
-      "description": "Where a guard records each decision, allowed or refused, before its answer goes back (new in 4.5.0). Recording is on by default, in vouch-audit.jsonl next to this file. false turns it off. An entry holds the time, the agent's DID, the tool or route, what it acts on, the decision, the reason for a refusal, the credential's id and the policy's id, and never the call's arguments or secrets. Read it with: vouch history <DID>.",
+      "description": "Where a guard records each decision, allowed or refused, before its answer goes back (new in 5.0.0). Recording is on by default, in vouch-audit.jsonl next to this file. false turns it off. An entry holds the time, the agent's DID, the tool or route, what it acts on, the decision, the reason for a refusal, the credential's id and the policy's id, and never the call's arguments or secrets. Read it with: vouch history <DID>.",
       "oneOf": [
         {
           "type": "boolean"
@@ -816,6 +826,13 @@
       "pattern": "^z[1-9A-HJ-NP-Za-km-z]+$",
       "description": "A public key in Multikey form: a z followed by base58btc text. Ed25519 keys start with z6Mk."
     },
+    "mldsaMultikey": {
+      "description": "An ML-DSA public key (ML-DSA-44 or ML-DSA-65) as a Multikey: a u followed by base64url with no padding, as the W3C draft writes it.",
+      "type": "string",
+      "minLength": 2,
+      "maxLength": 4096,
+      "pattern": "^u[A-Za-z0-9_-]+$"
+    },
     "slhdsa128Multikey": {
       "description": "An SLH-DSA-SHA2-128s public key as a Multikey: base64url with no padding.",
       "type": "string",
@@ -847,7 +864,7 @@
         },
         "requireSession": {
           "type": "boolean",
-          "description": "A call in this tier must come with a valid LivePass, which shows the caller has a live session with a trusted vitals service.",
+          "description": "A call in this tier must come with a valid LivePass, which shows the caller has a live session with a trusted vitals service. When heartbeat.vitals names a service, every tier requires this unless it writes false.",
           "examples": [
             true
           ]

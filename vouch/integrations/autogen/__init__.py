@@ -51,27 +51,36 @@ def sign_tools(
     tools: Sequence[Any],
     *,
     signer: Optional[Signer] = None,
-    parent: Optional[ParentCredential] = None,
+    parent_credential: Optional[ParentCredential] = None,
     **signed_kwargs: Any,
 ) -> List[Any]:
     """Sign-wrap AutoGen tools: plain functions, or AutoGen 0.4 ``FunctionTool``
-    objects (signed in place under the tool's name). Takes ``parent``,
+    objects (signed in place under the tool's name). Takes ``parent_credential``,
     ``target``, ``resource``, ``on_signed`` and ``valid_seconds`` like
     :func:`vouch.autosign.signed`."""
     action = signed_kwargs.pop("action", None)
-    options = has_options(signer, parent, action, **signed_kwargs)
+    options = has_options(signer, parent_credential, action, **signed_kwargs)
     out: List[Any] = []
     for t in tools:
         if not _is_function_tool(t):
             if action:
                 signed_kwargs["action"] = action
-            out.append(_protect_callables([t], signer=signer, parent=parent, **signed_kwargs)[0])
+            out.append(
+                _protect_callables(
+                    [t], signer=signer, parent_credential=parent_credential, **signed_kwargs
+                )[0]
+            )
             signed_kwargs.pop("action", None)
             continue
         if to_wrap(t._func, options) is not None:
             t._func = sign_function(
                 t._func,
-                {**signed_kwargs, "action": action, "signer": signer, "parent": parent},
+                {
+                    **signed_kwargs,
+                    "action": action,
+                    "signer": signer,
+                    "parent_credential": parent_credential,
+                },
                 options=options,
                 default_action=t.name,
                 also_skip=_PLUMBING,

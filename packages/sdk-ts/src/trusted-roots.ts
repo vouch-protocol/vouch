@@ -5,7 +5,7 @@
  * something if A is someone you trust. So a verifier handed a chained
  * credential needs to know which starting points (trusted roots) you accept.
  * Mirrors `vouch/trusted_roots.py`. Name them in the call
- * (`await verify(credential, key, { trustedRoots: ['yourcompany.com'] })`) or
+ * (`await verify(credential, key, { trustedRoot: ['yourcompany.com'] })`) or
  * in the policy file's `trust.roots`. A verifier never reads the environment
  * or a personal list.
  *
@@ -37,6 +37,7 @@ export function normalizeRoot(value: unknown): string {
   try {
     return coreJson<{ did: string }>(core().normalizeTrustedRoot, { root: value }).did;
   } catch (error) {
+    // core-wasm 4.4.0 puts "json error: " in front; removable once sdk-ts needs core-wasm 4.4.1 or later.
     throw new TrustedRootError(coreMessage(error).replace(/^json error: /, '').replace(/^did:webvh: /, ''));
   }
 }

@@ -128,9 +128,10 @@ pub fn verify_chain_time_bound(
 // in `test-vectors/delegation-chain/vector.json` are the contract.
 
 /// Map a signed Vouch credential onto the six-dimension link shape that
-/// `attenuation::non_expansion` compares: action / target / resource from
-/// `credentialSubject.intent`, time from `validFrom` / `validUntil`, rate and
-/// policy from `intent.rate` / `intent.policy`, subject from `intent.delegatee`.
+/// `attenuation::non_expansion` compares: action / target / resource, and the
+/// amount and its currency, from `credentialSubject.intent`, time from
+/// `validFrom` / `validUntil`, rate and policy from `intent.rate` /
+/// `intent.policy`, subject from `intent.delegatee`.
 pub fn capability_view(credential: &Value, include_time: bool) -> Value {
     crate::nesting::deep_guard!(Value::Null; credential);
     let intent = credential
@@ -151,7 +152,7 @@ pub fn capability_view(credential: &Value, include_time: bool) -> Value {
         intent.get("delegatee").cloned().unwrap_or(Value::Null),
     );
     let mut dims = Map::new();
-    for k in ["action", "target", "resource", "amount"] {
+    for k in ["action", "target", "resource", "amount", "currency"] {
         if let Some(v) = intent.get(k) {
             dims.insert(k.into(), v.clone());
         }
@@ -209,7 +210,7 @@ fn resolve_chain_key(did: &str, root_keys: &BTreeMap<String, Vec<u8>>) -> Option
 /// The keys a grant's signature is checked with.
 struct GrantIssuerKeys {
     ed25519: Vec<u8>,
-    mldsa44: Option<Vec<u8>>,
+    mldsa: Option<Vec<u8>>,
     slhdsa128: Option<Vec<u8>>,
     /// The proofs the issuer's document requires on its grant: one for each
     /// post-quantum assertion key it publishes.
@@ -235,16 +236,28 @@ fn grant_issuer_keys(
     // grant must carry: otherwise it could be stripped, and the grant would
     // stand on its Ed25519 proof alone. An unusable answer (an empty key)
     // keeps the requirement and checks nothing, so the grant is refused.
+    let pinned_mldsa = opts.mldsa_keys.is_some_and(|m| m.contains_key(issuer));
+    // A job card names its owner's ML-DSA key. With no key given for the
+    // owner, that key checks the card's ML-DSA proof, and the proof is
+    // required, so it cannot be stripped. A key the caller gives (a pin) or
+    // the owner's DID document publishes comes first: a card made with
+    // another key is then refused. A key the card names for itself is only
+    // as strong as the Ed25519 proof over it, so with `require_pq` it counts
+    // for nothing: only a pinned or published key does.
+    let card_mldsa =
+        crate::job::root_card_mldsa(grant).filter(|_| !pinned_mldsa && !opts.require_pq);
     let given_requires = hybrid::Required {
         post_quantum: false,
-        mldsa44: opts.mldsa_keys.is_some_and(|m| m.contains_key(issuer)),
+        mldsa: pinned_mldsa || card_mldsa.is_some(),
+        mldsa_levels: 0,
         slhdsa128: opts.slhdsa_keys.is_some_and(|m| m.contains_key(issuer)),
     };
     let given_mldsa = opts
         .mldsa_keys
         .and_then(|m| m.get(issuer))
         .filter(|k| !k.is_empty())
-        .cloned();
+        .cloned()
+        .or(card_mldsa);
     let given_slhdsa = opts
         .slhdsa_keys
         .and_then(|m| m.get(issuer))
@@ -277,7 +290,7 @@ fn grant_issuer_keys(
         let Some(state) = state else {
             return Some(GrantIssuerKeys {
                 ed25519,
-                mldsa44: given_mldsa,
+                mldsa: given_mldsa,
                 slhdsa128: given_slhdsa,
                 requires: given_requires,
             });
@@ -292,18 +305,24 @@ fn grant_issuer_keys(
             issuer,
             crate::did_document::ProofMethodRefs {
                 ed25519: None,
-                mldsa44: methods.mldsa44.as_deref(),
+                mldsa: methods.mldsa.as_deref(),
                 slhdsa128: methods.slhdsa128.as_deref(),
             },
         );
         let published = keys.required();
+        let pinned = opts
+            .mldsa_keys
+            .and_then(|m| m.get(issuer))
+            .filter(|k| !k.is_empty());
         return Some(GrantIssuerKeys {
             ed25519,
-            mldsa44: given_mldsa.or(keys.mldsa44),
+            // A pin, then the key the document publishes, then the card's.
+            mldsa: pinned.cloned().or(keys.mldsa).or(given_mldsa),
             slhdsa128: given_slhdsa.or(keys.slhdsa128),
             requires: hybrid::Required {
                 post_quantum: false,
-                mldsa44: published.mldsa44 || given_requires.mldsa44,
+                mldsa: published.mldsa || given_requires.mldsa,
+                mldsa_levels: 0,
                 slhdsa128: published.slhdsa128 || given_requires.slhdsa128,
             },
         });
@@ -323,19 +342,25 @@ fn grant_issuer_keys(
         issuer,
         crate::did_document::ProofMethodRefs {
             ed25519: methods.ed25519.as_deref(),
-            mldsa44: methods.mldsa44.as_deref(),
+            mldsa: methods.mldsa.as_deref(),
             slhdsa128: methods.slhdsa128.as_deref(),
         },
     );
     let published = keys.required();
     let requires = hybrid::Required {
         post_quantum: published.post_quantum,
-        mldsa44: published.mldsa44 || given_requires.mldsa44,
+        mldsa: published.mldsa || given_requires.mldsa,
+        mldsa_levels: 0,
         slhdsa128: published.slhdsa128 || given_requires.slhdsa128,
     };
+    let pinned = opts
+        .mldsa_keys
+        .and_then(|m| m.get(issuer))
+        .filter(|k| !k.is_empty());
     Some(GrantIssuerKeys {
         ed25519: keys.ed25519?,
-        mldsa44: given_mldsa.or(keys.mldsa44),
+        // A pin, then the key the document publishes, then the card's.
+        mldsa: pinned.cloned().or(keys.mldsa).or(given_mldsa),
         slhdsa128: given_slhdsa.or(keys.slhdsa128),
         requires,
     })
@@ -473,7 +498,7 @@ pub struct KnownGrantKeys {
     pub ed25519: BTreeMap<String, Vec<u8>>,
     /// ML-DSA-44 keys, with the same rule. A key here makes that proof
     /// required on the issuer's grants, as it does for a verifier.
-    pub mldsa44: BTreeMap<String, Vec<u8>>,
+    pub mldsa: BTreeMap<String, Vec<u8>>,
     /// SLH-DSA-SHA2-128s keys, with the same rules.
     pub slhdsa128: BTreeMap<String, Vec<u8>>,
     /// did:web and did:webvh DID documents.
@@ -535,7 +560,8 @@ pub fn check_grant_for_signing(
     // when its Ed25519 key is not at hand.
     let held = hybrid::Required {
         post_quantum: false,
-        mldsa44: known.mldsa44.contains_key(issuer),
+        mldsa: known.mldsa.contains_key(issuer),
+        mldsa_levels: 0,
         slhdsa128: known.slhdsa128.contains_key(issuer),
     };
     if !held.met_by(&carried) {
@@ -543,9 +569,13 @@ pub fn check_grant_for_signing(
     }
     let opts = ChainOptions {
         grant_keys: Some(&known.ed25519),
-        mldsa_keys: Some(&known.mldsa44),
+        mldsa_keys: Some(&known.mldsa),
         slhdsa_keys: Some(&known.slhdsa128),
         grant_documents: Some(&known.documents),
+        // The signer checks a job card with the owner's ML-DSA key the card
+        // names, so a card whose ML-DSA proof was taken off is refused here
+        // too. The guard still decides with pinned keys only.
+        require_pq: false,
         ..Default::default()
     };
     let has_document = known.documents.contains_key(issuer);
@@ -560,11 +590,9 @@ pub fn check_grant_for_signing(
     let unkeyed = |suite, key: &Option<Vec<u8>>| carried.contains(&suite) && key.is_none();
     // A post-quantum proof with no key: the issuer's document would list it,
     // and a key held for the issuer that is not usable checks nothing.
-    if unkeyed(hybrid::Suite::Mldsa44, &keys.mldsa44)
-        || unkeyed(hybrid::Suite::Slhdsa128, &keys.slhdsa128)
-    {
+    if unkeyed_mldsa(&carried, &keys.mldsa) || unkeyed(hybrid::Suite::Slhdsa128, &keys.slhdsa128) {
         if has_document
-            || held.mldsa44 && keys.mldsa44.is_none()
+            || held.mldsa && keys.mldsa.is_none()
             || held.slhdsa128 && keys.slhdsa128.is_none()
             || !keys.requires.met_by(&carried)
         {
@@ -573,7 +601,7 @@ pub fn check_grant_for_signing(
         return match hybrid::verify_set_known_keys(
             grant,
             &keys.ed25519,
-            keys.mldsa44.as_deref(),
+            keys.mldsa.as_deref(),
             keys.slhdsa128.as_deref(),
         ) {
             Ok(true) => Ok(Some(Unchecked::PostQuantumProof)),
@@ -584,7 +612,7 @@ pub fn check_grant_for_signing(
         grant,
         issuer,
         &keys.ed25519,
-        keys.mldsa44.as_deref(),
+        keys.mldsa.as_deref(),
         keys.slhdsa128.as_deref(),
         keys.requires,
         now,
@@ -631,14 +659,18 @@ pub fn root_matches(root: &str, issuer: &str) -> bool {
 }
 
 /// How a verifier checks an embedded delegation chain.
-#[derive(Debug, Clone, Copy, Default)]
+///
+/// The default requires the post-quantum profile (`require_pq` true), as
+/// every verifier does since 5.0: a caller that accepts Ed25519-only
+/// credentials and grants says so with `require_pq: false`.
+#[derive(Debug, Clone, Copy)]
 pub struct ChainOptions<'a> {
     /// The trusted starting points: the chain's first grant must be issued by
     /// one of them. A chain is refused when this is `None`
     /// ([`REASON_TRUSTED_ROOTS_REQUIRED`]); an empty list trusts nobody
     /// ("untrusted_principal"). A bare domain stands for its did:web
     /// ([`root_did`]).
-    pub trusted_roots: Option<&'a [String]>,
+    pub trusted_root: Option<&'a [String]>,
     /// Ed25519 keys for grant issuers that are not `did:key` (a `did:key`
     /// issuer always resolves offline from the DID itself). A key here only
     /// resolves a grant's signature: it never makes its DID a trusted root.
@@ -675,9 +707,10 @@ pub struct ChainOptions<'a> {
     /// issuer with no key in `grant_keys` takes its keys from its document
     /// here, before `grant_logs`, with the same rules.
     pub grant_documents: Option<&'a BTreeMap<String, Value>>,
-    /// Require the post-quantum profile on every grant: each must carry a
-    /// valid proof set (Ed25519 and at least one post-quantum proof), with
-    /// the key of every post-quantum member known.
+    /// Require the post-quantum profile on the credential and every grant:
+    /// each must carry a valid proof set (Ed25519 and at least one
+    /// post-quantum proof), with the key of every post-quantum member known.
+    /// True by default.
     pub require_pq: bool,
     /// The cryptosuites every grant's proofs must include (the verifier's
     /// `requireSuites` setting, which covers the credential and every grant
@@ -694,6 +727,25 @@ pub struct ChainOptions<'a> {
     /// looks up the next grant issuer's key, so a DID that no verified
     /// grant named is never looked up.
     pub through_link: Option<usize>,
+}
+
+impl Default for ChainOptions<'_> {
+    fn default() -> Self {
+        Self {
+            trusted_root: None,
+            grant_keys: None,
+            mldsa_keys: None,
+            slhdsa_keys: None,
+            slhdsa128_key: None,
+            credential_role: Default::default(),
+            grant_logs: None,
+            grant_documents: None,
+            require_pq: true,
+            require_suites: &[],
+            max_depth: None,
+            through_link: None,
+        }
+    }
 }
 
 /// The specific verifier budget limit behind a `verifier_budget_exceeded`
@@ -729,7 +781,7 @@ pub fn verify_delegation_chain(
 ) -> Option<String> {
     crate::nesting::deep_guard!(Some(crate::nesting::TOO_DEEP.into()); credential);
     let opts = ChainOptions {
-        trusted_roots: root_dids,
+        trusted_root: root_dids,
         grant_keys: Some(root_keys),
         ..Default::default()
     };
@@ -800,7 +852,7 @@ pub fn chain_links_problem(
         Ok(Some(_)) => return Some(REASON_BUDGET_EXCEEDED.into()),
         Err(_) => return malformed(),
     }
-    let Some(roots) = opts.trusted_roots else {
+    let Some(roots) = opts.trusted_root else {
         return Some(REASON_TRUSTED_ROOTS_REQUIRED.into());
     };
     if check_clock_skew(clock_skew_seconds).is_err() || parse_protocol_time_ns(now_iso).is_err() {
@@ -979,10 +1031,21 @@ pub fn verify_delegation_chain_noting(
                     .require_suites
                     .iter()
                     .any(|s| *s != hybrid::Suite::Eddsa),
-            mldsa44: keys.requires.mldsa44 || opts.require_suites.contains(&hybrid::Suite::Mldsa44),
-            slhdsa128: keys.requires.slhdsa128
-                || opts.require_suites.contains(&hybrid::Suite::Slhdsa128),
+            mldsa: keys.requires.mldsa,
+            mldsa_levels: keys.requires.mldsa_levels,
+            slhdsa128: keys.requires.slhdsa128,
         };
+        let required = opts
+            .require_suites
+            .iter()
+            .fold(required, |required, suite| required.with(*suite));
+        // Post-quantum is required and the grant's ML-DSA proof has no key
+        // to check it with: refused for that, in plain words, whatever its
+        // signatures say.
+        if required.any() && unkeyed_mldsa(&carried, &keys.mldsa) {
+            *cause = Some(hybrid::CAUSE_KEY_NOT_KNOWN);
+            return Some(crate::decision::MISSING_MLDSA_KEY.into());
+        }
         // With post-quantum required and a post-quantum member's key not
         // known, the grant's proof cannot meet it: verify_grant_proof refuses
         // it.
@@ -990,7 +1053,7 @@ pub fn verify_delegation_chain_noting(
             grant,
             link_issuer,
             &keys.ed25519,
-            keys.mldsa44.as_deref(),
+            keys.mldsa.as_deref(),
             keys.slhdsa128.as_deref(),
             required,
             now,
@@ -999,7 +1062,7 @@ pub fn verify_delegation_chain_noting(
             let unkeyed = |suite, key: &Option<Vec<u8>>| carried.contains(&suite) && key.is_none();
             if !required.met_by(&carried) {
                 *cause = Some(hybrid::CAUSE_PROOF_MISSING);
-            } else if unkeyed(hybrid::Suite::Mldsa44, &keys.mldsa44)
+            } else if unkeyed_mldsa(&carried, &keys.mldsa)
                 || unkeyed(hybrid::Suite::Slhdsa128, &keys.slhdsa128)
             {
                 *cause = Some(hybrid::CAUSE_KEY_NOT_KNOWN);
@@ -1057,6 +1120,11 @@ pub fn verify_delegation_chain_noting(
 
     let mut views: Vec<Value> = grants.iter().map(|g| capability_view(g, true)).collect();
     views.push(capability_view(credential, true));
+    // A job card sits on the first grant only (a child may add a policy key
+    // its parent lacks, so this is its own rule).
+    if attenuation::job_misplaced(&views) {
+        return Some(crate::grant_chain::REASON_JOB_CARD_MISPLACED.into());
+    }
     if let Err(dim) = attenuation::first_broader_step(&views) {
         return Some(format!("scope_exceeds_parent:{}", dim.as_str()));
     }
@@ -1068,9 +1136,25 @@ crate::nesting::nested_fields!(DelegationLinkInput; intent);
 crate::nesting::nested_fields!(ChainOptions<'_>; grant_documents);
 crate::nesting::nested_fields!(KnownGrantKeys; documents);
 
+/// Whether a proof carrying `carried` has an ML-DSA member (of any level)
+/// and no ML-DSA key is known to check it.
+fn unkeyed_mldsa(carried: &[hybrid::Suite], key: &Option<Vec<u8>>) -> bool {
+    carried.iter().any(|s| s.mldsa_level().is_some()) && key.is_none()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The options of a check about the classical proof's own rules: the
+    /// post-quantum default (require_pq true) is opted out of. The default
+    /// itself is checked in its own tests.
+    fn classical<'a>() -> crate::delegation::ChainOptions<'a> {
+        crate::delegation::ChainOptions {
+            require_pq: false,
+            ..Default::default()
+        }
+    }
 
     fn link(vf: &str, vu: &str) -> Value {
         build_delegation_link(&DelegationLinkInput {
@@ -1205,8 +1289,8 @@ mod tests {
 
     fn opts_with<'a>(roots: &'a [String]) -> ChainOptions<'a> {
         ChainOptions {
-            trusted_roots: Some(roots),
-            ..Default::default()
+            trusted_root: Some(roots),
+            ..classical()
         }
     }
 
@@ -1227,7 +1311,7 @@ mod tests {
             None
         );
         assert_eq!(
-            verify_delegation_chain_with(&cred, NOW, 30, &ChainOptions::default()),
+            verify_delegation_chain_with(&cred, NOW, 30, &classical()),
             Some(REASON_TRUSTED_ROOTS_REQUIRED.into())
         );
         // An empty list trusts nobody.
@@ -1284,7 +1368,7 @@ mod tests {
     #[cfg_attr(not(feature = "std"), ignore = "needs a random source (std)")]
     fn post_quantum_profile_requires_a_valid_dual_proof_on_every_grant() {
         let (root, leaf) = (party(3), party(4));
-        let ml = crate::pq::MlDsa44KeyPair::generate().unwrap();
+        let ml = crate::pq::MlDsaKeyPair::generate(crate::pq::MlDsaLevel::L44).unwrap();
         let body = grant_body(&root, &leaf);
         let dual = hybrid::sign_dual(
             &body,
@@ -1305,7 +1389,7 @@ mod tests {
         let mut mldsa_keys = BTreeMap::new();
         mldsa_keys.insert(root.did.clone(), ml.public_key().to_vec());
         let pq = ChainOptions {
-            trusted_roots: Some(&roots),
+            trusted_root: Some(&roots),
             mldsa_keys: Some(&mldsa_keys),
             require_pq: true,
             ..Default::default()
@@ -1328,14 +1412,15 @@ mod tests {
             verify_delegation_chain_with(&chain_of(&broken), NOW, 30, &pq),
             Some("delegation_signature_invalid".into())
         );
-        // Post-quantum required and no ML-DSA key known: the proof cannot meet it.
+        // Post-quantum required and no ML-DSA key known: the proof cannot
+        // meet it, and the reason says the key is missing.
         let none = ChainOptions {
             mldsa_keys: None,
             ..pq
         };
         assert_eq!(
             verify_delegation_chain_with(&chain_of(&dual), NOW, 30, &none),
-            Some("delegation_signature_invalid".into())
+            Some("missing_mldsa_key".into())
         );
         // Without the requirement the ML-DSA member still needs its key: a
         // member that cannot be checked fails the grant.
@@ -1428,7 +1513,7 @@ mod tests {
     #[cfg_attr(not(feature = "std"), ignore = "needs a random source (std)")]
     fn a_known_mldsa_key_checks_the_grant_member() {
         let (root, leaf) = (party(9), party(10));
-        let ml = crate::pq::MlDsa44KeyPair::generate().unwrap();
+        let ml = crate::pq::MlDsaKeyPair::generate(crate::pq::MlDsaLevel::L44).unwrap();
         let body = grant_body(&root, &leaf);
         let dual = hybrid::sign_dual(
             &body,
@@ -1443,9 +1528,9 @@ mod tests {
         let mut keys = BTreeMap::new();
         keys.insert(root.did.clone(), ml.public_key().to_vec());
         let known = ChainOptions {
-            trusted_roots: Some(&roots),
+            trusted_root: Some(&roots),
             mldsa_keys: Some(&keys),
-            ..Default::default()
+            ..classical()
         };
         let link = |g: &Value| leaf_credential(&leaf, bound_link(&root.did, &leaf.did, g));
         assert_eq!(
@@ -1477,7 +1562,7 @@ mod tests {
     #[cfg_attr(not(feature = "std"), ignore = "needs a random source (std)")]
     fn a_grant_may_carry_an_slhdsa_proof() {
         let (root, leaf) = (party(21), party(22));
-        let ml = crate::pq::MlDsa44KeyPair::generate().unwrap();
+        let ml = crate::pq::MlDsaKeyPair::generate(crate::pq::MlDsaLevel::L44).unwrap();
         let slh = crate::slh::SlhDsa128KeyPair::generate().unwrap();
         let body = grant_body(&root, &leaf);
         let ed_vm = vm(&root);
@@ -1488,7 +1573,7 @@ mod tests {
                 &ed_vm,
                 with_ml.then_some(hybrid::PqSigner {
                     key: &ml,
-                    verification_method: &crate::issuance::mldsa44_verification_method(&ed_vm),
+                    verification_method: &crate::issuance::mldsa_verification_method(&ed_vm),
                 }),
                 Some(hybrid::PqSigner {
                     key: &slh,
@@ -1503,10 +1588,10 @@ mod tests {
         let slh_keys = BTreeMap::from([(root.did.clone(), slh.public_key().to_vec())]);
         let link = |g: &Value| leaf_credential(&leaf, bound_link(&root.did, &leaf.did, g));
         let all = ChainOptions {
-            trusted_roots: Some(&roots),
+            trusted_root: Some(&roots),
             mldsa_keys: Some(&ml_keys),
             slhdsa_keys: Some(&slh_keys),
-            ..Default::default()
+            ..classical()
         };
         let slh_only = ChainOptions {
             mldsa_keys: None,
@@ -1581,9 +1666,9 @@ mod tests {
                 .to_vec(),
         );
         let pinned = ChainOptions {
-            trusted_roots: Some(&roots),
+            trusted_root: Some(&roots),
             grant_keys: Some(&keys),
-            ..Default::default()
+            ..classical()
         };
         assert_eq!(
             verify_delegation_chain_with(&cred, NOW, 30, &pinned),
@@ -1652,7 +1737,7 @@ mod tests {
         let big =
             cred(json!([{"issuer": "x", "subject": "y", "pad": "a".repeat(MAX_CHAIN_BYTES)}]));
         assert_eq!(
-            verify_delegation_chain_with(&big, NOW, 30, &ChainOptions::default()),
+            verify_delegation_chain_with(&big, NOW, 30, &classical()),
             Some(REASON_BUDGET_EXCEEDED.into())
         );
     }

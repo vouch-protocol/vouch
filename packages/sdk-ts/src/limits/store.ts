@@ -1,6 +1,6 @@
 /**
  * Where the running totals behind a limit are kept, and the loop every limit
- * runs (new in the next release).
+ * runs (new in 6.0.0).
  *
  * A limit that adds up over time (what an agent spent this month, the newest
  * epoch a governor signed) is one small text record in a {@link LimitStore}.
@@ -476,7 +476,7 @@ function stillTheSame(path: string, place: Place): void {
  * that fixes them. Node cannot read them, so Windows PowerShell does: each
  * read or change there takes a moment longer.
  *
- * A change waits up to `waitSeconds` (10 when not given, at most a day) for
+ * A change waits up to `waitSeconds` (new in SDK 6.1.0; 10 when not given, at most a day) for
  * another program that is changing the file, and then throws, writing
  * nothing. A limit answers that with a refusal. A read never waits: a change
  * puts the whole new file in place at once.

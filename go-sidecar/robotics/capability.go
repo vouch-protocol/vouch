@@ -72,6 +72,10 @@ type BuildPhysicalScopeOptions struct {
 	ShiftWindows          []ShiftWindow // nil omits the field
 	ValidSeconds          int           // 0 omits validUntil
 	ValidFrom             time.Time     // zero uses now
+	// PostQuantum says whether the credential carries the ML-DSA proof beside
+	// the Ed25519 one. nil, the default, means yes, so the signer needs its
+	// ML-DSA key. signer.Bool(false) signs with the Ed25519 key alone.
+	PostQuantum *bool
 }
 
 // BuildPhysicalScopeCredential builds a signed PhysicalCapabilityScope credential.
@@ -99,7 +103,7 @@ func BuildPhysicalScopeCredential(s *signer.Signer, opts BuildPhysicalScopeOptio
 	if _, err := windowArgs(p, opts.ValidFrom, opts.ValidSeconds, "validFrom"); err != nil {
 		return nil, err
 	}
-	return build(s, "build_physical_scope_credential", withParams(p))
+	return build(s, "build_physical_scope_credential", withParams(p), opts.PostQuantum)
 }
 
 // CapKeys are the numeric caps a physical scope may set.

@@ -6,7 +6,7 @@ namespace VouchProtocol.Core;
 
 // The core's pacing.oversight rules: review work measured against compute.
 // Records and nested values are JSON text, named as in the Python SDK. An argument left null
-// is left out. Anything thrown means refuse. New in the next release.
+// is left out. Anything thrown means refuse. New in 5.0.0.
 public static partial class Pacing
 {
     /// <summary>The ledger key of one receipt.</summary>
@@ -19,7 +19,7 @@ public static partial class Pacing
     }
 
     /// <summary>A receipt for review work, signed by the person who did it.</summary>
-    public static string OversightReceipt(VouchAgent performer, string workClass, double measure, string period,
+    public static string OversightReceipt(AgentIdentity performer, string workClass, double measure, string period,
         IEnumerable<string> artifactDigests, string nonce, string? independence = null, string? unit = null,
         DateTimeOffset? validFrom = null, string? credentialId = null)
     {
@@ -97,7 +97,7 @@ public static partial class Pacing
     }
 
     /// <summary>Sign the authorization of a step. Keep the new ledger.</summary>
-    public static string AuthorizeOversightStep(VouchAgent operatorIdentity, string stepId, double computeMeasure,
+    public static string AuthorizeOversightStep(AgentIdentity operatorIdentity, string stepId, double computeMeasure,
         string accumulation, double ratio, string ledger, string? policyReference = null, string? classFloors = null,
         DateTimeOffset? validFrom = null, string? credentialId = null)
     {

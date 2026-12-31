@@ -36,13 +36,14 @@ import { fetchDidWebDocument } from './did-resolve';
 import {
   decode as decodeMultikey,
   encodeEd25519Public,
-  encodeMLDSA44Public,
+  encodeMLDSAPublic,
   encodeSLHDSA128Public,
+  mldsaAlgorithmOfLength,
 } from './multikey';
+import { requiresPostQuantum } from './pq-defaults';
 import { parseKeyJson } from './key-json';
 import { nestingTooDeep, parsePyJson } from './pycompat';
 import { MemoryReplayStore, replayExpiryMs, type ReplayStore } from './replay';
-import { trustedRootOf } from './names';
 import type { JsonFetcher } from './safe-fetch';
 import {
   MAX_DOCUMENT_VALUES,
@@ -67,8 +68,16 @@ import {
   telemetryEnabled,
 } from './telemetry';
 import { codeFor, helpFor } from './help';
-import type { CredentialPassport, CredentialVerificationResult, JWKKey, VerifierConfig } from './types';
+import type { CredentialPassport, VerifyOutcome, JWKKey, VerifierConfig } from './types';
 import type { DelegationLink, Intent, VouchCredential } from './vc';
+import {
+  detectRenamedFields,
+  ISSUER_RENAMED,
+  MLDSA_RENAMED,
+  refuseRenamed,
+  RESULT_RENAMED,
+  TRUSTED_ROOT_RENAMED,
+} from './renamed';
 
 /** A public key in any form `Verifier.verify` accepts. */
 export type PublicKeyInput = crypto.KeyObject | string | Record<string, unknown>;
@@ -82,10 +91,6 @@ export type TrustedRoot = string | string[] | Record<string, PublicKeyInput>;
 
 /** Every vouchVersion this codebase has issued. */
 export const SUPPORTED_VOUCH_VERSIONS: readonly string[] = ['1.0'];
-/** The Verifiable Credentials 2.0 context, which comes first in @context. */
-const VC_CONTEXT_V2 = 'https://www.w3.org/ns/credentials/v2';
-/** The types every Vouch Credential carries. */
-const REQUIRED_TYPES = ['VerifiableCredential', 'VouchCredential'];
 /** Largest encoded delegation chain (compact JSON, UTF-8) a verifier looks at. */
 export const MAX_CHAIN_BYTES = 1024 * 1024;
 
@@ -138,25 +143,30 @@ export function untrustedRootReason(root: unknown, rootsGiven: boolean): string 
 export const REASON_BUDGET = 'verifier_budget_exceeded';
 /**
  * The refusal when the caller pins the issuer's public key, the credential
- * carries a post-quantum proof, and no ML-DSA-44 key was given.
+ * carries a post-quantum proof, and no ML-DSA key was given.
  */
 export const MISSING_MLDSA_KEY =
-  'missing ML-DSA-44 key: this credential carries an ML-DSA-44 post-quantum proof; ' +
-  "pass options.mldsa44PublicKey or publish the key in the issuer's DID document " +
+  'missing ML-DSA key: this credential carries an ML-DSA post-quantum proof; ' +
+  "pass options.mldsaPublicKey or publish the key in the issuer's DID document " +
   '(a did:key encodes only the Ed25519 key)';
 
 /** Options for verification. Every one is optional. */
 export interface VerifyOptions {
   /** Resolves the Ed25519 key of a delegation grant issuer by DID. did:key always resolves offline. */
   keyResolver?: (did: string) => PublicKeyInput | null | undefined | Promise<PublicKeyInput | null | undefined>;
-  /** Resolves the ML-DSA-44 key (1312 bytes or a Multikey) of a delegation grant issuer. */
-  mldsa44KeyResolver?: (
+  /**
+   * Resolves the ML-DSA key (raw bytes of any level, or a "u" Multikey) of
+   * the issuer or of a delegation grant issuer. A did:key names only its
+   * Ed25519 key, so a did:key issuer's ML-DSA key comes from here, from
+   * `mldsaPublicKey`, or from a pin in the policy file.
+   */
+  mldsaKeyResolver?: (
     did: string
   ) => Uint8Array | string | null | undefined | Promise<Uint8Array | string | null | undefined>;
   /**
    * Resolves the SLH-DSA-SHA2-128s key (32 bytes or a Multikey) of the issuer
-   * or of a delegation grant issuer, as `mldsa44KeyResolver` does for
-   * ML-DSA-44. Its key checks an `slhdsa128-jcs-2024` proof the credential
+   * or of a delegation grant issuer, as `mldsaKeyResolver` does for
+   * ML-DSA. Its key checks an `slhdsa128-jcs-2024` proof the credential
    * carries. To require that proof of the issuer, pass `slhdsa128PublicKey`
    * or name the suite in `requireSuites`.
    */
@@ -173,30 +183,32 @@ export interface VerifyOptions {
    * The same name in every Vouch Protocol SDK.
    */
   trustedRoot?: TrustedRoot;
-  /**
-   * The earlier name of `trustedRoot`: a list of DIDs or a `{did: key}` map.
-   * It keeps working and means the same. Give one of the two names, never
-   * both.
-   */
-  trustedRoots?: Record<string, PublicKeyInput> | string[];
   /** Evaluation time (default: now). A Date, or a protocol-time string with an offset. */
   now?: Date | string;
   /**
-   * The issuer's ML-DSA-44 public key (raw 1312 bytes or a Multikey string).
-   * Needed to verify a post-quantum proof; supplying it also requires one.
+   * The issuer's ML-DSA public key (raw bytes: 1312 for ML-DSA-44, 1952 for
+   * ML-DSA-65; or a "u" Multikey string). Needed to verify a post-quantum
+   * proof; supplying it also requires one, even with `requirePostQuantum:
+   * false`.
    */
-  mldsa44PublicKey?: Uint8Array | string;
+  mldsaPublicKey?: Uint8Array | string;
   /**
    * The issuer's SLH-DSA-SHA2-128s public key (raw 32 bytes or a Multikey
    * string). Needed to verify an SLH-DSA proof when the issuer's DID document
    * does not publish it; supplying it also requires that proof.
    */
   slhdsa128PublicKey?: Uint8Array | string;
-  /** Require the post-quantum proof on the credential and on every delegation grant. */
+  /**
+   * Require the post-quantum proof on the credential and on every delegation
+   * grant (default true). `false` accepts a credential or grant with the
+   * Ed25519 proof alone, unless the issuer's ML-DSA key is known (given,
+   * looked up, pinned, or published in its DID document): a known key always
+   * requires its proof.
+   */
   requirePostQuantum?: boolean;
   /**
    * Cryptosuite names the credential's proofs must include, from
-   * `eddsa-jcs-2022`, `mldsa44-jcs-2024` and `slhdsa128-jcs-2024`. A
+   * `eddsa-jcs-2022`, `mldsa44-jcs-2024`, `mldsa65-jcs-2024` and `slhdsa128-jcs-2024`. A
    * credential without one of them is refused. The Ed25519 proof is always
    * required.
    */
@@ -501,40 +513,8 @@ export async function rememberOnce(
   return markOnce(store, replay, credential, Number(nowNs / 1_000_000n), ended);
 }
 
-/**
- * Give a result its shared names, the same in every Vouch Protocol SDK:
- * `valid` reads `isValid` and `reason` reads `error`, so the two names of a
- * field never differ. They are not listed when the result is printed or
- * copied, so its JSON form stays as it was.
- */
-function withSharedNames(out: CredentialVerificationResult): CredentialVerificationResult {
-  Object.defineProperties(out, {
-    valid: {
-      get(this: CredentialVerificationResult): boolean {
-        return this.isValid;
-      },
-      set(this: CredentialVerificationResult, value: boolean) {
-        this.isValid = value;
-      },
-      enumerable: false,
-      configurable: true,
-    },
-    reason: {
-      get(this: CredentialVerificationResult): string | undefined {
-        return this.error;
-      },
-      set(this: CredentialVerificationResult, value: string | undefined) {
-        this.error = value;
-      },
-      enumerable: false,
-      configurable: true,
-    },
-  });
-  return out;
-}
-
-function refuse(error: string, answer?: unknown): CredentialVerificationResult {
-  const out: CredentialVerificationResult = withSharedNames({ isValid: false, passport: null, error });
+function refuse(error: string, answer?: unknown): VerifyOutcome {
+  const out: VerifyOutcome = detectRenamedFields({ valid: false, passport: null, reason: error }, RESULT_RENAMED);
   // A budget refusal names the limit reached ("size" or "depth").
   const { limit, cause, revokedEntry, windowTime } = (answer && typeof answer === 'object' ? answer : {}) as {
     limit?: unknown;
@@ -712,7 +692,9 @@ export function slhdsaText(key: Uint8Array | string): string {
 }
 
 export function mldsaText(key: Uint8Array | string): string {
-  if (key instanceof Uint8Array) return key.length === 1312 ? encodeMLDSA44Public(key) : UNUSABLE_KEY;
+  if (key instanceof Uint8Array) {
+    return mldsaAlgorithmOfLength(key.length) !== undefined ? encodeMLDSAPublic(key) : UNUSABLE_KEY;
+  }
   return typeof key === 'string' ? key : UNUSABLE_KEY;
 }
 
@@ -736,7 +718,7 @@ class KeySource {
   constructor(
     trusted: Map<string, PublicKeyInput> | null,
     private readonly resolver: VerifyOptions['keyResolver'],
-    private readonly mlResolver: VerifyOptions['mldsa44KeyResolver'],
+    private readonly mlResolver: VerifyOptions['mldsaKeyResolver'],
     readonly allowResolution: boolean,
     fetchDidDocument: JsonFetcher | undefined,
     private readonly budget: FetchBudget,
@@ -808,8 +790,8 @@ class KeySource {
     return out;
   }
 
-  /** The ML-DSA-44 keys the caller's resolver gives for these DIDs. */
-  async mldsa44(dids: string[]): Promise<Record<string, string>> {
+  /** The ML-DSA keys the caller's resolver gives for these DIDs. */
+  async mldsa(dids: string[]): Promise<Record<string, string>> {
     const out: Record<string, string> = {};
     if (!this.mlResolver) return out;
     for (const did of new Set(dids)) {
@@ -861,19 +843,6 @@ class KeySource {
     }
     return out;
   }
-}
-
-function coerceMLDSA44PublicKey(key: Uint8Array | string): Uint8Array | null {
-  if (key instanceof Uint8Array) return key.length === 1312 ? key : null;
-  if (typeof key === 'string' && key.startsWith('z')) {
-    try {
-      const { algorithm, rawKey } = decodeMultikey(key);
-      return algorithm === 'ML-DSA-44' ? rawKey : null;
-    } catch {
-      return null;
-    }
-  }
-  return null;
 }
 
 /**
@@ -987,12 +956,12 @@ function issuerDid(credential: Obj): string | null {
 export function rootMapEntries(roots: unknown): Array<[string, PublicKeyInput]> | null {
   if (typeof roots === 'string') return null;
   if (typeof roots !== 'object' || roots === null) {
-    throw new TypeError('trustedRoots must be a {did: key} map or a list of DIDs');
+    throw new TypeError('trustedRoot must be a {did: key} map or a list of DIDs');
   }
   if (roots instanceof Map) {
     const pairs: Array<[string, PublicKeyInput]> = [];
     for (const [did, key] of roots) {
-      if (typeof did !== 'string') throw new TypeError('trustedRoots keys must be DIDs (strings)');
+      if (typeof did !== 'string') throw new TypeError('trustedRoot keys must be DIDs (strings)');
       pairs.push([did, key as PublicKeyInput]);
     }
     return pairs;
@@ -1021,7 +990,7 @@ export function resolveRoots(roots: TrustedRoot | undefined | null): [Map<string
   }
   const dids: string[] = [];
   for (const did of typeof roots === 'string' ? [roots] : (roots as Iterable<unknown>)) {
-    if (typeof did !== 'string') throw new TypeError('trustedRoots must be a list of DIDs (strings)');
+    if (typeof did !== 'string') throw new TypeError('trustedRoot must be a list of DIDs (strings)');
     dids.push(normalizeRoot(did));
   }
   return [new Map(), dids];
@@ -1050,15 +1019,15 @@ export interface StructureOnlyOptions {
  *   intent: { action: 'read', target: 'reports-api', resource: 'reports/q3' },
  * });
  * const result = await Verifier.verify(credential, agent.publicKeyJwk);
- * console.log(result.isValid, result.passport?.iss === agent.did); // true true
+ * console.log(result.valid, result.passport?.issuer === agent.did); // true true
  * ```
  */
 export class Verifier {
-  private trustedRootsRaw: Map<string, crypto.KeyObject>;
+  private trustedKeys: Map<string, crypto.KeyObject>;
   /** Trusted starting points the config named without a key: each key is found from its DID. */
   private readonly trustedRootDids: string[] = [];
   /** True when the config named a trusted root, even as an empty list or map: that trusts no starting point. */
-  private readonly trustedRootsGiven: boolean;
+  private readonly rootGiven: boolean;
   private clockSkew: number;
   /** This verifier's did:webvh version record setting (undefined: the default record). */
   private readonly didWebvhRecord: VersionRecord | boolean | undefined;
@@ -1073,8 +1042,6 @@ export class Verifier {
    *   short for their did:web) to their public keys. The keys of a map are
    *   used for those issuers. A DID given without a key may start a chain,
    *   and its key is found from the DID. An empty list or map trusts nobody.
-   * @param config.trustedRoots The earlier name of `trustedRoot`, for the
-   *   map. It keeps working. Giving both names is refused.
    * @param config.clockSkewSeconds 0 to 120 (default 30).
    * @param config.didWebvhRecord The record of the highest version seen of
    *   each did:webvh issuer: by default {@link DEFAULT_WEBVH_RECORD}, or your
@@ -1084,31 +1051,29 @@ export class Verifier {
    *   instead of the built-in HTTPS fetch (a local copy, your own cache). The
    *   log is checked in full either way.
    * @throws ProtocolTimeError the clock skew is outside 0 to 120 seconds.
-   * @throws TypeError `didWebvhRecord` or `fetchDidLog` is not usable, or
-   *   `trustedRoot` and `trustedRoots` are both given.
+   * @throws TypeError `didWebvhRecord` or `fetchDidLog` is not usable.
    */
   constructor(config: VerifierConfig = {}) {
-    const named = trustedRootOf(config);
-    this.trustedRootsRaw = new Map();
-    this.trustedRootsGiven = named !== undefined && named !== null;
+    refuseRenamed(config, TRUSTED_ROOT_RENAMED);
+    refuseRenamed(config, MLDSA_RENAMED);
+    const root = config.trustedRoot;
+    this.trustedKeys = new Map();
+    this.rootGiven = root !== undefined && root !== null;
     this.clockSkew = checkClockSkew(config.clockSkewSeconds ?? 30);
     webvhRecord(config.didWebvhRecord); // a bad choice fails here, not per credential
     this.didWebvhRecord = config.didWebvhRecord ?? undefined;
     this.fetchDidLog = logFetcher(config.fetchDidLog);
     this.replayStore = new MemoryReplayStore();
 
-    const root = config.trustedRoot;
-    // Under the shared name a value is read as resolveRoots reads it: a map
-    // (a Map too), or a list (a Set too). The earlier name takes the map
-    // alone, as before.
+    // A value is read as resolveRoots reads it: a map (a Map too), or a list
+    // (a Set too).
     const pairs = root !== undefined && root !== null ? rootMapEntries(root) : undefined;
     if (pairs === null) {
       // One DID or a list names starting points only: each key is found
       // from its DID.
       this.trustedRootDids.push(...(resolveRoots(root as TrustedRoot)[1] ?? []));
-    } else if (named) {
-      // A map also gives the keys, read the same way under both names.
-      for (const [did, key] of pairs ?? Object.entries(named)) {
+    } else if (pairs) {
+      for (const [did, key] of pairs) {
         this.addTrustedRoot(did, key as string | JWKKey | Record<string, unknown>);
       }
     }
@@ -1119,7 +1084,7 @@ export class Verifier {
     const jwk = typeof publicKey === 'string' ? parseKeyJson(publicKey) : publicKey;
     const key = coerceEd25519PublicKey(jwk as Record<string, unknown>);
     if (!key) throw new Error('Invalid trusted root key: not a usable Ed25519 public key');
-    this.trustedRootsRaw.set(normalizeRoot(did), key);
+    this.trustedKeys.set(normalizeRoot(did), key);
   }
 
   /**
@@ -1132,7 +1097,7 @@ export class Verifier {
   static checkStructureOnly(
     credential: VouchCredential | Record<string, unknown> | string,
     opts: StructureOnlyOptions = {}
-  ): CredentialVerificationResult {
+  ): VerifyOutcome {
     const nowNs = resolveNowNs(opts.now);
     const skew = checkClockSkew(opts.clockSkewSeconds ?? 30);
     const cred = parseCredential(credential);
@@ -1149,7 +1114,7 @@ export class Verifier {
     } catch {
       problem = 'the credential is malformed';
     }
-    return problem === null ? withSharedNames({ isValid: true, passport: null }) : refuse(problem);
+    return problem === null ? detectRenamedFields({ valid: true, passport: null }, RESULT_RENAMED) : refuse(problem);
   }
 
   /**
@@ -1171,11 +1136,14 @@ export class Verifier {
    *      verified.
    *   5. Verify the proofs. The Ed25519 proof (eddsa-jcs-2022) is always
    *      needed, and every proof the credential carries must verify: the
-   *      ML-DSA-44 proof (mldsa44-jcs-2024) and the SLH-DSA proof
+   *      ML-DSA proof (mldsa44-jcs-2024 or mldsa65-jcs-2024, checked only
+   *      with a key of its own level) and the SLH-DSA proof
    *      (slhdsa128-jcs-2024) too, when they are there. A key the caller
-   *      supplies or the issuer's DID document publishes for ML-DSA-44 or
-   *      SLH-DSA makes that proof required. `requirePostQuantum` needs one
-   *      of the two, and `requireSuites` names the ones needed.
+   *      supplies or the issuer's DID document publishes for ML-DSA or
+   *      SLH-DSA makes that proof required, always. `requirePostQuantum`
+   *      (true by default) needs one of the two, and `requireSuites` names
+   *      the ones needed. mldsa87-jcs-2024 is refused: the W3C draft does
+   *      not define it yet.
    *   6. Check credentialStatus, when present (unless `checkStatus: false`).
    *   7. With a `replayStore`, accept the credential only once.
    *
@@ -1186,14 +1154,13 @@ export class Verifier {
    * @param clockSkewSeconds Allowed clock drift, 0 to 120 (default 30).
    * @throws ProtocolTimeError `now` or the skew is not acceptable.
    * @throws TypeError / TrustedRootError `trustedRoot` is malformed.
-   * @throws TypeError `trustedRoot` and `trustedRoots` are both given.
    */
   static async verify(
     credential: VouchCredential | Record<string, unknown> | string,
     publicKey?: PublicKeyInput,
     clockSkewSeconds: number = 30,
     options: VerifyOptions = {}
-  ): Promise<CredentialVerificationResult> {
+  ): Promise<VerifyOutcome> {
     return verifyOnClock(credential, publicKey, clockSkewSeconds, options);
   }
 
@@ -1202,18 +1169,16 @@ export class Verifier {
    * verifier's trusted roots, did:key, or the issuer's did:web or did:webvh
    * document, using the verificationMethod each proof names.
    *
-   * The chain's trusted starting points are `options.trustedRoot` (or
-   * `options.trustedRoots`, its earlier name), else this verifier's trusted
-   * roots. The proofs are checked as {@link Verifier.verify} checks them:
-   * the Ed25519 proof always, and the ML-DSA-44 and SLH-DSA proofs when the
-   * credential carries them or a key for them is known.
-   *
-   * @throws TypeError `trustedRoot` and `trustedRoots` are both given.
+   * The chain's trusted starting points are `options.trustedRoot`, else this
+   * verifier's trusted roots. The proofs are checked as {@link Verifier.verify} checks them:
+   * the Ed25519 proof always, and the ML-DSA and SLH-DSA proofs when the
+   * credential carries them or a key for them is known. A credential with the
+   * Ed25519 proof alone is refused unless `requirePostQuantum: false`.
    */
   async checkVouchCredential(
     credential: VouchCredential | Record<string, unknown> | string,
     options: VerifyOptions = {}
-  ): Promise<CredentialVerificationResult> {
+  ): Promise<VerifyOutcome> {
     return this.checkKeepingListEnds(credential, options);
   }
 
@@ -1226,12 +1191,14 @@ export class Verifier {
     credential: VouchCredential | Record<string, unknown> | string,
     options: VerifyOptions = {},
     listEnds?: Map<string, bigint>
-  ): Promise<CredentialVerificationResult> {
+  ): Promise<VerifyOutcome> {
     // Checked first, before the credential is read.
-    let roots: TrustedRoot | null | undefined = trustedRootOf(options);
+    refuseRenamed(options, TRUSTED_ROOT_RENAMED);
+    refuseRenamed(options, MLDSA_RENAMED);
+    let roots: TrustedRoot | null | undefined = options.trustedRoot;
     const nowNs = resolveNowNs(options.now);
-    if (roots === undefined && (this.trustedRootsGiven || this.trustedRootsRaw.size > 0)) {
-      roots = [...new Set([...this.trustedRootsRaw.keys(), ...this.trustedRootDids])];
+    if (roots === undefined && (this.rootGiven || this.trustedKeys.size > 0)) {
+      roots = [...new Set([...this.trustedKeys.keys(), ...this.trustedRootDids])];
     }
     const choice = options.didWebvhRecord ?? this.didWebvhRecord;
     const webvh: WebvhSettings = {
@@ -1243,9 +1210,9 @@ export class Verifier {
       explicitKey: undefined,
       options,
       source: new KeySource(
-        this.trustedRootsRaw,
+        this.trustedKeys,
         options.keyResolver,
-        options.mldsa44KeyResolver,
+        options.mldsaKeyResolver,
         options.allowDidResolution ?? true,
         options.fetchDidDocument,
         budget,
@@ -1254,7 +1221,7 @@ export class Verifier {
       ),
       budget,
       replayStore: chooseReplayStore(options.replayStore, this.replayStore),
-      trustedRoots: roots,
+      trustedRoot: roots,
       nowNs,
       skew: this.clockSkew,
       listEnds,
@@ -1278,7 +1245,9 @@ function staticContext(
   listEnds?: Map<string, bigint>
 ): VerifyContext {
   // Checked first, before the credential is read.
-  const trustedRoots = trustedRootOf(options);
+  refuseRenamed(options, TRUSTED_ROOT_RENAMED);
+  refuseRenamed(options, MLDSA_RENAMED);
+  const trustedRoot = options.trustedRoot;
   const nowNs = clock ? clock() : resolveNowNs(options.now);
   const skew = checkClockSkew(clockSkewSeconds);
   const webvh: WebvhSettings = {
@@ -1292,7 +1261,7 @@ function staticContext(
     source: new KeySource(
       null,
       options.keyResolver,
-      options.mldsa44KeyResolver,
+      options.mldsaKeyResolver,
       options.allowDidResolution ?? true,
       options.fetchDidDocument,
       budget,
@@ -1301,7 +1270,7 @@ function staticContext(
     ),
     budget,
     replayStore: chooseReplayStore(options.replayStore, MODULE_REPLAY_STORE),
-    trustedRoots,
+    trustedRoot,
     nowNs,
     clock,
     skew,
@@ -1320,7 +1289,7 @@ export async function verifyOnClock(
   options: VerifyOptions,
   clock?: () => bigint,
   listEnds?: Map<string, bigint>
-): Promise<CredentialVerificationResult> {
+): Promise<VerifyOutcome> {
   return verifyCredential(credential, staticContext(publicKey, clockSkewSeconds, options, clock, listEnds));
 }
 
@@ -1337,7 +1306,7 @@ export async function verifyWithoutSpan(
   options: VerifyOptions,
   clock?: () => bigint,
   listEnds?: Map<string, bigint>
-): Promise<CredentialVerificationResult> {
+): Promise<VerifyOutcome> {
   return verifyCredentialCore(credential, staticContext(publicKey, clockSkewSeconds, options, clock, listEnds));
 }
 
@@ -1347,7 +1316,7 @@ interface VerifyContext {
   source: KeySource;
   budget: FetchBudget;
   replayStore: ReplayStore | false;
-  trustedRoots: TrustedRoot | null | undefined;
+  trustedRoot: TrustedRoot | null | undefined;
   nowNs: bigint;
   /** Where every date in the check is read, when the caller gave a clock. */
   clock?: () => bigint;
@@ -1363,6 +1332,18 @@ interface CoreDecision {
   passport: Obj | null;
   replay: ReplayIdentity | null;
   issuerKey: string | null;
+  issuerMldsaKey?: string | null;
+}
+
+/** The ML-DSA key each answer's proof held under. */
+const MLDSA_KEYS = new WeakMap<VerifyOutcome, string>();
+
+/**
+ * @internal For the guard only: the ML-DSA key (a "u" Multikey) the credential
+ * of `outcome` verified under, when it carried an ML-DSA proof.
+ */
+export function issuerMldsaKeyOf(outcome: VerifyOutcome): string | undefined {
+  return MLDSA_KEYS.get(outcome);
 }
 
 interface CorePlan {
@@ -1375,7 +1356,7 @@ interface CorePlan {
 /** A core error that is a verdict, not a caller mistake. */
 function errorVerdict(error: unknown): string | null {
   const message = coreMessage(error);
-  if (message.includes('missing_mldsa44_key')) return MISSING_MLDSA_KEY;
+  if (message.includes('missing_mldsa_key')) return MISSING_MLDSA_KEY;
   if (message.startsWith('json:')) return 'the credential is malformed (Error)';
   // A document read with JSON.parse that holds a whole number outside the
   // 64-bit range (toJsonText refuses it before the core is asked).
@@ -1386,7 +1367,7 @@ function errorVerdict(error: unknown): string | null {
 }
 
 /**
- * Ask the core. A post-quantum credential with no ML-DSA-44 key handed over
+ * Ask the core. A post-quantum credential with no ML-DSA key handed over
  * is a refusal; any other error is the caller's settings.
  *
  * @throws TypeError the request's settings are not acceptable.
@@ -1408,7 +1389,7 @@ interface ChainInputs {
   /** The core could not read the request (`reason` is then its error verdict). */
   unreadable: boolean;
   supplied: Record<string, unknown>;
-  mldsa44Keys: Record<string, string>;
+  mldsaKeys: Record<string, string>;
   slhdsa128Keys: Record<string, string>;
   documents: Record<string, Obj>;
 }
@@ -1431,7 +1412,7 @@ async function chainInputs(
     reason: null,
     unreadable: false,
     supplied: {},
-    mldsa44Keys: {},
+    mldsaKeys: {},
     slhdsa128Keys: {},
     documents: {},
   };
@@ -1443,7 +1424,7 @@ async function chainInputs(
       const probe = ask<{ reason: string | null }>(core().verifyDelegationChainRequest, {
         ...request,
         resolvedKeys: inputs.supplied,
-        mldsa44Keys: inputs.mldsa44Keys,
+        mldsaKeys: inputs.mldsaKeys,
         slhdsa128Keys: inputs.slhdsa128Keys,
         documents: inputs.documents,
         throughLink: i,
@@ -1453,7 +1434,7 @@ async function chainInputs(
     }
     seen.add(did);
     Object.assign(inputs.supplied, await source.supplied([did]));
-    Object.assign(inputs.mldsa44Keys, await source.mldsa44([did]));
+    Object.assign(inputs.mldsaKeys, await source.mldsa([did]));
     Object.assign(inputs.slhdsa128Keys, await source.slhdsa128([did]));
     if (wantsDocument(did)) Object.assign(inputs.documents, await source.fetchDocuments([did], inputs.documents));
   }
@@ -1469,14 +1450,14 @@ export const REASON_UNPINNED_DID_KEY =
  * on: the decision and its fixed reason; the issuer, action, credential id and
  * proof suite only when valid.
  */
-async function verifyCredential(credential: unknown, ctx: VerifyContext): Promise<CredentialVerificationResult> {
+async function verifyCredential(credential: unknown, ctx: VerifyContext): Promise<VerifyOutcome> {
   if (!telemetryEnabled()) return verifyCredentialCore(credential, ctx);
   return observe('vouch.verify', 'verify', {}, async (op) => {
     const result = await verifyCredentialCore(credential, ctx);
-    op.decision(result.isValid, result.error);
-    const passport = result.isValid ? result.passport : null;
+    op.decision(result.valid, result.reason);
+    const passport = result.valid ? result.passport : null;
     if (passport) {
-      op.set(ATTR_DID, showableText(passport.iss || undefined, '<did>'));
+      op.set(ATTR_DID, showableText(passport.issuer || undefined, '<did>'));
       op.set(ATTR_ACTION, showableAction(passport.action));
       op.set(ATTR_CREDENTIAL_ID, showableText(passport.credentialId, '<credential>'));
       op.set(ATTR_PROOF, proofSuite(passport.rawCredential));
@@ -1485,7 +1466,7 @@ async function verifyCredential(credential: unknown, ctx: VerifyContext): Promis
   });
 }
 
-async function verifyCredentialCore(credential: unknown, ctx: VerifyContext): Promise<CredentialVerificationResult> {
+async function verifyCredentialCore(credential: unknown, ctx: VerifyContext): Promise<VerifyOutcome> {
   const { options, source, nowNs, skew } = ctx;
   // Finding keys and lists takes time, so each decision after one, and the mark
   // in the replay store, reads the time again from the clock. When the caller
@@ -1512,7 +1493,7 @@ async function verifyCredentialCore(credential: unknown, ctx: VerifyContext): Pr
   if (maxWindow !== undefined && (typeof maxWindow !== 'number' || !Number.isInteger(maxWindow) || maxWindow < 1)) {
     throw new TypeError('maxReplayWindowSeconds must be a positive whole number of seconds');
   }
-  const [rootKeys, rootDids] = resolveRoots(ctx.trustedRoots);
+  const [rootKeys, rootDids] = resolveRoots(ctx.trustedRoot);
   for (const [did, key] of rootKeys) if (!source.trusted.has(did)) source.trusted.set(did, key);
   await source.pinRoots(rootDids);
 
@@ -1523,19 +1504,19 @@ async function verifyCredentialCore(credential: unknown, ctx: VerifyContext): Pr
     credential: typeof credential === 'string' ? credential : cred,
     now: nsToProtocolTime(nowNs),
     clockSkewSeconds: skew,
-    requirePostQuantum: options.requirePostQuantum === true,
+    requirePostQuantum: requiresPostQuantum(options.requirePostQuantum),
     checkStatus: options.checkStatus !== false,
     maxReplayWindowSeconds: maxWindow ?? DEFAULT_MAX_REPLAY_WINDOW_SECONDS,
   };
   if (rootDids !== null) {
-    request.trustedRoots = rootDids;
+    request.trustedRoot = rootDids;
     if (options.chainRequiredOutsideRoots === false) request.chainRequiredOutsideRoots = false;
   }
   if (options.expectedResource !== undefined) request.expectedResource = options.expectedResource;
   if (options.maxDepth !== undefined) request.maxDepth = options.maxDepth;
   const explicit = ctx.explicitKey !== undefined && ctx.explicitKey !== null;
   if (explicit) request.publicKey = keyText(ctx.explicitKey!);
-  if (options.mldsa44PublicKey !== undefined) request.mldsa44PublicKey = mldsaText(options.mldsa44PublicKey);
+  if (options.mldsaPublicKey !== undefined) request.mldsaPublicKey = mldsaText(options.mldsaPublicKey);
   if (options.slhdsa128PublicKey !== undefined) {
     request.slhdsa128PublicKey = slhdsaText(options.slhdsa128PublicKey);
   }
@@ -1559,12 +1540,12 @@ async function verifyCredentialCore(credential: unknown, ctx: VerifyContext): Pr
     .filter((d): d is string => typeof d === 'string');
   const found = await chainInputs(request, signers, source, (did) => plan.dids.includes(did));
   if (found.reason !== null) return refuse(found.reason, found.answer);
-  const { supplied, mldsa44Keys, slhdsa128Keys, documents } = found;
+  const { supplied, mldsaKeys, slhdsa128Keys, documents } = found;
   if (signers.length > 0) {
     const chain = ask<{ reason: string | null }>(core().verifyDelegationChainRequest, {
       ...request,
       resolvedKeys: supplied,
-      mldsa44Keys,
+      mldsaKeys,
       slhdsa128Keys,
       documents,
     });
@@ -1572,11 +1553,11 @@ async function verifyCredentialCore(credential: unknown, ctx: VerifyContext): Pr
     if (chain.reason !== null) return refuse(chain.reason, chain);
   }
   if (!explicit) Object.assign(supplied, await source.supplied([issuer].filter((d) => !(d in supplied))));
-  Object.assign(mldsa44Keys, await source.mldsa44([issuer].filter((d) => !(d in mldsa44Keys))));
+  Object.assign(mldsaKeys, await source.mldsa([issuer].filter((d) => !(d in mldsaKeys))));
   Object.assign(slhdsa128Keys, await source.slhdsa128([issuer].filter((d) => !(d in slhdsa128Keys))));
   Object.assign(documents, await source.fetchDocuments([issuer].filter((d) => plan.dids.includes(d)), documents));
   request.resolvedKeys = supplied;
-  request.mldsa44Keys = mldsa44Keys;
+  request.mldsaKeys = mldsaKeys;
   request.slhdsa128Keys = slhdsa128Keys;
   request.documents = documents;
 
@@ -1641,18 +1622,23 @@ async function verifyCredentialCore(credential: unknown, ctx: VerifyContext): Pr
     });
     if (refusal !== null) return refuse(refusal);
   }
-  return withSharedNames({
-    isValid: true,
-    passport: toPassport(decision.passport!, cred),
-    issuerKey: decision.issuerKey ?? undefined,
-  });
+  const outcome = detectRenamedFields(
+    {
+      valid: true,
+      passport: toPassport(decision.passport!, cred),
+      issuerKey: decision.issuerKey ?? undefined,
+    },
+    RESULT_RENAMED
+  );
+  if (decision.issuerMldsaKey) MLDSA_KEYS.set(outcome, decision.issuerMldsaKey);
+  return outcome;
 }
 
 /** The core's passport, with the SDK's convenience fields. */
 function toPassport(p: Obj, cred: Obj): CredentialPassport {
   const intent = p.intent as Intent;
   const until = Date.parse(p.validUntil as string);
-  const issuer = p.iss as string;
+  const issuer = p.issuer as string;
   const chain = ((p.delegationChain as Obj[]) ?? []).map(
     (link) =>
       ({
@@ -1664,9 +1650,8 @@ function toPassport(p: Obj, cred: Obj): CredentialPassport {
         parentProofValue: link.parentProofValue,
       }) as unknown as DelegationLink
   );
-  return {
+  const passport: CredentialPassport = {
     sub: p.sub as string,
-    iss: issuer,
     issuer,
     validFrom: p.validFrom as string,
     validUntil: p.validUntil as string,
@@ -1681,6 +1666,7 @@ function toPassport(p: Obj, cred: Obj): CredentialPassport {
     rawCredential: cred as unknown as VouchCredential,
     ...(typeof p.parentGrantDigest === 'string' ? { parentGrantDigest: p.parentGrantDigest } : {}),
   };
+  return detectRenamedFields(passport, ISSUER_RENAMED);
 }
 
 // ---------------------------------------------------------------------------
@@ -1699,16 +1685,19 @@ function toPassport(p: Obj, cred: Obj): CredentialPassport {
  * With a `publicKey`, verifies offline against that key. Without one, the
  * issuer's key is found from its DID: a did:key offline, a did:web through its
  * DID document, a did:webvh through its verified log. Every option of
- * {@link Verifier.verify} is forwarded (`mldsa44PublicKey`, `trustedRoot`,
+ * {@link Verifier.verify} is forwarded (`mldsaPublicKey`, `trustedRoot`,
  * `checkStatus`, `replayStore`, ...).
  *
- * The Ed25519 proof is always needed. The ML-DSA-44 and SLH-DSA proofs must
+ * The Ed25519 proof is always needed. The ML-DSA and SLH-DSA proofs must
  * verify too when the credential carries them, and each is required when you
- * give its key (`mldsa44PublicKey`, `slhdsa128PublicKey`) or the issuer's DID
- * document publishes it.
+ * give its key (`mldsaPublicKey`, `slhdsa128PublicKey`) or the issuer's DID
+ * document publishes it. Post-quantum by default: a credential with the
+ * Ed25519 proof alone is refused unless `requirePostQuantum: false`. A
+ * did:key names only its Ed25519 key, so give a did:key issuer's ML-DSA key
+ * (`mldsaPublicKey`, `mldsaKeyResolver`) or pin it in the policy file.
  *
  * The answer reads the same under both of its names: `valid` and `reason`
- * (the same in every Vouch Protocol SDK), or `isValid` and `error`.
+ * (the same in every Vouch Protocol SDK).
  *
  * @example
  * ```ts
@@ -1718,15 +1707,18 @@ function toPassport(p: Obj, cred: Obj): CredentialPassport {
  * const credential = await agent.sign({
  *   intent: { action: 'read', target: 'reports-api', resource: 'reports/q3' },
  * });
- * const result = await verify(credential, agent.publicKeyJwk);
- * console.log(result.isValid); // true
+ * // A did:key names only the Ed25519 key, so give the ML-DSA key too.
+ * const result = await verify(credential, agent.publicKeyJwk, {
+ *   mldsaPublicKey: agent.signer.publicKeyMLDSA(),
+ * });
+ * console.log(result.valid); // true
  * ```
  */
 export async function verify(
   credential: VouchCredential | Record<string, unknown> | string,
   publicKey?: PublicKeyInput,
   opts?: { clockSkewSeconds?: number } & VerifyOptions
-): Promise<CredentialVerificationResult> {
+): Promise<VerifyOutcome> {
   const { clockSkewSeconds, ...rest } = opts ?? {};
   return Verifier.verify(credential, publicKey, clockSkewSeconds ?? 30, rest);
 }
@@ -1767,8 +1759,7 @@ export function parentProofBinding(grant: Obj): string {
  * - the chain is a list of links, encoded no larger than 1 MiB (and no longer
  *   than `maxDepth` links when given; there is no fixed depth limit)
  *   -> verifier_budget_exceeded
- * - trusted starting points are known: `trustedRoot` (or `trustedRoots`, its
- *   earlier name) -> untrusted_principal
+ * - trusted starting points are known: `trustedRoot` -> untrusted_principal
  * - every link names an issuer and a subject, each link's issuer is the
  *   previous link's subject, the last subject is the credential's issuer
  *   -> delegation_subject_issuer_mismatch, and the first issuer is a trusted
@@ -1784,8 +1775,8 @@ export function parentProofBinding(grant: Obj): string {
  * delegation_link_issuer_mismatch, delegation_issuer_key_unresolved,
  * delegation_signature_invalid (every proof on the grant is the issuer's, for
  * assertionMethod, and its Ed25519 proof, eddsa-jcs-2022, verifies; with
- * `requirePostQuantum`, or when the grant issuer's DID document publishes an
- * ML-DSA-44 or SLH-DSA key, its post-quantum proof too), delegation_link_tampered,
+ * `requirePostQuantum` (true by default), or when the grant issuer's DID document publishes an
+ * ML-DSA or SLH-DSA key, its post-quantum proof too), delegation_link_tampered,
  * delegation_no_delegatee, delegation_subject_mismatch, delegation_expired /
  * delegation_not_yet_valid. Then across the chain:
  * delegation_subject_issuer_mismatch, untrusted_principal and
@@ -1797,14 +1788,15 @@ export function parentProofBinding(grant: Obj): string {
  * assertionMethod key the grant's proof names. Revocation is not checked here; the full verifier
  * checks a grant's credentialStatus with the credential's.
  *
- * @throws TypeError `trustedRoot` and `trustedRoots` are both given.
  */
 export async function verifyDelegationChain(
   credential: Obj | string,
   options: VerifyOptions & { clockSkewSeconds?: number } = {}
 ): Promise<string | null> {
   // Checked first, before the credential is read.
-  const trustedRoots = trustedRootOf(options);
+  refuseRenamed(options, TRUSTED_ROOT_RENAMED);
+  refuseRenamed(options, MLDSA_RENAMED);
+  const trustedRoot = options.trustedRoot;
   const nowNs = resolveNowNs(options.now);
   const skew = checkClockSkew(options.clockSkewSeconds ?? 30);
   const webvh: WebvhSettings = {
@@ -1814,15 +1806,15 @@ export async function verifyDelegationChain(
   const parsed = parseCredential(credential);
   const cred = parsed ? plainJson(parsed, typeof credential === 'string') : null;
   if (!cred) return 'malformed_delegation';
-  const [rootKeys, rootDids] = resolveRoots(trustedRoots);
+  const [rootKeys, rootDids] = resolveRoots(trustedRoot);
   const request: Obj = {
     // Text goes to the core as that text, which reads every number exactly.
     credential: typeof credential === 'string' ? credential : cred,
     now: nsToProtocolTime(nowNs),
     clockSkewSeconds: skew,
-    requirePostQuantum: options.requirePostQuantum === true,
+    requirePostQuantum: requiresPostQuantum(options.requirePostQuantum),
   };
-  if (rootDids !== null) request.trustedRoots = rootDids;
+  if (rootDids !== null) request.trustedRoot = rootDids;
   if (options.maxDepth !== undefined) request.maxDepth = options.maxDepth;
   const run = (linksOnly: boolean): string | null => {
     const answer = ask<{ reason: string | null }>(core().verifyDelegationChainRequest, { ...request, linksOnly });
@@ -1836,7 +1828,7 @@ export async function verifyDelegationChain(
   const source = new KeySource(
     rootKeys,
     options.keyResolver,
-    options.mldsa44KeyResolver,
+    options.mldsaKeyResolver,
     options.allowDidResolution ?? false,
     options.fetchDidDocument,
     budget,
@@ -1850,7 +1842,7 @@ export async function verifyDelegationChain(
   const found = await chainInputs(request, signers, source, () => true);
   if (found.reason !== null) return found.unreadable ? 'malformed_delegation' : found.reason;
   request.resolvedKeys = found.supplied;
-  request.mldsa44Keys = found.mldsa44Keys;
+  request.mldsaKeys = found.mldsaKeys;
   request.slhdsa128Keys = found.slhdsa128Keys;
   request.documents = found.documents;
   return run(false);

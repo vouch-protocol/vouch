@@ -3,7 +3,7 @@ import Foundation
 // An agent's reputation: a score kept in a store, signed receipts and the score
 // worked out from them, and the checks a relying party runs. Records are JSON
 // text. The Rust core holds every rule.
-// New in the next release.
+// New in 5.0.0.
 
 // MARK: - The kept score
 
@@ -596,7 +596,7 @@ public final class ReputationLedger: @unchecked Sendable {
         let subject = try JsonReader.read(text)
         guard case .bool(true)? = subject["upheld"] else { return false }
         guard let id = subject["receipt"]?["id"]?.string, !id.isEmpty else {
-            throw CoreError.Core(message: "the resolution names no receipt")
+            throw VouchError.Core(message: "the resolution names no receipt")
         }
         return locked {
             // What the receipt says: a copy signed again is left out too, also

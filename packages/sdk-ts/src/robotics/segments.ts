@@ -22,6 +22,7 @@ import { coreMessage, type RoboticsLimitsSource } from '../core';
 
 import { GENESIS_PREV_HASH } from './blackbox';
 import { b64, keyArgs, nowArg, rcall } from './core-bridge';
+import { type PostQuantumCheck, pqRule } from './post-quantum-rule';
 import type { Keys } from './verify';
 
 type Obj = Record<string, unknown>;
@@ -117,12 +118,13 @@ export class LogSegmentVerifier {
   }
 
   /** The end of a black-box log against the robot's signed head credential. */
-  finishHead(credential: Obj, robotKeys: Keys, opts: { now?: Date | string } = {}): SegmentVerdict {
+  finishHead(credential: Obj, robotKeys: Keys, opts: { now?: Date | string } & PostQuantumCheck = {}): SegmentVerdict {
     if (!this._verdict.ok) return this._verdict;
     const k = keyArgs(credential, robotKeys);
     if (!k) return { ok: false, reason: 'no key for the head issuer' };
     try {
       const r = rcall<{ ok: boolean; reason: string | null }>('finish_log_segments_head', {
+        ...pqRule(opts),
         state: this.startState(),
         head: credential,
         robotPub: k.publicKey,
@@ -261,7 +263,7 @@ export async function verifyLogStream(
     headCredential?: Obj;
     robotKeys?: Keys;
     now?: Date | string;
-  } = {}
+  } & PostQuantumCheck = {}
 ): Promise<SegmentVerdict> {
   const v = new LogSegmentVerifier(opts);
   try {
@@ -271,7 +273,11 @@ export async function verifyLogStream(
   } catch (e) {
     return { ok: false, reason: coreMessage(e) };
   }
-  if (opts.headCredential !== undefined) return v.finishHead(opts.headCredential, opts.robotKeys, { now: opts.now });
+  if (opts.headCredential !== undefined) return v.finishHead(opts.headCredential, opts.robotKeys, {
+      now: opts.now,
+      mldsaKeys: opts.mldsaKeys,
+      requirePostQuantum: opts.requirePostQuantum,
+    });
   if (opts.head !== undefined || opts.count !== undefined) return v.finish(opts.head, opts.count);
   return v.verdict;
 }

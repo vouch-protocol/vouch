@@ -179,7 +179,7 @@ class KeyRegistry:
             return False
 
     def export_for_verifier(self) -> Dict[str, str]:
-        """Export as dict for Verifier trusted_roots parameter."""
+        """Export as dict for Verifier trusted_root parameter."""
         with self._lock:
             return {
                 did: agent.public_key_jwk for did, agent in self._agents.items() if _trusted(agent)

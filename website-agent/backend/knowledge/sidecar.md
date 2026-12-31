@@ -196,9 +196,9 @@ The sidecar speaks the same HTTP to every language.
 - `GET /pubkey`
 - `GET /.well-known/did.json`
 
-When the identity has no saved post-quantum key, `/sign/hybrid` answers 409. The
-advice is to run `vouch init --did <did> --add-post-quantum-key` (then set
-`signing.hybrid`).
+Both proofs are the default. When the identity has no saved post-quantum key,
+the sidecar does not start: run `vouch init --did <did> --add-post-quantum-key`,
+or set `"signing": {"hybrid": false}` to sign with Ed25519 alone.
 
 **What a request carries.** A request carries `intent`. It may add
 `validSeconds`, `reputationScore`, `credentialStatus` and `parentCredential` (a
@@ -267,8 +267,8 @@ How both clients call the sidecar:
   set for Node's global agents or for `fetch`. In a browser, the browser's
   own settings apply.
 - The timeout counts for the whole call, from looking up the sidecar's name
-  to the end of the answer. For no time limit, pass `timeout=None` in Python
-  or `timeout: Infinity` in TypeScript. A timeout below 0, or one that is
+  to the end of the answer. For no time limit, pass `timeout_seconds=None` in Python
+  or `timeoutSeconds: Infinity` in TypeScript. A timeout below 0, or one that is
   not a number, is refused when you make the client.
 - An answer that stops before its end, or that is not JSON, is not used. You
   get a `SidecarError` for it.
@@ -290,6 +290,22 @@ be listed in `network.allowedOrigins`. When `signing.consent` is `first-use` or
 `always`, the sidecar asks the person at the machine before it signs. A first-use
 approval covers one kind of request (credentials or grants), and signing page
 content always asks.
+
+## Heartbeats from the sidecar
+
+The sidecar can send heartbeats to a vitals service by itself. Name the service in the policy:
+
+```json
+{ "heartbeat": { "vitals": ["did:key:z6Mk..."], "client": { "vitals": "https://vitals.example.com", "interval": "60s" } } }
+```
+
+Every interval it sends a heartbeat signed with its own key, and gets back a live pass. A heartbeat holds facts only: how many requests the sidecar signed since the last one (`apiCalls`) and when it signed the last (`lastCallAt`). No score, no judgment.
+
+So the live pass says the sidecar is running and still holds its key. It does not say the agent behind the sidecar behaves: the sidecar signs what the agent asks for, within the policy.
+
+Signing never waits for a heartbeat. While the vitals service is down, the sidecar keeps signing and tries again after a short wait that grows with each failure (about 1 second, then 2, 4 and so on) up to one interval. When its last live pass ends, guards that ask for one refuse its calls until a heartbeat gets through. It never follows a redirect. The vitals service's DID must be pinned in `heartbeat.vitals`, as its only entry: the sidecar never asks the service who it is, and does not start without it. A did:web service also needs its key in `trust.keys`. A live pass that does not check out against that key is not used. `GET /health` shows the heartbeats under `heartbeat`. The current live pass is there too, as `livePass`, for the agent to send with its calls. Set the interval to the vitals service's own: a longer one lets the session lapse between heartbeats. With no `heartbeat.client` it sends nothing. Give each sidecar its own key: two sidecars that share one key and both send heartbeats look to the vitals service like a copied key.
+
+Each session names a session key of its own in its signed first heartbeat, with a commitment to a restart secret that no heartbeat shows. The sidecar keeps its last session and that secret in `~/.vouch/keys/lineage`, readable only by you. After a restart, its new session names the last one and shows the secret, so the vitals service gives it job passes at once. A copy of the key running elsewhere has neither, and when the vitals service sees two sessions of one key at once it stops job passes for that key until the owner lifts the stop.
 
 ## How long a credential lasts
 
@@ -466,7 +482,7 @@ services:
             - vouch-sidecar
 
     vouch-sidecar:
-        image: ghcr.io/vouch-protocol/sidecar:0.8.0
+        image: ghcr.io/vouch-protocol/sidecar:1.0.0
         user: "1000:1000" # your own user and group ids, from `id -u` and `id -g`
         command: --did did:web:agent.example.com --key /keys/agent.json --policy /policy/vouch-policy.json
         volumes:
@@ -483,7 +499,7 @@ runs as your own user.
 each release (such as `0.3.0`) and `latest`. It works on Intel and Arm machines
 and runs one binary. It's signed with cosign and a build provenance record. Check
 an image with
-`gh attestation verify oci://ghcr.io/vouch-protocol/sidecar:0.8.0 --repo vouch-protocol/vouch`.
+`gh attestation verify oci://ghcr.io/vouch-protocol/sidecar:1.0.0 --repo vouch-protocol/vouch`.
 
 The sidecar listens on `127.0.0.1` by default. The app shares the sidecar's
 network here, so it reaches the sidecar at `http://127.0.0.1:8877`, and nothing
@@ -518,7 +534,7 @@ spec:
         - name: llm-app
           image: your-llm-app
         - name: vouch-sidecar
-          image: ghcr.io/vouch-protocol/sidecar:0.8.0
+          image: ghcr.io/vouch-protocol/sidecar:1.0.0
           args: ["--did", "did:web:agent.example.com", "--key", "/keys/agent.json", "--policy", "/etc/vouch/vouch-policy.json"]
           volumeMounts:
               - name: vouch-key
@@ -566,7 +582,7 @@ chain, or Google application default credentials.
 
 - Without `--did`, the cloud key signs as a `did:key` of its public key. A
   `--did` that is the did:key of a different key is refused.
-- A cloud key can't be combined with `signing.hybrid`. A cloud key signs Ed25519
+- A cloud key needs `"signing": {"hybrid": false}`. A cloud key signs Ed25519
   proofs only, so `/sign/hybrid` with a cloud key answers 409. The post-quantum
   key stays with a saved identity.
 - AWS: make the key with key spec `ECC_NIST_EDWARDS25519` and key usage

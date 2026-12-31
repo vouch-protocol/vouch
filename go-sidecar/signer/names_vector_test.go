@@ -19,28 +19,23 @@ import (
 // test-vectors/names/names.json: one name for one thing in every Vouch
 // Protocol SDK. These tests hold the Go names to it.
 //
-//   - Every Go name the vector lists is declared here, and so is the earlier
-//     spelling it names.
-//   - For every Go name with an earlier spelling, the two give the same
-//     answer for a good and for a bad input.
-//   - A call that gives both spellings is refused with the vector's text.
+//   - Every Go name the vector lists is declared here.
+//   - The names with a check below are tried with good and bad input.
 //   - An empty list of trusted roots trusts nobody.
 //   - The signatures a call makes are checked by name: Ed25519, ML-DSA-44
 //     and SLH-DSA.
 
-// namesEntry is one place a shared name lives in one language.
+// namesEntry is one place a name lives in one language.
 type namesEntry struct {
 	Name    string `json:"name"`
 	Kind    string `json:"kind"`
 	Of      string `json:"of"`
-	Old     string `json:"old"`
 	Already bool   `json:"already"`
 }
 
 // namesVector is the part of names.json the Go tests read.
 type namesVector struct {
-	BothGiven map[string]string `json:"bothGiven"`
-	Linked    []struct {
+	Linked []struct {
 		Row    int          `json:"row"`
 		Shared string       `json:"shared"`
 		Go     []namesEntry `json:"go"`
@@ -66,27 +61,6 @@ func loadNamesVector(t *testing.T) namesVector {
 		t.Fatal("names.json has an empty section")
 	}
 	return v
-}
-
-// trustedRootTwice is the vector's refusal for a trusted root named under
-// both spellings, in Go's spelling of the two names.
-func trustedRootTwice(t *testing.T, v namesVector, newName, oldName string) string {
-	t.Helper()
-	text := v.BothGiven["trustedRoot"]
-	if !strings.Contains(text, "trusted_root or trusted_roots") {
-		t.Fatalf("names.json bothGiven.trustedRoot changed: %q", text)
-	}
-	return strings.NewReplacer("trusted_roots", oldName, "trusted_root", newName).Replace(text)
-}
-
-// givenTwice is the vector's refusal for any other pair of spellings.
-func givenTwice(t *testing.T, v namesVector, newName, oldName string) string {
-	t.Helper()
-	text := v.BothGiven["other"]
-	if !strings.Contains(text, "<new>") || !strings.Contains(text, "<old>") {
-		t.Fatalf("names.json bothGiven.other changed: %q", text)
-	}
-	return strings.NewReplacer("<new>", newName, "<old>", oldName).Replace(text)
 }
 
 // goDecls is what this package declares, read from its source files.
@@ -220,7 +194,7 @@ func (d goDecls) anywhere(name string) bool {
 }
 
 // Every Go name the vector lists is declared, exported, and of the kind the
-// vector says. The earlier spelling is still declared beside it. A name the
+// vector says. A name the
 // vector leaves out on purpose is not declared, and the look-alike names it
 // keeps apart are all still there.
 func TestNamesVectorGoNamesAreDeclared(t *testing.T) {
@@ -239,18 +213,6 @@ func TestNamesVectorGoNamesAreDeclared(t *testing.T) {
 			}
 			if !d.has(entry, entry.Name) {
 				t.Errorf("%s is not declared", where)
-			}
-			if entry.Old == "" {
-				if !entry.Already {
-					t.Errorf("%s names no earlier spelling and is not marked already", where)
-				}
-				continue
-			}
-			if !d.has(entry, entry.Old) {
-				t.Errorf("%s: the earlier spelling %s is gone", where, entry.Old)
-			}
-			if entry.Kind == "type" && d.alias[entry.Name] != entry.Old {
-				t.Errorf("%s is not the type %s under a second name", where, entry.Old)
 			}
 		}
 	}
@@ -284,9 +246,9 @@ func TestNamesVectorGoNamesAreDeclared(t *testing.T) {
 	}
 }
 
-// goNameChecks holds one check for every Go name of the vector that has an
-// earlier spelling: "<row> <name>".
-var goNameChecks = map[string]func(*testing.T, namesVector){
+// goNameChecks holds one check for every Go name of the vector that is not
+// marked already: "<row> <name>".
+var goNameChecks = map[string]func(*testing.T){
 	"1 WithTrustedRoot":                     checkWithTrustedRoot,
 	"2 TrustedRoot":                         checkFleetTrustedRoot,
 	"3 PinnedKeys":                          checkPinnedKeys,
@@ -296,25 +258,24 @@ var goNameChecks = map[string]func(*testing.T, namesVector){
 	"17 BuildProofSetOptions":               checkBuildProofSetOptions,
 }
 
-// The earlier and the shared spelling give the same answer. The vector says
-// which pairs there are; a pair with no check here fails, and so does a check
-// for a pair the vector no longer lists.
-func TestNamesVectorOldAndNewAgree(t *testing.T) {
+// A name the vector lists with no check here fails, and so does a check for a
+// name the vector no longer lists.
+func TestNamesVectorNamesBehave(t *testing.T) {
 	v := loadNamesVector(t)
 	ran := map[string]bool{}
 	for _, row := range v.Linked {
 		for _, entry := range row.Go {
-			if entry.Old == "" {
+			if entry.Already {
 				continue
 			}
 			key := fmt.Sprintf("%d %s", row.Row, entry.Name)
 			check, ok := goNameChecks[key]
 			if !ok {
-				t.Errorf("%s (earlier %s) has no check", key, entry.Old)
+				t.Errorf("%s has no check", key)
 				continue
 			}
 			ran[key] = true
-			t.Run(strings.ReplaceAll(key, " ", "_"), func(t *testing.T) { check(t, v) })
+			t.Run(strings.ReplaceAll(key, " ", "_"), check)
 		}
 	}
 	var unlisted []string
@@ -330,7 +291,7 @@ func TestNamesVectorOldAndNewAgree(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// Row 1: WithTrustedRoot and WithTrustedRoots
+// Row 1: WithTrustedRoot
 // ---------------------------------------------------------------------------
 
 // verifyAnswer is everything VerifyWithOutcome said, in a form two calls can
@@ -375,7 +336,7 @@ func grantAndAction(t *testing.T, root, agent *Signer) (grant, action map[string
 	return grant, action
 }
 
-func checkWithTrustedRoot(t *testing.T, v namesVector) {
+func checkWithTrustedRoot(t *testing.T) {
 	root, agent, other := didKeySigner(t), didKeySigner(t), didKeySigner(t)
 	_, action := grantAndAction(t, root, agent)
 	plain, err := agent.Sign(SignOptions{Intent: validIntent()})
@@ -416,39 +377,23 @@ func checkWithTrustedRoot(t *testing.T, v namesVector) {
 	}
 	for _, c := range cases {
 		opts := append([]VerifyOption{off}, c.extra...)
-		shared := verifyAnswerOf(c.cred, append(opts, WithTrustedRoot(c.dids...))...)
-		earlier := verifyAnswerOf(c.cred, append(opts, WithTrustedRoots(c.dids...))...)
-		if shared != earlier {
-			t.Errorf("%s: WithTrustedRoot said %+v, WithTrustedRoots said %+v", c.name, shared, earlier)
-		}
-		if shared.Valid != c.valid {
-			t.Errorf("%s: valid=%v, want %v (%+v)", c.name, shared.Valid, c.valid, shared)
-		}
-		if shared.Err == errTrustedRootTwice.Error() {
-			t.Errorf("%s: one spelling was refused as two", c.name)
+		got := verifyAnswerOf(c.cred, append(opts, WithTrustedRoot(c.dids...))...)
+		if got.Valid != c.valid {
+			t.Errorf("%s: valid=%v, want %v (%+v)", c.name, got.Valid, c.valid, got)
 		}
 	}
 
-	// The DIDs of several uses add up, under either spelling.
-	for name, opts := range map[string][]VerifyOption{
-		"WithTrustedRoot":  {off, WithTrustedRoot(other.DID()), WithTrustedRoot(root.DID())},
-		"WithTrustedRoots": {off, WithTrustedRoots(other.DID()), WithTrustedRoots(root.DID())},
-	} {
-		if got := verifyAnswerOf(action, opts...); !got.Valid {
-			t.Errorf("%s twice: %+v", name, got)
-		}
+	// The DIDs of several uses add up.
+	if got := verifyAnswerOf(action, off, WithTrustedRoot(other.DID()), WithTrustedRoot(root.DID())); !got.Valid {
+		t.Errorf("WithTrustedRoot twice: %+v", got)
 	}
-	// Either spelling goes with WithTrustedRootKeys.
+	// It goes with WithTrustedRootKeys, in either order.
 	keys := WithTrustedRootKeys(map[string]ed25519.PublicKey{webRoot.DID(): webRoot.PublicKeyEd25519()})
-	for name, opt := range map[string]VerifyOption{
-		"WithTrustedRoot": WithTrustedRoot(other.DID()), "WithTrustedRoots": WithTrustedRoots(other.DID()),
-	} {
-		if got := verifyAnswerOf(webAction, off, opt, keys); !got.Valid {
-			t.Errorf("%s with WithTrustedRootKeys: %+v", name, got)
-		}
-		if got := verifyAnswerOf(webAction, off, keys, opt); !got.Valid {
-			t.Errorf("WithTrustedRootKeys with %s: %+v", name, got)
-		}
+	if got := verifyAnswerOf(webAction, off, WithTrustedRoot(other.DID()), keys); !got.Valid {
+		t.Errorf("WithTrustedRoot with WithTrustedRootKeys: %+v", got)
+	}
+	if got := verifyAnswerOf(webAction, off, keys, WithTrustedRoot(other.DID())); !got.Valid {
+		t.Errorf("WithTrustedRootKeys with WithTrustedRoot: %+v", got)
 	}
 
 	// With no trusted root named at all, a credential with a chain is refused.
@@ -456,7 +401,7 @@ func checkWithTrustedRoot(t *testing.T, v namesVector) {
 		t.Errorf("no trusted root: ok=%v err=%v", ok, err)
 	}
 	// Naming nobody is stricter than naming nothing: the issuer then needs a
-	// chain. Both spellings agree on it (above), and on the reason.
+	// chain.
 	if got := verifyAnswerOf(plain, off, WithTrustedRoot()); got.Valid || got.Reason == "" {
 		t.Errorf("an empty list, no chain: %+v", got)
 	}
@@ -464,50 +409,11 @@ func checkWithTrustedRoot(t *testing.T, v namesVector) {
 		t.Errorf("the same credential with no roots named: %+v", got)
 	}
 
-	// Both spellings in one call are refused with the vector's text, before
-	// the credential is read and whatever else the call says.
-	want := trustedRootTwice(t, v, "WithTrustedRoot", "WithTrustedRoots")
-	if errTrustedRootTwice.Error() != want {
-		t.Fatalf("the refusal reads %q, the vector says %q", errTrustedRootTwice.Error(), want)
-	}
-	twice := map[string][]VerifyOption{
-		"shared first":            {off, WithTrustedRoot(root.DID()), WithTrustedRoots(root.DID())},
-		"earlier first":           {off, WithTrustedRoots(root.DID()), WithTrustedRoot(root.DID())},
-		"both empty":              {off, WithTrustedRoot(), WithTrustedRoots()},
-		"one empty":               {off, WithTrustedRoot(root.DID()), WithTrustedRoots()},
-		"three uses":              {off, WithTrustedRoot(root.DID()), WithTrustedRoot(root.DID()), WithTrustedRoots(other.DID())},
-		"with root keys":          {off, keys, WithTrustedRoots(root.DID()), WithTrustedRoot(root.DID())},
-		"after a bad root":        {off, WithTrustedRoot("not a root!"), WithTrustedRoots(root.DID())},
-		"after a bad depth":       {off, WithMaxDepth(-1), WithTrustedRoot(root.DID()), WithTrustedRoots(root.DID())},
-		"before a bad depth":      {off, WithTrustedRoot(root.DID()), WithTrustedRoots(root.DID()), WithMaxDepth(-1)},
-		"before a bad window":     {off, WithTrustedRoots(root.DID()), WithTrustedRoot(root.DID()), WithMaxReplayWindow(0)},
-		"with a bad clock skew":   {off, WithClockSkew(999), WithTrustedRoot(root.DID()), WithTrustedRoots(root.DID())},
-		"with a time that is not": {off, WithNow("yesterday"), WithTrustedRoot(root.DID()), WithTrustedRoots(root.DID())},
-	}
-	for name, opts := range twice {
-		for label, cred := range map[string]map[string]any{"a good credential": action, "a changed credential": tampered, "no credential": nil} {
-			got := verifyAnswerOf(cred, opts...)
-			if got.Valid || got.Err != want || got.Reason != "" || got.Issuer != "" {
-				t.Errorf("%s, %s: %+v", name, label, got)
-			}
-		}
-		for label, call := range map[string]func() (bool, *CredentialPassport, error){
-			"VerifyWith": func() (bool, *CredentialPassport, error) { return VerifyWith(action, opts...) },
-			"VerifyWithReason": func() (bool, *CredentialPassport, error) {
-				ok, passport, _, err := VerifyWithReason(action, opts...)
-				return ok, passport, err
-			},
-		} {
-			if ok, passport, err := call(); ok || passport != nil || !errors.Is(err, errTrustedRootTwice) {
-				t.Errorf("%s, %s: ok=%v err=%v", name, label, ok, err)
-			}
-		}
-	}
 	// A refused call uses nothing up: the credential still verifies once
 	// afterwards, and only once.
 	store := NewMemoryReplayStore(0)
-	if got := verifyAnswerOf(action, WithReplayStore(store), WithTrustedRoot(root.DID()), WithTrustedRoots(root.DID())); got.Err != want {
-		t.Fatalf("both spellings with a replay store: %+v", got)
+	if got := verifyAnswerOf(action, WithReplayStore(store), WithTrustedRoot(other.DID())); got.Valid {
+		t.Fatalf("another root with a replay store: %+v", got)
 	}
 	if store.Len() != 0 {
 		t.Fatal("a refused call marked the credential as used")
@@ -515,20 +421,16 @@ func checkWithTrustedRoot(t *testing.T, v namesVector) {
 	if got := verifyAnswerOf(action, WithReplayStore(store), WithTrustedRoot(root.DID())); !got.Valid {
 		t.Fatalf("first use: %+v", got)
 	}
-	again := verifyAnswerOf(action, WithReplayStore(store), WithTrustedRoot(root.DID()))
-	earlierStore := NewMemoryReplayStore(0)
-	verifyAnswerOf(action, WithReplayStore(earlierStore), WithTrustedRoots(root.DID()))
-	earlierAgain := verifyAnswerOf(action, WithReplayStore(earlierStore), WithTrustedRoots(root.DID()))
-	if again.Valid || again.Err != ErrCredentialAlreadyUsed.Error() || again != earlierAgain {
-		t.Fatalf("second use: %+v, under the earlier spelling %+v", again, earlierAgain)
+	if again := verifyAnswerOf(action, WithReplayStore(store), WithTrustedRoot(root.DID())); again.Valid || again.Err != ErrCredentialAlreadyUsed.Error() {
+		t.Fatalf("second use: %+v", again)
 	}
 }
 
 // ---------------------------------------------------------------------------
-// Row 2: VerifyDelegatedChainOptions.TrustedRoot and TrustedRoots
+// Row 2: VerifyDelegatedChainOptions.TrustedRoot
 // ---------------------------------------------------------------------------
 
-func checkFleetTrustedRoot(t *testing.T, v namesVector) {
+func checkFleetTrustedRoot(t *testing.T) {
 	root, device, rootDID, deviceDID := rootAndDeviceSigners(t)
 	grant, action := signedChain(t, root, device, deviceDID)
 	other := didKeySigner(t)
@@ -572,16 +474,9 @@ func checkFleetTrustedRoot(t *testing.T, v namesVector) {
 		{"a credential that is nil", []map[string]any{grant, nil}, good, false},
 	}
 	for _, c := range cases {
-		shared := run(c.credentials, VerifyDelegatedChainOptions{TrustedRoot: c.roots})
-		earlier := run(c.credentials, VerifyDelegatedChainOptions{TrustedRoots: c.roots})
-		if shared != earlier {
-			t.Errorf("%s: TrustedRoot said %+v, TrustedRoots said %+v", c.name, shared, earlier)
-		}
-		if shared.OK != c.ok {
-			t.Errorf("%s: ok=%v, want %v (%+v)", c.name, shared.OK, c.ok, shared)
-		}
-		if shared.Reason == reasonFleetRootTwice {
-			t.Errorf("%s: one spelling was refused as two", c.name)
+		got := run(c.credentials, VerifyDelegatedChainOptions{TrustedRoot: c.roots})
+		if got.OK != c.ok {
+			t.Errorf("%s: ok=%v, want %v (%+v)", c.name, got.OK, c.ok, got)
 		}
 	}
 	// Nothing named at all trusts nobody too.
@@ -592,54 +487,27 @@ func checkFleetTrustedRoot(t *testing.T, v namesVector) {
 		t.Errorf("the accepted chain: %+v", got)
 	}
 
-	// Both spellings in one call are refused with the vector's text, before
-	// a credential is read.
-	want := trustedRootTwice(t, v, "TrustedRoot", "TrustedRoots")
-	if reasonFleetRootTwice != want {
-		t.Fatalf("the refusal reads %q, the vector says %q", reasonFleetRootTwice, want)
-	}
-	empty := map[string][]byte{}
-	for name, opts := range map[string]VerifyDelegatedChainOptions{
-		"the same map twice": {TrustedRoot: good, TrustedRoots: good},
-		"two maps":           {TrustedRoot: good, TrustedRoots: map[string][]byte{other.DID(): other.PublicKeyEd25519()}},
-		"both empty":         {TrustedRoot: empty, TrustedRoots: empty},
-		"the shared empty":   {TrustedRoot: empty, TrustedRoots: good},
-		"the earlier empty":  {TrustedRoot: good, TrustedRoots: empty},
-		"a bad clock skew":   {TrustedRoot: good, TrustedRoots: good, ClockSkewSeconds: 999},
-	} {
-		for label, credentials := range map[string][]map[string]any{
-			"a good chain": chain, "a changed chain": {grant, tampered}, "no chain": nil, "a nil credential": {nil},
-		} {
-			got := run(credentials, opts)
-			if got.OK || got.Reason != want || got.RootDID != "" || got.LeafIssuer != "" {
-				t.Errorf("%s, %s: %+v", name, label, got)
-			}
-		}
-	}
-	// A refused call uses nothing up, and replay is the same under both
-	// spellings: the leaf passes once.
+	// A refused chain uses nothing up, and the leaf passes once.
 	store := NewMemoryReplayStore(0)
-	if r := VerifyDelegatedChain(chain, VerifyDelegatedChainOptions{TrustedRoot: good, TrustedRoots: good, ReplayStore: store}); r.OK || store.Len() != 0 {
-		t.Fatalf("both spellings with a replay store: ok=%v, %d remembered", r.OK, store.Len())
+	wrong := map[string][]byte{other.DID(): other.PublicKeyEd25519()}
+	if r := VerifyDelegatedChain(chain, VerifyDelegatedChainOptions{TrustedRoot: wrong, ReplayStore: store}); r.OK || store.Len() != 0 {
+		t.Fatalf("another root with a replay store: ok=%v, %d remembered", r.OK, store.Len())
 	}
-	earlierStore := NewMemoryReplayStore(0)
 	first := VerifyDelegatedChain(chain, VerifyDelegatedChainOptions{TrustedRoot: good, ReplayStore: store})
 	second := VerifyDelegatedChain(chain, VerifyDelegatedChainOptions{TrustedRoot: good, ReplayStore: store})
-	earlierFirst := VerifyDelegatedChain(chain, VerifyDelegatedChainOptions{TrustedRoots: good, ReplayStore: earlierStore})
-	earlierSecond := VerifyDelegatedChain(chain, VerifyDelegatedChainOptions{TrustedRoots: good, ReplayStore: earlierStore})
-	if !first.OK || !earlierFirst.OK {
-		t.Fatalf("first use: %q, %q", first.Reason, earlierFirst.Reason)
+	if !first.OK {
+		t.Fatalf("first use: %q", first.Reason)
 	}
-	if second.OK || second.Reason != ErrCredentialAlreadyUsed.Error() || second.Reason != earlierSecond.Reason || second.Code != earlierSecond.Code {
-		t.Fatalf("second use: ok=%v %q (%s), under the earlier spelling %q (%s)", second.OK, second.Reason, second.Code, earlierSecond.Reason, earlierSecond.Code)
+	if second.OK || second.Reason != ErrCredentialAlreadyUsed.Error() {
+		t.Fatalf("second use: ok=%v %q (%s)", second.OK, second.Reason, second.Code)
 	}
 }
 
 // ---------------------------------------------------------------------------
-// Row 3: VerifyIdentityChainOptions.PinnedKeys and TrustedRoots
+// Row 3: VerifyIdentityChainOptions.PinnedKeys
 // ---------------------------------------------------------------------------
 
-func checkPinnedKeys(t *testing.T, v namesVector) {
+func checkPinnedKeys(t *testing.T) {
 	root, agent, other := didKeySigner(t), didKeySigner(t), didKeySigner(t)
 	// The issuer is a did:web, so its key has to be one the verifier holds.
 	issuer, _ := webSigner(t, "did:web:issuer.example")
@@ -671,7 +539,7 @@ func checkPinnedKeys(t *testing.T, v namesVector) {
 			ActionCredential: actionCred, WithoutReplay: true,
 		}
 	}
-	// plainResult drops the passport's pointer so two results compare.
+	// plainResult is a result as one line of text.
 	plainResult := func(r IdentityChainResult) string {
 		actionIssuer := ""
 		if r.Action != nil {
@@ -704,19 +572,11 @@ func checkPinnedKeys(t *testing.T, v namesVector) {
 		{"an action whose own chain starts at the issuer", ident, chained, root.DID(), good, false},
 	}
 	for _, c := range cases {
-		sharedOpts := base(c.identity, c.action, c.trustedRoot)
-		sharedOpts.PinnedKeys = c.keys
-		earlierOpts := base(c.identity, c.action, c.trustedRoot)
-		earlierOpts.TrustedRoots = c.keys
-		shared, earlier := VerifyIdentityChain(sharedOpts), VerifyIdentityChain(earlierOpts)
-		if plainResult(shared) != plainResult(earlier) {
-			t.Errorf("%s: PinnedKeys said %s, TrustedRoots said %s", c.name, plainResult(shared), plainResult(earlier))
-		}
-		if shared.Ok != c.ok {
-			t.Errorf("%s: ok=%v, want %v (%s)", c.name, shared.Ok, c.ok, plainResult(shared))
-		}
-		if shared.Reason == reasonPinnedKeysTwice {
-			t.Errorf("%s: one spelling was refused as two", c.name)
+		opts := base(c.identity, c.action, c.trustedRoot)
+		opts.PinnedKeys = c.keys
+		got := VerifyIdentityChain(opts)
+		if got.Ok != c.ok {
+			t.Errorf("%s: ok=%v, want %v (%s)", c.name, got.Ok, c.ok, plainResult(got))
 		}
 	}
 	// With no key held the did:web issuer cannot be checked.
@@ -731,60 +591,24 @@ func checkPinnedKeys(t *testing.T, v namesVector) {
 		t.Errorf("held keys and no root: %s", plainResult(r))
 	}
 
-	// The key map under both spellings is refused with the vector's text,
-	// before a credential is read. TrustedRoot is a different thing, so it
-	// goes with either spelling (every accepted case above gives both).
-	want := givenTwice(t, v, "PinnedKeys", "TrustedRoots")
-	if reasonPinnedKeysTwice != want {
-		t.Fatalf("the refusal reads %q, the vector says %q", reasonPinnedKeysTwice, want)
+	// A refused chain uses nothing up, and the action passes once.
+	store := NewMemoryReplayStore(0)
+	opts := base(ident, action, other.DID())
+	opts.WithoutReplay, opts.ReplayStore, opts.PinnedKeys = false, store, good
+	if r := VerifyIdentityChain(opts); r.Ok || store.Len() != 0 {
+		t.Fatalf("another root with a replay store: ok=%v, %d remembered", r.Ok, store.Len())
 	}
-	empty := map[string]ed25519.PublicKey{}
-	for name, keys := range map[string][2]map[string]ed25519.PublicKey{
-		"the same map twice": {good, good},
-		"two maps":           {good, {other.DID(): other.PublicKeyEd25519()}},
-		"both empty":         {empty, empty},
-		"the shared empty":   {empty, good},
-		"the earlier empty":  {good, empty},
-	} {
-		for label, opts := range map[string]VerifyIdentityChainOptions{
-			"a good chain":        base(ident, action, root.DID()),
-			"a changed identity":  base(tampered, nil, root.DID()),
-			"no root":             base(ident, nil, ""),
-			"no credentials":      {RequiredAction: ActionIssueAgentIdentity, TrustedRoot: root.DID()},
-			"a bad clock skew":    {RequiredAction: ActionIssueAgentIdentity, IdentityCredential: ident, RecognizedIssuerCredential: rec, TrustedRoot: root.DID(), ClockSkewSeconds: ClockSkew(999)},
-			"nothing else at all": {},
-		} {
-			opts.PinnedKeys, opts.TrustedRoots = keys[0], keys[1]
-			r := VerifyIdentityChain(opts)
-			if r.Ok || r.Reason != want || r.AgentDID != "" || r.Action != nil {
-				t.Errorf("%s, %s: %s", name, label, plainResult(r))
-			}
-		}
+	opts.TrustedRoot = root.DID()
+	if first := VerifyIdentityChain(opts); !first.Ok {
+		t.Fatalf("first use: %q", first.Reason)
 	}
-	// A refused call uses nothing up, and replay is the same under both
-	// spellings: the action passes once.
-	store, earlierStore := NewMemoryReplayStore(0), NewMemoryReplayStore(0)
-	refused := base(ident, action, root.DID())
-	refused.WithoutReplay, refused.ReplayStore = false, store
-	refused.PinnedKeys, refused.TrustedRoots = good, good
-	if r := VerifyIdentityChain(refused); r.Ok || store.Len() != 0 {
-		t.Fatalf("both spellings with a replay store: ok=%v, %d remembered", r.Ok, store.Len())
-	}
-	sharedOpts := base(ident, action, root.DID())
-	sharedOpts.WithoutReplay, sharedOpts.ReplayStore, sharedOpts.PinnedKeys = false, store, good
-	earlierOpts := base(ident, action, root.DID())
-	earlierOpts.WithoutReplay, earlierOpts.ReplayStore, earlierOpts.TrustedRoots = false, earlierStore, good
-	if first, earlierFirst := VerifyIdentityChain(sharedOpts), VerifyIdentityChain(earlierOpts); !first.Ok || !earlierFirst.Ok {
-		t.Fatalf("first use: %q, %q", first.Reason, earlierFirst.Reason)
-	}
-	second, earlierSecond := VerifyIdentityChain(sharedOpts), VerifyIdentityChain(earlierOpts)
-	if second.Ok || second.Reason != ErrCredentialAlreadyUsed.Error() || plainResult(second) != plainResult(earlierSecond) {
-		t.Fatalf("second use: %s, under the earlier spelling %s", plainResult(second), plainResult(earlierSecond))
+	if second := VerifyIdentityChain(opts); second.Ok || second.Reason != ErrCredentialAlreadyUsed.Error() {
+		t.Fatalf("second use: %s", plainResult(second))
 	}
 }
 
 // ---------------------------------------------------------------------------
-// Row 4: BuildAgentIdentityCredential and BuildAgentIdentity
+// Row 4: BuildAgentIdentityCredential and its options
 // ---------------------------------------------------------------------------
 
 // suitesIn lists the cryptosuites of a credential's proofs, in order: one
@@ -833,21 +657,21 @@ func slhSigner(t *testing.T, did string, seedByte byte) *Signer {
 			t.Fatal(err)
 		}
 	}
-	s, err := New(Config{DID: did, Ed25519Seed: seed, SLHDSA128SecretKey: secret, DefaultExpirySeconds: 300})
+	s, err := New(Config{DID: did, Ed25519Seed: seed, SLHDSA128SecretKey: secret, MLDSAPrivateKey: testMLDSAKey(t), DefaultExpirySeconds: 300})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !s.HasSLHDSA128Key() || s.PublicKeyMLDSA44() == nil {
+	if !s.HasSLHDSA128Key() || s.PublicKeyMLDSA() == nil {
 		t.Fatal("the signer does not hold all three keys")
 	}
 	return s
 }
 
-func checkBuildAgentIdentityCredential(t *testing.T, _ namesVector) {
+func checkBuildAgentIdentityCredential(t *testing.T) {
 	vec := loadRootOfTrustVector(t)
 	root, issuer, agent := fixedSigner(t, 0x01), fixedSigner(t, 0x02), fixedSigner(t, 0x03)
 	fixed := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-	opts := AgentIdentityOptions{
+	opts := BuildAgentIdentityCredentialOptions{
 		SubjectDID:   agent.DID(),
 		Attributes:   map[string]any{"owner": "Acme", "model": "gpt-x", "capabilityClass": "shopping"},
 		ValidSeconds: 100 * 365 * 24 * 3600,
@@ -858,13 +682,6 @@ func checkBuildAgentIdentityCredential(t *testing.T, _ namesVector) {
 	shared, err := BuildAgentIdentityCredential(issuer, opts)
 	if err != nil {
 		t.Fatal(err)
-	}
-	earlier, err := BuildAgentIdentity(issuer, opts)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !reflect.DeepEqual(shared, earlier) {
-		t.Fatalf("the two names built different credentials:\n%v\n%v", shared, earlier)
 	}
 	// The same bytes every SDK signs for these inputs.
 	if got, want := proofValue(t, shared), proofValue(t, vec.AgentIdentity); got != want {
@@ -904,16 +721,12 @@ func checkBuildAgentIdentityCredential(t *testing.T, _ namesVector) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	fromStrangerEarlier, err := BuildAgentIdentity(stranger, opts)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if r, e := chain(fromStranger, root.DID()), chain(fromStrangerEarlier, root.DID()); r.Ok || r.Reason != e.Reason {
-		t.Fatalf("an issuer nobody recognized: ok=%v reason=%q, under the earlier name %q", r.Ok, r.Reason, e.Reason)
+	if r := chain(fromStranger, root.DID()); r.Ok || r.Reason == "" {
+		t.Fatalf("an issuer nobody recognized: ok=%v reason=%q", r.Ok, r.Reason)
 	}
 
 	// With no lifetime named it lasts one year.
-	defaulted, err := BuildAgentIdentityCredential(issuer, AgentIdentityOptions{
+	defaulted, err := BuildAgentIdentityCredential(issuer, BuildAgentIdentityCredentialOptions{
 		SubjectDID: agent.DID(), Attributes: map[string]any{"owner": "Acme"}, ValidFrom: fixed, Created: fixed,
 	})
 	if err != nil {
@@ -924,22 +737,17 @@ func checkBuildAgentIdentityCredential(t *testing.T, _ namesVector) {
 	}
 
 	// A signer that holds ML-DSA-44 and SLH-DSA keys still makes the one
-	// Ed25519 signature, under both names.
-	rich := slhSigner(t, "", 0x21)
-	for name, build := range map[string]func(*Signer, AgentIdentityOptions) (map[string]any, error){
-		"BuildAgentIdentityCredential": BuildAgentIdentityCredential, "BuildAgentIdentity": BuildAgentIdentity,
-	} {
-		cred, err := build(rich, opts)
-		if err != nil {
-			t.Fatalf("%s: %v", name, err)
-		}
-		if got := suitesIn(t, cred); !reflect.DeepEqual(got, onlyEd25519) {
-			t.Fatalf("%s with all three keys made %v", name, got)
-		}
+	// Ed25519 signature.
+	cred, err := BuildAgentIdentityCredential(slhSigner(t, "", 0x21), opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := suitesIn(t, cred); !reflect.DeepEqual(got, onlyEd25519) {
+		t.Fatalf("with all three keys it made %v", got)
 	}
 
-	// A bad request is refused the same way under both names.
-	bad := map[string]AgentIdentityOptions{
+	// A bad request is refused.
+	bad := map[string]BuildAgentIdentityCredentialOptions{
 		"no subject":             {Attributes: map[string]any{"owner": "Acme"}},
 		"no attributes":          {SubjectDID: agent.DID()},
 		"empty attributes":       {SubjectDID: agent.DID(), Attributes: map[string]any{}},
@@ -948,51 +756,26 @@ func checkBuildAgentIdentityCredential(t *testing.T, _ namesVector) {
 		"text that is not UTF-8": {SubjectDID: agent.DID(), Attributes: map[string]any{"owner": "\xff"}},
 	}
 	for name, badOpts := range bad {
-		_, sharedErr := BuildAgentIdentityCredential(issuer, badOpts)
-		_, earlierErr := BuildAgentIdentity(issuer, badOpts)
-		if sharedErr == nil || earlierErr == nil {
-			t.Errorf("%s was accepted: %v, %v", name, sharedErr, earlierErr)
-			continue
-		}
-		if sharedErr.Error() != earlierErr.Error() {
-			t.Errorf("%s: %q under the shared name, %q under the earlier one", name, sharedErr, earlierErr)
+		if _, err := BuildAgentIdentityCredential(issuer, badOpts); err == nil {
+			t.Errorf("%s was accepted", name)
 		}
 	}
 }
 
-func checkBuildAgentIdentityCredentialOptions(t *testing.T, _ namesVector) {
-	if reflect.TypeOf(BuildAgentIdentityCredentialOptions{}) != reflect.TypeOf(AgentIdentityOptions{}) {
-		t.Fatal("the two names are two types")
-	}
-	// A value written under either name goes to either call.
-	var shared BuildAgentIdentityCredentialOptions = AgentIdentityOptions{SubjectDID: "did:web:agent.example"}
-	var earlier AgentIdentityOptions = BuildAgentIdentityCredentialOptions{SubjectDID: "did:web:agent.example"}
-	if !reflect.DeepEqual(shared, earlier) {
-		t.Fatal("the same options differ by name")
-	}
-	issuer := didKeySigner(t)
-	shared.Attributes = map[string]any{"owner": "Acme"}
-	if _, err := BuildAgentIdentity(issuer, shared); err != nil {
-		t.Fatalf("the shared options in the earlier call: %v", err)
-	}
-	var build func(*Signer, AgentIdentityOptions) (map[string]any, error) = BuildAgentIdentityCredential
-	if _, err := build(issuer, AgentIdentityOptions{}); err == nil {
+func checkBuildAgentIdentityCredentialOptions(t *testing.T) {
+	if _, err := BuildAgentIdentityCredential(didKeySigner(t), BuildAgentIdentityCredentialOptions{}); err == nil {
 		t.Fatal("empty options were accepted")
 	}
 }
 
 // ---------------------------------------------------------------------------
-// Row 6: SignPostQuantum and SignHybrid
+// Row 6: SignPostQuantum
 // ---------------------------------------------------------------------------
 
-func checkSignPostQuantum(t *testing.T, _ namesVector) {
+func checkSignPostQuantum(t *testing.T) {
 	plain, _ := webSigner(t, "did:web:plain.example")        // Ed25519 and ML-DSA-44
 	rich := slhSigner(t, "did:web:three-keys.example", 0x31) // and SLH-DSA
 	other := didKeySigner(t)
-	names := map[string]func(*Signer, SignOptions) (map[string]any, error){
-		"SignPostQuantum": (*Signer).SignPostQuantum,
-		"SignHybrid":      (*Signer).SignHybrid,
-	}
 	verify := func(s *Signer, cred map[string]any, opts ...VerifyOption) verifyAnswer {
 		return verifyAnswerOf(cred, append(opts, WithPublicKey(s.PublicKeyEd25519()), WithoutReplayStore())...)
 	}
@@ -1001,7 +784,7 @@ func checkSignPostQuantum(t *testing.T, _ namesVector) {
 		for _, suite := range suites {
 			switch suite {
 			case CryptosuiteMLDSA44Jcs2024:
-				opts = append(opts, WithMLDSA44PublicKey(s.PublicKeyMLDSA44()))
+				opts = append(opts, WithMLDSAPublicKey(s.PublicKeyMLDSA()))
 			case CryptosuiteSLHDSA128Jcs2024:
 				opts = append(opts, WithSLHDSA128PublicKey(s.PublicKeySLHDSA128()))
 			}
@@ -1025,25 +808,21 @@ func checkSignPostQuantum(t *testing.T, _ namesVector) {
 	}
 	var three map[string]any
 	for _, c := range made {
-		answers := map[string]verifyAnswer{}
-		for name, sign := range names {
-			cred, err := sign(c.signer, SignOptions{Intent: validIntent(), PostQuantumSuites: c.suites})
-			if err != nil {
-				t.Fatalf("%s, %s: %v", c.name, name, err)
-			}
-			if got := suitesIn(t, cred); !reflect.DeepEqual(got, c.want) {
-				t.Errorf("%s, %s made %v, want %v", c.name, name, got, c.want)
-			}
-			answers[name] = verify(c.signer, cred, keysOf(c.signer, c.want)...)
-			if name == "SignPostQuantum" && len(c.want) == 3 && c.suites == nil {
-				three = cred
-			}
+		cred, err := c.signer.SignPostQuantum(SignOptions{Intent: validIntent(), PostQuantumSuites: c.suites})
+		if err != nil {
+			t.Fatalf("%s: %v", c.name, err)
 		}
-		if answers["SignPostQuantum"] != answers["SignHybrid"] || !answers["SignPostQuantum"].Valid {
-			t.Errorf("%s: %+v under the shared name, %+v under the earlier one", c.name, answers["SignPostQuantum"], answers["SignHybrid"])
+		if got := suitesIn(t, cred); !reflect.DeepEqual(got, c.want) {
+			t.Errorf("%s made %v, want %v", c.name, got, c.want)
+		}
+		if got := verify(c.signer, cred, keysOf(c.signer, c.want)...); !got.Valid {
+			t.Errorf("%s: %+v", c.name, got)
+		}
+		if len(c.want) == 3 && c.suites == nil {
+			three = cred
 		}
 	}
-	// Sign, beside them, makes the one Ed25519 signature whatever keys are held.
+	// Sign, beside it, makes the one Ed25519 signature whatever keys are held.
 	single, err := rich.Sign(SignOptions{Intent: validIntent()})
 	if err != nil {
 		t.Fatal(err)
@@ -1052,7 +831,7 @@ func checkSignPostQuantum(t *testing.T, _ namesVector) {
 		t.Fatalf("Sign with all three keys made %v", got)
 	}
 
-	// A bad request is refused the same way under both names.
+	// A bad request is refused.
 	backend, err := NewBackend(other.DID(), other.PublicKeyEd25519(), func([]byte) []byte { return nil }, 300)
 	if err != nil {
 		t.Fatal(err)
@@ -1074,14 +853,8 @@ func checkSignPostQuantum(t *testing.T, _ namesVector) {
 		{"a signer with no key in this process", backend, SignOptions{Intent: validIntent()}},
 	}
 	for _, c := range bad {
-		_, sharedErr := c.signer.SignPostQuantum(c.opts)
-		_, earlierErr := c.signer.SignHybrid(c.opts)
-		if sharedErr == nil || earlierErr == nil {
-			t.Errorf("%s was accepted: %v, %v", c.name, sharedErr, earlierErr)
-			continue
-		}
-		if sharedErr.Error() != earlierErr.Error() {
-			t.Errorf("%s: %q under the shared name, %q under the earlier one", c.name, sharedErr, earlierErr)
+		if _, err := c.signer.SignPostQuantum(c.opts); err == nil {
+			t.Errorf("%s was accepted", c.name)
 		}
 	}
 
@@ -1103,9 +876,9 @@ func checkSignPostQuantum(t *testing.T, _ namesVector) {
 	// The wrong key for each signature in turn.
 	otherThree := slhSigner(t, "", 0x32)
 	wrongKeys := map[string][]VerifyOption{
-		"Ed25519":   {WithPublicKey(other.PublicKeyEd25519()), WithMLDSA44PublicKey(rich.PublicKeyMLDSA44()), WithSLHDSA128PublicKey(rich.PublicKeySLHDSA128())},
-		"ML-DSA-44": {WithPublicKey(rich.PublicKeyEd25519()), WithMLDSA44PublicKey(otherThree.PublicKeyMLDSA44()), WithSLHDSA128PublicKey(rich.PublicKeySLHDSA128())},
-		"SLH-DSA":   {WithPublicKey(rich.PublicKeyEd25519()), WithMLDSA44PublicKey(rich.PublicKeyMLDSA44()), WithSLHDSA128PublicKey(otherThree.PublicKeySLHDSA128())},
+		"Ed25519":   {WithPublicKey(other.PublicKeyEd25519()), WithMLDSAPublicKey(rich.PublicKeyMLDSA()), WithSLHDSA128PublicKey(rich.PublicKeySLHDSA128())},
+		"ML-DSA-44": {WithPublicKey(rich.PublicKeyEd25519()), WithMLDSAPublicKey(otherThree.PublicKeyMLDSA()), WithSLHDSA128PublicKey(rich.PublicKeySLHDSA128())},
+		"SLH-DSA":   {WithPublicKey(rich.PublicKeyEd25519()), WithMLDSAPublicKey(rich.PublicKeyMLDSA()), WithSLHDSA128PublicKey(otherThree.PublicKeySLHDSA128())},
 	}
 	for name, opts := range wrongKeys {
 		if got := verifyAnswerOf(three, append(opts, WithoutReplayStore())...); got.Valid {
@@ -1130,18 +903,18 @@ func checkSignPostQuantum(t *testing.T, _ namesVector) {
 	}
 	// A key that is not handed over leaves its signature unchecked, so the
 	// credential is refused.
-	if got := verify(rich, three, WithMLDSA44PublicKey(rich.PublicKeyMLDSA44())); got.Valid {
+	if got := verify(rich, three, WithMLDSAPublicKey(rich.PublicKeyMLDSA())); got.Valid {
 		t.Errorf("no SLH-DSA key was needed: %+v", got)
 	}
-	if got := verify(rich, three); got.Valid || got.Err != ErrMissingMLDSA44Key.Error() {
+	if got := verify(rich, three); got.Valid || got.Err != ErrMissingMLDSAKey.Error() {
 		t.Errorf("no post-quantum key was needed: %+v", got)
 	}
 	// Verify and VerifyCredential take no SLH-DSA key, so a credential that
 	// carries that signature does not pass them.
-	if ok, _, _ := Verify(three, rich.PublicKeyEd25519(), 30, rich.PublicKeyMLDSA44()); ok {
+	if ok, _, _ := Verify(three, rich.PublicKeyEd25519(), 30, rich.PublicKeyMLDSA()); ok {
 		t.Error("Verify passed a credential with an SLH-DSA signature it has no key for")
 	}
-	if ok, _, _ := VerifyCredential(three, rich.PublicKeyEd25519(), formatISO8601(time.Now()), 30, rich.PublicKeyMLDSA44()); ok {
+	if ok, _, _ := VerifyCredential(three, rich.PublicKeyEd25519(), formatISO8601(time.Now()), 30, rich.PublicKeyMLDSA()); ok {
 		t.Error("VerifyCredential passed a credential with an SLH-DSA signature it has no key for")
 	}
 	// A key handed over makes its signature required: the credential with
@@ -1150,7 +923,7 @@ func checkSignPostQuantum(t *testing.T, _ namesVector) {
 		t.Fatalf("the Ed25519 signature alone: %+v", got)
 	}
 	for name, opt := range map[string]VerifyOption{
-		"ML-DSA-44": WithMLDSA44PublicKey(rich.PublicKeyMLDSA44()),
+		"ML-DSA-44": WithMLDSAPublicKey(rich.PublicKeyMLDSA()),
 		"SLH-DSA":   WithSLHDSA128PublicKey(rich.PublicKeySLHDSA128()),
 	} {
 		if got := verify(rich, single, opt); got.Valid {
@@ -1169,19 +942,10 @@ func checkSignPostQuantum(t *testing.T, _ namesVector) {
 }
 
 // ---------------------------------------------------------------------------
-// Row 17: BuildProofSetOptions and BuildDualProofOptions
+// Row 17: BuildProofSetOptions
 // ---------------------------------------------------------------------------
 
-func checkBuildProofSetOptions(t *testing.T, _ namesVector) {
-	if reflect.TypeOf(BuildProofSetOptions{}) != reflect.TypeOf(BuildDualProofOptions{}) {
-		t.Fatal("the two names are two types")
-	}
-	// The calls take either name: these lines compile only when they are one type.
-	var _ func(map[string]any, BuildDualProofOptions) ([]any, error) = BuildProofSet
-	var _ func(map[string]any, BuildProofSetOptions) ([]any, error) = BuildDualProof
-	var _ func(map[string]any, BuildDualProofOptions) (map[string]any, error) = SignProofSet
-	var _ func(map[string]any, BuildProofSetOptions) (map[string]any, error) = SignDual
-
+func checkBuildProofSetOptions(t *testing.T) {
 	s := slhSigner(t, "did:web:proof-set.example", 0x41)
 	other := slhSigner(t, "", 0x42)
 	unsigned, err := s.Sign(SignOptions{Intent: validIntent()})
@@ -1196,14 +960,14 @@ func checkBuildProofSetOptions(t *testing.T, _ namesVector) {
 			Ed25519PrivateKey: ed, Ed25519VerificationMethod: s.VerificationMethodID(), Created: created,
 		}
 		if ml {
-			opts.MLDSA44PrivateKey = s.mldsa44Private
+			opts.MLDSAPrivateKey = s.mldsaPrivate
 		}
 		if slh {
 			opts.SLHDSA128SecretKey = s.slhdsa128Secret
 		}
 		return opts
 	}
-	// One signature for each key given, by name, under both option names.
+	// One signature for each key given, by name.
 	for _, c := range []struct {
 		name    string
 		ml, slh bool
@@ -1213,48 +977,37 @@ func checkBuildProofSetOptions(t *testing.T, _ namesVector) {
 		{"the SLH-DSA key", false, true, ed25519AndSLH},
 		{"both keys", true, true, allThreeSuites},
 	} {
-		shared := withKeys(c.ml, c.slh)
-		var earlier BuildDualProofOptions = shared
-		a, err := SignProofSet(unsigned, shared)
+		opts := withKeys(c.ml, c.slh)
+		cred, err := SignProofSet(unsigned, opts)
 		if err != nil {
 			t.Fatalf("%s: %v", c.name, err)
 		}
-		b, err := SignProofSet(unsigned, earlier)
-		if err != nil {
-			t.Fatalf("%s: %v", c.name, err)
+		if got := suitesIn(t, cred); !reflect.DeepEqual(got, c.want) {
+			t.Errorf("%s made %v, want %v", c.name, got, c.want)
 		}
-		for label, cred := range map[string]map[string]any{"BuildProofSetOptions": a, "BuildDualProofOptions": b} {
-			if got := suitesIn(t, cred); !reflect.DeepEqual(got, c.want) {
-				t.Errorf("%s, %s made %v, want %v", c.name, label, got, c.want)
-			}
-			var mlKey = s.PublicKeyMLDSA44()
-			if !c.ml {
-				mlKey = nil
-			}
-			var slhKey []byte
-			if c.slh {
-				slhKey = s.PublicKeySLHDSA128()
-			}
-			if ok, err := VerifyProofSet(cred, s.PublicKeyEd25519(), mlKey, slhKey); !ok || err != nil {
-				t.Errorf("%s, %s: the set does not verify: %v", c.name, label, err)
-			}
-			// The wrong Ed25519 key, and a changed document.
-			if ok, _ := VerifyProofSet(cred, other.PublicKeyEd25519(), mlKey, slhKey); ok {
-				t.Errorf("%s, %s: the wrong Ed25519 key was accepted", c.name, label)
-			}
-			changed := deepCopy(t, cred)
-			changed["credentialSubject"].(map[string]any)["intent"].(map[string]any)["action"] = "write"
-			if ok, _ := VerifyProofSet(changed, s.PublicKeyEd25519(), mlKey, slhKey); ok {
-				t.Errorf("%s, %s: a changed document was accepted", c.name, label)
-			}
+		var mlKey = s.PublicKeyMLDSA()
+		if !c.ml {
+			mlKey = nil
 		}
-		// The Ed25519 signature has no random part: the same bytes under both names.
-		if pa, pb := a["proof"].([]any)[0], b["proof"].([]any)[0]; !reflect.DeepEqual(pa, pb) {
-			t.Errorf("%s: the Ed25519 proofs differ by option name", c.name)
+		var slhKey []byte
+		if c.slh {
+			slhKey = s.PublicKeySLHDSA128()
 		}
-		// SignDual and BuildDualProof take the shared name too. They need
-		// the ML-DSA-44 key, and add SLH-DSA when its key is given.
-		dual, err := SignDual(unsigned, shared)
+		if ok, err := VerifyProofSet(cred, s.PublicKeyEd25519(), mlKey, slhKey); !ok || err != nil {
+			t.Errorf("%s: the set does not verify: %v", c.name, err)
+		}
+		// The wrong Ed25519 key, and a changed document.
+		if ok, _ := VerifyProofSet(cred, other.PublicKeyEd25519(), mlKey, slhKey); ok {
+			t.Errorf("%s: the wrong Ed25519 key was accepted", c.name)
+		}
+		changed := deepCopy(t, cred)
+		changed["credentialSubject"].(map[string]any)["intent"].(map[string]any)["action"] = "write"
+		if ok, _ := VerifyProofSet(changed, s.PublicKeyEd25519(), mlKey, slhKey); ok {
+			t.Errorf("%s: a changed document was accepted", c.name)
+		}
+		// SignDual needs the ML-DSA-44 key, and adds SLH-DSA when its key is
+		// given.
+		dual, err := SignDual(unsigned, opts)
 		if c.ml {
 			if err != nil || !reflect.DeepEqual(suitesIn(t, dual), c.want) {
 				t.Errorf("%s: SignDual made %v (%v)", c.name, dual["proof"], err)
@@ -1263,24 +1016,17 @@ func checkBuildProofSetOptions(t *testing.T, _ namesVector) {
 			t.Errorf("%s: SignDual made a set with no ML-DSA-44 key", c.name)
 		}
 	}
-	// A bad request is refused the same way under both names.
+	// A bad request is refused.
 	for name, edit := range map[string]func(*BuildProofSetOptions){
-		"no post-quantum key":              func(o *BuildProofSetOptions) { o.MLDSA44PrivateKey = nil },
+		"no post-quantum key":              func(o *BuildProofSetOptions) { o.MLDSAPrivateKey = nil },
 		"no Ed25519 key":                   func(o *BuildProofSetOptions) { o.Ed25519PrivateKey = nil },
 		"no Ed25519 key name":              func(o *BuildProofSetOptions) { o.Ed25519VerificationMethod = "" },
 		"an SLH-DSA key that is too short": func(o *BuildProofSetOptions) { o.SLHDSA128SecretKey = []byte{1, 2, 3} },
 	} {
-		shared := withKeys(true, false)
-		edit(&shared)
-		var earlier BuildDualProofOptions = shared
-		_, sharedErr := BuildProofSet(unsigned, shared)
-		_, earlierErr := BuildProofSet(unsigned, earlier)
-		if sharedErr == nil || earlierErr == nil {
-			t.Errorf("%s was accepted: %v, %v", name, sharedErr, earlierErr)
-			continue
-		}
-		if sharedErr.Error() != earlierErr.Error() {
-			t.Errorf("%s: %q under the shared name, %q under the earlier one", name, sharedErr, earlierErr)
+		opts := withKeys(true, false)
+		edit(&opts)
+		if _, err := BuildProofSet(unsigned, opts); err == nil {
+			t.Errorf("%s was accepted", name)
 		}
 	}
 }

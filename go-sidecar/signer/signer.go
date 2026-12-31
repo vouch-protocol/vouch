@@ -28,7 +28,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/cloudflare/circl/sign/mldsa/mldsa44"
+	"github.com/cloudflare/circl/sign"
 	"github.com/cloudflare/circl/sign/mldsa/mldsa65"
 )
 
@@ -95,25 +95,24 @@ type SensitiveVault struct {
 // classical (Ed25519) and post-quantum (ML-DSA-65) signing keys and
 // produces composite JWS tokens, optionally wrapped in a PQ JWE vault.
 //
-// In addition, the Signer may carry an ML-DSA-44 keypair for the
-// post-quantum proof set (an eddsa-jcs-2022 proof and an mldsa44-jcs-2024
-// proof, Specification §13.2), and an SLH-DSA-SHA2-128s key that adds an
-// slhdsa128-jcs-2024 proof to the set. The ML-DSA-44 key is separate from the
-// ML-DSA-65 key the JWS tokens of the sensitive mode use: different
-// parameter set, different deployment profile (level-1 PQ security, smaller
-// signatures, standards-aligned usage).
+// In addition, the Signer may carry an ML-DSA key (ML-DSA-44 by default,
+// or ML-DSA-65) for the post-quantum proof set (an eddsa-jcs-2022 proof and
+// the ML-DSA proof of the key's level, Specification §13.2), and an
+// SLH-DSA-SHA2-128s key that adds an slhdsa128-jcs-2024 proof to the set.
+// Sign adds the post-quantum proofs by default. The ML-DSA key is separate
+// from the ML-DSA-65 key the JWS tokens of the sensitive mode use.
 type Signer struct {
 	did            string
 	defaultExpiry  int
 	ed25519Private ed25519.PrivateKey
 	ed25519Public  ed25519.PublicKey
-	mldsaPrivate   *mldsa65.PrivateKey
-	mldsaPublic    *mldsa65.PublicKey
+	tokenPrivate   *mldsa65.PrivateKey
+	tokenPublic    *mldsa65.PublicKey
 
-	// ML-DSA-44 keypair for the hybrid Data Integrity profile.
-	// Generated on demand if the caller did not supply one.
-	mldsa44Private *mldsa44.PrivateKey
-	mldsa44Public  *mldsa44.PublicKey
+	// The identity's ML-DSA key (the #key-2 slot, of any level), when it has
+	// one. Never made up here: nobody could check a key made on the spot.
+	mldsaPrivate sign.PrivateKey
+	mldsaPublic  sign.PublicKey
 
 	// The identity's SLH-DSA-SHA2-128s key (the #key-3 slot), when it has
 	// one. A signer that holds it adds an slhdsa128-jcs-2024 proof to its
@@ -135,14 +134,17 @@ type Config struct {
 	// Ed25519Seed is the 32-byte seed for the classical signing key.
 	Ed25519Seed []byte
 
-	// MLDSAPrivateKey is the ML-DSA-65 private key. If nil, a fresh
+	// TokenMLDSA65PrivateKey is the ML-DSA-65 private key. If nil, a fresh
 	// keypair is generated. Used by the legacy composite JWS path.
-	MLDSAPrivateKey *mldsa65.PrivateKey
+	TokenMLDSA65PrivateKey *mldsa65.PrivateKey
 
-	// MLDSA44PrivateKey is the ML-DSA-44 private key used by the hybrid
-	// Data Integrity profile (Specification §13.2). If nil, a fresh
-	// keypair is generated. Independent from MLDSAPrivateKey.
-	MLDSA44PrivateKey *mldsa44.PrivateKey
+	// MLDSAPrivateKey is the identity's ML-DSA private key (#key-2), of
+	// any level: a *mldsa44.PrivateKey (the default level), a
+	// *mldsa65.PrivateKey or a *mldsa87.PrivateKey (see GenerateMLDSAKey).
+	// Sign adds its post-quantum proof by default. With none, the signer
+	// signs only when told PostQuantum: Bool(false); none is made up.
+	// Independent from TokenMLDSA65PrivateKey.
+	MLDSAPrivateKey sign.PrivateKey
 
 	// SLHDSA128SecretKey is the identity's SLH-DSA-SHA2-128s secret key (64
 	// bytes, the #key-3 slot). Optional: a signer that holds one adds an
@@ -174,7 +176,7 @@ func New(cfg Config) (*Signer, error) {
 	edPriv := ed25519.NewKeyFromSeed(cfg.Ed25519Seed)
 	edPub := edPriv.Public().(ed25519.PublicKey)
 
-	mlPriv := cfg.MLDSAPrivateKey
+	mlPriv := cfg.TokenMLDSA65PrivateKey
 	var mlPub *mldsa65.PublicKey
 	if mlPriv == nil {
 		var err error
@@ -186,16 +188,13 @@ func New(cfg Config) (*Signer, error) {
 		mlPub = mlPriv.Public().(*mldsa65.PublicKey)
 	}
 
-	ml44Priv := cfg.MLDSA44PrivateKey
-	var ml44Pub *mldsa44.PublicKey
-	if ml44Priv == nil {
-		var err error
-		ml44Pub, ml44Priv, err = mldsa44.GenerateKey(rand.Reader)
-		if err != nil {
-			return nil, fmt.Errorf("vouch: ML-DSA-44 keygen failed: %w", err)
+	var mlPrivate sign.PrivateKey
+	var mlPublic sign.PublicKey
+	if !isNilValue(cfg.MLDSAPrivateKey) {
+		if mldsaLevel(cfg.MLDSAPrivateKey) == "" {
+			return nil, errors.New("vouch: MLDSAPrivateKey is not an ML-DSA-44, ML-DSA-65 or ML-DSA-87 key")
 		}
-	} else {
-		ml44Pub = ml44Priv.Public().(*mldsa44.PublicKey)
+		mlPrivate, mlPublic = cfg.MLDSAPrivateKey, mldsaPublicOf(cfg.MLDSAPrivateKey)
 	}
 
 	expiry, err := lifetimeOrDefault(cfg.DefaultExpirySeconds, 300)
@@ -218,10 +217,10 @@ func New(cfg Config) (*Signer, error) {
 		defaultExpiry:   expiry,
 		ed25519Private:  edPriv,
 		ed25519Public:   edPub,
-		mldsaPrivate:    mlPriv,
-		mldsaPublic:     mlPub,
-		mldsa44Private:  ml44Priv,
-		mldsa44Public:   ml44Pub,
+		tokenPrivate:    mlPriv,
+		tokenPublic:     mlPub,
+		mldsaPrivate:    mlPrivate,
+		mldsaPublic:     mlPublic,
 		slhdsa128Secret: slhSecret,
 		slhdsa128Public: slhPublic,
 	}, nil
@@ -305,9 +304,9 @@ func (s *Signer) SignToken(req SignRequest) ([]byte, error) {
 	if s.signFunc != nil {
 		return nil, errors.New("vouch: the composite JWS Sign needs the raw key and is not available for a backend Signer")
 	}
-	if s.mldsaPrivate == nil {
+	if s.tokenPrivate == nil {
 		return nil, errors.New("vouch: the composite JWS Sign needs an ML-DSA-65 key, and this identity holds none. " +
-			"Use Sign, or SignPostQuantum with a saved ML-DSA-44 key")
+			"Use Sign")
 	}
 	// 1. Build the composite JWS
 	jwsBytes, err := s.buildCompositeJWS(req)
@@ -384,7 +383,7 @@ func (s *Signer) buildCompositeJWS(req SignRequest) ([]byte, error) {
 	edSig := ed25519.Sign(s.ed25519Private, signingInput)
 
 	// ML-DSA-65 signature (using crypto.Signer interface)
-	mlSig, err := s.mldsaPrivate.Sign(rand.Reader, signingInput, crypto.Hash(0))
+	mlSig, err := s.tokenPrivate.Sign(rand.Reader, signingInput, crypto.Hash(0))
 	if err != nil {
 		return nil, fmt.Errorf("ML-DSA signing failed: %w", err)
 	}

@@ -6,7 +6,7 @@ namespace VouchProtocol.Core;
 
 // The core's pacing.redline rules: thresholds fixed before they are measured.
 // Records and nested values are JSON text, named as in the Python SDK. An argument left null
-// is left out. Anything thrown means refuse. New in the next release.
+// is left out. Anything thrown means refuse. New in 5.0.0.
 public static partial class Pacing
 {
     /// <summary>A threshold, checked and written in one form.</summary>
@@ -71,7 +71,7 @@ public static partial class Pacing
     }
 
     /// <summary>The policy commitment, which shows no threshold, signed by the operator.</summary>
-    public static string PublishRedlinePolicy(VouchAgent operatorIdentity, string policy, long? logIndex = null,
+    public static string PublishRedlinePolicy(AgentIdentity operatorIdentity, string policy, long? logIndex = null,
         string? supersedes = null, long? supersedesIndex = null, DateTimeOffset? validFrom = null,
         string? credentialId = null)
     {
@@ -88,7 +88,7 @@ public static partial class Pacing
     }
 
     /// <summary>A measurement, signed by the evaluator.</summary>
-    public static string MeasurementRecord(VouchAgent evaluator, string measurement, double value,
+    public static string MeasurementRecord(AgentIdentity evaluator, string measurement, double value,
         string subjectOfMeasurement, long? logIndex = null, DateTimeOffset? validFrom = null,
         string? credentialId = null)
     {

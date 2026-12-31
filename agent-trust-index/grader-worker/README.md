@@ -46,12 +46,18 @@ NEXT_PUBLIC_GRADER_ENDPOINT="https://vouch-grader.<your-subdomain>.workers.dev" 
 ## Signals
 
 The score is 60 points for a resolvable did:web and 40 for a usable
-verification method. The extra signals come from `evidence.js`, the same checks
-as `vouch/grade.py`, and each one carries its reason in `signals.reasons`:
+verification method. Every signal comes from `evidence.js`, the same checks as
+`vouch/profiles/reputation/grade.py`, and each one carries its reason in `signals.reasons`:
 
-- `pq_ready`: a well-formed ML-DSA-44 public key (Multikey with the ML-DSA-44
-  multicodec, or a JWK with kty `AKP` and alg `ML-DSA-44`), controlled by the
-  DID and listed in `assertionMethod`.
+- `has_did`: the document at `/.well-known/did.json`, fetched without following
+  redirects, names `did:web:<domain>` as its `id`. A document with another `id`,
+  or with none, is not this DID's document, and nothing in it is counted.
+- `has_verification_method`: that document has a verification method holding a
+  public key as a JWK or a Multikey. Post-quantum keys (ML-DSA-44,
+  SLH-DSA-SHA2-128s) count the same as Ed25519 keys.
+- `pq_ready`: a well-formed ML-DSA-44 public key (a base64url `u` Multikey with
+  the ML-DSA-44 multicodec, or a JWK with kty `AKP` and alg `ML-DSA-44`),
+  controlled by the DID and listed in `assertionMethod`.
 - `has_revocation`: a `BitstringStatusList` service whose https endpoint returns
   a BitstringStatusListCredential issued by the same DID, inside its validity
   period, with an `encodedList` that decodes and an `eddsa-jcs-2022` proof that
@@ -61,8 +67,8 @@ as `vouch/grade.py`, and each one carries its reason in `signals.reasons`:
   document; `declared` when the card only names a DID; `no` otherwise.
   `has_card_identity` is true only for `verified`.
 
-The shared vectors in `test-vectors/grade/` pin the signals and the reasons for
-both implementations:
+The shared vectors in `test-vectors/grade/` pin the signals, the reasons and the
+score for both implementations:
 
 ```bash
 node --test agent-trust-index/grader-worker/test/
