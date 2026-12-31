@@ -522,10 +522,6 @@ fn is_there(path: &Path) -> core::result::Result<bool, String> {
 /// Windows nobody can.
 pub const LOCK_NAME: &str = ".vouch-revoked.lock";
 
-/// A lock file older than this that names no program was left by a change that
-/// never ended: a change takes milliseconds.
-const LOCK_STALE: Duration = Duration::from_secs(60);
-
 /// A lock file younger than this is never taken away, even when its program
 /// has ended.
 const LOCK_MIN_AGE: Duration = Duration::from_secs(2);
@@ -745,7 +741,7 @@ pub(crate) fn clear_new_files(file: &Path, is_new: NewName) -> core::result::Res
         let found = entry.file_name();
         let end = found
             .to_str()
-            .and_then(|found| found.strip_prefix(&*name)?.strip_prefix('.'));
+            .and_then(|found| crate::trail_file::name_after(found, &name)?.strip_prefix('.'));
         // The kind of the entry itself: a link is not followed.
         if !end.is_some_and(is_new) || !entry.file_type().is_ok_and(|kind| kind.is_file()) {
             continue;
@@ -916,9 +912,8 @@ fn writable(folder: &Path) -> bool {
 
 /// Take away a lock file whose change ended without letting go. Its program
 /// has ended, as far as [`crate::lock_owner`] can tell; or it names no
-/// program and is older than [`LOCK_STALE`]; or nobody here can ask about it,
-/// and the file is older than [`lock_owner::LOCK_PASSES`]. Never one younger
-/// than [`LOCK_MIN_AGE`]. `flock`: the caller holds the system's lock on the
+/// program, or one nobody here can ask about, and is older than
+/// [`lock_owner::LOCK_PASSES`]. Never one younger than [`LOCK_MIN_AGE`]. `flock`: the caller holds the system's lock on the
 /// folder. Whether the lock may be tried again at once.
 ///
 /// Another change can clear the same file and make its own just before this
@@ -943,8 +938,9 @@ pub(crate) fn clear_if_left_behind(lock: &Path, flock: bool) -> bool {
     };
     let left_behind = match owner {
         Owner::Gone => true,
-        Owner::Unnamed => age.is_some_and(|age| age > LOCK_STALE),
-        Owner::Unknown { passes: true } => age.is_some_and(|age| age > lock_owner::LOCK_PASSES),
+        Owner::Unnamed | Owner::Unknown { passes: true } => {
+            age.is_some_and(|age| age > lock_owner::LOCK_PASSES)
+        }
         Owner::Running | Owner::Unknown { passes: false } => false,
     };
     // Judging it can take a while, so it is looked at once more.
@@ -1354,7 +1350,7 @@ mod tests {
         let kept = [
             "list",
             "list.0123.tmp",
-            "list.0123456789ABCDEF.tmp",
+            "list.FEDCBA9876543211.tmp",
             "list.0123456789abcdef.tmp.txt",
             "list2.0123456789abcdef.tmp",
         ];
@@ -1375,7 +1371,7 @@ mod tests {
     fn a_lock_left_behind_goes_and_never_comes_back() {
         let folder = folder("behind");
         let lock = folder.join(LOCK_NAME);
-        for (text, seconds) in [("", 61), ("7@5.0.0-computer/space\n", 660)] {
+        for (text, seconds) in [("", 61), ("7@5.0.0-computer/space\n", 61)] {
             fs::write(&lock, text).unwrap();
             let then = std::time::SystemTime::now() - Duration::from_secs(seconds);
             let made = File::options().write(true).open(&lock).unwrap();
@@ -1402,7 +1398,7 @@ mod tests {
         let mode = fs::metadata(&lock).unwrap().permissions().mode();
         assert_eq!(mode & 0o777, 0o644);
         std::mem::forget(made);
-        fs::set_permissions(&lock, fs::Permissions::from_mode(0)).unwrap();
+        fs::set_permissions(&lock, fs::Permissions::from_mode(0o000)).unwrap();
         if fs::read(&lock).is_err() {
             // Not root, who may read any file.
             let hint = lock_owner::left_hint(&lock, true);

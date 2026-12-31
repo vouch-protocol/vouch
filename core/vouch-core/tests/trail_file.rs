@@ -456,7 +456,7 @@ fn one_entry_edited_and_every_later_hash_redone_is_refused() {
 }
 
 #[test]
-fn a_swapped_file_is_refused() {
+fn a_file_in_the_trails_place_must_hold_the_whole_chain() {
     let folder = Folder::new("swapped");
     let path = folder.join("trail.jsonl");
     let file = write_trail(&path, 2);
@@ -464,8 +464,18 @@ fn a_swapped_file_is_refused() {
     let copy = folder.join("copy.jsonl");
     fs::copy(&path, &copy).unwrap();
     fs::rename(&copy, &path).unwrap();
-    refused_with(append(&file, &entry(2)), &["replaced"]);
-    assert_eq!(lines(&path).len(), 2);
+    let file = file_of(&append(&file, &entry(2)).unwrap());
+    assert_eq!(lines(&path).len(), 3);
+    // Another trail, as long as this one.
+    let other = folder.join("other.jsonl");
+    let mut its_file = file_of(&open(&other).unwrap());
+    for i in 10..13 {
+        its_file = file_of(&append(&its_file, &entry(i)).unwrap());
+    }
+    fs::rename(&other, &path).unwrap();
+    let bytes = fs::read(&path).unwrap();
+    refused_with(append(&file, &entry(3)), &["rewritten or forked"]);
+    assert_eq!(fs::read(&path).unwrap(), bytes);
 }
 
 #[test]
@@ -1561,4 +1571,156 @@ fn only_leftovers_named_the_way_writers_name_them_are_cleared() {
     want.push("trail.jsonl".into());
     want.sort();
     assert_eq!(names, want);
+}
+
+fn names_in(folder: &Folder) -> Vec<String> {
+    let mut names: Vec<String> = fs::read_dir(folder.join("."))
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    names.sort();
+    names
+}
+
+/// A program ended in its turn: the next writer goes on with a copy, so
+/// nothing can reach the trail through the file that program had open.
+#[test]
+fn a_turn_that_was_not_ended_gives_the_trail_a_new_file() {
+    use std::os::unix::fs::{MetadataExt, PermissionsExt};
+    let folder = Folder::new("turn-left");
+    let path = folder.join("trail.jsonl");
+    let file = write_trail(&path, 2);
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o640)).unwrap();
+    let mut slow = fs::OpenOptions::new().append(true).open(&path).unwrap();
+    fs::write(folder.join("trail.jsonl.lock.turn.7.aa"), "").unwrap();
+    let file = file_of(&append(&file, &entry(2)).unwrap());
+    let (old, new) = (slow.metadata().unwrap(), fs::metadata(&path).unwrap());
+    assert_ne!(old.ino(), new.ino());
+    assert_eq!(new.mode() & 0o777, 0o640);
+    slow.write_all(b"late\n").unwrap();
+    slow.set_len(0).unwrap();
+    append(&file, &entry(3)).unwrap();
+    assert_eq!(count(&open(&path).unwrap()), 4);
+    assert_eq!(names_in(&folder), ["trail.jsonl"]);
+}
+
+/// While a copy is made, the old file can hold a line that the copy lacks. A
+/// program that opens the trail then waits for the copy.
+#[test]
+fn a_trail_opened_while_a_copy_is_made_takes_what_the_copy_holds() {
+    let folder = Folder::new("open-in-copy");
+    let path = folder.join("trail.jsonl");
+    let file = write_trail(&path, 2);
+    let copied = fs::read(&path).unwrap();
+    append(&file, &entry(2)).unwrap();
+    let copy = folder.join("trail.jsonl.lock.copy.7.aa");
+    fs::write(&copy, copied).unwrap();
+    fs::set_permissions(&copy, fs::metadata(&path).unwrap().permissions()).unwrap();
+    let to = path.clone();
+    let moved = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(200));
+        fs::rename(copy, to).unwrap();
+    });
+    let opened = open(&path).unwrap();
+    moved.join().unwrap();
+    assert_eq!(count(&opened), 2);
+    append(&file_of(&opened), &entry(3)).unwrap();
+    assert_eq!(count(&open(&path).unwrap()), 3);
+}
+
+/// A copy that is not in place yet after three seconds: the trail opens with a
+/// line that the copy lacks, and the writer goes on once the copy is there.
+#[test]
+fn a_writer_goes_on_after_a_copy_that_took_seconds() {
+    let (folder, path, copy, file) = opened_during_a_long_pause("long-copy", "");
+    std::thread::sleep(Duration::from_secs(2));
+    fs::rename(copy, &path).unwrap();
+    let file = file_of(&append(&file, &entry(3)).unwrap());
+    append(&file, &entry(4)).unwrap();
+    assert_eq!(count(&open(&path).unwrap()), 4);
+    assert_eq!(names_in(&folder), ["trail.jsonl"]);
+}
+
+#[test]
+fn a_trail_that_ends_in_empty_lines_opens_during_a_copy() {
+    let (_folder, path, copy, file) = opened_during_a_long_pause("long-copy-empty", "\n\n");
+    fs::rename(copy, &path).unwrap();
+    append(&file, &entry(3)).unwrap();
+    assert_eq!(count(&open(&path).unwrap()), 3);
+}
+
+#[test]
+fn a_fork_is_refused_after_a_copy_that_took_seconds() {
+    // Another line, or none, where this writer read its second one.
+    for other in [Some(entry(9)), None] {
+        let (folder, path, copy, file) = opened_during_a_long_pause("long-copy-fork", "");
+        fs::remove_file(copy).unwrap();
+        let fork = folder.join("fork.jsonl");
+        let text = fs::read_to_string(&path).unwrap();
+        fs::write(&fork, format!("{}\n", text.lines().next().unwrap())).unwrap();
+        fs::set_permissions(&fork, fs::metadata(&path).unwrap().permissions()).unwrap();
+        if let Some(entry) = other {
+            append(&file_of(&open(&fork).unwrap()), &entry).unwrap();
+        }
+        fs::rename(&fork, &path).unwrap();
+        let before = fs::read(&path).unwrap();
+        refused_with(
+            append(&file, &entry(3)),
+            &["rewritten or forked", "truncated"],
+        );
+        assert_eq!(fs::read(&path).unwrap(), before);
+    }
+    // The first append ends the doubt: its own line may not go any more.
+    let (_folder, path, copy, file) = opened_during_a_long_pause("long-copy-later", "");
+    let copied = fs::read(&copy).unwrap();
+    fs::rename(copy, &path).unwrap();
+    let file = file_of(&append(&file, &entry(3)).unwrap());
+    fs::write(&path, copied).unwrap();
+    refused_with(append(&file, &entry(4)), &["truncated"]);
+}
+
+fn opened_during_a_long_pause(name: &str, end: &str) -> (Folder, PathBuf, PathBuf, String) {
+    let folder = Folder::new(name);
+    let path = folder.join("trail.jsonl");
+    let file = write_trail(&path, 2);
+    let copied = fs::read(&path).unwrap();
+    append(&file, &entry(2)).unwrap();
+    let copy = folder.join("trail.jsonl.lock.copy.7.aa");
+    fs::write(&copy, copied).unwrap();
+    fs::set_permissions(&copy, fs::metadata(&path).unwrap().permissions()).unwrap();
+    let mut trail = fs::OpenOptions::new().append(true).open(&path).unwrap();
+    trail.write_all(end.as_bytes()).unwrap();
+    let opened = open(&path).unwrap();
+    assert_eq!(count(&opened), 3);
+    (folder, path, copy, file_of(&opened))
+}
+
+/// Each line counts once, also when the lock goes while a writer has it.
+#[test]
+fn every_line_is_there_when_the_lock_goes_again_and_again() {
+    let folder = Folder::new("lock-goes");
+    let path = folder.join("trail.jsonl");
+    write_trail(&path, 1);
+    let lock = folder.join("trail.jsonl.lock");
+    let writers: Vec<_> = (0..8)
+        .map(|n| {
+            let path = path.clone();
+            std::thread::spawn(move || {
+                let mut file = file_of(&open(&path).unwrap());
+                for i in 0..25 {
+                    file = file_of(&append(&file, &entry(100 * n + i)).unwrap());
+                }
+            })
+        })
+        .collect();
+    for _ in 0..200 {
+        // Whoever holds it now goes on, and its line counts once.
+        let _ = fs::remove_file(&lock);
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    for writer in writers {
+        writer.join().unwrap();
+    }
+    assert_eq!(count(&open(&path).unwrap()), 201);
+    assert_eq!(names_in(&folder), ["trail.jsonl"]);
 }
