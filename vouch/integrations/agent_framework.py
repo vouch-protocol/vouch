@@ -47,7 +47,7 @@ from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional, Sequence
 from vouch._wrapped import Original, handing_over, signed_copy
 from vouch.autosign import AmountField, IntentField, OnSigned
 from vouch.guard._resource import what_it_takes
-from vouch.integrations._toolclass import is_frameworks, put_on_tool, watch
+from vouch.integrations._toolclass import is_frameworks, put_on_tool, watch, watch_too
 from vouch.integrations._toolsign import (
     ActionField,
     CallSigner,
@@ -141,7 +141,8 @@ def sign_tools(
                 out.append(t)
                 continue
             sign = functools.partial(_sign_function_tool, signing=signing)
-            out.append(signed_copy(t, lambda tool: [tool.func], signing.given_settings, sign))
+            made = signed_copy(t, lambda tool: [tool.func], signing.given_settings, sign)
+            out.append(watch_too(made, _ENTRIES, "agent_framework"))
         elif callable(t) and not isinstance(t, type):
             from agent_framework import tool as make_tool
 

@@ -66,11 +66,14 @@ from vouch.integrations._toolclass import (
     signed_functions,
     unsigned_class,
     watch,
+    watch_too,
 )
 from vouch.signer import ParentCredential
 
 #: Where LangChain keeps its own tool classes.
 _TOOLS = "langchain_core.tools"
+#: What runs a tool. ``stream`` is not among them: it answers piece by piece.
+_ENTRIES = ("invoke", "ainvoke", "run", "arun", "batch", "abatch")
 #: What LangChain itself passes to a tool that asks for it, by the name of the
 #: class: the callbacks of the run, and LangGraph's runtime.
 _PASSED_CLASSES = ("BaseCallbackManager", "BaseRunManager", "BaseCallbackHandler", "ToolRuntime")
@@ -203,7 +206,7 @@ def _hand_back_to_caller(
 
     methods = {name: sync(of(name)) for name in ("invoke", "run")}
     methods.update({name: asynchronous(of(name)) for name in ("ainvoke", "arun")})
-    return record, methods
+    return record, {**watched, **methods}
 
 
 def _also_recording(record: OnSigned, on_signed: Optional[OnSigned]) -> OnSigned:
@@ -243,7 +246,7 @@ def _sign_tool(
 ) -> None:
     """Sign every way a LangChain tool can run, where it is."""
     record, hand_back = _hand_back_to_caller(
-        unsigned_class(tool), watch(tool, ("invoke", "ainvoke", "run", "arun"), _TOOLS)
+        unsigned_class(tool), watch(tool, _ENTRIES, "langchain_core")
     )
     if _is_mcp_adapter_tool(tool):
         if to_wrap(tool.coroutine, options) is None:
@@ -366,7 +369,8 @@ def sign_tools(
         other_agent = signer is not None or parent_credential is not None
         signers = functools.partial(_signers, other_agent=other_agent)
         sign = functools.partial(_sign_tool, signed_kwargs=kwargs, **given)
-        out.append(signed_copy(t, signers, {**kwargs, **given}, sign))
+        made = signed_copy(t, signers, {**kwargs, **given}, sign)
+        out.append(watch_too(made, _ENTRIES, "langchain_core"))
     return out
 
 

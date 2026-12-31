@@ -365,16 +365,17 @@ export function signToolRecord<T extends Record<string, unknown>>(
       const outside = countedCalls.get(callOptions?.vouchCredential as object);
       const { action: signedFor, resource } = credential.credentialSubject.intent as { action: string; resource: string };
       // What is around this tool signed the same call, and its guard counted it:
-      // the job card counts it once.
-      const counted = outside !== undefined && outside.action === signedFor && outside.resource === resource;
-      if (counted) countedCalls.delete(callOptions?.vouchCredential as object);
+      // no job counter counts it twice.
+      const same = outside !== undefined && outside.action === signedFor && outside.resource === resource;
+      if (same) countedCalls.delete(callOptions?.vouchCredential as object);
+      const counters = new Set(same ? outside.counters : []);
       if (options.guard !== undefined) {
-        const refused = await guardRefusal(options.guard, options.signer, name, credential, input, entry, counted);
+        const refused = await guardRefusal(options.guard, options.signer, name, credential, input, entry, counters, same);
         if (refused !== undefined) {
           if (options.onRefused === 'throw') throw refused;
           return aiSdkRefusalText(refused);
         }
-        countedCalls.set(credential, { action: signedFor, resource });
+        countedCalls.set(credential, { action: signedFor, resource, counters });
       }
       try {
         return await (original as (i: unknown, o: unknown) => unknown).call(entry, input, {
@@ -398,12 +399,12 @@ export function signToolRecord<T extends Record<string, unknown>>(
  * The calls a guard counted, by their credential, while their tool runs. A
  * tool that is signed inside gets that very object as `vouchCredential`.
  */
-const countedCalls = new WeakMap<object, { action: string; resource: string }>();
+const countedCalls = new WeakMap<object, { action: string; resource: string; counters: Set<unknown> }>();
 
 /**
  * Why `guard` does not let a signed call run, or undefined when it does.
- * `counted`: a guard around this tool counted the call, so this one makes
- * every other check, and takes nothing from the card.
+ * `counters` are the job counters that counted this call already, and `counted`
+ * says that a guard around this tool let it through.
  */
 async function guardRefusal(
   guard: Guard,
@@ -412,6 +413,7 @@ async function guardRefusal(
   credential: VouchCredential,
   input: unknown,
   tool: object,
+  counters: Set<unknown>,
   counted: boolean,
 ): Promise<AiSdkSigningRefused | undefined> {
   const still = counted ? '. Another guard let it through first, so the call still counts' : '';
@@ -427,7 +429,7 @@ async function guardRefusal(
   try {
     decision = await guard.checkCall(
       { action, arguments: plainInput(input), credential },
-      { ...(await whatItTakes(tool)), ...(await sessionPasses(signer, credential)), ...(counted ? { [COUNTED]: true } : {}) },
+      { ...(await whatItTakes(tool)), ...(await sessionPasses(signer, credential)), [COUNTED]: counters },
     );
   } catch {
     return new AiSdkSigningRefused(name, `${name} was not run: the guard could not check it${still}`, null);

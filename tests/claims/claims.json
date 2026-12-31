@@ -5112,6 +5112,18 @@
       ]
     },
     {
+      "id": "changelog-own-invoke-without-a-signed-call",
+      "source": "CHANGELOG.md",
+      "text": "If a class has an `invoke` or `run` of its own that answers without a signed call, or after its call was refused, the log says so.",
+      "tests": [
+        "tests/test_job_card_tool_shapes.py::test_an_entry_of_your_own_may_come_to_the_signed_run_in_any_way",
+        "tests/test_job_card_tool_shapes.py::test_work_done_after_the_guard_refused_is_held_back"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
       "id": "cl-44-if-a-grant-is-for-a-path-and-the",
       "source": "CHANGELOG.md",
       "text": "If a grant is for a path and the call was signed only for its arguments, the refusal now says what to write: a template such as `resource=\"{path}\"`.",

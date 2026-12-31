@@ -281,7 +281,7 @@ class Original:
             )
 
 
-def _other_agent(before: Mapping[str, Any], given: Mapping[str, Any]) -> bool:
+def other_agent(before: Mapping[str, Any], given: Mapping[str, Any]) -> bool:
     """Whether ``given`` signs as another agent than ``before``: one with
     another DID. The same agent, loaded again or under a new grant, is no
     other, and neither is the first one that can sign at all."""
@@ -328,7 +328,7 @@ def signed_copy(
     original = next((m["original"] for m in marks if m.get("original") is not None), None)
     unsigned = not all(is_signed(fn) for fn in found)
     before = next((m for m in marks if m), {})
-    other = _other_agent(before, given)
+    other = other_agent(before, given)
     again = original is not None or any(map(_given, given.values()))
     if not unsigned and not again:
         return tool  # signed already, and nothing new to sign it with
@@ -453,14 +453,14 @@ def watching(notes: List[Any]) -> Iterator[None]:
         _watching.reset(token)
 
 
-def note(came_to: Any) -> None:
-    """Tell the calls this one is inside that they came to ``came_to``: a
-    signing wrapper, which signs its call or refuses it, or a tool."""
+def note(came_to: Any, refusal: Optional[Exception] = None) -> None:
+    """Tell the calls this one is inside that they came to ``came_to``: a tool,
+    or a signing wrapper, which let its call through or gave a ``refusal``."""
     inside = _watching.get()
     for notes in inside:
-        notes.append(came_to)
+        notes.append((came_to, refusal))
     own = own_mark(came_to, SIGNED)
-    if own is not None and not inside:
+    if own is not None and not inside and refusal is None:
         # In a thread that got no context, as AutoGen starts for a plain
         # function, nobody can say which call this is. It is counted here.
         own.facts["apart"] = own.facts.get("apart", 0) + 1

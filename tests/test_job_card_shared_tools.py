@@ -7,6 +7,7 @@ as they are when the tool starts.
 """
 
 import asyncio
+import copy
 import functools
 import json
 import threading
@@ -31,7 +32,9 @@ from vouch.delegation.replica import issue_replica_identity
 from vouch.guard import Decision
 from vouch.integrations._toolsign import CallSigner, wrap_callable
 from vouch.policy import Rules
-from vouch.replay import MemoryReplayStore
+from vouch.guard._engine import _same_store
+from vouch.job import MemoryJobStore
+from vouch.replay import MemoryReplayStore, RedisReplayStore
 
 pytestmark = pytest.mark.post_quantum_default
 
@@ -459,6 +462,69 @@ def test_two_guards_with_replay_stores_of_their_own_count_one_call(job):
     fn = vouch.signed(signer=job.first, guard=job.guard)(_send_email(ran))
     vouch.signed(guard=second)(fn)(to="asha@acme.com")
     assert len(ran) == 1 and _emails_counted(job) == 1
+
+
+@pytest.mark.parametrize("own_replay", [False, True])
+def test_two_counters_with_one_store_id_each_count_the_call(job, own_replay):
+    ran: List[Any] = []
+    other = MemoryJobStore(store_id=job.store.store_id)
+    replay = MemoryReplayStore() if own_replay else None
+    second = Guard(job.guard.policy, job_store=other, replay_store=replay)
+    fn = vouch.signed(signer=job.first, guard=job.guard)(_send_email(ran))
+    vouch.signed(guard=second)(fn)(to="asha@acme.com")
+    assert len(ran) == 1 and [line["n"] for line in other.read()["lines"]] == [1]
+    assert _emails_counted(job) == 1
+    alone = vouch.signed(signer=job.first, guard=second)(_send_email(ran))
+    with pytest.raises(SigningRefusedError, match="limit reached"):
+        alone(to="asha@acme.com")
+
+
+def test_a_credential_that_on_signed_spent_at_the_second_guard_does_not_run(job):
+    """That guard has a counter and a replay store of its own, so the first
+    guard cannot know."""
+    ran: List[Any] = []
+    second = Guard(
+        job.guard.policy,
+        job_store=MemoryJobStore(store_id=job.store.store_id),
+        replay_store=MemoryReplayStore(),
+    )
+
+    def spend(credential: Any) -> None:
+        arguments = {"to": "asha@acme.com"}
+        request = {"action": "send_email", "arguments": arguments, "credential": credential}
+        assert second.check_call(request).allowed
+
+    fn = vouch.signed(signer=job.first, guard=job.guard, on_signed=spend)(_send_email(ran))
+    with pytest.raises(SigningRefusedError, match="already used.*still counts"):
+        vouch.signed(guard=second)(fn)(to="asha@acme.com")
+    assert ran == []
+
+
+def test_guards_that_name_the_same_redis_share_a_replay_store():
+    def store(prefix: str = "vouch:", **place: Any) -> RedisReplayStore:
+        pool = SimpleNamespace(connection_kwargs=place)
+        return RedisReplayStore(SimpleNamespace(connection_pool=pool), key_prefix=prefix)
+
+    here = {"host": "redis", "port": 6379, "db": 0}
+    assert _same_store(store(**here), store(**here))
+    assert not _same_store(store(**here), store(**{**here, "db": 1}))
+    assert not _same_store(store(**here), store("other:", **here))
+    assert not _same_store(store(), store())
+    assert not _same_store(MemoryReplayStore(), MemoryReplayStore())
+
+
+@pytest.mark.parametrize("again", ["the same agent", "the agent loaded again", "no signer"])
+@pytest.mark.parametrize("first", ["strict", "loose"])
+def test_your_own_tool_signed_again_for_the_same_agent_keeps_its_guard(job, in_place, first, again):
+    ran: List[Any] = []
+    guards = {"strict": _strict_guard(job), "loose": job.guard}
+    tool = in_place.make(_send_email(ran))
+    in_place.sign([tool], signer=job.first, guard=guards.pop(first))
+    signer = {"no signer": None, "the same agent": job.first}.get(again, copy.copy(job.first))
+    options = {} if signer is None else {"signer": signer}
+    (made,) = in_place.sign([tool], guard=guards.popitem()[1], **options)
+    for one in (made, tool):
+        assert "the guard refused it" in _said(in_place, one) and ran == []
 
 
 def test_a_tool_of_your_own_signed_for_each_agent_has_that_agents_guard_alone(job, kind):

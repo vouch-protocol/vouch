@@ -75,7 +75,8 @@ def watch(tool: Any, entries: Iterable[str], package: str) -> Dict[str, Callable
     of its own to run it: one that replaces one of ``entries``, what the
     framework calls. Such a method usually goes on to the signed ``_run``. One
     that did the work itself is found out when it answers: no signed call was
-    made. The log says so, and with a ``guard=`` the answer is held back. Empty for a tool that runs the framework's way."""
+    made, or it was refused. The log says so, and with a ``guard=`` the answer
+    is held back. Empty for a tool that runs the framework's way."""
     names = [name for name in entries if hasattr(tool, name)]
     yours = [name for name in names if not is_frameworks(tool, name, package)]
     if not yours:
@@ -97,6 +98,16 @@ def watch(tool: Any, entries: Iterable[str], package: str) -> Dict[str, Callable
             method = getattr(unsigned_class(tool), name)
             out[name] = _watched(method, name, method) if name in yours else _noted(method)
     return out
+
+
+def watch_too(tool: Any, entries: Iterable[str], package: str) -> Any:
+    """``tool``, that ``sign_tools()`` leaves as it is because its function or
+    its ``_run`` is signed already, watched as :func:`watch` says."""
+    if _BASE not in type(tool).__dict__:
+        methods = watch(tool, entries, package)
+        if methods:
+            put_on_tool(tool, methods)
+    return tool
 
 
 def _without_tool(method: Callable[..., Any], _tool: Any, *args: Any, **kwargs: Any) -> Any:
@@ -129,7 +140,7 @@ def _watched(
     async def afinish(self: Any, answer: Any, notes: List[Any], apart: int) -> Any:
         with _wrapped.watching(notes):
             result = await answer
-        _check_signed(self, name, notes, apart)
+        _check_signed(self, name, notes, apart, result)
         return result
 
     @functools.wraps(method)
@@ -143,7 +154,7 @@ def _watched(
             result = run(self, *args, **kwargs)
         if inspect.isawaitable(result):
             return afinish(self, result, notes, apart)
-        _check_signed(self, name, notes, apart)
+        _check_signed(self, name, notes, apart, result)
         return result
 
     @functools.wraps(method)
@@ -169,25 +180,49 @@ def _signed_apart(tool: Any) -> int:
     return sum(own.facts.get("apart", 0) for own in _signers_in(tool))
 
 
-def _check_signed(tool: Any, name: str, notes: List[Any], apart: int) -> None:
-    """Say so when a tool answered and came to none of what is signed in it.
+def _tells(answer: Any, refusal: Exception) -> bool:
+    """Whether ``answer`` is only the text of the ``refusal``, as it is or as
+    a framework passes it on (a message, or a list of one)."""
+    from vouch.integrations._toolsign import refusal_text
+
+    for _ in range(4):
+        if isinstance(answer, str):
+            return answer in (str(refusal), refusal_text(refusal))
+        if isinstance(answer, (list, tuple)):
+            answer = answer[0] if len(answer) == 1 else None
+        else:
+            answer = getattr(answer, "text", None) or getattr(answer, "content", None)
+    return False
+
+
+def _check_signed(tool: Any, name: str, notes: List[Any], apart: int, answer: Any) -> None:
+    """Say so when a tool answered, and no call it signs was let through.
 
     Raises:
       SigningRefusedError: it did, and a ``guard=`` was given to check its calls.
     """
     signing = _signers_in(tool)
     signers = [own.wrapper() for own in signing]
-    if any(one is tool or any(one is wrapper for wrapper in signers) for one in notes):
+    calls = [refusal for one, refusal in notes if any(one is wrapper for wrapper in signers)]
+    if not signing or None in calls or _signed_apart(tool) != apart:
         return
-    if _signed_apart(tool) != apart:
+    # With no call at all, the framework itself may have answered: an input that does not fit.
+    if (
+        any(one is tool for one, _ in notes)
+        if not calls
+        else any(_tells(answer, refusal) for refusal in calls)
+    ):
         return
+    what = "its call was refused" if calls else "no call was signed for it"
     said = (
         f"{getattr(tool, 'name', None) or 'a tool'}: the {name}() of its class "
-        f"{unsigned_class(tool).__name__} answered, and no call was signed for it. To have every "
+        f"{unsigned_class(tool).__name__} answered, and {what}. To have every "
         "call signed, do the work in the function or the _run that sign_tools() signs"
     )
     if any((own.facts.get("settings") or {}).get("guard") is not None for own in signing):
-        raise SigningRefusedError(f"{said}. The answer is held back")
+        raise SigningRefusedError(f"{said}. The answer is held back") from (
+            calls[0] if calls else None
+        )
     logger.warning("%s", said)
 
 

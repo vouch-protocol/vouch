@@ -44,7 +44,6 @@ from vouch._wrapped import (
     all_guards,
     find_inside,
     guards_in,
-    note,
     post_quantum_setting,
     settings_of,
     signed_outside,
@@ -576,7 +575,6 @@ def wrap_callable(
 
         Raises:
             SigningRefusedError: it cannot be signed."""
-        note(wrapper)
         run = functools.partial(fn, *args, **kwargs)
         handed = signed_outside(wrapper)
         if handed is not None:
@@ -600,14 +598,14 @@ def wrap_callable(
         @functools.wraps(fn)
         async def async_wrapper(*args: Any, **kwargs: Any) -> Any:
             await offer_identity_soon(tool_name, signing.signer, signing.parent, wrapper)
-            return await arun_signed(lambda: sign_call(args, kwargs), signing.refused)
+            return await arun_signed(lambda: sign_call(args, kwargs), signing.refused, wrapper)
 
         wrapper: Callable[..., Any] = async_wrapper
     else:
 
         @functools.wraps(fn)
         def sync_wrapper(*args: Any, **kwargs: Any) -> Any:
-            return run_signed(lambda: sign_call(args, kwargs), signing.refused)
+            return run_signed(lambda: sign_call(args, kwargs), signing.refused, wrapper)
 
         wrapper = sync_wrapper
 

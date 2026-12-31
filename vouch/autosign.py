@@ -648,7 +648,9 @@ class GuardCheck(NamedTuple):
         if self.credential is None or _job_card_id(self.parent) is None:
             return "guard= checks calls under a job card, and this call is under none"
         try:
-            with counted_already(self.credential if counted else None):
+            before = [one for one, _ in self._guards()]
+            before = before[: next(at for at, one in enumerate(before) if one is guard)]
+            with counted_already(self.credential, [one.replay_store for one in before]):
                 decision = guard.check_call(
                     {
                         "action": self.action,
@@ -720,12 +722,15 @@ Ready = Tuple[Optional[GuardCheck], Callable[[], Any]]
 
 
 def run_signed(
-    prepare: Callable[[], Ready], refused: Optional[Callable[[SigningRefusedError], Any]] = None
+    prepare: Callable[[], Ready],
+    refused: Optional[Callable[[SigningRefusedError], Any]] = None,
+    by: Any = None,
 ) -> Any:
     """One call of a tool, in the order every wrapper keeps: ``prepare`` signs
     it, the guard given allows it, its arguments are still the signed ones,
     and only then the tool runs. ``refused`` gives the answer to a refused
-    call; without it the refusal is raised.
+    call; without it the refusal is raised. ``by`` is the signing wrapper, for
+    :func:`vouch._wrapped.note`.
 
     Raises:
       SigningRefusedError: the call must not run.
@@ -735,9 +740,11 @@ def run_signed(
         if check is not None:
             check.run()
     except SigningRefusedError as e:
+        _wrapped.note(by, e)
         if refused is None:
             raise
         return refused(e)
+    _wrapped.note(by)
     if check is None:
         return tool()
     with check.counted():
@@ -745,7 +752,9 @@ def run_signed(
 
 
 async def arun_signed(
-    prepare: Callable[[], Ready], refused: Optional[Callable[[SigningRefusedError], Any]] = None
+    prepare: Callable[[], Ready],
+    refused: Optional[Callable[[SigningRefusedError], Any]] = None,
+    by: Any = None,
 ) -> Any:
     """:func:`run_signed` for a tool that is awaited."""
     try:
@@ -753,9 +762,11 @@ async def arun_signed(
         if check is not None:
             await check.arun()
     except SigningRefusedError as e:
+        _wrapped.note(by, e)
         if refused is None:
             raise
         return refused(e)
+    _wrapped.note(by)
     if check is None:
         return await tool()
     with check.counted():
@@ -2250,11 +2261,12 @@ def with_earlier(
     cap that is already on a tool is never dropped by giving another setting.
 
     A guard that is on the tool stays beside another one given now, so both
-    check each call. Only for the tool you gave ``sign_tools()`` yourself is a
-    guard given anew the only one, as each agent may have its own: not in what
-    goes ``around`` that tool and runs it."""
+    check each call. Only when you give ``sign_tools()`` your own tool again
+    for another agent is the guard given for that agent the only one: not in
+    what goes ``around`` the tool and runs it."""
     out = {**earlier, **{name: v for name, v in given.items() if has_options(v)}}
-    if around or earlier.get("original") is None:
+    anew = earlier.get("original") is not None and _wrapped.other_agent(earlier, given)
+    if around or not anew:
         out["guard"] = _wrapped.all_guards(earlier.get("guard"), given.get("guard"))
     return out
 
@@ -2355,7 +2367,6 @@ def sign_function(
         return signed_run
 
     def sign_call(args: tuple, kwargs: Dict[str, Any]) -> Ready:
-        _wrapped.note(wrapper)
         handed = _wrapped.signed_outside(wrapper)
         if handed is not None:  # signed by the tool made from this function
             _current_credential.set(handed.credential)
@@ -2455,14 +2466,14 @@ def sign_function(
             await _person.offer_identity_soon(
                 resolved_action, signer, settings.get("parent_credential"), wrapper
             )
-            return await arun_signed(lambda: sign_call(args, kwargs))
+            return await arun_signed(lambda: sign_call(args, kwargs), by=wrapper)
 
         wrapper: Callable = async_wrapper
     else:
 
         @functools.wraps(func)
         def sync_wrapper(*args, **kwargs):
-            return run_signed(lambda: sign_call(args, kwargs))
+            return run_signed(lambda: sign_call(args, kwargs), by=wrapper)
 
         wrapper = sync_wrapper
 

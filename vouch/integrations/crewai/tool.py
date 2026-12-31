@@ -37,8 +37,12 @@ from vouch.integrations._toolclass import (
     sign_parts,
     signed_functions,
     watch,
+    watch_too,
 )
 from vouch.signer import ParentCredential
+
+#: What runs a tool.
+_ENTRIES = ("run", "arun", "invoke", "ainvoke")
 
 
 def _is_crewai_tool(obj: Any) -> bool:
@@ -85,7 +89,7 @@ def _sign_tool(
 
     on_object, methods = sign_parts(tool, _base_tool_class(), "crewai", wrap, options)
     if on_object or methods:
-        methods.update(watch(tool, ("run", "arun", "invoke", "ainvoke"), "crewai"))
+        methods.update(watch(tool, _ENTRIES, "crewai"))
     if methods:
         put_on_tool(tool, methods)
 
@@ -133,7 +137,8 @@ def sign_tools(
             "parent_credential": parent_credential,
         }
 
-        out.append(signed_copy(t, _functions, given, functools.partial(_sign_tool, given=given)))
+        made = signed_copy(t, _functions, given, functools.partial(_sign_tool, given=given))
+        out.append(watch_too(made, _ENTRIES, "crewai"))
     return out
 
 

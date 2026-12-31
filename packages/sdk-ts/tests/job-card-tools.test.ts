@@ -86,7 +86,7 @@ async function job(body: Obj = BODY) {
   const newGuard = (action = '*') => new Guard(policy(action), { jobStore: store, replayStore: new MemoryReplayStore(), log: () => undefined });
   const helper = (actions: string[] = ['crm_lookup']) => lead.helper({ actions, parentCredential: card });
   const cardId = String(intentOf(card).resource).slice(4);
-  return { owner, lead, store, card, guard: newGuard(), newGuard, helper, cardId };
+  return { owner, lead, store, card, guard: newGuard(), newGuard, policy, helper, cardId };
 }
 
 const NAMES = ['crm_lookup', 'send_email', 'deploy'];
@@ -376,6 +376,22 @@ describe.each(Object.entries(WRAPPERS))('%s under a job card', (_name, wrap) => 
     expect(await outcome(call({ customer_id: 'C1' }, {}))).toBe('ran');
     expect(store.read().lines[0].n).toBe(2);
     expect(await outcome(call({ customer_id: 'C3' }, {}))).toBe('job_full');
+  });
+
+  it.each(['inside', 'outside'])('counts at each of two counters with one store id: %s', async (where) => {
+    const { helper, guard, store, policy } = await job();
+    const signer = await helper(['send_email']);
+    const other = new MemoryJobStore(store.storeId);
+    const second = new Guard(policy('*'), { jobStore: other, replayStore: new MemoryReplayStore(), log: () => undefined });
+    const [inner, outer] = where === 'inside' ? [second, guard] : [guard, second];
+    const inside = signTools({ send_email: body('send_email') }, { signer, guard: inner });
+    const { send_email: call } = signTools({ send_email: inside.send_email }, { signer, guard: outer });
+    const args = { to: 'asha@acme.com' };
+    expect(await outcome(call(args, {}))).toBe('ran');
+    expect([store, other].map((one) => one.read().lines[0]?.n)).toEqual([1, 1]);
+    // Each is full now, also for a call that comes to it alone.
+    expect(await outcome(inside.send_email(args, {}))).toBe('job_full');
+    expect(ran).toHaveLength(1);
   });
 
   it('refuses a call counted outside when the job is stopped before the tool inside runs', async () => {

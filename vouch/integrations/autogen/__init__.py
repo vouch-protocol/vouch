@@ -33,7 +33,7 @@ from vouch.autosign import (
     to_wrap,
 )
 from vouch.autosign import sign_tools as _protect_callables
-from vouch.integrations._toolclass import put_on_tool, watch
+from vouch.integrations._toolclass import put_on_tool, watch, watch_too
 from vouch.signer import ParentCredential
 
 
@@ -46,6 +46,8 @@ def _is_cancellation_token(_name: str, value: Any) -> bool:
 
 #: What AutoGen passes to a tool's function itself.
 _PASSED = Injected(("cancellation_token",), _is_cancellation_token)
+#: What runs a tool.
+_ENTRIES = ("run", "run_json")
 
 
 def _is_function_tool(obj: Any) -> bool:
@@ -69,7 +71,7 @@ def _sign(tool: Any, original: Optional[Original], options: bool, given: Dict[st
             injected=_PASSED,
             original=original,
         )
-        methods = watch(tool, ("run", "run_json"), "autogen_core")
+        methods = watch(tool, _ENTRIES, "autogen_core")
         if methods:
             put_on_tool(tool, methods)
 
@@ -104,9 +106,9 @@ def sign_tools(
             "signer": signer,
             "parent_credential": parent_credential,
         }
-        out.append(
-            signed_copy(t, lambda tool: [tool._func], given, functools.partial(_sign, given=given))
-        )
+        sign = functools.partial(_sign, given=given)
+        made = signed_copy(t, lambda tool: [tool._func], given, sign)
+        out.append(watch_too(made, _ENTRIES, "autogen_core"))
     return out
 
 

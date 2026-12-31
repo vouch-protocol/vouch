@@ -352,9 +352,11 @@ const REVOKED_HERE: Record<string, string> = {
 const MAX_NESTING = 64;
 
 /**
- * On a {@link Call}: another guard around the same tool counted this very call
- * a moment ago, so its job card is not counted again. Not in the package's
- * exports, so nothing that comes with a request can say it.
+ * On a {@link Call}: the job counters that counted this very call a moment
+ * ago, for a guard around the same tool. A counter among them does not count
+ * it again, and one that counts it now is added. Two counters with the same
+ * store id are two: each counts the call. Not in the package's exports, so
+ * nothing that comes with a request can say it.
  *
  * @internal
  */
@@ -404,7 +406,7 @@ export interface Call {
    */
   takesAny?: boolean;
   /** Set by our own tool wrappers alone (see {@link COUNTED}). */
-  [COUNTED]?: true;
+  [COUNTED]?: Set<unknown>;
   tier?: string;
   livePass?: unknown;
   /**
@@ -1874,17 +1876,22 @@ export class Guard {
   private async jobTake(step: JobGuardStep, call: Call, credential: Record<string, unknown>): Promise<JobTaken> {
     const check = (step.check ?? {}) as JobCheck;
     let store = this.options.jobStore;
+    const counters = call[COUNTED];
     if (countsSignedCalls(store)) {
       // A store on another server (a vitals counter) is handed the signed
       // call, which it checks again before it counts. Its last look says
       // whether the job was stopped.
-      if (call[COUNTED]) return { answer: 'allowed' };
+      const { url, vitals, storeId } = store as { url?: unknown; vitals?: unknown; storeId: string };
+      const counter = url === undefined ? store : JSON.stringify([url, vitals, storeId]);
+      if (counters?.has(counter)) return { answer: 'allowed' };
       try {
-        return await store.count(check, call.arguments ?? {}, jobTime(this.now()), {
+        const taken = await store.count(check, call.arguments ?? {}, jobTime(this.now()), {
           credential,
           livePass: call.livePass,
           sessionProof: call.sessionProof,
         });
+        if (taken.answer === 'allowed') counters?.add(counter);
+        return taken;
       } catch {
         return { answer: 'unavailable' };
       }
@@ -1900,8 +1907,11 @@ export class Guard {
       this.folderStores.set(id, store as FileJobStore);
     }
     try {
-      if (step.store === 'free' || call[COUNTED]) return store.free(check);
-      return store.take(check, call.arguments ?? {}, jobTime(this.now()));
+      const counter = store instanceof FileJobStore ? store.folder : store;
+      if (step.store === 'free' || counters?.has(counter)) return store.free(check);
+      const taken = store.take(check, call.arguments ?? {}, jobTime(this.now()));
+      if (taken.answer === 'allowed') counters?.add(counter);
+      return taken;
     } catch {
       return { answer: 'unavailable' };
     }

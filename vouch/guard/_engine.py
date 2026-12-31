@@ -67,6 +67,7 @@ from typing import (
     Iterator,
     Mapping,
     Optional,
+    Sequence,
     Set,
     Tuple,
     Union,
@@ -1497,7 +1498,7 @@ class Guard:
                         self._unmark(credential)
                     return _deny(REASON_AUDIT_NOT_WRITTEN, note="audit_not_written")
                 taken = self._job_take(step, call, credential)
-                if taken.get("answer") == "already_used" and _counted.get() == credential:
+                if taken.get("answer") == "already_used" and _counted_before(credential):
                     taken = {"answer": "allowed"}
                 done["taken"] = taken
                 counted = step.get("check") or {}
@@ -1908,7 +1909,9 @@ class Guard:
             return _deny(REASON_DID_NOT_VERIFY, DETAIL_STORE_UNAVAILABLE, note=type(exc).__name__)
         if first_use is True:
             return None
-        if first_use is False and _counted.get() == credential:
+        if first_use is False and any(
+            _same_store(self._store, one) for one in _counted_before(credential)
+        ):
             return None
         if first_use is False or first_use is None:
             return _deny(REASON_ALREADY_USED)
@@ -2907,22 +2910,47 @@ _NOT_LISTED = Decision(
 )
 
 
-#: The credential of a call that another guard of the same tool just let through.
-_counted: "contextvars.ContextVar[Optional[Mapping[str, Any]]]" = contextvars.ContextVar(
-    "vouch_counted", default=None
+#: The credential of a call that other guards of the same tool just let
+#: through, and where those guards remember the credentials they saw.
+_counted: "contextvars.ContextVar[Tuple[Any, Sequence[Any]]]" = contextvars.ContextVar(
+    "vouch_counted", default=(None, ())
 )
 
 
 @contextlib.contextmanager
-def counted_already(credential: Optional[Mapping[str, Any]]) -> Iterator[None]:
+def counted_already(credential: Any, replay_stores: Sequence[Any]) -> Iterator[None]:
     """While a tool's second guard checks a call: its first guard marked and
-    counted ``credential`` a moment ago, for this very call. That is no second
-    use, and every other check is made as always. None: nothing was counted."""
-    token = _counted.set(credential)
+    counted ``credential`` a moment ago, for this very call. In a replay store
+    they share, one of ``replay_stores``, that is no second use, and neither is
+    it in a job counter they share. Every other check is made as always. No
+    ``replay_stores``: this guard is the first."""
+    token = _counted.set((credential, replay_stores))
     try:
         yield
     finally:
         _counted.reset(token)
+
+
+def _counted_before(credential: Any) -> Sequence[Any]:
+    """The replay stores of the guards that just let ``credential`` through."""
+    counted, stores = _counted.get()
+    return stores if counted == credential else ()
+
+
+def _same_store(one: Any, other: Any) -> bool:
+    """Whether two replay stores are one: the same object, or the same place
+    on the same Redis server, as each guard connects to it by itself."""
+    from vouch.replay import RedisReplayStore
+
+    if one is other:
+        return True
+    if type(one) is not RedisReplayStore or type(other) is not RedisReplayStore:
+        return False
+    pools = [getattr(store._redis, "connection_pool", None) for store in (one, other)]
+    places = [getattr(pool, "connection_kwargs", None) for pool in pools]
+    return one._prefix == other._prefix and (
+        one._redis is other._redis or (bool(places[0]) and places[0] == places[1])
+    )
 
 
 def _not_taken(credential: Mapping[str, Any], call: Call) -> Optional[Decision]:

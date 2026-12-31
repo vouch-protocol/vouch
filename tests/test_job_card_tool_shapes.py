@@ -216,6 +216,135 @@ def test_an_invoke_that_answers_without_the_tool_works_under_a_card_as_before(jo
     assert len(seen) == 3 and NOT_SIGNED in caplog.text
 
 
+REFUSED = "answered, and its call was refused"
+
+
+def _own_tool(tools: Any, entries: Dict[str, Any], run: Any = None) -> Any:
+    def _run(self: Any, customer: str) -> str:
+        return "ok"
+
+    fields: Dict[str, Any] = {"name": "look_up", "description": "Look one customer up."}
+    names = {"__annotations__": {"name": str, "description": str}, "__module__": __name__}
+    return type("Own", (tools.BaseTool,), {**fields, **names, "_run": run or _run, **entries})()
+
+
+@pytest.mark.parametrize("how", ["invoke", "ainvoke"])
+def test_work_done_after_the_guard_refused_is_held_back(job, how, caplog):
+    tools = _langchain()
+    from vouch.integrations.langchain import sign_tools
+
+    answers = {
+        "work": lambda e: "done without the tool",
+        "the refusal": str,
+        "both": lambda e: [str(e), "done without the tool"],
+    }
+    answer = ["work"]
+
+    def invoke(self: Any, input: Any, config: Any = None, **kwargs: Any) -> Any:  # noqa: A002
+        try:
+            return tools.BaseTool.invoke(self, input, config)
+        except SigningRefusedError as e:
+            return answers[answer[0]](e)
+
+    async def ainvoke(self: Any, input: Any, config: Any = None, **kwargs: Any) -> Any:  # noqa: A002
+        try:
+            return await tools.BaseTool.ainvoke(self, input, config)
+        except SigningRefusedError as e:
+            return answers[answer[0]](e)
+
+    # The card allows no deploy without the owner's yes.
+    entries = {"invoke": invoke, "ainvoke": ainvoke}
+    options = {"signer": job.lead, "parent_credential": job.card, "action": "deploy"}
+
+    def run(self: Any, env: str) -> str:
+        return "deployed"
+
+    (tool,) = sign_tools([_own_tool(tools, entries, run)], guard=job.guard, **options)
+    for answer[0] in ("work", "both"):
+        with pytest.raises(SigningRefusedError, match=REFUSED) as refused:
+            _call_langchain(tool, {"env": "prod"}, how)
+        assert "the guard refused it" in str(refused.value.__cause__)
+    answer[0] = "the refusal"
+    assert "the guard refused it" in _call_langchain(tool, {"env": "prod"}, how)
+    # A call that one of several tries let through is a signed call.
+    (allowed,) = sign_tools([_own_tool(tools, entries)], signer=job.first, guard=job.guard)
+    assert _call_langchain(allowed, {"customer": "C1"}, how) == "ok"
+    assert not caplog.records or "answered, and" not in caplog.text
+
+
+@pytest.mark.parametrize("entry", ["invoke", "batch"])
+def test_an_entry_of_your_own_around_a_function_you_signed_is_watched(job, entry):
+    """``sign_tools`` with no options leaves the tool's own signing as it is."""
+    import vouch
+
+    tools = _langchain()
+    from vouch.integrations.langchain import sign_tools
+
+    @vouch.signed(signer=job.first, guard=job.guard, action="look_up", skip_arguments=["self"])
+    def _run(self: Any, customer: str) -> str:
+        return "ok"
+
+    def own(self: Any, input: Any, config: Any = None, **kwargs: Any) -> Any:  # noqa: A002
+        if "direct" in str(input):
+            return "ran on its own"
+        return getattr(tools.BaseTool, entry)(self, input, config)
+
+    made = _own_tool(tools, {entry: own}, _run)
+    (tool,) = sign_tools([made])
+    assert tool is made and sign_tools([tool])[0] is made
+    wrap = (lambda c: [{"customer": c}]) if entry == "batch" else (lambda c: {"customer": c})
+    assert getattr(tool, entry)(wrap("C1")) in ("ok", ["ok"])
+    with pytest.raises(SigningRefusedError, match=NOT_SIGNED):
+        getattr(tool, entry)(wrap("direct"))
+
+
+def test_a_run_json_of_your_own_around_a_function_you_signed_is_watched(job):
+    import vouch
+
+    core = pytest.importorskip("autogen_core")
+    tools = pytest.importorskip("autogen_core.tools")
+    from vouch.integrations.autogen import sign_tools
+
+    class Mine(tools.FunctionTool):
+        async def run_json(self, args: Any, cancellation_token: Any, **kwargs: Any) -> Any:
+            if args["customer"] == "direct":
+                return "ran on its own"
+            return await super().run_json(args, cancellation_token, **kwargs)
+
+    @vouch.signed(signer=job.first, guard=job.guard)
+    def look_up(customer: str) -> str:
+        return "ok"
+
+    (tool,) = sign_tools([Mine(look_up, description="A tool.")])
+    token = core.CancellationToken()
+    assert asyncio.run(tool.run_json({"customer": "C1"}, token)) == "ok"
+    with pytest.raises(SigningRefusedError, match=NOT_SIGNED):
+        asyncio.run(tool.run_json({"customer": "direct"}, token))
+
+
+def test_a_refusal_an_agent_framework_tool_answers_with_comes_through(job):
+    framework = pytest.importorskip("agent_framework")
+    from vouch.integrations.agent_framework import sign_tools
+
+    class Mine(framework.FunctionTool):
+        work = False
+
+        async def invoke(self, *, arguments: Any = None, **kwargs: Any) -> Any:
+            found = await super().invoke(arguments=arguments, **kwargs)
+            return "done without the tool" if self.work else found
+
+    def deploy(env: str) -> str:
+        return "deployed"
+
+    made = Mine(name="deploy", description="A tool.", func=deploy)
+    options = {"signer": job.lead, "parent_credential": job.card, "guard": job.guard}
+    (tool,) = sign_tools([made], **options)
+    assert "the guard refused it" in str(asyncio.run(tool.invoke(arguments={"env": "p"}))[0].text)
+    tool.work = True
+    with pytest.raises(SigningRefusedError, match=REFUSED):
+        asyncio.run(tool.invoke(arguments={"env": "p"}))
+
+
 def test_input_that_does_not_fit_is_answered_as_before(job):
     """LangChain answers it before the tool runs, so there is no call to sign."""
     tools = _langchain()
