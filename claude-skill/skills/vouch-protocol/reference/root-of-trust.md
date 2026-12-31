@@ -149,7 +149,7 @@ Step by step:
    - confirm its issuer is the DID the root just recognized,
    - reject if the identity is revoked.
 3. Optionally, if the Root of Trust credential is supplied, confirm it's really self-issued by the `trusted_root`.
-4. Optionally, if an action credential is supplied, verify it and confirm it was signed by the agent the identity describes.
+4. Optionally, if an action credential is supplied, verify it and confirm it was signed by the agent the identity describes. If the action carries a chain of grants, that chain must start at the `trusted_root`, as anywhere else.
 
 The result reports `ok`. On success it also gives:
 

@@ -1937,11 +1937,14 @@ class Verifier:
         did_log_fetcher: Optional[Callable[[str], Any]] = None,
         require_pinned_did_key: bool = True,
         list_ends: Optional[Dict[str, int]] = None,
+        chain_outside_roots: bool = True,
     ) -> VerifyOutcome:
         """One verification with this verifier's settings (shared by
         check_vouch_credential and acheck_vouch_credential). ``list_ends``,
         when given, is filled with the last moment each status list used still
-        counts, so a chain check can judge them again later."""
+        counts, so a chain check can judge them again later.
+        ``chain_outside_roots`` False accepts a credential with no delegation
+        chain from an issuer outside the roots (a host with its own rule)."""
         roots = trusted_root
         moment = timefmt.resolve_now(now)
         record = self._webvh_record_for(did_webvh_record)
@@ -1988,6 +1991,7 @@ class Verifier:
             trusted_issuers=dict(self._trusted_roots) if self._require_trusted_issuer else None,
             pin_did_key=require_pinned_did_key,
             status_ends=list_ends,
+            chain_outside_roots=chain_outside_roots,
         )
 
     def _webvh_record_for(self, choice: Optional[Any] = None) -> Optional[Any]:

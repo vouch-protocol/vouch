@@ -4936,6 +4936,30 @@
       ]
     },
     {
+      "id": "cl-identity-chain-pinned-only-grant-refused-root-grant-passes",
+      "source": "CHANGELOG.md",
+      "text": "For example, a grant from `did:web:partner.example` is refused when you only pinned its key, and the same grant from your root passes.",
+      "tests": [
+        "tests/test_identity_chain_pins_vector.py::test_a_grant_from_a_pinned_only_did_is_refused_and_from_the_root_passes",
+        "tests/test_identity_chain_pins_vector.py::test_vector_case",
+        "packages/sdk-ts/tests/identity-chain-pins.test.ts::a grant from a DID that is only pinned is refused, and the same grant from the root passes",
+        "go-sidecar/signer::TestIdentityChainPinsVector",
+        "core/vouch-core/src/root_of_trust.rs::identity_chain_pins_vector",
+        "sdks/dotnet/VouchCore.Tests/TrustTests.cs::APinnedKeyFindsAKeyAndNeverStartsAChain",
+        "sdks/jvm/src/test/java/com/vouchprotocol/core/TrustTest.java::aPinnedKeyFindsAKeyAndNeverStartsAChain",
+        "sdks/swift/Tests/VouchCoreTests/TrustTests.swift::testAPinnedKeyFindsAKeyAndNeverStartsAChain"
+      ],
+      "languages": [
+        "python",
+        "typescript",
+        "go",
+        "rust",
+        "dotnet",
+        "java",
+        "swift"
+      ]
+    },
+    {
       "id": "cl-a-robot-speed-gets-one-answer-on-every-python",
       "source": "CHANGELOG.md",
       "text": "For example, a robot moving at 1.36, 1.83 and 0.48 m/s in three directions, with a limit of 2.33 m/s, was allowed on Python 3.12 and refused on 3.11.",
@@ -11291,6 +11315,30 @@
       ]
     },
     {
+      "id": "spec-identity-chain-pinned-key-is-never-a-starting-point",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "A public key the verifier holds in advance for some DID (a pinned key) only tells it which key checks that DID's signatures: it MUST NOT make that DID a starting point for the chain.",
+      "tests": [
+        "tests/test_identity_chain_pins_vector.py::test_a_grant_from_a_pinned_only_did_is_refused_and_from_the_root_passes",
+        "tests/test_identity_chain_pins_vector.py::test_vector_case",
+        "packages/sdk-ts/tests/identity-chain-pins.test.ts::a grant from a DID that is only pinned is refused, and the same grant from the root passes",
+        "go-sidecar/signer::TestIdentityChainPinsVector",
+        "core/vouch-core/src/root_of_trust.rs::identity_chain_pins_vector",
+        "sdks/dotnet/VouchCore.Tests/TrustTests.cs::APinnedKeyFindsAKeyAndNeverStartsAChain",
+        "sdks/jvm/src/test/java/com/vouchprotocol/core/TrustTest.java::aPinnedKeyFindsAKeyAndNeverStartsAChain",
+        "sdks/swift/Tests/VouchCoreTests/TrustTests.swift::testAPinnedKeyFindsAKeyAndNeverStartsAChain"
+      ],
+      "languages": [
+        "python",
+        "typescript",
+        "go",
+        "rust",
+        "dotnet",
+        "java",
+        "swift"
+      ]
+    },
+    {
       "id": "spec-789-a-quorum-member-11-4-refuses-a-heartbeat-whose-i",
       "source": "docs/specs/w3c-cg-report.md",
       "text": "A quorum member (11.4) refuses a heartbeat whose `issued_at` is more than 15 seconds before its own clock, as well as one more than 2 seconds ahead of it.",
@@ -12784,6 +12832,30 @@
       ],
       "languages": [
         "python"
+      ]
+    },
+    {
+      "id": "spec-identity-chain-action-chain-starts-at-pinned-root",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "If that action credential carries a delegation chain, the chain MUST start at the pinned trusted root DID.",
+      "tests": [
+        "tests/test_identity_chain_pins_vector.py::test_a_grant_from_a_pinned_only_did_is_refused_and_from_the_root_passes",
+        "tests/test_identity_chain_pins_vector.py::test_vector_case",
+        "packages/sdk-ts/tests/identity-chain-pins.test.ts::a grant from a DID that is only pinned is refused, and the same grant from the root passes",
+        "go-sidecar/signer::TestIdentityChainPinsVector",
+        "core/vouch-core/src/root_of_trust.rs::identity_chain_pins_vector",
+        "sdks/dotnet/VouchCore.Tests/TrustTests.cs::APinnedKeyFindsAKeyAndNeverStartsAChain",
+        "sdks/jvm/src/test/java/com/vouchprotocol/core/TrustTest.java::aPinnedKeyFindsAKeyAndNeverStartsAChain",
+        "sdks/swift/Tests/VouchCoreTests/TrustTests.swift::testAPinnedKeyFindsAKeyAndNeverStartsAChain"
+      ],
+      "languages": [
+        "python",
+        "typescript",
+        "go",
+        "rust",
+        "dotnet",
+        "java",
+        "swift"
       ]
     },
     {

@@ -210,6 +210,46 @@ final class TrustTests: XCTestCase {
         return 1
     }
 
+    // The shared identity-chain pinned-keys vector: a pinned key finds a DID's
+    // key and never makes that DID a starting point for the action's grants.
+    func testAPinnedKeyFindsAKeyAndNeverStartsAChain() throws {
+        let v = try load("identity-chain-pins")
+        let root = try text(v, "trustedRoot")
+        let recognized = try at(v, "recognized").text
+        var pins: [String: Data] = [:]
+        for did in ["did:web:pinned.example", "did:web:agent.example"] {
+            pins[did] = try XCTUnwrap(Data(base64Encoded: try text(at(v, "pinnedKeysBase64"), did)))
+        }
+        let cases = try list(v, "cases")
+        XCTAssertEqual(cases.count, 4)
+        for c in cases {
+            let name = try text(c, "name")
+            let identity = try at(c, "identity").text
+            var options = RootOfTrust.ChainOptions()
+            options.actionCredential = try at(c, "action").text
+            options.pinnedKeys = pins
+            options.requirePostQuantum = false
+            options.replay = false
+            func check(_ o: RootOfTrust.ChainOptions) throws -> RootOfTrust.ChainResult {
+                try RootOfTrust.verifyIdentityChain(
+                    identityCredential: identity, recognizedIssuerCredential: recognized, trustedRoot: root, options: o)
+            }
+            let got = try check(options)
+            let expected = try at(c, "expected")
+            guard case .bool(let ok)? = expected["ok"] else { return XCTFail("\(name): no ok") }
+            XCTAssertEqual(got.ok, ok, "\(name): \(got.reason ?? "")")
+            XCTAssertEqual(got.reason, expected["reason"]?.string, name)
+            if name == "did_web_agent_pinned_key_no_chain_passes" {
+                var unpinned = options
+                unpinned.pinnedKeys.removeValue(forKey: "did:web:agent.example")
+                XCTAssertFalse(try check(unpinned).ok)
+                var wrong = options
+                wrong.pinnedKeys["did:web:agent.example"] = pins["did:web:pinned.example"]
+                XCTAssertFalse(try check(wrong).ok)
+            }
+        }
+    }
+
     func testTheRootOfTrustChainHoldsAndAnActionIsUsedOnce() throws {
         let v = try load("root-of-trust")
         let root = try text(v, "trustedRoot")

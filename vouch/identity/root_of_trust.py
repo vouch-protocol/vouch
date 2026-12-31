@@ -339,10 +339,12 @@ def verify_identity_chain(
         ``issueAgentIdentity``.
       allow_did_resolution: Allow network ``did:web`` resolution. Defaults False.
       pinned_keys: Optional map of DID -> public JWK JSON: the keys you
-        already hold, so nothing is fetched for those DIDs. With this map
-        given, an action credential is accepted when its issuer's key is in
-        the map, or when it carries a delegation chain that starts at a DID
-        in the map. This is the name every Vouch Protocol SDK uses.
+        already hold, so nothing is fetched for those DIDs. A pinned key only
+        says which key checks a DID's signature: it never makes that DID
+        trusted. When the action credential carries a chain of grants, the
+        chain must start at ``trusted_root``; a chain that starts at a DID
+        that is only pinned is refused. This is the name every Vouch Protocol
+        SDK uses.
       clock_skew_seconds: Allowed clock drift for temporal checks.
       is_revoked: Optional callable that returns True if a credential is
         revoked. Called on the recognized-issuer and identity credentials.
@@ -384,6 +386,9 @@ def verify_identity_chain(
 
     def verify_action() -> Dict[str, Any]:
         # The issuer must be the agent the chain names (checked in the core).
+        # The pinned keys only find keys. A chain of grants the action carries
+        # must start at trusted_root, never at a DID that is only pinned; an
+        # action with no chain is the agent's own and needs none.
         verifier = Verifier(
             trusted_root=pinned_keys or None,
             allow_did_resolution=allow_did_resolution,
@@ -392,6 +397,8 @@ def verify_identity_chain(
         )
         ok, passport = verifier._check(
             action_credential,
+            trusted_root=[trusted_root] if isinstance(trusted_root, str) else [],
+            chain_outside_roots=False,
             require_pinned_did_key=False,
             list_ends=action_list_ends,
             require_post_quantum=pq["requirePostQuantum"],

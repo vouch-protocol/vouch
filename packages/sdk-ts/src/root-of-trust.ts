@@ -39,7 +39,6 @@ import {
   REASON_WINDOW_MALFORMED,
   rememberOnce,
   statusRefusal,
-  Verifier,
   verifyOnClock,
 } from './verifier';
 import { refuseRenamed } from './renamed';
@@ -160,11 +159,12 @@ export interface VerifyIdentityChainOptions {
    * Keys you already hold: a map of DID -> public key, so nothing is fetched
    * for those DIDs. Default: none. JWK JSON is read by every check here; the
    * identity credentials also take a Multikey. It goes together with
-   * `trustedRoot`, which names the one root you trust. For an action
-   * credential whose issuer is not a did:key, the DIDs in this map are also
-   * that credential's trusted starting points: the agent's own DID, or the
-   * root its delegation chain starts at. This option has the same name in
-   * every Vouch Protocol SDK.
+   * `trustedRoot`, which names the one root you trust. A pinned key only
+   * says which key checks a DID's signature: it never makes that DID
+   * trusted. When the action credential carries a chain of grants, the chain
+   * must start at `trustedRoot`; a chain that starts at a DID that is only
+   * pinned is refused. This option has the same name in every Vouch Protocol
+   * SDK.
    */
   pinnedKeys?: Record<string, string>;
   /** Allowed clock drift for temporal checks. */
@@ -525,7 +525,9 @@ export async function verifyIdentityChain(
       // check of the binding has passed, so a refused binding does not use it up.
       const { passport } = await verifyActionCredential(
         opts.actionCredential as Record<string, unknown>,
+        opts.trustedRoot ?? '',
         pinnedKeys,
+        opts.allowDidResolution === true,
         clockSkew,
         actionListEnds,
         { requirePostQuantum, mldsaKeys }
@@ -609,46 +611,44 @@ export function registerRecognizedIssuer(
 
 /**
  * Verify the agent's own action credential and return its passport, or null on
- * failure. did:key issuers resolve offline; other issuers use trusted roots.
+ * failure. The pinned keys only find keys (a did:key resolves offline). A chain
+ * of grants the action carries must start at `trustedRoot`, never at a DID
+ * that is only pinned; an action with no chain is the agent's own and needs none.
  */
 async function verifyActionCredential(
   actionCredential: Record<string, unknown>,
+  trustedRoot: string,
   pinnedKeys: Record<string, string> | undefined,
+  allowDidResolution: boolean,
   clockSkew: number,
   listEnds: Map<string, bigint>,
   postQuantum: { requirePostQuantum: boolean; mldsaKeys: Record<string, string> | undefined }
 ): Promise<{ passport: CredentialPassport | null; error?: string }> {
-  const issuer = issuerOf(actionCredential);
   // The agent's ML-DSA key, and those of the issuers of its grants, come
   // from the keys the verifier pinned.
   const keys = postQuantum.mldsaKeys;
-  const pq = {
-    requirePostQuantum: postQuantum.requirePostQuantum,
-    mldsaKeyResolver: (did: string) =>
-      keys !== undefined && Object.prototype.hasOwnProperty.call(keys, did) ? keys[did] : null,
-  };
+  const has = (map: Record<string, string> | undefined, did: string): map is Record<string, string> =>
+    map !== undefined && Object.prototype.hasOwnProperty.call(map, did);
   try {
-    const res =
-      issuer && issuer.startsWith('did:key:')
-        ? await verifyOnClock(
-            actionCredential,
-            undefined,
-            clockSkew,
-            {
-              replayStore: false,
-              // The root-of-trust credential names this agent's DID; the caller
-              // binds the two, so the did:key is pinned by the root.
-              requirePinnedDidKey: false,
-              ...pq,
-            },
-            undefined,
-            listEnds
-          )
-        : await new Verifier({ trustedRoot: pinnedKeys, clockSkewSeconds: clockSkew }).checkKeepingListEnds(
-            actionCredential,
-            { replayStore: false, ...pq },
-            listEnds
-          );
+    const res = await verifyOnClock(
+      actionCredential,
+      undefined,
+      clockSkew,
+      {
+        replayStore: false,
+        trustedRoot: [trustedRoot],
+        // The core binds the action's issuer to the agent the identity names,
+        // so the agent's did:key is pinned by the root.
+        requirePinnedDidKey: false,
+        chainRequiredOutsideRoots: false,
+        allowDidResolution,
+        keyResolver: (did: string) => (has(pinnedKeys, did) ? pinnedKeys[did] : null),
+        requirePostQuantum: postQuantum.requirePostQuantum,
+        mldsaKeyResolver: (did: string) => (has(keys, did) ? keys[did] : null),
+      },
+      undefined,
+      listEnds
+    );
     return { passport: res.valid && res.passport ? res.passport : null, error: res.reason };
   } catch {
     return { passport: null };
@@ -681,14 +681,6 @@ function resolveKey(did: string, pinnedKeys: Record<string, string> | undefined)
     return pinned;
   }
   return didKey;
-}
-
-function issuerOf(credential: Record<string, unknown>): string | null {
-  const issuer = credential.issuer;
-  if (Array.isArray(issuer)) {
-    return issuer.length > 0 && typeof issuer[0] === 'string' ? issuer[0] : null;
-  }
-  return typeof issuer === 'string' ? issuer : null;
 }
 
 function iso(d: Date): string {

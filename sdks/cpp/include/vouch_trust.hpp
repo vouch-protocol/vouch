@@ -660,7 +660,9 @@ struct IdentityChainOptions {
   std::string action_credential;  // empty: none
   std::string root_credential;    // empty: none
   std::string required_action = "issueAgentIdentity";
-  // DID to Ed25519 public key (base64): the keys you already hold.
+  // DID to Ed25519 public key (base64): the keys you already hold. A pinned
+  // key only finds a DID's key and never makes that DID trusted: a chain of
+  // grants the action carries must start at the trusted root.
   std::map<std::string, std::string> pinned_keys;
   // DID to ML-DSA public key (base64). A did:key names only its Ed25519 key,
   // so pin the ML-DSA key of the root, the issuer and the agent here. A
@@ -808,9 +810,17 @@ inline std::string raw_key_for(const std::string& did, const std::map<std::strin
 }
 
 // The core's decision on the action credential, one signature of its issuer.
-inline bool decide_action(const IdentityChainOptions& options, const detail::Json& mldsa_keys, std::string* issuer,
-                          std::string* key, double* expires_at, bool* single_use) {
+// The pinned keys only find keys. A chain of grants the action carries must
+// start at trusted_root, never at a DID that is only pinned; an action with
+// no chain is the agent's own and needs none.
+inline bool decide_action(const std::string& trusted_root, const IdentityChainOptions& options,
+                          const detail::Json& mldsa_keys, std::string* issuer, std::string* key, double* expires_at,
+                          bool* single_use) {
   detail::Json request = detail::Json::object();
+  detail::Json roots = detail::Json::array();
+  roots.push(detail::Json::text(trusted_root));
+  request.set("trustedRoot", roots);
+  request.set("chainRequiredOutsideRoots", detail::Json::boolean(false));
   request.set("requirePostQuantum", detail::Json::boolean(options.require_post_quantum));
   request.set("mldsaKeys", mldsa_keys);
   request.set("credential", detail::Json::text(options.action_credential));
@@ -916,7 +926,7 @@ inline IdentityChainResult verify_identity_chain(const std::string& identity_cre
       } else if (kind == "action" && !options.action_credential.empty()) {
         std::string issuer;
         const bool valid =
-            detail_::decide_action(options, mldsa_keys, &issuer, &action_key, &action_expires, &action_single_use);
+            detail_::decide_action(trusted_root, options, mldsa_keys, &issuer, &action_key, &action_expires, &action_single_use);
         detail::Json verdict = detail::Json::object();
         verdict.set("valid", detail::Json::boolean(valid));
         verdict.set("issuer", valid ? detail::Json::text(issuer) : detail::Json());

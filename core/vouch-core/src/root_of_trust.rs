@@ -555,7 +555,8 @@ pub fn verify_identity_chain(
     };
     // The full check: the credential's own rules, a proof that names its
     // issuer, the signature, the window, and a delegation chain that starts at
-    // the pinned root (the other SDKs start it at the roots their caller pins).
+    // the pinned root. Every SDK starts it there too: a key the caller pins
+    // only finds a DID's key and never becomes a starting point.
     let roots = [trusted_root.to_string()];
     let chain = crate::delegation::ChainOptions {
         trusted_root: Some(&roots),
@@ -1752,6 +1753,47 @@ mod tests {
             walk(&from_other).reason.as_deref(),
             Some("action_proof_invalid")
         );
+    }
+
+    // The shared identity-chain pinned-keys vector: a chain of grants the
+    // action carries must start at the trusted root. This offline check takes
+    // no pinned keys, so a grant from a DID that is only pinned elsewhere has
+    // no key here and is refused, as in every SDK. The did:web agent case
+    // needs a pinned key, which only the host SDKs take.
+    #[test]
+    fn identity_chain_pins_vector() {
+        let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../test-vectors/identity-chain-pins/vector.json");
+        let text = std::fs::read_to_string(&path)
+            .unwrap_or_else(|e| panic!("read vector {}: {e}", path.display()));
+        let v: Value = serde_json::from_str(&text).expect("vector is valid JSON");
+        let root = v["trustedRoot"].as_str().unwrap();
+        let mut seen = 0;
+        for case in v["cases"].as_array().unwrap() {
+            let name = case["name"].as_str().unwrap();
+            if name == "did_web_agent_pinned_key_no_chain_passes" {
+                continue;
+            }
+            seen += 1;
+            let result = verify_identity_chain(
+                &case["identity"],
+                &v["recognized"],
+                root,
+                None,
+                Some(&case["action"]),
+                ACTION_ISSUE_AGENT_IDENTITY,
+                NOW,
+                30,
+                &classical(),
+            );
+            assert_eq!(result.ok, case["expected"]["ok"].as_bool().unwrap(), "{name}");
+            assert_eq!(
+                result.reason.as_deref(),
+                case["expected"]["reason"].as_str(),
+                "{name}"
+            );
+        }
+        assert_eq!(seen, 3);
     }
 
     // A recognition that does not grant the required action is rejected.

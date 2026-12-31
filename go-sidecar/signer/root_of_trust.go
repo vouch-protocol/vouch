@@ -339,7 +339,9 @@ type VerifyIdentityChainOptions struct {
 	// A pinned key only says which key checks a DID's Ed25519 signature. It
 	// does not make that DID trusted: TrustedRoot is still the one root
 	// everything must lead to, and a pinned DID does not become a starting
-	// point for the action credential's own chain of grants.
+	// point for the action credential's own chain of grants. The keys are
+	// used for the action too, so a did:web agent whose key is pinned is
+	// found, and a chain the action carries must start at TrustedRoot.
 	PinnedKeys map[string]ed25519.PublicKey
 	// MLDSAKeys pins the ML-DSA public keys (of any level) of the root, the
 	// recognized issuer and the agent, by DID. A did:key names only the
@@ -403,7 +405,12 @@ func verifyIdentityChain(opts VerifyIdentityChainOptions) IdentityChainResult {
 	// to the agent is the core's.
 	var actionPassport *CredentialPassport
 	action := func() (bool, string) {
-		cfg := verifyConfig{skew: clockSkew, noDidKeyPin: true, requirePQ: requirePQ}
+		// The pinned keys only find keys. A chain of grants the action
+		// carries must start at TrustedRoot, never at a DID that is only
+		// pinned; an action with no chain is the agent's own and needs none.
+		cfg := verifyConfig{skew: clockSkew, noDidKeyPin: true, requirePQ: requirePQ, chainOutsideRoots: true}
+		cfg.nameRoots([]string{opts.TrustedRoot})
+		WithChainKeys(opts.PinnedKeys)(&cfg)
 		// The agent's pinned ML-DSA key, and those of the issuers of any
 		// grant its action carries.
 		cfg.mldsaResolver = func(did string) (sign.PublicKey, error) {

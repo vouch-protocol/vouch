@@ -35,7 +35,11 @@ public final class RootOfTrust {
         public String actionCredential;
         public String rootCredential;
         public String requiredAction = ACTION_ISSUE_AGENT_IDENTITY;
-        /** DID to Ed25519 public key (base64): the keys you already hold. */
+        /**
+         * DID to Ed25519 public key (base64): the keys you already hold. A pinned
+         * key only finds a DID's key and never makes that DID trusted: a chain of
+         * grants the action carries must start at the trusted root.
+         */
         public Map<String, String> pinnedKeys;
         /**
          * DID to ML-DSA public key (base64), as {@link AgentIdentity#mldsaPublicKeyB64()}
@@ -204,7 +208,7 @@ public final class RootOfTrust {
                 revoked.put(which, options.isRevoked.test(
                         "identity".equals(which) ? identityCredential : recognizedIssuerCredential));
             } else if ("action".equals(kind) && options.actionCredential != null) {
-                used = decideAction(options, mldsaKeys);
+                used = decideAction(trustedRoot, options, mldsaKeys);
                 request.put("action", map("valid", used != null, "issuer", used == null ? null : used.issuer));
             } else {
                 return refuse("malformed_request");
@@ -239,8 +243,14 @@ public final class RootOfTrust {
     }
 
     // The core's decision on the action credential, null when it does not verify.
-    private static Used decideAction(ChainOptions options, Map<String, Object> mldsaKeys) {
+    // The pinned keys only find keys. A chain of grants the action carries must
+    // start at trustedRoot, never at a DID that is only pinned; an action with
+    // no chain is the agent's own and needs none.
+    private static Used decideAction(String trustedRoot, ChainOptions options, Map<String, Object> mldsaKeys) {
+        List<Object> roots = new ArrayList<>();
+        roots.add(trustedRoot == null ? "" : trustedRoot);
         Map<String, Object> request = map("credential", options.actionCredential, "now", TrustNative.micros(null),
+                "trustedRoot", roots, "chainRequiredOutsideRoots", false,
                 "clockSkewSeconds", options.clockSkewSeconds, "statusLists", map(), "checkStatus", true,
                 "requirePostQuantum", options.requirePostQuantum, "mldsaKeys", mldsaKeys);
         try {
