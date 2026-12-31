@@ -1085,6 +1085,16 @@ function cardOwnerPinned(credential: Record<string, unknown>, keys: Policy['trus
   return named.every((byte, i) => byte === pinned[i]);
 }
 
+/**
+ * Whether the policy asks this caller for a post-quantum proof, on its call
+ * and on its workload binding. Only under a card from a pinned owner may the
+ * Ed25519 proof decide alone; every other call follows the policy. A caller
+ * whose ML-DSA key is known needs both proofs whatever this says.
+ */
+function asksPostQuantum(policy: Policy, ownerPinned: boolean): boolean {
+  return policy.credential.requirePostQuantum && !ownerPinned;
+}
+
 /** True when the credential carries an ML-DSA proof. */
 function carriesMldsa(credential: unknown): boolean {
   const proof = (credential as { proof?: unknown } | null)?.proof;
@@ -1660,10 +1670,15 @@ export class Guard {
     if (this.options.spiffe) {
       const pinnedKeys = p.trust.keys.get(passport.issuer as string);
       // Any suite other than Ed25519, required here or on the call, is a
-      // post-quantum one: the binding then needs both proofs.
-      const suites = [...p.credential.requireSuites, ...proofSuites(credential)];
+      // post-quantum one: the binding then needs both proofs. An ML-DSA proof
+      // on the call counts only when it was checked: under a job card one with
+      // no known key is not.
+      const checked = proofSuites(credential).filter(
+        (suite) => issuerMldsaKey !== undefined || !suite.startsWith('mldsa'),
+      );
+      const suites = [...p.credential.requireSuites, ...checked];
       const postQuantum = Boolean(
-        p.credential.requirePostQuantum ||
+        asksPostQuantum(p, ownerPinned) ||
           suites.some((suite) => suite !== 'eddsa-jcs-2022') ||
           pinnedKeys?.mldsa ||
           pinnedKeys?.slhdsa128,
@@ -2069,7 +2084,7 @@ export class Guard {
     let result;
     const clock = (): bigint => dateToNs(this.now());
     let started = 0n;
-    const postQuantum = p.credential.requirePostQuantum && !ownerPinned;
+    const postQuantum = asksPostQuantum(p, ownerPinned);
     try {
       started = clock();
       // No vouch.verify span here: this guard's span reports the outcome, and

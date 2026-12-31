@@ -1679,13 +1679,18 @@ impl<'a> Check<'a> {
         let claimed = read_claims(text, p.credential.max_bytes)?;
         // Any suite other than Ed25519 is a post-quantum one. Then a binding
         // counts with both proofs, the ML-DSA one under the key the call was
-        // checked with.
-        let post_quantum = p.credential.require_post_quantum
+        // checked with. An ML-DSA proof on the call counts only when it was
+        // checked: under a job card one with no known key is not.
+        let ml_checked = verified.issuer_mldsa_key.is_some();
+        let checked = crate::proof_json::proof_suites(&claimed)
+            .into_iter()
+            .filter(|suite| ml_checked || !suite.starts_with("mldsa"));
+        let post_quantum = self.asks_post_quantum()
             || p.credential
                 .require_suites
                 .iter()
                 .map(String::as_str)
-                .chain(crate::proof_json::proof_suites(&claimed))
+                .chain(checked)
                 .any(|suite| suite != crate::data_integrity::CRYPTOSUITE_ID)
             || p.trust
                 .key(issuer)
@@ -2094,6 +2099,15 @@ impl<'a> Check<'a> {
             })
     }
 
+    /// Whether the policy asks this caller for a post-quantum proof, on its
+    /// call and on its workload binding. Only under a card from a pinned owner
+    /// may the Ed25519 proof decide alone; every other call follows the
+    /// policy. A caller whose ML-DSA key is known needs both proofs whatever
+    /// this says.
+    fn asks_post_quantum(&self) -> bool {
+        self.policy.credential.require_post_quantum && !self.card_owner_pinned
+    }
+
     /// What the verifier needs from the policy.
     fn verify_request(&self, credential: &Value, claimed: &str) -> Value {
         let p = self.policy;
@@ -2101,9 +2115,7 @@ impl<'a> Check<'a> {
             "credential": credential,
             "now": self.now,
             "clockSkewSeconds": p.credential.clock_skew,
-            // Only a call under a card from a pinned owner may carry the
-            // Ed25519 proof alone; every other call follows the policy.
-            "requirePostQuantum": p.credential.require_post_quantum && !self.card_owner_pinned,
+            "requirePostQuantum": self.asks_post_quantum(),
             // An agent under the card may sign with a key this policy has
             // never seen: its Ed25519 proof decides, and the answer says so.
             "mldsaMayBeUncheckedUnderCard": self.card_owner_pinned,
