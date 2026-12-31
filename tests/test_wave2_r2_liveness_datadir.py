@@ -168,7 +168,7 @@ def test_a_second_vitals_process_on_one_data_dir_is_refused(keystore, tmp_path, 
     try:
         line = holder.stdout.readline()
         assert line.strip() == "started", holder.stderr.read()
-        with pytest.raises(VitalsSetupError, match="in use by another vouch vitals"):
+        with pytest.raises(VitalsSetupError, match="another vitals service .* already uses"):
             start(folder, "did:web:b.localhost", monkeypatch=monkeypatch)
     finally:
         holder.stdin.close()

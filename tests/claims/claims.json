@@ -347,6 +347,21 @@
       ]
     },
     {
+      "id": "cl-vitals-second-service-same-folder-refused",
+      "source": "CHANGELOG.md",
+      "text": "**A second vitals service on the same folder now refuses to start, before it writes anything.** Two `vouch vitals` services on one `--data-dir` would write the same records, so one could undo the other's.",
+      "tests": [
+        "tests/test_vitals_one_owner.py::test_a_second_start_on_one_folder_is_refused_and_names_the_first",
+        "tests/test_vitals_one_owner.py::test_the_refusal_writes_nothing_and_leaves_the_first_services_files",
+        "tests/test_vitals_one_owner.py::test_after_the_first_is_killed_a_new_start_works",
+        "tests/test_vitals_one_owner.py::test_two_different_folders_both_start",
+        "tests/test_wave2_r2_liveness_datadir.py::test_a_second_vitals_process_on_one_data_dir_is_refused"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
       "id": "cl-1820-a-slash-or-boost-that-is-not-finite-is-refused",
       "source": "CHANGELOG.md",
       "text": "**A slash or boost must be a finite number.** Infinity, NaN, or a whole number too large for a float is refused with a `ValueError`, and nothing is saved.",

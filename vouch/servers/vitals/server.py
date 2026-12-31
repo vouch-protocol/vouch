@@ -1736,15 +1736,36 @@ def _lock_is_held_elsewhere(exc: OSError) -> bool:
     return exc.errno in busy
 
 
+def _lock_holder_pid(path: str) -> Optional[int]:
+    """The pid the lock holder wrote into the lock file, or None when there is
+    none to read. The pid starts at byte 1: on Windows the locked byte 0 cannot
+    be read by another process, so the pid is kept past it."""
+    try:
+        fd = os.open(path, os.O_RDONLY)
+    except OSError:
+        return None
+    try:
+        os.lseek(fd, 1, os.SEEK_SET)
+        text = os.read(fd, 32).decode("ascii", "replace").strip()
+    except OSError:
+        return None
+    finally:
+        os.close(fd)
+    return int(text) if text.isdigit() else None
+
+
 def _hold_data_dir(data_dir: str) -> None:
     """Take the data directory for this process, or refuse when another
     process (another vitals service) holds it. Taking it again in this process is
     a no-op: revocations written from one process are merged, never lost.
 
-    The lock is an advisory file lock (flock), which only a local disk keeps
-    reliably: keep the data directory on a local disk, never on a network
-    share. A file system that cannot lock at all is refused with its own
-    error, never reported as "in use"."""
+    The lock is an exclusive, non-blocking file lock (flock, or msvcrt.locking
+    on Windows), taken before anything else is written in the folder. The
+    operating system lets go of it when the holder exits, even on a crash, so a
+    lock file left on disk never blocks a fresh start. Only a local disk keeps
+    such a lock reliably: keep the data directory on a local disk, never on a
+    network share. A file system that cannot lock at all is refused with its
+    own error, never reported as "in use"."""
     from vouch.keys import _try_lock
 
     real = os.path.realpath(data_dir)
@@ -1756,7 +1777,8 @@ def _hold_data_dir(data_dir: str) -> None:
             fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o600)
         except OSError as e:
             raise VitalsSetupError(
-                f"cannot use the data directory {data_dir}: {_short(e)}"
+                f"cannot write to the data directory {data_dir} ({_short(e)}): revocations "
+                "could not be kept across a restart"
             ) from None
         try:
             _try_lock(fd)
@@ -1767,14 +1789,17 @@ def _hold_data_dir(data_dir: str) -> None:
                     f"cannot lock the data directory {data_dir} ({_short(e)}): the file "
                     "system may not support file locks. Keep the data directory on a local disk"
                 ) from None
+            pid = _lock_holder_pid(path)
+            holder = f" (pid {pid})" if pid is not None else ""
             raise VitalsSetupError(
-                f"the data directory {data_dir} is in use by another vouch vitals. Give "
-                "each vitals service its own --data-dir: two that share one would overwrite each "
-                "other's revocations"
+                f"another vitals service{holder} already uses {data_dir}. Stop it, or choose "
+                "another --data-dir: two services on one folder would overwrite each other's "
+                "records"
             ) from None
         try:
             os.ftruncate(fd, 0)
-            os.write(fd, f"{os.getpid()}\n".encode("ascii"))
+            os.lseek(fd, 0, os.SEEK_SET)
+            os.write(fd, f"\n{os.getpid()}\n".encode("ascii"))
         except OSError:
             pass  # the pid is only a hint for the operator
         _HELD_DATA_DIRS[real] = fd
@@ -1782,9 +1807,8 @@ def _hold_data_dir(data_dir: str) -> None:
 
 def _check_data_dir(data_dir: str) -> None:
     """Refuse a data directory that is not safe or not usable: one that is
-    not a folder, belongs to another user, that other users can change (they
-    could swap the revocation file), or that this process cannot write to
-    (a revocation would then be lost at the next restart).
+    not a folder, belongs to another user, or that other users can change
+    (they could swap the revocation file). Nothing is written here.
 
     The owner and permission checks run on POSIX systems only: Windows keeps
     no POSIX owner or mode bits, so there the folder's access rules are the
@@ -1801,6 +1825,11 @@ def _check_data_dir(data_dir: str) -> None:
             f"cannot use the data directory {data_dir}: {problem}. Use a folder of your own "
             "that only you can change (chmod 700)"
         )
+
+
+def _check_data_dir_writable(data_dir: str) -> None:
+    """Refuse a data directory this process cannot write to: a revocation
+    would then be lost at the next restart. Runs once the folder is held."""
     probe = os.path.join(data_dir, f".write-probe.{os.getpid()}.{threading.get_ident()}")
     try:
         fd = os.open(probe, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
@@ -1819,7 +1848,8 @@ def _check_data_dir(data_dir: str) -> None:
 
 def _revocation_registry(data_dir: str) -> Tuple[RevocationRegistry, str]:
     """A local-only registry kept in `data_dir`, made (mode 0700) if missing.
-    The folder is checked and held for this process first."""
+    The folder is checked and held for this process first: a second vitals
+    service on the same folder is refused before it writes anything there."""
     try:
         os.makedirs(data_dir, mode=0o700, exist_ok=True)
     except OSError as e:
@@ -1828,6 +1858,7 @@ def _revocation_registry(data_dir: str) -> Tuple[RevocationRegistry, str]:
         raise VitalsSetupError(f"the data directory {data_dir} is not a directory")
     _check_data_dir(data_dir)
     _hold_data_dir(data_dir)
+    _check_data_dir_writable(data_dir)
     store = _FileRevocationStore(os.path.join(data_dir, REVOCATION_FILE_NAME))
     return RevocationRegistry(local_store=store, check_remote=False), store.path
 
@@ -2483,6 +2514,10 @@ def build_vitals(args: Any) -> Tuple[FastAPI, str]:
     allowed_hosts = list(policy.network.allowed_hosts)
     quorum_listed = list(settings.quorum_members)
 
+    # Hold the data directory before anything is written: a second vitals
+    # service on the same folder is refused here, before it makes an identity.
+    data_dir = getattr(args, "data_dir", None) or _default_data_dir()
+    revocation, revocation_file = _revocation_registry(data_dir)
     did, private_jwk, created = _vitals_identity(args)
     signer = Signer(private_key=private_jwk, did=did)
     quorum_members: Optional[List[str]] = None
@@ -2493,8 +2528,6 @@ def build_vitals(args: Any) -> Tuple[FastAPI, str]:
                 "list every vitals service of the quorum, this one included"
             )
         quorum_members = sorted(set(quorum_listed))
-    data_dir = getattr(args, "data_dir", None) or _default_data_dir()
-    revocation, revocation_file = _revocation_registry(data_dir)
     agent_keys = _AgentKeys(agents)
     trusted = _trusted_authorities(getattr(args, "trusted_authorities", None) or [])
     try:
