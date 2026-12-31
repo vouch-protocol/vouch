@@ -99,13 +99,13 @@ import sys
 import threading
 
 from control_msgs.action import GripperCommand
+from geometry_msgs.msg import PoseStamped, PoseWithCovarianceStamped
 from nav2_msgs.action import NavigateToPose
+from nav_msgs.msg import Odometry
 import rclpy
 from rclpy.action import ActionClient
 from rclpy.executors import MultiThreadedExecutor
 from rclpy.node import Node
-from geometry_msgs.msg import PoseStamped, PoseWithCovarianceStamped
-from nav_msgs.msg import Odometry
 from std_msgs.msg import String
 from vouch import Signer
 from vouch.integrations.gemini_robotics import (
