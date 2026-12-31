@@ -39,7 +39,7 @@ final class LimitBudgetTests: XCTestCase {
     private func budget(daily: String = "100") throws -> (credential: String, key: String, agent: String) {
         let boss = try AgentIdentity.create()
         let agent = try AgentIdentity.create()
-        let credential = try buildBudgetCredential(boss, subjectDid: agent.did, currency: "USD", daily: daily)
+        let credential = try buildBudgetCredential(boss, subjectDid: agent.did, currency: "USD", daily: daily, postQuantum: false)
         return (credential, try Multikey.encodeEd25519Public(boss.publicKey), agent.did)
     }
 
@@ -62,7 +62,7 @@ final class LimitBudgetTests: XCTestCase {
                 let verifier =
                     verifiers[which]
                     ?? BudgetVerifier(
-                        credentials[number("credential")].text, publicKey: key, agentDid: agent, store: store)
+                        credentials[number("credential")].text, publicKey: key, agentDid: agent, store: store, requirePostQuantum: false)
                 verifiers[which] = verifier
                 let now = try step["now"]?.string.map { try XCTUnwrap(ISO8601DateFormatter().date(from: $0)) }
                 let amount = step["amount"]?.string ?? ""
@@ -119,7 +119,7 @@ final class LimitBudgetTests: XCTestCase {
         defer { try? FileManager.default.removeItem(atPath: path) }
         let (credential, key, agent) = try budget()
         func open() -> BudgetVerifier {
-            BudgetVerifier(credential, publicKey: key, agentDid: agent, store: FileLimitStore(path))
+            BudgetVerifier(credential, publicKey: key, agentDid: agent, store: FileLimitStore(path), requirePostQuantum: false)
         }
         XCTAssertTrue(try open().checkAndRecord("60", currency: "USD").allowed)
         // The same payment again, after a restart.
@@ -138,21 +138,21 @@ final class LimitBudgetTests: XCTestCase {
 
     func testAStoreThatCannotSayRefuses() throws {
         let (credential, key, agent) = try budget()
-        let down = BudgetVerifier(credential, publicKey: key, agentDid: agent, store: DownStore())
+        let down = BudgetVerifier(credential, publicKey: key, agentDid: agent, store: DownStore(), requirePostQuantum: false)
         for verdict in [try down.checkPayment("1", currency: "USD"), try down.checkAndRecord("1", currency: "USD")] {
             XCTAssertFalse(verdict.allowed)
             XCTAssertEqual(verdict.reasons, ["limit_store_unavailable"])
         }
         XCTAssertThrowsError(try down.recordPayment("1"))
         XCTAssertThrowsError(try down.resetTotals())
-        let busy = BudgetVerifier(credential, publicKey: key, agentDid: agent, store: BusyStore())
+        let busy = BudgetVerifier(credential, publicKey: key, agentDid: agent, store: BusyStore(), requirePostQuantum: false)
         XCTAssertEqual(try busy.checkAndRecord("1", currency: "USD").reasons, ["limit_store_busy"])
     }
 
     func testALimitFileThatWentAwayRefuses() throws {
         let (credential, key, agent) = try budget()
         let path = limitFile()
-        let verifier = BudgetVerifier(credential, publicKey: key, agentDid: agent, store: FileLimitStore(path))
+        let verifier = BudgetVerifier(credential, publicKey: key, agentDid: agent, store: FileLimitStore(path), requirePostQuantum: false)
         XCTAssertTrue(try verifier.checkAndRecord("70", currency: "USD").allowed)
         try FileManager.default.removeItem(atPath: path)
         XCTAssertFalse(try verifier.checkAndRecord("70", currency: "USD").allowed)
@@ -161,14 +161,14 @@ final class LimitBudgetTests: XCTestCase {
 
     func testBadInputIsRefused() throws {
         let (credential, key, agent) = try budget()
-        let verifier = BudgetVerifier(credential, publicKey: key, agentDid: agent, store: MemoryLimitStore())
+        let verifier = BudgetVerifier(credential, publicKey: key, agentDid: agent, store: MemoryLimitStore(), requirePostQuantum: false)
         for amount in ["", "-1", "1e3", "nan", "0"] {
             XCTAssertNotEqual(try? verifier.checkAndRecord(amount, currency: "USD").allowed, true, amount)
         }
         let other = try AgentIdentity.create()
         let wrongKey = BudgetVerifier(
             credential, publicKey: try Multikey.encodeEd25519Public(other.publicKey), agentDid: agent,
-            store: MemoryLimitStore())
+            store: MemoryLimitStore(), requirePostQuantum: false)
         XCTAssertFalse(try wrongKey.checkAndRecord("1", currency: "USD").allowed)
         XCTAssertThrowsError(try wrongKey.recordPayment("1"))
     }
@@ -178,7 +178,7 @@ final class LimitBudgetTests: XCTestCase {
         let path = limitFile()
         defer { try? FileManager.default.removeItem(atPath: path) }
         for store in [MemoryLimitStore() as LimitStore, FileLimitStore(path)] {
-            let verifier = BudgetVerifier(credential, publicKey: key, agentDid: agent, store: store)
+            let verifier = BudgetVerifier(credential, publicKey: key, agentDid: agent, store: store, requirePostQuantum: false)
             let lock = NSLock()
             var yes = 0
             DispatchQueue.concurrentPerform(iterations: 16) { _ in
@@ -204,7 +204,7 @@ final class LimitBudgetTests: XCTestCase {
             var yes = 0
             var other: [String] = []
             DispatchQueue.concurrentPerform(iterations: 48) { _ in
-                let verifier = BudgetVerifier(credential, publicKey: key, agentDid: agent, store: store())
+                let verifier = BudgetVerifier(credential, publicKey: key, agentDid: agent, store: store(), requirePostQuantum: false)
                 let verdict = try? verifier.checkAndRecord("1", currency: "USD")
                 lock.lock()
                 defer { lock.unlock() }
@@ -212,7 +212,7 @@ final class LimitBudgetTests: XCTestCase {
             }
             XCTAssertEqual(yes, 10)
             XCTAssertEqual(Set(other), ["over_daily"])
-            let after = BudgetVerifier(credential, publicKey: key, agentDid: agent, store: store())
+            let after = BudgetVerifier(credential, publicKey: key, agentDid: agent, store: store(), requirePostQuantum: false)
             XCTAssertEqual(try after.checkPayment("1", currency: "USD").reasons, ["over_daily"])
         }
     }
@@ -231,7 +231,7 @@ final class LimitBudgetTests: XCTestCase {
         func judge(_ amount: String) throws -> BudgetVerdict {
             try verifyMandateWithinBudget(
                 credential, mandate: "{\"amount\":\"\(amount)\",\"currency\":\"USD\"}", budgetPublicKey: key,
-                agentDid: agent)
+                agentDid: agent, requirePostQuantum: false)
         }
         XCTAssertTrue(try judge("10").allowed)
         XCTAssertFalse(try judge("101").allowed)

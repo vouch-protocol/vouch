@@ -217,6 +217,13 @@ public sealed class RobotGrantOptions
     /// <summary>The call rate, for example {"limit": 30, "window": "PT1M"}, or null.</summary>
     public JsonObject? Rate { get; init; }
 
+    /// <summary>
+    /// The tools that need a person's approval, for example ["grip"]. Every
+    /// guard under the grant asks a person before they run, and a step handed
+    /// to the robot's controller may then do only what the other tools may do.
+    /// </summary>
+    public IReadOnlyList<string> NeedsApproval { get; init; } = Array.Empty<string>();
+
     /// <summary>The resource (null: robot/&lt;robot DID&gt;).</summary>
     public string? Resource { get; init; }
 
@@ -650,12 +657,12 @@ public sealed class RobotTools : IDisposable
     }
 
     // Run a rule that signs (check, readPeer and signedRecord) on req, a
-    // request from Base. The robot's seed and, with withMldsa, its ML-DSA key
+    // request from Base. The robot's seed and, when it has one, its ML-DSA key
     // pair go into the request's bytes only for the call
     // (VouchRules.RobotToolRulesSigned), so req never holds them, and the
     // copies taken here are wiped after the call. The lock keeps Dispose from
     // clearing a key while it is copied.
-    private JsonObject SignedRules(JsonObject req, bool withMldsa = true)
+    private JsonObject SignedRules(JsonObject req)
     {
         byte[] seed;
         byte[]? secret = null;
@@ -664,7 +671,7 @@ public sealed class RobotTools : IDisposable
             ThrowIfDisposed();
             seed = GC.AllocateUninitializedArray<byte>(_seed.Length, pinned: true);
             _seed.CopyTo(seed, 0);
-            if (withMldsa && _mldsaSecret != null)
+            if (_mldsaSecret != null)
             {
                 secret = GC.AllocateUninitializedArray<byte>(_mldsaSecret.Length, pinned: true);
                 _mldsaSecret.CopyTo(secret, 0);
@@ -828,13 +835,13 @@ public sealed class RobotTools : IDisposable
         lock (_mu) return _trailText.ToString();
     }
 
-    /// <summary>The whole audit trail, signed by the robot (a VouchAuditTrailExport).</summary>
+    /// <summary>The whole audit trail, signed by the robot (a VouchAuditTrailExport): two signatures,
+    /// or the Ed25519 one alone when the guard runs with PostQuantum false.</summary>
     public JsonObject? SignedRecord()
     {
         var req = Base("signedRecord");
         req["text"] = TrailText();
-        // The export is signed with the Ed25519 key alone.
-        JsonObject answer = SignedRules(req, withMldsa: false);
+        JsonObject answer = SignedRules(req);
         return answer["export"] is JsonObject export ? (JsonObject)export.DeepClone() : null;
     }
 
@@ -1328,6 +1335,7 @@ public sealed class RobotTools : IDisposable
         };
         if (options.Limits != null) req["limits"] = Plain(options.Limits);
         if (options.Rate != null) req["rate"] = Plain(options.Rate);
+        if (options.NeedsApproval is { Count: > 0 }) req["needsApproval"] = Texts(options.NeedsApproval);
         if (!string.IsNullOrEmpty(options.Resource)) req["resource"] = options.Resource;
         if (!string.IsNullOrEmpty(options.GrantId)) req["grantId"] = options.GrantId;
         return VouchRules.RobotToolRulesSigned(req, "operator", operatorDid, RequireSeed(operatorSeed, "operatorSeed"),
@@ -1342,7 +1350,12 @@ public sealed class RobotTools : IDisposable
     /// both proofs checked, no revocation
     /// (<paramref name="statusLists"/> fetches a list by URL; null fetches
     /// none), the point inside the signed work area and the force, speed,
-    /// people-near flag and zone inside the signed limits.
+    /// people-near flag and zone inside the signed limits. When the order
+    /// carries handOffLimits (another tool needs a person's approval), the
+    /// command must fit them too, and those reasons start with
+    /// "hand_off_limits: ". A hand-off order with no such limits, under a grant
+    /// that names tools needing approval, is refused as order_not_verified,
+    /// unless its own tool is on that list.
     /// </summary>
     public static MotorCheck CheckMotorCommand(JsonObject order, string robotDid, JsonObject trust, MotorCommand command, Func<string, JsonObject?>? statusLists = null)
     {

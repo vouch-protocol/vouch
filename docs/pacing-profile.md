@@ -221,8 +221,8 @@ pre-registration before its challenge window. A log index that a signer writes
 into its own record shows nothing, because the signer can write any number.
 
 So these checks take a log the verifier trusts. The verifier names the log by its
-public key and its log identifier, and holds a current Signed Tree Head of its own
-(`TrustedLog(public_key=..., log_id=..., head=...)`). The identifier is required,
+two public keys and its log identifier, and holds a current Signed Tree Head of its own
+(`TrustedLog(public_key=..., mldsa_public_key=..., log_id=..., head=...)`). The identifier is required,
 because one key can sign heads for several logs, and an index in one log says
 nothing about order in another. For the same reason `sign_tree_head` takes the
 identifier as a required argument. The head is required too, and a check without

@@ -53,6 +53,7 @@ from __future__ import annotations
 import asyncio
 import contextvars
 import copy
+import dataclasses
 import functools
 import hashlib
 import inspect
@@ -114,6 +115,11 @@ _ZONE_NAME = "zone"
 
 #: How long a signed order for a hand-off tool holds, in seconds.
 ORDER_SECONDS = 300
+#: The member of a hand-off order that holds the narrower limits its motor
+#: commands must fit, when another tool needs a person's approval.
+_HAND_OFF_LIMITS = "handOffLimits"
+#: Each limit a hand-off order can narrow: the tool's amount and the limit's name.
+_HAND_OFF_DIMENSIONS = (("force", "maxForceN"), ("speed", "maxSpeedMps"))
 #: How old a robot-to-robot message may be when it arrives, in seconds.
 PEER_MESSAGE_SECONDS = 120
 
@@ -163,7 +169,10 @@ class RobotTool:
             the robot's own controller (a vision-language-action model). The
             call is signed together with the robot's physical limits, so the
             controller checks each motor command itself
-            (:func:`check_motor_command`).
+            (:func:`check_motor_command`). When another tool needs a person's
+            approval, the order is narrowed to what the tools that run without
+            a person may do, and setup refuses a tool set where that cannot
+            keep a hand-off step from doing what the other tool waits for.
     """
 
     position: Optional[Tuple[str, str, str]] = None
@@ -287,6 +296,7 @@ def issue_robot_grant(
     valid_seconds: int,
     limits: Optional[Dict[str, Any]] = None,
     rate: Optional[Dict[str, Any]] = None,
+    needs_approval: Optional[Sequence[str]] = None,
     resource: Optional[str] = None,
     grant_id: Optional[str] = None,
     post_quantum: bool = True,
@@ -299,7 +309,10 @@ def issue_robot_grant(
     - ``toolGrant``: a delegation grant naming the tools the robot may call
       (its actions), on the resource ``resource`` (default ``robot/<DID>``),
       and, when given, the call ``rate`` (for example
-      ``{"limit": 30, "window": "PT1M"}``: at most 30 calls a minute);
+      ``{"limit": 30, "window": "PT1M"}``: at most 30 calls a minute) and
+      the tools in ``needs_approval`` (for example ``["grip"]``): every guard
+      under the grant asks a person before they run, and a step it hands to
+      the robot's controller may do only what its other tools may do;
     - ``areaGrant``: a geoscoped grant with the work area (a box, sphere or
       altitude band in meters) and, when given, the physical ``limits``
       (``maxForceN``, ``maxSpeedMps``, ``maxSpeedNearHumansMps``,
@@ -337,6 +350,17 @@ def issue_robot_grant(
     }
     if rate is not None:
         intent["rate"] = dict(rate)
+    if isinstance(needs_approval, str):
+        raise ValueError('needs_approval must list the tools, for example ["grip"]')
+    gated: List[str] = []
+    for name in needs_approval or ():
+        if not isinstance(name, str) or name not in names or name in gated:
+            raise ValueError(
+                f"needs_approval must list tools the grant names, once each, got {name!r}"
+            )
+        gated.append(name)
+    if gated:
+        intent["needsApproval"] = gated
     tool_grant = signer_grant(signer, None).grant(
         signer,
         intent,
@@ -836,7 +860,14 @@ def check_motor_command(
     - ``point`` (meters, in the work area's frame) is inside the work area;
     - the force, speed, people-near flag, zone and time of day fit the
       physical limits. A value the limits need but the command leaves out is
-      refused, and ``near_humans`` left as None counts as a person near.
+      refused, and ``near_humans`` left as None counts as a person near;
+    - when another tool needs a person's approval, the order carries
+      ``handOffLimits``: the most force and speed the tools that run without
+      a person may use. The command must fit them too, and those reasons start
+      with ``hand_off_limits:``. A hand-off order under a grant that names
+      tools needing approval (``needs_approval`` in
+      :func:`issue_robot_grant`) and carries no such limits is refused as
+      ``order_not_verified``.
 
     ``post_quantum=False`` is the opt-out, for a robot whose guard runs with
     it: an order or grant signed with the Ed25519 key alone is accepted when
@@ -891,6 +922,16 @@ def check_motor_command(
         or not all(isinstance(g, dict) for g in grants)
     ):
         return MotorCheck(False, ["order_not_verified"])
+    # A grant that names tools needing a person's approval holds every hand-off
+    # order made under it to the hand-off limits, unless the hand-off tool
+    # itself needs approval. An order without them was not made by a guard that
+    # follows the grant.
+    for g in grants:
+        listed = _approval_tools(g)
+        if listed is None or (
+            listed and intent.get("action") not in listed and _HAND_OFF_LIMITS not in intent
+        ):
+            return MotorCheck(False, ["order_not_verified"])
     code = _revocation_code(grants + [area_grant], trust, status_lists, moment, trust_mldsa)
     if code:
         return MotorCheck(False, [code], instruction)
@@ -905,21 +946,86 @@ def check_motor_command(
         here = []
     if len(here) != 3 or None in here or not geoscope_permits(subject, here):
         return MotorCheck(False, ["outside_area"], instruction)
+    action = PhysicalAction(
+        force_n=force_n,
+        speed_mps=speed_mps,
+        near_humans=near_humans,
+        zone=zone,
+        time_hm=moment.astimezone().strftime("%H:%M"),
+    )
     scope = subject.get("physicalScope")
     if scope is not None:
-        result = check_physical_action(
-            scope,
-            PhysicalAction(
-                force_n=force_n,
-                speed_mps=speed_mps,
-                near_humans=near_humans,
-                zone=zone,
-                time_hm=moment.astimezone().strftime("%H:%M"),
-            ),
-        )
+        result = check_physical_action(scope, action)
         if not result.ok:
             return MotorCheck(False, ["over_limits"] + list(result.reasons), instruction)
+    if _HAND_OFF_LIMITS in intent:
+        # The robot signed narrower limits into the order: what its tools that
+        # run without a person may do. They only narrow the work area's limits.
+        result = check_physical_action(intent[_HAND_OFF_LIMITS], action)
+        if not result.ok:
+            reasons = [f"hand_off_limits: {r}" for r in result.reasons]
+            return MotorCheck(False, ["over_limits"] + reasons, instruction)
     return MotorCheck(True, [], instruction)
+
+
+def _approval_tools(tool_grant: Any) -> Optional[List[str]]:
+    """The tools the operator's grant says need a person's approval (the
+    ``needsApproval`` list in the tool grant's intent), or None when the list
+    cannot be read. A grant with no list names none."""
+    subject = tool_grant.get("credentialSubject") if isinstance(tool_grant, dict) else None
+    intent = subject.get("intent") if isinstance(subject, dict) else None
+    listed = intent.get("needsApproval", []) if isinstance(intent, dict) else []
+    if not isinstance(listed, list) or not all(isinstance(n, str) and n for n in listed):
+        return None
+    return list(listed)
+
+
+def _hand_off_limits(tools: Sequence[RobotTool], scope: Any) -> Dict[str, Any]:
+    """What a hand-off step may do when no person approves it: at most what the
+    tools that run without a person may do (``tools``), within the work area's
+    limits ``scope``.
+
+    For each of force and speed, a tool's fixed amount counts, and a tool that
+    reads the amount from its arguments (or does not say) counts as the work
+    area's limit. The highest one is the hand-off limit. When the work area
+    has no limit there, and a tool may use any amount, there is no hand-off
+    limit for it either.
+    """
+    limits: Dict[str, Any] = {}
+    for dim, key in _HAND_OFF_DIMENSIONS:
+        given = scope.get(key) if isinstance(scope, dict) else None
+        cap = given if _finite(given) and given >= 0 else None  # None: no limit
+        top: Any = 0
+        for spec in tools:
+            fixed = getattr(spec, dim)
+            if _finite(fixed):
+                value: Any = max(fixed, 0)
+                if cap is not None:
+                    value = min(value, cap)
+            else:
+                value = cap
+            if value is None:
+                top = None
+                break
+            top = max(top, value)
+        if top is not None:
+            limits[key] = top
+    return limits
+
+
+def _held_apart(spec: RobotTool, limits: Dict[str, Any]) -> bool:
+    """Whether the hand-off limits keep a hand-off step from doing what the
+    tool ``spec`` (one that needs a person) does: the tool uses some force or
+    speed above zero that the hand-off limits hold at zero. A hand-off tool
+    can ask for anything in its instruction, so it is never held apart."""
+    if spec.instruction:
+        return False
+    for dim, key in _HAND_OFF_DIMENSIONS:
+        amount = getattr(spec, dim)
+        above_zero = isinstance(amount, (str, tuple)) or (_finite(amount) and amount > 0)
+        if above_zero and key in limits and limits[key] == 0:
+            return True
+    return False
 
 
 # ---------------------------------------------------------------------------
@@ -1107,6 +1213,14 @@ class RobotTools:
         self.tools: List[Callable[..., Any]] = []
         for func in tools:
             self._add(func)
+        # A tool the operator's grant says needs a person's approval needs it
+        # here too, whatever its @robot_tool says.
+        self._grant_gates = _approval_tools(grant["toolGrant"])
+        if self._grant_gates is None:
+            raise ValueError("the grant's needsApproval must list tool names")
+        for t in self._tools.values():
+            if t.name in self._grant_gates and not t.spec.needs_approval:
+                t.spec = dataclasses.replace(t.spec, needs_approval=True)
         if any(t.spec.needs_approval for t in self._tools.values()):
             if approve is None or not self._approvers:
                 raise ValueError(
@@ -1115,6 +1229,7 @@ class RobotTools:
                 )
             if threshold > len(self._approvers):
                 raise ValueError("threshold is more than the number of approvers")
+        self._hand_off_limits = self._narrow_hand_offs()
         for t in self._tools.values():
             if (
                 t.spec.position is None
@@ -1126,6 +1241,60 @@ class RobotTools:
                     f"{t.name} names no point to move to, so give where= "
                     "(a function that returns the robot's position [x, y, z] in meters)"
                 )
+
+    def _narrow_hand_offs(self) -> Optional[Dict[str, Any]]:
+        """The limits signed into each order of a hand-off tool that runs with
+        no person's approval, when another tool needs one (here, or in the
+        grant's ``needsApproval`` list); else None.
+
+        A ValueError when those limits cannot keep a hand-off step from doing
+        what a tool that needs a person does: then the hand-off tool needs a
+        person's approval too."""
+        listed = self._grant_gates or []
+        # A hand-off order that waited for a person carries no limits, and the
+        # controller accepts that only for a tool on the grant's list.
+        unlisted = [
+            t.name
+            for t in self._tools.values()
+            if listed and t.spec.instruction and t.spec.needs_approval and t.name not in listed
+        ]
+        if unlisted:
+            names = ", ".join(unlisted)
+            one = len(unlisted) == 1
+            raise ValueError(
+                f"{names} {'needs' if one else 'need'} a person's approval, and the grant's "
+                f"needs_approval leaves {'it' if one else 'them'} out, so the robot's controller "
+                f"would refuse {'its' if one else 'their'} orders: add {names} to the grant's "
+                f"needs_approval"
+            )
+        hand_offs = [
+            t.name for t in self._tools.values() if t.spec.instruction and not t.spec.needs_approval
+        ]
+        gated = [t for t in self._tools.values() if t.spec.needs_approval]
+        if not hand_offs or not (gated or listed):
+            return None
+        subject = self._grant["areaGrant"].get("credentialSubject")
+        scope = subject.get("physicalScope") if isinstance(subject, dict) else None
+        free = [
+            t.spec
+            for t in self._tools.values()
+            if not t.spec.instruction and not t.spec.needs_approval
+        ]
+        limits = _hand_off_limits(free, scope)
+        blocker = next((t.name for t in gated if not _held_apart(t.spec, limits)), None)
+        # This guard cannot tell what a tool on the grant's list that it does
+        # not have does, so no limit keeps a hand-off step from it.
+        if blocker is None:
+            blocker = next((n for n in listed if n not in self._tools), None)
+        if blocker is not None:
+            verb = "hands" if len(hand_offs) == 1 else "hand"
+            names = ", ".join(hand_offs)
+            raise ValueError(
+                f"{names} {verb} steps to the robot's controller with no person's "
+                f"approval, and the robot's limits cannot keep those steps from doing "
+                f"what {blocker} needs approval for, so mark {names} needs_approval=True"
+            )
+        return limits
 
     def _add(self, func: Callable[..., Any]) -> None:
         if not callable(func):
@@ -1412,6 +1581,8 @@ class RobotTools:
         if tool.spec.instruction:
             extra["instruction"] = args.get(tool.spec.instruction)
             extra["areaGrant"] = self._grant["areaGrant"]
+            if self._hand_off_limits is not None and not tool.spec.needs_approval:
+                extra[_HAND_OFF_LIMITS] = dict(self._hand_off_limits)
         try:
             credential = sign_intent(
                 tool.name,

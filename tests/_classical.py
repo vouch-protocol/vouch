@@ -127,6 +127,7 @@ DEFAULTS: List[Tuple[str, str, str]] = [
     ("vouch.accountability.outcomes", "verify_attestation_reasons", "require_post_quantum"),
     ("vouch.accountability.outcomes", "verify_commitment", "require_post_quantum"),
     ("vouch.accountability.outcomes", "verify_commitment_reasons", "require_post_quantum"),
+    ("vouch.profiles.pacing.ordering", "TrustedLog.__init__", "require_post_quantum"),
     ("vouch.accountability.transparency", "check_consistency", "require_post_quantum"),
     ("vouch.accountability.transparency", "check_inclusion", "require_post_quantum"),
     ("vouch.accountability.transparency", "sign_tree_head", "post_quantum"),

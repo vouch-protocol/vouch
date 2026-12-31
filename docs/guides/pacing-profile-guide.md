@@ -59,7 +59,7 @@ Every party needs a key pair and a DID. Every party also needs one shared, appen
 
 The log matters more than it first appears. Many pacing checks turn on a question of order: was the safety policy fixed before the result came in? Was the commitment made before the round closed? A date or a position number a party writes into its own record proves nothing, because it can write any number it likes.
 
-So the verifier names a log it trusts, by the log's public key and its name. Each record that needs a place in time is appended to that log. The verifier holds its own current Signed Tree Head, and every position is proven against it with an inclusion proof. Without a trusted log, the ordering checks refuse with `ordering_not_proven`. A verifier that is happy with the signers' own numbers can pass `allow_asserted_ordering=True`, and the result then says `"asserted"`, so the weaker basis stays visible.
+So the verifier names a log it trusts, by the log's two public keys and its name. Each record that needs a place in time is appended to that log. The verifier holds its own current Signed Tree Head, and every position is proven against it with an inclusion proof. Without a trusted log, the ordering checks refuse with `ordering_not_proven`. A verifier that is happy with the signers' own numbers can pass `allow_asserted_ordering=True`, and the result then says `"asserted"`, so the weaker basis stays visible.
 
 In this walkthrough the keys are handed from party to party directly. In a real deployment each verifier resolves the DIDs itself.
 
@@ -120,7 +120,12 @@ class SharedLog:
         return sign_tree_head(self.signer, self.log, log_id=self.log_id)
 
     def trusted(self, head):
-        return TrustedLog(public_key=self.keypair.public_key_jwk, log_id=self.log_id, head=head)
+        return TrustedLog(
+            public_key=self.keypair.public_key_jwk,
+            mldsa_public_key=self.signer.public_key_mldsa_multikey(),
+            log_id=self.log_id,
+            head=head,
+        )
 
 
 shared = SharedLog()

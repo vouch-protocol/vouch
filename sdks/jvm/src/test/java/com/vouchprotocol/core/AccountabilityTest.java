@@ -27,7 +27,9 @@ class AccountabilityTest {
     private static final String OTHER_KEY = "iojj3XQJ8ZX9UtstPLpdcspnCb8dlBIb83SIAbQPb1w=";
     private static final String SIGNER = "{\"did\":\"did:web:agent.example\",\"verificationMethod\":"
             + "\"did:web:agent.example#key-1\",\"created\":\"2026-01-01T00:00:00Z\","
-            + "\"seed\":\"FRUVFRUVFRUVFRUVFRUVFRUVFRUVFRUVFRUVFRUVFRU=\"}";
+            + "\"seed\":\"FRUVFRUVFRUVFRUVFRUVFRUVFRUVFRUVFRUVFRUVFRU=\",\"postQuantum\":false}";
+    // These tests are about other rules, so their records have the Ed25519 signature alone.
+    private static final RecordChecking ONE = new RecordChecking().requirePostQuantum(false);
 
     private static final Path VECTORS = Paths.get("..", "..", "test-vectors").toAbsolutePath().normalize();
 
@@ -89,6 +91,8 @@ class AccountabilityTest {
                 request.put(names.getOrDefault(arg, arg),
                         paths ? ((List<?>) value).stream().map(p -> folder + p).toList() : value);
             });
+            // The shared records have the Ed25519 signature alone.
+            request.put("requirePostQuantum", false);
             String got = Accountability.buildHistory(write(request)).replace(folder, "");
             assertEquals(Vouch.canonicalize(write(map(item).get("answer"))), Vouch.canonicalize(got));
             Map<String, Object> answer = JsonReader.object(got);
@@ -274,22 +278,22 @@ class AccountabilityTest {
         assertEquals(before, Files.readString(path));
 
         String head = document(trail.signedHead(SIGNER));
-        assertTrue(ok(AuditTrail.read(path.toString(), head, KEY)));
-        assertFalse(ok(AuditTrail.read(path.toString(), head, OTHER_KEY)));
-        assertEquals(2, new AuditTrail(path.toString(), head, KEY).provenCount());
+        assertTrue(ok(AuditTrail.read(path.toString(), head, KEY, ONE)));
+        assertFalse(ok(AuditTrail.read(path.toString(), head, OTHER_KEY, ONE)));
+        assertEquals(2, new AuditTrail(path.toString(), head, KEY, ONE).provenCount());
 
         String exported = document(trail.signedExport(SIGNER));
-        assertTrue(ok(Accountability.verifyExport(write(Map.of("document", exported, "publicKey", KEY)))));
-        assertFalse(ok(Accountability.verifyExport(write(Map.of("document", exported, "publicKey", OTHER_KEY)))));
+        assertTrue(ok(Accountability.verifyExport(write(Map.of("document", exported, "publicKey", KEY, "requirePostQuantum", false)))));
+        assertFalse(ok(Accountability.verifyExport(write(Map.of("document", exported, "publicKey", OTHER_KEY, "requirePostQuantum", false)))));
         assertFalse(ok(Accountability.verifyExport(
-                write(Map.of("document", exported.replace("read_file", "rm_file"), "publicKey", KEY)))));
+                write(Map.of("document", exported.replace("read_file", "rm_file"), "publicKey", KEY, "requirePostQuantum", false)))));
 
         Files.writeString(path, before.replace("read_file", "rm_file"));
         assertFalse(ok(trail.verify()));
         assertThrows(Vouch.VouchException.class, () -> new AuditTrail(path.toString()));
         Files.writeString(path, before.substring(0, before.indexOf('\n') + 1));
         assertTrue(ok(trail.verify()));
-        assertFalse(ok(AuditTrail.read(path.toString(), head, KEY)));
+        assertFalse(ok(AuditTrail.read(path.toString(), head, KEY, ONE)));
     }
 
     @Test
@@ -297,15 +301,16 @@ class AccountabilityTest {
         String commit = Accountability.commitOutcome("{\"signer\":" + SIGNER
                 + ",\"claim\":{\"price\":10},\"settlement\":{\"method\":\"oracle\",\"resolutionCriteria\":\"close\"}}");
         String commitment = document(commit);
-        assertTrue(ok(Accountability.verifyCommitment(write(Map.of("commitment", commitment, "publicKey", KEY)))));
-        assertFalse(ok(Accountability.verifyCommitment(write(Map.of("commitment", commitment, "publicKey", OTHER_KEY)))));
+        assertTrue(ok(Accountability.verifyCommitment(write(Map.of("commitment", commitment, "publicKey", KEY, "requirePostQuantum", false)))));
+        assertFalse(ok(Accountability.verifyCommitment(write(Map.of("commitment", commitment, "publicKey", OTHER_KEY, "requirePostQuantum", false)))));
         assertFalse(ok(Accountability.verifyCommitment(
-                write(Map.of("commitment", commitment.replace("oracle", "friend"), "publicKey", KEY)))));
+                write(Map.of("commitment", commitment.replace("oracle", "friend"), "publicKey", KEY, "requirePostQuantum", false)))));
 
         String attested = document(Accountability.attestOutcome("{\"signer\":" + SIGNER + ",\"commitment\":"
                 + quote(commitment) + ",\"outcome\":{\"price\":11},\"secret\":" + quote((String) field(commit, "secret")) + "}"));
         Function<String, Boolean> holds = text -> ok(Accountability.verifyAttestation(write(Map.of(
-                "attestation", text, "publicKey", KEY, "commitment", commitment, "committerPublicKey", KEY))));
+                "attestation", text, "publicKey", KEY, "commitment", commitment, "committerPublicKey", KEY,
+                "requirePostQuantum", false))));
         assertTrue(holds.apply(attested));
         assertFalse(holds.apply(attested.replace("11", "12")));
         assertThrows(Vouch.VouchException.class, () -> Accountability.attestOutcome("{\"signer\":" + SIGNER
@@ -320,7 +325,7 @@ class AccountabilityTest {
                 + "],\"validFrom\":\"2026-01-01T00:00:00Z\",\"now\":\"2026-01-01T00:00:00Z\"}"));
         java.util.function.BiFunction<String, Integer, String> ask = (text, amount) -> "{\"chain\":[" + quote(text)
                 + "],\"context\":" + quote("{\"action\":\"pay\",\"amount\":" + amount + "}") + ",\"rootIssuer\":"
-                + quote(DID) + ",\"now\":\"2026-01-01T00:10:00Z\"}";
+                + quote(DID) + ",\"now\":\"2026-01-01T00:10:00Z\",\"requirePostQuantum\":false}";
         Function<String, String> key = did -> MULTIKEY;
         assertTrue(ok(Reasoning.verifyCapability(ask.apply(link, 50), key, null)));
         assertFalse(ok(Reasoning.verifyCapability(ask.apply(link, 101), key, null)));

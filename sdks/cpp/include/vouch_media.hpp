@@ -71,7 +71,9 @@ inline std::string compute_file_digest(std::vector<uint8_t> data) {
 
 // Sign a file and get the record that goes beside it. `seed` is the 32-byte
 // private key. `members` takes "did", "displayName" and, as you like, "email",
-// "claim", "exif", "parent", "credentialType" and "credentials".
+// "claim", "exif", "parent", "credentialType" and "credentials". The record
+// carries two signatures (new in 5.1.0): add "mldsaSecretKey" and
+// "mldsaPublicKey" (standard base64), or "postQuantum": false.
 inline Json sign_image_native(const std::vector<uint8_t>& data, const std::vector<uint8_t>& seed,
                               Json members) {
   members.set("seedB64", Json::text(detail::base64_encode(seed)));
@@ -90,7 +92,9 @@ struct MediaHost {
 };
 
 // Check the record that goes beside `data`. `members` takes "publicKey" to pin
-// the signer's key and "minVersion". The answer has "valid", "reason", "did",
+// the signer's key and "minVersion". "mldsaPublicKey" (a "u" Multikey) is the
+// signer's ML-DSA key; "requirePostQuantum": false reads a record with one
+// signature, made with 5.0.0 or older. The answer has "valid", "reason", "did",
 // "claimed", "keySource" and "warning".
 inline Json verify_image_native(const std::vector<uint8_t>& data, const std::string& record,
                                 Json members = Json::object(), const MediaHost& host = {}) {
@@ -131,6 +135,9 @@ inline Json finish_image_native(const Json& m) { return run("recordFinish", m, f
 inline Json verify_media_chain(const Json& m) { return run("chain", m, false); }
 inline Json suggest_claim(const Json& m) { return run("suggestClaim", m, true); }
 inline Json generate_verify_shortlink(const Json& m) { return run("badge", m, false); }
+// Provenance and attribution records carry two signatures (new in 5.1.0).
+// Signing takes the ML-DSA keys or "postQuantum": false, and a check takes the
+// ML-DSA key or "requirePostQuantum": false.
 // What made an output, and whether it still fits.
 inline Json sign_inference_provenance(const Json& m) { return run("provenanceSign", m, true); }
 inline Json verify_inference_provenance(const Json& m) { return run("provenanceVerify", m, false); }
@@ -372,6 +379,9 @@ inline Json run(const char* fn, const Json& members, bool needs_now) {
   return detail::rule(vouch_tool_rules, detail::rule_request(fn, members, needs_now));
 }
 
+// A signed tool carries two signatures (new in 5.1.0): sign with "mldsaSecretKey"
+// and "mldsaPublicKey" or "postQuantum": false. check_tool reads a publisher's
+// keys from "publishers"; "requirePostQuantum": false takes one signature.
 inline Json sign_tool(const Json& m) { return run("toolSign", m, true); }
 inline Json check_tool(const Json& m) { return run("toolCheck", m, false); }
 // Check a tool a person is approving. When allowed, keep its "digest" under

@@ -32,9 +32,9 @@ A signer can't prove order by writing a number into its own record. It could
 write any number. So these checks use a log the verifier trusts: an append-only
 list where each entry gets a fixed position.
 
-**Naming the log.** The verifier names the log by its public key and its log
+**Naming the log.** The verifier names the log by its two public keys and its log
 identifier, and holds a current Signed Tree Head of its own (a signed snapshot of
-the log's size and contents): `TrustedLog(public_key=..., log_id=..., head=...)`.
+the log's size and contents): `TrustedLog(public_key=..., mldsa_public_key=..., log_id=..., head=...)`.
 
 - The identifier is required. One key can sign heads for several logs, and an
   index in one log says nothing about order in another. So
@@ -518,7 +518,12 @@ result = measurement_record(
 append(result)                                      # the evaluator logs the result later
 
 head = sign_tree_head(log_signer, log, log_id=LOG_ID)   # the log signs its current state
-trusted = TrustedLog(public_key=log_kp.public_key_jwk, log_id=LOG_ID, head=head)
+trusted = TrustedLog(
+    public_key=log_kp.public_key_jwk,
+    mldsa_public_key=log_signer.public_key_mldsa_multikey(),  # a tree head carries two signatures
+    log_id=LOG_ID,
+    head=head,
+)
 
 reveal = open_threshold(policy, "cyber")
 print(verify_open(reveal, published, operator_kp.public_key_jwk))   # [] means it verifies

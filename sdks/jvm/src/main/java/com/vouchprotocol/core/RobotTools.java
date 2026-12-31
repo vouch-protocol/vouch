@@ -686,7 +686,9 @@ public final class RobotTools implements AutoCloseable {
     }
 
     /**
-     * The whole audit trail, signed by the robot (a VouchAuditTrailExport).
+     * The whole audit trail, signed by the robot (a VouchAuditTrailExport). It carries the Ed25519 and the
+     * ML-DSA signature, as the robot's calls do, or the Ed25519 one alone with {@code postQuantum} false in
+     * the options.
      *
      * @return the signed export
      * @throws Vouch.VouchException when it cannot be signed
@@ -694,8 +696,7 @@ public final class RobotTools implements AutoCloseable {
     public Map<String, Object> signedRecord() {
         Map<String, Object> req = base("signedRecord");
         req.put("text", trailText());
-        // The export is signed with the Ed25519 key alone.
-        return asMap(signedRules(req, false).get("export"));
+        return asMap(signedRules(req, true).get("export"));
     }
 
     // ---- the flow of one call ----------------------------------------------
@@ -1242,6 +1243,9 @@ public final class RobotTools implements AutoCloseable {
         if (options.rate() != null) {
             req.put("rate", options.rate());
         }
+        if (!options.needsApproval().isEmpty()) {
+            req.put("needsApproval", options.needsApproval());
+        }
         if (options.resource() != null && !options.resource().isEmpty()) {
             req.put("resource", options.resource());
         }
@@ -1275,7 +1279,12 @@ public final class RobotTools implements AutoCloseable {
      * signed by {@code robotDid} under a grant from someone in {@code trust}
      * and holding now, both proofs checked, no revocation ({@code statusLists} fetches a list by
      * URL; null fetches none), the point inside the signed work area and the
-     * force, speed, people-near flag and zone inside the signed limits.
+     * force, speed, people-near flag and zone inside the signed limits. When
+     * the order carries {@code handOffLimits} (another tool needs a person's
+     * approval), the command must fit them too, and those reasons start with
+     * {@code "hand_off_limits: "}. A hand-off order with no such limits, under
+     * a grant that names tools needing approval, is refused as
+     * {@code order_not_verified}, unless its own tool is on that list.
      *
      * @param order the signed order from a hand-off tool
      * @param robotDid the robot's DID

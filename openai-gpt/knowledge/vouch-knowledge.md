@@ -1612,7 +1612,8 @@ epochs.publish(signed_state)
 ```
 
 ```typescript
-const epochs = new AuthorityEpochs({ [authorityDid]: authorityKey });
+// Both keys of the authority here too.
+const epochs = new AuthorityEpochs({ [authorityDid]: { ed25519: authorityKey, mldsa: authorityMldsaKey } });
 const guard = new Guard(rules, { epochs });
 ```
 
@@ -4151,7 +4152,7 @@ log tree heads, budgets, reputation records, capability grants, announced
 intents, executions and vetoes, decision records, inference provenance, code
 attribution, authority states, tool descriptors, conformance receipts,
 integration answers, Amnesia attestations and the record beside a signed
-picture (its `.vouch` file). This is in Python and in the Rust core.
+picture (its `.vouch` file). This is in every language.
 
 ```python
 from vouch import Signer, generate_identity
@@ -4191,6 +4192,24 @@ hold no ML-DSA key, so give that key too.
 
 An ML-DSA key that only the record names never counts. If a key lookup fails,
 the record is refused.
+
+Every language signs and checks this way (new in 5.1.0, npm SDK 6.1.0). The
+setting has each language's own spelling:
+
+| Language | Give the second key | Read a record with one signature | Sign with one |
+|---|---|---|---|
+| Python | `mldsa_public_key=` | `require_post_quantum=False` | `post_quantum=False` |
+| TypeScript | `mldsaPublicKey` | `requirePostQuantum: false` | `postQuantum: false` |
+| Go | `signer.RecordChecking{MLDSAPublicKey: key}` | `signer.RecordChecking{RequirePostQuantum: signer.Bool(false)}` | `signer.RecordSigning{PostQuantum: signer.Bool(false)}` |
+| Rust | `SecondSignature::with_key(key)` | `SecondSignature::ed25519_alone()` | `OneSignature(&signer)` |
+| C++ | `mldsa_public_key` | `require_post_quantum = false` | `post_quantum = false` |
+| .NET | `mldsaPublicKey` | `requirePostQuantum: false` | `postQuantum: false` |
+| Java | `new RecordChecking().mldsaPublicKey(key)` | `new RecordChecking().requirePostQuantum(false)` | `false` for `postQuantum` |
+| Swift | `mldsaPublicKey` | `requirePostQuantum: false` | `postQuantum: false` |
+
+Functions that take JSON use `mldsaSecretKey` and `mldsaPublicKey` to sign,
+`mldsaPublicKey` to check, and `"postQuantum": false` or
+`"requirePostQuantum": false` to choose one.
 
 #### The job logs of a vitals service
 
@@ -4676,7 +4695,7 @@ Your own code opens the pictures and sound and connects to the network. Vouch Pr
 
 The signed record is a short text you keep beside the file. Pass `publicKey` when you check, to name the signer you expect.
 
-In Python and in the Rust core, the record has two signatures, Ed25519 and ML-DSA, and a check needs both. A `did:key` names the Ed25519 key alone, so give the ML-DSA key too. A `did:web` document lists both, and the check reads them there. If the check says `post_quantum_required`, the record was made with an older version: read it with `require_post_quantum=False`, or `vouch media verify photo.jpg --no-require-post-quantum`. A signer with no ML-DSA key is refused: run `vouch init --add-post-quantum-key`, or sign with `post_quantum=False`.
+In every language, the record has two signatures, Ed25519 and ML-DSA, and a check needs both. A `did:key` names the Ed25519 key alone, so give the ML-DSA key too. A `did:web` document lists both, and the check reads them there. If the check says `post_quantum_required`, the record was made with an older version: read it with `require_post_quantum=False`, or `vouch media verify photo.jpg --no-require-post-quantum`. A signer with no ML-DSA key is refused: run `vouch init --add-post-quantum-key`, or sign with `post_quantum=False`.
 
 #### Python
 
@@ -9493,12 +9512,13 @@ import {
 } from '@vouch-protocol-official/sdk';
 
 const owner = await generateDidKeyIdentity();
-const boss = new Signer({ privateKey: owner.privateKeyJwk, did: owner.did });
+const boss = Signer.fromKeypair(owner);
 const agentDid = (await generateDidKeyIdentity()).did;
 
 const credential = await buildBudgetCredential(boss, { subjectDid: agentDid, currency: 'USD', daily: '120' });
 const budget = new BudgetVerifier(credential, {
   publicKey: await boss.getPublicKeyMultikey(),
+  mldsaPublicKey: boss.publicKeyMLDSA(), // the second signature
   agentDid,
   store: new FileLimitStore('/var/lib/myapp/limits.json'),
 });
@@ -13070,7 +13090,25 @@ print(robot_tools.call("move_arm", {"x": 1.4, "y": 0.4, "z": 0.3, "speed_mps": 0
   controller gets a signed order. The controller checks each motor command with
   `check_motor_command`, so a stop or a revocation halts that order too. Give
   the controller the robot's pin, both public keys, with `robot_key=`
-  (`robotKey` in TypeScript), for did:key and did:web robots alike.
+  (`robotKey` in TypeScript), for did:key and did:web robots alike. New in the
+  next release: a hand-off step can only do what the tools that run without a
+  person may do: when another tool needs a person's approval, the order carries
+  `handOffLimits` (the most force and speed those tools may use), and
+  `check_motor_command` holds each motor command to them. So a grip that waits
+  for a person is refused when it is asked for through the hand-off, with
+  `hand_off_limits: force_exceeded`. When the limits cannot tell the two apart,
+  setup asks you to mark the hand-off tool `needs_approval=True`
+  (`needsApproval` in TypeScript). Each motor command must say the force and
+  speed these limits name. The operator can also list the tools that need a
+  person in the grant: `issue_robot_grant(..., needs_approval=["grip"])`
+  (`needsApproval: ['grip']` in TypeScript). Then every guard under that grant
+  asks a person before a grip, even when its own code does not mark it as risky,
+  and narrows its hand-off orders. A guard without a grip tool cannot tell what
+  a grip does, so setup asks you to mark its hand-off tools as needing a person
+  (adding the grip tool to the guard also works). The controller refuses a
+  hand-off order under that grant that carries no `handOffLimits`, as
+  `order_not_verified`, unless the hand-off tool is on the list itself. We
+  recommend listing your risky tools in the grant.
 - **Both signatures.** Grants, approvals and orders carry two signatures,
   Ed25519 and ML-DSA, and both are checked. Each key in `trust`, `approvers`,
   `peers` and `stop_authorities` is a pin with both public keys, as a policy's
@@ -13505,9 +13543,9 @@ A signer can't prove order by writing a number into its own record. It could
 write any number. So these checks use a log the verifier trusts: an append-only
 list where each entry gets a fixed position.
 
-**Naming the log.** The verifier names the log by its public key and its log
+**Naming the log.** The verifier names the log by its two public keys and its log
 identifier, and holds a current Signed Tree Head of its own (a signed snapshot of
-the log's size and contents): `TrustedLog(public_key=..., log_id=..., head=...)`.
+the log's size and contents): `TrustedLog(public_key=..., mldsa_public_key=..., log_id=..., head=...)`.
 
 - The identifier is required. One key can sign heads for several logs, and an
   index in one log says nothing about order in another. So
@@ -13991,7 +14029,12 @@ result = measurement_record(
 append(result)                                      # the evaluator logs the result later
 
 head = sign_tree_head(log_signer, log, log_id=LOG_ID)   # the log signs its current state
-trusted = TrustedLog(public_key=log_kp.public_key_jwk, log_id=LOG_ID, head=head)
+trusted = TrustedLog(
+    public_key=log_kp.public_key_jwk,
+    mldsa_public_key=log_signer.public_key_mldsa_multikey(),  # a tree head carries two signatures
+    log_id=LOG_ID,
+    head=head,
+)
 
 reveal = open_threshold(policy, "cyber")
 print(verify_open(reveal, published, operator_kp.public_key_jwk))   # [] means it verifies

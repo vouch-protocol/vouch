@@ -571,7 +571,8 @@ epochs.publish(signed_state)
 ```
 
 ```typescript
-const epochs = new AuthorityEpochs({ [authorityDid]: authorityKey });
+// Both keys of the authority here too.
+const epochs = new AuthorityEpochs({ [authorityDid]: { ed25519: authorityKey, mldsa: authorityMldsaKey } });
 const guard = new Guard(rules, { epochs });
 ```
 

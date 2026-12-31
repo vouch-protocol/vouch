@@ -79,6 +79,29 @@ static std::vector<uint8_t> unb64(const std::string& text) {
   return out;
 }
 
+// The vectors hold records with one signature.
+static Json one_signature(Json request) {
+  const Json* found = request.find("fn");
+  const std::string fn = found == nullptr ? "" : found->as_text();
+  const auto in = [&](std::initializer_list<const char*> names) {
+    for (const char* name : names) {
+      if (fn == name) return true;
+    }
+    return false;
+  };
+  if (in({"attributionBlame", "attributionVerify", "provenanceVerify", "recordStep", "replayCheck", "toolCheck",
+          "integrationBlock", "integrationVerify"}) &&
+      request.find("requirePostQuantum") == nullptr) {
+    request.set("requirePostQuantum", Json::boolean(false));
+  }
+  if (in({"attributionFinalize", "attributionRecord", "integrationAnswer", "provenanceSign", "recordFinish",
+          "recordSign", "toolSign"}) &&
+      request.find("postQuantum") == nullptr) {
+    request.set("postQuantum", Json::boolean(false));
+  }
+  return request;
+}
+
 static void vectors() {
   int count = 0;
   for (const char* name : {"media/mt-vec1", "transport/mt-vec2"}) {
@@ -90,7 +113,7 @@ static void vectors() {
     for (const Json& c : vector.at("cases").as_list()) {
       count++;
       const std::string rules = c.at("rules").as_text(), title = c.at("name").as_text();
-      const Json& request = c.at("request");
+      const Json request = one_signature(c.at("request"));
       std::vector<uint8_t> data;
       auto run = [&]() {
         if (rules == "media") return vouch::detail::rule(vouch_media_rules, request);
@@ -110,7 +133,13 @@ static void vectors() {
         }
         continue;
       }
-      const Json answer = run();
+      // The vectors are older than the member that names who was checked on one
+      // signature.
+      Json answer = Json::object();
+      const Json got = run();
+      for (const std::string& name : got.names()) {
+        if (name != "oneSignature") answer.set(name, got.at(name));
+      }
       if (!same(answer, c.at("expect"))) {
         std::cerr << title << ": " << answer.dump() << std::endl;
         std::exit(1);
@@ -159,14 +188,17 @@ static void adversarial() {
   const std::string did = vouch::detail::json_string(pair, "did_key");
   const std::string seed_b64 = vouch::detail::json_string(pair, "seed_b64");
   const std::vector<uint8_t> seed = unb64(seed_b64), file = {'p', 'i', 'c'}, other_file = {'p'};
-  const std::string record = media::sign_image_native(file, seed, obj({{"did", did}, {"displayName", "Ana"}}))
-                                 .at("record")
-                                 .as_text();
+  // This part is about the file and the key: the record carries one signature.
+  Json ana = obj({{"did", did}, {"displayName", "Ana"}});
+  ana.set("postQuantum", Json::boolean(false));
+  const std::string record = media::sign_image_native(file, seed, ana).at("record").as_text();
   auto valid = [](const Json& answer) { return answer.at("valid").as_boolean(); };
-  CHECK(valid(media::verify_image_native(file, record)));
-  CHECK(!valid(media::verify_image_native(other_file, record)));
-  CHECK(!valid(media::verify_image_native(file, "not a record")));
-  CHECK(!valid(media::verify_image_native(file, replaced(record, "Ana", "Eve"))));
+  Json one = Json::object();
+  one.set("requirePostQuantum", Json::boolean(false));
+  CHECK(valid(media::verify_image_native(file, record, one)));
+  CHECK(!valid(media::verify_image_native(other_file, record, one)));
+  CHECK(!valid(media::verify_image_native(file, "not a record", one)));
+  CHECK(!valid(media::verify_image_native(file, replaced(record, "Ana", "Eve"), one)));
   CHECK(throws([&] {
     media::sign_image_native(file, std::vector<uint8_t>(32, 1),
                              obj({{"did", did}, {"displayName", "Ana"}}));
@@ -214,13 +246,16 @@ static void adversarial() {
   CHECK(transport::accept_route_record(replay).find("refused") != nullptr);
 
   const std::string tool = "{\"name\":\"read\",\"description\":\"Reads.\"}";
+  Json unsigned_tool = obj({{"seedB64", seed_b64}, {"did", did}, {"tool", tool}});
+  unsigned_tool.set("postQuantum", Json::boolean(false));
   const std::string signed_tool =
-      tools::sign_tool(obj({{"seedB64", seed_b64}, {"did", did}, {"tool", tool}})).at("tool").as_text();
+      tools::sign_tool(unsigned_tool).at("tool").as_text();
   auto allowed = [&](const std::string& text) {
     Json publishers = Json::object();
     publishers.set(did, Json::text(did));
     Json ask = obj({{"tool", text}});
     ask.set("publishers", publishers);
+    ask.set("requirePostQuantum", Json::boolean(false));
     return tools::check_tool(ask).at("allowed").as_boolean();
   };
   CHECK(allowed(signed_tool));

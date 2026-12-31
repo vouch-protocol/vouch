@@ -1489,6 +1489,10 @@
         "record_proof::SecondProof::from_json", "record_proof::SecondProof::to_json",
         "record_proof::SecondProof::with_key", "record_proof::note_mldsa_key_missing",
         "record_proof::note_post_quantum_required", "BudgetVerifier.second_signature",
+        "BudgetVerifier::mldsa_public_key", "BudgetVerifier::require_post_quantum",
+        "governor::IssuingEpochs::post_quantum", "Budgets.NewBudget.postQuantum",
+        "Governor.CallOptions.postQuantum", "Governor.TaskRequest.postQuantum", "RecordChecking",
+        "RecordChecking.mldsaPublicKey", "RecordChecking.requirePostQuantum",
         "AuditTrail.open_with", "AuditTrail.read_with", "AuditTrail.verify_with",
         "ReputationLedger.apply_resolution_with", "evaluate_reputation_with",
         "verify_decision_record_with", "verify_dispute_with", "verify_dispute_resolution_with",
@@ -2535,7 +2539,9 @@
         "swift": "compileTask(_:assignment:standing:workerDid:target:validSeconds:workerEpoch:now:compiler:)"
       },
       "also": [
-        "vouch.profiles.governor.*", "vouch.profiles.governor.calls.TaskGrantGuard",
+        "vouch.profiles.governor.*",
+        "compileTask(_:assignment:standing:workerDid:target:validSeconds:workerEpoch:now:postQuantum:compiler:)",
+        "vouch.profiles.governor.calls.TaskGrantGuard",
         "vouch.profiles.governor.calls.TaskGrantGuard.check",
         "vouch.profiles.governor.calls.tool_policy",
         "vouch.profiles.governor.grants.PolicyCompiler",

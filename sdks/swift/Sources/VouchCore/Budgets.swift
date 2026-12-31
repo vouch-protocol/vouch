@@ -25,10 +25,12 @@ extension Int: LimitAmount {
 
 /// A budget credential signed by `issuer`, as JSON text. Only the limits given
 /// are enforced. It lasts one day when `validSeconds` is nil.
+/// Both signatures, Ed25519 and ML-DSA (new in 5.1.0). `postQuantum: false`
+/// signs with the Ed25519 key alone.
 public func buildBudgetCredential(
     _ issuer: RecordSigner, subjectDid: String, currency: String, perTransaction: LimitAmount? = nil,
     daily: LimitAmount? = nil, monthly: LimitAmount? = nil, perCounterparty: [String: LimitAmount]? = nil,
-    scope: [String]? = nil, validSeconds: Int? = nil, now: Date? = nil
+    scope: [String]? = nil, validSeconds: Int? = nil, now: Date? = nil, postQuantum: Bool = true
 ) throws -> String {
     let answer = try Limits.rule(
         "budget.build",
@@ -41,7 +43,9 @@ public func buildBudgetCredential(
             ("scope", Limits.list(scope)), ("validSeconds", Limits.number(validSeconds)),
             ("now", try Limits.time(now)),
         ])
-    return try Limits.signed(issuer, try Limits.need(answer["credential"]), now: now).text
+    return try Limits.signed(
+        issuer, try Limits.need(answer["credential"]), now: now, postQuantum: postQuantum
+    ).text
 }
 
 /// Whether a payment is within the budget.
@@ -66,6 +70,8 @@ public struct BudgetVerifier {
     private let agentDid: String
     private let store: LimitStore
     private let issuerDid: String?
+    private let mldsaPublicKey: String?
+    private let requirePostQuantum: Bool
 
     /// - Parameters:
     ///   - credential: the budget, as JSON text.
@@ -75,10 +81,16 @@ public struct BudgetVerifier {
     ///     that everything in this program shares.
     ///   - issuerDid: the issuer you looked the key up for. A credential from any
     ///     other is refused.
+    ///   - mldsaPublicKey: the issuer's ML-DSA key, a "u" Multikey. A budget
+    ///     carries two signatures and both are checked (new in 5.1.0).
+    ///   - requirePostQuantum: false reads a budget of 5.0.0 or older, which
+    ///     has one signature.
     public init(
         _ credential: String, publicKey: String, agentDid: String, store: LimitStore? = nil,
-        issuerDid: String? = nil
+        issuerDid: String? = nil, mldsaPublicKey: String? = nil, requirePostQuantum: Bool = true
     ) {
+        self.mldsaPublicKey = mldsaPublicKey
+        self.requirePostQuantum = requirePostQuantum
         self.credential = credential
         self.publicKey = publicKey
         self.agentDid = agentDid
@@ -93,6 +105,7 @@ public struct BudgetVerifier {
                 ("credential", .string(credential)), ("publicKey", .string(publicKey)),
                 ("agentDid", .string(agentDid)), ("now", try Limits.time(now)),
                 ("issuerDid", Limits.string(issuerDid)),
+                ("mldsaPublicKey", Limits.string(mldsaPublicKey)), ("requirePostQuantum", .bool(requirePostQuantum)),
                 ("payment", payment.map { .object(Limits.object($0)) }),
             ])
     }
@@ -148,9 +161,12 @@ public struct BudgetVerifier {
 /// Whether one payment that a mandate states is within the limits alone.
 /// Nothing is read from a store or counted. `mandate` is JSON text:
 /// `{"amount", "currency", "payee"?, "counterparty"?, "payer"?, "agent"?}`.
+/// Both signatures of the budget are checked (new in 5.1.0): give
+/// `mldsaPublicKey`, the issuer's ML-DSA key, or `requirePostQuantum: false`
+/// for a budget of 5.0.0 or older.
 public func verifyMandateWithinBudget(
     _ credential: String, mandate: String, budgetPublicKey: String, agentDid: String, now: Date? = nil,
-    scope: String? = nil
+    scope: String? = nil, mldsaPublicKey: String? = nil, requirePostQuantum: Bool = true
 ) throws -> BudgetVerdict {
     try BudgetVerdict(
         Limits.rule(
@@ -159,5 +175,6 @@ public func verifyMandateWithinBudget(
                 ("credential", .string(credential)), ("mandate", try JsonReader.read(mandate)),
                 ("publicKey", .string(budgetPublicKey)), ("agentDid", .string(agentDid)),
                 ("now", try Limits.time(now)), ("scope", Limits.string(scope)),
+                ("mldsaPublicKey", Limits.string(mldsaPublicKey)), ("requirePostQuantum", .bool(requirePostQuantum)),
             ]))
 }

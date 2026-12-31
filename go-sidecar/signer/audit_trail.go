@@ -5,6 +5,8 @@ import (
 	"errors"
 	"sync"
 	"time"
+
+	"github.com/vouch-protocol/vouch/go-sidecar/internal/pqdefault"
 )
 
 // AuditTrail is a file where each line is chained to the one before, so a
@@ -28,10 +30,14 @@ type AuditEntry struct {
 	Timestamp string
 }
 
-func headParams(path, signedHead, publicKey string) map[string]any {
+func headParams(path, signedHead, publicKey string, options ...RecordChecking) map[string]any {
 	params := map[string]any{"path": path}
+	if key := mldsaKey(given(options).MLDSAPublicKey); key != nil {
+		params["mldsaPublicKey"] = key
+	}
 	if signedHead != "" {
 		params["signedHead"] = signedHead
+		params["requirePostQuantum"] = pqdefault.Resolve(given(options).RequirePostQuantum)
 	}
 	if publicKey != "" {
 		params["publicKey"] = publicKey
@@ -41,9 +47,10 @@ func headParams(path, signedHead, publicKey string) map[string]any {
 
 // OpenAuditTrail opens a trail (a missing file is a new one) and checks every
 // line. With a signed head and its signer's key (both "" for none), the file
-// must hold at least what the head covers.
-func OpenAuditTrail(path, signedHead, publicKey string) (*AuditTrail, error) {
-	got, err := trailRule("open", headParams(path, signedHead, publicKey))
+// must hold at least what the head covers. The head carries both signatures,
+// so give the signer's ML-DSA key in options.
+func OpenAuditTrail(path, signedHead, publicKey string, options ...RecordChecking) (*AuditTrail, error) {
+	got, err := trailRule("open", headParams(path, signedHead, publicKey, options...))
 	if err != nil {
 		return nil, err
 	}
@@ -99,8 +106,8 @@ func (t *AuditTrail) Append(entry AuditEntry) (map[string]any, error) {
 }
 
 // Verify reads the file and checks every line now.
-func (t *AuditTrail) Verify(signedHead, publicKey string) (map[string]any, error) {
-	return ReadAuditTrail(t.path, signedHead, publicKey)
+func (t *AuditTrail) Verify(signedHead, publicKey string, options ...RecordChecking) (map[string]any, error) {
+	return ReadAuditTrail(t.path, signedHead, publicKey, options...)
 }
 
 // SignedHead signs where the chain stands: keep it apart from the trail, so a
@@ -123,8 +130,8 @@ func (t *AuditTrail) SignedExport(signer map[string]any) (map[string]any, error)
 }
 
 // ReadAuditTrail checks a trail you did not write.
-func ReadAuditTrail(path, signedHead, publicKey string) (map[string]any, error) {
-	return trailRule("read", headParams(path, signedHead, publicKey))
+func ReadAuditTrail(path, signedHead, publicKey string, options ...RecordChecking) (map[string]any, error) {
+	return trailRule("read", headParams(path, signedHead, publicKey, options...))
 }
 
 // TruncateTornTail cuts off a last line that a crash left half written.

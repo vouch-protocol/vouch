@@ -1861,7 +1861,7 @@ log tree heads, budgets, reputation records, capability grants, announced
 intents, executions and vetoes, decision records, inference provenance, code
 attribution, authority states, tool descriptors, conformance receipts,
 integration answers, Amnesia attestations and the record beside a signed
-picture (its \`.vouch\` file). This is in Python and in the Rust core.
+picture (its \`.vouch\` file). This is in every language.
 
 \`\`\`python
 from vouch import Signer, generate_identity
@@ -1900,6 +1900,24 @@ hold no ML-DSA key, so give that key too.
 
 An ML-DSA key that only the record names never counts. If a key lookup fails,
 the record is refused.
+
+Every language signs and checks this way (new in 5.1.0, npm SDK 6.1.0). The
+setting has each language's own spelling:
+
+| Language | Give the second key | Read a record with one signature | Sign with one |
+|---|---|---|---|
+| Python | \`mldsa_public_key=\` | \`require_post_quantum=False\` | \`post_quantum=False\` |
+| TypeScript | \`mldsaPublicKey\` | \`requirePostQuantum: false\` | \`postQuantum: false\` |
+| Go | \`signer.RecordChecking{MLDSAPublicKey: key}\` | \`signer.RecordChecking{RequirePostQuantum: signer.Bool(false)}\` | \`signer.RecordSigning{PostQuantum: signer.Bool(false)}\` |
+| Rust | \`SecondSignature::with_key(key)\` | \`SecondSignature::ed25519_alone()\` | \`OneSignature(&signer)\` |
+| C++ | \`mldsa_public_key\` | \`require_post_quantum = false\` | \`post_quantum = false\` |
+| .NET | \`mldsaPublicKey\` | \`requirePostQuantum: false\` | \`postQuantum: false\` |
+| Java | \`new RecordChecking().mldsaPublicKey(key)\` | \`new RecordChecking().requirePostQuantum(false)\` | \`false\` for \`postQuantum\` |
+| Swift | \`mldsaPublicKey\` | \`requirePostQuantum: false\` | \`postQuantum: false\` |
+
+Functions that take JSON use \`mldsaSecretKey\` and \`mldsaPublicKey\` to sign,
+\`mldsaPublicKey\` to check, and \`"postQuantum": false\` or
+\`"requirePostQuantum": false\` to choose one.
 
 ### What stays Ed25519
 
@@ -3286,7 +3304,8 @@ epochs.publish(signed_state)   # the authority's newest state
 \`\`\`typescript
 import { AuthorityEpochs, Guard } from '@vouch-protocol-official/sdk';
 
-const epochs = new AuthorityEpochs({ [authorityDid]: authorityKey });
+// Both keys of the authority here too.
+const epochs = new AuthorityEpochs({ [authorityDid]: { ed25519: authorityKey, mldsa: authorityMldsaKey } });
 const guard = new Guard(rules, { epochs });
 \`\`\`
 
@@ -3925,12 +3944,13 @@ import {
 } from '@vouch-protocol-official/sdk';
 
 const owner = await generateDidKeyIdentity();
-const boss = new Signer({ privateKey: owner.privateKeyJwk, did: owner.did });
+const boss = Signer.fromKeypair(owner);
 const agentDid = (await generateDidKeyIdentity()).did;
 
 const credential = await buildBudgetCredential(boss, { subjectDid: agentDid, currency: 'USD', daily: '120' });
 const budget = new BudgetVerifier(credential, {
   publicKey: await boss.getPublicKeyMultikey(),
+  mldsaPublicKey: boss.publicKeyMLDSA(), // the second signature
   agentDid,
   store: new FileLimitStore('/var/lib/myapp/limits.json'),
 });
@@ -5521,7 +5541,7 @@ Signing gives you a signed record, a short text you keep beside the file. Anyone
 
 Pass \`publicKey\` when you check, to name the signer you expect.
 
-In Python and in the Rust core, the record has two signatures, Ed25519 and ML-DSA, and a check needs both. A \`did:key\` names the Ed25519 key alone, so give the ML-DSA key too. A \`did:web\` document lists both, and the check reads them there. If the check says \`post_quantum_required\`, the record was made with an older version: read it with \`require_post_quantum=False\`, or \`vouch media verify photo.jpg --no-require-post-quantum\`. A signer with no ML-DSA key is refused: run \`vouch init --add-post-quantum-key\`, or sign with \`post_quantum=False\`.
+In every language, the record has two signatures, Ed25519 and ML-DSA, and a check needs both. A \`did:key\` names the Ed25519 key alone, so give the ML-DSA key too. A \`did:web\` document lists both, and the check reads them there. If the check says \`post_quantum_required\`, the record was made with an older version: read it with \`require_post_quantum=False\`, or \`vouch media verify photo.jpg --no-require-post-quantum\`. A signer with no ML-DSA key is refused: run \`vouch init --add-post-quantum-key\`, or sign with \`post_quantum=False\`.
 
 ### Python
 
@@ -9027,7 +9047,7 @@ A signer can write any number into its own record, so a log position it writes i
 
 ### Naming the trusted log
 
-The verifier names the log by its public key and its log identifier, and holds a current Signed Tree Head of its own (\`TrustedLog(public_key=..., log_id=..., head=...)\`). A Signed Tree Head is the log's signed summary of everything in it so far.
+The verifier names the log by its two public keys and its log identifier, and holds a current Signed Tree Head of its own (\`TrustedLog(public_key=..., mldsa_public_key=..., log_id=..., head=...)\`). A Signed Tree Head is the log's signed summary of everything in it so far.
 
 - **The identifier is required.** One key can sign heads for several logs, and a position in one log says nothing about order in another. So \`sign_tree_head(log_signer, log, log_id=...)\` needs it too.
 - **The head is required.** Without it, a check refuses with \`trusted_head_missing\`. A head of size 0 pins nothing, so a check against it refuses with \`trusted_head_empty\`.
@@ -9103,7 +9123,12 @@ result = measurement_record(
 append(result)                                      # the evaluator logs the result later
 
 head = sign_tree_head(log_signer, log, log_id=LOG_ID)   # the log signs its current state
-trusted = TrustedLog(public_key=log_kp.public_key_jwk, log_id=LOG_ID, head=head)
+trusted = TrustedLog(
+    public_key=log_kp.public_key_jwk,
+    mldsa_public_key=log_signer.public_key_mldsa_multikey(),  # a tree head carries two signatures
+    log_id=LOG_ID,
+    head=head,
+)
 
 reveal = open_threshold(policy, "cyber")
 print(verify_open(reveal, published, operator_kp.public_key_jwk))   # [] means it verifies
@@ -10903,6 +10928,8 @@ No ML-DSA keys yet? Pass \`post_quantum=False\` to \`guard_robot_tools\`, \`chec
 
 For a risky tool, add \`@robot_tool(needs_approval=True)\`, and give the guard \`approve=\` (asks a person) and \`approvers=\` (who may say yes). The approval holds for that one call.
 
+New in the next release: the operator can also list the risky tools in the grant itself: \`issue_robot_grant(..., needs_approval=["grip"])\` (\`needsApproval: ['grip']\` in TypeScript). Then every guard under that grant asks a person before a grip, even when the guard's own code does not mark it as risky. We recommend it.
+
 ## Give the tools to the model {#robotics-gemini-calls}
 
 ER 2 is a preview model, so make the client on Gemini's preview API (\`v1beta\`). The stable API answers "404 NOT_FOUND" for it:
@@ -10945,7 +10972,7 @@ The waiting call is refused, and an approval that arrives later does not move th
 
 - **Stops and revocation.** Give \`stops=\` with \`stop_authorities=\`, and \`status_lists=\` for grants you may revoke.
 - **Image points.** For a tool marked \`image_points=True\`, give a \`resolve=\` function that turns the points into meters. Only its answer is checked.
-- **Robot's own controller.** A tool marked \`instruction=\` gets a signed order. The controller checks each motor command with \`check_motor_command\`. For a robot with a did:web identity, give it the robot's public key from the controller's own settings with \`robot_key=\`.
+- **Robot's own controller.** A tool marked \`instruction=\` gets a signed order. The controller checks each motor command with \`check_motor_command\`. Give it the robot's pin, both public keys, from the controller's own settings with \`robot_key=\`, for did:key and did:web robots alike. New in the next release: a hand-off step can only do what the tools that run without a person may do, so a grip that needs a person's approval is refused when asked for through the hand-off. When the limits cannot tell a tool that needs approval apart from a hand-off step, setup asks you to mark the hand-off tool \`needs_approval=True\`. Each motor command must say the force and speed these limits name. Under a grant that lists tools needing a person, the controller refuses a hand-off order that does not carry these limits, unless the hand-off tool is on the list itself.
 
 ## Send the record to BigQuery {#robotics-gemini-bigquery}
 

@@ -18,10 +18,19 @@ public final class VouchTools {
         return VouchRules.tool(VouchRules.request(fn, members, needsNow));
     }
 
+    /**
+     * Sign a tool description with both keys: give the publisher's "mldsaSecretKey" and
+     * "mldsaPublicKey" beside its seed, or "postQuantum": false for the Ed25519 key alone.
+     */
     public static Map<String, Object> signTool(Map<String, ?> members) {
         return rule("toolSign", members, true);
     }
 
+    /**
+     * Check a signed tool. Both signatures are asked for: pin each publisher in "publishers" as
+     * {DID: {"ed25519": key, "mldsa": "u" Multikey}}. "requirePostQuantum": false reads a tool
+     * signed by 5.0.0.
+     */
     public static Map<String, Object> checkTool(Map<String, ?> members) {
         return rule("toolCheck", members, false);
     }

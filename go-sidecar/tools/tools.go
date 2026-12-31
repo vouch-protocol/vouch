@@ -19,11 +19,15 @@ func run(fn string, members Members, needsNow bool) (Members, error) {
 }
 
 // SignTool signs a tool's name, description and input schema ("seedB64",
-// "did", "tool" as JSON text).
+// "did", "tool" as JSON text). The signature is a pair by default (new in
+// 5.1.0): "mldsaSecretKey" and "mldsaPublicKey" (standard base64 of the raw key
+// bytes) make the ML-DSA one, and "postQuantum": false leaves it out.
 func SignTool(members Members) (Members, error) { return run("toolSign", members, true) }
 
 // CheckTool says whether to call a tool ("tool", "publishers", and as you like
-// "requireSigned" and "approved").
+// "requireSigned" and "approved"). A publisher has two keys: {DID: {"ed25519",
+// "mldsa"}}. "requirePostQuantum": false takes a tool signed with 5.0.0 or
+// older, which has one signature.
 func CheckTool(members Members) (Members, error) { return run("toolCheck", members, false) }
 
 // ApproveTool checks a tool a person is approving. When it is allowed, keep its

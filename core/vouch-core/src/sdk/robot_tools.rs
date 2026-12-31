@@ -1092,6 +1092,11 @@ pub struct RobotGrantOptions {
     pub limits: Option<Value>,
     /// The call rate, for example `{"limit": 30, "window": "PT1M"}`.
     pub rate: Option<Value>,
+    /// The tools that need a person's approval, for example `["grip"]`.
+    /// Every guard under the grant asks a person before they run, and a
+    /// step handed to the robot's controller may then do only what the
+    /// other tools may do.
+    pub needs_approval: Vec<String>,
     /// The resource (default `robot/<robot DID>`).
     pub resource: Option<String>,
     /// The work area's grant id (default a fresh `urn:uuid:`).
@@ -1113,6 +1118,7 @@ impl Default for RobotGrantOptions {
             rate: None,
             resource: None,
             grant_id: None,
+            needs_approval: Vec::new(),
             post_quantum: true,
         }
     }
@@ -1136,6 +1142,7 @@ pub fn issue_robot_grant(operator: &AgentIdentity, options: &RobotGrantOptions) 
         "validSeconds": options.valid_seconds,
         "limits": options.limits,
         "rate": options.rate,
+        "needsApproval": options.needs_approval,
         "resource": options.resource,
         "grantId": options.grant_id,
         "nowMs": now,

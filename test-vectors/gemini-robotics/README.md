@@ -40,7 +40,54 @@ answers `<name> ran` when it runs. A step's `approval` says what the approval fu
 | `otherRobot` | an approval of this call for another robot |
 | `repeat` | the approval the step before used |
 
+A step's `motor` lists motor commands the robot's controller checks against
+the step's hand-off order (`check_motor_command`). Its `expect` then holds
+the order's `handOffLimits` (null when it has none) and each command's `ok`
+and `reasons`. When another tool needs a person's approval, a hand-off step
+can only do what the tools that run without a person may do, so the grip a
+person said no to is refused on the robot too.
+
+`setups` are tool sets (named from `tools` and `setupTools`) the guard is
+built with. A setup may name a grant in `grant`; with none it uses the main
+grant. `refused` says whether setup refuses the set, and `mark` names the
+hand-off tools the refusal says to mark as needing approval: setup refuses
+when the limits cannot keep a hand-off step from doing what a tool that needs
+approval does. `handOffLimits` is what a hand-off tool that needs no approval
+signs into its orders (null when setup refuses the set, or when nothing is
+narrowed).
+
+`setupTools` holds the extra tools the setups use. Two of them check how a
+fixed amount is read: `press` fixes a force of 30 N, above the work area's
+20 N, so it counts as the work area's limit, and `nudge` fixes a force and a
+speed below zero, so they count as zero.
+
+Some grants name the tools that need a person (`needsApproval` in the tool
+grant's intent):
+
+| grant | what it is |
+|---|---|
+| `gatesGrip` | the main grant, with `grip` needing a person |
+| `gatesHandOff` | the main grant, with `run_instruction` needing a person |
+| `gatesDrive` | the main grant, with `drive` needing a person |
+| `speedOnly` | a work area that limits speed only, with no approval list |
+| `noLimits` | a work area with no limits, with no approval list |
+
+`orders` are orders for `run_instruction` that the robot signed itself, each
+under a grant (`main` when none is named) and with the `handOffLimits` it
+carries, or none. The robot's controller checks each of its `commands`
+against the order (`check_motor_command`), with the operator as the only
+trusted issuer, and `expect` holds each command's `ok` and `reasons`. Limits
+that cannot be read refuse every command. Under a grant that names tools
+needing a person, an order with no `handOffLimits` is refused as
+`order_not_verified`, unless the hand-off tool is itself on the list.
+
 | Language | Test |
 |---|---|
 | Python | `tests/test_gemini_robotics_vectors.py` |
 | TypeScript | `packages/sdk-ts/tests/gemini-robotics.test.ts` |
+| Rust | `core/vouch-core/tests/sdk_robot_tools.rs` |
+| Go | `go-sidecar/robotics/robot_tools_test.go` |
+| C++ | `sdks/cpp/test/test_robot_tools.cpp` |
+| .NET | `sdks/dotnet/VouchCore.Tests/RobotToolsTests.cs` |
+| Java | `sdks/jvm/src/test/java/com/vouchprotocol/core/RobotToolsTest.java` |
+| Swift | `sdks/swift/Tests/VouchCoreTests/RobotToolsTests.swift` |

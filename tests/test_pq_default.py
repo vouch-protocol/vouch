@@ -351,6 +351,7 @@ def test_the_suite_opt_out_names_every_post_quantum_default():
                     found.add((module, getattr(node, "qualname", node.name), arg.arg))
     fields = {
         ("vouch.policy", "CredentialPolicy.__init__", "require_post_quantum"),
+        ("vouch.profiles.pacing.ordering", "TrustedLog.__init__", "require_post_quantum"),
         ("vouch.guard._freshness", "AuthorityFacts.__init__", "require_post_quantum"),
         (
             "vouch.heartbeat.vitals",

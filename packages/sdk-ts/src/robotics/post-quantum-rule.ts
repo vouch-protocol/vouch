@@ -63,7 +63,7 @@ export interface RuleMembers {
 }
 
 /** An ML-DSA public key as a "u" Multikey, or undefined when it is not one. */
-function mldsaMultikey(key: unknown): string | undefined {
+export function mldsaMultikey(key: unknown): string | undefined {
   if (key instanceof Uint8Array) {
     try {
       return encodeMLDSAPublic(key);

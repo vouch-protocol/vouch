@@ -496,7 +496,10 @@ public enum Vouch {
     public static func evaluateAuthorityFreshness(_ requestJson: String) throws -> String {
         try VouchCore.evaluateAuthorityFreshnessJson(requestJson: requestJson)
     }
-    /// Build and sign an AuthorityState (the seed in the request is base64).
+    /// Build and sign an AuthorityState (the seed in the request is base64) with
+    /// both keys: the ML-DSA pair as "mldsaSecretKey" and "mldsaPublicKey", or
+    /// "postQuantum" false for the Ed25519 key alone. A check asks for both
+    /// signatures unless its request has "requirePostQuantum": false.
     public static func signAuthorityState(_ requestJson: String) throws -> String {
         try VouchCore.signAuthorityState(requestJson: requestJson)
     }

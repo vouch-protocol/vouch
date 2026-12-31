@@ -31,6 +31,7 @@ public final class IssuingEpochs {
     private final Function<String, List<Long>> publish;
     private final LimitStore store;
     private final Long validSeconds;
+    private final boolean postQuantum;
     private final Set<String> started = new HashSet<>();
     // For each worker, the highest epoch the tools answered this object.
     private final Map<String, Long> seen = new HashMap<>();
@@ -51,6 +52,18 @@ public final class IssuingEpochs {
      */
     public IssuingEpochs(AgentIdentity governor, Function<String, List<Long>> publish, LimitStore store,
             Long validSeconds) {
+        this(governor, publish, store, validSeconds, true);
+    }
+
+    /**
+     * {@link #IssuingEpochs(AgentIdentity, Function, LimitStore, Long)}, with {@code postQuantum} false to
+     * sign each state with the Ed25519 key alone (new in 5.1.0). The states are otherwise signed with both
+     * keys, and the tools check them with both.
+     */
+    public IssuingEpochs(AgentIdentity governor, Function<String, List<Long>> publish, LimitStore store,
+            Long validSeconds,
+            boolean postQuantum) {
+        this.postQuantum = postQuantum;
         this.governor = Objects.requireNonNull(governor, "governor");
         this.publish = Objects.requireNonNull(publish, "publish");
         this.store = LimitRules.storeOrShared(store);
@@ -161,7 +174,7 @@ public final class IssuingEpochs {
                 stored = LimitRules.readStored(store, step.get("key"));
                 if (stored == null) return GuardNative.object(step.get("ifFailed"));
             } else if ("publish".equals(next)) {
-                published = told(GuardNative.write(LimitRules.attach(governor, step)));
+                published = told(GuardNative.write(LimitRules.attach(governor, step, postQuantum)));
                 state = step.get("state");
                 stored = null;
             } else if ("swap".equals(next)) {

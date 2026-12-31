@@ -369,6 +369,30 @@ server.trust(partnerDid, partnerPublicKeyB64, partnerMldsaPublicKeyB64);
 - Reasoned actions and escrow receipts carry the same two proofs. To sign one, give `mldsaSecretKey` and `mldsaPublicKey` beside the seed, or `"postQuantum": false`. To check one, give the signer's ML-DSA Multikey as `mldsaPublicKey` (the escrow's as `escrowMldsaPublicKey`), or `"requirePostQuantum": false` to accept the Ed25519 proof alone.
 - An ML-DSA key is written as a Multikey that starts with "u". The older "z" form is refused.
 
+## Signed records carry both signatures (new in 5.1.0)
+
+Budgets, reputation receipts, governor records, authority states, audit heads and the other signed records carry two signatures, Ed25519 and ML-DSA, and a check asks for both. A signer with no ML-DSA key is refused: `vouch init --add-post-quantum-key` adds one. A check takes the signer's ML-DSA key from you.
+
+```java
+import com.vouchprotocol.core.*;
+import java.util.Base64;
+
+public class Receipt {
+    public static void main(String[] args) {
+        AgentIdentity bank = AgentIdentity.create((String) null);   // holds both keys
+        String receipt = Reputation.buildStateReceipt(bank, "did:web:agent.example", "order-1", "pay", "success", true);
+
+        // the bank's two public keys, which you got from the bank
+        String ed25519 = Multikey.encodeEd25519Public(Base64.getDecoder().decode(bank.publicKeyB64()));
+        String mldsa = Multikey.encodeMldsaPublic(Base64.getDecoder().decode(bank.mldsaPublicKeyB64()));
+        RecordCheck check = Reputation.verifyStateReceipt(receipt, ed25519, new RecordChecking().mldsaPublicKey(mldsa));
+        System.out.println(check.allowed());   // true
+    }
+}
+```
+
+To read a record made with 5.0.0 or older, which has one signature, pass `new RecordChecking().requirePostQuantum(false)` (in JSON requests, `"requirePostQuantum": false`).
+
 ## Audit trail, history and actions that wait (new in 5.0.0)
 
 Keep a log where a changed or missing line shows, look back at what an agent
@@ -628,7 +652,10 @@ Instant when = ProtocolTime.parseProtocolTime("2026-04-26T10:00:00Z");
 
 ```java
 // Accountability and Reasoning take JSON and give JSON.
-String signer = "{\"did\":\"" + did + "\",\"verificationMethod\":\"" + did + "#key-1\","
+// A record is signed with both keys, so the signer holds an ML-DSA key pair too.
+Map<String, Object> pq = object(Vouch.generateMldsa());      // the signer's ML-DSA key pair
+String mldsa = "\"mldsaSecretKey\":\"" + pq.get("secret_b64") + "\",\"mldsaPublicKey\":\"" + pq.get("public_b64") + "\",";
+String signer = "{" + mldsa + "\"did\":\"" + did + "\",\"verificationMethod\":\"" + did + "#key-1\","
     + "\"created\":\"2026-01-01T00:00:00Z\",\"seed\":\"" + seed + "\"}";
 
 // promise an outcome now, prove it later
@@ -645,7 +672,9 @@ String built = Reasoning.buildCapability("{\"signer\":" + signer
 // link is the "document" of the answer above, as a JSON string
 String request = "{\"chain\":[" + link + "],\"context\":\"{\\\"action\\\":\\\"pay\\\",\\\"amount\\\":50}\","
     + "\"rootIssuer\":\"" + did + "\",\"now\":\"2026-01-01T00:10:00Z\"}";
-String allowed = Reasoning.verifyCapability(request, issuer -> multikey, id -> false);  // keys, revoked
+// a check takes both of the issuer's keys from you, never from the record
+String keys = "{\"ed25519\":\"" + multikey + "\",\"mldsa\":\"" + pq.get("multikey") + "\"}";
+String allowed = Reasoning.verifyCapability(request, issuer -> keys, id -> false);  // keys, revoked
 
 // sign an action together with the reason for it
 String intent = "{\"action\":\"pay\",\"target\":\"account:9911\"}";
@@ -653,15 +682,12 @@ String anchor = Vouch.reasoningRules("{\"fn\":\"evidenceAnchor\",\"claim\":\"the
     + "\"reference\":\"urn:msg:42\",\"evidence\":{\"text\":\"pay it\"},\"anchorType\":\"record\"}");
 String why = Vouch.reasoningRules("{\"fn\":\"buildJustification\",\"intent\":" + intent
     + ",\"anchors\":[" + anchor + "]}");
-Map<String, Object> pq = object(Vouch.generateMldsa());      // the signer's ML-DSA key pair
-String reasoned = Reasoning.signReasonedAction("{\"mldsaSecretKey\":\"" + pq.get("secret_b64")
-    + "\",\"mldsaPublicKey\":\"" + pq.get("public_b64") + "\",\"seed\":\"" + seed + "\",\"issuerDid\":\"" + did
+String reasoned = Reasoning.signReasonedAction("{" + mldsa + "\"seed\":\"" + seed + "\",\"issuerDid\":\"" + did
     + "\",\"verificationMethod\":\"" + did + "#key-1\",\"intent\":" + intent + ",\"justification\":" + why
     + ",\"validFrom\":\"2026-07-01T12:00:00Z\",\"credentialId\":\"urn:uuid:1\"}");
 
 // announce a big action first, so someone can veto it while it waits
-String announced = Reasoning.commitIntent("{\"signer\":{\"did\":\"" + did + "\",\"verificationMethod\":\""
-    + did + "#key-1\",\"created\":\"2026-07-01T12:00:00Z\",\"seed\":\"" + seed + "\"},\"intent\":" + intent
+String announced = Reasoning.commitIntent("{\"signer\":" + signer + ",\"intent\":" + intent
     + ",\"reversibilityClass\":\"irreversible-financial\",\"minSeconds\":600,"
     + "\"vetoAuthorities\":[\"did:web:boss.example\"],\"opensAt\":\"2026-07-01T12:00:00Z\"}");
 ```

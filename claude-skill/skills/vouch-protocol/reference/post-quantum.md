@@ -579,7 +579,7 @@ log tree heads, budgets, reputation records, capability grants, announced
 intents, executions and vetoes, decision records, inference provenance, code
 attribution, authority states, tool descriptors, conformance receipts,
 integration answers, Amnesia attestations and the record beside a signed
-picture (its `.vouch` file). This is in Python and in the Rust core.
+picture (its `.vouch` file). This is in every language.
 
 ```python
 from vouch import Signer, generate_identity
@@ -619,6 +619,24 @@ hold no ML-DSA key, so give that key too.
 
 An ML-DSA key that only the record names never counts. If a key lookup fails,
 the record is refused.
+
+Every language signs and checks this way (new in 5.1.0, npm SDK 6.1.0). The
+setting has each language's own spelling:
+
+| Language | Give the second key | Read a record with one signature | Sign with one |
+|---|---|---|---|
+| Python | `mldsa_public_key=` | `require_post_quantum=False` | `post_quantum=False` |
+| TypeScript | `mldsaPublicKey` | `requirePostQuantum: false` | `postQuantum: false` |
+| Go | `signer.RecordChecking{MLDSAPublicKey: key}` | `signer.RecordChecking{RequirePostQuantum: signer.Bool(false)}` | `signer.RecordSigning{PostQuantum: signer.Bool(false)}` |
+| Rust | `SecondSignature::with_key(key)` | `SecondSignature::ed25519_alone()` | `OneSignature(&signer)` |
+| C++ | `mldsa_public_key` | `require_post_quantum = false` | `post_quantum = false` |
+| .NET | `mldsaPublicKey` | `requirePostQuantum: false` | `postQuantum: false` |
+| Java | `new RecordChecking().mldsaPublicKey(key)` | `new RecordChecking().requirePostQuantum(false)` | `false` for `postQuantum` |
+| Swift | `mldsaPublicKey` | `requirePostQuantum: false` | `postQuantum: false` |
+
+Functions that take JSON use `mldsaSecretKey` and `mldsaPublicKey` to sign,
+`mldsaPublicKey` to check, and `"postQuantum": false` or
+`"requirePostQuantum": false` to choose one.
 
 ### The job logs of a vitals service
 

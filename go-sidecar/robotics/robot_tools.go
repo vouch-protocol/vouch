@@ -455,20 +455,16 @@ func (rt *RobotTools) Close() error {
 
 var errClosed = errors.New("vouch: this guard is closed")
 
-// signing runs a rule that signs as the robot: check and readPeer with its
-// seed and ML-DSA key, signedRecord with its seed alone (withMLDSA false).
-func (rt *RobotTools) signing(req map[string]any, withMLDSA bool) (map[string]any, error) {
+// signing runs a rule that signs as the robot, with its seed and ML-DSA key.
+func (rt *RobotTools) signing(req map[string]any) (map[string]any, error) {
 	rt.mu.Lock()
 	if rt.closed {
 		rt.mu.Unlock()
 		return nil, errClosed
 	}
 	seed := append([]byte(nil), rt.seed...)
-	var secret, public []byte
-	if withMLDSA {
-		secret = append(secret, rt.mldsaSecret...)
-		public = rt.mldsaPublic
-	}
+	secret := append([]byte(nil), rt.mldsaSecret...)
+	public := rt.mldsaPublic
 	rt.mu.Unlock()
 	defer clear(seed)
 	defer clear(secret)
@@ -697,7 +693,7 @@ func (rt *RobotTools) check(name string, args any, cid string, earlier map[strin
 			req["world"] = earlier["world"]
 		}
 	}
-	answer, err := rt.signing(req, true)
+	answer, err := rt.signing(req)
 	if err != nil {
 		return nil, err
 	}
@@ -711,7 +707,7 @@ func (rt *RobotTools) check(name string, args any, cid string, earlier map[strin
 		}
 		req["signed"] = answer["signed"]
 		req["callId"] = answer["callId"]
-		return rt.signing(req, true)
+		return rt.signing(req)
 	}
 	return answer, nil
 }
@@ -1101,7 +1097,7 @@ func (rt *RobotTools) ReadPeerMessage(message map[string]any) (string, bool, err
 	req := rt.request("readPeer")
 	req["peers"] = rt.opts.Peers
 	req["message"] = plainJSON(message)
-	answer, err := rt.signing(req, true)
+	answer, err := rt.signing(req)
 	if err != nil {
 		return "", false, err
 	}
@@ -1149,7 +1145,7 @@ func (rt *RobotTools) TrailText() string {
 func (rt *RobotTools) SignedRecord() (map[string]any, error) {
 	req := rt.request("signedRecord")
 	req["text"] = rt.TrailText()
-	answer, err := rt.signing(req, false)
+	answer, err := rt.signing(req)
 	if err != nil {
 		return nil, err
 	}
@@ -1195,6 +1191,11 @@ type RobotGrantOptions struct {
 	Limits map[string]any
 	// Rate is the call rate, for example {"limit": 30, "window": "PT1M"}.
 	Rate map[string]any
+	// NeedsApproval are the tools that need a person's approval, for example
+	// ["grip"]. Every guard under the grant asks a person before they run,
+	// and a step handed to the robot's controller may then do only what the
+	// other tools may do.
+	NeedsApproval []string
 	// Resource is the resource ("" is robot/<robot DID>).
 	Resource string
 	// GrantID is the work area's grant id ("" is a fresh urn:uuid).
@@ -1244,6 +1245,9 @@ func IssueRobotGrant(operatorDID string, operatorKey ed25519.PrivateKey, opts Ro
 	}
 	if opts.Rate != nil {
 		req["rate"] = opts.Rate
+	}
+	if len(opts.NeedsApproval) > 0 {
+		req["needsApproval"] = opts.NeedsApproval
 	}
 	if opts.Resource != "" {
 		req["resource"] = opts.Resource
@@ -1296,7 +1300,11 @@ type MotorCheck struct {
 // both keys) and holding
 // now, no revocation (statusLists fetches a list by URL; nil fetches none),
 // the point inside the signed work area and the force, speed, people-near
-// flag and zone inside the signed limits.
+// flag and zone inside the signed limits. When the order carries
+// handOffLimits (another tool needs a person's approval), the command must
+// fit them too, and those reasons start with "hand_off_limits: ". A hand-off
+// order with no such limits, under a grant that names tools needing approval,
+// is refused as order_not_verified, unless its own tool is on that list.
 func CheckMotorCommand(order map[string]any, robotDID string, trust map[string]any, command MotorCommand, statusLists func(url string) (map[string]any, error)) (MotorCheck, error) {
 	at := command.Now
 	if at.IsZero() {

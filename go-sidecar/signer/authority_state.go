@@ -25,7 +25,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/cloudflare/circl/sign"
+
 	"github.com/vouch-protocol/vouch/go-sidecar/internal/core"
+	"github.com/vouch-protocol/vouch/go-sidecar/internal/pqdefault"
 )
 
 const (
@@ -196,6 +199,7 @@ func VerifyAuthorityState(
 	publicKey ed25519.PublicKey,
 	nowISO string,
 	clockSkewSeconds int64,
+	options ...RecordChecking,
 ) (AuthorityVerifyResult, error) {
 	text, err := stateText(credential)
 	if err != nil {
@@ -205,14 +209,15 @@ func VerifyAuthorityState(
 		ProofValid bool `json:"proofValid"`
 		TimeValid  bool `json:"timeValid"`
 	}
-	err = authorityRule(map[string]any{
+	request := map[string]any{
 		"fn":               "verify",
 		"credential":       string(text),
 		"publicKey":        base64.StdEncoding.EncodeToString(publicKey),
 		"now":              nowISO,
 		"clockSkewSeconds": clockSkewSeconds,
-	}, &out)
-	if err != nil {
+	}
+	given(options).members(request)
+	if err := authorityRule(request, &out); err != nil {
 		return AuthorityVerifyResult{}, err
 	}
 	return AuthorityVerifyResult{ProofValid: out.ProofValid, TimeValid: out.TimeValid}, nil
@@ -406,19 +411,12 @@ type AuthorityBinding struct {
 	Trusted   map[string]ed25519.PublicKey
 	PublicKey ed25519.PublicKey
 	IssuerDID string
-}
-
-// trustedJSON is the core's form of trusted authorities: {DID: base64 key}.
-func trustedJSON(trusted map[string]ed25519.PublicKey) map[string]any {
-	out := make(map[string]any, len(trusted))
-	for did, key := range trusted {
-		if key == nil {
-			out[did] = nil
-		} else {
-			out[did] = base64.StdEncoding.EncodeToString(key)
-		}
-	}
-	return out
+	// AuthorityChecking names the ML-DSA keys of the Trusted authorities: a
+	// state carries both signatures (new in 5.1.0).
+	AuthorityChecking
+	// MLDSAPublicKey is the ML-DSA key that goes with PublicKey, or with a
+	// did:key issuer (new in 5.1.0).
+	MLDSAPublicKey sign.PublicKey
 }
 
 type passportJSON struct {
@@ -477,13 +475,14 @@ func VerifyAuthorityStateBoundText(text []byte, binding AuthorityBinding, nowISO
 	request := map[string]any{"nowIso": nowISO, "clockSkewSeconds": clockSkewSeconds}
 	switch {
 	case binding.Trusted != nil:
-		request["trustedAuthorities"] = trustedJSON(binding.Trusted)
+		request["trustedAuthorities"] = trustedJSON(binding.Trusted, binding.MLDSAKeys)
 	case binding.PublicKey != nil:
 		request["publicKeyB64"] = base64.StdEncoding.EncodeToString(binding.PublicKey)
 	}
 	if binding.IssuerDID != "" {
 		request["issuerDid"] = binding.IssuerDID
 	}
+	RecordChecking{binding.MLDSAPublicKey, binding.RequirePostQuantum}.members(request)
 	answer, err := core.VerifyAuthorityStateBound(text, request)
 	if err != nil {
 		var ce *core.Error
@@ -586,11 +585,12 @@ func LivePassAuthorityEpoch(livePass map[string]any) *int64 {
 // state must verify under a trusted issuer's key, be about the caller, and
 // be the one the live pass recorded (its digest and issuer). It returns the
 // passport, or the refusal reason (AuthorityStateMissing,
-// AuthorityIssuerUntrusted, AuthorityStateDigestMismatch).
+// AuthorityIssuerUntrusted, AuthorityStateDigestMismatch). options names the
+// authorities' ML-DSA keys: a state carries both signatures.
 //
 // On success the passport's epoch and status are what Authority Freshness
 // reads; a live pass's own epoch is never used.
-func CheckAttachedAuthorityState(state map[string]any, trusted map[string]ed25519.PublicKey, livePass map[string]any, caller string, nowISO string, clockSkewSeconds int64) (*AuthorityStatePassport, string, error) {
+func CheckAttachedAuthorityState(state map[string]any, trusted map[string]ed25519.PublicKey, livePass map[string]any, caller string, nowISO string, clockSkewSeconds int64, options ...AuthorityChecking) (*AuthorityStatePassport, string, error) {
 	var text []byte
 	if state != nil {
 		var err error
@@ -601,13 +601,13 @@ func CheckAttachedAuthorityState(state map[string]any, trusted map[string]ed2551
 			return nil, AuthorityStateMissing, nil
 		}
 	}
-	return CheckAttachedAuthorityStateText(text, trusted, livePass, caller, nowISO, clockSkewSeconds)
+	return CheckAttachedAuthorityStateText(text, trusted, livePass, caller, nowISO, clockSkewSeconds, options...)
 }
 
 // CheckAttachedAuthorityStateText is CheckAttachedAuthorityState with the
 // state as JSON text (nil when none): a key named twice, or an epoch written
 // as a float, is refused as a missing state.
-func CheckAttachedAuthorityStateText(stateText []byte, trusted map[string]ed25519.PublicKey, livePass map[string]any, caller string, nowISO string, clockSkewSeconds int64) (*AuthorityStatePassport, string, error) {
+func CheckAttachedAuthorityStateText(stateText []byte, trusted map[string]ed25519.PublicKey, livePass map[string]any, caller string, nowISO string, clockSkewSeconds int64, options ...AuthorityChecking) (*AuthorityStatePassport, string, error) {
 	if err := CheckClockSkew(clockSkewSeconds); err != nil {
 		return nil, "", err
 	}
@@ -615,7 +615,8 @@ func CheckAttachedAuthorityStateText(stateText []byte, trusted map[string]ed2551
 		return nil, "", ErrEmptyTrustedAuthorities
 	}
 	request := map[string]any{
-		"trustedAuthorities": trustedJSON(trusted),
+		"trustedAuthorities": trustedJSON(trusted, given(options).MLDSAKeys),
+		"requirePostQuantum": pqdefault.Resolve(given(options).RequirePostQuantum),
 		"nowIso":             nowISO,
 		"clockSkewSeconds":   clockSkewSeconds,
 	}

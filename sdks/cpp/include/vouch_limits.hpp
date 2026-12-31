@@ -18,6 +18,11 @@
 // answer is no: a verdict that is not allowed, or a thrown VouchError.
 //
 // New in 5.0.0.
+//
+// New in 5.1.0: signed records carry two signatures, Ed25519 and ML-DSA, and a
+// check asks for both. A signer that cannot make both is refused. post_quantum
+// = false signs with the Ed25519 key alone, and require_post_quantum = false
+// reads a record with one signature, made with 5.0.0 or older.
 
 #ifndef VOUCH_LIMITS_HPP
 #define VOUCH_LIMITS_HPP
@@ -406,6 +411,7 @@ class RecordSigner {
  public:
   RecordSigner(const AgentIdentity& agent)  // NOLINT: an AgentIdentity is a signer
       : did_(agent.did_), public_b64_(agent.public_b64_), sign_(agent.backend_) {
+    if (!agent.backend_) seed_b64_ = agent.seed_b64_;
     const detail::Json* secret = agent.extra_->find("mldsaSecretKey");
     const detail::Json* public_key = agent.extra_->find("mldsaPublicKey");
     if (secret != nullptr && public_key != nullptr && secret->is_text() && public_key->is_text()) {
@@ -439,22 +445,27 @@ class RecordSigner {
   std::string did_;
   std::string public_b64_;
   AgentIdentity::SignFunction sign_;
+  // The Ed25519 seed, base64. Empty for a key held elsewhere.
+  std::string seed_b64_;
   // The ML-DSA key pair (secret, public), base64, when this signer holds one:
-  // the governor's records then carry the ML-DSA proof beside the Ed25519
-  // one. A signer made from an AgentIdentity takes the identity's.
+  // it makes the second signature of a record. A signer made from an
+  // AgentIdentity takes the identity's.
   std::optional<std::pair<std::string, std::string>> mldsa_;
   friend struct detail::RecordSignerAccess;
 };
 
 namespace detail {
 struct RecordSignerAccess {
-  static RecordSigner with_mldsa(RecordSigner signer, std::string secret_b64, std::string public_b64) {
+  static RecordSigner with_mldsa(RecordSigner signer, std::string secret_b64, std::string public_b64,
+                                 std::string seed_b64 = std::string()) {
     signer.mldsa_ = std::make_pair(std::move(secret_b64), std::move(public_b64));
+    if (!seed_b64.empty()) signer.seed_b64_ = std::move(seed_b64);
     return signer;
   }
   static const std::optional<std::pair<std::string, std::string>>& mldsa_keys(const RecordSigner& signer) {
     return signer.mldsa_;
   }
+  static const std::string& seed(const RecordSigner& signer) { return signer.seed_b64_; }
 };
 }  // namespace detail
 
@@ -491,28 +502,51 @@ inline Json with_proof(const RecordSigner& signer, Json document, const std::opt
   });
 }
 
-// The credential of a step that answered `prepared` and `signingInput`.
-inline Json attach(const RecordSigner& signer, const Json& step) {
+// Why a signer cannot make both signatures, and what to do about it.
+[[noreturn]] inline void refuse_one_key(const RecordSigner& signer) {
+  const std::string alone = "set post_quantum = false (NewBudget::post_quantum, CallSigning::post_quantum, "
+                            "IssuingEpochs::post_quantum(false) or the call's post_quantum argument)";
+  if (detail::RecordSignerAccess::seed(signer).empty()) {
+    throw VouchError("the key of " + signer.did() + " is held elsewhere, so it cannot make both signatures. "
+                     "To sign with the Ed25519 key alone, " + alone);
+  }
+  throw VouchError(signer.did() + " holds no ML-DSA key, so it cannot make both signatures. Run `vouch init --did " +
+                   signer.did() + " --add-post-quantum-key` and open the identity again with AgentIdentity::load. "
+                   "To sign with the Ed25519 key alone, " + alone);
+}
+
+// The ML-DSA key pair of a signer, or a refusal.
+inline const std::pair<std::string, std::string>& second_key(const RecordSigner& signer) {
+  const auto& keys = detail::RecordSignerAccess::mldsa_keys(signer);
+  if (!keys) refuse_one_key(signer);
+  return *keys;
+}
+
+// `document` with both signatures, Ed25519 and ML-DSA, or with the Ed25519 one
+// alone when post_quantum is false. Never with one by itself.
+inline Json sign_record(const RecordSigner& signer, const Json& document, const std::optional<Time>& now,
+                        bool post_quantum) {
+  if (!post_quantum) return with_proof(signer, document, now);
+  const auto& keys = second_key(signer);
+  const std::string& seed = detail::RecordSignerAccess::seed(signer);
+  if (seed.empty()) refuse_one_key(signer);
   return checked([&] {
-    Json request = Json::object();
-    request.set("prepared", step.at("prepared"));
-    request.set("publicKey", Json::text(signer.public_key_b64()));
-    request.set("signature", Json::text(signer.sign(step.at("signingInput").as_text())));
-    const Json answer = guard_detail::ask_core(vouch_identity_rules, "attach", std::move(request));
-    return answer.at("credential");
+    return Json::parse(vouch::sign_dual(document.dump(), seed, keys.first, keys.second,
+                                        detail::signer_method(signer.did()), signer.did() + "#key-2",
+                                        whole_seconds(now ? *now : std::chrono::system_clock::now())));
   });
 }
 
-// attach, with the signer's ML-DSA proof beside the Ed25519 one when the
-// signer holds an ML-DSA key: the governor's records, checked under the
-// default rule that both proofs are there.
-inline Json attach_both(const RecordSigner& signer, const Json& step) {
+// The credential of a step that answered `prepared` and `signingInput`, with
+// both signatures unless post_quantum is false.
+inline Json attach(const RecordSigner& signer, const Json& step, bool post_quantum) {
+  const std::pair<std::string, std::string>* keys = post_quantum ? &second_key(signer) : nullptr;
   return checked([&] {
     Json request = Json::object();
     request.set("prepared", step.at("prepared"));
     request.set("publicKey", Json::text(signer.public_key_b64()));
     request.set("signature", Json::text(signer.sign(step.at("signingInput").as_text())));
-    if (const auto& keys = detail::RecordSignerAccess::mldsa_keys(signer)) {
+    if (keys != nullptr) {
       request.set("mldsaSecretKey", Json::text(keys->first));
       request.set("mldsaPublicKey", Json::text(keys->second));
     }
@@ -541,6 +575,9 @@ struct NewBudget {
   std::map<std::string, std::string> per_counterparty;
   std::vector<std::string> scope;        // what it may be spent on; empty: "payments"
   std::optional<int64_t> valid_seconds;  // how long it lasts; one day when left out
+  // Two signatures, Ed25519 and ML-DSA. false signs with the Ed25519 key alone.
+  // New in 5.1.0.
+  bool post_quantum = true;
 };
 
 // A budget credential signed by `issuer`, as JSON text.
@@ -566,7 +603,7 @@ inline std::string build_budget_credential(
   if (!budget.scope.empty()) request.set("scope", strings(budget.scope));
   if (budget.valid_seconds) request.set("validSeconds", Json::integer(*budget.valid_seconds));
   const Json made = rule("budget.build", std::move(request));
-  return with_proof(issuer, at(made, "credential"), now).dump();
+  return sign_record(issuer, at(made, "credential"), now, budget.post_quantum).dump();
 }
 
 // One payment.
@@ -624,6 +661,19 @@ class BudgetVerifier {
     return *this;
   }
 
+  // The issuer's ML-DSA key, a "u" Multikey, from a place you trust. A budget
+  // is refused without it unless require_post_quantum(false). New in 5.1.0.
+  BudgetVerifier& mldsa_public_key(std::string key) {
+    mldsa_public_key_ = std::move(key);
+    return *this;
+  }
+  // false reads a budget with one signature, made with 5.0.0 or older. New in
+  // 5.1.0.
+  BudgetVerifier& require_post_quantum(bool both) {
+    require_post_quantum_ = both;
+    return *this;
+  }
+
   // Whether a payment would be allowed. Nothing is counted: use
   // check_and_record for real spending.
   BudgetVerdict check_payment(const Payment& payment) const { return judged("budget.check", payment); }
@@ -652,6 +702,8 @@ class BudgetVerifier {
     Json request = Json::object();
     request.set("credential", text(credential_));
     request.set("publicKey", text(public_key_));
+    if (mldsa_public_key_) request.set("mldsaPublicKey", text(*mldsa_public_key_));
+    request.set("requirePostQuantum", Json::boolean(require_post_quantum_));
     request.set("agentDid", text(agent_did_));
     request.set("now", text(limits_detail::time_text(now)));
     if (issuer_did_) request.set("issuerDid", text(*issuer_did_));
@@ -679,6 +731,8 @@ class BudgetVerifier {
   std::string public_key_;
   std::string agent_did_;
   std::optional<std::string> issuer_did_;
+  std::optional<std::string> mldsa_public_key_;
+  bool require_post_quantum_ = true;
   std::shared_ptr<LimitStore> store_;
 };
 
@@ -688,9 +742,12 @@ class BudgetVerifier {
 inline BudgetVerdict verify_mandate_within_budget(
     const std::string& credential, const std::string& mandate_json, const std::string& budget_public_key,
     const std::string& agent_did, const std::optional<std::chrono::system_clock::time_point>& now = std::nullopt,
-    const std::optional<std::string>& scope = std::nullopt) {
+    const std::optional<std::string>& scope = std::nullopt,
+    const std::optional<std::string>& budget_mldsa_public_key = std::nullopt, bool require_post_quantum = true) {
   using namespace limits_detail;
   Json request = Json::object();
+  if (budget_mldsa_public_key) request.set("mldsaPublicKey", limits_detail::text(*budget_mldsa_public_key));
+  request.set("requirePostQuantum", Json::boolean(require_post_quantum));
   request.set("credential", limits_detail::text(credential));
   request.set("mandate", parsed(mandate_json));
   request.set("publicKey", limits_detail::text(budget_public_key));

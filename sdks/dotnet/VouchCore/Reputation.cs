@@ -97,18 +97,25 @@ public sealed class ReputationDecision
 /// Signed reputation records (new in 5.0.0): receipts, disputes,
 /// signed scores and proofs of a score, and the decision whether a score is good
 /// enough. Records are JSON text.
+/// <para>
+/// A record carries two signatures, Ed25519 and ML-DSA, and a check asks for both
+/// (new in 5.1.0). Give a check the signer's ML-DSA key as <c>mldsaPublicKey</c>, a
+/// "u" Multikey, from a place you trust. A builder's <c>postQuantum: false</c> signs
+/// with the Ed25519 key alone, and a check's <c>requirePostQuantum: false</c> reads
+/// records made with 5.0.0 or older.
+/// </para>
 /// </summary>
 public static class Reputation
 {
     // The record a rule makes, signed by the issuer.
-    private static string Signed(string fn, AgentIdentity issuer, params (string Name, JsonNode? Value)[] members)
+    private static string Signed(string fn, AgentIdentity issuer, bool postQuantum, params (string Name, JsonNode? Value)[] members)
     {
         DateTimeOffset now = DateTimeOffset.UtcNow;
         JsonObject request = LimitRules.Request(members);
         request["fn"] = fn;
         request["issuer"] = issuer.Did;
         request["now"] = LimitRules.Time(now);
-        return Pacing.Signed(issuer, LimitRules.Ask(request)["credential"], now);
+        return LimitRules.Json(LimitRules.SignRecord(issuer, LimitRules.Obj(LimitRules.Ask(request)["credential"]), now, postQuantum))!;
     }
 
     private static JsonNode? Whole(long? number) => number is long n ? JsonValue.Create(n) : null;
@@ -116,19 +123,23 @@ public static class Reputation
     /// <summary>A receipt for one interaction.</summary>
     /// <param name="result"><c>success</c> or <c>failure</c>.</param>
     public static string BuildStateReceipt(AgentIdentity issuer, string agent, string interactionId, string action,
-        string result, bool? slaMet = null)
-        => Signed("reputation.receipt", issuer, ("kind", "state"), ("agent", agent), ("interactionId", interactionId),
+        string result, bool? slaMet = null, bool postQuantum = true)
+        => Signed("reputation.receipt", issuer, postQuantum, ("kind", "state"), ("agent", agent), ("interactionId", interactionId),
             ("action", action), ("result", result), ("slaMet", slaMet is bool met ? JsonValue.Create(met) : null));
 
     /// <summary>A receipt for a penalty.</summary>
     public static string BuildPenaltyReceipt(AgentIdentity issuer, string agent, string interactionId, string penaltyKind,
-        double? severity = null, string? dimension = null)
-        => Signed("reputation.receipt", issuer, ("kind", "penalty"), ("agent", agent), ("interactionId", interactionId),
+        double? severity = null, string? dimension = null, bool postQuantum = true)
+        => Signed("reputation.receipt", issuer, postQuantum, ("kind", "penalty"), ("agent", agent), ("interactionId", interactionId),
             ("penaltyKind", penaltyKind), ("severity", LimitRules.Finite(severity, "severity")), ("dimension", dimension));
 
-    public static RecordCheck VerifyStateReceipt(string receipt, string publicKey) => Verify("state", receipt, publicKey);
+    public static RecordCheck VerifyStateReceipt(string receipt, string publicKey, string? mldsaPublicKey = null,
+        bool requirePostQuantum = true)
+        => Verify("state", receipt, publicKey, mldsaPublicKey, requirePostQuantum);
 
-    public static RecordCheck VerifyPenaltyReceipt(string receipt, string publicKey) => Verify("penalty", receipt, publicKey);
+    public static RecordCheck VerifyPenaltyReceipt(string receipt, string publicKey, string? mldsaPublicKey = null,
+        bool requirePostQuantum = true)
+        => Verify("penalty", receipt, publicKey, mldsaPublicKey, requirePostQuantum);
 
     /// <summary>The content digest of a receipt: its canonical form without the proof.</summary>
     public static string ReceiptDigest(string receipt)
@@ -143,47 +154,56 @@ public static class Reputation
     }
 
     /// <summary>A signed dispute of a receipt.</summary>
-    public static string BuildDispute(AgentIdentity challenger, string receipt, string reason)
-        => Signed("reputation.dispute", challenger, ("receipt", receipt), ("reason", reason));
+    public static string BuildDispute(AgentIdentity challenger, string receipt, string reason, bool postQuantum = true)
+        => Signed("reputation.dispute", challenger, postQuantum, ("receipt", receipt), ("reason", reason));
 
     /// <summary>An arbiter's signed answer to a dispute.</summary>
-    public static string BuildDisputeResolution(AgentIdentity arbiter, string dispute, bool upheld, string? rationale = null)
-        => Signed("reputation.resolution", arbiter, ("dispute", dispute), ("upheld", upheld), ("rationale", rationale));
+    public static string BuildDisputeResolution(AgentIdentity arbiter, string dispute, bool upheld, string? rationale = null,
+        bool postQuantum = true)
+        => Signed("reputation.resolution", arbiter, postQuantum, ("dispute", dispute), ("upheld", upheld), ("rationale", rationale));
 
-    public static RecordCheck VerifyDispute(string dispute, string publicKey) => Verify("dispute", dispute, publicKey);
+    public static RecordCheck VerifyDispute(string dispute, string publicKey, string? mldsaPublicKey = null,
+        bool requirePostQuantum = true)
+        => Verify("dispute", dispute, publicKey, mldsaPublicKey, requirePostQuantum);
 
-    public static RecordCheck VerifyDisputeResolution(string resolution, string publicKey) => Verify("resolution", resolution, publicKey);
+    public static RecordCheck VerifyDisputeResolution(string resolution, string publicKey, string? mldsaPublicKey = null,
+        bool requirePostQuantum = true)
+        => Verify("resolution", resolution, publicKey, mldsaPublicKey, requirePostQuantum);
 
     /// <summary>A signed score at one moment.</summary>
     /// <param name="score"><c>{"version", "composite", "dimensions"}</c> as JSON text.</param>
     public static string BuildReputationCredential(AgentIdentity issuer, string agent, string score, string? evidenceRoot = null,
-        long? receiptCount = null, long? validSeconds = null)
-        => Signed("reputation.snapshot", issuer, ("agent", agent), ("evidenceRoot", evidenceRoot),
+        long? receiptCount = null, long? validSeconds = null, bool postQuantum = true)
+        => Signed("reputation.snapshot", issuer, postQuantum, ("agent", agent), ("evidenceRoot", evidenceRoot),
             ("receiptCount", Whole(receiptCount)), ("validSeconds", Whole(validSeconds)),
             ("score", LimitRules.Object(score, "score")));
 
     public static RecordCheck VerifyReputationCredential(string credential, string publicKey, string? subject = null,
-        DateTimeOffset? at = null)
-        => Verify("snapshot", credential, publicKey, ("subject", subject), ("at", LimitRules.Now(at)));
+        DateTimeOffset? at = null, string? mldsaPublicKey = null, bool requirePostQuantum = true)
+        => Verify("snapshot", credential, publicKey, mldsaPublicKey, requirePostQuantum, ("subject", subject), ("at", LimitRules.Now(at)));
 
     /// <summary>A proof of a score that says whether each predicate holds, and never the score.</summary>
     /// <param name="score"><c>{"composite", "dimensions"}</c> as JSON text.</param>
     /// <param name="predicates">A JSON array of <c>{"path", "op", "value"}</c>.</param>
     public static string BuildReputationProof(AgentIdentity issuer, string agent, string score, string predicates,
-        string? audience = null, string? evidenceRoot = null, long? validSeconds = null)
-        => Signed("reputation.proof", issuer, ("agent", agent), ("audience", audience), ("evidenceRoot", evidenceRoot),
+        string? audience = null, string? evidenceRoot = null, long? validSeconds = null, bool postQuantum = true)
+        => Signed("reputation.proof", issuer, postQuantum, ("agent", agent), ("audience", audience), ("evidenceRoot", evidenceRoot),
             ("validSeconds", Whole(validSeconds)), ("score", LimitRules.Object(score, "score")),
             ("predicates", LimitRules.Array(predicates, "predicates")));
 
     /// <param name="require">A JSON array of predicates it must show.</param>
     public static RecordCheck VerifyReputationProof(string proof, string publicKey, string? subject = null,
-        string? require = null, string? audience = null, DateTimeOffset? at = null)
-        => Verify("proof", proof, publicKey, ("subject", subject), ("audience", audience), ("at", LimitRules.Now(at)),
+        string? require = null, string? audience = null, DateTimeOffset? at = null, string? mldsaPublicKey = null,
+        bool requirePostQuantum = true)
+        => Verify("proof", proof, publicKey, mldsaPublicKey, requirePostQuantum, ("subject", subject), ("audience", audience), ("at", LimitRules.Now(at)),
             ("require", require is null ? null : LimitRules.Array(require, "require")));
 
-    private static RecordCheck Verify(string type, string record, string publicKey, params (string Name, JsonNode? Value)[] members)
+    private static RecordCheck Verify(string type, string record, string publicKey, string? mldsaPublicKey,
+        bool requirePostQuantum, params (string Name, JsonNode? Value)[] members)
     {
         JsonObject request = LimitRules.Request(members);
+        if (mldsaPublicKey is not null) request["mldsaPublicKey"] = mldsaPublicKey;
+        request["requirePostQuantum"] = requirePostQuantum;
         request["fn"] = "reputation.verify";
         request["type"] = type;
         request["record"] = record;
@@ -196,11 +216,13 @@ public static class Reputation
 
     /// <summary>Judge a signed score.</summary>
     public static ReputationDecision EvaluateReputation(string snapshot, string publicKey, ReputationPolicy policy,
-        string subject, DateTimeOffset? at = null)
+        string subject, DateTimeOffset? at = null, string? mldsaPublicKey = null, bool requirePostQuantum = true)
     {
         JsonObject request = Evaluation(policy, subject, at);
         request["snapshot"] = snapshot;
         request["publicKey"] = publicKey;
+        if (mldsaPublicKey is not null) request["mldsaPublicKey"] = mldsaPublicKey;
+        request["requirePostQuantum"] = requirePostQuantum;
         return new ReputationDecision(LimitRules.Ask(request));
     }
 
@@ -223,15 +245,18 @@ public static class Reputation
 
     /// <summary>The score that a set of receipts gives: <c>{"score", "receiptCount", "evidenceRoot", "leftOut"}</c> as JSON text.</summary>
     public static string AggregateReceipts(string agent, IEnumerable<string> receipts,
-        IReadOnlyDictionary<string, string> publicKeys, DateTimeOffset? at = null)
-        => LimitRules.Json(Score(agent, receipts, publicKeys, at, null, null, null))!;
+        IReadOnlyDictionary<string, string> publicKeys, DateTimeOffset? at = null,
+        IReadOnlyDictionary<string, string>? mldsaPublicKeys = null, bool requirePostQuantum = true)
+        => LimitRules.Json(Score(agent, receipts, publicKeys, mldsaPublicKeys, requirePostQuantum, at, null, null, null))!;
 
     internal static JsonObject Score(string agent, IEnumerable<string> receipts, IReadOnlyDictionary<string, string> publicKeys,
-        DateTimeOffset? at, IEnumerable<string>? excludedIds, IEnumerable<string>? excludedDigests,
+        IReadOnlyDictionary<string, string>? mldsaPublicKeys, bool requirePostQuantum, DateTimeOffset? at, IEnumerable<string>? excludedIds, IEnumerable<string>? excludedDigests,
         IEnumerable<string>? excludedClaims)
         => LimitRules.Ask(LimitRules.Request(
             ("fn", "reputation.score"), ("agent", agent), ("receipts", LimitRules.Texts(receipts)),
             ("publicKeys", LimitRules.Map(publicKeys)), ("at", LimitRules.Now(at)),
+            ("mldsaPublicKeys", mldsaPublicKeys is null ? null : LimitRules.Map(mldsaPublicKeys)),
+            ("requirePostQuantum", JsonValue.Create(requirePostQuantum)),
             ("excludedIds", excludedIds is null ? null : LimitRules.Texts(excludedIds)),
             ("excludedDigests", excludedDigests is null ? null : LimitRules.Texts(excludedDigests)),
             ("excludedClaims", excludedClaims is null ? null : LimitRules.Texts(excludedClaims))));
@@ -327,20 +352,33 @@ public sealed class ReputationLedger
 
     private readonly object _lock = new();
     private readonly Func<string, string?> _keyOf;
+    private readonly Func<string, string?>? _mldsaKeyOf;
+    private readonly bool _requirePostQuantum;
     private readonly Dictionary<string, List<Held>> _receipts = new(StringComparer.Ordinal);
     private readonly HashSet<string> _seen = new(StringComparer.Ordinal);
     private readonly HashSet<string> _excludedIds = new(StringComparer.Ordinal);
     private readonly HashSet<string> _excludedDigests = new(StringComparer.Ordinal);
     private readonly HashSet<string> _excludedClaims = new(StringComparer.Ordinal);
 
-    /// <param name="keyOf">Gives an issuer's key, or null when you do not know it.</param>
-    public ReputationLedger(Func<string, string?> keyOf) => _keyOf = keyOf;
+    /// <param name="keyOf">Gives an issuer's Ed25519 key, or null when you do not know it.</param>
+    /// <param name="mldsaKeyOf">Gives an issuer's ML-DSA key, a "u" Multikey, or null when you do not know it (new in 5.1.0).</param>
+    /// <param name="requirePostQuantum">Ask for both signatures (true by default). False reads receipts with one signature, made with 5.0.0 or older (new in 5.1.0).</param>
+    public ReputationLedger(Func<string, string?> keyOf, Func<string, string?>? mldsaKeyOf = null, bool requirePostQuantum = true)
+    {
+        _keyOf = keyOf;
+        _mldsaKeyOf = mldsaKeyOf;
+        _requirePostQuantum = requirePostQuantum;
+    }
 
-    private string? Key(string issuer)
+    private string? Key(string issuer) => Ask(_keyOf, issuer);
+
+    private string? MldsaKey(string issuer) => _mldsaKeyOf is null ? null : Ask(_mldsaKeyOf, issuer);
+
+    private static string? Ask(Func<string, string?> keyOf, string issuer)
     {
         try
         {
-            return _keyOf(issuer);
+            return keyOf(issuer);
         }
         catch (Exception)
         {
@@ -362,7 +400,9 @@ public sealed class ReputationLedger
                 ["fn"] = "reputation.admit",
                 ["receipt"] = receipt,
                 ["publicKey"] = issuer is null ? null : Key(issuer),
+                ["requirePostQuantum"] = _requirePostQuantum,
             };
+            if (issuer is not null && MldsaKey(issuer) is string second) request["mldsaPublicKey"] = second;
             JsonObject admitted = LimitRules.MustAllow(LimitRules.Ask(request));
             string agent = LimitRules.Text(admitted["agent"]);
             var held = new Held(receipt, LimitRules.Text(admitted["issuer"]), LimitRules.Text(admitted["digest"]),
@@ -384,9 +424,13 @@ public sealed class ReputationLedger
     private JsonObject Scored(string agent, DateTimeOffset? at)
     {
         var keys = new Dictionary<string, string>(StringComparer.Ordinal);
+        var mldsaKeys = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (Held held in Of(agent))
+        {
             if (Key(held.Issuer) is string key) keys[held.Issuer] = key;
-        return Reputation.Score(agent, Of(agent).Select(h => h.Text), keys, at, _excludedIds, _excludedDigests, _excludedClaims);
+            if (MldsaKey(held.Issuer) is string second) mldsaKeys[held.Issuer] = second;
+        }
+        return Reputation.Score(agent, Of(agent).Select(h => h.Text), keys, mldsaKeys, _requirePostQuantum, at, _excludedIds, _excludedDigests, _excludedClaims);
     }
 
     private int Counted(string agent, JsonObject score)
@@ -427,9 +471,14 @@ public sealed class ReputationLedger
     /// receipt out. True when a receipt was left out.
     /// </summary>
     /// <exception cref="LimitRefusedException">The resolution does not hold.</exception>
-    public bool ApplyResolution(string resolution, string arbiterPublicKey)
+    /// <param name="resolution">The signed resolution, as JSON text.</param>
+    /// <param name="arbiterPublicKey">The arbiter's Ed25519 key.</param>
+    /// <param name="mldsaPublicKey">The arbiter's ML-DSA key, a "u" Multikey (new in 5.1.0).</param>
+    /// <param name="requirePostQuantum">False reads a resolution with one signature, made with 5.0.0 or older (new in 5.1.0).</param>
+    public bool ApplyResolution(string resolution, string arbiterPublicKey, string? mldsaPublicKey = null,
+        bool requirePostQuantum = true)
     {
-        RecordCheck check = Reputation.VerifyDisputeResolution(resolution, arbiterPublicKey);
+        RecordCheck check = Reputation.VerifyDisputeResolution(resolution, arbiterPublicKey, mldsaPublicKey, requirePostQuantum);
         if (!check.Allowed || check.Subject is null) throw new LimitRefusedException(check.Reasons);
         JsonObject subject = LimitRules.Object(check.Subject, "subject");
         if (!LimitRules.Yes(subject["upheld"])) return false;
@@ -454,13 +503,13 @@ public sealed class ReputationLedger
     }
 
     /// <summary>A signed score of the agent as the ledger has it now.</summary>
-    public string Snapshot(AgentIdentity issuer, string agent, long? validSeconds = null)
+    public string Snapshot(AgentIdentity issuer, string agent, long? validSeconds = null, bool postQuantum = true)
     {
         lock (_lock)
         {
             JsonObject score = Scored(agent, null);
             return Reputation.BuildReputationCredential(issuer, agent, LimitRules.Json(score["score"])!,
-                LimitRules.MaybeText(score["evidenceRoot"]), Counted(agent, score), validSeconds);
+                LimitRules.MaybeText(score["evidenceRoot"]), Counted(agent, score), validSeconds, postQuantum);
         }
     }
 }

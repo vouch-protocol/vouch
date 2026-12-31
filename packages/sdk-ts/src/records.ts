@@ -1,7 +1,10 @@
 // How a request reaches the accountability and reasoning rules of the core.
 
 import { ruleCall, toJsonText } from './core';
-import { encodeMLDSAPublic } from './multikey';
+import { requiresPostQuantum } from './pq-defaults';
+import { mldsaCheckKey, signMembers } from './record-proofs';
+
+export { mldsaCheckKey } from './record-proofs';
 
 /** A request: one object, as the Rust core's rules take it, without "fn". */
 export type Params = Record<string, unknown>;
@@ -29,7 +32,29 @@ function named(fn: string, params: Params): Params {
   return { ...params, fn };
 }
 
+// The checks that ask for a record's second signature.
+const CHECKS = [
+  'verifyExport', 'verifyOversight', 'verifyTreeHead', 'checkInclusion', 'checkConsistency', 'verifyCommitment',
+  'verifyAttestation', 'verifyIntent', 'verifyCapability', 'checkExecution', 'history',
+];
+// The members of a check that hold an ML-DSA public key.
+const MLDSA_KEYS = [
+  'mldsaPublicKey', 'logMldsaPublicKey', 'committerMldsaPublicKey', 'intentMldsaPublicKey',
+  'executorMldsaPublicKey', 'escrowMldsaPublicKey',
+];
+
+/** The keys of the second signature as the core reads them, and the default for what is left out. */
+function withSecondKeys(request: Params): Params {
+  const { signer } = request;
+  if (signer !== null && typeof signer === 'object' && !Array.isArray(signer)) request.signer = signMembers(signer as Params);
+  for (const name of MLDSA_KEYS) if (name in request) request[name] = mldsaCheckKey(request[name]);
+  const asks = CHECKS.includes(request.fn as string) || (request.fn === 'trailRead' && typeof request.signedHead === 'string');
+  if (asks) request.requirePostQuantum = request.requirePostQuantum ?? requiresPostQuantum(undefined);
+  return request;
+}
+
 function withRecordText(request: Params): Params {
+  withSecondKeys(request);
   for (const name of RECORDS) if (name in request) request[name] = asText(request[name]);
   for (const name of LISTS) {
     const list = request[name];
@@ -50,9 +75,4 @@ export function strict(fn: string, params: Params): Answer {
 /** A reasoning rule that takes its records as objects. */
 export function plain(fn: string, params: Params): Answer {
   return ruleCall<Answer>('reasoningRules', named(fn, params));
-}
-
-/** An ML-DSA public key as the core's checks read it: a Multikey. */
-export function mldsaCheckKey(key: unknown): unknown {
-  return key instanceof Uint8Array ? encodeMLDSAPublic(key) : key;
 }

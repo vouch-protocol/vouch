@@ -362,6 +362,26 @@ server.trust(partner_did, partner_public_key_b64, partner_mldsa_public_key_b64);
 - Reasoned actions and escrow receipts carry the same two proofs. To sign one, give `mldsaSecretKey` and `mldsaPublicKey` beside the seed, or `"postQuantum": false`. To check one, give the signer's ML-DSA Multikey as `mldsaPublicKey` (the escrow's as `escrowMldsaPublicKey`), or `"requirePostQuantum": false` to accept the Ed25519 proof alone.
 - An ML-DSA key is written as a Multikey that starts with "u". The older "z" form is refused.
 
+## Signed records carry both signatures (new in 5.1.0)
+
+Budgets, reputation receipts, governor records, audit heads and the other signed records carry two signatures, Ed25519 and ML-DSA, and a check asks for both. A signer with no ML-DSA key, or with its key held elsewhere, is refused. `vouch init --add-post-quantum-key` adds one to a saved identity. A check takes the signer's ML-DSA key from you, never from the record.
+
+```cpp
+#include <iostream>
+#include "vouch_reputation.hpp"
+
+vouch::AgentIdentity bank = vouch::AgentIdentity::create();
+const std::string ed25519 = bank.did().substr(std::string("did:key:").size());
+const std::string mldsa = vouch::multikey::encode_mldsa_public(
+    vouch::detail::base64_bytes(bank.mldsa_public_key_b64()));
+
+std::string receipt = vouch::reputation::build_state_receipt(
+    bank, R"({"agent":"did:web:agent.example","interactionId":"i-1","action":"pay","result":"success"})");
+std::cout << vouch::reputation::verify_state_receipt(receipt, ed25519, mldsa).allowed << "\n";
+```
+
+For records made with 5.0.0 or older, which have one signature, turn the check off with `require_post_quantum = false` (an argument, `BudgetVerifier::require_post_quantum(false)`, or `"requirePostQuantum": false` in a JSON request). To sign with the Ed25519 key alone, set `post_quantum = false`, or `"postQuantum": false`.
+
 ## Audit trail, history and actions that wait
 
 Keep a log where a changed or missing line shows, look back at what an agent
@@ -375,6 +395,8 @@ vouch::AuditTrail trail("audit.jsonl");
 trail.append("pay", "did:web:agent.example", "invoice-7");
 std::cout << trail.verify(); // {"ok":true, ...}
 ```
+
+`signed_head` takes the signer's ML-DSA keys as `mldsaSecretKey` and `mldsaPublicKey`, and a check of that head takes its ML-DSA Multikey: `trail.verify(head, ed25519, mldsa)`.
 
 ## Fetch safely, and sign through the sidecar
 
@@ -528,13 +550,20 @@ refuses the call.
 ```cpp
 #include <iostream>
 #include "vouch_guard.hpp"
+#include "vouch_trust.hpp"
 
+using vouch::detail::Json;
 auto registry = std::make_shared<vouch::RevocationRegistry>();
 registry->revoke("did:web:rogue.example");
 
-// Cancel every grant given before an authority's latest epoch.
+// Cancel every grant given before an authority's latest epoch. Pin both keys
+// of the authority; a did:key already names the Ed25519 one.
+const Json mldsa = Json::parse(vouch::generate_mldsa());  // stands in for the authority's
+const std::string authority_mldsa = vouch::multikey::encode_mldsa_public(
+    vouch::detail::base64_bytes(mldsa.at("public_b64").as_text()));
 auto epochs = std::make_shared<vouch::AuthorityEpochs>(
-    R"(["did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH"])");
+    R"({"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH":{"ed25519":null,"mldsa":")" +
+    authority_mldsa + "\"}}");
 
 vouch::GuardOptions options;
 options.replay_store = std::make_shared<vouch::MemoryReplayStore>(10000);
@@ -771,7 +800,7 @@ std::string restored = vouch::recovery_recover_identity(parts, key.did);
 
 ### Records you can check later (new in 5.0.0)
 
-These take and give JSON text. The signer holds a key.
+These take and give JSON text. The signer holds its Ed25519 seed and its ML-DSA key pair.
 
 ```cpp
 #include <iostream>
@@ -784,7 +813,8 @@ const std::string public_b64 =
     vouch::detail::base64_encode(vouch::ed25519_public_from_did_key(key.did));
 const std::string signer = "{\"did\":\"" + key.did + "\",\"verificationMethod\":\"" + key.did +
                            "#key-1\",\"created\":\"2026-07-01T00:00:00Z\",\"seed\":\"" +
-                           key.seed_b64 + "\"}";
+                           key.seed_b64 + "\",\"mldsaSecretKey\":\"" + key.mldsa_secret_b64 +
+                           "\",\"mldsaPublicKey\":\"" + key.mldsa_public_b64 + "\"}";
 
 // Say what you expect before an action.
 std::string committed = vouch::commit_outcome(
@@ -805,8 +835,11 @@ ask.set("chain", chain);
 ask.set("context", Json::text(R"({"action":"pay","amount":50})"));
 ask.set("rootIssuer", Json::text(key.did));
 ask.set("now", Json::text("2026-07-01T00:10:00Z"));
-std::string verdict = vouch::verify_capability(ask.dump(), [](const std::string&) {
-  return std::string();  // a did:key carries its own key
+const std::string mldsa = vouch::multikey::encode_mldsa_public(
+    vouch::detail::base64_bytes(key.mldsa_public_b64));
+std::string verdict = vouch::verify_capability(ask.dump(), [&](const std::string&) {
+  // A did:key carries its Ed25519 key. The ML-DSA key is pinned beside it.
+  return R"({"ed25519":null,"mldsa":")" + mldsa + "\"}";
 });
 std::cout << verdict << "\n";
 
@@ -849,6 +882,8 @@ std::string state = vouch::detail::take(
         ("{\"issuerDid\":\"" + key.did +
          R"(","credentialId":"urn:uuid:4","authorityEpoch":1,"status":"active",)"
          R"("validFrom":"2026-07-01T00:00:00Z","validUntil":"2026-07-02T00:00:00Z",)"
+         "\"mldsaSecretKey\":\"" + key.mldsa_secret_b64 + "\",\"mldsaPublicKey\":\"" +
+         key.mldsa_public_b64 + "\","
          "\"seed\":\"" + key.seed_b64 + "\",\"verificationMethod\":\"" + key.did +
          R"(#key-1","created":"2026-07-01T00:00:00Z"})")
             .c_str(),
@@ -878,7 +913,7 @@ std::cout << proven << "\n";
 ```
 
 `vouch::verify_authority_state_bound(state_json, request_json)` checks a signed
-authority state against the authorities you trust.
+authority state against the authorities you trust, with both their keys.
 
 ### Robots, media and messages (new in 5.0.0)
 
@@ -907,11 +942,16 @@ std::vector<uint8_t> picture = {'p', 'i', 'x'};
 Json who = Json::object();
 who.set("did", Json::text(key.did));
 who.set("displayName", Json::text("Ana"));
+who.set("mldsaSecretKey", Json::text(key.mldsa_secret_b64));
+who.set("mldsaPublicKey", Json::text(key.mldsa_public_b64));
 std::string record = vouch::media::sign_image_native(
                          picture, vouch::detail::base64_bytes(key.seed_b64), who)
                          .at("record")
                          .as_text();
-bool genuine = vouch::media::verify_image_native(picture, record).at("valid").as_boolean();
+Json keys = Json::object();
+keys.set("mldsaPublicKey", Json::text(vouch::multikey::encode_mldsa_public(
+                               vouch::detail::base64_bytes(key.mldsa_public_b64))));
+bool genuine = vouch::media::verify_image_native(picture, record, keys).at("valid").as_boolean();
 
 // Send a message to an agent by its DID, whatever the route.
 struct Http : vouch::transport::Transport {

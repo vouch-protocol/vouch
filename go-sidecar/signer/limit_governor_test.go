@@ -224,7 +224,7 @@ func TestGovernorLevelAndSigningVectors(t *testing.T) {
 
 	c := v.Signing.Call
 	call, err := SignGovernedCall(v.signer(t, "worker"), c.Grant, c.Tool, c.Arguments, GovernedCallOptions{
-		Target: c.Target, Anchors: c.Anchors, Now: parsedTime(t, c.Now),
+		Target: c.Target, Anchors: c.Anchors, Now: parsedTime(t, c.Now), PostQuantum: Bool(true),
 	})
 	if err != nil {
 		t.Fatal(err)

@@ -6,12 +6,13 @@
  */
 
 import { ruleCall } from '../core';
+import { withSecondKeys } from '../record-proofs';
 import { rulesRequest, type Members } from '../rules-request';
 
 export type ToolAnswer = Record<string, any>;
 
 function run(fn: string, members: Members, needsNow: boolean): ToolAnswer {
-  return ruleCall('toolRules', rulesRequest(fn, members, needsNow));
+  return ruleCall('toolRules', withSecondKeys(rulesRequest(fn, members, needsNow), ['toolSign'], ['toolCheck']));
 }
 
 /**
@@ -23,9 +24,10 @@ function run(fn: string, members: Members, needsNow: boolean): ToolAnswer {
  *
  * const keys = await generateDidKeyIdentity();
  * const seed = Buffer.from(JSON.parse(keys.privateKeyJwk).d, 'base64url');
+ * const [mldsa] = keys.additionalKeys; // the ML-DSA key, for the second signature
  * const seedB64 = seed.toString('base64');
  * const tool = JSON.stringify({ name: 'read_file', description: 'Reads a file.' });
- * const signed = signTool({ seedB64, did: keys.did, tool });
+ * const signed = signTool({ seedB64, mldsaSecretKey: mldsa.privateKey, mldsaPublicKey: mldsa.publicKey, did: keys.did, tool });
  * console.log(signed.tool); // the tool with its signature
  * ```
  */
@@ -39,10 +41,11 @@ export const signTool = (members: Members) => run('toolSign', members, true);
  *
  * const keys = await generateDidKeyIdentity();
  * const seed = Buffer.from(JSON.parse(keys.privateKeyJwk).d, 'base64url');
+ * const [mldsa] = keys.additionalKeys; // the ML-DSA key, for the second signature
  * const seedB64 = seed.toString('base64');
  * const tool = JSON.stringify({ name: 'read_file', description: 'Reads a file.' });
- * const signed = signTool({ seedB64, did: keys.did, tool });
- * console.log(checkTool({ tool: signed.tool, publishers: { [keys.did]: keys.did } }).allowed); // true
+ * const signed = signTool({ seedB64, mldsaSecretKey: mldsa.privateKey, mldsaPublicKey: mldsa.publicKey, did: keys.did, tool });
+ * console.log(checkTool({ tool: signed.tool, publishers: { [keys.did]: { ed25519: keys.did, mldsa: mldsa.publicKey } } }).allowed); // true
  * ```
  */
 export const checkTool = (members: Members) => run('toolCheck', members, false);
