@@ -5108,6 +5108,35 @@ The wrappers also expose the core's JSON entry points: the verifier's decision
 state, lineage, reasoned actions, ML-DSA-44 and SLH-DSA, the proof set and the
 robotics entry point (`Call`, `CallLimited`).
 
+### Check an HTTP request in every language
+
+Check an HTTP request before its handler runs (new in 5.1.0): the guard reads the request on your server and lets it through only with a `Vouch-Credential` header that names this action and this exact request. Use it for requests coming in. To fetch a web address safely, that is a different feature.
+
+| Language | What to call |
+|---|---|
+| Python | `vouch.guard.fastapi.RouteGuard` |
+| TypeScript | `checkRequest` |
+| Go | `signer.NewHTTPGuard(gate).Protect(handler, route)` |
+| Rust | `sdk::HttpGuard::check` |
+| C++ | `vouch::HttpGuard::check` |
+| .NET | `HttpGuard.Check` |
+| Java | `HttpGuard.check` |
+| Swift | `HttpGuard.check(_:_:)` |
+
+Give the guard the whole path the client asked for, also behind a router that takes a prefix off: a credential for `/x` does not open `/admin/x`. The route's `amount` says what a request spends, and where:
+
+- `path:total` is a path parameter. Hand the guard the route's path parameters too.
+- `body:total` is a member at the top of the JSON body.
+- `query:total` is in the query.
+
+Write the place your handler reads. Plain `total` works too: it is the path parameter of that name, or else a member of the JSON body, or a query parameter on a GET. When the guard reads it outside the path, it logs once what to write. When the guard sits outside the router, so that it gets no path parameters, write `path:total` for an amount in the path.
+
+Read it there and nowhere else in the handler. A request that also says the amount somewhere else, or under a name such as `Total`, `[total]` or `order.total`, is refused. So is a request whose body cannot be read. Beside an amount in the URL, a body the guard cannot look into, such as an upload, is refused too. If the handler never takes the amount from its body, say so on the route with `bodyHasNoAmount` (`body_has_no_amount` in Python, Rust and C++).
+
+A route with a resource that could not work, such as `files/{path...}`, fails when it is made. In Go, put `Protect` on each route inside the mux.
+
+To know which workload sends a request, give the guard a `PeerCertificate` (see "Which workload calls" below) and hand the request the client certificate chain your TLS layer checked: `HttpCall::peer_certificate` in Rust and C++, `HttpCall.PeerCertificate` in .NET, `call.peerCertificate(chain)` on an `HttpCall` in Java, and `HttpCall(..., peerCertificate: chain)` in Swift. In Go, set `PeerCertificate` on the `HTTPGuard` to a `*spiffe.PeerReader`, and build the guard with `signer.WithGuardPeerCheck`. The guard reads the caller's SPIFFE ID from that certificate and from nothing else in the request.
+
 ### Mobile and native builds
 
 For mobile, the native core compiles on the build server. As with the audio
@@ -5127,13 +5156,13 @@ build would fail.
 
 A guard in Rust, C++, .NET, Java and Swift can read the caller's SPIFFE ID from the client certificate of its TLS connection, with the same rules and refusal codes as Python. Give the guard a `PeerCertificate` with the certificate authorities of each trust domain you accept, and pass each call the certificate chain your TLS layer checked.
 
-| Language | Give the guard | Give the call |
-|---|---|---|
-| Rust | `GuardOptions::peer_certificate(PeerCertificate::new(&[("example.org", pem)])?)` | `Call::peer_certificate` |
-| C++ | `GuardOptions::peer_certificate` | `Call::peer_certificate` |
-| .NET | `new GuardOptions { PeerCertificate = new PeerCertificate(bundles) }` | `Call.PeerCertificate` |
-| Java | `new Guard.Options().peerCertificate(new PeerCertificate(bundles))` | `call.peerCertificate(chain)` |
-| Swift | `Guard(policy, peerCertificate: try PeerCertificate(bundles: bundles))` | `Call(..., peerCertificate: chain)` |
+| Language | Give the guard | Give the call | Give an HTTP request |
+|---|---|---|---|
+| Rust | `GuardOptions::peer_certificate(PeerCertificate::new(&[("example.org", pem)])?)` | `Call::peer_certificate` | `HttpCall::peer_certificate` |
+| C++ | `GuardOptions::peer_certificate` | `Call::peer_certificate` | `HttpCall::peer_certificate` |
+| .NET | `new GuardOptions { PeerCertificate = new PeerCertificate(bundles) }` | `Call.PeerCertificate` | `HttpCall.PeerCertificate` |
+| Java | `new Guard.Options().peerCertificate(new PeerCertificate(bundles))` | `call.peerCertificate(chain)` | `httpCall.peerCertificate(chain)` |
+| Swift | `Guard(policy, peerCertificate: try PeerCertificate(bundles: bundles))` | `Call(..., peerCertificate: chain)` | `HttpCall(..., peerCertificate: chain)` |
 
 - The certificate must hold exactly one `spiffe://` URI, chain to the authority of the trust domain that URI names, and be inside its validity window.
 - When a certificate is involved, a SPIFFE ID your code passes in does not count.
@@ -5792,7 +5821,7 @@ The guard won't be built until the policy says who may call it. Use one of these
 Other options:
 
 - `resource=` on the dependency gives a fixed string, a template, or a function of the request, in place of the URL.
-- `amount="total"` names what a request spends: a path parameter, a query parameter the route declares, or a member of the JSON body. A spending cap (`maxSpend`) in the caller's grant then holds for it. The member has to be at the top of the body, not inside another one. A request has to say it once, as a number, in the place the route reads, and nowhere else. If it leaves the amount out, your route's own default counts, and without a default the request is refused. On a route that also takes the `Request` itself, or a body of any shape, the request has to say the amount, under the name in `amount=`, because that code may have a default of its own. The guard reads a JSON body through your route's own models, so a default, an alias or a choice between two models counts as your route sees it. Those models run only after the caller's signature and permission are checked. An amount that a function in `Depends()` changes counts as the request says it, so do such arithmetic in the route. A route that uses the name for two things, such as a query flag and a body member, or doesn't read it at all, raises an error that says what to change. Write `amount="query:total"` when the route reads it from the query without declaring it.
+- `amount="body:total"` names what a request spends, here `total` in the JSON body. Write the place your route reads: `body:total`, `path:total` or `query:total`. A spending cap (`maxSpend`) in the caller's grant then holds for it. The member has to be at the top of the body, not inside another one. A request has to say it once, as a number, in the place the route reads, and nowhere else. A name such as `Total` counts as somewhere else. If it leaves the amount out, your route's own default counts, and without a default the request is refused. On a route that also takes the `Request` itself, or a body of any shape, the request has to say the amount, under the name in `amount=`, because that code may have a default of its own. The guard reads a JSON body through your route's own models, so a default, an alias or a choice between two models counts as your route sees it. Those models run only after the caller's signature and permission are checked. An amount that a function in `Depends()` changes counts as the request says it, so do such arithmetic in the route. A route that uses the name for two things, such as a query flag and a body member, or doesn't read it at all, raises an error that says what to change. A plain `total` works too: it is the place the route declares. For a route that declares nothing and reads the `Request` by hand, it is the path parameter of that name, or else a member of the JSON body, or a query parameter on a GET. When the guard reads such a name outside the path, it logs once what to write. A POST that reads the query by hand needs `query:total`. Names such as `[total]` and `order.total` count as said too. Beside an amount in the URL, a body the guard cannot look into, such as an upload read by hand, is refused. Write `body_has_no_amount=True` when the route never takes the amount from its body.
 - `bind_body=False` leaves the body out. A route that takes a form or an upload needs this or `resource=`, because FastAPI has read the body before the guard runs.
 - `credential.maxBytes` (default 256 KiB) caps what the guard reads. A header or body over it answers 413.
 
@@ -15756,11 +15785,16 @@ names.
 params: c.req.param() })` does the same for a web route. `params` is the route's
 path parameters (`c.req.param()` in Hono, `req.params` in Express).
 
-Add `amount: 'total'` when the request spends something. The guard then holds a
-spending cap in the caller's grant to it. It reads `total` from `params`, else
-from the JSON body (from the query, for a GET). If the handler of a POST reads
-it from the query, write `amount: 'query:total'`. Call `checkRequest` before
-anything else reads the body, such as a validator.
+Add `amount: 'body:total'` when the request spends something, here `total` in the
+JSON body. The guard then holds a spending cap in the caller's grant to it. Write
+the place your handler reads: `body:total`, `path:total` (from `params`) or
+`query:total`. A plain `total` works too: it is read from `params`, or else from
+the JSON body, or from the query on a GET, and the guard logs once what to write.
+A request that also says it somewhere else, or under a name such as `Total`, `[total]` or `order.total`, is refused.
+Call `checkRequest` before anything else reads the body, such as a validator.
+Beside an amount in the URL, a body that was read already, or an upload, is
+refused. Set `bodyHasNoAmount: true` when the handler never takes the amount from
+the body.
 
 The SDK also has `requireAll`, `checkRequest` for a web-standard `Request`,
 `httpResource`, `Refused`, and the types `Policy` and `Decision`. A refused

@@ -138,6 +138,39 @@ A refusal throws a `RefusedError`. Its `help` says what the caller can do next. 
 
 The guard also takes a revocation registry, authority epochs, SPIFFE bindings and a span hook, and checks agent cards (`checkAgentCard`), OpenAI tool calls (`checkOpenAIToolCall`) and Hasura requests (`HasuraWebhook`).
 
+## Check an HTTP request (new in 5.1.0)
+
+This runs on your server, before the handler. The request must bring a credential in the `Vouch-Credential` header that names this action and this exact request. It gives the same answers as the Python and TypeScript guards, and the refusal to send back (401, 403, 413 or 503).
+
+```swift
+let call = HttpCall(method: "POST", scheme: "https", target: target, headers: headers,
+    readBody: { max in body.prefix(max + 1) })
+let d = HttpGuard(gate).check(call, try HttpRoute(action: "charge"))
+guard d.allowed else { return respond(d.status, d.contentType, d.body) }
+```
+
+Give the handler `d.requestBody`, the bytes that were checked.
+
+To hold a spending cap to what a request spends, name the amount and say where it is:
+
+```swift
+// POST /pay/5: the path says it.
+try HttpRoute(action: "pay", params: ["total": "5"], amount: "path:total")
+// POST /charge with {"total": 5}: the JSON body says it.
+try HttpRoute(action: "charge", amount: "body:total")
+```
+
+A few things to know:
+
+- `target` is the path and query as the client sent them, with the whole path. A router that takes a prefix off, such as `/admin`, still counts: a credential for `/x` does not open `/admin/x`.
+- `path:total` is a path parameter in `params`, and `body:total` is a member of the JSON body. Write the place your handler reads. Plain `total` works too, and the guard then looks in the path, then in the JSON body, or in the query on a `GET`. When it reads the amount outside the path, it logs once what to write. For the query, write `query:total`, and read it from the query and nowhere else. A request that also says the amount somewhere else, or under a name such as `Total`, `[total]` or `order.total`, is refused.
+- Beside an amount in the URL, a body the guard cannot look into, such as an upload, is refused. Set `bodyHasNoAmount: true` when the handler never takes the amount from the body.
+- On a route with an amount, the query and a form may each have at most 500 parts, and a `GET` has no body. Some servers read no further than that.
+- Give `readBody` for every request, also for a `GET`. A body that cannot be read is refused.
+- A resource such as `files/{path...}` could not work. `HttpRoute` throws.
+
+To read the caller's workload from its mTLS client certificate, build the guard with a `PeerCertificate` (below) and pass `peerCertificate:` to `HttpCall`, the chain your TLS layer verified.
+
 ## Stop an agent from code (new in 5.0.0)
 
 Something went wrong with an agent, and you want it out now. A guard can stop it for you, and let it in again later.
