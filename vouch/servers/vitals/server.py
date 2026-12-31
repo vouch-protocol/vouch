@@ -1717,12 +1717,18 @@ def _default_data_dir() -> str:
     return os.path.join(os.path.dirname(path_as_found(KeyManager().key_dir)), "vitals")
 
 
-# The data directories this process holds, each with its lock open for as
+# The data directories this process holds, each with its locks open for as
 # long as the process runs. The operating system lets go of a lock when its
 # holder exits, so a stopped vitals service never leaves its folder locked.
 DATA_DIR_LOCK_NAME = ".vitals.lock"
-_HELD_DATA_DIRS: Dict[str, int] = {}
+_HELD_DATA_DIRS: Dict[str, List[int]] = {}
 _HELD_DATA_DIRS_LOCK = threading.Lock()
+
+# The lock file holds a newline, then "pid:" and the holder's pid. Byte 0 is
+# the locked byte on Windows, which another process cannot read, so the pid
+# is read from byte 1. A 5.0.0 service wrote its bare pid from byte 0: that
+# reads without the "pid:" mark, so its pid is left out, never guessed.
+_PID_MARK = "pid:"
 
 
 def _lock_is_held_elsewhere(exc: OSError) -> bool:
@@ -1738,8 +1744,7 @@ def _lock_is_held_elsewhere(exc: OSError) -> bool:
 
 def _lock_holder_pid(path: str) -> Optional[int]:
     """The pid the lock holder wrote into the lock file, or None when there is
-    none to read. The pid starts at byte 1: on Windows the locked byte 0 cannot
-    be read by another process, so the pid is kept past it."""
+    none that can be read for sure."""
     try:
         fd = os.open(path, os.O_RDONLY)
     except OSError:
@@ -1751,7 +1756,21 @@ def _lock_holder_pid(path: str) -> Optional[int]:
         return None
     finally:
         os.close(fd)
-    return int(text) if text.isdigit() else None
+    if not text.startswith(_PID_MARK):
+        return None
+    digits = text[len(_PID_MARK) :]
+    return int(digits) if digits.isdigit() else None
+
+
+def _in_use_message(data_dir: str, pid: Optional[int]) -> str:
+    """The refusal when another vitals service holds `data_dir`. Its pid is
+    the number its own computer or container gave it, so pid 1 (the first
+    program in a container) tells nothing and is left out."""
+    holder = f" (pid {pid} on its computer or in its container)" if pid and pid > 1 else ""
+    return (
+        f"another vitals service{holder} already uses {data_dir}. Stop it, or choose "
+        "another --data-dir: two services on one folder would overwrite each other's records"
+    )
 
 
 def _hold_data_dir(data_dir: str) -> None:
@@ -1759,50 +1778,64 @@ def _hold_data_dir(data_dir: str) -> None:
     process (another vitals service) holds it. Taking it again in this process is
     a no-op: revocations written from one process are merged, never lost.
 
-    The lock is an exclusive, non-blocking file lock (flock, or msvcrt.locking
-    on Windows), taken before anything else is written in the folder. The
-    operating system lets go of it when the holder exits, even on a crash, so a
-    lock file left on disk never blocks a fresh start. Only a local disk keeps
-    such a lock reliably: keep the data directory on a local disk, never on a
-    network share. A file system that cannot lock at all is refused with its
-    own error, never reported as "in use"."""
+    The locks are exclusive and non-blocking, taken before anything else is
+    written in the folder. On Linux and macOS the folder itself is locked
+    (flock), so deleting the lock file cannot let a second service in. The
+    lock file is locked too, which is what a 5.0.0 service checks, and on
+    Windows (msvcrt.locking) it is the lock: Windows does not let a file that
+    is open be deleted. The operating system lets go of every lock when the
+    holder exits, even on a crash, so a lock file left on disk never blocks a
+    fresh start. Only a local disk keeps such a lock reliably: keep the data
+    directory on a local disk, never on a network share. A file system that
+    cannot lock at all is refused with its own error, never reported as "in
+    use"."""
     from vouch.keys import _try_lock
 
     real = os.path.realpath(data_dir)
-    with _HELD_DATA_DIRS_LOCK:
-        if real in _HELD_DATA_DIRS:
-            return
-        path = os.path.join(real, DATA_DIR_LOCK_NAME)
-        try:
-            fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o600)
-        except OSError as e:
-            raise VitalsSetupError(
-                f"cannot write to the data directory {data_dir} ({_short(e)}): revocations "
-                "could not be kept across a restart"
-            ) from None
+    path = os.path.join(real, DATA_DIR_LOCK_NAME)
+
+    def take(fd: int) -> None:
         try:
             _try_lock(fd)
         except OSError as e:
-            os.close(fd)
+            for held in fds:
+                os.close(held)
             if not _lock_is_held_elsewhere(e):
                 raise VitalsSetupError(
                     f"cannot lock the data directory {data_dir} ({_short(e)}): the file "
                     "system may not support file locks. Keep the data directory on a local disk"
                 ) from None
-            pid = _lock_holder_pid(path)
-            holder = f" (pid {pid})" if pid is not None else ""
-            raise VitalsSetupError(
-                f"another vitals service{holder} already uses {data_dir}. Stop it, or choose "
-                "another --data-dir: two services on one folder would overwrite each other's "
-                "records"
-            ) from None
+            raise VitalsSetupError(_in_use_message(data_dir, _lock_holder_pid(path))) from None
+
+    with _HELD_DATA_DIRS_LOCK:
+        if real in _HELD_DATA_DIRS:
+            return
+        fds: List[int] = []
+        if os.name != "nt":
+            try:
+                fds.append(os.open(real, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0)))
+            except OSError as e:
+                raise VitalsSetupError(
+                    f"cannot use the data directory {data_dir}: {_short(e)}"
+                ) from None
+            take(fds[-1])
         try:
-            os.ftruncate(fd, 0)
-            os.lseek(fd, 0, os.SEEK_SET)
-            os.write(fd, f"\n{os.getpid()}\n".encode("ascii"))
+            fds.append(os.open(path, os.O_RDWR | os.O_CREAT, 0o600))
+        except OSError as e:
+            for held in fds:
+                os.close(held)
+            raise VitalsSetupError(
+                f"cannot write to the data directory {data_dir} ({_short(e)}): revocations "
+                "could not be kept across a restart"
+            ) from None
+        take(fds[-1])
+        try:
+            os.ftruncate(fds[-1], 0)
+            os.lseek(fds[-1], 0, os.SEEK_SET)
+            os.write(fds[-1], f"\n{_PID_MARK}{os.getpid()}\n".encode("ascii"))
         except OSError:
             pass  # the pid is only a hint for the operator
-        _HELD_DATA_DIRS[real] = fd
+        _HELD_DATA_DIRS[real] = fds
 
 
 def _check_data_dir(data_dir: str) -> None:

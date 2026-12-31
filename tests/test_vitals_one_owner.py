@@ -22,7 +22,7 @@ pytest.importorskip("uvicorn", reason="uvicorn not installed")
 import vouch  # noqa: E402
 from vouch.servers.vitals import server as vitals_server  # noqa: E402
 
-pytestmark = pytest.mark.skipif(os.name == "nt", reason="POSIX processes and SIGKILL")
+POSIX = pytest.mark.skipif(os.name == "nt", reason="POSIX processes, SIGKILL and folder locks")
 
 PACKAGE_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(vouch.__file__)))
 
@@ -32,7 +32,7 @@ import argparse, sys
 from vouch.servers.vitals import server as vitals_server
 parser = argparse.ArgumentParser()
 vitals_server.add_arguments(parser)
-args = parser.parse_args(["--dev", "--did", sys.argv[3], "--data-dir", sys.argv[1], "--policy", sys.argv[2]])
+args = parser.parse_args(["--data-dir", sys.argv[1], "--policy", sys.argv[2]] + sys.argv[3:])
 vitals_server.build_vitals(args)
 print("started", flush=True)
 sys.stdin.read()
@@ -44,7 +44,7 @@ import argparse, sys
 from vouch.servers.vitals import server as vitals_server
 parser = argparse.ArgumentParser()
 vitals_server.add_arguments(parser)
-args = parser.parse_args(["--dev", "--did", sys.argv[3], "--data-dir", sys.argv[1], "--policy", sys.argv[2]])
+args = parser.parse_args(["--data-dir", sys.argv[1], "--policy", sys.argv[2]] + sys.argv[3:])
 sys.exit(vitals_server.run(args))
 """
 
@@ -60,6 +60,7 @@ def _env(home: str) -> Dict[str, str]:
     env = dict(os.environ)
     env["PYTHONPATH"] = PACKAGE_ROOT + os.pathsep + env.get("PYTHONPATH", "")
     env["HOME"] = home
+    env["VOUCH_DIR"] = os.path.join(home, ".vouch")
     for name in (
         vitals_server.VITALS_REVOKE_TOKEN_ENV,
         vitals_server.VITALS_DATA_DIR_ENV,
@@ -68,14 +69,19 @@ def _env(home: str) -> Dict[str, str]:
         "VOUCH_PRIVATE_KEY",
         "VOUCH_KEY_PASSPHRASE",
         "VOUCH_DID",
+        "VOUCH_KEY",
     ):
         env.pop(name, None)
     return env
 
 
-def _hold(folder, home, did="did:web:holder.localhost") -> subprocess.Popen:
+def _dev(did: str) -> List[str]:
+    return ["--dev", "--did", did]
+
+
+def _hold(folder, home, did="did:web:holder.localhost", flags=None) -> subprocess.Popen:
     holder = subprocess.Popen(
-        [sys.executable, "-B", "-c", _HOLDER, str(folder), _policy(), did],
+        [sys.executable, "-B", "-c", _HOLDER, str(folder), _policy()] + (flags or _dev(did)),
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
@@ -98,9 +104,9 @@ def _stop(holder: subprocess.Popen) -> None:
     holder.stderr.close()
 
 
-def _run(folder, home, did="did:web:second.localhost") -> subprocess.CompletedProcess:
+def _run(folder, home, did="did:web:second.localhost", flags=None) -> subprocess.CompletedProcess:
     return subprocess.run(
-        [sys.executable, "-B", "-c", _RUN, str(folder), _policy(), did],
+        [sys.executable, "-B", "-c", _RUN, str(folder), _policy()] + (flags or _dev(did)),
         stdin=subprocess.DEVNULL,
         capture_output=True,
         text=True,
@@ -122,19 +128,24 @@ def _snapshot(folder) -> List[Tuple[str, bytes, int]]:
     return sorted(out)
 
 
+@POSIX
 def test_a_second_start_on_one_folder_is_refused_and_names_the_first(tmp_path):
     folder = tmp_path / "vitals"
     holder = _hold(folder, tmp_path / "home-a")
     try:
         result = _run(folder, tmp_path / "home-b")
         assert result.returncode != 0
-        assert f"another vitals service (pid {holder.pid}) already uses {folder}" in result.stderr
+        assert (
+            f"another vitals service (pid {holder.pid} on its computer or in its container) "
+            f"already uses {folder}"
+        ) in result.stderr
         assert "Stop it, or choose another --data-dir" in result.stderr
         assert holder.poll() is None  # the first one keeps running
     finally:
         _stop(holder)
 
 
+@POSIX
 def test_the_refusal_writes_nothing_and_leaves_the_first_services_files(tmp_path):
     folder = tmp_path / "vitals"
     holder = _hold(folder, tmp_path / "home-a")
@@ -148,15 +159,14 @@ def test_the_refusal_writes_nothing_and_leaves_the_first_services_files(tmp_path
         assert "already uses" in result.stderr
         # Not one file in the folder was added, changed or touched.
         assert _snapshot(folder) == before
-        # The check ran before anything else: the refused service never made
-        # its own identity either.
         assert list(second_home.iterdir()) == []
         with open(folder / vitals_server.DATA_DIR_LOCK_NAME) as f:
-            assert f.read().strip() == str(holder.pid)
+            assert f.read().strip() == f"pid:{holder.pid}"
     finally:
         _stop(holder)
 
 
+@POSIX
 def test_after_the_first_is_killed_a_new_start_works(tmp_path):
     folder = tmp_path / "vitals"
     holder = _hold(folder, tmp_path / "home-a")
@@ -165,14 +175,15 @@ def test_after_the_first_is_killed_a_new_start_works(tmp_path):
     _stop(holder)
     # The killed service's lock file is still on disk, naming a dead pid.
     lock_file = folder / vitals_server.DATA_DIR_LOCK_NAME
-    assert lock_file.read_text().strip() == str(holder.pid)
+    assert lock_file.read_text().strip() == f"pid:{holder.pid}"
     fresh = _hold(folder, tmp_path / "home-b", did="did:web:fresh.localhost")
     try:
-        assert lock_file.read_text().strip() == str(fresh.pid)
+        assert lock_file.read_text().strip() == f"pid:{fresh.pid}"
     finally:
         _stop(fresh)
 
 
+@POSIX
 def test_two_different_folders_both_start(tmp_path):
     first = _hold(tmp_path / "one", tmp_path / "home-a")
     try:
@@ -185,6 +196,7 @@ def test_two_different_folders_both_start(tmp_path):
         _stop(first)
 
 
+@POSIX
 def test_a_lock_file_with_no_pid_still_gives_a_plain_refusal(tmp_path):
     folder = tmp_path / "vitals"
     holder = _hold(folder, tmp_path / "home-a")
@@ -197,3 +209,82 @@ def test_a_lock_file_with_no_pid_still_gives_a_plain_refusal(tmp_path):
         assert f"another vitals service already uses {folder}" in result.stderr
     finally:
         _stop(holder)
+
+
+_CREATE = ["--create-identity", "--no-passphrase"]
+
+
+@POSIX
+def test_a_refused_start_makes_no_identity(tmp_path):
+    folder = tmp_path / "vitals"
+    holder = _hold(folder, tmp_path / "home-a")
+    try:
+        home = tmp_path / "home-b"
+        home.mkdir()
+        result = _run(folder, home, flags=_CREATE)
+        assert result.returncode != 0
+        assert "already uses" in result.stderr
+        # --create-identity runs only after the folder is held: no keystore.
+        assert not (home / ".vouch").exists()
+    finally:
+        _stop(holder)
+    # The same start on a free folder does make one, so the check above means
+    # something.
+    home = tmp_path / "home-c"
+    home.mkdir()
+    fresh = _hold(tmp_path / "free", home, flags=_CREATE)
+    try:
+        assert os.listdir(str(home / ".vouch" / "keys"))
+    finally:
+        _stop(fresh)
+
+
+@POSIX
+def test_deleting_the_lock_file_does_not_let_a_second_service_in(tmp_path):
+    folder = tmp_path / "vitals"
+    holder = _hold(folder, tmp_path / "home-a")
+    try:
+        os.unlink(str(folder / vitals_server.DATA_DIR_LOCK_NAME))
+        result = _run(folder, tmp_path / "home-b")
+        assert result.returncode != 0
+        assert f"already uses {folder}" in result.stderr
+        assert holder.poll() is None
+    finally:
+        _stop(holder)
+
+
+# The pid is read the same way on every system, so these run on Linux too.
+
+
+def _pid_in(tmp_path, data: bytes):
+    path = tmp_path / "lock"
+    path.write_bytes(data)
+    return vitals_server._lock_holder_pid(str(path))
+
+
+def test_the_pid_is_read_from_the_current_layout(tmp_path):
+    assert _pid_in(tmp_path, b"\npid:4182\n") == 4182
+
+
+def test_the_pid_never_needs_byte_0(tmp_path):
+    # On Windows byte 0 is the locked byte, which another process cannot read.
+    assert _pid_in(tmp_path, b"Zpid:4182\n") == 4182
+
+
+@pytest.mark.parametrize("data", [b"4182\n", b"182\n", b"", b"\n", b"\npid:\n", b"\npid:41x\n"])
+def test_an_old_or_unclear_lock_file_gives_no_pid(tmp_path, data):
+    # A 5.0.0 service wrote "4182" from byte 0; read from byte 1 that would
+    # look like 182, so it is left out rather than guessed.
+    assert _pid_in(tmp_path, data) is None
+
+
+def test_a_missing_lock_file_gives_no_pid(tmp_path):
+    assert vitals_server._lock_holder_pid(str(tmp_path / "none")) is None
+
+
+def test_pid_1_is_left_out_of_the_message():
+    assert "pid" not in vitals_server._in_use_message("/srv/vitals", 1)
+    assert "pid" not in vitals_server._in_use_message("/srv/vitals", None)
+    assert "(pid 4182 on its computer or in its container)" in vitals_server._in_use_message(
+        "/srv/vitals", 4182
+    )
