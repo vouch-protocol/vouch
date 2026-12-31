@@ -230,6 +230,14 @@ grant (`parent_credential=` or `VOUCH_GRANT`) is still refused, because a grant 
 signature to mean anything. Every Python framework helper does the same as
 `@signed`. The TypeScript helpers always refuse.
 
+Pass a helper made with `lead.helper(...)` as the `signer`, and each call is
+signed under the job card it holds (from 5.1.0). With `guard=`, the order is
+fixed: sign, then `on_signed`, then the guard, then the function. If `on_signed`
+raises, the call is not counted. If the arguments changed since the call was
+signed, the function does not run. A `skip_arguments` name can hold only an
+object under a job card: plain data there refuses the call. See
+[a helper under a job card](agent-frameworks.md#a-helper-under-a-job-card).
+
 A key that is only meant for tests is always explicit: nothing makes up an
 identity unless you ask for `VOUCH_KEY=ephemeral`.
 

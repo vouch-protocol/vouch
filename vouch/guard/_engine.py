@@ -58,6 +58,7 @@ from datetime import datetime
 from typing import (
     Any,
     Callable,
+    Collection,
     Container,
     Dict,
     Iterable,
@@ -294,6 +295,10 @@ class Call:
         lines against them. Adapters that have them pass them.
       arguments_as_sent: the same arguments before defaults were filled in.
         A job call resource that hashes either set is the call's.
+      takes: the names of the arguments the tool takes, when the adapter knows
+        them. A call under a job card that has any other argument is refused:
+        the tool would run without it, and the card may count by it. None
+        (the default) checks nothing.
       amount: what this call really spends, read by the tool from its own
         arguments. When set, the credential's ``intent.amount`` must equal it,
         so an agent cannot state a small amount and spend a large one. A
@@ -337,6 +342,7 @@ class Call:
     log_args: Optional[str] = None
     arguments: Optional[Mapping[str, Any]] = field(default=None, repr=False, compare=False)
     arguments_as_sent: Optional[Mapping[str, Any]] = field(default=None, repr=False, compare=False)
+    takes: Optional[Collection[str]] = field(default=None, repr=False, compare=False)
 
 
 @dataclass(frozen=True, init=False)
@@ -1363,6 +1369,9 @@ class Guard:
                     return _with(
                         _job_decision(job["decision"]), issuer=printable, passport=passport
                     )
+            if job is not None and call.takes is not None:
+                if not set(call.arguments or {}) <= set(call.takes):
+                    return _with(_NOT_TAKEN, issuer=printable, passport=passport)
         allowed = Decision(True, passport=passport, rule_id=rules.rule_id, issuer=printable)
         if job is not None and not _carries_mldsa(credential):
             # Helpers are made while the job runs, so no guard can pin their
@@ -2868,6 +2877,16 @@ def _caps_spending(link: Any) -> bool:
     return isinstance(policy, dict) and policy.get("maxSpend") is not None
 
 
+#: A job card may count by an argument the tool never reads, so the call says
+#: one number there and the tool runs with another.
+_NOT_TAKEN = Decision(
+    False,
+    "outside the job card",
+    "the call has an argument this tool does not take",
+    code="job_outside",
+)
+
+
 def _job_resource(claimed: Any, arguments: Mapping[str, Any]) -> Optional[str]:
     """``claimed`` when it is a job call resource for exactly these arguments
     (``job:<card id>/sha256:<hex of their JCS>``), else None."""
@@ -3052,6 +3071,13 @@ def _peek(raw: Any, max_bytes: int) -> Optional[Dict[str, Any]]:
         return _parse_credential(raw, max_bytes)[0]
     except Exception:  # noqa: BLE001 - the check itself refuses it
         return None
+
+
+def may_be_under_a_card(raw: Any, max_bytes: int) -> bool:
+    """False when a credential holds no grant, so it is under no job card. For
+    an adapter that looks more up for a call that may be."""
+    credential = _peek(raw, max_bytes)
+    return credential is not None and _has_chain(credential)
 
 
 def _has_chain(credential: Dict[str, Any]) -> bool:

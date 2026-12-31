@@ -566,7 +566,7 @@ def _pydantic_ai():
         return sign_tools([t], **options)
 
     def call(toolset):
-        pydantic_ai.AgentIdentity(TestModel(), toolsets=[toolset]).run_sync("pay bob")
+        pydantic_ai.Agent(TestModel(), toolsets=[toolset]).run_sync("pay bob")
 
     return pydantic_ai.Tool, sign, call
 
@@ -927,7 +927,7 @@ def test_a_copy_of_a_signed_tool_is_its_own_tool(framework, kind):
     cls = _class_based(framework, seen)
     tool = cls() if kind == "class" else from_function(_function(seen))
     (first,) = sign([tool], signer=AGENT.signer, target="bank")
-    assert first is tool
+    assert first is not tool  # yours stays yours: each agent gets its own copy
     assert isinstance(first, cls if kind == "class" else type(from_function(_function([]))))
 
     copy = first.model_copy(update={"bank": "second"} if kind == "class" else {})

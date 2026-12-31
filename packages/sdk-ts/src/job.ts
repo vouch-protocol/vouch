@@ -20,6 +20,8 @@ import type { AgentIdentity } from './agent';
 import { ruleCall } from './core';
 import { attachSignature, prepareProof } from './data-integrity';
 import { MLDSA44_CRYPTOSUITE_ID } from './data-integrity-hybrid';
+import { cardIdOf } from './operator-grant';
+import { signsPostQuantum, underCardPostQuantum } from './pq-defaults';
 import type { Signer } from './signer';
 import type { Intent } from './types';
 import type { VouchCredential } from './vc';
@@ -385,6 +387,71 @@ export function jobOf(grant: unknown): Record<string, unknown> | null {
  */
 export function jobCallResource(cardId: string, args: Record<string, unknown>): string {
   return jobRule<{ resource: string }>('job.callResource', { cardId, arguments: args }).resource;
+}
+
+/**
+ * What a call signed under a job card acts on: `job:<card id>/sha256:<hash of
+ * its arguments>`, whatever `resource` or a server's template says. Undefined
+ * when `parent` is not a job card or a grant under one. When the whole chain
+ * is at hand, the core's job step runs first, so a call the card does not
+ * allow is never signed. Mirrors `card_resource` in vouch/autosign.py.
+ *
+ * @throws Error the call is off the card, or its arguments cannot be hashed.
+ * @internal
+ */
+export function cardResource(parent: unknown, action: string, target: string, args: Record<string, unknown>): string | undefined {
+  const cardId = cardIdOf(parent);
+  if (cardId === undefined) return undefined;
+  const resource = jobCallResource(cardId, args);
+  const chain: unknown[] = Array.isArray(parent) ? parent : [parent];
+  if (jobOf(chain[0]) === null) return resource;
+  const check = checkJobCall({
+    credential: {
+      issuer: 'did:example:signer',
+      credentialSubject: {
+        intent: { action, target, resource },
+        delegationChain: chain.map((grant) => ({ parentCredential: grant })),
+      },
+    },
+    call: { action, target, resource, arguments: args },
+    storeId: null,
+  });
+  if (check.kind === 'refused') {
+    const refusal = (check.refusal ?? {}) as { reason?: string; detail?: string };
+    throw new Error(`${refusal.reason}: ${refusal.detail}`);
+  }
+  return resource;
+}
+
+/**
+ * Whether a wrapper signs a call under `parent` with the ML-DSA key too: the
+ * value given, else not under a job card (as `signCall` signs it), else the
+ * default.
+ *
+ * @throws TypeError the value is neither true, false nor left out.
+ * @internal
+ */
+export function callPostQuantum(value: unknown, parent: unknown): boolean {
+  return cardIdOf(parent) === undefined ? signsPostQuantum(value) : underCardPostQuantum(value);
+}
+
+/**
+ * What goes with a call under a job card that a vitals service counts: the
+ * agent's job pass and its proof for this `credential`, as the guard's `Call`
+ * takes them. Empty for any other call, and for a signer with no heartbeats.
+ *
+ * @internal
+ */
+export async function sessionPasses(
+  signer: unknown,
+  credential: VouchCredential,
+): Promise<{ livePass?: Record<string, unknown>; sessionProof?: Record<string, unknown> }> {
+  const agent = signer as Partial<Pick<AgentIdentity, 'jobPass' | 'sessionProof'>>;
+  if (typeof agent.jobPass !== 'function' || typeof agent.sessionProof !== 'function') return {};
+  if (jobPassContext(credential as unknown as Record<string, unknown>) === null) return {};
+  const livePass = await agent.jobPass();
+  const sessionProof = agent.sessionProof(credential as unknown as Record<string, unknown>);
+  return { ...(livePass ? { livePass } : {}), ...(sessionProof ? { sessionProof } : {}) };
 }
 
 /**

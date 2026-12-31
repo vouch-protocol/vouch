@@ -26,11 +26,18 @@
  * shape. Mirrors vouch/_mcp_call.py and vouch/_mcp_sign.py.
  */
 
-import { CREDENTIAL_ARG, CREDENTIAL_META_KEY, INTENT_META_KEY, callResource } from './guard/index';
+import {
+  CREDENTIAL_ARG,
+  CREDENTIAL_META_KEY,
+  INTENT_META_KEY,
+  LIVE_PASS_META_KEY,
+  SESSION_PROOF_META_KEY,
+  callResource,
+} from './guard/index';
 import { helpFor } from './help';
 import { canonicalizeToString } from './jcs';
-import { JOB_RESOURCE_PREFIX, jobCallResource } from './job';
-import { grantFor, grantedIntent, signChecked, type Under } from './operator-grant';
+import { callPostQuantum, cardResource, sessionPasses } from './job';
+import { grantFor, grantedIntent, signChecked, signerWithout, type Under } from './operator-grant';
 import { signsPostQuantum } from './pq-defaults';
 import { isPrintableChar } from './pycompat';
 import { checkResource, fillTemplate } from './template';
@@ -79,14 +86,15 @@ export interface McpCallOptions {
   target?: string;
   /**
    * The grant (or grant chain, root first) to sign under. Left out, it is the
-   * one the environment variable `VOUCH_GRANT` names, when there is one.
+   * one the agent holds (a helper's), else the one the environment variable
+   * `VOUCH_GRANT` names, when there is one.
    */
   parentCredential?: VouchCredential | VouchCredential[];
   /**
-   * Sign each call with the ML-DSA key too (default true): two proofs,
-   * Ed25519 and ML-DSA. `false` signs with the Ed25519 key alone. An agent
-   * with no ML-DSA key does not send the call, and the refusal says how to
-   * add one.
+   * Sign each call with the ML-DSA key too (default true, and false under a
+   * job card, as `signCall` signs): two proofs, Ed25519 and ML-DSA. `false`
+   * signs with the Ed25519 key alone. An agent with no ML-DSA key does not
+   * send a call that needs it, and the refusal says how to add one.
    */
   postQuantum?: boolean;
 }
@@ -166,7 +174,7 @@ export async function callMcpTool<C extends McpClient>(
     throw new TypeError('callMcpTool takes the tool\'s name as text, such as "read_customer"');
   }
   if (!isObj(args)) throw new TypeError('callMcpTool takes the arguments as an object');
-  const postQuantum = signsPostQuantum(options?.postQuantum);
+  signsPostQuantum(options?.postQuantum); // a value of the wrong kind is the caller's mistake, not a refused call
   if (options?.target !== undefined && (typeof options.target !== 'string' || !options.target)) {
     throw new TypeError('target must be the target\'s name as text, such as "crm"');
   }
@@ -177,7 +185,7 @@ export async function callMcpTool<C extends McpClient>(
   // Everything below refuses before anything is sent.
   // The arguments are read first, once, so that nothing the caller changes later counts.
   const sent = asSent(args, refuse);
-  const under = await grantFor(agent, options?.parentCredential).catch((e: unknown) => refuse(messageOf(e)));
+  const under = await grantFor(agent, options?.parentCredential, { action: tool, target: options?.target }).catch((e: unknown) => refuse(messageOf(e)));
   const target = options?.target ?? grantedTarget(under) ??
     refuse(
       'say which server this is, with target (the name its policy checks calls against, by default the server\'s own ' +
@@ -194,6 +202,7 @@ export async function callMcpTool<C extends McpClient>(
     );
   }
   const intent = intentOf(tool, target, listed, JSON.parse(sent) as Obj, under, refuse);
+  const postQuantum = callPostQuantum(options?.postQuantum, under.parent);
 
   /** One round's params, with a credential of its own. */
   const signed = async (round: number, more: Obj = {}): Promise<Parameters<McpClient['callTool']>[0]> => {
@@ -201,14 +210,19 @@ export async function callMcpTool<C extends McpClient>(
     try {
       const request: SignOptions = { intent: intent as SignOptions['intent'], validSeconds: VALID_SECONDS, postQuantum };
       if (under.parent !== undefined) request.parentCredential = under.parent;
-      credential = await signChecked(agent, request, under.parent);
+      credential = await signChecked(signerWithout(agent, under), request, under.parent);
     } catch (error) {
       throw new CallNotSent(
         `${round > 1 ? 'the next round of ' : ''}${tool} was not sent: it cannot be signed${under.words} (${messageOf(error)})`,
       );
     }
     // The arguments are read from the signed text each time, so nothing changes them in between.
-    return { ...more, name: tool, arguments: JSON.parse(sent) as Obj, _meta: { [CREDENTIAL_META_KEY]: credential } };
+    const meta: Obj = { [CREDENTIAL_META_KEY]: credential };
+    // A server refuses a call that needs them and comes without.
+    const passes = await sessionPasses(agent, credential).catch(() => undefined);
+    if (passes?.livePass) meta[LIVE_PASS_META_KEY] = passes.livePass;
+    if (passes?.sessionProof) meta[SESSION_PROOF_META_KEY] = passes.sessionProof;
+    return { ...more, name: tool, arguments: JSON.parse(sent) as Obj, _meta: meta };
   };
 
   const line = secondLine(client, refuse);
@@ -484,16 +498,14 @@ function intentOf(tool: string, target: string, listed: Listed, sent: Obj, under
   const intent: Obj = { action: tool, target };
   // Under a job card, a call signs its own arguments, as sent:
   // job:<card id>/sha256:<hex of their JCS>. The guard counts the call on them.
-  const granted = grantedIntent(under.parent).resource;
-  const cardId =
-    typeof granted === 'string' && granted.startsWith(JOB_RESOURCE_PREFIX) ? granted.slice(JOB_RESOURCE_PREFIX.length) : '';
-  if (cardId !== '' && !cardId.includes('/')) {
-    try {
-      intent.resource = jobCallResource(cardId, sent);
-    } catch (error) {
-      refuse(messageOf(error));
-    }
-  } else if (listed.template === undefined) intent.resource = callResource(sent);
+  let underCard: string | undefined;
+  try {
+    underCard = cardResource(under.parent, tool, target, sent);
+  } catch (error) {
+    refuse(messageOf(error));
+  }
+  if (underCard !== undefined) intent.resource = underCard;
+  else if (listed.template === undefined) intent.resource = callResource(sent);
   else {
     checkValues(listed.template, listed.names, values, sent, refuse);
     try {

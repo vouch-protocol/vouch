@@ -552,3 +552,14 @@ def args_digest(args: Dict[str, Any]) -> str:
     except Exception:  # noqa: BLE001 - an argument JCS cannot express
         return "args=-"
     return "args=sha256:" + hashlib.sha256(canonical.encode("utf-8")).hexdigest()[:16]
+
+
+def names_taken(schema: Any) -> Optional[List[str]]:
+    """The arguments a tool's published JSON Schema lists, or None when it does
+    not say which it takes, or says that it takes others too."""
+    properties = schema.get("properties") if isinstance(schema, Mapping) else None
+    if not isinstance(properties, Mapping) or schema.get("additionalProperties"):
+        return None
+    if any(schema.get(key) for key in ("patternProperties", "$ref", "allOf", "anyOf", "oneOf")):
+        return None
+    return list(properties)

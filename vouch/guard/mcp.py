@@ -116,6 +116,7 @@ from vouch.guard._engine import (
     Guard,
     short_resource,
     with_help_case,
+    may_be_under_a_card,
 )
 from vouch.policy.rules import REASON_NO_MATCHING_RULE
 from vouch.guard._peer import check_peer_reader
@@ -132,6 +133,7 @@ from vouch.guard._resource import (
     call_spend,
     check_amount_setting,
     json_ready,
+    names_taken,
     resource_problem,
 )
 
@@ -1765,8 +1767,12 @@ def _wrap(
     check_amount_setting(amount, _argument_names(fn), tool_name)
     # What a client may send: a parameter the SDK fills in is none of it.
     names = _argument_names(fn)
-    sent = None if names is None else [name for name in names if name not in resolved]
-    fixed = fixed_resource_problem(resource_fn, sent, tool_name)
+    sendable = None if names is None else [name for name in names if name not in resolved]
+    # The arguments it reads, unless it takes any (``**kwargs``).
+    open_ended = names is None or any(
+        p.kind is inspect.Parameter.VAR_KEYWORD for p in inspect.signature(fn).parameters.values()
+    )
+    fixed = fixed_resource_problem(resource_fn, sendable, tool_name)
     if fixed:
         # The server still starts, and says why each call to this tool is
         # refused: one credential must not cover calls with any arguments.
@@ -1802,6 +1808,11 @@ def _wrap(
             log_args=digest,
             resource_error=error,
             resource_as_sent=sent,
+            # Under a job card the call signs the hash of its arguments: the
+            # ones the tool runs with, or the ones the client sent.
+            arguments=counted,
+            arguments_as_sent=payload,
+            takes=None if open_ended else sendable if as_sent else names,
             amount=call_spend(counted, amount),
             peer_spiffe_id=_peer_of(peer_certificate, context),
         )
@@ -2116,23 +2127,25 @@ def _registered_tool(server: Any, name: str) -> Any:
     return get_tool(name) if callable(get_tool) else None
 
 
+async def _tool_schema(server: Any, lowlevel: Any, name: str, context: Any = None) -> Any:
+    """A tool's published input schema, or None when the server lists none."""
+    tool = _registered_tool(server, name)
+    if tool is not None:
+        return getattr(tool, "parameters", None)
+    try:
+        if _by_method(lowlevel):
+            return await _listed_schema(lowlevel, name, context)
+        lookup = getattr(lowlevel, "_get_cached_tool_definition", None)
+        return getattr(await lookup(name), "inputSchema", None) if callable(lookup) else None
+    except Exception:  # noqa: BLE001 - the server's own listing failed
+        return None
+
+
 async def _tool_properties(
     server: Any, lowlevel: Any, name: str, context: Any = None
 ) -> Dict[str, Any]:
     """The arguments a tool's published schema lists, by name."""
-    tool = _registered_tool(server, name)
-    schema = getattr(tool, "parameters", None)
-    if tool is None:
-        try:
-            if _by_method(lowlevel):
-                schema = await _listed_schema(lowlevel, name, context)
-            else:
-                lookup = getattr(lowlevel, "_get_cached_tool_definition", None)
-                if not callable(lookup):
-                    return {}
-                schema = getattr(await lookup(name), "inputSchema", None)
-        except Exception:  # noqa: BLE001 - the server's own listing failed
-            return {}
+    schema = await _tool_schema(server, lowlevel, name, context)
     properties = schema.get("properties") if isinstance(schema, dict) else None
     return properties if isinstance(properties, dict) else {}
 
@@ -2725,6 +2738,9 @@ def guard_server(
         payload = {k: v for k, v in arguments.items() if k != CREDENTIAL_ARG}
         given = resources.get(name)
         counted = await with_defaults(name, payload, context)
+        takes = None
+        if may_be_under_a_card(credential, guard.policy.credential.max_bytes):
+            takes = names_taken(await _tool_schema(server, lowlevel, name, context))
         try:
             value, error = call_resource(payload if given is None else counted, given), None
         except Exception as exc:  # noqa: BLE001 - refused as not canonical
@@ -2746,6 +2762,8 @@ def guard_server(
             log_resource=_log_resource(value if given and not error else None),
             log_args=digest,
             resource_error=error,
+            arguments=payload,
+            takes=takes,
             amount=call_spend(counted, amounts.get(name)),
             peer_spiffe_id=_peer_of(peer_certificate, context),
         )

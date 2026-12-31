@@ -293,7 +293,7 @@ async def test_hook_denies_on_any_unexpected_error(monkeypatch):
     def broken(self, tool_name, arguments):
         raise RuntimeError("keystore exploded")
 
-    monkeypatch.setattr(toolsign.CallSigner, "sign", broken)
+    monkeypatch.setattr(toolsign.CallSigner, "signed", broken)
     hook = signing_hook(signer=party())
     reason = _denied(await hook(pre_tool_use("Bash", {"command": "ls"}), "t1", None))
     assert "keystore exploded" in reason

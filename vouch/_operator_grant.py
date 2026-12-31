@@ -2,7 +2,7 @@
 
 An operator sets ``VOUCH_GRANT`` to the path of the grant (or grant chain) an
 agent was handed. Every call the agent signs is then signed under that grant,
-by the same rules as ``parent=`` in code. A call outside the grant is refused
+by the same rules as ``parent_credential=`` in code. A call outside the grant is refused
 and does not run.
 
 * The file is read again for each call, so a new grant needs no restart. While
@@ -14,7 +14,8 @@ and does not run.
   else: until one was read, every signer is refused. When the process has no
   identity of its own, every signer uses it.
 * No refusal names the file, because the reader can be the model. The log does.
-* ``parent=`` in code comes first.
+* ``parent_credential=`` in code comes first, and so does the grant an
+  ``AgentIdentity`` holds, such as a helper's.
 """
 
 from __future__ import annotations
@@ -796,11 +797,41 @@ def ends_at(source: str) -> str:
         return ""
 
 
+#: Whether a call is one for the grant an agent holds, from that grant.
+ForGrant = Callable[[ParentCredential], bool]
+
+
+def held_grant(signer: Any, for_grant: Optional[ForGrant] = None) -> Optional[ParentCredential]:
+    """The grant chain an ``AgentIdentity`` signs a call under, or None. Any
+    other signer holds none.
+
+    An agent made under a job card (:meth:`vouch.AgentIdentity.helper`) has
+    nothing else to act on, so every call it signs is under its grant, and one
+    outside that is refused. A lead only keeps the job card it made its helpers
+    under. Its calls are under that card when they are for it (``for_grant``
+    says so); any other call it signs as it would without a helper. A grant
+    that is no job card is for :meth:`vouch.AgentIdentity.sign` alone."""
+    from vouch.agent import AgentIdentity
+    from vouch.autosign import _job_card_id
+
+    if not isinstance(signer, AgentIdentity) or _job_card_id(signer._held) is None:
+        return None
+    if signer._made_with_grant or (for_grant is not None and for_grant(signer._held)):
+        return signer._held
+    return None
+
+
 def signer_grant(
-    signer: Union[Signer, AgentIdentity, None], parent: Optional[ParentCredential] = None
+    signer: Union[Signer, AgentIdentity, None],
+    parent: Optional[ParentCredential] = None,
+    for_grant: Optional[ForGrant] = None,
 ) -> Under:
     """:func:`grant_for` for a call that ``signer`` (default: the process's
-    own identity) signs. Reads no identity when there is nothing to decide."""
+    own identity) signs. An ``AgentIdentity`` that holds a grant, such as a
+    helper made under a job card, signs under that one when no ``parent`` is
+    given (``for_grant``: see :func:`held_grant`). Reads no identity when
+    there is nothing to decide."""
+    parent = parent if parent is not None else held_grant(signer, for_grant)
     # An AgentIdentity signs with the signer it holds.
     signer = getattr(signer, "signer", signer)
     if parent is not None or GRANT_ENV not in os.environ:

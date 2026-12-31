@@ -35,15 +35,15 @@ Install with ``pip install "vouch-protocol[llama-index]"``.
 from __future__ import annotations
 
 import copy
-from typing import Any, Callable, Dict, List, Optional, Sequence
+import functools
+from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional, Sequence
 
 from llama_index.core.tools import FunctionTool, ToolOutput
 from llama_index.core.tools.function_tool import async_to_sync, sync_to_async
 from llama_index.core.tools.types import AsyncBaseTool, BaseTool, ToolMetadata
 
-from vouch._person import offer_identity_soon
 from vouch._wrapped import is_signed
-from vouch.autosign import AmountField, IntentField, OnSigned, to_wrap
+from vouch.autosign import AmountField, IntentField, OnSigned, Ready, run_signed, to_wrap
 from vouch.integrations._toolsign import (
     ActionField,
     CallSigner,
@@ -52,6 +52,9 @@ from vouch.integrations._toolsign import (
     wrap_callable,
 )
 from vouch.signer import ParentCredential, Signer
+
+if TYPE_CHECKING:
+    from vouch.guard import Guard
 
 __all__ = ["sign_tools", "SignedTool", "SigningRefusedError", "refusal_text"]
 
@@ -81,39 +84,45 @@ class SignedTool(AsyncBaseTool):
     def metadata(self) -> ToolMetadata:
         return self._tool.metadata
 
-    def _sign(self, args: tuple, kwargs: Dict[str, Any]) -> Optional[ToolOutput]:
+    def _arguments(self, args: tuple, kwargs: Dict[str, Any]) -> Dict[str, Any]:
         arguments = {k: v for k, v in kwargs.items() if not _is_context(v)}
         if args:
             arguments["input"] = args[0] if len(args) == 1 else list(args)
-        try:
-            self._signing.sign(self.metadata.get_name(), arguments)
-        except SigningRefusedError as e:
-            text = self._signing.refused(e)
-            return ToolOutput(
-                tool_name=self.metadata.get_name(),
-                content=text,
-                raw_input={"args": args, "kwargs": kwargs},
-                raw_output=text,
-                is_error=True,
-            )
-        return None
+        return arguments
+
+    def _refused(
+        self, error: SigningRefusedError, args: tuple, kwargs: Dict[str, Any]
+    ) -> ToolOutput:
+        text = self._signing.refused(error)
+        return ToolOutput(
+            tool_name=self.metadata.get_name(),
+            content=text,
+            raw_input={"args": args, "kwargs": kwargs},
+            raw_output=text,
+            is_error=True,
+        )
 
     def call(self, *args: Any, **kwargs: Any) -> ToolOutput:
-        refused = self._sign(args, kwargs)
-        if refused is not None:
-            return refused
-        return self._tool(*args, **kwargs)
+        def prepare() -> Ready:
+            check = self._signing.signed(
+                self.metadata.get_name(), lambda: self._arguments(args, kwargs)
+            )
+            return check, functools.partial(self._tool, *args, **kwargs)
+
+        return run_signed(prepare, lambda e: self._refused(e, args, kwargs))
 
     async def acall(self, *args: Any, **kwargs: Any) -> ToolOutput:
-        signing = self._signing
-        await offer_identity_soon(self.metadata.get_name(), signing.signer, signing.parent)
-        refused = self._sign(args, kwargs)
-        if refused is not None:
-            return refused
+        try:
+            check = await self._signing.acheck(
+                self.metadata.get_name(), lambda: self._arguments(args, kwargs)
+            )
+        except SigningRefusedError as e:
+            return self._refused(e, args, kwargs)
         tool = self._tool
-        if isinstance(tool, AsyncBaseTool):
-            return await tool.acall(*args, **kwargs)
-        return tool(*args, **kwargs)
+        with check.counted():
+            if isinstance(tool, AsyncBaseTool):
+                return await tool.acall(*args, **kwargs)
+            return tool(*args, **kwargs)
 
 
 def sign_tools(
@@ -128,7 +137,8 @@ def sign_tools(
     valid_seconds: Optional[int] = None,
     on_signed: Optional[OnSigned] = None,
     on_refused: str = "answer",
-    post_quantum: bool = True,
+    post_quantum: Optional[bool] = None,
+    guard: Optional[Guard] = None,
 ) -> List[BaseTool]:
     """Sign every tool in a list for a LlamaIndex agent.
 
@@ -157,6 +167,7 @@ def sign_tools(
         on_signed=on_signed,
         on_refused=on_refused,
         post_quantum=post_quantum,
+        guard=guard,
     )
     out: List[BaseTool] = []
     options = signing.has_options

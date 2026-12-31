@@ -695,6 +695,16 @@ export function grantedIntent(parent: unknown): Record<string, unknown> {
   return intent && typeof intent === 'object' ? (intent as Record<string, unknown>) : {};
 }
 
+/**
+ * The card id when `parent` (a grant, or a chain with the root first) is a job
+ * card or a grant under one.
+ */
+export function cardIdOf(parent: unknown): string | undefined {
+  const granted = grantedIntent(parent).resource;
+  if (typeof granted !== 'string' || !granted.startsWith('job:') || granted.includes('/')) return undefined;
+  return granted.slice('job:'.length) || undefined;
+}
+
 /** The DID an `AgentIdentity`, a `Signer` or another signer signs as, when it says so. */
 function didOf(signer: unknown): string | undefined {
   const known = signer as { getDid?: () => unknown; did?: unknown };
@@ -703,12 +713,78 @@ function didOf(signer: unknown): string | undefined {
 }
 
 /**
- * What `signer` signs a call under: `parent` when it is given, else the grant
- * `VOUCH_GRANT` names when that one is for this agent.
+ * The grant chain each identity works under (root first): the one it was made
+ * with, by `helper` or as a replica, or the job card a lead made its helpers
+ * under. Kept here so no one can change it on the object.
+ */
+const heldChains = new WeakMap<object, VouchCredential[]>();
+/** The identities that were made with their chain. */
+const madeWithChain = new WeakSet<object>();
+
+/**
+ * Let `agent` work under `chain` (root first) from now on: its `sign`,
+ * `signCall` and `helper`, and the tools it signs, need no `parentCredential`.
+ * `made`: the agent was made with it, as a helper or a replica is.
+ *
+ * @internal
+ */
+export function holdChain(agent: object, chain: VouchCredential[], made = true): void {
+  heldChains.set(agent, [...chain]);
+  if (made) madeWithChain.add(agent);
+}
+
+/**
+ * The chain `agent` works under, when it was made with one.
+ *
+ * @internal
+ */
+export function heldChainOf(agent: unknown): VouchCredential[] | undefined {
+  const held = heldChains.get(agent as object);
+  return held === undefined ? undefined : [...held];
+}
+
+/**
+ * The job card, or the grant under one, that `agent` signs a tool call under.
+ * A helper has nothing else to act on, so each of its calls is under its
+ * grant, and one outside that is refused. A lead only keeps the card it made
+ * its helpers under: a call is under it when the card names the call's action
+ * (and its target, when the caller gave one), and the lead signs any other as
+ * it would without a helper. A held grant that is no job card is for the
+ * agent's own `sign`.
+ */
+function chainForCall(agent: unknown, call: { action: unknown; target?: unknown }): VouchCredential[] | undefined {
+  const held = heldChainOf(agent);
+  if (cardIdOf(held) === undefined) return undefined;
+  if (madeWithChain.has(agent as object)) return held;
+  const granted = grantedIntent(held);
+  const named = [granted.action].flat().includes(call.action);
+  return named && (typeof call.target !== 'string' || call.target === granted.target) ? held : undefined;
+}
+
+/**
+ * What signs a call that {@link grantFor} found no grant for: `signer`, or for
+ * an agent that keeps a grant which is not for this call, the `Signer` it
+ * holds, whose `sign` does not put the call under that grant.
+ */
+export function signerWithout<T>(signer: T, under: Under): T {
+  if (under.parent !== undefined || heldChainOf(signer) === undefined) return signer;
+  return (signer as unknown as { signer: T }).signer;
+}
+
+/**
+ * What `signer` signs a call under: `parent` when it is given, else, for a
+ * tool `call`, the job card or grant an `AgentIdentity` holds (see
+ * {@link chainForCall}), else the grant `VOUCH_GRANT` names when that one is
+ * for this agent.
  *
  * @throws OperatorGrantError `VOUCH_GRANT` is set and names no usable grant.
  */
-export async function grantFor(signer: unknown, parent?: unknown): Promise<Under> {
+export async function grantFor(
+  signer: unknown,
+  parent?: unknown,
+  call?: { action: unknown; target?: unknown },
+): Promise<Under> {
+  if (call !== undefined) parent ??= chainForCall(signer, call);
   if (parent !== undefined && parent !== null) return new Under(parent as Parent, ' under the grant');
   const source = typeof process === 'undefined' ? undefined : process.env?.[GRANT_ENV];
   if (source === undefined) return NO_GRANT;

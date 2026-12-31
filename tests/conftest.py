@@ -100,10 +100,12 @@ def _fresh_media_server_options():
 
 @pytest.fixture(autouse=True)
 def _fresh_identity_answer():
-    """No test starts with why an earlier test's call found no signer: a test
-    that stubs the look out still gets a reason of its own."""
+    """No test starts with the identity an earlier test's call found, or with
+    why one found none: a test that stubs the look out still gets a reason of
+    its own."""
     from vouch import autosign
 
+    autosign.reset_default_signer()
     autosign._USED.set(None)
     yield
 

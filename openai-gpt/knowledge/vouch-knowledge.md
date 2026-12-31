@@ -1781,6 +1781,22 @@ If a call fails because your policy has no ML-DSA key for a `did:key` it trusts,
 
 The helper signs with its own key, so you can see which one did what. Its grant comes from the card, so it shares the card's limits. Twenty helpers get 20 customer look-ups between them, never 20 each.
 
+In a framework, pass the helper as the signer (from 5.1.0; TypeScript SDK 6.1.0):
+
+```python
+from vouch import sign_tools
+
+tools = sign_tools([crm_lookup], signer=helper, guard=guard)
+```
+
+`sign_tools` signs each call under the card the helper holds, so you pass no grant. Every framework wrapper takes the same `signer=`: LangChain, LangGraph, CrewAI, AutoGen, OpenAI, Google ADK, Pydantic AI, Microsoft Agent Framework, Strands, LlamaIndex and the Claude Agent SDK. In TypeScript: `signTools`, `signAiSdkTools`, `signMastraTools` and `callMcpTool`. Pass the helper itself, not `helper.signer`, which holds no grant.
+
+`guard=` is optional. The guard then checks and counts each call before the tool runs, in your own program. Leave it out when the tool's server has a guard: that guard counts the call, and a second check would refuse it as used already. For a card counted at a vitals service, the agent's job pass goes with each call by itself while its heartbeats run.
+
+`sign_tools` returns signed copies, so sign the same tools once for each agent and give each agent its own list. Every argument of a call is signed, and a call whose arguments change before the tool starts does not run. The guard also refuses an argument the tool does not take. A call that was counted still counts when the tool then fails, and the error says so. A lead that made helpers keeps its card: a call the card names is signed under it, and any other call is signed as before.
+
+`delegate(..., signer=helper)` under a card returns the whole chain. Hand it on as `parent_credential`.
+
 There is no built-in cap on how many helpers an agent makes. A cap pushes people to share keys instead. A card may only be the first grant of a chain, so no helper can write a card of its own.
 
 ### When a limit is reached, or a call must wait
@@ -5326,6 +5342,7 @@ With `parent_credential=grant` (a delegation grant from someone above you):
 - Name what a call acts on with a template such as `resource="invoices/{invoice_id}"`.
 - Without a `resource=`, `sign_tools(parent_credential=...)` raises `SigningRefusedError`. That's because the call's resource then defaults to its first argument, which doesn't sit under the grant's resource.
 - `VOUCH_GRANT=grant.json` in the agent's environment does the same as `parent_credential=`, with no change to the code.
+- Pass a helper made with `lead.helper(...)` as `signer=`, and each call is signed under the job card it holds (from 5.1.0). You pass no `parent_credential=` and no `resource=`. `guard=` checks and counts each call before the tool runs.
 
 Inside `create_agent`, a refused call raises `SigningRefusedError` out of `agent.invoke` and `agent.ainvoke`. It isn't handed back to the model as a tool error, so catch it around the invoke call.
 

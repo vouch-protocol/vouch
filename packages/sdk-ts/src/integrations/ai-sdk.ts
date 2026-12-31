@@ -6,8 +6,10 @@
  * returns the same record with each `execute` signed: before a tool runs, the
  * call is signed as a Vouch Credential naming the tool (action), a target and
  * the call's resource. With an `AgentIdentity` or a `Signer` as the signer,
- * that credential carries one signature, Ed25519. Under a grant
- * (`parentCredential`), a call outside the grant is not run.
+ * that credential carries two proofs, Ed25519 and ML-DSA. Under a grant
+ * (`parentCredential`), a call outside the grant is not run. Pass a helper made
+ * with `agent.helper()` as the signer, and each call is signed under the job
+ * card it holds, with the Ed25519 proof alone.
  *
  * ```ts
  * import { generateText, tool } from 'ai';
@@ -24,10 +26,12 @@
 
 import { REFUSAL_CODES, codeFor, helpFor, isTableText, type RefusalCode } from '../help';
 import { callResource } from '../guard/engine';
-import { Under, deepFreeze, grantFor, grantedIntent, signChecked } from '../operator-grant';
+import { Under, cardIdOf, deepFreeze, grantFor, grantedIntent, signChecked, signerWithout } from '../operator-grant';
 import { fillTemplate } from '../template';
 import type { SignOptions, VouchCredential } from '../types';
 import { refuseRenamed } from '../renamed';
+import type { Decision, Guard } from '../guard/engine';
+import { callPostQuantum, cardResource, sessionPasses } from '../job';
 import { signsPostQuantum } from '../pq-defaults';
 
 /** Anything that signs an intent: an `AgentIdentity` or a `Signer`. */
@@ -46,9 +50,9 @@ export interface AiSdkSignOptions {
   signer: IntentSigner;
   /**
    * The grant (or grant chain, root first) every call is signed under. A call
-   * outside it is not run. Default: the grant the environment variable
-   * `VOUCH_GRANT` names, when there is one. This option has the same name in
-   * every Vouch Protocol SDK.
+   * outside it is not run. Default: the grant `signer` holds (a helper's),
+   * else the one the environment variable `VOUCH_GRANT` names, when there is
+   * one. This option has the same name in every Vouch Protocol SDK.
    */
   parentCredential?: unknown;
   /** The intent's action. Default: the tool's name in the record. */
@@ -58,7 +62,8 @@ export interface AiSdkSignOptions {
   /**
    * Default: the JCS of the call's input, which a Vouch Protocol guard
    * compares by default. Under a grant that narrows the resource, pass a
-   * template that names the input fields, for example `'calendar:{user}'`.
+   * template that names the input fields, for example `'calendar:{user}'`. Not
+   * used under a job card, where a call is signed for the hash of its input.
    */
   resource?: AiSdkIntentField;
   /**
@@ -70,12 +75,22 @@ export interface AiSdkSignOptions {
   /** How long each call's credential stays valid, in seconds. */
   validSeconds?: number;
   /**
-   * Sign each call with the ML-DSA key too (default true): two proofs,
-   * Ed25519 and ML-DSA. `false` signs with the Ed25519 key alone. A signer
-   * with no ML-DSA key does not run the call, and the refusal says how to
-   * add one.
+   * Sign each call with the ML-DSA key too (default true, and false under a
+   * job card, as `signCall` signs): two proofs, Ed25519 and ML-DSA. `false`
+   * signs with the Ed25519 key alone. A signer with no ML-DSA key does not run
+   * a call that needs it, and the refusal says how to add one.
    */
   postQuantum?: boolean;
+  /**
+   * A guard that checks each call under a job card right here, after it is
+   * signed and given to `onSigned` and before the tool runs, so the card's
+   * limits hold for a tool in this process. A call it refuses is a refused
+   * call like any other, with the guard's `code`. A call that was let through
+   * stays counted when the tool then fails. Leave it out for a tool that sends
+   * the credential to a server with a guard of its own: a second check would
+   * refuse the call or count it twice.
+   */
+  guard?: Guard;
   /** Receives each credential, with the tool's name. */
   onSigned?: (credential: VouchCredential, toolName: string) => void;
   /**
@@ -97,11 +112,11 @@ export class AiSdkSigningRefused extends Error {
    * `code` is the code of the reason inside the message, and `null` means the refusal has no code. Left out, or not a
    * word from `REFUSAL_CODES`: the code the message itself has in the table.
    */
-  constructor(toolName: string, message: string, code?: RefusalCode | null) {
+  constructor(toolName: string, message: string, code?: RefusalCode | null, said?: string) {
     super(message);
     this.name = 'AiSdkSigningRefused';
     this.toolName = toolName;
-    const help = helpFor(message);
+    const help = said ?? helpFor(message);
     if (help !== undefined) this.help = help;
     const listed = typeof code === 'string' && (REFUSAL_CODES as readonly string[]).includes(code);
     const found = code === null ? undefined : listed ? code : codeFor(message);
@@ -259,8 +274,9 @@ function plainInput(input: unknown): Record<string, unknown> {
  * instance, a URL, a Date, a Map or Set, a typed array or a function is
  * refused, and the tool does not run.
  *
- * Each call's credential carries one signature, Ed25519, when the signer is
- * an `AgentIdentity` or a `Signer`.
+ * Each call's credential carries two proofs, Ed25519 and ML-DSA, when the
+ * signer is an `AgentIdentity` or a `Signer`, and the Ed25519 proof alone
+ * under a job card.
  *
  * @throws TypeError the record or an entry is not a tool object, no signer
  *   is given, or `parentCredential` and `parent` are both given.
@@ -294,6 +310,9 @@ export function signToolRecord<T extends Record<string, unknown>>(
   }
   // Checked once, when the tools are wrapped: a bad value is the caller's mistake, not a refused call.
   signsPostQuantum(options.postQuantum);
+  if (options.guard !== undefined && typeof options.guard?.checkCall !== 'function') {
+    throw new TypeError('guard must be a Guard');
+  }
   const out: Record<string, unknown> = {};
   for (const [name, entry] of Object.entries(tools)) {
     if (!entry || typeof entry !== 'object') {
@@ -320,18 +339,20 @@ export function signToolRecord<T extends Record<string, unknown>>(
         // (a getter, or code that runs while the signer works) reaches one
         // and not the other.
         input = inputCopy(given);
+        const action = typeof options.action === 'function' ? options.action(name) : options.action ?? name;
         fromCheck = true;
-        under = await grantFor(options.signer, options.parentCredential);
+        under = await grantFor(options.signer, options.parentCredential, { action, target: options.target });
         fromCheck = false;
-        const request = callRequest(name, input, options, under.parent, defaultTarget, defaults);
+        const request = callRequest(action, input, options, under.parent, defaultTarget, defaults);
         fromCheck = true;
         // Only a credential for this very call lets the tool run: never
         // nothing, nor one the signer made for another call or gave before.
         // The tool and onSigned get the one frozen copy the check read.
-        credential = deepFreeze(await signChecked(options.signer, request, under.parent));
+        credential = deepFreeze(await signChecked(signerWithout(options.signer, under), request, under.parent));
       } catch (error) {
         const why = (error as Error).message;
-        const hint = under?.parent && options.resource === undefined ? resourceHint(under.parent, input) : '';
+        const hint =
+          under?.parent && options.resource === undefined && cardIdOf(under.parent) === undefined ? resourceHint(under.parent, input) : '';
         const refused = new AiSdkSigningRefused(
           name,
           `${name} was not run: ${under ? `it cannot be signed${under.words} (${why})${hint}` : why}`,
@@ -341,15 +362,88 @@ export function signToolRecord<T extends Record<string, unknown>>(
         return aiSdkRefusalText(refused);
       }
       options.onSigned?.(credential, name);
-      return (original as (i: unknown, o: unknown) => unknown).call(entry, input, {
-        ...(callOptions ?? {}),
-        vouchCredential: credential,
-      });
+      if (options.guard !== undefined) {
+        const refused = await guardRefusal(options.guard, options.signer, name, credential, input, entry);
+        if (refused !== undefined) {
+          if (options.onRefused === 'throw') throw refused;
+          return aiSdkRefusalText(refused);
+        }
+      }
+      try {
+        return await (original as (i: unknown, o: unknown) => unknown).call(entry, input, {
+          ...(callOptions ?? {}),
+          vouchCredential: credential,
+        });
+      } catch (error) {
+        if (options.guard !== undefined) sayItCounted(name, error);
+        throw error;
+      }
     };
     Object.defineProperty(execute, SIGNED, { value: true });
     out[name] = { ...(entry as Record<string, unknown>), execute };
   }
   return out as T;
+}
+
+/** Why `guard` does not let a signed call run, or undefined when it does. */
+async function guardRefusal(
+  guard: Guard,
+  signer: IntentSigner,
+  name: string,
+  credential: VouchCredential,
+  input: unknown,
+  tool: object,
+): Promise<AiSdkSigningRefused | undefined> {
+  const { action, resource } = credential.credentialSubject.intent as { action: string; resource: string };
+  if (!/^job:[^/]+\//.test(resource)) {
+    return new AiSdkSigningRefused(
+      name,
+      `${name} was not run: guard checks calls under a job card, and this call is under none`,
+      null,
+    );
+  }
+  let decision: Decision;
+  try {
+    decision = await guard.checkCall(
+      { action, arguments: plainInput(input), credential },
+      { takes: await namesTaken(tool), ...(await sessionPasses(signer, credential)) },
+    );
+  } catch {
+    return new AiSdkSigningRefused(name, `${name} was not run: the guard could not check it`, null);
+  }
+  if (typeof decision?.allowed !== 'boolean') {
+    return new AiSdkSigningRefused(name, `${name} was not run: the guard gave no decision`, null);
+  }
+  if (decision.allowed) return undefined;
+  const why = decision.detail ? `${decision.reason} (${decision.detail})` : `${decision.reason}`;
+  return new AiSdkSigningRefused(
+    name,
+    `${name} was not run: the guard refused it: ${why}`,
+    (decision.code as RefusalCode | undefined) ?? null,
+    decision.help,
+  );
+}
+
+/**
+ * The arguments a tool with a JSON Schema (`jsonSchema({...})`, as MCP tools
+ * have) takes, or undefined when it does not say. The model's input for such a
+ * tool comes as it is; a Zod schema has dropped what it does not list already.
+ */
+async function namesTaken(tool: object): Promise<string[] | undefined> {
+  const { inputSchema, parameters } = tool as { inputSchema?: unknown; parameters?: unknown };
+  const schema = (await ((inputSchema ?? parameters) as { jsonSchema?: unknown } | undefined)?.jsonSchema) as
+    | Record<string, unknown>
+    | undefined;
+  const open = ['additionalProperties', 'patternProperties', '$ref', 'allOf', 'anyOf', 'oneOf'];
+  if (!schema?.properties || open.some((key) => schema[key])) return undefined;
+  return Object.keys(schema.properties);
+}
+
+/** A tool that fails after the guard counted its call: its error says that the call still counts. */
+function sayItCounted(name: string, error: unknown): void {
+  const said = `${name} was let through under its job card before it failed, so the call still counts.`;
+  console.warn(`Vouch Protocol: ${said}`);
+  if (error instanceof Error && Object.isExtensible(error)) Object.assign(error, { vouchNote: said });
 }
 
 /**
@@ -371,7 +465,7 @@ function resourceHint(parent: unknown, rawInput: unknown): string {
 
 /** What a call is signed for: built from its input and the caller's own target, resource and amount functions. */
 function callRequest(
-  name: string,
+  action: string,
   rawInput: unknown,
   options: AiSdkSignOptions,
   parent: unknown,
@@ -379,20 +473,26 @@ function callRequest(
   defaults: CallDefaults,
 ): SignOptions {
   const input = plainInput(rawInput);
-  const action = typeof options.action === 'function' ? options.action(name) : options.action ?? name;
   const granted = grantedIntent(parent);
   const target =
     field(options.target, input) ??
     (typeof granted.target === 'string' ? granted.target : undefined) ??
     defaults.target?.(input) ??
     defaultTarget;
-  const resource = field(options.resource, input) ?? defaults.resource?.(input, action) ?? callResource(input);
+  if (cardIdOf(parent) !== undefined && rawInput !== undefined && rawInput !== null && input !== rawInput) {
+    throw new Error('a call under a job card takes its arguments by name');
+  }
+  const resource =
+    cardResource(parent, action, target, input) ??
+    field(options.resource, input) ??
+    defaults.resource?.(input, action) ??
+    callResource(input);
   const intent: Record<string, unknown> = { action, target, resource };
   const amount = callAmount(options.amount, input, parent);
   if (amount !== undefined) intent.amount = amount;
   const request: SignOptions = { intent: intent as SignOptions['intent'] };
   if (parent !== undefined) request.parentCredential = parent as SignOptions['parentCredential'];
   if (options.validSeconds !== undefined) request.validSeconds = options.validSeconds;
-  request.postQuantum = signsPostQuantum(options.postQuantum);
+  request.postQuantum = callPostQuantum(options.postQuantum, parent);
   return request;
 }

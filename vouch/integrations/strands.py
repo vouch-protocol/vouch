@@ -37,7 +37,7 @@ Install with ``pip install "vouch-protocol[strands]"``.
 
 from __future__ import annotations
 
-from typing import Any, AsyncGenerator, Callable, Dict, List, Optional, Sequence
+from typing import TYPE_CHECKING, Any, AsyncGenerator, Callable, Dict, List, Optional, Sequence
 
 from strands.types.events import ToolResultEvent
 from strands.types.tools import AgentTool
@@ -51,6 +51,9 @@ from vouch.integrations._toolsign import (
     refusal_text,
 )
 from vouch.signer import ParentCredential, Signer
+
+if TYPE_CHECKING:
+    from vouch.guard import Guard
 
 __all__ = ["sign_tools", "signing_middleware", "SigningRefusedError", "refusal_text"]
 
@@ -90,6 +93,12 @@ def _refusal_event(
     )
 
 
+def _schema_of(tool: Optional[AgentTool]) -> Any:
+    """The JSON Schema of a tool's input, which Strands does not hold the
+    model's arguments to."""
+    return None if tool is None else tool.tool_spec.get("inputSchema", {}).get("json")
+
+
 class SignedTool(AgentTool):
     """An ``AgentTool`` whose every call is signed before the tool it holds runs.
 
@@ -125,8 +134,8 @@ class SignedTool(AgentTool):
         self, tool_use: Any, invocation_state: Dict[str, Any], **kwargs: Any
     ) -> AsyncGenerator[Any, None]:
         try:
-            credential = await self._signing.asign(
-                self.tool_name, _model_input(tool_use.get("input"))
+            check = await self._signing.acheck(
+                self.tool_name, lambda: _model_input(tool_use.get("input")), _schema_of(self._tool)
             )
         except SigningRefusedError as e:
             # The tool does not run: the model gets the refusal as its result.
@@ -135,8 +144,9 @@ class SignedTool(AgentTool):
         # A @tool function holds the function it was made from.
         function = getattr(self._tool, "_tool_func", None)
         steps = self._tool.stream(tool_use, invocation_state, **kwargs)
-        async for event in each_step_handed_over(function, steps, credential):
-            yield event
+        with check.counted():
+            async for event in each_step_handed_over(function, steps, check.credential):
+                yield event
 
 
 def sign_tools(
@@ -151,7 +161,8 @@ def sign_tools(
     valid_seconds: Optional[int] = None,
     on_signed: Optional[OnSigned] = None,
     on_refused: str = "answer",
-    post_quantum: bool = True,
+    post_quantum: Optional[bool] = None,
+    guard: Optional[Guard] = None,
 ) -> List[AgentTool]:
     """Sign every tool in a list for ``Agent(tools=...)``.
 
@@ -162,8 +173,9 @@ def sign_tools(
     tool is never passed through unsigned.
 
     The options are those of :class:`vouch.integrations._toolsign.CallSigner`:
-    each call carries both proofs, Ed25519 and ML-DSA, and
-    ``post_quantum=False`` signs with the Ed25519 key alone.
+    each call carries both proofs, Ed25519 and ML-DSA (under a job card, the
+    Ed25519 proof alone), and ``post_quantum=False`` signs with the Ed25519 key
+    alone.
 
     Raises:
         TypeError: an entry is not a tool or a function.
@@ -180,6 +192,7 @@ def sign_tools(
         on_signed=on_signed,
         on_refused=on_refused,
         post_quantum=post_quantum,
+        guard=guard,
     )
     out: List[AgentTool] = []
     options = signing.has_options
@@ -218,7 +231,8 @@ def signing_middleware(
     valid_seconds: Optional[int] = None,
     on_signed: Optional[OnSigned] = None,
     on_refused: str = "answer",
-    post_quantum: bool = True,
+    post_quantum: Optional[bool] = None,
+    guard: Optional[Guard] = None,
 ) -> Callable[..., Any]:
     """An ``ExecuteToolStage`` Wrap handler that signs every tool call.
 
@@ -247,16 +261,22 @@ def signing_middleware(
         on_signed=on_signed,
         on_refused=on_refused,
         post_quantum=post_quantum,
+        guard=guard,
     )
 
     async def vouch_signing(context: Any, next_fn: Callable[..., Any]) -> AsyncGenerator[Any, None]:
         tool_use = context.tool_use
         try:
-            await signing.asign(str(tool_use.get("name")), _model_input(tool_use.get("input")))
+            check = await signing.acheck(
+                str(tool_use.get("name")),
+                lambda: _model_input(tool_use.get("input")),
+                _schema_of(context.tool),
+            )
         except SigningRefusedError as e:
             yield _refusal_event(tool_use, signing, e)
             return
-        async for event in next_fn(context):
-            yield event
+        with check.counted():
+            async for event in next_fn(context):
+                yield event
 
     return vouch_signing

@@ -2691,6 +2691,25 @@ The draft comes from word rules, with no model, and it does not understand your 
 - **A vague prompt gets a question.** For "Make our app better", every tool asks first, and you see one short question: what exactly should the agent do?
 
 Press **Change** to edit the draft before you sign. Read every line first. A draft is a draft.
+
+## Use the card with your agent framework
+
+From 5.1.0, your framework's tools work under the card. Make a helper, and pass it as the signer:
+
+\`\`\`python
+from vouch import sign_tools
+
+helper = lead.helper(actions=["look_up_customer"], parent_credential=card)
+tools = sign_tools([look_up_customer], signer=helper, guard=guard)
+\`\`\`
+
+- Every call is signed under the card the helper holds. You pass no grant.
+- \`guard\` checks and counts each call before the tool runs. If it says no, the tool does not run.
+- Leave \`guard\` out when the tool's server has a guard of its own. That guard counts the call.
+- Several helpers can share the same tools. Call \`sign_tools\` once for each helper, and give each one its own list.
+- When a tool fails after the guard counted the call, the call still counts, and the error says so.
+
+It is the same in LangChain, LangGraph, CrewAI, AutoGen, OpenAI, Google ADK, Pydantic AI, Microsoft Agent Framework, Strands, LlamaIndex and the Claude Agent SDK. In TypeScript, use \`signTools\`, \`signAiSdkTools\` or \`signMastraTools\` (SDK 6.1.0).
 `,
       },
       {

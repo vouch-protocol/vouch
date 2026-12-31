@@ -379,6 +379,13 @@ export interface Call {
    * card may sign either set; the card's lines then read the set it signed.
    */
   argumentsAsSent?: Record<string, unknown>;
+  /**
+   * The names of the arguments the tool takes, when the adapter knows them. A
+   * call under a job card that has any other argument is refused: the tool
+   * would run without it, and the card may count by it. Left out, nothing is
+   * checked.
+   */
+  takes?: readonly string[];
   tier?: string;
   livePass?: unknown;
   /**
@@ -776,6 +783,16 @@ function jobResourceOf(claimed: unknown, args: Record<string, unknown>): string 
 /** Refusals for a job pass that is gone: after a stop the vitals service
  * gives no new pass, so a helper's call ends up here. */
 const PASS_GONE = new Set(['job_pass_missing', 'job_pass_stale', 'job_session_proof_missing']);
+
+/**
+ * A job card may count by an argument the tool never reads, so the call says
+ * one number there and the tool runs with another.
+ */
+const NOT_TAKEN: JobDecision = {
+  allowed: false,
+  code: 'job_outside',
+  detail: 'the call has an argument this tool does not take',
+};
 
 /** The guard's refusal for the core's job answer, in its words. */
 function jobRefusal(decided: JobDecision | undefined): Decision {
@@ -1661,6 +1678,10 @@ export class Guard {
         }
         if (!job.job) job = undefined;
         else if (!job.decision?.allowed) return withExtra(jobRefusal(job.decision), { issuer: shown, passport });
+      }
+      const takes = call.takes;
+      if (job !== undefined && takes !== undefined && Object.keys(call.arguments ?? {}).some((name) => !takes.includes(name))) {
+        return withExtra(jobRefusal(NOT_TAKEN), { issuer: shown, passport });
       }
     }
 

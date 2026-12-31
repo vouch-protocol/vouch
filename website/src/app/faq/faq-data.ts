@@ -258,6 +258,24 @@ The names are the same in every language, in its own style: \`helper\`, \`signCa
         helpLinks: [{ label: 'Copies of an agent', href: '/help/#replica-identities' }],
       },
       {
+        q: 'Can a helper use my LangChain, OpenAI or Pydantic AI tools under a job card?',
+        a: `Yes, from 5.1.0. Pass the helper as the signer:
+
+\`\`\`python
+from vouch import sign_tools
+
+helper = lead.helper(actions=["look_up_customer"], parent_credential=card)
+tools = sign_tools([look_up_customer], signer=helper, guard=guard)
+\`\`\`
+
+Each call is signed under the card the helper holds, so you pass no grant. It works the same in every framework wrapper: LangChain, LangGraph, CrewAI, AutoGen, OpenAI, Google ADK, Pydantic AI, Microsoft Agent Framework, Strands, LlamaIndex and the Claude Agent SDK. In TypeScript, use \`signTools\`, \`signAiSdkTools\` or \`signMastraTools\` (SDK 6.1.0).
+
+You can sign the same tools for several helpers. Each gets its own list back, and signs its own calls.
+
+\`guard\` is optional. With it, each call is checked and counted before the tool runs, in your own program. Leave it out when the tool's server has a guard of its own.`,
+        helpLinks: [{ label: 'Write a job card', href: '/help/#job-card-limits' }],
+      },
+      {
         q: 'Who writes the limits on a job card?',
         a: `You do. That is the main way.
 

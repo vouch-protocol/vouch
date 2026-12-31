@@ -42,7 +42,7 @@ Install with ``pip install "vouch-protocol[pydantic-ai]"``.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Optional, Sequence
+from typing import TYPE_CHECKING, Any, Optional, Sequence
 
 from pydantic_ai.toolsets import AbstractToolset, FunctionToolset, WrapperToolset
 
@@ -55,6 +55,9 @@ from vouch.integrations._toolsign import (
     refusal_text,
 )
 from vouch.signer import ParentCredential, Signer
+
+if TYPE_CHECKING:
+    from vouch.guard import Guard
 
 __all__ = ["sign_tools", "sign_toolset", "VouchToolset", "SigningRefusedError", "refusal_text"]
 
@@ -77,15 +80,16 @@ class VouchToolset(WrapperToolset[Any]):
                 signed_already = function_is_signed(function, self.signing.given_settings)
             except ValueError as e:  # a signed function added to the toolset later
                 raise SigningRefusedError(f"{name} was not run: {e}") from e
-            credential = None
+            check = None
             if not signed_already:
-                signing = self.signing.over(function)
-                credential = await signing.asign(name, tool_args)
+                check = await self.signing.over(function).acheck(name, lambda: tool_args)
         except SigningRefusedError as e:
             # The tool does not run. The refusal is the tool's answer, so the
             # model sees why and the run goes on.
             return self.signing.refused(e)
-        with handing_over(None if signed_already else function, credential):
+        if check is None:
+            return await self.wrapped.call_tool(name, tool_args, ctx, tool)
+        with check.counted(), handing_over(function, check.credential):
             return await self.wrapped.call_tool(name, tool_args, ctx, tool)
 
 
@@ -108,7 +112,8 @@ def sign_toolset(
     valid_seconds: Optional[int] = None,
     on_signed: Optional[OnSigned] = None,
     on_refused: str = "answer",
-    post_quantum: bool = True,
+    post_quantum: Optional[bool] = None,
+    guard: Optional[Guard] = None,
 ) -> VouchToolset:
     """Wrap a toolset so each call to one of its tools is signed first.
 
@@ -139,6 +144,7 @@ def sign_toolset(
         on_signed=on_signed,
         on_refused=on_refused,
         post_quantum=post_quantum,
+        guard=guard,
     )
     if isinstance(toolset, VouchToolset):  # signed already: each call is signed once
         if not signing.has_options:

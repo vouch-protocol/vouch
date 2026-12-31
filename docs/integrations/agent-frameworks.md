@@ -44,13 +44,15 @@ Every wrapper takes the same options:
 
 | Option | What it does |
 |---|---|
-| `signer` | Who signs. Default: the identity `vouch init` saved, or the key `VOUCH_KEY` names. |
-| `parent_credential` | The grant, or grant chain (root first), every call is signed under. |
+| `signer` | Who signs. Default: the identity `vouch init` saved, or the key `VOUCH_KEY` names. Pass a helper made with `lead.helper(...)`, and its calls are signed under the job card it holds (from 5.1.0). |
+| `parent_credential` | The grant, or grant chain (root first), every call is signed under. Default: the one the signer holds, else the one `VOUCH_GRANT` names. |
 | `action` | The intent's action: a name, or a function of the tool's name. Default: the tool's name. |
 | `target` | A string, a template such as `"calendar:{user}"` filled from the call's arguments, or a function of the arguments. |
 | `resource` | Like `target`. Under a grant that narrows the resource, pass a template that names the arguments, for example `"calendar:{user}/{day}"`. |
 | `amount` | The argument that holds what a call spends, or a function of the arguments. Signed as `intent.amount` and checked against the grant's `maxSpend`. |
 | `valid_seconds` | How long each call's credential stays valid. |
+| `post_quantum` | `True` signs with Ed25519 and ML-DSA, `False` with Ed25519 alone. Default: both, or Ed25519 alone under a job card. |
+| `guard` | A `vouch.Guard` that checks and counts each call under a job card before the tool runs (from 5.1.0). See [below](#a-helper-under-a-job-card). |
 | `on_signed` | Receives each credential, for your log or to pass on. If it raises, the call is refused and does not run. It must be a plain function: nothing awaits it, so an async one is refused when the tool is made. |
 | `on_refused` | `"answer"` (the default) or `"raise"`. A function you signed with `@signed` refuses for itself, so it does not use this. |
 
@@ -86,9 +88,30 @@ grant = vouch.delegate(action="pay", target="bank", resource="invoices",
 tools = sign_tools([pay], parent_credential=grant, resource="invoices/{invoice}", amount="total")
 ```
 
-A helper agent can work under part of the agent's grant. The agent passes it on with `vouch.delegate(..., parent_credential=grant, to=helper_did)` and hands the helper `vouch.grant_chain(grant, sub_grant)` as its `parent`. A guard that trusts the person (`trust.roots`) accepts the helper's calls.
+A helper agent can work under part of the agent's grant. The agent passes it on with `vouch.delegate(..., parent_credential=grant, to=helper_did)` and hands the helper `vouch.grant_chain(grant, sub_grant)` as its `parent_credential`. A guard that trusts the person (`trust.roots`) accepts the helper's calls.
 
 The grant does not have to be in the code. Start the agent with `VOUCH_GRANT=grant.json`, and every wrapper on this page signs under the grant in that file. `parent_credential=` in code comes first.
+
+## A helper under a job card
+
+From 5.1.0 (TypeScript SDK 6.1.0), a [job card](https://vouch-protocol.org/help/#job-card-limits) works in every wrapper on this page, and in the LangChain, LangGraph, CrewAI, AutoGen, OpenAI and Google ADK ones. Make the helper, and pass it as the `signer`:
+
+```python
+helper = lead.helper(actions=["look_up_customer"], parent_credential=card)
+tools = sign_tools([look_up_customer], signer=helper, guard=guard)
+```
+
+- **The card comes by itself.** The helper holds its grant, so you pass no `parent_credential`. If you do pass one, that one is used. `VOUCH_GRANT` comes last.
+- **Pass the helper itself, not `helper.signer`.** The bare signer holds no grant.
+- **Give each agent its own list.** `sign_tools` returns signed copies, so the same tools can be signed for the lead and for each helper: `a = sign_tools(tools, signer=first)`, then `b = sign_tools(tools, signer=second)`. A tool object you signed for two agents refuses to run itself, so use the lists.
+- **Each call signs its own arguments.** The target comes from the card, and `resource=` is not used. Change an argument after signing, even while the guard is checking, and the tool does not run. Only objects the framework passes in, such as LangChain's callbacks or AutoGen's cancellation token, are left out.
+- **A tool gets only the arguments it takes.** The guard refuses a call with an argument the tool's schema does not list. A card may count by that argument, and the tool would never read it.
+- **The calls carry the Ed25519 signature alone,** as `sign_call` signs them. If your guard pins the agent's own ML-DSA key, pass `post_quantum=True` (`postQuantum: true`).
+- **`guard=` is optional.** The guard checks and counts each call right here, before the tool runs. If it says no, the tool does not run, and the refusal comes back the way that wrapper reports any refusal. A call it let through stays counted, even when the tool then fails, and the error says so.
+- **The lead keeps its own calls.** With `signer=lead`, a call the card names is signed under the card. Any other call is signed as if there were no card. To hold the lead to the card, pass `parent_credential=card` or `guard=`.
+- **Leave `guard=` out when a server checks the call.** A guarded MCP server counts the call itself, and a second check would refuse it as used already.
+
+In TypeScript: `signTools({ look_up_customer }, { signer: helper, guard })`. `signAiSdkTools` and `signMastraTools` take the same options.
 
 ## Microsoft Agent Framework
 

@@ -9,13 +9,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Helpers under a job card work in every framework.** Pass the helper as the signer, and its tools sign under the job card it holds. Before, most tool wrappers ignored the card, so the guard refused the calls. For example: `sign_tools([look_up_customer], signer=helper)`.
+  - Python: `sign_tools` and `@signed`, LangChain, LangGraph, CrewAI, AutoGen, AutoGPT, Vertex AI, OpenAI, Google ADK, Pydantic AI, Microsoft Agent Framework, Strands, LlamaIndex, the Claude Agent SDK, LangChain's MCP tools (`SignEachCall`) and `AgentIdentity.call`.
+  - TypeScript: `signTools`, `signAiSdkTools`, `signMastraTools` and `callMcpTool`.
+- **A guard inside the tool wrapper.** Pass `guard=guard`, and each call under a job card is checked and counted before the tool runs. Use it for a tool in your own program. Leave it out when a server with a guard of its own checks the call.
+- **A card counted at a vitals service works in the wrappers too.** The agent's job pass goes with each call by itself.
 - **A guide for LangChain and LangGraph, with examples you can run.** It shows how to sign tool calls, ask a person before one exact call, and share one limit between helpers (`docs/interop/langchain-middleware.md`).
 - **Fifteen new demos on the website.** Try spending limits, payment checks, signed media, outcome evidence, `vouch trifecta`, robot checks and more. Each one runs the Vouch Protocol core in your browser.
 - **More guides, answers and examples.** The FAQ, help pages, README, Tools page and AI assistant files now cover job cards for swarms, budgets, payment checks, reputation, key recovery, Gemini Robotics checks and the other features that were hard to find.
 - **TypeScript users can import the Amnesia bridge.** Write `import { attestDecision } from '@vouch-protocol-official/sdk/integrations/amnesia'` to sign each allow or block decision as a record anyone can check.
 
+### Changed
+
+- Under a job card, the tool wrappers and `AgentIdentity.call` sign with Ed25519 alone by default, as `helper` and `sign_call` do. If a guard pins the agent's own ML-DSA key, pass `post_quantum=True` (TypeScript `postQuantum: true`). Calls under no job card still carry two signatures.
+- `sign_intent(signer=helper)` and `delegate(signer=helper)` also use the grant the helper holds. Before, you had to pass it again. Under a card, `delegate` returns the whole chain, ready to pass on as `parent_credential`.
+- **`sign_tools` gives each agent its own copy of a tool.** You can sign the same tools for a lead and for each helper, and each signs its own calls. The tool you passed is signed too, as before, so code that ignores the returned list still signs. If you sign it for a second agent, that original tool refuses to run and says why: use the returned lists.
+- **A guard refuses an argument the tool does not take, under a job card.** For example, a card that counts `cents` needs a tool that takes `cents`. This works in guarded MCP servers in Python and TypeScript, and in the tool wrappers with `guard=`.
+- **LangChain tools sign every argument the model gives, whatever its name.** The objects LangChain itself passes in, such as its callbacks, are left out.
+- Under a job card, `skip_arguments` can leave out an object, such as a session. A call with plain data there is refused.
+- When a tool fails after a guard counted its call, the error says that the call still counts.
+
 ### Fixed
 
+- A guarded MCP server in Python, and the check for OpenAI tool calls in Python and TypeScript, refused every call under a job card. They now check it against the card.
 - **A robot's fading trust gets the same yes or no on every machine.** The weight a robot's trust has left is now worked out exactly, in every language. Before, it came from the computer's maths library, which can be one digit off in the last place, and Windows' can be more. So a weight right at a threshold, such as 0.9, could pass on Linux and fail on Windows. The same goes for the time until a live pass's trust drops to a threshold, and a pace grant's standing. A microcontroller build can now work out fading trust too, and gets the same answer as a server.
 - **Orbit checks, the narrow-beam check and sound marks give the same answer on every machine.** A spacecraft's predicted position, whether a peer sits inside a narrow beam, and the quiet tones of a sound mark now use sine, cosine and the like worked out exactly, in every language. Before, they came from the computer's maths library, so a claimed position or a peer right at the edge could pass on one machine and fail on another, and a marked sound could differ in its last bits. A microcontroller build can now run the orbit and beam checks too.
 - **Python's exact maths no longer depends on your program's decimal settings.** If your code set Python's `decimal` precision to a small number, the exact sine, cosine and the like used it too and came out wrong. They now always use their own settings.

@@ -15,7 +15,9 @@ import * as path from 'node:path';
 
 import { Client as ClientOne } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport as MemoryOne } from '@modelcontextprotocol/sdk/inMemory.js';
+import { Server as LowServer } from '@modelcontextprotocol/sdk/server/index.js';
 import { McpServer as SdkOne } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
 import { Client as ClientTwo } from '@modelcontextprotocol/client';
 import { InMemoryTransport as MemoryTwo } from '@modelcontextprotocol/server';
 import {
@@ -447,6 +449,92 @@ describe('guardServer counts job calls on a server it did not build (1.x)', () =
     expect(left?.code).toBe('job_outside');
     expect(ran).toHaveLength(2);
     expect(store.read().lines.map((l) => l.n)).toEqual([2]);
+    await client.close();
+  });
+});
+
+describe('a card that counts by an argument the tool does not take', () => {
+  const PAY = { title: 'Pay small bills', endsIn: 3600, lines: [{ action: 'pay', total: { argument: 'cents', max: 500 } }] };
+  const ok = { content: [{ type: 'text', text: 'ran' }] };
+  let ran: Obj[];
+
+  async function payJob() {
+    ran = [];
+    const owner = await AgentIdentity.create(undefined, { persist: false });
+    const lead = await AgentIdentity.create(undefined, { persist: false });
+    const store = new MemoryJobStore();
+    const card = await issueJobCard(owner, lead.did, PAY as never, { storeId: store.storeId, target: TARGET });
+    const guard = new Guard(policyFor(owner.did), { jobStore: store, replayStore: new MemoryReplayStore(), log: () => undefined });
+    const pay = async (client: Any, args: Obj): Promise<Obj | undefined> => {
+      const { credential } = await lead.signCall('pay', args, { parentCredential: card } as Any);
+      return refusal(await callTool(client, 'pay', args, credential));
+    };
+    return { guard, pay };
+  }
+
+  const body = async (args: Obj) => {
+    ran.push(args);
+    return ok;
+  };
+  const outside = { code: 'job_outside', detail: 'the call has an argument this tool does not take' };
+
+  describe.each(LINES)('mcp $line', ({ entry, connect }) => {
+    it('refuses an argument the tool does not list', async () => {
+      const { guard, pay } = await payJob();
+      const serve = async (inputSchema: unknown): Promise<Any> => {
+        const server = new entry.McpServer({ name: TARGET, version: '1.0.0' }, { guard });
+        server.registerTool('pay', { inputSchema }, body);
+        return connect(server);
+      };
+      const reads = await serve({ amount: z.number() });
+      expect(await pay(reads, { cents: 1, amount: 99999 })).toMatchObject(outside);
+      const none = await serve(undefined);
+      expect(await pay(none, { cents: 1 })).toMatchObject(outside);
+      const both = await serve({ cents: z.number(), memo: z.string().optional() });
+      expect(await pay(both, { cents: 1, amount: 99999 })).toMatchObject(outside);
+      expect(ran).toEqual([]);
+      // Nothing refused was counted.
+      expect(await pay(both, { cents: 500, memo: 'tea' })).toBeUndefined();
+      expect(ran).toEqual([{ cents: 500, memo: 'tea' }]);
+      for (const client of [reads, none, both]) await client.close();
+    });
+  });
+
+  it.each([
+    ['a shape', { amount: z.number() }, true],
+    ['a strict object', z.object({ amount: z.number() }).strict(), true],
+    ['an object that keeps other fields', z.object({ amount: z.number() }).passthrough(), false],
+    ['an object with a type for other fields', z.object({ amount: z.number() }).catchall(z.number()), false],
+  ])('guardServer: %s', async (_name, inputSchema, refuses) => {
+    const { guard, pay } = await payJob();
+    const server = new SdkOne({ name: TARGET, version: '1.0.0' });
+    server.registerTool('pay', { inputSchema: inputSchema as Any }, body as Any);
+    const client = await LINES[0].connect(one.guardServer(server as Any, { guard }));
+    const said = await pay(client, { cents: 1, amount: 99999 });
+    if (refuses) expect(said).toMatchObject(outside);
+    else expect(said).toBeUndefined();
+    expect(ran).toHaveLength(refuses ? 0 : 1);
+    await client.close();
+  });
+
+  it.each([
+    [{ properties: { amount: {} } }, true],
+    [{ properties: {} }, true],
+    [{ properties: { amount: {} }, additionalProperties: false }, true],
+    [{ properties: { amount: {}, cents: {} } }, false],
+    [{ properties: { amount: {} }, additionalProperties: true }, false],
+    [{}, false],
+  ])('guardServer on a low-level server that lists %j', async (listed, refuses) => {
+    const { guard, pay } = await payJob();
+    const low = new LowServer({ name: TARGET, version: '1.0.0' }, { capabilities: { tools: {} } });
+    low.setRequestHandler(ListToolsRequestSchema, async () => ({
+      tools: [{ name: 'pay', inputSchema: { type: 'object', ...listed } }] as Any,
+    }));
+    low.setRequestHandler(CallToolRequestSchema, async (request) => body(request.params.arguments ?? {}) as Any);
+    const client = await LINES[0].connect(one.guardServer(low as Any, { guard }));
+    const said = await pay(client, { cents: 1, amount: 99999 });
+    if (refuses) expect(said).toMatchObject(outside);
+    else expect(said).toBeUndefined();
     await client.close();
   });
 });

@@ -138,6 +138,21 @@
       ]
     },
     {
+      "id": "cl-510-a-tool-gets-the-arguments-it-takes",
+      "source": "CHANGELOG.md",
+      "text": "**A guard refuses an argument the tool does not take, under a job card.** For example, a card that counts `cents` needs a tool that takes `cents`.",
+      "tests": [
+        "tests/test_job_card_mcp.py::test_an_argument_the_tool_does_not_take_is_refused_under_a_card",
+        "tests/test_job_card_mcp.py::test_a_wrapper_with_the_guard_refuses_it_too",
+        "packages/vouch-mcp-ts/src/job-card.test.ts::refuses an argument the tool does not list",
+        "packages/sdk-ts/tests/job-card-tools.test.ts::refuses an argument that a tool with a JSON Schema does not take"
+      ],
+      "languages": [
+        "python",
+        "typescript"
+      ]
+    },
+    {
       "id": "cl-robot-5-a-hand-over-counts-as-safe-only-against",
       "source": "CHANGELOG.md",
       "text": "**A hand-over counts as safe only against both a force limit and a speed limit.** A scope that limits only one of them, or only zones or times, never marks a hand-over as inside the safe envelope.",
@@ -1270,6 +1285,18 @@
       ]
     },
     {
+      "id": "cl-510-skipped-plain-data-is-refused-under-a-card",
+      "source": "CHANGELOG.md",
+      "text": "A call with plain data there is refused.",
+      "tests": [
+        "tests/test_job_card_shared_tools.py::test_plain_data_cannot_be_left_out_under_a_card",
+        "tests/test_job_card_shared_tools.py::test_an_object_can_be_left_out_and_so_can_anything_without_a_card"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
       "id": "cl-87-a-card-changed-after-signing-is-refused-with-the",
       "source": "CHANGELOG.md",
       "text": "A card changed after signing is refused with \"the card does not match its credential\".",
@@ -2021,6 +2048,20 @@
       "tests": [
         "tests/test_guard_engine.py::test_a_tier_with_an_intent_seal_age_needs_a_fresh_escrowed_seal",
         "packages/sdk-ts/tests/hardening-r2.test.ts::refuses %s (%#)"
+      ],
+      "languages": [
+        "python",
+        "typescript"
+      ]
+    },
+    {
+      "id": "cl-510-guard-adapters-check-job-card-calls",
+      "source": "CHANGELOG.md",
+      "text": "A guarded MCP server in Python, and the check for OpenAI tool calls in Python and TypeScript, refused every call under a job card.",
+      "tests": [
+        "tests/test_job_card_mcp.py::test_one_card_over_mcp_from_start_to_stop",
+        "tests/test_job_card_wrappers.py::test_the_check_for_openai_tool_calls_counts_a_call_under_a_card",
+        "packages/sdk-ts/tests/job-card-tools.test.ts::checkToolCall counts a call under a job card"
       ],
       "languages": [
         "python",
@@ -4243,6 +4284,19 @@
       ]
     },
     {
+      "id": "cl-510-helpers-under-a-job-card-in-every-framework",
+      "source": "CHANGELOG.md",
+      "text": "Before, most tool wrappers ignored the card, so the guard refused the calls.",
+      "tests": [
+        "tests/test_job_card_wrappers.py::test_the_lead_and_its_helpers_share_the_number_on_the_card",
+        "packages/sdk-ts/tests/job-card-tools.test.ts::signs under the card the helper holds, and a default guard lets the call through"
+      ],
+      "languages": [
+        "python",
+        "typescript"
+      ]
+    },
+    {
       "id": "cl-key-file-brings-its-ml-dsa-key",
       "source": "CHANGELOG.md",
       "text": "Before, they read the Ed25519 key alone and the default refused.",
@@ -5281,6 +5335,18 @@
         "python",
         "rust",
         "typescript"
+      ]
+    },
+    {
+      "id": "cl-510-a-tool-signed-for-two-agents-refuses",
+      "source": "CHANGELOG.md",
+      "text": "If you sign it for a second agent, that original tool refuses to run and says why: use the returned lists.",
+      "tests": [
+        "tests/test_job_card_shared_tools.py::test_your_own_tool_says_so_when_it_was_signed_for_two_agents",
+        "tests/test_job_card_shared_tools.py::test_each_agent_signs_its_own_calls_with_a_shared_tool"
+      ],
+      "languages": [
+        "python"
       ]
     },
     {

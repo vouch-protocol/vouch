@@ -42,7 +42,7 @@ package carries no extra dependency; install ``vouch-protocol[agent-framework]``
 from __future__ import annotations
 
 import copy
-from typing import Any, Callable, Dict, List, Optional, Sequence
+from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional, Sequence
 
 from vouch.autosign import AmountField, IntentField, OnSigned
 from vouch.integrations._toolsign import (
@@ -53,6 +53,9 @@ from vouch.integrations._toolsign import (
     wrap_callable,
 )
 from vouch.signer import ParentCredential, Signer
+
+if TYPE_CHECKING:
+    from vouch.guard import Guard
 
 __all__ = ["sign_tools", "signing_middleware", "SigningRefusedError", "refusal_text"]
 
@@ -84,7 +87,8 @@ def sign_tools(
     valid_seconds: Optional[int] = None,
     on_signed: Optional[OnSigned] = None,
     on_refused: str = "answer",
-    post_quantum: bool = True,
+    post_quantum: Optional[bool] = None,
+    guard: Optional[Guard] = None,
 ) -> List[Any]:
     """Sign every tool in a list for ``Agent(tools=...)``.
 
@@ -115,6 +119,7 @@ def sign_tools(
         on_signed=on_signed,
         on_refused=on_refused,
         post_quantum=post_quantum,
+        guard=guard,
     )
     out: List[Any] = []
     for t in tools:
@@ -149,7 +154,8 @@ def signing_middleware(
     valid_seconds: Optional[int] = None,
     on_signed: Optional[OnSigned] = None,
     on_refused: str = "answer",
-    post_quantum: bool = True,
+    post_quantum: Optional[bool] = None,
+    guard: Optional[Guard] = None,
 ) -> Callable[..., Any]:
     """Function middleware that signs every function call an agent makes.
 
@@ -188,16 +194,20 @@ def signing_middleware(
         on_signed=on_signed,
         on_refused=on_refused,
         post_quantum=post_quantum,
+        guard=guard,
     )
 
     async def vouch_signing(context: Any, call_next: Callable[[], Any]) -> None:
         try:
-            await signing.asign(context.function.name, _plain_arguments(context.arguments))
+            check = await signing.acheck(
+                context.function.name, lambda: _plain_arguments(context.arguments)
+            )
         except SigningRefusedError as e:
             # The function does not run: its result is the refusal.
             context.result = signing.refused(e)
             return
-        await call_next()
+        with check.counted():
+            await call_next()
 
     return function_middleware(vouch_signing)
 

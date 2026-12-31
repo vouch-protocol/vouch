@@ -43,6 +43,10 @@ const DEFAULTS: CallDefaults = {
  * are the defaults of Python's `sign_tools`. A number is written as Python
  * writes it, except that JavaScript cannot tell `1.0` from `1`.
  *
+ * Pass a helper made with `agent.helper()` as the `signer`, and each call is
+ * signed under the job card it holds, for the hash of its arguments. With
+ * `guard`, that guard checks and counts the call before the function runs.
+ *
  * @example
  * ```ts
  * import { AgentIdentity, signTools } from '@vouch-protocol-official/sdk';

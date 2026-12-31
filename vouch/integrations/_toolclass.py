@@ -7,7 +7,7 @@ own fields, and signing a copy again leaves the first tool as it is.
 """
 
 import inspect
-from typing import Any, Callable, Dict, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from vouch.autosign import to_wrap
 
@@ -32,6 +32,20 @@ def put_on_tool(tool: Any, methods: Dict[str, Callable[..., Any]]) -> None:
     made = type(base)(base.__name__, (base,), namespace)
     setattr(made, _BASE, base)
     object.__setattr__(tool, "__class__", made)
+
+
+def signed_functions(tool: Any, framework_base: type) -> List[Any]:
+    """The functions a class-based framework tool runs: the ones it was made
+    from (``func`` and ``coroutine``), else its own ``_run`` and ``_arun``."""
+    made_from = [getattr(tool, name, None) for name in ("func", "coroutine")]
+    if any(map(callable, made_from)):
+        return [fn for fn in made_from if callable(fn)]
+    cls = type(tool)
+    return [
+        vars(tool)[name] if name in vars(tool) else inspect.getattr_static(cls, name)
+        for name in ("_run", "_arun")
+        if name in vars(tool) or getattr(cls, name, None) is not getattr(framework_base, name, None)
+    ]
 
 
 def signed_methods(

@@ -13,6 +13,7 @@ its place. One of ours with something around it is refused with ``ValueError``.
 """
 
 import contextlib
+import copy
 import functools
 import inspect
 import weakref
@@ -171,17 +172,16 @@ def _same(before: Any, now: Any) -> bool:
         return False
 
 
-def post_quantum_setting(value: Any, func: Callable[..., Any]) -> Optional[bool]:
-    """``post_quantum`` as a setting of a signing wrapper: None when it is
-    the default of ``func`` (nothing was chosen), else True or False.
+def post_quantum_setting(value: Any) -> Optional[bool]:
+    """``post_quantum`` as a setting of a signing wrapper: True, False, or
+    None when nothing was chosen (see :func:`vouch.autosign.proofs_for`).
 
     Raises:
-      ValueError: it is not True or False.
+      ValueError: it is something else.
     """
-    if value is not True and value is not False:
+    if value is not None and value is not True and value is not False:
         raise ValueError("post_quantum is True or False")
-    default = inspect.signature(inspect.unwrap(func)).parameters["post_quantum"].default
-    return None if value is default else value
+    return value
 
 
 def new_options(fn: Any, given: Mapping[str, Any]) -> bool:
@@ -231,6 +231,93 @@ def to_sign(fn: Any, options: Union[bool, Mapping[str, Any]]) -> Optional[Callab
     if is_signed(original):
         raise ValueError(ALREADY_SIGNED_INSIDE)
     return original
+
+
+class Original:
+    """The tool you gave ``sign_tools()``, when what comes back is a signed
+    copy. Your own tool is signed too, for the first agent, so a program that
+    goes on using it never runs it unsigned. Signed for a second agent, it
+    could only sign as one of the two, so from then on it refuses to run."""
+
+    __slots__ = ("two_agents",)
+
+    def __init__(self) -> None:
+        self.two_agents = False
+
+    def check(self, name: str) -> None:
+        """Say so, when the tool was signed for two agents.
+
+        Raises:
+          SigningRefusedError: it was, so the call ``name`` must not run.
+        """
+        if self.two_agents:
+            from vouch.autosign import SigningRefusedError
+
+            raise SigningRefusedError(
+                f"{name} was not run: sign_tools() signed this tool for two agents, so it cannot "
+                "tell whose call this is. Give each agent the tools sign_tools() returned for it"
+            )
+
+
+def _other_agent(before: Mapping[str, Any], given: Mapping[str, Any]) -> bool:
+    """Whether ``given`` signs as somebody else than ``before``, or under
+    another grant."""
+    return any(
+        _given(given.get(name)) and not _same(before.get(name), given[name])
+        for name in ("signer", "parent_credential")
+    )
+
+
+def signed_copy(
+    tool: Any,
+    functions: Callable[[Any], Iterable[Any]],
+    given: Mapping[str, Any],
+    sign: Callable[[Any, Optional[Original], bool], None],
+) -> Any:
+    """A signed copy of a framework's tool object.
+
+    The copy is its own tool: signing ``tool`` again for another agent never
+    changes who signs the calls of a copy made before. ``tool`` itself is
+    signed as well when it was not (see :class:`Original`). One that was
+    signed already, by ``@signed`` or because ``sign_tools()`` returned it, is
+    left as it is.
+
+    ``functions(tool)`` are the functions the tool runs, ``given`` the
+    settings given now, and ``sign(tool, original, again)`` signs a tool where
+    it is; ``again`` says whether one that is signed gets a new signing wrapper.
+
+    Raises:
+      ValueError: the tool cannot be copied, and it is signed for another
+        agent already.
+    """
+    found = list(functions(tool))
+    marks = [settings_of(fn) for fn in found]
+    original = next((m["original"] for m in marks if m.get("original") is not None), None)
+    unsigned = not all(is_signed(fn) for fn in found)
+    before = next((m for m in marks if m), {})
+    other = _other_agent(before, given)
+    again = original is not None or any(map(_given, given.values()))
+    if not unsigned and not again:
+        return tool  # signed already, and nothing new to sign it with
+    try:
+        made = copy.copy(tool)
+    except Exception as e:  # noqa: BLE001 - whatever its own copying raises
+        if not unsigned and other:
+            name = getattr(tool, "name", None) or type(tool).__name__
+            raise ValueError(
+                f"{name} is signed for another agent already, and this tool cannot be copied: "
+                "make one tool for each agent"
+            ) from e
+        sign(tool, original or Original(), again)
+        return tool
+    sign(made, None, again)
+    if unsigned:
+        sign(tool, original or Original(), again)
+    elif original is not None and other:
+        original.two_agents = True
+    elif original is not None:
+        sign(tool, original, again)
+    return made
 
 
 class _HandOver:

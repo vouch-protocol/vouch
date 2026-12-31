@@ -50,7 +50,7 @@ core package carries no extra dependency; install
 from __future__ import annotations
 
 import dataclasses
-from typing import Any, Callable, Dict, List, Optional, Sequence
+from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional, Sequence
 
 from vouch.autosign import AmountField, IntentField, OnSigned, mark_signed, to_wrap
 from vouch.integrations._toolsign import (
@@ -60,6 +60,9 @@ from vouch.integrations._toolsign import (
     refusal_text,
 )
 from vouch.signer import ParentCredential, Signer
+
+if TYPE_CHECKING:
+    from vouch.guard import Guard
 
 __all__ = [
     "sign_tools",
@@ -97,7 +100,8 @@ def sign_tools(
     valid_seconds: Optional[int] = None,
     on_signed: Optional[OnSigned] = None,
     on_refused: str = "answer",
-    post_quantum: bool = True,
+    post_quantum: Optional[bool] = None,
+    guard: Optional[Guard] = None,
 ) -> List[Any]:
     """Sign the tools you pass to ``create_sdk_mcp_server``.
 
@@ -109,8 +113,9 @@ def sign_tools(
     unsigned.
 
     The options are those of :class:`vouch.integrations._toolsign.CallSigner`:
-    each call carries both proofs, Ed25519 and ML-DSA, and
-    ``post_quantum=False`` signs with the Ed25519 key alone.
+    each call carries both proofs, Ed25519 and ML-DSA (under a job card, the
+    Ed25519 proof alone), and ``post_quantum=False`` signs with the Ed25519 key
+    alone.
 
     Raises:
         TypeError: an entry is not an ``SdkMcpTool``.
@@ -127,6 +132,7 @@ def sign_tools(
         on_signed=on_signed,
         on_refused=on_refused,
         post_quantum=post_quantum,
+        guard=guard,
     )
     out: List[Any] = []
     for t in tools:
@@ -139,22 +145,36 @@ def sign_tools(
         if handler is None:
             out.append(t)  # signed already, and nothing new to sign it with
             continue
-        handler = _signed_handler(t.name, handler, signing.over(t.handler))
+        schema = _json_schema(t.input_schema)
+        handler = _signed_handler(t.name, handler, signing.over(t.handler), schema)
         out.append(dataclasses.replace(t, handler=handler))
     return out
 
 
+def _json_schema(given: Any) -> Any:
+    """What ``@tool`` was given as the tool's arguments, as a JSON Schema: it
+    takes one, a dict of names and types, or a ``TypedDict``."""
+    if hasattr(given, "__total__"):
+        given = given.__annotations__
+    if not isinstance(given, dict) or (
+        isinstance(given.get("type"), str) and "properties" in given
+    ):
+        return given
+    return {"properties": given}
+
+
 def _signed_handler(
-    name: str, handler: Callable[[Any], Any], signing: CallSigner
+    name: str, handler: Callable[[Any], Any], signing: CallSigner, schema: Any
 ) -> Callable[[Any], Any]:
     async def signed_handler(args: Any) -> Dict[str, Any]:
         try:
-            await signing.asign(name, args if isinstance(args, dict) else {})
+            check = await signing.acheck(name, lambda: args, schema)
         except SigningRefusedError as e:
             # The tool does not run: Claude gets the refusal as an error result.
             text = signing.refused(e)
             return {"content": [{"type": "text", "text": text}], "is_error": True}
-        return await handler(args)
+        with check.counted():
+            return await handler(args)
 
     mark_signed(signed_handler, handler, settings=signing.settings(name))
     return signed_handler
@@ -171,7 +191,8 @@ def signing_hook(
     valid_seconds: Optional[int] = None,
     on_signed: Optional[OnSigned] = None,
     on_refused: str = "answer",
-    post_quantum: bool = True,
+    post_quantum: Optional[bool] = None,
+    guard: Optional[Guard] = None,
 ) -> Callable[..., Any]:
     """A ``PreToolUse`` hook callback that signs every tool call.
 
@@ -223,6 +244,7 @@ def signing_hook(
         on_signed=on_signed,
         on_refused=on_refused,
         post_quantum=post_quantum,
+        guard=guard,
     )
 
     async def vouch_signing(input_data: Any, tool_use_id: Any, context: Any) -> Dict[str, Any]:
@@ -242,7 +264,7 @@ def signing_hook(
                 raise SigningRefusedError(
                     f"{tool_name} was not run: its input is not an object, so it cannot be signed"
                 )
-            await signing.asign(tool_name, tool_input)
+            await signing.acheck(tool_name, lambda: tool_input)
         except Exception as e:  # noqa: BLE001 - a hook that raises lets the tool run
             refusal = (
                 e

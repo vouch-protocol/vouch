@@ -582,6 +582,39 @@ function fieldsOf(schema: unknown): Obj {
   return Object.values(s).every(isZod) ? s : asObj(s.properties) ?? {};
 }
 
+/**
+ * The arguments a tool takes, or undefined when its input schema does not say,
+ * or says that it takes others too.
+ */
+function namesTaken(schema: unknown): string[] | undefined {
+  const s = asObj(schema);
+  if (!s) return undefined;
+  if (!isZod(s)) {
+    const names = Object.keys(fieldsOf(s));
+    if (Object.values(s).every(isZod)) return names; // a plain object of Zod fields
+    const more = ['additionalProperties', 'patternProperties', '$ref', 'allOf', 'anyOf', 'oneOf'];
+    return asObj(s.properties) && !more.some((key) => s[key]) ? names : undefined;
+  }
+  // An object that keeps the fields it does not list: loose() or catchall() in
+  // Zod 4, passthrough() or catchall() in Zod 3.
+  const def = asObj(asObj(s._zod)?.def) ?? asObj(s._def) ?? {};
+  const kept = asObj(def.catchall);
+  const rest = kept && (asObj(asObj(kept._zod)?.def)?.type ?? asObj(kept._def)?.typeName);
+  if (def.unknownKeys === 'passthrough' || (kept && rest !== 'never' && rest !== 'ZodNever')) return undefined;
+  return s.shape === undefined ? undefined : Object.keys(fieldsOf(s));
+}
+
+/** False when a credential holds no grant, so it is under no job card. */
+function mayBeUnderACard(credential: unknown): boolean {
+  try {
+    const read = asObj(typeof credential === 'string' ? JSON.parse(credential) : credential);
+    const chain = asObj(read?.credentialSubject)?.delegationChain;
+    return Array.isArray(chain) && chain.length > 0;
+  } catch {
+    return false; // the guard refuses it
+  }
+}
+
 function declares(schema: unknown, name: string): boolean {
   return Object.prototype.hasOwnProperty.call(fieldsOf(schema), name);
 }
@@ -622,6 +655,8 @@ interface Settings {
   unread?: string[];
   /** The template names none of the arguments the tool takes: every call is refused. */
   namesNone?: boolean;
+  /** The arguments the tool takes, when its schema says. */
+  takes?: string[];
 }
 
 async function decide(
@@ -682,6 +717,7 @@ async function decide(
     resourceError,
     arguments: runsWith,
     argumentsAsSent: asSent ?? payload,
+    takes: settings.takes,
     amount: callSpend(counted, settings.amount),
     peerSpiffeId,
   });
@@ -1590,10 +1626,11 @@ export function guardedMcpServer(BaseMcpServer: any, line: SdkLine = { tlsConnec
       // The defaults are read now, once: reading one may run a function of the
       // owner's, and nothing of the owner's runs for a call before its check.
       const { fixed, changing } = readDefaults(fieldsOf(sdkConfig.inputSchema));
+      const takes = namesTaken(sdkConfig.inputSchema ?? {});
       refuseChangingDefaults(name, { resource, amount }, changing);
       const check = async (sent: Obj, extra: unknown): Promise<[Decision, Obj]> => {
         const defaults = defaultsFor(fixed, sent);
-        const settings: Settings = { resource, amount, defaults, namesNone };
+        const settings: Settings = { resource, amount, defaults, namesNone, takes };
         const asSent = withoutCredential(sent);
         // Signed as sent, or with the defaults filled in. The defaults that
         // were counted are the ones the tool gets.
@@ -1610,7 +1647,7 @@ export function guardedMcpServer(BaseMcpServer: any, line: SdkLine = { tlsConnec
         if (call && this.#checked.get(call) === guarded && registry[name]?.handler === guarded && this.#current.get(name) === guarded) {
           this.#checked.delete(call);
         } else {
-          const decision = await decide(guard, name, supplied, metaOf(extra), target, peers.current(), { resource, amount, namesNone });
+          const decision = await decide(guard, name, supplied, metaOf(extra), target, peers.current(), { resource, amount, namesNone, takes });
           if (!decision.allowed) throw new VouchRefusedError(decision, name);
         }
         return cb(withoutCredential(supplied), extra);
@@ -2059,6 +2096,11 @@ function guardOne<T extends object>(McpServer: any, server: T, options: GuardSer
         settings.defaults = defaultsFor(fixed, args);
         if (names.length > 0) settings.unread = readByName(settings).filter((name) => !names.includes(name));
         settings.namesNone = fixedResourceProblem(settings.resource, tool, names) !== undefined;
+      }
+      if (!own && mayBeUnderACard(pickCredential(params._meta, args[CREDENTIAL_ARG]))) {
+        const schema = await schemaOf(s, low, tool, extra, listed);
+        // A tool registered with no input schema is handed no arguments.
+        settings.takes = namesTaken(schema ?? (entryOf(tool) ? {} : undefined));
       }
       const decision = own ? ownCredential(guard, tool) : await decide(guard, tool, args, params._meta, target, peers.current(), settings);
       if (!decision.allowed) return refusalResult(await sayListed(decision, guard, low, tool, extra), tool);
