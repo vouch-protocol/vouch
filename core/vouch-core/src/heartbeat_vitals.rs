@@ -851,7 +851,9 @@ fn head_condition(
     let since = match last {
         None => started,
         Some(last) => {
-            if overdue(s, Some(last), started) {
+            // The record may be up to an interval behind the last heartbeat.
+            let since_last = parse_ns(Some(last)).map(|t| seconds(started - t));
+            if since_last.is_none_or(|q| q >= s.lapse_seconds() + s.interval) {
                 return Some("lapsed");
             }
             parse_ns(Some(last)).unwrap_or(started).max(started)
@@ -1507,7 +1509,9 @@ impl VitalsService {
             .flatten()
             .find(|v| truthy(Some(v)));
         let age = parse_ns(last).map_or(f64::INFINITY, |t| seconds(now - t));
-        if age > 0.0 {
+        // At most one journal line per agent per interval; a restart allows
+        // that much (`head_condition`).
+        if age >= self.settings.interval {
             self.lineage.touch_head(did, session_id, &iso(now));
         }
     }

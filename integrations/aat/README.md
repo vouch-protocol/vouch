@@ -50,9 +50,17 @@ python3 integrations/aat/run_aat02_vectors.py \
 A proof of possession (PoP) is accepted once. `AatVouchBridge` refuses a
 replayed PoP by default (`VerificationPolicy.track_pop_jti` is on). It keeps
 each PoP's `jti` only while that PoP could still be accepted, up to 100,000 at
-once (`PopReplayStore(max_entries=...)`); when that many are still live, it
-refuses a new PoP rather than forget one. To call `verify_presentation`
-yourself, pass `replay_store=PopReplayStore()`.
+once (`PopReplayStore(max_entries=...)`) and 1,000 for one holder key
+(`max_per_holder=...`); when that many are still live, it refuses a new PoP
+rather than forget one. So one worker that sends PoPs as fast as it can is
+refused on its own, and the others go on. To call `verify_presentation`
+yourself, pass `replay_store=PopReplayStore()`: with no store, every call is
+refused at step 7i.
+
+The store lives in the program's memory. A restart, or a second worker
+process, starts with an empty one, so a PoP used before could be accepted once
+more there. Share one by giving every bridge the same `PopReplayStore` in one
+process, or by sending all calls through one process that holds it.
 
 ## Quick example: AAT `-02` + Vouch Protocol shared allowance and stop
 

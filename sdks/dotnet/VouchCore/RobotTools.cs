@@ -217,6 +217,13 @@ public sealed class RobotGrantOptions
     /// <summary>The call rate, for example {"limit": 30, "window": "PT1M"}, or null.</summary>
     public JsonObject? Rate { get; init; }
 
+    /// <summary>
+    /// The tools that need a person's approval, for example ["grip"]. Every
+    /// guard under the grant asks a person before they run, and a step handed
+    /// to the robot's controller may then do only what the other tools may do.
+    /// </summary>
+    public IReadOnlyList<string> NeedsApproval { get; init; } = Array.Empty<string>();
+
     /// <summary>The resource (null: robot/&lt;robot DID&gt;).</summary>
     public string? Resource { get; init; }
 
@@ -1328,6 +1335,7 @@ public sealed class RobotTools : IDisposable
         };
         if (options.Limits != null) req["limits"] = Plain(options.Limits);
         if (options.Rate != null) req["rate"] = Plain(options.Rate);
+        if (options.NeedsApproval is { Count: > 0 }) req["needsApproval"] = Texts(options.NeedsApproval);
         if (!string.IsNullOrEmpty(options.Resource)) req["resource"] = options.Resource;
         if (!string.IsNullOrEmpty(options.GrantId)) req["grantId"] = options.GrantId;
         return VouchRules.RobotToolRulesSigned(req, "operator", operatorDid, RequireSeed(operatorSeed, "operatorSeed"),
@@ -1342,7 +1350,12 @@ public sealed class RobotTools : IDisposable
     /// both proofs checked, no revocation
     /// (<paramref name="statusLists"/> fetches a list by URL; null fetches
     /// none), the point inside the signed work area and the force, speed,
-    /// people-near flag and zone inside the signed limits.
+    /// people-near flag and zone inside the signed limits. When the order
+    /// carries handOffLimits (another tool needs a person's approval), the
+    /// command must fit them too, and those reasons start with
+    /// "hand_off_limits: ". A hand-off order with no such limits, under a grant
+    /// that names tools needing approval, is refused as order_not_verified,
+    /// unless its own tool is on that list.
     /// </summary>
     public static MotorCheck CheckMotorCommand(JsonObject order, string robotDid, JsonObject trust, MotorCommand command, Func<string, JsonObject?>? statusLists = null)
     {

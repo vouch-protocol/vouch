@@ -2,6 +2,8 @@
 //! newcomer is answered without asking about every kept head again, and the
 //! head let go to make room is the same one as before.
 
+#![cfg(feature = "std")]
+
 use serde_json::{Map, Value};
 use vouch_core::heartbeat_lineage::{LineageDecision, LineageRegistry, DEFAULT_MAX_HEADS};
 

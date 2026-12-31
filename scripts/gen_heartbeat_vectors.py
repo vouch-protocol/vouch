@@ -1346,18 +1346,20 @@ def _restart_scripts(val: Key, a: Key, agent: Callable[..., Agent]) -> List[Scri
     journal = "".join(
         json.dumps(line, separators=(",", ":"), sort_keys=True) + "\n" for line in lines
     )
-    late = g.beat(at(359))
+    late = g.beat(at(419))
     out.append(
         Script(
             "restart_keeps_a_beating_session",
             "With lapseRequiresReset, the journal says the session's last heartbeat came "
-            "at 120 s. The vitals service starts at 359 s, less than a lapse time later: "
-            "the session goes on, and each heartbeat taken is written down as its last.",
+            "at 120 s, and it may be up to an interval (60 s) behind. The vitals service "
+            "starts at 419 s, less than a lapse time and an interval later: the session "
+            "goes on, and a heartbeat an interval after the record is written down.",
             settings,
             journal=journal,
         )
-        .heartbeat(at(359), late)
-        .heartbeat(at(419), g.beat(at(419)))
+        .heartbeat(at(419), late)
+        .heartbeat(at(449), g.beat(at(449)))
+        .heartbeat(at(479), g.beat(at(479)))
     )
     g = agent()
     for i in (0, 1, 2):
@@ -1366,23 +1368,26 @@ def _restart_scripts(val: Key, a: Key, agent: Callable[..., Agent]) -> List[Scri
         Script(
             "restart_keeps_a_lapse",
             "With lapseRequiresReset, the journal says the session's last heartbeat came "
-            "at 120 s. The vitals service starts at 360 s, a whole lapse time later: the "
-            "session has lapsed, and stays lapsed.",
+            "at 120 s. The vitals service starts at 420 s, a whole lapse time and the "
+            "interval the record may be behind later: the session has lapsed, and stays "
+            "lapsed.",
             settings,
             journal=journal,
-        ).heartbeat(at(360), g.beat(at(360)))
+        ).heartbeat(at(420), g.beat(at(420)))
     )
     g = agent()
     h0 = g.beat(at(0))
     out.append(
         Script(
-            "every_heartbeat_is_written_down",
-            "With lapseRequiresReset, the time of every heartbeat taken is kept with the "
-            "session's chain head, so a restart judges the session by its last heartbeat.",
+            "heartbeat_time_written_once_an_interval",
+            "With lapseRequiresReset, the time of a heartbeat taken is kept with the "
+            "session's chain head at most once an interval, so a restart judges the "
+            "session by its last heartbeat, give or take an interval.",
             settings,
         )
         .heartbeat(at(0), h0)
         .heartbeat(at(60), g.beat(at(60)))
+        .heartbeat(at(90), g.beat(at(90)))
         .heartbeat(at(120), g.beat(at(120)))
     )
     return out

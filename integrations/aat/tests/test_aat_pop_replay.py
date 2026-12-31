@@ -201,6 +201,8 @@ def test_a_full_store_refuses_rather_than_forgets():
 def test_the_limit_must_be_a_positive_whole_number(bad):
     with pytest.raises(ValueError):
         PopReplayStore(max_entries=bad)
+    with pytest.raises(ValueError):
+        PopReplayStore(max_per_holder=bad)
 
 
 def test_a_full_bridge_store_refuses_new_pops_until_old_ones_expire():
@@ -252,3 +254,86 @@ def test_the_bridge_refuses_a_new_pop_older_than_one_let_go():
     refused = _call(bridge, fx, _pop(fx, NOW + 10, "c9"), late, "c9")
     assert not refused.allowed and refused.code == "aat_step_7i"
     assert _call(bridge, fx, _pop(fx, late, "c8"), late, "c8").allowed
+
+
+# ---------------------------------------------------------------------------
+# One holder filling its share is refused on its own
+# ---------------------------------------------------------------------------
+
+
+def test_one_holder_at_its_cap_is_refused_and_others_go_on():
+    store = PopReplayStore(max_entries=100, max_per_holder=5)
+    for n in range(5):
+        assert store.remember(f"m{n}", NOW, NOW, WINDOW, "mallory") is None
+    refused = store.remember("m-more", NOW, NOW, WINDOW, "mallory")
+    assert refused is not None and "this holder" in refused
+    assert store.held_by("mallory") == 5
+    for n in range(5):
+        assert store.remember(f"h{n}", NOW, NOW, WINDOW, "honest") is None
+    # Once the window passes, the holder has room again.
+    later = NOW + WINDOW + 1
+    assert store.remember("m-later", later, later, WINDOW, "mallory") is None
+    assert store.held_by("mallory") == 1
+
+
+def test_an_honest_holder_passes_while_another_is_at_its_cap():
+    root_priv = Ed25519PrivateKey.generate()
+    lead_priv = Ed25519PrivateKey.generate()
+    iss = "https://auth.example.com"
+    tools = {"crm_lookup": {"customer_id": {"constraint_type": "wildcard"}}}
+    root = mint_root_token(
+        root_priv,
+        iss=iss,
+        holder_jwk=ed25519_public_jwk(lead_priv),
+        tools=tools,
+        iat=NOW - 60,
+        exp=NOW + 7200,
+        del_max_depth=2,
+    )
+    leaves = []
+    for _ in range(2):
+        priv = Ed25519PrivateKey.generate()
+        leaf = derive_token(
+            root,
+            lead_priv,
+            holder_jwk=ed25519_public_jwk(priv),
+            tools=tools,
+            iat=NOW - 30,
+            exp=NOW + 7000,
+            del_max_depth=1,
+        )
+        leaves.append({"root": root, "leaf": leaf, "leaf_priv": priv})
+    anchor = TrustAnchor(iss=iss, jwk=ed25519_public_jwk(root_priv))
+    for leaf in leaves:
+        leaf["anchor"] = anchor
+    mallory, honest = leaves
+    bridge = _bridge(mallory, replay_store=PopReplayStore(max_entries=1_000, max_per_holder=20))
+    for n in range(20):
+        assert _call(bridge, mallory, _pop(mallory, NOW, f"m{n}"), NOW, f"m{n}").allowed
+    capped = _call(bridge, mallory, _pop(mallory, NOW, "m-more"), NOW, "m-more")
+    assert not capped.allowed and capped.code == "aat_step_7i"
+    assert "this holder" in (capped.reason or "")
+    for n in range(20):
+        assert _call(bridge, honest, _pop(honest, NOW, f"h{n}"), NOW, f"h{n}").allowed
+
+
+def test_verify_presentation_counts_each_holder_on_its_own():
+    fx = _chain()
+    store = PopReplayStore(max_per_holder=2)
+    kw: Dict[str, Any] = {"trust_anchors": [fx["anchor"]], "tool": "crm_lookup", "now": NOW}
+    for n in range(2):
+        pop = _pop(fx, NOW, f"c{n}")
+        args = json.dumps({"customer_id": f"c{n}"})
+        res = verify_presentation(
+            [fx["root"], fx["leaf"]], pop, args_json=args, replay_store=store, **kw
+        )
+        assert res.allowed
+    pop = _pop(fx, NOW, "c9")
+    res = verify_presentation(
+        [fx["root"], fx["leaf"]],
+        pop,
+        args_json=json.dumps({"customer_id": "c9"}),
+        replay_store=store,
+        **kw,
+    )
+    assert not res.allowed and res.step == "7i"

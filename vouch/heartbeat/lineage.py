@@ -423,12 +423,25 @@ class LineageRegistry:
 
     def touch_head(self, did: str, session_id: str, seen: str) -> None:
         """Record that `did`'s head session `session_id` was still beating at
-        `seen` (ISO text), so a restart knows it was alive then."""
+        `seen` (ISO text, the form the vitals service writes), so a restart
+        knows it was alive then. A time older than the one kept is left out.
+        The line is written under the lock and synced to disk after it is let
+        go, before this returns."""
         with self._lock:
             head = self._heads.get(did)
             if head is None or head.get("session") != session_id:
                 return
-            self._write([{"op": "head", "did": did, "entry": dict(head, seen=seen)}])
+            kept = head.get("seen")
+            if isinstance(kept, str) and kept >= seen:
+                return
+            fd = self._write(
+                [{"op": "head", "did": did, "entry": dict(head, seen=seen)}], sync=False
+            )
+        if fd is not None:
+            try:
+                os.fsync(fd)
+            finally:
+                os.close(fd)
 
     def unlisted_heads(self) -> List[Tuple[str, Dict[str, Any]]]:
         """The heads of agents not in `exempt`, as (did, head) pairs."""
@@ -532,23 +545,38 @@ class LineageRegistry:
         total += sum(_opening_bytes(r) for r in self._succ.get(did, {}).values())
         self._set_bytes(did, total)
 
-    def _write(self, entries: List[Dict[str, Any]]) -> None:
+    def _write(self, entries: List[Dict[str, Any]], sync: bool = True) -> Optional[int]:
+        """Replay and append `entries`. With `sync` the lines are on disk on
+        return; without it, the open file is returned for the caller to sync
+        and close once it lets go of the lock (a compaction that swaps the
+        file meanwhile copies these lines into the new one and syncs it)."""
         for entry in entries:
             self._replay(entry)
         if self._path is None or not entries:
-            return
+            return None
         text = "".join(json.dumps(e, separators=(",", ":"), sort_keys=True) + "\n" for e in entries)
         fd = os.open(self._path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+        handed = False
         try:
             os.write(fd, text.encode("utf-8"))
-            os.fsync(fd)
+            if sync:
+                os.fsync(fd)
+            else:
+                handed = True
         finally:
-            os.close(fd)
+            if not handed:
+                os.close(fd)
         if self._compacting is not None:
             self._compacting.append(text)
         self._journal_lines += len(entries)
         if self._compacting is None and self._journal_lines > 4 * self._size() + 1000:
-            self._start_compaction()
+            try:
+                self._start_compaction()
+            except BaseException:
+                if handed:
+                    os.close(fd)
+                raise
+        return fd if handed else None
 
     def _size(self) -> int:
         return (

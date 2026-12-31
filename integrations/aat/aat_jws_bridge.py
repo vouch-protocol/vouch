@@ -275,11 +275,13 @@ class AatVouchBridge:
             return self._locked_now
         return _require_aware_utc(self._base_clock(), "clock()").replace(microsecond=0)
 
-    def _replay_refusal(self, pop_jti: str, pop_iat: int, moment: int) -> Optional[str]:
+    def _replay_refusal(
+        self, pop_jti: str, pop_iat: int, moment: int, holder: str
+    ) -> Optional[str]:
         """Why this PoP must be refused as a replay (step 7i), or None."""
         store = self._replay_store
         if isinstance(store, PopReplayStore):
-            return store.check(pop_jti, pop_iat, moment, self.params.pop_window)
+            return store.check(pop_jti, pop_iat, moment, self.params.pop_window, holder)
         if pop_jti in store:
             return f"replayed PoP jti: {pop_jti!r}"
         return None
@@ -468,6 +470,7 @@ class AatVouchBridge:
         pop_iat_value = (
             aat_res.pop_claims.get("iat") if isinstance(aat_res.pop_claims, Mapping) else None
         )
+        holder = jwk_thumbprint(aat_res.leaf.cnf_jwk)
         pop_iat = (
             pop_iat_value
             if isinstance(pop_iat_value, int) and not isinstance(pop_iat_value, bool)
@@ -486,7 +489,7 @@ class AatVouchBridge:
             try:
                 # Step 7i replay check BEFORE spending a Vouch Protocol job slot.
                 refused = (
-                    self._replay_refusal(pop_jti, pop_iat, moment)
+                    self._replay_refusal(pop_jti, pop_iat, moment, holder)
                     if self.policy.track_pop_jti
                     else None
                 )
@@ -581,7 +584,9 @@ class AatVouchBridge:
                 if self.policy.track_pop_jti:
                     store = self._replay_store
                     if isinstance(store, PopReplayStore):
-                        late = store.remember(pop_jti, pop_iat, moment, self.params.pop_window)
+                        late = store.remember(
+                            pop_jti, pop_iat, moment, self.params.pop_window, holder
+                        )
                         if late is not None:
                             # Another bridge sharing the store took it first.
                             replayed = AatJwsResult(verdict="DENY", step="7i", reason=late)

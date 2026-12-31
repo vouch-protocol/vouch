@@ -450,7 +450,9 @@ def test_a_session_that_had_lapsed_before_a_restart_stays_lapsed(tmp_path):
     for _ in range(10):
         clock.advance(v.interval_seconds)
         assert v.validate(session.build_request(now=clock()).to_dict()).ok
-    clock.advance(v._lapse_seconds())  # quiet: lapsed, with no late heartbeat
+    # Quiet: lapsed, with no late heartbeat. A restart allows the one
+    # interval the journal's record of the last heartbeat may be behind.
+    clock.advance(v._lapse_seconds() + v.interval_seconds)
     again = restarted(v, clock, path)
     clock.advance(1)
     assert again.validate(session.build_request(now=clock()).to_dict()).reasons == [
@@ -708,7 +710,9 @@ def test_a_restart_after_a_whole_lapse_time_still_needs_a_reset(tmp_path, max_mi
         clock.advance(60)
         assert v.validate(session.build_request(now=clock()).to_dict()).ok
     lapsed = session.session_id
-    clock.advance(v._lapse_seconds())
+    # Quiet for a lapse time, plus the one interval the journal's record of
+    # the last heartbeat may be behind it.
+    clock.advance(v._lapse_seconds() + 60)
     v = start()
     assert v.validate(session.build_request(now=clock()).to_dict()).reasons == ["session_lapsed"]
     # Another restart changes nothing.
@@ -803,3 +807,58 @@ def test_making_room_lets_go_of_the_same_head_as_before():
     assert asked[-1] == "did:example:0"
     assert lineage.head("did:example:0") is None
     assert lineage.room_for("did:example:new-3") is False
+
+
+def _journal_lines(tmp_path) -> List[dict]:
+    with open(tmp_path / "lineage.jsonl", encoding="utf-8") as handle:
+        return [json.loads(line) for line in handle if line.strip()]
+
+
+@pytest.mark.parametrize("spacing", [59, 45, 31])
+def test_a_beating_agent_survives_a_restart_with_the_record_behind(tmp_path, spacing):
+    """Heartbeats come a little faster than the interval, so the journal's
+    record skips some and is up to an interval behind the last one."""
+    clock = Clock()
+    start = _beating(tmp_path, clock, 2)
+    v = start()
+    agent = did_key_signer()
+    session = HeartbeatSession(subject_did=agent.did, signer=agent)
+    assert v.validate(opening(session, clock)).ok
+    for _ in range(7):
+        clock.advance(spacing)
+        assert v.validate(session.build_request(now=clock()).to_dict()).ok
+    head = LineageRegistry(path=str(tmp_path / "lineage.jsonl")).head(agent.did)
+    assert head is not None and head.get("seen") != _iso_of(clock())
+    for _ in range(3):
+        clock.advance(v._lapse_seconds() - 1)
+        v = start()
+        again = v.validate(session.build_request(now=clock()).to_dict())
+        assert again.ok, again.reasons
+    assert follow(v, session, clock) == []
+
+
+def _iso_of(t: datetime) -> str:
+    return t.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+@pytest.mark.parametrize("spacing", [1, 10, 30, 59, 60])
+def test_the_journal_gets_at_most_one_line_per_agent_per_interval(tmp_path, spacing):
+    clock = Clock()
+    start = _beating(tmp_path, clock, 2)
+    v = start()
+    agents = []
+    for _ in range(3):
+        agent = did_key_signer()
+        session = HeartbeatSession(subject_did=agent.did, signer=agent)
+        assert v.validate(opening(session, clock)).ok
+        agents.append((agent, session))
+    before = len(_journal_lines(tmp_path))
+    span = 600
+    for _ in range(span // spacing):
+        clock.advance(spacing)
+        for _, session in agents:
+            v.validate(session.build_request(now=clock()).to_dict())
+    lines = _journal_lines(tmp_path)[before:]
+    for agent, _ in agents:
+        mine = [e for e in lines if e.get("did") == agent.did]
+        assert len(mine) <= span // 60 + 1, (spacing, len(mine))

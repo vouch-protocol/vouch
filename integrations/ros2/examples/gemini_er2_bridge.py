@@ -45,6 +45,12 @@ own controller (a vision-language-action model node). That takes two layers:
     ``vouch/motor_command`` only when it fits. A command that does not fit is
     dropped and logged.
 
+Because ``grip`` needs a person's approval, the signed order also limits a
+hand-off step to what ``navigate`` may do: no force, and at most
+``navigate``'s speed. So a grip asked for through ``run_instruction`` is
+refused. Each motor command must carry ``force_n`` and ``speed_mps``. A
+command that leaves one out is dropped.
+
 Emergency stops come in on ``vouch/emergency_stop`` and signed status lists on
 ``vouch/status_list`` (each as JSON text). A stop from a stop authority halts
 every call and every motor command, including those of an order that was
@@ -65,7 +71,8 @@ stop and safety controller in place.
 ``bridge.json`` holds ``robotDid`` and ``robotPrivateKey`` (the robot's DID
 and private JWK), ``robotMldsaPublicKey`` and ``robotMldsaSecretKey`` (the
 robot's ML-DSA key pair, standard base64), ``grant`` (from
-``issue_robot_grant``), and ``trust`` and ``approvers``. Every credential
+``issue_robot_grant``, best with ``needs_approval=["grip"]`` so the grant
+itself says a grip needs a person), and ``trust`` and ``approvers``. Every credential
 carries two signatures, Ed25519 and ML-DSA, so ``trust`` and ``approvers``
 pin both keys of each DID, as a policy's ``trust.keys`` does:
 ``{did: {"ed25519": Multikey, "mldsa": Multikey}}``. It may also hold
