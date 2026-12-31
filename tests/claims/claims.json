@@ -7380,6 +7380,30 @@
       ]
     },
     {
+      "id": "cl-identity-chain-untrusted-root-own-reason",
+      "source": "CHANGELOG.md",
+      "text": "Such a chain is refused with its own reason, `action_chain_untrusted_root`.",
+      "tests": [
+        "tests/test_identity_chain_pins_vector.py::test_each_refusal_has_its_own_reason",
+        "tests/test_identity_chain_pins_vector.py::test_vector_case",
+        "packages/sdk-ts/tests/identity-chain-pins.test.ts::each refusal has its own reason",
+        "go-sidecar/signer::TestIdentityChainPinsVector",
+        "core/vouch-core/src/root_of_trust.rs::identity_chain_pins_vector",
+        "sdks/dotnet/VouchCore.Tests/TrustTests.cs::APinnedKeyFindsAKeyAndNeverStartsAChain",
+        "sdks/jvm/src/test/java/com/vouchprotocol/core/TrustTest.java::aPinnedKeyFindsAKeyAndNeverStartsAChain",
+        "sdks/swift/Tests/VouchCoreTests/TrustTests.swift::testAPinnedKeyFindsAKeyAndNeverStartsAChain"
+      ],
+      "languages": [
+        "python",
+        "typescript",
+        "go",
+        "rust",
+        "dotnet",
+        "java",
+        "swift"
+      ]
+    },
+    {
       "id": "cl-44-such-a-path-is-refused-in-python-typescript-and",
       "source": "CHANGELOG.md",
       "text": "Such a path is refused, in Python, TypeScript and Go.",
@@ -10598,6 +10622,30 @@
       "languages": [
         "python",
         "rust"
+      ]
+    },
+    {
+      "id": "spec-identity-chain-untrusted-root-own-reason",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "A chain that does not start at the trusted root is refused with `action_chain_untrusted_root`.",
+      "tests": [
+        "tests/test_identity_chain_pins_vector.py::test_each_refusal_has_its_own_reason",
+        "tests/test_identity_chain_pins_vector.py::test_vector_case",
+        "packages/sdk-ts/tests/identity-chain-pins.test.ts::each refusal has its own reason",
+        "go-sidecar/signer::TestIdentityChainPinsVector",
+        "core/vouch-core/src/root_of_trust.rs::identity_chain_pins_vector",
+        "sdks/dotnet/VouchCore.Tests/TrustTests.cs::APinnedKeyFindsAKeyAndNeverStartsAChain",
+        "sdks/jvm/src/test/java/com/vouchprotocol/core/TrustTest.java::aPinnedKeyFindsAKeyAndNeverStartsAChain",
+        "sdks/swift/Tests/VouchCoreTests/TrustTests.swift::testAPinnedKeyFindsAKeyAndNeverStartsAChain"
+      ],
+      "languages": [
+        "python",
+        "typescript",
+        "go",
+        "rust",
+        "dotnet",
+        "java",
+        "swift"
       ]
     },
     {

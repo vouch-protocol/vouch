@@ -214,16 +214,16 @@ final class TrustTests: XCTestCase {
     // key and never makes that DID a starting point for the action's grants.
     func testAPinnedKeyFindsAKeyAndNeverStartsAChain() throws {
         let v = try load("identity-chain-pins")
-        let root = try text(v, "trustedRoot")
-        let recognized = try at(v, "recognized").text
         var pins: [String: Data] = [:]
-        for did in ["did:web:pinned.example", "did:web:agent.example"] {
+        for did in ["did:web:pinned.example", "did:web:agent.example", "did:web:root.example"] {
             pins[did] = try XCTUnwrap(Data(base64Encoded: try text(at(v, "pinnedKeysBase64"), did)))
         }
         let cases = try list(v, "cases")
-        XCTAssertEqual(cases.count, 4)
+        XCTAssertEqual(cases.count, 5)
         for c in cases {
             let name = try text(c, "name")
+            let root = try text(c, "trustedRoot")
+            let recognized = try at(c, "recognized").text
             let identity = try at(c, "identity").text
             var options = RootOfTrust.ChainOptions()
             options.actionCredential = try at(c, "action").text
@@ -246,6 +246,11 @@ final class TrustTests: XCTestCase {
                 var wrong = options
                 wrong.pinnedKeys["did:web:agent.example"] = pins["did:web:pinned.example"]
                 XCTAssertFalse(try check(wrong).ok)
+            }
+            if name == "pinned_did_web_root_named_as_trusted_root_passes" {
+                var unpinned = options
+                unpinned.pinnedKeys.removeValue(forKey: "did:web:root.example")
+                XCTAssertFalse(try check(unpinned).ok)
             }
         }
     }

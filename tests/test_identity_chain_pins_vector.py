@@ -22,7 +22,7 @@ with open(VECTOR_PATH, encoding="utf-8") as f:
     VECTOR = json.load(f)
 
 
-def _check(identity, action, **overrides):
+def _check(identity, action, recognized=None, **overrides):
     options = {
         "trusted_root": VECTOR["trustedRoot"],
         "action_credential": action,
@@ -31,28 +31,53 @@ def _check(identity, action, **overrides):
         "replay_store": False,
     }
     options.update(overrides)
-    return verify_identity_chain(identity, VECTOR["recognized"], **options)
+    return verify_identity_chain(identity, recognized or VECTOR["recognized"], **options)
 
 
 @pytest.mark.parametrize("case", VECTOR["cases"], ids=lambda c: c["name"])
 def test_vector_case(case):
-    result = _check(case["identity"], case["action"])
+    result = _check(
+        case["identity"],
+        case["action"],
+        recognized=case["recognized"],
+        trusted_root=case["trustedRoot"],
+    )
     assert result.ok is case["expected"]["ok"], result.reason
     assert result.reason == case["expected"]["reason"]
+
+
+def test_each_refusal_has_its_own_reason():
+    reasons = {c["name"]: c["expected"]["reason"] for c in VECTOR["cases"]}
+    assert reasons["grant_from_pinned_only_did_refused"] == "action_chain_untrusted_root"
+    assert reasons["forged_chain_refused"] == "action_proof_invalid"
 
 
 def _case(name):
     return next(c for c in VECTOR["cases"] if c["name"] == name)
 
 
-def test_vector_has_the_four_cases():
+def test_vector_has_the_five_cases():
     names = {c["name"] for c in VECTOR["cases"]}
     assert names == {
         "grant_from_pinned_only_did_refused",
         "grant_from_trusted_root_passes",
         "did_web_agent_pinned_key_no_chain_passes",
         "forged_chain_refused",
+        "pinned_did_web_root_named_as_trusted_root_passes",
     }
+
+
+def test_a_did_web_root_is_found_only_through_its_pin():
+    case = _case("pinned_did_web_root_named_as_trusted_root_passes")
+    pins = {k: v for k, v in VECTOR["pinnedKeys"].items() if k != "did:web:root.example"}
+    result = _check(
+        case["identity"],
+        case["action"],
+        recognized=case["recognized"],
+        trusted_root=case["trustedRoot"],
+        pinned_keys=pins,
+    )
+    assert not result.ok
 
 
 def test_a_grant_from_a_pinned_only_did_is_refused_and_from_the_root_passes():

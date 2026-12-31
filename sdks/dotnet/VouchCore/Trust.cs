@@ -740,8 +740,10 @@ public static class RootOfTrust
             }
             else if (kind == "action" && options.ActionCredential is not null)
             {
-                used = DecideAction(trustedRoot, options, mldsaKeys);
-                request["action"] = new JsonObject { ["valid"] = used is not null, ["issuer"] = used?.Issuer };
+                used = DecideAction(trustedRoot, options, mldsaKeys, out string? refusal);
+                // The verifier's refusal goes with the verdict, so the core can tell a
+                // chain that does not start at the trusted root from a bad signature.
+                request["action"] = new JsonObject { ["valid"] = used is not null, ["issuer"] = used?.Issuer, ["reason"] = refusal };
             }
             else
             {
@@ -786,8 +788,9 @@ public static class RootOfTrust
     // The pinned keys only find keys. A chain of grants the action carries must
     // start at trustedRoot, never at a DID that is only pinned; an action with
     // no chain is the agent's own and needs none.
-    private static Replayable? DecideAction(string trustedRoot, ChainOptions options, JsonObject mldsaKeys)
+    private static Replayable? DecideAction(string trustedRoot, ChainOptions options, JsonObject mldsaKeys, out string? refusal)
     {
+        refusal = null;
         var request = new JsonObject
         {
             ["trustedRoot"] = new JsonArray(trustedRoot ?? ""),
@@ -813,7 +816,11 @@ public static class RootOfTrust
                 request["trustedKeys"] = keys;
             }
             JsonObject answer = JsonNode.Parse(TrustNative.Decision(request.ToJsonString(TrustNative.Writing)))!.AsObject();
-            if (!answer["valid"]!.GetValue<bool>()) return null;
+            if (!answer["valid"]!.GetValue<bool>())
+            {
+                refusal = answer["reason"] is JsonValue why && why.TryGetValue(out string? text) ? text : null;
+                return null;
+            }
             string? issuer = answer["passport"]?["issuer"]?.GetValue<string>();
             JsonObject replay = answer["replay"]!.AsObject();
             string? key = replay["key"]?.GetValue<string>();

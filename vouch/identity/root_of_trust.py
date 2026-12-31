@@ -343,8 +343,10 @@ def verify_identity_chain(
         says which key checks a DID's signature: it never makes that DID
         trusted. When the action credential carries a chain of grants, the
         chain must start at ``trusted_root``; a chain that starts at a DID
-        that is only pinned is refused. This is the name every Vouch Protocol
-        SDK uses.
+        that is only pinned is refused (``action_chain_untrusted_root``). This
+        is separate from a guard policy's ``trust.keys``, where a kept key
+        does make a trusted caller. This is the name every Vouch Protocol SDK
+        uses.
       clock_skew_seconds: Allowed clock drift for temporal checks.
       is_revoked: Optional callable that returns True if a credential is
         revoked. Called on the recognized-issuer and identity credentials.
@@ -395,7 +397,7 @@ def verify_identity_chain(
             clock_skew_seconds=clock_skew_seconds,
             replay_store=False,  # marked below, after the binding checks
         )
-        ok, passport = verifier._check(
+        outcome = verifier._check(
             action_credential,
             trusted_root=[trusted_root] if isinstance(trusted_root, str) else [],
             chain_outside_roots=False,
@@ -404,9 +406,16 @@ def verify_identity_chain(
             require_post_quantum=pq["requirePostQuantum"],
             mldsa_public_key=agent_mldsa,
         )
+        ok, passport = outcome
         verified = bool(ok) and passport is not None
         action["passport"] = passport if verified else None
-        return {"valid": verified, "issuer": passport.issuer if verified else None}
+        # The verifier's refusal, so the core can tell a chain that does not
+        # start at the trusted root from a bad signature.
+        return {
+            "valid": verified,
+            "issuer": passport.issuer if verified else None,
+            "reason": None if verified else outcome.reason,
+        }
 
     result = walk_chain(
         {

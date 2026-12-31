@@ -404,7 +404,7 @@ func verifyIdentityChain(opts VerifyIdentityChainOptions) IdentityChainResult {
 	// the chain verified: the Go verifier (the core's decision), the binding
 	// to the agent is the core's.
 	var actionPassport *CredentialPassport
-	action := func() (bool, string) {
+	action := func() (bool, string, string) {
 		// The pinned keys only find keys. A chain of grants the action
 		// carries must start at TrustedRoot, never at a DID that is only
 		// pinned; an action with no chain is the agent's own and needs none.
@@ -419,14 +419,14 @@ func verifyIdentityChain(opts VerifyIdentityChainOptions) IdentityChainResult {
 			}
 			return nil, nil
 		}
-		ok, passport, _, err := verifyCredentialCfg(opts.ActionCredential, cfg)
+		ok, passport, reason, err := verifyCredentialCfg(opts.ActionCredential, cfg)
 		if err != nil || !ok || passport == nil {
-			return false, ""
+			return false, "", reason
 		}
 		actionPassport = passport
-		return true, passport.Issuer
+		return true, passport.Issuer, ""
 	}
-	result, err := WalkRootOfTrust(request, opts.PinnedKeys, action)
+	result, err := walkRootOfTrust(request, opts.PinnedKeys, action)
 	if err != nil {
 		return IdentityChainResult{Ok: false, Reason: "malformed_request"}
 	}
@@ -496,6 +496,20 @@ func trustEnded(held []trustHeld, skew int64, now time.Time) string {
 // for any other DID), and the action credential's verdict from action (nil
 // when the request has no action). It returns the core's result object.
 func WalkRootOfTrust(request map[string]any, pinnedKeys map[string]ed25519.PublicKey, action func() (valid bool, issuer string)) (map[string]any, error) {
+	var verdict func() (bool, string, string)
+	if action != nil {
+		verdict = func() (bool, string, string) {
+			valid, issuer := action()
+			return valid, issuer, ""
+		}
+	}
+	return walkRootOfTrust(request, pinnedKeys, verdict)
+}
+
+// walkRootOfTrust is WalkRootOfTrust with the verifier's refusal of the
+// action, so the core can tell a chain that does not start at the trusted
+// root (action_chain_untrusted_root) from a bad signature.
+func walkRootOfTrust(request map[string]any, pinnedKeys map[string]ed25519.PublicKey, action func() (valid bool, issuer, reason string)) (map[string]any, error) {
 	request = copyMap(request)
 	_, fixed := request["now"]
 	// A credential with no canonical form (an infinity, text that is not
@@ -554,8 +568,12 @@ func WalkRootOfTrust(request map[string]any, pinnedKeys map[string]ed25519.Publi
 			if action == nil {
 				return nil, errors.New("the walk asked for an action verdict")
 			}
-			valid, issuer := action()
-			request["action"] = map[string]any{"valid": valid, "issuer": issuer}
+			valid, issuer, reason := action()
+			verdict := map[string]any{"valid": valid, "issuer": issuer}
+			if reason != "" {
+				verdict["reason"] = reason
+			}
+			request["action"] = verdict
 		default:
 			return nil, fmt.Errorf("the walk asked %v", answer.Ask)
 		}

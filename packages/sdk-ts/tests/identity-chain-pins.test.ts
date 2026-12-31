@@ -15,6 +15,8 @@ import { verifyIdentityChain } from '../src/root-of-trust';
 type Obj = Record<string, unknown>;
 interface PinsCase {
   name: string;
+  trustedRoot: string;
+  recognized: Obj;
   identity: Obj;
   action: Obj;
   expected: { ok: boolean; reason: string | null };
@@ -27,8 +29,8 @@ const vector = JSON.parse(
   )
 ) as { trustedRoot: string; pinnedKeys: Record<string, string>; recognized: Obj; cases: PinsCase[] };
 
-function check(identity: Obj, action: Obj, overrides: Obj = {}) {
-  return verifyIdentityChain(identity, vector.recognized, {
+function check(identity: Obj, action: Obj, overrides: Obj = {}, recognized: Obj = vector.recognized) {
+  return verifyIdentityChain(identity, recognized, {
     trustedRoot: vector.trustedRoot,
     actionCredential: action,
     pinnedKeys: vector.pinnedKeys,
@@ -45,20 +47,21 @@ function byName(name: string): PinsCase {
 }
 
 describe('identity-chain pinned-keys vector', () => {
-  it('has the four cases', () => {
+  it('has the five cases', () => {
     expect(vector.cases.map((c) => c.name).sort()).toEqual(
       [
         'did_web_agent_pinned_key_no_chain_passes',
         'forged_chain_refused',
         'grant_from_pinned_only_did_refused',
         'grant_from_trusted_root_passes',
+        'pinned_did_web_root_named_as_trusted_root_passes',
       ].sort()
     );
   });
 
   for (const c of vector.cases) {
     it(c.name, async () => {
-      const result = await check(c.identity, c.action);
+      const result = await check(c.identity, c.action, { trustedRoot: c.trustedRoot }, c.recognized);
       expect(result.ok, String(result.reason)).toBe(c.expected.ok);
       expect(result.reason ?? null).toBe(c.expected.reason);
     });
@@ -69,6 +72,19 @@ describe('identity-chain pinned-keys vector', () => {
     expect((await check(pinned.identity, pinned.action)).ok).toBe(false);
     const root = byName('grant_from_trusted_root_passes');
     expect((await check(root.identity, root.action)).ok).toBe(true);
+  });
+
+  it('each refusal has its own reason', () => {
+    expect(byName('grant_from_pinned_only_did_refused').expected.reason).toBe('action_chain_untrusted_root');
+    expect(byName('forged_chain_refused').expected.reason).toBe('action_proof_invalid');
+  });
+
+  it('a did:web root is found only through its pin', async () => {
+    const c = byName('pinned_did_web_root_named_as_trusted_root_passes');
+    const pins = { ...vector.pinnedKeys };
+    delete pins['did:web:root.example'];
+    const result = await check(c.identity, c.action, { trustedRoot: c.trustedRoot, pinnedKeys: pins }, c.recognized);
+    expect(result.ok).toBe(false);
   });
 
   it('a grant from the root passes with no pinned keys at all', async () => {

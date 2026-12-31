@@ -173,14 +173,14 @@ public class TrustTests
     public void APinnedKeyFindsAKeyAndNeverStartsAChain()
     {
         JsonNode v = Load("identity-chain-pins-vector.json");
-        string root = Text(v["trustedRoot"]);
-        string recognized = v["recognized"]!.ToJsonString();
         var pins = v["pinnedKeysBase64"]!.AsObject().ToDictionary(e => e.Key, e => Text(e.Value));
         var cases = v["cases"]!.AsArray();
-        Assert.Equal(4, cases.Count);
+        Assert.Equal(5, cases.Count);
         foreach (JsonNode? c in cases)
         {
-            string identity = c!["identity"]!.ToJsonString();
+            string root = Text(c!["trustedRoot"]);
+            string recognized = c["recognized"]!.ToJsonString();
+            string identity = c["identity"]!.ToJsonString();
             var options = new RootOfTrust.ChainOptions
             {
                 ActionCredential = c["action"]!.ToJsonString(),
@@ -197,6 +197,11 @@ public class TrustTests
                 Assert.False(RootOfTrust.VerifyIdentityChain(identity, recognized, root, options with { PinnedKeys = unpinned }).Ok);
                 var wrong = new Dictionary<string, string>(pins) { ["did:web:agent.example"] = pins["did:web:pinned.example"] };
                 Assert.False(RootOfTrust.VerifyIdentityChain(identity, recognized, root, options with { PinnedKeys = wrong }).Ok);
+            }
+            if (Text(c["name"]) == "pinned_did_web_root_named_as_trusted_root_passes")
+            {
+                var unpinned = pins.Where(e => e.Key != "did:web:root.example").ToDictionary(e => e.Key, e => e.Value);
+                Assert.False(RootOfTrust.VerifyIdentityChain(identity, recognized, root, options with { PinnedKeys = unpinned }).Ok);
             }
         }
     }

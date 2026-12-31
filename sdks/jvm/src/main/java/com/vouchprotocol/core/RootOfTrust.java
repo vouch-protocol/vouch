@@ -208,8 +208,12 @@ public final class RootOfTrust {
                 revoked.put(which, options.isRevoked.test(
                         "identity".equals(which) ? identityCredential : recognizedIssuerCredential));
             } else if ("action".equals(kind) && options.actionCredential != null) {
-                used = decideAction(trustedRoot, options, mldsaKeys);
-                request.put("action", map("valid", used != null, "issuer", used == null ? null : used.issuer));
+                String[] refusal = new String[1];
+                used = decideAction(trustedRoot, options, mldsaKeys, refusal);
+                // The verifier's refusal goes with the verdict, so the core can tell a
+                // chain that does not start at the trusted root from a bad signature.
+                request.put("action", map("valid", used != null, "issuer", used == null ? null : used.issuer,
+                        "reason", refusal[0]));
             } else {
                 return refuse("malformed_request");
             }
@@ -246,7 +250,8 @@ public final class RootOfTrust {
     // The pinned keys only find keys. A chain of grants the action carries must
     // start at trustedRoot, never at a DID that is only pinned; an action with
     // no chain is the agent's own and needs none.
-    private static Used decideAction(String trustedRoot, ChainOptions options, Map<String, Object> mldsaKeys) {
+    private static Used decideAction(
+            String trustedRoot, ChainOptions options, Map<String, Object> mldsaKeys, String[] refusal) {
         List<Object> roots = new ArrayList<>();
         roots.add(trustedRoot == null ? "" : trustedRoot);
         Map<String, Object> request = map("credential", options.actionCredential, "now", TrustNative.micros(null),
@@ -264,7 +269,11 @@ public final class RootOfTrust {
                 request.put("trustedKeys", trusted);
             }
             Map<String, Object> answer = JsonReader.object(TrustNative.decision(GuardNative.write(request)));
-            if (!TrustNative.yes(answer, "valid")) return null;
+            if (!TrustNative.yes(answer, "valid")) {
+                Object why = answer.get("reason");
+                refusal[0] = why instanceof String ? (String) why : null;
+                return null;
+            }
             Object replay = answer.get("replay");
             Used used = new Used();
             used.issuer = JsonReader.string(answer.get("passport"), "issuer");

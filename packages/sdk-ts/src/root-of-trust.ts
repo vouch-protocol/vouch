@@ -163,8 +163,9 @@ export interface VerifyIdentityChainOptions {
    * says which key checks a DID's signature: it never makes that DID
    * trusted. When the action credential carries a chain of grants, the chain
    * must start at `trustedRoot`; a chain that starts at a DID that is only
-   * pinned is refused. This option has the same name in every Vouch Protocol
-   * SDK.
+   * pinned is refused (`action_chain_untrusted_root`). This is separate from
+   * a guard policy's `trust.keys`, where a kept key does make a trusted
+   * caller. This option has the same name in every Vouch Protocol SDK.
    */
   pinnedKeys?: Record<string, string>;
   /** Allowed clock drift for temporal checks. */
@@ -387,11 +388,13 @@ export async function walkChain(
   request: Record<string, unknown>,
   credentials: { recognized: Record<string, unknown>; identity: Record<string, unknown> },
   host: ChainHostOptions,
-  action?: () => Promise<{ valid: boolean; issuer: string | null }>
+  action?: () => Promise<{ valid: boolean; issuer: string | null; reason?: string | null }>
 ): Promise<ChainOutcome> {
   const keys: Array<{ did: string; vm: string; publicKey: string | null }> = [];
   const revoked: Record<string, boolean> = {};
-  let actionVerdict: { valid: boolean; issuer: string | null } | undefined;
+  // The verifier's refusal goes with the verdict, so the core can tell a chain
+  // that does not start at the trusted root from a bad signature.
+  let actionVerdict: { valid: boolean; issuer: string | null; reason?: string | null } | undefined;
   // A credential with no canonical form (an infinity, a lone surrogate,
   // nesting deeper than 500) goes over as a copy with those values as null,
   // and its slot is named unreadable: its proof is malformed, as the
@@ -523,7 +526,7 @@ export async function verifyIdentityChain(
     async () => {
       // Checked without marking: the action is marked as used only once every
       // check of the binding has passed, so a refused binding does not use it up.
-      const { passport } = await verifyActionCredential(
+      const { passport, error } = await verifyActionCredential(
         opts.actionCredential as Record<string, unknown>,
         opts.trustedRoot ?? '',
         pinnedKeys,
@@ -533,7 +536,11 @@ export async function verifyIdentityChain(
         { requirePostQuantum, mldsaKeys }
       );
       actionPassport = passport ?? undefined;
-      return { valid: passport !== null, issuer: passport ? passport.issuer : null };
+      return {
+        valid: passport !== null,
+        issuer: passport ? passport.issuer : null,
+        reason: passport ? null : (error ?? null),
+      };
     }
   );
   if (!out.ok) return chainRefused(out.reason ?? undefined);

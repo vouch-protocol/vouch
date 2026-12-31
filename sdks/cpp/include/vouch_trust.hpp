@@ -815,7 +815,7 @@ inline std::string raw_key_for(const std::string& did, const std::map<std::strin
 // no chain is the agent's own and needs none.
 inline bool decide_action(const std::string& trusted_root, const IdentityChainOptions& options,
                           const detail::Json& mldsa_keys, std::string* issuer, std::string* key, double* expires_at,
-                          bool* single_use) {
+                          bool* single_use, std::string* reason) {
   detail::Json request = detail::Json::object();
   detail::Json roots = detail::Json::array();
   roots.push(detail::Json::text(trusted_root));
@@ -836,7 +836,12 @@ inline bool decide_action(const std::string& trusted_root, const IdentityChainOp
   request.set("statusLists", detail::Json::object());
   request.set("checkStatus", detail::Json::boolean(true));
   const detail::Json out = vouch::detail::ask<VouchError>(vouch_verify_decision, request);
-  if (!out.at("valid").as_boolean()) return false;
+  if (!out.at("valid").as_boolean()) {
+    // The verifier's refusal, so the walk can tell a chain that does not
+    // start at the trusted root from a bad signature.
+    *reason = vouch::detail::member(out, "reason").as_text_or_empty();
+    return false;
+  }
   const detail::Json passport = out.at("passport");
   *issuer = vouch::detail::member(passport, "issuer").as_text_or_empty();
   const detail::Json& replay = out.at("replay");
@@ -924,12 +929,13 @@ inline IdentityChainResult verify_identity_chain(const std::string& identity_cre
                                which == "identity" ? identity_credential : recognized_issuer_credential)));
         request.set("revoked", revoked);
       } else if (kind == "action" && !options.action_credential.empty()) {
-        std::string issuer;
-        const bool valid =
-            detail_::decide_action(trusted_root, options, mldsa_keys, &issuer, &action_key, &action_expires, &action_single_use);
+        std::string issuer, why;
+        const bool valid = detail_::decide_action(trusted_root, options, mldsa_keys, &issuer, &action_key,
+                                                  &action_expires, &action_single_use, &why);
         detail::Json verdict = detail::Json::object();
         verdict.set("valid", detail::Json::boolean(valid));
         verdict.set("issuer", valid ? detail::Json::text(issuer) : detail::Json());
+        if (!why.empty()) verdict.set("reason", detail::Json::text(why));
         request.set("action", verdict);
       } else {
         return refuse("malformed_request");

@@ -2028,7 +2028,7 @@ A verifier is given an Agent Identity Credential, its Recognized Issuer Credenti
 5. The Agent Identity Credential's `issuer` MUST equal the `credentialSubject.id` of the Recognized Issuer Credential.
 6. If a Root of Trust credential is supplied, it MUST verify, MUST be self-issued, and its subject MUST equal the pinned trusted root DID.
 7. If an action credential is supplied, it MUST verify (Section 8) and its issuer MUST equal the Agent Identity Credential's `credentialSubject.id`.
-8. If that action credential carries a delegation chain, the chain MUST start at the pinned trusted root DID. A public key the verifier holds in advance for some DID (a pinned key) only tells it which key checks that DID's signatures: it MUST NOT make that DID a starting point for the chain. An action credential with no delegation chain needs none.
+8. If that action credential carries a delegation chain, the chain MUST start at the pinned trusted root DID. A public key the verifier holds in advance for some DID (a pinned key) only tells it which key checks that DID's signatures: it MUST NOT make that DID a starting point for the chain. An action credential with no delegation chain needs none. A chain that does not start at the trusted root is refused with `action_chain_untrusted_root`. This is separate from a guard policy's `trust.keys`, where a key the guard keeps does make that DID a trusted caller.
 
 Each credential MUST be within its validity window (Section 5) at verification time. Because the Recognized Issuer Credential is re-checked on every verification, an Agent Identity Credential is honored only while the recognition that authorized its issuer remains valid.
 

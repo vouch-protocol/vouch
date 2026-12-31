@@ -20,10 +20,12 @@ type identityChainPinsVector struct {
 	PinnedKeys  map[string]string `json:"pinnedKeysBase64"`
 	Recognized  map[string]any    `json:"recognized"`
 	Cases       []struct {
-		Name     string         `json:"name"`
-		Identity map[string]any `json:"identity"`
-		Action   map[string]any `json:"action"`
-		Expected struct {
+		Name        string         `json:"name"`
+		TrustedRoot string         `json:"trustedRoot"`
+		Recognized  map[string]any `json:"recognized"`
+		Identity    map[string]any `json:"identity"`
+		Action      map[string]any `json:"action"`
+		Expected    struct {
 			Ok     bool    `json:"ok"`
 			Reason *string `json:"reason"`
 		} `json:"expected"`
@@ -56,10 +58,14 @@ func loadIdentityChainPins(t *testing.T) (identityChainPinsVector, map[string]ed
 }
 
 func checkPinsCase(v identityChainPinsVector, identity, action map[string]any, pins map[string]ed25519.PublicKey) IdentityChainResult {
+	return checkPinsCaseAt(v.TrustedRoot, v.Recognized, identity, action, pins)
+}
+
+func checkPinsCaseAt(root string, recognized, identity, action map[string]any, pins map[string]ed25519.PublicKey) IdentityChainResult {
 	return VerifyIdentityChain(VerifyIdentityChainOptions{
 		IdentityCredential:         identity,
-		RecognizedIssuerCredential: v.Recognized,
-		TrustedRoot:                v.TrustedRoot,
+		RecognizedIssuerCredential: recognized,
+		TrustedRoot:                root,
 		ActionCredential:           action,
 		RequiredAction:             ActionIssueAgentIdentity,
 		PinnedKeys:                 pins,
@@ -70,12 +76,12 @@ func checkPinsCase(v identityChainPinsVector, identity, action map[string]any, p
 
 func TestIdentityChainPinsVector(t *testing.T) {
 	v, pins := loadIdentityChainPins(t)
-	if len(v.Cases) != 4 {
-		t.Fatalf("want 4 cases, got %d", len(v.Cases))
+	if len(v.Cases) != 5 {
+		t.Fatalf("want 5 cases, got %d", len(v.Cases))
 	}
 	for _, c := range v.Cases {
 		t.Run(c.Name, func(t *testing.T) {
-			got := checkPinsCase(v, c.Identity, c.Action, pins)
+			got := checkPinsCaseAt(c.TrustedRoot, c.Recognized, c.Identity, c.Action, pins)
 			if got.Ok != c.Expected.Ok {
 				t.Fatalf("ok = %v (reason %q), want %v", got.Ok, got.Reason, c.Expected.Ok)
 			}
@@ -125,6 +131,26 @@ func TestIdentityChainPinsRootGrantNeedsNoPins(t *testing.T) {
 			}
 			return
 		}
+	}
+	t.Fatal("case missing")
+}
+
+func TestIdentityChainPinsDidWebRootNeedsItsPin(t *testing.T) {
+	v, pins := loadIdentityChainPins(t)
+	for _, c := range v.Cases {
+		if c.Name != "pinned_did_web_root_named_as_trusted_root_passes" {
+			continue
+		}
+		without := map[string]ed25519.PublicKey{}
+		for did, key := range pins {
+			if did != "did:web:root.example" {
+				without[did] = key
+			}
+		}
+		if got := checkPinsCaseAt(c.TrustedRoot, c.Recognized, c.Identity, c.Action, without); got.Ok {
+			t.Fatal("a did:web root with no pinned key was accepted")
+		}
+		return
 	}
 	t.Fatal("case missing")
 }

@@ -318,17 +318,17 @@ static void roots() {
 static void pinned_keys_vector() {
   namespace rot = vouch::root_of_trust;
   const Json v = load("identity-chain-pins/vector.json");
-  const std::string root = v.at("trustedRoot").as_text();
-  const std::string recognized = v.at("recognized").dump();
   vouch::IdentityChainOptions options;
   options.require_post_quantum = false;
   options.replay = false;
-  for (const auto& did : {"did:web:pinned.example", "did:web:agent.example"}) {
+  for (const auto& did : {"did:web:pinned.example", "did:web:agent.example", "did:web:root.example"}) {
     options.pinned_keys[did] = v.at("pinnedKeysBase64").at(did).as_text();
   }
   int seen = 0;
   for (const Json& c : v.at("cases").as_list()) {
     seen++;
+    const std::string root = c.at("trustedRoot").as_text();
+    const std::string recognized = c.at("recognized").dump();
     vouch::IdentityChainOptions run = options;
     run.action_credential = c.at("action").dump();
     const auto got = rot::verify_identity_chain(c.at("identity").dump(), recognized, root, run);
@@ -343,8 +343,13 @@ static void pinned_keys_vector() {
       wrong.pinned_keys["did:web:agent.example"] = options.pinned_keys["did:web:pinned.example"];
       CHECK(!rot::verify_identity_chain(c.at("identity").dump(), recognized, root, wrong).ok);
     }
+    if (c.at("name").as_text() == "pinned_did_web_root_named_as_trusted_root_passes") {
+      vouch::IdentityChainOptions unpinned = run;
+      unpinned.pinned_keys.erase("did:web:root.example");
+      CHECK(!rot::verify_identity_chain(c.at("identity").dump(), recognized, root, unpinned).ok);
+    }
   }
-  CHECK(seen == 4);
+  CHECK(seen == 5);
 }
 
 int main() {
