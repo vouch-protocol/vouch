@@ -1644,6 +1644,21 @@ pub fn root_card_mldsa(grant: &Value) -> Option<Vec<u8>> {
     crate::decision::mldsa_key_from_json(&json!(key))
 }
 
+/// True when `credential`'s chain starts with a job card, and the card names
+/// for its owner the very ML-DSA key (raw bytes) that `key_of` gives.
+pub(crate) fn card_names_the_key_of(
+    credential: &Value,
+    key_of: impl Fn(&str) -> Option<Vec<u8>>,
+) -> bool {
+    let Some(root) = chain_grants(credential).first().copied() else {
+        return false;
+    };
+    let Some(named) = root_card_mldsa(root) else {
+        return false;
+    };
+    crate::decision::issuer_did(root).and_then(key_of) == Some(named)
+}
+
 /// The grants of a credential's embedded chain, root first.
 pub fn chain_grants(credential: &Value) -> Vec<&Value> {
     crate::nesting::deep_guard!(Vec::new(); credential);

@@ -1155,7 +1155,8 @@ fn step_json(request: &Value) -> Result<Value> {
         bound_until: None,
         job,
         job_marks: false,
-        job_call_ed25519_alone: false,
+        job_note: None,
+        card_owner_pinned: false,
     };
     if let Some(problem) = unread {
         let (reason, detail, _) = problem.refusal();
@@ -1230,6 +1231,8 @@ struct Known {
     tier: Option<String>,
     /// The verified credential in short, once it has verified.
     passport: Option<Value>,
+    /// The signers under a job card that were checked on Ed25519 alone.
+    one_signature: Vec<String>,
 }
 
 impl Decision {
@@ -1237,7 +1240,7 @@ impl Decision {
         let help = self
             .reason
             .and_then(|reason| help_for(reason, self.detail.as_deref()));
-        json!({
+        let mut out = json!({
             "allowed": self.allowed,
             "reason": self.reason,
             "detail": self.detail,
@@ -1249,7 +1252,12 @@ impl Decision {
             "tier": self.known.tier,
             "passport": self.known.passport,
             "log": self.log,
-        })
+        });
+        // Said only of an allowed call: who was checked on Ed25519 alone.
+        if self.allowed && !self.known.one_signature.is_empty() {
+            out[decision::ONE_SIGNATURE] = json!(self.known.one_signature);
+        }
+        out
     }
 }
 
@@ -1274,9 +1282,14 @@ struct Check<'a> {
     job: Option<JobRound<'a>>,
     /// The mark this round asks for is the job's: the host steps again after.
     job_marks: bool,
-    /// The call is under a job card and carries the Ed25519 proof alone (a
-    /// helper's call, under the guard's opt-out). The log line says so.
-    job_call_ed25519_alone: bool,
+    /// For a call under a job card that was checked on Ed25519 alone: what the
+    /// log line says about it.
+    job_note: Option<String>,
+    /// The call's chain starts with a job card whose owner is pinned in
+    /// `trust.keys` with the very ML-DSA key the card names. Only such a call
+    /// may carry the Ed25519 proof alone under `requirePostQuantum`: the card
+    /// itself still needs both proofs, under the owner's pinned keys.
+    card_owner_pinned: bool,
 }
 
 /// The start of the log note for a credential that did not verify because
@@ -1352,11 +1365,28 @@ fn grant_names_no_key_note(did: &str) -> String {
     )
 }
 
+/// True when `credential`'s chain starts with a job card whose owner is
+/// pinned in `keys` with an ML-DSA key, and the card names that same key.
+pub(crate) fn card_owner_pinned(
+    credential: &Value,
+    keys: &[(String, crate::policy::PinnedKey)],
+) -> bool {
+    crate::job::card_names_the_key_of(credential, |owner| {
+        let (_, pin) = keys.iter().find(|(did, _)| did == owner)?;
+        crate::decision::mldsa_key_from_json(&json!(pin.mldsa.as_ref()?))
+    })
+}
+
 /// The note of an allowed call under a job card that carries the Ed25519
 /// proof alone. The policy accepts that (`requirePostQuantum: false`), and
 /// the log says so in plain words.
 pub const NOTE_JOB_CALL_ED25519_ALONE: &str =
     "the call under the job card is signed with Ed25519 alone";
+
+/// The start of the note of an allowed call under a job card when an ML-DSA
+/// proof below the card was not checked, since this guard has no ML-DSA key
+/// for who signed it. Their names follow.
+pub const NOTE_ONLY_ED25519_CHECKED: &str = "only the Ed25519 signature was checked for";
 
 /// `job` of a step: the host's job store and what it did so far.
 /// `{storeId, arguments, marked?, taken?}`.
@@ -1405,6 +1435,16 @@ struct Verified {
     /// `{"key", "expiresAt"}` for the replay store, which keeps the key until
     /// then.
     replay: Value,
+    /// The signers below the job card checked on Ed25519 alone.
+    one_signature: Vec<String>,
+    /// Those of them whose ML-DSA proof was not checked.
+    mldsa_not_checked: Vec<String>,
+}
+
+fn texts(list: &Value) -> Vec<String> {
+    let items = list.as_array().map(Vec::as_slice).unwrap_or_default();
+    let texts = items.iter().filter_map(Value::as_str);
+    texts.map(String::from).collect()
 }
 
 impl<'a> Check<'a> {
@@ -1577,14 +1617,15 @@ impl<'a> Check<'a> {
             // `credential.requirePostQuantumJobCards`: the owners pinned with
             // an ML-DSA key, each with that key.
             let pins: Option<Map<String, Value>> =
-                (self.policy.credential.require_post_quantum_job_cards).then(|| {
-                    let trust = &self.policy.trust;
-                    trust
-                        .keys
-                        .iter()
-                        .filter_map(|(did, k)| Some((did.clone(), json!(k.mldsa.as_ref()?))))
-                        .collect()
-                });
+                (self.policy.credential.require_post_quantum_job_cards || self.card_owner_pinned)
+                    .then(|| {
+                        let trust = &self.policy.trust;
+                        trust
+                            .keys
+                            .iter()
+                            .filter_map(|(did, k)| Some((did.clone(), json!(k.mldsa.as_ref()?))))
+                            .collect()
+                    });
             let checked = crate::job_guard::checked(
                 &verified.credential,
                 None,
@@ -1604,12 +1645,29 @@ impl<'a> Check<'a> {
             let step = crate::job_guard::next(&checked, consume, done)
                 .map_err(|e| Refusal::failed(Some(&e.to_string())))?;
             if !matches!(step, crate::job_guard::Next::NotAJob) {
-                self.job_call_ed25519_alone =
-                    !crate::proof_json::proof_suites(&verified.credential)
+                let alone = !crate::proof_json::proof_suites(&verified.credential)
+                    .iter()
+                    .any(|suite| suite.starts_with("mldsa"));
+                self.job_note = if !verified.mldsa_not_checked.is_empty() {
+                    let names: Vec<String> = verified
+                        .mldsa_not_checked
                         .iter()
-                        .any(|suite| suite.starts_with("mldsa"));
+                        .map(|did| loggable(did, 160))
+                        .collect();
+                    Some(format!("{NOTE_ONLY_ED25519_CHECKED} {}", names.join(", ")))
+                } else {
+                    alone.then(|| NOTE_JOB_CALL_ED25519_ALONE.to_string())
+                };
+                self.known.one_signature = verified.one_signature.clone();
             }
             match step {
+                // A call let through on its card's pinned owner must be one
+                // the card's lines decide.
+                crate::job_guard::Next::NotAJob if self.card_owner_pinned => {
+                    return Err(
+                        Refusal::failed(Some("the call is not one the job card decides")).into(),
+                    )
+                }
                 crate::job_guard::Next::NotAJob => {}
                 crate::job_guard::Next::Mark => self.job_marks = true,
                 crate::job_guard::Next::Late => {
@@ -1641,9 +1699,7 @@ impl<'a> Check<'a> {
             allowed: true,
             reason: None,
             detail: None,
-            note: self
-                .job_call_ed25519_alone
-                .then(|| NOTE_JOB_CALL_ED25519_ALONE.to_string()),
+            note: self.job_note.clone(),
             rule_id: rule.rule_id,
             known: self.known.clone(),
             code: None,
@@ -1711,13 +1767,18 @@ impl<'a> Check<'a> {
         let claimed = read_claims(text, p.credential.max_bytes)?;
         // Any suite other than Ed25519 is a post-quantum one. Then a binding
         // counts with both proofs, the ML-DSA one under the key the call was
-        // checked with.
-        let post_quantum = p.credential.require_post_quantum
+        // checked with. An ML-DSA proof on the call counts only when it was
+        // checked: under a job card one with no known key is not.
+        let ml_checked = verified.issuer_mldsa_key.is_some();
+        let checked = crate::proof_json::proof_suites(&claimed)
+            .into_iter()
+            .filter(|suite| ml_checked || !suite.starts_with("mldsa"));
+        let post_quantum = self.asks_post_quantum()
             || p.credential
                 .require_suites
                 .iter()
                 .map(String::as_str)
-                .chain(crate::proof_json::proof_suites(&claimed))
+                .chain(checked)
                 .any(|suite| suite != crate::data_integrity::CRYPTOSUITE_ID)
             || p.trust
                 .key(issuer)
@@ -1814,9 +1875,10 @@ impl<'a> Check<'a> {
             .into_iter()
             .collect();
         parts.extend(args.map(|args| loggable(args, 160)));
-        if self.job_call_ed25519_alone {
-            // Said plainly: this policy takes a call with one signature.
-            parts.push(format!("[{NOTE_JOB_CALL_ED25519_ALONE}]"));
+        if let Some(note) = &self.job_note {
+            // Said plainly: helpers made at run time cannot be pinned, so
+            // their calls under a card are checked on Ed25519 alone.
+            parts.push(format!("[{note}]"));
         }
         let named_by = self
             .known
@@ -2071,8 +2133,9 @@ impl<'a> Check<'a> {
     ) -> core::result::Result<Verified, Stop> {
         // The one strict reading: a member named twice is refused.
         let credential = parse_json_no_duplicates(text).map_err(|_| Refusal::failed(None))?;
+        self.card_owner_pinned = card_owner_pinned(&credential, &self.policy.trust.keys);
         let request = self.verify_request(&credential, claimed);
-        let post_quantum = request["requirePostQuantum"] == Value::Bool(true);
+        let post_quantum = self.policy.credential.require_post_quantum;
         let max_age = self.policy.freshness.tier(tier).status_max_age;
         let mut answer =
             match verify_credential(request, self.revoked, Some(max_age), &mut self.host) {
@@ -2089,8 +2152,14 @@ impl<'a> Check<'a> {
                             && why.detail.as_deref() == Some(DETAIL_FAILED);
                         let no_key = reason == decision::REASON_NO_MLDSA_KEY
                             || cause == Some(crate::hybrid::CAUSE_KEY_NOT_KNOWN);
-                        let no_proof =
-                            matches!(cause, None | Some(crate::hybrid::CAUSE_PROOF_MISSING));
+                        // Under a pinned owner's card one signature can be
+                        // enough, so there the note needs that very reason.
+                        let no_proof = match cause {
+                            None => {
+                                !self.card_owner_pinned || reason == decision::REASON_NEEDS_PQ_PROOF
+                            }
+                            Some(cause) => cause == crate::hybrid::CAUSE_PROOF_MISSING,
+                        };
                         let note = failed
                             .then(|| self.unpinned_note(&credential, claimed, post_quantum))
                             .flatten()
@@ -2132,6 +2201,8 @@ impl<'a> Check<'a> {
                 .and_then(|k| crate::multikey::decode(k).ok())
                 .map(|k| k.raw_key),
             replay: json!({ "key": replay["key"], "expiresAt": replay["expiresAt"] }),
+            one_signature: texts(&answer[decision::ONE_SIGNATURE]),
+            mldsa_not_checked: texts(&answer[decision::MLDSA_NOT_CHECKED]),
             credential,
         })
     }
@@ -2208,6 +2279,15 @@ impl<'a> Check<'a> {
         self.policy.callers_by_name(&also)
     }
 
+    /// Whether the policy asks this caller for a post-quantum proof, on its
+    /// call and on its workload binding. Only under a card from a pinned owner
+    /// may the Ed25519 proof decide alone; every other call follows the
+    /// policy. A caller whose ML-DSA key is known, from a pin or from the
+    /// card or grant it signs under, needs both proofs whatever this says.
+    fn asks_post_quantum(&self) -> bool {
+        self.policy.credential.require_post_quantum && !self.card_owner_pinned
+    }
+
     /// What the verifier needs from the policy.
     fn verify_request(&self, credential: &Value, claimed: &str) -> Value {
         let p = self.policy;
@@ -2215,7 +2295,11 @@ impl<'a> Check<'a> {
             "credential": credential,
             "now": self.now,
             "clockSkewSeconds": p.credential.clock_skew,
-            "requirePostQuantum": p.credential.require_post_quantum,
+            "requirePostQuantum": self.asks_post_quantum(),
+            // An agent under the card may sign with a key that neither this
+            // policy nor a grant names: its Ed25519 proof decides, and the
+            // answer says so.
+            "mldsaMayBeUncheckedUnderCard": self.card_owner_pinned,
             "checkStatus": p.checks.revocation,
             "trustedRoot": p.trust.chain_roots(),
             "callersByName": self.callers_by_name(),

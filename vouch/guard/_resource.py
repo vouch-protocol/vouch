@@ -620,3 +620,18 @@ def args_digest(args: Dict[str, Any]) -> str:
     except Exception:  # noqa: BLE001 - an argument JCS cannot express
         return "args=-"
     return "args=sha256:" + hashlib.sha256(canonical.encode("utf-8")).hexdigest()[:16]
+
+
+def what_it_takes(schema: Any) -> Dict[str, Any]:
+    """``takes`` and ``takes_any`` of a :class:`~vouch.guard.Call`, from a
+    tool's published JSON Schema. A schema that names no arguments takes none.
+    One that says it takes others too, or that is not known, takes any."""
+    if not isinstance(schema, Mapping):
+        return {"takes": [], "takes_any": True}
+    listed = schema.get("properties")
+    more = ("additionalProperties", "patternProperties", "$ref", "allOf", "anyOf", "oneOf")
+    return {
+        "takes": list(listed) if isinstance(listed, Mapping) else [],
+        # {} as additionalProperties takes anything, as true does.
+        "takes_any": any(schema.get(key) not in (None, False) for key in more),
+    }

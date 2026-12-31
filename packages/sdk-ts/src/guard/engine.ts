@@ -40,7 +40,7 @@ import { rawEd25519 } from '../intent-freshness';
 import { codeFor, helpFor, verifierHelpCase, type RefusalCode } from '../help';
 import { canonicalizeExact, canonicalizeToString } from '../jcs';
 import { type EquivocationKey } from '../lineage';
-import { decode as decodeMultikey, encodeEd25519Public } from '../multikey';
+import { decode as decodeMultikey, encodeEd25519Public, MLDSA_ALGORITHMS } from '../multikey';
 import {
   authorityRule,
   chainRequired,
@@ -128,6 +128,8 @@ import {
   replayIdentity,
   statusRefusal,
   issuerMldsaKeyOf,
+  onEd25519Of,
+  type OnEd25519,
   verifyWithoutSpan,
 } from '../verifier';
 
@@ -352,6 +354,17 @@ const REVOKED_HERE: Record<string, string> = {
 
 const MAX_NESTING = 64;
 
+/**
+ * On a {@link Call}: the job counters that counted this very call a moment
+ * ago, for a guard around the same tool. A counter among them does not count
+ * it again, and one that counts it now is added. Two counters with the same
+ * store id are two: each counts the call. Not in the package's exports, so
+ * nothing that comes with a request can say it.
+ *
+ * @internal
+ */
+export const COUNTED: unique symbol = Symbol('counted');
+
 /** One call, as the guard sees it. */
 export interface Call {
   /** The tool name, the route's action, `operate` for a card. */
@@ -380,6 +393,23 @@ export interface Call {
    * card may sign either set; the card's lines then read the set it signed.
    */
   argumentsAsSent?: Record<string, unknown>;
+  /**
+   * The names of the arguments the tool takes, when the adapter knows them. A
+   * call under a job card that has any other argument is refused: the tool
+   * would run without it, and the card may count by it. Left out, nothing is
+   * checked.
+   */
+  takes?: readonly string[];
+  /**
+   * The tool takes arguments that are not in `takes` too, such as one whose
+   * schema has `additionalProperties`. Nobody can say what it does with one of
+   * those. So when the job card goes by an argument, a call that sends one is
+   * refused. For a tool that names no argument at all (`takes` is empty), a
+   * call may send the arguments the card's lines name.
+   */
+  takesAny?: boolean;
+  /** Set by our own tool wrappers alone (see {@link COUNTED}). */
+  [COUNTED]?: Set<unknown>;
   tier?: string;
   livePass?: unknown;
   /**
@@ -438,6 +468,13 @@ export interface Decision {
   issuer?: string;
   /** For the operator's log line only. */
   note?: string;
+  /**
+   * For an allowed call under a job card: the agents below the card that were
+   * checked on their Ed25519 signature alone. The record carries no other, or
+   * this guard has no ML-DSA key for them (`note` then says so, and so does the
+   * log). Pin an agent's ML-DSA key in `trust.keys` to require both from it.
+   */
+  oneSignature?: string[];
   /** What to do next, in one or two plain sentences: fixed text, set on a refusal that the table has help for. */
   help?: string;
   /**
@@ -825,6 +862,45 @@ function jobResourceOf(claimed: unknown, args: Record<string, unknown>): string 
  * gives no new pass, so a helper's call ends up here. */
 const PASS_GONE = new Set(['job_pass_missing', 'job_pass_stale', 'job_session_proof_missing']);
 
+/**
+ * A job card may count by an argument the tool never reads, so the call says
+ * one number there and the tool runs with another.
+ */
+const NOT_TAKEN: JobDecision = {
+  allowed: false,
+  code: 'job_outside',
+  detail: 'the call has an argument this tool does not take',
+};
+
+const NOT_LISTED: JobDecision = {
+  allowed: false,
+  code: 'job_outside',
+  detail: 'this tool takes any argument, and the call has one that the tool does not list',
+};
+
+/** The arguments the card's lines for `action` go by: the ones they rule on, count or add up. */
+function argumentsNamed(card: unknown, action: unknown): Set<string> {
+  const lines = (jobOf(card)?.lines ?? []) as { action: string; where?: object; different?: string; total?: { argument: string } }[];
+  return new Set(
+    lines
+      .filter((line) => line.action === action)
+      .flatMap((line) => [...Object.keys(line.where ?? {}), line.different, line.total?.argument])
+      .filter((name): name is string => name !== undefined),
+  );
+}
+
+/** The refusal of a call under a job card that sends an argument the tool may not read. */
+function notTaken(credential: unknown, call: Call): JobDecision | undefined {
+  if (call.takes === undefined && !call.takesAny) return undefined;
+  const sent = Object.keys(call.arguments ?? {});
+  if (sent.every((name) => call.takes?.includes(name))) return undefined;
+  if (!call.takesAny) return NOT_TAKEN;
+  const { delegationChain } = (credential as { credentialSubject: { delegationChain: { parentCredential: unknown }[] } }).credentialSubject;
+  const named = argumentsNamed(delegationChain[0].parentCredential, call.action);
+  const unlisted = named.size > 0 && (call.takes?.length || !sent.every((name) => named.has(name)));
+  return unlisted ? NOT_LISTED : undefined;
+}
+
 /** The guard's refusal for the core's job answer, in its words. */
 function jobRefusal(decided: JobDecision | undefined): Decision {
   const code = typeof decided?.code === 'string' ? decided.code : 'job_outside';
@@ -978,6 +1054,13 @@ function withExtra(decision: Decision, extra: Partial<Decision>): Decision {
 export const NOTE_JOB_CALL_ED25519_ALONE = 'the call under the job card is signed with Ed25519 alone';
 
 /**
+ * The start of the note when an ML-DSA proof below the card was not checked,
+ * since this guard has no ML-DSA key for who signed it; their names follow
+ * (guard::NOTE_ONLY_ED25519_CHECKED).
+ */
+export const NOTE_ONLY_ED25519_CHECKED = 'only the Ed25519 signature was checked for';
+
+/**
  * The start of the log note for a credential that did not verify because
  * the policy pins no ML-DSA key for a did:key it trusts, in the core's words
  * (guard::NOTE_NO_MLDSA_PIN).
@@ -1049,6 +1132,8 @@ function signerNoGrantNames(
 /** Why a grant was refused, in the core's words (hybrid::CAUSE_KEY_NOT_KNOWN and hybrid::CAUSE_PROOF_MISSING). */
 const CAUSE_KEY_NOT_KNOWN = 'a proof whose key is not known';
 const CAUSE_PROOF_MISSING = 'a post-quantum proof is missing';
+/** The core's reason when a call has one signature and needs both (decision::REASON_NEEDS_PQ_PROOF). */
+const REASON_NEEDS_PQ_PROOF = 'a post-quantum proof is required';
 
 /** The log note when the `spiffe` object cannot say whom it knows, and only a grant says which ML-DSA key an agent has. */
 const NOTE_NO_SPIFFE_IDS =
@@ -1073,6 +1158,20 @@ function noMldsaPinNote(did: string): string {
   );
 }
 
+/** The note when a call let through on its card's pinned owner is not one the card decides. */
+const NOTE_NOT_DECIDED_BY_CARD = 'the call is not one the job card decides';
+
+/** The raw bytes of an ML-DSA public key given as a Multikey ("u..."), else undefined. */
+function mldsaRaw(key: unknown): Uint8Array | undefined {
+  if (typeof key !== 'string' || !key.startsWith('u')) return undefined;
+  try {
+    const { algorithm, rawKey } = decodeMultikey(key);
+    return (MLDSA_ALGORITHMS as readonly string[]).includes(algorithm) ? rawKey : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /** The grants of a credential's embedded chain, root first. */
 function chainGrants(credential: Record<string, unknown>): Record<string, unknown>[] {
   const links = asObj(credential.credentialSubject)?.delegationChain;
@@ -1087,10 +1186,51 @@ function issuerDid(credential: Record<string, unknown> | undefined): string | un
   return typeof did === 'string' && did.startsWith('did:') && did.length > 4 ? did : undefined;
 }
 
+/**
+ * True when `credential`'s chain starts with a job card whose owner is
+ * pinned in `keys` with an ML-DSA key, and the card names that same key
+ * (the core's guard::card_owner_pinned). Only such a call may carry the
+ * Ed25519 proof alone while post-quantum checks are on: the card itself
+ * still needs both proofs, under the owner's pinned keys.
+ */
+function cardOwnerPinned(credential: Record<string, unknown>, keys: Policy['trust']['keys']): boolean {
+  const root = chainGrants(credential)[0];
+  const subject = asObj(root?.credentialSubject);
+  if (root === undefined || subject === undefined) return false;
+  // A card is a root grant: never one under another grant.
+  const links = subject.delegationChain;
+  if (subject.parentGrantDigest !== undefined || (Array.isArray(links) && links.length > 0)) return false;
+  const job = jobOf(root);
+  if (job === null) return false;
+  let named: Uint8Array | undefined;
+  try {
+    // The card as the core reads it: one it does not take names no key.
+    const read = jobRule<{ card: Record<string, unknown> }>('job.validate', { card: job }).card;
+    named = mldsaRaw(read.mldsaPublicKey);
+  } catch {
+    return false;
+  }
+  const owner = issuerDid(root);
+  const pinned = owner === undefined ? undefined : mldsaRaw(keys.get(owner)?.mldsa);
+  if (named === undefined || pinned === undefined || named.length !== pinned.length) return false;
+  return named.every((byte, i) => byte === pinned[i]);
+}
+
 /** The cryptosuite of each proof a credential carries ('' for one that names none). */
 function suitesOf(credential: Record<string, unknown>): string[] {
   const { proof } = credential;
   return (Array.isArray(proof) ? proof : [proof]).map((p) => String(asObj(p)?.cryptosuite ?? ''));
+}
+
+/**
+ * Whether the policy asks this caller for a post-quantum proof, on its call
+ * and on its workload binding. Only under a card from a pinned owner may the
+ * Ed25519 proof decide alone; every other call follows the policy. A caller
+ * whose ML-DSA key is known, from a pin or from the card or grant it signs
+ * under, needs both proofs whatever this says.
+ */
+function asksPostQuantum(policy: Policy, ownerPinned: boolean): boolean {
+  return policy.credential.requirePostQuantum && !ownerPinned;
 }
 
 /** True when the credential carries an ML-DSA proof. */
@@ -1600,11 +1740,16 @@ export class Guard {
     const anyHost = call.transport === 'http';
     let rules = p.rules.check(claimed, call.action, target ?? '', call.resource, [], { anyHost });
     const byName = this.callersByName(claimed, credential, call);
+    // A call under a card from an owner pinned with the card's ML-DSA key may
+    // stand on the Ed25519 proof of an agent whose ML-DSA key nothing here
+    // names: the card itself still needs both proofs, and the card's lines
+    // must decide the call.
+    const ownerPinned = cardOwnerPinned(credential, p.trust.keys);
     // A stricter tier of an agent above the caller holds already here: it says
     // how old a status list may be.
     let tier = this.tier(call, rules, target, claimedChain(credential));
     if (!rules.allow) {
-      const [failed, passport] = await this.verified(credential, claimed, tier, text, listed, new Map(), byName);
+      const [failed, passport] = await this.verified(credential, claimed, tier, text, listed, new Map(), byName, ownerPinned);
       if (!failed) return deny(rules.reason, undefined, { passport, issuer: shown, ...fenceNote(rules) });
       return withExtra(failed, { issuer: shown, note: `${RULES_FIRST}${rules.reason}` });
     }
@@ -1612,7 +1757,7 @@ export class Guard {
     // 6. Verify, without marking. `listEnds` keeps, for each status list used,
     // the last moment it counts, to judge it again below.
     const listEnds = new Map<string, bigint>();
-    const [failed, passport, issuerKey, issuerMldsaKey] = await this.verified(
+    const [failed, passport, issuerKey, issuerMldsaKey, onEd25519] = await this.verified(
       credential,
       claimed,
       tier,
@@ -1620,6 +1765,7 @@ export class Guard {
       listed,
       listEnds,
       byName,
+      ownerPinned,
     );
     if (failed) return withExtra(failed, { issuer: shown });
     if (!passport) return deny(REASON_DID_NOT_VERIFY, DETAIL_FAILED, { issuer: shown });
@@ -1674,10 +1820,15 @@ export class Guard {
     if (this.options.spiffe) {
       const pinnedKeys = p.trust.keys.get(passport.issuer as string);
       // Any suite other than Ed25519, required here or on the call, is a
-      // post-quantum one: the binding then needs both proofs.
-      const suites = [...p.credential.requireSuites, ...proofSuites(credential)];
+      // post-quantum one: the binding then needs both proofs. An ML-DSA proof
+      // on the call counts only when it was checked: under a job card one with
+      // no known key is not.
+      const checked = proofSuites(credential).filter(
+        (suite) => issuerMldsaKey !== undefined || !suite.startsWith('mldsa'),
+      );
+      const suites = [...p.credential.requireSuites, ...checked];
       const postQuantum = Boolean(
-        p.credential.requirePostQuantum ||
+        asksPostQuantum(p, ownerPinned) ||
           suites.some((suite) => suite !== 'eddsa-jcs-2022') ||
           pinnedKeys?.mldsa ||
           pinnedKeys?.slhdsa128,
@@ -1749,16 +1900,29 @@ export class Guard {
     const jobDone: Record<string, unknown> = {};
     let job: JobGuardStep | undefined;
     if (maybeJob(credential, call)) {
-      job = this.jobStep(credential, call, target ?? '', spend, jobDone);
+      job = this.jobStep(credential, call, target ?? '', spend, jobDone, ownerPinned);
       if (job.next === 'done') {
+        // A call let through on its card's pinned owner must be one the
+        // card's lines decide.
+        if (!job.job && ownerPinned) {
+          return deny(REASON_DID_NOT_VERIFY, DETAIL_FAILED, { issuer: shown, passport, note: NOTE_NOT_DECIDED_BY_CARD });
+        }
         if (!job.job) job = undefined;
         else if (!job.decision?.allowed) return withExtra(jobRefusal(job.decision), { issuer: shown, passport });
       }
+      const refused = job === undefined ? undefined : notTaken(credential, call);
+      if (refused) return withExtra(jobRefusal(refused), { issuer: shown, passport });
     }
 
     const allowed: Decision = { allowed: true, passport, ruleId: rules.ruleId, issuer: shown };
-    // This policy takes a call with one signature: the log line says so.
-    if (job !== undefined && !carriesMldsa(credential)) allowed.note = NOTE_JOB_CALL_ED25519_ALONE;
+    // Where one signature was enough, the decision and the log line say so.
+    if (job !== undefined) {
+      const notChecked = onEd25519?.mldsaNotChecked ?? [];
+      if (onEd25519?.oneSignature.length) allowed.oneSignature = onEd25519.oneSignature;
+      if (notChecked.length > 0) {
+        allowed.note = `${NOTE_ONLY_ED25519_CHECKED} ${notChecked.map((did) => loggable(did)).join(', ')}`;
+      } else if (!carriesMldsa(credential)) allowed.note = NOTE_JOB_CALL_ED25519_ALONE;
+    }
     let other = extras.then?.(allowed);
     // Awaited only when it must be, so a check that answers at once stays one step.
     if (other instanceof Promise) other = await other;
@@ -1801,7 +1965,7 @@ export class Guard {
         } else {
           break;
         }
-        job = this.jobStep(credential, call, target ?? '', spend, jobDone);
+        job = this.jobStep(credential, call, target ?? '', spend, jobDone, ownerPinned);
       }
       return withExtra(jobRefusal({ allowed: false, code: 'job_store_unavailable', detail: 'the job steps did not end' }), {
         issuer: shown,
@@ -1864,6 +2028,7 @@ export class Guard {
     target: string,
     spend: boolean,
     done: Record<string, unknown>,
+    ownerPinned: boolean,
   ): JobGuardStep {
     try {
       return jobRule<JobGuardStep>('job.guard', {
@@ -1872,9 +2037,10 @@ export class Guard {
         storeId: this.options.jobStore?.storeId ?? null,
         consume: spend,
         done,
-        // credential.requirePostQuantumJobCards: the owners pinned with an
-        // ML-DSA key, each with that key.
-        ...(this.policy.credential.requirePostQuantumJobCards
+        // credential.requirePostQuantumJobCards, and a call let through on
+        // its card's pinned owner: the owners pinned with an ML-DSA key, each
+        // with that key.
+        ...(this.policy.credential.requirePostQuantumJobCards || ownerPinned
           ? { pinnedOwners: Object.fromEntries([...this.policy.trust.keys].flatMap(([did, k]) => (k.mldsa ? [[did, k.mldsa]] : []))) }
           : {}),
       });
@@ -1889,21 +2055,29 @@ export class Guard {
    * folder store the card names on this computer (`$VOUCH_DIR/jobs/<store
    * id>`, the one `vouch job` makes), as every other language does. Where
    * there is none (a browser, or no such folder) the call is refused, with
-   * nothing counted. The guard keeps one folder store per store id, so on
+   * nothing counted. A call that is counted already is only asked about a
+   * stop. The guard keeps one folder store per store id, so on
    * Windows its folder's access list is asked about once.
    */
   private async jobTake(step: JobGuardStep, call: Call, credential: Record<string, unknown>): Promise<JobTaken> {
     const check = (step.check ?? {}) as JobCheck;
     let store = this.options.jobStore;
+    const counters = call[COUNTED];
     if (countsSignedCalls(store)) {
       // A store on another server (a vitals counter) is handed the signed
-      // call, which it checks again before it counts.
+      // call, which it checks again before it counts. Its last look says
+      // whether the job was stopped.
+      const { url, vitals, storeId } = store as { url?: unknown; vitals?: unknown; storeId: string };
+      const counter = url === undefined ? store : JSON.stringify([url, vitals, storeId]);
+      if (counters?.has(counter)) return { answer: 'allowed' };
       try {
-        return await store.count(check, call.arguments ?? {}, jobTime(this.now()), {
+        const taken = await store.count(check, call.arguments ?? {}, jobTime(this.now()), {
           credential,
           livePass: call.livePass,
           sessionProof: call.sessionProof,
         });
+        if (taken.answer === 'allowed') counters?.add(counter);
+        return taken;
       } catch {
         return { answer: 'unavailable' };
       }
@@ -1919,8 +2093,11 @@ export class Guard {
       this.folderStores.set(id, store as FileJobStore);
     }
     try {
-      if (step.store === 'free') return store.free(check);
-      return store.take(check, call.arguments ?? {}, jobTime(this.now()));
+      const counter = store instanceof FileJobStore ? store.folder : store;
+      if (step.store === 'free' || counters?.has(counter)) return store.free(check);
+      const taken = store.take(check, call.arguments ?? {}, jobTime(this.now()));
+      if (taken.answer === 'allowed') counters?.add(counter);
+      return taken;
     } catch {
       return { answer: 'unavailable' };
     }
@@ -2072,7 +2249,8 @@ export class Guard {
     listed: string | undefined,
     listEnds: Map<string, bigint>,
     byName: readonly string[],
-  ): Promise<[Decision | undefined, Record<string, unknown> | undefined, string | undefined, string?]> {
+    ownerPinned: boolean,
+  ): Promise<[Decision | undefined, Record<string, unknown> | undefined, string | undefined, string?, OnEd25519?]> {
     const p = this.policy;
     const pinned = p.trust.keys;
     // Why a status list was not used, for the log only.
@@ -2085,7 +2263,7 @@ export class Guard {
     let result;
     const clock = (): bigint => dateToNs(this.now());
     let started = 0n;
-    const postQuantum = p.credential.requirePostQuantum;
+    const postQuantum = asksPostQuantum(p, ownerPinned);
     try {
       started = clock();
       // No vouch.verify span here: this guard's span reports the outcome, and
@@ -2111,7 +2289,7 @@ export class Guard {
         // This engine decides issuer trust itself (step 2).
         requirePinnedDidKey: false,
         revokedList: listed,
-      }, byName, clock, ends);
+      }, byName, clock, ends, ownerPinned);
     } catch (error) {
       const note = this.unpinnedNote(credential, claimed, postQuantum) ?? (error instanceof Error ? error.name : 'Error');
       return [deny(REASON_DID_NOT_VERIFY, DETAIL_FAILED, { note }), undefined, undefined];
@@ -2151,8 +2329,12 @@ export class Guard {
           const unsaid = spiffe !== undefined && !saysWhomItKnows(spiffe);
           note = unsaid ? NOTE_NO_SPIFFE_IDS : this.namedSignerNote(credential, claimed, byName) ?? note;
         }
-        note = this.unpinnedNote(credential, claimed, postQuantum) ?? note;
-        if (postQuantum && (note === undefined || note === CAUSE_PROOF_MISSING)) note = oneSignatureNote(credential) ?? note;
+        const asked = p.credential.requirePostQuantum;
+        note = this.unpinnedNote(credential, claimed, asked) ?? note;
+        // Under a pinned owner's card one signature can be enough, so there
+        // the note needs that very reason.
+        const oneIsWhy = !ownerPinned || result.reason === REASON_NEEDS_PQ_PROOF;
+        if (asked && (note === CAUSE_PROOF_MISSING || (note === undefined && oneIsWhy))) note = oneSignatureNote(credential) ?? note;
         if (note === CAUSE_KEY_NOT_KNOWN || (note === undefined && result.reason === REASON_NO_MLDSA_KEY)) {
           const unnamed = signerNoGrantNames(credential, claimed, pinned);
           if (unnamed !== undefined) note = grantNamesNoKeyNote(unnamed);
@@ -2166,7 +2348,7 @@ export class Guard {
       const kept = listEnds.get(url);
       listEnds.set(url, kept !== undefined && kept < end ? kept : end);
     }
-    return [undefined, passport, result.issuerKey, issuerMldsaKeyOf(result)];
+    return [undefined, passport, result.issuerKey, issuerMldsaKeyOf(result), onEd25519Of(result)];
   }
 
   /**
@@ -2481,7 +2663,9 @@ export class Guard {
       }
       const parts = shown === undefined ? [] : [loggable(cut(shown, 300), 300)];
       if (args !== undefined) parts.push(loggable(args));
-      if (decision.note === NOTE_JOB_CALL_ED25519_ALONE) parts.push(`[${NOTE_JOB_CALL_ED25519_ALONE}]`);
+      if (decision.note === NOTE_JOB_CALL_ED25519_ALONE || decision.note?.startsWith(NOTE_ONLY_ED25519_CHECKED)) {
+        parts.push(`[${decision.note}]`);
+      }
       // This server has the caller's post-quantum key from a grant.
       const namedBy = (decision.passport as { keyNamedBy?: unknown } | undefined)?.keyNamedBy;
       if (typeof namedBy === 'string') parts.push(`[key named by ${loggable(namedBy)}]`);

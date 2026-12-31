@@ -117,6 +117,7 @@ def issue_replica_identity(
             post_quantum=post_quantum,
         )
         replica._held = [grant]
+        replica._made_with_grant = True
         return replica, grant
     options: Dict[str, Any] = {"valid_seconds": valid_seconds, "post_quantum": post_quantum}
     if credential_status is not None:
@@ -127,6 +128,7 @@ def issue_replica_identity(
 
         made = grant_chain(under.parent, made)
     replica._held = made if isinstance(made, list) else [made]
+    replica._made_with_grant = True
     return replica, made
 
 

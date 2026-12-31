@@ -9,7 +9,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"maps"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -530,10 +532,9 @@ func TestJobCallsTheDefaultPolicyAsksForBothSignatures(t *testing.T) {
 	}
 }
 
-// A card for a DID alone names no key: the log says whose, and how to fix it.
-// An owner who chose one signature takes its calls, and the log says that they
-// have one.
-func TestJobCallsACardForADIDAloneSaysWhatToDo(t *testing.T) {
+// A card for a DID alone names no key: under a pinned owner's card the agent is
+// checked on its Ed25519 proof, and the answer and the log say so.
+func TestJobCallsACardForADIDAloneSaysWhoWasCheckedOnEd25519(t *testing.T) {
 	signer.RealPQDefaults(t)
 	f := newJobFamily(t, jobPrompt, true)
 	lead, err := signer.NewAgentIdentity("")
@@ -574,7 +575,12 @@ func TestJobCallsACardForADIDAloneSaysWhatToDo(t *testing.T) {
 			t.Fatal(err)
 		}
 		d := guard.CheckCall(request, signer.CheckCallOptions{})
-		if d.Allowed || !strings.HasPrefix(d.Note, "a grant does not name the ML-DSA key of "+lead.DID()+". Have the agent") {
+		checked := []string{lead.DID()}
+		if agent == helper {
+			checked = append(checked, helper.DID())
+		}
+		if !d.Allowed || !slices.Equal(d.OneSignature, checked) ||
+			d.Note != "only the Ed25519 signature was checked for "+strings.Join(checked, ", ") {
 			t.Fatalf("a card that names no key: %+v", d)
 		}
 	}
@@ -590,5 +596,90 @@ func TestJobCallsACardForADIDAloneSaysWhatToDo(t *testing.T) {
 	d := guardWith(map[string]any{"requirePostQuantum": false}).CheckCall(request, signer.CheckCallOptions{})
 	if !d.Allowed || d.Note != "the call under the job card is signed with Ed25519 alone" {
 		t.Fatalf("one signature by choice: %+v", d)
+	}
+}
+
+// TestJobCallsALeadsTwoSignaturesUnderAPinnedOwnersCard: a guard that pins only
+// the owner checks the lead's Ed25519 proof and says so. With the lead's
+// ML-DSA key pinned, both proofs are needed.
+func TestJobCallsALeadsTwoSignaturesUnderAPinnedOwnersCard(t *testing.T) {
+	signer.RealPQDefaults(t)
+	f := newJobFamily(t, jobPrompt, true)
+	// A card for the lead's DID alone, which names no key of the lead.
+	card, err := f.owner.JobCard(jobPrompt, signer.JobCardOptions{
+		To: f.agent.DID(), Tools: jobTools, Target: guardTarget, Store: f.store,
+		Approve: func(string, map[string]any) bool { return true },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pin := func(agent *signer.AgentIdentity) map[string]any {
+		ed, err := agent.Signer().PublicKeyMultikey()
+		if err != nil {
+			t.Fatal(err)
+		}
+		ml, err := agent.Signer().PublicKeyMLDSAMultikey()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return map[string]any{"ed25519": ed, "mldsa": ml}
+	}
+	guardWith := func(keys map[string]any) *signer.Guard {
+		guard, err := loadPolicy(t, map[string]any{
+			"target": guardTarget, "rules": allowAll, "checks": map[string]any{"revocation": false}, "audit": false,
+			"trust": map[string]any{"roots": []any{f.owner.DID()}, "keys": keys},
+		}).Guard(
+			signer.WithGuardReplayStore(signer.NewMemoryReplayStore(0)),
+			signer.WithGuardClock(time.Now),
+			signer.WithGuardJobStore(f.store),
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return guard
+	}
+	made := func(id string) map[string]any {
+		request, err := f.agent.SignCall("crm_lookup", map[string]any{"customer_id": id},
+			signer.SignCallOptions{ParentChain: []map[string]any{card}, PostQuantum: signer.Bool(true)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return request
+	}
+	check := func(g *signer.Guard, request map[string]any) signer.GuardDecision {
+		return g.CheckCall(request, signer.CheckCallOptions{})
+	}
+	lead := f.agent.DID()
+	owner := map[string]any{f.owner.DID(): pin(f.owner)}
+	d := check(guardWith(owner), made("C1"))
+	if !d.Allowed || len(d.OneSignature) != 1 || d.OneSignature[0] != lead ||
+		d.Note != "only the Ed25519 signature was checked for "+lead {
+		t.Fatalf("only the owner pinned: %+v", d)
+	}
+	for _, keys := range []map[string]any{{}, {f.owner.DID(): map[string]any{"ed25519": pin(f.owner)["ed25519"]}}} {
+		if d := check(guardWith(keys), made("C2")); d.Allowed {
+			t.Fatalf("the owner's ML-DSA key is not pinned: %+v", d)
+		}
+	}
+	guard := guardWith(map[string]any{f.owner.DID(): pin(f.owner), lead: pin(f.agent)})
+	one, two := made("C3"), made("C4")
+	credential := one["credential"].(map[string]any)
+	proofs := credential["proof"].([]any)
+	other := two["credential"].(map[string]any)["proof"].([]any)[1]
+	for name, proof := range map[string]any{"stripped": proofs[0], "swapped": []any{proofs[0], other}} {
+		changed, bad := maps.Clone(one), maps.Clone(credential)
+		bad["proof"] = proof
+		changed["credential"] = bad
+		if d := check(guard, changed); d.Allowed {
+			t.Fatalf("%s, with the lead's key pinned: %+v", name, d)
+		}
+	}
+	if d := check(guard, one); !d.Allowed || d.Note != "" || d.OneSignature != nil {
+		t.Fatalf("both proofs, with the lead's key pinned: %+v", d)
+	}
+	wrong := guardWith(map[string]any{f.owner.DID(): pin(f.owner),
+		lead: map[string]any{"ed25519": pin(f.agent)["ed25519"], "mldsa": pin(f.owner)["mldsa"]}})
+	if d := check(wrong, two); d.Allowed {
+		t.Fatalf("a proof made with another key than the pin: %+v", d)
 	}
 }

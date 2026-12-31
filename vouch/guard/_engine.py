@@ -42,6 +42,7 @@ for a refused chain of grants or a credential used again.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import contextvars
 import ipaddress
 import json
@@ -63,6 +64,7 @@ from typing import (
     Dict,
     Iterable,
     List,
+    Iterator,
     Mapping,
     Optional,
     Sequence,
@@ -300,6 +302,15 @@ class Call:
         lines against them. Adapters that have them pass them.
       arguments_as_sent: the same arguments before defaults were filled in.
         A job call resource that hashes either set is the call's.
+      takes: the names of the arguments the tool takes, when the adapter knows
+        them. A call under a job card that has any other argument is refused:
+        the tool would run without it, and the card may count by it. None
+        (the default) checks nothing.
+      takes_any: the tool takes arguments that are not in ``takes`` too, such
+        as a function with ``**kwargs``. Nobody can say what it does with one
+        of those. So when the job card goes by an argument, a call that sends
+        one is refused. For a tool that names no argument at all (``takes`` is
+        empty), a call may send the arguments the card's lines name.
       amount: what this call really spends, read by the tool from its own
         arguments. When set, the credential's ``intent.amount`` must equal it,
         so an agent cannot state a small amount and spend a large one. A
@@ -347,10 +358,35 @@ class Call:
     arguments: Optional[Mapping[str, Any]] = field(default=None, repr=False, compare=False)
     arguments_as_sent: Optional[Mapping[str, Any]] = field(default=None, repr=False, compare=False)
     callers_by_name: Collection[str] = field(default=(), repr=False, compare=False)
+    takes: Optional[Collection[str]] = field(default=None, repr=False, compare=False)
+    takes_any: bool = field(default=False, repr=False, compare=False)
+
+
+class _KeepsSigners(_KeepsCode):
+    """Keeps who was checked on Ed25519 alone in a slot, outside the dataclass
+    fields and ``vars()``, as :class:`_KeepsCode` keeps the code."""
+
+    __slots__ = ("_one_signature",)
+
+    def _keep_one_signature(self, dids: Iterable[str]) -> None:
+        object.__setattr__(self, "_one_signature", tuple(dids))
+
+    def __getstate__(self) -> Tuple[Any, ...]:
+        state = super().__getstate__()
+        dids = getattr(self, "_one_signature", ())
+        return ("one_signature", dids, state, None) if dids else state
+
+    def __setstate__(self, state: Any) -> None:
+        dids: Any = ()
+        if isinstance(state, tuple) and len(state) == 4 and state[0] == "one_signature":
+            dids, state = state[1], state[2]
+        super().__setstate__(state)
+        named = isinstance(dids, tuple) and all(isinstance(did, str) for did in dids)
+        self._keep_one_signature(dids if named else ())
 
 
 @dataclass(frozen=True, init=False)
-class Decision(_KeepsCode):
+class Decision(_KeepsSigners):
     """The guard's answer. ``reason`` and ``detail`` are fixed strings.
 
     A refusal also has ``help``: what the caller can do next, in one or two
@@ -364,10 +400,17 @@ class Decision(_KeepsCode):
     :meth:`refusal` gives the caller the code that fits the text it is sent.
     Read ``allowed`` to decide, never the code.
 
+    For an allowed call under a job card, ``one_signature`` names the agents
+    below the card that were checked on their Ed25519 signature alone: the
+    record carries no other, or this guard has no ML-DSA key for them (``note``
+    then says so, and so does the log). It is empty when every agent was
+    checked on both. Pin an agent's ML-DSA key in ``trust.keys`` to require
+    both from it.
+
     A code given here stays with the reason and detail it was given for.
     ``copy`` and ``pickle`` keep it. Any copy made with ``dataclasses.replace``
     or ``Decision(**vars(d))``, changed or not, reads its code again from its
-    own reason and detail.
+    own reason and detail, and has an empty ``one_signature``.
 
     On the answer for a web request, ``looked_in_body`` says whether the guard
     looked for a credential in the request's body. When it is False, nobody
@@ -425,6 +468,11 @@ class Decision(_KeepsCode):
         for name, value in values.items():
             object.__setattr__(self, name, value)
         self._keep_code(code, reason, detail)
+
+    @property
+    def one_signature(self) -> Tuple[str, ...]:
+        """The agents below the job card that were checked on Ed25519 alone."""
+        return getattr(self, "_one_signature", ()) if self.allowed else ()
 
     @property
     def code(self) -> Optional[str]:
@@ -1172,10 +1220,12 @@ class Guard:
         # 6. Verify, without marking. ``list_ends`` keeps, for each status list
         # used, the last moment it counts, to judge it again below.
         list_ends: Dict[str, int] = {}
+        card_pinned = _card_owner_pinned(credential, p.trust.keys)
         refusal, passport, keys = self._verified(
-            credential, claimed, tier, text, listed, list_ends, by_name
+            credential, claimed, tier, text, listed, list_ends, by_name, card_pinned
         )
-        verified_key, verified_mldsa = keys if keys is not None else (None, None)
+        verified_key, verified_mldsa, *checked = keys if keys is not None else (None, None, (), ())
+        one_signature, not_checked = checked
         if refusal is not None:
             return _with(refusal, issuer=printable)
         if passport is None:
@@ -1292,10 +1342,17 @@ class Guard:
             # bound itself to (vouch.identity.spiffe).
             pinned = p.trust.keys.get(passport.issuer)
             # Any suite other than Ed25519, required here or on the call, is a
-            # post-quantum one: an Ed25519-only binding is refused then too.
-            suites = [*p.credential.require_suites, *proof_suites(credential)]
+            # post-quantum one: an Ed25519-only binding is refused then too. An
+            # ML-DSA proof on the call counts only when it was checked: under a
+            # job card one with no known key is not.
+            checked_suites = [
+                suite
+                for suite in proof_suites(credential)
+                if verified_mldsa is not None or not suite.startswith("mldsa")
+            ]
+            suites = [*p.credential.require_suites, *checked_suites]
             post_quantum = bool(
-                p.credential.require_post_quantum
+                _asks_post_quantum(p, card_pinned)
                 or any(suite != CRYPTOSUITE_EDDSA for suite in suites)
                 or (pinned is not None and (pinned.mldsa or pinned.slhdsa128))
             )
@@ -1375,17 +1432,40 @@ class Guard:
         job: Optional[Dict[str, Any]] = None
         job_done: Dict[str, Any] = {}
         if _maybe_job(credential, call):
-            job = self._job_step(credential, call, target or "", spend, job_done)
+            job = self._job_step(credential, call, target or "", spend, job_done, card_pinned)
             if job.get("next") == "done":
+                if not job.get("job") and card_pinned:
+                    # A call let through on its card's pinned owner must be
+                    # one the card's lines decide.
+                    return _deny(
+                        REASON_DID_NOT_VERIFY,
+                        DETAIL_FAILED,
+                        passport=passport,
+                        issuer=printable,
+                        note=NOTE_NOT_THE_CARDS,
+                    )
                 if not job.get("job"):
                     job = None
                 elif not (job.get("decision") or {}).get("allowed"):
                     return _with(
                         _job_decision(job["decision"]), issuer=printable, passport=passport
                     )
-        allowed = Decision(True, passport=passport, rule_id=rules.rule_id, issuer=printable)
-        if job is not None and not _carries_mldsa(credential):
-            # This policy takes a call with one signature: the log line says so.
+            if job is not None:
+                not_taken = _not_taken(credential, call)
+                if not_taken is not None:
+                    return _with(not_taken, issuer=printable, passport=passport)
+        allowed = Decision(
+            True,
+            passport=passport,
+            rule_id=rules.rule_id,
+            issuer=printable,
+        )
+        allowed._keep_one_signature(one_signature if job is not None else ())
+        if job is not None and not_checked:
+            names = ", ".join(_loggable(did) for did in not_checked)
+            allowed = _with(allowed, note=f"{NOTE_ONLY_ED25519_CHECKED} {names}")
+        elif job is not None and not _carries_mldsa(credential):
+            # One signature was enough here: the log line says so.
             allowed = _with(allowed, note=NOTE_JOB_CALL_ED25519_ALONE)
         if then is not None:
             refusal = then(allowed, listed)
@@ -1401,7 +1481,9 @@ class Guard:
             if refusal is None:
                 refusal = late()
         else:
-            refusal = self._job_steps(job, job_done, credential, call, target or "", spend, late)
+            refusal = self._job_steps(
+                job, job_done, credential, call, target or "", spend, late, card_pinned
+            )
         if refusal is not None:
             return _with(refusal, issuer=printable, passport=passport)
 
@@ -1419,15 +1501,18 @@ class Guard:
         target: str,
         spend: bool,
         done: Mapping[str, Any],
+        card_pinned: bool = False,
     ) -> Dict[str, Any]:
-        """The core's next job step for a verified credential."""
+        """The core's next job step for a verified credential. ``card_pinned``
+        says the call was let through on its card's pinned owner: the card's
+        owner is then checked against the pinned owners too."""
         from vouch.job import _rules as job_rules
 
         store = self._job_store
         # credential.requirePostQuantumJobCards: the owners pinned with an
         # ML-DSA key, each with that key.
         pinned = None
-        if self._policy.credential.require_post_quantum_job_cards:
+        if self._policy.credential.require_post_quantum_job_cards or card_pinned:
             keys = self._policy.trust.keys
             pinned = {did: k.mldsa for did, k in keys.items() if k.mldsa}
         try:
@@ -1460,6 +1545,7 @@ class Guard:
         target: str,
         spend: bool,
         late: Any,
+        card_pinned: bool = False,
     ) -> Optional[Decision]:
         """Do what the core says, one step at a time, until it answers. A
         refusal from the mark or the late checks ends the call there. A call
@@ -1491,11 +1577,14 @@ class Guard:
                     if done.get("marked"):
                         self._unmark(credential)
                     return _deny(REASON_AUDIT_NOT_WRITTEN, note="audit_not_written")
-                done["taken"] = self._job_take(step, call, credential)
+                taken = self._job_take(step, call, credential)
+                if taken.get("answer") == "already_used" and _counted_before(credential):
+                    taken = {"answer": "allowed"}
+                done["taken"] = taken
                 counted = step.get("check") or {}
             else:
                 break
-            step = self._job_step(credential, call, target, spend, done)
+            step = self._job_step(credential, call, target, spend, done, card_pinned)
         return _deny(
             "job counter unavailable",
             "the job steps did not end",
@@ -1701,19 +1790,27 @@ class Guard:
         listed: Optional[str] = None,
         list_ends: Optional[Dict[str, int]] = None,
         by_name: Sequence[str] = (),
+        card_pinned: Optional[bool] = None,
     ) -> Tuple[Optional[Decision], Any, Any]:
-        """(None, passport, (the Ed25519 key it verified under, and the
-        ML-DSA key too or None)) when ``credential`` verifies and names
+        """(None, passport, (the Ed25519 key it verified under, the ML-DSA key
+        too or None, the DIDs checked on Ed25519 alone, and those of them
+        whose ML-DSA proof was not checked)) when ``credential`` verifies and names
         ``claimed`` as its issuer, else (the refusal, None, None).
         ``listed`` is this server's revoked list. Nothing is marked used.
         ``list_ends`` is filled with the last moment each status list used
         still counts: its own end, or the tier's ``statusMaxAge``, whichever
-        comes first. ``by_name`` holds the caller when this server names it itself."""
+        comes first. ``by_name`` holds the caller when this server names it itself.
+        ``card_pinned`` says whether the call's chain starts with a job card
+        from a pinned owner (worked out here when None)."""
         from vouch import verifier as v
 
         p = self._policy
         pinned = p.trust.keys
-        post_quantum = p.credential.require_post_quantum
+        if card_pinned is None:
+            card_pinned = _card_owner_pinned(credential, pinned)
+        # Only a call under a card from a pinned owner may carry the Ed25519
+        # proof alone; every other call follows the policy.
+        post_quantum = _asks_post_quantum(p, card_pinned)
         ml_keys = {did: key.mldsa for did, key in pinned.items() if key.mldsa}
         slh_keys = {did: key.slhdsa128 for did, key in pinned.items() if key.slhdsa128}
         documents = self._documents
@@ -1769,6 +1866,7 @@ class Guard:
                 callers_by_name=by_name,
                 revoked_list=listed,
                 status_ends=ends,
+                under_pinned_card=card_pinned,
             )
         except Exception as exc:  # noqa: BLE001 - a verifier failure is a refusal
             note = self._unpinned_note(credential, claimed, post_quantum) or type(exc).__name__
@@ -1828,8 +1926,12 @@ class Guard:
                         note = NOTE_NO_SPIFFE_IDS
                     else:
                         note = self._named_signer_note(credential, claimed, by_name) or note
-                note = self._unpinned_note(credential, claimed, post_quantum) or note
-                if note in (None, _CAUSE_PROOF_MISSING) and post_quantum:
+                asked = p.credential.require_post_quantum
+                note = self._unpinned_note(credential, claimed, asked) or note
+                # Under a pinned owner's card one signature can be enough, so
+                # there the note needs that very reason.
+                one_is_why = not card_pinned or missing == _REASON_NEEDS_PQ_PROOF
+                if asked and (note == _CAUSE_PROOF_MISSING or (note is None and one_is_why)):
                     note = _one_signature_note(credential) or note
                 if missing == v._REASON_NO_MLDSA_KEY or note == _CAUSE_KEY_NOT_KNOWN:
                     unnamed = _signer_no_grant_names(credential, claimed, pinned)
@@ -1842,8 +1944,14 @@ class Guard:
             for url, end in [*ends.items(), *aged.items()]:
                 list_ends[url] = min(list_ends.get(url, end), end)
         # The keys the signatures were checked with, for equivocation proofs
-        # and the workspace check.
-        return None, passport, (outcome.issuer_key, getattr(outcome, "_issuer_mldsa_key", None))
+        # and the workspace check, and who was checked on Ed25519 alone.
+        keys = (
+            outcome.issuer_key,
+            getattr(outcome, "_issuer_mldsa_key", None),
+            getattr(outcome, "_one_signature", ()),
+            getattr(outcome, "_mldsa_not_checked", ()),
+        )
+        return None, passport, keys
 
     def _unpinned_note(
         self, credential: Mapping[str, Any], claimed: str, post_quantum: bool
@@ -1960,6 +2068,10 @@ class Guard:
             return _deny(REASON_DID_NOT_VERIFY, DETAIL_STORE_UNAVAILABLE, note=type(exc).__name__)
         if first_use is True:
             return None
+        if first_use is False and any(
+            _same_store(self._store, one) for one in _counted_before(credential)
+        ):
+            return None
         if first_use is False or first_use is None:
             return _deny(REASON_ALREADY_USED)
         # Anything else (a coroutine from an asynchronous client, say) is not
@@ -1997,8 +2109,8 @@ class Guard:
             parts = [_loggable(_cut(shown, 300), 300)] if shown is not None else []
             if args is not None:
                 parts.append(_loggable(args))
-            if decision.note == NOTE_JOB_CALL_ED25519_ALONE:
-                parts.append(f"[{NOTE_JOB_CALL_ED25519_ALONE}]")
+            if decision.note is not None and decision.note.startswith(_ED25519_NOTES):
+                parts.append(f"[{decision.note}]")
             named_by = getattr(decision.passport, "key_named_by", None)
             if named_by is not None:
                 # This server has the caller's post-quantum key from a grant.
@@ -2153,9 +2265,15 @@ def _flush_repeated(ref: Any) -> None:
 
 
 # The note of an allowed call under a job card that carries the Ed25519
-# proof alone, under a policy that takes one signature, in the core's words
+# proof alone, where one signature is enough, in the core's words
 # (guard::NOTE_JOB_CALL_ED25519_ALONE).
 NOTE_JOB_CALL_ED25519_ALONE = "the call under the job card is signed with Ed25519 alone"
+
+#: The start of the note when an ML-DSA proof below the card was not checked,
+#: since this guard has no ML-DSA key for who signed it; their names follow.
+NOTE_ONLY_ED25519_CHECKED = "only the Ed25519 signature was checked for"
+
+_ED25519_NOTES = (NOTE_JOB_CALL_ED25519_ALONE, NOTE_ONLY_ED25519_CHECKED)
 
 #: The start of the log note for a credential that did not verify because
 #: this policy pins no ML-DSA key for a did:key it trusts, in the core's
@@ -2171,6 +2289,13 @@ NOTE_GRANT_NAMES_NO_KEY = "a grant does not name the ML-DSA key of"
 _CAUSE_KEY_NOT_KNOWN = "a proof whose key is not known"
 _CAUSE_PROOF_MISSING = "a post-quantum proof is missing"
 
+#: Why a call with one signature was refused, in the core's words
+#: (decision::REASON_NEEDS_PQ_PROOF).
+_REASON_NEEDS_PQ_PROOF = "a post-quantum proof is required"
+
+#: The log note when a call let through on its card's pinned owner is not
+#: one the card's lines decide.
+NOTE_NOT_THE_CARDS = "the call is not one the job card decides"
 
 #: The log note when the ``spiffe=`` object cannot say whom it knows, and only
 #: a grant says which ML-DSA key an agent has.
@@ -2267,6 +2392,15 @@ def _claimed_chain(credential: Any) -> List[Any]:
     return [did for link in links for did in (link.get("issuer"), link.get("subject"))]
 
 
+def _asks_post_quantum(policy: Policy, card_pinned: bool) -> bool:
+    """Whether ``policy`` asks this caller for a post-quantum proof, on its call
+    and on its workload binding. Only under a card from a pinned owner may the
+    Ed25519 proof decide alone; every other call follows the policy. A caller
+    whose ML-DSA key is known, from a pin or from the card or grant it signs
+    under, needs both proofs whatever this says."""
+    return policy.credential.require_post_quantum and not card_pinned
+
+
 def _carries_mldsa(credential: Any) -> bool:
     """True when the credential carries an ML-DSA proof."""
     proof = credential.get("proof") if isinstance(credential, dict) else None
@@ -2310,6 +2444,56 @@ def _issuer_did(credential: Mapping[str, Any]) -> Optional[str]:
     if isinstance(issuer, str) and issuer.startswith("did:") and len(issuer) > 4:
         return issuer
     return None
+
+
+def _mldsa_raw(value: Any) -> Optional[bytes]:
+    """The raw key of an ML-DSA Multikey ("u", base64url), or None."""
+    from vouch.crypto import multikey
+
+    if not isinstance(value, str) or not value.startswith("u"):
+        return None
+    try:
+        algorithm, raw = multikey.decode(value)
+    except ValueError:
+        return None
+    return raw if algorithm in multikey.MLDSA_ALGORITHMS else None
+
+
+def _root_card_mldsa(grant: Mapping[str, Any]) -> Optional[bytes]:
+    """The ML-DSA key a root job card names for its owner, or None: for a
+    grant that is under another grant, a card that does not read, or a card
+    that names no ML-DSA key."""
+    from vouch.job import _rules as job_rules
+
+    subject = grant.get("credentialSubject")
+    if not isinstance(subject, Mapping):
+        return None
+    links = subject.get("delegationChain")
+    if "parentGrantDigest" in subject or (isinstance(links, list) and links):
+        return None
+    job = job_rules.job_of(grant)
+    if job is None:
+        return None
+    try:
+        card = job_rules.rule("job.validate", card=job)["card"]
+    except (ValueError, KeyError, TypeError):
+        return None
+    return _mldsa_raw(card.get("mldsaPublicKey") if isinstance(card, Mapping) else None)
+
+
+def _card_owner_pinned(credential: Any, keys: Mapping[str, Any]) -> bool:
+    """True when the credential's chain starts with a job card whose owner is
+    pinned in ``keys`` with an ML-DSA key, and the card names that same key.
+    Only such a call may carry the Ed25519 proof alone under
+    ``requirePostQuantum``: the card itself still needs both proofs, under
+    the owner's pinned keys."""
+    root = _chain_root(credential)
+    named = _root_card_mldsa(root) if root is not None else None
+    if named is None:
+        return False
+    owner = _issuer_did(root)
+    pin = keys.get(owner) if owner is not None else None
+    return pin is not None and _mldsa_raw(pin.mldsa) == named
 
 
 #: Said after the first allowed line a program with no logging set up sees.
@@ -2926,6 +3110,7 @@ def _with(decision: Decision, **extra: Any) -> Decision:
             values[key] = value
     out = Decision(**values)
     out._keep_case(kept if kept is not None else case, out.reason, out.detail, time)
+    out._keep_one_signature(decision.one_signature)
     return out
 
 
@@ -3000,6 +3185,82 @@ def _caps_spending(link: Any) -> bool:
     for name in ("parentCredential", "credentialSubject", "intent", "policy"):
         policy = policy.get(name) if isinstance(policy, dict) else None
     return isinstance(policy, dict) and policy.get("maxSpend") is not None
+
+
+#: A job card may count by an argument the tool never reads, so the call says
+#: one number there and the tool runs with another.
+_NOT_TAKEN = Decision(
+    False,
+    "outside the job card",
+    "the call has an argument this tool does not take",
+    code="job_outside",
+)
+_NOT_LISTED = Decision(
+    False,
+    "outside the job card",
+    "this tool takes any argument, and the call has one that the tool does not list",
+    code="job_outside",
+)
+
+
+#: The credential of a call that other guards of the same tool just let
+#: through, and where those guards remember the credentials they saw.
+_counted: "contextvars.ContextVar[Tuple[Any, Sequence[Any]]]" = contextvars.ContextVar(
+    "vouch_counted", default=(None, ())
+)
+
+
+@contextlib.contextmanager
+def counted_already(credential: Any, replay_stores: Sequence[Any]) -> Iterator[None]:
+    """While a tool's second guard checks a call: its first guard marked and
+    counted ``credential`` a moment ago, for this very call. In a replay store
+    they share, one of ``replay_stores``, that is no second use, and neither is
+    it in a job counter they share. Every other check is made as always. No
+    ``replay_stores``: this guard is the first."""
+    token = _counted.set((credential, replay_stores))
+    try:
+        yield
+    finally:
+        _counted.reset(token)
+
+
+def _counted_before(credential: Any) -> Sequence[Any]:
+    """The replay stores of the guards that just let ``credential`` through."""
+    counted, stores = _counted.get()
+    return stores if counted == credential else ()
+
+
+def _same_store(one: Any, other: Any) -> bool:
+    """Whether two replay stores are one: the same object, or the same place
+    on the same Redis server, as each guard connects to it by itself."""
+    from vouch.replay import RedisReplayStore
+
+    if one is other:
+        return True
+    if type(one) is not RedisReplayStore or type(other) is not RedisReplayStore:
+        return False
+    pools = [getattr(store._redis, "connection_pool", None) for store in (one, other)]
+    places = [getattr(pool, "connection_kwargs", None) for pool in pools]
+    return one._prefix == other._prefix and (
+        one._redis is other._redis or (bool(places[0]) and places[0] == places[1])
+    )
+
+
+def _not_taken(credential: Mapping[str, Any], call: Call) -> Optional[Decision]:
+    """The refusal of a call under a job card that sends an argument the tool
+    may not read, or None."""
+    from vouch.job import _rules as job_rules
+
+    if call.takes is None and not call.takes_any:
+        return None
+    sent = set(call.arguments or {})
+    if sent <= set(call.takes or ()):
+        return None
+    if not call.takes_any:
+        return _NOT_TAKEN
+    links = credential["credentialSubject"]["delegationChain"]
+    named = job_rules.arguments_named(links[0]["parentCredential"], call.action)
+    return None if not named or (not call.takes and sent <= named) else _NOT_LISTED
 
 
 def _job_resource(claimed: Any, arguments: Mapping[str, Any]) -> Optional[str]:
@@ -3192,6 +3453,13 @@ def _peek(raw: Any, max_bytes: int) -> Optional[Dict[str, Any]]:
         return _parse_credential(raw, max_bytes)[0]
     except Exception:  # noqa: BLE001 - the check itself refuses it
         return None
+
+
+def may_be_under_a_card(raw: Any, max_bytes: int) -> bool:
+    """False when a credential holds no grant, so it is under no job card. For
+    an adapter that looks more up for a call that may be."""
+    credential = _peek(raw, max_bytes)
+    return credential is not None and _has_chain(credential)
 
 
 def _has_chain(credential: Dict[str, Any]) -> bool:

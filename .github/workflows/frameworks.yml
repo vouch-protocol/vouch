@@ -1,0 +1,93 @@
+name: Agent frameworks
+
+# Runs the tool wrapper tests with the real agent frameworks installed. The
+# main test job installs none of them, so these tests skip there.
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'vouch/**'
+      - 'core/**'
+      - 'tests/**'
+      - 'pyproject.toml'
+      - '.github/workflows/frameworks.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'vouch/**'
+      - 'core/**'
+      - 'tests/**'
+      - 'pyproject.toml'
+      - '.github/workflows/frameworks.yml'
+
+permissions:
+  contents: read
+
+# A newer push to the same pull request cancels the older run. Runs on main
+# each get their own group, so they are never cancelled.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  frameworks:
+    name: Tools in ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: most frameworks
+            extras: dev,mcp,mcp-signer,langchain,langgraph,agent-framework,pydantic-ai,strands,llama-index,claude-agent-sdk,gemini-robotics,openai
+            packages: openai-agents autogen-core langchain-mcp-adapters
+            modules: langchain_core,langgraph,agent_framework,pydantic_ai,strands,llama_index.core,claude_agent_sdk,google.genai,agents,autogen_core,langchain_mcp_adapters
+          # CrewAI pins many packages, so it gets an install of its own.
+          - name: CrewAI
+            extras: dev,crewai
+            packages: ''
+            modules: crewai
+    steps:
+    - uses: actions/checkout@v7
+
+    - uses: actions/setup-python@v7
+      with:
+        python-version: '3.12'
+        cache: pip
+        cache-dependency-path: pyproject.toml
+
+    - uses: ./.github/actions/cargo-cache
+      with:
+        name: py
+        path: |
+          core/python/target
+
+    - name: Install the frameworks
+      env:
+        EXTRAS: ${{ matrix.extras }}
+        PACKAGES: ${{ matrix.packages }}
+      run: |
+        python -m pip install --upgrade pip
+        # shellcheck disable=SC2086
+        pip install -e ".[$EXTRAS]" $PACKAGES
+
+    - name: Check that each one is there
+      # A framework that is missing would only skip its tests.
+      env:
+        MODULES: ${{ matrix.modules }}
+      run: |
+        python - <<'PY'
+        import importlib
+        import os
+
+        for name in os.environ["MODULES"].split(","):
+            importlib.import_module(name)
+            print("found", name)
+        PY
+
+    - name: Run the wrapper tests
+      env:
+        MODULES: ${{ matrix.modules }}
+      run: |
+        words="importorskip\(\s*\"($(echo "$MODULES" | sed 's/\./\\./g; s/,/|/g'))"
+        mapfile -t files < <(grep -lE "$words" tests/*.py)
+        python -m pytest -q -rs -p no:cacheprovider -n auto "${files[@]}"

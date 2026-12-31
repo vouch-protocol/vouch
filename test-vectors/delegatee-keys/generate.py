@@ -24,7 +24,8 @@ keys and the answer.
 the DIDs its adapter names, and the answer. All are under a job card, with the
 owner alone pinned unless the name says otherwise. A guard asks for both
 signatures there too, and takes each agent's ML-DSA key from the card or the
-grant above it.
+grant above it. An agent whose key none of them names is checked on its
+Ed25519 proof, under the card of a pinned owner alone.
 
 ``webhooks``: a request to a Hasura webhook that gives roles to DIDs: the
 policy, the roles, the header lines and the answer. A DID with a role is one
@@ -385,7 +386,9 @@ def guards() -> List[Dict[str, Any]]:
 
     def add(name: str, credential: Any, named: Any = (), also: Any = (), **with_: Any) -> None:
         rules = [everyone, *({**everyone, "did": who.did} for who in named)]
-        keys = {p.did: p.pin() for p in [owner, *with_.get("pinned", ())]}
+        # ``owner_pinned=False``: the policy holds no key of the card's owner.
+        first = [owner] if with_.get("owner_pinned", True) else []
+        keys = {p.did: p.pin() for p in [*first, *with_.get("pinned", ())]}
         entry = {
             "name": name,
             "policy": {
@@ -421,22 +424,27 @@ def guards() -> List[Dict[str, Any]]:
         "a-grant-with-one-signature",
         call(helper, grant(lead, helper, card, both=False, **job), **under),
     )
-    add(
-        "a-grant-that-names-no-key",
-        call(helper, grant(lead, helper, card, names=False, **job), **under),
-    )
-    add("a-card-that-names-no-key", call(lead, bare, **under))
+    # Nothing names the caller's key: under a pinned owner's card its Ed25519
+    # proof is checked. Not for a caller this server names, nor for a card
+    # whose owner is not pinned.
+    unnamed = grant(lead, helper, card, names=False, **job)
+    add("good-a-grant-that-names-no-key", call(helper, unnamed, **under))
+    add("a-grant-that-names-no-key-for-a-named-helper", call(helper, unnamed, **under), [helper])
+    add("good-a-card-that-names-no-key", call(lead, bare, **under))
+    add("a-card-that-names-no-key-and-no-pin", call(lead, bare, **under), owner_pinned=False)
     add("good-a-card-that-names-no-key-and-a-pin", call(lead, bare, **under), pinned=[lead])
     add("a-card-with-a-key-added-on-the-way", call(lead, {**card, "proof": bare["proof"]}, **under))
     add("a-call-with-a-key-of-its-own", call(borrowed, part, **under))
-    # One signature is enough where the policy says so and no grant names a key.
+    # One signature is enough where no grant names a key: under a pinned
+    # owner's card, or where the policy says so.
     lax = {"credential": {"requirePostQuantum": False}}
     plain = grant(lead, helper, bare, names=False, both=False, **job)
 
     def alone() -> Any:
         return call(helper, plain, **under, both=False)
 
-    add("one-signature-each", alone())
+    add("good-one-signature-each", alone())
+    add("one-signature-each-and-no-pin", alone(), owner_pinned=False)
     add("good-one-signature-each-where-the-policy-says-so", alone(), more=lax)
     add(
         "a-named-key-needs-its-proof-all-the-same",

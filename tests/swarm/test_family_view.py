@@ -15,7 +15,7 @@ import time
 import urllib.error
 import urllib.request
 from pathlib import Path
-from typing import Any, Dict, List, Tuple
+from typing import Any, Callable, Dict, List, Tuple
 
 import pytest
 
@@ -68,8 +68,9 @@ def _family(swarm: Swarm) -> Dict[str, Any]:
         return family_as(_owner_store(swarm), swarm.owner, swarm.card)
 
 
-def _story(swarm: Swarm) -> Dict[str, int]:
-    """Ram's story, up to the stop. Returns what ran."""
+def _story(swarm: Swarm, before_the_wait: Callable[[], None] = lambda: None) -> Dict[str, int]:
+    """Ram's story, up to the stop. Returns what ran. ``before_the_wait``
+    runs before the clock moves on two minutes."""
     swarm.make_helpers(20)
     lead, helpers = swarm.agents[0], swarm.agents[1:]
     quiet = helpers[-1]
@@ -97,6 +98,7 @@ def _story(swarm: Swarm) -> Dict[str, int]:
         ran["emails"] += bool(decision.allowed)
         ran["email_refused"] += decision.code == "job_full"
     # The quiet helper says nothing for 2 minutes while the rest go on.
+    before_the_wait()
     swarm.clock.advance(120)
     for n, agent in enumerate(swarm.agents):
         if agent is not quiet:
@@ -364,7 +366,17 @@ def _follow_the_story(swarm: Swarm, follow: Any, got: List[Any], done: threading
             break
         time.sleep(0.05)
     assert got and got[0][1] == "snapshot"
-    ran = _story(swarm)
+
+    def caught_up() -> None:
+        # A change read after it ran out is refused, so the reader must have
+        # every change so far before the clock moves on.
+        last = _family(swarm)["seq"]
+        until = time.monotonic() + 60
+        while got[-1][0] < last and reader.is_alive() and time.monotonic() < until:
+            time.sleep(0.05)
+        assert got[-1][0] >= last, "the reader fell behind the stream"
+
+    ran = _story(swarm, caught_up)
     time.sleep(1.5)  # a sweep sees the quiet helper
     swarm.owner_stop()
     assert done.wait(20), "the stream never sent the stop"
@@ -1065,6 +1077,87 @@ def test_a_stop_ends_an_open_page_stream_and_the_service_exits_at_once(tmp_path)
             proc.wait()
 
 
+# The same vitals service with a slow signer: each keepalive takes 10
+# seconds to sign. A keepalive every 0.3 seconds makes each open stream
+# ask for one soon after its snapshot.
+_SERVE_SLOW_SIGNER = _SERVE.replace(
+    "server.run()",
+    """import vouch.servers.vitals.family as _family
+_family.KEEPALIVE_SECONDS = 0.3
+_plain = _family.FamilyWatch.signed_events
+
+
+def _slow(self, asked, events):
+    if any(name == "alive" for _, name, _ in events):
+        print("slow", flush=True)
+        time.sleep(10)
+    return _plain(self, asked, events)
+
+
+_family.FamilyWatch.signed_events = _slow
+server.run()""",
+)
+
+
+def test_a_stop_ends_two_streams_at_once_while_the_signer_is_slow(tmp_path):
+    """Two pages follow the family and both wait on a slow signature when
+    Ctrl-C comes: the vitals service still stops within 3 seconds, on a
+    busy machine too. A stop never waits for a signature to finish."""
+    import http.client
+    import os
+    import signal
+    import subprocess
+    import sys
+
+    script = tmp_path / "serve.py"
+    script.write_text(_SERVE_SLOW_SIGNER, "utf-8")
+    here = str(Path(__file__).resolve().parent)
+    env = {**os.environ, "PYTHONPATH": os.pathsep.join([here, os.environ.get("PYTHONPATH", "")])}
+    proc = subprocess.Popen(
+        [sys.executable, str(script), here],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+        text=True,
+        env=env,
+    )
+    conns = []
+    try:
+        port_text, code = proc.stdout.readline().split()
+        port = int(port_text)
+        swarm = type("S", (), {"port": port})()
+        status, token, cookie, _ = _session(swarm, code)
+        assert status == 200
+        for n in range(2):
+            conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+            conns.append(conn)
+            conn.request(
+                "GET",
+                "/family/events",
+                headers={
+                    "Authorization": f"Bearer {token}",
+                    "Cookie": cookie,
+                    "X-Family-Nonce": str(n) * 24,
+                },
+            )
+            stream = conn.getresponse()
+            assert stream.status == 200
+            assert stream.readline().startswith(b"id: ")
+        # Both streams are now waiting on the slow signer.
+        assert [proc.stdout.readline().strip() for _ in range(2)] == ["slow", "slow"]
+        started = time.monotonic()
+        proc.send_signal(signal.SIGINT)
+        proc.wait(timeout=20)
+        took = time.monotonic() - started
+        assert took < 3, f"the vitals service took {took:.1f} s to stop"
+        assert proc.returncode in (0, -signal.SIGINT)
+    finally:
+        for conn in conns:
+            conn.close()
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait()
+
+
 def test_a_paused_agent_shows_paused_and_so_do_the_helpers_it_made(swarm):
     """The owner pauses one helper at the vitals service: the family view
     and its stream show it, and every helper below it, as paused, from the
@@ -1121,3 +1214,56 @@ def test_a_paused_agent_shows_paused_and_so_do_the_helpers_it_made(swarm):
         store.resume(word, swarm.card)
     members = {m["did"]: m for m in _family(swarm)["members"]}
     assert members[first.identity.did]["state"] == "running"
+
+
+def test_many_open_streams_share_a_few_worker_threads():
+    """Sixteen pages follow the family at once, each reading every 0.2
+    seconds: their reads and signatures run on the same few worker threads,
+    never one thread each. A stop then ends them all at once."""
+    import asyncio
+    import threading
+    from types import SimpleNamespace
+
+    from vouch.servers.vitals import family
+
+    closing = threading.Event()
+    ended = []
+
+    def slow_sign(asked, events):
+        time.sleep(0.05)
+        return b"".join(b"id: %d\n\n" % seq for seq, _, _ in events)
+
+    watch = SimpleNamespace(
+        closing=closing,
+        signed_events=slow_sign,
+        snapshot=lambda digest: {"seq": 0},
+        sweep=lambda digest: None,
+        since=lambda digest, seq: ([], seq),
+        title=lambda digest: "",
+        close_stream=ended.append,
+    )
+
+    def workers():
+        return [t for t in threading.enumerate() if t.name == "vouch-family-stream"]
+
+    most = []
+
+    async def follow(n):
+        async for _ in family.stream(watch, f"card-{n}", None):
+            pass
+
+    async def main():
+        tasks = [asyncio.ensure_future(follow(n)) for n in range(family.MAX_STREAMS)]
+        for _ in range(20):
+            await asyncio.sleep(0.05)
+            most.append(len(workers()))
+        closing.set()
+        started = time.monotonic()
+        await asyncio.wait_for(asyncio.gather(*tasks), timeout=5)
+        return time.monotonic() - started
+
+    took = asyncio.run(main())
+    assert len(ended) == family.MAX_STREAMS
+    assert max(most) == family.STREAM_WORKERS
+    assert len(workers()) == family.STREAM_WORKERS
+    assert took < 0.5, f"the streams took {took:.1f} s to end"

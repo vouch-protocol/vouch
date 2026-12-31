@@ -31,6 +31,8 @@ credentials produced here.
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import contextvars
 import copy
 import functools
@@ -49,8 +51,10 @@ from typing import (
     Callable,
     Dict,
     Iterable,
+    Iterator,
     List,
     Mapping,
+    NamedTuple,
     NoReturn,
     Optional,
     Sequence,
@@ -66,6 +70,7 @@ from vouch._operator_grant import (
     check_credential,
     checks_so_far,
     intent_copy,
+    held_grant,
     signer_grant,
 )
 from vouch._template import field_names, fill_template, plain_number
@@ -81,6 +86,9 @@ from vouch.keys import (
     passphrase_from_env,
 )
 from vouch.signer import ParentCredential, Signer
+
+if TYPE_CHECKING:
+    from vouch.guard import Decision, Guard
 from vouch._renamed import renamed
 
 if TYPE_CHECKING:
@@ -171,25 +179,39 @@ class SigningRefusedError(PermissionError):
     (None otherwise).
     """
 
-    def __init__(self, *args: Any, signer_said: Optional[str] = None) -> None:
+    def __init__(
+        self,
+        *args: Any,
+        signer_said: Optional[str] = None,
+        decision: Optional["Decision"] = None,
+    ) -> None:
         """``signer_said`` is what the signer or the grant check itself said,
         when the message puts words around it. Only those words can give the
-        code; words from anywhere else never do."""
+        code; words from anywhere else never do. ``decision`` is the guard's,
+        when a wrapper's own ``guard=`` refused the call: its help and code
+        are this error's."""
         super().__init__(*args)
         self._signer_said = signer_said
+        self.decision = decision
 
     @property
     def help(self) -> Optional[str]:
         """What to do next, in one or two plain sentences, or None."""
         from vouch._help import help_for
 
-        return help_for(str(self))
+        decision = getattr(self, "decision", None)
+        return help_for(str(self)) if decision is None else decision.help
 
     @property
     def code(self) -> Optional[str]:
-        """The fixed code when a grant is the reason, or None. It is spelled
-        the same in every language."""
+        """The fixed code when a grant is the reason, or the guard given as
+        ``guard=`` refused the call, or None. It is spelled the same in every
+        language."""
         from vouch._help import code_for
+
+        decision = getattr(self, "decision", None)
+        if decision is not None:
+            return decision.code
 
         # A subclass that skips this __init__ has no signer's words.
         return code_for(str(self)) or code_for(getattr(self, "_signer_said", None))
@@ -394,16 +416,50 @@ def _shown(value: Any) -> str:
     return text if len(text) <= 60 else text[:57] + "..."
 
 
-def signing_grant(name: str, signer: Any, parent: Any, not_run: str = "was not run") -> Under:
+def names_card(resource: Any) -> Callable[[ParentCredential], bool]:
+    """Whether ``resource`` is on the job card a lead keeps: then a credential
+    for it is one under that card (see :func:`vouch._operator_grant.held_grant`)."""
+
+    def for_grant(held: ParentCredential) -> bool:
+        granted = _parent_intent(held).get("resource")
+        return isinstance(resource, str) and resource.split("/")[0] == granted
+
+    return for_grant
+
+
+def for_card(action: str, target: Any = None) -> Callable[[ParentCredential], bool]:
+    """Whether a tool call is one for the job card a lead keeps: the card
+    names its action, and its target when that is plain text."""
+
+    def for_grant(held: ParentCredential) -> bool:
+        granted = _parent_intent(held)
+        actions = granted.get("action")
+        named = action == actions or (isinstance(actions, list) and action in actions)
+        return named and (not _as_text(target) or target == granted.get("target"))
+
+    return for_grant
+
+
+def signing_grant(
+    name: str,
+    signer: Any,
+    parent: Any,
+    not_run: str = "was not run",
+    *,
+    action: Optional[str] = None,
+    target: Any = None,
+) -> Under:
     """What a call to ``name`` is signed under (see :func:`signer_grant`):
-    ``parent``, else the grant ``VOUCH_GRANT`` names, else none.
+    ``parent``, else the grant ``signer`` holds, else the one ``VOUCH_GRANT``
+    names, else none. ``action`` (default: ``name``) and ``target`` say
+    whether a call of a lead is for the job card it keeps.
 
     Raises:
         SigningRefusedError: the grant cannot be used, so the call must not
             run: "<name> <not_run>: <why>".
     """
     try:
-        return signer_grant(signer, parent)
+        return signer_grant(signer, parent, for_card(action or name, target))
     except OperatorGrantError as e:
         raise SigningRefusedError(f"{name} {not_run}: {e}") from e
     except Exception as e:  # noqa: BLE001 - only a grant can fail here, and it refuses
@@ -488,6 +544,232 @@ def tell_signed(
     # on_signed may have signed something of its own (an audit note), which
     # made that current: the call runs with its own credential.
     _current_credential.set(credential)
+
+
+async def in_thread(func: Callable[..., Any], *args: Any) -> Any:
+    """``func(*args)``, on a worker thread so that the event loop keeps
+    running. Under an event loop that is not asyncio's it runs here."""
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        return func(*args)
+    return await asyncio.to_thread(func, *args)
+
+
+def session_passes(signer: Any, credential: Dict[str, Any]) -> Dict[str, Any]:
+    """What goes with a call under a job card that a vitals service counts:
+    the agent's job pass and its proof for this ``credential``, as
+    :class:`vouch.guard.Call` takes them. ``{}`` for any other call, and for a
+    ``signer`` that is not an ``AgentIdentity``, which has no heartbeats. The
+    pass is fetched from the vitals service when the one held runs out."""
+    from vouch.agent import AgentIdentity
+    from vouch.job._rules import pass_context
+
+    if not isinstance(signer, AgentIdentity) or pass_context(credential) is None:
+        return {}
+    return {"live_pass": signer.job_pass, "session_proof": signer.session_proof(credential)}
+
+
+def guard_setting(guard: Any) -> Optional["Guard"]:
+    """``guard=`` as a wrapper takes it.
+
+    Raises:
+      TypeError: it is not a :class:`vouch.Guard`.
+    """
+    for one in _wrapped.guards_in(guard):
+        from vouch.guard import Guard
+
+        if not isinstance(one, Guard):
+            raise TypeError(f"guard= takes a vouch.Guard, not a {type(one).__name__}")
+    return guard
+
+
+class GuardCheck(NamedTuple):
+    """A signed call on its way to its tool. :meth:`run` (or :meth:`arun`,
+    which leaves the event loop free) comes after the call is signed and kept
+    by ``on_signed``, right before the tool: the wrapper's own ``guard=``, when
+    there is one, has to allow the call (each of them, for a tool that was given
+    several: the job card still counts one call), and under a job card the arguments
+    must still be the ones that were signed. ``now`` gives the arguments as
+    the tool would get them at that moment, and ``takes`` says which arguments
+    the tool takes (:func:`vouch.guard._resource.what_it_takes`), for one that
+    is handed the model's arguments before anything checked them: the guard
+    refuses one the tool does not take."""
+
+    guard: Optional["Guard"]
+    signer: Any
+    parent: Optional[ParentCredential]
+    name: str
+    action: str
+    now: Callable[[], Mapping[str, Any]]
+    credential: Optional[Dict[str, Any]]
+    takes: Mapping[str, Any] = {}
+
+    def run(self) -> None:
+        """Returns when the tool may run with the arguments it has now.
+
+        Raises:
+          SigningRefusedError: the guard refuses the call, or its arguments
+            changed since it was signed, so the tool must not run. ``code``
+            and ``help`` are the guard's.
+        """
+        with _none_current_on_failure():
+            for guard, counted in self._guards():
+                self._settle(self._decide(guard, counted), counted)
+            self._still_signed()
+
+    async def arun(self) -> None:
+        """:meth:`run` for an async call: the guard, which may read a file or
+        ask a server, checks it on a worker thread. A call that is cancelled
+        meanwhile leaves no credential current."""
+        with _none_current_on_failure():
+            for guard, counted in self._guards():
+                self._settle(await in_thread(self._decide, guard, counted), counted)
+            self._still_signed()
+
+    @contextlib.contextmanager
+    def counted(self) -> Iterator[None]:
+        """Around the tool, once :meth:`run` returned: when a call the guard
+        counted then fails, its error says that it still counts."""
+        try:
+            yield
+        except Exception as e:
+            if self.guard is not None:
+                _say_it_counted(self.name, e)
+            raise
+
+    def _guards(self) -> List[Tuple["Guard", bool]]:
+        """Each guard, and whether one before it counted the call."""
+        return [(guard, at > 0) for at, guard in enumerate(_wrapped.guards_in(self.guard))]
+
+    def _decide(self, guard: "Guard", counted: bool) -> Union["Decision", str]:
+        """What ``guard`` decides, or why there is no decision."""
+        from vouch.guard import Decision
+        from vouch.guard._engine import counted_already
+        from vouch.guard._resource import json_ready
+
+        if self.credential is None or _job_card_id(self.parent) is None:
+            return "guard= checks calls under a job card, and this call is under none"
+        try:
+            before = [one for one, _ in self._guards()]
+            before = before[: next(at for at, one in enumerate(before) if one is guard)]
+            with counted_already(self.credential, [one.replay_store for one in before]):
+                decision = guard.check_call(
+                    {
+                        "action": self.action,
+                        "arguments": json_ready(dict(self.now())),
+                        "credential": self.credential,
+                    },
+                    **self.takes,
+                    **session_passes(self.signer, self.credential),
+                )
+        except Exception as e:  # noqa: BLE001 - a check that fails refuses the call
+            logger.warning("The guard could not check %s: %s", self.name, type(e).__name__)
+            return "the guard could not check it"
+        if not isinstance(decision, Decision):
+            return "the guard gave no decision"
+        return decision
+
+    def _settle(self, decision: Union["Decision", str], counted: bool) -> None:
+        still = ". Another guard let it through first, so the call still counts" if counted else ""
+        if isinstance(decision, str):
+            raise SigningRefusedError(f"{self.name} was not run: {decision}{still}")
+        if decision.allowed is True:
+            return
+        why = f"{decision.reason} ({decision.detail})" if decision.detail else decision.reason
+        raise SigningRefusedError(
+            f"{self.name} was not run: the guard refused it: {why}{still}", decision=decision
+        )
+
+    def _still_signed(self) -> None:
+        """Whether a call under a job card would still sign for the same
+        arguments. The caller keeps the lists and dicts it passed, and may
+        have changed them while the guard was asked."""
+        from vouch.job import _rules as job_rules
+
+        card_id = None if self.credential is None else _job_card_id(self.parent)
+        if self.credential is None or card_id is None:
+            return
+        try:
+            resource = job_rules.call_resource(card_id, self.now())
+        except Exception as e:  # noqa: BLE001 - what cannot be hashed is not what was signed
+            resource = type(e).__name__
+        if resource != self.credential["credentialSubject"]["intent"]["resource"]:
+            raise SigningRefusedError(
+                f"{self.name} was not run: its arguments changed after the call was signed"
+            )
+
+
+@contextlib.contextmanager
+def _none_current_on_failure() -> Iterator[None]:
+    """A call that stops here, a cancelled one too, leaves no credential current."""
+    try:
+        yield
+    except BaseException:
+        _current_credential.set(None)
+        raise
+
+
+def _say_it_counted(name: str, error: Exception) -> None:
+    """Tell whoever reads ``error``, or the log, that the failed call counts."""
+    said = f"{name} was let through under its job card before it failed, so the call still counts."
+    logger.warning("%s", said)
+    add_note = getattr(error, "add_note", None)  # Python 3.11 and later
+    if callable(add_note):
+        add_note(said)
+
+
+#: A call about to run: the signed call (None: the tool around this function
+#: signed it already), and what runs the tool.
+Ready = Tuple[Optional[GuardCheck], Callable[[], Any]]
+
+
+def run_signed(
+    prepare: Callable[[], Ready],
+    refused: Optional[Callable[[SigningRefusedError], Any]] = None,
+    by: Any = None,
+) -> Any:
+    """One call of a tool, in the order every wrapper keeps: ``prepare`` signs
+    it, the guard given allows it, its arguments are still the signed ones,
+    and only then the tool runs. ``refused`` gives the answer to a refused
+    call; without it the refusal is raised. ``by`` is the signing wrapper, for
+    :func:`vouch._wrapped.note`.
+
+    Raises:
+      SigningRefusedError: the call must not run.
+    """
+    try:
+        check, tool = prepare()
+        if check is not None:
+            check.run()
+    except SigningRefusedError as e:
+        _wrapped.note(by, e)
+        if refused is None:
+            raise
+        return refused(e)
+    _wrapped.note(by)
+    with _wrapped.nothing_handed(), contextlib.nullcontext() if check is None else check.counted():
+        return tool()
+
+
+async def arun_signed(
+    prepare: Callable[[], Ready],
+    refused: Optional[Callable[[SigningRefusedError], Any]] = None,
+    by: Any = None,
+) -> Any:
+    """:func:`run_signed` for a tool that is awaited."""
+    try:
+        check, tool = prepare()
+        if check is not None:
+            await check.arun()
+    except SigningRefusedError as e:
+        _wrapped.note(by, e)
+        if refused is None:
+            raise
+        return refused(e)
+    _wrapped.note(by)
+    with _wrapped.nothing_handed(), contextlib.nullcontext() if check is None else check.counted():
+        return await tool()
 
 
 class _Look:
@@ -910,14 +1192,6 @@ def current_token_header(header: str = "Vouch-Credential") -> Dict[str, str]:
     return {header: json.dumps(cred)}
 
 
-def _post_quantum_of(settings: Dict[str, Any]) -> Dict[str, bool]:
-    """The ``post_quantum`` option a wrapper's settings name, for
-    :func:`sign_intent`: none when they name none, so its default (both
-    proofs) holds."""
-    chosen = settings.get("post_quantum")
-    return {} if chosen is None else {"post_quantum": bool(chosen)}
-
-
 @renamed(parent="parent_credential")
 def sign_intent(
     action: str,
@@ -930,7 +1204,7 @@ def sign_intent(
     parent_credential: Optional[ParentCredential] = None,
     publish: bool = True,
     valid_seconds: Optional[int] = None,
-    post_quantum: bool = True,
+    post_quantum: Optional[bool] = None,
 ) -> Optional[Dict[str, Any]]:
     """Sign a single intent and (by default) publish it as the current credential.
 
@@ -945,9 +1219,11 @@ def sign_intent(
     Pass ``parent_credential`` (a delegation grant credential from
     :func:`delegate`, or the grant chain a delegatee was handed) to chain this
     credential under it; the protocol's resource-narrowing rule (§9.3) is
-    enforced - a child can only narrow the granted authority. Without it, the
-    grant the environment variable ``VOUCH_GRANT`` names is used, when there
-    is one.
+    enforced - a child can only narrow the granted authority. Without it, a
+    helper (:meth:`vouch.AgentIdentity.helper`) given as ``signer`` signs
+    under the grant it holds, and so does the agent that made it for a
+    ``resource`` on that job card. Else the grant the environment variable
+    ``VOUCH_GRANT`` names is used, when there is one.
 
     The credential carries two proofs by default, Ed25519 and ML-DSA (and
     SLH-DSA too when the signer holds that key). ``post_quantum=False`` signs
@@ -977,8 +1253,9 @@ def sign_intent(
     """
     if publish:
         _current_credential.set(None)
+    under = signer_grant(signer, parent_credential, names_card(resource))
     return _sign_under(
-        signer_grant(signer, parent_credential),
+        under,
         action,
         target=target,
         resource=resource,
@@ -987,7 +1264,7 @@ def sign_intent(
         extra=extra,
         publish=publish,
         valid_seconds=valid_seconds,
-        post_quantum=post_quantum,
+        **proofs_for(_wrapped.post_quantum_setting(post_quantum)),
     )
 
 
@@ -1041,6 +1318,32 @@ def _job_card_id(parent: Optional[ParentCredential]) -> Optional[str]:
     if not isinstance(granted, str) or "/" in granted:
         return None
     return card_id_of(granted)
+
+
+def card_resource(
+    parent: Optional[ParentCredential], action: str, target: str, arguments: Any
+) -> Optional[str]:
+    """What a call signed under a job card acts on: ``job:<card
+    id>/sha256:<hash of its arguments>``, whatever ``resource=`` or a server's
+    template says. None when ``parent`` is not a job card or a grant under
+    one. Every wrapper that signs a call asks here.
+
+    Raises:
+      ValueError: the call is off the card, or its arguments cannot be hashed.
+    """
+    card_id = _job_card_id(parent)
+    if card_id is None:
+        return None
+    if not isinstance(arguments, Mapping):
+        raise ValueError("a call under a job card takes its arguments by name")
+    return _job_call(card_id, parent, action, target, arguments)
+
+
+def proofs_for(post_quantum: Optional[bool]) -> Dict[str, bool]:
+    """The ``post_quantum`` option a wrapper signs one call with. What was
+    chosen counts. Else the call is signed as :func:`sign_intent` signs by
+    default, with both proofs."""
+    return {} if post_quantum is None else {"post_quantum": post_quantum}
 
 
 def _job_call(
@@ -1131,7 +1434,7 @@ def delegate(
     parent_credential: Optional[ParentCredential] = None,
     max_spend: Optional[Union[int, float]] = None,
     policy: Optional[Dict[str, Any]] = None,
-    post_quantum: bool = True,
+    post_quantum: Optional[bool] = None,
 ) -> Optional[Union[Dict[str, Any], List[Dict[str, Any]]]]:
     """Issue a delegation grant in one call (the principal/supervisor side).
 
@@ -1172,7 +1475,10 @@ def delegate(
     When the environment variable ``VOUCH_GRANT`` names the grant this agent
     holds, leave ``parent_credential`` out: the sub-grant is made under that
     grant, and what comes back is the whole chain (a list), ready to hand to
-    ``to``.
+    ``to``. The same goes for a helper made under a job card
+    (:meth:`vouch.AgentIdentity.helper`) as ``signer``: the sub-grant is made
+    under the grant it holds, and ``to`` signs its calls with the chain that
+    comes back, ``worker.sign_call(..., parent_credential=chain)``.
 
     The grant carries two proofs, Ed25519 and ML-DSA. ``post_quantum=False``
     signs it with the Ed25519 key alone, for a key held elsewhere (a key
@@ -1184,8 +1490,8 @@ def delegate(
     :func:`signed` or :func:`sign_tools`). ``policy`` sets the grant's other
     policy keys; a sub-grant may only make them stricter.
 
-    Returns the signed grant credential (under ``VOUCH_GRANT``, the grant
-    chain), or ``None`` if no identity resolved.
+    Returns the signed grant credential (under ``VOUCH_GRANT``, or the grant
+    ``signer`` holds, the grant chain), or ``None`` if no identity resolved.
 
     Raises:
       ValueError: ``max_spend`` is not a finite number of zero or more,
@@ -1212,7 +1518,8 @@ def delegate(
         grant_policy = dict(grant_policy or {})
         grant_policy["maxSpend"] = check_amount(max_spend, "max_spend")
 
-    under = signer_grant(signer, parent_credential)
+    held = held_grant(signer, names_card(resource)) if parent_credential is None else None
+    under = signer_grant(signer, parent_credential if held is None else held)
     resolved = resolve_signer(signer)
     if resolved is None:
         return None
@@ -1224,12 +1531,39 @@ def delegate(
         intent.update(delegatee_members(to))
     if grant_policy is not None:
         intent["policy"] = grant_policy
-    return under.grant(
+    chosen = _wrapped.post_quantum_setting(post_quantum)
+    proofs = {} if chosen is None else {"post_quantum": chosen}
+    made = _grant_under(
+        under,
         resolved,
         intent,
         valid_seconds=valid_seconds,
         reputation_score=reputation_score,
-        post_quantum=_bool_setting(post_quantum),
+        **proofs,
+    )
+    if held is None:
+        return made
+    from vouch.delegation.grants import grant_chain
+
+    return grant_chain(held, made)
+
+
+def _grant_under(
+    under: Under,
+    signer: Signer,
+    intent: Dict[str, Any],
+    *,
+    valid_seconds: Optional[int],
+    reputation_score: Optional[int],
+    post_quantum: bool = True,
+) -> Union[Dict[str, Any], List[Dict[str, Any]]]:
+    """:func:`delegate`, once it is known what the grant is made under."""
+    return under.grant(
+        signer,
+        intent,
+        valid_seconds=valid_seconds,
+        reputation_score=reputation_score,
+        post_quantum=post_quantum,
     )
 
 
@@ -1512,6 +1846,57 @@ def check_layout(
     )
 
 
+class Injected(NamedTuple):
+    """The objects a framework itself passes to a tool, which are no part of
+    the call. ``is_object`` tells one from the argument's name and its value:
+    a tool may have an argument of its own by the same name, and that one is
+    signed. ``names`` are the parameters they come in: one that is None by
+    default is not an argument the call left out."""
+
+    names: Tuple[str, ...]
+    is_object: Callable[[str, Any], bool]
+
+
+#: What JSON writes, and what it would have to be written as.
+_PLAIN = (type(None), str, bytes, bytearray, int, float, complex, list, tuple, dict, set, frozenset)
+
+
+def _holds_data(value: Any) -> bool:
+    """``value`` is plain data, or an object that JSON can write as such:
+    something a caller could choose, and no object the program made."""
+    from vouch.guard._resource import json_ready
+
+    return isinstance(value, _PLAIN) or json_ready(value) is not value
+
+
+def without_skipped(
+    arguments: Mapping[str, Any],
+    skip: Iterable[str],
+    parent: Optional[ParentCredential],
+    first: Optional[str] = None,
+) -> Dict[str, Any]:
+    """``arguments`` without the ones ``skip_arguments=`` names. Under a job
+    card every value the tool gets is signed, so there only an object may be
+    left out (a session, a client), never plain data. ``first`` is the
+    function's first parameter: its ``self`` or ``cls`` is the object the
+    method is called on.
+
+    Raises:
+      ValueError: under a job card, one that is left out holds plain data.
+    """
+    names = set(skip)
+    if _job_card_id(parent) is not None:
+        for name in names.intersection(arguments):
+            value = arguments[name]
+            own = name == first and name in ("self", "cls") and not isinstance(value, _PLAIN)
+            if not own and _holds_data(value):
+                raise ValueError(
+                    f"skip_arguments leaves out {name!r}, and under a job card every value the "
+                    "tool gets is signed: take it out of skip_arguments"
+                )
+    return {name: value for name, value in arguments.items() if name not in names}
+
+
 def with_own_defaults(
     func: Callable[..., Any], arguments: Dict[str, Any], skip: Iterable[str] = ()
 ) -> Dict[str, Any]:
@@ -1594,6 +1979,13 @@ def call_arguments(
     return out
 
 
+def _takes_more_by_position(func: Callable[..., Any]) -> bool:
+    """Whether ``func`` has ``*args``."""
+    sig = _naming_signature(func)[0]
+    kinds = [] if sig is None else [p.kind for p in sig.parameters.values()]
+    return inspect.Parameter.VAR_POSITIONAL in kinds
+
+
 def check_fits(func: Callable, args: tuple, kwargs: Dict[str, Any], injected: bool) -> None:
     """Raise the ``TypeError`` of a call that does not fit ``func``'s
     arguments before anything is signed for it, so no credential is current
@@ -1607,6 +1999,26 @@ def check_fits(func: Callable, args: tuple, kwargs: Dict[str, Any], injected: bo
         sig.bind(*args, **kwargs)
     except TypeError as e:
         raise TypeError(f"{getattr(func, '__name__', 'the function')}(): {e}") from None
+
+
+def what_a_function_takes(func: Callable[..., Any], schema: Any = None) -> Dict[str, Any]:
+    """:func:`vouch.guard._resource.what_it_takes` for a tool made from
+    ``func``. A call that does not fit a function never runs, so this is only
+    for one that takes any argument (``**kwargs``, its own or a decorator's),
+    or whose arguments Python cannot read. It takes its own, those of the
+    tool's JSON ``schema`` when it has one, and any other."""
+    from vouch.guard._resource import what_it_takes
+
+    spread = inspect.Parameter.VAR_KEYWORD
+    named, outer = _naming_signature(func)[0], _call_signature(func)
+    seen = [p for sig in (named, outer) if sig is not None for p in sig.parameters.values()]
+    if named is not None and all(p.kind is not spread for p in seen):
+        return {}
+    own = [] if named is None else [p.name for p in named.parameters.values() if p.kind != spread]
+    listed = [] if schema is None else what_it_takes(schema)["takes"]
+    # A schema made from the function lists its **kwargs as one more argument.
+    whole = {p.name for p in seen if p.kind is spread}
+    return {"takes": [*own, *(n for n in listed if n not in whole)], "takes_any": True}
 
 
 def _intent_field(spec: Optional[IntentField], arguments: Dict[str, Any]) -> Optional[str]:
@@ -1704,7 +2116,8 @@ def signed(
     valid_seconds: Optional[int] = None,
     skip_arguments: Iterable[str] = (),
     amount: Optional[AmountField] = None,
-    post_quantum: bool = True,
+    post_quantum: Optional[bool] = None,
+    guard: Optional["Guard"] = None,
 ):
     """Wrap a callable so every invocation is signed before it runs.
 
@@ -1752,9 +2165,34 @@ def signed(
     refused when it is called, so none of its body runs.
 
     ``parent_credential`` is the grant to sign under: a grant from
-    :func:`delegate`, or a list of grants with the root first. Each credential made here
-    carries two proofs, Ed25519 and ML-DSA. ``post_quantum=False`` signs with
-    the Ed25519 key alone, for a verifier that takes it.
+    :func:`delegate`, or a list of grants with the root first. Without it, an
+    ``AgentIdentity`` given as ``signer`` signs under the grant it holds: pass
+    a helper itself (``signer=helper``) and its calls are signed under its job
+    card. Under a job card ``resource`` is not used: a call is signed for the
+    hash of its own arguments, and one the card does not allow is not run. Nor
+    is one whose arguments changed after it was signed. The agent that made
+    the helpers keeps its card: ``signer=lead`` signs under it the actions the
+    card names, and any other call as it would without a helper. Give the card
+    as ``parent_credential`` to hold the lead to it.
+
+    ``skip_arguments`` names arguments that are no part of the call, such as a
+    session your program passes. What you leave out is not signed, so nobody
+    can tell later what it was. Under a job card only an object may be left
+    out: a call that passes plain data in one of them is not run.
+
+    Each credential made here carries two proofs, Ed25519 and ML-DSA.
+    ``post_quantum=False`` signs with the Ed25519 key alone, for a verifier
+    that takes it.
+
+    ``guard`` (a :class:`vouch.Guard`) checks each call under a job card right
+    here, after it is signed and given to ``on_signed`` and before the
+    function runs, so the card's limits hold for a tool in this process. A
+    call the guard refuses raises :class:`SigningRefusedError` with the
+    guard's ``code``. A call that was let through stays counted when the
+    function then fails, and its error says so (a note on it, from Python
+    3.11 on, and a line in the log). Leave ``guard`` out for a function that sends the
+    credential to a server with a guard of its own: that server checks and
+    counts the call, and a second check would refuse it or count it twice.
 
     Each call is signed once. Signing a signed function again changes the
     settings you give and keeps every other one, the grant and the signer
@@ -1785,8 +2223,8 @@ def signed(
         "valid_seconds": valid_seconds,
         "skip_arguments": tuple(skip_arguments),
         "amount": amount,
-        # Given only when it is not the default.
-        "post_quantum": _wrapped.post_quantum_setting(post_quantum, signed),
+        "post_quantum": _wrapped.post_quantum_setting(post_quantum),
+        "guard": guard_setting(guard),
     }
 
     def decorate(func: Callable) -> Callable:
@@ -1810,21 +2248,26 @@ _SETTINGS = (
     "skip_arguments",
     "amount",
     "post_quantum",
+    "guard",
 )
 
 
-def _bool_setting(value: Any) -> bool:
-    """``post_quantum`` as given: True or False, else ValueError."""
-    if value is not True and value is not False:
-        raise ValueError("post_quantum is True or False")
-    return value
-
-
-def with_earlier(given: Mapping[str, Any], earlier: Mapping[str, Any]) -> Dict[str, Any]:
+def with_earlier(
+    given: Mapping[str, Any], earlier: Mapping[str, Any], around: bool = False
+) -> Dict[str, Any]:
     """The settings to sign a tool with: the ones ``given`` now and, for every
     other one, what it was signed with before. A grant, a signer or a spending
-    cap that is already on a tool is never dropped by giving another setting."""
-    return {**earlier, **{name: v for name, v in given.items() if has_options(v)}}
+    cap that is already on a tool is never dropped by giving another setting.
+
+    A guard that is on the tool stays beside another one given now, so both
+    check each call. Only when you give ``sign_tools()`` your own tool again
+    for another agent is the guard given for that agent the only one: not in
+    what goes ``around`` the tool and runs it."""
+    out = {**earlier, **{name: v for name, v in given.items() if has_options(v)}}
+    anew = earlier.get("original") is not None and _wrapped.other_agent(earlier, given)
+    if around or not anew:
+        out["guard"] = _wrapped.all_guards(earlier.get("guard"), given.get("guard"))
+    return out
 
 
 def settings_action(settings: Mapping[str, Any], tool_name: str) -> str:
@@ -1843,21 +2286,28 @@ def sign_function(
     options: Optional[bool] = None,
     default_action: Optional[str] = None,
     also_skip: Iterable[str] = (),
+    injected: Optional[Injected] = None,
+    original: Optional[_wrapped.Original] = None,
+    schema: Any = None,
+    inside: Sequence[Any] = (),
 ) -> Callable:
     """What :func:`signed` does with one function and the settings ``given``.
 
     ``options`` says whether any of them counts as a new setting (default:
     any that is given), ``default_action`` is the action when neither they nor
-    an earlier signature name one, and ``also_skip`` names arguments the
-    framework itself passes."""
+    an earlier signature name one, and ``also_skip`` names the object a method
+    is called on. ``injected`` tells the objects the framework itself passes.
+    ``original`` marks a tool that was signed where it is (see
+    :func:`vouch._wrapped.signed_copy`). ``schema`` is the JSON Schema of the
+    tool made from ``func`` (see :func:`what_a_function_takes`). ``inside``
+    are signed functions that ``func`` may go on to: when it passes its very
+    call on, they get the credential of it, and sign nothing themselves."""
     for name in given:
         if name not in _SETTINGS:
             raise TypeError(f"signing got an unexpected keyword argument {name!r}")
     if "post_quantum" in given:
-        # Only turning it off is a setting: signing's default is on.
-        chosen = given["post_quantum"]
-        if chosen is not None:
-            given = {**given, "post_quantum": _wrapped.post_quantum_setting(chosen, signed)}
+        _wrapped.post_quantum_setting(given["post_quantum"])
+    guard_setting(given.get("guard"))
     if options is None:
         options = _wrapped.new_options(func, given)
     settings = with_earlier(given, _wrapped.settings_of(func))
@@ -1870,8 +2320,11 @@ def sign_function(
     target, resource = settings.get("target"), settings.get("resource")
     signer = settings.get("signer")
     on_signed, amount = plain_on_signed(settings.get("on_signed")), settings.get("amount")
-    valid_seconds = settings.get("valid_seconds")
-    skipped = tuple(dict.fromkeys((*settings.get("skip_arguments", ()), *also_skip)))
+    valid_seconds, guard = settings.get("valid_seconds"), settings.get("guard")
+    skipped = tuple(settings.get("skip_arguments", ()))
+    of_method = tuple(also_skip)
+    not_signed = (*skipped, *of_method)
+    injected = injected or settings.get("injected")
 
     def default_target(arguments: Dict[str, Any]) -> str:
         return _derive_target(arguments) or "agent:tool-call"
@@ -1883,24 +2336,75 @@ def sign_function(
     default_resource = settings.get("default_resource", default_resource)
     for template in (target, resource):
         _check_names(
-            template if isinstance(template, str) else None, amount, func, skipped, resolved_action
+            template if isinstance(template, str) else None,
+            amount,
+            func,
+            not_signed,
+            resolved_action,
         )
     check_layout(
-        func, resolved_action, target=target, resource=resource, amount=amount, skip=skipped
+        func, resolved_action, target=target, resource=resource, amount=amount, skip=not_signed
     )
     named_by_arguments = from_arguments(target, resource, amount)
 
-    def sign_call(args: tuple, kwargs: Dict[str, Any]) -> Tuple[tuple, Dict[str, Any]]:
-        handed = _wrapped.signed_outside(wrapper)
+    def own_arguments(args: Sequence[Any], kwargs: Dict[str, Any]) -> Dict[str, Any]:
+        """The arguments by name, without the objects the framework passes."""
+        return {
+            name: value
+            for name, value in call_arguments(func, args, kwargs, skip=of_method).items()
+            if injected is None or not injected.is_object(name, value)
+        }
+
+    def this_call(args: tuple, kwargs: Dict[str, Any]) -> _wrapped.Given:
+        """What tells this call from another one of the same tool."""
+        arguments = own_arguments(args, kwargs)
+        on = args[0] if of_method and args else None
+        raw = None
+        if inside and _takes_more_by_position(func):
+            passed = {n: v for n, v in kwargs.items() if n in arguments}
+            raw = (args[1:] if of_method else args, passed)
+        free = not _wrapped.guards_in(settings.get("guard"))
+        return _wrapped.Given(func, arguments, on, raw, own_arguments, free)
+
+    def handing_on(
+        func: Any, args: tuple, kwargs: Dict[str, Any], credential: Any, chain: tuple = ()
+    ) -> Any:
+        run = functools.partial(func, *args, **kwargs)
+        if not inside:
+            return run
+        call, chain = this_call(args, kwargs), (*chain, wrapper)
+        if is_async_callable(func):
+
+            async def arun() -> Any:
+                with _wrapped.handing_down(inside, credential, call, chain):
+                    return await run()
+
+            return arun
+
+        def signed_run() -> Any:
+            with _wrapped.handing_down(inside, credential, call, chain):
+                return run()
+
+        return signed_run
+
+    def sign_call(args: tuple, kwargs: Dict[str, Any]) -> Ready:
+        if not wants_injection and _wrapped.was_handed(kwargs.get(INJECT_CREDENTIAL_KW)):
+            # A method with **kwargs passes on the one it was given.
+            kwargs = {k: v for k, v in kwargs.items() if k != INJECT_CREDENTIAL_KW}
+        handed = _wrapped.signed_outside(wrapper, lambda: this_call(args, kwargs))
         if handed is not None:  # signed by the tool made from this function
             _current_credential.set(handed.credential)
             if wants_injection:
-                return _set_injected(func, args, kwargs, handed.credential)
-            return args, kwargs
+                args, kwargs = _set_injected(func, args, kwargs, handed.credential)
+            return None, handing_on(func, args, kwargs, handed.credential, handed.chain)
         # Nothing signed yet for this call: no earlier credential may stand in for it.
         _current_credential.set(None)
+        if original is not None:
+            original.check(resolved_action)
         check_fits(func, args, kwargs, wants_injection)
-        given_under = signing_grant(resolved_action, signer, settings.get("parent_credential"))
+        given_under = signing_grant(
+            resolved_action, signer, settings.get("parent_credential"), target=target
+        )
         parent, under = given_under.parent, given_under.words
         # What the call is signed for comes from its own arguments first: a
         # call refused for them never runs, whatever the admin account set.
@@ -1911,19 +2415,24 @@ def sign_function(
             )
         arguments: Dict[str, Any] = {}
         try:
-            arguments = call_arguments(func, args, kwargs, skip=skipped)
-            filled = with_own_defaults(func, arguments, skipped)
+            arguments = own_arguments(args, kwargs)
+            arguments = without_skipped(arguments, skipped, parent, _first_parameter(func))
+            filled = with_own_defaults(func, arguments, not_signed)
+            for name in () if injected is None else injected.names:
+                if name not in arguments and filled.get(name) is None:
+                    filled.pop(name, None)
             eff_target = (
                 _intent_field(target, filled)
                 or _parent_intent(parent).get("target")
                 or default_target(arguments)
             )
-            eff_resource = _intent_field(resource, filled) or default_resource(arguments)
-            card_id = _job_card_id(parent)
-            if card_id is not None:
-                # Under a job card a call signs the hash of its own arguments,
-                # and a call off the card is refused before it is signed.
-                eff_resource = _job_call(card_id, parent, resolved_action, eff_target, arguments)
+            # Under a job card a call signs the hash of its own arguments,
+            # and a call off the card is refused before it is signed.
+            eff_resource = (
+                card_resource(parent, resolved_action, eff_target, arguments)
+                or _intent_field(resource, filled)
+                or default_resource(arguments)
+            )
             spend = call_amount(amount, filled, parent)
             # Whatever the signer would refuse in them refuses the call here.
             check_signable(
@@ -1938,28 +2447,37 @@ def sign_function(
             hint = "" if resource is not None else _resource_hint(parent, arguments)
             refuse_call(resolved_action, f"it cannot be signed{under} ({e}){hint}", e)
         found, _ = find_signer(resolved_action, signer, under=given_under)
-        if found is None:  # a person let calls that cannot be signed run unsigned
-            return _set_injected(func, args, kwargs, None) if wants_injection else (args, kwargs)
+        cred = None  # a person may let calls that cannot be signed run unsigned
         try:
-            cred = sign_intent(
-                resolved_action,
-                target=eff_target,
-                resource=eff_resource,
-                signer=found,  # the one this call found: signing does not look again
-                parent_credential=parent,
-                valid_seconds=valid_seconds,
-                extra=None if spend is None else {"amount": spend},
-                **_post_quantum_of(settings),
-            )
+            if found is not None:
+                cred = sign_intent(
+                    resolved_action,
+                    target=eff_target,
+                    resource=eff_resource,
+                    signer=found,  # the one this call found: signing does not look again
+                    parent_credential=parent,
+                    valid_seconds=valid_seconds,
+                    extra=None if spend is None else {"amount": spend},
+                    **proofs_for(settings.get("post_quantum")),
+                )
         except Exception as e:
             hint = "" if resource is not None else _resource_hint(parent, arguments)
             cannot_sign(resolved_action, f"it cannot be signed{under} ({e}){hint}", parent, e)
-            cred = None
         if cred is not None and on_signed is not None:
             tell_signed(on_signed, cred, resolved_action)
+        check = GuardCheck(
+            guard,
+            signer,
+            parent,
+            resolved_action,
+            resolved_action,
+            lambda: arguments,
+            cred,
+            what_a_function_takes(func, schema),
+        )
         if wants_injection:
-            return _set_injected(func, args, kwargs, cred)
-        return args, kwargs
+            args, kwargs = _set_injected(func, args, kwargs, cred)
+        return check, handing_on(func, args, kwargs, cred)
 
     if is_async_callable(func):
 
@@ -1968,16 +2486,14 @@ def sign_function(
             await _person.offer_identity_soon(
                 resolved_action, signer, settings.get("parent_credential"), wrapper
             )
-            args, kwargs = sign_call(args, kwargs)
-            return await func(*args, **kwargs)
+            return await arun_signed(lambda: sign_call(args, kwargs), by=wrapper)
 
         wrapper: Callable = async_wrapper
     else:
 
         @functools.wraps(func)
         def sync_wrapper(*args, **kwargs):
-            args, kwargs = sign_call(args, kwargs)
-            return func(*args, **kwargs)
+            return run_signed(lambda: sign_call(args, kwargs), by=wrapper)
 
         wrapper = sync_wrapper
 
@@ -1986,6 +2502,8 @@ def sign_function(
         skip_arguments=skipped,
         default_target=default_target,
         default_resource=default_resource,
+        injected=injected,
+        original=original,
     )
     mark_signed(wrapper, func, gives_way=True, settings=settings)
     return wrapper
@@ -2246,11 +2764,16 @@ def sign_tools(
     The framework-agnostic counterpart to the per-framework ``sign_tools``
     adapters. Plain functions (sync or ``async def``) are wrapped with
     :func:`signed`. Tool objects from LangChain, CrewAI, the OpenAI Agents SDK
-    and AutoGen are handed to that framework's ``sign_tools``, which signs them in
-    place. Anything else raises ``TypeError``: a tool is never passed through
-    unsigned::
+    and AutoGen are handed to that framework's ``sign_tools``, which gives back
+    signed copies. Anything else raises ``TypeError``: a tool is never passed
+    through unsigned::
 
         agent.tools = sign_tools([search_db, send_email])
+
+    Give each agent the list that came back for it. The same tools can be signed
+    for a lead and for each helper, and each signs its own calls. A tool object
+    you passed is signed too, for the first agent, so code that ignores the
+    list never runs it unsigned; signed for a second agent, it refuses to run.
 
     Pass ``parent_credential`` (a grant from :func:`delegate`) to chain every
     call under a delegation, narrowing-enforced; a call outside the grant
@@ -2258,6 +2781,18 @@ def sign_tools(
 
         agent.tools = sign_tools([charge_invoice], parent_credential=grant,
                               resource="invoices/{invoice_id}")
+
+    An agent that holds a grant signs under it on its own. Make a helper under
+    a job card, pass the helper itself, and every call of its tools is signed
+    under that card::
+
+        helper = lead.helper(actions=["look_up"], parent_credential=card)
+        agent.tools = sign_tools([look_up], signer=helper, guard=guard)
+
+    ``guard`` is for tools that run in this process: it checks each call
+    against the job card, and counts it, before the tool runs (see
+    :func:`signed`). Leave it out when a server with its own guard checks the
+    call.
 
     Each credential carries two proofs, Ed25519 and ML-DSA (and SLH-DSA too
     when the signer holds that key). Pass ``post_quantum=False`` to sign

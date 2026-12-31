@@ -1847,9 +1847,9 @@ Helper calls carry both signatures. \`helper\` gives a new helper both keys, and
 
 The only setup is your own pin, with both keys, as shown above. The guard reads every other key from the card and from the grants under it.
 
-A helper made with 5.0.0, or a card for a DID alone, names no second key. The guard refuses such calls, and its log says whose key is missing and what to make again.
+A helper made with 5.0.0, or a card for a DID alone, names no second key. Under a card whose owner is pinned with both keys, the guard then checks that agent's Ed25519 signature. The log and the answer (\`one_signature\`, \`oneSignature\` in TypeScript) name the agent. Make the helper or the card again, or pin the agent's ML-DSA key, and both signatures are checked. When the owner is not pinned this way, the guard refuses the call, and its log says which key to add.
 
-To take one signature instead, set \`"credential": {"requirePostQuantum": false}\` in the policy, make the card for the agent's DID alone, and pass \`post_quantum=False\` to \`helper\` and \`sign_call\`.
+To take one signature for every call, set \`"credential": {"requirePostQuantum": false}\` in the policy, make the card for the agent's DID alone, and pass \`post_quantum=False\` to \`helper\` and \`sign_call\`.
 
 A call can also fail because the policy has no ML-DSA key for a \`did:key\` it trusts. The guard's log line then says so and shows the \`trust.keys\` entry to add. The caller is not told.
 
@@ -2691,6 +2691,25 @@ The draft comes from word rules, with no model, and it does not understand your 
 - **A vague prompt gets a question.** For "Make our app better", every tool asks first, and you see one short question: what exactly should the agent do?
 
 Press **Change** to edit the draft before you sign. Read every line first. A draft is a draft.
+
+## Use the card with your agent framework
+
+From 5.1.0, your framework's tools work under the card. Make a helper, and pass it as the signer:
+
+\`\`\`python
+from vouch import sign_tools
+
+helper = lead.helper(actions=["look_up_customer"], parent_credential=card)
+tools = sign_tools([look_up_customer], signer=helper, guard=guard)
+\`\`\`
+
+- Every call is signed under the card the helper holds. You pass no grant.
+- \`guard\` checks and counts each call before the tool runs. If it says no, the tool does not run.
+- Leave \`guard\` out when the tool's server has a guard of its own. That guard counts the call.
+- Several helpers can share the same tools. Call \`sign_tools\` once for each helper, and give each one its own list.
+- When a tool fails after the guard counted the call, the call still counts, and the error says so.
+
+It is the same in LangChain, LangGraph, CrewAI, AutoGen, OpenAI, Google ADK, Pydantic AI, Microsoft Agent Framework, Strands, LlamaIndex and the Claude Agent SDK. In TypeScript, use \`signTools\`, \`signAiSdkTools\` or \`signMastraTools\` (SDK 6.1.0).
 `,
       },
       {
@@ -6162,7 +6181,7 @@ Things to know:
 - A refused call doesn't use the credential up.
 - \`SpiffeBindings\` checks every binding when you load it, and doesn't start with a forged one. For an agent at a domain (a did:web), the signature is checked when that agent calls, and a forged one is refused then. The log names it.
 - To let callers send their binding with the call, set \`accept_presented=True\` and pass \`Call(spiffe_binding=...)\`. Each binding sent this way is fully checked on that call.
-- A binding carries two signatures, Ed25519 and ML-DSA, by default. When post-quantum is asked of the agent (the default, or its call carried that proof, or you pinned its ML-DSA key), a binding counts only with both, loaded or sent with the call. Pin a did:key's ML-DSA key in \`trust.keys\`. For the Ed25519 signature alone, sign with \`post_quantum=False\` or \`vouch bind --no-post-quantum\`.
+- A binding carries two signatures, Ed25519 and ML-DSA, by default. When post-quantum is asked of the agent (the default, or that proof on its call was checked, or you pinned its ML-DSA key), a binding counts only with both, loaded or sent with the call. Under a job card whose owner you pinned with both keys, an agent whose ML-DSA key the guard does not know is checked on Ed25519, its call and its binding alike. Pin a did:key's ML-DSA key in \`trust.keys\`. For the Ed25519 signature alone, sign with \`post_quantum=False\` or \`vouch bind --no-post-quantum\`.
 
 TLS still does its job: it checks the peer's certificate against the SPIFFE trust bundle. The bridge reads the SPIFFE ID from that certificate and adds the agent check on top.
 

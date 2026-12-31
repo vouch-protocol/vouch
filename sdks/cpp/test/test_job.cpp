@@ -909,7 +909,7 @@ static void the_default_policy_asks_for_both_signatures() {
   refused(f.guard->check_call(old.sign_call("crm_lookup", args)), asks + "a grant in its chain",
           "a helper's grant with one signature");
 
-  // A card for a DID alone names no key.
+  // A card for a DID alone names no key: its Ed25519 proof is checked.
   const vouch::AgentIdentity lead = new_agent();
   vouch::JobCardOptions options;
   options.to = lead.did();
@@ -919,8 +919,9 @@ static void the_default_policy_asks_for_both_signatures() {
   options.approve = [](const std::string&, const std::string&) { return true; };
   vouch::SignCallOptions with;
   with.parent_credential = f.owner.job_card(kPrompt, options);
-  refused(f.guard->check_call(lead.sign_call("crm_lookup", args, with)),
-          "a grant does not name the ML-DSA key of " + lead.did(), "a card that names no key");
+  const vouch::Decision alone = f.guard->check_call(lead.sign_call("crm_lookup", args, with));
+  check(alone.allowed() && alone.note() == "only the Ed25519 signature was checked for " + lead.did(),
+        "a card that names no key: " + alone.reason() + " " + alone.note());
 }
 
 // helper, sign_call and check_call: a lead makes a helper under its card, the

@@ -13,20 +13,26 @@ its place. One of ours with something around it is refused with ``ValueError``.
 """
 
 import contextlib
+import copy
 import functools
 import inspect
+import threading
 import weakref
 from contextvars import ContextVar
 from typing import (
     Any,
     AsyncIterator,
     Callable,
+    ContextManager,
     Dict,
     Iterable,
     Iterator,
     List,
     Mapping,
+    NamedTuple,
     Optional,
+    Sequence,
+    Tuple,
     Union,
 )
 
@@ -163,7 +169,7 @@ def _given(value: Any) -> bool:
 
 
 def _same(before: Any, now: Any) -> bool:
-    if before is now:
+    if before is now or (isinstance(before, Guards) and any(now is one for one in before)):
         return True
     try:
         return type(before) is type(now) and bool(before == now)
@@ -171,17 +177,37 @@ def _same(before: Any, now: Any) -> bool:
         return False
 
 
-def post_quantum_setting(value: Any, func: Callable[..., Any]) -> Optional[bool]:
-    """``post_quantum`` as a setting of a signing wrapper: None when it is
-    the default of ``func`` (nothing was chosen), else True or False.
+def post_quantum_setting(value: Any) -> Optional[bool]:
+    """``post_quantum`` as a setting of a signing wrapper: True, False, or
+    None when nothing was chosen (see :func:`vouch.autosign.proofs_for`).
 
     Raises:
-      ValueError: it is not True or False.
+      ValueError: it is something else.
     """
-    if value is not True and value is not False:
+    if value is not None and value is not True and value is not False:
         raise ValueError("post_quantum is True or False")
-    default = inspect.signature(inspect.unwrap(func)).parameters["post_quantum"].default
-    return None if value is default else value
+    return value
+
+
+class Guards(Tuple[Any, ...]):
+    """The guards of a tool that was given more than one, in the order they
+    check a call: it runs only when each of them lets it through."""
+
+
+def guards_in(setting: Any) -> Tuple[Any, ...]:
+    """The guards of a ``guard`` setting: none, one, or several."""
+    if setting is None:
+        return ()
+    return tuple(setting) if isinstance(setting, Guards) else (setting,)
+
+
+def all_guards(*settings: Any) -> Any:
+    """One ``guard`` setting with every guard of ``settings``, each once."""
+    found: List[Any] = []
+    for guard in (guard for setting in settings for guard in guards_in(setting)):
+        if not any(guard is one for one in found):
+            found.append(guard)
+    return Guards(found) if len(found) > 1 else next(iter(found), None)
 
 
 def new_options(fn: Any, given: Mapping[str, Any]) -> bool:
@@ -233,54 +259,282 @@ def to_sign(fn: Any, options: Union[bool, Mapping[str, Any]]) -> Optional[Callab
     return original
 
 
+class Original:
+    """The tool you gave ``sign_tools()``, when what comes back is a signed
+    copy. Your own tool is signed too, for the first agent, so a program that
+    goes on using it never runs it unsigned. Signed for a second agent, it
+    could only sign as one of the two, so from then on it refuses to run."""
+
+    __slots__ = ("two_agents",)
+
+    def __init__(self) -> None:
+        self.two_agents = False
+
+    def check(self, name: str) -> None:
+        """Say so, when the tool was signed for two agents.
+
+        Raises:
+          SigningRefusedError: it was, so the call ``name`` must not run.
+        """
+        if self.two_agents:
+            from vouch.autosign import SigningRefusedError
+
+            raise SigningRefusedError(
+                f"{name} was not run: sign_tools() signed this tool for two agents, so it cannot "
+                "tell whose call this is. Give each agent the tools sign_tools() returned for it"
+            )
+
+
+def other_agent(before: Mapping[str, Any], given: Mapping[str, Any]) -> bool:
+    """Whether ``given`` signs as another agent than ``before``: one with
+    another DID. The same agent, loaded again or under a new grant, is no
+    other, and neither is the first one that can sign at all."""
+    now, earlier = given.get("signer"), before.get("signer")
+    if now is None or now is earlier:
+        return False
+    was = _did_of(earlier)
+    return was is not None and was != _did_of(now)
+
+
+def _did_of(signer: Any) -> Optional[str]:
+    """The DID ``signer`` signs as (None: the process's own identity), or None
+    when there is no such identity."""
+    from vouch.autosign import resolve_signer
+
+    found = resolve_signer(signer)
+    return None if found is None else found.get_did()
+
+
+def signed_copy(
+    tool: Any,
+    functions: Callable[[Any], Iterable[Any]],
+    given: Mapping[str, Any],
+    sign: Callable[[Any, Optional[Original], bool], None],
+) -> Any:
+    """A signed copy of a framework's tool object.
+
+    The copy is its own tool: signing ``tool`` again for another agent never
+    changes who signs the calls of a copy made before. ``tool`` itself is
+    signed as well when it was not (see :class:`Original`). One that was
+    signed already, by ``@signed`` or because ``sign_tools()`` returned it, is
+    left as it is.
+
+    ``functions(tool)`` are the functions the tool runs, ``given`` the
+    settings given now, and ``sign(tool, original, again)`` signs a tool where
+    it is; ``again`` says whether one that is signed gets a new signing wrapper.
+
+    Raises:
+      ValueError: the tool cannot be copied, and it is signed for another
+        agent already.
+    """
+    found = list(functions(tool))
+    marks = [settings_of(fn) for fn in found]
+    original = next((m["original"] for m in marks if m.get("original") is not None), None)
+    unsigned = not all(is_signed(fn) for fn in found)
+    before = next((m for m in marks if m), {})
+    other = other_agent(before, given)
+    again = original is not None or any(map(_given, given.values()))
+    if not unsigned and not again:
+        return tool  # signed already, and nothing new to sign it with
+    why: Optional[Exception] = None
+    try:
+        made = copy.copy(tool)
+    except Exception as e:  # noqa: BLE001 - whatever its own copying raises
+        made, why = tool, e
+    if made is tool:  # it cannot be copied, or its copy is itself
+        if not unsigned and other:
+            name = getattr(tool, "name", None) or type(tool).__name__
+            raise ValueError(
+                f"{name} is signed for another agent already, and this tool cannot be copied: "
+                "make one tool for each agent"
+            ) from why
+        sign(tool, original or Original(), again)
+        return tool
+    sign(made, None, again)
+    if unsigned:
+        sign(tool, original or Original(), again)
+    elif original is not None and other:
+        original.two_agents = True
+    elif original is not None:
+        sign(tool, original, again)
+    return made
+
+
+class SignsItself:
+    """An object of ours that signs each call of the tool it holds, with the
+    ``CallSigner`` in ``_signing``. Like a signing wrapper, it asks
+    :func:`signed_outside` first, so what is around it can hand it a call."""
+
+    _signing: Any
+
+
+def _taking_over(fn: Any) -> List[Any]:
+    """What in ``fn`` (one thing, or a list) takes a call that is handed over."""
+    marks = [
+        one if isinstance(one, SignsItself) else own_mark(one, SIGNED)
+        for one in (fn if isinstance(fn, (list, tuple)) else (fn,))
+    ]
+    return [one.wrapper() if isinstance(one, Mark) else one for one in marks if one is not None]
+
+
 class _HandOver:
     """One call whose credential is signed, on its way to the signing wrapper
     inside the tool, with that credential. Shared by every copy of the
     context, so it is good for one call and never outlives the one that made
     it. The wrapper takes the credential from here, never from whatever is
     current by then, so nothing signed in between (an ``on_signed`` that
-    signs an audit note) can stand in for it."""
+    signs an audit note) can stand in for it.
 
-    __slots__ = ("wrapper", "waiting", "credential")
+    ``passed`` tells whether a wrapper about to run was given that very call
+    (see :mod:`vouch._passed`). ``chain`` are the wrappers of one tool the
+    call went through already: none of them gets it again. It is empty for a
+    call that comes from what is around the tool."""
 
-    def __init__(self, wrapper: Any, credential: Optional[Dict[str, Any]]) -> None:
-        self.wrapper = wrapper
+    __slots__ = ("wrappers", "waiting", "credential", "passed", "chain", "_lock")
+
+    def __init__(
+        self,
+        wrappers: List[Any],
+        credential: Optional[Dict[str, Any]],
+        passed: Callable[["Given"], bool],
+        chain: Tuple[Any, ...] = (),
+    ) -> None:
+        self.wrappers = wrappers
         self.waiting = True
         self.credential = credential
+        self.passed = passed
+        self.chain = chain
+        self._lock = threading.Lock()
+
+    def take(self) -> bool:
+        """True for the one call that gets it."""
+        with self._lock:
+            taken, self.waiting = self.waiting, False
+        return taken
+
+
+class Envelope(NamedTuple):
+    """What a framework gives a function in place of the arguments: its own
+    ``request``, which holds them, and by name what it passes ``beside`` it."""
+
+    request: Any
+    beside: Mapping[str, Any]
+
+
+class Given(NamedTuple):
+    """One call of the signing wrapper of ``func``: its arguments by name
+    (without the objects a framework passes) and the object a method is called
+    on. ``raw`` are the arguments as they were passed, for a function that takes
+    ``*args``, and ``named`` gives the names such ``args`` and ``kwargs`` have
+    here. ``unguarded`` says that the wrapper has no guard: signing the call
+    again would count nothing."""
+
+    func: Any
+    arguments: Mapping[str, Any]
+    on: Any = None
+    raw: Optional[Tuple[Sequence[Any], Dict[str, Any]]] = None
+    named: Optional[Callable[[Sequence[Any], Dict[str, Any]], Mapping[str, Any]]] = None
+    unguarded: bool = False
+
+
+def _from_around(
+    arguments: Mapping[str, Any], envelope: Optional[Envelope] = None
+) -> Callable[[Given], bool]:
+    from vouch._passed import from_around
+
+    return from_around(arguments, envelope)
+
+
+def _from_method(call: Given) -> Callable[[Given], bool]:
+    from vouch._passed import from_method
+
+    return from_method(call)
 
 
 _hand_over: "ContextVar[Optional[_HandOver]]" = ContextVar("vouch_hand_over", default=None)
 
 
 @contextlib.contextmanager
-def handing_over(fn: Any, credential: Optional[Dict[str, Any]]) -> Iterator[None]:
-    """While a framework's tool runs: the call is signed already, with
-    ``credential`` (None: it runs unsigned), so the signing wrapper ``fn`` the
-    tool was made from passes that credential on in place of signing with its
-    own settings. Does nothing for any other ``fn``. Never hold it across a
-    ``yield``: see :func:`each_step_handed_over`."""
-    own = own_mark(fn, SIGNED)
-    if own is None:
-        yield
-        return
-    handed = _HandOver(own.wrapper(), credential)
+def _handing(handed: Optional[_HandOver]) -> Iterator[None]:
     token = _hand_over.set(handed)
     try:
         yield
     finally:
-        handed.waiting = False
+        if handed is not None:
+            handed.waiting = False
         _hand_over.reset(token)
 
 
+@contextlib.contextmanager
+def handing_over(
+    fn: Any, credential: Optional[Dict[str, Any]], arguments: Mapping[str, Any]
+) -> Iterator[None]:
+    """While a framework's tool runs: the call with ``arguments`` is signed
+    already, with ``credential`` (None: it runs unsigned), so the signing
+    wrapper ``fn`` the tool was made from passes that credential on in place
+    of signing with its own settings. It does so for that call alone: one with
+    other arguments is signed for itself. Does nothing for any other ``fn``.
+    Never hold it across a ``yield``: see :func:`each_step_handed_over`."""
+    wrappers = _taking_over(fn)
+    if not wrappers:
+        yield
+        return
+    with _handing(_HandOver(wrappers, credential, _from_around(arguments))):
+        yield
+
+
+def handing_down(
+    inside: Any, credential: Optional[Dict[str, Any]], call: Given, chain: Tuple[Any, ...]
+) -> ContextManager[None]:
+    """While a method of a tool runs: ``call`` is signed already, so the other
+    signed functions of that tool (``inside``) take it over when the method
+    passes that very call on. None in ``chain`` does: a call that comes back
+    to one of them is a new one."""
+    wrappers = [w for w in _taking_over(inside) if not any(w is one for one in chain)]
+    handed = _HandOver(wrappers, credential, _from_method(call), chain) if wrappers else None
+    return _handing(handed)
+
+
+def was_handed(credential: Any) -> bool:
+    """Whether ``credential`` is the one the method now running was given."""
+    handed = _hand_over.get()
+    return handed is not None and credential is not None and handed.credential is credential
+
+
+def nothing_handed() -> ContextManager[None]:
+    """While a signed function runs: a call it makes is a new one."""
+    return _handing(None)
+
+
+@contextlib.contextmanager
+def a_new_call() -> Iterator[None]:
+    """While a tool is run the way its framework runs it (``invoke``, ``run``):
+    when a method of the tool does so, that is a new call, and nothing the
+    method was signed for is handed to it."""
+    handed = _hand_over.get()
+    if handed is None or not handed.chain:
+        yield
+        return
+    with nothing_handed():
+        yield
+
+
 async def each_step_handed_over(
-    fn: Any, steps: AsyncIterator[Any], credential: Optional[Dict[str, Any]]
+    fn: Any,
+    steps: AsyncIterator[Any],
+    credential: Optional[Dict[str, Any]],
+    arguments: Mapping[str, Any],
+    envelope: Optional[Envelope] = None,
 ) -> AsyncIterator[Any]:
     """What ``steps`` yields. The call is handed over to ``fn`` with
     ``credential`` (as with :func:`handing_over`) only while a step runs,
     never while one waits at a ``yield``, so code that runs then in the same
-    task signs for itself."""
-    own = own_mark(fn, SIGNED)
-    handed = None if own is None else _HandOver(own.wrapper(), credential)
+    task signs for itself. ``envelope`` is what the framework gives a function
+    that takes no arguments of the model's."""
+    wrappers = _taking_over(fn)
+    handed = (
+        _HandOver(wrappers, credential, _from_around(arguments, envelope)) if wrappers else None
+    )
     try:
         while True:
             token = None if handed is None else _hand_over.set(handed)
@@ -297,21 +551,56 @@ async def each_step_handed_over(
             handed.waiting = False
 
 
-def handed_over(wrapper: Any) -> bool:
+#: What each tool call that is being watched came to so far (see watching()).
+_watching: "ContextVar[Tuple[List[Any], ...]]" = ContextVar("vouch_watching", default=())
+
+
+@contextlib.contextmanager
+def watching(notes: List[Any]) -> Iterator[None]:
+    """While a tool call runs, ``notes`` gets everything :func:`note` is
+    given in this context, or in a copy of it."""
+    token = _watching.set((*_watching.get(), notes))
+    try:
+        yield
+    finally:
+        _watching.reset(token)
+
+
+def note(came_to: Any, refusal: Optional[Exception] = None) -> None:
+    """Tell the calls this one is inside that they came to ``came_to``: a tool,
+    or a signing wrapper, which let its call through or gave a ``refusal``."""
+    inside = _watching.get()
+    for notes in inside:
+        notes.append((came_to, refusal))
+    own = own_mark(came_to, SIGNED)
+    if own is not None and not inside and refusal is None:
+        # In a thread that got no context, as AutoGen starts for a plain
+        # function, nobody can say which call this is. It is counted here.
+        own.facts["apart"] = own.facts.get("apart", 0) + 1
+
+
+def handed_over(wrapper: Any, given: Optional[Callable[[], Given]] = None) -> bool:
     """True when the tool around the signing wrapper ``wrapper`` signed the
-    call now on its way to it. Unlike :func:`signed_outside`, this leaves the
-    hand-over for the wrapper to take."""
+    call now on its way to it. ``given`` reads that call: without it, this
+    only says that such a call is on its way. Unlike :func:`signed_outside`,
+    this leaves the hand-over for the wrapper to take."""
     handed = _hand_over.get()
-    return handed is not None and handed.waiting and handed.wrapper is wrapper
+    if handed is None or not handed.waiting or not any(w is wrapper for w in handed.wrappers):
+        return False
+    if given is None:
+        return True
+    try:
+        return handed.passed(given())
+    except Exception:  # noqa: BLE001 - a call that cannot be compared is signed for itself
+        return False
 
 
-def signed_outside(wrapper: Any) -> Optional[_HandOver]:
+def signed_outside(wrapper: Any, given: Callable[[], Given]) -> Optional[_HandOver]:
     """Called by a signing wrapper: the hand-over when the tool around it
-    signed this call (its ``credential`` is the one to use), else None."""
-    if not handed_over(wrapper):
-        return None
+    signed this very call (its ``credential`` is the one to use), else None."""
     handed = _hand_over.get()
-    handed.waiting = False  # type: ignore[union-attr]
+    if handed is None or not handed_over(wrapper, given) or not handed.take():
+        return None
     return handed
 
 

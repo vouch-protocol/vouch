@@ -397,9 +397,13 @@ class VitalsCounter:
 
     The agents' own calls and grants carry both proofs, Ed25519 and ML-DSA.
     Only the owner's key is pinned: the card names the ML-DSA key of the
-    agent it is for, and each grant below it the key of its helper. A call
-    under the card of an owner with no ML-DSA pin is refused: pin it with
-    ``vouch vitals --mldsa-key DID=KEY``.
+    agent it is for, and each grant below it the key of its helper. An agent
+    whose key is named that way needs both proofs. When nothing here names
+    an agent's ML-DSA key, as under a card made for its DID alone, its
+    Ed25519 proof is checked, and the log says so. That holds only under a
+    card whose owner is pinned with both keys, and only when the card names
+    that same ML-DSA key. A call under the card of an owner with no ML-DSA
+    pin is refused: pin it with ``vouch vitals --mldsa-key DID=KEY``.
     """
 
     def __init__(

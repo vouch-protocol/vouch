@@ -99,11 +99,12 @@ public sealed class JobCallsTests : IDisposable
         Refused(helper.SignCall("crm_lookup", args, one), asks + "the call");
         AgentIdentity old = f.Lead.Helper(new[] { "crm_lookup" }, new HelperOptions { ParentCredential = f.Card, PostQuantum = false });
         Refused(old.SignCall("crm_lookup", args), asks + "a grant in its chain");
-        // A card for a DID alone names no key.
+        // A card for a DID alone names no key: its Ed25519 proof is checked.
         AgentIdentity lead = AgentIdentity.Create();
         string card = JobGuardTests.IssueCard(f.Owner, lead.Did, Body, f.Store.StoreId);
-        Refused(lead.SignCall("crm_lookup", args, new SignCallOptions { ParentCredential = card }),
-            "a grant does not name the ML-DSA key of " + lead.Did);
+        Decision alone = f.Guard.CheckCall(lead.SignCall("crm_lookup", args, new SignCallOptions { ParentCredential = card }));
+        Assert.True(alone.Allowed, alone.Reason + " " + alone.Note);
+        Assert.Equal("only the Ed25519 signature was checked for " + lead.Did, alone.Note);
     }
 
     [Fact]

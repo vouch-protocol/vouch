@@ -153,11 +153,29 @@ A helper has two keys, Ed25519 and ML-DSA, and signs each call with both. Its gr
 
 The only setup is your pin. Pin the owner with both keys in `trust.keys`: `{"ed25519": "z6Mk...", "mldsa": "u..."}`. A guard reads the lead's keys from your job card and each helper's keys from its grant, so no server has to be told of a helper.
 
-A grant for a DID alone (`to=helper.did`), or a helper made with 5.0.0, names no second key. The guard refuses its calls, and its log says what to make again. To take one signature instead, set `"credential": {"requirePostQuantum": false}` in the policy, name the DID alone, and pass `post_quantum=False` (TypeScript `postQuantum: false`) to each call that signs.
+A grant for a DID alone (`to=helper.did`), a card for a DID alone, or a helper made with 5.0.0 names no second key. When your guard pins the card's owner with both keys, it then checks that agent's Ed25519 signature. The log and the answer (`one_signature`, `oneSignature` in TypeScript) name the agent. Make the grant or the card again for the agent itself, and both signatures are checked. If the owner is not pinned with both keys, the guard refuses the call.
+
+Once a grant, a card or your policy names an agent's second key, each of its calls needs both signatures. To take one signature for every call, set `"credential": {"requirePostQuantum": false}` in the policy, name the DID alone, and pass `post_quantum=False` (TypeScript `postQuantum: false`) to each call that signs.
 
 If a call fails because your policy has no ML-DSA key for a `did:key` it trusts, the guard's log line says so and shows the `trust.keys` entry to add. The caller is not told.
 
 The helper signs with its own key, so you can see which one did what. Its grant comes from the card, so it shares the card's limits. Twenty helpers get 20 customer look-ups between them, never 20 each.
+
+In a framework, pass the helper as the signer (from 5.1.0; TypeScript SDK 6.1.0):
+
+```python
+from vouch import sign_tools
+
+tools = sign_tools([crm_lookup], signer=helper, guard=guard)
+```
+
+`sign_tools` signs each call under the card the helper holds, so you pass no grant. Every framework wrapper takes the same `signer=`: LangChain, LangGraph, CrewAI, AutoGen, OpenAI, Google ADK, Pydantic AI, Microsoft Agent Framework, Strands, LlamaIndex and the Claude Agent SDK. In TypeScript: `signTools`, `signAiSdkTools`, `signMastraTools` and `callMcpTool`. Pass the helper itself, not `helper.signer`, which holds no grant.
+
+`guard=` is optional. The guard then checks and counts each call before the tool runs, in your own program. Leave it out when the tool's server has a guard: that guard counts the call, and a second check would refuse it as used already. For a card counted at a vitals service, the agent's job pass goes with each call by itself while its heartbeats run.
+
+`sign_tools` returns signed copies, so sign the same tools once for each agent and give each agent its own list. Every argument of a call is signed, and a call whose arguments change before the tool starts does not run. The guard also refuses an argument the tool does not take. A tool that takes any argument (`**kwargs`, or a schema with `additionalProperties`) must list each argument the call sends, when the card's line goes by an argument. If the tool lists none at all, it gets the ones the line names. A call that was counted still counts when the tool then fails, and the error says so. A lead that made helpers keeps its card: a call the card names is signed under it. Any other call of the lead is signed as an ordinary call in Python, and refused in TypeScript, where `signer: lead.signer` signs one on purpose. A helper signs every call under its grant. In Python, the tools of a replica with no job card sign ordinary calls: pass `parent_credential=grant` to sign them under its grant. In TypeScript, they sign under it always.
+
+`delegate(..., signer=helper)` under a card returns the whole chain. Hand it on as `parent_credential`.
 
 There is no built-in cap on how many helpers an agent makes. A cap pushes people to share keys instead. A card may only be the first grant of a chain, so no helper can write a card of its own.
 

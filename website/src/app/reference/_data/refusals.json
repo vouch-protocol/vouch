@@ -1096,16 +1096,6 @@
           ]
         },
         {
-          "reason": "a post-quantum proof is required",
-          "meaning": "The verifier needs a post-quantum proof too (credential.requirePostQuantum, on by default, or it knows the issuer's ML-DSA key), and the credential has the Ed25519 proof only.",
-          "fix": "Sign with both proofs, as sign does by default. A verifier that accepts the Ed25519 proof alone from issuers whose post-quantum key it does not know sets credential.requirePostQuantum to false.",
-          "help": "This verifier needs a post-quantum signature too, and the credential has only the standard one. Sign it again with both signatures.",
-          "code": null,
-          "sources": [
-            "core/vouch-core/src/decision.rs"
-          ]
-        },
-        {
           "reason": "no SLH-DSA key to check the post-quantum proof with",
           "meaning": "The credential carries an SLH-DSA proof that must be checked, and no SLH-DSA key for the issuer was found.",
           "fix": "Pass the issuer's SLH-DSA key (slhdsa128_public_key, a pin in trust.keys or a key resolver), or publish it in the issuer's DID document.",
@@ -1222,6 +1212,16 @@
           "meaning": "A proof's cryptosuite is not one a verifier accepts: eddsa-jcs-2022, mldsa44-jcs-2024, mldsa65-jcs-2024 or slhdsa128-jcs-2024. The old composite suite hybrid-eddsa-mldsa44-jcs-2026 gets this answer, and so does mldsa87-jcs-2024 while the W3C draft does not define it.",
           "fix": "Sign with a current SDK.",
           "help": "A signature on the credential uses a method this verifier does not support. Sign it again with a current Vouch Protocol SDK.",
+          "code": null,
+          "sources": [
+            "test-vectors"
+          ]
+        },
+        {
+          "reason": "a post-quantum proof is required",
+          "meaning": "The verifier needs a post-quantum proof too (credential.requirePostQuantum, on by default, or it knows the issuer's ML-DSA key), and the credential has the Ed25519 proof only.",
+          "fix": "Sign with both proofs, as sign does by default. A verifier that accepts the Ed25519 proof alone from issuers whose post-quantum key it does not know sets credential.requirePostQuantum to false.",
+          "help": "This verifier needs a post-quantum signature too, and the credential has only the standard one. Sign it again with both signatures.",
           "code": null,
           "sources": [
             "test-vectors"

@@ -57,7 +57,7 @@ import {
   stopHeartbeats as stopBeats,
   type HeartbeatTarget,
 } from './heartbeat';
-import { grantFor, grantedIntent, signChecked } from './operator-grant';
+import { grantFor, grantedIntent, heldChainOf, holdChain, signChecked } from './operator-grant';
 import { vouchDebug } from './debug';
 import { Signer, generateIdentity, makesNoKeyOfItsOwn } from './signer';
 import type { VerifyOutcome, SignOptions } from './types';
@@ -132,32 +132,6 @@ export interface SignedCall {
   action: string;
   arguments: Record<string, unknown>;
   credential: VouchCredential;
-}
-
-/**
- * The grant chain each identity works under (root first), when it was made by
- * `helper` or as a replica. Kept here so no one can change it on the object.
- */
-const heldChains = new WeakMap<AgentIdentity, VouchCredential[]>();
-
-/**
- * Let `agent` work under `chain` (root first) from now on: its `sign`,
- * `signCall` and `helper` need no `parentCredential`. For `issueReplicaIdentity`.
- *
- * @internal
- */
-export function holdChain(agent: AgentIdentity, chain: VouchCredential[]): void {
-  heldChains.set(agent, [...chain]);
-}
-
-/**
- * The chain `agent` works under, when it was made with one.
- *
- * @internal
- */
-export function heldChainOf(agent: AgentIdentity): VouchCredential[] | undefined {
-  const held = heldChains.get(agent);
-  return held === undefined ? undefined : [...held];
 }
 
 /** Tool arguments as plain JSON values, read once. */
@@ -632,7 +606,7 @@ export class AgentIdentity {
    * none (then `VOUCH_GRANT`).
    */
   private under(given: ParentCredential | undefined): ParentCredential | undefined {
-    return given ?? heldChains.get(this);
+    return given ?? heldChainOf(this);
   }
 
   /**
@@ -730,14 +704,14 @@ export class AgentIdentity {
       { intent: intent as never, parentCredential: chain, postQuantum },
       chain,
     );
-    heldChains.set(made, grantChain(chain, grant));
+    holdChain(made, grantChain(chain, grant));
     this.keep(chain, opts.parentCredential);
     return made;
   }
 
   /** Remember the card given once, so later calls need no `parentCredential`. */
   private keep(chain: VouchCredential[], given: ParentCredential | undefined): void {
-    if (given !== undefined && !heldChains.has(this)) heldChains.set(this, [...chain]);
+    if (given !== undefined && heldChainOf(this) === undefined) holdChain(this, chain, false);
   }
 
   /**

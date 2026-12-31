@@ -239,7 +239,9 @@
       },
       "also": [
         "aiSdkRefusalText", "AiSdkSigningRefused", "current_credential", "signed",
-        "signMastraTools", "vouch.autosign.*", "vouch.integrations.*",
+        "signMastraTools", "vouch.autosign.*", "vouch.autosign.GuardCheck",
+        "vouch.autosign.GuardCheck.arun", "vouch.autosign.GuardCheck.counted",
+        "vouch.autosign.GuardCheck.run", "vouch.autosign.guard_setting", "vouch.integrations.*",
         "vouch.integrations.adk.RiskPolicy", "vouch.integrations.adk.RiskPolicy.evaluate",
         "vouch.integrations.adk.RiskPolicy.record_high_risk_call", "signAiSdkTools",
         "SigningRefused", "VouchTools", "VouchTools.SignToolsOptions.*", "SigningRefused.Help",

@@ -553,11 +553,15 @@ line `vouch whoami --keys` prints.
 The only setup is the owner's pin, with both keys, as above. A guard reads
 every other key from the card and from the grants under it.
 
-A helper made with 5.0.0, or a card for a DID alone, names no second key. A
-guard refuses such calls, and its log says whose key is missing and what to
-make again. It never takes one signature in place of two on its own.
+A helper made with 5.0.0, or a card for a DID alone, names no second key. Under
+a card whose owner is pinned with both keys, a guard then checks that agent's
+Ed25519 signature, and the log and the answer (`one_signature`, `oneSignature`
+in TypeScript) name the agent. Make the helper or the card again, or pin the
+agent's ML-DSA key, and both signatures are checked. When the owner is not
+pinned this way, the guard refuses the call, and its log says which key to add.
+A key that a card, a grant or the policy names always needs its signature.
 
-An owner who wants one signature says so in the policy, with
+An owner who wants one signature for every call says so in the policy, with
 `"credential": {"requirePostQuantum": false}`. The card is then made for the
 agent's DID alone, and `helper` and `sign_call` get `post_quantum=False`
 (TypeScript `postQuantum: false`). The log says each time that such a call has

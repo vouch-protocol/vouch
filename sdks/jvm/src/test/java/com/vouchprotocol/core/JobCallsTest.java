@@ -133,11 +133,13 @@ class JobCallsTest {
         AgentIdentity old = f.lead.helper(List.of("crm_lookup"),
                 new AgentIdentity.HelperOptions().parentCredential(f.card).postQuantum(false));
         refused(f, old.signCall("crm_lookup", args), asks + "a grant in its chain");
-        // A card for a DID alone names no key.
+        // A card for a DID alone names no key: its Ed25519 proof is checked.
         AgentIdentity lead = AgentIdentity.create(null);
         String card = JobGuardTest.issueCard(f.owner, lead.did(), BODY, f.store.storeId());
-        refused(f, lead.signCall("crm_lookup", args, new AgentIdentity.SignCallOptions().parentCredential(card)),
-                "a grant does not name the ML-DSA key of " + lead.did());
+        Decision alone = f.guard.checkCall(
+                lead.signCall("crm_lookup", args, new AgentIdentity.SignCallOptions().parentCredential(card)));
+        assertTrue(alone.allowed(), alone.log());
+        assertEquals("only the Ed25519 signature was checked for " + lead.did(), alone.note());
     }
 
     private static void refused(Family f, String request, String note) {

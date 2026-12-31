@@ -17,24 +17,37 @@ execution()`` decorator, or AutoGen 0.4's ``FunctionTool`` and
 ``@signed`` instead. Sync and ``async def`` tools are both signed.
 """
 
-from typing import Any, List, Optional, Sequence
+import functools
+from typing import Any, Dict, List, Optional, Sequence
 
 from vouch import Signer
+from vouch._wrapped import Original, signed_copy
 from vouch.autosign import (
+    Injected,
     SigningRefusedError,
     current_credential,
     install_callable_arg_autosign,
     sign_intent,
-    has_options,
     sign_function,
     signed,
     to_wrap,
 )
 from vouch.autosign import sign_tools as _protect_callables
+from vouch.integrations._toolclass import put_on_tool, watch, watch_too
 from vouch.signer import ParentCredential
 
-# Arguments AutoGen passes to a tool's function itself.
-_PLUMBING = ("cancellation_token",)
+
+def _is_cancellation_token(_name: str, value: Any) -> bool:
+    return any(
+        cls.__name__ == "CancellationToken" and (cls.__module__ or "").startswith("autogen")
+        for cls in type(value).__mro__
+    )
+
+
+#: What AutoGen passes to a tool's function itself.
+_PASSED = Injected(("cancellation_token",), _is_cancellation_token)
+#: What runs a tool.
+_ENTRIES = ("run", "run_json")
 
 
 def _is_function_tool(obj: Any) -> bool:
@@ -47,6 +60,22 @@ def _is_function_tool(obj: Any) -> bool:
     )
 
 
+def _sign(tool: Any, original: Optional[Original], options: bool, given: Dict[str, Any]) -> None:
+    """Sign a ``FunctionTool`` where it is."""
+    if to_wrap(tool._func, options) is not None:
+        tool._func = sign_function(
+            tool._func,
+            given,
+            options=options,
+            default_action=tool.name,
+            injected=_PASSED,
+            original=original,
+        )
+        methods = watch(tool, _ENTRIES, "autogen_core")
+        if methods:
+            put_on_tool(tool, methods)
+
+
 def sign_tools(
     tools: Sequence[Any],
     *,
@@ -55,11 +84,10 @@ def sign_tools(
     **signed_kwargs: Any,
 ) -> List[Any]:
     """Sign-wrap AutoGen tools: plain functions, or AutoGen 0.4 ``FunctionTool``
-    objects (signed in place under the tool's name). Takes ``parent_credential``,
+    objects (a signed copy comes back, under the tool's name). Takes ``parent_credential``,
     ``target``, ``resource``, ``on_signed`` and ``valid_seconds`` like
     :func:`vouch.autosign.signed`."""
     action = signed_kwargs.pop("action", None)
-    options = has_options(signer, parent_credential, action, **signed_kwargs)
     out: List[Any] = []
     for t in tools:
         if not _is_function_tool(t):
@@ -72,20 +100,15 @@ def sign_tools(
             )
             signed_kwargs.pop("action", None)
             continue
-        if to_wrap(t._func, options) is not None:
-            t._func = sign_function(
-                t._func,
-                {
-                    **signed_kwargs,
-                    "action": action,
-                    "signer": signer,
-                    "parent_credential": parent_credential,
-                },
-                options=options,
-                default_action=t.name,
-                also_skip=_PLUMBING,
-            )
-        out.append(t)
+        given = {
+            **signed_kwargs,
+            "action": action,
+            "signer": signer,
+            "parent_credential": parent_credential,
+        }
+        sign = functools.partial(_sign, given=given)
+        made = signed_copy(t, lambda tool: [tool._func], given, sign)
+        out.append(watch_too(made, _ENTRIES, "autogen_core"))
     return out
 
 

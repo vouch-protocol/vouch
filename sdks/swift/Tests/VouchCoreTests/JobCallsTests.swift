@@ -107,14 +107,15 @@ final class JobCallsTests: XCTestCase {
         let old = try job.lead.helper(
             ["crm_lookup"], options: HelperOptions(parentCredential: job.card, postQuantum: false))
         refused(try old.signCall("crm_lookup", arguments: args), asks + "a grant in its chain")
-        // A card for a DID alone names no key.
+        // A card for a DID alone names no key: its Ed25519 proof is checked.
         let lead = try AgentIdentity.create()
         let intent = try JsonReader.read(job.card)["credentialSubject"]?["intent"]
         let storeId = try XCTUnwrap(intent?["policy"]?["job"]?["countedAt"]?["store"]?.string)
         let card = try JobGuardTests.issue(job.owner, lead.did, JobCallsTests.body, storeId: storeId)
-        refused(
-            try lead.signCall("crm_lookup", arguments: args, options: SignCallOptions(parentCredential: card)),
-            "a grant does not name the ML-DSA key of " + lead.did)
+        let alone = job.gate.checkCall(
+            try lead.signCall("crm_lookup", arguments: args, options: SignCallOptions(parentCredential: card)))
+        XCTAssertTrue(alone.allowed, "\(alone.reason ?? "") \(alone.note ?? "")")
+        XCTAssertEqual(alone.note, "only the Ed25519 signature was checked for " + lead.did)
     }
 
     func testARefusalPrintsInFullAgainInEachNewWindow() {

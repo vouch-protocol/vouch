@@ -101,7 +101,7 @@ func readDelegateeVector(t *testing.T) delegateeVector {
 // anyMLDSA is a Multikey of any ML-DSA level.
 func anyMLDSA(t *testing.T, text any) sign.PublicKey {
 	t.Helper()
-	key, err := ParseMLDSAPublicKey(mldsaRaw(text))
+	key, err := ParseMLDSAPublicKey(mldsaKeyBytes(text))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -137,7 +137,7 @@ func TestKeysInGrantsVectorCases(t *testing.T) {
 					if mldsa[did] == nil {
 						return nil, nil
 					}
-					return ParseMLDSAPublicKey(mldsaRaw(mldsa[did]))
+					return ParseMLDSAPublicKey(mldsaKeyBytes(mldsa[did]))
 				}),
 				WithSLHDSA128KeyResolver(func(did string) ([]byte, error) {
 					text, _ := slhdsa[did].(string)
@@ -344,9 +344,9 @@ func TestAHandMadePolicySaysWhomItsRulesName(t *testing.T) {
 	}
 }
 
-// mldsaRaw is the raw ML-DSA public key a Multikey ("u...") names, of any
+// mldsaKeyBytes is the raw ML-DSA public key a Multikey ("u...") names, of any
 // level, else nil.
-func mldsaRaw(key any) []byte {
+func mldsaKeyBytes(key any) []byte {
 	text, _ := key.(string)
 	if !strings.HasPrefix(text, "u") {
 		return nil

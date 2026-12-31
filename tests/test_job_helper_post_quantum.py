@@ -3,21 +3,23 @@ and ML-DSA, and a guard asks for both.
 
 A helper is made while the job runs, so no guard can be told of it before.
 The card names the ML-DSA key of the agent it is for, and each helper's grant
-names the helper's, so the owner's two keys are all a guard has pinned. A card
-or a grant that names no second key, and a call with one signature, are refused
-and the log says what to do. Only ``requirePostQuantum: false`` takes one
-signature. A refused call from a did:key the policy trusts with no ML-DSA pin
+names the helper's, so the owner's two keys are all a guard has pinned. A key
+that is named always needs its proof. When nothing names an agent's ML-DSA key,
+as under a card for a DID alone, its Ed25519 proof is checked, under the card of
+a pinned owner only, and the answer and the log name it. A refused call from a did:key the policy trusts with no ML-DSA pin
 gets a log note that says how to pin it.
 """
 
 from __future__ import annotations
 
 import copy
+import pickle
 from typing import Any, Dict, List, Tuple
 
 import pytest
 
-from vouch import AgentIdentity, Guard, grant_chain
+from vouch import AgentIdentity, Guard, delegate, grant_chain, signed
+from vouch.crypto import data_integrity_hybrid
 from vouch.crypto.data_integrity_hybrid import build_proof_set
 from vouch.guard import Call
 from vouch.guard._engine import (
@@ -26,6 +28,7 @@ from vouch.guard._engine import (
     NOTE_JOB_CALL_ED25519_ALONE,
     NOTE_NO_MLDSA_PIN,
     NOTE_ONE_SIGNATURE,
+    NOTE_ONLY_ED25519_CHECKED,
     REASON_DID_NOT_VERIFY,
 )
 from vouch.job import MemoryJobStore
@@ -169,10 +172,13 @@ def test_one_signature_is_a_choice_of_the_owner_and_of_each_signer():
     made = helper.sign_call(ACTION, customer_id="C1", post_quantum=False)
     assert _suites(made["credential"]) == ONE
     assert made["arguments"] == {"customer_id": "C1"}
-    assert not _guard(owner, store).check_call(made).allowed
-    decision = _guard(owner, store, requirePostQuantum=False).check_call(made)
-    assert decision.allowed, decision
-    assert decision.note == NOTE_JOB_CALL_ED25519_ALONE
+    assert not _guard(owner, store, pin=None).check_call(made).allowed
+    for guard in (_guard(owner, store), _guard(owner, store, requirePostQuantum=False)):
+        decision = guard.check_call(made)
+        assert decision.allowed, decision
+        assert decision.note == NOTE_JOB_CALL_ED25519_ALONE
+        assert decision.one_signature == (lead.did, helper.did)
+        made = helper.sign_call(ACTION, customer_id="C2", post_quantum=False)
 
 
 @pytest.mark.parametrize("value", ["yes", 1, 0, "false"])
@@ -228,25 +234,86 @@ def test_a_call_or_a_grant_with_one_signature_is_refused_and_the_log_says_what_t
         assert "requirePostQuantum" not in decision.refusal_text(ACTION)
 
 
-def test_a_card_or_a_helper_that_names_no_second_key_is_refused_with_the_way_out(caplog):
+def test_a_card_that_names_no_second_key_is_checked_on_ed25519_and_says_so(caplog):
     owner, lead, card, store = _job(names=False)
     guard = _guard(owner, store)
-    refused = guard.check_call(lead.sign_call(ACTION, parent_credential=card, customer_id="C1"))
-    assert not refused.allowed
-    assert refused.note.startswith(f"{NOTE_GRANT_NAMES_NO_KEY} {lead.did}")
-    # The log shows it whole, though the agent is not one the policy names.
     with caplog.at_level("INFO", logger="vouch.guard"):
-        guard.check_call(lead.sign_call(ACTION, parent_credential=card, customer_id="C1"))
-    assert any(f"[{refused.note}]" in line for line in _denied(caplog))
-    # A helper below it: the lead's key is still the one nobody knows.
+        taken = guard.check_call(lead.sign_call(ACTION, parent_credential=card, customer_id="C1"))
+    assert taken.allowed and taken.one_signature == (lead.did,)
+    assert taken.passport.key_named_by is None
+    assert any(
+        f"[{NOTE_ONLY_ED25519_CHECKED} {lead.did}]" in r.getMessage() for r in caplog.records
+    )
+    # A helper below it: the lead's grant names its key, but nobody here can
+    # check the ML-DSA proof of that grant, so the name counts for nothing.
     helper = lead.helper(actions=[ACTION], parent_credential=card)
     below = guard.check_call(helper.sign_call(ACTION, customer_id="C2"))
-    assert not below.allowed
-    assert below.note.startswith(f"{NOTE_GRANT_NAMES_NO_KEY} {lead.did}")
-    # The lead's key pinned here is the other way out, for both of them.
+    assert below.allowed and below.one_signature == (lead.did, helper.did)
+    assert below.passport.key_named_by is None
+    # The lead's key pinned here: both proofs of both of them are checked.
     pinned = _guard(owner, store, more=(lead,))
-    assert pinned.check_call(lead.sign_call(ACTION, customer_id="C1")).allowed
-    assert pinned.check_call(helper.sign_call(ACTION, customer_id="C2")).allowed
+    for who, n in ((lead, 3), (helper, 4)):
+        decision = pinned.check_call(who.sign_call(ACTION, customer_id=f"C{n}"))
+        assert decision.allowed and decision.one_signature == () and decision.note is None
+
+
+def test_a_grant_that_names_no_key_eases_the_checks_for_its_own_agent_alone():
+    owner, lead, card, store = _job()
+    helper = AgentIdentity(persist=False)
+    grant = lead.delegate(to=helper.did, action=[ACTION], parent_credential=card)
+    chain = grant_chain(card, grant)
+    guard = _guard(owner, store)
+    decision = guard.check_call(helper.sign_call(ACTION, parent_credential=chain, customer_id="C1"))
+    assert decision.allowed and decision.one_signature == (helper.did,)
+    # The lead's key is named by the card: its grant still needs both proofs.
+    bare = copy.deepcopy(chain)
+    bare[1]["proof"] = bare[1]["proof"][0]
+    made = helper.sign_call(ACTION, parent_credential=chain, customer_id="C2")["credential"]
+    forged = {k: v for k, v in made.items() if k != "proof"}
+    forged["credentialSubject"]["delegationChain"][1]["parentCredential"] = bare[1]
+    forged["proof"] = build_proof_set(
+        forged,
+        ed25519_private_key=helper._signer._raw_priv,
+        ed25519_verification_method=helper._signer.verification_method_id(),
+        mldsa_secret_key=helper._signer._mldsa_secret,
+    )
+    request = {"action": ACTION, "arguments": {"customer_id": "C2"}, "credential": forged}
+    assert not guard.check_call(request).allowed
+
+
+def test_a_helper_the_policy_names_needs_its_key_under_a_pinned_owners_card_too():
+    """A grant that names no key is no way around a line of the policy's own."""
+    owner, lead, card, store = _job()
+    helper = AgentIdentity(persist=False)
+    for to in (helper.did, helper):
+        grant = lead.delegate(to=to, action=[ACTION], parent_credential=card)
+        chain = grant_chain(card, grant)
+        rules = Rules(target=TARGET, roots=[owner.did]).trust_key(owner)
+        rules = rules.allow(ACTION, resource="job:*/*", did=helper.did)
+        for both in (True, False):
+            made = helper.sign_call(
+                ACTION, parent_credential=chain, customer_id="C1", post_quantum=both
+            )
+            assert not Guard(rules, job_store=store).check_call(made).allowed
+        made = helper.sign_call(ACTION, parent_credential=chain, customer_id="C1")
+        pinned = Guard(rules.trust_key(helper), job_store=store)
+        assert pinned.check_call(made).allowed
+
+
+def test_no_card_and_no_pinned_owner_still_refuse_an_agent_whose_key_nobody_names(caplog):
+    owner, lead, card, store = _job(names=False)
+    made = lead.sign_call(ACTION, parent_credential=card, customer_id="C1")
+    assert not _guard(owner, store, pin=None).check_call(made).allowed
+    # An ordinary grant from the same pinned owner is no card.
+    grant = owner.delegate(to=lead.did, action=[ACTION], target=TARGET, resource="customers")
+    plain = lead.sign(
+        action=ACTION, target=TARGET, resource="customers/C1", parent_credential=grant
+    )
+    with caplog.at_level("INFO", logger="vouch.guard"):
+        refused = _guard(owner, store).check(plain, Call(ACTION, "customers/C1"))
+    assert not refused.allowed
+    assert refused.note.startswith(f"{NOTE_GRANT_NAMES_NO_KEY} {lead.did}")
+    assert any(f"[{refused.note}]" in line for line in _denied(caplog))
 
 
 def test_a_key_the_call_itself_names_never_counts():
@@ -260,7 +327,9 @@ def test_a_key_the_call_itself_names_never_counts():
         except ValueError:
             continue  # the signer refuses it already
         request = {"action": ACTION, "arguments": {"customer_id": "C1"}, "credential": made}
-        assert not guard.check_call(request).allowed
+        decision = guard.check_call(request)
+        # Checked on Ed25519, as with no name at all, and never said to be more.
+        assert not decision.allowed or decision.one_signature == (lead.did,)
 
 
 def test_a_helpers_ed25519_key_alone_is_not_enough_to_sign_as_the_helper():
@@ -357,6 +426,175 @@ def test_a_helper_call_under_a_card_whose_owner_is_not_pinned_with_its_key_is_re
     # The owner pinned with both keys: the same kind of call is fine.
     fine = _guard(owner, store)
     assert fine.check_call(helper.sign_call("look_up_customer", customer_id="C2")).allowed
+
+
+def test_an_unpinned_lead_that_signs_both_proofs_is_taken_and_the_answer_says_so(caplog):
+    """Its ML-DSA key is not known, so only its Ed25519 proof is checked."""
+    owner, lead, card, store = _job(names=False)
+    guard = _guard(owner, store)
+    both = lead.sign_call(
+        "look_up_customer", parent_credential=card, customer_id="C2", post_quantum=True
+    )
+    # An ML-DSA proof nobody checks changes nothing, and gives no second run.
+    altered = copy.deepcopy(both)
+    altered["credential"]["proof"][1]["proofValue"] = card["proof"][1]["proofValue"]
+    with caplog.at_level("INFO", logger="vouch.guard"):
+        decision = guard.check_call(both)
+    assert decision.allowed, decision
+    assert decision.one_signature == (lead.did,)
+    # A copy keeps it, and it is no field: the decision has the shape it had.
+    for again in (
+        copy.copy(decision),
+        copy.deepcopy(decision),
+        pickle.loads(pickle.dumps(decision)),
+    ):
+        assert again == decision and again.one_signature == (lead.did,)
+        assert again.note == decision.note
+    assert "one_signature" not in vars(decision)
+    assert decision.note == f"{NOTE_ONLY_ED25519_CHECKED} {lead.did}"
+    assert any(f"[{decision.note}]" in r.getMessage() for r in caplog.records)
+    assert not guard.check_call(altered).allowed
+    stripped = copy.deepcopy(both)
+    stripped["credential"]["proof"] = both["credential"]["proof"][0]
+    assert not guard.check_call(stripped).allowed
+    # A helper whose grant and call carry both.
+    helper = lead.helper(actions=["look_up_customer"], post_quantum=True)
+    made = helper.sign_call("look_up_customer", customer_id="C1", post_quantum=True)
+    decision = guard.check_call(made)
+    assert decision.allowed and decision.one_signature == (lead.did, helper.did)
+
+
+@pytest.mark.parametrize("both", [False, True])
+@pytest.mark.parametrize("asks", ["the default", "no post-quantum", "the suite", "the lead's pin"])
+def test_a_workload_binding_goes_by_the_proofs_that_were_checked(asks, both):
+    """The guard checks the caller's SPIFFE ID. Under a pinned owner's card the
+    Ed25519 proof decides for a lead whose ML-DSA key is not known, on its call
+    and on its binding alike."""
+    from vouch.identity import spiffe
+
+    peer = "spiffe://example.org/lead"
+    owner, lead, card, store = _job(names=False)
+    policy: Dict[str, Any] = {
+        "version": 1,
+        "target": TARGET,
+        "trust": {"roots": [owner.did], "keys": {owner.did: _pin(owner)}},
+        "rules": [{"did": "*", "allow": [{"action": "look_up_customer", "resource": "job:*/*"}]}],
+    }
+    if asks == "the lead's pin":
+        policy["trust"]["keys"][lead.did] = _pin(lead)
+    if asks == "no post-quantum":
+        policy["credential"] = {"requirePostQuantum": False}
+    elif asks == "the suite":
+        policy["credential"] = {"requireSuites": ["mldsa44-jcs-2024"]}
+
+    def ask(signer: AgentIdentity, peer_spiffe_id: str = peer, two: bool = True) -> Any:
+        binding = spiffe.issue_binding(signer.signer, peer, post_quantum=both)
+        guard = Guard(
+            Policy.from_dict(policy), job_store=store, spiffe=spiffe.SpiffeBindings([binding])
+        )
+        made = lead.sign_call(
+            "look_up_customer", parent_credential=card, customer_id="C1", post_quantum=two
+        )
+        assert len(_suites(made["credential"])) == (2 if two else 1)
+        return guard.check_call(made, peer_spiffe_id=peer_spiffe_id)
+
+    decision = ask(lead)
+    if asks == "the suite":
+        assert not decision.allowed and decision.detail == DETAIL_FAILED
+    elif asks == "the lead's pin":
+        assert decision.allowed is both
+        assert both or decision.detail == spiffe.DETAIL_BINDING_INVALID
+    else:
+        assert decision.allowed, decision
+        assert decision.one_signature == (lead.did,)
+        assert decision.note == f"{NOTE_ONLY_ED25519_CHECKED} {lead.did}"
+        assert ask(lead, two=False).allowed
+        assert not ask(lead, "spiffe://example.org/other").allowed
+        assert not ask(owner).allowed  # there is no binding of the lead
+
+
+@pytest.mark.parametrize("change", ["stripped", "swapped", "wrong key"])
+def test_a_pinned_leads_ml_dsa_proof_is_always_checked(change):
+    owner, lead, card, store = _job(names=False)
+    rules = Rules(target=TARGET, roots=[owner.did]).trust_key(owner).trust_key(lead)
+    guard = Guard(rules.allow("look_up_customer", resource="job:*/*"), job_store=store)
+    made = [
+        lead.sign_call(
+            "look_up_customer", parent_credential=card, customer_id=f"C{n}", post_quantum=True
+        )
+        for n in range(2)
+    ]
+    bad = copy.deepcopy(made[0])
+    proof = bad["credential"]["proof"]
+    if change == "stripped":
+        bad["credential"]["proof"] = proof[0]
+    elif change == "swapped":
+        proof[1] = made[1]["credential"]["proof"][1]
+    else:
+        stranger = AgentIdentity(persist=False)
+        stranger.signer._ensure_mldsa_keypair()
+        proof[1] = data_integrity_hybrid.build_dual_proof(
+            bad["credential"],
+            ed25519_private_key=lead.signer._raw_priv,
+            mldsa_secret_key=stranger.signer._mldsa_secret,
+            ed25519_verification_method=lead.signer.verification_method_id(),
+        )[1]
+    decision = guard.check_call(bad)
+    assert not decision.allowed, decision
+    decision = guard.check_call(made[0])
+    assert decision.allowed and decision.one_signature == () and decision.note is None
+
+
+def test_two_signatures_are_not_eased_outside_a_pinned_owners_card():
+    owner, lead, card, store = _job(names=False)
+    for pin in (
+        None,
+        {"ed25519": _pin(owner)["ed25519"]},
+        {**_pin(owner), "mldsa": _pin(lead)["mldsa"]},
+    ):
+        both = lead.sign_call(
+            "look_up_customer", parent_credential=card, customer_id="C1", post_quantum=True
+        )
+        assert not _guard(owner, store, pin=pin).check_call(both).allowed
+    root = AgentIdentity(persist=False)
+    plain = root.sign(action="look_up_customer", target=TARGET, resource="customers/C1")
+    guard = _guard(owner, store, roots=(root.did,))
+    assert not guard.check(plain, Call("look_up_customer", "customers/C1")).allowed
+
+
+def test_tools_and_grants_carry_both_proofs():
+    owner, lead, card, store = _job()
+    seen: List[Dict[str, Any]] = []
+
+    def look_up_customer(customer_id: str) -> str:
+        return customer_id
+
+    def run(**how: Any) -> List[str]:
+        # The card names the lead's key, so a guard asks for both.
+        guard = _guard(owner, store) if how.get("post_quantum", True) else None
+        signed_tool = signed(
+            look_up_customer, target=TARGET, on_signed=seen.append, guard=guard, **how
+        )
+        assert signed_tool(customer_id=f"C{len(seen)}")
+        return _suites(seen[-1])
+
+    both = ["eddsa-jcs-2022", "mldsa44-jcs-2024"]
+    assert run(signer=lead, parent_credential=card) == both
+    assert run(signer=lead, parent_credential=card, post_quantum=False) == both[:1]
+    helper = lead.helper(actions=["look_up_customer"], parent_credential=card)
+    assert run(signer=lead) == both
+    assert run(signer=helper) == both
+    assert run(signer=helper, post_quantum=False) == both[:1]
+    # What a grant carries does not depend on who hands it on.
+    worker = AgentIdentity(persist=False)
+    asked = dict(action="look_up_customer", target=TARGET, to=worker.did)
+    job = card["credentialSubject"]["intent"]["resource"]
+    for who in (lead, helper):
+        chain = delegate(signer=who, resource=job, **asked)
+        assert _suites(chain[-1]) == both
+    assert _suites(delegate(signer=lead, resource=job, parent_credential=card, **asked)) == both
+    made = worker.sign_call("look_up_customer", parent_credential=chain, customer_id="W")
+    assert _guard(owner, store).check_call(made).allowed
 
 
 def test_a_card_whose_ml_dsa_proof_was_taken_off_is_refused():

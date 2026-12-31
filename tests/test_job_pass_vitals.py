@@ -145,7 +145,16 @@ class Job:
         )
 
     def call(self, guard: Guard, agent: Any, action: str, arguments: Dict[str, Any]) -> Any:
-        credential = self.signed(agent, action, arguments)
+        return self.check(guard, agent, action, arguments, self.signed(agent, action, arguments))
+
+    def check(
+        self,
+        guard: Guard,
+        agent: Any,
+        action: str,
+        arguments: Dict[str, Any],
+        credential: Dict[str, Any],
+    ) -> Any:
         return guard.check(
             credential,
             Call(
@@ -194,9 +203,12 @@ def test_the_story_holds_with_job_passes_required(job: Any) -> None:
     guards = [job.guard() for _ in range(3)]
 
     # 100 lookups of 100 customers, limit 20 different: 20 allowed.
+    # All are signed before the first answer, so none is a try after "full",
+    # however slow this machine is.
+    asks = [(job.agents[n % 21], "crm_lookup", {"customer_id": f"C{n}"}) for n in range(100)]
+    signed = [job.signed(*ask) for ask in asks]
     lookups = [
-        job.call(guards[n % 3], job.agents[n % 21], "crm_lookup", {"customer_id": f"C{n}"})
-        for n in range(100)
+        job.check(guards[n % 3], *ask, made) for n, (ask, made) in enumerate(zip(asks, signed))
     ]
     assert sum(d.allowed for d in lookups) == 20
     assert {d.code for d in lookups if not d.allowed} == {"job_full"}

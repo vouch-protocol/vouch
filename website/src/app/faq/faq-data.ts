@@ -258,6 +258,24 @@ The names are the same in every language, in its own style: \`helper\`, \`signCa
         helpLinks: [{ label: 'Copies of an agent', href: '/help/#replica-identities' }],
       },
       {
+        q: 'Can a helper use my LangChain, OpenAI or Pydantic AI tools under a job card?',
+        a: `Yes, from 5.1.0. Pass the helper as the signer:
+
+\`\`\`python
+from vouch import sign_tools
+
+helper = lead.helper(actions=["look_up_customer"], parent_credential=card)
+tools = sign_tools([look_up_customer], signer=helper, guard=guard)
+\`\`\`
+
+Each call is signed under the card the helper holds, so you pass no grant. It works the same in every framework wrapper: LangChain, LangGraph, CrewAI, AutoGen, OpenAI, Google ADK, Pydantic AI, Microsoft Agent Framework, Strands, LlamaIndex and the Claude Agent SDK. In TypeScript, use \`signTools\`, \`signAiSdkTools\` or \`signMastraTools\` (SDK 6.1.0).
+
+You can sign the same tools for several helpers. Each gets its own list back, and signs its own calls.
+
+\`guard\` is optional. With it, each call is checked and counted before the tool runs, in your own program. Leave it out when the tool's server has a guard of its own.`,
+        helpLinks: [{ label: 'Write a job card', href: '/help/#job-card-limits' }],
+      },
+      {
         q: 'Who writes the limits on a job card?',
         a: `You do. That is the main way.
 
@@ -1957,9 +1975,9 @@ A helper gets both keys when it is made, and its grant names them. Your job card
 
 The guard reads all other keys from the card and the grants. Make twenty helpers, and no server has to be told of one of them.
 
-A helper made with 5.0.0 has no second key in its grant. The guard refuses its calls, and its log says what to make again.
+A helper made with 5.0.0 has no second key in its grant, and a card for a DID alone names none either. Under a card whose owner is pinned with both keys, the guard then checks that agent's Ed25519 signature. The log and the answer (\`one_signature\`, \`oneSignature\` in TypeScript) name the agent. Make the helper or the card again, and both signatures are checked. When the owner is not pinned this way, the guard refuses the call.
 
-Do you want one signature? Say so in the policy, with \`"credential": {"requirePostQuantum": false}\`. Then make the card for the agent's DID alone, and pass \`post_quantum=False\` to \`helper\` and \`sign_call\` (\`postQuantum: false\` in TypeScript).`,
+Do you want one signature for every call? Say so in the policy, with \`"credential": {"requirePostQuantum": false}\`. Then make the card for the agent's DID alone, and pass \`post_quantum=False\` to \`helper\` and \`sign_call\` (\`postQuantum: false\` in TypeScript).`,
         helpLinks: [{ label: 'Job cards and post-quantum', href: '/help/#hybrid-pq' }],
       },
       {
@@ -2021,11 +2039,16 @@ Many servers stop a header at 8 KB. A call under a job card is about 13.5 KB, an
 If your request has a JSON body, add one member to it:
 
 \`\`\`python
+from vouch import AgentIdentity
+from vouch.guard import http_resource
+
+agent = AgentIdentity.load()
+url = "https://api.example.com/charge"
 body = {"amount": 5}
 credential = agent.sign(
     action="charge", target="shop", resource=http_resource("POST", url, body)
 )
-requests.post(url, json={**body, "vouchProtocol": {"credential": credential}})
+to_send = {**body, "vouchProtocol": {"credential": credential}}  # POST this to url, as JSON
 \`\`\`
 
 The signature still covers the rest of the body, so nobody can change the amount on the way. Use one place: a request with a credential in the body and in a header is refused.

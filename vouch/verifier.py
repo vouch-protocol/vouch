@@ -261,6 +261,8 @@ class VerifyOutcome(tuple):
         outcome.revoked_entry = revoked_entry
         outcome.key_not_listed = False
         outcome._issuer_mldsa_key = None
+        outcome._one_signature = ()
+        outcome._mldsa_not_checked = ()
         return outcome
 
     @property
@@ -2375,6 +2377,7 @@ def _verify_core(
     revoked_list: Optional[str] = None,
     clock: Optional[Callable[[], datetime]] = None,
     status_ends: Optional[Dict[str, int]] = None,
+    under_pinned_card: bool = False,
 ) -> VerifyOutcome:
     """One verification. Every rule runs in the Rust core (``vouch._core``,
     the decision in core/vouch-core/src/decision.rs, the same code every
@@ -2495,6 +2498,10 @@ def _verify_core(
         request["requireSuites"] = suites
     if as_grant:
         request["credentialRole"] = "grant"
+    if under_pinned_card:
+        # A guard that pins the owner of the call's job card: an agent below
+        # the card whose ML-DSA key is not known is checked on Ed25519.
+        request["mldsaMayBeUncheckedUnderCard"] = True
 
     # 1. Everything that needs nothing fetched.
     plan = _ask("verify_inputs_needed", dict(request, phase="documents"))
@@ -2635,6 +2642,9 @@ def _verify_core(
     # The ML-DSA key its proof held under, for the guard's workspace check.
     ml = decision.get("issuerMldsaKey")
     outcome._issuer_mldsa_key = _coerce_mldsa_public_key(ml) if isinstance(ml, str) else None
+    # Who was checked on Ed25519 alone, for a guard's answer and its log.
+    outcome._one_signature = tuple(decision.get("oneSignature") or ())
+    outcome._mldsa_not_checked = tuple(decision.get("mldsaNotChecked") or ())
     return outcome
 
 

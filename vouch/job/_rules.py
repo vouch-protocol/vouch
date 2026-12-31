@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import os
 from datetime import datetime, timezone
-from typing import Any, Dict, List, Mapping, Optional, Sequence
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Set
 
 from vouch import _corecall
 
@@ -197,6 +197,18 @@ def job_of(grant: Any) -> Optional[Dict[str, Any]]:
     policy = intent.get("policy") if isinstance(intent, Mapping) else None
     job = policy.get("job") if isinstance(policy, Mapping) else None
     return job if isinstance(job, dict) else None
+
+
+def arguments_named(card: Any, action: str) -> Set[str]:
+    """The arguments the card's lines for ``action`` go by: the ones they
+    rule on, count or add up."""
+    out: Set[str] = set()
+    for line in (job_of(card) or {}).get("lines") or ():
+        if line.get("action") == action:
+            out.update(line.get("where") or ())
+            out.update(n for n in (line.get("different"),) if n is not None)
+            out.update(n for n in ((line.get("total") or {}).get("argument"),) if n is not None)
+    return out
 
 
 def issue_card(

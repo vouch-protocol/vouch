@@ -648,10 +648,14 @@ def test_a_field_added_or_taken_under_a_card_is_refused(people):
     decision = job.decide(helper, part)
     assert decision.allowed, decision
     assert decision.passport.key_named_by == lead.did
-    # With another key, with none, or with Ed25519 alone it is refused.
-    for names, both in ((other.keys, True), (False, True), (True, False)):
+    # With another key, or with Ed25519 alone, it is refused.
+    for names, both in ((other.keys, True), (True, False)):
         part = grant(lead, helper, job.card, names=names, both=both, resource=job.resource)
         assert not job.decide(helper, part).allowed
+    # With none, the helper's Ed25519 proof is checked, and the answer says so.
+    part = grant(lead, helper, job.card, names=False, resource=job.resource)
+    decision = job.decide(helper, part)
+    assert decision.allowed and decision.one_signature == (helper.did,), decision
     # A malformed one is refused all the same.
     part = grant(lead, helper, job.card, resource=job.resource)
     part[-1]["credentialSubject"]["intent"][FIELD] = {}
