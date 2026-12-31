@@ -745,9 +745,7 @@ def run_signed(
             raise
         return refused(e)
     _wrapped.note(by)
-    if check is None:
-        return tool()
-    with check.counted():
+    with _wrapped.nothing_handed(), contextlib.nullcontext() if check is None else check.counted():
         return tool()
 
 
@@ -767,9 +765,7 @@ async def arun_signed(
             raise
         return refused(e)
     _wrapped.note(by)
-    if check is None:
-        return await tool()
-    with check.counted():
+    with _wrapped.nothing_handed(), contextlib.nullcontext() if check is None else check.counted():
         return await tool()
 
 
@@ -1985,6 +1981,13 @@ def call_arguments(
     return out
 
 
+def _takes_more_by_position(func: Callable[..., Any]) -> bool:
+    """Whether ``func`` has ``*args``."""
+    sig = _naming_signature(func)[0]
+    kinds = [] if sig is None else [p.kind for p in sig.parameters.values()]
+    return inspect.Parameter.VAR_POSITIONAL in kinds
+
+
 def check_fits(func: Callable, args: tuple, kwargs: Dict[str, Any], injected: bool) -> None:
     """Raise the ``TypeError`` of a call that does not fit ``func``'s
     arguments before anything is signed for it, so no credential is current
@@ -2301,8 +2304,8 @@ def sign_function(
     ``original`` marks a tool that was signed where it is (see
     :func:`vouch._wrapped.signed_copy`). ``schema`` is the JSON Schema of the
     tool made from ``func`` (see :func:`what_a_function_takes`). ``inside``
-    are signed functions that ``func`` may go on to: they get the credential
-    of its call, and sign nothing themselves."""
+    are signed functions that ``func`` may go on to: when it passes its very
+    call on, they get the credential of it, and sign nothing themselves."""
     for name in given:
         if name not in _SETTINGS:
             raise TypeError(f"signing got an unexpected keyword argument {name!r}")
@@ -2348,31 +2351,54 @@ def sign_function(
     )
     named_by_arguments = from_arguments(target, resource, amount)
 
-    def handing_on(func: Any, args: tuple, kwargs: Dict[str, Any], credential: Any) -> Any:
+    def own_arguments(args: Sequence[Any], kwargs: Dict[str, Any]) -> Dict[str, Any]:
+        """The arguments by name, without the objects the framework passes."""
+        return {
+            name: value
+            for name, value in call_arguments(func, args, kwargs, skip=of_method).items()
+            if injected is None or not injected.is_object(name, value)
+        }
+
+    def this_call(args: tuple, kwargs: Dict[str, Any]) -> _wrapped.Given:
+        """What tells this call from another one of the same tool."""
+        arguments = own_arguments(args, kwargs)
+        on = args[0] if of_method and args else None
+        raw = None
+        if inside and _takes_more_by_position(func):
+            passed = {n: v for n, v in kwargs.items() if n in arguments}
+            raw = (args[1:] if of_method else args, passed)
+        return _wrapped.Given(func, arguments, on, raw, own_arguments)
+
+    def handing_on(
+        func: Any, args: tuple, kwargs: Dict[str, Any], credential: Any, chain: tuple = ()
+    ) -> Any:
         run = functools.partial(func, *args, **kwargs)
         if not inside:
             return run
+        call, chain = this_call(args, kwargs), (*chain, wrapper)
         if is_async_callable(func):
 
             async def arun() -> Any:
-                with _wrapped.handing_over(inside, credential):
+                with _wrapped.handing_down(inside, credential, call, chain):
                     return await run()
 
             return arun
 
         def signed_run() -> Any:
-            with _wrapped.handing_over(inside, credential):
+            with _wrapped.handing_down(inside, credential, call, chain):
                 return run()
 
         return signed_run
 
     def sign_call(args: tuple, kwargs: Dict[str, Any]) -> Ready:
-        handed = _wrapped.signed_outside(wrapper)
+        if not wants_injection:  # a method with **kwargs passes on the one it was given
+            kwargs = {k: v for k, v in kwargs.items() if k != INJECT_CREDENTIAL_KW}
+        handed = _wrapped.signed_outside(wrapper, lambda: this_call(args, kwargs))
         if handed is not None:  # signed by the tool made from this function
             _current_credential.set(handed.credential)
             if wants_injection:
                 args, kwargs = _set_injected(func, args, kwargs, handed.credential)
-            return None, handing_on(func, args, kwargs, handed.credential)
+            return None, handing_on(func, args, kwargs, handed.credential, handed.chain)
         # Nothing signed yet for this call: no earlier credential may stand in for it.
         _current_credential.set(None)
         if original is not None:
@@ -2391,11 +2417,7 @@ def sign_function(
             )
         arguments: Dict[str, Any] = {}
         try:
-            arguments = {
-                name: value
-                for name, value in call_arguments(func, args, kwargs, skip=of_method).items()
-                if injected is None or not injected.is_object(name, value)
-            }
+            arguments = own_arguments(args, kwargs)
             arguments = without_skipped(arguments, skipped, parent, _first_parameter(func))
             filled = with_own_defaults(func, arguments, not_signed)
             for name in () if injected is None else injected.names:

@@ -243,7 +243,7 @@ def signing_middleware(
             # The function does not run: its result is the refusal.
             context.result = signing.refused(e)
             return
-        with check.counted(), handing_over(function, check.credential):
+        with check.counted(), handing_over(function, check.credential, check.now()):
             await call_next()
 
     return function_middleware(vouch_signing)

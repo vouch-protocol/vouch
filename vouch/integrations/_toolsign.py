@@ -46,6 +46,7 @@ from vouch._wrapped import (
     guards_in,
     post_quantum_setting,
     settings_of,
+    Given,
     signed_outside,
 )
 from vouch.autosign import (
@@ -569,6 +570,10 @@ def wrap_callable(
         skip=skip,
     )
 
+    def named(args: tuple, kwargs: Dict[str, Any]) -> Dict[str, Any]:
+        arguments = call_arguments(fn, args, kwargs, skip=skip)
+        return {k: v for k, v in arguments.items() if is_context is None or not is_context(v)}
+
     def sign_call(args: tuple, kwargs: Dict[str, Any]) -> Ready:
         """The signed call the guard still has to check (None when the tool
         made from this function signed it), and what runs ``fn``.
@@ -576,15 +581,13 @@ def wrap_callable(
         Raises:
             SigningRefusedError: it cannot be signed."""
         run = functools.partial(fn, *args, **kwargs)
-        handed = signed_outside(wrapper)
+        handed = signed_outside(wrapper, lambda: Given(fn, named(args, kwargs)))
         if handed is not None:
             _current_credential.set(handed.credential)
             return None, run
         _current_credential.set(None)  # a call that does not fit leaves none current
         check_fits(fn, args, kwargs, False)
-        arguments = call_arguments(fn, args, kwargs, skip=skip)
-        if is_context is not None:
-            arguments = {k: v for k, v in arguments.items() if not is_context(v)}
+        arguments = named(args, kwargs)
         check = signing.signed(
             tool_name,
             arguments,

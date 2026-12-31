@@ -46,6 +46,7 @@ from strands.types.tools import AgentTool
 from vouch._wrapped import (
     Original,
     SignsItself,
+    Given,
     each_step_handed_over,
     function_is_signed,
     is_signed,
@@ -151,9 +152,10 @@ class SignedTool(AgentTool, SignsItself):
         # A @tool function holds the function it was made from.
         function = getattr(self._tool, "_tool_func", None)
         steps = self._tool.stream(tool_use, invocation_state, **kwargs)
-        handed = signed_outside(self)
+        given = _model_input(tool_use.get("input"))
+        handed = signed_outside(self, lambda: Given(None, given))
         if handed is not None:  # signed by the middleware around this tool
-            async for event in each_step_handed_over(function, steps, handed.credential):
+            async for event in each_step_handed_over(function, steps, handed.credential, given):
                 yield event
             return
         try:
@@ -165,7 +167,9 @@ class SignedTool(AgentTool, SignsItself):
             yield _refusal_event(tool_use, self._signing, e)
             return
         with check.counted():
-            async for event in each_step_handed_over(function, steps, check.credential):
+            async for event in each_step_handed_over(
+                function, steps, check.credential, check.now()
+            ):
                 yield event
 
 
@@ -327,7 +331,8 @@ def signing_middleware(
             yield _refusal_event(tool_use, signing, e)
             return
         with check.counted():
-            async for event in each_step_handed_over(inside, next_fn(context), check.credential):
+            steps = next_fn(context)
+            async for event in each_step_handed_over(inside, steps, check.credential, check.now()):
                 yield event
 
     return vouch_signing

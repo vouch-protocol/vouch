@@ -60,6 +60,7 @@ from vouch._operator_grant import NoCredentialError, signer_grant
 from vouch._person import offer_identity_soon
 from vouch._template import TemplateError
 from vouch._wrapped import (
+    Given,
     Original,
     post_quantum_setting,
     function_is_signed,
@@ -217,22 +218,24 @@ def signed_tool(
             advice="give signed_tool a function whose arguments Python can read",
         )
 
+        def this_call(args: tuple, kwargs: Dict[str, Any]) -> Given:
+            arguments = call_arguments(func, args, kwargs)
+            return Given(func, {k: v for k, v in arguments.items() if not _is_context(v)})
+
         def check_call(args: tuple, kwargs: Dict[str, Any]) -> None:
             """A call that does not fit fails here, before anyone is asked or
             anything is signed, and leaves no credential current."""
-            if not handed_over(wrapper):
+            if not handed_over(wrapper, lambda: this_call(args, kwargs)):
                 _current_credential.set(None)
                 check_fits(func, args, kwargs, False)
 
         def sign_call(args: tuple, kwargs: Dict[str, Any]) -> Ready:
             tool = functools.partial(func, *args, **kwargs)
-            handed = signed_outside(wrapper)
+            handed = signed_outside(wrapper, lambda: this_call(args, kwargs))
             if handed is not None:  # signed by the tool made from this function
                 _current_credential.set(handed.credential)
                 return None, tool
-            arguments = {
-                k: v for k, v in call_arguments(func, args, kwargs).items() if not _is_context(v)
-            }
+            arguments = this_call(args, kwargs).arguments
             defaults = with_own_defaults(func, {})
             check = _sign(settings, arguments, defaults, through_args(func, args))
             return check._replace(takes=what_a_function_takes(func)), tool
@@ -516,10 +519,10 @@ def _sign_function_tool(
                 check = _sign(settings, _parse_args(input_json))._replace(takes=takes())
             except ValueError as e:
                 raise SigningRefusedError(str(e)) from e
-            return check, functools.partial(run, check.credential)
+            return check, functools.partial(run, check)
 
-        async def run(credential: Optional[Dict[str, Any]]) -> Any:
-            with handing_over(function, credential):
+        async def run(check: GuardCheck) -> Any:
+            with handing_over(function, check.credential, check.now()):
                 return await invoke(ctx, input_json)
 
         # The tool of a refused call does not run. The refusal goes back to the
