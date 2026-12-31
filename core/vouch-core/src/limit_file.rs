@@ -1412,7 +1412,9 @@ mod tests {
         ];
         let kept = [
             "limits.json.2147483646.0123.new".to_owned(),
-            format!("limits.json.{}.new", hex.to_uppercase()),
+            // Windows and Macs take capitals and small letters as one name, so
+            // this one differs from those above in its digits too.
+            "limits.json.FEDCBA9876543210.new".to_owned(),
             format!("limits.json..{hex}.new"),
             format!("limits.json.x.{hex}.new"),
             format!("limits.json.{hex}.tmp"),
