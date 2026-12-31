@@ -1,6 +1,6 @@
 /**
  * Every guarded tool call is recorded in the guard's audit trail (new in
- * 4.5.0), allowed or refused, before the answer goes back. An entry never
+ * 5.0.0), allowed or refused, before the answer goes back. An entry never
  * holds the call's arguments: only what a tool's resource template made of
  * them.
  */

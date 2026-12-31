@@ -10,7 +10,7 @@ using Xunit;
 
 namespace VouchProtocol.Core.Tests;
 
-/// <summary>Guard.Revoke, Unrevoke and Revoked, and the script calls in Revoking (new in 4.5.0), with the real core.</summary>
+/// <summary>Guard.Revoke, Unrevoke and Revoked, and the script calls in Revoking (new in 5.0.0), with the real core.</summary>
 public sealed class GuardRevokeTests : IDisposable
 {
     private const string InMemory = "This guard's policy is in memory, so it has no revoked list. Give the policy as a file, "

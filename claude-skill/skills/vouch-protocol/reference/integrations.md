@@ -386,7 +386,7 @@ vouch policy check
 
 - `vouch policy init --root yourcompany.com` writes a policy that works as it is. Any agent holding a grant from that root may call, and may do what its grant allows.
 - `--action read_file` and `--resource reports` narrow it. A web service also needs `--target api.example.com`, the name callers sign for. An MCP server uses its own name.
-- `--except reports/private` keeps one part of `--resource` closed. Give it more than once to keep more parts closed (see "Keep part of it out" below). (`except` and `--except` are new in 4.5.0; not in 4.4.1)
+- `--except reports/private` keeps one part of `--resource` closed. Give it more than once to keep more parts closed (see "Keep part of it out" below). (`except` and `--except` are new in 5.0.0; not in 4.4.1)
 - `vouch trust partner.com` adds another root to the policy in use, and `vouch untrust partner.com` takes it out. Both change only the lines they must, in JSON and in YAML, and keep your comments. Restart a running server afterwards.
 - `vouch policy check [FILE]` loads the file and lists every problem with its place in the file. `--show` also prints the policy as it was read.
 
@@ -606,7 +606,7 @@ Anything that doesn't match a rule is refused, and so is a policy file that does
 
 An entry can leave part of what it allows out, with an `except` list. Say an agent may read the `reports` folder, but two files in it hold salaries and passwords:
 
-(`except` and `--except` are new in 4.5.0; not in 4.4.1.)
+(`except` and `--except` are new in 5.0.0; not in 4.4.1.)
 
 ```json
 {
@@ -751,7 +751,7 @@ The client then states the same amount: `sign_intent("pay", ..., amount=50)`. So
 
 In Python, one line signs a call and sends it:
 
-(`call` is new in 4.5.0.)
+(`call` is new in 5.0.0.)
 
 ```python
 result = await agent_id.call(session, "read_file", path="reports/q3.txt", target="files")
@@ -808,7 +808,7 @@ A server reads these settings from the policy file:
 | `checks.chain` | `"auto"` (the default) or `"required"`. |
 | `checks.revocation` | `false` skips status-list lookups. Default: on. |
 | `credential.maxLifetime` | Longest validity a credential may have. Default 1 hour, never more than 12. |
-| `credential.maxGrantLifetime` (new in 4.5.0; not in 4.4.1) | Longest a grant may last, from 1 minute to 400 days. Every grant in a call's chain is checked, and a grant with no end date is refused. Not set by default. |
+| `credential.maxGrantLifetime` (new in 5.0.0; not in 4.4.1) | Longest a grant may last, from 1 minute to 400 days. Every grant in a call's chain is checked, and a grant with no end date is refused. Not set by default. |
 | `network.replayStore` | `"memory"`, or a `redis://...` address that shares the replay store between replicas. It's checked once at start, and the server refuses to start when it doesn't answer. If the store can't answer during a call, the call is refused with `replay store unavailable`. Needs the `redis` extra. |
 
 Each credential works once. That memory is per process unless you set `network.replayStore` (or `VOUCH_REPLAY_STORE`). So run several replicas with a shared store.
@@ -998,7 +998,7 @@ Limits on other tools:
 
 ## Watching a job's family: `vouch job watch`
 
-A job card is one signed permission an owner gives an AI agent for a job. The agent can make helpers (each with its own DID, its identity name) and replicas (copies of itself), and they all share the card's limits. When the calls are counted at one vitals service (`vouch vitals --counter`), the owner can watch the family live. New in the next release.
+A job card is one signed permission an owner gives an AI agent for a job. The agent can make helpers (each with its own DID, its identity name) and replicas (copies of itself), and they all share the card's limits. When the calls are counted at one vitals service (`vouch vitals --counter`), the owner can watch the family live. New in 5.0.0.
 
 ```bash
 vouch job watch card.json --vitals http://127.0.0.1:8088 --vitals-did VITALS_DID
@@ -1119,7 +1119,7 @@ The cost is small: single-digit milliseconds for signing, about 3 ms for the pos
 
 ## Tool-call governor profile
 
-The governor is in every language from the next release (`compileTask`, `TaskGrantGuard`, `IssuingEpochs`). The examples below are Python.
+The governor is in every language since 5.0.0 (`compileTask`, `TaskGrantGuard`, `IssuingEpochs`). The examples below are Python.
 
 A governor sits between an agent and its tools. It reads the owner's request, gives the agent short grants for this one task, and the tools check every call against them.
 
@@ -1145,7 +1145,7 @@ result = await agent.call(session, "read_customer", id=1, target="crm")
 const result = await agent.call(client, 'read_customer', { id: 1 }, { target: 'crm' });
 ```
 
-`call` reads what the server says to sign for the tool, signs just that with a new credential, and sends it. `session` is an MCP `ClientSession`, or on MCP 2.x a `Client`. TypeScript also has `callMcpTool(agent, client, tool, args, options)`. With a grant you can leave out the target. If the server does not say clearly what to sign, or the call does not fit, or the grant does not cover it, nothing is sent and you get `CallNotSent`, which says what to fix. It works with MCP 1.x and 2.x. New in the next release, in every language.
+`call` reads what the server says to sign for the tool, signs just that with a new credential, and sends it. `session` is an MCP `ClientSession`, or on MCP 2.x a `Client`. TypeScript also has `callMcpTool(agent, client, tool, args, options)`. With a grant you can leave out the target. If the server does not say clearly what to sign, or the call does not fit, or the grant does not cover it, nothing is sent and you get `CallNotSent`, which says what to fix. It works with MCP 1.x and 2.x. New in 5.0.0, in every language.
 
 Names: Python and TypeScript `agent.call`, Go `AgentIdentity.Call`, Rust `sdk::AgentIdentity::call`, C++ `vouch::AgentIdentity::call`, .NET `AgentIdentity.CallAsync`, Java and Swift `AgentIdentity.call`.
 
@@ -1166,7 +1166,7 @@ const rules = new Rules({ target: 'crm', trustedRoot: ['did:key:z6Mk...'] })
   .allow('read_customer', { resource: 'customers/**' });
 ```
 
-`Rules` writes the same rules as `vouch-policy.json` and is checked the same way. A mistake gives the same message. `Rules()` on its own allows nothing. Use it wherever a policy goes: `Guard(rules)`, `FastMCP(policy=rules)`, the MCP signer and `vouch.verify(..., policy=rules)`. Names: Go `policy.NewRules()`, Rust `sdk::Rules`, C++ `vouch::Rules`, .NET, Java and Swift `Rules`. New in the next release, in every language.
+`Rules` writes the same rules as `vouch-policy.json` and is checked the same way. A mistake gives the same message. `Rules()` on its own allows nothing. Use it wherever a policy goes: `Guard(rules)`, `FastMCP(policy=rules)`, the MCP signer and `vouch.verify(..., policy=rules)`. Names: Go `policy.NewRules()`, Rust `sdk::Rules`, C++ `vouch::Rules`, .NET, Java and Swift `Rules`. New in 5.0.0, in every language.
 
 ## `vouch trust` and `vouch untrust`
 

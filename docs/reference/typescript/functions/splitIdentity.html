@@ -16,7 +16,7 @@
 <div class="tsd-signature tsd-anchor-link" id="splitidentity"><span class="tsd-kind-call-signature">splitIdentity</span><span class="tsd-signature-symbol">(</span><span class="tsd-kind-parameter">keypair</span><span class="tsd-signature-symbol">:</span> <a href="../types/SplittableIdentity.html" class="tsd-signature-type tsd-kind-type-alias">SplittableIdentity</a><span class="tsd-signature-symbol">,</span> <span class="tsd-kind-parameter">opts</span><span class="tsd-signature-symbol">:</span> <a href="../interfaces/SplitOptions.html" class="tsd-signature-type tsd-kind-interface">SplitOptions</a><span class="tsd-signature-symbol">)</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">[]</span><a href="#splitidentity" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></div>
 <div class="tsd-description">
 <div class="tsd-comment tsd-typography"><p>Split an identity into recovery shares, any <code>threshold</code> of which bring it
-back. An identity object's DID and further keys (such as the ML-DSA-44 key
+back. An identity object's DID and further keys (such as the ML-DSA key
 in &quot;#key-2&quot;) go into the shares too, so a recovered identity keeps the
 post-quantum key its DID document publishes. Returns strings that start
 with &quot;vouch-recovery-2:&quot;.</p>

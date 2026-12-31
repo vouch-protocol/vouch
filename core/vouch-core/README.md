@@ -10,11 +10,11 @@ and the refusal reasons are in the
 
 ## Install
 
-The SDK (`vouch_core::sdk`) is behind the `sdk` feature. It is new in the next
-release, and so is every example on this page that uses it.
+The SDK (`vouch_core::sdk`) is behind the `sdk` feature. It is new in
+5.0.0, and so is every example on this page that uses it.
 
 ```toml
-vouch-core = { version = "4", features = ["sdk"] }
+vouch-core = { version = "5", features = ["sdk"] }
 serde_json = "1"
 ```
 

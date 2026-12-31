@@ -4,19 +4,27 @@ double to the true value, so every machine and every language decides a
 threshold the same way.
 """
 
+import ast
+import asyncio
 import json
 import math
 import random
 import struct
+from datetime import datetime, timedelta, timezone
 from decimal import Context, Decimal
 from pathlib import Path
 
 import pytest
 
 from vouch import _steady_math as sm
-from vouch.heartbeat import trust
-from vouch.profiles.pacing import pace
+from vouch import generate_identity
+from vouch.heartbeat import conformance, trust
+from vouch.integrations.gemini_robotics import RobotTools
+from vouch.profiles.pacing import fuse, pace
+from vouch.profiles.reputation import aggregate, engine
+from vouch.profiles.reputation.receipts import Signal
 from vouch.profiles.robotics import freshness, localization, orbital
+from vouch.profiles.robotics.identity import RoboticsError
 
 EDGE_VECTOR = Path(__file__).resolve().parent.parent / "test-vectors/robotics/edge_vector.json"
 
@@ -371,3 +379,158 @@ def test_powers_exactly_halfway_go_to_even():
     assert sm.pow(0.5, 1e300) == 0.0
     with pytest.raises(OverflowError):
         sm.pow(4.0, 1e300)
+
+
+# --- every place that decides with a power or a sum -------------------------
+
+
+def test_total_adds_one_after_another():
+    # Python's own sum gives 1.0 here from 3.12 on, and this before it.
+    assert sm.total([0.1] * 10) == 0.9999999999999999
+    assert sm.total([]) == 0
+    assert sm.total(x for x in (1.0, 2.0)) == 3.0
+
+
+@pytest.mark.parametrize(
+    "increment,steps", [(2.8746855762003687, 3436), (1.5682946308765435, 1982)]
+)
+def test_the_steps_of_an_advancement_match_the_rust_core(increment, steps):
+    assert fuse.required_steps(increment) == steps
+
+
+def test_a_velocity_is_added_part_by_part():
+    def size(*parts):
+        names = tuple("xyz"[: len(parts)])
+        return RobotTools._amount(None, names, dict(zip(names, parts)))
+
+    assert size(1.36, 1.83, 0.48) == 2.3300000000000005
+    assert size(0.48, 1.36, 1.83) == 2.33
+    # Too large to square, or to be a float at all: never inside a limit.
+    assert size(1e200, 0.0) == math.inf
+    assert size(10**400, 0) == math.inf
+
+
+def test_a_kept_score_fades_by_the_exact_power(monkeypatch):
+    async def after(seconds, rate):
+        clock = [1_780_315_200.0]
+        monkeypatch.setattr(engine.time, "time", lambda: clock[0])
+        kept = engine.ReputationEngine(config={"decay_rate": rate, "decay_threshold_days": 0})
+        await kept.boost("did:web:a.example", 50, "why")
+        clock[0] += seconds
+        return (await kept.get_score("did:web:a.example")).score
+
+    assert asyncio.run(after(2640, 0.9543399401976542)) == 95
+    assert asyncio.run(after(14100, 0.7641186168113132)) == 90
+
+
+def test_a_score_weighs_receipts_by_the_exact_power():
+    at = datetime(2026, 6, 1, tzinfo=timezone.utc)
+    for days, half_life, weight in (
+        (207, 839.3054116569132, 0.842862),
+        (386, 1682.0666736918806, 0.852943),
+    ):
+        old = Signal(
+            "reliability", 1.0, "StateReceipt", "did:web:b", "i-1", at - timedelta(days=days)
+        )
+        score = aggregate.aggregate([old], at=at, half_life_days=half_life)
+        assert score.support == {"reliability": weight}
+
+
+def test_a_score_adds_its_dimensions_one_after_another():
+    at = datetime(2026, 6, 1, tzinfo=timezone.utc)
+    given = [(65.0, 0.8), (51.2, 0.5), (26.1, 0.8), (29.0, 0.9), (17.0, 1.0)]
+    signals = [
+        Signal(f"d{i}", (value - 50) / 50, f"s{i}", "did:web:b", f"i-{i}", at)
+        for i, (value, _) in enumerate(given)
+    ]
+    score = aggregate.aggregate(
+        signals, at=at, type_weights={f"s{i}": w for i, (_, w) in enumerate(given)}
+    )
+    assert list(score.dimensions.values()) == [value for value, _ in given]
+    assert score.composite == 35.39  # sum() makes it 35.4 from Python 3.12 on
+
+
+@pytest.mark.parametrize("seconds", [112771, 129606, 151796])
+def test_a_conformance_trust_fades_by_the_exact_power(seconds):
+    prober = generate_identity(domain="prober.example.com")
+    t0 = datetime(2026, 7, 3, tzinfo=timezone.utc)
+    receipt = conformance.build_conformance_receipt(
+        subject="did:web:holder.example.com",
+        surface="https://holder.example.com/agent",
+        criteria="vouch-conformance-v1",
+        result="pass",
+        private_key=prober.private_key_jwk,
+        did=prober.did,
+        observed_at=t0,
+    )
+    got = conformance.consumable_trust(
+        [receipt],
+        at_time=t0 + timedelta(seconds=seconds),
+        prober_public_key=prober.public_key_jwk,
+        holder="did:web:holder.example.com",
+        baseline=1.0,
+    )
+    exact = _WIDE.power(Decimal("0.5"), Decimal(seconds / 2592000.0))
+    assert got == float(exact)
+
+
+def test_pi_can_be_worked_out_while_another_thread_adds_to_it(monkeypatch):
+    monkeypatch.setattr(sm, "_PI_DIGITS", {40: Decimal(3), 50: Decimal(3)})
+
+    class Digits(int):
+        """A number of digits; comparing it adds a key, as another thread may."""
+
+        def __le__(self, other):
+            sm._PI_DIGITS.setdefault(30 + len(sm._PI_DIGITS), Decimal(3))
+            return int(self) <= other
+
+    assert str(sm._pi(Digits(60))).startswith("3.14159265358979")
+
+
+@pytest.mark.parametrize(
+    "r0,v0,dt,mu",
+    [
+        # Fast escape paths: cosh is past the largest double.
+        ([7e6, 0, 0], [3e7, 0, 0], 1e9, orbital.MU_EARTH),
+        ([7e6, 0, 0], [2e5, 0, 0], 1e9, orbital.MU_EARTH),
+        # Numbers past the largest double: sqrt or cos of something not finite.
+        ([1e200, 0, 0], [1e200, 0, 0], 1.0, 1.0),
+        ([1e-200, 0, 0], [1.0, 0, 0], 1.0, 1.0),
+        ([float("nan"), 0, 0], [0, 7546.05, 0], 0, orbital.MU_EARTH),
+        ([7e6, 0, 0], [0, 7546.05, 0], 10**400, orbital.MU_EARTH),
+        # The steps come to rest, on a position that is not a number.
+        (
+            [1.918839385025969e-82, 1.439569873283793e-100, 0.0],
+            [7.620606411741373e-14, -1.9501627282635608e46, 0.0],
+            -1.1660546763641364e-07,
+            3.568126053177635e36,
+        ),
+    ],
+    ids=["escape", "slow-escape", "huge", "tiny", "nan", "long-time", "rests-on-nan"],
+)
+def test_an_orbit_with_no_answer_is_refused(r0, v0, dt, mu):
+    with pytest.raises(RoboticsError):
+        orbital.propagate_two_body(r0, v0, dt, mu)
+
+
+def test_no_other_file_uses_the_systems_maths():
+    """`math.pow` and the rest may differ in the last digit from machine to
+    machine, and `math.fsum` does not add as the Rust core does. Use
+    `vouch._steady_math`."""
+    banned = {"pow", "exp", "exp2", "expm1", "log", "log2", "log10", "log1p", "fsum", "hypot"}
+    banned |= {"dist", "sin", "cos", "tan", "asin", "acos", "atan", "atan2", "sinh", "cosh", "tanh"}
+    root = Path(sm.__file__).parent
+    found = []
+    for path in sorted(root.rglob("*.py")):
+        where = path.relative_to(root)
+        if where.parts[0] == "pro" or path == Path(sm.__file__):
+            continue
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if (
+                isinstance(node, ast.Attribute)
+                and isinstance(node.value, ast.Name)
+                and node.value.id == "math"
+                and node.attr in banned
+            ):
+                found.append(f"{where}:{node.lineno} math.{node.attr}")
+    assert found == []

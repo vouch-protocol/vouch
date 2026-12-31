@@ -21,17 +21,21 @@ import sys
 from pathlib import Path
 
 from vouch.crypto import multikey
-from vouch.keys import generate_identity, keyfile
+from vouch.keys import MLDSA, generate_identity, keyfile
 
 
-def policy(did: str) -> dict:
+def policy(did: str, mldsa: str) -> dict:
     """The policy both servers read: this agent may read and list reports/**.
+    ``trust.keys`` pins both of its keys, as a did:key names the Ed25519 one alone.
     Deliberately absent: write_file and delete_file, and anything outside
     reports/, so secrets/ is refused."""
     return {
         "version": 1,
         "target": "files",
-        "trust": {"issuers": [did]},
+        "trust": {
+            "issuers": [did],
+            "keys": {did: {"ed25519": did[len("did:key:") :], "mldsa": mldsa}},
+        },
         "rules": [
             {
                 "did": did,
@@ -57,11 +61,13 @@ def main() -> int:
     raw = base64.urlsafe_b64decode(json.loads(keypair.public_key_jwk)["x"] + "==")
     did = "did:key:" + multikey.encode_ed25519_public(raw)
 
+    mldsa = keypair.key_for(MLDSA).public_key
+
     key_file = out / "agent.key.json"
     if key_file.exists():
         key_file.unlink()  # a new identity each run
     keyfile.save(str(key_file), keyfile.from_key_pair(keypair, did=did))
-    (out / "vouch-policy.json").write_text(json.dumps(policy(did), indent=2) + "\n")
+    (out / "vouch-policy.json").write_text(json.dumps(policy(did, mldsa), indent=2) + "\n")
     (out / "reports" / "q3.txt").write_text("Q3 revenue: up and to the right.\n")
     (out / "secrets" / "keys.txt").write_text("this file must never be read\n")
 

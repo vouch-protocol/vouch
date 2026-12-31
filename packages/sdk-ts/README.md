@@ -71,7 +71,7 @@ A verifier accepts each credential once, so verifying the same credential a seco
 
 One agent can hand another a smaller permission. A guard then lets a call run only when the permission covers it.
 
-(`AgentIdentity` and `Rules` are new in the next release)
+(`AgentIdentity` and `Rules` are new in 6.0.0)
 
 ```typescript
 import { AgentIdentity, Guard, Rules } from '@vouch-protocol-official/sdk';
@@ -99,7 +99,7 @@ console.log(decision.allowed); // true
 
 A failed check says which check it was in `reason`. When the signature holds and only the time is wrong, `windowTime` gives the signed time.
 
-(`windowTime` and `AgentIdentity` are new in the next release)
+(`windowTime` and `AgentIdentity` are new in 6.0.0)
 
 ```typescript
 import { AgentIdentity, verify } from '@vouch-protocol-official/sdk';
@@ -124,7 +124,7 @@ console.log(result.revokedEntry); // set when your own revoked list refused it
 
 A policy can cap how long a grant may last. An `except` list leaves resources out of a rule. Rules written in code take the same limit: `new Rules({ credential: { maxGrantLifetime: '1h' } })`.
 
-(`credential.maxGrantLifetime`, `except`, `AgentIdentity` and `Rules` are new in the next release)
+(`credential.maxGrantLifetime`, `except`, `AgentIdentity` and `Rules` are new in 6.0.0)
 
 ```typescript
 import { AgentIdentity, Guard, policyFromObject } from '@vouch-protocol-official/sdk';
@@ -330,7 +330,7 @@ The answer a caller gets (`refusalPayload`, `refusalResponse`) has a `code` when
 
 For HTTP, `checkRequest(guard, request, { action })` takes a web-standard `Request`, reads the `Vouch-Credential` header, binds POST, PUT and PATCH bodies (and a DELETE body) by default, with a resource of `METHOD url#sha256:<hex>` (`bindBody: false` gives `METHOD url`). With `resource: 'reports/{name}'` and `params` (the route's path parameters: `c.req.param()` in Hono, `req.params` in Express) a grant for `reports` covers the route. `amount: 'total'` holds a spending cap in the caller's grant to what the request spends. It reads `total` from `params`, else from the JSON body (from the query, for a GET). If the handler of a POST reads it from the query, write `amount: 'query:total'`. `refusalResponse(decision, action)` gives the matching 401, 403, 413 or 503. `requireAll(guard, handlers)` guards a list with one replay store. For MCP servers use `@vouch-protocol-official/mcp-guard` (`guardServer`, `McpServer`). A guard throws when it is built with a policy that cannot protect anything, and the policy file's sections are described in the main README.
 
-### Job cards (new in the next release)
+### Job cards (new in 6.0.0)
 
 You give your agent one job. A job card says what the agent, and every helper it makes, may do freely, may do only so many times, and must ask you about first. You sign it once, and the guard counts every call in one place.
 
@@ -355,7 +355,7 @@ await callMcpTool(agent, client, 'crm_lookup', { customer_id: 'C1' }, { parentCr
 - `agent.helper(...)` and `agent.signCall(...)` sign with the Ed25519 key alone by default. A helper is made while the job runs, so no guard can pin its ML-DSA key. A guard lets such a call through, with the post-quantum default left on, only under a card whose owner it pins with both keys in `trust.keys`: `"<owner DID>": {"ed25519": "z6Mk...", "mldsa": "u..."}`. Give `postQuantum: true` for an agent whose ML-DSA key the guard pins, since a pinned key always needs its proof.
 - When a guard refuses a credential because it trusts a did:key with no ML-DSA key pinned, its log line says so and shows the pin to add. The caller is told no more than before.
 
-### Stop an agent from code (new in 4.5.0)
+### Stop an agent from code (new in SDK 6.0.0)
 
 Sometimes you need to stop one agent right away. Or one grant it was given. You can do it from your own code, the same way `vouch revoke` does it in the terminal:
 
@@ -379,7 +379,7 @@ This works in Node only, because it changes a file. A guard whose policy was wri
 
 Status-list slots, which the computer that gave a grant publishes, stay with the terminal command `vouch revoke` on that computer.
 
-### Every decision is recorded (new in 4.5.0)
+### Every decision is recorded (new in SDK 6.0.0)
 
 A guard writes one line for each decision, allowed or refused, before the answer goes back. The file is `vouch-audit.jsonl`, next to your policy file. With rules written in code and no policy file, it is in the current folder. When the guard starts, it says where, once:
 
@@ -424,7 +424,7 @@ Each block here runs on its own. Save it as a `.mts` file and run it.
 
 `Signer.fromBackend` signs with a key that stays in a key service. You give it the DID, the public key and a function that signs. `signTools` signs every call your functions make. `ed25519KeyFromDidKey` reads the key inside a did:key.
 
-(`signTools` is new in the next release)
+(`signTools` is new in 6.0.0)
 
 ```typescript
 import * as crypto from 'node:crypto';
@@ -448,7 +448,7 @@ console.log(await tools.search({ q: 'vouch' }));
 
 `callResource` works out what a call must name as its resource. `REASONS` lists the fixed words a guard can give for a no. A live pass travels in an MCP call under `LIVE_PASS_META_KEY`. `safeFetchJson` fetches a document from the web and refuses private addresses.
 
-(`LIVE_PASS_META_KEY` is new in the next release)
+(`LIVE_PASS_META_KEY` is new in 6.0.0)
 
 ```typescript
 import {
@@ -525,7 +525,7 @@ console.log(verifyEquivocationProof(proof, agentKey));
 
 Say what you expect before an action, and sign what came of it after. A reasoned action seals the reason into the credential. A big action can wait, so a person can stop it.
 
-(`commitOutcome`, `signReasonedAction` and `commitIntent` are new in the next release)
+(`commitOutcome`, `signReasonedAction` and `commitIntent` are new in 6.0.0)
 
 ```typescript
 import { generateDidKeyIdentity, decodeMultikey, commitOutcome, signReasonedAction, commitIntent } from '@vouch-protocol-official/sdk';
@@ -607,7 +607,7 @@ console.log(verifyDidWebvhLog(did, Buffer.from(log)).document.id === did);
 
 ### Robots, signed media and messages
 
-(`signImageNative`, `verifyImageNative`, `buildEnvelope` and `TransportManager` are new in the next release)
+(`signImageNative`, `verifyImageNative`, `buildEnvelope` and `TransportManager` are new in 6.0.0)
 
 Robot credentials carry two proofs by default: an Ed25519 proof (`eddsa-jcs-2022`) and an ML-DSA proof (`mldsa44-jcs-2024`, under the signer's `#key-2`). So every robot builder needs a `Signer` that holds its ML-DSA key, such as `Signer.fromKeypair(await generateIdentity(...))`. A `Signer` with the Ed25519 key alone is refused, with words that say how to add the key. Pass `postQuantum: false` to sign with the Ed25519 key alone.
 
@@ -859,12 +859,12 @@ Apache-2.0. See [LICENSE](https://github.com/vouch-protocol/vouch/blob/main/LICE
 
 ## Budgets, pacing, reputation and task limits
 
-New in the next release. Give an agent a spending budget, keep its total across a restart, hold a training run to an agreed pace, score an agent from signed receipts, and limit each tool call of a task. The names match Python's, and so do the refusal words.
+New in 6.0.0. Give an agent a spending budget, keep its total across a restart, hold a training run to an agreed pace, score an agent from signed receipts, and limit each tool call of a task. The names match Python's, and so do the refusal words.
 
 Start with `BudgetVerifier`, `FileLimitStore`, `PaceKeeper`, `ReputationEngine`, `compileTask`, `TaskGrantGuard`, `IssuingEpochs`. The guide is at https://vouch-protocol.org/help/#limits-every-language
 
 `FileLimitStore` keeps totals over a restart on Linux and macOS. It does not open on Windows, because there it cannot check who else may change the file. Use `MemoryLimitStore` there, or keep the file on Linux or macOS.
 
-Also new in the next release: a signed list of an operator's devices. Start with `enrollCensusDevice` and `buildCensus`.
+Also new in 6.0.0: a signed list of an operator's devices. Start with `enrollCensusDevice` and `buildCensus`.
 
-Also new in the next release: the rest of the pacing checks, from proven ordering to proof of restraint. Start with `provePosition`, `checkPipelineStep`, `checkAdvancement`, `registerConcern`, `decideStepAdmission`, `checkRedlineOrdering`, `collectDisclosureRound`, `authorizeOversightStep`, `admitWorkload`, `attestRestraint`.
+Also new in 6.0.0: the rest of the pacing checks, from proven ordering to proof of restraint. Start with `provePosition`, `checkPipelineStep`, `checkAdvancement`, `registerConcern`, `decideStepAdmission`, `checkRedlineOrdering`, `collectDisclosureRound`, `authorizeOversightStep`, `admitWorkload`, `attestRestraint`.

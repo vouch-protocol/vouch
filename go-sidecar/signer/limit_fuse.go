@@ -2,8 +2,8 @@ package signer
 
 import "time"
 
-// A delay that has to be worked through before a system grows (new in the
-// next release), as vouch.profiles.pacing.fuse does it in Python. The rules,
+// A delay that has to be worked through before a system grows (new in
+// sidecar 1.0.0), as vouch.profiles.pacing.fuse does it in Python. The rules,
 // and every reason, are the Rust core's. Records are JSON objects. An error
 // is a refusal.
 

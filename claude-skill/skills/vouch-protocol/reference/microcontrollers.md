@@ -95,4 +95,4 @@ Each of these returns an error in the microcontroller build, so nothing fails si
 
 One small difference: JSON text the microcontroller build hands back lists object members in sorted order. The default build keeps the order they were written in. Canonical bytes and signatures are the same.
 
-From the next release, the maths behind fading trust, a node's standing, orbit positions and the narrow-beam check works on a microcontroller too, and gives the same answer on every platform. Before that, trust decay, orbit propagation and the narrow-beam check return an error on a microcontroller.
+From 5.1.0, the maths behind fading trust, a node's standing, orbit positions and the narrow-beam check works on a microcontroller too, and gives the same answer on every platform. Before that, trust decay, orbit propagation and the narrow-beam check return an error on a microcontroller.

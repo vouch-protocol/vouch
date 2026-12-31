@@ -901,7 +901,7 @@ so a later, shorter log can be refused.</li>
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">create_log</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">private_key_or_signer</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="n">domain</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">path</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">],</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">now</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n">Tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">bytes</span><span class="p">]</span>:</span></span>
+        <span class="name">create_log</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">private_key_or_signer</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="n">domain</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">path</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">],</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">now</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">mldsa_public_key</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">bytes</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span></span><span class="return-annotation">) -> <span class="n">Tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">bytes</span><span class="p">]</span>:</span></span>
 
         
     </div>
@@ -941,6 +941,14 @@ string (<code>"dids/issuer"</code>). Without one the log goes under
 <code>/.well-known/</code>.</li>
 <li><strong>now:</strong>  the entry's versionTime (an aware datetime, cut to whole
 seconds); the current time when None.</li>
+<li><strong>mldsa_public_key:</strong>  the identity's ML-DSA public key (raw bytes, any
+level), listed as <code>#key-2</code> for its assertions. Verifiers that read
+the log then require the ML-DSA proof on what the DID signs. Left
+out, it is the ML-DSA key of <code>private_key_or_signer</code> when that is a
+<code><a href="../../vouch.html#Signer">vouch.Signer</a></code> or a <code><a href="../../vouch.html#KeyPair">vouch.keys.KeyPair</a></code> holding one.</li>
+<li><strong>post_quantum:</strong>  list the identity's own ML-DSA key as <code>#key-2</code> (the
+default). False leaves it out, for an identity that signs with its
+Ed25519 key alone. A <code>mldsa_public_key</code> given is always listed.</li>
 </ul>
 
 <h6 id="returns">Returns:</h6>

@@ -10,8 +10,14 @@ value meets a threshold, one machine can say yes and another no.
 So these work each answer out with 80 digits or more in :mod:`decimal` and
 round it once to the nearest double. That is the nearest double to the true
 value.
-The Rust core's ``steady_math`` gives the same bits, so every language
-decides the same way.
+The Rust core's ``steady_math`` works with about 32 digits and gives the same
+bits, except in rare cases where the true value is almost exactly halfway
+between two doubles. There the core can be one step off, as for
+``pow(0.9999999999999999, -1)``.
+
+:func:`total` adds numbers one after another, as the core does. Python's own
+``sum`` adds floats another way from 3.12 on, so its answer depends on the
+Python version.
 """
 
 from __future__ import annotations
@@ -21,11 +27,25 @@ import math
 import struct
 from decimal import ROUND_HALF_EVEN, Context, Decimal, localcontext
 from fractions import Fraction
-from typing import Callable, Dict, Optional, Tuple, TypeVar
+from typing import Callable, Dict, Iterable, Optional, Tuple, TypeVar
 
 # Room for the smallest and the largest double, and nothing trapped: an
 # answer too small for a double comes out as 0, as C's would.
 _CONTEXT = Context(prec=80, Emax=999_999, Emin=-999_999, traps=[])
+
+
+def total(values: Iterable[float]) -> float:
+    """The sum of ``values``, each added in turn in the order given."""
+    result: float = 0
+    for value in values:
+        result += value
+    return result
+
+
+def exact_total(values: Iterable[float]) -> float:
+    """The true sum of ``values``, rounded once, whatever their order. Only for
+    a sum the Rust core does not make too: the core adds in turn, as ``total``."""
+    return math.fsum(values)
 
 
 def _round_once(value: Decimal) -> float:
@@ -180,7 +200,8 @@ def _atan_inverse(n: int, unity: int) -> int:
 
 def _pi(digits: int) -> Decimal:
     """pi to ``digits`` digits, from Machin's formula in whole numbers."""
-    have = max((d for d in _PI_DIGITS if d >= digits), default=None)
+    # list() takes the keys in one step: another thread may add one meanwhile.
+    have = max((d for d in list(_PI_DIGITS) if d >= digits), default=None)
     if have is None:
         guard = digits + 20
         unity = 10**guard
@@ -434,4 +455,5 @@ __all__ = [
     "sin",
     "sin_f32",
     "sinh",
+    "total",
 ]

@@ -5,7 +5,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
- * What a call to revoke, or to let in again, came to (new in 4.5.0). See
+ * What a call to revoke, or to let in again, came to (new in 5.0.0). See
  * {@link Guard#revoke} and {@link Revoking}.
  */
 public final class RevokeResult {

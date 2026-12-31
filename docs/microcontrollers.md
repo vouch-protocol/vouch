@@ -27,7 +27,7 @@ ML-DSA-44 and SLH-DSA proofs verify too, if you have the flash for them.
 
 The answers are the same as on a laptop. Same canonical bytes, same signatures, same verdicts. CI runs the shared test vectors (JCS, the hybrid proofs and the grant chains among them) against both builds on every pull request.
 
-That holds for the maths too. A robot's fading trust, a node's standing, a predicted orbit position and the narrow-beam check use `exp`, `pow`, `sin`, `cos`, `sinh`, `cosh` and `acos`. The core works each of them out with plain arithmetic and rounds once to the nearest double, so a microcontroller gets the same bits as a server, and the same yes or no at a threshold.
+That holds for the maths too. A robot's fading trust, a node's standing, a predicted orbit position and the narrow-beam check use `exp`, `pow`, `sin`, `cos`, `sinh`, `cosh` and `acos`. The core works each of them out with plain arithmetic and rounds once at the end, so a microcontroller gets the same bits as a server, and the same yes or no at a threshold.
 
 ## You pass in the time
 

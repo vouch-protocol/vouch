@@ -48,7 +48,7 @@
 <code>agent.stop_heartbeats()</code> and <code>agent.live_pass</code>.</p>
 
 <p>Each agent DID has one heartbeat session in a process. It lives here, in
-memory, so every heartbeat follows the one before it, whichever <code>Agent</code>
+memory, so every heartbeat follows the one before it, whichever <code>AgentIdentity</code>
 object of that DID makes it. The session's lineage (which session follows
 which) is one chain per DID, so one agent never runs two sessions side by
 side: several vitals services are named together, <code>to=[a, b]</code>.</p>

@@ -28,8 +28,9 @@ suite. A member of any other cryptosuite (the v1.6.x composite
 included), a missing or second <code>eddsa-jcs-2022</code> proof, or two proofs of
 one post-quantum suite makes the answer false.</li>
 <li>The <code>eddsa-jcs-2022</code> member must verify with the Ed25519 key, the
-ML-DSA-44 member (exact <code>DataIntegrityProof</code> type, exact cryptosuite,
-proofValue of exactly 2420 bytes) with the ML-DSA-44 key, and the
+ML-DSA member (exact <code>DataIntegrityProof</code> type, exact cryptosuite,
+proofValue of exactly the level's signature length) with the ML-DSA key
+of the same level, and the
 SLH-DSA member (proofValue of exactly 7856 bytes) with the SLH-DSA key.
 One failing member fails the whole set; a malformed member throws.</li>
 </ul>

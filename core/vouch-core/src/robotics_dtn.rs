@@ -1227,6 +1227,11 @@ pub fn propagate_two_body(
         fdot * r0[1] + gdot * v0[1],
         fdot * r0[2] + gdot * v0[2],
     ];
+    if !r.iter().chain(&v).all(|x| x.is_finite()) {
+        return Err(CoreError::Json(
+            "two-body propagation has no finite answer for this state".into(),
+        ));
+    }
     Ok((r, v))
 }
 
@@ -4184,6 +4189,18 @@ mod tests {
         assert!((norm(r) - radius).abs() / radius < 1e-6);
         assert!(r[0].abs() < 1.0);
         assert!((r[1] - radius).abs() / radius < 1e-6);
+    }
+
+    #[test]
+    fn two_body_with_no_finite_answer_is_refused() {
+        let (r0, v0) = (
+            [1.918839385025969e-82, 1.439569873283793e-100, 0.0],
+            [7.620606411741373e-14, -1.9501627282635608e46, 0.0],
+        );
+        let (dt, mu) = (-1.1660546763641364e-07, 3.568126053177635e36);
+        assert!(propagate_two_body(r0, v0, dt, mu).is_err());
+        // A fast escape path, where cosh is past the largest double.
+        assert!(propagate_two_body([7.0e6, 0.0, 0.0], [3.0e7, 0.0, 0.0], 1e9, MU_EARTH).is_err());
     }
 
     #[test]

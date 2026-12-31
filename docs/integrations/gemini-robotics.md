@@ -1,6 +1,6 @@
 # Gemini Robotics-ER 2 with Vouch Protocol
 
-New in the next release.
+New in 5.0.0 (TypeScript SDK 6.0.0, Go sidecar 1.0.0).
 
 Gemini Robotics-ER 2 is Google's model for robot planning. It looks at a scene, plans a task, and asks for your robot's tools through Gemini API function calling: plain calls, or the Live API's streaming tool calls.
 
@@ -319,7 +319,7 @@ The refusal words and reason codes are the same in every language. The shared ve
 ## Rust
 
 ```toml
-vouch-core = { version = "4", features = ["sdk"] }
+vouch-core = { version = "5", features = ["sdk"] }
 serde_json = "1"
 ```
 
@@ -579,7 +579,7 @@ int main() {
 
 ## .NET
 
-The guard is new in the next release, so build from source:
+The guard is new in 5.0.0. Install it with `dotnet add package VouchProtocol.Core`, or build from source:
 
 ```bash
 cd sdks/dotnet
@@ -656,7 +656,7 @@ Console.WriteLine(tools.Call("move_arm", arguments).ToJsonString());   // {"outp
 
 ## Java
 
-The guard is new in the next release, so build from source:
+The guard is new in 5.0.0. Java is not on Maven Central yet, so build from source:
 
 ```bash
 cd sdks/jvm

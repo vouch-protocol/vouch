@@ -3,7 +3,7 @@ import Foundation
 // Proof that work stayed under a ceiling and a quota.
 // Records and lists of records are JSON text. The Rust core holds every rule,
 // and anything that cannot be decided is thrown, which means refuse.
-// New in the next release.
+// New in 5.0.0.
 
 /// Proof that work stayed under a ceiling and a quota.
 public enum PacingRestraint {

@@ -11,7 +11,7 @@ import java.util.function.BiFunction;
 import java.util.function.Function;
 
 /**
- * The governor of one task (new in the next release). A governor decides what a
+ * The governor of one task (new in 5.0.0). A governor decides what a
  * worker agent may do for one request, and hands it grants that hold only that:
  * these tools, these arguments, this many calls. The pieces, in order:
  *

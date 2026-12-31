@@ -61,13 +61,28 @@
                     <a class="variable" href="#MLDSA44">MLDSA44</a>
             </li>
             <li>
-                    <a class="variable" href="#MLDSA44_KEY_ID">MLDSA44_KEY_ID</a>
+                    <a class="variable" href="#MLDSA65">MLDSA65</a>
+            </li>
+            <li>
+                    <a class="variable" href="#MLDSA87">MLDSA87</a>
+            </li>
+            <li>
+                    <a class="variable" href="#MLDSA_ALGORITHMS">MLDSA_ALGORITHMS</a>
+            </li>
+            <li>
+                    <a class="variable" href="#MLDSA">MLDSA</a>
+            </li>
+            <li>
+                    <a class="variable" href="#MLDSA_KEY_ID">MLDSA_KEY_ID</a>
             </li>
             <li>
                     <a class="variable" href="#MLDSA44_PUBLIC_KEY_SIZE">MLDSA44_PUBLIC_KEY_SIZE</a>
             </li>
             <li>
                     <a class="variable" href="#MLDSA44_SECRET_KEY_SIZE">MLDSA44_SECRET_KEY_SIZE</a>
+            </li>
+            <li>
+                    <a class="variable" href="#MLDSA_KEY_SIZES">MLDSA_KEY_SIZES</a>
             </li>
             <li>
                     <a class="variable" href="#SLHDSA128">SLHDSA128</a>
@@ -127,7 +142,7 @@
                                 <a class="function" href="#KeyPair.key_for">key_for</a>
                         </li>
                         <li>
-                                <a class="function" href="#KeyPair.mldsa44_keypair">mldsa44_keypair</a>
+                                <a class="function" href="#KeyPair.mldsa_keypair">mldsa_keypair</a>
                         </li>
                         <li>
                                 <a class="function" href="#KeyPair.slhdsa128_keypair">slhdsa128_keypair</a>
@@ -424,14 +439,62 @@ TimeoutError when no answer comes in time.</p>
     
 
                 </section>
-                <section id="MLDSA44_KEY_ID">
+                <section id="MLDSA65">
                     <div class="attr variable">
-            <span class="name">MLDSA44_KEY_ID</span>        =
+            <span class="name">MLDSA65</span>        =
+<span class="default_value">&#39;ML-DSA-65&#39;</span>
+
+        
+    </div>
+    <a class="headerlink" href="#MLDSA65"></a>
+    
+    
+
+                </section>
+                <section id="MLDSA87">
+                    <div class="attr variable">
+            <span class="name">MLDSA87</span>        =
+<span class="default_value">&#39;ML-DSA-87&#39;</span>
+
+        
+    </div>
+    <a class="headerlink" href="#MLDSA87"></a>
+    
+    
+
+                </section>
+                <section id="MLDSA_ALGORITHMS">
+                    <div class="attr variable">
+            <span class="name">MLDSA_ALGORITHMS</span>        =
+<span class="default_value">(&#39;ML-DSA-44&#39;, &#39;ML-DSA-65&#39;, &#39;ML-DSA-87&#39;)</span>
+
+        
+    </div>
+    <a class="headerlink" href="#MLDSA_ALGORITHMS"></a>
+    
+    
+
+                </section>
+                <section id="MLDSA">
+                    <div class="attr variable">
+            <span class="name">MLDSA</span>        =
+<span class="default_value">&#39;ML-DSA&#39;</span>
+
+        
+    </div>
+    <a class="headerlink" href="#MLDSA"></a>
+    
+    
+
+                </section>
+                <section id="MLDSA_KEY_ID">
+                    <div class="attr variable">
+            <span class="name">MLDSA_KEY_ID</span>        =
 <span class="default_value">&#39;#key-2&#39;</span>
 
         
     </div>
-    <a class="headerlink" href="#MLDSA44_KEY_ID"></a>
+    <a class="headerlink" href="#MLDSA_KEY_ID"></a>
     
     
 
@@ -456,6 +519,18 @@ TimeoutError when no answer comes in time.</p>
         
     </div>
     <a class="headerlink" href="#MLDSA44_SECRET_KEY_SIZE"></a>
+    
+    
+
+                </section>
+                <section id="MLDSA_KEY_SIZES">
+                    <div class="attr variable">
+            <span class="name">MLDSA_KEY_SIZES</span>        =
+<span class="default_value">{&#39;ML-DSA-44&#39;: (1312, 2560), &#39;ML-DSA-65&#39;: (1952, 4032), &#39;ML-DSA-87&#39;: (2592, 4896)}</span>
+
+        
+    </div>
+    <a class="headerlink" href="#MLDSA_KEY_SIZES"></a>
     
     
 
@@ -525,7 +600,7 @@ TimeoutError when no answer comes in time.</p>
 
 <ul>
 <li><strong>id:</strong>  the key's slot on the identity's DID, such as "#key-2".</li>
-<li><strong>alg:</strong>  the algorithm, such as "ML-DSA-44".</li>
+<li><strong>alg:</strong>  the algorithm, such as "ML-DSA-44" or "ML-DSA-65".</li>
 <li><strong>public_key:</strong>  the public key as a Multikey string.</li>
 <li><strong>private_key:</strong>  the raw private key bytes.</li>
 </ul>
@@ -694,22 +769,24 @@ TimeoutError when no answer comes in time.</p>
     </div>
     <a class="headerlink" href="#KeyPair.key_for"></a>
     
-            <div class="docstring"><p>Return this identity's key for <code>alg</code>, or None if it has none.</p>
+            <div class="docstring"><p>Return this identity's key for <code>alg</code>, or None if it has none.
+<code><a href="#MLDSA">MLDSA</a></code> ("ML-DSA") finds its ML-DSA key, whatever its level.</p>
 </div>
 
 
                             </div>
-                            <div id="KeyPair.mldsa44_keypair" class="classattr">
+                            <div id="KeyPair.mldsa_keypair" class="classattr">
                                 <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">mldsa44_keypair</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span></span><span class="return-annotation">) -> <span class="n">Optional</span><span class="p">[</span><span class="n">Tuple</span><span class="p">[</span><span class="nb">bytes</span><span class="p">,</span> <span class="nb">bytes</span><span class="p">]]</span>:</span></span>
+        <span class="name">mldsa_keypair</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span></span><span class="return-annotation">) -> <span class="n">Optional</span><span class="p">[</span><span class="n">Tuple</span><span class="p">[</span><span class="nb">bytes</span><span class="p">,</span> <span class="nb">bytes</span><span class="p">]]</span>:</span></span>
 
         
     </div>
-    <a class="headerlink" href="#KeyPair.mldsa44_keypair"></a>
+    <a class="headerlink" href="#KeyPair.mldsa_keypair"></a>
     
-            <div class="docstring"><p>The saved ML-DSA-44 key as raw (public, secret) bytes, or None.</p>
+            <div class="docstring"><p>The saved ML-DSA key (of any level) as raw (public, secret) bytes,
+or None.</p>
 </div>
 
 
@@ -751,13 +828,22 @@ slot.</p>
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">new_post_quantum_key</span><span class="signature pdoc-code condensed">(<span class="return-annotation">) -> <span class="n"><a href="#StoredKey">StoredKey</a></span>:</span></span>
+        <span class="name">new_post_quantum_key</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">suite</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">'mldsa44-jcs-2024'</span></span><span class="return-annotation">) -> <span class="n"><a href="#StoredKey">StoredKey</a></span>:</span></span>
 
         
     </div>
     <a class="headerlink" href="#new_post_quantum_key"></a>
     
-            <div class="docstring"><p>Generate a fresh ML-DSA-44 key for an identity's "#key-2" slot.</p>
+            <div class="docstring"><p>Generate a fresh ML-DSA key for an identity's "#key-2" slot, for
+<code>suite</code>: "mldsa44-jcs-2024" (ML-DSA-44, the default) or
+"mldsa65-jcs-2024" (ML-DSA-65).</p>
+
+<h6 id="raises">Raises:</h6>
+
+<ul>
+<li><strong>ValueError:</strong>  <code>suite</code> is not one of the two ("mldsa87-jcs-2024" is
+refused while it is switched off).</li>
+</ul>
 </div>
 
 
@@ -1124,19 +1210,21 @@ is damaged or belongs to another DID.</li>
                                 <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">ensure_post_quantum_key</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="bp">self</span>,</span><span class="param">	<span class="n">did</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">password</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">timeout</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">10.0</span></span><span class="return-annotation">) -> <span class="n"><a href="#KeyPair">KeyPair</a></span>:</span></span>
+        <span class="name">ensure_post_quantum_key</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="bp">self</span>,</span><span class="param">	<span class="n">did</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">password</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">timeout</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">10.0</span>,</span><span class="param">	<span class="n">suite</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">'mldsa44-jcs-2024'</span></span><span class="return-annotation">) -> <span class="n"><a href="#KeyPair">KeyPair</a></span>:</span></span>
 
         
     </div>
     <a class="headerlink" href="#KeyManager.ensure_post_quantum_key"></a>
     
-            <div class="docstring"><p>Make sure the identity has a saved ML-DSA-44 key, and return the identity.</p>
+            <div class="docstring"><p>Make sure the identity has a saved ML-DSA key (ML-DSA-44), and return the identity.</p>
 
 <p>An identity created before post-quantum keys were saved (a file with no
 key list) gains one here, once, and keeps it. Its Ed25519 key is left as
 it is. A file that has a key list but no post-quantum key has been
 altered, and is refused rather than given a new key. Two programs that
-call this at the same moment end up with the same key.</p>
+call this at the same moment end up with the same key. <code>suite</code>
+picks the level of a new key: "mldsa44-jcs-2024" (the default) or
+"mldsa65-jcs-2024".</p>
 
 <h6 id="raises">Raises:</h6>
 
@@ -1218,7 +1306,7 @@ its passphrase.</p>
     </div>
     <a class="headerlink" href="#KeyManager.post_quantum_public_key"></a>
     
-            <div class="docstring"><p>The identity's saved ML-DSA-44 public key (a Multikey), or None.</p>
+            <div class="docstring"><p>The identity's saved ML-DSA public key (a Multikey), or None.</p>
 
 <p>The key is returned only after the identity has been fully read and
 checked, so a locked identity needs its passphrase. Without it the
@@ -1306,21 +1394,25 @@ one, no signer starts with a saved identity.</p>
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">generate_identity</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">domain</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span></span><span class="return-annotation">) -> <span class="n"><a href="#KeyPair">KeyPair</a></span>:</span></span>
+        <span class="name">generate_identity</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">domain</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>,</span><span class="param">	<span class="n">post_quantum_suite</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">'mldsa44-jcs-2024'</span></span><span class="return-annotation">) -> <span class="n"><a href="#KeyPair">KeyPair</a></span>:</span></span>
 
         
     </div>
     <a class="headerlink" href="#generate_identity"></a>
     
-            <div class="docstring"><p>Generate a new Ed25519 keypair for agent identity.</p>
+            <div class="docstring"><p>Generate a new identity: an Ed25519 key pair and, by default, an
+ML-DSA key for post-quantum signing.</p>
 
 <p>With a <code>domain</code> the identity is <code>did:web:&lt;domain&gt;</code>, whose DID document
 is then hosted at that domain. Without one it is a <code>did:key</code>: the DID
 carries its own public key, so what it signs verifies offline with
 nothing hosted.</p>
 
-<p>With <code>post_quantum</code> the identity also gets an ML-DSA-44 key, so that both
-keys are saved, and can be published, from the start.</p>
+<p>The identity also gets an ML-DSA key, so that both keys are saved, and
+can be published, from the start. <code>post_quantum_suite</code> picks its level:
+"mldsa44-jcs-2024" (ML-DSA-44, the default) or "mldsa65-jcs-2024"
+(ML-DSA-65). <code>post_quantum=False</code> makes an Ed25519-only identity, for
+the rare case that needs one: it then signs only with post_quantum=False.</p>
 
 <h6 id="example">Example:</h6>
 
@@ -1330,10 +1422,17 @@ keys are saved, and can be published, from the start.</p>
 
 <span class="n">keys</span> <span class="o">=</span> <span class="n">generate_identity</span><span class="p">(</span><span class="n">domain</span><span class="o">=</span><span class="s2">"agent.example.com"</span><span class="p">)</span>
 <span class="nb">print</span><span class="p">(</span><span class="n">keys</span><span class="o">.</span><span class="n">did</span><span class="p">)</span>  <span class="c1"># did:web:agent.example.com</span>
-<span class="n">pq_keys</span> <span class="o">=</span> <span class="n">generate_identity</span><span class="p">(</span><span class="n">post_quantum</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>  <span class="c1"># also carries an ML-DSA-44 key</span>
+<span class="n">level_65</span> <span class="o">=</span> <span class="n">generate_identity</span><span class="p">(</span><span class="n">post_quantum_suite</span><span class="o">=</span><span class="s2">"mldsa65-jcs-2024"</span><span class="p">)</span>
 </code></pre>
   </div>
 </blockquote>
+
+<h6 id="raises">Raises:</h6>
+
+<ul>
+<li><strong>ValueError:</strong>  <code>post_quantum_suite</code> is not one of the two
+("mldsa87-jcs-2024" is refused while it is switched off).</li>
+</ul>
 </div>
 
 
@@ -1359,16 +1458,16 @@ passphrase, for a caller that says it in its own words.</p>
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">new_keys</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">did</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n"><a href="#KeyPair">KeyPair</a></span>:</span></span>
+        <span class="name">new_keys</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">did</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">post_quantum_suite</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">'mldsa44-jcs-2024'</span></span><span class="return-annotation">) -> <span class="n"><a href="#KeyPair">KeyPair</a></span>:</span></span>
 
         
     </div>
     <a class="headerlink" href="#new_keys"></a>
     
             <div class="docstring"><p>The keys of a new identity, as <code>vouch init</code> makes them: an Ed25519
-key and an ML-DSA-44 key. The identity is the did:web <code>did</code> names, else
-a did:key. When the post-quantum package is missing, only the Ed25519 key
-is made (<code>keys.mldsa44_keypair()</code> is then None).</p>
+key and an ML-DSA key (ML-DSA-44 unless <code>post_quantum_suite</code> names
+"mldsa65-jcs-2024"). The identity is the did:web <code>did</code> names, else a
+did:key.</p>
 </div>
 
 

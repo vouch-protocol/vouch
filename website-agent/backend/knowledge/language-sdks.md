@@ -194,7 +194,7 @@ reported to you instead, because it means a second copy of the key is running.
 
 ## Signed media, envelopes and tool checks
 
-Every SDK can sign a picture or a sound and check who made it (new in 4.5.0 outside Python). It can also send a credential in a sealed envelope, sign where an agent can be reached, and check a signed tool before calling it.
+Every SDK can sign a picture or a sound and check who made it (new in 5.0.0 outside Python). It can also send a credential in a sealed envelope, sign where an agent can be reached, and check a signed tool before calling it.
 
 ```typescript
 const { record } = signImageNative(data, seed, { did, displayName: 'Ana' });
@@ -280,7 +280,7 @@ eddsa-jcs-2022 vector. Every SDK makes the exact same proofValue from the same
 inputs and verifies the same signed credential. If two SDKs ever disagreed, a
 build would fail.
 
-## Which workload calls, and what it may name (new in the next release)
+## Which workload calls, and what it may name (new in 5.0.0)
 
 A guard in Rust, C++, .NET, Java and Swift can read the caller's SPIFFE ID from the client certificate of its TLS connection, with the same rules and refusal codes as Python. Give the guard a `PeerCertificate` with the certificate authorities of each trust domain you accept, and pass each call the certificate chain your TLS layer checked.
 
@@ -298,7 +298,7 @@ A guard in Rust, C++, .NET, Java and Swift can read the caller's SPIFFE ID from 
 
 The same five languages also work out what a call must name as its resource, from its arguments and an optional template such as `"reports/{path}"`: `sdk::call_resource`, `vouch::call_resource`, `Guard.CallResource` and `Guard.callResource`.
 
-In Go, `signer.WithGuardAuthority` (new in the next release) gives the guard your answer to "does the authority behind this call still stand?". A policy tier that checks the authority epoch or asks for a live co-sign needs it. An `*signer.AuthorityEpochs` can be that answer as it is, and then what an authority on the guard's revoked list said never counts, as in Python and TypeScript.
+In Go, `signer.WithGuardAuthority` (new in sidecar 1.0.0) gives the guard your answer to "does the authority behind this call still stand?". A policy tier that checks the authority epoch or asks for a live co-sign needs it. An `*signer.AuthorityEpochs` can be that answer as it is, and then what an authority on the guard's revoked list said never counts, as in Python and TypeScript.
 
 ## One name in every language
 

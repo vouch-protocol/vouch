@@ -7,7 +7,7 @@ on signed records and checks anyone can run.
 Picture two labs that agree to slow down together. Each wants proof the other
 really did. The Pacing Profile is a set of verification tools for that.
 
-- It lives in `vouch.profiles.pacing`. Every part of it is in every language from the next release.
+- It lives in `vouch.profiles.pacing`. Every part of it is in every language since 5.0.0.
 - The design document is `docs/pacing-profile.md` in the repository.
 - The disclosures are PAD-125 to PAD-135.
 
@@ -545,12 +545,12 @@ The script behind it is examples/pacing/pacing_walkthrough.py.
 ## Notes for answering
 
 - Pace records and load permission (`paceEpoch`, `PaceKeeper`, `checkLoad` and
-  the rest) are in every language from the next release.
+  the rest) are in every language since 5.0.0.
 - So is the device census (`enrollCensusDevice`, `decommissionCensusDevice`,
   `buildCensus`, `chainCensus`, `censusDeviceDids`), each in the language's own
   style. A record that was changed, signed by another key, or given twice is
   refused, and the reason says which.
-- The other checks are in every language too, new in the next release: ordering
+- The other checks are in every language too, new in 5.0.0: ordering
   (`provePosition`), the pipeline bound (`checkPipelineStep`), the sequential
   delay (`checkAdvancement`), sealed concerns (`registerConcern`), registered
   steps (`decideStepAdmission`), safety lines (`checkRedlineOrdering`), two sided

@@ -112,6 +112,7 @@ from typing import (
     Union,
 )
 
+from vouch import _steady_math
 from vouch._extras import require as _require
 
 _require("vitals", "the vitals service server", "fastapi", "starlette")
@@ -379,7 +380,7 @@ def _session_latch(coordinator: Any, did: str, session_id: str) -> Optional[str]
 
     if isinstance(coordinator, HeartbeatQuorum):
         latches = [latch(qv.vitals) for qv in coordinator.vitals_services]
-        live = sum(
+        live = _steady_math.exact_total(
             qv.weight for qv, why in zip(coordinator.vitals_services, latches) if why is None
         )
         if live >= coordinator.threshold:

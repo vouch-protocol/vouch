@@ -94,37 +94,37 @@ const LANGUAGE_TILES = [
     name: 'Go',
     install: 'docker run ghcr.io/vouch-protocol/sidecar:latest',
     repoPath: 'go-sidecar/',
-    note: 'The one sidecar, for every language. A long-running daemon for the Identity Sidecar pattern, with an HTTP /sign endpoint, ed25519 and post-quantum signing, driven by a policy file. Its rules run on the Rust core, linked in through cgo. Ready-made binaries for Linux, macOS and Windows are on the sidecar-v* GitHub releases. The Go signer package is a full SDK too. New in the next release: AgentIdentity, a guard with policy rules, guarded MCP calls and audit trails.',
+    note: 'The one sidecar, for every language. A long-running daemon for the Identity Sidecar pattern, with an HTTP /sign endpoint, ed25519 and post-quantum signing, driven by a policy file. Its rules run on the Rust core, linked in through cgo. Ready-made binaries for Linux, macOS and Windows are on the sidecar-v* GitHub releases. The Go signer package is a full SDK too. New in sidecar 1.0.0: AgentIdentity, a guard with policy rules, guarded MCP calls and audit trails.',
   },
   {
     name: 'Swift (iOS / macOS)',
     install: 'https://github.com/vouch-protocol/vouch-swift',
     repoPath: 'sdks/swift/',
-    note: 'Add via Swift Package Manager. Over the core via UniFFI, packaged as an XCFramework. New in the next release: AgentIdentity, a guard with policy rules, guarded MCP calls, audit trails, signed media and robot checks.',
+    note: 'Add via Swift Package Manager. Over the core via UniFFI, packaged as an XCFramework. New in 5.0.0: AgentIdentity, a guard with policy rules, guarded MCP calls, audit trails, signed media and robot checks.',
   },
   {
     name: 'JVM (Java / Kotlin)',
     install: 'io.github.vouch-protocol:vouch-core',
     repoPath: 'sdks/jvm/',
-    note: 'Gradle module. Plain Java classes, plus the generated Kotlin binding. New in the next release: AgentIdentity, a guard with policy rules, guarded MCP calls, audit trails, signed media and robot checks.',
+    note: 'Gradle module. Plain Java classes, plus the generated Kotlin binding. New in 5.0.0: AgentIdentity, a guard with policy rules, guarded MCP calls, audit trails, signed media and robot checks.',
   },
   {
     name: '.NET',
     install: 'dotnet add package VouchProtocol.Core',
     repoPath: 'sdks/dotnet/',
-    note: 'Over the C ABI via P/Invoke. NuGet package. New in the next release: AgentIdentity, a guard with policy rules, guarded MCP calls, audit trails, signed media and robot checks.',
+    note: 'Over the C ABI via P/Invoke. NuGet package. New in 5.0.0: AgentIdentity, a guard with policy rules, guarded MCP calls, audit trails, signed media and robot checks.',
   },
   {
     name: 'C / C++',
     install: 'header + prebuilt library',
     repoPath: 'sdks/cpp/',
-    note: 'The C bindings shipped with the core, with a Makefile and CMake example. New in the next release: in C++, vouch::AgentIdentity and vouch::Guard, with policy rules, guarded MCP calls and audit trails.',
+    note: 'The C bindings shipped with the core, with a Makefile and CMake example. New in 5.0.0: in C++, vouch::AgentIdentity and vouch::Guard, with policy rules, guarded MCP calls and audit trails.',
   },
   {
     name: 'Rust',
     install: 'cargo add vouch-core --features sdk',
     repoPath: 'core/vouch-core/',
-    note: 'The shared core every SDK runs on. The sdk feature (new in the next release) adds AgentIdentity, a guard with policy rules, guarded MCP calls and audit trails.',
+    note: 'The shared core every SDK runs on. The sdk feature (new in 5.0.0) adds AgentIdentity, a guard with policy rules, guarded MCP calls and audit trails.',
   },
   {
     name: 'Microcontrollers (Rust)',
@@ -588,6 +588,7 @@ const ok = core.verifyProof(signed, kp.public_b64);   // true
             <span className="eyebrow text-burgundy shrink-0">Quickstarts</span>
             <div className="flex flex-wrap gap-x-5 gap-y-2">
               {[
+                { href: '/help/#quickstart-5-minutes', label: '5 minutes' },
                 { href: '/help/#quickstart-python', label: 'Python' },
                 { href: '/help/#quickstart-typescript', label: 'TypeScript' },
                 { href: '/help/#quickstart-go', label: 'Go' },

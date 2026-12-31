@@ -9,7 +9,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Permission to load a model (new in the next release). The same fading that
+ * Permission to load a model (new in 5.0.0). The same fading that
  * {@link Pacing} applies decides whether a set of model weights may be loaded,
  * and how far. Records, envelopes and credentials are JSON text. Tensors are
  * names and bytes.

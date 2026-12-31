@@ -120,7 +120,7 @@ REASON_MISMATCH = "credential does not match request"
 REASON_ALREADY_USED = "credential already used"
 REASON_REVOKED = "credential revoked"
 #: The policy requires an audit entry for each call, and this one could not
-#: be written (new in 4.5.0).
+#: be written (new in 5.0.0).
 REASON_AUDIT_NOT_WRITTEN = "audit not written"
 REASON_SUSPENDED = "credential suspended"
 REASON_STATUS_UNAVAILABLE = "revocation status unavailable"
@@ -528,7 +528,7 @@ class Guard:
         thread of its own (``job_store`` must be a ``VitalsJobStore``). The
         vitals service checks each reported call again, and pauses an agent
         after three real tries. A report never holds up or changes an answer.
-      audit: where the guard records each decision (new in 4.5.0). By
+      audit: where the guard records each decision (new in 5.0.0). By
         default it writes one entry for each decision, allowed or refused,
         to ``vouch-audit.jsonl`` next to the policy file (or in the current
         folder), before the answer goes back, as the policy's ``audit``
@@ -712,7 +712,7 @@ class Guard:
 
     @property
     def audit_path(self) -> Optional[str]:
-        """The file this guard records each decision in (new in 4.5.0), or
+        """The file this guard records each decision in (new in 5.0.0), or
         None when recording is off."""
         return self._audit.path if self._audit is not None else None
 
@@ -736,7 +736,7 @@ class Guard:
 
     def revoke(self, what: Any) -> Any:
         """Stop an agent, or one grant, at this server, from its next call on
-        (new in 4.5.0). The terminal does the same: ``vouch revoke WHAT``.
+        (new in 5.0.0). The terminal does the same: ``vouch revoke WHAT``.
 
         ``what`` is the agent's DID (it stops the agent and everything under
         it), or a grant: the object, or its file as a path such as
@@ -782,7 +782,7 @@ class Guard:
 
     def unrevoke(self, what: Any) -> Any:
         """Let an agent or a grant in again at this server, from its next call
-        on (new in 4.5.0): what :meth:`revoke` was given, or the grant's
+        on (new in 5.0.0): what :meth:`revoke` was given, or the grant's
         digest that :meth:`revoked` shows. The terminal does the same:
         ``vouch revoke --undo WHAT``. Something that is not on the list is no
         error: the result's ``changed`` is False.
@@ -799,7 +799,7 @@ class Guard:
 
     def revoked(self) -> Tuple[Mapping[str, str], ...]:
         """What this server has revoked, one entry for each agent (``did``)
-        or grant (``grant``), as ``vouch revoke`` lists it (new in 4.5.0).
+        or grant (``grant``), as ``vouch revoke`` lists it (new in 5.0.0).
 
         Raises:
           PolicyError: as :meth:`revoke`.

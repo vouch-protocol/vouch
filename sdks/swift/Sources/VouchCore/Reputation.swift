@@ -3,7 +3,7 @@ import Foundation
 // An agent's reputation: a score kept in a store, signed receipts and the score
 // worked out from them, and the checks a relying party runs. Records are JSON
 // text. The Rust core holds every rule.
-// New in the next release.
+// New in 5.0.0.
 
 // MARK: - The kept score
 

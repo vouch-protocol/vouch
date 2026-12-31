@@ -27,8 +27,9 @@ export default function ValidityDemosPage() {
             verifier&apos;s clock, and watch the verdict come back.
           </p>
           <p className="footnote mt-5">
-            The credentials are ordinary <code className="font-mono text-[0.85em]">eddsa-jcs-2022</code> Verifiable
-            Credentials, checked by the same core that powers every SDK. The same limits run on your own machine with{' '}
+            The credentials are ordinary Verifiable Credentials, each with two proofs,{' '}
+            <code className="font-mono text-[0.85em]">eddsa-jcs-2022</code> and{' '}
+            <code className="font-mono text-[0.85em]">mldsa44-jcs-2024</code>, checked by the same core that powers every SDK. The same limits run on your own machine with{' '}
             <code className="font-mono text-[0.85em]">signing.defaultValidity</code> and{' '}
             <code className="font-mono text-[0.85em]">signing.maxValidity</code> in the sidecar&apos;s policy file, and a
             caller picks the length by sending <code className="font-mono text-[0.85em]">validSeconds</code>. When you
@@ -44,10 +45,10 @@ export default function ValidityDemosPage() {
         <div className="container-wide py-16">
           <div className="border-l-2 border-burgundy bg-burgundy/[0.03] px-5 py-4 max-w-prose-wide">
             <p className="text-ink-soft text-[0.95rem] leading-relaxed">
-              <strong className="text-ink">What you just proved.</strong> You signed credentials with a key made in
+              <strong className="text-ink">What you just proved.</strong> You signed credentials with keys made in
               your browser, saw the sidecar hold each one to its default and its ceiling, and checked with a real
               verifier that a credential stops being accepted when its time is up and that editing its end time breaks
-              the signature. See the <a href="/help/" className="prose-link">guides</a> for the full walkthrough.
+              both signatures. See the <a href="/help/" className="prose-link">guides</a> for the full walkthrough.
             </p>
           </div>
         </div>

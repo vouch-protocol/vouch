@@ -485,7 +485,7 @@ impl GuardOptions {
     }
 }
 
-/// Where a [`Guard`] records each decision, set in code (new in 4.5.0).
+/// Where a [`Guard`] records each decision, set in code (new in 5.0.0).
 ///
 /// By default a guard writes one entry for each decision, allowed or
 /// refused, to `vouch-audit.jsonl` next to the policy file, before its

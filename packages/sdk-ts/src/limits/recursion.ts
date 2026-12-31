@@ -1,6 +1,6 @@
 /**
  * How far a piece of work is from the last person who looked at it (new in
- * the next release), as `vouch.profiles.pacing.recursion` does it in Python.
+ * 6.0.0), as `vouch.profiles.pacing.recursion` does it in Python.
  * The rules, and every reason, are the Rust core's. Records are JSON
  * objects. An error is a refusal.
  */

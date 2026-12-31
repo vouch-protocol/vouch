@@ -121,7 +121,7 @@ to sign the model again.</p>
                     <div class="attr variable">
             <span class="name">REASON_NO_ANCHOR</span>        =
 <input id="REASON_NO_ANCHOR-view-value" class="view-value-toggle-state" type="checkbox" aria-hidden="true" tabindex="-1">
-            <label class="view-value-button pdoc-button" for="REASON_NO_ANCHOR-view-value"></label><span class="default_value">&#34;no trust anchor: pass public_key, expected_issuer or trusted_roots (for example the policy&#39;s trust.roots)&#34;</span>
+            <label class="view-value-button pdoc-button" for="REASON_NO_ANCHOR-view-value"></label><span class="default_value">&#34;no trust anchor: pass public_key, expected_issuer or trusted_root (for example the policy&#39;s trust.roots)&#34;</span>
 
         
     </div>
@@ -169,7 +169,7 @@ to sign the model again.</p>
                 <section id="REASON_EMPTY_ROOTS">
                     <div class="attr variable">
             <span class="name">REASON_EMPTY_ROOTS</span>        =
-<span class="default_value">&#39;trusted_roots is empty: name at least one DID or domain you trust&#39;</span>
+<span class="default_value">&#39;trusted_root is empty: name at least one DID or domain you trust&#39;</span>
 
         
     </div>
@@ -181,7 +181,7 @@ to sign the model again.</p>
                 <section id="REASON_BAD_ROOTS">
                     <div class="attr variable">
             <span class="name">REASON_BAD_ROOTS</span>        =
-<span class="default_value">&#39;trusted_roots holds something that is not a DID or a domain name&#39;</span>
+<span class="default_value">&#39;trusted_root holds something that is not a DID or a domain name&#39;</span>
 
         
     </div>
@@ -256,7 +256,7 @@ directory changed while it was being hashed.</li>
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">sign_model</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">signer</span><span class="p">:</span> <span class="n"><a href="../../vouch.html#Signer">vouch.Signer</a></span>,</span><span class="param">	<span class="n">path</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">name</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">parent_credential</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">],</span> <span class="n">List</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]],</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">hybrid</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>,</span><span class="param">	<span class="n">valid_seconds</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">post_quantum</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">bool</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
+        <span class="name">sign_model</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">signer</span><span class="p">:</span> <span class="n"><a href="../../vouch.html#Signer">vouch.Signer</a></span>,</span><span class="param">	<span class="n">path</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">name</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">parent_credential</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">],</span> <span class="n">List</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]],</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>,</span><span class="param">	<span class="n">valid_seconds</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
 
         
     </div>
@@ -281,10 +281,7 @@ under no grant: the one <code>VOUCH_GRANT</code> names is for tool calls.</li>
 (<code>Signer.sign_post_quantum()</code>): the credential carries a
 proof set, Ed25519 with ML-DSA-44, and SLH-DSA too when the
 signer holds that key. With False or left out, it carries one
-signature (Ed25519). This is the name every Vouch Protocol SDK
-uses.</li>
-<li><strong>hybrid:</strong>  The earlier name of <code>post_quantum</code>. It means the same and
-keeps working. Give one of the two.</li>
+signature (Ed25519).</li>
 <li><strong>valid_seconds:</strong>  Optional validity window override.</li>
 </ul>
 
@@ -298,7 +295,6 @@ keeps working. Give one of the two.</li>
 
 <ul>
 <li><strong>ModelDigestError:</strong>  the model directory holds a symlink or special file.</li>
-<li><strong>TypeError:</strong>  <code>hybrid</code> is true and <code>post_quantum</code> is given too.</li>
 </ul>
 </div>
 
@@ -308,7 +304,7 @@ keeps working. Give one of the two.</li>
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">verify_model</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">path</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">credential</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="n">public_key</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">expected_issuer</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">trusted_roots</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">allow_did_resolution</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>,</span><span class="param">	<span class="n">check_status</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>,</span><span class="param">	<span class="n">replay_store</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">False</span>,</span><span class="param">	<span class="n">trusted_root</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n"><a href="../../vouch.html#VerifyOutcome">vouch.VerifyOutcome</a></span>:</span></span>
+        <span class="name">verify_model</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">path</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">credential</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="n">public_key</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">expected_issuer</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">trusted_root</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">allow_did_resolution</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>,</span><span class="param">	<span class="n">check_status</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>,</span><span class="param">	<span class="n">replay_store</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">False</span></span><span class="return-annotation">) -> <span class="n"><a href="../../vouch.html#VerifyOutcome">vouch.VerifyOutcome</a></span>:</span></span>
 
         
     </div>
@@ -327,8 +323,7 @@ is found from the DID (did:key offline, did:web through its DID
 document);</li>
 <li><code>trusted_root</code>: who you trust, as one DID, a list of DIDs, or a
 <code>{did: key}</code> map; the issuer must be one of them, or its delegation
-chain must start at one. <code>trusted_roots</code> is its earlier name and
-means the same. Give one of the two.</li>
+chain must start at one.</li>
 </ul>
 
 <p>When none of the three is given, the model does not verify. The artifact is checked every time it is loaded, so it is not
@@ -351,12 +346,6 @@ its issuer's DID document publishes.</p>
   files), the credential uses the older digest format, or <code>expected_issuer</code> / <code>trusted_root</code> is empty or
   not a DID (or domain).</p>
 </blockquote>
-
-<h6 id="raises">Raises:</h6>
-
-<ul>
-<li><strong>TypeError:</strong>  <code>trusted_root</code> and <code>trusted_roots</code> are both given.</li>
-</ul>
 </div>
 
 

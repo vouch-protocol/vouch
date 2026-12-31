@@ -148,5 +148,27 @@
    ],
    "type": "OBJECT"
   }
+ },
+ {
+  "name": "fly",
+  "parameters": {
+   "properties": {
+    "vx": {
+     "type": "NUMBER"
+    },
+    "vy": {
+     "type": "NUMBER"
+    },
+    "vz": {
+     "type": "NUMBER"
+    }
+   },
+   "required": [
+    "vx",
+    "vy",
+    "vz"
+   ],
+   "type": "OBJECT"
+  }
  }
 ]

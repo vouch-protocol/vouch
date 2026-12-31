@@ -2,7 +2,7 @@ package com.vouchprotocol.core;
 
 import java.util.Map;
 
-/** An agent's kept score (new in the next release). */
+/** An agent's kept score (new in 5.0.0). */
 public final class ReputationScore {
     private final String did;
     private final double score;

@@ -1,6 +1,6 @@
 {
   "name": "@vouch-protocol-official/sdk",
-  "version": "5.4.1",
+  "version": "6.0.0",
   "description": "Vouch Protocol: verifiable identity and signed permissions for AI agents, MCP tools and robots.",
   "keywords": [
     "vouch-protocol",
@@ -104,7 +104,7 @@
     "@noble/ed25519": "^3.0.0",
     "@noble/hashes": "^1.4.0",
     "@noble/post-quantum": "^0.4.0",
-    "@vouch-protocol-official/core-wasm": "^4.4.0",
+    "@vouch-protocol-official/core-wasm": "^5.0.0",
     "jose": "^5.2.0"
   },
   "devDependencies": {

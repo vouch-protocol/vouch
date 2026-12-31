@@ -20,7 +20,7 @@ Two entry points over the same native core:
 - Post-quantum by default: each credential carries an Ed25519 proof and an ML-DSA proof (ML-DSA-44, or ML-DSA-65), and each check asks for both. Proof sets with SLH-DSA-SHA2-128s too, and SLH-DSA keygen, sign and verify (the earlier composite proof is refused)
 - BitstringStatusList revocation checks
 - `AgentIdentity.verify` decides on the Rust core. It accepts the agent's own credentials and those of issuers named with `agent.trust(did, publicKeyB64, mldsaPublicKeyB64)`; a did:key is accepted only once named, and a short-lived credential is accepted once
-- `AgentIdentity` holds an identity and signs with it. Every Vouch Protocol SDK uses this name. (It is new in the next release; in 4.4.0 the class is `VouchAgent`.)
+- `AgentIdentity` holds an identity and signs with it. Every Vouch Protocol SDK uses this name. (It is new in 5.0.0; in 4.4.0 the class is `VouchAgent`.)
 - `AgentIdentity.load()` opens the identity `vouch init` saved. `AgentIdentity.fromBackend` signs with a key held in a key service.
 - `Guard` decides whether a call may run, from the same `vouch-policy.json` that every other SDK reads, or from `Rules` written in Java
 - The core's JSON entry points: the verifier's decision, issuance, replay identity, authority state, reasoned actions, and the robotics entry point (`call` / `callLimited`), whose log and history checks take the host's limits (64 MiB and 1,000,000 items by default, up to 1 GiB and 50,000,000)
@@ -30,7 +30,7 @@ Two entry points over the same native core:
 
 ## Install
 
-Build from source, with the steps below. Version 4.4.0 has `Vouch`, `VouchAgent`, `VouchCredentials`, `VouchFleet` and `VouchRobotics`. The other names in this file are new in the next release.
+Build from source, with the steps below. Version 4.4.0 has `Vouch`, `VouchAgent`, `VouchCredentials`, `VouchFleet` and `VouchRobotics`. The other names in this file are new in 5.0.0.
 
 ## Build
 
@@ -65,7 +65,7 @@ public class SignAndVerify {
             + "\"issuer\":\"" + did + "\",\"validFrom\":\"2026-04-26T09:00:00Z\",\"validUntil\":\"2026-04-26T12:00:00Z\","
             + "\"credentialSubject\":{\"vouchVersion\":\"1.0\",\"id\":\"" + did + "\","
             + "\"intent\":{\"action\":\"read\",\"target\":\"crm\",\"resource\":\"customers/7\"}}}";
-        // attachProof is new in the next release; in 4.4.0 it is Vouch.sign
+        // attachProof is new in 5.0.0; in 4.4.0 it is Vouch.sign
         String signed = Vouch.attachProof(credentialJson, field(kp, "seed_b64"), did + "#key-1", "2026-04-26T10:00:00Z");
         boolean ok = Vouch.verifyProof(signed, publicB64);
         String result = Vouch.verify(signed, publicB64, "2026-04-26T10:00:00Z", 30);  // JSON {proofValid, timeValid, valid}
@@ -76,7 +76,7 @@ public class SignAndVerify {
 
 Binary values are base64 strings; credentials and proofs are JSON strings.
 
-## Sign, verify and delegate (new in the next release)
+## Sign, verify and delegate (new in 5.0.0)
 
 ```java
 import com.vouchprotocol.core.*;
@@ -104,7 +104,7 @@ public class Delegate {
 }
 ```
 
-## Guard a call (Java, new in the next release)
+## Guard a call (Java, new in 5.0.0)
 
 Your server hands the guard the credential that came with a call. The guard checks who signed it, that it is for exactly this call, that the rules allow it, and that it was not used before.
 
@@ -142,7 +142,7 @@ The guard also takes a revocation registry, authority epochs, SPIFFE bindings an
 
 `Telemetry.enable(hook)` gives your tracer one span for each `AgentIdentity` sign and verify, with the same names and fields as the Python SDK. A guard gives its own spans to its span option.
 
-## Job cards (new in the next release)
+## Job cards (new in 5.0.0)
 
 You give your agent one job. A job card says what it, and every helper it makes, may do freely, may do only so many times, and must ask you about first. You sign it once, and the guard counts every call in one place.
 
@@ -189,7 +189,7 @@ Decision d = gate.checkCall(request);                                  // run th
 - `signCall` refuses a tool that is not on the card or not in the helper's grant, before anything is signed. `checkCall` refuses a request whose arguments were changed after signing, and never throws.
 - `issueReplica` gives back the copy as an `AgentIdentity` (the entry's key) with its grant (the value). The copy remembers its grant, so it signs with no parent credential.
 
-## Stop an agent from code (new in 4.5.0)
+## Stop an agent from code (new in 5.0.0)
 
 Something went wrong with an agent, and you want it out now. A guard can stop it for you, and let it in again later.
 
@@ -209,7 +209,7 @@ gate.unrevoke(bad);                     // let it in again
 - The guard needs its policy in a file, or a list named in `checks.revokedList`. A policy written only in code has no list, so it throws `PolicyException`.
 - Status-list slots, on the computer that gave a grant, stay with the terminal command `vouch revoke` there.
 
-## Every decision is recorded (new in 4.5.0)
+## Every decision is recorded (new in 5.0.0)
 
 A guard writes one line for each decision, allowed or refused, before its answer goes back. The file is `vouch-audit.jsonl` next to your policy file, or in the working directory when the rules are written in code. Each line holds the time, the agent's DID, the tool or action, what it acts on, the decision, the reason for a refusal, the credential's id and the policy's id. It never holds the call's arguments or the credential. Read it with `vouch history <DID>`.
 
@@ -251,7 +251,7 @@ agent.stopHeartbeats();
 
 `check` throws `HeartbeatRefused` when the service says no; its message says why. A vitals service never gives a live pass to a heartbeat from its own DID or key. For a service somewhere else, call `agent.startHeartbeats(did, send)` with your own function that sends the heartbeat and gives back the answer, both as JSON. `HeartbeatSession` and `CanaryChain` are there when you want to run the steps yourself.
 
-## The caller's workload (new in the next release)
+## The caller's workload (new in 5.0.0)
 
 The guard can read the caller's SPIFFE ID from its TLS client certificate. An ID your code passes in then does not count.
 
@@ -297,7 +297,7 @@ if (agent.verify(credentialJson)) {
 
 `AgentIdentity.verifyWith(credentialJson, publicKeyB64, mldsaPublicKeyB64)` is a smaller check. It checks the signatures and the dates under the keys you give. A credential with a post-quantum proof needs the ML-DSA key. It does not look at the issuer, at used credentials or at status lists.
 
-### Cancelled credentials (new in the next release)
+### Cancelled credentials (new in 5.0.0)
 
 An issuer can cancel a credential before it ends. It writes that in a status list, a signed file on its website, and the credential names the file. `verify` does not fetch the file. So it refuses such a credential, with the reason `status_unavailable`, unless you say one of these:
 
@@ -334,7 +334,7 @@ server.trust(partnerDid, partnerPublicKeyB64, partnerMldsaPublicKeyB64);
 - Reasoned actions and escrow receipts carry the same two proofs. To sign one, give `mldsaSecretKey` and `mldsaPublicKey` beside the seed, or `"postQuantum": false`. To check one, give the signer's ML-DSA Multikey as `mldsaPublicKey` (the escrow's as `escrowMldsaPublicKey`), or `"requirePostQuantum": false` to accept the Ed25519 proof alone.
 - An ML-DSA key is written as a Multikey that starts with "u". The older "z" form is refused.
 
-## Audit trail, history and actions that wait (new in the next release)
+## Audit trail, history and actions that wait (new in 5.0.0)
 
 Keep a log where a changed or missing line shows, look back at what an agent
 did, pass on a permission with limits, and make a big action wait so a person
@@ -358,7 +358,7 @@ val signed = sign(credentialJson, kp.seed, "${kp.didKey}#key-1", "2026-04-26T10:
 val ok = verifyProof(signed, kp.publicKey)     // ByteArray keys, native types
 ```
 
-## Trust data (new in the next release)
+## Trust data (new in 5.0.0)
 
 `StatusList`, `Attenuation`, `LivePass`, `RootOfTrust`, `DidKey`, `Multikey` and `ProtocolTime` cover cancelled credential lists, the narrowing check, live passes, following an agent back to its organization, and keys and times. Each one gives the same answers as the Python SDK. Sign a status list before you publish it.
 
@@ -369,7 +369,7 @@ The same thing has the same name in every Vouch Protocol SDK, and each thing has
 - `Vouch.verifyWithKeys(credentialJson, options)` verifies a credential with the keys you hold. The options are `publicKeyB64` (required), `mldsaPublicKeyB64`, `slhdsa128PublicKeyB64`, `now`, `clockSkewSeconds`, `trustedRoot` and `requirePostQuantum`. C++, .NET and Swift use the same option names.
 - `trustedRoot` says who may start a chain of grants: one DID, a list of DIDs, or a map from DID to key. With none, or with an empty list, nobody is trusted.
 - `VouchFleet.verifyDelegatedChain(credentials, trustedRoot)` takes its trusted root by position, as a map from DID to key. Its longest form also takes `mldsaKeys` (DID to ML-DSA key, base64) and `requirePostQuantum`.
-- `Vouch.attachProof` (new in the next release) adds one signature (Ed25519) to a finished credential.
+- `Vouch.attachProof` (new in 5.0.0) adds one signature (Ed25519) to a finished credential.
 - `Vouch.generateSlhdsa128` makes an SLH-DSA key pair.
 
 ```java
@@ -383,7 +383,7 @@ There are three signatures: Ed25519, ML-DSA (ML-DSA-44 or ML-DSA-65; the key's l
 
 A call that sends text holding a zero character, or half of a character pair, stops with a clear error. Text goes to the core as UTF-8 on every computer. A credential or answer is read as JSON only: a key named twice in one object is refused.
 
-## Help for errors (new in the next release)
+## Help for errors (new in 5.0.0)
 
 A `Vouch.VouchException` has a `help()` method that says what to do next, in one or two plain sentences, or `null` when there is none. The error message is the same as before. `Vouch.helpFor(reason, detail)` looks up the help for a reason you already have.
 
@@ -393,9 +393,9 @@ When a chain of grants is refused, or a credential was already used, there is al
 
 Each block needs `import com.vouchprotocol.core.*;` and the imports shown at its top. A later block may use `me`, `boss` or an identity made in an earlier one. Names a block does not declare, such as `keyService`, `mcpListTools`, `livePassJson` or `token`, stand for your own code or for what you received. `field` reads one text value from a JSON answer. `object` reads JSON text into a `Map` and `json` writes it back, with the JSON library you already use.
 
-Version 4.4.0 has `Vouch`, `VouchAgent`, `VouchCredentials`, `VouchFleet` and `VouchRobotics`. Every other class named below is new in the next release, and so are `Vouch.attachProof`, `Vouch.helpFor` and `Vouch.generateSlhdsa128`. In 4.4.0, `Vouch.attachProof` is `Vouch.sign`.
+Version 4.4.0 has `Vouch`, `VouchAgent`, `VouchCredentials`, `VouchFleet` and `VouchRobotics`. Every other class named below is new in 5.0.0, and so are `Vouch.attachProof`, `Vouch.helpFor` and `Vouch.generateSlhdsa128`. In 4.4.0, `Vouch.attachProof` is `Vouch.sign`.
 
-### Identities and signing (new in the next release)
+### Identities and signing (new in 5.0.0)
 
 ```java
 AgentIdentity me = AgentIdentity.create("agent.example");
@@ -439,7 +439,7 @@ String proof = Vouch.buildProof(doc, seedB64, didKey + "#key-1", created);      
 String signedDoc = Vouch.attachProof(doc, seedB64, didKey + "#key-1", created);   // the document with its proof
 ```
 
-### Signing tool calls (new in the next release)
+### Signing tool calls (new in 5.0.0)
 
 ```java
 import java.util.*;
@@ -459,7 +459,7 @@ Function<String, String> pay = VouchTools.signTools(me, tools, new VouchTools.Si
 pay.apply("{\"invoice\":\"42\",\"cost\":10}");
 ```
 
-### More guard checks (new in the next release)
+### More guard checks (new in 5.0.0)
 
 ```java
 import java.time.Instant;
@@ -587,7 +587,7 @@ String canonical = Vouch.canonicalize("{\"b\":2,\"a\":1}");       // {"a":1,"b":
 Instant when = ProtocolTime.parseProtocolTime("2026-04-26T10:00:00Z");
 ```
 
-### Records and reasons (new in the next release)
+### Records and reasons (new in 5.0.0)
 
 ```java
 // Accountability and Reasoning take JSON and give JSON.
@@ -671,7 +671,7 @@ String slh = Vouch.generateSlhdsa128();                          // {secretKey, 
 String sig = Vouch.slhdsa128Sign("{\"secretKey\":\"" + field(slh, "secretKey") + "\",\"message\":\"aGVsbG8=\"}");
 ```
 
-### Sidecar and safe fetching (new in the next release)
+### Sidecar and safe fetching (new in 5.0.0)
 
 ```java
 // the sidecar holds the key; your app asks it to sign
@@ -684,7 +684,7 @@ String listJson = VouchFetch.safeFetchJson("https://vouch-protocol.org/.well-kno
 
 ### Robots, media and delivery
 
-`VouchMedia` and `VouchTransport` are new in the next release.
+`VouchMedia` and `VouchTransport` are new in 5.0.0.
 
 ```java
 import java.util.*;
@@ -727,7 +727,7 @@ VouchTransport.Transport http = new VouchTransport.Transport() {
 VouchTransport.DeliveryResult sent = new VouchTransport.TransportManager(List.of(http)).dispatch(wire);
 ```
 
-### Why a credential was refused (new in the next release)
+### Why a credential was refused (new in 5.0.0)
 
 `Vouch.verifyDecision` answers in JSON. `reason` says which check failed. `windowTime` is the signed end or start time of a credential that is out of date. `revokedEntry` is what your own revoked list names. `cause`, when present, says more: for an out of date credential it confirms that the signature holds, and for a grant or status list it says which proof was the problem.
 
@@ -751,7 +751,7 @@ String stopped = Vouch.verifyDecision(json(ask));    // "reason" and "revokedEnt
 System.out.println(late + "\n" + stopped);
 ```
 
-### Limit how long a grant lasts, and leave things out (new in the next release)
+### Limit how long a grant lasts, and leave things out (new in 5.0.0)
 
 `maxGrantLifetime` refuses a grant that lasts longer than you allow. `except` cuts a part out of one rule. In `vouch-policy.json` they are `credential.maxGrantLifetime` and a rule's `except` list.
 
@@ -777,7 +777,7 @@ for (String name : List.of("customers/7", "customers/vip/1")) {
 }
 ```
 
-### Gemini Robotics tool calls (new in the next release)
+### Gemini Robotics tool calls (new in 5.0.0)
 
 A guard checks each robot tool call that Gemini Robotics-ER 2 asks for before the tool runs: it must fit the robot's signed grant, work area and limits. A refused call never reaches the hardware, and the model gets the reason in plain words.
 
@@ -853,12 +853,12 @@ java -cp build/classes:lib/jna-5.14.0.jar -Djna.library.path=$(pwd)/lib com.vouc
 
 ## Budgets, pacing, reputation and task limits
 
-New in the next release. Give an agent a spending budget, keep its total across a restart, hold a training run to an agreed pace, score an agent from signed receipts, and limit each tool call of a task. The names match Python's, and so do the refusal words.
+New in 5.0.0. Give an agent a spending budget, keep its total across a restart, hold a training run to an agreed pace, score an agent from signed receipts, and limit each tool call of a task. The names match Python's, and so do the refusal words.
 
 Start with `BudgetVerifier`, `FileLimitStore`, `PaceKeeper`, `ReputationEngine`, `Governor.compileTask`, `TaskGrantGuard`, `IssuingEpochs`. The guide is at https://vouch-protocol.org/help/#limits-every-language
 
 `FileLimitStore` keeps totals over a restart on Linux, macOS and Windows. The file and its folder have to be yours alone. On Windows the store reads who owns them and who may change them, and it makes a new file for your user only. If other users could change them, it refuses and shows the command that fixes it.
 
-Also new in the next release: a signed list of an operator's devices. Start with `Pacing.enrollCensusDevice` and `Pacing.buildCensus`.
+Also new in 5.0.0: a signed list of an operator's devices. Start with `Pacing.enrollCensusDevice` and `Pacing.buildCensus`.
 
-Also new in the next release: the other pacing rules, one class for each part, such as `PacingOrdering.provePosition`, `PacingPrereg.decideStepAdmission`, `PacingCustody.admitWorkload` and `PacingRestraint.attestRestraint`. Records go in and come out as JSON text.
+Also new in 5.0.0: the other pacing rules, one class for each part, such as `PacingOrdering.provePosition`, `PacingPrereg.decideStepAdmission`, `PacingCustody.admitWorkload` and `PacingRestraint.attestRestraint`. Records go in and come out as JSON text.

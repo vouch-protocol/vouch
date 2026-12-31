@@ -2,6 +2,18 @@
   "description": "Every security claim in CHANGELOG.md (Unreleased and every release from 4.0.0 on) and every normative refusal in the specification, with the tests that check it. tests/claims/check_claims.py keeps this list complete; languages names where the claim is checked; knownFailure names a recorded finding while a test is marked xfail.",
   "claims": [
     {
+      "id": "cl-quickstart-5min-call-outside-card-refused",
+      "source": "CHANGELOG.md",
+      "text": "**A 5-minute quickstart, in Python and TypeScript.** It takes you from install to a working result: make an identity, sign a credential with two signatures, check it, give a helper a job card from one prompt, and see a call outside the card refused.",
+      "tests": [
+        "tests/test_quickstart_5min.py::test_the_quickstart_runs_after_vouch_init",
+        "tests/test_quickstart_5min.py::test_the_python_steps_on_each_page_run_as_written"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
       "id": "cl-web-get-with-body-refused",
       "source": "CHANGELOG.md",
       "text": "**A GET or HEAD with a body is refused.** On a route that signs the body for POST, PUT, PATCH and DELETE (the default), both web guards refuse a request with another method, such as GET, HEAD or OPTIONS, when it carries a body: a `Content-Length` other than 0, a `Transfer-Encoding`, or any byte of a body, which HTTP/2 and HTTP/3 can send with neither header.",
@@ -453,6 +465,17 @@
         "dotnet",
         "java",
         "swift"
+      ]
+    },
+    {
+      "id": "cl-an-orbit-with-no-answer-is-refused",
+      "source": "CHANGELOG.md",
+      "text": "**An orbit that cannot be worked out is always refused with `RoboticsError` in Python.** For a very fast escape path, `propagate_two_body` could raise `OverflowError` or `ValueError` instead.",
+      "tests": [
+        "tests/test_steady_math.py::test_an_orbit_with_no_answer_is_refused"
+      ],
+      "languages": [
+        "python"
       ]
     },
     {
@@ -4719,6 +4742,18 @@
         "packages/sdk-ts/tests/policy-except.test.ts::the root's fence holds for a helper whose own rules are broader",
         "go-sidecar/signer::TestGuardHoldsTheRootsFenceForItsHelper",
         "go-sidecar/policy::TestTheSharedRuleCases"
+      ]
+    },
+    {
+      "id": "cl-a-robot-speed-gets-one-answer-on-every-python",
+      "source": "CHANGELOG.md",
+      "text": "For example, a robot moving at 1.36, 1.83 and 0.48 m/s in three directions, with a limit of 2.33 m/s, was allowed on Python 3.12 and refused on 3.11.",
+      "tests": [
+        "tests/test_steady_math.py::test_a_velocity_is_added_part_by_part",
+        "tests/test_gemini_robotics_vectors.py::test_the_guard_plays_the_shared_vector"
+      ],
+      "languages": [
+        "python"
       ]
     },
     {

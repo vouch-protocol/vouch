@@ -1,5 +1,5 @@
 /**
- * The task governor (new in the next release), as `vouch.profiles.governor`
+ * The task governor (new in 6.0.0), as `vouch.profiles.governor`
  * does it in Python. A governor decides what a worker agent may do for one
  * request and hands it grants that hold only that: these tools, these
  * arguments, this many calls. In the order the pieces are used:

@@ -8,18 +8,27 @@
 //!
 //! Each value is worked out with about 32 digits, as a pair of doubles: the
 //! second holds what the first could not. The pair is rounded to one double
-//! only at the end. Checked against Python's `decimal` at 80 digits on
-//! 239,882 cases, every answer was the nearest double to the true value. A
-//! value that is a double, such as 4 to the power 1.5, comes out exactly (8),
-//! and a power exactly halfway between two doubles (94906267 squared) goes
-//! to the even one, as C's `pow` does.
-//! `sin`, `cos`, `acos`, `sinh`, `cosh` and the `f32` versions the sound mark
-//! uses were checked the same way on 1,920,000 cases, with every size of
-//! angle a double can hold, and every answer was the nearest one too.
+//! only at the end. That is nearly always the nearest double to the true
+//! value. When the true value is almost exactly halfway between two doubles,
+//! 32 digits cannot tell which side it is on, and the answer can be the
+//! double next to the nearest one: one step off, never more in any check so
+//! far. Known cases are `pow(0.9999999999999999, -1)`, `pow(f64::MAX, 0.5)`,
+//! `exp(2^-53)` and `cosh(2.5809568279517847e-08)`. What matters here is
+//! that the answer is the same on every machine, and it is. Where a
+//! function below says "the nearest double", read it with this in mind.
+//!
+//! A value that is a double, such as 4 to the power 1.5, comes out exactly
+//! (8), and a power exactly halfway between two doubles (94906267 squared)
+//! goes to the even one, as C's `pow` does.
+//!
 //! Python's `vouch/_steady_math.py` works out the same values with `decimal`
-//! at 80 digits, so a value that decides something (a fading trust weight
-//! against a threshold) is compared bit for bit in the test vectors. There
-//! is no `std` here: the `no_std` build gives the same bits.
+//! at 80 digits, so it gives the nearest double also in the rare cases above
+//! and is one step away from this file there. In checks against it,
+//! 239,882 random cases of `exp`, `ln` and `pow`, and 1,920,000 of `sin`,
+//! `cos`, `acos`, `sinh`, `cosh` and the `f32` versions the sound mark uses,
+//! had the same bits. The values that decide something (a fading trust
+//! weight against a threshold) are compared bit for bit in the test vectors.
+//! There is no `std` here: the `no_std` build gives the same bits.
 //!
 //! Plus, minus, times and divide on doubles give the same bits on every
 //! processor (IEEE 754 asks for it, and Rust never joins a times and a plus

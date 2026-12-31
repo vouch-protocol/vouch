@@ -57,6 +57,60 @@ class TestQuorumConstruction:
                 threshold=3,
             )
 
+    def test_weights_are_added_exactly(self):
+        # Added one after another, ten times 0.1 is just under 1.0, and Python's
+        # own sum gives that or 1.0 depending on its version.
+        def tenths(count, threshold):
+            return HeartbeatQuorum(
+                vitals_services=[
+                    QuorumVitals(vitals=_vitals(f"did:web:v{i}.example.com"), weight=0.1)
+                    for i in range(count)
+                ],
+                threshold=threshold,
+            )
+
+        quorum = tenths(10, 1.0)
+        assert quorum.total_weight == 1.0
+        result = quorum.validate(signed_session(AGENT_DID).build_request().to_dict())
+        assert result.ok
+        assert result.votes_for == 1.0
+        with pytest.raises(QuorumError):
+            tenths(9, 1.0)
+
+    @pytest.mark.parametrize("bad", [float("nan"), float("inf"), -1.0, 0])
+    def test_weights_and_thresholds_are_positive_finite_numbers(self, bad):
+        vitals = _vitals("did:web:v1.example.com")
+        with pytest.raises(QuorumError):
+            QuorumVitals(vitals=vitals, weight=bad)
+        with pytest.raises(QuorumError):
+            HeartbeatQuorum(vitals_services=[QuorumVitals(vitals=vitals)], threshold=bad)
+
+    def test_weights_too_large_to_add_are_refused(self):
+        with pytest.raises(QuorumError):
+            HeartbeatQuorum(
+                vitals_services=[
+                    QuorumVitals(vitals=_vitals(f"did:web:v{i}.example.com"), weight=1e308)
+                    for i in range(2)
+                ],
+                threshold=1,
+            )
+
+    def test_the_server_adds_weights_as_the_quorum_does(self):
+        # Python's own sum of these falls short of 1.0 up to version 3.11.
+        pytest.importorskip("fastapi")
+        from vouch.servers.vitals.server import _session_latch
+
+        quorum = HeartbeatQuorum(
+            vitals_services=[
+                QuorumVitals(vitals=_vitals(f"did:web:v{i}.example.com"), weight=0.1)
+                for i in range(10)
+            ],
+            threshold=1.0,
+        )
+        session = signed_session(AGENT_DID)
+        assert quorum.validate(session.build_request().to_dict()).ok
+        assert _session_latch(quorum, AGENT_DID, session.session_id) is None
+
     def test_duplicate_vitals_dids_rejected(self):
         with pytest.raises(QuorumError):
             HeartbeatQuorum(

@@ -29,6 +29,8 @@ Vec3 = Sequence[float]
 # Earth gravitational parameter (m^3/s^2); callers pass their own for other bodies.
 MU_EARTH = 3.986004418e14
 
+_NO_ANSWER = "two-body propagation has no finite answer for this state"
+
 
 # sin, cos, sinh and cosh come from `vouch._steady_math`, not `math`: the
 # system's may differ in the last digit from machine to machine. Every other
@@ -80,8 +82,22 @@ def propagate_two_body(
     under two-body gravity `mu`, using universal variables. Returns (r, v).
 
     `dt` may be negative (propagate backward). Raises RoboticsError on a degenerate
-    state or non-convergence.
+    state, non-convergence, or an orbit whose numbers are too large to work out.
     """
+    try:
+        r, v = _propagate(r0, v0, dt, mu, max_iter, tol)
+    except (OverflowError, ValueError, ZeroDivisionError):
+        # Where Python raises, the core's numbers become infinite and it
+        # finds no answer either.
+        raise RoboticsError(_NO_ANSWER) from None
+    if not all(math.isfinite(x) for x in (*r, *v)):
+        raise RoboticsError(_NO_ANSWER)
+    return r, v
+
+
+def _propagate(
+    r0: Vec3, v0: Vec3, dt: float, mu: float, max_iter: int, tol: float
+) -> "Tuple[List[float], List[float]]":
     if len(r0) != 3 or len(v0) != 3:
         raise RoboticsError("r0 and v0 must be 3-vectors")
     if mu <= 0:

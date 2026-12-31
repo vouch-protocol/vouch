@@ -33,6 +33,7 @@ SKIP=(
   "langgraph_mcp/|the LangGraph and MCP demo, run in its own CI step with its own requirements"
   "mcp_server/server.py|MCP server that serves until it is stopped, needs the optional mcp package"
   "mcp_server_sqlite/server.py|MCP server that serves until it is stopped, needs the optional mcp package"
+  "quickstart_5min.py|opens the identity vouch init saved; tests/test_quickstart_5min.py runs vouch init, then this"
 )
 
 skip_reason() {

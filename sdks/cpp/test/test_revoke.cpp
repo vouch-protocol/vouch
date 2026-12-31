@@ -1,5 +1,5 @@
 // Tests for Guard::revoke, unrevoke and revoked, and the script functions
-// vouch::revoke, unrevoke and revoked (new in 4.5.0), against the real core.
+// vouch::revoke, unrevoke and revoked (new in 5.0.0), against the real core.
 //   g++ -std=c++17 -I../include test_revoke.cpp -o test_revoke -L../lib -lvouch_core_uniffi -pthread
 //   LD_LIBRARY_PATH=../lib ./test_revoke [the test-vectors folder]
 
