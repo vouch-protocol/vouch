@@ -1846,6 +1846,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "std"), ignore = "needs a random source (std)")]
     fn sign_and_verify_within_window() {
         let seed = [7u8; 32];
         let (method, at) = ("did:web:treasury.example.com#key-1", "2026-07-26T10:00:00Z");
