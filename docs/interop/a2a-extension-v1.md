@@ -87,7 +87,7 @@ List the URI once in `capabilities.extensions`. After signing, the credential is
 
 The credential above is shortened. A real one also has its context, id, dates and signature values.
 
-`params` has one member of ours, `vouchCredential`: the credential, as a JSON object. You may add members of your own to `params`. The credential covers them too.
+`params` has one member of ours, `vouchCredential`: the credential, as a JSON object. A receiver MUST refuse a credential written as text there. You may add members of your own to `params`. The credential covers them too.
 
 ### 2.2 Where the credential goes
 
@@ -109,14 +109,26 @@ Only a member named exactly `signatures`, at the top of the card, is left out. T
 
 A number in the card MUST NOT be larger than 2^53 - 1 (9007199254740991), or smaller than its negative, because not every program reads such a number the same. Write it as text. A receiver MUST refuse a card with such a number, with the same name twice in one object, or that is not valid JSON in another way.
 
-**Sign the card exactly as it will be served.** A2A libraries may add members to a card, or leave some out. A2A's Python library (`a2a-sdk` 1.4.1) adds `url`, `protocolVersion` and `preferredTransport` to a card that also lists an interface of A2A 0.3, and it may write `"required": false`. The card it writes is then another card, with another digest. So let your library write the card first, sign that, and serve what you signed:
+**Sign the card exactly as it will be served.** A2A libraries may add members to a card, or leave some out. A2A's Python library (`a2a-sdk` 1.4.1) adds `url`, `protocolVersion` and `preferredTransport` to a card that also lists an interface of A2A 0.3, and it may write `"required": false`. The card it writes is then another card, with another digest. The helpers take care of this.
+
+In Python, give `sign_agent_card` the library's own `AgentCard`. It signs the card the way the library serves it, and returns the JSON to serve:
 
 ```text
-from a2a.server.request_handlers.response_helpers import agent_card_to_dict
-
-written = agent_card_to_dict(card)         # what your library serves
-signed = sign_agent_card(agent, written)   # serve this JSON as it is
+card.capabilities.extensions.append(AgentExtension(uri=A2A_EXTENSION_URI))
+signed = sign_agent_card(agent, card)
 ```
+
+Serve `signed` as JSON, or read it back into the library with `ParseDict(signed, AgentCard(), ignore_unknown_fields=True)` and serve that. Both give the same card. `sign_agent_card` refuses a card that the library would serve in another way, and says what to do. If your server changes the card for each request (`card_modifier`), sign the card it sends.
+
+In TypeScript, give `signAgentCard` the `AgentCard` of `@a2a-js/sdk`, and give the server what comes back:
+
+```text
+const signed = await agent.signAgentCard(card);
+```
+
+That server sends the card just as it is. With `legacyCompat` on, it writes a second card for callers of A2A 0.3, and the credential does not fit that one.
+
+You can also sign a card that you have as JSON, a dict or an object. Sign it exactly as your server sends it.
 
 **Check the card exactly as you received it.** Give the checker the text of the response, before you turn it into an object of an A2A library:
 
@@ -154,8 +166,8 @@ An interface that speaks gRPC may give a host and a port instead, such as `agent
 An address may also stand in a member that A2A does not define, such as a `mirrors` list. The rules for all these addresses depend on who signed:
 
 - **The receiver's policy lists the signer** in `trust.issuers`, `trust.keys` or `trust.roots`. The signer speaks for every address in the card. An address in a member A2A does not define is accepted as it is, even when it is not `https`.
-- **The credential is signed under a grant from one of `trust.roots`.** Each address must be in the `target` of every grant, or belong to the signer's own `did:web` host.
-- **Anyone else,** when the receiver's policy lets in signers it does not list. Each address must be `https`, and on the host that the signer's `did:web` names. A `did:web` with no path speaks for every path on its host. A `did:web` with a path speaks only for addresses under that path, and an address there may not have `..`, `//` or a `%` in its path.
+- **The credential is signed under a grant from one of `trust.roots`.** Each address must be in the `target` of every grant, or belong to the signer's own `did:web` host. The receiver needs both keys of the owner, and both keys of the agent. A `did:web` agent lists both in its DID document. A `did:key` shows only the Ed25519 one, so the receiver pins that agent's keys in `trust.keys`: `{"ed25519": "z6Mk...", "mldsa": "u..."}`. A signer that is pinned there speaks for every address in the card, as in the first rule.
+- **Anyone else,** when the receiver's policy lets in signers it does not list. Each address must be `https`, and on the host that the signer's `did:web` names. A `did:web` with no path speaks for every path on its host. A `did:web` with a path speaks only for addresses under that path, and an address there may not have `..`, `//` or a `%` in its path. A `%` is refused even where it stands for a plain letter, such as `%6c` for `l`.
 
 These may point anywhere, because nobody calls the agent there: the provider's website, the documentation, the icon, the login service, `signatures`, and the `uri` and `params` of an extension. This holds only for a member with the exact name A2A gives it, in the place A2A puts it. An address in `provider.url` may point anywhere. One in `Provider.url` or `provider.endpoint` counts as an address in a member A2A does not define.
 
@@ -208,7 +220,7 @@ The signed call goes in `Message.metadata`, under the extension's URI. It has th
             "resource": "job:<card id>/sha256:<64 lowercase hex characters>"
           }
         },
-        "proof": { "type": "DataIntegrityProof", "cryptosuite": "eddsa-jcs-2022" }
+        "proof": "<one signature or a list of them, as your SDK makes them>"
       }
     }
   }
@@ -219,7 +231,7 @@ The credential above is shortened too: it leaves out the chain of grants, among 
 
 An A2A 0.3 message has other field names around it (`"kind": "message"`, `"role": "user"`). The signed call is in the same place.
 
-**Signatures.** The owner's job card carries both signatures by default, Ed25519 and ML-DSA. A helper's call, and the grant it works under, carry the ones your SDK makes by default, so `proof` may be one object or a list. A receiver MUST take both forms. A call with Ed25519 alone counts only under a job card whose owner the receiver pins with both keys.
+**Signatures.** The owner's job card carries both signatures by default, Ed25519 and ML-DSA. A helper's call, and the grant it works under, carry the ones your SDK makes by default. So `proof` may be one object or a list, and a receiver MUST take both forms. The receiver's policy says which signatures it asks for.
 
 ### 4.1 What the receiver checks
 

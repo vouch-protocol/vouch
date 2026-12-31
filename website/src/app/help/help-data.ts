@@ -4877,7 +4877,7 @@ A2A lets an agent card list extensions. Each one keeps its data in its own \`par
 2. Sign the card with \`sign_agent_card(agent, card)\`, or in another language with your agent: \`agent.signAgentCard(card)\` in TypeScript, Java and Swift, \`agent.SignAgentCard\` in Go and .NET, \`agent.sign_agent_card\` in Rust and C++. The credential goes in that entry, at \`params.vouchCredential\`. Sign the card exactly as you will serve it.
 3. Check it with \`check_agent_card(guard, card)\`, or the same check in any other language. Give it the text of the card as you received it. It reads the credential only there. A card with a second credential at the top is refused, and so is one that lists the extension twice.
 
-**A2A libraries can rewrite a card.** Then it is another card, and the credential no longer fits. So let your library write the card first, sign that, and serve what you signed. With A2A's Python library: \`sign_agent_card(agent, agent_card_to_dict(card))\`.
+**A2A libraries can rewrite a card.** Then it is another card, and the credential no longer fits. So give \`sign_agent_card(agent, card)\` the \`AgentCard\` of A2A's own Python library (\`a2a-sdk\`), and serve the JSON it returns. It signs the card the way the library serves it. In TypeScript, \`agent.signAgentCard(card)\` takes the \`AgentCard\` of \`@a2a-js/sdk\`.
 
 **How long it lasts.** 30 days, unless you say another time: \`sign_agent_card(agent, card, valid_seconds=86400)\` is one day. Sign again before it ends, and then with your A2A library again too. A card you replaced still passes until its credential ends, so choose a shorter time if your addresses change often.
 
@@ -9808,7 +9808,7 @@ The hosted Vouch Protocol AI Assistant uses the DID \`did:web:agent.vouch-protoc
 Other agents can reach it over A2A (agent-to-agent messages):
 
 - \`POST /a2a\` takes a JSON-RPC 2.0 \`message/send\` request with text parts. It answers the same way the chat does, with the same 4000-character limit. The reply's signed Vouch Protocol credential is in \`metadata.vouchCredential\`. It only answers questions here: no actions can be run through it.
-- \`GET /.well-known/agent-card.json\` returns the signed A2A agent card. It's signed with \`vouch.integrations.a2a.sign_agent_card\` when the sidecar starts, is valid for 90 days, and lists \`https://agent.vouch-protocol.com/a2a\` as its URL.
+- \`GET /.well-known/agent-card.json\` returns the signed A2A agent card. It's signed with \`vouch.integrations.a2a.sign_agent_card\`, is valid for 30 days, and lists \`https://agent.vouch-protocol.com/a2a\` as its URL.
 
 If you run your own, set \`VOUCH_A2A_URL\` to your own A2A endpoint. The DID resolves once your hostname reaches the app over HTTPS, so it needs a DNS record and a TLS certificate.
 

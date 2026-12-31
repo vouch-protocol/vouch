@@ -887,6 +887,85 @@ def place_cases() -> List[Dict[str, Any]]:
 
 
 # ---------------------------------------------------------------------------
+# Both signatures, under a grant
+# ---------------------------------------------------------------------------
+
+#: The parties that sign with ML-DSA too.
+WITH_TWO = {"company": COMPANY, "agent": AGENT}
+
+
+def _stored() -> Dict[str, Any]:
+    path = HERE / "vector.json"
+    return json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+
+
+def _mldsa_keys() -> Dict[str, Dict[str, str]]:
+    """The ML-DSA-44 key pair of each of them: the one in vector.json, else a new
+    one. An ML-DSA signature is new each time, so what it signed is kept too."""
+    from vouch.crypto import data_integrity_hybrid, multikey
+
+    kept = _stored().get("mldsa")
+    if kept:
+        return kept
+    made = {}
+    for name in WITH_TWO:
+        public, secret = data_integrity_hybrid.generate_mldsa_keypair(44)
+        made[name] = {
+            "publicKey": multikey.encode_mldsa_public(public),
+            "secretKey": base64.b64encode(secret).decode("ascii"),
+        }
+    return made
+
+
+def signed_twice(party: Any, document: Dict[str, Any], key: Dict[str, str]) -> Dict[str, Any]:
+    """``document`` with the Ed25519 proof and the ML-DSA proof."""
+    from vouch.crypto import data_integrity, data_integrity_hybrid
+
+    method = data_integrity.signer_verification_method(party.did)
+    return data_integrity_hybrid.sign_proof_set(
+        {name: value for name, value in document.items() if name != "proof"},
+        ed25519_private_key=party.key,
+        ed25519_verification_method=method,
+        mldsa_secret_key=base64.b64decode(key["secretKey"]),
+        mldsa_verification_method=data_integrity_hybrid.hybrid_verification_method_pair(method)[1],
+        created=kit.CLOCK,
+    )
+
+
+def two_signature_cases(keys: Dict[str, Dict[str, str]]) -> List[Dict[str, Any]]:
+    """A card under a grant from a trusted root, each with both signatures. The
+    server needs both keys of the root and of the agent."""
+    kept = {case["name"]: case["card"] for case in _stored().get("cases", [])}
+    out: List[Dict[str, Any]] = []
+    add = adder(out)
+
+    def pin(name: str) -> Dict[str, str]:
+        return {"ed25519": WITH_TWO[name].multikey, "mldsa": keys[name]["publicKey"]}
+
+    def card(name: str) -> str:
+        """The card in vector.json, when it is there."""
+        if name in kept:
+            return kept[name]
+        page = declaring(CARD)
+        wants = {"action": "operate", "target": OWN, "resource": "a2a:agent-card"}
+        given = kit.credential(COMPANY, {**wants, "delegatee": AGENT.did}, seconds=30 * 86400)
+        given = signed_twice(COMPANY, given, keys["company"])
+        wants = intent_for(page)
+        made = kit.credential(AGENT, wants, seconds=86400, subject=kit.under([given], wants))
+        return kit.compact(holding(page, signed_twice(AGENT, made, keys["agent"])))
+
+    root = {COMPANY.did: pin("company")}
+    for name, pins in (
+        ("both keys of the agent are pinned", {AGENT.did: pin("agent")}),
+        ("nothing says its second key", {}),
+    ):
+        name = f"both signatures under a grant: {name}"
+        trust = {"roots": [COMPANY.did], "keys": {**root, **pins}}
+        add(name, card(name), trust, sections={"credential": ...})
+    return out
+
+
+# ---------------------------------------------------------------------------
 # Signing a card
 # ---------------------------------------------------------------------------
 
@@ -1103,6 +1182,10 @@ def build() -> Dict[str, Any]:
     # New parts come last, so the cases from before them stay as they are.
     before = {"cases": cases(), "digests": digests(), "unreadable": unreadable()}
     extension = {"cases": extension_cases(), "digests": extension_digests()}
+    places_of_an_agent = place_cases()
+    odd = odd_json()
+    signed = signing()
+    keys = _mldsa_keys()
     return {
         "description": (
             "Whether the credential on an A2A Agent Card is good for that card. README.md says "
@@ -1110,10 +1193,14 @@ def build() -> Dict[str, Any]:
         ),
         "version": "1.0",
         "extension": EXTENSION,
-        "cases": before["cases"] + extension["cases"] + place_cases(),
+        "cases": before["cases"]
+        + extension["cases"]
+        + places_of_an_agent
+        + two_signature_cases(keys),
         "digests": before["digests"] + extension["digests"],
-        "unreadable": before["unreadable"] + odd_json(),
-        "signing": signing(),
+        "unreadable": before["unreadable"] + odd,
+        "signing": signed,
+        "mldsa": keys,
     }
 
 

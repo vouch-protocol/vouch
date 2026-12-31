@@ -150,7 +150,7 @@
     },
     {
       "reason": "credential not readable",
-      "detail": "the card must declare the Vouch Protocol extension once and hold its one credential there",
+      "detail": "the card must list the Vouch Protocol extension once, with its one credential in that entry's params.vouchCredential and none at the top",
       "help": "The agent card has its credential in the wrong place, or in two places. Ask the agent's owner to list the Vouch Protocol extension once in the card, and to sign the card again.",
       "code": null,
       "why": "detail"

@@ -31,7 +31,7 @@ const (
 		"credential was signed for another card"
 	GuardDetailCardAddress    = "an address in the card is not a plain https address"
 	GuardDetailCardForeign    = "an address in the card does not belong to the agent that signed it"
-	GuardDetailCardPlace      = "the card must declare the Vouch Protocol extension once and hold its one credential there"
+	GuardDetailCardPlace      = "the card must list the Vouch Protocol extension once, with its one credential in that entry's params.vouchCredential and none at the top"
 	GuardDetailCardSignatures = "the card's signatures are not written the way A2A writes them"
 )
 

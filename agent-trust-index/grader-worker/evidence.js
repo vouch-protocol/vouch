@@ -837,16 +837,21 @@ const A2A_EXTENSION_URI =
   "https://github.com/vouch-protocol/vouch/blob/main/docs/interop/a2a-extension-v1.md";
 
 /** Whether a card can be read as the Rust core reads it: at most 127 levels
- * deep, every text in it whole Unicode text, and no number above 2^53 - 1,
- * which JSON.parse may have rounded. */
+ * deep, and every text in it whole Unicode text. */
 function isReadable(value, levels = 127) {
   if (typeof value === "string") return value.isWellFormed();
-  if (typeof value === "number") return Math.abs(value) <= Number.MAX_SAFE_INTEGER;
   if (value === null || typeof value !== "object") return true;
   return (
     levels > 0 &&
     Object.entries(value).every(([name, inner]) => name.isWellFormed() && isReadable(inner, levels - 1))
   );
+}
+
+/** Whether a card holds a number above 2^53 - 1, or below its negative.
+ * JSON.parse may have rounded it, so nothing is graded on it. */
+function tooLarge(value) {
+  if (typeof value === "number") return !(Math.abs(value) <= Number.MAX_SAFE_INTEGER);
+  return value !== null && typeof value === "object" && Object.values(value).some(tooLarge);
 }
 
 /** The entries of a card that declare the extension. */
@@ -857,19 +862,24 @@ function declarations(card) {
 
 /** The credential on a card, or why it cannot be read: [credential, problem]. */
 function cardCredential(card) {
+  if (tooLarge(card)) return [null, "the card holds a number larger than 2^53 - 1"];
   if (!isReadable(card)) return [null, "not valid JSON"];
   const ours = declarations(card);
   if (!ours.length) return [card.vouchCredential, null];
   if (ours.length > 1 || Object.hasOwn(card, "vouchCredential")) {
     return [
       null,
-      "the card must declare the Vouch Protocol extension once and hold its one credential there",
+      "the card must list the Vouch Protocol extension once, with its one credential in that entry's params.vouchCredential and none at the top",
     ];
   }
   if (Object.hasOwn(card, "signatures") && !areSignatures(card.signatures)) {
     return [null, "the card's signatures are not written the way A2A writes them"];
   }
-  return [isObject(ours[0].params) ? ours[0].params.vouchCredential : null, null];
+  const credential = isObject(ours[0].params) ? ours[0].params.vouchCredential : null;
+  if (credential !== null && credential !== undefined && !isObject(credential)) {
+    return [null, "credential must be a JSON object"];
+  }
+  return [credential, null];
 }
 
 /** The digest a card's credential must carry: of the card without its

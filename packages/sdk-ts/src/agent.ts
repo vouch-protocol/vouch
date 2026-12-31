@@ -623,8 +623,9 @@ export class AgentIdentity {
   }
 
   /**
-   * Sign an A2A Agent Card, as it will be served. What comes back is a copy of
-   * the card with this agent's credential on it: in the extension
+   * Sign an A2A Agent Card, as it will be served: the `AgentCard` of
+   * `@a2a-js/sdk`, or an object of your own. Give the server what comes back. It is
+   * a copy of the card with this agent's credential on it: in the extension
    * `A2A_EXTENSION_URI` when the card declares it, else as its
    * `vouchCredential`. Whoever receives it checks it with `checkAgentCard`.
    *
@@ -653,7 +654,11 @@ export class AgentIdentity {
       validSeconds: validSeconds ?? asked.validSeconds ?? undefined,
       postQuantum,
     });
-    return cardRule<{ card: C }>('signedCard', given, { credential }).card;
+    const signed = cardRule<{ card: Record<string, unknown> }>('signedCard', given, { credential }).card;
+    // The AgentCard of @a2a-js/sdk has an empty list, and its server reads that. The
+    // credential leaves it out.
+    if (Array.isArray(given.signatures) && given.signatures.length === 0) signed.signatures = [];
+    return signed as C;
   }
 
   /**

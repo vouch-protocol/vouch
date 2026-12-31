@@ -6381,7 +6381,7 @@ Each of these checks something specific. For each one, here's whom you trust and
   - A check refuses a card that lists the extension twice, one with a second credential at the top, and one that lists it and has no credential in it.
   - A card that does not list it is signed and checked as in 5.0.0, with `vouchCredential` at the top.
   - Such a card can also carry A2A's own `signatures`. Sign with Vouch Protocol first, then with your A2A library. The check does not verify `signatures`, and someone can add or remove them without breaking the credential. If you rely on them, verify them with your A2A library.
-  - Sign the card exactly as you will serve it. An A2A library may add members or leave some out, and then the card is another card. With A2A's Python library, sign what `agent_card_to_dict(card)` gives, and serve what you signed.
+  - Sign the card exactly as you will serve it. An A2A library may add members or leave some out, and then the card is another card. In Python, give `sign_agent_card(agent, card)` the `AgentCard` of A2A's own library (`a2a-sdk`), and serve the JSON it returns. The card has to list the extension. A card that the library would serve in another way is refused. In TypeScript, `agent.signAgentCard(card)` takes the `AgentCard` of `@a2a-js/sdk`, and its server takes what comes back.
   - Check the card as you received it. In Python, `check_agent_card(guard, response.text)` takes the text; TypeScript takes the text too. The other languages always do.
   - The credential lasts 30 days when you do not say how long, which is the most a guard takes by default. `sign_agent_card(agent, card, valid_seconds=86400)` makes it one day. A card you replaced still passes until its credential ends, so choose a shorter time when your addresses change often.
   - A number above 2^53 - 1 in the card is refused, because not every program reads it the same. Write it as text.
@@ -16438,8 +16438,8 @@ Other agents can talk to it over A2A (the agent-to-agent protocol):
 
 Its A2A agent card (a public description of the agent) is at
 `/.well-known/agent-card.json`. The card is signed with
-`vouch.integrations.a2a.sign_agent_card` when the sidecar starts. It's valid
-for 90 days and lists `https://agent.vouch-protocol.com/a2a` as its URL.
+`vouch.integrations.a2a.sign_agent_card` by the sidecar, which signs it again
+each day it is asked for. It's valid for 30 days and lists `https://agent.vouch-protocol.com/a2a` as its URL.
 
 #### Privacy and safety
 

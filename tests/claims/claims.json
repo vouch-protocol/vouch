@@ -7133,6 +7133,17 @@
       ]
     },
     {
+      "id": "changelog-a2a-card-credential-at-the-top-refused",
+      "source": "CHANGELOG.md",
+      "text": "Such a card is now refused, and the message says where the credential goes.",
+      "tests": [
+        "tests/test_a2a_extension.py::test_the_refusal_of_a_card_from_5_0_0_says_where_the_credential_goes"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
       "id": "cl-44-such-a-path-is-refused-in-python-typescript-and",
       "source": "CHANGELOG.md",
       "text": "Such a path is refused, in Python, TypeScript and Go.",
@@ -7824,6 +7835,17 @@
       "languages": [
         "python",
         "rust"
+      ]
+    },
+    {
+      "id": "changelog-a2a-card-credential-as-text-refused",
+      "source": "CHANGELOG.md",
+      "text": "The credential written as text is refused there.",
+      "tests": [
+        "tests/test_a2a_extension.py::test_a_credential_as_text_is_refused_in_the_extension"
+      ],
+      "languages": [
+        "python"
       ]
     },
     {

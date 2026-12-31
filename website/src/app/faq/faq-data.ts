@@ -1343,7 +1343,7 @@ A card you replaced still passes until its credential ends. So choose a shorter 
         q: 'Why does my signed agent card not match after my A2A library served it?',
         a: `The library wrote the card in another way. For example, A2A's Python library adds a \`url\` when the card also lists an older interface. That makes it another card.
 
-Let the library write the card first, sign that, and serve what you signed: \`sign_agent_card(agent, agent_card_to_dict(card))\`. On the other side, check the text of the card as you received it.`,
+Give \`sign_agent_card(agent, card)\` the library's own \`AgentCard\`, and serve the JSON it returns. It signs the card the way the library serves it. On the other side, check the text of the card as you received it.`,
         helpLinks: [{ label: 'The A2A extension', href: '/help/#a2a-extension' }],
       },
       {

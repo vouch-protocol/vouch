@@ -12,6 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Vouch Protocol is now an A2A extension, in every language.** A2A is how agents from different companies talk to each other. It asks an extension to keep its data in its own place on the agent card. List `https://github.com/vouch-protocol/vouch/blob/main/docs/interop/a2a-extension-v1.md` in the card's `capabilities.extensions`, and `sign_agent_card` puts the credential in that entry's `params.vouchCredential`. The check reads the credential only there. A card that lists the extension twice is refused, and so is one that also has a credential at the top. A card that does not list it is signed and checked as in 5.0.0.
 - **An agent card can carry A2A's own `signatures` too.** Sign with Vouch Protocol first, then with your A2A library. Our check does not verify A2A's signatures, so verify them with your A2A library if you rely on them. A card that lists the extension and has `signatures` A2A could not have written is refused.
 - **Sign an agent card in every language.** Until now only Python could. For example, `agent.signAgentCard(card)` in TypeScript gives the card back with your agent's credential on it, and an error says which address in the card is not yours. Go, Rust, C++, .NET, Java and Swift have the same call.
+- **Sign the card object of A2A's own library.** In Python, `sign_agent_card(agent, card)` takes the `AgentCard` of `a2a-sdk` and gives back the JSON to serve. The library adds members of its own to a card, and the signature now covers them. In TypeScript, `agent.signAgentCard(card)` takes the `AgentCard` of `@a2a-js/sdk`. A dict or an object of your own works as before.
 - **A signed card that lists the extension lasts 30 days.** Say another time if you want one, such as `sign_agent_card(agent, card, valid_seconds=86400)` for one day. Other cards keep the time they had.
 - **Check an agent card as the text you received.** `check_agent_card` in Python and `checkAgentCard` in TypeScript now take the text of the response, as the other languages do. An A2A library may write the card in another way when it reads it first.
 - **A gRPC address on an agent card.** An interface whose `protocolBinding` is `GRPC` may now give a host and a port, such as `agents.acme.com:443`, the way A2A writes it.
@@ -48,7 +49,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Good to know
 
 - Vouch Protocol 5.0.0 does not know the extension, so it finds no credential on a card that lists it. Update the side that checks before you add the extension to your card.
-- `vouch grade` and the Agent Trust Index read the credential in the extension too. They also accept a signed A2A 1.0 card, which has its address in `supportedInterfaces` and no `url` of its own.
+- A card that you signed with 5.0.0, and that already lists the extension, has its credential at the top. Such a card is now refused, and the message says where the credential goes. Sign the card again: `sign_agent_card` puts the credential in the right place.
+- In the extension the credential has to be a JSON object. The credential written as text is refused there.
+- A `did:web` with a path, such as `did:web:acme.com:billing`, no longer speaks for an address with a `%` in its path. Write the letter itself, such as `l` and not `%6c`.
+- An agent that signs its card under your grant signs with two keys, so whoever checks the card needs both. A `did:web` agent lists them in its DID document. For a `did:key` agent, pin both keys in `trust.keys`.
+- `vouch grade` and the Agent Trust Index read the credential in the extension too. They do not accept a card with a number above 2^53 - 1, and say so. They also accept a signed A2A 1.0 card, which has its address in `supportedInterfaces` and no `url` of its own.
 
 ## [5.0.0] - 2026-12-31
 

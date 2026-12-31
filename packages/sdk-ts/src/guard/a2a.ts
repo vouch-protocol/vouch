@@ -39,7 +39,7 @@ export const DETAIL_CARD_ADDRESS = 'an address in the card is not a plain https 
 export const DETAIL_CARD_FOREIGN = 'an address in the card does not belong to the agent that signed it';
 /** The refusal details for a card that declares the extension. */
 const DETAIL_CARD_PLACE =
-  'the card must declare the Vouch Protocol extension once and hold its one credential there';
+  "the card must list the Vouch Protocol extension once, with its one credential in that entry's params.vouchCredential and none at the top";
 const DETAIL_CARD_SIGNATURES = "the card's signatures are not written the way A2A writes them";
 
 export interface CheckAgentCardOptions {

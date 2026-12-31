@@ -177,6 +177,25 @@ describe('agent cards', () => {
     await expect(agent.signAgentCard(wider, { parentCredential })).rejects.toThrow('https://other.example/');
   });
 
+  test('the AgentCard of @a2a-js/sdk is signed as its server sends it', async (context) => {
+    // Where the library is installed. The name is the one that Mastra gives it.
+    const library = '@a2a-js/sdk-v1';
+    const a2a = await import(library).catch(() => undefined);
+    if (!a2a) return context.skip();
+    const agent = await agentOf();
+    const guard = guardFor(agent.did!);
+    const made = a2a.AgentCard.fromJSON({
+      name: 'Billing',
+      supportedInterfaces: [{ url: card.url, protocolBinding: 'JSONRPC', protocolVersion: '1.0' }],
+      capabilities: { streaming: false, extensions: [{ uri: A2A_EXTENSION_URI }] },
+      securitySchemes: { key: { apiKeySecurityScheme: { location: 'header', name: 'x-key' } } },
+    });
+    // Its server sends JSON.stringify of the card it is given.
+    const text = JSON.stringify(await agent.signAgentCard(made));
+    expect((await checkAgentCard(guard, text)).allowed).toBe(true);
+    expect((await checkAgentCard(guard, text.replace('Billing', 'Other'))).allowed).toBe(false);
+  });
+
   test('a very deeply nested card is refused, not a crash', async () => {
     const agent = await agentOf();
     let deep: unknown = 'https://other.example/';

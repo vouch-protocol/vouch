@@ -621,7 +621,7 @@
           ]
         },
         {
-          "reason": "the card must declare the Vouch Protocol extension once and hold its one credential there",
+          "reason": "the card must list the Vouch Protocol extension once, with its one credential in that entry's params.vouchCredential and none at the top",
           "meaning": "The agent card lists the Vouch Protocol A2A extension in `capabilities.extensions`, so its credential belongs in the `params` of that one entry. This card lists the extension twice, or it also has a `vouchCredential` of its own at the top.",
           "fix": "List the extension once, and sign the card again with `sign_agent_card`. It puts the credential in the right place and takes an old one out.",
           "help": "The agent card has its credential in the wrong place, or in two places. Ask the agent's owner to list the Vouch Protocol extension once in the card, and to sign the card again.",

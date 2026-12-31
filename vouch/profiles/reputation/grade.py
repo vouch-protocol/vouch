@@ -960,11 +960,23 @@ def revocation_signal(doc: Any, did: str, fetch: Fetcher, now: datetime) -> Tupl
     return False, reason
 
 
+def _too_large(value: Any) -> bool:
+    """Whether ``value`` holds a number above 2^53 - 1, or below its negative. Not
+    every program reads such a number the same, so nothing is graded on it."""
+    if isinstance(value, dict):
+        return any(_too_large(inner) for inner in value.values())
+    if isinstance(value, list):
+        return any(_too_large(inner) for inner in value)
+    return isinstance(value, (int, float)) and not abs(value) <= 2**53 - 1
+
+
 def _read_card(card: Dict[str, Any]) -> Dict[str, Any]:
     """The credential on a card, with the target and the digest it must name.
     Or the problem, when the card cannot be read."""
     from vouch.guard._cards import read_card
 
+    if _too_large(card):
+        return {"problem": "the card holds a number larger than 2^53 - 1"}
     try:
         return read_card(card)
     except (TypeError, UnicodeError):

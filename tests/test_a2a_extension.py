@@ -78,6 +78,22 @@ def _both_keys(*identities: AgentIdentity) -> Dict[str, Any]:
     }
 
 
+def _document(identity: AgentIdentity) -> Dict[str, Any]:
+    """The DID document of a did:web that lists both of its keys."""
+    keys = _both_keys(identity)[identity.did].values()
+    methods = [
+        {
+            "id": f"{identity.did}#key-{at}",
+            "type": "Multikey",
+            "controller": identity.did,
+            "publicKeyMultibase": key,
+        }
+        for at, key in enumerate(keys, 1)
+    ]
+    ids = [method["id"] for method in methods]
+    return {"id": identity.did, "verificationMethod": methods, "assertionMethod": ids}
+
+
 def _check(card: Any, *identities: AgentIdentity) -> Any:
     rules = [
         {"did": "*", "allow": [{"action": "operate", "target": "*", "resource": "a2a:agent-card"}]}
@@ -141,6 +157,41 @@ def test_a_credential_in_another_place_is_refused(agent, move: Callable[[Any], N
     decision = _check(card, agent)
     assert (decision.allowed, decision.detail) == (False, DETAIL_CARD_PLACE)
     assert decision.help
+
+
+def test_the_refusal_of_a_card_from_5_0_0_says_where_the_credential_goes(agent) -> None:
+    card = sign_agent_card(agent, _page())
+    _to_the_top(card)
+    detail = _check(card, agent).detail
+    assert "params.vouchCredential" in detail and "none at the top" in detail
+    # To sign it again is all it takes.
+    assert _check(sign_agent_card(agent, card), agent).allowed is True
+
+
+def test_a_credential_as_text_is_refused_in_the_extension(agent) -> None:
+    card = sign_agent_card(agent, _page())
+    params = _entry(card)["params"]
+    params["vouchCredential"] = json.dumps(params["vouchCredential"])
+    decision = _check(card, agent)
+    assert (decision.allowed, decision.detail) == (False, "credential must be a JSON object")
+
+
+@pytest.mark.parametrize("did_key", [False, True], ids=["did:web", "did:key"])
+def test_a_card_under_a_grant_needs_both_keys_of_the_agent(did_key: bool) -> None:
+    owner = AgentIdentity(persist=False)
+    signer = AgentIdentity(domain=None if did_key else "agents.acme.example", persist=False)
+    grant = owner.delegate(action="operate", target=URL, resource="a2a:agent-card", to=signer.did)
+    card = sign_agent_card(signer, _page(), parent_credential=grant)
+    documents = {} if did_key else {signer.did: _document(signer)}
+
+    def check(*pinned: AgentIdentity) -> bool:
+        trust = {"roots": [owner.did], "keys": _both_keys(owner, *pinned)}
+        rules = Rules(target=URL, trust=trust).allow("operate", resource="a2a:agent-card")
+        return check_agent_card(Guard(rules, did_fetch=documents.__getitem__), card).allowed
+
+    # A did:web lists both in its document. A did:key shows only one of them.
+    assert check() is not did_key
+    assert check(signer) is True
 
 
 def test_an_old_credential_moved_in_the_params_is_refused(agent) -> None:

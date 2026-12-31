@@ -944,6 +944,16 @@ def cases() -> list:
             cards=[dict(_card(_card_credential()), more=json.loads("[" * 200 + "]" * 200))],
         ),
         _case(
+            "card-with-a-number-that-is-too-large",
+            "A signed card with the number 2^53 + 1 in it, which some programs round.",
+            cards=[_card(_card_credential(), size=2**53 + 1)],
+        ),
+        _case(
+            "card-extension-credential-as-text",
+            "A card that declares the A2A extension and holds its credential as a text.",
+            cards=[_extension_card(lambda card: json.dumps(_card_credential()(card)))],
+        ),
+        _case(
             "card-credential-names-no-digest",
             "A card credential with no cardDigest in it.",
             cards=[_card(_no_digest)],

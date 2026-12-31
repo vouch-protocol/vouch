@@ -88,6 +88,14 @@ when an entry of `capabilities.extensions` has exactly that `uri`. Then:
 A card that does not declare it follows the older rule: `vouchCredential` is at the
 top, and the digest leaves out only that.
 
+## Both signatures under a grant
+
+The last cases in `cases` are cards with both signatures, Ed25519 and ML-DSA, under a
+grant with both, and a policy with the real defaults. `mldsa` holds the ML-DSA-44 keys
+they were made with. The server pins the company's two keys, and it needs the agent's
+two as well: from `trust.keys`, or from the DID document of a `did:web`. A `did:key`
+names only the Ed25519 one, so without a pin the card is refused.
+
 ## digests
 
 For each `card`, the `target` and the `digest` that its credential must name. The
