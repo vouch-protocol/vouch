@@ -25,6 +25,8 @@ def _generator():
 
 
 PLAY = _generator().play
+PLAY_SETUP = _generator().play_setup
+PLAY_ORDER = _generator().play_order
 
 # The vector's credentials carry both proofs and the guard checks both: the
 # cases play with the real post-quantum defaults.
@@ -37,6 +39,16 @@ def test_the_guard_plays_the_shared_vector(case):
     assert got == [s["expect"] for s in case["steps"]]
     for answer in got:
         assert answer["hardwareCalled"] == (answer["decision"] in ("allowed", "approved"))
+
+
+@pytest.mark.parametrize("setup", VECTOR["setups"], ids=[s["name"] for s in VECTOR["setups"]])
+def test_the_guard_builds_or_refuses_each_shared_setup(setup):
+    assert PLAY_SETUP(VECTOR, setup) == setup["expect"]
+
+
+@pytest.mark.parametrize("played", VECTOR["orders"], ids=[o["name"] for o in VECTOR["orders"]])
+def test_the_controller_checks_each_shared_order(played):
+    assert PLAY_ORDER(VECTOR, played) == played["expect"]
 
 
 def test_the_vector_covers_every_refusal_code():
