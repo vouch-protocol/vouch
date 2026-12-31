@@ -258,6 +258,24 @@ The names are the same in every language, in its own style: \`helper\`, \`signCa
         helpLinks: [{ label: 'Copies of an agent', href: '/help/#replica-identities' }],
       },
       {
+        q: 'Can a helper use my LangChain, OpenAI or Pydantic AI tools under a job card?',
+        a: `Yes, from 5.1.0. Pass the helper as the signer:
+
+\`\`\`python
+from vouch import sign_tools
+
+helper = lead.helper(actions=["look_up_customer"], parent_credential=card)
+tools = sign_tools([look_up_customer], signer=helper, guard=guard)
+\`\`\`
+
+Each call is signed under the card the helper holds, so you pass no grant. It works the same in every framework wrapper: LangChain, LangGraph, CrewAI, AutoGen, OpenAI, Google ADK, Pydantic AI, Microsoft Agent Framework, Strands, LlamaIndex and the Claude Agent SDK. In TypeScript, use \`signTools\`, \`signAiSdkTools\` or \`signMastraTools\` (SDK 6.1.0).
+
+You can sign the same tools for several helpers. Each gets its own list back, and signs its own calls.
+
+\`guard\` is optional. With it, each call is checked and counted before the tool runs, in your own program. Leave it out when the tool's server has a guard of its own.`,
+        helpLinks: [{ label: 'Write a job card', href: '/help/#job-card-limits' }],
+      },
+      {
         q: 'Who writes the limits on a job card?',
         a: `You do. That is the main way.
 
@@ -1628,7 +1646,9 @@ Built-in profiles map clauses of ISO 10218, ISO/TS 15066, the EU Machinery Regul
         q: 'What does Vouch Protocol check before a Gemini Robotics robot moves?',
         a: `Gemini Robotics-ER 2 plans a task and asks for your robot's tools by function calling. Vouch Protocol checks each call before the tool runs.
 
-The tool has to be in the robot's signed grant, from an operator the robot trusts. The point has to be inside the signed work area, and the force and speed inside the signed limits. A trusted emergency stop, a revoked grant, a stale heartbeat (when you give one) or a used-up call rate also refuses the call. A risky tool waits for a person's signed approval of that exact call.
+The tool has to be in the robot's signed grant, from an operator the robot trusts. The point has to be inside the signed work area, and the force and speed inside the signed limits. A trusted emergency stop, a revoked grant, a stale heartbeat (when you give one) or a used-up call rate also refuses the call. A risky tool waits for a person's signed approval of that exact call. When a tool needs a person's yes, a step handed to the robot's own controller can only do what the tools that run without a person may do, so a grip that needs a person's yes is refused when it is asked for as a plain instruction.
+
+New in the next release: the operator can list the risky tools in the grant itself, for example \`needs_approval=["grip"]\` in \`issue_robot_grant\`. Then every guard under that grant asks a person before a grip, and we recommend doing it.
 
 A refused call never reaches the hardware. The model is told why in plain words, so it can plan another step, and every decision goes into a record.
 
@@ -1643,7 +1663,7 @@ This is the permission and record layer. It works alongside the robot's own stop
 pip install "vouch-protocol[gemini-robotics]"
 \`\`\`
 
-In Python, \`issue_robot_grant\` makes the grant and \`guard_robot_tools\` wraps the tools. Their names, arguments and docstrings stay the same, so the model sees the same function declarations. In TypeScript the same guard is \`guardRobotTools\`. Rust, Go, C++, .NET, Java and Swift have it too.
+In Python, \`issue_robot_grant\` makes the grant and \`guard_robot_tools\` wraps the tools. Their names, arguments and docstrings stay the same, so the model sees the same function declarations. In TypeScript the same guard is \`guardRobotTools\`. Rust, Go, C++, .NET, Java and Swift have it too. List the tools that need a person in the grant with \`needs_approval\` (\`needsApproval\` in TypeScript).
 
 For plain calls, hand \`robot_tools.tools\` to the model. For the Live API, send back what \`robot_tools.respond_async(message.tool_call)\` returns.`,
         helpLinks: [{ label: 'Gemini Robotics-ER 2', href: '/help/#robotics-gemini' }],
@@ -1926,11 +1946,11 @@ They work under the default policy. The only setup is your own pin in the guard'
 "trust": {"keys": {"did:key:z6Mk...": {"ed25519": "z6Mk...", "mldsa": "u..."}}}
 \`\`\`
 
-The guard takes an Ed25519-only call just under a card whose owner is pinned this way, when the card names the same ML-DSA key. Your card is still checked with both signatures. Every other call still needs both.
+The guard takes an Ed25519-only call just under a card whose owner is pinned this way, when the card names the same ML-DSA key. Your card is still checked with both signatures. Every call outside such a card still needs both.
 
 If the guard pins an agent's own ML-DSA key, that agent passes \`post_quantum=True\` to \`sign_call\` (\`postQuantum: true\` in TypeScript).
 
-This goes for the lead agent too. Under a job card, the agents' own calls carry Ed25519 alone, unless the guard pins that agent with an ML-DSA key. The card limits what those calls can do, and the card itself has both signatures.`,
+From 5.1.0 (TypeScript SDK 6.1.0), a lead's tools, \`call\` and \`delegate\` sign with both keys. When the guard does not know the lead's ML-DSA key, it checks the lead's Ed25519 signature, and the log and the answer (\`one_signature\`, \`oneSignature\` in TypeScript) name the lead. Pin the lead's ML-DSA key too, and both are checked. The card limits what those calls can do, and the card itself has both signatures.`,
         helpLinks: [{ label: 'Job cards and post-quantum', href: '/help/#hybrid-pq' }],
       },
       {

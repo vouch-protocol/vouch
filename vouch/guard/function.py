@@ -186,7 +186,7 @@ def require(
                 if p.kind is not inspect.Parameter.VAR_KEYWORD and n != receiver
             ]
         except (TypeError, ValueError):
-            declares_credential, names, takes = False, None, None
+            declares_credential, names, takes, spread = False, None, None, True
         check_resource(resource, names, name)
         check_amount_setting(amount, names, name)
         # A template that names none of the function's arguments: the program
@@ -229,6 +229,8 @@ def require(
                     amount=call_spend(bound, amount),
                     arguments={k: v for k, v in bound.items() if k != CREDENTIAL_ARG},
                     arguments_as_sent={k: v for k, v in passed.items() if k != CREDENTIAL_ARG},
+                    takes=[*(takes or ()), *filter(None, [receiver])] if spread else None,
+                    takes_any=spread,
                 )
             except Exception as exc:  # noqa: BLE001 - refused as not canonical
                 call = Call(

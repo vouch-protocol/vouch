@@ -16,8 +16,8 @@
 <div class="tsd-signature tsd-anchor-link" id="issuerobotgrant"><span class="tsd-kind-call-signature">issueRobotGrant</span><span class="tsd-signature-symbol">(</span><span class="tsd-kind-parameter">operator</span><span class="tsd-signature-symbol">:</span> <a href="../classes/Signer.html" class="tsd-signature-type tsd-kind-class">Signer</a><span class="tsd-signature-symbol">,</span> <span class="tsd-kind-parameter">opts</span><span class="tsd-signature-symbol">:</span> <a href="../interfaces/IssueRobotGrantOptions.html" class="tsd-signature-type tsd-kind-interface">IssueRobotGrantOptions</a><span class="tsd-signature-symbol">)</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">Obj</span><span class="tsd-signature-symbol">&gt;</span><a href="#issuerobotgrant" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></div>
 <div class="tsd-description">
 <div class="tsd-comment tsd-typography"><p>Issue a robot's grant for Gemini Robotics tools, signed by <code>operator</code>: a
-delegation grant naming the tools and, when given, the call rate
-(<code>toolGrant</code>), and a geoscoped grant with the work area and limits
+delegation grant naming the tools and, when given, the call rate and the
+tools that need a person's approval (<code>toolGrant</code>), and a geoscoped grant with the work area and limits
 (<code>areaGrant</code>), both for the robot's DID. To revoke them early, add a status
 entry to each with <code>attachCredentialStatus</code>.</p>
 </div>

@@ -1845,11 +1845,11 @@ The pin is the key. A card that names another key is refused with \`job_no_card\
 
 Helpers work under the default policy. \`helper\` and \`sign_call\` (\`helper\` and \`signCall\` in TypeScript) sign with Ed25519 alone by default, because a helper is made while the job runs and no guard can pin its ML-DSA key.
 
-The only setup is your own pin, with both keys, as shown above. A guard then takes a call with the Ed25519 signature alone only under a card whose owner is pinned this way, and only when the card names that same ML-DSA key. Your card is still checked with both signatures. Every other call still needs both.
+The only setup is your own pin, with both keys, as shown above. A guard then takes a call with the Ed25519 signature alone only under a card whose owner is pinned this way, and only when the card names that same ML-DSA key. Your card is still checked with both signatures. Every call outside such a card still needs both.
 
 If the guard pins an agent's own ML-DSA key, that agent passes \`post_quantum=True\` to \`sign_call\`. A pinned key always needs its signature.
 
-This goes for the lead agent too. Under a job card, the agents' own calls carry the Ed25519 signature alone, unless the guard pins that agent with an ML-DSA key. The card limits what those calls can do, and the card itself has both signatures.
+From 5.1.0 (TypeScript SDK 6.1.0), a lead's tools, \`call\` and \`delegate\` sign with both keys. When the guard does not know the lead's ML-DSA key, it checks the lead's Ed25519 signature, and the log and the answer (\`one_signature\`, \`oneSignature\` in TypeScript) name the lead. Pin the lead's ML-DSA key too, and both are checked. The card limits what those calls can do, and the card itself has both signatures.
 
 A call can also fail because the policy has no ML-DSA key for a \`did:key\` it trusts. The guard's log line then says so and shows the \`trust.keys\` entry to add. The caller is not told.
 
@@ -2691,6 +2691,25 @@ The draft comes from word rules, with no model, and it does not understand your 
 - **A vague prompt gets a question.** For "Make our app better", every tool asks first, and you see one short question: what exactly should the agent do?
 
 Press **Change** to edit the draft before you sign. Read every line first. A draft is a draft.
+
+## Use the card with your agent framework
+
+From 5.1.0, your framework's tools work under the card. Make a helper, and pass it as the signer:
+
+\`\`\`python
+from vouch import sign_tools
+
+helper = lead.helper(actions=["look_up_customer"], parent_credential=card)
+tools = sign_tools([look_up_customer], signer=helper, guard=guard)
+\`\`\`
+
+- Every call is signed under the card the helper holds. You pass no grant.
+- \`guard\` checks and counts each call before the tool runs. If it says no, the tool does not run.
+- Leave \`guard\` out when the tool's server has a guard of its own. That guard counts the call.
+- Several helpers can share the same tools. Call \`sign_tools\` once for each helper, and give each one its own list.
+- When a tool fails after the guard counted the call, the call still counts, and the error says so.
+
+It is the same in LangChain, LangGraph, CrewAI, AutoGen, OpenAI, Google ADK, Pydantic AI, Microsoft Agent Framework, Strands, LlamaIndex and the Claude Agent SDK. In TypeScript, use \`signTools\`, \`signAiSdkTools\` or \`signMastraTools\` (SDK 6.1.0).
 `,
       },
       {
@@ -6147,7 +6166,7 @@ Things to know:
 - A refused call doesn't use the credential up.
 - \`SpiffeBindings\` checks every binding when you load it, and doesn't start with a forged one. For an agent at a domain (a did:web), the signature is checked when that agent calls, and a forged one is refused then. The log names it.
 - To let callers send their binding with the call, set \`accept_presented=True\` and pass \`Call(spiffe_binding=...)\`. Each binding sent this way is fully checked on that call.
-- A binding carries two signatures, Ed25519 and ML-DSA, by default. When post-quantum is asked of the agent (the default, or its call carried that proof, or you pinned its ML-DSA key), a binding counts only with both, loaded or sent with the call. Pin a did:key's ML-DSA key in \`trust.keys\`. For the Ed25519 signature alone, sign with \`post_quantum=False\` or \`vouch bind --no-post-quantum\`.
+- A binding carries two signatures, Ed25519 and ML-DSA, by default. When post-quantum is asked of the agent (the default, or that proof on its call was checked, or you pinned its ML-DSA key), a binding counts only with both, loaded or sent with the call. Under a job card whose owner you pinned with both keys, an agent whose ML-DSA key the guard does not know is checked on Ed25519, its call and its binding alike. Pin a did:key's ML-DSA key in \`trust.keys\`. For the Ed25519 signature alone, sign with \`post_quantum=False\` or \`vouch bind --no-post-quantum\`.
 
 TLS still does its job: it checks the peer's certificate against the SPIFFE trust bundle. The bridge reads the SPIFFE ID from that certificate and adds the agent check on top.
 
@@ -10824,6 +10843,8 @@ No ML-DSA keys yet? Pass \`post_quantum=False\` to \`guard_robot_tools\`, \`chec
 
 For a risky tool, add \`@robot_tool(needs_approval=True)\`, and give the guard \`approve=\` (asks a person) and \`approvers=\` (who may say yes). The approval holds for that one call.
 
+New in the next release: the operator can also list the risky tools in the grant itself: \`issue_robot_grant(..., needs_approval=["grip"])\` (\`needsApproval: ['grip']\` in TypeScript). Then every guard under that grant asks a person before a grip, even when the guard's own code does not mark it as risky. We recommend it.
+
 ## Give the tools to the model {#robotics-gemini-calls}
 
 ER 2 is a preview model, so make the client on Gemini's preview API (\`v1beta\`). The stable API answers "404 NOT_FOUND" for it:
@@ -10866,7 +10887,7 @@ The waiting call is refused, and an approval that arrives later does not move th
 
 - **Stops and revocation.** Give \`stops=\` with \`stop_authorities=\`, and \`status_lists=\` for grants you may revoke.
 - **Image points.** For a tool marked \`image_points=True\`, give a \`resolve=\` function that turns the points into meters. Only its answer is checked.
-- **Robot's own controller.** A tool marked \`instruction=\` gets a signed order. The controller checks each motor command with \`check_motor_command\`. For a robot with a did:web identity, give it the robot's public key from the controller's own settings with \`robot_key=\`.
+- **Robot's own controller.** A tool marked \`instruction=\` gets a signed order. The controller checks each motor command with \`check_motor_command\`. Give it the robot's pin, both public keys, from the controller's own settings with \`robot_key=\`, for did:key and did:web robots alike. New in the next release: a hand-off step can only do what the tools that run without a person may do, so a grip that needs a person's approval is refused when asked for through the hand-off. When the limits cannot tell a tool that needs approval apart from a hand-off step, setup asks you to mark the hand-off tool \`needs_approval=True\`. Each motor command must say the force and speed these limits name. Under a grant that lists tools needing a person, the controller refuses a hand-off order that does not carry these limits, unless the hand-off tool is on the list itself.
 
 ## Send the record to BigQuery {#robotics-gemini-bigquery}
 

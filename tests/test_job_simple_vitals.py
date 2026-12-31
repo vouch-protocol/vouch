@@ -110,10 +110,12 @@ def test_rams_story_in_short_calls_with_job_passes(world):
     ]
     for helper in helpers:
         _beat(helper, url, agents)
-    # One burst, all signed before a helper hears that the line is full: a call
-    # signed seconds after that is a try, and three tries pause the helper.
-    burst = [helpers[n % 20].sign_call("look_up_customer", customer_id=f"C{n}") for n in range(100)]
-    looked = [_check(guard, helpers[n % 20], request) for n, request in enumerate(burst)]
+    # All are signed before the first answer, so none is a try after "full",
+    # however slow this machine is.
+    calls = [
+        (h, h.sign_call("look_up_customer", customer_id=f"C{n}")) for n, h in enumerate(helpers * 5)
+    ]
+    looked = [_check(guard, h, call) for h, call in calls]
     assert sum(d.allowed for d in looked) == 20
     assert {d.code for d in looked if not d.allowed} == {"job_full"}
     emails = [

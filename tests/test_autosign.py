@@ -182,7 +182,7 @@ class TestCrewAIAdapter:
         ct = FakeCrewTool(charge)
         out = crew_protect([ct])
 
-        assert out[0] is ct  # same object, list shape preserved
+        assert out[0] is not ct and out[0].name == "Charge"  # a copy, list shape preserved
         assert ct.func("42", 99.0, target="bank.example.com") == "charged"
         ok, passport = _verify(captured["cred"], pubkey)
         assert ok

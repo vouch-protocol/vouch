@@ -66,7 +66,9 @@ def _family(store_id: str) -> Tuple[str, List[Tuple[Dict[str, Any], Dict[str, An
 
 def _guard(owner_did: str, store: Any) -> Guard:
     rules = Rules(target=TARGET, roots=[owner_did]).allow("crm_lookup", resource="job:*/*")
-    return Guard(rules, job_store=store)
+    # No audit trail: these time the counting, and a trail shared with every
+    # other test here is read from its start by each process.
+    return Guard(rules, job_store=store, audit=False)
 
 
 def _decide(guard: Guard, credential: Dict[str, Any], arguments: Dict[str, Any]) -> Any:

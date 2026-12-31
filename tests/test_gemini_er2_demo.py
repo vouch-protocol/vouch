@@ -106,3 +106,46 @@ def test_the_model_path_sends_refusals_back_and_never_prints_the_key(tmp_path, c
     assert "ER 2 says: done" in out
     for path in tmp_path.iterdir():
         assert "test-key-that-must-not-show" not in path.read_text(encoding="utf-8")
+
+
+class _GripThroughTheHandOff:
+    """The live run: a person says no to a grip, then the model asks the
+    hand-off tool to grip instead."""
+
+    def __init__(self):
+        self.turn = 0
+
+    def generate_content(self, *, model, contents, config):
+        self.turn += 1
+        plan = {
+            1: [types.FunctionCall(id="1", name="grip", args={"force_n": 15})],
+            2: [
+                types.FunctionCall(
+                    id="2",
+                    name="run_instruction",
+                    args={"instruction": "grip the red block with 15 N force"},
+                )
+            ],
+        }.get(self.turn, [])
+        parts = [types.Part(function_call=fc) for fc in plan] or [types.Part(text="done")]
+        content = types.Content(role="model", parts=parts)
+        return types.GenerateContentResponse(candidates=[types.Candidate(content=content)])
+
+
+def test_a_grip_the_person_refused_is_refused_when_handed_off(tmp_path, capsys, monkeypatch):
+    demo = _demo()
+    from google import genai
+
+    monkeypatch.setattr(
+        genai, "Client", lambda **_: SimpleNamespace(models=_GripThroughTheHandOff())
+    )
+    monkeypatch.setenv("GEMINI_API_KEY", "test-key")
+    monkeypatch.setattr("builtins.input", lambda prompt="": "n")
+    held = []
+    monkeypatch.setattr(demo.Arm, "grip", lambda self, force_n: held.append(force_n) or "held")
+    assert demo.main(["--ask", "--out", str(tmp_path)]) == 0
+    out = capsys.readouterr().out
+    assert "no person approved it in time" in out
+    assert "the controller REFUSED a grip motor command" in out
+    assert "hand_off_limits: force_exceeded: 15N > 0N" in out
+    assert held == []  # the gripper never closed

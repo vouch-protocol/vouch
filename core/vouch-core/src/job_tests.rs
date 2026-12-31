@@ -109,7 +109,7 @@ pub(crate) fn call_of(action: &str, arguments: &Value) -> Value {
     })
 }
 
-fn resign(doc: &Value, by: &Who) -> Value {
+pub(crate) fn resign(doc: &Value, by: &Who) -> Value {
     let mut unsigned = doc.clone();
     unsigned.as_object_mut().unwrap().remove("proof");
     let opts = BuildProofOptions::new(crate::verification_method::ed25519_method(&by.did), NOW);
