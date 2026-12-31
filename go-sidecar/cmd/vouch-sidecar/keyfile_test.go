@@ -5,7 +5,6 @@ import (
 	"context"
 	"crypto/ed25519"
 	"encoding/json"
-	"errors"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -14,6 +13,7 @@ import (
 
 	"github.com/cloudflare/circl/sign/mldsa/mldsa44"
 
+	"github.com/cloudflare/circl/sign"
 	"github.com/vouch-protocol/vouch/go-sidecar/signer"
 )
 
@@ -21,7 +21,7 @@ import (
 // saved identity. --key no longer takes this format (it takes a Multikey key
 // file), but the keystore still does, so the identity-file rules are tested
 // through it.
-func identityFromKeyFile(raw []byte) (seed []byte, did string, pq *mldsa44.PrivateKey, err error) {
+func identityFromKeyFile(raw []byte) (seed []byte, did string, pq sign.PrivateKey, err error) {
 	dir, err := os.MkdirTemp("", "keystore")
 	if err != nil {
 		return nil, "", nil, err
@@ -41,10 +41,10 @@ func identityFromKeyFile(raw []byte) (seed []byte, did string, pq *mldsa44.Priva
 		return nil, "", nil, err
 	}
 	id, err := identityFromKeystore(dir, did, "", nil)
-	return id.seed, id.did, id.mldsa44, err
+	return id.seed, id.did, id.mldsa, err
 }
 
-func newPQKey(t *testing.T) *mldsa44.PrivateKey {
+func newPQKey(t *testing.T) sign.PrivateKey {
 	t.Helper()
 	_, key, err := mldsa44.GenerateKey(nil)
 	if err != nil {
@@ -56,7 +56,7 @@ func newPQKey(t *testing.T) *mldsa44.PrivateKey {
 func TestMultikeyKeyFileRoundTrip(t *testing.T) {
 	seed := seedOf(7)
 	pq := newPQKey(t)
-	for name, key := range map[string]*mldsa44.PrivateKey{"Ed25519 only": nil, "with ML-DSA-44": pq} {
+	for name, key := range map[string]sign.PrivateKey{"Ed25519 only": nil, "with ML-DSA-44": pq} {
 		raw, err := encodeKeyFile(testDID, seed, key)
 		if err != nil {
 			t.Fatal(err)
@@ -65,10 +65,10 @@ func TestMultikeyKeyFileRoundTrip(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
-		if id.did != testDID || !bytes.Equal(id.seed, seed) || (key == nil) != (id.mldsa44 == nil) {
+		if id.did != testDID || !bytes.Equal(id.seed, seed) || (key == nil) != (id.mldsa == nil) {
 			t.Fatalf("%s: read back %+v", name, id)
 		}
-		if key != nil && !id.mldsa44.Equal(key) {
+		if key != nil && !id.mldsa.Equal(key) {
 			t.Fatalf("%s: ML-DSA-44 key differs", name)
 		}
 	}
@@ -114,7 +114,7 @@ func TestBadMultikeyKeyFilesAreRefused(t *testing.T) {
 		"wrong slot":       {keyFileDoc(t, func(_ map[string]any, m []map[string]any) { m[0]["id"] = testDID + "#key-9" }), "#key-1"},
 		"pq in key-1":      {keyFileDoc(t, func(_ map[string]any, m []map[string]any) { m[1]["id"] = testDID + "#key-1" }), "#key-2"},
 		"two Ed25519":      {keyFileDoc(t, func(_ map[string]any, m []map[string]any) { m[1] = m[0] }), "two Ed25519"},
-		"no Ed25519":       {keyFileDoc(t, func(d map[string]any, m []map[string]any) { m[0] = m[1]; d["x"] = nil; delete(d, "x") }), "two ML-DSA-44"},
+		"no Ed25519":       {keyFileDoc(t, func(d map[string]any, m []map[string]any) { m[0] = m[1]; d["x"] = nil; delete(d, "x") }), "two ML-DSA keys"},
 		"extra in method":  {keyFileDoc(t, func(_ map[string]any, m []map[string]any) { m[0]["d"] = "x" }), "unknown member"},
 	}
 	for name, c := range cases {
@@ -164,71 +164,12 @@ func TestKeyFlagTakesOnlyTheMultikeyKeyFile(t *testing.T) {
 	}
 }
 
-func TestKeyFromTheKeyring(t *testing.T) {
-	raw, _ := encodeKeyFile(testDID, seedOf(7), nil)
-	saved := map[string]string{testDID: string(raw)}
-	var asked []string
-	defer func(old func(string, string) (string, error)) { keyringReader = old }(keyringReader)
-	keyringReader = func(service, account string) (string, error) {
-		asked = append(asked, service+"|"+account)
-		if text, ok := saved[account]; ok && service == "vouch-protocol" {
-			return text, nil
+// VOUCH_KEY=keyring:<did> is gone in 5.0, and says what to do instead.
+func TestTheKeyringIsGone(t *testing.T) {
+	for _, value := range []string{"keyring:did:web:a.example", "keyring:", "keyring:nope"} {
+		if _, err := parseKeySpec(value, keyEnv); err == nil || err.Error() != keyringRemoved {
+			t.Fatalf("%q: %v", value, err)
 		}
-		return "", errors.New("no such entry")
-	}
-	id, err := resolveIdentity(keyOptions{keyPath: "keyring:" + testDID})
-	if err != nil || id.did != testDID || id.source != keyFromKeyring || !bytes.Equal(id.seed, seedOf(7)) {
-		t.Fatalf("keyring key: %+v %v", id, err)
-	}
-	if asked[0] != "vouch-protocol|"+testDID {
-		t.Fatalf("looked up %v", asked)
-	}
-	for _, bad := range []string{"keyring:", "keyring:agent", "keyring:did:web:a b", "keyring:did:web:" + strings.Repeat("a", 2049)} {
-		if _, err := resolveIdentity(keyOptions{keyPath: bad}); err == nil {
-			t.Fatalf("%q accepted", bad)
-		}
-	}
-	if _, err := resolveIdentity(keyOptions{keyPath: "keyring:did:web:missing.example.com"}); err == nil || !strings.Contains(err.Error(), "missing") {
-		t.Fatalf("missing entry: %v", err)
-	}
-	if _, err := resolveIdentity(keyOptions{keyPath: "keyring:" + testDID, did: "did:web:other.example.com"}); err == nil {
-		t.Fatal("a keyring key for another DID was used")
-	}
-	// An entry saved under one DID that holds another identity's key.
-	saved["did:web:swapped.example.com"] = string(raw)
-	if _, err := resolveIdentity(keyOptions{keyPath: "keyring:did:web:swapped.example.com"}); err == nil || !strings.Contains(err.Error(), "holds the key of") {
-		t.Fatalf("swapped entry: %v", err)
-	}
-	// The old formats are refused: the old signing daemon's PEM, and the
-	// JWK blob the 3.x Python keystore saved.
-	saved["did:web:pem.example.com"] = "-----BEGIN PRIVATE KEY-----\nMC4CAQAwBQYDK2VwBCIEIA==\n-----END PRIVATE KEY-----"
-	saved["did:web:jwk.example.com"] = `{"did":"did:web:jwk.example.com","private_key_jwk":"{}","public_key_jwk":"{}"}`
-	for _, did := range []string{"did:web:pem.example.com", "did:web:jwk.example.com"} {
-		if _, err := resolveIdentity(keyOptions{keyPath: "keyring:" + did}); err == nil {
-			t.Fatalf("an old keyring entry for %s was read", did)
-		}
-	}
-}
-
-// The Linux keyring is read through secret-tool, with the names as arguments.
-func TestSecretToolLookup(t *testing.T) {
-	dir := t.TempDir()
-	argsFile := filepath.Join(dir, "args")
-	script := "#!/bin/sh\nprintf '%s\\n' \"$@\" > " + argsFile + "\nprintf 'the-key-file\\n'\n"
-	if err := os.WriteFile(filepath.Join(dir, "secret-tool"), []byte(script), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", dir)
-	text, err := keyringCommand(context.Background(), "secret-tool", "lookup", "service", "vouch-protocol:a;b", "username", "a;b")
-	if err != nil || text != "the-key-file" {
-		t.Fatalf("%q %v", text, err)
-	}
-	args, _ := os.ReadFile(argsFile)
-	if string(args) != "lookup\nservice\nvouch-protocol:a;b\nusername\na;b\n" {
-		t.Fatalf("arguments %q", args)
-	}
-	if _, err := keyringCommand(context.Background(), "no-such-tool"); err == nil || !strings.Contains(err.Error(), "not installed") {
-		t.Fatalf("missing tool: %v", err)
 	}
 }
 

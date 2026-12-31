@@ -29,6 +29,7 @@ import {
   untilOf,
   wrapAs,
 } from './core-bridge';
+import { type PostQuantumCheck, type PostQuantumSigning, pqRule } from './post-quantum-rule';
 import { type Keys, issuerSet } from './verify';
 
 export const KILLSWITCH_TYPE = 'KillSwitchCredential';
@@ -165,7 +166,7 @@ export function verifyChainAgainstHead(
 /** Sign a black-box head: the robot anchors its log's head and entry count (laid out by the core). */
 export async function buildBlackboxHead(
   robotSigner: Signer,
-  opts: { head: string; entryCount: number; validFrom?: Date; validSeconds?: number }
+  opts: { head: string; entryCount: number; validFrom?: Date; validSeconds?: number } & PostQuantumSigning
 ): Promise<Record<string, unknown>> {
   const issued = opts.validFrom ?? new Date();
   return signedBuild(
@@ -180,7 +181,8 @@ export async function buildBlackboxHead(
         validUntil: untilOf(issued, opts.validSeconds),
       }),
     },
-    wrapAs(BlackBoxError)
+    wrapAs(BlackBoxError),
+    opts.postQuantum
   );
 }
 
@@ -192,8 +194,9 @@ export function verifyBlackboxHead(
   credential: Record<string, unknown>,
   robotKeys: Keys,
   entries: Array<Record<string, any>>,
-  opts: { genesisPrevHash?: string; now?: Date | string; limits?: RoboticsLimitsSource } = {}
+  opts: { genesisPrevHash?: string; now?: Date | string; limits?: RoboticsLimitsSource } & PostQuantumCheck = {}
 ): { ok: boolean; reason?: string } {
+  const rule = pqRule(opts);
   const k = keyArgs(credential, robotKeys);
   if (!k) return { ok: false, reason: 'no key for the head issuer' };
   try {
@@ -205,6 +208,7 @@ export function verifyBlackboxHead(
           robotPub: k.publicKey,
           issuerDid: k.issuerDid,
           now: nowArg(opts.now),
+          ...rule,
         },
         opts.limits
       )
@@ -218,7 +222,7 @@ export function verifyBlackboxHead(
 // Kill-switch credential
 // ---------------------------------------------------------------------------
 
-export interface BuildKillswitchOptions {
+export interface BuildKillswitchOptions extends PostQuantumSigning {
   target: string;
   reason: string;
   command?: string;
@@ -247,7 +251,8 @@ export async function buildKillswitchCredential(
         validUntil: untilOf(issued, opts.validSeconds),
       }),
     },
-    wrapAs(BlackBoxError)
+    wrapAs(BlackBoxError),
+    opts.postQuantum
   );
 }
 
@@ -260,8 +265,9 @@ export async function buildKillswitchCredential(
 export function verifyKillswitchCredential(
   credential: Record<string, any>,
   keys: Keys,
-  opts: { trustedAuthorities?: Set<string>; now?: Date | string } = {}
+  opts: { trustedAuthorities?: Set<string>; now?: Date | string } & PostQuantumCheck = {}
 ): { ok: boolean; subject?: Record<string, unknown> } {
+  const rule = pqRule(opts);
   const k = keyArgs(credential, keys);
   if (!k) return { ok: false };
   let trusted: string[] | undefined;
@@ -276,6 +282,7 @@ export function verifyKillswitchCredential(
     issuerDid: k.issuerDid,
     trustedAuthorities: trusted,
     now: nowArg(opts.now),
+    ...rule,
   });
   return subject ? { ok: true, subject } : { ok: false };
 }

@@ -8,13 +8,13 @@ final class VouchRoboticsTests: XCTestCase {
     private let issuerSeed = Data(repeating: 3, count: 32)
     private let issuerDid = "did:web:assessor.example.com"
     private func signedScope() throws -> String {
-        try VouchRobotics.buildScope(
+        try VouchRobotics.buildPhysicalScopeCredential(
             signerSeed: issuerSeed,
-            paramsJson: """
+            paramsJson: Classical.params("""
                 {"issuerDid":"did:web:assessor.example.com","subjectDid":"did:web:r",\
                 "maxForceN":80.0,"maxSpeedMps":1.5,"maxSpeedNearHumansMps":0.25,\
                 "allowedZones":["cell-3"],"validFrom":"2026-01-01T00:00:00Z"}
-                """
+                """)
         )
     }
     private func issuerKey() -> Data {
@@ -32,25 +32,29 @@ final class VouchRoboticsTests: XCTestCase {
         "credentialSubject":{"id":"did:web:r","physicalScope":{"maxForceN":80.0,"maxSpeedMps":1.5,\
         "maxSpeedNearHumansMps":0.25,"allowedZones":["cell-3"]}}},\
         {"type":["VerifiableCredential","RobotSafetyRecordCredential"],\
-        "credentialSubject":{"id":"did:web:r","totalEvents":2,"logHead":"uHEAD"}}]
+        "credentialSubject":{"id":"did:web:r","totalEvents":2,"logHead":"uHEAD"}},\
+        {"type":["VerifiableCredential","KillSwitchCredential"],\
+        "credentialSubject":{"id":"did:web:r","command":"emergency_stop"}}]
         """
 
     func testCheckActionAllowsWithinScope() throws {
-        let report = try VouchRobotics.checkAction(
+        let report = try VouchRobotics.checkSignedPhysicalAction(
             scopeCredentialJson: try signedScope(),
             actionJson: "{\"forceN\":10.0,\"speedMps\":0.2,\"nearHumans\":true,\"zone\":\"cell-3\"}",
             publicKey: issuerKey(),
-            issuerDid: issuerDid
+            issuerDid: issuerDid,
+            postQuantumJson: Classical.rule
         )
         XCTAssertTrue(report.contains("\"ok\":true"))
     }
 
     func testCheckActionRejectsOverSpeedNearHumans() throws {
-        let report = try VouchRobotics.checkAction(
+        let report = try VouchRobotics.checkSignedPhysicalAction(
             scopeCredentialJson: try signedScope(),
             actionJson: "{\"speedMps\":1.2,\"nearHumans\":true,\"zone\":\"cell-3\"}",
             publicKey: issuerKey(),
-            issuerDid: issuerDid
+            issuerDid: issuerDid,
+            postQuantumJson: Classical.rule
         )
         XCTAssertTrue(report.contains("\"ok\":false"))
     }
@@ -61,7 +65,7 @@ final class VouchRoboticsTests: XCTestCase {
             profileId: "eu-ai-act-high-risk"
         )
         XCTAssertTrue(report.contains("\"conforms\":true"))
-        XCTAssertTrue(report.contains("\"totalCount\":4"))
+        XCTAssertTrue(report.contains("\"totalCount\":5"))
     }
 
     // MARK: Curated robotics interop vector (Phases 5.16-5.20)
@@ -85,7 +89,8 @@ final class VouchRoboticsTests: XCTestCase {
         let result = try VouchRobotics.authorizeAccess(
             paramsJson: params,
             operatorPublicKey: try jwkPublicKey(v["access_operator_key"]!),
-            robotPublicKey: try jwkPublicKey(v["access_robot_key"]!)
+            robotPublicKey: try jwkPublicKey(v["access_robot_key"]!),
+            postQuantumJson: Classical.rule
         )
         XCTAssertTrue(result.contains("\"ok\":true"))
     }
@@ -95,7 +100,8 @@ final class VouchRoboticsTests: XCTestCase {
         let subject = try VouchRobotics.verifyFusedAttestation(
             try jsonString(v["fused_perception_attestation"]!),
             publicKey: try jwkPublicKey(v["robot_public_key_jwk"]!),
-            issuerDid: "did:web:robot.example.com"
+            issuerDid: "did:web:robot.example.com",
+            postQuantumJson: Classical.rule
         )
         XCTAssertNotEqual(subject, "null")
         XCTAssertTrue(subject.contains("occupancy-grid-v1"))
@@ -108,7 +114,8 @@ final class VouchRoboticsTests: XCTestCase {
         let subject = try VouchRobotics.verifyWearAttestation(
             latest,
             publicKey: try jwkPublicKey(v["robot_public_key_jwk"]!),
-            issuerDid: "did:web:robot.example.com"
+            issuerDid: "did:web:robot.example.com",
+            postQuantumJson: Classical.rule
         )
         XCTAssertNotEqual(subject, "null")
     }
@@ -125,6 +132,7 @@ final class VouchRoboticsTests: XCTestCase {
                 "params": ["attestations": links, "robotDid": "did:web:robot.example.com"],
                 "publicKey": key,
                 "now": now,
+                "requirePostQuantum": false,
             ])
         }
         let whole = try VouchRobotics.call(name: "verify_wear_chain", requestJson: request(chain, v["wear_now"]!))
@@ -162,7 +170,8 @@ final class VouchRoboticsTests: XCTestCase {
         ])
         let subject = try VouchRobotics.verifyConsentEvidence(
             paramsJson: params,
-            robotPublicKey: try jwkPublicKey(v["robot_public_key_jwk"]!)
+            robotPublicKey: try jwkPublicKey(v["robot_public_key_jwk"]!),
+            postQuantumJson: Classical.rule
         )
         XCTAssertNotEqual(subject, "null")
         XCTAssertTrue(subject.contains("explicit-consent"))
@@ -176,7 +185,8 @@ final class VouchRoboticsTests: XCTestCase {
         ])
         let result = try VouchRobotics.verifyContinuityChain(
             paramsJson: params,
-            agentPublicKey: try jwkPublicKey(v["embodiment_agent_key"]!)
+            agentPublicKey: try jwkPublicKey(v["embodiment_agent_key"]!),
+            postQuantumJson: Classical.rule
         )
         XCTAssertTrue(result.contains("\"ok\":true"))
     }
@@ -196,7 +206,7 @@ final class VouchRoboticsTests: XCTestCase {
             "originActor": v["custody_origin_actor"]!,
             "taskId": v["custody_task_id"]!,
         ])
-        let result = try VouchRobotics.verifyHandoffChain(paramsJson: params)
+        let result = try VouchRobotics.verifyHandoffChain(paramsJson: params, postQuantumJson: Classical.rule)
         XCTAssertTrue(result.contains("\"ok\":true"))
     }
 

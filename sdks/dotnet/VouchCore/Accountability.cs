@@ -115,7 +115,7 @@ public static class Accountability
     /// <summary>{"ledger", ...}: where the records of an agent are kept.</summary>
     public static string AccountabilityPointer(string paramsJson) => AccountabilityCore.Call(AccountabilityCore.Accountability, "accountabilityPointer", paramsJson);
 
-    /// <summary>{"did", "auditTrails"?, "auditHeads"?, "flightRecorders"?, "transparency"?, "grants"?, "vitalsDirs"?, "livePasses"?, "keys"?, "auditHeadKey"?, "auditHeadSigners"?, "logPublicKey"?, "mldsa44Keys"?}: every record about one agent, each one checked.</summary>
+    /// <summary>{"did", "auditTrails"?, "auditHeads"?, "flightRecorders"?, "transparency"?, "grants"?, "vitalsDirs"?, "livePasses"?, "keys"?, "auditHeadKey"?, "auditHeadSigners"?, "logPublicKey"?, "mldsaKeys"?}: every record about one agent, each one checked.</summary>
     public static string BuildHistory(string paramsJson) => AccountabilityCore.Call(AccountabilityCore.Trail, "history", paramsJson);
 
     /// <summary>{"did", "records"}: the history as a plain text table.</summary>
@@ -125,13 +125,13 @@ public static class Accountability
 /// <summary>Reasoned actions, limits on a permission, and actions that wait. Each method takes one JSON object and answers in JSON text; a refusal to run throws a <see cref="VouchException"/>.</summary>
 public static class Reasoning
 {
-    /// <summary>sign an action together with its reason.</summary>
+    /// <summary>sign an action together with its reason. With a "seed" it signs two proofs, Ed25519 and ML-DSA, and needs "mldsaSecretKey" and "mldsaPublicKey"; "postQuantum": false signs with the Ed25519 key alone.</summary>
     public static string SignReasonedAction(string paramsJson) => AccountabilityCore.Call(AccountabilityCore.Reasoning, "signReasonedAction", paramsJson);
 
-    /// <summary>why a reasoned action is refused, if it is.</summary>
+    /// <summary>why a reasoned action is refused, if it is. "mldsaPublicKey" (a Multikey) is the agent's ML-DSA key; the Ed25519 proof alone is refused unless "requirePostQuantum" is false and no ML-DSA key is given.</summary>
     public static string CheckReasonedAction(string paramsJson) => AccountabilityCore.Call(AccountabilityCore.Reasoning, "checkReasonedAction", paramsJson);
 
-    /// <summary>{"justification", "credential", "publicKey", "artifacts"?}: does the shown reason match the sealed one?</summary>
+    /// <summary>{"justification", "credential", "publicKey", "mldsaPublicKey"?, "requirePostQuantum"?, "artifacts"?}: does the shown reason match the sealed one?</summary>
     public static string VerifyJustification(string paramsJson) => AccountabilityCore.Call(AccountabilityCore.Reasoning, "verifyJustification", paramsJson);
 
     /// <summary>one link of a permission with limits.</summary>
@@ -160,7 +160,7 @@ public static class Reasoning
 
     /// <summary>May this chain of limited permissions do this action? The request is
     /// {"chain": [link text], "context": text, "now"?, "clockSkewSeconds"?,
-    /// "rootIssuer"? | "trustedRoots"?, "maxCaveats"?}; the answer is {"ok",
+    /// "rootIssuer"? | "trustedRoot"?, "maxCaveats"?}; the answer is {"ok",
     /// "reason"}. keyOf gives an issuer's key (a Multikey, or null for none: a
     /// did:key then uses the key it holds). revoked says whether a link id or a
     /// DID is revoked; left out, nothing is. A lookup that throws refuses.</summary>

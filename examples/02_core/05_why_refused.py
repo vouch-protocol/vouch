@@ -24,11 +24,16 @@ helper = vouch.AgentIdentity(persist=False)
 # 1. A credential checked one hour after it was made. It lasts five minutes.
 credential = boss.sign(action="read", target="crm", resource="customers/7")
 later = datetime.now(timezone.utc) + timedelta(hours=1)
-outcome = vouch.verify(credential, boss.public_key_jwk, now=later)
+# Both of the boss's public keys: Ed25519, and ML-DSA for the post-quantum proof.
+boss_mldsa_key = boss.signer.public_key_mldsa_multikey()
+outcome = vouch.verify(credential, boss.public_key_jwk, mldsa_public_key=boss_mldsa_key, now=later)
 print(f"Too late:      {outcome.reason}, it ended at {outcome.window_time}")
 
 # 2. The server takes grants of one day at most, and keeps VIP customers out.
+# A did:key names only its Ed25519 key, so the server pins both keys of the boss
+# and of the helper (trust_key), to check their post-quantum proofs.
 rules = Rules(target="crm", roots=[boss.did], credential={"maxGrantLifetime": "1d"})
+rules = rules.trust_key(boss).trust_key(helper)
 rules = rules.allow("read", resource="customers/**", **{"except": ["customers/vip/**"]})
 gate = Guard(rules)
 

@@ -15,7 +15,7 @@ public class GuardJourneyTests
     private readonly AgentIdentity _agent = AgentIdentity.Create();
     private readonly AgentIdentity _stranger = AgentIdentity.Create();
 
-    private Rules Rules => new Rules(target: "crm", issuers: _agent.Did)
+    private Rules Rules => new Rules(target: "crm", issuers: _agent.Did, sections: PinnedKeys.Sections(_agent))
         .Allow("read_customer", resource: "customers/**", id: "read")
         .Allow("add_note", resource: "**");
 
@@ -32,7 +32,7 @@ public class GuardJourneyTests
         Decision d = gate.Check(credential, Seven);
         Assert.True(d.Allowed, d.Reason + ": " + d.Detail);
         Assert.Equal((_agent.Did, "read", "routine"), (d.Issuer, d.RuleId, d.Tier));
-        Assert.Equal(_agent.Did, d.Passport.GetProperty("iss").GetString());
+        Assert.Equal(_agent.Did, d.Passport.GetProperty("issuer").GetString());
         d = gate.Check(credential, Seven);
         Assert.Equal(GuardReason.AlreadyUsed, d.Reason);
         Assert.False(string.IsNullOrEmpty(d.Help));
@@ -73,9 +73,15 @@ public class GuardJourneyTests
         changed["credentialSubject"]!["intent"]!["resource"] = "customers/7";
         Refused(GuardReason.DidNotVerify, changed.ToJsonString(), Seven);
         changed = JsonNode.Parse(good)!.AsObject();
-        string proof = changed["proof"]!["proofValue"]!.GetValue<string>();
-        changed["proof"]!["proofValue"] = proof[..^1] + (proof[^1] == '2' ? '3' : '2');
-        Refused(GuardReason.DidNotVerify, changed.ToJsonString(), Seven);
+        // Each proof of the set, Ed25519 and ML-DSA, changed in turn.
+        for (int at = 0; at < 2; at++)
+        {
+            changed = JsonNode.Parse(good)!.AsObject();
+            JsonNode one = changed["proof"]![at]!;
+            string proof = one["proofValue"]!.GetValue<string>();
+            one["proofValue"] = proof[..^1] + (proof[^1] == '2' ? '3' : '2');
+            Refused(GuardReason.DidNotVerify, changed.ToJsonString(), Seven);
+        }
         changed = JsonNode.Parse(_stranger.Sign("read_customer", "crm", "customers/7"))!.AsObject();
         changed["issuer"] = _agent.Did;
         Refused(GuardReason.DidNotVerify, changed.ToJsonString(), Seven);
@@ -236,7 +242,7 @@ public class GuardJourneyTests
     [Fact]
     public void APartOfTheResourceCanBeLeftOut()
     {
-        Guard gate = Gate(new Rules(target: "crm", issuers: new List<string> { _agent.Did }).Allow("read_customer", "customers/**", except: new[] { "customers/vip/**" }));
+        Guard gate = Gate(new Rules(target: "crm", issuers: new List<string> { _agent.Did }, sections: PinnedKeys.Sections(_agent)).Allow("read_customer", "customers/**", except: new[] { "customers/vip/**" }));
         Assert.True(gate.Check(_agent.Sign("read_customer", "crm", "customers/7"), Seven).Allowed);
         Assert.False(gate.Check(_agent.Sign("read_customer", "crm", "customers/vip/1"), new Call("read_customer", "customers/vip/1")).Allowed);
     }

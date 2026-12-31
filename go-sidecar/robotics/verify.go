@@ -14,7 +14,9 @@ package robotics
 // trusted for that DID through Keys.Map or Keys.Resolver, never a bare key;
 // with no key source at all, a did:key issuer verifies only when the caller
 // pins it with Keys.Pinned or names it in a non-empty TrustedIssuers set);
-// the eddsa-jcs-2022 proof verifies under it; present validFrom / validUntil
+// the eddsa-jcs-2022 proof verifies under it; the ML-DSA proof beside it
+// verifies under the issuer's key in Keys.MLDSAKeys (by default a credential
+// needs both proofs, see Keys.RequirePostQuantum); present validFrom / validUntil
 // bounds are strict protocol-time strings with now inside the window; and the
 // bound issuer is in the trusted set when one is given. Malformed input never
 // panics: the result carries a reason.
@@ -26,6 +28,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/cloudflare/circl/sign"
 
 	"github.com/vouch-protocol/vouch/go-sidecar/internal/timefmt"
 	"github.com/vouch-protocol/vouch/go-sidecar/signer"
@@ -54,7 +58,8 @@ const (
 	WindowIfPresent
 )
 
-// Keys says where an issuer's Ed25519 key comes from.
+// Keys says where an issuer's Ed25519 key comes from, which ML-DSA keys are
+// known, and whether a check needs the ML-DSA proof (the post-quantum rule).
 //
 // The zero value (and a Keys whose Map is empty) is "no key source". Then
 // nothing says which party the caller trusts, so a credential signed by any
@@ -74,6 +79,15 @@ type Keys struct {
 	// it, and with no other key source a did:key issuer equal to it verifies
 	// under the key inside its DID.
 	Pinned string
+	// MLDSAKeys are the ML-DSA public keys you know, by DID. A credential
+	// from one of these DIDs must carry a good ML-DSA proof under that key,
+	// even with RequirePostQuantum false.
+	MLDSAKeys map[string]sign.PublicKey
+	// RequirePostQuantum: nil, the default, means true: a credential with the
+	// Ed25519 proof alone is refused, and so is a proof set whose issuer has
+	// no key in MLDSAKeys. signer.Bool(false) lets the Ed25519 proof decide
+	// when the issuer's ML-DSA key is not known.
+	RequirePostQuantum *bool
 }
 
 // PinnedDID pins the expected issuer with no key: only a did:key issuer equal
@@ -89,6 +103,15 @@ func NoKeySource(keys Keys) bool {
 // KeyFor trusts pub for did only.
 func KeyFor(did string, pub ed25519.PublicKey) Keys {
 	return Keys{Map: map[string]ed25519.PublicKey{did: pub}}
+}
+
+// BothKeysFor trusts ed (Ed25519) and ml (ML-DSA) for did only, so a
+// credential from did must carry both proofs, each good under its key.
+func BothKeysFor(did string, ed ed25519.PublicKey, ml sign.PublicKey) Keys {
+	return Keys{
+		Map:       map[string]ed25519.PublicKey{did: ed},
+		MLDSAKeys: map[string]sign.PublicKey{did: ml},
+	}
 }
 
 // BareKey is a bare key: it verifies only a did:key issuer whose DID carries it.
@@ -442,7 +465,7 @@ func VerifyRoboticsCredential(cred map[string]any, keys Keys, expectedType strin
 	if opts.MaxBytes != 0 {
 		params["maxBytes"] = opts.MaxBytes
 	}
-	res, err := rcallObject("verify_robotics_credential", keyedRequest(params))
+	res, err := rcallObject("verify_robotics_credential", withRule(keyedRequest(params), keys))
 	if err != nil {
 		return fail(err.Error())
 	}
@@ -547,7 +570,7 @@ func CollectVerified(creds []map[string]any, keys Keys, expectedType string, now
 	if trusted != nil {
 		p["trustedIssuers"] = setList(trusted)
 	}
-	v, err := rcallValue("collect_verified", keyedRequest(p))
+	v, err := rcallValue("collect_verified", withRule(keyedRequest(p), keys))
 	if err != nil {
 		return out
 	}

@@ -14,7 +14,7 @@ import { McpServer as SdkOne } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
 import { Client as ClientTwo } from '@modelcontextprotocol/client';
 import { InMemoryTransport as MemoryTwo, McpServer as SdkTwo, Server as LowTwo } from '@modelcontextprotocol/server';
-import { Agent, Guard, MemoryReplayStore, callResource, policyFromObject } from '@vouch-protocol-official/sdk';
+import { AgentIdentity, Guard, MemoryReplayStore, callResource, policyFromObject } from '@vouch-protocol-official/sdk';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 
@@ -108,7 +108,7 @@ const LINES = [
 describe.each(LINES)('on the $line line', ({ line, entry, Sdk, Low, handle, other, connect }) => {
   /** A shop whose tool's input schema runs code of its own, guarded `how`. */
   async function shop(how: 'McpServer' | 'guardServer') {
-    const agent = await Agent.create(undefined, { persist: false });
+    const agent = await AgentIdentity.create(undefined, { persist: false });
     const guard = guardFor(agent.did);
     const ran: string[] = [];
     const inputSchema = {
@@ -177,7 +177,7 @@ describe.each(LINES)('on the $line line', ({ line, entry, Sdk, Low, handle, othe
   });
 
   it('refuses a tool renamed after the server started before any code of the tool runs', async () => {
-    const agent = await Agent.create(undefined, { persist: false });
+    const agent = await AgentIdentity.create(undefined, { persist: false });
     const server = new entry.McpServer({ name: TARGET, version: '1.0.0' }, { guard: guardFor(agent.did) });
     const ran: string[] = [];
     const inputSchema = {
@@ -206,7 +206,7 @@ describe.each(LINES)('on the $line line', ({ line, entry, Sdk, Low, handle, othe
   describe('a tool renamed onto a name that had a check', () => {
     /** Guarded `alpha` and `beta`, each with a refine that records what it ran. */
     async function pair() {
-      const agent = await Agent.create(undefined, { persist: false });
+      const agent = await AgentIdentity.create(undefined, { persist: false });
       const server = new entry.McpServer({ name: TARGET, version: '1.0.0' }, { guard: guardFor(agent.did) });
       const ran: string[] = [];
       const register = (tag: string) =>
@@ -263,7 +263,7 @@ describe.each(LINES)('on the $line line', ({ line, entry, Sdk, Low, handle, othe
      * `read_file_v1`. `back()` moves it back the way `route` says.
      */
     async function movedAway(route: string) {
-      const agent = await Agent.create(undefined, { persist: false });
+      const agent = await AgentIdentity.create(undefined, { persist: false });
       const server = new entry.McpServer({ name: TARGET, version: '1.0.0' }, { guard: guardFor(agent.did) });
       const ran: string[] = [];
       const schema = (tag: string) => ({
@@ -341,7 +341,7 @@ describe.each(LINES)('on the $line line', ({ line, entry, Sdk, Low, handle, othe
   describe('a tool that changes while its call is being checked', () => {
     /** Guarded `read_file` v1, which reads public/{path}, on a server whose replay store waits. */
     async function slow() {
-      const agent = await Agent.create(undefined, { persist: false });
+      const agent = await AgentIdentity.create(undefined, { persist: false });
       const store = new SlowStore();
       const server = new entry.McpServer({ name: TARGET, version: '1.0.0' }, { guard: guardFor(agent.did, store) });
       const ran: string[] = [];
@@ -415,7 +415,7 @@ describe.each(LINES)('on the $line line', ({ line, entry, Sdk, Low, handle, othe
   });
 
   it('checks a body run again within its call, or another tool run from it, on its own', async () => {
-    const agent = await Agent.create(undefined, { persist: false });
+    const agent = await AgentIdentity.create(undefined, { persist: false });
     const server = new entry.McpServer({ name: TARGET, version: '1.0.0' }, { guard: guardFor(agent.did) });
     const ran: string[] = [];
     const refused: string[] = [];
@@ -445,7 +445,7 @@ describe.each(LINES)('on the $line line', ({ line, entry, Sdk, Low, handle, othe
   });
 
   it('checks a tool renamed on a server guarded with guardServer under its new name', async () => {
-    const agent = await Agent.create(undefined, { persist: false });
+    const agent = await AgentIdentity.create(undefined, { persist: false });
     const server = new Sdk({ name: TARGET, version: '1.0.0' });
     const ran: string[] = [];
     const inputSchema = {
@@ -495,7 +495,7 @@ describe.each(LINES)('on the $line line', ({ line, entry, Sdk, Low, handle, othe
     }
 
     it('leaves the tool out of the server', async () => {
-      const agent = await Agent.create(undefined, { persist: false });
+      const agent = await AgentIdentity.create(undefined, { persist: false });
       const server = new entry.McpServer({ name: TARGET, version: '1.0.0' }, { guard: guardFor(agent.did) });
       const ran: string[] = [];
       expect(() =>
@@ -512,7 +512,7 @@ describe.each(LINES)('on the $line line', ({ line, entry, Sdk, Low, handle, othe
     });
 
     it('leaves a removed tool of the same name gone, with its check unused', async () => {
-      const agent = await Agent.create(undefined, { persist: false });
+      const agent = await AgentIdentity.create(undefined, { persist: false });
       const server = new entry.McpServer({ name: TARGET, version: '1.0.0' }, { guard: guardFor(agent.did) });
       const ran: string[] = [];
       const v1 = server.registerTool('read_file', { inputSchema: { path: z.string() }, resource: 'public/{path}' }, async () => done('v1'));
@@ -538,7 +538,7 @@ describe.each(LINES)('on the $line line', ({ line, entry, Sdk, Low, handle, othe
 
   describe('registering a guarded name again, unprotected', () => {
     async function guardedAlpha() {
-      const agent = await Agent.create(undefined, { persist: false });
+      const agent = await AgentIdentity.create(undefined, { persist: false });
       const server = new entry.McpServer({ name: TARGET, version: '1.0.0' }, { guard: guardFor(agent.did) });
       const ran: string[] = [];
       const inputSchema = {
@@ -585,7 +585,7 @@ describe.each(LINES)('on the $line line', ({ line, entry, Sdk, Low, handle, othe
   });
 
   it('gives the tool the defaults that were counted', async () => {
-    const agent = await Agent.create(undefined, { persist: false });
+    const agent = await AgentIdentity.create(undefined, { persist: false });
     const server = new entry.McpServer({ name: TARGET, version: '1.0.0' }, { guard: guardFor(agent.did) });
     const got: unknown[] = [];
     server.registerTool('query', { inputSchema: { table: z.string(), limit: z.number().default(10) } }, async (args: Any) => {
@@ -609,7 +609,7 @@ describe.each(LINES)('on the $line line', ({ line, entry, Sdk, Low, handle, othe
      * `ran` is emptied once the tool is registered and guarded.
      */
     async function stamped(how: How, stamp: () => string, resource?: string) {
-      const agent = await Agent.create(undefined, { persist: false });
+      const agent = await AgentIdentity.create(undefined, { persist: false });
       const guard = guardFor(agent.did);
       const ran: string[] = [];
       const got: unknown[] = [];
@@ -700,7 +700,7 @@ describe.each(LINES)('on the $line line', ({ line, entry, Sdk, Low, handle, othe
     });
 
     it('reads a low-level server\'s defaults from what it listed, and does not list again for a call', async () => {
-      const agent = await Agent.create(undefined, { persist: false });
+      const agent = await AgentIdentity.create(undefined, { persist: false });
       const low = new Low({ name: TARGET, version: '1.0.0' }, { capabilities: { tools: {} } });
       let listings = 0;
       const got: unknown[] = [];
@@ -740,7 +740,7 @@ describe.each(LINES)('on the $line line', ({ line, entry, Sdk, Low, handle, othe
 
   describe.runIf(line === '2.x' && TAKES_EXTENSIONS)('a tool an extension registers as the server is built', () => {
     async function built(setup: (ctx: Any) => unknown) {
-      const agent = await Agent.create(undefined, { persist: false });
+      const agent = await AgentIdentity.create(undefined, { persist: false });
       const ran: string[] = [];
       const body = async ({ table }: { table: string }) => {
         ran.push(table);
@@ -808,7 +808,7 @@ describe.each(LINES)('on the $line line', ({ line, entry, Sdk, Low, handle, othe
 
   describe('the handler table', () => {
     async function held() {
-      const agent = await Agent.create(undefined, { persist: false });
+      const agent = await AgentIdentity.create(undefined, { persist: false });
       const server = new entry.McpServer({ name: TARGET, version: '1.0.0' }, { guard: guardFor(agent.did) });
       const ran: string[] = [];
       server.registerTool('wipe', {}, async () => {
@@ -875,7 +875,7 @@ describe.each(LINES)('on the $line line', ({ line, entry, Sdk, Low, handle, othe
   });
 
   it('takes a server the other entry guarded as it is', async () => {
-    const agent = await Agent.create(undefined, { persist: false });
+    const agent = await AgentIdentity.create(undefined, { persist: false });
     const guard = guardFor(agent.did);
     const server = new entry.McpServer({ name: TARGET, version: '1.0.0' }, { guard });
     expect(other.guardServer(server)).toBe(server);

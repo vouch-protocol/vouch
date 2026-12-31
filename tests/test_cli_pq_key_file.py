@@ -13,7 +13,6 @@ import types
 
 import pytest
 
-pytest.importorskip("pqcrypto.sign.ml_dsa_44", reason="post-quantum package not installed")
 
 from vouch import cli  # noqa: E402
 from vouch.keys import (  # noqa: E402
@@ -64,7 +63,7 @@ def _one_key_identity(password=None):
     path = cli._key_file_path(km, DID)
     os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
     keyfile.save(path, keyfile.from_key_pair(identity))
-    assert keyfile.load(path).mldsa44 is None
+    assert keyfile.load(path).mldsa is None
     return km, identity, path
 
 
@@ -81,8 +80,8 @@ def test_round_trip_puts_both_keys_in_the_key_file(store, capsys):
     from_file = keyfile.load(path)
     assert from_file.did == DID
     assert from_file.ed25519_seed == keyfile.from_key_pair(identity).ed25519_seed
-    assert from_file.mldsa44 is not None
-    assert from_file.mldsa44 == saved.mldsa44_keypair()
+    assert from_file.mldsa is not None
+    assert from_file.mldsa == saved.mldsa_keypair()
 
     # The file loads back into the same two-key identity the keystore holds.
     pair = keyfile.to_key_pair(from_file)
@@ -101,7 +100,7 @@ def test_rewritten_key_file_is_owner_only(store):
     os.chmod(path, 0o644)  # a copy someone loosened
     assert _add() == 0
     assert stat.S_IMODE(os.stat(path).st_mode) == 0o600
-    assert keyfile.load(path).mldsa44 is not None
+    assert keyfile.load(path).mldsa is not None
     # No temporary file is left beside it.
     assert os.listdir(os.path.dirname(path)) == [os.path.basename(path)]
 
@@ -119,9 +118,9 @@ def test_a_key_file_missing_the_key_is_repaired_on_rerun(store):
     """An identity upgraded before this fix has the key saved but not in its file."""
     km, _identity, path = _one_key_identity()
     km.ensure_post_quantum_key(DID)
-    assert keyfile.load(path).mldsa44 is None
+    assert keyfile.load(path).mldsa is None
     assert _add() == 0
-    assert keyfile.load(path).mldsa44 == km.load_identity(DID).mldsa44_keypair()
+    assert keyfile.load(path).mldsa == km.load_identity(DID).mldsa_keypair()
 
 
 def test_locked_identity_keeps_its_passphrase(store, monkeypatch):
@@ -133,7 +132,7 @@ def test_locked_identity_keeps_its_passphrase(store, monkeypatch):
         km.load_identity(DID)  # still needs the passphrase
     saved = km.load_identity(DID, PASSWORD)
     assert saved.key_for(MLDSA44) is not None
-    assert keyfile.load(path).mldsa44 == saved.mldsa44_keypair()
+    assert keyfile.load(path).mldsa == saved.mldsa_keypair()
     if sys.platform != "win32":
         assert stat.S_IMODE(os.stat(path).st_mode) == 0o600
 
@@ -176,7 +175,7 @@ def test_key_file_with_a_different_post_quantum_key_is_left_alone(store, capsys)
     other = generate_identity(DOMAIN, post_quantum=True)
     os.unlink(path)
     planted = keyfile.from_key_pair(identity)
-    planted.mldsa44 = other.mldsa44_keypair()
+    planted.mldsa = other.mldsa_keypair()
     keyfile.save(path, planted)
     before = open(path, "rb").read()
     assert _add() == 0

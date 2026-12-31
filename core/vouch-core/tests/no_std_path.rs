@@ -17,6 +17,62 @@ use vouch_core::jcs;
 use vouch_core::keys::{self, Ed25519KeyPair};
 use vouch_core::robotics::{check_physical_action, PhysicalAction};
 
+// The checks in this file are about the classical (Ed25519) rules, so they
+// opt out of the post-quantum default (require_pq true since 5.0). The
+// default itself is checked in pq_default.rs and the unit tests.
+#[allow(dead_code)]
+fn classic_opts<'a>() -> vouch_core::delegation::ChainOptions<'a> {
+    vouch_core::delegation::ChainOptions {
+        require_pq: false,
+        ..Default::default()
+    }
+}
+
+#[allow(dead_code)]
+fn classic_verify(
+    c: &serde_json::Value,
+    k: &[u8],
+    now: &str,
+    skew: i64,
+) -> vouch_core::error::Result<vouch_core::credentials::VerifyResult> {
+    vouch_core::credentials::verify_explained(c, k, now, skew, &classic_opts()).map(|r| r.0)
+}
+
+#[allow(dead_code)]
+fn classic_verify_with_roots(
+    c: &serde_json::Value,
+    k: &[u8],
+    now: &str,
+    skew: i64,
+    roots: &[String],
+) -> vouch_core::error::Result<vouch_core::credentials::VerifyResult> {
+    let opts = vouch_core::delegation::ChainOptions {
+        trusted_root: Some(roots),
+        ..classic_opts()
+    };
+    vouch_core::credentials::verify_explained(c, k, now, skew, &opts).map(|r| r.0)
+}
+
+#[allow(dead_code)]
+fn classic_chain(
+    credential: &serde_json::Value,
+    now: &str,
+    skew: i64,
+    root_keys: &std::collections::BTreeMap<String, Vec<u8>>,
+    root_dids: Option<&[String]>,
+) -> Option<String> {
+    vouch_core::delegation::verify_delegation_chain_with(
+        credential,
+        now,
+        skew,
+        &vouch_core::delegation::ChainOptions {
+            trusted_root: root_dids,
+            grant_keys: Some(root_keys),
+            ..classic_opts()
+        },
+    )
+}
+
 const NOW: &str = "2026-05-01T12:01:00Z";
 
 fn vector(rel: &str) -> Value {
@@ -90,17 +146,17 @@ fn sign_and_verify_with_a_caller_seed_and_caller_time() {
     let proof = BuildProofOptions::new(format!("{did}#key-1"), "2026-05-01T12:00:00Z");
     let cred = credentials::sign_vouch_credential(&opts, &pair.seed(), &proof).unwrap();
 
-    let ok = credentials::verify(&cred, &pair.public_key(), NOW, 30).unwrap();
+    let ok = classic_verify(&cred, &pair.public_key(), NOW, 30).unwrap();
     assert!(ok.proof_valid && ok.time_valid && ok.chain_valid);
 
     // The caller's clock decides the window: an hour later it has expired.
-    let late = credentials::verify(&cred, &pair.public_key(), "2026-05-01T13:00:00Z", 30).unwrap();
+    let late = classic_verify(&cred, &pair.public_key(), "2026-05-01T13:00:00Z", 30).unwrap();
     assert!(late.proof_valid && !late.time_valid);
 
     // Another key never verifies it.
     let other = Ed25519KeyPair::from_seed(&[8u8; 32]);
     assert!(
-        !credentials::verify(&cred, &other.public_key(), NOW, 30)
+        !classic_verify(&cred, &other.public_key(), NOW, 30)
             .unwrap()
             .proof_valid
     );
@@ -253,7 +309,7 @@ fn no_std_build_refuses_deep_json_on_a_small_stack() {
             cred.insert("issuer".into(), json!("did:example:x"));
             cred.insert("credentialSubject".into(), Value::Object(subject));
             let cred = Value::Object(cred);
-            out.push(credentials::verify(&cred, &[0u8; 32], NOW, 30).err());
+            out.push(classic_verify(&cred, &[0u8; 32], NOW, 30).err());
             out.push(verify_proof(&cred, &[0u8; 32]).err());
             // Dropping it recurses (serde_json); the test leaves it.
             std::mem::forget(cred);
@@ -298,4 +354,122 @@ fn revocation_tree_builds_on_a_small_stack() {
 fn base64_decode(s: &str) -> Vec<u8> {
     use base64::{engine::general_purpose::STANDARD, Engine};
     STANDARD.decode(s).unwrap()
+}
+
+// --- Job cards on a device that counts on its own ----------------------------
+
+/// The shared edge vector, played on the in-memory counter a chip uses: the
+/// card check, the take, the device's share of a limit, a yes that came as a
+/// file, and the owner's signed stop.
+#[test]
+fn a_device_plays_the_edge_vector_with_no_os() {
+    use vouch_core::job::{answer, check};
+    use vouch_core::job_counter::Counter;
+    let v = vector("job/edge.json");
+    let card = &v["card"];
+    let mut counters: Vec<Counter> = Vec::new();
+    fn at<'a>(counters: &'a mut Vec<Counter>, store: &str) -> &'a mut Counter {
+        if let Some(i) = counters.iter().position(|c| c.store_id() == store) {
+            return &mut counters[i];
+        }
+        counters.push(Counter::new(store, "").unwrap());
+        counters.last_mut().unwrap()
+    }
+    for (i, step) in v["steps"].as_array().unwrap().iter().enumerate() {
+        for event in v["events"].as_array().unwrap() {
+            if event["after"] != json!(i) {
+                continue;
+            }
+            let counter = at(&mut counters, event["store"].as_str().unwrap());
+            let now = event["now"].as_str().unwrap();
+            match event["kind"].as_str().unwrap() {
+                "approve" => counter
+                    .approve(event["n"].as_u64().unwrap(), &event["approval"], card, now)
+                    .unwrap(),
+                _ => counter
+                    .stop_with(&event["stop"], event.get("card").unwrap_or(card), now)
+                    .unwrap(),
+            }
+        }
+        let store = step["store"].as_str().unwrap();
+        let checked = check(&step["credential"], None, &step["call"], Some(store)).unwrap();
+        assert_eq!(checked, step["check"], "step {i}");
+        let counter = at(&mut counters, store);
+        let taken = if checked.get("refusal").is_some() {
+            json!({"answer": "unavailable"})
+        } else if checked["kind"] == "free" {
+            counter.free(&checked)
+        } else {
+            counter
+                .take(
+                    &checked,
+                    &step["call"]["arguments"],
+                    step["now"].as_str().unwrap(),
+                )
+                .unwrap()
+        };
+        assert_eq!(taken, step["taken"], "step {i}");
+        assert_eq!(
+            answer(&checked, &taken).unwrap(),
+            step["answer"],
+            "step {i}"
+        );
+    }
+    for counter in &counters {
+        assert_eq!(counter.read(), v["end"][counter.store_id()]);
+    }
+}
+
+/// The one-computer counter vector, played on the same in-memory counter,
+/// with the owner's yes signed from the test seed. The yes carries an
+/// ML-DSA proof, which needs randomness: without std there is none, so a
+/// device signs no yes (the owner's computer does), and says so. Without
+/// std the vector is played up to the first yes.
+#[test]
+fn a_device_plays_the_counter_vector_with_no_os() {
+    use vouch_core::job::{answer, rules_json};
+    use vouch_core::job_counter::Counter;
+    let v = vector("job/counter.json");
+    let mut counter = Counter::new(v["storeId"].as_str().unwrap(), "").unwrap();
+    for (i, step) in v["steps"].as_array().unwrap().iter().enumerate() {
+        for event in v["events"].as_array().unwrap() {
+            if event["after"] != json!(i) {
+                continue;
+            }
+            if event["kind"] == "stop" {
+                counter.stop();
+                continue;
+            }
+            let n = event["n"].as_u64().unwrap();
+            let request = counter.read()["requests"][n as usize - 1].clone();
+            // The card names the owner's ML-DSA key, so a yes carries both proofs.
+            let built = rules_json(&json!({"fn": "approval.build", "card": v["card"],
+                "request": request, "now": event["now"], "seconds": event["seconds"],
+                "seed": event["seed"], "mldsaSecretKey": event["mldsaSecretKey"]}));
+            if cfg!(not(feature = "std")) {
+                let refused = built.unwrap_err().to_string();
+                assert!(
+                    refused.contains("this build signs no ML-DSA proof"),
+                    "{refused}"
+                );
+                return;
+            }
+            let approval = built.unwrap()["approval"].clone();
+            counter
+                .approve(n, &approval, &v["card"], event["now"].as_str().unwrap())
+                .unwrap();
+        }
+        let checked = &step["check"];
+        let taken = if checked["kind"] == "free" {
+            counter.free(checked)
+        } else {
+            counter
+                .take(checked, &step["arguments"], step["now"].as_str().unwrap())
+                .unwrap()
+        };
+        assert_eq!(taken, step["taken"], "step {i}: {}", step["what"]);
+        assert_eq!(answer(checked, &taken).unwrap(), step["answer"], "step {i}");
+    }
+    let end = counter.read();
+    assert_eq!(end["lines"], v["end"]["lines"]);
 }

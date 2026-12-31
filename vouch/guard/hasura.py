@@ -143,7 +143,7 @@ class HasuraWebhook:
     def _session_vars(self, passport: Any) -> Dict[str, str]:
         # The issuer's own reputationScore is not passed on: it is a claim
         # nothing checks, so no permission rule should read it.
-        session = {"X-Hasura-Role": self._role(passport), "X-Hasura-User-Id": passport.iss}
+        session = {"X-Hasura-Role": self._role(passport), "X-Hasura-User-Id": passport.issuer}
         if passport.delegation_chain:
             session["X-Hasura-Vouch-Delegation-Depth"] = str(len(passport.delegation_chain))
             session["X-Hasura-Vouch-Root-Issuer"] = passport.delegation_chain[0].issuer
@@ -156,7 +156,7 @@ class HasuraWebhook:
 
     def _role(self, passport: Any) -> str:
         config = self.roles
-        issuer = passport.iss
+        issuer = passport.issuer
         if issuer in config.did_roles:
             return config.did_roles[issuer]
         if passport.delegation_chain:

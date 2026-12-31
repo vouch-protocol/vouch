@@ -91,7 +91,7 @@ def test_delegated_tool_outside_grant_is_not_run():
     [c] = sign_tools(
         [charge_invoice],
         signer=agent,
-        parent=grant,
+        parent_credential=grant,
         action="charge",
         target="pay",
         resource="invoices/{invoice_id}",

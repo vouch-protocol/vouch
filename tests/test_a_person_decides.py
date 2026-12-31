@@ -72,7 +72,11 @@ def admin_folder(monkeypatch, tmp_path):
 
 
 def _clean_env(vouch_dir) -> dict:
-    env = {k: v for k, v in os.environ.items() if not k.startswith("VOUCH_") and k != "CI"}
+    env = {
+        k: v
+        for k, v in os.environ.items()
+        if not (k.startswith("VOUCH_") and k != "VOUCH_VAULT") and k != "CI"
+    }
     env.update(VOUCH_DIR=str(vouch_dir), HOME=str(vouch_dir.parent), PYTHONUNBUFFERED="1")
     return env
 
@@ -449,8 +453,9 @@ def _results(said):
 @_TERMINAL
 def test_a_typed_yes_makes_the_identity_as_vouch_init_does_and_the_call_signs(agent):
     """A typed y makes the identity in this process, as ``vouch init`` makes
-    it with no passphrase: no passphrase is asked for. A short note says what
-    was saved, where, that only you can read it, and to back it up. The call
+    it with no passphrase: no passphrase is asked for, and its lock goes to
+    the OS vault (the test's stand-in). A short note says what was saved,
+    where, which vault keeps its lock, and that a copy opens only here. The call
     signs and later calls sign too, with no second question, and so does one
     after a reset, which opens the saved identity. No other program starts."""
     from vouch.keys import KeyManager
@@ -460,17 +465,17 @@ def test_a_typed_yes_makes_the_identity_as_vouch_init_does_and_the_call_signs(ag
     assert code == 0, said
     assert "No Vouch Protocol identity is saved on this computer, so pay can't be signed" in said
     assert "✅ New identity did:key:" in said, said
-    assert "Only you can read them, and they have no passphrase." in said, said
+    assert "Its lock is kept in the Secret Service (your desktop keyring), so it" in said, said
     assert "passphrase for" not in said and "You're set up" not in said, said
     results = [r.split(" after")[0] for r in _results(said)]
     assert results == ["RESULT paid bob", "RESULT paid ann", "RESULT paid cid"], said
     assert said.count(_QUESTION) == 1 and "PROGRAMS STARTED 0" in said, said
     saved = list((vouch_dir / "keys").glob("*.json"))
     assert saved and stat.S_IMODE(os.stat(saved[0]).st_mode) == 0o600
-    key_files = list((vouch_dir / "keyfiles").glob("*.json"))  # as `vouch init` writes
-    assert key_files and stat.S_IMODE(os.stat(key_files[0]).st_mode) == 0o600
+    # No key file in the clear next to it, as `vouch init` writes none.
+    assert not list((vouch_dir / "keyfiles").glob("*.json"))
     flat = said.replace("\r", "").replace("\n", "")
-    assert f"Back up {saved[0]} and {key_files[0]}: they hold this key." in flat, said
+    assert f"A copy of {saved[0]} opens only here, for you." in flat, said
     keystore = KeyManager(key_dir=str(vouch_dir / "keys"))
     [did] = [entry["did"] for entry in keystore.list_identities()]
     assert not keystore.is_locked(did)
@@ -485,6 +490,7 @@ def test_a_yes_locks_the_new_identity_with_vouch_key_passphrase_when_it_is_set(a
     from vouch.keys import KeyManager
 
     script, env, vouch_dir = agent
+    env["VOUCH_VAULT"] = "none"  # with a vault, the vault keeps the lock
     env["VOUCH_KEY_PASSPHRASE"] = "correct horse battery"
     code, said, _ = at_terminal([script, "reset"], env, [(_QUESTION, b"y\n"), ("DONE", None)])
     assert code == 0, said
@@ -583,6 +589,36 @@ def test_ctrl_c_at_the_question_stops_the_program(agent, admin):
     assert "RESULT paid" not in said and "REFUSED pay" not in said, said
     assert "DONE" not in said and "runs unsigned" not in said, said
     assert not (vouch_dir / "keys").exists() or not list((vouch_dir / "keys").glob("*.json"))
+
+
+@pytest.mark.skipif(not hasattr(__import__("signal"), "pthread_kill"), reason="needs pthread_kill")
+def test_ctrl_c_handed_to_another_thread_still_stops_the_question_at_once():
+    """The system may hand a terminal's Ctrl-C to any thread of the program.
+    Python acts on it only on the main thread, once its wait ends, so the
+    question must not wait in one long step: it would hold the program until
+    the answer's deadline (a minute) instead of stopping it."""
+    import signal
+    import threading
+
+    read, write = os.pipe()
+    waiting = threading.Event()
+    other = threading.Thread(target=waiting.wait, args=(30,), daemon=True)
+    other.start()
+
+    def ctrl_c() -> None:
+        time.sleep(0.2)
+        signal.pthread_kill(other.ident, signal.SIGINT)
+
+    threading.Thread(target=ctrl_c, daemon=True).start()
+    started = time.monotonic()
+    try:
+        with pytest.raises(KeyboardInterrupt):
+            _person.read_line(read, time.monotonic() + 30)
+        assert time.monotonic() - started < 5
+    finally:
+        waiting.set()
+        os.close(read)
+        os.close(write)
 
 
 @_TERMINAL
@@ -728,7 +764,7 @@ from vouch import _person
 
 _person.ADMIN_FOLDER = os.environ["TEST_ADMIN_FOLDER"]  # never the real /etc/vouch
 here = os.path.dirname(os.path.abspath(__file__))
-for name in ("termios", "tty", "pwd", "fcntl", "getpass", "select", "pqcrypto"):
+for name in ("termios", "tty", "pwd", "fcntl", "getpass", "select"):
     with open(os.path.join(here, name + ".py"), "w") as f:
         f.write(f"open({os.path.join(here, 'PLANTED-' + name)!r}, 'w').close()\n")
 importlib.invalidate_caches()

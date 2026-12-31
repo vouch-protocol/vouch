@@ -20,6 +20,13 @@ import { beforeAll, beforeEach } from 'vitest';
 
 // Making and exporting a key can freeze Node 20; see the file.
 import './tests/safe-keygen.cjs';
+import { resetPostQuantumDefaults } from './tests/pq-defaults-helper';
+
+// Most tests check one other rule with Ed25519-only identities, so they run
+// with the post-quantum opt-out; a file about the post-quantum defaults turns
+// the real ones back on (see tests/pq-defaults-helper.ts).
+resetPostQuantumDefaults();
+beforeEach(() => resetPostQuantumDefaults());
 
 // Each test file gets a home folder of its own, so nothing a test saves
 // reaches the real ~/.vouch, and the settings that would point at a real
@@ -33,6 +40,10 @@ import './tests/safe-keygen.cjs';
   for (const name of ['VOUCH_DIR', 'VOUCH_KEY', 'VOUCH_DID', 'VOUCH_KEY_PASSPHRASE', 'VOUCH_POLICY', 'VOUCH_GRANT']) {
     delete process.env[name];
   }
+  // No test reaches a real OS vault: a test that wants one gives the store
+  // a stand-in (tests/os-vault.test.ts).
+  process.env.VOUCH_VAULT = 'none';
+  delete process.env.VOUCH_SIDECAR_BIN;
 }
 
 // When VOUCH_TEST_NOTES names a folder (scripts/watch_tests.sh sets it), each

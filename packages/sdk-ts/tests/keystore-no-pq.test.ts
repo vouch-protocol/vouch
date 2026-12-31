@@ -14,7 +14,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 vi.mock('../src/data-integrity-hybrid', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../src/data-integrity-hybrid')>()),
   postQuantumAvailable: () => false,
-  getMlDsa44: () => {
+  getMlDsa: () => {
     throw new Error('@noble/post-quantum is not installed');
   },
 }));
@@ -32,7 +32,7 @@ afterEach(() => {
 function withFile(change: (data: { keys: Record<string, unknown>[] }) => void): EncryptedFileKeyStore {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vouch-nopq-'));
   made.push(dir);
-  const store = new EncryptedFileKeyStore({ keyDir: dir });
+  const store = new EncryptedFileKeyStore({ keyDir: dir, plain: true });
   const data = JSON.parse(fs.readFileSync(path.join(FIXTURES, 'python-unlocked.json'), 'utf8'));
   change(data);
   // A private key is in it, so only its owner may read it, even in a test.

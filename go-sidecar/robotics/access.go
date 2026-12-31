@@ -43,6 +43,10 @@ type BuildAccessGrantOptions struct {
 	Zone         string
 	ValidSeconds int
 	GrantedAt    time.Time
+	// PostQuantum says whether the credential carries the ML-DSA proof beside
+	// the Ed25519 one. nil, the default, means yes, so the signer needs its
+	// ML-DSA key. signer.Bool(false) signs with the Ed25519 key alone.
+	PostQuantum *bool
 }
 
 // BuildAccessGrant builds a signed access grant: the infrastructure operator
@@ -59,7 +63,7 @@ func BuildAccessGrant(operatorSigner *signer.Signer, opts BuildAccessGrantOption
 	if _, err := windowArgs(p, opts.GrantedAt, opts.ValidSeconds, "grantedAt"); err != nil {
 		return nil, err
 	}
-	return build(operatorSigner, "build_access_grant", withParams(p))
+	return build(operatorSigner, "build_access_grant", withParams(p), opts.PostQuantum)
 }
 
 // VerifyAccessGrantOptions configures VerifyAccessGrant. A zero Now uses the
@@ -83,9 +87,9 @@ func VerifyAccessGrant(grant map[string]any, operatorKeys Keys, opts VerifyAcces
 	if did, ok := req["issuerDid"]; ok {
 		wrapped["operatorDid"] = did
 	}
-	return verifiedSubject("verify_access_grant", map[string]any{
+	return verifiedSubject("verify_access_grant", withRule(map[string]any{
 		"credential": wrapped, "operatorPublicKey": req["operatorPublicKey"], "now": nowArg(opts.Now),
-	}, grant)
+	}, operatorKeys), grant)
 }
 
 // ---------------------------------------------------------------------------
@@ -103,6 +107,10 @@ type BuildAccessRequestOptions struct {
 	// Zone is the zone the robot is in. A grant limited to a zone authorizes
 	// only a request that names that same zone.
 	Zone string
+	// PostQuantum says whether the credential carries the ML-DSA proof beside
+	// the Ed25519 one. nil, the default, means yes, so the signer needs its
+	// ML-DSA key. signer.Bool(false) signs with the Ed25519 key alone.
+	PostQuantum *bool
 }
 
 // BuildAccessRequest builds a signed access request: the robot requests to
@@ -125,7 +133,7 @@ func BuildAccessRequest(robotSigner *signer.Signer, opts BuildAccessRequestOptio
 	return build(robotSigner, "build_access_request", withParams(map[string]any{
 		"robotDid": opts.RobotDID, "resource": opts.Resource, "operation": opts.Operation,
 		"requestedAt": iso(issued), "nonce": nonce, "zone": optStr(opts.Zone),
-	}))
+	}), opts.PostQuantum)
 }
 
 // AuthorizeResult is the outcome of an offline access authorization: ok plus any
@@ -188,10 +196,10 @@ func AuthorizeAccess(grant, request map[string]any, operatorKeys, robotKeys Keys
 	if opts.ClockSkewSeconds != nil {
 		params["clockSkewSeconds"] = *opts.ClockSkewSeconds
 	}
-	res, err := rcallObject("authorize_access", map[string]any{
+	res, err := rcallObject("authorize_access", withRule(map[string]any{
 		"params": params, "operatorPublicKey": op["operatorPublicKey"], "robotPublicKey": rb["robotPublicKey"],
 		"now": nowArg(opts.Now),
-	})
+	}, operatorKeys, robotKeys))
 	if err != nil {
 		return AuthorizeResult{Ok: false, Reasons: []string{err.Error()}}
 	}

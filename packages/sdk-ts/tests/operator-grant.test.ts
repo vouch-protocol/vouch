@@ -9,7 +9,7 @@ import * as path from 'path';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { Agent, Signer, sign, signAiSdkTools, signMastraTools, verify } from '../src/index';
+import { AgentIdentity, Signer, sign, signAiSdkTools, signMastraTools, verify } from '../src/index';
 import type { VouchCredential } from '../src/index';
 
 type Obj = Record<string, any>;
@@ -18,8 +18,8 @@ const NAMES = ['VOUCH_GRANT', 'VOUCH_DID', 'VOUCH_KEY'];
 let saved: Obj;
 let folder: string;
 let file: string;
-let owner: Agent;
-let me: Agent;
+let owner: AgentIdentity;
+let me: AgentIdentity;
 let warned: string[];
 
 const quiet = { persist: false, allowKeyExport: true };
@@ -46,8 +46,8 @@ beforeEach(async () => {
   vi.spyOn(console, 'warn').mockImplementation((line: string) => void warned.push(line));
   folder = fs.mkdtempSync(path.join(os.tmpdir(), 'vouch-grant-'));
   file = path.join(folder, 'grant.json');
-  owner = await Agent.create(undefined, quiet);
-  me = await Agent.create(undefined, quiet);
+  owner = await AgentIdentity.create(undefined, quiet);
+  me = await AgentIdentity.create(undefined, quiet);
   process.env.VOUCH_KEY = me.privateKeyJwk();
   process.env.VOUCH_GRANT = file;
   await hand();
@@ -154,7 +154,7 @@ describe.each([
     });
     fs.writeFileSync(file, JSON.stringify(past));
     expect((await call(wrap, 'read')).refused).toContain('expired');
-    const other = await Agent.create(undefined, quiet);
+    const other = await AgentIdentity.create(undefined, quiet);
     await hand({ delegatee: other.did });
     const { ran, refused } = await call(wrap, 'read');
     expect(ran).toBe(0);
@@ -164,11 +164,11 @@ describe.each([
   it('puts a grant given in code first', async () => {
     const wider = await hand({ action: ['read', 'write'] });
     await hand();
-    expect((await call(wrap, 'write', { parent: wider })).ran).toBe(1);
+    expect((await call(wrap, 'write', { parentCredential: wider })).ran).toBe(1);
   });
 
   it('is for this process: another signer does not use it, and is told once', async () => {
-    const other = await Agent.create(undefined, quiet);
+    const other = await AgentIdentity.create(undefined, quiet);
     warned = [];
     const { ran, signed } = await call(wrap, 'write', { signer: other });
     expect(ran).toBe(1);
@@ -185,7 +185,7 @@ describe.each([
 
   it('refuses every signer while nobody knows whose the grant is', async () => {
     const named = new Signer({ privateKey: me.privateKeyJwk(), did: 'did:web:agent.example.com' });
-    const other = await Agent.create(undefined, quiet);
+    const other = await AgentIdentity.create(undefined, quiet);
     for (const broken of [undefined, '', '{', '{}']) {
       // Another path each time: whose grant it was is remembered for a path.
       process.env.VOUCH_GRANT = path.join(folder, `broken-${String(broken)}`);
@@ -230,16 +230,23 @@ describe.each([
     fs.writeFileSync(file, JSON.stringify(strange));
     const { refused } = await call(wrap, 'read');
     expect(refused).toContain('is for a DID with unusual characters');
-    const other = await Agent.create(undefined, { persist: false });
+    const other = await AgentIdentity.create(undefined, { persist: false });
     expect((await call(wrap, 'read', { signer: other })).ran).toBe(1);
     expect(warned.join()).toContain('is for a DID with unusual characters');
-    expect(`${refused}${warned.join()}`).not.toContain('RED');
+    // The signers' own DIDs and the grant's path are shown, and a random
+    // did:key or folder name can hold the letters RED. Only the grant's own
+    // text must never come back.
+    const fromGrant = (text: string): string =>
+      [me.did, other.did, file].reduce((left, shown) => left.split(shown).join(''), text);
+    expect(fromGrant(`${refused}${warned.join()}`)).not.toContain('RED');
+    expect(`${refused}${warned.join()}`).not.toContain('\u001b');
     // This agent's own DID with something behind it is another name.
     strange.credentialSubject.intent.delegatee = `${me.did}#\n\u001b[31mRED`;
     fs.writeFileSync(file, JSON.stringify(strange));
     const again = await call(wrap, 'read');
     expect(again.refused).toContain('is for a DID with unusual characters');
-    expect(`${again.refused}${warned.join()}`).not.toContain('RED');
+    expect(fromGrant(`${again.refused}${warned.join()}`)).not.toContain('RED');
+    expect(`${again.refused}${warned.join()}`).not.toContain('\u001b');
   });
 
   it('says what to write when a tool does not name its resource', async () => {
@@ -257,7 +264,7 @@ describe.each([
   });
 });
 
-describe('Agent under VOUCH_GRANT', () => {
+describe('AgentIdentity under VOUCH_GRANT', () => {
   const inside = { action: 'read', target: 'files', resource: 'reports/q3' };
 
   it('signs under it, and reads it again for each call', async () => {
@@ -278,14 +285,14 @@ describe('Agent under VOUCH_GRANT', () => {
   });
 
   it('hands on the whole chain, which the delegatee can use as it is', async () => {
-    const helper = await Agent.create(undefined, quiet);
+    const helper = await AgentIdentity.create(undefined, quiet);
     const asCall = { intent: { ...inside, delegatee: helper.did } };
     await expect(me.sign(asCall as never)).rejects.toThrow(/Use delegate\(\)/);
     const chain = (await me.delegate({ ...inside, to: helper.did })) as VouchCredential[];
     expect(chain.map((grant) => grant.issuer)).toEqual([owner.did, me.did]);
     delete process.env.VOUCH_GRANT;
     const credential = await helper.sign({ intent: inside, parentCredential: chain } as never);
-    expect((await verify(credential, undefined, { trustedRoots: [owner.did] } as never)).isValid).toBe(true);
+    expect((await verify(credential, undefined, { trustedRoot: [owner.did] } as never)).valid).toBe(true);
     process.env.VOUCH_GRANT = file;
     await expect(me.delegate(inside)).rejects.toThrow(/needs to/);
     await expect(me.delegate({ ...inside, resource: 'payroll', to: helper.did })).rejects.toThrow(/VOUCH_GRANT names/);
@@ -297,7 +304,7 @@ describe('Agent under VOUCH_GRANT', () => {
   it('treats a did:web written two ways as one agent', async () => {
     process.env.VOUCH_DID = 'did:web:Agent.example.com';
     await hand({ delegatee: 'did:web:agent.example.com' });
-    const agent = Agent.load(me.privateKeyJwk(), 'did:web:agent.example.com');
+    const agent = AgentIdentity.load(me.privateKeyJwk(), 'did:web:agent.example.com');
     expect(links(await agent.sign({ intent: inside } as never))).toHaveLength(1);
     await expect(agent.sign({ intent: { ...inside, action: 'write' } } as never)).rejects.toThrow();
   });

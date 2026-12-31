@@ -5,8 +5,10 @@ The credential carries a `proof` ARRAY of independent proofs (per Manu
 Sporny's review of the W3C CG Report, entries 9-10 of the Editor Review Queue
 at the top of docs/specs/w3c-cg-report.md): exactly one `eddsa-jcs-2022`
 proof, and one proof for each post-quantum suite the issuer signs with,
-`mldsa44-jcs-2024` (ML-DSA-44, FIPS 204) and/or `slhdsa128-jcs-2024`
-(SLH-DSA-SHA2-128s, FIPS 205). Each proof is computed over the same unsecured
+`mldsa44-jcs-2024` (ML-DSA-44, FIPS 204, the default) or `mldsa65-jcs-2024`
+(ML-DSA-65), and/or `slhdsa128-jcs-2024` (SLH-DSA-SHA2-128s, FIPS 205).
+`mldsa87-jcs-2024` (ML-DSA-87) is switched off: the W3C draft does not define
+it yet, so it is refused with REASON_SUITE_NOT_DEFINED. Each proof is computed over the same unsecured
 document with only its own proof configuration, and each verifies on its own,
 so a verifier that understands only some of the cryptosuites can still check
 those proofs. The Ed25519 proof is always required. See PAD-040 §3.3a for the
@@ -16,27 +18,29 @@ The v1.6.x composite proof (`hybrid-eddsa-mldsa44-jcs-2026`, one proof whose
 proofValue held both signatures) is refused by every verifier as of 4.0, and
 nothing here builds or reads it. Issue such credentials again as a proof set.
 
-Signing input: the 64-byte W3C Data Integrity hashData,
-SHA-256(canonical proof configuration) || SHA-256(canonical document). See
-:func:`vouch.crypto.data_integrity.hash_data`.
+Signing input: the W3C Data Integrity hashData,
+H(canonical proof configuration) || H(canonical document), where H is the
+suite's hash: SHA-256 for eddsa-jcs-2022, mldsa44-jcs-2024 and
+slhdsa128-jcs-2024, SHA-384 for mldsa65-jcs-2024, SHA-512 for
+mldsa87-jcs-2024. The Rust core picks the hash, in one place
+(``hybrid::Suite::hash``).
 
 Encodings:
   - `eddsa-jcs-2022` proofValue is "z" + base58btc(signature).
-  - `mldsa44-jcs-2024` and `slhdsa128-jcs-2024` proofValues are
+  - the ML-DSA and `slhdsa128-jcs-2024` proofValues are
     "u" + base64url-nopad(signature), the Multibase encoding the
     Quantum-Resistant Cryptosuites specification uses, and nothing else.
-    Verification also accepts the pre-alignment `mldsa44-jcs-2026`
-    identifier.
+    The pre-alignment `mldsa44-jcs-2026` identifier is refused since 5.0.
 
 The proof shapes, the encodings and every verification run in the Rust core
 (``proof_rules``). Signing stays with the key: SLH-DSA on the Rust core
-(`vouch._core`), ML-DSA-44 with `pqcrypto`, Ed25519 in process or through a
-callable.
+(`vouch._core`), ML-DSA on the Rust core too at the key's level, Ed25519 in
+process or through a callable.
 
 DID Document layout:
   verificationMethod[]:
     - id: did:..#key-1, type: Multikey, publicKeyMultibase: z<Ed25519>
-    - id: did:..#key-2, type: Multikey, publicKeyMultibase: z<ML-DSA-44>
+    - id: did:..#key-2, type: Multikey, publicKeyMultibase: u<ML-DSA, any level>
     - id: did:..#key-3, type: Multikey, publicKeyMultibase: u<SLH-DSA-SHA2-128s>
 """
 
@@ -60,8 +64,18 @@ from vouch.crypto._proofcore import b64, proof_rules, unb64
 CRYPTOSUITE_EDDSA = data_integrity.CRYPTOSUITE_ID
 # The W3C Quantum-Resistant Cryptosuites identifier for ML-DSA-44 over JCS.
 CRYPTOSUITE_MLDSA44 = "mldsa44-jcs-2024"
-# Pre-alignment identifier, accepted on verification only.
-CRYPTOSUITE_MLDSA44_LEGACY = "mldsa44-jcs-2026"
+# ML-DSA-65 over JCS, with SHA-384, as the W3C draft defines it.
+CRYPTOSUITE_MLDSA65 = "mldsa65-jcs-2024"
+# ML-DSA-87 over JCS, with SHA-512. Built, but switched off until the W3C
+# draft defines it: the core refuses it with REASON_SUITE_NOT_DEFINED.
+CRYPTOSUITE_MLDSA87 = "mldsa87-jcs-2024"
+# The ML-DSA suite of each level, and the level of each suite.
+MLDSA_SUITE_OF_LEVEL = {44: CRYPTOSUITE_MLDSA44, 65: CRYPTOSUITE_MLDSA65, 87: CRYPTOSUITE_MLDSA87}
+MLDSA_LEVEL_OF_SUITE = {
+    CRYPTOSUITE_MLDSA44: 44,
+    CRYPTOSUITE_MLDSA65: 65,
+    CRYPTOSUITE_MLDSA87: 87,
+}
 # The W3C Quantum-Resistant Cryptosuites identifier for SLH-DSA-SHA2-128s
 # (FIPS 205) over JCS.
 CRYPTOSUITE_SLHDSA128 = "slhdsa128-jcs-2024"
@@ -73,36 +87,103 @@ REASON_UNSUPPORTED_CRYPTOSUITE = "a proof uses an unsupported cryptosuite"
 # Why a credential whose proofs lack a cryptosuite the verifier requires is
 # refused.
 REASON_REQUIRED_SUITE_MISSING = "the credential's proofs do not include a required cryptosuite"
+# Why ML-DSA-87 is refused while it is switched off (the Rust core's
+# hybrid::REASON_SUITE_NOT_DEFINED).
+REASON_SUITE_NOT_DEFINED = "a proof uses mldsa87-jcs-2024, which the W3C draft does not define yet"
 
 # The cryptosuites a proof set can carry, in the order they are written.
-PROOF_SET_SUITES = (CRYPTOSUITE_EDDSA, CRYPTOSUITE_MLDSA44, CRYPTOSUITE_SLHDSA128)
+PROOF_SET_SUITES = (
+    CRYPTOSUITE_EDDSA,
+    CRYPTOSUITE_MLDSA44,
+    CRYPTOSUITE_MLDSA65,
+    CRYPTOSUITE_MLDSA87,
+    CRYPTOSUITE_SLHDSA128,
+)
 
 ED25519_SIGNATURE_SIZE = 64
 MLDSA44_SIGNATURE_SIZE = 2420
 MLDSA44_PUBLIC_KEY_SIZE = 1312
+# The (public key, secret key, signature) sizes of each ML-DSA level (FIPS 204).
+MLDSA_SIZES = {44: (1312, 2560, 2420), 65: (1952, 4032, 3309), 87: (2592, 4896, 4627)}
 SLHDSA128_SIGNATURE_SIZE = 7856
 SLHDSA128_PUBLIC_KEY_SIZE = 32
 SLHDSA128_SECRET_KEY_SIZE = 64
 
 
-def _import_pqcrypto():
-    """Import pqcrypto.sign.ml_dsa_44 lazily so the rest of the package
-    keeps working when the optional dependency is missing."""
-    try:
-        from pqcrypto.sign import ml_dsa_44  # type: ignore[import-untyped]
-
-        return ml_dsa_44
-    except ImportError as e:
-        raise ImportError(
-            "Hybrid post-quantum cryptosuite requires the 'pqcrypto' package. "
-            "Install it with: pip install pqcrypto"
-        ) from e
+_MLDSA87_ON: List[bool] = []
 
 
-def generate_mldsa44_keypair() -> Tuple[bytes, bytes]:
-    """Generate a fresh ML-DSA-44 keypair. Returns (public_key, secret_key)."""
-    ml_dsa_44 = _import_pqcrypto()
-    return _mldsa44_keygen(ml_dsa_44)
+def mldsa87_on() -> bool:
+    """Whether this build of the Rust core makes and checks ML-DSA-87
+    proofs. A release build does not: the W3C draft does not define
+    mldsa87-jcs-2024 yet. The core decides."""
+    if not _MLDSA87_ON:
+        try:
+            proof_rules("decodeProofValue", cryptosuite=CRYPTOSUITE_MLDSA87, proofValue="u")
+            on = True
+        except ValueError as e:
+            on = str(e) != REASON_SUITE_NOT_DEFINED
+        _MLDSA87_ON.append(on)
+    return _MLDSA87_ON[0]
+
+
+def mldsa_level_of_suite(suite: str) -> int:
+    """The ML-DSA level a suite names: 44 (mldsa44-jcs-2024), 65
+    (mldsa65-jcs-2024) or 87 (mldsa87-jcs-2024, while it is switched on).
+
+    Raises:
+      ValueError: ``suite`` is not an ML-DSA suite, or it is mldsa87-jcs-2024
+        while switched off (REASON_SUITE_NOT_DEFINED).
+    """
+    level = MLDSA_LEVEL_OF_SUITE.get(suite) if isinstance(suite, str) else None
+    if level is None:
+        raise ValueError(
+            f"the ML-DSA suite is {CRYPTOSUITE_MLDSA44} (the default) or {CRYPTOSUITE_MLDSA65}"
+        )
+    if level == 87 and not mldsa87_on():
+        raise ValueError(REASON_SUITE_NOT_DEFINED)
+    return level
+
+
+def mldsa_level_of_secret(secret_key: bytes) -> int:
+    """The ML-DSA level of a raw secret key, by its length.
+
+    Raises:
+      ValueError: the length is no level's.
+    """
+    for level, (_, secret, _) in MLDSA_SIZES.items():
+        if isinstance(secret_key, (bytes, bytearray)) and len(secret_key) == secret:
+            return level
+    raise ValueError("the ML-DSA secret key is not an ML-DSA-44, ML-DSA-65 or ML-DSA-87 key")
+
+
+def mldsa_suite_of_public(public_key: bytes) -> str:
+    """The ML-DSA suite a raw public key signs with, by its length.
+
+    Raises:
+      ValueError: the length is no level's.
+    """
+    for level, (public, _, _) in MLDSA_SIZES.items():
+        if isinstance(public_key, (bytes, bytearray)) and len(public_key) == public:
+            return MLDSA_SUITE_OF_LEVEL[level]
+    raise ValueError("the ML-DSA public key given is not a usable ML-DSA key")
+
+
+def generate_mldsa_keypair(level: int = 44) -> Tuple[bytes, bytes]:
+    """Generate a fresh ML-DSA keypair of ``level`` (44, the default, or 65).
+    Returns (public_key, secret_key).
+
+    Raises:
+      ValueError: ``level`` is not 44 or 65 (87 is refused while it is
+        switched off, with REASON_SUITE_NOT_DEFINED).
+    """
+    if level not in MLDSA_SUITE_OF_LEVEL:
+        raise ValueError("the ML-DSA level is 44 (the default) or 65")
+    mldsa_level_of_suite(MLDSA_SUITE_OF_LEVEL[level])
+    from vouch import _core
+
+    public_key, secret_key = _core.mldsa_generate(level)
+    return bytes(public_key), bytes(secret_key)
 
 
 def generate_slhdsa128_keypair() -> Tuple[bytes, bytes]:
@@ -163,26 +244,27 @@ def build_proof_set(
     *,
     ed25519_private_key: Ed25519PrivateKey,
     ed25519_verification_method: str,
-    mldsa44_secret_key: Optional[bytes] = None,
+    mldsa_secret_key: Optional[bytes] = None,
     slhdsa128_secret_key: Optional[bytes] = None,
-    mldsa44_verification_method: Optional[str] = None,
+    mldsa_verification_method: Optional[str] = None,
     slhdsa128_verification_method: Optional[str] = None,
     proof_purpose: str = "assertionMethod",
     created: Optional[datetime] = None,
 ) -> List[Dict[str, Any]]:
     """Build a proof set for `credential`: the `eddsa-jcs-2022` proof first,
-    then an `mldsa44-jcs-2024` proof and an `slhdsa128-jcs-2024` proof for
-    each post-quantum key given.
+    then an ML-DSA proof (of the key's level: `mldsa44-jcs-2024` or
+    `mldsa65-jcs-2024`) and an `slhdsa128-jcs-2024` proof for each
+    post-quantum key given.
 
     Each proof is computed over the same unsecured document with only its own
     proof configuration, so each can be checked on its own. A post-quantum
     verification method that is omitted is derived from the Ed25519 one: the
-    ML-DSA-44 key sits at `#key-2`, the SLH-DSA key at `#key-3`.
+    ML-DSA key sits at `#key-2`, the SLH-DSA key at `#key-3`.
 
     Raises:
       ValueError: no post-quantum key was given (one proof is not a set).
     """
-    if mldsa44_secret_key is None and slhdsa128_secret_key is None:
+    if mldsa_secret_key is None and slhdsa128_secret_key is None:
         raise ValueError("a proof set needs at least one post-quantum key")
 
     base = data_integrity.unsecured_document(credential)
@@ -213,18 +295,20 @@ def build_proof_set(
     # The Quantum-Resistant Cryptosuites specification encodes proofValue as a
     # base64url-nopad Multibase value ("u"). The classical eddsa-jcs-2022 suite
     # is specified separately and keeps base58btc ("z").
-    if mldsa44_secret_key is not None:
-        ml_dsa_44 = _import_pqcrypto()
-        if mldsa44_verification_method is None:
-            _, mldsa44_verification_method = hybrid_verification_method_pair(
+    if mldsa_secret_key is not None:
+        level = mldsa_level_of_secret(mldsa_secret_key)
+        if mldsa_verification_method is None:
+            _, mldsa_verification_method = hybrid_verification_method_pair(
                 ed25519_verification_method
             )
-        ml_proof, ml_input = prepare(CRYPTOSUITE_MLDSA44, mldsa44_verification_method)
-        ml_sig = ml_dsa_44.sign(mldsa44_secret_key, ml_input)
-        if len(ml_sig) != MLDSA44_SIGNATURE_SIZE:
-            raise RuntimeError(
-                f"unexpected ML-DSA-44 sig size {len(ml_sig)}, want {MLDSA44_SIGNATURE_SIZE}"
-            )
+        # The core makes the signing input with the suite's own hash.
+        ml_proof, ml_input = prepare(MLDSA_SUITE_OF_LEVEL[level], mldsa_verification_method)
+        from vouch import _core
+
+        ml_sig = bytes(_core.mldsa_sign_proof(bytes(mldsa_secret_key), ml_input))
+        want = MLDSA_SIZES[level][2]
+        if len(ml_sig) != want:
+            raise RuntimeError(f"unexpected ML-DSA-{level} sig size {len(ml_sig)}, want {want}")
         proofs.append(proof_rules("attach", proof=ml_proof, signature=b64(ml_sig))["proof"])
 
     if slhdsa128_secret_key is not None:
@@ -257,26 +341,27 @@ def build_dual_proof(
     credential: Dict[str, Any],
     *,
     ed25519_private_key: Ed25519PrivateKey,
-    mldsa44_secret_key: bytes,
+    mldsa_secret_key: bytes,
     ed25519_verification_method: str,
-    mldsa44_verification_method: Optional[str] = None,
+    mldsa_verification_method: Optional[str] = None,
     proof_purpose: str = "assertionMethod",
     created: Optional[datetime] = None,
 ) -> List[Dict[str, Any]]:
     """Build a proof set for `credential`: a list of two independent Data
-    Integrity proofs, one `eddsa-jcs-2022` and one `mldsa44-jcs-2024`.
+    Integrity proofs, one `eddsa-jcs-2022` and one ML-DSA proof of the key's
+    level (`mldsa44-jcs-2024` or `mldsa65-jcs-2024`).
 
     Each proof is computed over the same unsecured document with only its own
     proof configuration, so either can be checked on its own. When
-    `mldsa44_verification_method` is omitted it is derived from the Ed25519
+    `mldsa_verification_method` is omitted it is derived from the Ed25519
     identifier by :func:`hybrid_verification_method_pair`.
     """
     return build_proof_set(
         credential,
         ed25519_private_key=ed25519_private_key,
         ed25519_verification_method=ed25519_verification_method,
-        mldsa44_secret_key=mldsa44_secret_key,
-        mldsa44_verification_method=mldsa44_verification_method,
+        mldsa_secret_key=mldsa_secret_key,
+        mldsa_verification_method=mldsa_verification_method,
         proof_purpose=proof_purpose,
         created=created,
     )
@@ -286,9 +371,9 @@ def sign_dual(
     credential: Dict[str, Any],
     *,
     ed25519_private_key: Ed25519PrivateKey,
-    mldsa44_secret_key: bytes,
+    mldsa_secret_key: bytes,
     ed25519_verification_method: str,
-    mldsa44_verification_method: Optional[str] = None,
+    mldsa_verification_method: Optional[str] = None,
     proof_purpose: str = "assertionMethod",
     created: Optional[datetime] = None,
 ) -> Dict[str, Any]:
@@ -297,9 +382,9 @@ def sign_dual(
     proofs = build_dual_proof(
         credential,
         ed25519_private_key=ed25519_private_key,
-        mldsa44_secret_key=mldsa44_secret_key,
+        mldsa_secret_key=mldsa_secret_key,
         ed25519_verification_method=ed25519_verification_method,
-        mldsa44_verification_method=mldsa44_verification_method,
+        mldsa_verification_method=mldsa_verification_method,
         proof_purpose=proof_purpose,
         created=created,
     )
@@ -311,7 +396,7 @@ def sign_dual(
 def _verify_set(
     credential: Dict[str, Any],
     ed25519_public_key: Ed25519PublicKey,
-    mldsa44_public_key: Optional[bytes],
+    mldsa_public_key: Optional[bytes],
     slhdsa128_public_key: Optional[bytes],
     dual: bool,
 ) -> bool:
@@ -324,7 +409,7 @@ def _verify_set(
         "ed25519Key": b64(raw_public_key(ed25519_public_key)),
         "dual": dual,
     }
-    for name, key in (("mldsa44Key", mldsa44_public_key), ("slhdsa128Key", slhdsa128_public_key)):
+    for name, key in (("mldsaKey", mldsa_public_key), ("slhdsa128Key", slhdsa128_public_key)):
         if key is None:
             continue
         # A key that is not bytes is refused, as one of the wrong length is,
@@ -337,7 +422,7 @@ def verify_proof_set(
     credential: Dict[str, Any],
     *,
     ed25519_public_key: Ed25519PublicKey,
-    mldsa44_public_key: Optional[bytes] = None,
+    mldsa_public_key: Optional[bytes] = None,
     slhdsa128_public_key: Optional[bytes] = None,
 ) -> bool:
     """Verify a proof set with the issuer's keys: the Ed25519 proof and every
@@ -361,11 +446,12 @@ def verify_proof_set(
 
     Each member is checked exactly: type `DataIntegrityProof`, its
     cryptosuite, and a strict proofValue (64 bytes for Ed25519, 2420 for
-    ML-DSA-44, 7856 for SLH-DSA-SHA2-128s).
+    ML-DSA-44, 3309 for ML-DSA-65, 7856 for SLH-DSA-SHA2-128s). An ML-DSA
+    proof is checked only with a key of its own level.
 
     Raises ValueError on a malformed proof structure."""
     return _verify_set(
-        credential, ed25519_public_key, mldsa44_public_key, slhdsa128_public_key, False
+        credential, ed25519_public_key, mldsa_public_key, slhdsa128_public_key, False
     )
 
 
@@ -373,9 +459,9 @@ def verify_dual(
     credential: Dict[str, Any],
     *,
     ed25519_public_key: Ed25519PublicKey,
-    mldsa44_public_key: bytes,
+    mldsa_public_key: bytes,
 ) -> bool:
-    """Verify a proof set: both the Ed25519 and the ML-DSA-44 proof in the
+    """Verify a proof set: both the Ed25519 and the ML-DSA proof in the
     `proof` array MUST validate, and both name a key of the credential's
     issuer (see :func:`verify_proof_set`). Returns True only if the array is a
     proof set of those two proofs and both are valid. A set that also carries
@@ -383,11 +469,9 @@ def verify_dual(
     with; use :func:`verify_proof_set` for one.
 
     Raises ValueError on a malformed proof structure."""
-    # The ML-DSA-44 library is needed whatever the set holds, as before.
-    _import_pqcrypto()
     # Both members must be PRESENT: a set carrying only the classical proof does
     # not verify, so a credential cannot silently drop the post-quantum proof.
-    return _verify_set(credential, ed25519_public_key, mldsa44_public_key, None, True)
+    return _verify_set(credential, ed25519_public_key, mldsa_public_key, None, True)
 
 
 def proof_suites(credential: Dict[str, Any]) -> List[str]:
@@ -406,11 +490,11 @@ def proof_suites(credential: Dict[str, Any]) -> List[str]:
 
 
 def hybrid_verification_method_pair(verification_method: str) -> Tuple[str, str]:
-    """Derive the (Ed25519, ML-DSA-44) verificationMethod URL pair from a
+    """Derive the (Ed25519, ML-DSA) verificationMethod URL pair from a
     single identifier. The convention is that the proof's verificationMethod
-    points at the Ed25519 key (#key-1) and the ML-DSA-44 key sits at the
+    points at the Ed25519 key (#key-1) and the ML-DSA key sits at the
     parallel slot (#key-2) on the same DID."""
-    return verification_method, _paired(verification_method, "mldsa44")
+    return verification_method, _paired(verification_method, "mldsa")
 
 
 def slhdsa128_verification_method_for(verification_method: str) -> str:
@@ -446,18 +530,21 @@ def decode_slhdsa128_proof_value(proof_value: Any) -> bytes:
     )
 
 
-def decode_mldsa44_proof_value(proof_value: Any) -> bytes:
-    """The 2420-byte ML-DSA-44 signature in an mldsa44-jcs-2024 proofValue.
+def decode_mldsa_proof_value(proof_value: Any, cryptosuite: str = CRYPTOSUITE_MLDSA44) -> bytes:
+    """The ML-DSA signature in a proofValue of an ML-DSA ``cryptosuite``:
+    2420 bytes for mldsa44-jcs-2024 (the default), 3309 for
+    mldsa65-jcs-2024.
 
     The only form is multibase base64url with no padding ("u"): only the
-    base64url alphabet, exactly the length 2420 bytes encode to, and unused
-    trailing bits set to zero, so each signature has one spelling.
+    base64url alphabet, exactly the length the signature encodes to, and
+    unused trailing bits set to zero, so each signature has one spelling.
 
     Raises:
-      ValueError: for anything else.
+      ValueError: for anything else, and for mldsa87-jcs-2024 while it is
+        switched off.
     """
     return unb64(
-        proof_rules("decodeProofValue", cryptosuite=CRYPTOSUITE_MLDSA44, proofValue=proof_value)[
+        proof_rules("decodeProofValue", cryptosuite=cryptosuite, proofValue=proof_value)[
             "signature"
         ]
     )
@@ -474,43 +561,6 @@ def _b64u_decode(body: str) -> bytes:
         return base64.urlsafe_b64decode(body + padding)
     except Exception as exc:
         raise ValueError(f"bad base64url proofValue: {exc}") from exc
-
-
-def _mldsa44_keygen(ml_dsa_44: Any) -> Tuple[bytes, bytes]:
-    """Generate an ML-DSA-44 keypair across pqcrypto's two entry point names.
-
-    pqcrypto 1.0.0 renamed `generate_keypair()` to `keygen()`. Both return
-    (public_key, secret_key) of the same FIPS 204 sizes, so either name gives
-    keys that the other release can use.
-    """
-    keygen = getattr(ml_dsa_44, "keygen", None)
-    if keygen is None:
-        keygen = getattr(ml_dsa_44, "generate_keypair", None)
-    if keygen is None:
-        raise RuntimeError(
-            "The installed pqcrypto exposes no ML-DSA-44 key generation entry point "
-            "(expected keygen or generate_keypair)"
-        )
-    public_key, secret_key = keygen()
-    return bytes(public_key), bytes(secret_key)
-
-
-def _mldsa44_verify(ml_dsa_44: Any, public_key: bytes, message: bytes, signature: bytes) -> bool:
-    """Verify an ML-DSA-44 signature across pqcrypto's two verify contracts.
-
-    pqcrypto 0.4.x returns a bool. pqcrypto 1.0.0 returns None on success and
-    signals failure by raising. Reading the 1.0.0 return value as a bool would
-    call every valid signature invalid, so a None return is read as the success
-    that release defines it to be, and only an exception or a falsy bool is a
-    rejection.
-    """
-    try:
-        result = ml_dsa_44.verify(public_key, message, signature)
-    except Exception:
-        return False
-    if result is None:
-        return True
-    return bool(result)
 
 
 def _format_iso8601(dt: datetime) -> str:

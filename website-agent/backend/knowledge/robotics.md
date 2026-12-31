@@ -418,7 +418,7 @@ How it works:
   encoded in any language decodes and verifies in the others.
 
 The API: `build_passport`, `encode_passport`, `decode_passport`,
-`verify_passport`, `verify_passport_uri`.
+`verify_passport`.
 
 Security boundary:
 
@@ -436,8 +436,8 @@ Security boundary:
 `vouch.profiles.robotics.liveness`
 
 What it is: a `RobotHeartbeatCredential` that a robot signs about itself at
-regular intervals. Use it to keep proving a robot is still behaving, long after
-it was first trusted.
+regular intervals. Use it to keep proving a robot is still inside its limits, long
+after it was first trusted.
 
 Each heartbeat carries a "motion digest": a summary of what the robot physically
 did over the interval. That's peak force in newtons, peak speed in m/s, peak
@@ -795,9 +795,9 @@ How it works:
 
 - **Ownership transfer.** A `RobotOwnershipTransferCredential` is signed by the
   current owner, to a new owner. Linking each transfer to the one before forms
-  a chain of custody, which `verify_custody_chain` walks end to end.
-- **Custody head.** The robot signs a `RobotCustodyHead` (`build_custody_head`)
-  naming the transfer it now follows and its owner. `verify_custody_chain`
+  a chain of custody, which `verify_ownership_chain` walks end to end.
+- **Custody head.** The robot signs a `RobotCustodyHead` (`build_ownership_head`)
+  naming the transfer it now follows and its owner. `verify_ownership_chain`
   names a current owner only when a fresh head confirms the end of the chain.
   The head can carry the verifier's challenge. `history_only=True` checks past
   sales alone and names no current owner.
@@ -810,7 +810,7 @@ How it works:
   it.
 
 The API: `build_ownership_transfer`, `verify_ownership_transfer`,
-`build_custody_head`, `verify_custody_chain`, `build_key_rotation`,
+`build_ownership_head`, `verify_ownership_chain`, `build_key_rotation`,
 `verify_key_rotation`, `verify_key_history`, `build_decommission` and
 `verify_decommission`.
 
@@ -818,14 +818,14 @@ Worked example (Python):
 
 ```python
 from vouch.profiles.robotics import (
-    build_custody_head, build_ownership_transfer, verify_custody_chain,
+    build_ownership_head, build_ownership_transfer, verify_ownership_chain,
 )
 
 transfer = build_ownership_transfer(owner, robot_did=robot_did, to_owner=new_owner.did)
 # The robot confirms which sale it follows, echoing the verifier's challenge.
-head = build_custody_head(robot, robot_did=robot_did, owner=new_owner.did,
+head = build_ownership_head(robot, robot_did=robot_did, owner=new_owner.did,
                           head_transfer_id=transfer["id"], challenge="check-381")
-ok, current_owner = verify_custody_chain(
+ok, current_owner = verify_ownership_chain(
     [transfer],
     {owner.did: owner.get_public_key_multikey(), robot_did: robot.get_public_key_multikey()},
     robot_did=robot_did, origin_owner=owner.did,        # the owner the robot began with
@@ -839,7 +839,7 @@ Security boundary:
 - Each change verifies against the key that was allowed to make it: the current
   owner for a transfer, the current key for a rotation. So a forged transfer or
   an unauthorized key rotation fails.
-- `verify_custody_chain` and `verify_key_history` fail on a broken link. So a
+- `verify_ownership_chain` and `verify_key_history` fail on a broken link. So a
   chain can't skip or reorder a change.
 - A chain cut off before the newest sale fails against the robot's fresh
   custody head.
@@ -948,25 +948,25 @@ default for robot credentials.
 
 How it works:
 
-- `sign_pq` attaches the proof set to a robot credential, so the credential
+- `sign_robot_post_quantum` attaches the proof set to a robot credential, so the credential
   carries both proofs.
 - Verification works with older credentials too. `verify_robot_credential`
   verifies a robot credential whether it carries a classical proof or the proof
   set, and detects which by itself. So a fleet can move to PQ step by step,
   without breaking the classical credentials already in the field.
-- `verify_pq` verifies the proof set directly. It needs the ML-DSA-44 public
+- `verify_robot_post_quantum` verifies the proof set directly. It needs the ML-DSA-44 public
   key, passed as raw bytes or a multikey.
-- `is_pq` reports whether a credential carries a post-quantum proof.
-- `migrate_to_pq` re-signs a robot's existing classical credential under PQ.
+- `is_post_quantum` reports whether a credential carries a post-quantum proof.
+- `migrate_to_post_quantum` re-signs a robot's existing classical credential under PQ.
   So a deployment can upgrade credentials already in the field with a software
   re-sign, instead of reissuing from scratch.
 
-The API: `sign_pq`, `is_pq`, `verify_pq`, `verify_robot_credential`,
-`migrate_to_pq`, and `HYBRID_CRYPTOSUITE`.
+The API: `sign_robot_post_quantum`, `is_post_quantum`, `verify_robot_post_quantum`, `verify_robot_credential`,
+`migrate_to_post_quantum`, and `HYBRID_CRYPTOSUITE`.
 
 Security boundary:
 
-- `verify_pq` fails closed on a wrong type, a missing or wrong ML-DSA-44 public
+- `verify_robot_post_quantum` fails closed on a wrong type, a missing or wrong ML-DSA-44 public
   key, or either proof failing to verify. So a post-quantum credential is
   accepted only when both the classical and the post-quantum proof are valid.
 - `verify_robot_credential` accepts a classical-only credential as before, and
@@ -1747,12 +1747,17 @@ from vouch_ros2 import sign_action_request
 request = sign_action_request(
     planner,                                   # the planner's Signer
     robot_did="did:web:robot-7.example.com",   # the gate's identity.did
-    action={"task": "pick up the cup", "force_n": 20.0, "speed_mps": 0.3,
-            "near_humans": True, "zone": "cell-3"},
+    action={"task": "pick up the cup", "forceN": 20.0, "speedMps": 0.3,
+            "nearHumans": True, "zone": "cell-3"},
     valid_seconds=30,
 )
 publisher.publish(String(data=json.dumps(request)))
 ```
+
+Each action field has one name, in camelCase: `actionId`, `task`, `forceN`,
+`speedMps`, `nearHumans`, `zone` and `timeHm`. A field sent under its old
+snake_case name is refused, for example `speed_mps was renamed: use speedMps`.
+The gate passes the checked fields on to the actuators under the same names.
 
 **Operator grants.** Listing every planner on every robot doesn't scale. So an
 operator (a fleet owner or site supervisor) can vouch for planners instead:
@@ -1760,7 +1765,7 @@ operator (a fleet owner or site supervisor) can vouch for planners instead:
 1. The operator signs a grant with
    `sign_operator_grant(operator, planner_did=..., robot_did=..., physical_scope=..., allowed_tasks=..., valid_seconds=...)`.
 2. The planner signs each request under it with
-   `sign_action_request(..., parent=grant)`.
+   `sign_action_request(..., parent_credential=grant)`.
 3. The robot lists only the operator.
 
 The gate checks the chain with the same `vouch.verify` every SDK uses, from the
@@ -1822,6 +1827,125 @@ grant cases). They exit 0 when each comes out as expected.
 `gate.evaluate`) can sit in front of any control stack. The full guide is
 `integrations/ros2/README.md`.
 
+## Gemini Robotics-ER 2: check every tool call before the robot moves
+
+New in the next release, in Python, TypeScript, Rust, Go, C++, .NET, Java and
+Swift. Gemini Robotics-ER 2 plans a task and asks for the robot's tools through Gemini API function calling.
+Vouch Protocol sits between that call and the hardware, and checks the call
+against the robot's signed grant:
+
+1. No trusted emergency stop names the robot, and its heartbeat is fresh (when
+   you give one).
+2. The grant names the tool, comes from an operator the robot trusts, has not
+   ended and has not been revoked.
+3. The point is inside the signed work area, in meters, and the force, speed,
+   zone and time of day fit the signed limits.
+4. The grant's call rate is not used up.
+5. A tool marked `needs_approval` has a person's signed approval of that exact
+   call.
+
+A refused call never reaches the hardware. The model gets the reason in plain
+words as the function response, so it can plan another step. Every decision goes
+into a hash-chained record that the robot can sign.
+
+Vouch Protocol is the permission and record layer here. It is not collision
+avoidance and it is not a safety controller, so keep the robot's own stop,
+limits and safety controller in place.
+
+Python install: `pip install "vouch-protocol[gemini-robotics]"`. TypeScript:
+`npm install @vouch-protocol-official/sdk @google/genai`.
+
+```python
+from vouch import AgentIdentity
+from vouch.integrations.gemini_robotics import guard_robot_tools, issue_robot_grant, robot_tool
+
+operator = AgentIdentity(persist=False)  # kept in memory, for trying it out
+robot = AgentIdentity(persist=False)
+
+# The operator signs what this robot may do, once.
+grant = issue_robot_grant(
+    operator,
+    robot=robot.did,
+    tools=["move_arm"],
+    area={"type": "box", "minM": [0, 0, 0], "maxM": [1, 1, 0.6]},
+    limits={"maxForceN": 20, "maxSpeedMps": 0.5},
+    rate={"limit": 30, "window": "PT1M"},  # at most 30 calls a minute
+    valid_seconds=8 * 3600,
+)
+
+@robot_tool(force=0)  # a move pushes on nothing
+def move_arm(x: float, y: float, z: float, speed_mps: float) -> str:
+    """Move the gripper to (x, y, z) in meters."""
+    return "moved"
+
+robot_tools = guard_robot_tools(
+    [move_arm],
+    robot=robot,
+    grant=grant,
+    # Grants carry two signatures, Ed25519 and ML-DSA, so the pin names both keys.
+    trust={
+        operator.did: {
+            "ed25519": operator.signer.get_public_key_multikey(),
+            "mldsa": operator.signer.public_key_mldsa_multikey(),
+        }
+    },
+    trail="robot-audit.jsonl",
+)
+
+print(robot_tools.call("move_arm", {"x": 0.4, "y": 0.4, "z": 0.3, "speed_mps": 0.3}))
+# {'output': 'moved'}
+print(robot_tools.call("move_arm", {"x": 1.4, "y": 0.4, "z": 0.3, "speed_mps": 0.3}))
+# {'error': "Vouch Protocol refused move_arm: the point is outside the robot's allowed
+#            work area. The robot did not move, so plan another step."}
+```
+
+- **Plain calls.** Pass `robot_tools.tools` to `GenerateContentConfig(tools=...)`,
+  or answer each call yourself with `robot_tools.respond(call)`.
+- **Live API.** Send back `await robot_tools.respond_async(message.tool_call)`
+  with `session.send_tool_response`.
+- **New speech or a reconnect.** Call `robot_tools.supersede()` whenever you send
+  new text or speech, and after a reconnect. A call still waiting is then
+  refused, and a late approval does not move the robot. Camera frames alone do
+  not need it.
+- **Waiting.** A call that waited for a person is checked again right before the
+  robot moves, so a stop that came in the meantime still refuses it.
+- **Image points.** For a tool marked `image_points=True`, your `resolve=`
+  function turns the points into meters first. The pixels are never checked.
+- **Hand-off tools.** A tool that passes a plain instruction to the robot's own
+  controller gets a signed order. The controller checks each motor command with
+  `check_motor_command`, so a stop or a revocation halts that order too. Give
+  the controller the robot's pin, both public keys, with `robot_key=`
+  (`robotKey` in TypeScript), for did:key and did:web robots alike.
+- **Both signatures.** Grants, approvals and orders carry two signatures,
+  Ed25519 and ML-DSA, and both are checked. Each key in `trust`, `approvers`,
+  `peers` and `stop_authorities` is a pin with both public keys, as a policy's
+  `trust.keys` pins them: `{"ed25519": ..., "mldsa": ...}`. An operator pinned
+  by the Ed25519 key alone is refused. A stop signed by the Ed25519 key still
+  counts.
+- **Ed25519 alone.** `post_quantum=False` on `guard_robot_tools`,
+  `check_motor_command` and `issue_robot_grant` (`postQuantum: false` in
+  TypeScript) runs the robot with Ed25519 alone, and the guard logs a warning.
+  An operator pinned by the Ed25519 key alone is then accepted. A pin that
+  names an ML-DSA key still needs that signature.
+- **Robot to robot.** `robot_peer_message` signs a message, and the receiver
+  reads it with `read_peer_message`. An old or repeated message is dropped.
+- **TypeScript.** The same guard is `guardRobotTools` with `issueRobotGrant`, and
+  names are in camelCase. A grant with a call rate needs the
+  `@vouch-protocol-official/core-wasm` from the same release.
+- **Entry points by language.** Python `guard_robot_tools`, TypeScript
+  `guardRobotTools`, Rust `vouch_core::sdk::RobotTools::new`, Go
+  `robotics.GuardRobotTools`, C++ `vouch::robotics::RobotTools`, .NET
+  `RobotTools`, Java `RobotTools`, Swift `RobotTools`.
+- **Both proofs in every language.** In Rust, Go, C++, .NET, Java and Swift
+  the guard takes the robot's ML-DSA key pair and a `postQuantum` option, the
+  grant issuer takes the operator's key pair, a peer message takes the
+  sender's, and the motor check takes the robot's pin.
+- **Record.** `vouch audit export robot-audit.jsonl --format bigquery --out robot-actions`
+  writes rows and a schema ready for `bq load`.
+
+The full guide is `docs/integrations/gemini-robotics.md`, and a MuJoCo arm demo
+is in `examples/robotics/gemini_er2_mujoco/`.
+
 ## Raspberry Pi
 
 There are ready-made `vouch-protocol` wheels (prebuilt packages) for both kinds
@@ -1868,7 +1992,7 @@ They reproduce the same report digests byte for byte.
 runs three checks as one control loop around a vision-language-action planner:
 provenance-on-load, the scope gate before each movement, and the tamper-evident
 black box. The same loop is ported to TypeScript, Go and Rust. The Swift, JVM,
-.NET and C++ wrappers carry verify-side examples that drive `check_action`,
+.NET and C++ wrappers carry verify-side examples that drive `check_signed_physical_action`,
 `check_conformance` and `verify_conformance_attestation` against the shared
 interop vector.
 
@@ -1918,12 +2042,12 @@ That subset is what an application verifies and integrates with:
 
 - `verify_robot_credential`: verify a robot credential whether it carries a
   classical proof or a post-quantum proof set, auto-detected from the credential.
-- `mint_identity` and `verify_identity` for a hardware-rooted robot identity.
+- `mint_robot_identity` and `verify_robot_identity` for a hardware-rooted robot identity.
 - `check_conformance` with `build_conformance_attestation` and
   `verify_conformance_attestation` for regulatory conformance.
 - `verify_passport` for an offline passport scan.
-- `check_action` to enforce a physical capability scope.
-- `sign_pq` to attach a post-quantum proof set.
+- `check_signed_physical_action` to enforce a physical capability scope.
+- `sign_robot_post_quantum` to attach a post-quantum proof set.
 - `authorize_access` to decide an infrastructure access request offline against an
   operator grant.
 - `verify_fused_attestation` for fused-sensor provenance, and

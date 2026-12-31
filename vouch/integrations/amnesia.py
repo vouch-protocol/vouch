@@ -132,7 +132,7 @@ def attest_decision(
             vc, signer._credential_signer(), signer.verification_method_id()
         )
     elif cryptosuite == "mldsa44-jcs-2024":
-        signed = signer.attach_hybrid_proof(vc)
+        signed = signer.attach_proof_set(vc)
     else:
         raise ValueError(f"unsupported cryptosuite: {cryptosuite}")
 

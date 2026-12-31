@@ -23,7 +23,6 @@ internal static class LimitRules
     private const string Lib = "vouch_core_uniffi";
 
     [DllImport(Lib)] private static extern IntPtr vouch_limits_rules([MarshalAs(UnmanagedType.CustomMarshaler, MarshalTypeRef = typeof(NativeText))] string request, out IntPtr err);
-    [DllImport(Lib)] private static extern IntPtr vouch_ed25519_sign([MarshalAs(UnmanagedType.CustomMarshaler, MarshalTypeRef = typeof(NativeText))] string seedB64, [MarshalAs(UnmanagedType.CustomMarshaler, MarshalTypeRef = typeof(NativeText))] string messageB64, out IntPtr err);
     [DllImport(Lib)] private static extern void vouch_string_free(IntPtr s);
 
     private static string Take(IntPtr result, IntPtr err)
@@ -32,7 +31,7 @@ internal static class LimitRules
         {
             string message = err == IntPtr.Zero ? "unknown error" : (Marshal.PtrToStringUTF8(err) ?? "error");
             if (err != IntPtr.Zero) vouch_string_free(err);
-            throw new VouchException(TrustNative.Words(message));
+            throw new VouchException(message);
         }
         string text = Marshal.PtrToStringUTF8(result) ?? "";
         vouch_string_free(result);
@@ -60,7 +59,7 @@ internal static class LimitRules
     }
 
     // JSON writers put another character in the place of half a character pair. Refuse it instead.
-    private static void Check(JsonNode? node)
+    internal static void Check(JsonNode? node)
     {
         switch (node)
         {
@@ -140,6 +139,9 @@ internal static class LimitRules
         => node is JsonValue v && v.TryGetValue(out string? text) ? text : throw NoStep();
 
     internal static string? MaybeText(JsonNode? node) => node is null ? null : Text(node);
+
+    /// <summary>The text a member holds, or null when it holds something else or is not there.</summary>
+    internal static string? TextIfAny(JsonNode? node) => node is JsonValue v && v.TryGetValue(out string? text) ? text : null;
 
     internal static bool Bool(JsonNode? node)
         => node is JsonValue v && v.TryGetValue(out bool yes) ? yes : throw NoStep();
@@ -262,21 +264,18 @@ internal static class LimitRules
 
     internal static string? Amount(decimal? amount) => amount?.ToString(CultureInfo.InvariantCulture);
 
-    internal static byte[] Ed25519(string seedB64, byte[] input)
-        => Convert.FromBase64String(Take(vouch_ed25519_sign(seedB64, Convert.ToBase64String(input), out IntPtr err), err));
-
-    private static string Signature(VouchAgent signer, JsonNode? signingInput)
-        => Convert.ToBase64String(signer.SignRaw(Convert.FromBase64String(Text(signingInput))));
+    private static string Signature(AgentIdentity signer, JsonNode? signingInput)
+        => Convert.ToBase64String(signer.SignBytes(Convert.FromBase64String(Text(signingInput))));
 
     /// <summary>The document with the signer's eddsa-jcs-2022 proof, made by the proof rules.</summary>
-    internal static JsonObject WithProof(VouchAgent signer, JsonObject document, DateTimeOffset now)
+    internal static JsonObject WithProof(AgentIdentity signer, JsonObject document, DateTimeOffset now)
     {
         JsonObject prepared = Proof(new JsonObject
         {
             ["op"] = "prepare",
             ["document"] = document.DeepClone(),
-            ["verificationMethod"] = VouchAgent.SignerMethod(signer.Did),
-            ["created"] = VouchAgent.Iso(now),
+            ["verificationMethod"] = AgentIdentity.SignerMethod(signer.Did),
+            ["created"] = AgentIdentity.Iso(now),
         });
         JsonObject attached = Proof(new JsonObject
         {
@@ -296,34 +295,33 @@ internal static class LimitRules
     }
 
     /// <summary>The credential of a rule that answered "prepared" and "signingInput".</summary>
-    internal static JsonObject Attach(VouchAgent signer, JsonObject step)
+    internal static JsonObject Attach(AgentIdentity signer, JsonObject step) => Attach(signer, step, false);
+
+    /// <summary>
+    /// <see cref="Attach(AgentIdentity, JsonObject)"/>, and with <paramref name="withMldsa"/>
+    /// the signer's ML-DSA proof beside the Ed25519 one when it holds an ML-DSA key: the
+    /// governor's records, checked under the default rule that both proofs are there.
+    /// </summary>
+    internal static JsonObject Attach(AgentIdentity signer, JsonObject step, bool withMldsa)
     {
-        JsonObject answer = VouchAgent.IdentityRule(new JsonObject
+        var request = new JsonObject
         {
             ["fn"] = "attach",
             ["prepared"] = step["prepared"]?.DeepClone(),
             ["publicKey"] = signer.PublicKeyB64,
             ["signature"] = Signature(signer, step["signingInput"]),
-        });
+        };
+        if (withMldsa && signer.MldsaSecretKeyB64 is string secret && signer.MldsaPublicKeyB64 is string mldsaPublic)
+        {
+            request["mldsaSecretKey"] = secret;
+            request["mldsaPublicKey"] = mldsaPublic;
+        }
+        JsonObject answer = AgentIdentity.IdentityRule(request);
         return Obj(answer["credential"]?.DeepClone());
     }
 }
 
-public partial class VouchAgent
+public partial class AgentIdentity
 {
-    // Raw bytes, signed with the key this identity holds or with its signing function.
-    internal byte[] SignRaw(byte[] input)
-    {
-        if (_backend is null) return LimitRules.Ed25519(_seedB64, input);
-        try
-        {
-            return _backend(input) ?? System.Array.Empty<byte>();
-        }
-        catch (Exception e) when (e is not VouchException)
-        {
-            throw new VouchException("the signing backend did not sign");
-        }
-    }
-
     internal static JsonObject IdentityRule(JsonObject request) => Rules(request);
 }

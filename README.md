@@ -36,6 +36,24 @@
 
 ---
 
+## Swarms of agents: approve the job once
+
+Every helper stays inside it. You write one job card, or check a draft made from your prompt, and read it in ten seconds: what your agent is free to do, what it may do only so many times, and what it must ask you about first. Your agent and every helper it makes share one set of limits.
+
+- One limit for the whole swarm, however many agents it creates.
+- Hit a limit, and only that kind of action stops. The rest carries on.
+- Every copy traces back to its owner.
+
+```bash
+vouch job "Fix the login bug and email Asha when done" --tools tools.json -- python agent.py
+```
+
+[How it works](https://vouch-protocol.org/concepts/swarms/), [the guide](https://vouch-protocol.org/help/#job-cards) and [a demo in your browser](https://vouch-protocol.org/demos/job-card/).
+
+**Long sessions.** Heartbeats keep trust live while the agent works. The job card keeps it inside the job. An agent that works all night stays trusted all night, and you can stop it in the middle. [How it works](https://vouch-protocol.org/concepts/long-sessions/).
+
+---
+
 ## Quick Start
 
 ```bash
@@ -124,7 +142,7 @@ Python, TypeScript, and Go are the full reference implementations. A Rust core w
 | Rust | `core/vouch-core` | The canonical crypto and decision code the bindings share |
 | Swift, JVM, .NET, C++, WebAssembly | `sdks/`, `core/wasm` | Wrappers over the Rust core |
 
-The same thing has the same name in every SDK, such as `trusted_root` in Python, `trustedRoot` in TypeScript and `WithTrustedRoot` in Go (new in 4.5.0, and in the next TypeScript release; before that they are `trusted_roots`, `trustedRoots` and `WithTrustedRoots`). Earlier names keep working. The [list of shared names](https://vouch-protocol.org/help/#shared-names) gives each one per language, and says which signatures each signing call makes.
+The same thing has the same name in every SDK, such as `trusted_root` in Python, `trustedRoot` in TypeScript and `WithTrustedRoot` in Go. The [list of names](https://vouch-protocol.org/help/#shared-names) gives each one per language, and says which signatures each signing call makes.
 
 ### Robots and embodied agents
 A robot is an agent with a body, so identity and accountability matter even more once it can cause physical harm. See [Robots](#robots-across-languages) below.
@@ -174,7 +192,7 @@ AI agents are making real-world API calls with **ZERO cryptographic proof** of:
 - **Data Integrity proofs** (`eddsa-jcs-2022` cryptosuite, no JOSE/JWS dependency)
 - **Decentralized Identifiers** (`did:web`, `did:webvh`, `did:key`)
 - **Multikey verification methods** (algorithm-agnostic, post-quantum ready)
-- **Post-quantum profile** (optional proof set: `eddsa-jcs-2022` + `mldsa44-jcs-2024`, with `slhdsa128-jcs-2024` as a further optional proof)
+- **Post-quantum by default** (two proofs on every credential an agent signs: `eddsa-jcs-2022` + `mldsa44-jcs-2024`, with `slhdsa128-jcs-2024` as an optional third)
 - **Human-readable JSON** (proof attaches as a sibling object, no Base64-wrapped opaque payload)
 - **Framework-agnostic** (works with MCP, LangChain, CrewAI, AutoGPT, AutoGen, Vertex AI)
 - **Cross-language interop** (Python, TypeScript, Go, byte-identical canonical form)
@@ -225,7 +243,7 @@ flowchart TB
   subgraph CRYPTO["Cryptographic Proof"]
     JCS["JCS canonicalization (RFC 8785)"]
     DEFAULT["eddsa-jcs-2022<br/>(Ed25519, default)"]
-    PQ["mldsa44-jcs-2024<br/>(ML-DSA-44, optional second proof)"]
+    PQ["mldsa44-jcs-2024<br/>(ML-DSA-44, second proof, on by default)"]
   end
   IDENTITY --> FORMAT
   FORMAT --> CRYPTO
@@ -233,7 +251,7 @@ flowchart TB
   JCS --> PQ
 ```
 
-**Trust = Verifiable Credentials + Data Integrity + Decentralized Identifiers + Multikey, with an optional post-quantum proof set.** The same math that secures SSL/TLS, plus the standardized primitives that secure verifiable credentials elsewhere on the web, applied to AI agents.
+**Trust = Verifiable Credentials + Data Integrity + Decentralized Identifiers + Multikey, with a post-quantum proof set by default.** The same math that secures SSL/TLS, plus the standardized primitives that secure verifiable credentials elsewhere on the web, applied to AI agents.
 
 ---
 
@@ -314,7 +332,7 @@ The identity is saved in `~/.vouch/keys`, and the commands below find it there. 
 
 `vouch init` also writes the identity as a key file in `~/.vouch/keyfiles` and prints its path, so `VOUCH_KEY=<that file>` signs as the same identity on another machine or in a container (an identity locked with a passphrase gets no key file). Older key files convert once with `vouch keys convert <file> --out <new file>`.
 
-On a server, name the key with `VOUCH_KEY` instead: a key file, `keyring:<did>`, `kms:aws:<key>` or `kms:gcp:<key version>`, the key itself, or `ephemeral` for a throwaway key while you try things out. `VOUCH_DID` picks the identity when more than one is saved, and `VOUCH_KEY_PASSPHRASE` unlocks an encrypted key file.
+On a server, name the key with `VOUCH_KEY` instead: a key file, `kms:aws:<key>` or `kms:gcp:<key version>`, the key itself, or `ephemeral` for a throwaway key while you try things out. `VOUCH_DID` picks the identity when more than one is saved, and `VOUCH_KEY_PASSPHRASE` unlocks a key file saved with a passphrase.
 
 ### 2. Sign an action (agent side)
 
@@ -338,7 +356,7 @@ credential = signer.sign(
 print(json.dumps(credential)[:80])
 ```
 
-Or make an identity right in your code. `AgentIdentity` holds a key and signs with it. `Agent` is the same class under its older name, so code that uses `Agent` keeps working. (`AgentIdentity` is new in 4.5.0; on 4.4.1 use `Agent`.)
+Or make an identity right in your code. `AgentIdentity` holds a key and signs with it.
 ```python
 from vouch import AgentIdentity
 
@@ -370,7 +388,6 @@ vouch verify credential.json
 
 From Python:
 
-(new in 4.5.0: `trusted_root=`; on 4.4.1 use `trusted_roots=`)
 
 ```python
 import vouch
@@ -413,7 +430,6 @@ To cap what one call may spend, add `--max-spend 100` to the grant. Then a tool 
 
 You can also give the grant in code, and state what a call spends:
 
-(`parent_credential=` on these calls is new in 4.5.0; on 4.4.1 use `parent=`.)
 
 ```python
 import json
@@ -532,7 +548,7 @@ def pay_invoice(number: str) -> str:
 
 On the calling side, one line signs a call and sends it. `call` reads what the server says to sign for the tool, signs exactly that with a new credential, and sends it. If the server doesn't say clearly, nothing is sent:
 
-(new in 4.5.0: `AgentIdentity` and `call`; on 4.4.1 use `Agent`, and there is no `call`)
+(`call` is new in 4.5.0.)
 
 ```python
 result = await agent_id.call(session, "pay_invoice", number="42", target="payments")
@@ -690,12 +706,12 @@ live_pass = sign_live_pass(result.live_pass, vitals_signer)
 print(result.ok, round(compute_trust_at(live_pass, now), 2))
 ```
 
-In production the agent sends `beat.to_dict()` to a vitals service over HTTPS (`HeartbeatScheduler` calls your send function at every interval, resends a lost heartbeat and keeps the latest live pass), and the vitals service is `vouch vitals --policy vouch-policy.json` (`pip install "vouch-protocol[vitals]"`). It reads what it accepts from `heartbeat.vitalsService` in the policy. For a local trial, set `"heartbeat": {"vitalsService": {"acceptAnyDidKey": true}}` and run `vouch vitals --policy vouch-policy.json --dev --did did:web:localhost`. A guard that wants a live session for a consequence tier names its vitals services and the tier in the same file:
+In production the agent sends `beat.to_dict()` to a vitals service over HTTPS (`HeartbeatScheduler` calls your send function at every interval, resends a lost heartbeat and keeps the latest live pass), and the vitals service is `vouch vitals --policy vouch-policy.json` (`pip install "vouch-protocol[vitals]"`). It reads what it accepts from `heartbeat.vitalsService` in the policy. For a local trial, set `"heartbeat": {"vitalsService": {"acceptAnyDidKey": true}}` and run `vouch vitals --policy vouch-policy.json --dev --did did:web:localhost`. A guard names the vitals services it trusts in the same file. Once it names one, every consequence tier asks for a live pass. A tier that should take calls with no live pass says so, and the guard says at start-up which tiers those are:
 
 ```json
 {
   "heartbeat": { "vitals": ["did:web:vitals.example.com"] },
-  "freshness": { "tiers": { "sensitive": { "requireSession": true, "trustThreshold": 0.8 } } }
+  "freshness": { "tiers": { "routine": { "requireSession": false }, "sensitive": { "trustThreshold": 0.8 } } }
 }
 ```
 
@@ -721,7 +737,7 @@ docker run ghcr.io/vouch-protocol/sidecar:latest        # the container image
 cd go-sidecar && bash build-native.sh && go build ./cmd/vouch-sidecar   # from source: Rust, Go and a C compiler
 ```
 
-The sidecar will not start without a policy file. The policy's `signing` section sets the validity window, the post-quantum proof and consent, and its `network` section sets the browser origins and host names it answers. `--key` (or `VOUCH_KEY`) picks the key (a key file, `keyring:<did>`, `kms:aws:<key>`, `kms:gcp:<key version>`, or `ephemeral`), and `VOUCH_SIDECAR_TOKEN` is the bearer token callers send.
+The sidecar will not start without a policy file. The policy's `signing` section sets the validity window, the post-quantum proof and consent, and its `network` section sets the browser origins and host names it answers. `--key` (or `VOUCH_KEY`) picks the key (a key file, `kms:aws:<key>`, `kms:gcp:<key version>`, or `ephemeral`), and `VOUCH_SIDECAR_TOKEN` is the bearer token callers send.
 
 From Python:
 
@@ -834,35 +850,37 @@ Works with all major AI frameworks out-of-the-box:
 - **Reputation Scoring**: track agent behavior over time
 - **Revocation Registry**: revoke a single credential with a status list, or a whole DID with the registry
 - **Redis Caching**: production-scale verification, and one replay store shared by every replica (`VOUCH_REPLAY_STORE=redis://...`)
-- **Post-Quantum Profile**: an optional proof set carrying an `eddsa-jcs-2022` proof and an `mldsa44-jcs-2024` proof for regulated deployments aligning with NIST CNSA 2.0 / NSM-10 migration timelines. An SLH-DSA proof (`slhdsa128-jcs-2024`, FIPS 205) can join the set, and a verifier can name the suites it requires with `credential.requireSuites` in its policy file
+- **Post-quantum by default**: every credential an agent signs or delegates carries an `eddsa-jcs-2022` proof and an `mldsa44-jcs-2024` proof, in line with NIST CNSA 2.0 / NSM-10 migration timelines. An SLH-DSA proof (`slhdsa128-jcs-2024`, FIPS 205) can join the set, ML-DSA-65 is an option, and a verifier can name the suites it requires with `credential.requireSuites` in its policy file
 
 ### Post-Quantum Example
 
-(new in 4.5.0: `sign_post_quantum`; on 4.4.1 use `sign_hybrid`)
+Both signatures are on by default, and there is nothing extra to install.
 
 ```python
-# Optional profile, bundled with `pip install vouch-protocol`
-credential = signer.sign_post_quantum(
+import vouch
+from vouch import Signer, generate_identity
+
+keys = generate_identity("agent.example.com")
+signer = Signer.from_keypair(keys)   # carries both keys
+credential = signer.sign(
   action='submit_clinical_finding',
   target='trial:NCT00000001',
   resource='https://fda-submissions.example.com/api/findings',
 )
 # The credential's `proof` is an array of independent Data Integrity proofs
-# over the same document: eddsa-jcs-2022 and mldsa44-jcs-2024, plus
-# slhdsa128-jcs-2024 when the signer holds an SLH-DSA key.
-# Verification REQUIRES every one to validate. (`sign_hybrid` is the earlier
-# name of `sign_post_quantum`, and still works.)
+# over the same document: eddsa-jcs-2022 and mldsa44-jcs-2024.
+# Every one has to validate.
 
-# A did:key carries only the Ed25519 key, so hand the verifier the ML-DSA-44
-# key too, and name the did:key: a did:key counts only when you pin or list
-# it. A did:web DID lists its ML-DSA-44 key in its DID document instead
-# (`vouch did-document --post-quantum`).
+# A verifier needs both public keys. A did:web DID lists them in its DID
+# document (`vouch did-document`). For a local check, pass them:
 ok, passport = vouch.verify(
   credential,
-  trusted_root=[signer.did],
-  mldsa44_public_key=signer.public_key_mldsa44(),
+  public_key=keys.public_key_jwk,
+  mldsa_public_key=signer.public_key_mldsa(),
 )
 ```
+
+For Ed25519 alone, sign with `post_quantum=False`, and have the verifier pass `require_post_quantum=False`.
 
 ---
 

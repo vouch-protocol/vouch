@@ -36,17 +36,24 @@ The agent signs a small credential with its own key. I call it a binding. It say
     "spiffeId": "spiffe://example.org/ns/prod/sa/agent",
     "trustDomain": "example.org"
   },
-  "proof": {
-    "@context": ["https://www.w3.org/ns/credentials/v2", "https://vouch-protocol.com/contexts/v1"],
-    "type": "DataIntegrityProof",
-    "cryptosuite": "eddsa-jcs-2022",
-    "verificationMethod": "did:key:z6Mk...#z6Mk...",
-    "...": "..."
-  }
+  "proof": [
+    {
+      "type": "DataIntegrityProof",
+      "cryptosuite": "eddsa-jcs-2022",
+      "verificationMethod": "did:key:z6Mk...#z6Mk...",
+      "...": "..."
+    },
+    {
+      "type": "DataIntegrityProof",
+      "cryptosuite": "mldsa44-jcs-2024",
+      "verificationMethod": "did:key:z6Mk...#key-2",
+      "...": "..."
+    }
+  ]
 }
 ```
 
-Anyone with the agent's public key can verify it. It holds no secret and no SVID, so it is safe to publish.
+It carries two signatures, Ed25519 and ML-DSA, like every other record. Sign it with `post_quantum=False` (`vouch bind --no-post-quantum`) for the Ed25519 signature alone. Anyone with the agent's public keys can verify it. It holds no secret and no SVID, so it is safe to publish.
 
 The binding lasts one day by default and at most 30 days. That is on purpose. SVIDs rotate every hour or so, but the workload they name stays the same, so the binding names the workload and lives longer than any one SVID.
 
@@ -109,13 +116,14 @@ decision = guard.check(credential, Call("read", resource, peer_spiffe_id=peer))
 
 An agent at a domain (a did:web) keeps its key at that domain, so the signature on its binding is checked when the agent calls, with the key its call was checked with. A forged one is refused then, and the log names it once. The rest (how long it lasts, and its trust domain) is checked at the start. When the agent gets a new key, run `vouch bind` again.
 
-By default the guard uses only the bindings you loaded. If you want callers to send their binding with the call, set `accept_presented=True` and pass `Call(spiffe_binding=...)`. Each presented binding is then fully verified on that call. A binding carries the Ed25519 proof alone. So for an agent that signs with a post-quantum key too (its call carried that proof, you pinned that key, or the policy sets `requirePostQuantum`), only a binding you loaded counts.
+By default the guard uses only the bindings you loaded. If you want callers to send their binding with the call, set `accept_presented=True` and pass `Call(spiffe_binding=...)`. Each presented binding is then fully verified on that call. A binding follows the rule of the call it comes with. When post-quantum is asked of an agent (its call carried the ML-DSA proof, you pinned its ML-DSA key, or the policy sets `requirePostQuantum`, the default), its binding counts only with both signatures, and the ML-DSA one is checked with the key the call was checked with. That holds for a binding you loaded and for one that came with the call. A did:key does not carry its ML-DSA key, so pin it in the policy (`trust.keys`). `verify_binding` takes the key as `mldsa_public_key=`.
 
 ## Using it in Go
 
 ```go
 facts, err := spiffe.FetchX509(ctx, "", time.Now())
-binding, err := spiffe.IssueBinding(did, signer.SignerVerificationMethod(did), key, facts, spiffe.IssueOptions{})
+binding, err := spiffe.IssueBinding(did, signer.SignerVerificationMethod(did), key, facts,
+	spiffe.IssueOptions{MLDSAPrivateKey: mldsaKey})
 
 check, err := spiffe.NewBindings(bindings, spiffe.BindingsOptions{TrustDomains: []string{"example.org"}})
 guard, err := policy.Guard(signer.WithGuardPeerCheck(check))
@@ -139,6 +147,7 @@ The rules are the same in every language, and every one of them is a refusal:
 - The leaf has to chain to an authority of the trust domain its own SPIFFE ID names. You give the adapter the trust bundle of each trust domain you accept. A certificate authority that belongs to another domain, a federated partner for example, cannot mint IDs for yours, even when your server trusts that authority for TLS.
 - The path to the authority runs through the intermediates the peer sent, in any order. Every certificate on the path has to be inside its validity window. A certificate the peer sent that is not on the path is ignored, whatever its dates.
 - A name constraint on a kind of name the check does not read (a directory name, an otherName, a registeredID) refuses the chain when its extension is marked critical, and is ignored when it is not, as RFC 5280 says.
+- The leaf and every authority above it may use ECDSA P-256 or P-384 with SHA-256 or SHA-384, RSA (PKCS #1 v1.5 or PSS) of 2048 to 16384 bits with SHA-256, SHA-384 or SHA-512, and ML-DSA-44, ML-DSA-65 and ML-DSA-87 (RFC 9881). An ML-DSA certificate marked for encryption is refused too. Anything else, such as Ed25519, P-521, SHA-1 or a smaller RSA key, is refused, and the refusal names it. This holds in all eight SDKs.
 - No bundle, no reader. An adapter given no bundle, or a trust domain with no authority, refuses to build.
 
 When any rule fails, the call has no peer identity. A guard given the bridge then refuses it with `no SPIFFE ID from the mTLS peer`.
@@ -264,7 +273,7 @@ A few things to know:
 
 Hypercorn, Daphne and Granian do not pass the client's certificate on either. There, end TLS in a layer you control that sets `scope["extensions"]["tls"]`, or subclass the server's protocol and set it with `spiffe.tls_extension_from_ssl_object(transport.get_extra_info("ssl_object"))`. That helper reports a client certificate only when the connection's SSL context requires one and the handshake validated it. On Python 3.13 and later it also passes the verified chain, so a workload certificate issued through an intermediate works. On earlier versions it passes the leaf alone, so only a leaf signed directly by a certificate in your bundle is accepted. The uvicorn class uses the same helper.
 
-In Go, build a `spiffe.PeerReader` with `NewPeerReader`, giving it the trust domains and a bundle source such as a go-spiffe `x509bundle.Set`. `PeerFromRequest` takes the certificates the client presented (`r.TLS.PeerCertificates`) and verifies them itself with go-spiffe against the bundle of the leaf's own trust domain. It therefore works with `tls.RequireAndVerifyClientCert`, with `tls.RequestClientCert`, and with go-spiffe's `tlsconfig.MTLSServerConfig`, which verifies in its own callback and leaves `r.TLS.VerifiedChains` empty. `CallFromRequest` fills `PeerSpiffeID` on a `GuardCall` and replaces any value that was already there.
+In Go, build a `spiffe.PeerReader` with `NewPeerReader`, giving it the trust domains and a bundle source such as a go-spiffe `x509bundle.Set`. `PeerFromRequest` takes the certificates the client presented (`r.TLS.PeerCertificates`) and has the Vouch Protocol core check them against the bundle of the leaf's own trust domain, with the same rules as every other SDK. It therefore works with `tls.RequireAndVerifyClientCert`, with `tls.RequestClientCert`, and with go-spiffe's `tlsconfig.MTLSServerConfig`, which verifies in its own callback and leaves `r.TLS.VerifiedChains` empty. `CallFromRequest` fills `PeerSpiffeID` on a `GuardCall` and replaces any value that was already there.
 
 ```go
 reader, err := spiffe.NewPeerReader(spiffe.PeerOptions{TrustDomains: []string{"example.org"}, Bundles: bundles})
@@ -272,7 +281,7 @@ call := reader.CallFromRequest(r, signer.GuardCall{Action: "read", Resource: res
 decision := guard.Check(credential, call)
 ```
 
-In TypeScript, build a `PeerSpiffe` from your bundles and give `checkRequest` the Node.js socket of the request. It reads the certificate only when `socket.authorized` is `true`, which is Node's own verdict that the chain verified against the `ca` you gave `https.createServer`. It then walks the chain the peer sent, trying every certificate that could have issued the one below it, up to an authority of the leaf's trust domain. Every signer on the way has to be a CA that may sign certificates, inside its validity window, within its path length and its name constraints (matched against the SPIFFE ID's trust domain), and with no critical extension the check does not read. These are the same rules Python and Go apply, and `test-vectors/spiffe/svid-chains.json` holds the chains all three must judge alike. Two details are worth knowing. A signer that constrains IP or email names refuses a leaf that carries one, and so does a DNS constraint with a leaf name written with a trailing dot: all three refuse, rather than each placing the name its own way. And Go's certificate parser cannot load a URI name constraint written with a trailing dot at all, so Go refuses such a chain before the SPIFFE check runs. The TypeScript search is bounded: it refuses a chain of more than nine certificates, counts a certificate sent twice once, and stops after 64 signature checks. Set `requestCert: true` on the server, and `rejectUnauthorized: false` if you want the guard to answer a caller with no certificate instead of the handshake failing.
+In TypeScript, build a `PeerSpiffe` from your bundles and give `checkRequest` the Node.js socket of the request. It reads the certificate only when `socket.authorized` is `true`, which is Node's own verdict that the chain verified against the `ca` you gave `https.createServer`. The Vouch Protocol core then walks the chain the peer sent, trying every certificate that could have issued the one below it, up to an authority of the leaf's trust domain. Every signer on the way has to be a CA that may sign certificates, inside its validity window, within its path length and its name constraints (matched against the SPIFFE ID's trust domain), and with no critical extension the check does not read. These are the same rules Python and Go apply, and `test-vectors/spiffe/svid-chains.json` holds the chains all three must judge alike. Two details are worth knowing. A signer that constrains IP or email names refuses a leaf that carries one, and so does a DNS constraint with a leaf name written with a trailing dot: all three refuse, rather than each placing the name its own way. And Go's certificate parser cannot load a URI name constraint written with a trailing dot at all, so Go refuses such a chain before the SPIFFE check runs. The search is bounded the same way in every SDK: a chain of at most 64 certificates, at most eight intermediates on the path, a certificate sent twice counted once, and at most 64 signature checks. Set `requestCert: true` on the server, and `rejectUnauthorized: false` if you want the guard to answer a caller with no certificate instead of the handshake failing.
 
 ```ts
 const peer = new PeerSpiffe({ bundles: { 'example.org': 'workspaces-ca.pem' } });
@@ -334,18 +343,44 @@ The TypeScript SDK has the bridge too, and it adds no dependency. It does not fe
 ```ts
 import { Guard, SpiffeBindings, issueBinding, signerVerificationMethod } from '@vouch-protocol-official/sdk';
 
-const binding = issueBinding({ did, verificationMethod: signerVerificationMethod(did), privateKey }, 'spiffe://example.org/ns/prod/sa/agent');
+const binding = issueBinding(
+  { did, verificationMethod: signerVerificationMethod(did), privateKey, mldsaSecretKey },
+  'spiffe://example.org/ns/prod/sa/agent',
+);
 const bindings = new SpiffeBindings([binding], { trustDomains: ['example.org'] });
 const guard = new Guard(policy, { spiffe: bindings });
 ```
 
 Pass the peer with each call as `peerSpiffeId`, or let `checkRequest` read it from the socket as above. `peerSpiffeIdFromSocket(socket, { bundles })` and `peerSpiffeIdFromCertificate(chain, { bundles })` give you the ID directly. Node.js reports the certificate as DER bytes, and the SDK reads the URI SAN from those bytes itself, so a SAN written to look like two entries cannot fool it.
 
-A binding made in TypeScript is byte for byte the binding Python and Go make from the same inputs. `test-vectors/spiffe/binding.json` checks all three. A runnable example is `packages/sdk-ts/examples/spiffe-peer-guard.ts`. It makes a small trust domain with `openssl`, starts an https server, and shows the bound workload allowed, another workload refused, and a spoofed header ignored.
+A binding with the Ed25519 signature alone made in TypeScript is byte for byte the binding Python and Go make from the same inputs. `test-vectors/spiffe/binding.json` checks all three. An ML-DSA signature is new each time, so `test-vectors/spiffe/bindings.json` checks that all three take and refuse the same bindings with both signatures. A runnable example is `packages/sdk-ts/examples/spiffe-peer-guard.ts`. It makes a small trust domain with `openssl`, starts an https server, and shows the bound workload allowed, another workload refused, and a spoofed header ignored.
+
+## Rust, C++, .NET, Java and Swift
+
+These five guards read the caller's certificate too. Make a `PeerCertificate` from the trust bundle of each trust domain you accept, and give it to the guard. Then give each call the chain your TLS layer reports, in DER and leaf first. Once the guard has a `PeerCertificate`, a SPIFFE ID your code passes in by hand no longer counts.
+
+```rust
+let options = GuardOptions::new()
+    .spiffe(bindings)
+    .peer_certificate(PeerCertificate::new(&[("example.org", ca_pem)])?);
+let call = Call { peer_certificate: Some(chain), ..Call::new("read", resource) };
+```
+
+```csharp
+var gate = new Guard(policy, new GuardOptions {
+    Spiffe = bindings,
+    PeerCertificate = new PeerCertificate(new Dictionary<string, string> { ["example.org"] = caPem }),
+});
+gate.Check(credential, new Call("read", resource) { PeerCertificate = chain });
+```
+
+The C++, Java and Swift guards take the same two things, a `PeerCertificate` in the guard options and the chain on each call. Each SDK's README shows its own lines. The Vouch Protocol core checks the chain, so the rules above and the accepted keys and signatures are the same as in Python, TypeScript and Go. The shared cases are in `test-vectors/spiffe/peer-certificates.json` and `test-vectors/spiffe/svid-certificates.json`.
+
+A server that resumes an earlier TLS session sees only the leaf. Each `PeerCertificate` remembers, for each trust domain, the intermediates that were on a path it accepted before, and tries them for such a leaf. Each one is checked again every time.
 
 ## Reason codes
 
-Every refusal from the bridge is one of these fixed words, the same in Python, TypeScript and Go:
+Every refusal from the bridge is one of these fixed words, the same in every SDK:
 
 `spiffe_id_malformed`, `svid_malformed`, `svid_expired`, `svid_not_yet_valid`, `svid_untrusted`, `svid_unavailable`, `trust_domain_not_accepted`, `binding_malformed`, `binding_key_unresolved`, `binding_signature_invalid`, `binding_expired`, `binding_not_yet_valid`, `binding_lifetime_too_long`, `binding_names_another_agent`.
 

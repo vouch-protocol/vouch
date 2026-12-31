@@ -14,6 +14,7 @@ on sys.path for the duration of the test module.
 
 import ast
 import asyncio
+import copy
 import json
 import os
 import re
@@ -24,9 +25,16 @@ from functools import partial
 from pathlib import Path
 from xml.etree import ElementTree
 
+import pytest
+
 ROS2_PKG_DIR = Path(__file__).resolve().parent.parent / "integrations" / "ros2"
 if str(ROS2_PKG_DIR) not in sys.path:
     sys.path.insert(0, str(ROS2_PKG_DIR))
+TESTS_DIR = Path(__file__).resolve().parent
+if str(TESTS_DIR) not in sys.path:
+    sys.path.insert(0, str(TESTS_DIR))
+
+import _classical  # noqa: E402
 
 import vouch_ros2  # noqa: E402
 from vouch_ros2 import node as gate_node  # noqa: E402
@@ -79,20 +87,20 @@ SCOPE = {
 EPISODE = [
     {
         "task": "pick up the cup",
-        "force_n": 20.0,
-        "speed_mps": 0.3,
-        "near_humans": True,
+        "forceN": 20.0,
+        "speedMps": 0.3,
+        "nearHumans": True,
         "zone": "cell-3",
     },
     {
         "task": "hand cup to operator",
-        "force_n": 10.0,
-        "speed_mps": 0.2,
-        "near_humans": True,
+        "forceN": 10.0,
+        "speedMps": 0.2,
+        "nearHumans": True,
         "zone": "cell-3",
     },
-    {"task": "sprint to the dock", "speed_mps": 2.5, "near_humans": True, "zone": "cell-3"},
-    {"task": "fetch from loading bay", "force_n": 15.0, "speed_mps": 0.5, "zone": "loading-bay"},
+    {"task": "sprint to the dock", "speedMps": 2.5, "nearHumans": True, "zone": "cell-3"},
+    {"task": "fetch from loading bay", "forceN": 15.0, "speedMps": 0.5, "zone": "loading-bay"},
 ]
 
 ROS_MODULES = {"rclpy", "std_msgs", "rosidl_runtime_py", "launch", "launch_ros", "rclcpp"}
@@ -108,6 +116,16 @@ def _imported_names(path):
         elif isinstance(node, ast.ImportFrom) and node.module and node.level == 0:
             names.append(node.module)
     return names
+
+
+@pytest.fixture(autouse=True)
+def _ed25519_alone_unless_marked(request, monkeypatch):
+    """The suite's opt-out (tests/conftest.py), here too: the ROS 2 CI job
+    runs this file with --noconftest. Most tests here are about the gate's
+    rules, with Ed25519 alone; a test marked ``post_quantum_default`` runs
+    with the real defaults, two signatures on everything."""
+    if request.node.get_closest_marker("post_quantum_default") is None:
+        _classical.apply(monkeypatch)
 
 
 def make_core(**overrides):
@@ -160,7 +178,7 @@ class TestPackageImportsWithoutRos(unittest.TestCase):
 
 class TestActionParsing(unittest.TestCase):
     def test_parses_json_string_from_a_string_message(self):
-        action = parse_action('{"task": "pick", "speed_mps": 0.3, "zone": "cell-3"}')
+        action = parse_action('{"task": "pick", "speedMps": 0.3, "zone": "cell-3"}')
         self.assertEqual(action.task, "pick")
         self.assertEqual(action.speed_mps, 0.3)
         self.assertEqual(action.zone, "cell-3")
@@ -177,7 +195,7 @@ class TestActionParsing(unittest.TestCase):
         with self.assertRaises(ActionGateError):
             parse_action("[1, 2, 3]")
         with self.assertRaises(ActionGateError):
-            parse_action('{"speed_mps": "fast"}')
+            parse_action('{"speedMps": "fast"}')
 
 
 class TestGating(unittest.TestCase):
@@ -200,7 +218,7 @@ class TestGating(unittest.TestCase):
         self.assertIn("zone_not_allowed: loading-bay", decision.reasons)
 
     def test_over_force_action_is_denied(self):
-        decision = self.core.evaluate({"task": "crush", "force_n": 500.0, "zone": "cell-3"})
+        decision = self.core.evaluate({"task": "crush", "forceN": 500.0, "zone": "cell-3"})
         self.assertFalse(decision.allowed)
         self.assertTrue(any("force_exceeded" in r for r in decision.reasons))
 
@@ -627,7 +645,10 @@ def grant_for(operator, delegate, robot_did, **kwargs):
 
 def request_under(delegate, robot_did, grant, **changes):
     return sign_action_request(
-        delegate, robot_did=robot_did, action=dict(IN_SCOPE_ACTION, **changes), parent=grant
+        delegate,
+        robot_did=robot_did,
+        action=dict(IN_SCOPE_ACTION, **changes),
+        parent_credential=grant,
     )
 
 
@@ -657,14 +678,18 @@ class TestOperatorGrants(unittest.TestCase):
                 "grant_too_long",
                 "grant_expired",
                 "grant_revoked",
+                "grant_live_before_revoke",
+                "grant_revoked_mid_session",
                 "grant_unlisted_operator",
             ],
         )
         for case in cases:
+            if case.before_send is not None:
+                case.before_send()
             decision = core.evaluate(case.payload)
             result = judge(case, decision.allowed, decision.reasons)
             self.assertTrue(result.passed, f"{case.name}: {result.detail} {decision.reasons}")
-        self.assertEqual(core.counts(), {"allowed": 2, "denied": 11})
+        self.assertEqual(core.counts(), {"allowed": 3, "denied": 12})
         self.assertEqual(core.verify_chain(), (True, None))
 
     def test_valid_grant_lets_an_unlisted_planner_drive(self):
@@ -690,7 +715,7 @@ class TestOperatorGrants(unittest.TestCase):
         core, info, operator, delegate, _ = granted_gate()
         grant = grant_for(operator, delegate, info["did"], allowed_tasks=["pick up the cup"])
         fast = core.evaluate(
-            request_under(delegate, info["did"], grant, speed_mps=1.2, near_humans=False)
+            request_under(delegate, info["did"], grant, speedMps=1.2, nearHumans=False)
         )
         self.assertEqual(fast.reasons[0], grant_rules.OUTSIDE_GRANT)
         other_task = core.evaluate(request_under(delegate, info["did"], grant, task="open door"))
@@ -788,7 +813,7 @@ class TestOperatorGrants(unittest.TestCase):
             delegate,
             robot_did="did:web:other-robot.example.com",
             action=IN_SCOPE_ACTION,
-            parent=grant,
+            parent_credential=grant,
         )
         decision = core.evaluate(request)
         self.assertEqual(decision.reasons, [grant_rules.GRANT_NOT_FOR_THIS_ROBOT])
@@ -818,7 +843,7 @@ class TestOperatorGrants(unittest.TestCase):
         outcome = verify(
             request,
             allow_did_resolution=False,
-            trusted_roots=[operator.get_did()],
+            trusted_root=[operator.get_did()],
             check_status=False,
             replay_store=False,
         )
@@ -830,6 +855,28 @@ class TestOperatorGrants(unittest.TestCase):
         grant = grant_for(operator, delegate, info["did"], credential_status=entry)
         decision = core.evaluate(request_under(delegate, info["did"], grant))
         self.assertEqual(decision.reasons, [grant_rules.GRANT_REVOKED])
+
+    def test_mid_session_grant_revocation_blocks_next_message_without_restart(self):
+        from vouch_ros2.selftest import write_status_list
+
+        core, info, operator, delegate, status_dir = granted_gate()
+        entry, url, index = write_status_list(operator, status_dir, revoked=False)
+        grant = grant_for(operator, delegate, info["did"], credential_status=entry)
+
+        first = core.evaluate(request_under(delegate, info["did"], grant, actionId="live-msg-1"))
+        self.assertTrue(first.allowed, first.reasons)
+        first_log = open_entry(core.entries()[-1], core.blackbox.key)
+        self.assertEqual(first_log["grantStatus"], [grant_rules.STATUS_CHECKED])
+
+        # Revoke the grant in place while the same gate stays running.
+        write_status_list(operator, status_dir, revoked=True, url=url, index=index)
+
+        second = core.evaluate(request_under(delegate, info["did"], grant, actionId="live-msg-2"))
+        self.assertFalse(second.allowed)
+        self.assertEqual(second.reasons, [grant_rules.GRANT_REVOKED])
+        second_log = open_entry(core.entries()[-1], core.blackbox.key)
+        self.assertEqual(second_log["grantStatus"], [grant_rules.STATUS_CHECKED])
+        self.assertEqual(core.verify_chain(), (True, None))
 
     def test_unreachable_status_list_falls_back_on_the_grant_lifetime(self):
         from vouch.status.list import build_status_list_entry
@@ -843,6 +890,89 @@ class TestOperatorGrants(unittest.TestCase):
         self.assertTrue(decision.allowed, decision.reasons)
         opened = open_entry(core.entries()[-1], core.blackbox.key)
         self.assertEqual(opened["grantStatus"], [grant_rules.STATUS_UNREACHABLE])
+
+    def test_fail_closed_refuses_unreachable_status_list_and_recovers_when_synced(self):
+        from vouch_ros2.selftest import write_status_list
+        from vouch.status.list import build_status_list_entry
+
+        core, info, operator, delegate, status_dir = granted_gate(
+            **{"request.fail_closed_on_unreachable_status": True}
+        )
+        url = "https://status.example.invalid/fail-closed-list"
+        entry = build_status_list_entry(status_list_credential=url, status_list_index=0)
+        grant = grant_for(operator, delegate, info["did"], credential_status=entry)
+
+        refused = core.evaluate(request_under(delegate, info["did"], grant, actionId="fc-offline"))
+        self.assertFalse(refused.allowed)
+        self.assertEqual(refused.reasons, [grant_rules.GRANT_STATUS_UNREACHABLE])
+        opened = open_entry(core.entries()[-1], core.blackbox.key)
+        self.assertEqual(opened["grantStatus"], [grant_rules.STATUS_UNREACHABLE])
+
+        # Once a valid synced copy lands in status_list_dir, the next call succeeds.
+        write_status_list(operator, status_dir, revoked=False, url=url, index=0)
+        allowed = core.evaluate(request_under(delegate, info["did"], grant, actionId="fc-synced"))
+        self.assertTrue(allowed.allowed, allowed.reasons)
+        opened_ok = open_entry(core.entries()[-1], core.blackbox.key)
+        self.assertEqual(opened_ok["grantStatus"], [grant_rules.STATUS_CHECKED])
+
+        # A grant with no credentialStatus is still allowed under fail-closed mode.
+        unlisted_grant = grant_for(operator, delegate, info["did"])
+        unlisted = core.evaluate(
+            request_under(delegate, info["did"], unlisted_grant, actionId="fc-unlisted")
+        )
+        self.assertTrue(unlisted.allowed, unlisted.reasons)
+
+    def test_fail_closed_keeps_invalid_status_list_reason_distinct(self):
+        core, info, operator, delegate, status_dir = granted_gate(
+            **{"request.fail_closed_on_unreachable_status": True}
+        )
+        impostor, _, _ = new_planner()
+        entry = write_revoked_status_list(impostor, status_dir)
+        grant = grant_for(operator, delegate, info["did"], credential_status=entry)
+        decision = core.evaluate(request_under(delegate, info["did"], grant))
+        self.assertEqual(decision.reasons, [grant_rules.GRANT_STATUS_INVALID])
+
+    def test_fail_closed_refuses_two_hop_chain_when_second_status_list_unreachable(self):
+        from vouch_ros2.selftest import write_status_list
+        from vouch.delegation.grants import grant_chain
+        from vouch.status.list import build_status_list_entry
+
+        core, info, operator, delegate, status_dir = granted_gate(
+            **{"request.fail_closed_on_unreachable_status": True}
+        )
+        sub_operator, _, _ = new_planner()
+        entry1, _, _ = write_status_list(operator, status_dir, revoked=False)
+        outer = sign_operator_grant(
+            operator,
+            planner_did=sub_operator.get_did(),
+            robot_did=info["did"],
+            physical_scope={"maxSpeedMps": 1.0, "allowedZones": ["cell-3"]},
+            valid_seconds=3600,
+            credential_status=entry1,
+        )
+        entry2 = build_status_list_entry(
+            status_list_credential="https://status.example.invalid/hop-2-missing",
+            status_list_index=0,
+        )
+        inner = sub_operator.sign(
+            intent={
+                "action": "actuate",
+                "target": info["did"],
+                "resource": "ros2:actuator/action",
+                "delegatee": delegate.get_did(),
+                "physicalScope": {"maxSpeedMps": 0.8, "allowedZones": ["cell-3"]},
+            },
+            valid_seconds=1800,
+            parent_credential=outer,
+            credential_status=entry2,
+        )
+        decision = core.evaluate(request_under(delegate, info["did"], grant_chain(outer, inner)))
+        self.assertFalse(decision.allowed)
+        self.assertEqual(decision.reasons, [grant_rules.GRANT_STATUS_UNREACHABLE])
+        opened = open_entry(core.entries()[-1], core.blackbox.key)
+        self.assertEqual(
+            opened["grantStatus"], [grant_rules.STATUS_CHECKED, grant_rules.STATUS_UNREACHABLE]
+        )
 
     def test_status_list_signed_by_someone_else_is_refused(self):
         core, info, operator, delegate, status_dir = granted_gate()
@@ -871,6 +1001,51 @@ class TestOperatorGrants(unittest.TestCase):
         with self.assertRaises(grant_rules.StatusListUnreachable):
             source.get("https://status.example.com/1")
         self.assertEqual(len(calls), 2)
+
+    def test_fail_closed_network_backoff_recovers_immediately_when_synced_file_arrives(self):
+        from vouch_ros2.selftest import write_status_list
+        from vouch.status.list import build_status_list_entry
+
+        calls = []
+
+        def failing_fetcher(url, timeout):
+            calls.append(url)
+            raise OSError("offline")
+
+        moment = [100.0]
+        core, info, operator, delegate, status_dir = granted_gate(
+            **{"request.fail_closed_on_unreachable_status": True}
+        )
+        core.request_verifier.status_source = grant_rules.StatusListSource(
+            status_dir,
+            network=True,
+            retry_after_seconds=60,
+            fetcher=failing_fetcher,
+            clock=lambda: moment[0],
+        )
+        url = "https://status.example.invalid/backoff-recovery"
+        entry = build_status_list_entry(status_list_credential=url, status_list_index=0)
+        grant = grant_for(operator, delegate, info["did"], credential_status=entry)
+
+        # First call tries the network, fails, and refuses under fail-closed mode.
+        r1 = core.evaluate(request_under(delegate, info["did"], grant, actionId="bk-1"))
+        self.assertFalse(r1.allowed)
+        self.assertEqual(r1.reasons, [grant_rules.GRANT_STATUS_UNREACHABLE])
+        self.assertEqual(len(calls), 1)
+
+        # Second call within the 60s backoff window does not hit the network again.
+        r2 = core.evaluate(request_under(delegate, info["did"], grant, actionId="bk-2"))
+        self.assertFalse(r2.allowed)
+        self.assertEqual(r2.reasons, [grant_rules.GRANT_STATUS_UNREACHABLE])
+        self.assertEqual(len(calls), 1)
+
+        # As soon as a synced file lands in status_dir (even 1s later, still inside backoff),
+        # disk is checked before the network backoff map and the next call succeeds.
+        moment[0] += 1.0
+        write_status_list(operator, status_dir, revoked=False, url=url, index=0)
+        r3 = core.evaluate(request_under(delegate, info["did"], grant, actionId="bk-3"))
+        self.assertTrue(r3.allowed, r3.reasons)
+        self.assertEqual(len(calls), 1)
 
     def test_operator_list_is_validated_and_alone_is_enough_to_start(self):
         for bad in ('["did:key:z6Mk"]', '{"not-a-did": ""}', "{oops"):
@@ -903,41 +1078,50 @@ def _resign(signer, credential):
 class TestPayloadIsUnambiguous(unittest.TestCase):
     """What the gate checks is exactly what reaches the actuators."""
 
-    def test_both_spellings_of_one_field_are_refused(self):
-        for payload in (
-            {"speed_mps": 0.1, "speedMps": 9.0},
-            {"near_humans": False, "nearHumans": True},
-            {"force_n": 1.0, "forceN": 900.0},
+    def test_an_old_field_name_is_refused_with_the_new_one(self):
+        for old, new in (
+            ("speed_mps", "speedMps"),
+            ("near_humans", "nearHumans"),
+            ("force_n", "forceN"),
+            ("action_id", "actionId"),
+            ("time_hm", "timeHm"),
         ):
-            with self.assertRaises(ActionGateError, msg=payload):
-                parse_action(payload)
+            for payload in ({old: 0.1}, {old: 0.1, new: 9.0}, {old: None}, {old: ""}):
+                with self.assertRaises(ActionGateError, msg=payload) as caught:
+                    parse_action(payload)
+                self.assertEqual(str(caught.exception), f"{old} was renamed: use {new}")
 
     def test_empty_string_fields_are_refused(self):
-        for payload in ({"speed_mps": ""}, {"speed_mps": "", "speedMps": 5.0}, {"zone": " "}):
+        for payload in ({"speedMps": ""}, {"zone": " "}):
             with self.assertRaises(ActionGateError, msg=payload):
                 parse_action(payload)
 
     def test_non_boolean_near_humans_is_refused(self):
         for value in ("false", 0, 1):
             with self.assertRaises(ActionGateError, msg=value):
-                parse_action({"near_humans": value})
+                parse_action({"nearHumans": value})
 
-    def test_dual_spelling_under_a_grant_never_reaches_the_actuators(self):
+    def test_an_old_field_name_is_refused_when_signing(self):
+        planner, _, _ = new_planner()
+        with self.assertRaises(ActionGateError) as caught:
+            sign_action_request(
+                planner, robot_did="did:web:robot.example", action={"speed_mps": 0.1}
+            )
+        self.assertEqual(str(caught.exception), "speed_mps was renamed: use speedMps")
+
+    def test_an_old_field_name_under_a_grant_never_reaches_the_actuators(self):
         core, info, operator, delegate, _ = granted_gate()
         grant = grant_for(operator, delegate, info["did"], physical_scope={"maxSpeedMps": 0.3})
         robot = info["did"]
-        for changes in (
-            {"speed_mps": 0.1, "speedMps": 9.0},
-            {"speed_mps": "", "speedMps": 5.0},
-        ):
-            decision = core.evaluate(request_under(delegate, robot, grant, **changes))
+        for changes in ({"speed_mps": 0.1, "speedMps": 9.0}, {"speed_mps": 0.1}):
+            request = request_under(delegate, robot, grant)
+            # A planner that signs the old name by hand, around sign_action_request.
+            intent = copy.deepcopy(request["credentialSubject"]["intent"])
+            intent["physicalAction"].update(changes)
+            request = delegate.sign(intent=intent, valid_seconds=30, parent_credential=grant)
+            decision = core.evaluate(request)
             self.assertFalse(decision.allowed, changes)
-            self.assertIn("given twice", decision.reasons[0])
-        both = sign_operator_grant(operator, planner_did=delegate.get_did(), robot_did=robot)
-        decision = core.evaluate(
-            request_under(delegate, robot, both, near_humans=False, nearHumans=True, speed_mps=1.2)
-        )
-        self.assertFalse(decision.allowed)
+            self.assertIn("speed_mps was renamed: use speedMps", decision.reasons[0])
         self.assertEqual(core.verify_chain(), (True, None))
 
     def test_actuators_get_the_checked_values_in_one_spelling(self):
@@ -953,12 +1137,12 @@ class TestPayloadIsUnambiguous(unittest.TestCase):
         decision = core.evaluate(sign_action_request(planner, robot_did=info["did"], action=action))
         self.assertTrue(decision.allowed, decision.reasons)
         payload = decision.actuator_payload()
-        self.assertEqual(payload["speed_mps"], 0.3)
-        self.assertEqual(payload["force_n"], 20.0)
-        self.assertIs(payload["near_humans"], True)
+        self.assertEqual(payload["speedMps"], 0.3)
+        self.assertEqual(payload["forceN"], 20.0)
+        self.assertIs(payload["nearHumans"], True)
         self.assertEqual(payload["extra"], {"gripper": "soft"})
-        for camel in ("speedMps", "forceN", "nearHumans"):
-            self.assertNotIn(camel, payload)
+        for old in ("speed_mps", "force_n", "near_humans"):
+            self.assertNotIn(old, payload)
 
 
 class TestMissingFieldsAreRefused(unittest.TestCase):
@@ -968,11 +1152,13 @@ class TestMissingFieldsAreRefused(unittest.TestCase):
         core, info, operator, delegate, _ = granted_gate()
         grant = grant_for(operator, delegate, info["did"], physical_scope={"maxSpeedMps": 0.3})
         action = dict(IN_SCOPE_ACTION)
-        action.pop("speed_mps")
+        action.pop("speedMps")
         action.pop("zone")
-        action["speedMps"] = None
+        action["forceN"] = None
         decision = core.evaluate(
-            sign_action_request(delegate, robot_did=info["did"], action=action, parent=grant)
+            sign_action_request(
+                delegate, robot_did=info["did"], action=action, parent_credential=grant
+            )
         )
         self.assertFalse(decision.allowed)
         self.assertIn("field_missing: speed_mps", decision.reasons)
@@ -981,20 +1167,20 @@ class TestMissingFieldsAreRefused(unittest.TestCase):
     def test_omitted_near_humans_is_refused_when_the_scope_caps_it(self):
         core = make_core()
         action = dict(EPISODE[0])
-        action.pop("near_humans")
+        action.pop("nearHumans")
         decision = core.evaluate(action)
         self.assertFalse(decision.allowed)
         self.assertEqual(decision.reasons, ["field_missing: near_humans"])
 
     def test_omitted_force_is_refused_when_the_scope_caps_it(self):
         decision = make_core().evaluate(
-            {"task": "t", "speed_mps": 0.1, "near_humans": False, "zone": "cell-3"}
+            {"task": "t", "speedMps": 0.1, "nearHumans": False, "zone": "cell-3"}
         )
         self.assertEqual(decision.reasons, ["field_missing: force_n"])
 
     def test_a_dimension_no_scope_sets_may_be_left_out(self):
         core = make_core(scope={"maxSpeedMps": 1.0})
-        self.assertTrue(core.evaluate({"task": "t", "speed_mps": 0.5}).allowed)
+        self.assertTrue(core.evaluate({"task": "t", "speedMps": 0.5}).allowed)
 
 
 class TestNonFiniteNumbers(unittest.TestCase):
@@ -1003,13 +1189,13 @@ class TestNonFiniteNumbers(unittest.TestCase):
     def test_parse_refuses_non_finite_numbers(self):
         for value in ("nan", "NaN", "inf", "-inf", "1e400", float("nan"), float("inf"), True):
             with self.assertRaises(ActionGateError, msg=repr(value)):
-                parse_action({"speed_mps": value})
+                parse_action({"speedMps": value})
 
     def test_signed_non_finite_speed_is_denied_and_recorded(self):
         core, info, planner, _ = signed_gate()
         for value in ("nan", "inf", "-inf", "1e400"):
             request = sign_action_request(
-                planner, robot_did=info["did"], action=dict(IN_SCOPE_ACTION, speed_mps=value)
+                planner, robot_did=info["did"], action=dict(IN_SCOPE_ACTION, speedMps=value)
             )
             decision = core.evaluate(request)
             self.assertFalse(decision.allowed, value)
@@ -1019,7 +1205,7 @@ class TestNonFiniteNumbers(unittest.TestCase):
 
     def test_unsigned_non_finite_speed_is_denied_and_recorded(self):
         core = make_core()
-        decision = core.evaluate('{"task": "t", "speed_mps": NaN}')
+        decision = core.evaluate('{"task": "t", "speedMps": NaN}')
         self.assertFalse(decision.allowed)
         self.assertTrue(decision.reasons[0].startswith("unparsable_action"))
         self.assertEqual(core.counts(), {"allowed": 0, "denied": 1})
@@ -1068,7 +1254,7 @@ class TestRobotClockDecidesTheTime(unittest.TestCase):
             robot.did,
             physical_scope={"shiftWindows": [{"start": "09:00", "end": "10:00"}]},
         )
-        decision = core.evaluate(request_under(delegate, robot.did, grant, time_hm="09:30"))
+        decision = core.evaluate(request_under(delegate, robot.did, grant, timeHm="09:30"))
         self.assertFalse(decision.allowed)
         self.assertIn("outside_shift_window: 03:00", decision.reasons)
         self.assertEqual(open_entry(core.entries()[-1], core.blackbox.key)["timeHm"], "03:00")
@@ -1099,7 +1285,7 @@ class TestRobotClockDecidesTheTime(unittest.TestCase):
             robot.did,
             physical_scope={"shiftWindows": [{"start": "09:00", "end": "10:00"}]},
         )
-        decision = core.evaluate(request_under(delegate, robot.did, grant, time_hm="09:30"))
+        decision = core.evaluate(request_under(delegate, robot.did, grant, timeHm="09:30"))
         self.assertFalse(decision.allowed)
         self.assertIn("field_missing: time_hm", decision.reasons)
 
@@ -1196,7 +1382,7 @@ class TestReplayAcrossRestarts(unittest.TestCase):
         self.assertEqual(replay_store_path_from_params(defaults()), "")
 
     def test_store_file_survives_a_cut_off_write_and_refuses_a_changed_one(self):
-        from vouch.replay import NonceStoreError
+        from vouch.replay import ReplayStoreError
         from vouch_ros2.replaystore import FileReplayStore
 
         path = os.path.join(tempfile.mkdtemp(prefix="vouch-gate-"), "replay.jsonl")
@@ -1228,7 +1414,7 @@ class TestReplayAcrossRestarts(unittest.TestCase):
             lines = handle.read().splitlines()
         with open(path, "w", encoding="utf-8") as handle:
             handle.write("not a replay entry\n" + "\n".join(lines) + "\n")
-        with self.assertRaises(NonceStoreError) as raised:
+        with self.assertRaises(ReplayStoreError) as raised:
             FileReplayStore(path, clock=lambda: 1500.0)
         self.assertIn("not a replay entry", str(raised.exception))
 
@@ -1254,19 +1440,26 @@ class TestOnlyTheGateSpeaksAtTheTopLevel(unittest.TestCase):
             Speed_Mps=9.0,
             speedMPS=9.0,
             speed=9.0,
-            limits={"speed_mps": 9.0},
-            **{"speed-mps": 9.0, "\uff53peed_mps": 9.0, "speed_mps\u200b": 9.0},
+            limits={"speedMps": 9.0},
+            SpeedMps=9.0,
+            speedmps=9.0,
+            **{
+                "speed-mps": 9.0,
+                "\uff53peedMps": 9.0,
+                "speedMps\u200b": 9.0,
+                "\uff53peed_mps": 9.0,
+            },
         )
         decision = core.evaluate(sign_action_request(planner, robot_did=info["did"], action=action))
         self.assertTrue(decision.allowed, decision.reasons)
         payload = decision.actuator_payload()
         top = {k for k in payload if not k.startswith("vouch")}
         self.assertEqual(
-            top, {"task", "force_n", "speed_mps", "near_humans", "zone", "time_hm", "extra"}
+            top, {"task", "forceN", "speedMps", "nearHumans", "zone", "timeHm", "extra"}
         )
-        self.assertEqual(payload["speed_mps"], 0.3)
+        self.assertEqual(payload["speedMps"], 0.3)
         self.assertEqual(payload["extra"]["SPEED_MPS"], 9.0)
-        self.assertEqual(payload["extra"]["limits"], {"speed_mps": 9.0})
+        self.assertEqual(payload["extra"]["limits"], {"speedMps": 9.0})
 
     def test_a_planner_cannot_set_attribution_keys(self):
         core, info, planner, planner_did, operator_did = self._gate()
@@ -1304,7 +1497,7 @@ class TestEveryPayloadIsRecorded(unittest.TestCase):
 
     HOSTILE = (
         ("deep", "[" * 100000 + "]" * 100000),
-        ("bigint", '{"speed_mps": ' + "1" * 5000 + "}"),
+        ("bigint", '{"speedMps": ' + "1" * 5000 + "}"),
         ("bad_utf8", b'{"task":"\xff"}'),
     )
 
@@ -1359,13 +1552,13 @@ class TestReplayStoreStaysSmallAndSafe(unittest.TestCase):
         store.close()
 
     def test_a_full_store_refuses_rather_than_forgets(self):
-        from vouch.replay import NonceStoreFullError
+        from vouch.replay import ReplayStoreFullError
         from vouch_ros2.replaystore import FileReplayStore
 
         store = FileReplayStore(self._path(), clock=lambda: 1000.0, max_entries=3)
         for i in range(3):
             self.assertTrue(store.check_and_mark_sync(f"k{i}", 2000.0))
-        with self.assertRaises(NonceStoreFullError):
+        with self.assertRaises(ReplayStoreFullError):
             store.check_and_mark_sync("k3", 2000.0)
         self.assertFalse(store.check_and_mark_sync("k0", 2000.0))
         store.close()
@@ -1373,7 +1566,7 @@ class TestReplayStoreStaysSmallAndSafe(unittest.TestCase):
     def test_after_the_clock_is_set_back_the_store_does_not_guess(self):
         """The clock jumps ahead, entries are dropped, and it is set back, with
         and without a restart in between."""
-        from vouch.replay import NonceStoreError
+        from vouch.replay import ReplayStoreError
         from vouch_ros2.replaystore import FileReplayStore
 
         for restarts in (False, True):
@@ -1392,7 +1585,7 @@ class TestReplayStoreStaysSmallAndSafe(unittest.TestCase):
                     store.close()
                     store = opened()
                 for key in ("used", "new"):
-                    with self.assertRaisesRegex(NonceStoreError, "clock"):
+                    with self.assertRaisesRegex(ReplayStoreError, "clock"):
                         store.check_and_mark_sync(key, 1600.0)
                 self.assertFalse(store.check_and_mark_sync("ahead", 9100.0))
             moment[0] = 1301.0
@@ -1472,7 +1665,7 @@ class TestReplayStoreStaysSmallAndSafe(unittest.TestCase):
         restarted.close()
 
     def test_a_planted_link_is_never_written_through(self):
-        from vouch.replay import NonceStoreError
+        from vouch.replay import ReplayStoreError
         from vouch_ros2.replaystore import FileReplayStore
 
         path = self._path()
@@ -1486,18 +1679,18 @@ class TestReplayStoreStaysSmallAndSafe(unittest.TestCase):
         self.assertFalse(os.path.islink(path))
         linked = os.path.join(os.path.dirname(path), "linked.jsonl")
         os.symlink(victim, linked)
-        with self.assertRaises(NonceStoreError):
+        with self.assertRaises(ReplayStoreError):
             FileReplayStore(linked, clock=lambda: 1000.0)
         with open(victim, encoding="utf-8") as handle:
             self.assertEqual(handle.read(), "IMPORTANT\n")
 
     def test_two_gates_cannot_share_a_store(self):
-        from vouch.replay import NonceStoreError
+        from vouch.replay import ReplayStoreError
         from vouch_ros2.replaystore import FileReplayStore
 
         path = self._path()
         first = FileReplayStore(path, clock=lambda: 1000.0)
-        with self.assertRaises(NonceStoreError):
+        with self.assertRaises(ReplayStoreError):
             FileReplayStore(path, clock=lambda: 1000.0)
         first.close()
         FileReplayStore(path, clock=lambda: 1000.0).close()
@@ -1664,7 +1857,7 @@ class TestUnvouchedTextIsBounded(unittest.TestCase):
         params["request.require_signature"] = False
         core, _ = core_from_params(params)
         decision = core.evaluate(
-            json.dumps({"task": "T" * 100000 + "\n[INFO] x", "zone": "nowhere\n", "speed_mps": 99})
+            json.dumps({"task": "T" * 100000 + "\n[INFO] x", "zone": "nowhere\n", "speedMps": 99})
         )
         self.assertFalse(decision.allowed)
         opened = open_entry(core.entries()[-1], core.blackbox.key)
@@ -1889,3 +2082,155 @@ def _launch_arguments(tree):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+@pytest.mark.post_quantum_default
+class TestTwoSignaturesByDefault(unittest.TestCase):
+    """With the real defaults, the robot, the planners and the operators sign
+    with both keys, Ed25519 and ML-DSA, and the gate checks both proofs with
+    the ML-DSA keys in request.mldsa_keys_json."""
+
+    def _gate(self, *signers, listed=None, operators=None, **overrides):
+        from vouch_ros2.selftest import mldsa_keys_json
+
+        params = defaults()
+        if listed is not None:
+            params["request.trusted_planners_json"] = trusted_planners_json(listed.get_did())
+        if operators is not None:
+            params["request.trusted_operators_json"] = trusted_planners_json(operators.get_did())
+        params["request.mldsa_keys_json"] = mldsa_keys_json(*signers)
+        params.update(overrides)
+        return core_from_params(params)[0]
+
+    def test_a_listed_planner_with_both_signatures_is_allowed(self):
+        planner, _, _ = new_planner()
+        self.assertTrue(planner.has_saved_mldsa_key())
+        core = self._gate(planner, listed=planner)
+        # The robot's own attestation carries both proofs, and checks.
+        self.assertEqual(len(core.provenance["proof"]), 2)
+        self.assertTrue(core.provenance_verified)
+        request = sign_action_request(planner, robot_did=core.robot_did, action=IN_SCOPE_ACTION)
+        self.assertEqual(len(request["proof"]), 2)
+        decision = core.evaluate(json.dumps(request))
+        self.assertTrue(decision.allowed, decision.reasons)
+
+    def test_without_the_planners_ml_dsa_key_the_request_is_refused(self):
+        planner, _, _ = new_planner()
+        core = self._gate(listed=planner)
+        request = sign_action_request(planner, robot_did=core.robot_did, action=IN_SCOPE_ACTION)
+        decision = core.evaluate(json.dumps(request))
+        self.assertFalse(decision.allowed)
+
+    def test_an_ed25519_alone_request_is_refused(self):
+        planner, _, _ = new_planner()
+        core = self._gate(planner, listed=planner)
+        request = sign_action_request(planner, robot_did=core.robot_did, action=IN_SCOPE_ACTION)
+        stripped = dict(request, proof=request["proof"][0])
+        decision = core.evaluate(json.dumps(stripped))
+        self.assertFalse(decision.allowed)
+
+    def test_a_status_list_with_both_signatures_revokes_the_grant(self):
+        from vouch_ros2.selftest import write_status_list
+
+        operator, _, _ = new_planner()
+        delegate, _, _ = new_planner()
+        status_dir = tempfile.mkdtemp(prefix="vouch-status-")
+        core = self._gate(
+            operator,
+            delegate,
+            operators=operator,
+            **{"request.status_list_dir": status_dir, "request.fetch_status_lists": False},
+        )
+        entry, url, index = write_status_list(operator, status_dir, revoked=False)
+        with open(os.path.join(status_dir, os.listdir(status_dir)[0]), encoding="utf-8") as f:
+            self.assertEqual(len(json.load(f)["proof"]), 2)
+        grant = grant_for(operator, delegate, core.robot_did, credential_status=entry)
+        live = core.evaluate(json.dumps(request_under(delegate, core.robot_did, grant)))
+        self.assertTrue(live.allowed, live.reasons)
+        write_status_list(operator, status_dir, revoked=True, url=url, index=index)
+        revoked = core.evaluate(
+            json.dumps(request_under(delegate, core.robot_did, grant, actionId="after"))
+        )
+        self.assertEqual(revoked.reasons, [grant_rules.GRANT_REVOKED])
+
+    def test_a_status_list_whose_ml_dsa_key_is_not_known_is_not_valid(self):
+        from vouch_ros2.selftest import write_revoked_status_list
+
+        operator, _, _ = new_planner()
+        delegate, _, _ = new_planner()
+        status_dir = tempfile.mkdtemp(prefix="vouch-status-")
+        # The gate knows the delegate's ML-DSA key and the operator's
+        # Ed25519 key, but not the operator's ML-DSA key.
+        core = self._gate(
+            delegate,
+            operators=operator,
+            **{"request.status_list_dir": status_dir, "request.fetch_status_lists": False},
+        )
+        entry = write_revoked_status_list(operator, status_dir)
+        grant = grant_for(operator, delegate, core.robot_did, credential_status=entry)
+        decision = core.evaluate(json.dumps(request_under(delegate, core.robot_did, grant)))
+        self.assertFalse(decision.allowed)
+        self.assertNotEqual(decision.reasons, [])
+
+    def test_a_planner_under_an_operators_grant_is_allowed(self):
+        operator, _, _ = new_planner()
+        delegate, delegate_did, _ = new_planner()
+        core = self._gate(operator, delegate, operators=operator)
+        grant = grant_for(operator, delegate, core.robot_did)
+        self.assertEqual(len(grant["proof"]), 2)
+        decision = core.evaluate(json.dumps(request_under(delegate, core.robot_did, grant)))
+        self.assertTrue(decision.allowed, decision.reasons)
+        # The delegate's ML-DSA key unknown: its second proof cannot be checked.
+        unknown = self._gate(operator, operators=operator)
+        again = request_under(
+            delegate, unknown.robot_did, grant_for(operator, delegate, unknown.robot_did)
+        )
+        self.assertFalse(unknown.evaluate(json.dumps(again)).allowed)
+
+    def test_a_key_that_is_not_ml_dsa_is_refused_at_start(self):
+        planner, did, _ = new_planner()
+        params = defaults()
+        params["request.trusted_planners_json"] = trusted_planners_json(did)
+        for bad in (
+            json.dumps({did: planner.get_public_key_multikey()}),
+            json.dumps({did: "u-not-a-key"}),
+            json.dumps({"not-a-did": planner.public_key_mldsa_multikey()}),
+            json.dumps([did]),
+        ):
+            params["request.mldsa_keys_json"] = bad
+            with self.assertRaises(ActionGateError):
+                core_from_params(params)
+
+    def test_a_robot_key_with_ed25519_alone_does_not_start(self):
+        from vouch import generate_identity
+        from vouch_ros2.core import ROBOT_NO_MLDSA_KEY
+
+        robot = generate_identity(domain="ed25519-alone.robot.local", post_quantum=False)
+        planner, _, _ = new_planner()
+        with self.assertRaises(ActionGateError) as refused:
+            self._gate(
+                planner,
+                listed=planner,
+                **{"identity.did": robot.did, "identity.private_key_jwk": robot.private_key_jwk},
+            )
+        self.assertEqual(str(refused.exception), ROBOT_NO_MLDSA_KEY)
+
+    def test_a_robot_key_file_with_both_keys_signs_with_both(self):
+        from vouch import generate_identity
+        from vouch.keys import keyfile
+
+        robot = generate_identity(domain="both-keys.robot.local")
+        text = keyfile.dumps(keyfile.from_key_pair(robot))
+        planner, _, _ = new_planner()
+        core = self._gate(
+            planner,
+            listed=planner,
+            **{"identity.did": robot.did, "identity.private_key_jwk": text},
+        )
+        self.addCleanup(core.close)
+        self.assertEqual(core.robot_did, robot.did)
+        self.assertEqual(len(core.provenance["proof"]), 2)
+        self.assertTrue(core.provenance_verified)
+        # A key file for another DID is refused.
+        with self.assertRaises(ActionGateError):
+            load_signer(text, "did:web:other.example")

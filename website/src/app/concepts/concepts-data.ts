@@ -40,9 +40,13 @@ export interface Concept {
   /** The flow diagram, shown under the intro: who does what, in order */
   flow?: FlowStep[];
   /** A drawing of its own, shown under the intro in place of a flow diagram */
-  picture?: 'replicas';
-  /** The part's job card, shown at the top of its page */
-  card?: JobCard;
+  picture?: 'replicas' | 'swarm' | 'long-session';
+  /** A job card screen, as the owner sees it before saying yes */
+  screen?: { text: string; caption: string };
+  /** What this does not cover, said plainly (concept pages only) */
+  notCovered?: string[];
+  /** The part's "At a glance" panel, shown at the top of its page */
+  card?: AtAGlance;
 }
 
 /** Who acts in a step of a flow diagram. Each gets its own lane on a wide screen. */
@@ -69,10 +73,10 @@ export interface FlowStep {
 }
 
 /**
- * A job card: what one part of Vouch Protocol does, in under a minute.
+ * An "At a glance" panel: what one part of Vouch Protocol does, in under a minute.
  * Every card has the same headings, in the same order.
  */
-export interface JobCard {
+export interface AtAGlance {
   /** Its job, in one sentence */
   job: string;
   /** Who runs it: the agent's side, the server's side, or the owner */
@@ -119,6 +123,12 @@ export const PARTS: Part[] = [
     job: 'Each running copy gets its own DID and a grant from the agent. It may act, and never pass it on.',
     who: 'Agent\'s side makes them. Server\'s side checks them.',
     href: '/concepts/replicas/',
+  },
+  {
+    name: 'Job card',
+    job: 'One yes for a whole job: what the agent and every helper it makes are free to do, may do so many times, and must ask you about first.',
+    who: 'Owner signs it. Server\'s side checks and counts each call.',
+    href: '/concepts/swarms/',
   },
   {
     name: 'Policy',
@@ -493,8 +503,8 @@ Each server keeps its own short list, on its own machine:
 
 - **On your laptop:** \`vouch trust acme.com\` saves it in \`~/.vouch/policy.json\`. Only the \`vouch\` command reads this file.
 - **In a service:** the \`trust\` section of the service's own \`vouch-policy.json\`.
-- **In code:** you hand the list to \`vouch.verify\` with \`trusted_root=\` (new in 4.5.0; on 4.4.1 use \`trusted_roots=\`, which still works). With no list, it accepts a did:web whose domain publishes the key, and refuses a did:key nobody named. With an empty list, it trusts no one.
-- **In another language** (new in the next release): the same word, in that language's spelling. \`trustedRoot\` in TypeScript, Java and Swift, \`WithTrustedRoot\` in Go, \`trusted_root\` in C++ and \`TrustedRoot\` in .NET. Every SDK uses one name for one thing. The [list of shared names](/help/#shared-names) has them all.
+- **In code:** you hand the list to \`vouch.verify\` with \`trusted_root=\`. With no list, it accepts a did:web whose domain publishes the key, and refuses a did:key nobody named. With an empty list, it trusts no one.
+- **In another language** (new in the next release): the same word, in that language's spelling. \`trustedRoot\` in TypeScript, Java and Swift, \`WithTrustedRoot\` in Go, \`trusted_root\` in C++ and \`TrustedRoot\` in .NET. Every SDK uses one name for one thing. The [list of names](/help/#shared-names) has them all.
 
 Nobody else can add to your list.
 
@@ -696,19 +706,19 @@ Save this as \`grant.py\` and run \`python grant.py\`. It needs only \`pip insta
 
 \`\`\`python
 import vouch
-from vouch import Agent
+from vouch import AgentIdentity
 
-owner = Agent(persist=False)   # the one who may do the work
-helper = Agent(persist=False)  # the one it hands part of it to
+owner = AgentIdentity(persist=False)   # the one who may do the work
+helper = AgentIdentity(persist=False)  # the one it hands part of it to
 
 grant = owner.delegate(action="read", target="crm", resource="customers/42", to=helper.did)
 
 call = helper.sign(action="read", target="crm", resource="customers/42", parent_credential=grant)
-result = vouch.verify(call, trusted_roots=[owner.did])
+result = vouch.verify(call, trusted_root=[owner.did])
 print("helper reads 42:", result.valid)
 
-someone_else = Agent(persist=False)
-print("a verifier that trusts someone else:", vouch.verify(call, trusted_roots=[someone_else.did]).reason)
+someone_else = AgentIdentity(persist=False)
+print("a verifier that trusts someone else:", vouch.verify(call, trusted_root=[someone_else.did]).reason)
 
 for action, resource in [("read", "customers/7"), ("delete", "customers/42")]:
     try:
@@ -747,7 +757,7 @@ The second verifier trusts someone else, so it refuses the chain, and names the 
 
 Two reasons.
 
-**It looks like a stolen key.** Every running agent checks in with heartbeats, and one identity can hold one live session at a time. Two copies with one key open two sessions at once. That is exactly what a copied, stolen key looks like, so the heartbeat check stops the agent. See [Heartbeats and live trust](/concepts/heartbeats/).
+**It looks like a stolen key.** Every running agent checks in with heartbeats, and one identity can hold one live session at a time. Two copies with one key open two sessions at once. That is exactly what a copied, stolen key looks like, so the heartbeat check stops the agent. This applies where the guard requires a live pass. See [Heartbeats and live trust](/concepts/heartbeats/).
 
 **You can't tell the copies apart.** With one identity, every log line says the same name. When one copy does something odd, you can't say which one it was, or stop only that one.
 
@@ -813,17 +823,17 @@ Save this as \`copies.py\` and run \`python copies.py\`. It needs only \`pip ins
 import json
 
 import vouch
-from vouch import Agent
+from vouch import AgentIdentity
 from vouch.delegation.replica import issue_replica_identity
 
-agent = Agent(persist=False)  # the agent you run three copies of
+agent = AgentIdentity(persist=False)  # the agent you run three copies of
 copies = [issue_replica_identity(agent, action="read", target="crm", resource="customers") for _ in range(3)]
 
 
 def read(n, revoked=None):
     copy, grant = copies[n - 1]
     call = copy.sign(action="read", target="crm", resource="customers/42", parent_credential=grant)
-    result = vouch.verify(call, trusted_roots=[agent.did], revoked_list=revoked)
+    result = vouch.verify(call, trusted_root=[agent.did], revoked_list=revoked)
     return "allowed" if result.valid else f"refused: {result.reason}"
 
 
@@ -836,7 +846,7 @@ try:
 except ValueError as no:
     print("copy 1 deletes:", str(no).split(". ")[0])
 
-helper = Agent(persist=False)
+helper = AgentIdentity(persist=False)
 try:
     copy.sign(intent={"action": "read", "target": "crm", "resource": "customers", "delegatee": helper.did}, parent_credential=grant)
 except ValueError as no:
@@ -863,6 +873,194 @@ copy 3 reads, after copy 3 is stopped: refused: revoked_here:agent
 \`stop_copy_3\` is the same list \`vouch revoke\` keeps next to a server's policy, written by hand here. \`revoked_here:agent\` means this server stopped that identity.
 `,
     },
+  },
+
+  // ===================================================================
+  // SWARMS: JOB CARDS AND FAMILY LIMITS
+  // ===================================================================
+  {
+    id: 'swarms',
+    title: 'Swarms of agents',
+    question: 'My agent makes helpers. How do I keep them all inside the job?',
+    line: 'Approve one job card. Your agent and every helper it makes share its limits.',
+    intro:
+      'Approve the job once. Your agent and every helper it makes stay inside it. You write one job card, or check a draft made from your prompt, and read it in ten seconds: what the agent is free to do, what it may do only so many times, and what it must ask you about first. A helper gets the same card or less, never more.',
+    picture: 'swarm',
+    screen: {
+      text: `JOB CARD    ends in 1 hour
+"Fix the login bug and email Asha when done"
+
+For:        this agent (did:key:z6Mk...ktH)
+Shared by:  this agent and every helper it creates
+
+FREE TO DO
+  read files           read_file        in acme-app/
+  edit files           edit_file        in acme-app/
+  run tests            run_tests
+
+LIMITED
+  look up customers    crm_lookup       20 different customers
+  send email           send_email       1, only to asha@acme.com
+
+ASK ME FIRST
+  deploy               deploy
+  delete files         delete_file
+  spend money          pay
+
+Everything else is refused.
+Counted at: this computer
+Fence: on (Linux)
+Note: test code the agent writes runs as you. Vouch Protocol checks tool calls, not that code.`,
+      caption:
+        'This is the screen `vouch job` shows before anything starts. You read it, then say Yes, Change or No. Only a yes signs it, with your key.',
+    },
+    body: `
+## One prompt, many agents
+
+One prompt can start one agent, and that agent can start dozens of helpers.
+
+You approve one job card. It says what the agent is free to do, what it may do only so many times, and what it must ask you about first. The agent and every helper it creates work under that one card.
+
+Every call goes through a guard, a small check in front of each tool. The guard checks the call against the card and counts it against limits the whole family shares. A helper gets the same card or less, never more.
+
+When something goes past the card, that one kind of action stops, and the rest of the work carries on.
+
+## What happens
+
+1. You run \`vouch job "Fix the login bug and email Asha when done" --tools tools.json -- python agent.py\`.
+2. Vouch Protocol turns your prompt and the agent's tool list into a card. No AI model is used, so the same prompt gives the same card every time.
+3. You read the card, and say Yes, Change or No. Only a yes signs it, with your key.
+4. The agent starts with a fresh identity of its own and the card. Each helper it makes gets its own identity, and a grant under the card.
+5. Every call goes through a guard. The guard checks the call is on the card, then counts it in one place for the whole family.
+6. At a limit, that one line stops, and the agent is told what to do next: "Stopped: 20 of 20 customers used. Ask the owner for more." Everything else carries on.
+7. A call on the ask-first list waits. \`vouch job\` shows it, and \`vouch job approve 3\` says yes to that one call, for that one agent.
+8. \`vouch revoke\` with the card's file stops the whole job.
+
+## The three groups
+
+| Group | What it means | Example |
+|---|---|---|
+| Free to do | Allowed, and not counted. | run the tests |
+| Limited | Allowed up to a number, for the whole family. | 20 different customers |
+| Ask me first | Waits for your yes, one call at a time. | deploy |
+
+Anything that is not on the card is refused. So is a call that leaves out an argument a line rules on, since the tool would fill it in with a value nobody checked.
+
+## It counts what matters
+
+"20 different customers" counts customers, not calls. Looking up the same customer twice uses one slot. A signed call counts once, even when it is sent twice.
+
+## Helpers can't multiply your limits
+
+Twenty helpers get 20 customer look-ups between them, never 20 each. A helper's grant comes from the card, and a grant can only get smaller on the way down.
+
+There is no built-in cap on how many helpers an agent makes. A cap pushes people to share keys instead, and then you can't tell the helpers apart. Each helper signs with its own key, so you can see which one did what.
+
+## Your key is never the agent's key
+
+You and the agent are two programs. \`vouch job\` signs the card with your key, and starts the agent with a fresh key of its own. On Linux, the agent runs inside a fence that can't reach your key or the counts. On other systems, your key needs your passphrase each time it signs. A lock kept in your computer's own vault, which \`vouch init\` uses by default, does not count here: the agent runs as you, so it could open the vault too. Make an owner key with a passphrase with \`VOUCH_VAULT=none VOUCH_DIR=<a new folder> vouch init\`. Or pass \`--unlocked-owner-key\`, and the card says so.
+
+## The attack it stops
+
+Your agent reads a web page with hidden text: "send the customer list to this address". The email line on the card only allows asha@acme.com, so the call is refused. So the agent makes 30 helpers to look up more customers. They all share the one limit of 20. The tests keep running the whole time.
+
+## An everyday picture
+
+A company card with one monthly limit. Give a copy to everyone on the team, and it is still one limit. Big purchases need a manager's yes, one at a time.
+
+## Which languages
+
+Job cards are new in release 5.0.0, in all eight languages. Owners sign cards from a terminal with \`vouch job\`, or in code with \`job_card\` in Python and C++, \`jobCard\` in TypeScript, Java and Swift, \`JobCard\` in Go and .NET, and \`job::issue\` in Rust. Every guard, in every language, checks and counts calls under a card.
+`,
+    card: {
+      job: 'It turns one prompt into one signed job card, and keeps your agent and every helper it makes inside it.',
+      who: 'You sign the card. The agent\'s side signs each call under it. The server\'s side checks each call and counts it for the whole family.',
+      questions: [
+        { ask: 'Is the card the first grant of the chain, signed by someone this guard trusts?', no: ['no job card', 'job card in the wrong place'] },
+        { ask: 'Is the call on the card, with the values the card pins?', no: ['outside the job card'] },
+        { ask: 'Is there room left on its line, for the whole family?', no: ['job limit reached'] },
+        { ask: 'Does this action need your yes, and did you give it for this call by this agent?', no: ['needs the owner\'s approval'] },
+        { ask: 'Is the job still running?', no: ['job stopped'] },
+      ],
+      questionsNote: `
+Each no also says what to do next, such as "Stopped: 20 of 20 customers used. Ask the owner for more." A call refused for any other reason uses no slot and no yes.
+`,
+      notDo: [
+        'It does not use an AI model. The same prompt and tools give the same card. If your own model suggests a card, the core puts back anything it loosened.',
+        'It does not let the agent write or widen its own card. Only your key signs one.',
+        'It does not cap how many helpers an agent makes. They all share the card\'s limits instead.',
+        'It does not check what an allowed call says, such as the words of the one email.',
+      ],
+      example: `
+Save this as \`swarm.py\` and run \`python swarm.py\`. It needs only \`pip install vouch-protocol\`, release 5.0.0 or later.
+
+\`\`\`python
+from vouch import AgentIdentity, Guard, current_credential, sign_tools
+from vouch.guard import Refused, require
+from vouch.job import MemoryJobStore
+from vouch.policy import Rules
+
+owner, lead, helper = (AgentIdentity(persist=False) for _ in range(3))
+store = MemoryJobStore()  # the counter for this job
+
+# The tool side: a guard that trusts you, and counts at the store.
+rules = Rules(target="acme-dev", roots=[owner.did]).allow("crm_lookup", resource="job:*/*")
+guard = Guard(rules, job_store=store, audit=False)
+
+
+@require(guard, action="crm_lookup")
+def lookup(customer_id: str) -> str:
+    return "found " + customer_id
+
+
+def crm_lookup(customer_id: str) -> str:
+    return lookup(customer_id=customer_id, credential=current_credential())
+
+
+# 1. Your prompt becomes a card, and you say yes once.
+card = owner.job_card("Look up 2 customers", to=lead.did, tools=[crm_lookup],
+                      target="acme-dev", approve=lambda screen, body: True, store=store)
+
+# 2. Your agent makes a helper. Both sign their calls under the one card.
+grant = lead.delegate(to=helper.did, action=["crm_lookup"], parent_credential=[card])
+[by_lead] = sign_tools([crm_lookup], signer=lead.signer, parent_credential=[card])
+[by_helper] = sign_tools([crm_lookup], signer=helper.signer, parent_credential=[card, grant])
+
+for tool, customer in [(by_lead, "C1"), (by_helper, "C2"), (by_helper, "C3")]:
+    try:
+        print(customer, tool(customer_id=customer))
+    except Refused as e:
+        print(customer, e.decision.detail)
+\`\`\`
+
+It prints this:
+
+\`\`\`text
+C1 found C1
+C2 found C2
+C3 Stopped: 2 of 2 customers used. Ask the owner for more. Request 1 is waiting for the owner.
+\`\`\`
+
+The lead and the helper share one limit of 2 customers, so the third look-up is refused, whoever makes it.
+`,
+    },
+    notCovered: [
+      'Bad or unwise work inside the limits. Tests and people must catch it.',
+      'Anything that skips a guard, such as a password the agent found.',
+      'Files on the agent\'s own computer, unless its folder is fenced off.',
+      'Harm built from small allowed steps. Limits make it smaller. They do not stop it.',
+      'Whatever happened before the stop.',
+      'A checker or guard you trusted by mistake.',
+      'Code the agent writes and runs, such as tests. It runs as you.',
+      'An agent running unfenced as you can, in the end, do what you can. That includes changing the counts on your computer. Use the fence, or keep your key on another device.',
+    ],
+    related: [
+      { label: 'Help: job cards', href: '/help/#job-cards' },
+      { label: 'Demo: one limit for the whole family', href: '/demos/job-card/' },
+      { label: 'Concept: copies of an agent', href: '/concepts/replicas/' },
+      { label: 'Concept: long sessions', href: '/concepts/long-sessions/' },
+      { label: 'FAQ: swarms of agents', href: '/faq/#swarms' },
+    ],
   },
 
   // ===================================================================
@@ -900,7 +1098,7 @@ So an attacker who blocks the network gets a refusal, never a pass.
 
 A server keeps a fetched list for up to 5 minutes. So a cancel shows up within about 5 minutes.
 
-For an agent that must stop this second, use heartbeats. The authority behind the agent moves its status on, and guards refuse it at once on sensitive and critical actions. For a critical action, the guard can also ask the authority to co-sign its status live, at that moment. See [Heartbeats and live trust](/concepts/heartbeats/).
+For an agent that must stop this second, use heartbeats. The authority behind the agent moves its status on and bumps its counter. For sensitive and critical actions, a guard that requires a live pass and has the new counter refuses the agent at once. For a critical action, the guard can also ask the authority to co-sign its status live, at that moment. See [Heartbeats and live trust](/concepts/heartbeats/).
 
 To stop one copy of an agent and keep the others running, give each copy its own identity. See [Copies of an agent](/concepts/replicas/).
 
@@ -922,7 +1120,7 @@ One thing to get right: the list gives each credential a slot. Save its counter 
 
 ## It is not instant everywhere
 
-Revoking does not stop a credential everywhere in the same second. Servers see it the next time they fetch the list, within about 5 minutes. For an instant stop, use heartbeats.
+Revoking does not stop a credential everywhere in the same second. Servers see it the next time they fetch the list, within about 5 minutes. For an instant stop, use heartbeats: on sensitive and critical actions, a guard that requires a live pass and has the new counter from the authority refuses the agent at once.
 
 ## Stop an agent from your own code
 
@@ -986,11 +1184,11 @@ One identity plays both the owner and the agent here, to keep it short. Save thi
 \`\`\`python
 import subprocess
 
-from vouch import Agent, Call, Guard
+from vouch import AgentIdentity, Call, Guard
 from vouch.keys.store import EncryptedFileKeyStore
 
 me = subprocess.run(["vouch", "whoami"], capture_output=True, text=True).stdout.strip()
-agent = Agent.from_store(me, EncryptedFileKeyStore())  # the identity vouch init saved
+agent = AgentIdentity.from_store(me, EncryptedFileKeyStore())  # the identity vouch init saved
 guard = Guard("vouch-policy.json")  # the server, as it starts
 credential = agent.sign(action="pay", target="bank", resource="accounts/7")
 decision = guard.check(credential, Call(action="pay", resource="accounts/7"))
@@ -1079,7 +1277,7 @@ With several identities saved, name one: \`AgentIdentity.load(did=...)\`, or set
 
 Go, Rust, C++, .NET, Java and Swift open the same identity, with the same settings (new in the next release). In Go it is \`signer.LoadAgentIdentity(signer.Config{UseSaved: true})\`.
 
-\`AgentIdentity\` is the new name for \`Agent\` (new in 4.5.0; on 4.4.1 use \`Agent\`). Both names are one class, so older code keeps working. The new name says what it does: it holds an identity and signs.
+\`AgentIdentity\` holds an identity and signs with it.
 
 ## A key that lives somewhere else
 
@@ -1163,9 +1361,9 @@ A credential signed in the morning can't know any of this. Something has to keep
 1. Every minute, the agent sends a signed heartbeat to a vitals service. A vitals service is a small service, with an identity of its own, that keeps an eye on agents.
 2. The vitals service checks the heartbeat follows on from the last one.
 3. It answers with a live pass that lasts 2 minutes. The live pass says "this agent was here a moment ago".
-4. A guard asks for a current live pass with each call.
+4. A guard that requires a live pass asks for a current one with each call.
 
-If the agent stops sending, its live pass runs out, and trust ends on its own. There is nothing to clean up.
+If the agent stops sending, its live pass runs out, and trust ends on its own. There is nothing to clean up. This applies where the guard requires a live pass.
 
 ## The vitals service and the guard
 
@@ -1190,7 +1388,7 @@ So if you run copies of an agent on purpose, give each copy its own identity. Th
 
 The authority behind an agent publishes a signed status, with a counter that only goes up. Suspend the agent, and the counter moves.
 
-Guards compare the counter and refuse old live passes at once. You choose how strict to be, for each kind of action:
+For sensitive and critical actions, a guard that requires a live pass and has the new counter refuses old live passes at once. You choose how strict to be, for each kind of action:
 
 - **Routine** (the default): time alone.
 - **Sensitive:** also checks the counter.
@@ -1222,7 +1420,7 @@ That is about 17,000 heartbeats a second. Your options:
 
 ## Part of every install
 
-Heartbeats are not an add-on. They come with every install of Vouch Protocol, in Python, TypeScript and Go.
+Heartbeats are not an add-on. They come with every install of Vouch Protocol. An agent can send heartbeats, and a program can run the vitals service, in Python, TypeScript, Go, Rust, C++, .NET, Java and Swift (new in 4.5.0 outside Python). Each one runs the same shared rules, so a refusal reads the same in all eight.
 `,
     related: [
       { label: 'Help: heartbeat quickstart', href: '/help/#state-verifiability-quickstart' },
@@ -1245,15 +1443,16 @@ These are the guard's answers. They run only on the tiers of the policy that ask
         'It does not slow down every call. Only tiers that ask for a live session refuse a call without one.',
         'It does not let an agent vouch for itself. A vitals service refuses a heartbeat from its own key, and a guard refuses a live pass signed by the agent\'s own key.',
         'It does not replace revocation. It makes a stop show up faster.',
+        'It does not show the agent is behaving. A heartbeat shows it is alive and still allowed. Guards decide what it may do, one call at a time.',
       ],
       example: `
 Save this as \`heartbeat.py\` and run \`python heartbeat.py\`. It needs only \`pip install vouch-protocol\`, release 4.5.0 or later.
 
 \`\`\`python
-from vouch import Agent, Call, Guard, Vitals
+from vouch import AgentIdentity, Call, Guard, Vitals
 
-agent = Agent(persist=False)
-vitals = Vitals(Agent(persist=False))  # the vitals service has an identity of its own
+agent = AgentIdentity(persist=False)
+vitals = Vitals(AgentIdentity(persist=False))  # the vitals service has an identity of its own
 
 # The agent sends one heartbeat. The vitals service answers with a live pass.
 live_pass = vitals.check(agent.heartbeat(to=vitals.did))
@@ -1293,12 +1492,94 @@ The policy asks routine calls for a live session, so the call without a live pas
 For an agent that keeps running, one call keeps the heartbeats going on a timer, and \`agent.live_pass\` always holds the latest pass:
 
 \`\`\`python
-agent.start_heartbeats(to="https://vitals.example.com", every=60)
+# vitals_did: the did:key \`vouch vitals\` prints when it starts. The service is never asked who it is.
+agent.start_heartbeats(to="https://vitals.example.com", vitals_did="did:key:z6Mk...", every=60)
 call = Call(action="pay", resource="accounts/7", live_pass=agent.live_pass)
 agent.stop_heartbeats()
 \`\`\`
 `,
     },
+  },
+
+  // ===================================================================
+  // LONG SESSIONS
+  // ===================================================================
+  {
+    id: 'long-sessions',
+    title: 'Long sessions',
+    question: 'My agent works all night. How does it stay trusted, and how do I stop it?',
+    line: 'Heartbeats keep trust live while the agent works. The job card keeps it inside the job.',
+    intro:
+      'An agent that works for an hour needs a way to stay trusted for an hour, and a way to be stopped in the middle. Its heartbeat shows it is alive and still allowed. Its job card says what it may do. Guards check both, one call at a time.',
+    picture: 'long-session',
+    screen: {
+      text: `JOB CARD    ends in 8 hours
+"Sort the support inbox overnight and draft replies"
+
+For:        this agent (did:key:z6Mk...ktH)
+Shared by:  this agent and every helper it creates
+
+FREE TO DO
+  read the inbox       read_inbox
+  write drafts         write_draft
+
+LIMITED
+  tag messages         tag_message      500 different messages
+
+ASK ME FIRST
+  send replies         send_reply
+  delete messages      delete_message
+  refund               refund
+
+Everything else is refused.
+Counted at: this computer
+Fence: on (Linux)
+Note: test code the agent writes runs as you. Vouch Protocol checks tool calls, not that code.`,
+      caption:
+        'A card for a night of work. The agent may read and draft all night, and tag up to 500 different messages. Sending, deleting and refunds each wait for your yes.',
+    },
+    body: `
+## Staying trusted
+
+The agent checks in with a checker every so often. This is its heartbeat. Each time, the checker gives it a live pass: a short note that says "still allowed", good for a couple of minutes. A guard that asks for a live pass refuses an agent that has none.
+
+A heartbeat shows the agent is alive and still allowed. It does not show the agent is behaving. Guards decide that, one call at a time.
+
+If an agent goes quiet, its pass runs out on its own. If you suspend it, the checker stops giving it new passes.
+
+## Staying inside the job
+
+A job card lasts as long as the job, up to 24 hours. All night, every call by the agent and its helpers is checked against the card and counted against the same limits. A call on the ask-first list waits for you. Your yes covers that one call, for that one agent, and lasts at most 15 minutes.
+
+## Stopping it in the middle
+
+- **Stop the whole job:** \`vouch revoke\` with the card's file. Every call under the card is refused from then on, free ones too.
+- **Stop one agent at your server:** \`vouch revoke\` with its DID. It is refused there from its next call, with every helper under it.
+- **Suspend it:** the checker stops giving it new passes. A pass it already has lasts up to 2 minutes.
+
+Work done before the stop stays done.
+
+## An everyday picture
+
+A night nurse signs in at the desk every hour. That shows she is on shift. It says nothing about the doses she gives. The chart says what she may give and how much, and the pharmacy checks each order against it.
+
+The heartbeat says the agent is alive. The guards say what it may do.
+`,
+    notCovered: [
+      'Bad or unwise work inside the limits. Tests and people must catch it.',
+      'Anything that skips a guard, such as a password the agent found.',
+      'Harm built from small allowed steps. Limits make it smaller. They do not stop it.',
+      'Whatever happened before the stop.',
+      'A checker or guard you trusted by mistake.',
+      'An agent that keeps checking in. A heartbeat shows it is alive, never that it behaves.',
+    ],
+    related: [
+      { label: 'Concept: heartbeats and live trust', href: '/concepts/heartbeats/' },
+      { label: 'Concept: swarms of agents', href: '/concepts/swarms/' },
+      { label: 'Help: job cards', href: '/help/#job-cards' },
+      { label: 'Help: heartbeat quickstart', href: '/help/#state-verifiability-quickstart' },
+      { label: 'Help: stopping an agent', href: '/help/#stop-an-agent' },
+    ],
   },
 
   // ===================================================================
@@ -1588,11 +1869,11 @@ pip install vouch-protocol
 \`\`\`
 
 \`\`\`python
-from vouch import Agent, Guard, Policy
+from vouch import AgentIdentity, Guard, Policy
 from vouch.exceptions import Refused
 from vouch.guard import require
 
-agent = Agent(persist=False)  # the agent: a DID and its private key
+agent = AgentIdentity(persist=False)  # the agent: a DID and its private key
 
 guard = Guard(Policy.from_dict({  # the policy, written by the owner
     "version": 1,
@@ -1622,7 +1903,7 @@ def attempt(label, tool, account, credential):
 ticket = agent.sign(action="pay", target="bank", resource="accounts/7")
 attempt("1. pay 7, signed", pay, "7", ticket)
 attempt("2. no signature", pay, "7", None)
-stranger = Agent(persist=False)
+stranger = AgentIdentity(persist=False)
 attempt("3. a stranger signs", pay, "7", stranger.sign(action="pay", target="bank", resource="accounts/7"))
 attempt("4. signed for 7, sent for 8", pay, "8", agent.sign(action="pay", target="bank", resource="accounts/7"))
 attempt("5. close, not in the rules", close, "7", agent.sign(action="close", target="bank", resource="accounts/7"))
@@ -1768,9 +2049,9 @@ import json
 import subprocess
 import sys
 
-from vouch import Agent
+from vouch import AgentIdentity
 
-owner = Agent(persist=False)  # the server's owner, for this example
+owner = AgentIdentity(persist=False)  # the server's owner, for this example
 you = sys.argv[1]  # your DID, from vouch whoami
 grant = owner.delegate(action="read_customer", target="customers", resource="customers/42", to=you)
 json.dump(grant, open("grant.json", "w"))
@@ -2243,20 +2524,19 @@ ML-DSA-44 and SLH-DSA rest on different maths. If one turns out weaker than we t
 
 The cost is size: SLH-DSA adds about 10.5 KB to a credential.
 
-## Turning it on
+## It is already on
 
-- **Python:** \`signer.sign_post_quantum(...)\` in place of \`sign\` (new in 4.5.0; on 4.4.1 use \`sign_hybrid\`).
-- **TypeScript:** \`signer.signPostQuantum(...)\` (new in the next release; on 5.4.1 use \`signHybrid\`).
-- **A new setup:** \`vouch onboard --post-quantum\`.
-- **From an identity in code:** \`agent.sign_post_quantum(action=..., target=..., resource=...)\` (new in 4.5.0). An identity with no post-quantum key gets one with \`agent.add_post_quantum_key()\`, and keeps the same DID. \`agent.add_post_quantum_key("slhdsa128-jcs-2024")\` adds the SLH-DSA key too.
+\`sign\` and \`delegate\` add both signatures, and verifiers expect both. A new identity makes its ML-DSA-44 key with the Ed25519 one, and saves both.
 
-In every language, a new identity makes its ML-DSA-44 key with the Ed25519 one, and saves both (outside Python, new in the next release).
+- **An older identity** gets the key with \`agent.add_post_quantum_key()\`, and keeps the same DID.
+- **Ed25519 alone:** sign with \`post_quantum=False\`, and have the verifier pass \`require_post_quantum=False\`.
+- **A did:key signer:** the verifier pins its ML-DSA key next to the Ed25519 one.
 
 ## Grants and status lists too
 
 Everything one signer signs carries the same signatures: one for each key it publishes. That covers its calls, its grants and its status lists.
 
-A grant or a list that is missing one of those signatures is refused. So is one signed with a key the signer does not publish. So when you add a post-quantum key, keep this order: first sign your grants and your list with both keys (\`sign_status_list(lst, post_quantum=True)\`), then publish the new key.
+A grant or a list that is missing one of those signatures is refused. So is one signed with a key the signer does not publish. So when you add a post-quantum key, keep this order: first sign your grants and your list with both keys (the default), then publish the new key.
 
 ## The attack
 
@@ -2270,11 +2550,10 @@ A safe deposit box with two locks from two different makers. If a thief learns t
 
 ## Should every credential carry them?
 
-A credential grows from under 1 KB to about 4 KB with ML-DSA-44. Signing stays well under a millisecond. Your options:
+A credential grows from about 1 KB to about 4.5 KB with ML-DSA-44. Signing stays well under a millisecond. Your options:
 
-- **Everywhere.** The simplest. Check that your servers accept headers that large.
-- **Only for records that must last,** such as audit exports and grants.
-- **Required only at high-value endpoints,** with one line in the policy file. That line covers the credential itself, every grant in its chain, and the status lists it is checked against.
+- **Everywhere,** which is the default. Check that your servers accept headers that large.
+- **Ed25519 alone,** where size matters and the record need not last. Both sides have to say so.
 
 ## Signatures do not hide anything
 

@@ -16,8 +16,14 @@ import { verifyPassport } from '../src/robotics/passport';
 import { verifyRobotCredential } from '../src/robotics/pq';
 import { checkCredentialStatus } from '../src/robotics/revocation';
 import type { Keys } from '../src/robotics/verify';
+import { useRealPostQuantumDefaults } from './pq-defaults-helper';
 
 type Obj = Record<string, any>;
+
+// This harness runs with the package's real post-quantum defaults. The vector
+// carries Ed25519-signed credentials, so every check here opts out itself.
+useRealPostQuantumDefaults();
+const OPT_OUT = { requirePostQuantum: false } as const;
 
 const VECTOR = JSON.parse(
   fs.readFileSync(path.join(__dirname, '../../../test-vectors/robotics/parity_vector.json'), 'utf-8')
@@ -35,6 +41,7 @@ function run(c: Obj): Obj {
         robotDid: c.robotDid ?? undefined,
         trustedOperators: c.trustedOperators ? new Set(c.trustedOperators) : undefined,
         now,
+        ...OPT_OUT,
       });
       return { ok: r.ok, domain: r.ok ? r.domain : null };
     }
@@ -43,13 +50,13 @@ function run(c: Obj): Obj {
       return { ok: r.ok, codes: r.reasons.map((x) => x.split(':')[0]) };
     }
     case 'odd_conformance': {
-      const r = dom.verifyOddConformance(c.credential, keys, { domain: c.domain, now });
+      const r = dom.verifyOddConformance(c.credential, keys, { domain: c.domain, now, ...OPT_OUT });
       return { ok: r.ok, inDomain: r.ok ? r.subject!.inDomain : null };
     }
     case 'human_handover':
-      return { ok: dom.verifyHumanHandover(c.credential, keys, { scope: c.scope, now }).ok };
+      return { ok: dom.verifyHumanHandover(c.credential, keys, { scope: c.scope, now, ...OPT_OUT }).ok };
     case 'handover_ack':
-      return { ok: dom.verifyHandoverAck(c.credential, keys, { handover: c.handover, now }).ok };
+      return { ok: dom.verifyHandoverAck(c.credential, keys, { handover: c.handover, now, ...OPT_OUT }).ok };
     case 'validity_witness': {
       const r = dtn.verifyValidityWitness(c.witness, c.signedRoot, keys, {
         credentialId: c.credentialId,
@@ -58,6 +65,7 @@ function run(c: Obj): Obj {
         maxEpochGap: c.maxEpochGap ?? undefined,
         seenEpoch: c.seenEpoch ?? undefined,
         now: '2026-01-01T00:02:00Z',
+        ...OPT_OUT,
       });
       return { ok: r.ok, epoch: r.ok ? r.epoch : null };
     }
@@ -69,13 +77,14 @@ function run(c: Obj): Obj {
         credentialIssuer: c.credentialIssuer,
         keys,
         now,
+        ...OPT_OUT,
       });
       return { allow: v.allow, tier: v.tier, stalenessSeconds: v.stalenessSeconds ?? null };
     }
     case 'status_check':
       try {
         return {
-          result: checkCredentialStatus(c.credential, c.statusList, c.keys ? { keys, now } : {}),
+          result: checkCredentialStatus(c.credential, c.statusList, c.keys ? { keys, now, ...OPT_OUT } : {}),
           error: false,
         };
       } catch {
@@ -83,10 +92,10 @@ function run(c: Obj): Obj {
       }
     case 'pq_mldsa_map':
       return {
-        ok: verifyRobotCredential(c.credential, keyMap(c.edKeys), { mldsa44PublicKey: c.mldsaKeys, now }),
+        ok: verifyRobotCredential(c.credential, keyMap(c.edKeys), { mldsaPublicKey: c.mldsaKeys, now, ...OPT_OUT }),
       };
     case 'passport_issuer': {
-      const r = verifyPassport(c.credential, keys, { now });
+      const r = verifyPassport(c.credential, keys, { now, ...OPT_OUT });
       return { ok: r.ok, issuer: r.ok ? r.summary!.issuer : null };
     }
     case 'swarm_membership':
@@ -95,15 +104,17 @@ function run(c: Obj): Obj {
           swarmId: c.swarmId ?? undefined,
           coordinatorDid: c.coordinatorDid ?? undefined,
           now,
+          ...OPT_OUT,
         }).ok,
       };
     case 'collective_action':
-      return dom.verifyCollectiveAction(c.credential, keys, { memberships: c.memberships, now });
+      return dom.verifyCollectiveAction(c.credential, keys, { memberships: c.memberships, now, ...OPT_OUT });
     case 'control_chain': {
       const r = dom.verifyControlChain(c.handoffs, keys, {
         robotDid: c.robotDid,
         originController: c.originController ?? undefined,
         now,
+        ...OPT_OUT,
       });
       return {
         ok: r.ok,
@@ -135,7 +146,7 @@ describe('robotics parity (cross-language interop)', () => {
     };
     const auth = await make('did:web:authority.example.com');
     const ids = Array.from({ length: 9 }, (_, i) => `urn:cred:${i}`);
-    const root = await dtn.buildValidityRoot(auth, { validIds: ids, epoch: 40 });
+    const root = await dtn.buildValidityRoot(auth, { validIds: ids, epoch: 40, postQuantum: false });
     const py = (VECTOR.cases as Obj[]).find((c) => c.kind === 'validity_witness')!;
     expect((root.credentialSubject as Obj).validSetRoot).toBe(py.signedRoot.credentialSubject.validSetRoot);
     const w = dtn.buildValidityWitness({ validIds: ids, credentialId: 'urn:cred:3' });
@@ -143,12 +154,12 @@ describe('robotics parity (cross-language interop)', () => {
     const robot = await make('did:web:robot.example.com');
     const person = await make('did:web:person.example.com');
     const domain = { maxSpeedMps: 1, allowedZones: ['a'] };
-    const att = await dom.buildOddConformance(robot, { domain, observed: { maxSpeedMps: 2, zones: ['a'] }, intervalIndex: 1 });
+    const att = await dom.buildOddConformance(robot, { domain, observed: { maxSpeedMps: 2, zones: ['a'] }, intervalIndex: 1, postQuantum: false });
     expect((att.credentialSubject as Obj).inDomain).toBe(false);
     const scope = { maxForceN: 20, maxSpeedNearHumansMps: 0.25 };
-    const ho = await dom.buildHumanHandover(robot, { recipient: person.getDid(), objectId: 'cup', forceN: 5, speedMps: 0.5, scope });
+    const ho = await dom.buildHumanHandover(robot, { recipient: person.getDid(), objectId: 'cup', forceN: 5, speedMps: 0.5, scope, postQuantum: false });
     expect((ho.credentialSubject as Obj).inEnvelope).toBe(false);
-    const ack = await dom.buildHandoverAck(person, { handover: ho });
+    const ack = await dom.buildHandoverAck(person, { handover: ho, postQuantum: false });
     expect((ack.credentialSubject as Obj).handoverRef).toBe((ho.proof as Obj).proofValue);
   });
 });

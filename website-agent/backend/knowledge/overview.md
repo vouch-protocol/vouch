@@ -20,19 +20,28 @@ Vouch Protocol replaces "bot-prod did it" with something you can check:
 
 "did:web:claims-agent issued a signed credential at 14:02:18 UTC, authorizing action=submit_claim, target=HC-001, with an Ed25519 proof and an ML-DSA-44 proof, verifiable against the agent's published DID Document, with the issuer's DID present in the registry of trusted principals and not revoked."
 
+## Can Vouch Protocol tell if my agent is still doing what I meant?
+
+No. It checks each guarded action against the limits you set, and it records signed actions.
+
 ## Layers
 
-1. **Credential layer**: Verifiable Credentials 2.0, with intent fields (what the agent wants to do) specific to the protocol. Signed with Ed25519 by default. A post-quantum profile is available for deployments that want to plan ahead.
+1. **Credential layer**: Verifiable Credentials 2.0, with intent fields (what the agent wants to do) specific to the protocol. Signed twice by default, with Ed25519 and with ML-DSA-44 (post-quantum), and verifiers expect both.
 2. **State Verifiability layer**: LivePass credentials that carry a trust score that decays over time.
-   - Agents renew them with the Heartbeat Protocol. It includes behavioral attestation and a canary commitment chain, which catches an agent that has silently failed.
+   - Agents renew them with the Heartbeat Protocol. A heartbeat carries the agent's own summary of what it did, and a canary commitment chain, which catches an agent that has silently failed. A heartbeat shows the agent is alive and still allowed, never that it behaves. Guards decide what it may do, one call at a time.
    - Authority Freshness adds the authority's own state to the same decision. An authority publishes a signed `AuthorityState` with a counter that only goes up.
-   - For a high-consequence action, a verifier refuses a live pass minted under an older counter, even when its time-decay trust still passes.
+   - For a high-consequence action, a verifier refuses a live pass minted under an older counter, even when its time-decay trust still passes. This applies to sensitive and critical actions, where the guard requires a live pass and has the new counter from the authority.
 3. **Delegation layer**: chains of credentials that prove an action was authorized down a line of principals (the people or agents handing on authority).
    - Each link carries the signed grant it came from.
    - No link may be broader than the one before it on action, target, resource, time, rate, or policy.
+   - A job card is one grant the owner signs for a whole job. The agent and every helper it makes work under it and share its limits (new in 5.0.0, see Swarms of Agents and Job Cards).
 4. **Revocation layer**: two ways to cancel.
    - A DID-level revocation registry kills a whole key.
    - BitstringStatusList retracts one credential at a time.
+
+## Swarms of agents
+
+Approve the job once. Every helper stays inside it. The owner writes one job card, or checks a draft made from the prompt, and signs it once: what the agent is free to do, what it may do only so many times, and what it must ask about first. The agent and every helper it makes share one set of limits. Hit a limit, and only that kind of action stops. The rest carries on. Start one with `vouch job "<prompt>" --tools tools.json -- python agent.py`. Full reference: Swarms of Agents and Job Cards.
 
 ## Cryptographic profile
 
@@ -50,7 +59,7 @@ Release 4.0 is a simplification. The protocol is the same. There are fewer ways 
   - always applies the rules.
 - **One policy file.** `vouch-policy.json` says who may call, what each caller may do, how old a credential may be and what the network settings are. Every guard, the MCP signer, the vitals service, the sidecar and the media server read it. `vouch policy init --root yourcompany.com` writes one that works as it is, and `vouch policy check` checks one.
 - **One sidecar.** The Go `vouch-sidecar` is the signing sidecar for every language. `vouch sidecar` and `vouch-sidecar-ts` find and start it.
-- **One key variable.** `VOUCH_KEY` names the signing key: a key file, `keyring:<did>`, `kms:aws:<key>`, the key itself, or `ephemeral`.
+- **One key variable.** `VOUCH_KEY` names the signing key: a key file, `kms:aws:<key>`, the key itself, or `ephemeral`.
 - **One package, small import.** `pip install vouch-protocol` is the core. Each profile, server, guard adapter and framework integration is an extra of the same name. `import vouch` gives you 46 names. The rest lives under `vouch.crypto`, `vouch.did`, `vouch.keys`, `vouch.identity`, `vouch.delegation`, `vouch.status`, `vouch.heartbeat`, `vouch.accountability`, `vouch.profiles`, `vouch.servers`, `vouch.tools` and `vouch.integrations`.
 
 ## SDKs
@@ -100,6 +109,7 @@ On ROS 2, the `vouch_ros2` action gate lets only signed actions that fit the rob
 - `vouch history <did>` reads every local record about one agent and checks each one.
 - A team that already runs SPIFFE or SPIRE (workload identity systems) can tie an agent to the workload it runs as. Then a stolen credential sent from another workload is refused.
 - The HTTP guard adapters can read the caller's SPIFFE ID from the verified TLS client certificate (Python, TypeScript and Go).
+- New in the next release: a guard in Rust, C++, .NET, Java and Swift reads the caller's SPIFFE ID from that certificate too.
 
 See python-sdk.md, typescript-sdk.md and go-sidecar.md.
 
@@ -132,7 +142,7 @@ https://github.com/vouch-protocol/vouch
 
 ## Accountable-autonomy runtime
 
-These five modules record and limit what an agent does after it's already authorized. They make harm hard to hide, even if the agent itself is misaligned (working against its owner's goals):
+These five modules record and limit what an agent does after it's already authorized. They make what an agent did hard to hide, even if the agent itself is misaligned (working against its owner's goals):
 
 - Reasoned Action Proofs (`vouch.profiles.reasoning`): the agent states why it acted, and can't fabricate or rewrite that reason.
 - Proof of Deliberation (`vouch.profiles.reasoning.deliberation`): irreversible actions wait out a challenge window, and a human can veto them.

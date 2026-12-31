@@ -14,7 +14,7 @@ import { describe, expect, it } from 'vitest';
 
 import { Signer, Verifier, generateIdentity } from '../src';
 import { buildProof, proofNamesIssuer, signerVerificationMethod, verifyProof } from '../src/data-integrity';
-import { generateMLDSA44KeyPair, verifyDualProof } from '../src/data-integrity-hybrid';
+import { generateMLDSAKeyPair, verifyDualProof } from '../src/data-integrity-hybrid';
 
 const INTENT = { action: 'read', target: 'users', resource: 'https://api.example.com/v1/users' };
 
@@ -64,15 +64,15 @@ describe('did:key key names', () => {
     const cred = (await signer.sign({ intent: INTENT })) as unknown as Record<string, unknown>;
     const proof = cred.proof as Record<string, unknown>;
     expect(proof.verificationMethod).toBe(`${did}#${mb}`);
-    const out = await Verifier.verify(cred, undefined, 30, { trustedRoots: [did], replayStore: false });
-    expect(out.isValid).toBe(true);
+    const out = await Verifier.verify(cred, undefined, 30, { trustedRoot: [did], replayStore: false });
+    expect(out.valid).toBe(true);
   });
 
   it('the earlier #key-1 name and the earlier form verify; other names are refused', async () => {
     const { signer, did, key, publicKeyJwk } = await didKeySigner();
     const cred = (await signer.sign({ intent: INTENT })) as unknown as Record<string, unknown>;
     const check = async (c: Record<string, unknown>) =>
-      (await Verifier.verify(c, publicKeyJwk, 30, { trustedRoots: [did], replayStore: false })).isValid;
+      (await Verifier.verify(c, publicKeyJwk, 30, { trustedRoot: [did], replayStore: false })).valid;
     expect(await check(resigned(cred, key, `${did}#key-1`))).toBe(true);
     // Signed before this release: #key-1 and no proof @context.
     expect(await check(resigned(cred, key, `${did}#key-1`, true))).toBe(true);
@@ -115,9 +115,9 @@ describe('proof @context', () => {
   it('a did:key proof set with @context verifies, and tampering a member context fails', async () => {
     const keys = await generateIdentity();
     const did = `did:key:${keys.publicKeyMultikey}`;
-    const ml = generateMLDSA44KeyPair();
-    const signer = new Signer({ privateKey: keys.privateKeyJwk, did, mldsa44Key: ml });
-    const cred = (await signer.signHybrid({ intent: INTENT })) as unknown as Record<string, unknown>;
+    const ml = generateMLDSAKeyPair();
+    const signer = new Signer({ privateKey: keys.privateKeyJwk, did, mldsaKey: ml });
+    const cred = (await signer.signPostQuantum({ intent: INTENT })) as unknown as Record<string, unknown>;
     const proofs = cred.proof as Array<Record<string, unknown>>;
     expect(proofs[0].verificationMethod).toBe(`${did}#${keys.publicKeyMultikey}`);
     expect(proofs[1].verificationMethod).toBe(`${did}#key-2`);

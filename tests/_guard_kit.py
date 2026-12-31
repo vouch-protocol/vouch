@@ -13,7 +13,7 @@ from vouch import Signer
 from vouch.delegation.grants import chain_links
 from vouch.guard import Guard
 from vouch.keys import generate_identity
-from vouch.replay import MemoryNonceTracker
+from vouch.replay import MemoryReplayStore
 from vouch.policy import Policy
 from vouch.status.list import StatusList, build_status_list_entry
 
@@ -59,7 +59,7 @@ def guard(
     sections.setdefault("checks", {"revocation": False})
     return Guard(
         policy(trust, rules, target=target, **sections),
-        replay_store=store if store is not None else MemoryNonceTracker(),
+        replay_store=store if store is not None else MemoryReplayStore(),
         status_fetch=status_fetch,
     )
 
@@ -126,7 +126,7 @@ class World:
                 ],
                 checks={"revocation": revocation},
             ),
-            replay_store=store if store is not None else MemoryNonceTracker(),
+            replay_store=store if store is not None else MemoryReplayStore(),
             status_fetch=self.fetch,
         )
 

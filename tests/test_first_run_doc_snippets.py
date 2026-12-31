@@ -72,7 +72,9 @@ def _sources(topic: str) -> List[str]:
 def _run(code: str, tmp_path: Path) -> List[str]:
     home = tmp_path / "home"
     home.mkdir(exist_ok=True)
-    env = {k: v for k, v in os.environ.items() if not k.startswith("VOUCH_")}
+    env = {
+        k: v for k, v in os.environ.items() if not (k.startswith("VOUCH_") and k != "VOUCH_VAULT")
+    }
     env.update(HOME=str(home), USERPROFILE=str(home), PYTHONPATH=str(REPO))
     script = tmp_path / "snippet.py"
     script.write_text(code)
@@ -182,7 +184,9 @@ def test_every_runnable_cli_example_runs_in_order(tmp_path):
     shim = shims / "vouch"
     shim.write_text(f'#!/bin/sh\nexec "{sys.executable}" -m vouch.cli "$@"\n')
     shim.chmod(0o755)
-    env = {k: v for k, v in os.environ.items() if not k.startswith("VOUCH_")}
+    env = {
+        k: v for k, v in os.environ.items() if not (k.startswith("VOUCH_") and k != "VOUCH_VAULT")
+    }
     env.update(
         HOME=str(home),
         USERPROFILE=str(home),
@@ -227,7 +231,9 @@ def test_the_documented_delegate_example_works_end_to_end(tmp_path):
     if sys.platform == "win32":
         pytest.skip("the examples are POSIX shell lines")
     example = EXAMPLES["delegate"][0]
-    env = {k: v for k, v in os.environ.items() if not k.startswith("VOUCH_")}
+    env = {
+        k: v for k, v in os.environ.items() if not (k.startswith("VOUCH_") and k != "VOUCH_VAULT")
+    }
     env["PYTHONPATH"] = str(REPO)
 
     def vouch(home, *args):
@@ -261,6 +267,15 @@ def test_the_documented_delegate_example_works_end_to_end(tmp_path):
     signed = vouch(delegatee, "sign", json.dumps(intent), "--json", "--parent", "grant.json")
     assert signed.returncode == 0, signed.stderr
     (tmp_path / "cred.json").write_text(signed.stdout)
+    # A did:key names its Ed25519 key alone. The grant also carries an ML-DSA
+    # proof, so the delegatee pins the issuer's ML-DSA key, given out of band.
+    from vouch.keys import KeyManager
+
+    issuer_keys = KeyManager(key_dir=str(issuer / ".vouch" / "keys"))
+    pin = {"ed25519": issuer_did[len("did:key:") :]}
+    pin["mldsa"] = issuer_keys.post_quantum_public_key(issuer_did)
+    policy = {"version": 1, "trust": {"roots": [issuer_did], "keys": {issuer_did: pin}}}
+    (tmp_path / "vouch-policy.json").write_text(json.dumps(policy))
     checked = vouch(delegatee, "verify", "cred.json", "--trust", issuer_did)
     assert checked.returncode == 0, checked.stdout + checked.stderr
     assert "VALID" in checked.stdout

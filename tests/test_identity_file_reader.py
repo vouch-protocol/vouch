@@ -433,7 +433,6 @@ def test_locked_file_with_impossible_scrypt_settings_is_damaged(tmp_path):
 
 
 def _mldsa_key():
-    pytest.importorskip("pqcrypto.sign.ml_dsa_44", reason="post-quantum package not installed")
     from vouch.keys import new_post_quantum_key
 
     return new_post_quantum_key()
@@ -456,29 +455,25 @@ def test_stored_key_check_finds_every_flipped_bit_region():
         damaged = bytearray(public)
         damaged[offset] ^= 0x01
         bad = StoredKey(
-            key.id, key.alg, multikey.encode_mldsa44_public(bytes(damaged)), key.private_key
+            key.id, key.alg, multikey.encode_mldsa_public(bytes(damaged)), key.private_key
         )
         with pytest.raises(IdentityDamagedError, match="does not match"):
             _check_stored_key(bad)
 
 
-def test_keystore_reads_and_checks_the_post_quantum_key_without_pqcrypto(tmp_path, monkeypatch):
-    from vouch.crypto import data_integrity_hybrid, multikey
+def test_keystore_reads_and_checks_the_post_quantum_key(tmp_path):
+    from vouch.crypto import multikey
 
     keys = generate_identity("agent.example.com")
     keys.additional_keys.append(_mldsa_key())
     km = KeyManager(str(tmp_path))
-    km.save_identity(keys)
+    km.save_identity(keys, plain=True)
 
-    def missing():
-        raise ImportError("no pqcrypto")
-
-    monkeypatch.setattr(data_integrity_hybrid, "_import_pqcrypto", missing)
-    assert km.load_identity(DID).mldsa44_keypair() == keys.mldsa44_keypair()
-    km.save_identity(km.load_identity(DID))  # saving checks the key too
+    assert km.load_identity(DID).mldsa_keypair() == keys.mldsa_keypair()
+    km.save_identity(km.load_identity(DID), plain=True)  # saving checks the key too
 
     # Damage is still found: a public key that is not this private key's.
-    other = multikey.encode_mldsa44_public(bytes(1312))
+    other = multikey.encode_mldsa_public(bytes(1312))
     path = km._get_filename(DID)
     with open(path) as f:
         data = json.load(f)

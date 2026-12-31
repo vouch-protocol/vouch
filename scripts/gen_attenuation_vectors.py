@@ -8,9 +8,16 @@ numeric policy direction, spend caps, and inherited dimensions, then rewrites
 the file. It is idempotent: running it twice produces the same bytes.
 
 Numeric policy rule (Specification 9.3, policy dimension):
-  - a key starting with "max" is a ceiling: the child may lower it, never raise it;
-  - a key starting with "min" is a floor: the child may raise it, never lower it;
-  - any other numeric key must be restated unchanged.
+  - "max" followed by an ASCII uppercase letter, an ASCII digit, "_" or nothing
+    (maxSpend, max_calls, max) is a ceiling: the child may lower it, never raise it;
+  - "min" by the same rule (minScore, min_age, min) is a floor: the child may
+    raise it, never lower it;
+  - any other numeric key (minutesPerDay, maximumSpend, MAXspend) must be
+    restated unchanged.
+Currency: under a policy that names a currency, a link that states an amount
+states the same intent.currency (reason currency_mismatch). A link that
+fails an earlier check (action, target, resource, time, rate or a weaker
+policy) is refused for that, with no reason.
 Spend: a child whose intent carries `amount` may not exceed the parent's
 `policy.maxSpend`. Inheritance: a dimension a link omits is inherited from its
 parent, so a later link is compared against the inherited value.
@@ -18,7 +25,7 @@ parent, so a later link is compared against the inherited value.
 It also adds the hardening cases for the rules every language shares: a
 dimension written as null or with the wrong type, a malformed parent bound,
 unsafe resources (dot segments, backslash, %2F, %5C, control characters), exact
-integer rate comparison, integer-only budget numbers, the trustedRoots shapes,
+integer rate comparison, integer-only budget numbers, the trustedRoot shapes,
 the strict time grammar, JSON equality in policies, nesting and size guards, and
 a long chain that stays valid because there is no fixed depth limit.
 
@@ -91,7 +98,7 @@ def request_text(case: Dict[str, Any]) -> str:
 def _check(case: Dict[str, Any]) -> Dict[str, Any]:
     got = json.loads(validate_chain_json(request_text(case)))
     expect = case["expect"]
-    if not _matches(got, expect) or set(got) - set(expect) - {"detail"}:
+    if not _matches(got, expect) or set(got) - set(expect) - {"detail", "help"}:
         raise SystemExit(f"{case['name']}: reference returned {got}, intended {expect}")
     return case
 
@@ -207,6 +214,132 @@ def new_cases() -> List[Dict[str, Any]]:
             {"valid": False, "code": "scope_exceeds_parent", "dimension": "action"},
         ),
     ]
+
+
+CURRENCY = {
+    "valid": False,
+    "code": "scope_exceeds_parent",
+    "dimension": "policy",
+    "reason": "currency_mismatch",
+}
+
+
+def limit_name_cases() -> List[Dict[str, Any]]:
+    """Which policy names are a ceiling or a floor, and money in one currency.
+
+    A key is a ceiling only when it is "max" followed by an ASCII uppercase
+    letter, an ASCII digit, "_" or nothing, and a floor by the same rule with
+    "min". Every other numeric key is restated unchanged. Under a policy that
+    names a currency, an amount states the same intent.currency.
+    """
+    pay = {"action": "pay"}
+    out: List[Dict[str, Any]] = []
+
+    def pair(name: str, parent: Dict[str, Any], child: Dict[str, Any], expect: Dict[str, Any]):
+        out.append(
+            _case(
+                name,
+                [
+                    _link("did:web:root", "did:web:a", pay, parent),
+                    _link("did:web:a", "did:web:b", pay, child),
+                ],
+                expect,
+            )
+        )
+
+    for key, low, high in (
+        ("minutesPerDay", 60, 600),
+        ("mintLimit", 1, 1000),
+        ("minorUnitsCap", 100, 1000000),
+    ):
+        pair(f"policy_lookalike_{key}_raised_rejected", {key: low}, {key: high}, REJECT_POLICY)
+        pair(f"policy_lookalike_{key}_lowered_rejected", {key: high}, {key: low}, REJECT_POLICY)
+        pair(f"policy_lookalike_{key}_restated_valid", {key: low}, {key: low}, VALID)
+    for key in ("maximumSpend", "MAXspend"):
+        pair(f"policy_lookalike_{key}_lowered_rejected", {key: 50}, {key: 10}, REJECT_POLICY)
+        pair(f"policy_lookalike_{key}_raised_rejected", {key: 50}, {key: 100}, REJECT_POLICY)
+        pair(f"policy_lookalike_{key}_restated_valid", {key: 50}, {key: 50}, VALID)
+    for key, low, high in (("maxSpend", 50, 100), ("max_calls", 5, 6), ("max", 5, 6)):
+        pair(f"policy_ceiling_{key}_raised_rejected", {key: low}, {key: high}, REJECT_POLICY)
+        pair(f"policy_ceiling_{key}_lowered_valid", {key: high}, {key: low}, VALID)
+    for key, low, high in (("minScore", 50, 80), ("min_age", 18, 21), ("min", 2, 3)):
+        pair(f"policy_floor_{key}_lowered_rejected", {key: high}, {key: low}, REJECT_POLICY)
+        pair(f"policy_floor_{key}_raised_valid", {key: low}, {key: high}, VALID)
+
+    inr = {"maxSpend": 5000, "currency": "INR"}
+
+    def spend(name: str, intent: Dict[str, Any], expect: Dict[str, Any]) -> None:
+        out.append(
+            _case(
+                name,
+                [
+                    _link("did:web:root", "did:web:a", pay, dict(inr)),
+                    _link("did:web:a", "did:web:b", intent),
+                ],
+                expect,
+            )
+        )
+
+    spend("currency_same_valid", {"action": "pay", "amount": 5000, "currency": "INR"}, VALID)
+    spend(
+        "currency_switched_rejected", {"action": "pay", "amount": 5000, "currency": "USD"}, CURRENCY
+    )
+    spend("currency_missing_on_action_rejected", {"action": "pay", "amount": 5000}, CURRENCY)
+    spend(
+        "currency_other_case_rejected", {"action": "pay", "amount": 1, "currency": "inr"}, CURRENCY
+    )
+    spend(
+        "currency_null_on_action_rejected",
+        {"action": "pay", "amount": 1, "currency": None},
+        CURRENCY,
+    )
+    spend(
+        "currency_missing_after_action_rejected_names_action",
+        {"action": "steal", "amount": 10},
+        {"valid": False, "code": "scope_exceeds_parent", "dimension": "action"},
+    )
+    spend(
+        "currency_missing_over_cap_rejected",
+        {"action": "pay", "amount": 6000},
+        CURRENCY,
+    )
+    spend(
+        "currency_same_over_cap_rejected",
+        {"action": "pay", "amount": 5001, "currency": "INR"},
+        REJECT_POLICY,
+    )
+    pair(
+        "currency_changed_by_child_rejected",
+        dict(inr),
+        {"maxSpend": 5000, "currency": "USD"},
+        REJECT_POLICY,
+    )
+    pair("currency_dropped_by_child_rejected", dict(inr), {"maxSpend": 100}, REJECT_POLICY)
+    pair("currency_kept_by_child_valid", dict(inr), {"maxSpend": 100, "currency": "INR"}, VALID)
+    out.append(
+        _case(
+            "currency_inherited_binds_grandchild",
+            [
+                _link("did:web:root", "did:web:a", pay, dict(inr)),
+                _link("did:web:a", "did:web:b", pay),
+                _link("did:web:b", "did:web:c", {"action": "pay", "amount": 10, "currency": "USD"}),
+            ],
+            CURRENCY,
+        )
+    )
+    out.append(
+        _case(
+            "currency_not_named_any_currency_valid",
+            [
+                _link("did:web:root", "did:web:a", pay, {"maxSpend": 5000}),
+                _link(
+                    "did:web:a", "did:web:b", {"action": "pay", "amount": 5000, "currency": "USD"}
+                ),
+            ],
+            VALID,
+        )
+    )
+    return out
 
 
 def _scope(dim: str) -> Dict[str, Any]:
@@ -605,18 +738,18 @@ def hardening_cases() -> List[Dict[str, Any]]:
         )
     )
 
-    # trustedRoots is a list of strings; an empty list trusts nobody.
+    # trustedRoot is a list of strings; an empty list trusts nobody.
     for name, roots in (
-        ("trusted_roots_string_malformed", R),
-        ("trusted_roots_non_string_entry_malformed", [7]),
-        ("trusted_roots_object_malformed", {R: "key"}),
+        ("trusted_root_string_malformed", R),
+        ("trusted_root_non_string_entry_malformed", [7]),
+        ("trusted_root_object_malformed", {R: "key"}),
     ):
-        add(_req(name, {"chain": two, "trustedRoots": roots}, MALFORMED))
-    add(_req("trusted_roots_empty_list_untrusted", {"chain": two, "trustedRoots": []}, UNTRUSTED))
+        add(_req(name, {"chain": two, "trustedRoot": roots}, MALFORMED))
+    add(_req("trusted_root_empty_list_untrusted", {"chain": two, "trustedRoot": []}, UNTRUSTED))
     add(
         _req(
-            "trusted_roots_listed_root_valid",
-            {"chain": two, "trustedRoots": ["did:web:other", R]},
+            "trusted_root_listed_root_valid",
+            {"chain": two, "trustedRoot": ["did:web:other", R]},
             VALID,
         )
     )
@@ -763,7 +896,15 @@ def hardening_cases() -> List[Dict[str, Any]]:
         )
     )
     two_json = json.dumps(two)
-    for key in ("trustedRoots", "revokedIndices", "budget", "clockSkewSeconds", "nowIso"):
+    # The trusted root has one name: the old one is refused, never skipped.
+    add(
+        _raw(
+            "trusted_root_old_name_malformed",
+            f'{{"chain": {two_json}, "nowIso": "{NOW}", "trustedRoots": []}}',
+            MALFORMED,
+        )
+    )
+    for key in ("trustedRoot", "revokedIndices", "budget", "clockSkewSeconds", "nowIso"):
         add(
             _raw(
                 f"{key}_null_malformed",
@@ -825,7 +966,8 @@ DESCRIPTION = (
     "schema is defined in core::attenuation::validate_chain_json. A runner sends "
     "`requestJson` as is when a case has it; otherwise it serialises `request`, first setting "
     "the value at `inflate.path` to `inflate.char` repeated `inflate.count` times when a case "
-    "has `inflate`. Only `valid`, `code`, `dimension`, `limit` and `linkIndex` are pinned. "
+    "has `inflate`. Only `valid`, `code`, `dimension`, `limit`, `linkIndex` and `reason` are "
+    "pinned. "
     "Rules: a dimension a link writes as null or with the wrong type is refused on every "
     "link, and a malformed root bound refuses the chain; a resource with a backslash, %2F or "
     "%5C (any case), an ASCII control character, or a '.' or '..' segment (with %2e read as "
@@ -835,24 +977,38 @@ DESCRIPTION = (
     "are P[nM][nD][T[nH][nM][nS]] with ASCII digits, a month of 30 days and at most 2^53-1 "
     "seconds; budget numbers and revokedIndices are integers 0..2^53-1 and clockSkewSeconds "
     "0..120 (an integral float such as 2.0 counts as 2); a request option that is present "
-    "must be well formed (null included); trustedRoots is a list of strings and an empty list "
+    "must be well formed (null included); trustedRoot is a list of strings and an empty list "
     "trusts nobody; times follow test-vectors/time and compare to the nanosecond; policies "
     "compare in the JSON data model (true is not 1, 9 equals 9.0); there is no fixed depth "
     "limit, a caller's maxDepth still applies, a chain whose JCS form (RFC 8785, UTF-8) is "
     "larger than 1 MiB is refused with limit 'size', and JSON nested deeper than 128 levels, "
     "a lone surrogate anywhere in the request, or a number that is not finite (1e400) is "
-    "malformed; a TTL budget refuses a link whose effective window is open."
+    "malformed; a TTL budget refuses a link whose effective window is open; a numeric policy "
+    "key is a ceiling only when it is 'max' followed by an ASCII uppercase letter, an ASCII "
+    "digit, '_' or nothing, and a floor by the same rule with 'min', and every other numeric "
+    "key is restated unchanged; under a policy that names a currency, a link that states "
+    "intent.amount states the same intent.currency, else the reason is 'currency_mismatch', "
+    "unless the link fails an earlier check (action, target, resource, time, rate or a "
+    "weaker policy), which is then the one named, with no reason."
 )
 
 
 # Cases replaced by a case with a new name (kept out of the file on rewrite).
-RETIRED = {"rate_same_average_other_window_valid"}
+RETIRED = {
+    "rate_same_average_other_window_valid",
+    "trustedRoots_null_malformed",
+    "trusted_roots_string_malformed",
+    "trusted_roots_non_string_entry_malformed",
+    "trusted_roots_object_malformed",
+    "trusted_roots_empty_list_untrusted",
+    "trusted_roots_listed_root_valid",
+}
 
 
 def render() -> str:
     vector = json.loads(OUT.read_text(encoding="utf-8"))
     vector["description"] = DESCRIPTION
-    added = new_cases() + hardening_cases()
+    added = new_cases() + hardening_cases() + limit_name_cases()
     names = {c["name"] for c in added} | RETIRED
     vector["cases"] = [c for c in vector["cases"] if c["name"] not in names] + added
     for case in vector["cases"]:

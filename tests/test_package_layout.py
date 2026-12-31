@@ -2,7 +2,7 @@
 
 - ``import vouch`` loads only ``vouch``, ``vouch._version`` and
   ``vouch.exceptions``, and no third-party module.
-- ``vouch`` exports its 46 names, each loaded on first use.
+- ``vouch`` exports its 45 names, each loaded on first use.
 - The core never imports ``vouch.profiles``, ``vouch.servers``,
   ``vouch.tools`` or ``vouch.integrations``; nothing outside ``vouch.profiles``
   and the command line imports a profile.
@@ -27,7 +27,7 @@ LAYERS = ("vouch.profiles", "vouch.servers", "vouch.tools", "vouch.integrations"
 
 TOP_LEVEL = {
     "__version__",
-    "Agent", "AgentIdentity", "KeyPair", "generate_identity", "KeyStore", "open_keystore",
+    "AgentIdentity", "KeyPair", "generate_identity", "KeyStore", "open_keystore",
     "resolve_did",
     "Signer", "sign", "sign_intent", "signed", "sign_tools", "current_credential",
     "Verifier", "verify", "Passport", "CredentialPassport", "VerifyOutcome",
@@ -89,14 +89,13 @@ def test_import_vouch_loads_only_the_core_entry_point():
 
 
 @_NEEDS_STDLIB_NAMES
-def test_the_core_needs_only_cryptography_httpx_jwcrypto_and_pqcrypto():
-    # The four required dependencies first (with whatever they load), then
+def test_the_core_needs_only_cryptography_httpx_and_jwcrypto():
+    # The three required dependencies first (with whatever they load), then
     # every top-level name: nothing else from outside the standard library.
+    # ML-DSA runs on the Rust core inside the wheel (vouch._core).
     out = _run(
-        "import sys, contextlib\n"
+        "import sys\n"
         "import cryptography.hazmat.primitives.asymmetric.ed25519, httpx, jwcrypto.jwk\n"
-        "with contextlib.suppress(ImportError):\n"
-        "    import pqcrypto.sign.ml_dsa_44\n"
         "before = set(sys.modules)\n"
         "import vouch\n"
         "[getattr(vouch, n) for n in vouch.__all__]\n"
@@ -108,13 +107,13 @@ def test_the_core_needs_only_cryptography_httpx_jwcrypto_and_pqcrypto():
         for m in loaded
         if not m.startswith("vouch") and m.split(".")[0] not in sys.stdlib_module_names
     }
-    assert third_party <= {"cryptography", "httpx", "jwcrypto", "pqcrypto"}
+    assert third_party <= {"cryptography", "httpx", "jwcrypto"}
     assert not any(m.startswith(LAYERS) for m in loaded)
 
 
-def test_vouch_exports_its_46_names():
+def test_vouch_exports_its_45_names():
     assert set(vouch.__all__) == TOP_LEVEL
-    assert len(vouch.__all__) == 46
+    assert len(vouch.__all__) == 45
     for name in vouch.__all__:
         assert getattr(vouch, name) is not None, name
     with pytest.raises(AttributeError):
@@ -166,6 +165,12 @@ def test_only_profiles_and_the_command_line_import_a_profile():
         # Servers built for one profile: the media server, and the MCP signer's
         # profile tools (robotics, reasoning, reputation, attribution).
         if module.startswith(("vouch.servers.media", "vouch.servers.mcp_signer")):
+            continue
+        # The Gemini Robotics integration guards robot tools, so it is built on
+        # the robotics profile, and on no other.
+        if module == "vouch.integrations.gemini_robotics" and target.startswith(
+            "vouch.profiles.robotics"
+        ):
             continue
         if (module, target) in ALLOWED_CORE_IMPORTS:
             continue

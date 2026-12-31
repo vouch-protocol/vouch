@@ -18,7 +18,7 @@ import vouch
 from vouch.crypto import data_integrity
 from vouch.identity.root_of_trust import (
     ACTION_ISSUE_AGENT_IDENTITY,
-    build_agent_identity,
+    build_agent_identity_credential,
     build_recognized_issuer,
     build_root_of_trust,
     generate_did_key_identity,
@@ -66,7 +66,9 @@ def rot():
         "recognition": build_recognized_issuer(
             root, issuer_did=issuer.did, recognized_actions=[ACTION_ISSUE_AGENT_IDENTITY]
         ),
-        "identity": build_agent_identity(issuer, subject_did=agent.did, attributes={"owner": "A"}),
+        "identity": build_agent_identity_credential(
+            issuer, subject_did=agent.did, attributes={"owner": "A"}
+        ),
     }
 
 
@@ -127,14 +129,15 @@ def test_a_supplied_root_credential_must_verify_be_self_issued_and_name_the_pinn
 
 @pytest.mark.parametrize("resource", ["missing", "", None, 5, ["https://api.example/x"], {}])
 def test_no_credential_or_grant_is_issued_without_a_resource(resource):
-    root, agent = _signer(), _signer()
+    root = Signer.from_keypair(vouch.generate_identity(post_quantum=True))
+    agent = _signer()
     intent = {k: v for k, v in INTENT.items() if k != "resource"}
     if resource != "missing":
         intent["resource"] = resource
     with pytest.raises(ValueError, match="resource"):
         root.sign(intent)
     with pytest.raises(ValueError, match="resource"):
-        root.sign_hybrid(intent)
+        root.sign_post_quantum(intent)
     with pytest.raises(ValueError, match="resource"):
         root.sign(dict(intent, delegatee=agent.did))
     grant = root.sign(dict(INTENT, delegatee=agent.did))
@@ -147,29 +150,47 @@ def test_no_credential_or_grant_is_issued_without_a_resource(resource):
 # ---------------------------------------------------------------------------
 
 
+_UNSUPPORTED = "a proof uses an unsupported cryptosuite"
+_SET_SHAPE = (
+    "a proof set must be one eddsa-jcs-2022 proof and one proof of each post-quantum suite "
+    "it carries"
+)
+
+
 @pytest.mark.parametrize("member", [0, 1])
 @pytest.mark.parametrize(
-    "field,value,reason",
+    "field,value,reasons",
     [
-        ("type", "Ed25519Signature2020", "a proof is not a DataIntegrityProof"),
-        ("cryptosuite", "mldsa65-jcs-2024", "a proof uses an unsupported cryptosuite"),
-        ("cryptosuite", "eddsa-rdfc-2022", "a proof uses an unsupported cryptosuite"),
+        ("type", "Ed25519Signature2020", ("a proof is not a DataIntegrityProof",) * 2),
+        # The Ed25519 proof re-labelled leaves a set with no eddsa-jcs-2022
+        # proof. The ML-DSA-44 proof re-labelled as ML-DSA-65 meets a key of
+        # another level, and the refusal names both levels.
+        (
+            "cryptosuite",
+            "mldsa65-jcs-2024",
+            (
+                _SET_SHAPE,
+                "the ML-DSA proof is ML-DSA-65 and the issuer's ML-DSA key is ML-DSA-44",
+            ),
+        ),
+        # ML-DSA-87 is switched off, and the old composite suite is refused.
+        ("cryptosuite", "mldsa87-jcs-2024", (_UNSUPPORTED,) * 2),
+        ("cryptosuite", "hybrid-eddsa-mldsa44-jcs-2026", (_UNSUPPORTED,) * 2),
+        ("cryptosuite", "eddsa-rdfc-2022", (_UNSUPPORTED,) * 2),
     ],
 )
 def test_each_proof_in_a_set_must_have_the_expected_type_and_cryptosuite(
-    member, field, value, reason
+    member, field, value, reasons
 ):
     k = vouch.generate_identity(post_quantum=True)
-    signer = vouch.Signer(
-        private_key=k.private_key_jwk, did=k.did, mldsa44_keypair=k.mldsa44_keypair()
-    )
-    cred = signer.sign_hybrid(INTENT)
+    signer = vouch.Signer(private_key=k.private_key_jwk, did=k.did, mldsa_keypair=k.mldsa_keypair())
+    cred = signer.sign_post_quantum(INTENT)
 
     def run(c):
         return vouch.verify(
             c,
             signer.get_public_key_jwk(),
-            mldsa44_public_key=k.mldsa44_keypair()[0],
+            mldsa_public_key=k.mldsa_keypair()[0],
             replay_store=False,
         )
 
@@ -177,7 +198,7 @@ def test_each_proof_in_a_set_must_have_the_expected_type_and_cryptosuite(
     changed = copy.deepcopy(cred)
     changed["proof"][member][field] = value
     outcome = run(changed)
-    assert (outcome.valid, outcome.reason) == (False, reason)
+    assert (outcome.valid, outcome.reason) == (False, reasons[member])
 
 
 # ---------------------------------------------------------------------------
@@ -199,7 +220,7 @@ def test_a_set_suspension_bit_refuses_and_a_clear_one_does_not():
     def run():
         listed = signer.sign_status_list(lst)
         return vouch.verify(
-            cred, trusted_roots=[signer.did], status_fetch=lambda url: listed, replay_store=False
+            cred, trusted_root=[signer.did], status_fetch=lambda url: listed, replay_store=False
         )
 
     assert run().valid
@@ -226,7 +247,7 @@ def _two_grants():
 
 def test_each_grant_of_an_embedded_chain_must_be_bound_to_the_grant_before_it():
     root, a, b, leaf = _two_grants()
-    assert vouch.verify(leaf, trusted_roots=[root.did], replay_store=False).valid
+    assert vouch.verify(leaf, trusted_root=[root.did], replay_store=False).valid
     chain = leaf["credentialSubject"]["delegationChain"]
     # A's grant to B, made under another grant from the root: genuine
     # signatures, bound to the wrong grant.
@@ -237,7 +258,7 @@ def test_each_grant_of_an_embedded_chain_must_be_bound_to_the_grant_before_it():
         dict(chain[1], parentCredential=rebound, parentProofValue=rebound["proof"]["proofValue"]),
     ]
     forged = b.sign(INTENT, delegation_chain=spliced)
-    outcome = vouch.verify(forged, trusted_roots=[root.did], replay_store=False)
+    outcome = vouch.verify(forged, trusted_root=[root.did], replay_store=False)
     assert (outcome.valid, outcome.reason) == (False, "delegation_parent_mismatch")
     # The first grant must be a root grant: one that names a parent is refused.
     swapped = [
@@ -254,7 +275,7 @@ def test_each_grant_of_an_embedded_chain_must_be_bound_to_the_grant_before_it():
     forged["proof"] = data_integrity.build_proof(
         forged, private_key=b._raw_priv, verification_method=b.verification_method_id()
     )
-    outcome = vouch.verify(forged, trusted_roots=[root.did, a.did], replay_store=False)
+    outcome = vouch.verify(forged, trusted_root=[root.did, a.did], replay_store=False)
     assert outcome.valid is False
 
 
@@ -265,13 +286,13 @@ def test_each_grant_of_an_embedded_chain_must_be_bound_to_the_grant_before_it():
 
 def test_a_depth_budget_refusal_is_verifier_budget_exceeded():
     root, _, _, leaf = _two_grants()
-    outcome = vouch.verify(leaf, trusted_roots=[root.did], replay_store=False, max_depth=1)
+    outcome = vouch.verify(leaf, trusted_root=[root.did], replay_store=False, max_depth=1)
     assert (outcome.valid, outcome.reason) == (False, "verifier_budget_exceeded")
 
 
 def test_a_budget_refusal_names_the_limit_reached():
     root, _, _, leaf = _two_grants()
-    outcome = vouch.verify(leaf, trusted_roots=[root.did], replay_store=False, max_depth=1)
+    outcome = vouch.verify(leaf, trusted_root=[root.did], replay_store=False, max_depth=1)
     assert outcome.reason == "verifier_budget_exceeded"
     assert outcome.limit == "depth"
 
@@ -286,14 +307,14 @@ def test_a_delegation_link_without_a_required_field_is_refused(drop):
     root, agent = _signer(), _signer()
     grant = root.sign(dict(INTENT, delegatee=agent.did))
     leaf = agent.sign(INTENT, parent_credential=grant)
-    assert vouch.verify(leaf, trusted_roots=[root.did], replay_store=False).valid
+    assert vouch.verify(leaf, trusted_root=[root.did], replay_store=False).valid
     chain = copy.deepcopy(leaf["credentialSubject"]["delegationChain"])
     if drop == "intent.resource":
         del chain[0]["intent"]["resource"]
     else:
         del chain[0][drop]
     forged = agent.sign(INTENT, delegation_chain=chain)
-    assert vouch.verify(forged, trusted_roots=[root.did], replay_store=False).valid is False
+    assert vouch.verify(forged, trusted_root=[root.did], replay_store=False).valid is False
 
 
 # ---------------------------------------------------------------------------
@@ -305,13 +326,13 @@ def test_a_grant_without_a_target_verifies_only_when_checked_as_a_grant():
     root, agent = _signer(), _signer()
     grant = root.sign({"action": "read", "resource": INTENT["resource"], "delegatee": agent.did})
     assert "target" not in grant["credentialSubject"]["intent"]
-    as_leaf = vouch.verify(grant, trusted_roots=[root.did], replay_store=False)
+    as_leaf = vouch.verify(grant, trusted_root=[root.did], replay_store=False)
     assert as_leaf.valid is False
     assert "intent.target is missing" in (as_leaf.reason or "")
-    as_grant = vouch.verify(grant, trusted_roots=[root.did], replay_store=False, as_grant=True)
+    as_grant = vouch.verify(grant, trusted_root=[root.did], replay_store=False, as_grant=True)
     assert as_grant.valid, as_grant.reason
     outcome = vouch.Verifier.verify(
-        grant, trusted_roots=[root.did], replay_store=False, as_grant=True
+        grant, trusted_root=[root.did], replay_store=False, as_grant=True
     )
     assert outcome.valid, outcome.reason
 
@@ -322,7 +343,7 @@ def test_checking_as_a_grant_still_needs_a_delegatee_or_a_target():
     no_target = copy.deepcopy(action)
     del no_target["credentialSubject"]["intent"]["target"]
     forged = _resigned(root, no_target)
-    outcome = vouch.verify(forged, trusted_roots=[root.did], replay_store=False, as_grant=True)
+    outcome = vouch.verify(forged, trusted_root=[root.did], replay_store=False, as_grant=True)
     assert outcome.valid is False
     assert "intent.target is missing" in (outcome.reason or "")
 

@@ -58,13 +58,23 @@ export const PATH: Part[] = [
     steps: [
       {
         title: 'Stop an agent the moment its authority changes',
-        line: 'Suspend an agent and its old live passes stop working at once.',
+        line: 'Suspend an agent, and a guard that requires a live pass and has the new authority counter refuses old passes for sensitive and critical actions.',
         href: '/demos/authority-freshness/',
       },
       {
         title: 'Run one agent as many copies',
         line: 'Give each copy an identity of its own, watch a copy refused when it reaches too far, and cut one off while the others keep working.',
         href: '/demos/replicas/',
+      },
+      {
+        title: 'Approve the job once for a family of agents',
+        line: 'You check one job card, drafted from your prompt. Your agent and its helpers share one limit of 20 customers, other work carries on, and a deploy waits for your yes.',
+        href: '/demos/job-card/',
+      },
+      {
+        title: 'One prompt, 20 helpers, one limit',
+        line: 'Twenty helpers try 100 lookups at a limit of 20. One that keeps trying is paused alone, a second pauses the whole job until your signed go-on, and one stop reaches every agent.',
+        href: '/demos/swarm/',
       },
       {
         title: 'Make every action say why',

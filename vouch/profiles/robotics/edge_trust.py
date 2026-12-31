@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
-from typing import Any, Dict, List, Optional, Set, Tuple
+from typing import Any, Dict, List, Mapping, Optional, Set, Tuple
 
 from vouch.status.list import (
     CONSEQUENCE_CRITICAL,
@@ -67,12 +67,15 @@ def _verify_node_attestation(
     seen_epoch: Optional[int],
     expected_subject: Optional[str],
     now: Optional[datetime] = None,
+    mldsa_keys: Optional[Mapping[str, Any]] = None,
+    require_post_quantum: bool = True,
 ) -> Optional[Dict[str, Any]]:
     """Run the core's check of a node's self-attestation (binding, self-subject,
     epoch, nonce, value ranges). With ``public_key`` None, a did:key node
     verifies under its own key only when ``expected_subject`` names it. The
     nonce is added to ``seen_nonces`` on success.
     """
+    rule = _core.post_quantum_rule(mldsa_keys, require_post_quantum)
     require_nonce_rule(expected_nonce, seen_nonces)
     check_replay_args(verifier_epoch, seen_epoch)
     keys = _core.key_map(public_key, _core.issuers_of([attestation]), issuer_did=expected_subject)
@@ -86,7 +89,8 @@ def _verify_node_attestation(
                 **replay_fields(
                     verifier_epoch, tier, max_epoch_gap, seen_epoch, expected_nonce, seen_nonces
                 ),
-            }
+            },
+            **rule,
         },
         now,
     )
@@ -117,9 +121,16 @@ def build_time_quality_attestation(
     uncertainty_s: float,
     epoch: int,
     nonce: Optional[str] = None,
+    post_quantum: bool = True,
 ) -> Dict[str, Any]:
     """A node attests its clock source class and a bounded time uncertainty at network
-    `epoch`, with an anti-replay `nonce`, bound to its identity."""
+    `epoch`, with an anti-replay `nonce`, bound to its identity.
+
+    ``post_quantum`` (True by default) signs it with two proofs, the
+    Ed25519 one and an ML-DSA one, so the signer must hold an ML-DSA key.
+    ``post_quantum=False`` signs with the Ed25519 key alone.
+    """
+    how = _core.signing_params(signer, post_quantum)
     if not _non_negative(uncertainty_s) or not _non_negative(since_discipline_s):
         raise RoboticsError("uncertainty_s and since_discipline_s must be finite and non-negative")
     return _core.call(
@@ -133,6 +144,7 @@ def build_time_quality_attestation(
                 "uncertaintyS": float(uncertainty_s),
                 "epoch": _check_epoch(epoch),
                 "nonce": nonce or uuid.uuid4().hex,
+                **how,
             },
         },
     )
@@ -150,6 +162,8 @@ def verify_time_quality_attestation(
     seen_epoch: Optional[int] = None,
     expected_subject: Optional[str] = None,
     now: Optional[datetime] = None,
+    mldsa_keys: Optional[Mapping[str, Any]] = None,
+    require_post_quantum: bool = True,
 ) -> "Tuple[bool, Optional[Dict[str, Any]]]":
     """
     Verify a time-quality attestation: bound to the node it describes, epoch
@@ -158,6 +172,11 @@ def verify_time_quality_attestation(
     nonce is added on success), and finite non-negative numbers. With
     `public_key` None, a did:key node verifies only when `expected_subject`
     names it. `now` is the verifier's clock for any validity window.
+
+    The attestation must carry two proofs, Ed25519 and ML-DSA, by default:
+    ``mldsa_keys`` (``{DID: ML-DSA public key}``) gives the node's ML-DSA key.
+    ``require_post_quantum=False`` accepts the Ed25519 proof alone, unless
+    the node's ML-DSA key is in ``mldsa_keys``.
     """
     subject = _verify_node_attestation(
         "verify_time_quality_attestation",
@@ -171,6 +190,8 @@ def verify_time_quality_attestation(
         seen_epoch=seen_epoch,
         expected_subject=expected_subject,
         now=now,
+        mldsa_keys=mldsa_keys,
+        require_post_quantum=require_post_quantum,
     )
     if subject is None:
         return False, None
@@ -230,13 +251,19 @@ def build_autonomy_schedule(
     *,
     subject_did: str,
     steps: List[Dict[str, Any]],
+    post_quantum: bool = True,
 ) -> Dict[str, Any]:
     """
     A signed decay schedule: `steps` is a list of
     {"maxStalenessEpochs": int, "physicalScope": {...}} ordered by ascending
     staleness, each scope attenuating the previous (widest first). Validated on
     build, and again on every verify and use.
+
+    ``post_quantum`` (True by default) signs the schedule with two proofs, the
+    Ed25519 one and an ML-DSA one, so the signer must hold an ML-DSA key.
+    ``post_quantum=False`` signs with the Ed25519 key alone.
     """
+    how = _core.signing_params(authority_signer, post_quantum)
     problem = schedule_problem(steps)
     if problem:
         raise RoboticsError(problem)
@@ -250,6 +277,7 @@ def build_autonomy_schedule(
                 "authorityDid": authority_signer.get_did(),
                 "subjectDid": subject_did,
                 "steps": steps,
+                **how,
             },
         },
     )
@@ -261,6 +289,8 @@ def verify_autonomy_schedule(
     *,
     expected_subject: str,
     now: Optional[datetime] = None,
+    mldsa_keys: Optional[Mapping[str, Any]] = None,
+    require_post_quantum: bool = True,
 ) -> "Tuple[bool, Optional[Dict[str, Any]]]":
     """Verify a decay schedule: the authority's bound proof, that it governs
     `expected_subject` (required), and that its steps still validate.
@@ -269,7 +299,13 @@ def verify_autonomy_schedule(
     key of a did:key authority; None is refused (a schedule signed by a
     freshly minted did:key would otherwise widen the robot's limits). `now`
     is the verifier's clock for any validity window.
+
+    The schedule must carry two proofs, Ed25519 and ML-DSA, by default:
+    ``mldsa_keys`` (``{DID: ML-DSA public key}``) gives the authority's ML-DSA key.
+    ``require_post_quantum=False`` accepts the Ed25519 proof alone, unless
+    the authority's ML-DSA key is in ``mldsa_keys``.
     """
+    rule = _core.post_quantum_rule(mldsa_keys, require_post_quantum)
     if not isinstance(expected_subject, str) or not expected_subject:
         raise RoboticsError("expected_subject is required")
     subject = _core.check(
@@ -279,7 +315,8 @@ def verify_autonomy_schedule(
                 "credential": schedule,
                 "publicKeys": _core.key_map(authority_public_key, _core.issuers_of([schedule])),
                 "expectedSubject": expected_subject,
-            }
+            },
+            **rule,
         },
         now,
     )
@@ -370,12 +407,18 @@ def build_integrity_risk_attestation(
     nonce: Optional[str] = None,
     metrics: Optional[Dict[str, Any]] = None,
     prev_hash: Optional[str] = None,
+    post_quantum: bool = True,
 ) -> Dict[str, Any]:
     """
     A node signs its cumulative key-store integrity risk (a normalized scalar) at
     network `epoch` with an anti-replay `nonce`, hash-linked to the prior
     attestation (`prev_hash` = :func:`integrity_attestation_hash` of it).
+
+    ``post_quantum`` (True by default) signs it with two proofs, the
+    Ed25519 one and an ML-DSA one, so the signer must hold an ML-DSA key.
+    ``post_quantum=False`` signs with the Ed25519 key alone.
     """
+    how = _core.signing_params(signer, post_quantum)
     if not _non_negative(cumulative_risk):
         raise RoboticsError("cumulative_risk must be finite and non-negative")
     return _core.call(
@@ -389,6 +432,7 @@ def build_integrity_risk_attestation(
                 "nonce": nonce or uuid.uuid4().hex,
                 "metrics": metrics,
                 "prevHash": prev_hash,
+                **how,
             },
         },
     )
@@ -406,10 +450,18 @@ def verify_integrity_risk_attestation(
     seen_epoch: Optional[int] = None,
     expected_subject: Optional[str] = None,
     now: Optional[datetime] = None,
+    mldsa_keys: Optional[Mapping[str, Any]] = None,
+    require_post_quantum: bool = True,
 ) -> "Tuple[bool, Optional[Dict[str, Any]]]":
     """Verify an integrity-risk attestation with the same binding, epoch and nonce
     rules as :func:`verify_time_quality_attestation`; the risk must be finite and
-    non-negative."""
+    non-negative.
+
+    The attestation must carry two proofs, Ed25519 and ML-DSA, by default:
+    ``mldsa_keys`` (``{DID: ML-DSA public key}``) gives the node's ML-DSA key.
+    ``require_post_quantum=False`` accepts the Ed25519 proof alone, unless
+    the node's ML-DSA key is in ``mldsa_keys``.
+    """
     subject = _verify_node_attestation(
         "verify_integrity_risk_attestation",
         attestation,
@@ -422,6 +474,8 @@ def verify_integrity_risk_attestation(
         seen_epoch=seen_epoch,
         expected_subject=expected_subject,
         now=now,
+        mldsa_keys=mldsa_keys,
+        require_post_quantum=require_post_quantum,
     )
     if subject is None:
         return False, None
@@ -439,6 +493,8 @@ def verify_integrity_chain(
     prior_head: Optional[str] = None,
     seen_epoch: Optional[int] = None,
     now: Optional[datetime] = None,
+    mldsa_keys: Optional[Mapping[str, Any]] = None,
+    require_post_quantum: bool = True,
 ) -> "Tuple[bool, Optional[Dict[str, Any]]]":
     """
     Verify an ordered history of integrity attestations from one node.
@@ -458,9 +514,15 @@ def verify_integrity_chain(
     Record ``integrity_attestation_hash(attestations[-1])`` and the latest
     epoch after a success.
 
+    Each attestation must carry two proofs, Ed25519 and ML-DSA, by default:
+    ``mldsa_keys`` (``{DID: ML-DSA public key}``) gives the node's ML-DSA key.
+    ``require_post_quantum=False`` accepts the Ed25519 proof alone, unless
+    the node's ML-DSA key is in ``mldsa_keys``.
+
     Returns:
         (ok, latest_subject).
     """
+    rule = _core.post_quantum_rule(mldsa_keys, require_post_quantum)
     if not isinstance(attestations, list) or not attestations:
         return False, None
     if prior_head is not None and (not isinstance(prior_head, str) or not prior_head):
@@ -484,7 +546,8 @@ def verify_integrity_chain(
                 "maxEpochGap": replay["maxEpochGap"],
                 "priorHead": prior_head,
                 "seenEpoch": seen_epoch,
-            }
+            },
+            **rule,
         },
         now,
     )

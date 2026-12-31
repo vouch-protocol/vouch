@@ -9,7 +9,7 @@ import { Client as ClientOne } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport as TransportOne } from '@modelcontextprotocol/sdk/inMemory.js';
 import { Client as ClientTwo, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { InMemoryTransport as TransportTwo, Server, createMcpHandler } from '@modelcontextprotocol/server';
-import { Agent, CallNotSent, Guard, MemoryReplayStore, Rules, callMcpTool, type VouchCredential } from '@vouch-protocol-official/sdk';
+import { AgentIdentity, CallNotSent, Guard, MemoryReplayStore, Rules, callMcpTool, type VouchCredential } from '@vouch-protocol-official/sdk';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 
@@ -24,12 +24,12 @@ type Any = any;
 const text = (result: Any): string => (result?.content ?? []).map((c: Any) => c.text ?? '').join('');
 const done = (body: string) => ({ content: [{ type: 'text' as const, text: body }] });
 
-let agent: Agent;
+let agent: AgentIdentity;
 beforeEach(async () => {
   delete process.env.VOUCH_GRANT;
   vi.spyOn(console, 'error').mockImplementation(() => undefined);
   vi.spyOn(console, 'warn').mockImplementation(() => undefined);
-  agent = await Agent.create(undefined, { persist: false });
+  agent = await AgentIdentity.create(undefined, { persist: false });
 });
 
 function guard(rules: Rules): { guard: Guard } {
@@ -130,7 +130,7 @@ describe.each([
     expect(text(result)).toContain('resource outside scope');
     const wrong: Any = await callMcpTool(agent, client, 'read_customer', { id: 1 }, { target: 'bank' });
     expect(text(wrong)).toContain('credential does not match request');
-    const stranger = await Agent.create(undefined, { persist: false });
+    const stranger = await AgentIdentity.create(undefined, { persist: false });
     expect(text(await callMcpTool(stranger, client, 'read_customer', { id: 1 }, { target: TARGET }))).toContain('untrusted issuer');
     expect(ran).toEqual([]);
     await client.close();
@@ -138,7 +138,7 @@ describe.each([
 
   it('runs a call under a grant from the trusted root, which names the target', async () => {
     const ran: unknown[] = [];
-    const boss = await Agent.create(undefined, { persist: false });
+    const boss = await AgentIdentity.create(undefined, { persist: false });
     const rules = new Rules({ target: TARGET, trustedRoot: boss.did, checks: { revocation: false } }).allow('*', { resource: '**' });
     const client = await connect(ran, rules);
     const parentCredential = (await boss.delegate({

@@ -1,11 +1,13 @@
 // The media, transport and tool vectors (mt-vec1, mt-vec2), and the functions.
 #include <cassert>
 #include <fstream>
+#include <functional>
 #include <iostream>
 #include <map>
 #include <sstream>
 
 #include "vouch_media.hpp"
+#include "vouch_trust.hpp"
 
 using vouch::Json;
 namespace media = vouch::media;
@@ -228,8 +230,134 @@ static void adversarial() {
   CHECK(throws([] { media::covenant(obj({{"preset", "all"}})); }));
 }
 
+// An identity in a C2PA manifest carries both proofs by default. The ML-DSA
+// key comes with the seed; a key held elsewhere needs the opt-out.
+static std::string refusal_of(const std::function<void()>& run) {
+  try {
+    run();
+  } catch (const std::exception& e) {
+    return e.what();
+  }
+  return "(no refusal)";
+}
+
+// bind_media_identity for an identity you hold: both proofs by default, the
+// opt-out, an identity with no ML-DSA key, and a key held elsewhere.
+static void identity_overload() {
+  Json members = Json::object();
+  members.set("displayName", Json::text("Asha"));
+  members.set("media", Json::text("audio"));
+  members.set("claimSigner", Json::text("sha256:" + std::string(64, '0')));
+  members.set("title", Json::text("voice"));
+  const auto proofs = [](const Json& bound) {
+    const Json proof = Json::parse(bound.at("assertion").as_text()).at("data").at("vouch_credential").at("proof");
+    return proof.dump()[0] == '[' ? proof.as_list().size() : size_t{1};
+  };
+  const vouch::AgentIdentity agent = vouch::AgentIdentity::create();
+  CHECK(proofs(media::bind_media_identity(agent, members)) == 2);
+  CHECK(proofs(media::bind_media_identity(agent, members, false)) == 1);
+  const vouch::AgentIdentity plain = vouch::AgentIdentity::create("", 300, "");
+  const std::string alone = refusal_of([&] { media::bind_media_identity(plain, members); });
+  CHECK(alone.find("holds no post-quantum key") != std::string::npos);
+  CHECK(alone.find("\"postQuantum\": false") != std::string::npos);
+  CHECK(proofs(media::bind_media_identity(plain, members, false)) == 1);
+  const std::string pair = [] {
+    char* err = nullptr;
+    return vouch::detail::take(vouch_generate_ed25519(&err), err);
+  }();
+  const std::string seed = vouch::detail::json_string(pair, "seed_b64");
+  const std::string did = vouch::detail::json_string(pair, "did_key");
+  const vouch::AgentIdentity held = vouch::AgentIdentity::from_backend(did, did.substr(8), [seed](const std::string& input) {
+    char* err = nullptr;
+    return vouch::detail::take(vouch_ed25519_sign(seed.c_str(), input.c_str(), &err), err);
+  });
+  const std::string elsewhere = refusal_of([&] { media::bind_media_identity(held, members); });
+  CHECK(elsewhere.find("post_quantum: false") != std::string::npos);
+  CHECK(proofs(media::bind_media_identity(held, members, false)) == 1);
+}
+
+static void post_quantum_identity() {
+  const Json keys =
+      Json::parse(vouch::detail::json_call(vouch_identity_rules, "{\"fn\":\"create\"}")).at("keys");
+  Json base = Json::object();
+  base.set("did", keys.at("did"));
+  base.set("displayName", Json::text("Asha"));
+  base.set("media", Json::text("audio"));
+  base.set("claimSigner", Json::text("sha256:" + std::string(64, '0')));
+  base.set("title", Json::text("voice"));
+  base.set("seedB64", keys.at("ed25519Seed"));
+  const auto proofs = [](const Json& bound) {
+    const Json proof = Json::parse(bound.at("assertion").as_text()).at("data").at("vouch_credential").at("proof");
+    return proof.dump()[0] == '[' ? proof.as_list().size() : size_t{1};
+  };
+
+  Json both = base;
+  both.set("mldsaSecretKey", keys.at("mldsaSecretKey"));
+  both.set("mldsaPublicKey", keys.at("mldsaPublicKey"));
+  CHECK(proofs(media::bind_media_identity(both)) == 2);
+  // The seed alone: refused, and told how to opt out.
+  const std::string alone = refusal_of([&] { media::bind_media_identity(base); });
+  CHECK(alone.find("holds no post-quantum key") != std::string::npos);
+  CHECK(alone.find("\"postQuantum\": false") != std::string::npos);
+  Json classical = base;
+  classical.set("postQuantum", Json::boolean(false));
+  CHECK(proofs(media::bind_media_identity(classical)) == 1);
+  // Half an ML-DSA key, another pair's public key, or the key with the opt-out.
+  Json half = base;
+  half.set("mldsaSecretKey", keys.at("mldsaSecretKey"));
+  CHECK(throws([&] { media::bind_media_identity(half); }));
+  const Json other =
+      Json::parse(vouch::detail::json_call(vouch_identity_rules, "{\"fn\":\"create\"}")).at("keys");
+  Json crossed = both;
+  crossed.set("mldsaPublicKey", other.at("mldsaPublicKey"));
+  CHECK(throws([&] { media::bind_media_identity(crossed); }));
+  Json mixed = both;
+  mixed.set("postQuantum", Json::boolean(false));
+  CHECK(throws([&] { media::bind_media_identity(mixed); }));
+  // A key held elsewhere signs the Ed25519 proof alone.
+  Json held = Json::object();
+  for (const char* name : {"did", "displayName", "media", "claimSigner", "title"}) held.set(name, base.at(name));
+  held.set("publicKeyB64", keys.at("ed25519PublicKey"));
+  const std::string elsewhere = refusal_of([&] { media::bind_media_identity(held); });
+  CHECK(elsewhere.find("post_quantum: false") != std::string::npos);
+  held.set("postQuantum", Json::boolean(false));
+  CHECK(media::bind_media_identity(held).find("signingInput") != nullptr);
+
+  // The check takes the post-quantum rule and the pinned ML-DSA keys, and
+  // refuses either when it is not well formed.
+  Json step = Json::object();
+  step.set("report", Json());
+  step.set("readError", Json::text("unreadable"));
+  step.set("mime", Json::text("audio/wav"));
+  step.set("media", Json::text("audio"));
+  step.set("canFetch", Json::boolean(false));
+  step.set("checkStatus", Json::boolean(true));
+  step.set("answers", Json::object());
+  CHECK(!throws([&] { media::c2pa_step(step); }));
+  Json pins = Json::object();
+  pins.set(keys.at("did").as_text(),
+           Json::text(vouch::multikey::encode_mldsa_public(unb64(keys.at("mldsaPublicKey").as_text()))));
+  Json pinned = step;
+  pinned.set("mldsaKeys", pins);
+  pinned.set("requirePostQuantum", Json::boolean(false));
+  CHECK(!throws([&] { media::c2pa_step(pinned); }));
+  Json bad = step;
+  bad.set("requirePostQuantum", Json::text("no"));
+  CHECK(throws([&] { media::c2pa_step(bad); }));
+  bad = step;
+  bad.set("mldsaKeys", Json::array());
+  CHECK(throws([&] { media::c2pa_step(bad); }));
+  Json ed25519_pin = Json::object();
+  ed25519_pin.set(keys.at("did").as_text(), Json::text(keys.at("did").as_text().substr(8)));
+  bad = step;
+  bad.set("mldsaKeys", ed25519_pin);
+  CHECK(throws([&] { media::c2pa_step(bad); }));
+}
+
 int main() {
   vectors();
   adversarial();
+  post_quantum_identity();
+  identity_overload();
   std::cout << "media, transport and tools: all passed" << std::endl;
 }

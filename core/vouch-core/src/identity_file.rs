@@ -20,7 +20,7 @@
 //! design:
 //!
 //! ```text
-//! {"did", "ed25519Seed", "ed25519PublicKey", "mldsa44SecretKey"?, "mldsa44PublicKey"?,
+//! {"did", "ed25519Seed", "ed25519PublicKey", "mldsaSecretKey"?, "mldsaPublicKey"?,
 //!  "slhdsa128SecretKey"?, "slhdsa128PublicKey"?, "other"?: [rows]}
 //! ```
 //!
@@ -49,10 +49,32 @@ use crate::rule_request::object;
 // Names, sizes and limits
 // ---------------------------------------------------------------------------
 
-const MLDSA44: &str = "ML-DSA-44";
-const MLDSA44_SLOT: &str = "#key-2";
-const MLDSA44_PUBLIC_LEN: usize = 1312;
-const MLDSA44_SECRET_LEN: usize = 2560;
+/// The ML-DSA key of an identity sits in one slot, whatever its level; its
+/// row names the level ("ML-DSA-44", "ML-DSA-65" or "ML-DSA-87").
+const MLDSA_SLOT: &str = "#key-2";
+const MLDSA_PUBLIC_LENS: [usize; 3] = [
+    crate::pq::MLDSA44_PUBLIC_LEN,
+    crate::pq::MLDSA65_PUBLIC_LEN,
+    crate::pq::MLDSA87_PUBLIC_LEN,
+];
+const MLDSA_SECRET_LENS: [usize; 3] = [
+    crate::pq::MLDSA44_SECRET_LEN,
+    crate::pq::MLDSA65_SECRET_LEN,
+    crate::pq::MLDSA87_SECRET_LEN,
+];
+
+/// The ML-DSA level a row's algorithm names.
+fn mldsa_named(alg: Option<&J>) -> Option<crate::pq::MlDsaLevel> {
+    alg.and_then(J::text)
+        .and_then(crate::pq::MlDsaLevel::of_name)
+}
+
+/// The ML-DSA algorithm name of a public key, by its length.
+fn mldsa_name_of(public: &[u8]) -> &'static str {
+    crate::pq::MlDsaLevel::of_public_len(public.len())
+        .unwrap_or(crate::pq::MlDsaLevel::L44)
+        .name()
+}
 
 const SLHDSA128: &str = "SLH-DSA-SHA2-128s";
 const SLHDSA128_SLOT: &str = "#key-3";
@@ -76,6 +98,18 @@ const SALT_LEN: usize = 16;
 
 const DECRYPT_FAILED: &str = "Decryption failed. Invalid password or corrupted file.";
 const LOCKED: &str = "Password required to decrypt identity";
+const VAULT_LOCKED: &str = "this identity file is locked with a lock kept in the OS vault, so \
+     only the keystore of the computer that saved it opens it";
+
+/// Whether an identity file is locked by a lock in the OS vault
+/// (`os_vault.rs`), not by a passphrase.
+fn is_vault_locked(data: &J) -> bool {
+    matches!(data.get("encrypted"), Some(J::Bool(true)))
+        && data
+            .get("kdf")
+            .and_then(|kdf| kdf.get("algo"))
+            .is_some_and(|algo| algo.is("os-vault"))
+}
 
 /// What is said of a key file in the older formats.
 const OLDER_FORMAT: &str =
@@ -646,8 +680,8 @@ pub(crate) struct Keys {
     pub(crate) did: String,
     pub(crate) seed: Zeroizing<[u8; 32]>,
     pub(crate) public: [u8; 32],
-    /// The ML-DSA-44 key: its public half and its private half.
-    pub(crate) mldsa44: Option<(Vec<u8>, Zeroizing<Vec<u8>>)>,
+    /// The ML-DSA key (of any level): its public half and its private half.
+    pub(crate) mldsa: Option<(Vec<u8>, Zeroizing<Vec<u8>>)>,
     /// The SLH-DSA-SHA2-128s key: its public half and its private half.
     pub(crate) slhdsa128: Option<(Vec<u8>, Zeroizing<Vec<u8>>)>,
     /// Key rows of kinds this release does not know, as they were read.
@@ -658,8 +692,8 @@ const KEY_MEMBERS: &[&str] = &[
     "did",
     "ed25519Seed",
     "ed25519PublicKey",
-    "mldsa44SecretKey",
-    "mldsa44PublicKey",
+    "mldsaSecretKey",
+    "mldsaPublicKey",
     "slhdsa128SecretKey",
     "slhdsa128PublicKey",
     "other",
@@ -681,17 +715,33 @@ fn key_bytes(
     name: &str,
     size: usize,
 ) -> Result<Option<Zeroizing<Vec<u8>>>> {
+    key_bytes_of(members, name, &[size])
+}
+
+/// A key member of one of `sizes` bytes in standard base64.
+fn key_bytes_of(
+    members: &Map<String, Value>,
+    name: &str,
+    sizes: &[usize],
+) -> Result<Option<Zeroizing<Vec<u8>>>> {
+    let shown = sizes
+        .iter()
+        .map(|n| n.to_string())
+        .collect::<Vec<_>>()
+        .join(", ");
+    let wrong = || {
+        keys_error(match sizes.len() {
+            1 => format!("\"keys.{name}\" must be {shown} bytes in standard base64"),
+            _ => format!("\"keys.{name}\" must be one of {shown} bytes in standard base64"),
+        })
+    };
     match members.get(name) {
         None | Some(Value::Null) => Ok(None),
         Some(Value::String(text)) => match canonical(text) {
-            Some(raw) if raw.len() == size => Ok(Some(raw)),
-            _ => Err(keys_error(format!(
-                "\"keys.{name}\" must be {size} bytes in standard base64"
-            ))),
+            Some(raw) if sizes.contains(&raw.len()) => Ok(Some(raw)),
+            _ => Err(wrong()),
         },
-        Some(_) => Err(keys_error(format!(
-            "\"keys.{name}\" must be {size} bytes in standard base64"
-        ))),
+        Some(_) => Err(wrong()),
     }
 }
 
@@ -704,12 +754,12 @@ fn pair(
     members: &Map<String, Value>,
     secret_name: &str,
     public_name: &str,
-    sizes: (usize, usize),
+    sizes: (&[usize], &[usize]),
     public_of: impl Fn(&[u8]) -> Option<Vec<u8>>,
 ) -> Result<Option<KeyPair>> {
     match (
-        key_bytes(members, secret_name, sizes.0)?,
-        key_bytes(members, public_name, sizes.1)?,
+        key_bytes_of(members, secret_name, sizes.0)?,
+        key_bytes_of(members, public_name, sizes.1)?,
     ) {
         (None, None) => Ok(None),
         (Some(secret), Some(public)) => Ok(Some((public.to_vec(), secret))),
@@ -725,11 +775,13 @@ fn pair(
     }
 }
 
-/// Whether a key row is one this release knows: it names ML-DSA-44 or
-/// SLH-DSA-SHA2-128s, or it sits in the ML-DSA-44 slot. The reader judges
-/// every such row, and keeps every other row as it is.
+/// Whether a key row is one this release knows: it names an ML-DSA level or
+/// SLH-DSA-SHA2-128s, or it sits in the ML-DSA slot. The reader judges every
+/// such row, and keeps every other row as it is.
 fn known_row(alg: Option<&J>, id: Option<&J>) -> bool {
-    alg.is_some_and(|a| a.is(MLDSA44) || a.is(SLHDSA128)) || id.is_some_and(|i| i.is(MLDSA44_SLOT))
+    mldsa_named(alg).is_some()
+        || alg.is_some_and(|a| a.is(SLHDSA128))
+        || id.is_some_and(|i| i.is(MLDSA_SLOT))
 }
 
 /// The did:key of an Ed25519 public key.
@@ -773,17 +825,17 @@ pub(crate) fn keys_from_json(value: &Value) -> Result<Keys> {
     if did.starts_with("did:key:") && did != did_key_of(&public)? {
         return Err(keys_error("\"keys.did\" is the did:key of another key"));
     }
-    let mldsa44 = pair(
+    let mldsa = pair(
         members,
-        "mldsa44SecretKey",
-        "mldsa44PublicKey",
-        (MLDSA44_SECRET_LEN, MLDSA44_PUBLIC_LEN),
-        crate::mldsa_check::mldsa44_public_from_secret,
+        "mldsaSecretKey",
+        "mldsaPublicKey",
+        (&MLDSA_SECRET_LENS, &MLDSA_PUBLIC_LENS),
+        crate::mldsa_check::mldsa_public_from_secret,
     )?;
-    if let Some((public, secret)) = &mldsa44 {
-        if !crate::mldsa_check::mldsa44_keys_match(public, secret) {
+    if let Some((public, secret)) = &mldsa {
+        if !crate::mldsa_check::mldsa_keys_match(public, secret) {
             return Err(keys_error(
-                "\"keys.mldsa44PublicKey\" does not match \"keys.mldsa44SecretKey\"",
+                "\"keys.mldsaPublicKey\" does not match \"keys.mldsaSecretKey\"",
             ));
         }
     }
@@ -791,7 +843,7 @@ pub(crate) fn keys_from_json(value: &Value) -> Result<Keys> {
         members,
         "slhdsa128SecretKey",
         "slhdsa128PublicKey",
-        (SLHDSA128_SECRET_LEN, SLHDSA128_PUBLIC_LEN),
+        (&[SLHDSA128_SECRET_LEN], &[SLHDSA128_PUBLIC_LEN]),
         |secret| {
             crate::slh::SlhDsa128KeyPair::from_secret(secret)
                 .ok()
@@ -831,7 +883,7 @@ pub(crate) fn keys_from_json(value: &Value) -> Result<Keys> {
         did,
         seed,
         public,
-        mldsa44,
+        mldsa,
         slhdsa128,
         other,
     })
@@ -849,13 +901,13 @@ pub(crate) fn keys_to_json(keys: &Keys) -> Value {
         "ed25519PublicKey".into(),
         Value::String(STANDARD.encode(keys.public)),
     );
-    if let Some((public, secret)) = &keys.mldsa44 {
+    if let Some((public, secret)) = &keys.mldsa {
         out.insert(
-            "mldsa44SecretKey".into(),
+            "mldsaSecretKey".into(),
             Value::String(STANDARD.encode(&secret[..])),
         );
         out.insert(
-            "mldsa44PublicKey".into(),
+            "mldsaPublicKey".into(),
             Value::String(STANDARD.encode(public)),
         );
     }
@@ -885,7 +937,7 @@ fn same_keys(a: &Keys, b: &Keys) -> bool {
     a.did == b.did
         && a.seed[..] == b.seed[..]
         && a.public == b.public
-        && pair_eq(&a.mldsa44, &b.mldsa44)
+        && pair_eq(&a.mldsa, &b.mldsa)
         && pair_eq(&a.slhdsa128, &b.slhdsa128)
         && a.other == b.other
 }
@@ -907,6 +959,8 @@ enum Refusal {
     Damaged(String),
     /// The file names another identity.
     Other(String),
+    /// Its lock is in the OS vault, which only the keystore reaches.
+    Vault(String),
 }
 
 impl Refusal {
@@ -916,6 +970,7 @@ impl Refusal {
             Refusal::Password(t) => ("password", t),
             Refusal::Damaged(t) => ("damaged", t),
             Refusal::Other(t) => ("other", t),
+            Refusal::Vault(t) => ("vault", t),
         };
         json!({"problem": {"kind": kind, "text": text}})
     }
@@ -929,6 +984,36 @@ fn damaged(what: &str) -> Refusal {
 
 /// Open the bytes of a saved identity for `did`.
 fn open_bytes(raw: &[u8], did: &str, passphrase: Option<&str>) -> Opened<(Keys, bool)> {
+    open_bytes_with(raw, did, passphrase, None)
+}
+
+#[cfg(feature = "identity-store")]
+/// Open the bytes of an identity file locked by `lock`, the lock the OS
+/// vault gave back. The answer is the one of `openFile`: `{"keys",
+/// "locked"}` or `{"problem": {"kind", "text"}}`.
+pub(crate) fn open_with_lock(raw: &[u8], did: &str, lock: &[u8; KEY_LEN]) -> Value {
+    match open_bytes_with(raw, did, None, Some(lock)) {
+        Ok((keys, locked)) => {
+            let mut answer = answer_with("keys", keys_to_json(&keys));
+            answer["locked"] = Value::Bool(locked);
+            answer
+        }
+        Err(Refusal::Password(_)) => Refusal::Damaged(format!(
+            "identity file is damaged: {}",
+            "the lock the OS vault keeps does not open it, so it was changed, or its lock was \
+             replaced"
+        ))
+        .answer(),
+        Err(refusal) => refusal.answer(),
+    }
+}
+
+fn open_bytes_with(
+    raw: &[u8],
+    did: &str,
+    passphrase: Option<&str>,
+    known_key: Option<&[u8; KEY_LEN]>,
+) -> Opened<(Keys, bool)> {
     if raw.len() > MAX_FILE_BYTES {
         return Err(damaged("it is too large"));
     }
@@ -951,7 +1036,7 @@ fn open_bytes(raw: &[u8], did: &str, passphrase: Option<&str>) -> Opened<(Keys, 
             crate::sign_request::plain_did(did)
         )));
     }
-    open_data(&data, did, passphrase, None)
+    open_data(&data, did, passphrase, known_key)
 }
 
 /// Open an identity file already read as JSON. With `known_key`, that key
@@ -976,8 +1061,16 @@ fn open_data(
     let mut row_key: Option<Zeroizing<[u8; KEY_LEN]>> = None;
     let private_jwk: Option<Zeroizing<String>>;
     if locked {
-        let Some(passphrase) = passphrase else {
-            return Err(Refusal::Locked(LOCKED.into()));
+        let in_vault = is_vault_locked(data);
+        // A vault lock opens only with the lock itself: a passphrase given
+        // with it is not used.
+        let passphrase = match (in_vault, known_key) {
+            (true, Some(_)) => "",
+            (true, None) => return Err(Refusal::Vault(VAULT_LOCKED.into())),
+            (false, _) => match passphrase {
+                Some(passphrase) => passphrase,
+                None => return Err(Refusal::Locked(LOCKED.into())),
+            },
         };
         // The cheap parts first, so a crafted file cannot make the reader
         // run scrypt before it can say no.
@@ -985,7 +1078,11 @@ fn open_data(
             Some(kdf @ J::Obj(_)) => kdf.get("params"),
             _ => None,
         };
-        let (salt, n, r, p) = scrypt_settings(params)?;
+        let (salt, n, r, p) = if in_vault {
+            (Zeroizing::new(Vec::new()), 0, 0, 0)
+        } else {
+            scrypt_settings(params)?
+        };
         let cipher = data.get("cipher");
         let (Some(nonce), Some(sealed)) = (
             cipher
@@ -1056,7 +1153,7 @@ fn open_data(
             did: file_did,
             seed,
             public,
-            mldsa44: rows.mldsa44,
+            mldsa: rows.mldsa,
             slhdsa128: rows.slhdsa128,
             other,
         },
@@ -1251,7 +1348,7 @@ fn row_binding(did: &str, slot: &str, alg: &str, public_key: &str) -> Vec<u8> {
 }
 
 struct Rows<'a> {
-    mldsa44: Option<(Vec<u8>, Zeroizing<Vec<u8>>)>,
+    mldsa: Option<(Vec<u8>, Zeroizing<Vec<u8>>)>,
     slhdsa128: Option<(Vec<u8>, Zeroizing<Vec<u8>>)>,
     other: Vec<&'a J>,
 }
@@ -1264,7 +1361,7 @@ fn read_rows<'a>(
     binding_did: Option<&str>,
 ) -> Opened<Rows<'a>> {
     let mut found = Rows {
-        mldsa44: None,
+        mldsa: None,
         slhdsa128: None,
         other: Vec::new(),
     };
@@ -1289,33 +1386,35 @@ fn read_rows<'a>(
             return Err(damaged("a key entry is not an object"));
         }
         let (alg, slot, public_key) = (row.get("alg"), row.get("id"), row.get("public_key"));
-        let known_alg = alg.is_some_and(|a| a.is(MLDSA44) || a.is(SLHDSA128));
+        let known_alg = mldsa_named(alg).is_some() || alg.is_some_and(|a| a.is(SLHDSA128));
         if !known_row(alg, slot) {
             // A key type this release does not know. Keep it as it is.
             unknown.push(row);
             continue;
         }
-        let name = if alg.is_some_and(|a| a.is(SLHDSA128)) {
-            SLHDSA128
-        } else {
-            MLDSA44
+        let is_mldsa = !alg.is_some_and(|a| a.is(SLHDSA128));
+        let name = match mldsa_named(alg) {
+            Some(level) => level.name(),
+            None if is_mldsa => "ML-DSA",
+            None => SLHDSA128,
         };
         let wanted_slot = if name == SLHDSA128 {
             SLHDSA128_SLOT
         } else {
-            MLDSA44_SLOT
+            MLDSA_SLOT
         };
         let public_key = match public_key.and_then(J::text) {
             Some(text) if known_alg && slot.is_some_and(|s| s.is(wanted_slot)) => text,
             _ => return Err(damaged(&format!("its {name} entry is malformed"))),
         };
-        let taken = if name == MLDSA44 {
-            found.mldsa44.is_some()
+        let taken = if is_mldsa {
+            found.mldsa.is_some()
         } else {
             found.slhdsa128.is_some()
         };
         if taken {
-            return Err(damaged(&format!("it holds two {name} keys")));
+            let kind = if is_mldsa { "ML-DSA" } else { name };
+            return Err(damaged(&format!("it holds two {kind} keys")));
         }
         let cannot = || damaged(&format!("its {name} key cannot be read"));
         let private: Zeroizing<Vec<u8>> = match row_key {
@@ -1351,14 +1450,9 @@ fn read_rows<'a>(
                 raw
             }
         };
-        let public_text = if name == MLDSA44 {
-            current_mldsa44_multikey(public_key)
-        } else {
-            public_key.to_string()
-        };
-        let public = check_stored_key(name, &public_text, &private)?;
-        if name == MLDSA44 {
-            found.mldsa44 = Some((public, private));
+        let public = check_stored_key(name, public_key, &private)?;
+        if is_mldsa {
+            found.mldsa = Some((public, private));
         } else {
             found.slhdsa128 = Some((public, private));
         }
@@ -1371,37 +1465,22 @@ fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
-/// The ML-DSA-44 public-key code this package wrote before it moved to the
-/// registered mldsa-44-pub code (0x1210), as a varint.
-const RETIRED_MLDSA44_PREFIX: [u8; 2] = [0x87, 0x24];
-
-/// A saved ML-DSA-44 public key, written under the current code. Files saved
-/// before the move hold it under the retired code; only this reader
-/// translates it (the row was still opened under the text it was saved
-/// with).
-fn current_mldsa44_multikey(public_key: &str) -> String {
-    if let Some(body) = public_key.strip_prefix('z') {
-        if let Ok(raw) = crate::multikey::decode_base58_bounded(body) {
-            if raw.len() == 2 + MLDSA44_PUBLIC_LEN && raw[..2] == RETIRED_MLDSA44_PREFIX {
-                if let Ok(current) = crate::multikey::encode_mldsa44_public(&raw[2..]) {
-                    return current;
-                }
-            }
-        }
-    }
-    public_key.to_string()
-}
-
 /// A saved key must be whole, and its two halves must belong together. The
 /// answer is its public half.
 fn check_stored_key(alg: &str, public_key: &str, private: &[u8]) -> Opened<Vec<u8>> {
     let said = |what: &str| Refusal::Damaged(format!("saved {alg} {what}"));
-    let (decoded_alg, public) = crate::proof_json::multikey_decode(public_key)
-        .map_err(|_| said("public key is not a Multikey"))?;
-    let (public_len, secret_len) = if alg == MLDSA44 {
-        (MLDSA44_PUBLIC_LEN, MLDSA44_SECRET_LEN)
-    } else {
-        (SLHDSA128_PUBLIC_LEN, SLHDSA128_SECRET_LEN)
+    let (decoded_alg, public) =
+        crate::proof_json::multikey_decode(public_key).map_err(|e| match e {
+            // An ML-DSA key in the retired base58btc form is named plainly.
+            CoreError::Json(t) if t == crate::multikey::REASON_PQ_KEY_NOT_BASE64URL => {
+                Refusal::Damaged(format!("saved {alg} public key: {t}"))
+            }
+            _ => said("public key is not a Multikey"),
+        })?;
+    let level = crate::pq::MlDsaLevel::of_name(alg);
+    let (public_len, secret_len) = match level {
+        Some(level) => (level.public_len(), level.secret_len()),
+        None => (SLHDSA128_PUBLIC_LEN, SLHDSA128_SECRET_LEN),
     };
     if decoded_alg != alg || public.len() != public_len {
         return Err(said(&format!("public key is not an {alg} key")));
@@ -1409,8 +1488,8 @@ fn check_stored_key(alg: &str, public_key: &str, private: &[u8]) -> Opened<Vec<u
     if private.len() != secret_len {
         return Err(said("private key is the wrong size"));
     }
-    let belong = if alg == MLDSA44 {
-        crate::mldsa_check::mldsa44_keys_match(&public, private)
+    let belong = if level.is_some() {
+        crate::mldsa_check::mldsa_keys_match(&public, private)
     } else {
         crate::slh::SlhDsa128KeyPair::from_secret(private)
             .is_ok_and(|pair| pair.public_key()[..] == public[..])
@@ -1469,14 +1548,15 @@ pub(crate) fn plain_text(keys: &Keys) -> Result<Zeroizing<String>> {
     let (private_jwk, public_jwk) = ed25519_jwks(&keys.seed, &keys.public);
     let mut list: Vec<J> = Vec::new();
     for (alg, slot, found) in [
-        (MLDSA44, MLDSA44_SLOT, keys.mldsa44.as_ref()),
-        (SLHDSA128, SLHDSA128_SLOT, keys.slhdsa128.as_ref()),
+        (None, MLDSA_SLOT, keys.mldsa.as_ref()),
+        (Some(SLHDSA128), SLHDSA128_SLOT, keys.slhdsa128.as_ref()),
     ] {
         let Some((public, secret)) = found else {
             continue;
         };
-        let public_key = if alg == MLDSA44 {
-            crate::multikey::encode_mldsa44_public(public)?
+        let alg = alg.unwrap_or_else(|| mldsa_name_of(public));
+        let public_key = if alg != SLHDSA128 {
+            crate::multikey::encode_mldsa_public(public)?
         } else {
             crate::multikey::encode_slhdsa128_public(public)?
         };
@@ -1514,16 +1594,60 @@ pub(crate) fn sealed_text(keys: &Keys, passphrase: &str) -> Result<Zeroizing<Str
     seal_keys(keys, passphrase)
 }
 
+#[cfg(feature = "identity-store")]
+/// The text of an identity file locked with `lock`, a random key the OS
+/// vault keeps. `params` say where the vault keeps it (`os_vault.rs`).
+pub(crate) fn vault_sealed_text(
+    keys: &Keys,
+    lock: &[u8; KEY_LEN],
+    params: &Value,
+) -> Result<Zeroizing<String>> {
+    let kdf = members(vec![
+        ("algo", plain("os-vault")),
+        ("params", from_value(params)),
+    ]);
+    seal_with(keys, lock, kdf, None)
+}
+
 /// The text of a locked identity file, as the reference writes it.
 fn seal_keys(keys: &Keys, passphrase: &str) -> Result<Zeroizing<String>> {
     let fail = || CoreError::Crypto("the identity could not be locked".into());
     let salt: [u8; SALT_LEN] = fresh()?;
     let key = locked_box::passphrase_key(passphrase.as_bytes(), &salt, SEAL_N, SEAL_R, SEAL_P)
         .ok_or_else(fail)?;
+    let kdf = members(vec![
+        ("algo", plain("scrypt")),
+        (
+            "params",
+            members(vec![
+                ("n", J::Int(SEAL_N.to_string())),
+                ("r", J::Int(SEAL_R.to_string())),
+                ("p", J::Int(SEAL_P.to_string())),
+                ("salt", plain(&STANDARD.encode(salt))),
+            ]),
+        ),
+    ]);
+    seal_with(keys, &key, kdf, Some(passphrase))
+}
+
+/// The text of an identity file locked with `key`, whose `kdf` member says
+/// how the key is found again.
+fn seal_with(
+    keys: &Keys,
+    key: &[u8; KEY_LEN],
+    kdf: J,
+    passphrase: Option<&str>,
+) -> Result<Zeroizing<String>> {
+    let fail = || CoreError::Crypto("the identity could not be locked".into());
     let rows: Vec<(&str, &str, Vec<u8>, &[u8])> = [
-        keys.mldsa44
-            .as_ref()
-            .map(|(public, secret)| (MLDSA44, MLDSA44_SLOT, public.clone(), &secret[..])),
+        keys.mldsa.as_ref().map(|(public, secret)| {
+            (
+                mldsa_name_of(public),
+                MLDSA_SLOT,
+                public.clone(),
+                &secret[..],
+            )
+        }),
         keys.slhdsa128
             .as_ref()
             .map(|(public, secret)| (SLHDSA128, SLHDSA128_SLOT, public.clone(), &secret[..])),
@@ -1541,16 +1665,16 @@ fn seal_keys(keys: &Keys, passphrase: &str) -> Result<Zeroizing<String>> {
         }
     }
     let (private_jwk, public_jwk) = ed25519_jwks(&keys.seed, &keys.public);
-    let main = locked_box::seal(&key, &nonces[0], private_jwk.as_bytes(), b"").ok_or_else(fail)?;
+    let main = locked_box::seal(key, &nonces[0], private_jwk.as_bytes(), b"").ok_or_else(fail)?;
     let mut list: Vec<J> = Vec::new();
     for ((alg, slot, public, secret), nonce) in rows.iter().zip(&nonces[1..]) {
-        let public_key = if *alg == MLDSA44 {
-            crate::multikey::encode_mldsa44_public(public)?
+        let public_key = if *alg != SLHDSA128 {
+            crate::multikey::encode_mldsa_public(public)?
         } else {
             crate::multikey::encode_slhdsa128_public(public)?
         };
         let bound = row_binding(&keys.did, slot, alg, &public_key);
-        let sealed = locked_box::seal(&key, nonce, secret, &bound).ok_or_else(fail)?;
+        let sealed = locked_box::seal(key, nonce, secret, &bound).ok_or_else(fail)?;
         list.push(members(vec![
             ("id", plain(slot)),
             ("alg", plain(alg)),
@@ -1565,21 +1689,7 @@ fn seal_keys(keys: &Keys, passphrase: &str) -> Result<Zeroizing<String>> {
         ("algo", plain("Ed25519")),
         ("public_key", plain(&public_jwk)),
         ("encrypted", J::Bool(true)),
-        (
-            "kdf",
-            members(vec![
-                ("algo", plain("scrypt")),
-                (
-                    "params",
-                    members(vec![
-                        ("n", J::Int(SEAL_N.to_string())),
-                        ("r", J::Int(SEAL_R.to_string())),
-                        ("p", J::Int(SEAL_P.to_string())),
-                        ("salt", plain(&STANDARD.encode(salt))),
-                    ]),
-                ),
-            ]),
-        ),
+        ("kdf", kdf),
         ("cipher", sealed_box(&nonces[0], &main)),
     ];
     if !list.is_empty() {
@@ -1591,7 +1701,7 @@ fn seal_keys(keys: &Keys, passphrase: &str) -> Result<Zeroizing<String>> {
     let opened = read_json(&text, true)
         .ok()
         .filter(|(_, lone)| !lone)
-        .and_then(|(data, _)| open_data(&data, &keys.did, Some(passphrase), Some(&key)).ok());
+        .and_then(|(data, _)| open_data(&data, &keys.did, passphrase, Some(key)).ok());
     match opened {
         Some((again, true)) if same_keys(&again, keys) => Ok(text),
         _ => Err(fail()),
@@ -1714,10 +1824,10 @@ fn read_key_file(text: &str) -> core::result::Result<Keys, String> {
         }
     };
     let mut seed: Option<Zeroizing<[u8; 32]>> = None;
-    let mut mldsa44: Option<(Vec<u8>, Zeroizing<Vec<u8>>)> = None;
+    let mut mldsa: Option<(Vec<u8>, Zeroizing<Vec<u8>>)> = None;
     let mut slhdsa128: Option<(Vec<u8>, Zeroizing<Vec<u8>>)> = None;
     for (index, method) in methods.iter().enumerate() {
-        read_method(&did, method, &mut seed, &mut mldsa44, &mut slhdsa128)
+        read_method(&did, method, &mut seed, &mut mldsa, &mut slhdsa128)
             .map_err(|e| format!("key {} of the key file: {e}", index + 1))?;
     }
     let Some(seed) = seed else {
@@ -1731,7 +1841,7 @@ fn read_key_file(text: &str) -> core::result::Result<Keys, String> {
         did,
         seed,
         public,
-        mldsa44,
+        mldsa,
         slhdsa128,
         other: Vec::new(),
     })
@@ -1742,20 +1852,12 @@ fn read_method(
     did: &str,
     method: &J,
     seed: &mut Option<Zeroizing<[u8; 32]>>,
-    mldsa44: &mut Option<(Vec<u8>, Zeroizing<Vec<u8>>)>,
+    mldsa: &mut Option<(Vec<u8>, Zeroizing<Vec<u8>>)>,
     slhdsa128: &mut Option<(Vec<u8>, Zeroizing<Vec<u8>>)>,
 ) -> core::result::Result<(), String> {
     let J::Obj(fields) = method else {
         return Err("it is not an object".into());
     };
-    // Only an SLH-DSA key's secret is written in base64url ("u").
-    let slh = method
-        .get("secretKeyMultibase")
-        .and_then(J::text)
-        .is_some_and(|s| s.starts_with('u'));
-    if slh && slhdsa128.is_some() {
-        return Err("the key file holds two SLH-DSA keys".into());
-    }
     if let Some(name) = first_unknown(fields, KEY_FILE_METHOD) {
         return Err(match plain_name(name) {
             true => format!("unknown member {}", repr(name)),
@@ -1780,6 +1882,10 @@ fn read_method(
         return Err(format!("its controller is not {}", named(None)));
     }
     let (algorithm, raw) = decode_secret(method.get("secretKeyMultibase"))?;
+    let slh = algorithm == SLHDSA128;
+    if slh && slhdsa128.is_some() {
+        return Err("the key file holds two SLH-DSA keys".into());
+    }
     let id_is = |slot: &str| {
         method
             .get("id")
@@ -1827,25 +1933,29 @@ fn read_method(
         *seed = Some(bytes);
         return Ok(());
     }
-    if mldsa44.is_some() {
-        return Err("the key file holds two ML-DSA-44 keys".into());
+    if mldsa.is_some() {
+        return Err("the key file holds two ML-DSA keys".into());
     }
     if !id_is("key-2") {
         return Err(format!(
-            "the ML-DSA-44 key's id must be {}",
+            "the ML-DSA key's id must be {}",
             named(Some("key-2"))
         ));
     }
-    let public = stated
+    let decoded = stated
         .and_then(J::text)
-        .and_then(|t| crate::proof_json::multikey_decode(t).ok())
-        .map(|(_, raw)| raw)
-        .unwrap_or_default();
-    if public.len() != MLDSA44_PUBLIC_LEN || !crate::mldsa_check::mldsa44_keys_match(&public, &raw)
-    {
+        .map(crate::proof_json::multikey_decode);
+    if let Some(Err(CoreError::Json(t))) = &decoded {
+        if t == crate::multikey::REASON_PQ_KEY_NOT_BASE64URL {
+            return Err(t.clone());
+        }
+    }
+    let (public_alg, public) = decoded.and_then(|d| d.ok()).unwrap_or(("", Vec::new()));
+    // The public half names the same level as the secret half.
+    if public_alg != algorithm || !crate::mldsa_check::mldsa_keys_match(&public, &raw) {
         return Err(mismatch());
     }
-    *mldsa44 = Some((public, raw));
+    *mldsa = Some((public, raw));
     Ok(())
 }
 
@@ -1874,11 +1984,11 @@ fn write_key_file(keys: &Keys) -> Result<Zeroizing<String>> {
         crate::multikey::encode_ed25519_public(&keys.public)?,
         secret("Ed25519", &keys.seed[..])?,
     )];
-    if let Some((public, raw)) = &keys.mldsa44 {
+    if let Some((public, raw)) = &keys.mldsa {
         methods.push(method(
             "key-2",
-            crate::multikey::encode_mldsa44_public(public)?,
-            secret(MLDSA44, raw)?,
+            crate::multikey::encode_mldsa_public(public)?,
+            secret(mldsa_name_of(public), raw)?,
         ));
     }
     if let Some((public, raw)) = &keys.slhdsa128 {
@@ -2391,7 +2501,7 @@ mod tests {
                 let seed = strict_b64url(jwk.get("d")).unwrap();
                 assert_eq!(&keys.seed[..], &seed[..], "{name}");
                 let pq = keys
-                    .mldsa44
+                    .mldsa
                     .as_ref()
                     .map(|(_, secret)| hex(&Sha256::digest(&secret[..])));
                 let want = summary
@@ -2455,10 +2565,10 @@ mod tests {
                 string_of(summary.get("ed25519_seed_hex").unwrap()),
                 "{file}"
             );
-            let (public, secret) = keys.mldsa44.as_ref().unwrap();
+            let (public, secret) = keys.mldsa.as_ref().unwrap();
             assert_eq!(
-                crate::multikey::encode_mldsa44_public(public).unwrap(),
-                string_of(summary.get("mldsa44_public_key").unwrap())
+                crate::multikey::encode_mldsa_public(public).unwrap(),
+                string_of(summary.get("mldsa_public_key").unwrap())
             );
             assert_eq!(
                 hex(&Sha256::digest(&secret[..])),

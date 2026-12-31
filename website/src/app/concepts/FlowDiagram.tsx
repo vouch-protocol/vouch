@@ -18,7 +18,7 @@ export const LANE_LABEL: Record<FlowLane, string> = {
   server: "Server's side",
 };
 
-/** `code` inside a step's words, an intro or a job card line. */
+/** `code` inside a step's words, an intro or an "At a glance" line. */
 export function inline(text: string): React.ReactNode {
   return text.split(/(`[^`]+`)/g).map((part, i) =>
     part.startsWith('`') && part.endsWith('`') && part.length > 1 ? (

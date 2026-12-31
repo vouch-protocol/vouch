@@ -1,5 +1,5 @@
 /**
- * Keystore rules from the third review: which file an Agent may use, files
+ * Keystore rules from the third review: which file an AgentIdentity may use, files
  * saved by the first release under its file names, delete and migrate edge
  * cases, and the reader limits every implementation shares.
  */
@@ -11,7 +11,7 @@ import * as path from 'path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { Agent } from '../src/agent';
+import { AgentIdentity } from '../src/agent';
 import {
   EncryptedFileKeyStore,
   IdentityExistsError,
@@ -35,7 +35,7 @@ afterEach(() => {
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
-const store = (password?: string, keyDir = dir) => new EncryptedFileKeyStore({ keyDir, password });
+const store = (password?: string, keyDir = dir) => new EncryptedFileKeyStore({ keyDir, password, plain: password === undefined });
 
 async function identityFor(did: string): Promise<StoredIdentity> {
   const keys = await generateIdentity();
@@ -61,16 +61,16 @@ function writeUnlockedPython(change: (text: string) => string): string {
   return file;
 }
 
-describe('Agent.create uses only the identity saved under its DID', () => {
+describe('AgentIdentity.create uses only the identity saved under its DID', () => {
   it('refuses a file of another DID that maps to the same name', async () => {
     // did:web:a.example:3A8443 and did:web:a.example%3A8443 share a file name.
-    const a = await Agent.create('a.example:3A8443', { store: store('pw') });
-    const b = await Agent.create('a.example%3A8443', { store: store('pw', path.join(dir, 'other')) });
+    const a = await AgentIdentity.create('a.example:3A8443', { store: store('pw') });
+    const b = await AgentIdentity.create('a.example%3A8443', { store: store('pw', path.join(dir, 'other')) });
     fs.copyFileSync(
       path.join(dir, 'other', fs.readdirSync(path.join(dir, 'other'))[0]),
       path.join(dir, 'backup-port-form.json')
     );
-    await expect(Agent.create('a.example%3A8443', { store: store('pw') })).rejects.toThrow(
+    await expect(AgentIdentity.create('a.example%3A8443', { store: store('pw') })).rejects.toThrow(
       'the keystore file for did:web:a.example%3A8443 names a different identity'
     );
     // a's identity is never handed out under b's DID.
@@ -81,7 +81,7 @@ describe('Agent.create uses only the identity saved under its DID', () => {
   it('does not use a copy saved under another name', async () => {
     const copy = await identityFor('did:web:agent.example');
     fs.writeFileSync(path.join(dir, 'my-agent.json'), earlierLayout(copy), { mode: 0o600 });
-    const agent = await Agent.create('agent.example', { store: store() });
+    const agent = await AgentIdentity.create('agent.example', { store: store() });
     expect(agent.did).toBe('did:web:agent.example');
     expect(agent.publicKeyJwk).not.toBe(copy.publicKeyJwk);
     expect(fs.existsSync(store().filename('did:web:agent.example'))).toBe(true);
@@ -99,15 +99,15 @@ describe('Agent.create uses only the identity saved under its DID', () => {
         return super.save(identity);
       }
     }
-    const agent = await Agent.create('race.example', { store: new Racing({ keyDir: dir }) });
+    const agent = await AgentIdentity.create('race.example', { store: new Racing({ keyDir: dir }) });
     expect(agent.publicKeyJwk).toBe(winner.publicKeyJwk);
   });
 
   it('works with the memory store too', async () => {
     const memory = new MemoryKeyStore();
     await expect(memory.load('did:web:none.example')).rejects.toBeInstanceOf(IdentityNotFoundError);
-    const first = await Agent.create('mem.example', { store: memory });
-    const second = await Agent.create('mem.example', { store: memory });
+    const first = await AgentIdentity.create('mem.example', { store: memory });
+    const second = await AgentIdentity.create('mem.example', { store: memory });
     expect(second.publicKeyJwk).toBe(first.publicKeyJwk);
   });
 });
@@ -118,12 +118,12 @@ describe('files saved by the first release under its file names', () => {
   const did = 'did:web:\u{1f600}.example';
   const earlierName = 'did-web---.example.json';
 
-  it('are found by load, migrate and Agent.create', async () => {
+  it('are found by load, migrate and AgentIdentity.create', async () => {
     expect(path.basename(store().filename(did))).toBe('did-web--.example.json');
     const identity = await identityFor(did);
     fs.writeFileSync(path.join(dir, earlierName), earlierLayout(identity), { mode: 0o600 });
     expect((await store().load(did)).privateKeyJwk).toBe(identity.privateKeyJwk);
-    const agent = await Agent.create('\u{1f600}.example', { store: store() });
+    const agent = await AgentIdentity.create('\u{1f600}.example', { store: store() });
     expect(agent.publicKeyJwk).toBe(identity.publicKeyJwk);
     // Saving the same identity again does not write a second copy.
     expect(fs.readdirSync(dir)).toEqual([earlierName]);
@@ -216,10 +216,10 @@ describe("a store of the caller's own", () => {
 
   it('is asked for its list first, so a missing identity is minted, then kept', async () => {
     const { store: custom, loads } = plainStore();
-    const first = await Agent.create('custom.example', { store: custom });
+    const first = await AgentIdentity.create('custom.example', { store: custom });
     expect(first.did).toBe('did:web:custom.example');
     expect(loads).toEqual([]);
-    const second = await Agent.create('custom.example', { store: custom });
+    const second = await AgentIdentity.create('custom.example', { store: custom });
     expect(second.publicKeyJwk).toBe(first.publicKeyJwk);
     expect(loads).toEqual(['did:web:custom.example']);
   });
@@ -230,12 +230,12 @@ describe("a store of the caller's own", () => {
     await custom.save(other);
     // A store that lists the DID but hands back another identity is refused.
     const lying = { ...custom, list: async () => ['did:web:custom.example'], load: async () => other };
-    await expect(Agent.create('custom.example', { store: lying })).rejects.toThrow(
+    await expect(AgentIdentity.create('custom.example', { store: lying })).rejects.toThrow(
       'the keystore file for did:web:custom.example names a different identity'
     );
     // A load that fails for a listed DID is not taken as "missing".
     const failing = { ...custom, list: async () => ['did:web:custom.example'], load: async () => { throw new Error('disk on fire'); } };
-    await expect(Agent.create('custom.example', { store: failing })).rejects.toThrow('disk on fire');
+    await expect(AgentIdentity.create('custom.example', { store: failing })).rejects.toThrow('disk on fire');
   });
 });
 

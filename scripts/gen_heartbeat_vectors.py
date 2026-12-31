@@ -262,10 +262,13 @@ class Agent:
     ) -> Dict[str, Any]:
         for action in actions:
             self.session.record_action(action)
-        for n in range(calls):
-            self.session.collector.record_api_call(
-                f"https://api.example.com/items/{n}", tokens=10, resource=f"item:{n}", drift=0.25
-            )
+        # The calls are made at the heartbeat's own time: its lastCallAt.
+        made_at = int(when.timestamp()) * 1_000_000_000
+        with mock.patch("vouch.heartbeat.behavioral._now_ns", return_value=made_at):
+            for n in range(calls):
+                self.session.collector.record_api_call(
+                    f"https://api.example.com/items/{n}", tokens=10, resource=f"item:{n}"
+                )
         with mock.patch("os.urandom", side_effect=self._secret):
             return self.session.build_request(now=when).to_dict()
 
@@ -1031,10 +1034,20 @@ def vitals_scripts() -> List[Script]:
             "no_actions", "A heartbeat with no actions carries the root of an empty tree.", base
         ).heartbeat(at(0), g.beat(at(0), actions=()))
     )
-    digest = dict(h0["behavioralDigest"], intentDriftScore=1.5)
+    digest = dict(h0["behavioralDigest"], intentDriftScore=0.0)
     out.append(
         Script(
-            "behavioral_digest_invalid", "A drift score outside 0 to 1 is refused.", base
+            "behavioral_digest_invalid",
+            "A digest member outside the list, such as the old intentDriftScore, is refused.",
+            base,
+        ).heartbeat(at(0), edited(h0, a.signer, behavioralDigest=digest))
+    )
+    digest = dict(h0["behavioralDigest"], lastCallAt="2026-03-01 12:00:00")
+    out.append(
+        Script(
+            "behavioral_digest_last_call_invalid",
+            "A lastCallAt that is not a protocol time is refused.",
+            base,
         ).heartbeat(at(0), edited(h0, a.signer, behavioralDigest=digest))
     )
 
@@ -1056,7 +1069,6 @@ def vitals_scripts() -> List[Script]:
         ("merkle_root_too_long", {"actionMerkleRoot": "u" + "A" * 128}),
         ("digest_not_object", {"behavioralDigest": []}),
         ("api_calls_negative", {"behavioralDigest": {"apiCalls": -1}}),
-        ("drift_bool", {"behavioralDigest": {"intentDriftScore": True}}),
         ("audience_empty_list", {"audience": []}),
         ("audience_too_many", {"audience": [val.did] * 17}),
         ("leaf_hash_not_text", {"actionLeafHashes": [1]}),
@@ -1753,7 +1765,7 @@ def _order_scripts(
     g = Agent(a, sid(1), audience=val.did)
     h0, h1 = g.beat(at(0)), g.beat(at(60))
     w0 = Agent(web, sid(1), audience=val.did).beat(at(0))
-    bad_drift = dict(h0["behavioralDigest"], intentDriftScore=1.5)
+    bad_digest = dict(h0["behavioralDigest"], intentDriftScore=0.5)
     out.append(
         Script("order_accepted_agent_before_shape", "", base, beats=["schema_invalid"]).heartbeat(
             at(0), edited(w0, version="9")
@@ -1783,10 +1795,10 @@ def _order_scripts(
         Script(
             "order_actions_before_digest", "", base, beats=["behavioral_digest_invalid"]
         ).heartbeat(
-            at(0), edited(h0, a.signer, actionMerkleRoot=_empty_root(), behavioralDigest=bad_drift)
+            at(0), edited(h0, a.signer, actionMerkleRoot=_empty_root(), behavioralDigest=bad_digest)
         )
     )
-    wrong = edited(h1, a.signer, canaryReveal=secret_of(200), behavioralDigest=bad_drift)
+    wrong = edited(h1, a.signer, canaryReveal=secret_of(200), behavioralDigest=bad_digest)
     out.append(
         Script(
             "order_digest_and_wrong_reveal",
@@ -1797,7 +1809,7 @@ def _order_scripts(
         .heartbeat(at(0), h0)
         .heartbeat(at(60), wrong)
     )
-    late = edited(h1, a.signer, behavioralDigest=bad_drift, issued_at=iso(at(299)))
+    late = edited(h1, a.signer, behavioralDigest=bad_digest, issued_at=iso(at(299)))
     out.append(
         Script(
             "order_digest_refusal_skips_missed",
@@ -1841,7 +1853,7 @@ def _order_scripts(
         .heartbeat(at(240), f4)
         .heartbeat(at(250), n0)
         .heartbeat(at(260), c0)
-        .heartbeat(at(300), edited(f5, a.signer, behavioralDigest=bad_drift))
+        .heartbeat(at(300), edited(f5, a.signer, behavioralDigest=bad_digest))
     )
     untrusted = authority_state(key("authority-2"), a.did, 1, number=20)
     out.append(
@@ -3706,7 +3718,9 @@ def agent_case(
     for step in steps:
         do, rest = step[0], step[1:]
         if do == "record":
-            inputs.append({"do": do, "actions": rest[0], "calls": rest[1]})
+            # A record with calls says when they were made: the digest's lastCallAt.
+            when = {"now": iso(rest[2] if len(rest) > 2 else T0)} if rest[1] else {}
+            inputs.append(dict({"do": do, "actions": rest[0], "calls": rest[1]}, **when))
         elif do in ("build", "resend", "buildFails", "openingResend"):
             inputs.append({"do": do, "now": iso(rest[0])})
         elif do == "newSession":
@@ -3797,6 +3811,8 @@ def play_agent(
             got: Dict[str, Any] = {}
             try:
                 if do == "record":
+                    if now is not None:
+                        CLOCK.now = now
                     for action in step["actions"]:
                         session.record_action(action.encode("utf-8"))
                     for call in step["calls"]:
@@ -3804,7 +3820,6 @@ def play_agent(
                             call["endpoint"],
                             tokens=call.get("tokens", 0),
                             resource=call.get("resource"),
-                            drift=call.get("drift"),
                         )
                     out.append(got)
                     continue
@@ -3867,7 +3882,6 @@ def agent_cases() -> List[Dict[str, Any]]:
         "endpoint": "https://api.example.com/orders",
         "tokens": 120,
         "resource": "order:1",
-        "drift": 0.25,
     }
     rec = ("record", ["read:order/1", "write:order/1"], [call])
     out = []
@@ -4035,12 +4049,13 @@ def agent_cases() -> List[Dict[str, Any]]:
     out.append(
         agent_case(
             "digest",
-            "The digest counts calls, tokens and resources, and averages the drift.",
+            "The digest counts calls, tokens and resources, and says when the last call was.",
             [
                 (
                     "record",
                     [],
-                    [dict(call, resource=f"r:{i % 3}", drift=i / 10) for i in range(7)] + [many],
+                    [dict(call, resource=f"r:{i % 3}") for i in range(7)] + [many],
+                    at(-5),
                 ),
                 ("build", at(0)),
                 ("build", at(60)),
@@ -4065,7 +4080,7 @@ def agent_cases() -> List[Dict[str, Any]]:
             )
         )
     later = ("record", ["read:order/2", "write:order/3"], [dict(call, resource="order:2")])
-    last = ("record", ["read:order/4"], [dict(call, resource="order:4", drift=0.75)])
+    last = ("record", ["read:order/4"], [dict(call, resource="order:4")], at(30))
     out.append(
         agent_case(
             "new_session_carries_waiting_heartbeat",

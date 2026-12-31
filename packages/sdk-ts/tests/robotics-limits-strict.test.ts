@@ -164,6 +164,9 @@ describe('a geoscoped sub-grant is checked against its signed parent', () => {
   it('keeps the parent id, window, region and limits', async () => {
     const a = party();
     const keys = { [a.did]: a.key };
+    // One start for the parent and every child, so a second that ticks over
+    // between two grants never puts a child's end past its parent's.
+    const start = new Date();
     const grant = (grantId: string, opts: Obj = {}) =>
       dtn.buildGeoscopedGrant(a.signer, {
         holderDid: 'did:web:r',
@@ -172,9 +175,15 @@ describe('a geoscoped sub-grant is checked against its signed parent', () => {
         physicalScope: { maxForceN: 5 },
         parentGrantId: 'g-parent',
         validSeconds: 600,
+        validFrom: start,
         ...opts,
       });
-    const parent = await grant('g-parent', { region: SPHERE, physicalScope: { maxForceN: 10 }, parentGrantId: undefined });
+    const parent = await grant('g-parent', {
+      region: SPHERE,
+      physicalScope: { maxForceN: 10 },
+      parentGrantId: undefined,
+      validSeconds: 600,
+    });
     expect(dtn.verifyGeoscopedSubGrant(await grant('g-1'), parent, { rootKeys: keys })?.grantId).toBe('g-1');
     expect(dtn.verifyGeoscopedSubGrant(await grant('g-2', { validSeconds: 30 * 24 * 3600 }), parent, { rootKeys: keys })).toBeUndefined();
     expect(dtn.verifyGeoscopedSubGrant(await grant('g-3', { parentGrantId: 'OTHER' }), parent, { rootKeys: keys })).toBeUndefined();

@@ -22,7 +22,17 @@ import org.junit.jupiter.api.Test;
  */
 class VouchRoboticsEdgeTest {
 
+    // Core operations the SDK calls by a fuller name.
+    private static final Map<String, String> METHODS = Map.of(
+        "build_robot_identity", "buildRobotIdentityCredential",
+        "build_custody_transfer", "buildBundleCustodyTransfer",
+        "verify_custody_transfer", "verifyBundleCustodyTransfer",
+        "custody_chain_ok", "bundleCustodyChainOk");
+
     private static String camel(String s) {
+        if (METHODS.containsKey(s)) {
+            return METHODS.get(s);
+        }
         StringBuilder b = new StringBuilder();
         boolean up = false;
         for (char ch : s.toCharArray()) {
@@ -59,6 +69,16 @@ class VouchRoboticsEdgeTest {
         return a == null ? b == null : a.equals(b);
     }
 
+    /** Whether {@code fn} reads a signature: it has a form with the post-quantum rule. */
+    private static boolean checksSignatures(String fn) {
+        try {
+            VouchRobotics.class.getMethod(fn, String.class, String.class);
+            return true;
+        } catch (NoSuchMethodException none) {
+            return false;
+        }
+    }
+
     @Test
     @SuppressWarnings("unchecked")
     void edgeVectorMatchesPython() throws Exception {
@@ -85,6 +105,10 @@ class VouchRoboticsEdgeTest {
                     Arrays.fill(seed, (byte) ((Double) c.get("seed")).intValue());
                     Method m = VouchRobotics.class.getMethod(fn, String.class, String.class);
                     out = (String) m.invoke(null, Base64.getEncoder().encodeToString(seed), Json.write(params));
+                } else if (checksSignatures(fn)) {
+                    // The vector is signed with the Ed25519 key alone: the opt-out.
+                    Method m = VouchRobotics.class.getMethod(fn, String.class, String.class);
+                    out = (String) m.invoke(null, Json.write(params), Classical.RULE);
                 } else {
                     Method m = VouchRobotics.class.getMethod(fn, String.class);
                     out = (String) m.invoke(null, Json.write(params));

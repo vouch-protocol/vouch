@@ -146,9 +146,62 @@ inline Json blame_attribution(const Json& m) { return run("attributionBlame", m,
 // Covenants, and an identity in a C2PA manifest.
 inline Json covenant(const Json& m) { return run("covenant", m, false); }
 inline Json check_covenant_compliance(const Json& m) { return run("covenantCheck", m, true); }
+// The identity's credential carries both proofs by default: give its
+// "seedB64" with its ML-DSA key as "mldsaSecretKey" and "mldsaPublicKey"
+// (standard base64, as in the identity's keys). "postQuantum": false signs
+// with the Ed25519 key alone. A key held elsewhere ("publicKeyB64") signs the
+// Ed25519 proof alone, so it needs "postQuantum": false.
 inline Json bind_media_identity(const Json& m) { return run("identityBind", m, true); }
+
+}  // namespace media
+
+namespace detail {
+// What bind_media_identity reads of an identity you hold.
+struct MediaAccess {
+  static Json keys(const AgentIdentity& identity) { return identity.keys(); }
+  static bool held_elsewhere(const AgentIdentity& identity) { return static_cast<bool>(identity.backend_); }
+  static std::string sign_elsewhere(const AgentIdentity& identity, const std::string& input_b64) {
+    return identity.backend_(input_b64);
+  }
+};
+}  // namespace detail
+
+namespace media {
+
+// The same for an identity you hold: its DID and keys go in for you. Both
+// proofs by default; post_quantum false signs with the Ed25519 key alone, as
+// an identity whose key is held elsewhere must. That identity's key signs
+// where it is held.
+inline Json bind_media_identity(const AgentIdentity& identity, const Json& members, bool post_quantum = true) {
+  Json request = members;
+  request.set("did", Json::text(identity.did()));
+  request.set("postQuantum", Json::boolean(post_quantum));
+  if (request.find("now") == nullptr) request.set("now", Json::text(detail::iso_now()));
+  const Json keys = detail::MediaAccess::keys(identity);
+  if (detail::MediaAccess::held_elsewhere(identity)) {
+    request.set("publicKeyB64", keys.at("ed25519PublicKey"));
+    const Json prepared = bind_media_identity(request);
+    request.set("issuedAt", prepared.at("issuedAt"));
+    request.set("unsigned", prepared.at("unsigned"));
+    request.set("signatureB64", Json::text(detail::MediaAccess::sign_elsewhere(
+                                    identity, prepared.at("signingInput").as_text())));
+    return bind_media_identity(request);
+  }
+  request.set("seedB64", keys.at("ed25519Seed"));
+  const Json* secret = keys.find("mldsaSecretKey");
+  const Json* key = keys.find("mldsaPublicKey");
+  if (post_quantum && secret != nullptr && key != nullptr) {
+    request.set("mldsaSecretKey", *secret);
+    request.set("mldsaPublicKey", *key);
+  }
+  return bind_media_identity(request);
+}
 inline Json media_manifest(const Json& m) { return run("manifest", m, true); }
 inline Json check_signed_media(const Json& m) { return run("selfCheck", m, false); }
+// One step of the check of a file's C2PA manifest. The identity needs its
+// ML-DSA proof by default: pin each identity's ML-DSA key as "mldsaKeys"
+// {DID: "u..." Multikey}. "requirePostQuantum": false accepts the Ed25519
+// proof alone from an identity whose ML-DSA key is not pinned.
 inline Json c2pa_step(const Json& m) { return run("c2paStep", m, true); }
 
 // The C2PA store in the bytes of a PNG, JPEG, WAV or WebP file.

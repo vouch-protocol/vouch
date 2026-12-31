@@ -55,14 +55,14 @@ def test_a_stranger_naming_a_parent_grant_is_refused_with_roots_named():
     forged = _hand_signed(stranger, parent_grant_digest=DIGEST)
     for outcome in (
         vouch.verify(forged, replay_store=False),
-        vouch.verify(forged, trusted_roots=[root.did], replay_store=False),
+        vouch.verify(forged, trusted_root=[root.did], replay_store=False),
     ):
         assert outcome.valid is False
     # Without the host saying it checked the grant chain apart, the core
     # refuses a sub-grant from a non-root for having no chain.
     answer = _corecall.call(
         "verify_decision",
-        {"credential": forged, "now": _now(), "trustedRoots": [root.did]},
+        {"credential": forged, "now": _now(), "trustedRoot": [root.did]},
     )
     assert answer["valid"] is False
     assert answer["reason"] == "delegation_chain_required"
@@ -72,17 +72,17 @@ def test_the_pin_rule_holds_with_roots_named_for_a_non_root_without_a_chain():
     root, stranger = _signer(), _signer()
     plain = stranger.sign(INTENT)
     outcome = vouch.verify(
-        plain, trusted_roots=[root.did], replay_store=False, require_pinned_did_key=True
+        plain, trusted_root=[root.did], replay_store=False, require_pinned_did_key=True
     )
     assert outcome.valid is False
 
 
 def test_a_root_and_a_chained_issuer_still_verify():
     root, agent = _signer(), _signer()
-    assert vouch.verify(root.sign(INTENT), trusted_roots=[root.did], replay_store=False).valid
+    assert vouch.verify(root.sign(INTENT), trusted_root=[root.did], replay_store=False).valid
     grant = root.sign(dict(INTENT, delegatee=agent.did), valid_seconds=3600)
     leaf = agent.sign(INTENT, parent_credential=grant)
-    assert vouch.verify(leaf, trusted_roots=[root.did], replay_store=False).valid
+    assert vouch.verify(leaf, trusted_root=[root.did], replay_store=False).valid
 
 
 def test_a_host_that_checked_the_grant_chain_apart_can_say_so():
@@ -93,8 +93,9 @@ def test_a_host_that_checked_the_grant_chain_apart_can_say_so():
         {
             "credential": forged,
             "now": _now(),
-            "trustedRoots": [root.did],
+            "trustedRoot": [root.did],
             "grantChainCheckedApart": True,
+            "requirePostQuantum": False,  # signed with Ed25519 alone
         },
     )
     assert answer["valid"] is True
@@ -112,19 +113,19 @@ def pq_pair():
     rootk = vouch.generate_identity(post_quantum=True)
     agentk = vouch.generate_identity(post_quantum=True)
     root, agent = vouch.Signer.from_keypair(rootk), vouch.Signer.from_keypair(agentk)
-    keys = {rootk.did: rootk.mldsa44_keypair()[0], agentk.did: agentk.mldsa44_keypair()[0]}
+    keys = {rootk.did: rootk.mldsa_keypair()[0], agentk.did: agentk.mldsa_keypair()[0]}
     return root, agent, keys
 
 
 def test_require_suites_refuses_a_classical_grant(pq_pair):
     root, agent, keys = pq_pair
     grant = root.sign(dict(INTENT, delegatee=agent.did), valid_seconds=3600)
-    leaf = agent.sign_hybrid(INTENT, parent_credential=grant)
+    leaf = agent.sign_post_quantum(INTENT, parent_credential=grant)
     outcome = vouch.verify(
         leaf,
-        trusted_roots=[root.did],
+        trusted_root=[root.did],
         require_suites=["mldsa44-jcs-2024"],
-        mldsa44_key_resolver=keys.get,
+        mldsa_key_resolver=keys.get,
         replay_store=False,
     )
     assert outcome.valid is False
@@ -133,13 +134,13 @@ def test_require_suites_refuses_a_classical_grant(pq_pair):
 
 def test_require_suites_accepts_a_post_quantum_grant(pq_pair):
     root, agent, keys = pq_pair
-    grant = root.sign_hybrid(dict(INTENT, delegatee=agent.did), valid_seconds=3600)
-    leaf = agent.sign_hybrid(INTENT, parent_credential=grant)
+    grant = root.sign_post_quantum(dict(INTENT, delegatee=agent.did), valid_seconds=3600)
+    leaf = agent.sign_post_quantum(INTENT, parent_credential=grant)
     outcome = vouch.verify(
         leaf,
-        trusted_roots=[root.did],
+        trusted_root=[root.did],
         require_suites=["mldsa44-jcs-2024"],
-        mldsa44_key_resolver=keys.get,
+        mldsa_key_resolver=keys.get,
         replay_store=False,
     )
     assert outcome.valid is True, outcome.reason
@@ -151,30 +152,30 @@ def test_require_suites_accepts_a_post_quantum_grant(pq_pair):
 def test_a_resolver_key_requires_the_proof_on_the_issuers_credential():
     k = vouch.generate_identity(post_quantum=True)
     signer = vouch.Signer.from_keypair(k)
-    ml = k.mldsa44_keypair()[0]
+    ml = k.mldsa_keypair()[0]
     classical = signer.sign(INTENT)
     outcome = vouch.verify(
         classical,
-        trusted_roots=[signer.did],
-        mldsa44_key_resolver=lambda did: ml if did == signer.did else None,
+        trusted_root=[signer.did],
+        mldsa_key_resolver=lambda did: ml if did == signer.did else None,
         replay_store=False,
     )
     assert outcome.valid is False
-    proof_set = signer.sign_hybrid(INTENT)
+    proof_set = signer.sign_post_quantum(INTENT)
     stripped = dict(
         proof_set, proof=[p for p in proof_set["proof"] if "eddsa" in p["cryptosuite"]][0]
     )
     outcome = vouch.verify(
         stripped,
-        trusted_roots=[signer.did],
-        mldsa44_key_resolver=lambda did: ml if did == signer.did else None,
+        trusted_root=[signer.did],
+        mldsa_key_resolver=lambda did: ml if did == signer.did else None,
         replay_store=False,
     )
     assert outcome.valid is False
     assert vouch.verify(
         proof_set,
-        trusted_roots=[signer.did],
-        mldsa44_key_resolver=lambda did: ml if did == signer.did else None,
+        trusted_root=[signer.did],
+        mldsa_key_resolver=lambda did: ml if did == signer.did else None,
         replay_store=False,
     ).valid
 
@@ -182,9 +183,9 @@ def test_a_resolver_key_requires_the_proof_on_the_issuers_credential():
 def test_a_resolver_key_requires_the_proof_on_every_grant_that_did_issues(pq_pair):
     root, agent, keys = pq_pair
     classical_grant = root.sign(dict(INTENT, delegatee=agent.did), valid_seconds=3600)
-    leaf = agent.sign_hybrid(INTENT, parent_credential=classical_grant)
+    leaf = agent.sign_post_quantum(INTENT, parent_credential=classical_grant)
     outcome = vouch.verify(
-        leaf, trusted_roots=[root.did], mldsa44_key_resolver=keys.get, replay_store=False
+        leaf, trusted_root=[root.did], mldsa_key_resolver=keys.get, replay_store=False
     )
     assert outcome.valid is False
     assert outcome.reason == "delegation_signature_invalid"
@@ -200,7 +201,7 @@ def test_a_guard_refuses_a_classical_grant_from_a_pinned_root():
     agentk = vouch.generate_identity()
     root, agent = vouch.Signer.from_keypair(rootk), vouch.Signer.from_keypair(agentk)
     intent = {"action": "read", "target": TARGET, "resource": "reports/q3"}
-    pin = {"ed25519": root.get_public_key_multikey(), "mldsa44": root.public_key_mldsa44_multikey()}
+    pin = {"ed25519": root.get_public_key_multikey(), "mldsa": root.public_key_mldsa_multikey()}
     g = guard({"keys": {rootk.did: pin}, "roots": [rootk.did], "issuers": [agentk.did]})
 
     def chained(grant):
@@ -211,7 +212,7 @@ def test_a_guard_refuses_a_classical_grant_from_a_pinned_root():
     gi = dict(intent, delegatee=agentk.did)
     classical = chained(root.sign(gi, valid_seconds=3600))
     assert g.check(classical, Call("read", "reports/q3")).allowed is False
-    proof_set = chained(root.sign_hybrid(gi, valid_seconds=3600))
+    proof_set = chained(root.sign_post_quantum(gi, valid_seconds=3600))
     assert g.check(proof_set, Call("read", "reports/q3")).allowed is True
 
 
@@ -226,7 +227,7 @@ def test_a_classical_status_list_does_not_decide_for_a_post_quantum_verifier():
     s = vouch.Signer.from_keypair(k)
     sl = StatusList(status_list_id=url)
     idx = sl.allocate_index()
-    cred = s.sign_hybrid(
+    cred = s.sign_post_quantum(
         INTENT,
         credential_status=build_status_list_entry(
             status_list_credential=url, status_list_index=idx
@@ -243,8 +244,8 @@ def test_a_classical_status_list_does_not_decide_for_a_post_quantum_verifier():
     def run(listed, **settings):
         return vouch.verify(
             cred,
-            trusted_roots=[k.did],
-            mldsa44_public_key=k.mldsa44_keypair()[0],
+            trusted_root=[k.did],
+            mldsa_public_key=k.mldsa_keypair()[0],
             status_fetch=lambda url: listed,
             replay_store=False,
             **settings,
@@ -283,13 +284,13 @@ def test_a_proof_set_list_needs_the_issuers_ml_key_to_be_read():
     # Every proof on a status list verifies with a key the verifier knows: a
     # did:key cannot carry the ML-DSA-44 key, so without it the list is refused.
     outcome = vouch.verify(
-        cred, trusted_roots=[k.did], status_fetch=lambda url: listed, replay_store=False
+        cred, trusted_root=[k.did], status_fetch=lambda url: listed, replay_store=False
     )
     assert outcome.valid is False
     assert outcome.reason == "status_unavailable"
-    ml_public = next(part for part in k.mldsa44_keypair() if len(part) == 1312)
+    ml_public = next(part for part in k.mldsa_keypair() if len(part) == 1312)
     # With the key known, the credential's own post-quantum proof is required too.
-    hybrid = s.sign_hybrid(
+    hybrid = s.sign_post_quantum(
         INTENT,
         credential_status=build_status_list_entry(
             status_list_credential=url, status_list_index=idx
@@ -297,9 +298,9 @@ def test_a_proof_set_list_needs_the_issuers_ml_key_to_be_read():
     )
     outcome = vouch.verify(
         hybrid,
-        trusted_roots=[k.did],
+        trusted_root=[k.did],
         status_fetch=lambda url: listed,
-        mldsa44_key_resolver=lambda did: ml_public if did == k.did else None,
+        mldsa_key_resolver=lambda did: ml_public if did == k.did else None,
         replay_store=False,
     )
     assert outcome.valid is True, outcome.reason
@@ -314,8 +315,8 @@ def test_a_member_named_twice_is_refused():
     text = json.dumps(cred)
     doubled = text.replace('"action": "read"', '"action": "write", "action": "read"', 1)
     assert doubled != text
-    assert vouch.verify(text, trusted_roots=[signer.did], replay_store=False).valid
-    assert vouch.verify(doubled, trusted_roots=[signer.did], replay_store=False).valid is False
+    assert vouch.verify(text, trusted_root=[signer.did], replay_store=False).valid
+    assert vouch.verify(doubled, trusted_root=[signer.did], replay_store=False).valid is False
 
 
 def test_a_rounded_number_does_not_verify():
@@ -323,8 +324,8 @@ def test_a_rounded_number_does_not_verify():
     cred = signer.sign(dict(INTENT, amount=9007199254740992))
     text = json.dumps(cred)
     changed = text.replace("9007199254740992", "9007199254740993")
-    assert vouch.verify(text, trusted_roots=[signer.did], replay_store=False).valid
-    assert vouch.verify(changed, trusted_roots=[signer.did], replay_store=False).valid is False
+    assert vouch.verify(text, trusted_root=[signer.did], replay_store=False).valid
+    assert vouch.verify(changed, trusted_root=[signer.did], replay_store=False).valid is False
 
 
 # -- null is not "not set" ---------------------------------------------------
@@ -340,7 +341,7 @@ def test_a_rounded_number_does_not_verify():
         "checkStatus",
         "chainRequiredOutsideRoots",
         "grantChainCheckedApart",
-        "mldsa44PublicKey",
+        "mldsaPublicKey",
         "slhdsa128PublicKey",
         "maxDepth",
     ],
@@ -350,13 +351,18 @@ def test_a_tightening_setting_written_as_null_is_an_error(member):
     request = {
         "credential": signer.sign(INTENT),
         "now": _now(),
-        "trustedRoots": [signer.did],
+        "trustedRoot": [signer.did],
+        "requirePostQuantum": False,  # signed with Ed25519 alone
         member: None,
     }
     with pytest.raises(Exception) as info:
         _corecall.call("verify_decision", request)
     assert "must not be null" in str(info.value)
     del request[member]
+    if member == "requirePostQuantum":
+        # Left out, it is on: the credential has the Ed25519 proof alone.
+        assert _corecall.call("verify_decision", request)["valid"] is False
+        request[member] = False
     assert _corecall.call("verify_decision", request)["valid"] is True
 
 
@@ -375,7 +381,12 @@ def test_a_jwk_x_takes_only_its_own_padding(padding, usable):
     assert (_coerce_ed25519_public_key(jwk) is not None) is usable
     answer = _corecall.call(
         "verify_decision",
-        {"credential": signer.sign(INTENT), "now": _now(), "publicKey": jwk},
+        {
+            "credential": signer.sign(INTENT),
+            "now": _now(),
+            "publicKey": jwk,
+            "requirePostQuantum": False,
+        },
     )
     assert answer["valid"] is usable
 
@@ -398,7 +409,12 @@ def test_a_jwk_x_in_the_standard_base64_alphabet_is_refused():
         did_key_from_public_jwk(json.dumps(jwk))
     answer = _corecall.call(
         "verify_decision",
-        {"credential": signer.sign(INTENT), "now": _now(), "publicKey": jwk},
+        {
+            "credential": signer.sign(INTENT),
+            "now": _now(),
+            "publicKey": jwk,
+            "requirePostQuantum": False,
+        },
     )
     assert answer["valid"] is False
 

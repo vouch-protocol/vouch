@@ -24,7 +24,7 @@ from vouch.heartbeat.vitals import HeartbeatVitals, MemoryHeartbeatStore
 from vouch.crypto.merkle import compute_action_merkle_root
 
 T0 = datetime(2026, 12, 2, 6, 0, 0, tzinfo=timezone.utc)
-DIGEST = {"apiCalls": 0, "tokensConsumed": 0, "resourcesAccessed": [], "intentDriftScore": 0.0}
+DIGEST = {"apiCalls": 0, "tokensConsumed": 0, "resourcesAccessed": []}
 GOOD = compute_commitment(b"x" * 32)
 
 

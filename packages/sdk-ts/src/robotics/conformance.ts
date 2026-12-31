@@ -25,15 +25,12 @@ import { coreMessage } from '../core';
 import type { Signer } from '../signer';
 
 import { defined, isoSeconds, paramsVerify, rcall, signedBuild, untilOf, wrapAs } from './core-bridge';
+import { type PostQuantumCheck, type PostQuantumSigning } from './post-quantum-rule';
 import { type Keys, issuerSet } from './verify';
 
 import { RoboticsError } from './identity';
 
 export const CONFORMANCE_ATTESTATION_TYPE = 'RobotConformanceAttestation';
-
-function iso(d: Date): string {
-  return d.toISOString().replace(/\.\d{3}Z$/, 'Z');
-}
 
 // ---------------------------------------------------------------------------
 // Profiles
@@ -190,7 +187,7 @@ export function reportDigest(report: ConformanceReport): string {
 // Signed conformance attestation
 // ---------------------------------------------------------------------------
 
-export interface BuildConformanceAttestationOptions {
+export interface BuildConformanceAttestationOptions extends PostQuantumSigning {
   robotDid: string;
   report: ConformanceReport;
   attestedAt?: Date;
@@ -215,7 +212,8 @@ export async function buildConformanceAttestation(
         validUntil: untilOf(issued, opts.validSeconds),
       }),
     },
-    wrapAs(RoboticsError)
+    wrapAs(RoboticsError),
+    opts.postQuantum
   );
 }
 
@@ -228,7 +226,7 @@ export async function buildConformanceAttestation(
 export function verifyConformanceAttestation(
   credential: Record<string, unknown>,
   keys: Keys,
-  opts: { robotDid?: string; trustedIssuers?: Set<string>; now?: Date | string } = {}
+  opts: { robotDid?: string; trustedIssuers?: Set<string>; now?: Date | string } & PostQuantumCheck = {}
 ): { ok: boolean; subject?: Record<string, unknown> } {
   let trusted: string[] | undefined;
   if (opts.trustedIssuers !== undefined && opts.trustedIssuers !== null) {
@@ -241,7 +239,7 @@ export function verifyConformanceAttestation(
     credential,
     keys,
     { robotDid: opts.robotDid, trustedIssuers: trusted },
-    opts.now
+    opts
   );
   return subject ? { ok: true, subject } : { ok: false };
 }

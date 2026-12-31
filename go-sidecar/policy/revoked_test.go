@@ -445,6 +445,8 @@ func TestARevokedListThatCannotBeUsedRefusesEveryCallAndStopsAStart(t *testing.T
 
 func TestAPolicyBuiltInCodeHasNoListUnlessItNamesOne(t *testing.T) {
 	w := newRevokedWorld(t)
+	// A policy built in code records in the working folder: a temporary one.
+	t.Chdir(t.TempDir())
 	w.revoke(map[string]any{"did": w.agent.DID()})
 	for want, checks := range map[string]map[string]any{"allowed": nil, saidAgent: {"revokedList": w.list()}} {
 		p, err := policy.Parse(w.document(checks), "<code>", func(string) string { return "" })

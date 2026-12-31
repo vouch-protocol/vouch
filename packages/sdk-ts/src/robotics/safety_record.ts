@@ -23,6 +23,7 @@ import { coreMessage, type RoboticsLimitsSource } from '../core';
 
 import { GENESIS_PREV_HASH } from './blackbox';
 import { defined, isoSeconds, paramsVerify, rcall, signedBuild, untilOf, wrapAs } from './core-bridge';
+import { type PostQuantumCheck, type PostQuantumSigning } from './post-quantum-rule';
 import { RoboticsError } from './identity';
 import { type Keys, issuerSet } from './verify';
 
@@ -144,7 +145,7 @@ export function summarizeEntries(
   return rcall<SafetySummary>('summarize_entries', { entries, head });
 }
 
-export interface BuildSafetyRecordOptions {
+export interface BuildSafetyRecordOptions extends PostQuantumSigning {
   robotDid: string;
   summary: Record<string, unknown>;
   periodStart?: Date;
@@ -174,7 +175,8 @@ export async function buildSafetyRecord(
         validUntil: untilOf(issued, opts.validSeconds),
       }),
     },
-    wrapAs(RoboticsError)
+    wrapAs(RoboticsError),
+    opts.postQuantum
   );
 }
 
@@ -192,7 +194,7 @@ export function validateSafetySummary(summary: Record<string, unknown>): void {
   if (!r.ok) throw new RoboticsError(r.reason ?? 'summary is malformed');
 }
 
-export interface VerifySafetyRecordOptions {
+export interface VerifySafetyRecordOptions extends PostQuantumCheck {
   /** The ledger entries: they must link, end at the summary's logHead with exactly totalEvents entries, and reproduce the counts. */
   entries?: Array<Record<string, unknown>>;
   /** The record must be about this robot. */
@@ -224,7 +226,7 @@ export function verifySafetyRecord(
     credential,
     keys,
     { entries: opts.entries, robotDid: opts.robotDid, trustedIssuers: trusted },
-    opts.now
+    opts
   );
   return subject ? { ok: true, subject } : { ok: false };
 }

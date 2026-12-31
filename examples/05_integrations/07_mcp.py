@@ -80,6 +80,9 @@ print("=" * 60)
 
 # A did:key identity kept in memory (nothing is hosted).
 mcp_server = vouch.AgentIdentity(persist=False)
+# A did:key names only the Ed25519 key, so a verifier is also given the
+# server's ML-DSA key, for the post-quantum proof each credential carries.
+server_mldsa_key = mcp_server.signer.public_key_mldsa_multikey()
 print(f"\n   MCP Server Identity: {mcp_server.did[:50]}...")
 
 
@@ -101,11 +104,15 @@ print("\n   Signing all MCP tool calls:\n")
 for call in mcp_calls:
     credential = sign_call(mcp_server, call)
     signed_calls.append(credential)
-    print(f"   {call['tool']} -> signed, proof {credential['proof']['proofValue'][:25]}...")
+    print(
+        f"   {call['tool']} -> signed, proofs {' + '.join(p['cryptosuite'] for p in credential['proof'])}"
+    )
 
 print("\n   Verify tool call audit trail:\n")
 for credential in signed_calls:
-    is_valid, passport = vouch.verify(credential, public_key=mcp_server.public_key_jwk)
+    is_valid, passport = vouch.verify(
+        credential, public_key=mcp_server.public_key_jwk, mldsa_public_key=server_mldsa_key
+    )
     if is_valid and passport:
         req_id = passport.intent.get("request_id")
         print(f"   OK {passport.action} (id={req_id}), signed by {passport.issuer[:30]}...")
@@ -125,7 +132,9 @@ rogue_credential = sign_call(rogue, rogue_call)
 print("\n   Rogue process sends: execute_command('cat ~/.ssh/id_rsa')")
 
 # MCP server verifies against its own trusted key
-is_valid, passport = vouch.verify(rogue_credential, public_key=mcp_server.public_key_jwk)
+is_valid, passport = vouch.verify(
+    rogue_credential, public_key=mcp_server.public_key_jwk, mldsa_public_key=server_mldsa_key
+)
 print("\n   MCP server verifies against trusted key:")
 print(f"   Valid? {is_valid}")
 if not is_valid:
@@ -134,7 +143,10 @@ if not is_valid:
 
 # Legitimate calls still work (replay_store=False: accepted above already)
 is_valid, _ = vouch.verify(
-    signed_calls[2], public_key=mcp_server.public_key_jwk, replay_store=False
+    signed_calls[2],
+    public_key=mcp_server.public_key_jwk,
+    mldsa_public_key=server_mldsa_key,
+    replay_store=False,
 )
 print(f"\n   Legitimate execute_command('pytest') still valid? {is_valid}")
 
@@ -163,7 +175,16 @@ guard = Guard(
         {
             "version": 1,
             "target": "shell",
-            "trust": {"issuers": [trusted_agent.did]},
+            # Pin both public keys of the trusted agent: a did:key names only
+            # its Ed25519 key, and the ML-DSA key checks the post-quantum proof.
+            "trust": {
+                "keys": {
+                    trusted_agent.did: {
+                        "ed25519": trusted_agent.signer.get_public_key_multikey(),
+                        "mldsa": trusted_agent.signer.public_key_mldsa_multikey(),
+                    }
+                }
+            },
             "rules": [{"did": "*", "allow": [{"action": "execute", "resource": "**"}]}],
         }
     )

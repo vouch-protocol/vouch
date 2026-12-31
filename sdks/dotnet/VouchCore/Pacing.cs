@@ -82,7 +82,7 @@ public sealed class QuorumPolicy
 /// means refuse. <see cref="PaceKeeper"/> keeps the pace in force in an
 /// <see cref="ILimitStore"/>.
 /// </summary>
-public static class Pacing
+public static partial class Pacing
 {
     public const string ClassRoutine = "routine";
     public const string ClassElevated = "elevated";
@@ -95,7 +95,7 @@ public static class Pacing
         return answer.ContainsKey(member) ? answer[member] : throw LimitRules.NoStep();
     }
 
-    internal static string Signed(VouchAgent signer, JsonNode? credential, DateTimeOffset now)
+    internal static string Signed(AgentIdentity signer, JsonNode? credential, DateTimeOffset now)
         => LimitRules.Json(LimitRules.WithProof(signer, LimitRules.Obj(credential), now))!;
 
     /// <summary>An unsigned pace epoch record.</summary>
@@ -116,7 +116,7 @@ public static class Pacing
         }, "digest"));
 
     /// <summary>One holder's signed endorsement of a pace epoch.</summary>
-    public static string EndorseEpoch(VouchAgent holder, string record, DateTimeOffset? validFrom = null)
+    public static string EndorseEpoch(AgentIdentity holder, string record, DateTimeOffset? validFrom = null)
     {
         DateTimeOffset now = validFrom ?? DateTimeOffset.UtcNow;
         return Signed(holder, Answer(new JsonObject
@@ -444,7 +444,7 @@ public static class LoadAuth
         }, "digest"));
 
     /// <summary>One holder's signed endorsement of a load authorization.</summary>
-    public static string EndorseAuthorization(VouchAgent holder, string record)
+    public static string EndorseAuthorization(AgentIdentity holder, string record)
     {
         DateTimeOffset now = DateTimeOffset.UtcNow;
         return Pacing.Signed(holder, Pacing.Answer(new JsonObject
@@ -457,7 +457,7 @@ public static class LoadAuth
     }
 
     /// <summary>A runtime's signed word on its own class and configuration (a JSON object).</summary>
-    public static string RuntimeAttestation(VouchAgent runtime, string runtimeClass, string configuration)
+    public static string RuntimeAttestation(AgentIdentity runtime, string runtimeClass, string configuration)
     {
         DateTimeOffset now = DateTimeOffset.UtcNow;
         return Pacing.Signed(runtime, Pacing.Answer(new JsonObject
@@ -496,4 +496,123 @@ public static class LoadAuth
             ("thresholds", load.Thresholds is null ? null : LimitRules.Numbers(load.Thresholds)),
             ("runtimeClass", load.RuntimeClass), ("record", LimitRules.Object(load.Record, "record")),
             ("endorsements", LimitRules.Objects(load.Endorsements, "endorsement")))));
+}
+
+/// <summary>An operator's enrolled devices for one period (new in the next release).</summary>
+public sealed class Census
+{
+    internal Census(JsonObject census)
+    {
+        Operator = LimitRules.Text(census["operator"]);
+        Root = LimitRules.Text(census["root"]);
+        Cardinality = LimitRules.Whole(census["cardinality"]);
+        DeviceDids = LimitRules.Strings(census["deviceDids"]);
+        CommitmentDigest = LimitRules.Text(census["commitmentDigest"]);
+    }
+
+    public string Operator { get; }
+
+    public string Root { get; }
+
+    public long Cardinality { get; }
+
+    public IReadOnlyList<string> DeviceDids { get; }
+
+    /// <summary>The digest of the commitment, which records name a census by.</summary>
+    public string CommitmentDigest { get; }
+
+    /// <summary>What is published, as JSON: the operator, the root and the number of devices.</summary>
+    public string CommitmentJson
+        => LimitRules.Json(new JsonObject { ["operator"] = Operator, ["root"] = Root, ["cardinality"] = Cardinality })!;
+
+    /// <summary>Whether the device is in this census.</summary>
+    public bool Contains(string deviceDid) => DeviceDids.Contains(deviceDid);
+
+    internal JsonObject ToJson() => new()
+    {
+        ["operator"] = Operator,
+        ["root"] = Root,
+        ["cardinality"] = Cardinality,
+        ["deviceDids"] = LimitRules.Texts(DeviceDids),
+        ["commitmentDigest"] = CommitmentDigest,
+    };
+}
+
+/// <summary>A census, or why there is none. With any reason there is no census.</summary>
+public sealed class CensusAnswer
+{
+    internal CensusAnswer(JsonObject answer)
+    {
+        Reasons = LimitRules.Reasons(answer);
+        Census = answer["census"] is null ? null : new Census(LimitRules.Obj(answer["census"]));
+        if ((Census is null) == (Reasons.Count == 0)) throw LimitRules.NoStep();
+    }
+
+    public Census? Census { get; }
+
+    public IReadOnlyList<string> Reasons { get; }
+}
+
+public static partial class Pacing
+{
+    /// <summary>The operator's signed record that a device joins its census.
+    /// The hardware attestation (a JSON object) is carried as given. The device class is "accelerator" when left out.</summary>
+    public static string EnrollCensusDevice(AgentIdentity operatorIdentity, string deviceDid, string deviceId,
+        string hardwareAttestation, string? deviceClass = null, DateTimeOffset? validFrom = null)
+        => CensusRecord(operatorIdentity, validFrom, LimitRules.Request(
+            ("fn", "pacing.census.enrollDevice"), ("deviceDid", deviceDid), ("deviceId", deviceId),
+            ("deviceClass", deviceClass),
+            ("hardwareAttestation", LimitRules.Object(hardwareAttestation, "hardwareAttestation"))));
+
+    /// <summary>The operator's signed record of why a device does no work in a period.
+    /// A census commitment digest ties it to that census.</summary>
+    public static string DecommissionCensusDevice(AgentIdentity operatorIdentity, string deviceDid, string period,
+        string reason, string? censusCommitment = null, DateTimeOffset? validFrom = null)
+        => CensusRecord(operatorIdentity, validFrom, LimitRules.Request(
+            ("fn", "pacing.census.decommissionDevice"), ("deviceDid", deviceDid), ("period", period),
+            ("reason", reason), ("censusCommitment", censusCommitment)));
+
+    private static string CensusRecord(AgentIdentity operatorIdentity, DateTimeOffset? validFrom, JsonObject request)
+    {
+        DateTimeOffset now = validFrom ?? DateTimeOffset.UtcNow;
+        request["operator"] = operatorIdentity.Did;
+        request["validFrom"] = LimitRules.Time(now);
+        return Signed(operatorIdentity, Answer(request, "credential"), now);
+    }
+
+    /// <summary>The census over enrollments the operator signed. <paramref name="publicKeys"/> maps the
+    /// operator's DID to its key.</summary>
+    public static CensusAnswer BuildCensus(string operatorDid, IEnumerable<string> enrollments,
+        IReadOnlyDictionary<string, string> publicKeys)
+        => new(LimitRules.Ask(new JsonObject
+        {
+            ["fn"] = "pacing.census.buildCensus",
+            ["operator"] = operatorDid,
+            ["enrollments"] = LimitRules.Objects(enrollments, "enrollment"),
+            ["publicKeys"] = LimitRules.Map(publicKeys),
+        }));
+
+    /// <summary>The next period's census, from the last one and the signed changes.
+    /// <paramref name="priorEnrollments"/> are the records behind <paramref name="prior"/>.</summary>
+    public static CensusAnswer ChainCensus(Census prior, string period, IEnumerable<string> enrollments,
+        IEnumerable<string> decommissions, IEnumerable<string> priorEnrollments,
+        IReadOnlyDictionary<string, string> publicKeys)
+        => new(LimitRules.Ask(new JsonObject
+        {
+            ["fn"] = "pacing.census.chainCensus",
+            ["prior"] = prior.ToJson(),
+            ["period"] = period,
+            ["enrollments"] = LimitRules.Objects(enrollments, "enrollment"),
+            ["decommissions"] = LimitRules.Objects(decommissions, "decommission"),
+            ["priorEnrollments"] = LimitRules.Objects(priorEnrollments, "enrollment"),
+            ["publicKeys"] = LimitRules.Map(publicKeys),
+        }));
+
+    /// <summary>The devices a set of enrollments names, in order.</summary>
+    public static IReadOnlyList<string> CensusDeviceDids(IEnumerable<string> enrollments)
+        => LimitRules.Strings(Answer(new JsonObject
+        {
+            ["fn"] = "pacing.census.censusDeviceDids",
+            ["enrollments"] = LimitRules.Objects(enrollments, "enrollment"),
+        }, "deviceDids"));
 }

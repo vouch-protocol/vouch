@@ -145,7 +145,7 @@ impl AgentCard {
         if let Some(place) = self.find(&odd) {
             return Some(CardProblem::Address(place));
         }
-        let Some(signer) = passport["iss"].as_str() else {
+        let Some(signer) = passport["issuer"].as_str() else {
             return Some(CardProblem::UntrustedIssuer(None));
         };
         let listed = |all: &[String], did: &str| all.iter().any(|d| d == did);

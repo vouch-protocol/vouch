@@ -73,7 +73,7 @@ You set identity up once with `vouch init`, or point `VOUCH_KEY` at a key (and
 finds it in this order:
 
 1. an explicit `signer=` argument,
-2. the key `VOUCH_KEY` names (a key file, `keyring:<did>`, `kms:aws:<key>`,
+2. the key `VOUCH_KEY` names (a key file, `kms:aws:<key>`,
    `kms:gcp:<key version>`, the key itself, or `ephemeral` for a throwaway key
    that is logged loudly),
 3. the on-disk keystore at `~/.vouch/keys`: the only saved identity, or the one `VOUCH_DID` names. With several saved and none named, the call is refused with a list of them.
@@ -226,7 +226,7 @@ Once it is on, a signed call that cannot be signed runs with no credential:
 `current_credential()` is `None`, and `on_signed` is not called. The log gets
 one warning for each kind of reason, for example no identity saved or a signer
 that fails, however many calls it covers. A call under a
-grant (`parent=` or `VOUCH_GRANT`) is still refused, because a grant needs the
+grant (`parent_credential=` or `VOUCH_GRANT`) is still refused, because a grant needs the
 signature to mean anything. Every Python framework helper does the same as
 `@signed`. The TypeScript helpers always refuse.
 
@@ -236,8 +236,8 @@ identity unless you ask for `VOUCH_KEY=ephemeral`.
 You do not have to restart a running agent after `vouch init`. While no
 identity is saved, the agent looks again at most every two seconds, so a call
 made about two seconds after `vouch init` is signed. When looking for the
-identity fails with an error (an OS keyring that `VOUCH_KEY` names and that
-cannot be read yet, because it is still locked, say), the agent also looks
+identity fails with an error (an OS vault that holds the identity's lock
+and cannot be read yet, because it is still locked, say), the agent also looks
 again two seconds later. Fixed another problem (a locked or damaged
 identity, several saved and none named, a `VOUCH_DID` that names none of
 them, a broken `VOUCH_KEY`)? Restart the agent and it signs.
@@ -349,7 +349,7 @@ grant = vouch.delegate(
 # Name the action, the target and what each call acts on. The resource sits
 # under the grant's resource and is filled from the call's own arguments.
 agent.tools = vouch.sign_tools(
-    [charge_invoice], parent=grant,
+    [charge_invoice], parent_credential=grant,
     action="charge", target="api.payments.example.com",
     resource="invoices/{invoice_id}",
 )
@@ -365,7 +365,7 @@ minted. Leave out `resource=` and the call's resource defaults to its first argu
 which does not sit under the grant, so `sign_tools` raises `SigningRefusedError` there too.
 Inside LangChain's `create_agent`, the refusal raises out of `agent.invoke` and
 `agent.ainvoke`. It is not handed back to the model as a tool error, so catch it
-around the invoke call. `parent=` works on `sign_tools`,
+around the invoke call. `parent_credential=` works on `sign_tools`,
 `@signed`, and `sign_intent` alike. See `examples/05_integrations/04_delegation.py`.
 
 You can also leave the agent's code as it is. Save the grant in a file and start the agent with
@@ -404,7 +404,7 @@ route_guard = RouteGuard()      # ./vouch-policy.json, or the file VOUCH_POLICY 
 
 @app.get("/invoices/{invoice_id}")
 async def charge(passport: Annotated[Any, Depends(route_guard(action="charge"))]):
-    return {"agent": passport.iss}      # rejects unsigned and untrusted callers
+    return {"agent": passport.issuer}      # rejects unsigned and untrusted callers
 ```
 
 The caller signs a credential for exactly this request and sends it in the

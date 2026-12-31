@@ -88,10 +88,18 @@ class Json {
   static Json integer(int64_t value) { return Json(Kind::kNumber, std::to_string(value)); }
   static Json array() { return Json(Kind::kArray, ""); }
   static Json object() { return Json(Kind::kObject, ""); }
-  static Json parse(const std::string& source) { return Reader(source).whole(); }
+  static Json parse(const std::string& source, int max_depth = kMaxDepth) {
+    return Reader(source, max_depth).whole();
+  }
 
   bool is_null() const { return kind_ == Kind::kNull; }
   bool is_text() const { return kind_ == Kind::kString; }
+  bool is_boolean() const { return kind_ == Kind::kBoolean; }
+  bool is_number() const { return kind_ == Kind::kNumber; }
+  bool is_list() const { return kind_ == Kind::kArray; }
+  bool is_object() const { return kind_ == Kind::kObject; }
+  // A number's digits, exactly as they were written.
+  const std::string& number_text() const { return need(Kind::kNumber).text_; }
 
   // The value as one kind of JSON. Any other kind is an error, never a guess.
   bool as_boolean() const { return need(Kind::kBoolean).text_ == "true"; }
@@ -140,6 +148,13 @@ class Json {
     std::string out;
     write(out);
     return out;
+  }
+
+  // Overwrites every text this value holds with zero bytes: for a request
+  // that carried a secret, once it was sent.
+  void wipe() {
+    std::fill(text_.begin(), text_.end(), '\0');
+    for (Json& item : items_) item.wipe();
   }
 
  private:
@@ -202,7 +217,7 @@ class Json {
 
   class Reader {
    public:
-    explicit Reader(const std::string& source) : s_(source) {}
+    Reader(const std::string& source, int max_depth) : s_(source), max_depth_(max_depth) {}
 
     Json whole() {
       if (!is_utf8(s_)) throw JsonError("json: the text is not UTF-8");
@@ -239,7 +254,7 @@ class Json {
       if (c == '"') return Json(Kind::kString, string());
       if (c == '-' || digit()) return Json(Kind::kNumber, number());
       if (c == '{' || c == '[') {
-        if (depth >= kMaxDepth) throw JsonError("json: nested too deeply");
+        if (depth >= max_depth_) throw JsonError("json: nested too deeply");
         i_++;
         return c == '{' ? object(depth + 1) : array(depth + 1);
       }
@@ -397,6 +412,7 @@ class Json {
     }
 
     const std::string& s_;
+    const int max_depth_;
     size_t i_ = 0;
   };
 

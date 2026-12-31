@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import math
 from datetime import datetime
-from typing import Any, Collection, Dict, List, Optional, Sequence, Set, Tuple
+from typing import Any, Collection, Dict, List, Mapping, Optional, Sequence, Set, Tuple
 
 from vouch.profiles.robotics.identity import RoboticsError
 from vouch._corecall import message
@@ -58,8 +58,15 @@ def build_range_observation(
     measured_range_m: float,
     nonce: str,
     epoch: int,
+    post_quantum: bool = True,
 ) -> Dict[str, Any]:
-    """One observer signs its measured range to the target, with its own attested position."""
+    """One observer signs its measured range to the target, with its own attested position.
+
+    ``post_quantum`` (True by default) signs the observation with two proofs, the
+    Ed25519 one and an ML-DSA one, so the signer must hold an ML-DSA key.
+    ``post_quantum=False`` signs with the Ed25519 key alone.
+    """
+    how = _core.signing_params(observer_signer, post_quantum)
     if not nonce:
         raise RoboticsError("nonce is required")
     return _core.call(
@@ -73,6 +80,7 @@ def build_range_observation(
                 "measuredRangeM": float(measured_range_m),
                 "nonce": nonce,
                 "epoch": int(epoch),
+                **how,
             },
         },
     )
@@ -84,19 +92,27 @@ def verify_range_observation(
     *,
     observer_did: Optional[str] = None,
     now: Optional[datetime] = None,
+    mldsa_keys: Optional[Mapping[str, Any]] = None,
+    require_post_quantum: bool = True,
 ) -> "Tuple[bool, Optional[Dict[str, Any]]]":
     """Verify one observation, bound to its issuer, whose ``observer`` is that issuer.
 
     With ``observer_public_key`` None, a did:key observer verifies under its
     own key only when ``observer_did`` names it. ``now`` is the verifier's
     clock for any validity window (default: the wall clock).
+
+    The observation must carry two proofs, Ed25519 and ML-DSA, by default:
+    ``mldsa_keys`` (``{DID: ML-DSA public key}``) gives the observer's ML-DSA key.
+    ``require_post_quantum=False`` accepts the Ed25519 proof alone, unless
+    the observer's ML-DSA key is in ``mldsa_keys``.
     """
+    rule = _core.post_quantum_rule(mldsa_keys, require_post_quantum)
     keys = _core.key_map(
         observer_public_key, _core.issuers_of([observation]), issuer_did=observer_did
     )
     subject = _core.check(
         "verify_range_observation",
-        {"params": {"credential": observation, "publicKeys": keys}},
+        {"params": {"credential": observation, "publicKeys": keys}, **rule},
         now,
     )
     if not isinstance(subject, dict):
@@ -113,6 +129,8 @@ def count_consistent(
     public_keys: Any = None,
     trusted_issuers: Optional[Collection[str]] = None,
     now: Optional[datetime] = None,
+    mldsa_keys: Optional[Mapping[str, Any]] = None,
+    require_post_quantum: bool = True,
 ) -> int:
     """
     Count distinct observers whose signed range is consistent with
@@ -127,7 +145,13 @@ def count_consistent(
     or a resolver for the signers, `trusted_issuers` a set of member DIDs
     (with no keys, its did:key members verify under the keys inside their
     DIDs). With neither, nothing counts. `now` is the verifier's clock.
+
+    Each observation must carry two proofs, Ed25519 and ML-DSA, by default:
+    ``mldsa_keys`` (``{DID: ML-DSA public key}``) gives its observer's ML-DSA key.
+    ``require_post_quantum=False`` accepts the Ed25519 proof alone, unless
+    its observer's ML-DSA key is in ``mldsa_keys``.
     """
+    rule = _core.post_quantum_rule(mldsa_keys, require_post_quantum)
     if not is_finite_number(tolerance_m) or tolerance_m < 0:
         raise RoboticsError("tolerance_m must be a finite non-negative number")
     p = _v3(claimed_position, "claimed_position")
@@ -145,7 +169,8 @@ def count_consistent(
                 "toleranceM": tolerance_m,
                 "targetDid": target_did,
                 **keys,
-            }
+            },
+            **rule,
         },
         now,
     )
@@ -162,9 +187,17 @@ def location_confirmed(
     public_keys: Any = None,
     trusted_issuers: Optional[Collection[str]] = None,
     now: Optional[datetime] = None,
+    mldsa_keys: Optional[Mapping[str, Any]] = None,
+    require_post_quantum: bool = True,
 ) -> bool:
     """True if at least `threshold` distinct observers corroborate the claimed
-    position (see :func:`count_consistent` for the inputs)."""
+    position (see :func:`count_consistent` for the inputs).
+
+    Each observation must carry two proofs, Ed25519 and ML-DSA, by default:
+    ``mldsa_keys`` (``{DID: ML-DSA public key}``) gives its observer's ML-DSA key.
+    ``require_post_quantum=False`` accepts the Ed25519 proof alone, unless
+    its observer's ML-DSA key is in ``mldsa_keys``.
+    """
     if type(threshold) is not int or threshold <= 0:
         raise RoboticsError("threshold must be a positive integer")
     return (
@@ -176,6 +209,8 @@ def location_confirmed(
             public_keys=public_keys,
             trusted_issuers=trusted_issuers,
             now=now,
+            mldsa_keys=mldsa_keys,
+            require_post_quantum=require_post_quantum,
         )
         >= threshold
     )
@@ -188,8 +223,15 @@ def build_proof_of_location(
     position: Vec3,
     observer_dids: List[str],
     epoch: int,
+    post_quantum: bool = True,
 ) -> Dict[str, Any]:
-    """A combiner issues a proof-of-location binding the target, the solved position, and the observers."""
+    """A combiner issues a proof-of-location binding the target, the solved position, and the observers.
+
+    ``post_quantum`` (True by default) signs the proof of location with two proofs, the
+    Ed25519 one and an ML-DSA one, so the signer must hold an ML-DSA key.
+    ``post_quantum=False`` signs with the Ed25519 key alone.
+    """
+    how = _core.signing_params(combiner_signer, post_quantum)
     return _core.call(
         "build_proof_of_location",
         {
@@ -200,6 +242,7 @@ def build_proof_of_location(
                 "position": _v3(position, "position"),
                 "observerDids": list(observer_dids),
                 "epoch": int(epoch),
+                **how,
             },
         },
     )
@@ -291,8 +334,15 @@ def build_beam_presence(
     nonce: str,
     pointing: Vec3,
     beamwidth_rad: float,
+    post_quantum: bool = True,
 ) -> Dict[str, Any]:
-    """Bind narrow-beam pointing geometry and a handshake nonce into a signed presence factor."""
+    """Bind narrow-beam pointing geometry and a handshake nonce into a signed presence factor.
+
+    ``post_quantum`` (True by default) signs the attestation with two proofs, the
+    Ed25519 one and an ML-DSA one, so the signer must hold an ML-DSA key.
+    ``post_quantum=False`` signs with the Ed25519 key alone.
+    """
+    how = _core.signing_params(signer, post_quantum)
     if not nonce:
         raise RoboticsError("nonce is required")
     return _core.call(
@@ -305,6 +355,7 @@ def build_beam_presence(
                 "nonce": nonce,
                 "pointing": _v3(pointing, "pointing"),
                 "beamwidthRad": float(beamwidth_rad),
+                **how,
             },
         },
     )
@@ -319,6 +370,8 @@ def verify_beam_presence(
     seen_nonces: Optional[Set[str]] = None,
     max_beamwidth_rad: float = DEFAULT_MAX_BEAMWIDTH_RAD,
     issuer_did: Optional[str] = None,
+    mldsa_keys: Optional[Mapping[str, Any]] = None,
+    require_post_quantum: bool = True,
 ) -> "Tuple[bool, Optional[Dict[str, Any]]]":
     """
     Verify the bound proof, the handshake nonce (equal to `expected_nonce` or not
@@ -326,7 +379,13 @@ def verify_beam_presence(
     the beam. The beamwidth used is the smaller of the signed ``beamwidthRad``
     and the verifier's `max_beamwidth_rad`, so an attestation cannot widen its
     own beam. Malformed geometry returns (False, None).
+
+    The attestation must carry two proofs, Ed25519 and ML-DSA, by default:
+    ``mldsa_keys`` (``{DID: ML-DSA public key}``) gives the issuer's ML-DSA key.
+    ``require_post_quantum=False`` accepts the Ed25519 proof alone, unless
+    the issuer's ML-DSA key is in ``mldsa_keys``.
     """
+    rule = _core.post_quantum_rule(mldsa_keys, require_post_quantum)
     from vouch.profiles.robotics.freshness import require_nonce_rule
 
     require_nonce_rule(expected_nonce, seen_nonces)
@@ -347,7 +406,8 @@ def verify_beam_presence(
                 "maxBeamwidthRad": max_beamwidth_rad,
                 "expectedNonce": expected_nonce,
                 "seenNonces": None if seen_nonces is None else sorted(seen_nonces),
-            }
+            },
+            **rule,
         },
     )
     if not isinstance(subject, dict):

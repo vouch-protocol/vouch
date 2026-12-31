@@ -157,7 +157,7 @@ func ValidateSafetySummary(summary map[string]any) error {
 	}
 	if res["ok"] != true {
 		reason, _ := res["reason"].(string)
-		return &SafetyError{strings.TrimPrefix(reason, "json error: ")}
+		return &SafetyError{reason}
 	}
 	return nil
 }
@@ -172,6 +172,10 @@ type BuildSafetyRecordOptions struct {
 	PeriodEnd    time.Time
 	ValidSeconds int
 	ValidFrom    time.Time
+	// PostQuantum says whether the credential carries the ML-DSA proof beside
+	// the Ed25519 one. nil, the default, means yes, so the signer needs its
+	// ML-DSA key. signer.Bool(false) signs with the Ed25519 key alone.
+	PostQuantum *bool
 }
 
 // BuildSafetyRecord builds a signed RobotSafetyRecordCredential summarizing a
@@ -186,7 +190,7 @@ func BuildSafetyRecord(s *signer.Signer, opts BuildSafetyRecordOptions) (map[str
 	if _, err := windowArgs(p, opts.ValidFrom, opts.ValidSeconds, "validFrom"); err != nil {
 		return nil, err
 	}
-	cred, err := build(s, "build_safety_record", withParams(p))
+	cred, err := build(s, "build_safety_record", withParams(p), opts.PostQuantum)
 	if err != nil {
 		return nil, &SafetyError{strings.TrimPrefix(err.Error(), "robotics: ")}
 	}

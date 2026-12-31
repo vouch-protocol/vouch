@@ -97,7 +97,7 @@ def answer_of(vitals: HeartbeatVitals, signer: Signer, body: Dict[str, Any]) -> 
     result = vitals.validate(body)
     out = _normalize(result)
     if result.ok:
-        out["live_pass"] = sign_live_pass(result.live_pass, signer)
+        out["livePass"] = sign_live_pass(result.live_pass, signer)
     return out
 
 
@@ -868,10 +868,10 @@ def test_a_cold_start_follows_the_head_a_vitals_reports():
 
 def test_an_agent_issues_replicas_as_its_signer_does():
     import vouch
-    from vouch import Agent
+    from vouch import AgentIdentity
     from vouch.delegation.replica import issue_replica_identity
 
-    parent = Agent(persist=False)
+    parent = AgentIdentity(persist=False)
     replica, grant = issue_replica_identity(
         parent, action="read", target="inbox", resource="https://mail.example/inbox"
     )
@@ -883,7 +883,7 @@ def test_an_agent_issues_replicas_as_its_signer_does():
         resource="https://mail.example/inbox/1",
         parent_credential=grant,
     )
-    assert vouch.verify(call_cred, trusted_roots=[parent.did]).valid
+    assert vouch.verify(call_cred, trusted_root=[parent.did]).valid
     # A copy that tries to do more than its grant is refused at signing.
     try:
         replica.sign(
@@ -914,10 +914,10 @@ def test_replicas_act_under_one_grant_and_cannot_hand_it_on():
     )
     ok = verify_agent_call(
         call_cred,
-        public_key=replica.get_public_key_multikey(),
+        public_key=replica.signer.get_public_key_multikey(),
         replay_store=False,
         allow_did_resolution=False,
-        trusted_roots=[parent.did],
+        trusted_root=[parent.did],
     )
     assert ok.ok, ok.reasons
     # A proof against the parent refuses the replica's call too.
@@ -928,10 +928,10 @@ def test_replicas_act_under_one_grant_and_cannot_hand_it_on():
     proof = build_equivocation_proof(parent.did, one, two)
     refused = verify_agent_call(
         call_cred,
-        public_key=replica.get_public_key_multikey(),
+        public_key=replica.signer.get_public_key_multikey(),
         replay_store=False,
         allow_did_resolution=False,
-        trusted_roots=[parent.did],
+        trusted_root=[parent.did],
         equivocations=[proof],
     )
     assert "agent_equivocated" in refused.reasons
@@ -964,7 +964,7 @@ def test_replicas_act_under_one_grant_and_cannot_hand_it_on():
         public_key=third.get_public_key_multikey(),
         replay_store=False,
         allow_did_resolution=False,
-        trusted_roots=[parent.did],
+        trusted_root=[parent.did],
     )
     assert not verdict.ok and "replica_chain_too_long" in verdict.reasons
 
@@ -993,7 +993,7 @@ def test_what_a_revoked_authority_signed_counts_nowhere(tmp_path):
     from vouch import Call, Guard
     from vouch.policy import load_policy
     from vouch.policy._revoked import RevokedList
-    from vouch.replay import MemoryNonceTracker
+    from vouch.replay import MemoryReplayStore
     from vouch.servers.vitals.server import create_vitals_app
     from vouch.status.authority import AuthorityEpochs
 
@@ -1022,7 +1022,7 @@ def test_what_a_revoked_authority_signed_counts_nowhere(tmp_path):
     app = create_vitals_app(v, vkey, revoked_list=RevokedList.of(loaded))
     client = TestClient(app, base_url="http://127.0.0.1:8088")
     epochs = AuthorityEpochs(authorities)
-    guard = Guard(loaded, replay_store=MemoryNonceTracker(), authority_source=epochs)
+    guard = Guard(loaded, replay_store=MemoryReplayStore(), authority_source=epochs)
 
     def heartbeat(authority, epoch):
         state = sign_authority_state(authority, epoch, subject_did=agent.did)
@@ -1038,7 +1038,7 @@ def test_what_a_revoked_authority_signed_counts_nowhere(tmp_path):
         return "allowed" if decision.allowed else (decision.reason, decision.note)
 
     good, session, _ = heartbeat(boss, 3)
-    live_pass = good.json()["live_pass"]
+    live_pass = good.json()["livePass"]
     assert good.status_code == 200 and ask(live_pass) == "allowed"
     assert client.get(f"/live-passes/{agent.did}/{session}").status_code == 200
     revoke(boss.did)
@@ -1057,9 +1057,9 @@ def test_what_a_revoked_authority_signed_counts_nowhere(tmp_path):
     assert decision.allowed, decision.note
     # Another authority still counts, and a list that is damaged stops all.
     good, _, _ = heartbeat(other, 5)
-    assert good.status_code == 200 and ask(good.json()["live_pass"]) == "allowed"
+    assert good.status_code == 200 and ask(good.json()["livePass"]) == "allowed"
     (tmp_path / "vouch-revoked.json").write_text("{")
-    assert ask(good.json()["live_pass"]) != "allowed"
+    assert ask(good.json()["livePass"]) != "allowed"
     refused, session, state = heartbeat(other, 6)
     assert refused.status_code == 503
     pushed = client.post("/authority-state", json=state)
@@ -1076,7 +1076,7 @@ def test_what_a_stolen_authority_said_before_it_was_revoked(tmp_path):
     from vouch import Call, Guard
     from vouch.policy import load_policy
     from vouch.policy._revoked import RevokedList
-    from vouch.replay import MemoryNonceTracker
+    from vouch.replay import MemoryReplayStore
     from vouch.servers.vitals.server import create_vitals_app
     from vouch.status.authority import AuthorityEpochs
 
@@ -1101,7 +1101,7 @@ def test_what_a_stolen_authority_said_before_it_was_revoked(tmp_path):
     app = create_vitals_app(v, vkey, revoked_list=RevokedList.of(loaded))
     client = TestClient(app, base_url="http://127.0.0.1:8088")
     epochs = AuthorityEpochs(authorities)
-    guard = Guard(loaded, replay_store=MemoryNonceTracker(), authority_source=epochs)
+    guard = Guard(loaded, replay_store=MemoryReplayStore(), authority_source=epochs)
     for status in ("active", "suspended"):
         epoch = {"active": 1000, "suspended": 1001}[status]
         state = sign_authority_state(rogue, epoch, subject_did=agent.did, status=status)
@@ -1124,7 +1124,7 @@ def test_what_a_stolen_authority_said_before_it_was_revoked(tmp_path):
     assert answer.status_code == 200, answer.json()
     assert v.highest_authority_epoch(agent.did) == 2
     signed = agent.sign({"action": "read", "target": "files", "resource": "x"})
-    live_pass = answer.json()["live_pass"]
+    live_pass = answer.json()["livePass"]
     decision = guard.check(signed, Call("read", "x", tier="sensitive", live_pass=live_pass))
     assert decision.allowed, decision.note
     assert v.is_revoked(mine[0]) and not v.is_revoked(good.did)

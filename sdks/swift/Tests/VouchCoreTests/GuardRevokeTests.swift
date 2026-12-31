@@ -56,7 +56,7 @@ final class GuardRevokeTests: XCTestCase {
     }
 
     private func policyText(_ checks: String = "") -> String {
-        "{\n  \"version\": 1,\n  \"target\": \"crm\",\n  \"trust\": {\"issuers\": [\"\(agent.did)\"]},\n\(checks)"
+        "{\n  \"version\": 1,\n  \"target\": \"crm\",\n  \"trust\": {\"keys\": \(try! PinnedKeys.text(agent)), \"issuers\": [\"\(agent.did)\"]},\n\(checks)"
             + "  \"rules\": [{\"did\": \"\(agent.did)\", \"allow\": [{\"action\": \"read\", \"resource\": \"customers/**\"}]}]\n}\n"
     }
 
@@ -248,7 +248,7 @@ final class GuardRevokeTests: XCTestCase {
 
     func testAPolicyInMemoryHasNoList() throws {
         let gate = try Guard(
-            Rules(target: "crm", issuers: [agent.did]).allow("read", resource: "customers/**"),
+            Rules(target: "crm", issuers: [agent.did], sections: PinnedKeys.sections(agent)).allow("read", resource: "customers/**"),
             replayStore: MemoryReplayStore(), log: { _ in })
         XCTAssertEqual(refusal { try gate.revoke(self.agent.did) }, Self.inMemory)
         XCTAssertEqual(refusal { try gate.unrevoke(self.agent.did) }, Self.inMemory)

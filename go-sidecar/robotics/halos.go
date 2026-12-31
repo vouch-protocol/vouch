@@ -108,6 +108,10 @@ type BuildSafetyEvidenceOptions struct {
 	RobotIdentity string    // optional reference to the robot's identity credential
 	ValidSeconds  int       // 0 omits validUntil
 	ValidFrom     time.Time // zero uses now
+	// PostQuantum says whether the credential carries the ML-DSA proof beside
+	// the Ed25519 one. nil, the default, means yes, so the signer needs its
+	// ML-DSA key. signer.Bool(false) signs with the Ed25519 key alone.
+	PostQuantum *bool
 }
 
 // BuildSafetyEvidence seals a robot's Halos safety-event record into a signed
@@ -146,7 +150,7 @@ func BuildSafetyEvidence(robotSigner *signer.Signer, opts BuildSafetyEvidenceOpt
 	if opts.ValidSeconds != 0 {
 		p["validSeconds"] = opts.ValidSeconds
 	}
-	cred, err := build(robotSigner, "build_safety_evidence", withParams(p))
+	cred, err := build(robotSigner, "build_safety_evidence", withParams(p), opts.PostQuantum)
 	if err != nil {
 		return nil, &HalosError{strings.TrimPrefix(err.Error(), "robotics: ")}
 	}

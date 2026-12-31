@@ -28,7 +28,7 @@ from vouch.delegation.grants import grant_digest
 from vouch.profiles import governor as gv
 from vouch.profiles.governor.uses import ReplayStoreUseCounter
 from vouch.profiles.reasoning import LocalEscrow, evidence_anchor
-from vouch.replay import MemoryNonceTracker
+from vouch.replay import MemoryReplayStore
 from vouch.status.authority import authority_state_digest
 
 TARGET = "tools"
@@ -151,19 +151,19 @@ class Counting:
 
 
 class Tool:
-    """One governed tool: its guard, its WorkerEpochs, its use counter."""
+    """One governed tool: its guard, its AuthorityEpochs, its use counter."""
 
     def __init__(self, world: World, name: str, mode: str) -> None:
         self.name, self.mode = name, mode
         self.tool = MODE_TOOL[mode]
-        self.epochs = gv.WorkerEpochs({world.gov.did: world.gov.get_public_key_multikey()})
+        self.epochs = gv.AuthorityEpochs({world.gov.did: world.gov.get_public_key_multikey()})
         policy = gv.tool_policy(
             owner_did=world.owner.did,
             target=TARGET,
             tools={self.tool: MODE_TIER[mode]},
             vitals_dids=[world.vitals.did],
         )
-        store = MemoryNonceTracker()
+        store = MemoryReplayStore()
         guard = Guard(
             policy,
             replay_store=store,
@@ -189,7 +189,7 @@ class Tool:
             self.accepted += 1
             parent = credential["credentialSubject"]["delegationChain"][-1]["parentCredential"]
             self.per_grant[grant_digest(parent)] += 1
-        elif decision.detail == gv.DETAIL_EPOCH and self.counter.asked != before:
+        elif decision.detail == gv.DETAIL_GRANT_EPOCH and self.counter.asked != before:
             self.epoch_refusals_counted += 1
         return decision
 

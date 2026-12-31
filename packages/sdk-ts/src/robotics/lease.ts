@@ -35,12 +35,13 @@ import {
   untilOf,
   wrapAs,
 } from './core-bridge';
+import { type PostQuantumCheck, type PostQuantumSigning, pqRule } from './post-quantum-rule';
 import { RoboticsError } from './identity';
 import { type Keys, issuerSet } from './verify';
 
 export const DELEGATION_LEASE_TYPE = 'DelegationLeaseCredential';
 
-export interface BuildDelegationLeaseOptions {
+export interface BuildDelegationLeaseOptions extends PostQuantumSigning {
   robotDid: string;
   leaseId: string;
   scope: Record<string, unknown>;
@@ -75,11 +76,12 @@ export async function buildDelegationLease(
         validUntil: untilOf(issued, opts.validSeconds),
       }),
     },
-    wrapAs(RoboticsError)
+    wrapAs(RoboticsError),
+    opts.postQuantum
   );
 }
 
-export interface VerifyDelegationLeaseOptions {
+export interface VerifyDelegationLeaseOptions extends PostQuantumCheck {
   /** Required: the lease must be granted to this robot. */
   expectedRobot: string;
   now?: Date | string;
@@ -110,7 +112,7 @@ export function verifyDelegationLease(
     credential,
     keys,
     { expectedRobot: opts.expectedRobot, parentScope: opts.parentScope, trustedIssuers: trusted },
-    opts.now
+    opts
   );
   return subject ? { ok: true, subject } : { ok: false };
 }
@@ -131,8 +133,9 @@ function trustedList(t: Set<string> | string[] | undefined | null): string[] | u
 export function verifyLeaseChain(
   leases: Array<Record<string, unknown>>,
   keys: Keys,
-  opts: { expectedRobot: string; rootIssuers: Set<string> | string[]; now?: Date | string }
+  opts: { expectedRobot: string; rootIssuers: Set<string> | string[]; now?: Date | string } & PostQuantumCheck
 ): { ok: boolean; subject?: Record<string, unknown> } {
+  const rule = pqRule(opts);
   const roots = issuerSet(opts?.rootIssuers);
   if (!Array.isArray(leases) || leases.length === 0 || !roots || roots.size === 0) {
     return { ok: false };
@@ -148,6 +151,7 @@ export function verifyLeaseChain(
         rootIssuers: [...roots],
         now: nowArg(opts.now),
       },
+      ...rule,
     });
   } catch {
     return { ok: false };
@@ -155,7 +159,7 @@ export function verifyLeaseChain(
   return r.ok && r.leaf ? { ok: true, subject: r.leaf } : { ok: false };
 }
 
-export interface LeasePermitsOptions {
+export interface LeasePermitsOptions extends PostQuantumCheck {
   /** Required: the lease issuer's key source, as for {@link verifyDelegationLease}. */
   keys: Keys;
   now?: Date | string;
@@ -175,6 +179,7 @@ export function leasePermits(
 ): boolean {
   if (!credential || typeof credential !== 'object' || !subject || typeof subject !== 'object') return false;
   if (!opts || !('keys' in opts)) return false;
+  const rule = pqRule(opts);
   let trusted: string[] | undefined;
   if (opts.trustedIssuers !== undefined && opts.trustedIssuers !== null) {
     const t = issuerSet(opts.trustedIssuers);
@@ -190,5 +195,6 @@ export function leasePermits(
       trustedIssuers: trusted,
       now: nowArg(opts.now),
     }),
+    ...rule,
   });
 }

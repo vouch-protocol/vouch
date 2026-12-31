@@ -165,8 +165,6 @@ export interface FindOptions extends PlatformOptions {
   log?: (line: string) => void;
 }
 
-export type DownloadOptions = FindOptions;
-
 function executable(file: string): boolean {
   try {
     if (!fs.statSync(file).isFile()) return false;
@@ -528,7 +526,7 @@ function sameDigest(a: string, b: string): boolean {
  */
 export async function downloadSidecarBinary(
   env: NodeJS.ProcessEnv = process.env,
-  opts: DownloadOptions = {}
+  opts: FindOptions = {}
 ): Promise<string> {
   const log = opts.log ?? ((line: string) => process.stderr.write(`${line}\n`));
   const tag = platformTag(opts);
@@ -711,7 +709,10 @@ export function findSidecarBinary(env: NodeJS.ProcessEnv = process.env, opts: Fi
   }
   const osTag = osName(opts.platform);
   const exe = BINARY_NAME + exeSuffix(osTag);
-  for (const folder of (env.PATH ?? '').split(path.delimiter).filter(Boolean)) {
+  // Only folders named by a full path count, as in the Rust core: a
+  // relative one, such as "." or an empty entry, would run whatever
+  // vouch-sidecar sits in the current folder.
+  for (const folder of (env.PATH ?? '').split(path.delimiter).filter((f) => path.isAbsolute(f))) {
     const candidate = inFolder(folder, exe);
     if (executable(candidate)) return candidate;
   }
@@ -723,7 +724,7 @@ export function findSidecarBinary(env: NodeJS.ProcessEnv = process.env, opts: Fi
     folders.push(inFolder(gopath, 'bin'));
   }
   folders.push(inFolder(inFolder(home(env), 'go'), 'bin'));
-  for (const folder of folders) {
+  for (const folder of folders.filter((f) => path.isAbsolute(f))) {
     const candidate = inFolder(folder, exe);
     if (executable(candidate)) return candidate;
   }
@@ -734,7 +735,7 @@ export function findSidecarBinary(env: NodeJS.ProcessEnv = process.env, opts: Fi
  * is not set, downloadSidecarBinary. */
 export async function findOrDownloadSidecarBinary(
   env: NodeJS.ProcessEnv = process.env,
-  opts: DownloadOptions = {}
+  opts: FindOptions = {}
 ): Promise<string> {
   try {
     return findSidecarBinary(env, opts);

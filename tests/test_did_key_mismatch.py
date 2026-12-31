@@ -125,7 +125,9 @@ def vouch_command() -> List[str]:
 
 
 def _run(command: List[str], home: Path, *args: str, env: Optional[Dict[str, str]] = None):
-    full = {k: v for k, v in os.environ.items() if not k.startswith("VOUCH_")}
+    full = {
+        k: v for k, v in os.environ.items() if not (k.startswith("VOUCH_") and k != "VOUCH_VAULT")
+    }
     full.update(HOME=str(home), USERPROFILE=str(home))
     full["PYTHONPATH"] = os.pathsep.join(
         [str(REPO)] + ([os.environ["PYTHONPATH"]] if os.environ.get("PYTHONPATH") else [])
@@ -175,11 +177,13 @@ def test_cli_sign_and_delegate_refuse_a_did_key_of_another_key(tmp_path, vouch_c
     granted = _run(vouch_command, home, "delegate", *flags, *delegate)
     assert granted.returncode == 1 and "--did" in granted.stderr
 
-    # The matching key signs.
+    # The matching key signs. It is an Ed25519 key alone, so it signs with
+    # --no-post-quantum.
     ok = _run(
         vouch_command,
         home,
         "sign",
+        "--no-post-quantum",
         "--json",
         json.dumps(INTENT),
         env={"VOUCH_DID": mine.did, "VOUCH_KEY": mine.private_key_jwk},

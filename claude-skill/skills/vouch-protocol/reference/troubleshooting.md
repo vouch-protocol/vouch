@@ -80,6 +80,39 @@ that code too, when it stops such a call before it is sent.
 | `malformed_delegation` | The chain, or a grant in it, does not have the right shape. For example, a grant that does not say whom it is for. |
 | `delegation_chain_required` | The server needs a chain of grants, and the call came without one. |
 | `nonce_replay` | The credential was already accepted once, and each credential works only once. |
+| `job_outside` | The call is not on the job card the owner approved. |
+| `job_full` | A limited line of the job card has used up its number, for the whole family of agents. |
+| `job_ask` | The job card says this action needs the owner's yes first. |
+| `job_arguments_mismatch` | The call's arguments are not the ones its credential signed. |
+| `job_no_card` | The call names a job, and no job card is in its chain. |
+| `job_card_misplaced` | A job card sits somewhere other than the first grant of the chain. |
+| `job_wrong_store` | The server counts the job in another place than the one the card names. |
+| `job_store_unavailable` | The job's counter could not be read or written. |
+| `job_stopped` | The owner stopped the job. |
+| `job_already_used` | This signed call was counted once already. |
+| `job_pass_missing` | The call came with no job pass from the card's vitals service, or with a pass that is not for this card. |
+| `job_pass_wrong_vitals` | The job pass is not signed by the vitals service the job card names. |
+| `job_pass_stale` | The job pass is more than 30 seconds old, is ahead of the guard's clock, lasts longer than a job pass may, or runs past the end of the card. |
+| `job_session_proof_missing` | The call came without a proof by the session key its job pass names. |
+| `job_session_proof_invalid` | The session proof is not by the pass's session key, is for another call, or is too old. |
+| `job_paused` | The owner paused this agent and any helper it made, or a rule paused this agent and any helper it made after that, or the whole job after agents kept trying. The rest of the job keeps working. |
+| `job_frozen` | A second copy of this agent's key opened a session of its own, so the vitals service gives it no job pass and counts none of its calls. Only the owner can lift it. |
+
+**Job passes: a copied key alone cannot work.** A job card can name a vitals service as its counter: `countedAt: {"vitals": "<DID>"}`. Each call under it then needs a job pass from that vitals service, good for 30 seconds, and a second signature over this very call by a session key the running agent made in memory and never saved. Someone who copies the agent's key file has neither, so every guard refuses their calls. The vitals service gives a job pass only for a card it counts itself, signed by an owner it trusts.
+
+**After the owner stops the job, every refusal says so.** A call that comes after the stop with no job pass, or with one that has run out, is refused as `job_stopped`, the same as a call the counter refused. The guard asks the counter for its signed answer first, so a missing pass never hides the stop.
+
+**When the vitals service stops giving an agent job passes.** It does this when it sees two copies of one agent's key at work, such as two sessions running at once, or a heartbeat chain that breaks. The counter then refuses every job pass that agent holds, old ones too, and every guard refuses its calls as `job_frozen`. Only the job's owner can lift it: `vouch job unfreeze <agent DID> --vitals <URL> --card <card file>`. An agent that stops with `stop_heartbeats()` and starts again keeps getting job passes.
+
+**Pause one helper, and the rest keep working.** `vouch job pause <helper DID> --vitals <URL> --card <card file>` refuses its calls, and those of every helper it made, as `job_paused`. `vouch job resume <helper DID> <pause id> --vitals <URL> --card <card file>` lets it go on. `vouch job watch <card file>` shows who is paused. A paused agent heartbeats again every 5 seconds, so when you let it go on, it works again within seconds.
+
+**What a job card does not cover.** Vouch Protocol checks each call that reaches a guard against the limits you set. It does not check these:
+
+- **Bad work inside the limits.** If the card allows an email to Asha, a badly written email to Asha is allowed too.
+- **Any route without a guard.** A tool, a file or a network path with no guard in front of it is not checked at all.
+- **Harm built from small allowed steps.** Each call is checked on its own, so steps that are each allowed can still add up to something you did not want.
+- **Whatever happened before the stop.** A stop refuses every call from then on. It does not undo calls that already ran.
+- **An agent on the same computer when the fence is off.** Without the fence, an agent running as you can reach the counter's files and your key, and so do what you can. Turn the fence on, or keep the counter and your key on another computer.
 
 Where you find the code:
 
@@ -110,18 +143,6 @@ Good to know:
 - A code is for programs, logs and tests to read. The check itself decides whether a call may run.
 
 ## Installation
-
-### `pip install vouch-protocol` fails while building `pqcrypto`
-
-**Why.** `pqcrypto` is the post-quantum library. It ships ready-made wheels for
-common platforms. On an unusual one, pip builds it from source, which needs a C
-compiler and the Python headers.
-
-**Fix.** Install those, then retry:
-
-- macOS: `xcode-select --install` then retry
-- Ubuntu/Debian: `apt install build-essential python3-dev` then retry
-- Windows: install Visual C++ Build Tools or use WSL
 
 ### `npm install @vouch-protocol-official/sdk` fails on Node 16
 
@@ -293,12 +314,12 @@ different clock skew.
 - Your own code verified the same credential twice with two verifiers. Reuse one
   verifier, or pass `replay_store=False` to the inner check.
 - Several servers each kept their own store. Give them one shared store
-  (`replay_store=RedisReplayStore(...)`, from `vouch.replay`) (new in 4.5.0; on 4.4.1 use `RedisNonceTracker`).
+  (`replay_store=RedisReplayStore(...)`, from `vouch.replay`).
 
 "the replay store could not answer" means the store failed, so the credential was
 refused. The in-memory store also says it for a while when a server's clock jumps
 ahead and is set back: it cannot tell what was used before. In Python, a shared
-Redis store (`RedisNonceTracker`) keeps each used credential until a minute
+Redis store (`RedisReplayStore`) keeps each used credential until a minute
 after it ends. Keep the clocks of your servers and of the Redis server within a
 minute of each other (NTP). In TypeScript and Go, pass a shared store in code.
 
@@ -360,7 +381,7 @@ the server already trusts. Do not add a root yourself to get past a refusal.
 If you own the server, deciding on purpose to trust that starting point, pick
 the one that fits:
 
-- In code, pass `trusted_root=[<root DID>]` (new in 4.5.0; on 4.4.1 use `trusted_roots=`).
+- In code, pass `trusted_root=[<root DID>]`.
 - For a service or the command-line tools, run `vouch trust <root DID>` once, in
   the folder the service starts from. Restart a service that is running.
 
@@ -449,10 +470,11 @@ guard's log line ends with the cause:
 
 - `[a proof whose key is not known]`: the grant or the list carries a
   post-quantum proof, and the issuer does not publish that key. Sign it with
-  Ed25519 alone: `sign` for a grant, `sign_status_list(lst)` for a list.
+  Ed25519 alone: `post_quantum=False` on `sign` for a grant, or on
+  `sign_status_list` for a list.
 - `[a post-quantum proof is missing]`: the issuer publishes a post-quantum key.
-  Sign with it too: `sign_post_quantum` for a grant (new in 4.5.0; on 4.4.1 use `sign_hybrid`),
-  `sign_status_list(lst, post_quantum=True)` for a list.
+  Sign with it too, which is the default: `sign` for a grant,
+  `sign_status_list(lst)` for a list.
 
 ### "credential does not match request" or "credential already used"
 
@@ -488,15 +510,17 @@ tool's `credential` argument instead.
 names a signing key. It takes:
 
 - a key file path
-- `keyring:<did>`
 - `kms:aws:<key>` or `kms:gcp:<key version>`
 - the key inline
 - `ephemeral` (a throwaway key, never a silent fallback)
 
 With it unset, the keystore folder `$VOUCH_DIR/keys` (default `~/.vouch/keys`,
 written by `vouch init`) is used, and `VOUCH_DID` picks the identity.
-`vouch init --env` prints the two `export` lines. A locked key opens with
-`VOUCH_KEY_PASSPHRASE`.
+`vouch init --env` prints the two `export` lines. A key saved with a passphrase
+opens with `VOUCH_KEY_PASSPHRASE`. A key whose lock is in the OS vault needs
+nothing: if the vault is locked (a locked desktop keyring, say), unlock it and
+try again. A file copied from another computer or user cannot be opened, since
+its lock stayed behind.
 
 **Older settings.** If a service stops at start naming an older setting
 (`VOUCH_PRIVATE_KEY`, `VOUCH_ED25519_SEED`, `VOUCH_KEYSTORE` and similar),
@@ -676,7 +700,7 @@ verifier given no key source accepts a did:key issuer only once you name it.
 **Fix.** Any one of these:
 
 - pass `trusted_root=[issuer_did]` (TypeScript `trustedRoot`, Go
-  `WithTrustedRoot`) (new in 4.5.0, and in the next TypeScript release; before that they are `trusted_roots`, `trustedRoots` and `WithTrustedRoots`)
+  `WithTrustedRoot`)
 - pass its key
 - use a policy that names the issuer
 
@@ -742,7 +766,6 @@ The `eddsa-jcs-2022` signing input is 64 bytes: the SHA-256 of the canonical
 proof configuration, then the SHA-256 of the canonical credential without its
 proof.
 
-(new in 4.5.0: `AgentIdentity`; on 4.4.1 use `Agent`)
 
 ```python
 from vouch import AgentIdentity
@@ -754,7 +777,7 @@ unsigned_proof = {k: v for k, v in signed["proof"].items() if k != "proofValue"}
 print(hash_data(signed, unsigned_proof).hex())
 ```
 
-`AgentIdentity` holds an identity and signs with it. `Agent` is the same class under its older name, so code that uses `Agent` keeps working.
+`AgentIdentity` holds an identity and signs with it.
 
 ### Diff two implementations' output
 
@@ -793,7 +816,7 @@ When a credential does not verify, the `help` says which check failed. For examp
 
 A time is shown only when the signature checks out, because otherwise the time could have been changed. When the signature does not check out, the help says the request was changed after it was signed, or was not signed with this signer's key. Python, TypeScript and Go use the same words. The reasons, details and codes stay as they were.
 
-The signed time is in code too: `window_time` on Python's `VerifyOutcome`, `windowTime` on TypeScript's `CredentialVerificationResult`, `WindowTime` on Go's `VerifyOutcome`, and `"windowTime"` in the core's decision and fetch-plan answers. It is the end time for an expired request, or the start time for one not valid yet, in UTC. It is empty when the signature does not check out. New in the next release.
+The signed time is in code too: `window_time` on Python's `VerifyOutcome`, `windowTime` on TypeScript's `VerifyOutcome`, `WindowTime` on Go's `VerifyOutcome`, and `"windowTime"` in the core's decision and fetch-plan answers. It is the end time for an expired request, or the start time for one not valid yet, in UTC. It is empty when the signature does not check out. New in the next release.
 
 ## The tool exists but is not allowed
 

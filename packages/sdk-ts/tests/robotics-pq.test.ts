@@ -15,16 +15,18 @@ import * as path from 'path';
 import {
   Signer,
   generateIdentity,
-  signPq,
-  isPq,
-  verifyPq,
+  signRobotPostQuantum,
+  isPostQuantum,
+  verifyRobotPostQuantum,
   verifyRobotCredential,
-  migrateToPq,
+  migrateToPostQuantum,
   PQ_CRYPTOSUITE,
   DATA_INTEGRITY_CRYPTOSUITE,
   decodeMultikey,
 } from '../src';
 import { kd } from './robotics-test-keys';
+import { withRealDefaults } from './pq-defaults-helper';
+import { generateMLDSAKeyPair } from '../src/data-integrity-hybrid';
 
 const VECTOR = JSON.parse(
   fs.readFileSync(
@@ -45,10 +47,10 @@ function publicKeyFromJwk(jwk: unknown): crypto.KeyObject {
  */
 async function newRobotSigner() {
   const keys = await generateIdentity('robot.example.com');
-  const signer = new Signer({ privateKey: keys.privateKeyJwk, did: ROBOT });
+  const signer = new Signer({ mldsaKey: generateMLDSAKeyPair(), privateKey: keys.privateKeyJwk, did: ROBOT });
   const edJwk = JSON.parse(keys.publicKeyJwk);
-  const mldsa44Multikey = signer.publicKeyMLDSA44Multikey();
-  return { signer, edJwk, edPub: publicKeyFromJwk(edJwk), mldsa44Multikey };
+  const mldsaMultikey = signer.publicKeyMLDSAMultikey();
+  return { signer, edJwk, edPub: publicKeyFromJwk(edJwk), mldsaMultikey };
 }
 
 /** A minimal robot identity credential body (no proof). */
@@ -72,19 +74,19 @@ function robotCredentialBody(): Record<string, unknown> {
 
 describe('post-quantum robot credential (cross-language interop)', () => {
   it('verifies the Python-generated hybrid robot identity credential', () => {
-    const ok = verifyRobotCredential(VECTOR.pq_robot_identity_credential, kd(VECTOR.pq_robot_identity_credential, VECTOR.robot_public_key_jwk), { mldsa44PublicKey: VECTOR.robot_mldsa44_public_multikey });
+    const ok = verifyRobotCredential(VECTOR.pq_robot_identity_credential, kd(VECTOR.pq_robot_identity_credential, VECTOR.robot_public_key_jwk), { mldsaPublicKey: VECTOR.robot_mldsa_public_multikey });
     expect(ok).toBe(true);
   });
 
   it('detects the hybrid credential as post-quantum', () => {
-    expect(isPq(VECTOR.pq_robot_identity_credential)).toBe(true);
+    expect(isPostQuantum(VECTOR.pq_robot_identity_credential)).toBe(true);
   });
 
   it('verifies the pinned hybrid credential directly with verifyPq', () => {
-    const ok = verifyPq(
+    const ok = verifyRobotPostQuantum(
       VECTOR.pq_robot_identity_credential,
       VECTOR.robot_public_key_jwk,
-      VECTOR.robot_mldsa44_public_multikey
+      VECTOR.robot_mldsa_public_multikey
     );
     expect(ok).toBe(true);
   });
@@ -92,8 +94,8 @@ describe('post-quantum robot credential (cross-language interop)', () => {
 
 describe('post-quantum signing round-trip', () => {
   it('signs a robot credential as a proof set and verifies it', async () => {
-    const { signer, edJwk, mldsa44Multikey } = await newRobotSigner();
-    const signed = await signPq(robotCredentialBody(), signer);
+    const { signer, edJwk, mldsaMultikey } = await newRobotSigner();
+    const signed = await signRobotPostQuantum(robotCredentialBody(), signer);
 
     const proofs = signed.proof as Array<Record<string, unknown>>;
     expect(Array.isArray(proofs)).toBe(true);
@@ -107,22 +109,22 @@ describe('post-quantum signing round-trip', () => {
     expect(proofs[0].verificationMethod).toBe(`${ROBOT}#key-1`);
     expect(proofs[1].verificationMethod).toBe(`${ROBOT}#key-2`);
     expect((proofs[1].proofValue as string).startsWith('u')).toBe(true);
-    expect(isPq(signed)).toBe(true);
+    expect(isPostQuantum(signed)).toBe(true);
 
     const ok = verifyRobotCredential(signed, kd(signed, edJwk), {
-      mldsa44PublicKey: mldsa44Multikey,
+      mldsaPublicKey: mldsaMultikey,
     });
     expect(ok).toBe(true);
   });
 
   it('strips any existing proof before signing hybrid', async () => {
-    const { signer, edJwk, mldsa44Multikey } = await newRobotSigner();
+    const { signer, edJwk, mldsaMultikey } = await newRobotSigner();
     // Sign classical first, then re-sign hybrid over the same body.
     const classical = await signer.attachProof(robotCredentialBody());
-    const signed = await signPq(classical, signer);
-    expect(isPq(signed)).toBe(true);
+    const signed = await signRobotPostQuantum(classical, signer);
+    expect(isPostQuantum(signed)).toBe(true);
     const ok = verifyRobotCredential(signed, kd(signed, edJwk), {
-      mldsa44PublicKey: mldsa44Multikey,
+      mldsaPublicKey: mldsaMultikey,
     });
     expect(ok).toBe(true);
   });
@@ -135,31 +137,31 @@ describe('raw ML-DSA-44 keys of every first byte', () => {
     let found: Awaited<ReturnType<typeof newRobotSigner>> | undefined;
     for (let i = 0; i < 5000 && !found; i++) {
       const candidate = await newRobotSigner();
-      if (decodeMultikey(candidate.mldsa44Multikey).rawKey[0] === 0x7b) found = candidate;
+      if (decodeMultikey(candidate.mldsaMultikey).rawKey[0] === 0x7b) found = candidate;
     }
     expect(found).toBeDefined();
-    const { signer, edJwk, mldsa44Multikey } = found!;
-    const signed = await signPq(robotCredentialBody(), signer);
+    const { signer, edJwk, mldsaMultikey } = found!;
+    const signed = await signRobotPostQuantum(robotCredentialBody(), signer);
     expect(
-      verifyRobotCredential(signed, kd(signed, edJwk), { mldsa44PublicKey: mldsa44Multikey })
+      verifyRobotCredential(signed, kd(signed, edJwk), { mldsaPublicKey: mldsaMultikey })
     ).toBe(true);
-    const raw = decodeMultikey(mldsa44Multikey).rawKey;
-    expect(verifyRobotCredential(signed, kd(signed, edJwk), { mldsa44PublicKey: raw })).toBe(true);
+    const raw = decodeMultikey(mldsaMultikey).rawKey;
+    expect(verifyRobotCredential(signed, kd(signed, edJwk), { mldsaPublicKey: raw })).toBe(true);
     (signed.credentialSubject as Record<string, unknown>).serial = 'SN-999999';
     expect(
-      verifyRobotCredential(signed, kd(signed, edJwk), { mldsa44PublicKey: mldsa44Multikey })
+      verifyRobotCredential(signed, kd(signed, edJwk), { mldsaPublicKey: mldsaMultikey })
     ).toBe(false);
   }, 120000);
 });
 
 describe('hybrid verification rejects invalid inputs', () => {
   it('rejects a tampered hybrid credential', async () => {
-    const { signer, edJwk, mldsa44Multikey } = await newRobotSigner();
-    const signed = await signPq(robotCredentialBody(), signer);
+    const { signer, edJwk, mldsaMultikey } = await newRobotSigner();
+    const signed = await signRobotPostQuantum(robotCredentialBody(), signer);
     // Tamper with the subject after signing.
     (signed.credentialSubject as Record<string, unknown>).serial = 'SN-999999';
     const ok = verifyRobotCredential(signed, kd(signed, edJwk), {
-      mldsa44PublicKey: mldsa44Multikey,
+      mldsaPublicKey: mldsaMultikey,
     });
     expect(ok).toBe(false);
   });
@@ -167,65 +169,75 @@ describe('hybrid verification rejects invalid inputs', () => {
   it('rejects a hybrid credential verified with the wrong ML-DSA-44 key', async () => {
     const { signer, edJwk } = await newRobotSigner();
     const other = await newRobotSigner();
-    const signed = await signPq(robotCredentialBody(), signer);
+    const signed = await signRobotPostQuantum(robotCredentialBody(), signer);
     const ok = verifyRobotCredential(signed, kd(signed, edJwk), {
-      mldsa44PublicKey: other.mldsa44Multikey,
+      mldsaPublicKey: other.mldsaMultikey,
     });
     expect(ok).toBe(false);
   });
 
   it('returns false for a hybrid credential without an ML-DSA-44 key', async () => {
     const { signer, edJwk } = await newRobotSigner();
-    const signed = await signPq(robotCredentialBody(), signer);
+    const signed = await signRobotPostQuantum(robotCredentialBody(), signer);
     expect(verifyRobotCredential(signed, kd(signed, edJwk))).toBe(false);
   });
 });
 
 describe('post-quantum downgrade by extraction is rejected', () => {
   it('rejects a proof set stripped to its lone eddsa proof when the ML-DSA key is supplied', async () => {
-    const { signer, edJwk, mldsa44Multikey } = await newRobotSigner();
-    const signed = await signPq(robotCredentialBody(), signer);
+    const { signer, edJwk, mldsaMultikey } = await newRobotSigner();
+    const signed = await signRobotPostQuantum(robotCredentialBody(), signer);
     const proofs = signed.proof as Array<Record<string, unknown>>;
     const eddsaProof = proofs.find(
       (p) => p.cryptosuite === DATA_INTEGRITY_CRYPTOSUITE
     );
     // Attacker strips the proof set down to the standalone classical proof.
     const stripped = { ...signed, proof: eddsaProof } as Record<string, unknown>;
-    expect(isPq(stripped)).toBe(false);
+    expect(isPostQuantum(stripped)).toBe(false);
 
     // The caller supplied the ML-DSA key, so it requires the post-quantum
     // proof: the stripped classical credential must be rejected, never
     // silently accepted under Ed25519 alone.
     expect(
       verifyRobotCredential(stripped, kd(stripped, edJwk), {
-        mldsa44PublicKey: mldsa44Multikey,
+        mldsaPublicKey: mldsaMultikey,
       })
     ).toBe(false);
 
-    // A caller that passes no ML-DSA key accepts classical credentials.
-    expect(verifyRobotCredential(stripped, kd(stripped, edJwk))).toBe(true);
+    // Even with the opt-out, a known ML-DSA key requires the proof.
+    expect(
+      verifyRobotCredential(stripped, kd(stripped, edJwk), {
+        mldsaPublicKey: mldsaMultikey,
+        requirePostQuantum: false,
+      })
+    ).toBe(false);
+    // Since 5.0 it is refused by default with no key too; only a caller that
+    // opts out and passes no ML-DSA key accepts the classical credential.
+    await withRealDefaults(async () => expect(verifyRobotCredential(stripped, kd(stripped, edJwk))).toBe(false));
+    expect(verifyRobotCredential(stripped, kd(stripped, edJwk), { requirePostQuantum: false })).toBe(true);
   });
 });
 
-describe('backward-compatible dual verify', () => {
-  it('verifies a classical credential without an ML-DSA-44 key', async () => {
+describe('classical robot credentials', () => {
+  it('are refused by default and verify with the opt-out', async () => {
     const { signer, edPub } = await newRobotSigner();
     const classical = await signer.attachProof(robotCredentialBody());
-    expect(isPq(classical)).toBe(false);
-    expect(verifyRobotCredential(classical, kd(classical, edPub))).toBe(true);
+    expect(isPostQuantum(classical)).toBe(false);
+    await withRealDefaults(async () => expect(verifyRobotCredential(classical, kd(classical, edPub))).toBe(false));
+    expect(verifyRobotCredential(classical, kd(classical, edPub), { requirePostQuantum: false })).toBe(true);
   });
 });
 
 describe('migration to post-quantum', () => {
   it('re-signs a classical credential under the hybrid cryptosuite', async () => {
-    const { signer, edJwk, mldsa44Multikey } = await newRobotSigner();
+    const { signer, edJwk, mldsaMultikey } = await newRobotSigner();
     const classical = await signer.attachProof(robotCredentialBody());
-    expect(isPq(classical)).toBe(false);
+    expect(isPostQuantum(classical)).toBe(false);
 
-    const migrated = await migrateToPq(classical, signer);
-    expect(isPq(migrated)).toBe(true);
+    const migrated = await migrateToPostQuantum(classical, signer);
+    expect(isPostQuantum(migrated)).toBe(true);
     const ok = verifyRobotCredential(migrated, kd(migrated, edJwk), {
-      mldsa44PublicKey: mldsa44Multikey,
+      mldsaPublicKey: mldsaMultikey,
     });
     expect(ok).toBe(true);
   });

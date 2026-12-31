@@ -24,8 +24,8 @@ int main() {
   text << in.rdbuf();
   const vouch::detail::Json vector = vouch::detail::Json::parse(text.str());
 
-  const vouch::Agent agent = vouch::Agent::create();
-  const std::string to = vouch::Agent::create().did();
+  const vouch::AgentIdentity agent = vouch::AgentIdentity::create();
+  const std::string to = vouch::AgentIdentity::create().did();
   int refused = 0;
   int granted = 0;
   for (const auto& one : vector.at("cases").as_list()) {
@@ -47,11 +47,8 @@ int main() {
         check(false, resource + ": " + thrown.what());
         continue;
       }
-      // The C ABI puts the core's error kind, "json error: ", in front.
       const std::string said = thrown.what();
-      const std::string words = error->as_text();
-      check(said.size() >= words.size() && said.compare(said.size() - words.size(), words.size(), words) == 0,
-            resource + ": " + said);
+      check(said == error->as_text(), resource + ": " + said);
       refused++;
     }
   }

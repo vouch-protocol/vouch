@@ -5,8 +5,12 @@ import ShareBlock from '@/components/ShareBlock';
 import ConceptBody from '../ConceptBody';
 import ConceptMap from '../ConceptMap';
 import FlowDiagram, { inline } from '../FlowDiagram';
-import JobCardView from '../JobCardView';
+import AtAGlanceView from '../AtAGlanceView';
+import CardScreen from '../CardScreen';
+import LongSessionPicture from '../LongSessionPicture';
+import NotCovered from '../NotCovered';
 import ReplicaPicture from '../ReplicaPicture';
+import SwarmPicture from '../SwarmPicture';
 import { CONCEPTS, getConcept } from '../concepts-data';
 
 export const dynamicParams = false;
@@ -68,11 +72,27 @@ export default function ConceptPage({ params }: { params: { concept: string } })
         </section>
       )}
 
+      {(concept.picture === 'swarm' || concept.picture === 'long-session') && (
+        <section className="border-b border-rule">
+          <div className="container-wide py-10 md:py-12">
+            {concept.picture === 'swarm' ? <SwarmPicture /> : <LongSessionPicture />}
+          </div>
+        </section>
+      )}
+
+      {concept.screen && (
+        <section className="border-b border-rule">
+          <div className="container-wide py-10 md:py-12">
+            <CardScreen text={concept.screen.text} caption={concept.screen.caption} />
+          </div>
+        </section>
+      )}
+
       {concept.card && (
         <section className="border-b border-rule">
           <div className="container-wide py-10 md:py-12">
             <div className="max-w-prose">
-              <JobCardView card={concept.card} />
+              <AtAGlanceView card={concept.card} />
             </div>
           </div>
         </section>
@@ -83,6 +103,11 @@ export default function ConceptPage({ params }: { params: { concept: string } })
           <article className="max-w-prose">
             <ConceptBody body={concept.body} />
           </article>
+          {concept.notCovered && (
+            <div className="mt-10">
+              <NotCovered items={concept.notCovered} />
+            </div>
+          )}
         </div>
       </section>
 

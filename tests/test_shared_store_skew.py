@@ -16,7 +16,7 @@ from _guard_kit import allow_all, identity, policy
 
 from vouch import timefmt
 from vouch.guard import Call, Guard
-from vouch.replay import MemoryNonceTracker, RedisNonceTracker
+from vouch.replay import MemoryReplayStore, RedisReplayStore
 from vouch.verifier import REASON_REPLAYED, Verifier, remember_once, replay_identity
 
 ACTION, RESOURCE = "read_events", "calendar/work"
@@ -51,7 +51,7 @@ def _from(credential: str) -> datetime:
 @pytest.mark.parametrize("late", [1, 30, 119, 120])
 def test_a_credential_used_at_a_strict_guard_stays_used_at_a_lenient_one(late):
     did, signer = identity()
-    store = MemoryNonceTracker()
+    store = MemoryReplayStore()
     cred = _signed(signer)
     strict = _guard(did, 0, store, _from(cred) + timedelta(seconds=1))
     assert strict.check(cred, Call(ACTION, RESOURCE)).allowed
@@ -62,7 +62,7 @@ def test_a_credential_used_at_a_strict_guard_stays_used_at_a_lenient_one(late):
 
 def test_the_order_of_the_guards_does_not_matter():
     did, signer = identity()
-    store = MemoryNonceTracker()
+    store = MemoryReplayStore()
     cred = _signed(signer)
     lenient = _guard(did, 120, store, _until(cred) + timedelta(seconds=90))
     assert lenient.check(cred, Call(ACTION, RESOURCE)).allowed
@@ -73,7 +73,7 @@ def test_the_order_of_the_guards_does_not_matter():
 
 def test_past_the_largest_skew_every_guard_refuses_it_as_expired():
     did, signer = identity()
-    store = MemoryNonceTracker()
+    store = MemoryReplayStore()
     cred = _signed(signer)
     assert _guard(did, 0, store, _from(cred)).check(cred, Call(ACTION, RESOURCE)).allowed
     after = _guard(did, 120, store, _until(cred) + timedelta(seconds=121))
@@ -83,16 +83,16 @@ def test_past_the_largest_skew_every_guard_refuses_it_as_expired():
 
 def test_verifiers_that_share_a_store_agree_across_skews():
     did, signer = identity()
-    store = MemoryNonceTracker()
+    store = MemoryReplayStore()
     cred = _signed(signer)
     first = Verifier.verify(
-        cred, clock_skew_seconds=0, trusted_roots=[did], replay_store=store, now=_from(cred)
+        cred, clock_skew_seconds=0, trusted_root=[did], replay_store=store, now=_from(cred)
     )
     assert first.valid
     again = Verifier.verify(
         cred,
         clock_skew_seconds=120,
-        trusted_roots=[did],
+        trusted_root=[did],
         replay_store=store,
         now=_until(cred) + timedelta(seconds=60),
     )
@@ -101,13 +101,13 @@ def test_verifiers_that_share_a_store_agree_across_skews():
 
 def test_remember_once_keeps_the_credential_for_the_largest_skew():
     did, signer = identity()
-    store = MemoryNonceTracker()
+    store = MemoryReplayStore()
     cred = _signed(signer)
     assert remember_once(json.loads(cred), store, clock_skew_seconds=0) is None
     later = Verifier.verify(
         cred,
         clock_skew_seconds=120,
-        trusted_roots=[did],
+        trusted_root=[did],
         replay_store=store,
         now=_until(cred) + timedelta(seconds=100),
     )
@@ -145,7 +145,7 @@ class _FakeRedis:
 def test_a_shared_redis_store_is_told_to_keep_it_for_the_largest_skew():
     did, signer = identity()
     redis = _FakeRedis()
-    store = RedisNonceTracker(redis, grace_period=0)
+    store = RedisReplayStore(redis, grace_period=0)
     cred = _signed(signer, valid_seconds=60)
     start = _from(cred)
     assert _guard(did, 0, store, start).check(cred, Call(ACTION, RESOURCE)).allowed
@@ -157,7 +157,7 @@ def test_a_shared_redis_store_is_told_to_keep_it_for_the_largest_skew():
 
 def test_a_tampered_or_replayed_credential_is_still_refused_at_both():
     did, signer = identity()
-    store = MemoryNonceTracker()
+    store = MemoryReplayStore()
     cred = _signed(signer)
     strict = _guard(did, 0, store, _from(cred))
     lenient = _guard(did, 120, store, _from(cred))

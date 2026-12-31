@@ -2,7 +2,6 @@
 a lost root comes back from shares, and custodians sign together without
 anyone holding the whole key."""
 
-# (new in 4.5.0: `trusted_root=`; on 4.4.1 use `trusted_roots=`)
 import vouch
 from vouch import Signer
 from vouch.identity.fleet import DeviceRegistry, enroll_device, verify_delegated_chain
@@ -20,6 +19,9 @@ grant = enroll_device(
     resource="https://api.bank/invoices",
 )
 registry.enroll(phone.did, grant)
+# Each credential carries two proofs, Ed25519 and post-quantum ML-DSA. A did:key
+# names the Ed25519 key alone, so the verifier pins each ML-DSA key.
+mldsa_keys = {who.did: who.mldsa_keypair()[0] for who in (root, phone, other_device)}
 
 
 def check(label, device, resource, expect):
@@ -31,7 +33,10 @@ def check(label, device, resource, expect):
         assert not expect, e
         return print(f"{label}: refused (the device's signer will not sign outside its grant)")
     result = verify_delegated_chain(
-        [grant, action], trusted_root={root.did: root.public_key_jwk}, revoked=registry.is_revoked
+        [grant, action],
+        trusted_root={root.did: root.public_key_jwk},
+        revoked=registry.is_revoked,
+        mldsa_key_resolver=mldsa_keys.get,
     )
     assert result.ok == expect, result.reason
     print(f"{label}: {'accepted' if result.ok else 'refused (' + str(result.reason) + ')'}")
@@ -59,6 +64,7 @@ assert recover_identity([shares[0], shares[2], shares[4]]).did == root.did
 print("recover from 3 of 5 shares: same identity")
 
 # 3. Three custodians share one key. Any two sign a normal credential together.
+# A shared key is Ed25519 alone, so this credential carries that one proof.
 group = generate_key(min_signers=2, max_signers=3)
 key = group.group_public_key
 signer = Signer.from_backend(
@@ -66,8 +72,10 @@ signer = Signer.from_backend(
     public_key=key.public_key_jwk,
     sign=ThresholdSigner(group.shares[:2], key).sign,
 )
-credential = signer.sign(action="approve", target="treasury", resource="payments/7")
-assert vouch.verify(credential, key.public_key_jwk).valid
+credential = signer.sign(
+    action="approve", target="treasury", resource="payments/7", post_quantum=False
+)
+assert vouch.verify(credential, key.public_key_jwk, require_post_quantum=False).valid
 print("custodians A + B sign together: accepted (a standard Ed25519 signature)")
 try:
     ThresholdSigner(group.shares[:1], key)

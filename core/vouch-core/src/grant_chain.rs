@@ -206,6 +206,8 @@ pub const REPLICA_OF: &str = "replicaOf";
 
 /// The credentialSubject field where a sub-grant names its direct parent grant.
 pub const PARENT_GRANT_DIGEST: &str = "parentGrantDigest";
+/// The code for a job card anywhere but the first grant of a chain.
+pub const REASON_JOB_CARD_MISPLACED: &str = "job_card_misplaced";
 
 /// The refusal when a single grant that names a parent grant is passed alone.
 pub const NAMES_PARENT_GRANT: &str =
@@ -421,13 +423,63 @@ pub fn is_replica_grant(grant: &Value) -> bool {
         .is_some_and(|i| i.contains_key(REPLICA_OF))
 }
 
-/// (index, `replica_chain_too_long`) for the first link before the last
-/// whose grant is a replica grant, or None.
-fn replica_failure(chain: &[Value]) -> Option<(usize, &'static str)> {
-    let last = chain.len().saturating_sub(1);
-    chain[..last]
+/// The replica rule, on which grants of a chain (root first) are replica
+/// grants: the index of the replica grant that hands on what it may not, or
+/// None.
+///
+/// - Without a job card at the root, a replica cannot hand anything on: a
+///   replica grant anywhere but last breaks the rule.
+/// - Under a job card (`under_card`), a replica may sign ordinary helper
+///   grants, which the card's family limits and its stop cover like any
+///   other helper. It may never sign another replica grant, and neither may
+///   any helper below it: a second replica grant below a replica grant breaks
+///   the rule. A helper is never wider than the replica above it: that is the
+///   chain's ordinary narrowing rule.
+///
+/// Why the rule is relaxed only under a card: a replica grant is signed by
+/// the parent alone, so a tree that grew below a copy would have no owner's
+/// grant above it. A card is that owner's grant, and every call below it is
+/// counted against the owner's limits.
+pub fn replica_rule_broken(replicas: &[bool], under_card: bool) -> Option<usize> {
+    let last = replicas.len().saturating_sub(1);
+    let first = replicas[..last].iter().position(|r| *r)?;
+    if !under_card {
+        return Some(first);
+    }
+    replicas[first + 1..].iter().any(|r| *r).then_some(first)
+}
+
+/// [`replica_rule_broken`] on the intents of a verified chain's links, root
+/// first: a replica grant's intent carries `replicaOf`, and a chain is under
+/// a job card when its first intent carries `policy.job`.
+pub fn replica_rule_broken_intents(intents: &[Value]) -> Option<usize> {
+    crate::nesting::deep_guard!(Some(0); intents);
+    let replicas: Vec<bool> = intents
         .iter()
-        .position(|link| link.get("parentCredential").is_some_and(is_replica_grant))
+        .map(|i| i.get(REPLICA_OF).is_some())
+        .collect();
+    let under_card = intents
+        .first()
+        .is_some_and(|i| i.get("policy").and_then(|p| p.get("job")).is_some());
+    replica_rule_broken(&replicas, under_card)
+}
+
+/// True when the first grant of a chain of links carries a job card.
+fn links_under_card(chain: &[Value]) -> bool {
+    chain
+        .first()
+        .and_then(|link| link.get("parentCredential"))
+        .is_some_and(|root| crate::job::job_of(root).is_some())
+}
+
+/// (index, `replica_chain_too_long`) for the replica grant of a chain of
+/// links that hands on what it may not ([`replica_rule_broken`]), or None.
+fn replica_failure(chain: &[Value]) -> Option<(usize, &'static str)> {
+    let replicas: Vec<bool> = chain
+        .iter()
+        .map(|link| link.get("parentCredential").is_some_and(is_replica_grant))
+        .collect();
+    replica_rule_broken(&replicas, links_under_card(chain))
         .map(|i| (i, REASON_REPLICA_CHAIN_TOO_LONG))
 }
 
@@ -498,15 +550,34 @@ pub fn presented_chain_problem(credentials: &[Value]) -> Option<(usize, &'static
         }
     }
     // A replica grant cannot hand its authority on: it may only be followed
-    // by the replica's own action, never by another grant.
+    // by the replica's own action, never by another grant. Under a job card
+    // it may hand on ordinary grants, never another replica grant
+    // ([`replica_rule_broken`]).
     let n = credentials.len();
-    for i in 0..n.saturating_sub(1) {
-        if is_replica_grant(&credentials[i]) {
-            let next_is_grant = subject_of(&credentials[i + 1])
-                .and_then(|s| s.get("intent"))
-                .is_some_and(is_grant_intent);
-            if i + 2 < n || next_is_grant {
-                return Some((i, REASON_REPLICA_CHAIN_TOO_LONG));
+    let under_card = credentials
+        .first()
+        .is_some_and(|root| crate::job::job_of(root).is_some());
+    if under_card {
+        let mut replicas: Vec<bool> = credentials.iter().map(is_replica_grant).collect();
+        // The last credential is the call itself, or a grant.
+        if let Some(last) = replicas.last_mut() {
+            *last = *last
+                && subject_of(&credentials[n - 1])
+                    .and_then(|s| s.get("intent"))
+                    .is_some_and(is_grant_intent);
+        }
+        if let Some(i) = replica_rule_broken(&replicas, true) {
+            return Some((i, REASON_REPLICA_CHAIN_TOO_LONG));
+        }
+    } else {
+        for i in 0..n.saturating_sub(1) {
+            if is_replica_grant(&credentials[i]) {
+                let next_is_grant = subject_of(&credentials[i + 1])
+                    .and_then(|s| s.get("intent"))
+                    .is_some_and(is_grant_intent);
+                if i + 2 < n || next_is_grant {
+                    return Some((i, REASON_REPLICA_CHAIN_TOO_LONG));
+                }
             }
         }
     }
@@ -966,6 +1037,12 @@ pub(crate) fn py_repr_str(s: &str) -> String {
 /// Errors: the first rule the chain breaks.
 pub fn check_grant_chain(grants: &[Value], intent: &Value) -> Result<Vec<Value>, GrantChainError> {
     crate::nesting::deep_guard!(Err(GrantChainError(crate::nesting::TOO_DEEP.into())); grants, intent);
+    check_chain(grants, Some(intent))
+}
+
+/// [`check_grant_chain`], with `intent` None for a chain that is only handed
+/// on (its last grant may be a replica grant: nothing is signed under it).
+fn check_chain(grants: &[Value], intent: Option<&Value>) -> Result<Vec<Value>, GrantChainError> {
     for (j, grant) in grants.iter().enumerate() {
         intent_of(grant)?;
         if !truthy(grant.get("issuer"))
@@ -1013,7 +1090,13 @@ pub fn check_grant_chain(grants: &[Value], intent: &Value) -> Result<Vec<Value>,
             "Delegation refused: the grant chain names one principal twice ({REASON_DELEGATION_CYCLE})"
         )));
     }
-    let links = chain_links(grants, intent)?;
+    // A chain handed on links its last grant with that grant's own intent.
+    let step = match (intent, grants.last()) {
+        (Some(intent), _) => intent,
+        (None, Some(last)) => intent_of(last)?,
+        (None, None) => return Err(refused("a grant chain needs a grant")),
+    };
+    let links = chain_links(grants, step)?;
     if let Some((index, reason)) = binding_failure(&links) {
         return Err(refused(format!(
             "Delegation refused: grant {} of the grant chain is not bound to the grant before \
@@ -1022,14 +1105,41 @@ pub fn check_grant_chain(grants: &[Value], intent: &Value) -> Result<Vec<Value>,
         )));
     }
     let mut replica = replica_failure(&links).map(|(i, _)| i);
-    if replica.is_none() && grants.last().is_some_and(is_replica_grant) && is_grant_intent(intent) {
-        replica = Some(grants.len() - 1);
+    if replica.is_none() && intent.is_some_and(is_grant_intent) {
+        // The new grant joins the chain: the rule holds with it too.
+        let mut replicas: Vec<bool> = grants.iter().map(is_replica_grant).collect();
+        let new_replica = intent
+            .and_then(Value::as_object)
+            .is_some_and(|i| i.contains_key(REPLICA_OF));
+        replicas.push(new_replica);
+        let under_card = grants
+            .first()
+            .is_some_and(|root| crate::job::job_of(root).is_some());
+        replica = replica_rule_broken(&replicas, under_card);
     }
     if let Some(index) = replica {
         return Err(refused(format!(
             "Delegation refused: grant {} of the grant chain is a replica grant, and a replica \
              cannot hand its authority on (replica_chain_too_long)",
             index + 1
+        )));
+    }
+    // A job card sits on the first grant only: no later grant, and not the
+    // new intent, may add one or carry another.
+    let mut placed: Vec<Value> = grants
+        .iter()
+        .map(|g| delegation::capability_view(g, false))
+        .collect();
+    if let Some(intent) = intent {
+        placed.push(delegation::capability_view(
+            &json!({"credentialSubject": {"intent": intent}}),
+            false,
+        ));
+    }
+    if attenuation::job_misplaced(&placed) {
+        return Err(refused(format!(
+            "Delegation refused: a job card may only be the first grant of a chain, and \
+             this grant adds one or changes it ({REASON_JOB_CARD_MISPLACED})"
         )));
     }
     // A single grant has no grant before it; the signer checks the new intent
@@ -1093,14 +1203,14 @@ pub fn grant_chain(parent: &Value, grant: &Value) -> Result<Vec<Value>, GrantCha
     if !grant.is_object() {
         return Err(refused("grant must be a signed grant (a dict)"));
     }
-    let intent = intent_of(grant)?;
-    if !is_grant_intent(intent) {
+    if !is_grant_intent(intent_of(grant)?) {
         return Err(refused(
             "this credential names no delegatee, so nobody can sign under it",
         ));
     }
     grants.push(grant.clone());
-    check_grant_chain(&grants, intent)?;
+    // The new grant is the chain's last: a replica grant may end it.
+    check_chain(&grants, None)?;
     Ok(grants)
 }
 
@@ -1184,6 +1294,7 @@ pub fn rules_json(request: &Value) -> crate::error::Result<Value> {
         "bindingFieldsProblem" => ok(json!(binding_fields_problem(arg("subject")))),
         "chainBindingProblem" => ok(json!(chain_binding_problem(&list("chain")))),
         "isReplicaGrant" => ok(json!(is_replica_grant(arg("grant")))),
+        "replicaRuleBroken" => ok(json!(replica_rule_broken_intents(&list("intents")))),
         "isGrantIntent" => ok(json!(is_grant_intent(arg("intent")))),
         "grantResourceProblem" => ok(json!(arg("resource")
             .as_str()

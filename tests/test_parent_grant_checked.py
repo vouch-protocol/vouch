@@ -13,7 +13,7 @@ from types import SimpleNamespace
 import pytest
 
 import vouch
-from vouch import Agent, Signer, cli, generate_identity, grant_chain
+from vouch import AgentIdentity, Signer, cli, generate_identity, grant_chain
 from vouch.crypto import multikey
 from vouch.delegation.grants import check_parent_grants, delegation_links
 from vouch.keys import KeyManager
@@ -26,13 +26,17 @@ COMPANY = "did:web:company.example"
 
 
 def _identity(did=None):
-    keypair = generate_identity()
+    # Each identity holds an ML-DSA key too, for the tests that sign with both
+    # proofs. The others sign with Ed25519 alone.
+    keypair = generate_identity(post_quantum=True)
     raw = vouch.Signer(
         private_key=keypair.private_key_jwk, did=did or keypair.did or "did:web:x.example"
     )
     if did is None:
         did = "did:key:" + raw.get_public_key_multikey()
-    return Signer(private_key=keypair.private_key_jwk, did=did)
+    return Signer(
+        private_key=keypair.private_key_jwk, did=did, mldsa_keypair=keypair.mldsa_keypair()
+    )
 
 
 def _key(signer):
@@ -84,7 +88,7 @@ def test_a_widened_grant_is_refused_everywhere_it_is_used(boss, agent, wide, cap
     with pytest.raises(ValueError, match=REFUSED):
         agent.sign(call, parent_credential=grant)
     with pytest.raises(ValueError, match=REFUSED):
-        agent.sign_hybrid(call, parent_credential=grant)
+        agent.sign_post_quantum(call, parent_credential=grant)
     with pytest.raises(ValueError, match=REFUSED):
         agent.sign({**call, "delegatee": "did:web:helper.example"}, parent_credential=grant)
     with pytest.raises(ValueError, match=REFUSED):
@@ -186,8 +190,8 @@ def test_a_lookup_that_fails_or_gives_no_key_refuses(company, agent, resolver):
 
 
 def test_the_post_quantum_proof_is_checked_with_its_key(boss, agent, caplog):
-    grant = boss.sign_hybrid({**SCOPE, "delegatee": agent.did}, valid_seconds=3600)
-    pinned = PinnedKey(ed25519=_key(boss), mldsa44=boss.public_key_mldsa44_multikey())
+    grant = boss.sign_post_quantum({**SCOPE, "delegatee": agent.did}, valid_seconds=3600)
+    pinned = PinnedKey(ed25519=_key(boss), mldsa=boss.public_key_mldsa_multikey())
     known = {boss.did: pinned}.get
     with caplog.at_level(logging.WARNING, logger="vouch.signer"):
         agent.sign(CALL, parent_credential=grant, key_resolver=known)
@@ -225,7 +229,7 @@ def test_every_way_to_sign_under_a_grant_checks_it(boss, agent, monkeypatch):
     grant = _changed(_grant(boss, agent), resource="everything")
     with pytest.raises(ValueError, match=REFUSED):
         vouch.sign_intent(
-            "read", target="files", resource="everything/x", signer=agent, parent=grant
+            "read", target="files", resource="everything/x", signer=agent, parent_credential=grant
         )
     with pytest.raises(ValueError, match=REFUSED):
         vouch.delegate(
@@ -234,11 +238,11 @@ def test_every_way_to_sign_under_a_grant_checks_it(boss, agent, monkeypatch):
             resource="everything/x",
             to="did:web:helper.example",
             signer=agent,
-            parent=grant,
+            parent_credential=grant,
         )
     ran = []
 
-    @vouch.signed(signer=agent, parent=grant)
+    @vouch.signed(signer=agent, parent_credential=grant)
     def read(path: str) -> str:
         ran.append(path)
         return path
@@ -246,7 +250,7 @@ def test_every_way_to_sign_under_a_grant_checks_it(boss, agent, monkeypatch):
     with pytest.raises(Exception, match=REFUSED):
         read("everything/x")
     assert ran == []
-    own = Agent("own.example")
+    own = AgentIdentity("own.example")
     with pytest.raises(ValueError, match=REFUSED):
         own.sign(CALL, parent_credential=_changed(_grant(boss, own), action=["read", "delete"]))
 
@@ -392,13 +396,13 @@ def test_our_own_document_class_and_raw_keys_are_taken(company):
 
 def test_a_post_quantum_key_counts_in_every_form(company):
     helper = _identity()
-    grant = company.sign_hybrid(
+    grant = company.sign_post_quantum(
         {"action": "read", "target": "files", "resource": "reports", "delegatee": helper.did}
     )
-    raw = company.public_key_mldsa44()
-    text = multikey.encode_mldsa44_public(raw)
+    raw = company.public_key_mldsa()
+    text = multikey.encode_mldsa_public(raw)
     for key in (raw, text):
-        pair = {"ed25519": _key(company), "mldsa44": key}
+        pair = {"ed25519": _key(company), "mldsa": key}
         for form in (pair, SimpleNamespace(**pair)):
             known = {"key_resolver": lambda did, form=form: form}
             assert check_parent_grants(grant, **known) == {"refusal": None, "unchecked": []}

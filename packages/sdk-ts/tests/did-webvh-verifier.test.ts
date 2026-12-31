@@ -86,10 +86,10 @@ describe('credentials from a did:webvh issuer', () => {
     const log = s.publish(basic());
     const cred = await signer(log.did).sign({ intent: INTENT });
     const r = await new Verifier().checkVouchCredential(cred, { ...s.options, replayStore: false });
-    expect(r.isValid, r.error).toBe(true);
-    expect(r.passport!.iss).toBe(log.did);
+    expect(r.valid, r.reason).toBe(true);
+    expect(r.passport!.issuer).toBe(log.did);
     expect(s.fetched).toEqual(['https://example.com/.well-known/did.jsonl']);
-    expect((await verify(cred, undefined, { ...s.options, replayStore: false })).isValid).toBe(true);
+    expect((await verify(cred, undefined, { ...s.options, replayStore: false })).valid).toBe(true);
     expect(s.webFetched).toEqual([]);
   });
 
@@ -98,7 +98,7 @@ describe('credentials from a did:webvh issuer', () => {
     const log = s.publish(basic('example.com:dids:issuer'));
     const cred = await signer(log.did).sign({ intent: INTENT });
     const r = await Verifier.verify(cred, undefined, 30, { ...s.options, replayStore: false });
-    expect(r.isValid, r.error).toBe(true);
+    expect(r.valid, r.reason).toBe(true);
     expect(s.fetched).toEqual(['https://example.com/dids/issuer/did.jsonl']);
     expect(s.webFetched).toEqual([]);
   });
@@ -109,7 +109,7 @@ describe('credentials from a did:webvh issuer', () => {
     state.assertionMethod = [];
     const log = s.publish(new Log().create([1], at(0), genesis([1]), state));
     const r = await new Verifier().checkVouchCredential(await signer(log.did).sign({ intent: INTENT }), s.options);
-    expect([r.isValid, r.error]).toEqual([false, REASON_NO_KEY]);
+    expect([r.valid, r.reason]).toEqual([false, REASON_NO_KEY]);
   });
 
   it('never use an update key as a credential key', async () => {
@@ -117,14 +117,14 @@ describe('credentials from a did:webvh issuer', () => {
     const log = s.publish(basic());
     const cred = await signer(log.did, 1).sign({ intent: INTENT });
     const r = await new Verifier().checkVouchCredential(cred, s.options);
-    expect([r.isValid, r.error]).toEqual([false, 'the signature does not verify']);
+    expect([r.valid, r.reason]).toEqual([false, 'the signature does not verify']);
   });
 
   it('refuse a deactivated issuer', async () => {
     const s = served();
     const log = s.publish(deactivated());
     const r = await new Verifier().checkVouchCredential(await signer(log.did).sign({ intent: INTENT }), s.options);
-    expect([r.isValid, r.error]).toEqual([false, REASON_NO_KEY]);
+    expect([r.valid, r.reason]).toEqual([false, REASON_NO_KEY]);
   });
 
   it('find no key in a log that fails anywhere', async () => {
@@ -134,7 +134,7 @@ describe('credentials from a did:webvh issuer', () => {
     (entries[2].proof as Obj[])[0].created = at(2, 1);
     s.publish(log, serialize(entries));
     const r = await new Verifier().checkVouchCredential(await signer(log.did).sign({ intent: INTENT }), s.options);
-    expect([r.isValid, r.error]).toEqual([false, REASON_NO_KEY]);
+    expect([r.valid, r.reason]).toEqual([false, REASON_NO_KEY]);
   });
 
   it('take the key from the latest state', async () => {
@@ -149,12 +149,12 @@ describe('credentials from a did:webvh issuer', () => {
       ...s.options,
       replayStore: false,
     });
-    expect(old.isValid).toBe(false);
+    expect(old.valid).toBe(false);
     const current = await verifier.checkVouchCredential(await signer(log.did, 101).sign({ intent: INTENT }), {
       ...s.options,
       replayStore: false,
     });
-    expect(current.isValid, current.error).toBe(true);
+    expect(current.valid, current.reason).toBe(true);
   });
 
   it('fetch nothing without resolution', async () => {
@@ -164,7 +164,7 @@ describe('credentials from a did:webvh issuer', () => {
       ...s.options,
       allowDidResolution: false,
     });
-    expect([r.isValid, r.error]).toEqual([false, REASON_NO_KEY]);
+    expect([r.valid, r.reason]).toEqual([false, REASON_NO_KEY]);
     expect(s.fetched).toEqual([]);
   });
 
@@ -172,7 +172,7 @@ describe('credentials from a did:webvh issuer', () => {
     const s = served();
     const cred = await signer('did:web:example.com').sign({ intent: INTENT });
     const r = await new Verifier().checkVouchCredential(cred, s.options);
-    expect(r.isValid).toBe(false);
+    expect(r.valid).toBe(false);
     expect(s.fetched).toEqual([]);
     expect(s.webFetched).toEqual(['https://example.com/.well-known/did.json']);
   });
@@ -184,7 +184,7 @@ describe('credentials from a did:webvh issuer', () => {
       fetchDidLog: () => new Promise<Uint8Array>(() => {}),
       maxFetchMs: 100,
     });
-    expect([r.isValid, r.error]).toEqual([false, REASON_NO_KEY]);
+    expect([r.valid, r.reason]).toEqual([false, REASON_NO_KEY]);
     expect(Date.now() - started).toBeLessThan(5000);
   });
 
@@ -195,26 +195,26 @@ describe('credentials from a did:webvh issuer', () => {
     const s = served();
     const state = documentFor(TEMPLATE, { mldsa: true });
     const pqVm = (state.verificationMethod as Obj[])[1];
-    pqVm.id = hybridVerificationMethodPair(TEMPLATE + '#key-1').mldsa44;
+    pqVm.id = hybridVerificationMethodPair(TEMPLATE + '#key-1').mldsa;
     (state.assertionMethod as string[])[1] = pqVm.id as string;
     const log = s.publish(new Log().create([1], at(0), genesis([1]), state));
     const sig = signer(log.did);
     // The ML-DSA-44 key pair of the shared hybrid vector, which the state publishes.
     Object.assign(sig as unknown as Obj, {
-      mldsa44PublicKey: new Uint8Array(Buffer.from(vector.mldsa44.public_key_b64, 'base64')),
-      mldsa44SecretKey: new Uint8Array(Buffer.from(vector.mldsa44.secret_key_b64, 'base64')),
+      mldsaPublicKey: new Uint8Array(Buffer.from(vector.mldsa.public_key_b64, 'base64')),
+      mldsaSecretKey: new Uint8Array(Buffer.from(vector.mldsa.secret_key_b64, 'base64')),
     });
     const verifier = new Verifier();
     const classical = await verifier.checkVouchCredential(await sig.sign({ intent: INTENT }), {
       ...s.options,
       replayStore: false,
     });
-    expect([classical.isValid, classical.error]).toEqual([false, 'a post-quantum proof is required']);
-    const hybrid = await verifier.checkVouchCredential(await sig.signHybrid({ intent: INTENT }), {
+    expect([classical.valid, classical.reason]).toEqual([false, 'a post-quantum proof is required']);
+    const hybrid = await verifier.checkVouchCredential(await sig.signPostQuantum({ intent: INTENT }), {
       ...s.options,
       replayStore: false,
     });
-    expect(hybrid.isValid, hybrid.error).toBe(true);
+    expect(hybrid.valid, hybrid.reason).toBe(true);
   });
 });
 
@@ -237,20 +237,20 @@ describe('trusted roots and delegation', () => {
     const leaf = await agent.sign({ intent: INTENT, parentCredential: grant as unknown as Obj });
     const leafObj = leaf as unknown as Obj;
     expect(
-      await verifyDelegationChain(leafObj, { ...s.options, trustedRoots: [log.did], allowDidResolution: true })
+      await verifyDelegationChain(leafObj, { ...s.options, trustedRoot: [log.did], allowDidResolution: true })
     ).toBeNull();
     expect(
-      await verifyDelegationChain(leafObj, { ...s.options, trustedRoots: ['example.com'], allowDidResolution: true })
+      await verifyDelegationChain(leafObj, { ...s.options, trustedRoot: ['example.com'], allowDidResolution: true })
     ).toBe('untrusted_principal');
     expect(
-      await verifyDelegationChain(leafObj, { ...s.options, trustedRoots: [log.did], allowDidResolution: false })
+      await verifyDelegationChain(leafObj, { ...s.options, trustedRoot: [log.did], allowDidResolution: false })
     ).toBe('delegation_issuer_key_unresolved');
     const r = await new Verifier().checkVouchCredential(leaf, {
       ...s.options,
-      trustedRoots: [log.did],
+      trustedRoot: [log.did],
       replayStore: false,
     });
-    expect(r.isValid, r.error).toBe(true);
+    expect(r.valid, r.reason).toBe(true);
     expect(s.webFetched).toEqual([]);
   });
 
@@ -259,16 +259,16 @@ describe('trusted roots and delegation', () => {
     // Not published: the pinned key is used. The log is still looked for,
     // for the post-quantum keys it may publish.
     const log = basic();
-    const verifier = new Verifier({ trustedRoots: { [log.did]: publicJwk(100) } });
+    const verifier = new Verifier({ trustedRoot: { [log.did]: publicJwk(100) } });
     const r = await verifier.checkVouchCredential(await signer(log.did).sign({ intent: INTENT }), {
       ...s.options,
       replayStore: false,
     });
-    expect(r.isValid, r.error).toBe(true);
+    expect(r.valid, r.reason).toBe(true);
     // A key pinned to the domain is the did:web DID's, never the did:webvh DID's.
-    const other = new Verifier({ trustedRoots: { 'example.com': publicJwk(100) } });
+    const other = new Verifier({ trustedRoot: { 'example.com': publicJwk(100) } });
     const r2 = await other.checkVouchCredential(await signer(log.did).sign({ intent: INTENT }), s.options);
-    expect(r2.isValid).toBe(false);
+    expect(r2.valid).toBe(false);
   });
 });
 
@@ -322,7 +322,7 @@ describe('the record of the highest version seen', () => {
     const log = s.publish(rotated());
     const old = await signer(log.did, 100).sign({ intent: INTENT });
     const first = await new Verifier().checkVouchCredential(old, { ...s.options, replayStore: false });
-    expect([first.isValid, first.error]).toEqual([false, 'the signature does not verify']);
+    expect([first.valid, first.reason]).toEqual([false, 'the signature does not verify']);
     expect(DEFAULT_WEBVH_RECORD.get(log.did)).toBe(log.entries[1].versionId);
 
     // The host now serves entry 1 alone, which lists the old key.
@@ -333,16 +333,16 @@ describe('the record of the highest version seen', () => {
       () => verify(old, undefined, { ...s.options, replayStore: false }),
     ]) {
       const r = await check();
-      expect([r.isValid, r.error]).toEqual([false, REASON_NO_KEY]);
+      expect([r.valid, r.reason]).toEqual([false, REASON_NO_KEY]);
     }
     // What the record prevents: with none, the old key verifies again.
     const none = await new Verifier({ didWebvhRecord: false }).checkVouchCredential(old, {
       ...s.options,
       replayStore: false,
     });
-    expect(none.isValid, none.error).toBe(true);
+    expect(none.valid, none.reason).toBe(true);
     const oneCall = await verify(old, undefined, { ...s.options, replayStore: false, didWebvhRecord: false });
-    expect(oneCall.isValid, oneCall.error).toBe(true);
+    expect(oneCall.valid, oneCall.reason).toBe(true);
   });
 
   it('keeps a rolled-back log from dropping a published ML-DSA-44 key', async () => {
@@ -351,13 +351,13 @@ describe('the record of the highest version seen', () => {
     const classical = await signer(log.did).sign({ intent: INTENT });
     const verifier = new Verifier();
     let r = await verifier.checkVouchCredential(classical, { ...s.options, replayStore: false });
-    expect([r.isValid, r.error]).toEqual([false, 'a post-quantum proof is required']);
+    expect([r.valid, r.reason]).toEqual([false, 'a post-quantum proof is required']);
     s.publish(log, log.truncated(1));
     r = await verifier.checkVouchCredential(classical, { ...s.options, replayStore: false });
-    expect([r.isValid, r.error]).toEqual([false, REASON_NO_KEY]);
+    expect([r.valid, r.reason]).toEqual([false, REASON_NO_KEY]);
     // Without a record the post-quantum key is gone, and Ed25519 alone passes.
     r = await verifier.checkVouchCredential(classical, { ...s.options, replayStore: false, didWebvhRecord: false });
-    expect(r.isValid, r.error).toBe(true);
+    expect(r.valid, r.reason).toBe(true);
   });
 
   it('lets a record of your own replace the default', async () => {
@@ -369,7 +369,7 @@ describe('the record of the highest version seen', () => {
       ...s.options,
       replayStore: false,
     });
-    expect(r.isValid, r.error).toBe(true);
+    expect(r.valid, r.reason).toBe(true);
     expect(mine.get(log.did)).toBe(log.entries[1].versionId);
     expect(DEFAULT_WEBVH_RECORD.get(log.did)).toBeNull();
 
@@ -384,7 +384,7 @@ describe('the record of the highest version seen', () => {
       replayStore: false,
       didWebvhRecord: shared,
     });
-    expect(r2.isValid, r2.error).toBe(true);
+    expect(r2.valid, r2.reason).toBe(true);
     expect([...data]).toEqual([[log.did, log.entries[1].versionId]]);
 
     const cred = await signer(log.did).sign({ intent: INTENT });
@@ -409,7 +409,7 @@ describe('the record of the highest version seen', () => {
       validSeconds: 3600,
     });
     const leaf = (await agent.sign({ intent: INTENT, parentCredential: grant as unknown as Obj })) as unknown as Obj;
-    const options = { ...s.options, trustedRoots: [log.did], allowDidResolution: true };
+    const options = { ...s.options, trustedRoot: [log.did], allowDidResolution: true };
     expect(await verifyDelegationChain(leaf, options)).toBe('delegation_signature_invalid');
     // The root is pinned: it stays in the record whatever else comes and goes.
     expect((DEFAULT_WEBVH_RECORD as unknown as { pinned: Map<string, unknown> }).pinned.has(log.did)).toBe(true);
@@ -426,9 +426,9 @@ describe('the record of the highest version seen', () => {
     const r = await verifier.checkVouchCredential(await signer(log.did).sign({ intent: INTENT }), {
       ...s.options,
       replayStore: false,
-      trustedRoots: [log.did, 'did:web:example.com'],
+      trustedRoot: [log.did, 'did:web:example.com'],
     });
-    expect(r.isValid, r.error).toBe(true);
+    expect(r.valid, r.reason).toBe(true);
     expect([...(record as unknown as { pinned: Map<string, unknown> }).pinned.keys()]).toEqual([log.did]);
     for (let n = 0; n < 5; n++) record.put(`did:webvh:${S}:other${n}.example.com`, '1-x');
     expect(record.get(log.did)).toBe(log.entries[0].versionId);
@@ -448,12 +448,12 @@ describe('a log fetcher of the verifier own', () => {
     const verifier = new Verifier({ fetchDidLog });
     for (let i = 0; i < 2; i++) {
       const r = await verifier.checkVouchCredential(cred, { replayStore: false, fetchDidDocument: s.options.fetchDidDocument });
-      expect(r.isValid, r.error).toBe(true);
+      expect(r.valid, r.reason).toBe(true);
     }
     expect(asked).toEqual(['https://example.com/dids/issuer/did.jsonl', 'https://example.com/dids/issuer/did.jsonl']);
     // A call's own fetcher wins over the verifier's.
     const r = await verifier.checkVouchCredential(cred, { ...s.options, replayStore: false });
-    expect([r.isValid, r.error]).toEqual([false, REASON_NO_KEY]);
+    expect([r.valid, r.reason]).toEqual([false, REASON_NO_KEY]);
     expect(s.fetched).toEqual(['https://example.com/dids/issuer/did.jsonl']);
     expect(asked.length).toBe(2);
   });
@@ -472,12 +472,12 @@ describe('a log fetcher of the verifier own', () => {
     const log = withMldsa();
     const classical = await signer(log.did).sign({ intent: INTENT });
     let r = await verify(classical, undefined, { replayStore: false, fetchDidLog: async () => log.bytes() });
-    expect([r.isValid, r.error]).toEqual([false, 'a post-quantum proof is required']);
+    expect([r.valid, r.reason]).toEqual([false, 'a post-quantum proof is required']);
     r = await verify(classical, undefined, { replayStore: false, fetchDidLog: async () => log.truncated(1) });
-    expect([r.isValid, r.error]).toEqual([false, REASON_NO_KEY]);
+    expect([r.valid, r.reason]).toEqual([false, REASON_NO_KEY]);
     const other = basic('example.org');
     r = await verify(classical, undefined, { replayStore: false, fetchDidLog: async () => other.bytes() });
-    expect([r.isValid, r.error]).toEqual([false, REASON_NO_KEY]);
+    expect([r.valid, r.reason]).toEqual([false, REASON_NO_KEY]);
   });
 });
 
@@ -487,7 +487,7 @@ describe('a DID made with createDidWebvhLog', () => {
     expect(didWebvhToUrl(did)).toBe('https://issuer.example.com/agents/billing/did.jsonl');
     const cred = await signer(did).sign({ intent: INTENT });
     const r = await verify(cred, undefined, { replayStore: false, fetchDidLog: async () => log });
-    expect(r.isValid, r.error).toBe(true);
-    expect(r.passport!.iss).toBe(did);
+    expect(r.valid, r.reason).toBe(true);
+    expect(r.passport!.issuer).toBe(did);
   });
 });

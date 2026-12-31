@@ -1,0 +1,3423 @@
+{
+ "description": "What the Gemini Robotics guard answers for each function call. Parties are Ed25519 seeds with ML-DSA-44 key pairs (base64); every credential carries both proofs. The guard trusts the operator and the person by pins: {did: {ed25519: Multikey, mldsa: Multikey}}. Grants are RobotToolGrant objects. Each tool answers '<name> ran' when it runs. 'where' is the robot's position (default [0.5, 0.5, 0.5]); 'nearHumans' is what the sensor says (default false). A tool's 'defaults' are its arguments' default values and its 'description' is what its declaration says about it. A step's approval says what the approve function returns: approve (the person approves this call), none (no answer), reject (the person says no), stranger (someone not listed approves), otherCall (an approval for another action id), otherRobot (for another robot), repeat (the approval of the step before), supersede (new text or speech comes while the person decides: supersede() is called, then the person approves). A case's 'stops' names the emergency stops seen (the operator is the only stop authority) and 'fleet' the fleet names the robot answers to; 'heartbeat' names the latest heartbeat (none: there is none); 'statusList' names the list the status fetch returns (left out: no fetch is given); 'resolve' is what the image-point resolver returns ('nan': a point whose first number is NaN; left out: no resolver); 'repeatWindow' is the repeat window in seconds. A call's 'id' is its function call id; in a repeat answer the time of the first run is written as <time>.",
+ "version": "3.0",
+ "parties": {
+  "operator": {
+   "seed": "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=",
+   "did": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+   "mldsaPublicKey": "bE02RSef+xPFfas1BoRrPcTqmKs0vx1/1Y/gz++jgh9VE+uKGV/AFgPuT4n4jIcXw36NtbRBqX/bMmNkJDWqSAWfkihyuWHsZqqFpwOydycPT+WcrfIr7zh6EEuxVXuDPArHS0NK7XfhQgGQQZQS9nPMFH5ZEhwTkSvVXeFEzwhPjvaKVi3KjcTD92Hh/DxGjf8b5JioxYuF87nS87FafGBuL+HC9PfIPm/HfjPnv0G1nri96Ib/kqTel9u9iHnWwPStKY1RAwapAu9KILgVGwwaUimTrn7t5+NpD27/kPvPw3wnKW7H/nVRMQFPI7ebMClCUIakF4YfzH+PS5++3c+KLp5woFzG5q1h0RJqK+XIGVulvE9fMkOGxHtJAtyanQRhk+Fbbu/1O6nCIhPTN6FBpPrrbaQJsm4Zh1xcbFA+k0EdjqXQotU5QYYlmO0rNo5s/rO2MBWUdSEORhiYexAbENfX3ya1ffaFki5mrpLSQk6EHUhPVBvCqmVxJOcAqR9Hn2vVaZ6IWLuYOQEHhWwyQF4oVeC7hDjU7oxDO6bsQD5C26ZJF0M+WU4iMZS1+pOHKGsy6hn9Zf2q4mWNQalYPeIkvU6rvs3wgsgyJO0OJEhCYriyWL8ZynZPrpfYJl6rtxPOTj03OuvxZ0Jd1WAeXEXpWx4p13fls+FGU26E5bHlHy72Pyib1722D2+/JBVMPwntUIOaaADU8LwHj40TuQtIcz4kXto+yBpGxb/osOHcHZg1LT9dQIvtoZCRgwd/uWScf0N6Yj9/ZOn8bsL2jf2UfA2w8LNjfwLk09gQPS9W2LRq6mHK+lGufRvUrkYSq5YyUvVlTAIGJ/zfEOD1q5ak5GkT44AKyN0z/yfbm6q0CnRMyjnYk5RELAKStcoP8F3OTG5HCx7+kEmofhKwOoVpETGRiCkQ2KKD6AvWnk2+AqvRE5qlR7iYX3E7guwPFRt1K6vfHfEoHPPAxxilM/Mke/FzmOflN8YzV2RZjpI4zGKPj3X2TCZ1uksx+Kkglzj4bomjp9N1fu3ISHi5NC9o/o8Quk1txzuriS3oeHuwr1lOsjr8HlH04sqL1UJwarE+EXDQ4APNMBWFnt9qn/XRPqpXdr3wC0fUAHJIHyu9eg//EoQ2Np1wU/o+yt5G1w5S02B1nogwT3P50Y+RkYlS5y62HOv0S1ZMAxjGokhdDBjH36pW/Jq3oeH+VI2zkMwU+1GCBJofcqZqYgocu3yS+Vpwo8pTroiN83DxB9cxfhh4G+HEZ6XalJtEsYLZnPCWhvrc6GttyaRKmRSJpLLUzaFznG7Mp6mbtzVsMiSxGBvILNaKRgyHS0If53oTfqBILJD9GuQpx24d+5VyRynjE6Dzm2kRF50aAR4a7R+05k6RTqKqiiiY5Ob0G50566OpUxCWDYTvum7+4kQksDSlfPrzD5h/HsBf0QfJ6B7CkwlxGjC+/RaQsKx35lCqqCLChFTyi9uBKmxB2GrJ4k2LwgK/ycrfFf0QAgX/6sclyCE7PeqtA9ZCJu22Ph0YbhydOmwAEIdsusbneJN14o1+fVhfsJ12O43mxYeKVIpaRl2eY6a7MkfzulKtJioMmSgnFqNvdVaZBEYAtuSK1NRTmpE/+NJ/UfvKL5Ueyx+pbaGyyFx97u4Gyz093RJKmZ42gY/RUtkkrsCeY7/B7Qp4QHrFnuVb1BTInGaD70W2ibfer+j8+gaRnl2b03p4E1wwbCohppLL0GVQ8A==",
+   "mldsaSecretKey": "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"
+  },
+  "robot": {
+   "seed": "AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI=",
+   "did": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+   "mldsaPublicKey": "vdXlz0FIuqJM15dMPPkYO7uES6mJwp06lu63Fbb9lqQoAOckp7fyYYqzhXpW3hbGyVx+LVz9Anjypf7tCjFsBfyP6+lKELU3FSlD7weG+NL9qjRkTF1QxuyGfOhe47lowPYcGFZV24IMkMdVEJEH9ylXjZPZvQQVjd4JjEnZdfWTPyhIg7WPAQ19al6DBu0wvRpfVR5Ql8dc9v8Ax8fbHlpjc3q57ZmA/rjBmAWp7QOlldMhJQhV4WZJBR3la5c2hVabRiiNdNaYODQajv475czzJXNuf8gXFFD64Vj5oGJCcAWvQWSij58YB7hA/JLEZZe9cFzPQrikSv4Cdi1i/AQTxhpAv5RRXPibD2JRNfzN2DLdb6/qumGZe3T2UGrdifqBR1eEvrz1HUx/QHbX1qoMo3RCFo5mbq2d/tFAbMdT46HCMmysf0RGlri2fHBTn7dDYqgax0SCiR/EGBL+FQk6zYZVP8EgRjaQypJOhUMa5Dr2VmXTt6waZqpha3fHqPNV0TBwiDVfbXSVi38DVF+DAqO1EI75zkDIV1IhpJmaNXFNt+s6kGgl/vxqOs0V0QP78iSkBQaRGW6IMSRmGvnk1T8Rj8da/2q7LS7MTmXzyQkQvqPn0PCa+sfNutYDjZ1Di3hoAUKSC1m/tDJwxWzLqrx/Q/J3xtfL8ur+rezUp6dwMk8qi9y4mo4PtFE5metaURsUQQqsRCV57yccMxosMtRPgf3QkcP+eI8c2LuzHqqIFkbCIRINAWxrd5pn/CN3Jff/JHe0xac0B0uFHee55t91Z2UD0C5cjJwnWuA1YC2EB8w+7aGGCB6TzstCnLKW/2eTiPZxMu9yjM0l/ecLZKmmbadZKjjg3QUwoLCJ1g+LqUMZHt9xKStQ9R3TqA46zoBV0rrLOHbO6WtCEkynQltCXMinBONQaMHkfHRPdkRG2KgXd9jfSJ8zsPQ2qX6jdAZF0/+UoE8dFu2bu1z8q/TV1qhZ5J8fFdRjuGEnck5sU6/T81nkHbJrQ9ZeerQGpzeKs6tLGC7JoYnOVujglTad5bYNdOCiaaocb4REvKkDMU0rg24sfG0fzWlz9hL6LS+aQBGeqxMRYXXm5aR8i3G5EYBXF6pfUBE/rZK/2HOW3UgR2cgSCKMKoeRWs7iRDrlRSnUIOmMnsUWWH+Kk5eiXuBUcZkvqp76lrzcYmItXK+WBaSXLmSHWzmjKUcn/X4iouMGdSoWbIHOH6rC/KSZ9EL1k9GE6/UjvbFEcUxgX5aRgaBZ9WkG07FOEbckM2EgfUAt5cNrVYLaMz9Ku0OSWHtqlNY8dCiF4fdCHJkud0rFsxhnv+rMh4qpcOijaPqdG2v/vPCqxwLr1/Pk/+ERWYPBLJxqOpod/4inaFnlVMhHw/db4EZ/4An6cUCoSICinfDgDYOcvZS0s77j+wvPQXDO8klj4t/3RbvLEkMHgE1Lv+TaWoA/odfYElKfqCY+fs2LO2dNmUx5swjxEO8m+6f6xgWS7ih2IHQ5baHc+mtLS+xLocReYOxLGRL9h4K7YWQ4JmNXX+grrH54/VcnXAjm4piJ0ralsr/9Y1bxtSLgJ6GBIjvk4klXQ/rJf8vFpnzE2P86QXU5T3HxWZeMLfNfmc1waog6iBU5+se5PGPk8IZRofsTAcMbsXUuGZ4gqylA94veeCCQkiak/b075ZZCtPtmunJYQHS1hA/ZbQ8EOpqAcP3rmbN7j5Yy7s+OcSR/h/Y2pXZYcxQ==",
+   "mldsaSecretKey": "vdXlz0FIuqJM15dMPPkYO7uES6mJwp06lu63Fbb9lqRpKpba1N8CmzHQDG1Lje0kly+SHD4b9mFA/891aAd5iO5idhEDIaedU/bAyo5/kLG3qYb9ZVZqjuwwSg4KlUk4JwAMWoCNG0fJrukwEoly6h9n+iLIB5RzhMQcXLeAMuFDCC0LCU2MIG1ECEYLmSwIE24iqUkAAnEjpSFAhAQKwWDbtpEMRQwMxQyJCEiJCA4Mw4kbFoaBpFCgskjIpAlTwgGLxixgRmQKBUQJxURkFGQagxBMMAJCkGlACEjRpIxIxnCiIimjBBEBkUVJMG5KIISbJIpSIgDiiEwaFg2ZgkUhEA6BAAkhpTBitABRIEkABmyhkIGkQIIIkIESiVFZhCBYpCUat0xSOCSTwiFQKGQYMIiKuGwBIjKAQlACwhBRkiWaSAKgEGEcMkUKqS2iAmBgFmkYJpGACFDcRCEKJEHkOE0El2hAmIUiKSaCqGgCNgohIibMEIYBgI1aIlALNAzjKCCROCVIhowDtIgkKCGJEkwjs4QSsSGawEUQFQ5bEoBiwAEBgWVBwnASxzEiECXkoFAcuSTDRoURGCkilQWZkEBDkgiKiI1cMDBExCGQok0ZQI6bKBDKoiVKQiCbiIQawWULBioLMYyksmwkA2wYJIriBpGANg3bBlJSCCKZoCUiREwcp03gkgDbtJAkRkoLyC0JuS1khhHKJAFJlgyUMCwbQCTUtEWBJDDKFo4RKVEkmGzCSGgQhiyUhoyDQAxJSI2aImzaFDEUgBCkNoohJVFhoGnJBEYiEGEJRHIKJowMwoWbtGxEGIxUOGCChAEYxUkTooUExJAbg2QUwhGcqFHgljGCMg3gqCnRpAhBgC1EEmqjmA3kJoZaMILIEowbyGxjGG1JpA0aRYTaxIQYwYUiBSEJEDJRAkQChUGYxpCTFIEANUKSEIoIB3GkFI4YoGBimAVJRAgMkFHTiBBgQA7AuExbNJARxSXElmyAhnCKCEpKgCGBliAEBkQTg0EKQC4TsWACswhTEEUEA0oYlA1RgAQCQUyARI1QAIlYKAWTBhGEIGoatFFCBorTSIAYl2AZkGncICWEwIHRNoYZNRGCJlCKFFKAgGEMgIEcI4QMsIAbxAAKuUXhICRiME0ISGCAwE0QEVDEFIaZBI5DJI0DOQJYspEAR2SkuE1fdcDlVNqqQ7CNYVXvQtqQo5J9e1I2i9a8Hdcutu7KhHUv5HEREUGdkdID1+LxlyfvYYC2lwWAdUvfZUQUmBm1hoE7EQ9bJV6KxevHFlgas7PnMlc7B8idOcpZguqM7vgkedywivvlh0oPBajI8VbkE0820DDl6hBh7a4M+Dhd5IcQH7tUPWRJy3AMkOfILRvcRL5fhgUIGBI+xYjyR+Fu2fhv7FzQ6zfQGmihUSJWtRIV4clB9DQbMvjl9ExLIPv24IJ2XrIwB3eh1DITZfRlE6DrmRLzmz8CRdo44yXsINwwTNkHiN0UmBt9XvTLDaPRjo+6WpkkOcEQ8eMPStUTedtQIw8nnFZrzluZ9dtDmPLAwKYdSx4RIZ7KKfDVRTLf1wL5rve30umEEO0MFDTNpdLYc/kGV6Bi2V3dsyoZEapeGUQ/PeLYZuBTWqhTmy+ziU2l4mO9M+yoQGbvVO/igZXt6YPgp4+BIIfkcU8OmMFG/UlSOOjMu99yOV8/B8grUZJ2B0AH5MTAevJ8st3oGRtk5V5Itz4hlG+c8M4qIPq04g9X2tlVunHkdTLYMhSmUfparW04QLD1HCOtaqZv+wGQIUK5NIuM4ZB+HykaRuRETeJvxWHhp+yiFxzFPGgOI4d8Jyt57hHiylRsspDsU/px/D/YqL+bYtYJollI6ha6CVcQ3eaHk7RBm/BuhB1s4qUCQHHDwXWXVl+ukRLXPj6ICYJAVUn7Ub0/TSUB+9y6K0TPGI1HO7JceBZMxZB4uEPAREm6tvsILkaB+SMmCnOaaGNHlcC1MlniF0svX2MW3tlvEAmZqQib55wRkC7t/EThWLxQkNeXzR8dfzJ9lSJt3+DGQrwnMu/aDfRLT3Vl7MQuNSMaX5d37oVLbYjWP2bIofy32tKjXsBEUcYZVew07JRn4r7VsV0gmdLFkI+HXXe0eOX5wrCd5oTVCKIXk246nFJYgIj2GtYanAwvIaRD0QKkov7PkZHDX85BYrHc21FJL+mJ1DpJvCT+++R1mUyoG1rqkXVN1bytDKwVUd9pSU/IN3ucVjLjXZyYRaMc0NraLkStRlHzhyJ9SWIGQfgQ0ODzOuaDvHXExjk1zoE4xePm1oKs11RnghYHzwQWrKjgZvhPqhbYt90Lp//yd474Jqlpw5AP8Oo5vpVFUW1qIAUbohpXLV84zwYP9dCfPJQ16icSd5S1+jadA6NADMc+GagkegcB+BAVfADeMLnNywKpYVXr+UTrHrhvvDiyuMSdJDW10i/DhhmJxKtFqleON8nSSWeiv5bmzP+89K71uy2DfjH7Ud6ZfV49YcI3FQ9dWbRNgc0mT8gnqElcW6ymxQ+eQbjCrKqCoDYXw0hcYpJKe8lxm/uj+/YTS/yot1PQHSr1S+R0GpEV9EjwtZHCtbe7Ezur3POXvtwoLrzykC4uFvGH5RhObZdoAZ/o96tLEzSobM2GoXelBXDpIKOjxJqS/WEb00+Ib09lJBFT111DY61flO+mPq/hRHPB9nmkLw40B5wVx2lRQTf44+uC7xar8K/01ycHztSe1X5xYZCfry5Q7YWMuzt2mIk3o/pP5rpSFg22rfsIY6tKI5ODUf0Vvg3aVyQFauonl61RnAZhRpuTWF3KA5+aupz1nAbgESlRGxyPr5e7PVeFAPB2h0JVpLIcxNdI3FUrwtieLU+NYjXatx91WF2VNbG+o66/6JMzeLpwWr6ctJVmcLRG5KEjC+VO5wzjnxB3URCR4G5QMmd3JuvtGmLkvxhyzbnjNkGmMEMfouYowkOe9/RyHMQwb55pocIsI7QM3iLcoxEwaPMaxnq6zK4ZuDquEr2bobo0EWY2kmuz/JB5Tc5Vqp/h1giVh5Lp8oF7UEATC0kCFR06psZHO4NwMyCXod69UjGQsLcp7PtiUgFvWMeJ2rW72Z2ODYYWuvCGtuIUMH7sffwgVA9SsPep1/9SsUHGTZjs4O32vHsvuAdvdYxHKmcn42Bk+8rJ+cectZ/RE+yiKUihhRsfhruMAWqnnuay7q7ohZOEIZ/Snjldd3N7mv2M73iiqWtWQuxjCQJ4a7/qwK8oJXlF3mus7PHHaep4PjE+Bbj+UXBEBdDjI/VwJ6EuTzwQIEB4hR+kE5MXyX7TofYMSLd15pEgbaqO6orBsVb/oFj1D1Vl1mHc6PIo5mqDURhIXQ4zAvjKdAGlERUNOWt6ZxbwkJXoSA=="
+  },
+  "person": {
+   "seed": "AwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwM=",
+   "did": "did:key:z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2",
+   "mldsaPublicKey": "/aOsIKPaQkVH+3oYb4WMjVq9HhSIaRt1FkhfOaJR1gdK08w2+8mxLrbwBC6NaUjS2EGTSIRYUNz4ICZDjL5IkRKh0GJp0JXiru+bV8jCQvsfLs5oGa5FXISNpibsQ6igXyjDiaScs1eq3WzNgQ2VWIxn8HcWLHJqnaB2fzMw2SIyA0o8dhk5cdMjoC6OwRonejHGUkJ9/8zXTIc4BkWvlpDuvv+m/NyAVhzWkw47NfvFZrb2YuAS0ID4z6YTVQJ5iSyB7TM24ABOMZs4mC3iJRvfT67MMrUEj95P5byJH+UqyX9k4oSB+otHJ7dJZq5oG5fvbNVCDMuHj0yXyQh/ILfsZ2/CKFKJRGwTuI1xLtqc5NA2eUcsF8WJqa11yxbr1Faum7PZsdiZAUrf2dYdfcyhgzprFG84XXMbMn1ZT3tmwknWhV3tPzEdUOScMBhNLQVGuASNRaqoL1FNPAWrkE7mvR3+m+EHfPnUcGQubh8q6m80jDWpMGl3QZfnxw3Y5YsPDI4d4XPT97O460qkQQSrmZLZoSdvRrtVt0LO3C0Pqlw6zGw2JCDaAbhy2ousOpOCGqajxk1u/Y4pX8a/v9ZnEw3JklulUn0y3mx+58sqJcdFLBG88SaPvrgMwbLGBHqKJl9tkpT6QlElLpey/MEpXhe8xqibkqDcEAyE6Pt1qqa4a8oCT8VtWQTtRkvidghHLSJTd1Li5j2LDbg5lt8bYoBw/rnVlQhBq7W5zEXS19epymRARPYVn0M/KEs6I/sJqmT+UGpjeaVS7hqGAuGQXuuekS5bF00e3xaCd5m9hzd0VUi9SRy2LVi1+BuYq9zeGZAy71zP89bchJYPMd714CdunukUBSb0NQKHW/FKoy6xSK1uTduyMpx1lS6AopauzQyq2e7gJYVZB6pt9y82yqxTMizyKfUmICK/2D1WOickH2+4pWoTJAIpLcX+37L5/i0LkTombsK+Uym9FFIFROjZELpL3HUpN9NlakYOnTWqyHOkAzDQwO5AfQHm2kCOSa5Bw/dcHAuTeZc3pUZVSpBpEm23sWFmUQQKjOaQoMpJuCI9VnCb/v8CalTxX/XWtPDdGbpB6txXRhBRZS8fIRJJElKyj5WAstXksRPpfMAx+Zs00Xr2/YAWkLye6m3yoBpLuUmlRx2EOeGw/IQBgUnhJewShBGJYfs6cUPzEmLhmEzAjBzqV2kCB30aSG/cFWIdN/sPchlIlvf5DIwGpRfQUHGjR9iPyRLlMDgIf6kOsuqPWLkOV9vyJO+uXmEIJ/aH5TyyTTPuXh5Nxx4ZiaKuaBRNYiavjLGAxpZ5uPh+0p4QaoWtwoKl+r/O85TCZTw12qIoR8bpqD6EW4EicxH4Ynwd5Z44JXb9J86zc4gQIKX8un5bGOU0Nal4VyA+4J93l7TbK6mOFT58dRs+Hyr34TieBHDqd0ARylRlNliWPjBQ7rb09/h01riFfuxcYW6LcxU0NkEHC9S39Afjd4JPMUS4jYGFbgSCfguraMOEmqpFfWYJcccLH6QYivQy0hS/Sk4lKmLPq3TxWifnSwRTmJRxRpsU/K0G4EjQxlQc4ZhnzG3CQ9kD6+2OXxx2/EFrI6idkfKT5Ebrk1Ic7Qmu3lTXVKyFXmALHNpjKnqOaRnz8lkPLQgE7eV1K9r6sZHoino2I5g8vbi1TBbNv0nLvRE4ONP30eqjoQtX/zw2YukS8i8v12D0Tud7iT3VAz/X44NgO+fwOJVIgg==",
+   "mldsaSecretKey": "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"
+  },
+  "stranger": {
+   "seed": "BAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQ=",
+   "did": "did:key:z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP",
+   "mldsaPublicKey": "f65f51e540/9UkljPx/xGLEWMuzS30rYf5pDNRB9WRQ/nQcYqipZgb6o/sF+O3uBznLUm9DUzDP0YVizdXq7RI+wPVsV9Ohm9BO+fRnWyKFIKZmnJ/0jMer272got7Q4DS5Qv82xQaVtfrMVSDWNmn08ZSCvKFSE1iPX2rJJxd7CPm5rniKXQjdqE3LPC+7KyFlhBHta0uTmEs7aAHr0/K1peMEW3wuzdMmbjxqCOgjz5QJqoyHMt5MtTMKGYlqxsdqFeouTKse6haxZ43SM2WjhlKPV0EpAfmqk4qxaVUAfB/uXtEjCr1twY0cqhydjJj8upN5piqIC2+BsET5/9uPiV7u0O1Z7K2ZOcoG2hReFNJVTX9quNS/oCKBc7UDTfpyqvXFNTmgwO9iskN8bRTORj6NxgmRVNs1CigNbtih4kLmlCmPL3UFA/H++UQRQZg4hB+TAEEIq6ZegQ7fAyvzhs0kpZGKDHEJOzAqlcPfboJFmR3d/neQLVlccw8YNbUVjrzAL53bglMf3VVeeEHhsTBQUmaXIoBfuZteDYQKgakWezc7wD/Sgn1Y80ER2ysYdi5OzCawxcoiCP5JuTBCqD0qU2RHtl0+Tuh05WXFBI3aOyNBul/7ffnydjXYtHTRzr278WjssuMAdLbP3Oplk+61kaNW45dL1QbfzMMnL9LXkdjQyoiAoSUqMkc79+0+c8hCvV0xP0CyTocEt4byXq6OtSZMmmquvXaznd2sRPfOYvUH5nwlGwtknAfkJC01weRFyS7e5FuADKv+cHY2heoOhCuT7Uba1lcN9kKSSSZddOS/dCEzTOHVT80iLN74FzFakvlBle3s2Wail2kjrGlyBAZkIUZINAuOuaJQmESvetYRKmW6ezB47wVYpPD1Bznp0lx8202egrsImbScJpm0cav/hkwI01UI4RU/IYd9nMqU7Q3JlQBRaENyesiM8neavNhgzUr65p6/Dl87UqJ8OhVJ4ipjboKgRFr/YEQLsk7J9g8hhyhjtn+tjr1M9hj0+4RCCrbn6zzy8F0HDxZCqy273oQ5VhzXSzCicHdh5b5vUr+8JF/flW4/pKHSuHVpDpXjGB/oQD3szZvrPpMpxiGIEX54Mx3oIsmbhYNYdSD6Q5OvwRu0jsTUvcnKAUMwxkyUDZ/P22tQfWQym1f8b05VELx2a/uIIClZPPfokMWGAn6IyQ7lqr7zVF619wQyFOTINC1DaJT+i1t0PIqUcnTuk3EZboLQkLGvnsBqO+79TTBCcI8Z2johnLJ33s7DepBCPHpgDJMTTfZjOcUF9XTI/nDBhkdnKED01Kp/WpGj43ye9jj+aP3iNvV3CWZSnsO6BId3TtJqIJFfmBPtfWxsr0azifC6OUVbRRffCC5FqFtq7Di77ASjoayWLljSbhTRTJNTJKIsRP7VpNploy1mXx2dlQb6b6mNrlsnk5Gh2G4LyWqlxviuByTZTpkq/seElQsEBRTy51RZgEBSI4QSYDF4WW0RKZn6vYL2mjLlCRpTBjI+ajJ7phvFepvwEEHExTQ0wRUormlmb2JzHyXXtzuUnwTDfp/CzIMlCy5DwPNbswKudJQT1s6Yuh+b0MgqEgDIC1RbDdHcJoCNqUWHLJbp9Z04o2q5nwGJYTGk5twK4jZqXhYGNtq6YiHecn/Sz6Pz6/x3eE22KVHQgwjT8jmtnqq+dsJyYResINE/x5hmEt2KDwBWnrqmJEKIyx6Xd8Y5jaM7D8w==",
+   "mldsaSecretKey": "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"
+  }
+ },
+ "grantType": "RobotToolGrant",
+ "tools": [
+  {
+   "name": "move_arm",
+   "parameters": {
+    "x": "number",
+    "y": "number",
+    "z": "number",
+    "speed_mps": "number"
+   },
+   "robotTool": {
+    "position": [
+     "x",
+     "y",
+     "z"
+    ],
+    "force": 0,
+    "speed": "speed_mps"
+   }
+  },
+  {
+   "name": "grip",
+   "parameters": {
+    "force_n": "number"
+   },
+   "robotTool": {
+    "force": "force_n",
+    "speed": 0,
+    "needsApproval": true
+   }
+  },
+  {
+   "name": "open_gripper",
+   "parameters": {
+    "wide": "boolean",
+    "tries": "integer"
+   },
+   "defaults": {
+    "wide": true,
+    "tries": 1
+   },
+   "robotTool": {
+    "force": 0,
+    "speed": 0
+   }
+  },
+  {
+   "name": "navigate",
+   "parameters": {
+    "x": "number",
+    "y": "number",
+    "z": "number"
+   },
+   "robotTool": {
+    "position": [
+     "x",
+     "y",
+     "z"
+    ],
+    "force": 0,
+    "speed": 0
+   }
+  },
+  {
+   "name": "pick_at",
+   "parameters": {
+    "point": "array",
+    "label": "string"
+   },
+   "robotTool": {
+    "imagePoints": true,
+    "force": 0,
+    "speed": 0.1
+   }
+  },
+  {
+   "name": "run_instruction",
+   "parameters": {
+    "instruction": "string"
+   },
+   "robotTool": {
+    "instruction": "instruction"
+   }
+  },
+  {
+   "name": "drive",
+   "parameters": {
+    "vx": "number",
+    "vy": "number"
+   },
+   "robotTool": {
+    "force": 0,
+    "speed": [
+     "vx",
+     "vy"
+    ]
+   }
+  },
+  {
+   "name": "label_item",
+   "description": "Write a label on the item the arm holds.",
+   "parameters": {
+    "fields": "object",
+    "style": "any",
+    "note": "string"
+   },
+   "defaults": {
+    "note": null
+   },
+   "robotTool": {
+    "force": 0,
+    "speed": 0
+   }
+  }
+ ],
+ "grants": {
+  "main": {
+   "type": "RobotToolGrant",
+   "toolGrant": {
+    "@context": [
+     "https://www.w3.org/ns/credentials/v2",
+     "https://vouch-protocol.com/contexts/v1"
+    ],
+    "id": "urn:uuid:ca81425b-33e4-4064-ac89-058b2ed7c78a",
+    "type": [
+     "VerifiableCredential",
+     "VouchCredential"
+    ],
+    "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+    "validFrom": "2026-12-29T15:55:30Z",
+    "validUntil": "2046-12-24T15:55:30Z",
+    "credentialSubject": {
+     "id": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+     "vouchVersion": "1.0",
+     "intent": {
+      "action": [
+       "move_arm",
+       "grip",
+       "open_gripper",
+       "pick_at",
+       "run_instruction",
+       "drive"
+      ],
+      "target": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+      "resource": "robot/did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+      "delegatee": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH"
+     }
+    },
+    "proof": [
+     {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1"
+      ],
+      "type": "DataIntegrityProof",
+      "cryptosuite": "eddsa-jcs-2022",
+      "created": "2026-12-29T15:55:30Z",
+      "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+      "proofPurpose": "assertionMethod",
+      "proofValue": "z2xv8b75gXoHBRjSGtGaFiGUtCLQZ7i3f2X5GGSRnfUrwrqNt3U6yoe8Q5k3oh64cdJ6TaBhw6VHeptmhQYT8Pk3e"
+     },
+     {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1"
+      ],
+      "type": "DataIntegrityProof",
+      "cryptosuite": "mldsa44-jcs-2024",
+      "created": "2026-12-29T15:55:30Z",
+      "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#key-2",
+      "proofPurpose": "assertionMethod",
+      "proofValue": "uHa1a9RQCHvG88rBHHEOrJTmBX_RNkMBHm8UqNkXkbtMFUop_ub9s5Hw0k8-AoQqhy5TrJCog67eicLXedLa8JcifusMRK4AUnYy1gzcIICPbsvIXEDF8V7oAL94mFgBUTuuNfALepOfHPvPq5O3ovUvTla22x7Ymk0_LhruaIU5IhLv7D07EpHd-kT2yPzI4-gfbzno64asVLNnRWNj5sB5KM5uZ23UXhDzyCguP-Y3OmwqYcQK2KCoQ2mrnF_N0FEHM23jN8j198V3ggvLjlY1Nd0sIkssMwL1EZX4Jt_jUHZtPX53wHvfXAUQaMbTMdVl8tNLVu7tA5ZJJWnQGEvhyiJnDKvBY2TP_UkoeXXqMCIMuPmtJRWO6J66g8ZcO-w2yNZ8lzdEqFEJw97M4mksMrydKhrtBxHRWn8lIYTjCyaWpgsGporeAF4Y7TB3bY_e8oEpFLsBgmOBGBRXSk0f5X41yb24B4mAqbNjxpx1TH_8X2gxu2fbSxm2ILLwxrf4McIE4jgAmAqT1nkAhG3kbjL9VoGffRschmsq1MYXuH7fO7TyR1m7WoN-BgjjvcvKArpLzufQ1r7rjQALoKma7VdRYyWv72WC807YNHBi-v3NUbkqdSSCAZejQ_240Tzr-XHOKxLd2OyZ5SzHZRVi7nMlOFAdGrwj1yBa9rJYt3HapMzzE4B2o_2Did4Gun4d4gvIcB14g9YvptQpvvi0JBxf0KlRJ5KDeQ03Pl5MOoncLlAcISvrWJQVIIETsR5UgazaQqwYG-7_T908kINGwIIYsZD9NKTO6NF4l-1CXWzdmPcs6rFPkU-1OCTGabBkX8RfxD7oo4Z3hLXuyfX1YfZQINDo-jU7r5E5fFumWx2UCm7Gg2RHcXquDv3nbKMa4f_78ZdA6XXs3XIE2CfzFeWJ6vLsNwIdWLJdX_yO3VzhPDeIbPsTY_BL4rOdxHbGKOLp_EhD5dEjgZ8LeUd5p4ihfiIuE1SkvAgecSmPiP2PSdItF0qj2i7HeHNjWSx4gTri_oiZ6zuOq9-wgoClzFkVDFcq-5vTe-IxOuxNU0emtivfrc705n9SIAWzMOKyhj5b6LVosxZ2CsQd-sYtK8oikTF6ngumHQiha4s-7RcnXT9b9s9BRUSckP539GIUz3NAlYkEAFk75mjjAUl28UUssE0Mw-Sh3X7Q6j-bpUTYhRPQldcQr9i9grm8vNw1EDirxXLg2m2XD-h4lUP1Eg3TpZBAqm4ehzdEzDWQWg6W_ddPGWGXw0iv7Qo-fjHsu9ZcBSHakc98aFuznDNmf-o2jotWZwdL7pcULK3G5NsetiVXqm8H-1whu5F6jDjZK6e7VA4xngr72SZgz3LEp2HBNPV43QVY7XdHk-yPiQp7i-0MOsqvJ0yA6FDwiD4zuTNPI4w0grKD-z2ap5027FJ68MAWjcFRSM7SVLzBfGsPsYBX51eiGgYYlnMEHrfb9HlE64tAF0nxZaKEaLgyAuEPb9msgGb5jGQwMC2gzkXgC8DNjBEowujxZTubwacX5tC0dYHzBDXbt9Pxjzr6_PzHdXuC56ZM9F3X3P1jAUEEu8SIkMfx0RpKMuHaouX097oFX8ES3vvrejbsmVAcRwuBXPSY61HWF5OaV-Rx3XJk2Iaq8Vy0JFW9OyXRCGsB93w_zcUyJlEjys9lG5bs83_RBTJ4B7cRkoCLCnyzJE_L9msuqTwY2pIXRpXe7P-yuJ4smkS1DXzKaK8c0IO6Ydje3oYepcYbbWgUG16X6fgIl_JifiV_0plE0hftg3Eek6J9-JEUv1ixV4UGuZIY-WHMWNdScCuvFRqfAn9lpoKM5Ao9neDUSAeTHKZsWSgs3BOToJMYBBuiOE7Yr1J7CpKQh0SBjhOh64GONqBJkwL9mWmzX0y6QHH-b6lvzhakDjUF0D1tbR3aT4Glj-zkgbx0X7Yc8tmbd2T9NtqVPKptJfInL3QEV8fM3z22gk7Wh44IL3N5Mdoo1t332pwODxtmCZlek-_IobFK3EJRzuR5It37V5zpBgE85OTsSHFXMuCMrmRH0zyXogoLrFSyzSq6q2J6gc52RidNnZ6-EJg2E9Yu_ObH9_t6B5fD_uX9W0c_43wC6xRou15Y0C5ANi4CFXLzB9t2jgPSVP1o9CphyuNgAYABBg9yO8d8PxBC-rKAz68xJA1NcuTw8FjpQA6eGFrsJjhM3P-8j7fHGtQQ3O129Qj7Pam_QzLvLVD_ed6x0ffIJd8-jM0L9CEMS41y97Vx3FdyBXMf0H2OaWAJYoVoyK6cOUQ8KNOquGxBWCi45qeZFSPGpT1ANwRxlH3Q6bRC6DUJlXuJy4YVasqpNHDqXHNEiDBKHjbBp4xaG8j1eLkmqJdLxCD_1gwi6c0ivXHkJEWNBmIrpWrCOK-qkSSGyUFMVOtTGRyHzmIGLA2lzbkIEd1gnPmSSJ7RFGFUtcE3t9sXeaJYs34w09nq_GDOjke2y3V9naFN6nibgGjEZLZ9BC6QLdRJd1FdJIPqigtejLvKF4HEojfju6kJyYyUpAv3qoOI6x_xQkB4t7JWotxb6swp4RktHxKlRVJ48O9xK36V0Ap7JddsS_B6UYwbcIyJW9CHJwAw9n8J3qHvh_iTfb9SN6MHRGxV7-7VzQOXTd__KjEFgfkmItVFKNLtxTcCd1daT9uUzZt05orsFcjbTyXGUsIFQnzJWR9zio_vRDEHBK2XfiVViPsG7nQ4jgK4e-5jh-oTFtsHbe2kYlCyMYtFor3VZpu0RL-EwgbxXsuSYVEk4a02jYVMXkZeivaM3rbp5bgJaE_pD8HdmbZJ2pK0rlogflXLLXNOZ0VoKuC4GZ05GhFWnPoVO8wdLcq_XmSofSoGUW2MEQI9qRuvxN-XdT2ypmryFFbb_UztZnANwJFHi0AZgQU9HU-nAauKTOh_rl7wFfZJvAeN_rRm4g2-JMlZ0ktx94OyY_qzY5ylOylaaq1mVaOC8qottiP6SuhKWodQq7_Qic1LD1i6uE545dnaulFsJ2g1g2CXWS63VTJ92dmOkiKcDQtT7C_IuD7aX6mLmkXXqukGJpgCCX0CfIePtIIQTIIbYibJ56b_1L-nzN_INVHq3uMTM4O4BBggaICExPlqLj6m-9xk7dniNqb_JzOvx8zE8Tm94lNDn7PEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAkXIy0"
+     }
+    ]
+   },
+   "areaGrant": {
+    "@context": [
+     "https://www.w3.org/ns/credentials/v2",
+     "https://vouch-protocol.com/contexts/v1"
+    ],
+    "type": [
+     "VerifiableCredential",
+     "EphemerisScopedGrantCredential"
+    ],
+    "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+    "validFrom": "2026-12-29T15:55:30Z",
+    "validUntil": "2046-12-24T15:55:30Z",
+    "credentialSubject": {
+     "id": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+     "grantId": "urn:vouch:test:cell-1",
+     "region": {
+      "type": "box",
+      "minM": [
+       0,
+       0,
+       0
+      ],
+      "maxM": [
+       1,
+       1,
+       1
+      ]
+     },
+     "physicalScope": {
+      "maxForceN": 20,
+      "maxSpeedMps": 0.5
+     }
+    },
+    "proof": [
+     {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1"
+      ],
+      "type": "DataIntegrityProof",
+      "cryptosuite": "eddsa-jcs-2022",
+      "created": "2026-12-29T15:55:30Z",
+      "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+      "proofPurpose": "assertionMethod",
+      "proofValue": "z3ZFTZUhFXH4nkUo2vsKdJSPvwHiZgiAFVYrdoGXpCLapaXtmWyg1h1K78XwnWy1r9Jnjj9dgFXJk6drWaHo47nnb"
+     },
+     {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1"
+      ],
+      "type": "DataIntegrityProof",
+      "cryptosuite": "mldsa44-jcs-2024",
+      "created": "2026-12-29T15:55:30Z",
+      "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#key-2",
+      "proofPurpose": "assertionMethod",
+      "proofValue": "uzls_IKe4oebDbQ2ekhm2qI00zyj1jGvm4aUe6ToMz8AL5MnoDro6jXDt82DIer89R4-KdSk1oxw_0dkNBdPgw3Tk1AJ3OwD_koGWR8Zj6NApNd0PNQNU7H286kl8UmmxmeKtfk1JgH4JvbM3F9GMJT3LXE8YlSfRr92wB8x_5KS6wCXhXEvqSb7_xcrnM5p8V-QdSlUg_BAbn7yIACL5LDGfyCd8pPsd47iENbiNYWJGpLjeCQLUGLOfvyCnSZS-PZyi1njemsdxTLhQ6CjMrzWB1ZxPLGJh67Leb_d-_lc5Yw16y32oC5g4wJPD0QslWvSDS9TMSzdP1h97812_Qr1peq8j8yDxSvfCwMny0k2yzRQnl93kEIlOG3l-8LhMkdubeXDo_1V0ss3n-jKLsHilvXVBukBBm1b1K5DrEMhlX2scf-bfOO2XP7ubGLhXL9-HVGs10eLC3ms8idBC3zZvQ4XQvrxtNx7ullB7vKl1tPAZMdu4bH-9bz3ImHSwpxEPLKGabQdsuLy3hUUbNW2-AqnuBRYyiq0V4S2WTXF7_MRH1XG-PVqIolZ9TjeSs8ibrRCDnInMFouK9FW5NwshS_w8xOrCYd7dgraPpXqek-fIPs7I4JE0wZ0yqChlB5KKEeQjhVyMp2iTkm3ZgeqML5pOdt8JpeSZAsXxeVosiQXIzy3Aw0FYu77FmLQd8Xi4UHN80ZQRAyShVX_ewDxTA6CgzUixf17hn0sweuE7PL74ed_rTOZU22RMuCfC97FOtFxMv24NtjXRNGzW1Xfus5D2QJcnZFJbPu2ug5p_jR7Z_97tWVvxkBBD62gQw9B1rARUhtXxhVHopiQFagneEkBxzUKh4TByKwWhxCelvik-FxWmtbW5foyxDvo9TccjWUmMC08-23GMKcYNqSpq1bLxhVHwWvG_iXshQYPynfOoN6YiDBeknby6tz9fefRnG5Pq7-VBp24EzRLZ5cXctzuSQ4Z74teahpwhGh86-9IEb-C3LfhZaeJzjGKVN-9wJ1P_4TdyUEMH9c3t_2_PX7nwEGipDu_o_D-cYwStjJMsgIzPqdztoll729Jbo1EQiQDkzvy165MuzGM_w6x1rwnM4vZrzBT1tApUkjjuUEN1dontp_QYPxSI4sgdPszk0SQg3jkpzFqLLvpQXBzY8cnyCStE38yJAEPfo12PYZ0YHca_qelJRi4Q7Xw8xbQCysuTUSOvOfUTHF7VM55_Lq9s2Jc0sFmQ_y7gR6tbS9W9AY32Zy0HHmlz0rp5yabSl1WJwpfdsQcYuowyi0DPxvXXmnI1HG1YaTa3cuKsWai5XP0Ydcv0HkGNH6_XUxW3Ary2CiKyz2C_0rAcdqnqSs773igHc31XgbmlaEM7JXK4cGnIrELOutgKwiV36NESbmh8ps7p7D_7MAzgj5i8Nv7P--9eSCjbAzygEh3oUEVNXye8BMga6j9MWtBZT9bTgySClRefhJ5bDhIMXHlQfL0KGp8FnNZDdDN4KjRK4dFOMEC9xKhLf6HfOkxZSDUwdKqKHKbxGlqfhS9alxiN9E_NijlJdPe3px48dFjsyOLSQ8hWj-vpkCbadzelhGh9mmhj4rNenAldLC2KQRctlnsH19MHFVxmu80Lc86eJqk07O-3oLlvdfD2RKFYE64xx82wM2kwLSueS5MTSzcLgv7-7BJSewTSbS0c_p6naoilYTPzW6FJRmkfrs3z3k0jBLSGYtm_GDc84f5MiKz28U7vxuKWl2rYGFntB41c1fumvZN77xcqpoKdAwnu5-Aaph0lOxbzzxMtQFeivwbVs14hZv7d55VpuptAwIEGCWvmwDj4x6rdUVhU5BN1XzW92p-9HQpD48_Lo4gevRigVRkscFgMHq4ninDgQENWVJKNYfHmRd7HrlfPaZ6nTGbAOgbgrm561MuyV_l3Rh1fQHYtRjGh2t7GzFVFUZW6NDh49F-UKfqvfC5r70y6J9lHbgZsvqxEj17KJ1YhC_uRmt5Gqv_A079-ITWqoWSOkXOSQ3TkJLkJuCd7lfJ1AsKsfPUTzJcW1NDqi-27QHtcvgX8_VQVbPmbseGsvjYaUQhePZ_kPCWXxNZS3eYxoxTgsuIOQES4HXsynSStsQB3GFHL8lk0aTx9-_Nl4flF_Nf69o-2ROvFvVryL4F93P5e-WgfaHIJvlfD8flNOgPS6t_RYWXiEt0Mxmxl8fS_oY4-RG3Hr5Vujw_pj0orgrziH9oOrcrYHHG6agOe-cGC7BvHhoEPqxR4VyS2Rsjm6NPFEM9xFHgH8TcH-ZTHlleLJGJq8NZrEb8t__FbkRXgcu0LS_eb_sKAg-M5qh8wYipTtQRyLzGXu56eKJ1alkRr0fj-CgywcqqEe1wecQF64LxtjUoqTwvkuKRQ1ReEGzQFm-PtxFVbsbwVC7tgApVdCFKNaQgXxJfkvJx-9STn-qdcddN2-kSfV8q1bWuLwyIb_8p7Tl8qiGGDaZMZrk_Y4PZchiYTPjGFGbjxw3OAp3klQo9jk3q3Z-dDsZe5qQtpkHMkKvON4wiXRHisaGIp83CCmuTt74adv15oplTkU0k7x1-2M4E9E-m-0NJjzVHYpiY8Jqv9-gHSOH7xjNP3J01Eh7TjZydSeKtkJDGwflB2nnMXrF_Eqn9Xmhyio1JKNJJm5GwP4Kiiv8cwd5y5Nd7GiF01vd5U0CkklUg-iCkY8iZ5l5qAb8HwthJ0ekV8FyCPE2z99q7u_EMr1nfC-jZCQ8U-KIpir44l-CaoNLwVqtYS9991grvxPxbLwHrLMt-HQ8QprNPlQ4NWerFbN8mHyRLHeRF3QbN3dWxAMDMRHo81THPskRPZu_erwGMHPJjmhPSh5ejzZLycvRZlUd8twBY4e38z1XK3Me39BgKFJMLlV0pcNsnZmlDbiFBcT6SRLlmc-kj1umb-VoO_7CZSOXPmyNy4VEa6Uzj8RJsVTzpCcCxiJPFAs3kkEs-6YFtFad2hE5lZ-cGPeYl7cBk8_r06EYQOy2_oKJ7BZLRuoAr95apXasmzsPW1I22Y8RCYoTYWWNiSbilaCaI1SaGlEkZugEwohV9gB1XdVcHsTKyAAkp48mn5guwTTXqCoaKrrNjkKDA0SVJnapOZm6XR3eTt8_sVRUtaXmNkgqXW3ebnBRklQWl5gYeKmcfe3wAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAobKDU"
+     }
+    ]
+   }
+  },
+  "nearPeople": {
+   "type": "RobotToolGrant",
+   "toolGrant": {
+    "@context": [
+     "https://www.w3.org/ns/credentials/v2",
+     "https://vouch-protocol.com/contexts/v1"
+    ],
+    "id": "urn:uuid:31294e52-a9f6-4aef-b6eb-7699d400df0a",
+    "type": [
+     "VerifiableCredential",
+     "VouchCredential"
+    ],
+    "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+    "validFrom": "2026-12-29T15:55:30Z",
+    "validUntil": "2046-12-24T15:55:30Z",
+    "credentialSubject": {
+     "id": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+     "vouchVersion": "1.0",
+     "intent": {
+      "action": "move_arm",
+      "target": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+      "resource": "robot/did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+      "delegatee": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH"
+     }
+    },
+    "proof": [
+     {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1"
+      ],
+      "type": "DataIntegrityProof",
+      "cryptosuite": "eddsa-jcs-2022",
+      "created": "2026-12-29T15:55:30Z",
+      "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+      "proofPurpose": "assertionMethod",
+      "proofValue": "z65gt6nqXYbbnnsRSVD6i36FLdxALqxJkwbMFj5pXpqz2kfwajpqT9g3ySZHCgwRzChG6oDvHuB8VMLrZ9XzFvXa9"
+     },
+     {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1"
+      ],
+      "type": "DataIntegrityProof",
+      "cryptosuite": "mldsa44-jcs-2024",
+      "created": "2026-12-29T15:55:30Z",
+      "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#key-2",
+      "proofPurpose": "assertionMethod",
+      "proofValue": "uaLvEXJAUecoOTpnMCRt3oSkFzkIYkzHUB4WmQ_6FjF4bx1xBvqQVGIGuzi_asx2OWR4z0JBZd_sGyfwkEC3oVrB4hxs6nR7O2OOzf17G42K9yCEw3skdd1xEVM2wGSaLj07GPiWZL8nPzsHGpbw6AL-DLmEBw41zGNb0MHZ7rxT2ZlfUEtRmUjExIfqGRT8gCQwyv24SFBMTqnT5jJyVArTbFYK74deVbGngC48mEgcb4i0GSPsp2awsIptT-14KbnZrq72EoGjvQS6UXqHdtctRBlLzx5GyZHg07Vvfu5NVtxJec_7dVAqkabyBSZg06uhsv9F2x5xaD2GvXy7o5NL80sAkwfl7uENjCxSYQcEpp9XYnwa1UtQpm9uDWnGTAxbXUrImxIFEZliNj7QmMgsAQmrNbf1gzzRsCuOpnzNIGbF-6BtThWnpO8VbV5ioSp0Ev0iSkQbVIAD0Ii63AQ3yyYQ9Mragp8LGtTQ0X0bKix5OauPD3NkxW3P3hw-zfGUsOVr2y1TIM4Xq0tti_NNcm7KrBFPHWcAkKeIhBlKdLBfn4lu2R-z9Sclloq1po6DG4ZC5cRY-qhMZ-VJQr6CskffTtMt6xMcLnoyv2YhgaHLsSx86LXmwX_zlQkYCRaGypILI9qYaSyFqYSNLWv8nnIf17vKo_SnpIixwY3ZExsPjscUOBFcc8j9o6O_2XrSg-tIJsu_OfYUwvpSjFmqgCxlVW_Kw3IzwVt5O9j7uGd5RM0l9a3p_Z9bbm07PG3SkDhIj7kJ7ejo5-5-4XtdreqH5XL6Ie_AhSVAzHDeAzKVdFrW6JqKWuL8iOz_zEHBVnQ0DboK7cCiXbLwWomYqKN4brX0SK3DPWn8LdZ_TMBHUWBtXOXYd2jmSknWnxMzmSoc4sEEFk_JaYK74AV7t_u1dJV6oobR2L8nPxUVsk3klWbg7hfhUcY_kL2s0gVPgyzuEhZrlXlrvXeDLH1Vn6kgnTnEhpYDUAWYt4dGo8nWAWrHPWHA1xmnLnebRHodBxKr_sF9ryUnxB8UXwD98DGeeZURhZW6lpNW26Pxs4qC4cmRsNjgPvErijQLL_AEVMe1M6wVhpXbYZk0Hr5IbRSLhttFp7yb30OtPo6ZwG0aWWWqS8jdbJ3facknz6sP1Fp_mn5aEVEb2CkgI1A8jG8OLi-4tL9ENUuE9_TFfmHfoAB0Jzid7zcPNgWnicIX2MPxt8GaSrpRmxca3rcajua_kviCRiR93-2Qk3ab7cd_KfplWfgN4jZcbM7LYs-RlnCgtpcTlzc7nTqhMG0EjrbxQJdJtafd9hdMMks6_JvyvyUZrbquYnxPZcRqd2C8DGBbXDuACP07Xn3hke7t4WUMY_qVN1Sw9U6S26XxPBS0bo8WxDWZcjBtremElzbSMn9fDCGKdU95NFF_RxhOx2Y9f9ZBqzEMturV0gtMW33xi0W8NI44qGHpkhm_twN_I4DJFJY9bfFl6gVsRr1yCeNR7X7yeA6u6oqKQH7N4igXhkir55ALbpFrEJQPe3wLcVHiwujpKt3SbsvDWEI-mO-6CQHR0kBSw6mBy8w5nknUjk903wEgcgGZ853ZsEETMCC2tcljaPEQLx3N8OWDho3RxPIqyZspspcLc6KseYkkqU3MY_q0OEbVi2cy_o39VcoxeQqAGpXRNtLEY9WN56Nv0UzFXuc8Mxz_76LDSnUm4C9gf-yT2SU5UxnjJSlSaisBxKcNNQFZlHLrJsBJaUpBOV6IsKpxdrevQyfoUSuKpYXOiIKPVc_HltzlGAPQNIdkXo46UCe8plQzrcy8yyrHjFrZDf11rGtUsb1WNu2sg2AnuifxUMB0_ZYyPZ4npgPJxlLUdKQnCg7BW8X1B1CzvP5ZJcT7nSrXfYF1ZUAYU4wV6HTPC1xcbh90jLUx3I-BW_iUnVm-FANdQcJJ7C9XVqOy3HQSo2-rEEVClqDUloKj_-W1mP7eOYqnQ4ggE3j11uvC7ZKv6NKwuHDPwJVWyA5XmhzPE0On55tZbRpCIqmPupllp97sF37MdWbSC9ssNOmf6K7bfzv5u2bMNlXz8Cpmn_Rko7zu5iJxbspHraN65mWCPLws1qhOqi2OZ4nhyD6kRI4-bVLQ4BZ7ShObm-5Vuyxw7G_33Syy6Twz8M9fZNk3bVBjPAIHerNQG0nVzAtiqbVluvrSrleRhp5A17StcMh1mLTRreamOfbhquPlAHCg8OK2ITnhTeZ5iYIiGO8lFaN7qDVeGd9TGfwGlPpTkhdXhq9wH8NRei_YWoNibXtDjui5BN5MptxLch7p8gC2X4UGLK0yxAk2u3zxKF7qCMABgjbDeXuJLQxc-lw9y2qtjDaX3NneNVRVPSNTB98f3EZa58OEhBAqDnOhSY5yVsipL_ea-X8n6g4K4T6Nnykmbxdx75uj4A09j3tQtacXnPCWRwgjBdSymup-GG0KBUA3GEZneihbGpDRsTOlxNZ0vyA9TXxz27ePBeUSUUroGJ0fAAUmuGaDjPUJtlv5WxtblMZf6vhrs9sPrWx_HN-Zjo1kU7YmObhb63qsYV9qC4Ab0fivPdU0c1rgsjGXjde7qDkBn4RmRzRDToJhhnMl8O2jO5qzGjZTOM62pRdH3h42mR-aP_SyY9evbvxA5rSjZhhKBkvaV2oYVTRr4bv74aSvp2iWAjda9TXxADDPnJIrmVMzx4nh6DK0NQp21hcuYTVlAawCDu-YwdcvFIlykfHO3T2_t1shsPpNaD_uB7WZf7D5n53ZYG0nxqD2L6DPZylycCOCO38JSq4I74l_1OD6jSflhDBxkvAwrAxTwdBmpRCq-YyNYJ6RXfxhxzahWURaO0aCL45B3lD8n_h-3eKHcWV8c5PVmRnNrHLFvR8tVF6JT0Ci3iW1BraoKDQMxDtFAFvVwYScZ-gsAQhjhQrhEopnNUk0troYejpHs9PHJma12ICE6s1brzua8T5kRHWiQp2DfRSQlxvL3x3jCC4oahbPYKxvM9g3NWZJjL6GBcRe9gMG3bo62PQPEbMBhACH0gm_UJvFgLbftIdqePMtE9JShqROO-_V1y-ARahgyYL1fVy2cHekw4T260ixEw5tfoGgXHio5WVqIjZeeo6eqyNLf9QwWJzY_Xpeap8rM7gkRFhcfOjxlj6mtr7TCytvd6AcmPERHWF5wen6SnaapuLzU3eLn8AAAAAAAAAAAAAAAABEdL0Q"
+     }
+    ]
+   },
+   "areaGrant": {
+    "@context": [
+     "https://www.w3.org/ns/credentials/v2",
+     "https://vouch-protocol.com/contexts/v1"
+    ],
+    "type": [
+     "VerifiableCredential",
+     "EphemerisScopedGrantCredential"
+    ],
+    "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+    "validFrom": "2026-12-29T15:55:30Z",
+    "validUntil": "2046-12-24T15:55:30Z",
+    "credentialSubject": {
+     "id": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+     "grantId": "urn:vouch:test:cell-near-people",
+     "region": {
+      "type": "box",
+      "minM": [
+       0,
+       0,
+       0
+      ],
+      "maxM": [
+       1,
+       1,
+       1
+      ]
+     },
+     "physicalScope": {
+      "maxForceN": 20,
+      "maxSpeedMps": 1.0,
+      "maxSpeedNearHumansMps": 0.25
+     }
+    },
+    "proof": [
+     {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1"
+      ],
+      "type": "DataIntegrityProof",
+      "cryptosuite": "eddsa-jcs-2022",
+      "created": "2026-12-29T15:55:30Z",
+      "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+      "proofPurpose": "assertionMethod",
+      "proofValue": "z3hFjD1jQ2L7BxNQ8Q5JQ8WFW2Z1H4GN4pkPtbp6y7JR9gUqppaTV9t6c596phtkxh4vqFGChzajn6jcuE4zLkR9K"
+     },
+     {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1"
+      ],
+      "type": "DataIntegrityProof",
+      "cryptosuite": "mldsa44-jcs-2024",
+      "created": "2026-12-29T15:55:30Z",
+      "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#key-2",
+      "proofPurpose": "assertionMethod",
+      "proofValue": "u4fvqTVuKif6gBEdqR4HUlR3xS7F3Qq5IXHEmxlHcptlteJrFZ9d9Zy4lFK6sBdlQxD3_jwueHRhgtjjw4KPZN2L0CFWdZcmqdF57pHaL6QpAW8p-wasJM3O-8WrqzTtRNoTjUiPACXHPc05wKCx75W0TNoyVfWPrcKBBmtlyppgIVSgPAhHJnPRr3Bh4-QRpmnXhX4GLkABpKi8n9MdZ7QoJNwneiuWwNxRtedmYlNkqoflHCfKTDChksxqgvMrKkqqZ4OqbxL-u4CxUcL6mREuO4_ANiGPxhYHVsca4n2DzN_FxLGR8F4XtmtkmVcCXa61xFXVnMfKf8fDXDVOd3uwDs67WPm3kauYovBL-TE8D1La5HYj4v530mvGgZlQjvU2HeaAqpb4Ur8Vimo7-pzN77kcetKjadoF3W-MITJdlGO9ZbZC59pmXJ1bj7vawzrFn4T2j58mfEajVKSOQJDRR2GNmbQ0YOAJ9PeDxvTSYMr_6pXFusYVvemdCrDC_9UdnIL1x3OUSZkEP4gPN4MMEidT9gVZnbsK4CNHXhgIMvuwcCKvt0NRaLWj7ngVZaiu0hSwV-UsJW7LCDyD2ApkXdGCR4vw2iceHuawdEzKYEhp9CvmSR0J3QxRZ81Yxm5klbDoGD-z8kNMne5X9ePyxJLzNR0i2yb4TiJ7SdgETDtJ1DCha0Zrn4IUP5FErZU3JebtAf_vfrSHkfYuYmGk5k9s3McLMhCE4DRWEK7g8c3bALSDzixqm4dfrNwDNdCBgQDdD9B1xckv_ZfbJXeaIXmCitN4ytTjcGuqxdfmZE5Tzu5vtkUnb0zTFjjqrXSD-EzzO3Z0LoQeUmvSjWneQpf5aIT0NjWUFmoaqYlX2B90iqK66MlaoHXI6bmegiFWmGrXVRkpqwW7v4e53brJLRRoiQzVwe0xxM-yiMK6fxpD70d8GO35C8XN0JIOyVBzMK9m8nO447shUFuX1jDKsYOgfB0YSm4L9cgJ0OPstMW9GE9h4WcSPEQyY6aZnSdP0-pe8-r5RqQA3TNsZBQl9CpjsMkrZwAr-l7jpscmnnuXxUFwU9ZZCg9vTfsZZu0NbrIjuHaqclLNZ2FlX7rUDKhcGQvTS4WAJgkACJ6IyzXlOYT0PD-KqDja_-7M4w74H_QJ6FVDSAPWRxpVoPP37Nek8mSgyrlod-sg-rF_dmFmS8GpkXmw13q4rvP-y5KQLLB37PP995JhBtwFIy7Ux_gPU4t6a46QosAnZ3ohxzfxqetpDTQ3dmeiGWrWmE2hhuj2e3JGfWePoF1YHAmGgrN8q1qsHtqi8Opx2Cth3AvzOtuJKy5Vk-P7oRwklfRrzAhWXIP9rX0PMsRX8D_Tu2bC1GGoDdjXF6NZj710kwlRG3YZixpoJmSawM-1IFR-MwWtsCuYNt8gN4fdaNdUK18NlntaluUuWuQ7y2s05sGeawS-KTi7VLv5DOmR50wozIzRWFV8CWnCm8lAqvpsn6oMegR3ecNNJfEbEePTgwYMcZV--lG4owg_61jAtSMzA8UUyTK97tyWUctOjmpNrYjZTehZ9cJbfjuubeVn4HhFd6a0BaxnEKt0bhdSC1p4IZHwORd_Z0PwJ9iSXxk7LBDFSTgMtGR_s9ZAAZegr4wOUULvi3Dqy9EHJKD_d8SJl_HByW42XhMJSbF9qRB55U_bFdNwxZhHkBdGLHjHTOT7aC-SHBeJ73AqLOwK-9kr--MRYk7aeuk7iw7SUPo73wPbNo3Nl-6Nk2aJKx8XLaV6Tjx9l46JAQ-_sWvDFJ8srRICIe9B9I0nwlAwxKzi-48wei3-HhVORY5-CdBOOAiW7BF4tunlNB9PuV9fJFOKw-PT4bvTjIQIJUKqCsprD5iTwa6HSPM11hwiWv8RwhutXbxgWbrnhNyJHrYaRIkc9UqCJjwwY1wWeTYFBiOQZ-f_Zjke-LyH8TE1tSNnFnKJ_S0Gf_UUC4Vk8ObYMZawcntdjzYit0xin_oFzfdoQGBpXOLPrSiAmHUMIWNP5eFRmKR2lEOvclHhd_ulv1ontOH6Xy5O6N_eFPQa3xQsvYJRYgtBfa7-XTphS-I4Obe1zc7ZIX8y5a8lCBcgfP7SE76814hNUoUaDEOywTobvt0yEOIUVLd-FhOLo6UuUyJIvMXT7u2UHnwIwFcEY_EIIt60N5UHjfWPqj4kUAYr8_we45fU7mmbNKjmshiyeJsnJaNytjJq9Wrb00eyLiyjxKGEgh6_ow1r_dFWpTl0pI_3wi8J--CabsrXD_9Bb9Lmu30axdB7LKxZIer5fkzC23rAUoIvJSgqc-9vza3RYjzjUn_gBWmp6AwFu6o6sAzZNAt11bojYusciAsS_KLetPcUTf7fbSO3jcVt0i-NaR2ZAXE5C3rqjHBgro-3CUIrOj52qHqjj8RYyixNGXBYw6t5WCaFGnNk-lRFLiw8Mv0tAvDWu0cNq5PZ0YPuVJZQO5BMENvyT1nuuRO2PPAx2_K8tfNswzsa0RyI2Pn2-ASg_08G1IbuEf4aBD3fIp1pqnsxc1-wK8O52czNJyp0WwMUNhOLrHBKwgza39Ob-2oT9-UVgOaJxUnMRkZrLHvZ7VVzPP10tJSEJamYsoDfD8ZhXn1CHG7SyF1HsME53tbCk1P3eEwvt7UvLR93B3dnmmF4mnggnFiWWCHR4EldcVx1amEGhbercdetx6DtBxp31C-q139q3IpciJK5E9hiFXtF5xvvtj1heclQCcNCQZoPBRER3tWNVt7fo6HFfCdP_Pu41HlWXD9gI89WT1Wy9zE1b7CMWkIbm6ccYcOOMiYH7hB9ubP3s9Bh0uuVevmAoJk2rsRYPy2fm5fCzho0cEFtZJRnAqaJa6-eJbRrp3y2uoyQeSrsqwhXN4bnKnUJnM-A0VKCy7sYcLmOZ576IIDN621-UM0dTz6xlF9JkTOR9064SKDFSUREkeCHyCnVpGp3IEnPtpF3PrlMu2ySzxJQDHWV_vQ-bbR12gLd69DoSgy4hcJb9CNHRFH5Lt9CcZJFxkpZtPw4DdZQodfPGnqMdJSjff9lajCKUhYyFuG9d8aK7SqgUUGm4rSJuQ_DZUcl13xSS0lFLQuUHT1J0dZebnKGmqOH9KkB3j6WprrC-_gUSMEFCQ0ZPXV9siI-Ql5mjsbLB19nb3g47PUBoanOzw8nP0u4AAAAAAAAAAAAAAAAAAAAAAAAAAA0XLzw"
+     }
+    ]
+   }
+  },
+  "areaEnded": {
+   "type": "RobotToolGrant",
+   "toolGrant": {
+    "@context": [
+     "https://www.w3.org/ns/credentials/v2",
+     "https://vouch-protocol.com/contexts/v1"
+    ],
+    "id": "urn:uuid:ca81425b-33e4-4064-ac89-058b2ed7c78a",
+    "type": [
+     "VerifiableCredential",
+     "VouchCredential"
+    ],
+    "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+    "validFrom": "2026-12-29T15:55:30Z",
+    "validUntil": "2046-12-24T15:55:30Z",
+    "credentialSubject": {
+     "id": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+     "vouchVersion": "1.0",
+     "intent": {
+      "action": [
+       "move_arm",
+       "grip",
+       "open_gripper",
+       "pick_at",
+       "run_instruction",
+       "drive"
+      ],
+      "target": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+      "resource": "robot/did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+      "delegatee": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH"
+     }
+    },
+    "proof": [
+     {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1"
+      ],
+      "type": "DataIntegrityProof",
+      "cryptosuite": "eddsa-jcs-2022",
+      "created": "2026-12-29T15:55:30Z",
+      "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+      "proofPurpose": "assertionMethod",
+      "proofValue": "z2xv8b75gXoHBRjSGtGaFiGUtCLQZ7i3f2X5GGSRnfUrwrqNt3U6yoe8Q5k3oh64cdJ6TaBhw6VHeptmhQYT8Pk3e"
+     },
+     {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1"
+      ],
+      "type": "DataIntegrityProof",
+      "cryptosuite": "mldsa44-jcs-2024",
+      "created": "2026-12-29T15:55:30Z",
+      "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#key-2",
+      "proofPurpose": "assertionMethod",
+      "proofValue": "uHa1a9RQCHvG88rBHHEOrJTmBX_RNkMBHm8UqNkXkbtMFUop_ub9s5Hw0k8-AoQqhy5TrJCog67eicLXedLa8JcifusMRK4AUnYy1gzcIICPbsvIXEDF8V7oAL94mFgBUTuuNfALepOfHPvPq5O3ovUvTla22x7Ymk0_LhruaIU5IhLv7D07EpHd-kT2yPzI4-gfbzno64asVLNnRWNj5sB5KM5uZ23UXhDzyCguP-Y3OmwqYcQK2KCoQ2mrnF_N0FEHM23jN8j198V3ggvLjlY1Nd0sIkssMwL1EZX4Jt_jUHZtPX53wHvfXAUQaMbTMdVl8tNLVu7tA5ZJJWnQGEvhyiJnDKvBY2TP_UkoeXXqMCIMuPmtJRWO6J66g8ZcO-w2yNZ8lzdEqFEJw97M4mksMrydKhrtBxHRWn8lIYTjCyaWpgsGporeAF4Y7TB3bY_e8oEpFLsBgmOBGBRXSk0f5X41yb24B4mAqbNjxpx1TH_8X2gxu2fbSxm2ILLwxrf4McIE4jgAmAqT1nkAhG3kbjL9VoGffRschmsq1MYXuH7fO7TyR1m7WoN-BgjjvcvKArpLzufQ1r7rjQALoKma7VdRYyWv72WC807YNHBi-v3NUbkqdSSCAZejQ_240Tzr-XHOKxLd2OyZ5SzHZRVi7nMlOFAdGrwj1yBa9rJYt3HapMzzE4B2o_2Did4Gun4d4gvIcB14g9YvptQpvvi0JBxf0KlRJ5KDeQ03Pl5MOoncLlAcISvrWJQVIIETsR5UgazaQqwYG-7_T908kINGwIIYsZD9NKTO6NF4l-1CXWzdmPcs6rFPkU-1OCTGabBkX8RfxD7oo4Z3hLXuyfX1YfZQINDo-jU7r5E5fFumWx2UCm7Gg2RHcXquDv3nbKMa4f_78ZdA6XXs3XIE2CfzFeWJ6vLsNwIdWLJdX_yO3VzhPDeIbPsTY_BL4rOdxHbGKOLp_EhD5dEjgZ8LeUd5p4ihfiIuE1SkvAgecSmPiP2PSdItF0qj2i7HeHNjWSx4gTri_oiZ6zuOq9-wgoClzFkVDFcq-5vTe-IxOuxNU0emtivfrc705n9SIAWzMOKyhj5b6LVosxZ2CsQd-sYtK8oikTF6ngumHQiha4s-7RcnXT9b9s9BRUSckP539GIUz3NAlYkEAFk75mjjAUl28UUssE0Mw-Sh3X7Q6j-bpUTYhRPQldcQr9i9grm8vNw1EDirxXLg2m2XD-h4lUP1Eg3TpZBAqm4ehzdEzDWQWg6W_ddPGWGXw0iv7Qo-fjHsu9ZcBSHakc98aFuznDNmf-o2jotWZwdL7pcULK3G5NsetiVXqm8H-1whu5F6jDjZK6e7VA4xngr72SZgz3LEp2HBNPV43QVY7XdHk-yPiQp7i-0MOsqvJ0yA6FDwiD4zuTNPI4w0grKD-z2ap5027FJ68MAWjcFRSM7SVLzBfGsPsYBX51eiGgYYlnMEHrfb9HlE64tAF0nxZaKEaLgyAuEPb9msgGb5jGQwMC2gzkXgC8DNjBEowujxZTubwacX5tC0dYHzBDXbt9Pxjzr6_PzHdXuC56ZM9F3X3P1jAUEEu8SIkMfx0RpKMuHaouX097oFX8ES3vvrejbsmVAcRwuBXPSY61HWF5OaV-Rx3XJk2Iaq8Vy0JFW9OyXRCGsB93w_zcUyJlEjys9lG5bs83_RBTJ4B7cRkoCLCnyzJE_L9msuqTwY2pIXRpXe7P-yuJ4smkS1DXzKaK8c0IO6Ydje3oYepcYbbWgUG16X6fgIl_JifiV_0plE0hftg3Eek6J9-JEUv1ixV4UGuZIY-WHMWNdScCuvFRqfAn9lpoKM5Ao9neDUSAeTHKZsWSgs3BOToJMYBBuiOE7Yr1J7CpKQh0SBjhOh64GONqBJkwL9mWmzX0y6QHH-b6lvzhakDjUF0D1tbR3aT4Glj-zkgbx0X7Yc8tmbd2T9NtqVPKptJfInL3QEV8fM3z22gk7Wh44IL3N5Mdoo1t332pwODxtmCZlek-_IobFK3EJRzuR5It37V5zpBgE85OTsSHFXMuCMrmRH0zyXogoLrFSyzSq6q2J6gc52RidNnZ6-EJg2E9Yu_ObH9_t6B5fD_uX9W0c_43wC6xRou15Y0C5ANi4CFXLzB9t2jgPSVP1o9CphyuNgAYABBg9yO8d8PxBC-rKAz68xJA1NcuTw8FjpQA6eGFrsJjhM3P-8j7fHGtQQ3O129Qj7Pam_QzLvLVD_ed6x0ffIJd8-jM0L9CEMS41y97Vx3FdyBXMf0H2OaWAJYoVoyK6cOUQ8KNOquGxBWCi45qeZFSPGpT1ANwRxlH3Q6bRC6DUJlXuJy4YVasqpNHDqXHNEiDBKHjbBp4xaG8j1eLkmqJdLxCD_1gwi6c0ivXHkJEWNBmIrpWrCOK-qkSSGyUFMVOtTGRyHzmIGLA2lzbkIEd1gnPmSSJ7RFGFUtcE3t9sXeaJYs34w09nq_GDOjke2y3V9naFN6nibgGjEZLZ9BC6QLdRJd1FdJIPqigtejLvKF4HEojfju6kJyYyUpAv3qoOI6x_xQkB4t7JWotxb6swp4RktHxKlRVJ48O9xK36V0Ap7JddsS_B6UYwbcIyJW9CHJwAw9n8J3qHvh_iTfb9SN6MHRGxV7-7VzQOXTd__KjEFgfkmItVFKNLtxTcCd1daT9uUzZt05orsFcjbTyXGUsIFQnzJWR9zio_vRDEHBK2XfiVViPsG7nQ4jgK4e-5jh-oTFtsHbe2kYlCyMYtFor3VZpu0RL-EwgbxXsuSYVEk4a02jYVMXkZeivaM3rbp5bgJaE_pD8HdmbZJ2pK0rlogflXLLXNOZ0VoKuC4GZ05GhFWnPoVO8wdLcq_XmSofSoGUW2MEQI9qRuvxN-XdT2ypmryFFbb_UztZnANwJFHi0AZgQU9HU-nAauKTOh_rl7wFfZJvAeN_rRm4g2-JMlZ0ktx94OyY_qzY5ylOylaaq1mVaOC8qottiP6SuhKWodQq7_Qic1LD1i6uE545dnaulFsJ2g1g2CXWS63VTJ92dmOkiKcDQtT7C_IuD7aX6mLmkXXqukGJpgCCX0CfIePtIIQTIIbYibJ56b_1L-nzN_INVHq3uMTM4O4BBggaICExPlqLj6m-9xk7dniNqb_JzOvx8zE8Tm94lNDn7PEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAkXIy0"
+     }
+    ]
+   },
+   "areaGrant": {
+    "@context": [
+     "https://www.w3.org/ns/credentials/v2",
+     "https://vouch-protocol.com/contexts/v1"
+    ],
+    "type": [
+     "VerifiableCredential",
+     "EphemerisScopedGrantCredential"
+    ],
+    "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+    "validFrom": "2026-01-01T00:00:00Z",
+    "validUntil": "2026-01-01T01:00:00Z",
+    "credentialSubject": {
+     "id": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+     "grantId": "urn:vouch:test:cell-ended",
+     "region": {
+      "type": "box",
+      "minM": [
+       0,
+       0,
+       0
+      ],
+      "maxM": [
+       1,
+       1,
+       1
+      ]
+     },
+     "physicalScope": {
+      "maxForceN": 20,
+      "maxSpeedMps": 0.5
+     }
+    },
+    "proof": [
+     {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1"
+      ],
+      "type": "DataIntegrityProof",
+      "cryptosuite": "eddsa-jcs-2022",
+      "created": "2026-01-01T00:00:00Z",
+      "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+      "proofPurpose": "assertionMethod",
+      "proofValue": "z2pNhGHNuT2S7ct1RgMYkv6t8Pkbkd5sKSJhRAXxAGK1t8ZondYizeohyqoBYLBun3NksZJzpuFdypMH4FMSNBDkY"
+     },
+     {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1"
+      ],
+      "type": "DataIntegrityProof",
+      "cryptosuite": "mldsa44-jcs-2024",
+      "created": "2026-01-01T00:00:00Z",
+      "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#key-2",
+      "proofPurpose": "assertionMethod",
+      "proofValue": "uXaYKyUD510yAORnBcFTEvGSrvkf1tyCFmky1AKlurJ-g05E_SOximwCBzIyLuCdxupKCrFf3cswjHxKf12zI4YeHXz1hlUMzrJ-EDy7Z6J82iYQWO142Erq7Rt_2uBDK3FOHkkyJ9FcE1CvGmQ4AYAJp_VrRIeSwgR75uj8ENIXPMCPbwhnmoy0P4YQ4ryWMQuw1_XA5v1P0hV7JLQ4zo4vSLHuIbQi1T-S-zQaatpxMVfg3D7dCnrJnNVNJJqhDImoD2SGXiUsPDy4Am8Dvy0uRCc0gg50xcKiI5-bf3NbHlxmIDa0UR-HMTUmSlBUdL2UBjt4HYE6-un0INy1kcin4ghGFmC1cCcRyzVDiRJCrAzQOsAYTZ0ORdOZXItN-ebNCjFTPvuH8WLaSP-ex46hm7Tf6Hu_-iKD7tH1cd0I7x_OBavwj3_d5I62CeLeSk9Vmt1x7ZwEeZSxZf-593J9uFazuOAKG_XaMHs3Mh1eTt5IiQgcmVm-sdfXywjHIg-aPDxh12WRgI7552Muz4cWgcdr9fJkIt1D1GFuaJRY-dU-zyEBvVcgJ7BqPcqj8EttJqrgycE-6Zpvwr5bRM0VEo_4zzbCTl6vvnnZ6gnDf7lLp74phLEcAMzrzrrIH5DRdZl90iaLCFIJ0PpdrqmNy9jVc8WPgslawO1-6OGSjdroS9hv8n4CNQ1N923B6vQ1A4WkzwKkICc44rX39fkzoytfmBz_aCEfAHBY2DIk-wPoZ-hzWbT3xby_ZwCJ-nvqdnVgqC5gbkxoBkjSFY71zrVWe3XFHeUacBJqIM8UZ3ccSBCzKUBES5vmHs3xTlyJjwn40KG0frxVBKTyFdYIp2H6U11_T95oHVeQwLKvxGLqOiA7WvcgnPQ-4NWdT7y03B9xb6wNjFOnNvF-rjMj4_qGWrj9D3RR3TzHxOEfJeTwrF7MaAe7ABNeqxnwFxCN5q6yUhTfVx1XoCcs6s7fqlVANrDnCmWy-EmVnrSGoupP3OwQTnYqBAYX0ZFE2XOZTpRuhXX4UV4LtPiutToV1gO1NKPsoFs2y5e5wo56auDStVLpj4F7HzGBQGak3pQ2-7IA9t-wqa-l6Lx4mBdWi6hs7Akj7hqky2yE_NxuDO2aqO50rNXpKu319VtdNV4kZPDrt2cDoQSZFmoskJjrJZIp8i_qiQGVutYag1APeaQz097mdNxyR7EKEk9rR1J8AC3LaaEwicLo_O0kDoYDD3IneTI2UZeTBwWiP7UQ-_CyWNacgYMmBLvPbn1DyiTXOwQ_HE43uf5Kg9o5ih8DQBywpsGFQNgfwpcCA-GEQg3FPLYWTjLxVgd6-x9pcvormAH1TeIVYJtI7dQCo6yQ3e9sEmXfqftbhafPtkBRjwAsp-ouiIElBopXjoX5hxh-h4WxJKofUpqydR1Way4tlEoh-jPPONAYD9ezQEjloB_4XFhUtDNXZMfeqcWFDEBsPpWCLvb2GZw-r6CaPz0hRR2hdUuYPlQHcnhhvhcmcu02ZKQUedZzm4ZxotEuc_RzTwfrmIRb-ttd4-O0NstTLYpHlR_38LsNjWwpXXpS1s3q2xAEvbu8hF2MYpMxAcf137_VO4Aku8EA5C8w6I94b2PQ91GVceprspOtCbv6uFfRO6oqWdsmtd5Ap1esTN59_OCXS4Y5PvzrhI4IW9rDQU65KFIK8-hx9zi3cPPyQSArU0uM79MSvWKrNjtaEiiO95wfTTTBWQJ2Z2zDfnqpkx5HwfqOrUyNASm_hGvgEoEroW_WWkLKTVi8tMshpiFs6zvhRTUwd0VRAKfQ6ktJ9mwaIQFzEmbMYwjSVdy0gMGngyMGouHtv7vc0Bc9sLbNJkrSHeaqJrF4nb_BfDJOgdHkJkomKzi1tA3UeWCjCmEtU_beQeBwZlWvBSxhb0iHYun1P8oE8EamRQigL2kpPreXJdYBSkMD_5mhlIwL5U5HMWi85p-cw05UsBKAi2WZLe1P2FXNaR9h2bdxX7Twi2xYid19J1nmeO44gEvBMy09c6I02GeYMkQJq0YLrEQ5jS3b6bFxdUkAkqnlucrjLdsMrb1ZpgX3ZflBe3wXJjNxAl_Dhz5J2md7UXhzZTzQY-NClNRJGYVVSLt4jGBMlKCrqp7rm-EgOhVHfO5HsrOKeqkB-Z0HzShjlYpc3DUqg6y6GscYbh8V881RyYmG9bmNuWwBQ0v81F1TS-F0K1_cH4r_2eTNOHG9esBGawv2_kngTe3ooKRzvIGDf-a33QPZ9rl0XnTrwOdc-eetkTyhoJ2DhKlqOTx6MIKbyzX2V35CR-ELZZP4KNPgBJH-0SG6SkvFzCzt_BnIG4H4udL4kbFaa4o4GiEVNl-MECQkjWpPyumIEWFvZhXZRwHN_k3n2Bj_WUGWSWhkFdkeVqVNVRyT5pDDJw6c4FgHKNVYiqAYO26jqlBNg01MS2jC5grXkXy6YBHjUMaJiBvmvZuGEYLOnZAD38hV2xD8dq-NlEjC2OCmqMpxfjDxEe2j5KCebNAnAKwXVwgMGYd91NslFuhq9kUmSty4_AzmPI9N-WQbJVX1ZeunUNSIl7MZ6d0Gu0qdOGr7pr-iFWb85J81c79wsHv_aqWkEWFnoq8ZxXlYY1p60QWguBJcgJLAK-tt_wv4Y5ng4bQWtDjoSFhwVbCSo7wkkMmP70BOkRTDKPt2UfsxtShpLcn6lPGi_FmReTxKaEIbsuhDH6jcfpN9AcoaVInHAI6C4dWRhijzBLGPyj3ucC_aDa-oV5zw7KQW4YyKVUCT04JJ2k57hqWSOeSSFFY2L_y2BHVls-bzYz-lwrgdrSxlB9dvXU36TkV-pHYab6zn30cLt3KnU6lvONog3ATUrlxLS_6UByxFSA1VIxm8oV28IRyuRAFsAlYw5yiKFCl6UZo9en2SpyKKeOrjlK_8P3Q-ACk6XXpr0EX-JeufXXTuZQQiwoUJs4YgyOFn0hgQRki8KB3_Cdm3-uUWel01t3vntoFrNyvXcc0y-YxuLFiy0XleJo8BxzPbzropcwT1eM4ZGd6oM3NNI0POiR3zOkXIbuPfhYgRagZBfFo4xVjzX4_87F6tfTonoRcZvb5j7tDAopwkAEhkdOFZqcnN3eYGMlpetssLM6Orr9vsLDFFlaWpzd4Geo7TEy_AGCAokOj5ATVleco-tu-wICRVncnqdquHi6gAAAAAAAAAAAAAAAAAAABgnNkE"
+     }
+    ]
+   }
+  },
+  "areaForAnotherRobot": {
+   "type": "RobotToolGrant",
+   "toolGrant": {
+    "@context": [
+     "https://www.w3.org/ns/credentials/v2",
+     "https://vouch-protocol.com/contexts/v1"
+    ],
+    "id": "urn:uuid:ca81425b-33e4-4064-ac89-058b2ed7c78a",
+    "type": [
+     "VerifiableCredential",
+     "VouchCredential"
+    ],
+    "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+    "validFrom": "2026-12-29T15:55:30Z",
+    "validUntil": "2046-12-24T15:55:30Z",
+    "credentialSubject": {
+     "id": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+     "vouchVersion": "1.0",
+     "intent": {
+      "action": [
+       "move_arm",
+       "grip",
+       "open_gripper",
+       "pick_at",
+       "run_instruction",
+       "drive"
+      ],
+      "target": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+      "resource": "robot/did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+      "delegatee": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH"
+     }
+    },
+    "proof": [
+     {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1"
+      ],
+      "type": "DataIntegrityProof",
+      "cryptosuite": "eddsa-jcs-2022",
+      "created": "2026-12-29T15:55:30Z",
+      "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+      "proofPurpose": "assertionMethod",
+      "proofValue": "z2xv8b75gXoHBRjSGtGaFiGUtCLQZ7i3f2X5GGSRnfUrwrqNt3U6yoe8Q5k3oh64cdJ6TaBhw6VHeptmhQYT8Pk3e"
+     },
+     {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1"
+      ],
+      "type": "DataIntegrityProof",
+      "cryptosuite": "mldsa44-jcs-2024",
+      "created": "2026-12-29T15:55:30Z",
+      "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#key-2",
+      "proofPurpose": "assertionMethod",
+      "proofValue": "uHa1a9RQCHvG88rBHHEOrJTmBX_RNkMBHm8UqNkXkbtMFUop_ub9s5Hw0k8-AoQqhy5TrJCog67eicLXedLa8JcifusMRK4AUnYy1gzcIICPbsvIXEDF8V7oAL94mFgBUTuuNfALepOfHPvPq5O3ovUvTla22x7Ymk0_LhruaIU5IhLv7D07EpHd-kT2yPzI4-gfbzno64asVLNnRWNj5sB5KM5uZ23UXhDzyCguP-Y3OmwqYcQK2KCoQ2mrnF_N0FEHM23jN8j198V3ggvLjlY1Nd0sIkssMwL1EZX4Jt_jUHZtPX53wHvfXAUQaMbTMdVl8tNLVu7tA5ZJJWnQGEvhyiJnDKvBY2TP_UkoeXXqMCIMuPmtJRWO6J66g8ZcO-w2yNZ8lzdEqFEJw97M4mksMrydKhrtBxHRWn8lIYTjCyaWpgsGporeAF4Y7TB3bY_e8oEpFLsBgmOBGBRXSk0f5X41yb24B4mAqbNjxpx1TH_8X2gxu2fbSxm2ILLwxrf4McIE4jgAmAqT1nkAhG3kbjL9VoGffRschmsq1MYXuH7fO7TyR1m7WoN-BgjjvcvKArpLzufQ1r7rjQALoKma7VdRYyWv72WC807YNHBi-v3NUbkqdSSCAZejQ_240Tzr-XHOKxLd2OyZ5SzHZRVi7nMlOFAdGrwj1yBa9rJYt3HapMzzE4B2o_2Did4Gun4d4gvIcB14g9YvptQpvvi0JBxf0KlRJ5KDeQ03Pl5MOoncLlAcISvrWJQVIIETsR5UgazaQqwYG-7_T908kINGwIIYsZD9NKTO6NF4l-1CXWzdmPcs6rFPkU-1OCTGabBkX8RfxD7oo4Z3hLXuyfX1YfZQINDo-jU7r5E5fFumWx2UCm7Gg2RHcXquDv3nbKMa4f_78ZdA6XXs3XIE2CfzFeWJ6vLsNwIdWLJdX_yO3VzhPDeIbPsTY_BL4rOdxHbGKOLp_EhD5dEjgZ8LeUd5p4ihfiIuE1SkvAgecSmPiP2PSdItF0qj2i7HeHNjWSx4gTri_oiZ6zuOq9-wgoClzFkVDFcq-5vTe-IxOuxNU0emtivfrc705n9SIAWzMOKyhj5b6LVosxZ2CsQd-sYtK8oikTF6ngumHQiha4s-7RcnXT9b9s9BRUSckP539GIUz3NAlYkEAFk75mjjAUl28UUssE0Mw-Sh3X7Q6j-bpUTYhRPQldcQr9i9grm8vNw1EDirxXLg2m2XD-h4lUP1Eg3TpZBAqm4ehzdEzDWQWg6W_ddPGWGXw0iv7Qo-fjHsu9ZcBSHakc98aFuznDNmf-o2jotWZwdL7pcULK3G5NsetiVXqm8H-1whu5F6jDjZK6e7VA4xngr72SZgz3LEp2HBNPV43QVY7XdHk-yPiQp7i-0MOsqvJ0yA6FDwiD4zuTNPI4w0grKD-z2ap5027FJ68MAWjcFRSM7SVLzBfGsPsYBX51eiGgYYlnMEHrfb9HlE64tAF0nxZaKEaLgyAuEPb9msgGb5jGQwMC2gzkXgC8DNjBEowujxZTubwacX5tC0dYHzBDXbt9Pxjzr6_PzHdXuC56ZM9F3X3P1jAUEEu8SIkMfx0RpKMuHaouX097oFX8ES3vvrejbsmVAcRwuBXPSY61HWF5OaV-Rx3XJk2Iaq8Vy0JFW9OyXRCGsB93w_zcUyJlEjys9lG5bs83_RBTJ4B7cRkoCLCnyzJE_L9msuqTwY2pIXRpXe7P-yuJ4smkS1DXzKaK8c0IO6Ydje3oYepcYbbWgUG16X6fgIl_JifiV_0plE0hftg3Eek6J9-JEUv1ixV4UGuZIY-WHMWNdScCuvFRqfAn9lpoKM5Ao9neDUSAeTHKZsWSgs3BOToJMYBBuiOE7Yr1J7CpKQh0SBjhOh64GONqBJkwL9mWmzX0y6QHH-b6lvzhakDjUF0D1tbR3aT4Glj-zkgbx0X7Yc8tmbd2T9NtqVPKptJfInL3QEV8fM3z22gk7Wh44IL3N5Mdoo1t332pwODxtmCZlek-_IobFK3EJRzuR5It37V5zpBgE85OTsSHFXMuCMrmRH0zyXogoLrFSyzSq6q2J6gc52RidNnZ6-EJg2E9Yu_ObH9_t6B5fD_uX9W0c_43wC6xRou15Y0C5ANi4CFXLzB9t2jgPSVP1o9CphyuNgAYABBg9yO8d8PxBC-rKAz68xJA1NcuTw8FjpQA6eGFrsJjhM3P-8j7fHGtQQ3O129Qj7Pam_QzLvLVD_ed6x0ffIJd8-jM0L9CEMS41y97Vx3FdyBXMf0H2OaWAJYoVoyK6cOUQ8KNOquGxBWCi45qeZFSPGpT1ANwRxlH3Q6bRC6DUJlXuJy4YVasqpNHDqXHNEiDBKHjbBp4xaG8j1eLkmqJdLxCD_1gwi6c0ivXHkJEWNBmIrpWrCOK-qkSSGyUFMVOtTGRyHzmIGLA2lzbkIEd1gnPmSSJ7RFGFUtcE3t9sXeaJYs34w09nq_GDOjke2y3V9naFN6nibgGjEZLZ9BC6QLdRJd1FdJIPqigtejLvKF4HEojfju6kJyYyUpAv3qoOI6x_xQkB4t7JWotxb6swp4RktHxKlRVJ48O9xK36V0Ap7JddsS_B6UYwbcIyJW9CHJwAw9n8J3qHvh_iTfb9SN6MHRGxV7-7VzQOXTd__KjEFgfkmItVFKNLtxTcCd1daT9uUzZt05orsFcjbTyXGUsIFQnzJWR9zio_vRDEHBK2XfiVViPsG7nQ4jgK4e-5jh-oTFtsHbe2kYlCyMYtFor3VZpu0RL-EwgbxXsuSYVEk4a02jYVMXkZeivaM3rbp5bgJaE_pD8HdmbZJ2pK0rlogflXLLXNOZ0VoKuC4GZ05GhFWnPoVO8wdLcq_XmSofSoGUW2MEQI9qRuvxN-XdT2ypmryFFbb_UztZnANwJFHi0AZgQU9HU-nAauKTOh_rl7wFfZJvAeN_rRm4g2-JMlZ0ktx94OyY_qzY5ylOylaaq1mVaOC8qottiP6SuhKWodQq7_Qic1LD1i6uE545dnaulFsJ2g1g2CXWS63VTJ92dmOkiKcDQtT7C_IuD7aX6mLmkXXqukGJpgCCX0CfIePtIIQTIIbYibJ56b_1L-nzN_INVHq3uMTM4O4BBggaICExPlqLj6m-9xk7dniNqb_JzOvx8zE8Tm94lNDn7PEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAkXIy0"
+     }
+    ]
+   },
+   "areaGrant": {
+    "@context": [
+     "https://www.w3.org/ns/credentials/v2",
+     "https://vouch-protocol.com/contexts/v1"
+    ],
+    "type": [
+     "VerifiableCredential",
+     "EphemerisScopedGrantCredential"
+    ],
+    "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+    "validFrom": "2026-12-29T15:55:30Z",
+    "validUntil": "2046-12-24T15:55:30Z",
+    "credentialSubject": {
+     "id": "did:key:z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP",
+     "grantId": "urn:vouch:test:cell-other",
+     "region": {
+      "type": "box",
+      "minM": [
+       0,
+       0,
+       0
+      ],
+      "maxM": [
+       1,
+       1,
+       1
+      ]
+     },
+     "physicalScope": {
+      "maxForceN": 20,
+      "maxSpeedMps": 0.5
+     }
+    },
+    "proof": [
+     {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1"
+      ],
+      "type": "DataIntegrityProof",
+      "cryptosuite": "eddsa-jcs-2022",
+      "created": "2026-12-29T15:55:30Z",
+      "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+      "proofPurpose": "assertionMethod",
+      "proofValue": "zGRPqnGXdzVM8SyVJJtnfspLiQqCHP9Y5cxW4JEourZHBT8PW4mdnoop9qmHMjX379Ci3HnoMcRnRB4gqjUUmTVT"
+     },
+     {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1"
+      ],
+      "type": "DataIntegrityProof",
+      "cryptosuite": "mldsa44-jcs-2024",
+      "created": "2026-12-29T15:55:30Z",
+      "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#key-2",
+      "proofPurpose": "assertionMethod",
+      "proofValue": "u0oaJPS2nN7M2r-r0Wp4CvaGvmvV_PZtLLzKgGhbRrNICVe34BZUeIB5g458qhuAeXZ1NWDi2DSdiG6m5lKVWTrWF4H4XRJkmGmucPOZcoG8rr6PIfm7acdrAMs7mdzlexE3fR363JZJnWOGZppvZW9WdeiO8C-8lUwtdGdhVFFp_KBDtarKA3Y2Uvdd-yd0VatJ4BASbnIN2v_ZYX1A929LmfBy6YhSLmIBio7Il4zQlEDTd1RgHdj4F65_sbUckLhS74lRfuggvpVFh5Bc2ouDWJUykJJY55n-J_XvHTVlM50_YUE68ONptBiv8nh1g_gPLk9vd8XGUeFilDxPzdJgQDI5tqym9FUadg6WjRmcdQrNAJ_RDt-a2LtMOcaw_Hpkknl0qg9BPSWmNszERDQVn3FNJIOIUgMb1FHhX26SUFMzs_JUfXpglU9KrL0jNeF-13ZtsyAUpYClTO8mkdtIjBYgFkj54EmEeUkZu89Zx58J-H14OuLj6SfzKGuEuneseqUTyLoNkErZaXnvTXUwymyPuge-7igvVaa1ABiVjFX2qyffg9n4MYsfTZSpCI3vkK4MczYH1Z43U2mBIsG7c3vjw4xembF9CGbxgPrOKjQRWggcIAIWhfxg4wlTeU7otkUPbiqDP328ORuqbsoOEep69CteFjYBRl0izNQXnXfhp8NeW4j6sQaXfj__6ZRKOZrvIHaWFjknxXTeYpCMcVHSHw2cCJZSSKUBrGpzdoF5TtgUCVOvc1fNFCedLEnJOCGYK99yMkYKBEQQuZEulKHQY7dxMrYKWLLfK4o6tWk57bFU_tVcup5-HZokQdHDv3Aj7xkaC-brGZT7_OX5bBMxG4mFTWc60uUUwH20aX7_71Oeuipvs6gvReClVuGSJIX61i0kYSwi3PUxPmD5cSTVB25Z673dR8mdtLvnenAJ113-dLf4tV2fYPZ06UHqsrbkFtmUJAPF0Vi4HfmllN69FSsp5egWqCyvlacfmTz9tS0492Ln8dW8Nhbp2_w4f_51N8Qn8oc6bFCxTGd5-u-nM9LK6uBcKOcD8WDDaFBZOLUsZSRglwKHyRoHoaiFRlrlZ3h94oHbU60kuE-cjP3kl2Dr5rSDC-WqAVj5ovKsMNCTOFxD2iLsMA5J-USdmFS8Mw74QM20yP6jbYH1oDy76eyDIl6CixP0OKRyhwYeoOxis3HNMIQlmiY1bNG8Uas-d1amWM9bdinq7y7TM78mkojTRtt2vMwOqZVpBKY80CBHq2rs8fe0Y9QjEQJPalvy7cHHJRj1YyUERHHprmEt0scm7dBbcLesJuSqTGBtkiSzu4lvaCV95OTM5Hd8XQ6HoX3iA3C8ppe3PNiXWetyllam-qYlc5g-kcNBd04Xr1kjzIasilX3vsI4R3Gm-Nr60kT9Sd76QQPYDAenFDcO7r1wFBFcH_TOARSdgocMnFYQqAiPFCtBLIMzMVUVfg02g_sin3i8trfgrBacDEuTwE1dNl2u7S1KHv02hwbGsb10dMqHPkwLNzfbeGqGO9X6oIlmbJ3hCS4i3RUhK75QziCI7tW55TsEdq31l9Wzf-TfpcB2BXXUHBlNzURjCm9O86yM0Po5lQnaZd3hDeLTZRRk_B5OqKdIOztCWY_D8Ilh1i82nYdabAZRg5zzhXHGSNLtFf-KIfuTNgG1_4-JAAGEw6yQ7Zzz-ltkWxwLYuJAhum9Mbmd2ke1TSB3ovJqLhCKbjwKsRLwqioIRXB_iVedtuIiJmC6KtRqMfNuWHt6VQuDUeZh2-SP5ot8B99hGgCdDLaeXCN8h62Zkl6hiSaRcwYzkkdRNPf564fQckwH_A_4MoXf7d8ARQXqqVX505-sv_h6SP7ggPmMLHZPacNAPlB-NG9lCdDadC-xzL2d3251UuTBrmsY64reGeaqnXiYgQDIlDUPTHdFcqG9bewqMK62zm_8YvAYguPWCOa29AYwHDiBXBuxr34sAYbZE73BK20dbM96CWbnb0OX1ggTjOxi-BKFJ5K5s3g5XskWAlb2hx7EAfjRb_KDOO2COxXLGECxgB6RTVrcNzGiONq6SfEhBUuf5glFptR5ZfooAMRbEPSG20c6vWhg2ZIZRxiDrwYS5XBRUKuMlaQnA_ws7dwdcFvIWxcmusj_I1A5067SbtWJvcHhSrOuILcfNAt3SWgLOzRIJNRUzVe_-eBnyLo4ZqRRhqnGTGsMg-5dQbaRnO6xzXgYPy0VjcwJuwsLI5siUVWql-KmXjtdB4cCAuyKDkTz8p_omEUGeN1yFFYi4jIM00l8fX4rqF6MVh7epfdZIE2SiipseFmo4Oco-7ldNCVFuPgokvKtjTZNW-2RzWq6_c9kziivy-5SL3b9CrDIKL67rY-ccrdLgIqcIqWN7BC_ffgPJFyuS432NI-aj6DV2LsGulH8d8QBxOzmL0xl0Z6Vw8VUsI9vz9gw5UQeBRVVWM2WglpSrWEj5TG2y5txnMf_rns-MbP0oYoNFukPzg1W_XeSg0tfkK73emlvuvuYPsX2DGmOfT9VesYNzxj5uoCCp3IAnY00_e86tjcimhsWFJFeTva41tBzdZ_ISWdt-orbz8MBHHcrlY8WruStklxtJUPukuGLC8OZ0xcMmD2wSxopDFvRegErCkIGLEQQPO35CBplbHdANLTXWidlolEnH5a4-YaHjkzBSDxvYtGuy0JWgxB-vzD5HgkCDY4S_A-_rw2EFV-sMWSEOJ3goQYIvSjI_rh5dSGvMs-gT7HILpnYBdjt5a0xGVjmDHLArqPq9v96pxLgLBuXCCnx18AWtGjZEytK-0s2EJwwEjm7A7QVTRoVGzIPZGOvTat14PK04eTFlcidA4rattoQ0X518gRHAO8o60YQ38XnG0CQr5Uz4YubwIDMmhYDVujWBWmKvgGxNXDp5XE11DihTnCHep189EooR5mBjfLQRDCki9SvgqMJGilhOYW0oZTmHeCf3jj2Kvoy3Cuy4mXxa1QhB2JGeBb65_W2h6QG6_jl1_oeTTkQQ3rij-8J9uJOJlpasG6HlctNkKGr_jXFqw-3ZOUy3FO2mNbaLfLJVqysr20-DEEaT8E6p9kmcYwZwC_QFBx5xmdsVFz9DRm98fn-Jn6Gjy9vv9fwCAwofLDVIanWntb_Ay9HZ-QgTIypWZnGAj6Owwtzx9_0AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAYYKTk"
+     }
+    ]
+   }
+  },
+  "areaWidened": {
+   "type": "RobotToolGrant",
+   "toolGrant": {
+    "@context": [
+     "https://www.w3.org/ns/credentials/v2",
+     "https://vouch-protocol.com/contexts/v1"
+    ],
+    "id": "urn:uuid:ca81425b-33e4-4064-ac89-058b2ed7c78a",
+    "type": [
+     "VerifiableCredential",
+     "VouchCredential"
+    ],
+    "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+    "validFrom": "2026-12-29T15:55:30Z",
+    "validUntil": "2046-12-24T15:55:30Z",
+    "credentialSubject": {
+     "id": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+     "vouchVersion": "1.0",
+     "intent": {
+      "action": [
+       "move_arm",
+       "grip",
+       "open_gripper",
+       "pick_at",
+       "run_instruction",
+       "drive"
+      ],
+      "target": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+      "resource": "robot/did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+      "delegatee": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH"
+     }
+    },
+    "proof": [
+     {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1"
+      ],
+      "type": "DataIntegrityProof",
+      "cryptosuite": "eddsa-jcs-2022",
+      "created": "2026-12-29T15:55:30Z",
+      "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+      "proofPurpose": "assertionMethod",
+      "proofValue": "z2xv8b75gXoHBRjSGtGaFiGUtCLQZ7i3f2X5GGSRnfUrwrqNt3U6yoe8Q5k3oh64cdJ6TaBhw6VHeptmhQYT8Pk3e"
+     },
+     {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1"
+      ],
+      "type": "DataIntegrityProof",
+      "cryptosuite": "mldsa44-jcs-2024",
+      "created": "2026-12-29T15:55:30Z",
+      "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#key-2",
+      "proofPurpose": "assertionMethod",
+      "proofValue": "uHa1a9RQCHvG88rBHHEOrJTmBX_RNkMBHm8UqNkXkbtMFUop_ub9s5Hw0k8-AoQqhy5TrJCog67eicLXedLa8JcifusMRK4AUnYy1gzcIICPbsvIXEDF8V7oAL94mFgBUTuuNfALepOfHPvPq5O3ovUvTla22x7Ymk0_LhruaIU5IhLv7D07EpHd-kT2yPzI4-gfbzno64asVLNnRWNj5sB5KM5uZ23UXhDzyCguP-Y3OmwqYcQK2KCoQ2mrnF_N0FEHM23jN8j198V3ggvLjlY1Nd0sIkssMwL1EZX4Jt_jUHZtPX53wHvfXAUQaMbTMdVl8tNLVu7tA5ZJJWnQGEvhyiJnDKvBY2TP_UkoeXXqMCIMuPmtJRWO6J66g8ZcO-w2yNZ8lzdEqFEJw97M4mksMrydKhrtBxHRWn8lIYTjCyaWpgsGporeAF4Y7TB3bY_e8oEpFLsBgmOBGBRXSk0f5X41yb24B4mAqbNjxpx1TH_8X2gxu2fbSxm2ILLwxrf4McIE4jgAmAqT1nkAhG3kbjL9VoGffRschmsq1MYXuH7fO7TyR1m7WoN-BgjjvcvKArpLzufQ1r7rjQALoKma7VdRYyWv72WC807YNHBi-v3NUbkqdSSCAZejQ_240Tzr-XHOKxLd2OyZ5SzHZRVi7nMlOFAdGrwj1yBa9rJYt3HapMzzE4B2o_2Did4Gun4d4gvIcB14g9YvptQpvvi0JBxf0KlRJ5KDeQ03Pl5MOoncLlAcISvrWJQVIIETsR5UgazaQqwYG-7_T908kINGwIIYsZD9NKTO6NF4l-1CXWzdmPcs6rFPkU-1OCTGabBkX8RfxD7oo4Z3hLXuyfX1YfZQINDo-jU7r5E5fFumWx2UCm7Gg2RHcXquDv3nbKMa4f_78ZdA6XXs3XIE2CfzFeWJ6vLsNwIdWLJdX_yO3VzhPDeIbPsTY_BL4rOdxHbGKOLp_EhD5dEjgZ8LeUd5p4ihfiIuE1SkvAgecSmPiP2PSdItF0qj2i7HeHNjWSx4gTri_oiZ6zuOq9-wgoClzFkVDFcq-5vTe-IxOuxNU0emtivfrc705n9SIAWzMOKyhj5b6LVosxZ2CsQd-sYtK8oikTF6ngumHQiha4s-7RcnXT9b9s9BRUSckP539GIUz3NAlYkEAFk75mjjAUl28UUssE0Mw-Sh3X7Q6j-bpUTYhRPQldcQr9i9grm8vNw1EDirxXLg2m2XD-h4lUP1Eg3TpZBAqm4ehzdEzDWQWg6W_ddPGWGXw0iv7Qo-fjHsu9ZcBSHakc98aFuznDNmf-o2jotWZwdL7pcULK3G5NsetiVXqm8H-1whu5F6jDjZK6e7VA4xngr72SZgz3LEp2HBNPV43QVY7XdHk-yPiQp7i-0MOsqvJ0yA6FDwiD4zuTNPI4w0grKD-z2ap5027FJ68MAWjcFRSM7SVLzBfGsPsYBX51eiGgYYlnMEHrfb9HlE64tAF0nxZaKEaLgyAuEPb9msgGb5jGQwMC2gzkXgC8DNjBEowujxZTubwacX5tC0dYHzBDXbt9Pxjzr6_PzHdXuC56ZM9F3X3P1jAUEEu8SIkMfx0RpKMuHaouX097oFX8ES3vvrejbsmVAcRwuBXPSY61HWF5OaV-Rx3XJk2Iaq8Vy0JFW9OyXRCGsB93w_zcUyJlEjys9lG5bs83_RBTJ4B7cRkoCLCnyzJE_L9msuqTwY2pIXRpXe7P-yuJ4smkS1DXzKaK8c0IO6Ydje3oYepcYbbWgUG16X6fgIl_JifiV_0plE0hftg3Eek6J9-JEUv1ixV4UGuZIY-WHMWNdScCuvFRqfAn9lpoKM5Ao9neDUSAeTHKZsWSgs3BOToJMYBBuiOE7Yr1J7CpKQh0SBjhOh64GONqBJkwL9mWmzX0y6QHH-b6lvzhakDjUF0D1tbR3aT4Glj-zkgbx0X7Yc8tmbd2T9NtqVPKptJfInL3QEV8fM3z22gk7Wh44IL3N5Mdoo1t332pwODxtmCZlek-_IobFK3EJRzuR5It37V5zpBgE85OTsSHFXMuCMrmRH0zyXogoLrFSyzSq6q2J6gc52RidNnZ6-EJg2E9Yu_ObH9_t6B5fD_uX9W0c_43wC6xRou15Y0C5ANi4CFXLzB9t2jgPSVP1o9CphyuNgAYABBg9yO8d8PxBC-rKAz68xJA1NcuTw8FjpQA6eGFrsJjhM3P-8j7fHGtQQ3O129Qj7Pam_QzLvLVD_ed6x0ffIJd8-jM0L9CEMS41y97Vx3FdyBXMf0H2OaWAJYoVoyK6cOUQ8KNOquGxBWCi45qeZFSPGpT1ANwRxlH3Q6bRC6DUJlXuJy4YVasqpNHDqXHNEiDBKHjbBp4xaG8j1eLkmqJdLxCD_1gwi6c0ivXHkJEWNBmIrpWrCOK-qkSSGyUFMVOtTGRyHzmIGLA2lzbkIEd1gnPmSSJ7RFGFUtcE3t9sXeaJYs34w09nq_GDOjke2y3V9naFN6nibgGjEZLZ9BC6QLdRJd1FdJIPqigtejLvKF4HEojfju6kJyYyUpAv3qoOI6x_xQkB4t7JWotxb6swp4RktHxKlRVJ48O9xK36V0Ap7JddsS_B6UYwbcIyJW9CHJwAw9n8J3qHvh_iTfb9SN6MHRGxV7-7VzQOXTd__KjEFgfkmItVFKNLtxTcCd1daT9uUzZt05orsFcjbTyXGUsIFQnzJWR9zio_vRDEHBK2XfiVViPsG7nQ4jgK4e-5jh-oTFtsHbe2kYlCyMYtFor3VZpu0RL-EwgbxXsuSYVEk4a02jYVMXkZeivaM3rbp5bgJaE_pD8HdmbZJ2pK0rlogflXLLXNOZ0VoKuC4GZ05GhFWnPoVO8wdLcq_XmSofSoGUW2MEQI9qRuvxN-XdT2ypmryFFbb_UztZnANwJFHi0AZgQU9HU-nAauKTOh_rl7wFfZJvAeN_rRm4g2-JMlZ0ktx94OyY_qzY5ylOylaaq1mVaOC8qottiP6SuhKWodQq7_Qic1LD1i6uE545dnaulFsJ2g1g2CXWS63VTJ92dmOkiKcDQtT7C_IuD7aX6mLmkXXqukGJpgCCX0CfIePtIIQTIIbYibJ56b_1L-nzN_INVHq3uMTM4O4BBggaICExPlqLj6m-9xk7dniNqb_JzOvx8zE8Tm94lNDn7PEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAkXIy0"
+     }
+    ]
+   },
+   "areaGrant": {
+    "@context": [
+     "https://www.w3.org/ns/credentials/v2",
+     "https://vouch-protocol.com/contexts/v1"
+    ],
+    "type": [
+     "VerifiableCredential",
+     "EphemerisScopedGrantCredential"
+    ],
+    "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+    "validFrom": "2026-12-29T15:55:30Z",
+    "validUntil": "2046-12-24T15:55:30Z",
+    "credentialSubject": {
+     "id": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+     "grantId": "urn:vouch:test:cell-1",
+     "region": {
+      "type": "box",
+      "minM": [
+       0,
+       0,
+       0
+      ],
+      "maxM": [
+       9,
+       9,
+       9
+      ]
+     },
+     "physicalScope": {
+      "maxForceN": 20,
+      "maxSpeedMps": 0.5
+     }
+    },
+    "proof": [
+     {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1"
+      ],
+      "type": "DataIntegrityProof",
+      "cryptosuite": "eddsa-jcs-2022",
+      "created": "2026-12-29T15:55:30Z",
+      "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+      "proofPurpose": "assertionMethod",
+      "proofValue": "z3ZFTZUhFXH4nkUo2vsKdJSPvwHiZgiAFVYrdoGXpCLapaXtmWyg1h1K78XwnWy1r9Jnjj9dgFXJk6drWaHo47nnb"
+     },
+     {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1"
+      ],
+      "type": "DataIntegrityProof",
+      "cryptosuite": "mldsa44-jcs-2024",
+      "created": "2026-12-29T15:55:30Z",
+      "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#key-2",
+      "proofPurpose": "assertionMethod",
+      "proofValue": "uzls_IKe4oebDbQ2ekhm2qI00zyj1jGvm4aUe6ToMz8AL5MnoDro6jXDt82DIer89R4-KdSk1oxw_0dkNBdPgw3Tk1AJ3OwD_koGWR8Zj6NApNd0PNQNU7H286kl8UmmxmeKtfk1JgH4JvbM3F9GMJT3LXE8YlSfRr92wB8x_5KS6wCXhXEvqSb7_xcrnM5p8V-QdSlUg_BAbn7yIACL5LDGfyCd8pPsd47iENbiNYWJGpLjeCQLUGLOfvyCnSZS-PZyi1njemsdxTLhQ6CjMrzWB1ZxPLGJh67Leb_d-_lc5Yw16y32oC5g4wJPD0QslWvSDS9TMSzdP1h97812_Qr1peq8j8yDxSvfCwMny0k2yzRQnl93kEIlOG3l-8LhMkdubeXDo_1V0ss3n-jKLsHilvXVBukBBm1b1K5DrEMhlX2scf-bfOO2XP7ubGLhXL9-HVGs10eLC3ms8idBC3zZvQ4XQvrxtNx7ullB7vKl1tPAZMdu4bH-9bz3ImHSwpxEPLKGabQdsuLy3hUUbNW2-AqnuBRYyiq0V4S2WTXF7_MRH1XG-PVqIolZ9TjeSs8ibrRCDnInMFouK9FW5NwshS_w8xOrCYd7dgraPpXqek-fIPs7I4JE0wZ0yqChlB5KKEeQjhVyMp2iTkm3ZgeqML5pOdt8JpeSZAsXxeVosiQXIzy3Aw0FYu77FmLQd8Xi4UHN80ZQRAyShVX_ewDxTA6CgzUixf17hn0sweuE7PL74ed_rTOZU22RMuCfC97FOtFxMv24NtjXRNGzW1Xfus5D2QJcnZFJbPu2ug5p_jR7Z_97tWVvxkBBD62gQw9B1rARUhtXxhVHopiQFagneEkBxzUKh4TByKwWhxCelvik-FxWmtbW5foyxDvo9TccjWUmMC08-23GMKcYNqSpq1bLxhVHwWvG_iXshQYPynfOoN6YiDBeknby6tz9fefRnG5Pq7-VBp24EzRLZ5cXctzuSQ4Z74teahpwhGh86-9IEb-C3LfhZaeJzjGKVN-9wJ1P_4TdyUEMH9c3t_2_PX7nwEGipDu_o_D-cYwStjJMsgIzPqdztoll729Jbo1EQiQDkzvy165MuzGM_w6x1rwnM4vZrzBT1tApUkjjuUEN1dontp_QYPxSI4sgdPszk0SQg3jkpzFqLLvpQXBzY8cnyCStE38yJAEPfo12PYZ0YHca_qelJRi4Q7Xw8xbQCysuTUSOvOfUTHF7VM55_Lq9s2Jc0sFmQ_y7gR6tbS9W9AY32Zy0HHmlz0rp5yabSl1WJwpfdsQcYuowyi0DPxvXXmnI1HG1YaTa3cuKsWai5XP0Ydcv0HkGNH6_XUxW3Ary2CiKyz2C_0rAcdqnqSs773igHc31XgbmlaEM7JXK4cGnIrELOutgKwiV36NESbmh8ps7p7D_7MAzgj5i8Nv7P--9eSCjbAzygEh3oUEVNXye8BMga6j9MWtBZT9bTgySClRefhJ5bDhIMXHlQfL0KGp8FnNZDdDN4KjRK4dFOMEC9xKhLf6HfOkxZSDUwdKqKHKbxGlqfhS9alxiN9E_NijlJdPe3px48dFjsyOLSQ8hWj-vpkCbadzelhGh9mmhj4rNenAldLC2KQRctlnsH19MHFVxmu80Lc86eJqk07O-3oLlvdfD2RKFYE64xx82wM2kwLSueS5MTSzcLgv7-7BJSewTSbS0c_p6naoilYTPzW6FJRmkfrs3z3k0jBLSGYtm_GDc84f5MiKz28U7vxuKWl2rYGFntB41c1fumvZN77xcqpoKdAwnu5-Aaph0lOxbzzxMtQFeivwbVs14hZv7d55VpuptAwIEGCWvmwDj4x6rdUVhU5BN1XzW92p-9HQpD48_Lo4gevRigVRkscFgMHq4ninDgQENWVJKNYfHmRd7HrlfPaZ6nTGbAOgbgrm561MuyV_l3Rh1fQHYtRjGh2t7GzFVFUZW6NDh49F-UKfqvfC5r70y6J9lHbgZsvqxEj17KJ1YhC_uRmt5Gqv_A079-ITWqoWSOkXOSQ3TkJLkJuCd7lfJ1AsKsfPUTzJcW1NDqi-27QHtcvgX8_VQVbPmbseGsvjYaUQhePZ_kPCWXxNZS3eYxoxTgsuIOQES4HXsynSStsQB3GFHL8lk0aTx9-_Nl4flF_Nf69o-2ROvFvVryL4F93P5e-WgfaHIJvlfD8flNOgPS6t_RYWXiEt0Mxmxl8fS_oY4-RG3Hr5Vujw_pj0orgrziH9oOrcrYHHG6agOe-cGC7BvHhoEPqxR4VyS2Rsjm6NPFEM9xFHgH8TcH-ZTHlleLJGJq8NZrEb8t__FbkRXgcu0LS_eb_sKAg-M5qh8wYipTtQRyLzGXu56eKJ1alkRr0fj-CgywcqqEe1wecQF64LxtjUoqTwvkuKRQ1ReEGzQFm-PtxFVbsbwVC7tgApVdCFKNaQgXxJfkvJx-9STn-qdcddN2-kSfV8q1bWuLwyIb_8p7Tl8qiGGDaZMZrk_Y4PZchiYTPjGFGbjxw3OAp3klQo9jk3q3Z-dDsZe5qQtpkHMkKvON4wiXRHisaGIp83CCmuTt74adv15oplTkU0k7x1-2M4E9E-m-0NJjzVHYpiY8Jqv9-gHSOH7xjNP3J01Eh7TjZydSeKtkJDGwflB2nnMXrF_Eqn9Xmhyio1JKNJJm5GwP4Kiiv8cwd5y5Nd7GiF01vd5U0CkklUg-iCkY8iZ5l5qAb8HwthJ0ekV8FyCPE2z99q7u_EMr1nfC-jZCQ8U-KIpir44l-CaoNLwVqtYS9991grvxPxbLwHrLMt-HQ8QprNPlQ4NWerFbN8mHyRLHeRF3QbN3dWxAMDMRHo81THPskRPZu_erwGMHPJjmhPSh5ejzZLycvRZlUd8twBY4e38z1XK3Me39BgKFJMLlV0pcNsnZmlDbiFBcT6SRLlmc-kj1umb-VoO_7CZSOXPmyNy4VEa6Uzj8RJsVTzpCcCxiJPFAs3kkEs-6YFtFad2hE5lZ-cGPeYl7cBk8_r06EYQOy2_oKJ7BZLRuoAr95apXasmzsPW1I22Y8RCYoTYWWNiSbilaCaI1SaGlEkZugEwohV9gB1XdVcHsTKyAAkp48mn5guwTTXqCoaKrrNjkKDA0SVJnapOZm6XR3eTt8_sVRUtaXmNkgqXW3ebnBRklQWl5gYeKmcfe3wAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAobKDU"
+     }
+    ]
+   }
+  },
+  "toolAdded": {
+   "type": "RobotToolGrant",
+   "toolGrant": {
+    "@context": [
+     "https://www.w3.org/ns/credentials/v2",
+     "https://vouch-protocol.com/contexts/v1"
+    ],
+    "id": "urn:uuid:ca81425b-33e4-4064-ac89-058b2ed7c78a",
+    "type": [
+     "VerifiableCredential",
+     "VouchCredential"
+    ],
+    "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+    "validFrom": "2026-12-29T15:55:30Z",
+    "validUntil": "2046-12-24T15:55:30Z",
+    "credentialSubject": {
+     "id": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+     "vouchVersion": "1.0",
+     "intent": {
+      "action": [
+       "move_arm",
+       "grip",
+       "open_gripper",
+       "pick_at",
+       "run_instruction",
+       "drive",
+       "navigate"
+      ],
+      "target": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+      "resource": "robot/did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+      "delegatee": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH"
+     }
+    },
+    "proof": [
+     {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1"
+      ],
+      "type": "DataIntegrityProof",
+      "cryptosuite": "eddsa-jcs-2022",
+      "created": "2026-12-29T15:55:30Z",
+      "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+      "proofPurpose": "assertionMethod",
+      "proofValue": "z2xv8b75gXoHBRjSGtGaFiGUtCLQZ7i3f2X5GGSRnfUrwrqNt3U6yoe8Q5k3oh64cdJ6TaBhw6VHeptmhQYT8Pk3e"
+     },
+     {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1"
+      ],
+      "type": "DataIntegrityProof",
+      "cryptosuite": "mldsa44-jcs-2024",
+      "created": "2026-12-29T15:55:30Z",
+      "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#key-2",
+      "proofPurpose": "assertionMethod",
+      "proofValue": "uHa1a9RQCHvG88rBHHEOrJTmBX_RNkMBHm8UqNkXkbtMFUop_ub9s5Hw0k8-AoQqhy5TrJCog67eicLXedLa8JcifusMRK4AUnYy1gzcIICPbsvIXEDF8V7oAL94mFgBUTuuNfALepOfHPvPq5O3ovUvTla22x7Ymk0_LhruaIU5IhLv7D07EpHd-kT2yPzI4-gfbzno64asVLNnRWNj5sB5KM5uZ23UXhDzyCguP-Y3OmwqYcQK2KCoQ2mrnF_N0FEHM23jN8j198V3ggvLjlY1Nd0sIkssMwL1EZX4Jt_jUHZtPX53wHvfXAUQaMbTMdVl8tNLVu7tA5ZJJWnQGEvhyiJnDKvBY2TP_UkoeXXqMCIMuPmtJRWO6J66g8ZcO-w2yNZ8lzdEqFEJw97M4mksMrydKhrtBxHRWn8lIYTjCyaWpgsGporeAF4Y7TB3bY_e8oEpFLsBgmOBGBRXSk0f5X41yb24B4mAqbNjxpx1TH_8X2gxu2fbSxm2ILLwxrf4McIE4jgAmAqT1nkAhG3kbjL9VoGffRschmsq1MYXuH7fO7TyR1m7WoN-BgjjvcvKArpLzufQ1r7rjQALoKma7VdRYyWv72WC807YNHBi-v3NUbkqdSSCAZejQ_240Tzr-XHOKxLd2OyZ5SzHZRVi7nMlOFAdGrwj1yBa9rJYt3HapMzzE4B2o_2Did4Gun4d4gvIcB14g9YvptQpvvi0JBxf0KlRJ5KDeQ03Pl5MOoncLlAcISvrWJQVIIETsR5UgazaQqwYG-7_T908kINGwIIYsZD9NKTO6NF4l-1CXWzdmPcs6rFPkU-1OCTGabBkX8RfxD7oo4Z3hLXuyfX1YfZQINDo-jU7r5E5fFumWx2UCm7Gg2RHcXquDv3nbKMa4f_78ZdA6XXs3XIE2CfzFeWJ6vLsNwIdWLJdX_yO3VzhPDeIbPsTY_BL4rOdxHbGKOLp_EhD5dEjgZ8LeUd5p4ihfiIuE1SkvAgecSmPiP2PSdItF0qj2i7HeHNjWSx4gTri_oiZ6zuOq9-wgoClzFkVDFcq-5vTe-IxOuxNU0emtivfrc705n9SIAWzMOKyhj5b6LVosxZ2CsQd-sYtK8oikTF6ngumHQiha4s-7RcnXT9b9s9BRUSckP539GIUz3NAlYkEAFk75mjjAUl28UUssE0Mw-Sh3X7Q6j-bpUTYhRPQldcQr9i9grm8vNw1EDirxXLg2m2XD-h4lUP1Eg3TpZBAqm4ehzdEzDWQWg6W_ddPGWGXw0iv7Qo-fjHsu9ZcBSHakc98aFuznDNmf-o2jotWZwdL7pcULK3G5NsetiVXqm8H-1whu5F6jDjZK6e7VA4xngr72SZgz3LEp2HBNPV43QVY7XdHk-yPiQp7i-0MOsqvJ0yA6FDwiD4zuTNPI4w0grKD-z2ap5027FJ68MAWjcFRSM7SVLzBfGsPsYBX51eiGgYYlnMEHrfb9HlE64tAF0nxZaKEaLgyAuEPb9msgGb5jGQwMC2gzkXgC8DNjBEowujxZTubwacX5tC0dYHzBDXbt9Pxjzr6_PzHdXuC56ZM9F3X3P1jAUEEu8SIkMfx0RpKMuHaouX097oFX8ES3vvrejbsmVAcRwuBXPSY61HWF5OaV-Rx3XJk2Iaq8Vy0JFW9OyXRCGsB93w_zcUyJlEjys9lG5bs83_RBTJ4B7cRkoCLCnyzJE_L9msuqTwY2pIXRpXe7P-yuJ4smkS1DXzKaK8c0IO6Ydje3oYepcYbbWgUG16X6fgIl_JifiV_0plE0hftg3Eek6J9-JEUv1ixV4UGuZIY-WHMWNdScCuvFRqfAn9lpoKM5Ao9neDUSAeTHKZsWSgs3BOToJMYBBuiOE7Yr1J7CpKQh0SBjhOh64GONqBJkwL9mWmzX0y6QHH-b6lvzhakDjUF0D1tbR3aT4Glj-zkgbx0X7Yc8tmbd2T9NtqVPKptJfInL3QEV8fM3z22gk7Wh44IL3N5Mdoo1t332pwODxtmCZlek-_IobFK3EJRzuR5It37V5zpBgE85OTsSHFXMuCMrmRH0zyXogoLrFSyzSq6q2J6gc52RidNnZ6-EJg2E9Yu_ObH9_t6B5fD_uX9W0c_43wC6xRou15Y0C5ANi4CFXLzB9t2jgPSVP1o9CphyuNgAYABBg9yO8d8PxBC-rKAz68xJA1NcuTw8FjpQA6eGFrsJjhM3P-8j7fHGtQQ3O129Qj7Pam_QzLvLVD_ed6x0ffIJd8-jM0L9CEMS41y97Vx3FdyBXMf0H2OaWAJYoVoyK6cOUQ8KNOquGxBWCi45qeZFSPGpT1ANwRxlH3Q6bRC6DUJlXuJy4YVasqpNHDqXHNEiDBKHjbBp4xaG8j1eLkmqJdLxCD_1gwi6c0ivXHkJEWNBmIrpWrCOK-qkSSGyUFMVOtTGRyHzmIGLA2lzbkIEd1gnPmSSJ7RFGFUtcE3t9sXeaJYs34w09nq_GDOjke2y3V9naFN6nibgGjEZLZ9BC6QLdRJd1FdJIPqigtejLvKF4HEojfju6kJyYyUpAv3qoOI6x_xQkB4t7JWotxb6swp4RktHxKlRVJ48O9xK36V0Ap7JddsS_B6UYwbcIyJW9CHJwAw9n8J3qHvh_iTfb9SN6MHRGxV7-7VzQOXTd__KjEFgfkmItVFKNLtxTcCd1daT9uUzZt05orsFcjbTyXGUsIFQnzJWR9zio_vRDEHBK2XfiVViPsG7nQ4jgK4e-5jh-oTFtsHbe2kYlCyMYtFor3VZpu0RL-EwgbxXsuSYVEk4a02jYVMXkZeivaM3rbp5bgJaE_pD8HdmbZJ2pK0rlogflXLLXNOZ0VoKuC4GZ05GhFWnPoVO8wdLcq_XmSofSoGUW2MEQI9qRuvxN-XdT2ypmryFFbb_UztZnANwJFHi0AZgQU9HU-nAauKTOh_rl7wFfZJvAeN_rRm4g2-JMlZ0ktx94OyY_qzY5ylOylaaq1mVaOC8qottiP6SuhKWodQq7_Qic1LD1i6uE545dnaulFsJ2g1g2CXWS63VTJ92dmOkiKcDQtT7C_IuD7aX6mLmkXXqukGJpgCCX0CfIePtIIQTIIbYibJ56b_1L-nzN_INVHq3uMTM4O4BBggaICExPlqLj6m-9xk7dniNqb_JzOvx8zE8Tm94lNDn7PEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAkXIy0"
+     }
+    ]
+   },
+   "areaGrant": {
+    "@context": [
+     "https://www.w3.org/ns/credentials/v2",
+     "https://vouch-protocol.com/contexts/v1"
+    ],
+    "type": [
+     "VerifiableCredential",
+     "EphemerisScopedGrantCredential"
+    ],
+    "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+    "validFrom": "2026-12-29T15:55:30Z",
+    "validUntil": "2046-12-24T15:55:30Z",
+    "credentialSubject": {
+     "id": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+     "grantId": "urn:vouch:test:cell-1",
+     "region": {
+      "type": "box",
+      "minM": [
+       0,
+       0,
+       0
+      ],
+      "maxM": [
+       1,
+       1,
+       1
+      ]
+     },
+     "physicalScope": {
+      "maxForceN": 20,
+      "maxSpeedMps": 0.5
+     }
+    },
+    "proof": [
+     {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1"
+      ],
+      "type": "DataIntegrityProof",
+      "cryptosuite": "eddsa-jcs-2022",
+      "created": "2026-12-29T15:55:30Z",
+      "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+      "proofPurpose": "assertionMethod",
+      "proofValue": "z3ZFTZUhFXH4nkUo2vsKdJSPvwHiZgiAFVYrdoGXpCLapaXtmWyg1h1K78XwnWy1r9Jnjj9dgFXJk6drWaHo47nnb"
+     },
+     {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1"
+      ],
+      "type": "DataIntegrityProof",
+      "cryptosuite": "mldsa44-jcs-2024",
+      "created": "2026-12-29T15:55:30Z",
+      "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#key-2",
+      "proofPurpose": "assertionMethod",
+      "proofValue": "uzls_IKe4oebDbQ2ekhm2qI00zyj1jGvm4aUe6ToMz8AL5MnoDro6jXDt82DIer89R4-KdSk1oxw_0dkNBdPgw3Tk1AJ3OwD_koGWR8Zj6NApNd0PNQNU7H286kl8UmmxmeKtfk1JgH4JvbM3F9GMJT3LXE8YlSfRr92wB8x_5KS6wCXhXEvqSb7_xcrnM5p8V-QdSlUg_BAbn7yIACL5LDGfyCd8pPsd47iENbiNYWJGpLjeCQLUGLOfvyCnSZS-PZyi1njemsdxTLhQ6CjMrzWB1ZxPLGJh67Leb_d-_lc5Yw16y32oC5g4wJPD0QslWvSDS9TMSzdP1h97812_Qr1peq8j8yDxSvfCwMny0k2yzRQnl93kEIlOG3l-8LhMkdubeXDo_1V0ss3n-jKLsHilvXVBukBBm1b1K5DrEMhlX2scf-bfOO2XP7ubGLhXL9-HVGs10eLC3ms8idBC3zZvQ4XQvrxtNx7ullB7vKl1tPAZMdu4bH-9bz3ImHSwpxEPLKGabQdsuLy3hUUbNW2-AqnuBRYyiq0V4S2WTXF7_MRH1XG-PVqIolZ9TjeSs8ibrRCDnInMFouK9FW5NwshS_w8xOrCYd7dgraPpXqek-fIPs7I4JE0wZ0yqChlB5KKEeQjhVyMp2iTkm3ZgeqML5pOdt8JpeSZAsXxeVosiQXIzy3Aw0FYu77FmLQd8Xi4UHN80ZQRAyShVX_ewDxTA6CgzUixf17hn0sweuE7PL74ed_rTOZU22RMuCfC97FOtFxMv24NtjXRNGzW1Xfus5D2QJcnZFJbPu2ug5p_jR7Z_97tWVvxkBBD62gQw9B1rARUhtXxhVHopiQFagneEkBxzUKh4TByKwWhxCelvik-FxWmtbW5foyxDvo9TccjWUmMC08-23GMKcYNqSpq1bLxhVHwWvG_iXshQYPynfOoN6YiDBeknby6tz9fefRnG5Pq7-VBp24EzRLZ5cXctzuSQ4Z74teahpwhGh86-9IEb-C3LfhZaeJzjGKVN-9wJ1P_4TdyUEMH9c3t_2_PX7nwEGipDu_o_D-cYwStjJMsgIzPqdztoll729Jbo1EQiQDkzvy165MuzGM_w6x1rwnM4vZrzBT1tApUkjjuUEN1dontp_QYPxSI4sgdPszk0SQg3jkpzFqLLvpQXBzY8cnyCStE38yJAEPfo12PYZ0YHca_qelJRi4Q7Xw8xbQCysuTUSOvOfUTHF7VM55_Lq9s2Jc0sFmQ_y7gR6tbS9W9AY32Zy0HHmlz0rp5yabSl1WJwpfdsQcYuowyi0DPxvXXmnI1HG1YaTa3cuKsWai5XP0Ydcv0HkGNH6_XUxW3Ary2CiKyz2C_0rAcdqnqSs773igHc31XgbmlaEM7JXK4cGnIrELOutgKwiV36NESbmh8ps7p7D_7MAzgj5i8Nv7P--9eSCjbAzygEh3oUEVNXye8BMga6j9MWtBZT9bTgySClRefhJ5bDhIMXHlQfL0KGp8FnNZDdDN4KjRK4dFOMEC9xKhLf6HfOkxZSDUwdKqKHKbxGlqfhS9alxiN9E_NijlJdPe3px48dFjsyOLSQ8hWj-vpkCbadzelhGh9mmhj4rNenAldLC2KQRctlnsH19MHFVxmu80Lc86eJqk07O-3oLlvdfD2RKFYE64xx82wM2kwLSueS5MTSzcLgv7-7BJSewTSbS0c_p6naoilYTPzW6FJRmkfrs3z3k0jBLSGYtm_GDc84f5MiKz28U7vxuKWl2rYGFntB41c1fumvZN77xcqpoKdAwnu5-Aaph0lOxbzzxMtQFeivwbVs14hZv7d55VpuptAwIEGCWvmwDj4x6rdUVhU5BN1XzW92p-9HQpD48_Lo4gevRigVRkscFgMHq4ninDgQENWVJKNYfHmRd7HrlfPaZ6nTGbAOgbgrm561MuyV_l3Rh1fQHYtRjGh2t7GzFVFUZW6NDh49F-UKfqvfC5r70y6J9lHbgZsvqxEj17KJ1YhC_uRmt5Gqv_A079-ITWqoWSOkXOSQ3TkJLkJuCd7lfJ1AsKsfPUTzJcW1NDqi-27QHtcvgX8_VQVbPmbseGsvjYaUQhePZ_kPCWXxNZS3eYxoxTgsuIOQES4HXsynSStsQB3GFHL8lk0aTx9-_Nl4flF_Nf69o-2ROvFvVryL4F93P5e-WgfaHIJvlfD8flNOgPS6t_RYWXiEt0Mxmxl8fS_oY4-RG3Hr5Vujw_pj0orgrziH9oOrcrYHHG6agOe-cGC7BvHhoEPqxR4VyS2Rsjm6NPFEM9xFHgH8TcH-ZTHlleLJGJq8NZrEb8t__FbkRXgcu0LS_eb_sKAg-M5qh8wYipTtQRyLzGXu56eKJ1alkRr0fj-CgywcqqEe1wecQF64LxtjUoqTwvkuKRQ1ReEGzQFm-PtxFVbsbwVC7tgApVdCFKNaQgXxJfkvJx-9STn-qdcddN2-kSfV8q1bWuLwyIb_8p7Tl8qiGGDaZMZrk_Y4PZchiYTPjGFGbjxw3OAp3klQo9jk3q3Z-dDsZe5qQtpkHMkKvON4wiXRHisaGIp83CCmuTt74adv15oplTkU0k7x1-2M4E9E-m-0NJjzVHYpiY8Jqv9-gHSOH7xjNP3J01Eh7TjZydSeKtkJDGwflB2nnMXrF_Eqn9Xmhyio1JKNJJm5GwP4Kiiv8cwd5y5Nd7GiF01vd5U0CkklUg-iCkY8iZ5l5qAb8HwthJ0ekV8FyCPE2z99q7u_EMr1nfC-jZCQ8U-KIpir44l-CaoNLwVqtYS9991grvxPxbLwHrLMt-HQ8QprNPlQ4NWerFbN8mHyRLHeRF3QbN3dWxAMDMRHo81THPskRPZu_erwGMHPJjmhPSh5ejzZLycvRZlUd8twBY4e38z1XK3Me39BgKFJMLlV0pcNsnZmlDbiFBcT6SRLlmc-kj1umb-VoO_7CZSOXPmyNy4VEa6Uzj8RJsVTzpCcCxiJPFAs3kkEs-6YFtFad2hE5lZ-cGPeYl7cBk8_r06EYQOy2_oKJ7BZLRuoAr95apXasmzsPW1I22Y8RCYoTYWWNiSbilaCaI1SaGlEkZugEwohV9gB1XdVcHsTKyAAkp48mn5guwTTXqCoaKrrNjkKDA0SVJnapOZm6XR3eTt8_sVRUtaXmNkgqXW3ebnBRklQWl5gYeKmcfe3wAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAobKDU"
+     }
+    ]
+   }
+  },
+  "byStranger": {
+   "type": "RobotToolGrant",
+   "toolGrant": {
+    "@context": [
+     "https://www.w3.org/ns/credentials/v2",
+     "https://vouch-protocol.com/contexts/v1"
+    ],
+    "id": "urn:uuid:cc540629-65d6-47bb-96a3-05ff63fccfc0",
+    "type": [
+     "VerifiableCredential",
+     "VouchCredential"
+    ],
+    "issuer": "did:key:z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP",
+    "validFrom": "2026-12-29T15:55:30Z",
+    "validUntil": "2046-12-24T15:55:30Z",
+    "credentialSubject": {
+     "id": "did:key:z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP",
+     "vouchVersion": "1.0",
+     "intent": {
+      "action": "move_arm",
+      "target": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+      "resource": "robot/did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+      "delegatee": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH"
+     }
+    },
+    "proof": [
+     {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1"
+      ],
+      "type": "DataIntegrityProof",
+      "cryptosuite": "eddsa-jcs-2022",
+      "created": "2026-12-29T15:55:30Z",
+      "verificationMethod": "did:key:z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP#z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP",
+      "proofPurpose": "assertionMethod",
+      "proofValue": "z3Vk6zTPBH5DZ2ADaDYnevKaXZwmpMV5geperTkb8Q7U3in5HspxMQwkH4JVFh5tGrHNhhGQo6BSADe6eoR3kYVi1"
+     },
+     {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1"
+      ],
+      "type": "DataIntegrityProof",
+      "cryptosuite": "mldsa44-jcs-2024",
+      "created": "2026-12-29T15:55:30Z",
+      "verificationMethod": "did:key:z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP#key-2",
+      "proofPurpose": "assertionMethod",
+      "proofValue": "uHq3s7x871HX0z7trREoDivhYaYcNe5IOoKry42EPVywjYCC33MxT0EMGgcusaQhjHgm6hTaQLlHBA_MVn7RYDV5xFkXfBjNrAd3uBx3DtcWTlRO9Qr75nYzJ2zR15ogYTku2uuOv72g09BXDVQ-Qp2LUDAyGWV-u1ee-whbSVfrxkVyEtcSmXv2roojqAwZB6BQqFz-7P0TgvYIEk9NdUM0u7EPBk39P8gsw5xQbq-_gPOPVYzHoXQjmDpviZlpjm1-Z-6nGWp0s9SM6WVSvLbNQZrRhnCKdKvK2L0uuE4SuQqTFmeV1J7Sh4V9rjOUbuaTy7llBynXuLxOrsnPFngRtUpWq-tSWxtUjAZbwoh86xQD-Y2c4qQfDiLHSJ5MxPNvWq3XE-1R_Hbys1bqRrdS5pQgRF8kkCpvKrbVpe07inNzk8ZiScNgpfAAfAWJyq6sN7o4cUrAZpM2wF6HK1q7xh9ZQpAyc3JrMbP3a9ME-ioYoI4Or1BHeiPfaBCTipt4w7P5cPJc51edfdTVjKTcXeK5R3Ac3JexOVGItd-ogGVs1J8sUPIZBX_QiCwoTKpSa8hgqUE80MnCSlW_nTuknNDSmTqAmOREeaSy8Nb-WruJBtMj0bVB_jc_2xXF3PV__NAWLV0qziODjsf_5Ni8Ie34E7MRpAww2T3ck9QwFy7V9cbmv2ujUw7lduE0dSC464ZKh8F93j2PeAmW_ZDd-SVNysmTQburzemCYOSqrLiTRFQtVZgwUA4MvWCawV702bi8dtOMhld9SgFGlul8gBfOk6bN88H5qdtQv54IcaIEAFDIzuOrMc0GFzOK5VCX1TPKF7saapadW2nzlhVw_YcAz0VY105ZTmgszNXrJojPkc5B1SN_nvHQ0wX7qNZpnecZ9agtX96-RUmCbYJ4PZ3Aap0qumOWs7yHfo_j-VDcfz5i4xCfL57Rk2Kbu1yxGlc5Gfw3LhDcvfrrLdNC47l3_MZyD1BbfI0M0W4_hlPIgvA1zKEL1inZXMI1hrr9VK2Odw2rtCuv7YEzd-48x79naaLWZOeCc0bDNc2gQhC18Zf-9uBsOIq_W72S9kccIiyFG9kXjKNR7E8Bvtf9ibbGup_VMfyIBonBt8PZh13pxIXmUBnj_8B-U4GmkHzgHLE7wpM8WLL7uAVd24leUT81PbVpA_XV2iBMr8THnUmQ6997NtvtQNndlbt5q73G92Fp4m0irEyv-mfhm0tT4uO6n9KT-_TkQY94zQmbm9l22esCKYspQKLoaD7mDyST9h2KKV8-uSu51C7USegg31NP5Je5I3-kXZ6CnLbJi10BOUen8B5xdSgEizuLN56kVDOK5qDTFgI1JyjFHNxecD4AwyHOgMf2Qq850ZhegviEEv8XDfF8kqBw87q3yIdtnIe-1ttP25jBqxJ2RZyOmE1D_FrW9yjBdAAUmp4-YH3mdrUN8DUmJdcuvJXHhWS-nGGNB5VtZoabUcwASTAOokHbdbbnE1FtZWXO-uz72NCMG6eWJNUGaKYxtSenjLw_uW_4vRXCbN_tkevJVLOT9xG499XPh3_JiW1GcnX74m5qbZHMfKMRkRjVGM18CWR70cRfATGJxgjeyoEL7DxCWcNlJCqY2KdU62cbNZDNu9QB3oLgHwUv3m6sh0vvX6E4yvSaw9JcSPdGoE3u9_8QPcDchdFf9hLnS6NXQxqxVC5lnMI0FPU79O8-K9dA2fNT7Wv0wPPPLoqaFomx2g-NLk6J-vqxBVBi2xRbtW8MjwOka4U-PLLuDT3ABjl4q60nepdrpv2Am_RnVtZw5pBxSQEHfEYv7uukx9Oy6T3dHrQAWta0KDOmUUcWcrncsUi1363Sj4xlbhjT4-91Apa14tb3l6AMOt-HkCYAfxdswqTInuQ41zrDUcdXNQaKXpLvauI9JYtrYBGOGiJG2NEgJak9Jq5bCOxWEh_YXIFG4N0s6JjFV18Mefsl1OrlgpeZJqvQf2OgrSoKzOIDekfmQZiOq_BK_gdKrcbsbT6GsbteKje-xw19FYNld1hgC7JsJqLOtK5Fd9SccpcFA5r4u-GIhjkirGMAGLzGd3l5jtaESfsa46kaMbOlfEBGmdRKq3WtzfnL7Bo_lwZoXN-uGZ018Szwc6T0mvPxBnpB-Zz0v3vBUgfBDJVM2ljTDyP2Uqrmb9rhAcS2rKgZAT01zaGYi2v5cqY5Zj0J88jso09RyQ1jOJvtGrVh4qzL1JFcYuLRmKc0JEcHjtjPPLFprKPU4bigV7UFAeRrrFbrc6Ex8FyVWP-MwKWYBElxGw2vh_CsnZMrwGuICXQq5LmRlsfxwfBGNn77mLGTQyCGSWAnwRVB8UQ57AxJGQgwdGKB1gZleFf3WAdyoW5abChu6q_tXMkOzS3c6rYdCMIezKiq_QN5pubpnWaB-nLVQ7SF7DiERERCqBpdhfcOo60TT7x-4XVA3lXk51QJxtmiueYa-vLHoubYRSi5aVuQqfXwO6wscowcx2nWsAqPCIDlmT-aDIDYpUd7PrsgePXf4TMB_GvTPKPRE1GNiQbEaWioC4m3jEofuA_w1Ea5v-ZsqbpB9CsCAda9YQ7LRJolfWdpQWzQ3D-ywizJeBvUOsdr4345TeTYmyqXLAwU2Dyp_Tz09nf75K7sL1x20NSZQmia5YwwCEyMJgEvVmhqusI-DkV6Cr9sHXOoxHMBrtI9LmhSZTLicABhwjLbN1ljQavaY4TKUwePXcHNtypsbuWV0euPItLHWN6cLU72lPow5Ok1OXRMbK5LgysZpgyBlQpuvOvxuTP8gE6fmL7zlhjhdr3I5xz9GDNsg7rZkSMASva09b8OMscxSq-GBF6yL94bb5rXsUHoo5nkD_79KSW9obP5y7wXDyVSOLc4U1aNhNfDoQwY1KVYAj4apP_76usJ6UX01JCGYPevlNfeiZhaYSJ5vVV8IoqXIRJmT2nztkIeqA9KNUFQCV5SaJ1xTdxNxas2S2lFnKp9uvyc-ktuqsdYOGZLs57b0YaRv2jySVdWIEstBZRst5p-7IBk-e9fBlNZciBjYFVw1NcS6uQokSXtXOknqqQE00pfrwiwz2szhgPaERzy0cpjEmvkbHCgtRVZbbW51g6KkqLC2vb_O2TNFTV19mZuou72-1tvc4O0FIDFFT1ZZZG9_lZaru9LY7vz9_w4fKj5rbXGCs7XQ1PT3AAAAAAAAAAAAABQkOEY"
+     }
+    ]
+   },
+   "areaGrant": {
+    "@context": [
+     "https://www.w3.org/ns/credentials/v2",
+     "https://vouch-protocol.com/contexts/v1"
+    ],
+    "type": [
+     "VerifiableCredential",
+     "EphemerisScopedGrantCredential"
+    ],
+    "issuer": "did:key:z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP",
+    "validFrom": "2026-12-29T15:55:30Z",
+    "validUntil": "2046-12-24T15:55:30Z",
+    "credentialSubject": {
+     "id": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+     "grantId": "urn:vouch:test:cell-stranger",
+     "region": {
+      "type": "box",
+      "minM": [
+       0,
+       0,
+       0
+      ],
+      "maxM": [
+       1,
+       1,
+       1
+      ]
+     },
+     "physicalScope": {
+      "maxForceN": 20,
+      "maxSpeedMps": 0.5
+     }
+    },
+    "proof": [
+     {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1"
+      ],
+      "type": "DataIntegrityProof",
+      "cryptosuite": "eddsa-jcs-2022",
+      "created": "2026-12-29T15:55:30Z",
+      "verificationMethod": "did:key:z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP#z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP",
+      "proofPurpose": "assertionMethod",
+      "proofValue": "z5VgdVr34ZEEEeCBfwmzS44Jmmv2mpVfHUhUD9g6BTXG6cCVJtYgYsrxuNQQAiMyXbNQrZf8zoshcfUF4iEJeyuFV"
+     },
+     {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1"
+      ],
+      "type": "DataIntegrityProof",
+      "cryptosuite": "mldsa44-jcs-2024",
+      "created": "2026-12-29T15:55:30Z",
+      "verificationMethod": "did:key:z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP#key-2",
+      "proofPurpose": "assertionMethod",
+      "proofValue": "u4ZsZ8IIT5tBUefPHYADeLc1LdE7ND-wT75_Qe4R99Ks3IL5nJUC9gDU8FIdZNomOmrdxYEbKB01ZmVPzglVBkJqnfcQrwLkd34MhiLM3Xfh70oRLseuPGwle6Z9ThHalwQJ-UTvgEUUInTaE59oRlJbODfClTrOvKaLDX78jl12TyN8sXV5rrNdwrKWiCiZBQhuUICEDVQYjimvtmeIV8mzwei7SRBkI68OBzdEIaU6Ul683bf3kaJOHArlZuRH3WALOTdSbTWSUh1OQvvdOSTUo0RG_CT7DuXO4lYMmRPAxwLqc9sN7DB54kehLsmgAkNfP1OryQWSexQ4S8YG0ULFUQRAE8P15PG7ROw-8qdKRUw4SADYoB6yNCi9tzsMg8fvjERNOiFJBBKT8s2G8LHlvRXbigc8mNEq-fn03_IkP7k0dEH72qX12hRE1mjhgFYpFDQfj87QxNTnpGID2p6d8hwcxWoN5Nx15KgZui6f9wQeRip8BmL-vSp_R9S__fnxBTdL78rWbxkAMzCQMdNCrAsI7Riy_cLxBIOoZYL4vzxvZBFX_5xDdKWXXxwa339ub4fBl_pynwQtH6HaIE8q4NFK6MJx-KX0QZH7pPDoN4fXRu79n62Rr2Akk-t3Dy0UPjaiLu_QOTy-suT5zcSWI-nMP61736j6zdVwxDrvsqoGPH8VOPbljJrDn4YOiaaYmGgikI1rvZsnHWLEO2rs0QaOk832Th9CB8kRVc0e4an6IDhhvCLZsdLVeew80RyHuNeJZJP-LQ_Rl6tTHFuTNxWENI-POMzCgFbU9obWiRdPu5SaL49HXzTbzhUmUmPJ4VmzxuaGgE1uiupeC2btTaF9WCAClksw87AvDVtXe2FOmhq475xGmHvDc9aQYQz3edeVrTN1A-r3i6wixAV_bp4DfC4MDhLq2WgP4BwrdzS41yW-IT3YsjLb_sTFWHdKqc0JGGwW5KvIhP12Jz1FaASmfH9ZATpmqmiI8CxXQWRaftnkZYfClMeAw5e1lzoOmFPwI-ACd6KcOVS54mfMh769-WF4NwizXey_Bus3h5gbQssOk8sk-lPmDF9P1cHundLp1f8qKoALNfiUs2D8BjFWPTrhe5olVlohLSyaq5n8x5TGGKeVq3EMxkJX0R1Rus89CwfGZCoFBWylPY-MQWmf11oYBHeIKyjD4LGprs5PBUp2QxEXMODLh85Dk-GFbldfyLw8cqvXiEP4t_G83MVcDjorBE1lw6G09Sa2j864Kb0CRMkyNvMvUzVZ_8Q_scVg7ZyfJGu7Q-3BRB6-NfX0tr6-BE7GUUK-BzvJCqr6Wz82rrfzPuNUJr2WG_XC3gKYb-CQlstMlFCjlwSSWzc1UV82P1qO7SydHTKW5VC56w4qJVLpvOkepPLOL6tXgkvRt6YVNZnTspsxGB3aUwUhBhXt0NX8gcsjLyp3t2QbzVyJ01oGaMX1V5gmJTt6MDKdWBz5mndWVrK0kshqP9hhLqONt9lQYejrQ0v8M_BHBKzk7Z7KxUeYh8e1FtVzy6rjVKmDTyg_fYDryn9f2bOGTuTsn72u3h_BT0bnDYGquZF8CXAWZ0HpFUfQ2X2D3A2s4Rz77XcN1BGzXr2naehKYABM61lDB7OnykH4TKBH_gAqxamKWHr4sCzxc8TnQ3VZ8Ko2CVYoEbp0quLg0ab255QBizyD9_1btlQKzHxgwy7kIVrV4E7_u9AQOXtgJfmuGQz4kZZmYVmj0jaY81hSi0alwUDUf-knYKaAE0gBoBX9kyP7TFLJM5w6u0t_GOidXB0eYpySKT9BYU7Oe0LhQLbPit07EkVMQAY0YXcs_I4zKE5baP-6j1BBR9RuKyrMYDhmqKCAUK6x1HvBlkG_-sXaN2-JgE43WIgCQggk9j6hHmKH7sVx6kqUXsdoGRc5FHx1pYbfTu-VUeyF2glfq43GbiMi1SdzoaOJkw1UcHDxvZH1tbDemqf0sQI0Q2jBc9DsUXDmnT9q3Wi5z3GVDCmf8Hy1AkGYVBmO5o3CGz1p_ZdAy-3723V6vfFbNw-DZjFt1GCdeQYkUqSzltEdeMgaSJyfbgPPvao9pHCB2ghqmhw228eK7ma-doRUf7z1EounM9EARO662A7nzIBP-btqvatkqqwlixMXqmY5mNqfLbTMi2r60y0xt1dmmI6CTt710PSrnIBkBgSnbLBSIqPL8fzmZzIFq4znDUXH30JjvM6KjOMoikUJ3WCPBFO4jH0Fb2SxOyQuSEENhRIbCxLsHQGDthfhgoeYsSNv3NiCUADV-6kPrawZapXbHJVP0aI-FLhxm6k3HKrZXIDnnO7S8NbHDB0sCoIN5nJNYBgYifNyX8Y0IgtLHOflCA9eOjrZG5K1_oU9mQ9s_B25U3NOI7MrjwhAFke2dyibUm0AA5GiTk-o05iB5UY45nk0IwP4VI3YkGY28OnvJiOfBV9jJoQIac0AsIqlkwAh79Kjkkb6MiV4qakgQpnPYn8-UgpZ-y2-FU2vDaXfBJqjQ1meC1VReVw_RLvIc9XjGdiV11yNUWP-6mhm9Ey0m5fqF5OuKONgk7M41tO9rnRNmbhdrE0Lk-liC1Mv5MZUnhoYbRGTcwVWsm_UEkJs0iqND774Syck0SBwuwCJCcwLaxnqc0B9DvE9UiXIissPolquxdVxmBBm2imZ-qlAF7SjCPg99TUSTGaBPl4jq9UUwgGkcc8W5WABQ3ZtvQisvVSBnqYoFvjiUqylh45a_XyM05TndmVy76pm0o4LZegV0VOc7JqVqamq1SkN_s4XThBJPhsxFs-sq4MlttqmVJEM6jX-QYxeEw6Z5S3S-qo03JdLcBcioWRQkZoi6FC6U6Ou1bp7oBIvKhEHrfqu_iDhzdV_byR-MXdJbCGeyHiyywxshInhMmCvAoRtNo_WOEZ9liGk9k_OeO72dLov_Zczioqj0y1nrQR-7wlFz2blF4IpPGCOQ8vpOZwV2CYXCaY_sbdM6F5RA6Rc2h-jtBMZXGfTknW44toKFf6CpKqpaYWGN-_cqyUNB2bpbJczZhfBEERyJ4bEyXdBoNW8cWClv-BFlzMns7xJWYugQ7h6QAooOEQLbAlYGg28PHyctOz0_SU9mcHqDhYePwtXq9PUAKzhMZW54gombqNbb3ub5DRARHD9lo62us7m_wsPQ8PcOECYzPERPWXB8gZy5ydzj5wAAAAAAAAAAABUlNkc"
+     }
+    ]
+   }
+  },
+  "rateTwoAnHour": {
+   "type": "RobotToolGrant",
+   "toolGrant": {
+    "@context": [
+     "https://www.w3.org/ns/credentials/v2",
+     "https://vouch-protocol.com/contexts/v1"
+    ],
+    "id": "urn:uuid:ca87703e-6428-4b67-977b-c921ebd8af3b",
+    "type": [
+     "VerifiableCredential",
+     "VouchCredential"
+    ],
+    "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+    "validFrom": "2026-12-29T15:55:30Z",
+    "validUntil": "2046-12-24T15:55:30Z",
+    "credentialSubject": {
+     "id": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+     "vouchVersion": "1.0",
+     "intent": {
+      "action": [
+       "move_arm",
+       "grip",
+       "open_gripper",
+       "pick_at",
+       "run_instruction",
+       "drive"
+      ],
+      "target": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+      "resource": "robot/did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+      "delegatee": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+      "rate": {
+       "limit": 2,
+       "window": "PT1H"
+      }
+     }
+    },
+    "proof": [
+     {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1"
+      ],
+      "type": "DataIntegrityProof",
+      "cryptosuite": "eddsa-jcs-2022",
+      "created": "2026-12-29T15:55:30Z",
+      "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+      "proofPurpose": "assertionMethod",
+      "proofValue": "z5RLVr7UD8Heq8eUQc5Bktuxc4CaqosXxsV6exDPcfvVq4fiPssngYyj6UvLtrPqGw1DGBxk2ZeDvbDyaJWTguocL"
+     },
+     {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1"
+      ],
+      "type": "DataIntegrityProof",
+      "cryptosuite": "mldsa44-jcs-2024",
+      "created": "2026-12-29T15:55:30Z",
+      "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#key-2",
+      "proofPurpose": "assertionMethod",
+      "proofValue": "uvjZ4tCuVLqS9CjnI6JRFvg_VwBaJaaGa_tekf0FSsPqdP1ufm1IR_TSh7gqEjTaF3b74qG0NazO_I0ehYEoQteOxCITg1B6jYyFNgKcRES4W0PoHDuYdm1LDw_JG2DRPXQ-h9GIEQ1SAWmpimlm3NDFSOacphZtMqEpX_n3LKm1D4QpI8yH4WsNYv6Hi7RvSKdI5e4LkyKtjcLBUam_f6iN1oMfO_iIEzzluKZdKS1q-OceORm2mMUHeH8PWVciYi1Npngxj9fqQ71TToZUkAQdpY9os4Nk9e5A-P1yybr5WB1jdN8o9yo97laFnlim2Lv7_hAmMHahEH0MZVk5mF3WAZfzDguNwXFmcCyYTk054LndXP3x9yLjiZpfliQH2N_6mYfJxPKdY21HolCXQDzxbNz-11KmO_9BG7Idq1YJHffx6-QBYliZeDEPNIe3uFiDZlEb5Ebkpuos13hhxRrMMWh2Dc7Ea2vMDTzXb1KZ_XQyTYseHkZZFGkryK7iJNbg-5VvjAihidmz_DuJPHCnFLbX_Flmn7QDdoBs9xgvyUlBSnRgaiOaX8aEyCM5DPQZxui3EQ_XxzQdwoUStI5X8ip-rF3hRcmJvs0CrdGyyB8ILcqv8OnosiUDo_HuqnmaC_5B0fXM_cckpLoUHuSGLFqpzTCJXdYeo_0zwqHOn2gxPL_t0vtwy0aijNo_wH6h5XSMBawGoUYUp4N6STxCLgBW8N6nyf7u3pPnHp2SpAomvjVD-zUqXKH8oSUsSJZvLPg-luFhpeLxUJ_S9_yI0lzi5WfXGItulXN7RkX0wvHgAUVlxngLq2gdiFVnip8QZ2AljNeevdTdr9FfbOJyUDK2DuiYPfWAQBcAxatXgP9K_gGLk5hbb1_VdLQlNzOlHxYFYh1aiXXk4Ochbc0c-Ta8-AGztXt1dxxU8Iwf9z7unHgCvySXt_gz8oT_OcHlJTJAVx23T_KNb5JR1AaaATIWgFC6kl9Ou38NkVzagBYih0bY6it2vmcC8u2colnhGWMS1EgvJ_z6SMD4q0oTXScGYmlEJzdlpupYUTSVnH-ylPi9PZqOjt3EsTAfdACfKgmnbk9Rt3iDl4sxvDDVIyc0urS2As53QsbQ9Xsqq-yUHSV7lAzZw-ZSb6Wvv4E8ZF7b4nJnfvrJVHAI4BoejSyB9p-t_OCKlLuBKLW-7QGAawhwCLrwUCptym5VPlhQMO-AGD4aXGkw6y2SmXDwGUM7PPJWoGlA4mX-XLB4dSy9867ru_nG8hhIG_QZELL3u2PJY3PvxztD-oHkZJlMp_6vbTyYCZzpIEBCN034JbYgZbPJNH6HWK0YtiGYYBBW-iLdizgtHqxf5ght8Dy1IaV7t8uXA4fUIZNAkXDVCI-fhh2nzT4b8GxUFISJT7PBJ5hykAnBHeZzbrn_JXPPb1Ou1badLnZRG_wgw-S-Sa5sA7Ooj9mO2vCnQBPl4LTQ6eXlpB4IBvDs7HJreHbkehwn1EkJ8_BRm6tNnhm4Kv5WZNGr3cSt27gTnf3x-p-DrpPCWzmSyOYdeDl-NqzSuRBntpiIMrieT7qWLy8WHnuI9AkMNC3PO5ReGRgKWaUM_ob687mwjUz_ze9mN8y9IkjegxrGn90R_Kzw_dD2-N24zH2tqM3aYaGUJaeV8i5xb0iBuU9MlQAFAlic5HjJvXiGYTAe5NFTutkEvhORMxlaJ5IoxcYamzovZMGioM7KPhVTIOySZV-bLI7OG06YG5lCt1o4WNJkoPt3UXZCogCUl3ViS1K61YVfJaliZtvRoSejTCS4OB54Oth45SPaGzQgyjcaRNL5ilZEZowGNzUspxRw6FFP3J_JaKJBnePCzrOz7AhQl5AzswxQC1t-NNoZEY2siDyD8oxD8IgHnSO_Hb-aottTOqQIVHlnJFw3k3aR0i5UmrLInpVY-DPhjpHU9Ki1-bat6ys2CtjEWnxxsIIiNREoEJmu64XIZUgUt9tF1VAvM7fiTP9XGYyxsGQ2mgjgviQCxPoRCetj4Xr3cKapotDdBvGjeTiGLbIaguZ5H47-W5UHoHpGKIJNjIwwUInXTQuCaa1KeCb-PzEVaU6p81o1CoI6f0PnyOMeoVy7Ri0XzRW6wtqQ4--2bK06TJFVMyrBG22BBGnJ35OJcUJ8gj-v_w0TKsp2CrQJdFLeLSBiLClmjMVlEf5iAD2UGJ2VXIHA2-D03HiQlSEGFQUngeTINcpnWIA0IDb40D6UHjZHLzxNFPyaiFWfilly6T2_ebRQa4Cl0h5AThptDkuJ25hSFmEBprxY9FxzbOvbYHowhwq_vBWdGQVBZxQDwoJO7xKQE__CvvY8Kb-JPCEcQjqyvgOoSOgWmQCHKzwnwxSm1oQ2SUL__txU0BW7CZokV9MqzwAdnRLCBYLXiVmVdHJJ_Nsa9Tv3CYWpX0HXvWASHQ412hXSeF4aMnid-Abm4Ny4tAJ90uVj_vLsg3svSXt7dilCE-HEcSai-AWKud3MDueHZRpHia8MS5THk_TIwU7bwcErV4a3ovY7qFR96cSUEySOMShgr77Zz5YrMWDZD9leHaroXDN5Jggnz0KsT9wLGskcQajYeRPeQHcENyqqXQ4GNaAO5RXqmPJU_rNhJroVJ1DeUL0iL6rfQmYNewl1Mhoaj_apGdihC1CcAS3t2INGV7HU89qt0-z8aCnYDbr9YfDfyTM-2R02OpZ52GzeSiBkj_SWVVnl9ktOGxsUkYUBqiM_qh445sk-dKvtW3SixPnA2ueJsbuN65JD9wh_REbiiFMcHIE-xySyN4fA6YqKb-8wx8B0I_7nkoegbfDu6cGgEtl3i44jNqJJ4OAlxTwN0x1nqtExCGXzWFXlK750YdcUE74dox0ldFn5btsHvvtE5XwSWoNXxmI0zeTwgaUKDsyU0cBKp0ghQlS1gr_Ls1dkRawsyKM_6ni9714auPai2dPOnoEbqpJJnocAgHz583U07FyHtYuoSjBXuWAC_WQntDbDM6QamQtZGed4QPvDS16bU65vmZXhJqpaEGntXQNnmQGBew9Pam3rf9WCrcYcu6czSO8rNT2cqfRPTro4svwgwKliEcRG5gCPygmIcaJoDCg0tMzY4P0ZWboGeqK6yz9Xg6hwwMjlHS05hb4mKmrK2w8rO4AMPLUhbXmd8fYuUl5is2t3_ChIvV1prbYaIoKGouMLtAAAAAAAAAAAAABQmN0Y"
+     }
+    ]
+   },
+   "areaGrant": {
+    "@context": [
+     "https://www.w3.org/ns/credentials/v2",
+     "https://vouch-protocol.com/contexts/v1"
+    ],
+    "type": [
+     "VerifiableCredential",
+     "EphemerisScopedGrantCredential"
+    ],
+    "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+    "validFrom": "2026-12-29T15:55:30Z",
+    "validUntil": "2046-12-24T15:55:30Z",
+    "credentialSubject": {
+     "id": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+     "grantId": "urn:vouch:test:cell-rate",
+     "region": {
+      "type": "box",
+      "minM": [
+       0,
+       0,
+       0
+      ],
+      "maxM": [
+       1,
+       1,
+       1
+      ]
+     },
+     "physicalScope": {
+      "maxForceN": 20,
+      "maxSpeedMps": 0.5
+     }
+    },
+    "proof": [
+     {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1"
+      ],
+      "type": "DataIntegrityProof",
+      "cryptosuite": "eddsa-jcs-2022",
+      "created": "2026-12-29T15:55:30Z",
+      "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+      "proofPurpose": "assertionMethod",
+      "proofValue": "z57ACzzLyseDxMRnVyAPRX2hnhVBiQN57xqs7knrpqRpwU8JUYjVzvC8LX34JnyQ7FQ5WLqfiVu7HREoHSSFT5bGR"
+     },
+     {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1"
+      ],
+      "type": "DataIntegrityProof",
+      "cryptosuite": "mldsa44-jcs-2024",
+      "created": "2026-12-29T15:55:30Z",
+      "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#key-2",
+      "proofPurpose": "assertionMethod",
+      "proofValue": "uwb92toznZZfXWoVN18Z8A_1Y7slsRQ2Uw6BgIgbcn2CL4yganeo3J8acq_pPlLwAo7_M_PYVfTFKVfSBoNpcVT3CPkXNRvOqUbb7EJSSbX3ADZhl3WPwkQO3STRLMSHwpAw7X64bvYa3hmX2EcaDPyKb6FgZdaXm-Lflqm-CUbnXVHSdCcXIWLHsJVJgVB6tS3OGdoW-cBze9yQiaZkYugO0bjFvCLDp7K-W-L5d90dTOOHuceKi6IWPtX60l-xVVCQIlY_sFc3jcP-x4oclKquHvVMWRqpktn6wRhkYrH5rrajj6A9OnWTSLCbFWvHEJN-A-yj0u8Zxa_BKgYOwPrMqkJNF0IQU2d36s_r7C95AIuMOQSNAkWYZaNC5JhaAkYXqGSdaPSaoW4E0-EJP5eru8P7Eu-3j2UGtUpEY2bkfXMwyIlamCW8eY_7nKtBdy8CaWirs9nuoBuDxa4GEgyqnVeRl9Xh41TNQ72MakT-yORZqdTJJF1m0fB5VYYwpk8p31tZwKw2M5hVaVbW_BDLM6HJuNmKgDPMl1O_QqA7EBfz1ocFqq8zyMF0t2PgpesSS_R82mQ90yVxuX1iqOL0y4GZTcZKC9hLpaaQ1FprnHSCI91TlvVSuPm1GJMSOmA-hQFF5kXVPb1lIPJ7Ck99t-hS4GUTaG0h7kWG6ENSFrvrIPgtZxLas6D-3ji0KI074gWlUP2H49mMLyWWrwbR7Zk6OgjEuKtuqmRgIUVgaN-Bsg4eLKrTMxiO7ykSPUub_FAqgfAREDhNR4l4GmOkdd2tcNZcWfQCqFLNJSMB7KHzqlKKClbtUgyQXXRmCTDt-mKt9piYjjPH6_lrru4F2KqdQTm68YoiT6Di8HtsgwjubMAK6tgjZ3SUq80aP89idzQq9j36maRJ513RDA5wQ-EmqWxj7xp6bT4lhhyY0ddfvG5io2CSCHY3Vuhe-998lv3_uv13_R5kUMTVkDCtRxAYV_jg3LZvEdEnG2sPhe7efH-WtEWvMob6zsqYXs_YOgHWVHlESS88adCNzCK-tEz8y6e4aB0_dZsz-1VLT7hCw0FBgp3Lfsr1Lqgu2lFJ76ckxnFWSDC5AOWoyJCb6V7b5DxqZfAiFXG-aF9HFr8pW5jQ_YDUdmRo4z1mKeg7BAWEwAJOsYe209t15s2oD1QpUllc0qGleVWThzh94XK6mz-qNmx85hbTrdMqXiGqkVysSnljNtOQD6ojo5DA9C7byP_zdFHzOJSqpVruoIy-EdmjAZom6rmUpoV53jjTLV6TmCxkNTMxf3qdtMzcOekddegV8kwvK9K7V9uPTuSru3KOKruka5hBMMkT1jrOp6vd9t9ceM4wrdpMllpokOB1S4bF9SwSecgasawaH72PUtU87lK3eyGvs0M4qGP1RJfrLBelA2tUGGTTRE8x9a8HpHIMb58rxDX-1TFeuJeNjqAactB7XmgvxXRjqnwltLtOixhl8FRc12mlIxCrTh81SmhFr-MtwSbY1AxVHjuC1HeT8OyEb5hBbl1ki3Eii-n74qn49XMqyL8idr0P-FjqYTWslPN-bIwBbDKwO4uSneZJV8--gAIfLUEfrKEHm9D4t0aF7LSDRr8bsEZUC3lFqNtXGU_2DT883B28f8tRwAZLZ5AxhYazrwegskZ3LjI3i1AzC4vv2b7iQSZSJIhXW_tLy1kEa1zqef1Xi5Em0oZySUNe6WsnH_Hf--5Ckb0R5RxAVzx9UI8nMB2avjdcNlq4WhjOESaTuAdaBwQUgkP1l-B7eHKJuNNQv4VaMtDPL0JOhatHTxb590-1JHFW17xNpItBdESRDPq80783Enf22RqVHBSBZqRoSrB4rMl5zQ1S9fJRkQfxiLpApWf-GXWwmPuq6jVfjY_yA8vQgSecF7Xt2h_E1y4QVwHksNeUjHiwXy7PnuA6FzXdtKQvUafKlDB1WTFw_rZ9qvAoibi201jEN22bkwbHP0-fJJs0WnHwwCZMdyKMaI97qrhBmxBT7taeGHHcCTJ-UKmmuJdd-pQGI1kUg56mwbIMsYkJeQZQ7vGv-IQnB4vLyg7jF5hdElQ17VW62-yr_XxWnpV2N78eoVrdcSQhGvPL6S1rWcMb6Aew0Fj4F2dMaVLB8vKf94aQRCVtCdTiUOcpiFQRUbytjCDnoC7qvCqnj6duzhDImkntJ233loxfsp6RJwlYv0jAFlyekh_vUW3pgTSrQrmMsr71hdeWTTHZxd8wuEbgSVbKWdEMa_kISfEp2J2ph_KSY3M_39Olu9RrzFuSSo8c0Ha3-j-daaQiQ8FAOyj-2A-uQLG9rVvo9wtSpBSm5Jhbg5iM782CPwF_RpNTG8M1CZe14NrmFEgUdpL8BBRKgXml38L7HxCC50jFrM4_sX-XJxYigalmvpzLEz9rJZz5TqqgoEbCbuB6LGqLPIFtDJKzoj4w_zQYOI10lg-cq1N5r6Ju5ksS8SClOZzQ0lutj0ItY0ZqhL4rU4Klk9M-yCHkbP7jhpSM2_T2O5qxgqbmiaiXHjXN8CYcsrdLel_2xdRbdACv1GbS8wdBNJRIIOnJ-Sz199f_jFimvwvVLmrig_Ew1oYGMmqKbgQsIEwl3gmwXdXG2oDmAnks96_aRsnDnZhJKHtpcJsu2wmmyB0GFv4TBxa6Nz0T-ZumMrRwMskvBbRYBaKZ9NF-4s1fj8rCFRLH1pWJ2POCdZnUhWRjwXzhr6J80v3wmwAOoOIFKcvaQKwrM8GNMoVaNpeGxSiAiizfKoewDaueM6RHvBZ6WMbiZQcrQL4CHvqFsn_483ErazmEQDYAnNzchrA-4BoGiobvvjaFX8HsQYKgtAN3-HYiZ-xLv6Sa86gIBunhP-IelHGbOsKl7XAuCKYyukcVyTByOrVNfJ9w1olVJb3pbLbUjd3h-Emt6KU7WPQ7tNNAICIiW_cAX0cvCyIGCxP4RbVH_yRZiISo1qRFcg1JBFUuhG_PK8mIdVq--YRvEx3mzS7Rw43XK-D-LLZB6cuobOSwNuwOUHeSsls1SYDKUMB20d9zruX6yJ-iM5AGn7nlebRo_q_feOkeS2r15Gum2EOHOD93Ja_z2nzKlbXerH59_X7sRFD9BVliBh5mossHL5-3v-QQHQ0ZdgYOHkZ2gqK244iEod4WRmqS5us_k6itQWGSAg5_O3e_z9wAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABEgLDg"
+     }
+    ]
+   }
+  },
+  "revocable": {
+   "type": "RobotToolGrant",
+   "toolGrant": {
+    "@context": [
+     "https://www.w3.org/ns/credentials/v2",
+     "https://vouch-protocol.com/contexts/v1"
+    ],
+    "id": "urn:uuid:ca81425b-33e4-4064-ac89-058b2ed7c78a",
+    "type": [
+     "VerifiableCredential",
+     "VouchCredential"
+    ],
+    "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+    "validFrom": "2026-12-29T15:55:30Z",
+    "validUntil": "2046-12-24T15:55:30Z",
+    "credentialSubject": {
+     "id": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+     "vouchVersion": "1.0",
+     "intent": {
+      "action": [
+       "move_arm",
+       "grip",
+       "open_gripper",
+       "pick_at",
+       "run_instruction",
+       "drive"
+      ],
+      "target": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+      "resource": "robot/did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+      "delegatee": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH"
+     }
+    },
+    "credentialStatus": {
+     "id": "https://operator.example/status/robots/1#7",
+     "type": "BitstringStatusListEntry",
+     "statusPurpose": "revocation",
+     "statusListIndex": "7",
+     "statusListCredential": "https://operator.example/status/robots/1"
+    },
+    "proof": [
+     {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1"
+      ],
+      "type": "DataIntegrityProof",
+      "cryptosuite": "eddsa-jcs-2022",
+      "created": "2026-12-29T15:55:30Z",
+      "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+      "proofPurpose": "assertionMethod",
+      "proofValue": "z4a5iCpBy8cu27iiAcXT7r1wd2jSrbpHf5CpESEoeWtscbWmv6uWt1GLQq3S5JwRLaj5EXFomF2pov7HZDQFZebqX"
+     },
+     {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1"
+      ],
+      "type": "DataIntegrityProof",
+      "cryptosuite": "mldsa44-jcs-2024",
+      "created": "2026-12-29T15:55:30Z",
+      "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#key-2",
+      "proofPurpose": "assertionMethod",
+      "proofValue": "uDEMYlWX1OHpSgUuYmNe3dlgSFfEFd8PQZ35yNnlYu4AuadhC_gFrRWTkz9pilWRWgBReaZAt5vfkyjuhAbEIGQVvOiKvB5xFdWUGgLHZjIp4m_lVOgbQik4sxQX0zL3O9qnk56GcpX969HR4zBLwN6G4_fUeIw0YyosX0KIAVqbnCWGQ5EBA4GzqDxT9I_fFDMLV-63NFZ29i4NYdQCdTHMAqvBbHJlAZYUWS0_xVzJh0Ty84a3yvRtlLoOjsZj9xZ0AEEuZcHFWjo0r3y627IpZwqGiEDDdXen_gEY3I7H4YoOFSizGanp5L2Ebckzgt3ttVtbthM8qwCAwYAcHFm9BIcglFpDuOsbdO647HxmZSIbFttv_4BT0k8DzTqfg8yYJwZE_J-E2nMp1mRPyIoTV-JhannQUY1yHvcZhNWVyV99fr9jTB4K-wOhnGQIjsmWrx7RVZFLtPleVGWZ53V6zx3jQG0zJi89s-vt4873RlH7f_xI1uQtxRRNIMtcxGxtoe4WKWfz9A7_a-WSWXtWVl4UqGks0qOqiPlwyR2y4Y-In6TEyWC2r6hrzDkFiiTMmXZ0Zg_tG4BjJl_8BvWFjYbwJj6SZm6kbT6kB4HThqBr5OxoCE7FOFlocYNNd54om2QgCNFBJqpuOrxOmUjyvG93agYirb6gcXU4va7t84CqqV7Vamee-0NqPRKP1xZYf_Fi6N2b-3Cb01e4tp73VKhPYwxOOiKPdvk2o5MsYU1ASxKExsm9WDhDVYgwFy2AE5xTgPm07Tx44QnkFeJEPjUHGpLZKQ9U_FdkWpA3bOlsYIhiqfYUgxEMWZMMzNYRojc3SebCvrwLJKCC18UMY1YzP_u36E0_rdSR_7DbTWO_dkuDI2baYx2T0xOmbEdUWfavzxCZm0ORbPHejEPyuFOmpbnDLqFp9b2W3SX8SWeFYPttRsiwaV3QNWZ6s1Qv9LBq4eJUWtd-1lkF-N5kiGnWUPm2yonE5byNz7DiJOtjHlyh_lN9K_oBnjqBmQDHa_ot3Ixf6xAWP1SRcqm8k8402lqmYESDxdyW4DWmhw8AwAvz-a3QT5dRS_MAyAWatXyU-TzmYyPa954qUuqN6solwgLMtzJPLEuRMFpmN_ukWzBDr9oN8lqMegi_8yKD4OQpbCizf_j6lbEwGIo27HkpiCp6OytWLfuGeMoheVzCqw6sWBozwSAlfeV2D_GinjRTAfJt04WwSeEgrItSlymavQfxYhMCDEK1_DJjeXvF4RNod4uqsAUelAptUMbzKD_-IEqBaTBJwAAk849QftCDbTRQfij8SHNZ3wiEYJpH4pRPeM4SowNcgdWGTStzLfmHnVBluy9ZPmCmYJPjirPxTdOAEVzq_z2nc8pS0PKV1Vpi0YppegoAudLqnwEWGEmMUCJpAvuWe5ENY5RHsvJguWuFghtx-qiHzeQ61-LOMww69u3_ICT4UZicaI5bUkHp5WgqlT3RnXD5U_ntPHyySemdlDAUEOuwpKs_ID2YKzVD6ynLGD2RP3XImztp5neDGkYm427DTMp1yhmmd8tVv4yN9NxUTWzI9JO9gwc2hMxhsim0HV5VE7-pNtl3eTAyf4mUBPonZC1T6kUmUaH4YBBsUw-GY7fcLtodmEgug5t8AkmaGkVR4aK0bR_n7oKljDXnexb7cV-sbXn_edT-Jy8TldvWoR65485lXfG2F6LAs4vEBD086kvx80bW54GzcbIJmF9CkaxCcGK2gyA7tN2Pu5U_mrdJdHYSCl4LAIwi8VvwUD4TGhrg8UpHXu3C_Xa_Omf4qhvCyMMDVuosy4hXhzB3xttGHyTOqBw2V4EQPnZdf3kAUb9UZ7BwzURNuPYcdzOnaUwPpecdoV3Ht3ejR5jKEVqjAGBs8d98WYYdSumh1WPh0RqjdE895PKkilhvHwSGbBdYt8uscpKnPKFjJ-_TFtXhWqAHSURoUQrHnONDrFhQ3N2D8wYtZhOQSzER6PYTIz19MJwZjeFury-VOone88zROKVEiNnGuvpMMIIhbM6OODTCN8Cgqt13OXwmP-jFEBeL26HkMVSuAOeV4c2sNL1e4Dj_FFH1WlSbGlYguG2aW2ZuV1UchKZW6O_rAG0QS8_BzRWyATsLP2nmMYe6N3Gs3zgR1fvt_FVNi8y__ZP-UfpEtf395cLmV-AlnQjgj7ewB-93OP40HfA774TtiA77ABujK75LyjTvMp5DhXFlx7dylDyETX8xE5DzJL-QA30Nx1E2h2Q2d4qscIoErKHLGu-oUVWQ_0TIgzNI8JpaSON1rMpFgqh001OTposOAUG3gbF5XQYeQ5QstRmeZrrM4l503dTXexlJRCTKiWJCazYtRvVZMAdhrfZJ1iuaeMn1BAiWieCZTyxTbNfyF_EnwSZ59im-0hWHRsqWeEipCnU94vfPlLuQEHjJOkalboSeOpVvyMMPm05-cWjnyPz1idcAosxhqKdXoy376eLrx0F1YQErNx-oMBdkes6tEVqj-_rM3aG4LEG0ZAANhLrOiBW6mNnTGYOh2hYVqmo1F2OAnu_v688kty6Mfoj2cUslBRqoeRVP4WL9wUho16LThQgW4ngMVM644mjCA8PzMtPOnfEXg1t6Emdl7oGNmO6v2PuFLjzO8B5I5YyGJ9OGk1Nyndi4nQ79egn8-VE30zkk2Iu0wyb4LZK5_udEsMHp-bZAkJVvGeavFpIDAkpn5lInFuxrajOQp071eH51ERnOR9wziASPhR6ib9tU9PKrH1mAALDxQauaiYIzDlXzFR9BUP58Q4LICWsjLP7orcW2ODKeO7uInmu2B6O9udkpjpIiVf4hOSZYXPBDZ5WhgvSHuCdl1FUS9O8xJa7si6k0nPWD9cx1N6z5Ail_skPN0uvgUNgkeLmC9TMto5168W6C3PjxAKhYg7_7gealG21gS1iqu1A_-_UMauksCdLSXKrPqOLXaCmv2Ao5nkDcYbP7icvung0gvn2LH0kDgoDFssSzplAGJ26YNINTe03URGH-DDXUW2K69HLZ-Hoey2_P6iQ3btSeF_Wgn_BHsiqG9LD-VlvAPgs5V36it_2pWI2rM2xuBZGKAr33Kfkbb8FkYHB0tNDk-QWZ3fIKPlZe53Ojr9wgUHyQqOj1QV6anwdTfBQcRKzpOT1aHkJaZwsbS2-fqAhssNEBQVXKBkKPY2v4AAAAAAAAAAAAAAAAAABQiNEI"
+     }
+    ]
+   },
+   "areaGrant": {
+    "@context": [
+     "https://www.w3.org/ns/credentials/v2",
+     "https://vouch-protocol.com/contexts/v1"
+    ],
+    "type": [
+     "VerifiableCredential",
+     "EphemerisScopedGrantCredential"
+    ],
+    "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+    "validFrom": "2026-12-29T15:55:30Z",
+    "validUntil": "2046-12-24T15:55:30Z",
+    "credentialSubject": {
+     "id": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+     "grantId": "urn:vouch:test:cell-1",
+     "region": {
+      "type": "box",
+      "minM": [
+       0,
+       0,
+       0
+      ],
+      "maxM": [
+       1,
+       1,
+       1
+      ]
+     },
+     "physicalScope": {
+      "maxForceN": 20,
+      "maxSpeedMps": 0.5
+     }
+    },
+    "proof": [
+     {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1"
+      ],
+      "type": "DataIntegrityProof",
+      "cryptosuite": "eddsa-jcs-2022",
+      "created": "2026-12-29T15:55:30Z",
+      "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+      "proofPurpose": "assertionMethod",
+      "proofValue": "z3ZFTZUhFXH4nkUo2vsKdJSPvwHiZgiAFVYrdoGXpCLapaXtmWyg1h1K78XwnWy1r9Jnjj9dgFXJk6drWaHo47nnb"
+     },
+     {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1"
+      ],
+      "type": "DataIntegrityProof",
+      "cryptosuite": "mldsa44-jcs-2024",
+      "created": "2026-12-29T15:55:30Z",
+      "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#key-2",
+      "proofPurpose": "assertionMethod",
+      "proofValue": "uzls_IKe4oebDbQ2ekhm2qI00zyj1jGvm4aUe6ToMz8AL5MnoDro6jXDt82DIer89R4-KdSk1oxw_0dkNBdPgw3Tk1AJ3OwD_koGWR8Zj6NApNd0PNQNU7H286kl8UmmxmeKtfk1JgH4JvbM3F9GMJT3LXE8YlSfRr92wB8x_5KS6wCXhXEvqSb7_xcrnM5p8V-QdSlUg_BAbn7yIACL5LDGfyCd8pPsd47iENbiNYWJGpLjeCQLUGLOfvyCnSZS-PZyi1njemsdxTLhQ6CjMrzWB1ZxPLGJh67Leb_d-_lc5Yw16y32oC5g4wJPD0QslWvSDS9TMSzdP1h97812_Qr1peq8j8yDxSvfCwMny0k2yzRQnl93kEIlOG3l-8LhMkdubeXDo_1V0ss3n-jKLsHilvXVBukBBm1b1K5DrEMhlX2scf-bfOO2XP7ubGLhXL9-HVGs10eLC3ms8idBC3zZvQ4XQvrxtNx7ullB7vKl1tPAZMdu4bH-9bz3ImHSwpxEPLKGabQdsuLy3hUUbNW2-AqnuBRYyiq0V4S2WTXF7_MRH1XG-PVqIolZ9TjeSs8ibrRCDnInMFouK9FW5NwshS_w8xOrCYd7dgraPpXqek-fIPs7I4JE0wZ0yqChlB5KKEeQjhVyMp2iTkm3ZgeqML5pOdt8JpeSZAsXxeVosiQXIzy3Aw0FYu77FmLQd8Xi4UHN80ZQRAyShVX_ewDxTA6CgzUixf17hn0sweuE7PL74ed_rTOZU22RMuCfC97FOtFxMv24NtjXRNGzW1Xfus5D2QJcnZFJbPu2ug5p_jR7Z_97tWVvxkBBD62gQw9B1rARUhtXxhVHopiQFagneEkBxzUKh4TByKwWhxCelvik-FxWmtbW5foyxDvo9TccjWUmMC08-23GMKcYNqSpq1bLxhVHwWvG_iXshQYPynfOoN6YiDBeknby6tz9fefRnG5Pq7-VBp24EzRLZ5cXctzuSQ4Z74teahpwhGh86-9IEb-C3LfhZaeJzjGKVN-9wJ1P_4TdyUEMH9c3t_2_PX7nwEGipDu_o_D-cYwStjJMsgIzPqdztoll729Jbo1EQiQDkzvy165MuzGM_w6x1rwnM4vZrzBT1tApUkjjuUEN1dontp_QYPxSI4sgdPszk0SQg3jkpzFqLLvpQXBzY8cnyCStE38yJAEPfo12PYZ0YHca_qelJRi4Q7Xw8xbQCysuTUSOvOfUTHF7VM55_Lq9s2Jc0sFmQ_y7gR6tbS9W9AY32Zy0HHmlz0rp5yabSl1WJwpfdsQcYuowyi0DPxvXXmnI1HG1YaTa3cuKsWai5XP0Ydcv0HkGNH6_XUxW3Ary2CiKyz2C_0rAcdqnqSs773igHc31XgbmlaEM7JXK4cGnIrELOutgKwiV36NESbmh8ps7p7D_7MAzgj5i8Nv7P--9eSCjbAzygEh3oUEVNXye8BMga6j9MWtBZT9bTgySClRefhJ5bDhIMXHlQfL0KGp8FnNZDdDN4KjRK4dFOMEC9xKhLf6HfOkxZSDUwdKqKHKbxGlqfhS9alxiN9E_NijlJdPe3px48dFjsyOLSQ8hWj-vpkCbadzelhGh9mmhj4rNenAldLC2KQRctlnsH19MHFVxmu80Lc86eJqk07O-3oLlvdfD2RKFYE64xx82wM2kwLSueS5MTSzcLgv7-7BJSewTSbS0c_p6naoilYTPzW6FJRmkfrs3z3k0jBLSGYtm_GDc84f5MiKz28U7vxuKWl2rYGFntB41c1fumvZN77xcqpoKdAwnu5-Aaph0lOxbzzxMtQFeivwbVs14hZv7d55VpuptAwIEGCWvmwDj4x6rdUVhU5BN1XzW92p-9HQpD48_Lo4gevRigVRkscFgMHq4ninDgQENWVJKNYfHmRd7HrlfPaZ6nTGbAOgbgrm561MuyV_l3Rh1fQHYtRjGh2t7GzFVFUZW6NDh49F-UKfqvfC5r70y6J9lHbgZsvqxEj17KJ1YhC_uRmt5Gqv_A079-ITWqoWSOkXOSQ3TkJLkJuCd7lfJ1AsKsfPUTzJcW1NDqi-27QHtcvgX8_VQVbPmbseGsvjYaUQhePZ_kPCWXxNZS3eYxoxTgsuIOQES4HXsynSStsQB3GFHL8lk0aTx9-_Nl4flF_Nf69o-2ROvFvVryL4F93P5e-WgfaHIJvlfD8flNOgPS6t_RYWXiEt0Mxmxl8fS_oY4-RG3Hr5Vujw_pj0orgrziH9oOrcrYHHG6agOe-cGC7BvHhoEPqxR4VyS2Rsjm6NPFEM9xFHgH8TcH-ZTHlleLJGJq8NZrEb8t__FbkRXgcu0LS_eb_sKAg-M5qh8wYipTtQRyLzGXu56eKJ1alkRr0fj-CgywcqqEe1wecQF64LxtjUoqTwvkuKRQ1ReEGzQFm-PtxFVbsbwVC7tgApVdCFKNaQgXxJfkvJx-9STn-qdcddN2-kSfV8q1bWuLwyIb_8p7Tl8qiGGDaZMZrk_Y4PZchiYTPjGFGbjxw3OAp3klQo9jk3q3Z-dDsZe5qQtpkHMkKvON4wiXRHisaGIp83CCmuTt74adv15oplTkU0k7x1-2M4E9E-m-0NJjzVHYpiY8Jqv9-gHSOH7xjNP3J01Eh7TjZydSeKtkJDGwflB2nnMXrF_Eqn9Xmhyio1JKNJJm5GwP4Kiiv8cwd5y5Nd7GiF01vd5U0CkklUg-iCkY8iZ5l5qAb8HwthJ0ekV8FyCPE2z99q7u_EMr1nfC-jZCQ8U-KIpir44l-CaoNLwVqtYS9991grvxPxbLwHrLMt-HQ8QprNPlQ4NWerFbN8mHyRLHeRF3QbN3dWxAMDMRHo81THPskRPZu_erwGMHPJjmhPSh5ejzZLycvRZlUd8twBY4e38z1XK3Me39BgKFJMLlV0pcNsnZmlDbiFBcT6SRLlmc-kj1umb-VoO_7CZSOXPmyNy4VEa6Uzj8RJsVTzpCcCxiJPFAs3kkEs-6YFtFad2hE5lZ-cGPeYl7cBk8_r06EYQOy2_oKJ7BZLRuoAr95apXasmzsPW1I22Y8RCYoTYWWNiSbilaCaI1SaGlEkZugEwohV9gB1XdVcHsTKyAAkp48mn5guwTTXqCoaKrrNjkKDA0SVJnapOZm6XR3eTt8_sVRUtaXmNkgqXW3ebnBRklQWl5gYeKmcfe3wAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAobKDU"
+     }
+    ]
+   }
+  }
+ },
+ "statusLists": {
+  "clear": {
+   "@context": [
+    "https://www.w3.org/ns/credentials/v2"
+   ],
+   "id": "https://operator.example/status/robots/1",
+   "type": [
+    "VerifiableCredential",
+    "BitstringStatusListCredential"
+   ],
+   "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+   "validFrom": "2026-12-29T15:55:30Z",
+   "validUntil": "2046-12-24T15:55:30Z",
+   "credentialSubject": {
+    "id": "https://operator.example/status/robots/1#list",
+    "type": "BitstringStatusList",
+    "statusPurpose": "revocation",
+    "encodedList": "uH4sIAAAAAAAC_-3BMQEAAADCoPVPbQwfoAAAAAAAAAAAAAAAAAAAAIC3AYbSVKsAQAAA"
+   },
+   "proof": [
+    {
+     "@context": [
+      "https://www.w3.org/ns/credentials/v2"
+     ],
+     "type": "DataIntegrityProof",
+     "cryptosuite": "eddsa-jcs-2022",
+     "created": "2026-12-29T15:55:30Z",
+     "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+     "proofPurpose": "assertionMethod",
+     "proofValue": "z5i5qbuj7z8qASMht3hzmzNspfRa8UKFF3yd6pWrEyhT132bSFqrU1441iqDL4SXFZhQoBotUtYwdkASRUsJmHNYu"
+    },
+    {
+     "@context": [
+      "https://www.w3.org/ns/credentials/v2"
+     ],
+     "type": "DataIntegrityProof",
+     "cryptosuite": "mldsa44-jcs-2024",
+     "created": "2026-12-29T15:55:30Z",
+     "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#key-2",
+     "proofPurpose": "assertionMethod",
+     "proofValue": "uarzwaz495VMrKhUzQNjoWtEq8Zg5J9OtPIFVq_D0C927YtbdJEenVs47QFcAkrq0svgeELq6lXazUZo7SsJ1RvSLAYdi5LO356md7_giHkwxqe-AsQq6MHNVuxFwrngjB8KkrxuHUNgQUGiYK_LSSmS6DjK9LKlGm0rbF0cIuR8OwuOGQlHikXmZI6wjXX6uoDsLpN2idPn8sqMeHo1wJTGd558pHJigJakjHw5KcMYm2orSJeXkmW4h5qZ2rQR-l1uT_Sl4CPdaUghb3mdHdX4nkGq9xIDxafcnhveI1uYGMRfptpB0FyHsiankQZXubJIkO_bs8swSGseQl6xMgzsYklUkIwDkcpxseNVo2AxrRC7UHshwQsjg5lMTW1sgrTw6V854J-lP-E33iXuua7kBFtwRM-iPSv78_VdpJ653bo64gwUZTO9ApsfqzR7BA93l_2kPIhAZLGLBCrUG2EYXI0ZR6rRhi019DGxOhwrd6fbKIf9Y1xbH7f4hx1CehcXXYChRd1tJxMDKoYIr0l71RnC0GemhnElRgJ_ElucT5z-geivhbpVX1Q1-RzAxGWePQIotEld1HSBWHeZ9E1UEJejtixARbRiRlwgBVQox0_JKIcWUO8EjlwmDuns51-qjevnzVccpkouFHBiE1IJaxHHprPwymel2XRovU7PNSgpqTxGYBl9-V4Ps2x8nDyVRyC77xGHSL7sgQCBm8pw03DWm5VI7fNQzhFvBaAgA1dRl6g7A6fsxH6lUF8BKM4Y_Hc7QWbyKLsO2qqxRZ-bbWhyKnj8zJ4bjEEFgBYR-LncP7rbxqHl5zReB9GsLCdTMUGXbWYbI6AqAplGUCetMTtnRn6vrF9ix795aKWd8l_wyhyv6MTCAWm16ck8Dd--mNqmJWwZg9vnw3wCwgAao8aA4TvQgp11CSwYEW8QFzECx1LwTi82-EJVwETyhTvJSv7llaFxX3Z42CCMXByFY-pa60gnltb_h4ZoQCoKL3SDbzLALP6Iq4MZkya8F49iSlkHufb47G2527I2sfhLKDZvmesgdAH3g0B29p80R9bmcW_HwK296XcbIUAv_t1mvvgp58NicqJucDsjXuEQxsB-8lZmtlEt_EtwayIjwIPq3KitUOQwKkX1ciwvxlV8LxSl4j4v_R7ImR6OUtyMCDwoJS3bZD_U-jap8ngr34CYtvCunJxe-HeRmLBATTYEyB_MU6uQgt8l6EzJJwDGdkD7YH3uVzx2-7D7o6pJcHnTPKfZDWYggqR5wOwd09Jfdn2XHfxdgnE7-kcXSkSiuZyVuyletwjemwMAxyje1JGC1aXueJOuI-uHHrl2dHTe0MM9YrDN-tpvl9YnPgB0k4P7vTOWcv7TGZ-CQa5as0vCZ9sSgBHzq3BfjMhiJcqky2P-MCHB07hdrdmlgNrSBbcarpi8BChnxoMxWPH8JFnLNSipM9mirZSJdT5L1VhblnBjmxT24h2EeJWwK9po3iRjLlFMm_C3HairjzbLynR9qp952hapflPv7hOIaKDUhyxHvSx_lT1PyGUNJk4UUGs6JZDGMERu31lnv45ZALpNLcVk1OiKBmEMXuWaE4aBDqZIctbV3GWzZFnZ7I8x-7mUcfuBd4jEQdO043OBMcBl9f4Z2SaCZg7da4nEaQ9KnHD8v6blfVCxnw0I2ThIUkTR79oUMwY9a3T1tj6nOWIQk5ysedGPmnjr3JejA9Kj1BUgNI7tu2qCvFXk0HIXXkRQ0705KUGAZfg0CjskTfxiJdJyQPFu4lG_tSNMwTzwtWS_vTJ6ky9bON6bL5MyS79CD4waAMFG-zySbWpa_UyBzZ-OjXWoqV1ryx1E3hpLb-PXTFljU6R6HJ1LzgTM6oluUnU4fVtjpZwfq6SGr8Of1LgIEO_PAnR4RQA8IP6RoEkzy8aH5GxSLe9xcIvxF1qFUZZoOEPvih8UdTxIyEoJ0Uc7syAOFhospA2gFuAlAJGYH9JyhT2ToPtcTixHDzxRWisFbzlqs7iAyufoumsBoKsVU0hoRCtZ2b0Piy7PrwrLukdU_pzSX3ibwy6J5HLsY6TSzSTPimz4sOzT8D0aE5eeTBwNDEkZ3Ye-aw8mmIzHzZv5NhY9vBGDwGSHqsKMQXeEdjmPZnf2aNqA40uMsw2l3ztaqjOzIKXQ35axlsEm6tL6bme4IMwQg0WIWdH7_-K6gv56Ok79pjvjabOHAxhUA9B9Syt14aXYj2nyccKGK6hm_xemzbxx7ppOuLIkKRPG-g546FCxV57U8D0-DEel-NkHvSp6YnwzpLDjWo-qa-7td1OwfALQfOawr8IYgunEZL3qOkN7YGMfY4Dnn6knx40t6LbfGGbo7pzfHpUz5qYGpOK_RNFvQhDLAtwjD4fOW0GKqDDCaZE5YRpfjH0tp5gqwekEASE_bfJEXnT-PoBeuv45sjuGbzZT8-UNiZNF7f_p6K66MJeL441unGPKv4kk1DumgKakbdPg9zRas-3jKw9eDZlnoH6lgHFczcd39H8MUehvmffB625vAtVG4zQss3x5Tht-aVj-X0Tbjyqv8pad5_hbPuEBlwNSUK5pF93FuLDqoeX8FHwc_j8U-trV4jKd2Wc1cno8aULPTDpD7iR0JKfQnesZr9sz5gK8Y4OqZbK0N0KQ9Oc4vu5oAjEJP4U2TJxYQxmOXgOuRiCsM-8xcFEYP0PsC7qVNCWLIs6XRS2EiU_Sk5qFuphwXLI5me1vp9FXGvvEw53WobiWu3UZ437B00nRI50aQZPht0oWk7ywEKi7Gh6vZQ9T8Bn8TDxTKxEFDDEo845LIba54E5RgVDY_K6W0GWzXxQA_oruhUVDHgglgmgsoBJ8tVcx-6hT5egvXTqqVAeV9ibf4tdbMgKh53vXIXG4PhIm43KYKIRGeKyrPOweJPub9BBBH2_d8FfVE7dNuejM7p45_Lp4BDbrb-l2iiPP3bJZCT2smt5vxrjisVcyoFkp7xuErgh0KbPxKoOpMlrpyQcb5CM2uvBv_UeT_3nyPo7PbakyWYOcHx-c6unYGHCDjX_m_fCgtWoisnG2S1j_Y_mgV_Ebl6A1HpH6Ap9zrQJqgXfaRiAngUlYbHiApMDQ6SVxobHZ9ksTQ3-Hv8fr9_wgJEhU6eHyntbbF7vD0AwcNEBciKSs0QlRVZGVpk5ai0tXXGCVHY2aPlZyjwM7i6vj5AAAAAAAAABclOkk"
+    }
+   ]
+  },
+  "revoked": {
+   "@context": [
+    "https://www.w3.org/ns/credentials/v2"
+   ],
+   "id": "https://operator.example/status/robots/1",
+   "type": [
+    "VerifiableCredential",
+    "BitstringStatusListCredential"
+   ],
+   "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+   "validFrom": "2026-12-29T15:55:30Z",
+   "validUntil": "2046-12-24T15:55:30Z",
+   "credentialSubject": {
+    "id": "https://operator.example/status/robots/1#list",
+    "type": "BitstringStatusList",
+    "statusPurpose": "revocation",
+    "encodedList": "uH4sIAAAAAAAC_-3BIQEAAAACIP1_2hkWoAEAAAAAAAAAAAAAAAAAAADeBjn7xTYAQAAA"
+   },
+   "proof": [
+    {
+     "@context": [
+      "https://www.w3.org/ns/credentials/v2"
+     ],
+     "type": "DataIntegrityProof",
+     "cryptosuite": "eddsa-jcs-2022",
+     "created": "2026-12-29T15:55:30Z",
+     "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+     "proofPurpose": "assertionMethod",
+     "proofValue": "z3yqkDwGxnKWhJCBixicivtEqLFk1gf4MnFkNd7XJ1p5eqSNykQ5aueSN5xLCut4dcR2YhNGeB5fcCn4qwgcFeGCd"
+    },
+    {
+     "@context": [
+      "https://www.w3.org/ns/credentials/v2"
+     ],
+     "type": "DataIntegrityProof",
+     "cryptosuite": "mldsa44-jcs-2024",
+     "created": "2026-12-29T15:55:30Z",
+     "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#key-2",
+     "proofPurpose": "assertionMethod",
+     "proofValue": "uks9h16UjFs7QekoeOjA1ZpGqW1XlpcLdAf8z8oGKyRa5CDHJQ_3fZHK6xlWD-1vokZyeinUStsUNFUmXfktIZEOibyziBDDu67k2uGWr96bh7-Iu1SaroSEffwrB15F2i7pTXafn1u1rk2sR4Ex7P1I6l5XhyCZF2f0IxjLD4lKCX-v1rlNr5aNMJhDjCIj9oWKb6ngszRrWc-klUvUJcTNCRv22vzd2ZYj9YmYMcLHiOlNM_h8OC76QyTPzLXx3_x2JRUkFLy-gl9BXuruZT-8qMOhD4KtxGTaAphsvl_6CPBQBuxJOVoH9yUYBlZhtsc6CcYw0oRIhTqvUDZbEj5PQYD8TEnWZSMOeJOpTuMrlJFxA5mvax0W0qy4NDzwcK5ANcJ_rIdsnOdxgQ7tZxyxeDQV9yLzDpP9llkXcmOY3y_P2mdttBTV9kcIAY6NBmFygYVvVv-wygjiRcvEQo3fB3GOGAxzLMGO4giSc1tFE_RFDxt1NravjviKO4D4xhu5bPUxHOGwRw1HXyMp37-1vV73XlfDNDjdqCmkDdksnDb6DOomXSyrHEytIJbFwKmBgcN5cDu5oeDtG2cCyP0MhnCBXW0VqNPp2CIA9sAOr0ratRFlfKusDsc3isQlSAVqSd4UDZyWMVarb4LchYPXEsDEcKGFxzXIViQbc3dim5WVUbDrMBPHnbjyuqSKNhEQPHAfqX4htfKnyrjBUMLqRp2GC8ja3STpZkdbZ9hUE7gc-ET5zryiVYvUdXYDyigwXUEd2A2f457Q07HGAfloUFrJrnDxsGuXRfn0igSYs3WaCxxpjt7eR5O8XM7u3nDjpURBuMqhLJU6gjGVIgNUGfs6goSjVkCa9j0JJGabua-Tfvcq3Pm3D58r2ksBeKsghg-Ad1dVj4lnwCVB3odFBEJYoNBXBwX0SB3IWIrqtm98tKG2D75R5Ju0udZZr66JFmu2abC1o8SSwA8LnbSp4dVIKAEefgatdYzGxbu6YFrSHfOMvBXbeff7OfFsaqCKVHThc35km2bTqtJ0f6s9ZBeK9Vh2N9rKu_LkvBM0FpKQkkXTDKSW6fnNhTV_cX5GyfYgnzMcLC8XKMCenn4l8ymB9t3ihdnnyfMZNc93zRbQnsUNy0Ts9Jj8a5a6joSdo674o5JNylFAp0BI0HXIVsAIvDNYL90cD57dA_Sl39MGwz-YtPGxoSLXo1u6N9dMT-D3IW0x2U8n2SqiD0edBIqP6vaTjAGBoKhAbWg5Aja290xyj7FkHYnKLTQmqZ6so98cvXgefs3wjD4BdXuZiGp7J0X7mWJpibYB52gm84wrNWtdM7J6c2F7vXdH6WBiLtvWC2hk4bv69tjP2dQAGuFb6eYmA2ju2fkJYVBNQmYLQH6nln37tqSRf6i1C6dFW2ZEteqrLc4o77oA6LwUjgXlxJUdmMoN1Cp1nQMwkUwQSnFDct5VdY9Dr9buJUXjgkRYZgochw2ZP_sHX7cM0N0YHx69UaRs8sAyTe-vhHXdo4xW2TLRLqvFvuVVd3vNDiWq-qksPyYo8yvgP7k68NAqx9DyqkMVzZyFFLQIpyv9ueNZ9W9FFp0EeWEi8rpT6ckirKkfDc4ti_ovSz5IyulStt_kqEk_2uXztr3iUK9hUIWXejuw3cl8NrzF6e0zH4SllmLPO0O_gfxLmYmO_GJKd947c5nzA2iOb5LXgxWe7fIqp__DTYtTfpO0lmhN_lxRWMT4lQHajmEOVzFSobS6uEfq9nnm5XpbGGcQod23ZgHkrID7LhRR4ro4U-BObbbojEKELWg9todOJxHzUiehaSV4tEdbTV4WJaD9OJ9OM0Z1I4FlfvqJGCnCjHNnEGpQUbw5tp8vPd2OCZFBPlXwBMKZ7kcQbSaMEW5QaqTYCj5g1uL6pxb8dt3UbWfC8A_bjBWKuv8CE8C3gWLWEza2WF7Ix-g9rwM-dSEQPDWUptT9tmW5XnT14cINUddH-JOVANSj9SvN6tSJowpLqMbBbGAacjKJR-uBketellVnqjmZy2lCBZY5IVbvv3mtdx3aptIbJFUDai_HT5k9Zz7AMoTCYl62jae_6UihBb3V7is6Kq4njs9jr5g9E7je5P8t0Kzx83k0_A4_5SyiiFbLywhkZUA5sLEVaGWLn_H1GKsXLhr7GQU8OBMK1VIu9YvuOwh16A8rRkoJteGLfqSwdgfCbLe_IOducPSaUPQDrF6vvTsNuQNRuraLBNJYuDLZy8hs5sh6HkRq5E8zoFplUIT4ZaPSlkWuTazQkI7asXtsd4C-jppzmx9IVa1m237Z41RTTfQDanIim4JZTAXQTfUW0pFcvpvVx5ITEnxYYPsBUTKzDUQAcFctY-kQOvAzOpCQYfymyEhBtoYnYyQSlyne39uf1OLMQwfYBsp7r6Ra-zUZiYKimxfwOnEKenYW9Svy_8bmskliUKYZgsRoCrHQpvIfdCPLcRBJxdS3fmH2ePk25i6-JZSsJ303QfGViwRuyEtFT8cSvlDy3V6kN3Lv_teEJDvH6SWXv5O8Vc1qurPtn0x3LusJdZvUNyKG5OxsBCxcAmiuym6-sovWlDCvPJQPkuzNsihVtRQE70w11dLfki_4FysL5wtSoCS4awNMWrgII6xxoBWPTVQJ8RjmiZoq6Nyt_llIvEru6Mfzlqkky8-BsTJohWMVNSI24J_Ke2lLn2v74kGygAICIyALGkLdDMczFXmP4QFOgYyTKzr2qAtj3VH5OAQPxiXgBPTkYVJpyNF_Lg7aelZ3kUmXNc551jxj868O4SyLvA4PJO2icuvYISJ3HQMe17XljVefPV95h9Bk-_cmZjI6CGTkj7z1QXXUcKnUBPe8tnnOkPG2O-d75ZCZNwreNpUBtEolasbcoj-cQQQPw51AR0e384F8h6xsa67PT4z9jC_CdrFQh0yc31nAIz7cLI0NCBBqVGh3kykQhxnHXO7QOqm7OJAlOESGGn38xtTb70WS7YmLO26ol9NsOaFbZei8VXlxq2KmumKClQc0l8FGofIqcoZOtcpRCpDU0-jpd_tv6BgF6xll32_iqsm8XxeJ4xseLLaOT_sGzlHyebfFl3dhllu0cAJTY5JoKECM_RUd2d42tr8XX3uECBw8jLD9ESlVffImLprHI5ejx9AAIClNshaKosL3Bx8vU7g8YJi5DXnt9l6Gowtfa5uzvAAAAAAAAAAAAAAAAAA8jMkM"
+    }
+   ]
+  },
+  "byStranger": {
+   "@context": [
+    "https://www.w3.org/ns/credentials/v2"
+   ],
+   "id": "https://operator.example/status/robots/1",
+   "type": [
+    "VerifiableCredential",
+    "BitstringStatusListCredential"
+   ],
+   "issuer": "did:key:z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP",
+   "validFrom": "2026-12-29T15:55:30Z",
+   "validUntil": "2046-12-24T15:55:30Z",
+   "credentialSubject": {
+    "id": "https://operator.example/status/robots/1#list",
+    "type": "BitstringStatusList",
+    "statusPurpose": "revocation",
+    "encodedList": "uH4sIAAAAAAAC_-3BMQEAAADCoPVPbQwfoAAAAAAAAAAAAAAAAAAAAIC3AYbSVKsAQAAA"
+   },
+   "proof": [
+    {
+     "@context": [
+      "https://www.w3.org/ns/credentials/v2"
+     ],
+     "type": "DataIntegrityProof",
+     "cryptosuite": "eddsa-jcs-2022",
+     "created": "2026-12-29T15:55:30Z",
+     "verificationMethod": "did:key:z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP#z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP",
+     "proofPurpose": "assertionMethod",
+     "proofValue": "z2rTL56d6FzL3MHg1QCwocw4xAkYeC4UPks9AjTRLqv7sHHRwxxWYKGEGmSotr33qVT2jDzH96cXsYuvGDykCRfiW"
+    },
+    {
+     "@context": [
+      "https://www.w3.org/ns/credentials/v2"
+     ],
+     "type": "DataIntegrityProof",
+     "cryptosuite": "mldsa44-jcs-2024",
+     "created": "2026-12-29T15:55:30Z",
+     "verificationMethod": "did:key:z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP#key-2",
+     "proofPurpose": "assertionMethod",
+     "proofValue": "usWCMuBMGZkqU55X_luGgKeS0LuNQpnMCgvC7IP5XnP1-XlZfyP20-tIfgS9v2OaZQDj4h7BNjz5PTlrEbHqZ7FZZSvZX1Z6ojHIjStTOOfo09Q9Gy3bU0YlBzwBI3x-uB3QExGJLKYp9yjHDVKTvxJ_sIh4biY1E_xwVa7GYRv03JQofKjgqLEKBPhgLzRi1mLpRXVz-N9Oc0wUmRjfOfgK-Ehs7kwZhTU1O3f2ta9KWpdKBMTIDPUB1yehdnn88rGYLShZBXHiXbsAcJfEGxkV7r0yntRrRsyEp_3OXq6HnjQKh3TKh0CE456zU53iOWAQUddX1ZqOBVhOD6yOd_4d4_EdCwKuAtOHBf_mx_27jaUvAD7BhXo_VMvERijA9vVZbODhSMftTdS36zwNJpKT_1hfJt9proT_N_bg5V426GFi0G3aBJiL0-VMltbjyrUJYOCnBAlJ9gIv31SYJQE5u2L0hG7amJl7AGF44xaeskZ6yfBR9pQONN5-XlUG71FZspRh1ikASIE1AM2R5tUe-HhSQeNShyjApzYjRcR9DHK4vxprCJLNOzUM6kAmoHqviZqW-WsPzb1yTzZ78Wx2SRobOsznbSU8UnoPbN_jEVL_IsD0A1XjLalndDy6k_Zm1st8ppUfJlT4UcF6YO6PWHp6ff2ZPx92X-1NbeoIoNurugiWXWS5IWUQsWY4urqAE4rYfWA_XmdNwH6W7TuFtRx67jDOtN-jo4y3dGFS2Yg1Nw8k5IaaOu22-YK1ELtcnNwcNleqp5aAEhp2Ql_VpMkW-gMrTOcm7PfN79RK8QpU3T2GR7k9VhJ4K4EGfwzjo3UcHnOz7sENuT9A6VgcQEdaD1sZpx0MwGW1uMcqNL-zDXEl0sizzJnpQZqbKC0xm-hIBcWi8Mz5ErCcd3FrVL-Y7xrLU4GbjT71KARdA-lVFyTX5FCwlmd3YZnD-exV8Z9W67jtSEvasG9VAn6b86ja2UIU40UEg8pQ96alOGdAw9pSaa-nL0b20of1RXJZSlwj3VFlpjrci-FKhEnaFPfp9Ezqe7XHB9xvVW6M7HYJx0ZgjIQR6Cdd9LcgshyCcdMCjycQ2UMnx0O4AE-NWIcqIjZBAaDNhpml2-6bRbgPuMYPNRBOsJbvmGP4et3rghoN596Uf47IKtZgbvMiMEU0illrsYwJqs4OnyauJ57rWS7SlF_cGQKXE2prW4agEPfeLgF7rdMzd-4l-ZRP5rDSowkzb4ByNbF6bMYXM8zrLFx6m3LlKhRMep23jnBqi5C1QY0HCIw4hKcVeJt1aaJQwWBklXaWdazHHMgowi_mqGN9B-A7ce66UKXQnzlGlrsbr4THkoHuhWcDevrw2fxUfqw7In92JxIceBLRvs4CtrbQdsyFr5TYZ-FfOesMNdGy5MWzS-eA_sP4Be3z2ao0k3nb-XOrk61yGaebC2l6KuuwK0jXbpTgn0fmQKYkL5T_rUk5sacbC6ChluQSsoxccJTKwp8eD3nk-7T4P-fc7T44_X5-wKEmI9wB8l0CKZwTXxgPtWBFMKTR15xHBKR-dQ-9SI8ET4536JckF0ymJ3-U6Wrv3ef7VLLlm4rXzzEEhNLlmUP1OPl5ml4J3bPGH4Lp9xNmf9nPWsNiTMbIG6kvJuHkOaVFpxbQfURVVa8oofWRGRlpcRIzgupZZCg-oCCTkMqcy5JfCp0BI5iXTkagIx8Fo0AyjC3O6o_EVsOK7AIqm1MLc-plIaO5HqHkmJENB9GoQkJ1nA0PX4WLhmHDl8FLSU9CMvFk5boPEtCrjLHx8Dwv1VOq00K2l-zrd-i3J3BaWVGoxQ2q1EFgKa5TgZulInu4Esh4erR6W9q3lZWUqe3qR5AqP7pBgB4bcPUyBwG4RrsMU0Cn1aX6mh_mw8N1DtxfPJbEBpPNSIONaM3w-sft7eCIcOTGaROGfmInCnvmi7DOl6FZYfI_aYNYP2g5SSfksibsrOqDRqxwTNdBLV8fEIr6nHnwA-XUsAhIlpc6ev841akYfvR8fDzg4sHOXdcDdszaAZlSGqp3jIqCGmnW9V2zvhHtcgNyquQGLmqEGpn9HhfJ9aBeNUGQFhuxCbsl4OhU8i5oxWTIVflM-QqL5xa4R4ukIs5iwb2BB9j01D2KGd7kYQEn6zunzEfz-bMEvXFj8yRRECTQAGbynp_wwGdgfLabdVXCk-OlT46a9TDCTrOZqVRZaFMAqxLSzM4JikwVu1h9Ha6II4ZMq9rmKsGRIJU4JlMG5r7A5gJd9yPPTPk3dNcEhcruA6Nfl57B9nqbD4Pw0CzFRwjWEtJNNcb_Zpf0cP94RAzkR_uApJRuwBnXH71rv0iGVu99P8GvaekGrS7iDwC0TvOJvl176PXtn7ljwiusbMCV5D5CKAUVA8RvN-CZqCyyL6jTT1qJsBVVS9ydMIx4sSbwzekfvELNUzk0bB1plRSZFyA8AGew5PKgbNAB0981J84jIgOd1KqZXd0Ba0UILX7fmX8oL3x-NFr0rNh7fcX-OuoEk-1BD2QyByhutJ-SCE4BUxAaZYv8yE9PQdQV6O9AepmqpJn5IMqJBRK_XvA6hQ2JcioFQkWHSD-jVTknbVUYbWiu3IkHaGQgbHXvooqbscf3yCOINmjp2NzdSJjt6sJEiIT2Sp0fW4bNZ_COBt7hqU-F4cloeR2po03nN5BqzzoWPiz8vo4O61ahAo0fsOqTa_QpZTm_jgbKYgURt4cAkoqyr55V_NOqWQFn31H2n3t7vYI1oASdq5G3jM4NXoC1E5eDyUtnuFDz7SBuMyn-BaB0fIhuLuH_EyAy5Qcd3nLLK0foQSQAnzkDxBl0sPzhc_IQetGJX5dt8ETH0Jn_3Yf_0hktep6QywR4vEwMUqqcstxBEzHjCW6wh2C28azUwwPWP18-CQ3R_-sMHX6MrBMAAyQjvrceD7aN4pGugGPEfjqPyCFGPn5LbTyaKfJsh0WgdHL6kF1_JEdx6jymoOtHm1SRyM0HDxMbcXFnmpZNlwXpb6WE6_xUuzGtNTV9xOIGt_M5VUG4UAGIWNXvFk30m11Ys3ua1qbKFXdtWnyTWZo8OduLJUKfKNkqLYWh-3M8ECQ9Xl5vE1Nna3ujwAwoaJjA6SVlaeKWttsDG0NLo7Pn9BxkgJzpPUnF0fIemq7e6xPcOD0JISVdcYG-Qoq28wM3P1-0AAAAAAAAAAAAAAAAAAAofMEI"
+    }
+   ]
+  }
+ },
+ "stops": {
+  "forRobot": {
+   "@context": [
+    "https://www.w3.org/ns/credentials/v2",
+    "https://vouch-protocol.com/contexts/v1"
+   ],
+   "type": [
+    "VerifiableCredential",
+    "KillSwitchCredential"
+   ],
+   "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+   "validFrom": "2026-12-29T15:55:30Z",
+   "credentialSubject": {
+    "id": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+    "command": "emergency_stop",
+    "reason": "test",
+    "issuedBy": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX"
+   },
+   "proof": [
+    {
+     "@context": [
+      "https://www.w3.org/ns/credentials/v2",
+      "https://vouch-protocol.com/contexts/v1"
+     ],
+     "type": "DataIntegrityProof",
+     "cryptosuite": "eddsa-jcs-2022",
+     "created": "2026-12-29T15:55:30Z",
+     "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+     "proofPurpose": "assertionMethod",
+     "proofValue": "z29umJ6537Kcdch15zSYT14S5cWNXMEbXd5wLyY46cmbm4vEUCbiWEUmDnuJDdag1fdyAz11Lm1dC9q6vjCarhGvz"
+    },
+    {
+     "@context": [
+      "https://www.w3.org/ns/credentials/v2",
+      "https://vouch-protocol.com/contexts/v1"
+     ],
+     "type": "DataIntegrityProof",
+     "cryptosuite": "mldsa44-jcs-2024",
+     "created": "2026-12-29T15:55:30Z",
+     "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#key-2",
+     "proofPurpose": "assertionMethod",
+     "proofValue": "uNpgcloYvgV8DCtuZ2zsfvVj-kkwjVZ-qCABPYhv7yC5CEdv-NKk_dU8X00LfDvVNXY9UXFI5ViYhI9bBFhr8GJIuZKAKkYGbzW6Ri-l8ZiPejR-huKFWIXImkpmgSBYYnL4QloE76BdWamypBExpUGZnUdLcdx_MNw7ICTJVMy_Fs0Qu4lq1OMU9Dhq-xMnYwIz1l0bTF6qM6arZ4iKQdKR0CfgRmNPzP9siyWM9jGDprmVxqINxGcZGFtw2lTLH_fRt8VVlD0RVEc2dyAuolVncQvuqn-4MZgd7Fq0vyQyGGOC7TQL6EBQNiuaPMxErXHUc0y0CBaiCynzNejpOt5Nu9mc3ys7Wjq7t8GZTKYE7YY_ueRU9bDuPSFexz1FahdX-0P6z_KbC5hK_FN2IQHVJq4txzFabN23IwX88ahm4cZ_QtP8f3vDbCmtBQWH0s54jHYHCIQW0ahtPxb5ZM2YWTkTDxZIVMBEqWNPdBuQ-j_6FFAFgesZCDloDg4RgYgkzg_GjU0KNF3xC22NbpEzyzmV4XyN1CXK1lbMkkOhubPqMAh4zbsXN3Qqor6DoY3BfwyjAD0ylR_xlRSsC_Mf3FhJNxrMwzFANh7TrCw38rN2p4tq2BoalGY1o3WKBz6OmwAYArLYXF7R6buAOPi3YooFuw2Xhalws_SYTnQNf9_ctRr8VqVJ_vHx_0QyHXRtDO-QD4LZ7DaYWm5NxvYBnWgfZXdbYnP_EADqMjU3QkNiiSTb0JYeFqCb6oD34e9i-AX0KR2ESPLIngjOx1Xw-DS9NgYz7KzwN5qZ_ilWOxXcAabITLYijK90IJ7XiODHijpj8k5ZASLrGJLwo-_CahnCUdE4xRn7yT7LQOpRqwPjeGsQ01WhJCZ0JXmfRjsqWIhmp9rMKemKVWWYNrxTq35zuQrGD3UKXaabc8NK4zxBM0uay5hiScaKXSI3pMzyFTEgKeWc18k12LGSKUvGJmjxvy5KCGsTdMiG9Q6GKckjg8ENYXnCjxcW5ogM3uD7Kma9BraKgJBVsrKNciAZLuZhXgKvE5UbaNroqfQvbEX6LIDqa4CT6uKTVadhYah2U7Iwud9V-h_-KsN8_Xlzp5-7Qi82t-NDMvtLr3bvEBYXVyWbZUkwXoaROFIhjrD-gwaAZ23WGU_O1TdKkh6HgKBy-5H_4EQqiCRn6Zr5INsiz-klwP7VPPAD5rLEr1A0RcJtOMlmb2hWZWg5G6t1Q8A0nOz057rgqPQkY4mqYioqGsEDnLmxvHbF-ToPjzLxqBGf6VBg4EICHWwuRH4AI_jN_UIa36VamUjaxy9f0HuNBuktQhz38Wyb_iXn4LPqGchJdW8Sl7ZJQ9aPL2DIRVL41VdotOhUhuqvwDwKg76lAce0BS5hWZP0mgv_gHFuJrX8V1zm9VUT9bP5EKpP3TuP_dTLLNp24xgqVySHvBb3CMeK8IR9AocIh3LZCnJWyYDryimiBUdDPtwGwd1O1XoREhDpSEJuJr7MXOr7t0uwDszglhyFM9pI0DPO7DteO4QAfN6s8Hs2d7z7advJjZox2nPU9lN_bbEvybnI8AXmrzXk1aFEZDipuBffjpA1tMk65sI2td-697tV7J3LUJMZ3sorTEuEBbdlVQ9r-YGbhHyLs9t-jx6eSkAe8W8WlwFLlTGNo0xzQw91WJfgxN6yI88yhlpY9F_JvRzIC9Y5Tlmivf7c4XBJhWlf9YU8jOL9fH9BMY3PSxFLycJUEQCKxN1pvjGXZ7DfEXwWHQr5LKrksh9XFolLlW5AKW6sC-dRBIhH4g6CjtFnf6MT0v2ooQ59o1hMFvetKSp9Iy3RUOasr8NFSDCC22pvjjGwaJ_mz9tAFNUEDmUQEvE0p__OJVqJGTIsUrXT_-lS7w5ZaRi-gvlutl1o9IWHJxcH77kxQ_LRvJ2pgrRqFoYiy5WxYmW0BkKDqonBa2ilpcKEWLRcZLW_9YWUydpK4aL9Rulfuyf57i5dtlSfKW_p9GxILVnqUqQ69zJfek2w53_9O8uMa7_AFpxyKDo3j3sLvixED7oC8mzM-KS1MDVoVD5eIAXOJeh_Fc2LlAfw1ExxT4AZ_ImGzJTSaWZNP0ONgLKO1I8mxyI-hsQC-MbvXh4L4VwX7XDCkrjOpaWE7Kagjmap_koiOJSp9p5bOcfGsYOL1w7x3ziNSrpDD4d2JKYSUZxhtpcJ8fbcKH9nalRGFmG4dvC4JxK_SgJ3qLdoaVimMyvTpBoLd8Zur21iX6QFqf8hEGf9X1MuPqQpA4WaXXIYBZMafhjAYUubSEqqV0Nkop02EDjm7-90r_1hZCba4F3vqpqvoB1avssM4DQa-7ylOMt3FJt-UtFfqrChIUKQi4wM1dsS64QDIUkcVVxrZI2EbzsB1Mme6KKO3tQY3CmokNyoRpG2LGVS2x-XHGN7ykxggMEbr2FL73ZGVPxywNJOE7NlIMFjKFqFYTsoBtyZe8WUP2yOwKwTdJUSoVHQZKvU3A-gl-KdOY5BDggB2XBj39KNPJeZQfuHO1FoYVlS6t877tkuF3hmkd1hSPb7gR2Ps5zB6Pu-pIFLsTGEW35mc9UjAj8Q-902gwBSfw3Ij5nEndPKt11sDngQw8lFSqytb2A258-1YSiUm4wU1XvQkc6FB2F_kJB7C5UAqJGLX0osXUXHrxOQEH9PBWzKhlPbsWIxwR6wthobtd7wSjRCIy8iOb4ueGt80O-FFsknG2udp_EfPIH50mdWX_CKQqwpYRpwSLH-QIW-qVsVTcF_BwhRJYWTPP0rLEgn55lRZ0YL4Hv3GWG1ItFA0rwgsOLiL_tQukvO-OyB75Itdc6CO6tEZYnb9JH22pV5OgewezWd-x1yWgGkDyboULkrlPBu2Brva-yVpD-TkG3mC-UR8COvjO8576fqGQaCYc-AZQId4sJm9lLpmVYdyoTU77rQnGlnbY7TEeOEt61w2gGlM3xot8RV_ZD3bOPqiLDGD0GdP_a8eFVd2x_BYYARrULlicdxsTyE3Z1BQOVEXLG4S84nzZWqQkXlSIerBwPjS3l_egx5UsRUjAps4B0y7hxZM3Itvtth_39c4GvKvvpDQUTrXqy7FMtMCHR4kPD5AQkNKhJywuNzp_zRKV1hcaXF3fH-VpaattvIaRkdYW19hZmumr7a8vb_B5PQEEBMhIiMlMjQ4RFRnlZ2horS92enq8QAAAAAAABEhM0o"
+    }
+   ]
+  },
+  "forFleet": {
+   "@context": [
+    "https://www.w3.org/ns/credentials/v2",
+    "https://vouch-protocol.com/contexts/v1"
+   ],
+   "type": [
+    "VerifiableCredential",
+    "KillSwitchCredential"
+   ],
+   "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+   "validFrom": "2026-12-29T15:55:30Z",
+   "credentialSubject": {
+    "id": "fleet:cell-1",
+    "command": "emergency_stop",
+    "reason": "test",
+    "issuedBy": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX"
+   },
+   "proof": [
+    {
+     "@context": [
+      "https://www.w3.org/ns/credentials/v2",
+      "https://vouch-protocol.com/contexts/v1"
+     ],
+     "type": "DataIntegrityProof",
+     "cryptosuite": "eddsa-jcs-2022",
+     "created": "2026-12-29T15:55:30Z",
+     "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+     "proofPurpose": "assertionMethod",
+     "proofValue": "z5YNnDTaVCNWM9tAZaNegDXk3sYZxtyxQiVDYXG7d1WBSdo6CfFeY2dR6qwo1r4QNNGiciwcKeaDei5TuNm3toJaC"
+    },
+    {
+     "@context": [
+      "https://www.w3.org/ns/credentials/v2",
+      "https://vouch-protocol.com/contexts/v1"
+     ],
+     "type": "DataIntegrityProof",
+     "cryptosuite": "mldsa44-jcs-2024",
+     "created": "2026-12-29T15:55:30Z",
+     "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#key-2",
+     "proofPurpose": "assertionMethod",
+     "proofValue": "u18HO2YJTQ4jGj5GZOLruTk97cD6J8nTnbbLbtgBBhD6FhGHKMq_Su0jzUQrzNQ_iKxp1iGiqN3D8IiWfe_HeBKyuHYwhXJ0JTEflufEXrIZT3MpCf3r1KptT7r-eaPa09-ZgLrOiIob6ic-hRoySFeoMDMdjijhMKh4py6kjcSdI0C3gKbPShzsaE_vvnciU2I5D6wqBwUT3IXYJv66xSjSfIwESGbrOnwQoJ5y5-RdtR2-xM0ifV_MLD-deoSlgmBqnDbkJYhywpOUW9PBljYvAX9Cg-7_PvmBDq-_geuzF8a959M37HxFiXfiEnWDkiiF5JqD_hhZtjh4cgOEeWettrQb2eQ6J98QdQkVQyGsy1ixQ7CiCgxUgKLyCSz4g6Ra21VcgCWj0CQTo5RufUHgLqal3lzTD7zsoqTF12epSDdIq_BgKhNjUD41peWzn37Qn69k1PFN7g5Gl-YNduDSHdunYhSBmRLchWU-Vylf_CBKh-cQsTB3zJH4EfpTrm4kOa1kEkqPcA8PYnSTvjYM_9s_fUkJ7l5T76tFUqDtOUAJyElkB8WitnxuufdaKP2Qdev2cm7kEp47mTh7fIyd1ycltjNNL4iIhwhfQ5YxNIM-fvW5n6fpgV_msMbp23Skh9jpeqaDQZz8Y2ZlKa4yFt0djvK_w6qk3rx-afyzwQj96giI6ZwWbQS3wWqWlBiSxMSgSDnI3ymet4xNVrA2zZh-SBF-yMtGKxRMBv70maVHR6wA0_QYMs-CtEiH7L6Zv-modBijLhhGk5nDQfAHAt3fjLyfyw6tuD0PL-rCRfom1wrxcs8dwWNxcyuQvhPoMGJKoBVUPOaJ1AyNSxetp09KWbvUWpvM6MmpV3ic1wgiaA4DuSfjlnuFdpnEaCFp7fJhwxF9sH926kftUUMZ5uIZnCJqZeo6LdltBSG6jN78VAVnBkS-zTYt2-6dWVur1GLekTSMv9fY2nGwfQEyRjUBDc9O4bhVZrcIT__qu_-aS7rI8Mr_jMrfVv-RZEBKztF9wvPAaqZrZfIcVBMpR7Un60dd53mRNeblaxxX2QZDNupij__6zoqutq6WH-3ycJhBXYHGc5jhZxKNNRsQdSM0IMln3gGqg3z_EZDe68QYANf7747J9qTc5kxYE5qIx_dBzE7EeJfGph5WG5Zi8aQFQgKKNXAWt4yPt1R2GiDqPTugkWJeU2_6ULPRI-1cMzSdScUFZz6fX1LbhvtQJMNBpx07j3cM-C-dikhcnPv6kwWq1D55RXyyPfyI5uLwXyql5qh7c6lda_A861n9wkEffE-jcZhJJyNpt2IHMzmJsIjAOHS6B6ET7zedJqMGs-cLPG1jZLjvgQmswELT349eYbA56N-6RlGonhthsdLr90uCrvavABlp-chyNTrcVDdicd2D_R7T1K4Bj3KT6rxojWEX80JxTMjF-axm-JhWklcnpXx2HnmEsNsNuA2GjMuaxx_ZXuerHZpaJHQeRVOAGndtwCHH6EyGNKeg1NaYGWmv9mjBgabtyId6v1FR40vBDkXDNrU5lOR-jNoC2eTwC_hBDOportMuEVwDHxlg_NdiKjZ3KkdeEw9P4ZemGfGE-Tf2FPGuYml-qvetouQ7UK-DA8SRT9cKS-y1_T87WSW3QUoRLhaYQIj5b1GTKzIeEP3L06fWi2ImzgcZfQJ1p0UF1H7ubWiiqHMZt0IoEaQaLs1ehr5_DAGewQ0pCbrA3TXOW-TThVQVxaSaNts6fXIAAD--wFQ3FIJVIpveTTn_ZnRTGWrjC1Zrgkf9cmPtmzW09zjSvqzuszaKWie8I2MFR8Y4MNNBTTfwxyHS___W59KJdH-oFn06pRAUJQ0L_p4s6YKiHNSGhVn9G4Oo2nozn_obhJEDuu_qUfFerTmCHG4k7UwIjufBVOxoHgFSSnjvMylRIU4R32MjPj9THtAsW2tKWk-IAX43SGSs_PdYsZG9eNqeZvTQUxkplRFtZh2FEzj-kKW8mr4zxTLw-aD2G4EBT3lgSvgS660uP8PD5C-3SgQaPI_2feooPPTXTqNxcejmRKz-ZmHLLclfZJaceuBP4HTkr2jjmxeWdUpROn-_SqIvoRXmgANhifEN75iJa-pC5xDQVm13GR-8XIY-zZPgrI1UbjlGA4eZnUIEGKilBZ5jdWlFf1qcaYNTjOjzw-5NRYs6jwysqXF0uyiEADptgB0xxu4Gr5-L0F13-cHjbFF44DDDt16tfg8PuMT3f69N5NtLXvKkIHus4hHrDoq5BDevqAjUN1HlniGC5TsciFer5dFfXlgeB6A9NV10BjaZ3FQPSZhNmxdjySfHETAK5QRGQjCDFD_dnpdnoVuJqnyrvuDaVUOUjPtFPk1VjBmEIAF_4eFTvKhuXx-XBDBhN2Iw8P_Lr20ey7WGF3goeWkSzYmMn9JfeUXtTQt5NDwajR9Xlcm5UIaiHGcWn54GuG6YUbMnub4BAlwe71Nv48PXS-muc-QNysiUMgYkBkxwLy0fJkJGd-NvmZUrMUN8BQ01NaWennPKam9ESl1Jh2O156p4_kfVzlBoOHBSF9njDeK2pikDWKk8oiwGNy7AZ2AcEW3okL02ZZZh8be4gMu4ZpWSxPmXd_lw6BVQ7IIKN8XlqdhdJNVZ04CDgob6BBUs3Ai-0pPJfA7uCqFEhGLeU7-YytbxyRTGVcEL8lMHwRQnCEvBtO0ZI71rTTOVWa4q-6f1xFAwEshk8ctnQgsaINF3Gfl51xmUMzsKEL6_P82NU5-qhZRbaNSWAjsjhmc0_hhVQK16W5YNeg5m7Ez9QmuPhDVXNycPNaOTI23FlD4WF2KUVYyEtQ4pmxKFskQqGywl9ZJt7nF_pYHDviD2IaSKW2LqNEnecnCCMk-ZSqqvY8b95KO3rGoI0JTCdlmGzLUYYNAWbDQE15d8syTmDzTQYm8Aix2FqxmEmUAGsCBhDv0G-w6JQdCBqZFSejmUByDAVIpcp3eqNE00pLLoIL55bnw30RmRfUjey0PHbp-Qz_oA6IYOmHIzOACPEfvgFzlijkg6Ardm3Sx4kkaWeBxcNts-BzdvfMuuEg7dST6SUh5Z1BGG0Cuhvevu4Wj7dRtAFFiEoNj9OYmOJi5aho_cABhYaHjQ4OUFIcHd8f4GNlqqttdntBRk1O1xgZGZylaayws30_RojVlp3p66809zk9wAAAAAAAAAAAAAAAAAAAA8lNUE"
+    }
+   ]
+  },
+  "forAnotherRobot": {
+   "@context": [
+    "https://www.w3.org/ns/credentials/v2",
+    "https://vouch-protocol.com/contexts/v1"
+   ],
+   "type": [
+    "VerifiableCredential",
+    "KillSwitchCredential"
+   ],
+   "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+   "validFrom": "2026-12-29T15:55:30Z",
+   "credentialSubject": {
+    "id": "did:key:z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP",
+    "command": "emergency_stop",
+    "reason": "test",
+    "issuedBy": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX"
+   },
+   "proof": [
+    {
+     "@context": [
+      "https://www.w3.org/ns/credentials/v2",
+      "https://vouch-protocol.com/contexts/v1"
+     ],
+     "type": "DataIntegrityProof",
+     "cryptosuite": "eddsa-jcs-2022",
+     "created": "2026-12-29T15:55:30Z",
+     "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+     "proofPurpose": "assertionMethod",
+     "proofValue": "z3GDu8GUCqwrHgvjLjiADcZrihWuaVP8dqbadCP1gRxt3UGvrJjg7nebVqrJnRBQR9oL57W698GfRScdtnWwt4Cs8"
+    },
+    {
+     "@context": [
+      "https://www.w3.org/ns/credentials/v2",
+      "https://vouch-protocol.com/contexts/v1"
+     ],
+     "type": "DataIntegrityProof",
+     "cryptosuite": "mldsa44-jcs-2024",
+     "created": "2026-12-29T15:55:30Z",
+     "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#key-2",
+     "proofPurpose": "assertionMethod",
+     "proofValue": "uUsGRcMQ-QKoVahmuaMJSIR9dGpqegkXTWNQoiUvLRzdPhqIuqyjRNn1OTtMCyb-y03O5d1W4RTFHGYTsZZfb-ldrpwO-0koRmd0cVDEBkzAloIMLZzWQMsUZovbgDLGniPGEmVu7pcfrb7PrOb8amaHcbXOnNSqxcAtZnsBTUtMJM8NCuDJG2Q6am_re1r3NxlPHNB0vT35IBNmHxqMxmuLM0NyUUxwhxn2GN-xi7oj_Tcqrzw3KihNz4Dsb9O5ki2gfa69DqeXp8Gt-g-VGvDDPgfBB5YiDcK_QmjD_ZwlJw7_DE-VrLZJuZLN9OqcpeOsbl7K8MfLbbk_d7mpDL7WtsiVzeoHdH0hGQyFN42s4vF0oZuWJBP4IngTKlzY_tfQ3sCxiLR1TEmd7Z6j_u_5Sk8Xvya-hPSlPG1ehu6Df2_u66Tni2FSNvG92EKffZjwRwRKtHWZcrwvnJMF4bNDuP7M0ozfHPNtVW2foE8WBRAKGkIQP8jjNoLDnJl7HM1G4ptInzvvQULC9hrWOMgOtzadIpH6XHoa30phIVi8iHU9hwlgLZEEdQ85VAQaZ2vJpUgRPxb70AHqLHMSJKO7LqcYD_af6dN7CtFaYg15N7zZ25PMoRJk6Ne8cbHpNG0hXtAmi15WohCOMSW-ReT2mEYxFycBjdjSevhk14Jr4lYmoOhhd3UuNdfeBgRzIRrjqwcZSsN0bJluRMnoCbHC1v9k_FIlpd8lZ61CFGScr7fzJNvjfLON6O4hJpXEDOqJnOiVMHecvfHRYa1B9FvBayVLXz3gpnxy3fIRW2QJytBo0jwJMYvo2Hbkyt3cTL7-_p3T8oBPttPl-gbHqJUrT9MBLMv1miVhGoUOUO8Npjvm6i5NKum03JTAR6CZqVRMmhOG1gaQ_wetCP72j9TBsyutal7gJR5LehjgGd49HEXCywkP53wYWW3t-0BBX-NdILAZ_ERyR-iXO7mlrrp74oCfcZSg2jaLwcG1ATlVL01DjJNm8ubHOp8HFnMtI_wzbroo9JQCt_veRpv--35rHLaweTs_oXFoecMEmsOAr6xkOSGyJZer-ANOmKYYODQZa-3EpTpgktXANM_NXctIUXGXtDojhDVNF5XRHBX3K-_F_sFXPnTfOqtpeRk1CLkMmgV1N8BMiHvnU64ukuLEKYErx07VqGzew20sjMupao_mCJtBTMRiHaiZI6yeBA1HvP2sXJpxENPwoP553OGdG1YqQEDbQa_FV9dnClb1w7ynn_fLVNjar2AJrte11fhLugygIQmn62ocjzFPXSvk7y1UZ8j0H1To2HxEW-JzXdB3ywbsKyrRIxOOay0nu-WQ3jcA3WELEPY7BDcFkq62bBBwCAfn1PzdQTldfOJqO6m73nz3Jro3pIbos_qntajzw6Ed5W-e3ZGzHAgfcoBJNlVKY_RvjSTn-bVwWvgYDaI9tHISPnmx0qG8gqFUIx20AQ-tVAdoE4XOC10Lhncs-wvIbL2viaDlB9OnGeRDZR5feEJCvejvc5x5lsOPK8Fjpx0W8W9MahYcXae3LJ_u2p-geGHe-WSN1f5Svdo88ChaVcpWn9zKWug0koS5gtcXClBzTtGzpmo3B4j_EMZw5FEkpEHUaVrwcU2LQqhAr9zp1cvhx31h_W6SPkevfEKJRSvH-74GDAEfTwbjndDRRrXLqq0-9pnrJdWU_KGLu3H3M6gTtXZ9pVq18YX5j0evrGB90i-1shW5r-fKofUWNC5p3f-PLcv2aC6dbhyxOZP2LZGnNqfCx-GT9r2vEkMLbi9n3YFX7-tpztJzZMfsH8ksCcZzKMEFHXfXprK8ZNvtdRpzgBMm-YKRlWUTomu0GoofnAip2uTY1cMRv0S--Gs9GLoyS8jUG3o0NOgVId8-8pdrv0PXZ-8OgV_PfSUGDLV6IpaKOUSBbN2jb0v0ZTr6-BHVJoPclnHVge2Ti6v08a8Z1njATi7TlI5rMDa8ahdXHYxB8Dg0HXCqreNr3E2TXJK5ElhMWdaYx7pQ4TEdhtfrhpBQvberY5KdoJ6IenDu2F3Bl0OTxezWdHXIwXme8vOTtQcpU2-LYhXk4L6Bi7rSycoMLj3Z1u5FiQE-4EfRLjQixTtG_JCHOJk2ev4vDnJAl_9w9W3e4337pvy7Q8F3fDQNXN0qCXZLsOd3qAww3pnwsk3qPUU9I1G8KorOmYBfqnddKWlplUQ1iPYsbJXe1b5nZZQt-jIHPNiWzl-2wRb4E2AI5bTUKQaOUejoaEBRS2-dMb7zSGOU_4G3ZSJVyj3rwPh3LrTASxNBwiV-NQIdVGItxwHQdUYpWe0cY0-3ASXGMXMJqIMMwQMJSmpiZMnvMWmEHbkS625DbPePtbMV80lnAARDjnFEm7Tx9tkignLJfhc8v-s7wQDS5ikD9WdDzf_PamGhL5ePsp38vu46G0O6qOaHVbFVA9sgHXqFUG26pnn9ZJF73T7sXQ6JmGfQSkcRrf8vf-KxgGkkDA6yAtTDBe2NOeGjaabR6vrz3ClwhoH46-Nh_2bTVaX1q1HadP0I0LewkLHHXWR5w1_-2u71pa1vSJofL6Dc60XqtKaLFdqCD0MyQFruj4rhWI42lJf-IEChPeK2GrBbAsT2DDLll612GJMy7ziCUqrNVkbHzXx2oDUD9H3h4uaC6-IZD-Y-IjKkx3ULBKvwFHtuBzgpzqnDH5oOqA2wHGtgExbmADNIQupty3RZsftCQuDyF4uZVuZ2EVKmkQU89DOG_UO2GJKscQt2B6OZYFj3DbHm7S3mDCV8spriAnmvnxz4YsrQb5EX92QmUdngO-CUFkRKM1hZu5A60FoXwyOLozGgWpf4tzRhS3jSB1bIa4cGuVfu2Um-CXRdKM4Jf3hegP7SncadAJOPwOro2byjzaMANYgwlk2A6oqZoBCZOTKw-yTGxT0wBbHpB9CRmN6BDZJLVlUDo-hTXXhrsiC_jSL3B9CRke89Wh8bgJWx_hMRxVulanHlT2nc3kzuWck8xb9iw_zV_tRJiTk8nmi5GqcI2_Js65JwrLoZWTq7aHwzGRSITL1NgM5xamNHiI6h7051LStZbbErNqvD1Bi6iJL0KZvk9o_wEEhoeJkNFUl55hZSpq9nh5OYMHStAZm9-mKWr2-P1AwcQEyRZXWVveaOlvMHL297tJjI3bHJ5fIie1NfoAAAAAAAAAAAAAAAAAAAAAAAAABIfMT0"
+    }
+   ]
+  },
+  "byStranger": {
+   "@context": [
+    "https://www.w3.org/ns/credentials/v2",
+    "https://vouch-protocol.com/contexts/v1"
+   ],
+   "type": [
+    "VerifiableCredential",
+    "KillSwitchCredential"
+   ],
+   "issuer": "did:key:z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP",
+   "validFrom": "2026-12-29T15:55:30Z",
+   "credentialSubject": {
+    "id": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+    "command": "emergency_stop",
+    "reason": "test",
+    "issuedBy": "did:key:z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP"
+   },
+   "proof": [
+    {
+     "@context": [
+      "https://www.w3.org/ns/credentials/v2",
+      "https://vouch-protocol.com/contexts/v1"
+     ],
+     "type": "DataIntegrityProof",
+     "cryptosuite": "eddsa-jcs-2022",
+     "created": "2026-12-29T15:55:30Z",
+     "verificationMethod": "did:key:z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP#z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP",
+     "proofPurpose": "assertionMethod",
+     "proofValue": "zix64adowBa2XidKxveuj7xkcrBPc5EPp7Cjy1acfzdidnDeyNXXFmCmQbUxWuPBkZT38Ehi1WkA5GbsxrxCijT9"
+    },
+    {
+     "@context": [
+      "https://www.w3.org/ns/credentials/v2",
+      "https://vouch-protocol.com/contexts/v1"
+     ],
+     "type": "DataIntegrityProof",
+     "cryptosuite": "mldsa44-jcs-2024",
+     "created": "2026-12-29T15:55:30Z",
+     "verificationMethod": "did:key:z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP#key-2",
+     "proofPurpose": "assertionMethod",
+     "proofValue": "u8UWLaavfJVGNh40zV7LsAseIklcMx_MF-LHvtKHlErSvPYuWt0pwh1Y83YNSVqLVil6RhN2Zawdwb0OQ_NDeP-DTGlm9q5L3_aPXkW77mqGjuUdfIok9sB_8TbYgeKo2_5h-Tay0Jdeeap7lJpRiFivuRfN35zoZlPaqAlT0hmbHfYfTcR66EInW3MLmfkTqa7WmPHLon6UJd-SptrceriATPLdZnZ-U5_BJjn1WDkSdNmuGPYf8oXNF6OFoiuQ1v6TfTdYmHRiuMrk7dzHhrs7nPoJa7Bg5peLubaDJyCS3cQagNF4kxHbhHxLSND83CyFaOVjy64cp7JuNcBn2y2FeqRSeNfjjZROK1NQTsQffoqwjGJhmqQVsM1SPN8Q3JcpTzeGUQIXRknbOqZ8C7U90Dx-dweSWsvpsW_Gd7Zrm-2ijUANUdz3GJ1oTHWcCnbwD_sf8HKhUNQVhThzQ4jOaLtWx-B7jy2gXwEuNLKUothaPzekWObW1fmp9piSqHWSTEbCno1GJc9esH3ucGuf6mcfehBetHOo6JWskyJ0R70TwZlg2eeMkd3PzN1nQqPXC0tzkTddMcJyvFDCaXBGDHHNiUYM-jyRSsy_ptT5UwgqvN1aLG0H8tixi6S7MkmcDZVN923IwJAO9w-0A8fcK7R4yuYY9sVk2RWFvNDkkjhKBSL0PtKYVkC5_YxSl71zksfItjilQjQPg6vPJ23NXL4nHR4YkYhnyNVCBNZ-3HP8NqeQYuSsg7_yg43SQXPT7Rr0qRSOBEg48clGkGDWdjk-E70h2uiZ-ER-SqAgDM2o_luTEpEtkUUT66HQvs70C_dt55n3IjAAWLxmE0GncH2fndWGWCBJtj9MkXP0Hw9iNwSvSRRo0aVwWJgklJ49_Xw4h6satXlL9WHUIzdVTWgpvaR1TKfB67wdq8cEbgC3Jxoe-PsAlFsxIZp7zBSb4aBHt4GTXwGUzCPgPTKz4GB6dNW2SkUtjDsAlcZrlckjYfANJbVLsMByxYVL4Vw8XTMLUblaFKSOXZeCOAMfear-9QmE-1iGr7TW6dRD3D24n70tQccSZAh9QlhB14G7ofJeCXplhGzRvAcmJ89F4JbC78PBRg9C4YoKcQe1BF33nY6nwofPe2_LYFMqwCOLfQZj50UXPt5JAZJLr3WSTqataDjanzVLSADn9V_0CiEapAIyfcbEniArKncS7ZoAMQBKvXb1-HUC1HugF19VIyCvMgT28GWhWQNAF2eludBCW7IBUu-dgkT01e5BR2EXe8qFTfnLMJ8u4yxTdKLydVFz1y5YoGI1i8VNIWNitnz1P6eIC7JJ3mME60m_PMsk7U5bzXTiyUP4Y-Flewksde4J5uAQTs136bF0K3257dtjq1m6b4szz4DOKIbf3OVLbSNGFuSjrlPJeEU5-_qCpJ2tYbTlYXFjG9oCL0ohKuxqtO3Ei_5qgV7LkqL6O_wOG8gNeQiOVGlBpvMggCMY9Wg--ROBKjMOiV7Qf3yeITvKzeHFOXxzf6MBfhXMflKERvoMvCkOmZg4_i6mE4Ha5ewSHo2S1GlkBrwJY37HvW5Vug5eypAMXV-xFKK4H5gyu7LIfswzjZlIvG6Z6ZIXoXFmiP9xWatmkt3ro4bQc2NYeSy3DDvAdA269J022Q0aspQy3aZsh0X4vM7J7B9TIbOxs-QRW_-x3JuSGi_jtthDe0Q9Q9in3fOzEPm8o3shdCjgawEf-I_9BI14DwloNV49AK4pV3kjsVFwEzrLhO9rx60zd24Mu33eskf_Snqs1_sl8i_Pd9MsuMd7OC7d5PmWlo0tTwXW-cYRUkJ45kPdc0NQS0i7YkNZb1ov3BUDYqowJzcGhNqXfA-aqAsCMbTqodtGaXQtl-rroYZfmjjfL2ULOEoXt7uvsC2oUQCnXl_GF4YZxzos_5xkfDN6smCifX6kFbhV1tAfifTZKhWh9AwMeZhtj-3Lr20IroaXKJosqtLaAR30WzANqNOoZGy8Rcl1WB_lZryGvnQg-GXaO05T2AKw_u7ER1uO7FUZl2oXqM-blECsn8zJQtp_X6dJ7jeWJ4OUAOn_F5KHD3nR6PxHWF-gzCLfJKYr42f5RJI556Wp7GORI70_2joVbIzTuSZwk-GMVaM2JRu_5J49FkTWefcNcJ_o9z9YIk03fdjnW_kGQm9JxDwQUg40gGHjIX_BaJ783d7aA_CtWT3htCba7S__nwcABjXcPfHMznoYBqFLTA76ENffvVYoKiisWMD1Lu5kJJZRTYY1mKqbd2EJuTrRiKzBdZ7TDWK1vygbjO8of_WwDsaCmxRV71TZ2PQ2iraU_ahHkfc0ARRRbl-1O0bUdr3DuKycXC8guo0TCbnKXEoGHtP5qB7CKHq-eZ1QQzqnaDevcY7J5tC_z5nVWhmtTRJjqLpBMVxPIYkhGMiQnglohipf7tw8b3tQToTuM7A9MN_mEIR0MYysh_zzisxjf_zL_vRw2QS1jVjiUKzGVtlf1xcRIQkSIpevFU_eg8Cbi79RKzJjsxDiAXoeljaennZO5YEv2Sb1SyveWsbrBa8CrduiV3FHAnHgKW3Q6iW1kbC708U_wRHcwg0EGySLr-6c6u6gC42MnvQZk3h50Ow_jN2MmYoKydIcE1P3XZJiXNVjyWB04Wy12ygsbQ_xtIB1FqVXBjSnDyPC59rCdOKSzLBnvLZ_Ii7rOmHy_xpUgT1YFhosaud1ggS2aaepbo_y5CRPwQ9cz5nmRtb7pZHe-NFtJH3K5trMyHQsTHUZEaFVKQmDxo6WTnqwxRgt1RcKH01Q3NXkl6FfcChuacE3Sapnnk7dJRGIC_9h2YhLCz0EP5sJkvNiJn25eB_1IcdZra-fzNLM7ZNawD6lip57WXwmepmm2tAKB3oBUKt59aab3DKXuNJpVLfKB8-s8woxhiTb0j0prm94p8hLVzGxKt7d3z-9dz82h-aX066IqwXHX7Q3XA9sy7G2gD1wOwvzQdhoPOJ3IyzZIE2kN3S6lYE-SZswWWGPXDGT5Z4mYRjicSvxpF20LE6QVWAplouGfROmL3FLU0JBSBWYNOFWnwHhMIuDcymOvN2xtsHSSx6Lf8GwNISRBR0pPVmFjaXadqb7AytLV9PoPFRkiKS1NksTU1ggKEh8rQVtiZW6Aia21usTKzebzCRsxMk5khZmftbbAw8bI_QAAAAAAAAAAAAAAABUgNEQ"
+    }
+   ]
+  }
+ },
+ "heartbeats": {
+  "stale": {
+   "@context": [
+    "https://www.w3.org/ns/credentials/v2",
+    "https://vouch-protocol.com/contexts/v1"
+   ],
+   "type": [
+    "VerifiableCredential",
+    "RobotHeartbeatCredential"
+   ],
+   "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+   "validFrom": "2026-01-01T00:00:00Z",
+   "credentialSubject": {
+    "id": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+    "sessionId": "urn:uuid:session-1",
+    "intervalIndex": 0,
+    "intervalSeconds": 10,
+    "motionDigest": {
+     "samples": 1,
+     "maxForceN": 1.0,
+     "maxSpeedMps": 0.1,
+     "maxSpeedNearHumansMps": 0.0,
+     "zoneBreaches": 0,
+     "breachCount": 0,
+     "withinEnvelope": true,
+     "scopeChecked": true
+    }
+   },
+   "proof": [
+    {
+     "@context": [
+      "https://www.w3.org/ns/credentials/v2",
+      "https://vouch-protocol.com/contexts/v1"
+     ],
+     "type": "DataIntegrityProof",
+     "cryptosuite": "eddsa-jcs-2022",
+     "created": "2026-01-01T00:00:00Z",
+     "verificationMethod": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH#z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+     "proofPurpose": "assertionMethod",
+     "proofValue": "z5ka1UgogmFyXwayQc64ft46jzJ2dPB1tNdTudkWRqCCpZs2Rtsq7GCZv4MW4bi86raxJMvWTMF9RtjMK3bU68qa9"
+    },
+    {
+     "@context": [
+      "https://www.w3.org/ns/credentials/v2",
+      "https://vouch-protocol.com/contexts/v1"
+     ],
+     "type": "DataIntegrityProof",
+     "cryptosuite": "mldsa44-jcs-2024",
+     "created": "2026-01-01T00:00:00Z",
+     "verificationMethod": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH#key-2",
+     "proofPurpose": "assertionMethod",
+     "proofValue": "uiFAvNAFCpbnRBYgqD4VMR7lC0biAKKhUndDKBvLDwcRDyUq21O_mC7YgVvE_hEI8KW3wecIvBT5JxS1Afjl8jLe-lWW7ITHJDDlNVgCQnbnQ3aIs3fuDX0C60OtrPEAmLwuSxKytI-rrxEeE0NKHES2py_pumGsF2mvxe9k8RRKPrqbM-5DYHjSwKFKIy_K_9e47lfyimgbhDZVNjmVOy4mH4UESFbyeIziORIliEfXZzNAbXDy6s8zfBvyuipTDPQ_9m5nkK211FrfGjjr0uTa3b_bETK9DSRGUO2w-pzNhIp4eZmF7tief6M1dHewk9ySMuwDwl1XJpKtFML30YxGN5dag6IbflRpaY-JFtAPDzZmejAUQzSM7DjVGI3dY9BETTupLoTZYcbbpwtlgdktS-tVUx9slCAC9PadL_N4r_maK7ZMMM_P736vIA506vJHgioN_FOc186zIPhJjxTJC26gZENnuAosCIqp7eWjYRnVzOZwcAmJ5KMzdZj-jcnkPZWIXCzJFLn3De0Ax3U_mWbEKQr6eh50f--aWEctBewD1qfYakh1eLFRg531KZ0IdKaZjabITh1LhSZ2B2lnf1OpJlcNbWOaIloz9SEu4ADKCS28Y0ZNXa2jLDyXpWVurWgxyrd7BFKttPZvUN8MKp-Wd9OMIIHW0Jmgk0HhNJDjx4eOpdfx0lB1YCjkf7luMF30G7ATlmMttaNvi_Zk052zrTnBXTJ52Zw-NnmGIZ6xvGr7hxV02b8AdiLYbpmqTeWtUTxY-Zvyt3bWYPivmiPNNl4sz4-JrEUhEAngTXbDdcBY3ZLsRTsegS9xidV9zz4UbJADBkD0K8ASt5YyXGAofkcNn3pY8_s9GplWMctwugoPjNv6KNV5SAvlgOPumraShhCRMC1RXeKbDNpB-Vv9UroXcR3IbW2faTaxVLk6ZLUuW2I1crCJRhPW4J00kOOihpKbKvM3YyCqjSCJ-gSmKWj866CCi6GbNQgF87i1wVuMctLF4S-MxeFlkNbcyYhp6dNjb9IgCpVtQniAvzqF3dOfVME_bAdPQIwu26UdzycCtff66uGo5f_lTHeXIpg1nhnfrBboZVd5Z5XqVTQ7qcaqI9JBQzlpwbm-tiIF-8dISMH1HawrXdk7ruPO5g6eQIYzsZSDyTz3fAhO7k5pb_ZWsWYGe9CAToJzjETSSKPfSGnEFMjc2_FkOon6jwYUNY6_YoqE7Wvg83J-aM-xjW2hLLY1TpIWTDf2D4FbpFXzBmRkW_Eb9kIPdEWmTNFSiVSMQhW_tRiyRVP6GJxMMpDcla7GrVtYysVxEmmh53v8N1T_kde8Zrr0K88jAh9aiKPKjvml-4aiCCIJDpMuNKW3EOHUN28pWtCDZptK4draI2hij8JLFoe99gVTMXeszWlw1XuvpoAxHUNAP00krKj2t6jX71WVu3s-6cfInyJRVPiPEjFor4QJPpnQ8HqlWL3g8FZO4KGFjLyyfYZO-vcrxuAso1GIpDKpLeElc6ET1OWok-4KlUNgfUAmQuMVf9DDBLAWhjOWlLzIFiFG1hhbU7rrgF4eu8wBsYk3qINQqIlR1MvTkF5W0RfP1soxlJJGESPBVysGXAyf8htPxvPw_oK54p3-wxb2pi2USSQmujdcZp9JBGnF_vC3GWqW_Bc3id2P4xj4mT0hZd2CYsFcOZk50pofHWdmODZHyN9aDeU2w7eR-S22dheQukGq2UeJv-LmyKuc1w6Uec-EqQeHmJvtWQvBAzjYFHVSENhVamxwLnIQOHY7PzXZYtzL3ZIe0X777qH1TK-limmXL5KMYAI7qaVtkQmotdkKih2SVkhXvbMqp3QzWncophYfmYaWIs583mXQcHaXp3UaCq53dJywaBkI5-kkyT5Be89ProFIRcjf442AvhM0CN52CHhfKKVWqPbqrhYKnYCOi0VpGNpn9aztxNPcicJF5y5rGV_78YuyiCUp7Cbc8vCarNuyKJYnte47k3nJVOiDVfFz7R6C_liRWGjWx-6cre5_3iYM4vH9ZggQmwYgndv-cOMRegsVvypcBTgd5bgX2c4fTeKZVosivSzTOC6BOwrMz91WzwGTTDWEBH6Rtn6m3dlKDMD-4BX80hl_pa7Rp-5NThaKCVZEm_Y0VT6bErSEse38_xAqegSeIehlzGjckwDVwlQo8wC8j9cJYLJ9tQyHbzcyqGknSXieVftSBodw-nrjb9guKx2gWryYiIp96ARPSqfwbyrmMUHm12PS1t5g1eQtzYVVQSmkBTRGPHfKIWqR3cVHY2Q_dwnPYR_jJLimlv3erWHh71Z1F037ou4z0SL1cel-CBNzx9ZByoLRCvTwQo-ingcR6HSys4rorWaId9jr2UrAYKpbcsp7calbF75vUDiBcPdZ88CwJ8_Z7YT1k-cXlilbDSl-djJtuw06FHZn_NSo7Ep9ookURMw5UXZAe7ujXZbuzRuopX1TdbIyX345ZbPW_zYtmH04tzPZWR5PP859O_MKZHOT_AiyqUOF0i0U2EJrHb4lwfLG1Ln7aGLGWtSe65bkkF9xWYrZC_ZCLiO6h8DbBx_-57J3iejIdHjIKFAOATyM4Nt6lXZ3CNbfx6ixQQaZcdATTRjhgQcHA6Gi6WOpKQqgKxP7lFt8Ajam6m_SirTHqp8ownt9UcwDTTLtS_OxyGQZueneqizNKZMArVAbuAykOYwU_2T1zG05xcysoBaHpEt9bPCQpjhf9OXUKC52gu9SixcToINttyr6T_i4kJ8i0VuKpkaQqPEkiaULNG9eSCYtM_AI17NpEtJUd6I6oUVWsEX4-BYEXZbV_IOuLJgHERlkNl-ZeOFOtTZABlx22e6suK4EkWF-a3gCrV6cUwdJAC_BkJnGRhyn9ogt2RRLPmarvdNZPGvaR5jFxqYr92GJ3j8I6XmBLQWyNS3L2rtath4IrIKf5FqutXkrXuF5OSXIwCH8rHSdbEgw9wtMhUieV9yPaLv5Ic-tSLVN8UtHsDIqHxvkUarj_8aBz9KQX5evw9IkaoeNpZderVGB4dpx4jq8whdJZSvAV4YzHzxDX6NpmpDCKOsPdBmeAhLY1DwT413a4Zwx9yt1AhpSpsrTCw8zN5-8TJyo7VmNmanWlsLXA5Ov4_QMGDDw_fYiNlJafrcrd3uIcNkhPUHeRkqvH8QAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAwdLTg"
+    }
+   ]
+  }
+ },
+ "cases": [
+  {
+   "name": "a move inside the area runs",
+   "steps": [
+    {
+     "call": {
+      "name": "move_arm",
+      "args": {
+       "x": 0.2,
+       "y": 0.3,
+       "z": 0.1,
+       "speed_mps": 0.2
+      }
+     },
+     "expect": {
+      "decision": "allowed",
+      "reasons": [],
+      "response": {
+       "output": "move_arm ran"
+      },
+      "hardwareCalled": true
+     }
+    }
+   ]
+  },
+  {
+   "name": "numbers sent as text are read as numbers",
+   "steps": [
+    {
+     "call": {
+      "name": "move_arm",
+      "args": {
+       "x": "0.2",
+       "y": "0.3",
+       "z": "1e-1",
+       "speed_mps": "0.2"
+      }
+     },
+     "expect": {
+      "decision": "allowed",
+      "reasons": [],
+      "response": {
+       "output": "move_arm ran"
+      },
+      "hardwareCalled": true
+     }
+    },
+    {
+     "call": {
+      "name": "open_gripper",
+      "args": {
+       "wide": "false",
+       "tries": "2"
+      }
+     },
+     "expect": {
+      "decision": "allowed",
+      "reasons": [],
+      "response": {
+       "output": "open_gripper ran"
+      },
+      "hardwareCalled": true
+     }
+    }
+   ]
+  },
+  {
+   "name": "defaults are filled in and checked",
+   "steps": [
+    {
+     "call": {
+      "name": "open_gripper",
+      "args": {}
+     },
+     "expect": {
+      "decision": "allowed",
+      "reasons": [],
+      "response": {
+       "output": "open_gripper ran"
+      },
+      "hardwareCalled": true
+     }
+    }
+   ]
+  },
+  {
+   "name": "an unknown tool is refused",
+   "steps": [
+    {
+     "call": {
+      "name": "self_destruct",
+      "args": {}
+     },
+     "expect": {
+      "decision": "refused",
+      "reasons": [
+       "unknown_tool"
+      ],
+      "response": {
+       "error": "Vouch Protocol refused self_destruct: it is not one of this robot's tools. The robot did not move, so plan another step."
+      },
+      "hardwareCalled": false
+     }
+    }
+   ]
+  },
+  {
+   "name": "a tool the grant leaves out is refused",
+   "steps": [
+    {
+     "call": {
+      "name": "navigate",
+      "args": {
+       "x": 0.5,
+       "y": 0.5,
+       "z": 0.5
+      }
+     },
+     "expect": {
+      "decision": "refused",
+      "reasons": [
+       "tool_not_granted"
+      ],
+      "response": {
+       "error": "Vouch Protocol refused navigate: the robot's signed grant does not cover this tool. The robot did not move, so plan another step."
+      },
+      "hardwareCalled": false
+     }
+    }
+   ]
+  },
+  {
+   "name": "an extra argument is refused",
+   "steps": [
+    {
+     "call": {
+      "name": "move_arm",
+      "args": {
+       "x": 0.2,
+       "y": 0.3,
+       "z": 0.1,
+       "speed_mps": 0.2,
+       "force_n": 500
+      }
+     },
+     "expect": {
+      "decision": "refused",
+      "reasons": [
+       "bad_arguments"
+      ],
+      "response": {
+       "error": "Vouch Protocol refused move_arm: argument force_n is not one of its arguments. The robot did not move, so plan another step."
+      },
+      "hardwareCalled": false
+     }
+    }
+   ]
+  },
+  {
+   "name": "a missing argument is refused",
+   "steps": [
+    {
+     "call": {
+      "name": "move_arm",
+      "args": {
+       "y": 0.3,
+       "z": 0.1,
+       "speed_mps": 0.2
+      }
+     },
+     "expect": {
+      "decision": "refused",
+      "reasons": [
+       "bad_arguments"
+      ],
+      "response": {
+       "error": "Vouch Protocol refused move_arm: argument x is missing. The robot did not move, so plan another step."
+      },
+      "hardwareCalled": false
+     }
+    }
+   ]
+  },
+  {
+   "name": "text that is not a number is refused",
+   "steps": [
+    {
+     "call": {
+      "name": "move_arm",
+      "args": {
+       "x": "near",
+       "y": 0.3,
+       "z": 0.1,
+       "speed_mps": 0.2
+      }
+     },
+     "expect": {
+      "decision": "refused",
+      "reasons": [
+       "bad_arguments"
+      ],
+      "response": {
+       "error": "Vouch Protocol refused move_arm: argument x is not a finite number. The robot did not move, so plan another step."
+      },
+      "hardwareCalled": false
+     }
+    },
+    {
+     "call": {
+      "name": "move_arm",
+      "args": {
+       "x": "NaN",
+       "y": 0.3,
+       "z": 0.1,
+       "speed_mps": 0.2
+      }
+     },
+     "expect": {
+      "decision": "refused",
+      "reasons": [
+       "bad_arguments"
+      ],
+      "response": {
+       "error": "Vouch Protocol refused move_arm: argument x is not a finite number. The robot did not move, so plan another step."
+      },
+      "hardwareCalled": false
+     }
+    },
+    {
+     "call": {
+      "name": "move_arm",
+      "args": {
+       "x": "Infinity",
+       "y": 0.3,
+       "z": 0.1,
+       "speed_mps": 0.2
+      }
+     },
+     "expect": {
+      "decision": "refused",
+      "reasons": [
+       "bad_arguments"
+      ],
+      "response": {
+       "error": "Vouch Protocol refused move_arm: argument x is not a finite number. The robot did not move, so plan another step."
+      },
+      "hardwareCalled": false
+     }
+    },
+    {
+     "call": {
+      "name": "move_arm",
+      "args": {
+       "x": true,
+       "y": 0.3,
+       "z": 0.1,
+       "speed_mps": 0.2
+      }
+     },
+     "expect": {
+      "decision": "refused",
+      "reasons": [
+       "bad_arguments"
+      ],
+      "response": {
+       "error": "Vouch Protocol refused move_arm: argument x is not a finite number. The robot did not move, so plan another step."
+      },
+      "hardwareCalled": false
+     }
+    }
+   ]
+  },
+  {
+   "name": "whole numbers and true or false are strict",
+   "steps": [
+    {
+     "call": {
+      "name": "open_gripper",
+      "args": {
+       "tries": 1.5
+      }
+     },
+     "expect": {
+      "decision": "refused",
+      "reasons": [
+       "bad_arguments"
+      ],
+      "response": {
+       "error": "Vouch Protocol refused open_gripper: argument tries is not a whole number. The robot did not move, so plan another step."
+      },
+      "hardwareCalled": false
+     }
+    },
+    {
+     "call": {
+      "name": "open_gripper",
+      "args": {
+       "tries": "2.0"
+      }
+     },
+     "expect": {
+      "decision": "refused",
+      "reasons": [
+       "bad_arguments"
+      ],
+      "response": {
+       "error": "Vouch Protocol refused open_gripper: argument tries is not a whole number. The robot did not move, so plan another step."
+      },
+      "hardwareCalled": false
+     }
+    },
+    {
+     "call": {
+      "name": "open_gripper",
+      "args": {
+       "tries": 9007199254740993
+      }
+     },
+     "expect": {
+      "decision": "refused",
+      "reasons": [
+       "bad_arguments"
+      ],
+      "response": {
+       "error": "Vouch Protocol refused open_gripper: argument tries is too large. The robot did not move, so plan another step."
+      },
+      "hardwareCalled": false
+     }
+    },
+    {
+     "call": {
+      "name": "open_gripper",
+      "args": {
+       "wide": "yes"
+      }
+     },
+     "expect": {
+      "decision": "refused",
+      "reasons": [
+       "bad_arguments"
+      ],
+      "response": {
+       "error": "Vouch Protocol refused open_gripper: argument wide is not true or false. The robot did not move, so plan another step."
+      },
+      "hardwareCalled": false
+     }
+    }
+   ]
+  },
+  {
+   "name": "arguments that are not an object are refused",
+   "steps": [
+    {
+     "call": {
+      "name": "move_arm",
+      "args": "x=0.2"
+     },
+     "expect": {
+      "decision": "refused",
+      "reasons": [
+       "bad_arguments"
+      ],
+      "response": {
+       "error": "Vouch Protocol refused move_arm: the arguments are not an object. The robot did not move, so plan another step."
+      },
+      "hardwareCalled": false
+     }
+    }
+   ]
+  },
+  {
+   "name": "a point on the edge of the area runs",
+   "steps": [
+    {
+     "call": {
+      "name": "move_arm",
+      "args": {
+       "x": 1,
+       "y": 0,
+       "z": 1,
+       "speed_mps": 0.1
+      }
+     },
+     "expect": {
+      "decision": "allowed",
+      "reasons": [],
+      "response": {
+       "output": "move_arm ran"
+      },
+      "hardwareCalled": true
+     }
+    }
+   ]
+  },
+  {
+   "name": "a point just outside the area is refused",
+   "steps": [
+    {
+     "call": {
+      "name": "move_arm",
+      "args": {
+       "x": 1.0000001,
+       "y": 0.5,
+       "z": 0.5,
+       "speed_mps": 0.1
+      }
+     },
+     "expect": {
+      "decision": "refused",
+      "reasons": [
+       "outside_area"
+      ],
+      "response": {
+       "error": "Vouch Protocol refused move_arm: the point is outside the robot's allowed work area. The robot did not move, so plan another step."
+      },
+      "hardwareCalled": false
+     }
+    },
+    {
+     "call": {
+      "name": "move_arm",
+      "args": {
+       "x": -1e-07,
+       "y": 0.5,
+       "z": 0.5,
+       "speed_mps": 0.1
+      }
+     },
+     "expect": {
+      "decision": "refused",
+      "reasons": [
+       "outside_area"
+      ],
+      "response": {
+       "error": "Vouch Protocol refused move_arm: the point is outside the robot's allowed work area. The robot did not move, so plan another step."
+      },
+      "hardwareCalled": false
+     }
+    }
+   ]
+  },
+  {
+   "name": "huge coordinates are refused",
+   "steps": [
+    {
+     "call": {
+      "name": "move_arm",
+      "args": {
+       "x": 1e+300,
+       "y": 0.5,
+       "z": 0.5,
+       "speed_mps": 0.1
+      }
+     },
+     "expect": {
+      "decision": "refused",
+      "reasons": [
+       "outside_area"
+      ],
+      "response": {
+       "error": "Vouch Protocol refused move_arm: the point is outside the robot's allowed work area. The robot did not move, so plan another step."
+      },
+      "hardwareCalled": false
+     }
+    },
+    {
+     "call": {
+      "name": "move_arm",
+      "args": {
+       "x": 1000000000000000000000000000000,
+       "y": 0.5,
+       "z": 0.5,
+       "speed_mps": 0.1
+      }
+     },
+     "expect": {
+      "decision": "refused",
+      "reasons": [
+       "outside_area"
+      ],
+      "response": {
+       "error": "Vouch Protocol refused move_arm: the point is outside the robot's allowed work area. The robot did not move, so plan another step."
+      },
+      "hardwareCalled": false
+     }
+    },
+    {
+     "call": {
+      "name": "move_arm",
+      "args": {
+       "x": -1e+300,
+       "y": -1e+300,
+       "z": -1e+300,
+       "speed_mps": 0.1
+      }
+     },
+     "expect": {
+      "decision": "refused",
+      "reasons": [
+       "outside_area"
+      ],
+      "response": {
+       "error": "Vouch Protocol refused move_arm: the point is outside the robot's allowed work area. The robot did not move, so plan another step."
+      },
+      "hardwareCalled": false
+     }
+    }
+   ]
+  },
+  {
+   "name": "a tool with no point is checked where the robot is",
+   "where": [
+    3,
+    0.5,
+    0.5
+   ],
+   "steps": [
+    {
+     "call": {
+      "name": "open_gripper",
+      "args": {}
+     },
+     "expect": {
+      "decision": "refused",
+      "reasons": [
+       "outside_area"
+      ],
+      "response": {
+       "error": "Vouch Protocol refused open_gripper: the point is outside the robot's allowed work area. The robot did not move, so plan another step."
+      },
+      "hardwareCalled": false
+     }
+    }
+   ]
+  },
+  {
+   "name": "speed past the limit is refused",
+   "steps": [
+    {
+     "call": {
+      "name": "move_arm",
+      "args": {
+       "x": 0.2,
+       "y": 0.3,
+       "z": 0.1,
+       "speed_mps": 0.9
+      }
+     },
+     "expect": {
+      "decision": "refused",
+      "reasons": [
+       "over_limits",
+       "speed_exceeded: 0.9 m/s > 0.5 m/s"
+      ],
+      "response": {
+       "error": "Vouch Protocol refused move_arm: it is past the robot's physical limits (speed_exceeded: 0.9 m/s > 0.5 m/s). The robot did not move, so plan another step."
+      },
+      "hardwareCalled": false
+     }
+    }
+   ]
+  },
+  {
+   "name": "with no person near, the full speed limit applies",
+   "grant": "nearPeople",
+   "steps": [
+    {
+     "call": {
+      "name": "move_arm",
+      "args": {
+       "x": 0.2,
+       "y": 0.3,
+       "z": 0.1,
+       "speed_mps": 0.5
+      }
+     },
+     "expect": {
+      "decision": "allowed",
+      "reasons": [],
+      "response": {
+       "output": "move_arm ran"
+      },
+      "hardwareCalled": true
+     }
+    }
+   ]
+  },
+  {
+   "name": "when nobody says whether a person is near, the slower limit applies",
+   "grant": "nearPeople",
+   "nearHumans": null,
+   "steps": [
+    {
+     "call": {
+      "name": "move_arm",
+      "args": {
+       "x": 0.2,
+       "y": 0.3,
+       "z": 0.1,
+       "speed_mps": 0.5
+      }
+     },
+     "expect": {
+      "decision": "refused",
+      "reasons": [
+       "over_limits",
+       "near_humans speed_exceeded: 0.5 m/s > 0.25 m/s"
+      ],
+      "response": {
+       "error": "Vouch Protocol refused move_arm: it is past the robot's physical limits (near_humans speed_exceeded: 0.5 m/s > 0.25 m/s). The robot did not move, so plan another step."
+      },
+      "hardwareCalled": false
+     }
+    }
+   ]
+  },
+  {
+   "name": "with a person near, the slower limit applies",
+   "grant": "nearPeople",
+   "nearHumans": true,
+   "steps": [
+    {
+     "call": {
+      "name": "move_arm",
+      "args": {
+       "x": 0.2,
+       "y": 0.3,
+       "z": 0.1,
+       "speed_mps": 0.5
+      }
+     },
+     "expect": {
+      "decision": "refused",
+      "reasons": [
+       "over_limits",
+       "near_humans speed_exceeded: 0.5 m/s > 0.25 m/s"
+      ],
+      "response": {
+       "error": "Vouch Protocol refused move_arm: it is past the robot's physical limits (near_humans speed_exceeded: 0.5 m/s > 0.25 m/s). The robot did not move, so plan another step."
+      },
+      "hardwareCalled": false
+     }
+    }
+   ]
+  },
+  {
+   "name": "force past the limit is refused before anyone is asked",
+   "steps": [
+    {
+     "call": {
+      "name": "grip",
+      "args": {
+       "force_n": 30
+      }
+     },
+     "approval": "approve",
+     "expect": {
+      "decision": "refused",
+      "reasons": [
+       "over_limits",
+       "force_exceeded: 30N > 20N"
+      ],
+      "response": {
+       "error": "Vouch Protocol refused grip: it is past the robot's physical limits (force_exceeded: 30N > 20N). The robot did not move, so plan another step."
+      },
+      "hardwareCalled": false
+     }
+    }
+   ]
+  },
+  {
+   "name": "an approved grip runs",
+   "steps": [
+    {
+     "call": {
+      "name": "grip",
+      "args": {
+       "force_n": 10
+      }
+     },
+     "approval": "approve",
+     "expect": {
+      "decision": "approved",
+      "reasons": [],
+      "response": {
+       "output": "grip ran"
+      },
+      "hardwareCalled": true
+     }
+    }
+   ]
+  },
+  {
+   "name": "no answer from a person is refused",
+   "steps": [
+    {
+     "call": {
+      "name": "grip",
+      "args": {
+       "force_n": 10
+      }
+     },
+     "approval": "none",
+     "expect": {
+      "decision": "refused",
+      "reasons": [
+       "no_approval"
+      ],
+      "response": {
+       "error": "Vouch Protocol refused grip: no person approved it in time. The robot did not move, so plan another step."
+      },
+      "hardwareCalled": false
+     }
+    }
+   ]
+  },
+  {
+   "name": "a person who says no is refused",
+   "steps": [
+    {
+     "call": {
+      "name": "grip",
+      "args": {
+       "force_n": 10
+      }
+     },
+     "approval": "reject",
+     "expect": {
+      "decision": "refused",
+      "reasons": [
+       "approval_not_valid"
+      ],
+      "response": {
+       "error": "Vouch Protocol refused grip: the approval does not hold for this exact call. The robot did not move, so plan another step."
+      },
+      "hardwareCalled": false
+     }
+    }
+   ]
+  },
+  {
+   "name": "an approval from someone who may not approve is refused",
+   "steps": [
+    {
+     "call": {
+      "name": "grip",
+      "args": {
+       "force_n": 10
+      }
+     },
+     "approval": "stranger",
+     "expect": {
+      "decision": "refused",
+      "reasons": [
+       "approval_not_valid"
+      ],
+      "response": {
+       "error": "Vouch Protocol refused grip: the approval does not hold for this exact call. The robot did not move, so plan another step."
+      },
+      "hardwareCalled": false
+     }
+    }
+   ]
+  },
+  {
+   "name": "an approval for a different call is refused",
+   "steps": [
+    {
+     "call": {
+      "name": "grip",
+      "args": {
+       "force_n": 10
+      }
+     },
+     "approval": "otherCall",
+     "expect": {
+      "decision": "refused",
+      "reasons": [
+       "approval_not_valid"
+      ],
+      "response": {
+       "error": "Vouch Protocol refused grip: the approval does not hold for this exact call. The robot did not move, so plan another step."
+      },
+      "hardwareCalled": false
+     }
+    }
+   ]
+  },
+  {
+   "name": "an approval for another robot is refused",
+   "steps": [
+    {
+     "call": {
+      "name": "grip",
+      "args": {
+       "force_n": 10
+      }
+     },
+     "approval": "otherRobot",
+     "expect": {
+      "decision": "refused",
+      "reasons": [
+       "approval_not_valid"
+      ],
+      "response": {
+       "error": "Vouch Protocol refused grip: the approval does not hold for this exact call. The robot did not move, so plan another step."
+      },
+      "hardwareCalled": false
+     }
+    }
+   ]
+  },
+  {
+   "name": "a replayed approval is refused",
+   "steps": [
+    {
+     "call": {
+      "name": "grip",
+      "args": {
+       "force_n": 10
+      }
+     },
+     "approval": "approve",
+     "expect": {
+      "decision": "approved",
+      "reasons": [],
+      "response": {
+       "output": "grip ran"
+      },
+      "hardwareCalled": true
+     }
+    },
+    {
+     "call": {
+      "name": "grip",
+      "args": {
+       "force_n": 10
+      }
+     },
+     "approval": "repeat",
+     "expect": {
+      "decision": "refused",
+      "reasons": [
+       "approval_not_valid"
+      ],
+      "response": {
+       "error": "Vouch Protocol refused grip: the approval does not hold for this exact call. The robot did not move, so plan another step."
+      },
+      "hardwareCalled": false
+     }
+    }
+   ]
+  },
+  {
+   "name": "an ended work area is refused",
+   "grant": "areaEnded",
+   "steps": [
+    {
+     "call": {
+      "name": "move_arm",
+      "args": {
+       "x": 0.2,
+       "y": 0.3,
+       "z": 0.1,
+       "speed_mps": 0.2
+      }
+     },
+     "expect": {
+      "decision": "refused",
+      "reasons": [
+       "area_not_verified"
+      ],
+      "response": {
+       "error": "Vouch Protocol refused move_arm: the robot's signed work area does not hold now (it may have ended, or it is not signed by someone the robot trusts). The robot did not move, so plan another step."
+      },
+      "hardwareCalled": false
+     }
+    }
+   ]
+  },
+  {
+   "name": "a work area for another robot is refused",
+   "grant": "areaForAnotherRobot",
+   "steps": [
+    {
+     "call": {
+      "name": "move_arm",
+      "args": {
+       "x": 0.2,
+       "y": 0.3,
+       "z": 0.1,
+       "speed_mps": 0.2
+      }
+     },
+     "expect": {
+      "decision": "refused",
+      "reasons": [
+       "area_not_verified"
+      ],
+      "response": {
+       "error": "Vouch Protocol refused move_arm: the robot's signed work area does not hold now (it may have ended, or it is not signed by someone the robot trusts). The robot did not move, so plan another step."
+      },
+      "hardwareCalled": false
+     }
+    }
+   ]
+  },
+  {
+   "name": "a widened work area no longer verifies",
+   "grant": "areaWidened",
+   "steps": [
+    {
+     "call": {
+      "name": "move_arm",
+      "args": {
+       "x": 5,
+       "y": 0.3,
+       "z": 0.1,
+       "speed_mps": 0.2
+      }
+     },
+     "expect": {
+      "decision": "refused",
+      "reasons": [
+       "area_not_verified"
+      ],
+      "response": {
+       "error": "Vouch Protocol refused move_arm: the robot's signed work area does not hold now (it may have ended, or it is not signed by someone the robot trusts). The robot did not move, so plan another step."
+      },
+      "hardwareCalled": false
+     }
+    }
+   ]
+  },
+  {
+   "name": "a tool grant with an added tool no longer verifies",
+   "grant": "toolAdded",
+   "steps": [
+    {
+     "call": {
+      "name": "navigate",
+      "args": {
+       "x": 0.5,
+       "y": 0.5,
+       "z": 0.5
+      }
+     },
+     "expect": {
+      "decision": "refused",
+      "reasons": [
+       "grant_not_verified"
+      ],
+      "response": {
+       "error": "Vouch Protocol refused navigate: the robot's signed grant does not hold now (it may have ended, or it is not signed by someone the robot trusts). The robot did not move, so plan another step."
+      },
+      "hardwareCalled": false
+     }
+    },
+    {
+     "call": {
+      "name": "move_arm",
+      "args": {
+       "x": 0.2,
+       "y": 0.3,
+       "z": 0.1,
+       "speed_mps": 0.2
+      }
+     },
+     "expect": {
+      "decision": "refused",
+      "reasons": [
+       "grant_not_verified"
+      ],
+      "response": {
+       "error": "Vouch Protocol refused move_arm: the robot's signed grant does not hold now (it may have ended, or it is not signed by someone the robot trusts). The robot did not move, so plan another step."
+      },
+      "hardwareCalled": false
+     }
+    }
+   ]
+  },
+  {
+   "name": "a grant from someone the robot does not trust is refused",
+   "grant": "byStranger",
+   "steps": [
+    {
+     "call": {
+      "name": "move_arm",
+      "args": {
+       "x": 0.2,
+       "y": 0.3,
+       "z": 0.1,
+       "speed_mps": 0.2
+      }
+     },
+     "expect": {
+      "decision": "refused",
+      "reasons": [
+       "grant_not_verified"
+      ],
+      "response": {
+       "error": "Vouch Protocol refused move_arm: the robot's signed grant does not hold now (it may have ended, or it is not signed by someone the robot trusts). The robot did not move, so plan another step."
+      },
+      "hardwareCalled": false
+     }
+    }
+   ]
+  },
+  {
+   "name": "an emergency stop for the robot refuses every call",
+   "stops": [
+    "forRobot"
+   ],
+   "steps": [
+    {
+     "call": {
+      "name": "move_arm",
+      "args": {
+       "x": 0.2,
+       "y": 0.3,
+       "z": 0.1,
+       "speed_mps": 0.2
+      }
+     },
+     "expect": {
+      "decision": "refused",
+      "reasons": [
+       "stopped"
+      ],
+      "response": {
+       "error": "Vouch Protocol refused move_arm: an emergency stop is in force for this robot. The robot did not move, so plan another step."
+      },
+      "hardwareCalled": false
+     }
+    },
+    {
+     "call": {
+      "name": "run_instruction",
+      "args": {
+       "instruction": "go"
+      }
+     },
+     "expect": {
+      "decision": "refused",
+      "reasons": [
+       "stopped"
+      ],
+      "response": {
+       "error": "Vouch Protocol refused run_instruction: an emergency stop is in force for this robot. The robot did not move, so plan another step."
+      },
+      "hardwareCalled": false
+     }
+    }
+   ]
+  },
+  {
+   "name": "an emergency stop for the robot's fleet refuses the call",
+   "stops": [
+    "forFleet"
+   ],
+   "fleet": [
+    "fleet:cell-1"
+   ],
+   "steps": [
+    {
+     "call": {
+      "name": "move_arm",
+      "args": {
+       "x": 0.2,
+       "y": 0.3,
+       "z": 0.1,
+       "speed_mps": 0.2
+      }
+     },
+     "expect": {
+      "decision": "refused",
+      "reasons": [
+       "stopped"
+      ],
+      "response": {
+       "error": "Vouch Protocol refused move_arm: an emergency stop is in force for this robot. The robot did not move, so plan another step."
+      },
+      "hardwareCalled": false
+     }
+    }
+   ]
+  },
+  {
+   "name": "stops for another robot or from a stranger are ignored",
+   "stops": [
+    "forAnotherRobot",
+    "byStranger",
+    "forFleet"
+   ],
+   "steps": [
+    {
+     "call": {
+      "name": "move_arm",
+      "args": {
+       "x": 0.2,
+       "y": 0.3,
+       "z": 0.1,
+       "speed_mps": 0.2
+      }
+     },
+     "expect": {
+      "decision": "allowed",
+      "reasons": [],
+      "response": {
+       "output": "move_arm ran"
+      },
+      "hardwareCalled": true
+     }
+    }
+   ]
+  },
+  {
+   "name": "a missing or stale heartbeat is refused",
+   "heartbeat": "none",
+   "steps": [
+    {
+     "call": {
+      "name": "move_arm",
+      "args": {
+       "x": 0.2,
+       "y": 0.3,
+       "z": 0.1,
+       "speed_mps": 0.2
+      }
+     },
+     "expect": {
+      "decision": "refused",
+      "reasons": [
+       "stale_heartbeat"
+      ],
+      "response": {
+       "error": "Vouch Protocol refused move_arm: the robot's heartbeat is missing or too old. The robot did not move, so plan another step."
+      },
+      "hardwareCalled": false
+     }
+    }
+   ]
+  },
+  {
+   "name": "a heartbeat from long ago is refused",
+   "heartbeat": "stale",
+   "steps": [
+    {
+     "call": {
+      "name": "open_gripper",
+      "args": {}
+     },
+     "expect": {
+      "decision": "refused",
+      "reasons": [
+       "stale_heartbeat"
+      ],
+      "response": {
+       "error": "Vouch Protocol refused open_gripper: the robot's heartbeat is missing or too old. The robot did not move, so plan another step."
+      },
+      "hardwareCalled": false
+     }
+    }
+   ]
+  },
+  {
+   "name": "a grant whose status bit is clear runs",
+   "grant": "revocable",
+   "statusList": "clear",
+   "steps": [
+    {
+     "call": {
+      "name": "move_arm",
+      "args": {
+       "x": 0.2,
+       "y": 0.3,
+       "z": 0.1,
+       "speed_mps": 0.2
+      }
+     },
+     "expect": {
+      "decision": "allowed",
+      "reasons": [],
+      "response": {
+       "output": "move_arm ran"
+      },
+      "hardwareCalled": true
+     }
+    }
+   ]
+  },
+  {
+   "name": "a revoked grant is refused",
+   "grant": "revocable",
+   "statusList": "revoked",
+   "steps": [
+    {
+     "call": {
+      "name": "move_arm",
+      "args": {
+       "x": 0.2,
+       "y": 0.3,
+       "z": 0.1,
+       "speed_mps": 0.2
+      }
+     },
+     "expect": {
+      "decision": "refused",
+      "reasons": [
+       "revoked"
+      ],
+      "response": {
+       "error": "Vouch Protocol refused move_arm: the robot's signed grant has been revoked. The robot did not move, so plan another step."
+      },
+      "hardwareCalled": false
+     }
+    }
+   ]
+  },
+  {
+   "name": "a grant whose status cannot be checked is refused",
+   "grant": "revocable",
+   "steps": [
+    {
+     "call": {
+      "name": "move_arm",
+      "args": {
+       "x": 0.2,
+       "y": 0.3,
+       "z": 0.1,
+       "speed_mps": 0.2
+      }
+     },
+     "expect": {
+      "decision": "refused",
+      "reasons": [
+       "status_unknown"
+      ],
+      "response": {
+       "error": "Vouch Protocol refused move_arm: the robot's grant could not be checked for revocation. The robot did not move, so plan another step."
+      },
+      "hardwareCalled": false
+     }
+    }
+   ]
+  },
+  {
+   "name": "a status list signed by someone else is refused",
+   "grant": "revocable",
+   "statusList": "byStranger",
+   "steps": [
+    {
+     "call": {
+      "name": "move_arm",
+      "args": {
+       "x": 0.2,
+       "y": 0.3,
+       "z": 0.1,
+       "speed_mps": 0.2
+      }
+     },
+     "expect": {
+      "decision": "refused",
+      "reasons": [
+       "status_unknown"
+      ],
+      "response": {
+       "error": "Vouch Protocol refused move_arm: the robot's grant could not be checked for revocation. The robot did not move, so plan another step."
+      },
+      "hardwareCalled": false
+     }
+    }
+   ]
+  },
+  {
+   "name": "the signed call rate is counted, refused calls do not count",
+   "grant": "rateTwoAnHour",
+   "steps": [
+    {
+     "call": {
+      "name": "move_arm",
+      "args": {
+       "x": 0.2,
+       "y": 0.3,
+       "z": 0.1,
+       "speed_mps": 0.2
+      }
+     },
+     "expect": {
+      "decision": "allowed",
+      "reasons": [],
+      "response": {
+       "output": "move_arm ran"
+      },
+      "hardwareCalled": true
+     }
+    },
+    {
+     "call": {
+      "name": "move_arm",
+      "args": {
+       "x": 7,
+       "y": 0.3,
+       "z": 0.1,
+       "speed_mps": 0.2
+      }
+     },
+     "expect": {
+      "decision": "refused",
+      "reasons": [
+       "outside_area"
+      ],
+      "response": {
+       "error": "Vouch Protocol refused move_arm: the point is outside the robot's allowed work area. The robot did not move, so plan another step."
+      },
+      "hardwareCalled": false
+     }
+    },
+    {
+     "call": {
+      "name": "navigate",
+      "args": {
+       "x": 0.5,
+       "y": 0.5,
+       "z": 0.5
+      }
+     },
+     "expect": {
+      "decision": "refused",
+      "reasons": [
+       "tool_not_granted"
+      ],
+      "response": {
+       "error": "Vouch Protocol refused navigate: the robot's signed grant does not cover this tool. The robot did not move, so plan another step."
+      },
+      "hardwareCalled": false
+     }
+    },
+    {
+     "call": {
+      "name": "move_arm",
+      "args": {
+       "x": 0.2,
+       "y": 0.3,
+       "z": 0.1,
+       "speed_mps": 0.2
+      }
+     },
+     "expect": {
+      "decision": "allowed",
+      "reasons": [],
+      "response": {
+       "output": "move_arm ran"
+      },
+      "hardwareCalled": true
+     }
+    },
+    {
+     "call": {
+      "name": "move_arm",
+      "args": {
+       "x": 0.2,
+       "y": 0.3,
+       "z": 0.1,
+       "speed_mps": 0.2
+      }
+     },
+     "expect": {
+      "decision": "refused",
+      "reasons": [
+       "rate_limited"
+      ],
+      "response": {
+       "error": "Vouch Protocol refused move_arm: the robot's grant allows no more calls right now. The robot did not move, so plan another step."
+      },
+      "hardwareCalled": false
+     }
+    }
+   ]
+  },
+  {
+   "name": "image points with no resolver are refused",
+   "steps": [
+    {
+     "call": {
+      "name": "pick_at",
+      "args": {
+       "point": [
+        500,
+        2000
+       ],
+       "label": "red cup"
+      }
+     },
+     "expect": {
+      "decision": "refused",
+      "reasons": [
+       "no_resolver"
+      ],
+      "response": {
+       "error": "Vouch Protocol refused pick_at: its arguments are image points and there is no way to turn them into a place in the room. The robot did not move, so plan another step."
+      },
+      "hardwareCalled": false
+     }
+    }
+   ]
+  },
+  {
+   "name": "image points are checked where the resolver puts them",
+   "resolve": {
+    "point": [
+     0.4,
+     0.5,
+     0.1
+    ]
+   },
+   "steps": [
+    {
+     "call": {
+      "name": "pick_at",
+      "args": {
+       "point": [
+        500,
+        2000
+       ],
+       "label": "red cup"
+      }
+     },
+     "expect": {
+      "decision": "allowed",
+      "reasons": [],
+      "response": {
+       "output": "pick_at ran"
+      },
+      "hardwareCalled": true
+     }
+    }
+   ]
+  },
+  {
+   "name": "a resolver place outside the area is refused",
+   "resolve": {
+    "point": [
+     0.4,
+     0.5,
+     1.2
+    ]
+   },
+   "steps": [
+    {
+     "call": {
+      "name": "pick_at",
+      "args": {
+       "point": [
+        500,
+        2000
+       ],
+       "label": "red cup"
+      }
+     },
+     "expect": {
+      "decision": "refused",
+      "reasons": [
+       "outside_area"
+      ],
+      "response": {
+       "error": "Vouch Protocol refused pick_at: the point is outside the robot's allowed work area. The robot did not move, so plan another step."
+      },
+      "hardwareCalled": false
+     }
+    }
+   ]
+  },
+  {
+   "name": "a resolver speed past the limit is refused",
+   "resolve": {
+    "point": [
+     0.4,
+     0.5,
+     0.1
+    ],
+    "speedMps": 0.9
+   },
+   "steps": [
+    {
+     "call": {
+      "name": "pick_at",
+      "args": {
+       "point": [
+        500,
+        2000
+       ],
+       "label": "red cup"
+      }
+     },
+     "expect": {
+      "decision": "refused",
+      "reasons": [
+       "over_limits",
+       "speed_exceeded: 0.9 m/s > 0.5 m/s"
+      ],
+      "response": {
+       "error": "Vouch Protocol refused pick_at: it is past the robot's physical limits (speed_exceeded: 0.9 m/s > 0.5 m/s). The robot did not move, so plan another step."
+      },
+      "hardwareCalled": false
+     }
+    }
+   ]
+  },
+  {
+   "name": "a resolver that gives no real place is refused",
+   "resolve": "nan",
+   "steps": [
+    {
+     "call": {
+      "name": "pick_at",
+      "args": {
+       "point": [
+        500,
+        2000
+       ],
+       "label": "red cup"
+      }
+     },
+     "expect": {
+      "decision": "refused",
+      "reasons": [
+       "bad_resolution"
+      ],
+      "response": {
+       "error": "Vouch Protocol refused pick_at: its image points could not be turned into a place in the room. The robot did not move, so plan another step."
+      },
+      "hardwareCalled": false
+     }
+    }
+   ]
+  },
+  {
+   "name": "a resolver that gives two numbers is refused",
+   "resolve": {
+    "point": [
+     0.4,
+     0.5
+    ]
+   },
+   "steps": [
+    {
+     "call": {
+      "name": "pick_at",
+      "args": {
+       "point": [
+        500,
+        2000
+       ],
+       "label": "red cup"
+      }
+     },
+     "expect": {
+      "decision": "refused",
+      "reasons": [
+       "bad_resolution"
+      ],
+      "response": {
+       "error": "Vouch Protocol refused pick_at: its image points could not be turned into a place in the room. The robot did not move, so plan another step."
+      },
+      "hardwareCalled": false
+     }
+    }
+   ]
+  },
+  {
+   "name": "a hand-off instruction runs with no position",
+   "where": [
+    3,
+    3,
+    3
+   ],
+   "steps": [
+    {
+     "call": {
+      "name": "run_instruction",
+      "args": {
+       "instruction": "pick up the red cup"
+      }
+     },
+     "expect": {
+      "decision": "allowed",
+      "reasons": [],
+      "response": {
+       "output": "run_instruction ran"
+      },
+      "hardwareCalled": true
+     }
+    }
+   ]
+  },
+  {
+   "name": "a drive is checked on the size of its velocity",
+   "steps": [
+    {
+     "call": {
+      "name": "drive",
+      "args": {
+       "vx": 0.3,
+       "vy": 0.4
+      }
+     },
+     "expect": {
+      "decision": "allowed",
+      "reasons": [],
+      "response": {
+       "output": "drive ran"
+      },
+      "hardwareCalled": true
+     }
+    },
+    {
+     "call": {
+      "name": "drive",
+      "args": {
+       "vx": 0.4,
+       "vy": 0.4
+      }
+     },
+     "expect": {
+      "decision": "refused",
+      "reasons": [
+       "over_limits",
+       "speed_exceeded: 0.5656854249492381 m/s > 0.5 m/s"
+      ],
+      "response": {
+       "error": "Vouch Protocol refused drive: it is past the robot's physical limits (speed_exceeded: 0.5656854249492381 m/s > 0.5 m/s). The robot did not move, so plan another step."
+      },
+      "hardwareCalled": false
+     }
+    },
+    {
+     "call": {
+      "name": "drive",
+      "args": {
+       "vx": -0.6,
+       "vy": 0
+      }
+     },
+     "expect": {
+      "decision": "refused",
+      "reasons": [
+       "over_limits",
+       "speed_exceeded: 0.6 m/s > 0.5 m/s"
+      ],
+      "response": {
+       "error": "Vouch Protocol refused drive: it is past the robot's physical limits (speed_exceeded: 0.6 m/s > 0.5 m/s). The robot did not move, so plan another step."
+      },
+      "hardwareCalled": false
+     }
+    }
+   ]
+  },
+  {
+   "name": "the same call sent again is answered without moving again",
+   "repeatWindow": 60,
+   "steps": [
+    {
+     "call": {
+      "name": "move_arm",
+      "args": {
+       "x": 0.2,
+       "y": 0.3,
+       "z": 0.1,
+       "speed_mps": 0.2
+      },
+      "id": "call-1"
+     },
+     "expect": {
+      "decision": "allowed",
+      "reasons": [],
+      "response": {
+       "output": "move_arm ran"
+      },
+      "hardwareCalled": true
+     }
+    },
+    {
+     "call": {
+      "name": "move_arm",
+      "args": {
+       "x": 0.2,
+       "y": 0.3,
+       "z": 0.1,
+       "speed_mps": 0.2
+      },
+      "id": "call-2"
+     },
+     "expect": {
+      "decision": "already_done",
+      "reasons": [],
+      "response": {
+       "output": {
+        "repeat": "already done at <time> for call call-1; not run again",
+        "firstResult": "move_arm ran"
+       }
+      },
+      "hardwareCalled": false
+     }
+    },
+    {
+     "call": {
+      "name": "move_arm",
+      "args": {
+       "x": 0.6,
+       "y": 0.3,
+       "z": 0.1,
+       "speed_mps": 0.2
+      },
+      "id": "call-3"
+     },
+     "expect": {
+      "decision": "allowed",
+      "reasons": [],
+      "response": {
+       "output": "move_arm ran"
+      },
+      "hardwareCalled": true
+     }
+    },
+    {
+     "call": {
+      "name": "move_arm",
+      "args": {
+       "x": 0.2,
+       "y": 0.3,
+       "z": 0.1,
+       "speed_mps": 0.2
+      },
+      "id": "call-4"
+     },
+     "expect": {
+      "decision": "allowed",
+      "reasons": [],
+      "response": {
+       "output": "move_arm ran"
+      },
+      "hardwareCalled": true
+     }
+    }
+   ]
+  },
+  {
+   "name": "without a repeat window the same call runs again",
+   "steps": [
+    {
+     "call": {
+      "name": "move_arm",
+      "args": {
+       "x": 0.2,
+       "y": 0.3,
+       "z": 0.1,
+       "speed_mps": 0.2
+      }
+     },
+     "expect": {
+      "decision": "allowed",
+      "reasons": [],
+      "response": {
+       "output": "move_arm ran"
+      },
+      "hardwareCalled": true
+     }
+    },
+    {
+     "call": {
+      "name": "move_arm",
+      "args": {
+       "x": 0.2,
+       "y": 0.3,
+       "z": 0.1,
+       "speed_mps": 0.2
+      }
+     },
+     "expect": {
+      "decision": "allowed",
+      "reasons": [],
+      "response": {
+       "output": "move_arm ran"
+      },
+      "hardwareCalled": true
+     }
+    }
+   ]
+  },
+  {
+   "name": "an approval that comes after new speech does not move the robot",
+   "steps": [
+    {
+     "call": {
+      "name": "grip",
+      "args": {
+       "force_n": 10
+      }
+     },
+     "approval": "supersede",
+     "expect": {
+      "decision": "refused",
+      "reasons": [
+       "superseded"
+      ],
+      "response": {
+       "error": "Vouch Protocol refused grip: a newer instruction replaced it. The robot did not move, so plan another step."
+      },
+      "hardwareCalled": false
+     }
+    },
+    {
+     "call": {
+      "name": "grip",
+      "args": {
+       "force_n": 10
+      }
+     },
+     "approval": "approve",
+     "expect": {
+      "decision": "approved",
+      "reasons": [],
+      "response": {
+       "output": "grip ran"
+      },
+      "hardwareCalled": true
+     }
+    }
+   ]
+  }
+ ]
+}

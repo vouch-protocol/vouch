@@ -20,8 +20,8 @@ public class GrantStarTests
     public void DelegateMatchesTheSharedVector()
     {
         Environment.SetEnvironmentVariable("VOUCH_GRANT", null);
-        VouchAgent agent = VouchAgent.Create();
-        string to = VouchAgent.Create().Did;
+        AgentIdentity agent = AgentIdentity.Create();
+        string to = AgentIdentity.Create().Did;
         int refused = 0, granted = 0;
         foreach (JsonNode? one in (JsonArray)JsonNode.Parse(Vector())!["cases"]!)
         {
@@ -30,8 +30,7 @@ public class GrantStarTests
             if (expect["error"] is JsonNode error)
             {
                 var thrown = Assert.Throws<VouchException>(() => agent.Delegate(to, "read", "files", resource));
-                // The C ABI puts the core's error kind, "json error: ", in front.
-                Assert.EndsWith(error.GetValue<string>(), thrown.Message, StringComparison.Ordinal);
+                Assert.Equal(error.GetValue<string>(), thrown.Message);
                 refused++;
             }
             else

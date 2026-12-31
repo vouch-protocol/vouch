@@ -16,7 +16,7 @@ import * as path from 'path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { generateMLDSA44KeyPair } from '../src/data-integrity-hybrid';
+import { generateMLDSAKeyPair } from '../src/data-integrity-hybrid';
 import {
   EncryptedFileKeyStore,
   IdentityDamagedError,
@@ -27,7 +27,7 @@ import {
   WrongPasswordError,
   type StoredIdentity,
 } from '../src/keystore';
-import { encodeMLDSA44Public } from '../src/multikey';
+import { encodeMLDSAPublic } from '../src/multikey';
 import { parsePyJson, PyFloat, pyB64Decode, pyJsonDumps } from '../src/pycompat';
 import { generateIdentity } from '../src/signer';
 
@@ -53,7 +53,7 @@ interface IdentitySummary {
   private_key_jwk: string;
   public_key_jwk: string;
   ed25519_seed_hex: string;
-  mldsa44_public_key: string;
+  mldsa_public_key: string;
   mldsa44_private_key_sha256: string;
 }
 
@@ -76,12 +76,12 @@ afterEach(() => {
 
 /** Put a fixture file where the store looks for `did`. */
 function place(name: string, did: string): void {
-  const store = new EncryptedFileKeyStore({ keyDir: dir });
+  const store = new EncryptedFileKeyStore({ keyDir: dir, plain: true });
   fs.writeFileSync(store.filename(did), fs.readFileSync(path.join(FIXTURES, name)));
 }
 
 function store(password?: string): EncryptedFileKeyStore {
-  return new EncryptedFileKeyStore({ keyDir: dir, password });
+  return new EncryptedFileKeyStore({ keyDir: dir, password, plain: password === undefined });
 }
 
 function checkSummary(loaded: StoredIdentity, want: IdentitySummary): void {
@@ -94,7 +94,7 @@ function checkSummary(loaded: StoredIdentity, want: IdentitySummary): void {
   const pq = loaded.additionalKeys![0];
   expect(pq.id).toBe('#key-2');
   expect(pq.alg).toBe('ML-DSA-44');
-  expect(pq.publicKey).toBe(want.mldsa44_public_key);
+  expect(pq.publicKey).toBe(want.mldsa_public_key);
   expect(sha256(pq.privateKey)).toBe(want.mldsa44_private_key_sha256);
 }
 
@@ -344,9 +344,9 @@ async function newIdentity(did = 'did:web:agent.example', withPq = true): Promis
     publicKeyJwk: keys.publicKeyJwk,
   };
   if (withPq) {
-    const pq = generateMLDSA44KeyPair();
+    const pq = generateMLDSAKeyPair();
     identity.additionalKeys = [
-      { id: '#key-2', alg: 'ML-DSA-44', publicKey: encodeMLDSA44Public(pq.publicKey), privateKey: pq.secretKey },
+      { id: '#key-2', alg: 'ML-DSA-44', publicKey: encodeMLDSAPublic(pq.publicKey), privateKey: pq.secretKey },
     ];
   }
   return identity;
@@ -458,7 +458,7 @@ describe('identity files written by this store', () => {
 
   it('refuses a key whose halves do not belong together', async () => {
     const identity = await newIdentity();
-    identity.additionalKeys![0].publicKey = encodeMLDSA44Public(generateMLDSA44KeyPair().publicKey);
+    identity.additionalKeys![0].publicKey = encodeMLDSAPublic(generateMLDSAKeyPair().publicKey);
     await expect(store().save(identity)).rejects.toThrow('does not match its private key');
     expect(fs.existsSync(store().filename(identity.did))).toBe(false);
   });

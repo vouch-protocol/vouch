@@ -67,7 +67,7 @@ class GuardRevokeTest {
     }
 
     private String policyText(String checks) {
-        return "{\n  \"version\": 1,\n  \"target\": \"crm\",\n  \"trust\": {\"issuers\": [\"" + agent.did() + "\"]},\n"
+        return "{\n  \"version\": 1,\n  \"target\": \"crm\",\n  \"trust\": {\"keys\": " + PinnedKeys.text(agent) + ", \"issuers\": [\"" + agent.did() + "\"]},\n"
                 + checks + "  \"rules\": [{\"did\": \"" + agent.did()
                 + "\", \"allow\": [{\"action\": \"read\", \"resource\": \"customers/**\"}]}]\n}\n";
     }
@@ -261,7 +261,7 @@ class GuardRevokeTest {
 
     @Test
     void aPolicyInMemoryHasNoList() {
-        Guard gate = new Guard(new Rules().target("crm").issuers(agent.did()).allow("read", "customers/**"));
+        Guard gate = new Guard(PinnedKeys.pin(new Rules().target("crm"), agent).issuers(agent.did()).allow("read", "customers/**"));
         assertEquals(IN_MEMORY, assertThrows(PolicyException.class, () -> gate.revoke(agent.did())).getMessage());
         assertEquals(IN_MEMORY, assertThrows(PolicyException.class, () -> gate.unrevoke(agent.did())).getMessage());
         assertEquals(IN_MEMORY, assertThrows(PolicyException.class, gate::revoked).getMessage());

@@ -24,7 +24,7 @@ from pathlib import Path
 from typing import Any, Dict
 
 from vouch import Signer
-from vouch.keys import KeyManager, generate_identity
+from vouch.keys import MLDSA, KeyManager, generate_identity
 from vouch.status.list import FilesystemStatusListStore, StatusList, build_status_list_entry
 
 # Where the company publishes its signed revocation list. In a real deployment
@@ -48,7 +48,16 @@ def load_signer(home: Path) -> Signer:
     store = keystore(home)
     (entry,) = store.list_identities()
     identity = store.load_identity(entry["did"])
-    return Signer(private_key=identity.private_key_jwk, did=identity.did)
+    # from_keypair keeps both keys, so it signs with Ed25519 and ML-DSA.
+    return Signer.from_keypair(identity)
+
+
+def pin_of(identity: Any) -> Dict[str, str]:
+    """Both public keys of a did:key identity, as a policy's trust.keys pins them."""
+    return {
+        "ed25519": identity.did[len("did:key:") :],
+        "mldsa": identity.key_for(MLDSA).public_key,
+    }
 
 
 def write_json(path: Path, value: Any) -> None:
@@ -106,16 +115,17 @@ def setup(folder: Path) -> Dict[str, Any]:
 
     # 1. Two identities, each a did:key. The DID carries the public key, so
     #    anyone can check what it signs offline, with nothing hosted. These
-    #    are throwaway demo keys, saved without a passphrase on purpose (the
-    #    keystore warns about that, so the warning is turned down here).
-    #    Real keys get a passphrase, a KMS or a hardware key.
+    #    are throwaway demo keys, saved with no lock on purpose (plain=True),
+    #    so the demo runs the same on any computer, with or without an OS
+    #    vault. The keystore warns about that, so the warning is turned down
+    #    here. Real keys get the OS vault, a passphrase, a KMS or a hardware key.
     company, agent = generate_identity(), generate_identity()
     keys_log = logging.getLogger("vouch.keys")
     level = keys_log.level
     keys_log.setLevel(logging.ERROR)
     try:
-        keystore(folder / "company").save_identity(company)
-        keystore(folder / "agent").save_identity(agent)
+        keystore(folder / "company").save_identity(company, plain=True)
+        keystore(folder / "agent").save_identity(agent, plain=True)
     finally:
         keys_log.setLevel(level)
 
@@ -148,7 +158,13 @@ def setup(folder: Path) -> Dict[str, Any]:
         {
             "version": 1,
             "target": "calendar",
-            "trust": {"issuers": [agent.did], "roots": [company.did]},
+            "trust": {
+                "issuers": [agent.did],
+                "roots": [company.did],
+                # A did:key names only its Ed25519 key, so the server pins
+                # both keys of the company and of the agent.
+                "keys": {who.did: pin_of(who) for who in (company, agent)},
+            },
             "rules": [
                 {
                     "did": agent.did,

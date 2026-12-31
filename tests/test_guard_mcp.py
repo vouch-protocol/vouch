@@ -40,7 +40,7 @@ from vouch.crypto import jcs
 from vouch.exceptions import PolicyError  # noqa: E402
 from vouch.guard import Guard  # noqa: E402
 from vouch.guard.mcp import FastMCP, MCPServer, guard_server  # noqa: E402
-from vouch.replay import MemoryNonceTracker  # noqa: E402
+from vouch.replay import MemoryReplayStore  # noqa: E402
 
 META_KEY = "com.vouch-protocol/credential"
 TARGET = "files"
@@ -53,7 +53,7 @@ def make_guard(did, rules=None, *, store=None, target=TARGET, **sections):
     sections.setdefault("checks", {"revocation": False})
     return Guard(
         policy({"issuers": [did]}, rules, target=target, **sections),
-        replay_store=store or MemoryNonceTracker(),
+        replay_store=store or MemoryReplayStore(),
     )
 
 
@@ -483,7 +483,7 @@ def test_one_credential_is_accepted_once_across_the_servers_tools():
 
 def test_replicas_sharing_a_store_accept_a_credential_once():
     did, signer = identity()
-    store = MemoryNonceTracker()
+    store = MemoryReplayStore()
     servers = [FastMCP("files", guard=make_guard(did, store=store)) for _ in range(2)]
     for s in servers:
 

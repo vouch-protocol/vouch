@@ -79,7 +79,6 @@ function firstTime(path: string, what: string): boolean {
   return true;
 }
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Fs = any;
 
 /**
@@ -256,9 +255,7 @@ function cannotWrite(recording: Recording, reason: string): string {
   return `${words.slice(0, at)}${reason}${words.slice(at + '{reason}'.length)}`;
 }
 
-// eslint-disable-next-line no-console
 const info = (text: string): void => console.info(text);
-// eslint-disable-next-line no-console
 const warn = (text: string): void => console.warn(text);
 
 /** A decision, as the trail reads it. */
@@ -287,6 +284,33 @@ function protocolTime(now: Date): string {
 }
 
 /**
+ * Whether an entry could be written to the trail now: its file opens for
+ * appending (made, empty, when it is not there yet). A guard asks this before
+ * it takes a slot of a job card or uses an owner's yes, when the policy
+ * requires an entry, so a call refused for want of one takes nothing. It
+ * never throws.
+ */
+export function ready(recording: Recording): boolean {
+  try {
+    const here = files();
+    if (here === undefined) return false;
+    const { fs } = here;
+    const folder = nodePath.dirname(recording.path);
+    if (!fs.existsSync(folder)) fs.mkdirSync(folder, { recursive: true, mode: 0o700 });
+    try {
+      fs.closeSync(fs.openSync(recording.path, 'wx', 0o600));
+    } catch (error) {
+      if ((error as { code?: unknown }).code !== 'EEXIST') throw error;
+    }
+    const c = fs.constants;
+    fs.closeSync(fs.openSync(recording.path, c.O_WRONLY | c.O_APPEND | (c.O_NOFOLLOW ?? 0)));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Write the entry for one decision. True when it was written. It never
  * throws: a clock, the core or a file that fails is an entry not written, and
  * is said once, until a write works again.
@@ -305,7 +329,7 @@ export function record(recording: Recording, decision: Decided, call: Called, no
       passport && typeof passport === 'object'
         ? Object.fromEntries(
             [
-              ['iss', text(passport.iss)],
+              ['issuer', text(passport.issuer)],
               ['credentialId', text(passport.credentialId)],
             ].filter(([, value]) => value !== null),
           )

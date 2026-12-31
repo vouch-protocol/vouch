@@ -70,7 +70,7 @@ func TestArtifactsOfRelease430(t *testing.T) {
 		} `json:"cases"`
 	}
 	loadVector(t, "compat-4.3.0/vector.json", &v)
-	if len(v.Cases) != 48 {
+	if len(v.Cases) != 87 {
 		t.Fatalf("%d cases", len(v.Cases))
 	}
 	for _, c := range v.Cases {
@@ -109,7 +109,7 @@ func TestVerifyDecisionVector(t *testing.T) {
 				if wantErr == "" {
 					t.Fatalf("error %v", err)
 				}
-				if (wantErr == "missing_mldsa44_key") != strings.Contains(err.Error(), "missing_mldsa44_key") {
+				if (wantErr == "missing_mldsa_key") != strings.Contains(err.Error(), "missing_mldsa_key") {
 					t.Fatalf("error %v, want %s", err, wantErr)
 				}
 				return
@@ -175,7 +175,7 @@ func TestIssuanceVector(t *testing.T) {
 				if c.Expect.Error == nil {
 					t.Fatalf("refused: %v", err)
 				}
-				if got := strings.TrimPrefix(err.Error(), "json error: "); got != *c.Expect.Error {
+				if got := err.Error(); got != *c.Expect.Error {
 					t.Fatalf("refused %q, want %q", got, *c.Expect.Error)
 				}
 				return
@@ -249,7 +249,7 @@ func TestTrustEntropyVector(t *testing.T) {
 			if th, ok := c.Input["threshold"]; ok {
 				threshold = th
 			}
-			answer, err := EvaluateTrust(map[string]any{"livePass": c.Input["live_pass"], "threshold": threshold, "now": at})
+			answer, err := EvaluateTrust(map[string]any{"livePass": c.Input["livePass"], "threshold": threshold, "now": at})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -295,9 +295,11 @@ func TestRevokedListVector(t *testing.T) {
 	var v struct {
 		Credential   json.RawMessage `json:"credential"`
 		Now          json.RawMessage `json:"now"`
-		TrustedRoots json.RawMessage `json:"trustedRoots"`
+		TrustedRoots json.RawMessage `json:"trustedRoot"`
 		ResolvedKeys json.RawMessage `json:"resolvedKeys"`
-		Cases        []struct {
+		// Absent means required, as the core reads it.
+		RequirePostQuantum *bool `json:"requirePostQuantum"`
+		Cases              []struct {
 			Name        string `json:"name"`
 			RevokedList string `json:"revokedList"`
 			Expect      struct {
@@ -313,10 +315,14 @@ func TestRevokedListVector(t *testing.T) {
 	}
 	for _, c := range v.Cases {
 		t.Run(c.Name, func(t *testing.T) {
-			answer, err := call1raw(fnVerifyDecision, requestText(t, map[string]any{
-				"credential": v.Credential, "now": v.Now, "trustedRoots": v.TrustedRoots,
+			request := map[string]any{
+				"credential": v.Credential, "now": v.Now, "trustedRoot": v.TrustedRoots,
 				"resolvedKeys": v.ResolvedKeys, "checkStatus": false, "revokedList": c.RevokedList,
-			}), false)
+			}
+			if v.RequirePostQuantum != nil {
+				request["requirePostQuantum"] = *v.RequirePostQuantum
+			}
+			answer, err := call1raw(fnVerifyDecision, requestText(t, request), false)
 			if err != nil {
 				t.Fatal(err)
 			}

@@ -2,8 +2,8 @@
 """
 03_token_anatomy.py - What Is Inside a Vouch Protocol Credential?
 
-A Vouch Protocol credential is a W3C Verifiable Credential: plain JSON with a Data
-Integrity proof next to it. There is nothing to decode. This example prints
+A Vouch Protocol credential is a W3C Verifiable Credential: plain JSON with two
+Data Integrity proofs next to it. There is nothing to decode. This example prints
 each part and says what it is for.
 
 Run: python 03_token_anatomy.py
@@ -41,12 +41,16 @@ print("\nWhen it is valid")
 print(f"   validFrom:  {credential['validFrom']}")
 print(f"   validUntil: {credential['validUntil']}")
 
-print("\nThe proof")
-proof = credential["proof"]
-print(f"   type:               {proof['type']}")
-print(f"   cryptosuite:        {proof['cryptosuite']}")
-print(f"   verificationMethod: {proof['verificationMethod']}")
-print(f"   proofValue:         {proof['proofValue'][:40]}... ({len(proof['proofValue'])} chars)")
+# "proof" is a list of two proofs over the same JSON, one per key.
+print("\nThe proofs")
+for proof in credential["proof"]:
+    print(f"   type:               {proof['type']}")
+    print(f"   cryptosuite:        {proof['cryptosuite']}")
+    print(f"   verificationMethod: {proof['verificationMethod']}")
+    print(
+        f"   proofValue:         {proof['proofValue'][:40]}... ({len(proof['proofValue'])} chars)"
+    )
+    print()
 
 print("\n" + "=" * 60)
 print("KEY POINTS:")
@@ -54,4 +58,5 @@ print("  - issuer: the DID of the signer")
 print("  - credentialSubject: the signed intent (action, target, resource)")
 print("  - validFrom and validUntil: the short window the credential is good for")
 print("  - proof: an Ed25519 signature over the canonical JSON (eddsa-jcs-2022)")
+print("    and an ML-DSA one (mldsa44-jcs-2024), safe against quantum computers")
 print("  - Together they give non-repudiation for AI agents")

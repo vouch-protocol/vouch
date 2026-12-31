@@ -14,7 +14,7 @@ import { McpServer as SdkOne } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
 import { Client as ClientTwo } from '@modelcontextprotocol/client';
 import { InMemoryTransport as MemoryTwo, McpServer as SdkTwo, Server as LowTwo } from '@modelcontextprotocol/server';
-import { Agent, Guard, MemoryReplayStore, helpFor, policyFromObject } from '@vouch-protocol-official/sdk';
+import { AgentIdentity, Guard, MemoryReplayStore, helpFor, policyFromObject } from '@vouch-protocol-official/sdk';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 
@@ -90,7 +90,7 @@ describe.each(LINES)('on the $line line', ({ entry, Sdk, Low, handle, connect })
 
   for (const how of ['McpServer', 'guardServer on an SDK server'] as const) {
     it(`${how}: a listed tool, a hidden tool and an allowed tool`, async () => {
-      const agent = await Agent.create(undefined, { persist: false });
+      const agent = await AgentIdentity.create(undefined, { persist: false });
       const guard = guardFor(agent.did);
       let server: Any;
       if (how === 'McpServer') {
@@ -128,7 +128,7 @@ describe.each(LINES)('on the $line line', ({ entry, Sdk, Low, handle, connect })
   }
 
   it('guardServer on a low-level server: no such tool, and a tool its list hides', async () => {
-    const agent = await Agent.create(undefined, { persist: false });
+    const agent = await AgentIdentity.create(undefined, { persist: false });
     const guard = guardFor(agent.did);
     const low = new Low({ name: TARGET, version: '1.0.0' }, { capabilities: { tools: {} } });
     const tool = (name: string) => ({ name, inputSchema: { type: 'object', properties: { path: { type: 'string' } } } });
@@ -150,7 +150,7 @@ describe.each(LINES)('on the $line line', ({ entry, Sdk, Low, handle, connect })
 
   /** A low-level server whose tool list is `list`, guarded, with a client. */
   async function lowWith(list: (params: Any) => Promise<Any>) {
-    const agent = await Agent.create(undefined, { persist: false });
+    const agent = await AgentIdentity.create(undefined, { persist: false });
     const low = new Low({ name: TARGET, version: '1.0.0' }, { capabilities: { tools: {} } });
     handle(low, 'tools/list', async (request: Any) => list(request?.params ?? request));
     handle(low, 'tools/call', async () => ({ content: [{ type: 'text', text: 'ran' }] }));
@@ -179,8 +179,8 @@ describe.each(LINES)('on the $line line', ({ entry, Sdk, Low, handle, connect })
 
   it('another identity on the same connection asks the list again', async () => {
     let asked = 0;
-    const first = await Agent.create(undefined, { persist: false });
-    const second = await Agent.create(undefined, { persist: false });
+    const first = await AgentIdentity.create(undefined, { persist: false });
+    const second = await AgentIdentity.create(undefined, { persist: false });
     const policy = policyFromObject(
       {
         version: 1,

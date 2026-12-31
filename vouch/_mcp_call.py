@@ -70,6 +70,7 @@ async def call_tool(
     target: Optional[str] = None,
     parent_credential: Any = None,
     more: Optional[Mapping[str, Any]] = None,
+    post_quantum: bool = True,
 ) -> Any:
     """Sign one call to ``tool`` for exactly what the server publishes, and send it.
 
@@ -84,6 +85,8 @@ async def call_tool(
       parent_credential: the grant (or grant chain) to sign under. Default:
         the one ``VOUCH_GRANT`` names, when there is one.
       more: more arguments, given by name.
+      post_quantum: sign with both proofs, Ed25519 and ML-DSA (the default).
+        False signs with the Ed25519 key alone.
 
     Returns:
       What ``session.call_tool`` returns. A refusal by the server comes back
@@ -114,6 +117,7 @@ async def call_tool(
         parent=parent_credential,
         valid_seconds=VALID_SECONDS,
         strict=True,
+        post_quantum=post_quantum,
     )
     try:
         grant = signing_grant(tool, agent.signer, parent_credential, "was not sent")

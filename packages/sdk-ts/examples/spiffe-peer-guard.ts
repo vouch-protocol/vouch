@@ -24,12 +24,13 @@ import * as os from 'os';
 import * as path from 'path';
 
 import {
-  Agent,
   Guard,
   MemoryReplayStore,
   PeerSpiffe,
+  Signer,
   SpiffeBindings,
   checkRequest,
+  generateDidKeyIdentity,
   issueBinding,
   policyFromObject,
   signerVerificationMethod,
@@ -70,16 +71,23 @@ async function main(): Promise<void> {
   const otherWorkload = makeSvid('other', `URI:${OTHER_WORKLOAD}`);
 
   // The agent, and the binding that ties it to its workload.
-  const agent = await Agent.create(undefined, { persist: false, allowKeyExport: true });
-  const privateKey = crypto.createPrivateKey({ key: JSON.parse(agent.privateKeyJwk()), format: 'jwk' });
-  const binding = issueBinding({ did: agent.did, verificationMethod: signerVerificationMethod(agent.did), privateKey }, AGENT_WORKLOAD);
+  // The binding and each call carry two proofs: Ed25519 and ML-DSA.
+  const agent = await generateDidKeyIdentity();
+  const signer = Signer.fromKeypair(agent);
+  const privateKey = crypto.createPrivateKey({ key: JSON.parse(agent.privateKeyJwk), format: 'jwk' });
+  const [mldsa] = agent.additionalKeys;
+  const binding = issueBinding(
+    { did: agent.did, verificationMethod: signerVerificationMethod(agent.did), privateKey, mldsaSecretKey: mldsa.privateKey },
+    AGENT_WORKLOAD,
+  );
 
   // The server's guard: only this agent, and only from its bound workload.
   const policy = policyFromObject(
     {
       version: 1,
       target: 'files',
-      trust: { issuers: [agent.did] },
+      // A did:key holds its Ed25519 key alone, so its ML-DSA key is pinned here.
+      trust: { issuers: [agent.did], keys: { [agent.did]: { ed25519: agent.publicKeyMultikey, mldsa: mldsa.publicKey } } },
       checks: { revocation: false },
       rules: [{ did: '*', allow: [{ action: '*', target: '*', resource: '**' }] }],
     },
@@ -93,26 +101,33 @@ async function main(): Promise<void> {
   const resource = 'GET https://127.0.0.1/reports';
   const server$ = https.createServer(
     { key: server.key, cert: server.cert, ca: [ca], requestCert: true, rejectUnauthorized: false },
-    async (req, res) => {
+    (req, res) => {
       const request = new Request('https://127.0.0.1/reports', {
         headers: { 'Vouch-Credential': String(req.headers['vouch-credential']) },
       });
-      const decision = await checkRequest(guard, request, {
+      checkRequest(guard, request, {
         action: 'read',
         resource,
         // The opt-in: read the peer from this connection's verified certificate.
         peerCertificate: { socket: req.socket, peer },
-      });
-      res.statusCode = decision.allowed ? 200 : 401;
-      res.end(decision.allowed ? 'allowed' : `refused: ${decision.reason} (${decision.detail})`);
+      }).then(
+        (decision) => {
+          res.statusCode = decision.allowed ? 200 : 401;
+          res.end(decision.allowed ? 'allowed' : `refused: ${decision.reason} (${decision.detail})`);
+        },
+        (error: unknown) => {
+          res.statusCode = 500;
+          res.end(`error: ${String(error)}`);
+        },
+      );
     },
   );
   await new Promise<void>((resolve) => server$.listen(0, '127.0.0.1', resolve));
   const port = (server$.address() as { port: number }).port;
 
-  const call = (client?: { cert: Buffer; key: Buffer }, extra: Record<string, string> = {}) =>
-    new Promise<string>(async (resolve, reject) => {
-      const credential = await agent.sign({ action: 'read', target: 'files', resource });
+  const call = async (client?: { cert: Buffer; key: Buffer }, extra: Record<string, string> = {}) => {
+    const credential = await signer.sign({ action: 'read', target: 'files', resource });
+    return new Promise<string>((resolve, reject) => {
       const req = https.request(
         {
           host: '127.0.0.1', port, path: '/reports', ca, checkServerIdentity: () => undefined,
@@ -128,6 +143,7 @@ async function main(): Promise<void> {
       req.on('error', reject);
       req.end();
     });
+  };
 
   console.log('from the bound workload:    ', await call(agentWorkload));
   console.log('from another workload:      ', await call(otherWorkload));

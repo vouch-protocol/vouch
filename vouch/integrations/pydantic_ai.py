@@ -12,7 +12,7 @@ before the tool runs:
   ``MCPServerStreamableHTTP``), so the calls the agent makes to an MCP
   server's tools are signed too.
 
-Under a grant (``parent=``) every call is signed as a link of the grant's
+Under a grant (``parent_credential=``) every call is signed as a link of the grant's
 chain. A call outside the grant, over its ``maxSpend``, under an expired
 grant, or with no identity to sign it does not run: the model gets the
 refusal as the tool's answer and the run goes on. Pass
@@ -74,7 +74,7 @@ class VouchToolset(WrapperToolset[Any]):
         function = _function_of(tool)
         try:
             try:
-                signed_already = function_is_signed(function, self.signing.has_options)
+                signed_already = function_is_signed(function, self.signing.given_settings)
             except ValueError as e:  # a signed function added to the toolset later
                 raise SigningRefusedError(f"{name} was not run: {e}") from e
             credential = None
@@ -100,7 +100,7 @@ def sign_toolset(
     toolset: AbstractToolset[Any],
     *,
     signer: Optional[Signer] = None,
-    parent: Optional[ParentCredential] = None,
+    parent_credential: Optional[ParentCredential] = None,
     action: Optional[ActionField] = None,
     target: Optional[IntentField] = None,
     resource: Optional[IntentField] = None,
@@ -108,7 +108,7 @@ def sign_toolset(
     valid_seconds: Optional[int] = None,
     on_signed: Optional[OnSigned] = None,
     on_refused: str = "answer",
-    post_quantum: bool = False,
+    post_quantum: bool = True,
 ) -> VouchToolset:
     """Wrap a toolset so each call to one of its tools is signed first.
 
@@ -130,7 +130,7 @@ def sign_toolset(
     signing = CallSigner(
         _FRAMEWORK,
         signer=signer,
-        parent=parent,
+        parent_credential=parent_credential,
         action=action,
         target=target,
         resource=resource,
@@ -146,7 +146,7 @@ def sign_toolset(
         signing, toolset = signing.over(toolset.signing), toolset.wrapped
     held = getattr(toolset, "tools", None)
     for tool in held.values() if isinstance(held, dict) else ():
-        function_is_signed(getattr(tool, "function", None), signing.has_options)
+        function_is_signed(getattr(tool, "function", None), signing.given_settings)
     return VouchToolset(wrapped=toolset, signing=signing)
 
 
@@ -158,7 +158,7 @@ def sign_tools(tools: Sequence[Any], **options: Any) -> VouchToolset:
 
     Example::
 
-        agent = Agent(model, toolsets=[sign_tools([read_day], parent=grant,
+        agent = Agent(model, toolsets=[sign_tools([read_day], parent_credential=grant,
                                                   resource="calendar:{user}/{day}")])
     """
     return sign_toolset(FunctionToolset(list(tools)), **options)

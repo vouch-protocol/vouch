@@ -11,12 +11,12 @@ import { join } from 'node:path';
 import { vi } from 'vitest';
 
 import {
-  Agent,
+  AgentIdentity,
   Guard,
   MemoryReplayStore,
   REFUSAL_CODES,
   Refused,
-  buildAgentIdentity,
+  buildAgentIdentityCredential,
   buildProof,
   buildRecognizedIssuer,
   buildVouchCredential,
@@ -49,6 +49,7 @@ vi.mock('../src/verifier', async (importOriginal) => {
 import { AiSdkSigningRefused } from '../src/integrations/ai-sdk';
 import { SidecarError } from '../src/vouch-client';
 import { untrustedRootReason } from '../src/verifier';
+import { withRealDefaults } from './pq-defaults-helper';
 
 type Obj = Record<string, unknown>;
 
@@ -61,7 +62,8 @@ const CASES = JSON.parse(readFileSync(join(FOLDER, 'cases.json'), 'utf8')) as {
 const FLEET = JSON.parse(readFileSync(join(FOLDER, 'fleet-codes.json'), 'utf8')) as {
   cases: Array<{
     name: string;
-    trustedRoots: Record<string, string>;
+    trustedRoot: Record<string, string>;
+    requirePostQuantum: boolean;
     credentials: Obj[];
     revoked?: string[];
     code: string | null;
@@ -87,7 +89,7 @@ const SENT = [
 describe('the shared cases', () => {
   test('the list is the shared one, in its order', () => {
     expect([...REFUSAL_CODES]).toEqual(CASES.refusalCodes);
-    expect(new Set(CASES.refusalCodes).size).toBe(12);
+    expect(new Set(CASES.refusalCodes).size).toBe(29);
   });
 
   test('every reason and detail case gives exactly the shared code', () => {
@@ -96,7 +98,7 @@ describe('the shared cases', () => {
       .filter((c) => (codeFor(c.reason, c.detail) ?? null) !== c.code)
       .map((c) => `${JSON.stringify(c.reason)} ${JSON.stringify(c.detail)} (${c.why})`);
     expect(wrong).toEqual([]);
-    expect(new Set(CASES.reasons.map((c) => c.code).filter((c) => c !== null)).size).toBe(12);
+    expect(new Set(CASES.reasons.map((c) => c.code).filter((c) => c !== null)).size).toBe(29);
   });
 
   test('every case of a reason that refuses a grant gives exactly the shared code', () => {
@@ -108,9 +110,10 @@ describe('the shared cases', () => {
   for (const c of FLEET.cases) {
     test(`fleet chain: ${c.name}`, async () => {
       const result = await verifyDelegatedChain(c.credentials, {
-        trustedRoots: c.trustedRoots,
+        trustedRoot: c.trustedRoot,
         revoked: c.revoked,
         replayStore: false,
+        requirePostQuantum: c.requirePostQuantum,
       });
       expect(result.ok).toBe(false);
       expect(result.code ?? null, result.reason).toBe(c.code);
@@ -153,7 +156,7 @@ describe('codeFor', () => {
       codeFor(`REJECTED: ${text}`),
       codeFor(`credential 3: ${text}`),
       codeFor(`credential 3 issuer ${text} is revoked`),
-      codeFor(`root issuer ${text} is not in trustedRoots`),
+      codeFor(`root issuer ${text} is not in trustedRoot`),
       codeFor(`scope_exceeds_parent:${text}`),
       codeFor(`Delegation refused: a grant cannot name its own issuer as the delegatee (${text})`),
       codeFor(`root_${text}`),
@@ -176,8 +179,8 @@ describe('codeFor', () => {
 
 /** Two parties, a grant from the first to the second, and a guard that trusts the first as the root. */
 async function delegated(options: GuardOptions = {}) {
-  const root = await Agent.create(undefined, { persist: false });
-  const agent = await Agent.create(undefined, { persist: false, allowKeyExport: true });
+  const root = await AgentIdentity.create(undefined, { persist: false });
+  const agent = await AgentIdentity.create(undefined, { persist: false, allowKeyExport: true });
   const grant = await root.delegate({ action: 'read', target: 'files', resource: 'db', to: agent.did });
   const credential = await agent.sign({
     intent: { action: 'read', target: 'files', resource: 'db/x' },
@@ -203,7 +206,7 @@ async function delegated(options: GuardOptions = {}) {
 const CALL = { action: 'read', resource: 'db/x' };
 
 /** A fresh proof by `agent` over `credential`, as its signer makes one. */
-function withProof(agent: Agent, credential: Obj): Obj {
+function withProof(agent: AgentIdentity, credential: Obj): Obj {
   const { proof: _old, ...rest } = credential;
   const proof = buildProof(rest, {
     privateKey: createPrivateKey({ key: JSON.parse(agent.privateKeyJwk()), format: 'jwk' }),
@@ -213,7 +216,7 @@ function withProof(agent: Agent, credential: Obj): Obj {
 }
 
 /** The grant inside changed after it was signed. The agent signs the rest again, so nothing else is wrong. */
-function tamperedGrant(agent: Agent, credential: unknown): Obj {
+function tamperedGrant(agent: AgentIdentity, credential: unknown): Obj {
   const out = COPY(credential) as Obj;
   const [link] = (out.credentialSubject as { delegationChain: Array<{ parentCredential: Obj }> }).delegationChain;
   link.parentCredential.validUntil = '2098-01-01T00:00:00Z';
@@ -364,7 +367,7 @@ describe('every row of the table, given by the verifier to the guard', () => {
     let finer = 0;
     for (const error of rows) {
       const code = codeFor(error);
-      vi.mocked(verifierModule.verifyWithoutSpan).mockResolvedValueOnce({ isValid: false, passport: null, error, ...(code && { code }) });
+      vi.mocked(verifierModule.verifyWithoutSpan).mockResolvedValueOnce({ valid: false, passport: null, reason: error, ...(code && { code }) });
       const decision = await guard.check(credential, CALL);
       const sent = refusalPayload(decision, 'read').code;
       if (decision.allowed) wrong.push(`allowed: ${error}`);
@@ -378,7 +381,7 @@ describe('every row of the table, given by the verifier to the guard', () => {
 });
 
 /** A credential signed by `agent` with no `id` at all. */
-function withoutId(agent: Agent): Obj {
+function withoutId(agent: AgentIdentity): Obj {
   const made = COPY(
     buildVouchCredential({
       issuerDid: agent.did,
@@ -395,7 +398,7 @@ describe('a credential used twice', () => {
     ['with an id', false],
     ['without an id', true],
   ])('verify and the guard say nonce_replay, %s', async (_name, noId) => {
-    const agent = await Agent.create(undefined, { persist: false, allowKeyExport: true });
+    const agent = await AgentIdentity.create(undefined, { persist: false, allowKeyExport: true });
     const make = async (): Promise<Obj> =>
       noId
         ? withoutId(agent)
@@ -405,10 +408,10 @@ describe('a credential used twice', () => {
     expect('id' in one).toBe(!noId);
     const replayStore = new MemoryReplayStore();
     const first = await verify(one, agent.publicKeyJwk, { replayStore });
-    expect(first.isValid, first.error).toBe(true);
+    expect(first.valid, first.reason).toBe(true);
     expect('code' in first).toBe(false);
     const second = await verify(one, agent.publicKeyJwk, { replayStore });
-    expect([second.isValid, second.error, second.code]).toEqual([false, 'this credential was already used', 'nonce_replay']);
+    expect([second.valid, second.reason, second.code]).toEqual([false, 'this credential was already used', 'nonce_replay']);
 
     const policy = policyFromObject(
       {
@@ -427,7 +430,7 @@ describe('a credential used twice', () => {
   });
 
   test('a store that fails is not a used credential', async () => {
-    const agent = await Agent.create(undefined, { persist: false, allowKeyExport: true });
+    const agent = await AgentIdentity.create(undefined, { persist: false, allowKeyExport: true });
     const credential = await agent.sign({ intent: { action: 'read', target: 'files', resource: 'db/x' } });
     const replayStore = {
       checkAndMark: () => {
@@ -435,38 +438,38 @@ describe('a credential used twice', () => {
       },
     } as unknown as ReplayStore;
     const result = await verify(credential, agent.publicKeyJwk, { replayStore });
-    expect(result.isValid).toBe(false);
+    expect(result.valid).toBe(false);
     expect('code' in result).toBe(false);
   });
 });
 
 describe('the verifier and the fleet check', () => {
   test('a plain credential fault has no code, and the same fault in a grant has one', async () => {
-    const root = await Agent.create(undefined, { persist: false });
-    const device = await Agent.create(undefined, { persist: false });
+    const root = await AgentIdentity.create(undefined, { persist: false });
+    const device = await AgentIdentity.create(undefined, { persist: false });
     const grant = (await enrollDevice(root, { deviceDid: device.did, action: 'read', target: 'files', resource: 'db' })) as unknown as Obj;
     const leaf = await device.sign({ intent: { action: 'read', target: 'files', resource: 'db/x' } });
-    const trustedRoots = { [root.did]: root.publicKeyJwk };
+    const trustedRoot = { [root.did]: root.publicKeyJwk };
 
     const changed = { ...COPY(grant), validUntil: '2098-01-01T00:00:00Z' };
     const alone = await verify(changed, root.publicKeyJwk, { replayStore: false });
-    expect(alone.error).toBe('the signature does not verify');
+    expect(alone.reason).toBe('the signature does not verify');
     expect('code' in alone).toBe(false);
-    const inChain = await verifyDelegatedChain([changed, leaf], { trustedRoots, replayStore: false });
+    const inChain = await verifyDelegatedChain([changed, leaf], { trustedRoot, replayStore: false });
     expect([inChain.reason, inChain.code]).toEqual(['credential 0 failed verification', 'link_signature_invalid']);
 
     const badLeaf = { ...COPY(leaf), validUntil: '2098-01-01T00:00:00Z' } as unknown as Obj;
-    const atLeaf = await verifyDelegatedChain([grant, badLeaf], { trustedRoots, replayStore: false });
+    const atLeaf = await verifyDelegatedChain([grant, badLeaf], { trustedRoot, replayStore: false });
     expect(atLeaf.reason).toBe('credential 1 failed verification');
     expect('code' in atLeaf).toBe(false);
   });
 
   test('revoked, asked for another action, and used twice', async () => {
-    const root = await Agent.create(undefined, { persist: false });
-    const device = await Agent.create(undefined, { persist: false });
+    const root = await AgentIdentity.create(undefined, { persist: false });
+    const device = await AgentIdentity.create(undefined, { persist: false });
     const grant = await enrollDevice(root, { deviceDid: device.did, action: 'read', target: 'files', resource: 'db' });
     const leaf = await device.sign({ intent: { action: 'read', target: 'files', resource: 'db/x' } });
-    const opts = { trustedRoots: { [root.did]: root.publicKeyJwk }, replayStore: new MemoryReplayStore() };
+    const opts = { trustedRoot: { [root.did]: root.publicKeyJwk }, replayStore: new MemoryReplayStore() };
 
     const revoked = await verifyDelegatedChain([grant, leaf], { ...opts, revoked: [device.did] });
     expect([revoked.ok, revoked.code]).toEqual([false, 'delegation_revoked']);
@@ -483,21 +486,21 @@ describe('the verifier and the fleet check', () => {
   });
 
   test('a grant with a post-quantum proof and no key for it', async () => {
-    const root = await Agent.create(undefined, { persist: false });
-    const device = await Agent.create(undefined, { persist: false });
+    const root = await withRealDefaults(() => AgentIdentity.create(undefined, { persist: false }));
+    const device = await AgentIdentity.create(undefined, { persist: false });
     const intent = { action: 'read', target: 'files', resource: 'db', delegatee: device.did };
-    const grant = await root.signer.signHybrid({ intent });
+    const grant = await root.signer.signPostQuantum({ intent });
     const leaf = await device.sign({ intent: { action: 'read', target: 'files', resource: 'db/x' } });
     const result = await verifyDelegatedChain([grant, leaf], {
-      trustedRoots: { [root.did]: root.publicKeyJwk },
+      trustedRoot: { [root.did]: root.publicKeyJwk },
       replayStore: false,
     });
-    expect([result.reason, result.code]).toEqual(['credential 0 needs an ML-DSA-44 key', 'link_signature_invalid']);
+    expect([result.reason, result.code]).toEqual(['credential 0 needs an ML-DSA key', 'link_signature_invalid']);
     const single = await verifyDelegatedChain([grant], {
-      trustedRoots: { [root.did]: root.publicKeyJwk },
+      trustedRoot: { [root.did]: root.publicKeyJwk },
       replayStore: false,
     });
-    expect(single.reason).toBe('credential 0 needs an ML-DSA-44 key');
+    expect(single.reason).toBe('credential 0 needs an ML-DSA key');
     expect('code' in single).toBe(false);
   });
 });
@@ -512,11 +515,11 @@ describe('the signing side', () => {
   });
 
   test('a call outside the grant: the AI SDK error has the code, and the text a model reads is unchanged', async () => {
-    const root = await Agent.create(undefined, { persist: false });
-    const agent = await Agent.create(undefined, { persist: false, allowKeyExport: true });
+    const root = await AgentIdentity.create(undefined, { persist: false });
+    const agent = await AgentIdentity.create(undefined, { persist: false, allowKeyExport: true });
     const grant = await root.delegate({ action: 'read', target: 'files', resource: 'db', to: agent.did });
     const tool = { read: { execute: async () => 'ran' } };
-    const options = { signer: agent, parent: grant, resource: () => 'other/x' };
+    const options = { signer: agent, parentCredential: grant, resource: () => 'other/x' };
     const run = (onRefused: 'answer' | 'throw') =>
       (signAiSdkTools(tool, { ...options, onRefused }).read.execute as (i: unknown) => Promise<unknown>)({ path: 'x' });
     const caught = await run('throw').catch((error: unknown) => error);
@@ -542,15 +545,15 @@ describe('the signing side', () => {
     ['scope_exceeds_parent:resource'],
     ['Delegation refused: the parent grant has expired'],
   ])('words from the caller\'s own resource function never pick a code: %s', async (note) => {
-    const root = await Agent.create(undefined, { persist: false });
-    const agent = await Agent.create(undefined, { persist: false });
+    const root = await AgentIdentity.create(undefined, { persist: false });
+    const agent = await AgentIdentity.create(undefined, { persist: false });
     const tool = { read: { execute: async () => 'ran' } };
     const resource = (input: Record<string, unknown>): string => {
       throw new Error(String(input.note));
     };
     const grant = await root.delegate({ action: 'read', target: 'x', resource: 'db', to: agent.did });
-    for (const parent of [undefined, grant]) {
-      const signed = signAiSdkTools(tool, { signer: agent, parent, resource, onRefused: 'throw' });
+    for (const parentCredential of [undefined, grant]) {
+      const signed = signAiSdkTools(tool, { signer: agent, parentCredential, resource, onRefused: 'throw' });
       const caught = await (signed.read.execute as (i: unknown) => Promise<unknown>)({ note }).catch((e: unknown) => e);
       expect(caught).toBeInstanceOf(AiSdkSigningRefused);
       expect((caught as Error).message).toContain(note);
@@ -566,9 +569,9 @@ test('help is found the same way as before the codes', () => {
 
 describe('the agent identity chain', () => {
   test('an action credential used twice has the replay code, and a chain refusal the code of its reason', async () => {
-    const [root, issuer, agent] = await Promise.all([1, 2, 3].map(() => Agent.create(undefined, { persist: false })));
+    const [root, issuer, agent] = await Promise.all([1, 2, 3].map(() => AgentIdentity.create(undefined, { persist: false })));
     const recognized = await buildRecognizedIssuer(root.signer, { issuerDid: issuer.did });
-    const identity = await buildAgentIdentity(issuer.signer, { subjectDid: agent.did, attributes: { owner: 'Acme' } });
+    const identity = await buildAgentIdentityCredential(issuer.signer, { subjectDid: agent.did, attributes: { owner: 'Acme' } });
     const action = (await agent.sign({ intent: { action: 'buy', target: 'store', resource: 'item/1' } })) as unknown as Obj;
     const store = new MemoryReplayStore();
     const check = (trustedRoot: string) =>

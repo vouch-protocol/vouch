@@ -10,6 +10,8 @@
 
 import { b64, core, coreMessage, ruleCall, stripKind } from '../core';
 import { rulesRequest, type Members } from '../rules-request';
+import { POST_QUANTUM_DEFAULTS } from '../pq-defaults';
+import { pinnedMldsaKeys } from '../mldsa-pins';
 
 export type MediaAnswer = Record<string, any>;
 
@@ -345,22 +347,62 @@ export const covenant = (members: Members) => run('covenant', members, false);
  * ```
  */
 export const checkCovenantCompliance = (members: Members) => run('covenantCheck', members, true);
+/** The core's words for the opt-out, and this SDK's spelling of it. */
+const CORE_OPT_OUT = '"postQuantum": false (post_quantum: false)';
+const OPT_OUT = 'postQuantum: false';
+
 /**
  * Tie an identity to a file for a C2PA manifest.
  *
+ * The identity credential carries two proofs by default, Ed25519 and ML-DSA:
+ * give the identity's ML-DSA key as `mldsaSecretKey` and `mldsaPublicKey`
+ * (the raw key bytes, standard base64). `postQuantum: false` signs with the
+ * Ed25519 key alone. A key held elsewhere (`publicKeyB64`) signs the Ed25519
+ * proof alone, so it needs `postQuantum: false`.
+ *
+ * @throws Error the members are not usable, with the core's reason: for
+ *   example the identity's ML-DSA key is missing, or a key held elsewhere
+ *   was asked for the post-quantum proof.
+ *
  * @example
  * ```ts
- * import { generateDidKeyIdentity, bindMediaIdentity, computeFileDigest } from '@vouch-protocol-official/sdk';
+ * import { generateDidKeyIdentity, bindMediaIdentity, computeFileDigest, decodeMultikey } from '@vouch-protocol-official/sdk';
  *
- * const keys = await generateDidKeyIdentity();
- * const seed = Buffer.from(JSON.parse(keys.privateKeyJwk).d, 'base64url');
- * const seedB64 = seed.toString('base64');
+ * const keys = await generateDidKeyIdentity({ postQuantum: true });
+ * const seedB64 = Buffer.from(JSON.parse(keys.privateKeyJwk).d, 'base64url').toString('base64');
+ * const [mldsa] = keys.additionalKeys; // the identity's ML-DSA key
  * const bound = bindMediaIdentity({ seedB64, did: keys.did, displayName: 'Ana', media: 'image', content: computeFileDigest(new Uint8Array(8)),
+ *   mldsaSecretKey: Buffer.from(mldsa.privateKey).toString('base64'),
+ *   mldsaPublicKey: Buffer.from(decodeMultikey(mldsa.publicKey).rawKey).toString('base64'),
  *   claimSigner: 'sha256:' + computeFileDigest(new Uint8Array(4)) }); // your C2PA certificate's SHA-256
  * console.log(bound.assertion);
  * ```
  */
-export const bindMediaIdentity = (members: Members) => run('identityBind', members, true);
+export function bindMediaIdentity(members: Members): MediaAnswer {
+  let request = members;
+  // The package's default: both proofs. A caller who gives no ML-DSA key and
+  // runs with the opt-out as the default signs with the Ed25519 key alone.
+  if (
+    !POST_QUANTUM_DEFAULTS.sign &&
+    isMembers(members) &&
+    !('postQuantum' in members) &&
+    !('mldsaSecretKey' in members) &&
+    !('mldsaPublicKey' in members)
+  ) {
+    request = { ...members, postQuantum: false };
+  }
+  try {
+    return run('identityBind', request, true);
+  } catch (error) {
+    const message = (error as Error).message;
+    if (message.includes(CORE_OPT_OUT)) throw new Error(message.replace(CORE_OPT_OUT, OPT_OUT));
+    throw error;
+  }
+}
+
+function isMembers(members: unknown): members is Members {
+  return typeof members === 'object' && members !== null && !Array.isArray(members);
+}
 /**
  * The C2PA manifest your C2PA library writes into the file.
  *
@@ -388,6 +430,13 @@ export const checkSignedMedia = (members: Members) => run('selfCheck', members, 
 /**
  * One step of checking a signed file, from your C2PA library's report.
  *
+ * Post-quantum by default: the identity credential must carry its ML-DSA
+ * proof, checked with the key pinned for its issuer in `mldsaKeys`
+ * (`{DID: key}`, each key a "u" Multikey or raw bytes; a did:key names
+ * only its Ed25519 key).
+ * `requirePostQuantum: false` takes an identity credential signed with the
+ * Ed25519 key alone, unless its issuer's ML-DSA key is pinned.
+ *
  * @example
  * ```ts
  * import { c2paStep } from '@vouch-protocol-official/sdk';
@@ -396,7 +445,19 @@ export const checkSignedMedia = (members: Members) => run('selfCheck', members, 
  * console.log(result.next, result.valid); // done false
  * ```
  */
-export const c2paStep = (members: Members) => run('c2paStep', members, true);
+export function c2paStep(members: Members): MediaAnswer {
+  // The package's default is to require it; with the opt-out as the default,
+  // a step that does not say is checked without it.
+  let request = members;
+  if (!POST_QUANTUM_DEFAULTS.verify && isMembers(members) && !('requirePostQuantum' in members)) {
+    request = { ...members, requirePostQuantum: false };
+  }
+  // Pinned keys may be raw bytes too: each goes over as a "u" Multikey.
+  if (isMembers(request) && request.mldsaKeys !== undefined && request.mldsaKeys !== null) {
+    request = { ...request, mldsaKeys: pinnedMldsaKeys(request.mldsaKeys) };
+  }
+  return run('c2paStep', request, true);
+}
 
 /**
  * The C2PA store in the bytes of a PNG, JPEG, WAV or WebP file.

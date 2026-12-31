@@ -48,13 +48,15 @@ func TestFleetCodesMatchTheSharedCases(t *testing.T) {
 	var v struct {
 		Cases []struct {
 			Name         string            `json:"name"`
-			TrustedRoots map[string]string `json:"trustedRoots"`
+			TrustedRoots map[string]string `json:"trustedRoot"`
 			Credentials  []map[string]any  `json:"credentials"`
 			Revoked      []string          `json:"revoked"`
 			Reason       string            `json:"reason"`
 			Code         *string           `json:"code"`
 			CoreReason   *string           `json:"coreReason"`
 			CoreCode     *string           `json:"coreCode"`
+			// RequirePostQuantum is the case's choice, passed to the verifier.
+			RequirePostQuantum *bool `json:"requirePostQuantum"`
 		} `json:"cases"`
 	}
 	readShared(t, &v, "refusal-help", "fleet-codes.json")
@@ -64,8 +66,12 @@ func TestFleetCodesMatchTheSharedCases(t *testing.T) {
 	for _, c := range v.Cases {
 		t.Run(c.Name, func(t *testing.T) {
 			revoked := c.Revoked
+			if c.RequirePostQuantum == nil {
+				t.Fatal("the case does not say requirePostQuantum")
+			}
 			r := VerifyDelegatedChain(c.Credentials, VerifyDelegatedChainOptions{
-				TrustedRoots: rootKeys(t, c.TrustedRoots), WithoutReplay: true,
+				TrustedRoot: rootKeys(t, c.TrustedRoots), WithoutReplay: true,
+				RequirePostQuantum: c.RequirePostQuantum,
 				Revoked: func(id string) bool {
 					for _, r := range revoked {
 						if r == id {
@@ -94,7 +100,7 @@ func TestFleetRefusalsMadeHereHaveTheirCode(t *testing.T) {
 	roots := fleetRoots(p.root)
 	check := func(name string, creds []map[string]any, opts VerifyDelegatedChainOptions, reason, code string) {
 		t.Helper()
-		opts.TrustedRoots, opts.WithoutReplay = roots, true
+		opts.TrustedRoot, opts.WithoutReplay = roots, true
 		if r := VerifyDelegatedChain(creds, opts); r.OK || r.Reason != reason || r.Code != code {
 			t.Errorf("%s: %v %q with the code %q, want %q with %q", name, r.OK, r.Reason, r.Code, reason, code)
 		}
@@ -106,7 +112,7 @@ func TestFleetRefusalsMadeHereHaveTheirCode(t *testing.T) {
 	check("skew is a setting", creds, VerifyDelegatedChainOptions{ClockSkewSeconds: 500}, "clock skew must be between 0 and 120 seconds", "")
 	for _, revoked := range []string{p.root.DID(), p.a.DID()} {
 		r := VerifyDelegatedChain(creds, VerifyDelegatedChainOptions{
-			TrustedRoots: roots, WithoutReplay: true, Revoked: func(id string) bool { return id == revoked },
+			TrustedRoot: roots, WithoutReplay: true, Revoked: func(id string) bool { return id == revoked },
 		})
 		if r.OK || r.Code != "delegation_revoked" {
 			t.Errorf("revoked %s: %q with the code %q", revoked, r.Reason, r.Code)
@@ -114,7 +120,7 @@ func TestFleetRefusalsMadeHereHaveTheirCode(t *testing.T) {
 	}
 	// The leaf policy of the caller is not a fault of the chain.
 	check("leaf policy", creds, VerifyDelegatedChainOptions{RequireAction: "write"}, "leaf intent.action != 'write'", "")
-	if r := VerifyDelegatedChain(creds, VerifyDelegatedChainOptions{TrustedRoots: roots, WithoutReplay: true}); !r.OK || r.Code != "" {
+	if r := VerifyDelegatedChain(creds, VerifyDelegatedChainOptions{TrustedRoot: roots, WithoutReplay: true}); !r.OK || r.Code != "" {
 		t.Errorf("an accepted chain: %v %q %q", r.OK, r.Reason, r.Code)
 	}
 }
@@ -126,19 +132,19 @@ func TestFleetCodesForAMissingKeyAndForStatus(t *testing.T) {
 	pqGrant := mustSignHybrid(t, p.root, SignOptions{Intent: grantTo(p.a.DID(), nil), ValidSeconds: 3600})
 	leaf := mustSign(t, p.a, SignOptions{Intent: readIntent(nil), ParentCredential: pqGrant, ValidSeconds: 300})
 	r := fleetOf([]map[string]any{pqGrant, leaf}, fleetRoots(p.root))
-	if r.Reason != "credential 0 needs an ML-DSA-44 key" || r.Code != "link_signature_invalid" {
+	if r.Reason != "credential 0 needs an ML-DSA key" || r.Code != "link_signature_invalid" {
 		t.Errorf("grant: %q with the code %q", r.Reason, r.Code)
 	}
 	grant := mustSign(t, p.root, SignOptions{Intent: grantTo(p.a.DID(), nil), ValidSeconds: 3600})
 	pqLeaf := mustSignHybrid(t, p.a, SignOptions{Intent: readIntent(nil), ParentCredential: grant, ValidSeconds: 300})
 	r = fleetOf([]map[string]any{grant, pqLeaf}, fleetRoots(p.root, p.a))
-	if r.Reason != "credential 1 needs an ML-DSA-44 key" || r.Code != "" {
+	if r.Reason != "credential 1 needs an ML-DSA key" || r.Code != "" {
 		t.Errorf("leaf: %q with the code %q", r.Reason, r.Code)
 	}
 
 	list := newHeldList(t, p.root, "https://root.example/status/1", StatusPurposeRevocation)
 	creds := statusChain(t, p, list.entry, nil)
-	opts := VerifyDelegatedChainOptions{TrustedRoots: fleetRoots(p.root), WithoutReplay: true}
+	opts := VerifyDelegatedChainOptions{TrustedRoot: fleetRoots(p.root), WithoutReplay: true}
 	// No list to read: nothing is known to be revoked.
 	if r := VerifyDelegatedChain(creds, opts); r.OK || r.Reason != "credential 0 failed verification" || r.Code != "" {
 		t.Errorf("unreadable status: %q with the code %q", r.Reason, r.Code)
@@ -184,7 +190,7 @@ func TestOutcomeCodesMatchTheChainCases(t *testing.T) {
 	}
 	for _, c := range loadDelegationChainCases(t) {
 		var roots []string
-		raw, _ := c["trustedRoots"].([]any)
+		raw, _ := c["trustedRoot"].([]any)
 		for _, r := range raw {
 			roots = append(roots, asString(r))
 		}
@@ -238,7 +244,7 @@ func TestACredentialUsedAgainHasItsCode(t *testing.T) {
 	}
 	// The leaf of a fleet chain.
 	creds := statusChain(t, p, nil, nil)
-	opts := VerifyDelegatedChainOptions{TrustedRoots: fleetRoots(p.root), ReplayStore: NewMemoryReplayStore(10)}
+	opts := VerifyDelegatedChainOptions{TrustedRoot: fleetRoots(p.root), ReplayStore: NewMemoryReplayStore(10)}
 	if r := VerifyDelegatedChain(creds, opts); !r.OK || r.Code != "" {
 		t.Fatalf("first use: %+v", r)
 	}

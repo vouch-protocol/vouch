@@ -23,7 +23,7 @@ out of scope for the open layer.
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
-from typing import Any, Dict, List, Optional, Set
+from typing import Any, Dict, List, Mapping, Optional, Set
 
 
 from vouch.profiles.robotics import _core
@@ -152,12 +152,18 @@ def build_conformance_attestation(
     report: Dict[str, Any],
     attested_at: Optional[datetime] = None,
     valid_seconds: Optional[int] = None,
+    post_quantum: bool = True,
 ) -> Dict[str, Any]:
     """
     Build a signed point-in-time conformance attestation for `robot_did` over a
     `report` produced by check_conformance. The signer is the robot, its owner, or
     an assessing authority. The report is embedded and bound by digest.
+
+    ``post_quantum`` (True by default) signs the attestation with two
+    proofs, the Ed25519 one and an ML-DSA one, so the signer must hold an
+    ML-DSA key. ``post_quantum=False`` signs with the Ed25519 key alone.
     """
+    how = _core.signing_params(signer, post_quantum)
     check_valid_seconds(valid_seconds)
     if not robot_did:
         raise RoboticsError("robot_did is required")
@@ -173,7 +179,8 @@ def build_conformance_attestation(
     if valid_seconds is not None:
         params["validUntil"] = _iso(issued + timedelta(seconds=valid_seconds))
     return _core.call(
-        "build_conformance_attestation", {"signerSeed": _core.seed_of(signer), "params": params}
+        "build_conformance_attestation",
+        {"signerSeed": _core.seed_of(signer), "params": {**params, **how}},
     )
 
 
@@ -184,6 +191,8 @@ def verify_conformance_attestation(
     robot_did: Optional[str] = None,
     trusted_issuers: Optional[Set[str]] = None,
     now: Optional[datetime] = None,
+    mldsa_keys: Optional[Mapping[str, Any]] = None,
+    require_post_quantum: bool = True,
 ) -> "tuple[bool, Optional[Dict[str, Any]]]":
     """
     Verify a conformance attestation.
@@ -197,6 +206,11 @@ def verify_conformance_attestation(
     matches the report. When given, the attestation must be about
     `robot_did` and its issuer must be in `trusted_issuers`.
 
+    The attestation must carry two proofs, Ed25519 and ML-DSA, by default:
+    ``mldsa_keys`` (``{DID: ML-DSA public key}``) gives the issuer's ML-DSA
+    key. ``require_post_quantum=False`` accepts the Ed25519 proof alone,
+    unless the issuer's ML-DSA key is in ``mldsa_keys``.
+
     Returns:
         (ok, credentialSubject).
     """
@@ -209,6 +223,8 @@ def verify_conformance_attestation(
         public_key,
         {"robotDid": robot_did, "trustedIssuers": trusted},
         now,
+        mldsa_keys=mldsa_keys,
+        require_post_quantum=require_post_quantum,
     )
     if not isinstance(subject, dict):
         return False, None

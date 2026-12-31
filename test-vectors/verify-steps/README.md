@@ -30,8 +30,8 @@ are the trusted roots.
 The identity's own post-quantum keys are used only for proofs that it made
 here and that carry that suite: its own credential's, or those of a grant in
 the chain that it issued. So its plain credentials verify too, and a root
-checks work done under its own post-quantum grant. Both names of the
-ML-DSA-44 suite count (`mldsa44-jcs-2024` and the older `mldsa44-jcs-2026`).
+checks work done under its own post-quantum grant. The older name of the
+ML-DSA-44 suite (`mldsa44-jcs-2026`) is refused since 5.0.
 A post-quantum key given in `trusted` is always required.
 
 A chain that starts somewhere nobody trusts is refused with the words

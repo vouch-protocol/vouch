@@ -12,13 +12,18 @@ Run:  python test-vectors/robotics/generate.py
 import base64
 import json
 import os
+import sys
 from datetime import datetime, timezone
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
-from vouch import Signer
-from vouch.profiles.robotics import (
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "tests"))
+
+import _classical  # noqa: E402
+
+from vouch import Signer  # noqa: E402
+from vouch.profiles.robotics import (  # noqa: E402
     MotionCollector,
     PerceptionLog,
     SafetyEventLog,
@@ -47,7 +52,7 @@ from vouch.profiles.robotics import (
     hash_fused_output,
     mint_robot_identity,
     report_digest,
-    sign_pq,
+    sign_robot_post_quantum,
 )
 
 ROBOT_SEED = bytes(range(32))
@@ -61,12 +66,19 @@ def b64u(b: bytes) -> str:
 
 
 def main():
+    # The credentials here pin byte-level computations, and carry the Ed25519
+    # proof alone, as every language checks them. The post-quantum identity
+    # below is signed with both proofs on purpose.
+    _classical.apply_here()
     sk = Ed25519PrivateKey.from_private_bytes(ROBOT_SEED)
     pub = sk.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
     priv_jwk = json.dumps({"kty": "OKP", "crv": "Ed25519", "d": b64u(ROBOT_SEED), "x": b64u(pub)})
     public_jwk = {"kty": "OKP", "crv": "Ed25519", "x": b64u(pub)}
 
-    signer = Signer(private_key=priv_jwk, did=ROBOT_DID)
+    from vouch.crypto.data_integrity_hybrid import generate_mldsa_keypair
+
+    # The robot holds an ML-DSA-44 key too, made fresh on each run.
+    signer = Signer(private_key=priv_jwk, did=ROBOT_DID, mldsa_keypair=generate_mldsa_keypair())
     root = SoftwareRootOfTrust(seed=HW_SEED, kind="TPM")
     identity = mint_robot_identity(
         signer,
@@ -82,8 +94,8 @@ def main():
     # Post-quantum: the same robot identity re-signed under the hybrid
     # classical-plus-ML-DSA-44 cryptosuite. Other languages verify it (the ML-DSA
     # key is generated at build time and pinned alongside the credential).
-    pq_identity = sign_pq(dict(identity), signer)
-    robot_mldsa44_public_multikey = signer.public_key_mldsa44_multikey()
+    pq_identity = sign_robot_post_quantum(dict(identity), signer)
+    robot_mldsa_public_multikey = signer.public_key_mldsa_multikey()
 
     config = {"temperature": 0.0, "max_torque": 12.5, "guardrails": ["no_humans_zone"]}
 
@@ -416,6 +428,15 @@ def main():
             "type": ["VerifiableCredential", "RobotSafetyRecordCredential"],
             "credentialSubject": {"id": ROBOT_DID, "totalEvents": 2, "logHead": "uHEAD"},
         },
+        {
+            "type": ["VerifiableCredential", "KillSwitchCredential"],
+            "credentialSubject": {
+                "id": ROBOT_DID,
+                "command": "emergency_stop",
+                "reason": "operator stop capability",
+                "issuedBy": "did:web:authority.example.com",
+            },
+        },
     ]
     conformance_profile_id = "eu-ai-act-high-risk"
     conformance_report = check_conformance(conformance_credentials, conformance_profile_id)
@@ -507,7 +528,7 @@ def main():
         "expected_conformance_report": conformance_report,
         "expected_conformance_report_digest": report_digest(conformance_report),
         "pq_robot_identity_credential": pq_identity,
-        "robot_mldsa44_public_multikey": robot_mldsa44_public_multikey,
+        "robot_mldsa_public_multikey": robot_mldsa_public_multikey,
         "embodiment_chain": [embodiment_a, embodiment_b],
         "embodiment_agent_key": agent_pub,
         "custody_chain": [handoff_1, handoff_2],

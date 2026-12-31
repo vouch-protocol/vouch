@@ -19,17 +19,17 @@ public final class Reasoning {
     private Reasoning() {}
 
     // BEGIN rules
-    /** sign an action together with its reason. */
+    /** sign an action together with its reason. With a "seed" it signs two proofs, Ed25519 and ML-DSA, and needs "mldsaSecretKey" and "mldsaPublicKey"; "postQuantum": false signs with the Ed25519 key alone. */
     public static String signReasonedAction(String paramsJson) {
         return AccountabilityCore.reasoning("signReasonedAction", paramsJson);
     }
 
-    /** why a reasoned action is refused, if it is. */
+    /** why a reasoned action is refused, if it is. "mldsaPublicKey" (a Multikey) is the agent's ML-DSA key; the Ed25519 proof alone is refused unless "requirePostQuantum" is false and no ML-DSA key is given. */
     public static String checkReasonedAction(String paramsJson) {
         return AccountabilityCore.reasoning("checkReasonedAction", paramsJson);
     }
 
-    /** {"justification", "credential", "publicKey", "artifacts"?}: does the shown reason match the sealed one? */
+    /** {"justification", "credential", "publicKey", "mldsaPublicKey"?, "requirePostQuantum"?, "artifacts"?}: does the shown reason match the sealed one? */
     public static String verifyJustification(String paramsJson) {
         return AccountabilityCore.reasoning("verifyJustification", paramsJson);
     }
@@ -78,7 +78,7 @@ public final class Reasoning {
 
     /**
      * May this chain of limited permissions do this action? The request is {"chain": [link text],
-     * "context": text, "now"?, "clockSkewSeconds"?, "rootIssuer"? | "trustedRoots"?,
+     * "context": text, "now"?, "clockSkewSeconds"?, "rootIssuer"? | "trustedRoot"?,
      * "maxCaveats"?}; the answer is {"ok", "reason"}.
      *
      * @param keyOf an issuer's key (a Multikey, or null for none: a did:key then uses the key it

@@ -22,7 +22,7 @@ from vouch.profiles.reasoning.caveats import (
 
 def did_web(domain: str):
     kp = generate_identity(domain=domain)
-    return kp, Signer(private_key=kp.private_key_jwk, did=kp.did)
+    return kp, Signer.from_keypair(kp)  # with its ML-DSA key, for the second proof
 
 
 def main() -> None:
@@ -94,12 +94,14 @@ def main() -> None:
             "arrivalEta": "2026-12-06T18:40:00Z",
         }
     )
-    ok, passport = vouch.verify(request, public_key=car_kp.public_key_jwk)
+    # The charging network has both of the AI assistant's public keys.
+    ml_key = assistant.public_key_mldsa_multikey()
+    ok, passport = vouch.verify(request, public_key=car_kp.public_key_jwk, mldsa_public_key=ml_key)
     print("3. charging network verifies the request:", ok, "| action:", passport.intent["action"])
     request["credentialSubject"]["intent"]["resource"] = (
         "https://charging-network.example/sites/hub-12/bay/1"
     )
-    ok, _ = vouch.verify(request, public_key=car_kp.public_key_jwk)
+    ok, _ = vouch.verify(request, public_key=car_kp.public_key_jwk, mldsa_public_key=ml_key)
     print("   request with the bay changed in transit:", ok)
 
 

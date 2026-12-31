@@ -6,7 +6,7 @@
 
 #include "vouch_call.hpp"
 
-using vouch::Agent;
+using vouch::AgentIdentity;
 using vouch::detail::Json;
 
 namespace {
@@ -119,7 +119,7 @@ void vectors(const std::string& folder) {
   const std::string text((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
   const Json vector = Json::parse(text);
   const std::string did = vector.at("agent").as_text();
-  const Agent agent = Agent::load(did, vector.at("agentSeed").as_text(), public_key(did));
+  const AgentIdentity agent = AgentIdentity::load(did, vector.at("agentSeed").as_text(), public_key(did));
   int ran = 0;
   for (const Json& one : vector.at("cases").as_list()) {
     const std::string name = one.at("name").as_text();
@@ -136,6 +136,7 @@ void vectors(const std::string& folder) {
       const Json* parent = call.find("parentCredential");
       if (given(parent) && !refused) continue;
       vouch::CallOptions options;
+      options.post_quantum = false;  // the vector's agent holds the Ed25519 key alone
       const Json* target = call.find("target");
       if (given(target) && target->is_text()) {
         if (target->as_text().empty()) continue;
@@ -173,8 +174,8 @@ void vectors(const std::string& folder) {
 }
 
 void rounds_and_grant() {
-  const Agent boss = Agent::create();
-  const Agent agent = Agent::create();
+  const AgentIdentity boss = AgentIdentity::create();
+  const AgentIdentity agent = AgentIdentity::create();
   const std::string grant = boss.delegate(agent.did(), "read", "crm", "customers");
   const Json listing = Json::parse(
       "[[{\"name\":\"read\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"}}},"
@@ -207,7 +208,7 @@ void rounds_and_grant() {
 }
 
 void signed_tools() {
-  const Agent agent = Agent::create();
+  const AgentIdentity agent = AgentIdentity::create();
   std::vector<std::string> ran;
   vouch::SignToolsOptions options;
   options.target = "billing";
@@ -238,7 +239,7 @@ void sign_tools_vector(const std::string& folder) {
   std::ifstream file(folder + "/sign-tools/vector.json");
   const std::string text((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
   const Json doc = Json::parse(text);
-  const Agent agent = Agent::create();
+  const AgentIdentity agent = AgentIdentity::create();
   for (const Json& one : doc.at("cases").as_list()) {
     const std::string name = one.at("name").as_text(), tool = one.at("tool").as_text();
     vouch::SignToolsOptions options;
@@ -269,6 +270,108 @@ void sign_tools_vector(const std::string& folder) {
   }
 }
 
+// Both proofs by default, for calls and signed functions alike. An identity
+// that cannot add the ML-DSA proof is refused before anything is sent or run,
+// and told how to sign with the Ed25519 key alone.
+void post_quantum_by_default() {
+  const Json listing = Json::parse(
+      "[[{\"name\":\"read\",\"inputSchema\":{\"type\":\"object\"},"
+      "\"_meta\":{\"com.vouch-protocol/intent\":{\"resource\":\"customers\"}}}]]");
+  const Json* pages = &listing;
+  std::vector<vouch::ToolRequest> sent;
+  vouch::McpSession connection = session(pages, sent, [](size_t) { return std::string("{}"); });
+  const auto proofs = [](const std::string& meta) {
+    const Json proof = Json::parse(meta).at("com.vouch-protocol/credential").at("proof");
+    return proof.dump()[0] == '[' ? proof.as_list().size() : size_t{1};
+  };
+  vouch::CallOptions crm;
+  crm.target = "crm";
+
+  const AgentIdentity agent = AgentIdentity::create();
+  agent.call(connection, "read", "{}", crm);
+  check(sent.size() == 1 && proofs(sent.back().meta) == 2, "a call carries both proofs by default");
+  vouch::CallOptions classical = crm;
+  classical.post_quantum = false;
+  agent.call(connection, "read", "{}", classical);
+  check(sent.size() == 2 && proofs(sent.back().meta) == 1, "post_quantum = false signs with the Ed25519 key alone");
+
+  // An identity with the Ed25519 key alone: refused, nothing sent.
+  const AgentIdentity plain = AgentIdentity::create("", 300, "");
+  std::string said;
+  try {
+    plain.call(connection, "read", "{}", crm);
+  } catch (const vouch::CallNotSent& e) {
+    said = e.what();
+  }
+  check(said.find("holds no post-quantum key") != std::string::npos &&
+            said.find("post_quantum = false") != std::string::npos,
+        "an Ed25519-only identity is told how to opt out: " + said);
+  check(sent.size() == 2, "a call that cannot carry both proofs is not sent");
+  plain.call(connection, "read", "{}", classical);
+  check(sent.size() == 3 && proofs(sent.back().meta) == 1, "the opt-out sends the Ed25519 proof alone");
+
+  // A key held elsewhere signs the Ed25519 proof alone: it needs the opt-out.
+  const std::string pair = [] {
+    char* err = nullptr;
+    return vouch::detail::take(vouch_generate_ed25519(&err), err);
+  }();
+  const std::string seed = vouch::detail::json_string(pair, "seed_b64");
+  const std::string did = vouch::detail::json_string(pair, "did_key");
+  const AgentIdentity held = AgentIdentity::from_backend(did, did.substr(8), [seed](const std::string& input) {
+    char* err = nullptr;
+    return vouch::detail::take(vouch_ed25519_sign(seed.c_str(), input.c_str(), &err), err);
+  });
+  said.clear();
+  try {
+    held.call(connection, "read", "{}", crm);
+  } catch (const vouch::CallNotSent& e) {
+    said = e.what();
+  }
+  check(said.find("held elsewhere") != std::string::npos && said.find("post_quantum = false") != std::string::npos,
+        "a key held elsewhere is told how to opt out: " + said);
+  check(sent.size() == 3, "nothing is sent for it by default");
+  held.call(connection, "read", "{}", classical);
+  check(sent.size() == 4 && proofs(sent.back().meta) == 1, "a key held elsewhere sends with the opt-out");
+
+  // Signed functions: the same rule, and a refused call does not run.
+  int ran = 0;
+  std::string credential;
+  const auto tools_for = [&](const AgentIdentity& who, bool post_quantum) {
+    vouch::SignToolsOptions options;
+    options.target = "crm";
+    options.resource = "customers";
+    options.post_quantum = post_quantum;
+    return vouch::sign_tools(who,
+                             {{"read", [&](const std::string&, const std::string& c) {
+                                 ran++;
+                                 credential = c;
+                                 return std::string();
+                               }}},
+                             options);
+  };
+  const auto count = [](const std::string& c) {
+    const Json proof = Json::parse(c).at("proof");
+    return proof.dump()[0] == '[' ? proof.as_list().size() : size_t{1};
+  };
+  tools_for(agent, true).at("read")("{}");
+  check(ran == 1 && count(credential) == 2, "a signed function carries both proofs by default");
+  tools_for(agent, false).at("read")("{}");
+  check(ran == 2 && count(credential) == 1, "a signed function opts out with post_quantum = false");
+  for (const AgentIdentity* who : {&plain, &held}) {
+    said.clear();
+    const int before = ran;
+    try {
+      tools_for(*who, true).at("read")("{}");
+    } catch (const vouch::SigningRefused& e) {
+      said = e.what();
+    }
+    check(said.find("post_quantum = false") != std::string::npos, "the refusal names the opt-out: " + said);
+    check(ran == before, "a function whose call cannot carry both proofs does not run");
+    tools_for(*who, false).at("read")("{}");
+  }
+  check(ran == 4, "with the opt-out each runs");
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -277,6 +380,7 @@ int main(int argc, char** argv) {
   rounds_and_grant();
   signed_tools();
   sign_tools_vector(argc > 1 ? argv[1] : "../../../test-vectors");
+  post_quantum_by_default();
   if (failures == 0) std::cout << "all call tests passed\n";
   return failures == 0 ? 0 : 1;
 }

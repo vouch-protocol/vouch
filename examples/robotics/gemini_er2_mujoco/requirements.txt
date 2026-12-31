@@ -1,0 +1,4 @@
+vouch-protocol[gemini-robotics]
+google-genai>=1.51.0
+mujoco>=3.0
+numpy

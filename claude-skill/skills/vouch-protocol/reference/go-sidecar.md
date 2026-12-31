@@ -87,7 +87,7 @@ Flags and settings:
 | Flag | Setting | Meaning |
 |---|---|---|
 | `--policy` | `VOUCH_POLICY` | The policy file (else `./vouch-policy.json`) |
-| `--key` | `VOUCH_KEY` | Where the key is: a Multikey key file, `keyring:<did>`, `kms:aws:<key>`, `kms:gcp:<key version>`, the key itself, or `ephemeral[:<domain>]`. `--key` wins. A passphrase-locked file passed this way is refused: keep it in the keystore. The path may be a link, as in a Kubernetes Secret mount: the sidecar follows it and checks the file it points to |
+| `--key` | `VOUCH_KEY` | Where the key is: a Multikey key file, `kms:aws:<key>`, `kms:gcp:<key version>`, the key itself, or `ephemeral[:<domain>]`. `--key` wins. A passphrase-locked file passed this way is refused: keep it in the keystore. The path may be a link, as in a Kubernetes Secret mount: the sidecar follows it and checks the file it points to |
 | `--did` | `VOUCH_DID` | The identity to sign as, when the keystore holds more than one (and with an ephemeral key) |
 | `--host` | `VOUCH_SIDECAR_HOST` | Address to listen on (default `127.0.0.1`) |
 | `--port` | `VOUCH_SIDECAR_PORT` | Port (default 8877) |
@@ -172,7 +172,7 @@ Response (`200 OK`):
 }
 ```
 
-With `signing.hybrid` set (or on `/sign/hybrid`), `proof` is an array of two proofs over the same document: one `eddsa-jcs-2022` (`proofValue` in base58btc) and one `mldsa44-jcs-2024` (`proofValue` in base64url-nopad multibase).
+By default, since `signing.hybrid` is on, `proof` is an array of two proofs over the same document: one `eddsa-jcs-2022` (`proofValue` in base58btc) and one `mldsa44-jcs-2024` (`proofValue` in base64url-nopad multibase).
 
 The sidecar signs exactly what was sent. So it refuses, with a 400, a request that holds any of these:
 
@@ -190,7 +190,7 @@ Rules for the request itself:
 - It sends its body with a Content-Length header. A body sent with Transfer-Encoding is refused, and so is a body shorter than its Content-Length.
 - A Content-Length above the 1 MiB limit gets 413 before anything is read.
 
-`credentialStatus` is signed on `/sign/hybrid` too. When the identity has no saved post-quantum key, `/sign/hybrid` answers 409 with the advice to run `vouch init --did <did> --add-post-quantum-key` (then set `signing.hybrid`).
+`credentialStatus` is signed on `/sign/hybrid` too. When the identity has no saved post-quantum key, the sidecar does not start: run `vouch init --did <did> --add-post-quantum-key`, or set `"signing": {"hybrid": false}` to sign with Ed25519 alone.
 
 ### Other endpoints
 
@@ -295,7 +295,7 @@ How it behaves:
 
 - It uses the usual AWS credential chain, or Google application default credentials.
 - Without `--did`, it signs as a `did:key` of the key's public half. A `--did` that's the did:key of a different key is refused.
-- A cloud key can't be combined with `signing.hybrid`. A cloud key signs Ed25519 proofs only, so `/sign/hybrid` with a cloud key answers 409. The post-quantum key stays with a saved identity.
+- A cloud key needs `"signing": {"hybrid": false}`. A cloud key signs Ed25519 proofs only, so `/sign/hybrid` with a cloud key answers 409. The post-quantum key stays with a saved identity.
 
 AWS setup:
 
@@ -341,6 +341,22 @@ To verify:
 - `signer.VerifyWithReason` also returns why a credential was refused, in the same words every Vouch Protocol SDK uses. `signer.VerifyWithOutcome` gives the same answer with a `Code`, one fixed word such as `nonce_replay`, when a chain of grants is the problem or the credential was already used. `help.CodeFor(reason, detail)` gives the code of a reason you already have.
 - With trusted roots named, a credential from an issuer outside them needs a delegation chain back to a root. `signer.WithChainOutsideRoots()` turns that off, for a host that applies its own chain rule.
 
+### Heartbeats and a vitals service
+
+```go
+v, err := signer.NewVitals(vitalsIdentity)
+hb, err := agent.Heartbeat(v.DID())
+livePass, err := v.Check(hb) // a refusal is a *signer.HeartbeatRefused
+
+err = agent.StartHeartbeats(v, time.Minute, nil) // agent.LivePass() stays fresh
+agent.StopHeartbeats()
+```
+
+The rules run in the Rust core, so a refusal reads the same as in Python. A
+vitals service refuses a heartbeat from its own DID or key.
+`signer.NewHeartbeatSession` is the step-by-step form, and `signer.CanaryChain`
+the chain of secrets that links one heartbeat to the next.
+
 ## The policy package and the Go guard
 
 The policy loader is public: `github.com/vouch-protocol/vouch/go-sidecar/policy`.
@@ -374,7 +390,7 @@ guard, err := p.Guard(
 - `VerifyWith` has both options too: `WithDIDDocumentFetcher` and `WithDIDLogFetcher`.
 - `WithGuardKeyResolver` gives the guard one key, so the guard checks one signature with it. With both, the document alone decides for a `did:web` agent. The key resolver is not asked for that agent, also when its document cannot be fetched or `network.didResolution` is off.
 
-A verifier given no key source accepts a did:key issuer only once it's named (`WithPublicKey`, `WithKeyResolver`, `WithTrustedRootKeys` or `WithTrustedRoot`, whose earlier name `WithTrustedRoots` still works). Otherwise `VerifyWithReason` answers with `ReasonUnpinnedDidKey`. `WithoutPinnedDidKey()` is for a host that decides issuer trust itself.
+A verifier given no key source accepts a did:key issuer only once it's named (`WithPublicKey`, `WithKeyResolver`, `WithTrustedRootKeys` or `WithTrustedRoot`). Otherwise `VerifyWithReason` answers with `ReasonUnpinnedDidKey`. `WithoutPinnedDidKey()` is for a host that decides issuer trust itself.
 
 The sidecar's `-s` / `--sensitive` flag stops the start with "sensitive mode is not available in this release".
 
@@ -399,9 +415,11 @@ A call whose mTLS peer isn't the workload the agent bound itself to is refused w
 For an HTTP server:
 
 - `spiffe.NewPeerReader(spiffe.PeerOptions{TrustDomains, Bundles})` builds a reader. It refuses to build without a bundle for every trust domain.
-- `reader.PeerFromRequest(r)` verifies the certificates the client presented (`r.TLS.PeerCertificates`) against the bundle of the leaf's own trust domain. So it works with go-spiffe's `tlsconfig.MTLSServerConfig` as well as `crypto/tls` client verification.
+- `reader.PeerFromRequest(r)` has the Vouch Protocol core check the certificates the client presented (`r.TLS.PeerCertificates`) against the bundle of the leaf's own trust domain. So it works with go-spiffe's `tlsconfig.MTLSServerConfig` as well as `crypto/tls` client verification.
 - `reader.CallFromRequest(r, call)` puts the peer on a `GuardCall`, replacing any value already there. The guard needs `signer.WithGuardPeerCheck(bindings)`: without it, a call read this way is refused with `this server does not check which workspace a call comes from`.
 - A header, two SPIFFE URI SANs, a CA leaf, a certificate from another domain's CA or a trust domain outside the list gives no peer.
+- Certificates may use ECDSA P-256 or P-384 with SHA-256 or SHA-384, RSA (PKCS #1 v1.5 or PSS) of 2048 to 16384 bits with SHA-256, SHA-384 or SHA-512, or ML-DSA-44, -65 or -87; anything else, such as Ed25519, P-521 or SHA-1, is refused with `svid_untrusted` and a detail that names it. The Vouch Protocol core checks the chain, the same as in every SDK.
+- `signer.WithGuardAuthority(source)` (new in the next release) gives the guard your answer to "does the authority behind this call still stand?", which a tier that checks the authority epoch or asks for a live co-sign needs. An `*signer.AuthorityEpochs` can be that answer as it is.
 
 The shared vectors are `test-vectors/spiffe/binding.json` and `test-vectors/spiffe/svid-chains.json`.
 

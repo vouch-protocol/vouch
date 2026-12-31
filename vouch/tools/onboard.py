@@ -26,6 +26,7 @@ from typing import Any, Callable, Dict, List, Optional
 
 from vouch.crypto import multikey
 from vouch.keys import (
+    MLDSA,
     MLDSA44,
     IdentityExistsError,
     KeyManager,
@@ -114,13 +115,13 @@ class OnboardState:
     verifier_lang: Optional[str] = None
     heartbeat_quorum: int = 1
     out_dir: str = "."
-    # Asked for with --post-quantum: list the post-quantum key in did.json and
-    # sign with both proofs (signing.hybrid in the policy).
-    post_quantum: bool = False
+    # On by default (--no-post-quantum turns it off): list the post-quantum key
+    # in did.json and sign with both proofs (signing.hybrid in the policy).
+    post_quantum: bool = True
     # True when did.json lists the post-quantum key (#key-2), so the sidecar
     # signs with both proofs (signing.hybrid in vouch-policy.json).
     hybrid: bool = False
-    # The ML-DSA-44 public key (a Multikey) did.json lists as #key-2, when it
+    # The ML-DSA public key (a Multikey) did.json lists as #key-2, when it
     # lists one. The generated verifier checks the post-quantum proof with it.
     post_quantum_public_key: Optional[str] = None
     steps: Dict[str, StepRecord] = field(
@@ -185,6 +186,10 @@ class WizardIO:
     answers: Dict[str, str] = field(default_factory=dict)
     written: Dict[str, str] = field(default_factory=dict)
     out: Callable[[str], None] = print
+    #: Save a new key with no lock at all (--no-passphrase).
+    no_passphrase: bool = False
+    #: The command that was run, for a refusal to print with a flag added.
+    argv: List[str] = field(default_factory=lambda: ["onboard"])
 
     def ask(
         self,
@@ -329,8 +334,17 @@ def _verifier_post_quantum_key(state: OnboardState) -> Optional[str]:
     return key
 
 
-# The gate in the generated Python verifier for an Ed25519-only issuer.
-_PY_GATE_CALL = "vouch.verify(token, public_key=ISSUER_PUBLIC_KEY, allow_did_resolution=False)"
+# The gate in the generated Python verifier for an Ed25519-only issuer: its
+# credentials carry the Ed25519 proof alone, so the verifier opts out of the
+# post-quantum proof it requires by default.
+_PY_GATE_CALL = (
+    "vouch.verify(\n"
+    "        token,\n"
+    "        public_key=ISSUER_PUBLIC_KEY,\n"
+    "        allow_did_resolution=False,\n"
+    "        require_post_quantum=False,\n"
+    "    )"
+)
 
 
 def _split_literal(value: str, indent: str, width: int = 64) -> str:
@@ -353,7 +367,7 @@ def _verifier_post_quantum_values(lang: str, key: Optional[str]) -> Dict[str, st
             "PQ_KEY_LINES": (
                 "# The issuer's post-quantum (ML-DSA-44) public key, #key-2 in did.json.\n"
                 "# Credentials must carry both proofs, and this key checks the second one.\n"
-                "ISSUER_MLDSA44_KEY = (\n"
+                "ISSUER_MLDSA_KEY = (\n"
                 f"    {_split_literal(key, '    ')}\n"
                 ")\n"
             ),
@@ -361,22 +375,23 @@ def _verifier_post_quantum_values(lang: str, key: Optional[str]) -> Dict[str, st
                 "vouch.verify(\n"
                 "        token,\n"
                 "        public_key=ISSUER_PUBLIC_KEY,\n"
-                "        mldsa44_public_key=ISSUER_MLDSA44_KEY,\n"
+                "        mldsa_public_key=ISSUER_MLDSA_KEY,\n"
                 "        allow_did_resolution=False,\n"
                 "    )"
             ),
         }
     if lang == "typescript":
         if not key:
-            return {"PQ_KEY_LINES": "", "PQ_VERIFY_ARG": ""}
+            # The issuer signs with Ed25519 alone: accept that, on purpose.
+            return {"PQ_KEY_LINES": "", "PQ_VERIFY_ARG": ", { requirePostQuantum: false }"}
         return {
             "PQ_KEY_LINES": (
                 "// The issuer's post-quantum (ML-DSA-44) public key, #key-2 in did.json.\n"
                 "// Credentials must carry both proofs, and this key checks the second one.\n"
-                "const ISSUER_MLDSA44_KEY =\n"
+                "const ISSUER_MLDSA_KEY =\n"
                 f"  {_split_literal(key, '  ').replace(chr(10), ' +' + chr(10))};\n"
             ),
-            "PQ_VERIFY_ARG": ", { mldsa44PublicKey: ISSUER_MLDSA44_KEY }",
+            "PQ_VERIFY_ARG": ", { mldsaPublicKey: ISSUER_MLDSA_KEY }",
         }
     if not key:
         return {
@@ -384,31 +399,29 @@ def _verifier_post_quantum_values(lang: str, key: Optional[str]) -> Dict[str, st
             "PQ_IMPORT": "",
             "PQ_KEY_CONST": "",
             "PQ_KEY_LOAD": "",
-            "PQ_VERIFY_OPTION": "",
+            # The issuer signs with Ed25519 alone: accept that, on purpose.
+            "PQ_VERIFY_OPTION": "\n\t\t\tsigner.WithRequirePostQuantum(false),",
         }
     return {
-        "PQ_GO_GET": " github.com/cloudflare/circl",
-        "PQ_IMPORT": '\n\t"github.com/cloudflare/circl/sign/mldsa/mldsa44"',
+        "PQ_GO_GET": "",
+        "PQ_IMPORT": "",
         "PQ_KEY_CONST": (
-            "\n\t// The issuer's post-quantum (ML-DSA-44) public key, #key-2 in did.json.\n"
+            "\n\t// The issuer's post-quantum (ML-DSA) public key, #key-2 in did.json.\n"
             "\t// Credentials must carry both proofs, and this key checks the second one.\n"
-            "\tIssuerMLDSA44Key = "
+            "\tIssuerMLDSAKey = "
             f"{_split_literal(key, chr(9) + chr(9)).replace(chr(10), ' +' + chr(10))}"
         ),
         "PQ_KEY_LOAD": (
-            "\tmlAlgorithm, mlRaw, err := signer.MultikeyDecode(IssuerMLDSA44Key)\n"
+            "\t_, mlRaw, err := signer.MultikeyDecode(IssuerMLDSAKey)\n"
             "\tif err != nil {\n"
-            '\t\treturn nil, fmt.Errorf("issuer ML-DSA-44 key: %w", err)\n'
+            '\t\treturn nil, fmt.Errorf("issuer ML-DSA key: %w", err)\n'
             "\t}\n"
-            '\tif mlAlgorithm != "ML-DSA-44" {\n'
-            '\t\treturn nil, errors.New("issuer ML-DSA-44 key must be an ML-DSA-44 key")\n'
-            "\t}\n"
-            "\tvar issuerMLDSA44 mldsa44.PublicKey\n"
-            "\tif err := issuerMLDSA44.UnmarshalBinary(mlRaw); err != nil {\n"
-            '\t\treturn nil, fmt.Errorf("issuer ML-DSA-44 key: %w", err)\n'
+            "\tissuerMLDSA, err := signer.ParseMLDSAPublicKey(mlRaw)\n"
+            "\tif err != nil {\n"
+            '\t\treturn nil, fmt.Errorf("issuer ML-DSA key: %w", err)\n'
             "\t}\n"
         ),
-        "PQ_VERIFY_OPTION": "\n\t\t\tsigner.WithMLDSA44PublicKey(&issuerMLDSA44),",
+        "PQ_VERIFY_OPTION": "\n\t\t\tsigner.WithMLDSAPublicKey(issuerMLDSA),",
     }
 
 
@@ -501,6 +514,37 @@ def _saved_post_quantum_public_key(km: KeyManager, did: str) -> Optional[str]:
         return None
 
 
+def _create_locked(km: KeyManager, kp: Any, io: WizardIO) -> None:
+    """Save the new identity the way `vouch init` locks one: none at all
+    with --no-passphrase; else a random lock kept in the OS vault; else
+    VOUCH_KEY_PASSPHRASE; else, at a terminal, a passphrase typed twice.
+    A run with no terminal and none of these saves nothing, and the error
+    names the exact command and variable that save it."""
+    from vouch.keys import ask_new_passphrase
+    from vouch.keys.vault import NoVaultError, no_vault_refusal, rerun_command
+
+    rerun = rerun_command(io.argv)
+    try:
+        km.create_identity(kp, password=None, plain=io.no_passphrase)
+        return
+    except NoVaultError:
+        if not (io.interactive and sys.stdin.isatty()):
+            raise ValueError(no_vault_refusal(rerun)) from None
+    io.out(
+        "  This computer has no OS vault to keep the key's lock in, so it is locked with a "
+        "passphrase. You will need it each time the key signs (set VOUCH_KEY_PASSPHRASE)."
+    )
+    answered, passphrase = ask_new_passphrase(kp.did, sys.stdout)
+    if not answered:
+        raise ValueError("no identity was saved")
+    if not passphrase:
+        raise ValueError(
+            f"no passphrase was given, so nothing was saved. To save it with no lock at all, "
+            f"run `{rerun}`"
+        )
+    km.create_identity(kp, password=passphrase)
+
+
 def step_identity(state: OnboardState, io: WizardIO) -> None:
     _step_header(1, "Identity (generate issuer DID)", io)
     domain = io.ask(
@@ -526,17 +570,13 @@ def step_identity(state: OnboardState, io: WizardIO) -> None:
         state.public_key_jwk = existing_key
         io.out("  Using the identity already in your keystore for this domain")
     else:
-        try:
-            kp = generate_identity(state.domain, post_quantum=True)
-        except ImportError:
-            kp = generate_identity(state.domain)
-            io.out("  No post-quantum key made: the pqcrypto package is not installed")
-        pq_row = kp.key_for(MLDSA44)
+        kp = generate_identity(state.domain, post_quantum=True)
+        pq_row = kp.key_for(MLDSA)
         new_post_quantum_key = pq_row.public_key if pq_row else None
         state.public_key_jwk = kp.public_key_jwk
         if not io.dry_run:
             try:
-                km.create_identity(kp, password=None)
+                _create_locked(km, kp, io)
                 created = True
             except IdentityExistsError:
                 # Another program created it a moment ago. Use that one, if it
@@ -551,10 +591,10 @@ def step_identity(state: OnboardState, io: WizardIO) -> None:
                 new_post_quantum_key = None
                 io.out("  Using the identity already in your keystore for this domain")
 
-    # The post-quantum key (#key-2) is listed only when it is asked for: a
-    # DID document that lists it makes verifiers require a post-quantum proof
-    # on everything the DID signs, so the sidecar command printed for it then
-    # signs with both proofs (signing.hybrid). The same rule as `vouch did-document`.
+    # The post-quantum key (#key-2) is listed by default (--no-post-quantum
+    # leaves it out): a DID document that lists it makes verifiers require a
+    # post-quantum proof on everything the DID signs, so the sidecar signs
+    # with both proofs (signing.hybrid). The same rule as `vouch did-document`.
     # Reading the saved key also checks the whole identity file, so a damaged
     # identity is reported here either way.
     saved_post_quantum_key = (
@@ -627,8 +667,9 @@ def policy_document(did: str, preset: str, hybrid: bool = False) -> Dict[str, An
         "trust": {"issuers": [did]},
         "rules": [{"did": did, "allow": allow}],
     }
-    if hybrid:
-        document["signing"] = {"hybrid": True}
+    # signing.hybrid is on by default; a DID document without the ML-DSA
+    # key needs it off, or the sidecar would sign a proof nobody can check.
+    document["signing"] = {"hybrid": bool(hybrid)}
     return document
 
 
@@ -1034,7 +1075,7 @@ async def require_vouch(request: Request):
     if len(token) > MAX_TOKEN_BYTES:
         raise HTTPException(413, "Vouch-Credential too large")
     ok, passport = @@GATE_CALL@@
-    if not ok or passport is None or passport.iss != ISSUER_DID:
+    if not ok or passport is None or passport.issuer != ISSUER_DID:
         raise HTTPException(401, "Invalid Vouch-Credential")
     if passport.action not in ALLOWED_ACTIONS:
         raise HTTPException(403, f"The policy does not allow action {passport.action!r}")
@@ -1046,7 +1087,7 @@ app = FastAPI()
 
 @app.post("/example")
 async def example(passport=Depends(require_vouch)):
-    return {"agent": passport.iss, "action": passport.action}
+    return {"agent": passport.issuer, "action": passport.action}
 ''',
     "typescript": """/**
  * Vouch Protocol verifier middleware for Express.
@@ -1099,11 +1140,11 @@ export async function vouchMiddleware(req: Request, res: Response, next: NextFun
   let passport;
   try {
     const result = await verify(token, ISSUER_PUBLIC_KEY@@PQ_VERIFY_ARG@@);
-    passport = result.isValid ? result.passport : null;
+    passport = result.valid === true ? result.passport : null;
   } catch {
     passport = null;
   }
-  if (!passport || passport.iss !== ISSUER_DID) {
+  if (!passport || passport.issuer !== ISSUER_DID) {
     return res.status(401).send("Invalid Vouch-Credential");
   }
   if (!ALLOWED.has(passport.intent.action)) {
@@ -1412,12 +1453,15 @@ def run_wizard(
     dry_run: bool = False,
     out_dir: str = ".",
     preset_answers: Optional[Dict[str, str]] = None,
-    post_quantum: bool = False,
+    post_quantum: bool = True,
+    no_passphrase: bool = False,
+    argv: Optional[List[str]] = None,
 ) -> int:
     """Run the onboarding wizard. Returns 0 on success.
 
-    With ``post_quantum`` the DID document lists the identity's post-quantum
-    key and the printed sidecar command signs with both proofs.
+    By default the DID document lists the identity's post-quantum key and
+    the sidecar signs with both proofs. ``post_quantum=False`` leaves the key
+    out and turns signing.hybrid off.
     """
     if reset:
         if reset_state():
@@ -1430,13 +1474,14 @@ def run_wizard(
         state = OnboardState(out_dir=out_dir)
     else:
         state.out_dir = out_dir
-    if post_quantum:
-        state.post_quantum = True
+    state.post_quantum = bool(post_quantum)
 
     io = WizardIO(
         interactive=interactive,
         dry_run=dry_run,
         answers=dict(preset_answers or {}),
+        no_passphrase=no_passphrase,
+        argv=list(argv or ["onboard"]),
     )
 
     if interactive:
@@ -1500,7 +1545,9 @@ def cmd_onboard(args: argparse.Namespace) -> int:
             dry_run=getattr(args, "dry_run", False),
             out_dir=getattr(args, "out_dir", ".") or ".",
             preset_answers=preset,
-            post_quantum=bool(getattr(args, "post_quantum", False)),
+            post_quantum=bool(getattr(args, "post_quantum", True)),
+            no_passphrase=bool(getattr(args, "no_passphrase", False)),
+            argv=list(getattr(args, "argv_given", None) or ["onboard"]),
         )
     except (ValueError, OSError) as e:
         print(f"Error: {e}", file=sys.stderr)

@@ -1,5 +1,5 @@
 """The Multikey key file: the one key format, the converter that writes it
-once from an older key, and the keyring entry that holds the same text."""
+once from an older key, and the keyring entries older releases left behind."""
 
 import json
 import sys
@@ -11,7 +11,6 @@ from vouch import cli
 from vouch.keys import keyfile
 from vouch.crypto import multikey
 from vouch.keys import KeyManager, generate_identity
-from vouch.keys.store import KeyringKeyStore
 from vouch.signer import Signer
 
 import _go_sidecar  # noqa: E402
@@ -20,19 +19,8 @@ DID = "did:web:agent.example.com"
 INTENT = {"action": "read", "target": "reports", "resource": "https://api.example.com/r/1"}
 
 
-def _pq_available():
-    try:
-        import pqcrypto.sign.ml_dsa_44  # noqa: F401
-
-        return True
-    except ImportError:
-        return False
-
-
 @pytest.mark.parametrize("post_quantum", [False, True])
 def test_round_trip(post_quantum):
-    if post_quantum and not _pq_available():
-        pytest.skip("pqcrypto not installed")
     pair = generate_identity("agent.example.com", post_quantum=post_quantum)
     keys = keyfile.from_key_pair(pair)
     text = keyfile.dumps(keys)
@@ -44,7 +32,7 @@ def test_round_trip(post_quantum):
     assert doc["verificationMethod"][0]["secretKeyMultibase"].startswith("z3u2")
     back = keyfile.loads(text)
     assert back.did == DID and back.ed25519_seed == keys.ed25519_seed
-    assert back.mldsa44 == pair.mldsa44_keypair()
+    assert back.mldsa == pair.mldsa_keypair()
     # The KeyPair it gives signs as the same identity.
     again = keyfile.to_key_pair(back)
     assert again.private_key_jwk == pair.private_key_jwk
@@ -215,7 +203,7 @@ def test_convert_an_identity_file_and_a_bare_jwk(keystore, tmp_path, capsys):
     assert keyfile.load(str(tmp_path / "k2.json")).did == DID
     assert "no passphrase" not in capsys.readouterr().out  # it had none to lose
     # A passphrase given for an identity that has none: it may have been replaced.
-    KeyManager().save_identity(generate_identity("open.example.com"))
+    KeyManager().save_identity(generate_identity("open.example.com"), plain=True)
     os.environ["VOUCH_KEY_PASSPHRASE"] = "pw"
     try:
         convert = ["keys", "convert", "--from-keystore", "did:web:open.example.com"]
@@ -264,31 +252,7 @@ def fake_keyring(monkeypatch):
     return fake
 
 
-def test_keyring_store_saves_the_key_file(fake_keyring):
-    pair = generate_identity("agent.example.com")
-    store = KeyringKeyStore()
-    store.save(pair)
-    saved = fake_keyring.store[("vouch-protocol", DID)]
-    assert keyfile.loads(saved).did == DID
-    assert store.load(DID).private_key_jwk == pair.private_key_jwk
-    assert store.list() == [DID]
-    # An entry for one DID that holds another identity's key is refused.
-    fake_keyring.store[("vouch-protocol", "did:web:swap.example.com")] = saved
-    with pytest.raises(keyfile.KeyFileError, match="holds the key of"):
-        store.load("did:web:swap.example.com")
-    # So is an entry an older release saved (JWK text).
-    fake_keyring.store[("vouch-protocol", "did:web:old.example.com")] = json.dumps(
-        {
-            "did": "did:web:old.example.com",
-            "private_key_jwk": pair.private_key_jwk,
-            "public_key_jwk": pair.public_key_jwk,
-        }
-    )
-    with pytest.raises(keyfile.KeyFileError):
-        store.load("did:web:old.example.com")
-
-
-def test_convert_keyring_entries(fake_keyring, keystore, capsys):
+def test_convert_keyring_entries(fake_keyring, keystore, capsys, tmp_path):
     from cryptography.hazmat.primitives import serialization
     from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
@@ -303,20 +267,24 @@ def test_convert_keyring_entries(fake_keyring, keystore, capsys):
         .decode()
     )
     fake_keyring.store[("vouch-protocol", "private_key")] = pem
-    assert cli.main(["keys", "convert", "--from-bridge-keyring", "--to-keyring"]) == 0
+    out = tmp_path / "bridge.key"
+    assert cli.main(["keys", "convert", "--from-bridge-keyring", "--out", str(out)]) == 0
     did_key = keyfile.from_pem(pem).did
-    assert keyfile.loads(fake_keyring.store[("vouch-protocol", did_key)]).did == did_key
-    assert f"--key keyring:{did_key}" in capsys.readouterr().out
+    assert keyfile.load(str(out)).did == did_key
     # Once there, it is not written over.
-    assert cli.main(["keys", "convert", "--from-bridge-keyring", "--to-keyring"]) == 1
+    assert cli.main(["keys", "convert", "--from-bridge-keyring", "--out", str(out)]) == 1
 
-    # An entry an older release saved is rewritten in place.
+    # An entry an older release saved becomes a key file.
     pair = generate_identity("agent.example.com")
     fake_keyring.store[("vouch-protocol", DID)] = json.dumps(
         {"did": DID, "private_key_jwk": pair.private_key_jwk, "public_key_jwk": pair.public_key_jwk}
     )
-    assert cli.main(["keys", "convert", "--from-keyring", DID, "--to-keyring"]) == 0
-    assert KeyringKeyStore().load(DID).private_key_jwk == pair.private_key_jwk
+    moved = tmp_path / "moved.key"
+    assert cli.main(["keys", "convert", "--from-keyring", DID, "--out", str(moved)]) == 0
+    assert keyfile.load(str(moved)).did == DID
+    # Nothing is written to the keyring any more.
+    with pytest.raises(SystemExit):
+        cli.main(["keys", "convert", "--from-keyring", DID, "--to-keyring"])
 
 
 def test_convert_needs_the_keyring_package_for_the_keyring(monkeypatch, keystore, tmp_path, capsys):
@@ -328,10 +296,10 @@ def test_convert_needs_the_keyring_package_for_the_keyring(monkeypatch, keystore
 def test_the_go_sidecar_reads_the_key_file_python_writes(tmp_path):
     """Interop: the key file Python writes is the one the Go sidecar's --key
     reads, and it signs as the same identity."""
-    pair = generate_identity("agent.example.com", post_quantum=_pq_available())
+    pair = generate_identity("agent.example.com", post_quantum=True)
     path = tmp_path / "key.json"
     keyfile.save(str(path), keyfile.from_key_pair(pair))
-    policy = {"signing": {"hybrid": _pq_available()}}
+    policy = {"signing": {"hybrid": True}}
     with _go_sidecar.running(["--key", str(path)], str(tmp_path), policy=policy) as url:
         health = _go_sidecar.get(url, "/health")
         status, credential = _go_sidecar.post(url, "/sign", {"intent": INTENT})
@@ -339,12 +307,9 @@ def test_the_go_sidecar_reads_the_key_file_python_writes(tmp_path):
     assert status == 200
     import vouch
 
-    if _pq_available():
-        ok = vouch.Verifier.verify(
-            credential,
-            public_key=pair.public_key_jwk,
-            mldsa44_public_key=pair.key_for("ML-DSA-44").public_key,
-        )[0]
-    else:
-        ok = vouch.Verifier.verify(credential, public_key=pair.public_key_jwk)[0]
+    ok = vouch.Verifier.verify(
+        credential,
+        public_key=pair.public_key_jwk,
+        mldsa_public_key=pair.key_for("ML-DSA-44").public_key,
+    )[0]
     assert ok

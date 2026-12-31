@@ -70,19 +70,30 @@ interface Unsigned {
   signingInput: string;
 }
 
-/** Sign what a rule left to sign. The key stays in the signer. */
-async function attach(signer: Signer, unsigned: Unsigned): Promise<Json> {
+/**
+ * Sign what a rule left to sign. The Ed25519 key stays in the signer; a
+ * signer that holds an ML-DSA key hands it to the core, which adds the
+ * ML-DSA proof beside the Ed25519 one, so the record carries both. With
+ * `ed25519Only` (an authority state, which the tools check with the governor
+ * key they were given) the record gets the Ed25519 proof alone.
+ */
+async function attach(signer: Signer, unsigned: Unsigned, ed25519Only = false): Promise<Json> {
   const input = unb64(unsigned.signingInput);
   const backend = signer['signFunc'];
   const signature = backend
     ? backend(input)
     : new Uint8Array(crypto.sign(null, input, await signer['rawPrivateKeyPromise']));
   const { rawKey } = decode(await signer.getPublicKeyMultikey());
+  const mldsaSecret: Uint8Array | undefined = signer['mldsaSecretKey'];
+  const mldsaPublic: Uint8Array | undefined = signer['mldsaPublicKey'];
+  const mldsa =
+    mldsaSecret && mldsaPublic && !ed25519Only ? { mldsaSecretKey: b64(mldsaSecret), mldsaPublicKey: b64(mldsaPublic) } : {};
   return ruleCall<{ credential: Json }>('identityRules', {
     fn: 'attach',
     prepared: unsigned.prepared,
     publicKey: b64(rawKey),
     signature: b64(signature),
+    ...mldsa,
   }).credential;
 }
 
@@ -102,8 +113,17 @@ function input<T = Json>(kind: string, params: Json): T {
 }
 
 /**
+ * Keys pinned by DID, as `trust.keys`: `{ [did]: { ed25519, mldsa } }`, each
+ * a Multikey. A did:key names only its Ed25519 key, so the guard finds a
+ * did:key's ML-DSA key in its pin.
+ */
+export type PinnedKeys = Record<string, string | { ed25519: string; mldsa?: string; slhdsa128?: string }>;
+
+/**
  * The policy of the governor's guard for {@link InputLevels}: the owner is the
- * root, and others speak only under the owner's grant.
+ * root, and others speak only under the owner's grant. A credential needs
+ * both proofs, Ed25519 and ML-DSA; `options.keys` pins the keys of the owner
+ * and the peers ({@link PinnedKeys}).
  *
  * @example
  * ```ts
@@ -114,17 +134,24 @@ function input<T = Json>(kind: string, params: Json): T {
  * console.log(guard.policy);
  * ```
  */
-export function inputPolicy(ownerDid: string, governorDid: string, options: { maxLifetime?: string } = {}): Policy {
+export function inputPolicy(
+  ownerDid: string,
+  governorDid: string,
+  options: { maxLifetime?: string; keys?: PinnedKeys } = {},
+): Policy {
   const { policy } = input<{ policy: Json }>('inputPolicy', {
     owner: ownerDid,
     governor: governorDid,
     maxLifetime: options.maxLifetime,
+    keys: options.keys,
   });
   return policyFromObject(policy);
 }
 
 /**
- * The policy of a tool's guard.
+ * The policy of a tool's guard. A credential needs both proofs, Ed25519 and
+ * ML-DSA; `keys` pins the keys of the owner, the governor and the worker
+ * ({@link PinnedKeys}).
  *
  * @example
  * ```ts
@@ -141,6 +168,7 @@ export function toolPolicy(options: {
   tools: Record<string, 'routine' | 'sensitive' | 'critical'>;
   vitals?: unknown;
   sealMaxAge?: unknown;
+  keys?: PinnedKeys;
 }): Policy {
   return policyFromObject(input<{ policy: Json }>('toolPolicy', { ...options }).policy);
 }
@@ -190,7 +218,7 @@ function signedInput(kind: string, signer: Signer, params: Json, now?: Date): Pr
  * import { signOwnerRequest, Signer, generateDidKeyIdentity } from '@vouch-protocol-official/sdk';
  *
  * const ownerId = await generateDidKeyIdentity();
- * const owner = new Signer({ privateKey: ownerId.privateKeyJwk, did: ownerId.did! });
+ * const owner = Signer.fromKeypair(ownerId);
  * const credential = await signOwnerRequest(owner, 'pay the rent', {
  *   governorDid: 'did:example:governor',
  *   validSeconds: 300,
@@ -215,7 +243,7 @@ export function signOwnerRequest(
  * import { peerGrant, Signer, generateDidKeyIdentity } from '@vouch-protocol-official/sdk';
  *
  * const ownerId = await generateDidKeyIdentity();
- * const owner = new Signer({ privateKey: ownerId.privateKeyJwk, did: ownerId.did! });
+ * const owner = Signer.fromKeypair(ownerId);
  * const grant = await peerGrant(owner, 'did:example:peer', {
  *   scopes: ['data'],
  *   governorDid: 'did:example:governor',
@@ -241,9 +269,9 @@ export function peerGrant(
  * import { peerGrant, signPeerMessage, Signer, generateDidKeyIdentity } from '@vouch-protocol-official/sdk';
  *
  * const ownerId = await generateDidKeyIdentity();
- * const owner = new Signer({ privateKey: ownerId.privateKeyJwk, did: ownerId.did! });
+ * const owner = Signer.fromKeypair(ownerId);
  * const peerId = await generateDidKeyIdentity();
- * const peer = new Signer({ privateKey: peerId.privateKeyJwk, did: peerId.did! });
+ * const peer = Signer.fromKeypair(peerId);
  * const governorDid = 'did:example:governor';
  * const grant = await peerGrant(owner, peer.getDid(), { scopes: ['data'], governorDid, validSeconds: 600 });
  * const message = await signPeerMessage(peer, 'the rent is 1200', {
@@ -299,12 +327,15 @@ export interface InputLevelsOptions {
  * import { Guard, InputLevels, inputPolicy, signOwnerRequest, Signer, generateDidKeyIdentity } from '@vouch-protocol-official/sdk';
  *
  * const ownerId = await generateDidKeyIdentity();
- * const owner = new Signer({ privateKey: ownerId.privateKeyJwk, did: ownerId.did! });
+ * const owner = Signer.fromKeypair(ownerId);
  * const governorId = await generateDidKeyIdentity();
- * const governor = new Signer({ privateKey: governorId.privateKeyJwk, did: governorId.did! });
+ * const governor = Signer.fromKeypair(governorId);
  * const workerId = await generateDidKeyIdentity();
- * const worker = new Signer({ privateKey: workerId.privateKeyJwk, did: workerId.did! });
- * const guard = new Guard(inputPolicy(owner.getDid(), governor.getDid()), { log: false, audit: false });
+ * const worker = Signer.fromKeypair(workerId);
+ * // Each credential carries two signatures, so each pin names both keys.
+ * const pin = (id: typeof ownerId, signer: Signer) => ({ ed25519: id.publicKeyMultikey, mldsa: signer.publicKeyMLDSAMultikey() });
+ * const keys = { [owner.getDid()]: pin(ownerId, owner), [governor.getDid()]: pin(governorId, governor), [worker.getDid()]: pin(workerId, worker) };
+ * const guard = new Guard(inputPolicy(owner.getDid(), governor.getDid(), { keys }), { log: false, audit: false });
  * const levels = new InputLevels(guard, { ownerDid: owner.getDid(), workerDid: worker.getDid() });
  * const request = 'send the note to ana@example.com';
  * const credential = await signOwnerRequest(owner, request, { governorDid: governor.getDid(), validSeconds: 300 });
@@ -406,12 +437,15 @@ export interface CompileTaskOptions {
  * import { Guard, InputLevels, inputPolicy, signOwnerRequest, Signer, generateDidKeyIdentity, compileTask } from '@vouch-protocol-official/sdk';
  *
  * const ownerId = await generateDidKeyIdentity();
- * const owner = new Signer({ privateKey: ownerId.privateKeyJwk, did: ownerId.did! });
+ * const owner = Signer.fromKeypair(ownerId);
  * const governorId = await generateDidKeyIdentity();
- * const governor = new Signer({ privateKey: governorId.privateKeyJwk, did: governorId.did! });
+ * const governor = Signer.fromKeypair(governorId);
  * const workerId = await generateDidKeyIdentity();
- * const worker = new Signer({ privateKey: workerId.privateKeyJwk, did: workerId.did! });
- * const guard = new Guard(inputPolicy(owner.getDid(), governor.getDid()), { log: false, audit: false });
+ * const worker = Signer.fromKeypair(workerId);
+ * // Each credential carries two signatures, so each pin names both keys.
+ * const pin = (id: typeof ownerId, signer: Signer) => ({ ed25519: id.publicKeyMultikey, mldsa: signer.publicKeyMLDSAMultikey() });
+ * const keys = { [owner.getDid()]: pin(ownerId, owner), [governor.getDid()]: pin(governorId, governor), [worker.getDid()]: pin(workerId, worker) };
+ * const guard = new Guard(inputPolicy(owner.getDid(), governor.getDid(), { keys }), { log: false, audit: false });
  * const levels = new InputLevels(guard, { ownerDid: owner.getDid(), workerDid: worker.getDid() });
  * const request = 'send the note to ana@example.com';
  * const credential = await signOwnerRequest(owner, request, { governorDid: governor.getDid(), validSeconds: 300 });
@@ -484,12 +518,15 @@ export interface GovernedCallOptions {
  * import { Guard, InputLevels, inputPolicy, signOwnerRequest, Signer, generateDidKeyIdentity, compileTask, signGovernedCall } from '@vouch-protocol-official/sdk';
  *
  * const ownerId = await generateDidKeyIdentity();
- * const owner = new Signer({ privateKey: ownerId.privateKeyJwk, did: ownerId.did! });
+ * const owner = Signer.fromKeypair(ownerId);
  * const governorId = await generateDidKeyIdentity();
- * const governor = new Signer({ privateKey: governorId.privateKeyJwk, did: governorId.did! });
+ * const governor = Signer.fromKeypair(governorId);
  * const workerId = await generateDidKeyIdentity();
- * const worker = new Signer({ privateKey: workerId.privateKeyJwk, did: workerId.did! });
- * const guard = new Guard(inputPolicy(owner.getDid(), governor.getDid()), { log: false, audit: false });
+ * const worker = Signer.fromKeypair(workerId);
+ * // Each credential carries two signatures, so each pin names both keys.
+ * const pin = (id: typeof ownerId, signer: Signer) => ({ ed25519: id.publicKeyMultikey, mldsa: signer.publicKeyMLDSAMultikey() });
+ * const keys = { [owner.getDid()]: pin(ownerId, owner), [governor.getDid()]: pin(governorId, governor), [worker.getDid()]: pin(workerId, worker) };
+ * const guard = new Guard(inputPolicy(owner.getDid(), governor.getDid(), { keys }), { log: false, audit: false });
  * const levels = new InputLevels(guard, { ownerDid: owner.getDid(), workerDid: worker.getDid() });
  * const request = 'send the note to ana@example.com';
  * const credential = await signOwnerRequest(owner, request, { governorDid: governor.getDid(), validSeconds: 300 });
@@ -605,12 +642,15 @@ function unavailable(note: string): Decision {
  * import { Guard, InputLevels, inputPolicy, signOwnerRequest, Signer, generateDidKeyIdentity, compileTask, signGovernedCall, TaskGrantGuard, toolPolicy } from '@vouch-protocol-official/sdk';
  *
  * const ownerId = await generateDidKeyIdentity();
- * const owner = new Signer({ privateKey: ownerId.privateKeyJwk, did: ownerId.did! });
+ * const owner = Signer.fromKeypair(ownerId);
  * const governorId = await generateDidKeyIdentity();
- * const governor = new Signer({ privateKey: governorId.privateKeyJwk, did: governorId.did! });
+ * const governor = Signer.fromKeypair(governorId);
  * const workerId = await generateDidKeyIdentity();
- * const worker = new Signer({ privateKey: workerId.privateKeyJwk, did: workerId.did! });
- * const guard = new Guard(inputPolicy(owner.getDid(), governor.getDid()), { log: false, audit: false });
+ * const worker = Signer.fromKeypair(workerId);
+ * // Each credential carries two signatures, so each pin names both keys.
+ * const pin = (id: typeof ownerId, signer: Signer) => ({ ed25519: id.publicKeyMultikey, mldsa: signer.publicKeyMLDSAMultikey() });
+ * const keys = { [owner.getDid()]: pin(ownerId, owner), [governor.getDid()]: pin(governorId, governor), [worker.getDid()]: pin(workerId, worker) };
+ * const guard = new Guard(inputPolicy(owner.getDid(), governor.getDid(), { keys }), { log: false, audit: false });
  * const levels = new InputLevels(guard, { ownerDid: owner.getDid(), workerDid: worker.getDid() });
  * const request = 'send the note to ana@example.com';
  * const credential = await signOwnerRequest(owner, request, { governorDid: governor.getDid(), validSeconds: 300 });
@@ -632,7 +672,7 @@ function unavailable(note: string): Decision {
  *   target: 'mail',
  *   anchors: [{ type: 'artifact', claim: 'asked', ref: 'urn:request:1', evidenceHash: 'uAAAA' }],
  * });
- * const policy = toolPolicy({ owner: owner.getDid(), target: 'mail', tools: { send_email: 'routine' } });
+ * const policy = toolPolicy({ owner: owner.getDid(), target: 'mail', tools: { send_email: 'routine' }, keys });
  * const tool = new TaskGrantGuard(new Guard(policy, { log: false, audit: false }), {
  *   governorDid: governor.getDid(),
  * });
@@ -768,7 +808,7 @@ export type PublishEpoch = (state: Json) => number[] | Promise<number[]>;
  * import { AuthorityEpochs, endWorkerAuthority, publishTo, Signer, generateDidKeyIdentity } from '@vouch-protocol-official/sdk';
  *
  * const governorId = await generateDidKeyIdentity();
- * const governor = new Signer({ privateKey: governorId.privateKeyJwk, did: governorId.did! });
+ * const governor = Signer.fromKeypair(governorId);
  * const tool = new AuthorityEpochs([governor.getDid()]);
  * const publish = publishTo(tool);
  * console.log(await publish(await endWorkerAuthority(governor, 'did:example:worker', 0))); // [1]
@@ -800,7 +840,7 @@ export function publishTo(...tools: AuthorityEpochs[]): PublishEpoch {
  * import { AuthorityEpochs, endWorkerAuthority, Signer, generateDidKeyIdentity } from '@vouch-protocol-official/sdk';
  *
  * const governorId = await generateDidKeyIdentity();
- * const governor = new Signer({ privateKey: governorId.privateKeyJwk, did: governorId.did! });
+ * const governor = Signer.fromKeypair(governorId);
  * const state = await endWorkerAuthority(governor, 'did:example:worker', 0);
  * const tool = new AuthorityEpochs([governor.getDid()]);
  * console.log(tool.publish(state)); // 1: grants made under epoch 0 have ended
@@ -841,7 +881,7 @@ let cancels = 0;
  * import { AuthorityEpochs, IssuingEpochs, MemoryLimitStore, publishTo, Signer, generateDidKeyIdentity } from '@vouch-protocol-official/sdk';
  *
  * const governorId = await generateDidKeyIdentity();
- * const governor = new Signer({ privateKey: governorId.privateKeyJwk, did: governorId.did! });
+ * const governor = Signer.fromKeypair(governorId);
  * const tool = new AuthorityEpochs([governor.getDid()]);
  * const epochs = new IssuingEpochs(governor, publishTo(tool), { store: new MemoryLimitStore() });
  * console.log(await epochs.start('did:example:worker')); // 0
@@ -980,7 +1020,7 @@ export class IssuingEpochs {
           return step.ifFailed;
         }
       } else if (step.next === 'publish') {
-        const signed = await attach(this.governor, step as unknown as Unsigned);
+        const signed = await attach(this.governor, step as unknown as Unsigned, true);
         published = await this.told(signed);
         state = step.state;
         stored = undefined;
@@ -1049,12 +1089,15 @@ export interface DecisionRecordOptions {
  * import { Guard, InputLevels, inputPolicy, signOwnerRequest, Signer, generateDidKeyIdentity, buildDecisionRecord } from '@vouch-protocol-official/sdk';
  *
  * const ownerId = await generateDidKeyIdentity();
- * const owner = new Signer({ privateKey: ownerId.privateKeyJwk, did: ownerId.did! });
+ * const owner = Signer.fromKeypair(ownerId);
  * const governorId = await generateDidKeyIdentity();
- * const governor = new Signer({ privateKey: governorId.privateKeyJwk, did: governorId.did! });
+ * const governor = Signer.fromKeypair(governorId);
  * const workerId = await generateDidKeyIdentity();
- * const worker = new Signer({ privateKey: workerId.privateKeyJwk, did: workerId.did! });
- * const guard = new Guard(inputPolicy(owner.getDid(), governor.getDid()), { log: false, audit: false });
+ * const worker = Signer.fromKeypair(workerId);
+ * // Each credential carries two signatures, so each pin names both keys.
+ * const pin = (id: typeof ownerId, signer: Signer) => ({ ed25519: id.publicKeyMultikey, mldsa: signer.publicKeyMLDSAMultikey() });
+ * const keys = { [owner.getDid()]: pin(ownerId, owner), [governor.getDid()]: pin(governorId, governor), [worker.getDid()]: pin(workerId, worker) };
+ * const guard = new Guard(inputPolicy(owner.getDid(), governor.getDid(), { keys }), { log: false, audit: false });
  * const levels = new InputLevels(guard, { ownerDid: owner.getDid(), workerDid: worker.getDid() });
  * const request = 'send the note to ana@example.com';
  * const credential = await signOwnerRequest(owner, request, { governorDid: governor.getDid(), validSeconds: 300 });
@@ -1085,12 +1128,15 @@ export function buildDecisionRecord(options: DecisionRecordOptions): Json {
  * import { Guard, InputLevels, inputPolicy, signOwnerRequest, Signer, generateDidKeyIdentity, buildDecisionRecord, signDecisionRecord } from '@vouch-protocol-official/sdk';
  *
  * const ownerId = await generateDidKeyIdentity();
- * const owner = new Signer({ privateKey: ownerId.privateKeyJwk, did: ownerId.did! });
+ * const owner = Signer.fromKeypair(ownerId);
  * const governorId = await generateDidKeyIdentity();
- * const governor = new Signer({ privateKey: governorId.privateKeyJwk, did: governorId.did! });
+ * const governor = Signer.fromKeypair(governorId);
  * const workerId = await generateDidKeyIdentity();
- * const worker = new Signer({ privateKey: workerId.privateKeyJwk, did: workerId.did! });
- * const guard = new Guard(inputPolicy(owner.getDid(), governor.getDid()), { log: false, audit: false });
+ * const worker = Signer.fromKeypair(workerId);
+ * // Each credential carries two signatures, so each pin names both keys.
+ * const pin = (id: typeof ownerId, signer: Signer) => ({ ed25519: id.publicKeyMultikey, mldsa: signer.publicKeyMLDSAMultikey() });
+ * const keys = { [owner.getDid()]: pin(ownerId, owner), [governor.getDid()]: pin(governorId, governor), [worker.getDid()]: pin(workerId, worker) };
+ * const guard = new Guard(inputPolicy(owner.getDid(), governor.getDid(), { keys }), { log: false, audit: false });
  * const levels = new InputLevels(guard, { ownerDid: owner.getDid(), workerDid: worker.getDid() });
  * const request = 'send the note to ana@example.com';
  * const credential = await signOwnerRequest(owner, request, { governorDid: governor.getDid(), validSeconds: 300 });
@@ -1121,12 +1167,15 @@ export async function signDecisionRecord(record: Json, governor: Signer): Promis
  * import { Guard, InputLevels, inputPolicy, signOwnerRequest, Signer, generateDidKeyIdentity, buildDecisionRecord, signDecisionRecord, verifyDecisionRecord } from '@vouch-protocol-official/sdk';
  *
  * const ownerId = await generateDidKeyIdentity();
- * const owner = new Signer({ privateKey: ownerId.privateKeyJwk, did: ownerId.did! });
+ * const owner = Signer.fromKeypair(ownerId);
  * const governorId = await generateDidKeyIdentity();
- * const governor = new Signer({ privateKey: governorId.privateKeyJwk, did: governorId.did! });
+ * const governor = Signer.fromKeypair(governorId);
  * const workerId = await generateDidKeyIdentity();
- * const worker = new Signer({ privateKey: workerId.privateKeyJwk, did: workerId.did! });
- * const guard = new Guard(inputPolicy(owner.getDid(), governor.getDid()), { log: false, audit: false });
+ * const worker = Signer.fromKeypair(workerId);
+ * // Each credential carries two signatures, so each pin names both keys.
+ * const pin = (id: typeof ownerId, signer: Signer) => ({ ed25519: id.publicKeyMultikey, mldsa: signer.publicKeyMLDSAMultikey() });
+ * const keys = { [owner.getDid()]: pin(ownerId, owner), [governor.getDid()]: pin(governorId, governor), [worker.getDid()]: pin(workerId, worker) };
+ * const guard = new Guard(inputPolicy(owner.getDid(), governor.getDid(), { keys }), { log: false, audit: false });
  * const levels = new InputLevels(guard, { ownerDid: owner.getDid(), workerDid: worker.getDid() });
  * const request = 'send the note to ana@example.com';
  * const credential = await signOwnerRequest(owner, request, { governorDid: governor.getDid(), validSeconds: 300 });
@@ -1167,12 +1216,15 @@ export function verifyDecisionRecord(
  * import { AuditTrail, Guard, InputLevels, inputPolicy, signOwnerRequest, Signer, generateDidKeyIdentity, buildDecisionRecord, signDecisionRecord, appendDecisionRecord } from '@vouch-protocol-official/sdk';
  *
  * const ownerId = await generateDidKeyIdentity();
- * const owner = new Signer({ privateKey: ownerId.privateKeyJwk, did: ownerId.did! });
+ * const owner = Signer.fromKeypair(ownerId);
  * const governorId = await generateDidKeyIdentity();
- * const governor = new Signer({ privateKey: governorId.privateKeyJwk, did: governorId.did! });
+ * const governor = Signer.fromKeypair(governorId);
  * const workerId = await generateDidKeyIdentity();
- * const worker = new Signer({ privateKey: workerId.privateKeyJwk, did: workerId.did! });
- * const guard = new Guard(inputPolicy(owner.getDid(), governor.getDid()), { log: false, audit: false });
+ * const worker = Signer.fromKeypair(workerId);
+ * // Each credential carries two signatures, so each pin names both keys.
+ * const pin = (id: typeof ownerId, signer: Signer) => ({ ed25519: id.publicKeyMultikey, mldsa: signer.publicKeyMLDSAMultikey() });
+ * const keys = { [owner.getDid()]: pin(ownerId, owner), [governor.getDid()]: pin(governorId, governor), [worker.getDid()]: pin(workerId, worker) };
+ * const guard = new Guard(inputPolicy(owner.getDid(), governor.getDid(), { keys }), { log: false, audit: false });
  * const levels = new InputLevels(guard, { ownerDid: owner.getDid(), workerDid: worker.getDid() });
  * const request = 'send the note to ana@example.com';
  * const credential = await signOwnerRequest(owner, request, { governorDid: governor.getDid(), validSeconds: 300 });

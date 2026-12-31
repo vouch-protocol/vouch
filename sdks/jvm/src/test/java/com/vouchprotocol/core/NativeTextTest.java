@@ -40,13 +40,14 @@ class NativeTextTest {
 
     @Test
     void verifyWithRefusesAZeroCharacter() {
-        VouchAgent agent = VouchAgent.create("agent.example");
+        AgentIdentity agent = AgentIdentity.create("agent.example");
         String signed = agent.sign("read", "t", "https://x/y");
         String pub = agent.publicKeyB64();
-        refused("zero character", () -> VouchAgent.verifyWith(signed + TAIL, pub));
-        refused("zero character", () -> VouchAgent.verifyWith(signed, pub + TAIL));
+        refused("zero character", () -> AgentIdentity.verifyWith(signed + TAIL, pub));
+        refused("zero character", () -> AgentIdentity.verifyWith(signed, pub + TAIL));
+        refused("zero character", () -> AgentIdentity.verifyWith(signed, pub, agent.mldsaPublicKeyB64() + TAIL));
         assertFalse(agent.verify(signed + TAIL));
-        assertTrue(VouchAgent.verifyWith(signed, pub));
+        assertTrue(AgentIdentity.verifyWith(signed, pub, agent.mldsaPublicKeyB64()));
     }
 
     @Test
@@ -159,6 +160,11 @@ class NativeTextTest {
         // The media call takes a picture or a sound as bytes and their length:
         // data, never text.
         if (m.getName().equals("vouch_media_bytes") && (type == byte[].class || type == VouchRules.Size.class)) {
+            return true;
+        }
+        // The robot tools request can hold a seed, so VouchRules sends it in
+        // its own checked buffer, which it wipes after the call.
+        if (m.getName().equals("vouch_robot_tools_rules") && type == com.sun.jna.Memory.class) {
             return true;
         }
         return type == Pointer.class && m.getName().equals("vouch_string_free");

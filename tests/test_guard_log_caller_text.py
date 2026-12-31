@@ -338,7 +338,7 @@ def test_a_replayed_call_under_a_spending_cap_never_logs_its_action(caplog):
     from _guard_kit import policy
 
     from vouch.guard import Decision, Guard
-    from vouch.replay import MemoryNonceTracker
+    from vouch.replay import MemoryReplayStore
 
     chosen = "did:web:stranger.example:CALL-555-0100"
     root, company = identity()
@@ -364,7 +364,7 @@ def test_a_replayed_call_under_a_spending_cap_never_logs_its_action(caplog):
 
     rules = [{"did": "*", "allow": [{"action": "*", "resource": "**", "target": "*"}]}]
     p = policy({"roots": [root]}, rules, checks={"revocation": False})
-    store = MemoryNonceTracker()
+    store = MemoryReplayStore()
     first, second = Guard(p, replay_store=store), Guard(p, replay_store=store)
     used = credential()
     with caplog.at_level(logging.INFO, logger="vouch.guard"):

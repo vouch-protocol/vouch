@@ -253,7 +253,7 @@ func passportValue(p *signer.CredentialPassport) any {
 	chain := []signer.DelegationLink{}
 	chain = append(chain, p.DelegationChain...)
 	return map[string]any{
-		"sub": p.Sub, "iss": p.Issuer, "validFrom": p.ValidFrom, "validUntil": p.ValidUntil,
+		"sub": p.Sub, "issuer": p.Issuer, "validFrom": p.ValidFrom, "validUntil": p.ValidUntil,
 		"credentialId": p.CredentialID, "intent": p.Intent, "reputationScore": p.ReputationScore,
 		"delegationChain": chain, "parentGrantDigest": orNil(p.ParentGrantDigest),
 	}
@@ -317,7 +317,7 @@ func decisionValue(t *testing.T, d signer.GuardDecision, line string) map[string
 // vectorGuard is the guard of a case over its host. extra options are added.
 func vectorGuard(t *testing.T, given *guardCase, host *vectorHost, line *string, extra ...signer.GuardOption) *signer.Guard {
 	t.Helper()
-	p, err := Parse([]byte(given.Policy), "<vector>", func(string) string { return "" })
+	p, err := Parse([]byte(given.Policy), filepath.Join(t.TempDir(), "vouch-policy.json"), func(string) string { return "" })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -524,7 +524,7 @@ func compareWithVector(t *testing.T, given *guardCase, expect map[string]any, re
 // asks its host for a key, and it has that one.
 func notPinned(t *testing.T, given *guardCase, asked map[string][]string) map[string][]string {
 	t.Helper()
-	p, err := Parse([]byte(given.Policy), "<vector>", func(string) string { return "" })
+	p, err := Parse([]byte(given.Policy), filepath.Join(t.TempDir(), "vouch-policy.json"), func(string) string { return "" })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -569,6 +569,7 @@ func readGuardVector(t *testing.T) guardVector {
 }
 
 func TestGuardDecisionVector(t *testing.T) {
+	realPQDefaults(t)
 	names := map[string]bool{}
 	for _, given := range readGuardVector(t).Cases {
 		names[given.Name] = true
@@ -586,6 +587,7 @@ func TestGuardDecisionVector(t *testing.T) {
 
 // A used credential is remembered long enough for every guard on one store.
 func TestGuardVectorReplayEnd(t *testing.T) {
+	realPQDefaults(t)
 	vector := readGuardVector(t)
 	waiting := vector.Waiting["replay.expiresAt"]
 	for _, given := range vector.Cases {
@@ -608,6 +610,7 @@ func TestGuardVectorReplayEnd(t *testing.T) {
 // Every reason and detail the Go guard gives is one of the shared ones, and
 // it gives one for every case, so the fixed texts are compared there.
 func TestGuardVectorFixedTexts(t *testing.T) {
+	realPQDefaults(t)
 	vector := readGuardVector(t)
 	for _, given := range vector.Cases {
 		reason, _ := given.Expect["reason"].(string)
@@ -633,9 +636,13 @@ func TestGuardVectorFixedTexts(t *testing.T) {
 const vitalsWithNoKey = "a vitals service has no key"
 
 func TestGuardStartVector(t *testing.T) {
+	realPQDefaults(t)
 	for _, given := range readGuardVector(t).Start {
 		t.Run(given.Name, func(t *testing.T) {
 			forGo(t, given.Languages, given.Why)
+			// The messages name the policy "<vector>", a name in the working
+			// folder, where its guard records: a temporary folder here.
+			t.Chdir(t.TempDir())
 			p, err := Parse([]byte(given.Policy), "<vector>", func(string) string { return "" })
 			if err == nil {
 				_, err = p.Guard(signer.WithGuardLog(nil))
@@ -665,6 +672,7 @@ func TestGuardStartVector(t *testing.T) {
 // Each case of steps.json, given what its last round has: the same end for
 // each answer of the replay store, and nothing asked for beyond its rounds.
 func TestGuardStepsVector(t *testing.T) {
+	realPQDefaults(t)
 	named := map[string]*guardCase{}
 	for _, given := range readGuardVector(t).Cases {
 		named[given.Name] = given
@@ -723,13 +731,13 @@ func TestGuardStepsVector(t *testing.T) {
 func effectivePolicy(p *Policy) map[string]any {
 	keys := map[string]any{}
 	for did, key := range p.Keys {
-		if key.MLDSA44 == "" && key.SLHDSA128 == "" {
+		if key.MLDSA == "" && key.SLHDSA128 == "" {
 			keys[did] = key.Ed25519
 			continue
 		}
 		entry := map[string]any{"ed25519": key.Ed25519}
-		if key.MLDSA44 != "" {
-			entry["mldsa44"] = key.MLDSA44
+		if key.MLDSA != "" {
+			entry["mldsa"] = key.MLDSA
 		}
 		if key.SLHDSA128 != "" {
 			entry["slhdsa128"] = key.SLHDSA128
@@ -746,8 +754,12 @@ func effectivePolicy(p *Policy) map[string]any {
 		if tier.IntentSealMaxAge != nil {
 			seal = HumanDuration(*tier.IntentSealMaxAge)
 		}
+		requireSession := len(p.TrustedVitals) > 0
+		if tier.RequireSession != nil {
+			requireSession = *tier.RequireSession
+		}
 		tiers[name] = map[string]any{
-			"statusMaxAge": HumanDuration(tier.StatusMaxAge), "requireSession": tier.RequireSession,
+			"statusMaxAge": HumanDuration(tier.StatusMaxAge), "requireSession": requireSession,
 			"trustThreshold": tier.TrustThreshold, "intentSealMaxAge": seal,
 			"authority": map[string]any{"enforceEpoch": epoch, "requireLiveCosign": cosign},
 		}
@@ -820,6 +832,7 @@ var notKeptInGo = map[string][]string{
 }
 
 func TestEffectivePolicyVector(t *testing.T) {
+	realPQDefaults(t)
 	var vector struct {
 		Cases []struct {
 			Name           string         `json:"name"`
@@ -837,7 +850,7 @@ func TestEffectivePolicyVector(t *testing.T) {
 				}
 				return ""
 			}
-			p, err := Parse([]byte(given.Policy), "<vector>", getenv)
+			p, err := Parse([]byte(given.Policy), filepath.Join(t.TempDir(), "vouch-policy.json"), getenv)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -876,6 +889,7 @@ func TestEffectivePolicyVector(t *testing.T) {
 }
 
 func TestReplayStoreVector(t *testing.T) {
+	realPQDefaults(t)
 	type question struct {
 		Key       string  `json:"key"`
 		ExpiresAt float64 `json:"expiresAt"`

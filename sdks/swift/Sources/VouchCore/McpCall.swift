@@ -68,16 +68,21 @@ public struct SignToolsOptions {
     public var validSeconds: Int?
     /// Called with each credential and tool name before the function runs.
     public var onSigned: ((String, String) -> Void)?
+    /// Sign each call with the post-quantum keys too. Default: true. False
+    /// signs with the Ed25519 key alone, as an identity with no ML-DSA key, or
+    /// one whose key is held elsewhere, must.
+    public var postQuantum: Bool
 
     public init(target: String? = nil, resource: String? = nil, amount: String? = nil,
                 parentCredential: String? = nil, validSeconds: Int? = nil,
-                onSigned: ((String, String) -> Void)? = nil) {
+                onSigned: ((String, String) -> Void)? = nil, postQuantum: Bool = true) {
         self.target = target
         self.resource = resource
         self.amount = amount
         self.parentCredential = parentCredential
         self.validSeconds = validSeconds
         self.onSigned = onSigned
+        self.postQuantum = postQuantum
     }
 }
 
@@ -88,13 +93,13 @@ func coreRule(_ members: [Json.Member]) throws -> Json {
 
 func coreStore(_ members: [Json.Member]) throws -> Json {
     let answer = try JsonReader.read(identityStore(requestJson: Json.object(members).text))
-    if let refused = answer["refusal"]?.string { throw CoreError.Core(message: refused) }
+    if let refused = answer["refusal"]?.string { throw VouchError.Core(message: refused) }
     return answer
 }
 
 /// The text of an error from the core, as it was said.
 func said(_ error: Error) -> String {
-    if case CoreError.Core(let message) = error { return message }
+    if case VouchError.Core(let message) = error { return message }
     return String(describing: error)
 }
 
@@ -118,11 +123,11 @@ private struct Grant {
     let named: Bool
 }
 
-extension VouchAgent {
+extension AgentIdentity {
     private func grantUnder(_ given: String?) throws -> Grant {
         if let given = given, !given.isEmpty {
             guard let parent = try? JsonReader.read(given) else {
-                throw CoreError.Core(message: "parent_credential is not valid JSON")
+                throw VouchError.Core(message: "parent_credential is not valid JSON")
             }
             return Grant(parent: parent, under: " under the grant", named: true)
         }
@@ -135,19 +140,19 @@ extension VouchAgent {
 
     // Sign the core's "sign" object. The grant VOUCH_GRANT names is read where
     // every credential is made, so only a grant the caller named goes in.
-    private func signCall(_ sign: Json, _ parentCredential: String?) throws -> String {
+    private func signCall(_ sign: Json, _ parentCredential: String?, postQuantum: Bool) throws -> String {
         let kept = (sign.members ?? []).filter {
             ["action", "target", "resource", "amount"].contains($0.name) && !$0.value.isNull
         }
         guard let what = try JSONSerialization.jsonObject(with: Data(Json.object(kept).text.utf8)) as? [String: Any]
-        else { throw CoreError.Core(message: "nothing was signed") }
+        else { throw VouchError.Core(message: "nothing was signed") }
         let seconds = count(sign["validSeconds"])
         return try made(what, validSeconds: seconds > 0 ? Int64(seconds) : nil, reputationScore: nil,
-                        parentCredential: parentCredential, postQuantum: false)
+                        parentCredential: parentCredential, postQuantum: postQuantum)
     }
 
     func callOnSession(_ session: McpSession, _ tool: String, arguments: String,
-                       target: String?, parentCredential: String?) throws -> String {
+                       target: String?, parentCredential: String?, postQuantum: Bool) throws -> String {
         let notSent = "\(tool) was not sent: "
         if tool.isEmpty { throw CallNotSent(message: "call() takes the tool's name as text, such as \"read_customer\"") }
         guard let sentArguments = readObject(arguments) else {
@@ -196,7 +201,7 @@ extension VouchAgent {
             let start = round == 1 ? "\(tool) was not sent" : rounds["notSent"]?.string ?? "\(tool) was not sent"
             let credential: String
             do {
-                credential = try signCall(sign, grant.named ? parentCredential : nil)
+                credential = try signCall(sign, grant.named ? parentCredential : nil, postQuantum: postQuantum)
             } catch {
                 throw CallNotSent(message: "\(start): it cannot be signed\(grant.under) (\(said(error)))")
             }
@@ -223,8 +228,7 @@ extension VouchAgent {
             guard let page = readObject(try session.listTools(cursor)) else {
                 throw CallNotSent(message: "\(tool) was not sent: the tool list cannot be read")
             }
-            let next = [page["nextCursor"]?.string, page["next_cursor"]?.string]
-                .compactMap { $0 }.first { !$0.isEmpty }
+            let next = page["nextCursor"]?.string.flatMap { $0.isEmpty ? nil : $0 }
             var request: [Json.Member] = [Json.Member("fn", .string("readListing"))]
             request += optional("seen", session.seen) + optional("listing", listing)
             let tools = page["tools"].flatMap { $0.isNull ? nil : $0 } ?? .array([])
@@ -277,7 +281,8 @@ extension VouchAgent {
         }
         let credential: String
         do {
-            credential = try signCall(sign, grant.named ? options.parentCredential : nil)
+            credential = try signCall(sign, grant.named ? options.parentCredential : nil,
+                                      postQuantum: options.postQuantum)
         } catch {
             throw SigningRefused(message: cannot + "it cannot be signed\(grant.under) (\(said(error)))")
         }
@@ -292,7 +297,7 @@ public extension VouchTools {
     /// runs. Each takes its arguments as a JSON object and the credential of the
     /// call. A call that cannot be signed does not run.
     public static func signTools(
-        _ agent: VouchAgent,
+        _ agent: AgentIdentity,
         _ tools: [String: (String, String) throws -> String],
         options: SignToolsOptions = SignToolsOptions()
     ) -> [String: (String) throws -> String] {

@@ -6,7 +6,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 
-import { Agent, Guard, MemoryReplayStore, PolicyError, grantChain, grantTooLong, policyFromObject } from '../index';
+import { AgentIdentity, Guard, MemoryReplayStore, PolicyError, grantChain, grantTooLong, policyFromObject } from '../index';
 import { DETAIL_GRANT_LIFETIME } from '../guard/engine';
 import { type Policy } from './index';
 
@@ -54,11 +54,11 @@ describe('the policy option', () => {
 
 /** A call signed at the end of a chain of grants, root first, each lasting the seconds given. */
 async function chain(...grantSeconds: number[]): Promise<{ root: string; leaf: Record<string, unknown> }> {
-  const root = await Agent.create(undefined, { persist: false });
+  const root = await AgentIdentity.create(undefined, { persist: false });
   let holder = root;
   let grants: Record<string, unknown>[] | undefined;
   for (const validSeconds of grantSeconds) {
-    const next = await Agent.create(undefined, { persist: false });
+    const next = await AgentIdentity.create(undefined, { persist: false });
     const grant = (await holder.delegate({
       ...INTENT,
       to: next.did,

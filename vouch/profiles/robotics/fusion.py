@@ -30,7 +30,7 @@ scope for the open layer.
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Mapping, Optional
 
 
 from vouch.profiles.robotics.blackbox import _mb64
@@ -98,6 +98,7 @@ def build_fused_attestation(
     captured_at: Optional[datetime] = None,
     valid_seconds: Optional[int] = None,
     valid_from: Optional[datetime] = None,
+    post_quantum: bool = True,
 ) -> Dict[str, Any]:
     """
     Build a signed FusedPerceptionAttestation: the robot attests that a fused
@@ -105,7 +106,12 @@ def build_fused_attestation(
     `input_frame_hashes`. Provide either the raw `fused_output` (it is hashed) or a
     precomputed `fused_output_hash`. The attestation carries a digest over the
     ordered inputs, so the set of inputs is tamper-evident.
+
+    ``post_quantum`` (True by default) signs the attestation with two
+    proofs, the Ed25519 one and an ML-DSA one, so the signer must hold an
+    ML-DSA key. ``post_quantum=False`` signs with the Ed25519 key alone.
     """
+    how = _core.signing_params(signer, post_quantum)
     check_valid_seconds(valid_seconds)
     if not robot_did:
         raise RoboticsError("robot_did is required")
@@ -133,7 +139,7 @@ def build_fused_attestation(
     if valid_seconds is not None:
         params["validUntil"] = _iso(issued + timedelta(seconds=valid_seconds))
     return _core.call(
-        "build_fused_attestation", {"robotSeed": _core.seed_of(signer), "params": params}
+        "build_fused_attestation", {"robotSeed": _core.seed_of(signer), "params": {**params, **how}}
     )
 
 
@@ -144,6 +150,8 @@ def verify_fused_attestation(
     fused_output: Optional[bytes] = None,
     now: Optional[datetime] = None,
     robot_did: Optional[str] = None,
+    mldsa_keys: Optional[Mapping[str, Any]] = None,
+    require_post_quantum: bool = True,
 ) -> "tuple[bool, Optional[Dict[str, Any]]]":
     """
     Verify a FusedPerceptionAttestation: the robot's proof, bound to the robot as
@@ -154,7 +162,13 @@ def verify_fused_attestation(
     internally consistent and tamper-evident), and, when the raw `fused_output` is
     supplied, that its hash reproduces the attested `fusedOutputHash`. Returns
     (ok, credentialSubject).
+
+    The attestation must carry two proofs, Ed25519 and ML-DSA, by default:
+    ``mldsa_keys`` (``{DID: ML-DSA public key}``) gives the robot's ML-DSA
+    key. ``require_post_quantum=False`` accepts the Ed25519 proof alone,
+    unless the robot's ML-DSA key is in ``mldsa_keys``.
     """
+    rule = _core.post_quantum_rule(mldsa_keys, require_post_quantum)
     if fused_output is not None and not isinstance(fused_output, (bytes, bytearray)):
         return False, None
     key = _core.issuer_key(credential, public_key, issuer_did=robot_did)
@@ -166,6 +180,7 @@ def verify_fused_attestation(
             "credential": credential,
             "publicKey": key[0],
             "issuerDid": key[1],
+            **rule,
             "fusedOutputMb": None if fused_output is None else _mb64(bytes(fused_output)),
         },
         now,

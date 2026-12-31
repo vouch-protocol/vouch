@@ -22,13 +22,14 @@ public class NativeTextTests
     [Fact]
     public void VerifyWithRefusesAZeroCharacter()
     {
-        var agent = VouchAgent.Create("agent.example");
+        var agent = AgentIdentity.Create("agent.example");
         string signed = agent.Sign("read", "t", "https://x/y");
         string pub = agent.PublicKeyB64;
-        Refused("zero character", () => VouchAgent.VerifyWith(signed + Tail, pub));
-        Refused("zero character", () => VouchAgent.VerifyWith(signed, pub + Tail));
+        Refused("zero character", () => AgentIdentity.VerifyWith(signed + Tail, pub));
+        Refused("zero character", () => AgentIdentity.VerifyWith(signed, pub + Tail));
+        Refused("zero character", () => AgentIdentity.VerifyWith(signed, pub, agent.MldsaPublicKeyB64 + Tail));
         Assert.False(agent.Verify(signed + Tail));
-        Assert.True(VouchAgent.VerifyWith(signed, pub));
+        Assert.True(AgentIdentity.VerifyWith(signed, pub, agent.MldsaPublicKeyB64));
     }
 
     [Fact]
@@ -92,8 +93,9 @@ public class NativeTextTests
         // takes a pointer in.
         static bool NumberOrString(Type t) =>
             t == typeof(string) || (t.IsPrimitive && t != typeof(IntPtr) && t != typeof(UIntPtr) && t != typeof(char));
-        // GuardNative sends the guard's JSON as UTF-8 bytes it checks itself
-        // (no zero byte, no half character; see GuardTextIsCheckedToo), and
+        // GuardNative sends the guard's JSON (and the robot tools requests that
+        // hold a seed) as UTF-8 bytes it checks itself (no zero byte, no half
+        // character; see GuardTextIsCheckedToo), and
         // UnixFile calls the C library, which is not the core.
         var other = methods
             .Where(m => m.Attributes.HasFlag(MethodAttributes.PinvokeImpl))

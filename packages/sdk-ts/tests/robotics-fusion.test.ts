@@ -72,7 +72,9 @@ describe('fused-sensor provenance (cross-language interop)', () => {
 
   it('verifies the Python-signed attestation under the robot key', () => {
     const robotKey = publicKeyFromJwk(VECTOR.robot_public_key_jwk);
-    const res = verifyFusedAttestation(VECTOR.fused_perception_attestation, kd(VECTOR.fused_perception_attestation, robotKey));
+    const res = verifyFusedAttestation(VECTOR.fused_perception_attestation, kd(VECTOR.fused_perception_attestation, robotKey), {
+      requirePostQuantum: false,
+    });
     expect(res.ok).toBe(true);
     expect(res.subject?.inputFrameHashes).toEqual(VECTOR.fused_input_frame_hashes);
     expect(res.subject?.fusedOutputHash).toBe(VECTOR.expected_fused_output_hash);

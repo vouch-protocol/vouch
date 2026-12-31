@@ -12,7 +12,7 @@ final class FakeCore implements GuardNative.Core {
     static final String POLICY = "{\"policy\":{\"version\":1,\"target\":\"files\",\"checks\":{},"
             + "\"network\":{\"replayStore\":\"memory\",\"fetchBudget\":\"20s\"}},\"text\":\"{}\",\"errors\":[]}";
 
-    static final String YES = "{\"allowed\":true,\"reason\":null,\"issuer\":\"did:key:zA\",\"passport\":{\"iss\":\"did:key:zA\"},"
+    static final String YES = "{\"allowed\":true,\"reason\":null,\"issuer\":\"did:key:zA\",\"passport\":{\"issuer\":\"did:key:zA\"},"
             + "\"log\":\"ALLOW  did:key:zA  read  reports/q3\"}";
 
     static final String NO = no("credential revoked", null);

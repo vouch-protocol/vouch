@@ -29,7 +29,9 @@
 import { CREDENTIAL_ARG, CREDENTIAL_META_KEY, INTENT_META_KEY, callResource } from './guard/index';
 import { helpFor } from './help';
 import { canonicalizeToString } from './jcs';
+import { JOB_RESOURCE_PREFIX, jobCallResource } from './job';
 import { grantFor, grantedIntent, signChecked, type Under } from './operator-grant';
+import { signsPostQuantum } from './pq-defaults';
 import { isPrintableChar } from './pycompat';
 import { checkResource, fillTemplate } from './template';
 import type { SignOptions } from './types';
@@ -80,6 +82,13 @@ export interface McpCallOptions {
    * one the environment variable `VOUCH_GRANT` names, when there is one.
    */
   parentCredential?: VouchCredential | VouchCredential[];
+  /**
+   * Sign each call with the ML-DSA key too (default true): two proofs,
+   * Ed25519 and ML-DSA. `false` signs with the Ed25519 key alone. An agent
+   * with no ML-DSA key does not send the call, and the refusal says how to
+   * add one.
+   */
+  postQuantum?: boolean;
 }
 
 /**
@@ -157,6 +166,7 @@ export async function callMcpTool<C extends McpClient>(
     throw new TypeError('callMcpTool takes the tool\'s name as text, such as "read_customer"');
   }
   if (!isObj(args)) throw new TypeError('callMcpTool takes the arguments as an object');
+  const postQuantum = signsPostQuantum(options?.postQuantum);
   if (options?.target !== undefined && (typeof options.target !== 'string' || !options.target)) {
     throw new TypeError('target must be the target\'s name as text, such as "crm"');
   }
@@ -189,7 +199,7 @@ export async function callMcpTool<C extends McpClient>(
   const signed = async (round: number, more: Obj = {}): Promise<Parameters<McpClient['callTool']>[0]> => {
     let credential: VouchCredential;
     try {
-      const request: SignOptions = { intent: intent as SignOptions['intent'], validSeconds: VALID_SECONDS };
+      const request: SignOptions = { intent: intent as SignOptions['intent'], validSeconds: VALID_SECONDS, postQuantum };
       if (under.parent !== undefined) request.parentCredential = under.parent;
       credential = await signChecked(agent, request, under.parent);
     } catch (error) {
@@ -472,7 +482,18 @@ function intentOf(tool: string, target: string, listed: Listed, sent: Obj, under
   // The server fills an argument the call leaves out with its default.
   const values: Obj = { ...listed.defaults, ...sent };
   const intent: Obj = { action: tool, target };
-  if (listed.template === undefined) intent.resource = callResource(sent);
+  // Under a job card, a call signs its own arguments, as sent:
+  // job:<card id>/sha256:<hex of their JCS>. The guard counts the call on them.
+  const granted = grantedIntent(under.parent).resource;
+  const cardId =
+    typeof granted === 'string' && granted.startsWith(JOB_RESOURCE_PREFIX) ? granted.slice(JOB_RESOURCE_PREFIX.length) : '';
+  if (cardId !== '' && !cardId.includes('/')) {
+    try {
+      intent.resource = jobCallResource(cardId, sent);
+    } catch (error) {
+      refuse(messageOf(error));
+    }
+  } else if (listed.template === undefined) intent.resource = callResource(sent);
   else {
     checkValues(listed.template, listed.names, values, sent, refuse);
     try {

@@ -23,6 +23,8 @@ The chip needs a heap (any global allocator works), and nothing else from an ope
 
 ML-DSA-44 and SLH-DSA proofs verify too, if you have the flash for them.
 
+`credentials::verify` asks for the post-quantum proof by default, as every Vouch Protocol verifier does since 5.0. A chip that checks Ed25519 credentials alone says so with `ChainOptions { require_pq: false, .. }` and `credentials::verify_explained`. The `core/embedded-verify` size probe does exactly that, on purpose: it measures the smallest check, an Ed25519 credential.
+
 The answers are the same as on a laptop. Same canonical bytes, same signatures, same verdicts. CI runs the shared test vectors (JCS, the hybrid proofs and the grant chains among them) against both builds on every pull request.
 
 That holds for the maths too. A robot's fading trust, a node's standing, a predicted orbit position and the narrow-beam check use `exp`, `pow`, `sin`, `cos`, `sinh`, `cosh` and `acos`. The core works each of them out with plain arithmetic and rounds once to the nearest double, so a microcontroller gets the same bits as a server, and the same yes or no at a threshold.

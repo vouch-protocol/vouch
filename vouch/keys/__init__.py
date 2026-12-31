@@ -37,7 +37,7 @@ KEYS_DIR = os.path.join(VOUCH_DIR, "keys")
 
 #: The environment variables that hold the passphrase of a locked identity.
 #: Both names mean the same thing; when both are set, VOUCH_KEY_PASSPHRASE is
-#: used. The CLI, vouch.Agent, autosign and the sidecars all read them.
+#: used. The CLI, vouch.AgentIdentity, autosign and the sidecars all read them.
 PASSPHRASE_ENV_VARS = ("VOUCH_KEY_PASSPHRASE",)
 
 
@@ -45,8 +45,8 @@ def ask_new_passphrase(
     name: str, out: Any, read: Optional[Any] = None
 ) -> Tuple[bool, Optional[str]]:
     """Ask the person at the terminal for the passphrase of a new identity:
-    ``(answered, passphrase)``. Empty means no passphrase (None); a passphrase
-    is typed twice. ``answered`` is False, and the reason is printed, when the
+    ``(answered, passphrase)``. Empty means no passphrase (None), which the
+    caller refuses; a passphrase is typed twice. ``answered`` is False, and the reason is printed, when the
     two do not match, the person cancels (end of input, Ctrl-C) or gives no
     answer in time: then no identity is saved. ``vouch init`` uses this.
 
@@ -57,7 +57,7 @@ def ask_new_passphrase(
     read = read or getpass.getpass
     print("\n🔐 Secure Storage", file=out)
     try:
-        passphrase = read(f"Enter passphrase for {name} (leave empty for no encryption): ")
+        passphrase = read(f"Enter passphrase for {name}: ")
         confirm = read("Confirm passphrase: ") if passphrase else ""
     except (EOFError, KeyboardInterrupt):
         print("\nCancelled: no identity was saved.", file=sys.stderr)
@@ -84,12 +84,20 @@ def passphrase_from_env(environ: Optional[Mapping[str, str]] = None) -> Optional
     return None
 
 
-# The post-quantum key of an identity. It sits in the "#key-2" slot next to the
-# Ed25519 key in "#key-1", the same slots a DID document publishes them under.
+# The post-quantum key of an identity: one ML-DSA key, of one level. It sits in
+# the "#key-2" slot next to the Ed25519 key in "#key-1", the same slots a DID
+# document publishes them under. Its row names its level.
 MLDSA44 = "ML-DSA-44"
-MLDSA44_KEY_ID = "#key-2"
+MLDSA65 = "ML-DSA-65"
+MLDSA87 = "ML-DSA-87"
+MLDSA_ALGORITHMS = (MLDSA44, MLDSA65, MLDSA87)
+#: Any ML-DSA level, for :meth:`KeyPair.key_for`.
+MLDSA = "ML-DSA"
+MLDSA_KEY_ID = "#key-2"
 MLDSA44_PUBLIC_KEY_SIZE = 1312
 MLDSA44_SECRET_KEY_SIZE = 2560
+# The (public, secret) key sizes of each ML-DSA level (FIPS 204).
+MLDSA_KEY_SIZES = {MLDSA44: (1312, 2560), MLDSA65: (1952, 4032), MLDSA87: (2592, 4896)}
 
 # The optional second post-quantum key of an identity: SLH-DSA-SHA2-128s (the
 # stateless hash-based signature of FIPS 205), in the "#key-3" slot.
@@ -99,7 +107,12 @@ SLHDSA128_PUBLIC_KEY_SIZE = 32
 SLHDSA128_SECRET_KEY_SIZE = 64
 
 # The slot each further key of an identity is saved in.
-_KEY_SLOTS = {MLDSA44: MLDSA44_KEY_ID, SLHDSA128: SLHDSA128_KEY_ID}
+_KEY_SLOTS = {
+    MLDSA44: MLDSA_KEY_ID,
+    MLDSA65: MLDSA_KEY_ID,
+    MLDSA87: MLDSA_KEY_ID,
+    SLHDSA128: SLHDSA128_KEY_ID,
+}
 
 
 @dataclass
@@ -108,7 +121,7 @@ class StoredKey:
 
     Attributes:
       id: the key's slot on the identity's DID, such as "#key-2".
-      alg: the algorithm, such as "ML-DSA-44".
+      alg: the algorithm, such as "ML-DSA-44" or "ML-DSA-65".
       public_key: the public key as a Multikey string.
       private_key: the raw private key bytes.
     """
@@ -141,17 +154,19 @@ class KeyPair:
     other_keys: List[Dict[str, Any]] = field(default_factory=list, repr=False)
 
     def key_for(self, alg: str) -> Optional[StoredKey]:
-        """Return this identity's key for ``alg``, or None if it has none."""
+        """Return this identity's key for ``alg``, or None if it has none.
+        ``MLDSA`` ("ML-DSA") finds its ML-DSA key, whatever its level."""
         for key in self.additional_keys:
-            if key.alg == alg:
+            if key.alg == alg or (alg == MLDSA and key.alg in MLDSA_ALGORITHMS):
                 return key
         return None
 
-    def mldsa44_keypair(self) -> Optional[Tuple[bytes, bytes]]:
-        """The saved ML-DSA-44 key as raw (public, secret) bytes, or None."""
+    def mldsa_keypair(self) -> Optional[Tuple[bytes, bytes]]:
+        """The saved ML-DSA key (of any level) as raw (public, secret) bytes,
+        or None."""
         from vouch.crypto import multikey
 
-        key = self.key_for(MLDSA44)
+        key = self.key_for(MLDSA)
         if key is None:
             return None
         return multikey.decode(key.public_key)[1], key.private_key
@@ -181,15 +196,23 @@ def new_slhdsa128_key() -> StoredKey:
     )
 
 
-def new_post_quantum_key() -> StoredKey:
-    """Generate a fresh ML-DSA-44 key for an identity's "#key-2" slot."""
+def new_post_quantum_key(suite: str = "mldsa44-jcs-2024") -> StoredKey:
+    """Generate a fresh ML-DSA key for an identity's "#key-2" slot, for
+    ``suite``: "mldsa44-jcs-2024" (ML-DSA-44, the default) or
+    "mldsa65-jcs-2024" (ML-DSA-65).
+
+    Raises:
+      ValueError: ``suite`` is not one of the two ("mldsa87-jcs-2024" is
+        refused while it is switched off).
+    """
     from vouch.crypto import data_integrity_hybrid, multikey
 
-    public, secret = data_integrity_hybrid.generate_mldsa44_keypair()
+    level = data_integrity_hybrid.mldsa_level_of_suite(suite)
+    public, secret = data_integrity_hybrid.generate_mldsa_keypair(level)
     return StoredKey(
-        id=MLDSA44_KEY_ID,
-        alg=MLDSA44,
-        public_key=multikey.encode_mldsa44_public(public),
+        id=MLDSA_KEY_ID,
+        alg=f"ML-DSA-{level}",
+        public_key=multikey.encode_mldsa_public(public),
         private_key=secret,
     )
 
@@ -215,6 +238,12 @@ class IdentityExposedError(IdentityError):
     change, or it belongs to another user. It is not used."""
 
 
+class IdentityVaultError(IdentityError):
+    """The OS vault that keeps the identity's lock did not give it back (a
+    locked keyring, say, or a file copied from another computer). It may open
+    later, once the vault does."""
+
+
 class IdentityBusyError(IdentityError):
     """Another program is changing the identity file right now."""
 
@@ -235,25 +264,26 @@ def _check_stored_key(key: StoredKey) -> None:
         not the one key generation makes for its public half.
     """
     from vouch.crypto import multikey
-    from vouch.crypto.mldsa_check import mldsa44_keys_match
+    from vouch.crypto.mldsa_check import mldsa_keys_match
 
     if key.alg == SLHDSA128:
         _check_slhdsa128_key(key)
         return
-    if key.alg != MLDSA44:
+    if key.alg not in MLDSA_ALGORITHMS:
         return
+    public_size, secret_size = MLDSA_KEY_SIZES[key.alg]
     try:
         alg, public = multikey.decode(key.public_key)
-    except ValueError:
+    except ValueError as e:
+        if str(e) == multikey.REASON_PQ_KEY_NOT_BASE64URL:
+            # An ML-DSA key in the retired base58btc form is named plainly.
+            raise IdentityDamagedError(f"saved {key.alg} public key: {e}") from None
         raise IdentityDamagedError(f"saved {key.alg} public key is not a Multikey") from None
-    if alg != MLDSA44 or len(public) != MLDSA44_PUBLIC_KEY_SIZE:
-        raise IdentityDamagedError(f"saved {key.alg} public key is not an {MLDSA44} key")
-    if (
-        not isinstance(key.private_key, (bytes, bytearray))
-        or len(key.private_key) != MLDSA44_SECRET_KEY_SIZE
-    ):
+    if alg != key.alg or len(public) != public_size:
+        raise IdentityDamagedError(f"saved {key.alg} public key is not an {key.alg} key")
+    if not isinstance(key.private_key, (bytes, bytearray)) or len(key.private_key) != secret_size:
         raise IdentityDamagedError(f"saved {key.alg} private key is the wrong size")
-    if not mldsa44_keys_match(public, bytes(key.private_key)):
+    if not mldsa_keys_match(public, bytes(key.private_key)):
         raise IdentityDamagedError(f"saved {key.alg} public key does not match its private key")
 
 
@@ -335,8 +365,8 @@ def _read_rows(
 
     Returns the keys this release knows, and the rows of key types it does not
     know, unchanged, so a later save carries them through. A row in the
-    ML-DSA-44 slot ("#key-2"), or one that names a post-quantum algorithm
-    (ML-DSA-44, SLH-DSA-SHA2-128s), must be exactly that algorithm's key in
+    ML-DSA slot ("#key-2"), or one that names a post-quantum algorithm
+    (ML-DSA-44, -65 or -87, SLH-DSA-SHA2-128s), must be exactly that algorithm's key in
     its own slot: anything else in it is damage, never an unknown key. A row
     in "#key-3" that names another algorithm is still an unknown key, as it
     was before that slot had an owner.
@@ -359,17 +389,18 @@ def _read_rows(
             raise _damaged("a key entry is not an object")
         alg, key_id, public_key = row.get("alg"), row.get("id"), row.get("public_key")
         known_alg = isinstance(alg, str) and alg in _KEY_SLOTS
-        if not known_alg and key_id != MLDSA44_KEY_ID:
+        if not known_alg and key_id != MLDSA_KEY_ID:
             # A key type this release does not know. Keep it as it is.
             unknown.append(row)
             continue
-        # The algorithm the row is read as: the one it names, else ML-DSA-44
+        # The algorithm the row is read as: the one it names, else ML-DSA
         # (a row in its slot).
-        name = alg if known_alg else MLDSA44
+        name = alg if known_alg else MLDSA
         if not known_alg or _KEY_SLOTS[alg] != key_id or not isinstance(public_key, str):
             raise _damaged(f"its {name} entry is malformed")
-        if any(key.alg == alg for key in loaded):
-            raise _damaged(f"it holds two {name} keys")
+        is_mldsa = alg in MLDSA_ALGORITHMS
+        if any(key.alg == alg or (is_mldsa and key.alg in MLDSA_ALGORITHMS) for key in loaded):
+            raise _damaged(f"it holds two {MLDSA if is_mldsa else name} keys")
         try:
             if cipher is not None:
                 # A locked file keeps every private key locked: a row that
@@ -399,37 +430,12 @@ def _read_rows(
         key = StoredKey(
             id=key_id,
             alg=alg,
-            public_key=(_current_mldsa44_multikey(public_key) if alg == MLDSA44 else public_key),
+            public_key=public_key,
             private_key=private_key,
         )
         _check_stored_key(key)
         loaded.append(key)
     return loaded, unknown
-
-
-# The ML-DSA-44 public-key code this package wrote before it moved to the
-# registered mldsa-44-pub code (0x1210), as a varint.
-_RETIRED_MLDSA44_PUB_PREFIX = bytes([0x87, 0x24])
-
-
-def _current_mldsa44_multikey(public_key: str) -> str:
-    """The saved ML-DSA-44 public key, written under the current multicodec.
-
-    Identity files saved before the move to the registered ML-DSA-44 code
-    hold the key under the retired code. Only this reader of saved files
-    translates it (the row was still checked and opened under the text it was
-    saved with); a key written that way is refused everywhere else, and the
-    next save writes the current form.
-    """
-    from vouch.crypto import multikey
-
-    try:
-        raw = multikey._b58decode(public_key[1:]) if public_key.startswith("z") else b""
-    except ValueError:
-        return public_key
-    if raw[:2] == _RETIRED_MLDSA44_PUB_PREFIX and len(raw) == 2 + MLDSA44_PUBLIC_KEY_SIZE:
-        return multikey.encode_mldsa44_public(raw[2:])
-    return public_key
 
 
 # Limits every reader of identity files shares (Python, Go, TypeScript).
@@ -549,11 +555,15 @@ def _load_json_text(text: str, unique_members: bool = False) -> Any:
 
 
 def _is_locked_data(data: Dict[str, Any]) -> bool:
-    """Whether a file is locked. "encrypted" must be absent, true or false."""
+    """Whether a file is locked with a passphrase. "encrypted" must be absent,
+    true or false. A file whose lock is in the OS vault is not: it opens
+    without one."""
+    from vouch.keys import vault
+
     encrypted = data.get("encrypted", False)
     if type(encrypted) is not bool:
         raise _damaged("its 'encrypted' member is not true or false")
-    return encrypted
+    return encrypted and not vault.is_vault_locked(data)
 
 
 def _read_whole(fd: int, limit: int) -> bytes:
@@ -935,11 +945,37 @@ def _identity_from_data(data: Dict[str, Any], did: str, password: Optional[str])
     """Open the keys of an identity file already read as JSON (see
     KeyManager.load_identity for the rules and the errors)."""
 
+    from vouch.keys import vault
+
     cipher: Optional[ChaCha20Poly1305] = None
     public_key = data.get("public_key")
     if not isinstance(public_key, str) or not public_key:
         raise _damaged("it has no public key")
-    if _is_locked_data(data):
+    if vault.is_vault_locked(data):
+        # The lock is in the OS vault; a passphrase given with it is not used.
+        cipher_info = data.get("cipher")
+        if not isinstance(cipher_info, dict) or not all(
+            isinstance(cipher_info.get(name), str) for name in ("nonce", "ciphertext")
+        ):
+            raise _damaged("its locked key is missing")
+        nonce = _canonical_b64(cipher_info["nonce"], "its locked key is malformed")
+        ciphertext = _canonical_b64(cipher_info["ciphertext"], "its locked key is malformed")
+        try:
+            lock = vault.get(did, data["kdf"].get("params"))
+        except vault.VaultError as e:
+            message = str(e)
+            if "malformed" in message:
+                raise _damaged("its OS vault settings are malformed") from None
+            raise IdentityVaultError(message) from None
+        cipher = ChaCha20Poly1305(lock)
+        try:
+            private_key_jwk = cipher.decrypt(nonce, ciphertext, None).decode("utf-8")
+        except Exception:
+            raise _damaged(
+                "the lock the OS vault keeps does not open it, so it was changed, or its lock "
+                "was replaced"
+            ) from None
+    elif _is_locked_data(data):
         if not password:
             raise IdentityLockedError("Password required to decrypt identity")
 
@@ -1109,9 +1145,20 @@ class KeyManager:
             raise ValueError(f"DID does not yield a safe filename: {did!r}")
         return os.path.join(self.key_dir, f"{safe_name}.json")
 
-    def save_identity(self, identity: KeyPair, password: Optional[str] = None):
+    def save_identity(
+        self, identity: KeyPair, password: Optional[str] = None, plain: bool = False
+    ) -> str:
         """
-        Save identity to disk. Encrypts the private keys if password provided.
+        Save identity to disk, and say how it is locked.
+
+        The lock, in this order: ``password`` when one is given; none at all
+        with ``plain`` (``vouch init --no-passphrase``); a random lock kept in
+        the OS vault (see :mod:`vouch.keys.vault`); ``VOUCH_KEY_PASSPHRASE``.
+        Saving again makes a new lock, and the old one is taken out of the
+        vault once the new file is in place, as the Rust core does. With none
+        of these
+        the save is refused with :class:`vouch.keys.vault.NoVaultError`, whose
+        message says how to go on.
 
         The Ed25519 key keeps the fields it has always had, so earlier readers
         still open the file. Any further keys (see ``KeyPair.additional_keys``)
@@ -1130,7 +1177,20 @@ class KeyManager:
         for row in rows:
             _check_stored_key(row)
 
+        from vouch.keys import vault
+
         filename = self._get_filename(identity.did)
+        # The vault lock of the file there now, taken out once the new file
+        # is in place.
+        old_params = self._old_vault_params(identity.did, filename)
+        lock = None
+        if not password and not plain:
+            try:
+                lock = vault.put(identity.did)
+            except vault.NoVaultError:
+                password = passphrase_from_env()
+                if not password:
+                    raise
 
         data: Dict[str, Any] = {
             "v": 2 if rows or others else 1,
@@ -1140,23 +1200,12 @@ class KeyManager:
             "encrypted": False,
         }
 
-        if password:
-            # Encrypt private key
-            salt = os.urandom(16)
-
-            # KDF: Scrypt (Standard params for interactive login)
-            n_cost = 16384  # 2^14
-            r_block = 8
-            p_parallel = 1
-
-            kdf = Scrypt(
-                salt=salt,
-                length=32,
-                n=n_cost,
-                r=r_block,
-                p=p_parallel,
-            )
-            key = kdf.derive(password.encode())
+        if lock is not None or password:
+            if lock is not None:
+                key = lock.key
+                kdf_info: Dict[str, Any] = {"algo": vault.ALGO, "params": lock.params}
+            else:
+                key, kdf_info = self._passphrase_key(password)
 
             # Encryption: ChaCha20-Poly1305
             nonce = os.urandom(12)
@@ -1164,15 +1213,7 @@ class KeyManager:
             ciphertext = cipher.encrypt(nonce, identity.private_key_jwk.encode(), None)
 
             data["encrypted"] = True
-            data["kdf"] = {
-                "algo": "scrypt",
-                "params": {
-                    "n": n_cost,
-                    "r": r_block,
-                    "p": p_parallel,
-                    "salt": base64.b64encode(salt).decode("utf-8"),
-                },
-            }
+            data["kdf"] = kdf_info
             data["cipher"] = {
                 "algo": "chacha20-poly1305",
                 "nonce": base64.b64encode(nonce).decode("utf-8"),
@@ -1203,8 +1244,7 @@ class KeyManager:
             if encrypted_rows or others:
                 data["keys"] = encrypted_rows + others
         else:
-            # Plaintext storage: discouraged. The private key sits unencrypted
-            # on disk; prefer passing a password.
+            # Plaintext storage, asked for with plain=True (--no-passphrase).
             logger.warning(
                 "Saving identity %s WITHOUT a password: the private key is "
                 "stored in plaintext. Provide a password to encrypt it.",
@@ -1224,13 +1264,36 @@ class KeyManager:
                 ] + others
 
         self._sweep_temporary_files(filename)
-        # Write to a temporary file created with 0o600, so there is no window
-        # where the keys are world/group-readable, then move it into place.
+        try:
+            self._write_owner_only(filename, json.dumps(data, indent=2))
+        except BaseException:
+            if lock is not None:
+                # A new lock the file never got: take it out again.
+                vault.forget(lock.params)
+            raise
+        if old_params is not None:
+            vault.forget(old_params)
+        if lock is not None:
+            return f"locked by {lock.words}"
+        return "encrypted" if password else "plaintext"
+
+    @staticmethod
+    def _write_owner_only(filename: str, text: str) -> None:
+        """Put ``text`` at ``filename`` through a temporary file only its
+        owner can read or change, moved into place once it is on the disk, so
+        there is no moment when the keys are readable by others."""
+        if os.name == "nt":  # pragma: no cover - exercised on Windows only
+            # A file mode does nothing there: the core gives the file an
+            # access list that names this user alone.
+            from vouch.keys import vault
+
+            vault.write_owner_only(filename, text)
+            return
         temporary = f"{filename}.{os.getpid()}.{secrets.token_hex(4)}.tmp"
         fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
         try:
             with os.fdopen(fd, "w") as f:
-                json.dump(data, f, indent=2)
+                f.write(text)
                 f.flush()
                 os.fsync(f.fileno())
             os.replace(temporary, filename)
@@ -1239,6 +1302,41 @@ class KeyManager:
                 os.remove(temporary)
             raise
         os.chmod(filename, 0o600)
+
+    @staticmethod
+    def _passphrase_key(password: str) -> Tuple[bytes, Dict[str, Any]]:
+        """The key a passphrase makes, under a fresh salt, and the ``kdf``
+        member that says how."""
+        salt = os.urandom(16)
+        # KDF: Scrypt (Standard params for interactive login)
+        n_cost = 16384  # 2^14
+        r_block = 8
+        p_parallel = 1
+        kdf = Scrypt(salt=salt, length=32, n=n_cost, r=r_block, p=p_parallel)
+        return kdf.derive(password.encode()), {
+            "algo": "scrypt",
+            "params": {
+                "n": n_cost,
+                "r": r_block,
+                "p": p_parallel,
+                "salt": base64.b64encode(salt).decode("utf-8"),
+            },
+        }
+
+    def _old_vault_params(self, did: str, filename: str) -> Any:
+        """The params of the vault lock of the file saved for ``did`` now, or
+        None. Only a file that is this user's alone and names this very
+        identity counts: a file planted there, naming the lock of another
+        identity, must not make a save forget that lock."""
+        from vouch.keys import vault
+
+        try:
+            data = _read_json_file(filename, owner_only=True)
+        except (OSError, IdentityError):
+            return None
+        if data.get("id") != did or not vault.is_vault_locked(data):
+            return None
+        return data["kdf"].get("params")
 
     @staticmethod
     def _sweep_temporary_files(filename: str) -> None:
@@ -1320,10 +1418,13 @@ class KeyManager:
         finally:
             os.close(fd)
 
-    def create_identity(self, identity: KeyPair, password: Optional[str] = None) -> None:
+    def create_identity(
+        self, identity: KeyPair, password: Optional[str] = None, plain: bool = False
+    ) -> str:
         """
         Save a new identity, refusing to replace any file already saved under
-        its name. Two programs creating the same identity at once: one saves,
+        its name. It is locked as :meth:`save_identity` locks it, and what
+        comes back says how. Two programs creating the same identity at once: one saves,
         the other gets IdentityExistsError.
 
         A new identity also gets its lineage file (see ``start_lineage``), so
@@ -1340,8 +1441,9 @@ class KeyManager:
         with self._identity_lock(identity.did):
             if os.path.exists(self._get_filename(identity.did)):
                 raise IdentityExistsError(f"an identity is already saved for {identity.did}")
-            self.save_identity(identity, password)
+            how = self.save_identity(identity, password, plain)
             self.start_lineage(identity.did)
+        return how
 
     def lineage_dir(self) -> str:
         """Where this keystore keeps its agents' lineage files: ``lineage/``
@@ -1371,16 +1473,22 @@ class KeyManager:
             store.close()
 
     def ensure_post_quantum_key(
-        self, did: str, password: Optional[str] = None, timeout: float = 10.0
+        self,
+        did: str,
+        password: Optional[str] = None,
+        timeout: float = 10.0,
+        suite: str = "mldsa44-jcs-2024",
     ) -> KeyPair:
         """
-        Make sure the identity has a saved ML-DSA-44 key, and return the identity.
+        Make sure the identity has a saved ML-DSA key (ML-DSA-44), and return the identity.
 
         An identity created before post-quantum keys were saved (a file with no
         key list) gains one here, once, and keeps it. Its Ed25519 key is left as
         it is. A file that has a key list but no post-quantum key has been
         altered, and is refused rather than given a new key. Two programs that
-        call this at the same moment end up with the same key.
+        call this at the same moment end up with the same key. ``suite``
+        picks the level of a new key: "mldsa44-jcs-2024" (the default) or
+        "mldsa65-jcs-2024".
 
         Raises:
           FileNotFoundError: no identity is saved for ``did``.
@@ -1389,11 +1497,11 @@ class KeyManager:
         """
         self._sweep_temporary_files(self._get_filename(did))
         identity = self.load_identity(did, password)
-        if identity.key_for(MLDSA44) is not None:
+        if identity.key_for(MLDSA) is not None:
             return identity
         with self._identity_lock(did, timeout):
             identity = self.load_identity(did, password)
-            if identity.key_for(MLDSA44) is not None:
+            if identity.key_for(MLDSA) is not None:
                 return identity
             data = self._read_identity(did)
             if "keys" in data or not _is_version_one(data):
@@ -1401,7 +1509,7 @@ class KeyManager:
                     "it has a key list but no post-quantum key, so it was altered. "
                     "Restore it from a backup"
                 )
-            identity.additional_keys.append(new_post_quantum_key())
+            identity.additional_keys.append(new_post_quantum_key(suite))
             self.save_identity(identity, password)
             logger.warning(
                 "Added a post-quantum key (#key-2) to the saved identity %s. Publish it in the "
@@ -1464,7 +1572,7 @@ class KeyManager:
 
     def post_quantum_public_key(self, did: str, password: Optional[str] = None) -> Optional[str]:
         """
-        The identity's saved ML-DSA-44 public key (a Multikey), or None.
+        The identity's saved ML-DSA public key (a Multikey), or None.
 
         The key is returned only after the identity has been fully read and
         checked, so a locked identity needs its passphrase. Without it the
@@ -1478,7 +1586,7 @@ class KeyManager:
             identity = self.load_identity(did, password)
         except IdentityLockedError:
             return None
-        key = identity.key_for(MLDSA44)
+        key = identity.key_for(MLDSA)
         return key.public_key if key else None
 
     def get_public_key(self, did: str) -> Optional[str]:
@@ -1559,16 +1667,24 @@ def _did_key_of_public_jwk(public_key_jwk: str) -> str:
     return "did:key:" + multikey.encode_ed25519_public(raw)
 
 
-def generate_identity(domain: Optional[str] = None, post_quantum: bool = False) -> KeyPair:
-    """Generate a new Ed25519 keypair for agent identity.
+def generate_identity(
+    domain: Optional[str] = None,
+    post_quantum: bool = True,
+    post_quantum_suite: str = "mldsa44-jcs-2024",
+) -> KeyPair:
+    """Generate a new identity: an Ed25519 key pair and, by default, an
+    ML-DSA key for post-quantum signing.
 
     With a ``domain`` the identity is ``did:web:<domain>``, whose DID document
     is then hosted at that domain. Without one it is a ``did:key``: the DID
     carries its own public key, so what it signs verifies offline with
     nothing hosted.
 
-    With ``post_quantum`` the identity also gets an ML-DSA-44 key, so that both
-    keys are saved, and can be published, from the start.
+    The identity also gets an ML-DSA key, so that both keys are saved, and
+    can be published, from the start. ``post_quantum_suite`` picks its level:
+    "mldsa44-jcs-2024" (ML-DSA-44, the default) or "mldsa65-jcs-2024"
+    (ML-DSA-65). ``post_quantum=False`` makes an Ed25519-only identity, for
+    the rare case that needs one: it then signs only with post_quantum=False.
 
     Example:
       ```python
@@ -1576,8 +1692,12 @@ def generate_identity(domain: Optional[str] = None, post_quantum: bool = False) 
 
       keys = generate_identity(domain="agent.example.com")
       print(keys.did)  # did:web:agent.example.com
-      pq_keys = generate_identity(post_quantum=True)  # also carries an ML-DSA-44 key
+      level_65 = generate_identity(post_quantum_suite="mldsa65-jcs-2024")
       ```
+
+    Raises:
+      ValueError: ``post_quantum_suite`` is not one of the two
+        ("mldsa87-jcs-2024" is refused while it is switched off).
     """
     key = jwk.JWK.generate(kty="OKP", crv="Ed25519")
     private_key = key.export_private()
@@ -1585,7 +1705,7 @@ def generate_identity(domain: Optional[str] = None, post_quantum: bool = False) 
     did = f"did:web:{domain}" if domain else _did_key_of_public_jwk(public_key)
     identity = KeyPair(private_key_jwk=private_key, public_key_jwk=public_key, did=did)
     if post_quantum:
-        identity.additional_keys.append(new_post_quantum_key())
+        identity.additional_keys.append(new_post_quantum_key(post_quantum_suite))
     return identity
 
 
@@ -1607,16 +1727,13 @@ def quiet_plaintext_log() -> Iterator[None]:
         target.removeFilter(notice)
 
 
-def new_keys(did: Optional[str] = None) -> KeyPair:
+def new_keys(did: Optional[str] = None, post_quantum_suite: str = "mldsa44-jcs-2024") -> KeyPair:
     """The keys of a new identity, as ``vouch init`` makes them: an Ed25519
-    key and an ML-DSA-44 key. The identity is the did:web ``did`` names, else
-    a did:key. When the post-quantum package is missing, only the Ed25519 key
-    is made (``keys.mldsa44_keypair()`` is then None)."""
+    key and an ML-DSA key (ML-DSA-44 unless ``post_quantum_suite`` names
+    "mldsa65-jcs-2024"). The identity is the did:web ``did`` names, else a
+    did:key."""
     domain = did[len("did:web:") :] if did and did.startswith("did:web:") else None
-    try:
-        return generate_identity(domain, post_quantum=True)
-    except ImportError:
-        return generate_identity(domain)
+    return generate_identity(domain, post_quantum_suite=post_quantum_suite)
 
 
 def key_file_path(km: "KeyManager", did: str) -> str:
@@ -1655,7 +1772,9 @@ class NewIdentity:
     path: str
     #: Locked with a passphrase.
     locked: bool = False
-    #: Its key file, written when it has no passphrase.
+    #: The OS vault that keeps its lock, in plain words, or None.
+    vault: Optional[str] = None
+    #: Its key file, written only when it is saved with no lock at all.
     key_file: Optional[str] = None
     #: Why no key file was written, when one should have been.
     key_file_problem: Optional[str] = None
@@ -1666,27 +1785,38 @@ def make_identity(
     km: Optional["KeyManager"] = None,
     keys: Optional[KeyPair] = None,
     key_file: bool = True,
+    plain: bool = False,
 ) -> NewIdentity:
     """Make a new identity and save it, the way ``vouch init`` does.
 
     ``keys`` are made with :func:`new_keys` when not given (a did:key with its
     post-quantum key). They are saved in the keystore (``km``, default the
-    usual one), locked with ``passphrase`` when there is one, else in a file
-    only their owner can read, together with the start of their heartbeat
-    lineage. Without a passphrase, a key file is written too (unless
-    ``key_file`` is False). The passphrase is only used here: it is never
-    kept, logged or put in the environment. The keystore's log line about a
-    key saved without a passphrase is held back: the caller says it.
+    usual one), together with the start of their heartbeat lineage. The lock
+    is ``passphrase`` when there is one; none at all with ``plain``; else a
+    random lock kept in the OS vault; else VOUCH_KEY_PASSPHRASE (see
+    :meth:`KeyManager.save_identity`). Only with ``plain`` is a key file
+    written too (unless ``key_file`` is False): any other lock would be
+    pointless next to a copy of the key in the clear. The passphrase is only
+    used here: it is never kept, logged or put in the environment. The
+    keystore's log line about a key saved without a passphrase is held back:
+    the caller says it.
 
     Raises:
       IdentityExistsError: an identity is already saved under that name.
+      vouch.keys.vault.NoVaultError: no vault and no passphrase, and not
+        ``plain``; the message says how to go on.
       Exception: whatever saving it raised (for example OSError).
     """
     km = km if km is not None else KeyManager()
     keys = keys if keys is not None else new_keys()
     with quiet_plaintext_log():
-        km.create_identity(keys, passphrase or None)
-    made = NewIdentity(keys=keys, path=km._get_filename(keys.did), locked=bool(passphrase))
-    if key_file and not passphrase:
+        how = km.create_identity(keys, passphrase or None, plain=plain and not passphrase)
+    made = NewIdentity(
+        keys=keys,
+        path=km._get_filename(keys.did),
+        locked=how == "encrypted",
+        vault=how[len("locked by ") :] if how.startswith("locked by ") else None,
+    )
+    if key_file and how == "plaintext":
         made.key_file, made.key_file_problem = write_key_file(km, keys)
     return made

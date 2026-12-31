@@ -178,6 +178,7 @@ fn entry(name: &str) -> Option<Entry> {
         // its signing input. A request with a key goes to issue_credential.
         "issue_credential_prepare" => issue_prepare,
         "delegation_links" => vouch_core::issuance::delegation_links_json,
+        "intent_in_grant_currency" => vouch_core::issuance::intent_in_grant_currency_json,
         "check_parent_grants" => vouch_core::issuance::check_parent_grants_json,
         "grant_chain_rules" => vouch_core::grant_chain::rules_json,
         "revoked_list_file" => vouch_core::revoked_file::rules_json,
@@ -205,8 +206,10 @@ fn entry(name: &str) -> Option<Entry> {
     })
 }
 
+/// A refusal as Python sees it: in the same plain words as every other
+/// language (`vouch_core::error::plain_words`).
 fn refused(e: impl ToString) -> PyErr {
-    CoreError::new_err(e.to_string())
+    CoreError::new_err(vouch_core::error::plain_words(e.to_string()))
 }
 
 /// FROST-Ed25519 threshold signing (`vouch_core::threshold_json`), for
@@ -346,7 +349,12 @@ fn call_secret(py: Python<'_>, name: &str, request: String) -> PyResult<Py<PyStr
         "transport_rules" => vouch_core::transport_rules::rules_json_text,
         "media_rules" => vouch_core::media_rules::rules_json_text,
         "limits_rules" => vouch_core::limits::rules_json_text,
+        "job_rules" => vouch_core::job::rules_json_text,
         "identity_rules" => vouch_core::identity::rules_json_text,
+        // The OS vault that keeps the lock of a saved identity (vaultPut,
+        // vaultGet, vaultForget). The answer of vaultPut and vaultGet is the
+        // lock.
+        "identity_store" => vouch_core::identity_store::rules_json_text,
         other => return Err(refused(format!("no core entry point named {other:?}"))),
     };
     // The answer may hold a secret: its text is wiped once Python has its
@@ -477,8 +485,77 @@ fn slhdsa128_sign(py: Python<'_>, request: String) -> PyResult<String> {
     .map_err(refused)
 }
 
+/// Generate an ML-DSA (FIPS 204) key pair at `level` (44, 65, or 87 when this
+/// build has it): `(public_key, secret_key)` as bytes. The core's copy of the
+/// secret key is wiped once Python has its own.
+#[pyfunction]
+fn mldsa_generate<'py>(
+    py: Python<'py>,
+    level: u32,
+) -> PyResult<(Bound<'py, PyBytes>, Bound<'py, PyBytes>)> {
+    let level = mldsa_level(level)?;
+    let pair = py
+        .detach(|| vouch_core::pq::MlDsaKeyPair::generate(level).map_err(|e| e.to_string()))
+        .map_err(refused)?;
+    let secret = pair.secret_key();
+    Ok((
+        PyBytes::new(py, &pair.public_key()),
+        PyBytes::new(py, &secret),
+    ))
+}
+
+/// Sign a credential proof's signing input with an ML-DSA secret key (pure
+/// ML-DSA, empty context, hedged), the way every SDK signs the ML-DSA proof
+/// of a proof set. The level comes from the key's length, and the secret key
+/// must be one key generation makes (its public key is derived from it and
+/// checked). Only for a proof's signing input, which the core makes.
+#[pyfunction]
+fn mldsa_sign_proof<'py>(
+    py: Python<'py>,
+    secret_key: &[u8],
+    signing_input: &[u8],
+) -> PyResult<Bound<'py, PyBytes>> {
+    let secret = zeroize::Zeroizing::new(secret_key.to_vec());
+    let message = signing_input.to_vec();
+    let signature = py
+        .detach(|| {
+            let public = vouch_core::mldsa_check::mldsa_public_from_secret(&secret)
+                .ok_or_else(|| "the ML-DSA secret key is not one key generation makes".to_string())?;
+            vouch_core::pq::MlDsaKeyPair::from_bytes(&secret, &public)
+                .and_then(|pair| pair.sign(&message))
+                .map_err(|e| e.to_string())
+        })
+        .map_err(refused)?;
+    Ok(PyBytes::new(py, &signature))
+}
+
+/// True when `signature` is the ML-DSA signature (pure ML-DSA, empty context,
+/// the context of a credential proof) of `message` under `public_key`. The
+/// level comes from the key's length; a key or signature of another length
+/// is False.
+#[pyfunction]
+fn mldsa_verify_proof(py: Python<'_>, public_key: &[u8], message: &[u8], signature: &[u8]) -> bool {
+    let Some(level) = vouch_core::pq::MlDsaLevel::of_public_len(public_key.len()) else {
+        return false;
+    };
+    if signature.len() != level.signature_len() {
+        return false;
+    }
+    let (public, message, signature) = (public_key.to_vec(), message.to_vec(), signature.to_vec());
+    py.detach(|| vouch_core::pq::verify(level, &public, &message, &signature).unwrap_or(false))
+}
+
+fn mldsa_level(level: u32) -> PyResult<vouch_core::pq::MlDsaLevel> {
+    match level {
+        44 => Ok(vouch_core::pq::MlDsaLevel::L44),
+        65 => Ok(vouch_core::pq::MlDsaLevel::L65),
+        87 => Ok(vouch_core::pq::MlDsaLevel::L87),
+        _ => Err(refused("the ML-DSA level is 44, 65 or 87".to_string())),
+    }
+}
+
 /// The v1.7 attenuation chain validation on a JSON request text ({"chain",
-/// "trustedRoots", "revokedIndices", "budget", "nowIso",
+/// "trustedRoot", "revokedIndices", "budget", "nowIso",
 /// "clockSkewSeconds"}). Never fails: a malformed request is a
 /// malformed_delegation verdict.
 #[pyfunction]
@@ -564,6 +641,9 @@ fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(robotics, m)?)?;
     m.add_function(wrap_pyfunction!(slhdsa128_generate, m)?)?;
     m.add_function(wrap_pyfunction!(slhdsa128_sign, m)?)?;
+    m.add_function(wrap_pyfunction!(mldsa_generate, m)?)?;
+    m.add_function(wrap_pyfunction!(mldsa_sign_proof, m)?)?;
+    m.add_function(wrap_pyfunction!(mldsa_verify_proof, m)?)?;
     m.add_function(wrap_pyfunction!(validate_delegation_chain, m)?)?;
     m.add_function(wrap_pyfunction!(canonicalize, m)?)?;
     m.add_function(wrap_pyfunction!(check_json_no_duplicates, m)?)?;

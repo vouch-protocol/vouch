@@ -351,8 +351,8 @@ def test_trusted_roots_must_hold_the_issuer(tmp_path, monkeypatch):
     path = str(tmp_path / "m.safetensors")
     _two_tensor_file(path)
     sign_safetensors(signer, path)
-    assert verify_safetensors(path, trusted_roots=["did:web:acme.com"])[0] is False
-    assert verify_safetensors(path, trusted_roots=[signer.did])[0] is True
+    assert verify_safetensors(path, trusted_root=["did:web:acme.com"])[0] is False
+    assert verify_safetensors(path, trusted_root=[signer.did])[0] is True
     # The environment never names whom to trust (release 4.0).
     monkeypatch.setenv("VOUCH_TRUSTED_ROOTS", signer.did)
     assert verify_safetensors(path)[0] is False
@@ -437,11 +437,11 @@ def test_a_directory_swapped_for_a_symlink_before_a_file_is_read_is_not_followed
     [
         {"expected_issuer": ""},
         {"expected_issuer": "not a domain!"},
-        {"trusted_roots": ""},
-        {"trusted_roots": []},
-        {"trusted_roots": [""]},
-        {"trusted_roots": {"": "key"}},
-        {"trusted_roots": 42},
+        {"trusted_root": ""},
+        {"trusted_root": []},
+        {"trusted_root": [""]},
+        {"trusted_root": {"": "key"}},
+        {"trusted_root": 42},
     ],
 )
 def test_empty_or_malformed_anchors_give_false_with_a_reason(tmp_path, anchors):
@@ -462,5 +462,5 @@ def test_empty_or_malformed_anchors_give_false_with_a_reason(tmp_path, anchors):
     ):
         assert outcome[0] is False
         assert outcome.reason and (
-            "expected_issuer" in outcome.reason or "trusted_roots" in outcome.reason
+            "expected_issuer" in outcome.reason or "trusted_root" in outcome.reason
         )

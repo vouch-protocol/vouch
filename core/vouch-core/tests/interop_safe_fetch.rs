@@ -371,6 +371,41 @@ fn only_a_web_did_is_fetched_and_each_from_its_own_kind() {
 // =============================================================================
 
 #[test]
+fn a_vitals_answer_is_its_body_whatever_the_status_but_never_a_redirect() {
+    assert_eq!(
+        answer(
+            "vitals",
+            b"HTTP/1.1 503 Service Unavailable\r\nContent-Length: 9\r\n\r\n{\"a\":[1]}",
+            false
+        ),
+        json!({"status": 503, "text": "{\"a\":[1]}"})
+    );
+    assert_eq!(
+        answer(
+            "vitals",
+            b"HTTP/1.1 200 OK\r\nContent-Length: 7\r\n\r\n{\"a\":1}",
+            false
+        ),
+        json!({"status": 200, "text": "{\"a\":1}"})
+    );
+    let moved = answer(
+        "vitals",
+        b"HTTP/1.1 307 Moved\r\nLocation: /x\r\nContent-Length: 0\r\n\r\n",
+        false,
+    );
+    assert!(
+        moved["refusal"].as_str().unwrap().contains("redirect"),
+        "{moved}"
+    );
+    // At most 64 KiB of body.
+    let big = format!(
+        "HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n",
+        64 * 1024 + 1
+    );
+    assert!(answer("vitals", big.as_bytes(), false)["refusal"].is_string());
+}
+
+#[test]
 fn an_answer_is_read_by_length_by_chunks_or_to_the_end() {
     let ok = json!({"status": 200, "text": "{\"a\":1}"});
     assert_eq!(

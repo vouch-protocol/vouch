@@ -39,17 +39,17 @@ describe('a parent grant named by digest is not a chain', () => {
     const cred = buildVouchCredential({ issuerDid: stranger.did, intent: INTENT as never, validSeconds: 300 }) as unknown as Obj;
     (cred.credentialSubject as Obj).parentGrantDigest = `sha256:${'0'.repeat(64)}`;
     const forged = await stranger.signer.attachProof(cred);
-    expect((await verify(forged as never, undefined, { ...noReplay })).isValid).toBe(false);
-    expect((await verify(forged as never, undefined, { ...noReplay, trustedRoots: [root.did] })).isValid).toBe(false);
+    expect((await verify(forged as never, undefined, { ...noReplay })).valid).toBe(false);
+    expect((await verify(forged as never, undefined, { ...noReplay, trustedRoot: [root.did] })).valid).toBe(false);
     expect(
-      (await verify(forged as never, undefined, { ...noReplay, trustedRoots: [root.did], chainRequiredOutsideRoots: false }))
-        .isValid,
+      (await verify(forged as never, undefined, { ...noReplay, trustedRoot: [root.did], chainRequiredOutsideRoots: false }))
+        .valid,
     ).toBe(false);
   });
 
   it('still accepts a root, and an issuer a root delegated to', async () => {
     const root = party();
-    expect((await verify(await root.signer.sign({ intent: INTENT as never }), undefined, { ...noReplay, trustedRoots: [root.did] })).isValid).toBe(true);
+    expect((await verify(await root.signer.sign({ intent: INTENT as never }), undefined, { ...noReplay, trustedRoot: [root.did] })).valid).toBe(true);
   });
 });
 
@@ -58,14 +58,14 @@ describe('the core reads the credential text', () => {
     const p = party();
     const cred = await p.signer.sign({ intent: { ...INTENT, amount: 9007199254740992 } as never });
     const text = JSON.stringify(cred);
-    const opts = { ...noReplay, trustedRoots: [p.did] };
-    expect((await verify(text, undefined, opts)).isValid).toBe(true);
+    const opts = { ...noReplay, trustedRoot: [p.did] };
+    expect((await verify(text, undefined, opts)).valid).toBe(true);
     const doubled = text.replace('"action":"read"', '"action":"write","action":"read"');
     expect(doubled).not.toBe(text);
-    expect((await verify(doubled, undefined, opts)).isValid).toBe(false);
+    expect((await verify(doubled, undefined, opts)).valid).toBe(false);
     const rounded = text.replace('9007199254740992', '9007199254740993');
     expect(rounded).not.toBe(text);
-    expect((await verify(rounded, undefined, opts)).isValid).toBe(false);
+    expect((await verify(rounded, undefined, opts)).valid).toBe(false);
   });
 });
 
@@ -107,7 +107,7 @@ describe('private key files are checked on the opened file', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vouch-keystore-'));
     const keys = await generateIdentity();
     const did = 'did:web:agent.example';
-    const store = new EncryptedFileKeyStore({ keyDir: dir });
+    const store = new EncryptedFileKeyStore({ keyDir: dir, plain: true });
     const file = await store.save({ did, privateKeyJwk: keys.privateKeyJwk, publicKeyJwk: keys.publicKeyJwk });
     return { store, did, file: fs.existsSync(file) ? file : path.join(dir, fs.readdirSync(dir)[0]) };
   }
@@ -223,12 +223,12 @@ describe('private key files are checked on the opened file', () => {
   (posix ? it : it.skip)('names a linked identity, says how to sign with it, and takes away only the link', async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vouch-linked-'));
     const identity = await generateIdentity('a.example');
-    await new EncryptedFileKeyStore({ keyDir: path.join(dir, 'real') }).save(identity);
+    await new EncryptedFileKeyStore({ keyDir: path.join(dir, 'real'), plain: true }).save(identity);
     const real = path.join(dir, 'real', 'did-web-a.example.json');
     fs.mkdirSync(path.join(dir, 'keys'));
     const link = path.join(dir, 'keys', 'did-web-a.example.json');
     fs.symlinkSync(real, link);
-    const store = new EncryptedFileKeyStore({ keyDir: path.join(dir, 'keys') });
+    const store = new EncryptedFileKeyStore({ keyDir: path.join(dir, 'keys'), plain: true });
     await expect(store.load(identity.did)).rejects.toThrow(
       `the identity file ${link} is a link, and links are not followed there. Put the file itself in its place`
     );

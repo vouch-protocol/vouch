@@ -69,9 +69,15 @@ public class VouchHelpTests
         {
             var name = c!["name"]!.GetValue<string>();
             var creds = c["credentials"]!.AsArray().Select(x => x!.ToJsonString()).ToList();
-            var roots = c["trustedRoots"]!.AsObject().ToDictionary(r => r.Key, r => VouchAgent.PublicKeyForIssuer(r.Key)!);
+            var roots = c["trustedRoot"]!.AsObject().ToDictionary(r => r.Key, r => AgentIdentity.PublicKeyForIssuer(r.Key)!);
             var revoked = c!["revoked"]?.AsArray().Select(x => x!.GetValue<string>()).ToHashSet() ?? new HashSet<string>();
-            var result = VouchFleet.VerifyDelegatedChain(creds, roots, id => revoked.Contains(id));
+            var result = VouchFleet.VerifyDelegatedChain(creds, new VerifyDelegatedChainOptions
+            {
+                TrustedRoot = roots,
+                Revoked = id => revoked.Contains(id),
+                // The shared chains carry the Ed25519 proof alone: the case says so.
+                RequirePostQuantum = c["requirePostQuantum"]!.GetValue<bool>(),
+            });
             Assert.False(result.Ok, name);
             // A two-fault case carries the core's own answer.
             var core = c.AsObject().ContainsKey("coreReason");
@@ -117,10 +123,12 @@ public class VouchHelpTests
     }
 
     [Fact]
-    public void ErrorWithoutHelpHasNullHelp()
+    public void ErrorWithoutItsOwnHelpGetsTheGeneralLine()
     {
         var e = new VouchException("something nobody planned for");
         Assert.Equal("something nobody planned for", e.Message);
-        Assert.Null(e.Help);
+        Assert.Equal(Vouch.HelpFor("the call was refused"), e.Help);
+        Assert.NotNull(e.Help);
+        Assert.Null(e.Code);
     }
 }

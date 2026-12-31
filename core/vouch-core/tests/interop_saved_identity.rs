@@ -69,8 +69,8 @@ fn every_saved_identity_scenario_answers_as_python_does() {
                 .is_some_and(|g| g.replace(shown, "{HOME}") == said),
             None => {
                 got["keys"]["did"] == expect["did"]
-                    && got["keys"].get("mldsa44SecretKey").is_some()
-                        == expect["mldsa44"].as_bool().unwrap()
+                    && got["keys"].get("mldsaSecretKey").is_some()
+                        == expect["mldsa"].as_bool().unwrap()
             }
         };
         if !ok {
@@ -93,7 +93,7 @@ fn what_is_saved_is_opened_again_and_keeps_its_keys() {
     for passphrase in [None, Some("pass phrase é")] {
         let home = Home::new(&format!("save-{}", passphrase.is_some()));
         let saved = home.call(
-            json!({"fn": "save", "keys": keys, "passphrase": passphrase}),
+            json!({"fn": "save", "keys": keys, "passphrase": passphrase, "plain": passphrase.is_none()}),
             &json!({}),
         );
         assert!(saved["location"].is_string(), "{saved}");
@@ -121,7 +121,10 @@ fn what_is_saved_is_opened_again_and_keeps_its_keys() {
 fn a_save_never_goes_through_a_link() {
     let home = Home::new("link");
     let keys = vouch_core::identity::rules_json(&json!({"fn": "create"})).unwrap()["keys"].clone();
-    let first = home.call(json!({"fn": "save", "keys": keys}), &json!({}));
+    let first = home.call(
+        json!({"fn": "save", "keys": keys, "plain": true}),
+        &json!({}),
+    );
     assert!(first["location"].is_string());
     let dir = home.0.join(".vouch/keys");
     let file = std::fs::read_dir(&dir)
@@ -134,7 +137,10 @@ fn a_save_never_goes_through_a_link() {
     std::fs::write(&target, "keep me").unwrap();
     std::fs::remove_file(&file).unwrap();
     symlink(&target, &file).unwrap();
-    let again = home.call(json!({"fn": "save", "keys": keys}), &json!({}));
+    let again = home.call(
+        json!({"fn": "save", "keys": keys, "plain": true}),
+        &json!({}),
+    );
     assert!(
         again["refusal"].as_str().unwrap().contains("is a link"),
         "{again}"

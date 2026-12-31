@@ -16,7 +16,7 @@ export interface Passport {
   /** Subject DID */
   sub: string;
   /** Issuer DID */
-  iss: string;
+  issuer: string;
   /** Issued at timestamp */
   iat: number;
   /** Expiration timestamp */
@@ -30,17 +30,6 @@ export interface Passport {
 }
 
 /**
- * Result of legacy JWS verification.
- */
-export interface VerificationResult {
-  isValid: boolean;
-  passport: Passport | null;
-  error?: string;
-  /** What to do next, when the table has help for the error. */
-  help?: string;
-}
-
-/**
  * Verified Verifiable Credential under Vouch Protocol v1.0.
  *
  * Returned by `Verifier.verify()` and
@@ -51,7 +40,7 @@ export interface CredentialPassport {
   /** credentialSubject.id, the agent's DID */
   sub: string;
   /** issuer DID */
-  iss: string;
+  issuer: string;
   /** ISO 8601 timestamp string */
   validFrom: string;
   /** ISO 8601 timestamp string */
@@ -66,8 +55,6 @@ export interface CredentialPassport {
   target?: string;
   /** Convenience accessor: intent.resource. */
   resource?: string;
-  /** Issuer DID. Alias for `iss`. */
-  issuer: string;
   /** True if the credential's validity window has passed (no skew). */
   isExpired: boolean;
   /** Optional self-reported reputation score in [0, 100] */
@@ -87,33 +74,21 @@ export interface CredentialPassport {
 }
 
 /**
- * Result of credential verification (modern path).
+ * The answer of `verify`.
  */
-export interface CredentialVerificationResult {
-  isValid: boolean;
+export interface VerifyOutcome {
+  /** Whether the credential passed every check. Accept only when `valid === true`. */
+  valid: boolean;
   passport: CredentialPassport | null;
-  error?: string;
-  /**
-   * The shared name of `isValid`, the same in every Vouch Protocol SDK. Every result the SDK returns has it, and it
-   * always reads the same as `isValid`. It is not listed when the result is printed or copied, so the JSON form of a
-   * result is unchanged.
-   *
-   * A copy (spread, JSON round trip, `structuredClone`) keeps `isValid` only, and `valid` is then `undefined`. So
-   * accept only when `valid === true`. Anything else, `undefined` included, means refused.
-   */
-  valid?: boolean;
-  /**
-   * The shared name of `error`: why the credential was refused. It always reads the same as `error`, and it is not
-   * listed when the result is printed or copied.
-   */
+  /** Why the credential was refused. */
   reason?: string;
   /** The issuer's Ed25519 key (Multikey) the credential verified under, when valid. */
   issuerKey?: string;
-  /** The verifier budget limit reached ("size" or "depth"), when `error` is `verifier_budget_exceeded`. */
+  /** The verifier budget limit reached ("size" or "depth"), when `reason` is `verifier_budget_exceeded`. */
   limit?: string;
   /**
    * For a log: which proof a grant or a status list was refused over, "a proof whose key is
-   * not known" or "a post-quantum proof is missing". `error` is the same with and without it.
+   * not known" or "a post-quantum proof is missing". `reason` is the same with and without it.
    */
   cause?: string;
   /**
@@ -127,17 +102,11 @@ export interface CredentialVerificationResult {
   /** What to do next, in one or two plain sentences, when the credential was refused and the table has help for it. */
   help?: string;
   /**
-   * One fixed word for `error`, the same in every language, when a chain of grants was refused or the credential was
+   * One fixed word for `reason`, the same in every language, when a chain of grants was refused or the credential was
    * already used (see `REFUSAL_CODES`). Left out when the credential is valid or the refusal has no code.
    */
   code?: RefusalCode;
 }
-
-/**
- * The answer of `verify`. The shared name of {@link CredentialVerificationResult}: the same type, so both names fit
- * every result.
- */
-export type VerifyOutcome = CredentialVerificationResult;
 
 /**
  * Configuration for Signer
@@ -150,11 +119,13 @@ export interface SignerConfig {
   /** Default token expiry in seconds (default: 300) */
   defaultExpirySeconds?: number;
   /**
-   * The identity's saved ML-DSA-44 key (a 1312-byte public key and its
-   * 2560-byte secret key), for example from a key file. Without it a key is
-   * made on first post-quantum use and lasts for this process.
+   * The identity's saved ML-DSA key: ML-DSA-44 (a 1312-byte public key and
+   * its 2560-byte secret key) or ML-DSA-65 (1952 and 4032 bytes), for
+   * example from a key file. Without it the signer holds no post-quantum
+   * key: it signs only with `postQuantum: false`, and refuses otherwise. A
+   * key is never made up on the spot, because no verifier could know it.
    */
-  mldsa44Key?: { publicKey: Uint8Array; secretKey: Uint8Array };
+  mldsaKey?: { publicKey: Uint8Array; secretKey: Uint8Array };
   /**
    * The identity's SLH-DSA-SHA2-128s secret key (64 bytes, the #key-3 slot).
    * A signer that holds one adds an `slhdsa128-jcs-2024` proof to its
@@ -173,11 +144,6 @@ export interface VerifierConfig {
    * key may start a chain, and its key is found from the DID. An empty list or map trusts nobody.
    */
   trustedRoot?: string | string[] | Record<string, string | JWKKey>;
-  /**
-   * The earlier name of `trustedRoot`, for a map of trusted DIDs to their public keys. It keeps working. Give one of
-   * the two names, never both.
-   */
-  trustedRoots?: Record<string, string | JWKKey>;
   /** Clock skew tolerance in seconds (default: 30) */
   clockSkewSeconds?: number;
   /**
@@ -254,11 +220,19 @@ export interface SignOptions {
   /** Pre-built delegation chain to attach (advanced). */
   delegationChain?: DelegationLink[];
   /**
-   * For signPostQuantum (and signHybrid, its earlier name): the post-quantum
-   * proofs of the proof set, by cryptosuite name (`mldsa44-jcs-2024`,
-   * `slhdsa128-jcs-2024` or both). Left out, the set carries the ML-DSA-44
-   * proof, plus the SLH-DSA proof when the signer holds an SLH-DSA key. The
-   * Ed25519 proof is always there.
+   * Add the post-quantum proof (true by default): the credential then
+   * carries a proof set, the Ed25519 proof plus the ML-DSA proof of the key
+   * the signer holds (and SLH-DSA when it holds that key). `false` signs
+   * with the Ed25519 key alone. A signer with no ML-DSA key, or whose key is
+   * held elsewhere, refuses unless this is `false`.
+   */
+  postQuantum?: boolean;
+  /**
+   * The post-quantum proofs of the proof set, by cryptosuite name: the
+   * ML-DSA suite of the key held (`mldsa44-jcs-2024` or
+   * `mldsa65-jcs-2024`), `slhdsa128-jcs-2024`, or one of each. Left out, the
+   * set carries the ML-DSA proof, plus the SLH-DSA proof when the signer
+   * holds an SLH-DSA key. The Ed25519 proof is always there.
    */
   postQuantumSuites?: string[];
 }

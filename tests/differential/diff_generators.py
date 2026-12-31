@@ -266,7 +266,7 @@ def attenuation_cases(rnd: random.Random, n: int) -> List[Dict[str, Any]]:
             "clockSkewSeconds": 30,
         }
         if rnd.random() < 0.7:
-            req["trustedRoots"] = rnd.choice([["did:web:root"], ["did:web:other"], []])
+            req["trustedRoot"] = rnd.choice([["did:web:root"], ["did:web:other"], []])
         if rnd.random() < 0.3:
             req["budget"] = {
                 "maxDepth": rnd.randint(1, 4),
@@ -387,7 +387,7 @@ def decision_cases(rnd: random.Random, n: int) -> List[Dict[str, Any]]:
             ),
         }
         if rnd.random() < 0.3:
-            req["trustedRoots"] = rnd.choice(
+            req["trustedRoot"] = rnd.choice(
                 [[ROOT.did], [AGENT.did], ["agent.example"], [OTHER.did]]
             )
         if rnd.random() < 0.3:

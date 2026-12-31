@@ -87,8 +87,24 @@ class GuardTest {
         assertTrue(first.allowed());
         assertNull(first.reason());
         assertEquals("did:key:zA", first.issuer());
-        assertEquals("did:key:zA", first.passport().get("iss"));
+        assertEquals("did:key:zA", first.passport().get("issuer"));
         refused(gate.check("{}", READ), GuardReason.ALREADY_USED, null);
+    }
+
+    @Test
+    void thePassportRefusesTheOldIssuerName() {
+        Decision d = guard(FakeCore.mark("k", LATER)).check("{}", READ);
+        Map<String, Object> passport = d.passport();
+        for (Runnable read : new Runnable[] {
+            () -> passport.get("iss"),
+            () -> passport.containsKey("iss"),
+            () -> passport.getOrDefault("iss", "x"),
+        }) {
+            IllegalArgumentException e = assertThrows(IllegalArgumentException.class, read::run);
+            assertEquals("iss was renamed: use issuer", e.getMessage());
+        }
+        assertThrows(UnsupportedOperationException.class, () -> passport.put("issuer", "did:key:zB"));
+        assertEquals("did:key:zA", passport.get("issuer"));
     }
 
     @Test
@@ -1026,7 +1042,7 @@ class GuardTest {
     @Test
     void theToolsOwnSchemaCounts() {
         AgentIdentity boss = AgentIdentity.create(null);
-        Guard gate = new Guard(new Rules().target("crm").issuers(boss.did()).allow("read_customer", "**"),
+        Guard gate = new Guard(PinnedKeys.pin(new Rules().target("crm"), boss).issuers(boss.did()).allow("read_customer", "**"),
                 new Guard.Options().replayStore(new MemoryReplayStore()).log((line, d) -> { }));
         Supplier<String> signed = () -> boss.sign("read_customer", "crm", "customers/7");
         Guard.Tool tool = new Guard.Tool().resource("customers/{id}")
@@ -1066,7 +1082,7 @@ class GuardTest {
     void aSignedCallIsAllowedOnceAndNothingElseIs() throws Exception {
         AgentIdentity boss = AgentIdentity.create(null);
         AgentIdentity other = AgentIdentity.create(null);
-        Guard gate = new Guard(new Rules().target("crm").issuers(boss.did()).allow("read_customer", "customers/**"),
+        Guard gate = new Guard(PinnedKeys.pin(new Rules().target("crm"), boss).issuers(boss.did()).allow("read_customer", "customers/**"),
                 new Guard.Options().replayStore(new MemoryReplayStore()).log((line, d) -> { }));
         Call call = new Call("read_customer", "customers/7");
         String signed = boss.sign("read_customer", "crm", "customers/7");

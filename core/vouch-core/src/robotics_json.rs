@@ -329,6 +329,96 @@ fn opt_obj(s: Option<&str>) -> Result<Option<Value>> {
         _ => Ok(None),
     }
 }
+/// The members of a builder's params that say how it signs: the signer's
+/// ML-DSA key pair (standard base64, as an identity's keys hold it) and
+/// `postQuantum` (true when absent).
+const SIGNER_PARAMS: [&str; 3] = ["mldsaSecretKey", "mldsaPublicKey", "postQuantum"];
+
+/// Run a builder and sign what it makes with both proofs: the builder signs
+/// with the Ed25519 seed, and the ML-DSA proof of the key pair in `params`
+/// goes beside that proof. A builder signs both by default, so a request
+/// with no ML-DSA key pair is refused unless it says `postQuantum: false`,
+/// which keeps the Ed25519 proof alone.
+fn signed_both(params_json: &str, build: impl FnOnce(&str) -> Result<String>) -> Result<String> {
+    let mut p = parse(params_json)?;
+    let mut how = serde_json::Map::new();
+    if let Some(o) = p.as_object_mut() {
+        for k in SIGNER_PARAMS {
+            if let Some(v) = o.remove(k) {
+                how.insert(k.into(), v);
+            }
+        }
+    }
+    let mldsa = crate::hybrid::record_signer(&Value::Object(how.clone()), true)?;
+    let made = if how.is_empty() {
+        build(params_json)?
+    } else {
+        build(&p.to_string())?
+    };
+    match mldsa {
+        None => Ok(made),
+        Some(key) => Ok(with_mldsa_proof(&made, &key)?.to_string()),
+    }
+}
+
+/// `made` (a credential with one eddsa-jcs-2022 proof) with the ML-DSA proof
+/// of `key` beside that proof: a proof set over the same document, under
+/// the `#key-2` method of the Ed25519 proof's DID and with its `created`.
+pub(crate) fn with_mldsa_proof(made: &str, key: &crate::pq::MlDsaKeyPair) -> Result<Value> {
+    let mut doc: Value = crate::authority_state::parse_json_no_duplicates(made)?;
+    let obj = doc
+        .as_object_mut()
+        .ok_or_else(|| CoreError::Json("the builder did not answer a credential".into()))?;
+    let proof = match obj.remove("proof") {
+        Some(Value::Object(p)) => p,
+        _ => {
+            return Err(CoreError::Json(
+                "the builder's answer has no single proof to sign beside".into(),
+            ))
+        }
+    };
+    let text = |k: &str| {
+        proof
+            .get(k)
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string()
+    };
+    if text("cryptosuite") != crate::data_integrity::CRYPTOSUITE_ID {
+        return Err(CoreError::Json(
+            "the builder's proof is not eddsa-jcs-2022".into(),
+        ));
+    }
+    let method = crate::issuance::mldsa_verification_method(&text("verificationMethod"));
+    let created = text("created");
+    let base = Value::Object(obj.clone());
+    let mldsa = crate::hybrid::mldsa_member(&base, key, &method, &created)?;
+    obj.insert(
+        "proof".into(),
+        Value::Array(vec![Value::Object(proof), mldsa]),
+    );
+    Ok(doc)
+}
+
+/// The post-quantum rule of a check, from `{"mldsaKeys"?: {DID: ML-DSA
+/// Multikey ("u", base64url)}, "requirePostQuantum"?: bool}`. None, or a
+/// member left out, is the default: both proofs, with no ML-DSA key known.
+/// A credential of an issuer whose ML-DSA key is given needs its proof.
+fn rule_of(post_quantum_json: Option<&str>) -> Result<crate::root_of_trust::TrustPostQuantum> {
+    match post_quantum_json {
+        None => Ok(Default::default()),
+        Some(text) => {
+            let v = parse(text)?;
+            known_params(
+                &v,
+                "the post-quantum rule",
+                &["mldsaKeys", "requirePostQuantum"],
+            )?;
+            crate::root_of_trust::post_quantum_of(&v)
+        }
+    }
+}
+
 /// The key source for a facade call that checks an AUTHORITY credential (kill
 /// switch, lease, grant, scope, ...): with `issuer_did`, the key is trusted for
 /// that DID only; without it, the key is a bare key, which only a did:key
@@ -369,6 +459,12 @@ fn subj(opt: Option<Value>) -> String {
 // ---- identity -------------------------------------------------------------
 
 pub fn mint_robot_identity(robot_seed: &[u8], params_json: &str) -> Result<String> {
+    signed_both(params_json, |params_json| {
+        mint_robot_identity_ed25519(robot_seed, params_json)
+    })
+}
+
+fn mint_robot_identity_ed25519(robot_seed: &[u8], params_json: &str) -> Result<String> {
     let p = parse(params_json)?;
     known_params(
         &p,
@@ -414,7 +510,9 @@ pub fn verify_robot_identity(
     issuer_did: Option<&str>,
     hardware_root_mb: Option<&str>,
     now_iso: &str,
+    post_quantum_json: Option<&str>,
 ) -> Result<String> {
+    let rule = rule_of(post_quantum_json)?;
     let pin = match hardware_root_mb.filter(|m| !m.is_empty()) {
         Some(m) => {
             let decoded = crate::multikey::decode(m)?;
@@ -429,7 +527,7 @@ pub fn verify_robot_identity(
     };
     Ok(subj(r::verify_robot_identity(
         &parse(credential_json)?,
-        keys_self(robot_pub, issuer_did),
+        keys_self(robot_pub, issuer_did).with_rule(&rule),
         pin.as_deref(),
         now_iso,
     )?))
@@ -441,6 +539,12 @@ pub fn config_hash(config_json: &str) -> Result<String> {
 }
 
 pub fn build_provenance_attestation(signer_seed: &[u8], params_json: &str) -> Result<String> {
+    signed_both(params_json, |params_json| {
+        build_provenance_attestation_ed25519(signer_seed, params_json)
+    })
+}
+
+fn build_provenance_attestation_ed25519(signer_seed: &[u8], params_json: &str) -> Result<String> {
     let p = parse(params_json)?;
     known_params(
         &p,
@@ -480,11 +584,13 @@ pub fn verify_provenance_attestation(
     config_json: Option<&str>,
     issuer_did: Option<&str>,
     now_iso: &str,
+    post_quantum_json: Option<&str>,
 ) -> Result<String> {
+    let rule = rule_of(post_quantum_json)?;
     let config = opt_obj(config_json)?;
     Ok(subj(r::verify_provenance_attestation(
         &parse(attestation_json)?,
-        keys_self(public_key, issuer_did),
+        keys_self(public_key, issuer_did).with_rule(&rule),
         config.as_ref(),
         now_iso,
     )?))
@@ -492,6 +598,15 @@ pub fn verify_provenance_attestation(
 // ---- capability -----------------------------------------------------------
 
 pub fn build_physical_scope_credential(signer_seed: &[u8], params_json: &str) -> Result<String> {
+    signed_both(params_json, |params_json| {
+        build_physical_scope_credential_ed25519(signer_seed, params_json)
+    })
+}
+
+fn build_physical_scope_credential_ed25519(
+    signer_seed: &[u8],
+    params_json: &str,
+) -> Result<String> {
     let p = parse(params_json)?;
     known_params(
         &p,
@@ -536,11 +651,13 @@ pub fn check_physical_action(
     issuer_did: Option<&str>,
     robot_did: Option<&str>,
     now_iso: &str,
+    post_quantum_json: Option<&str>,
 ) -> Result<String> {
+    let rule = rule_of(post_quantum_json)?;
     let action = action_from(&parse(action_json)?)?;
     let scope = match r::verify_physical_scope_credential(
         &parse(scope_credential_json)?,
-        keys_for(public_key, issuer_did),
+        keys_for(public_key, issuer_did).with_rule(&rule),
         robot_did.filter(|d| !d.is_empty()),
         now_iso,
     )? {
@@ -565,10 +682,12 @@ pub fn verify_physical_scope_credential(
     issuer_did: Option<&str>,
     subject_did: Option<&str>,
     now_iso: &str,
+    post_quantum_json: Option<&str>,
 ) -> Result<String> {
+    let rule = rule_of(post_quantum_json)?;
     Ok(subj(r::verify_physical_scope_credential(
         &parse(credential_json)?,
-        keys_for(public_key, issuer_did),
+        keys_for(public_key, issuer_did).with_rule(&rule),
         subject_did.filter(|d| !d.is_empty()),
         now_iso,
     )?))
@@ -621,6 +740,12 @@ fn session_from_json(v: &Value) -> Result<r::BoundedSession> {
 }
 
 pub fn build_hello(signer_seed: &[u8], params_json: &str) -> Result<String> {
+    signed_both(params_json, |params_json| {
+        build_hello_ed25519(signer_seed, params_json)
+    })
+}
+
+fn build_hello_ed25519(signer_seed: &[u8], params_json: &str) -> Result<String> {
     let p = parse(params_json)?;
     known_params(
         &p,
@@ -654,6 +779,29 @@ pub fn build_accept(
     hello_public_key: &[u8],
     policy_json: &str,
     params_json: &str,
+    post_quantum_json: Option<&str>,
+) -> Result<String> {
+    // The hello is checked under the post-quantum rule before it is answered.
+    let rule = rule_of(post_quantum_json)?;
+    signed_both(params_json, |params_json| {
+        build_accept_ed25519(
+            signer_seed,
+            hello_json,
+            hello_public_key,
+            policy_json,
+            params_json,
+            &rule,
+        )
+    })
+}
+
+fn build_accept_ed25519(
+    signer_seed: &[u8],
+    hello_json: &str,
+    hello_public_key: &[u8],
+    policy_json: &str,
+    params_json: &str,
+    rule: &crate::root_of_trust::TrustPostQuantum,
 ) -> Result<String> {
     let pol = policy(Some(policy_json))?.unwrap_or_default();
     let p = parse(params_json)?;
@@ -690,7 +838,7 @@ pub fn build_accept(
     Ok(r::build_accept_with(
         signer_seed,
         &parse(hello_json)?,
-        keys_self(hello_public_key, hello_did.as_deref()),
+        keys_self(hello_public_key, hello_did.as_deref()).with_rule(rule),
         &pol,
         &params,
         limits,
@@ -701,6 +849,7 @@ pub fn build_accept(
 /// A: verify B's ACCEPT against the HELLO A sent, at `now_iso`.
 /// `accept_public_key` is trusted for `responder_did` (without it, only for a
 /// did:key responder). Returns the session JSON or `null`.
+#[allow(clippy::too_many_arguments)]
 pub fn verify_accept(
     accept_json: &str,
     accept_public_key: &[u8],
@@ -709,11 +858,13 @@ pub fn verify_accept(
     policy_json: Option<&str>,
     responder_did: Option<&str>,
     now_iso: &str,
+    post_quantum_json: Option<&str>,
 ) -> Result<String> {
+    let rule = rule_of(post_quantum_json)?;
     let pol = policy(policy_json)?;
     let session = r::verify_accept(
         &parse(accept_json)?,
-        keys_self(accept_public_key, responder_did),
+        keys_self(accept_public_key, responder_did).with_rule(&rule),
         &parse(hello_json)?,
         expected_nonce.filter(|n| !n.is_empty()),
         pol.as_ref(),
@@ -725,14 +876,22 @@ pub fn verify_accept(
         .to_string())
 }
 
+/// A: answer B's ACCEPT with a CONFIRM for `session_json`. `params_json`
+/// holds only the signer's ML-DSA key pair (`mldsaSecretKey`,
+/// `mldsaPublicKey`) or `postQuantum: false`, the same members every builder
+/// takes.
 pub fn build_confirm(
     signer_seed: &[u8],
     from_did: &str,
     session_json: &str,
     created: &str,
+    params_json: &str,
 ) -> Result<String> {
-    let session = session_from_json(&parse(session_json)?)?;
-    Ok(r::build_confirm(signer_seed, from_did, &session, created)?.to_string())
+    signed_both(params_json, |rest| {
+        known_params(&parse(rest)?, "build_confirm", &[])?;
+        let session = session_from_json(&parse(session_json)?)?;
+        Ok(r::build_confirm(signer_seed, from_did, &session, created)?.to_string())
+    })
 }
 
 /// B: verify A's CONFIRM against the ACCEPT B sent, at `now_iso`.
@@ -744,10 +903,12 @@ pub fn verify_confirm(
     accept_json: &str,
     initiator_did: Option<&str>,
     now_iso: &str,
+    post_quantum_json: Option<&str>,
 ) -> Result<bool> {
+    let rule = rule_of(post_quantum_json)?;
     r::verify_confirm(
         &parse(confirm_json)?,
-        keys_self(confirm_public_key, initiator_did),
+        keys_self(confirm_public_key, initiator_did).with_rule(&rule),
         &parse(accept_json)?,
         now_iso,
     )
@@ -798,6 +959,12 @@ pub(crate) fn verify_blackbox_chain_with(
 }
 
 pub fn build_killswitch_credential(authority_seed: &[u8], params_json: &str) -> Result<String> {
+    signed_both(params_json, |params_json| {
+        build_killswitch_credential_ed25519(authority_seed, params_json)
+    })
+}
+
+fn build_killswitch_credential_ed25519(authority_seed: &[u8], params_json: &str) -> Result<String> {
     let p = parse(params_json)?;
     known_params(
         &p,
@@ -831,11 +998,13 @@ pub fn verify_killswitch_credential(
     trusted_authorities_json: Option<&str>,
     issuer_did: Option<&str>,
     now_iso: &str,
+    post_quantum_json: Option<&str>,
 ) -> Result<String> {
+    let rule = rule_of(post_quantum_json)?;
     let trusted = trusted_set(trusted_authorities_json, "trustedAuthorities")?;
     Ok(subj(r::verify_killswitch_credential(
         &parse(credential_json)?,
-        keys_for(public_key, issuer_did),
+        keys_for(public_key, issuer_did).with_rule(&rule),
         trusted.as_ref(),
         now_iso,
     )?))
@@ -849,12 +1018,14 @@ pub fn verify_blackbox_head(
     robot_pub: &[u8],
     issuer_did: Option<&str>,
     now_iso: &str,
+    post_quantum_json: Option<&str>,
 ) -> Result<String> {
     verify_blackbox_head_with(
         params_json,
         robot_pub,
         issuer_did,
         now_iso,
+        post_quantum_json,
         LogLimits::DEFAULT,
     )
 }
@@ -864,8 +1035,10 @@ pub(crate) fn verify_blackbox_head_with(
     robot_pub: &[u8],
     issuer_did: Option<&str>,
     now_iso: &str,
+    post_quantum_json: Option<&str>,
     limits: LogLimits,
 ) -> Result<String> {
+    let rule = rule_of(post_quantum_json)?;
     let p = parse_long_with(params_json, limits)?;
     known_params(
         &p,
@@ -879,7 +1052,7 @@ pub(crate) fn verify_blackbox_head_with(
     r::verify_chain_segment(&mut progress, &entries, limits.max_bytes);
     let res = r::finish_chain_against_head_credential(
         &head,
-        keys_self(robot_pub, issuer_did),
+        keys_self(robot_pub, issuer_did).with_rule(&rule),
         &progress,
         now_iso,
     )?;
@@ -889,6 +1062,12 @@ pub(crate) fn verify_blackbox_head_with(
 /// Sign a black-box head. `params_json` is `{robotDid, logHead, entryCount,
 /// validFrom, validUntil?}`.
 pub fn build_blackbox_head(robot_seed: &[u8], params_json: &str) -> Result<String> {
+    signed_both(params_json, |params_json| {
+        build_blackbox_head_ed25519(robot_seed, params_json)
+    })
+}
+
+fn build_blackbox_head_ed25519(robot_seed: &[u8], params_json: &str) -> Result<String> {
     let p = parse(params_json)?;
     known_params(
         &p,
@@ -923,6 +1102,12 @@ pub fn build_blackbox_head(robot_seed: &[u8], params_json: &str) -> Result<Strin
 /// {from, to}, blackboxHead, entryCount, robotIdentity?, validSeconds?, validFrom,
 /// created}`. The robot DID is derived from `signer_seed`.
 pub fn build_safety_evidence(signer_seed: &[u8], params_json: &str) -> Result<String> {
+    signed_both(params_json, |params_json| {
+        build_safety_evidence_ed25519(signer_seed, params_json)
+    })
+}
+
+fn build_safety_evidence_ed25519(signer_seed: &[u8], params_json: &str) -> Result<String> {
     let p = parse(params_json)?;
     known_params(
         &p,
@@ -976,7 +1161,9 @@ pub fn verify_safety_evidence(
     entries_json: &str,
     issuer_did: Option<&str>,
     now_iso: &str,
+    post_quantum_json: Option<&str>,
 ) -> Result<String> {
+    let rule = rule_of(post_quantum_json)?;
     let credential = parse(credential_json)?;
     let entries = opt_obj(Some(entries_json))?;
     let entries_slice = match &entries {
@@ -989,7 +1176,7 @@ pub fn verify_safety_evidence(
     };
     let (ok, subject) = r::verify_safety_evidence(
         &credential,
-        keys_self(robot_pub, issuer_did),
+        keys_self(robot_pub, issuer_did).with_rule(&rule),
         entries_slice,
         now_iso,
     )?;
@@ -998,6 +1185,12 @@ pub fn verify_safety_evidence(
 // ---- passport -------------------------------------------------------------
 
 pub fn build_passport(signer_seed: &[u8], params_json: &str) -> Result<String> {
+    signed_both(params_json, |params_json| {
+        build_passport_ed25519(signer_seed, params_json)
+    })
+}
+
+fn build_passport_ed25519(signer_seed: &[u8], params_json: &str) -> Result<String> {
     let p = parse(params_json)?;
     known_params(
         &p,
@@ -1044,10 +1237,12 @@ pub fn verify_passport(
     public_key: &[u8],
     now_iso: &str,
     issuer_did: Option<&str>,
+    post_quantum_json: Option<&str>,
 ) -> Result<String> {
+    let rule = rule_of(post_quantum_json)?;
     Ok(subj(r::verify_passport(
         &parse(passport_json)?,
-        keys_for(public_key, issuer_did),
+        keys_for(public_key, issuer_did).with_rule(&rule),
         None,
         now_iso,
     )?))
@@ -1057,10 +1252,12 @@ pub fn verify_passport_uri(
     public_key: &[u8],
     now_iso: &str,
     issuer_did: Option<&str>,
+    post_quantum_json: Option<&str>,
 ) -> Result<String> {
+    let rule = rule_of(post_quantum_json)?;
     Ok(subj(r::verify_passport_uri(
         uri,
-        keys_for(public_key, issuer_did),
+        keys_for(public_key, issuer_did).with_rule(&rule),
         None,
         now_iso,
     )?))
@@ -1102,6 +1299,12 @@ pub fn validate_motion_digest(digest_json: &str) -> Result<bool> {
 }
 
 pub fn build_robot_heartbeat(robot_seed: &[u8], params_json: &str) -> Result<String> {
+    signed_both(params_json, |params_json| {
+        build_robot_heartbeat_ed25519(robot_seed, params_json)
+    })
+}
+
+fn build_robot_heartbeat_ed25519(robot_seed: &[u8], params_json: &str) -> Result<String> {
     let p = parse(params_json)?;
     known_params(
         &p,
@@ -1132,10 +1335,12 @@ pub fn verify_robot_heartbeat(
     robot_public_key: &[u8],
     issuer_did: Option<&str>,
     now_iso: &str,
+    post_quantum_json: Option<&str>,
 ) -> Result<String> {
+    let rule = rule_of(post_quantum_json)?;
     Ok(subj(r::verify_robot_heartbeat(
         &parse(credential_json)?,
-        keys_self(robot_public_key, issuer_did),
+        keys_self(robot_public_key, issuer_did).with_rule(&rule),
         now_iso,
     )?))
 }
@@ -1171,6 +1376,16 @@ pub fn build_status_list_entry(
 }
 
 pub fn attach_credential_status(
+    credential_json: &str,
+    signer_seed: &[u8],
+    params_json: &str,
+) -> Result<String> {
+    signed_both(params_json, |params_json| {
+        attach_credential_status_ed25519(credential_json, signer_seed, params_json)
+    })
+}
+
+fn attach_credential_status_ed25519(
     credential_json: &str,
     signer_seed: &[u8],
     params_json: &str,
@@ -1266,6 +1481,12 @@ pub fn summarize_entries(entries_json: &str, head: Option<&str>) -> Result<Strin
 }
 
 pub fn build_safety_record(signer_seed: &[u8], params_json: &str) -> Result<String> {
+    signed_both(params_json, |params_json| {
+        build_safety_record_ed25519(signer_seed, params_json)
+    })
+}
+
+fn build_safety_record_ed25519(signer_seed: &[u8], params_json: &str) -> Result<String> {
     let p = parse(params_json)?;
     known_params(
         &p,
@@ -1301,7 +1522,9 @@ pub fn verify_safety_record(
     entries_json: Option<&str>,
     issuer_did: Option<&str>,
     now_iso: &str,
+    post_quantum_json: Option<&str>,
 ) -> Result<String> {
+    let rule = rule_of(post_quantum_json)?;
     let entries = opt_obj(entries_json)?;
     let slice = match &entries {
         Some(Value::Array(a)) => Some(a.as_slice()),
@@ -1310,7 +1533,7 @@ pub fn verify_safety_record(
     };
     Ok(subj(r::verify_safety_record(
         &parse(credential_json)?,
-        keys_for(public_key, issuer_did),
+        keys_for(public_key, issuer_did).with_rule(&rule),
         r::SafetyRecordCheck {
             entries: slice,
             robot_did: None,
@@ -1378,6 +1601,12 @@ pub(crate) fn verify_perception_log_with(
 }
 
 pub fn build_perception_attestation(robot_seed: &[u8], params_json: &str) -> Result<String> {
+    signed_both(params_json, |params_json| {
+        build_perception_attestation_ed25519(robot_seed, params_json)
+    })
+}
+
+fn build_perception_attestation_ed25519(robot_seed: &[u8], params_json: &str) -> Result<String> {
     let p = parse(params_json)?;
     known_params(
         &p,
@@ -1421,14 +1650,16 @@ pub fn verify_perception_attestation(
     frame_mb: Option<&str>,
     issuer_did: Option<&str>,
     now_iso: &str,
+    post_quantum_json: Option<&str>,
 ) -> Result<String> {
+    let rule = rule_of(post_quantum_json)?;
     let frame = match frame_mb {
         Some(mb) if !mb.is_empty() => Some(r::unmb64(mb)?),
         _ => None,
     };
     Ok(subj(r::verify_perception_attestation(
         &parse(credential_json)?,
-        keys_self(public_key, issuer_did),
+        keys_self(public_key, issuer_did).with_rule(&rule),
         frame.as_deref(),
         now_iso,
     )?))
@@ -1442,7 +1673,9 @@ pub fn verify_perception_segment(
     public_key: &[u8],
     issuer_did: Option<&str>,
     now_iso: &str,
+    post_quantum_json: Option<&str>,
 ) -> Result<String> {
+    let rule = rule_of(post_quantum_json)?;
     let p = parse(params_json)?;
     known_params(
         &p,
@@ -1455,7 +1688,7 @@ pub fn verify_perception_segment(
     let res = r::verify_perception_segment(
         &entries,
         &att,
-        keys_self(public_key, issuer_did),
+        keys_self(public_key, issuer_did).with_rule(&rule),
         genesis.as_deref(),
         now_iso,
     )?;
@@ -1464,6 +1697,12 @@ pub fn verify_perception_segment(
 // ---- delegation lease -----------------------------------------------------
 
 pub fn build_delegation_lease(signer_seed: &[u8], params_json: &str) -> Result<String> {
+    signed_both(params_json, |params_json| {
+        build_delegation_lease_ed25519(signer_seed, params_json)
+    })
+}
+
+fn build_delegation_lease_ed25519(signer_seed: &[u8], params_json: &str) -> Result<String> {
     let p = parse(params_json)?;
     known_params(
         &p,
@@ -1501,11 +1740,13 @@ pub fn verify_delegation_lease(
     parent_scope_json: Option<&str>,
     issuer_did: Option<&str>,
     expected_robot: &str,
+    post_quantum_json: Option<&str>,
 ) -> Result<String> {
+    let rule = rule_of(post_quantum_json)?;
     let parent = opt_obj(parent_scope_json)?;
     Ok(subj(r::verify_delegation_lease(
         &parse(credential_json)?,
-        keys_for(public_key, issuer_did),
+        keys_for(public_key, issuer_did).with_rule(&rule),
         expected_robot,
         parent.as_ref(),
         None,
@@ -1515,7 +1756,12 @@ pub fn verify_delegation_lease(
 
 /// Verify a lease chain. `params_json` is `{leases: [...], publicKeys: {did:
 /// keyB64url}, expectedRobot, rootIssuers: [...], now?}`. Returns `{ok, leaf}`.
-pub fn verify_lease_chain(params_json: &str, host_now: &str) -> Result<String> {
+pub fn verify_lease_chain(
+    params_json: &str,
+    host_now: &str,
+    post_quantum_json: Option<&str>,
+) -> Result<String> {
+    let rule = rule_of(post_quantum_json)?;
     let p = parse(params_json)?;
     known_params(
         &p,
@@ -1535,7 +1781,7 @@ pub fn verify_lease_chain(params_json: &str, host_now: &str) -> Result<String> {
     let now = now_or(&p, host_now)?;
     let leaf = r::verify_lease_chain(
         &leases,
-        Keys::Map(&map),
+        Keys::Map(&map).with_rule(&rule),
         &gs(&p, "expectedRobot")?,
         &roots,
         &now,
@@ -1551,7 +1797,12 @@ pub fn verify_lease_chain(params_json: &str, host_now: &str) -> Result<String> {
 /// action, credential, publicKeys?: {did: keyB64url}, trustedIssuers?: [...],
 /// now?}`. The lease credential is verified again under `publicKeys` (or, with
 /// none, a did:key issuer named in `trustedIssuers`), so a re-dated copy fails.
-pub fn lease_permits(params_json: &str, host_now: &str) -> Result<bool> {
+pub fn lease_permits(
+    params_json: &str,
+    host_now: &str,
+    post_quantum_json: Option<&str>,
+) -> Result<bool> {
+    let rule = rule_of(post_quantum_json)?;
     let p = parse(params_json)?;
     known_params(
         &p,
@@ -1575,7 +1826,7 @@ pub fn lease_permits(params_json: &str, host_now: &str) -> Result<bool> {
         &subject,
         &action,
         credential.as_ref(),
-        keys.keys(),
+        keys.keys(&rule),
         trusted.as_ref(),
         &now,
     )
@@ -1584,6 +1835,12 @@ pub fn lease_permits(params_json: &str, host_now: &str) -> Result<bool> {
 // ---- physical quorum ------------------------------------------------------
 
 pub fn build_action_approval(approver_seed: &[u8], params_json: &str) -> Result<String> {
+    signed_both(params_json, |params_json| {
+        build_action_approval_ed25519(approver_seed, params_json)
+    })
+}
+
+fn build_action_approval_ed25519(approver_seed: &[u8], params_json: &str) -> Result<String> {
     let p = parse(params_json)?;
     known_params(
         &p,
@@ -1617,7 +1874,12 @@ pub fn build_action_approval(approver_seed: &[u8], params_json: &str) -> Result<
 /// supplies. A present field of the wrong type (a non-list `approvals` or
 /// `approverSet`, a non-integer `threshold`) is an error. Returns
 /// `{authorized, approvers: [...]}`.
-pub fn verify_action_authorization(params_json: &str, host_now: &str) -> Result<String> {
+pub fn verify_action_authorization(
+    params_json: &str,
+    host_now: &str,
+    post_quantum_json: Option<&str>,
+) -> Result<String> {
+    let rule = rule_of(post_quantum_json)?;
     use base64::engine::general_purpose::URL_SAFE_NO_PAD;
     use base64::Engine;
 
@@ -1675,6 +1937,7 @@ pub fn verify_action_authorization(params_json: &str, host_now: &str) -> Result<
         approver_set.as_ref(),
         oint(&p, "maxApprovalSeconds")?.unwrap_or(r::MAX_APPROVAL_SECONDS),
         &now,
+        Some(&rule),
     )?;
     Ok(json!({"authorized": authorized, "approvers": approvers}).to_string())
 }
@@ -1706,6 +1969,15 @@ fn owner_keys(v: &Value) -> Result<Vec<r::OwnerKey>> {
 }
 
 pub fn build_ownership_transfer(current_owner_seed: &[u8], params_json: &str) -> Result<String> {
+    signed_both(params_json, |params_json| {
+        build_ownership_transfer_ed25519(current_owner_seed, params_json)
+    })
+}
+
+fn build_ownership_transfer_ed25519(
+    current_owner_seed: &[u8],
+    params_json: &str,
+) -> Result<String> {
     let p = parse(params_json)?;
     known_params(
         &p,
@@ -1739,10 +2011,12 @@ pub fn verify_ownership_transfer(
     issuer_did: Option<&str>,
     robot_did: Option<&str>,
     now_iso: &str,
+    post_quantum_json: Option<&str>,
 ) -> Result<String> {
+    let rule = rule_of(post_quantum_json)?;
     Ok(subj(r::verify_ownership_transfer(
         &parse(credential_json)?,
-        keys_self(public_key, issuer_did),
+        keys_self(public_key, issuer_did).with_rule(&rule),
         robot_did.filter(|r| !r.is_empty()),
         now_iso,
     )?))
@@ -1753,7 +2027,12 @@ pub fn verify_ownership_transfer(
 /// Ed25519 public key as a base64url-no-pad string (the owners', and the
 /// robot's unless it is a did:key). Returns `{ok, currentOwner, lastOwner}`:
 /// `currentOwner` is set only when the robot's `custodyHead` confirmed it.
-pub fn verify_custody_chain(params_json: &str, host_now: &str) -> Result<String> {
+pub fn verify_custody_chain(
+    params_json: &str,
+    host_now: &str,
+    post_quantum_json: Option<&str>,
+) -> Result<String> {
+    let rule = rule_of(post_quantum_json)?;
     let p = parse(params_json)?;
     known_params(
         &p,
@@ -1794,6 +2073,7 @@ pub fn verify_custody_chain(params_json: &str, host_now: &str) -> Result<String>
         history_only,
         max_age_seconds: max_age,
         challenge: challenge.as_deref(),
+        rule: Some(&rule),
     };
     let res = r::verify_custody_chain(&transfers, &keys, &robot, origin.as_deref(), &now, &check)?;
     Ok(json!({
@@ -1807,6 +2087,16 @@ pub fn verify_custody_chain(params_json: &str, host_now: &str) -> Result<String>
 /// Build a robot's custody head. `params_json` is `{robotDid, owner,
 /// headTransferId?, attestedAt?, challenge?}`; `attestedAt` defaults to now.
 pub fn build_custody_head(robot_seed: &[u8], params_json: &str, host_now: &str) -> Result<String> {
+    signed_both(params_json, |params_json| {
+        build_custody_head_ed25519(robot_seed, params_json, host_now)
+    })
+}
+
+fn build_custody_head_ed25519(
+    robot_seed: &[u8],
+    params_json: &str,
+    host_now: &str,
+) -> Result<String> {
     let p = parse(params_json)?;
     known_params(
         &p,
@@ -1834,6 +2124,12 @@ pub fn build_custody_head(robot_seed: &[u8], params_json: &str, host_now: &str) 
     Ok(r::build_custody_head(robot_seed, &params)?.to_string())
 }
 pub fn build_key_rotation(old_key_seed: &[u8], params_json: &str) -> Result<String> {
+    signed_both(params_json, |params_json| {
+        build_key_rotation_ed25519(old_key_seed, params_json)
+    })
+}
+
+fn build_key_rotation_ed25519(old_key_seed: &[u8], params_json: &str) -> Result<String> {
     let p = parse(params_json)?;
     known_params(
         &p,
@@ -1856,10 +2152,12 @@ pub fn verify_key_rotation(
     old_public_key: &[u8],
     robot_did: Option<&str>,
     now_iso: &str,
+    post_quantum_json: Option<&str>,
 ) -> Result<String> {
+    let rule = rule_of(post_quantum_json)?;
     Ok(subj(r::verify_key_rotation(
         &parse(credential_json)?,
-        Keys::Bare(old_public_key),
+        Keys::Bare(old_public_key).with_rule(&rule),
         robot_did.filter(|r| !r.is_empty()),
         now_iso,
     )?))
@@ -1867,7 +2165,12 @@ pub fn verify_key_rotation(
 /// Verify a key history. `params_json` is `{rotations: [...], originKey,
 /// robotDid?, now?}`. Each rotation's key comes from its own multibase, so no
 /// key map is taken. Returns `{ok, currentKey}`.
-pub fn verify_key_history(params_json: &str, host_now: &str) -> Result<String> {
+pub fn verify_key_history(
+    params_json: &str,
+    host_now: &str,
+    post_quantum_json: Option<&str>,
+) -> Result<String> {
+    let rule = rule_of(post_quantum_json)?;
     let p = parse(params_json)?;
     known_params(
         &p,
@@ -1878,10 +2181,17 @@ pub fn verify_key_history(params_json: &str, host_now: &str) -> Result<String> {
     let origin_key = gs(&p, "originKey")?;
     let robot = gos(&p, "robotDid")?;
     let now = now_or(&p, host_now)?;
-    let (ok, current) = r::verify_key_history(&rotations, &origin_key, robot.as_deref(), &now)?;
+    let (ok, current) =
+        r::verify_key_history(&rotations, &origin_key, robot.as_deref(), &now, Some(&rule))?;
     Ok(json!({"ok": ok, "currentKey": current}).to_string())
 }
 pub fn build_decommission(signer_seed: &[u8], params_json: &str) -> Result<String> {
+    signed_both(params_json, |params_json| {
+        build_decommission_ed25519(signer_seed, params_json)
+    })
+}
+
+fn build_decommission_ed25519(signer_seed: &[u8], params_json: &str) -> Result<String> {
     let p = parse(params_json)?;
     known_params(
         &p,
@@ -1913,11 +2223,13 @@ pub fn verify_decommission(
     trusted_authorities_json: Option<&str>,
     issuer_did: Option<&str>,
     now_iso: &str,
+    post_quantum_json: Option<&str>,
 ) -> Result<String> {
+    let rule = rule_of(post_quantum_json)?;
     let trusted = trusted_set(trusted_authorities_json, "trustedAuthorities")?;
     Ok(subj(r::verify_decommission(
         &parse(credential_json)?,
-        keys_for(public_key, issuer_did),
+        keys_for(public_key, issuer_did).with_rule(&rule),
         trusted.as_ref(),
         None,
         now_iso,
@@ -1955,6 +2267,12 @@ pub fn report_digest(report_json: &str) -> Result<String> {
 /// robotDid, report, validFrom, validUntil?}` where `report` comes from
 /// [`check_conformance`].
 pub fn build_conformance_attestation(signer_seed: &[u8], params_json: &str) -> Result<String> {
+    signed_both(params_json, |params_json| {
+        build_conformance_attestation_ed25519(signer_seed, params_json)
+    })
+}
+
+fn build_conformance_attestation_ed25519(signer_seed: &[u8], params_json: &str) -> Result<String> {
     let p = parse(params_json)?;
     known_params(
         &p,
@@ -1983,10 +2301,12 @@ pub fn verify_conformance_attestation(
     public_key: &[u8],
     issuer_did: Option<&str>,
     now_iso: &str,
+    post_quantum_json: Option<&str>,
 ) -> Result<String> {
+    let rule = rule_of(post_quantum_json)?;
     Ok(subj(r::verify_conformance_attestation(
         &parse(credential_json)?,
-        keys_for(public_key, issuer_did),
+        keys_for(public_key, issuer_did).with_rule(&rule),
         None,
         None,
         now_iso,
@@ -2001,7 +2321,7 @@ pub fn sign_pq(
     mldsa_public: &[u8],
     created: &str,
 ) -> Result<String> {
-    let ml = crate::pq::MlDsa44KeyPair::from_bytes(mldsa_secret, mldsa_public)?;
+    let ml = crate::pq::MlDsaKeyPair::from_bytes(mldsa_secret, mldsa_public)?;
     Ok(r::sign_pq(&parse(credential_json)?, ed25519_seed, &ml, created)?.to_string())
 }
 
@@ -2009,43 +2329,45 @@ pub fn is_pq(credential_json: &str) -> Result<bool> {
     Ok(r::is_pq(&parse(credential_json)?))
 }
 
-/// Verify a hybrid robot credential. `mldsa44_public` is raw 1312-byte bytes or
+/// Verify a hybrid robot credential. `mldsa_public` is raw 1312-byte bytes or
 /// an ML-DSA-44 Multikey string carried as UTF-8 bytes.
 pub fn verify_pq(
     credential_json: &str,
     ed25519_public: &[u8],
-    mldsa44_public: &[u8],
+    mldsa_public: &[u8],
 ) -> Result<bool> {
-    let resolved = r::resolve_mldsa44_public(mldsa44_public)?;
+    let resolved = r::resolve_mldsa_public(mldsa_public)?;
     r::verify_pq(&parse(credential_json)?, ed25519_public, &resolved)
 }
 
-/// Dual verify auto-detected from the proof. `mldsa44_public`, when present, is
-/// raw 1312-byte bytes or an ML-DSA-44 Multikey string carried as UTF-8 bytes; a
-/// hybrid credential requires it, a classical credential ignores it.
+/// Dual verify auto-detected from the proof. `mldsa_public`, when present, is
+/// raw key bytes or an ML-DSA Multikey string carried as UTF-8 bytes; a
+/// hybrid credential requires it. A classical credential is refused unless
+/// `require_post_quantum` is false and no ML-DSA key is given.
 pub fn verify_robot_credential(
     credential_json: &str,
     ed25519_public: &[u8],
-    mldsa44_public: Option<&[u8]>,
+    mldsa_public: Option<&[u8]>,
     issuer_did: Option<&str>,
     now_iso: &str,
+    require_post_quantum: bool,
 ) -> Result<bool> {
     let cred = parse(credential_json)?;
     // An ML-DSA-44 source given as a JSON object is a {did: multikey} map.
     // Input of exactly the raw key length is always the raw key: a raw key
     // may begin with the byte `{`, and a map that names any key is longer
     // (one ML-DSA-44 Multikey alone is 1,796 characters).
-    if let Some(raw) = mldsa44_public
-        .filter(|b| b.len() != crate::pq::MLDSA44_PUBLIC_LEN && b.first() == Some(&b'{'))
-    {
+    if let Some(raw) = mldsa_public.filter(|b| {
+        crate::pq::MlDsaLevel::of_public_len(b.len()).is_none() && b.first() == Some(&b'{')
+    }) {
         crate::nesting::check_text(raw)?;
         let m: Value = serde_json::from_slice(raw)
-            .map_err(|e| CoreError::Json(format!("mldsa44 key map: {e}")))?;
+            .map_err(|e| CoreError::Json(format!("mldsa key map: {e}")))?;
         let mut map = alloc::collections::BTreeMap::new();
         for (d, k) in m.as_object().into_iter().flatten() {
             let k = k
                 .as_str()
-                .ok_or_else(|| CoreError::Json("mldsa44 key map values must be strings".into()))?;
+                .ok_or_else(|| CoreError::Json("mldsa key map values must be strings".into()))?;
             map.insert(d.clone(), k.as_bytes().to_vec());
         }
         return r::verify_robot_credential_keyed(
@@ -2054,14 +2376,16 @@ pub fn verify_robot_credential(
             Some(Keys::Map(&map)),
             None,
             now_iso,
+            require_post_quantum,
         );
     }
-    r::verify_robot_credential(
+    r::verify_robot_credential_with(
         &cred,
         keys_self(ed25519_public, issuer_did),
-        mldsa44_public,
+        mldsa_public,
         None,
         now_iso,
+        require_post_quantum,
     )
 }
 pub fn migrate_to_pq(
@@ -2071,13 +2395,19 @@ pub fn migrate_to_pq(
     mldsa_public: &[u8],
     created: &str,
 ) -> Result<String> {
-    let ml = crate::pq::MlDsa44KeyPair::from_bytes(mldsa_secret, mldsa_public)?;
+    let ml = crate::pq::MlDsaKeyPair::from_bytes(mldsa_secret, mldsa_public)?;
     Ok(r::migrate_to_pq(&parse(credential_json)?, ed25519_seed, &ml, created)?.to_string())
 }
 
 // ---- cross-embodiment identity continuity ---------------------------------
 
 pub fn build_embodiment(agent_seed: &[u8], params_json: &str) -> Result<String> {
+    signed_both(params_json, |params_json| {
+        build_embodiment_ed25519(agent_seed, params_json)
+    })
+}
+
+fn build_embodiment_ed25519(agent_seed: &[u8], params_json: &str) -> Result<String> {
     let p = parse(params_json)?;
     known_params(
         &p,
@@ -2108,10 +2438,12 @@ pub fn verify_embodiment(
     agent_public_key: &[u8],
     issuer_did: Option<&str>,
     now_iso: &str,
+    post_quantum_json: Option<&str>,
 ) -> Result<String> {
+    let rule = rule_of(post_quantum_json)?;
     Ok(subj(r::verify_embodiment(
         &parse(credential_json)?,
-        keys_self(agent_public_key, issuer_did),
+        keys_self(agent_public_key, issuer_did).with_rule(&rule),
         None,
         now_iso,
     )?))
@@ -2125,7 +2457,9 @@ pub fn verify_continuity_chain(
     params_json: &str,
     agent_public_key: &[u8],
     host_now: &str,
+    post_quantum_json: Option<&str>,
 ) -> Result<String> {
+    let rule = rule_of(post_quantum_json)?;
     let p = parse(params_json)?;
     known_params(
         &p,
@@ -2158,7 +2492,7 @@ pub fn verify_continuity_chain(
     let now = now_or(&p, host_now)?;
     let (ok, current) = r::verify_continuity_chain(
         &embodiments,
-        keys_self(agent_public_key, agent.as_deref()),
+        keys_self(agent_public_key, agent.as_deref()).with_rule(&rule),
         origin.as_deref(),
         roots.as_ref(),
         &now,
@@ -2210,6 +2544,12 @@ fn actor_keys(v: &Value) -> Result<Vec<r::ActorKey>> {
 }
 
 pub fn build_handoff(receiver_seed: &[u8], params_json: &str) -> Result<String> {
+    signed_both(params_json, |params_json| {
+        build_handoff_ed25519(receiver_seed, params_json)
+    })
+}
+
+fn build_handoff_ed25519(receiver_seed: &[u8], params_json: &str) -> Result<String> {
     let p = parse(params_json)?;
     known_params(
         &p,
@@ -2244,6 +2584,12 @@ pub fn build_handoff(receiver_seed: &[u8], params_json: &str) -> Result<String> 
 /// Build a signed custody release. `params_json` is `{releaserDid, taskId,
 /// toActor, releasedAt}`.
 pub fn build_release(releaser_seed: &[u8], params_json: &str) -> Result<String> {
+    signed_both(params_json, |params_json| {
+        build_release_ed25519(releaser_seed, params_json)
+    })
+}
+
+fn build_release_ed25519(releaser_seed: &[u8], params_json: &str) -> Result<String> {
     let p = parse(params_json)?;
     known_params(
         &p,
@@ -2265,10 +2611,12 @@ pub fn verify_handoff(
     receiver_public_key: &[u8],
     issuer_did: Option<&str>,
     now_iso: &str,
+    post_quantum_json: Option<&str>,
 ) -> Result<String> {
+    let rule = rule_of(post_quantum_json)?;
     Ok(subj(r::verify_handoff(
         &parse(credential_json)?,
-        keys_self(receiver_public_key, issuer_did),
+        keys_self(receiver_public_key, issuer_did).with_rule(&rule),
         r::HandoffCheck::default(),
         now_iso,
     )?))
@@ -2277,7 +2625,12 @@ pub fn verify_handoff(
 /// keyB64url, ...}, taskId, originActor?, requireRelease? (default true),
 /// now?}` where each `publicKeys` value is an actor's Ed25519 public key as a
 /// base64url-no-pad string. Returns `{ok, currentHolder}`.
-pub fn verify_handoff_chain(params_json: &str, host_now: &str) -> Result<String> {
+pub fn verify_handoff_chain(
+    params_json: &str,
+    host_now: &str,
+    post_quantum_json: Option<&str>,
+) -> Result<String> {
+    let rule = rule_of(post_quantum_json)?;
     let p = parse(params_json)?;
     known_params(
         &p,
@@ -2308,6 +2661,7 @@ pub fn verify_handoff_chain(params_json: &str, host_now: &str) -> Result<String>
         origin.as_deref(),
         require_release,
         &now,
+        Some(&rule),
     )?;
     Ok(json!({"ok": ok, "currentHolder": current}).to_string())
 }
@@ -2345,6 +2699,12 @@ pub fn locate_condition_change(params_json: &str) -> Result<String> {
 // ---- robot-to-infrastructure bounded access -------------------------------
 
 pub fn build_access_grant(operator_seed: &[u8], params_json: &str) -> Result<String> {
+    signed_both(params_json, |params_json| {
+        build_access_grant_ed25519(operator_seed, params_json)
+    })
+}
+
+fn build_access_grant_ed25519(operator_seed: &[u8], params_json: &str) -> Result<String> {
     let p = parse(params_json)?;
     known_params(
         &p,
@@ -2381,7 +2741,9 @@ pub fn verify_access_grant(
     credential_json: &str,
     operator_public_key: &[u8],
     host_now: &str,
+    post_quantum_json: Option<&str>,
 ) -> Result<String> {
+    let rule = rule_of(post_quantum_json)?;
     let p = parse(credential_json)?;
     let (grant, now, operator, trusted) = match p.get("grant") {
         Some(g) => (
@@ -2403,13 +2765,19 @@ pub fn verify_access_grant(
     // when its did:key operator is in `trustedOperators`.
     Ok(subj(r::verify_access_grant(
         &grant,
-        keys_for(operator_public_key, operator.as_deref()),
+        keys_for(operator_public_key, operator.as_deref()).with_rule(&rule),
         trusted.as_ref(),
         &now,
     )?))
 }
 
 pub fn build_access_request(robot_seed: &[u8], params_json: &str) -> Result<String> {
+    signed_both(params_json, |params_json| {
+        build_access_request_ed25519(robot_seed, params_json)
+    })
+}
+
+fn build_access_request_ed25519(robot_seed: &[u8], params_json: &str) -> Result<String> {
     let p = parse(params_json)?;
     known_params(
         &p,
@@ -2447,7 +2815,9 @@ pub fn authorize_access(
     operator_public_key: &[u8],
     robot_public_key: &[u8],
     host_now: &str,
+    post_quantum_json: Option<&str>,
 ) -> Result<String> {
+    let rule = rule_of(post_quantum_json)?;
     let p = parse(params_json)?;
     known_params(
         &p,
@@ -2486,8 +2856,8 @@ pub fn authorize_access(
     let res = r::authorize_access(
         &grant,
         &request,
-        keys_for(operator_public_key, operator.as_deref()),
-        keys_self(robot_public_key, robot.as_deref()),
+        keys_for(operator_public_key, operator.as_deref()).with_rule(&rule),
+        keys_self(robot_public_key, robot.as_deref()).with_rule(&rule),
         replay,
         &now,
     )?;
@@ -2532,6 +2902,12 @@ pub fn hash_fused_output(output: &[u8]) -> String {
 /// validFrom, validUntil?}` where `fusedOutputMb` is a multibase-encoded raw
 /// output.
 pub fn build_fused_attestation(robot_seed: &[u8], params_json: &str) -> Result<String> {
+    signed_both(params_json, |params_json| {
+        build_fused_attestation_ed25519(robot_seed, params_json)
+    })
+}
+
+fn build_fused_attestation_ed25519(robot_seed: &[u8], params_json: &str) -> Result<String> {
     let p = parse(params_json)?;
     known_params(
         &p,
@@ -2574,14 +2950,16 @@ pub fn verify_fused_attestation(
     fused_output_mb: Option<&str>,
     issuer_did: Option<&str>,
     now_iso: &str,
+    post_quantum_json: Option<&str>,
 ) -> Result<String> {
+    let rule = rule_of(post_quantum_json)?;
     let fused_output = match fused_output_mb {
         Some(mb) if !mb.is_empty() => Some(r::unmb64(mb)?),
         _ => None,
     };
     Ok(subj(r::verify_fused_attestation(
         &parse(credential_json)?,
-        keys_self(public_key, issuer_did),
+        keys_self(public_key, issuer_did).with_rule(&rule),
         fused_output.as_deref(),
         now_iso,
     )?))
@@ -2609,6 +2987,12 @@ pub fn verify_fusion_inputs(params_json: &str) -> Result<String> {
 /// metrics?, prevProof?, attestedAt?, validFrom, validUntil?}` where `metrics`, if
 /// present, is an object carried through into the subject unchanged.
 pub fn build_wear_attestation(robot_seed: &[u8], params_json: &str) -> Result<String> {
+    signed_both(params_json, |params_json| {
+        build_wear_attestation_ed25519(robot_seed, params_json)
+    })
+}
+
+fn build_wear_attestation_ed25519(robot_seed: &[u8], params_json: &str) -> Result<String> {
     let p = parse(params_json)?;
     known_params(
         &p,
@@ -2645,10 +3029,12 @@ pub fn verify_wear_attestation(
     public_key: &[u8],
     issuer_did: Option<&str>,
     now_iso: &str,
+    post_quantum_json: Option<&str>,
 ) -> Result<String> {
+    let rule = rule_of(post_quantum_json)?;
     Ok(subj(r::verify_wear_attestation(
         &parse(credential_json)?,
-        keys_self(public_key, issuer_did),
+        keys_self(public_key, issuer_did).with_rule(&rule),
         now_iso,
     )?))
 }
@@ -2658,7 +3044,13 @@ pub fn verify_wear_attestation(
 /// did:key robot).
 /// Returns `{ok, latest}` where `latest`, when `ok`, is the latest
 /// credentialSubject.
-pub fn verify_wear_chain(params_json: &str, public_key: &[u8], host_now: &str) -> Result<String> {
+pub fn verify_wear_chain(
+    params_json: &str,
+    public_key: &[u8],
+    host_now: &str,
+    post_quantum_json: Option<&str>,
+) -> Result<String> {
+    let rule = rule_of(post_quantum_json)?;
     let p = parse(params_json)?;
     known_params(
         &p,
@@ -2691,7 +3083,7 @@ pub fn verify_wear_chain(params_json: &str, public_key: &[u8], host_now: &str) -
     };
     let latest = r::verify_wear_chain(
         &attestations,
-        keys_self(public_key, robot.as_deref()),
+        keys_self(public_key, robot.as_deref()).with_rule(&rule),
         &now,
         &check,
     )?;
@@ -2719,6 +3111,12 @@ pub fn hash_capture(capture: &[u8]) -> String {
 /// Build a signed bystander consent token. `params_json` is `{bystanderDid,
 /// captureHash, robotDid, scope?, grantedAt, validUntil?}`.
 pub fn build_consent_token(bystander_seed: &[u8], params_json: &str) -> Result<String> {
+    signed_both(params_json, |params_json| {
+        build_consent_token_ed25519(bystander_seed, params_json)
+    })
+}
+
+fn build_consent_token_ed25519(bystander_seed: &[u8], params_json: &str) -> Result<String> {
     let p = parse(params_json)?;
     known_params(
         &p,
@@ -2753,7 +3151,9 @@ pub fn verify_consent_token(
     params_json: &str,
     bystander_public_key: &[u8],
     host_now: &str,
+    post_quantum_json: Option<&str>,
 ) -> Result<String> {
+    let rule = rule_of(post_quantum_json)?;
     let p = parse(params_json)?;
     known_params(
         &p,
@@ -2764,7 +3164,7 @@ pub fn verify_consent_token(
     let bystander = gos(&p, "bystanderDid")?;
     Ok(subj(r::verify_consent_token(
         &token,
-        keys_self(bystander_public_key, bystander.as_deref()),
+        keys_self(bystander_public_key, bystander.as_deref()).with_rule(&rule),
         &gs(&p, "captureHash")?,
         &gs(&p, "robotDid")?,
         &now_or(&p, host_now)?,
@@ -2775,6 +3175,12 @@ pub fn verify_consent_token(
 /// `{robotDid, captureHash, basis, consentTokens?, redactionHash?, validFrom,
 /// validUntil?}` where `consentTokens` is a list of signed token credentials.
 pub fn build_consent_evidence(robot_seed: &[u8], params_json: &str) -> Result<String> {
+    signed_both(params_json, |params_json| {
+        build_consent_evidence_ed25519(robot_seed, params_json)
+    })
+}
+
+fn build_consent_evidence_ed25519(robot_seed: &[u8], params_json: &str) -> Result<String> {
     let p = parse(params_json)?;
     known_params(
         &p,
@@ -2814,7 +3220,9 @@ pub fn verify_consent_evidence(
     params_json: &str,
     robot_public_key: &[u8],
     host_now: &str,
+    post_quantum_json: Option<&str>,
 ) -> Result<String> {
+    let rule = rule_of(post_quantum_json)?;
     let p = parse(params_json)?;
     known_params(
         &p,
@@ -2854,7 +3262,7 @@ pub fn verify_consent_evidence(
     let robot = gos(&p, "robotDid")?;
     Ok(subj(r::verify_consent_evidence(
         &evidence,
-        keys_self(robot_public_key, robot.as_deref()),
+        keys_self(robot_public_key, robot.as_deref()).with_rule(&rule),
         capture.as_deref(),
         consent_tokens.as_deref(),
         bystander_keys.as_deref(),
@@ -2883,6 +3291,12 @@ fn field(p: &Value, k: &str) -> Value {
 /// Build an `OperatingDomainCredential`. `{operatorDid, robotDid, domain,
 /// validFrom, validUntil?}`.
 pub fn build_odd_credential(operator_seed: &[u8], params_json: &str) -> Result<String> {
+    signed_both(params_json, |params_json| {
+        build_odd_credential_ed25519(operator_seed, params_json)
+    })
+}
+
+fn build_odd_credential_ed25519(operator_seed: &[u8], params_json: &str) -> Result<String> {
     let p = parse(params_json)?;
     known_params(
         &p,
@@ -2909,7 +3323,12 @@ pub fn build_odd_credential(operator_seed: &[u8], params_json: &str) -> Result<S
 
 /// `{credential, publicKeys, robotDid?, trustedOperators?, now?}` ->
 /// `{ok, domain}`.
-pub fn verify_odd_credential(params_json: &str, host_now: &str) -> Result<String> {
+pub fn verify_odd_credential(
+    params_json: &str,
+    host_now: &str,
+    post_quantum_json: Option<&str>,
+) -> Result<String> {
+    let rule = rule_of(post_quantum_json)?;
     let p = parse(params_json)?;
     known_params(
         &p,
@@ -2927,7 +3346,7 @@ pub fn verify_odd_credential(params_json: &str, host_now: &str) -> Result<String
         gostrs(&p, "trustedOperators")?.map(|v| v.into_iter().collect());
     let d = crate::robotics_domain::verify_odd_credential(
         &field(&p, "credential"),
-        Keys::Map(&map),
+        Keys::Map(&map).with_rule(&rule),
         gos(&p, "robotDid")?.as_deref(),
         trusted.as_ref(),
         &now_or(&p, host_now)?,
@@ -2946,6 +3365,12 @@ pub fn check_in_domain(params_json: &str) -> Result<String> {
 /// Build an `ODDConformanceAttestation`. `{robotDid, domain, observed,
 /// intervalIndex, validFrom, validUntil?}`.
 pub fn build_odd_conformance(robot_seed: &[u8], params_json: &str) -> Result<String> {
+    signed_both(params_json, |params_json| {
+        build_odd_conformance_ed25519(robot_seed, params_json)
+    })
+}
+
+fn build_odd_conformance_ed25519(robot_seed: &[u8], params_json: &str) -> Result<String> {
     let p = parse(params_json)?;
     known_params(
         &p,
@@ -2973,7 +3398,12 @@ pub fn build_odd_conformance(robot_seed: &[u8], params_json: &str) -> Result<Str
 }
 
 /// `{credential, publicKeys, domain, now?}` -> `{ok, subject}`.
-pub fn verify_odd_conformance(params_json: &str, host_now: &str) -> Result<String> {
+pub fn verify_odd_conformance(
+    params_json: &str,
+    host_now: &str,
+    post_quantum_json: Option<&str>,
+) -> Result<String> {
+    let rule = rule_of(post_quantum_json)?;
     let p = parse(params_json)?;
     known_params(
         &p,
@@ -2983,7 +3413,7 @@ pub fn verify_odd_conformance(params_json: &str, host_now: &str) -> Result<Strin
     let map = pk_map(&p)?;
     let s = crate::robotics_domain::verify_odd_conformance(
         &field(&p, "credential"),
-        Keys::Map(&map),
+        Keys::Map(&map).with_rule(&rule),
         &field(&p, "domain"),
         &now_or(&p, host_now)?,
     )?;
@@ -2993,6 +3423,12 @@ pub fn verify_odd_conformance(params_json: &str, host_now: &str) -> Result<Strin
 /// Build a `HumanHandoverCredential`. `{robotDid, recipient, objectId, forceN,
 /// speedMps, scope?, validFrom, validUntil?}`.
 pub fn build_human_handover(robot_seed: &[u8], params_json: &str) -> Result<String> {
+    signed_both(params_json, |params_json| {
+        build_human_handover_ed25519(robot_seed, params_json)
+    })
+}
+
+fn build_human_handover_ed25519(robot_seed: &[u8], params_json: &str) -> Result<String> {
     let p = parse(params_json)?;
     known_params(
         &p,
@@ -3023,7 +3459,12 @@ pub fn build_human_handover(robot_seed: &[u8], params_json: &str) -> Result<Stri
 }
 
 /// `{credential, publicKeys, scope?, now?}` -> `{ok, subject}`.
-pub fn verify_human_handover(params_json: &str, host_now: &str) -> Result<String> {
+pub fn verify_human_handover(
+    params_json: &str,
+    host_now: &str,
+    post_quantum_json: Option<&str>,
+) -> Result<String> {
+    let rule = rule_of(post_quantum_json)?;
     let p = parse(params_json)?;
     known_params(
         &p,
@@ -3034,7 +3475,7 @@ pub fn verify_human_handover(params_json: &str, host_now: &str) -> Result<String
     let scope = p.get("scope").filter(|v| !v.is_null()).cloned();
     let s = crate::robotics_domain::verify_human_handover(
         &field(&p, "credential"),
-        Keys::Map(&map),
+        Keys::Map(&map).with_rule(&rule),
         scope.as_ref(),
         &now_or(&p, host_now)?,
     )?;
@@ -3043,6 +3484,12 @@ pub fn verify_human_handover(params_json: &str, host_now: &str) -> Result<String
 
 /// Build a `HandoverAcknowledgement`. `{recipientDid, handover, validFrom}`.
 pub fn build_handover_ack(recipient_seed: &[u8], params_json: &str) -> Result<String> {
+    signed_both(params_json, |params_json| {
+        build_handover_ack_ed25519(recipient_seed, params_json)
+    })
+}
+
+fn build_handover_ack_ed25519(recipient_seed: &[u8], params_json: &str) -> Result<String> {
     let p = parse(params_json)?;
     known_params(
         &p,
@@ -3059,7 +3506,12 @@ pub fn build_handover_ack(recipient_seed: &[u8], params_json: &str) -> Result<St
 }
 
 /// `{credential, publicKeys, handover, now?}` -> `{ok, subject}`.
-pub fn verify_handover_ack(params_json: &str, host_now: &str) -> Result<String> {
+pub fn verify_handover_ack(
+    params_json: &str,
+    host_now: &str,
+    post_quantum_json: Option<&str>,
+) -> Result<String> {
+    let rule = rule_of(post_quantum_json)?;
     let p = parse(params_json)?;
     known_params(
         &p,
@@ -3069,7 +3521,7 @@ pub fn verify_handover_ack(params_json: &str, host_now: &str) -> Result<String> 
     let map = pk_map(&p)?;
     let s = crate::robotics_domain::verify_handover_ack(
         &field(&p, "credential"),
-        Keys::Map(&map),
+        Keys::Map(&map).with_rule(&rule),
         &field(&p, "handover"),
         &now_or(&p, host_now)?,
     )?;
@@ -3078,6 +3530,12 @@ pub fn verify_handover_ack(params_json: &str, host_now: &str) -> Result<String> 
 
 /// Sign a PAD-120 valid-set root. `{authorityDid, validIds, epoch, created}`.
 pub fn build_validity_root(authority_seed: &[u8], params_json: &str) -> Result<String> {
+    signed_both(params_json, |params_json| {
+        build_validity_root_ed25519(authority_seed, params_json)
+    })
+}
+
+fn build_validity_root_ed25519(authority_seed: &[u8], params_json: &str) -> Result<String> {
     let p = parse(params_json)?;
     known_params(
         &p,
@@ -3111,7 +3569,12 @@ pub fn build_validity_witness(params_json: &str) -> Result<String> {
 
 /// `{witness, signedRoot, publicKeys, credentialId, verifierEpoch, tier?,
 /// maxEpochGap?, seenEpoch?, now?}` -> `{ok, epoch}`.
-pub fn verify_validity_witness(params_json: &str, host_now: &str) -> Result<String> {
+pub fn verify_validity_witness(
+    params_json: &str,
+    host_now: &str,
+    post_quantum_json: Option<&str>,
+) -> Result<String> {
+    let rule = rule_of(post_quantum_json)?;
     let p = parse(params_json)?;
     known_params(
         &p,
@@ -3141,7 +3604,7 @@ pub fn verify_validity_witness(params_json: &str, host_now: &str) -> Result<Stri
     let (ok, epoch) = crate::robotics_dtn::verify_validity_witness(
         &field(&p, "witness"),
         &field(&p, "signedRoot"),
-        Keys::Map(&map),
+        Keys::Map(&map).with_rule(&rule),
         &gs(&p, "credentialId")?,
         gi(&p, "verifierEpoch")?,
         &gos(&p, "tier")?.unwrap_or_else(|| "critical".into()),
@@ -3155,7 +3618,12 @@ pub fn verify_validity_witness(params_json: &str, host_now: &str) -> Result<Stri
 /// `{tier, credentialStatus?, snapshot?, credentialIssuer, publicKeys, now?,
 /// budgetSeconds?, clockSkewSeconds?}` -> `{allow, tier, reason,
 /// stalenessSeconds, budgetSeconds}`.
-pub fn evaluate_snapshot_freshness(params_json: &str, host_now: &str) -> Result<String> {
+pub fn evaluate_snapshot_freshness(
+    params_json: &str,
+    host_now: &str,
+    post_quantum_json: Option<&str>,
+) -> Result<String> {
+    let rule = rule_of(post_quantum_json)?;
     let p = parse(params_json)?;
     known_params(
         &p,
@@ -3192,7 +3660,7 @@ pub fn evaluate_snapshot_freshness(params_json: &str, host_now: &str) -> Result<
         status.as_ref(),
         snapshot.as_ref(),
         &gs(&p, "credentialIssuer")?,
-        Keys::Map(&map),
+        Keys::Map(&map).with_rule(&rule),
         &now_or(&p, host_now)?,
         budget,
         skew,
@@ -3210,7 +3678,12 @@ pub fn evaluate_snapshot_freshness(params_json: &str, host_now: &str) -> Result<
 /// `{credential, statusList, statusPurpose?, publicKeys?, now?}` -> `{result}`.
 /// With `publicKeys` the list's signature must verify; errors (wrong list,
 /// wrong issuer, bad signature) are returned as errors.
-pub fn check_credential_status_signed(params_json: &str, host_now: &str) -> Result<String> {
+pub fn check_credential_status_signed(
+    params_json: &str,
+    host_now: &str,
+    post_quantum_json: Option<&str>,
+) -> Result<String> {
+    let rule = rule_of(post_quantum_json)?;
     let p = parse(params_json)?;
     known_params(
         &p,
@@ -3230,7 +3703,7 @@ pub fn check_credential_status_signed(params_json: &str, host_now: &str) -> Resu
             &field(&p, "credential"),
             &field(&p, "statusList"),
             &purpose,
-            Keys::Map(&map),
+            Keys::Map(&map).with_rule(&rule),
             &now_or(&p, host_now)?,
         )?
     } else {
@@ -3241,7 +3714,12 @@ pub fn check_credential_status_signed(params_json: &str, host_now: &str) -> Resu
 
 /// `{passport (object or vouch-passport: URI), publicKeys, trustedIssuers?,
 /// now?}` -> `{ok, summary}` with the summary carrying the verified `issuer`.
-pub fn verify_passport_summary(params_json: &str, host_now: &str) -> Result<String> {
+pub fn verify_passport_summary(
+    params_json: &str,
+    host_now: &str,
+    post_quantum_json: Option<&str>,
+) -> Result<String> {
+    let rule = rule_of(post_quantum_json)?;
     let p = parse(params_json)?;
     known_params(
         &p,
@@ -3253,7 +3731,7 @@ pub fn verify_passport_summary(params_json: &str, host_now: &str) -> Result<Stri
         gostrs(&p, "trustedIssuers")?.map(|v| v.into_iter().collect());
     let s = r::verify_passport_summary(
         &field(&p, "passport"),
-        Keys::Map(&map),
+        Keys::Map(&map).with_rule(&rule),
         trusted.as_ref(),
         &now_or(&p, host_now)?,
     )?;
@@ -3263,6 +3741,12 @@ pub fn verify_passport_summary(params_json: &str, host_now: &str) -> Result<Stri
 /// Build a `SwarmMembershipCredential`. `{coordinatorDid, swarmId, robotDid,
 /// role?, validFrom, validUntil?}`.
 pub fn build_swarm_membership(seed: &[u8], params_json: &str) -> Result<String> {
+    signed_both(params_json, |params_json| {
+        build_swarm_membership_ed25519(seed, params_json)
+    })
+}
+
+fn build_swarm_membership_ed25519(seed: &[u8], params_json: &str) -> Result<String> {
     let p = parse(params_json)?;
     known_params(
         &p,
@@ -3290,7 +3774,12 @@ pub fn build_swarm_membership(seed: &[u8], params_json: &str) -> Result<String> 
 }
 
 /// `{credential, publicKeys, swarmId?, coordinatorDid?, now?}` -> `{ok, subject}`.
-pub fn verify_swarm_membership(params_json: &str, host_now: &str) -> Result<String> {
+pub fn verify_swarm_membership(
+    params_json: &str,
+    host_now: &str,
+    post_quantum_json: Option<&str>,
+) -> Result<String> {
+    let rule = rule_of(post_quantum_json)?;
     let p = parse(params_json)?;
     known_params(
         &p,
@@ -3306,7 +3795,7 @@ pub fn verify_swarm_membership(params_json: &str, host_now: &str) -> Result<Stri
     let map = pk_map(&p)?;
     let s = crate::robotics_domain::verify_swarm_membership(
         &field(&p, "credential"),
-        Keys::Map(&map),
+        Keys::Map(&map).with_rule(&rule),
         gos(&p, "swarmId")?.as_deref(),
         gos(&p, "coordinatorDid")?.as_deref(),
         &now_or(&p, host_now)?,
@@ -3317,6 +3806,12 @@ pub fn verify_swarm_membership(params_json: &str, host_now: &str) -> Result<Stri
 /// Build a `CollectiveActionAttestation`. `{coordinatorDid, swarmId, action,
 /// participants, validFrom, validUntil?}`.
 pub fn build_collective_action(seed: &[u8], params_json: &str) -> Result<String> {
+    signed_both(params_json, |params_json| {
+        build_collective_action_ed25519(seed, params_json)
+    })
+}
+
+fn build_collective_action_ed25519(seed: &[u8], params_json: &str) -> Result<String> {
     let p = parse(params_json)?;
     known_params(
         &p,
@@ -3344,7 +3839,12 @@ pub fn build_collective_action(seed: &[u8], params_json: &str) -> Result<String>
 }
 
 /// `{credential, publicKeys, memberships?, now?}` -> `{ok, unverified}`.
-pub fn verify_collective_action(params_json: &str, host_now: &str) -> Result<String> {
+pub fn verify_collective_action(
+    params_json: &str,
+    host_now: &str,
+    post_quantum_json: Option<&str>,
+) -> Result<String> {
+    let rule = rule_of(post_quantum_json)?;
     let p = parse(params_json)?;
     known_params(
         &p,
@@ -3371,8 +3871,8 @@ pub fn verify_collective_action(params_json: &str, host_now: &str) -> Result<Str
         }
     }
     let keys = match &coordinator {
-        Some(c) if !map.contains_key(c) => Keys::Pinned(c),
-        _ => Keys::Map(&map),
+        Some(c) if !map.contains_key(c) => Keys::Pinned(c).with_rule(&rule),
+        _ => Keys::Map(&map).with_rule(&rule),
     };
     let (ok, unverified) = crate::robotics_domain::verify_collective_action(
         &credential,
@@ -3386,6 +3886,12 @@ pub fn verify_collective_action(params_json: &str, host_now: &str) -> Result<Str
 /// Build a `ControlHandoffCredential`. `{robotDid, fromController,
 /// toController, mode, validFrom, validUntil?, prevHandoffId?, credentialId}`.
 pub fn build_control_handoff(seed: &[u8], params_json: &str) -> Result<String> {
+    signed_both(params_json, |params_json| {
+        build_control_handoff_ed25519(seed, params_json)
+    })
+}
+
+fn build_control_handoff_ed25519(seed: &[u8], params_json: &str) -> Result<String> {
     let p = parse(params_json)?;
     known_params(
         &p,
@@ -3416,7 +3922,12 @@ pub fn build_control_handoff(seed: &[u8], params_json: &str) -> Result<String> {
 }
 
 /// `{credential, publicKeys, robotDid?, now?}` -> `{ok, subject}`.
-pub fn verify_control_handoff(params_json: &str, host_now: &str) -> Result<String> {
+pub fn verify_control_handoff(
+    params_json: &str,
+    host_now: &str,
+    post_quantum_json: Option<&str>,
+) -> Result<String> {
+    let rule = rule_of(post_quantum_json)?;
     let p = parse(params_json)?;
     known_params(
         &p,
@@ -3426,7 +3937,7 @@ pub fn verify_control_handoff(params_json: &str, host_now: &str) -> Result<Strin
     let map = pk_map(&p)?;
     let s = crate::robotics_domain::verify_control_handoff(
         &field(&p, "credential"),
-        Keys::Map(&map),
+        Keys::Map(&map).with_rule(&rule),
         gos(&p, "robotDid")?.as_deref(),
         &now_or(&p, host_now)?,
     )?;
@@ -3435,7 +3946,12 @@ pub fn verify_control_handoff(params_json: &str, host_now: &str) -> Result<Strin
 
 /// `{handoffs, publicKeys, robotDid, originController?, now?}` -> `{ok,
 /// currentController}`.
-pub fn verify_control_chain(params_json: &str, host_now: &str) -> Result<String> {
+pub fn verify_control_chain(
+    params_json: &str,
+    host_now: &str,
+    post_quantum_json: Option<&str>,
+) -> Result<String> {
+    let rule = rule_of(post_quantum_json)?;
     let p = parse(params_json)?;
     known_params(
         &p,
@@ -3451,7 +3967,7 @@ pub fn verify_control_chain(params_json: &str, host_now: &str) -> Result<String>
     let map = pk_map(&p)?;
     let (ok, cur) = crate::robotics_domain::verify_control_chain(
         &garr(&p, "handoffs")?,
-        Keys::Map(&map),
+        Keys::Map(&map).with_rule(&rule),
         &gs(&p, "robotDid")?,
         gos(&p, "originController")?.as_deref(),
         &now_or(&p, host_now)?,
@@ -3567,12 +4083,13 @@ impl KeyIn {
             given,
         })
     }
-    fn keys(&self) -> Keys<'_> {
-        if self.given {
+    fn keys<'a>(&'a self, rule: &'a crate::root_of_trust::TrustPostQuantum) -> Keys<'a> {
+        let keys = if self.given {
             Keys::Map(&self.map)
         } else {
             Keys::Embedded
-        }
+        };
+        keys.with_rule(rule)
     }
 }
 
@@ -3627,13 +4144,15 @@ fn collect(
     cred_type: &str,
     role: Option<&str>,
     now: &str,
+    rule: &crate::root_of_trust::TrustPostQuantum,
 ) -> Result<Vec<rvf::VerifiedPair>> {
     let members = trusted_of(p)?;
-    collect_with(p, k, keys, cred_type, role, now, members.as_ref())
+    collect_with(p, k, keys, cred_type, role, now, members.as_ref(), rule)
 }
 
 /// `collect` with an explicit member set (used by the predicates whose own
 /// member list doubles as the set when `trustedIssuers` is absent).
+#[allow(clippy::too_many_arguments)]
 fn collect_with(
     p: &Value,
     k: &str,
@@ -3642,12 +4161,13 @@ fn collect_with(
     role: Option<&str>,
     now: &str,
     members: Option<&HashSet<String>>,
+    rule: &crate::root_of_trust::TrustPostQuantum,
 ) -> Result<Vec<rvf::VerifiedPair>> {
     let creds = garr(p, k)?;
     let now_ns = rvf::require_now(now)?;
     Ok(rvf::collect_verified(
         &creds,
-        keys.keys(),
+        keys.keys(rule),
         cred_type,
         now_ns,
         rvf::Window::IfPresent,
@@ -3720,6 +4240,16 @@ pub fn build_revocation_accumulator_root(
     params_json: &str,
     host_now: &str,
 ) -> Result<String> {
+    signed_both(params_json, |params_json| {
+        build_revocation_accumulator_root_ed25519(seed, params_json, host_now)
+    })
+}
+
+fn build_revocation_accumulator_root_ed25519(
+    seed: &[u8],
+    params_json: &str,
+    host_now: &str,
+) -> Result<String> {
     let p = parse(params_json)?;
     known_params(
         &p,
@@ -3738,6 +4268,16 @@ pub fn build_revocation_accumulator_root(
 
 /// `{authorityDid, targetCredentialId, subjectDid, deadlineEpoch, created?}`.
 pub fn build_conditional_revocation(
+    seed: &[u8],
+    params_json: &str,
+    host_now: &str,
+) -> Result<String> {
+    signed_both(params_json, |params_json| {
+        build_conditional_revocation_ed25519(seed, params_json, host_now)
+    })
+}
+
+fn build_conditional_revocation_ed25519(
     seed: &[u8],
     params_json: &str,
     host_now: &str,
@@ -3768,6 +4308,16 @@ pub fn build_conditional_revocation(
 
 /// `{authorityDid, targetCredentialId, subjectDid, renewalEpoch, created?}`.
 pub fn build_revocation_renewal(seed: &[u8], params_json: &str, host_now: &str) -> Result<String> {
+    signed_both(params_json, |params_json| {
+        build_revocation_renewal_ed25519(seed, params_json, host_now)
+    })
+}
+
+fn build_revocation_renewal_ed25519(
+    seed: &[u8],
+    params_json: &str,
+    host_now: &str,
+) -> Result<String> {
     let p = parse(params_json)?;
     known_params(
         &p,
@@ -3793,7 +4343,12 @@ pub fn build_revocation_renewal(seed: &[u8], params_json: &str, host_now: &str) 
 }
 
 /// `{credential, publicKeys?, now?}` -> subject or null.
-pub fn verify_conditional_revocation(params_json: &str, host_now: &str) -> Result<String> {
+pub fn verify_conditional_revocation(
+    params_json: &str,
+    host_now: &str,
+    post_quantum_json: Option<&str>,
+) -> Result<String> {
+    let rule = rule_of(post_quantum_json)?;
     let p = parse(params_json)?;
     known_params(
         &p,
@@ -3803,7 +4358,7 @@ pub fn verify_conditional_revocation(params_json: &str, host_now: &str) -> Resul
     let k = KeyIn::from(&p, "publicKeys")?;
     Ok(subj(dtn::verify_conditional_revocation(
         &rval(&p, "credential")?,
-        k.keys(),
+        k.keys(&rule),
         &now_or(&p, host_now)?,
     )?))
 }
@@ -3811,7 +4366,12 @@ pub fn verify_conditional_revocation(params_json: &str, host_now: &str) -> Resul
 /// `{subject, currentEpoch, authorityDid?, renewals?, publicKeys?, now?}` ->
 /// bool. Renewals are signed `ConditionalRevocationRenewal` credentials,
 /// verified here.
-pub fn conditional_revocation_active(params_json: &str, host_now: &str) -> Result<String> {
+pub fn conditional_revocation_active(
+    params_json: &str,
+    host_now: &str,
+    post_quantum_json: Option<&str>,
+) -> Result<String> {
+    let rule = rule_of(post_quantum_json)?;
     let p = parse(params_json)?;
     known_params(
         &p,
@@ -3828,7 +4388,15 @@ pub fn conditional_revocation_active(params_json: &str, host_now: &str) -> Resul
     )?;
     let k = KeyIn::from(&p, "publicKeys")?;
     let now = now_or(&p, host_now)?;
-    let renewals = collect(&p, "renewals", &k, dtn::REVOCATION_RENEWAL_TYPE, None, &now)?;
+    let renewals = collect(
+        &p,
+        "renewals",
+        &k,
+        dtn::REVOCATION_RENEWAL_TYPE,
+        None,
+        &now,
+        &rule,
+    )?;
     Ok(b(dtn::conditional_revocation_active(
         &rval(&p, "subject")?,
         ri(&p, "currentEpoch")?,
@@ -3839,7 +4407,12 @@ pub fn conditional_revocation_active(params_json: &str, host_now: &str) -> Resul
 
 /// `{credentialId, proof, signedRoot, publicKeys?, verifierEpoch, tier?,
 /// maxEpochGap?, seenEpoch?, now?}` -> `{ok, epoch}`.
-pub fn verify_non_revocation(params_json: &str, host_now: &str) -> Result<String> {
+pub fn verify_non_revocation(
+    params_json: &str,
+    host_now: &str,
+    post_quantum_json: Option<&str>,
+) -> Result<String> {
+    let rule = rule_of(post_quantum_json)?;
     let p = parse(params_json)?;
     known_params(
         &p,
@@ -3861,7 +4434,7 @@ pub fn verify_non_revocation(params_json: &str, host_now: &str) -> Result<String
         &rs(&p, "credentialId")?,
         &rval(&p, "proof")?,
         &rval(&p, "signedRoot")?,
-        k.keys(),
+        k.keys(&rule),
         ri(&p, "verifierEpoch")?,
         &gos(&p, "tier")?.unwrap_or_else(|| dtn::CONSEQUENCE_CRITICAL.into()),
         oi(&p, "maxEpochGap")?,
@@ -3876,6 +4449,16 @@ pub fn verify_non_revocation(params_json: &str, host_now: &str) -> Result<String
 /// `{originatorDid, bundleId, payloadHash, intent, epoch, nonce, validWindow?:
 /// [from, until], created?}`.
 pub fn bind_credential_to_bundle(seed: &[u8], params_json: &str, host_now: &str) -> Result<String> {
+    signed_both(params_json, |params_json| {
+        bind_credential_to_bundle_ed25519(seed, params_json, host_now)
+    })
+}
+
+fn bind_credential_to_bundle_ed25519(
+    seed: &[u8],
+    params_json: &str,
+    host_now: &str,
+) -> Result<String> {
     let p = parse(params_json)?;
     known_params(
         &p,
@@ -3918,6 +4501,16 @@ pub fn bind_credential_to_bundle(seed: &[u8], params_json: &str, host_now: &str)
 
 /// `{relayDid, bundleId, previousCustodian?, epoch, created?}`.
 pub fn build_custody_transfer(seed: &[u8], params_json: &str, host_now: &str) -> Result<String> {
+    signed_both(params_json, |params_json| {
+        build_custody_transfer_ed25519(seed, params_json, host_now)
+    })
+}
+
+fn build_custody_transfer_ed25519(
+    seed: &[u8],
+    params_json: &str,
+    host_now: &str,
+) -> Result<String> {
     let p = parse(params_json)?;
     known_params(
         &p,
@@ -3944,7 +4537,12 @@ pub fn build_custody_transfer(seed: &[u8], params_json: &str, host_now: &str) ->
 
 /// `{credential, publicKeys?, payloadHash, verifierEpoch, expectedNonce?,
 /// seenNonces?, tier? (routine), maxEpochGap?, seenEpoch?, now?}` -> subject or null.
-pub fn verify_bundle_trust(params_json: &str, host_now: &str) -> Result<String> {
+pub fn verify_bundle_trust(
+    params_json: &str,
+    host_now: &str,
+    post_quantum_json: Option<&str>,
+) -> Result<String> {
+    let rule = rule_of(post_quantum_json)?;
     let p = parse(params_json)?;
     known_params(
         &p,
@@ -3966,7 +4564,7 @@ pub fn verify_bundle_trust(params_json: &str, host_now: &str) -> Result<String> 
     let mut rp = ReplayIn::from(&p, dtn::CONSEQUENCE_ROUTINE, true)?;
     Ok(subj(dtn::verify_bundle_trust(
         &rval(&p, "credential")?,
-        k.keys(),
+        k.keys(&rule),
         &rs(&p, "payloadHash")?,
         &mut rp.replay(),
         &now_or(&p, host_now)?,
@@ -3974,7 +4572,12 @@ pub fn verify_bundle_trust(params_json: &str, host_now: &str) -> Result<String> 
 }
 
 /// `{credential, publicKeys?, now?}` -> subject or null.
-pub fn verify_custody_transfer(params_json: &str, host_now: &str) -> Result<String> {
+pub fn verify_custody_transfer(
+    params_json: &str,
+    host_now: &str,
+    post_quantum_json: Option<&str>,
+) -> Result<String> {
+    let rule = rule_of(post_quantum_json)?;
     let p = parse(params_json)?;
     known_params(
         &p,
@@ -3984,13 +4587,18 @@ pub fn verify_custody_transfer(params_json: &str, host_now: &str) -> Result<Stri
     let k = KeyIn::from(&p, "publicKeys")?;
     Ok(subj(dtn::verify_custody_transfer(
         &rval(&p, "credential")?,
-        k.keys(),
+        k.keys(&rule),
         &now_or(&p, host_now)?,
     )?))
 }
 
 /// `{transfers, publicKeys?, bundleId, originator, now?}` -> bool.
-pub fn custody_chain_ok(params_json: &str, host_now: &str) -> Result<String> {
+pub fn custody_chain_ok(
+    params_json: &str,
+    host_now: &str,
+    post_quantum_json: Option<&str>,
+) -> Result<String> {
+    let rule = rule_of(post_quantum_json)?;
     let p = parse(params_json)?;
     known_params(
         &p,
@@ -4006,7 +4614,15 @@ pub fn custody_chain_ok(params_json: &str, host_now: &str) -> Result<String> {
     )?;
     let k = KeyIn::from(&p, "publicKeys")?;
     let now = now_or(&p, host_now)?;
-    let pairs = collect(&p, "transfers", &k, dtn::CUSTODY_TRANSFER_TYPE, None, &now)?;
+    let pairs = collect(
+        &p,
+        "transfers",
+        &k,
+        dtn::CUSTODY_TRANSFER_TYPE,
+        None,
+        &now,
+        &rule,
+    )?;
     Ok(b(dtn::custody_chain_ok(
         &pairs,
         &rs(&p, "bundleId")?,
@@ -4018,6 +4634,16 @@ pub fn custody_chain_ok(params_json: &str, host_now: &str) -> Result<String> {
 
 /// `{signerDid, sourceClass, sinceDisciplineS, uncertaintyS, epoch, nonce, created?}`.
 pub fn build_time_quality_attestation(
+    seed: &[u8],
+    params_json: &str,
+    host_now: &str,
+) -> Result<String> {
+    signed_both(params_json, |params_json| {
+        build_time_quality_attestation_ed25519(seed, params_json, host_now)
+    })
+}
+
+fn build_time_quality_attestation_ed25519(
     seed: &[u8],
     params_json: &str,
     host_now: &str,
@@ -4052,7 +4678,12 @@ pub fn build_time_quality_attestation(
 
 /// `{credential, publicKeys?, verifierEpoch, expectedNonce?, seenNonces?, tier?,
 /// maxEpochGap?, seenEpoch?, expectedSubject?, now?}` -> subject or null.
-pub fn verify_time_quality_attestation(params_json: &str, host_now: &str) -> Result<String> {
+pub fn verify_time_quality_attestation(
+    params_json: &str,
+    host_now: &str,
+    post_quantum_json: Option<&str>,
+) -> Result<String> {
+    let rule = rule_of(post_quantum_json)?;
     let p = parse(params_json)?;
     known_params(
         &p,
@@ -4074,7 +4705,7 @@ pub fn verify_time_quality_attestation(params_json: &str, host_now: &str) -> Res
     let mut rp = ReplayIn::from(&p, dtn::CONSEQUENCE_CRITICAL, true)?;
     Ok(subj(dtn::verify_time_quality_attestation(
         &rval(&p, "credential")?,
-        k.keys(),
+        k.keys(&rule),
         &mut rp.replay(),
         gos(&p, "expectedSubject")?.as_deref(),
         &now_or(&p, host_now)?,
@@ -4108,6 +4739,16 @@ pub fn schedule_problem(params_json: &str, _host_now: &str) -> Result<String> {
 
 /// `{authorityDid, subjectDid, steps, created?}`.
 pub fn build_autonomy_schedule(seed: &[u8], params_json: &str, host_now: &str) -> Result<String> {
+    signed_both(params_json, |params_json| {
+        build_autonomy_schedule_ed25519(seed, params_json, host_now)
+    })
+}
+
+fn build_autonomy_schedule_ed25519(
+    seed: &[u8],
+    params_json: &str,
+    host_now: &str,
+) -> Result<String> {
     let p = parse(params_json)?;
     known_params(
         &p,
@@ -4125,7 +4766,12 @@ pub fn build_autonomy_schedule(seed: &[u8], params_json: &str, host_now: &str) -
 }
 
 /// `{credential, publicKeys?, expectedSubject, now?}` -> subject or null.
-pub fn verify_autonomy_schedule(params_json: &str, host_now: &str) -> Result<String> {
+pub fn verify_autonomy_schedule(
+    params_json: &str,
+    host_now: &str,
+    post_quantum_json: Option<&str>,
+) -> Result<String> {
+    let rule = rule_of(post_quantum_json)?;
     let p = parse(params_json)?;
     known_params(
         &p,
@@ -4135,7 +4781,7 @@ pub fn verify_autonomy_schedule(params_json: &str, host_now: &str) -> Result<Str
     let k = KeyIn::from(&p, "publicKeys")?;
     Ok(subj(dtn::verify_autonomy_schedule(
         &rval(&p, "credential")?,
-        k.keys(),
+        k.keys(&rule),
         &rs(&p, "expectedSubject")?,
         &now_or(&p, host_now)?,
     )?))
@@ -4187,6 +4833,16 @@ pub fn build_integrity_risk_attestation(
     params_json: &str,
     host_now: &str,
 ) -> Result<String> {
+    signed_both(params_json, |params_json| {
+        build_integrity_risk_attestation_ed25519(seed, params_json, host_now)
+    })
+}
+
+fn build_integrity_risk_attestation_ed25519(
+    seed: &[u8],
+    params_json: &str,
+    host_now: &str,
+) -> Result<String> {
     let p = parse(params_json)?;
     known_params(
         &p,
@@ -4216,7 +4872,12 @@ pub fn build_integrity_risk_attestation(
 }
 
 /// Same request as [`verify_time_quality_attestation`] -> subject or null.
-pub fn verify_integrity_risk_attestation(params_json: &str, host_now: &str) -> Result<String> {
+pub fn verify_integrity_risk_attestation(
+    params_json: &str,
+    host_now: &str,
+    post_quantum_json: Option<&str>,
+) -> Result<String> {
+    let rule = rule_of(post_quantum_json)?;
     let p = parse(params_json)?;
     known_params(
         &p,
@@ -4238,7 +4899,7 @@ pub fn verify_integrity_risk_attestation(params_json: &str, host_now: &str) -> R
     let mut rp = ReplayIn::from(&p, dtn::CONSEQUENCE_CRITICAL, true)?;
     Ok(subj(dtn::verify_integrity_risk_attestation(
         &rval(&p, "credential")?,
-        k.keys(),
+        k.keys(&rule),
         &mut rp.replay(),
         gos(&p, "expectedSubject")?.as_deref(),
         &now_or(&p, host_now)?,
@@ -4247,7 +4908,12 @@ pub fn verify_integrity_risk_attestation(params_json: &str, host_now: &str) -> R
 
 /// `{attestations, publicKeys?, verifierEpoch, expectedSubject, tier?,
 /// maxEpochGap?, now?}` -> the newest subject, or null.
-pub fn verify_integrity_chain(params_json: &str, host_now: &str) -> Result<String> {
+pub fn verify_integrity_chain(
+    params_json: &str,
+    host_now: &str,
+    post_quantum_json: Option<&str>,
+) -> Result<String> {
+    let rule = rule_of(post_quantum_json)?;
     let p = parse(params_json)?;
     known_params(
         &p,
@@ -4269,7 +4935,7 @@ pub fn verify_integrity_chain(params_json: &str, host_now: &str) -> Result<Strin
     // hash and epoch of the last link it accepted).
     Ok(subj(dtn::verify_integrity_chain_since(
         &garr(&p, "attestations")?,
-        k.keys(),
+        k.keys(&rule),
         ri(&p, "verifierEpoch")?,
         &rs(&p, "expectedSubject")?,
         &gos(&p, "tier")?.unwrap_or_else(|| dtn::CONSEQUENCE_CRITICAL.into()),
@@ -4310,6 +4976,12 @@ pub fn integrity_authority_level(params_json: &str, _host_now: &str) -> Result<S
 
 /// `{relayDid, subjectDid, epoch, nonce, created?}`.
 pub fn build_freshness_token(seed: &[u8], params_json: &str, host_now: &str) -> Result<String> {
+    signed_both(params_json, |params_json| {
+        build_freshness_token_ed25519(seed, params_json, host_now)
+    })
+}
+
+fn build_freshness_token_ed25519(seed: &[u8], params_json: &str, host_now: &str) -> Result<String> {
     let p = parse(params_json)?;
     known_params(
         &p,
@@ -4329,7 +5001,12 @@ pub fn build_freshness_token(seed: &[u8], params_json: &str, host_now: &str) -> 
 
 /// `{credential, publicKeys?, expectedSubject, verifierEpoch, expectedNonce?,
 /// seenNonces?, tier?, maxEpochGap?, seenEpoch?, now?}` -> subject or null.
-pub fn verify_freshness_token(params_json: &str, host_now: &str) -> Result<String> {
+pub fn verify_freshness_token(
+    params_json: &str,
+    host_now: &str,
+    post_quantum_json: Option<&str>,
+) -> Result<String> {
+    let rule = rule_of(post_quantum_json)?;
     let p = parse(params_json)?;
     known_params(
         &p,
@@ -4351,7 +5028,7 @@ pub fn verify_freshness_token(params_json: &str, host_now: &str) -> Result<Strin
     let mut rp = ReplayIn::from(&p, dtn::CONSEQUENCE_CRITICAL, true)?;
     Ok(subj(dtn::verify_freshness_token(
         &rval(&p, "credential")?,
-        k.keys(),
+        k.keys(&rule),
         &rs(&p, "expectedSubject")?,
         &mut rp.replay(),
         &now_or(&p, host_now)?,
@@ -4475,6 +5152,12 @@ pub fn region_attenuates(params_json: &str, _host_now: &str) -> Result<String> {
 /// created?, validSeconds}`. `validSeconds` is required: the grant ends that
 /// many seconds after `created`.
 pub fn build_geoscoped_grant(seed: &[u8], params_json: &str, host_now: &str) -> Result<String> {
+    signed_both(params_json, |params_json| {
+        build_geoscoped_grant_ed25519(seed, params_json, host_now)
+    })
+}
+
+fn build_geoscoped_grant_ed25519(seed: &[u8], params_json: &str, host_now: &str) -> Result<String> {
     let p = parse(params_json)?;
     known_params(
         &p,
@@ -4518,7 +5201,12 @@ pub fn build_geoscoped_grant(seed: &[u8], params_json: &str, host_now: &str) -> 
 }
 
 /// `{credential, publicKeys?, parentRegion?, now?}` -> subject or null.
-pub fn verify_geoscoped_grant(params_json: &str, host_now: &str) -> Result<String> {
+pub fn verify_geoscoped_grant(
+    params_json: &str,
+    host_now: &str,
+    post_quantum_json: Option<&str>,
+) -> Result<String> {
+    let rule = rule_of(post_quantum_json)?;
     let p = parse(params_json)?;
     known_params(
         &p,
@@ -4528,7 +5216,7 @@ pub fn verify_geoscoped_grant(params_json: &str, host_now: &str) -> Result<Strin
     let k = KeyIn::from(&p, "publicKeys")?;
     Ok(subj(dtn::verify_geoscoped_grant(
         &rval(&p, "credential")?,
-        k.keys(),
+        k.keys(&rule),
         present(&p, "parentRegion"),
         &now_or(&p, host_now)?,
     )?))
@@ -4539,7 +5227,12 @@ pub fn verify_geoscoped_grant(params_json: &str, host_now: &str) -> Result<Strin
 /// the parties trusted to issue a root grant to their keys; `holderKeys`
 /// maps a parent holder that is not a did:key to its key (see
 /// [`dtn::verify_geoscoped_sub_grant`]).
-pub fn verify_geoscoped_sub_grant(params_json: &str, host_now: &str) -> Result<String> {
+pub fn verify_geoscoped_sub_grant(
+    params_json: &str,
+    host_now: &str,
+    post_quantum_json: Option<&str>,
+) -> Result<String> {
+    let rule = rule_of(post_quantum_json)?;
     let p = parse(params_json)?;
     known_params(
         &p,
@@ -4557,8 +5250,8 @@ pub fn verify_geoscoped_sub_grant(params_json: &str, host_now: &str) -> Result<S
     Ok(subj(dtn::verify_geoscoped_sub_grant(
         &rval(&p, "credential")?,
         &rval(&p, "parent")?,
-        roots.keys(),
-        holders.keys(),
+        roots.keys(&rule),
+        holders.keys(&rule),
         &now_or(&p, host_now)?,
     )?))
 }
@@ -4577,6 +5270,16 @@ pub fn geoscope_permits(params_json: &str, _host_now: &str) -> Result<String> {
 
 /// `{observerDid, targetDid, observerPosition, measuredRangeM, nonce, epoch, created?}`.
 pub fn build_range_observation(seed: &[u8], params_json: &str, host_now: &str) -> Result<String> {
+    signed_both(params_json, |params_json| {
+        build_range_observation_ed25519(seed, params_json, host_now)
+    })
+}
+
+fn build_range_observation_ed25519(
+    seed: &[u8],
+    params_json: &str,
+    host_now: &str,
+) -> Result<String> {
     let p = parse(params_json)?;
     known_params(
         &p,
@@ -4606,7 +5309,12 @@ pub fn build_range_observation(seed: &[u8], params_json: &str, host_now: &str) -
 }
 
 /// `{credential, publicKeys?, now?}` -> subject or null.
-pub fn verify_range_observation(params_json: &str, host_now: &str) -> Result<String> {
+pub fn verify_range_observation(
+    params_json: &str,
+    host_now: &str,
+    post_quantum_json: Option<&str>,
+) -> Result<String> {
+    let rule = rule_of(post_quantum_json)?;
     let p = parse(params_json)?;
     known_params(
         &p,
@@ -4616,12 +5324,16 @@ pub fn verify_range_observation(params_json: &str, host_now: &str) -> Result<Str
     let k = KeyIn::from(&p, "publicKeys")?;
     Ok(subj(dtn::verify_range_observation(
         &rval(&p, "credential")?,
-        k.keys(),
+        k.keys(&rule),
         &now_or(&p, host_now)?,
     )?))
 }
 
-fn range_pairs(p: &Value, host_now: &str) -> Result<Vec<rvf::VerifiedPair>> {
+fn range_pairs(
+    p: &Value,
+    host_now: &str,
+    rule: &crate::root_of_trust::TrustPostQuantum,
+) -> Result<Vec<rvf::VerifiedPair>> {
     let k = KeyIn::from(p, "publicKeys")?;
     let now = now_or(p, host_now)?;
     collect(
@@ -4631,12 +5343,18 @@ fn range_pairs(p: &Value, host_now: &str) -> Result<Vec<rvf::VerifiedPair>> {
         dtn::RANGE_OBSERVATION_TYPE,
         Some("observer"),
         &now,
+        rule,
     )
 }
 
 /// `{observations, publicKeys?, claimedPosition, toleranceM, targetDid?, now?}`
 /// -> the number of distinct consistent observers.
-pub fn count_consistent(params_json: &str, host_now: &str) -> Result<String> {
+pub fn count_consistent(
+    params_json: &str,
+    host_now: &str,
+    post_quantum_json: Option<&str>,
+) -> Result<String> {
+    let rule = rule_of(post_quantum_json)?;
     let p = parse(params_json)?;
     known_params(
         &p,
@@ -4651,7 +5369,7 @@ pub fn count_consistent(params_json: &str, host_now: &str) -> Result<String> {
             "now",
         ],
     )?;
-    let pairs = range_pairs(&p, host_now)?;
+    let pairs = range_pairs(&p, host_now, &rule)?;
     Ok(json!(dtn::count_consistent(
         &pairs,
         rv3(&p, "claimedPosition")?,
@@ -4662,7 +5380,12 @@ pub fn count_consistent(params_json: &str, host_now: &str) -> Result<String> {
 }
 
 /// [`count_consistent`] plus `threshold` -> bool.
-pub fn location_confirmed(params_json: &str, host_now: &str) -> Result<String> {
+pub fn location_confirmed(
+    params_json: &str,
+    host_now: &str,
+    post_quantum_json: Option<&str>,
+) -> Result<String> {
+    let rule = rule_of(post_quantum_json)?;
     let p = parse(params_json)?;
     known_params(
         &p,
@@ -4678,7 +5401,7 @@ pub fn location_confirmed(params_json: &str, host_now: &str) -> Result<String> {
             "now",
         ],
     )?;
-    let pairs = range_pairs(&p, host_now)?;
+    let pairs = range_pairs(&p, host_now, &rule)?;
     let threshold = usize::try_from(ri(&p, "threshold")?)
         .map_err(|_| wrong_type("threshold", "a non-negative whole number"))?;
     Ok(b(dtn::location_confirmed(
@@ -4692,6 +5415,16 @@ pub fn location_confirmed(params_json: &str, host_now: &str) -> Result<String> {
 
 /// `{combinerDid, targetDid, position, observerDids, epoch, created?}`.
 pub fn build_proof_of_location(seed: &[u8], params_json: &str, host_now: &str) -> Result<String> {
+    signed_both(params_json, |params_json| {
+        build_proof_of_location_ed25519(seed, params_json, host_now)
+    })
+}
+
+fn build_proof_of_location_ed25519(
+    seed: &[u8],
+    params_json: &str,
+    host_now: &str,
+) -> Result<String> {
     let p = parse(params_json)?;
     known_params(
         &p,
@@ -4762,6 +5495,12 @@ pub fn within_beam(params_json: &str, _host_now: &str) -> Result<String> {
 
 /// `{issuerDid, peerDid, nonce, pointing, beamwidthRad, created?}`.
 pub fn build_beam_presence(seed: &[u8], params_json: &str, host_now: &str) -> Result<String> {
+    signed_both(params_json, |params_json| {
+        build_beam_presence_ed25519(seed, params_json, host_now)
+    })
+}
+
+fn build_beam_presence_ed25519(seed: &[u8], params_json: &str, host_now: &str) -> Result<String> {
     let p = parse(params_json)?;
     known_params(
         &p,
@@ -4790,7 +5529,12 @@ pub fn build_beam_presence(seed: &[u8], params_json: &str, host_now: &str) -> Re
 
 /// `{credential, publicKeys?, peerDirection, maxBeamwidthRad?, expectedNonce?,
 /// seenNonces?, now?}` -> subject or null.
-pub fn verify_beam_presence(params_json: &str, host_now: &str) -> Result<String> {
+pub fn verify_beam_presence(
+    params_json: &str,
+    host_now: &str,
+    post_quantum_json: Option<&str>,
+) -> Result<String> {
+    let rule = rule_of(post_quantum_json)?;
     let p = parse(params_json)?;
     known_params(
         &p,
@@ -4813,7 +5557,7 @@ pub fn verify_beam_presence(params_json: &str, host_now: &str) -> Result<String>
     let mut rp = ReplayIn::from(&p, dtn::CONSEQUENCE_CRITICAL, false)?;
     Ok(subj(dtn::verify_beam_presence(
         &rval(&p, "credential")?,
-        k.keys(),
+        k.keys(&rule),
         rv3(&p, "peerDirection")?,
         gof(&p, "maxBeamwidthRad")?.unwrap_or(dtn::DEFAULT_MAX_BEAMWIDTH_RAD),
         &mut rp.replay(),
@@ -4869,6 +5613,16 @@ pub fn reachable_two_body(params_json: &str, _host_now: &str) -> Result<String> 
 
 /// `{signerDid, sceneNonce, feature, value, epoch, created?}`.
 pub fn build_perception_claim(seed: &[u8], params_json: &str, host_now: &str) -> Result<String> {
+    signed_both(params_json, |params_json| {
+        build_perception_claim_ed25519(seed, params_json, host_now)
+    })
+}
+
+fn build_perception_claim_ed25519(
+    seed: &[u8],
+    params_json: &str,
+    host_now: &str,
+) -> Result<String> {
     let p = parse(params_json)?;
     known_params(
         &p,
@@ -4896,7 +5650,12 @@ pub fn build_perception_claim(seed: &[u8], params_json: &str, host_now: &str) ->
 }
 
 /// `{credential, publicKeys?, now?}` -> subject or null.
-pub fn verify_perception_claim(params_json: &str, host_now: &str) -> Result<String> {
+pub fn verify_perception_claim(
+    params_json: &str,
+    host_now: &str,
+    post_quantum_json: Option<&str>,
+) -> Result<String> {
+    let rule = rule_of(post_quantum_json)?;
     let p = parse(params_json)?;
     known_params(
         &p,
@@ -4906,14 +5665,19 @@ pub fn verify_perception_claim(params_json: &str, host_now: &str) -> Result<Stri
     let k = KeyIn::from(&p, "publicKeys")?;
     Ok(subj(dtn::verify_perception_claim(
         &rval(&p, "credential")?,
-        k.keys(),
+        k.keys(&rule),
         &now_or(&p, host_now)?,
     )?))
 }
 
 /// `{claims, publicKeys?, tolerance, threshold, sceneNonce?, feature?, now?}` ->
 /// `{corroborated, flagged}`.
-pub fn cross_check_perception(params_json: &str, host_now: &str) -> Result<String> {
+pub fn cross_check_perception(
+    params_json: &str,
+    host_now: &str,
+    post_quantum_json: Option<&str>,
+) -> Result<String> {
+    let rule = rule_of(post_quantum_json)?;
     let p = parse(params_json)?;
     known_params(
         &p,
@@ -4938,6 +5702,7 @@ pub fn cross_check_perception(params_json: &str, host_now: &str) -> Result<Strin
         dtn::PERCEPTION_CLAIM_TYPE,
         Some("id"),
         &now,
+        &rule,
     )?;
     let threshold = usize::try_from(ri(&p, "threshold")?)
         .map_err(|_| wrong_type("threshold", "a non-negative whole number"))?;
@@ -4953,6 +5718,16 @@ pub fn cross_check_perception(params_json: &str, host_now: &str) -> Result<Strin
 
 /// `{signerDid, peerDid, outcome, epoch, created?}`.
 pub fn build_interaction_attestation(
+    seed: &[u8],
+    params_json: &str,
+    host_now: &str,
+) -> Result<String> {
+    signed_both(params_json, |params_json| {
+        build_interaction_attestation_ed25519(seed, params_json, host_now)
+    })
+}
+
+fn build_interaction_attestation_ed25519(
     seed: &[u8],
     params_json: &str,
     host_now: &str,
@@ -4975,7 +5750,12 @@ pub fn build_interaction_attestation(
 }
 
 /// `{credential, publicKeys?, now?}` -> subject or null.
-pub fn verify_interaction_attestation(params_json: &str, host_now: &str) -> Result<String> {
+pub fn verify_interaction_attestation(
+    params_json: &str,
+    host_now: &str,
+    post_quantum_json: Option<&str>,
+) -> Result<String> {
+    let rule = rule_of(post_quantum_json)?;
     let p = parse(params_json)?;
     known_params(
         &p,
@@ -4985,14 +5765,19 @@ pub fn verify_interaction_attestation(params_json: &str, host_now: &str) -> Resu
     let k = KeyIn::from(&p, "publicKeys")?;
     Ok(subj(dtn::verify_interaction_attestation(
         &rval(&p, "credential")?,
-        k.keys(),
+        k.keys(&rule),
         &now_or(&p, host_now)?,
     )?))
 }
 
 /// `{attestations, publicKeys?, nodeDid, currentEpoch, halfLifeEpochs,
 /// memberDids, positiveOutcomes? (ok, success, authenticated), now?}` -> standing.
-pub fn node_standing(params_json: &str, host_now: &str) -> Result<String> {
+pub fn node_standing(
+    params_json: &str,
+    host_now: &str,
+    post_quantum_json: Option<&str>,
+) -> Result<String> {
+    let rule = rule_of(post_quantum_json)?;
     let p = parse(params_json)?;
     known_params(
         &p,
@@ -5023,6 +5808,7 @@ pub fn node_standing(params_json: &str, host_now: &str) -> Result<String> {
         None,
         &now,
         trusted.as_ref(),
+        &rule,
     )?;
     let outcomes = gostrs(&p, "positiveOutcomes")?
         .unwrap_or_else(|| vec!["ok".into(), "success".into(), "authenticated".into()]);
@@ -5125,6 +5911,16 @@ pub fn build_presence_attestation(
     params_json: &str,
     host_now: &str,
 ) -> Result<String> {
+    signed_both(params_json, |params_json| {
+        build_presence_attestation_ed25519(seed, params_json, host_now)
+    })
+}
+
+fn build_presence_attestation_ed25519(
+    seed: &[u8],
+    params_json: &str,
+    host_now: &str,
+) -> Result<String> {
     let p = parse(params_json)?;
     known_params(
         &p,
@@ -5157,7 +5953,12 @@ pub fn build_presence_attestation(
 
 /// `{credential, publicKeys?, verifierPosition, maxToleranceM?, expectedNonce?,
 /// seenNonces?, now?}` -> subject or null.
-pub fn verify_presence_attestation(params_json: &str, host_now: &str) -> Result<String> {
+pub fn verify_presence_attestation(
+    params_json: &str,
+    host_now: &str,
+    post_quantum_json: Option<&str>,
+) -> Result<String> {
+    let rule = rule_of(post_quantum_json)?;
     let p = parse(params_json)?;
     known_params(
         &p,
@@ -5180,7 +5981,7 @@ pub fn verify_presence_attestation(params_json: &str, host_now: &str) -> Result<
     let mut rp = ReplayIn::from(&p, dtn::CONSEQUENCE_CRITICAL, false)?;
     Ok(subj(dtn::verify_presence_attestation(
         &rval(&p, "credential")?,
-        k.keys(),
+        k.keys(&rule),
         rv3(&p, "verifierPosition")?,
         gof(&p, "maxToleranceM")?.unwrap_or(dtn::DEFAULT_MAX_TOLERANCE_M),
         &mut rp.replay(),
@@ -5198,7 +5999,12 @@ pub fn provenance_attestation_id(params_json: &str, _host_now: &str) -> Result<S
 }
 
 /// `{attestations, publicKeys?, robotDid, now?}` -> the newest subject, or null.
-pub fn verify_provenance_chain(params_json: &str, host_now: &str) -> Result<String> {
+pub fn verify_provenance_chain(
+    params_json: &str,
+    host_now: &str,
+    post_quantum_json: Option<&str>,
+) -> Result<String> {
+    let rule = rule_of(post_quantum_json)?;
     let p = parse(params_json)?;
     known_params(
         &p,
@@ -5208,7 +6014,7 @@ pub fn verify_provenance_chain(params_json: &str, host_now: &str) -> Result<Stri
     let k = KeyIn::from(&p, "publicKeys")?;
     Ok(subj(r::verify_provenance_chain(
         &garr(&p, "attestations")?,
-        k.keys(),
+        k.keys(&rule),
         &rs(&p, "robotDid")?,
         &now_or(&p, host_now)?,
     )?))
@@ -5218,6 +6024,16 @@ pub fn verify_provenance_chain(params_json: &str, host_now: &str) -> Result<Stri
 
 /// `{observerDid, targetDid, reason, evidenceRef, epoch, created?}`.
 pub fn build_distress_attestation(
+    seed: &[u8],
+    params_json: &str,
+    host_now: &str,
+) -> Result<String> {
+    signed_both(params_json, |params_json| {
+        build_distress_attestation_ed25519(seed, params_json, host_now)
+    })
+}
+
+fn build_distress_attestation_ed25519(
     seed: &[u8],
     params_json: &str,
     host_now: &str,
@@ -5249,7 +6065,12 @@ pub fn build_distress_attestation(
 }
 
 /// `{credential, publicKeys?, now?}` -> subject or null.
-pub fn verify_distress_attestation(params_json: &str, host_now: &str) -> Result<String> {
+pub fn verify_distress_attestation(
+    params_json: &str,
+    host_now: &str,
+    post_quantum_json: Option<&str>,
+) -> Result<String> {
+    let rule = rule_of(post_quantum_json)?;
     let p = parse(params_json)?;
     known_params(
         &p,
@@ -5259,7 +6080,7 @@ pub fn verify_distress_attestation(params_json: &str, host_now: &str) -> Result<
     let k = KeyIn::from(&p, "publicKeys")?;
     Ok(subj(dtn::verify_distress_attestation(
         &rval(&p, "credential")?,
-        k.keys(),
+        k.keys(&rule),
         &now_or(&p, host_now)?,
     )?))
 }
@@ -5267,7 +6088,12 @@ pub fn verify_distress_attestation(params_json: &str, host_now: &str) -> Result<
 /// `{credentials, publicKeys?, targetDid, threshold, members, window: [from,
 /// to], dedupeByKey?, now?}` -> bool. With `dedupeByKey`, member DIDs sharing
 /// one key count once.
-pub fn is_quarantined(params_json: &str, host_now: &str) -> Result<String> {
+pub fn is_quarantined(
+    params_json: &str,
+    host_now: &str,
+    post_quantum_json: Option<&str>,
+) -> Result<String> {
+    let rule = rule_of(post_quantum_json)?;
     let p = parse(params_json)?;
     known_params(
         &p,
@@ -5298,6 +6124,7 @@ pub fn is_quarantined(params_json: &str, host_now: &str) -> Result<String> {
         Some("observer"),
         &now,
         trusted.as_ref(),
+        &rule,
     )?;
     let threshold = usize::try_from(ri(&p, "threshold")?)
         .map_err(|_| wrong_type("threshold", "a non-negative whole number"))?;
@@ -5313,6 +6140,16 @@ pub fn is_quarantined(params_json: &str, host_now: &str) -> Result<String> {
 
 /// `{anchorDid, scope, change, epoch, failureDomain, created?}`.
 pub fn build_trust_state_update(seed: &[u8], params_json: &str, host_now: &str) -> Result<String> {
+    signed_both(params_json, |params_json| {
+        build_trust_state_update_ed25519(seed, params_json, host_now)
+    })
+}
+
+fn build_trust_state_update_ed25519(
+    seed: &[u8],
+    params_json: &str,
+    host_now: &str,
+) -> Result<String> {
     let p = parse(params_json)?;
     known_params(
         &p,
@@ -5340,7 +6177,12 @@ pub fn build_trust_state_update(seed: &[u8], params_json: &str, host_now: &str) 
 }
 
 /// `{credential, publicKeys?, now?}` -> subject or null.
-pub fn verify_trust_state_update(params_json: &str, host_now: &str) -> Result<String> {
+pub fn verify_trust_state_update(
+    params_json: &str,
+    host_now: &str,
+    post_quantum_json: Option<&str>,
+) -> Result<String> {
+    let rule = rule_of(post_quantum_json)?;
     let p = parse(params_json)?;
     known_params(
         &p,
@@ -5350,7 +6192,7 @@ pub fn verify_trust_state_update(params_json: &str, host_now: &str) -> Result<St
     let k = KeyIn::from(&p, "publicKeys")?;
     Ok(subj(dtn::verify_trust_state_update(
         &rval(&p, "credential")?,
-        k.keys(),
+        k.keys(&rule),
         &now_or(&p, host_now)?,
     )?))
 }
@@ -5358,7 +6200,12 @@ pub fn verify_trust_state_update(params_json: &str, host_now: &str) -> Result<St
 /// `{updates, anchors: {did: {x (base64url key), domain}}, currentEpoch,
 /// threshold, accepted?: [[scope, epoch]], now?}` -> `{accepted, recorded}`,
 /// where `recorded` is the updated accepted set to keep for the next call.
-pub fn accept_trust_state_update(params_json: &str, host_now: &str) -> Result<String> {
+pub fn accept_trust_state_update(
+    params_json: &str,
+    host_now: &str,
+    post_quantum_json: Option<&str>,
+) -> Result<String> {
+    let rule = rule_of(post_quantum_json)?;
     use base64::engine::general_purpose::URL_SAFE_NO_PAD;
     use base64::Engine;
     let p = parse(params_json)?;
@@ -5415,6 +6262,7 @@ pub fn accept_trust_state_update(params_json: &str, host_now: &str) -> Result<St
         threshold,
         Some(&mut accepted),
         &now_or(&p, host_now)?,
+        Some(&rule),
     )?;
     let mut recorded: Vec<(String, i64)> = accepted.into_iter().collect();
     recorded.sort();
@@ -5424,6 +6272,16 @@ pub fn accept_trust_state_update(params_json: &str, host_now: &str) -> Result<St
 /// `{authorityDid, missionCredentialId, memberDids, threshold, epochWindow:
 /// [from, to], created?}`.
 pub fn build_key_continuity_predelegation(
+    seed: &[u8],
+    params_json: &str,
+    host_now: &str,
+) -> Result<String> {
+    signed_both(params_json, |params_json| {
+        build_key_continuity_predelegation_ed25519(seed, params_json, host_now)
+    })
+}
+
+fn build_key_continuity_predelegation_ed25519(
     seed: &[u8],
     params_json: &str,
     host_now: &str,
@@ -5458,6 +6316,16 @@ pub fn build_key_continuity_predelegation(
 
 /// `{memberDid, reissuanceId, supersedes, epoch, created?}`.
 pub fn build_continuity_approval(seed: &[u8], params_json: &str, host_now: &str) -> Result<String> {
+    signed_both(params_json, |params_json| {
+        build_continuity_approval_ed25519(seed, params_json, host_now)
+    })
+}
+
+fn build_continuity_approval_ed25519(
+    seed: &[u8],
+    params_json: &str,
+    host_now: &str,
+) -> Result<String> {
     let p = parse(params_json)?;
     known_params(
         &p,
@@ -5484,7 +6352,12 @@ pub fn build_continuity_approval(seed: &[u8], params_json: &str, host_now: &str)
 
 /// `{predelegation, authorityKeys, reissuanceId, supersedes, approvals,
 /// memberKeys, supersededCredential, reissuedCredential, now?}` -> bool.
-pub fn verify_key_continuity(params_json: &str, host_now: &str) -> Result<String> {
+pub fn verify_key_continuity(
+    params_json: &str,
+    host_now: &str,
+    post_quantum_json: Option<&str>,
+) -> Result<String> {
+    let rule = rule_of(post_quantum_json)?;
     let p = parse(params_json)?;
     known_params(
         &p,
@@ -5505,7 +6378,7 @@ pub fn verify_key_continuity(params_json: &str, host_now: &str) -> Result<String
     let members = KeyIn::from(&p, "memberKeys")?;
     Ok(b(dtn::verify_key_continuity(
         &rval(&p, "predelegation")?,
-        auth.keys(),
+        auth.keys(&rule),
         &rs(&p, "reissuanceId")?,
         &rs(&p, "supersedes")?,
         &garr(&p, "approvals")?,
@@ -5535,8 +6408,12 @@ pub fn preserves_or_narrows(params_json: &str, _host_now: &str) -> Result<String
 // root_identity -------------------------------------------------------------
 
 /// `{robotDid, hardwareKeyMultibase, attributes, validSeconds, validFrom?,
-/// created?, credentialStatus?, credentialId, hardwareRootKeyMultibase?}`.
-/// `validFrom` and `created` default to the host clock.
+/// created?, credentialStatus?, credentialId, hardwareRootKeyMultibase?,
+/// mldsaSecretKey?, mldsaPublicKey?, postQuantum?}`. `validFrom` and
+/// `created` default to the host clock. The credential carries two proofs
+/// by default, Ed25519 and ML-DSA, so the issuer's ML-DSA key pair (standard
+/// base64, as in an identity's keys) is required; `postQuantum: false` signs
+/// with the Ed25519 key alone.
 pub fn build_robot_identity(seed: &[u8], params_json: &str, host_now: &str) -> Result<String> {
     let p = parse(params_json)?;
     known_params(
@@ -5549,6 +6426,9 @@ pub fn build_robot_identity(seed: &[u8], params_json: &str, host_now: &str) -> R
             "credentialStatus",
             "hardwareKeyMultibase",
             "hardwareRootKeyMultibase",
+            "mldsaPublicKey",
+            "mldsaSecretKey",
+            "postQuantum",
             "robotDid",
             "validFrom",
             "validSeconds",
@@ -5556,6 +6436,7 @@ pub fn build_robot_identity(seed: &[u8], params_json: &str, host_now: &str) -> R
         ],
     )?;
     let created = created_or(&p, host_now)?;
+    let mldsa = crate::hybrid::record_signer(&p, true)?;
     Ok(r::build_robot_identity(
         seed,
         &rs(&p, "robotDid")?,
@@ -5567,14 +6448,17 @@ pub fn build_robot_identity(seed: &[u8], params_json: &str, host_now: &str) -> R
         present(&p, "credentialStatus").cloned(),
         &rs(&p, "credentialId")?,
         gos(&p, "hardwareRootKeyMultibase")?.as_deref(),
+        mldsa.as_ref(),
     )?
     .to_string())
 }
 
 /// `{authorityIdentity, recognizedIssuerCredential, robotHardwareCredential,
 /// trustedRoot, robotPublicKey (base64url raw), rootCredential?, now?,
-/// clockSkewSeconds? (30)}` -> `{ok, reason, robotDid, issuerDid, rootDid,
-/// attributes, hardwareRooted}`.
+/// clockSkewSeconds? (30), requirePostQuantum? (true), mldsaKeys? ({DID: ML-DSA
+/// Multikey, "u" base64url})}` -> `{ok, reason, robotDid, issuerDid, rootDid,
+/// attributes, hardwareRooted}`. The authority chain's credentials need their
+/// ML-DSA proof by default (see [`crate::root_of_trust::walk_identity_chain`]).
 pub fn verify_robot_identity_chain(params_json: &str, host_now: &str) -> Result<String> {
     use base64::engine::general_purpose::URL_SAFE_NO_PAD;
     use base64::Engine;
@@ -5585,7 +6469,9 @@ pub fn verify_robot_identity_chain(params_json: &str, host_now: &str) -> Result<
         &[
             "authorityIdentity",
             "clockSkewSeconds",
+            "mldsaKeys",
             "recognizedIssuerCredential",
+            "requirePostQuantum",
             "robotHardwareCredential",
             "robotPublicKey",
             "rootCredential",
@@ -5593,6 +6479,7 @@ pub fn verify_robot_identity_chain(params_json: &str, host_now: &str) -> Result<
             "now",
         ],
     )?;
+    let post_quantum = crate::root_of_trust::post_quantum_of(&p)?;
     let pk = URL_SAFE_NO_PAD
         .decode(rs(&p, "robotPublicKey")?)
         .map_err(|e| CoreError::Json(format!("bad base64url: {e}")))?;
@@ -5605,6 +6492,7 @@ pub fn verify_robot_identity_chain(params_json: &str, host_now: &str) -> Result<
         present(&p, "rootCredential"),
         &now_or(&p, host_now)?,
         oi(&p, "clockSkewSeconds")?.unwrap_or(30),
+        &post_quantum,
     );
     Ok(json!({
         "ok": res.ok,
@@ -5647,13 +6535,21 @@ pub(crate) fn verify_chain_against_head_with(
     Ok(json!({"ok": res.ok, "reason": res.reason}).to_string())
 }
 
+/// A refusal's words, without the kind the error's display puts first.
+fn refusal_words(error: CoreError) -> String {
+    match error {
+        CoreError::Json(words) => words,
+        other => other.to_string(),
+    }
+}
+
 /// `{summary}` -> `{ok, reason}`.
 pub fn validate_safety_summary(params_json: &str, _host_now: &str) -> Result<String> {
     let p = parse(params_json)?;
     known_params(&p, "validate_safety_summary", &["summary", "now"])?;
     Ok(match r::validate_safety_summary(&rval(&p, "summary")?) {
         Ok(()) => json!({"ok": true, "reason": null}),
-        Err(e) => json!({"ok": false, "reason": e.to_string()}),
+        Err(e) => json!({"ok": false, "reason": refusal_words(e)}),
     }
     .to_string())
 }
@@ -5741,7 +6637,9 @@ pub fn verify_robotics_credential(
     params_json: &str,
     public_key: &[u8],
     host_now: &str,
+    post_quantum_json: Option<&str>,
 ) -> Result<String> {
+    let rule = rule_of(post_quantum_json)?;
     let p = parse(params_json)?;
     known_params(
         &p,
@@ -5781,7 +6679,7 @@ pub fn verify_robotics_credential(
     let expected = gos(&p, "expectedType")?;
     Ok(match rvf::verify_robotics_credential(
         &field(&p, "credential"),
-        pk.keys(public_key),
+        pk.keys(public_key).with_rule(&rule),
         expected.as_deref(),
         now,
         opts,
@@ -5795,7 +6693,13 @@ pub fn verify_robotics_credential(
 /// The credentials of `expectedType` that verify, as `[{issuer, subject}]`.
 /// `{credentials, expectedType, window?, roleField?, publicKeys? |
 /// issuerDid? | pinnedIssuer?, trustedIssuers?, now?}`.
-pub fn collect_verified(params_json: &str, public_key: &[u8], host_now: &str) -> Result<String> {
+pub fn collect_verified(
+    params_json: &str,
+    public_key: &[u8],
+    host_now: &str,
+    post_quantum_json: Option<&str>,
+) -> Result<String> {
+    let rule = rule_of(post_quantum_json)?;
     let p = parse(params_json)?;
     known_params(
         &p,
@@ -5818,7 +6722,7 @@ pub fn collect_verified(params_json: &str, public_key: &[u8], host_now: &str) ->
     let role = gos(&p, "roleField")?;
     let pairs = rvf::collect_verified(
         &garr(&p, "credentials")?,
-        pk.keys(public_key),
+        pk.keys(public_key).with_rule(&rule),
         &gs(&p, "expectedType")?,
         now,
         window_of(&p)?,
@@ -5841,7 +6745,9 @@ pub fn verify_safety_record_params(
     params_json: &str,
     public_key: &[u8],
     host_now: &str,
+    post_quantum_json: Option<&str>,
 ) -> Result<String> {
+    let rule = rule_of(post_quantum_json)?;
     let p = parse(params_json)?;
     known_params(
         &p,
@@ -5864,7 +6770,7 @@ pub fn verify_safety_record_params(
     let trusted = opt_trusted(&p, "trustedIssuers")?;
     Ok(subj(r::verify_safety_record(
         &field(&p, "credential"),
-        pk.keys(public_key),
+        pk.keys(public_key).with_rule(&rule),
         r::SafetyRecordCheck {
             entries: entries.as_deref(),
             robot_did: robot.as_deref(),
@@ -5880,7 +6786,9 @@ pub fn verify_conformance_attestation_params(
     params_json: &str,
     public_key: &[u8],
     host_now: &str,
+    post_quantum_json: Option<&str>,
 ) -> Result<String> {
+    let rule = rule_of(post_quantum_json)?;
     let p = parse(params_json)?;
     known_params(
         &p,
@@ -5901,7 +6809,7 @@ pub fn verify_conformance_attestation_params(
     let trusted = opt_trusted(&p, "trustedIssuers")?;
     Ok(subj(r::verify_conformance_attestation(
         &field(&p, "credential"),
-        pk.keys(public_key),
+        pk.keys(public_key).with_rule(&rule),
         robot.as_deref(),
         trusted.as_ref(),
         &now,
@@ -5915,7 +6823,9 @@ pub fn verify_delegation_lease_params(
     params_json: &str,
     public_key: &[u8],
     host_now: &str,
+    post_quantum_json: Option<&str>,
 ) -> Result<String> {
+    let rule = rule_of(post_quantum_json)?;
     let p = parse(params_json)?;
     known_params(
         &p,
@@ -5937,7 +6847,7 @@ pub fn verify_delegation_lease_params(
     let parent = present(&p, "parentScope").cloned();
     Ok(subj(r::verify_delegation_lease(
         &field(&p, "credential"),
-        pk.keys(public_key),
+        pk.keys(public_key).with_rule(&rule),
         &gs(&p, "expectedRobot")?,
         parent.as_ref(),
         trusted.as_ref(),
@@ -5951,7 +6861,9 @@ pub fn verify_decommission_params(
     params_json: &str,
     public_key: &[u8],
     host_now: &str,
+    post_quantum_json: Option<&str>,
 ) -> Result<String> {
+    let rule = rule_of(post_quantum_json)?;
     let p = parse(params_json)?;
     known_params(
         &p,
@@ -5972,7 +6884,7 @@ pub fn verify_decommission_params(
     let robot = gos(&p, "robotDid")?;
     Ok(subj(r::verify_decommission(
         &field(&p, "credential"),
-        pk.keys(public_key),
+        pk.keys(public_key).with_rule(&rule),
         trusted.as_ref(),
         robot.as_deref(),
         &now,
@@ -6001,7 +6913,9 @@ pub fn verify_embodiment_params(
     params_json: &str,
     public_key: &[u8],
     host_now: &str,
+    post_quantum_json: Option<&str>,
 ) -> Result<String> {
+    let rule = rule_of(post_quantum_json)?;
     let p = parse(params_json)?;
     known_params(
         &p,
@@ -6020,7 +6934,7 @@ pub fn verify_embodiment_params(
     let roots = body_roots(&p)?;
     Ok(subj(r::verify_embodiment(
         &field(&p, "credential"),
-        pk.keys(public_key),
+        pk.keys(public_key).with_rule(&rule),
         roots.as_ref(),
         &now,
     )?))
@@ -6033,7 +6947,9 @@ pub fn verify_handoff_params(
     params_json: &str,
     public_key: &[u8],
     host_now: &str,
+    post_quantum_json: Option<&str>,
 ) -> Result<String> {
+    let rule = rule_of(post_quantum_json)?;
     let p = parse(params_json)?;
     known_params(
         &p,
@@ -6062,10 +6978,10 @@ pub fn verify_handoff_params(
     };
     Ok(subj(r::verify_handoff(
         &field(&p, "credential"),
-        pk.keys(public_key),
+        pk.keys(public_key).with_rule(&rule),
         r::HandoffCheck {
             task_id: task.as_deref(),
-            releaser_keys: releaser.as_ref().map(Keys::Map),
+            releaser_keys: releaser.as_ref().map(|m| Keys::Map(m).with_rule(&rule)),
             require_release: gbool(&p, "requireRelease")?,
             from_actor: from_actor.as_deref(),
         },
@@ -6081,7 +6997,9 @@ pub fn verify_accept_params(
     params_json: &str,
     accept_public_key: &[u8],
     host_now: &str,
+    post_quantum_json: Option<&str>,
 ) -> Result<String> {
+    let rule = rule_of(post_quantum_json)?;
     let p = parse(params_json)?;
     known_params(
         &p,
@@ -6118,7 +7036,7 @@ pub fn verify_accept_params(
     };
     let session = r::verify_accept_with(
         &field(&p, "accept"),
-        keys_self(accept_public_key, responder.as_deref()),
+        keys_self(accept_public_key, responder.as_deref()).with_rule(&rule),
         &field(&p, "hello"),
         nonce.as_deref().filter(|n| !n.is_empty()),
         pol.as_ref(),
@@ -6172,7 +7090,7 @@ pub fn motion_digest_problem(params_json: &str) -> Result<String> {
     known_params(&p, "motion_digest_problem", &["digest", "now"])?;
     Ok(match r::validate_motion_digest(&field(&p, "digest")) {
         Ok(()) => json!({"ok": true, "reason": null}),
-        Err(e) => json!({"ok": false, "reason": e.to_string()}),
+        Err(e) => json!({"ok": false, "reason": refusal_words(e)}),
     }
     .to_string())
 }
@@ -6278,7 +7196,12 @@ pub fn evaluate_freshness(params_json: &str, host_now: &str) -> Result<String> {
 /// `{statusList, publicKeys, clockSkewSeconds?, now?}` -> whether the status
 /// list is signed by the issuer it names (see
 /// `robotics_dtn::verify_status_list_signature`).
-pub fn verify_status_list_signature(params_json: &str, host_now: &str) -> Result<bool> {
+pub fn verify_status_list_signature(
+    params_json: &str,
+    host_now: &str,
+    post_quantum_json: Option<&str>,
+) -> Result<bool> {
+    let rule = rule_of(post_quantum_json)?;
     let p = parse(params_json)?;
     known_params(
         &p,
@@ -6289,9 +7212,25 @@ pub fn verify_status_list_signature(params_json: &str, host_now: &str) -> Result
     let map = pk_map(&p)?;
     dtn::verify_status_list_signature(
         &field(&p, "statusList"),
-        Keys::Map(&map),
+        Keys::Map(&map).with_rule(&rule),
         &now,
         oint(&p, "clockSkewSeconds")?.unwrap_or(0),
+    )
+}
+
+/// `{record}` -> the reference another record carries to this signed record
+/// (a wear attestation's `prevProof`, a consent token ref, a handover ack's
+/// `handoverRef`): its proof value for one proof, or for the Ed25519 and
+/// ML-DSA proof set `u` + base64url SHA-256 of JCS `{cryptosuite: proofValue}`
+/// over both. `null` when the record has no such proof.
+pub fn proof_reference(params_json: &str) -> Result<String> {
+    let p = parse(params_json)?;
+    known_params(&p, "proof_reference", &["record"])?;
+    Ok(
+        match crate::robotics_verify::proof_reference(&field(&p, "record")) {
+            Some(r) => Value::String(r).to_string(),
+            None => "null".into(),
+        },
     )
 }
 
@@ -6437,6 +7376,7 @@ pub fn finish_log_segments_head(
     issuer_did: Option<&str>,
     state_key: Option<&[u8]>,
     now_iso: &str,
+    post_quantum_json: Option<&str>,
 ) -> Result<String> {
     finish_log_segments_head_with(
         state_json,
@@ -6446,6 +7386,7 @@ pub fn finish_log_segments_head(
         state_key,
         None,
         now_iso,
+        post_quantum_json,
         LogLimits::DEFAULT,
     )
 }
@@ -6459,8 +7400,10 @@ pub(crate) fn finish_log_segments_head_with(
     state_key: Option<&[u8]>,
     history: Option<&str>,
     now_iso: &str,
+    post_quantum_json: Option<&str>,
     _limits: LogLimits,
 ) -> Result<String> {
+    let rule = rule_of(post_quantum_json)?;
     let key = crate::robotics_segment::key_for(state_key)?;
     let state = parse(state_json)?;
     let head = parse(head_json)?;
@@ -6472,7 +7415,7 @@ pub(crate) fn finish_log_segments_head_with(
     };
     let res = r::finish_chain_against_head_credential(
         &head,
-        keys_self(robot_pub, issuer_did),
+        keys_self(robot_pub, issuer_did).with_rule(&rule),
         &progress,
         now_iso,
     )?;
@@ -6559,9 +7502,66 @@ pub(crate) fn check_no_fork_segment_with(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_digest_or_summary_refusal_is_its_words_alone() {
+        for answer in [
+            super::motion_digest_problem(r#"{"digest": {}}"#),
+            super::validate_safety_summary(r#"{"summary": {}}"#, ""),
+        ] {
+            let answer: serde_json::Value = serde_json::from_str(&answer.unwrap()).unwrap();
+            assert_eq!(answer["ok"], false);
+            let reason = answer["reason"].as_str().unwrap();
+            assert!(
+                !reason.is_empty() && !reason.contains("json error"),
+                "{reason}"
+            );
+        }
+    }
+
     use super::*;
 
     const NOW: &str = "2026-06-01T00:00:00Z";
+    /// The opt-out: these vectors are signed with the Ed25519 key alone.
+    const CLASSICAL: Option<&str> = Some(r#"{"requirePostQuantum": false}"#);
+
+    // The maker's robot identity follows the both-proofs default: no ML-DSA
+    // key pair is refused, the pair signs both proofs, and postQuantum false
+    // keeps the Ed25519 proof alone.
+    #[test]
+    fn the_robot_identity_builder_signs_both_proofs_by_default() {
+        let params = |extra: &str| {
+            format!(
+                r#"{{"robotDid": "did:web:robot.example", "hardwareKeyMultibase": "z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK", "attributes": {{"make": "Acme"}}, "validSeconds": 3600, "credentialId": "urn:uuid:1", "created": "{NOW}"{extra}}}"#
+            )
+        };
+        let seed = [7u8; 32];
+        let refused = build_robot_identity(&seed, &params(""), NOW).unwrap_err();
+        assert!(
+            refused.to_string().contains("postQuantum false"),
+            "{refused}"
+        );
+        let alone = build_robot_identity(&seed, &params(r#", "postQuantum": false"#), NOW).unwrap();
+        let alone: Value = serde_json::from_str(&alone).unwrap();
+        assert!(alone["proof"].is_object(), "{alone}");
+        // ML-DSA keys and signatures need fresh randomness, which a build
+        // without std does not have.
+        #[cfg(feature = "std")]
+        {
+            use base64::engine::general_purpose::STANDARD;
+            use base64::Engine;
+            let kp = crate::pq::MlDsaKeyPair::generate(crate::pq::MlDsaLevel::L44).unwrap();
+            let keys = format!(
+                r#", "mldsaSecretKey": "{}", "mldsaPublicKey": "{}""#,
+                STANDARD.encode(&*kp.secret_key()),
+                STANDARD.encode(kp.public_key())
+            );
+            let both = build_robot_identity(&seed, &params(&keys), NOW).unwrap();
+            let both: Value = serde_json::from_str(&both).unwrap();
+            assert_eq!(both["proof"].as_array().map(Vec::len), Some(2), "{both}");
+        }
+        let asked = build_robot_identity(&seed, &params(r#", "postQuantum": "yes""#), NOW);
+        assert!(asked.is_err());
+    }
 
     // A present action field of the wrong type is an error, never dropped.
     #[test]
@@ -6580,7 +7580,7 @@ mod tests {
                 "{action}"
             );
             let p = format!(r#"{{"subject": {{"physicalScope": {scope}}}, "action": {action}}}"#);
-            assert!(lease_permits(&p, NOW).is_err(), "{action}");
+            assert!(lease_permits(&p, NOW, CLASSICAL).is_err(), "{action}");
         }
         // Null means "not given", and a value the scope limits that is not
         // given is refused.
@@ -6620,9 +7620,17 @@ mod tests {
             r#"{"approvals": {}, "threshold": 1}"#,
             r#"{"approvals": [], "threshold": 1, "now": 5}"#,
         ] {
-            assert!(verify_action_authorization(p, NOW).is_err(), "{p}");
+            assert!(
+                verify_action_authorization(p, NOW, CLASSICAL).is_err(),
+                "{p}"
+            );
         }
-        assert!(verify_action_authorization(r#"{"approvals": [], "threshold": 1}"#, NOW).is_ok());
+        assert!(verify_action_authorization(
+            r#"{"approvals": [], "threshold": 1}"#,
+            NOW,
+            CLASSICAL
+        )
+        .is_ok());
     }
 
     // No `now` in the request uses the host clock the wrapper passes; an empty
@@ -6650,7 +7658,8 @@ mod tests {
                 NOW,
                 None,
                 Some("did:web:robot.example.com"),
-                "did:web:robot.example.com"
+                "did:web:robot.example.com",
+                CLASSICAL,
             )
             .unwrap(),
             "null"
@@ -6662,7 +7671,8 @@ mod tests {
                 "2026-01-01T00:30:00Z",
                 None,
                 Some("did:web:robot.example.com"),
-                "did:web:robot.example.com"
+                "did:web:robot.example.com",
+                CLASSICAL,
             )
             .unwrap(),
             "null"
@@ -6673,7 +7683,8 @@ mod tests {
             "",
             None,
             Some("did:web:robot.example.com"),
-            "did:web:robot.example.com"
+            "did:web:robot.example.com",
+            CLASSICAL,
         )
         .is_err());
         assert!(verify_delegation_lease(
@@ -6682,7 +7693,8 @@ mod tests {
             "null",
             None,
             Some("did:web:robot.example.com"),
-            "did:web:robot.example.com"
+            "did:web:robot.example.com",
+            CLASSICAL,
         )
         .is_err());
 
@@ -6692,19 +7704,25 @@ mod tests {
             .unwrap();
         let operator = grant["issuer"].as_str().unwrap().to_string();
         let p = json!({"grant": grant, "operatorDid": operator}).to_string();
-        assert_ne!(verify_access_grant(&p, &op, NOW).unwrap(), "null");
-        assert!(verify_access_grant(&p, &op, "").is_err());
+        assert_ne!(
+            verify_access_grant(&p, &op, NOW, CLASSICAL).unwrap(),
+            "null"
+        );
+        assert!(verify_access_grant(&p, &op, "", CLASSICAL).is_err());
         let p = json!({"grant": grant, "operatorDid": operator, "now": ""}).to_string();
-        assert!(verify_access_grant(&p, &op, NOW).is_err());
+        assert!(verify_access_grant(&p, &op, NOW, CLASSICAL).is_err());
         let p = json!({"grant": grant, "operatorDid": operator, "now": "2036-01-01T00:00:00Z"})
             .to_string();
-        assert_eq!(verify_access_grant(&p, &op, NOW).unwrap(), "null");
+        assert_eq!(
+            verify_access_grant(&p, &op, NOW, CLASSICAL).unwrap(),
+            "null"
+        );
     }
 
     #[test]
     fn oversized_inputs_are_refused() {
         let big = format!(r#"{{"pad": "{}"}}"#, "a".repeat(MAX_INPUT_BYTES));
-        assert!(verify_robot_identity(&big, &[0u8; 32], None, None, NOW).is_err());
+        assert!(verify_robot_identity(&big, &[0u8; 32], None, None, NOW, None).is_err());
         let many = format!(
             r#"{{"inputFrameHashes": [{}]}}"#,
             vec!["\"uAAAA\""; MAX_LIST_ITEMS + 1].join(",")

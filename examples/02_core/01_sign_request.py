@@ -38,7 +38,8 @@ credential = agent.sign(
 print("\nSigned Request:")
 print(f"   Action:   {credential['credentialSubject']['intent']['action']}")
 print(f"   Resource: {credential['credentialSubject']['intent']['resource']}")
-print(f"   Proof:    {credential['proof']['cryptosuite']}")
+# Two proofs: Ed25519 and the post-quantum ML-DSA one.
+print(f"   Proofs:   {', '.join(p['cryptosuite'] for p in credential['proof'])}")
 
 # =============================================================================
 # Attach to HTTP Request

@@ -130,12 +130,15 @@ func TestRefusesAGrantInTheRequestWhileTheOperatorSetOne(t *testing.T) {
 		t.Fatal(err)
 	}
 	path := grantFile(t, readGrant(t, p.root, testDID, nil))
-	for _, name := range []string{"parentCredential", "parent_credential"} {
-		for _, sent := range []any{wide, []any{}, "x"} {
-			code, body := signAsOperatorSet(t, p, serverConfig{}, path, map[string]any{"intent": intentFor("update", grantRS+"/1"), name: sent})
-			if code != http.StatusForbidden || !strings.Contains(body, "cannot name another") {
-				t.Errorf("%s %v: want 403, got %d %s", name, sent, code, body)
-			}
+	for _, sent := range []any{wide, []any{}, "x"} {
+		code, body := signAsOperatorSet(t, p, serverConfig{}, path, map[string]any{"intent": intentFor("update", grantRS+"/1"), "parentCredential": sent})
+		if code != http.StatusForbidden || !strings.Contains(body, "cannot name another") {
+			t.Errorf("%v: want 403, got %d %s", sent, code, body)
+		}
+		// A grant sent under any other name is refused too, as unknown.
+		code, body = signAsOperatorSet(t, p, serverConfig{}, path, map[string]any{"intent": intentFor("update", grantRS+"/1"), "parent_credential": sent})
+		if code != http.StatusBadRequest || !strings.Contains(body, "unknown field in the request") {
+			t.Errorf("parent_credential %v: want 400, got %d %s", sent, code, body)
 		}
 	}
 }

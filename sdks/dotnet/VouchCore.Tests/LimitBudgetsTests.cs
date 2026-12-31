@@ -19,7 +19,7 @@ internal static class LimitShared
             new JsonDocumentOptions { MaxDepth = 256 }).RootElement;
     }
 
-    internal static string Key(VouchAgent who) => Multikey.EncodeEd25519Public(Convert.FromBase64String(who.PublicKeyB64));
+    internal static string Key(AgentIdentity who) => Multikey.EncodeEd25519Public(Convert.FromBase64String(who.PublicKeyB64));
 
     internal static string Folder() => Directory.CreateTempSubdirectory("vouch-limits").FullName;
 
@@ -147,8 +147,6 @@ public class LimitBudgetsTests
     [Fact]
     public void ALimitFileThatWentAwayRefuses()
     {
-        // The file store does not open on Windows.
-        if (OperatingSystem.IsWindows()) return;
         string file = Path.Combine(LimitShared.Folder(), "limits.json");
         BudgetVerifier verifier = Verifier(Budget(100), new FileLimitStore(file));
         Assert.True(verifier.CheckAndRecord(Usd("70")).Allowed);

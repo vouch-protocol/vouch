@@ -18,3 +18,14 @@ import { join } from 'node:path';
     delete process.env[name];
   }
 }
+
+// The tests here check the guard's rules with agents that sign with the
+// Ed25519 proof alone, so they run with the post-quantum opt-out, as the
+// SDK's own tests do (see packages/sdk-ts/tests/pq-defaults-helper.ts). The
+// SDK is read from its source, so this is the module the tests' SDK uses.
+import { beforeEach } from 'vitest';
+
+import { resetPostQuantumDefaults } from '../sdk-ts/tests/pq-defaults-helper';
+
+resetPostQuantumDefaults();
+beforeEach(() => resetPostQuantumDefaults());

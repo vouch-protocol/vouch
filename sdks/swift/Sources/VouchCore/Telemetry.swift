@@ -11,7 +11,7 @@ public enum Telemetry {
 
     private static let state = State()
 
-    /// Give each span of a ``VouchAgent`` sign, delegate or verify, and of a
+    /// Give each span of a ``AgentIdentity`` sign, delegate or verify, and of a
     /// ``LivePass`` check, in this process to `onSpan`, as JSON: `name`, `attributes` and `events`. A span never
     /// changes a result.
     public static func enable(_ onSpan: @escaping @Sendable (String) throws -> Void) {
@@ -68,7 +68,7 @@ public enum Telemetry {
 
     private static func emit(_ request: [String: Any], to: @Sendable (String) throws -> Void) {
         // A span, and a tracer that fails, change nothing.
-        guard let text = try? VouchAgent.jsonText(request),
+        guard let text = try? AgentIdentity.jsonText(request),
             let span = try? GuardCore().guardRules(text)
         else { return }
         try? to(span)

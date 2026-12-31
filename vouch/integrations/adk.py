@@ -7,7 +7,7 @@ logging (to Google Cloud Logging when you turn it on).
 
 A tool call that cannot be signed does not run: the wrapper raises
 ``SigningRefusedError`` (a ``PermissionError``) instead of running it
-unsigned. Pass ``parent=`` (a grant from ``vouch.delegate``) to sign every
+unsigned. Pass ``parent_credential=`` (a grant from ``vouch.delegate``) to sign every
 call under a delegation.
 
 Example:
@@ -40,6 +40,7 @@ from vouch._wrapped import SIGNED, mark, own_mark, settings_of
 from vouch.autosign import (
     AmountField,
     IntentField,
+    _post_quantum_of,
     SigningRefusedError,
     _current_credential,
     _intent_field,
@@ -336,7 +337,7 @@ class VouchIntegrator:
         block_high_risk: bool = False,
         target: Optional[IntentField] = None,
         signer: Optional[Signer] = None,
-        parent: Optional[ParentCredential] = None,
+        parent_credential: Optional[ParentCredential] = None,
         resource: Optional[IntentField] = None,
         amount: Optional[AmountField] = None,
         valid_seconds: Optional[int] = None,
@@ -355,10 +356,10 @@ class VouchIntegrator:
             target: The ``intent.target`` each call is signed for: a string,
                 a template such as ``"calendar:{user}"`` filled from the
                 call's arguments, or a function of the arguments. Default:
-                the granted target under ``parent``, else ``"adk:tool"``.
-            signer: A Signer or an Agent to use. Without one (and without a key), the
+                the granted target under ``parent_credential``, else ``"adk:tool"``.
+            signer: A Signer or an AgentIdentity to use. Without one (and without a key), the
                 identity ``vouch init`` saved is used.
-            parent: A delegation grant (or the grant chain this agent was
+            parent_credential: A delegation grant (or the grant chain this agent was
                 handed). Every call is signed under it, and a call outside it
                 is refused and not run.
             resource: What each call acts on (a string, template or
@@ -385,7 +386,7 @@ class VouchIntegrator:
         self._enable_cloud_logging = enable_cloud_logging
         self._block_high_risk = block_high_risk
         self._target = target
-        self._parent = parent
+        self._parent = parent_credential
         self._resource = resource
         self._amount = amount
         self._valid_seconds = valid_seconds
@@ -466,7 +467,7 @@ class VouchIntegrator:
         signing = with_earlier(
             {
                 "signer": self._signer if self._own_signer else None,
-                "parent": self._parent,
+                "parent_credential": self._parent,
                 "target": self._target,
                 "resource": self._resource,
                 "amount": self._amount,
@@ -601,7 +602,7 @@ class VouchIntegrator:
                 asking = signing.get("signer") is None and self._signer is None
                 if judged[2] is None and asking and not self._private_key:
                     # Only for a call the policy lets run.
-                    await offer_identity_soon(tool_name, None, signing.get("parent"))
+                    await offer_identity_soon(tool_name, None, signing.get("parent_credential"))
                 extra, _ = before(judged)
                 return await tool(*args, **{**kwargs, **extra})
 
@@ -640,11 +641,15 @@ class VouchIntegrator:
         _current_credential.set(None)  # no earlier credential may stand in for this call's
 
         def cannot(
-            cause: str, parent: Any = None, error: Optional[BaseException] = None
+            cause: str, parent_credential: Any = None, error: Optional[BaseException] = None
         ) -> Tuple[None, Union[str, SigningRefusedError]]:
             try:
-                parent = signing.get("parent") if parent is None else parent
-                cannot_sign(tool_name, cause, parent, error)
+                parent_credential = (
+                    signing.get("parent_credential")
+                    if parent_credential is None
+                    else parent_credential
+                )
+                cannot_sign(tool_name, cause, parent_credential, error)
             except SigningRefusedError as e:
                 return None, e
             return None, ""  # a person let such calls run unsigned
@@ -656,10 +661,10 @@ class VouchIntegrator:
         filled = {**defaults, **call_args}
         signer = signing.get("signer") or self._signer  # None: the process's own identity
         try:
-            given_under = signing_grant(tool_name, signer, signing.get("parent"))
+            given_under = signing_grant(tool_name, signer, signing.get("parent_credential"))
         except SigningRefusedError as e:
             return None, e
-        parent, under = given_under.parent, given_under.words
+        parent_credential, under = given_under.parent, given_under.words
         # What the call is signed for comes from its own arguments first: a
         # call refused for them never runs, whatever the admin account set.
         not_run = f"{tool_name} was not run: it cannot be signed{under}"
@@ -670,20 +675,22 @@ class VouchIntegrator:
             default_target = signing.get("default_target") or (lambda _: "adk:tool")
             target = (
                 _intent_field(signing.get("target"), filled)
-                or _parent_intent(parent).get("target")
+                or _parent_intent(parent_credential).get("target")
                 or default_target(call_args)
             )
             default_resource = signing.get("default_resource") or _canonical_args
             resource = _intent_field(resource_field, filled) or default_resource(call_args)
             extra: Dict[str, Any] = {"riskLevel": risk_eval.level.value}
-            spend = call_amount(signing.get("amount"), filled, parent)
+            spend = call_amount(signing.get("amount"), filled, parent_credential)
             if spend is not None:
                 extra["amount"] = spend
             action = settings_action(signing, tool_name)
             # Whatever the signer would refuse in them refuses the call here.
             check_signable(intent_of(action, target, resource, extra=extra))
         except Exception as e:  # noqa: BLE001 - arguments that cannot be signed refuse the call
-            hint = "" if resource_field is not None else _resource_hint(parent, call_args)
+            hint = (
+                "" if resource_field is not None else _resource_hint(parent_credential, call_args)
+            )
             # The refusal goes into the log, so a number's digits stay out of it.
             why = f"a value {WIDE_FIELD}" if isinstance(e, WholeNumberError) else e
             return None, f"{not_run} ({why}){hint}"
@@ -701,14 +708,16 @@ class VouchIntegrator:
                 target=target,
                 resource=resource,
                 signer=signer,
-                parent=parent,
+                parent_credential=parent_credential,
                 valid_seconds=signing.get("valid_seconds"),
                 extra=extra,
-                post_quantum=bool(signing.get("post_quantum")),
+                **_post_quantum_of(signing),
             )
         except Exception as e:  # noqa: BLE001 - any signing failure refuses the call
-            hint = "" if resource_field is not None else _resource_hint(parent, call_args)
-            return cannot(f"it cannot be signed{under} ({e}){hint}", parent, e)
+            hint = (
+                "" if resource_field is not None else _resource_hint(parent_credential, call_args)
+            )
+            return cannot(f"it cannot be signed{under} ({e}){hint}", parent_credential, e)
         if signing.get("on_signed") is not None:
             try:
                 tell_signed(signing["on_signed"], credential, tool_name)

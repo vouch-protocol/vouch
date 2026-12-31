@@ -71,7 +71,9 @@ def _execute(path: Path, tmp_path: Path) -> "subprocess.CompletedProcess[str]":
     home.mkdir()
     runner = tmp_path / "run_notebook.py"
     runner.write_text(RUNNER, encoding="utf-8")
-    env = {k: v for k, v in os.environ.items() if not k.startswith("VOUCH_")}
+    env = {
+        k: v for k, v in os.environ.items() if not (k.startswith("VOUCH_") and k != "VOUCH_VAULT")
+    }
     env.update(
         HOME=str(home),
         USERPROFILE=str(home),
@@ -143,15 +145,14 @@ def test_a_lesson_is_a_notebook_with_its_outputs_cleared(path):
     assert "/etc/vouch" not in text
 
 
-def test_the_first_lesson_teaches_the_new_name_and_runs_in_a_throwaway_folder():
+def test_the_first_lesson_runs_in_a_throwaway_folder():
     source = "".join("".join(cell["source"]) for cell in _load(FIRST_LESSON)["cells"])
     # It shows the one-line call and the rules in Python.
     assert "await assistant.call(client, " in source
     assert "await helper.call(client, " in source
     assert "from vouch.policy import Rules" in source
     assert "from vouch import AgentIdentity" in source
-    assert "`Agent` is the same class" in source
-    assert "the note uses the older name, Agent" in source
+    assert "`Agent`" not in source
     assert 'os.environ["VOUCH_DIR"]' in source
     # The folder removes itself, even when a cell fails before the last one.
     assert "tempfile.TemporaryDirectory(" in source
@@ -181,7 +182,9 @@ def test_the_first_lesson_allows_and_refuses_what_it_says(tmp_path):
         "not a sub-resource of parent 'customer/7'. You asked to sign for 'customer/8', and "
         "the grant you sign under covers only 'customer/7'. Sign for a resource inside the "
         "grant, or ask whoever gave you the grant for a wider one)",
-        "refused: untrusted issuer",
+        # The policy lists the helper's keys, so it is known, and a call of
+        # its own still needs a grant from the AI assistant.
+        "refused: credential did not verify",
     ], "\n".join(out)
     # The rules written in Python are the policy file's rules.
     assert "the same rules as the file: True" in out

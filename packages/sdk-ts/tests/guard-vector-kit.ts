@@ -82,7 +82,7 @@ export function seen(given: Obj, made: Made, got: Decision): Obj {
       detail: got.detail ?? null,
       issuer: got.issuer ?? null,
       ruleId: got.ruleId ?? null,
-      iss: (got.passport as Obj | undefined)?.iss ?? null,
+      passportIssuer: (got.passport as Obj | undefined)?.issuer ?? null,
       ...(given.freeNote ? {} : { note: got.note ?? null, log: made.lines.join('\n') }),
     },
     asked: made.asked,
@@ -94,7 +94,7 @@ export function expected(given: Obj): Obj {
   const { allowed, reason, detail, issuer, ruleId, passport, note, log } = given.expect;
   const words = given.freeNote ? {} : { note, log };
   return {
-    decision: { allowed, reason, detail, issuer, ruleId, iss: passport?.iss ?? null, ...words },
+    decision: { allowed, reason, detail, issuer, ruleId, passportIssuer: passport?.issuer ?? null, ...words },
     asked: given.asked,
     marked: given.replay ? [given.replay.key] : [],
   };

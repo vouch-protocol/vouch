@@ -21,14 +21,14 @@ describe('a Verifier built with an empty trusted root map', () => {
     const p = party();
     const cred = await p.signer.sign({ intent: INTENT });
     const opts = { replayStore: false as const, requirePinnedDidKey: false };
-    expect((await new Verifier().checkVouchCredential(cred, opts)).isValid).toBe(true);
+    expect((await new Verifier().checkVouchCredential(cred, opts)).valid).toBe(true);
     const perCall = await new Verifier().checkVouchCredential(cred, {
       ...opts,
-      trustedRoots: {},
+      trustedRoot: {},
     });
-    expect(perCall.isValid).toBe(false);
-    const built = await new Verifier({ trustedRoots: {} }).checkVouchCredential(cred, opts);
-    expect(built.isValid).toBe(false);
-    expect(built.error).toBe(perCall.error);
+    expect(perCall.valid).toBe(false);
+    const built = await new Verifier({ trustedRoot: {} }).checkVouchCredential(cred, opts);
+    expect(built.valid).toBe(false);
+    expect(built.reason).toBe(perCall.reason);
   });
 });

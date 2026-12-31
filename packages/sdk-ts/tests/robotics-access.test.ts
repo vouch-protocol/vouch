@@ -54,7 +54,7 @@ describe('infrastructure access (cross-language interop)', () => {
   it('authorizes the Python-signed grant and request', () => {
     const operatorKey = publicKeyFromJwk(VECTOR.access_operator_key);
     const robotKey = publicKeyFromJwk(VECTOR.access_robot_key);
-    const res = authorizeAccess(VECTOR.access_grant_credential, VECTOR.access_request_credential, kd(VECTOR.access_grant_credential, operatorKey), kd(VECTOR.access_request_credential, robotKey), { seenNonces: new Set<string>(), now: '2026-01-01T00:00:30Z' });
+    const res = authorizeAccess(VECTOR.access_grant_credential, VECTOR.access_request_credential, kd(VECTOR.access_grant_credential, operatorKey), kd(VECTOR.access_request_credential, robotKey), { seenNonces: new Set<string>(), now: '2026-01-01T00:00:30Z', requirePostQuantum: false });
     expect(res.ok).toBe(true);
     expect(res.reasons).toEqual([]);
   });

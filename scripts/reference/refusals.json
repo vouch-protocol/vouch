@@ -83,6 +83,26 @@
     "meaning": "The call's tier needs a live session (requireSession), and no valid LivePass came with it.",
     "fix": "Keep a heartbeat session with a trusted vitals service and send its LivePass in the Vouch-Live-Pass header."
   },
+  "no live pass came with the call": {
+    "meaning": "A detail of no live session: the call's tier needs a live session, and the call came with no LivePass.",
+    "fix": "Keep the heartbeat running and send its newest LivePass with each call."
+  },
+  "the live pass has expired": {
+    "meaning": "A detail of no live session: the LivePass came, but its time is over.",
+    "fix": "Keep the heartbeat going, so the agent always holds a fresh LivePass, and send the newest one."
+  },
+  "the live pass is not valid yet": {
+    "meaning": "A detail of no live session: the LivePass starts later than this server's clock.",
+    "fix": "Check the clocks of the vitals service and of this server."
+  },
+  "the live pass is not for this identity": {
+    "meaning": "A detail of no live session: the LivePass names another agent, or no agent.",
+    "fix": "Send the LivePass the vitals service gave this agent."
+  },
+  "the live pass did not verify": {
+    "meaning": "A detail of no live session: a signature on the LivePass does not hold, or it is from a vitals service this server does not trust or revoked, too few trusted services signed it, or it cannot be read. The exact cause is in the guard's own log.",
+    "fix": "Send the LivePass unchanged, as a vitals service this server trusts issued it."
+  },
   "trust below threshold": {
     "meaning": "The live pass's trust, after it decays with time, is below the tier's trustThreshold.",
     "fix": "Send a fresher LivePass, or lower freshness.tiers.<tier>.trustThreshold if the tier allows it."
@@ -187,6 +207,34 @@
     "meaning": "The credential names no issuer.",
     "fix": "Send a credential made by a signer: it always names its issuer."
   },
+  "no live pass came with the call": {
+    "meaning": "The rule needs a live session, and no live pass came with the call.",
+    "fix": "Start heartbeats (agent.start_heartbeats) and send agent.live_pass with each call, or agent.job_pass for a card counted at a vitals service."
+  },
+  "the live pass has expired": {
+    "meaning": "The live pass that came with the call has run out. Live passes last only a few seconds.",
+    "fix": "Send the newest live pass: keep heartbeats running and read agent.live_pass right before each call."
+  },
+  "the live pass is not valid yet": {
+    "meaning": "The live pass starts later than now. The clocks of the agent, the vitals service and this server may differ.",
+    "fix": "Set the clocks right on each machine (NTP), then send the newest live pass."
+  },
+  "the live pass is not for this identity": {
+    "meaning": "The live pass names another agent than the one that signed the call.",
+    "fix": "Send the live pass of the agent that signs the call. Each helper sends its own."
+  },
+  "the live pass did not verify": {
+    "meaning": "The live pass is not one a trusted vitals service signed, or it was changed on the way.",
+    "fix": "Send the live pass unchanged, from a vitals service this server trusts (heartbeat.vitals)."
+  },
+  "a copy of an agent cannot hand this on: ask the agent it was copied from": {
+    "meaning": "A copy of an agent (a replica) tried to pass its permission on. A copy may do the work, and under a job card it may make ordinary helpers, but it never makes a copy of itself.",
+    "fix": "Ask the agent it was copied from to make the helper or the copy."
+  },
+  "a signed call holds a tool name, its arguments and a credential, and nothing else": {
+    "meaning": "What came to check_call is not a signed call: it misses one of action, arguments and credential, or holds something more.",
+    "fix": "Send exactly what sign_call (signCall) gave back, unchanged."
+  },
   "intent.resource does not match these arguments": {
     "meaning": "The credential's resource is not the resource these call arguments make.",
     "fix": "Sign with the resource call_resource (callResource in TypeScript) gives for exactly these arguments."
@@ -233,7 +281,7 @@
   },
   "the chain's starting point is not trusted: pass trusted roots": {
     "meaning": "A delegation chain was checked without any trusted roots.",
-    "fix": "Pass the trusted roots to the chain check (trusted_roots in Python, trustedRoots in TypeScript)."
+    "fix": "Pass the trusted roots to the chain check (trusted_root in Python, trustedRoot in TypeScript)."
   },
   "verifier_budget_exceeded": {
     "meaning": "The delegation chain is larger than the verifier's budget allows.",
@@ -312,7 +360,7 @@
     "fix": "Sign with eddsa-jcs-2022 Data Integrity proofs, as the SDKs do."
   },
   "a proof uses an unsupported cryptosuite": {
-    "meaning": "A proof's cryptosuite is not eddsa-jcs-2022 or mldsa44-jcs-2024.",
+    "meaning": "A proof's cryptosuite is not one a verifier accepts: eddsa-jcs-2022, mldsa44-jcs-2024, mldsa65-jcs-2024 or slhdsa128-jcs-2024. The old composite suite hybrid-eddsa-mldsa44-jcs-2026 gets this answer, and so does mldsa87-jcs-2024 while the W3C draft does not define it.",
     "fix": "Sign with a current SDK."
   },
   "a proof's purpose is not assertionMethod": {
@@ -339,21 +387,25 @@
     "meaning": "A proof's expires time is in the past.",
     "fix": "Sign the credential again."
   },
-  "an ML-DSA-44 proof needs its eddsa-jcs-2022 partner in a proof set": {
-    "meaning": "The credential has an ML-DSA-44 proof alone. Post-quantum credentials carry both proofs.",
-    "fix": "Sign with both proofs (signing.hybrid, or sign_hybrid)."
+  "an ML-DSA proof needs its eddsa-jcs-2022 partner in a proof set": {
+    "meaning": "The credential has an ML-DSA proof alone. A post-quantum credential carries both proofs.",
+    "fix": "Sign again with a current SDK: sign adds both proofs by default."
   },
   "the credential has no proof": {
     "meaning": "The credential is not signed.",
     "fix": "Sign it."
   },
   "a post-quantum proof is required": {
-    "meaning": "The verifier needs the ML-DSA-44 proof too (credential.requirePostQuantum, or the issuer publishes an ML-DSA-44 key), and the credential has the Ed25519 proof only.",
-    "fix": "Sign with both proofs: set signing.hybrid, or use sign_hybrid."
+    "meaning": "The verifier needs a post-quantum proof too (credential.requirePostQuantum, on by default, or it knows the issuer's ML-DSA key), and the credential has the Ed25519 proof only.",
+    "fix": "Sign with both proofs, as sign does by default. A verifier that accepts the Ed25519 proof alone from issuers whose post-quantum key it does not know sets credential.requirePostQuantum to false."
   },
-  "no ML-DSA-44 key to check the post-quantum proof with": {
-    "meaning": "The credential carries a post-quantum proof, and the verifier has no ML-DSA-44 key for the issuer.",
-    "fix": "Publish the ML-DSA-44 key in the issuer's DID document, or pin it in trust.keys under mldsa44."
+  "no ML-DSA key to check the post-quantum proof with": {
+    "meaning": "The credential carries an ML-DSA proof, and the verifier has no ML-DSA key for the issuer. A did:key names only the Ed25519 key.",
+    "fix": "Publish the ML-DSA key in the issuer's DID document, or pin it in trust.keys under mldsa."
+  },
+  "the ML-DSA proof is <value> and the issuer's ML-DSA key is <value>": {
+    "meaning": "The ML-DSA proof is of one level (ML-DSA-44 or ML-DSA-65) and the issuer's ML-DSA key is of another, so the key cannot check it.",
+    "fix": "Check it with the issuer's ML-DSA key of the level the proof names, or ask the issuer which key it signs with."
   },
   "the signature does not verify": {
     "meaning": "The signature does not match the credential and the issuer's key. The credential was changed after signing, or signed with another key.",
@@ -379,9 +431,9 @@
     "meaning": "The issuer is a did:key, and the key passed is a different key from the one the DID holds.",
     "fix": "Leave the key out for a did:key issuer, or pass its own key."
   },
-  "the ML-DSA-44 public key given is not a 1312-byte key": {
-    "meaning": "The ML-DSA-44 key passed is not the right size.",
-    "fix": "Pass the issuer's ML-DSA-44 public key, which is 1,312 bytes."
+  "the ML-DSA public key given is not a usable ML-DSA key": {
+    "meaning": "The ML-DSA key passed is not the size of any ML-DSA level (1,312, 1,952 or 2,592 bytes).",
+    "fix": "Pass the issuer's ML-DSA public key as its Multikey (a u followed by base64url) or as its raw bytes."
   },
   "the credential is malformed (<value>)": {
     "meaning": "Part of the credential cannot be read; the error name in brackets says what kind of problem it is.",
@@ -423,6 +475,10 @@
     "meaning": "A link's binding to its grant does not match the grant: the grant was changed or swapped.",
     "fix": "Rebuild the chain from the grants as issued."
   },
+  "job_card_misplaced": {
+    "meaning": "A grant after the first in the chain carries a job card, or changes the one the owner signed. A job card may only be the first grant of a chain.",
+    "fix": "Delegate under the job card the owner signed, exactly as it was given, and leave the card part out of each grant below it."
+  },
   "delegation_no_delegatee": {
     "meaning": "A grant in the chain names no delegatee, so it hands authority to no one.",
     "fix": "Issue grants with a delegatee (vouch delegate --to)."
@@ -442,6 +498,10 @@
   "scope_exceeds_parent:<value>": {
     "meaning": "A step in the chain asks for more than the grant above it gives. The part after the colon says which: the action, the resource, the target, the time window or another limit.",
     "fix": "Narrow that step to fit inside the grant above it."
+  },
+  "currency_mismatch": {
+    "meaning": "The money limit is in one currency, and this amount names another currency or none.",
+    "fix": "State the amount in the currency the grant or budget names, spelled exactly the same, for example INR."
   },
   "delegation_parent_mismatch": {
     "meaning": "A grant in a grant chain does not name the grant above it (its parent grant digest is wrong or missing).",
@@ -661,11 +721,11 @@
   },
   "a proof set must be one eddsa-jcs-2022 proof and one proof of each post-quantum suite it carries": {
     "meaning": "The credential's proof is an array that is not a proof set: it lacks the eddsa-jcs-2022 proof, carries two proofs of one suite, or carries a suite that is not supported.",
-    "fix": "Sign again with sign_hybrid (signHybrid): one eddsa-jcs-2022 proof plus one mldsa44-jcs-2024 proof, one slhdsa128-jcs-2024 proof, or both."
+    "fix": "Sign again with a current SDK: one eddsa-jcs-2022 proof plus one ML-DSA proof (mldsa44-jcs-2024 or mldsa65-jcs-2024), one slhdsa128-jcs-2024 proof, or both."
   },
   "an SLH-DSA proof needs its eddsa-jcs-2022 partner in a proof set": {
     "meaning": "The credential carries an slhdsa128-jcs-2024 proof on its own. A post-quantum proof is accepted only next to the Ed25519 proof.",
-    "fix": "Sign again with sign_hybrid and the SLH-DSA key, so the proof set holds both proofs."
+    "fix": "Sign again with sign_post_quantum and the SLH-DSA key, so the proof set holds both proofs."
   },
   "no SLH-DSA key to check the post-quantum proof with": {
     "meaning": "The credential carries an SLH-DSA proof that must be checked, and no SLH-DSA key for the issuer was found.",
@@ -677,11 +737,11 @@
   },
   "status list proof does not carry the post-quantum proof the verifier requires": {
     "meaning": "The verifier requires post-quantum proofs, and the status list was signed with Ed25519 alone, so it does not decide revocation.",
-    "fix": "Sign the status list with post_quantum=True, and give the verifier the issuer's ML-DSA-44 key. Do this for every issuer whose post-quantum key a verifier knows (published, pinned or looked up) or whose verifiers require post-quantum proofs. Other issuers sign the list with the Ed25519 proof alone, the default."
+    "fix": "Sign the status list with both proofs (post_quantum=True, the default), and give the verifier the issuer's ML-DSA key: publish it in the DID document, or pin it."
   },
   "status list carries a proof whose key is not known": {
     "meaning": "The status list carries a post-quantum proof, and the verifier knows no key of its issuer to check it with. A proof that cannot be checked is never ignored, so the list does not decide revocation.",
-    "fix": "Sign the list with Ed25519 alone (the default). To keep the post-quantum proof, publish its key in the issuer's DID document, or pin it in trust.keys."
+    "fix": "Publish the post-quantum key in the issuer's DID document, or pin it in trust.keys. An issuer whose verifiers accept the Ed25519 proof alone can sign the list with post_quantum=False."
   },
   "statusPurpose must be revocation, suspension or message": {
     "meaning": "A status entry or status list names a statusPurpose that is not revocation, suspension or message.",
@@ -705,7 +765,7 @@
   },
   "the credential's proofs do not include a required cryptosuite": {
     "meaning": "A suite the verifier requires (requireSuites, a pinned or resolved post-quantum key, or one the issuer's DID document publishes) is missing from the credential's proofs.",
-    "fix": "Sign with every required suite (sign_hybrid with the right suites), or check the verifier's requireSuites and pinned keys."
+    "fix": "Sign with every required suite (sign_post_quantum with the right suites), or check the verifier's requireSuites and pinned keys."
   },
   "spiffe_id_malformed": {
     "meaning": "The text is not a valid SPIFFE ID: it must be spiffe://<trust domain>/<path>, with a path for a workload, no query or fragment, and only the allowed characters.",
@@ -724,8 +784,8 @@
     "fix": "Check the clocks of this machine and of the SPIRE server, then fetch the SVID again."
   },
   "svid_untrusted": {
-    "meaning": "The SVID does not chain to the trust bundle: it was not signed by the bundle's CA, or a certificate on the way may not sign certificates for it.",
-    "fix": "Pass the trust bundle of the SVID's trust domain, as the Workload API gives it."
+    "meaning": "The SVID does not chain to the trust bundle: it was not signed by the bundle's CA, or a certificate on the way may not sign certificates for it. Or a certificate on the way uses a key or signature that is not accepted, and the detail names it (for example an Ed25519 key or a SHA-1 signature).",
+    "fix": "Pass the trust bundle of the SVID's trust domain, as the Workload API gives it. When the detail names a key or signature, issue the certificates again with ECDSA P-256 or P-384 (SHA-256 or SHA-384), RSA of 2048 to 16384 bits (SHA-256, SHA-384 or SHA-512), or ML-DSA-44, ML-DSA-65 or ML-DSA-87."
   },
   "svid_unavailable": {
     "meaning": "The Workload API gave no SVID: the socket is not reachable, or it has nothing for this workload.",
@@ -797,7 +857,7 @@
   },
   "grant_chain_malformed": {
     "meaning": "The grant chain, or one of its grants, cannot be read.",
-    "fix": "Send the grant chain as sign_action_request(..., parent=grant) builds it."
+    "fix": "Send the grant chain as sign_action_request(..., parent_credential=grant) builds it."
   },
   "grant_expired": {
     "meaning": "A grant in the chain has run out.",
@@ -830,6 +890,10 @@
   "grant_status_invalid": {
     "meaning": "The grant's status list was found, but it is not signed by the grant's issuer or cannot be read.",
     "fix": "Sync the status list the operator signed into request.status_list_dir, or let the gate fetch it."
+  },
+  "grant_status_unreachable": {
+    "meaning": "The grant's status list could not be reached and request.fail_closed_on_unreachable_status is true.",
+    "fix": "Sync the operator's status list into request.status_list_dir, restore network access to the status list URL, or set request.fail_closed_on_unreachable_status to false to rely on short grant lifetimes while offline."
   },
   "outside_grant": {
     "meaning": "The action fits the robot but not a grant in the chain. The reasons after it say which limit.",

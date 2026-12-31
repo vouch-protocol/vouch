@@ -20,7 +20,7 @@ import (
 	"strings"
 	"syscall"
 
-	"github.com/cloudflare/circl/sign/mldsa/mldsa44"
+	"github.com/cloudflare/circl/sign"
 
 	"github.com/vouch-protocol/vouch/go-sidecar/internal/paths"
 	"github.com/vouch-protocol/vouch/go-sidecar/internal/pyjson"
@@ -42,9 +42,9 @@ type identity struct {
 	seed   []byte
 	source string
 
-	// mldsa44 is the identity's saved post-quantum key, from the "#key-2" row
-	// of its identity file. nil when the key source carries none.
-	mldsa44 *mldsa44.PrivateKey
+	// mldsa is the identity's saved ML-DSA key (of any level), from the
+	// "#key-2" row of its identity file. nil when the key source carries none.
+	mldsa sign.PrivateKey
 
 	// slhdsa128 is the identity's saved SLH-DSA-SHA2-128s secret key (64
 	// bytes), from its "#key-3" key. nil when the key source carries none.
@@ -64,7 +64,7 @@ type identity struct {
 type keyOptions struct {
 	did         string    // --did; may be empty when the key source names the DID
 	envDID      string    // VOUCH_DID: the identity to use when --did is not given
-	keyPath     string    // a key file, or keyring:<did> (--key or VOUCH_KEY)
+	keyPath     string    // a key file (--key or VOUCH_KEY)
 	inlineKey   string    // a private Multikey or a key file given as VOUCH_KEY itself
 	keystoreDir string    // where `vouch init` saves identities; "" when unknown
 	random      io.Reader // source of the ephemeral key
@@ -89,7 +89,7 @@ type keyOptions struct {
 // With nothing configured it looks in the keystore, the folder where
 // `vouch init` saves identities: the identity for --did, or the only identity
 // there when --did is not given. A key named by --key or VOUCH_KEY (a key
-// file, keyring:<did>, or the key itself) takes its place, and ephemeral
+// file or the key itself) takes its place, and ephemeral
 // swaps in a random key for one run. When none of
 // these yields a key, startup fails: the sidecar never invents a lasting key.
 func resolveIdentity(o keyOptions) (identity, error) {
@@ -116,9 +116,6 @@ func resolveIdentityKey(o keyOptions) (identity, error) {
 	switch {
 	case o.keyPath != "" && o.inlineKey != "":
 		return identity{}, fmt.Errorf("set only one of --key and %s", keyEnv)
-
-	case strings.HasPrefix(o.keyPath, keyringPrefix):
-		return identityFromKeyring(strings.TrimPrefix(o.keyPath, keyringPrefix), o.did)
 
 	case o.keyPath != "":
 		top, err := readKeyFile(o.keyPath)
@@ -189,7 +186,7 @@ func inlineIdentity(text, did string) (identity, error) {
 	algorithm, seed, err := signer.DecodeSecretMultikey(text)
 	if err != nil || algorithm != "Ed25519" {
 		return identity{}, fmt.Errorf("%s holds no private Ed25519 Multikey: give a key file path, "+
-			"keyring:<did>, kms:..., ephemeral, or the key itself (z3u2...)", keyEnv)
+			"kms:..., ephemeral, or the key itself (z3u2...)", keyEnv)
 	}
 	if did == "" {
 		if did, err = signer.DIDKeyFromEd25519(ed25519.NewKeyFromSeed(seed).Public().(ed25519.PublicKey)); err != nil {
@@ -329,7 +326,13 @@ func identityFromKeystore(dir, did, passphrase string, ask func(string) (string,
 	// the stated public key, then read the further keys.
 	var privateText string
 	var sealed cipher.AEAD
-	if locked {
+	if params := vaultParams(top); locked && params != nil {
+		// Its lock is in the OS vault: no passphrase is asked for or used.
+		sealed, privateText, err = openVaultIdentity(top, did, params)
+		if err != nil {
+			return identity{}, err
+		}
+	} else if locked {
 		if passphrase == "" && ask != nil {
 			if passphrase, err = ask(did); err != nil {
 				return identity{}, fmt.Errorf("read the passphrase for %s: %w", shownDID(did), err)
@@ -387,14 +390,20 @@ func identityFromKeystore(dir, did, passphrase string, ask func(string) (string,
 		return identity{}, err
 	}
 	_, hasKeyList := top["keys"]
-	return identity{did: did, seed: seed, source: keyFromKeystore, mldsa44: pq, slhdsa128: slh, hasKeyList: hasKeyList}, nil
+	return identity{did: did, seed: seed, source: keyFromKeystore, mldsa: pq, slhdsa128: slh, hasKeyList: hasKeyList}, nil
 }
+
+// privateKeyPrefixes are the fixed first letters of a private Multikey:
+// Ed25519 ("z3u2"), an older ML-DSA-44 key in base58btc ("zHF"), SLH-DSA
+// ("unS"), and ML-DSA-44, ML-DSA-65 and ML-DSA-87 in base64url ("uly", "umC",
+// "umS": the private codes 0x1317, 0x1318 and 0x1319).
+const privateKeyPrefixes = `z3u2|zHF[TU]|unS[YZab]|uly[YZab]|umC[YZab]|umS[YZab]`
 
 // didShape is the shape of a DID (W3C DID syntax, with a path or fragment
 // allowed). privateKeyStart is how a private Multikey begins.
 var (
 	didShape        = regexp.MustCompile(`^did:[a-z0-9]+:[A-Za-z0-9._:%/#-]{1,512}$`)
-	privateKeyStart = regexp.MustCompile(`(^|[^A-Za-z0-9])(z3u2|zHF[TU]|unS[YZab])`)
+	privateKeyStart = regexp.MustCompile(`(^|[^A-Za-z0-9])(` + privateKeyPrefixes + `)`)
 )
 
 // shownDID is a DID as a message shows it. A value that is not shaped like a
@@ -410,7 +419,7 @@ func shownDID(value string) string {
 // grantKeyShape is something in a setting that may be a key: the start of a
 // private Multikey, the name of a seed setting, a run of 64 hex letters, a
 // run of 43 base64url letters, JSON, or 43 base64 letters and "=".
-var grantKeyShape = regexp.MustCompile(`(z3u2|zHF[TU]|unS[YZab])|(?i:seed|private)|[0-9a-fA-F]{64}|[A-Za-z0-9_-]{43}|[{\[]|[A-Za-z0-9+/]{43}=`)
+var grantKeyShape = regexp.MustCompile(`(` + privateKeyPrefixes + `)|(?i:seed|private)|[0-9a-fA-F]{64}|[A-Za-z0-9_-]{43}|[{\[]|[A-Za-z0-9+/]{43}=`)
 
 // grantStdRun is a run of base64 letters. One with a "+" in it, which a path
 // seldom has, may be a key.
@@ -692,13 +701,12 @@ func keystoreProblem(dir string) error {
 // keyFile covers both accepted layouts: a bare private JWK, and the identity
 // file `vouch init` writes, which carries the DID under "id" and the JWK under
 // "private_key".
-// keyRow is one further key of an identity, such as its ML-DSA-44 key, with
+// keyRow is one further key of an identity, such as its ML-DSA key, with
 // every member kept as raw JSON so nothing is read under a different name.
 type keyRow map[string]json.RawMessage
 
 const (
-	algMLDSA44     = "ML-DSA-44"
-	mldsa44KeySlot = "#key-2"
+	mldsaKeySlot = "#key-2"
 
 	algSLHDSA128     = signer.AlgorithmSLHDSA128
 	slhdsa128KeySlot = "#key-3"
@@ -733,16 +741,17 @@ func strictBase64(text string) ([]byte, error) {
 	return base64.StdEncoding.Strict().DecodeString(text)
 }
 
-// postQuantumKey reads the saved ML-DSA-44 key from an identity file,
-// following the same rules as the reference reader: a row that names the
-// post-quantum slot or algorithm must be exactly that key, rows of other key
-// types are left alone, and a damaged key is an error. The key is never
-// quietly replaced with a new one.
+// postQuantumKey reads the saved ML-DSA key (of any level) from an identity
+// file, following the same rules as the reference reader: a row that names an
+// ML-DSA level or sits in the post-quantum slot must be exactly that key, rows
+// of other key types are left alone, and a damaged key is an error. The key
+// is never quietly replaced with a new one. A key written in base58btc ("z")
+// is refused with signer.ReasonPQKeyNotBase64URL.
 //
 // For a locked file, sealed is the cipher made from the passphrase, and every
 // private key in the file must be sealed with it. For an unlocked file sealed
 // is nil, and every private key must sit in the clear with its check value.
-func postQuantumKey(top map[string]json.RawMessage, sealed cipher.AEAD) (*mldsa44.PrivateKey, error) {
+func postQuantumKey(top map[string]json.RawMessage, sealed cipher.AEAD) (sign.PrivateKey, error) {
 	rawRows, present := top["keys"]
 	if !present {
 		if version, ok := top["v"]; ok && strings.TrimSpace(string(version)) != "1" {
@@ -758,7 +767,7 @@ func postQuantumKey(top map[string]json.RawMessage, sealed cipher.AEAD) (*mldsa4
 		return nil, damaged("its key list is not a list")
 	}
 
-	var found *mldsa44.PrivateKey
+	var found sign.PrivateKey
 	for _, rawRow := range rows {
 		var row keyRow
 		if err := json.Unmarshal(rawRow, &row); err != nil || row == nil {
@@ -766,53 +775,67 @@ func postQuantumKey(top map[string]json.RawMessage, sealed cipher.AEAD) (*mldsa4
 		}
 		alg, _ := field(row, "alg")
 		id, _ := field(row, "id")
-		if alg != algMLDSA44 && id != mldsa44KeySlot {
+		level, named := alg.(string)
+		named = named && isMLDSAAlgorithm(level)
+		if alg == algSLHDSA128 || (!named && id != mldsaKeySlot) {
 			// Another key type (slhdsa128SavedKey reads the SLH-DSA key), or
 			// one this release does not know. Leave it alone.
 			continue
 		}
+		name := "ML-DSA"
+		if named {
+			name = level
+		}
 		public, publicOK := stringField(row, "public_key")
-		if alg != algMLDSA44 || id != mldsa44KeySlot || !publicOK {
-			return nil, damaged("its ML-DSA-44 entry is malformed")
+		if !named || id != mldsaKeySlot || !publicOK {
+			return nil, damaged("its " + name + " entry is malformed")
 		}
 		if found != nil {
-			return nil, damaged("it holds two ML-DSA-44 keys")
+			return nil, damaged("it holds two ML-DSA keys")
 		}
 		var raw []byte
 		var err error
 		if sealed != nil {
 			did, _ := stringField(top, "id")
-			raw, err = openSealedRow(row, sealed, did, mldsa44KeySlot, algMLDSA44, public)
+			raw, err = openSealedRow(row, sealed, did, mldsaKeySlot, level, public)
 		} else {
 			raw, err = readClearRow(row)
 		}
 		if err != nil {
-			return nil, damaged("its ML-DSA-44 key cannot be read")
+			return nil, damaged("its " + level + " key cannot be read")
 		}
 		// The same checks in the same order and words as the reference
 		// reader: the public key, the private key's size, then the two halves
-		// recomputed against each other (signer.MLDSA44KeysMatch, a port of
-		// vouch/mldsa_check.py).
-		algorithm, stated, err := signer.MultikeyDecode(signer.CurrentMLDSA44Multikey(public))
+		// recomputed against each other (signer.MLDSAKeysMatch).
+		algorithm, stated, err := signer.MultikeyDecode(public)
 		if err != nil {
-			return nil, savedKeyDamaged("public key is not a Multikey")
+			if err.Error() == signer.ReasonPQKeyNotBase64URL {
+				return nil, savedKeyDamaged(level, "public key: "+err.Error())
+			}
+			return nil, savedKeyDamaged(level, "public key is not a Multikey")
 		}
-		if algorithm != algMLDSA44 || len(stated) != mldsa44.PublicKeySize {
-			return nil, savedKeyDamaged("public key is not an ML-DSA-44 key")
+		publicKey, err := signer.ParseMLDSAPublicKey(stated)
+		if algorithm != level || err != nil || publicKey.Scheme().Name() != level {
+			return nil, savedKeyDamaged(level, "public key is not an "+level+" key")
 		}
-		if len(raw) != mldsa44.PrivateKeySize {
-			return nil, savedKeyDamaged("private key is the wrong size")
+		if len(raw) != publicKey.Scheme().PrivateKeySize() {
+			return nil, savedKeyDamaged(level, "private key is the wrong size")
 		}
-		if !signer.MLDSA44KeysMatch(stated, raw) {
-			return nil, savedKeyDamaged("public key does not match its private key")
+		if !signer.MLDSAKeysMatch(stated, raw) {
+			return nil, savedKeyDamaged(level, "public key does not match its private key")
 		}
-		var private mldsa44.PrivateKey
-		if err := private.UnmarshalBinary(raw); err != nil {
-			return nil, savedKeyDamaged("private key is damaged")
+		private, err := signer.ParseMLDSAPrivateKey(raw)
+		if err != nil {
+			return nil, savedKeyDamaged(level, "private key is damaged")
 		}
-		found = &private
+		found = private
 	}
 	return found, nil
+}
+
+// isMLDSAAlgorithm reports whether a key row's alg names an ML-DSA level.
+func isMLDSAAlgorithm(alg string) bool {
+	return alg == signer.AlgorithmMLDSA44 || alg == signer.AlgorithmMLDSA65 || alg == signer.AlgorithmMLDSA87
 }
 
 // slhdsa128SavedKey reads the saved SLH-DSA-SHA2-128s secret key (the

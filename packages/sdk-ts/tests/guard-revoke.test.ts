@@ -12,7 +12,7 @@ import * as path from 'node:path';
 
 import { afterAll, afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
-import { Agent, Guard, MemoryReplayStore, PolicyError, revoke, revoked, unrevoke } from '../src/index';
+import { AgentIdentity, Guard, MemoryReplayStore, PolicyError, revoke, revoked, unrevoke } from '../src/index';
 import { IN_MEMORY, revokedListFile } from '../src/guard/revoking';
 import { nodeBuiltin } from '../src/node-builtin';
 
@@ -128,7 +128,7 @@ describe('the shared vector', () => {
 
 // -- a guard -----------------------------------------------------------------
 
-let agent: Agent;
+let agent: AgentIdentity;
 let dir: string;
 let policyFile: string;
 
@@ -140,6 +140,10 @@ function writePolicy(checks?: Obj): void {
     version: 1,
     target: 'files',
     trust: { issuers: [agent.did] },
+    // The agents here sign with the Ed25519 proof alone (see
+    // tests/pq-defaults-helper.ts), so the file opts out of the post-quantum
+    // proof: the core reads the file with its own defaults.
+    credential: { requirePostQuantum: false },
     ...(checks && { checks }),
     rules: [{ did: agent.did, allow: [{ action: 'read', resource: 'reports/**' }] }],
   };
@@ -158,7 +162,7 @@ const emptyList = '{"version": 1, "revoked": []}\n';
 
 beforeEach(async () => {
   vi.spyOn(console, 'error').mockImplementation(() => undefined);
-  agent = await Agent.create(undefined, { persist: false });
+  agent = await AgentIdentity.create(undefined, { persist: false });
   dir = newFolder();
   policyFile = path.join(dir, 'vouch-policy.json');
   writePolicy();
@@ -201,7 +205,7 @@ describe('a guard', () => {
     writePolicy({ revokedList: 'vouch-revoked.json' });
     write(path.join(dir, 'vouch-revoked.json'), emptyList);
     const guard = guardOf();
-    const other = await Agent.create(undefined, { persist: false });
+    const other = await AgentIdentity.create(undefined, { persist: false });
     const grant = await agent.delegate({ to: other.did, action: 'read', target: 'files', resource: 'reports' } as never);
     const byObject = guard.revoke(grant as never);
     const digest = byObject.entry.grant;
@@ -235,7 +239,7 @@ describe('a guard', () => {
     writePolicy({ revokedList: 'vouch-revoked.json' });
     write(path.join(dir, 'vouch-revoked.json'), emptyList);
     const guard = guardOf();
-    const other = await Agent.create(undefined, { persist: false });
+    const other = await AgentIdentity.create(undefined, { persist: false });
     const grant = await other.delegate({ to: agent.did, action: 'read', target: 'files', resource: 'reports' } as never);
     const was = process.cwd();
     process.chdir(dir);

@@ -375,8 +375,6 @@ public class PolicyRequestTests
     [Fact]
     public void WhatIsGivenTwiceIsRefused()
     {
-        var e = Assert.Throws<ArgumentException>(() => new Rules(trustedRoot: "did:web:a", trustedRoots: new[] { "did:web:b" }));
-        Assert.Equal("name the trusted root once, as trustedRoot or trustedRoots, not both", e.Message);
         Assert.Throws<ArgumentException>(() => new Rules(target: "a", sections: new JsonObject { ["target"] = "b" }));
         Assert.Throws<ArgumentException>(() => new Rules(sections: new JsonObject { ["rules"] = new JsonArray() }));
         Assert.Throws<ArgumentException>(() => new Rules(trustedRoot: "did:web:a", sections: new JsonObject { ["trust"] = new JsonObject { ["roots"] = new JsonArray() } }));

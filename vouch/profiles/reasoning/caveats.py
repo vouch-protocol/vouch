@@ -46,6 +46,7 @@ from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple, Union
 
 from cryptography.exceptions import InvalidSignature
 
+from vouch._renamed import renamed
 from vouch.crypto import data_integrity
 from vouch.delegation.attenuation import (
     MAX_JSON_NESTING,
@@ -89,7 +90,7 @@ REASON_MALFORMED_LINK = "capability_malformed"
 REASON_REVOKED = "capability_revoked"
 REASON_MALFORMED_CAVEAT = "caveat_malformed"
 # The refusal when the caller names no trusted starting point (no root_issuer
-# and no trusted_roots), the same rule as for delegation chains.
+# and no trusted_root), the same rule as for delegation chains.
 REASON_UNTRUSTED_START = "the chain's starting point is not trusted: pass trusted roots"
 # Prefix for a context that leaves out an action, target or resource the chain
 # constrains (the full reason is "context_missing:<dimension>").
@@ -471,17 +472,17 @@ def chain_caveats(chain: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     return out
 
 
-def _trusted_starts(root_issuer: Any, trusted_roots: Any) -> List[str]:
+def _trusted_starts(root_issuer: Any, trusted_root: Any) -> List[str]:
     """Every trusted starting point the caller named, as DIDs."""
     from vouch.trusted_roots import TrustedRootError, normalize_root
 
     names: List[Any] = []
     if root_issuer is not None:
         names.append(root_issuer)
-    if trusted_roots is not None:
-        if isinstance(trusted_roots, (str, bytes)) or not isinstance(trusted_roots, Iterable):
-            raise CaveatError("trusted_roots must be a list of DIDs or domain names")
-        names.extend(trusted_roots)
+    if trusted_root is not None:
+        if isinstance(trusted_root, (str, bytes)) or not isinstance(trusted_root, Iterable):
+            raise CaveatError("trusted_root must be a list of DIDs or domain names")
+        names.extend(trusted_root)
     out = []
     for name in names:
         try:
@@ -523,6 +524,7 @@ def _raw(key: Any) -> bytes:
     return key.public_bytes(Encoding.Raw, PublicFormat.Raw)
 
 
+@renamed(trusted_roots="trusted_root")
 def verify_capability(
     chain: List[Dict[str, Any]],
     key_resolver: Callable[[str], Any],
@@ -533,14 +535,14 @@ def verify_capability(
     now: Optional[datetime] = None,
     revoked: Optional[Union[Iterable[str], Callable[[str], bool]]] = None,
     clock_skew_seconds: int = 30,
-    trusted_roots: Optional[Iterable[str]] = None,
+    trusted_root: Optional[Iterable[str]] = None,
 ) -> Optional[str]:
     """
     Verify a capability chain and evaluate its accumulated caveats.
 
     Returns None if the action is allowed, else a structured reason. First,
     from the link fields alone and before any key is resolved: a trusted
-    starting point is named (``root_issuer`` or ``trusted_roots``), the first
+    starting point is named (``root_issuer`` or ``trusted_root``), the first
     link's issuer is one of them, and each link's issuer is the delegatee its
     parent names. Then, per link: its shape, signature (one eddsa-jcs-2022
     proof made for assertionMethod by a key of its issuer, with a valid
@@ -565,7 +567,7 @@ def verify_capability(
         root_issuer: A trusted starting point: the first link's issuer must
             equal this DID. A descendant therefore cannot shed an ancestor's
             caveat by presenting a shortened chain.
-        trusted_roots: Trusted starting points (DIDs, or bare domains for
+        trusted_root: Trusted starting points (DIDs, or bare domains for
             did:web), when there is more than one. With neither this nor
             ``root_issuer`` every chain is refused.
         max_caveats: Optional ceiling on the accumulated caveat count.
@@ -591,7 +593,7 @@ def verify_capability(
         check_clock_skew(clock_skew_seconds)
     except ProtocolTimeError as e:
         raise CaveatError(str(e)) from e
-    roots = _trusted_starts(root_issuer, trusted_roots)
+    roots = _trusted_starts(root_issuer, trusted_root)
     is_revoked = _revocation_oracle(revoked)
 
     try:

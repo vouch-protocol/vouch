@@ -9,7 +9,14 @@ from jwcrypto import jwk
 import vouch
 from vouch import Signer, generate_identity
 from vouch.signer import LOCKED_KEY_FILE
-from vouch.keys import KeyManager, keyfile, make_identity, new_post_quantum_key, quiet_plaintext_log
+from vouch.keys import (
+    KeyManager,
+    keyfile,
+    load_identity_file,
+    make_identity,
+    new_post_quantum_key,
+    quiet_plaintext_log,
+)
 
 INTENT = {"action": "read_file", "target": "files", "resource": "reports/q3.txt"}
 
@@ -31,7 +38,7 @@ def test_key_file_brings_its_post_quantum_key(tmp_path):
     keys = generate_identity("agent.example")
     keys.additional_keys.append(new_post_quantum_key())
     signer = Signer(private_key=_key_file(tmp_path, keys))
-    assert signer.has_saved_mldsa44_key()
+    assert signer.has_saved_mldsa_key()
 
 
 def test_private_multikey_needs_a_did(tmp_path):
@@ -95,19 +102,20 @@ def _data(tmp_path, keys):
     return json.loads(_key_file(tmp_path, keys))
 
 
+@pytest.mark.post_quantum_default
 def test_the_file_vouch_init_writes_signs_both_proofs_as_one_identity(tmp_path):
-    made = make_identity(km=KeyManager(str(tmp_path / "keys")))
+    made = make_identity(km=KeyManager(str(tmp_path / "keys")), plain=True)
     with open(made.key_file) as handle:
         signer = Signer(private_key=handle.read())
     keys = made.keys
-    public, _secret = keys.mldsa44_keypair()
+    public, _secret = keys.mldsa_keypair()
     signed = signer.sign_post_quantum(INTENT)
     assert signed["issuer"] == keys.did
     assert {p["verificationMethod"].split("#")[0] for p in signed["proof"]} == {keys.did}
-    assert vouch.verify(signed, public_key=keys.public_key_jwk, mldsa44_public_key=public)[0]
+    assert vouch.verify(signed, public_key=keys.public_key_jwk, mldsa_public_key=public)[0]
     stranger = generate_identity("agent.example", post_quantum=True)
     assert not vouch.verify(
-        signed, public_key=keys.public_key_jwk, mldsa44_public_key=stranger.mldsa44_keypair()[0]
+        signed, public_key=keys.public_key_jwk, mldsa_public_key=stranger.mldsa_keypair()[0]
     )[0]
 
 
@@ -146,17 +154,17 @@ def test_a_post_quantum_key_from_another_identity_is_refused(tmp_path):
 def test_a_second_post_quantum_key_cannot_replace_the_files(tmp_path):
     keys = generate_identity("agent.example", post_quantum=True)
     text = _key_file(tmp_path, keys)
-    other = generate_identity("agent.example", post_quantum=True).mldsa44_keypair()
-    with pytest.raises(ValueError, match="mldsa44_keypair is not the key file's own key"):
-        Signer(private_key=text, mldsa44_keypair=other)
-    assert Signer(private_key=text, mldsa44_keypair=keys.mldsa44_keypair()).did == keys.did
+    other = generate_identity("agent.example", post_quantum=True).mldsa_keypair()
+    with pytest.raises(ValueError, match="mldsa_keypair is not the key file's own key"):
+        Signer(private_key=text, mldsa_keypair=other)
+    assert Signer(private_key=text, mldsa_keypair=keys.mldsa_keypair()).did == keys.did
 
 
 def test_an_unlocked_identity_file_says_to_convert_it(tmp_path):
     keys = generate_identity("agent.example")
     store = KeyManager(str(tmp_path))
     with quiet_plaintext_log():
-        store.save_identity(keys)
+        store.save_identity(keys, plain=True)
     with open(store._get_filename(keys.did)) as handle:
         text = handle.read()
     with pytest.raises(ValueError, match="vouch keys convert") as refused:
@@ -186,6 +194,21 @@ def test_plain_jwk_signs_exactly_as_before():
     assert vouch.verify(signer.sign(INTENT), public_key=keys.public_key_jwk)[0]
 
 
+def test_a_vault_locked_identity_file_says_to_open_it_from_its_path(tmp_path):
+    from vouch.signer import VAULT_KEY_FILE
+
+    keys = generate_identity("agent.example")
+    store = KeyManager(str(tmp_path))
+    store.save_identity(keys)
+    path = store._get_filename(keys.did)
+    with open(path) as handle:
+        text = handle.read()
+    with pytest.raises(ValueError) as refused:
+        Signer(private_key=text, did=keys.did)
+    assert refused.value.args[0] == VAULT_KEY_FILE
+    assert Signer.from_keypair(load_identity_file(path)).did == keys.did
+
+
 def _saved(tmp_path, keys, name="agent.key.json"):
     path = tmp_path / name
     keyfile.save(str(path), keyfile.from_key_pair(keys, did=keys.did))
@@ -196,7 +219,7 @@ def test_a_key_file_path_signs_as_the_did_it_names(tmp_path):
     keys = generate_identity("agent.example", post_quantum=True)
     signer = Signer(private_key=_saved(tmp_path, keys))
     assert signer.did == keys.did
-    assert signer.has_saved_mldsa44_key()
+    assert signer.has_saved_mldsa_key()
     assert signer.sign(intent=INTENT)["issuer"] == keys.did
 
 

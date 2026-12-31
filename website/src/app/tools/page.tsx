@@ -88,7 +88,7 @@ const GROUPS: Group[] = [
             },
             {
                 name: 'Post-quantum proof sets',
-                blurb: 'Add a post-quantum key, and each credential carries an Ed25519 proof and an ML-DSA-44 proof over the same bytes. --slh-dsa adds a hash-based SLH-DSA key (FIPS 205) for an optional third proof. A verifier names the proofs it requires with requireSuites in the policy file.',
+                blurb: 'Each credential carries an Ed25519 proof and an ML-DSA-44 proof over the same bytes by default. --slh-dsa adds a hash-based SLH-DSA key (FIPS 205) for an optional third proof. A verifier names the proofs it requires with requireSuites in the policy file.',
                 start: 'vouch init --add-post-quantum-key --slh-dsa',
                 href: '/help/#hybrid-pq',
                 hrefLabel: 'The guide →',
@@ -147,7 +147,7 @@ const GROUPS: Group[] = [
             },
             {
                 name: 'SPIFFE bridge',
-                blurb: 'Already run SPIFFE or SPIRE? The agent signs a binding to the workload it runs as, and the guard refuses a credential that arrives from any other workload. In all eight SDKs. Given the trust bundle of each trust domain you accept, the Python, TypeScript and Go guards read the caller’s SPIFFE ID from its TLS certificate themselves. The others check the ID you hand them.',
+                blurb: 'Already run SPIFFE or SPIRE? The agent signs a binding to the workload it runs as, and the guard refuses a credential that arrives from any other workload. In all eight SDKs. Given the trust bundle of each trust domain you accept, the guard reads the caller’s SPIFFE ID from its TLS certificate itself (new in the next release for Rust, C++, .NET, Java and Swift).',
                 start: 'pip install "vouch-protocol[spiffe]"',
             },
             {
@@ -161,7 +161,7 @@ const GROUPS: Group[] = [
             },
             {
                 name: 'Authority freshness',
-                blurb: 'A signed authority state with a counter that only goes up. The instant a mandate is suspended the counter moves, and a verifier that has seen the new one refuses a live pass minted under the old one for a high-consequence action, even while its time-decay trust still passes. The check is a local comparison, and the highest tier adds a live M-of-N co-sign read at the moment of the action.',
+                blurb: 'A signed authority state with a counter that only goes up. The instant a mandate is suspended the counter moves, and a verifier that has seen the new one refuses a live pass minted under the old one for a high-consequence action, even while its time-decay trust still passes. This applies where the guard requires a live pass. The check is a local comparison, and the highest tier adds a live M-of-N co-sign read at the moment of the action.',
             },
             {
                 name: 'Outcome evidence',
@@ -217,6 +217,7 @@ const GROUPS: Group[] = [
             { name: 'LangChain', blurb: 'A LangChain tool that signs each tool call before it leaves the agent.', start: 'pip install "vouch-protocol[langchain]"' },
             { name: 'LangGraph', blurb: 'Signs LangGraph tool calls and graph nodes, so a signed trail runs across the whole graph.', start: 'pip install "vouch-protocol[langgraph]"' },
             { name: 'CrewAI', blurb: 'A CrewAI tool, with supervisor-to-worker delegation that can only narrow authority, never widen it.', start: 'pip install "vouch-protocol[crewai]"' },
+            { name: 'Gemini Robotics-ER 2', blurb: "Checks every robot tool call against the robot's signed grant before it moves, with a person's approval for risky steps and a record of each decision. Python and TypeScript.", start: 'pip install "vouch-protocol[gemini-robotics]"' },
             { name: 'A2A', blurb: 'Binds an A2A (Agent2Agent) Agent Card to a Vouch identity, so two agents can verify each other before they collaborate.', start: 'pip install "vouch-protocol[a2a]"' },
             { name: 'Goose', blurb: "Registers the Vouch MCP signer as an extension for Block's Goose agent, so a Goose session can sign and verify out of the box.", start: 'pip install "vouch-protocol[goose]"' },
             { name: 'OpenAI', blurb: 'Signs the tool calls an OpenAI agent makes, so each function call carries a verifiable identity. Works with the OpenAI SDK function calling (Chat Completions and the Responses API) and the OpenAI Agents SDK.', start: 'pip install "vouch-protocol[openai]"' },

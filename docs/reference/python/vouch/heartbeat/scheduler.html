@@ -126,12 +126,17 @@ quorum of vitals services, on a timer (Specification section 11).</p>
     <a class="headerlink" href="#HeartbeatScheduler"></a>
     
             <div class="docstring"><p>Asyncio-based scheduler that fires <code><a href="#HeartbeatScheduler.submit_callback">submit_callback</a></code> every
-<code><a href="#HeartbeatScheduler.interval_seconds">interval_seconds</a></code> with the next HeartbeatRequest.</p>
+<code><a href="#HeartbeatScheduler.interval_seconds">interval_seconds</a></code> with the next HeartbeatRequest. While the vitals
+service answers <code>job_paused</code> with its signed note, it beats again after
+5, 10 and 20 seconds (<code>RETRY_SECONDS</code>), then at the interval, so the
+owner's resume takes effect soon; the vitals service still gives no pass
+until then. An answer without the note is a plain refusal. After a lapse
+it opens the new session within 5 seconds.</p>
 
 <p>The scheduler does NOT itself transport the request; it invokes the
 callback so the caller can perform the HTTP submission. The callback
 returns the vitals service's answer: the response body
-({"ok": true, "live_pass": {...}, "reasons": []}) or the live pass.
+({"ok": true, "livePass": {...}, "reasons": []}) or the live pass.
 The scheduler keeps the latest live pass in <code><a href="#HeartbeatScheduler.latest_live_pass">latest_live_pass</a></code>.</p>
 
 <p>A send counts as failed when the callback raises (for example
@@ -149,7 +154,7 @@ exactly that). An HTTP error that carries the vitals service's answer
 (httpx.HTTPStatusError and requests.HTTPError keep the response) is read
 as that vitals service's answer, so its refusal reasons count. In a list, an
 answer counts as accepted only when it is a LivePass or a body with
-"ok": true and a "live_pass"; a body with "ok": false is a refusal,
+"ok": true and a "livePass"; a body with "ok": false is a refusal,
 and anything else (None, an error page's JSON) is no answer from that
 vitals service. The scheduler moves on to a new heartbeat when at least one
 vitals service accepted, and resends only when none did. When fewer than
@@ -198,7 +203,7 @@ heartbeat.</p>
   <p>async def submit(req):
     resp = await http.post(vitals_url, json=req.to_dict())
     resp.raise_for_status()
-    return resp.json()  # {"ok": true, "live_pass": {...}, ...}</p>
+    return resp.json()  # {"ok": true, "livePass": {...}, ...}</p>
   
   <p>scheduler = HeartbeatScheduler(
     session=session,

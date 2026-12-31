@@ -17,7 +17,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from jwcrypto import jwk
 from jwcrypto.common import base64url_decode
 
-from vouch import Agent, Signer, Verifier, generate_identity
+from vouch import AgentIdentity, Signer, Verifier, generate_identity
 from vouch.keys.store import EncryptedFileKeyStore, MemoryKeyStore
 from vouch.crypto import data_integrity
 from vouch import credential as vc
@@ -91,9 +91,11 @@ def test_backend_signer_signs_vc_but_blocks_hybrid(keypair):
     cred = signer.sign(intent={"action": "a", "target": "b", "resource": "c"})
     assert cred["proof"]["cryptosuite"] == "eddsa-jcs-2022"
     # Hybrid post-quantum signing needs the raw key, which a backend signer
-    # does not hold, so it is blocked.
-    with pytest.raises(NotImplementedError):
-        signer.sign_hybrid(action="a", target="b", resource="c")
+    # does not hold, so it is refused, saying to sign with post_quantum=False.
+    with pytest.raises(ValueError, match="held elsewhere.*post_quantum=False"):
+        signer.sign_post_quantum(action="a", target="b", resource="c")
+    with pytest.raises(ValueError, match="held elsewhere.*post_quantum=False"):
+        signer.sign(intent={"action": "a", "target": "b", "resource": "c"}, post_quantum=True)
 
 
 # ---------------------------------------------------------------------------
@@ -135,17 +137,17 @@ def test_encrypted_file_store_wrong_password(tmp_path, keypair):
 
 def test_agent_persists_to_given_store():
     store = MemoryKeyStore()
-    agent = Agent("agent.example", store=store)
+    agent = AgentIdentity("agent.example", store=store)
     assert store.list() == [agent.did]
     # The persisted identity can sign after reload.
-    reloaded = Agent.from_store(agent.did, store)
+    reloaded = AgentIdentity.from_store(agent.did, store)
     signed = reloaded.sign(intent=INTENT)
     ok, _ = reloaded.verify(signed)
     assert ok
 
 
 def test_agent_private_key_gated_by_default():
-    agent = Agent("agent.example", persist=False)
+    agent = AgentIdentity("agent.example", persist=False)
     with pytest.raises(PermissionError):
         _ = agent.private_key_jwk
     with pytest.raises(PermissionError):
@@ -153,20 +155,20 @@ def test_agent_private_key_gated_by_default():
 
 
 def test_agent_private_key_with_explicit_consent():
-    agent = Agent("agent.example", persist=False, allow_key_export=True)
+    agent = AgentIdentity("agent.example", persist=False, allow_key_export=True)
     assert agent.private_key_jwk  # no raise
     assert agent.keypair.did == agent.did
 
 
 def test_agent_can_still_sign_without_key_access():
-    agent = Agent("agent.example", persist=False)
+    agent = AgentIdentity("agent.example", persist=False)
     signed = agent.sign(intent=INTENT)
     ok, _ = agent.verify(signed)
     assert ok  # signing works even though the raw key is not exported
 
 
 def test_agent_save_returns_location(tmp_path):
-    agent = Agent("agent.example", persist=False)
+    agent = AgentIdentity("agent.example", persist=False)
     store = MemoryKeyStore()
     loc = agent.save(store)
     assert "memory" in loc
@@ -175,8 +177,8 @@ def test_agent_save_returns_location(tmp_path):
 
 def test_agent_from_store_keeps_key_gated():
     store = MemoryKeyStore()
-    Agent("agent.example", store=store)
+    AgentIdentity("agent.example", store=store)
     did = store.list()[0]
-    reloaded = Agent.from_store(did, store)
+    reloaded = AgentIdentity.from_store(did, store)
     with pytest.raises(PermissionError):
         _ = reloaded.private_key_jwk

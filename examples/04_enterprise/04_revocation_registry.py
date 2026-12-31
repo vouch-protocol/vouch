@@ -138,12 +138,17 @@ class LiveRegistry:
     def verify(self, credential: Dict[str, Any], fresh: bool = False) -> Any:
         # fresh=True skips the 5-minute status list cache, so a revocation
         # made a moment ago is seen at once.
+        # The test registry signs with Ed25519 alone, so this verifier says
+        # it accepts that (require_post_quantum=False).
         if fresh:
             return Verifier.verify(
                 credential,
                 status_fetch=lambda url: self._fetcher.get(url, force_refresh=True),
+                require_post_quantum=False,
             )
-        return Verifier.verify(credential, status_fetch=self._fetcher.get)
+        return Verifier.verify(
+            credential, status_fetch=self._fetcher.get, require_post_quantum=False
+        )
 
     async def did_revoked(self, did: str) -> bool:
         try:
@@ -529,6 +534,7 @@ class OfflineRegistry:
             key_resolver=self._key_for,
             status_fetch=self._fetch_list,
             allow_did_resolution=False,
+            require_post_quantum=False,  # the registry signs with Ed25519 alone
         )
 
     async def did_revoked(self, did: str) -> bool:

@@ -34,6 +34,10 @@ type AttachStatusOptions struct {
 	StatusListIndex      int
 	StatusPurpose        string // "" defaults to revocation
 	EntryID              string // "" derives "<statusListCredential>#<index>"
+	// PostQuantum says whether the credential carries the ML-DSA proof beside
+	// the Ed25519 one. nil, the default, means yes, so the signer needs its
+	// ML-DSA key. signer.Bool(false) signs with the Ed25519 key alone.
+	PostQuantum *bool
 }
 
 // AttachCredentialStatus adds a BitstringStatusList credentialStatus entry to a
@@ -53,7 +57,7 @@ func AttachCredentialStatus(cred map[string]any, s *signer.Signer, opts AttachSt
 	signed, err := build(s, "attach_credential_status", map[string]any{"credential": jsonOrEmpty(cred), "params": map[string]any{
 		"statusListCredential": opts.StatusListCredential, "statusListIndex": opts.StatusListIndex,
 		"statusPurpose": purpose, "entryId": optStr(opts.EntryID), "created": iso(time.Now().UTC()),
-	}})
+	}}, opts.PostQuantum)
 	if err != nil {
 		return nil, err
 	}
@@ -100,11 +104,10 @@ const ReasonKeysNeeded = "CheckRobotCredentialStatus always checks the status li
 // bit for statusPurpose is set in the status list, after checking the list's
 // own signature. An empty statusPurpose defaults to revocation.
 //
-// It is CheckCredentialStatusSigned under the name every Vouch Protocol SDK
-// shares, with one more rule: keys must name a key (a map, a resolver or a
-// bare key), or it returns an error before reading anything. Use it when the
-// list came from somewhere you do not control. CheckCredentialStatus reads the
-// bit only.
+// The list's signature is checked with keys (30 s skew). keys must name a key
+// (a map, a resolver or a bare key), or it returns an error before reading
+// anything. Use it when the list came from somewhere you do not control.
+// CheckCredentialStatus reads the bit only.
 //
 // It returns false, nil when the credential has no entry for the purpose, or
 // when every matching bit is clear. A list that no entry references, a list
@@ -114,7 +117,22 @@ func CheckRobotCredentialStatus(cred, statusList map[string]any, statusPurpose s
 	if NoKeySource(keys) {
 		return false, &StatusError{ReasonKeysNeeded}
 	}
-	return CheckCredentialStatusSigned(cred, statusList, statusPurpose, keys, now)
+	if statusPurpose == "" {
+		statusPurpose = signer.StatusPurposeRevocation
+	}
+	pk := keyMap(keys, statusList)
+	if pk == nil {
+		// Present but empty: the core still checks the list's signature.
+		pk = map[string]any{}
+	}
+	res, err := rcallObject("check_credential_status_signed", withRule(map[string]any{"now": nowArg(now), "params": map[string]any{
+		"credential": jsonOrEmpty(cred), "statusList": jsonOrEmpty(statusList),
+		"statusPurpose": statusPurpose, "publicKeys": pk,
+	}}, keys))
+	if err != nil {
+		return false, &StatusError{err.Error()}
+	}
+	return res["result"] == true, nil
 }
 
 // asAnyList coerces the list shapes credentialStatus may take: a []any (as a

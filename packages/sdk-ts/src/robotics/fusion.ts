@@ -42,6 +42,7 @@ import {
   untilOf,
   wrapAs,
 } from './core-bridge';
+import { type PostQuantumCheck, type PostQuantumSigning, pqRule } from './post-quantum-rule';
 import type { Keys } from './verify';
 
 export const FUSED_PERCEPTION_TYPE = 'FusedPerceptionAttestation';
@@ -75,7 +76,7 @@ export function fusionInputsDigest(inputFrameHashes: string[], version: string =
   }
 }
 
-export interface BuildFusedAttestationOptions {
+export interface BuildFusedAttestationOptions extends PostQuantumSigning {
   robotDid: string;
   fusionMethod: string;
   inputFrameHashes: string[];
@@ -111,7 +112,8 @@ export async function buildFusedAttestation(
         validUntil: untilOf(issued, opts.validSeconds),
       }),
     },
-    wrapAs(RoboticsError)
+    wrapAs(RoboticsError),
+    opts.postQuantum
   );
 }
 
@@ -124,12 +126,13 @@ export async function buildFusedAttestation(
 export function verifyFusedAttestation(
   credential: Record<string, unknown>,
   keys: Keys,
-  opts: { fusedOutput?: Uint8Array; now?: Date | string } = {}
+  opts: { fusedOutput?: Uint8Array; now?: Date | string } & PostQuantumCheck = {}
 ): { ok: boolean; subject?: Record<string, unknown> } {
   const k = keyArgs(credential, keys);
   if (!k) return { ok: false };
   if (opts.fusedOutput !== undefined && !(opts.fusedOutput instanceof Uint8Array)) return { ok: false };
   const subject = rverify('verify_fused_attestation', {
+    ...pqRule(opts),
     credential,
     publicKey: k.publicKey,
     issuerDid: k.issuerDid,

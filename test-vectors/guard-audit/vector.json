@@ -16,7 +16,7 @@
         "issuer": "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK",
         "ruleId": "reports",
         "passport": {
-          "iss": "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK",
+          "issuer": "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK",
           "credentialId": "urn:uuid:3f1c9a52-6f0e-4b8e-9c2d-1a2b3c4d5e6f"
         }
       },
@@ -51,7 +51,7 @@
         "allowed": true,
         "issuer": "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK",
         "passport": {
-          "iss": "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK",
+          "issuer": "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK",
           "credentialId": "urn:uuid:3f1c9a52-6f0e-4b8e-9c2d-1a2b3c4d5e6f"
         }
       },
@@ -81,7 +81,7 @@
         "issuer": "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK",
         "ruleId": null,
         "passport": {
-          "iss": "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK",
+          "issuer": "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK",
           "credentialId": "urn:uuid:3f1c9a52-6f0e-4b8e-9c2d-1a2b3c4d5e6f"
         }
       },
@@ -113,7 +113,7 @@
         "code": "nonce_replay",
         "issuer": "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK",
         "passport": {
-          "iss": "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK",
+          "issuer": "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK",
           "credentialId": "urn:uuid:3f1c9a52-6f0e-4b8e-9c2d-1a2b3c4d5e6f"
         },
         "detail": "never recorded",
@@ -249,7 +249,7 @@
       "path": "/srv/app/vouch-audit.jsonl",
       "required": false,
       "named": false,
-      "policyId": "sha256:fa47282a07e669ab12f4adadcc72387bba3d5a5867b38b2c80f2187e4d374e08"
+      "policyId": "sha256:798e6d4b75c46f61a4ab95e1440d35b8b2a4a2d82c720a6634f72d91654d74e7"
     },
     {
       "name": "off in the policy",
@@ -260,7 +260,7 @@
       "path": null,
       "required": false,
       "named": false,
-      "policyId": "sha256:4bf8cceb4c838f212f720a9830cf4dddd5fe74325d73cb7febe098c641267968"
+      "policyId": "sha256:17ec93d1c46f2bc7685efe52bcb407c5d5422321f1b8d20d066678056904a24b"
     },
     {
       "name": "a file named in the policy, required",
@@ -271,7 +271,7 @@
       "path": "/srv/app/logs/a.jsonl",
       "required": true,
       "named": true,
-      "policyId": "sha256:3707d0108acfd72fa8a9c38810a72f9937d66c56da170e291ecb89c7462f1237"
+      "policyId": "sha256:2cf41dc4c0853dbf327b2c28cb50ea0c8a8d0e74a05a68ab1aae8d223c0a759a"
     },
     {
       "name": "off in code",
@@ -293,7 +293,7 @@
       "path": "/var/log/vouch/a.jsonl",
       "required": false,
       "named": true,
-      "policyId": "sha256:fa47282a07e669ab12f4adadcc72387bba3d5a5867b38b2c80f2187e4d374e08"
+      "policyId": "sha256:798e6d4b75c46f61a4ab95e1440d35b8b2a4a2d82c720a6634f72d91654d74e7"
     },
     {
       "name": "required in code",
@@ -306,7 +306,7 @@
       "path": "/srv/app/vouch-audit.jsonl",
       "required": true,
       "named": false,
-      "policyId": "sha256:fa47282a07e669ab12f4adadcc72387bba3d5a5867b38b2c80f2187e4d374e08"
+      "policyId": "sha256:798e6d4b75c46f61a4ab95e1440d35b8b2a4a2d82c720a6634f72d91654d74e7"
     },
     {
       "name": "the code wins over the policy",
@@ -319,7 +319,7 @@
       "path": "/srv/app/b.jsonl",
       "required": false,
       "named": true,
-      "policyId": "sha256:c1dc067c3c6027909b2ee4e17b52a8448b612bed575e79dcf72e7096375a9aa7"
+      "policyId": "sha256:3d467573fc83abe7719f03f9519254b21bcfa183d5554737ab1b4431f92c573d"
     }
   ],
   "shown": [

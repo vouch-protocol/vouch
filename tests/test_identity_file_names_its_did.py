@@ -7,7 +7,7 @@ import shutil
 
 import pytest
 
-from vouch import Agent, autosign, generate_identity
+from vouch import AgentIdentity, autosign, generate_identity
 from vouch.keys import (
     IdentityDamagedError,
     IdentityError,
@@ -44,7 +44,7 @@ READERS = {
     "post_quantum_public_key": lambda km, pw: km.post_quantum_public_key(MINE, pw),
     "slhdsa128_public_key": lambda km, pw: km.slhdsa128_public_key(MINE, pw),
     "file store": lambda km, pw: EncryptedFileKeyStore(km.key_dir, pw).load(MINE),
-    "Agent.from_store": lambda km, pw: Agent.from_store(
+    "AgentIdentity.from_store": lambda km, pw: AgentIdentity.from_store(
         MINE, EncryptedFileKeyStore(km.key_dir, pw)
     ),
 }
@@ -123,8 +123,8 @@ def test_an_agent_takes_no_other_identity_from_any_store():
     store = Mixed()
     store.save(generate_identity("other.example"))
     with pytest.raises(ValueError, match=WORDS):
-        Agent.from_store(MINE, store)
-    assert Agent.from_store(OTHER, store).did == OTHER
+        AgentIdentity.from_store(MINE, store)
+    assert AgentIdentity.from_store(OTHER, store).did == OTHER
 
 
 @pytest.fixture

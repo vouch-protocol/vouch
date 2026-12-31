@@ -7,12 +7,15 @@
 // Endpoints:
 //
 //	POST /sign          sign an intent and return a Verifiable Credential with
-//	                    an eddsa-jcs-2022 Data Integrity proof. To sign under
-//	                    a grant, send it (or the grant chain, root first) as
-//	                    parentCredential: the sidecar checks the intent against
-//	                    it and builds the delegation links itself.
+//	                    the post-quantum proof set (an eddsa-jcs-2022 proof
+//	                    and the ML-DSA proof), or with the eddsa-jcs-2022
+//	                    proof alone when signing.hybrid is false. To sign
+//	                    under a grant, send it (or the grant chain, root
+//	                    first) as parentCredential: the sidecar checks the
+//	                    intent against it and builds the delegation links
+//	                    itself.
 //	POST /sign/hybrid   sign an intent with the post-quantum proof set: an
-//	                    eddsa-jcs-2022 proof and an mldsa44-jcs-2024 proof.
+//	                    eddsa-jcs-2022 proof and the ML-DSA proof.
 //	POST /sign/content  sign a piece of text for the browser extension (only
 //	                    when the policy's signing.consent is on)
 //	GET  /health        readiness, the agent DID, and the last signature time
@@ -26,27 +29,29 @@
 //	VOUCH_POLICY=vouch-policy.json vouch-sidecar --did did:web:agent.example.com
 //	VOUCH_KEY=ephemeral vouch-sidecar --policy vouch-policy.json
 //	VOUCH_KEY=kms:aws:alias/vouch-agent vouch-sidecar --did did:web:agent.example.com
-//	vouch-sidecar --key keyring:did:key:z6Mk...
 //
 // The policy file is required: --policy, else VOUCH_POLICY, else
 // ./vouch-policy.json (`vouch policy init --signer --action ACTION` writes
 // one). Its rules say what
 // this sidecar signs; it refuses to start without rules for its own DID,
 // unless signing.allowAnyAction is set. Its signing section sets the validity
-// window (defaultValidity, maxValidity), the post-quantum proof set (hybrid)
-// and consent; its network section sets the browser origins
+// window (defaultValidity, maxValidity), the post-quantum proof set (hybrid,
+// on unless set to false; -hybrid=false turns it off for one run) and
+// consent; its network section sets the browser origins
 // (allowedOrigins) and the Host names it answers to (allowedHosts).
 //
 // The sidecar signs as the identity `vouch init` saved in the keystore
 // (~/.vouch/keys, or keys in $VOUCH_DIR): the one for --did (or VOUCH_DID), or the only one there.
 // VOUCH_KEY (or --key, which wins) names another key: a Multikey key file,
-// keyring:<did> for the key file saved for <did> in the operating system's
-// keyring (`vouch keys convert <file> --to-keyring` saves one), kms:aws:<key>
+// kms:aws:<key>
 // or kms:gcp:<key version> for an Ed25519 key held by AWS KMS or Google Cloud
 // KMS, the private key itself (a Multikey or a key file's text), or
 // ephemeral / ephemeral:<domain> for a random key that lasts for this run
 // only. With no key the sidecar does not
-// start. A passphrase-locked identity opens from the keystore with
+// start. It signs both proofs by default, so the identity needs its saved
+// ML-DSA key: without one the sidecar does not start and says to run
+// `vouch init --add-post-quantum-key` (or to set signing.hybrid to false).
+// An ephemeral identity gets a throwaway key of each kind. A passphrase-locked identity opens from the keystore with
 // VOUCH_KEY_PASSPHRASE, or with a prompt on the terminal.
 //
 // The caller chooses how long each credential lasts with "validSeconds", up
@@ -84,9 +89,10 @@ import (
 )
 
 // Version of the Vouch Sidecar binary. Credentials are W3C Verifiable
-// Credentials with Data Integrity proofs: one eddsa-jcs-2022 proof, or a
-// post-quantum proof set (eddsa-jcs-2022 with mldsa44-jcs-2024 and, when the
-// identity holds that key, slhdsa128-jcs-2024).
+// Credentials with Data Integrity proofs: by default a post-quantum proof set
+// (eddsa-jcs-2022 with the ML-DSA proof of the identity's level and, when the
+// identity holds that key, slhdsa128-jcs-2024), or one eddsa-jcs-2022 proof
+// when signing.hybrid is false.
 const Version = "0.8.0"
 
 const (
@@ -101,16 +107,19 @@ const (
 )
 
 func main() {
+	vaultMain(os.Args[1:])
 	did := flag.String("did", "", "Agent DID (default "+didEnv+"). Optional when the keystore holds exactly one identity")
 	host := flag.String("host", envOr(hostEnv, defaultHost), "Address to listen on (or "+hostEnv+")")
 	port := flag.Int("port", envPort(portEnv, defaultPort), "HTTP listen port (or "+portEnv+")")
 	keyFlag := flag.String("key", "", "Where the signing key is, in place of the keystore (or "+keyEnv+"): a key `file`, "+
-		"keyring:<did>, kms:aws:<key>, kms:gcp:<key version>, or ephemeral[:<domain>]")
+		"kms:aws:<key>, kms:gcp:<key version>, or ephemeral[:<domain>]")
 	otelEndpoint := flag.String("otel-endpoint", os.Getenv(otelEndpointEnv),
 		"OpenTelemetry collector address for traces, for example http://localhost:4318")
 	verbose := flag.Bool("verbose", false, "Log every request and the startup details")
 	sensitive := flag.Bool("s", false, "Sensitive mode. Not available in this release: the sidecar does not start with it")
 	flag.BoolVar(sensitive, "sensitive", false, "Sensitive mode. Not available in this release: the sidecar does not start with it")
+	hybrid := flag.Bool("hybrid", true, "Sign with both proofs, Ed25519 and ML-DSA (the default). "+
+		"-hybrid=false signs Ed25519 only, whatever the policy's signing.hybrid says")
 	policyPath := flag.String("policy", "", "The policy `file` (or VOUCH_POLICY, else ./vouch-policy.json; "+
 		"'vouch policy init --signer --action ACTION' writes one). Required. Its rules say what this sidecar signs; its signing section sets "+
 		"the validity window, the post-quantum proof and consent; its network section the browser origins and host names")
@@ -135,6 +144,12 @@ func main() {
 	if err != nil {
 		fatal(err)
 	}
+	// -hybrid, when given, wins over signing.hybrid.
+	flag.Visit(func(f *flag.Flag) {
+		if f.Name == "hybrid" {
+			settings.hybrid = *hybrid
+		}
+	})
 
 	// Read the secrets once, then drop them from the environment so nothing
 	// started later by this process inherits them. VOUCH_DID names the saved
@@ -240,6 +255,30 @@ func main() {
 		}
 	}
 
+	var beats *sidecarBeats
+	if address := settings.policy.ClientVitals; address != "" {
+		target, err := newHTTPVitals(address, settings.policy.TrustedVitals, settings.policy.PinnedKeys())
+		if err != nil {
+			fatal(err)
+		}
+		// A key that lives only as long as the process has no history to
+		// keep. Any other keeps its lineage, under a lock, next to the keys.
+		var store *beatStore
+		if !keys.ephemeral {
+			keystore := defaultKeystoreDir()
+			if keystore == "" {
+				fatal(errors.New("heartbeat.client needs a home folder for the heartbeat lineage (~/.vouch/keys/lineage), or VOUCH_DIR"))
+			}
+			if store, err = openBeatStore(paths.Join(keystore, "lineage"), id.did); err != nil {
+				fatal(err)
+			}
+		}
+		beats = newSidecarBeats(s, target, store, time.Duration(settings.policy.ClientInterval)*time.Second, logger)
+		if err := beats.check(); err != nil {
+			fatal(err)
+		}
+	}
+
 	addr := net.JoinHostPort(*host, strconv.Itoa(*port))
 	handler := newHandler(s, serverConfig{
 		listen:              addr,
@@ -260,6 +299,7 @@ func main() {
 		policy:              settings.policy,
 		grant:               grant,
 		grantSet:            grantSet,
+		heartbeats:          beats,
 	})
 
 	srv := newHTTPServer(addr, handler)
@@ -299,6 +339,8 @@ func main() {
 	defer stop()
 	failed := make(chan error, 1)
 	go func() { failed <- srv.ListenAndServe() }()
+	beats.start()
+	defer beats.close()
 
 	select {
 	case err := <-failed:
@@ -349,9 +391,16 @@ var timeouts = struct {
 func newSigner(id identity, defaultSeconds int, hybrid bool) (*signer.Signer, string, error) {
 	postQuantum := pqNone
 	switch {
-	case id.mldsa44 != nil:
+	case id.mldsa != nil:
 		postQuantum = pqSaved
 	case id.source == keyEphemeral:
+		// A throwaway identity gets a throwaway key of each kind: nobody
+		// keeps either past this run.
+		_, perRun, err := signer.GenerateMLDSAKey(signer.AlgorithmMLDSA44)
+		if err != nil {
+			return nil, "", fmt.Errorf("signer init failed: %w", err)
+		}
+		id.mldsa = perRun
 		postQuantum = pqPerRun
 	}
 	if hybrid && postQuantum == pqNone {
@@ -366,7 +415,7 @@ func newSigner(id identity, defaultSeconds int, hybrid bool) (*signer.Signer, st
 	s, err := signer.New(signer.Config{
 		DID:                  id.did,
 		Ed25519Seed:          id.seed,
-		MLDSA44PrivateKey:    id.mldsa44,
+		MLDSAPrivateKey:      id.mldsa,
 		SLHDSA128SecretKey:   id.slhdsa128,
 		DefaultExpirySeconds: defaultSeconds,
 	})
@@ -414,7 +463,7 @@ func envPort(name string, fallback int) int {
 
 // keyChoice is what --key or VOUCH_KEY says about the signing key.
 type keyChoice struct {
-	path            string // a key file, or keyring:<did>
+	path            string // a key file
 	inline          string // the key itself
 	kms             string // a cloud key: aws:<key> or gcp:<key version>
 	ephemeral       bool   // ephemeral[:<domain>]
@@ -442,8 +491,6 @@ func keySettings(keyFlag, envKey string) (keyChoice, error) {
 		out.ephemeral, out.ephemeralDomain = true, spec.value
 	case specInline:
 		out.inline = spec.value
-	case specKeyring:
-		out.path = keyringPrefix + spec.value
 	default:
 		out.path = spec.value
 	}

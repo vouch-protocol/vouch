@@ -13,6 +13,7 @@ import * as path from 'node:path';
 const LOCK_PAUSE_MS = 20;
 export const LOCK_WAIT_MS = 60_000;
 /** What a trail lock file holds: the writer's process number and computer, `pid@host`. */
+// eslint-disable-next-line no-control-regex
 const LOCK_OWNER = /^([1-9][0-9]{0,9})@([^\u0000-\u001f\u007f-\u009f]{1,255})$/u;
 
 function pause(ms: number): void {

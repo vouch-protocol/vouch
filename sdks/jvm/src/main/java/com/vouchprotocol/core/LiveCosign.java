@@ -83,7 +83,7 @@ public final class LiveCosign {
         prepare.put("authorityEpoch", authorityEpoch);
         prepare.put("status", status == null ? "active" : status);
         prepare.put("nonce", nonce == null || nonce.isEmpty() ? null : nonce);
-        prepare.put("created", VouchAgent.iso(created == null ? Instant.now() : created));
+        prepare.put("created", AgentIdentity.iso(created == null ? Instant.now() : created));
         Map<String, Object> prepared = JsonReader.objectStrict(Vouch.authorityStateRules(GuardNative.write(prepare)));
         byte[] signature;
         try {

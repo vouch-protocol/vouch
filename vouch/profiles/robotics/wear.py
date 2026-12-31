@@ -24,7 +24,7 @@ and managed predictive-maintenance modeling are out of scope for the open layer.
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
-from typing import Any, Dict, List, Optional, Union
+from typing import Any, Dict, List, Mapping, Optional, Union
 
 from vouch.profiles.robotics import _core
 from vouch.profiles.robotics.capability import scope_problems
@@ -55,15 +55,22 @@ def build_wear_attestation(
     valid_seconds: Optional[int] = None,
     valid_from: Optional[datetime] = None,
     challenge: Optional[str] = None,
+    post_quantum: bool = True,
 ) -> Dict[str, Any]:
     """
     Build a signed RobotWearAttestation: the robot attests its own degradation as a
     normalized `wear_level` in [0, 1], optionally with detailed `metrics`. When
-    `prev_proof` is the proof value of the previous attestation, the new attestation
+    `prev_proof` is the reference of the previous attestation (its
+    :func:`~vouch.profiles.robotics.proof_reference`), the new attestation
     links to it, forming a tamper-evident wear history. Signed by the robot.
     `challenge` echoes a verifier's challenge, so a reading made for one buyer
     can't be shown to another later.
+
+    ``post_quantum`` (True by default) signs the attestation with two
+    proofs, the Ed25519 one and an ML-DSA one, so the signer must hold an
+    ML-DSA key. ``post_quantum=False`` signs with the Ed25519 key alone.
     """
+    how = _core.signing_params(signer, post_quantum)
     check_valid_seconds(valid_seconds)
     if not robot_did:
         raise RoboticsError("robot_did is required")
@@ -84,7 +91,7 @@ def build_wear_attestation(
     if valid_seconds is not None:
         params["validUntil"] = _iso(issued + timedelta(seconds=valid_seconds))
     return _core.call(
-        "build_wear_attestation", {"robotSeed": _core.seed_of(signer), "params": params}
+        "build_wear_attestation", {"robotSeed": _core.seed_of(signer), "params": {**params, **how}}
     )
 
 
@@ -94,6 +101,8 @@ def verify_wear_attestation(
     *,
     now: Now = None,
     robot_did: Optional[str] = None,
+    mldsa_keys: Optional[Mapping[str, Any]] = None,
+    require_post_quantum: bool = True,
 ) -> "tuple[bool, Optional[Dict[str, Any]]]":
     """
     Verify a RobotWearAttestation.
@@ -103,15 +112,21 @@ def verify_wear_attestation(
     resolver, or the bare key of a did:key robot), the validity window at
     ``now``, and that the wear level is a finite number in [0, 1].
 
+    The attestation must carry two proofs, Ed25519 and ML-DSA, by default:
+    ``mldsa_keys`` (``{DID: ML-DSA public key}``) gives the robot's ML-DSA
+    key. ``require_post_quantum=False`` accepts the Ed25519 proof alone,
+    unless the robot's ML-DSA key is in ``mldsa_keys``.
+
     Returns:
         (ok, credentialSubject).
     """
+    rule = _core.post_quantum_rule(mldsa_keys, require_post_quantum)
     key = _core.issuer_key(credential, public_key, issuer_did=robot_did)
     if key is None:
         return False, None
     subject = _core.check(
         "verify_wear_attestation",
-        {"credential": credential, "publicKey": key[0], "issuerDid": key[1]},
+        {"credential": credential, "publicKey": key[0], "issuerDid": key[1], **rule},
         now,
     )
     if not isinstance(subject, dict):
@@ -128,6 +143,8 @@ def verify_wear_chain(
     max_age_seconds: Optional[int] = None,
     from_proof: Optional[str] = None,
     challenge: Optional[str] = None,
+    mldsa_keys: Optional[Mapping[str, Any]] = None,
+    require_post_quantum: bool = True,
 ) -> "tuple[bool, Optional[Dict[str, Any]]]":
     """
     Verify an ordered wear history, whole at both ends.
@@ -140,14 +157,21 @@ def verify_wear_chain(
 
     The history can't be cut short. The first reading must start it (no
     ``prevProof``), or link to ``from_proof`` when you already hold the
-    earlier part. The newest reading must be no older than
+    earlier part (``from_proof`` is the last held reading's
+    :func:`~vouch.profiles.robotics.proof_reference`). The newest reading must be no older than
     ``max_age_seconds`` (one day by default) and, when ``challenge`` is given,
     carry it. Ask the robot for a fresh reading, with your challenge, before
     you rely on its wear level.
 
+    Every attestation must carry two proofs, Ed25519 and ML-DSA, by default:
+    ``mldsa_keys`` (``{DID: ML-DSA public key}``) gives the robot's ML-DSA
+    key. ``require_post_quantum=False`` accepts the Ed25519 proof alone,
+    unless the robot's ML-DSA key is in ``mldsa_keys``.
+
     Returns:
         (ok, latest_subject).
     """
+    rule = _core.post_quantum_rule(mldsa_keys, require_post_quantum)
     if not isinstance(attestations, list) or not attestations:
         return False, None
     key = _core.issuer_key(attestations[0], public_key, issuer_did=robot_did)
@@ -164,6 +188,7 @@ def verify_wear_chain(
                 "challenge": challenge,
             },
             "publicKey": key[0],
+            **rule,
         },
         now,
     )

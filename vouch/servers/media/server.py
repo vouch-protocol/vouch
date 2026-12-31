@@ -550,6 +550,8 @@ async def sign_image(
             identity,
             vouch_signer=Signer(private_key=private_jwk, did=req.did),
             tsa_url=None,
+            # The request hands over the Ed25519 key alone: no ML-DSA key here.
+            post_quantum=False,
         )
         result = media_signer.sign_image(to_sign, signed_path, title=req.title or "image")
         if not result.success:
@@ -721,7 +723,7 @@ def startup_notes(settings: BridgeSettings) -> List[str]:
     if not settings.held_keys:
         notes.append(
             "No signing key, so POST /sign, /audio/sign and /audio/embed answer 403. "
-            "Set VOUCH_KEY to a key file (`vouch keys convert` writes one), keyring:<did>, "
+            "Set VOUCH_KEY to a key file (`vouch keys convert` writes one), "
             "or ephemeral for a throwaway test identity."
         )
     else:

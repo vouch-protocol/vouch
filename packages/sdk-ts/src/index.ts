@@ -8,8 +8,8 @@
  *
  * 1. Cryptographic SDK (v1.0+): Verifiable Credentials issuance
  *  and verification with Data Integrity proofs (`eddsa-jcs-2022`),
- *  Multikey verification methods, optional post-quantum profile (a proof
- *  set of `eddsa-jcs-2022` and `mldsa44-jcs-2024`). Use for issuing and
+ *  Multikey verification methods, post-quantum by default (a proof set of
+ *  `eddsa-jcs-2022` and `mldsa44-jcs-2024` or `mldsa65-jcs-2024`). Use for issuing and
  *  verifying Vouch credentials directly.
  *
  * 2. Daemon Client: A client library for communicating with the Vouch
@@ -104,8 +104,8 @@ export {
   resolveDidWebDocument,
   ed25519KeyFromDidKey,
   ed25519KeyFromDocument,
-  mldsa44KeyFromDocument,
-  publishesMlDsa44Key,
+  mldsaKeyFromDocument,
+  publishesMlDsaKey,
   assertionKey,
   DidResolutionError,
 } from './did-resolve';
@@ -154,8 +154,8 @@ export type {
 export { safeFetchJson, safeFetchBytes, SafeFetchError } from './safe-fetch';
 export type { JsonFetcher, SafeFetchOptions } from './safe-fetch';
 export { isWeakEd25519Point, isStrictEd25519Signature } from './ed25519-strict';
-export { Agent, AgentIdentity } from './agent';
-export type { AgentCreateOptions, AgentVerifyOptions } from './agent';
+export { AgentIdentity } from './agent';
+export type { AgentCreateOptions, AgentVerifyOptions, SignedCall } from './agent';
 export { Credential } from './credential';
 // Help for refusals and errors: what to do next, in plain words. And the fixed
 // codes for a problem with a chain of grants and for a credential used twice.
@@ -179,6 +179,8 @@ export {
   CREDENTIAL_ARG,
   CREDENTIAL_META_KEY,
   LIVE_PASS_META_KEY,
+  SESSION_PROOF_META_KEY,
+  SESSION_PROOF_HEADER,
   INTENT_META_KEY,
   checkResource,
   resourceProblem,
@@ -293,8 +295,12 @@ export {
   IdentityExposedError,
   IdentityExistsError,
   IdentityNotFoundError,
+  VaultError,
+  NoVaultError,
+  sidecarVault,
+  findVault,
 } from './keystore';
-export type { KeyStore, StoredIdentity, StoredKey } from './keystore';
+export type { KeyStore, StoredIdentity, StoredKey, Vault, VaultLock } from './keystore';
 export { enrollDevice, verifyDelegatedChain, DeviceRegistry } from './fleet';
 export type {
   EnrollDeviceOptions,
@@ -322,9 +328,7 @@ export type { KeyShare, GroupPublicKey, GenerateKeyResult, Round1 } from './thre
 
 export type {
   Passport,
-  VerificationResult,
   CredentialPassport,
-  CredentialVerificationResult,
   VerifyOutcome,
   SignerConfig,
   VerifierConfig,
@@ -354,12 +358,13 @@ export {
 } from './jcs';
 export {
   encodeEd25519Public,
-  encodeMLDSA44Public,
+  encodeMLDSAPublic,
   encodeSLHDSA128Public,
   decode as decodeMultikey,
   algorithmOf as multikeyAlgorithm,
   multicodecVarint,
   MAX_BASE58_LEN,
+  REASON_PQ_KEY_NOT_BASE64URL,
 } from './multikey';
 export {
   buildProof,
@@ -381,7 +386,7 @@ export {
   signProofSet,
   verifyProofSet,
   proofSuites,
-  generateMLDSA44KeyPair,
+  generateMLDSAKeyPair,
   generateSLHDSA128KeyPair,
   slhdsa128PublicKey,
   slhdsa128Sign,
@@ -389,9 +394,12 @@ export {
   hybridVerificationMethodPair,
   slhdsa128VerificationMethodFor,
   MLDSA44_CRYPTOSUITE_ID,
-  MLDSA44_LEGACY_CRYPTOSUITE_ID,
+  MLDSA65_CRYPTOSUITE_ID,
+  MLDSA87_CRYPTOSUITE_ID,
+  mldsaSuiteOfPublic,
   SLHDSA128_CRYPTOSUITE_ID,
   PROOF_SET_SUITES,
+  REASON_SUITE_NOT_DEFINED,
   REASON_UNSUPPORTED_CRYPTOSUITE,
   REASON_REQUIRED_SUITE_MISSING,
 } from './data-integrity-hybrid';
@@ -555,7 +563,7 @@ export type {
   LeasePermitsOptions,
 } from './robotics/lease';
 export {
-  ACTION_APPROVAL_TYPE,
+  APPROVAL_TYPE,
   APPROVE,
   REJECT,
   buildActionApproval,
@@ -571,8 +579,6 @@ export {
   DECOMMISSION_TYPE,
   buildOwnershipTransfer,
   verifyOwnershipTransfer,
-  buildCustodyHead,
-  verifyCustodyChain,
   buildOwnershipHead,
   verifyOwnershipChain,
   buildKeyRotation,
@@ -583,8 +589,6 @@ export {
 } from './robotics/lifecycle';
 export type {
   BuildOwnershipTransferOptions,
-  BuildCustodyHeadOptions,
-  VerifyCustodyChainOptions,
   BuildOwnershipHeadOptions,
   VerifyOwnershipChainOptions,
   BuildKeyRotationOptions,
@@ -724,15 +728,11 @@ export type {
   BuildConsentEvidenceOptions,
 } from './robotics/consent';
 
-// Robot post-quantum signing (Ed25519 + ML-DSA-44 proof set, Specification §13.2)
+// Robot post-quantum signing (Ed25519 + ML-DSA proof set, Specification §13.2)
 export {
   CLASSICAL_CRYPTOSUITE,
   PQ_CRYPTOSUITE,
-  signPq,
-  isPq,
-  verifyPq,
   verifyRobotCredential,
-  migrateToPq,
   signRobotPostQuantum,
   verifyRobotPostQuantum,
   isPostQuantum,
@@ -791,6 +791,16 @@ export type {
   FreshnessRule,
   AuthorityFreshnessVerdict,
 } from './authority-state';
+
+// Heartbeats: the agent's session, the vitals service and the canary chain.
+export {
+  CanaryChain,
+  HeartbeatRefused,
+  HeartbeatSession,
+  Vitals,
+  vitalsAt,
+} from './heartbeat';
+export type { CanaryStep, HeartbeatIdentity, HeartbeatTarget, VitalsOptions } from './heartbeat';
 
 // Heartbeat session lineage: the equivocation proof (two openings of one
 // agent that follow the same session in different sessions), byte-identical
@@ -902,7 +912,6 @@ export {
   ACTION_ISSUE_ROBOT_IDENTITY,
   buildRootOfTrust,
   buildRecognizedIssuer,
-  buildAgentIdentity,
   buildAgentIdentityCredential,
   verifyIdentityChain,
   registerRecognizedIssuer,
@@ -911,7 +920,6 @@ export type {
   IdentityChainResult,
   BuildRootOfTrustOptions,
   BuildRecognizedIssuerOptions,
-  BuildAgentIdentityOptions,
   BuildAgentIdentityCredentialOptions,
   VerifyIdentityChainOptions,
 } from './root-of-trust';
@@ -920,14 +928,11 @@ export type {
 // recognized manufacturer, anchored to one pinned Vouch root, matching the
 // Python `vouch.robotics.root_identity` module.
 export {
-  buildRobotIdentity,
   buildRobotIdentityCredential,
   verifyRobotIdentityChain,
-  PINNED_KEYS_TWICE,
 } from './robotics/root-identity';
 export type {
   RobotIdentityChainResult,
-  BuildRobotIdentityOptions,
   BuildRobotIdentityCredentialOptions,
   VerifyRobotIdentityChainOptions,
 } from './robotics/root-identity';
@@ -1005,6 +1010,11 @@ export type {
   VerifyResult as RoboticsVerifyResult,
   Window as RoboticsWindow,
 } from './robotics/verify';
+// Robot credentials carry two proofs, Ed25519 and ML-DSA, by default: how a
+// builder signs, how a check treats the ML-DSA proof, and how one record
+// refers to another.
+export { proofReference } from './robotics/post-quantum-rule';
+export type { MldsaKeys, PostQuantumCheck, PostQuantumSigning } from './robotics/post-quantum-rule';
 export {
   CAP_KEYS,
   SCOPE_KEYS,
@@ -1093,7 +1103,34 @@ export type { AiSdkSignOptions, AiSdkIntentField, IntentSigner } from './integra
 // dependency; this module never imports it).
 export { signMastraTools } from './integrations/mastra';
 export { signTools, type SignableTool } from './sign-tools';
-export type { MastraSignOptions } from './integrations/mastra';
+
+// Gemini Robotics-ER 2 tool calls, checked before the robot moves
+// (`@google/genai` is an optional peer dependency; this module never imports it).
+export {
+  checkMotorCommand,
+  currentRobotOrder,
+  guardRobotTools,
+  issueRobotGrant,
+  robotPeerMessage,
+  robotRefusalWords,
+  RobotTools,
+  ROBOT_GRANT_TYPE,
+  ROBOT_PEER_MESSAGE_TYPE,
+} from './integrations/gemini-robotics';
+export type {
+  CheckMotorCommandOptions,
+  MotorCheck,
+  RobotAmount,
+  RobotApprovalRequest,
+  RobotWorldValues,
+  FunctionDeclarationLike,
+  FunctionResponseBody,
+  GuardRobotToolsOptions,
+  IssueRobotGrantOptions,
+  RobotDecision,
+  RobotToolDefinition,
+  RobotTool,
+} from './integrations/gemini-robotics';
 
 // VOUCH_KEY and the key file, as the Python SDK and the sidecar read them.
 export {
@@ -1142,6 +1179,45 @@ export * from './reasoning';
 export * from './media';
 export * from './transport';
 export * from './tools';
+
+// Job cards: one owner-signed grant for a whole job, and its counter. An
+// owner signs one with AgentIdentity.jobCard; everything else is the core's.
+export {
+  MemoryJobStore,
+  checkJobCall,
+  jobAnswer,
+  jobCallDigest,
+  jobPassContext,
+  sessionProof,
+  sessionKeyOf,
+  sessionProofProblem,
+  jobCallResource,
+  jobCardFromText,
+  jobCardText,
+  jobFamily,
+  jobLookAlike,
+  newJobIds,
+  showJobCard,
+  signJobApproval,
+  signJobPause,
+  signJobStop,
+} from './job';
+export { FileJobStore, jobsFolder } from './job-file';
+export { VitalsJobStore, countsSignedCalls, DEFAULT_VITALS_TIMEOUT_MS, MAX_VITALS_ANSWER_BYTES } from './job-vitals';
+export type { LastLook, CountedCall, SignedCallCounter, VitalsJobStoreOptions } from './job-vitals';
+export type {
+  JobCardBody,
+  JobCardLine,
+  JobCheck,
+  JobContact,
+  JobDecision,
+  JobRequest,
+  JobStore,
+  JobStoreState,
+  JobSuggestRequest,
+  JobTaken,
+  JobTool,
+} from './job';
 
 // Limits: the store their running totals are kept in, and budgets.
 export {
@@ -1196,7 +1272,240 @@ export {
   type LoadAuthorizationOptions,
   type CheckLoadOptions,
   type LoadDecision,
+  enrollCensusDevice,
+  decommissionCensusDevice,
+  buildCensus,
+  chainCensus,
+  censusDeviceDids,
+  Census,
+  type CensusAnswer,
 } from './limits/pacing';
+
+// Which record came first, shown by a public log.
+export {
+  logHeadFailure,
+  logCurrentSize,
+  type VerifiedLogHeadOptions,
+  verifiedLogHead,
+  type ConsistentWithLogHeadOptions,
+  consistentWithLogHead,
+  type LogEvidenceOptions,
+  logEvidence,
+  type ScanEvidenceOptions,
+  scanEvidence,
+  recordFromEntry,
+  isOpaqueEntry,
+  signedForm,
+  positionKey,
+  contentKey,
+  type ProvenPositionsOptions,
+  provenPositions,
+  type ProvePositionOptions,
+  provePosition,
+  type ReadLogOptions,
+  readLog,
+  type AssertedIndexOptions,
+  assertedIndex,
+  type ClaimedIndexConflictsOptions,
+  claimedIndexConflicts,
+  type EvidenceForOptions,
+  evidenceFor,
+} from './limits/ordering';
+
+// How far a piece of work is from the last person who looked at it.
+export {
+  type AuthorshipCredentialOptions,
+  authorshipCredential,
+  type HumanReviewOptions,
+  humanReview,
+  type HumanDistancesOptions,
+  humanDistances,
+  type PipelineStepCredentialOptions,
+  pipelineStepCredential,
+  type CheckPipelineStepOptions,
+  checkPipelineStep,
+} from './limits/recursion';
+
+// A delay that has to be worked through before a system grows.
+export {
+  type RequiredDelayStepsOptions,
+  requiredDelaySteps,
+  type DeriveDelaySeedOptions,
+  deriveDelaySeed,
+  type EvaluateDelayOptions,
+  evaluateDelay,
+  type VerifyDelayOptions,
+  verifyDelay,
+  type AdvancementCredentialOptions,
+  advancementCredential,
+  type CheckAdvancementOptions,
+  checkAdvancement,
+  type StageUnlockOptions,
+  stageUnlock,
+} from './limits/fuse';
+
+// Sealed concerns that can be released later.
+export {
+  type ConcernObjectOptions,
+  concernObject,
+  type SubjectTagOptions,
+  subjectTag,
+  type SealConcernOptions,
+  sealConcern,
+  type UnsealConcernOptions,
+  unsealConcern,
+  escrowKeypair,
+  type RegisterConcernOptions,
+  registerConcern,
+  type CorroborationCountOptions,
+  corroborationCount,
+  type LivenessChainOptions,
+  livenessChain,
+  type PulseLivenessChainOptions,
+  pulseLivenessChain,
+  type LivenessLapsedOptions,
+  livenessLapsed,
+  type EvaluateConcernReleaseOptions,
+  evaluateConcernRelease,
+  type VerifyConcernReleaseOptions,
+  verifyConcernRelease,
+} from './limits/dissent';
+
+// Steps registered before they begin.
+export {
+  configurationDigest,
+  evaluationPlanDigest,
+  stepRegistrationDigest,
+  type RegisterStepOptions,
+  registerStep,
+  type ObjectToStepOptions,
+  objectToStep,
+  type IssueExecutionOptions,
+  issueExecution,
+  objectionWindowClosesAt,
+  type DecideStepAdmissionOptions,
+  decideStepAdmission,
+  type PublishStepResultsOptions,
+  publishStepResults,
+  type CheckStepResultsOptions,
+  checkStepResults,
+} from './limits/prereg';
+
+// Red lines committed before anyone measures against them.
+export {
+  redlineThreshold,
+  redlineThresholdFromValue,
+  type ThresholdCrossedOptions,
+  thresholdCrossed,
+  type CommitRedlinePolicyOptions,
+  commitRedlinePolicy,
+  redlinePolicyRoot,
+  type OpenThresholdOptions,
+  openThreshold,
+  type VerifyOpenedThresholdOptions,
+  verifyOpenedThreshold,
+  type PublishRedlinePolicyOptions,
+  publishRedlinePolicy,
+  type MeasurementRecordOptions,
+  measurementRecord,
+  type CheckRedlineOrderingOptions,
+  checkRedlineOrdering,
+  type VerifyPolicyAmendmentsOptions,
+  verifyPolicyAmendments,
+} from './limits/redline';
+
+// Comparing measurements without either side seeing the other first.
+export {
+  type OpenDisclosureRoundOptions,
+  openDisclosureRound,
+  descriptorDigest,
+  type MeasurementCommitmentPayloadOptions,
+  measurementCommitmentPayload,
+  type CommitMeasurementOptions,
+  commitMeasurement,
+  type RevealMeasurementOptions,
+  revealMeasurement,
+  type DisclosureRoundClosedOptions,
+  disclosureRoundClosed,
+  type CollectDisclosureRoundOptions,
+  collectDisclosureRound,
+  type DisclosureClosureRecordOptions,
+  disclosureClosureRecord,
+  type EvaluateDisclosurePredicateOptions,
+  evaluateDisclosurePredicate,
+  type AbsoluteFromOrdinalOptions,
+  absoluteFromOrdinal,
+} from './limits/disclosure';
+
+// Oversight work measured against the compute it watches.
+export {
+  type OversightReceiptKeyOptions,
+  oversightReceiptKey,
+  type OversightReceiptOptions,
+  oversightReceipt,
+  type RegisterOversightMeasureOptions,
+  registerOversightMeasure,
+  type AvailableOversightOptions,
+  availableOversight,
+  type SpendOversightOptions,
+  spendOversight,
+  type AccumulateOversightOptions,
+  accumulateOversight,
+  type CheckOversightRatioOptions,
+  checkOversightRatio,
+  type AuthorizeOversightStepOptions,
+  authorizeOversightStep,
+  type VerifyOversightAuthorizationOptions,
+  verifyOversightAuthorization,
+  receiptNonces,
+} from './limits/oversight';
+
+// Compute counted in two books, the operator's and the provider's.
+export {
+  type ComputeMandateOptions,
+  computeMandate,
+  mandateId,
+  type AllocationReceiptOptions,
+  allocationReceipt,
+  type AdmissionLimitOptions,
+  admissionLimit,
+  type AdmitWorkloadOptions,
+  admitWorkload,
+  type DeclaredComputeLedgerOptions,
+  declaredComputeLedger,
+  type ReconcileComputeOptions,
+  reconcileCompute,
+  type ProviderAggregateOptions,
+  providerAggregate,
+} from './limits/custody';
+
+// Proof that no workload went past a ceiling.
+export {
+  type WorkloadCommitmentOptions,
+  workloadCommitment,
+  type WorkRecordOptions,
+  workRecord,
+  type PeriodAccountingOptions,
+  periodAccounting,
+  newSampleSeed,
+  sampleSeedDigest,
+  type SampleSeedCommitmentOptions,
+  sampleSeedCommitment,
+  type SampleSeedRevealOptions,
+  sampleSeedReveal,
+  type SampleSeedForOptions,
+  sampleSeedFor,
+  type SampleWorkloadsOptions,
+  sampleWorkloads,
+  type RequiredSampleSizeOptions,
+  requiredSampleSize,
+  type BuildRestraintOpeningsOptions,
+  buildRestraintOpenings,
+  type AttestRestraintOptions,
+  attestRestraint,
+  type VerifyRestraintOptions,
+  verifyRestraint,
+} from './limits/restraint';
 
 // Reputation: a kept score, signed receipts, a ledger and proofs of a score.
 export {

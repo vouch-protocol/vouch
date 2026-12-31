@@ -59,6 +59,12 @@ for name, args, ret in sigs:
         an, t = [x.strip() for x in a.split(":", 1)]
         v = an.lstrip("_")
         k = camel(an)
+        if an == "post_quantum_json":
+            # The post-quantum rule of a check: two members of the request.
+            keys.extend(["mldsaKeys", "requirePostQuantum"])
+            pre.append("let post_quantum_json = rule_arg(req)?;")
+            call.append("post_quantum_json.as_deref()")
+            continue
         if not (t == "&str" and an in NOW):
             keys.append(k)
         if t == "&str" and an in NOW:
@@ -94,6 +100,13 @@ for name, args, ret in sigs:
             call.append(v)
         elif t == "Option<i64>":
             pre.append(f'let {v} = opt_i64_arg(req, "{k}")?;')
+            call.append(v)
+        elif t == "bool":
+            pre.append(
+                f'let {v} = match req.get("{k}") {{ None | Some(Value::Null) => true, '
+                f"Some(Value::Bool(b)) => *b, "
+                f'Some(_) => return Err(CoreError::Json("{k} must be true or false".into())) }};'
+            )
             call.append(v)
         else:
             raise SystemExit(f"unhandled {name} {a}")
@@ -136,6 +149,14 @@ hdr = """//! One JSON entry point for every robotics facade.
 //! binding passes. The answer is JSON text: the facade's JSON answer as it
 //! is, a boolean answer as `true` / `false`, and a text answer (a hash, a
 //! passport URI) as a JSON string.
+//!
+//! Every credential carries two proofs by default: the Ed25519 proof and the
+//! ML-DSA proof beside it. A builder's `params` give the signer's ML-DSA key
+//! pair as `mldsaSecretKey` and `mldsaPublicKey` (standard base64), or
+//! `postQuantum: false` for the Ed25519 proof alone. A check reads
+//! `mldsaKeys` (the ML-DSA keys it knows: {DID: ML-DSA Multikey}) and
+//! `requirePostQuantum` (true when absent): it asks for both proofs, the
+//! ML-DSA one under the issuer's key from `mldsaKeys`.
 //!
 //! Generated from the facade signatures; edit `robotics_json.rs` and
 //! regenerate (scripts/gen_robotics_call.py) rather than editing the table
@@ -211,6 +232,24 @@ fn only_keys(req: &Value, known: &[&str]) -> Result<()> {
             }
         ))),
     }
+}
+/// The post-quantum rule of a check, from the request members `mldsaKeys`
+/// ({DID: ML-DSA Multikey}) and `requirePostQuantum` (true when absent), as
+/// the facade reads it. None when neither is given: the default rule.
+fn rule_arg(req: &Value) -> Result<Option<String>> {
+    let keys = field(req, "mldsaKeys");
+    let require = field(req, "requirePostQuantum");
+    if keys.is_none() && require.is_none() {
+        return Ok(None);
+    }
+    let mut rule = serde_json::Map::new();
+    if let Some(k) = keys {
+        rule.insert("mldsaKeys".into(), k.clone());
+    }
+    if let Some(r) = require {
+        rule.insert("requirePostQuantum".into(), r.clone());
+    }
+    Ok(Some(Value::Object(rule).to_string()))
 }
 fn opt_str_arg(req: &Value, k: &str) -> Result<Option<String>> {
     match field(req, k) {

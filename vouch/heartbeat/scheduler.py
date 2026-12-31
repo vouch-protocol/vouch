@@ -84,16 +84,23 @@ def _live_pass_from(result: Any) -> Tuple[bool, Optional[Dict[str, Any]], List[s
     """Read a submit callback's return value: (accepted, live_pass, reasons).
 
     The callback may return the vitals service's answer body
-    ({"ok": ..., "live_pass": ..., "reasons": [...]}), the live pass
-    itself, or None. A body with ok false is a refusal.
+    ({"ok": ..., "livePass": ..., "reasons": [...]}), the live pass
+    itself, or None. A body with ok false is a refusal. A body is accepted
+    only with "ok": true and a live pass; any other body raises
+    HeartbeatError, and the next beat sends the same heartbeat again.
     """
     if not isinstance(result, dict):
         return True, None, []
-    if "ok" in result or "live_pass" in result:
+    if "ok" in result or "livePass" in result:
         if result.get("ok") is False:
             return False, None, _refusal_reasons(result)
-        live_pass = result.get("live_pass")
-        return True, live_pass if isinstance(live_pass, dict) else None, []
+        live_pass = result.get("livePass")
+        if result.get("ok") is True and isinstance(live_pass, dict):
+            return True, live_pass, []
+        raise HeartbeatError(
+            'the answer is not a vitals service\'s answer: it carries no "ok": true with a '
+            "live pass. The next beat sends the same heartbeat again."
+        )
     types = result.get("type")
     if isinstance(types, list) and "LivePass" in types:
         return True, result, []
@@ -173,10 +180,19 @@ def _refusal_reasons(body: Dict[str, Any]) -> List[str]:
     return shown
 
 
+#: While the vitals service answers ``job_paused`` with its signed note
+#: (``vouch.heartbeat._paused_note``), the next heartbeats come this many
+#: seconds later, one after another, then at the interval again (never later
+#: than the interval). After a lapse starts a new session, the first of
+#: them. So when the owner lets the agent go on, or the vitals service is
+#: back after an outage, the agent has a live pass again within seconds.
+RETRY_SECONDS = (5.0, 10.0, 20.0)
+
+
 # What to do about an audience_missing refusal.
 _AUDIENCE_HELP = (
     "This vitals service takes only heartbeats that name it. Set audience on the HeartbeatSession "
-    "to the vitals service's DID (GET /healthz on the vitals service shows it)"
+    "to the vitals service's DID (the did:key vouch vitals prints when it starts)"
 )
 
 
@@ -281,12 +297,12 @@ def _answer_from(result: Any) -> _Answer:
             refused=True,
             evidence=_evidence_of(body),
             equivocation=body.get("equivocation"),
-            lineage_head=body.get("lineage_head"),
+            lineage_head=body.get("lineageHead"),
         )
     if isinstance(result, dict):
         if "ok" not in result and _is_live_pass(result):
             return _Answer(True, result, [])
-        live_pass = result.get("live_pass")
+        live_pass = result.get("livePass")
         if result.get("ok") is True and isinstance(live_pass, dict):
             return _Answer(True, live_pass, [])
         if result.get("ok") is False:
@@ -297,7 +313,7 @@ def _answer_from(result: Any) -> _Answer:
                 refused=True,
                 evidence=_evidence_of(result),
                 equivocation=result.get("equivocation"),
-                lineage_head=result.get("lineage_head"),
+                lineage_head=result.get("lineageHead"),
             )
     return _Answer(
         False,
@@ -311,12 +327,17 @@ def _answer_from(result: Any) -> _Answer:
 class HeartbeatScheduler:
     """
     Asyncio-based scheduler that fires `submit_callback` every
-    `interval_seconds` with the next HeartbeatRequest.
+    `interval_seconds` with the next HeartbeatRequest. While the vitals
+    service answers `job_paused` with its signed note, it beats again after
+    5, 10 and 20 seconds (`RETRY_SECONDS`), then at the interval, so the
+    owner's resume takes effect soon; the vitals service still gives no pass
+    until then. An answer without the note is a plain refusal. After a lapse
+    it opens the new session within 5 seconds.
 
     The scheduler does NOT itself transport the request; it invokes the
     callback so the caller can perform the HTTP submission. The callback
     returns the vitals service's answer: the response body
-    ({"ok": true, "live_pass": {...}, "reasons": []}) or the live pass.
+    ({"ok": true, "livePass": {...}, "reasons": []}) or the live pass.
     The scheduler keeps the latest live pass in `latest_live_pass`.
 
     A send counts as failed when the callback raises (for example
@@ -334,7 +355,7 @@ class HeartbeatScheduler:
     (httpx.HTTPStatusError and requests.HTTPError keep the response) is read
     as that vitals service's answer, so its refusal reasons count. In a list, an
     answer counts as accepted only when it is a LivePass or a body with
-    "ok": true and a "live_pass"; a body with "ok": false is a refusal,
+    "ok": true and a "livePass"; a body with "ok": false is a refusal,
     and anything else (None, an error page's JSON) is no answer from that
     vitals service. The scheduler moves on to a new heartbeat when at least one
     vitals service accepted, and resends only when none did. When fewer than
@@ -382,7 +403,7 @@ class HeartbeatScheduler:
       async def submit(req):
         resp = await http.post(vitals_url, json=req.to_dict())
         resp.raise_for_status()
-        return resp.json()  # {"ok": true, "live_pass": {...}, ...}
+        return resp.json()  # {"ok": true, "livePass": {...}, ...}
 
       scheduler = HeartbeatScheduler(
         session=session,
@@ -466,6 +487,11 @@ class HeartbeatScheduler:
     _stop_event: Optional[asyncio.Event] = field(default=None, init=False, repr=False)
     _latest_live_passes: List[Dict[str, Any]] = field(default_factory=list, init=False, repr=False)
     _retry_next: bool = field(default=False, init=False, repr=False)
+    # How many heartbeats in a row the vitals service answered job_paused,
+    # with its signed note; and whether a lapse started a new session that
+    # is not open yet.
+    _paused: int = field(default=0, init=False, repr=False)
+    _restarted: bool = field(default=False, init=False, repr=False)
     _learned_audience: Optional[str] = field(default=None, init=False, repr=False)
     # Per quorum member (by its place in the answer list), for the session in
     # `_members_session`: refusals in a row, and whether the last answer it
@@ -500,6 +526,17 @@ class HeartbeatScheduler:
         """Every live pass copy from the latest accepted heartbeat (one per
         vitals service that answered with one)."""
         return list(self._latest_live_passes)
+
+    def _next_wait(self) -> float:
+        """Seconds until the next heartbeat: the interval, or the next of
+        `RETRY_SECONDS` while the vitals service answers `job_paused` with its
+        signed note, and the first after a lapse, until the new session is
+        open."""
+        if self._restarted:
+            return min(RETRY_SECONDS[0], self.interval_seconds)
+        if 0 < self._paused <= len(RETRY_SECONDS):
+            return min(RETRY_SECONDS[self._paused - 1], self.interval_seconds)
+        return self.interval_seconds
 
     def start(self) -> None:
         """Begin firing heartbeats on the current event loop."""
@@ -556,9 +593,9 @@ class HeartbeatScheduler:
             if body is not None:
                 # The vitals service's refusal, carried by an HTTP error.
                 reasons = _refusal_reasons(body)
-                self._after_refusal(reasons)
+                self._after_refusal(reasons, body, req, now)
                 lineage_error = self._lineage_error(
-                    req, reasons, body.get("equivocation"), [], body.get("lineage_head")
+                    req, reasons, body.get("equivocation"), [], body.get("lineageHead")
                 )
                 if lineage_error is not None:
                     raise lineage_error from exc
@@ -579,9 +616,9 @@ class HeartbeatScheduler:
             return self._read_quorum_answers(req, [_answer_from(r) for r in result])
         accepted, live_pass, reasons = _live_pass_from(result)
         if not accepted:
-            self._after_refusal(reasons)
+            self._after_refusal(reasons, result, req, now)
             equivocation = result.get("equivocation") if isinstance(result, dict) else None
-            head = result.get("lineage_head") if isinstance(result, dict) else None
+            head = result.get("lineageHead") if isinstance(result, dict) else None
             lineage_error = self._lineage_error(req, reasons, equivocation, [], head)
             if lineage_error is not None:
                 raise lineage_error
@@ -595,6 +632,8 @@ class HeartbeatScheduler:
                 + _advice(reasons)
             )
         self._retry_next = False
+        self._paused = 0
+        self._restarted = False
         self._accepted(req)
         if live_pass is not None:
             self._latest_live_passes = [live_pass]
@@ -639,7 +678,7 @@ class HeartbeatScheduler:
         """The error for a session-lineage answer, or None. A superseded
         session is reported and followed by a new session that names it.
 
-        With a chain head shown (`lineage_head`, on predecessor_mismatch or
+        With a chain head shown (`lineageHead`, on predecessor_mismatch or
         lineage_required): a head opening signed with this agent's key that
         it never signed raises HeartbeatKeyCopySuspected; when this session
         named no predecessor (the agent does not know its history), the next
@@ -724,8 +763,36 @@ class HeartbeatScheduler:
             )
         return None
 
-    def _after_refusal(self, reasons: List[str]) -> None:
-        """A single vitals service refused the heartbeat just sent."""
+    def _after_refusal(
+        self,
+        reasons: List[str],
+        body: Any = None,
+        req: Optional[HeartbeatRequest] = None,
+        now: Optional[datetime] = None,
+    ) -> None:
+        """A single vitals service refused the heartbeat just sent. A
+        `job_paused` refusal counts only with the vitals service's signed
+        note for this agent and session."""
+        from vouch.heartbeat._paused_note import paused_note_holds
+
+        audience = self.session.audience
+        vitals = audience if isinstance(audience, str) else self._learned_audience
+        if isinstance(audience, list) and len(audience) == 1:
+            vitals = audience[0]
+        noted = (
+            "job_paused" in reasons
+            and req is not None
+            and isinstance(body, dict)
+            and paused_note_holds(
+                body.get("paused"),
+                vitals,
+                req.subject_did,
+                req.session_id,
+                self.live_pass_key_resolver,
+                now,
+            )
+        )
+        self._paused = self._paused + 1 if noted else 0
         if "audience_mismatch" in reasons and self._learned_audience is not None:
             # The audience was learned from an earlier answer and this
             # vitals service is not it: forget it, and sign the same heartbeat
@@ -744,6 +811,7 @@ class HeartbeatScheduler:
             return ""
         if not any(_is_lapse_reason(r) for r in reasons):
             return ""
+        self._restarted = True
         return self._restart()
 
     def _proves_second_key(self, req: HeartbeatRequest, evidence: List[Any]) -> bool:
@@ -957,7 +1025,7 @@ class HeartbeatScheduler:
                 except Exception as exc:  # pylint: disable=broad-except
                     await self._handle_failure(exc)
                 try:
-                    await asyncio.wait_for(self._stop_event.wait(), timeout=self.interval_seconds)
+                    await asyncio.wait_for(self._stop_event.wait(), timeout=self._next_wait())
                 except asyncio.TimeoutError:
                     continue
         except asyncio.CancelledError:

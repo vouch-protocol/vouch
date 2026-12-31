@@ -168,7 +168,9 @@ Codes are **stable and append-only**. Once published, a code's meaning does not 
 
 ### 4.3 Swarm Governance (PAD-022)
 *Agent Population Limits*
-- [ ] Maximum agent population per organization
+- [x] Job cards: the owner signs one card for a whole job, and the agent and every helper it makes share its limits, counted in one place
+- [x] No fixed cap on how many helpers an agent makes, or how deep: the card's limits hold for the whole family, and a server may set a population limit of its own
+- [ ] Maximum agent population per organization, as a server's own choice
 - [ ] Spawn-rate limiting
 - [ ] Agent lifecycle management (creation → active → decommission)
 - [ ] Fleet-level reputation aggregation
@@ -227,7 +229,7 @@ Codes are **stable and append-only**. Once published, a code's meaning does not 
 - [x] Holder-presented, so verifiers need no central lookup
 
 ### 6.3 Authority-issued identity credential
-- [x] Identity credential type where issuer differs from subject, binding an agent key to attributes (`build_agent_identity`)
+- [x] Identity credential type where issuer differs from subject, binding an agent key to attributes (`build_agent_identity_credential`)
 - [x] Revocation hook (`credentialStatus` passthrough plus `is_revoked` at verify time)
 - [x] Canonical interop vector and Python runner (`test-vectors/root-of-trust/`)
 - [ ] TypeScript and Go interop runners (consume the same vector)
@@ -267,7 +269,7 @@ Codes are **stable and append-only**. Once published, a code's meaning does not 
 | 019 | Glass Channel | Not started | Phase 3.4 |
 | 020 | Ratchet Lock | Not started | Phase 4.2 |
 | 021 | Inverse Capability Scaling | Not started | Phase 4.2 |
-| 022 | Swarm Governance | Not started | Phase 4.3 |
+| 022 | Swarm Governance | In progress (job cards) | Phase 4.3 |
 
 ---
 

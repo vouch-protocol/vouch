@@ -89,6 +89,7 @@ from vouch.policy.rules import (
     REASON_NO_MATCHING_RULE,
     REASON_RESOURCE_OUTSIDE_SCOPE,
     REASON_UNKNOWN_DID,
+    TIERS,
 )
 
 from vouch.guard._epochs import NOTE_AHEAD, SourceEpochs, grant_epoch_refusal
@@ -158,6 +159,12 @@ DETAIL_GRANT_EXPIRED = "a delegating grant has expired"
 DETAIL_GRANT_NOT_YET_VALID = "a delegating grant is not valid yet"
 DETAIL_GRANT_WINDOW = "validity window reaches outside the delegating grant's"
 DETAIL_LIFETIME = "validity window is longer than this server accepts"
+#: Details under "no live session", from the core (live_pass_detail).
+DETAIL_PASS_MISSING = "no live pass came with the call"
+DETAIL_PASS_EXPIRED = "the live pass has expired"
+DETAIL_PASS_NOT_YET = "the live pass is not valid yet"
+DETAIL_PASS_OTHER = "the live pass is not for this identity"
+DETAIL_PASS_FAILED = "the live pass did not verify"
 DETAIL_GRANT_LIFETIME = "a grant in the chain lasts longer than this server accepts"
 DETAIL_STORE_UNAVAILABLE = "replay store unavailable"
 # Details under "credential does not match request".
@@ -166,6 +173,12 @@ DETAIL_NOT_CANONICAL = "arguments cannot be canonicalized"
 DETAIL_TEMPLATE = "an argument does not fit the resource template"
 #: A ``resource=`` function gave text with ``*``: no template is involved.
 DETAIL_STAR_FROM_FUNCTION = STAR_FROM_FUNCTION
+#: A replica handed on what it may not (the core's DETAIL_REPLICA).
+DETAIL_REPLICA = "a copy of an agent cannot hand this on: ask the agent it was copied from"
+#: A signed call (check_call) that is not {action, arguments, credential}.
+DETAIL_SIGNED_CALL = (
+    "a signed call holds a tool name, its arguments and a credential, and nothing else"
+)
 DETAIL_RESOURCE = "intent.resource does not match these arguments"
 # Detail under "tool is not protected".
 DETAIL_NO_TARGET = "the policy has no target, the name callers sign for"
@@ -272,6 +285,15 @@ class Call:
         built without ``spiffe=`` does not check it, so it refuses the call.
       spiffe_binding: a ``VouchSpiffeBinding`` that came with the call. Used
         only by a guard whose bindings accept presented ones.
+      session_proof: the session proof that came beside the call: the call
+        credential signed again by the session key its job pass names. A call
+        under a card counted at a vitals service needs it.
+      arguments: the call's arguments, as the caller sent them. A call under
+        a job card signs their hash as its resource
+        (``job:<card id>/sha256:<hex>``), and the job step matches the card's
+        lines against them. Adapters that have them pass them.
+      arguments_as_sent: the same arguments before defaults were filled in.
+        A job call resource that hashes either set is the call's.
       amount: what this call really spends, read by the tool from its own
         arguments. When set, the credential's ``intent.amount`` must equal it,
         so an agent cannot state a small amount and spend a large one. A
@@ -309,9 +331,12 @@ class Call:
     resource_error: Optional[str] = None
     peer_spiffe_id: Optional[str] = None
     spiffe_binding: Optional[Any] = field(default=None, repr=False, compare=False)
+    session_proof: Optional[Any] = field(default=None, repr=False, compare=False)
     resource_as_sent: Optional[str] = None
     amount: Union[None, int, float, Callable[[], Union[int, float]]] = None
     log_args: Optional[str] = None
+    arguments: Optional[Mapping[str, Any]] = field(default=None, repr=False, compare=False)
+    arguments_as_sent: Optional[Mapping[str, Any]] = field(default=None, repr=False, compare=False)
 
 
 @dataclass(frozen=True, init=False)
@@ -497,6 +522,12 @@ class Guard:
         for a DID asked with no live pass). Otherwise it runs only when
         ``epochs`` is given, so a guard that verifies offline with nothing
         live needs nothing.
+      identity: this guard's own ``AgentIdentity`` (a did:key). A job card
+        whose ``watchedBy`` names it gets a report of each call this guard
+        refuses as outside the card, sent to the card's vitals service on a
+        thread of its own (``job_store`` must be a ``VitalsJobStore``). The
+        vitals service checks each reported call again, and pauses an agent
+        after three real tries. A report never holds up or changes an answer.
       audit: where the guard records each decision (new in 4.5.0). By
         default it writes one entry for each decision, allowed or refused,
         to ``vouch-audit.jsonl`` next to the policy file (or in the current
@@ -545,7 +576,25 @@ class Guard:
         last_pulse: Optional[Callable[[str], Optional[str]]] = None,
         epochs: Optional[Any] = None,
         audit: Any = None,
+        job_store: Optional[Any] = None,
+        identity: Optional[Any] = None,
     ) -> None:
+        if job_store is not None and not callable(getattr(job_store, "take", None)):
+            raise PolicyError("job_store must be a vouch.job.JobStore, such as MemoryJobStore")
+        self._job_store = job_store
+        self._reporter: Optional[Any] = None
+        if identity is not None:
+            if not callable(getattr(job_store, "report", None)):
+                raise PolicyError(
+                    "a guard with an identity reports tries to a vitals service: give it "
+                    "job_store=VitalsJobStore.of(url, card)"
+                )
+            from vouch.guard._reports import TryReporter
+
+            try:
+                self._reporter = TryReporter(identity, job_store, clock=self._now)
+            except ValueError as e:
+                raise PolicyError(str(e)) from None
         self._escrow_key = escrow_key
         self._last_pulse = last_pulse
         if spiffe is not None and not callable(getattr(spiffe, "refusal", None)):
@@ -563,6 +612,7 @@ class Guard:
                 )
             policy = resolve_policy(policy)
         _check_policy(policy, authority_source)
+        _say_no_live_pass(policy)
         if epochs is not None and not callable(getattr(epochs, "epoch", None)):
             raise PolicyError(
                 "epochs answers epoch(did), as vouch.status.authority.AuthorityEpochs does"
@@ -620,6 +670,15 @@ class Guard:
         self._named = frozenset(set(trust.issuers) | set(trust.keys) | set(trust.roots))
         # The log notes that name a rule of this policy with an except.
         self._fence_notes = _fence_notes(policy.rules)
+        # The notes that name a did:key this policy trusts with no ML-DSA key
+        # pinned: the owner's own text, so a refused line shows them as written.
+        self._pin_notes = frozenset(
+            _no_pin_note(did)
+            for did in self._named
+            if did.startswith("did:key:z6Mk")
+            and (trust.keys.get(did) is None or not trust.keys[did].mldsa)
+        )
+        self._deny_lines = RepeatedLines(logger)
         _forksafe.track(self)
 
     def _after_fork(self) -> None:
@@ -770,6 +829,67 @@ class Guard:
         with vouch.telemetry on, one ``vouch.guard`` span)."""
         return self._checked(credential, call)
 
+    def check_call(self, request: Any, **call: Any) -> Decision:
+        """Decide one call signed with :meth:`vouch.AgentIdentity.sign_call`:
+        ``{"action", "arguments", "credential"}``, as an object or as its JSON
+        text. The same decision as :meth:`check`::
+
+            decision = guard.check_call(request, live_pass=helper.live_pass)
+            if decision.allowed:
+                result = look_up_customer(**request["arguments"])
+
+        Run the tool with exactly ``request["arguments"]``: they are the ones
+        the credential signed (their hash is its resource), and the guard
+        checks them against the job card.
+
+        Args:
+          request: the signed call.
+          **call: what else came with the call, as :class:`Call` takes it,
+            such as ``live_pass=``, or for a card counted at a vitals service
+            the job pass and its proof:
+            ``live_pass=agent.job_pass, session_proof=agent.session_proof(request)``.
+            The action, resource and arguments come from the request alone.
+
+        Raises:
+          TypeError: ``call`` names the action, resource or arguments, or
+            something :class:`Call` does not take. A request itself never
+            raises: a bad one is refused.
+        """
+        taken = sorted({"action", "resource", "arguments"} & set(call))
+        if taken:
+            raise TypeError(f"check_call takes {', '.join(taken)} from the request alone")
+        Call("-", "", **call)  # a name Call does not take fails here, before anything is read
+        from vouch.job._rules import rule
+
+        signed: Any = request
+        if isinstance(signed, (bytes, bytearray)):
+            signed = bytes(signed).decode("utf-8", "replace")
+        if isinstance(signed, str):
+            if len(signed) > self._policy.credential.max_bytes * 2:
+                signed = None
+            else:
+                try:
+                    signed = json.loads(signed)
+                except (ValueError, RecursionError):
+                    signed = None
+        try:
+            read = rule("job.readCall", request=signed if isinstance(signed, dict) else None)
+        except Exception as exc:  # noqa: BLE001 - a request the core cannot read is refused
+            read = {"refusal": {"reason": REASON_NOT_READABLE, "detail": None}}
+            logger.debug("job.readCall: %s", type(exc).__name__)
+        refusal = read.get("refusal")
+        if refusal is not None:
+            action = signed.get("action") if isinstance(signed, dict) else None
+            return self._refused_early(
+                _deny(str(refusal.get("reason")), refusal.get("detail")),
+                Call(action if isinstance(action, str) else "-", "", **call),
+            )
+        asked = read["call"]
+        return self.check(
+            read["credential"],
+            Call(asked["action"], asked["resource"], arguments=asked["arguments"], **call),
+        )
+
     def _checked(
         self,
         credential: Any,
@@ -807,6 +927,10 @@ class Guard:
             decision = self._decide(credential, call, single_use=single_use, then=then)
         except Exception as exc:  # noqa: BLE001 - a guard failure is a refusal
             decision = _deny(REASON_DID_NOT_VERIFY, DETAIL_FAILED, note=type(exc).__name__)
+        if not decision.allowed and decision.code in _PASS_GONE:
+            decision = self._stopped_instead(credential, decision)
+        if self._reporter is not None and not decision.allowed:
+            self._report_try(credential, call, decision)
         recorded = self._recorded(decision, call)
         if decision.allowed and not recorded.allowed and (call.consume or single_use):
             # Refused because its entry could not be written: the call never
@@ -816,6 +940,15 @@ class Guard:
         self._log(decision, call)
         return decision
 
+    def _report_try(self, credential: Any, call: Call, decision: Decision) -> None:
+        """Hand a refused call to the reporter (``identity``). It reports
+        only tries outside a card that names this guard, on its own thread."""
+        parsed = credential
+        if isinstance(credential, (str, bytes)):
+            parsed = _peek(credential, self._policy.credential.max_bytes)
+        if isinstance(parsed, Mapping) and self._reporter is not None:
+            self._reporter.note(parsed, call, decision.code)
+
     def _refused_early(self, decision: Decision, call: Call) -> Decision:
         """A refusal an adapter gives before it asks this guard (a request or
         tool call it cannot read): recorded in the audit trail and logged as
@@ -823,6 +956,12 @@ class Guard:
         decision = self._recorded(decision, call)
         self._log(decision, call)
         return decision
+
+    def _audit_ready(self) -> bool:
+        """False when the policy requires an audit entry and none could be
+        written now."""
+        audit = self._audit
+        return audit is None or not audit.required or audit.ready()
 
     def _recorded(self, decision: Decision, call: Call) -> Decision:
         """Write the decision to the audit trail, before it goes back. When
@@ -942,6 +1081,18 @@ class Guard:
             # Signed for the arguments as they were sent: from here on, that
             # is the one text everything is checked against.
             call = replace(call, resource=call.resource_as_sent)
+        elif isinstance(claimed_intent, dict) and call.arguments is not None:
+            # A call under a job card signs the hash of its arguments, under
+            # the card's resource. Taken only when the hash is of these very
+            # arguments (as sent, or with defaults filled in); the job step
+            # checks the card id against the card.
+            for arguments in (call.arguments, call.arguments_as_sent):
+                if arguments is None:
+                    continue
+                job_resource = _job_resource(claimed_intent.get("resource"), arguments)
+                if job_resource is not None:
+                    call = replace(call, resource=job_resource, arguments=arguments)
+                    break
         refusal = _intent_mismatch(claimed_intent, call, target)
         # 4. Lifetime and chain, on the claimed values.
         if refusal is None:
@@ -990,9 +1141,11 @@ class Guard:
         # 6. Verify, without marking. ``list_ends`` keeps, for each status list
         # used, the last moment it counts, to judge it again below.
         list_ends: Dict[str, int] = {}
-        refusal, passport, verified_key = self._verified(
-            credential, claimed, tier, text, listed, list_ends
+        card_pinned = _card_owner_pinned(credential, p.trust.keys)
+        refusal, passport, keys = self._verified(
+            credential, claimed, tier, text, listed, list_ends, card_pinned
         )
+        verified_key, verified_mldsa = keys if keys is not None else (None, None)
         if refusal is not None:
             return _with(refusal, issuer=printable)
         if passport is None:
@@ -1005,7 +1158,7 @@ class Guard:
                 passport.valid_from, passport.valid_until, spend, strict=True
             )
         if refusal is None:
-            refusal = self._chain_refusal(passport.iss, bool(passport.delegation_chain))
+            refusal = self._chain_refusal(passport.issuer, bool(passport.delegation_chain))
         if refusal is None:
             refusal = self._grant_lifetime_refusal(passport)
         if refusal is None:
@@ -1014,14 +1167,14 @@ class Guard:
             replica = replica_chain_problem(passport)
             if replica is not None:
                 refusal = _deny(
-                    REASON_DID_NOT_VERIFY, DETAIL_FAILED, note=replica, code=code_for(replica)
+                    REASON_DID_NOT_VERIFY, DETAIL_REPLICA, note=replica, code=code_for(replica)
                 )
         if refusal is not None:
             return _with(refusal, issuer=printable, passport=passport)
         links = passport.delegation_chain or []
         chain = [d for link in links for d in (link.issuer, link.subject)]
         rules = p.rules.check(
-            passport.iss, call.action, target or "", call.resource, chain, any_host=any_host
+            passport.issuer, call.action, target or "", call.resource, chain, any_host=any_host
         )
         if not rules.allow:
             return _deny(rules.reason, passport=passport, issuer=printable, note=_fence_note(rules))
@@ -1030,11 +1183,11 @@ class Guard:
         # 8. Freshness for the tier.
         session = {
             "tier_name": tier,
-            "tier": p.freshness.tier(tier),
+            "tier": p.freshness.tier(tier, bool(p.heartbeat.trusted_vitals)),
             "live_pass": call.live_pass,
-            "issuer": passport.iss,
+            "issuer": passport.issuer,
             "issuer_key": (
-                verified_key if verified_key is not None else self._issuer_key(passport.iss)
+                verified_key if verified_key is not None else self._issuer_key(passport.issuer)
             ),
             "passport": passport,
             "vitals_keys": self._vitals_keys,
@@ -1042,6 +1195,13 @@ class Guard:
             "revoked_list": listed,
             "clock_skew": p.credential.clock_skew,
         }
+        # A call under a card counted at a vitals service needs that card's
+        # job pass and a proof by the session key the pass names.
+        job_pass = _job_pass_context(credential) if _maybe_job(credential, call) else None
+        if job_pass is not None:
+            session["job"] = job_pass
+            session["session_proof"] = call.session_proof
+            session["call_credential"] = credential
         # The authority source's answer is kept, so the checks after the
         # look-ups judge the same facts again at a later time.
         facts: List[Any] = []
@@ -1058,20 +1218,22 @@ class Guard:
         )
         seal: Dict[str, Any] = {
             "tier_name": tier,
-            "tier": p.freshness.tier(tier),
+            "tier": p.freshness.tier(tier, bool(p.heartbeat.trusted_vitals)),
             "credential": credential,
             "escrow_key": self._escrow_key,
             "last_pulse": None,
             "clock_skew": p.credential.clock_skew,
             "pins": p.trust.keys,
             "revoked_list": listed,
+            "require_post_quantum": p.credential.require_post_quantum,
         }
         if problem2 is None:
             if self._last_pulse is not None:
-                seal["last_pulse"] = self._last_pulse(passport.iss)
+                seal["last_pulse"] = self._last_pulse(passport.issuer)
             problem2 = intent_refusal(**seal, now=self._now())
         if problem2 is not None:
-            return _deny(problem2[0], passport=passport, issuer=printable, note=problem2[1])
+            detail = problem2[2] if len(problem2) > 2 else None
+            return _deny(problem2[0], detail, passport=passport, issuer=printable, note=problem2[1])
         # Grant epochs, on every tier: each grant that records its delegate's
         # epoch (the last one always) holds the epoch this guard knows.
         if self._epochs is not None and passport.delegation_chain:
@@ -1098,28 +1260,29 @@ class Guard:
 
             # The caller's mTLS workload must be the one the verified issuer
             # bound itself to (vouch.identity.spiffe).
-            pinned = p.trust.keys.get(passport.iss)
+            pinned = p.trust.keys.get(passport.issuer)
             # Any suite other than Ed25519, required here or on the call, is a
             # post-quantum one: an Ed25519-only binding is refused then too.
             suites = [*p.credential.require_suites, *proof_suites(credential)]
             post_quantum = bool(
                 p.credential.require_post_quantum
                 or any(suite != CRYPTOSUITE_EDDSA for suite in suites)
-                or (pinned is not None and (pinned.mldsa44 or pinned.slhdsa128))
+                or (pinned is not None and (pinned.mldsa or pinned.slhdsa128))
             )
             binding_args = {
                 "presented": call.spiffe_binding,
                 "post_quantum": post_quantum,
                 "issuer_key": verified_key,
+                "issuer_mldsa_key": verified_mldsa,
             }
             if callable(getattr(self._spiffe, "_refusal_until", None)):
                 # The end of the binding that counted, to judge it again below.
                 problem4, binding_until = self._spiffe._refusal_until(
-                    passport.iss, call.peer_spiffe_id, clock=self._now, **binding_args
+                    passport.issuer, call.peer_spiffe_id, clock=self._now, **binding_args
                 )
             else:
                 problem4 = self._spiffe.refusal(
-                    passport.iss, call.peer_spiffe_id, now=self._now(), **binding_args
+                    passport.issuer, call.peer_spiffe_id, now=self._now(), **binding_args
                 )
             if problem4 is not None:
                 return _deny(REASON_UNTRUSTED_ISSUER, problem4, passport=passport, issuer=printable)
@@ -1154,7 +1317,7 @@ class Guard:
             stopped = _status_refusal(credential, list_ends, self._now())
             if stopped is not None:
                 return _with(_verify_refusal(stopped), note=NOTE_LIST_ENDED)
-            problem5: Optional[Tuple[str, Optional[str]]] = None
+            problem5: Optional[Tuple[Any, ...]] = None
             if facts or call.live_pass is not None:
                 again = facts[0] if facts else None
                 problem5 = freshness_refusal(
@@ -1165,7 +1328,8 @@ class Guard:
             if problem5 is None:
                 problem5 = intent_refusal(**seal, now=self._now())
             if problem5 is not None:
-                return _deny(problem5[0], note=problem5[1])
+                detail = problem5[2] if len(problem5) > 2 else None
+                return _deny(problem5[0], detail, note=problem5[1])
             if binding_until is not None and timefmt.datetime_to_ns(self._now()) > binding_until:
                 from vouch.identity.spiffe import DETAIL_BINDING_INVALID
 
@@ -1175,17 +1339,52 @@ class Guard:
         refusal = late()
         if refusal is not None:
             return _with(refusal, issuer=printable, passport=passport)
+        # The job step: the card's lines, after the guard's own rules (the
+        # rules stay the ceiling). The core keeps its order: check, mark,
+        # late checks, take, answer.
+        job: Optional[Dict[str, Any]] = None
+        job_done: Dict[str, Any] = {}
+        if _maybe_job(credential, call):
+            job = self._job_step(credential, call, target or "", spend, job_done, card_pinned)
+            if job.get("next") == "done":
+                if not job.get("job") and card_pinned:
+                    # A call let through on its card's pinned owner must be
+                    # one the card's lines decide.
+                    return _deny(
+                        REASON_DID_NOT_VERIFY,
+                        DETAIL_FAILED,
+                        passport=passport,
+                        issuer=printable,
+                        note=NOTE_NOT_THE_CARDS,
+                    )
+                if not job.get("job"):
+                    job = None
+                elif not (job.get("decision") or {}).get("allowed"):
+                    return _with(
+                        _job_decision(job["decision"]), issuer=printable, passport=passport
+                    )
         allowed = Decision(True, passport=passport, rule_id=rules.rule_id, issuer=printable)
+        if job is not None and not _carries_mldsa(credential):
+            # Helpers are made while the job runs, so no guard can pin their
+            # ML-DSA keys yet: the log line says the call is Ed25519 alone.
+            allowed = _with(allowed, note=NOTE_JOB_CALL_ED25519_ALONE)
         if then is not None:
             refusal = then(allowed, listed)
             if refusal is not None:
                 return refusal
 
         # 9. Mark it used, last. A store keeps a key until its credential
-        # ends, so its answer counts only up to then.
-        refusal = self._mark(credential, self._now()) if spend else None
-        if refusal is None:
-            refusal = late()
+        # ends, so its answer counts only up to then. A call under a job card
+        # is counted after every other check: a slot or an owner's
+        # single-use yes is taken only for a call that nothing else refuses.
+        if job is None:
+            refusal = self._mark(credential, self._now()) if spend else None
+            if refusal is None:
+                refusal = late()
+        else:
+            refusal = self._job_steps(
+                job, job_done, credential, call, target or "", spend, late, card_pinned
+            )
         if refusal is not None:
             return _with(refusal, issuer=printable, passport=passport)
 
@@ -1195,6 +1394,187 @@ class Guard:
         return allowed
 
     # -- the parts -----------------------------------------------------------
+
+    def _job_step(
+        self,
+        credential: Dict[str, Any],
+        call: Call,
+        target: str,
+        spend: bool,
+        done: Mapping[str, Any],
+        card_pinned: bool = False,
+    ) -> Dict[str, Any]:
+        """The core's next job step for a verified credential. ``card_pinned``
+        says the call was let through on its card's pinned owner: the card's
+        owner is then checked against the pinned owners too."""
+        from vouch.job import _rules as job_rules
+
+        store = self._job_store
+        # credential.requirePostQuantumJobCards: the owners pinned with an
+        # ML-DSA key, each with that key.
+        pinned = None
+        if self._policy.credential.require_post_quantum_job_cards or card_pinned:
+            keys = self._policy.trust.keys
+            pinned = {did: k.mldsa for did, k in keys.items() if k.mldsa}
+        try:
+            return job_rules.guard_step(
+                credential,
+                action=call.action,
+                target=target,
+                resource=call.resource if isinstance(call.resource, str) else "",
+                arguments=call.arguments,
+                store_id=None if store is None else store.store_id,
+                consume=spend,
+                done=done,
+                pinned_owners=pinned,
+            )
+        except ValueError as e:
+            refused = {
+                "allowed": False,
+                "code": "job_outside",
+                "reason": "outside the job card",
+                "detail": f"the job card could not be checked: {e}",
+            }
+            return {"next": "done", "job": True, "decision": refused}
+
+    def _job_steps(
+        self,
+        step: Dict[str, Any],
+        done: Dict[str, Any],
+        credential: Dict[str, Any],
+        call: Call,
+        target: str,
+        spend: bool,
+        late: Any,
+        card_pinned: bool = False,
+    ) -> Optional[Decision]:
+        """Do what the core says, one step at a time, until it answers. A
+        refusal from the mark or the late checks ends the call there. A call
+        counted at a vitals service gets a last look there once the core says
+        yes, as the guard's last step before the tool runs."""
+        counted: Optional[Mapping[str, Any]] = None
+        for _ in range(4):
+            next_step = step.get("next")
+            if next_step == "done":
+                decided = step.get("decision") or {}
+                if not decided.get("allowed"):
+                    return _job_decision(decided)
+                return None if counted is None else self._last_look(credential, counted)
+            if next_step == "mark":
+                refusal = self._mark(credential, self._now())
+                if refusal is not None:
+                    return refusal
+                done["marked"] = True
+            elif next_step == "late":
+                refusal = late()
+                if refusal is not None:
+                    return refusal
+                done["late"] = True
+            elif next_step == "take":
+                # An entry the policy requires must be writable before a slot
+                # or a yes is taken: a call refused for want of one takes
+                # nothing, and its credential may be sent again.
+                if not self._audit_ready():
+                    if done.get("marked"):
+                        self._unmark(credential)
+                    return _deny(REASON_AUDIT_NOT_WRITTEN, note="audit_not_written")
+                done["taken"] = self._job_take(step, call, credential)
+                counted = step.get("check") or {}
+            else:
+                break
+            step = self._job_step(credential, call, target, spend, done, card_pinned)
+        return _deny(
+            "job counter unavailable",
+            "the job steps did not end",
+            code="job_store_unavailable",
+        )
+
+    def _job_take(
+        self, step: Mapping[str, Any], call: Call, credential: Mapping[str, Any]
+    ) -> Dict[str, Any]:
+        """Ask the job store what the core said to ask, in one locked step. A
+        store on another server (a vitals counter) is handed the signed call,
+        which it checks again before it counts."""
+        from vouch.job import _rules as job_rules
+        from vouch.job.store import FileJobStore
+
+        checked = step.get("check") or {}
+        try:
+            store = self._job_store
+            if store is None:
+                store = FileJobStore(str(step.get("storeId")))
+            now = job_rules.now_text(self._now())
+            if getattr(store, "counts_signed_calls", False) is True:
+                return store.count(
+                    checked,
+                    dict(call.arguments or {}),
+                    now,
+                    credential=credential,
+                    live_pass=call.live_pass,
+                    session_proof=getattr(call, "session_proof", None),
+                )
+            if step.get("store") == "free":
+                return store.free(checked)
+            return store.take(checked, dict(call.arguments or {}), now)
+        except Exception as e:  # noqa: BLE001 - a store that cannot say: refused
+            return {"answer": "unavailable", "why": type(e).__name__}
+
+    def _last_look(
+        self, credential: Mapping[str, Any], checked: Mapping[str, Any]
+    ) -> Optional[Decision]:
+        """Right before the tool runs, ask a vitals counter whether the job
+        was stopped, or the caller paused, after this call was counted. A
+        stop, a pause, or a counter that cannot answer at this moment,
+        refuses the call. The slot or the yes
+        the count took stays used: a stopped job runs nothing more, and a
+        limit is never passed."""
+        from vouch.job import _rules as job_rules
+
+        store = self._job_store
+        look = getattr(store, "last_look", None)
+        if getattr(store, "counts_signed_calls", False) is not True or not callable(look):
+            return None
+        try:
+            said = look(credential, job_rules.now_text(self._now()))
+        except Exception:  # noqa: BLE001 - a counter that cannot say: refused
+            said = "unavailable"
+        if said == "allowed":
+            return None
+        if said in ("stopped", "paused"):
+            return _job_decision(
+                job_rules.rule("job.answer", check=dict(checked), taken={"answer": said})
+            )
+        return _deny(
+            "job counter unavailable",
+            "The job counter could not be reached right before the tool was to run, so the call "
+            "was refused. It was counted already.",
+            code="job_store_unavailable",
+        )
+
+    def _stopped_instead(self, credential: Any, decision: Decision) -> Decision:
+        """A call refused for a job pass that is gone, or out of date, when
+        the job was stopped or the caller paused: that is the reason, so the
+        guard says so, the same way every time. The vitals counter's signed
+        look decides; nothing is counted, and an answer other than
+        ``stopped`` or ``paused`` keeps the refusal as it was."""
+        from vouch.job import _rules as job_rules
+
+        store = self._job_store
+        look = getattr(store, "last_look", None)
+        if (
+            not isinstance(credential, dict)
+            or getattr(store, "counts_signed_calls", False) is not True
+            or not callable(look)
+        ):
+            return decision
+        try:
+            said = look(credential, job_rules.now_text(self._now()))
+        except Exception:  # noqa: BLE001 - a counter that cannot say: as it was
+            return decision
+        if said not in ("stopped", "paused"):
+            return decision
+        stopped = _job_decision(job_rules.rule("job.answer", check={}, taken={"answer": said}))
+        return _with(stopped, issuer=decision.issuer, passport=decision.passport)
 
     def _say_uncounted(self, call: Call, credential: Dict[str, Any]) -> None:
         """Tell the owner, once for each action, that a grant caps what a call
@@ -1271,18 +1651,26 @@ class Guard:
         text: Optional[str] = None,
         listed: Optional[str] = None,
         list_ends: Optional[Dict[str, int]] = None,
+        card_pinned: Optional[bool] = None,
     ) -> Tuple[Optional[Decision], Any, Any]:
-        """(None, passport, the key it verified under) when ``credential``
-        verifies and names ``claimed`` as its issuer, else (the refusal, None,
-        None). ``listed`` is this server's revoked list. Nothing is marked
-        used. ``list_ends`` is filled with the last moment each status list
-        used still counts: its own end, or the tier's ``statusMaxAge``,
-        whichever comes first."""
+        """(None, passport, (the Ed25519 key it verified under, and the
+        ML-DSA key too or None)) when ``credential`` verifies and names
+        ``claimed`` as its issuer, else (the refusal, None, None).
+        ``listed`` is this server's revoked list. Nothing is marked used.
+        ``list_ends`` is filled with the last moment each status list used
+        still counts: its own end, or the tier's ``statusMaxAge``, whichever
+        comes first. ``card_pinned`` says whether the call's chain starts
+        with a job card from a pinned owner (worked out here when None)."""
         from vouch import verifier as v
 
         p = self._policy
         pinned = p.trust.keys
-        ml_keys = {did: key.mldsa44 for did, key in pinned.items() if key.mldsa44}
+        if card_pinned is None:
+            card_pinned = _card_owner_pinned(credential, pinned)
+        # Only a call under a card from a pinned owner may carry the Ed25519
+        # proof alone; every other call follows the policy.
+        post_quantum = p.credential.require_post_quantum and not card_pinned
+        ml_keys = {did: key.mldsa for did, key in pinned.items() if key.mldsa}
         slh_keys = {did: key.slhdsa128 for did, key in pinned.items() if key.slhdsa128}
         documents = self._documents
         fetch = self._did_fetch
@@ -1303,7 +1691,7 @@ class Guard:
         try:
             source = v._KeySource(
                 trusted_keys={did: key.ed25519 for did, key in pinned.items()},
-                mldsa44_key_resolver=(lambda did: ml_keys.get(did)) if ml_keys else None,
+                mldsa_key_resolver=(lambda did: ml_keys.get(did)) if ml_keys else None,
                 slhdsa128_key_resolver=(lambda did: slh_keys.get(did)) if slh_keys else None,
                 allow_did_resolution=p.network.did_resolution,
                 fetch_budget_seconds=p.network.fetch_budget,
@@ -1322,11 +1710,11 @@ class Guard:
                 explicit_ml_key=ml_keys.get(claimed),
                 explicit_slh_key=slh_keys.get(claimed),
                 source=source,
-                trusted_roots=p.trust.chain_roots(),
+                trusted_root=p.trust.chain_roots(),
                 moment=self._now(),
                 clock=self._now,
                 skew=p.credential.clock_skew,
-                require_post_quantum=p.credential.require_post_quantum,
+                require_post_quantum=post_quantum,
                 require_suites=p.credential.require_suites,
                 expected_resource=None,
                 check_status=p.checks.revocation,
@@ -1338,7 +1726,8 @@ class Guard:
                 status_ends=ends,
             )
         except Exception as exc:  # noqa: BLE001 - a verifier failure is a refusal
-            return _deny(REASON_DID_NOT_VERIFY, DETAIL_FAILED, note=type(exc).__name__), None, None
+            note = self._unpinned_note(credential, claimed, post_quantum) or type(exc).__name__
+            return _deny(REASON_DID_NOT_VERIFY, DETAIL_FAILED, note=note), None, None
         is_valid, passport = outcome
         if not is_valid or passport is None:
             # The exact code stays with the decision, for this server and its log.
@@ -1358,7 +1747,11 @@ class Guard:
 
             replica = replica_chain_problem(None, credential)
             if replica is not None:
-                refusal = _with(refusal, note=replica)
+                # The copy handed on what it may not: say so (see the core's
+                # replica_refusal for what each refusal may name).
+                refusal = _deny(
+                    REASON_DID_NOT_VERIFY, DETAIL_REPLICA, note=replica, code=code_for(replica)
+                )
             # Which proof a grant or a status list was refused over, for the
             # log only.
             entry = getattr(outcome, "revoked_entry", None)
@@ -1381,14 +1774,37 @@ class Guard:
                 and not v._has_ended(credential, started, p.credential.clock_skew)
             ):
                 note = NOTE_ENDED
+            if refusal.reason == REASON_DID_NOT_VERIFY and refusal.detail == DETAIL_FAILED:
+                note = self._unpinned_note(credential, claimed, post_quantum) or note
             return _with(refusal, note=note), None, None
-        if passport.iss != claimed:
+        if passport.issuer != claimed:
             return _deny(REASON_DID_NOT_VERIFY, DETAIL_FAILED), None, None
         if list_ends is not None:
             for url, end in [*ends.items(), *aged.items()]:
                 list_ends[url] = min(list_ends.get(url, end), end)
-        # The key the signature was checked with, for equivocation proofs.
-        return None, passport, outcome.issuer_key
+        # The keys the signatures were checked with, for equivocation proofs
+        # and the workspace check.
+        return None, passport, (outcome.issuer_key, getattr(outcome, "_issuer_mldsa_key", None))
+
+    def _unpinned_note(
+        self, credential: Mapping[str, Any], claimed: str, post_quantum: bool
+    ) -> Optional[str]:
+        """For the server's log, when a credential did not verify: the did:key
+        this policy trusts (the caller, or the owner of the card its chain
+        starts with) that has no ML-DSA key pinned, while the check needed
+        one, and how to pin it. The caller is told no more than before."""
+        if not (post_quantum or _carries_mldsa(credential)):
+            return None
+        root = _chain_root(credential)
+        owner = _issuer_did(root) if root is not None else None
+        keys = self._policy.trust.keys
+        for did in (claimed, owner):
+            if not isinstance(did, str) or not did.startswith("did:key:z6Mk"):
+                continue
+            pin = keys.get(did)
+            if did in self._named and (pin is None or not pin.mldsa):
+                return _no_pin_note(did)
+        return None
 
     def _status_fetcher(
         self, tier: str, unusable: List[str], aged: Optional[Dict[str, int]] = None
@@ -1400,7 +1816,7 @@ class Guard:
         (nanoseconds) it becomes older than the tier accepts."""
         p = self._policy
         base = self._status_fetch
-        max_age = p.freshness.tier(tier).status_max_age
+        max_age = p.freshness.tier(tier, bool(p.heartbeat.trusted_vitals)).status_max_age
         clock = self._now
 
         if base is None and not p.network.did_resolution:
@@ -1457,7 +1873,7 @@ class Guard:
         return None
 
     def _mark(self, credential: Dict[str, Any], moment: datetime) -> Optional[Decision]:
-        from vouch.replay import NonceStoreError
+        from vouch.replay import ReplayStoreError
         from vouch.verifier import replay_identity
 
         try:
@@ -1465,7 +1881,7 @@ class Guard:
                 credential, self._policy.credential.clock_skew, moment
             )
             first_use = self._store.check_and_mark_sync(key, expires_at, moment.timestamp())
-        except (NonceStoreError, TypeError, ValueError, OSError, ConnectionError) as exc:
+        except (ReplayStoreError, TypeError, ValueError, OSError, ConnectionError) as exc:
             return _deny(REASON_DID_NOT_VERIFY, DETAIL_STORE_UNAVAILABLE, note=type(exc).__name__)
         except Exception as exc:  # noqa: BLE001 - a store that cannot answer refuses
             return _deny(REASON_DID_NOT_VERIFY, DETAIL_STORE_UNAVAILABLE, note=type(exc).__name__)
@@ -1508,6 +1924,8 @@ class Guard:
             parts = [_loggable(_cut(shown, 300), 300)] if shown is not None else []
             if args is not None:
                 parts.append(_loggable(args))
+            if decision.note == NOTE_JOB_CALL_ED25519_ALONE:
+                parts.append(f"[{NOTE_JOB_CALL_ED25519_ALONE}]")
             # What the credential was verified for. A newline in one of these
             # would forge a log line.
             line = (
@@ -1541,19 +1959,224 @@ class Guard:
             # A note about an except names the policy's own rule, so it is
             # the owner's text and is shown as written.
             note = decision.note
-            shown_note = note if note in self._fence_notes else _refused_note(note)
+            owners = note in self._fence_notes or note in self._pin_notes
+            shown_note = note if owners else _refused_note(note)
             detail += f" [{_loggable(shown_note, 400)}]"
         if decision.code is not None and decision.code != decision._sent_code():
             # The reason and detail do not say this much on their own.
             detail += f" code={decision.code}"
-        logger.warning(
+        action = log_digest(call.action)
+        who = _loggable(issuer) if named else log_digest(issuer)
+        resource = _refused_resource(call)
+        self._deny_lines.say(
+            (who, action, resource, detail),
             "%s  %s  %s  %s  %s",
             "DENY ",
-            _loggable(issuer) if named else log_digest(issuer),
-            log_digest(call.action),
-            _refused_resource(call),
+            who,
+            action,
+            resource,
             detail,
         )
+
+
+class RepeatedLines:
+    """Refused lines, said in full a few times, then counted.
+
+    One caller that keeps sending the same refused call would fill the log
+    with lines that say the same thing. A refusal is the same when it has the
+    same caller, action, resource and words. The first five of one refusal in
+    a window print in full; the rest are counted, and one line says how many:
+    ``DENY x75  <caller>  <action>  <resource>  <words>``, when 10 seconds
+    have passed since the window started, and when the program ends. Then a
+    new window starts, and the next five print in full again. A second
+    caller's refusals are its own, so they always print. The audit trail
+    still has every call. With the ``vouch`` logger at DEBUG (``vouch -v``),
+    every line is printed as it happens.
+    """
+
+    #: Seconds a window lasts: the time between two count lines of one refusal.
+    WINDOW = 10.0
+    #: The most refusals counted at once; past it, each is said and cleared.
+    MOST = 256
+    #: How many of one refusal print in full in a window before the rest are
+    #: counted.
+    FULL = 5
+
+    def __init__(self, log: logging.Logger) -> None:
+        self._log = log
+        self._lock = threading.Lock()
+        # Each refusal: [counted and not said yet, when its window started,
+        # said in full in this window].
+        self._groups: Dict[Tuple[str, ...], List[Any]] = {}
+        import atexit
+        import weakref
+
+        atexit.register(_flush_repeated, weakref.ref(self))
+
+    def say(self, key: Tuple[str, ...], fmt: str, *args: Any) -> None:
+        """Log ``fmt % args`` the first :attr:`FULL` times in a window that
+        ``key`` (caller, action, resource, words) is refused, then count it."""
+        if self._log.isEnabledFor(logging.DEBUG):
+            self._log.warning(fmt, *args)
+            return
+        now = time.monotonic()
+        due: List[Tuple[Tuple[str, ...], int]] = []
+        full = False
+        with self._lock:
+            group = self._groups.get(key)
+            if group is None:
+                if len(self._groups) >= self.MOST:
+                    due = [(k, g[0]) for k, g in self._groups.items() if g[0]]
+                    self._groups.clear()
+                group = self._groups[key] = [0, now, 0]
+            if now - group[1] >= self.WINDOW:
+                # The window ended: its count is said, and a new one starts.
+                if group[0]:
+                    due.append((key, group[0]))
+                group[0], group[1], group[2] = 0, now, 0
+            if group[2] < self.FULL:
+                group[2] += 1
+                full = True
+            else:
+                group[0] += 1
+        for one, count in due:
+            self._count_line(one, count)
+        if full:
+            self._log.warning(fmt, *args)
+
+    def flush(self) -> None:
+        """Say every count not said yet."""
+        now = time.monotonic()
+        with self._lock:
+            due = [(k, g[0]) for k, g in self._groups.items() if g[0]]
+            for group in self._groups.values():
+                if group[0]:
+                    group[0], group[1], group[2] = 0, now, 0
+        for one, count in due:
+            self._count_line(one, count)
+
+    def _count_line(self, key: Tuple[str, ...], count: int) -> None:
+        self._log.warning(
+            "DENY x%d  %s  (the same refusal again; the audit trail has each call)",
+            count,
+            "  ".join(key),
+        )
+
+
+def _flush_repeated(ref: Any) -> None:
+    lines = ref()
+    if lines is not None:
+        try:
+            lines.flush()
+        except Exception:  # noqa: BLE001 - a count line at exit never matters more
+            pass
+
+
+# The note of an allowed call under a job card that carries the Ed25519
+# proof alone, in the core's words (guard::NOTE_JOB_CALL_ED25519_ALONE).
+NOTE_JOB_CALL_ED25519_ALONE = "the call under the job card is signed with Ed25519 alone"
+
+#: The start of the log note for a credential that did not verify because
+#: this policy pins no ML-DSA key for a did:key it trusts, in the core's
+#: words (guard::NOTE_NO_MLDSA_PIN). The caller is never told.
+NOTE_NO_MLDSA_PIN = "post-quantum checks are on, and the policy pins no ML-DSA key for"
+
+#: The log note when a call let through on its card's pinned owner is not
+#: one the card's lines decide.
+NOTE_NOT_THE_CARDS = "the call is not one the job card decides"
+
+
+def _no_pin_note(did: str) -> str:
+    """The log note for ``did``, a did:key with no ML-DSA key pinned, and how
+    to pin it (the core's words)."""
+    ed25519 = did[len("did:key:") :]
+    return (
+        f"{NOTE_NO_MLDSA_PIN} {did}: a did:key names only its Ed25519 key. Pin its "
+        f'ML-DSA key in trust.keys: "{did}": {{"ed25519": "{ed25519}", '
+        f'"mldsa": "<its ML-DSA public key, starting with u>"}}'
+    )
+
+
+def _carries_mldsa(credential: Any) -> bool:
+    """True when the credential carries an ML-DSA proof."""
+    proof = credential.get("proof") if isinstance(credential, dict) else None
+    proofs = proof if isinstance(proof, list) else [proof]
+    return any(
+        isinstance(p, dict) and str(p.get("cryptosuite", "")).startswith("mldsa") for p in proofs
+    )
+
+
+def _chain_root(credential: Any) -> Optional[Mapping[str, Any]]:
+    """The first grant of the credential's embedded chain, or None."""
+    subject = credential.get("credentialSubject") if isinstance(credential, Mapping) else None
+    links = subject.get("delegationChain") if isinstance(subject, Mapping) else None
+    if not isinstance(links, list):
+        return None
+    for link in links:
+        parent = link.get("parentCredential") if isinstance(link, Mapping) else None
+        if isinstance(parent, Mapping):
+            return parent
+    return None
+
+
+def _issuer_did(credential: Mapping[str, Any]) -> Optional[str]:
+    """The issuer DID a credential names, or None."""
+    issuer = credential.get("issuer")
+    if isinstance(issuer, Mapping):
+        issuer = issuer.get("id")
+    if isinstance(issuer, str) and issuer.startswith("did:") and len(issuer) > 4:
+        return issuer
+    return None
+
+
+def _mldsa_raw(value: Any) -> Optional[bytes]:
+    """The raw key of an ML-DSA Multikey ("u", base64url), or None."""
+    from vouch.crypto import multikey
+
+    if not isinstance(value, str) or not value.startswith("u"):
+        return None
+    try:
+        algorithm, raw = multikey.decode(value)
+    except ValueError:
+        return None
+    return raw if algorithm in multikey.MLDSA_ALGORITHMS else None
+
+
+def _root_card_mldsa(grant: Mapping[str, Any]) -> Optional[bytes]:
+    """The ML-DSA key a root job card names for its owner, or None: for a
+    grant that is under another grant, a card that does not read, or a card
+    that names no ML-DSA key."""
+    from vouch.job import _rules as job_rules
+
+    subject = grant.get("credentialSubject")
+    if not isinstance(subject, Mapping):
+        return None
+    links = subject.get("delegationChain")
+    if "parentGrantDigest" in subject or (isinstance(links, list) and links):
+        return None
+    job = job_rules.job_of(grant)
+    if job is None:
+        return None
+    try:
+        card = job_rules.rule("job.validate", card=job)["card"]
+    except (ValueError, KeyError, TypeError):
+        return None
+    return _mldsa_raw(card.get("mldsaPublicKey") if isinstance(card, Mapping) else None)
+
+
+def _card_owner_pinned(credential: Any, keys: Mapping[str, Any]) -> bool:
+    """True when the credential's chain starts with a job card whose owner is
+    pinned in ``keys`` with an ML-DSA key, and the card names that same key.
+    Only such a call may carry the Ed25519 proof alone under
+    ``requirePostQuantum``: the card itself still needs both proofs, under
+    the owner's pinned keys."""
+    root = _chain_root(credential)
+    named = _root_card_mldsa(root) if root is not None else None
+    if named is None:
+        return False
+    owner = _issuer_did(root)
+    pin = keys.get(owner) if owner is not None else None
+    return pin is not None and _mldsa_raw(pin.mldsa) == named
 
 
 #: Said after the first allowed line a program with no logging set up sees.
@@ -1638,6 +2261,15 @@ class _Recording:
         self.policy_id = policy_id
         self.on = on
 
+    def ready(self) -> bool:
+        """Whether an entry could be written now. It never raises."""
+        from vouch._corecall import call as core_call
+
+        try:
+            return core_call("guard_audit", {"fn": "ready", "path": self.path}).get("ready") is True
+        except Exception:  # noqa: BLE001 - not ready
+            return False
+
     def write(self, decision: Decision, call: Call, now: datetime) -> bool:
         """Write one entry through the core's trail writer, the same one
         every SDK uses. True when it was written. It never raises."""
@@ -1654,7 +2286,7 @@ class _Recording:
         seen = None
         if passport is not None:
             found = {
-                "iss": getattr(passport, "iss", None),
+                "issuer": getattr(passport, "issuer", None),
                 "credentialId": getattr(passport, "credential_id", None),
             }
             seen = {k: v for k, v in found.items() if isinstance(v, str) and v}
@@ -1973,7 +2605,7 @@ def _span_decision(op: Any, decision: Decision, call: Call) -> None:
         passport = decision.passport
         op.set(telemetry.ATTR_RULE_ID, telemetry.showable_text(decision.rule_id or None, "<rule>"))
         if passport is not None:
-            op.set(telemetry.ATTR_DID, telemetry.showable_text(passport.iss or None, "<did>"))
+            op.set(telemetry.ATTR_DID, telemetry.showable_text(passport.issuer or None, "<did>"))
             op.set(
                 telemetry.ATTR_CREDENTIAL_ID,
                 telemetry.showable_text(passport.credential_id, "<credential>"),
@@ -1985,7 +2617,7 @@ def _registry_refusal(registry: Any, passport: Any, budget: float) -> Optional[T
     chain, within ``budget`` seconds: None, or (reason, note)."""
     from vouch.status.registry import ask_is_revoked
 
-    dids = [passport.iss]
+    dids = [passport.issuer]
     for link in passport.delegation_chain or []:
         for did in (getattr(link, "issuer", None), getattr(link, "subject", None)):
             if isinstance(did, str) and did and did not in dids:
@@ -2090,6 +2722,20 @@ def _check_policy(policy: Policy, authority_source: Optional[AuthoritySource]) -
             )
 
 
+def _say_no_live_pass(policy: Policy) -> None:
+    """Name the tiers that take calls with no live pass although the policy
+    names a vitals service."""
+    if not policy.heartbeat.trusted_vitals:
+        return
+    open_tiers = [n for n in TIERS if not policy.freshness.tier(n, True).require_session]
+    if open_tiers:
+        logger.warning(
+            "Vouch Protocol: heartbeat.vitals is set, but these tiers take calls with no live "
+            'pass, because the policy says "requireSession": false: %s',
+            ", ".join(open_tiers),
+        )
+
+
 def _checks_epochs(policy: Policy) -> bool:
     """True when the policy writes a tier whose authority rule checks the
     epoch."""
@@ -2187,6 +2833,7 @@ _FIXED_NOTES = frozenset(
         # holds (the core's causes).
         "the signature holds",
         "the signature does not hold",
+        NOTE_NOT_THE_CARDS,
     )
 )
 
@@ -2219,6 +2866,61 @@ def _caps_spending(link: Any) -> bool:
     for name in ("parentCredential", "credentialSubject", "intent", "policy"):
         policy = policy.get(name) if isinstance(policy, dict) else None
     return isinstance(policy, dict) and policy.get("maxSpend") is not None
+
+
+def _job_resource(claimed: Any, arguments: Mapping[str, Any]) -> Optional[str]:
+    """``claimed`` when it is a job call resource for exactly these arguments
+    (``job:<card id>/sha256:<hex of their JCS>``), else None."""
+    from vouch.job import _rules as job_rules
+
+    card_id = job_rules.card_id_of(claimed)
+    if card_id is None:
+        return None
+    try:
+        expected = job_rules.call_resource(card_id, arguments)
+    except (TypeError, ValueError):
+        return None
+    return claimed if expected == claimed else None
+
+
+def _maybe_job(credential: Mapping[str, Any], call: Call) -> bool:
+    """True when the call may be under a job card: the core is asked then."""
+    from vouch.job import _rules as job_rules
+
+    resource = call.resource if isinstance(call.resource, str) else ""
+    return resource.startswith(job_rules.RESOURCE_PREFIX) or _root_has_card(credential)
+
+
+def _job_pass_context(credential: Mapping[str, Any]) -> Optional[Dict[str, Any]]:
+    """``job.passContext`` for the credential, or None. A card the core cannot
+    read gives None here: the job step refuses that call."""
+    from vouch.job import _rules as job_rules
+
+    try:
+        return job_rules.pass_context(credential)
+    except ValueError:
+        return None
+
+
+def _root_has_card(credential: Mapping[str, Any]) -> bool:
+    """True when the first grant of the credential's chain is a job card."""
+    from vouch.job import _rules as job_rules
+
+    subject = credential.get("credentialSubject")
+    links = subject.get("delegationChain") if isinstance(subject, Mapping) else None
+    if not isinstance(links, list) or not links or not isinstance(links[0], Mapping):
+        return False
+    return job_rules.job_of(links[0].get("parentCredential")) is not None
+
+
+#: Refusals for a job pass that is gone: after a stop the vitals service
+#: gives no new pass, so a helper's call ends up here.
+_PASS_GONE = frozenset({"job_pass_missing", "job_pass_stale", "job_session_proof_missing"})
+
+
+def _job_decision(decided: Mapping[str, Any]) -> Decision:
+    """The guard's refusal for the core's job answer."""
+    return _deny(str(decided.get("reason")), decided.get("detail"), code=decided.get("code"))
 
 
 def _intent_mismatch(intent: Any, call: Call, target: Optional[str]) -> Optional[Decision]:

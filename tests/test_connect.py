@@ -33,7 +33,8 @@ from mcp import ClientSession, StdioServerParameters  # noqa: E402
 from mcp.client.stdio import stdio_client  # noqa: E402
 from mcp.shared import exceptions as _exceptions  # noqa: E402
 
-from vouch import Agent, _operator_grant, autosign, timefmt  # noqa: E402
+from vouch import AgentIdentity, _operator_grant, autosign, timefmt  # noqa: E402
+from vouch.keys import generate_identity  # noqa: E402
 from vouch.cli import main as cli_main  # noqa: E402
 from vouch.cli._connect import _where as saved_where  # noqa: E402
 from vouch.guard._resource import CREDENTIAL_META_KEY  # noqa: E402
@@ -105,30 +106,54 @@ class Place:
         self.server = folder / "server"
         self.server.mkdir()
         for name in list(os.environ):
-            if name.startswith("VOUCH_"):
+            if name.startswith("VOUCH_") and name != "VOUCH_VAULT":
                 monkeypatch.delenv(name)
         monkeypatch.setenv("VOUCH_DIR", str(self.home))
         # The command sets this one itself: here it is put back after the test.
         monkeypatch.setenv("VOUCH_POLICY", "")
         monkeypatch.delenv("VOUCH_POLICY")
-        monkeypatch.setenv("PYTHONPATH", str(ROOT))
+        # The server runs in its own process: this checkout first, then
+        # whatever the caller's path holds (such as another mcp release).
+        caller = os.environ.get("PYTHONPATH", "")
+        monkeypatch.setenv("PYTHONPATH", os.pathsep.join(p for p in (str(ROOT), caller) if p))
         # The key itself is in the environment, so no test reads a real home.
-        self.me = Agent(persist=False, allow_key_export=True)
+        # `vouch connect` runs as a program of its own, which signs with both
+        # proofs, so the agent holds an ML-DSA key too. Its identity is saved
+        # in this home, where a signer made from VOUCH_KEY finds that key.
+        self.me = AgentIdentity.from_keypair(
+            generate_identity(post_quantum=True), allow_key_export=True
+        )
+        self.me.save(key_dir=str(self.home / "keys"))
         monkeypatch.setenv("VOUCH_KEY", self.me.private_key_jwk)
         monkeypatch.setenv("VOUCH_DID", self.me.did)
-        self.owner = Agent(persist=False)
+        self.owner = AgentIdentity(persist=False)
         self.grant = folder / "grant.json"
         self.hand()
         monkeypatch.setenv("VOUCH_GRANT", str(self.grant))
         (self.server / "server.py").write_text(SERVER)
+        # A did:key names its Ed25519 key alone, so the server pins the
+        # agent's ML-DSA key beside it. The owner's grant has the Ed25519
+        # proof alone, which this server accepts.
         policy = {
             "version": 1,
-            "trust": {"roots": [self.owner.did]},
+            "trust": {"roots": [self.owner.did], "keys": self.pins(self.me)},
+            "credential": {"requirePostQuantum": False},
             "checks": {"revocation": False},
             "rules": [{"did": "*", "allow": [{"action": "*", "target": "*", "resource": "**"}]}],
         }
         self.write(self.server / "vouch-policy.json", policy)
         monkeypatch.chdir(self.server)
+
+    @staticmethod
+    def pins(*identities):
+        """The trust.keys pins of both keys of each identity."""
+        return {
+            who.did: {
+                "ed25519": who.signer.get_public_key_multikey(),
+                "mldsa": who.signer.public_key_mldsa_multikey(),
+            }
+            for who in identities
+        }
 
     @staticmethod
     def write(path, document):
@@ -347,20 +372,31 @@ def http(place):
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", 0))
         port = probe.getsockname()[1]
-    env = {n: v for n, v in os.environ.items() if not n.startswith("VOUCH_")}
+    env = {
+        n: v for n, v in os.environ.items() if not (n.startswith("VOUCH_") and n != "VOUCH_VAULT")
+    }
     program = subprocess.Popen(
         [sys.executable, "server.py", str(port)],
         cwd=place.server,
         env=env,
         stderr=subprocess.DEVNULL,
     )
-    for _ in range(200):
-        try:
-            socket.create_connection(("127.0.0.1", port), 1).close()
-            break
-        except OSError:
-            assert program.poll() is None
-            time.sleep(0.05)
+    # A busy machine can take a while to start it: wait for it to listen, and
+    # say so if it never does, rather than test a server that is not there.
+    until = time.monotonic() + 60
+    try:
+        while True:
+            try:
+                socket.create_connection(("127.0.0.1", port), 1).close()
+                break
+            except OSError:
+                assert program.poll() is None, "the test server ended before it listened"
+                assert time.monotonic() < until, "the test server did not listen in 60 seconds"
+                time.sleep(0.05)
+    except BaseException:
+        program.kill()
+        program.wait()
+        raise
     yield f"http://127.0.0.1:{port}/mcp", program
     program.kill()
     program.wait()
@@ -505,7 +541,7 @@ def test_a_key_that_is_never_saved_is_no_ones_connection(place, run, monkeypatch
 
 
 def test_a_grant_that_cannot_be_used_stops_the_set_up(place, run):
-    place.hand(to=Agent(persist=False).did)
+    place.hand(to=AgentIdentity(persist=False).did)
     code, _, err = run("--save", *place.command)
     assert code == 1 and "is for did:key:" in err
     place.grant.write_text("{")
@@ -519,7 +555,7 @@ def test_the_screen_says_when_the_grant_ends(place, run):
     said = f"Under the grant {place.grant}. It ends {until[:16].replace('T', ' ')} UTC\n"
     assert said in run("--save", *place.command)[1]
     # With a grant that was passed on, the first one that ends.
-    helper = Agent(persist=False)
+    helper = AgentIdentity(persist=False)
     short = {"action": "buy", "target": "files", "resource": "reports", "to": helper.did}
     first = place.owner.delegate(**short, valid_seconds=600)
     second = helper.delegate(
@@ -840,10 +876,18 @@ def test_an_assistant_that_reads_no_more_holds_nothing_up(place, run):
     )
     try:
         assert program.stdout.read(1) == b"{"
+
+        def written():
+            # The server prints its first line before it writes the file.
+            try:
+                return started.read_text()
+            except FileNotFoundError:
+                return None
+
         until, seen = time.monotonic() + 20, None
-        while seen is None or seen != started.read_text():  # nobody takes more
+        while seen is None or seen != written():  # nobody takes more
             assert time.monotonic() < until
-            seen = started.read_text() if started.exists() else None
+            seen = written()
             time.sleep(0.5)
         program.terminate()
         assert program.wait(10) == 0
@@ -2223,7 +2267,11 @@ def test_what_the_server_asks_outside_a_call_stays_open(asking):
         asking.how = [b""]
         await post(id=2, method="tools/call")
         await post(id=yes, result={"action": "accept"})
-        await until(lambda: not client._answers)  # sent, or given up
+        # A busy machine is slow: wait for the answer to be sent (or given
+        # up), then a little for any second one, which must not come.
+        await until(lambda: not client._answers)
+        await until(lambda: answers_heard(asking) >= 1)
+        await anyio.sleep(0.2)
 
     directly(asking, work)
     assert answers_heard(asking) == 1
@@ -3343,6 +3391,7 @@ def test_an_identity_made_while_the_assistant_runs_counts(place, run):
     assert run("--save", "--target", "files", *place.command)[0] == 0
     for name in ("VOUCH_KEY", "VOUCH_DID"):
         place.env.delenv(name)
+    shutil.rmtree(place.home / "keys")  # and no identity is saved either
     held = saved.read("files")
     del held["settings"]["VOUCH_DID"]  # no identity was named
     place.write(Path(saved.file_of("files")), held)
@@ -3828,9 +3877,13 @@ def certified(place):
     where.mkdir()
     site = Site(where)
     site.save("server", site.ca.svid(dns=["localhost"], uris=[], **site.times))
-    # This test's agent works in alice's workspace.
-    site.bindings[0] = issue_binding(place.me.signer, "spiffe://example.org/alice")
+    # This test's agent works in alice's workspace. The agent signs with both
+    # proofs and the server pins its ML-DSA key, so its binding carries both too.
+    site.bindings[0] = issue_binding(
+        place.me.signer, "spiffe://example.org/alice", post_quantum=True
+    )
     site.policy["trust"]["issuers"][0] = place.me.did
+    site.policy["trust"]["keys"] = Place.pins(place.me)
     server = FastMCP(
         "files",
         guard=site.guard(),

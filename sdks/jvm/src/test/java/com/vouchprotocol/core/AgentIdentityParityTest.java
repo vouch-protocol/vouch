@@ -24,14 +24,14 @@ class AgentIdentityParityTest {
     }
 
     private static void refused(org.junit.jupiter.api.function.Executable call) {
-        assertThrows(VouchAgent.VouchAgentException.class, call);
+        assertThrows(AgentIdentity.AgentIdentityException.class, call);
     }
 
     // The identity signs post-quantum, and the proofs verify against its own keys.
-    private static void signsPostQuantum(VouchAgent agent) {
-        String credential = agent.sign("read", "files", "a", new VouchAgent.SignOptions().postQuantum(true));
+    private static void signsPostQuantum(AgentIdentity agent) {
+        String credential = agent.sign("read", "files", "a", new AgentIdentity.SignOptions().postQuantum(true));
         assertTrue(agent.verifyWithOptions(credential,
-                new VouchAgent.AgentVerifyOptions().requirePostQuantum(true)).valid());
+                new AgentIdentity.AgentVerifyOptions().requirePostQuantum(true)).valid());
     }
 
     // A file the Python reference saved opens here and signs post-quantum.
@@ -60,8 +60,8 @@ class AgentIdentityParityTest {
         Path folder = Files.createTempDirectory("vouch-jvm-");
         Map<String, String> env = new HashMap<>();
         env.put("VOUCH_DIR", folder.toString());
-        Function<Void, Map<String, String>> before = VouchAgent.environmentSource;
-        VouchAgent.environmentSource = none -> env;
+        Function<Void, Map<String, String>> before = AgentIdentity.environmentSource;
+        AgentIdentity.environmentSource = none -> env;
         try {
             refused(() -> AgentIdentity.load());
             AgentIdentity me = AgentIdentity.create((String) null);
@@ -74,8 +74,8 @@ class AgentIdentityParityTest {
             assertEquals(me.did(), again.did());
             assertEquals(me.publicKeyB64(), again.publicKeyB64());
             assertTrue(me.verifyWithOptions(again.sign("read", "files", "a"),
-                    new VouchAgent.AgentVerifyOptions()).valid());
-            assertEquals(me.did(), VouchAgent.load().did());
+                    new AgentIdentity.AgentVerifyOptions()).valid());
+            assertEquals(me.did(), AgentIdentity.load().did());
             signsPostQuantum(me);
             signsPostQuantum(again);
             refused(() -> AgentIdentity.load("did:web:other.example"));
@@ -85,7 +85,48 @@ class AgentIdentityParityTest {
             env.remove("VOUCH_KEY_PASSPHRASE");
             aPythonFileOpens(folder.resolve("python"), env);
         } finally {
-            VouchAgent.environmentSource = before;
+            AgentIdentity.environmentSource = before;
+            try (var files = Files.walk(folder)) {
+                files.sorted(java.util.Comparator.reverseOrder()).forEach(path -> path.toFile().delete());
+            }
+        }
+    }
+
+    // With no passphrase the lock goes to the OS vault, here the stand-in
+    // secret-tool of test-vectors/fake-vault, and the identity opens again with
+    // nothing to type. With no vault and no passphrase nothing is saved.
+    @Test
+    void withNoPassphraseTheLockGoesToTheVault() throws IOException {
+        if (System.getProperty("os.name").startsWith("Windows")) return; // DPAPI is tested in the core
+        Path root = Path.of("").toAbsolutePath();
+        while (!Files.isDirectory(root.resolve("test-vectors"))) root = root.getParent();
+        Path folder = Files.createTempDirectory("vouch-jvm-vault-");
+        Path tools = Files.createDirectories(folder.resolve("tools"));
+        for (String tool : new String[] {"secret-tool", "systemd-creds"}) {
+            Path to = tools.resolve(tool);
+            Files.copy(root.resolve("test-vectors/fake-vault").resolve(tool), to);
+            to.toFile().setExecutable(true, true);
+        }
+        Map<String, String> env = new HashMap<>();
+        env.put("VOUCH_DIR", folder.resolve("vouch").toString());
+        env.put("PATH", tools + java.io.File.pathSeparator + System.getenv("PATH"));
+        env.put("VOUCH_VAULT", "secret-service");
+        env.put("DBUS_SESSION_BUS_ADDRESS", "unix:path=/nonexistent-test-bus");
+        Function<Void, Map<String, String>> before = AgentIdentity.environmentSource;
+        AgentIdentity.environmentSource = none -> env;
+        try {
+            AgentIdentity me = AgentIdentity.create((String) null);
+            assertTrue(me.save(null).contains("locked by the Secret Service"));
+            try (var kept = Files.list(tools.resolve("store"))) {
+                assertEquals(1, kept.count());
+            }
+            assertEquals(me.did(), AgentIdentity.load().did());
+            env.put("VOUCH_VAULT", "none");
+            AgentIdentity.AgentIdentityException refused = assertThrows(AgentIdentity.AgentIdentityException.class,
+                    () -> AgentIdentity.create((String) null).save(null, folder.resolve("other").toString()));
+            assertTrue(refused.getMessage().contains("--no-passphrase"), refused.getMessage());
+        } finally {
+            AgentIdentity.environmentSource = before;
             try (var files = Files.walk(folder)) {
                 files.sorted(java.util.Comparator.reverseOrder()).forEach(path -> path.toFile().delete());
             }
@@ -103,18 +144,23 @@ class AgentIdentityParityTest {
                 core.vouch_ed25519_sign(seed, Base64.getEncoder().encodeToString(input), new PointerByReference())));
 
         AgentIdentity held = AgentIdentity.fromBackend(did, multikey, sign);
-        assertTrue(held.verify(held.sign("read", "files", "a")));
+        // A key held elsewhere signs with the Ed25519 key alone, once told to.
+        AgentIdentity.SignOptions classical = new AgentIdentity.SignOptions().postQuantum(false);
+        assertTrue(held.verify(held.sign("read", "files", "a", classical), StatusCheck.NO_LISTS, false).valid());
         refused(() -> held.save(null));
-        refused(() -> held.sign("read", "files", "a", new VouchAgent.SignOptions().postQuantum(true)));
-        assertFalse(held.delegate(AgentIdentity.create((String) null).did(), "read", "files", "reports").isEmpty());
+        refused(() -> held.sign("read", "files", "a"));
+        refused(() -> held.sign("read", "files", "a", new AgentIdentity.SignOptions().postQuantum(true)));
+        refused(() -> held.delegate(AgentIdentity.create((String) null).did(), "read", "files", "reports"));
+        assertFalse(held.delegate(AgentIdentity.create((String) null).did(), "read", "files", "reports",
+                new AgentIdentity.DelegateOptions().postQuantum(false)).isEmpty());
 
         String other = AgentIdentity.create((String) null).did().substring(8);
-        refused(() -> AgentIdentity.fromBackend("did:web:a.example", other, sign).sign("read", "files", "a"));
+        refused(() -> AgentIdentity.fromBackend("did:web:a.example", other, sign).sign("read", "files", "a", classical));
         refused(() -> AgentIdentity.fromBackend(did, multikey, input -> {
             throw new IllegalStateException("down");
-        }).sign("read", "files", "a"));
+        }).sign("read", "files", "a", classical));
         refused(() -> AgentIdentity.fromBackend(did, "nonsense", sign));
-        refused(() -> AgentIdentity.fromBackend(did, multikey, input -> new byte[64]).sign("read", "files", "a"));
+        refused(() -> AgentIdentity.fromBackend(did, multikey, input -> new byte[64]).sign("read", "files", "a", classical));
     }
 
     @Test
@@ -132,24 +178,35 @@ class AgentIdentityParityTest {
         AgentIdentity boss = AgentIdentity.create((String) null);
         AgentIdentity helper = AgentIdentity.create((String) null);
         AgentIdentity checker = AgentIdentity.create((String) null);
+        // A DID names only the Ed25519 key: the checker pins each ML-DSA key.
+        checker.trust(boss.did(), boss.publicKeyB64(), boss.mldsaPublicKeyB64());
+        checker.trust(helper.did(), helper.publicKeyB64(), helper.mldsaPublicKeyB64());
         String grant = boss.delegate(helper.did(), "pay", "bank", "accounts/7",
-                new VouchAgent.DelegateOptions().maxSpend(50));
+                new AgentIdentity.DelegateOptions().maxSpend(50));
         refused(() -> helper.sign("pay", "bank", "accounts/7",
-                new VouchAgent.SignOptions().parentCredential(grant).amount(80)));
-        VouchAgent.SignOptions pay = new VouchAgent.SignOptions().parentCredential(grant).amount(20);
+                new AgentIdentity.SignOptions().parentCredential(grant).amount(80)));
+        AgentIdentity.SignOptions pay = new AgentIdentity.SignOptions().parentCredential(grant).amount(20);
         String credential = helper.sign("pay", "bank", "accounts/7", pay);
         refused(() -> helper.sign("pay", "bank", "accounts/8", pay));
         refused(() -> helper.sign("pay", "bank", "accounts/7",
-                new VouchAgent.SignOptions().parentCredential("not json").amount(1)));
+                new AgentIdentity.SignOptions().parentCredential("not json").amount(1)));
 
         assertFalse(checker.verifyWithOptions(credential,
-                new VouchAgent.AgentVerifyOptions().trustedRoot(checker.did())).valid());
-        VouchAgent.AgentVerifyOptions from = new VouchAgent.AgentVerifyOptions().trustedRoot(boss.did());
+                new AgentIdentity.AgentVerifyOptions().trustedRoot(checker.did())).valid());
+        AgentIdentity.AgentVerifyOptions from = new AgentIdentity.AgentVerifyOptions().trustedRoot(boss.did());
         assertFalse(checker.verifyWithOptions(credential.replace("accounts/7", "accounts/8"), from).valid());
         assertTrue(checker.verifyWithOptions(credential, from).valid());
         assertEquals("this credential was already used", checker.verifyWithOptions(credential, from).reason());
-        assertFalse(checker.verifyWithOptions(helper.sign("pay", "bank", "accounts/7", pay),
-                new VouchAgent.AgentVerifyOptions().trustedRoot(boss.did()).requirePostQuantum(true)).valid());
+        // A chain signed with the Ed25519 keys alone is refused, by default and
+        // under the opt-out too, as the checker knows both ML-DSA keys.
+        String classicalGrant = boss.delegate(helper.did(), "pay", "bank", "accounts/7",
+                new AgentIdentity.DelegateOptions().maxSpend(50).postQuantum(false));
+        AgentIdentity.SignOptions classicalPay = new AgentIdentity.SignOptions().parentCredential(classicalGrant)
+                .amount(20).postQuantum(false);
+        assertFalse(checker.verifyWithOptions(helper.sign("pay", "bank", "accounts/7", classicalPay),
+                new AgentIdentity.AgentVerifyOptions().trustedRoot(boss.did())).valid());
+        assertFalse(checker.verifyWithOptions(helper.sign("pay", "bank", "accounts/7", classicalPay),
+                new AgentIdentity.AgentVerifyOptions().trustedRoot(boss.did()).requirePostQuantum(false)).valid());
         assertFalse(checker.verifyWithOptions("not json", from).valid());
     }
 }

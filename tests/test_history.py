@@ -768,7 +768,7 @@ def _pq_grants(tmp_path):
     k = generate_identity(post_quantum=True)
     signer = Signer.from_keypair(k)
     other = generate_identity()
-    grant = signer.sign_hybrid(
+    grant = signer.sign_post_quantum(
         {"action": "read", "target": "t", "resource": "reports", "delegatee": other.did},
         valid_seconds=3600,
     )
@@ -786,7 +786,7 @@ def _pq_grants(tmp_path):
         path = tmp_path / f"{name}.json"
         path.write_text(json.dumps(doc))
         paths[name] = str(path)
-    return k.did, signer.public_key_mldsa44_multikey(), paths
+    return k.did, signer.public_key_mldsa_multikey(), paths
 
 
 def test_without_the_mldsa44_key_history_cannot_tell_a_proof_was_cut(tmp_path):
@@ -806,8 +806,7 @@ def test_with_the_mldsa44_key_history_checks_the_whole_proof_set(tmp_path):
     did, ml_key, paths = _pq_grants(tmp_path)
     seen = {
         n: [
-            (r.status, r.reason)
-            for r in h.build_history(did, grants=[p], mldsa44_keys={did: ml_key})
+            (r.status, r.reason) for r in h.build_history(did, grants=[p], mldsa_keys={did: ml_key})
         ]
         for n, p in paths.items()
     }
@@ -819,17 +818,17 @@ def test_with_the_mldsa44_key_history_checks_the_whole_proof_set(tmp_path):
 
 def test_with_another_mldsa44_key_the_proof_set_fails(tmp_path):
     from vouch.crypto import multikey
-    from vouch.crypto.data_integrity_hybrid import generate_mldsa44_keypair
+    from vouch.crypto.data_integrity_hybrid import generate_mldsa_keypair
 
     did, _, paths = _pq_grants(tmp_path)
-    wrong = multikey.encode_mldsa44_public(generate_mldsa44_keypair()[0])
-    records = h.build_history(did, grants=[paths["good"]], mldsa44_keys={did: wrong})
+    wrong = multikey.encode_mldsa_public(generate_mldsa_keypair()[0])
+    records = h.build_history(did, grants=[paths["good"]], mldsa_keys={did: wrong})
     assert [(r.status, r.reason) for r in records] == [(h.FAILED, "signature_invalid")]
 
 
 def test_the_command_takes_an_mldsa44_key(tmp_path, capsys):
     did, ml_key, paths = _pq_grants(tmp_path)
-    ml = ["--key", f"{did}=mldsa44:{ml_key}"]
+    ml = ["--key", f"{did}=mldsa:{ml_key}"]
     code, out = run_cli(["history", did, "--grants", paths["good"], "--json", *ml], capsys)
     assert code == 0, out.err
     assert json.loads(out.out)["counts"]["verified"] == 1
@@ -837,16 +836,16 @@ def test_the_command_takes_an_mldsa44_key(tmp_path, capsys):
     assert code == 1 and json.loads(out.out)["counts"]["failed"] == 1
     code, out = run_cli(["history", did, "--grants", paths["cut"], "--json"], capsys)
     assert code == 0 and json.loads(out.out)["counts"]["verified"] == 1
-    # An Ed25519 key is not an ML-DSA-44 key, and the reverse.
+    # An Ed25519 key is not an ML-DSA key, and the reverse.
     from vouch import generate_identity
 
     ed = generate_identity()
     ed_multikey = ed.did[len("did:key:") :]
     code, out = run_cli(
-        ["history", did, "--grants", paths["good"], "--key", f"{did}=mldsa44:{ed_multikey}"],
+        ["history", did, "--grants", paths["good"], "--key", f"{did}=mldsa:{ed_multikey}"],
         capsys,
     )
-    assert code == 2 and "ML-DSA-44" in out.err
+    assert code == 2 and "is not an ML-DSA Multikey" in out.err
     code, out = run_cli(
         ["history", did, "--grants", paths["good"], "--key", f"{did}={ml_key}"], capsys
     )
@@ -861,17 +860,17 @@ def test_a_three_proof_set_is_checked_on_its_ed25519_and_mldsa44_proofs(tmp_path
     from vouch.crypto import data_integrity_hybrid as hy
 
     k = generate_identity()
-    ml_pub, ml_sec = hy.generate_mldsa44_keypair()
+    ml_pub, ml_sec = hy.generate_mldsa_keypair()
     signer = Signer(
         private_key=k.private_key_jwk,
         did=k.did,
-        mldsa44_keypair=(ml_pub, ml_sec),
+        mldsa_keypair=(ml_pub, ml_sec),
         slhdsa128_keypair=hy.generate_slhdsa128_keypair(),
     )
     intent = {"action": "read", "target": "t", "resource": "reports"}
     intent["delegatee"] = generate_identity().did
-    grant = signer.sign_hybrid(
-        intent, valid_seconds=3600, suites=["mldsa44-jcs-2024", "slhdsa128-jcs-2024"]
+    grant = signer.sign_post_quantum(
+        intent, valid_seconds=3600, post_quantum_suites=["mldsa44-jcs-2024", "slhdsa128-jcs-2024"]
     )
     assert [p["cryptosuite"] for p in grant["proof"]] == [
         "eddsa-jcs-2022",
@@ -882,12 +881,12 @@ def test_a_three_proof_set_is_checked_on_its_ed25519_and_mldsa44_proofs(tmp_path
     broken["proof"][1]["proofValue"] = broken["proof"][1]["proofValue"][:-8] + "AAAAAAAA"
     no_ml = json.loads(json.dumps(grant))
     del no_ml["proof"][1]
-    ml_key = signer.public_key_mldsa44_multikey()
+    ml_key = signer.public_key_mldsa_multikey()
     seen = {}
     for name, doc in (("good", grant), ("broken", broken), ("no_ml", no_ml)):
         path = tmp_path / f"{name}.json"
         path.write_text(json.dumps(doc))
-        with_key = h.build_history(k.did, grants=[str(path)], mldsa44_keys={k.did: ml_key})
+        with_key = h.build_history(k.did, grants=[str(path)], mldsa_keys={k.did: ml_key})
         seen[name] = [(r.status, r.reason) for r in with_key]
     assert seen["good"] == [(h.UNVERIFIABLE, "post_quantum_proof_not_checked")]
     assert seen["broken"] == [(h.FAILED, "signature_invalid")]

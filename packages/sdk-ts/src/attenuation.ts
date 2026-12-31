@@ -38,7 +38,6 @@ import { core, toJsonText } from './core';
 /** Largest encoded chain (compact JSON, UTF-8) a verifier will look at. */
 export const MAX_CHAIN_BYTES = 1024 * 1024;
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Json = any;
 
 /** Ask the core for one capability rule. */

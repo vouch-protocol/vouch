@@ -76,7 +76,7 @@ public final class VouchCredentials {
 
     private static void requireNonEmpty(String name, String value) {
         if (value == null || value.isEmpty()) {
-            throw new VouchAgent.VouchAgentException(
+            throw new AgentIdentity.AgentIdentityException(
                     "intent." + name + " is required and must be a non-empty string");
         }
     }
@@ -125,7 +125,7 @@ public final class VouchCredentials {
 
         public Credential(String credentialJson) {
             if (credentialJson == null || credentialJson.isEmpty()) {
-                throw new VouchAgent.VouchAgentException("credential JSON is empty");
+                throw new AgentIdentity.AgentIdentityException("credential JSON is empty");
             }
             this.json = credentialJson;
             // Fields come from the parsed document, never from the text: a

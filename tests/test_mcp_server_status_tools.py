@@ -1067,18 +1067,22 @@ def test_a_pin_holds_however_the_did_is_written(own, written):
 @pytest.mark.parametrize("asked_by", ["the pin", "the policy", "both, for one key"])
 def test_the_tools_ask_for_the_post_quantum_proof_the_policy_wants(own, asked_by):
     """One who has the Ed25519 key alone is not the issuer."""
-    from vouch.profiles.robotics import migrate_to_pq
+    from vouch.profiles.robotics import migrate_to_post_quantum
     from vouch.profiles.robotics.capability import build_physical_scope_credential
     from vouch.status.authority import sign_authority_state
 
     keys, robot = generate_identity("boss.example", post_quantum=True), _did_key_identity()[1]
     boss = Signer.from_keypair(keys)
-    # It makes a post-quantum key of its own.
-    thief = Signer(private_key=keys.private_key_jwk, did=keys.did)
-    key, second = boss.get_public_key_multikey(), boss.public_key_mldsa44_multikey()
-    assert thief.public_key_mldsa44_multikey() != second
+    # It holds a post-quantum key of its own.
+    from vouch.crypto.data_integrity_hybrid import generate_mldsa_keypair
+
+    thief = Signer(
+        private_key=keys.private_key_jwk, did=keys.did, mldsa_keypair=generate_mldsa_keypair()
+    )
+    key, second = boss.get_public_key_multikey(), boss.public_key_mldsa_multikey()
+    assert thief.public_key_mldsa_multikey() != second
     if asked_by == "the pin":
-        notary._amend_policy(trust={"keys": {boss.did: {"ed25519": key, "mldsa44": second}}})
+        notary._amend_policy(trust={"keys": {boss.did: {"ed25519": key, "mldsa": second}}})
     else:
         pins = {boss.did: key} if asked_by == "both, for one key" else {}
         notary._amend_policy(credential={"requirePostQuantum": True}, trust={"keys": pins})
@@ -1089,7 +1093,7 @@ def test_the_tools_ask_for_the_post_quantum_proof_the_policy_wants(own, asked_by
         )
         state = sign_authority_state(by, 7, subject_did=robot)
         if both:
-            scope, state = migrate_to_pq(scope, by), migrate_to_pq(state, by)
+            scope, state = migrate_to_post_quantum(scope, by), migrate_to_post_quantum(state, by)
         text = json.dumps(scope)
         return [
             notary.robot_verify_credential(text, key, given, issuer_did=boss.did),
@@ -1109,13 +1113,13 @@ def test_the_tools_ask_for_the_post_quantum_proof_the_policy_wants(own, asked_by
         assert first_words(answers(boss, True)) == ["VALID", "ALLOW", "VERIFIED"]
         assert first_words(answers(boss, True, second)) == ["VALID", "ALLOW", "VERIFIED"]
         assert first_words(answers(thief, True)) == no
-        said = answers(thief, True, thief.public_key_mldsa44_multikey())
+        said = answers(thief, True, thief.public_key_mldsa_multikey())
         assert first_words(said) == no and "not the key the policy pins" in said[0]
         assert first_words(answers(boss, True, "z6Mk"))[0] == "INVALID"
     elif asked_by == "both, for one key":  # and none for the second proof
         for by in (boss, thief):
-            said = answers(by, True, by.public_key_mldsa44_multikey())
-            assert first_words(said) == no and "pins no ML-DSA-44 key" in said[0]
+            said = answers(by, True, by.public_key_mldsa_multikey())
+            assert first_words(said) == no and "pins no ML-DSA key" in said[0]
     else:  # no key is pinned: only a tool that is given one can check it
         assert first_words(answers(boss, True, second)) == ["VALID", "REJECTED", "REJECTED"]
         assert first_words(answers(thief, True, second)) == no
@@ -1130,18 +1134,18 @@ def test_every_proof_of_a_set_names_the_issuer_for_the_tools(own):
 
     keys, robot = generate_identity("boss.example", post_quantum=True), _did_key_identity()[1]
     boss = Signer.from_keypair(keys)
-    key, second = boss.get_public_key_multikey(), boss.public_key_mldsa44_multikey()
-    notary._amend_policy(trust={"keys": {boss.did: {"ed25519": key, "mldsa44": second}}})
-    boss._ensure_mldsa44_keypair()
+    key, second = boss.get_public_key_multikey(), boss.public_key_mldsa_multikey()
+    notary._amend_policy(trust={"keys": {boss.did: {"ed25519": key, "mldsa": second}}})
+    boss._ensure_mldsa_keypair()
 
     def answers(second_method):
         def signed(document):
             return hybrid.sign_dual(
                 document,
                 ed25519_private_key=boss._raw_priv,
-                mldsa44_secret_key=boss._mldsa44_secret,
+                mldsa_secret_key=boss._mldsa_secret,
                 ed25519_verification_method=boss.verification_method_id(),
-                mldsa44_verification_method=second_method,
+                mldsa_verification_method=second_method,
             )
 
         scope = signed(
@@ -1165,7 +1169,7 @@ def test_every_proof_of_a_set_names_the_issuer_for_the_tools(own):
         ]
         return [one.split()[0].strip(":") for one in said]
 
-    assert answers(boss.mldsa44_verification_method_id()) == ["VALID", "VALID", "ALLOW", "VERIFIED"]
+    assert answers(boss.mldsa_verification_method_id()) == ["VALID", "VALID", "ALLOW", "VERIFIED"]
     for method in (
         "did:web:someone-else.example#key-2",
         boss.did + ".test#key-2",
@@ -1354,9 +1358,13 @@ def test_the_freshness_checks_take_the_key_the_policy_pins(from_a_site):
 
 def test_a_snapshot_carries_the_proofs_the_policy_requires(own):
     """A post-quantum key that is pinned makes its proof required."""
-    keypair = generate_identity()
-    signer = Signer(private_key=keypair.private_key_jwk, did="did:web:pq.example")
-    mldsa = signer.public_key_mldsa44_multikey()
+    keypair = generate_identity(post_quantum=True)
+    signer = Signer(
+        private_key=keypair.private_key_jwk,
+        did="did:web:pq.example",
+        mldsa_keypair=keypair.mldsa_keypair(),
+    )
+    mldsa = signer.public_key_mldsa_multikey()
     pin = {"ed25519": signer.get_public_key_multikey()}
     clear = sl.StatusList(status_list_id=URL)
     snapshot = signer.sign_status_list(clear)
@@ -1375,7 +1383,7 @@ def test_a_snapshot_carries_the_proofs_the_policy_requires(own):
     assert said(snapshot) == "ALLOW"
     use(pin, requirePostQuantum=True)
     assert said(snapshot) == "DENY"
-    use({**pin, "mldsa44": mldsa})
+    use({**pin, "mldsa": mldsa})
     assert (said(snapshot), said(both)) == ("DENY", "ALLOW")
 
 

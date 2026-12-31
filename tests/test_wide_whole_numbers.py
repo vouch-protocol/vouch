@@ -16,7 +16,7 @@ from typing import Any, Dict, List, Optional
 
 import pytest
 
-from vouch import Agent, AgentIdentity
+from vouch import AgentIdentity
 from vouch._template import TemplateError, field_text, fill_template
 from vouch.exceptions import CallNotSent
 from vouch.guard import Guard
@@ -24,7 +24,7 @@ from vouch.guard._resource import call_resource
 from vouch.guard.function import require
 from vouch.keys import generate_identity
 from vouch.policy import Policy
-from vouch.replay import MemoryNonceTracker
+from vouch.replay import MemoryReplayStore
 
 INTENT = "com.vouch-protocol/intent"
 WIDE = [2**64, 2**64 + 1, -(2**63) - 1, 10**400]
@@ -80,12 +80,12 @@ def guard_for(did: str) -> Guard:
         "checks": {"revocation": False},
         "rules": [{"did": "*", "allow": [{"action": "*", "resource": "**"}]}],
     }
-    return Guard(Policy.from_dict(document, env={}), replay_store=MemoryNonceTracker())
+    return Guard(Policy.from_dict(document, env={}), replay_store=MemoryReplayStore())
 
 
 @pytest.mark.parametrize("template", [None, "customers/{id}"])
 def test_the_guard_refuses_a_call_with_one_whatever_it_was_signed_for(template):
-    agent_id = Agent.from_keypair(generate_identity(), allow_key_export=False)
+    agent_id = AgentIdentity.from_keypair(generate_identity(), allow_key_export=False)
     guard = guard_for(agent_id.did)
     ran: List[Any] = []
 

@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/cloudflare/circl/sign"
 	"github.com/cloudflare/circl/sign/mldsa/mldsa44"
 )
 
@@ -17,8 +18,8 @@ type pqStatusFixture struct {
 	vm        string
 	cred      map[string]any
 	list      map[string]any
-	mlPub     *mldsa44.PublicKey
-	mlPriv    *mldsa44.PrivateKey
+	mlPub     sign.PublicKey
+	mlPriv    sign.PrivateKey
 	slhPub    []byte
 	slhSecret []byte
 	now       string
@@ -30,7 +31,7 @@ func newPQStatusFixture(t *testing.T) *pqStatusFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s, err := New(Config{DID: id.DID, Ed25519Seed: id.Seed, DefaultExpirySeconds: 300})
+	s, err := New(Config{DID: id.DID, Ed25519Seed: id.Seed, DefaultExpirySeconds: 300, MLDSAPrivateKey: testMLDSAKey(t)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -77,7 +78,7 @@ func newPQStatusFixture(t *testing.T) *pqStatusFixture {
 // asked for.
 func (f *pqStatusFixture) signed(t *testing.T, ml, slh bool) map[string]any {
 	t.Helper()
-	opts := BuildDualProofOptions{
+	opts := BuildProofSetOptions{
 		Ed25519PrivateKey:         ed25519.NewKeyFromSeed(f.id.Seed),
 		Ed25519VerificationMethod: f.vm,
 	}
@@ -85,7 +86,7 @@ func (f *pqStatusFixture) signed(t *testing.T, ml, slh bool) map[string]any {
 		return resignWith(t, deepCopyMap(t, f.list), f.id.Seed, f.vm)
 	}
 	if ml {
-		opts.MLDSA44PrivateKey = f.mlPriv
+		opts.MLDSAPrivateKey = f.mlPriv
 	}
 	if slh {
 		opts.SLHDSA128SecretKey = f.slhSecret
@@ -178,15 +179,15 @@ func TestAStatusListMustCarryPostQuantumWhenRequired(t *testing.T) {
 	if got := f.check(edOnly, StatusCheckOptions{}); !got.OK {
 		t.Fatalf("baseline: %+v", got)
 	}
-	if got := f.check(edOnly, StatusCheckOptions{RequirePostQuantum: true}); got.OK {
+	if got := f.check(edOnly, StatusCheckOptions{RequirePostQuantum: Bool(true)}); got.OK {
 		t.Fatalf("an Ed25519-only list under requirePostQuantum: %+v", got)
 	}
 	ml := f.signed(t, true, false)
-	if got := f.check(ml, StatusCheckOptions{IssuerMLDSA44Key: f.mlPub, RequirePostQuantum: true}); !got.OK {
+	if got := f.check(ml, StatusCheckOptions{IssuerMLDSAKey: f.mlPub, RequirePostQuantum: Bool(true)}); !got.OK {
 		t.Fatalf("an ML-DSA-44 list under requirePostQuantum: %+v", got)
 	}
 	badML := tamperSuite(t, ml, CryptosuiteMLDSA44Jcs2024)
-	if got := f.check(badML, StatusCheckOptions{IssuerMLDSA44Key: f.mlPub, RequirePostQuantum: true}); got.OK {
+	if got := f.check(badML, StatusCheckOptions{IssuerMLDSAKey: f.mlPub, RequirePostQuantum: Bool(true)}); got.OK {
 		t.Fatalf("a list whose ML-DSA-44 proof does not verify: %+v", got)
 	}
 }
@@ -196,7 +197,7 @@ func TestAStatusListMustCarryEveryRequiredSuite(t *testing.T) {
 	f := newPQStatusFixture(t)
 	ml := f.signed(t, true, false)
 	got := f.check(ml, StatusCheckOptions{
-		IssuerMLDSA44Key: f.mlPub, RequireSuites: []string{CryptosuiteSLHDSA128Jcs2024},
+		IssuerMLDSAKey: f.mlPub, RequireSuites: []string{CryptosuiteSLHDSA128Jcs2024},
 	})
 	if got.OK {
 		t.Fatalf("an ML-DSA-44 list when slhdsa128-jcs-2024 is required: %+v", got)

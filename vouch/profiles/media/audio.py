@@ -682,6 +682,7 @@ class AudioSigner:
         *,
         vouch_signer: Any = None,
         tsa_url: str | None = None,
+        post_quantum: bool = True,
     ):
         """
         Initialize AudioSigner.
@@ -704,6 +705,9 @@ class AudioSigner:
                 verified. Without it the identity is an unverified claim.
             tsa_url: RFC 3161 time-stamp authority for the C2PA claim, or None
                 for none (the default).
+            post_quantum: Sign that credential with both proofs, Ed25519 and
+                ML-DSA (the default). False signs with the Ed25519 key alone,
+                as a signer whose key is held elsewhere must.
         """
         self._did = did
         self._private_key = private_key
@@ -711,6 +715,7 @@ class AudioSigner:
         self._display_name = display_name or did
         self._vouch_signer = vouch_signer
         self._tsa_url = tsa_url
+        self._post_quantum = post_quantum
 
         # Set up watermarker
         if watermarker:
@@ -910,6 +915,7 @@ class AudioSigner:
                     claim_signer=certificate_fingerprint(chain_text),
                     title=manifest_title,
                     claim_generator=manifest_claim_generator(self._claim_header()),
+                    post_quantum=self._post_quantum,
                 )
             manifest = self._create_manifest(
                 title=manifest_title,
@@ -1123,6 +1129,8 @@ class AudioVerifier:
         allow_did_resolution: bool = True,
         check_status: bool = True,
         trust_anchors: bytes | str | None = None,
+        require_post_quantum: bool = True,
+        mldsa_keys: dict[str, bytes | str] | None = None,
     ):
         """Initialize verifier.
 
@@ -1135,6 +1143,12 @@ class AudioVerifier:
                 this verifier trusts, for example the test CA that
                 :func:`vouch.profiles.media.c2pa.generate_self_signed_certificate`
                 makes, for local testing. Nothing extra is trusted by default.
+            require_post_quantum: The identity credential must carry its
+                ML-DSA proof (the default). False takes one signed with the
+                Ed25519 key alone, unless its ML-DSA key is known.
+            mldsa_keys: The ML-DSA public key of each identity DID you trust
+                (raw bytes or a "u" Multikey), by DID. A did:key names only
+                its Ed25519 key, so its ML-DSA key is pinned here.
 
         Raises:
             ValueError: the trust anchors are not PEM certificates.
@@ -1154,6 +1168,8 @@ class AudioVerifier:
             self._watermarker = None
         self._allow_did_resolution = allow_did_resolution
         self._check_status = check_status
+        self._require_post_quantum = require_post_quantum
+        self._mldsa_keys = dict(mldsa_keys or {})
 
     def verify(self, audio_path: str | Path) -> AudioProvenanceInfo:
         """
@@ -1222,6 +1238,8 @@ class AudioVerifier:
             allow_did_resolution=self._allow_did_resolution,
             check_status=self._check_status,
             trust_anchors=self._trust_anchors,
+            require_post_quantum=self._require_post_quantum,
+            mldsa_keys=self._mldsa_keys,
         )
         info.c2pa_error = result.error
         store = result.manifest_json

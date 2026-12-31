@@ -12,6 +12,62 @@ use vouch_core::credentials;
 use vouch_core::delegation::{verify_delegation_chain, REASON_TRUSTED_ROOTS_REQUIRED};
 use vouch_core::multikey;
 
+// The checks in this file are about the classical (Ed25519) rules, so they
+// opt out of the post-quantum default (require_pq true since 5.0). The
+// default itself is checked in pq_default.rs and the unit tests.
+#[allow(dead_code)]
+fn classic_opts<'a>() -> vouch_core::delegation::ChainOptions<'a> {
+    vouch_core::delegation::ChainOptions {
+        require_pq: false,
+        ..Default::default()
+    }
+}
+
+#[allow(dead_code)]
+fn classic_verify(
+    c: &serde_json::Value,
+    k: &[u8],
+    now: &str,
+    skew: i64,
+) -> vouch_core::error::Result<vouch_core::credentials::VerifyResult> {
+    vouch_core::credentials::verify_explained(c, k, now, skew, &classic_opts()).map(|r| r.0)
+}
+
+#[allow(dead_code)]
+fn classic_verify_with_roots(
+    c: &serde_json::Value,
+    k: &[u8],
+    now: &str,
+    skew: i64,
+    roots: &[String],
+) -> vouch_core::error::Result<vouch_core::credentials::VerifyResult> {
+    let opts = vouch_core::delegation::ChainOptions {
+        trusted_root: Some(roots),
+        ..classic_opts()
+    };
+    vouch_core::credentials::verify_explained(c, k, now, skew, &opts).map(|r| r.0)
+}
+
+#[allow(dead_code)]
+fn classic_chain(
+    credential: &serde_json::Value,
+    now: &str,
+    skew: i64,
+    root_keys: &std::collections::BTreeMap<String, Vec<u8>>,
+    root_dids: Option<&[String]>,
+) -> Option<String> {
+    vouch_core::delegation::verify_delegation_chain_with(
+        credential,
+        now,
+        skew,
+        &vouch_core::delegation::ChainOptions {
+            trusted_root: root_dids,
+            grant_keys: Some(root_keys),
+            ..classic_opts()
+        },
+    )
+}
+
 fn cases() -> Vec<Value> {
     let path = concat!(
         env!("CARGO_MANIFEST_DIR"),
@@ -23,13 +79,13 @@ fn cases() -> Vec<Value> {
     v["cases"].as_array().expect("cases").clone()
 }
 
-/// The trusted roots the case names (`trustedRoots`); older vectors without
+/// The trusted roots the case names (`trustedRoot`); older vectors without
 /// the field trust the chain's own starting point.
 fn root_of(case: &Value) -> Vec<String> {
-    if let Some(roots) = case.get("trustedRoots").and_then(|r| r.as_array()) {
+    if let Some(roots) = case.get("trustedRoot").and_then(|r| r.as_array()) {
         return roots
             .iter()
-            .map(|r| r.as_str().expect("trustedRoots are strings").to_string())
+            .map(|r| r.as_str().expect("trustedRoot are strings").to_string())
             .collect();
     }
     let chain = &case["credential"]["credentialSubject"]["delegationChain"];
@@ -90,7 +146,7 @@ fn size_guard_cases_match_reference() {
             Value::String(filler),
         );
         let roots = root_of(from);
-        let got = verify_delegation_chain(
+        let got = classic_chain(
             &cred,
             from["now"].as_str().unwrap(),
             30,
@@ -109,14 +165,12 @@ fn chain_verdicts_match_reference() {
         let name = case["name"].as_str().unwrap();
         let now = case["now"].as_str().unwrap();
         let roots = root_of(case);
-        let got =
-            verify_delegation_chain(&case["credential"], now, 30, &BTreeMap::new(), Some(&roots));
+        let got = classic_chain(&case["credential"], now, 30, &BTreeMap::new(), Some(&roots));
         let expected = case["expected"].as_str().map(String::from);
         assert_eq!(got, expected, "case {name}");
         // With no trusted starting point named, every chain is refused: a
         // well-formed chain for want of roots, a malformed one as malformed.
-        let no_roots =
-            verify_delegation_chain(&case["credential"], now, 30, &BTreeMap::new(), None);
+        let no_roots = classic_chain(&case["credential"], now, 30, &BTreeMap::new(), None);
         if expected.as_deref() == Some("malformed_delegation") {
             assert!(no_roots.is_some(), "case {name} without roots");
         } else {
@@ -140,12 +194,12 @@ fn full_verify_agrees_with_chain_verdict() {
             .raw_key;
         let now = case["now"].as_str().unwrap();
         // An Err (for example an intent.resource that is not a string) refuses too.
-        let valid = credentials::verify_with_roots(cred, &key, now, 30, &root_of(&case))
+        let valid = classic_verify_with_roots(cred, &key, now, 30, &root_of(&case))
             .map(|r| r.is_valid())
             .unwrap_or(false);
         assert_eq!(valid, case["expected"].is_null(), "case {name}");
         // The entry point without roots refuses a credential that carries a chain.
-        if let Ok(r) = credentials::verify(cred, &key, now, 30) {
+        if let Ok(r) = classic_verify(cred, &key, now, 30) {
             assert!(r.proof_valid && !r.chain_valid, "case {name} without roots");
         }
     }
@@ -169,8 +223,8 @@ fn broken_chain_and_broken_issuer_proof_report_the_chain_reason() {
     let now = case["now"].as_str().unwrap();
     let roots = root_of(&case);
     let opts = vouch_core::delegation::ChainOptions {
-        trusted_roots: Some(&roots),
-        ..Default::default()
+        trusted_root: Some(&roots),
+        ..classic_opts()
     };
     let (r, reason) = credentials::verify_explained(&cred, &key, now, 30, &opts).unwrap();
     assert!(!r.proof_valid && !r.chain_valid && !r.is_valid());
@@ -186,7 +240,7 @@ fn untrusted_root_is_refused_when_roots_are_pinned() {
     let now = valid["now"].as_str().unwrap();
     let pinned = vec!["did:key:z6MkNotTheRoot".to_string()];
     assert_eq!(
-        verify_delegation_chain(
+        classic_chain(
             &valid["credential"],
             now,
             30,
@@ -251,21 +305,21 @@ fn post_quantum_grant_cases_match_reference() {
     assert!(cases.len() >= 8);
     for case in cases {
         let name = case["name"].as_str().unwrap();
-        let roots: Vec<String> = case["trustedRoots"]
+        let roots: Vec<String> = case["trustedRoot"]
             .as_array()
             .unwrap()
             .iter()
             .map(|r| r.as_str().unwrap().to_string())
             .collect();
         let mut keys = BTreeMap::new();
-        for (did, mk) in case["mldsa44Keys"].as_object().unwrap() {
+        for (did, mk) in case["mldsaKeys"].as_object().unwrap() {
             keys.insert(
                 did.clone(),
                 multikey::decode(mk.as_str().unwrap()).unwrap().raw_key,
             );
         }
         let opts = ChainOptions {
-            trusted_roots: Some(&roots),
+            trusted_root: Some(&roots),
             mldsa_keys: Some(&keys),
             require_pq: case["requirePostQuantum"].as_bool().unwrap(),
             ..Default::default()

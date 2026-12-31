@@ -28,7 +28,7 @@ from vouch.profiles.robotics import (
     build_conformance_attestation,
     build_continuity_approval,
     build_control_handoff,
-    build_custody_transfer,
+    build_bundle_custody_transfer,
     build_decommission,
     build_distress_attestation,
     build_fused_attestation,
@@ -50,7 +50,7 @@ from vouch.profiles.robotics import (
     collect_verified,
     count_consistent,
     cross_check_perception,
-    custody_chain_ok,
+    bundle_custody_chain_ok,
     is_quarantined,
     accept_trust_state_update,
     mint_robot_identity,
@@ -62,7 +62,7 @@ from vouch.profiles.robotics import (
     verify_collective_action,
     verify_conformance_attestation,
     verify_control_chain,
-    verify_custody_chain,
+    verify_ownership_chain,
     verify_decommission,
     verify_fused_attestation,
     verify_handoff_chain,
@@ -211,7 +211,7 @@ class TestIssuerBinding:
         ks.pop("proof")
         ks["issuer"] = authority.did
         attach_proof(ks, mallory)
-        assert verify_robot_credential(ks, mkp.public_key_jwk) is False
+        assert verify_robot_credential(ks, mkp.public_key_jwk, require_post_quantum=False) is False
 
 
 # --------------------------------------------------------------------------- #
@@ -573,11 +573,13 @@ class TestCounting:
     def test_bundle_link_naming_another_custodian_breaks_the_chain(self):
         okp, origin = did_key_party()
         mkp, mallory = did_key_party()
-        t = build_custody_transfer(mallory, bundle_id="b", previous_custodian=origin.did, epoch=1)
+        t = build_bundle_custody_transfer(
+            mallory, bundle_id="b", previous_custodian=origin.did, epoch=1
+        )
         t["credentialSubject"]["custodian"] = "did:x:trusted-relay"
         resign(t, mallory)
         # Mallory's link verifies, but it names another custodian, so the chain breaks.
-        assert not custody_chain_ok(
+        assert not bundle_custody_chain_ok(
             [t], bundle_id="b", originator=origin.did, trusted_issuers={mallory.did}
         )
 
@@ -699,10 +701,13 @@ class TestSelfAttestation:
 
     def test_root_identity_without_a_hardware_pin_is_not_hardware_rooted(self):
         from test_robot_root_identity import _scenario  # noqa: PLC0415
-        from vouch.profiles.robotics import build_robot_identity, verify_robot_identity_chain
+        from vouch.profiles.robotics import (
+            build_robot_identity_credential,
+            verify_robot_identity_chain,
+        )
 
         s = _scenario()
-        unpinned = build_robot_identity(
+        unpinned = build_robot_identity_credential(
             s["manufacturer"],
             robot_did=s["robot"].did,
             hardware_key_multibase=s["robot_key_mb"],
@@ -746,14 +751,14 @@ class TestChains:
         t2 = build_ownership_transfer(
             b, robot_did="did:x:r2", to_owner="did:x:c", prev_transfer_id=t1["id"]
         )
-        ok, _ = verify_custody_chain([t1, t2], {}, robot_did="did:x:r1")
+        ok, _ = verify_ownership_chain([t1, t2], {}, robot_did="did:x:r1")
         assert ok is False
 
     def test_ownership_link_without_previous_id_is_refused(self):
         (_akp, a), (_bkp, b) = did_key_party(), did_key_party()
         t1 = build_ownership_transfer(a, robot_did="did:x:r1", to_owner=b.did)
         t2 = build_ownership_transfer(b, robot_did="did:x:r1", to_owner="did:x:c")
-        ok, _ = verify_custody_chain([t1, t2], {}, robot_did="did:x:r1")
+        ok, _ = verify_ownership_chain([t1, t2], {}, robot_did="did:x:r1")
         assert ok is False
 
     def test_ownership_links_out_of_time_order_are_refused(self):
@@ -768,7 +773,7 @@ class TestChains:
             prev_transfer_id=t1["id"],
             transferred_at=T0,
         )
-        ok, _ = verify_custody_chain([t1, t2], {}, robot_did="did:x:r1")
+        ok, _ = verify_ownership_chain([t1, t2], {}, robot_did="did:x:r1")
         assert ok is False
 
     def test_custody_handoff_needs_the_releasers_signature(self):

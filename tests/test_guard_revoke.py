@@ -30,7 +30,7 @@ from vouch.guard import Guard
 from vouch.policy import Policy, _revoked, load_policy
 from vouch.policy import revoking
 from vouch.policy.revoking import IN_MEMORY, RevokeError, RevokeResult
-from vouch.replay import MemoryNonceTracker
+from vouch.replay import MemoryReplayStore
 
 ROOT = Path(__file__).resolve().parents[1]
 EDIT = ROOT / "test-vectors" / "revoked-list-edit"
@@ -422,12 +422,17 @@ def test_a_stopped_agent_is_refused_in_another_process(world):
     call on."""
     world.guard().revoke(world.helper)
     world.guard().unrevoke(world.helper)
+    # The second process runs with the real defaults, and this world signs
+    # with Ed25519 alone: its policy says it accepts that.
+    written = json.loads(Path(world.policy).read_text())
+    written.setdefault("credential", {})["requirePostQuantum"] = False
+    Path(world.policy).write_text(json.dumps(written))
     script = (
         "import sys, json\n"
         "from vouch.guard import Call, Guard\n"
         "from vouch.policy import load_policy\n"
-        "from vouch.replay import MemoryNonceTracker\n"
-        "guard = Guard(load_policy(sys.argv[1]), replay_store=MemoryNonceTracker())\n"
+        "from vouch.replay import MemoryReplayStore\n"
+        "guard = Guard(load_policy(sys.argv[1]), replay_store=MemoryReplayStore())\n"
         "for line in sys.stdin:\n"
         "    d = guard.check(json.loads(line), Call('read', 'reports/q3'))\n"
         "    print(d.allowed, d.reason, flush=True)\n"

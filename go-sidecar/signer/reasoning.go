@@ -5,7 +5,9 @@
 // artifact's hash. The justification is committed by digest, optionally
 // deposited with a neutral escrow that timestamps it, and the executed action
 // credential carries the commitment. Everything here is an ordinary
-// eddsa-jcs-2022 Verifiable Credential.
+// Verifiable Credential. By default it carries two separate proofs, Ed25519
+// (eddsa-jcs-2022) and ML-DSA (mldsa44-jcs-2024), and every check requires
+// both.
 //
 // The rules (digests, anchors, the escrow receipt, the reasoned-action
 // credential and its checks) run in the Rust core (vouch_reasoning_rules),
@@ -20,7 +22,10 @@ import (
 	"errors"
 	"time"
 
+	"github.com/cloudflare/circl/sign"
+
 	"github.com/vouch-protocol/vouch/go-sidecar/internal/core"
+	"github.com/vouch-protocol/vouch/go-sidecar/internal/pqdefault"
 )
 
 const (
@@ -54,7 +59,8 @@ const (
 )
 
 // reasoningRules runs one reasoned-action rule of the core and decodes its
-// answer (numbers as json.Number). A seed or an escrow seed goes in secrets.
+// answer (numbers as json.Number). A seed, an escrow seed or an ML-DSA secret
+// key goes in secrets.
 func reasoningRules(request map[string]any, secrets map[string][]byte) (any, error) {
 	if err := core.CheckExactJSON(request); err != nil {
 		return nil, err
@@ -141,25 +147,96 @@ func JustificationDigest(justification map[string]any) (string, error) {
 	return str(answer["digest"]), nil
 }
 
-func BuildEscrowReceipt(escrowKey ed25519.PrivateKey, escrowDID, escrowVerificationMethod, agentDID, committedDigest, depositedAt, credentialID string) (map[string]any, error) {
+// RecordSignOptions says how an escrow receipt or a reseal is signed.
+type RecordSignOptions struct {
+	// MLDSAKey is the signer's ML-DSA private key, for the post-quantum proof.
+	// Its public half is worked out from it.
+	MLDSAKey sign.PrivateKey
+	// PostQuantum says whether the record carries the post-quantum proof too.
+	// nil, the default, means yes: the Ed25519 proof plus the ML-DSA proof, so
+	// MLDSAKey is needed. Bool(false) signs with the Ed25519 key alone.
+	PostQuantum *bool
+}
+
+// RecordCheckOptions says which post-quantum proofs a check asks for.
+type RecordCheckOptions struct {
+	// MLDSAKey is the agent's ML-DSA public key.
+	MLDSAKey sign.PublicKey
+	// EscrowMLDSAKey is the escrow's ML-DSA public key.
+	EscrowMLDSAKey sign.PublicKey
+	// RequirePostQuantum says whether a record must carry a post-quantum proof
+	// too. nil, the default, means yes: a record with the Ed25519 proof alone
+	// is refused. A key given here always requires its proof, even with
+	// Bool(false).
+	RequirePostQuantum *bool
+}
+
+// addSigner writes the signer's post-quantum members into a signing request.
+func addSigner(request map[string]any, secrets map[string][]byte, opts RecordSignOptions) error {
+	if !pqdefault.Resolve(opts.PostQuantum) {
+		request["postQuantum"] = false
+		return nil
+	}
+	request["postQuantum"] = true
+	if isNilValue(opts.MLDSAKey) {
+		return nil // the core refuses, and says the signer holds no post-quantum key
+	}
+	public := mldsaPublicBytes(mldsaPublicOf(opts.MLDSAKey))
+	secret, err := opts.MLDSAKey.MarshalBinary()
+	if public == nil || err != nil {
+		return errNotMLDSASecret
+	}
+	request["mldsaPublicKey"] = b64std(public)
+	secrets["mldsaSecretKey"] = secret
+	return nil
+}
+
+// addKey writes an ML-DSA public key into a checking request. A key that
+// cannot be written goes over as one the core refuses, so it never drops the
+// requirement.
+func addKey(request map[string]any, name string, key sign.PublicKey) {
+	if isNilValue(key) {
+		return
+	}
+	text := mldsaText(key)
+	if text == "" {
+		text = unusablePostQuantumKey
+	}
+	request[name] = text
+}
+
+// BuildEscrowReceipt signs an escrow's receipt for a committed digest, with
+// the Ed25519 and ML-DSA proofs unless opts.PostQuantum is Bool(false).
+func BuildEscrowReceipt(escrowKey ed25519.PrivateKey, escrowDID, escrowVerificationMethod, agentDID, committedDigest, depositedAt, credentialID string, opts RecordSignOptions) (map[string]any, error) {
 	if len(escrowKey) != ed25519.PrivateKeySize {
 		return nil, errors.New("the escrow key is not an Ed25519 private key")
 	}
-	return reasoningObject(map[string]any{
+	request := map[string]any{
 		"fn": "buildEscrowReceipt", "escrowDid": escrowDID,
 		"escrowVerificationMethod": escrowVerificationMethod, "agentDid": agentDID,
 		"committedDigest": committedDigest, "depositedAt": depositedAt, "credentialId": credentialID,
-	}, map[string][]byte{"escrowSeed": escrowKey.Seed()})
+	}
+	secrets := map[string][]byte{"escrowSeed": escrowKey.Seed()}
+	if err := addSigner(request, secrets, opts); err != nil {
+		return nil, err
+	}
+	defer clear(secrets["mldsaSecretKey"])
+	return reasoningObject(request, secrets)
 }
 
-func VerifyEscrowReceipt(receipt map[string]any, escrowPublicKey ed25519.PublicKey) (bool, map[string]any) {
+// VerifyEscrowReceipt checks a receipt under the escrow's keys (of opts, only
+// EscrowMLDSAKey and RequirePostQuantum apply).
+func VerifyEscrowReceipt(receipt map[string]any, escrowPublicKey ed25519.PublicKey, opts RecordCheckOptions) (bool, map[string]any) {
 	if receipt == nil || escrowPublicKey == nil {
 		return false, nil
 	}
-	answer, err := reasoningObject(map[string]any{
+	request := map[string]any{
 		"fn": "verifyEscrowReceipt", "receipt": receipt,
-		"escrowPublicKey": b64std(escrowPublicKey),
-	}, nil)
+		"escrowPublicKey":    b64std(escrowPublicKey),
+		"requirePostQuantum": pqdefault.Resolve(opts.RequirePostQuantum),
+	}
+	addKey(request, "escrowMldsaPublicKey", opts.EscrowMLDSAKey)
+	answer, err := reasoningObject(request, nil)
 	if err != nil || answer["valid"] != true {
 		return false, nil
 	}
@@ -178,6 +255,11 @@ type SignReasonedActionOptions struct {
 	// SealedAt, if set, records the moment the intent was sealed, read by the
 	// intent recheck. When escrow is used it SHOULD equal the receipt depositedAt.
 	SealedAt string
+	// MLDSAKey is the agent's ML-DSA private key, for the post-quantum proof.
+	MLDSAKey sign.PrivateKey
+	// PostQuantum is as in RecordSignOptions: the credential carries both
+	// proofs unless it is Bool(false).
+	PostQuantum *bool
 }
 
 // SignReasonedAction issues a ReasonedActionCredential: the action bound to
@@ -200,23 +282,38 @@ func SignReasonedAction(key ed25519.PrivateKey, issuerDID, verificationMethod st
 	if opts.EscrowReceipt != nil {
 		request["escrowReceipt"] = opts.EscrowReceipt
 	}
-	return reasoningObject(request, map[string][]byte{"seed": key.Seed()})
+	secrets := map[string][]byte{"seed": key.Seed()}
+	if err := addSigner(request, secrets, RecordSignOptions{MLDSAKey: opts.MLDSAKey, PostQuantum: opts.PostQuantum}); err != nil {
+		return nil, err
+	}
+	defer clear(secrets["mldsaSecretKey"])
+	return reasoningObject(request, secrets)
 }
 
-func CheckReasonedAction(credential map[string]any, publicKey, escrowPublicKey ed25519.PublicKey, requireEscrow bool) string {
-	reason, err := CheckReasonedActionAt(credential, publicKey, escrowPublicKey, requireEscrow, "", 30)
+// CheckReasonedAction is "" for a reasoned action that holds up, else the
+// reason. It needs both proofs unless opts says otherwise (see
+// RecordCheckOptions).
+func CheckReasonedAction(credential map[string]any, publicKey, escrowPublicKey ed25519.PublicKey, requireEscrow bool, opts RecordCheckOptions) string {
+	reason, err := CheckReasonedActionAt(credential, publicKey, escrowPublicKey, requireEscrow, "", 30, opts)
 	if err != nil {
+		for _, key := range []sign.PublicKey{opts.MLDSAKey, opts.EscrowMLDSAKey} {
+			if !isNilValue(key) && mldsaText(key) == "" {
+				return ReasonInvalidProof
+			}
+		}
 		return ReasonMalformedTime
 	}
 	return reason
 }
 
+// CheckReasonedActionAt is CheckReasonedAction at the verifier's own clock.
 func CheckReasonedActionAt(
 	credential map[string]any,
 	publicKey, escrowPublicKey ed25519.PublicKey,
 	requireEscrow bool,
 	nowISO string,
 	clockSkewSeconds int64,
+	opts RecordCheckOptions,
 ) (string, error) {
 	if nowISO == "" {
 		nowISO = formatProtocolTime(time.Now())
@@ -225,6 +322,7 @@ func CheckReasonedActionAt(
 		"fn": "checkReasonedAction", "credential": credential,
 		"publicKey": b64std(publicKey), "requireEscrow": requireEscrow,
 		"now": nowISO, "clockSkewSeconds": clockSkewSeconds,
+		"requirePostQuantum": pqdefault.Resolve(opts.RequirePostQuantum),
 	}
 	if credential == nil {
 		request["credential"] = map[string]any{}
@@ -232,6 +330,8 @@ func CheckReasonedActionAt(
 	if escrowPublicKey != nil {
 		request["escrowPublicKey"] = b64std(escrowPublicKey)
 	}
+	addKey(request, "mldsaPublicKey", opts.MLDSAKey)
+	addKey(request, "escrowMldsaPublicKey", opts.EscrowMLDSAKey)
 	answer, err := reasoningObject(request, nil)
 	if err != nil {
 		return "", err
@@ -239,8 +339,10 @@ func CheckReasonedActionAt(
 	return str(answer["reason"]), nil
 }
 
-func VerifyReasonedAction(credential map[string]any, publicKey, escrowPublicKey ed25519.PublicKey, requireEscrow bool) (bool, map[string]any) {
-	if CheckReasonedAction(credential, publicKey, escrowPublicKey, requireEscrow) != "" {
+// VerifyReasonedAction is CheckReasonedAction as a yes or no, with the
+// credential's subject.
+func VerifyReasonedAction(credential map[string]any, publicKey, escrowPublicKey ed25519.PublicKey, requireEscrow bool, opts RecordCheckOptions) (bool, map[string]any) {
+	if CheckReasonedAction(credential, publicKey, escrowPublicKey, requireEscrow, opts) != "" {
 		return false, nil
 	}
 	subject, _ := credential["credentialSubject"].(map[string]any)

@@ -20,7 +20,7 @@ from vouch import Signer, cli, generate_identity
 from vouch.guard import Call, Guard
 from _rules_kit import Rules
 from vouch.policy import Policy
-from vouch.replay import MemoryNonceTracker
+from vouch.replay import MemoryReplayStore
 from vouch.verifier import REASON_POLICY_NO_RULE_FOR_CALLER, REASON_POLICY_STAR
 
 OTHER_TARGET = "intent.target is 'billing', this server is 'crm'"
@@ -72,7 +72,7 @@ def test_the_guard_refuses_the_same_credential_the_same_way():
     s = _signer()
     policy = Policy.from_dict(_any_target_policy(s.did), env={})
     billing = s.sign(intent={"action": "read", "target": "billing", "resource": "customers/1"})
-    decision = Guard(policy, replay_store=MemoryNonceTracker()).check(
+    decision = Guard(policy, replay_store=MemoryReplayStore()).check(
         copy.deepcopy(billing), Call("read", "customers/1")
     )
     assert not decision.allowed
@@ -82,7 +82,7 @@ def test_the_guard_refuses_the_same_credential_the_same_way():
 
 def test_a_credential_refused_for_its_target_is_not_used_up():
     s = _signer()
-    store = MemoryNonceTracker()
+    store = MemoryReplayStore()
     billing = s.sign(intent={"action": "read", "target": "billing", "resource": "customers/1"})
     assert _answer(billing, _any_target_policy(s.did), replay_store=store)[0] is False
     # The billing service, reading its own policy, can still accept it once.
@@ -252,7 +252,7 @@ def test_without_rules_a_wrong_key_gets_the_signature_refusal():
 def test_without_rules_a_replay_is_still_refused():
     did, signer = identity()
     policy = _target_only_policy(did)
-    store = MemoryNonceTracker()
+    store = MemoryReplayStore()
     billing = signer.sign({"action": "read", "target": "billing", "resource": "x/1"})
     assert _answer(billing, policy, replay_store=store) == (True, None)
     valid, _ = _answer(billing, policy, replay_store=store)

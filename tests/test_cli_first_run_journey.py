@@ -16,6 +16,7 @@ identities, a locked identity opened from the environment, and a
 
 from __future__ import annotations
 
+import base64
 import json
 import os
 import shutil
@@ -57,7 +58,11 @@ class Party:
         home.mkdir(parents=True)
 
     def env(self, extra: Optional[dict] = None) -> dict:
-        env = {k: v for k, v in os.environ.items() if not k.startswith("VOUCH_")}
+        env = {
+            k: v
+            for k, v in os.environ.items()
+            if not (k.startswith("VOUCH_") and k != "VOUCH_VAULT")
+        }
         env["HOME"] = str(self.home)
         env["USERPROFILE"] = str(self.home)
         # This checkout's code, and the packages installed for this user even
@@ -143,12 +148,17 @@ def test_new_user_signs_and_anyone_verifies(journey):
     assert json.loads((work / "credential.json").read_text())["issuer"] == did
 
     # Someone else, with nothing saved, trusts a did:key only once they name
-    # it: anyone can make one. Named, it verifies from the DID.
+    # it: anyone can make one. A did:key names its Ed25519 key alone, so they
+    # pin the ML-DSA key the signer hands them too. Then it verifies.
     stranger = party("stranger")
     refused = stranger.run("verify", "credential.json")
     assert refused.returncode == 1
-    assert f"--trust {did}" in refused.stdout
-    out = _ok(stranger.run("verify", "--trust", did, "credential.json")).stdout
+    assert f"--trust {did} --mldsa-key {did}=KEY" in refused.stdout
+    assert "vouch whoami --mldsa-key" in refused.stdout
+    key = _ok(me.run("whoami", "--mldsa-key")).stdout.strip()
+    assert key.startswith("u")
+    pin = f"{did}={key}"
+    out = _ok(stranger.run("verify", "--trust", did, "--mldsa-key", pin, "credential.json")).stdout
     assert out.startswith("✅ VALID")
     assert f"Issuer:  {did}" in out
     assert "checked against the issuer's DID" in out
@@ -209,15 +219,21 @@ def test_company_agent_and_sub_agent_delegation(journey):
         )
     )
 
+    # Each did:key names its Ed25519 key alone: the verifier pins the ML-DSA
+    # key each party hands it.
+    pins: List[str] = []
+    for who, did in ((company, company_did), (agent, agent_did), (sub, sub_did)):
+        pins += ["--mldsa-key", f"{did}={_ok(who.run('whoami', '--mldsa-key')).stdout.strip()}"]
+
     # Without trusting the company, the chain is refused, and the refusal
     # names the company as the starting point to trust.
-    untrusted = verifier.run("verify", "action.json")
+    untrusted = verifier.run("verify", "action.json", *pins)
     assert untrusted.returncode == 1
     assert "INVALID" in untrusted.stdout and "not trusted" in untrusted.stdout
     assert f"run `vouch trust {company_did}`" in untrusted.stdout
     assert "yourcompany.com" not in untrusted.stdout
 
-    assert f"Trusted: {company_did}" in _ok(verifier.run("trust", company_did)).stdout
+    assert f"Trusted: {company_did}" in _ok(verifier.run("trust", company_did, *pins)).stdout
     out = _ok(verifier.run("verify", "action.json")).stdout
     assert out.startswith("✅ VALID")
     assert f"Subject: {sub_did}" in out
@@ -260,9 +276,7 @@ def test_company_agent_and_sub_agent_delegation(journey):
     chain = credential["credentialSubject"]["delegationChain"]
     wide = {"action": "update", "target": "calendar", "resource": "calendar/alice/work/today"}
     chain[-1]["intent"] = wide
-    forged = Signer(private_key=keys.private_key_jwk, did=sub_did).sign(
-        intent=wide, delegation_chain=chain
-    )
+    forged = Signer.from_keypair(keys).sign(intent=wide, delegation_chain=chain, post_quantum=True)
     (work / "forged.json").write_text(json.dumps(forged))
     refused = verifier.run("verify", "forged.json")
     assert refused.returncode == 1
@@ -290,8 +304,10 @@ def test_domain_identity_explains_its_did_document(journey):
     assert "Host it at: https://agent.example.org/.well-known/did.json" in out
     document = json.loads((work / "did.json").read_text())
     assert document["id"] == "did:web:agent.example.org"
+    # Both keys: #key-2 is the ML-DSA key every credential's second proof needs.
     assert [vm["id"] for vm in document["verificationMethod"]] == [
-        "did:web:agent.example.org#key-1"
+        "did:web:agent.example.org#key-1",
+        "did:web:agent.example.org#key-2",
     ]
 
     # On the machine that holds the identity, verify uses its saved key and
@@ -325,10 +341,27 @@ def test_domain_identity_explains_its_did_document(journey):
     assert "or use did:key identities, which need nothing hosted: `vouch init`" in refused.stdout
     assert "or pass the issuer's public key with --key" in refused.stdout
 
-    # With the public key passed by hand, the stranger can check it.
+    # The Ed25519 key passed by hand is not enough: the credential carries an
+    # ML-DSA proof too, and that needs its own key.
     public_key = me.keystore().get_public_key("did:web:agent.example.org")
-    out = _ok(stranger.run("verify", "credential.json", "--key", public_key)).stdout
-    assert "Signature checked against the key you supplied" in out
+    half = stranger.run("verify", "credential.json", "--key", public_key)
+    assert half.returncode == 1 and half.stdout.startswith("❌ INVALID")
+    assert "no ML-DSA key to check the post-quantum proof with" in half.stdout
+    # With both keys pinned by hand, in a policy, the stranger can check it.
+    web = "did:web:agent.example.org"
+    from vouch.crypto import multikey
+
+    x = json.loads(public_key)["x"]
+    raw = base64.urlsafe_b64decode(x + "=" * (-len(x) % 4))
+    pin = {
+        "ed25519": multikey.encode_ed25519_public(raw),
+        "mldsa": me.keystore().post_quantum_public_key(web),
+    }
+    policy = {"version": 1, "trust": {"issuers": [web], "keys": {web: pin}}}
+    (work / "pins.json").write_text(json.dumps(policy))
+    out = _ok(stranger.run("verify", "credential.json", "--policy", "pins.json")).stdout
+    assert out.startswith("✅ VALID")
+    assert "Signature checked against the key your policy pins" in out
 
 
 def test_domain_identities_delegate_and_verify_on_one_machine(journey):
@@ -457,7 +490,9 @@ def test_init_env_exports_the_saved_identity(journey):
     from vouch.keys import generate_identity
 
     other = generate_identity("agent.example.org").private_key_jwk
-    warned = _ok(me.run("sign", "--json", INTENT, env={**web_env, "VOUCH_KEY": other})).stderr
+    # That key has no ML-DSA key saved with it, so it signs with Ed25519 alone.
+    alone = ("sign", "--json", INTENT, "--no-post-quantum")
+    warned = _ok(me.run(*alone, env={**web_env, "VOUCH_KEY": other})).stderr
     assert (
         "Warning: the key in VOUCH_KEY is not the key saved for "
         "did:web:agent.example.org in your keystore" in warned
@@ -502,7 +537,7 @@ def test_a_locked_identity_opens_with_either_passphrase_variable(journey):
     me = party("me")
     from vouch.keys import generate_identity
 
-    keys = generate_identity(None)
+    keys = generate_identity(None, post_quantum=True)
     me.keystore().save_identity(keys, password="correct horse")
 
     refused = me.run("sign", "--json", INTENT)

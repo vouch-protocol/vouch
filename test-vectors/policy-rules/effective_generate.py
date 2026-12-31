@@ -22,7 +22,7 @@ OUT = Path(__file__).resolve().parent / "effective.json"
 AGENT = "did:web:agent.example"
 # The keys of ../require-suites/vector.json.
 KEYS = json.loads((OUT.parents[1] / "require-suites" / "vector.json").read_text(encoding="utf-8"))
-ED, ML, SLH = (KEYS[name] for name in ("publicKey", "mldsa44PublicKey", "slhdsa128PublicKey"))
+ED, ML, SLH = (KEYS[name] for name in ("publicKey", "mldsaPublicKey", "slhdsa128PublicKey"))
 
 
 def effective_of(text: str, store: Optional[str]) -> Dict[str, Any]:
@@ -181,9 +181,9 @@ def documents() -> List[Any]:
                     "keys": {
                         "did:web:a.example": ED,
                         "did:web:b.example": {"ed25519": ED},
-                        "did:web:c.example": {"ed25519": ED, "mldsa44": ML},
+                        "did:web:c.example": {"ed25519": ED, "mldsa": ML},
                         "did:web:d.example": {"ed25519": ED, "slhdsa128": SLH},
-                        "did:web:e.example": {"ed25519": ED, "mldsa44": ML, "slhdsa128": SLH},
+                        "did:web:e.example": {"ed25519": ED, "mldsa": ML, "slhdsa128": SLH},
                     }
                 },
             },
@@ -238,6 +238,22 @@ def documents() -> List[Any]:
             {"version": 1, "heartbeat": {"vitalsService": {}}},
         ),
         ("a section that is null has its defaults", {"version": 1, "credential": None}),
+        (
+            "a vitals service is named, so every tier asks for a live pass",
+            {"version": 1, "heartbeat": {"vitals": ["did:web:one.example"]}},
+        ),
+        (
+            "a vitals service is named, and one tier says it needs no live pass",
+            {
+                "version": 1,
+                "heartbeat": {"vitals": ["did:web:one.example"]},
+                "freshness": {"tiers": {"routine": {"requireSession": False}}},
+            },
+        ),
+        (
+            "an empty heartbeat.vitals asks for no live pass",
+            {"version": 1, "heartbeat": {"vitals": []}},
+        ),
     ]
 
 

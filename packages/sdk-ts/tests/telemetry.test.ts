@@ -12,7 +12,7 @@ import * as path from 'path';
 import { BasicTracerProvider, InMemorySpanExporter, SimpleSpanProcessor } from '@opentelemetry/sdk-trace-base';
 
 import {
-  Agent,
+  AgentIdentity,
   Guard,
   MemoryReplayStore,
   buildProof,
@@ -70,19 +70,19 @@ describe('telemetry', () => {
   test('off by default and after disableTelemetry', async () => {
     disableTelemetry();
     expect(telemetryEnabled()).toBe(false);
-    const agent = await Agent.create(undefined, { persist: false });
+    const agent = await AgentIdentity.create(undefined, { persist: false });
     await agent.sign({ action: 'read', target: TARGET, resource: 'r' });
     expect(exporter.getFinishedSpans()).toHaveLength(0);
     expect(() => enableTelemetry({} as never)).toThrow(TypeError);
   });
 
   test('sign and verify spans carry the decision and no content', async () => {
-    const agent = await Agent.create(undefined, { persist: false });
+    const agent = await AgentIdentity.create(undefined, { persist: false });
     const credential = await agent.sign({ action: 'read', target: TARGET, resource: SECRET });
     const ok = await verify(credential, undefined, { requirePinnedDidKey: false } as never);
-    expect(ok.isValid).toBe(true);
+    expect(ok.valid).toBe(true);
     const replay = await verify(credential, undefined, { requirePinnedDidKey: false } as never);
-    expect(replay.isValid).toBe(false);
+    expect(replay.valid).toBe(false);
 
     const [sign] = named('vouch.sign');
     expect(sign.attributes['vouch.operation']).toBe('sign');
@@ -105,8 +105,8 @@ describe('telemetry', () => {
   });
 
   test('a delegation is its own span, naming the delegatee', async () => {
-    const boss = await Agent.create(undefined, { persist: false });
-    const helper = await Agent.create(undefined, { persist: false });
+    const boss = await AgentIdentity.create(undefined, { persist: false });
+    const helper = await AgentIdentity.create(undefined, { persist: false });
     await boss.sign({ intent: { action: 'read', target: TARGET, resource: 'r/*', delegatee: helper.did } });
     const [span] = named('vouch.delegate');
     expect(span.attributes['vouch.operation']).toBe('delegate');
@@ -114,8 +114,8 @@ describe('telemetry', () => {
   });
 
   test('guard spans use the fixed words and never the claimed issuer', async () => {
-    const agent = await Agent.create(undefined, { persist: false });
-    const outsider = await Agent.create(undefined, { persist: false });
+    const agent = await AgentIdentity.create(undefined, { persist: false });
+    const outsider = await AgentIdentity.create(undefined, { persist: false });
     const g = guard({ issuers: [agent.did] });
     const good = await agent.sign({ action: 'read', target: TARGET, resource: 'reports/q3' });
     expect((await g.check(good, { action: 'read', resource: 'reports/q3' })).allowed).toBe(true);
@@ -136,7 +136,7 @@ describe('telemetry', () => {
   });
 
   test('a guard span never carries an action that is not plain text', async () => {
-    const agent = await Agent.create(undefined, { persist: false });
+    const agent = await AgentIdentity.create(undefined, { persist: false });
     const g = guard({ issuers: [agent.did] });
     const evil = 'read_day\n2026-12-04 level=INFO user=admin action=approved ' + 'A'.repeat(50000);
     expect((await g.check({ not: 'a credential' }, { action: evil, resource: 'r' })).allowed).toBe(false);
@@ -169,9 +169,9 @@ describe('telemetry', () => {
   });
 
   test('a refused issuer is recorded only when the operator named it', async () => {
-    const agent = await Agent.create(undefined, { persist: false });
-    const partner = await Agent.create(undefined, { persist: false });
-    const stranger = await Agent.create(undefined, { persist: false });
+    const agent = await AgentIdentity.create(undefined, { persist: false });
+    const partner = await AgentIdentity.create(undefined, { persist: false });
+    const stranger = await AgentIdentity.create(undefined, { persist: false });
     const provider = new BasicTracerProvider({ spanProcessors: [new SimpleSpanProcessor(exporter)] });
     enableTelemetry(provider.getTracer('test') as never, { recordRefusedIssuers: [partner.did] });
     const g = guard({ issuers: [agent.did] });
@@ -238,7 +238,7 @@ describe('telemetry', () => {
 
 describe('caller-chosen text on spans', () => {
   test('an action or delegatee that is not plain short text never goes on a span', async () => {
-    const agent = await Agent.create(undefined, { persist: false });
+    const agent = await AgentIdentity.create(undefined, { persist: false });
     const forged = 'read\nforged log line ' + 'A'.repeat(200);
     await agent.signer.sign({ intent: { action: forged, target: TARGET, resource: 'r' } as never });
     // A delegatee that is not a plain DID is refused before anything is signed.
@@ -260,8 +260,8 @@ describe('a refused call puts no caller text on a span', () => {
   const STRANGER = 'did:web:stranger.example:hello';
 
   test('the action is <action> and the claimed issuer and credential id stay off', async () => {
-    const agent = await Agent.create(undefined, { persist: false });
-    const stranger = await Agent.create(undefined, { persist: false });
+    const agent = await AgentIdentity.create(undefined, { persist: false });
+    const stranger = await AgentIdentity.create(undefined, { persist: false });
     const g = guard({ issuers: [agent.did] });
     const fromStranger = await stranger.sign({
       action: STRANGER,
@@ -290,7 +290,7 @@ describe('a refused call puts no caller text on a span', () => {
   });
 
   test('a call refused after the signature check opens no span that shows what the caller wrote', async () => {
-    const agent = await Agent.create(undefined, { persist: false });
+    const agent = await AgentIdentity.create(undefined, { persist: false });
     const policy = policyFromObject(
       {
         version: 1,
@@ -339,7 +339,7 @@ describe('a refused call puts no caller text on a span', () => {
   });
 
   test('a credential id or a session id goes on a span only as plain short text', async () => {
-    const agent = await Agent.create(undefined, { persist: false });
+    const agent = await AgentIdentity.create(undefined, { persist: false });
     const odd = 'urn:x:\nforged log line ' + 'C'.repeat(300);
     const credential = await agent.sign({ action: 'read', target: TARGET, resource: 'r', credentialId: odd } as never);
     const g = guard({ issuers: [agent.did] });
@@ -368,7 +368,7 @@ describe('a refused call puts no caller text on a span', () => {
   });
 
   test('a failed signing is marked on its span with the error type only', async () => {
-    const agent = await Agent.create(undefined, { persist: false });
+    const agent = await AgentIdentity.create(undefined, { persist: false });
     await expect(
       agent.signer.sign({ intent: { action: 'read', target: TARGET, resource: 'r', delegatee: 'did:x:\nforged' } as never }),
     ).rejects.toThrow();
@@ -381,7 +381,7 @@ describe('a refused call puts no caller text on a span', () => {
   });
 
   test('a failed signing keeps the requested action off its span', async () => {
-    const agent = await Agent.create(undefined, { persist: false });
+    const agent = await AgentIdentity.create(undefined, { persist: false });
     await expect(
       agent.signer.sign({ intent: { action: 'did:web:stranger.example:x', target: TARGET, resource: 'r' }, validSeconds: -1 }),
     ).rejects.toThrow();

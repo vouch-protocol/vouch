@@ -82,7 +82,7 @@ def single(vitals: HeartbeatVitals, signer: Signer):
         result = vitals.validate(request.to_dict())
         out = _normalize(result)
         if result.ok:
-            out["live_pass"] = sign_live_pass(result.live_pass, signer)
+            out["livePass"] = sign_live_pass(result.live_pass, signer)
         return out
 
     return submit
@@ -634,7 +634,7 @@ def test_a_fleet_chain_past_a_replica_grant_is_refused():
 
     resource = "https://mail.example/inbox"
     sub = bound(
-        replica,
+        replica.signer,
         {"action": "read", "target": "inbox", "resource": resource, "delegatee": third.did},
         grant,
     )
@@ -669,11 +669,11 @@ def test_a_chain_past_a_replica_grant_fails_plain_verification():
     # digest, then a credential carrying both grants as its links.
     from vouch.crypto import data_integrity
 
-    root_like = replica.sign(intent=onward_intent)
+    root_like = replica.signer.sign(intent=onward_intent)
     body = {k: v for k, v in root_like.items() if k != "proof"}
     body["credentialSubject"]["parentGrantDigest"] = gc.grant_digest(grant)
     body["proof"] = data_integrity.build_proof(
-        body, replica._raw_priv, replica.verification_method_id()
+        body, replica.signer._raw_priv, replica.signer.verification_method_id()
     )
     sub = body
     onward_links = gc.chain_links(
@@ -690,7 +690,7 @@ def test_a_chain_past_a_replica_grant_fails_plain_verification():
     assert gc.chain_binding_problem(links) == "replica_chain_too_long"
     # Old: verified (only verify_agent_call looked at replica grants).
     ok, _ = Verifier.verify(
-        onward, public_key=third.get_public_key_multikey(), trusted_roots=[parent.did]
+        onward, public_key=third.get_public_key_multikey(), trusted_root=[parent.did]
     )
     assert not ok
 

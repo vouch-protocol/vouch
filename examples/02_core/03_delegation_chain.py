@@ -23,6 +23,10 @@ human = vouch.AgentIdentity(persist=False)
 orchestrator = vouch.AgentIdentity(persist=False)
 worker = vouch.AgentIdentity(persist=False)
 
+# A did:key names only its Ed25519 key, so the verifier also keeps each
+# participant's ML-DSA key, by DID, to check the post-quantum proofs.
+mldsa_keys = {a.did: a.signer.public_key_mldsa_multikey() for a in (human, orchestrator, worker)}
+
 print("Chain Participants:")
 print(f"   Human:        {human.did}")
 print(f"   Orchestrator: {orchestrator.did}")
@@ -82,7 +86,9 @@ print("\nVerifying the credential:")
 # trusted_root names who the verifier trusts to start a chain. Here it is the
 # human. The signature of every link is checked, and the verifier checks that
 # each link only narrows the one above it.
-is_valid, passport = vouch.verify(credential, trusted_root=[human.did])
+is_valid, passport = vouch.verify(
+    credential, trusted_root=[human.did], mldsa_key_resolver=mldsa_keys.get
+)
 
 print(f"   Valid: {is_valid}")
 if passport:
@@ -118,7 +124,7 @@ second = worker.sign(
     resource="https://db.example.com/users",
     parent_credential=handoff,
 )
-outcome = vouch.verify(second, trusted_root=[outsider.did])
+outcome = vouch.verify(second, trusted_root=[outsider.did], mldsa_key_resolver=mldsa_keys.get)
 print(f"   Untrusted root valid: {outcome[0]} (reason: {outcome.reason})")
 
 print("""

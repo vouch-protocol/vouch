@@ -54,8 +54,8 @@ class Keys:
         self.ed = Ed25519PrivateKey.from_private_bytes(
             base64.b64decode(hybrid["ed25519"]["seed_b64"])
         )
-        self.ml_public = base64.b64decode(hybrid["mldsa44"]["public_key_b64"])
-        self.ml = base64.b64decode(hybrid["mldsa44"]["secret_key_b64"])
+        self.ml_public = base64.b64decode(hybrid["mldsa"]["public_key_b64"])
+        self.ml = base64.b64decode(hybrid["mldsa"]["secret_key_b64"])
         self.slh_public = base64.b64decode(slh["keys"]["publicKey_b64"])
         self.slh = base64.b64decode(slh["keys"]["secretKey_b64"])
         self.ed_multikey = multikey.encode_ed25519_public(raw_public_key(self.ed.public_key()))
@@ -64,7 +64,9 @@ class Keys:
         if suite == EDDSA:
             return self.ed.sign(data)
         if suite == MLDSA:
-            return H._import_pqcrypto().sign(self.ml, data)
+            from vouch import _core
+
+            return bytes(_core.mldsa_sign_proof(self.ml, data))
         return H.slhdsa128_sign(self.slh, data)
 
 
@@ -310,7 +312,7 @@ def main() -> None:
         "version": "1.0",
         "now": NOW.strftime("%Y-%m-%dT%H:%M:%SZ"),
         "publicKey": keys.ed_multikey,
-        "mldsa44PublicKey": multikey.encode_mldsa44_public(keys.ml_public),
+        "mldsaPublicKey": multikey.encode_mldsa_public(keys.ml_public),
         "slhdsa128PublicKey": multikey.encode_slhdsa128_public(keys.slh_public),
         "cases": set_cases(keys),
         "singleCases": single_cases(keys),

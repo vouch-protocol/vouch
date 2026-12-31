@@ -31,7 +31,7 @@ import (
 type xlangOutcome = map[string]any
 
 func xlangErr(err error) xlangOutcome {
-	return xlangOutcome{"error": strings.TrimPrefix(err.Error(), "json error: ")}
+	return xlangOutcome{"error": err.Error()}
 }
 
 func xlangJSON(answer []byte, err error) xlangOutcome {
@@ -51,8 +51,8 @@ func xlangJSON(answer []byte, err error) xlangOutcome {
 func xlangDecisionCore(r map[string]any) xlangOutcome {
 	answer, err := core.VerifyDecision(r)
 	if err != nil {
-		if strings.Contains(err.Error(), "missing_mldsa44_key") {
-			return xlangOutcome{"error": "missing_mldsa44_key"}
+		if strings.Contains(err.Error(), "missing_mldsa_key") {
+			return xlangOutcome{"error": "missing_mldsa_key"}
 		}
 		return xlangOutcome{"error": "invalid_request"}
 	}
@@ -101,8 +101,8 @@ func xlangDecisionAPI(r map[string]any, store ReplayStore) xlangOutcome {
 	opts = append(opts, WithoutPinnedDidKey())
 	cred := r["credential"].(map[string]any)
 	valid, _, reason, err := VerifyWithReason(cred, opts...)
-	if errors.Is(err, ErrMissingMLDSA44Key) {
-		return xlangOutcome{"error": "missing_mldsa44_key", "fetched": fetched}
+	if errors.Is(err, ErrMissingMLDSAKey) {
+		return xlangOutcome{"error": "missing_mldsa_key", "fetched": fetched}
 	}
 	if err != nil && !errors.Is(err, ErrNoVerificationKey) && !errors.Is(err, ErrChainRootsRequired) {
 		if reason == "" {
@@ -135,7 +135,10 @@ func xlangSign(in map[string]any) xlangOutcome {
 	if f, ok := in["nanField"].(string); ok && f != "" {
 		intent[f] = math.NaN()
 	}
-	opts := SignOptions{Intent: intent}
+	// As the Python leg does: one Ed25519 proof unless the case says
+	// "postQuantum": true (the signer holds no ML-DSA key, so that refuses).
+	postQuantum, _ := in["postQuantum"].(bool)
+	opts := SignOptions{Intent: intent, PostQuantum: Bool(postQuantum)}
 	if id, ok := in["credentialId"].(string); ok {
 		opts.CredentialID = id
 	}
@@ -165,7 +168,7 @@ func xlangComposite(in map[string]any) xlangOutcome {
 	if err != nil {
 		return xlangErr(err)
 	}
-	mlRaw, err := base64.StdEncoding.DecodeString(in["mldsa44PublicB64"].(string))
+	mlRaw, err := base64.StdEncoding.DecodeString(in["mldsaPublicB64"].(string))
 	if err != nil {
 		return xlangErr(err)
 	}

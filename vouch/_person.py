@@ -43,10 +43,6 @@ try:
     import termios
 except ImportError:  # Windows: no user list, and nobody is asked
     pwd = termios = None  # type: ignore[assignment]
-try:  # what the post-quantum key of a new identity is made with
-    from pqcrypto.sign import ml_dsa_44 as _ML_DSA_44  # noqa: F401
-except Exception:  # noqa: BLE001 - optional: the identity is made without that key
-    _ML_DSA_44 = None
 
 
 def _load_fstatfs() -> Any:
@@ -95,6 +91,8 @@ _WHOLE_MAP = [b"0", b"0", b"4294967295"]
 _LINUX = sys.platform.startswith("linux")
 #: How long the question waits for its answer.
 ASK_SECONDS = 60.0
+#: The longest single wait for the answer, so a Ctrl-C is acted on at once.
+_CTRL_C_STEP = 0.1
 #: What says this program runs in a container, where nobody is asked.
 CONTAINER_FILES = ("/.dockerenv", "/run/.containerenv")
 CONTAINER_VARIABLES = ("container", "KUBERNETES_SERVICE_HOST")
@@ -594,8 +592,14 @@ def read_line(fd: int, deadline: float) -> Optional[str]:
     """
     while True:
         left = deadline - time.monotonic()
-        if left <= 0 or not select.select([fd], [], [], left)[0]:
+        if left <= 0:
             return None
+        # Wait in short steps. The system may hand a Ctrl-C to another thread
+        # of this program, and then this wait is not cut short: Python acts on
+        # it only once the wait ends, so one long wait would hold the
+        # program until the deadline.
+        if not select.select([fd], [], [], min(left, _CTRL_C_STEP))[0]:
+            continue
         try:
             data = os.read(fd, 4096)  # the terminal hands over one whole line
         except BlockingIOError:  # another reader took that line first
@@ -734,9 +738,9 @@ def _ask_and_make(name: str) -> Optional[Any]:
 
 def make_identity_now(out: Any) -> Optional[Any]:
     """Make and save a new identity in this process, as ``vouch init`` does
-    without questions (``vouch.keys.make_identity``): locked with the
-    passphrase ``VOUCH_KEY_PASSPHRASE`` holds when it is set, else in files
-    only this user can read. Return its signer. Later calls in this run sign
+    without questions (``vouch.keys.make_identity``): its lock kept in the OS
+    vault, else locked with the passphrase ``VOUCH_KEY_PASSPHRASE`` holds;
+    with neither, nothing is saved. Return its signer. Later calls in this run sign
     with it too. Says on ``out`` what was saved and which files to back up,
     or why nothing was."""
     from vouch import autosign
@@ -749,12 +753,12 @@ def make_identity_now(out: Any) -> Optional[Any]:
             out.flush()
             autosign.reset_default_signer()
             return autosign.resolve_signer()
-        made = make_identity(passphrase_from_env(), km)
+        made = make_identity(None, km)
         keys = made.keys
         signer = Signer(
             private_key=keys.private_key_jwk,
             did=keys.did,
-            mldsa44_keypair=keys.mldsa44_keypair(),
+            mldsa_keypair=keys.mldsa_keypair(),
             slhdsa128_keypair=keys.slhdsa128_keypair(),
         )
     except Exception as e:  # noqa: BLE001 - nothing to sign with, so the call is refused
@@ -763,16 +767,21 @@ def make_identity_now(out: Any) -> Optional[Any]:
         return None
     files = [str(made.path)] + ([str(made.key_file)] if made.key_file else [])
     both, named = len(files) > 1, " and ".join(files)
-    if made.locked:
+    if made.vault:
+        kept = f"Its lock is kept in {made.vault}, so it opens here with no passphrase."
+    elif made.locked:
         kept = "It is locked with the passphrase in VOUCH_KEY_PASSPHRASE."
     elif both:
         kept = "Only you can read them, and they have no passphrase."
     else:
         kept = "Only you can read it, and it has no passphrase."
-    out.write(
-        f"✅ New identity {keys.did}, saved to {named}.\n{kept}\n"
-        f"Back up {named}: {'they hold' if both else 'it holds'} this key.\n"
+    backup = (
+        f"A copy of {named} opens only here, for you. To keep a backup, export it once with "
+        f"`vouch keys convert --from-keystore {keys.did} --out <file>`."
+        if made.vault
+        else f"Back up {named}: {'they hold' if both else 'it holds'} this key."
     )
+    out.write(f"✅ New identity {keys.did}, saved to {named}.\n{kept}\n{backup}\n")
     out.flush()
     autosign.keep_signer(signer)
     return signer

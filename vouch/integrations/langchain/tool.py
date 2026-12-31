@@ -164,12 +164,12 @@ def _sign_tool(
     tool: Any,
     *,
     signer: Optional[Signer],
-    parent: Optional[ParentCredential],
+    parent_credential: Optional[ParentCredential],
     action: Optional[str],
     signed_kwargs: Dict[str, Any],
 ) -> None:
     """Sign every way a LangChain tool can run, in place."""
-    options = has_options(signer, parent, action, **signed_kwargs)
+    options = has_options(signer, parent_credential, action, **signed_kwargs)
     record, hand_back = _hand_back_to_caller(unsigned_class(tool))
     if _is_mcp_adapter_tool(tool):
         if to_wrap(tool.coroutine, options) is None:
@@ -178,12 +178,19 @@ def _sign_tool(
 
         theirs = signed_kwargs.get("on_signed") or earlier_on_signed(tool)
         signed_kwargs = {**signed_kwargs, "on_signed": _also_recording(record, theirs)}
-        sign_adapter_tool(tool, signer=signer, parent=parent, action=action, **signed_kwargs)
+        sign_adapter_tool(
+            tool, signer=signer, parent_credential=parent_credential, action=action, **signed_kwargs
+        )
         put_on_tool(tool, hand_back)
         return
 
     def wrap(fn: Callable[..., Any], skip: Tuple[str, ...] = ()) -> Callable[..., Any]:
-        given = {**signed_kwargs, "action": action, "signer": signer, "parent": parent}
+        given = {
+            **signed_kwargs,
+            "action": action,
+            "signer": signer,
+            "parent_credential": parent_credential,
+        }
         theirs = given.get("on_signed") or settings_of(fn).get("on_signed")
         given["on_signed"] = _also_recording(record, theirs)
         return sign_function(
@@ -219,7 +226,7 @@ def sign_tools(
     tools: Sequence[Any],
     *,
     signer: Optional[Signer] = None,
-    parent: Optional[ParentCredential] = None,
+    parent_credential: Optional[ParentCredential] = None,
     **signed_kwargs: Any,
 ) -> List[Any]:
     """Sign-wrap a list of LangChain tools (or plain functions).
@@ -229,7 +236,7 @@ def sign_tools(
     alike, under the tool's name, and the same object is returned. Tools
     loaded from an MCP server send the credential in the request's ``_meta``.
 
-    Takes the keywords of :func:`vouch.autosign.signed`: ``parent`` (a
+    Takes the keywords of :func:`vouch.autosign.signed`: ``parent_credential`` (a
     delegation grant; a call outside it raises ``SigningRefusedError``),
     ``target``, ``resource``, ``on_signed`` and ``valid_seconds``. An MCP tool
     is signed for ``target=``, else for the server name it was loaded under;
@@ -267,7 +274,11 @@ def sign_tools(
             kwargs = _for_tool(signed_kwargs, getattr(t, "__name__", None))
             if action:
                 kwargs["action"] = action
-            out.append(_protect_callables([t], signer=signer, parent=parent, **kwargs)[0])
+            out.append(
+                _protect_callables(
+                    [t], signer=signer, parent_credential=parent_credential, **kwargs
+                )[0]
+            )
             continue
         if _is_mcp_adapter_tool(t):
             kwargs = dict(signed_kwargs)
@@ -275,7 +286,13 @@ def sign_tools(
                 kwargs["use_published_resource"] = True
         else:
             kwargs = _for_tool(signed_kwargs, getattr(t, "name", None))
-        _sign_tool(t, signer=signer, parent=parent, action=action, signed_kwargs=kwargs)
+        _sign_tool(
+            t,
+            signer=signer,
+            parent_credential=parent_credential,
+            action=action,
+            signed_kwargs=kwargs,
+        )
         out.append(t)
     return out
 
