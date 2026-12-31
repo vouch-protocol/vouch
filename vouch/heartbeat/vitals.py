@@ -913,9 +913,10 @@ class HeartbeatVitals:
         return did in getattr(self.store, "_exempt", ())
 
     def _touch_head(self, did: str, session_id: str, now: datetime) -> None:
-        """Keep the lineage's record of when the agent's head session last
-        beat no more than a third of a lapse time old, so a restart can tell
-        a session that was still beating from one that had lapsed."""
+        """Record in the lineage the time of every heartbeat accepted for the
+        agent's head session, so a restart judges the session by its last
+        heartbeat: one quiet for less than a lapse time goes on, one quiet
+        for a whole lapse time stays lapsed."""
         assert self.lineage is not None
         head = self.lineage.head(did)
         if head is None or head.get("session") != session_id:
@@ -925,7 +926,7 @@ class HeartbeatVitals:
             age = (now - _parse_iso(last)).total_seconds()
         except (TypeError, ValueError):
             age = float("inf")
-        if age >= self._lapse_seconds() / 3:
+        if age > 0:
             self.lineage.touch_head(did, session_id, _iso(now))
 
     def _room_full(self, now: datetime) -> HeartbeatValidationResult:
@@ -1533,7 +1534,9 @@ class HeartbeatVitals:
                     self._apply_lineage(
                         req.subject_did, key_mk, decision, _iso(now) if keeps else None
                     )
-                elif keeps:
+                if keeps:
+                    # Also the first heartbeat after a restart, which this
+                    # vitals service takes up again with no change of head.
                     self._touch_head(req.subject_did, req.session_id, now)
             if authority is not None:
                 self.lineage.put_authority(

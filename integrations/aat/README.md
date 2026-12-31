@@ -36,21 +36,23 @@ From the repository root (no `tenuo` installation needed):
 python3 -m pytest integrations/aat/tests/test_aat02_jws.py -v
 ```
 
-To verify all 229 official IETF AAT `-02` JWS vectors locally:
+The tests run all 229 official IETF AAT `-02` JWS vectors from the copy in
+[`vectors/`](vectors/) (Apache-2.0, from the Tenuo repository; see
+[`vectors/NOTICE.md`](vectors/NOTICE.md)). To write the results file again:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/tenuo-ai/tenuo/main/tests/vectors/aat-jws-vectors.json -o /tmp/aat-jws-vectors.json
+gunzip -c integrations/aat/vectors/aat-jws-vectors.json.gz > /tmp/aat-jws-vectors.json
 python3 integrations/aat/run_aat02_vectors.py \
   --suite /tmp/aat-jws-vectors.json \
   --output integrations/aat/results/aat-02-results.json
 ```
 
-Or run them inside pytest:
-
-```bash
-AAT_JWS_VECTORS_PATH=/tmp/aat-jws-vectors.json \
-  python3 -m pytest integrations/aat/tests/test_aat02_jws.py -v
-```
+A proof of possession (PoP) is accepted once. `AatVouchBridge` refuses a
+replayed PoP by default (`VerificationPolicy.track_pop_jti` is on). It keeps
+each PoP's `jti` only while that PoP could still be accepted, up to 100,000 at
+once (`PopReplayStore(max_entries=...)`); when that many are still live, it
+refuses a new PoP rather than forget one. To call `verify_presentation`
+yourself, pass `replay_store=PopReplayStore()`.
 
 ## Quick example: AAT `-02` + Vouch Protocol shared allowance and stop
 

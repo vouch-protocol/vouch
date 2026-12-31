@@ -769,6 +769,19 @@
       ]
     },
     {
+      "id": "cl-aat-pop-replay-refused-by-default",
+      "source": "CHANGELOG.md",
+      "text": "**The AAT bridge accepts each proof of possession once, by default.** Send the same signed proof twice and the second call is refused with `aat_step_7i`, before it uses any of the job's allowance.",
+      "tests": [
+        "integrations/aat/tests/test_aat_pop_replay.py::test_the_policy_tracks_pop_jti_by_default",
+        "integrations/aat/tests/test_aat_pop_replay.py::test_the_bridge_refuses_a_replayed_pop_by_default",
+        "integrations/aat/tests/test_aat_pop_replay.py::test_a_replay_is_refused_before_the_job_allowance_is_spent"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
       "id": "cl-aat-bridge-two-signatures",
       "source": "CHANGELOG.md",
       "text": "**The AAT bridge works with two signatures.** With 5.0.0, its example in `integrations/aat` refused every call, because it named only one of the owner's two keys.",
@@ -2705,6 +2718,19 @@
         "go",
         "java",
         "dotnet"
+      ]
+    },
+    {
+      "id": "cl-aat-pop-older-than-forgotten-refused",
+      "source": "CHANGELOG.md",
+      "text": "A proof older than the ones already let go is refused too.",
+      "tests": [
+        "integrations/aat/tests/test_aat_pop_replay.py::test_a_forgotten_pop_replayed_later_is_still_refused",
+        "integrations/aat/tests/test_aat_pop_replay.py::test_a_new_pop_older_than_one_let_go_is_refused",
+        "integrations/aat/tests/test_aat_pop_replay.py::test_the_bridge_refuses_a_new_pop_older_than_one_let_go"
+      ],
+      "languages": [
+        "python"
       ]
     },
     {
@@ -5422,6 +5448,17 @@
       "tests": [
         "tests/test_verify_applies_rules.py::test_rules_dict_and_file_give_the_same_answer",
         "tests/test_verify_applies_rules.py::test_the_readme_example_refuses_what_the_rules_do_not_allow"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
+      "id": "cl-aat-verify-presentation-needs-store",
+      "source": "CHANGELOG.md",
+      "text": "If you call `verify_presentation` yourself, pass `replay_store=PopReplayStore()`, or it refuses at step 7i.",
+      "tests": [
+        "integrations/aat/tests/test_aat_pop_replay.py::test_verify_presentation_needs_a_store_to_track_replays"
       ],
       "languages": [
         "python"
@@ -9395,6 +9432,18 @@
       ],
       "languages": [
         "go",
+        "python"
+      ]
+    },
+    {
+      "id": "cl-aat-pop-store-full-refuses",
+      "source": "CHANGELOG.md",
+      "text": "When that many are still in their window, a new proof is refused until older ones run out.",
+      "tests": [
+        "integrations/aat/tests/test_aat_pop_replay.py::test_a_full_store_refuses_rather_than_forgets",
+        "integrations/aat/tests/test_aat_pop_replay.py::test_a_full_bridge_store_refuses_new_pops_until_old_ones_expire"
+      ],
+      "languages": [
         "python"
       ]
     },

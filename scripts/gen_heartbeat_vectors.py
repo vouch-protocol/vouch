@@ -403,6 +403,13 @@ def _lineage_view(vitals: Any, did: str) -> Dict[str, Any]:
     return out
 
 
+def _lineage_times(vitals: Any, did: str) -> Dict[str, Any]:
+    """When the chain head's session started (`at`) and last beat (`seen`),
+    as kept with lapseRequiresReset; checked by the Rust core's own test."""
+    head = vitals.lineage.head(did) or {}
+    return {k: head[k] for k in ("at", "seen") if k in head}
+
+
 class Script:
     """One vitals service script: settings, then events in order."""
 
@@ -437,6 +444,9 @@ class Script:
 
     def run(self) -> Dict[str, Any]:
         steps = []
+        if self.steps:
+            # The vitals service starts at the time of the first step.
+            CLOCK.now = self.steps[0][0]
         with vitals_of(
             {"settings": self.settings, "agentKeys": self.agent_keys, "revoked": self.revoked,
              "journal": self.journal}
@@ -494,6 +504,9 @@ def _run_event(vitals: Any, event: Dict[str, Any]) -> Dict[str, Any]:
         if isinstance(did, str) and isinstance(sid, str):
             out["session"] = _session_view(vitals.session_state(did, sid))
             out["lineage"] = _lineage_view(vitals, did)
+            times = _lineage_times(vitals, did)
+            if times:
+                out["lineageTimes"] = times
         return out
     if kind == "authorityState":
         kept, reason = vitals.push_authority_state(event["state"])
@@ -778,6 +791,7 @@ def vitals_scripts() -> List[Script]:
         .heartbeat(at(60), h1)
         .heartbeat(at(400), edited(n0, a.signer, issued_at=iso(at(400))))
     )
+    out.extend(_restart_scripts(val, a, agent))
     out.extend(_full_store_scripts(val, a, agent))
 
     # -- the canary chain ------------------------------------------------------
@@ -1309,6 +1323,67 @@ def _lineage_scripts(
         .heartbeat(at(0), h0)
         .heartbeat(at(60), n0)
         .heartbeat(at(70), c0)
+    )
+    return out
+
+
+def _restart_scripts(val: Key, a: Key, agent: Callable[..., Agent]) -> List[Script]:
+    """With lapseRequiresReset, a vitals service that starts from its journal
+    (a restart) judges the head session by the last heartbeat it took."""
+    from vouch.heartbeat.lineage import opening_text, strip_sidecars
+
+    settings = {"did": val.did, "sessionLineage": "enforce", "lapseRequiresReset": True}
+    out: List[Script] = []
+    g = agent()
+    h0 = g.beat(at(0))
+    for i in (1, 2):
+        g.beat(at(60 * i))
+    entry = {"session": sid(1), "key": a.multikey, "opening": opening_text(strip_sidecars(h0))}
+    lines = [
+        {"op": "succ", "did": a.did, "pred": "genesis", "entry": entry},
+        {"op": "head", "did": a.did, "entry": dict(entry, at=iso(at(0)), seen=iso(at(120)))},
+    ]
+    journal = "".join(
+        json.dumps(line, separators=(",", ":"), sort_keys=True) + "\n" for line in lines
+    )
+    late = g.beat(at(359))
+    out.append(
+        Script(
+            "restart_keeps_a_beating_session",
+            "With lapseRequiresReset, the journal says the session's last heartbeat came "
+            "at 120 s. The vitals service starts at 359 s, less than a lapse time later: "
+            "the session goes on, and each heartbeat taken is written down as its last.",
+            settings,
+            journal=journal,
+        )
+        .heartbeat(at(359), late)
+        .heartbeat(at(419), g.beat(at(419)))
+    )
+    g = agent()
+    for i in (0, 1, 2):
+        g.beat(at(60 * i))
+    out.append(
+        Script(
+            "restart_keeps_a_lapse",
+            "With lapseRequiresReset, the journal says the session's last heartbeat came "
+            "at 120 s. The vitals service starts at 360 s, a whole lapse time later: the "
+            "session has lapsed, and stays lapsed.",
+            settings,
+            journal=journal,
+        ).heartbeat(at(360), g.beat(at(360)))
+    )
+    g = agent()
+    h0 = g.beat(at(0))
+    out.append(
+        Script(
+            "every_heartbeat_is_written_down",
+            "With lapseRequiresReset, the time of every heartbeat taken is kept with the "
+            "session's chain head, so a restart judges the session by its last heartbeat.",
+            settings,
+        )
+        .heartbeat(at(0), h0)
+        .heartbeat(at(60), g.beat(at(60)))
+        .heartbeat(at(120), g.beat(at(120)))
     )
     return out
 

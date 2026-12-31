@@ -51,6 +51,7 @@ from vouch.policy import Rules
 
 from .aat_jws import (
     AatJwsResult,
+    PopReplayStore,
     TrustAnchor,
     VerificationParams,
     VerificationPolicy,
@@ -136,8 +137,11 @@ class AatVouchBridge:
         self.expected_root_hash = expected_root_hash
         self.target = target
         self.params = params or VerificationParams()
+        # PoP replay protection is on unless the policy turns it off.
         self.policy = policy or VerificationPolicy()
-        self._replay_store: MutableSet[str] = replay_store if replay_store is not None else set()
+        self._replay_store: MutableSet[str] = (
+            replay_store if replay_store is not None else PopReplayStore()
+        )
         self._lock = threading.Lock()
         self._base_clock: Callable[[], datetime] = (
             clock if clock is not None else lambda: datetime.now(timezone.utc)
@@ -270,6 +274,15 @@ class AatVouchBridge:
         if self._locked_now is not None:
             return self._locked_now
         return _require_aware_utc(self._base_clock(), "clock()").replace(microsecond=0)
+
+    def _replay_refusal(self, pop_jti: str, pop_iat: int, moment: int) -> Optional[str]:
+        """Why this PoP must be refused as a replay (step 7i), or None."""
+        store = self._replay_store
+        if isinstance(store, PopReplayStore):
+            return store.check(pop_jti, pop_iat, moment, self.params.pop_window)
+        if pop_jti in store:
+            return f"replayed PoP jti: {pop_jti!r}"
+        return None
 
     def _worker_for_leaf(
         self,
@@ -452,6 +465,14 @@ class AatVouchBridge:
             if isinstance(aat_res.pop_claims, Mapping) and "jti" in aat_res.pop_claims
             else ""
         )
+        pop_iat_value = (
+            aat_res.pop_claims.get("iat") if isinstance(aat_res.pop_claims, Mapping) else None
+        )
+        pop_iat = (
+            pop_iat_value
+            if isinstance(pop_iat_value, int) and not isinstance(pop_iat_value, bool)
+            else moment
+        )
 
         if args_json is not None:
             plain_args = json.loads(args_json)
@@ -464,12 +485,13 @@ class AatVouchBridge:
             self._locked_now = moment_dt
             try:
                 # Step 7i replay check BEFORE spending a Vouch Protocol job slot.
-                if self.policy.track_pop_jti and pop_jti in self._replay_store:
-                    replayed = AatJwsResult(
-                        verdict="DENY",
-                        step="7i",
-                        reason=f"replayed PoP jti: {pop_jti!r}",
-                    )
+                refused = (
+                    self._replay_refusal(pop_jti, pop_iat, moment)
+                    if self.policy.track_pop_jti
+                    else None
+                )
+                if refused is not None:
+                    replayed = AatJwsResult(verdict="DENY", step="7i", reason=refused)
                     return BridgeDecision(
                         allowed=False,
                         tool=tool,
@@ -557,7 +579,22 @@ class AatVouchBridge:
 
                 # Both AAT -02 and Vouch Protocol job guard allowed -> commit PoP jti.
                 if self.policy.track_pop_jti:
-                    self._replay_store.add(pop_jti)
+                    store = self._replay_store
+                    if isinstance(store, PopReplayStore):
+                        late = store.remember(pop_jti, pop_iat, moment, self.params.pop_window)
+                        if late is not None:
+                            # Another bridge sharing the store took it first.
+                            replayed = AatJwsResult(verdict="DENY", step="7i", reason=late)
+                            return BridgeDecision(
+                                allowed=False,
+                                tool=tool,
+                                refused_by="aat",
+                                code="aat_step_7i",
+                                reason=late,
+                                aat_result=replayed,
+                            )
+                    else:
+                        store.add(pop_jti)
 
                 linked_cred: Optional[Dict[str, Any]] = None
                 if issue_vouch_credential:

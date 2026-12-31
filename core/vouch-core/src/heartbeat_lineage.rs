@@ -239,6 +239,16 @@ pub struct LineageRegistry {
     freezes: Map<String, Value>,
     authority: Map<String, Value>,
     bytes: Map<String, Value>,
+    /// The unlisted heads a `kept` rule might still let go, least recently
+    /// used first (values unused). A head the rule kept leaves it until the
+    /// head changes or is dropped: what the rule keeps is a session that
+    /// lapsed, and a lapse holds until a reset. So making room never asks
+    /// the rule twice about one kept head.
+    evictable: Map<String, Value>,
+    /// How many heads are of unlisted agents.
+    unlisted: usize,
+    /// The opening text held for unlisted agents, in all (`bytes` summed).
+    held: usize,
     /// The lines written since the host last took them.
     written: Vec<String>,
 }
@@ -295,13 +305,23 @@ impl LineageRegistry {
         let record = e.get("entry").cloned().unwrap_or(Value::Null);
         match (op, did) {
             ("head", Some(did)) => {
+                let listed = self.lists(&did);
+                if !listed && !self.heads.contains_key(&did) {
+                    self.unlisted += 1;
+                }
                 put_last(&mut self.heads, &did, record);
+                if !listed {
+                    put_last(&mut self.evictable, &did, Value::Null);
+                }
                 self.recount(&did);
             }
             ("drop_head", Some(did)) => {
-                self.heads.shift_remove(&did);
+                if self.heads.shift_remove(&did).is_some() && !self.lists(&did) {
+                    self.unlisted -= 1;
+                }
+                self.evictable.shift_remove(&did);
                 self.succ.shift_remove(&did);
-                self.bytes.shift_remove(&did);
+                self.set_bytes(&did, None);
             }
             ("succ", Some(did)) => {
                 let pred = e.get("pred").and_then(Value::as_str).unwrap_or_default();
@@ -357,7 +377,25 @@ impl LineageRegistry {
         if let Some(succ) = self.succ.get(did).and_then(Value::as_object) {
             total += succ.values().map(|r| opening_bytes(Some(r))).sum::<usize>();
         }
-        self.bytes.insert(did.to_string(), Value::from(total));
+        self.set_bytes(did, Some(total));
+    }
+
+    fn set_bytes(&mut self, did: &str, total: Option<usize>) {
+        let old = self
+            .bytes
+            .get(did)
+            .and_then(Value::as_u64)
+            .map_or(0, |n| n as usize);
+        self.held = self.held.saturating_sub(old);
+        match total {
+            Some(total) => {
+                self.bytes.insert(did.to_string(), Value::from(total));
+                self.held += total;
+            }
+            None => {
+                self.bytes.shift_remove(did);
+            }
+        }
     }
 
     fn write(&mut self, entries: Vec<Value>) {
@@ -636,7 +674,7 @@ impl LineageRegistry {
     /// Whether a head for `did` fits under the caps, letting go only of heads
     /// `kept` does not keep.
     pub fn room_for(
-        &self,
+        &mut self,
         did: &str,
         opening: Option<&Value>,
         kept: &mut dyn FnMut(&str, &Map<String, Value>) -> bool,
@@ -650,34 +688,34 @@ impl LineageRegistry {
         self.evict_plan(did, size, kept).1
     }
 
+    /// The least recently used unlisted heads to let go while over a cap,
+    /// and whether that brings the heads under the caps. A head `kept` keeps
+    /// is skipped, and is not asked about again until it changes, so the work
+    /// done is bounded by the heads let go plus the heads newly found kept.
     fn evict_plan(
-        &self,
+        &mut self,
         adding: &str,
         adding_bytes: usize,
         kept: &mut dyn FnMut(&str, &Map<String, Value>) -> bool,
     ) -> (Vec<Value>, bool) {
-        let unlisted = self.heads.keys().filter(|d| !self.lists(d)).count();
         let mut over =
-            unlisted + usize::from(!(self.heads.contains_key(adding) || self.lists(adding)));
-        let mut held: usize = self
-            .bytes
-            .values()
-            .filter_map(Value::as_u64)
-            .map(|n| n as usize)
-            .sum();
+            self.unlisted + usize::from(!(self.heads.contains_key(adding) || self.lists(adding)));
+        let mut held = self.held;
         if !self.lists(adding) {
             held += adding_bytes;
         }
         let mut out = Vec::new();
-        for (did, head) in &self.heads {
+        let mut found_kept = Vec::new();
+        for did in self.evictable.keys() {
             if !(over > self.max_heads || held > self.max_unlisted_bytes) {
                 break;
             }
-            if self.lists(did) || did == adding {
+            if did == adding {
                 continue;
             }
-            if let Some(h) = head.as_object() {
+            if let Some(h) = self.heads.get(did).and_then(Value::as_object) {
                 if kept(did, h) {
+                    found_kept.push(did.clone());
                     continue;
                 }
             }
@@ -689,6 +727,9 @@ impl LineageRegistry {
                     .and_then(Value::as_u64)
                     .map_or(0, |n| n as usize),
             );
+        }
+        for did in &found_kept {
+            self.evictable.shift_remove(did);
         }
         (
             out,

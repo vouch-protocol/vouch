@@ -647,3 +647,159 @@ def test_the_bulk_reset_over_http(tmp_path, monkeypatch, caplog):
     clock.advance(1)
     again = client.post("/heartbeat", json=session.retry_request(now=clock()).to_dict())
     assert again.json()["ok"], again.json()
+
+
+# ---------------------------------------------------------------------------
+# A restart judges a session by its last heartbeat
+# ---------------------------------------------------------------------------
+
+
+def _beating(tmp_path, clock: Clock, max_missed: int):
+    path = str(tmp_path / "lineage.jsonl")
+
+    def start() -> HeartbeatVitals:
+        return HeartbeatVitals(
+            vitals_did="did:web:v.example",
+            clock=clock,
+            session_lineage="enforce",
+            lapse_requires_reset=True,
+            interval_seconds=60,
+            max_missed_intervals=max_missed,
+            store=MemoryHeartbeatStore(),
+            lineage=LineageRegistry(path=path, background_compaction=False),
+        )
+
+    return start
+
+
+@pytest.mark.parametrize("max_missed", [0, 2, 3])
+@pytest.mark.parametrize("beats", [0, 1, 2, 3, 5])
+def test_a_restart_never_lapses_a_session_that_kept_beating(tmp_path, max_missed, beats):
+    clock = Clock()
+    start = _beating(tmp_path, clock, max_missed)
+    v = start()
+    agent = did_key_signer()
+    session = HeartbeatSession(subject_did=agent.did, signer=agent)
+    assert v.validate(opening(session, clock)).ok
+    for _ in range(beats):
+        clock.advance(60)
+        assert v.validate(session.build_request(now=clock()).to_dict()).ok
+    lapse = v._lapse_seconds()
+    # The vitals service is down for just under a lapse time, three times in
+    # a row, with one heartbeat taken between restarts.
+    for _ in range(3):
+        clock.advance(lapse - 1)
+        v = start()
+        again = v.validate(session.build_request(now=clock()).to_dict())
+        assert again.ok, again.reasons
+    assert follow(v, session, clock) == []
+
+
+@pytest.mark.parametrize("max_missed", [0, 2, 3])
+@pytest.mark.parametrize("beats", [0, 1, 2, 5])
+def test_a_restart_after_a_whole_lapse_time_still_needs_a_reset(tmp_path, max_missed, beats):
+    clock = Clock()
+    start = _beating(tmp_path, clock, max_missed)
+    v = start()
+    agent = did_key_signer()
+    session = HeartbeatSession(subject_did=agent.did, signer=agent)
+    assert v.validate(opening(session, clock)).ok
+    for _ in range(beats):
+        clock.advance(60)
+        assert v.validate(session.build_request(now=clock()).to_dict()).ok
+    lapsed = session.session_id
+    clock.advance(v._lapse_seconds())
+    v = start()
+    assert v.validate(session.build_request(now=clock()).to_dict()).reasons == ["session_lapsed"]
+    # Another restart changes nothing.
+    clock.advance(1)
+    v = start()
+    assert follow(v, session, clock) == ["predecessor_lapsed"]
+    assert v.reset_session(agent.did, lapsed) is True
+    clock.advance(1)
+    assert v.validate(session.retry_request(now=clock()).to_dict()).ok
+
+
+def test_the_first_heartbeat_after_a_restart_is_written_down(tmp_path):
+    clock = Clock()
+    start = _beating(tmp_path, clock, 2)
+    v = start()
+    agent = did_key_signer()
+    session = HeartbeatSession(subject_did=agent.did, signer=agent)
+    assert v.validate(opening(session, clock)).ok
+    clock.advance(200)
+    v = start()
+    assert v.validate(session.build_request(now=clock()).to_dict()).ok
+    head = LineageRegistry(path=str(tmp_path / "lineage.jsonl")).head(agent.did)
+    assert head is not None and head["seen"] == "2026-12-26T06:03:20Z"
+
+
+# ---------------------------------------------------------------------------
+# A full room answers each newcomer without asking about every head again
+# ---------------------------------------------------------------------------
+
+
+def _fill(lineage: LineageRegistry, n: int, prefix: str = "did:example:") -> None:
+    from vouch.heartbeat.lineage import LineageDecision
+
+    for i in range(n):
+        did = f"{prefix}{i}"
+        lineage.apply(did, None, LineageDecision(new_head=(f"urn:uuid:{did}", None)))
+
+
+def test_a_full_room_answers_newcomers_in_flat_time():
+    import time
+
+    heads = 5_000
+    lineage = LineageRegistry(max_heads=heads)
+    _fill(lineage, heads)
+    asked: List[str] = []
+
+    def keep(did: str, head: dict) -> bool:
+        asked.append(did)
+        return True
+
+    lineage.keep_heads_of(keep)
+    took: List[float] = []
+    for n in range(2_000):
+        begun = time.perf_counter()
+        assert lineage.room_for(f"did:example:new-{n}") is False
+        took.append(time.perf_counter() - begun)
+    # The first newcomer asks about each kept head once; the rest ask nothing.
+    assert len(asked) == heads
+    later = sorted(took[1:])
+    assert later[len(later) // 2] < 0.001
+    assert sum(took[1:]) < 1.0
+
+
+def test_making_room_lets_go_of_the_same_head_as_before():
+    from vouch.heartbeat.lineage import LineageDecision
+
+    lineage = LineageRegistry(max_heads=50)
+    _fill(lineage, 50)
+    asked: List[str] = []
+    beating = {f"did:example:{n}" for n in range(10, 50)}
+
+    def keep(did: str, head: dict) -> bool:
+        asked.append(did)
+        return did not in beating
+
+    lineage.keep_heads_of(keep)
+    lineage.apply("did:example:new-0", None, LineageDecision(new_head=("urn:uuid:n0", None)))
+    # Heads 0 to 9 are kept (lapsed); 10 is the oldest still beating.
+    assert lineage.head("did:example:10") is None
+    assert all(lineage.head(f"did:example:{n}") is not None for n in range(10))
+    asked.clear()
+    lineage.apply("did:example:new-1", None, LineageDecision(new_head=("urn:uuid:n1", None)))
+    assert asked == ["did:example:11"]
+    assert lineage.head("did:example:11") is None
+    # A kept head that changes is asked about again when its turn comes.
+    lineage.apply("did:example:0", None, LineageDecision(new_head=("urn:uuid:again", None)))
+    beating.add("did:example:0")
+    for n in range(12, 50):
+        beating.discard(f"did:example:{n}")
+    asked.clear()
+    lineage.apply("did:example:new-2", None, LineageDecision(new_head=("urn:uuid:n2", None)))
+    assert asked[-1] == "did:example:0"
+    assert lineage.head("did:example:0") is None
+    assert lineage.room_for("did:example:new-3") is False

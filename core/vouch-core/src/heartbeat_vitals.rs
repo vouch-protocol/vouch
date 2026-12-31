@@ -1370,7 +1370,10 @@ impl VitalsService {
             if let Some(decision) = &decision {
                 let at = keeps.then(|| iso(now));
                 self.apply_lineage(&subject, key_mk.as_deref(), decision, at.as_deref(), now)?;
-            } else if keeps {
+            }
+            if keeps {
+                // Also the first heartbeat after a restart, which this vitals
+                // service takes up again with no change of head.
                 self.touch_head(&subject, &session_id, now);
             }
         }
@@ -1504,7 +1507,7 @@ impl VitalsService {
             .flatten()
             .find(|v| truthy(Some(v)));
         let age = parse_ns(last).map_or(f64::INFINITY, |t| seconds(now - t));
-        if age >= self.settings.lapse_seconds() / 3.0 {
+        if age > 0.0 {
             self.lineage.touch_head(did, session_id, &iso(now));
         }
     }
