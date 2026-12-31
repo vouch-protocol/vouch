@@ -1,6 +1,6 @@
 /**
- * Red lines committed before anyone measures against them (new in the next
- * release), as `vouch.profiles.pacing.redline` does it in Python. The rules,
+ * Red lines committed before anyone measures against them (new in
+ * 6.0.0), as `vouch.profiles.pacing.redline` does it in Python. The rules,
  * and every reason, are the Rust core's. Records are JSON objects. An error
  * is a refusal.
  */

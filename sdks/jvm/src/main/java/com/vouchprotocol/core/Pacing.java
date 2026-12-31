@@ -8,7 +8,7 @@ import java.util.Map;
 import java.util.Objects;
 
 /**
- * Pace epochs (new in the next release). A pace epoch says how fast permission
+ * Pace epochs (new in 5.0.0). A pace epoch says how fast permission
  * fades. A quorum of holders signs it and every verifier applies it. Records and
  * credentials are JSON text. Anything that cannot be decided is thrown, which
  * means refuse. {@link PaceKeeper} keeps the pace in force in a

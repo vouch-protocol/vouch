@@ -5,7 +5,7 @@ import static com.vouchprotocol.core.TrustNative.map;
 import java.util.List;
 import java.util.Map;
 
-/** The holders of the pace control, and how many of them must agree (new in the next release). */
+/** The holders of the pace control, and how many of them must agree (new in 5.0.0). */
 public final class QuorumPolicy {
 
     private final List<String> holders;

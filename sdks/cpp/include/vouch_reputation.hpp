@@ -10,7 +10,7 @@
 // Records are JSON text, and keys are a Multikey, a JWK or 32 bytes in base64.
 // The rules are those of the Python SDK. A thrown VouchError is a refusal.
 //
-// New in the next release.
+// New in 5.0.0.
 
 #ifndef VOUCH_REPUTATION_HPP
 #define VOUCH_REPUTATION_HPP

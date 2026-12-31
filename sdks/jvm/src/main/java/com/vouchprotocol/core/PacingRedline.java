@@ -7,7 +7,7 @@ import java.util.Map;
 /**
  * Red lines fixed and published before anything is measured against them.
  * Records and lists of records are JSON text; anything that cannot be decided
- * is thrown, which means refuse. New in the next release.
+ * is thrown, which means refuse. New in 5.0.0.
  */
 public final class PacingRedline {
     private PacingRedline() {}

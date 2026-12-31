@@ -3,7 +3,7 @@ import Foundation
 // How far a piece of work is from the last person who looked at it. A graph is a list of `{"add", "credential", "publicKey"}`.
 // Records and lists of records are JSON text. The Rust core holds every rule,
 // and anything that cannot be decided is thrown, which means refuse.
-// New in the next release.
+// New in 5.0.0.
 
 /// How far a piece of work is from the last person who looked at it.
 public enum PacingRecursion {

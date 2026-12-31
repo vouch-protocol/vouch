@@ -17,7 +17,7 @@
 // swaps the stored text, and signs. When anything goes wrong on the way, the
 // answer is no: a verdict that is not allowed, or a thrown VouchError.
 //
-// New in the next release.
+// New in 5.0.0.
 
 #ifndef VOUCH_LIMITS_HPP
 #define VOUCH_LIMITS_HPP

@@ -6,7 +6,7 @@ namespace VouchProtocol.Core;
 
 // The core's pacing.oversight rules: review work measured against compute.
 // Records and nested values are JSON text, named as in the Python SDK. An argument left null
-// is left out. Anything thrown means refuse. New in the next release.
+// is left out. Anything thrown means refuse. New in 5.0.0.
 public static partial class Pacing
 {
     /// <summary>The ledger key of one receipt.</summary>

@@ -448,7 +448,7 @@ evaluate_reputation(score, policy, subject="did:key:z6MkExample", allow_unsigned
 
 ## The same records in every language
 
-TypeScript, Go, Rust, C++, .NET, Java and Swift can keep the audit trail, commit to an outcome before an action, read an agent's history, pass on a permission with limits, and make a big action wait so a person can stop it. They can also check the reasons given for an action. Writers in every language take turns through a lock file next to the trail, so they can share one file. New in the next release: these records outside Python.
+TypeScript, Go, Rust, C++, .NET, Java and Swift can keep the audit trail, commit to an outcome before an action, read an agent's history, pass on a permission with limits, and make a big action wait so a person can stop it. They can also check the reasons given for an action. Writers in every language take turns through a lock file next to the trail, so they can share one file. New in 5.0.0: these records outside Python.
 
 | What | Python | TypeScript | Go | Rust | C++ | .NET | Java and Swift |
 |---|---|---|---|---|---|---|---|
@@ -461,11 +461,11 @@ TypeScript, Go, Rust, C++, .NET, Java and Swift can keep the audit trail, commit
 
 `IssuingEpochs` takes a `store`, such as `FileLimitStore` from `vouch.limit_store`. It writes down each worker's epoch before it publishes it. After a restart, `start` publishes the stored epoch again and returns it, and `cancel` works at once. If the tools turn out to be ahead, `start` goes one epoch after theirs.
 
-`cancel` returns only when every tool says it holds the new epoch. Otherwise it raises `EpochNotConfirmed`, and you call it again. `publish_to(tools, vitals)` from `vouch.profiles.governor.authority` gives each state to every tool first, then to the vitals service, and returns what the tools answered. If one is away, the others still get the state and then it raises. A publish function you write yourself returns what the tools answered. This is in Python. New in the next release.
+`cancel` returns only when every tool says it holds the new epoch. Otherwise it raises `EpochNotConfirmed`, and you call it again. `publish_to(tools, vitals)` from `vouch.profiles.governor.authority` gives each state to every tool first, then to the vitals service, and returns what the tools answered. If one is away, the others still get the state and then it raises. A publish function you write yourself returns what the tools answered. This is in Python. New in 5.0.0.
 
 ## Budgets, pacing, reputation and task limits in every language
 
-New in the next release. These four began in Python. Now TypeScript, Go, Rust,
+New in 5.0.0. These four began in Python. Now TypeScript, Go, Rust,
 C++, .NET, Java and Swift have them too, with the same names (in each
 language's own style) and the same refusal words.
 

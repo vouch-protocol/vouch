@@ -6,7 +6,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * What {@link PaceKeeper#accept} found (new in the next release). A refusal never
+ * What {@link PaceKeeper#accept} found (new in 5.0.0). A refusal never
  * means "use your default rate": keep the last pace you had, or the stricter of
  * that and your rate for a stale pace.
  */

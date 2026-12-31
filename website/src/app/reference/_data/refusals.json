@@ -216,8 +216,7 @@
           "code": null,
           "sources": [
             "vouch/guard/_engine.py"
-          ],
-          "newIn": "5.0.0"
+          ]
         }
       ]
     },
@@ -314,8 +313,7 @@
           "code": null,
           "sources": [
             "vouch/guard/_engine.py"
-          ],
-          "newIn": "5.0.0"
+          ]
         },
         {
           "reason": "a delegating grant is not valid yet",
@@ -426,8 +424,7 @@
           "sources": [
             "vouch/guard/_engine.py",
             "core/vouch-core/src/live_pass.rs"
-          ],
-          "newIn": "5.0.0"
+          ]
         },
         {
           "reason": "the live pass did not verify",
@@ -438,8 +435,7 @@
           "sources": [
             "vouch/guard/_engine.py",
             "core/vouch-core/src/live_pass.rs"
-          ],
-          "newIn": "5.0.0"
+          ]
         },
         {
           "reason": "no live pass came with the call",
@@ -450,8 +446,7 @@
           "sources": [
             "vouch/guard/_engine.py",
             "core/vouch-core/src/live_pass.rs"
-          ],
-          "newIn": "5.0.0"
+          ]
         },
         {
           "reason": "the live pass is not valid yet",
@@ -462,8 +457,7 @@
           "sources": [
             "vouch/guard/_engine.py",
             "core/vouch-core/src/live_pass.rs"
-          ],
-          "newIn": "5.0.0"
+          ]
         },
         {
           "reason": "the live pass is not for this identity",
@@ -474,8 +468,7 @@
           "sources": [
             "vouch/guard/_engine.py",
             "core/vouch-core/src/live_pass.rs"
-          ],
-          "newIn": "5.0.0"
+          ]
         },
         {
           "reason": "a copy of an agent cannot hand this on: ask the agent it was copied from",
@@ -485,8 +478,7 @@
           "code": null,
           "sources": [
             "vouch/guard/_engine.py"
-          ],
-          "newIn": "5.0.0"
+          ]
         },
         {
           "reason": "intent.resource does not match these arguments",
@@ -546,8 +538,7 @@
           "code": null,
           "sources": [
             "vouch/guard/_engine.py"
-          ],
-          "newIn": "5.0.0"
+          ]
         },
         {
           "reason": "the resource holds '*', which a rule reads as a pattern for many names: a resource function gives one name",
@@ -557,8 +548,7 @@
           "code": null,
           "sources": [
             "vouch/guard/_engine.py"
-          ],
-          "newIn": "5.0.0"
+          ]
         },
         {
           "reason": "replay store unavailable",
@@ -608,8 +598,7 @@
           "code": null,
           "sources": [
             "vouch/guard/a2a.py"
-          ],
-          "newIn": "5.0.0"
+          ]
         },
         {
           "reason": "the card does not match its credential: it was changed after signing, or the credential was signed for another card",
@@ -629,8 +618,7 @@
           "code": null,
           "sources": [
             "vouch/guard/a2a.py"
-          ],
-          "newIn": "5.0.0"
+          ]
         },
         {
           "reason": "no SPIFFE ID from the mTLS peer",
@@ -774,8 +762,7 @@
           "code": null,
           "sources": [
             "core/vouch-core/src/decision.rs"
-          ],
-          "newIn": "5.0.0"
+          ]
         },
         {
           "reason": "the chain's starting point is not trusted: run `vouch trust <root DID>`",
@@ -1096,8 +1083,7 @@
           "code": null,
           "sources": [
             "core/vouch-core/src/decision.rs"
-          ],
-          "newIn": "5.0.0"
+          ]
         },
         {
           "reason": "the credential has no proof",
@@ -1199,8 +1185,7 @@
           "code": null,
           "sources": [
             "core/vouch-core/src/decision.rs"
-          ],
-          "newIn": "5.0.0"
+          ]
         },
         {
           "reason": "the SLH-DSA public key given is not a 32-byte key",
@@ -1220,8 +1205,7 @@
           "code": null,
           "sources": [
             "core/vouch-core/src/decision.rs"
-          ],
-          "newIn": "5.0.0"
+          ]
         },
         {
           "reason": "the credential is malformed (<value>)",
@@ -1449,8 +1433,7 @@
           "code": "job_card_misplaced",
           "sources": [
             "core/vouch-core/src/grant_chain.rs"
-          ],
-          "newIn": "5.0.0"
+          ]
         },
         {
           "reason": "currency_mismatch",
@@ -1460,8 +1443,7 @@
           "code": null,
           "sources": [
             "test-vectors"
-          ],
-          "newIn": "5.0.0"
+          ]
         }
       ]
     },
@@ -1478,8 +1460,7 @@
           "code": null,
           "sources": [
             "core/vouch-core/src/live_pass.rs"
-          ],
-          "newIn": "5.0.0"
+          ]
         },
         {
           "reason": "live_pass_expired",
@@ -1489,8 +1470,7 @@
           "code": null,
           "sources": [
             "core/vouch-core/src/live_pass.rs"
-          ],
-          "newIn": "5.0.0"
+          ]
         },
         {
           "reason": "live_pass_not_yet_valid",
@@ -1500,8 +1480,7 @@
           "code": null,
           "sources": [
             "core/vouch-core/src/live_pass.rs"
-          ],
-          "newIn": "5.0.0"
+          ]
         },
         {
           "reason": "live_pass_unverified:<value>",
@@ -1511,8 +1490,7 @@
           "code": null,
           "sources": [
             "core/vouch-core/src/live_pass.rs"
-          ],
-          "newIn": "5.0.0"
+          ]
         },
         {
           "reason": "live_pass_signature_invalid",
@@ -1522,8 +1500,7 @@
           "code": null,
           "sources": [
             "core/vouch-core/src/live_pass.rs"
-          ],
-          "newIn": "5.0.0"
+          ]
         },
         {
           "reason": "live_pass_self_issued",
@@ -1533,8 +1510,7 @@
           "code": null,
           "sources": [
             "core/vouch-core/src/live_pass.rs"
-          ],
-          "newIn": "5.0.0"
+          ]
         },
         {
           "reason": "live_pass_copies_differ",
@@ -1544,8 +1520,7 @@
           "code": null,
           "sources": [
             "core/vouch-core/src/live_pass.rs"
-          ],
-          "newIn": "5.0.0"
+          ]
         },
         {
           "reason": "agent_equivocated",
@@ -1575,8 +1550,7 @@
           "code": null,
           "sources": [
             "core/vouch-core/src/live_pass.rs"
-          ],
-          "newIn": "5.0.0"
+          ]
         }
       ]
     },
@@ -1991,8 +1965,7 @@
           "code": null,
           "sources": [
             "core/vouch-core/src/reasoning.rs"
-          ],
-          "newIn": "5.0.0"
+          ]
         },
         {
           "reason": "intent_seal_stale",
@@ -2160,8 +2133,7 @@
           "code": null,
           "sources": [
             "vouch/profiles/reasoning/deliberation.py"
-          ],
-          "newIn": "5.0.0"
+          ]
         },
         {
           "reason": "window_missing",
@@ -2171,8 +2143,7 @@
           "code": null,
           "sources": [
             "vouch/profiles/reasoning/deliberation.py"
-          ],
-          "newIn": "5.0.0"
+          ]
         },
         {
           "reason": "closed_in_future",
@@ -2182,8 +2153,7 @@
           "code": null,
           "sources": [
             "vouch/profiles/reasoning/deliberation.py"
-          ],
-          "newIn": "5.0.0"
+          ]
         },
         {
           "reason": "window_not_witnessed",
@@ -2193,8 +2163,7 @@
           "code": null,
           "sources": [
             "vouch/profiles/reasoning/deliberation.py"
-          ],
-          "newIn": "5.0.0"
+          ]
         },
         {
           "reason": "veto_not_checked",
@@ -2204,8 +2173,7 @@
           "code": null,
           "sources": [
             "vouch/profiles/reasoning/deliberation.py"
-          ],
-          "newIn": "5.0.0"
+          ]
         },
         {
           "reason": "class_below_minimum",
@@ -2215,8 +2183,7 @@
           "code": null,
           "sources": [
             "vouch/profiles/reasoning/deliberation.py"
-          ],
-          "newIn": "5.0.0"
+          ]
         },
         {
           "reason": "intent_weakened",
@@ -2226,8 +2193,7 @@
           "code": null,
           "sources": [
             "vouch/profiles/reasoning/deliberation.py"
-          ],
-          "newIn": "5.0.0"
+          ]
         },
         {
           "reason": "other_intent_not_checked",
@@ -2237,8 +2203,7 @@
           "code": null,
           "sources": [
             "vouch/profiles/reasoning/deliberation.py"
-          ],
-          "newIn": "5.0.0"
+          ]
         }
       ]
     },
@@ -2502,8 +2467,7 @@
           "code": null,
           "sources": [
             "integrations/ros2/vouch_ros2/grants.py"
-          ],
-          "newIn": "5.0.0"
+          ]
         },
         {
           "reason": "outside_grant",
@@ -2541,8 +2505,7 @@
   "codes": [
     {
       "code": "link_signature_invalid",
-      "meaning": "A grant in the chain is not signed, its signature does not check out, or the key to check it was not found.",
-      "newIn": "5.0.0"
+      "meaning": "A grant in the chain is not signed, its signature does not check out, or the key to check it was not found."
     },
     {
       "code": "delegation_parent_mismatch",
@@ -2550,8 +2513,7 @@
     },
     {
       "code": "subject_issuer_mismatch",
-      "meaning": "A grant was used, or passed on, by someone other than the one it was given to.",
-      "newIn": "5.0.0"
+      "meaning": "A grant was used, or passed on, by someone other than the one it was given to."
     },
     {
       "code": "delegation_cycle",
@@ -2567,8 +2529,7 @@
     },
     {
       "code": "outside_validity_window",
-      "meaning": "A grant in the chain has expired, or is not valid yet.",
-      "newIn": "5.0.0"
+      "meaning": "A grant in the chain has expired, or is not valid yet."
     },
     {
       "code": "delegation_revoked",
@@ -2588,103 +2549,85 @@
     },
     {
       "code": "nonce_replay",
-      "meaning": "The credential was already accepted once, and each credential works only once.",
-      "newIn": "5.0.0"
+      "meaning": "The credential was already accepted once, and each credential works only once."
     },
     {
       "code": "job_outside",
-      "meaning": "The call is not on the job card the owner approved.",
-      "newIn": "5.0.0"
+      "meaning": "The call is not on the job card the owner approved."
     },
     {
       "code": "job_full",
-      "meaning": "A limited line of the job card has used up its number, for the whole family of agents.",
-      "newIn": "5.0.0"
+      "meaning": "A limited line of the job card has used up its number, for the whole family of agents."
     },
     {
       "code": "job_ask",
-      "meaning": "The job card says this action needs the owner's yes first.",
-      "newIn": "5.0.0"
+      "meaning": "The job card says this action needs the owner's yes first."
     },
     {
       "code": "job_arguments_mismatch",
-      "meaning": "The call's arguments are not the ones its credential signed.",
-      "newIn": "5.0.0"
+      "meaning": "The call's arguments are not the ones its credential signed."
     },
     {
       "code": "job_no_card",
-      "meaning": "The call names a job, and no job card is in its chain.",
-      "newIn": "5.0.0"
+      "meaning": "The call names a job, and no job card is in its chain."
     },
     {
       "code": "job_card_misplaced",
-      "meaning": "A job card sits somewhere other than the first grant of the chain.",
-      "newIn": "5.0.0"
+      "meaning": "A job card sits somewhere other than the first grant of the chain."
     },
     {
       "code": "job_wrong_store",
-      "meaning": "The server counts the job in another place than the one the card names.",
-      "newIn": "5.0.0"
+      "meaning": "The server counts the job in another place than the one the card names."
     },
     {
       "code": "job_store_unavailable",
-      "meaning": "The job's counter could not be read or written.",
-      "newIn": "5.0.0"
+      "meaning": "The job's counter could not be read or written."
     },
     {
       "code": "job_stopped",
-      "meaning": "The owner stopped the job.",
-      "newIn": "5.0.0"
+      "meaning": "The owner stopped the job."
     },
     {
       "code": "job_already_used",
-      "meaning": "This signed call was counted once already.",
-      "newIn": "5.0.0"
+      "meaning": "This signed call was counted once already."
     },
     {
       "code": "job_pass_missing",
-      "meaning": "The call came with no job pass from the card's vitals service, or with a pass that is not for this card.",
-      "newIn": "5.0.0"
+      "meaning": "The call came with no job pass from the card's vitals service, or with a pass that is not for this card."
     },
     {
       "code": "job_pass_wrong_vitals",
-      "meaning": "The job pass is not signed by the vitals service the job card names.",
-      "newIn": "5.0.0"
+      "meaning": "The job pass is not signed by the vitals service the job card names."
     },
     {
       "code": "job_pass_stale",
-      "meaning": "The job pass is more than 30 seconds old, is ahead of the guard's clock, lasts longer than a job pass may, or runs past the end of the card.",
-      "newIn": "5.0.0"
+      "meaning": "The job pass is more than 30 seconds old, is ahead of the guard's clock, lasts longer than a job pass may, or runs past the end of the card."
     },
     {
       "code": "job_session_proof_missing",
-      "meaning": "The call came without a proof by the session key its job pass names.",
-      "newIn": "5.0.0"
+      "meaning": "The call came without a proof by the session key its job pass names."
     },
     {
       "code": "job_session_proof_invalid",
-      "meaning": "The session proof is not by the pass's session key, is for another call, or is too old.",
-      "newIn": "5.0.0"
+      "meaning": "The session proof is not by the pass's session key, is for another call, or is too old."
     },
     {
       "code": "job_paused",
-      "meaning": "The owner paused this agent and any helper it made, or a rule paused this agent and any helper it made after that, or the whole job after agents kept trying. The rest of the job keeps working.",
-      "newIn": "5.0.0"
+      "meaning": "The owner paused this agent and any helper it made, or a rule paused this agent and any helper it made after that, or the whole job after agents kept trying. The rest of the job keeps working."
     },
     {
       "code": "job_frozen",
-      "meaning": "A second copy of this agent's key opened a session of its own, so the vitals service gives it no job pass and counts none of its calls. Only the owner can lift it.",
-      "newIn": "5.0.0"
+      "meaning": "A second copy of this agent's key opened a session of its own, so the vitals service gives it no job pass and counts none of its calls. Only the owner can lift it."
     }
   ],
   "released": {
-    "version": "4.4.1",
-    "next": "5.0.0",
+    "version": "5.0.0",
+    "next": "5.1.0",
     "packages": {
-      "python": "4.4.1",
-      "typescript": "5.4.1",
-      "dotnet": "4.4.0",
-      "swift": "4.4.0"
+      "python": "5.0.0",
+      "typescript": "6.0.0",
+      "dotnet": "5.0.0",
+      "swift": "5.0.0"
     }
   }
 }

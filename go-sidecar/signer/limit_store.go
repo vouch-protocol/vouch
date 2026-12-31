@@ -13,7 +13,7 @@ import (
 )
 
 // Where the running totals behind a limit are kept, and the loop every limit
-// runs (new in the next release). A limit that adds up over time is one small
+// runs (new in sidecar 1.0.0). A limit that adds up over time is one small
 // text record in a LimitStore. The store never adds numbers and never looks
 // inside the text: the Rust core does that. The rules are in
 // core/vouch-core/src/limit_record.rs.

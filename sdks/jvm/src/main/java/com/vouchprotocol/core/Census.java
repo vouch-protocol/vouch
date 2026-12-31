@@ -5,7 +5,7 @@ import static com.vouchprotocol.core.TrustNative.map;
 import java.util.List;
 import java.util.Map;
 
-/** An operator's enrolled devices for one period (new in the next release). */
+/** An operator's enrolled devices for one period (new in 5.0.0). */
 public final class Census {
     private final String operator;
     private final String root;
