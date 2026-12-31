@@ -76,7 +76,8 @@ def _non_negative_number(value: Any, name: str) -> float:
 
 
 def _split_keys(keys: Mapping[str, Any]) -> Tuple[Dict[str, Any], Dict[str, Any]]:
-    """Split ``{did: key}`` into Ed25519 keys and pinned ML-DSA keys.
+    """
+    Split ``{did: key}`` into Ed25519 keys and pinned ML-DSA keys.
 
     A key is the DID's Ed25519 key, or a pin ``{"ed25519": key, "mldsa": key}``.
     """
