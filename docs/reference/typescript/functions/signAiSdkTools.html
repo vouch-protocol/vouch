@@ -22,8 +22,9 @@ runs, or a provider tool) is passed through, since nothing runs here.</p>
 that same copy. The input must be plain JSON values: one that holds a class
 instance, a URL, a Date, a Map or Set, a typed array or a function is
 refused, and the tool does not run.</p>
-<p>Each call's credential carries one signature, Ed25519, when the signer is
-an <code>AgentIdentity</code> or a <code>Signer</code>.</p>
+<p>Each call's credential carries two proofs, Ed25519 and ML-DSA, when the
+signer is an <code>AgentIdentity</code> or a <code>Signer</code>, and the Ed25519 proof alone
+for a helper made with <code>agent.helper()</code> under its job card.</p>
 </div>
 <section class="tsd-panel">
 <h4>Type Parameters</h4>

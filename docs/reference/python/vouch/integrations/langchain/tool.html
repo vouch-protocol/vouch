@@ -102,8 +102,11 @@ tools = sign_tools([search], on_signed=seen.append)
             <div class="docstring"><p>Sign-wrap a list of LangChain tools (or plain functions).</p>
 
 <p>Plain callables are wrapped via the core signer. LangChain tool objects
-(<code>BaseTool</code> / <code>StructuredTool</code>) are signed in place, sync and async
-alike, under the tool's name, and the same object is returned. Tools
+(<code>BaseTool</code> / <code>StructuredTool</code>) come back as signed copies, sync and async
+alike, under the tool's name: give each agent the list signed for it (see
+<code><a href="../../../vouch.html#sign_tools">vouch.autosign.sign_tools()</a></code>). Every argument the model gives is
+signed. The objects LangChain passes itself (the run's callbacks and
+config, LangGraph's runtime) are not. Tools
 loaded from an MCP server send the credential in the request's <code>_meta</code>.</p>
 
 <p>Takes the keywords of <code><a href="../../../vouch.html#signed">vouch.autosign.signed()</a></code>: <code>parent_credential</code> (a

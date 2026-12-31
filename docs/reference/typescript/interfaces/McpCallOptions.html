@@ -32,15 +32,16 @@
 <h3 class="tsd-anchor-link" id="parentcredential"><code class="tsd-tag">Optional</code><span>parent<wbr/>Credential</span><a href="#parentcredential" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <div class="tsd-signature"><span class="tsd-kind-property">parentCredential</span><span class="tsd-signature-symbol">?:</span> <a href="VouchCredential.html" class="tsd-signature-type tsd-kind-interface">VouchCredential</a> <span class="tsd-signature-symbol">|</span> <a href="VouchCredential.html" class="tsd-signature-type tsd-kind-interface">VouchCredential</a><span class="tsd-signature-symbol">[]</span></div>
 <div class="tsd-comment tsd-typography"><p>The grant (or grant chain, root first) to sign under. Left out, it is the
-one the environment variable <code>VOUCH_GRANT</code> names, when there is one.</p>
+one the agent holds (a helper's), else the one the environment variable
+<code>VOUCH_GRANT</code> names, when there is one.</p>
 </div></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="postquantum"><code class="tsd-tag">Optional</code><span>post<wbr/>Quantum</span><a href="#postquantum" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <div class="tsd-signature"><span class="tsd-kind-property">postQuantum</span><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">boolean</span></div>
-<div class="tsd-comment tsd-typography"><p>Sign each call with the ML-DSA key too (default true): two proofs,
-Ed25519 and ML-DSA. <code>false</code> signs with the Ed25519 key alone. An agent
-with no ML-DSA key does not send the call, and the refusal says how to
-add one.</p>
+<div class="tsd-comment tsd-typography"><p>Sign each call with the ML-DSA key too (default true, and false under a
+job card, as <code>signCall</code> signs): two proofs, Ed25519 and ML-DSA. <code>false</code>
+signs with the Ed25519 key alone. An agent with no ML-DSA key does not
+send a call that needs it, and the refusal says how to add one.</p>
 </div></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="target"><code class="tsd-tag">Optional</code><span>target</span><a href="#target" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>

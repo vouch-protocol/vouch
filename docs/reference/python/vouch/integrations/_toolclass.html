@@ -38,7 +38,22 @@
                     <a class="function" href="#put_on_tool">put_on_tool</a>
             </li>
             <li>
-                    <a class="function" href="#signed_methods">signed_methods</a>
+                    <a class="function" href="#args_of">args_of</a>
+            </li>
+            <li>
+                    <a class="function" href="#is_frameworks">is_frameworks</a>
+            </li>
+            <li>
+                    <a class="function" href="#watch">watch</a>
+            </li>
+            <li>
+                    <a class="function" href="#watch_too">watch_too</a>
+            </li>
+            <li>
+                    <a class="function" href="#signed_functions">signed_functions</a>
+            </li>
+            <li>
+                    <a class="function" href="#sign_parts">sign_parts</a>
             </li>
     </ul>
 
@@ -59,10 +74,12 @@
 
                         <div class="docstring"><p>Signing a class-based framework tool (LangChain and CrewAI <code>BaseTool</code>).</p>
 
-<p>The signed methods go on a subclass made for that one tool, and the tool
-becomes an instance of it. A method on a class receives the object it is
-called on, so a copy of the tool (<code>model_copy(update=...)</code>) runs with its
-own fields, and signing a copy again leaves the first tool as it is.</p>
+<p>A tool runs its own <code>_run</code> or <code>_arun</code> when its class has one, else the
+function it was made from. Whichever it is gets signed. A signed method goes
+on a subclass made for that one tool, and the tool becomes an instance of it.
+A method on a class receives the object it is called on, so a copy of the tool
+(<code>model_copy(update=...)</code>) runs with its own fields, and signing a copy
+again leaves the first tool as it is.</p>
 </div>
 
                 
@@ -99,23 +116,107 @@ own fields, and signing a copy again leaves the first tool as it is.</p>
 
 
                 </section>
-                <section id="signed_methods">
+                <section id="args_of">
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">signed_methods</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">tool</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="n">framework_base</span><span class="p">:</span> <span class="nb">type</span>,</span><span class="param">	<span class="n">wrap</span><span class="p">:</span> <span class="n">Callable</span><span class="p">[[</span><span class="n">Callable</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="n">Any</span><span class="p">],</span> <span class="n">Tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="o">...</span><span class="p">]],</span> <span class="n">Callable</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span>,</span><span class="param">	<span class="n">options</span><span class="p">:</span> <span class="nb">bool</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Callable</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span>:</span></span>
+        <span class="name">args_of</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">tool</span><span class="p">:</span> <span class="n">Any</span></span><span class="return-annotation">) -> <span class="n">Any</span>:</span></span>
 
         
     </div>
-    <a class="headerlink" href="#signed_methods"></a>
+    <a class="headerlink" href="#args_of"></a>
     
-            <div class="docstring"><p>The tool's own <code>_run</code> and <code>_arun</code>, signed, for <code><a href="#put_on_tool">put_on_tool()</a></code>;
-empty when they are signed already and there are no <code>options</code>.</p>
+            <div class="docstring"><p>The JSON Schema of the arguments the tool lists (<code>args_schema</code>), as
+far as their names go. None when it lists none.</p>
+</div>
 
-<p>A method the tool inherits from <code>framework_base</code> is left out: it runs
-the other one, which is then signed once. <code>wrap(function, skip)</code> makes
-the signing wrapper, in place of the one <code>function</code> may be; <code>skip</code>
-names the parameters that are not arguments of the call.</p>
+
+                </section>
+                <section id="is_frameworks">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">is_frameworks</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">tool</span><span class="p">:</span> <span class="n">Any</span>, </span><span class="param"><span class="n">name</span><span class="p">:</span> <span class="nb">str</span>, </span><span class="param"><span class="n">package</span><span class="p">:</span> <span class="nb">str</span></span><span class="return-annotation">) -> <span class="nb">bool</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#is_frameworks"></a>
+    
+            <div class="docstring"><p>Whether the method <code>name</code> of <code>tool</code> is the framework's own, and
+not one that a class of yours, or the object itself, puts in its place.</p>
+</div>
+
+
+                </section>
+                <section id="watch">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">watch</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">tool</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="n">entries</span><span class="p">:</span> <span class="n">Iterable</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>,</span><span class="param">	<span class="n">package</span><span class="p">:</span> <span class="nb">str</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Callable</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#watch"></a>
+    
+            <div class="docstring"><p>Methods for <code><a href="#put_on_tool">put_on_tool()</a></code> that watch a tool whose class has a way
+of its own to run it: one that replaces one of <code>entries</code>, what the
+framework calls. Such a method usually goes on to the signed <code>_run</code>. One
+that did the work itself is found out when it answers: no signed call was
+made, or it was refused. The log says so, and with a <code>guard=</code> the answer
+is held back. Empty for a tool that runs the framework's way.</p>
+</div>
+
+
+                </section>
+                <section id="watch_too">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">watch_too</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">tool</span><span class="p">:</span> <span class="n">Any</span>, </span><span class="param"><span class="n">entries</span><span class="p">:</span> <span class="n">Iterable</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>, </span><span class="param"><span class="n">package</span><span class="p">:</span> <span class="nb">str</span></span><span class="return-annotation">) -> <span class="n">Any</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#watch_too"></a>
+    
+            <div class="docstring"><p><code>tool</code>, that <code>sign_tools()</code> leaves as it is because its function or
+its <code>_run</code> is signed already, watched as <code><a href="#watch">watch()</a></code> says.</p>
+</div>
+
+
+                </section>
+                <section id="signed_functions">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">signed_functions</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">tool</span><span class="p">:</span> <span class="n">Any</span>, </span><span class="param"><span class="n">framework_base</span><span class="p">:</span> <span class="nb">type</span>, </span><span class="param"><span class="n">package</span><span class="p">:</span> <span class="nb">str</span></span><span class="return-annotation">) -> <span class="n">List</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#signed_functions"></a>
+    
+            <div class="docstring"><p>The functions a class-based framework tool runs.</p>
+</div>
+
+
+                </section>
+                <section id="sign_parts">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">sign_parts</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">tool</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="n">framework_base</span><span class="p">:</span> <span class="nb">type</span>,</span><span class="param">	<span class="n">package</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">wrap</span><span class="p">:</span> <span class="n">Callable</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="n">Callable</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span>,</span><span class="param">	<span class="n">options</span><span class="p">:</span> <span class="nb">bool</span></span><span class="return-annotation">) -> <span class="n">Tuple</span><span class="p">[</span><span class="nb">bool</span><span class="p">,</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Callable</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]]</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#sign_parts"></a>
+    
+            <div class="docstring"><p>Sign what the tool runs. Returns whether anything on the object itself
+was signed, and the signed methods for <code><a href="#put_on_tool">put_on_tool()</a></code>. Both are empty
+when it is signed already and there are no <code>options</code>.</p>
+
+<p><code>wrap(function, skip=(), inside=())</code> makes the signing wrapper, in place
+of the one <code>function</code> may be; <code>skip</code> names the parameters that are not
+arguments of the call. <code>inside</code> are the signed functions and methods it
+may go on to: it hands them its credential, so one call is signed once.</p>
 </div>
 
 
