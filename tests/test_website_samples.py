@@ -70,6 +70,8 @@ PENDING = {
 
 #: text only that sample holds -> setup of its own, where the shared names differ.
 OWN_SETUP = {
+    # The page runs `vouch init` alone first, and this program writes the policy itself.
+    "you = sys.argv[1]": "import os\nos.remove('vouch-policy.json')\n",
     # The FAQ's helper sample, with or without post_quantum=False (the default).
     'lead.helper(actions=["look_up_customer"], parent_credential=card': (
         "from vouch import AgentIdentity, Guard\n"
@@ -158,8 +160,9 @@ OWN_POLICY = {
     ),
 }
 
-#: text only that sample holds -> the arguments the page's commands pass it.
-ARGUMENTS = {"you = sys.argv[1]": ["did:web:you.example.com"]}
+#: text only that sample holds -> the arguments the page's commands pass it, where
+#: "<did>" stands for the saved identity's DID.
+ARGUMENTS = {"you = sys.argv[1]": ["<did>"]}
 
 #: text only that sample holds -> the `vouch policy init` words its page gives,
 #: where "<did>" stands for the saved identity's DID.
@@ -306,6 +309,7 @@ def _run(sample: Sample, code: str, folder: Path, prepared: bool) -> subprocess.
         PYTHONPATH=str(REPO),
         PYTHON_KEYRING_BACKEND="keyring.backends.null.Keyring",
     )
+    did = "did:web:you.example.com"
     if prepared:  # the commands the guides have the reader run first
         cli = [sys.executable, "-m", "vouch.cli"]
         shim = folder / "bin"
@@ -331,16 +335,15 @@ def _run(sample: Sample, code: str, folder: Path, prepared: bool) -> subprocess.
             (w for marker, w in OWN_COMMANDS.items() if marker in sample.code),
             "--root yourcompany.com --target billing-api",
         )
-        if "<did>" in words:
-            words = words.replace("<did>", command("whoami"))
-        command("policy", "init", "vouch-policy.json", *words.split())
+        did = command("whoami")
+        command("policy", "init", "vouch-policy.json", *words.replace("<did>", did).split())
         for marker, policy in OWN_POLICY.items():
             if marker in sample.code:
                 (folder / "vouch-policy.json").write_text(policy)
     (folder / "sample.py").write_text(_program(code))
+    arguments = next((a for marker, a in ARGUMENTS.items() if marker in sample.code), [])
     return subprocess.run(
-        [sys.executable, "sample.py"]
-        + next((a for marker, a in ARGUMENTS.items() if marker in sample.code), []),
+        [sys.executable, "sample.py"] + [a.replace("<did>", did) for a in arguments],
         cwd=folder,
         env=env,
         capture_output=True,
