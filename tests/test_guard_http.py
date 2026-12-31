@@ -17,7 +17,7 @@ from _guard_kit import identity, policy
 from vouch._help import help_for
 from vouch.exceptions import PolicyError
 from vouch.guard import Guard, http_resource
-from vouch.replay import MemoryNonceTracker
+from vouch.replay import MemoryReplayStore
 
 TARGET = "api"
 GRAPHQL = "https://api.acme.example/v1/graphql"
@@ -27,7 +27,7 @@ def make_guard(trust, rules=None, store=None, **sections):
     rules = rules or [{"did": "*", "allow": [{"action": "*", "resource": "**"}]}]
     sections.setdefault("checks", {"revocation": False})
     return Guard(
-        policy(trust, rules, target=TARGET, **sections), replay_store=store or MemoryNonceTracker()
+        policy(trust, rules, target=TARGET, **sections), replay_store=store or MemoryReplayStore()
     )
 
 
@@ -53,11 +53,11 @@ def app():
 
         @api.post("/charge")
         async def charge(passport=Depends(route_guard(**route))):  # noqa: B008
-            return {"iss": passport.iss}
+            return {"iss": passport.issuer}
 
         @api.get("/items")
         async def items(passport=Depends(route_guard())):  # noqa: B008
-            return {"iss": passport.iss}
+            return {"iss": passport.issuer}
 
         return TestClient(api, raise_server_exceptions=False)
 
@@ -612,7 +612,9 @@ def test_hasura_org_roles_are_exact_dids_and_prefixes_whole_labels():
     )
 
     def role(iss):
-        return webhook._role(SimpleNamespace(iss=iss, delegation_chain=[], reputation_score=None))
+        return webhook._role(
+            SimpleNamespace(issuer=iss, delegation_chain=[], reputation_score=None)
+        )
 
     assert role("did:web:acme.com") == "acme_admin"
     assert role("did:web:acme.com:u:mallory") != "acme_admin"
@@ -630,7 +632,7 @@ def test_hasura_delegation_is_evaluated_before_org_roles():
         roles=RoleMapping(org_roles={"did:web:acme.com": "acme_admin"}, delegated_role="narrow"),
     )
     passport = SimpleNamespace(
-        iss="did:web:acme.com", delegation_chain=[object()], reputation_score=None
+        issuer="did:web:acme.com", delegation_chain=[object()], reputation_score=None
     )
     assert webhook._role(passport) == "narrow"
 
@@ -667,7 +669,7 @@ def test_hasura_a_revoked_root_stops_its_delegates(asynchronous):
             target=TARGET,
             checks={"revocation": False},
         ),
-        replay_store=MemoryNonceTracker(),
+        replay_store=MemoryReplayStore(),
         revocation_registry=_Registry({root_did}),
     )
     webhook = HasuraWebhook(guard, resource=GRAPHQL)
@@ -690,7 +692,7 @@ def test_hasura_an_unrevoked_chain_passes_and_a_silent_registry_refuses():
                 target=TARGET,
                 checks={"revocation": False},
             ),
-            replay_store=MemoryNonceTracker(),
+            replay_store=MemoryReplayStore(),
             revocation_registry=registry,
         )
 

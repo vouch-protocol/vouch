@@ -183,6 +183,10 @@ type BuildConformanceAttestationOptions struct {
 	Report       map[string]any
 	ValidSeconds int
 	AttestedAt   time.Time
+	// PostQuantum says whether the credential carries the ML-DSA proof beside
+	// the Ed25519 one. nil, the default, means yes, so the signer needs its
+	// ML-DSA key. signer.Bool(false) signs with the Ed25519 key alone.
+	PostQuantum *bool
 }
 
 // BuildConformanceAttestation builds a signed point-in-time conformance
@@ -194,7 +198,7 @@ func BuildConformanceAttestation(s *signer.Signer, opts BuildConformanceAttestat
 	if _, err := windowArgs(p, opts.AttestedAt, opts.ValidSeconds, "validFrom"); err != nil {
 		return nil, err
 	}
-	return build(s, "build_conformance_attestation", withParams(p))
+	return build(s, "build_conformance_attestation", withParams(p), opts.PostQuantum)
 }
 
 // VerifyConformanceAttestationOptions configures VerifyConformanceAttestation.

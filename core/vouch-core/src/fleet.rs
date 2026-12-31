@@ -80,7 +80,7 @@ pub struct FleetOptions<'a> {
     /// issuer must be here. Its DIDs are the trusted starting points of any
     /// embedded delegation chain, and its keys resolve later issuers and
     /// embedded grants before a `did:key` is decoded.
-    pub trusted_roots: &'a BTreeMap<String, Vec<u8>>,
+    pub trusted_root: &'a BTreeMap<String, Vec<u8>>,
     /// Revoked identifiers: device DIDs and credential ids. A chain whose
     /// issuer, credential id or delegatee is listed is refused.
     pub revoked: &'a [String],
@@ -105,6 +105,16 @@ pub struct FleetOptions<'a> {
     /// its leaf. `None` means no depth limit (there is no default one). The
     /// size budget ([`attenuation::MAX_CHAIN_BYTES`]) always holds.
     pub max_depth: Option<usize>,
+    /// ML-DSA public keys by DID: the issuers whose ML-DSA key you pinned. A
+    /// did:key names only its Ed25519 key, so a post-quantum credential or
+    /// grant needs its issuer's ML-DSA key here. A credential whose issuer
+    /// has a key here must carry a valid ML-DSA proof under it, even with
+    /// `require_post_quantum` off.
+    pub mldsa_keys: Option<&'a BTreeMap<String, Vec<u8>>>,
+    /// Refuse a credential, or a grant embedded in one, that carries no
+    /// post-quantum proof. Every SDK sets it by default; `false` accepts
+    /// Ed25519-only chains from issuers whose ML-DSA key is not known.
+    pub require_post_quantum: bool,
 }
 
 /// The outcome of verifying a fleet chain.
@@ -220,7 +230,7 @@ fn embedded_grants(cred: &Value) -> Vec<&Value> {
 fn status_ok(cred: &Value, cred_key: &[u8], opts: &FleetOptions) -> bool {
     let mut checked: Vec<(&Value, Option<Vec<u8>>)> = vec![(cred, Some(cred_key.to_vec()))];
     for grant in embedded_grants(cred) {
-        let key = issuer_of(grant).and_then(|i| opts.trusted_roots.get(&i).cloned());
+        let key = issuer_of(grant).and_then(|i| opts.trusted_root.get(&i).cloned());
         checked.push((grant, key));
     }
     for (c, key) in checked {
@@ -260,11 +270,13 @@ fn verification_code(
     let entry = |key: &Vec<u8>| decision::KeyEntry::Ed25519(key.clone());
     let mut input = decision::DecisionInput::new(cred.clone(), opts.now_iso);
     input.clock_skew_seconds = opts.clock_skew_seconds;
+    input.require_post_quantum = opts.require_post_quantum;
+    input.mldsa_keys = opts.mldsa_keys.cloned().unwrap_or_default();
     input.public_key = given.map(entry);
-    input.trusted_roots = Some(decision::TrustedRoots {
-        dids: opts.trusted_roots.keys().cloned().collect(),
+    input.trusted_root = Some(decision::TrustedRoot {
+        dids: opts.trusted_root.keys().cloned().collect(),
         keys: opts
-            .trusted_roots
+            .trusted_root
             .iter()
             .map(|(did, key)| (did.clone(), entry(key)))
             .collect(),
@@ -432,12 +444,14 @@ pub fn verify_delegated_chain(credentials: &[Value], opts: &FleetOptions) -> Fle
     }
     let is_revoked = |id: &str| opts.revoked.iter().any(|r| r == id);
     let is_revoked: &dyn Fn(&str) -> bool = &is_revoked;
-    let root_dids: Vec<String> = opts.trusted_roots.keys().cloned().collect();
+    let root_dids: Vec<String> = opts.trusted_root.keys().cloned().collect();
     // The embedded delegation chain starts at the fleet's root, so the fleet's
     // trusted roots are the chain's trusted starting points.
     let chain_opts = ChainOptions {
-        trusted_roots: Some(&root_dids),
-        grant_keys: Some(opts.trusted_roots),
+        trusted_root: Some(&root_dids),
+        grant_keys: Some(opts.trusted_root),
+        mldsa_keys: opts.mldsa_keys,
+        require_pq: opts.require_post_quantum,
         max_depth: opts.max_depth,
         ..Default::default()
     };
@@ -453,11 +467,11 @@ pub fn verify_delegated_chain(credentials: &[Value], opts: &FleetOptions) -> Fle
         };
         // The root anchor must be explicitly trusted. Later links resolve
         // their key from the trusted roots if present, otherwise by DID.
-        let given = opts.trusted_roots.get(&issuer);
+        let given = opts.trusted_root.get(&issuer);
         if index == 0 && given.is_none() {
             return FleetResult::refused(
                 format!(
-                    "root issuer {} is not in trusted_roots",
+                    "root issuer {} is not in trusted_root",
                     py_repr_str(&issuer)
                 ),
                 Some("untrusted_principal"),
@@ -481,10 +495,12 @@ pub fn verify_delegated_chain(credentials: &[Value], opts: &FleetOptions) -> Fle
         let Some(key) = key else {
             return failed();
         };
-        let verdict = credentials::verify_with_keys(
+        let mldsa = opts.mldsa_keys.and_then(|keys| keys.get(&issuer));
+        let verdict = credentials::verify_with_keys_required(
             cred,
             &key,
-            None,
+            mldsa.map(Vec::as_slice),
+            opts.require_post_quantum,
             opts.now_iso,
             opts.clock_skew_seconds,
             &ChainOptions {
@@ -496,17 +512,18 @@ pub fn verify_delegated_chain(credentials: &[Value], opts: &FleetOptions) -> Fle
             Ok((r, _)) if r.is_valid() => {}
             Ok((r, _)) => {
                 // A post-quantum proof with only an Ed25519 key given for its
-                // issuer: the reference raises MissingMLDSA44KeyError, once
+                // issuer: the reference raises MissingMLDSAKeyError, once
                 // the key is a usable Ed25519 key (an unusable one fails first).
                 if given.is_some()
+                    && mldsa.is_none()
                     && crate::keys::strict_verifying_key(&key).is_ok()
                     && r.time_valid
                     && !r.proof_valid
                     && post_quantum_proof(cred)
                 {
                     return FleetResult {
-                        code: code_in_chain(decision::MISSING_MLDSA44_KEY, role),
-                        ..FleetResult::fail(format!("credential {index} needs an ML-DSA-44 key"))
+                        code: code_in_chain(decision::MISSING_MLDSA_KEY, role),
+                        ..FleetResult::fail(format!("credential {index} needs an ML-DSA key"))
                     };
                 }
                 return failed();
@@ -549,7 +566,7 @@ pub fn verify_delegated_chain(credentials: &[Value], opts: &FleetOptions) -> Fle
         .map(String::from)
     {
         let key = opts
-            .trusted_roots
+            .trusted_root
             .get(&delegatee)
             .cloned()
             .or_else(|| crate::keys::did_key_to_ed25519(&delegatee).ok());
@@ -724,7 +741,7 @@ mod tests {
         verify_delegated_chain(
             creds,
             &FleetOptions {
-                trusted_roots: roots,
+                trusted_root: roots,
                 revoked,
                 now_iso: NOW,
                 clock_skew_seconds: 30,
@@ -734,6 +751,8 @@ mod tests {
                 check_status: true,
                 status_lists: None,
                 max_depth: None,
+                mldsa_keys: None,
+                require_post_quantum: false,
             },
         )
     }
@@ -1111,7 +1130,7 @@ mod tests {
                 &BTreeMap::new(),
                 &[]
             )),
-            "root issuer 'did:web:root.example' is not in trusted_roots"
+            "root issuer 'did:web:root.example' is not in trusted_root"
         );
         // The root's key is the map's: a wrong one fails verification.
         let mut wrong = BTreeMap::new();
@@ -1274,7 +1293,7 @@ mod tests {
     #[cfg_attr(not(feature = "std"), ignore = "needs a random source (std)")]
     fn a_post_quantum_root_grant_needs_its_mldsa_key() {
         let f = fleet();
-        let ml = crate::pq::MlDsa44KeyPair::generate().unwrap();
+        let ml = crate::pq::MlDsaKeyPair::generate(crate::pq::MlDsaLevel::L44).unwrap();
         let body = crate::credentials::build_vouch_credential(&opts(
             &f.root,
             intent(
@@ -1311,7 +1330,7 @@ mod tests {
                 &roots(&[&f.root]),
                 &[]
             )),
-            "credential 0 needs an ML-DSA-44 key"
+            "credential 0 needs an ML-DSA key"
         );
         // A trusted key that is not a usable Ed25519 key fails first, as in
         // the reference.
@@ -1342,7 +1361,7 @@ mod tests {
             verify_delegated_chain(
                 &creds,
                 &FleetOptions {
-                    trusted_roots: &roots,
+                    trusted_root: &roots,
                     revoked: &[],
                     now_iso: NOW,
                     clock_skew_seconds: 30,
@@ -1352,6 +1371,8 @@ mod tests {
                     check_status: true,
                     status_lists: None,
                     max_depth: None,
+                    mldsa_keys: None,
+                    require_post_quantum: false,
                 },
             )
         };
@@ -1403,7 +1424,7 @@ mod tests {
         let with_status = sign_vouch_credential(&o, &f.root.seed, &proof(&f.root)).unwrap();
         let creds = [with_status, good];
         let base = FleetOptions {
-            trusted_roots: &roots,
+            trusted_root: &roots,
             revoked: &[],
             now_iso: NOW,
             clock_skew_seconds: 30,
@@ -1413,6 +1434,8 @@ mod tests {
             check_status: true,
             status_lists: None,
             max_depth: None,
+            mldsa_keys: None,
+            require_post_quantum: false,
         };
         assert_eq!(
             verify_delegated_chain(&creds, &base).reason.as_deref(),

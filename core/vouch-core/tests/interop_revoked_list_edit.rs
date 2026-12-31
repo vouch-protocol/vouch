@@ -209,9 +209,23 @@ fn two_writers_at_once_lose_no_entry() {
         for did in &dids {
             let policy = policy.display().to_string();
             scope.spawn(move || {
-                let answer =
-                    rules_json(&json!({"fn": "revoke", "policy": policy, "what": did})).unwrap();
-                assert_eq!(answer["changed"], json!(true), "{answer}");
+                // A writer told the folder is busy changed nothing, and does
+                // what the refusal says: tries again. Up to 60 s, so a machine
+                // busy with other work is not taken for a stuck holder.
+                let until = std::time::Instant::now() + std::time::Duration::from_secs(60);
+                loop {
+                    let answer =
+                        rules_json(&json!({"fn": "revoke", "policy": policy, "what": did}))
+                            .unwrap();
+                    let busy = answer["error"]
+                        .as_str()
+                        .is_some_and(|e| e.starts_with("another program keeps the folder"));
+                    if busy && std::time::Instant::now() < until {
+                        continue;
+                    }
+                    assert_eq!(answer["changed"], json!(true), "{answer}");
+                    break;
+                }
             });
         }
     });
@@ -304,11 +318,21 @@ mod sdk {
     use super::*;
     use vouch_core::sdk::{AgentIdentity, Call, Guard, Policy, Rules};
 
+    /// The agent's two public keys, as the policy file pins them. A did:key
+    /// names only the Ed25519 key, so the ML-DSA key is pinned beside it.
+    fn pins(agent: &AgentIdentity) -> Value {
+        let ml = agent.mldsa_public_key().unwrap();
+        json!({agent.did(): {
+            "ed25519": vouch_core::multikey::encode_ed25519_public(&agent.public_key()).unwrap(),
+            "mldsa": vouch_core::multikey::encode_mldsa_public(&ml).unwrap(),
+        }})
+    }
+
     fn server(agent: &AgentIdentity) -> (Guard, PathBuf) {
         let dir = folder("sdk");
         let policy = dir.join("vouch-policy.json");
         let text = json!({
-            "version": 1, "target": "crm", "trust": {"issuers": [agent.did()]},
+            "version": 1, "target": "crm", "trust": {"issuers": [agent.did()], "keys": pins(agent)},
             "rules": [{"did": agent.did(), "allow": [{"action": "read", "resource": "customers/**"}]}],
         });
         write(&policy, &format!("{text:#}\n"), 0o600);

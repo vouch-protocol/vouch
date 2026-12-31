@@ -20,7 +20,9 @@ it is registered (``@mcp.tool()``, ``mcp.add_tool(fn)``, ``FastMCP(tools=[...])`
 The credential travels in the request's ``_meta`` under
 ``com.vouch-protocol/credential``, out of the model's sight; a client that
 cannot set ``_meta`` passes it as the optional ``credential`` argument. A
-LivePass travels in ``_meta`` under ``com.vouch-protocol/live-pass``.
+LivePass travels in ``_meta`` under ``com.vouch-protocol/live-pass``, and the
+session proof of a call under a card counted at a vitals service under
+``com.vouch-protocol/session-proof``.
 
 Each call is checked before anything of the server's own runs: before the SDK
 reads its arguments (and so before a validator of the tool's), before an
@@ -45,7 +47,7 @@ Every guarded tool's listing says what to sign, in its ``_meta`` under
 ``com.vouch-protocol/intent``: ``{"resource": "reports/{path}"}`` for a
 template, ``{"arguments": "all"}`` for a tool that signs all its arguments, and
 ``"amount"`` beside either when the tool names one. A ``resource=`` function
-says nothing there, as only the server can run it. ``Agent.call`` reads this
+says nothing there, as only the server can run it. ``AgentIdentity.call`` reads this
 listing and signs exactly what it says.
 
 ``guard_server(server, guard=...)`` guards a server that is already built: an
@@ -105,6 +107,7 @@ from vouch.verifier import showable_did
 
 from vouch.guard._engine import (
     DETAIL_OWN_CREDENTIAL,
+    RepeatedLines,
     REASON_ALREADY_USED,
     REASON_NO_CREDENTIAL,
     REASON_NOT_PROTECTED,
@@ -122,6 +125,7 @@ from vouch.guard._resource import (
     CREDENTIAL_META_KEY,
     INTENT_META_KEY,
     LIVE_PASS_META_KEY,
+    SESSION_PROOF_META_KEY,
     Amount,
     args_digest,
     call_resource,
@@ -442,8 +446,13 @@ def _not_protected(name: str, detail: Optional[str] = None) -> Decision:
     shown = f"{REASON_NOT_PROTECTED} ({detail})" if detail else REASON_NOT_PROTECTED
     # The caller chose the name, so the log shows its digest (as the guard's
     # own line does for every refused call).
-    logger.warning("DENY   -  %s  -  %s", log_digest(name), shown)
+    digest = log_digest(name)
+    _NOT_PROTECTED_LINES.say((digest, shown), "DENY   -  %s  -  %s", digest, shown)
     return Decision(False, REASON_NOT_PROTECTED, detail)
+
+
+#: The same "not protected" refusal again is counted, not repeated.
+_NOT_PROTECTED_LINES = RepeatedLines(logger)
 
 
 # -- what the server tells an agent when it connects -----------------------------
@@ -700,7 +709,7 @@ async def _say_listed(
         return decision
     # The identity the guard verified for this call, for keeping the names.
     passport = decision.passport
-    identity = getattr(passport, "iss", None) if passport is not None else None
+    identity = getattr(passport, "issuer", None) if passport is not None else None
     if not await _listed(lowlevel, name, context, identity, peer):
         return decision
     told = _TOLD.setdefault(guard, set())
@@ -1381,6 +1390,7 @@ class FastMCP(_BaseServer):  # type: ignore[misc, valid-type]
                 target=self._vouch_target,
                 transport="mcp",
                 live_pass=_meta_value(meta, LIVE_PASS_META_KEY),
+                session_proof=_meta_value(meta, SESSION_PROOF_META_KEY),
                 log_args=digest,
                 peer_spiffe_id=_peer_of(self._vouch_peer, context),
             )
@@ -1787,6 +1797,7 @@ def _wrap(
             target=target,
             transport="mcp",
             live_pass=_meta_value(meta, LIVE_PASS_META_KEY),
+            session_proof=_meta_value(meta, SESSION_PROOF_META_KEY),
             log_resource=shown,
             log_args=digest,
             resource_error=error,
@@ -2731,6 +2742,7 @@ def guard_server(
             target=target,
             transport="mcp",
             live_pass=_meta_value(meta, LIVE_PASS_META_KEY),
+            session_proof=_meta_value(meta, SESSION_PROOF_META_KEY),
             log_resource=_log_resource(value if given and not error else None),
             log_args=digest,
             resource_error=error,

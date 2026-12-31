@@ -57,17 +57,25 @@ public class HttpGuardTests
         };
     }
 
-    private static HttpGuard Gate(string did, IEnumerable<string> allow, string target, int maxBytes, GuardOptions? options = null)
+    // A guard for one agent. It pins both of the agent's keys and asks for both proofs. With options that check
+    // the caller's workload, the binding carries the Ed25519 proof alone, so the guard takes that alone, as in
+    // GuardCallsTests.
+    private static HttpGuard Gate(AgentIdentity agent, IEnumerable<string> allow, string target, int maxBytes, GuardOptions? options = null)
     {
+        string did = agent.Did;
         var allowed = new JsonArray(allow.Select(r => (JsonNode)new JsonObject { ["action"] = "*", ["resource"] = r }).ToArray());
+        var trust = new JsonObject { ["issuers"] = new JsonArray(did) };
+        var credential = new JsonObject { ["maxBytes"] = maxBytes };
+        if (options is null) trust["keys"] = PinnedKeys.Node(agent);
+        else credential["requirePostQuantum"] = false;
         var policy = new JsonObject
         {
             ["version"] = 1,
             ["target"] = target,
-            ["trust"] = new JsonObject { ["issuers"] = new JsonArray(did) },
+            ["trust"] = trust,
             ["rules"] = new JsonArray(new JsonObject { ["did"] = did, ["allow"] = allowed }),
             ["checks"] = new JsonObject { ["revocation"] = false },
-            ["credential"] = new JsonObject { ["maxBytes"] = maxBytes },
+            ["credential"] = credential,
         };
         return new HttpGuard(new Guard(Policy.FromJson(policy.ToJsonString()),
             options ?? new GuardOptions { ReplayStore = new MemoryReplayStore(), Log = _ => { } }));
@@ -85,21 +93,34 @@ public class HttpGuardTests
         foreach (JsonNode? c in cases)
         {
             string name = c!["name"]!.GetValue<string>();
-            JsonObject keys = JsonNode.Parse(Vouch.GenerateEd25519())!.AsObject();
-            string seed = keys["seed_b64"]!.GetValue<string>(), did = keys["did_key"]!.GetValue<string>();
-            AgentIdentity agent = AgentIdentity.Load(did, seed, keys["public_b64"]!.GetValue<string>());
             JsonNode? peer = c["peer"];
-            GuardOptions? options = peer is null ? null : CheckingTheWorkload(did, seed, vector["peer"]!);
+            AgentIdentity agent;
+            GuardOptions? options = null;
+            string credential;
+            if (peer is null)
+            {
+                // Both keys, both pinned, both proofs.
+                agent = AgentIdentity.Create();
+                credential = agent.Sign(action, target, c["sign"]!.GetValue<string>());
+            }
+            else
+            {
+                // The workload binding is signed with the Ed25519 seed alone.
+                JsonObject keys = JsonNode.Parse(Vouch.GenerateEd25519())!.AsObject();
+                string seed = keys["seed_b64"]!.GetValue<string>(), did = keys["did_key"]!.GetValue<string>();
+                agent = AgentIdentity.Load(did, seed, keys["public_b64"]!.GetValue<string>());
+                options = CheckingTheWorkload(did, seed, vector["peer"]!);
+                credential = agent.Sign(action, target, c["sign"]!.GetValue<string>(), new SignOptions { PostQuantum = false });
+                workloadCases++;
+            }
             byte[][]? chain = peer?["chain"]?.AsArray().Select(p => Der(p!.GetValue<string>())).ToArray();
-            if (peer is not null) workloadCases++;
-            string credential = agent.Sign(action, target, c["sign"]!.GetValue<string>());
             JsonNode request = c["request"]!, route = c["route"]!, want = c["expect"]!;
             var headers = request["headers"]!.AsArray()
                 .Select(h => new KeyValuePair<string, string>(h![0]!.GetValue<string>(), h[1]!.GetValue<string>())).ToList();
             int copies = c["credential"]!.GetValue<string>() switch { "header" => 1, "twice" => 2, _ => 0 };
             for (int i = 0; i < copies; i++) headers.Add(new("Vouch-Credential", credential));
             byte[] body = Encoding.UTF8.GetBytes(request["body"]?.GetValue<string>() ?? "");
-            HttpDecision d = Gate(agent.Did, c["allow"]!.AsArray().Select(a => a!.GetValue<string>()), target, maxBytes, options).Check(
+            HttpDecision d = Gate(agent, c["allow"]!.AsArray().Select(a => a!.GetValue<string>()), target, maxBytes, options).Check(
                 new HttpCall
                 {
                     Method = request["method"]!.GetValue<string>(),
@@ -128,7 +149,7 @@ public class HttpGuardTests
     public void AnAmountIsReadFromTheBody()
     {
         AgentIdentity agent = AgentIdentity.Create();
-        HttpGuard http = Gate(agent.Did, new[] { "**" }, "api", 4096);
+        HttpGuard http = Gate(agent, new[] { "**" }, "api", 4096);
         byte[] body = Encoding.UTF8.GetBytes("{\"total\":5}");
         var call = new HttpCall
         {
@@ -148,7 +169,7 @@ public class HttpGuardTests
     public void APostWithNoBodyReaderIsRefused()
     {
         AgentIdentity agent = AgentIdentity.Create();
-        HttpGuard http = Gate(agent.Did, new[] { "**" }, "api", 4096);
+        HttpGuard http = Gate(agent, new[] { "**" }, "api", 4096);
         var call = new HttpCall
         {
             Method = "POST",

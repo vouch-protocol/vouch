@@ -24,10 +24,10 @@ func readVector(t *testing.T, parts ...string) []byte {
 // post-quantum profile is required.
 func TestProofSetVector(t *testing.T) {
 	var v struct {
-		Now              string `json:"now"`
-		PublicKey        string `json:"publicKey"`
-		MLDSA44PublicKey string `json:"mldsa44PublicKey"`
-		Cases            []struct {
+		Now            string `json:"now"`
+		PublicKey      string `json:"publicKey"`
+		MLDSAPublicKey string `json:"mldsaPublicKey"`
+		Cases          []struct {
 			Name       string         `json:"name"`
 			Credential map[string]any `json:"credential"`
 			Valid      bool           `json:"valid"`
@@ -43,9 +43,9 @@ func TestProofSetVector(t *testing.T) {
 	if err != nil || alg != "Ed25519" {
 		t.Fatalf("publicKey: %s %v", alg, err)
 	}
-	alg, mlRaw, err := MultikeyDecode(v.MLDSA44PublicKey)
+	alg, mlRaw, err := MultikeyDecode(v.MLDSAPublicKey)
 	if err != nil || alg != "ML-DSA-44" {
-		t.Fatalf("mldsa44PublicKey: %s %v", alg, err)
+		t.Fatalf("mldsaPublicKey: %s %v", alg, err)
 	}
 	var mlKey mldsa44.PublicKey
 	if err := mlKey.UnmarshalBinary(mlRaw); err != nil {
@@ -53,7 +53,7 @@ func TestProofSetVector(t *testing.T) {
 	}
 	for _, c := range v.Cases {
 		t.Run(c.Name, func(t *testing.T) {
-			ok, _, err := VerifyWith(c.Credential, WithPublicKey(edKey), WithMLDSA44PublicKey(&mlKey), WithNow(v.Now), WithoutReplayStore())
+			ok, _, err := VerifyWith(c.Credential, WithPublicKey(edKey), WithMLDSAPublicKey(&mlKey), WithNow(v.Now), WithoutReplayStore())
 			if err != nil {
 				t.Fatalf("caller error: %v", err)
 			}

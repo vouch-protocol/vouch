@@ -14,8 +14,8 @@ final class GrantStarTests: XCTestCase {
     }
 
     func testDelegateMatchesTheSharedVector() throws {
-        let agent = try VouchAgent.create()
-        let to = try VouchAgent.create().did
+        let agent = try AgentIdentity.create()
+        let to = try AgentIdentity.create().did
         var refused = 0
         var granted = 0
         for one in try cases() {
@@ -25,7 +25,7 @@ final class GrantStarTests: XCTestCase {
                 XCTAssertThrowsError(
                     try agent.delegate(to: to, action: "read", target: "files", resource: resource), resource
                 ) { thrown in
-                    guard case CoreError.Core(let message) = thrown else {
+                    guard case VouchError.Core(let message) = thrown else {
                         return XCTFail("\(resource): \(thrown)")
                     }
                     XCTAssertEqual(message, error, resource)

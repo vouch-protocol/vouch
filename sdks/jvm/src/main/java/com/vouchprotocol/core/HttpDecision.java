@@ -1,6 +1,6 @@
 package com.vouchprotocol.core;
 
-/** The answer on one request (new in the next release). */
+/** The answer on one request (new in 5.1.0). */
 public final class HttpDecision {
     private final Decision decision;
     private final int status;

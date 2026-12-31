@@ -6,11 +6,13 @@
 #include <filesystem>
 #include <fstream>
 #include <map>
+#include <memory>
 #include <sstream>
 #include <string>
 #include <thread>
 #include <vector>
 
+#include "pinned_keys.hpp"
 #include "vouch_http_guard.hpp"
 
 namespace fs = std::filesystem;
@@ -59,8 +61,13 @@ static void check_workload(vouch::GuardOptions& options, const std::string& did,
   options.peer_certificate = std::make_shared<const vouch::PeerCertificate>(bundles);
 }
 
+// A guard for one agent. With `agent`, the guard pins both of its keys and
+// asks for both proofs. With `peer`, it checks the caller's workload; the
+// binding there carries the Ed25519 proof alone, so the guard takes that
+// alone, as in test_guard_calls.cpp.
 static vouch::Guard guard_for(const std::string& did, const Json& allow, const std::string& target,
-                              int64_t max_bytes, const std::string& seed = "", const Json* peer = nullptr) {
+                              int64_t max_bytes, const vouch::AgentIdentity* agent, const std::string& seed = "",
+                              const Json* peer = nullptr) {
   Json rules_allowed = Json::array();
   for (const Json& resource : allow.as_list()) {
     Json one = Json::object();
@@ -77,10 +84,12 @@ static vouch::Guard guard_for(const std::string& did, const Json& allow, const s
   issuers.push(Json::text(did));
   Json trust = Json::object();
   trust.set("issuers", std::move(issuers));
+  if (agent != nullptr) trust.set("keys", Json::parse(pinned_keys({agent})));
   Json checks = Json::object();
   checks.set("revocation", Json::boolean(false));
   Json limits = Json::object();
   limits.set("maxBytes", Json::integer(max_bytes));
+  if (peer != nullptr) limits.set("requirePostQuantum", Json::boolean(false));
   Json policy = Json::object();
   policy.set("version", Json::integer(1));
   policy.set("target", Json::text(target));
@@ -108,14 +117,27 @@ int main(int argc, char** argv) {
   int cases = 0, workload_cases = 0;
   for (const Json& c : vector.at("cases").as_list()) {
     const std::string name = c.at("name").as_text();
-    char* err = nullptr;
-    const Json key = Json::parse(vouch::detail::take(vouch_generate_ed25519(&err), err));
-    const std::string did = key.at("did_key").as_text(), seed = key.at("seed_b64").as_text();
-    const vouch::AgentIdentity agent = vouch::AgentIdentity::load(did, seed, key.at("public_b64").as_text());
-    const std::string credential = agent.sign(action, target, c.at("sign").as_text());
     const Json& peer = c.at("peer");
-    const vouch::Guard gate = guard_for(did, c.at("allow"), target, max_bytes, seed,
-                                        peer.is_null() ? nullptr : &vector.at("peer"));
+    std::string credential;
+    std::unique_ptr<vouch::Guard> made;
+    if (peer.is_null()) {
+      // Both keys, both pinned, both proofs.
+      const vouch::AgentIdentity agent = vouch::AgentIdentity::create();
+      credential = agent.sign(action, target, c.at("sign").as_text());
+      made = std::make_unique<vouch::Guard>(guard_for(agent.did(), c.at("allow"), target, max_bytes, &agent));
+    } else {
+      // The workload binding is signed with the Ed25519 seed alone.
+      char* err = nullptr;
+      const Json key = Json::parse(vouch::detail::take(vouch_generate_ed25519(&err), err));
+      const std::string did = key.at("did_key").as_text(), seed = key.at("seed_b64").as_text();
+      const vouch::AgentIdentity agent = vouch::AgentIdentity::load(did, seed, key.at("public_b64").as_text());
+      vouch::SignOptions ed25519_alone;
+      ed25519_alone.post_quantum = false;
+      credential = agent.sign(action, target, c.at("sign").as_text(), ed25519_alone);
+      made = std::make_unique<vouch::Guard>(
+          guard_for(did, c.at("allow"), target, max_bytes, nullptr, seed, &vector.at("peer")));
+    }
+    const vouch::Guard& gate = *made;
     const Json& request = c.at("request");
     const Json& route_of = c.at("route");
 
@@ -173,7 +195,7 @@ int main(int argc, char** argv) {
   const vouch::AgentIdentity agent = vouch::AgentIdentity::create();
   Json all_allowed = Json::array();
   all_allowed.push(Json::text("**"));
-  const vouch::Guard gate = guard_for(agent.did(), all_allowed, target, max_bytes);
+  const vouch::Guard gate = guard_for(agent.did(), all_allowed, target, max_bytes, &agent);
   const vouch::HttpGuard http(gate);
   vouch::HttpRoute route;
   route.action = action;

@@ -637,18 +637,18 @@ pub fn verify(
 }
 
 /// [`verify`] with the trusted starting points for a delegation chain: the
-/// chain's first grant must be issued by one of `trusted_roots`. With an empty
+/// chain's first grant must be issued by one of `trusted_root`. With an empty
 /// list a credential carrying a chain is refused.
 pub fn verify_with_roots(
     credential: &Value,
     raw_public_key: &[u8],
     now_iso: &str,
     clock_skew_seconds: i64,
-    trusted_roots: &[String],
+    trusted_root: &[String],
 ) -> Result<VerifyResult> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential);
     let opts = crate::delegation::ChainOptions {
-        trusted_roots: Some(trusted_roots),
+        trusted_root: Some(trusted_root),
         ..Default::default()
     };
     Ok(verify_explained(
@@ -691,7 +691,7 @@ pub fn verify_explained(
 ///   post-quantum is required: a single classical proof does not meet it);
 /// * a proof set of exactly one `eddsa-jcs-2022` proof and one proof of each
 ///   post-quantum suite it carries (ML-DSA-44 and/or SLH-DSA-SHA2-128s), all
-///   verified ([`crate::hybrid::verify_set`]; needs `mldsa44_key` for an
+///   verified ([`crate::hybrid::verify_set`]; needs `mldsa_key` for an
 ///   ML-DSA-44 member and `opts.slhdsa128_key` for an SLH-DSA member).
 ///
 /// The earlier composite `hybrid-eddsa-mldsa44-jcs-2026` proof is refused
@@ -713,7 +713,7 @@ pub fn verify_explained(
 /// string digest and no chain) verifies on its own; whether it was made under
 /// a trusted chain is checked with its grant chain.
 ///
-/// Supplying `mldsa44_key` means the ML-DSA-44 proof is required for this
+/// Supplying `mldsa_key` means the ML-DSA-44 proof is required for this
 /// credential: it must be 1312 bytes (else an `Err`), and a single classical
 /// proof, or a set without that proof, is refused. `opts.slhdsa128_key` (32
 /// bytes, else an `Err`) does the same for the SLH-DSA proof. The keys apply
@@ -724,15 +724,39 @@ pub fn verify_explained(
 pub fn verify_with_keys(
     credential: &Value,
     ed25519_key: &[u8],
-    mldsa44_key: Option<&[u8]>,
+    mldsa_key: Option<&[u8]>,
+    now_iso: &str,
+    clock_skew_seconds: i64,
+    opts: &crate::delegation::ChainOptions,
+) -> Result<(VerifyResult, Option<String>)> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential, opts);
+    verify_with_keys_required(
+        credential,
+        ed25519_key,
+        mldsa_key,
+        false,
+        now_iso,
+        clock_skew_seconds,
+        opts,
+    )
+}
+
+/// [`verify_with_keys`], where `require_post_quantum` also refuses this
+/// credential when it carries no post-quantum proof (a single classical
+/// proof). A key given still requires its own proof either way.
+pub fn verify_with_keys_required(
+    credential: &Value,
+    ed25519_key: &[u8],
+    mldsa_key: Option<&[u8]>,
+    require_post_quantum: bool,
     now_iso: &str,
     clock_skew_seconds: i64,
     opts: &crate::delegation::ChainOptions,
 ) -> Result<(VerifyResult, Option<String>)> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential, opts);
     check_clock_skew(clock_skew_seconds)?;
-    if let Some(ml) = mldsa44_key {
-        if ml.len() != crate::pq::MLDSA44_PUBLIC_LEN {
+    if let Some(ml) = mldsa_key {
+        if crate::pq::MlDsaLevel::of_public_len(ml.len()).is_none() {
             return Err(CoreError::InvalidKeyLength {
                 expected: crate::pq::MLDSA44_PUBLIC_LEN,
                 got: ml.len(),
@@ -751,11 +775,12 @@ pub fn verify_with_keys(
     verify_with_selected_keys(
         credential,
         Some(ed25519_key),
-        mldsa44_key,
+        mldsa_key,
         opts.slhdsa128_key,
         crate::hybrid::Required {
-            post_quantum: false,
-            mldsa44: mldsa44_key.is_some(),
+            post_quantum: require_post_quantum,
+            mldsa: mldsa_key.is_some(),
+            mldsa_levels: 0,
             slhdsa128: opts.slhdsa128_key.is_some(),
         },
         now_iso,
@@ -772,7 +797,7 @@ pub fn verify_with_keys(
 fn verify_with_selected_keys(
     credential: &Value,
     ed25519_key: Option<&[u8]>,
-    mldsa44_key: Option<&[u8]>,
+    mldsa_key: Option<&[u8]>,
     slhdsa128_key: Option<&[u8]>,
     issuer_requires: crate::hybrid::Required,
     now_iso: &str,
@@ -780,7 +805,7 @@ fn verify_with_selected_keys(
     opts: &crate::delegation::ChainOptions,
 ) -> Result<(VerifyResult, Option<String>)> {
     check_clock_skew(clock_skew_seconds)?;
-    if let Some(roots) = opts.trusted_roots {
+    if let Some(roots) = opts.trusted_root {
         for r in roots {
             crate::did_web::normalize_root(r)?;
         }
@@ -817,7 +842,7 @@ fn verify_with_selected_keys(
                             credential,
                             proof,
                             ed,
-                            mldsa44_key,
+                            mldsa_key,
                             slhdsa128_key,
                             issuer_requires,
                             opts,
@@ -872,7 +897,7 @@ pub struct DidWebvhVerifyOutcome {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct ProofMethods {
     pub ed25519: Option<String>,
-    pub mldsa44: Option<String>,
+    pub mldsa: Option<String>,
     pub slhdsa128: Option<String>,
 }
 
@@ -897,7 +922,10 @@ pub(crate) fn proof_methods(credential: &Value) -> ProofMethods {
             };
             ProofMethods {
                 ed25519: first(Suite::Eddsa),
-                mldsa44: first(Suite::Mldsa44),
+                mldsa: items
+                    .iter()
+                    .find(|p| Suite::of_proof(p).is_some_and(|s| s.mldsa_level().is_some()))
+                    .and_then(vm),
                 slhdsa128: first(Suite::Slhdsa128),
             }
         }
@@ -960,7 +988,7 @@ pub fn verify_with_did_webvh_log(
                 &issuer,
                 crate::did_document::ProofMethodRefs {
                     ed25519: methods.ed25519.as_deref(),
-                    mldsa44: methods.mldsa44.as_deref(),
+                    mldsa: methods.mldsa.as_deref(),
                     slhdsa128: methods.slhdsa128.as_deref(),
                 },
             )
@@ -974,7 +1002,7 @@ pub fn verify_with_did_webvh_log(
     let (result, chain_reason) = verify_with_selected_keys(
         credential,
         keys.ed25519.as_deref(),
-        keys.mldsa44.as_deref(),
+        keys.mldsa.as_deref(),
         keys.slhdsa128.as_deref(),
         keys.required(),
         now_iso,
@@ -1002,15 +1030,15 @@ pub fn verify_request_json(request: &Value) -> Result<Value> {
 /// keys the caller already holds, with the delegation chain's grant keys kept
 /// apart from its trusted roots and the did:webvh logs of grant issuers.
 ///
-/// The request is `{"credential", "publicKey", "mldsa44PublicKey",
+/// The request is `{"credential", "publicKey", "mldsaPublicKey",
 /// "slhdsa128PublicKey"}` plus the chain and log members every verify request
-/// shares (`now`, `clockSkewSeconds`, `trustedRoots`, `requirePostQuantum`,
-/// `grantKeys`, `grantMldsa44Keys`, `grantSlhdsa128Keys`, `grantLogs`, `grantLogsB64`, `grantSeenVersionIds`,
+/// shares (`now`, `clockSkewSeconds`, `trustedRoot`, `requirePostQuantum`,
+/// `grantKeys`, `grantMldsaKeys`, `grantSlhdsa128Keys`, `grantLogs`, `grantLogsB64`, `grantSeenVersionIds`,
 /// `limits`, `logNow`; see [`crate::did_webvh::verify_credential_json`]):
 ///
 /// - `credential`: the credential, a JSON object;
 /// - `publicKey`: the issuer's Ed25519 key (base64, 32 bytes);
-/// - `mldsa44PublicKey` (optional): the issuer's ML-DSA-44 key (base64,
+/// - `mldsaPublicKey` (optional): the issuer's ML-DSA-44 key (base64,
 ///   1312 bytes). Giving it requires the ML-DSA-44 proof on this
 ///   credential, as for [`verify_with_keys`];
 /// - `slhdsa128PublicKey` (optional): the issuer's SLH-DSA-SHA2-128s key
@@ -1040,7 +1068,7 @@ pub fn verify_request_json_with_clock(
     let mut allowed = vec![
         "credential",
         "publicKey",
-        "mldsa44PublicKey",
+        "mldsaPublicKey",
         "slhdsa128PublicKey",
     ];
     allowed.extend(crate::did_webvh::CHAIN_REQUEST_MEMBERS);
@@ -1054,12 +1082,12 @@ pub fn verify_request_json_with_clock(
         .and_then(Value::as_str)
         .ok_or_else(|| CoreError::Json("publicKey must be a base64 Ed25519 key".into()))?;
     let public_key = base64_decode(public_key, "publicKey")?;
-    let mldsa44_key = match obj.get("mldsa44PublicKey") {
+    let mldsa_key = match obj.get("mldsaPublicKey") {
         None | Some(Value::Null) => None,
-        Some(Value::String(b64)) => Some(base64_decode(b64, "mldsa44PublicKey")?),
+        Some(Value::String(b64)) => Some(base64_decode(b64, "mldsaPublicKey")?),
         Some(_) => {
             return Err(CoreError::Json(
-                "mldsa44PublicKey must be a base64 ML-DSA-44 key".into(),
+                "mldsaPublicKey must be a base64 ML-DSA key".into(),
             ))
         }
     };
@@ -1074,7 +1102,7 @@ pub fn verify_request_json_with_clock(
     };
     let request = read_chain_request(obj, clock)?;
     let chain = crate::delegation::ChainOptions {
-        trusted_roots: request.roots.as_deref(),
+        trusted_root: request.roots.as_deref(),
         grant_keys: request.grant_keys.as_ref(),
         mldsa_keys: request.grant_mldsa_keys.as_ref(),
         slhdsa_keys: request.grant_slhdsa_keys.as_ref(),
@@ -1086,7 +1114,7 @@ pub fn verify_request_json_with_clock(
     let (r, chain_reason) = verify_with_keys(
         credential,
         &public_key,
-        mldsa44_key.as_deref(),
+        mldsa_key.as_deref(),
         &request.now,
         request.skew,
         &chain,
@@ -1109,7 +1137,7 @@ fn proof_shape_verifies(
     credential: &Value,
     proof: &Value,
     ed25519_key: &[u8],
-    mldsa44_key: Option<&[u8]>,
+    mldsa_key: Option<&[u8]>,
     slhdsa128_key: Option<&[u8]>,
     issuer_requires: crate::hybrid::Required,
     opts: &crate::delegation::ChainOptions,
@@ -1141,7 +1169,7 @@ fn proof_shape_verifies(
             if !required.met_by(&members.suites()) {
                 return Ok(false);
             }
-            crate::hybrid::verify_set(credential, ed25519_key, mldsa44_key, slhdsa128_key)
+            crate::hybrid::verify_set(credential, ed25519_key, mldsa_key, slhdsa128_key)
         }
         _ => Ok(false),
     }
@@ -1204,6 +1232,37 @@ crate::nesting::nested_fields!(BuildCredentialOptions; intent, delegation_chain,
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The options of a check about the classical proof's own rules: the
+    /// post-quantum default (require_pq true) is opted out of. The default
+    /// itself is checked in its own tests.
+    fn classical<'a>() -> crate::delegation::ChainOptions<'a> {
+        crate::delegation::ChainOptions {
+            require_pq: false,
+            ..Default::default()
+        }
+    }
+
+    /// [`super::verify`] with the opt-out, for the classical checks below.
+    fn verify(c: &Value, k: &[u8], now: &str, skew: i64) -> Result<VerifyResult> {
+        super::verify_explained(c, k, now, skew, &classical()).map(|r| r.0)
+    }
+
+    /// [`super::verify_with_roots`] with the opt-out, for the classical checks
+    /// below.
+    fn verify_with_roots(
+        c: &Value,
+        k: &[u8],
+        now: &str,
+        skew: i64,
+        roots: &[String],
+    ) -> Result<VerifyResult> {
+        let opts = crate::delegation::ChainOptions {
+            trusted_root: Some(roots),
+            ..classical()
+        };
+        super::verify_explained(c, k, now, skew, &opts).map(|r| r.0)
+    }
 
     fn opts() -> BuildCredentialOptions {
         BuildCredentialOptions {
@@ -1319,10 +1378,10 @@ mod tests {
         };
         let roots = ["did:web:root.example".to_string()];
         let with_roots = crate::delegation::ChainOptions {
-            trusted_roots: Some(&roots),
-            ..Default::default()
+            trusted_root: Some(&roots),
+            ..classical()
         };
-        let none = crate::delegation::ChainOptions::default();
+        let none = classical();
         // (chain_valid, reason) from each verify path.
         let every_path = |c: &Value| {
             let mut out = Vec::new();
@@ -1586,10 +1645,12 @@ mod tests {
 
     #[test]
     #[cfg_attr(not(feature = "std"), ignore = "needs a random source (std)")]
-    fn every_proof_shape_through_one_verifier() {
-        use crate::delegation::ChainOptions;
+    fn the_plain_entry_points_refuse_a_removed_ml_dsa_proof() {
+        // A dual-proof credential with its ML-DSA member removed is an
+        // Ed25519-only credential: every plain entry point refuses it by
+        // default, and an ML-DSA key given refuses it even with the opt-out.
         let seed = [5u8; 32];
-        let ml = crate::pq::MlDsa44KeyPair::generate().unwrap();
+        let ml = crate::pq::MlDsaKeyPair::generate(crate::pq::MlDsaLevel::L44).unwrap();
         let unsigned = build_vouch_credential(&opts()).unwrap();
         let dual = crate::hybrid::sign_dual(
             &unsigned,
@@ -1600,7 +1661,72 @@ mod tests {
             "2026-04-26T10:00:00Z",
         )
         .unwrap();
-        let none = ChainOptions::default();
+        let mut stripped = dual.clone();
+        stripped["proof"] = dual["proof"][0].clone();
+        let roots: Vec<String> = Vec::new();
+        let defaults = crate::delegation::ChainOptions::default();
+        assert!(defaults.require_pq, "post-quantum is the default");
+        for c in [&stripped, &dual] {
+            assert!(!super::verify(c, &pk(), NOW, 30).unwrap().is_valid());
+            assert!(!super::verify_with_roots(c, &pk(), NOW, 30, &roots)
+                .unwrap()
+                .is_valid());
+            assert!(!super::verify_explained(c, &pk(), NOW, 30, &defaults)
+                .unwrap()
+                .0
+                .is_valid());
+            assert!(!super::verify_with_keys(c, &pk(), None, NOW, 30, &defaults)
+                .unwrap()
+                .0
+                .is_valid());
+        }
+        let mlk = ml.public_key();
+        // The untouched credential verifies once its ML-DSA key is known.
+        assert!(
+            super::verify_with_keys(&dual, &pk(), Some(&mlk), NOW, 30, &defaults)
+                .unwrap()
+                .0
+                .is_valid()
+        );
+        // The stripped one never does while the ML-DSA key is known.
+        assert!(
+            !super::verify_with_keys(&stripped, &pk(), Some(&mlk), NOW, 30, &defaults)
+                .unwrap()
+                .0
+                .is_valid()
+        );
+        assert!(
+            !super::verify_with_keys(&stripped, &pk(), Some(&mlk), NOW, 30, &classical())
+                .unwrap()
+                .0
+                .is_valid()
+        );
+        // With the opt-out and no ML-DSA key it is the classical credential it is.
+        assert!(
+            super::verify_with_keys(&stripped, &pk(), None, NOW, 30, &classical())
+                .unwrap()
+                .0
+                .is_valid()
+        );
+    }
+
+    #[test]
+    #[cfg_attr(not(feature = "std"), ignore = "needs a random source (std)")]
+    fn every_proof_shape_through_one_verifier() {
+        use crate::delegation::ChainOptions;
+        let seed = [5u8; 32];
+        let ml = crate::pq::MlDsaKeyPair::generate(crate::pq::MlDsaLevel::L44).unwrap();
+        let unsigned = build_vouch_credential(&opts()).unwrap();
+        let dual = crate::hybrid::sign_dual(
+            &unsigned,
+            &seed,
+            &ml,
+            "did:web:agent.example.com#key-1",
+            "did:web:agent.example.com#key-2",
+            "2026-04-26T10:00:00Z",
+        )
+        .unwrap();
+        let none = classical();
         let pq = ChainOptions {
             require_pq: true,
             ..Default::default()
@@ -1625,8 +1751,8 @@ mod tests {
         // Every trusted root must be a DID or a domain name.
         let bad_roots = vec!["127.0.0.1".to_string()];
         let with_bad = ChainOptions {
-            trusted_roots: Some(&bad_roots),
-            ..Default::default()
+            trusted_root: Some(&bad_roots),
+            ..classical()
         };
         assert!(verify_with_keys(&single, &pk(), None, NOW, 30, &with_bad).is_err());
         // The ML-DSA member alone, or the set with an extra member.

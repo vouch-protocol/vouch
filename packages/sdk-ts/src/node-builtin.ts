@@ -19,7 +19,6 @@ export function packageRequire(): NodeRequire {
  * browser). Newer Node has process.getBuiltinModule; older Node (18, and 20
  * before 20.16) loads it with packageRequire.
  */
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 export function nodeBuiltin(name: string): any {
   try {
     const proc = globalThis.process as unknown as { getBuiltinModule?: (m: string) => unknown } | undefined;

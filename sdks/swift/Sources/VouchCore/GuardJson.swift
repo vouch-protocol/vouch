@@ -21,7 +21,7 @@ struct GuardCore {
     }
 
     func askAudit(_ request: [Json.Member]) throws -> Json {
-        guard let guardAudit = guardAudit else { throw CoreError.Core(message: "this core records nothing") }
+        guard let guardAudit = guardAudit else { throw VouchError.Core(message: "this core records nothing") }
         return try JsonReader.read(guardAudit(Json.object(request).text))
     }
 }

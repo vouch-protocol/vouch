@@ -217,12 +217,9 @@ from vouch.profiles.robotics.perception_consensus import (
 from vouch.profiles.robotics.bundle import (
     bind_credential_to_bundle,
     build_bundle_custody_transfer,
-    build_custody_transfer,
     bundle_custody_chain_ok,
-    custody_chain_ok,
     verify_bundle_custody_transfer,
     verify_bundle_trust,
-    verify_custody_transfer,
 )
 from vouch.profiles.robotics.hardware import (
     ClockSource,
@@ -257,9 +254,7 @@ from vouch.profiles.robotics.lifecycle import (
     build_decommission,
     build_key_rotation,
     build_ownership_transfer,
-    build_custody_head,
     build_ownership_head,
-    verify_custody_chain,
     verify_ownership_chain,
     verify_decommission,
     verify_key_history,
@@ -278,14 +273,10 @@ from vouch.profiles.robotics.pq import (
     CLASSICAL_CRYPTOSUITE,
     POST_QUANTUM_CRYPTOSUITE,
     is_post_quantum,
-    is_pq,
     migrate_to_post_quantum,
-    migrate_to_pq,
-    sign_pq,
     sign_robot_post_quantum,
-    verify_pq,
-    verify_robot_credential,
     verify_robot_post_quantum,
+    verify_robot_credential,
 )
 from vouch.profiles.robotics.embodiment import (
     build_embodiment,
@@ -323,6 +314,7 @@ from vouch.profiles.robotics.fusion import (
     verify_fused_attestation,
     verify_fusion_inputs,
 )
+from vouch.profiles.robotics._core import proof_reference
 from vouch.profiles.robotics.wear import (
     WEAR_ATTESTATION_TYPE,
     attenuate_for_wear,
@@ -378,9 +370,7 @@ from vouch.profiles.robotics.handover import (
 )
 from vouch.profiles.robotics.root_identity import (
     ACTION_ISSUE_ROBOT_IDENTITY,
-    PINNED_KEYS_TWICE,
     RobotIdentityChainResult,
-    build_robot_identity,
     build_robot_identity_credential,
     verify_robot_identity_chain,
 )
@@ -553,9 +543,6 @@ __all__ = [
     # DTN bundle custody binding (PAD-124)
     "bind_credential_to_bundle",
     "verify_bundle_trust",
-    "build_custody_transfer",
-    "verify_custody_transfer",
-    "custody_chain_ok",
     "build_bundle_custody_transfer",
     "verify_bundle_custody_transfer",
     "bundle_custody_chain_ok",
@@ -589,8 +576,6 @@ __all__ = [
     # lifecycle (ownership transfer, key rotation, decommissioning)
     "build_ownership_transfer",
     "verify_ownership_transfer",
-    "build_custody_head",
-    "verify_custody_chain",
     "build_ownership_head",
     "verify_ownership_chain",
     "build_key_rotation",
@@ -608,14 +593,10 @@ __all__ = [
     # post-quantum (proof-set signing + backward-compatible verification)
     "CLASSICAL_CRYPTOSUITE",
     "POST_QUANTUM_CRYPTOSUITE",
-    "sign_pq",
-    "is_pq",
-    "verify_pq",
-    "verify_robot_credential",
-    "migrate_to_pq",
     "sign_robot_post_quantum",
-    "verify_robot_post_quantum",
     "is_post_quantum",
+    "verify_robot_post_quantum",
+    "verify_robot_credential",
     "migrate_to_post_quantum",
     # embodiment (cross-embodiment identity continuity + fork detection)
     "build_embodiment",
@@ -653,6 +634,7 @@ __all__ = [
     "build_wear_attestation",
     "verify_wear_attestation",
     "verify_wear_chain",
+    "proof_reference",
     "attenuate_for_wear",
     # bystander consent (consent basis bound to a robot capture, privacy-preserving)
     "CONSENT_EVIDENCE_TYPE",
@@ -697,9 +679,7 @@ __all__ = [
     "verify_handover_ack",
     # root-of-trust robot identity (hardware-rooted robot bound to a recognized manufacturer)
     "ACTION_ISSUE_ROBOT_IDENTITY",
-    "PINNED_KEYS_TWICE",
     "RobotIdentityChainResult",
-    "build_robot_identity",
     "build_robot_identity_credential",
     "verify_robot_identity_chain",
     # halos safety evidence (signed tamper-evident record for a Halos-certified stack)

@@ -11,14 +11,25 @@
 //! An agent signs what it is about to do, and a server asks its guard before
 //! it does it:
 //!
+//! An identity signs with an Ed25519 key and an ML-DSA key. A did:key names
+//! only the Ed25519 key, so the guard's policy pins the ML-DSA key beside it:
+//!
 //! ```
+//! use serde_json::json;
+//! use vouch_core::multikey::{encode_ed25519_public, encode_mldsa_public};
 //! use vouch_core::sdk::{AgentIdentity, Call, Guard, Rules};
 //!
 //! # fn main() -> Result<(), Box<dyn std::error::Error>> {
 //! # std::env::set_current_dir(std::env::temp_dir())?; // for the audit file
 //! let agent = AgentIdentity::create()?;
+//! let mldsa = agent.mldsa_public_key().ok_or("no ML-DSA key")?;
+//! let keys = json!({agent.did(): {
+//!     "ed25519": encode_ed25519_public(&agent.public_key())?,
+//!     "mldsa": encode_mldsa_public(&mldsa)?,
+//! }});
+//! let policy = json!({"version": 1, "target": "crm", "trust": {"roots": [agent.did()], "keys": keys}});
 //! let gate = Guard::new(
-//!     Rules::new("crm").trusted_root(agent.did()).allow("read_customer", "customers/**")?,
+//!     Rules::from_json(&policy.to_string())?.allow("read_customer", "customers/**")?,
 //! )?;
 //!
 //! let credential = agent.sign("read_customer", "crm", "customers/7")?;
@@ -33,6 +44,8 @@
 
 mod guard;
 mod identity;
+mod job;
+pub mod job_store;
 mod peer;
 mod policy;
 mod replay;
@@ -66,12 +79,8 @@ pub mod trust;
 pub mod vitals;
 
 pub use crate::rules::RuleDecision;
-pub use budget::*;
-pub use governor::*;
-pub use limits::*;
-pub use pacing::*;
-pub use reputation::*;
 pub use audit_trail::{build_history, render_table, AuditEntry, AuditTrail};
+pub use budget::*;
 pub use calls::{
     call_resource, sign_tools, CallError, CallOptions, CallResourceError, McpSession,
     SignToolsOptions, SignedTool,
@@ -79,22 +88,26 @@ pub use calls::{
 pub use capability::{build_capability, chain_caveats, evaluate_caveat, verify_capability};
 pub use deliberation::{check_execution, commit_intent, execute, verify_intent, veto_intent};
 pub use fetch::{safe_fetch_did_document, safe_fetch_did_log, safe_fetch_json, Network};
-pub use heartbeat::{HeartbeatSession, HeartbeatTarget};
-pub use vitals::{HeartbeatRefused, Vitals, VitalsOptions};
+pub use governor::*;
 pub use guard::{
     Audit, AuthorityEpochs, Call, Decision, Guard, GuardOptions, GuardReason, HasuraResponse,
     HasuraWebhook, HttpCall, HttpDecision, HttpGuard, HttpRoute, MemoryRevocationStore, Refused,
     RevocationRegistry, RevocationStore, SpiffeBindings, ToolOptions,
 };
+pub use heartbeat::{HeartbeatSession, HeartbeatTarget};
 pub use identity::{
     grant_chain, AgentIdentity, DelegateOptions, SignFunction, SignOptions, VerifyOptions,
     VerifyOutcome,
 };
+pub use job::{CheckCallOptions, HelperOptions, SignCallOptions};
+pub use job_store::{jobs_folder, JobStore, MemoryJobStore};
+pub use limits::*;
 pub use media::*;
 pub use outcomes::{
     accountability_pointer, attest_outcome, build_oversight, commit_outcome, timestamp_anchor,
     verify_attestation, verify_commitment, verify_export, verify_oversight,
 };
+pub use pacing::*;
 pub use peer::{PeerCertificate, PeerCertificateError, SignatureCheck};
 pub use policy::{DidList, Policy, PolicyError, RuleOptions, Rules};
 pub use replay::{
@@ -102,6 +115,7 @@ pub use replay::{
     DEFAULT_REPLAY_CAPACITY,
 };
 pub use replica::ReplicaOptions;
+pub use reputation::*;
 pub use revoke::{revoke, revoked, unrevoke, Revokable, RevokeResult};
 pub use robot_tools::{
     check_motor_command, issue_robot_grant, robot_peer_message, MotorCheck, MotorCommand,
@@ -113,6 +127,7 @@ pub use transport::*;
 pub use trust::{
     build_status_list_credential, build_status_list_entry, StatusList, StatusListError,
 };
+pub use vitals::{HeartbeatRefused, Vitals, VitalsOptions};
 
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::time::{SystemTime, UNIX_EPOCH};

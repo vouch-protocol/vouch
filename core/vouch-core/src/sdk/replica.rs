@@ -18,7 +18,6 @@ use crate::grant_chain::REPLICA_OF;
 pub const DEFAULT_REPLICA_SECONDS: i64 = 86_400;
 
 /// What a replica grant can also say.
-#[derive(Default)]
 pub struct ReplicaOptions<'a> {
     /// The replica's identity; a fresh did:key identity when None.
     pub replica: Option<AgentIdentity>,
@@ -27,6 +26,20 @@ pub struct ReplicaOptions<'a> {
     /// A status list entry (JSON text), so the parent can revoke the grant
     /// later.
     pub credential_status: Option<&'a str>,
+    /// Sign the grant with both proofs, Ed25519 and ML-DSA (the default).
+    /// False signs it with the Ed25519 proof alone.
+    pub post_quantum: bool,
+}
+
+impl Default for ReplicaOptions<'_> {
+    fn default() -> Self {
+        ReplicaOptions {
+            replica: None,
+            valid_seconds: None,
+            credential_status: None,
+            post_quantum: true,
+        }
+    }
 }
 
 impl AgentIdentity {
@@ -91,13 +104,26 @@ impl AgentIdentity {
             "delegatee": replica.did(),
             REPLICA_OF: self.did(),
         });
+        // An identity made by `helper` signs the replica grant under the
+        // chain it holds, so the replica works under the same job card.
         let grant = self.issue_with_status(
             intent,
             Some(options.valid_seconds.unwrap_or(DEFAULT_REPLICA_SECONDS)),
-            None,
-            false,
+            self.held(),
+            options.post_quantum,
             credential_status,
         )?;
+        let made: Value = crate::authority_state::parse_json_no_duplicates(&grant)?;
+        // Under a chain the whole chain comes back, root first, as in Python.
+        let (held, grant) = match &self.held() {
+            Some(chain) => {
+                let whole = Value::Array(crate::grant_chain::grant_chain(chain, &made)?);
+                let text = whole.to_string();
+                (whole, text)
+            }
+            None => (Value::Array(vec![made]), grant),
+        };
+        replica.hold(held);
         Ok((replica, grant))
     }
 }

@@ -359,7 +359,7 @@ fn a_blackbox_log_finishes_against_its_signed_head() {
     let whole: Value = verdict(
         &call(
             "verify_blackbox_head",
-            &json!({"params": {"head": head, "entries": entries}, "robotPub": STANDARD.encode(pubkey)})
+            &json!({"params": {"head": head, "entries": entries}, "robotPub": STANDARD.encode(pubkey), "requirePostQuantum": false})
                 .to_string(),
             NOW,
         )
@@ -372,7 +372,7 @@ fn a_blackbox_log_finishes_against_its_signed_head() {
         let fin = verdict(
             &call(
                 "finish_log_segments_head",
-                &json!({"state": s2["state"], "head": head, "robotPub": STANDARD.encode(pubkey)})
+                &json!({"state": s2["state"], "head": head, "robotPub": STANDARD.encode(pubkey), "requirePostQuantum": false})
                     .to_string(),
                 NOW,
             )
@@ -383,7 +383,7 @@ fn a_blackbox_log_finishes_against_its_signed_head() {
         let short = verdict(
             &call(
                 "finish_log_segments_head",
-                &json!({"state": s1["state"], "head": head, "robotPub": STANDARD.encode(pubkey)})
+                &json!({"state": s1["state"], "head": head, "robotPub": STANDARD.encode(pubkey), "requirePostQuantum": false})
                     .to_string(),
                 NOW,
             )

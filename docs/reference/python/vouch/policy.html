@@ -173,6 +173,9 @@
                                 <a class="variable" href="#CredentialPolicy.require_post_quantum">require_post_quantum</a>
                         </li>
                         <li>
+                                <a class="variable" href="#CredentialPolicy.require_post_quantum_job_cards">require_post_quantum_job_cards</a>
+                        </li>
+                        <li>
                                 <a class="variable" href="#CredentialPolicy.require_suites">require_suites</a>
                         </li>
                         <li>
@@ -270,6 +273,9 @@
                         </li>
                         <li>
                                 <a class="function" href="#FreshnessPolicy.tier">tier</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#FreshnessPolicy.resolved">resolved</a>
                         </li>
                         <li>
                                 <a class="function" href="#FreshnessPolicy.needs_authority">needs_authority</a>
@@ -1156,7 +1162,7 @@ issuer's credentials must carry that suite's post-quantum proof too.</p>
                             <div id="CredentialPolicy.__init__" class="classattr">
                                 <div class="attr function">
             
-        <span class="name">CredentialPolicy</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">max_lifetime</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mi">3600</span>,</span><span class="param">	<span class="n">max_presentation_lifetime</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mi">2592000</span>,</span><span class="param">	<span class="n">clock_skew</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">30</span>,</span><span class="param">	<span class="n">require_post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>,</span><span class="param">	<span class="n">require_suites</span><span class="p">:</span> <span class="n">Tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="o">...</span><span class="p">]</span> <span class="o">=</span> <span class="p">()</span>,</span><span class="param">	<span class="n">max_bytes</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">262144</span>,</span><span class="param">	<span class="n">max_grant_lifetime</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span>)</span>
+        <span class="name">CredentialPolicy</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">max_lifetime</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mi">3600</span>,</span><span class="param">	<span class="n">max_presentation_lifetime</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mi">2592000</span>,</span><span class="param">	<span class="n">clock_skew</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">30</span>,</span><span class="param">	<span class="n">require_post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>,</span><span class="param">	<span class="n">require_post_quantum_job_cards</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>,</span><span class="param">	<span class="n">require_suites</span><span class="p">:</span> <span class="n">Tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="o">...</span><span class="p">]</span> <span class="o">=</span> <span class="p">()</span>,</span><span class="param">	<span class="n">max_bytes</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">262144</span>,</span><span class="param">	<span class="n">max_grant_lifetime</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span>)</span>
 
         
     </div>
@@ -1209,6 +1215,18 @@ issuer's credentials must carry that suite's post-quantum proof too.</p>
         
     </div>
     <a class="headerlink" href="#CredentialPolicy.require_post_quantum"></a>
+    
+    
+
+                            </div>
+                            <div id="CredentialPolicy.require_post_quantum_job_cards" class="classattr">
+                                <div class="attr variable">
+            <span class="name">require_post_quantum_job_cards</span><span class="annotation">: bool</span>        =
+<span class="default_value">False</span>
+
+        
+    </div>
+    <a class="headerlink" href="#CredentialPolicy.require_post_quantum_job_cards"></a>
     
     
 
@@ -1344,7 +1362,7 @@ issuer's credentials must carry that suite's post-quantum proof too.</p>
                             <div id="TierPolicy.__init__" class="classattr">
                                 <div class="attr function">
             
-        <span class="name">TierPolicy</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">status_max_age</span><span class="p">:</span> <span class="nb">float</span>,</span><span class="param">	<span class="n">require_session</span><span class="p">:</span> <span class="nb">bool</span>,</span><span class="param">	<span class="n">trust_threshold</span><span class="p">:</span> <span class="nb">float</span>,</span><span class="param">	<span class="n">authority</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n"><a href="#AuthorityRule">AuthorityRule</a></span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">intent_seal_max_age</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">name</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">'routine'</span></span>)</span>
+        <span class="name">TierPolicy</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">status_max_age</span><span class="p">:</span> <span class="nb">float</span>,</span><span class="param">	<span class="n">require_session</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">bool</span><span class="p">]</span>,</span><span class="param">	<span class="n">trust_threshold</span><span class="p">:</span> <span class="nb">float</span>,</span><span class="param">	<span class="n">authority</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n"><a href="#AuthorityRule">AuthorityRule</a></span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">intent_seal_max_age</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">name</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">'routine'</span></span>)</span>
 
         
     </div>
@@ -1366,7 +1384,7 @@ issuer's credentials must carry that suite's post-quantum proof too.</p>
                             </div>
                             <div id="TierPolicy.require_session" class="classattr">
                                 <div class="attr variable">
-            <span class="name">require_session</span><span class="annotation">: bool</span>
+            <span class="name">require_session</span><span class="annotation">: Optional[bool]</span>
 
         
     </div>
@@ -1564,13 +1582,34 @@ issuer's credentials must carry that suite's post-quantum proof too.</p>
                                 <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">tier</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span>, </span><span class="param"><span class="n">name</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span></span><span class="return-annotation">) -> <span class="n"><a href="#TierPolicy">TierPolicy</a></span>:</span></span>
+        <span class="name">tier</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="bp">self</span>,</span><span class="param">	<span class="n">name</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>,</span><span class="param">	<span class="n">vitals</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span></span><span class="return-annotation">) -> <span class="n"><a href="#TierPolicy">TierPolicy</a></span>:</span></span>
 
         
     </div>
     <a class="headerlink" href="#FreshnessPolicy.tier"></a>
     
             <div class="docstring"><p>The settings of tier <code>name</code> (an unknown name is the strictest).</p>
+
+<p>A tier the policy does not hold gets its defaults. A tier that does
+not say <code>require_session</code> (one built in code) requires a live pass
+with <code>vitals</code> (the policy names a vitals service), as a loaded
+policy's tiers do. Only an explicit False turns that off.</p>
+</div>
+
+
+                            </div>
+                            <div id="FreshnessPolicy.resolved" class="classattr">
+                                <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">resolved</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span>, </span><span class="param"><span class="n">vitals</span><span class="p">:</span> <span class="nb">bool</span></span><span class="return-annotation">) -> <span class="n"><a href="#FreshnessPolicy">FreshnessPolicy</a></span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#FreshnessPolicy.resolved"></a>
+    
+            <div class="docstring"><p>This policy with every tier's <code>require_session</code> said, for a
+policy that does (<code>vitals</code>) or does not name a vitals service.</p>
 </div>
 
 

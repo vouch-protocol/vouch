@@ -236,8 +236,11 @@ def test_the_hidden_stream_is_still_a_stream():
         keyfile.encode_secret("ML-DSA-44", MLDSA_SECRET)[:200],
         keyfile.encode_secret("SLH-DSA-SHA2-128s", SLH_SECRET),
         keyfile.encode_secret("SLH-DSA-SHA2-128s", SLH_SECRET)[:-2],
+        keyfile.encode_secret("ML-DSA-65", (MLDSA_SECRET * 2)[:4032]),
+        keyfile.encode_secret("ML-DSA-87", (MLDSA_SECRET * 2)[:4896]),
+        keyfile.encode_secret("ML-DSA-87", (MLDSA_SECRET * 2)[:4896])[:300],
     ],
-    ids=("pq", "pq cut", "slh", "slh cut"),
+    ids=("pq", "pq cut", "slh", "slh cut", "ml-dsa-65", "ml-dsa-87", "ml-dsa-87 cut"),
 )
 def test_hides_the_further_keys(key):
     assert hide_secrets(f"no file {key} here") == f"no file {HIDDEN} here"

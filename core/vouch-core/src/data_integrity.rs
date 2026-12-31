@@ -118,15 +118,53 @@ pub fn add_document_context(document: &Value, proof: &mut Map<String, Value>) {
 /// canonical unsecured document. This is the value that gets signed.
 pub fn hash_data(credential: &Value, unsigned: &Map<String, Value>) -> Result<[u8; 64]> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential, unsigned);
+    let joined = hash_data_with(credential, unsigned, DiHash::Sha256)?;
+    let mut out = [0u8; 64];
+    out.copy_from_slice(&joined);
+    Ok(out)
+}
+
+/// The hash a JCS cryptosuite uses for its signing input (Data Integrity
+/// "hashing"): the proof configuration and the document are each hashed with
+/// it, and the two digests are joined, configuration first.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DiHash {
+    /// SHA-256: a 64-byte signing input.
+    Sha256,
+    /// SHA-384: a 96-byte signing input.
+    Sha384,
+    /// SHA-512: a 128-byte signing input.
+    Sha512,
+}
+
+/// The W3C Data Integrity signing input for a JCS cryptosuite that hashes
+/// with `hash`: hash(canonical proof configuration) || hash(canonical
+/// unsecured document).
+pub fn hash_data_with(
+    credential: &Value,
+    unsigned: &Map<String, Value>,
+    hash: DiHash,
+) -> Result<Vec<u8>> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential, unsigned);
     let document = unsecured_document(credential)?;
     let config = proof_configuration(&document, unsigned)?;
-
-    let config_hash = Sha256::digest(jcs::canonicalize(&Value::Object(config)));
-    let document_hash = Sha256::digest(jcs::canonicalize(&document));
-
-    let mut out = [0u8; 64];
-    out[..32].copy_from_slice(&config_hash);
-    out[32..].copy_from_slice(&document_hash);
+    let config = jcs::canonicalize(&Value::Object(config));
+    let document = jcs::canonicalize(&document);
+    let mut out = Vec::with_capacity(128);
+    match hash {
+        DiHash::Sha256 => {
+            out.extend_from_slice(&Sha256::digest(&config));
+            out.extend_from_slice(&Sha256::digest(&document));
+        }
+        DiHash::Sha384 => {
+            out.extend_from_slice(&sha2::Sha384::digest(&config));
+            out.extend_from_slice(&sha2::Sha384::digest(&document));
+        }
+        DiHash::Sha512 => {
+            out.extend_from_slice(&sha2::Sha512::digest(&config));
+            out.extend_from_slice(&sha2::Sha512::digest(&document));
+        }
+    }
     Ok(out)
 }
 
@@ -214,6 +252,23 @@ pub(crate) fn sign_with(
 /// another key you happen to trust.
 pub fn verify_proof(credential: &Value, raw_public_key: &[u8]) -> Result<bool> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential);
+    verify_proof_with(credential, raw_public_key, true)
+}
+
+/// [`verify_proof`] over the Data Integrity signing input only: the
+/// pre-alignment input is never tried. A proof set's Ed25519 member is
+/// checked this way, so one key never validates two message formats there.
+pub fn verify_proof_current(credential: &Value, raw_public_key: &[u8]) -> Result<bool> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential);
+    verify_proof_with(credential, raw_public_key, false)
+}
+
+fn verify_proof_with(
+    credential: &Value,
+    raw_public_key: &[u8],
+    allow_legacy: bool,
+) -> Result<bool> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential);
     let obj = credential
         .as_object()
         .ok_or_else(|| CoreError::Json("credential must be a JSON object".into()))?;
@@ -249,6 +304,9 @@ pub fn verify_proof(credential: &Value, raw_public_key: &[u8]) -> Result<bool> {
     let signing_input = hash_data(credential, &unsigned)?;
     if keys::verify(raw_public_key, &signing_input, &signature)? {
         return Ok(true);
+    }
+    if !allow_legacy {
+        return Ok(false);
     }
     // Fall back to the pre-alignment signing input so credentials issued before
     // the Data Integrity alignment still verify.

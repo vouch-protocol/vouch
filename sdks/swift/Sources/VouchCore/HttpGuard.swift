@@ -1,6 +1,6 @@
 import Foundation
 
-/// One HTTP request, as your server received it (new in the next release).
+/// One HTTP request, as your server received it (new in 5.1.0).
 public struct HttpCall {
     /// `"GET"`, `"POST"` and so on.
     public var method: String
@@ -40,7 +40,7 @@ public struct HttpCall {
     }
 }
 
-/// What one route asks of a request (new in the next release).
+/// What one route asks of a request (new in 5.1.0).
 public struct HttpRoute {
     /// What a credential must name.
     public var action: String
@@ -73,7 +73,7 @@ public struct HttpRoute {
     }
 }
 
-/// The answer on one request (new in the next release).
+/// The answer on one request (new in 5.1.0).
 public struct HttpDecision {
     /// The guard's answer.
     public let decision: Decision
@@ -104,7 +104,7 @@ private final class Advised: @unchecked Sendable {
 
 private let advised = Advised()
 
-/// Checks an HTTP request before its handler runs (new in the next release).
+/// Checks an HTTP request before its handler runs (new in 5.1.0).
 ///
 ///     let http = HttpGuard(gate)
 ///     let d = http.check(call, HttpRoute(action: "charge", amount: "total"))

@@ -53,21 +53,33 @@ class HttpGuardTest {
                 .peerCertificate(new PeerCertificate(bundles));
     }
 
-    private static HttpGuard gate(String did, List<?> allow, Object target, Object maxBytes) {
-        return gate(did, allow, target, maxBytes,
-                new Guard.Options().replayStore(new MemoryReplayStore()).log((line, decision) -> { }));
+    /** A guard that pins both of the agent's keys and asks for both proofs. */
+    private static HttpGuard gate(AgentIdentity agent, List<?> allow, Object target, Object maxBytes) {
+        return gate(agent, allow, target, maxBytes,
+                new Guard.Options().replayStore(new MemoryReplayStore()).log((line, decision) -> { }), false);
     }
 
-    private static HttpGuard gate(String did, List<?> allow, Object target, Object maxBytes, Guard.Options options) {
+    /**
+     * A guard for one agent. With {@code workload}, it checks the caller's workload; the binding there carries
+     * the Ed25519 proof alone, so the guard takes that alone, as in GuardCallsTest. Otherwise it pins both of
+     * the agent's keys and asks for both proofs.
+     */
+    private static HttpGuard gate(AgentIdentity agent, List<?> allow, Object target, Object maxBytes,
+            Guard.Options options, boolean workload) {
+        String did = agent.did();
         List<Object> allowed = new ArrayList<>();
         for (Object resource : allow) {
             allowed.add(map("action", "*", "resource", resource));
         }
+        Map<String, Object> trust = workload ? map("issuers", Collections.singletonList(did))
+                : map("issuers", Collections.singletonList(did), "keys", PinnedKeys.of(agent));
+        Map<String, Object> credential = workload ? map("maxBytes", maxBytes, "requirePostQuantum", false)
+                : map("maxBytes", maxBytes);
         Map<String, Object> policy = map("version", 1, "target", target,
-                "trust", map("issuers", Collections.singletonList(did)),
+                "trust", trust,
                 "rules", Collections.singletonList(map("did", did, "allow", allowed)),
                 "checks", map("revocation", false),
-                "credential", map("maxBytes", maxBytes));
+                "credential", credential);
         return new HttpGuard(new Guard(Policy.fromJson(GuardNative.write(policy)), options));
     }
 
@@ -93,11 +105,22 @@ class HttpGuardTest {
         int workloadCases = 0;
         for (Map<String, Object> c : cases) {
             String name = (String) c.get("name");
-            Map<String, Object> keys = JsonReader.objectStrict(Vouch.generateEd25519());
-            String seed = (String) keys.get("seed_b64");
-            String did = (String) keys.get("did_key");
-            AgentIdentity agent = AgentIdentity.load(did, seed, (String) keys.get("public_b64"));
-            String credential = agent.sign(action, target, (String) c.get("sign"));
+            boolean workload = c.get("peer") != null;
+            AgentIdentity agent;
+            String seed = null;
+            String credential;
+            if (!workload) {
+                // Both keys, both pinned, both proofs.
+                agent = AgentIdentity.create(null);
+                credential = agent.sign(action, target, (String) c.get("sign"));
+            } else {
+                // The workload binding is signed with the Ed25519 seed alone.
+                Map<String, Object> keys = JsonReader.objectStrict(Vouch.generateEd25519());
+                seed = (String) keys.get("seed_b64");
+                agent = AgentIdentity.load((String) keys.get("did_key"), seed, (String) keys.get("public_b64"));
+                credential = agent.sign(action, target, (String) c.get("sign"),
+                        new AgentIdentity.SignOptions().postQuantum(false));
+            }
             Map<String, Object> request = object(c.get("request"));
             Map<String, Object> routeOf = object(c.get("route"));
             Map<String, Object> want = object(c.get("expect"));
@@ -123,13 +146,13 @@ class HttpGuardTest {
             object(routeOf.get("params")).forEach((k, v) -> route.param(k, (String) v));
 
             Guard.Options options = new Guard.Options().replayStore(new MemoryReplayStore()).log((line, decision) -> { });
-            if (c.get("peer") != null) {
+            if (workload) {
                 workloadCases++;
-                options = checkingTheWorkload(did, seed, object(vector.get("peer")));
+                options = checkingTheWorkload(agent.did(), seed, object(vector.get("peer")));
                 Object chain = object(c.get("peer")).get("chain");
                 if (chain != null) call.peerCertificate(der(chain));
             }
-            HttpDecision got = gate(did, (List<?>) c.get("allow"), target, vector.get("maxBytes"), options)
+            HttpDecision got = gate(agent, (List<?>) c.get("allow"), target, vector.get("maxBytes"), options, workload)
                     .check(call, route);
             String told = name + ": " + got.decision().reason() + " " + got.decision().detail();
             assertEquals(want.get("allowed"), got.allowed(), told);
@@ -148,7 +171,7 @@ class HttpGuardTest {
         AgentIdentity agent = AgentIdentity.create(null);
         byte[] body = "{\"total\":5}".getBytes(StandardCharsets.UTF_8);
         HttpCall call = new HttpCall("POST", "https", "/charge").header("Host", "api.example").body(max -> body);
-        HttpDecision d = gate(agent.did(), Collections.singletonList("**"), "api", 4096)
+        HttpDecision d = gate(agent, Collections.singletonList("**"), "api", 4096)
                 .check(call, new HttpRoute("charge").amount("total"));
         assertEquals(401, d.status());
         assertArrayEquals(body, d.requestBody());
@@ -158,7 +181,7 @@ class HttpGuardTest {
     void aPostWithNoBodyReaderIsRefused() {
         AgentIdentity agent = AgentIdentity.create(null);
         HttpCall call = new HttpCall("POST", "https", "/items").header("Host", "api.example");
-        HttpDecision d = gate(agent.did(), Collections.singletonList("**"), "api", 4096)
+        HttpDecision d = gate(agent, Collections.singletonList("**"), "api", 4096)
                 .check(call, new HttpRoute("call"));
         assertEquals(false, d.allowed());
         assertEquals("the request's body did not reach the guard", d.decision().detail());

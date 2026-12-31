@@ -227,6 +227,66 @@ def _change(value: str, file: str, personal: bool, add: bool, confirmed: bool) -
     return RootChange(root, file, True, affected, anyone)
 
 
+def pin_mldsa_keys(file: str, pins: Mapping[str, str]) -> List[str]:
+    """Pin each ML-DSA public key in ``pins`` (did:key DID to its "u"
+    Multikey) in ``trust.keys`` of the policy in ``file``, beside the Ed25519
+    key the did:key names. A did:key names its Ed25519 key alone, so its
+    post-quantum proof is checked with the key pinned here. Returns the DIDs
+    whose pin is new or changed. Call it inside :func:`one_at_a_time`.
+
+    Pinning a key lets nobody new call: with trusted roots, the DID still
+    needs a grant from a root. So a DID other than a root is pinned only when
+    the policy trusts a root.
+
+    Raises:
+      PolicyError: a DID is not a did:key, the policy trusts no root for a
+        DID that is not one, the policy does not load (now or after the
+        change), or it is YAML.
+      OSError: the file could not be written. It is left as it is.
+    """
+    personal = is_personal(file)
+    document: Any = {"version": 1}
+    problems: List[Tuple[str, str]] = []
+    text: Optional[str] = None
+    yaml = file.lower().endswith(_YAML)
+    if os.path.lexists(file) or not personal:
+        raw = read_policy_bytes(file)
+        document, problems = parse_policy_text(raw, file, yaml=yaml)
+        text = raw.decode("utf-8")
+    before = Policy.from_dict(document, source=file, env={}, _problems=problems).trust
+    if not document.get("trust"):
+        document["trust"] = {}
+    trust: Dict[str, Any] = document["trust"]
+    written: Dict[str, Any] = trust.setdefault("keys", {})
+    changed: List[str] = []
+    for did, key in pins.items():
+        if not did.startswith("did:key:"):
+            raise PolicyError(
+                f"{did} is not a did:key: a did:web or did:webvh lists its ML-DSA key in its "
+                "DID document, and nothing needs pinning"
+            )
+        if did not in before.roots and not before.roots:
+            raise PolicyError(
+                f"pinning a key for {did} would let it call on its own, because {file} trusts "
+                "no root. Trust a root first: vouch trust DID"
+            )
+        ed25519 = did[len("did:key:") :]
+        entry = written.get(did)
+        old = entry if isinstance(entry, dict) else {"ed25519": entry}
+        if old.get("ed25519") not in (None, ed25519):
+            raise PolicyError(f"{file} pins another Ed25519 key for {did}. Fix it by hand")
+        new = {**old, "ed25519": ed25519, "mldsa": key}
+        if new != entry:
+            written[did] = new
+            changed.append(did)
+    if not changed:
+        return []
+    Policy.from_dict(document, source=file, env={})
+    by_hand = f"Add this to trust.keys yourself: {json.dumps({d: written[d] for d in changed})}"
+    replace_text(file, _new_text(file, text, document, iter(()), yaml, by_hand))
+    return changed
+
+
 def allow_signing(file: str, did: str, entries: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     """Let ``did`` sign what ``entries`` say, in the policy in ``file``, and
     return the entries that were not there yet. The file is as it was when

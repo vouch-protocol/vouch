@@ -7,7 +7,7 @@
 //! Administrators. The last two can take any file anyway, as root can on
 //! Linux.
 //!
-//! Two files use it, with different rights that count ([`Rights`]):
+//! Three things use it, with different rights that count ([`Rights`]):
 //!
 //! - A key file holds a secret, so reading it counts as much as changing it:
 //!   the rule `chmod 600` sets on Unix ([`Rights::Key`]).
@@ -15,6 +15,12 @@
 //!   ROS 2 gate's replay store does it
 //!   (`integrations/ros2/vouch_ros2/_winacl.py`): others may read them
 //!   ([`Rights::File`], [`Rights::Folder`], [`Rights::Above`],
+//!   [`Rights::Root`]).
+//! - The job counter's folder only needs to be safe from change too, the rule
+//!   `chmod 700` with others' reading left alone. But every file it holds
+//!   takes its access list from the folder, so what the folder hands down
+//!   counts as much as what it allows itself ([`Rights::Jobs`]). The folders
+//!   above it follow the limit file's rule ([`Rights::Above`],
 //!   [`Rights::Root`]).
 //!
 //! Reading a list is plain Rust over its bytes, so it is tested on every
@@ -72,13 +78,19 @@ pub(crate) enum Rights {
     Above,
     /// The same for the root of a drive, which cannot be renamed.
     Root,
+    /// Add, change or delete anything in the job counter's folder, or the
+    /// folder itself. Entries it hands down to the files and folders made in
+    /// it count too, since those files are the counts.
+    Jobs,
 }
 
 impl Rights {
     fn mask(self) -> u32 {
         match self {
             Rights::Key => READ_OR_CHANGE,
-            Rights::File => {
+            // On a folder these are: add a file, add a folder, delete what is
+            // in it, and every way to change the folder itself.
+            Rights::File | Rights::Jobs => {
                 FILE_WRITE_DATA
                     | FILE_APPEND_DATA
                     | FILE_WRITE_EA
@@ -106,6 +118,13 @@ impl Rights {
             || sid == SYSTEM
             || sid == ADMINISTRATORS
             || above && (sid == TRUSTED_INSTALLER || sid.starts_with("S-1-15-"))
+    }
+
+    /// Whether an entry with these flags counts. One that is only handed down
+    /// to what is made inside counts for the job counter alone: its files
+    /// take it on.
+    fn counts(self, flags: u8) -> bool {
+        flags & INHERIT_ONLY == 0 || self == Rights::Jobs
     }
 
     /// What the rights let someone do, for the reason a file is refused.
@@ -175,7 +194,7 @@ fn entries(list: &[u8]) -> Option<Vec<Entry>> {
 fn others(entries: &[Entry], user: &str, rights: Rights) -> Vec<String> {
     let mut others: Vec<String> = entries
         .iter()
-        .filter(|e| e.kind == ACCESS_ALLOWED && e.flags & INHERIT_ONLY == 0)
+        .filter(|e| e.kind == ACCESS_ALLOWED && rights.counts(e.flags))
         .filter(|e| e.rights & rights.mask() != 0)
         .filter(|e| e.sid != OWNER_RIGHTS && !rights.trusts(&e.sid, user))
         .map(|e| e.sid.clone())
@@ -209,7 +228,7 @@ pub(crate) fn judge(
         return Some("its access list cannot be read".into());
     };
     let unknown = entries.iter().find(|e| {
-        e.kind != ACCESS_ALLOWED && !ACCESS_DENIED.contains(&e.kind) && e.flags & INHERIT_ONLY == 0
+        e.kind != ACCESS_ALLOWED && !ACCESS_DENIED.contains(&e.kind) && rights.counts(e.flags)
     });
     if let Some(entry) = unknown {
         return Some(format!(
@@ -277,6 +296,139 @@ pub(crate) fn fix(
     command
 }
 
+/// The security descriptor, in Windows' text form (SDDL), a job counter's
+/// folder is made with: owned by `user`, whose entry alone is on its list,
+/// handed down to every file and folder made inside it, and taking nothing
+/// from the folder above. O: the owner. P: take no entries from above. OICI:
+/// what is made inside takes this entry on. FA: all access.
+pub(crate) fn jobs_folder_rule(user: &str) -> String {
+    format!("O:{user}D:P(A;OICI;FA;;;{user})")
+}
+
+/// The owner and the access list held in a security descriptor in its
+/// self-relative binary form (the bytes `GetSecurityInfo` and .NET's
+/// `GetSecurityDescriptorBinaryForm` give). The list is None when the
+/// descriptor has none, or a null one: then anyone may do anything. None for
+/// bytes that are not such a descriptor or hold no owner.
+pub(crate) fn descriptor_parts(bytes: &[u8]) -> Option<(String, Option<Vec<u8>>)> {
+    const DACL_PRESENT: u16 = 0x0004;
+    const SELF_RELATIVE: u16 = 0x8000;
+    let word = |at: usize| Some(u32::from_le_bytes(bytes.get(at..at + 4)?.try_into().ok()?));
+    if bytes.first() != Some(&1) {
+        return None;
+    }
+    let control = u16::from_le_bytes(bytes.get(2..4)?.try_into().ok()?);
+    if control & SELF_RELATIVE == 0 {
+        return None;
+    }
+    let owner_at = usize::try_from(word(4)?).ok()?;
+    if owner_at == 0 {
+        return None;
+    }
+    let owner = sid_string(bytes.get(owner_at..)?)?;
+    let list_at = usize::try_from(word(16)?).ok()?;
+    if control & DACL_PRESENT == 0 || list_at == 0 {
+        return Some((owner, None));
+    }
+    let list = bytes.get(list_at..)?;
+    let size = usize::from(u16::from_le_bytes(list.get(2..4)?.try_into().ok()?));
+    Some((owner, Some(list.get(..size)?.to_vec())))
+}
+
+/// One folder of a job counter's path, as Windows describes it.
+pub(crate) struct Described {
+    pub(crate) path: String,
+    pub(crate) owner: String,
+    pub(crate) list: Option<Vec<u8>>,
+}
+
+/// Why the job counter in `folders[0]` cannot be trusted, or None. The rest
+/// are every folder above it, nearest first, up to the root of its drive
+/// (the last). The store folder follows [`Rights::Jobs`], the folders above
+/// it [`Rights::Above`], and the root [`Rights::Root`]. Each reason ends with
+/// the `icacls` command that fixes it.
+pub(crate) fn jobs_folder_problem(user: &str, folders: &[Described]) -> Option<String> {
+    let problem = |at: &Described, rights: Rights| {
+        judge(&at.owner, at.list.as_deref(), user, rights).map(|why| {
+            let fix = fix(&at.path, user, &at.owner, at.list.as_deref(), rights);
+            format!("{why}; to fix it, run: {fix}")
+        })
+    };
+    let (store, above) = folders.split_first()?;
+    if let Some(why) = problem(store, Rights::Jobs) {
+        return Some(format!(
+            "others may change the job counter in {} ({why}), so its counts cannot be trusted",
+            store.path
+        ));
+    }
+    for (i, folder) in above.iter().enumerate() {
+        // The root of a drive cannot be renamed.
+        let rights = if i + 1 == above.len() {
+            Rights::Root
+        } else {
+            Rights::Above
+        };
+        if let Some(why) = problem(folder, rights) {
+            return Some(format!(
+                "others may rename folders in {}, so they could swap the job counter in {} \
+                 ({why})",
+                folder.path, store.path
+            ));
+        }
+    }
+    None
+}
+
+/// The job counter's Windows rules as JSON, for a package that cannot call
+/// Windows itself (the core in WebAssembly, under Node): `job.windowsFolderRule`
+/// `{user}` answers `{rule}`, the text form of the descriptor to make the
+/// store's folder with; `job.windowsFolderCheck` `{user, folders: [{path,
+/// descriptor}]}`, each descriptor in standard base64, the store's folder
+/// first and then every folder above it up to the root, answers `{problem}`,
+/// the reason the counter cannot be trusted or null.
+#[cfg(feature = "std")]
+pub(crate) fn jobs_folder_json(request: &serde_json::Value) -> crate::Result<serde_json::Value> {
+    use base64::{engine::general_purpose::STANDARD, Engine};
+    use serde_json::{json, Value};
+    let bad = |m: &str| crate::CoreError::Json(m.into());
+    let user = request
+        .get("user")
+        .and_then(Value::as_str)
+        .filter(|u| {
+            u.starts_with("S-1-") && u[4..].bytes().all(|b| b.is_ascii_digit() || b == b'-')
+        })
+        .ok_or_else(|| bad("\"user\" must be the SID of the user, as S-1-..."))?;
+    if request.get("fn").and_then(Value::as_str) == Some("job.windowsFolderRule") {
+        return Ok(json!({ "rule": jobs_folder_rule(user) }));
+    }
+    let given = request
+        .get("folders")
+        .and_then(Value::as_array)
+        .filter(|f| !f.is_empty())
+        .ok_or_else(|| bad("\"folders\" must list the store's folder and every folder above it"))?;
+    let mut folders = Vec::with_capacity(given.len());
+    for folder in given {
+        let path = folder
+            .get("path")
+            .and_then(Value::as_str)
+            .ok_or_else(|| bad("each folder needs its \"path\""))?;
+        let bytes = folder
+            .get("descriptor")
+            .and_then(Value::as_str)
+            .and_then(|d| STANDARD.decode(d).ok())
+            .ok_or_else(|| bad("each folder needs its \"descriptor\", in standard base64"))?;
+        let (owner, list) = descriptor_parts(&bytes).ok_or_else(|| {
+            crate::CoreError::Json(format!("the security descriptor of {path} cannot be read"))
+        })?;
+        folders.push(Described {
+            path: path.to_owned(),
+            owner,
+            list,
+        });
+    }
+    Ok(json!({ "problem": jobs_folder_problem(user, &folders) }))
+}
+
 /// Everyone the list allows anything, for tests.
 #[cfg(all(test, windows))]
 pub(crate) fn allowed(list: &[u8]) -> Vec<String> {
@@ -288,13 +440,14 @@ pub(crate) fn allowed(list: &[u8]) -> Vec<String> {
         .collect()
 }
 
-#[cfg(windows)]
+#[cfg(all(windows, any(feature = "identity-store", feature = "revoked-file")))]
 pub(crate) use calls::{
-    create_owner_only, current_user, identity, open_folder, owner_and_list, replace,
+    create_folder_owner_only, create_owner_only, current_user, identity, open_folder,
+    owner_and_list, replace,
 };
 
 /// The calls into Windows itself.
-#[cfg(windows)]
+#[cfg(all(windows, any(feature = "identity-store", feature = "revoked-file")))]
 mod calls {
     use std::ffi::c_void;
     use std::fs::{File, OpenOptions};
@@ -317,9 +470,10 @@ mod calls {
         OWNER_SECURITY_INFORMATION, SECURITY_ATTRIBUTES, TOKEN_QUERY, TOKEN_USER,
     };
     use windows_sys::Win32::Storage::FileSystem::{
-        CreateFileW, GetFileInformationByHandle, MoveFileExW, BY_HANDLE_FILE_INFORMATION,
-        CREATE_NEW, FILE_ATTRIBUTE_NORMAL, FILE_FLAG_BACKUP_SEMANTICS, FILE_SHARE_READ,
-        FILE_SHARE_WRITE, MOVEFILE_REPLACE_EXISTING, MOVEFILE_WRITE_THROUGH, READ_CONTROL,
+        CreateDirectoryW, CreateFileW, GetFileInformationByHandle, MoveFileExW,
+        BY_HANDLE_FILE_INFORMATION, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, FILE_FLAG_BACKUP_SEMANTICS,
+        FILE_SHARE_READ, FILE_SHARE_WRITE, MOVEFILE_REPLACE_EXISTING, MOVEFILE_WRITE_THROUGH,
+        READ_CONTROL,
     };
     use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
 
@@ -486,6 +640,46 @@ mod calls {
         }
         // SAFETY: a new handle that nothing else owns or closes.
         Ok(unsafe { File::from_raw_handle(handle) })
+    }
+
+    /// Make a folder owned by the current user, whose access list names that
+    /// user alone, takes nothing from the folder above, and is handed down to
+    /// everything made inside it. Set as the folder is made, so nobody else
+    /// can get in first. The owner is named outright, as for a file.
+    pub(crate) fn create_folder_owner_only(path: &Path) -> Result<()> {
+        let name = wide(path)?;
+        let user = current_user()?;
+        let rule: Vec<u16> = format!("{}\0", super::jobs_folder_rule(&user))
+            .encode_utf16()
+            .collect();
+        let mut descriptor: *mut c_void = null_mut();
+        // SAFETY: the text ends in a zero; the descriptor is freed below.
+        let converted = unsafe {
+            ConvertStringSecurityDescriptorToSecurityDescriptorW(
+                rule.as_ptr(),
+                SDDL_REVISION_1,
+                &mut descriptor,
+                null_mut(),
+            )
+        };
+        if converted == 0 {
+            return Err(Error::last_os_error());
+        }
+        let attributes = SECURITY_ATTRIBUTES {
+            nLength: std::mem::size_of::<SECURITY_ATTRIBUTES>() as u32,
+            lpSecurityDescriptor: descriptor,
+            bInheritHandle: 0,
+        };
+        // SAFETY: the name ends in a zero, and the attributes and their
+        // descriptor live for the call.
+        let made = unsafe { CreateDirectoryW(name.as_ptr(), &attributes) };
+        let failed = Error::last_os_error();
+        // SAFETY: allocated by the conversion above and not used again.
+        unsafe { LocalFree(descriptor) };
+        match made {
+            0 => Err(failed),
+            _ => Ok(()),
+        }
     }
 
     /// Put `from` in place of `to`, on the disk before this returns.
@@ -693,5 +887,213 @@ mod tests {
         }
         let trusted = [(0, 0, FULL, TRUSTED_INSTALLER)];
         assert!(judged(USER, &trusted, Rights::Key).is_some());
+    }
+
+    /// The job counter's folder and a key file each keep their own rule:
+    /// others may read the folder but not a key, the folder refuses anyone
+    /// who may delete what is in it (which a key file's rule does not name),
+    /// and what the folder hands down counts there alone.
+    #[test]
+    fn the_jobs_folder_and_a_key_file_each_keep_their_own_rule() {
+        // The key's mask is still main's.
+        assert_eq!(Rights::Key.mask(), 0xD20D_0117);
+        assert_eq!(Rights::Jobs.mask(), Rights::File.mask());
+        // Reading the folder is fine, reading a key is not.
+        let read = [(0, 0, 0x0012_0089, "S-1-5-32-545")];
+        assert_eq!(judged(USER, &read, Rights::Jobs), None);
+        assert!(judged(USER, &read, Rights::Key).is_some());
+        // Deleting a count, adding a file or a folder: refused in the folder.
+        for right in [FILE_DELETE_CHILD, FILE_WRITE_DATA, FILE_APPEND_DATA, DELETE] {
+            let why = judged(USER, &[(0, 0, right, EVERYONE)], Rights::Jobs);
+            assert!(why.unwrap().contains("can change it"), "{right:x}");
+        }
+        assert_eq!(
+            judged(USER, &[(0, 0, FILE_DELETE_CHILD, EVERYONE)], Rights::Key),
+            None
+        );
+        // Handed down to the counts: refused for the folder only.
+        let handed = [(0, INHERIT_ONLY | 0x3, FULL, EVERYONE)];
+        assert!(judged(USER, &handed, Rights::Jobs).is_some());
+        for rights in [Rights::Key, Rights::File, Rights::Folder, Rights::Above] {
+            assert_eq!(judged(USER, &handed, rights), None, "{rights:?}");
+        }
+        let unknown = [(9, INHERIT_ONLY, FULL, EVERYONE)];
+        assert!(judged(USER, &unknown, Rights::Jobs).is_some());
+        assert_eq!(judged(USER, &unknown, Rights::Key), None);
+        // What a folder above trusts is not trusted for the counter.
+        let app = [(0, 0, FULL, "S-1-15-2-1")];
+        assert!(judged(USER, &app, Rights::Jobs).is_some());
+        assert!(judged(TRUSTED_INSTALLER, &[], Rights::Jobs).is_some());
+        // Ours: the user, the system and the Administrators, handed down too.
+        let ours = [
+            (0, 0x3, FULL, USER),
+            (0, INHERIT_ONLY | 0x3, FULL, SYSTEM),
+            (0, 0x3, FULL, ADMINISTRATORS),
+        ];
+        assert_eq!(judged(USER, &ours, Rights::Jobs), None);
+        // The fix hands the entry down, as the folder is made.
+        let shared = list(&[(0, 0, FULL, EVERYONE)]);
+        let folder = fix("C:\\j", USER, USER, Some(&shared), Rights::Jobs);
+        assert!(
+            folder.contains(&format!("\"*{USER}:(OI)(CI)F\"")),
+            "{folder}"
+        );
+        assert!(
+            folder.contains(&format!("/remove:g \"*{EVERYONE}\"")),
+            "{folder}"
+        );
+        let key = fix("C:\\k", USER, USER, Some(&shared), Rights::Key);
+        assert!(key.contains(&format!("\"*{USER}:F\"")), "{key}");
+    }
+
+    /// A self-relative security descriptor: owner, then the list.
+    fn descriptor(owner: &str, entries: Option<&[(u8, u8, u32, &str)]>) -> Vec<u8> {
+        let owner = sid(owner);
+        let control: u16 = 0x8000 | if entries.is_some() { 0x0004 } else { 0 };
+        let mut bytes = vec![1, 0];
+        bytes.extend_from_slice(&control.to_le_bytes());
+        bytes.extend_from_slice(&20u32.to_le_bytes());
+        bytes.extend_from_slice(&[0; 8]);
+        let list_at = if entries.is_some() {
+            20 + owner.len()
+        } else {
+            0
+        };
+        bytes.extend_from_slice(&(list_at as u32).to_le_bytes());
+        bytes.extend(owner);
+        if let Some(entries) = entries {
+            bytes.extend(list(entries));
+        }
+        bytes
+    }
+
+    fn described(path: &str, owner: &str, entries: &[(u8, u8, u32, &str)]) -> Described {
+        Described {
+            path: path.into(),
+            owner: owner.into(),
+            list: Some(list(entries)),
+        }
+    }
+
+    /// The bytes Windows and .NET give for a descriptor read back as its
+    /// owner and its list, and bytes that are not one are refused.
+    #[test]
+    fn a_descriptor_gives_its_owner_and_its_list() {
+        let ours = [(0, 0x03, FULL, USER)];
+        let (owner, found) = descriptor_parts(&descriptor(USER, Some(&ours))).unwrap();
+        assert_eq!(owner, USER);
+        assert_eq!(found.unwrap(), list(&ours));
+        assert_eq!(descriptor_parts(&descriptor(USER, None)).unwrap().1, None);
+        let mut absolute = descriptor(USER, Some(&ours));
+        absolute[3] = 0;
+        assert!(descriptor_parts(&absolute).is_none());
+        assert!(descriptor_parts(&[]).is_none());
+        assert!(descriptor_parts(&descriptor(USER, Some(&ours))[..22]).is_none());
+    }
+
+    /// The job counter's folder is judged by its own rule, the folders above
+    /// it by the rule for renaming, and the last by the root's; each reason
+    /// ends with the command that fixes it.
+    #[test]
+    fn the_jobs_folder_problem_names_the_folder_and_the_fix() {
+        let ours = [(0, 0x03, FULL, USER)];
+        let fine = |p: &str| described(p, USER, &ours);
+        let path = [
+            fine("C:\\u\\.vouch\\jobs\\st_x"),
+            fine("C:\\u\\.vouch\\jobs"),
+            fine("C:\\"),
+        ];
+        assert_eq!(jobs_folder_problem(USER, &path), None);
+
+        // Others are handed write access to what is made in the store.
+        let handed = [(0, 0x03, FULL, USER), (0, 0x0B, 0x0002, EVERYONE)];
+        let store = [described("C:\\j\\st_x", USER, &handed), fine("C:\\")];
+        let why = jobs_folder_problem(USER, &store).unwrap();
+        assert!(
+            why.starts_with("others may change the job counter in C:\\j\\st_x ("),
+            "{why}"
+        );
+        assert!(
+            why.contains("; to fix it, run: icacls \"C:\\j\\st_x\" /inheritance:r"),
+            "{why}"
+        );
+        assert!(why.ends_with("so its counts cannot be trusted"), "{why}");
+
+        // A folder above may be added to, but not renamed in.
+        let add = [(0, 0, 0x0002 | 0x0004, EVERYONE), (0, 0, FULL, USER)];
+        let rename = [(0, 0, 0x0040, EVERYONE), (0, 0, FULL, USER)];
+        let above = |l: &[(u8, u8, u32, &str)]| {
+            [
+                fine("C:\\j\\st_x"),
+                described("C:\\j", USER, l),
+                fine("C:\\"),
+            ]
+        };
+        assert_eq!(jobs_folder_problem(USER, &above(&add)), None);
+        let why = jobs_folder_problem(USER, &above(&rename)).unwrap();
+        assert!(
+            why.starts_with("others may rename folders in C:\\j, so they could swap"),
+            "{why}"
+        );
+
+        // The root cannot be renamed, so deleting it is not asked about there.
+        let root = [(0, 0, DELETE, EVERYONE), (0, 0, FULL, USER)];
+        let at_root = [fine("C:\\j\\st_x"), described("C:\\", USER, &root)];
+        assert_eq!(jobs_folder_problem(USER, &at_root), None);
+        let mid = [
+            fine("C:\\j\\st_x"),
+            described("C:\\j", USER, &root),
+            fine("C:\\"),
+        ];
+        assert!(jobs_folder_problem(USER, &mid).is_some());
+        assert_eq!(jobs_folder_problem(USER, &[]), None);
+    }
+
+    /// The JSON rules a package without Windows calls uses: the descriptor
+    /// to make the folder with, and the check over base64 descriptors.
+    #[cfg(feature = "std")]
+    #[test]
+    fn the_json_rules_make_and_check_a_jobs_folder() {
+        use base64::{engine::general_purpose::STANDARD, Engine};
+        use serde_json::json;
+        let rule = jobs_folder_json(&json!({"fn": "job.windowsFolderRule", "user": USER})).unwrap();
+        assert_eq!(rule["rule"], format!("O:{USER}D:P(A;OICI;FA;;;{USER})"));
+        let ours = [(0, 0x03, FULL, USER)];
+        let open = [(0, 0x03, FULL, USER), (0, 0, FULL, EVERYONE)];
+        let folder = |p: &str, d: Vec<u8>| json!({"path": p, "descriptor": STANDARD.encode(d)});
+        let check = |folders: Vec<serde_json::Value>| {
+            crate::job::rules_json(
+                &json!({"fn": "job.windowsFolderCheck", "user": USER, "folders": folders}),
+            )
+        };
+        let good = check(vec![
+            folder("C:\\j", descriptor(USER, Some(&ours))),
+            folder("C:\\", descriptor(USER, Some(&ours))),
+        ]);
+        assert_eq!(good.unwrap()["problem"], serde_json::Value::Null);
+        let bad = check(vec![
+            folder("C:\\j", descriptor(USER, Some(&open))),
+            folder("C:\\", descriptor(USER, Some(&ours))),
+        ])
+        .unwrap();
+        assert!(
+            bad["problem"]
+                .as_str()
+                .unwrap()
+                .contains("Everyone (S-1-1-0)"),
+            "{bad}"
+        );
+        let none = check(vec![folder("C:\\j", descriptor(USER, None))]).unwrap();
+        assert!(
+            none["problem"].as_str().unwrap().contains("no access list"),
+            "{none}"
+        );
+        assert!(check(vec![folder("C:\\j", vec![1, 2, 3])]).is_err());
+        assert!(check(vec![]).is_err());
+        assert!(jobs_folder_json(&json!({"fn": "job.windowsFolderRule", "user": "me"})).is_err());
+        assert!(jobs_folder_json(
+            &json!({"fn": "job.windowsFolderRule", "user": "S-1-5;D:(A;;FA;;;WD)"})
+        )
+        .is_err());
     }
 }

@@ -35,26 +35,26 @@ def key(name: str) -> str:
 
 
 def ask(store: Any, question: Dict[str, Any]) -> str:
-    from vouch.replay import NonceStoreError
+    from vouch.replay import ReplayStoreError
 
     try:
         first = store.check_and_mark_sync(question["key"], question["expiresAt"], question["now"])
-    except NonceStoreError:
+    except ReplayStoreError:
         return "error"
     return "first" if first else "used"
 
 
 def answers(case: Dict[str, Any]) -> List[str]:
-    from vouch.replay import MemoryNonceTracker
+    from vouch.replay import MemoryReplayStore
 
-    store = MemoryNonceTracker(max_size=case["entries"])
+    store = MemoryReplayStore(max_size=case["entries"])
     return [ask(store, question) for question in case["steps"]]
 
 
 def answers_together(case: Dict[str, Any]) -> Dict[str, int]:
-    from vouch.replay import MemoryNonceTracker
+    from vouch.replay import MemoryReplayStore
 
-    store = MemoryNonceTracker(max_size=case["entries"])
+    store = MemoryReplayStore(max_size=case["entries"])
     gate = threading.Barrier(case["callers"])
     said: List[str] = []
 

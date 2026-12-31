@@ -248,6 +248,12 @@ const T_COUNT: u32 = 28;
 const N_COUNT: u32 = V_COUNT * T_COUNT;
 const S_COUNT: u32 = L_COUNT * N_COUNT;
 
+/// The text in Unicode normal form KC, with the tables the payee rules use.
+pub(crate) fn nfkc_text(text: &str) -> String {
+    let chars: Vec<char> = text.chars().collect();
+    nfkc(&chars, Version::Now).into_iter().collect()
+}
+
 fn nfkc(text: &[char], version: Version) -> Vec<char> {
     let mut out = Vec::with_capacity(text.len());
     for &c in text {

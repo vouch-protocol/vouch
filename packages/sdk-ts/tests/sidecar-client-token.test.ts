@@ -262,14 +262,14 @@ describe('the size of the answer', () => {
       new Promise((_resolve, reject) =>
         init.signal!.addEventListener('abort', () => reject(new Error('aborted'))),
       )) as unknown as typeof fetch;
-    const client = new SidecarClient({ url: 'http://127.0.0.1:8877', timeout: 200 });
+    const client = new SidecarClient({ url: 'http://127.0.0.1:8877', timeoutSeconds: 0.2 });
     const error = await refusal(inABrowser(() => client.health()));
     expect(error.message).toMatch(/cannot reach the sidecar.*within 0.2 seconds/);
   });
 
   it('an answer that stops halfway ends with the timeout', async () => {
     const sidecar = await serve((r) => void r.write('{"ready"'));
-    const client = new SidecarClient({ url: sidecar.url, token: TOKEN, timeout: 300 });
+    const client = new SidecarClient({ url: sidecar.url, token: TOKEN, timeoutSeconds: 0.3 });
     const error = await refusal(client.health());
     expect([error.status, /within 0.3 seconds/.test(error.message)]).toEqual([0, true]);
   });
@@ -280,7 +280,7 @@ describe('the size of the answer', () => {
       const tick = setInterval(() => (r.destroyed ? clearInterval(tick) : r.write('x')), 50);
     });
     const started = Date.now();
-    const error = await refusal(new SidecarClient({ url: sidecar.url, timeout: 400 }).health());
+    const error = await refusal(new SidecarClient({ url: sidecar.url, timeoutSeconds: 0.4 }).health());
     expect(error.message).toMatch(/within 0.4 seconds/);
     expect(Date.now() - started).toBeLessThan(2000);
   });
@@ -340,19 +340,19 @@ describe('an answer cut short, or not JSON', () => {
 describe('the time limit', () => {
   it('Infinity means no time limit', async () => {
     const sidecar = await serve((r) => void setTimeout(() => r.end('{"ready": true}'), 100));
-    expect(await new SidecarClient({ url: sidecar.url, timeout: Infinity }).health()).toEqual({ ready: true });
+    expect(await new SidecarClient({ url: sidecar.url, timeoutSeconds: Infinity }).health()).toEqual({ ready: true });
   });
 
-  it.each([-1, -5, -Infinity, NaN, '5', '0.2', true, {}])('a timeout of %s is refused when the client is made', (bad) => {
-    expect(() => new SidecarClient({ url: 'http://127.0.0.1:8877', timeout: bad as number })).toThrow(
+  it.each([-1, -5, -Infinity, NaN, '5', '0.2', true, {}])('a timeoutSeconds of %s is refused when the client is made', (bad) => {
+    expect(() => new SidecarClient({ url: 'http://127.0.0.1:8877', timeoutSeconds: bad as number })).toThrow(
       new RangeError(
-        `timeout is a number of milliseconds, or Infinity for no limit, not ${typeof bad === 'string' ? JSON.stringify(bad) : String(bad)}`
+        `timeoutSeconds is a number of seconds, or Infinity for no limit, not ${typeof bad === 'string' ? JSON.stringify(bad) : String(bad)}`
       )
     );
   });
 
-  it.each([0, 1, 2.5, undefined, null])('a timeout of %s is taken', (fine) => {
-    expect(() => new SidecarClient({ timeout: fine as number })).not.toThrow();
+  it.each([0, 1, 2.5, undefined, null])('a timeoutSeconds of %s is taken', (fine) => {
+    expect(() => new SidecarClient({ timeoutSeconds: fine as number })).not.toThrow();
   });
 });
 
@@ -372,7 +372,7 @@ describe('localhost', () => {
       const before = net.getDefaultAutoSelectFamily();
       net.setDefaultAutoSelectFamily(autoSelect);
       try {
-        const client = new SidecarClient({ url: `http://localhost:${port}`, token: TOKEN, timeout: 3000 });
+        const client = new SidecarClient({ url: `http://localhost:${port}`, token: TOKEN, timeoutSeconds: 3 });
         expect(await client.health()).toEqual({ ready: true });
       } finally {
         net.setDefaultAutoSelectFamily(before);
@@ -408,7 +408,7 @@ describe('a one-word name over plain http', () => {
         const before = net.getDefaultAutoSelectFamily();
         net.setDefaultAutoSelectFamily(autoSelect);
         try {
-          const client = new SidecarClient({ url: 'http://vouch-sidecar:8877', token: TOKEN, timeout: 2000 });
+          const client = new SidecarClient({ url: 'http://vouch-sidecar:8877', token: TOKEN, timeoutSeconds: 2 });
           const error = await refusal(client.health());
           expect(error.message).toMatch(/vouch-sidecar.*private.*https/);
           expect(error.message).not.toContain(TOKEN);
@@ -427,7 +427,7 @@ describe('a one-word name over plain http', () => {
     const before = net.getDefaultAutoSelectFamily();
     net.setDefaultAutoSelectFamily(autoSelect);
     try {
-      const client = new SidecarClient({ url: `http://vouch-sidecar:${port}`, token: TOKEN, timeout: 3000 });
+      const client = new SidecarClient({ url: `http://vouch-sidecar:${port}`, token: TOKEN, timeoutSeconds: 3 });
       expect(await client.health()).toEqual({ ready: true });
     } finally {
       net.setDefaultAutoSelectFamily(before);

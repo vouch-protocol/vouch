@@ -176,7 +176,7 @@ def test_did_documents_bind_each_key_for_assertions(fx: Dict[str, Any]) -> None:
         doc = DIDDocument.from_json(raw)
         key = doc.assertion_key(did, f"{did}#key-1", "Ed25519")
         assert multikey.encode_ed25519_public(key) == want[name]
-        assert not doc.publishes_mldsa44_assertion_key(did)
+        assert not doc.publishes_mldsa_assertion_key(did)
         assert all(s["description"] == NOTICE for s in raw["service"])
 
 

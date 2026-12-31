@@ -9,12 +9,12 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from vouch.replay import (
-    MemoryNonceTracker,
-    NonceStoreError,
+    MemoryReplayStore,
+    ReplayStoreError,
     KEEP_ENDED_SECONDS,
-    NonceStoreFullError,
-    NonceTrackerInterface,
-    RedisNonceTracker,
+    ReplayStoreFullError,
+    ReplayStore,
+    RedisReplayStore,
     replay_expiry,
     replay_key,
 )
@@ -24,14 +24,14 @@ FAR = time.time() + 3600
 
 
 def test_check_and_mark_is_first_use_then_replay():
-    t = MemoryNonceTracker()
+    t = MemoryReplayStore()
     assert t.check_and_mark_sync("k", FAR) is True
     assert t.check_and_mark_sync("k", FAR) is False
     assert t.stats["replays_blocked"] == 1
 
 
 def test_async_check_and_mark():
-    t = MemoryNonceTracker()
+    t = MemoryReplayStore()
 
     async def run():
         return await t.check_and_mark("k", FAR), await t.check_and_mark("k", FAR)
@@ -40,7 +40,7 @@ def test_async_check_and_mark():
 
 
 def test_concurrent_presentations_accept_exactly_one():
-    t = MemoryNonceTracker()
+    t = MemoryReplayStore()
     results = []
     barrier = threading.Barrier(16)
 
@@ -57,7 +57,7 @@ def test_concurrent_presentations_accept_exactly_one():
 
 
 def test_concurrent_async_presentations_accept_exactly_one():
-    t = MemoryNonceTracker()
+    t = MemoryReplayStore()
 
     async def present():
         await asyncio.sleep(0)
@@ -70,32 +70,32 @@ def test_concurrent_async_presentations_accept_exactly_one():
 
 
 def test_live_entry_is_never_evicted_by_filler():
-    t = MemoryNonceTracker(max_size=1000)
+    t = MemoryReplayStore(max_size=1000)
     assert t.check_and_mark_sync("victim", FAR)
     refused = 0
     for i in range(1500):
         try:
             t.check_and_mark_sync(f"junk-{i}", FAR)
-        except NonceStoreFullError:
+        except ReplayStoreFullError:
             refused += 1
     assert refused == 501
     assert t.check_and_mark_sync("victim", FAR) is False  # still a replay
 
 
 def test_full_store_purges_expired_before_refusing():
-    t = MemoryNonceTracker(max_size=2)
+    t = MemoryReplayStore(max_size=2)
     now = 1_000_000.0
     t.check_and_mark_sync("a", now + 10, now=now)
     t.check_and_mark_sync("b", now + 100, now=now)
     # At now + 20, "a" has expired and makes room.
     assert t.check_and_mark_sync("c", now + 100, now=now + 20) is True
-    with pytest.raises(NonceStoreFullError):
+    with pytest.raises(ReplayStoreFullError):
         t.check_and_mark_sync("d", now + 100, now=now + 20)
     assert t.check_and_mark_sync("b", now + 100, now=now + 20) is False
 
 
 def test_expiry_follows_the_callers_clock():
-    t = MemoryNonceTracker()
+    t = MemoryReplayStore()
     now = 2_000_000.0
     assert t.check_and_mark_sync("k", now + 30, now=now)
     assert t.check_and_mark_sync("k", now + 30, now=now + 29.9) is False
@@ -105,7 +105,7 @@ def test_expiry_follows_the_callers_clock():
 
 
 def test_an_already_expired_key_is_kept_only_for_the_keep_time():
-    t = MemoryNonceTracker(cleanup_interval=0)
+    t = MemoryReplayStore(cleanup_interval=0)
     now = time.time()
     assert t.check_and_mark_sync("k", now - 1) is True
     assert t.stats["active"] == 1
@@ -115,7 +115,7 @@ def test_an_already_expired_key_is_kept_only_for_the_keep_time():
 
 
 def test_keys_are_fixed_size_hashes():
-    t = MemoryNonceTracker()
+    t = MemoryReplayStore()
     tracemalloc.start()
     for i in range(200):
         t.check_and_mark_sync(f"{i:06d}" + "A" * 100_000, FAR)
@@ -127,14 +127,14 @@ def test_keys_are_fixed_size_hashes():
 
 @pytest.mark.parametrize("bad", ["", None, 7, b"k"])
 def test_bad_keys_are_refused(bad):
-    with pytest.raises(NonceStoreError):
-        MemoryNonceTracker().check_and_mark_sync(bad, FAR)
+    with pytest.raises(ReplayStoreError):
+        MemoryReplayStore().check_and_mark_sync(bad, FAR)
 
 
 @pytest.mark.parametrize("bad", [float("nan"), float("inf"), "300", True, None])
 def test_bad_expiry_is_refused(bad):
-    with pytest.raises(NonceStoreError):
-        MemoryNonceTracker().check_and_mark_sync("k", bad)
+    with pytest.raises(ReplayStoreError):
+        MemoryReplayStore().check_and_mark_sync("k", bad)
 
 
 def test_replay_key_is_per_issuer_and_fixed_size():
@@ -144,9 +144,9 @@ def test_replay_key_is_per_issuer_and_fixed_size():
     assert replay_key("did:web:a.example", "zSig") == a
     # Moving characters between the parts changes the key.
     assert replay_key("did:web:a.examplez", "Sig") != a
-    with pytest.raises(NonceStoreError):
+    with pytest.raises(ReplayStoreError):
         replay_key("", "zSig")
-    with pytest.raises(NonceStoreError):
+    with pytest.raises(ReplayStoreError):
         replay_key("did:web:a.example", None)  # type: ignore[arg-type]
 
 
@@ -174,14 +174,14 @@ def test_replay_expiry_is_valid_until_plus_the_largest_skew():
 def test_skew_tail_is_covered():
     """A credential accepted in its skew tail stays a replay until validUntil
     plus the largest skew."""
-    t = MemoryNonceTracker()
+    t = MemoryReplayStore()
     until = datetime.now(timezone.utc) - timedelta(seconds=10)
     expires = replay_expiry(until, 30)
     assert t.check_and_mark_sync("late", expires) is True
     assert t.check_and_mark_sync("late", expires) is False
 
 
-class _CustomStore(NonceTrackerInterface):
+class _CustomStore(ReplayStore):
     async def is_used(self, jti):
         return False
 
@@ -194,9 +194,9 @@ class _CustomStore(NonceTrackerInterface):
 
 def test_store_without_atomic_api_fails_closed():
     store = _CustomStore()
-    with pytest.raises(NonceStoreError):
+    with pytest.raises(ReplayStoreError):
         asyncio.run(store.check_and_mark("k", FAR))
-    with pytest.raises(NonceStoreError):
+    with pytest.raises(ReplayStoreError):
         store.check_and_mark_sync("k", FAR)
 
 
@@ -250,7 +250,7 @@ class _DownRedis:
 
 def test_redis_two_instances_accept_once():
     shared = _FakeRedis()
-    a, b = RedisNonceTracker(shared), RedisNonceTracker(shared)
+    a, b = RedisReplayStore(shared), RedisReplayStore(shared)
 
     async def run():
         return await asyncio.gather(a.check_and_mark("id1", FAR), b.check_and_mark("id1", FAR))
@@ -260,7 +260,7 @@ def test_redis_two_instances_accept_once():
 
 def test_redis_ttl_covers_expiry_and_key_is_fixed_size():
     r = _FakeRedis()
-    t = RedisNonceTracker(r, grace_period=0)
+    t = RedisReplayStore(r, grace_period=0)
     asyncio.run(t.check_and_mark("x" * 10_000, 1000.5, now=900.0))
     name, ex = r.calls[0]
     assert ex == 101
@@ -268,45 +268,45 @@ def test_redis_ttl_covers_expiry_and_key_is_fixed_size():
 
 
 def test_redis_errors_fail_closed():
-    t = RedisNonceTracker(_DownRedis())
-    with pytest.raises(NonceStoreError):
+    t = RedisReplayStore(_DownRedis())
+    with pytest.raises(ReplayStoreError):
         asyncio.run(t.check_and_mark("x", FAR))
-    with pytest.raises(NonceStoreError):
+    with pytest.raises(ReplayStoreError):
         asyncio.run(t.is_used("x"))
-    with pytest.raises(NonceStoreError):
+    with pytest.raises(ReplayStoreError):
         asyncio.run(t.mark_used("x", int(FAR)))
-    with pytest.raises(NonceStoreError):
+    with pytest.raises(ReplayStoreError):
         t.check_and_mark_sync("x", FAR)
 
 
 def test_redis_sync_client():
-    t = RedisNonceTracker(_FakeRedis(sync=True))
+    t = RedisReplayStore(_FakeRedis(sync=True))
     assert t.check_and_mark_sync("x", FAR) is True
     assert t.check_and_mark_sync("x", FAR) is False
-    with pytest.raises(NonceStoreError):
-        RedisNonceTracker(_FakeRedis()).check_and_mark_sync("x", FAR)
+    with pytest.raises(ReplayStoreError):
+        RedisReplayStore(_FakeRedis()).check_and_mark_sync("x", FAR)
 
 
 def test_redis_expired_key_is_not_written():
     r = _FakeRedis()
-    assert asyncio.run(RedisNonceTracker(r).check_and_mark("x", 10.0, now=20.0)) is True
+    assert asyncio.run(RedisReplayStore(r).check_and_mark("x", 10.0, now=20.0)) is True
     assert r.calls == []
 
 
 def test_a_full_store_refuses_quickly():
-    t = MemoryNonceTracker(max_size=50_000)
+    t = MemoryReplayStore(max_size=50_000)
     now = 1_000_000.0
     for i in range(50_000):
         t.check_and_mark_sync(f"k{i}", now + 3600, now=now)
     started = time.perf_counter()
     for i in range(2_000):
-        with pytest.raises(NonceStoreFullError):
+        with pytest.raises(ReplayStoreFullError):
             t.check_and_mark_sync(f"new{i}", now + 3600, now=now + 1)
     assert time.perf_counter() - started < 2.0
 
 
 def test_expired_entries_leave_in_expiry_order():
-    t = MemoryNonceTracker(max_size=3)
+    t = MemoryReplayStore(max_size=3)
     now = 1_000_000.0
     t.check_and_mark_sync("late", now + 300, now=now)
     t.check_and_mark_sync("soon", now + 10, now=now)
@@ -324,7 +324,7 @@ def test_default_capacity_is_one_million_live_entries():
     from vouch.replay import DEFAULT_MAX_LIVE_ENTRIES, NonceTrackerFactory
 
     assert DEFAULT_MAX_LIVE_ENTRIES == 1_000_000
-    assert MemoryNonceTracker().stats["max_size"] == 1_000_000
+    assert MemoryReplayStore().stats["max_size"] == 1_000_000
     assert NonceTrackerFactory.create_memory().stats["max_size"] == 1_000_000
 
 
@@ -334,7 +334,7 @@ def test_default_capacity_is_one_million_live_entries():
 
 
 def test_second_presentation_at_until_plus_skew_is_a_replay():
-    t = MemoryNonceTracker()
+    t = MemoryReplayStore()
     now = 3_000_000.0
     until = now + 300  # validUntil + skew
     assert t.check_and_mark_sync("c", until, now=now) is True
@@ -342,7 +342,7 @@ def test_second_presentation_at_until_plus_skew_is_a_replay():
 
 
 def test_both_presentations_at_until_plus_skew_accept_once():
-    t = MemoryNonceTracker()
+    t = MemoryReplayStore()
     until = 3_000_300.0
     assert t.check_and_mark_sync("c", until, now=until) is True
     assert t.check_and_mark_sync("c", until, now=until) is False
@@ -350,14 +350,14 @@ def test_both_presentations_at_until_plus_skew_accept_once():
 
 
 def test_skew_zero_both_at_valid_until_accept_once():
-    t = MemoryNonceTracker()
+    t = MemoryReplayStore()
     until = 3_000_000.0
     assert t.check_and_mark_sync("c", until, now=until) is True
     assert t.check_and_mark_sync("c", until, now=until) is False
 
 
 def test_cleanup_judges_expiry_at_the_callers_clock():
-    t = MemoryNonceTracker(cleanup_interval=0)
+    t = MemoryReplayStore(cleanup_interval=0)
     old = 1_000_000.0  # far behind the wall clock
     assert t.check_and_mark_sync("c", old + 60, now=old) is True
     # A periodic cleanup on the wall clock would drop the entry; at the
@@ -367,7 +367,7 @@ def test_cleanup_judges_expiry_at_the_callers_clock():
 
 def test_redis_keeps_a_key_at_the_boundary_for_at_least_a_second():
     r = _FakeRedis()
-    t = RedisNonceTracker(r, grace_period=0)
+    t = RedisReplayStore(r, grace_period=0)
     assert asyncio.run(t.check_and_mark("x", 100.0, now=100.0)) is True
     assert r.calls[0][1] == 1
     assert asyncio.run(t.check_and_mark("x", 100.0, now=100.0)) is False
@@ -407,14 +407,14 @@ def test_verifiers_refuse_a_bad_replay_window(bad):
 @pytest.mark.parametrize("interval, size", [(0, 100), (10**9, 1)])
 def test_after_the_clock_is_set_back_the_store_does_not_guess(interval, size):
     """A store that cleans up each time, and one that does so when it is full."""
-    t = MemoryNonceTracker(max_size=size, cleanup_interval=interval)
+    t = MemoryReplayStore(max_size=size, cleanup_interval=interval)
     now = 1_000_000.0
     assert t.check_and_mark_sync("used", now + 300, now=now) is True
     assert t.check_and_mark_sync("ahead", now + 7300, now=now + 7200) is True
     for moment in (now, now + 10, now + 300):
-        with pytest.raises(NonceStoreError, match="clock"):
+        with pytest.raises(ReplayStoreError, match="clock"):
             t.check_and_mark_sync("used", now + 300, now=moment)
-        with pytest.raises(NonceStoreError, match="clock"):
+        with pytest.raises(ReplayStoreError, match="clock"):
             t.check_and_mark_sync("new", now + 600, now=moment)
     # What it still holds, it knows.
     assert t.check_and_mark_sync("ahead", now + 7300, now=now + 10) is False
@@ -426,7 +426,7 @@ def test_after_the_clock_is_set_back_the_store_does_not_guess(interval, size):
 
 def test_a_clock_that_is_set_back_a_little_changes_nothing():
     """Also a check that started a moment before another one ended."""
-    t = MemoryNonceTracker(cleanup_interval=0)
+    t = MemoryReplayStore(cleanup_interval=0)
     now = 1_000_000.0
     assert t.check_and_mark_sync("used", now + 30, now=now) is True
     assert t.check_and_mark_sync("other", now + 400, now=now + 60) is True
@@ -435,7 +435,7 @@ def test_a_clock_that_is_set_back_a_little_changes_nothing():
 
 
 def test_a_key_shown_after_its_end_is_not_new_when_the_clock_is_set_back():
-    t = MemoryNonceTracker()
+    t = MemoryReplayStore()
     now = 1_000_000.0
     assert t.check_and_mark_sync("used", now + 300, now=now) is True
     assert t.check_and_mark_sync("used", now + 300, now=now + 7200) is True  # its window is over
@@ -448,7 +448,7 @@ def test_a_key_shown_after_its_end_is_not_new_when_the_clock_is_set_back():
 def test_an_ended_credential_does_not_stop_the_next_one():
     """One shown just after its end is kept like any other, so setting the
     clock back by a second changes nothing (the same as in every language)."""
-    t = MemoryNonceTracker()
+    t = MemoryReplayStore()
     now = 1_000_000.0
     assert t.check_and_mark_sync("a" * 64, now - 1, now=now) is True
     assert t.check_and_mark_sync("b" * 64, now + 300, now=now - 2) is True
@@ -458,22 +458,22 @@ def test_an_ended_credential_does_not_stop_the_next_one():
 def test_a_check_at_another_time_does_not_stop_live_ones():
     """A check at a moment far ahead drops nothing the store's own clock still
     holds, so the live checks after it go on."""
-    t = MemoryNonceTracker(cleanup_interval=0)
+    t = MemoryReplayStore(cleanup_interval=0)
     now = time.time()
     assert t.check_and_mark_sync("live", now + 3600) is True
     assert t.check_and_mark_sync("ahead", now + 86400 + 300, now=now + 86400) is True
     assert t.check_and_mark_sync("next", time.time() + 300) is True
     assert t.check_and_mark_sync("live", now + 3600) is False
     # A full store, too: it refuses rather than drop by the moment it is given.
-    full = MemoryNonceTracker(max_size=1, cleanup_interval=10**9)
+    full = MemoryReplayStore(max_size=1, cleanup_interval=10**9)
     assert full.check_and_mark_sync("live", now + 3600) is True
-    with pytest.raises(NonceStoreFullError):
+    with pytest.raises(ReplayStoreFullError):
         full.check_and_mark_sync("ahead", now + 86400 + 300, now=now + 86400)
     assert full.check_and_mark_sync("live", now + 3600) is False
 
 
 def test_the_two_step_form_does_not_guess_either(monkeypatch):
-    t, real = MemoryNonceTracker(), time.time()
+    t, real = MemoryReplayStore(), time.time()
     moment = [real]
     monkeypatch.setattr("vouch.replay.time.time", lambda: moment[0])
 
@@ -484,7 +484,7 @@ def test_the_two_step_form_does_not_guess_either(monkeypatch):
         assert await t.cleanup_expired() <= 1
         moment[0] = real + 10
         for jti in ("used", "new"):
-            with pytest.raises(NonceStoreError, match="clock"):
+            with pytest.raises(ReplayStoreError, match="clock"):
                 await t.is_used(jti)
         moment[0] = real + 301
         assert await t.is_used("new") is False
@@ -495,7 +495,7 @@ def test_the_two_step_form_does_not_guess_either(monkeypatch):
 def test_cleaning_up_goes_on_after_the_clock_is_set_back(monkeypatch):
     moment = [2_000_000.0]
     monkeypatch.setattr("vouch.replay.time.time", lambda: moment[0])
-    t = MemoryNonceTracker(cleanup_interval=60)
+    t = MemoryReplayStore(cleanup_interval=60)
     moment[0] += 10**7
     t.check_and_mark_sync("ahead", moment[0] + 1)
     moment[0] -= 10**7
@@ -510,7 +510,7 @@ def test_a_used_credential_is_refused_when_the_clock_is_set_back():
     from _guard_kit import identity
     from vouch import Verifier
 
-    (did, agent), store = identity(), MemoryNonceTracker(cleanup_interval=0)
+    (did, agent), store = identity(), MemoryReplayStore(cleanup_interval=0)
     signed = agent.sign({"action": "read", "target": "files", "resource": "r"}, valid_seconds=300)
     real = datetime.now(timezone.utc)
     # The computer's clock jumps ahead with the verifier's, and is set back.
@@ -519,7 +519,7 @@ def test_a_used_credential_is_refused_when_the_clock_is_set_back():
     def check(credential, moment):
         return Verifier.verify(
             credential,
-            trusted_roots=[did],
+            trusted_root=[did],
             replay_store=store,
             now=moment,
             require_pinned_did_key=False,
@@ -540,7 +540,7 @@ def test_cleaning_up_by_hand_keeps_what_ended_a_moment_ago(monkeypatch):
     """Setting the clock back by a second after a clean-up changes nothing."""
     moment = [2_000_000.0]
     monkeypatch.setattr("vouch.replay.time.time", lambda: moment[0])
-    t = MemoryNonceTracker()
+    t = MemoryReplayStore()
 
     async def run():
         assert t.check_and_mark_sync("c", moment[0] + 1) is True
@@ -560,7 +560,7 @@ def test_cleaning_up_by_hand_keeps_what_ended_a_moment_ago(monkeypatch):
 def test_a_mark_the_guard_takes_back_can_be_made_again():
     redis = _FakeRedis(sync=True)
     redis.delete = lambda name: int(redis.data.pop(name, None) is not None)
-    for store in (MemoryNonceTracker(), RedisNonceTracker(redis)):
+    for store in (MemoryReplayStore(), RedisReplayStore(redis)):
         assert store.check_and_mark_sync("k", FAR) is True
         assert store.check_and_mark_sync("k", FAR) is False
         store._release_sync("k")

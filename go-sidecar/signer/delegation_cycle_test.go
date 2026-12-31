@@ -27,9 +27,9 @@ func TestTheVerifierRefusesAGrantToItsOwnIssuer(t *testing.T) {
 	p := newFlatParties(t)
 	grant := mustSign(t, p.root, SignOptions{Intent: grantTo(p.a.DID(), nil), ValidSeconds: 3600})
 	self := resign(t, p.root, grant, setDelegatee(p.root.DID()))
-	ok, _, reason, err := VerifyWithReason(self, WithTrustedRoots(p.root.DID()), WithGrantRole(), WithoutReplayStore())
+	ok, _, reason, err := VerifyWithReason(self, WithTrustedRoot(p.root.DID()), WithGrantRole(), WithoutReplayStore())
 	wantCycle(t, "grant role", ok, reason, err)
-	ok, _, reason, err = VerifyWithReason(self, WithTrustedRoots(p.root.DID()), WithoutReplayStore())
+	ok, _, reason, err = VerifyWithReason(self, WithTrustedRoot(p.root.DID()), WithoutReplayStore())
 	wantCycle(t, "leaf role", ok, reason, err)
 }
 
@@ -40,7 +40,7 @@ func TestTheVerifierRefusesAGrantBackToItsChainsRoot(t *testing.T) {
 	g1 := mustSign(t, p.root, SignOptions{Intent: grantTo(p.a.DID(), nil), ValidSeconds: 3600})
 	leaf := mustSign(t, p.a, SignOptions{Intent: readIntent(nil), ParentCredential: g1, ValidSeconds: 300})
 	back := resign(t, p.a, leaf, setDelegatee(p.root.DID()))
-	ok, _, reason, err := VerifyWithReason(back, WithTrustedRoots(p.root.DID()), WithGrantRole(), WithoutReplayStore())
+	ok, _, reason, err := VerifyWithReason(back, WithTrustedRoot(p.root.DID()), WithGrantRole(), WithoutReplayStore())
 	wantCycle(t, "grant back to root", ok, reason, err)
 	if r := VerifyDelegationChain(back, nowISO(), 30, nil, []string{p.root.DID()}); !strings.Contains(r, "delegation_cycle") {
 		t.Fatalf("chain verdict %q", r)
@@ -64,7 +64,7 @@ func TestTheSignerRefusesToSignUnderALoopedParentChain(t *testing.T) {
 	looped := loopedChain(t, p)
 	_, err := p.a.Sign(SignOptions{Intent: readIntent(nil), ParentChain: looped})
 	wantErrContaining(t, err, "delegation_cycle")
-	_, err = p.a.SignHybrid(SignOptions{Intent: readIntent(nil), ParentChain: looped})
+	_, err = p.a.SignPostQuantum(SignOptions{Intent: readIntent(nil), ParentChain: looped})
 	wantErrContaining(t, err, "delegation_cycle")
 	_, err = p.a.Sign(SignOptions{Intent: grantTo(p.mallory.DID(), nil), ParentChain: looped})
 	wantErrContaining(t, err, "delegation_cycle")

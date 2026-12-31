@@ -24,8 +24,10 @@ public final class Call {
     private Double amount;
     private boolean consume = true;
     private String livePass;
+    private String sessionProof;
     private String peerSpiffeId;
     private String spiffeBinding;
+    private String arguments;
     private List<byte[]> peerCertificate;
 
     /**
@@ -99,6 +101,18 @@ public final class Call {
     }
 
     /**
+     * The session proof that came with a call under a job card counted at a
+     * vitals service. The session key its job pass names made it.
+     *
+     * @param sessionProofJson the session proof as JSON text
+     * @return this call
+     */
+    public Call sessionProof(String sessionProofJson) {
+        this.sessionProof = sessionProofJson;
+        return this;
+    }
+
+    /**
      * The caller's workload, as your server read it from its mTLS certificate.
      * A guard with no {@link SpiffeBindings} refuses a call that has one.
      *
@@ -119,6 +133,26 @@ public final class Call {
     public Call spiffeBinding(String bindingJson) {
         this.spiffeBinding = bindingJson;
         return this;
+    }
+
+    /**
+     * The call's arguments, for a call under a job card: the card's lines
+     * read them, and the counter counts them. Such a call signs
+     * {@link Job#callResource} of these arguments, so give that as the
+     * call's resource.
+     *
+     * @param argumentsJson the arguments, as the text of a JSON object
+     * @return this call
+     */
+    public Call arguments(String argumentsJson) {
+        this.arguments = argumentsJson;
+        return this;
+    }
+
+    /** The arguments as the job step reads them, or null when none were given. */
+    Map<String, Object> jobArguments() {
+        String given = arguments;
+        return given == null ? null : JsonReader.objectStrict(given);
     }
 
     /**
@@ -158,6 +192,8 @@ public final class Call {
         call.put("consume", consume);
         String pass = livePass;
         if (pass != null) call.put("livePass", JsonReader.parseStrict(pass));
+        String proof = sessionProof;
+        if (proof != null) call.put("sessionProof", JsonReader.parseStrict(proof));
         putGiven(call, "peerSpiffeId", peerSpiffeId);
         String binding = spiffeBinding;
         if (binding != null) call.put("spiffeBinding", JsonReader.parseStrict(binding));

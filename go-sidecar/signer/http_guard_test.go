@@ -187,13 +187,29 @@ func TestHTTPCallVector(t *testing.T) {
 			var agent party
 			var gate *signer.Guard
 			var reader *spiffe.PeerReader
-			if c.Peer == nil {
+			// Without a client certificate, the agent holds both keys, the
+			// guard pins both and asks for both proofs. A case with one binds
+			// the agent to its workload with the Ed25519 key alone, so there
+			// the package's classical default holds, as in guard_authority_test.go.
+			postQuantum := c.Peer == nil
+			if postQuantum {
 				agent = newParty(t)
+				ed, err := agent.sign.PublicKeyMultikey()
+				if err != nil {
+					t.Fatal(err)
+				}
+				ml, err := agent.sign.PublicKeyMLDSAMultikey()
+				if err != nil {
+					t.Fatal(err)
+				}
 				gate = newGuard(t, map[string]any{
-					"target":     vector.Target,
-					"trust":      map[string]any{"issuers": []any{agent.did}},
+					"target": vector.Target,
+					"trust": map[string]any{
+						"issuers": []any{agent.did},
+						"keys":    map[string]any{agent.did: map[string]any{"ed25519": ed, "mldsa": ml}},
+					},
 					"rules":      []any{map[string]any{"did": agent.did, "allow": rules}},
-					"credential": map[string]any{"maxBytes": vector.MaxBytes},
+					"credential": map[string]any{"maxBytes": vector.MaxBytes, "requirePostQuantum": true},
 				}, now())
 			} else {
 				agent, gate, reader = workloadGuard(t, vector.Peer, map[string]any{
@@ -203,7 +219,10 @@ func TestHTTPCallVector(t *testing.T) {
 				})
 			}
 			signed, err := json.Marshal(credential(t, agent, vector.Action, c.Sign,
-				func(o *signer.SignOptions) { o.Intent["target"] = vector.Target }))
+				func(o *signer.SignOptions) {
+					o.Intent["target"] = vector.Target
+					o.PostQuantum = signer.Bool(postQuantum)
+				}))
 			if err != nil {
 				t.Fatal(err)
 			}

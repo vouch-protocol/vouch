@@ -34,13 +34,13 @@ export const FEATURES: Feature[] = [
   {
     num: 'vi.',
     title: 'Authority Freshness',
-    body: 'Freshness is elapsed time, authority state, and consequence together. An authority publishes a signed state credential carrying a counter that only goes up, and any transition bumps it. A verifier that has seen the newer counter refuses a live pass minted under the older one for a high-consequence action, even while its time-decay trust still passes. The comparison is local, so a disconnected verifier keeps working; the highest tier adds a live M-of-N co-sign read at the moment of the action, which anyone can make and check in every language. A grant can carry the counter too, so one new number ends every grant an agent holds.',
+    body: 'Freshness is elapsed time, authority state, and consequence together. An authority publishes a signed state credential carrying a counter that only goes up, and any transition bumps it. A verifier that has seen the newer counter refuses a live pass minted under the older one for a high-consequence action, even while its time-decay trust still passes. This applies where the guard requires a live pass. The comparison is local, so a disconnected verifier keeps working; the highest tier adds a live M-of-N co-sign read at the moment of the action, which anyone can make and check in every language. A grant can carry the counter too, so one new number ends every grant an agent holds.',
     spec: 'Authority Freshness',
   },
   {
     num: 'vii.',
     title: 'Post-Quantum Ready',
-    body: 'Attach separate Data Integrity proofs to a credential, one Ed25519 and one ML-DSA-44, with an optional hash-based SLH-DSA proof, all signing the same JCS bytes. A verifier can require the proofs it wants, and no bespoke composite cryptosuite is needed.',
+    body: 'Every credential carries separate Data Integrity proofs by default, one Ed25519 and one ML-DSA-44, with an optional hash-based SLH-DSA proof, all signing the same JCS bytes. A verifier can require the proofs it wants, and no bespoke composite cryptosuite is needed.',
     spec: '§13 Crypto-Agility',
   },
   {
@@ -136,5 +136,12 @@ export const FEATURES: Feature[] = [
     body: 'Sign a picture or a sound and check who made it. Send a credential in a sealed envelope, sign where an agent can be reached, and check a signed tool before you call it. In Python, and in TypeScript, Go, Rust, C++, .NET, Java and Swift (new in the next release).',
     spec: 'Signing',
     href: '/help/#signed-media',
+  },
+  {
+    num: 'xxii.',
+    title: 'Job Cards for Swarms of Agents',
+    body: 'The owner writes one job card, or checks a draft made from the prompt, and signs it once: what the agent is free to do, what it may do only so many times, and what it must ask about first. The agent and every helper it makes work under that card and share one set of limits. Hit a limit, and only that kind of action stops. New in 5.0.0: vouch job, and AgentIdentity.job_card (Python) and jobCard (TypeScript) for owners who run a service.',
+    spec: '§9.2.1 Job cards',
+    href: '/concepts/swarms/',
   },
 ];

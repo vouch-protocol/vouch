@@ -19,7 +19,7 @@ from _guard_kit import TARGET, World, allow_all, guard, identity, policy
 from vouch.exceptions import PolicyError
 from vouch.guard import Call, Guard, call_resource
 from vouch.guard._engine import REASONS
-from vouch.replay import MemoryNonceTracker
+from vouch.replay import MemoryReplayStore
 from vouch.verifier import REASON_UNPINNED_DID_KEY
 
 ARGS = {"calendar": "work"}
@@ -116,7 +116,7 @@ def test_every_guard_shares_the_process_replay_store_by_default():
     assert first.check(cred, call()).allowed
     assert second.check(cred, call()).reason == "credential already used"
     other = signed(signer, resource="calendar/home")
-    assert vouch.verify(other, trusted_roots=[did])[0] is True
+    assert vouch.verify(other, trusted_root=[did])[0] is True
     assert first.check(other, call(resource="calendar/home")).reason == "credential already used"
 
 
@@ -297,7 +297,7 @@ def test_a_delegation_grant_is_not_a_call_credential():
     )
     company_only = Guard(
         policy({"issuers": [w.company_did]}, [allow_all()], checks={"revocation": False}),
-        replay_store=MemoryNonceTracker(),
+        replay_store=MemoryReplayStore(),
     )
     decision = company_only.check(w.grant, call())
     assert (decision.reason, decision.detail) == (
@@ -334,7 +334,7 @@ def test_arguments_that_cannot_be_canonicalized_get_a_fixed_detail_and_no_leak(c
 
 def test_a_long_lived_credential_is_refused_and_not_used_up():
     did, signer = identity()
-    store = MemoryNonceTracker()
+    store = MemoryReplayStore()
     g = guard({"issuers": [did]}, store=store)
     long_lived = signed(signer, valid_seconds=20 * 3600)
     decision = g.check(long_lived, call())
@@ -370,7 +370,7 @@ def test_with_roots_set_and_the_chain_optional_only_a_root_may_skip_it():
             [allow_all()],
             checks={"revocation": False, "chain": "optional"},
         ),
-        replay_store=MemoryNonceTracker(),
+        replay_store=MemoryReplayStore(),
     )
     for _ in range(2):
         decision = g.check(w.call("read_events", "work", chain=False), call())
@@ -390,7 +390,7 @@ def test_a_root_may_sign_a_call_itself():
             [allow_all()],
             checks={"revocation": False, "chain": "optional"},
         ),
-        replay_store=MemoryNonceTracker(),
+        replay_store=MemoryReplayStore(),
     )
     cred = json.dumps(
         w.company.sign({"action": "read_events", "target": TARGET, "resource": "calendar/work"})
@@ -403,7 +403,7 @@ def test_with_roots_an_unlisted_agent_with_a_chain_from_a_root_is_accepted_withi
     w = World()
     g = Guard(
         policy({"roots": [w.company_did]}, [allow_all()], checks={"revocation": False}),
-        replay_store=MemoryNonceTracker(),
+        replay_store=MemoryReplayStore(),
     )
     assert g.check(w.call("read_events", "work"), call()).allowed
     # Outside the grant: the chain does not verify.
@@ -419,7 +419,7 @@ def test_with_roots_an_unlisted_agent_with_a_chain_from_a_root_is_accepted_withi
             [{"did": "*", "allow": [{"action": "add_event", "resource": "**"}]}],
             checks={"revocation": False},
         ),
-        replay_store=MemoryNonceTracker(),
+        replay_store=MemoryReplayStore(),
     )
     assert narrow.check(w.call("read_events", "work"), call()).reason == "no matching rule"
 
@@ -432,7 +432,7 @@ def test_delegates_can_be_turned_off_and_without_roots_issuers_must_be_listed():
             [allow_all()],
             checks={"revocation": False},
         ),
-        replay_store=MemoryNonceTracker(),
+        replay_store=MemoryReplayStore(),
     )
     assert closed.check(w.call("read_events", "work"), call()).reason == "untrusted issuer"
     no_roots = guard({"issuers": [w.company_did]})
@@ -448,7 +448,7 @@ def test_a_chain_from_somewhere_else_is_not_trusted():
             [allow_all()],
             checks={"revocation": False},
         ),
-        replay_store=MemoryNonceTracker(),
+        replay_store=MemoryReplayStore(),
     )
     decision = g.check(w.call("read_events", "work"), call())
     assert (decision.reason, decision.detail) == (
@@ -588,7 +588,7 @@ def test_a_status_list_older_than_the_tier_allows_is_unavailable():
             {"issuers": [w.agent_did], "roots": [w.company_did]},
             [{"did": "*", "allow": [{"action": "*", "resource": "**", "tier": "sensitive"}]}],
         ),
-        replay_store=MemoryNonceTracker(),
+        replay_store=MemoryReplayStore(),
         status_fetch=w.fetch,
     )
     assert g.check(w.call("read_events", "work"), call()).reason == "grant status unavailable"
@@ -790,7 +790,7 @@ def test_an_escrow_this_server_revoked_is_no_witness(tmp_path, named_by):
         (tmp_path / name).chmod(0o600)
     g = Guard(
         load_policy(str(tmp_path / "vouch-policy.json"), env={}),
-        replay_store=MemoryNonceTracker(),
+        replay_store=MemoryReplayStore(),
         clock=lambda: executed + timedelta(seconds=1),
         escrow_key=escrow_key,
     )
@@ -828,7 +828,7 @@ def test_a_tier_with_an_intent_seal_age_needs_a_fresh_escrowed_seal():
                 checks={"revocation": False},
                 freshness={"tiers": tiers},
             ),
-            replay_store=MemoryNonceTracker(),
+            replay_store=MemoryReplayStore(),
             clock=lambda: executed + timedelta(seconds=1),
             **options,
         )
@@ -939,7 +939,7 @@ def test_a_replay_store_that_cannot_answer_says_so():
 def test_refusals_never_use_the_credential_up():
     """Every refusal before step 9 leaves the credential usable."""
     did, signer = identity()
-    store = MemoryNonceTracker()
+    store = MemoryReplayStore()
     strict = guard(
         {"issuers": [did]},
         rules=[{"did": "*", "allow": [{"action": "add_event", "resource": "**"}]}],
@@ -1096,13 +1096,13 @@ def test_vouch_verify_with_roots_refuses_a_chainless_non_root():
 
     w = World()
     cred = json.loads(w.call("read_events", "work", chain=False))
-    ok, _ = vouch.verify(cred, trusted_roots=[w.company_did], replay_store=False)
+    ok, _ = vouch.verify(cred, trusted_root=[w.company_did], replay_store=False)
     assert ok is False
-    assert vouch.verify(cred, trusted_roots=[w.company_did], replay_store=False).reason == (
+    assert vouch.verify(cred, trusted_root=[w.company_did], replay_store=False).reason == (
         "delegation_chain_required"
     )
     root = w.company.sign({"action": "a", "target": "t", "resource": "r"})
-    assert vouch.verify(root, trusted_roots=[w.company_did], replay_store=False)[0] is True
+    assert vouch.verify(root, trusted_root=[w.company_did], replay_store=False)[0] is True
     # Without roots named, a chain-less did:key credential verifies once its
     # key is pinned, and is refused when nothing names it.
     assert vouch.verify(cred, replay_store=False).reason == REASON_UNPINNED_DID_KEY
@@ -1213,7 +1213,7 @@ def test_required_chain_applies_to_a_root_too():
             [allow_all()],
             checks={"revocation": False, "chain": "required"},
         ),
-        replay_store=MemoryNonceTracker(),
+        replay_store=MemoryReplayStore(),
     )
     cred = json.dumps(
         w.company.sign({"action": "read_events", "target": TARGET, "resource": "calendar/work"})
@@ -1337,15 +1337,19 @@ def test_a_pinned_did_web_outside_fetch_hosts_is_never_fetched(did_web_docs):
     ],
 )
 def test_the_log_names_which_proof_of_a_grant_was_refused(caplog, both, pinned, cause):
-    (_, root), (_, agent) = identity(), identity()
-    sign = root.sign_hybrid if both else root.sign
+    from vouch import Signer, generate_identity
+
+    # The root holds its ML-DSA key: a key is never made up on the spot.
+    root = Signer.from_keypair(generate_identity(post_quantum=True))
+    _, agent = identity()
+    sign = root.sign_post_quantum if both else root.sign
     grant = sign({"action": "read", "target": TARGET, "resource": "db", "delegatee": agent.did})
     trust = {"roots": [root.did]}
     if pinned:
         trust["keys"] = {
             root.did: {
                 "ed25519": root.get_public_key_multikey(),
-                "mldsa44": root.public_key_mldsa44_multikey(),
+                "mldsa": root.public_key_mldsa_multikey(),
             }
         }
     g = guard(trust)

@@ -349,7 +349,7 @@ def test_the_app_can_be_made_on_a_thread_with_no_event_loop(signer_identity):
 def test_the_memory_stores_work_across_event_loops_and_threads():
     import asyncio
 
-    from vouch.replay import MemoryNonceTracker
+    from vouch.replay import MemoryReplayStore
     from vouch.status.registry import HTTPRevocationStore, MemoryRevocationStore, RevocationRecord
 
     store = _in_a_thread(MemoryRevocationStore)
@@ -359,7 +359,7 @@ def test_the_memory_stores_work_across_event_loops_and_threads():
     assert _in_a_thread(lambda: asyncio.run(store.is_revoked(AGENT_DID))) is True
     assert asyncio.run(store.remove_revocation(AGENT_DID)) is True
 
-    tracker = _in_a_thread(MemoryNonceTracker)
+    tracker = _in_a_thread(MemoryReplayStore)
     asyncio.run(tracker.mark_used("jti-1", 2**40))
     assert asyncio.run(tracker.is_used("jti-1")) is True
     assert _in_a_thread(lambda: asyncio.run(tracker.is_used("jti-1"))) is True

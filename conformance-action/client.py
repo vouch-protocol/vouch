@@ -27,7 +27,7 @@ import urllib.request
 from vouch.crypto import jcs
 from vouch import keys
 from vouch.accountability.audit_trail import AuditTrail
-from vouch.replay import MemoryNonceTracker
+from vouch.replay import MemoryReplayStore
 from vouch.signer import Signer
 from vouch.status.list import StatusList, build_status_list_entry
 from vouch.verifier import Verifier
@@ -82,7 +82,7 @@ def respond_nonce_replay(challenge: dict, _signer: Signer) -> dict:
     # A verifier with a replay store: each presentation is verified, and a
     # valid credential is accepted the first time only.
     inp = challenge["input"]
-    store = MemoryNonceTracker()
+    store = MemoryReplayStore()
     accepted = []
     for index in inp["sequence"]:
         presented = inp["presentations"][index]

@@ -27,7 +27,7 @@ public final class IssuingEpochs {
     // The rule bounds its own rounds; this is far past them.
     private static final int MAX_ROUNDS = 200;
 
-    private final VouchAgent governor;
+    private final AgentIdentity governor;
     private final Function<String, List<Long>> publish;
     private final LimitStore store;
     private final Long validSeconds;
@@ -35,8 +35,8 @@ public final class IssuingEpochs {
     // For each worker, the highest epoch the tools answered this object.
     private final Map<String, Long> seen = new HashMap<>();
 
-    /** As {@link #IssuingEpochs(VouchAgent, Function, LimitStore, Long)}, with the process's memory store. */
-    public IssuingEpochs(VouchAgent governor, Function<String, List<Long>> publish) {
+    /** As {@link #IssuingEpochs(AgentIdentity, Function, LimitStore, Long)}, with the process's memory store. */
+    public IssuingEpochs(AgentIdentity governor, Function<String, List<Long>> publish) {
         this(governor, publish, null, null);
     }
 
@@ -49,7 +49,7 @@ public final class IssuingEpochs {
      * @param store where the epochs are kept, or null for the process's memory store
      * @param validSeconds how long each published state lasts, or null for 300 seconds
      */
-    public IssuingEpochs(VouchAgent governor, Function<String, List<Long>> publish, LimitStore store,
+    public IssuingEpochs(AgentIdentity governor, Function<String, List<Long>> publish, LimitStore store,
             Long validSeconds) {
         this.governor = Objects.requireNonNull(governor, "governor");
         this.publish = Objects.requireNonNull(publish, "publish");

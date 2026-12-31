@@ -100,11 +100,12 @@ way to see the gate work.
 ```bash
 # Terminal 1: make the test keys, then start the gate trusting them.
 ros2 run vouch_ros2 vouch_gate_selftest keygen /tmp/planner.json \
-    --operators-out /tmp/operators.json > /tmp/trusted.json
+    --operators-out /tmp/operators.json --mldsa-keys-out /tmp/mldsa.json > /tmp/trusted.json
 mkdir -p /tmp/status-lists
 ros2 launch vouch_ros2 vouch_action_gate.launch.py \
     trusted_planners_json:="$(cat /tmp/trusted.json)" \
     trusted_operators_json:="$(cat /tmp/operators.json)" \
+    mldsa_keys_json:="$(cat /tmp/mldsa.json)" \
     status_list_dir:=/tmp/status-lists
 
 # Terminal 2: send the test requests and see what the gate did.
@@ -112,8 +113,9 @@ ros2 run vouch_ros2 vouch_gate_selftest run --planner /tmp/planner.json \
     --status-dir /tmp/status-lists
 ```
 
-The second command sends thirteen requests, prints one line per request and a
-JSON summary, and exits 0 when every request came out as expected.
+The second command sends fifteen requests (including a live mid-session grant
+revocation on one running publisher), prints one line per request and a JSON
+summary, and exits 0 when every request came out as expected.
 
 ## Signing requests from your planner
 
@@ -130,13 +132,13 @@ from vouch import Signer, generate_identity
 from vouch_ros2 import sign_action_request
 
 planner_id = generate_identity()          # a did:key; save it, do not regenerate
-planner = Signer(private_key=planner_id.private_key_jwk, did=planner_id.did)
+planner = Signer.from_keypair(planner_id)  # both keys: Ed25519 and ML-DSA
 
 request = sign_action_request(
     planner,
     robot_did="did:web:robot-7.example.com",   # the gate's identity.did
-    action={"action_id": "a-17", "task": "pick up the cup", "force_n": 20.0,
-            "speed_mps": 0.3, "near_humans": True, "zone": "cell-3"},
+    action={"actionId": "a-17", "task": "pick up the cup", "forceN": 20.0,
+            "speedMps": 0.3, "nearHumans": True, "zone": "cell-3"},
     valid_seconds=30,
 )
 publisher.publish(String(data=json.dumps(request)))
@@ -146,32 +148,34 @@ The robot's DID is the gate's `identity.did`. If you leave the gate's identity
 empty for a bench run, it makes a new DID each start; read it from the
 `credentialSubject.id` of the attestation on `/vouch/provenance`.
 
-Each action field can be spelt in `snake_case` or `camelCase`, but not both in
-one message: an action that carries `speed_mps` and `speedMps` is refused, and
-so is an empty string, a number that is not finite (NaN, infinity) or a
-`near_humans` that is not `true` or `false`.
+Each action field has one name, in `camelCase`: `actionId`, `task`, `forceN`,
+`speedMps`, `nearHumans`, `zone` and `timeHm`. A field sent under its old
+`snake_case` name is refused with the name to use, for example
+`speed_mps was renamed: use speedMps`. So is an empty string, a number that is
+not finite (NaN, infinity) or a `nearHumans` that is not `true` or `false`.
 
 A field is optional only when no scope limits it. If the robot's scope or a
 grant sets a cap or a list, the action must say the value it limits: no
-`force_n` under a force cap, no `speed_mps` under a speed cap, no
-`near_humans` under a near-humans speed cap, or no `zone` under a zone list
-is refused with `field_missing: <field>`. An action that says nothing about
+`forceN` under a force cap, no `speedMps` under a speed cap, no
+`nearHumans` under a near-humans speed cap, or no `zone` under a zone list
+is refused with `field_missing: <field>` (for example
+`field_missing: speed_mps`). An action that says nothing about
 its speed is not slow enough, it is unchecked.
 
-`time_hm` comes from the robot's own clock (`stamp_time_from_clock`, on by
+`timeHm` comes from the robot's own clock (`stamp_time_from_clock`, on by
 default). A signed request never chooses the time its shift window is
-checked at; a `time_hm` it carries is ignored.
+checked at; a `timeHm` it carries is ignored.
 
 
 ```json
 {
-  "action_id": "a-17",
+  "actionId": "a-17",
   "task": "pick up the cup",
-  "force_n": 20.0,
-  "speed_mps": 0.3,
-  "near_humans": true,
+  "forceN": 20.0,
+  "speedMps": 0.3,
+  "nearHumans": true,
   "zone": "cell-3",
-  "time_hm": "09:30"
+  "timeHm": "09:30"
 }
 ```
 
@@ -216,10 +220,10 @@ grant = sign_operator_grant(
 )
 # hand the grant to the planner; it signs each request under it
 request = sign_action_request(planner, robot_did="did:web:robot-7.example.com",
-                              action={"task": "pick up the cup", "force_n": 20.0,
-                                      "speed_mps": 0.3, "near_humans": True,
+                              action={"task": "pick up the cup", "forceN": 20.0,
+                                      "speedMps": 0.3, "nearHumans": True,
                                       "zone": "cell-3"},
-                              parent=grant)
+                              parent_credential=grant)
 ```
 
 On the robot, list the operator in `request.trusted_operators_json` (same
@@ -238,12 +242,18 @@ The rules the gate adds on top of the chain check:
   are read from the grant the operator signed, never from the copy of its
   fields the planner sends alongside it.
 - **Revoked grants are refused when the robot can see the list.** A grant that
-  carries a `credentialStatus` is checked against its status list. The gate
+  carries a `credentialStatus` is checked against its status list. A list
+  carries both signatures, Ed25519 and ML-DSA, and the gate checks the ML-DSA
+  one with the operator's key in `request.mldsa_keys_json`. The gate
   looks in `request.status_list_dir` first (synced copies, one file per list,
-  named by the SHA-256 of the list's URL), then fetches over HTTPS when
-  `request.fetch_status_lists` is true. A robot that cannot reach the list
-  goes on, and the grant's short lifetime is what limits how long a revoked
-  planner can keep driving it. The black box records which it was.
+  named by the SHA-256 of its URL), then fetches over HTTPS when
+  `request.fetch_status_lists` is true. Because synced files are read on each
+  request, revoking a grant in `request.status_list_dir` denies the next
+  message on an existing live publisher without restarting either node. By
+  default, a robot that cannot reach the list goes on and relies on the
+  grant's short lifetime; set `request.fail_closed_on_unreachable_status` to
+  `true` to refuse with `grant_status_unreachable` instead. The black box
+  records which outcome occurred.
 
 Each grant failure has one fixed reason on the denial topic:
 
@@ -259,6 +269,7 @@ Each grant failure has one fixed reason on the denial topic:
 | `grant_widens_scope` | A grant asks for more than the robot or an earlier grant allows. |
 | `grant_revoked` | The grant's status list says it is revoked or suspended. |
 | `grant_status_invalid` | The status list was found but is not signed by the grant's issuer or cannot be read. |
+| `grant_status_unreachable` | The grant's status list could not be reached while `request.fail_closed_on_unreachable_status` is true. |
 | `outside_grant` | The action fits the robot but not a grant; the next reasons say which limit. |
 
 ## What comes out
@@ -267,25 +278,25 @@ An **allowed** action goes out on `allowed_action_topic`: the action as the
 gate checked it, plus its black-box entry hash, the planner DID and the
 request id (and the operator DID, for a request under a grant).
 
-The top level holds only what the gate checked or set: `action_id`, `task`,
-`force_n`, `speed_mps`, `near_humans`, `zone` and `time_hm` (from the robot's
-clock), each once, in `snake_case`, with the value the gate checked, plus the
+The top level holds only what the gate checked or set: `actionId`, `task`,
+`forceN`, `speedMps`, `nearHumans`, `zone` and `timeHm` (from the robot's
+clock), each once, in `camelCase`, with the value the gate checked, plus the
 `vouch*` keys the gate adds. Every other key the planner sent goes, unchanged,
 under one `extra` object. A key the planner sends that starts with `vouch`, in
 any case, is dropped: only the gate sets those.
 
-**Actuators must read limits only from the top-level `snake_case` fields.**
-Anything under `extra` was not checked. A planner can put `SPEED_MPS`,
-`speed`, `limits.speed_mps` or a look-alike spelling there, and the gate does
+**Actuators must read limits only from the top-level `camelCase` fields.**
+Anything under `extra` was not checked. A planner can put `SPEEDMPS`,
+`speed`, `limits.speedMps` or a look-alike spelling there, and the gate does
 not read any of it.
 
 ```json
 {
   "task": "pick up the cup",
-  "speed_mps": 0.3,
-  "near_humans": true,
+  "speedMps": 0.3,
+  "nearHumans": true,
   "zone": "cell-3",
-  "time_hm": "09:30",
+  "timeHm": "09:30",
   "extra": { "gripper": "soft" },
   "vouchEntryHash": "u3Qy...",
   "vouchPlanner": "did:key:z6Mk...",
@@ -390,14 +401,16 @@ on a message it could not understand.
 | `request.max_valid_seconds` | `60` | Longest validity window a request may have, at most 43200 (12 hours), so every accepted request is accepted once. |
 | `request.clock_skew_seconds` | `30` | Clock difference allowed when checking windows. |
 | `request.trusted_operators_json` | `""` | JSON `{"<operator DID>": "<public key>"}`: operators whose grants let planners in. |
+| `request.mldsa_keys_json` | `""` | JSON `{"<DID>": "<ML-DSA public key>"}` for every planner, operator and planner under a grant. Requests and grants carry two signatures, Ed25519 and ML-DSA, and a did:key names only its Ed25519 key, so the gate checks the second one with the key given here. `vouch whoami --mldsa-key` prints it. Listing a key trusts nobody new. |
 | `request.max_grant_valid_seconds` | `86400` | Longest validity window a grant may have. |
 | `request.status_list_dir` | `""` | Synced copies of status lists, read before the network. |
 | `request.fetch_status_lists` | `true` | Fetch a status list over HTTPS when no copy is on disk. |
+| `request.fail_closed_on_unreachable_status` | `false` | Refuse a revocable grant with `grant_status_unreachable` when its status list cannot be reached. |
 | `request.max_unauthenticated_denials_per_second` | `50.0` | Denials of requests no trusted signer signed, recorded one by one per second (bursts of twice that); past it they are counted in one `denials_suppressed` entry. |
 | `request.replay_store_path` | `""` | File that remembers accepted requests across restarts (see above for the default). |
 | `identity.did` | `""` | The robot's DID. |
-| `identity.private_key_jwk` | `""` | Ed25519 private key JWK that signs the attestation. |
-| `identity.private_key_file` | `""` | A file holding that JWK instead (keep it `0600`). |
+| `identity.private_key_jwk` | `""` | The robot's Vouch Protocol key file, as text, with both of its keys (Ed25519 and ML-DSA): the robot signs its attestation with two signatures. `vouch keys convert --from-keystore <DID> --out robot.key` writes one. |
+| `identity.private_key_file` | `""` | A file holding that key file instead (keep it `0600`). |
 | `blackbox.key_hex` | `""` | 32-byte AES-256 key, as 64 hex characters. |
 | `blackbox.key_file` | `""` | A file holding that hex key instead. |
 | `blackbox.log_path` | `""` | Append each black-box entry here as JSONL. |
@@ -492,6 +505,20 @@ so a message sent again after the bridge restarts is still dropped.
 Vouch Protocol is the permission and record layer. It is not collision
 avoidance and not a safety-rated controller, so keep the robot's own
 emergency stop and safety controller in place.
+
+## Generic ROS 2 examples
+
+Two smaller model-agnostic examples live alongside the bridge in `examples/`:
+
+- [`examples/cmd_vel_twist_gate.py`](examples/cmd_vel_twist_gate.py): gates
+  `geometry_msgs/msg/Twist` velocity commands on `/cmd_vel` against a signed
+  grant's work area, `maxSpeedMps`, `maxSpeedNearHumansMps`, angular rate cap,
+  emergency stops, and status list revocation, writing every decision to a
+  hash-chained trail.
+- [`examples/signed_peer_topic.py`](examples/signed_peer_topic.py): signs and
+  verifies ROS 2 topic messages (`std_msgs/msg/String`) by publisher
+  cryptographic key rather than ROS node name, with persistent replay
+  protection via `FileReplayStore`.
 
 ## Checking a black box afterwards
 

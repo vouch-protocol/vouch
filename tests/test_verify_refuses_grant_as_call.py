@@ -16,7 +16,7 @@ import pytest
 import vouch
 from vouch import Signer, generate_identity
 from vouch.policy import Policy
-from vouch.replay import MemoryNonceTracker
+from vouch.replay import MemoryReplayStore
 from vouch.verifier import REASON_POLICY_GRANT
 
 INTENT = {"action": "read", "target": "crm", "resource": "customers/"}
@@ -64,13 +64,13 @@ def test_the_same_grant_checked_as_a_grant_verifies():
     grant = _grant(boss, worker)
     out = vouch.verify(grant, policy=_policy({"issuers": [boss.did]}), as_grant=True)
     assert out.valid, out.reason
-    assert out.passport.iss == boss.did
+    assert out.passport.issuer == boss.did
 
 
 def test_a_refused_grant_is_not_used_up():
     boss, worker = _signer(), _signer()
     grant = _grant(boss, worker)
-    store = MemoryNonceTracker()
+    store = MemoryReplayStore()
     policy = _policy({"issuers": [boss.did]})
     refused = vouch.verify(grant, policy=policy, replay_store=store)
     assert not refused.valid
@@ -128,7 +128,7 @@ def test_the_delegate_own_call_credential_still_verifies():
     )
     out = vouch.verify(call, policy=_policy({"roots": [boss.did]}), replay_store=False)
     assert out.valid, out.reason
-    assert out.passport.iss == worker.did
+    assert out.passport.issuer == worker.did
 
 
 def test_a_plain_call_credential_is_unchanged():

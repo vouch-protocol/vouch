@@ -33,7 +33,7 @@ import time
 from typing import Any, Dict, Optional, Protocol, Tuple
 
 from vouch.crypto import jcs
-from vouch.replay import KEEP_ENDED_SECONDS, NonceStoreError, NonceStoreFullError, check_clock
+from vouch.replay import KEEP_ENDED_SECONDS, ReplayStoreError, ReplayStoreFullError, check_clock
 
 #: The most uses a task grant's rate may allow.
 MAX_USES = 100
@@ -57,7 +57,7 @@ def answer(value: Any) -> bool:
     close = getattr(value, "close", None)
     if callable(close):
         close()
-    raise NonceStoreError(f"not an answer: {type(value).__name__}")
+    raise ReplayStoreError(f"not an answer: {type(value).__name__}")
 
 
 def first_mark(store: Any, key: str, expires_at: float, now: float) -> bool:
@@ -77,11 +77,11 @@ class MemoryUseCounter:
     """Use counts in this process: for one tool process, not for replicas.
 
     Holds at most ``max_size`` live counts; when full it first drops expired
-    ones, then refuses (``NonceStoreFullError``) rather than forget one.
+    ones, then refuses (``ReplayStoreFullError``) rather than forget one.
 
     Set the clock back to before the end of a count that was dropped, and the
     counter cannot say how often that grant was used: it raises
-    ``NonceStoreError`` until the clock is past that end. A count that has
+    ``ReplayStoreError`` until the clock is past that end. A count that has
     ended is kept for ``KEEP_ENDED_SECONDS`` first, the same as in the replay
     stores, so setting the clock back by less than that changes nothing. A
     count whose window starts again under the same key gives up its old count
@@ -137,7 +137,7 @@ class MemoryUseCounter:
                 self._dropped = max([self._dropped, *ended])
                 self._counts = {k: v for k, v in self._counts.items() if v[1] >= ended_by}
         if len(self._counts) >= self._max:
-            raise NonceStoreFullError("the use counter is full of live counts")
+            raise ReplayStoreFullError("the use counter is full of live counts")
 
 
 class ReplayStoreUseCounter:

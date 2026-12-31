@@ -14,7 +14,11 @@ There are two families of vectors in this directory:
   sets; `issuer.json` says who a proof speaks for: the credential's issuer is a
   DID, and every proof of a set names a key of it), `require-suites/` (the verifier's
   `requireSuites` setting, written by the Rust core), `spiffe/` (a binding of an
-  agent to its SPIFFE ID, and which methods may sign it),
+  agent to its SPIFFE ID, and which methods may sign it; the workload
+  certificate chains every SDK must judge alike, `svid-chains.json`,
+  `peer-certificates.json`, and the keys and signatures they may use,
+  `svid-certificates.json`), `call-resource/` (what a tool call must name as its
+  resource, from its arguments and a template),
   `bitstring-status-list/`, `audit-trail/` (the exact line each entry is
   written as, every refusal when a trail is read, and signed heads, exports
   and oversight records: `lines.json`, `trail.jsonl`, `checks.json`,
@@ -96,7 +100,7 @@ randomized).
 - `digests`: `{name, note, grant, digest}`. `grant_digest(grant)` is
   `"u" + base64url_nopad(0x12 0x20 || SHA-256(JCS(grant)))` and must equal
   `digest` exactly.
-- `cases`: the `vector.json` case shape, `{name, note, now, trustedRoots,
+- `cases`: the `vector.json` case shape, `{name, note, now, trustedRoot,
   credential, expected}`. Evaluate `verify_delegation_chain` at `now`;
   `expected` is null for a valid chain, otherwise the reason code. The
   `top_level_*` cases check the verified credential's own binding fields,
@@ -104,14 +108,14 @@ randomized).
   `parentGrantDigest` that is not a string, or a digest together with a
   non-empty `delegationChain`, is `malformed_delegation`. A sub-grant with a
   string digest and no chain is valid on its own.
-- `generated`: `{name, note, form, links, now, trustedRoots,
+- `generated`: `{name, note, form, links, now, trustedRoot,
   expectedChainBytes, expectedCredentialDigest, expected}`. Chains too large to
   check in (200 flat links, the nested form at 9 and 10 links). Build the chain
   the top-level `generator` entry describes, check its size and digest, then
   verify it.
-- `fleet`: `{name, note, trustedRoots, credentials, expected, index}`.
+- `fleet`: `{name, note, trustedRoot, credentials, expected, index}`.
   Credentials presented one by one, root first, to the fleet verifier;
-  `trustedRoots` maps a DID to its Multikey. A refusal reads
+  `trustedRoot` maps a DID to its Multikey. A refusal reads
   `credential {index}: {expected}`. Before any key is looked up, each
   credential in order: a binding field of the wrong type, or a digest together
   with a non-empty `delegationChain`, is `malformed_delegation`; credential 0

@@ -7,7 +7,6 @@
 
 import { createHash } from 'node:crypto';
 import * as fs from 'node:fs';
-import * as os from 'node:os';
 import * as path from 'node:path';
 
 import { ruleCall } from './core';
@@ -383,13 +382,13 @@ function filesIn(named: string[]): string[] {
 const HISTORY_SOURCES = [
   'auditTrails', 'auditHeads', 'flightRecorders', 'transparency', 'grants', 'vitalsDirs', 'livePasses',
 ];
-const HISTORY_OPTIONS = ['did', 'keys', 'auditHeadKey', 'auditHeadSigners', 'logPublicKey', 'mldsa44Keys'];
+const HISTORY_OPTIONS = ['did', 'keys', 'auditHeadKey', 'auditHeadSigners', 'logPublicKey', 'mldsaKeys'];
 
 /**
  * Everything an agent did, from the files you name: {did, auditTrails?,
  * auditHeads?, flightRecorders?, transparency?, grants?, vitalsDirs?,
  * livePasses?, keys?, auditHeadKey?, auditHeadSigners?, logPublicKey?,
- * mldsa44Keys?} to {did, counts, records}. Each record says how far it was
+ * mldsaKeys?} to {did, counts, records}. Each record says how far it was
  * checked. Node only.
  *
  * @example

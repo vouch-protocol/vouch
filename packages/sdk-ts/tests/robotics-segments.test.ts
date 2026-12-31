@@ -30,8 +30,14 @@ import {
 } from '../src';
 import { roboticsCall } from '../src/core';
 import { kd } from './robotics-test-keys';
+import { useRealPostQuantumDefaults } from './pq-defaults-helper';
 
 type Obj = Record<string, any>;
+
+// This harness runs with the package's real post-quantum defaults. Its signed
+// head is signed with an Ed25519 key alone, so that test opts out itself.
+useRealPostQuantumDefaults();
+const OPT_OUT = { requirePostQuantum: false } as const;
 
 const vector = JSON.parse(
   fs.readFileSync(path.join(__dirname, '../../../test-vectors/robotics/segment_vector.json'), 'utf8')
@@ -233,11 +239,11 @@ describe('streaming helpers', () => {
     const pub = crypto.createPublicKey({ key: JSON.parse(keys.publicKeyJwk) as crypto.JsonWebKey, format: 'jwk' });
     const log = new BlackBoxLog(crypto.randomBytes(32));
     for (let i = 0; i < 20; i++) log.append('tick', { i }, { timestamp: TS });
-    const head = await buildBlackboxHead(robot, { head: log.head(), entryCount: 20, validFrom: new Date('2026-01-01T00:00:00Z') });
+    const head = await buildBlackboxHead(robot, { head: log.head(), entryCount: 20, validFrom: new Date('2026-01-01T00:00:00Z'), postQuantum: false });
     expect(verifyBlackboxChain(log.entries()).ok).toBe(true);
-    const ok = await verifyLogStream(log.entries(), { segmentSize: 6, headCredential: head, robotKeys: kd(head, pub) });
+    const ok = await verifyLogStream(log.entries(), { segmentSize: 6, headCredential: head, robotKeys: kd(head, pub), ...OPT_OUT });
     expect(ok).toEqual({ ok: true });
-    const short = await verifyLogStream(log.entries().slice(0, 15), { segmentSize: 6, headCredential: head, robotKeys: kd(head, pub) });
+    const short = await verifyLogStream(log.entries().slice(0, 15), { segmentSize: 6, headCredential: head, robotKeys: kd(head, pub), ...OPT_OUT });
     expect(short.ok).toBe(false);
   });
 });

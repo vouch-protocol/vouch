@@ -106,7 +106,8 @@ func TestMembersAreCheckedInThePythonOrder(t *testing.T) {
 	s := newTestSigner(t)
 	h := localHandler(t, s, serverConfig{defaultValidSeconds: 300, maxValidSeconds: 3600, policy: actionPolicy(t, "read")})
 	const validityText = "validity must be between 1 and 3600 seconds; leave it out for the default of 300"
-	const bothText = "send the lifetime once, as validSeconds or valid_seconds, not both"
+	const unknownText = `unknown field in the request: "valid_seconds"; a sign request carries intent, ` +
+		"and optionally validSeconds, reputationScore, credentialStatus and parentCredential"
 	lifetimeText := signer.ErrInvalidValidSeconds.Error()
 	for body, want := range map[string]string{
 		// Intent checks, the policy rules and the post-quantum check come before
@@ -120,9 +121,10 @@ func TestMembersAreCheckedInThePythonOrder(t *testing.T) {
 		withIntent(`"validSeconds":true`):                                              lifetimeText,
 		withIntent(`"validSeconds":[60]`):                                              lifetimeText,
 		withIntent(`"validSeconds":1e1`):                                               lifetimeText,
-		withIntent(`"valid_seconds":60.5`):                                             lifetimeText,
-		withIntent(`"validSeconds":60,"valid_seconds":"x"`):                            bothText,
-		withIntent(`"validSeconds":null,"valid_seconds":"x"`):                          bothText,
+		withIntent(`"validSeconds":60.5`):                                              lifetimeText,
+		withIntent(`"valid_seconds":60`):                                               unknownText,
+		withIntent(`"validSeconds":60,"valid_seconds":"x"`):                            unknownText,
+		withIntent(`"validSeconds":null,"valid_seconds":"x"`):                          unknownText,
 		withIntent(`"validSeconds":0`):                                                 lifetimeText,
 		withIntent(`"validSeconds":-1`):                                                lifetimeText,
 		withIntent(`"validSeconds":3601`):                                              validityText,
@@ -164,11 +166,9 @@ func TestOnlyALeftOutLifetimeMeansTheDefault(t *testing.T) {
 		t.Fatalf("left out: %d %s", rec.Code, rec.Body.String())
 	}
 	for _, value := range []string{"0", "-0", "false", `""`, "[]", "{}", "null", "0.0", "-0.0", "1e-400", "[ ]", "{ }"} {
-		for _, name := range []string{"validSeconds", "valid_seconds"} {
-			rec := do(t, h, http.MethodPost, "/sign", withIntent(`"`+name+`":`+value))
-			if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), signer.ErrInvalidValidSeconds.Error()) {
-				t.Fatalf("%s %s: %d %s", name, value, rec.Code, rec.Body.String())
-			}
+		rec := do(t, h, http.MethodPost, "/sign", withIntent(`"validSeconds":`+value))
+		if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), signer.ErrInvalidValidSeconds.Error()) {
+			t.Fatalf("%s: %d %s", value, rec.Code, rec.Body.String())
 		}
 	}
 	// A delegationChain of any value, false ones included, is refused: the
@@ -477,8 +477,7 @@ func TestIdentityFilesAreReadAsStrictlyAsPython(t *testing.T) {
 }
 
 func TestScryptSettingsTexts(t *testing.T) {
-	fixtures, _ := loadFixtures(t)
-	want := fixtures["locked-identity.json"]
+	want := lockedBoth(t)
 	for name, c := range map[string]struct {
 		n, r, p any
 		text    string
@@ -494,7 +493,7 @@ func TestScryptSettingsTexts(t *testing.T) {
 		"n 2^40, r 8":          {json.Number("1099511627776"), 8, 1, "too much memory or time"},
 		"n huge digits":        {json.Number("1" + strings.Repeat("0", 40)), 8, 1, "malformed"},
 	} {
-		dir := keystoreWith(t, "locked-identity.json", want.DID, func(d map[string]any) {
+		dir := keystoreWith(t, want.Text, want.DID, func(d map[string]any) {
 			p := d["kdf"].(map[string]any)["params"].(map[string]any)
 			p["n"], p["r"], p["p"] = c.n, c.r, c.p
 		})
@@ -505,7 +504,7 @@ func TestScryptSettingsTexts(t *testing.T) {
 		}
 	}
 	// The saved settings still open the file.
-	dir := keystoreWith(t, "locked-identity.json", want.DID, nil)
+	dir := keystoreWith(t, want.Text, want.DID, nil)
 	if _, err := resolveIdentity(keyOptions{keystoreDir: dir, passphrase: fixturePassphrase}); err != nil {
 		t.Fatal(err)
 	}

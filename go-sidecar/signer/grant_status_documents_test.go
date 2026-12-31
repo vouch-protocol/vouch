@@ -2,10 +2,9 @@ package signer
 
 import (
 	"crypto/ed25519"
+	"github.com/cloudflare/circl/sign"
 	"strings"
 	"testing"
-
-	"github.com/cloudflare/circl/sign/mldsa/mldsa44"
 )
 
 // grantStatusCase is a did:key holder's credential under one grant from a
@@ -40,7 +39,7 @@ func grantStatusCase(t *testing.T, hybridList bool) (cred map[string]any, root *
 	if err != nil {
 		t.Fatal(err)
 	}
-	grant, err := root.signer.SignHybrid(SignOptions{
+	grant, err := root.signer.SignPostQuantum(SignOptions{
 		Intent: grantTo(holder.DID(), nil), CredentialStatus: entry, ValidSeconds: 3600,
 	})
 	if err != nil {
@@ -68,9 +67,9 @@ func TestAPinnedGrantIssuerStillHasItsPublishedKeysRequiredOnItsLists(t *testing
 		pinned := map[string]ed25519.PublicKey{root.signer.DID(): root.signer.PublicKeyEd25519()}
 		var opts []VerifyOption
 		if tc.pinML {
-			opts = append(opts, WithMLDSA44KeyResolver(func(did string) (*mldsa44.PublicKey, error) {
+			opts = append(opts, WithMLDSAKeyResolver(func(did string) (sign.PublicKey, error) {
 				if did == root.signer.DID() {
-					return root.signer.PublicKeyMLDSA44(), nil
+					return root.signer.PublicKeyMLDSA(), nil
 				}
 				return nil, nil
 			}))
@@ -101,7 +100,7 @@ func TestAPinnedGrantIssuerStillHasItsPublishedKeysRequiredOnItsLists(t *testing
 func TestAPinnedGrantIssuerHasItsDocumentRead(t *testing.T) {
 	root := newWebvhIssuer(t, true)
 	holder := didKeySigner(t)
-	grant, err := root.signer.SignHybrid(SignOptions{Intent: grantTo(holder.DID(), nil), ValidSeconds: 3600})
+	grant, err := root.signer.SignPostQuantum(SignOptions{Intent: grantTo(holder.DID(), nil), ValidSeconds: 3600})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -126,7 +125,7 @@ func TestAPinnedGrantIssuerMustCarryItsPublishedPostQuantumProof(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	hybrid, err := root.signer.SignHybrid(SignOptions{Intent: grantTo(holder.DID(), nil), ValidSeconds: 3600})
+	hybrid, err := root.signer.SignPostQuantum(SignOptions{Intent: grantTo(holder.DID(), nil), ValidSeconds: 3600})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -149,7 +148,7 @@ func TestAPinnedIssuerMustCarryItsPublishedPostQuantumProof(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	hybrid, err := issuer.signer.SignHybrid(SignOptions{Intent: readIntent(nil), ValidSeconds: 300})
+	hybrid, err := issuer.signer.SignPostQuantum(SignOptions{Intent: readIntent(nil), ValidSeconds: 300})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -187,7 +186,7 @@ func tamperPostQuantumProof(t *testing.T, cred map[string]any) map[string]any {
 	for _, p := range proofs {
 		proof, _ := p.(map[string]any)
 		suite, _ := proof["cryptosuite"].(string)
-		if strings.HasPrefix(suite, "mldsa44") {
+		if strings.HasPrefix(suite, "mldsa") {
 			value, _ := proof["proofValue"].(string)
 			last := value[len(value)-2]
 			swap := byte('2')

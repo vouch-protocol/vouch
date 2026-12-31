@@ -8,7 +8,7 @@ import * as crypto from 'node:crypto';
 
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
-import { Agent, Guard, MemoryReplayStore, policyFromObject } from '@vouch-protocol-official/sdk';
+import { AgentIdentity, Guard, MemoryReplayStore, policyFromObject } from '@vouch-protocol-official/sdk';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 
@@ -25,7 +25,7 @@ afterEach(() => {
 async function served() {
   const lines: string[] = [];
   vi.spyOn(console, 'error').mockImplementation((...args: unknown[]) => void lines.push(args.map(String).join(' ')));
-  const agent = await Agent.create(undefined, { persist: false });
+  const agent = await AgentIdentity.create(undefined, { persist: false });
   const policy = policyFromObject(
     { version: 1, target: TARGET, trust: { issuers: [agent.did] }, checks: { revocation: false }, rules: [{ did: agent.did, allow: [{ action: '*', resource: '**' }] }] },
     { env: {} },
@@ -64,7 +64,7 @@ describe('a refused call logs the resource digest and the arguments digest apart
   it('the path is a digest of its own, so a reader can check a guess', async () => {
     const lines: string[] = [];
     vi.spyOn(console, 'error').mockImplementation((...args: unknown[]) => void lines.push(args.map(String).join(' ')));
-    const agent = await Agent.create(undefined, { persist: false });
+    const agent = await AgentIdentity.create(undefined, { persist: false });
     const policy = policyFromObject(
       { version: 1, target: TARGET, trust: { issuers: [agent.did] }, checks: { revocation: false }, rules: [{ did: agent.did, allow: [{ action: '*', resource: '**' }] }] },
       { env: {} },
@@ -83,5 +83,36 @@ describe('a refused call logs the resource digest and the arguments digest apart
     const line = lines.find((l) => l.startsWith('DENY '));
     expect(line).toMatch(new RegExp(`^DENY   -  ${digest('read_file')}  ${digest('secrets/keys.txt')} args=sha256:[0-9a-f]{16}  no credential$`));
     expect(lines.join('\n')).not.toContain('secrets/keys.txt');
+  });
+});
+
+describe('the same refusal before the guard is asked is counted, as the guard counts its own', () => {
+  it('for a renamed tool: five lines in full, then one count line after ten seconds', async () => {
+    const { client, handle, lines } = await served();
+    const name = 'renamed_tool_for_counting';
+    handle.update({ name });
+    const deny = () => lines.filter((l) => l.startsWith('DENY') && l.includes(digest(name)));
+    for (let n = 0; n < 20; n += 1) await client.callTool({ name, arguments: {} });
+    expect(deny()).toHaveLength(5);
+    expect(deny().every((l) => l === `DENY   -  ${digest(name)}  -  tool is not protected`)).toBe(true);
+    const later = Date.now() + 11_000;
+    vi.spyOn(Date, 'now').mockReturnValue(later);
+    await client.callTool({ name, arguments: {} });
+    expect(deny()[5]).toBe(
+      `DENY x16  ${digest(name)}  tool is not protected  (the same refusal again; the audit trail has each call)`,
+    );
+  });
+
+  it('with NODE_DEBUG=vouch, every line prints', async () => {
+    const { client, handle, lines } = await served();
+    const name = 'renamed_tool_with_debug';
+    handle.update({ name });
+    vi.stubEnv('NODE_DEBUG', 'vouch');
+    try {
+      for (let n = 0; n < 8; n += 1) await client.callTool({ name, arguments: {} });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+    expect(lines.filter((l) => l.startsWith('DENY') && l.includes(digest(name)))).toHaveLength(8);
   });
 });

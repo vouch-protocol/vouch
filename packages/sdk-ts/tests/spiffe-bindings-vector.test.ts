@@ -91,6 +91,8 @@ describe('a binding', () => {
         clockSkewSeconds: given.clockSkewSeconds,
         maxLifetimeSeconds: given.maxLifetimeSeconds,
         checkWindow: given.checkWindow,
+        mldsaPublicKey: given.mldsaPublicKey ?? undefined,
+        requirePostQuantum: given.requirePostQuantum,
       });
       const got = { valid, reason, did, spiffeId, validUntil };
       const plain = Object.fromEntries(Object.entries(got).map(([name, value]) => [name, value ?? null]));

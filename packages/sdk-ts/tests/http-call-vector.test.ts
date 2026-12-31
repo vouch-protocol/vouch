@@ -15,7 +15,7 @@ import * as path from 'path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
-  Agent,
+  AgentIdentity,
   Guard,
   MemoryReplayStore,
   PeerSpiffe,
@@ -27,6 +27,10 @@ import {
   statusFor,
 } from '../src';
 import type { TlsSocketLike } from '../src/spiffe';
+import { useRealPostQuantumDefaults } from './pq-defaults-helper';
+
+// The package's real defaults: both keys, both proofs, both checked.
+useRealPostQuantumDefaults();
 
 const vector = JSON.parse(
   fs.readFileSync(path.join(__dirname, '..', '..', '..', 'test-vectors', 'http-call', 'vector.json'), 'utf8'),
@@ -116,15 +120,28 @@ describe('http-call vector', () => {
 
   for (const c of cases) {
     it(c.name, async () => {
-      const agent = await Agent.create(undefined, { persist: false, allowKeyExport: true });
+      const agent = await AgentIdentity.create(undefined, { persist: false, allowKeyExport: true });
+      // A case with a client certificate binds the agent to its workload. The
+      // binding here carries the Ed25519 proof alone, so there the agent signs
+      // with Ed25519 alone and the guard opts out of post-quantum. Every other
+      // case pins both keys and carries both proofs.
+      const workload = c.peer !== null;
+      const pins = {
+        [agent.did]: {
+          ed25519: await agent.signer.getPublicKeyMultikey(),
+          mldsa: agent.signer.publicKeyMLDSAMultikey(),
+        },
+      };
       const policy = policyFromObject(
         {
           version: 1,
           target: vector.target,
-          trust: { issuers: [agent.did] },
+          trust: workload ? { issuers: [agent.did] } : { issuers: [agent.did], keys: pins },
           rules: [{ did: agent.did, allow: c.allow.map((resource) => ({ action: '*', resource })) }],
           checks: { revocation: false },
-          credential: { maxBytes: vector.maxBytes },
+          credential: workload
+            ? { maxBytes: vector.maxBytes, requirePostQuantum: false }
+            : { maxBytes: vector.maxBytes },
         },
         { env: {} },
       );
@@ -134,13 +151,13 @@ describe('http-call vector', () => {
         const binding = issueBinding(
           { did: agent.did, verificationMethod: signerVerificationMethod(agent.did), privateKey },
           vector.peer.spiffeId,
-          { validSeconds: 3600 },
+          { validSeconds: 3600, postQuantum: false },
         );
         spiffe = new SpiffeBindings([binding]);
       }
       const guard = new Guard(policy, { replayStore: new MemoryReplayStore(), spiffe, log: false, audit: false });
       const credential = JSON.stringify(
-        await agent.sign({ action: vector.action, target: vector.target, resource: c.sign }),
+        await agent.sign({ action: vector.action, target: vector.target, resource: c.sign, postQuantum: !workload }),
       );
       const request = asRequest(c, credential);
       if (request === undefined) {

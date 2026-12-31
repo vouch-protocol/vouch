@@ -16,7 +16,7 @@
 // checks, the code every Vouch Protocol SDK calls; secrets cross in requests
 // that are wiped after each call.
 // SplitBackup and RecoverBackup carry the whole identity (its DID, its Ed25519
-// seed and further keys such as the ML-DSA-44 key) with a check value that
+// seed and further keys such as the ML-DSA key) with a check value that
 // catches a wrong, damaged or missing share. SplitIdentity and RecoverIdentity
 // handle the earlier seed-only shares, which carry no check value.
 package signer
@@ -202,11 +202,11 @@ func recoveryRules(request map[string]any, secrets map[string][]byte) (map[strin
 	return answer, nil
 }
 
-// recoveryError strips the core's error-kind prefix ("crypto error: ").
+// recoveryError gives the core's refusal without its "recovery: " lead.
 func recoveryError(err error) error {
 	var ce *core.Error
 	if errors.As(err, &ce) {
-		return errors.New(strings.TrimPrefix(coreText(ce.Msg), "recovery: "))
+		return errors.New(strings.TrimPrefix(ce.Msg, "recovery: "))
 	}
 	return err
 }

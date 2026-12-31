@@ -19,7 +19,7 @@ public static partial class Pacing
     }
 
     /// <summary>One device's signed work record, and the blinding the operator keeps.</summary>
-    public static string WorkRecord(VouchAgent device, string censusCommitment, string period, string workload,
+    public static string WorkRecord(AgentIdentity device, string censusCommitment, string period, string workload,
         long magnitude, string? blinding = null, string? chainCommitment = null, string? chainReveal = null,
         DateTimeOffset? validFrom = null, string? credentialId = null)
     {
@@ -131,7 +131,7 @@ public static partial class Pacing
     }
 
     /// <summary>The attestation that a period stayed within its limits, signed by the operator.</summary>
-    public static string AttestRestraint(VouchAgent operatorIdentity, string accounting, long ceiling, long quota,
+    public static string AttestRestraint(AgentIdentity operatorIdentity, string accounting, long ceiling, long quota,
         string? mode = null, IEnumerable<string>? openings = null, string? seedRoot = null, long? sampleSize = null,
         string? externalProof = null, string? totalOpening = null, DateTimeOffset? validFrom = null,
         string? credentialId = null)

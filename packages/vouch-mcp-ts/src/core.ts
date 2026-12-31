@@ -16,6 +16,7 @@ import {
   CREDENTIAL_ARG,
   CREDENTIAL_META_KEY,
   LIVE_PASS_META_KEY,
+  SESSION_PROOF_META_KEY,
   Guard,
   PolicyError,
   argsDigest,
@@ -35,6 +36,7 @@ import {
   type Amount,
   type AuditSetting,
   type Decision,
+  type JobStore,
   type Policy,
   type Resource,
   type TlsSocketLike,
@@ -96,7 +98,7 @@ export interface VouchServerOptions {
   peerCertificate?: PeerSpiffe;
   /**
    * Where the guard records each decision, for the guard built from `policy`
-   * (new in 4.5.0). By default every decision, allowed or refused, goes to
+   * (new in 5.0.0). By default every decision, allowed or refused, goes to
    * `vouch-audit.jsonl` next to the policy file. `false` records nothing, a
    * path records in that file, and `{ file?, required? }` with
    * `required: true` also refuses a call whose entry could not be written.
@@ -104,6 +106,19 @@ export interface VouchServerOptions {
    * written. With `guard`, set it on the Guard you built instead.
    */
   audit?: AuditSetting;
+  /**
+   * Where calls under a job card are counted, for the guard built from
+   * `policy`. By default the folder store the card names on this computer
+   * (`$VOUCH_DIR/jobs/<store id>`, the one `vouch job` makes), which every
+   * guard here shares, whatever language it is written in. A call the card
+   * does not allow, or that is over a limit, is refused with the core's
+   * words and never runs; a refused call uses no slot and no yes. When the
+   * servers of one job run on different machines, a `VitalsJobStore`: each
+   * call is counted at the vitals service, and right before the tool runs
+   * the server asks it once more whether the owner stopped the job. With
+   * `guard`, set it on the Guard you built instead.
+   */
+  jobStore?: JobStore;
 }
 
 // -- the connection a call came over -------------------------------------------
@@ -230,9 +245,15 @@ function buildGuard(options: VouchServerOptions): Guard {
     if (options.audit !== undefined) {
       throw new PolicyError('pass audit to the Guard you built: new Guard(policy, { audit })');
     }
+    if (options.jobStore !== undefined) {
+      throw new PolicyError('pass jobStore to the Guard you built: new Guard(policy, { jobStore })');
+    }
     return options.guard;
   }
-  return new Guard(resolvePolicy(options.policy), options.audit === undefined ? {} : { audit: options.audit });
+  return new Guard(resolvePolicy(options.policy), {
+    ...(options.audit === undefined ? {} : { audit: options.audit }),
+    ...(options.jobStore === undefined ? {} : { jobStore: options.jobStore }),
+  });
 }
 
 type Obj = Record<string, unknown>;
@@ -619,6 +640,9 @@ async function decide(
   for (const name of settings.unread ?? []) delete counted[name];
   const credential = pickCredential(meta, args[CREDENTIAL_ARG]);
   const payload = withoutCredential(args);
+  // Under a job card the call signs the hash of its arguments: the ones the
+  // tool runs with (its defaults filled in), or the ones the client sent.
+  const runsWith = withoutCredential({ ...settings.defaults, ...args });
   let resource = '';
   let resourceAsSent: string | undefined;
   let resourceError: string | undefined;
@@ -652,9 +676,12 @@ async function decide(
     target,
     transport: 'mcp',
     livePass: asObj(meta)?.[LIVE_PASS_META_KEY],
+    sessionProof: asObj(meta)?.[SESSION_PROOF_META_KEY],
     logResource: shown,
     logArgs: argsDigest(payload),
     resourceError,
+    arguments: runsWith,
+    argumentsAsSent: asSent ?? payload,
     amount: callSpend(counted, settings.amount),
     peerSpiffeId,
   });
@@ -782,9 +809,75 @@ async function sayListed(decision: Decision, guard: Guard, low: Obj, name: strin
   return { ...decision, help, helpCase: HELP_CASE_LISTED };
 }
 
-function notProtected(tool: string): never {
+/**
+ * Refused lines said before the guard is asked, grouped as the guard groups
+ * its own: the first five of one refusal (the same tool digest and the same
+ * words) print in full, and the rest are counted in one line,
+ * `DENY x14  sha256:...  <reason>`, said when 10 seconds have passed since
+ * the last such line and when the program ends. The audit trail still has
+ * every call. With `NODE_DEBUG=vouch`, every line is printed.
+ */
+const EARLY_FULL = 5;
+const EARLY_WINDOW_MS = 10_000;
+const EARLY_MOST = 256;
+const earlyGroups = new Map<string, { digest: string; words: string; count: number; at: number; said: number }>();
+let earlyExitHooked = false;
+
+function earlyDebug(): boolean {
+  const named = typeof process === 'undefined' ? undefined : process.env?.NODE_DEBUG;
+  return typeof named === 'string' && /(^|[\s,])vouch($|[\s,])/i.test(named);
+}
+
+function earlyCount(group: { digest: string; words: string; count: number }): void {
   // eslint-disable-next-line no-console
-  console.error(`DENY   -  ${logDigest(tool)}  -  ${REASON_NOT_PROTECTED}`);
+  console.error(`DENY x${group.count}  ${group.digest}  ${group.words}  (the same refusal again; the audit trail has each call)`);
+}
+
+/** Say every count not said yet; `clear`: forget the refusals too. */
+function flushEarlyDenyLines(clear = false): void {
+  for (const group of earlyGroups.values()) {
+    if (group.count > 0) earlyCount(group);
+    group.count = 0;
+  }
+  if (clear) earlyGroups.clear();
+}
+
+function denyEarly(tool: unknown, words: string): void {
+  const digest = logDigest(tool);
+  const line = `DENY   -  ${digest}  -  ${words}`;
+  if (earlyDebug()) {
+    // eslint-disable-next-line no-console
+    console.error(line);
+    return;
+  }
+  if (!earlyExitHooked && typeof process !== 'undefined' && typeof process.once === 'function') {
+    earlyExitHooked = true;
+    process.once('exit', () => flushEarlyDenyLines());
+  }
+  const key = `${digest}\n${words}`;
+  const now = Date.now();
+  let group = earlyGroups.get(key);
+  if (group === undefined) {
+    if (earlyGroups.size >= EARLY_MOST) flushEarlyDenyLines(true);
+    group = { digest, words, count: 0, at: now, said: 0 };
+    earlyGroups.set(key, group);
+  }
+  if (group.said < EARLY_FULL) {
+    group.said += 1;
+    // eslint-disable-next-line no-console
+    console.error(line);
+    return;
+  }
+  group.count += 1;
+  if (now - group.at >= EARLY_WINDOW_MS) {
+    earlyCount(group);
+    group.count = 0;
+    group.at = now;
+  }
+}
+
+function notProtected(tool: string): never {
+  denyEarly(tool, REASON_NOT_PROTECTED);
   throw new VouchRefusedError({ allowed: false, reason: REASON_NOT_PROTECTED }, tool);
 }
 
@@ -795,8 +888,7 @@ function notProtected(tool: string): never {
  */
 function notProtectedResult(tool: string, guard?: Guard): Obj {
   if (guard) return refusalResult(refusedEarly(guard, tool, { allowed: false, reason: REASON_NOT_PROTECTED }), tool);
-  // eslint-disable-next-line no-console
-  console.error(`DENY   -  ${logDigest(tool)}  -  ${REASON_NOT_PROTECTED}`);
+  denyEarly(tool, REASON_NOT_PROTECTED);
   return refusalResult({ allowed: false, reason: REASON_NOT_PROTECTED }, tool);
 }
 
@@ -1591,8 +1683,7 @@ function refusedEarly(guard: Guard | undefined, tool: unknown, refused: Decision
   // A guard from an SDK without an audit trail records nothing.
   const decision = typeof recorded === 'function' ? recorded.call(guard, refused, call) : refused;
   const said = decision.detail ? ` (${decision.detail})` : decision.note ? ` [${decision.note}]` : '';
-  // eslint-disable-next-line no-console
-  console.error(`DENY   -  ${logDigest(tool)}  -  ${decision.reason}${said}`);
+  denyEarly(tool, `${decision.reason}${said}`);
   return decision;
 }
 

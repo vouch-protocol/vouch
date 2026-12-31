@@ -31,19 +31,37 @@ use sha2::{Digest, Sha256};
 
 use crate::data_integrity::{self, CRYPTOSUITE_ID as EDDSA, PROOF_TYPE};
 use crate::error::{CoreError, Result};
-use crate::hybrid::MLDSA44_LEGACY_CRYPTOSUITE_ID as MLDSA44_LEGACY;
-use crate::hybrid::{MLDSA44_CRYPTOSUITE_ID as MLDSA44, SLHDSA128_CRYPTOSUITE_ID as SLHDSA128};
+use crate::hybrid::{
+    MLDSA44_CRYPTOSUITE_ID as MLDSA44, MLDSA65_CRYPTOSUITE_ID as MLDSA65,
+    MLDSA87_CRYPTOSUITE_ID as MLDSA87, SLHDSA128_CRYPTOSUITE_ID as SLHDSA128,
+};
 use crate::multikey;
+use crate::pq::MlDsaLevel;
 
 pub const ED25519_SIGNATURE_SIZE: usize = 64;
-pub const MLDSA44_SIGNATURE_SIZE: usize = 2420;
-pub const MLDSA44_PUBLIC_KEY_SIZE: usize = 1312;
 pub const SLHDSA128_SIGNATURE_SIZE: usize = 7856;
 pub const SLHDSA128_PUBLIC_KEY_SIZE: usize = 32;
 /// The cryptosuites a proof set can carry, in the order they are written.
 /// The most bytes base58Encode writes (an SLH-DSA signature is 7,856).
 pub const MAX_BASE58_ENCODE_BYTES: usize = 8192;
-pub const PROOF_SET_SUITES: [&str; 3] = [EDDSA, MLDSA44, SLHDSA128];
+pub const PROOF_SET_SUITES: [&str; 5] = [EDDSA, MLDSA44, MLDSA65, MLDSA87, SLHDSA128];
+
+/// The ML-DSA level of a cryptosuite this build accepts (`mldsa87-jcs-2024`
+/// only with the `mldsa87-draft` feature).
+fn mldsa_level_of_suite(suite: &str) -> Option<MlDsaLevel> {
+    crate::hybrid::Suite::of(suite).and_then(crate::hybrid::Suite::mldsa_level)
+}
+
+/// The refusal for a cryptosuite this build does not make or check.
+fn no_proof_of(suite: &str) -> CoreError {
+    if suite == MLDSA87 && !crate::hybrid::MLDSA87_ON {
+        return value_error(crate::hybrid::REASON_SUITE_NOT_DEFINED);
+    }
+    value_error(format!(
+        "no proof of cryptosuite {}",
+        crate::grant_chain::py_repr_str(suite)
+    ))
+}
 const SLHDSA128_ALG: &str = multikey::SLHDSA128;
 
 /// The Ed25519 group order L, little-endian (from
@@ -225,9 +243,9 @@ fn decode_pq_proof_value(
     }
 }
 
-pub fn decode_mldsa44_proof_value(proof_value: Option<&Value>) -> Result<Vec<u8>> {
+pub fn decode_mldsa_proof_value(level: MlDsaLevel, proof_value: Option<&Value>) -> Result<Vec<u8>> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); proof_value);
-    decode_pq_proof_value(proof_value, MLDSA44_SIGNATURE_SIZE, "ML-DSA", "ML-DSA-44")
+    decode_pq_proof_value(proof_value, level.signature_len(), "ML-DSA", level.name())
 }
 
 pub fn decode_slhdsa128_proof_value(proof_value: Option<&Value>) -> Result<Vec<u8>> {
@@ -300,7 +318,7 @@ fn unsigned_proof(
 }
 
 /// Attach a signature to an unsigned proof of its cryptosuite: base58btc
-/// for Ed25519, base64url for ML-DSA-44 and SLH-DSA-SHA2-128s.
+/// for Ed25519, base64url for ML-DSA (each level) and SLH-DSA-SHA2-128s.
 pub fn attach(proof: &Map<String, Value>, signature: &[u8]) -> Result<Value> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); proof);
     let suite = proof
@@ -316,11 +334,12 @@ pub fn attach(proof: &Map<String, Value>, signature: &[u8]) -> Result<Value> {
             }
             format!("z{}", bs58::encode(signature).into_string())
         }
-        MLDSA44 | SLHDSA128 => {
-            let (size, name) = if suite == MLDSA44 {
-                (MLDSA44_SIGNATURE_SIZE, "ML-DSA-44")
-            } else {
-                (SLHDSA128_SIGNATURE_SIZE, "SLH-DSA")
+        MLDSA44 | MLDSA65 | MLDSA87 | SLHDSA128
+            if suite == SLHDSA128 || mldsa_level_of_suite(suite).is_some() =>
+        {
+            let (size, name) = match mldsa_level_of_suite(suite) {
+                Some(level) => (level.signature_len(), level.name()),
+                None => (SLHDSA128_SIGNATURE_SIZE, "SLH-DSA"),
             };
             if signature.len() != size {
                 return Err(value_error(format!(
@@ -330,12 +349,7 @@ pub fn attach(proof: &Map<String, Value>, signature: &[u8]) -> Result<Value> {
             }
             format!("u{}", URL_SAFE_NO_PAD.encode(signature))
         }
-        other => {
-            return Err(value_error(format!(
-                "no proof of cryptosuite {}",
-                crate::grant_chain::py_repr_str(other)
-            )))
-        }
+        other => return Err(no_proof_of(other)),
     };
     let mut out = proof.clone();
     out.insert("proofValue".into(), Value::String(value));
@@ -383,8 +397,9 @@ pub fn verify_eddsa(document: &Value, public_key: &[u8]) -> Result<bool> {
 
 /// The suites of a document's proof as a verifier counts them: one
 /// eddsa-jcs-2022 proof object is that suite; a proof set (exactly one
-/// eddsa-jcs-2022 proof, at least one post-quantum proof, at most one of
-/// each) is its members' suites in [`PROOF_SET_SUITES`] order; else none.
+/// eddsa-jcs-2022 proof, at least one post-quantum proof, at most one
+/// ML-DSA proof of any level and at most one SLH-DSA proof) is its members'
+/// suites in [`PROOF_SET_SUITES`] order; else none.
 pub fn proof_suites(document: &Value) -> Vec<&'static str> {
     crate::nesting::deep_guard!(Vec::new(); document);
     match document.get("proof") {
@@ -399,15 +414,15 @@ pub fn proof_suites(document: &Value) -> Vec<&'static str> {
             let mut found: Vec<&'static str> = Vec::new();
             for member in items {
                 let suite = member.get("cryptosuite").and_then(Value::as_str);
-                let suite = match suite {
-                    Some(MLDSA44_LEGACY) => Some(MLDSA44),
-                    other => other,
-                };
-                let Some(known) = suite.and_then(|s| PROOF_SET_SUITES.iter().find(|k| **k == s))
+                let Some(known) = suite
+                    .filter(|s| crate::hybrid::Suite::of(s).is_some())
+                    .and_then(|s| PROOF_SET_SUITES.iter().find(|k| **k == s))
                 else {
                     return Vec::new();
                 };
-                if found.contains(known) {
+                // At most one proof of a suite, and one ML-DSA proof in all.
+                let mldsa = |s: &&str| mldsa_level_of_suite(s).is_some();
+                if found.contains(known) || (mldsa(known) && found.iter().any(mldsa)) {
                     return Vec::new();
                 }
                 found.push(known);
@@ -429,15 +444,17 @@ pub fn proof_suites(document: &Value) -> Vec<&'static str> {
 #[derive(Default)]
 struct Seen {
     eddsa: bool,
-    mldsa44: bool,
+    mldsa: bool,
     slhdsa128: bool,
 }
 
+/// Check one post-quantum member: `level` is the ML-DSA level of an ML-DSA
+/// member (its key must be of that level), None for SLH-DSA.
 fn verify_pq(
     base: &Value,
     proof: &Map<String, Value>,
     public_key: &[u8],
-    mldsa: bool,
+    level: Option<MlDsaLevel>,
 ) -> Result<bool> {
     if proof.get("type").and_then(Value::as_str) != Some(PROOF_TYPE) {
         return Err(value_error(format!(
@@ -445,39 +462,42 @@ fn verify_pq(
             py_str(proof.get("type"))
         )));
     }
-    let (size, name) = if mldsa {
-        (MLDSA44_PUBLIC_KEY_SIZE, "ML-DSA-44")
-    } else {
-        (SLHDSA128_PUBLIC_KEY_SIZE, SLHDSA128_ALG)
+    let (size, name) = match level {
+        Some(level) => (level.public_len(), level.name()),
+        None => (SLHDSA128_PUBLIC_KEY_SIZE, SLHDSA128_ALG),
     };
     if public_key.len() != size {
+        // A key of another ML-DSA level checks nothing: the proof fails.
+        if level.is_some() && MlDsaLevel::of_public_len(public_key.len()).is_some() {
+            return Ok(false);
+        }
         return Err(value_error(format!(
             "{name} public key must be {size} bytes"
         )));
     }
-    let signature = if mldsa {
-        decode_mldsa44_proof_value(proof.get("proofValue"))?
-    } else {
-        decode_slhdsa128_proof_value(proof.get("proofValue"))?
+    let signature = match level {
+        Some(level) => decode_mldsa_proof_value(level, proof.get("proofValue"))?,
+        None => decode_slhdsa128_proof_value(proof.get("proofValue"))?,
     };
     let mut unsigned = proof.clone();
     unsigned.remove("proofValue");
     check_proof_context(base, &unsigned)?;
-    let signing_input = data_integrity::hash_data(base, &unsigned)?;
-    if !mldsa {
+    let suite = proof
+        .get("cryptosuite")
+        .and_then(Value::as_str)
+        .and_then(crate::hybrid::Suite::of)
+        .ok_or_else(|| no_proof_of(""))?;
+    let signing_input = data_integrity::hash_data_with(base, &unsigned, suite.hash())?;
+    let Some(level) = level else {
         return Ok(crate::slh::verify(public_key, &signing_input, &signature).unwrap_or(false));
-    }
-    if crate::pq::verify(public_key, &signing_input, &signature).unwrap_or(false) {
-        return Ok(true);
-    }
-    let legacy = data_integrity::legacy_proof_digest(base, &unsigned)?;
-    Ok(crate::pq::verify(public_key, &legacy, &signature).unwrap_or(false))
+    };
+    Ok(crate::pq::verify(level, public_key, &signing_input, &signature).unwrap_or(false))
 }
 
 fn verify_members(
     document: &Value,
     ed25519: &[u8],
-    mldsa44: Option<&[u8]>,
+    mldsa: Option<&[u8]>,
     slhdsa128: Option<&[u8]>,
 ) -> Result<Option<Seen>> {
     let Some(proofs) = document.get("proof").and_then(Value::as_array) else {
@@ -505,20 +525,20 @@ fn verify_members(
                 }
                 seen.eddsa = true;
             }
-            Some(MLDSA44 | MLDSA44_LEGACY) => {
-                let Some(key) = mldsa44 else {
+            Some(suite) if mldsa_level_of_suite(suite).is_some() => {
+                let Some(key) = mldsa else {
                     return Ok(None);
                 };
-                if !verify_pq(&base, member, key, true)? {
+                if !verify_pq(&base, member, key, mldsa_level_of_suite(suite))? {
                     return Ok(None);
                 }
-                seen.mldsa44 = true;
+                seen.mldsa = true;
             }
             Some(SLHDSA128) => {
                 let Some(key) = slhdsa128 else {
                     return Ok(None);
                 };
-                if !verify_pq(&base, member, key, false)? {
+                if !verify_pq(&base, member, key, None)? {
                     return Ok(None);
                 }
                 seen.slhdsa128 = true;
@@ -536,20 +556,19 @@ fn verify_members(
 pub fn verify_proof_set(
     document: &Value,
     ed25519: &[u8],
-    mldsa44: Option<&[u8]>,
+    mldsa: Option<&[u8]>,
     slhdsa128: Option<&[u8]>,
 ) -> Result<bool> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); document);
-    Ok(verify_members(document, ed25519, mldsa44, slhdsa128)?
-        .is_some_and(|s| s.eddsa && (s.mldsa44 || s.slhdsa128)))
+    Ok(verify_members(document, ed25519, mldsa, slhdsa128)?
+        .is_some_and(|s| s.eddsa && (s.mldsa || s.slhdsa128)))
 }
 
-/// Verify a proof set of exactly the Ed25519 and the ML-DSA-44 proof
+/// Verify a proof set of exactly the Ed25519 and the ML-DSA proof
 /// ([`verify_proof_set`]).
-pub fn verify_dual(document: &Value, ed25519: &[u8], mldsa44: &[u8]) -> Result<bool> {
+pub fn verify_dual(document: &Value, ed25519: &[u8], mldsa: &[u8]) -> Result<bool> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); document);
-    Ok(verify_members(document, ed25519, Some(mldsa44), None)?
-        .is_some_and(|s| s.eddsa && s.mldsa44))
+    Ok(verify_members(document, ed25519, Some(mldsa), None)?.is_some_and(|s| s.eddsa && s.mldsa))
 }
 
 // ---------------------------------------------------------------------------
@@ -562,32 +581,56 @@ fn prefix_hex(prefix: &[u8]) -> String {
 
 /// A public-key Multikey's algorithm and raw key, with the reference's
 /// refusals: only a public-key codec, the algorithm's exact length, a strict
-/// Ed25519 key, an SLH-DSA key in base64url ("u") and the others in
-/// base58btc ("z").
+/// Ed25519 key in base58btc ("z"), and a post-quantum key (ML-DSA at each
+/// level, SLH-DSA) in base64url ("u"), as the W3C draft writes them.
 pub fn multikey_decode(multikey: &str) -> Result<(&'static str, Vec<u8>)> {
     if let Some(body) = multikey.strip_prefix('u') {
-        let refused =
-            || value_error("a base64url Multikey must be an SLH-DSA-SHA2-128s public key");
-        if body.len() != 46 || !is_b64u_body(body) {
+        let refused = || value_error("a base64url Multikey must be a post-quantum public key");
+        if body.len() > b64u_len(2 + crate::pq::MLDSA87_PUBLIC_LEN) || !is_b64u_body(body) {
             return Err(refused());
         }
         let decoded = URL_SAFE_NO_PAD
             .decode(body)
             .map_err(|_| value_error("Multikey is not canonical base64url"))?;
-        if decoded[..2] == multikey::SLHDSA128_PRIV_PREFIX {
+        if decoded.len() < 2 {
+            return Err(value_error("Multikey too short"));
+        }
+        let prefix = [decoded[0], decoded[1]];
+        let private = [
+            multikey::ED25519_PRIV_PREFIX,
+            multikey::MLDSA44_PRIV_PREFIX,
+            multikey::MLDSA65_PRIV_PREFIX,
+            multikey::MLDSA87_PRIV_PREFIX,
+            multikey::SLHDSA128_PRIV_PREFIX,
+        ];
+        if private.contains(&prefix) {
             return Err(value_error(format!(
                 "multicodec {} is a private key, not a public key",
-                prefix_hex(&decoded[..2])
+                prefix_hex(&prefix)
             )));
         }
-        if decoded[..2] != multikey::SLHDSA128_PUB_PREFIX {
+        let (alg, want) = if prefix == multikey::SLHDSA128_PUB_PREFIX {
+            (SLHDSA128_ALG, SLHDSA128_PUBLIC_KEY_SIZE)
+        } else if let Some(level) = MlDsaLevel::ALL
+            .into_iter()
+            .find(|l| prefix == multikey::mldsa_pub_prefix(*l))
+        {
+            (level.name(), level.public_len())
+        } else {
             return Err(refused());
+        };
+        let raw = decoded[2..].to_vec();
+        if raw.len() != want {
+            return Err(value_error(format!(
+                "{alg} public key must be {want} bytes, got {}",
+                raw.len()
+            )));
         }
-        return Ok((SLHDSA128_ALG, decoded[2..].to_vec()));
+        return Ok((alg, raw));
     }
     let Some(body) = multikey.strip_prefix('z') else {
         return Err(value_error(
-            "Multikey must use base58btc encoding (z-prefix), or base64url (u-prefix) for SLH-DSA",
+            "Multikey must use base58btc encoding (z-prefix) for Ed25519, or base64url (u-prefix) for a post-quantum key",
         ));
     };
     let decoded = b58decode(body)?;
@@ -595,13 +638,25 @@ pub fn multikey_decode(multikey: &str) -> Result<(&'static str, Vec<u8>)> {
         return Err(value_error("Multikey too short"));
     }
     let prefix = [decoded[0], decoded[1]];
-    let (alg, public) = match prefix {
-        p if p == multikey::ED25519_PUB_PREFIX => ("Ed25519", true),
-        p if p == multikey::ED25519_PRIV_PREFIX => ("Ed25519", false),
-        p if p == multikey::MLDSA44_PUB_PREFIX => ("ML-DSA-44", true),
-        p if p == multikey::MLDSA44_PRIV_PREFIX => ("ML-DSA-44", false),
-        p if p == multikey::SLHDSA128_PUB_PREFIX => (SLHDSA128_ALG, true),
-        p if p == multikey::SLHDSA128_PRIV_PREFIX => (SLHDSA128_ALG, false),
+    let post_quantum = [
+        multikey::MLDSA44_PUB_PREFIX,
+        multikey::MLDSA65_PUB_PREFIX,
+        multikey::MLDSA87_PUB_PREFIX,
+        multikey::SLHDSA128_PUB_PREFIX,
+    ];
+    if post_quantum.contains(&prefix) {
+        return Err(value_error(multikey::REASON_PQ_KEY_NOT_BASE64URL));
+    }
+    let public = match prefix {
+        p if p == multikey::ED25519_PUB_PREFIX => true,
+        p if p == multikey::ED25519_PRIV_PREFIX
+            || p == multikey::MLDSA44_PRIV_PREFIX
+            || p == multikey::MLDSA65_PRIV_PREFIX
+            || p == multikey::MLDSA87_PRIV_PREFIX
+            || p == multikey::SLHDSA128_PRIV_PREFIX =>
+        {
+            false
+        }
         _ => {
             return Err(value_error(format!(
                 "Unknown multicodec prefix: {}",
@@ -615,34 +670,26 @@ pub fn multikey_decode(multikey: &str) -> Result<(&'static str, Vec<u8>)> {
             prefix_hex(&prefix)
         )));
     }
-    if alg == SLHDSA128_ALG {
-        return Err(value_error(
-            "an SLH-DSA-SHA2-128s Multikey is base64url (u-prefix)",
-        ));
-    }
     let raw = decoded[2..].to_vec();
-    let want = if alg == "Ed25519" {
-        32
-    } else {
-        MLDSA44_PUBLIC_KEY_SIZE
-    };
-    if raw.len() != want {
+    if raw.len() != 32 {
         return Err(value_error(format!(
-            "{alg} public key must be {want} bytes, got {}",
+            "Ed25519 public key must be 32 bytes, got {}",
             raw.len()
         )));
     }
-    if alg == "Ed25519" {
-        check_public_key(&raw)?;
-    }
-    Ok((alg, raw))
+    check_public_key(&raw)?;
+    Ok(("Ed25519", raw))
 }
 
 /// A raw public key as a Multikey (no strict checks, as the reference).
 pub fn multikey_encode(algorithm: &str, raw: &[u8]) -> Result<String> {
+    let level = MlDsaLevel::of_name(algorithm);
     let (want, prefix) = match algorithm {
         "Ed25519" => (32, multikey::ED25519_PUB_PREFIX),
-        "ML-DSA-44" => (MLDSA44_PUBLIC_KEY_SIZE, multikey::MLDSA44_PUB_PREFIX),
+        _ if level.is_some() => {
+            let level = level.unwrap_or(MlDsaLevel::L44);
+            (level.public_len(), multikey::mldsa_pub_prefix(level))
+        }
         SLHDSA128_ALG => (SLHDSA128_PUBLIC_KEY_SIZE, multikey::SLHDSA128_PUB_PREFIX),
         other => {
             return Err(value_error(format!(
@@ -659,14 +706,14 @@ pub fn multikey_encode(algorithm: &str, raw: &[u8]) -> Result<String> {
     }
     let mut bytes = prefix.to_vec();
     bytes.extend_from_slice(raw);
-    Ok(if algorithm == SLHDSA128_ALG {
-        format!("u{}", URL_SAFE_NO_PAD.encode(bytes))
-    } else {
+    Ok(if algorithm == "Ed25519" {
         format!("z{}", bs58::encode(bytes).into_string())
+    } else {
+        format!("u{}", URL_SAFE_NO_PAD.encode(bytes))
     })
 }
 
-/// The (ML-DSA-44, SLH-DSA) verificationMethods that pair with an Ed25519
+/// The (ML-DSA, SLH-DSA) verificationMethods that pair with an Ed25519
 /// one: the `#key-2` and `#key-3` slots of the same DID.
 pub fn paired_methods(verification_method: &str) -> (String, String) {
     let base = if let Some(b) = verification_method.strip_suffix("#key-1") {
@@ -684,12 +731,12 @@ pub fn paired_methods(verification_method: &str) -> (String, String) {
 // ---------------------------------------------------------------------------
 
 const ED25519_SECRET_SIZE: usize = 32;
-const MLDSA44_SECRET_SIZE: usize = crate::pq::MLDSA44_SECRET_LEN;
 const SLHDSA128_SECRET_SIZE: usize = crate::slh::SLHDSA128_SECRET_LEN;
 
 /// A secret key as a `secretKeyMultibase` value: the private-key multicodec
-/// and the key, base58btc ("z") for Ed25519 (the 32-byte seed) and ML-DSA-44
-/// (the 2560-byte packed key), base64url ("u") for SLH-DSA-SHA2-128s.
+/// and the key, base58btc ("z") for Ed25519 (the 32-byte seed), base64url
+/// ("u") for ML-DSA (the packed key of its level) and SLH-DSA-SHA2-128s, as
+/// the W3C draft writes them.
 pub fn secret_multikey_encode(algorithm: &str, raw: &[u8]) -> Result<zeroize::Zeroizing<String>> {
     let mut bytes = zeroize::Zeroizing::new(Vec::with_capacity(raw.len() + 2));
     let base58 = match (algorithm, raw.len()) {
@@ -697,9 +744,14 @@ pub fn secret_multikey_encode(algorithm: &str, raw: &[u8]) -> Result<zeroize::Ze
             bytes.extend_from_slice(&multikey::ED25519_PRIV_PREFIX);
             true
         }
-        ("ML-DSA-44", MLDSA44_SECRET_SIZE) => {
-            bytes.extend_from_slice(&multikey::MLDSA44_PRIV_PREFIX);
-            true
+        (name, size) if MlDsaLevel::of_name(name).is_some_and(|l| l.secret_len() == size) => {
+            let prefix = match MlDsaLevel::of_name(name) {
+                Some(MlDsaLevel::L65) => multikey::MLDSA65_PRIV_PREFIX,
+                Some(MlDsaLevel::L87) => multikey::MLDSA87_PRIV_PREFIX,
+                _ => multikey::MLDSA44_PRIV_PREFIX,
+            };
+            bytes.extend_from_slice(&prefix);
+            false
         }
         (SLHDSA128_ALG, SLHDSA128_SECRET_SIZE) => {
             bytes.extend_from_slice(&multikey::SLHDSA128_PRIV_PREFIX);
@@ -763,7 +815,7 @@ pub fn secret_multikey_decode(
         if body.len() < 3 || !is_b64u_body(body) || body.is_empty() {
             return Err(value_error("secretKeyMultibase is not base64url"));
         }
-        if body.len() > 4 * SLHDSA128_SECRET_SIZE {
+        if body.len() > b64u_len(2 + crate::pq::MLDSA87_SECRET_LEN) {
             return Err(value_error("secretKeyMultibase is too long"));
         }
         if body.len() % 4 == 1 {
@@ -781,31 +833,63 @@ pub fn secret_multikey_decode(
             lax.decode(body)
                 .map_err(|_| value_error("secretKeyMultibase is not base64url"))?,
         );
-        if URL_SAFE_NO_PAD.encode(&raw[..]) != body {
+        // The spelling read back is the secret key too, so it is wiped.
+        if *zeroize::Zeroizing::new(URL_SAFE_NO_PAD.encode(&raw[..])) != body {
             return Err(value_error("secretKeyMultibase is not canonical base64url"));
         }
-        if raw.len() >= 2 && raw[..2] == multikey::SLHDSA128_PUB_PREFIX {
+        let public = [
+            multikey::SLHDSA128_PUB_PREFIX,
+            multikey::MLDSA44_PUB_PREFIX,
+            multikey::MLDSA65_PUB_PREFIX,
+            multikey::MLDSA87_PUB_PREFIX,
+        ];
+        if raw.len() >= 2 && public.contains(&[raw[0], raw[1]]) {
             return Err(value_error(
                 "secretKeyMultibase carries a public key, not a secret key",
             ));
         }
-        if raw.len() < 2 || raw[..2] != multikey::SLHDSA128_PRIV_PREFIX {
+        let kinds = [
+            (
+                multikey::SLHDSA128_PRIV_PREFIX,
+                SLHDSA128_ALG,
+                SLHDSA128_SECRET_SIZE,
+            ),
+            (
+                multikey::MLDSA44_PRIV_PREFIX,
+                "ML-DSA-44",
+                crate::pq::MLDSA44_SECRET_LEN,
+            ),
+            (
+                multikey::MLDSA65_PRIV_PREFIX,
+                "ML-DSA-65",
+                crate::pq::MLDSA65_SECRET_LEN,
+            ),
+            (
+                multikey::MLDSA87_PRIV_PREFIX,
+                "ML-DSA-87",
+                crate::pq::MLDSA87_SECRET_LEN,
+            ),
+        ];
+        let Some((_, algorithm, size)) = kinds
+            .into_iter()
+            .find(|(prefix, _, _)| raw.len() >= 2 && raw[..2] == *prefix)
+        else {
             return Err(value_error(
                 "secretKeyMultibase carries an unknown key type",
             ));
-        }
+        };
         let secret = zeroize::Zeroizing::new(raw[2..].to_vec());
-        if secret.len() != SLHDSA128_SECRET_SIZE {
+        if secret.len() != size {
             return Err(value_error(format!(
-                "an {SLHDSA128_ALG} secret key is {SLHDSA128_SECRET_SIZE} bytes, this one is {}",
+                "an {algorithm} secret key is {size} bytes, this one is {}",
                 secret.len()
             )));
         }
-        return Ok((SLHDSA128_ALG, secret));
+        return Ok((algorithm, secret));
     }
     let Some(body) = text.strip_prefix('z') else {
         return Err(value_error(
-            "secretKeyMultibase must use base58btc encoding (z-prefix), or base64url (u-prefix) for an SLH-DSA key",
+            "secretKeyMultibase must use base58btc encoding (z-prefix) for an Ed25519 key, or base64url (u-prefix) for a post-quantum key",
         ));
     };
     if text.chars().count() > multikey::MAX_BASE58_LEN {
@@ -814,18 +898,11 @@ pub fn secret_multikey_decode(
     let raw = zeroize::Zeroizing::new(
         b58decode(body).map_err(|_| value_error("secretKeyMultibase is not base58btc"))?,
     );
-    for (prefix, algorithm, size) in [
-        (
-            multikey::ED25519_PRIV_PREFIX,
-            "Ed25519",
-            ED25519_SECRET_SIZE,
-        ),
-        (
-            multikey::MLDSA44_PRIV_PREFIX,
-            "ML-DSA-44",
-            MLDSA44_SECRET_SIZE,
-        ),
-    ] {
+    for (prefix, algorithm, size) in [(
+        multikey::ED25519_PRIV_PREFIX,
+        "Ed25519",
+        ED25519_SECRET_SIZE,
+    )] {
         if raw.starts_with(&prefix) {
             let secret = zeroize::Zeroizing::new(raw[2..].to_vec());
             if secret.len() != size {
@@ -837,17 +914,21 @@ pub fn secret_multikey_decode(
             return Ok((algorithm, secret));
         }
     }
-    if raw.starts_with(&multikey::ED25519_PUB_PREFIX)
-        || raw.starts_with(&multikey::MLDSA44_PUB_PREFIX)
-    {
+    if raw.starts_with(&multikey::ED25519_PUB_PREFIX) {
         return Err(value_error(
             "secretKeyMultibase carries a public key, not a secret key",
         ));
     }
-    if raw.starts_with(&multikey::SLHDSA128_PRIV_PREFIX) {
-        return Err(value_error(
-            "an SLH-DSA secretKeyMultibase is base64url (u-prefix)",
-        ));
+    if [
+        multikey::SLHDSA128_PRIV_PREFIX,
+        multikey::MLDSA44_PRIV_PREFIX,
+        multikey::MLDSA65_PRIV_PREFIX,
+        multikey::MLDSA87_PRIV_PREFIX,
+    ]
+    .iter()
+    .any(|p| raw.starts_with(p))
+    {
+        return Err(value_error(multikey::REASON_PQ_KEY_NOT_BASE64URL));
     }
     Err(value_error(
         "secretKeyMultibase carries an unknown key type",
@@ -900,7 +981,7 @@ fn proof_field(request: &Value) -> Result<&Map<String, Value>> {
 ///   (eddsa-jcs-2022 unless named) and what to sign.
 /// * `attach` `{proof, signature}` -> `{proof}`.
 /// * `verify` `{document, publicKey}` -> `{valid}`: the eddsa-jcs-2022 proof.
-/// * `verifySet` `{document, ed25519Key, mldsa44Key?, slhdsa128Key?,
+/// * `verifySet` `{document, ed25519Key, mldsaKey?, slhdsa128Key?,
 ///   dual?}` -> `{valid}`: a proof set (`dual`: exactly Ed25519 and
 ///   ML-DSA-44).
 /// * `proofSuites` `{document}` -> `{suites}`.
@@ -911,10 +992,10 @@ fn proof_field(request: &Value) -> Result<&Map<String, Value>> {
 ///   `{signature}` -> `{problem}` (null when the strict rules accept it).
 /// * `ed25519Verify` `{publicKey, message, signature}` -> `{valid}`: strict;
 ///   a refused key or signature is not valid.
-/// * `mldsa44KeysMatch` `{publicKey, secretKey}` -> `{match}`.
-/// * `mldsa44PublicFromSecret` `{secretKey}` -> `{publicKey}` (null when the
+/// * `mldsaKeysMatch` `{publicKey, secretKey}` -> `{match}`.
+/// * `mldsaPublicFromSecret` `{secretKey}` -> `{publicKey}` (null when the
 ///   bytes are no secret key).
-/// * `pairedMethods` `{verificationMethod}` -> `{mldsa44, slhdsa128}`.
+/// * `pairedMethods` `{verificationMethod}` -> `{mldsa, slhdsa128}`.
 /// * `signerMethod` `{did}` -> `{verificationMethod}`: the Ed25519 method a
 ///   signer names (`did:key:<mb>#<mb>` for a did:key, `<did>#key-1` else).
 /// * `proofNamesIssuer` `{proof, issuer}` -> `{names}`: whether the proof's
@@ -938,7 +1019,7 @@ fn proof_field(request: &Value) -> Result<&Map<String, Value>> {
 /// * `methodKey` `{method, algorithm}` -> `{publicKey}`: one verification
 ///   method's key, its type and material checked strictly (no document
 ///   rules: for display and tooling).
-/// * `documentPublishes` `{document, did}` -> `{mldsa44, slhdsa128}`.
+/// * `documentPublishes` `{document, did}` -> `{mldsa, slhdsa128}`.
 pub fn rules_json(request: &Value) -> Result<Value> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); request);
     let op = request
@@ -950,7 +1031,15 @@ pub fn rules_json(request: &Value) -> Result<Value> {
         "hashData" => {
             let mut proof = proof_field(request)?.clone();
             proof.remove("proofValue");
-            Ok(json!({"hashData": STANDARD.encode(hash_data(document(), &proof)?)}))
+            let hash = proof
+                .get("cryptosuite")
+                .and_then(Value::as_str)
+                .and_then(crate::hybrid::Suite::of)
+                .map_or(data_integrity::DiHash::Sha256, |s| s.hash());
+            let base = unsecured_document(document())?;
+            check_proof_context(&base, &proof)?;
+            let input = data_integrity::hash_data_with(&base, &proof, hash)?;
+            Ok(json!({"hashData": STANDARD.encode(input)}))
         }
         "legacyDigest" => Ok(json!({
             "digest": STANDARD.encode(legacy_digest(document(), proof_field(request)?)?)
@@ -963,9 +1052,13 @@ pub fn rules_json(request: &Value) -> Result<Value> {
         "prepare" => {
             let suite = match request.get("cryptosuite") {
                 None | Some(Value::Null) => EDDSA,
-                Some(Value::String(s)) if PROOF_SET_SUITES.contains(&s.as_str()) => {
+                Some(Value::String(s))
+                    if PROOF_SET_SUITES.contains(&s.as_str())
+                        && crate::hybrid::Suite::of(s).is_some() =>
+                {
                     PROOF_SET_SUITES.iter().find(|k| **k == s).copied().unwrap()
                 }
+                Some(Value::String(s)) => return Err(no_proof_of(s)),
                 Some(other) => {
                     return Err(value_error(format!(
                         "no proof of cryptosuite {}",
@@ -983,8 +1076,12 @@ pub fn rules_json(request: &Value) -> Result<Value> {
                 text_field(request, "verificationMethod")?,
                 purpose,
             );
-            data_integrity::add_document_context(&unsecured_document(document())?, &mut proof);
-            let signing_input = hash_data(document(), &proof)?;
+            let base = unsecured_document(document())?;
+            data_integrity::add_document_context(&base, &mut proof);
+            check_proof_context(&base, &proof)?;
+            let hash = crate::hybrid::Suite::of(suite)
+                .map_or(data_integrity::DiHash::Sha256, |s| s.hash());
+            let signing_input = data_integrity::hash_data_with(&base, &proof, hash)?;
             Ok(json!({"proof": proof, "signingInput": STANDARD.encode(signing_input)}))
         }
         "attach" => Ok(json!({
@@ -995,9 +1092,9 @@ pub fn rules_json(request: &Value) -> Result<Value> {
         })),
         "verifySet" => {
             let ed = bytes_field(request, "ed25519Key")?;
-            let ml = optional_bytes(request, "mldsa44Key")?;
+            let ml = optional_bytes(request, "mldsaKey")?;
             let valid = if request.get("dual").and_then(Value::as_bool) == Some(true) {
-                let ml = ml.ok_or_else(|| value_error("mldsa44Key is required"))?;
+                let ml = ml.ok_or_else(|| value_error("mldsaKey is required"))?;
                 verify_dual(document(), &ed, &ml)?
             } else {
                 verify_proof_set(
@@ -1014,14 +1111,11 @@ pub fn rules_json(request: &Value) -> Result<Value> {
             let value = request.get("proofValue");
             let signature = match text_field(request, "cryptosuite")? {
                 EDDSA => decode_eddsa_proof_value(value)?,
-                MLDSA44 | MLDSA44_LEGACY => decode_mldsa44_proof_value(value)?,
                 SLHDSA128 => decode_slhdsa128_proof_value(value)?,
-                other => {
-                    return Err(value_error(format!(
-                        "no proof of cryptosuite {}",
-                        crate::grant_chain::py_repr_str(other)
-                    )))
-                }
+                other => match mldsa_level_of_suite(other) {
+                    Some(level) => decode_mldsa_proof_value(level, value)?,
+                    None => return Err(no_proof_of(other)),
+                },
             };
             Ok(json!({"signature": STANDARD.encode(signature)}))
         }
@@ -1030,7 +1124,7 @@ pub fn rules_json(request: &Value) -> Result<Value> {
                 Some(Value::String(m)) => multikey_decode(m)?,
                 _ => {
                     return Err(value_error(
-                        "Multikey must use base58btc encoding (z-prefix), or base64url (u-prefix) for SLH-DSA",
+                        "Multikey must use base58btc encoding (z-prefix) for Ed25519, or base64url (u-prefix) for a post-quantum key",
                     ))
                 }
             };
@@ -1057,17 +1151,17 @@ pub fn rules_json(request: &Value) -> Result<Value> {
                 && crate::keys::verify(&key, &message, &signature).unwrap_or(false);
             Ok(json!({ "valid": valid }))
         }
-        "mldsa44KeysMatch" => {
+        "mldsaKeysMatch" => {
             let secret = zeroize::Zeroizing::new(bytes_field(request, "secretKey")?);
-            Ok(json!({"match": crate::mldsa_check::mldsa44_keys_match(
+            Ok(json!({"match": crate::mldsa_check::mldsa_keys_match(
                 &bytes_field(request, "publicKey")?,
                 &secret,
             )}))
         }
-        "mldsa44PublicFromSecret" => {
+        "mldsaPublicFromSecret" => {
             let secret = zeroize::Zeroizing::new(bytes_field(request, "secretKey")?);
             Ok(
-                json!({"publicKey": crate::mldsa_check::mldsa44_public_from_secret(&secret)
+                json!({"publicKey": crate::mldsa_check::mldsa_public_from_secret(&secret)
                 .map(|p| STANDARD.encode(p))}),
             )
         }
@@ -1081,7 +1175,7 @@ pub fn rules_json(request: &Value) -> Result<Value> {
                     crate::decision::KeyEntry::Ed25519(k) => Some(k),
                     _ => None,
                 },
-                Some("ML-DSA-44") => crate::decision::mldsa44_key_from_json(key),
+                Some("ML-DSA") => crate::decision::mldsa_key_from_json(key),
                 Some(SLHDSA128_ALG) => crate::decision::slhdsa128_key_from_json(key),
                 Some(other) => {
                     return Err(value_error(format!(
@@ -1125,7 +1219,7 @@ pub fn rules_json(request: &Value) -> Result<Value> {
         "documentPublishes" => {
             let did = text_field(request, "did")?;
             Ok(json!({
-                "mldsa44": crate::did_document::publishes_mldsa44_assertion_key(document(), did),
+                "mldsa": crate::did_document::publishes_mldsa_assertion_key(document(), did),
                 "slhdsa128": crate::did_document::publishes_slhdsa128_assertion_key(document(), did),
             }))
         }
@@ -1186,7 +1280,7 @@ pub fn rules_json(request: &Value) -> Result<Value> {
         }
         "pairedMethods" => {
             let (ml, slh) = paired_methods(text_field(request, "verificationMethod")?);
-            Ok(json!({"mldsa44": ml, "slhdsa128": slh}))
+            Ok(json!({"mldsa": ml, "slhdsa128": slh}))
         }
         other => Err(value_error(format!(
             "unknown proof op {}",

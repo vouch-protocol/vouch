@@ -58,7 +58,6 @@ from typing import (
 )
 
 from vouch import _person, _wrapped
-from vouch._names import one_of
 from vouch._operator_grant import (
     OperatorGrantError,
     Under,
@@ -81,6 +80,7 @@ from vouch.keys import (
     passphrase_from_env,
 )
 from vouch.signer import ParentCredential, Signer
+from vouch._renamed import renamed
 
 logger = logging.getLogger(__name__)
 
@@ -256,7 +256,7 @@ def cannot_sign(
 ) -> None:
     """A call to ``name`` cannot be signed, and ``cause`` says why. Raise
     :class:`SigningRefusedError`, unless the call is not under a grant
-    (``parent`` or ``VOUCH_GRANT``) and the computer's admin account let
+    (``parent_credential`` or ``VOUCH_GRANT``) and the computer's admin account let
     calls that cannot be signed run unsigned (see ``vouch unsigned``): then
     this returns, and the call runs with no credential, and the log warns
     once for each ``kind`` of reason (default: the type of ``error``, else
@@ -524,7 +524,7 @@ def resolve_signer(signer: Optional[Signer] = None) -> Optional[Signer]:
     Resolution order, mirroring how ``vouch init`` / ``vouch git init`` already
     provision identity:
 
-      1. An explicit ``signer`` argument (a Signer or an Agent).
+      1. An explicit ``signer`` argument (a Signer or an AgentIdentity).
       2. ``VOUCH_KEY``: a key inline or in a key file, with ``VOUCH_DID``,
          or the DID the key file
          names, or the key's did:key; or ``ephemeral[:<domain>]`` (a freshly generated
@@ -547,7 +547,7 @@ def resolve_signer(signer: Optional[Signer] = None) -> Optional[Signer]:
     neither waits for the other.
     """
     if signer is not None:
-        # An Agent signs with the signer it holds.
+        # An AgentIdentity signs with the signer it holds.
         return getattr(signer, "signer", signer)
     try:
         return _answer()[0]
@@ -618,12 +618,12 @@ def _look_again(answer: _Answer) -> bool:
 def _saved_post_quantum_provider(
     km: KeyManager, did: str, passphrase: Optional[str] = None
 ) -> Callable[[], Tuple[bytes, bytes]]:
-    """Fetch the identity's saved ML-DSA-44 key on first use, creating and
+    """Fetch the identity's saved ML-DSA key on first use, creating and
     saving it if it has none yet, so the same key signs on every run."""
 
     def provide() -> Tuple[bytes, bytes]:
         try:
-            keypair = km.ensure_post_quantum_key(did, passphrase).mldsa44_keypair()
+            keypair = km.ensure_post_quantum_key(did, passphrase).mldsa_keypair()
         except OSError as e:
             raise ValueError(
                 f"cannot save the post-quantum key for {did}: {e.strerror or e}"
@@ -639,7 +639,7 @@ def attach_saved_post_quantum_key(signer: Signer, did: str) -> None:
     """Let a signer made from VOUCH_KEY use its identity's saved post-quantum key.
 
     VOUCH_KEY holds the Ed25519 key only. When the keystore holds the same
-    identity (the same public key), unlocked, its saved ML-DSA-44 key is used,
+    identity (the same public key), unlocked, its saved ML-DSA key is used,
     so post-quantum proofs carry the same key on every run. Otherwise nothing
     changes.
 
@@ -652,7 +652,7 @@ def attach_saved_post_quantum_key(signer: Signer, did: str) -> None:
     same = stored is not None and _public_x(stored) == _public_x(signer.get_public_key_jwk())
     passphrase = passphrase_from_env() if same and km.is_locked(did) else None
     if same and km.load_identity(did, passphrase) is not None:
-        signer._mldsa44_provider = _saved_post_quantum_provider(km, did, passphrase)
+        signer._mldsa_provider = _saved_post_quantum_provider(km, did, passphrase)
 
 
 def _public_x(jwk_json: str) -> Optional[str]:
@@ -758,9 +758,9 @@ def _signer_from_keystore(
         signer = Signer(
             private_key=kp.private_key_jwk,
             did=kp.did,
-            mldsa44_keypair=kp.mldsa44_keypair(),
+            mldsa_keypair=kp.mldsa_keypair(),
             slhdsa128_keypair=kp.slhdsa128_keypair(),
-            mldsa44_provider=_saved_post_quantum_provider(km, kp.did, passphrase),
+            mldsa_provider=_saved_post_quantum_provider(km, kp.did, passphrase),
         )
     except ValueError as e:
         # For example a did:key file whose key is not the one its DID names.
@@ -775,7 +775,7 @@ def _signer_from_keystore(
 def _build_default_signer(look: _Look) -> Optional[Signer]:
     """The signer a look finds. When there is none, ``look.problem`` says why."""
     from vouch.keys.source import KeySourceError, check_private_half, did_key_for, key_place
-    from vouch.keys.source import key_spec, load_private_key
+    from vouch.keys.source import key_spec, load_keys
 
     # 2. VOUCH_KEY: where the key is.
     try:
@@ -803,7 +803,9 @@ def _build_default_signer(look: _Look) -> Optional[Signer]:
         return None
     if spec is not None:
         try:
-            private_key, file_did = load_private_key(spec, passphrase_from_env())
+            # The key file's post-quantum keys come with it, so the default
+            # (both signatures) works for an identity copied by its key file.
+            private_key, file_did, mldsa_pair, slhdsa_pair = load_keys(spec, passphrase_from_env())
         except KeySourceError as e:
             look.refuse(str(e))
             return None
@@ -814,7 +816,12 @@ def _build_default_signer(look: _Look) -> Optional[Signer]:
             look.refuse(str(e))
             return None
         try:
-            signer = Signer(private_key=private_key, did=did)
+            signer = Signer(
+                private_key=private_key,
+                did=did,
+                mldsa_keypair=mldsa_pair,
+                slhdsa128_keypair=slhdsa_pair,
+            )
         except ValueError as e:
             # Never fall back to another identity: the environment names the
             # one to sign as (for example a did:key of a different key).
@@ -826,12 +833,12 @@ def _build_default_signer(look: _Look) -> Optional[Signer]:
                 attach_saved_post_quantum_key(signer, did)
             except Exception as e:  # a locked or damaged keystore entry
                 look.log(logging.DEBUG, "No saved post-quantum key for %s: %s", did, e)
-            if not signer.has_saved_mldsa44_key():
+            if not signer.has_saved_mldsa_key():
                 look.log(
                     logging.INFO,
                     "Vouch autosign: %s comes from VOUCH_KEY, which carries no "
-                    "post-quantum key. A post-quantum proof would use a key made for this "
-                    "process only, so use the identity `vouch init` saved for those.",
+                    "post-quantum key, so it signs only with post_quantum=False. To sign "
+                    "with both proofs, use the identity `vouch init` saved with its ML-DSA key.",
                     did,
                 )
             return signer
@@ -899,6 +906,15 @@ def current_token_header(header: str = "Vouch-Credential") -> Dict[str, str]:
     return {header: json.dumps(cred)}
 
 
+def _post_quantum_of(settings: Dict[str, Any]) -> Dict[str, bool]:
+    """The ``post_quantum`` option a wrapper's settings name, for
+    :func:`sign_intent`: none when they name none, so its default (both
+    proofs) holds."""
+    chosen = settings.get("post_quantum")
+    return {} if chosen is None else {"post_quantum": bool(chosen)}
+
+
+@renamed(parent="parent_credential")
 def sign_intent(
     action: str,
     *,
@@ -907,11 +923,10 @@ def sign_intent(
     amount: Optional[Union[int, float]] = None,
     signer: Optional[Signer] = None,
     extra: Optional[Dict[str, Any]] = None,
-    parent: Optional[ParentCredential] = None,
+    parent_credential: Optional[ParentCredential] = None,
     publish: bool = True,
     valid_seconds: Optional[int] = None,
-    post_quantum: bool = False,
-    parent_credential: Optional[ParentCredential] = None,
+    post_quantum: bool = True,
 ) -> Optional[Dict[str, Any]]:
     """Sign a single intent and (by default) publish it as the current credential.
 
@@ -928,15 +943,12 @@ def sign_intent(
     credential under it; the protocol's resource-narrowing rule (§9.3) is
     enforced - a child can only narrow the granted authority. Without it, the
     grant the environment variable ``VOUCH_GRANT`` names is used, when there
-    is one. ``parent`` is the earlier name of ``parent_credential``. It means
-    the same and keeps working. Give one of the two: both in one call is a
-    ``TypeError``.
+    is one.
 
-    Without ``post_quantum`` the credential carries one signature (Ed25519).
-    With it, the credential carries a proof set
-    (:meth:`Signer.sign_post_quantum`): Ed25519 with ML-DSA-44, and SLH-DSA
-    too when the signer holds that key. That is for a verifier that pins the
-    agent's post-quantum key or requires one.
+    The credential carries two proofs by default, Ed25519 and ML-DSA (and
+    SLH-DSA too when the signer holds that key). ``post_quantum=False`` signs
+    with the Ed25519 key alone, for a key held elsewhere or a verifier that
+    accepts that.
 
     With ``publish`` on, the current credential is cleared first, so when
     signing fails (no identity, or a call outside the grant) no earlier
@@ -959,11 +971,10 @@ def sign_intent(
       print(credential["credentialSubject"]["intent"]["action"])  # read
       ```
     """
-    parent = one_of("parent_credential", parent_credential, "parent", parent)
     if publish:
         _current_credential.set(None)
     return _sign_under(
-        signer_grant(signer, parent),
+        signer_grant(signer, parent_credential),
         action,
         target=target,
         resource=resource,
@@ -987,7 +998,7 @@ def _sign_under(
     extra: Optional[Dict[str, Any]] = None,
     publish: bool = True,
     valid_seconds: Optional[int] = None,
-    post_quantum: bool = False,
+    post_quantum: bool = True,
 ) -> Optional[Dict[str, Any]]:
     """:func:`sign_intent`, once it is known what the credential is signed under."""
     if publish:
@@ -1000,7 +1011,7 @@ def _sign_under(
 
     intent = intent_of(action, target, resource, amount, extra)
     under.check(intent)
-    issue = resolved.sign_hybrid if post_quantum else resolved.sign
+    issue = functools.partial(resolved.sign, post_quantum=post_quantum)
     meant = intent_copy(intent)  # the one reading of it: checked, signed and compared
     try:
         since = checks_so_far()
@@ -1017,6 +1028,81 @@ def _sign_under(
     return credential
 
 
+def _job_card_id(parent: Optional[ParentCredential]) -> Optional[str]:
+    """The card id when the grant a call is signed under is a job card or a
+    grant under one (its resource is ``job:<card id>``), else None."""
+    from vouch.job._rules import card_id_of
+
+    granted = _parent_intent(parent).get("resource")
+    if not isinstance(granted, str) or "/" in granted:
+        return None
+    return card_id_of(granted)
+
+
+def _job_call(
+    card_id: str,
+    parent: Optional[ParentCredential],
+    action: str,
+    target: str,
+    arguments: Mapping[str, Any],
+) -> str:
+    """The resource of a call under a job card. When the whole chain is at
+    hand, the core's job step runs first, so a call the card does not allow
+    is never signed.
+
+    Raises:
+      ValueError: the call is off the card, or its arguments cannot be hashed.
+    """
+    resource, refusal = job_call_checked(card_id, parent, action, target, arguments)
+    if refusal is not None:
+        raise ValueError(f"{refusal.get('reason')}: {refusal.get('detail')}")
+    return resource
+
+
+def job_call_checked(
+    card_id: str,
+    parent: Optional[ParentCredential],
+    action: str,
+    target: str,
+    arguments: Mapping[str, Any],
+) -> Tuple[str, Optional[Dict[str, Any]]]:
+    """``(the resource of a call under a job card, None)``, or ``("", the
+    core's refusal)`` when the card is at hand and does not allow the call.
+
+    Raises:
+      ValueError: the arguments cannot be hashed (the core's words).
+    """
+    from vouch.job import _rules as job_rules
+
+    resource = job_rules.call_resource(card_id, arguments)
+    chain = list(parent) if isinstance(parent, (list, tuple)) else [parent]
+    if chain and job_rules.job_of(chain[0]) is not None:
+        made = {
+            "issuer": "did:example:signer",
+            "credentialSubject": {
+                "intent": {"action": action, "target": target, "resource": resource},
+                "delegationChain": [{"parentCredential": g} for g in chain],
+            },
+        }
+        try:
+            checked = job_rules.check(
+                made,
+                action=action,
+                target=target,
+                resource=resource,
+                arguments=arguments,
+                store_id=None,
+                chain=chain,
+            )
+        except ValueError as e:
+            # The guard's words for a card it cannot read.
+            detail = f"the job card could not be checked: {e}"
+            return "", {"code": "job_outside", "reason": "outside the job card", "detail": detail}
+        if checked.get("kind") == "refused":
+            return "", dict(checked.get("refusal") or {})
+    return resource, None
+
+
 def _parent_intent(parent: Optional[ParentCredential]) -> Dict[str, Any]:
     """The granted intent inside a delegation grant credential (the last
     grant of a grant chain), or {} (also for something that is not shaped like a
@@ -1028,6 +1114,7 @@ def _parent_intent(parent: Optional[ParentCredential]) -> Dict[str, Any]:
     return intent if isinstance(intent, dict) else {}
 
 
+@renamed(parent="parent_credential")
 def delegate(
     *,
     action: str,
@@ -1037,10 +1124,10 @@ def delegate(
     signer: Optional[Signer] = None,
     valid_seconds: Optional[int] = None,
     reputation_score: Optional[int] = None,
-    parent: Optional[ParentCredential] = None,
+    parent_credential: Optional[ParentCredential] = None,
     max_spend: Optional[Union[int, float]] = None,
     policy: Optional[Dict[str, Any]] = None,
-    parent_credential: Optional[ParentCredential] = None,
+    post_quantum: bool = True,
 ) -> Optional[Union[Dict[str, Any], List[Dict[str, Any]]]]:
     """Issue a delegation grant in one call (the principal/supervisor side).
 
@@ -1079,11 +1166,9 @@ def delegate(
     grant, and what comes back is the whole chain (a list), ready to hand to
     ``to``.
 
-    ``parent`` is the earlier name of ``parent_credential``. It means the same
-    and keeps working. Give one of the two: both in one call is a
-    ``TypeError``.
-
-    The grant carries one signature (Ed25519).
+    The grant carries two proofs, Ed25519 and ML-DSA. ``post_quantum=False``
+    signs it with the Ed25519 key alone, for a key held elsewhere (a key
+    service holds no ML-DSA key) or a verifier that accepts that.
 
     ``max_spend`` caps what each action under the grant may spend: it becomes
     ``policy.maxSpend``, and an action signed under the grant then states its
@@ -1110,7 +1195,6 @@ def delegate(
       print(grant["credentialSubject"]["intent"]["delegatee"] == helper.did)  # True
       ```
     """
-    parent = one_of("parent_credential", parent_credential, "parent", parent)
     grant_policy: Optional[Dict[str, Any]] = None
     if policy is not None:
         if not isinstance(policy, dict):
@@ -1120,7 +1204,7 @@ def delegate(
         grant_policy = dict(grant_policy or {})
         grant_policy["maxSpend"] = check_amount(max_spend, "max_spend")
 
-    under = signer_grant(signer, parent)
+    under = signer_grant(signer, parent_credential)
     resolved = resolve_signer(signer)
     if resolved is None:
         return None
@@ -1131,7 +1215,11 @@ def delegate(
     if grant_policy is not None:
         intent["policy"] = grant_policy
     return under.grant(
-        resolved, intent, valid_seconds=valid_seconds, reputation_score=reputation_score
+        resolved,
+        intent,
+        valid_seconds=valid_seconds,
+        reputation_score=reputation_score,
+        post_quantum=_bool_setting(post_quantum),
     )
 
 
@@ -1541,7 +1629,8 @@ def _resource_hint(parent: Optional[ParentCredential], arguments: Mapping[str, A
     """For a refusal under a grant of a tool that does not say what it acts on:
     what to write, from the granted resource and the call's own arguments."""
     granted = _parent_intent(parent).get("resource")
-    if parent is None:
+    if parent is None or _job_card_id(parent) is not None:
+        # Under a job card the resource is always the card's: no hint fits.
         return ""
     example = "'invoices/{invoice_id}'"
     plain = [n for kind in (str, int) for n, v in arguments.items() if isinstance(v, kind)]
@@ -1592,6 +1681,7 @@ def _set_injected(
     return args, kwargs
 
 
+@renamed(parent="parent_credential")
 def signed(
     fn: Optional[Callable] = None,
     *,
@@ -1599,12 +1689,12 @@ def signed(
     target: Optional[IntentField] = None,
     resource: Optional[IntentField] = None,
     signer: Optional[Signer] = None,
-    parent: Optional[ParentCredential] = None,
+    parent_credential: Optional[ParentCredential] = None,
     on_signed: Optional[OnSigned] = None,
     valid_seconds: Optional[int] = None,
     skip_arguments: Iterable[str] = (),
     amount: Optional[AmountField] = None,
-    parent_credential: Optional[ParentCredential] = None,
+    post_quantum: bool = True,
 ):
     """Wrap a callable so every invocation is signed before it runs.
 
@@ -1652,10 +1742,9 @@ def signed(
     refused when it is called, so none of its body runs.
 
     ``parent_credential`` is the grant to sign under: a grant from
-    :func:`delegate`, or a list of grants with the root first. ``parent`` is
-    its earlier name. It means the same and keeps working. Give one of the
-    two: both in one call is a ``TypeError``. Each credential made here
-    carries one signature (Ed25519).
+    :func:`delegate`, or a list of grants with the root first. Each credential made here
+    carries two proofs, Ed25519 and ML-DSA. ``post_quantum=False`` signs with
+    the Ed25519 key alone, for a verifier that takes it.
 
     Each call is signed once. Signing a signed function again changes the
     settings you give and keeps every other one, the grant and the signer
@@ -1676,18 +1765,18 @@ def signed(
       print(current_credential()["issuer"] == agent.did)  # True
       ```
     """
-    parent = one_of("parent_credential", parent_credential, "parent", parent)
-
     given = {
         "action": action,
         "target": target,
         "resource": resource,
         "signer": signer,
-        "parent": parent,
+        "parent_credential": parent_credential,
         "on_signed": on_signed,
         "valid_seconds": valid_seconds,
         "skip_arguments": tuple(skip_arguments),
         "amount": amount,
+        # Given only when it is not the default.
+        "post_quantum": _wrapped.post_quantum_setting(post_quantum, signed),
     }
 
     def decorate(func: Callable) -> Callable:
@@ -1705,12 +1794,20 @@ _SETTINGS = (
     "target",
     "resource",
     "signer",
-    "parent",
+    "parent_credential",
     "on_signed",
     "valid_seconds",
     "skip_arguments",
     "amount",
+    "post_quantum",
 )
+
+
+def _bool_setting(value: Any) -> bool:
+    """``post_quantum`` as given: True or False, else ValueError."""
+    if value is not True and value is not False:
+        raise ValueError("post_quantum is True or False")
+    return value
 
 
 def with_earlier(given: Mapping[str, Any], earlier: Mapping[str, Any]) -> Dict[str, Any]:
@@ -1746,8 +1843,13 @@ def sign_function(
     for name in given:
         if name not in _SETTINGS:
             raise TypeError(f"signing got an unexpected keyword argument {name!r}")
+    if "post_quantum" in given:
+        # Only turning it off is a setting: signing's default is on.
+        chosen = given["post_quantum"]
+        if chosen is not None:
+            given = {**given, "post_quantum": _wrapped.post_quantum_setting(chosen, signed)}
     if options is None:
-        options = has_options(*given.values())
+        options = _wrapped.new_options(func, given)
     settings = with_earlier(given, _wrapped.settings_of(func))
     kept, func = func, to_wrap(func, options)
     if func is None:
@@ -1788,7 +1890,7 @@ def sign_function(
         # Nothing signed yet for this call: no earlier credential may stand in for it.
         _current_credential.set(None)
         check_fits(func, args, kwargs, wants_injection)
-        given_under = signing_grant(resolved_action, signer, settings.get("parent"))
+        given_under = signing_grant(resolved_action, signer, settings.get("parent_credential"))
         parent, under = given_under.parent, given_under.words
         # What the call is signed for comes from its own arguments first: a
         # call refused for them never runs, whatever the admin account set.
@@ -1807,6 +1909,11 @@ def sign_function(
                 or default_target(arguments)
             )
             eff_resource = _intent_field(resource, filled) or default_resource(arguments)
+            card_id = _job_card_id(parent)
+            if card_id is not None:
+                # Under a job card a call signs the hash of its own arguments,
+                # and a call off the card is refused before it is signed.
+                eff_resource = _job_call(card_id, parent, resolved_action, eff_target, arguments)
             spend = call_amount(amount, filled, parent)
             # Whatever the signer would refuse in them refuses the call here.
             check_signable(
@@ -1829,10 +1936,10 @@ def sign_function(
                 target=eff_target,
                 resource=eff_resource,
                 signer=found,  # the one this call found: signing does not look again
-                parent=parent,
+                parent_credential=parent,
                 valid_seconds=valid_seconds,
                 extra=None if spend is None else {"amount": spend},
-                post_quantum=bool(settings.get("post_quantum")),
+                **_post_quantum_of(settings),
             )
         except Exception as e:
             hint = "" if resource is not None else _resource_hint(parent, arguments)
@@ -1849,7 +1956,7 @@ def sign_function(
         @functools.wraps(func)
         async def async_wrapper(*args, **kwargs):
             await _person.offer_identity_soon(
-                resolved_action, signer, settings.get("parent"), wrapper
+                resolved_action, signer, settings.get("parent_credential"), wrapper
             )
             args, kwargs = sign_call(args, kwargs)
             return await func(*args, **kwargs)
@@ -2121,7 +2228,6 @@ def sign_tools(
     tools: Sequence[Any],
     *,
     signer: Optional[Signer] = None,
-    parent: Optional[ParentCredential] = None,
     parent_credential: Optional[ParentCredential] = None,
     **signed_kwargs: Any,
 ) -> List[Any]:
@@ -2143,12 +2249,9 @@ def sign_tools(
         agent.tools = sign_tools([charge_invoice], parent_credential=grant,
                               resource="invoices/{invoice_id}")
 
-    ``parent`` is the earlier name of ``parent_credential``. It means the same
-    and keeps working. Give one of the two: both in one call is a
-    ``TypeError``. Each credential carries one signature (Ed25519). A
-    framework's tool helper that takes ``post_quantum=True`` makes a proof
-    set instead: Ed25519 with ML-DSA-44, and SLH-DSA too when the signer
-    holds that key.
+    Each credential carries two proofs, Ed25519 and ML-DSA (and SLH-DSA too
+    when the signer holds that key). Pass ``post_quantum=False`` to sign
+    with the Ed25519 key alone, for a key held elsewhere.
 
     Pass ``on_signed=`` (a plain function of one argument) to receive each
     credential, for example ``on_signed=seen.append``. It reaches you even
@@ -2169,14 +2272,19 @@ def sign_tools(
       print(current_credential()["credentialSubject"]["intent"]["action"])  # read_report
       ```
     """
-    parent = one_of("parent_credential", parent_credential, "parent", parent)
     out: List[Any] = []
     for tool in tools:
         adapter = _framework_protect(tool)
         if adapter is not None:
-            out.append(adapter([tool], signer=signer, parent=parent, **signed_kwargs)[0])
+            out.append(
+                adapter(
+                    [tool], signer=signer, parent_credential=parent_credential, **signed_kwargs
+                )[0]
+            )
         elif callable(tool):
-            out.append(signed(tool, signer=signer, parent=parent, **signed_kwargs))
+            out.append(
+                signed(tool, signer=signer, parent_credential=parent_credential, **signed_kwargs)
+            )
         else:
             raise TypeError(
                 f"vouch sign_tools() cannot sign a {type(tool).__name__}: it is not a function "

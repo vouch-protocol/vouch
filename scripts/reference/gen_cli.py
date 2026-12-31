@@ -39,6 +39,19 @@ class _Parsed(Exception):
         self.parser = parser
 
 
+# Python 3.9 and 3.10 add " (default: %(default)s)" to a BooleanOptionalAction's
+# help by themselves, so the same CLI would give different text per version.
+_BOOL_DEFAULT_SUFFIX = " (default: %(default)s)"
+
+
+def _help_text(action: argparse.Action) -> str:
+    """The flag's help, the same on every Python version."""
+    text = action.help or ""
+    if isinstance(action, argparse.BooleanOptionalAction) and text.endswith(_BOOL_DEFAULT_SUFFIX):
+        text = text[: -len(_BOOL_DEFAULT_SUFFIX)]
+    return text.replace("%(default)s", str(action.default))
+
+
 @contextlib.contextmanager
 def _capture():
     """Make every parse_args / parse_known_args raise _Parsed instead."""
@@ -164,9 +177,7 @@ def _option(action: argparse.Action, parser: argparse.ArgumentParser) -> Dict[st
         "name": shown,
         "flags": list(action.option_strings),
         "positional": not action.option_strings,
-        "help": (action.help or "").replace("%(default)s", str(action.default))
-        if action.help != argparse.SUPPRESS
-        else "",
+        "help": _help_text(action) if action.help != argparse.SUPPRESS else "",
         "required": bool(action.required) and bool(action.option_strings),
         "repeatable": isinstance(action, (argparse._AppendAction, argparse._CountAction)),
         "takesValue": action.nargs != 0,

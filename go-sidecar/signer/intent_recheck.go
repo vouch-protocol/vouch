@@ -18,6 +18,8 @@ import (
 	"errors"
 	"math"
 	"time"
+
+	"github.com/vouch-protocol/vouch/go-sidecar/internal/pqdefault"
 )
 
 const (
@@ -124,6 +126,9 @@ func requirementJSON(req FreshnessRequirement) map[string]any {
 	return out
 }
 
+// VerifyIntentFreshness is "" when the credential's seal is fresh enough for
+// the tier, else the reason. The escrow's receipt needs both proofs unless
+// opts says otherwise (only EscrowMLDSAKey and RequirePostQuantum apply).
 func VerifyIntentFreshness(
 	credential map[string]any,
 	tier int,
@@ -132,6 +137,7 @@ func VerifyIntentFreshness(
 	escrowPublicKey ed25519.PublicKey,
 	nowISO string,
 	clockSkewSeconds int64,
+	opts RecordCheckOptions,
 ) (string, error) {
 	if nowISO == "" {
 		nowISO = formatProtocolTime(time.Now())
@@ -139,8 +145,10 @@ func VerifyIntentFreshness(
 	request := map[string]any{
 		"fn": "recheckIntentFreshness", "credential": credential, "tier": tier,
 		"lastPulse": lastPulse, "now": nowISO, "clockSkewSeconds": clockSkewSeconds,
-		"requirement": requirementJSON(req),
+		"requirement":        requirementJSON(req),
+		"requirePostQuantum": pqdefault.Resolve(opts.RequirePostQuantum),
 	}
+	addKey(request, "escrowMldsaPublicKey", opts.EscrowMLDSAKey)
 	if credential == nil {
 		request["credential"] = map[string]any{}
 	}
@@ -156,7 +164,7 @@ func VerifyIntentFreshness(
 
 type EscrowDepositor func(agentDID, committedDigest, depositedAt string) (map[string]any, error)
 
-func ResealIntentWithEscrow(key ed25519.PrivateKey, issuerDID, verificationMethod string, intent map[string]any, anchors []map[string]any, commitmentLevel *int, now, credentialID string, includeReasoning bool, escrow EscrowDepositor) (map[string]any, error) {
+func ResealIntentWithEscrow(key ed25519.PrivateKey, issuerDID, verificationMethod string, intent map[string]any, anchors []map[string]any, commitmentLevel *int, now, credentialID string, includeReasoning bool, escrow EscrowDepositor, opts RecordSignOptions) (map[string]any, error) {
 	if escrow == nil {
 		return nil, errors.New("an escrow is required")
 	}
@@ -176,10 +184,12 @@ func ResealIntentWithEscrow(key ed25519.PrivateKey, issuerDID, verificationMetho
 		IncludeReasoning: includeReasoning,
 		SealedAt:         now,
 		EscrowReceipt:    receipt,
+		MLDSAKey:         opts.MLDSAKey,
+		PostQuantum:      opts.PostQuantum,
 	})
 }
 
-func ResealIntent(key ed25519.PrivateKey, issuerDID, verificationMethod string, intent map[string]any, anchors []map[string]any, commitmentLevel *int, now, credentialID string, includeReasoning bool) (map[string]any, error) {
+func ResealIntent(key ed25519.PrivateKey, issuerDID, verificationMethod string, intent map[string]any, anchors []map[string]any, commitmentLevel *int, now, credentialID string, includeReasoning bool, opts RecordSignOptions) (map[string]any, error) {
 	if len(key) != ed25519.PrivateKeySize {
 		return nil, errors.New("the key is not an Ed25519 private key")
 	}
@@ -194,7 +204,12 @@ func ResealIntent(key ed25519.PrivateKey, issuerDID, verificationMethod string, 
 	if commitmentLevel != nil {
 		request["commitmentLevel"] = *commitmentLevel
 	}
-	return reasoningObject(request, map[string][]byte{"seed": key.Seed()})
+	secrets := map[string][]byte{"seed": key.Seed()}
+	if err := addSigner(request, secrets, opts); err != nil {
+		return nil, err
+	}
+	defer clear(secrets["mldsaSecretKey"])
+	return reasoningObject(request, secrets)
 }
 
 // isoEpoch is a protocol time as whole epoch seconds.

@@ -23,10 +23,10 @@ import (
 // ---------------------------------------------------------------------------
 
 func TestEncodeMLDSA44PublicLength(t *testing.T) {
-	if _, err := EncodeMLDSA44Public(make([]byte, 1311)); err == nil {
+	if _, err := EncodeMLDSAPublic(make([]byte, 1311)); err == nil {
 		t.Fatal("expected error on 1311-byte key")
 	}
-	if _, err := EncodeMLDSA44Public(make([]byte, 1313)); err == nil {
+	if _, err := EncodeMLDSAPublic(make([]byte, 1313)); err == nil {
 		t.Fatal("expected error on 1313-byte key")
 	}
 }
@@ -36,12 +36,12 @@ func TestEncodeMLDSA44PublicRoundtrip(t *testing.T) {
 	if _, err := rand.Read(raw); err != nil {
 		t.Fatal(err)
 	}
-	mk, err := EncodeMLDSA44Public(raw)
+	mk, err := EncodeMLDSAPublic(raw)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if mk == "" || mk[0] != 'z' {
-		t.Fatalf("expected z-prefix, got %q", mk[:1])
+	if mk == "" || mk[0] != 'u' {
+		t.Fatalf("expected u-prefix, got %q", mk[:1])
 	}
 	alg, decoded, err := MultikeyDecode(mk)
 	if err != nil {
@@ -57,7 +57,7 @@ func TestEncodeMLDSA44PublicRoundtrip(t *testing.T) {
 
 func TestSignerExposesMLDSA44Multikey(t *testing.T) {
 	s := newTestSigner(t, "")
-	mk, err := s.PublicKeyMLDSA44Multikey()
+	mk, err := s.PublicKeyMLDSAMultikey()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -103,7 +103,7 @@ func hybridProofs(t *testing.T, cred map[string]any) (ed, ml map[string]any) {
 
 func TestSignHybridShape(t *testing.T) {
 	s := newTestSigner(t, "")
-	cred, err := s.SignHybrid(SignOptions{Intent: validIntent()})
+	cred, err := s.SignPostQuantum(SignOptions{Intent: validIntent()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -135,15 +135,15 @@ func TestSignHybridShape(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(mlSig) != mldsa44SignatureSize {
-		t.Fatalf("ML-DSA-44 sig size %d, expected %d", len(mlSig), mldsa44SignatureSize)
+	if len(mlSig) != mldsa44.SignatureSize {
+		t.Fatalf("ML-DSA-44 sig size %d, expected %d", len(mlSig), mldsa44.SignatureSize)
 	}
 
 	// The two proofs point at the parallel key slots on the same DID.
 	if ed["verificationMethod"] != s.VerificationMethodID() {
 		t.Fatalf("unexpected Ed25519 verificationMethod: %v", ed["verificationMethod"])
 	}
-	if ml["verificationMethod"] != s.MLDSA44VerificationMethodID() {
+	if ml["verificationMethod"] != s.MLDSAVerificationMethodID() {
 		t.Fatalf("unexpected ML-DSA-44 verificationMethod: %v", ml["verificationMethod"])
 	}
 
@@ -157,7 +157,7 @@ func TestSignHybridShape(t *testing.T) {
 // only one of the two cryptosuites can still check that half.
 func TestDualProofHalvesVerifyIndependently(t *testing.T) {
 	s := newTestSigner(t, "")
-	cred, err := s.SignHybrid(SignOptions{Intent: validIntent()})
+	cred, err := s.SignPostQuantum(SignOptions{Intent: validIntent()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -180,12 +180,12 @@ func TestDualProofHalvesVerifyIndependently(t *testing.T) {
 
 func TestVerifyHybridValidCredential(t *testing.T) {
 	s := newTestSigner(t, "")
-	cred, err := s.SignHybrid(SignOptions{Intent: validIntent()})
+	cred, err := s.SignPostQuantum(SignOptions{Intent: validIntent()})
 	if err != nil {
 		t.Fatal(err)
 	}
 	ok, err := VerifyDualProof(
-		cred, s.PublicKeyEd25519(), s.PublicKeyMLDSA44(),
+		cred, s.PublicKeyEd25519(), s.PublicKeyMLDSA(),
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -197,14 +197,14 @@ func TestVerifyHybridValidCredential(t *testing.T) {
 
 func TestVerifyHybridRejectsTamperedIntent(t *testing.T) {
 	s := newTestSigner(t, "")
-	cred, _ := s.SignHybrid(SignOptions{Intent: validIntent()})
+	cred, _ := s.SignPostQuantum(SignOptions{Intent: validIntent()})
 
 	subject := cred["credentialSubject"].(map[string]any)
 	intent := subject["intent"].(map[string]any)
 	intent["resource"] = "https://evil.example.com/x"
 
 	ok, _ := VerifyDualProof(
-		cred, s.PublicKeyEd25519(), s.PublicKeyMLDSA44(),
+		cred, s.PublicKeyEd25519(), s.PublicKeyMLDSA(),
 	)
 	if ok {
 		t.Fatal("expected tampered credential to fail")
@@ -214,10 +214,10 @@ func TestVerifyHybridRejectsTamperedIntent(t *testing.T) {
 func TestVerifyHybridRejectsWrongEd25519Key(t *testing.T) {
 	s := newTestSigner(t, "")
 	other := newTestSigner(t, "did:web:other.example.com")
-	cred, _ := s.SignHybrid(SignOptions{Intent: validIntent()})
+	cred, _ := s.SignPostQuantum(SignOptions{Intent: validIntent()})
 
 	ok, _ := VerifyDualProof(
-		cred, other.PublicKeyEd25519(), s.PublicKeyMLDSA44(),
+		cred, other.PublicKeyEd25519(), s.PublicKeyMLDSA(),
 	)
 	if ok {
 		t.Fatal("expected verification with foreign Ed25519 key to fail")
@@ -227,10 +227,10 @@ func TestVerifyHybridRejectsWrongEd25519Key(t *testing.T) {
 func TestVerifyHybridRejectsWrongMLDSAKey(t *testing.T) {
 	s := newTestSigner(t, "")
 	other := newTestSigner(t, "did:web:other.example.com")
-	cred, _ := s.SignHybrid(SignOptions{Intent: validIntent()})
+	cred, _ := s.SignPostQuantum(SignOptions{Intent: validIntent()})
 
 	ok, _ := VerifyDualProof(
-		cred, s.PublicKeyEd25519(), other.PublicKeyMLDSA44(),
+		cred, s.PublicKeyEd25519(), other.PublicKeyMLDSA(),
 	)
 	if ok {
 		t.Fatal("expected verification with foreign ML-DSA-44 key to fail")
@@ -240,11 +240,11 @@ func TestVerifyHybridRejectsWrongMLDSAKey(t *testing.T) {
 // A proof set missing its post-quantum half must not pass the dual verify.
 func TestVerifyDualRejectsMissingMLDSAProof(t *testing.T) {
 	s := newTestSigner(t, "")
-	cred, _ := s.SignHybrid(SignOptions{Intent: validIntent()})
+	cred, _ := s.SignPostQuantum(SignOptions{Intent: validIntent()})
 	ed, _ := hybridProofs(t, cred)
 	cred["proof"] = []any{ed}
 
-	ok, _ := VerifyDualProof(cred, s.PublicKeyEd25519(), s.PublicKeyMLDSA44())
+	ok, _ := VerifyDualProof(cred, s.PublicKeyEd25519(), s.PublicKeyMLDSA())
 	if ok {
 		t.Fatal("expected a proof set without an ML-DSA-44 proof to fail")
 	}
@@ -254,7 +254,7 @@ func TestVerifyDualRejectsMissingMLDSAProof(t *testing.T) {
 // verifiable alongside the specified base64url-nopad ("u") form.
 func TestVerifyDualRefusesBase58MLDSAEncoding(t *testing.T) {
 	s := newTestSigner(t, "")
-	cred, _ := s.SignHybrid(SignOptions{Intent: validIntent()})
+	cred, _ := s.SignPostQuantum(SignOptions{Intent: validIntent()})
 	_, ml := hybridProofs(t, cred)
 
 	pv, _ := ml["proofValue"].(string)
@@ -265,42 +265,58 @@ func TestVerifyDualRefusesBase58MLDSAEncoding(t *testing.T) {
 	ml["proofValue"] = "z" + b58Encode(sig)
 
 	// base58btc is read only inside the earlier composite profile (D34).
-	if ok, _ := VerifyDualProof(cred, s.PublicKeyEd25519(), s.PublicKeyMLDSA44()); ok {
+	if ok, _ := VerifyDualProof(cred, s.PublicKeyEd25519(), s.PublicKeyMLDSA()); ok {
 		t.Fatal("a base58btc ML-DSA-44 proofValue in a proof set verified")
 	}
 }
 
-// The pre-alignment mldsa44-jcs-2026 identifier stays verifiable.
-func TestVerifyDualAcceptsLegacyMLDSACryptosuiteID(t *testing.T) {
+// Since 5.0 the pre-alignment mldsa44-jcs-2026 identifier is refused, and so
+// is the pre-alignment signing input under the W3C identifier: one ML-DSA-44
+// key never validates two message formats.
+func TestVerifyDualRefusesThePreAlignmentSuiteAndSigningInput(t *testing.T) {
 	s := newTestSigner(t, "")
-	cred, _ := s.SignHybrid(SignOptions{Intent: validIntent()})
+	cred, _ := s.SignPostQuantum(SignOptions{Intent: validIntent()})
 	ed, _ := hybridProofs(t, cred)
 	base := unsecuredDocument(cred)
 
-	legacy := map[string]any{
-		"type":               ProofTypeDataIntegrity,
-		"cryptosuite":        CryptosuiteMLDSA44JcsLegacy,
-		"created":            "2026-04-26T10:00:00Z",
-		"verificationMethod": s.MLDSA44VerificationMethodID(),
-		"proofPurpose":       "assertionMethod",
+	member := func(suite string, legacyInput bool) map[string]any {
+		proof := map[string]any{
+			"type":               ProofTypeDataIntegrity,
+			"cryptosuite":        suite,
+			"created":            "2026-04-26T10:00:00Z",
+			"verificationMethod": s.MLDSAVerificationMethodID(),
+			"proofPurpose":       "assertionMethod",
+		}
+		var input []byte
+		var err error
+		if legacyInput {
+			input, err = LegacyProofDigest(base, proof)
+		} else {
+			input, err = HashData(base, proof)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		sig, err := s.mldsaPrivate.Sign(rand.Reader, input, crypto.Hash(0))
+		if err != nil {
+			t.Fatal(err)
+		}
+		proof["proofValue"] = "u" + base64.RawURLEncoding.EncodeToString(sig)
+		return proof
 	}
-	signingInput, err := HashData(base, legacy)
-	if err != nil {
-		t.Fatal(err)
+	cases := map[string]map[string]any{
+		"legacy-suite-id":      member("mldsa44-jcs-2026", false),
+		"legacy-signing-input": member(CryptosuiteMLDSA44Jcs2024, true),
 	}
-	sig, err := s.mldsa44Private.Sign(rand.Reader, signingInput, crypto.Hash(0))
-	if err != nil {
-		t.Fatal(err)
-	}
-	legacy["proofValue"] = "u" + base64.RawURLEncoding.EncodeToString(sig)
-	cred["proof"] = []any{ed, legacy}
-
-	ok, err := VerifyDualProof(cred, s.PublicKeyEd25519(), s.PublicKeyMLDSA44())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !ok {
-		t.Fatal("expected the mldsa44-jcs-2026 identifier to still verify")
+	for name, ml := range cases {
+		withSet := make(map[string]any, len(cred))
+		for k, v := range cred {
+			withSet[k] = v
+		}
+		withSet["proof"] = []any{ed, ml}
+		if ok, _ := VerifyDualProof(withSet, s.PublicKeyEd25519(), s.PublicKeyMLDSA()); ok {
+			t.Fatalf("%s: a pre-alignment ML-DSA proof verified", name)
+		}
 	}
 }
 
@@ -322,12 +338,12 @@ func TestHybridAndEddsaJcsCoexist(t *testing.T) {
 	}
 
 	// Hybrid path also works on the same signer.
-	credHyb, err := s.SignHybrid(SignOptions{Intent: validIntent()})
+	credHyb, err := s.SignPostQuantum(SignOptions{Intent: validIntent()})
 	if err != nil {
 		t.Fatal(err)
 	}
 	ok, err = VerifyDualProof(
-		credHyb, s.PublicKeyEd25519(), s.PublicKeyMLDSA44(),
+		credHyb, s.PublicKeyEd25519(), s.PublicKeyMLDSA(),
 	)
 	if err != nil || !ok {
 		t.Fatalf("post-quantum path broken: ok=%v err=%v", ok, err)
@@ -432,9 +448,9 @@ func TestBuildAndVerifyHybridProofDirect(t *testing.T) {
 	// something other than a proof set. The set primitives refuse it; they do
 	// not leave the member out.
 	composite := cred["proof"]
-	pair, err := BuildDualProof(cred, BuildDualProofOptions{
+	pair, err := BuildDualProof(cred, BuildProofSetOptions{
 		Ed25519PrivateKey:         edPriv,
-		MLDSA44PrivateKey:         mlPriv,
+		MLDSAPrivateKey:           mlPriv,
 		Ed25519VerificationMethod: "did:web:test.example.com#key-1",
 	})
 	if err != nil {
@@ -503,9 +519,9 @@ func TestBuildAndVerifyDualProofDirect(t *testing.T) {
 		},
 	}
 
-	signed, err := SignDual(cred, BuildDualProofOptions{
+	signed, err := SignDual(cred, BuildProofSetOptions{
 		Ed25519PrivateKey:         edPriv,
-		MLDSA44PrivateKey:         mlPriv,
+		MLDSAPrivateKey:           mlPriv,
 		Ed25519VerificationMethod: "did:web:test.example.com#key-1",
 		Created:                   time.Date(2026, 4, 26, 0, 0, 0, 0, time.UTC),
 	})

@@ -90,7 +90,9 @@ impl Vitals {
         settings.insert("did".into(), json!(identity.did()));
         settings.insert(
             "ownKey".into(),
-            json!(crate::multikey::encode_ed25519_public(&identity.public_key())?),
+            json!(crate::multikey::encode_ed25519_public(
+                &identity.public_key()
+            )?),
         );
         settings.insert("refuseOwn".into(), json!(true));
         settings.entry("requireAudience").or_insert(json!(true));
@@ -209,7 +211,11 @@ pub(crate) fn refused_or_pass(answer: Value) -> std::result::Result<String, Hear
     }
     let reasons: Vec<String> = answer["reasons"]
         .as_array()
-        .map(|r| r.iter().filter_map(|x| x.as_str().map(str::to_string)).collect())
+        .map(|r| {
+            r.iter()
+                .filter_map(|x| x.as_str().map(str::to_string))
+                .collect()
+        })
         .unwrap_or_default();
     Err(HeartbeatRefused {
         message: answer["words"]

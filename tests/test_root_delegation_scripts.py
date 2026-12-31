@@ -75,6 +75,6 @@ def test_a_real_adopter_badge_under_the_root_grant_verifies_to_the_root(monkeypa
         did=bootstrap.ADOPTER_DID,
         parent_credential=grant,
     )
-    outcome = vouch.verify(badge, trusted_roots=["vouch-protocol.com"])
+    outcome = vouch.verify(badge, trusted_root=["vouch-protocol.com"])
     assert outcome[0] is True, outcome.reason
     assert outcome[1].delegation_chain[0].issuer == root_did

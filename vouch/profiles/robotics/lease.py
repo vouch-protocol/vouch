@@ -27,7 +27,7 @@ and management are out of scope for the open layer.
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
-from typing import Any, Dict, List, Optional, Set
+from typing import Any, Dict, List, Mapping, Optional, Set
 
 from vouch.profiles.robotics import _core
 from vouch.profiles.robotics.capability import PhysicalAction, scope_problems
@@ -48,6 +48,7 @@ def build_delegation_lease(
     valid_seconds: int,
     valid_from: Optional[datetime] = None,
     parent_lease_id: Optional[str] = None,
+    post_quantum: bool = True,
 ) -> Dict[str, Any]:
     """
     Build a signed DelegationLeaseCredential granting `robot_did` a bounded
@@ -55,7 +56,12 @@ def build_delegation_lease(
     same shape as a PhysicalCapabilityScope credentialSubject.physicalScope).
     Leases are short-lived by design, so `valid_seconds` is required. Set
     `parent_lease_id` when sub-granting from another lease.
+
+    ``post_quantum`` (True by default) signs the lease with two proofs, the
+    Ed25519 one and an ML-DSA one, so the signer must hold an ML-DSA key.
+    ``post_quantum=False`` signs with the Ed25519 key alone.
     """
+    how = _core.signing_params(signer, post_quantum)
     if type(valid_seconds) is not int or valid_seconds <= 0:
         raise RoboticsError("valid_seconds must be a positive integer")
     if not lease_id:
@@ -76,7 +82,7 @@ def build_delegation_lease(
         "validUntil": _iso(issued + timedelta(seconds=valid_seconds)),
     }
     return _core.call(
-        "build_delegation_lease", {"signerSeed": _core.seed_of(signer), "params": params}
+        "build_delegation_lease", {"signerSeed": _core.seed_of(signer), "params": {**params, **how}}
     )
 
 
@@ -88,6 +94,8 @@ def verify_delegation_lease(
     now: Optional[datetime] = None,
     parent_scope: Optional[Dict[str, Any]] = None,
     trusted_issuers: Optional[Set[str]] = None,
+    mldsa_keys: Optional[Mapping[str, Any]] = None,
+    require_post_quantum: bool = True,
 ) -> "tuple[bool, Optional[Dict[str, Any]]]":
     """
     Verify a DelegationLeaseCredential offline.
@@ -100,6 +108,11 @@ def verify_delegation_lease(
     scope is well-formed, that the issuer is in `trusted_issuers` when given,
     and (when `parent_scope` is supplied) that this lease's scope attenuates
     the parent. No network call.
+
+    The lease must carry two proofs, Ed25519 and ML-DSA, by default:
+    ``mldsa_keys`` (``{DID: ML-DSA public key}``) gives the issuer's ML-DSA
+    key. ``require_post_quantum=False`` accepts the Ed25519 proof alone,
+    unless the issuer's ML-DSA key is in ``mldsa_keys``.
 
     Returns:
         (ok, credentialSubject).
@@ -115,6 +128,8 @@ def verify_delegation_lease(
         public_key,
         {"expectedRobot": expected_robot, "parentScope": parent_scope, "trustedIssuers": trusted},
         now,
+        mldsa_keys=mldsa_keys,
+        require_post_quantum=require_post_quantum,
     )
     if not isinstance(subject, dict):
         return False, None
@@ -128,6 +143,8 @@ def verify_lease_chain(
     expected_robot: str,
     root_issuers: Set[str],
     now: Optional[datetime] = None,
+    mldsa_keys: Optional[Mapping[str, Any]] = None,
+    require_post_quantum: bool = True,
 ) -> "tuple[bool, Optional[Dict[str, Any]]]":
     """
     Verify a chain of sub-granted leases, root first, against `expected_robot`.
@@ -143,9 +160,15 @@ def verify_lease_chain(
     each issuer is pinned (the roots, then each holder), did:key parties
     verify under their own keys with `public_keys` None.
 
+    Every lease must carry two proofs, Ed25519 and ML-DSA, by default:
+    ``mldsa_keys`` (``{DID: ML-DSA public key}``) gives each issuer's ML-DSA
+    key. ``require_post_quantum=False`` accepts the Ed25519 proof alone,
+    unless that issuer's ML-DSA key is in ``mldsa_keys``.
+
     Returns:
         (ok, leaf_subject).
     """
+    rule = _core.post_quantum_rule(mldsa_keys, require_post_quantum)
     roots = issuer_set(root_issuers)
     if not isinstance(leases, list) or not leases or not roots:
         return False, None
@@ -160,7 +183,8 @@ def verify_lease_chain(
                 "publicKeys": keys,
                 "rootIssuers": sorted(roots),
                 "expectedRobot": expected_robot,
-            }
+            },
+            **rule,
         },
         now,
     )
@@ -177,6 +201,8 @@ def lease_permits(
     public_key: Any,
     now: Optional[datetime] = None,
     trusted_issuers: Optional[Set[str]] = None,
+    mldsa_keys: Optional[Mapping[str, Any]] = None,
+    require_post_quantum: bool = True,
 ) -> bool:
     """
     True only if a verified, currently valid lease permits `action`.
@@ -186,7 +212,13 @@ def lease_permits(
     so its window is read from signed data: a copy with a re-dated
     validUntil no longer verifies. Its subject must equal `subject`, its
     window must contain `now`, and the action must fall inside its scope.
+
+    The lease must carry two proofs, Ed25519 and ML-DSA, by default:
+    ``mldsa_keys`` (``{DID: ML-DSA public key}``) gives the issuer's ML-DSA
+    key. ``require_post_quantum=False`` accepts the Ed25519 proof alone,
+    unless the issuer's ML-DSA key is in ``mldsa_keys``.
     """
+    rule = _core.post_quantum_rule(mldsa_keys, require_post_quantum)
     if not isinstance(credential, dict) or not isinstance(subject, dict):
         return False
     trusted = _core.trusted_list(trusted_issuers)
@@ -208,7 +240,8 @@ def lease_permits(
                     "credential": credential,
                     "publicKeys": None if _no_keys(public_key) else keys,
                     "trustedIssuers": trusted,
-                }
+                },
+                **rule,
             },
             now,
         )

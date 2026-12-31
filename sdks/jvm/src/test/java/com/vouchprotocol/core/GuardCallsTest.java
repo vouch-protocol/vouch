@@ -46,8 +46,12 @@ class GuardCallsTest {
     }
 
     private static Map<String, String> bundles() throws IOException {
+        return bundles("spiffe/peer-certificates.json");
+    }
+
+    private static Map<String, String> bundles(String file) throws IOException {
         Map<String, String> out = new LinkedHashMap<>();
-        GuardNative.object(vectors("spiffe/peer-certificates.json").get("bundles"))
+        GuardNative.object(vectors(file).get("bundles"))
                 .forEach((domain, pems) -> out.put(domain, String.join("", GuardNative.texts(pems))));
         return out;
     }
@@ -58,6 +62,60 @@ class GuardCallsTest {
         } catch (PeerCertificateException e) {
             return e.reason();
         }
+    }
+
+    // A client can name a new signature type on every call: the log says the
+    // reason once, with the first detail.
+    @Test
+    void eachReasonIsToldOnceWhateverItsDetail() throws IOException {
+        String file = "spiffe/svid-certificates.json";
+        PeerCertificate reader = new PeerCertificate(bundles(file));
+        byte[] leaf = null;
+        for (Map<String, Object> one : list(vectors(file).get("cases"))) {
+            if ("a SHA-1 signature".equals(one.get("name"))) leaf = der(one.get("chain")).get(0);
+        }
+        // sha1WithRSAEncryption, 1.2.840.113549.1.1.5, in the certificate and in its signature.
+        byte[] oid = {0x06, 0x09, 0x2a, (byte) 0x86, 0x48, (byte) 0x86, (byte) 0xf7, 0x0d, 0x01, 0x01, 0x05};
+        List<Integer> at = new ArrayList<>();
+        for (int i = 0; i + oid.length <= leaf.length; i++) {
+            if (Arrays.equals(Arrays.copyOfRange(leaf, i, i + oid.length), oid)) at.add(i);
+        }
+        assertEquals(2, at.size());
+        List<String> told = Collections.synchronizedList(new ArrayList<>());
+        java.util.logging.Handler handler = new java.util.logging.Handler() {
+            @Override
+            public void publish(java.util.logging.LogRecord record) {
+                if (record.getMessage().contains("1.2.840.113549.1.1.")) told.add(record.getMessage());
+            }
+
+            @Override
+            public void flush() {}
+
+            @Override
+            public void close() {}
+        };
+        java.util.logging.Logger logger = java.util.logging.Logger.getLogger("vouch.guard");
+        logger.addHandler(handler);
+        java.util.Set<String> details = new java.util.HashSet<>();
+        try {
+            // 100 certificates, each with a signature type of its own.
+            for (int last = 0x10; last < 0x74; last++) {
+                byte[] patched = leaf.clone();
+                for (int i : at) patched[i + oid.length - 1] = (byte) last;
+                List<byte[]> chain = Collections.singletonList(patched);
+                PeerCertificateException refused =
+                        assertThrows(PeerCertificateException.class, () -> reader.read(chain, VECTOR_NOW));
+                assertEquals("svid_untrusted", refused.reason());
+                assertTrue(refused.detail().contains("1.2.840.113549.1.1." + last), refused.detail());
+                details.add(refused.detail());
+                assertNull(reader.readOrNull(chain, VECTOR_NOW));
+            }
+        } finally {
+            logger.removeHandler(handler);
+        }
+        assertEquals(100, details.size());
+        assertEquals(1, told.size(), told.toString());
+        assertTrue(told.get(0).contains("1.2.840.113549.1.1.16"), told.get(0));
     }
 
     @Test
@@ -78,11 +136,21 @@ class GuardCallsTest {
     @Test
     void certificatesAsTheVectorSays() throws IOException {
         List<String> wrong = new ArrayList<>();
-        for (Map<String, Object> one : list(vectors("spiffe/peer-certificates.json").get("cases"))) {
-            // A reader of its own: it remembers the intermediates it has seen.
-            String got = read(new PeerCertificate(bundles()), der(one.get("chain")), VECTOR_NOW);
-            Object expected = one.get("spiffeId") != null ? one.get("spiffeId") : one.get("reason");
-            if (!got.equals(expected)) wrong.add(one.get("name") + ": " + got + ", not " + expected);
+        for (String file : new String[] {"spiffe/peer-certificates.json", "spiffe/svid-certificates.json"}) {
+            for (Map<String, Object> one : list(vectors(file).get("cases"))) {
+                // A reader of its own: it remembers the intermediates it has seen.
+                String got;
+                String said = null;
+                try {
+                    got = new PeerCertificate(bundles(file)).read(der(one.get("chain")), VECTOR_NOW);
+                } catch (PeerCertificateException e) {
+                    got = e.reason();
+                    said = e.detail();
+                }
+                if (!java.util.Objects.equals(said, one.get("detail"))) wrong.add(one.get("name") + ": said " + said);
+                Object expected = one.get("spiffeId") != null ? one.get("spiffeId") : one.get("reason");
+                if (!got.equals(expected)) wrong.add(one.get("name") + ": " + got + ", not " + expected);
+            }
         }
         assertEquals("", String.join("\n", wrong));
     }
@@ -136,12 +204,16 @@ class GuardCallsTest {
         Guard.Options options = new Guard.Options().audit(Audit.off()).replayStore(new MemoryReplayStore())
                 .spiffe(SpiffeBindings.of(Collections.singletonList(signed)));
         if (reads) options.peerCertificate(new PeerCertificate(bundles()));
-        out.guard = new Guard(new Rules().target("crm").trustedRoot(did).allow("read_customer", "customers/**"), options);
+        // The workload here holds an Ed25519 key alone, so this guard accepts that.
+        out.guard = new Guard(new Rules().target("crm").trustedRoot(did).allow("read_customer", "customers/**")
+                .section("credential", Collections.singletonMap("requirePostQuantum", false)), options);
         return out;
     }
 
     private static String credential(AgentIdentity agent, String action, String resource) {
-        return agent.sign(action, "crm", resource);
+        // Both proofs when the agent has an ML-DSA key, else Ed25519 alone.
+        return agent.sign(action, "crm", resource,
+                new AgentIdentity.SignOptions().postQuantum(agent.mldsaPublicKeyB64() != null));
     }
 
     private static boolean ask(Gate gate, String passed, String workload) throws IOException {
@@ -163,6 +235,79 @@ class GuardCallsTest {
                 "a partner's authority signs our ID", "a trust domain nobody accepts", "expired")) {
             assertFalse(ask(gate, AGENT, refused), refused);
         }
+    }
+
+    // The SDK's own last check, as TaskGrantGuard and InputLevels ask the guard.
+    @Test
+    void aHookedCheckReadsTheCertificateAsCheckDoes() throws IOException {
+        Gate gate = gate(true);
+        for (String workload : Arrays.asList("another long-lived workload", null)) {
+            Call plain = new Call("read_customer", "customers/7").peerSpiffeId(AGENT);
+            Call hooked = new Call("read_customer", "customers/7").peerSpiffeId(AGENT);
+            if (workload != null) {
+                plain.peerCertificate(chain(workload));
+                hooked.peerCertificate(chain(workload));
+            }
+            Decision expected = gate.guard.check(credential(gate.agent, "read_customer", "customers/7"), plain);
+            Decision refused = gate.guard.checkHooked(credential(gate.agent, "read_customer", "customers/7"), hooked,
+                    null, first -> null);
+            assertFalse(refused.allowed(), String.valueOf(workload));
+            assertEquals(expected.reason(), refused.reason(), String.valueOf(workload));
+            assertEquals(expected.detail(), refused.detail(), String.valueOf(workload));
+        }
+        Call right = new Call("read_customer", "customers/7").peerCertificate(chain("a long-lived workload"));
+        Decision allowed = gate.guard.checkHooked(credential(gate.agent, "read_customer", "customers/7"), right,
+                null, first -> null);
+        assertTrue(allowed.allowed(), allowed.detail());
+    }
+
+    @Test
+    void theSDKsOwnLastCheckReadsTheCertificateToo() throws IOException {
+        Gate gate = gate(true);
+        Decision allowed = gate.guard.checkHooked(credential(gate.agent, "read_customer", "customers/7"),
+                new Call("read_customer", "customers/7").peerCertificate(chain("a long-lived workload")), null,
+                first -> null);
+        assertTrue(allowed.allowed(), allowed.detail());
+        Decision refused = gate.guard.checkHooked(credential(gate.agent, "read_customer", "customers/7"),
+                new Call("read_customer", "customers/7").peerSpiffeId(AGENT)
+                        .peerCertificate(chain("another long-lived workload")), null, first -> null);
+        assertFalse(refused.allowed());
+    }
+
+    @Test
+    void aSignedJobCallReadsTheCertificateAndNeverThePassedId() throws IOException {
+        // The guard pins both of the lead's keys, so the call and the binding below carry both proofs.
+        AgentIdentity lead = AgentIdentity.create(null);
+        String did = lead.did();
+        String seed = lead.seedB64();
+        AgentIdentity owner = AgentIdentity.create(null);
+        Instant now = Instant.ofEpochSecond(Instant.now().getEpochSecond());
+        String binding = "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],"
+                + "\"type\":[\"VerifiableCredential\",\"VouchSpiffeBinding\"],"
+                + "\"id\":\"urn:uuid:7a1c2e3f-4b5d-4e6f-8a7b-9c0d1e2f3a4b\",\"issuer\":\"" + did + "\","
+                + "\"validFrom\":\"" + now.minusSeconds(60) + "\",\"validUntil\":\"" + now.plusSeconds(3600) + "\","
+                + "\"credentialSubject\":{\"id\":\"" + did + "\",\"spiffeId\":\"" + AGENT
+                + "\",\"trustDomain\":\"example.org\"}}";
+        String method = did + "#" + did.substring("did:key:".length());
+        String signed = Vouch.signDual(binding, seed, lead.mldsaSecretKeyB64(), lead.mldsaPublicKeyB64(), method,
+                did + "#key-2", now.toString());
+        MemoryJobStore store = new MemoryJobStore();
+        String card = JobGuardTest.issueCard(owner, did, "{\"title\":\"Look up customers\",\"endsIn\":3600,"
+                + "\"lines\":[{\"action\":\"crm_lookup\"}]}", store.storeId());
+        Policy policy = Policy.fromJson("{\"version\":1,\"target\":\"acme-dev\",\"trust\":{\"roots\":[\""
+                + owner.did() + "\"],\"keys\":" + PinnedKeys.text(owner, lead) + "},\"checks\":{\"revocation\":false},"
+                + "\"rules\":[{\"did\":\"*\",\"allow\":[{\"action\":\"*\",\"resource\":\"**\"}]}]}");
+        Guard guard = new Guard(policy, new Guard.Options().audit(Audit.off()).replayStore(new MemoryReplayStore())
+                .jobStore(store).spiffe(SpiffeBindings.of(Collections.singletonList(signed)))
+                .peerCertificate(new PeerCertificate(bundles())));
+        AgentIdentity.SignCallOptions under = new AgentIdentity.SignCallOptions().parentCredential(card).postQuantum(true);
+        // Another workload's certificate, with our own ID passed in beside it: refused.
+        Decision refused = guard.checkCall(lead.signCall("crm_lookup", "{\"customer_id\":\"C1\"}", under),
+                new Guard.CheckCallOptions().peerSpiffeId(AGENT).peerCertificate(chain("another long-lived workload")));
+        assertFalse(refused.allowed());
+        Decision allowed = guard.checkCall(lead.signCall("crm_lookup", "{\"customer_id\":\"C2\"}", under),
+                new Guard.CheckCallOptions().peerCertificate(chain("a long-lived workload")));
+        assertTrue(allowed.allowed(), allowed.detail());
     }
 
     @Test
@@ -208,7 +353,8 @@ class GuardCallsTest {
     @Test
     void aToolThatExistsButIsNotAllowedAndAResourceOutsideTheTemplate() {
         AgentIdentity agent = AgentIdentity.create(null, 300);
-        Guard open = new Guard(new Rules().target("crm").trustedRoot(agent.did()).allow("read_customer", "customers/**"),
+        Guard open = new Guard(PinnedKeys.pin(
+                new Rules().target("crm").trustedRoot(agent.did()).allow("read_customer", "customers/**"), agent),
                 new Guard.Options().audit(Audit.off()).replayStore(new MemoryReplayStore()));
         assertTrue(open.checkToolCall(params("read_customer", 7, credential(agent, "read_customer", "customers/7")),
                 "customers/{id}").allowed());

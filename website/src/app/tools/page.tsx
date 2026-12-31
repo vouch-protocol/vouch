@@ -88,7 +88,7 @@ const GROUPS: Group[] = [
             },
             {
                 name: 'Post-quantum proof sets',
-                blurb: 'Add a post-quantum key, and each credential carries an Ed25519 proof and an ML-DSA-44 proof over the same bytes. --slh-dsa adds a hash-based SLH-DSA key (FIPS 205) for an optional third proof. A verifier names the proofs it requires with requireSuites in the policy file.',
+                blurb: 'Each credential carries an Ed25519 proof and an ML-DSA-44 proof over the same bytes by default. --slh-dsa adds a hash-based SLH-DSA key (FIPS 205) for an optional third proof. A verifier names the proofs it requires with requireSuites in the policy file.',
                 start: 'vouch init --add-post-quantum-key --slh-dsa',
                 href: '/help/#hybrid-pq',
                 hrefLabel: 'The guide →',
@@ -161,7 +161,7 @@ const GROUPS: Group[] = [
             },
             {
                 name: 'Authority freshness',
-                blurb: 'A signed authority state with a counter that only goes up. The instant a mandate is suspended the counter moves, and a verifier that has seen the new one refuses a live pass minted under the old one for a high-consequence action, even while its time-decay trust still passes. The check is a local comparison, and the highest tier adds a live M-of-N co-sign read at the moment of the action.',
+                blurb: 'A signed authority state with a counter that only goes up. The instant a mandate is suspended the counter moves, and a verifier that has seen the new one refuses a live pass minted under the old one for a high-consequence action, even while its time-decay trust still passes. This applies where the guard requires a live pass. The check is a local comparison, and the highest tier adds a live M-of-N co-sign read at the moment of the action.',
             },
             {
                 name: 'Outcome evidence',

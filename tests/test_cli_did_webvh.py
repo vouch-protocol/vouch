@@ -76,6 +76,7 @@ def home(tmp_path):
     return folder
 
 
+@pytest.mark.post_quantum_default
 def test_init_webvh_then_sign_and_verify(home):
     made = _vouch(home, "init", "--webvh", "example.com", "--yes")
     assert made.returncode == 0, made.stderr
@@ -95,13 +96,17 @@ def test_init_webvh_then_sign_and_verify(home):
     assert result.document.id == did and result.version_number == 1
     entry = json.loads(log)
     assert entry["parameters"]["portable"] is False
-    assert entry["state"]["assertionMethod"] == [did + "#key-1"]
+    # The log publishes the ML-DSA key too, so sign adds both proofs.
+    assert entry["state"]["assertionMethod"] == [did + "#key-1", did + "#key-2"]
 
     signed = _vouch(home, "sign", "read")
     assert signed.returncode == 0, signed.stderr
     credential = json.loads(signed.stdout)
     assert credential["issuer"] == did
-    assert credential["proof"]["verificationMethod"] == did + "#key-1"
+    assert [(p["cryptosuite"], p["verificationMethod"]) for p in credential["proof"]] == [
+        ("eddsa-jcs-2022", did + "#key-1"),
+        ("mldsa44-jcs-2024", did + "#key-2"),
+    ]
 
     asked = []
 
@@ -110,8 +115,14 @@ def test_init_webvh_then_sign_and_verify(home):
         return log
 
     ok, passport = vouch.verify(credential, replay_store=False, did_log_fetcher=fetch)
-    assert ok is True and passport.iss == did
+    assert ok is True and passport.issuer == did
     assert asked == ["https://example.com/.well-known/did.jsonl"]
+    # The ML-DSA proof cut off: the log publishes that key, so it is
+    # required even on the opt-out.
+    stripped = dict(credential, proof=credential["proof"][0])
+    for options in ({}, {"require_post_quantum": False}):
+        outcome = vouch.verify(stripped, replay_store=False, did_log_fetcher=fetch, **options)
+        assert outcome.valid is False, options
 
 
 def test_a_credential_is_refused_when_the_log_is_not_served(home, monkeypatch):
@@ -308,12 +319,17 @@ def test_init_webvh_spelled_another_way_keeps_the_same_identity(home):
     assert escaped.returncode == 1 and "without %XX escapes" in escaped.stderr
 
 
-def test_init_webvh_saves_no_post_quantum_key_its_log_does_not_publish(home):
+def test_init_webvh_saves_the_post_quantum_key_its_log_publishes(home):
     made = _vouch(home, "init", "--webvh", WEBVH_HOST, "--yes")
     assert made.returncode == 0, made.stderr
     saved = list((home / ".vouch" / "keys").glob("*.json"))
     assert len(saved) == 1
-    assert "ML-DSA" not in saved[0].read_text(encoding="utf-8")
+    (row,) = [k for k in json.loads(saved[0].read_text(encoding="utf-8"))["keys"]]
+    assert row["alg"] == "ML-DSA-44" and row["public_key"].startswith("u")
+    assert _vouch(home, "did-log", "--out", "did.jsonl").returncode == 0
+    entry = json.loads((home / "did.jsonl").read_text(encoding="utf-8").splitlines()[0])
+    published = {m["id"].rsplit("#", 1)[1]: m for m in entry["state"]["verificationMethod"]}
+    assert published["key-2"]["publicKeyMultibase"] == row["public_key"]
 
 
 def test_init_webvh_says_how_to_write_an_internationalized_domain(home):

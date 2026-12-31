@@ -7,6 +7,7 @@ from datetime import datetime, timedelta, timezone
 import vouch
 
 agent = vouch.generate_identity()  # a throwaway identity, kept in memory
+mldsa_key = agent.mldsa_keypair()[0]  # its post-quantum public key
 now = datetime.now(timezone.utc)
 intent = {"action": "pay", "target": "billing-api", "resource": "invoices/42"}
 
@@ -16,7 +17,12 @@ def check(label, credential, minutes_later=0, policy=None, expect=True):
     a fresh look, so we turn off the memory that refuses a second use."""
     at = now + timedelta(minutes=minutes_later)
     result = vouch.verify(
-        credential, agent.public_key_jwk, now=at, policy=policy, replay_store=False
+        credential,
+        agent.public_key_jwk,
+        mldsa_public_key=mldsa_key,  # for the second, post-quantum proof
+        now=at,
+        policy=policy,
+        replay_store=False,
     )
     assert result.valid == expect, result.reason
     print(f"{label}: {'accepted' if result.valid else 'refused (' + result.reason + ')'}")

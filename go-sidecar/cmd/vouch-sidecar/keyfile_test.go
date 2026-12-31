@@ -13,6 +13,7 @@ import (
 
 	"github.com/cloudflare/circl/sign/mldsa/mldsa44"
 
+	"github.com/cloudflare/circl/sign"
 	"github.com/vouch-protocol/vouch/go-sidecar/signer"
 )
 
@@ -20,7 +21,7 @@ import (
 // saved identity. --key no longer takes this format (it takes a Multikey key
 // file), but the keystore still does, so the identity-file rules are tested
 // through it.
-func identityFromKeyFile(raw []byte) (seed []byte, did string, pq *mldsa44.PrivateKey, err error) {
+func identityFromKeyFile(raw []byte) (seed []byte, did string, pq sign.PrivateKey, err error) {
 	dir, err := os.MkdirTemp("", "keystore")
 	if err != nil {
 		return nil, "", nil, err
@@ -40,10 +41,10 @@ func identityFromKeyFile(raw []byte) (seed []byte, did string, pq *mldsa44.Priva
 		return nil, "", nil, err
 	}
 	id, err := identityFromKeystore(dir, did, "", nil)
-	return id.seed, id.did, id.mldsa44, err
+	return id.seed, id.did, id.mldsa, err
 }
 
-func newPQKey(t *testing.T) *mldsa44.PrivateKey {
+func newPQKey(t *testing.T) sign.PrivateKey {
 	t.Helper()
 	_, key, err := mldsa44.GenerateKey(nil)
 	if err != nil {
@@ -55,7 +56,7 @@ func newPQKey(t *testing.T) *mldsa44.PrivateKey {
 func TestMultikeyKeyFileRoundTrip(t *testing.T) {
 	seed := seedOf(7)
 	pq := newPQKey(t)
-	for name, key := range map[string]*mldsa44.PrivateKey{"Ed25519 only": nil, "with ML-DSA-44": pq} {
+	for name, key := range map[string]sign.PrivateKey{"Ed25519 only": nil, "with ML-DSA-44": pq} {
 		raw, err := encodeKeyFile(testDID, seed, key)
 		if err != nil {
 			t.Fatal(err)
@@ -64,10 +65,10 @@ func TestMultikeyKeyFileRoundTrip(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
-		if id.did != testDID || !bytes.Equal(id.seed, seed) || (key == nil) != (id.mldsa44 == nil) {
+		if id.did != testDID || !bytes.Equal(id.seed, seed) || (key == nil) != (id.mldsa == nil) {
 			t.Fatalf("%s: read back %+v", name, id)
 		}
-		if key != nil && !id.mldsa44.Equal(key) {
+		if key != nil && !id.mldsa.Equal(key) {
 			t.Fatalf("%s: ML-DSA-44 key differs", name)
 		}
 	}
@@ -113,7 +114,7 @@ func TestBadMultikeyKeyFilesAreRefused(t *testing.T) {
 		"wrong slot":       {keyFileDoc(t, func(_ map[string]any, m []map[string]any) { m[0]["id"] = testDID + "#key-9" }), "#key-1"},
 		"pq in key-1":      {keyFileDoc(t, func(_ map[string]any, m []map[string]any) { m[1]["id"] = testDID + "#key-1" }), "#key-2"},
 		"two Ed25519":      {keyFileDoc(t, func(_ map[string]any, m []map[string]any) { m[1] = m[0] }), "two Ed25519"},
-		"no Ed25519":       {keyFileDoc(t, func(d map[string]any, m []map[string]any) { m[0] = m[1]; d["x"] = nil; delete(d, "x") }), "two ML-DSA-44"},
+		"no Ed25519":       {keyFileDoc(t, func(d map[string]any, m []map[string]any) { m[0] = m[1]; d["x"] = nil; delete(d, "x") }), "two ML-DSA keys"},
 		"extra in method":  {keyFileDoc(t, func(_ map[string]any, m []map[string]any) { m[0]["d"] = "x" }), "unknown member"},
 	}
 	for name, c := range cases {

@@ -74,7 +74,7 @@ public static partial class Pacing
     }
 
     // The whole answer, with its unsigned record signed. A null record stays null.
-    private static string SignedWithin(VouchAgent signer, JsonObject answer, DateTimeOffset now, string record,
+    private static string SignedWithin(AgentIdentity signer, JsonObject answer, DateTimeOffset now, string record,
         params string[] members)
     {
         Complete(answer, members);

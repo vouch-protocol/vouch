@@ -15,21 +15,29 @@ import time
 
 import pytest
 
-from vouch import Agent, Guard, Policy, RevocationRegistry, current_credential, sign_tools, signed
+from vouch import (
+    AgentIdentity,
+    Guard,
+    Policy,
+    RevocationRegistry,
+    current_credential,
+    sign_tools,
+    signed,
+)
 from vouch.autosign import SigningRefusedError
 from vouch.exceptions import Refused
 from vouch.guard import call_resource, require, require_all
 
-COMPANY = Agent(persist=False)
-AGENT = Agent(persist=False)
-CALLER = Agent(persist=False)
+COMPANY = AgentIdentity(persist=False)
+AGENT = AgentIdentity(persist=False)
+CALLER = AgentIdentity(persist=False)
 GRANT = COMPANY.signer.sign(
     {"action": "pay", "target": "bank", "resource": "accounts", "delegatee": AGENT.did},
     valid_seconds=86400,  # made once, when the file is loaded
 )
 UNDER_GRANT = {
     "signer": AGENT.signer,
-    "parent": GRANT,
+    "parent_credential": GRANT,
     "action": "pay",
     "target": "bank",
     "resource": "accounts/{to}",
@@ -558,7 +566,7 @@ def _pydantic_ai():
         return sign_tools([t], **options)
 
     def call(toolset):
-        pydantic_ai.Agent(TestModel(), toolsets=[toolset]).run_sync("pay bob")
+        pydantic_ai.AgentIdentity(TestModel(), toolsets=[toolset]).run_sync("pay bob")
 
     return pydantic_ai.Tool, sign, call
 
@@ -819,7 +827,11 @@ def test_one_new_setting_keeps_the_spending_cap():
     ran = []
 
     @signed(
-        signer=AGENT.signer, parent=grant, target="bank", resource="accounts/{to}", amount="amount"
+        signer=AGENT.signer,
+        parent_credential=grant,
+        target="bank",
+        resource="accounts/{to}",
+        amount="amount",
     )
     def pay(to: str, amount: int) -> None:
         ran.append((to, amount))

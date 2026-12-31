@@ -103,13 +103,13 @@ func TestCustodyChainAcceptAndBrokenLink(t *testing.T) {
 		b.DID(): b.PublicKeyEd25519(),
 		robot:   robotSigner.PublicKeyEd25519(),
 	}
-	head, err := BuildCustodyHead(robotSigner, BuildCustodyHeadOptions{
+	head, err := BuildOwnershipHead(robotSigner, BuildOwnershipHeadOptions{
 		RobotDID: robot, Owner: "did:web:owner-c.example.com", HeadTransferID: t2["id"].(string),
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	ok, res := VerifyCustodyChain([]map[string]any{t1, t2}, keys, VerifyCustodyChainOptions{OriginOwner: a.DID(), RobotDID: robot, CustodyHead: head})
+	ok, res := VerifyOwnershipChain([]map[string]any{t1, t2}, keys, VerifyOwnershipChainOptions{OriginOwner: a.DID(), RobotDID: robot, CustodyHead: head})
 	if !ok {
 		t.Fatal("expected a well-formed custody chain to verify")
 	}
@@ -119,58 +119,58 @@ func TestCustodyChainAcceptAndBrokenLink(t *testing.T) {
 
 	// With no head the current owner is unconfirmed: refused, unless only the
 	// history is asked for, which names no current owner.
-	if ok, _ := VerifyCustodyChain([]map[string]any{t1, t2}, keys, VerifyCustodyChainOptions{OriginOwner: a.DID(), RobotDID: robot}); ok {
+	if ok, _ := VerifyOwnershipChain([]map[string]any{t1, t2}, keys, VerifyOwnershipChainOptions{OriginOwner: a.DID(), RobotDID: robot}); ok {
 		t.Fatal("a chain with no custody head verified")
 	}
-	ok, res = VerifyCustodyChain([]map[string]any{t1, t2}, keys, VerifyCustodyChainOptions{OriginOwner: a.DID(), RobotDID: robot, HistoryOnly: true})
+	ok, res = VerifyOwnershipChain([]map[string]any{t1, t2}, keys, VerifyOwnershipChainOptions{OriginOwner: a.DID(), RobotDID: robot, HistoryOnly: true})
 	if !ok || res.CurrentOwner != "" || res.LastOwner != "did:web:owner-c.example.com" {
 		t.Fatalf("history-only result wrong: %v %+v", ok, res)
 	}
 
 	// A former owner presenting the chain cut before the sale: the robot's real
 	// head names a later transfer, so it does not match.
-	if ok, _ := VerifyCustodyChain([]map[string]any{t1}, keys, VerifyCustodyChainOptions{OriginOwner: a.DID(), RobotDID: robot, CustodyHead: head}); ok {
+	if ok, _ := VerifyOwnershipChain([]map[string]any{t1}, keys, VerifyOwnershipChainOptions{OriginOwner: a.DID(), RobotDID: robot, CustodyHead: head}); ok {
 		t.Fatal("a cut chain verified against the robot's real head")
 	}
 
 	// A head the robot did not sign (the former owner signs one naming itself).
-	forged, err := BuildCustodyHead(b, BuildCustodyHeadOptions{RobotDID: robot, Owner: b.DID(), HeadTransferID: t1["id"].(string)})
+	forged, err := BuildOwnershipHead(b, BuildOwnershipHeadOptions{RobotDID: robot, Owner: b.DID(), HeadTransferID: t1["id"].(string)})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if ok, _ := VerifyCustodyChain([]map[string]any{t1}, keys, VerifyCustodyChainOptions{OriginOwner: a.DID(), RobotDID: robot, CustodyHead: forged}); ok {
+	if ok, _ := VerifyOwnershipChain([]map[string]any{t1}, keys, VerifyOwnershipChainOptions{OriginOwner: a.DID(), RobotDID: robot, CustodyHead: forged}); ok {
 		t.Fatal("a head not signed by the robot verified")
 	}
 
 	// Challenge and age.
-	chal, err := BuildCustodyHead(robotSigner, BuildCustodyHeadOptions{
+	chal, err := BuildOwnershipHead(robotSigner, BuildOwnershipHeadOptions{
 		RobotDID: robot, Owner: "did:web:owner-c.example.com", HeadTransferID: t2["id"].(string), Challenge: "buyer-1",
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	base := VerifyCustodyChainOptions{OriginOwner: a.DID(), RobotDID: robot, CustodyHead: chal}
+	base := VerifyOwnershipChainOptions{OriginOwner: a.DID(), RobotDID: robot, CustodyHead: chal}
 	base.Challenge = "buyer-1"
-	if ok, _ := VerifyCustodyChain([]map[string]any{t1, t2}, keys, base); !ok {
+	if ok, _ := VerifyOwnershipChain([]map[string]any{t1, t2}, keys, base); !ok {
 		t.Fatal("the matching challenge did not verify")
 	}
 	base.Challenge = "buyer-2"
-	if ok, _ := VerifyCustodyChain([]map[string]any{t1, t2}, keys, base); ok {
+	if ok, _ := VerifyOwnershipChain([]map[string]any{t1, t2}, keys, base); ok {
 		t.Fatal("a challenge mismatch verified")
 	}
 	base.Challenge = ""
 	base.Now = time.Now().Add(72 * time.Hour)
-	if ok, _ := VerifyCustodyChain([]map[string]any{t1, t2}, keys, base); ok {
+	if ok, _ := VerifyOwnershipChain([]map[string]any{t1, t2}, keys, base); ok {
 		t.Fatal("a stale head verified")
 	}
 	base.MaxAgeSeconds = 5 * 86400
-	if ok, _ := VerifyCustodyChain([]map[string]any{t1, t2}, keys, base); !ok {
+	if ok, _ := VerifyOwnershipChain([]map[string]any{t1, t2}, keys, base); !ok {
 		t.Fatal("a wider MaxAgeSeconds did not accept the head")
 	}
 
 	// Broken link: the second transfer's fromOwner (b) does not match the first
 	// link's toOwner once we inject a mismatched origin start.
-	if ok, _ := VerifyCustodyChain([]map[string]any{t2, t1}, keys, VerifyCustodyChainOptions{OriginOwner: a.DID(), RobotDID: robot}); ok {
+	if ok, _ := VerifyOwnershipChain([]map[string]any{t2, t1}, keys, VerifyOwnershipChainOptions{OriginOwner: a.DID(), RobotDID: robot}); ok {
 		t.Fatal("expected an out-of-order custody chain to be rejected")
 	}
 	// A spliced link (no prevTransferId naming the previous transfer) breaks it.
@@ -178,11 +178,11 @@ func TestCustodyChainAcceptAndBrokenLink(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if ok, _ := VerifyCustodyChain([]map[string]any{t1, t2b}, keys, VerifyCustodyChainOptions{OriginOwner: a.DID(), RobotDID: robot}); ok {
+	if ok, _ := VerifyOwnershipChain([]map[string]any{t1, t2b}, keys, VerifyOwnershipChainOptions{OriginOwner: a.DID(), RobotDID: robot}); ok {
 		t.Fatal("a spliced custody chain verified")
 	}
 	// A chain for another robot is refused.
-	if ok, _ := VerifyCustodyChain([]map[string]any{t1, t2}, keys, VerifyCustodyChainOptions{OriginOwner: a.DID(), RobotDID: "did:web:other.example.com"}); ok {
+	if ok, _ := VerifyOwnershipChain([]map[string]any{t1, t2}, keys, VerifyOwnershipChainOptions{OriginOwner: a.DID(), RobotDID: "did:web:other.example.com"}); ok {
 		t.Fatal("a custody chain verified for the wrong robot")
 	}
 }

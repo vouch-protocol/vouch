@@ -8,7 +8,7 @@
  */
 
 import {
-  Agent,
+  AgentIdentity,
   Guard,
   MAX_CLOCK_SKEW_SECONDS,
   MemoryReplayStore,
@@ -43,7 +43,7 @@ function ms(value: unknown): number {
 }
 
 async function signed(validSeconds = 60) {
-  const agent = await Agent.create(undefined, { persist: false });
+  const agent = await AgentIdentity.create(undefined, { persist: false });
   const credential = await agent.sign({ intent: { action: 'read', target: TARGET, resource: 'reports/q3' }, validSeconds });
   return { agent, credential, from: ms(credential.validFrom), until: ms(credential.validUntil) };
 }
@@ -79,10 +79,10 @@ describe('one store, two clock skews', () => {
   test('verifiers that share a store agree across skews', async () => {
     const { agent, credential, from, until } = await signed();
     const replayStore = new MemoryReplayStore();
-    const roots = { trustedRoots: [agent.did], replayStore };
-    expect((await Verifier.verify(credential, undefined, 0, { ...roots, now: new Date(from) })).isValid).toBe(true);
+    const roots = { trustedRoot: [agent.did], replayStore };
+    expect((await Verifier.verify(credential, undefined, 0, { ...roots, now: new Date(from) })).valid).toBe(true);
     const again = await Verifier.verify(credential, undefined, 120, { ...roots, now: new Date(until + 60_000) });
-    expect([again.isValid, again.error]).toEqual([false, REASON_REPLAYED]);
+    expect([again.valid, again.reason]).toEqual([false, REASON_REPLAYED]);
   });
 
   test('rememberOnce keeps the credential for the largest skew', async () => {
@@ -90,11 +90,11 @@ describe('one store, two clock skews', () => {
     const replayStore = new MemoryReplayStore();
     expect(await rememberOnce(replayStore, credential as never, agent.did, 0)).toBeNull();
     const later = await Verifier.verify(credential, undefined, 120, {
-      trustedRoots: [agent.did],
+      trustedRoot: [agent.did],
       replayStore,
       now: new Date(until + 100_000),
     });
-    expect([later.isValid, later.error]).toEqual([false, REASON_REPLAYED]);
+    expect([later.valid, later.reason]).toEqual([false, REASON_REPLAYED]);
   });
 
   test.each([0, 1, 30, 119, 120])('the keep-until time is the same for skew %i', async (skew) => {

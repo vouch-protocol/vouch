@@ -2,7 +2,7 @@
  * Shared vectors every language runs:
  *
  * - test-vectors/proof-set: a post-quantum proof set (exactly one
- *   eddsa-jcs-2022 and one mldsa44 member), verified with both keys supplied.
+ *   eddsa-jcs-2022 and one mldsa member), verified with both keys supplied.
  * - test-vectors/ed25519-strict: public-key encodings, signatures and did:key
  *   credentials under the strict Ed25519 rules of the Rust core.
  */
@@ -26,13 +26,13 @@ describe('proof-set vector', () => {
     it(`${c.name}: ${c.note}`, async () => {
       const r = await Verifier.verify(c.credential, v.publicKey, 30, {
         now: v.now,
-        mldsa44PublicKey: v.mldsa44PublicKey,
+        mldsaPublicKey: v.mldsaPublicKey,
         allowDidResolution: false,
         checkStatus: false,
         // Several cases share their proofs (a reordered set), so replay is off.
         replayStore: false,
       });
-      expect(r.isValid, r.error).toBe(c.valid);
+      expect(r.valid, r.reason).toBe(c.valid);
     });
   }
 });
@@ -69,7 +69,7 @@ describe('ed25519-strict vector', () => {
         checkStatus: false,
         replayStore: false,
       });
-      expect(r.isValid).toBe(c.valid);
+      expect(r.valid).toBe(c.valid);
     });
   }
 });

@@ -47,7 +47,12 @@ from rclpy.executors import SingleThreadedExecutor  # noqa: E402
 from rclpy.parameter import Parameter  # noqa: E402
 
 from vouch_ros2.node import VouchActionGate  # noqa: E402
-from vouch_ros2.selftest import GateSelfTest, new_planner, trusted_planners_json  # noqa: E402
+from vouch_ros2.selftest import (  # noqa: E402
+    GateSelfTest,
+    mldsa_keys_json,
+    new_planner,
+    trusted_planners_json,
+)
 
 
 def _spin_until(executor, done, timeout):
@@ -79,6 +84,14 @@ def test_gate_allows_the_valid_request_and_denies_the_rest(tmp_path):
                     'request.trusted_operators_json',
                     Parameter.Type.STRING,
                     trusted_planners_json(operator_did),
+                ),
+                # Each signer holds both keys, Ed25519 and ML-DSA, and a
+                # did:key names only the Ed25519 one: the gate is told the
+                # ML-DSA keys to check their post-quantum proofs with.
+                Parameter(
+                    'request.mldsa_keys_json',
+                    Parameter.Type.STRING,
+                    mldsa_keys_json(planner, operator, delegate),
                 ),
                 Parameter('request.status_list_dir', Parameter.Type.STRING, status_dir),
                 Parameter('request.fetch_status_lists', Parameter.Type.BOOL, False),
@@ -124,13 +137,15 @@ def test_gate_allows_the_valid_request_and_denies_the_rest(tmp_path):
         'grant_too_long',
         'grant_expired',
         'grant_revoked',
+        'grant_live_before_revoke',
+        'grant_revoked_mid_session',
         'grant_unlisted_operator',
     ]
     failed = [c for c in summary['cases'] if not c['passed']]
     assert not failed, failed
     assert summary['passed']
-    assert summary['blackboxHead']['allowed'] == 2
-    assert summary['blackboxHead']['denied'] == 11
+    assert summary['blackboxHead']['allowed'] == 3
+    assert summary['blackboxHead']['denied'] == 12
 
     from vouch.profiles.robotics import verify_blackbox_chain
 
@@ -138,6 +153,10 @@ def test_gate_allows_the_valid_request_and_denies_the_rest(tmp_path):
         entries = [json.loads(line) for line in handle if line.strip()]
     allowed, denied = 'actuation_allowed', 'actuation_denied'
     assert [e['event'] for e in entries] == (
-        ['provenance_recorded', allowed] + [denied] * 5 + [allowed] + [denied] * 6
+        ['provenance_recorded', allowed]
+        + [denied] * 5
+        + [allowed]
+        + [denied] * 5
+        + [allowed, denied, denied]
     )
     assert verify_blackbox_chain(entries) == (True, None)

@@ -14,6 +14,7 @@ import type { Signer } from '../signer';
 import { coreMessage, toJsonText } from '../core';
 
 import { defined, isoSeconds, keyArgs, nowArg, rbool, rcall, signedBuild, untilOf } from './core-bridge';
+import { type PostQuantumCheck, type PostQuantumSigning, pqRule } from './post-quantum-rule';
 import type { Keys } from './verify';
 
 export const PHYSICAL_SCOPE_TYPE = 'PhysicalCapabilityScope';
@@ -37,7 +38,7 @@ export interface ShiftWindow {
   end: string;
 }
 
-export interface BuildPhysicalScopeOptions {
+export interface BuildPhysicalScopeOptions extends PostQuantumSigning {
   subjectDid: string;
   maxForceN?: number;
   maxSpeedMps?: number;
@@ -66,7 +67,7 @@ export async function buildPhysicalScopeCredential(
       validFrom: isoSeconds(issued),
       validUntil: untilOf(issued, opts.validSeconds),
     }),
-  });
+  }, undefined, opts.postQuantum);
 }
 
 /** The numeric caps a physical scope may set. */
@@ -152,8 +153,9 @@ export function scopeProblems(scope: unknown): string[] {
 export function verifyPhysicalScopeCredential(
   credential: Record<string, unknown>,
   keys: Keys,
-  opts: { subjectDid?: string; now?: Date | string } = {}
+  opts: { subjectDid?: string; now?: Date | string } & PostQuantumCheck = {}
 ): { ok: boolean; scope?: Record<string, unknown> } {
+  const rule = pqRule(opts);
   const k = keyArgs(credential, keys);
   if (!k) return { ok: false };
   let scope: Record<string, unknown> | null;
@@ -164,6 +166,7 @@ export function verifyPhysicalScopeCredential(
       issuerDid: k.issuerDid,
       subjectDid: opts.subjectDid,
       now: nowArg(opts.now),
+      ...rule,
     });
   } catch {
     return { ok: false };
@@ -206,7 +209,7 @@ export function checkPhysicalAction(
 export const SCOPE_NOT_VERIFIED = 'scope credential does not verify';
 
 /** Options for {@link checkSignedPhysicalAction}. */
-export interface CheckSignedPhysicalActionOptions {
+export interface CheckSignedPhysicalActionOptions extends PostQuantumCheck {
   /** When given, the credential must be about this robot. */
   subjectDid?: string;
   /** The verifier's clock (default: now). */
@@ -245,7 +248,9 @@ export interface CheckSignedPhysicalActionOptions {
  *   maxForceN: 50,
  *   allowedZones: ['bay-2'],
  * });
- * const answer = checkSignedPhysicalAction(scope, { forceN: 40, zone: 'bay-2' }, fleet.publicKeyMultikey);
+ * const answer = checkSignedPhysicalAction(scope, { forceN: 40, zone: 'bay-2' }, fleet.publicKeyMultikey, {
+ *   mldsaKeys: { [fleet.did]: owner.publicKeyMLDSA() },
+ * });
  * console.log(answer.ok); // true
  * ```
  */
@@ -262,6 +267,7 @@ export function checkSignedPhysicalAction(
   );
   if (own.length > 0) return { ok: false, reasons: own };
   const refused: CheckResult = { ok: false, reasons: [SCOPE_NOT_VERIFIED] };
+  const rule = pqRule(opts);
   const k = keyArgs(credential, keys);
   if (!k) return refused;
   let r: { ok?: unknown; reasons?: unknown };
@@ -273,6 +279,7 @@ export function checkSignedPhysicalAction(
       issuerDid: k.issuerDid,
       robotDid: opts?.subjectDid,
       now: nowArg(opts?.now),
+      ...rule,
     });
   } catch {
     return refused;

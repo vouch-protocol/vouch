@@ -6,7 +6,7 @@ import java.util.List;
 import java.util.Objects;
 
 /**
- * One HTTP request, as your server received it (new in the next release).
+ * One HTTP request, as your server received it (new in 5.1.0).
  *
  * <pre>
  * HttpCall call = new HttpCall("POST", "https", rawPathAndQuery)

@@ -40,7 +40,7 @@ import hashlib
 import json
 import os
 import time
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 
 from vouch.profiles.robotics.capability import attenuates, scope_problems
 from vouch.status.list import (
@@ -73,6 +73,8 @@ GRANT_WIDENS_SCOPE = 'grant_widens_scope'
 GRANT_REVOKED = 'grant_revoked'
 #: A grant's status list was reached but could not be trusted or read.
 GRANT_STATUS_INVALID = 'grant_status_invalid'
+#: A grant's status list could not be reached and fail-closed mode is enabled.
+GRANT_STATUS_UNREACHABLE = 'grant_status_unreachable'
 #: The action is inside the robot's scope but outside a grant's.
 OUTSIDE_GRANT = 'outside_grant'
 
@@ -87,6 +89,7 @@ GRANT_REASONS = (
     GRANT_WIDENS_SCOPE,
     GRANT_REVOKED,
     GRANT_STATUS_INVALID,
+    GRANT_STATUS_UNREACHABLE,
     OUTSIDE_GRANT,
 )
 
@@ -210,28 +213,54 @@ def check_grant_status(
     key_for: Callable[[str], Any],
     *,
     clock_skew_seconds: int = 30,
+    fail_closed_on_unreachable: bool = False,
+    mldsa_key_for: Optional[Callable[[str], Any]] = None,
 ) -> Tuple[Optional[str], str]:
     """
     Check one grant's credentialStatus, if it has one.
 
+    A status list carries both signatures by default, Ed25519 and ML-DSA.
+    ``key_for`` gives the issuer's Ed25519 key and ``mldsa_key_for`` its
+    ML-DSA key (a did:key names only the Ed25519 one). A list with an
+    ML-DSA signature and no ML-DSA key to check it with is not valid.
+
     Returns ``(refusal, outcome)``. ``refusal`` is None or one of
-    :data:`GRANT_REVOKED` / :data:`GRANT_STATUS_INVALID`. ``outcome`` is
+    :data:`GRANT_REVOKED` / :data:`GRANT_STATUS_INVALID` /
+    :data:`GRANT_STATUS_UNREACHABLE`. ``outcome`` is
     :data:`STATUS_NOT_LISTED`, :data:`STATUS_CHECKED` or
-    :data:`STATUS_UNREACHABLE`. An unreachable list does not refuse: an
-    offline robot relies on short grant lifetimes instead.
+    :data:`STATUS_UNREACHABLE`. By default, an unreachable list does not
+    refuse so an offline robot relies on short grant lifetimes instead; set
+    ``fail_closed_on_unreachable=True`` to refuse with
+    :data:`GRANT_STATUS_UNREACHABLE` when the list cannot be reached.
     """
     if 'credentialStatus' not in grant:
         return None, STATUS_NOT_LISTED
     unreachable: List[str] = []
+    # The cryptosuite of each key a list's signatures name, so the right
+    # kind of key is handed back for each.
+    suites: Dict[str, Set[str]] = {}
 
     def fetch(url: str) -> Dict[str, Any]:
         try:
-            return source.get(url)
+            got = source.get(url)
         except StatusListUnreachable:
             unreachable.append(url)
             raise
+        proofs = got.get('proof') if isinstance(got, dict) else None
+        for proof in proofs if isinstance(proofs, list) else [proofs]:
+            if isinstance(proof, dict):
+                method, suite = proof.get('verificationMethod'), proof.get('cryptosuite')
+                if isinstance(method, str) and isinstance(suite, str):
+                    suites.setdefault(method, set()).add(suite)
+        return got
 
-    def resolver(issuer: str, _verification_method: str) -> Any:
+    def resolver(issuer: str, verification_method: str) -> Any:
+        named = suites.get(verification_method, set())
+        if any(suite.startswith('mldsa') for suite in named):
+            # One key named for two kinds of signature checks neither.
+            if len(named) > 1 or mldsa_key_for is None:
+                return None
+            return mldsa_key_for(issuer)
         return key_for(issuer)
 
     result = check_credential_status(
@@ -242,6 +271,8 @@ def check_grant_status(
     if result.reason in (STATUS_REVOKED, STATUS_SUSPENDED):
         return GRANT_REVOKED, STATUS_CHECKED
     if unreachable:
+        if fail_closed_on_unreachable:
+            return GRANT_STATUS_UNREACHABLE, STATUS_UNREACHABLE
         return None, STATUS_UNREACHABLE
     return GRANT_STATUS_INVALID, STATUS_CHECKED
 
@@ -259,6 +290,7 @@ __all__ = [
     'GRANT_SCOPE_FIELD',
     'GRANT_SCOPE_MALFORMED',
     'GRANT_STATUS_INVALID',
+    'GRANT_STATUS_UNREACHABLE',
     'GRANT_TASKS_FIELD',
     'GRANT_WIDENS_SCOPE',
     'OUTSIDE_GRANT',

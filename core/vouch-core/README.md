@@ -21,16 +21,29 @@ serde_json = "1"
 ## Sign, verify, hand on a permission and guard a call
 
 ```rust
+use serde_json::{json, Value};
+use vouch_core::multikey;
 use vouch_core::sdk::{AgentIdentity, Call, Guard, Rules, SignOptions};
 
+/// An identity's two public keys, as a policy file pins them.
+fn pins(who: &AgentIdentity) -> Result<Value, Box<dyn std::error::Error>> {
+    let mldsa = who.mldsa_public_key().ok_or("no ML-DSA key")?;
+    Ok(json!({
+        "ed25519": multikey::encode_ed25519_public(&who.public_key())?,
+        "mldsa": multikey::encode_mldsa_public(&mldsa)?,
+    }))
+}
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    // 1. Sign: an identity signs what it wants to do.
+    // 1. Sign: an identity signs what it wants to do. It holds an Ed25519
+    //    key and an ML-DSA-44 key, and signs with both.
     let boss = AgentIdentity::create()?;
     let credential = boss.sign("read_customer", "crm", "customers/7")?;
 
-    // 2. Verify: anyone who trusts the boss's key can check it.
+    // 2. Verify: anyone who trusts the boss's keys can check it. A did:key
+    //    names only the Ed25519 key, so the ML-DSA key is given too.
     let mut reader = AgentIdentity::create()?;
-    reader.trust(boss.did(), &boss.public_key())?;
+    reader.trust(boss.did(), &boss.public_key(), boss.mldsa_public_key().as_deref())?;
     assert!(reader.verify(&credential).valid);
 
     // 3. Hand on a permission: the helper may read customers, nothing else.
@@ -44,7 +57,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     )?;
 
     // 4. Guard a call: the server trusts the boss, so it accepts the helper.
-    let rules = Rules::new("crm").trusted_root(boss.did());
+    //    The policy pins the ML-DSA key of each did:key that signs.
+    let policy = json!({"version": 1, "target": "crm", "trust": {
+        "roots": [boss.did()],
+        "keys": {boss.did(): pins(&boss)?, helper.did(): pins(&helper)?},
+    }});
+    let rules = Rules::from_json(&policy.to_string())?;
     let gate = Guard::new(rules.allow("read_customer", "customers/**")?)?;
     let call = Call::new("read_customer", "customers/9");
     let row = gate.run(&helper_credential, &call, || "customer 9")?;
@@ -65,20 +83,31 @@ A refused decision says why in `reason`, and which check said no in `detail`.
 chain may last. A rule's `except` list leaves part of what it allows out.
 
 ```rust
+use serde_json::{json, Value};
+use vouch_core::multikey;
 use vouch_core::sdk::{AgentIdentity, Call, DelegateOptions, Guard, RuleOptions, Rules, SignOptions};
+
+/// An identity's two public keys, as a policy file pins them.
+fn pins(who: &AgentIdentity) -> Result<Value, Box<dyn std::error::Error>> {
+    let mldsa = who.mldsa_public_key().ok_or("no ML-DSA key")?;
+    Ok(json!({
+        "ed25519": multikey::encode_ed25519_public(&who.public_key())?,
+        "mldsa": multikey::encode_mldsa_public(&mldsa)?,
+    }))
+}
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let boss = AgentIdentity::create()?;
     let helper = AgentIdentity::create()?;
 
     // Grants may last one hour at most here.
-    let policy = format!(
-        r#"{{"version": 1, "target": "crm", "trust": {{"roots": ["{}"]}},
-            "credential": {{"maxGrantLifetime": "1h"}}}}"#,
-        boss.did()
-    );
+    let policy = json!({"version": 1, "target": "crm",
+        "trust": {"roots": [boss.did()],
+                  "keys": {boss.did(): pins(&boss)?, helper.did(): pins(&helper)?}},
+        "credential": {"maxGrantLifetime": "1h"}});
     let options = RuleOptions { except: &["customers/vip/**"], ..Default::default() };
-    let rules = Rules::from_json(&policy)?.allow_with("read_customer", "customers/**", options)?;
+    let rules = Rules::from_json(&policy.to_string())?
+        .allow_with("read_customer", "customers/**", options)?;
     let gate = Guard::new(rules)?;
 
     // A grant for one day is longer than this server accepts.
@@ -138,12 +167,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 ```
 
 A key can stay in a cloud key service or a security module. You give a function
-that signs the bytes.
+that signs the bytes. Such an identity holds no ML-DSA key here, so it signs
+with its Ed25519 key alone, and only when told to. A verifier takes that only
+when it opts out of the post-quantum default.
 
 ```rust
 use vouch_core::keys::Ed25519KeyPair;
 use vouch_core::multikey;
-use vouch_core::sdk::AgentIdentity;
+use vouch_core::sdk::{AgentIdentity, SignOptions, VerifyOptions};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let key_service = Ed25519KeyPair::generate()?; // stands in for your service
@@ -154,8 +185,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         &public_key,
         move |bytes| Ok(key_service.sign(bytes).to_vec()),
     )?;
-    let credential = agent.sign("pay", "bank", "accounts/7")?;
-    assert!(agent.verify(&credential).valid);
+    assert!(agent.sign("pay", "bank", "accounts/7").is_err());
+
+    let classical = SignOptions { post_quantum: false, ..Default::default() };
+    let credential = agent.sign_with("pay", "bank", "accounts/7", classical)?;
+    let opt_out = VerifyOptions { require_post_quantum: false, ..Default::default() };
+    assert!(agent.verify_with(&credential, &opt_out).valid);
     Ok(())
 }
 ```
@@ -185,9 +220,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     )?;
 
     // A third party accepts the helper because its permission starts at the boss.
+    // It is given both keys of each, as a did:key names only the Ed25519 key.
     let mut server = AgentIdentity::create()?;
-    server.trust(helper.did(), &helper.public_key())?;
-    server.trust(boss.did(), &boss.public_key())?;
+    server.trust(helper.did(), &helper.public_key(), helper.mldsa_public_key().as_deref())?;
+    server.trust(boss.did(), &boss.public_key(), boss.mldsa_public_key().as_deref())?;
     let options = VerifyOptions { trusted_root: vec![boss.did()], ..Default::default() };
     let outcome = server.verify_with(&credential, &options);
     assert!(outcome.valid, "{:?}", outcome.reason);
@@ -290,12 +326,22 @@ request.
 
 ```rust
 use serde_json::{json, Value};
+use vouch_core::multikey;
 use vouch_core::sdk::{AgentIdentity, Guard, HasuraWebhook, Rules, ToolOptions};
 
 fn main() -> Result<(), vouch_core::sdk::BoxError> {
     let agent = AgentIdentity::create()?;
+    // A did:key names only the Ed25519 key, so the policy pins the ML-DSA key.
+    let mldsa = agent.mldsa_public_key().ok_or("no ML-DSA key")?;
+    let policy = json!({"version": 1, "target": "crm", "trust": {
+        "roots": [agent.did()],
+        "keys": {agent.did(): {
+            "ed25519": multikey::encode_ed25519_public(&agent.public_key())?,
+            "mldsa": multikey::encode_mldsa_public(&mldsa)?,
+        }},
+    }});
     let rules = || -> Result<Rules, vouch_core::sdk::PolicyError> {
-        Rules::new("crm").trusted_root(agent.did()).allow("read_customer", "customers/**")
+        Rules::from_json(&policy.to_string())?.allow("read_customer", "customers/**")
     };
     let gate = Guard::new(rules()?)?;
     let tool = || ToolOptions { resource: Some("customers/{id}"), ..Default::default() };
@@ -413,7 +459,7 @@ fn main() -> Result<(), vouch_core::sdk::BoxError> {
 }
 ```
 
-## Check an HTTP request (new in the next release)
+## Check an HTTP request (new in 5.1.0)
 
 This runs on your server, before the handler. The request must bring a
 credential in the `Vouch-Credential` header that names this action and this
@@ -421,11 +467,22 @@ exact request. It gives the same answers as the Python and TypeScript guards,
 and the refusal to send back (401, 403, 413 or 503).
 
 ```rust
+use serde_json::json;
+use vouch_core::multikey;
 use vouch_core::sdk::{AgentIdentity, Guard, HttpCall, HttpGuard, HttpRoute, Rules};
 
 fn main() -> Result<(), vouch_core::sdk::BoxError> {
     let agent = AgentIdentity::create()?;
-    let gate = Guard::new(Rules::new("api").trusted_root(agent.did()).allow("read", "**")?)?;
+    // A did:key names only the Ed25519 key, so the policy pins the ML-DSA key.
+    let mldsa = agent.mldsa_public_key().ok_or("no ML-DSA key")?;
+    let policy = json!({"version": 1, "target": "api", "trust": {
+        "roots": [agent.did()],
+        "keys": {agent.did(): {
+            "ed25519": multikey::encode_ed25519_public(&agent.public_key())?,
+            "mldsa": multikey::encode_mldsa_public(&mldsa)?,
+        }},
+    }});
+    let gate = Guard::new(Rules::from_json(&policy.to_string())?.allow("read", "**")?)?;
 
     let credential = agent.sign("read", "api", "GET https://api.example/items")?;
     let call = HttpCall {
@@ -520,6 +577,7 @@ documents and did:webvh logs.
 use serde_json::{json, Map};
 use vouch_core::data_integrity::{self, BuildProofOptions};
 use vouch_core::keys::Ed25519KeyPair;
+use vouch_core::pq::{MlDsaKeyPair, MlDsaLevel};
 use vouch_core::sdk::{build_status_list_credential, build_status_list_entry, StatusList};
 use vouch_core::{root_of_trust, status_list};
 
@@ -548,19 +606,31 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         &credential, &lists, Some(&issuer.public_key()), None, now, 30)?;
     assert_eq!(check.reason, "revoked");
 
-    // Follow an agent's identity back to the organization behind it.
+    // Follow an agent's identity back to the organization behind it. Each
+    // link carries both proofs, Ed25519 and ML-DSA. A did:key names only its
+    // Ed25519 key, so the verifier pins each issuer's ML-DSA key.
     let (root, bank, agent) = (
         Ed25519KeyPair::generate()?,
         Ed25519KeyPair::generate()?,
         Ed25519KeyPair::generate()?,
     );
+    let (root_ml, bank_ml) = (
+        MlDsaKeyPair::generate(MlDsaLevel::L44)?,
+        MlDsaKeyPair::generate(MlDsaLevel::L44)?,
+    );
     let recognized = root_of_trust::build_recognized_issuer(
-        &root.seed(), &bank.did_key(), None, 3600, now, now, None, "urn:uuid:1")?;
-    let identity = root_of_trust::build_agent_identity(
+        &root.seed(), &bank.did_key(), None, 3600, now, now, None, "urn:uuid:1", Some(&root_ml))?;
+    let identity = root_of_trust::build_agent_identity_credential(
         &bank.seed(), &agent.did_key(), &json!({"owner": "Acme"}),
-        3600, now, now, None, "urn:uuid:2")?;
+        3600, now, now, None, "urn:uuid:2", Some(&bank_ml))?;
+    let pins = root_of_trust::TrustPostQuantum {
+        mldsa_keys: [(root.did_key(), root_ml.public_key()), (bank.did_key(), bank_ml.public_key())]
+            .into_iter()
+            .collect(),
+        ..Default::default()
+    };
     let result = root_of_trust::verify_identity_chain(
-        &identity, &recognized, &root.did_key(), None, None, "issueAgentIdentity", now, 30);
+        &identity, &recognized, &root.did_key(), None, None, "issueAgentIdentity", now, 30, &pins);
     assert!(result.ok, "{:?}", result.reason);
     Ok(())
 }
@@ -573,26 +643,33 @@ use std::collections::BTreeMap;
 use serde_json::Value;
 use vouch_core::attenuation::{validate_chain, VerifierBudget};
 use vouch_core::fleet::{verify_delegated_chain, FleetOptions};
-use vouch_core::sdk::{AgentIdentity, SignOptions};
+use vouch_core::sdk::{AgentIdentity, DelegateOptions, SignOptions};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    // The fleet and its device sign with both proofs, Ed25519 and ML-DSA.
     let fleet = AgentIdentity::create()?;
     let device = AgentIdentity::create()?;
-    let grant = fleet.delegate(device.did(), "read", "depot", "shelves")?;
+    let grant = fleet.delegate_with(device.did(), "read", "depot", "shelves", DelegateOptions::default())?;
     let action = device.sign_with(
         "read", "depot", "shelves/3",
         SignOptions { parent_credential: Some(&grant), ..Default::default() },
     )?;
 
     // Offline: the chain of the grant and the action, under the fleet's key.
+    // A did:key names only its Ed25519 key, so the ML-DSA keys are pinned.
     let chain: Vec<Value> = vec![serde_json::from_str(&grant)?, serde_json::from_str(&action)?];
     let roots = BTreeMap::from([(fleet.did().to_string(), fleet.public_key().to_vec())]);
+    let mldsa: BTreeMap<String, Vec<u8>> = [&fleet, &device]
+        .iter()
+        .filter_map(|who| Some((who.did().to_string(), who.mldsa_public_key()?)))
+        .collect();
     let now = chain[1]["validFrom"].as_str().unwrap_or_default();
     let revoked: Vec<String> = Vec::new(); // the device DIDs you cancelled
     let result = verify_delegated_chain(&chain, &FleetOptions {
-        trusted_roots: &roots, revoked: &revoked, now_iso: now, clock_skew_seconds: 30,
+        trusted_root: &roots, revoked: &revoked, now_iso: now, clock_skew_seconds: 30,
         require_action: Some("read"), require_target: None, require_resource: None,
         check_status: false, status_lists: None, max_depth: None,
+        mldsa_keys: Some(&mldsa), require_post_quantum: true,
     });
     assert!(result.ok, "{:?}", result.reason);
 
@@ -653,13 +730,13 @@ use serde_json::json;
 use vouch_core::hybrid::{sign_dual, verify_dual};
 use vouch_core::keys::{self, Ed25519KeyPair};
 use vouch_core::slh::{self, SlhDsa128KeyPair};
-use vouch_core::pq::MlDsa44KeyPair;
+use vouch_core::pq::{MlDsaKeyPair, MlDsaLevel};
 use vouch_core::{recovery, threshold};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     // An ML-DSA-44 signature next to the Ed25519 one.
     let ed = Ed25519KeyPair::generate()?;
-    let mldsa = MlDsa44KeyPair::generate()?;
+    let mldsa = MlDsaKeyPair::generate(MlDsaLevel::L44)?;
     let did = ed.did_key();
     let signed = sign_dual(&json!({"issuer": did}), &ed.seed(), &mldsa,
         &format!("{did}#key-1"), &format!("{did}#key-2"), "2026-07-01T00:00:00Z")?;
@@ -766,9 +843,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let anchor = reasoning::evidence_anchor(
         "invoice approved", "urn:invoice:7", Some(&json!({"approved": true})), None, "tool_result")?;
     let why = reasoning::build_justification(&intent, &[anchor], None)?;
-    let sealed = reasoning::sign_reasoned_action(&key.seed(), &did, &method, &intent, &why,
-        now, "urn:uuid:3", &reasoning::SignReasonedActionOptions::default())?;
-    let problem = reasoning::check_reasoned_action(&sealed, &key.public_key(), None, false);
+    // It carries two proofs, Ed25519 and ML-DSA-44, and the check needs both.
+    let ml = vouch_core::pq::MlDsaKeyPair::generate(vouch_core::pq::MlDsaLevel::L44)?;
+    let sealed = reasoning::sign_reasoned_action(&key.seed(), Some(&ml), &did, &method, &intent,
+        &why, now, "urn:uuid:3", &reasoning::SignReasonedActionOptions::default())?;
+    let ml_public = ml.public_key();
+    let rule = reasoning::ReasonedActionRule { mldsa_public: Some(&ml_public), ..Default::default() };
+    let problem = reasoning::check_reasoned_action_with(&sealed, &key.public_key(), None, false,
+        None, rule)?;
     assert_eq!(problem, None);
 
     // An authority says whether it still stands.
@@ -907,9 +989,13 @@ fn main() -> Result<(), BoxError> {
         Ok(())
     }));
 
-    // A did:key holds its public key after "did:key:".
-    let key = operator.did().trim_start_matches("did:key:");
-    let tools = RobotTools::new(vec![move_arm], &robot, grant, json!({operator.did(): key}), options)?;
+    // The operator's pin: both public keys. A did:key holds its Ed25519 key
+    // after "did:key:".
+    let ed25519 = operator.did().trim_start_matches("did:key:");
+    let mldsa = operator.mldsa_public_key().ok_or("the operator has no ML-DSA key")?;
+    let mldsa = vouch_core::multikey::encode_mldsa_public(&mldsa)?;
+    let trust = json!({operator.did(): {"ed25519": ed25519, "mldsa": mldsa}});
+    let tools = RobotTools::new(vec![move_arm], &robot, grant, trust, options)?;
 
     let response = tools.call("move_arm", &json!({"x": 0.2, "y": 0.3, "z": 0.1, "speed_mps": 0.2}), None);
     println!("{response}"); // {"output":"moved"}
@@ -921,6 +1007,10 @@ fn main() -> Result<(), BoxError> {
 - `declarations()` gives the Gemini function declarations to hand to the model.
 - The guard's copy of the robot's seed is wiped when the guard is dropped.
 - A work area with shift windows needs `utc_offset_minutes`, your local time's offset from UTC in minutes.
-- For a did:web robot, give `check_motor_command` the robot's public key in `MotorCommand { robot_key, .. }`.
+- Every grant, signed call, approval and hand-over carries two proofs, Ed25519 and ML-DSA-44, and both must hold. So each entry in the trust map, `approvers`, `peers` and `stop_authorities` is a pin: `{"ed25519": key, "mldsa": Multikey}`.
+- An identity made with `AgentIdentity::create` or `load_saved` holds its ML-DSA key, and the guard signs with it. For one made with `AgentIdentity::load`, give the key pair in `mldsa_key`.
+- `post_quantum: false` is the opt-out, and it is logged: the robot signs with Ed25519 alone, and a signer pinned by its Ed25519 key alone is accepted. A pinned ML-DSA key still needs its proof. `RobotGrantOptions` has the same `post_quantum`.
+- An emergency stop counts with its Ed25519 proof alone.
+- Give `check_motor_command` the robot's pin in `MotorCommand { robot_key, .. }`. Its ML-DSA key is not in its DID, so a did:key robot needs it too.
 
 The full guide, with approvals, stops, image points and hand-off tools, is [Gemini Robotics-ER 2 with Vouch Protocol](https://github.com/vouch-protocol/vouch/blob/main/docs/integrations/gemini-robotics.md).

@@ -3,7 +3,7 @@ can check, for every kind of signer."""
 
 import pytest
 
-from vouch import Agent, Call, Guard, Policy, Signer, generate_identity
+from vouch import AgentIdentity, Call, Guard, Policy, Signer, generate_identity
 from vouch.keys import new_slhdsa128_key
 from vouch.status.list import StatusList, build_status_list_entry
 from vouch.tools.onboard import build_did_document
@@ -28,12 +28,12 @@ class Issuer:
         if slh:
             self.keys.additional_keys.append(new_slhdsa128_key())
         self.signer = Signer.from_keypair(self.keys)
-        self.agent = Agent(persist=False)
+        self.agent = AgentIdentity(persist=False)
         self.list = StatusList(status_list_id=URL)
         self.index = self.list.allocate_index()
 
     def document(self, *keys):
-        extra = {"ml": "public_key_mldsa44_multikey", "slh": "public_key_slhdsa128_multikey"}
+        extra = {"ml": "public_key_mldsa_multikey", "slh": "public_key_slhdsa128_multikey"}
         return build_did_document(
             self.signer.did,
             self.keys.public_key_jwk,
@@ -49,7 +49,9 @@ class Issuer:
             ),
         }
         if grant_suites:
-            grant = self.signer.sign_hybrid(intent, suites=grant_suites, **options)
+            grant = self.signer.sign_post_quantum(
+                intent, post_quantum_suites=grant_suites, **options
+            )
         else:
             grant = self.signer.sign(intent, **options)
         published = self.signer.sign_status_list(self.list, **list_options)
@@ -75,7 +77,7 @@ class Issuer:
     def pin(self):
         return {
             "ed25519": self.signer.get_public_key_multikey(),
-            "mldsa44": self.signer.public_key_mldsa44_multikey(),
+            "mldsa": self.signer.public_key_mldsa_multikey(),
         }
 
 
@@ -159,11 +161,15 @@ def test_a_proof_for_a_key_the_signer_does_not_hold_is_refused():
     plain = Issuer()
     with pytest.raises(ValueError, match="vouch init --add-post-quantum-key"):
         plain.signer.sign_status_list(plain.list, post_quantum=True)
-    with pytest.raises(ValueError, match="holds no ML-DSA-44 key"):
+    with pytest.raises(ValueError, match="holds no ML-DSA key"):
         plain.signer.sign_status_list(plain.list, post_quantum=True, suites=[ML])
-    with pytest.raises(ValueError, match="slh-dsa"):
+    with pytest.raises(ValueError, match="holds no ML-DSA key"):
         plain.signer.sign_status_list(plain.list, post_quantum=True, suites=[SLH])
-    with pytest.raises(ValueError, match="pass post_quantum=True"):
+    # A signer with its ML-DSA key and no SLH-DSA key is refused an SLH-DSA proof.
+    ml_only = Issuer(post_quantum=True)
+    with pytest.raises(ValueError, match="slh-dsa"):
+        ml_only.signer.sign_status_list(ml_only.list, post_quantum=True, suites=[SLH])
+    with pytest.raises(ValueError, match="leave post_quantum True with it"):
         plain.signer.sign_status_list(plain.list, suites=[ML])
 
 

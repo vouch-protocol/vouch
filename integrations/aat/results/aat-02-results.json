@@ -1,0 +1,756 @@
+{
+  "J.1": "PERMIT",
+  "J.2": {
+    "verdict": "DENY",
+    "step": "2c"
+  },
+  "J.3": "PERMIT",
+  "J.4": {
+    "verdict": "DENY",
+    "step": "4b"
+  },
+  "J.4.b": {
+    "verdict": "DENY",
+    "step": "4b"
+  },
+  "J.4.c": {
+    "verdict": "DENY",
+    "step": "4c"
+  },
+  "J.5": {
+    "verdict": "DENY",
+    "step": "3e"
+  },
+  "J.6.1": {
+    "verdict": "DENY",
+    "step": "7d"
+  },
+  "J.6.2": {
+    "verdict": "DENY",
+    "step": "7d"
+  },
+  "J.6.3": "PERMIT",
+  "J.6.4": {
+    "verdict": "DENY",
+    "step": "7d"
+  },
+  "J.6.5": {
+    "verdict": "DENY",
+    "step": "7h"
+  },
+  "J.6.6": "PERMIT",
+  "J.6.7": {
+    "verdict": "DENY",
+    "step": "7h"
+  },
+  "J.6.8": "PERMIT",
+  "J.6.9": {
+    "verdict": "DENY",
+    "step": "6c"
+  },
+  "J.6.10": {
+    "verdict": "DENY",
+    "step": "6c"
+  },
+  "J.6.11": {
+    "verdict": "DENY",
+    "step": "6c"
+  },
+  "J.7.1": {
+    "verdict": "DENY",
+    "step": "7a"
+  },
+  "J.7.2": {
+    "verdict": "DENY",
+    "step": "7a"
+  },
+  "J.7.3": {
+    "verdict": "DENY",
+    "step": "3a"
+  },
+  "J.7.4": {
+    "verdict": "DENY",
+    "step": "3a"
+  },
+  "J.7.5": {
+    "verdict": "DENY",
+    "step": "3a"
+  },
+  "J.7.6": {
+    "verdict": "DENY",
+    "step": "3a"
+  },
+  "J.7.7": {
+    "verdict": "DENY",
+    "step": "4a"
+  },
+  "J.7.8": {
+    "verdict": "DENY",
+    "step": "4a"
+  },
+  "J.7.9": {
+    "verdict": "DENY",
+    "step": "4a"
+  },
+  "J.7.10": {
+    "verdict": "DENY",
+    "step": "7a"
+  },
+  "J.7.11": {
+    "verdict": "DENY",
+    "step": "7a"
+  },
+  "J.7.12": "PERMIT",
+  "J.7.13": "PERMIT",
+  "J.7.14": "PERMIT",
+  "J.7.15": {
+    "verdict": "DENY",
+    "step": "3a"
+  },
+  "J.8.1": "PERMIT",
+  "J.8.2": "PERMIT",
+  "J.8.3": {
+    "verdict": "DENY",
+    "step": "3n"
+  },
+  "J.8.4": {
+    "verdict": "DENY",
+    "step": "4p4"
+  },
+  "J.8.5": {
+    "verdict": "DENY",
+    "step": "3n"
+  },
+  "J.8.6": {
+    "verdict": "DENY",
+    "step": "3n"
+  },
+  "J.8.7": {
+    "verdict": "DENY",
+    "step": "6b"
+  },
+  "J.8.8": "PERMIT",
+  "J.8.9": {
+    "verdict": "DENY",
+    "step": "3n"
+  },
+  "J.8.10": {
+    "verdict": "DENY",
+    "step": "6b"
+  },
+  "J.8.11": "PERMIT",
+  "J.8.12": "PERMIT",
+  "J.8.13": "PERMIT",
+  "J.8.14": {
+    "verdict": "DENY",
+    "step": "6b"
+  },
+  "J.8.15": "PERMIT",
+  "J.8.16": {
+    "verdict": "DENY",
+    "step": "3n"
+  },
+  "J.8.17": {
+    "verdict": "DENY",
+    "step": "3n"
+  },
+  "J.8.18": {
+    "verdict": "DENY",
+    "step": "3n"
+  },
+  "J.8.19": {
+    "verdict": "DENY",
+    "step": "3n"
+  },
+  "J.8.20": {
+    "verdict": "DENY",
+    "step": "3n"
+  },
+  "J.8.21": {
+    "verdict": "DENY",
+    "step": "3n"
+  },
+  "J.8.22": {
+    "verdict": "DENY",
+    "step": "3n"
+  },
+  "J.8.23": {
+    "verdict": "DENY",
+    "step": "3n"
+  },
+  "J.8.24": {
+    "verdict": "DENY",
+    "step": "4o"
+  },
+  "J.9.1": {
+    "verdict": "DENY",
+    "step": "6b"
+  },
+  "J.9.2": {
+    "verdict": "DENY",
+    "step": "6b"
+  },
+  "J.9.3": {
+    "verdict": "DENY",
+    "step": "6b"
+  },
+  "J.9.4": "PERMIT",
+  "J.9.5": {
+    "verdict": "DENY",
+    "step": "6b"
+  },
+  "J.9.6": {
+    "verdict": "DENY",
+    "step": "6b"
+  },
+  "J.10": {
+    "verdict": "DENY",
+    "step": "4d"
+  },
+  "J.10.b": {
+    "verdict": "DENY",
+    "step": "4g"
+  },
+  "J.10.c": {
+    "verdict": "DENY",
+    "step": "4e"
+  },
+  "J.10.d": {
+    "verdict": "DENY",
+    "step": "4m"
+  },
+  "J.10.e": {
+    "verdict": "DENY",
+    "step": "4d"
+  },
+  "J.10.f": "PERMIT",
+  "J.11": {
+    "verdict": "DENY",
+    "step": "4p4"
+  },
+  "J.11.b": {
+    "verdict": "DENY",
+    "step": "4p1"
+  },
+  "J.11.c": {
+    "verdict": "DENY",
+    "step": "4p2"
+  },
+  "J.11.d": {
+    "verdict": "DENY",
+    "step": "4p4"
+  },
+  "J.12": {
+    "verdict": "DENY",
+    "step": "4q"
+  },
+  "J.12.b": {
+    "verdict": "DENY",
+    "step": "4q"
+  },
+  "J.13": {
+    "verdict": "DENY",
+    "step": "4h"
+  },
+  "J.13.b": {
+    "verdict": "DENY",
+    "step": "4j"
+  },
+  "J.13.c": {
+    "verdict": "DENY",
+    "step": "4i"
+  },
+  "J.13.d": {
+    "verdict": "DENY",
+    "step": "4k"
+  },
+  "J.13.e": {
+    "verdict": "DENY",
+    "step": "4l"
+  },
+  "J.13.f": "PERMIT",
+  "J.14": {
+    "verdict": "DENY",
+    "step": "3b"
+  },
+  "J.14.b": {
+    "verdict": "DENY",
+    "step": "3a"
+  },
+  "J.14.c": {
+    "verdict": "DENY",
+    "step": "3b"
+  },
+  "J.15.1": "PERMIT",
+  "J.15.2": {
+    "verdict": "DENY",
+    "step": "4p4"
+  },
+  "J.15.3": "PERMIT",
+  "J.15.4": "PERMIT",
+  "J.15.5": {
+    "verdict": "DENY",
+    "step": "4p4"
+  },
+  "J.15.6": {
+    "verdict": "DENY",
+    "step": "6b"
+  },
+  "J.16.1": "PERMIT",
+  "J.16.2": {
+    "verdict": "DENY",
+    "step": "4p4"
+  },
+  "J.16.3": {
+    "verdict": "DENY",
+    "step": "4o"
+  },
+  "J.16.4": "PERMIT",
+  "J.16.5": {
+    "verdict": "DENY",
+    "step": "6b"
+  },
+  "J.16.6": "PERMIT",
+  "J.16.7": "PERMIT",
+  "J.16.8": {
+    "verdict": "DENY",
+    "step": "4p4"
+  },
+  "J.17.1": "PERMIT",
+  "J.17.2": {
+    "verdict": "DENY",
+    "step": "4p4"
+  },
+  "J.17.3": "PERMIT",
+  "J.17.4": {
+    "verdict": "DENY",
+    "step": "4p4"
+  },
+  "J.17.5": "PERMIT",
+  "J.17.6": {
+    "verdict": "DENY",
+    "step": "4p4"
+  },
+  "J.17.7": "PERMIT",
+  "J.17.8": {
+    "verdict": "DENY",
+    "step": "4p4"
+  },
+  "J.18.1": {
+    "verdict": "DENY",
+    "step": "4p4"
+  },
+  "J.18.2": "PERMIT",
+  "J.19.1": {
+    "verdict": "DENY",
+    "step": "4p4"
+  },
+  "J.19.2": {
+    "verdict": "DENY",
+    "step": "4p4"
+  },
+  "J.19.3": {
+    "verdict": "DENY",
+    "step": "4p4"
+  },
+  "J.19.4": {
+    "verdict": "DENY",
+    "step": "4p4"
+  },
+  "J.19.5": {
+    "verdict": "DENY",
+    "step": "4p4"
+  },
+  "J.19.6": {
+    "verdict": "DENY",
+    "step": "4p4"
+  },
+  "J.19.7": {
+    "verdict": "DENY",
+    "step": "4p4"
+  },
+  "J.19.8": "PERMIT",
+  "J.19.9": {
+    "verdict": "DENY",
+    "step": "4p4"
+  },
+  "J.19.10": {
+    "verdict": "DENY",
+    "step": "4p4"
+  },
+  "J.19.11": {
+    "verdict": "DENY",
+    "step": "4p4"
+  },
+  "J.19.12": {
+    "verdict": "DENY",
+    "step": "4p4"
+  },
+  "J.19.13": {
+    "verdict": "DENY",
+    "step": "4p4"
+  },
+  "J.19.14": "PERMIT",
+  "J.19.15": {
+    "verdict": "DENY",
+    "step": "4p2"
+  },
+  "J.20.1": {
+    "verdict": "DENY",
+    "step": "7b"
+  },
+  "J.20.2": {
+    "verdict": "DENY",
+    "step": "7c"
+  },
+  "J.20.3": {
+    "verdict": "DENY",
+    "step": "6b"
+  },
+  "J.20.4": {
+    "verdict": "DENY",
+    "step": "7g"
+  },
+  "J.20.5": {
+    "verdict": "DENY",
+    "step": "7f"
+  },
+  "J.20.6": {
+    "verdict": "DENY",
+    "step": "7e"
+  },
+  "J.20.7": {
+    "verdict": "DENY",
+    "step": "7c"
+  },
+  "J.20.8": {
+    "verdict": "DENY",
+    "step": "7c"
+  },
+  "J.20.9": "PERMIT",
+  "J.20.10": {
+    "verdict": "DENY",
+    "step": "7i"
+  },
+  "J.20.11": {
+    "verdict": "DENY",
+    "step": "7f"
+  },
+  "J.20.12": {
+    "verdict": "DENY",
+    "step": "7b"
+  },
+  "J.20.13": {
+    "verdict": "DENY",
+    "step": "7c"
+  },
+  "J.20.14": {
+    "verdict": "DENY",
+    "step": "7c"
+  },
+  "J.20.15": {
+    "verdict": "DENY",
+    "step": "7g"
+  },
+  "J.20.16": "PERMIT",
+  "J.20.17": {
+    "verdict": "DENY",
+    "step": "7f"
+  },
+  "J.21.1": {
+    "verdict": "DENY",
+    "step": "3d"
+  },
+  "J.21.2": {
+    "verdict": "DENY",
+    "step": "3c"
+  },
+  "J.21.3": {
+    "verdict": "DENY",
+    "step": "3l"
+  },
+  "J.21.4": {
+    "verdict": "DENY",
+    "step": "3f"
+  },
+  "J.21.5": {
+    "verdict": "DENY",
+    "step": "3h"
+  },
+  "J.21.6": {
+    "verdict": "DENY",
+    "step": "3k"
+  },
+  "J.21.7": {
+    "verdict": "DENY",
+    "step": "3n"
+  },
+  "J.21.8": {
+    "verdict": "DENY",
+    "step": "3m"
+  },
+  "J.21.9": {
+    "verdict": "DENY",
+    "step": "3c"
+  },
+  "J.21.10": {
+    "verdict": "DENY",
+    "step": "3m"
+  },
+  "J.21.11": {
+    "verdict": "DENY",
+    "step": "3n"
+  },
+  "J.21.12": {
+    "verdict": "DENY",
+    "step": "3n"
+  },
+  "J.21.13": {
+    "verdict": "DENY",
+    "step": "3b"
+  },
+  "J.21.14": {
+    "verdict": "DENY",
+    "step": "3g"
+  },
+  "J.21.15": {
+    "verdict": "DENY",
+    "step": "3i"
+  },
+  "J.21.16": {
+    "verdict": "DENY",
+    "step": "3i"
+  },
+  "J.21.17": {
+    "verdict": "DENY",
+    "step": "3i"
+  },
+  "J.21.18": {
+    "verdict": "DENY",
+    "step": "3i"
+  },
+  "J.21.19": "PERMIT",
+  "J.21.20": {
+    "verdict": "DENY",
+    "step": "3j"
+  },
+  "J.21.21": {
+    "verdict": "DENY",
+    "step": "3l"
+  },
+  "J.21.22": {
+    "verdict": "DENY",
+    "step": "3k"
+  },
+  "J.21.23": "PERMIT",
+  "J.22.1": "PERMIT",
+  "J.22.2": "PERMIT",
+  "J.22.3": {
+    "verdict": "DENY",
+    "step": "6b"
+  },
+  "J.22.4": "PERMIT",
+  "J.22.5": {
+    "verdict": "DENY",
+    "step": "6b"
+  },
+  "J.22.6": {
+    "verdict": "DENY",
+    "step": "6b"
+  },
+  "J.22.7": "PERMIT",
+  "J.22.8": {
+    "verdict": "DENY",
+    "step": "4p3"
+  },
+  "J.22.9": {
+    "verdict": "DENY",
+    "step": "6b"
+  },
+  "J.22.10": "PERMIT",
+  "J.22.11": {
+    "verdict": "DENY",
+    "step": "4p2"
+  },
+  "J.22.12": {
+    "verdict": "DENY",
+    "step": "6b"
+  },
+  "J.22.13": "PERMIT",
+  "J.22.14": {
+    "verdict": "DENY",
+    "step": "4p2"
+  },
+  "J.22.15": {
+    "verdict": "DENY",
+    "step": "4p2"
+  },
+  "J.22.16": {
+    "verdict": "DENY",
+    "step": "4p2"
+  },
+  "J.22.17": "PERMIT",
+  "J.22.18": {
+    "verdict": "DENY",
+    "step": "3n"
+  },
+  "J.22.19": {
+    "verdict": "DENY",
+    "step": "3n"
+  },
+  "J.22.20": "PERMIT",
+  "J.22.21": "PERMIT",
+  "J.22.22": {
+    "verdict": "DENY",
+    "step": "6b"
+  },
+  "J.22.23": {
+    "verdict": "DENY",
+    "step": "3n"
+  },
+  "J.23.1": {
+    "verdict": "DENY",
+    "step": "1"
+  },
+  "J.23.2": {
+    "verdict": "DENY",
+    "step": "2a"
+  },
+  "J.23.3": {
+    "verdict": "DENY",
+    "step": "2b"
+  },
+  "J.23.4": {
+    "verdict": "DENY",
+    "step": "3b"
+  },
+  "J.24.1": {
+    "verdict": "DENY",
+    "step": "2c"
+  },
+  "J.24.2": {
+    "verdict": "DENY",
+    "step": "4b1"
+  },
+  "J.24.3": {
+    "verdict": "DENY",
+    "step": "4b2"
+  },
+  "J.24.4": {
+    "verdict": "DENY",
+    "step": "4b4"
+  },
+  "J.24.5": {
+    "verdict": "DENY",
+    "step": "4b4"
+  },
+  "J.24.6": {
+    "verdict": "DENY",
+    "step": "4b5"
+  },
+  "J.24.7": {
+    "verdict": "DENY",
+    "step": "4b5"
+  },
+  "J.24.8": {
+    "verdict": "DENY",
+    "step": "4b5"
+  },
+  "J.24.9": {
+    "verdict": "DENY",
+    "step": "4b"
+  },
+  "J.24.10": {
+    "verdict": "DENY",
+    "step": "4b2"
+  },
+  "J.24.11": {
+    "verdict": "DENY",
+    "step": "4b2"
+  },
+  "J.25.1": "PERMIT",
+  "J.25.2": {
+    "verdict": "DENY",
+    "step": "6b"
+  },
+  "J.25.3": {
+    "verdict": "DENY",
+    "step": "4n"
+  },
+  "J.25.4": {
+    "verdict": "DENY",
+    "step": "4n"
+  },
+  "J.25.5": {
+    "verdict": "DENY",
+    "step": "4n"
+  },
+  "J.25.6": {
+    "verdict": "DENY",
+    "step": "4n"
+  },
+  "J.25.7": {
+    "verdict": "DENY",
+    "step": "3m"
+  },
+  "J.25.8": {
+    "verdict": "DENY",
+    "step": "4n"
+  },
+  "J.25.9": {
+    "verdict": "DENY",
+    "step": "3m"
+  },
+  "J.25.10": {
+    "verdict": "DENY",
+    "step": "4b3"
+  },
+  "J.26.1": {
+    "verdict": "DENY",
+    "step": "6b"
+  },
+  "J.26.2": {
+    "verdict": "DENY",
+    "step": "6b"
+  },
+  "J.26.3": {
+    "verdict": "DENY",
+    "step": "6b"
+  },
+  "J.26.4": {
+    "verdict": "DENY",
+    "step": "6b"
+  },
+  "J.26.5": {
+    "verdict": "DENY",
+    "step": "6b"
+  },
+  "J.26.6": {
+    "verdict": "DENY",
+    "step": "6b"
+  },
+  "J.26.7": {
+    "verdict": "DENY",
+    "step": "6b"
+  },
+  "J.26.8": {
+    "verdict": "DENY",
+    "step": "6b"
+  },
+  "J.26.9": {
+    "verdict": "DENY",
+    "step": "6b"
+  },
+  "J.26.10": "PERMIT",
+  "J.26.11": "PERMIT",
+  "J.26.12": "PERMIT",
+  "J.27.1": "PERMIT",
+  "J.27.2": "PERMIT",
+  "J.27.3": "PERMIT",
+  "J.27.4": "PERMIT",
+  "J.27.5": {
+    "verdict": "DENY",
+    "step": "6c"
+  },
+  "J.27.6": "PERMIT"
+}

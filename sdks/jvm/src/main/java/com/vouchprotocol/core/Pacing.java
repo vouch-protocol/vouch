@@ -146,7 +146,7 @@ public final class Pacing {
         return answer.get(member);
     }
 
-    static String sign(VouchAgent signer, Object credential, Instant now) {
+    static String sign(AgentIdentity signer, Object credential, Instant now) {
         return GuardNative.write(LimitRules.withProof(signer, GuardNative.object(credential), now));
     }
 
@@ -182,12 +182,12 @@ public final class Pacing {
      * @param record the record
      * @return the endorsement credential
      */
-    public static String endorseEpoch(VouchAgent holder, String record) {
+    public static String endorseEpoch(AgentIdentity holder, String record) {
         return endorseEpoch(holder, record, null);
     }
 
-    /** {@link #endorseEpoch(VouchAgent, String)} valid from a given time. */
-    public static String endorseEpoch(VouchAgent holder, String record, Instant validFrom) {
+    /** {@link #endorseEpoch(AgentIdentity, String)} valid from a given time. */
+    public static String endorseEpoch(AgentIdentity holder, String record, Instant validFrom) {
         Instant now = validFrom == null ? Instant.now() : validFrom;
         return sign(holder, ask(LimitRules.with(
                 map("fn", "pacing.pace.endorseEpoch", "holder", holder.did(), "validFrom", LimitRules.time(now)),
@@ -310,13 +310,13 @@ public final class Pacing {
      * @param hardwareAttestation the device's evidence, a JSON object, carried as given
      * @return the enrollment credential
      */
-    public static String enrollCensusDevice(VouchAgent operator, String deviceDid, String deviceId,
+    public static String enrollCensusDevice(AgentIdentity operator, String deviceDid, String deviceId,
             String hardwareAttestation) {
         return enrollCensusDevice(operator, deviceDid, deviceId, hardwareAttestation, null, null);
     }
 
-    /** {@link #enrollCensusDevice(VouchAgent, String, String, String)} with a device class and a time. */
-    public static String enrollCensusDevice(VouchAgent operator, String deviceDid, String deviceId,
+    /** {@link #enrollCensusDevice(AgentIdentity, String, String, String)} with a device class and a time. */
+    public static String enrollCensusDevice(AgentIdentity operator, String deviceDid, String deviceId,
             String hardwareAttestation, String deviceClass, Instant validFrom) {
         Instant now = validFrom == null ? Instant.now() : validFrom;
         return sign(operator, ask(LimitRules.with(
@@ -337,7 +337,7 @@ public final class Pacing {
      * @param censusCommitment the digest of the census it takes the device from, or null
      * @return the decommission credential
      */
-    public static String decommissionCensusDevice(VouchAgent operator, String deviceDid, String period,
+    public static String decommissionCensusDevice(AgentIdentity operator, String deviceDid, String period,
             String reason, String censusCommitment) {
         Instant now = Instant.now();
         return sign(operator, ask(GuardNative.write(LimitRules.request("fn", "pacing.census.decommissionDevice",

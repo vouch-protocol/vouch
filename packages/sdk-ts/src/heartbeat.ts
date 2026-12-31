@@ -28,6 +28,7 @@
 import * as crypto from 'crypto';
 
 import { core, coreJson } from './core';
+import { jobPassContext, jobRule, jobTime, sessionKeyOf, sessionProof as sessionProofFor } from './job';
 import { encodeEd25519Public } from './multikey';
 import type { Signer } from './signer';
 
@@ -50,6 +51,7 @@ function rules(request: Json): Json {
     return coreJson(core().heartbeatRules, request);
   } catch (e) {
     const message = e instanceof Error ? e.message : String(e);
+    // core-wasm 4.4.0 puts "json error: " in front; removable once sdk-ts needs core-wasm 4.4.1 or later.
     throw new Error(message.replace(/^json error: /, ''));
   }
 }
@@ -217,11 +219,12 @@ export class HeartbeatSession {
     this.keepStep({ type: 'record', actions: [action] });
   }
 
-  /** Record one call the agent made, for the activity summary. */
-  recordApiCall(endpoint: string, opts: { tokens?: number; resource?: string; drift?: number } = {}): void {
+  /** Record one call the agent made, for the activity summary. The next heartbeat's lastCallAt is now. */
+  recordApiCall(endpoint: string, opts: { tokens?: number; resource?: string } = {}): void {
     this.keepStep({
       type: 'record',
-      calls: [{ endpoint, tokens: opts.tokens ?? 0, resource: opts.resource ?? null, drift: opts.drift ?? null }],
+      calls: [{ endpoint, tokens: opts.tokens ?? 0, resource: opts.resource ?? null }],
+      now: nowText(),
     });
   }
 
@@ -239,10 +242,33 @@ export class HeartbeatSession {
     return done.request as Json;
   }
 
-  /** The next heartbeat, signed. Send it to the vitals service. */
-  async build(): Promise<Json> {
+  /**
+   * The session key this session's job passes name, and the commitment to its
+   * restart secret, for its first heartbeat; with `predecessorReveal`, the
+   * restart secret of the session it follows. Only before the first heartbeat.
+   * @internal
+   */
+  _setJobKey(sessionKey: string, restartCommitment: string, predecessorReveal?: string): void {
+    const event: Json = { type: 'jobKey', sessionKey, restartCommitment };
+    if (predecessorReveal !== undefined) event.predecessorReveal = predecessorReveal;
+    this.keepStep(event);
+  }
+
+  /** The session this one follows, or null. @internal */
+  get _follows(): string | null {
+    const before = this.view().predecessor as Json | string | null | undefined;
+    return before && typeof before === 'object' ? ((before.session as string) ?? null) : null;
+  }
+
+  /**
+   * The next heartbeat, signed. Send it to the vitals service. With `end`, it
+   * is the session's signed last heartbeat.
+   */
+  async build(opts: { end?: boolean } = {}): Promise<Json> {
     const { commitment, reveal, fresh } = this.chain.peek();
-    const out = this.step({ type: 'build', now: nowText(), commitment, reveal });
+    const event: Json = { type: 'build', now: nowText(), commitment, reveal };
+    if (opts.end) event.end = true;
+    const out = this.step(event);
     const heartbeat = await this.finish(out);
     this.chain.keep(fresh);
     return heartbeat;
@@ -418,14 +444,35 @@ export class Vitals {
   }
 }
 
-/** Where the heartbeat timer sends: a vitals service in this program, or your own sender. */
-export type HeartbeatTarget = Vitals | { did: string; send: (heartbeat: Json) => Promise<Json> };
+/**
+ * Where the heartbeat timer sends: a vitals service in this program, or your
+ * own sender. `askJobPass`, when given, sends a job pass request and the
+ * card it is for to the vitals service (`POST /job-pass`) and gives back its
+ * answer; `vitalsAt`
+ * makes a sender with both.
+ */
+export type HeartbeatTarget =
+  | Vitals
+  | {
+      did: string;
+      send: (heartbeat: Json) => Promise<Json>;
+      askJobPass?: (request: Json, card: Json) => Promise<Json>;
+    };
 
 interface Beats {
   session: HeartbeatSession;
   livePass: Json | null;
   timer: { stop: () => void } | null;
   resend: boolean;
+  /**
+   * The current session's job key: its session id, the session key's seed
+   * and its restart secret. Made here, in memory, and never saved. A new
+   * session gets new ones.
+   */
+  job: { sessionId: string; seed: Uint8Array; restart: string } | null;
+  card: Json | null;
+  target: HeartbeatTarget | null;
+  jobPass: Json | null;
 }
 
 /** The longest wait a JavaScript timer keeps (about 24 days). */
@@ -433,6 +480,33 @@ const MAX_TIMER_MS = 2 ** 31 - 1;
 
 const beatsByDid = new Map<string, Beats>();
 const endedSessions = new Map<string, string>();
+/** The restart secret of each ended session that had a job key. */
+const endedSecrets = new Map<string, { sessionId: string; secret: string }>();
+/** The signed last heartbeat on its way, so a new session opens after it. */
+const lastBeats = new Map<string, Promise<unknown>>();
+
+/**
+ * Give the session its job key before its first heartbeat, when the card is
+ * counted at a vitals service. A session that follows one this program ended
+ * shows that one's restart secret.
+ */
+function keyTheSession(identity: { did: string }, beats: Beats): void {
+  const session = beats.session;
+  if (!beats.card || !jobPassContext(beats.card) || session.intervalIndex !== 0) return;
+  if (beats.job?.sessionId === session.sessionId) return;
+  const seed = new Uint8Array(crypto.randomBytes(32));
+  const restart = core().canarySecret();
+  const follows = session._follows;
+  const ended = endedSecrets.get(identity.did);
+  const before =
+    follows !== null && beats.job && follows === beats.job.sessionId
+      ? beats.job.restart
+      : follows !== null && ended?.sessionId === follows
+        ? ended.secret
+        : undefined;
+  session._setJobKey(sessionKeyOf(seed), core().canaryCommitment(restart), before);
+  beats.job = { sessionId: session.sessionId, seed, restart };
+}
 
 function beatsFor(identity: HeartbeatIdentity, to: string | string[]): Beats {
   let beats = beatsByDid.get(identity.did);
@@ -441,14 +515,24 @@ function beatsFor(identity: HeartbeatIdentity, to: string | string[]): Beats {
     return beats;
   }
   const session = new HeartbeatSession(identity, to, endedSessions.get(identity.did));
-  beats = { session, livePass: null, timer: null, resend: false };
+  beats = {
+    session,
+    livePass: null,
+    timer: null,
+    resend: false,
+    job: null,
+    card: null,
+    target: null,
+    jobPass: null,
+  };
   beatsByDid.set(identity.did, beats);
   return beats;
 }
 
-async function beat(beats: Beats, target: HeartbeatTarget): Promise<string | null> {
+async function beat(beats: Beats, target: HeartbeatTarget, did: string): Promise<string | null> {
   let heartbeat: Json;
   try {
+    if (!beats.resend) keyTheSession({ did }, beats);
     heartbeat = beats.resend ? await beats.session.retry() : await beats.session.build();
   } catch (e) {
     return e instanceof Error ? e.message : String(e);
@@ -478,7 +562,7 @@ async function beat(beats: Beats, target: HeartbeatTarget): Promise<string | nul
   return 'the answer carries no live pass';
 }
 
-/** See `Agent.heartbeat`. */
+/** See `AgentIdentity.heartbeat`. */
 export async function heartbeat(
   identity: HeartbeatIdentity,
   opts: { to: string | string[]; retry?: boolean },
@@ -492,11 +576,11 @@ export async function heartbeat(
   return opts.retry ? beats.session.retry() : beats.session.build();
 }
 
-/** See `Agent.startHeartbeats`. */
+/** See `AgentIdentity.startHeartbeats`. */
 export async function startHeartbeats(
   identity: HeartbeatIdentity,
   target: HeartbeatTarget,
-  opts: { every?: number; onProblem?: (problem: string) => void } = {},
+  opts: { every?: number; onProblem?: (problem: string) => void; card?: Json } = {},
 ): Promise<void> {
   const every = opts.every ?? 60;
   if (!(typeof every === 'number' && Number.isFinite(every) && every > 0)) {
@@ -505,8 +589,13 @@ export async function startHeartbeats(
   if (every * 1000 > MAX_TIMER_MS) {
     throw new Error(`every must be at most ${Math.floor(MAX_TIMER_MS / 1000)} seconds`);
   }
+  await lastBeats.get(identity.did);
+  lastBeats.delete(identity.did);
   const beats = beatsFor(identity, target.did);
   if (beats.timer) throw new Error("This agent's heartbeats already run on a timer");
+  beats.card = opts.card ?? null;
+  beats.target = target;
+  beats.jobPass = null;
   let stopped = false;
   let handle: ReturnType<typeof setTimeout> | null = null;
   beats.timer = {
@@ -525,11 +614,11 @@ export async function startHeartbeats(
       }
     }
   };
-  tell(await beat(beats, target));
+  tell(await beat(beats, target, identity.did));
   const schedule = (): void => {
     if (stopped) return;
     handle = setTimeout(() => {
-      void beat(beats, target)
+      void beat(beats, target, identity.did)
         .catch((e: unknown) => (e instanceof Error ? e.message : String(e)))
         .then((p) => {
           tell(p);
@@ -541,19 +630,159 @@ export async function startHeartbeats(
   schedule();
 }
 
-/** See `Agent.stopHeartbeats`. */
+/** See `AgentIdentity.stopHeartbeats`. */
 export function stopHeartbeats(identity: HeartbeatIdentity): void {
   const beats = beatsByDid.get(identity.did);
   if (!beats) return;
   beatsByDid.delete(identity.did);
   beats.timer?.stop();
   endedSessions.set(identity.did, beats.session.sessionId);
+  const job = beats.job;
+  if (job && job.sessionId === beats.session.sessionId) {
+    endedSecrets.set(identity.did, { sessionId: job.sessionId, secret: job.restart });
+    // The session's signed last heartbeat, best effort: without it the
+    // session lapses as before.
+    const target = beats.target;
+    if (target && beats.session.intervalIndex > 0 && !beats.resend) {
+      const sent = beats.session
+        .build({ end: true })
+        .then((last) => (target instanceof Vitals ? target.answer(last) : target.send(last)))
+        .catch(() => undefined);
+      lastBeats.set(identity.did, sent);
+    }
+  }
 }
 
-/** See `Agent.livePass`. */
+/** See `AgentIdentity.livePass`. */
 export function livePassOf(identity: HeartbeatIdentity): Json | null {
   const latest = beatsByDid.get(identity.did)?.livePass;
   if (!latest) return null;
   const until = Date.parse(String(latest.validUntil));
   return Number.isFinite(until) && until > Date.now() ? latest : null;
+}
+
+/** A job pass with less than this many seconds left is renewed before use. */
+const JOB_PASS_RENEW_SECONDS = 10;
+
+function secondsLeft(pass: Json | null): number {
+  if (!pass) return 0;
+  const until = Date.parse(String(pass.validUntil));
+  return Number.isFinite(until) ? (until - Date.now()) / 1000 : 0;
+}
+
+/** See `Agent.jobPass`. */
+export async function jobPassOf(identity: HeartbeatIdentity): Promise<Json | null> {
+  const beats = beatsByDid.get(identity.did);
+  if (!beats || !beats.timer || !beats.card || !beats.target) return null;
+  if (secondsLeft(beats.jobPass) > JOB_PASS_RENEW_SECONDS) return beats.jobPass;
+  const context = jobPassContext(beats.card);
+  const target = beats.target;
+  if (!context || target instanceof Vitals || !target.askJobPass || target.did !== context.vitals) {
+    return null;
+  }
+  const job = beats.job;
+  // The key the session's first heartbeat named, for this very session.
+  if (!job || job.sessionId !== beats.session.sessionId) return null;
+  const key = sessionKeyOf(job.seed);
+  const made = jobRule<{ request: Json; toSign: string }>('job.passRequestToSign', {
+    agent: identity.did,
+    sessionId: job.sessionId,
+    sessionKey: key,
+    card: context.cardDigest,
+    created: jobTime(),
+  });
+  const signature = await identity.signer.signBytes(new Uint8Array(Buffer.from(made.toSign, 'hex')));
+  const { request } = jobRule<{ request: Json }>('job.passRequestAttach', {
+    request: made.request,
+    signature: Buffer.from(signature).toString('hex'),
+  });
+  let answer: Json;
+  try {
+    answer = await target.askJobPass(request, beats.card);
+  } catch {
+    return null;
+  }
+  const got = answer.jobPass as Json | undefined;
+  const subject = got?.credentialSubject as Json | undefined;
+  const issuer = got?.issuer;
+  // Only a pass for this agent, its session key and this card is kept.
+  if (
+    !got ||
+    !subject ||
+    subject.id !== identity.did ||
+    subject.sessionKey !== key ||
+    subject.job !== context.cardDigest ||
+    !Array.isArray(issuer) ||
+    issuer.length !== 1 ||
+    issuer[0] !== context.vitals
+  ) {
+    return null;
+  }
+  beats.jobPass = got;
+  return got;
+}
+
+/** See `Agent.sessionProof`. */
+export function sessionProofOf(identity: HeartbeatIdentity, credential: Json): Json | null {
+  const job = beatsByDid.get(identity.did)?.job;
+  return job ? sessionProofFor(credential, job.seed) : null;
+}
+
+/**
+ * A heartbeat target for the vitals service at `url` (`http://` or
+ * `https://`), whose DID is `did`: you pin it, from the card
+ * (`countedAt.vitals`) or from what `vouch vitals` prints when it starts.
+ * It sends heartbeats to `POST /heartbeat` and job pass requests to
+ * `POST /job-pass`.
+ *
+ * @example
+ * ```ts
+ * import { AgentIdentity, vitalsAt } from '@vouch-protocol-official/sdk';
+ *
+ * // The vitals service's did:key: the card's countedAt.vitals.
+ * const vitals = await AgentIdentity.create(undefined, { persist: false });
+ * const target = vitalsAt('http://127.0.0.1:8090', vitals.did);
+ * console.log(target.did === vitals.did); // true
+ * // Then: await agent.startHeartbeats(target, { card });
+ * ```
+ */
+export function vitalsAt(
+  url: string,
+  did: string,
+  opts: { timeoutMs?: number } = {},
+): {
+  did: string;
+  send: (heartbeat: Json) => Promise<Json>;
+  askJobPass: (request: Json, card: Json) => Promise<Json>;
+} {
+  if (!/^https?:\/\//.test(url)) throw new Error("the vitals service's address must start with http:// or https://");
+  if (!did.startsWith('did:key:')) throw new Error('the vitals service must be a did:key');
+  const base = url.replace(/\/+$/, '').replace(/\/heartbeat$/, '');
+  const timeoutMs = opts.timeoutMs ?? 10_000;
+  const post = async (path: string, body: Json, okOnly: boolean): Promise<Json> => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const response = await fetch(base + path, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+        redirect: 'manual',
+        signal: controller.signal,
+      });
+      if (okOnly && !response.ok) throw new Error(`the vitals service answered ${response.status}`);
+      const reply: unknown = await response.json();
+      if (reply === null || typeof reply !== 'object' || Array.isArray(reply)) {
+        throw new Error("the vitals service's answer is not an object");
+      }
+      return reply as Json;
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+  return {
+    did,
+    send: (heartbeat) => post('/heartbeat', heartbeat, true),
+    askJobPass: (request, card) => post('/job-pass', { request, jobCard: card }, false),
+  };
 }

@@ -41,6 +41,7 @@ const PARTIES: Party[] = [
     chips: [
       { id: 'organisations', label: 'Organisation', line: 'root of trust' },
       { id: 'delegation', label: 'Grants', line: 'what an agent may do' },
+      { id: 'swarms', label: 'Job cards', line: 'one yes for the job' },
       { id: 'revocation', label: 'Revocation', line: 'stop an agent' },
       { id: 'spending', label: 'Spending limits', line: 'a cap that holds' },
       { id: 'risky-actions', label: 'Risky actions', line: 'wait, then act' },
@@ -68,6 +69,7 @@ const PARTIES: Party[] = [
       { id: 'keys', label: 'Keys', line: 'never leave it' },
       { id: 'signing', label: 'Signing', line: 'every call' },
       { id: 'heartbeats', label: 'Heartbeats', line: '"still me"' },
+      { id: 'long-sessions', label: 'Long sessions', line: 'trusted all night' },
       { id: 'connect', label: 'vouch connect', line: 'for AI assistants' },
       { id: 'mcp-signer', label: 'MCP signer', line: 'signs for a model' },
       { id: 'sidecar', label: 'Sidecar', line: 'any language' },
@@ -117,7 +119,7 @@ const MOVES: Move[] = [
     label: 'grant',
     detail: 'what it may do, and until when',
     phoneDetail: 'what it may do, until when',
-    lit: ['identity', 'organisations', 'delegation', 'spending'],
+    lit: ['identity', 'organisations', 'delegation', 'spending', 'swarms'],
   },
   {
     from: 1,
@@ -125,7 +127,7 @@ const MOVES: Move[] = [
     label: 'signed call',
     detail: 'with its grant attached',
     phoneDetail: 'grant attached',
-    lit: ['identity', 'replicas', 'signing', 'trust', 'delegation', 'keys', 'policy', 'guards', 'connect', 'mcp-signer', 'sidecar', 'post-quantum'],
+    lit: ['identity', 'replicas', 'signing', 'trust', 'delegation', 'keys', 'policy', 'guards', 'connect', 'mcp-signer', 'sidecar', 'post-quantum', 'swarms'],
   },
   {
     from: 2,
@@ -134,7 +136,7 @@ const MOVES: Move[] = [
     detail: 'a refusal says why',
     phoneLabel: 'yes or no',
     phoneDetail: 'no says why',
-    lit: ['policy', 'guards', 'audit', 'refusals', 'spending', 'risky-actions'],
+    lit: ['policy', 'guards', 'audit', 'refusals', 'spending', 'risky-actions', 'swarms', 'long-sessions'],
   },
   {
     from: 1,
@@ -142,9 +144,9 @@ const MOVES: Move[] = [
     label: 'heartbeat',
     detail: 'every minute: "still me"',
     phoneDetail: 'every minute',
-    lit: ['heartbeats', 'replicas'],
+    lit: ['heartbeats', 'replicas', 'long-sessions'],
   },
-  { from: 0, to: 2, label: 'stop list', detail: 'agents it no longer trusts', lit: ['revocation'] },
+  { from: 0, to: 2, label: 'stop list', detail: 'agents it no longer trusts', lit: ['revocation', 'long-sessions'] },
 ];
 
 interface Layout {

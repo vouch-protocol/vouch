@@ -7,7 +7,7 @@ import { generateText, jsonSchema, stepCountIs, tool } from 'ai';
 import { MockLanguageModelV3 } from 'ai/test';
 
 import {
-  Agent,
+  AgentIdentity,
   AiSdkSigningRefused,
   Guard,
   MemoryReplayStore,
@@ -19,6 +19,7 @@ import {
   signAiSdkTools,
 } from '../src';
 import { Under, sameValue } from '../src/operator-grant';
+import { withRealDefaults } from './pq-defaults-helper';
 
 const usage = {
   inputTokens: { total: 1, noCache: 1, cacheRead: 0, cacheWrite: 0 },
@@ -71,8 +72,8 @@ function readDayTool(ran: string[]) {
 }
 
 async function people() {
-  const root = await Agent.create(undefined, { persist: false });
-  const agent = await Agent.create(undefined, { persist: false });
+  const root = await AgentIdentity.create(undefined, { persist: false });
+  const agent = await AgentIdentity.create(undefined, { persist: false });
   const grant = await root.delegate({
     action: 'readDay',
     target: 'calendar',
@@ -84,7 +85,7 @@ async function people() {
 
 describe('signAiSdkTools', () => {
   test('a call is signed before it runs, and a guard accepts it', async () => {
-    const agent = await Agent.create(undefined, { persist: false });
+    const agent = await AgentIdentity.create(undefined, { persist: false });
     const ran: string[] = [];
     const signed: Array<Record<string, unknown>> = [];
     const tools = signAiSdkTools(
@@ -111,7 +112,7 @@ describe('signAiSdkTools', () => {
   });
 
   test('the tool gets its own credential in the call options', async () => {
-    const agent = await Agent.create(undefined, { persist: false });
+    const agent = await AgentIdentity.create(undefined, { persist: false });
     let got: unknown;
     const tools = signAiSdkTools(
       {
@@ -135,7 +136,7 @@ describe('signAiSdkTools', () => {
     const ran: string[] = [];
     const tools = signAiSdkTools(
       { readDay: readDayTool(ran) },
-      { signer: agent, parent: grant, resource: 'calendar:{user}/{day}' },
+      { signer: agent, parentCredential: grant, resource: 'calendar:{user}/{day}' },
     );
     const inside = modelCalling('readDay', { user: 'alice', day: 'mon' });
     await generateText({ model: inside.model, tools, prompt: 'p', stopWhen: stepCountIs(2) });
@@ -151,7 +152,7 @@ describe('signAiSdkTools', () => {
     const ran: string[] = [];
     const tools = signAiSdkTools(
       { readDay: readDayTool(ran) },
-      { signer: agent, parent: grant, resource: 'calendar:{user}/{day}', onRefused: 'throw' },
+      { signer: agent, parentCredential: grant, resource: 'calendar:{user}/{day}', onRefused: 'throw' },
     );
     await expect(
       (tools.readDay as unknown as { execute: (i: unknown, o: unknown) => Promise<unknown> }).execute(
@@ -165,7 +166,7 @@ describe('signAiSdkTools', () => {
   test('a template naming a missing field is refused, never run unsigned', async () => {
     const { agent, grant } = await people();
     const ran: string[] = [];
-    const tools = signAiSdkTools({ readDay: readDayTool(ran) }, { signer: agent, parent: grant, resource: 'calendar:{who}' });
+    const tools = signAiSdkTools({ readDay: readDayTool(ran) }, { signer: agent, parentCredential: grant, resource: 'calendar:{who}' });
     const out = await (tools.readDay as unknown as { execute: (i: unknown, o: unknown) => Promise<unknown> }).execute(
       { user: 'alice', day: 'mon' },
       {},
@@ -187,8 +188,8 @@ describe('signAiSdkTools', () => {
   });
 
   test('amounts: carried, required under maxSpend, capped', async () => {
-    const root = await Agent.create(undefined, { persist: false });
-    const agent = await Agent.create(undefined, { persist: false });
+    const root = await AgentIdentity.create(undefined, { persist: false });
+    const agent = await AgentIdentity.create(undefined, { persist: false });
     const grant = await root.sign({
       intent: { action: 'pay', target: 'bank', resource: 'invoices', delegatee: agent.did, policy: { maxSpend: 100 } } as never,
     });
@@ -205,20 +206,20 @@ describe('signAiSdkTools', () => {
     const seen: Array<Record<string, unknown>> = [];
     const capped = signAiSdkTools(
       { pay },
-      { signer: agent, parent: grant, resource: 'invoices/{id}', amount: 'total', onSigned: (c) => seen.push(c as never) },
+      { signer: agent, parentCredential: grant, resource: 'invoices/{id}', amount: 'total', onSigned: (c) => seen.push(c as never) },
     );
     expect(await call(capped, { id: '1', total: 60 })).toBe('paid');
     expect(((seen[0].credentialSubject as { intent: Record<string, unknown> }).intent).amount).toBe(60);
     expect(String(await call(capped, { id: '2', total: 101 }))).toMatch(/^Refused by Vouch Protocol/);
     expect(String(await call(capped, { id: '3', total: -1 }))).toMatch(/finite number/);
     expect(String(await call(capped, { id: '4', total: '60' }))).toMatch(/finite number/);
-    const noAmount = signAiSdkTools({ pay }, { signer: agent, parent: grant, resource: 'invoices/{id}' });
+    const noAmount = signAiSdkTools({ pay }, { signer: agent, parentCredential: grant, resource: 'invoices/{id}' });
     expect(String(await call(noAmount, { id: '5', total: 1 }))).toMatch(/maxSpend/);
     expect(paid).toEqual([60]);
   });
 
   test('bad arguments are refused up front', async () => {
-    const agent = await Agent.create(undefined, { persist: false });
+    const agent = await AgentIdentity.create(undefined, { persist: false });
     expect(() => signAiSdkTools([] as never, { signer: agent })).toThrow(TypeError);
     expect(() => signAiSdkTools({ a: readDayTool([]) }, {} as never)).toThrow(/needs a signer/);
     expect(() => signAiSdkTools({ a: 5 } as never, { signer: agent })).toThrow(/not a tool object/);
@@ -228,7 +229,7 @@ describe('signAiSdkTools', () => {
   });
 
   test('a tool without execute passes through untouched', async () => {
-    const agent = await Agent.create(undefined, { persist: false });
+    const agent = await AgentIdentity.create(undefined, { persist: false });
     const clientSide = tool({ inputSchema: schema });
     const out = signAiSdkTools({ clientSide }, { signer: agent });
     expect(out.clientSide).toBe(clientSide);
@@ -243,7 +244,7 @@ describe('what the signer gives back', () => {
     (tools.readDay as unknown as Execute).execute(input, {});
 
   /** A signer that hands back what `give` makes of the request, never the credential it signs. */
-  function giving(agent: Agent, give: (request: Record<string, unknown>) => Promise<unknown>) {
+  function giving(agent: AgentIdentity, give: (request: Record<string, unknown>) => Promise<unknown>) {
     return { did: agent.did, sign: async (request: Record<string, unknown>) => give(request) } as never;
   }
 
@@ -264,8 +265,8 @@ describe('what the signer gives back', () => {
   const resourceOf = (c: Credential) => ((c.credentialSubject as Credential).intent as Credential).resource;
 
   /** What each kind of signer gives back, and what the refusal says. */
-  async function kinds(agent: Agent) {
-    const other = await Agent.create(undefined, { persist: false });
+  async function kinds(agent: AgentIdentity) {
+    const other = await AgentIdentity.create(undefined, { persist: false });
     const earlier = await agent.sign({ intent: { action: 'readDay', target: 'ai-sdk:tool', resource: 'other-day' } });
     const own = (request: Record<string, unknown>, extra: Record<string, unknown> = {}) =>
       agent.signer.sign({ ...(request as never), ...extra }) as unknown as Promise<Credential>;
@@ -329,7 +330,7 @@ describe('what the signer gives back', () => {
   }
 
   test('each one refuses, to the model and by throwing, and the tool never runs', async () => {
-    const agent = await Agent.create(undefined, { persist: false });
+    const agent = await AgentIdentity.create(undefined, { persist: false });
     for (const [kind, [signer, words]] of Object.entries(await kinds(agent))) {
       const ran: string[] = [];
       const answer = signAiSdkTools({ readDay: readDayTool(ran) }, { signer });
@@ -343,7 +344,7 @@ describe('what the signer gives back', () => {
   });
 
   test('a backend that signs with zeros is refused', async () => {
-    const agent = await Agent.create(undefined, { persist: false });
+    const agent = await AgentIdentity.create(undefined, { persist: false });
     const zeros = Signer.fromBackend(agent.did, await agent.signer.getPublicKeyMultikey(), () => new Uint8Array(64));
     const ran: string[] = [];
     const said = String(await run(signAiSdkTools({ readDay: readDayTool(ran) }, { signer: zeros })));
@@ -364,7 +365,7 @@ describe('what the signer gives back', () => {
       const ran: string[] = [];
       const tools = signAiSdkTools(
         { readDay: readDayTool(ran) },
-        { signer: drops, parent: grant, resource: 'calendar:{user}/{day}' },
+        { signer: drops, parentCredential: grant, resource: 'calendar:{user}/{day}' },
       );
       expect(String(await run(tools, { user, day: 'mon' })), user).toContain(
         'the signer gave back a credential for another call',
@@ -374,7 +375,7 @@ describe('what the signer gives back', () => {
   });
 
   test('the same credential twice: the first call runs, the second is refused', async () => {
-    const agent = await Agent.create(undefined, { persist: false });
+    const agent = await AgentIdentity.create(undefined, { persist: false });
     let kept: unknown;
     const keeps = giving(agent, async (request) => (kept ??= await agent.sign(request as never)));
     const ran: string[] = [];
@@ -390,7 +391,7 @@ describe('what the signer gives back', () => {
   });
 
   test('two calls at once through a signer that reuses one object: each tool gets its own credential', async () => {
-    const agent = await Agent.create(undefined, { persist: false });
+    const agent = await AgentIdentity.create(undefined, { persist: false });
     const shared: Credential = {};
     const reuses = giving(agent, async (request) => {
       const made = (await agent.signer.sign(request as never)) as unknown as Credential;
@@ -417,7 +418,7 @@ describe('what the signer gives back', () => {
   });
 
   test('what the signer changes later, or reads differently, never reaches the tool', async () => {
-    const agent = await Agent.create(undefined, { persist: false });
+    const agent = await AgentIdentity.create(undefined, { persist: false });
     const other = await agent.signer.sign({ intent: { action: 'readDay', target: 'ai-sdk:tool', resource: 'elsewhere' } });
     const otherSubject = (other as unknown as Credential).credentialSubject;
     const changes: Record<string, (made: Credential) => unknown> = {
@@ -474,13 +475,15 @@ describe('what the signer gives back', () => {
     }
   });
 
-  test('an Agent, an adapter around one, and a proof set each run, with one count per credential', async () => {
-    const agent = await Agent.create(undefined, { persist: false });
+  test('an AgentIdentity, an adapter around one, and a proof set each run, with one count per credential', async () => {
+    const agent = await AgentIdentity.create(undefined, { persist: false });
+    // An identity made with its ML-DSA key, as a new identity is by default.
+    const pq = await withRealDefaults(() => AgentIdentity.create(undefined, { persist: false }));
     const signers = {
       agent,
-      'an adapter that calls Agent.sign': giving(agent, async (request) => agent.sign(request as never)),
-      'a proof set': { did: agent.did, signer: agent.signer, sign: (o: never) => agent.signer.signHybrid(o) },
-      'a proof set, the key read from the DID': giving(agent, async (request) => agent.signer.signHybrid(request as never)),
+      'an adapter that calls AgentIdentity.sign': giving(agent, async (request) => agent.sign(request as never)),
+      'a proof set': { did: pq.did, signer: pq.signer, sign: (o: never) => pq.signer.signPostQuantum(o) },
+      'a proof set, the key read from the DID': giving(pq, async (request) => pq.signer.signPostQuantum(request as never)),
     } as Record<string, never>;
     for (const [kind, signer] of Object.entries(signers)) {
       const ran: string[] = [];
@@ -493,7 +496,7 @@ describe('what the signer gives back', () => {
   });
 
   test('the list of credentials given is one for the whole process, kept until each runs out', async () => {
-    const agent = await Agent.create(undefined, { persist: false });
+    const agent = await AgentIdentity.create(undefined, { persist: false });
     const list = (globalThis as unknown as Record<symbol, { most: number; floor?: bigint; ids: Map<string, unknown> }>)[
       Symbol.for('vouch-protocol.credentials-signers-gave.v1')
     ];
@@ -541,7 +544,7 @@ describe('what the signer gives back', () => {
     const seen: Array<Record<string, unknown>> = [];
     const tools = signAiSdkTools(
       { readDay: readDayTool(ran) },
-      { signer: agent, parent: grant, resource: 'calendar:{user}/{day}', onSigned: (c) => seen.push(c as never) },
+      { signer: agent, parentCredential: grant, resource: 'calendar:{user}/{day}', onSigned: (c) => seen.push(c as never) },
     );
     expect(await run(tools)).toBe('free on mon');
     expect(await run(tools)).toBe('free on mon');
@@ -551,10 +554,10 @@ describe('what the signer gives back', () => {
   });
 
   test('one credential never runs two calls that overlap, whatever the signer keeps', async () => {
-    const agent = await Agent.create(undefined, { persist: false });
+    const agent = await AgentIdentity.create(undefined, { persist: false });
     const around = {
       'a plain signer': (opts: never) => agent.signer.sign(opts),
-      'an Agent': (opts: never) => agent.sign(opts),
+      'an AgentIdentity': (opts: never) => agent.sign(opts),
     };
     for (const [kind, inner] of Object.entries(around)) {
       // Gives back the very credential it made for an intent each time that
@@ -596,8 +599,8 @@ describe('what the signer gives back', () => {
     }
   });
 
-  test('an adapter around an Agent uses its credential once, and only the copy the Agent gave', async () => {
-    const agent = await Agent.create(undefined, { persist: false });
+  test('an adapter around an AgentIdentity uses its credential once, and only the copy the AgentIdentity gave', async () => {
+    const agent = await AgentIdentity.create(undefined, { persist: false });
     const given: unknown[] = [];
     const adapter = (change: (made: unknown) => unknown) =>
       giving(agent, async (request) => {
@@ -610,7 +613,7 @@ describe('what the signer gives back', () => {
       signAiSdkTools({ readDay: readDayTool(ran) }, { signer: adapter(change), resource: '{user}/{day}' });
     expect(await run(as((made) => made))).toBe('free on mon');
     expect(String(await run(as((made) => JSON.parse(JSON.stringify(made)))))).toContain(
-      'the signer gave back a copy of the credential its Agent made: hand back the very object Agent.sign returned',
+      'the signer gave back a copy of the credential its AgentIdentity made: hand back the very object AgentIdentity.sign returned',
     );
     expect(String(await run(as(() => given[0])))).toContain('the signer gave back a credential it gave before');
     expect(ran).toEqual(['alice/mon']);
@@ -620,7 +623,7 @@ describe('what the signer gives back', () => {
     // The second call is signed as it should be, and its onSigned keeps the
     // credential in an audit list. The signer of the first, still at work,
     // gives back that very credential from the list. Before: both calls ran.
-    const agent = await Agent.create(undefined, { persist: false });
+    const agent = await AgentIdentity.create(undefined, { persist: false });
     const audit: unknown[] = [];
     let secondSigned!: () => void;
     const signedOnce = new Promise<void>((r) => (secondSigned = r));
@@ -671,7 +674,7 @@ describe('the input a tool gets', () => {
   }
 
   test('a getter is read once: the tool gets the value the call was signed for', async () => {
-    const agent = await Agent.create(undefined, { persist: false });
+    const agent = await AgentIdentity.create(undefined, { persist: false });
     let reads = 0;
     const input: Record<string, unknown> = {};
     Object.defineProperty(input, 'id', { enumerable: true, get: () => (++reads === 1 ? 'inv-1' : 'inv-666') });
@@ -682,7 +685,7 @@ describe('the input a tool gets', () => {
   });
 
   test('a change to the input while the signer works never reaches the tool', async () => {
-    const agent = await Agent.create(undefined, { persist: false });
+    const agent = await AgentIdentity.create(undefined, { persist: false });
     const slow = {
       did: agent.did,
       signer: agent.signer,
@@ -705,7 +708,7 @@ describe('the input a tool gets', () => {
   });
 
   test('an input that cannot be copied is refused, and the tool does not run', async () => {
-    const agent = await Agent.create(undefined, { persist: false });
+    const agent = await AgentIdentity.create(undefined, { persist: false });
     const seen: unknown[][] = [];
     const tools = signAiSdkTools({ charge: seeing(seen) }, { signer: agent, resource: 'invoices/{id}' });
     const input: Record<string, unknown> = {};
@@ -747,7 +750,7 @@ describe('the input a tool gets', () => {
       ['a value inside itself', loop, 'input.again.back is a value it is inside', schemaSays],
       ['an input that is a class instance', new Money(5), 'input is a Money object', schemaSays],
     ];
-    const agent = await Agent.create(undefined, { persist: false });
+    const agent = await AgentIdentity.create(undefined, { persist: false });
     for (const [kind, input, where, says] of cases) {
       const seen: unknown[][] = [];
       const tools = signAiSdkTools({ charge: seeing(seen) }, { signer: agent, resource: 'invoices/{id}' });
@@ -758,7 +761,7 @@ describe('the input a tool gets', () => {
   });
 
   test('plain JSON values run: objects with no prototype, lists, and one value in two places', async () => {
-    const agent = await Agent.create(undefined, { persist: false });
+    const agent = await AgentIdentity.create(undefined, { persist: false });
     const seen: unknown[][] = [];
     const tools = signAiSdkTools({ charge: seeing(seen) }, { signer: agent, resource: 'invoices/{id}', onRefused: 'throw' });
     const shared = { note: 'a' };
@@ -799,9 +802,9 @@ describe('the fields of the intent compare as in Python (tests/test_signed_refus
   });
 });
 
-describe('Agent.sign, Agent.delegate, sign() and Under.sign check what comes back', () => {
+describe('AgentIdentity.sign, AgentIdentity.delegate, sign() and Under.sign check what comes back', () => {
   test('they give back a credential checked once, and the same credential is never given twice', async () => {
-    const agent = await Agent.create(undefined, { persist: false });
+    const agent = await AgentIdentity.create(undefined, { persist: false });
     const signed = await agent.sign({ action: 'read', target: 't', resource: 'r' });
     const list = (globalThis as unknown as Record<symbol, { ids: Map<string, unknown> }>)[
       Symbol.for('vouch-protocol.credentials-signers-gave.v1')
@@ -809,10 +812,10 @@ describe('Agent.sign, Agent.delegate, sign() and Under.sign check what comes bac
     expect(list.ids.has(signed.id as string)).toBe(true);
     const keys = await generateIdentity('example.com');
     expect((await sign(keys, { action: 'read', target: 't', resource: 'r' })).issuer).toBe(keys.did);
-    const someone = await Agent.create(undefined, { persist: false });
+    const someone = await AgentIdentity.create(undefined, { persist: false });
     const grant = await agent.delegate({ action: 'read', target: 't', resource: 'r/', to: someone.did });
     expect(list.ids.has(grant.id as string)).toBe(true);
-    const third = await Agent.create(undefined, { persist: false });
+    const third = await AgentIdentity.create(undefined, { persist: false });
     const sub = await someone.delegate({ action: 'read', target: 't', resource: 'r/x/', to: third.did, parentCredential: grant });
     expect(typeof (sub.credentialSubject as unknown as Credential).parentGrantDigest).toBe('string');
     expect((await third.sign({ action: 'read', target: 't', resource: 'r/x/1', parentCredential: [grant, sub] })).issuer).toBe(

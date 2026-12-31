@@ -195,6 +195,10 @@ type BuildHeartbeatOptions struct {
 	MotionDigest    map[string]any
 	IntervalSeconds int
 	ValidFrom       time.Time // zero uses now
+	// PostQuantum says whether the credential carries the ML-DSA proof beside
+	// the Ed25519 one. nil, the default, means yes, so the signer needs its
+	// ML-DSA key. signer.Bool(false) signs with the Ed25519 key alone.
+	PostQuantum *bool
 }
 
 // BuildRobotHeartbeat builds a signed RobotHeartbeatCredential. The robot
@@ -212,7 +216,7 @@ func BuildRobotHeartbeat(robotSigner *signer.Signer, opts BuildHeartbeatOptions)
 	cred, err := build(robotSigner, "build_robot_heartbeat", withParams(map[string]any{
 		"robotDid": robotSigner.DID(), "sessionId": opts.SessionID, "intervalIndex": opts.IntervalIndex,
 		"intervalSeconds": opts.IntervalSeconds, "motionDigest": opts.MotionDigest, "validFrom": iso(issued),
-	}))
+	}), opts.PostQuantum)
 	if err != nil {
 		return nil, &MotionError{strings.TrimPrefix(err.Error(), "robotics: ")}
 	}

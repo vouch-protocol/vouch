@@ -12,7 +12,7 @@ Credential before the tool runs, with the agent's identity. Two ways in:
 
 Use one or the other for a tool, so each call is signed once.
 
-Under a grant (``parent=``) every call is signed as a link of the grant's
+Under a grant (``parent_credential=``) every call is signed as a link of the grant's
 chain. A call outside the grant, over its ``maxSpend``, under an expired
 grant, or with no identity to sign it does not run: the model gets the
 refusal as the tool's answer and the run goes on. Pass
@@ -76,7 +76,7 @@ def sign_tools(
     tools: Sequence[Any],
     *,
     signer: Optional[Signer] = None,
-    parent: Optional[ParentCredential] = None,
+    parent_credential: Optional[ParentCredential] = None,
     action: Optional[ActionField] = None,
     target: Optional[IntentField] = None,
     resource: Optional[IntentField] = None,
@@ -84,7 +84,7 @@ def sign_tools(
     valid_seconds: Optional[int] = None,
     on_signed: Optional[OnSigned] = None,
     on_refused: str = "answer",
-    post_quantum: bool = False,
+    post_quantum: bool = True,
 ) -> List[Any]:
     """Sign every tool in a list for ``Agent(tools=...)``.
 
@@ -106,7 +106,7 @@ def sign_tools(
     signing = CallSigner(
         _FRAMEWORK,
         signer=signer,
-        parent=parent,
+        parent_credential=parent_credential,
         action=action,
         target=target,
         resource=resource,
@@ -141,7 +141,7 @@ def sign_tools(
 def signing_middleware(
     *,
     signer: Optional[Signer] = None,
-    parent: Optional[ParentCredential] = None,
+    parent_credential: Optional[ParentCredential] = None,
     action: Optional[ActionField] = None,
     target: Optional[IntentField] = None,
     resource: Optional[IntentField] = None,
@@ -149,7 +149,7 @@ def signing_middleware(
     valid_seconds: Optional[int] = None,
     on_signed: Optional[OnSigned] = None,
     on_refused: str = "answer",
-    post_quantum: bool = False,
+    post_quantum: bool = True,
 ) -> Callable[..., Any]:
     """Function middleware that signs every function call an agent makes.
 
@@ -168,7 +168,7 @@ def signing_middleware(
         agent = Agent(
             client=client,
             tools=[MCPStreamableHTTPTool(name="calendar", url=url)],
-            middleware=[signing_middleware(parent=grant, resource="calendar:{user}")],
+            middleware=[signing_middleware(parent_credential=grant, resource="calendar:{user}")],
         )
 
     Raises:
@@ -179,7 +179,7 @@ def signing_middleware(
     signing = CallSigner(
         _FRAMEWORK,
         signer=signer,
-        parent=parent,
+        parent_credential=parent_credential,
         action=action,
         target=target,
         resource=resource,

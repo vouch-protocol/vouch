@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "vouch-mcp-signer"
-version = "4.4.0"
+version = "5.0.0"
 description = "Vouch Protocol: verifiable identity and signed permissions for AI agents, MCP tools and robots."
 readme = "README.md"
 requires-python = ">=3.9"
@@ -29,7 +29,7 @@ classifiers = [
 ]
 # The server's code ships in vouch-protocol (vouch.servers.mcp_signer). This
 # package is the name MCP clients and the MCP registry install it by.
-dependencies = ["vouch-protocol[mcp-signer]>=4.4.0"]
+dependencies = ["vouch-protocol[mcp-signer]>=5.0.0"]
 
 [project.urls]
 Homepage = "https://vouch-protocol.org"

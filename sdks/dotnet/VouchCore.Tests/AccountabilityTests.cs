@@ -102,6 +102,7 @@ public class AccountabilityTests
                 ["justification"] = item!["justification"]!.ToJsonString(),
                 ["credential"] = item["credential"]!.ToJsonString(),
                 ["publicKey"] = (string)vector["public_key_b64"]!,
+                ["mldsaPublicKey"] = (string)vector["mldsa_public_multikey"]!,
             };
             if (item["records"] is JsonObject found)
             {
@@ -115,6 +116,126 @@ public class AccountabilityTests
             }
             var got = Parse(Reasoning.VerifyJustification(request.ToJsonString()));
             Assert.Equal((string?)item["expected_reason"], (string?)got["reason"]);
+        }
+    }
+
+    // Reasoned actions and escrow receipts carry two proofs, Ed25519 and
+    // ML-DSA-44, unless the caller opts out on both sides.
+    [Fact]
+    public void Reasoned_records_need_both_proofs()
+    {
+        var vector = Parse(File.ReadAllText(Vectors("justification/vector.json")));
+        var first = vector["sign"]![0]!;
+        string Value(string name) => (string)vector[name]!;
+
+        JsonObject With(JsonObject request, bool keys = false, bool classical = false)
+        {
+            var copy = (JsonObject)request.DeepClone();
+            if (keys)
+            {
+                copy["mldsaSecretKey"] = Value("mldsa_secret_key_b64");
+                copy["mldsaPublicKey"] = Value("mldsa_public_key_b64");
+            }
+            if (classical) copy["postQuantum"] = false;
+            return copy;
+        }
+        // The Ed25519 proof of a record with two, as someone who strips one leaves it.
+        string Stripped(string record)
+        {
+            var copy = Parse(record).AsObject();
+            copy["proof"] = copy["proof"]![0]!.DeepClone();
+            return copy.ToJsonString();
+        }
+        void NeedsKey(Func<string> sign) =>
+            Assert.Contains("holds no post-quantum key", Assert.Throws<VouchException>(() => { sign(); }).Message);
+        string Rules(string rule, JsonObject request)
+        {
+            var copy = (JsonObject)request.DeepClone();
+            copy["fn"] = rule;
+            return Vouch.ReasoningRules(copy.ToJsonString());
+        }
+
+        var action = new JsonObject
+        {
+            ["seed"] = Value("seed_b64"), ["issuerDid"] = Value("did"),
+            ["verificationMethod"] = Value("verification_method"),
+            ["intent"] = first["intent"]!.DeepClone(), ["justification"] = first["justification"]!.DeepClone(),
+            ["validFrom"] = Value("signed_at"), ["credentialId"] = "urn:uuid:1",
+        };
+        NeedsKey(() => Reasoning.SignReasonedAction(action.ToJsonString()));
+        var half = (JsonObject)action.DeepClone();
+        half["mldsaPublicKey"] = Value("mldsa_public_key_b64");
+        Assert.Throws<VouchException>(() => Reasoning.SignReasonedAction(half.ToJsonString()));
+        string both = Reasoning.SignReasonedAction(With(action, keys: true).ToJsonString());
+        Assert.Equal(2, Parse(both)["proof"]!.AsArray().Count);
+        string one = Reasoning.SignReasonedAction(With(action, classical: true).ToJsonString());
+        Assert.IsType<JsonObject>(Parse(one)["proof"]);
+
+        string? Reason(string credential, bool known, bool required)
+        {
+            var request = new JsonObject
+            {
+                ["credential"] = Parse(credential), ["publicKey"] = Value("public_key_b64"), ["requireEscrow"] = false,
+            };
+            if (known) request["mldsaPublicKey"] = Value("mldsa_public_multikey");
+            if (!required) request["requirePostQuantum"] = false;
+            return (string?)Parse(Reasoning.CheckReasonedAction(request.ToJsonString()))["reason"];
+        }
+        Assert.Null(Reason(both, known: true, required: true));
+        foreach (var alone in new[] { one, Stripped(both) })
+        {
+            Assert.Equal("invalid_proof", Reason(alone, known: false, required: true));
+            Assert.Null(Reason(alone, known: false, required: false));
+            Assert.Equal("invalid_proof", Reason(alone, known: true, required: false));
+        }
+        Assert.Equal("invalid_proof", Reason(both, known: false, required: false));
+
+        var shown = new JsonObject
+        {
+            ["justification"] = first["justification"]!.ToJsonString(), ["credential"] = Stripped(both),
+            ["publicKey"] = Value("public_key_b64"),
+        };
+        string? Why() => (string?)Parse(Reasoning.VerifyJustification(shown.ToJsonString()))["reason"];
+        Assert.Equal("invalid_proof", Why());
+        shown["requirePostQuantum"] = false;
+        Assert.NotEqual("invalid_proof", Why());
+        shown["mldsaPublicKey"] = Value("mldsa_public_multikey");
+        Assert.Equal("invalid_proof", Why());
+
+        var reseal = new JsonObject
+        {
+            ["seed"] = Value("seed_b64"), ["issuerDid"] = Value("did"),
+            ["verificationMethod"] = Value("verification_method"), ["intent"] = first["intent"]!.DeepClone(),
+            ["anchors"] = first["justification"]!["evidenceAnchors"]!.DeepClone(),
+            ["now"] = Value("signed_at"), ["credentialId"] = "urn:uuid:2",
+        };
+        NeedsKey(() => Rules("resealIntent", reseal));
+        Assert.IsType<JsonArray>(Parse(Rules("resealIntent", With(reseal, keys: true)))["proof"]);
+        Assert.IsType<JsonObject>(Parse(Rules("resealIntent", With(reseal, classical: true)))["proof"]);
+
+        // The vector's keys stand in for the escrow's.
+        var receipt = new JsonObject
+        {
+            ["escrowSeed"] = Value("seed_b64"), ["escrowDid"] = Value("did"),
+            ["escrowVerificationMethod"] = Value("verification_method"), ["agentDid"] = Value("did"),
+            ["committedDigest"] = (string)first["expected_digest"]!, ["depositedAt"] = Value("signed_at"),
+            ["credentialId"] = "urn:uuid:3",
+        };
+        NeedsKey(() => Rules("buildEscrowReceipt", receipt));
+        string full = Rules("buildEscrowReceipt", With(receipt, keys: true));
+        bool Valid(string signedReceipt, bool known, bool required)
+        {
+            var request = new JsonObject { ["receipt"] = Parse(signedReceipt), ["escrowPublicKey"] = Value("public_key_b64") };
+            if (known) request["escrowMldsaPublicKey"] = Value("mldsa_public_multikey");
+            if (!required) request["requirePostQuantum"] = false;
+            return (bool)Parse(Rules("verifyEscrowReceipt", request))["valid"]!;
+        }
+        Assert.True(Valid(full, known: true, required: true));
+        foreach (var alone in new[] { Rules("buildEscrowReceipt", With(receipt, classical: true)), Stripped(full) })
+        {
+            Assert.False(Valid(alone, known: false, required: true));
+            Assert.True(Valid(alone, known: false, required: false));
+            Assert.False(Valid(alone, known: true, required: false));
         }
     }
 

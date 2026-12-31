@@ -39,19 +39,23 @@ fn killswitch(seed: &[u8], did: &str) -> Value {
     .unwrap()
 }
 
+/// The opt-out: these credentials are signed with the Ed25519 key alone.
+const CLASSICAL: Option<&str> = Some(r#"{"requirePostQuantum": false}"#);
+
 #[test]
 fn facade_empty_key_never_trusts_a_did_key_authority() {
     let (seed, did) = did_key(0x41);
     let ks = killswitch(&seed, &did).to_string();
     // The WASM repro: roboticsVerifyKillswitch(cred, '') used to return the subject.
-    let got = rj::verify_killswitch_credential(&ks, &[], None, None, NOW).unwrap();
+    let got = rj::verify_killswitch_credential(&ks, &[], None, None, NOW, CLASSICAL).unwrap();
     assert_eq!(got, "null");
     // Naming the DID next to an empty key does not make it trusted either.
-    let got = rj::verify_killswitch_credential(&ks, &[], None, Some(&did), NOW).unwrap();
+    let got = rj::verify_killswitch_credential(&ks, &[], None, Some(&did), NOW, CLASSICAL).unwrap();
     assert_eq!(got, "null");
     // Only the trusted-authority list can name it.
     let trusted = json!([did]).to_string();
-    let got = rj::verify_killswitch_credential(&ks, &[], Some(&trusted), None, NOW).unwrap();
+    let got =
+        rj::verify_killswitch_credential(&ks, &[], Some(&trusted), None, NOW, CLASSICAL).unwrap();
     assert_ne!(got, "null");
 }
 
@@ -72,9 +76,15 @@ fn facade_empty_key_access_grant_and_lease_are_refused() {
     )
     .unwrap();
     let req = json!({"grant": grant, "now": NOW}).to_string();
-    assert_eq!(rj::verify_access_grant(&req, &[], NOW).unwrap(), "null");
+    assert_eq!(
+        rj::verify_access_grant(&req, &[], NOW, CLASSICAL).unwrap(),
+        "null"
+    );
     let req = json!({"grant": grant, "now": NOW, "trustedOperators": [did]}).to_string();
-    assert_ne!(rj::verify_access_grant(&req, &[], NOW).unwrap(), "null");
+    assert_ne!(
+        rj::verify_access_grant(&req, &[], NOW, CLASSICAL).unwrap(),
+        "null"
+    );
 
     let lease = r::build_delegation_lease(
         &seed,
@@ -90,7 +100,8 @@ fn facade_empty_key_access_grant_and_lease_are_refused() {
     )
     .unwrap();
     assert_eq!(
-        rj::verify_delegation_lease(&lease.to_string(), &[], NOW, None, None, ROBOT).unwrap(),
+        rj::verify_delegation_lease(&lease.to_string(), &[], NOW, None, None, ROBOT, CLASSICAL)
+            .unwrap(),
         "null"
     );
 }
@@ -150,7 +161,7 @@ fn lease_permits_refuses_a_redated_copy() {
     // and through the facade, which now needs the key too
     let p =
         json!({"subject": subject, "action": {"forceN": 10.0}, "credential": fake, "now": later});
-    assert!(!rj::lease_permits(&p.to_string(), NOW).unwrap());
+    assert!(!rj::lease_permits(&p.to_string(), NOW, CLASSICAL).unwrap());
 }
 
 #[test]
@@ -185,7 +196,8 @@ fn accept_needs_issued_at_and_a_bounded_session() {
         },
     )
     .unwrap();
-    let bk = Keys::One(b_did, &b.public_key());
+    let b_pub = b.public_key();
+    let bk = Keys::One(b_did, &b_pub);
     let at = "2026-01-01T00:00:02Z";
     assert!(r::verify_accept(&accept, bk, &hello, None, None, at)
         .unwrap()

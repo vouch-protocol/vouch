@@ -1,5 +1,5 @@
 //! Issuing a Vouch Credential, as the Python reference `vouch.signer.Signer`
-//! issues one: `sign` (one eddsa-jcs-2022 proof) and `sign_hybrid` (the
+//! issues one: `sign` (one eddsa-jcs-2022 proof) and `sign_post_quantum` (the
 //! post-quantum proof set of an eddsa-jcs-2022 proof and an mldsa44-jcs-2024
 //! proof, two separate proofs over the same document).
 //!
@@ -369,8 +369,17 @@ pub fn links_from_parent(
     let child =
         delegation::capability_view(&json!({"credentialSubject": {"intent": intent}}), false);
     let capability = grant_chain::chain_capability(&grants, false)?;
-    if let Err(dimension) = attenuation::non_expansion(&capability, &child) {
+    if let Err(why) = attenuation::first_broader(&capability, &child) {
         // What a caller cannot guess from the dimension's name.
+        let dimension = match why {
+            attenuation::Broader::Currency(currency) => {
+                return Err(refused(format!(
+                    "Delegation refused (currency_mismatch): {}",
+                    attenuation::currency_help(&currency)
+                )));
+            }
+            attenuation::Broader::Scope(dimension) => dimension,
+        };
         let cap = capability
             .pointer("/policy/maxSpend")
             .filter(|cap| dimension == attenuation::Dimension::Policy && !cap.is_null());
@@ -489,6 +498,40 @@ fn clamp_to_parent(
     Ok((start, valid_seconds.min(remaining)))
 }
 
+/// `intent` with the currency of the grants it is signed under, when their
+/// policy names a currency (text): an `amount` with no `currency` member at
+/// all is in that currency, and a `policy` object with no `currency` member
+/// keeps it, and the credential says so. A member that is there, even a
+/// wrong one or null, is kept as it is and checked as it is. Grants that
+/// cannot be read add nothing: the signing checks refuse them.
+fn with_grant_currency(parent: &Value, intent: &Value) -> Option<Value> {
+    let fields = intent.as_object()?;
+    let amount = fields.contains_key("amount") && !fields.contains_key("currency");
+    let policy = fields
+        .get("policy")
+        .and_then(Value::as_object)
+        .filter(|p| !p.contains_key("currency"));
+    if !amount && policy.is_none() {
+        return None;
+    }
+    let grants = grant_chain::parent_grants(parent).ok()?;
+    let capability = grant_chain::chain_capability(&grants, false).ok()?;
+    let currency = capability
+        .pointer("/policy/currency")
+        .and_then(Value::as_str)
+        .filter(|c| !c.is_empty())?;
+    let mut filled = fields.clone();
+    if amount {
+        filled.insert("currency".into(), json!(currency));
+    }
+    if let Some(policy) = policy {
+        let mut policy = policy.clone();
+        policy.insert("currency".into(), json!(currency));
+        filled.insert("policy".into(), Value::Object(policy));
+    }
+    Some(Value::Object(filled))
+}
+
 /// The unsigned credential the reference builds for `req` (everything but
 /// the proof). Errors with the reference's refusal text.
 pub fn prepare_credential(req: &IssueRequest) -> Result<Value> {
@@ -506,20 +549,22 @@ pub fn prepare_credential(req: &IssueRequest) -> Result<Value> {
     };
     let mut chain = req.delegation_chain.clone();
     let mut parent_digest: Option<String> = None;
+    let mut intent = &req.intent;
+    let filled = req
+        .parent_credential
+        .as_ref()
+        .and_then(|parent| with_grant_currency(parent, &req.intent));
+    if let Some(filled) = &filled {
+        intent = filled;
+    }
     if let Some(parent) = &req.parent_credential {
-        if !req.intent.is_object() {
+        if !intent.is_object() {
             return Err(refused("intent must be a dict"));
         }
-        let links = links_from_parent(
-            parent,
-            &req.intent,
-            &req.issuer_did,
-            &req.now,
-            &req.known_keys,
-        )?;
+        let links = links_from_parent(parent, intent, &req.issuer_did, &req.now, &req.known_keys)?;
         let direct = &links[links.len() - 1]["parentCredential"];
         (start, valid_seconds) = clamp_to_parent(direct, now, start, valid_seconds)?;
-        if grant_chain::is_grant_intent(&req.intent) {
+        if grant_chain::is_grant_intent(intent) {
             parent_digest = Some(
                 grant_chain::grant_digest(direct).map_err(|_| refused(PARENT_NOT_PLAIN_JSON))?,
             );
@@ -529,8 +574,8 @@ pub fn prepare_credential(req: &IssueRequest) -> Result<Value> {
         }
     }
 
-    validate_intent(&req.intent)?;
-    let delegatee = req.intent.get("delegatee").and_then(Value::as_str);
+    validate_intent(intent)?;
+    let delegatee = intent.get("delegatee").and_then(Value::as_str);
     if delegatee.is_some_and(|d| grant_chain::same_principal(d, &req.issuer_did)) {
         return Err(refused(format!(
             "Delegation refused: a grant cannot name its own issuer as the delegatee ({})",
@@ -561,7 +606,7 @@ pub fn prepare_credential(req: &IssueRequest) -> Result<Value> {
         "vouchVersion".into(),
         json!(crate::credentials::PROTOCOL_VERSION),
     );
-    subject.insert("intent".into(), req.intent.clone());
+    subject.insert("intent".into(), intent.clone());
     if let Some(score) = req.reputation_score {
         subject.insert("reputationScore".into(), json!(score.clamp(0, 100)));
     }
@@ -627,7 +672,7 @@ fn slot_verification_method(ed25519_method: &str, slot: &str) -> String {
 
 /// The ML-DSA-44 verificationMethod that pairs with an Ed25519 one: the
 /// #key-2 slot of the same DID.
-pub fn mldsa44_verification_method(ed25519_method: &str) -> String {
+pub fn mldsa_verification_method(ed25519_method: &str) -> String {
     slot_verification_method(ed25519_method, "key-2")
 }
 
@@ -686,17 +731,17 @@ pub(crate) fn issue_credential_with(
 }
 
 /// Issue a credential under the post-quantum profile (the reference's
-/// `Signer.sign_hybrid`): a proof set of two separate proofs, eddsa-jcs-2022
+/// `Signer.sign_post_quantum`): a proof set of two separate proofs, eddsa-jcs-2022
 /// and mldsa44-jcs-2024, over the same unsecured document, both with the same
 /// `created`. The ML-DSA-44 key's verificationMethod is the #key-2 slot of the
 /// Ed25519 one.
 pub fn issue_credential_dual(
     req: &IssueRequest,
     ed25519_seed: &[u8],
-    mldsa44: &crate::pq::MlDsa44KeyPair,
+    mldsa: &crate::pq::MlDsaKeyPair,
 ) -> Result<Value> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); req);
-    issue_credential_set(req, ed25519_seed, Some(mldsa44), None)
+    issue_credential_set(req, ed25519_seed, Some(mldsa), None)
 }
 
 /// Issue a credential with a proof set: the eddsa-jcs-2022 proof, then a
@@ -708,32 +753,32 @@ pub fn issue_credential_dual(
 pub fn issue_credential_set(
     req: &IssueRequest,
     ed25519_seed: &[u8],
-    mldsa44: Option<&crate::pq::MlDsa44KeyPair>,
+    mldsa: Option<&crate::pq::MlDsaKeyPair>,
     slhdsa128: Option<&crate::slh::SlhDsa128KeyPair>,
 ) -> Result<Value> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); req);
     let kp = crate::keys::Ed25519KeyPair::from_seed_slice(ed25519_seed)?;
-    issue_credential_set_with(req, &kp, mldsa44, slhdsa128)
+    issue_credential_set_with(req, &kp, mldsa, slhdsa128)
 }
 
 /// [`issue_credential_set`] with the Ed25519 key pair already made.
 pub(crate) fn issue_credential_set_with(
     req: &IssueRequest,
     kp: &crate::keys::Ed25519KeyPair,
-    mldsa44: Option<&crate::pq::MlDsa44KeyPair>,
+    mldsa: Option<&crate::pq::MlDsaKeyPair>,
     slhdsa128: Option<&crate::slh::SlhDsa128KeyPair>,
 ) -> Result<Value> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); req);
     check_signer(req, kp)?;
     let unsigned = prepare_credential(req)?;
     let ed_vm = verification_method(req);
-    let ml_vm = mldsa44_verification_method(&ed_vm);
+    let ml_vm = mldsa_verification_method(&ed_vm);
     let slh_vm = slhdsa128_verification_method(&ed_vm);
     crate::hybrid::sign_set_with(
         &unsigned,
         kp,
         &ed_vm,
-        mldsa44.map(|key| crate::hybrid::PqSigner {
+        mldsa.map(|key| crate::hybrid::PqSigner {
             key,
             verification_method: &ml_vm,
         }),
@@ -787,8 +832,8 @@ const REQUEST_MEMBERS: [&str; 17] = [
     "verificationMethod",
     "ed25519Seed",
     "postQuantum",
-    "mldsa44SecretKey",
-    "mldsa44PublicKey",
+    "mldsaSecretKey",
+    "mldsaPublicKey",
     "slhdsa128SecretKey",
     "prepare",
 ];
@@ -874,11 +919,11 @@ pub fn issue_request_from_json(obj: &Map<String, Value>) -> Result<IssueRequest>
 /// "validFrom", "validSeconds", "reputationScore", "delegationChain",
 /// "parentCredential", "credentialId", "credentialStatus",
 /// "verificationMethod", "ed25519Seed" (base64, 32 bytes), "postQuantum"
-/// (with "mldsa44SecretKey" and "mldsa44PublicKey", and/or
+/// (with "mldsaSecretKey" and "mldsaPublicKey", and/or
 /// "slhdsa128SecretKey", base64)}`. With `postQuantum` the credential
 /// carries a proof set: the Ed25519 proof and one proof for each
 /// post-quantum key given (an SLH-DSA key alone is enough). `documents`,
-/// `resolvedKeys`, `mldsa44Keys` and `slhdsa128Keys` (as in a decision
+/// `resolvedKeys`, `mldsaKeys` and `slhdsa128Keys` (as in a decision
 /// request, all optional) are what the parent grants' proofs are checked
 /// with; a did:key issuer's Ed25519 proof needs none. Returns the signed
 /// credential. With `"prepare": true` and no key, returns
@@ -903,16 +948,16 @@ pub fn issue_json(request: &Value) -> Result<Value> {
         // The ML-DSA-44 key is required unless an SLH-DSA key is given and
         // no ML-DSA-44 member is.
         let wants_mldsa = slhdsa.is_none()
-            || present(obj, "mldsa44SecretKey").is_some()
-            || present(obj, "mldsa44PublicKey").is_some();
+            || present(obj, "mldsaSecretKey").is_some()
+            || present(obj, "mldsaPublicKey").is_some();
         let mldsa = if wants_mldsa {
             let secret = Zeroizing::new(
-                b64(obj, "mldsa44SecretKey")?
-                    .ok_or_else(|| refused("mldsa44SecretKey is required for postQuantum"))?,
+                b64(obj, "mldsaSecretKey")?
+                    .ok_or_else(|| refused("mldsaSecretKey is required for postQuantum"))?,
             );
-            let public = b64(obj, "mldsa44PublicKey")?
-                .ok_or_else(|| refused("mldsa44PublicKey is required for postQuantum"))?;
-            Some(crate::pq::MlDsa44KeyPair::from_bytes(&secret, &public)?)
+            let public = b64(obj, "mldsaPublicKey")?
+                .ok_or_else(|| refused("mldsaPublicKey is required for postQuantum"))?;
+            Some(crate::pq::MlDsaKeyPair::from_bytes(&secret, &public)?)
         } else {
             None
         };
@@ -922,7 +967,7 @@ pub fn issue_json(request: &Value) -> Result<Value> {
 }
 
 /// The request members that carry secrets.
-pub const SECRET_MEMBERS: [&str; 3] = ["ed25519Seed", "mldsa44SecretKey", "slhdsa128SecretKey"];
+pub const SECRET_MEMBERS: [&str; 3] = ["ed25519Seed", "mldsaSecretKey", "slhdsa128SecretKey"];
 
 /// Wipe the secret members of an issuance request (their text is
 /// overwritten in place, then removed), for a binding that parsed the
@@ -959,7 +1004,7 @@ fn now_member(obj: &Map<String, Value>) -> Result<String> {
 }
 
 /// [`links_from_parent`] as JSON: `{"parentCredential", "intent",
-/// "signerDid", "now"}`, and `documents`, `resolvedKeys`, `mldsa44Keys` and
+/// "signerDid", "now"}`, and `documents`, `resolvedKeys`, `mldsaKeys` and
 /// `slhdsa128Keys` as for [`issue_json`], to the list of links.
 pub fn delegation_links_json(request: &Value) -> Result<Value> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); request);
@@ -979,8 +1024,23 @@ pub fn delegation_links_json(request: &Value) -> Result<Value> {
     )?))
 }
 
+/// The intent as a signer signs it under `parentCredential` (a grant or a
+/// grant chain): an `amount` or a sub-grant's `policy` with no `currency`
+/// gets the currency the grants' policy names. `{"parentCredential",
+/// "intent"}` to the intent, unchanged when there is nothing to add.
+pub fn intent_in_grant_currency_json(request: &Value) -> Result<Value> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); request);
+    let obj = request
+        .as_object()
+        .ok_or_else(|| refused("the request must be a JSON object"))?;
+    refuse_unknown_members(obj, &["parentCredential", "intent"])?;
+    let parent = obj.get("parentCredential").unwrap_or(&Value::Null);
+    let intent = obj.get("intent").unwrap_or(&Value::Null);
+    Ok(with_grant_currency(parent, intent).unwrap_or_else(|| intent.clone()))
+}
+
 /// [`check_parent_grants`] as JSON: `{"parentCredential", "now"}`, and
-/// `documents`, `resolvedKeys`, `mldsa44Keys` and `slhdsa128Keys` as for
+/// `documents`, `resolvedKeys`, `mldsaKeys` and `slhdsa128Keys` as for
 /// [`issue_json`], to `{"refusal", "unchecked": [{"did", "what",
 /// "grantDigest"}]}`. `refusal` is null, or why a verifier would refuse the
 /// grants (the text signing under them is refused with). `what` is
@@ -1178,7 +1238,82 @@ mod tests {
         assert!(under(json!({"maxSpend": 100}), grant)
             .contains("so maxSpend must be a number of zero or more"));
         assert!(!under(json!({"maxSpend": null}), pay.clone()).contains(hint));
-        assert!(!under(json!({"minAge": 18}), pay).contains(hint));
+        assert!(!under(json!({"minAge": 18}), pay.clone()).contains(hint));
+        // Under a cap in INR, an amount is in INR.
+        let inr = json!({"maxSpend": 100, "currency": "INR"});
+        let mut spend = pay.clone();
+        spend["amount"] = json!(5);
+        for currency in [None, Some(json!("USD")), Some(json!("inr"))] {
+            let mut action = spend.clone();
+            if let Some(c) = currency {
+                action["currency"] = c;
+            }
+            let refused = under(inr.clone(), action.clone());
+            assert!(refused.contains("currency_mismatch"), "{action}: {refused}");
+            assert!(refused.contains("Set intent.currency to INR"), "{refused}");
+        }
+        spend["currency"] = json!("INR");
+        let same = under(inr.clone(), spend);
+        assert!(
+            !same.contains("currency") && !same.contains("non-expansion"),
+            "{same}"
+        );
+        // An action outside the grant is refused for that, even with no
+        // currency: the first check it fails is named.
+        let steal = json!({"action": "steal", "target": "bank", "resource": "pay", "amount": 10});
+        let refused = under(inr, steal);
+        assert!(refused.contains("non-expansion rule"), "{refused}");
+        assert!(!refused.contains("currency_mismatch"), "{refused}");
+    }
+
+    #[test]
+    fn a_signer_states_the_currency_of_the_grant_it_signs_under() {
+        let grant = |policy: Value| {
+            json!({
+                "issuer": "did:web:root", "proof": {},
+                "credentialSubject": {"id": "did:web:root", "intent": {
+                    "action": "pay", "delegatee": "did:web:agent", "policy": policy,
+                }},
+            })
+        };
+        let inr = grant(json!({"maxSpend": 100, "currency": "INR"}));
+        let filled = with_grant_currency(&inr, &json!({"action": "pay", "amount": 5}));
+        assert_eq!(
+            filled,
+            Some(json!({"action": "pay", "amount": 5, "currency": "INR"}))
+        );
+        // A sub-grant's cap is in the same currency.
+        let sub = json!({"action": "pay", "delegatee": "did:web:b", "policy": {"maxSpend": 50}});
+        assert_eq!(
+            with_grant_currency(&inr, &sub),
+            Some(json!({"action": "pay", "delegatee": "did:web:b",
+                        "policy": {"maxSpend": 50, "currency": "INR"}}))
+        );
+        // What the caller states is kept, and checked as it is.
+        for stated in [json!("USD"), json!("inr"), json!(null)] {
+            let intent = json!({"action": "pay", "amount": 5, "currency": stated});
+            assert_eq!(with_grant_currency(&inr, &intent), None, "{intent}");
+        }
+        let restated = json!({"action": "pay", "delegatee": "did:web:b",
+                              "policy": {"maxSpend": 50, "currency": "USD"}});
+        assert_eq!(with_grant_currency(&inr, &restated), None);
+        // No currency in the grant, no amount or policy, or a currency that is
+        // not text: nothing is added.
+        let plain = grant(json!({"maxSpend": 100}));
+        assert_eq!(
+            with_grant_currency(&plain, &json!({"action": "pay", "amount": 5})),
+            None
+        );
+        assert_eq!(with_grant_currency(&inr, &json!({"action": "pay"})), None);
+        let odd = grant(json!({"maxSpend": 100, "currency": 5}));
+        assert_eq!(
+            with_grant_currency(&odd, &json!({"action": "pay", "amount": 5})),
+            None
+        );
+        assert_eq!(
+            with_grant_currency(&json!("x"), &json!({"amount": 5})),
+            None
+        );
     }
 
     #[test]

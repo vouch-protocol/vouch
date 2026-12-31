@@ -14,9 +14,9 @@ from vouch.identity import spiffe
 
 @pytest.fixture
 def bindings_file(tmp_path):
-    from vouch import Agent
+    from vouch import AgentIdentity
 
-    agents = [Agent(persist=False) for _ in range(2)]
+    agents = [AgentIdentity(persist=False) for _ in range(2)]
     made = [
         spiffe.issue_binding(agent.signer, f"spiffe://example.org/{name}")
         for agent, name in zip(agents, ("alice", "bob"))
@@ -111,14 +111,18 @@ class _Site:
         from vouch.keys import generate_identity
         from vouch.signer import Signer
 
-        self.key = generate_identity()
-        self.signer = Signer(private_key=self.key.private_key_jwk, did=self.did)
+        self.key = generate_identity(post_quantum=True)
+        self.signer = Signer(
+            private_key=self.key.private_key_jwk,
+            did=self.did,
+            mldsa_keypair=self.key.mldsa_keypair(),
+        )
 
     def document(self, did):
         assert did == self.did
         keys = [self.signer.get_public_key_multikey()]
         if self.post_quantum:
-            keys.append(self.signer.public_key_mldsa44_multikey())
+            keys.append(self.signer.public_key_mldsa_multikey())
         methods = [
             {
                 "id": f"{did}#key-{number}",
@@ -148,7 +152,7 @@ class _Site:
         return Guard(resolve_policy(policy), spiffe=bindings, did_fetch=self.document)
 
     def call(self, guard, peer="spiffe://example.org/billing", **more):
-        sign = self.signer.sign_hybrid if self.post_quantum else self.signer.sign
+        sign = self.signer.sign_post_quantum if self.post_quantum else self.signer.sign
         signed = sign({"action": "read", "target": "files", "resource": "reports/q3"})
         return guard.check(signed, Call("read", "reports/q3", peer_spiffe_id=peer, **more))
 
@@ -193,19 +197,38 @@ def test_an_agent_at_a_domain_can_send_its_binding_with_the_call(tmp_path):
         assert site.call(guard, spiffe_binding=binding).allowed is allowed
 
 
-def test_a_binding_sent_by_an_agent_that_signs_post_quantum_does_not_count(tmp_path):
-    """The binding carries the Ed25519 proof alone. Nothing is pinned here and
-    the policy asks for nothing: the key is in the agent's DID document."""
+def test_a_binding_of_an_agent_that_signs_post_quantum_needs_both_proofs(tmp_path):
+    """Nothing is pinned here and the policy asks for nothing: the ML-DSA key
+    is in the agent's DID document, and its call carries that proof. Then its
+    binding counts with both proofs, sent with the call or kept here."""
     site = _Site(tmp_path)
     site.post_quantum = True
-    binding = spiffe.issue_binding(site.signer, "spiffe://example.org/billing")
+    billing = "spiffe://example.org/billing"
+    alone = spiffe.issue_binding(site.signer, billing, post_quantum=False)
+    both = spiffe.issue_binding(site.signer, billing, post_quantum=True)
+    cut = {**both, "proof": [p for p in both["proof"] if p["cryptosuite"] == "eddsa-jcs-2022"]}
     site.path.write_text("[]")
     guard = site.guard(accept_presented=True)
-    sent = site.call(guard, spiffe_binding=binding)
-    assert (sent.allowed, sent.detail) == (False, spiffe.DETAIL_BINDING_INVALID)
-    # One the server's owner put there does.
-    site.path.write_text(json.dumps([binding]))
+    for binding in (alone, cut):
+        sent = site.call(guard, spiffe_binding=binding)
+        assert (sent.allowed, sent.detail) == (False, spiffe.DETAIL_BINDING_INVALID)
+    assert site.call(guard, spiffe_binding=both).allowed
+    # A set with one proof is no proof set: it is not even kept.
+    for binding, detail in (
+        (alone, spiffe.DETAIL_BINDING_INVALID),
+        (cut, spiffe.DETAIL_NO_BINDING),
+    ):
+        site.path.write_text(json.dumps([binding]))
+        kept = site.call(guard)
+        assert (kept.allowed, kept.detail) == (False, detail)
+    site.path.write_text(json.dumps([both]))
     assert site.call(guard).allowed
+    # An agent that signs its calls with Ed25519 alone, on a guard that opted
+    # out, has either one counted.
+    site.post_quantum = False
+    for binding in (alone, both):
+        site.path.write_text(json.dumps([binding]))
+        assert site.call(guard).allowed
 
 
 def _said(caplog, words):
@@ -320,9 +343,9 @@ def test_a_sent_binding_looks_up_nobody_but_the_caller(tmp_path):
 
 def test_a_did_key_agent_and_a_look_up_that_fails(tmp_path):
     """The same answer whenever the look-up failed: at the start, or later."""
-    from vouch import Agent
+    from vouch import AgentIdentity
 
-    agent, name = Agent(persist=False), "spiffe://example.org/alice"
+    agent, name = AgentIdentity(persist=False), "spiffe://example.org/alice"
     down = [False]
 
     def look_up(did):
@@ -458,15 +481,19 @@ def test_a_file_that_is_too_large_is_not_read(bindings_file, monkeypatch):
 
 def test_an_agent_signs_as_its_signer_does(tmp_path):
     """Wherever a helper takes the signer, it takes the Agent that holds it."""
-    from vouch import Agent
+    from vouch import AgentIdentity
     from vouch.integrations import a2a, mlflow
+    from vouch.keys import generate_identity
 
-    agent = Agent(persist=False)
+    agent = AgentIdentity.from_keypair(generate_identity(post_quantum=True))
     card = {"name": "files", "url": "https://agent.example/a2a"}
-    assert a2a.sign_agent_card(agent, card, hybrid=True)["vouchCredential"]["issuer"] == agent.did
+    assert (
+        a2a.sign_agent_card(agent, card, post_quantum=True)["vouchCredential"]["issuer"]
+        == agent.did
+    )
     model = tmp_path / "model.bin"
     model.write_bytes(b"weights")
-    assert mlflow.sign_model(agent, str(model), hybrid=True)["issuer"] == agent.did
+    assert mlflow.sign_model(agent, str(model), post_quantum=True)["issuer"] == agent.did
     held = spiffe.SpiffeBindings([spiffe.issue_binding(agent, "spiffe://example.org/alice")])
     assert held.refusal(agent.did, "spiffe://example.org/alice") is None
 
@@ -676,7 +703,18 @@ def test_vouch_bind_writes_to_a_pipe(at_home):
     _workspace_file(folder)
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     done = subprocess.run(
-        [sys.executable, "-m", "vouch.cli", "bind", "workspace.pem", "--out", "/dev/stdout"],
+        # Its own process has the real defaults, and this identity holds an
+        # Ed25519 key alone.
+        [
+            sys.executable,
+            "-m",
+            "vouch.cli",
+            "bind",
+            "workspace.pem",
+            "--out",
+            "/dev/stdout",
+            "--no-post-quantum",
+        ],
         cwd=folder,
         env={**os.environ, "PYTHONPATH": root},
         stdin=subprocess.DEVNULL,
@@ -701,6 +739,9 @@ def test_vouch_bind_adds_to_the_file_its_output_goes_to(at_home):
     with open(out, "w") as handle:
         for name in ("alice", "bob"):
             words = ["bind", f"spiffe://example.org/{name}", "--out", "/dev/stdout"]
+            # Its own process has the real defaults, and this identity holds
+            # an Ed25519 key alone.
+            words.append("--no-post-quantum")
             subprocess.run(
                 [sys.executable, "-m", "vouch.cli", *words],
                 cwd=folder,
@@ -749,11 +790,11 @@ def test_vouch_bind_does_not_hold_the_folder_while_a_pipe_waits(at_home):
 
 
 def test_a_guard_that_checks_no_workspace_refuses_a_call_that_names_one():
-    from vouch import Agent
+    from vouch import AgentIdentity
     from vouch.guard._engine import DETAIL_NO_WORKSPACE_CHECK
     from vouch.policy import resolve_policy
 
-    agent = Agent(persist=False)
+    agent = AgentIdentity(persist=False)
     policy = {
         "version": 1,
         "target": "files",
@@ -786,15 +827,18 @@ def test_a_file_in_shared_memory_is_a_file(at_home):
         assert len(spiffe.SpiffeBindings(file).spiffe_ids(did)) == 2
 
 
+# The command runs in its own process, with the real defaults, so the
+# identity init saves here holds its ML-DSA key.
+@pytest.mark.post_quantum_default
 def test_vouch_delegate_writes_the_grant_alone_to_a_pipe(at_home):
     import os
     import subprocess
     import sys
 
-    from vouch import Agent
+    from vouch import AgentIdentity
 
     folder, _run, did = at_home
-    helper = Agent(persist=False).did
+    helper = AgentIdentity(persist=False).did
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     words = ["--to", helper, "--action", "read", "--resource", "reports", "--out", "/dev/stdout"]
     done = subprocess.run(
@@ -810,6 +854,9 @@ def test_vouch_delegate_writes_the_grant_alone_to_a_pipe(at_home):
     assert "written to: /dev/stdout" in done.stderr
 
 
+# The command runs in its own process, with the real defaults, so the
+# identity init saves here holds its ML-DSA key.
+@pytest.mark.post_quantum_default
 def test_what_goes_to_the_output_is_added_to_it(at_home):
     """``{ echo first; vouch delegate --out /dev/stdout; echo last; } > all.txt``
     and ``>> all.txt``."""
@@ -817,11 +864,11 @@ def test_what_goes_to_the_output_is_added_to_it(at_home):
     import subprocess
     import sys
 
-    from vouch import Agent
+    from vouch import AgentIdentity
 
     folder, _run, did = at_home
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    words = ["delegate", "--to", Agent(persist=False).did, "--action", "read"]
+    words = ["delegate", "--to", AgentIdentity(persist=False).did, "--action", "read"]
     words += ["--resource", "reports", "--out"]
     everything = folder / "all.txt"
     for mode in ("w", "a"):

@@ -72,7 +72,7 @@ public final class DidWebvh {
         request.put("seed", Base64.getEncoder().encodeToString(seed));
         request.put("domain", domain);
         request.put("path", path == null ? null : new ArrayList<>(path));
-        request.put("now", VouchAgent.iso(now == null ? Instant.now() : now));
+        request.put("now", AgentIdentity.iso(now == null ? Instant.now() : now));
         PointerByReference err = new PointerByReference();
         Pointer result = Holder.CORE.vouch_create_did_webvh_log(NativeText.check(GuardNative.write(request)), err);
         if (result == null) {
@@ -103,7 +103,7 @@ public final class DidWebvh {
      *
      * @throws Vouch.VouchException the identity's key is held elsewhere, so it cannot sign here
      */
-    public static Created createLog(VouchAgent identity, String domain, List<String> path, Instant now) {
+    public static Created createLog(AgentIdentity identity, String domain, List<String> path, Instant now) {
         if (identity == null) throw new Vouch.VouchException("createLog needs an identity");
         if (identity.keyHeldElsewhere()) {
             throw new Vouch.VouchException("the key of " + identity.did()

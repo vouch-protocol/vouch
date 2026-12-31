@@ -82,6 +82,7 @@ class CallGate:
         self.target = policy.target
         self._roots = frozenset(policy.trust.roots)
         self._status_fetch = status_fetch
+        self._pins = dict(policy.trust.keys)
         self._guard = guard
         self._resources: Dict[str, str] = {}
         self._log_path = log_path
@@ -95,6 +96,17 @@ class CallGate:
         fetch = _local_status_list(url, Path(path)) if url and path else None
         guard = Guard(load_policy(), status_fetch=fetch)
         return cls(guard, status_fetch=fetch, log_path=os.environ.get("CALENDAR_LOG"))
+
+    def _pinned_key(self, did: str, method: str) -> Optional[str]:
+        """The company's pinned key for one proof of its revocation list. The
+        list carries two proofs, Ed25519 and ML-DSA, and a did:key names only
+        the Ed25519 key, so both come from the policy's pins."""
+        pin = self._pins.get(did)
+        if pin is None:
+            return None
+        if method.split("#", 1)[-1] == pin.ed25519:
+            return pin.ed25519
+        return pin.mldsa
 
     # -- registering tools ---------------------------------------------------
 
@@ -170,7 +182,9 @@ class CallGate:
             return _outside_grant(wider, granted.get("intent", {}), asked)
 
         # 4. The company has not revoked the grant.
-        status = check_credential_status(grants[0], fetch=self._status_fetch)
+        status = check_credential_status(
+            grants[0], fetch=self._status_fetch, key_resolver=self._pinned_key
+        )
         if not status.ok:
             return "grant revoked" if status.reason == "revoked" else f"grant {status.reason}"
 

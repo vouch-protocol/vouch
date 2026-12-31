@@ -23,8 +23,8 @@ public class GuardCallsTests
         => Vector("spiffe/peer-certificates.json")["cases"]!.AsArray().Single(c => c!["name"]!.GetValue<string>() == name)!
             ["chain"]!.AsArray().Select(p => Der(p!.GetValue<string>())).ToArray();
 
-    private static Dictionary<string, string> Bundles()
-        => Vector("spiffe/peer-certificates.json")["bundles"]!.AsObject().ToDictionary(
+    private static Dictionary<string, string> Bundles(string file = "spiffe/peer-certificates.json")
+        => Vector(file)["bundles"]!.AsObject().ToDictionary(
             b => b.Key, b => string.Concat(b.Value!.AsArray().Select(p => p!.GetValue<string>())));
 
     [Fact]
@@ -43,17 +43,20 @@ public class GuardCallsTests
     }
 
     // Real signatures: ECDSA, RSA and RSA-PSS are checked with .NET's own cryptography.
-    [Fact]
-    public void CertificatesAsTheVectorSays()
+    [Theory]
+    [InlineData("spiffe/peer-certificates.json")]
+    [InlineData("spiffe/svid-certificates.json")]
+    public void CertificatesAsTheVectorSays(string file)
     {
         var wrong = new List<string>();
-        foreach (JsonNode? one in Vector("spiffe/peer-certificates.json")["cases"]!.AsArray())
+        foreach (JsonNode? one in Vector(file)["cases"]!.AsArray())
         {
             // A reader of its own: it remembers the intermediates it has seen.
-            var reader = new PeerCertificate(Bundles());
+            var reader = new PeerCertificate(Bundles(file));
             string name = one!["name"]!.GetValue<string>();
             byte[][] chain = one["chain"]!.AsArray().Select(p => Der(p!.GetValue<string>())).ToArray();
             string got;
+            string? said = null;
             try
             {
                 got = reader.Read(chain, VectorNow);
@@ -61,11 +64,56 @@ public class GuardCallsTests
             catch (PeerCertificateException e)
             {
                 got = e.Reason;
+                said = e.Detail;
             }
             string expected = (one["spiffeId"] ?? one["reason"])!.GetValue<string>();
             if (got != expected) wrong.Add($"{name}: {got}, not {expected}");
+            if (said != one["detail"]?.GetValue<string>()) wrong.Add($"{name}: said {said}");
         }
         Assert.True(wrong.Count == 0, string.Join("\n", wrong));
+    }
+
+    // A client can name a new signature type on every call: the log says the reason once,
+    // with the first detail.
+    [Fact]
+    public void EachReasonIsToldOnceWhateverItsDetail()
+    {
+        const string file = "spiffe/svid-certificates.json";
+        var reader = new PeerCertificate(Bundles(file));
+        byte[] leaf = Der(Vector(file)["cases"]!.AsArray()
+            .Single(c => c!["name"]!.GetValue<string>() == "a SHA-1 signature")!["chain"]![0]!.GetValue<string>());
+        // sha1WithRSAEncryption, 1.2.840.113549.1.1.5, in the certificate and in its signature.
+        byte[] oid = Convert.FromHexString("06092a864886f70d010105");
+        var at = Enumerable.Range(0, leaf.Length - oid.Length + 1)
+            .Where(i => leaf.AsSpan(i, oid.Length).SequenceEqual(oid)).ToList();
+        Assert.Equal(2, at.Count);
+        var details = new HashSet<string>();
+        var said = new System.IO.StringWriter();
+        System.IO.TextWriter before = Console.Error;
+        Console.SetError(said);
+        try
+        {
+            // 100 certificates, each with a signature type of its own.
+            for (int last = 0x10; last < 0x74; last++)
+            {
+                byte[] patched = (byte[])leaf.Clone();
+                foreach (int i in at) patched[i + oid.Length - 1] = (byte)last;
+                var refused = Assert.Throws<PeerCertificateException>(() => reader.Read(new[] { patched }, VectorNow));
+                Assert.Equal("svid_untrusted", refused.Reason);
+                Assert.Contains($"1.2.840.113549.1.1.{last}", refused.Detail);
+                details.Add(refused.Detail!);
+                Assert.Null(reader.ReadOrNull(new[] { patched }, VectorNow));
+            }
+        }
+        finally
+        {
+            Console.SetError(before);
+        }
+        Assert.Equal(100, details.Count);
+        // Other tests may write to standard error meanwhile: count only the lines of these certificates.
+        var told = said.ToString().Split('\n').Where(l => l.Contains("1.2.840.113549.1.1.", StringComparison.Ordinal)).ToList();
+        Assert.Single(told);
+        Assert.Contains("1.2.840.113549.1.1.16", told[0]);
     }
 
     [Fact]
@@ -132,7 +180,11 @@ public class GuardCallsTests
             ["credentialSubject"] = new JsonObject { ["id"] = did, ["spiffeId"] = Agent, ["trustDomain"] = "example.org" },
         };
         string signed = Vouch.AttachProof(binding.ToJsonString(), seed, did + "#" + did["did:key:".Length..], At(0));
-        Rules rules = new Rules("crm", trustedRoot: did).Allow("read_customer", "customers/**");
+        // This is about certificates, so the agent holds the Ed25519 key alone and
+        // the guard takes that alone.
+        Rules rules = new Rules("crm", trustedRoot: did,
+                sections: new JsonObject { ["credential"] = new JsonObject { ["requirePostQuantum"] = false } })
+            .Allow("read_customer", "customers/**");
         var gate = new Guard(rules.ToPolicy(), new GuardOptions
         {
             Audit = Audit.Off,
@@ -144,7 +196,7 @@ public class GuardCallsTests
     }
 
     private static string Credential(AgentIdentity agent, string action = "read_customer", string resource = "customers/7")
-        => agent.Sign(action, "crm", resource);
+        => agent.Sign(action, "crm", resource, new SignOptions { PostQuantum = false });
 
     [Fact]
     public void TheWorkloadComesFromTheCertificateAlone()
@@ -205,7 +257,7 @@ public class GuardCallsTests
     public void AToolThatExistsButIsNotAllowedAndAResourceOutsideTheTemplate()
     {
         AgentIdentity agent = AgentIdentity.Create();
-        var gate = new Guard(new Rules("crm", trustedRoot: agent.Did).Allow("read_customer", "customers/**").ToPolicy(),
+        var gate = new Guard(new Rules("crm", trustedRoot: agent.Did).TrustKey(agent).Allow("read_customer", "customers/**").ToPolicy(),
             new GuardOptions { Audit = Audit.Off, ReplayStore = new MemoryReplayStore() });
         Decision Ask(string tool, JsonNode id, string signedFor)
         {
@@ -213,7 +265,7 @@ public class GuardCallsTests
             {
                 ["name"] = tool,
                 ["arguments"] = new JsonObject { ["id"] = id },
-                ["_meta"] = new JsonObject { ["com.vouch-protocol/credential"] = Credential(agent, tool, signedFor) },
+                ["_meta"] = new JsonObject { ["com.vouch-protocol/credential"] = agent.Sign(tool, "crm", signedFor) },
             };
             return gate.CheckToolCall(parameters.ToJsonString(), "customers/{id}");
         }

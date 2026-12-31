@@ -248,10 +248,10 @@ func TestAFloatReadDocumentIsRefusedWhereverItIsSignedOrVerified(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if reason, err := CheckReasonedActionAt(exactJSON(t, string(mustJSON(t, cred))), pub, nil, false, at, 30); reason != "" || err != nil {
+		if reason, err := CheckReasonedActionAt(exactJSON(t, string(mustJSON(t, cred))), pub, nil, false, at, 30, RecordCheckOptions{}); reason != "" || err != nil {
 			t.Fatalf("the signed record: %q, %v", reason, err)
 		}
-		_, err = CheckReasonedActionAt(editedAmount(t, cred), pub, nil, false, at, 30)
+		_, err = CheckReasonedActionAt(editedAmount(t, cred), pub, nil, false, at, 30, RecordCheckOptions{})
 		refused(t, "CheckReasonedActionAt", err)
 	})
 
@@ -324,7 +324,7 @@ func TestAFloatReadStatusListCountsAsNotFetched(t *testing.T) {
 		creds := statusChain(t, p, nil, held.entry)
 		exact, plain, edited := listWith(t, p.a, held.list)
 		opts := func(list map[string]any) VerifyDelegatedChainOptions {
-			return VerifyDelegatedChainOptions{TrustedRoots: fleetRoots(p.root), StatusFetcher: serve(list), WithoutReplay: true}
+			return VerifyDelegatedChainOptions{TrustedRoot: fleetRoots(p.root), StatusFetcher: serve(list), WithoutReplay: true}
 		}
 		wantFleet(t, VerifyDelegatedChain(creds, opts(exact)), "")
 		wantFleet(t, VerifyDelegatedChain(creds, opts(plain)), "credential 1 failed verification")

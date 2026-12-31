@@ -18,7 +18,7 @@ from vouch.crypto import multikey
 from vouch.guard import Guard
 from vouch.guard.a2a import check_agent_card
 from vouch.policy import Policy
-from vouch.replay import MemoryNonceTracker
+from vouch.replay import MemoryReplayStore
 
 from tests.conftest import DID
 from tests.test_signing_flow import _fake_llm
@@ -96,7 +96,7 @@ def test_message_send_answers_with_a_reply_signed_by_the_resolved_did(
     credential = message["metadata"]["vouchCredential"]
     assert credential["issuer"] == DID
     key = _resolve(wired).get_ed25519_public_key()
-    ok, _ = Verifier.verify(credential, public_key=key, replay_store=MemoryNonceTracker())
+    ok, _ = Verifier.verify(credential, public_key=key, replay_store=MemoryReplayStore())
     assert ok
     intent = credential["credentialSubject"]["intent"]
     assert intent["action"] == "answer_question"
@@ -113,7 +113,7 @@ def test_tampered_reply_credential_fails(
     ok, _ = Verifier.verify(
         forged,
         public_key=_resolve(wired).get_ed25519_public_key(),
-        replay_store=MemoryNonceTracker(),
+        replay_store=MemoryReplayStore(),
     )
     assert not ok
 

@@ -11,7 +11,7 @@
 import * as crypto from 'crypto';
 
 import { tryParseProtocolTimeNs } from './timefmt';
-import type { CredentialVerificationResult } from './types';
+import type { VerifyOutcome } from './types';
 import type { DelegationLink, Intent, VouchCredential } from './vc';
 import { verify } from './verifier';
 import type { VerifyOptions } from './verifier';
@@ -111,22 +111,19 @@ export class Credential {
    * resolves a `did:key` issuer (offline). Returns the verification result.
    *
    * `trustedRoot` says who you trust to start a delegation chain, as for
-   * {@link verify}. `trustedRoots` is its earlier name. Give one of the two.
+   * {@link verify}.
    *
    * Which signatures: the key here is an Ed25519 key, and the Ed25519
-   * signature is always checked. This call takes no ML-DSA-44 or SLH-DSA key.
-   * Any ML-DSA-44 or SLH-DSA signature the credential carries must check out
+   * signature is always checked. This call takes no ML-DSA or SLH-DSA key.
+   * Any ML-DSA or SLH-DSA signature the credential carries must check out
    * too, with the key the issuer's DID document publishes. To give those keys
-   * yourself, use {@link verify} with `mldsa44PublicKey` and
+   * yourself, use {@link verify} with `mldsaPublicKey` and
    * `slhdsa128PublicKey`.
-   *
-   * @throws TypeError `trustedRoot` and `trustedRoots` are both given (the
-   *   promise rejects).
    */
   async verify(
     publicKey?: crypto.KeyObject | string | Record<string, unknown>,
-    opts?: Pick<VerifyOptions, 'trustedRoot' | 'trustedRoots'> & { clockSkewSeconds?: number }
-  ): Promise<CredentialVerificationResult> {
+    opts?: Pick<VerifyOptions, 'trustedRoot'> & { clockSkewSeconds?: number }
+  ): Promise<VerifyOutcome> {
     return verify(this.cred, publicKey, opts);
   }
 

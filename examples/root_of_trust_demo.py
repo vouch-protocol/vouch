@@ -53,12 +53,17 @@ def main() -> None:
         }
     )
 
+    # A did:key names only its Ed25519 key, so the verifier also holds the ML-DSA
+    # key of each signer, to check the post-quantum proofs.
+    mldsa_keys = {s.did: s.public_key_mldsa_multikey() for s in (root, acme, agent)}
+
     # A verifier that pins ONLY the root DID verifies the whole chain offline.
     result = verify_identity_chain(
         identity,
         recognition,
         trusted_root=root.did,
         action_credential=action,
+        mldsa_keys=mldsa_keys,
     )
     print("Legitimate agent:")
     print(f"  verified   : {result.ok}")
@@ -72,7 +77,9 @@ def main() -> None:
     # because the verifier only trusts the real root it pinned.
     forger_root = signer("Forger's own root")
     forged_recognition = build_recognized_issuer(forger_root, issuer_did=acme.did)
-    forged = verify_identity_chain(identity, forged_recognition, trusted_root=root.did)
+    forged = verify_identity_chain(
+        identity, forged_recognition, trusted_root=root.did, mldsa_keys=mldsa_keys
+    )
     print("Forged recognition (signed by a root the verifier did not pin):")
     print(f"  verified   : {forged.ok}")
     print(f"  reason     : {forged.reason}")

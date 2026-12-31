@@ -30,7 +30,7 @@ const (
 // BuildODDCredential signs an OperatingDomainCredential: the operator (the
 // signer) certifies robotDID to operate inside domain (any of allowedZones,
 // maxSpeedMps, conditions, timeWindows).
-func BuildODDCredential(operator *signer.Signer, robotDID string, domain map[string]any, validFrom time.Time, validSeconds int) (map[string]any, error) {
+func BuildODDCredential(operator *signer.Signer, robotDID string, domain map[string]any, validFrom time.Time, validSeconds int, how ...Signing) (map[string]any, error) {
 	if domain == nil {
 		domain = map[string]any{}
 	}
@@ -38,17 +38,17 @@ func BuildODDCredential(operator *signer.Signer, robotDID string, domain map[str
 	if _, err := windowArgs(p, validFrom, validSeconds, "validFrom"); err != nil {
 		return nil, err
 	}
-	return build(operator, "build_odd_credential", withParams(p))
+	return build(operator, "build_odd_credential", withParams(p), signing(how))
 }
 
 // VerifyODDCredential verifies an OperatingDomainCredential bound to the
 // operator as issuer, validFrom present and the window current, and (when
 // given) for robotDID and from trustedOperators. Returns (ok, domain).
 func VerifyODDCredential(cred map[string]any, keys Keys, robotDID string, trustedOperators map[string]bool, now time.Time) (bool, map[string]any) {
-	res, err := rcallObject("verify_odd_credential", map[string]any{"now": nowArg(now), "params": map[string]any{
+	res, err := rcallObject("verify_odd_credential", withRule(map[string]any{"now": nowArg(now), "params": map[string]any{
 		"credential": jsonOrEmpty(cred), "publicKeys": keyMap(keys, cred), "robotDid": optStr(robotDID),
 		"trustedOperators": setList(trustedOperators),
-	}})
+	}}, keys))
 	if err != nil || res["ok"] != true {
 		return false, nil
 	}
@@ -96,7 +96,7 @@ func CheckInDomain(domain, observed map[string]any) ODDResult {
 
 // BuildODDConformance signs an ODDConformanceAttestation: the robot (the
 // signer) reports observed over intervalIndex and the in-domain verdict.
-func BuildODDConformance(robot *signer.Signer, domain, observed map[string]any, intervalIndex int64, validFrom time.Time, validSeconds int) (map[string]any, error) {
+func BuildODDConformance(robot *signer.Signer, domain, observed map[string]any, intervalIndex int64, validFrom time.Time, validSeconds int, how ...Signing) (map[string]any, error) {
 	p := map[string]any{
 		"robotDid": robot.DID(), "domain": jsonOrEmpty(domain), "observed": jsonOrEmpty(observed),
 		"intervalIndex": intervalIndex,
@@ -104,7 +104,7 @@ func BuildODDConformance(robot *signer.Signer, domain, observed map[string]any, 
 	if _, err := windowArgs(p, validFrom, validSeconds, "validFrom"); err != nil {
 		return nil, err
 	}
-	return build(robot, "build_odd_conformance", withParams(p))
+	return build(robot, "build_odd_conformance", withParams(p), signing(how))
 }
 
 // VerifyODDConformance verifies an ODDConformanceAttestation bound to the
@@ -112,9 +112,9 @@ func BuildODDConformance(robot *signer.Signer, domain, observed map[string]any, 
 // CheckInDomain over the attested observations against domain (required, the
 // certified domain) reproduces. Returns (ok, subject).
 func VerifyODDConformance(cred map[string]any, keys Keys, domain map[string]any, now time.Time) (bool, map[string]any) {
-	res, err := rcallObject("verify_odd_conformance", map[string]any{"now": nowArg(now), "params": map[string]any{
+	res, err := rcallObject("verify_odd_conformance", withRule(map[string]any{"now": nowArg(now), "params": map[string]any{
 		"credential": jsonOrEmpty(cred), "publicKeys": keyMap(keys, cred), "domain": jsonOrEmpty(domain),
-	}})
+	}}, keys))
 	if err != nil || res["ok"] != true {
 		return false, nil
 	}
@@ -156,6 +156,10 @@ type BuildHumanHandoverOptions struct {
 	Scope        map[string]any
 	HandoverAt   time.Time
 	ValidSeconds int
+	// PostQuantum says whether the credential carries the ML-DSA proof beside
+	// the Ed25519 one. nil, the default, means yes, so the signer needs its
+	// ML-DSA key. signer.Bool(false) signs with the Ed25519 key alone.
+	PostQuantum *bool
 }
 
 // BuildHumanHandover signs a HumanHandoverCredential issued by the robot (the
@@ -171,7 +175,7 @@ func BuildHumanHandover(robot *signer.Signer, opts BuildHumanHandoverOptions) (m
 	if _, err := windowArgs(p, opts.HandoverAt, opts.ValidSeconds, "validFrom"); err != nil {
 		return nil, err
 	}
-	return build(robot, "build_human_handover", withParams(p))
+	return build(robot, "build_human_handover", withParams(p), opts.PostQuantum)
 }
 
 // VerifyHumanHandover verifies a HumanHandoverCredential bound to the robot as
@@ -179,9 +183,9 @@ func BuildHumanHandover(robot *signer.Signer, opts BuildHumanHandoverOptions) (m
 // recomputing the envelope check reproduces the attested inEnvelope (no
 // verdict must be inside). Returns (ok, subject).
 func VerifyHumanHandover(cred map[string]any, keys Keys, scope map[string]any, now time.Time) (bool, map[string]any) {
-	res, err := rcallObject("verify_human_handover", map[string]any{"now": nowArg(now), "params": map[string]any{
+	res, err := rcallObject("verify_human_handover", withRule(map[string]any{"now": nowArg(now), "params": map[string]any{
 		"credential": jsonOrEmpty(cred), "publicKeys": keyMap(keys, cred), "scope": jsonOrEmpty(scope),
-	}})
+	}}, keys))
 	if err != nil || res["ok"] != true {
 		return false, nil
 	}
@@ -193,23 +197,23 @@ func VerifyHumanHandover(cred map[string]any, keys Keys, scope map[string]any, n
 }
 
 // BuildHandoverAck signs a HandoverAcknowledgement by the recipient (the
-// signer), bound to handover by its proof value.
-func BuildHandoverAck(recipient *signer.Signer, handover map[string]any, at time.Time) (map[string]any, error) {
+// signer), bound to handover by its ProofReference.
+func BuildHandoverAck(recipient *signer.Signer, handover map[string]any, at time.Time, how ...Signing) (map[string]any, error) {
 	if at.IsZero() {
 		at = time.Now().UTC()
 	}
 	return build(recipient, "build_handover_ack", withParams(map[string]any{
 		"recipientDid": recipient.DID(), "handover": jsonOrEmpty(handover), "validFrom": iso(at),
-	}))
+	}), signing(how))
 }
 
 // VerifyHandoverAck verifies a HandoverAcknowledgement bound to its issuer,
 // who must be its subject and the recipient handover names, and bound to
-// handover by its proof value. Returns (ok, subject).
+// handover by its ProofReference. Returns (ok, subject).
 func VerifyHandoverAck(ack map[string]any, keys Keys, handover map[string]any, now time.Time) (bool, map[string]any) {
-	res, err := rcallObject("verify_handover_ack", map[string]any{"now": nowArg(now), "params": map[string]any{
+	res, err := rcallObject("verify_handover_ack", withRule(map[string]any{"now": nowArg(now), "params": map[string]any{
 		"credential": jsonOrEmpty(ack), "publicKeys": keyMap(keys, ack), "handover": jsonOrEmpty(handover),
-	}})
+	}}, keys))
 	if err != nil || res["ok"] != true {
 		return false, nil
 	}
@@ -224,11 +228,11 @@ func VerifyHandoverAck(ack map[string]any, keys Keys, handover map[string]any, n
 
 // BuildValidityRoot signs the authority's valid set as a Merkle root (RFC 6962
 // hashing over the sorted ids) at epoch.
-func BuildValidityRoot(authority *signer.Signer, validIDs []string, epoch int64) (map[string]any, error) {
+func BuildValidityRoot(authority *signer.Signer, validIDs []string, epoch int64, how ...Signing) (map[string]any, error) {
 	return build(authority, "build_validity_root", withParams(map[string]any{
 		"authorityDid": authority.DID(), "validIds": strsToAny(validIDs), "epoch": epoch,
 		"created": iso(time.Now().UTC()),
-	}))
+	}), signing(how))
 }
 
 // BuildValidityWitness builds the inclusion witness for credentialID.
@@ -261,7 +265,7 @@ func VerifyValidityWitness(witness, signedRoot map[string]any, keys Keys, creden
 	if seenEpoch != nil {
 		params["seenEpoch"] = *seenEpoch
 	}
-	res, err := rcallObject("verify_validity_witness", map[string]any{"now": nowArg(now), "params": params})
+	res, err := rcallObject("verify_validity_witness", withRule(map[string]any{"now": nowArg(now), "params": params}, keys))
 	if err != nil {
 		return false, 0, errors.New("robotics: " + err.Error())
 	}
@@ -276,8 +280,8 @@ func VerifyValidityWitness(witness, signedRoot map[string]any, keys Keys, creden
 
 // VerifyStatusListSignature reports whether statusList is a
 // BitstringStatusListCredential signed by the issuer it names: issuer a DID,
-// no null validity bound, exactly one proof, assertionMethod by a key of the
-// issuer, created/expires (when present) strict with now inside (with
+// no null validity bound, one Ed25519 proof or the Ed25519 + ML-DSA proof set
+// (under keys' post-quantum rule), assertionMethod by a key of the issuer, created/expires (when present) strict with now inside (with
 // clockSkew seconds), and the Ed25519 signature verifying under the issuer's
 // key from keys. The list's own window is not judged here.
 func VerifyStatusListSignature(statusList map[string]any, keys Keys, now time.Time, clockSkew int64) bool {
@@ -288,9 +292,9 @@ func VerifyStatusListSignature(statusList map[string]any, keys Keys, now time.Ti
 	if pk == nil {
 		pk = map[string]any{}
 	}
-	ok, err := rcallBool("verify_status_list_signature", map[string]any{"now": nowArg(now), "params": map[string]any{
+	ok, err := rcallBool("verify_status_list_signature", withRule(map[string]any{"now": nowArg(now), "params": map[string]any{
 		"statusList": statusList, "publicKeys": pk, "clockSkewSeconds": clockSkew, "now": nowArg(now),
-	}})
+	}}, keys))
 	return err == nil && ok
 }
 
@@ -306,7 +310,7 @@ func EvaluateSnapshotFreshness(tier string, credentialStatus, snapshot map[strin
 	if budgetOverride != nil {
 		params["budgetSeconds"] = *budgetOverride
 	}
-	res, err := rcallObject("evaluate_snapshot_freshness", map[string]any{"now": nowArg(now), "params": params})
+	res, err := rcallObject("evaluate_snapshot_freshness", withRule(map[string]any{"now": nowArg(now), "params": params}, keys))
 	if err != nil {
 		t := tierOrCritical(tier)
 		return FreshnessVerdict{Tier: t, Reason: err.Error(), BudgetSeconds: DefaultStalenessBudgetSeconds(t)}
@@ -328,28 +332,6 @@ func freshnessVerdict(res map[string]any) FreshnessVerdict {
 	return v
 }
 
-// CheckCredentialStatusSigned is CheckCredentialStatus with the list's own
-// signature checked first (VerifyStatusListSignature with keys, 30 s skew); a
-// list whose signature fails is an error.
-func CheckCredentialStatusSigned(cred, statusList map[string]any, statusPurpose string, keys Keys, now time.Time) (bool, error) {
-	if statusPurpose == "" {
-		statusPurpose = signer.StatusPurposeRevocation
-	}
-	pk := keyMap(keys, statusList)
-	if pk == nil {
-		// Present but empty: the core still checks the list's signature.
-		pk = map[string]any{}
-	}
-	res, err := rcallObject("check_credential_status_signed", map[string]any{"now": nowArg(now), "params": map[string]any{
-		"credential": jsonOrEmpty(cred), "statusList": jsonOrEmpty(statusList),
-		"statusPurpose": statusPurpose, "publicKeys": pk,
-	}})
-	if err != nil {
-		return false, &StatusError{err.Error()}
-	}
-	return res["result"] == true, nil
-}
-
 // ---- Swarm membership and collective action (port of swarm.py) -------------
 
 // Swarm credential types.
@@ -360,12 +342,12 @@ const (
 
 // BuildSwarmMembership signs a SwarmMembershipCredential: the coordinator (the
 // signer) admits robotDID to swarmID, optionally with a role.
-func BuildSwarmMembership(coordinator *signer.Signer, swarmID, robotDID, role string, validFrom time.Time, validSeconds int) (map[string]any, error) {
+func BuildSwarmMembership(coordinator *signer.Signer, swarmID, robotDID, role string, validFrom time.Time, validSeconds int, how ...Signing) (map[string]any, error) {
 	p := map[string]any{"coordinatorDid": coordinator.DID(), "swarmId": swarmID, "robotDid": robotDID, "role": optStr(role)}
 	if _, err := windowArgs(p, validFrom, validSeconds, "validFrom"); err != nil {
 		return nil, err
 	}
-	return build(coordinator, "build_swarm_membership", withParams(p))
+	return build(coordinator, "build_swarm_membership", withParams(p), signing(how))
 }
 
 // VerifySwarmMembership verifies a SwarmMembershipCredential bound to the
@@ -375,9 +357,9 @@ func BuildSwarmMembership(coordinator *signer.Signer, swarmID, robotDID, role st
 // With no key source, a did:key coordinator verifies under its own key only
 // when coordinatorDID names it.
 func VerifySwarmMembership(cred map[string]any, keys Keys, swarmID, coordinatorDID string, now time.Time) (bool, map[string]any) {
-	res, err := rcallObject("verify_swarm_membership", map[string]any{"now": nowArg(now), "params": map[string]any{
+	res, err := rcallObject("verify_swarm_membership", withRule(map[string]any{"now": nowArg(now), "params": map[string]any{
 		"credential": jsonOrEmpty(cred), "publicKeys": keyMap(keys, cred), "swarmId": optStr(swarmID), "coordinatorDid": optStr(coordinatorDID),
-	}})
+	}}, keys))
 	if err != nil || res["ok"] != true {
 		return false, nil
 	}
@@ -390,7 +372,7 @@ func VerifySwarmMembership(cred map[string]any, keys Keys, swarmID, coordinatorD
 
 // BuildCollectiveAction signs a CollectiveActionAttestation: the coordinator
 // records that participants took action together as swarmID.
-func BuildCollectiveAction(coordinator *signer.Signer, swarmID, action string, participants []string, at time.Time, validSeconds int) (map[string]any, error) {
+func BuildCollectiveAction(coordinator *signer.Signer, swarmID, action string, participants []string, at time.Time, validSeconds int, how ...Signing) (map[string]any, error) {
 	p := map[string]any{
 		"coordinatorDid": coordinator.DID(), "swarmId": swarmID, "action": action,
 		"participants": strsToAny(participants),
@@ -398,7 +380,7 @@ func BuildCollectiveAction(coordinator *signer.Signer, swarmID, action string, p
 	if _, err := windowArgs(p, at, validSeconds, "validFrom"); err != nil {
 		return nil, err
 	}
-	return build(coordinator, "build_collective_action", withParams(p))
+	return build(coordinator, "build_collective_action", withParams(p), signing(how))
 }
 
 // VerifyCollectiveAction verifies a CollectiveActionAttestation bound to the
@@ -423,7 +405,7 @@ func VerifyCollectiveActionFor(cred map[string]any, keys Keys, memberships []map
 	if memberships != nil {
 		params["memberships"] = anyMaps(memberships)
 	}
-	res, err := rcallObject("verify_collective_action", map[string]any{"now": nowArg(now), "params": params})
+	res, err := rcallObject("verify_collective_action", withRule(map[string]any{"now": nowArg(now), "params": params}, keys))
 	if err != nil {
 		return false, []string{}
 	}
@@ -452,6 +434,10 @@ type BuildControlHandoffOptions struct {
 	ValidSeconds   int
 	PrevHandoffID  string
 	CredentialID   string
+	// PostQuantum says whether the credential carries the ML-DSA proof beside
+	// the Ed25519 one. nil, the default, means yes, so the signer needs its
+	// ML-DSA key. signer.Bool(false) signs with the Ed25519 key alone.
+	PostQuantum *bool
 }
 
 // BuildControlHandoff signs a ControlHandoffCredential: the receiving
@@ -468,16 +454,16 @@ func BuildControlHandoff(receiver *signer.Signer, opts BuildControlHandoffOption
 	if _, err := windowArgs(p, opts.HandoffAt, opts.ValidSeconds, "validFrom"); err != nil {
 		return nil, err
 	}
-	return build(receiver, "build_control_handoff", withParams(p))
+	return build(receiver, "build_control_handoff", withParams(p), opts.PostQuantum)
 }
 
 // VerifyControlHandoff verifies a control handoff bound to its issuer, who
 // must be toController, with non-empty id / fromController, a known mode, and
 // (when not "") for robotDID. Returns (ok, subject).
 func VerifyControlHandoff(cred map[string]any, keys Keys, robotDID string, now time.Time) (bool, map[string]any) {
-	res, err := rcallObject("verify_control_handoff", map[string]any{"now": nowArg(now), "params": map[string]any{
+	res, err := rcallObject("verify_control_handoff", withRule(map[string]any{"now": nowArg(now), "params": map[string]any{
 		"credential": jsonOrEmpty(cred), "publicKeys": keyMap(keys, cred), "robotDid": optStr(robotDID),
-	}})
+	}}, keys))
 	if err != nil || res["ok"] != true {
 		return false, nil
 	}
@@ -500,10 +486,10 @@ func VerifyControlChain(handoffs []map[string]any, keys Keys, robotDID, originCo
 	if robotDID == "" || originController == "" {
 		return false, ""
 	}
-	res, err := rcallObject("verify_control_chain", map[string]any{"now": nowArg(now), "params": map[string]any{
+	res, err := rcallObject("verify_control_chain", withRule(map[string]any{"now": nowArg(now), "params": map[string]any{
 		"handoffs": anyMaps(handoffs), "publicKeys": keyMap(keys, handoffs...),
 		"robotDid": robotDID, "originController": originController,
-	}})
+	}}, keys))
 	if err != nil || res["ok"] != true {
 		return false, ""
 	}

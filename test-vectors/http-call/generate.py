@@ -4,8 +4,9 @@ Generate the vectors for guarding an HTTP request, from the Python guard.
     PYTHONPATH=. python test-vectors/http-call/generate.py [--check]
 
 Each case is a request as a server received it, what the route asks for, and
-what the Python guard answers. A runner makes a did:key identity, signs a
-credential for ``sign`` (the resource the case's credential names), puts it in
+what the Python guard answers. A runner makes a did:key identity with both
+keys, pins both in the policy's ``trust.keys``, signs a credential with both
+proofs for ``sign`` (the resource the case's credential names), puts it in
 the Vouch-Credential header when ``credential`` is "header", and expects the
 same answer from its own guard.
 
@@ -29,12 +30,13 @@ from vouch.guard.fastapi import RouteGuard, status_for
 from vouch.identity.spiffe import PeerCertificate, SpiffeBindings, issue_binding
 from vouch.keys import generate_identity
 from vouch.policy import Policy
-from vouch.replay import MemoryNonceTracker
+from vouch.replay import MemoryReplayStore
 
 HERE = Path(__file__).resolve().parent
 ACTION = "call"
 TARGET = "api"
-MAX_BYTES = 4096
+# Room for a credential with both proofs (an ML-DSA-44 proof alone is over 3 KB).
+MAX_BYTES = 16384
 WORKLOAD = "spiffe://example.org/ns/prod/sa/agent"
 CERTIFICATES = json.loads(
     (HERE.parent / "spiffe" / "peer-certificates.json").read_text(encoding="utf-8")
@@ -230,15 +232,22 @@ def default_resource(c):
 
 
 async def decide(c):
-    identity = generate_identity()
-    signer = Signer(private_key=identity.private_key_jwk, did=identity.did)
+    # The signer holds both keys, and the guard pins both, so each credential
+    # carries an Ed25519 and an ML-DSA proof and the guard checks both.
+    signer = Signer.from_keypair(generate_identity(post_quantum=True))
+    pins = {
+        signer.did: {
+            "ed25519": signer.get_public_key_multikey(),
+            "mldsa": signer.public_key_mldsa_multikey(),
+        }
+    }
     policy = Policy.from_dict(
         {
             "version": 1,
             "target": TARGET,
-            "trust": {"issuers": [identity.did]},
+            "trust": {"issuers": [signer.did], "keys": pins},
             "rules": [
-                {"did": identity.did, "allow": [{"action": "*", "resource": r} for r in c["allow"]]}
+                {"did": signer.did, "allow": [{"action": "*", "resource": r} for r in c["allow"]]}
             ],
             "checks": {"revocation": False},
             "credential": {"maxBytes": MAX_BYTES},
@@ -246,10 +255,10 @@ async def decide(c):
         env={},
     )
     if c["peer"] is None:
-        gate = RouteGuard(Guard(policy, replay_store=MemoryNonceTracker(), audit=False))
+        gate = RouteGuard(Guard(policy, replay_store=MemoryReplayStore(), audit=False))
     else:
         bindings = SpiffeBindings([issue_binding(signer, WORKLOAD)])
-        guard = Guard(policy, replay_store=MemoryNonceTracker(), audit=False, spiffe=bindings)
+        guard = Guard(policy, replay_store=MemoryReplayStore(), audit=False, spiffe=bindings)
         reader = PeerCertificate(
             {domain: "".join(pems) for domain, pems in CERTIFICATES["bundles"].items()}
         )

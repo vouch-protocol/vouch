@@ -24,8 +24,21 @@ right:
   change to keep working. This is rare. Plan the upgrade.
 
 Each package keeps its own number, and only a package that changed gets a new
-one. 4.4.1 shipped as Python 4.4.1, TypeScript SDK 5.4.1 and mcp-guard 4.4.1.
-4.4 shipped as Python 4.4.0, TypeScript SDK 5.4.0 and sidecar 0.8.0.
+one. 5.0.0 shipped as Python 5.0.0, TypeScript SDK 6.0.0, mcp-guard 5.0.0 and
+Go sidecar 1.0.0. Every other package shipped as 5.0.0. 4.4.1 shipped as Python
+4.4.1, TypeScript SDK 5.4.1 and mcp-guard 4.4.1. 4.4 shipped as Python 4.4.0,
+TypeScript SDK 5.4.0 and sidecar 0.8.0.
+
+What 5.0.0 changed: post-quantum signatures are now the default. Every new
+identity has two keys, Ed25519 and ML-DSA. So every credential and every grant
+carries two signatures, and the checks ask for both. It also added job cards, an
+audit trail by default and every feature in every language. Each thing now has
+one name.
+
+Why 5.0? You have to act to keep working. Each saved identity needs both keys:
+run `vouch init`, and it tells you what to do. Then pin both keys of each signer
+you trust in your policy file. Old second names are gone too. The CHANGELOG's
+"Upgrading from 4.x" section lists every step.
 
 What 4.4.1 changed: it works with the newest MCP (the 2.x MCP SDKs for Python
 and TypeScript), and a signed function no longer runs unsigned. When a call
@@ -44,13 +57,13 @@ made four robotics checks stricter:
 
 - geoscoped grants need `valid_seconds`
 - wear histories need a fresh newest reading
-- `verify_custody_chain` needs the robot's custody head (or `history_only=True`)
+- `verify_ownership_chain` needs the robot's custody head (or `history_only=True`)
 - a safety summary without its ledger needs a trusted issuer
 
 Recommend pinning to the middle number:
 
-- `pip install "vouch-protocol~=4.4.0"` (accepts 4.4.x)
-- `npm install @vouch-protocol-official/sdk@~5.4.0` (accepts 5.4.x)
+- `pip install "vouch-protocol~=5.0.0"` (accepts 5.0.x)
+- `npm install @vouch-protocol-official/sdk@~6.0.0` (accepts 6.0.x)
 
 Upgrade verifiers before signers. Pacing records and escrow receipts from a 4.3
 signer need a 4.3 verifier. A 4.3 server accepts calls and grants signed on 4.4,
@@ -143,8 +156,8 @@ This version covers Vouch Protocol 4.2.
   The composite proof stays refused, and the proof-set calls refuse anything
   that isn't a proof set.
 - A verifier given no key source accepts a did:key issuer only once it's named.
-  You name it with `trusted_roots=[did]` (TypeScript `trustedRoots`, Go
-  `WithTrustedRoots`), its key, or a policy that names it. `vouch verify` accepts
+  You name it with `trusted_root=[did]` (TypeScript `trustedRoot`, Go
+  `WithTrustedRoot`), its key, or a policy that names it. `vouch verify` accepts
   your own saved identities and takes `--trust` or `--key`.
 - Spend caps in every signing wrapper: `amount=` on the wrappers and
   `max_spend` on the grant.

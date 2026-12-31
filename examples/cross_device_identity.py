@@ -60,6 +60,10 @@ laptop_grant = enroll_device(
 )
 registry.enroll(phone.did, phone_grant)
 registry.enroll(laptop.did, laptop_grant)
+
+# A did:key names only its Ed25519 key, so the verifier also keeps each
+# identity's ML-DSA public key, by DID, to check the post-quantum proofs.
+mldsa_keys = {a.did: a.signer.public_key_mldsa_multikey() for a in (root, phone, laptop)}
 print(f"   Phone:  {phone.did[:24]}... enrolled")
 print(f"   Laptop: {laptop.did[:24]}... enrolled")
 print("   The root never saw either device's private key.")
@@ -78,6 +82,7 @@ result = verify_delegated_chain(
     [phone_grant, phone_action],
     trusted_root=trusted_root,
     revoked=registry.is_revoked,
+    mldsa_key_resolver=mldsa_keys.get,
 )
 print(f"   Verified: {result.ok}  (issued by {result.leaf.issuer[:24]}...)")
 
@@ -90,6 +95,7 @@ after_revoke = verify_delegated_chain(
     [phone_grant, phone_action],
     trusted_root=trusted_root,
     revoked=registry.is_revoked,
+    mldsa_key_resolver=mldsa_keys.get,
 )
 print(f"   Phone action still valid? {after_revoke.ok}  ({after_revoke.reason})")
 
@@ -103,6 +109,7 @@ laptop_ok = verify_delegated_chain(
     [laptop_grant, laptop_action],
     trusted_root=trusted_root,
     revoked=registry.is_revoked,
+    mldsa_key_resolver=mldsa_keys.get,
 )
 print(f"   Laptop still works? {laptop_ok.ok}")
 
@@ -133,9 +140,13 @@ tablet_action = new_tablet.sign(
     resource="https://api.bank/invoices/7",
     parent_credential=tablet_grant,
 )
+# The recovered root has the same ML-DSA key as before, so only the tablet's
+# key is new to the verifier.
+mldsa_keys[new_tablet.did] = new_tablet.signer.public_key_mldsa_multikey()
 tablet_ok = verify_delegated_chain(
     [tablet_grant, tablet_action],
     trusted_root={recovered.did: recovered.public_key_jwk},
+    mldsa_key_resolver=mldsa_keys.get,
 )
 print(f"   Recovered root enrolled a new tablet, verified? {tablet_ok.ok}")
 

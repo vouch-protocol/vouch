@@ -9,12 +9,12 @@
     "source": "github"
   },
   "websiteUrl": "https://vouch-protocol.org",
-  "version": "4.4.0",
+  "version": "5.0.0",
   "packages": [
     {
       "registryType": "pypi",
       "identifier": "vouch-mcp-signer",
-      "version": "4.4.0",
+      "version": "5.0.0",
       "transport": {
         "type": "stdio"
       },

@@ -59,19 +59,67 @@ def _required() -> List[str]:
 def vite_node() -> Optional[Path]:
     tool = SDK_TS / "node_modules" / ".bin" / "vite-node"
     if tool.exists() and shutil.which("node"):
+        pkg = (SDK_TS / "node_modules" / "@vouch-protocol-official" / "core-wasm").resolve()
+        for wasm in pkg.glob("*.wasm"):
+            if ROOT in wasm.parents:
+                _check_fresh(
+                    wasm, ("core/vouch-core", "core/wasm"), "cd core/wasm && bash build-npm.sh"
+                )
         return tool
     return None
 
 
+_NEWEST: Dict[tuple, float] = {}
+
+
+def _newest_source(crates) -> float:
+    """When the newest source file of these core crates changed (src/ and
+    the Cargo files; tests and build output do not count)."""
+    if crates not in _NEWEST:
+        newest = 0.0
+        for crate in crates:
+            top = ROOT / crate
+            files = [top / "Cargo.toml", top / "Cargo.lock"]
+            for folder, _, names in os.walk(top / "src"):
+                files += [Path(folder) / n for n in names]
+            for path in files:
+                if path.is_file():
+                    newest = max(newest, path.stat().st_mtime)
+        _NEWEST[crates] = newest
+    return _NEWEST[crates]
+
+
+def _check_fresh(built: Path, dirs, rebuild: str) -> None:
+    """Refuse a core build older than the core's sources. Go does not track
+    the static library its cgo code links, and the Python extension is a
+    copied file, so an old build would run here unnoticed and its answers
+    would differ from CI's."""
+    if built.stat().st_mtime < _newest_source(dirs):
+        raise RuntimeError(
+            f"{built.relative_to(ROOT)} is older than the core's sources; rebuild it: {rebuild}"
+        )
+
+
 def go_tool() -> Optional[str]:
     go = os.environ.get("VOUCH_GO") or shutil.which("go")
-    if go and (GO_SIDECAR / "lib" / "libvouch_core_uniffi.a").exists():
+    lib = GO_SIDECAR / "lib" / "libvouch_core_uniffi.a"
+    if go and lib.exists():
+        _check_fresh(lib, ("core/vouch-core", "core/uniffi"), "bash go-sidecar/build-native.sh")
         return go
     return None
 
 
+def _check_python_core() -> None:
+    from vouch import _core
+
+    built = Path(_core.__file__).resolve()
+    if ROOT in built.parents:
+        _check_fresh(built, ("core/vouch-core", "core/python"), 'pip install -e ".[dev]"')
+
+
 def languages() -> List[str]:
     """The languages that run here, Python and the Rust core always."""
+    _check_python_core()
     langs = ["python", "rust"]
     if vite_node():
         langs.append("ts")
@@ -98,14 +146,7 @@ def _core_call(name: str, request: Any) -> Outcome:
     try:
         return json.loads(_core.call(name, json.dumps(request)))
     except _core.CoreError as e:
-        return {"error": _strip(str(e))}
-
-
-def _strip(text: str) -> str:
-    for prefix in ("json error: ",):
-        if text.startswith(prefix):
-            return text[len(prefix) :]
-    return text
+        return {"error": str(e)}
 
 
 def _decision_rust(request: Dict[str, Any]) -> Outcome:
@@ -114,8 +155,8 @@ def _decision_rust(request: Dict[str, Any]) -> Outcome:
     try:
         got = json.loads(_core.call("verify_decision", json.dumps(request)))
     except _core.CoreError as e:
-        if "missing_mldsa44_key" in str(e):
-            return {"error": "missing_mldsa44_key"}
+        if "missing_mldsa_key" in str(e):
+            return {"error": "missing_mldsa_key"}
         return {"error": "invalid_request"}
     return {"valid": got["valid"], "reason": got.get("reason")}
 
@@ -132,7 +173,7 @@ def _decision_py(request: Dict[str, Any], replay_store: Any = False) -> Outcome:
     docs = req.get("documents") or {}
     lists = req.get("statusLists") or {}
     resolved = req.get("resolvedKeys")
-    ml_keys = req.get("mldsa44Keys")
+    ml_keys = req.get("mldsaKeys")
     fetched: List[str] = []
     try:
         now = timefmt.parse_protocol_time(req["now"])
@@ -157,12 +198,12 @@ def _decision_py(request: Dict[str, Any], replay_store: Any = False) -> Outcome:
             stack.enter_context(mock.patch.dict(os.environ, {"VOUCH_TRUSTED_ROOTS": ""}))
             if "trustedKeys" in req or "requireTrustedIssuer" in req:
                 v = verifier.Verifier(
-                    trusted_roots=req.get("trustedKeys"),
+                    trusted_root=req.get("trustedKeys"),
                     clock_skew_seconds=skew,
                     replay_store=replay_store,
                     check_status=req.get("checkStatus", True),
                     status_fetch=lambda url: copy.deepcopy(lists[url]),
-                    require_post_quantum=req.get("requirePostQuantum", False),
+                    require_post_quantum=req.get("requirePostQuantum", True),
                     max_replay_window=window,
                     require_trusted_issuer=req.get("requireTrustedIssuer", False),
                 )
@@ -170,8 +211,8 @@ def _decision_py(request: Dict[str, Any], replay_store: Any = False) -> Outcome:
                     req["credential"],
                     public_key=req.get("publicKey"),
                     key_resolver=key_resolver if resolved is not None else None,
-                    trusted_roots=req.get("trustedRoots"),
-                    mldsa44_public_key=req.get("mldsa44PublicKey"),
+                    trusted_root=req.get("trustedRoot"),
+                    mldsa_public_key=req.get("mldsaPublicKey"),
                     now=now,
                     expected_resource=req.get("expectedResource"),
                     max_depth=req.get("maxDepth"),
@@ -185,24 +226,22 @@ def _decision_py(request: Dict[str, Any], replay_store: Any = False) -> Outcome:
                     public_key=req.get("publicKey"),
                     clock_skew_seconds=skew,
                     key_resolver=key_resolver if resolved is not None else None,
-                    trusted_roots=req.get("trustedRoots"),
+                    trusted_root=req.get("trustedRoot"),
                     now=now,
-                    mldsa44_public_key=req.get("mldsa44PublicKey"),
+                    mldsa_public_key=req.get("mldsaPublicKey"),
                     allow_did_resolution=True,
-                    require_post_quantum=req.get("requirePostQuantum", False),
+                    require_post_quantum=req.get("requirePostQuantum", True),
                     expected_resource=req.get("expectedResource"),
                     check_status=req.get("checkStatus", True),
                     status_fetch=lambda url: copy.deepcopy(lists[url]),
                     replay_store=replay_store,
                     max_depth=req.get("maxDepth"),
-                    mldsa44_key_resolver=(lambda d: ml_keys.get(d))
-                    if ml_keys is not None
-                    else None,
+                    mldsa_key_resolver=(lambda d: ml_keys.get(d)) if ml_keys is not None else None,
                     max_replay_window=window,
                     require_pinned_did_key=False,
                 )
-    except verifier.MissingMLDSA44KeyError:
-        return {"error": "missing_mldsa44_key", "fetched": fetched}
+    except verifier.MissingMLDSAKeyError:
+        return {"error": "missing_mldsa_key", "fetched": fetched}
     except (ValueError, TypeError):
         return {"error": "invalid_request", "fetched": fetched}
     return {"valid": outcome.valid, "reason": outcome.reason, "fetched": fetched}
@@ -212,18 +251,18 @@ class _FailingStore:
     """A replay store that cannot answer (its backend is down)."""
 
     def check_and_mark_sync(self, key, expires_at, now=None):
-        from vouch.replay import NonceStoreError
+        from vouch.replay import ReplayStoreError
 
-        raise NonceStoreError("replay store unavailable")
+        raise ReplayStoreError("replay store unavailable")
 
     async def check_and_mark(self, key, expires_at, now=None):
         return self.check_and_mark_sync(key, expires_at, now)
 
 
 def _replay_sequence_py(inp: Dict[str, Any]) -> Outcome:
-    from vouch.replay import MemoryNonceTracker
+    from vouch.replay import MemoryReplayStore
 
-    store = _FailingStore() if inp.get("storeFails") else MemoryNonceTracker()
+    store = _FailingStore() if inp.get("storeFails") else MemoryReplayStore()
     results = []
     for r in inp["requests"]:
         got = _decision_py(r, replay_store=store)
@@ -267,7 +306,11 @@ def _sign_py(inp: Dict[str, Any]) -> Outcome:
     intent = dict(inp.get("intent") or {})
     if inp.get("nanField"):
         intent[inp["nanField"]] = math.nan
-    kw: Dict[str, Any] = {"credential_id": inp.get("credentialId")}
+    # As in the core's issuance request: one Ed25519 proof unless postQuantum.
+    kw: Dict[str, Any] = {
+        "credential_id": inp.get("credentialId"),
+        "post_quantum": bool(inp.get("postQuantum", False)),
+    }
     if "validSeconds" in inp:
         kw["valid_seconds"] = inp["validSeconds"]
     if "validFrom" in inp:
@@ -296,6 +339,8 @@ def _sign_rust(inp: Dict[str, Any]) -> Outcome:
     }
     if inp.get("credentialId"):
         request["credentialId"] = inp["credentialId"]
+    if "postQuantum" in inp:
+        request["postQuantum"] = inp["postQuantum"]
     if "validSeconds" in inp:
         request["validSeconds"] = inp["validSeconds"]
     if "validFrom" in inp:
@@ -306,7 +351,7 @@ def _sign_rust(inp: Dict[str, Any]) -> Outcome:
             "credential": json.loads(_core.issue_credential(json.dumps(request))),
         }
     except _core.CoreError as e:
-        return {"refused": True, "error": _strip(str(e))}
+        return {"refused": True, "error": str(e)}
 
 
 def _composite_py(inp: Dict[str, Any]) -> Outcome:
@@ -317,14 +362,14 @@ def _composite_py(inp: Dict[str, Any]) -> Outcome:
     from vouch.crypto import data_integrity, data_integrity_hybrid
 
     ed = Ed25519PublicKey.from_public_bytes(base64.b64decode(inp["ed25519PublicB64"]))
-    ml = base64.b64decode(inp["mldsa44PublicB64"])
+    ml = base64.b64decode(inp["mldsaPublicB64"])
     checks = [
         lambda: data_integrity.verify_proof(copy.deepcopy(inp["credential"]), ed),
         lambda: data_integrity_hybrid.verify_proof_set(
-            copy.deepcopy(inp["credentialSet"]), ed25519_public_key=ed, mldsa44_public_key=ml
+            copy.deepcopy(inp["credentialSet"]), ed25519_public_key=ed, mldsa_public_key=ml
         ),
         lambda: data_integrity_hybrid.verify_dual(
-            copy.deepcopy(inp["credentialSet"]), ed25519_public_key=ed, mldsa44_public_key=ml
+            copy.deepcopy(inp["credentialSet"]), ed25519_public_key=ed, mldsa_public_key=ml
         ),
     ]
     accepted = False
@@ -407,7 +452,7 @@ def _python_case(op: str, inp: Dict[str, Any]) -> Dict[str, Outcome]:
             _core.check_json_no_duplicates(inp["text"])
             got["rust"] = {"ok": True}
         except _core.CoreError as e:
-            got["rust"] = {"error": _strip(str(e))}
+            got["rust"] = {"error": str(e)}
     elif op == "equivocation_proof":
         from vouch.heartbeat import lineage
 
@@ -462,7 +507,7 @@ def _jcs_rust(text: str) -> Outcome:
     try:
         return {"canonical": _core.canonicalize(text)}
     except _core.CoreError as e:
-        return {"error": _strip(str(e))}
+        return {"error": str(e)}
 
 
 def _jcs_py(text: str) -> Outcome:

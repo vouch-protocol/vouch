@@ -215,7 +215,7 @@ public final class LoadAuth {
     }
 
     /** One holder's signed endorsement of a load authorization. */
-    public static String endorseAuthorization(VouchAgent holder, String record) {
+    public static String endorseAuthorization(AgentIdentity holder, String record) {
         Instant now = Instant.now();
         return Pacing.sign(holder, ask(LimitRules.with(
                 map("fn", "pacing.loadAuth.endorseAuthorization", "holder", holder.did(),
@@ -224,7 +224,7 @@ public final class LoadAuth {
     }
 
     /** A runtime's signed word on its own class and configuration (a JSON object). */
-    public static String runtimeAttestation(VouchAgent runtime, String runtimeClass, String configuration) {
+    public static String runtimeAttestation(AgentIdentity runtime, String runtimeClass, String configuration) {
         Instant now = Instant.now();
         return Pacing.sign(runtime, ask(LimitRules.with(
                 map("fn", "pacing.loadAuth.runtimeAttestation", "runtime", runtime.did(),

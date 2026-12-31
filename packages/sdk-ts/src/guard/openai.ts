@@ -71,6 +71,7 @@ function readArguments(raw: unknown): { args: unknown } | { problem: string } {
   } catch (error) {
     if (error instanceof PyRepeatedMember) return { problem: 'an argument is named twice' };
     // Python's str.strip: a byte order mark is not a blank.
+    // eslint-disable-next-line no-control-regex
     if (/[^\t\n\v\f\r\x1c-\x1f \x85\xa0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]/.test(raw)) {
       return { problem: 'arguments are not JSON' };
     }
@@ -106,10 +107,12 @@ export function readToolCall(toolCall: unknown): { name: string; args: Obj } | u
  * import { AgentIdentity, Guard, checkToolCall, policyFromObject } from '@vouch-protocol-official/sdk';
  *
  * const agent = await AgentIdentity.create(undefined, { persist: false });
+ * // The credential carries two signatures, so the pin names both keys.
+ * const pin = { ed25519: await agent.signer.getPublicKeyMultikey(), mldsa: agent.signer.publicKeyMLDSAMultikey() };
  * const guard = new Guard(policyFromObject({
  *   version: 1,
  *   target: 'bookings',
- *   trust: { issuers: [agent.did] },
+ *   trust: { keys: { [agent.did]: pin } },
  *   rules: [{ did: agent.did, allow: [{ action: 'book_table', resource: '**' }] }],
  * }));
  * const toolCall = { function: { name: 'book_table', arguments: '{"city":"Oslo"}' } };

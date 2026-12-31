@@ -14,7 +14,8 @@ public final class MotorCommand {
     private Object stops;
     private Map<String, ?> stopAuthorities;
     private List<String> fleet;
-    private byte[] robotKey;
+    private Map<String, ?> robotKey;
+    private boolean postQuantum = true;
     private OffsetDateTime now;
 
     /**
@@ -85,7 +86,8 @@ public final class MotorCommand {
     }
 
     /**
-     * The DIDs that may stop the robot, each with its key.
+     * The DIDs that may stop the robot, each with its pin. A stop counts with
+     * its Ed25519 proof alone.
      *
      * @param value the stop authorities
      * @return this command
@@ -107,18 +109,33 @@ public final class MotorCommand {
     }
 
     /**
-     * The robot's 32-byte Ed25519 public key, for a robot whose DID is not a
-     * did:key (a did:web robot, for example). Without it such a command is
-     * refused with {@code robot_key_needed}. Take it from the controller's
-     * own configuration, never from the order or a message: it is what ties
-     * the order to the robot. It only checks the robot's own signature: it
-     * never lets the robot start a grant.
+     * The robot's pin, {@code {"ed25519": key, "mldsa": Multikey}}: the order
+     * carries two proofs, and the pin's ML-DSA key checks the second. A did:key
+     * robot carries its Ed25519 key in its DID, and its pin still names its
+     * ML-DSA key. Any other robot (did:web, for example) is refused with
+     * {@code robot_key_needed} without it. Take it from the controller's own
+     * configuration, never from the order or a message: it is what ties the
+     * order to the robot. It only checks the robot's own signature: it never
+     * lets the robot start a grant.
      *
-     * @param value the robot's public key, or null
+     * @param value the robot's pin, or null
      * @return this command
      */
-    public MotorCommand robotKey(byte[] value) {
-        robotKey = value == null ? null : value.clone();
+    public MotorCommand robotKey(Map<String, ?> value) {
+        robotKey = value;
+        return this;
+    }
+
+    /**
+     * Both proofs (true by default). False is the opt-out, for a robot whose
+     * guard runs with it, and it is logged: an order or grant signed with the
+     * Ed25519 key alone is accepted when its signer's pin names no ML-DSA key.
+     *
+     * @param value whether both proofs are asked for
+     * @return this command
+     */
+    public MotorCommand postQuantum(boolean value) {
+        postQuantum = value;
         return this;
     }
 
@@ -165,8 +182,12 @@ public final class MotorCommand {
         return fleet;
     }
 
-    byte[] robotKey() {
+    Map<String, ?> robotKey() {
         return robotKey;
+    }
+
+    boolean postQuantum() {
+        return postQuantum;
     }
 
     OffsetDateTime now() {

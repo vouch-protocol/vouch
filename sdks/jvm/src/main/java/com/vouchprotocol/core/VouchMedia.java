@@ -178,8 +178,55 @@ public final class VouchMedia {
         return run("covenantCheck", members, true);
     }
 
+    /**
+     * What an identity signs for one file and its C2PA manifest. Its credential
+     * carries both proofs by default: give "seedB64" with the identity's ML-DSA
+     * key as "mldsaSecretKey" and "mldsaPublicKey" (standard base64).
+     * "postQuantum": false signs with the Ed25519 key alone. A key held
+     * elsewhere ("publicKeyB64") signs the Ed25519 proof alone, so it needs
+     * "postQuantum": false.
+     */
     public static Map<String, Object> bindMediaIdentity(Map<String, ?> members) {
         return run("identityBind", members, true);
+    }
+
+    /** {@link #bindMediaIdentity(AgentIdentity, Map, boolean)} with both proofs. */
+    public static Map<String, Object> bindMediaIdentity(AgentIdentity identity, Map<String, ?> members) {
+        return bindMediaIdentity(identity, members, true);
+    }
+
+    /**
+     * The same for an identity you hold: its DID and keys go in for you. Both
+     * proofs by default; {@code postQuantum} false signs with the Ed25519 key
+     * alone, as an identity whose key is held elsewhere must. That identity's
+     * key signs where it is held.
+     */
+    public static Map<String, Object> bindMediaIdentity(
+            AgentIdentity identity, Map<String, ?> members, boolean postQuantum) {
+        java.util.Objects.requireNonNull(identity, "identity");
+        java.util.Objects.requireNonNull(members, "members");
+        Map<String, Object> request = new LinkedHashMap<>(members);
+        request.put("did", identity.did());
+        request.put("postQuantum", postQuantum);
+        if (!request.containsKey("now")) {
+            request.put("now", java.time.Instant.now().truncatedTo(java.time.temporal.ChronoUnit.SECONDS).toString());
+        }
+        if (identity.heldElsewhere()) {
+            request.put("publicKeyB64", identity.standardPublicKeyB64());
+            Map<String, Object> prepared = bindMediaIdentity(request);
+            request.put("issuedAt", prepared.get("issuedAt"));
+            request.put("unsigned", prepared.get("unsigned"));
+            request.put("signatureB64", identity.signElsewhere((String) prepared.get("signingInput")));
+            return bindMediaIdentity(request);
+        }
+        request.put("seedB64", identity.seedB64());
+        String secret = identity.mldsaSecretKeyB64();
+        String pub = identity.mldsaPublicKeyB64();
+        if (postQuantum && secret != null && pub != null) {
+            request.put("mldsaSecretKey", secret);
+            request.put("mldsaPublicKey", pub);
+        }
+        return bindMediaIdentity(request);
     }
 
     public static Map<String, Object> mediaManifest(Map<String, ?> members) {
@@ -190,6 +237,12 @@ public final class VouchMedia {
         return run("selfCheck", members, false);
     }
 
+    /**
+     * One step of the check of a file's C2PA manifest. The identity needs its
+     * ML-DSA proof by default: pin each identity's ML-DSA key as "mldsaKeys"
+     * {DID: "u..." Multikey}. "requirePostQuantum": false accepts the Ed25519
+     * proof alone from an identity whose ML-DSA key is not pinned.
+     */
     public static Map<String, Object> c2paStep(Map<String, ?> members) {
         return run("c2paStep", members, true);
     }

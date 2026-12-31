@@ -20,6 +20,7 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from vouch.keys import (
+    MLDSA,
     MLDSA44,
     IdentityDamagedError,
     IdentityExposedError,
@@ -39,7 +40,7 @@ SEED_ENV = "VOUCH_ED25519_SEED"
 PRIVATE_KEY_ENV = "VOUCH_PRIVATE_KEY"
 DID_ENV = "VOUCH_DID"
 PASSPHRASE_ENV = "VOUCH_KEY_PASSPHRASE"
-# The same setting under the name vouch.Agent reads; PASSPHRASE_ENV wins when
+# The same setting under the name vouch.AgentIdentity reads; PASSPHRASE_ENV wins when
 # both are set.
 PASSWORD_ENV = "VOUCH_KEY_PASSWORD"
 
@@ -98,7 +99,7 @@ class ResolvedIdentity:
     private_jwk: str = field(repr=False)
     source: str = ""
     # The identity's saved ML-DSA-44 key as raw (public, secret) bytes, or None.
-    mldsa44: Optional[Tuple[bytes, bytes]] = field(default=None, repr=False)
+    mldsa: Optional[Tuple[bytes, bytes]] = field(default=None, repr=False)
     # The SLH-DSA-SHA2-128s key as raw (public, secret) bytes, or None.
     slhdsa128: Optional[Tuple[bytes, bytes]] = field(default=None, repr=False)
     # True when the post-quantum key was created and saved just now.
@@ -186,7 +187,7 @@ def _identity_from_key_file(path: str, did: Optional[str]) -> ResolvedIdentity:
         did=keys.did,
         private_jwk=keys.private_jwk(),
         source=KEY_FROM_FILE,
-        mldsa44=keys.mldsa44,
+        mldsa=keys.mldsa,
         slhdsa128=keys.slhdsa128,
         file_names_identity=True,
     )
@@ -265,7 +266,7 @@ def _identity_from_keystore(
     except IdentityError as e:  # the file is not the one that was read above
         raise SetupError(str(e)) from None
     added = False
-    if need_post_quantum and keys.key_for(MLDSA44) is None:
+    if need_post_quantum and keys.key_for(MLDSA) is None:
         # An identity from before post-quantum keys were saved gains one here,
         # once. Its Ed25519 key is left as it is.
         try:
@@ -276,17 +277,12 @@ def _identity_from_keystore(
             raise SetupError(
                 f"cannot save the post-quantum key for {did}: {e.strerror or e}"
             ) from None
-        except ImportError:
-            raise SetupError(
-                "signing.hybrid in the policy file needs the post-quantum package, which "
-                "installs with vouch-protocol: pip install --upgrade vouch-protocol"
-            ) from None
         added = True
     return ResolvedIdentity(
         did=did,
         private_jwk=_checked_private_jwk(keys.private_key_jwk),
         source=KEY_FROM_KEYSTORE,
-        mldsa44=keys.mldsa44_keypair(),
+        mldsa=keys.mldsa_keypair(),
         slhdsa128=keys.slhdsa128_keypair(),
         added_post_quantum_key=added,
     )

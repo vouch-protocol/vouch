@@ -11,7 +11,7 @@ using Xunit;
 
 namespace VouchProtocol.Core.Tests;
 
-/// <summary>Audit by default (new in 4.5.0): a guard records each decision before its answer goes back, with the real core.</summary>
+/// <summary>Audit by default (new in 5.0.0): a guard records each decision before its answer goes back, with the real core.</summary>
 public sealed class GuardAuditTests : IDisposable
 {
     private const string Trail = "vouch-audit.jsonl";
@@ -44,7 +44,7 @@ public sealed class GuardAuditTests : IDisposable
     }
 
     private string PolicyText(string audit = "")
-        => "{\"version\": 1, \"target\": \"crm\", \"trust\": {\"issuers\": [\"" + _agent.Did + "\"]}, " + audit
+        => "{\"version\": 1, \"target\": \"crm\", \"trust\": {\"keys\": " + PinnedKeys.Text(_agent) + ", \"issuers\": [\"" + _agent.Did + "\"]}, " + audit
             + "\"rules\": [{\"did\": \"" + _agent.Did + "\", \"allow\": [{\"action\": \"read\", \"resource\": \"customers/**\"},"
             + " {\"action\": \"pay\", \"resource\": \"**\"}]}]}";
 
@@ -242,7 +242,7 @@ public sealed class GuardAuditTests : IDisposable
     {
         string folder = Folder();
         string policy = Path.Combine(folder, "vouch-policy.json");
-        File.WriteAllText(policy, "{\"version\": 1, \"target\": \"crm\", \"trust\": {\"issuers\": [\"" + _agent.Did + "\"]}, "
+        File.WriteAllText(policy, "{\"version\": 1, \"target\": \"crm\", \"trust\": {\"keys\": " + PinnedKeys.Text(_agent) + ", \"issuers\": [\"" + _agent.Did + "\"]}, "
             + "\"rules\": [{\"did\": \"" + _agent.Did + "\", \"allow\": [{\"action\": \"read\", \"resource\": \"customers/**\"},"
             + " {\"action\": \"hasura.request\", \"resource\": \"graphql/orders\"}]}]}");
         File.SetUnixFileMode(policy, UnixFileMode.UserRead | UnixFileMode.UserWrite);
@@ -301,7 +301,8 @@ public sealed class GuardAuditTests : IDisposable
         string folder = Folder();
         Guard gate = GuardOf(PolicyIn(folder));
         string credential = Signed();
-        string proof = JsonNode.Parse(credential)!["proof"]!["proofValue"]!.GetValue<string>();
+        JsonArray proofs = JsonNode.Parse(credential)!["proof"]!.AsArray();
+        Assert.Equal(2, proofs.Count);
         Assert.True(gate.Check(credential, Seven).Allowed);
 
         var arguments = new JsonObject { ["card"] = "4111-1111-1111-1111" };
@@ -317,8 +318,9 @@ public sealed class GuardAuditTests : IDisposable
 
         string text = File.ReadAllText(Path.Combine(folder, Trail));
         Assert.DoesNotContain("4111-1111-1111-1111", text);
-        Assert.DoesNotContain(proof, text);
-        Assert.DoesNotContain(JsonNode.Parse(paid)!["proof"]!["proofValue"]!.GetValue<string>(), text);
+        foreach (JsonNode? proof in proofs) Assert.DoesNotContain(proof!["proofValue"]!.GetValue<string>(), text);
+        foreach (JsonNode? proof in JsonNode.Parse(paid)!["proof"]!.AsArray())
+            Assert.DoesNotContain(proof!["proofValue"]!.GetValue<string>(), text);
         List<JsonObject> entries = Entries(Path.Combine(folder, Trail));
         Assert.Equal(3, entries.Count);
         Assert.Equal("pay", entries[1]["action"]!.GetValue<string>());
@@ -498,7 +500,7 @@ public sealed class GuardAuditWorkingFolderTests
         try
         {
             string policy = Path.Combine(folder, "vouch-policy.json");
-            File.WriteAllText(policy, "{\"version\": 1, \"target\": \"crm\", \"trust\": {\"issuers\": [\"" + agent.Did + "\"]}, "
+            File.WriteAllText(policy, "{\"version\": 1, \"target\": \"crm\", \"trust\": {\"keys\": " + PinnedKeys.Text(agent) + ", \"issuers\": [\"" + agent.Did + "\"]}, "
                 + "\"rules\": [{\"did\": \"" + agent.Did + "\", \"allow\": [{\"action\": \"read\", \"resource\": \"customers/**\"}]}]}");
             File.SetUnixFileMode(policy, UnixFileMode.UserRead | UnixFileMode.UserWrite);
             Directory.SetCurrentDirectory(gone);

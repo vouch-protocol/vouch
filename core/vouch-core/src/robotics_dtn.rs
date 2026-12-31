@@ -23,7 +23,7 @@ use sha2::{Digest, Sha256};
 use crate::data_integrity::{self, BuildProofOptions};
 use crate::error::{CoreError, Result};
 use crate::robotics::{attenuates, check_physical_action, mb64, unmb64, PhysicalAction};
-use crate::robotics_verify::{self as rv, Keys, VerifiedPair, VerifyOptions, Window};
+use crate::robotics_verify::{self as rv, Keys, Source, VerifiedPair, VerifyOptions, Window};
 use crate::time::iso_to_epoch_seconds;
 
 pub const VC_CONTEXT_V2: &str = "https://www.w3.org/ns/credentials/v2";
@@ -193,14 +193,26 @@ pub fn verify_status_list_signature(
     {
         return Ok(false);
     }
-    let proof = match obj.get("proof") {
-        Some(p @ Value::Object(_)) => p,
-        Some(Value::Array(a)) if a.len() == 1 => &a[0],
-        _ => return Ok(false),
+    // One Ed25519 proof (alone or as a one-item list), or the proof set of
+    // the Ed25519 proof and one ML-DSA proof. The time bounds are read from
+    // the Ed25519 proof.
+    let alone_in_list;
+    let list = match obj.get("proof") {
+        Some(Value::Array(a)) if a.len() == 1 => {
+            let mut one = status_list.clone();
+            if let Some(o) = one.as_object_mut() {
+                o.insert("proof".into(), a[0].clone());
+            }
+            alone_in_list = one;
+            &alone_in_list
+        }
+        _ => status_list,
     };
-    if rv::proof_unbound_reason(proof, &issuer).is_some() {
-        return Ok(false);
-    }
+    let proof = match rv::proof_shape(list, &issuer) {
+        Ok(Some(eddsa)) => eddsa,
+        Ok(None) => list.get("proof").unwrap_or(&Value::Null),
+        Err(_) => return Ok(false),
+    };
     let mut bounds: [Option<i128>; 2] = [None, None];
     for (i, name) in ["created", "expires"].iter().enumerate() {
         if let Some(v) = proof.get(*name) {
@@ -219,7 +231,7 @@ pub fn verify_status_list_signature(
         Ok(k) => k,
         Err(_) => return Ok(false),
     };
-    Ok(data_integrity::verify_proof(status_list, &key).unwrap_or(false))
+    Ok(rv::signed_by(list, &issuer, &key, keys).is_ok())
 }
 
 /// The verified bounded-staleness gate: signature, issuer, bit, then age.
@@ -1017,15 +1029,15 @@ pub fn verify_geoscoped_sub_grant(
     let signer_keys = if !claimed.is_empty() && claimed == parent_issuer {
         root_keys
     } else if !claimed.is_empty() && claimed == holder {
-        let has_holder = match holder_keys {
-            Keys::Embedded => false,
-            Keys::Map(m) => m.contains_key(holder),
+        let has_holder = match holder_keys.source {
+            Source::Embedded => false,
+            Source::Map(m) => m.contains_key(holder),
             _ => true,
         };
         if has_holder {
             holder_keys
         } else if holder.starts_with("did:key:") {
-            Keys::Pinned(holder)
+            root_keys.same_rule(Keys::Pinned(holder))
         } else {
             return Ok(None);
         }
@@ -2441,6 +2453,7 @@ pub fn accept_trust_state_update(
     threshold: usize,
     accepted: Option<&mut HashSet<(String, i64)>>,
     now_iso: &str,
+    rule: Option<&crate::root_of_trust::TrustPostQuantum>,
 ) -> Result<bool> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); updates);
     if threshold == 0 {
@@ -2463,10 +2476,11 @@ pub fn accept_trust_state_update(
     let mut agreed: Option<(Option<Value>, Option<Value>, Option<Value>)> = None;
     let mut signers: HashSet<String> = HashSet::new();
     for update in updates {
-        let subject = match verify_trust_state_update(update, Keys::Map(&keys), now_iso)? {
-            Some(s) => s,
-            None => continue,
-        };
+        let subject =
+            match verify_trust_state_update(update, Keys::Map(&keys).under(rule), now_iso)? {
+                Some(s) => s,
+                None => continue,
+            };
         let triple = (
             subject.get("scope").cloned(),
             subject.get("change").cloned(),
@@ -2643,7 +2657,7 @@ pub fn verify_key_continuity(
     for approval in approvals {
         let v = match rv::verify_robotics_credential(
             approval,
-            Keys::Map(member_keys),
+            authority_keys.same_rule(Keys::Map(member_keys)),
             Some(CONTINUITY_APPROVAL_TYPE),
             now,
             VerifyOptions {
@@ -4563,24 +4577,35 @@ mod tests {
             },
         ];
         let same_domain = vec![upd(sa, &da, &change), upd(sb, &db, &change)];
-        assert!(!accept_trust_state_update(&same_domain, &anchors, 9, 2, None, TNOW).unwrap());
-        let two_domains = vec![upd(sa, &da, &change), upd(sc, &dc, &change)];
-        assert!(accept_trust_state_update(&two_domains, &anchors, 9, 2, None, TNOW).unwrap());
-        assert!(!accept_trust_state_update(&two_domains, &anchors, 10, 2, None, TNOW).unwrap());
-        let conflict = vec![upd(sa, &da, &change), upd(sc, &dc, &json!({"op": "add"}))];
-        assert!(!accept_trust_state_update(&conflict, &anchors, 9, 2, None, TNOW).unwrap());
-        let mut accepted = HashSet::new();
         assert!(
-            accept_trust_state_update(&two_domains, &anchors, 9, 2, Some(&mut accepted), TNOW)
-                .unwrap()
+            !accept_trust_state_update(&same_domain, &anchors, 9, 2, None, TNOW, None).unwrap()
         );
+        let two_domains = vec![upd(sa, &da, &change), upd(sc, &dc, &change)];
+        assert!(accept_trust_state_update(&two_domains, &anchors, 9, 2, None, TNOW, None).unwrap());
+        assert!(
+            !accept_trust_state_update(&two_domains, &anchors, 10, 2, None, TNOW, None).unwrap()
+        );
+        let conflict = vec![upd(sa, &da, &change), upd(sc, &dc, &json!({"op": "add"}))];
+        assert!(!accept_trust_state_update(&conflict, &anchors, 9, 2, None, TNOW, None).unwrap());
+        let mut accepted = HashSet::new();
+        assert!(accept_trust_state_update(
+            &two_domains,
+            &anchors,
+            9,
+            2,
+            Some(&mut accepted),
+            TNOW,
+            None
+        )
+        .unwrap());
         assert!(!accept_trust_state_update(
             &two_domains,
             &anchors,
             9,
             2,
             Some(&mut accepted),
-            TNOW
+            TNOW,
+            None
         )
         .unwrap());
     }

@@ -35,6 +35,10 @@ import { DEFAULT_REPLAY_STORE_ENTRIES, MemoryReplayStore, ReplayStoreError } fro
 import * as spiffeModule from '../src/spiffe';
 import { helpFor } from '../src/help';
 import { resourceProblem } from '../src/template';
+import { useRealPostQuantumDefaults } from './pq-defaults-helper';
+
+// The vectors come from the reference with its real defaults.
+useRealPostQuantumDefaults();
 
 type Obj = Record<string, any>;
 
@@ -142,7 +146,7 @@ function passportOf(p: Obj | undefined): Obj | null {
   if (!p) return null;
   return {
     sub: p.sub,
-    iss: p.iss,
+    issuer: p.issuer,
     validFrom: p.validFrom,
     validUntil: p.validUntil,
     credentialId: p.credentialId,
@@ -392,7 +396,7 @@ function effectiveOf(p: Policy): Obj {
     trust: {
       issuers: p.trust.issuers,
       keys: Object.fromEntries(
-        [...p.trust.keys].map(([did, key]) => [did, key.mldsa44 || key.slhdsa128 ? { ...key } : key.ed25519]),
+        [...p.trust.keys].map(([did, key]) => [did, key.mldsa || key.slhdsa128 ? { ...key } : key.ed25519]),
       ),
       roots: p.trust.roots,
       acceptDelegates: delegatesAccepted(p.trust),

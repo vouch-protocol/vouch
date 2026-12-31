@@ -24,11 +24,15 @@ from vouch.signer import Signer
 from vouch.identity.root_of_trust import (
     ACTION_ISSUE_AGENT_IDENTITY,
     ACTION_ISSUE_ROBOT_IDENTITY,
-    build_agent_identity,
+    build_agent_identity_credential,
     build_recognized_issuer,
     build_root_of_trust,
 )
-from vouch.profiles.robotics import SoftwareRootOfTrust, build_robot_identity, mint_robot_identity
+from vouch.profiles.robotics import (
+    SoftwareRootOfTrust,
+    build_robot_identity_credential,
+    mint_robot_identity,
+)
 
 # Fixed 32-byte Ed25519 seeds (test material only, never for production).
 ROOT_SEED = bytes([1]) * 32
@@ -71,6 +75,8 @@ def build_vectors() -> dict:
         valid_seconds=CENTURY_SECONDS,
         valid_from=FIXED_TIME,
         created=FIXED_TIME,
+        # The vector carries the Ed25519 proof alone: every SDK reproduces it.
+        post_quantum=False,
         credential_id=ROOT_ID,
     )
     recognition = build_recognized_issuer(
@@ -80,15 +86,19 @@ def build_vectors() -> dict:
         valid_seconds=CENTURY_SECONDS,
         valid_from=FIXED_TIME,
         created=FIXED_TIME,
+        # The vector carries the Ed25519 proof alone: every SDK reproduces it.
+        post_quantum=False,
         credential_id=RECOGNITION_ID,
     )
-    identity = build_agent_identity(
+    identity = build_agent_identity_credential(
         issuer,
         subject_did=agent.did,
         attributes={"owner": "Acme", "model": "gpt-x", "capabilityClass": "shopping"},
         valid_seconds=CENTURY_SECONDS,
         valid_from=FIXED_TIME,
         created=FIXED_TIME,
+        # The vector carries the Ed25519 proof alone: every SDK reproduces it.
+        post_quantum=False,
         credential_id=IDENTITY_ID,
     )
 
@@ -103,6 +113,8 @@ def build_vectors() -> dict:
         valid_seconds=CENTURY_SECONDS,
         valid_from=FIXED_TIME,
         created=FIXED_TIME,
+        # The vector carries the Ed25519 proof alone: every SDK reproduces it.
+        post_quantum=False,
         credential_id="urn:uuid:44444444-4444-4444-4444-444444444444",
     )
     hw_root = SoftwareRootOfTrust(seed=HW_ROOT_SEED, kind="TPM")
@@ -117,7 +129,7 @@ def build_vectors() -> dict:
         created=FIXED_TIME,
     )
     robot_key_mb = robot.get_public_key_multikey()
-    robot_authority_identity = build_robot_identity(
+    robot_authority_identity = build_robot_identity_credential(
         manufacturer,
         robot_did=robot.did,
         hardware_key_multibase=robot_key_mb,
@@ -126,6 +138,8 @@ def build_vectors() -> dict:
         valid_seconds=CENTURY_SECONDS,
         valid_from=FIXED_TIME,
         created=FIXED_TIME,
+        # The vector carries the Ed25519 proof alone: every SDK reproduces it.
+        post_quantum=False,
         credential_id="urn:uuid:55555555-5555-5555-5555-555555555555",
     )
     robot_pub_raw = (

@@ -48,8 +48,16 @@ def main() -> None:
     did = did_key_from_ed25519_public(raw)
     private_jwk = jwk.JWK.from_pyca(key).export_private()
     signer = Signer(private_key=private_jwk, did=did)
+    # The Ed25519 proof alone, so that every SDK makes it byte for byte: an
+    # ML-DSA signature is new each time (bindings.json checks bindings with
+    # both proofs).
     binding = issue_binding(
-        signer, SPIFFE_ID, now=NOW, valid_seconds=LIFETIME, credential_id=CREDENTIAL_ID
+        signer,
+        SPIFFE_ID,
+        now=NOW,
+        valid_seconds=LIFETIME,
+        credential_id=CREDENTIAL_ID,
+        post_quantum=False,
     )
     vector = {
         "description": "A VouchSpiffeBinding issued from these inputs; every SDK must produce it byte for byte.",

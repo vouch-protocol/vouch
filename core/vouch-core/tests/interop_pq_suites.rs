@@ -13,7 +13,7 @@ use base64::{engine::general_purpose::STANDARD, Engine as _};
 use serde_json::Value;
 use std::fs;
 
-use vouch_core::decision::{decide_json, MISSING_MLDSA44_KEY};
+use vouch_core::decision::{decide_json, MISSING_MLDSA_KEY};
 use vouch_core::{data_integrity, hybrid, multikey, slh};
 
 fn load(rel: &str) -> Value {
@@ -37,8 +37,8 @@ fn check(name: &str, request: &Value, expect: &Value) {
             assert_eq!(answer["reason"], expect["reason"], "{name}");
         }
         (Err(e), Some(kind)) => {
-            let missing = e.to_string().contains(MISSING_MLDSA44_KEY);
-            assert_eq!(missing, kind == "missing_mldsa44_key", "{name}: {e}");
+            let missing = e.to_string().contains(MISSING_MLDSA_KEY);
+            assert_eq!(missing, kind == "missing_mldsa_key", "{name}: {e}");
         }
         (answer, _) => panic!("{name}: unexpected answer {answer:?}, want {expect}"),
     }
@@ -176,7 +176,7 @@ fn proof_set_of_all_three_suites() {
     let key = |name: &str| multikey::decode(v[name].as_str().unwrap()).unwrap().raw_key;
     let (ed, ml, slh_key) = (
         key("publicKey"),
-        key("mldsa44PublicKey"),
+        key("mldsaPublicKey"),
         key("slhdsa128PublicKey"),
     );
     assert!(hybrid::verify_set(credential, &ed, Some(&ml), Some(&slh_key)).unwrap());

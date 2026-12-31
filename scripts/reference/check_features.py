@@ -42,9 +42,7 @@ MISSING = ("planned", "being built")
 
 def key(name: str) -> str:
     """The same text for ``verify_proof``, ``verifyProof`` and ``VerifyProof(_:)``."""
-    name = re.sub(r"\(.*", "", name).replace("::", ".").replace("_", "").lower()
-    # Agent and VouchAgent are the older names of AgentIdentity.
-    return re.sub(r"^(vouch)?agent(?=\.|$)", "agentidentity", name)
+    return re.sub(r"\(.*", "", name).replace("::", ".").replace("_", "").lower()
 
 
 def _as_cell(cell: Any) -> Dict[str, Any]:

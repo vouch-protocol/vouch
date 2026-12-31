@@ -25,7 +25,8 @@ from datetime import datetime, timedelta, timezone
 
 from vouch import Signer, generate_identity, grant_chain
 from vouch import credential as vc
-from vouch.crypto import data_integrity, multikey
+from vouch.crypto import data_integrity_hybrid, multikey
+from vouch.policy import PinnedKey
 from vouch.verifier import Verifier, verify_delegation_chain
 
 CALENDAR = "https://calendar.example.com/alice"
@@ -34,16 +35,24 @@ NOW = T0 + timedelta(minutes=1)
 
 results = []
 keypairs = {}  # label -> generated keypair, held in memory only, never printed
+mldsa_keys = {}  # did -> ML-DSA public key, as a verifier would have it pinned
 
 
 def identity(label: str) -> Signer:
-    """A did:key identity: self-certifying, so it resolves with no network."""
-    kp = generate_identity()
+    """A did:key identity: self-certifying, so it resolves with no network.
+    It also holds an ML-DSA key, so everything it signs carries both proofs."""
+    kp = generate_identity(post_quantum=True)
     keypairs[label] = kp
     raw = base64.urlsafe_b64decode(json.loads(kp.public_key_jwk)["x"] + "==")
-    return Signer(
-        private_key=kp.private_key_jwk, did="did:key:" + multikey.encode_ed25519_public(raw)
+    signer = Signer(
+        private_key=kp.private_key_jwk,
+        did="did:key:" + multikey.encode_ed25519_public(raw),
+        mldsa_keypair=kp.mldsa_keypair(),
     )
+    # A did:key names its Ed25519 key alone. The ML-DSA key comes from the
+    # verifier's own list of pinned keys.
+    mldsa_keys[signer.did] = signer.public_key_mldsa_multikey()
+    return signer
 
 
 alice = identity("alice")
@@ -51,6 +60,18 @@ assistant = identity("assistant")
 sub_agent = identity("sub-agent")
 grandchild = identity("grandchild")
 mallory = identity("mallory")
+
+
+def pinned(did: str) -> PinnedKey:
+    """Both keys of a DID, so a signer checks both proofs of the grant it
+    signs under."""
+    return PinnedKey(ed25519=did[len("did:key:") :], mldsa=mldsa_keys[did])
+
+
+def ed25519_proof(credential):
+    """The Ed25519 member of a credential's proof set. A delegation link binds
+    to its value, and names its verification method."""
+    return next(p for p in credential["proof"] if p["cryptosuite"] == "eddsa-jcs-2022")
 
 
 def report(case: str, expected: str, actual: str, detail: str) -> None:
@@ -67,9 +88,12 @@ def verdict(credential, holder: Signer):
         public_key=holder.get_public_key_multikey(),
         trusted_root=[alice.did],
         now=NOW,
+        mldsa_key_resolver=mldsa_keys.get,
     )
     ok = outcome.valid
-    chain_reason = verify_delegation_chain(credential, trusted_root=[alice.did], now=NOW)
+    chain_reason = verify_delegation_chain(
+        credential, trusted_root=[alice.did], now=NOW, mldsa_key_resolver=mldsa_keys.get
+    )
     # A refused chain is never allowed, and a refusal always has a reason:
     # the chain's own, or the verifier's when the chain itself was fine.
     assert chain_reason is None or not ok, f"allowed a chain refused for {chain_reason}"
@@ -80,7 +104,7 @@ def verdict(credential, holder: Signer):
 
 def try_sign(signer: Signer, intent, parent):
     try:
-        signer.sign(intent=intent, parent_credential=parent, valid_from=NOW)
+        signer.sign(intent=intent, parent_credential=parent, valid_from=NOW, key_resolver=pinned)
         return "signer issued it"
     except ValueError as exc:
         said = str(exc).replace("Delegation refused: ", "").replace("Delegation ", "")
@@ -118,6 +142,7 @@ sub_grant = assistant.sign(
         "policy": {"maxSpend": 20},
     },
     parent_credential=root_grant,
+    key_resolver=pinned,
     valid_from=T0,
     valid_seconds=3600,
 )
@@ -127,6 +152,7 @@ sub_chain = grant_chain(root_grant, sub_grant)
 chain = sub_agent.sign(
     intent={"action": "read", "target": "calendar", "resource": CALENDAR, "amount": 0},
     parent_credential=sub_chain,
+    key_resolver=pinned,
     valid_from=NOW,
 )["credentialSubject"]["delegationChain"]
 
@@ -136,6 +162,7 @@ print("\nSub-agent actions")
 leaf = sub_agent.sign(
     intent={"action": "read", "target": "calendar", "resource": CALENDAR + "/events", "amount": 0},
     parent_credential=sub_chain,
+    key_resolver=pinned,
     valid_from=NOW,
 )
 actual, why = verdict(leaf, sub_agent)
@@ -145,6 +172,7 @@ report("a) read the calendar", "ALLOWED", actual, why)
 leaf = sub_agent.sign(
     intent={"action": "read", "target": "calendar", "resource": CALENDAR, "amount": 15},
     parent_credential=sub_chain,
+    key_resolver=pinned,
     valid_from=NOW,
 )
 actual, why = verdict(leaf, sub_agent)
@@ -197,7 +225,7 @@ for case, extra, act in (
         "intent": g_intent,
         "validFrom": wide_grant["validFrom"],
         "validUntil": wide_grant["validUntil"],
-        "parentProofValue": wide_grant["proof"]["proofValue"][:64],
+        "parentProofValue": ed25519_proof(wide_grant)["proofValue"][:64],
         "parentCredential": wide_grant,
     }
     g_leaf = grandchild.sign(intent=g_intent, delegation_chain=links + [link], valid_from=NOW)
@@ -235,10 +263,13 @@ forged_root = vc.build_vouch_credential(
     valid_seconds=3600,
     valid_from=T0,
 )
-forged_root["proof"] = data_integrity.build_proof(
+# Both proofs name Alice's keys and are made with Mallory's.
+forged_root["proof"] = data_integrity_hybrid.build_proof_set(
     forged_root,
-    private_key=mallory._raw_priv,
-    verification_method=root_grant["proof"]["verificationMethod"],
+    ed25519_private_key=mallory._raw_priv,
+    ed25519_verification_method=ed25519_proof(root_grant)["verificationMethod"],
+    mldsa_secret_key=keypairs["mallory"].mldsa_keypair()[1],
+    mldsa_verification_method=alice.mldsa_verification_method_id(),
 )
 delete = {"action": "delete", "target": "calendar", "resource": CALENDAR, "amount": 0}
 refused = try_sign(mallory, delete, forged_root)
@@ -249,7 +280,7 @@ forged_link = {
     "intent": forged_root["credentialSubject"]["intent"],
     "validFrom": forged_root["validFrom"],
     "validUntil": forged_root["validUntil"],
-    "parentProofValue": forged_root["proof"]["proofValue"][:64],
+    "parentProofValue": ed25519_proof(forged_root)["proofValue"][:64],
     "parentCredential": forged_root,
 }
 actual, why = verdict(hand_built(mallory, delete, [forged_link]), mallory)

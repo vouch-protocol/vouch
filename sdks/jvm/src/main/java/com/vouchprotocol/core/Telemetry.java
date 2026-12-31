@@ -16,7 +16,7 @@ public final class Telemetry {
     private Telemetry() {}
 
     /**
-     * Give each span of a {@link VouchAgent} sign, delegate or verify, and of a
+     * Give each span of a {@link AgentIdentity} sign, delegate or verify, and of a
      * {@link LivePass} check, in this process to {@code onSpan}: {@code name}, {@code attributes} and {@code events}. A span
      * never changes a result.
      *

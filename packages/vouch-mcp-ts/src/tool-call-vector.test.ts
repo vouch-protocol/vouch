@@ -12,7 +12,7 @@ import { Client as ClientOne } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport as TransportOne } from '@modelcontextprotocol/sdk/inMemory.js';
 import { Client as ClientTwo } from '@modelcontextprotocol/client';
 import { InMemoryTransport as TransportTwo } from '@modelcontextprotocol/server';
-import { Agent, Guard, MemoryReplayStore, Rules, canonicalizeToString } from '@vouch-protocol-official/sdk';
+import { AgentIdentity, Guard, MemoryReplayStore, Rules, canonicalizeToString } from '@vouch-protocol-official/sdk';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 
@@ -31,10 +31,10 @@ const LINES: [string, Any, Any, Any][] = [
   ['2.x', McpServerTwo, ClientTwo, TransportTwo],
 ];
 
-let agent: Agent;
+let agent: AgentIdentity;
 beforeAll(async () => {
   vi.spyOn(console, 'warn').mockImplementation(() => undefined);
-  agent = await Agent.create(undefined, { persist: false });
+  agent = await AgentIdentity.create(undefined, { persist: false });
 });
 beforeEach(() => {
   vi.spyOn(console, 'error').mockImplementation(() => undefined);

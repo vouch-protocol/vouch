@@ -11,7 +11,7 @@ use base64::Engine;
 use serde_json::{json, Value};
 use std::fs;
 
-use vouch_core::behavioral::{self, Activity, Scorer};
+use vouch_core::behavioral::{self, Activity};
 use vouch_core::canary;
 use vouch_core::heartbeat::rules_json;
 
@@ -119,10 +119,9 @@ fn behavioral_vectors() {
     let c = case(&v, "digest_from_recorded_signals");
     let input = &c["input"];
     // What the agent counted: three calls, the resources in the order first
-    // seen, and the mean of every drift sample.
+    // seen, and when the last call was.
     let calls = input["api_calls"].as_array().unwrap();
     let mut resources: Vec<String> = Vec::new();
-    let mut samples = Vec::new();
     let mut tokens = 0;
     for call in calls {
         tokens += call["tokens"].as_u64().unwrap();
@@ -130,7 +129,6 @@ fn behavioral_vectors() {
         if !resources.contains(&r) {
             resources.push(r);
         }
-        samples.push(call["drift"].as_f64().unwrap());
     }
     for r in input["resource_accesses"].as_array().unwrap() {
         let r = r.as_str().unwrap().to_string();
@@ -138,35 +136,15 @@ fn behavioral_vectors() {
             resources.push(r);
         }
     }
-    for s in input["drift_samples"].as_array().unwrap() {
-        samples.push(s.as_f64().unwrap());
-    }
-    let drift = digest_rule(json!({"op": "score", "samples": samples})).unwrap()["score"].clone();
     let got = digest_rule(json!({
         "op": "build",
         "apiCalls": calls.len(),
         "tokensConsumed": tokens,
         "resources": resources,
-        "drift": drift,
+        "lastCallAt": input["now"],
     }))
     .unwrap();
     assert_eq!(got["digest"], c["expected"]["digest"]);
-
-    for (name, scorer) in [
-        ("mean_drift_scorer", json!({})),
-        ("max_drift_scorer", json!({"scorer": "max"})),
-        (
-            "ewma_drift_scorer_alpha_0.3",
-            json!({"scorer": "ewma", "alpha": 0.3}),
-        ),
-    ] {
-        let c = case(&v, name);
-        let mut request = scorer;
-        request["op"] = json!("score");
-        request["samples"] = c["input"]["samples"].clone();
-        let got = digest_rule(request).unwrap();
-        assert_eq!(got["score"], c["expected"]["score"], "{name}");
-    }
 
     for c in v["cases"].as_array().unwrap() {
         if c["function"] != "validate_behavioral_digest" {
@@ -367,7 +345,7 @@ fn a_digest_is_built_the_reference_way() {
         tokens_consumed: 9,
         resources: names.clone(),
         resources_total: Some(70),
-        drift: 0.5,
+        last_call_at: Some("2026-01-01T00:00:00Z".into()),
     })
     .unwrap();
     let keys: Vec<&String> = d.keys().collect();
@@ -377,9 +355,9 @@ fn a_digest_is_built_the_reference_way() {
             "apiCalls",
             "tokensConsumed",
             "resourcesAccessed",
-            "intentDriftScore",
             "resourcesTruncated",
-            "resourcesTotal"
+            "resourcesTotal",
+            "lastCallAt"
         ]
     );
     assert!(behavioral::digest_problem(&Value::Object(d), 64).is_none());
@@ -387,12 +365,12 @@ fn a_digest_is_built_the_reference_way() {
     let d = behavioral::build(&Activity {
         resources: names[..2].to_vec(),
         resources_total: Some(2),
-        drift: 7.0,
         ..Activity::default()
     })
     .unwrap();
     assert!(d.get("resourcesTruncated").is_none());
-    assert_eq!(d["intentDriftScore"], json!(1.0));
+    assert!(d.get("lastCallAt").is_none());
+    assert!(d.get("intentDriftScore").is_none());
 
     let refused = [
         Activity {
@@ -417,11 +395,7 @@ fn a_digest_is_built_the_reference_way() {
             ..Activity::default()
         },
         Activity {
-            drift: f64::NAN,
-            ..Activity::default()
-        },
-        Activity {
-            drift: f64::INFINITY,
+            last_call_at: Some("yesterday".into()),
             ..Activity::default()
         },
     ];
@@ -435,7 +409,8 @@ fn a_digest_is_built_the_reference_way() {
         json!({"op": "build", "apiCalls": 9_007_199_254_740_992u64, "tokensConsumed": 0}),
         json!({"op": "build", "tokensConsumed": 0}),
         json!({"op": "build", "apiCalls": 0, "tokensConsumed": 0, "resources": [1]}),
-        json!({"op": "build", "apiCalls": 0, "tokensConsumed": 0, "drift": "0.5"}),
+        json!({"op": "build", "apiCalls": 0, "tokensConsumed": 0, "drift": 0.5}),
+        json!({"op": "build", "apiCalls": 0, "tokensConsumed": 0, "lastCallAt": 1}),
         json!({"op": "build", "apiCalls": 0, "tokensConsumed": 0, "extra": 1}),
         json!({"op": "make"}),
         json!({}),
@@ -445,47 +420,10 @@ fn a_digest_is_built_the_reference_way() {
 }
 
 #[test]
-fn drift_scores_stay_in_range() {
-    assert_eq!(behavioral::score(&[], Scorer::Mean).unwrap(), 0.0);
-    assert_eq!(behavioral::score(&[0.1; 10], Scorer::Mean).unwrap(), 0.1);
-    assert_eq!(
-        behavioral::score(&[0.2, 0.9, 0.9], Scorer::Max).unwrap(),
-        0.9
-    );
-    assert_eq!(
-        behavioral::score(&[1.0, 0.0], Scorer::Ewma(1.0)).unwrap(),
-        0.0
-    );
-    for samples in [
-        vec![1.5],
-        vec![-0.1],
-        vec![f64::NAN],
-        vec![0.5, f64::INFINITY],
-    ] {
-        assert!(
-            behavioral::score(&samples, Scorer::Mean).is_err(),
-            "{samples:?}"
-        );
-    }
-    for alpha in [0.0, -0.1, 1.5, f64::NAN] {
-        assert!(
-            behavioral::score(&[0.5], Scorer::Ewma(alpha)).is_err(),
-            "{alpha}"
-        );
-        // Refused before any sample is seen, as the reference does.
-        assert!(
-            behavioral::score(&[], Scorer::Ewma(alpha)).is_err(),
-            "{alpha}"
-        );
-    }
+fn there_is_no_drift_score_any_more() {
     for bad in [
-        json!({"op": "score", "samples": [true]}),
-        json!({"op": "score", "samples": "0.5"}),
-        json!({"op": "score", "samples": [0.5], "scorer": "median"}),
-        json!({"op": "score", "samples": [0.5], "scorer": 1}),
-        json!({"op": "score", "samples": [0.5], "alpha": 0.5}),
-        json!({"op": "score", "samples": [0.5], "scorer": "ewma", "alpha": "0.5"}),
-        json!({"op": "score", "samples": [2]}),
+        json!({"op": "score", "samples": [0.5]}),
+        json!({"op": "score", "samples": [0.5], "scorer": "max"}),
     ] {
         assert!(digest_rule(bad.clone()).is_err(), "{bad}");
     }
@@ -493,7 +431,7 @@ fn drift_scores_stay_in_range() {
 
 #[test]
 fn a_received_digest_is_checked_in_the_reference_words() {
-    let good = json!({"apiCalls": 1, "tokensConsumed": 2, "resourcesAccessed": ["a"], "intentDriftScore": 0.5});
+    let good = json!({"apiCalls": 1, "tokensConsumed": 2, "resourcesAccessed": ["a"], "lastCallAt": "2026-01-01T00:00:00Z"});
     assert!(behavioral::digest_problem(&good, 64).is_none());
     let with = |name: &str, value: Value| {
         let mut d = good.clone();
@@ -541,20 +479,16 @@ fn a_received_digest_is_checked_in_the_reference_words() {
             "digest.resourcesTruncated must be a boolean",
         ),
         (
-            without("intentDriftScore"),
-            "digest.intentDriftScore is required",
+            with("intentDriftScore", json!(0.0)),
+            "digest.intentDriftScore is not a digest member",
         ),
         (
-            with("intentDriftScore", json!(false)),
-            "digest.intentDriftScore must be a number",
+            with("lastCallAt", json!(false)),
+            "digest.lastCallAt must be a protocol time",
         ),
         (
-            with("intentDriftScore", json!(1.5)),
-            "digest.intentDriftScore must be in [0, 1], got 1.5",
-        ),
-        (
-            with("intentDriftScore", json!(2)),
-            "digest.intentDriftScore must be in [0, 1], got 2",
+            with("lastCallAt", json!("2026-01-01")),
+            "digest.lastCallAt must be a protocol time",
         ),
         // A negative zero reads as a float, which is no count.
         (
@@ -562,7 +496,7 @@ fn a_received_digest_is_checked_in_the_reference_words() {
             "digest.apiCalls must be a non-negative integer",
         ),
         (
-            json!({"apiCalls": 0, "tokensConsumed": 0, "resourcesAccessed": [], "resourcesTotal": -0.0, "intentDriftScore": 0}),
+            json!({"apiCalls": 0, "tokensConsumed": 0, "resourcesAccessed": [], "resourcesTotal": -0.0}),
             "digest.resourcesTotal must be an integer >= len(resourcesAccessed)",
         ),
     ] {

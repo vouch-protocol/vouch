@@ -46,7 +46,7 @@ SLH = "slhdsa128-jcs-2024"
 #: after them and is each language's own.
 NO_PQ_KEY = "{did} holds no post-quantum key, so it cannot sign with one"
 #: The first words when the SLH-DSA key a proof set names is not held, as
-#: Agent.sign_post_quantum says them.
+#: AgentIdentity.sign_post_quantum says them.
 NO_SLH_KEY = "{did} holds no SLH-DSA-SHA2-128s key, so it cannot sign with one"
 
 
@@ -101,7 +101,7 @@ def not_a_did_to_sign_with(did: Any) -> bool:
 def keys_problem(keys: Dict[str, Any]) -> bool:
     """Whether the parts of K do not belong together, or its DID is one no
     verifier takes: what ``load`` refuses."""
-    from vouch.agent import Agent
+    from vouch.agent import AgentIdentity
     from vouch.keys import IdentityError, _check_stored_key, _ed25519_jwk_pair
 
     if not_a_did_to_sign_with(keys.get("did")):
@@ -112,7 +112,7 @@ def keys_problem(keys: Dict[str, Any]) -> bool:
         private_jwk, public_jwk = _ed25519_jwk_pair(seed)
         if json.loads(public_jwk)["x"] != base64.urlsafe_b64encode(public).rstrip(b"=").decode():
             return True
-        Agent.load(private_jwk, keys["did"])
+        AgentIdentity.load(private_jwk, keys["did"])
         for key in files.pair_of(keys).additional_keys:
             _check_stored_key(key)
     except (ValueError, TypeError, KeyError, IdentityError):
@@ -187,24 +187,25 @@ def _post_quantum(signer: Any, keys: Dict[str, Any], asked: Any) -> None:
     ):
         raise ValueError(NO_SLH_KEY.format(did=keys["did"]))
     chosen = signer._post_quantum_suites(None if asked is True else asked)
-    if hybrid.CRYPTOSUITE_MLDSA44 in chosen and "mldsa44SecretKey" not in keys:
+    if hybrid.CRYPTOSUITE_MLDSA44 in chosen and "mldsaSecretKey" not in keys:
         raise ValueError(NO_PQ_KEY.format(did=keys["did"]))
-    signer.sign = functools.partial(signer.sign_hybrid, suites=list(chosen))
+    signer.sign = functools.partial(signer.sign_post_quantum, post_quantum_suites=list(chosen))
 
 
 def sign(request: Dict[str, Any], raw: bool = False) -> Dict[str, Any]:
     """``{"fn": "sign", "keys", "now", "sign", "postQuantum"}``. With ``raw``,
     the credential keeps its id and proof values."""
     from vouch._lifetime import check_valid_seconds
-    from vouch.agent import Agent
+    from vouch.agent import AgentIdentity
 
     keys, given = request["keys"], request["sign"]
     if keys_problem(keys):
         return {"refused": True}
-    asked = request.get("postQuantum", False)
+    # The core's default is both proofs; every case says which it asks for.
+    asked = request.get("postQuantum", True)
     with issuance.frozen_clock(_now()):
         try:
-            agent = Agent.from_keypair(
+            agent = AgentIdentity.from_keypair(
                 files.pair_of(keys),
                 default_expiry_seconds=given.get("defaultValidSeconds", 300),
             )
@@ -212,6 +213,8 @@ def sign(request: Dict[str, Any], raw: bool = False) -> Dict[str, Any]:
             if asked is not False:
                 check_valid_seconds(given.get("validSeconds"))
                 _post_quantum(signer, keys, asked)
+            else:
+                signer.sign = functools.partial(signer.sign, post_quantum=False)
             made = _make(signer, given)
         except (ValueError, TypeError) as e:
             text = str(e)
@@ -252,6 +255,8 @@ def _signing(did: str, public_key: str, given: Dict[str, Any], sign: Any) -> Any
         sign,
         default_expiry_seconds=given.get("defaultValidSeconds", 300),
     )
+    # A key held elsewhere signs the Ed25519 proof alone.
+    signer.sign = functools.partial(signer.sign, post_quantum=False)
     return _make(signer, given)
 
 
@@ -401,11 +406,11 @@ def post_quantum_keys(new: bool) -> Dict[str, str]:
         return old
     from vouch.crypto import data_integrity_hybrid as hybrid
 
-    ml_pub, ml_sec = hybrid.generate_mldsa44_keypair()
+    ml_pub, ml_sec = hybrid.generate_mldsa_keypair()
     slh_pub, slh_sec = hybrid.generate_slhdsa128_keypair()
     return {
-        "mldsa44SecretKey": _b64(ml_sec),
-        "mldsa44PublicKey": _b64(ml_pub),
+        "mldsaSecretKey": _b64(ml_sec),
+        "mldsaPublicKey": _b64(ml_pub),
         "slhdsa128SecretKey": _b64(slh_sec),
         "slhdsa128PublicKey": _b64(slh_pub),
     }
@@ -452,7 +457,7 @@ def build_sign(pq: Dict[str, str]) -> List[Dict[str, Any]]:
     web = Party(4, did="did:web:agent.example")
     plain = agent.keys()
     full = web.keys(pq)
-    ml_only = web.keys({k: v for k, v in pq.items() if k.startswith("mldsa44")})
+    ml_only = web.keys({k: v for k, v in pq.items() if k.startswith("mldsa")})
     slh_only = web.keys({k: v for k, v in pq.items() if k.startswith("slhdsa128")})
     grant = grant_by(boss, agent.did)
     cases: List[Dict[str, Any]] = []
@@ -562,6 +567,7 @@ def build_sign(pq: Dict[str, str]) -> List[Dict[str, Any]]:
         {
             "keys": mid.keys(),
             "now": NOW,
+            "postQuantum": False,
             "sign": {
                 **S,
                 "resource": "https://files.example/q3",
@@ -617,7 +623,7 @@ def build_sign(pq: Dict[str, str]) -> List[Dict[str, Any]]:
     # Keys that do not belong together.
     add("a did:key of another key", dict(plain, did=boss.did))
     add("a public key of another key", dict(plain, ed25519PublicKey=_b64(boss.public)))
-    swapped = dict(full, mldsa44PublicKey=pq["mldsa44PublicKey"][:-8] + "AAAAAAA=")
+    swapped = dict(full, mldsaPublicKey=pq["mldsaPublicKey"][:-8] + "AAAAAAA=")
     add("an ML-DSA-44 public key of another key", swapped, True)
     add("a seed of 31 bytes", dict(plain, ed25519Seed=_b64(agent.seed[:31])))
     return cases
@@ -798,12 +804,10 @@ def build_load(pq: Dict[str, str]) -> List[Dict[str, Any]]:
         ("a public key of another key", dict(agent.keys(), ed25519PublicKey=_b64(boss.public))),
         ("a seed of 33 bytes", dict(agent.keys(), ed25519Seed=_b64(agent.seed + b"\x00"))),
         ("a seed that is not base64", dict(agent.keys(), ed25519Seed="not base64!")),
-        ("an ML-DSA-44 key cut short", dict(full, mldsa44SecretKey=pq["mldsa44SecretKey"][:-4])),
+        ("an ML-DSA-44 key cut short", dict(full, mldsaSecretKey=pq["mldsaSecretKey"][:-4])),
         (
             "the ML-DSA-44 halves of two keys",
-            dict(
-                full, mldsa44PublicKey=_b64(base64.b64decode(pq["mldsa44PublicKey"])[:-1] + b"\x00")
-            ),
+            dict(full, mldsaPublicKey=_b64(base64.b64decode(pq["mldsaPublicKey"])[:-1] + b"\x00")),
         ),
         ("the SLH-DSA halves of two keys", dict(full, slhdsa128PublicKey=_b64(bytes(32)))),
         *((f"a DID no verifier takes: {n}", Party(4, did=d).keys()) for n, d in ODD_DIDS),

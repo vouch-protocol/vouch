@@ -32,6 +32,7 @@ import {
   isMlDsaCryptosuite,
   verifyProofSet,
 } from './data-integrity-hybrid';
+import { core, toJsonText } from './core';
 import { ed25519KeyFromDidKey } from './did-resolve';
 import { grantChain, grantDigest } from './grant-chain';
 import { DID_ENV, KEY_ENV, didKeyFor, keySpec, loadPrivateKey } from './keysource';
@@ -68,11 +69,11 @@ export const OTHER_CALL = 'the signer gave back a credential for another call';
 /** What a signer that gave back a credential it gave before is told. */
 export const GIVEN_BEFORE = 'the signer gave back a credential it gave before';
 /**
- * What a signer that gave back a copy of the credential an Agent made for this
+ * What a signer that gave back a copy of the credential an AgentIdentity made for this
  * call is told: the helper above takes the very object back, nothing else.
  */
 export const COPY_GIVEN =
-  'the signer gave back a copy of the credential its Agent made: hand back the very object Agent.sign returned';
+  'the signer gave back a copy of the credential its AgentIdentity made: hand back the very object AgentIdentity.sign returned';
 /** What a signer that gave back a credential its own key did not sign is told. */
 export const NOT_SIGNED = 'the signer gave back a credential it did not sign';
 /** What a signer that gave back a credential that has run out, or starts later, is told. */
@@ -153,13 +154,13 @@ export function checksSoFar(): number {
 /**
  * Take in the credential `id`, or refuse it. `made` is what the signer gave
  * back, and `ours` the copy this check gives back. `handOn`: this is the
- * check in `Under.sign` (inside `Agent.sign` and `sign()`), whose copy a
+ * check in `Under.sign` (inside `AgentIdentity.sign` and `sign()`), whose copy a
  * helper above may use.
  *
  * A helper that called a signer which checked the credential itself (an
- * `Agent`, or an adapter around one) uses it once more: one taken in after
+ * `AgentIdentity`, or an adapter around one) uses it once more: one taken in after
  * `since`, the count when that helper called its signer, and only when the
- * signer gave back the very copy the Agent's check gave back. Any other use
+ * signer gave back the very copy the AgentIdentity's check gave back. Any other use
  * is a second one: a signer that keeps what it gave and hands it to two calls
  * never gets a second use, even when the two calls overlap, and a credential
  * a helper's own check took in is never used again.
@@ -258,7 +259,7 @@ export function sameValue(made: unknown, meant: unknown): boolean {
 interface Keys {
   did?: string;
   ed25519?: crypto.KeyObject;
-  mldsa44?: Uint8Array;
+  mldsa?: Uint8Array;
   slhdsa128?: Uint8Array;
 }
 
@@ -283,7 +284,7 @@ async function keysOf(signer: unknown): Promise<Keys> {
   const held = ((signer as { signer?: unknown } | null | undefined)?.signer ?? signer) as
     | {
         getPublicKeyMultikey?: () => unknown;
-        mldsa44PublicKey?: unknown;
+        mldsaPublicKey?: unknown;
         slhdsa128PublicKeyBytes?: unknown;
       }
     | null
@@ -299,7 +300,7 @@ async function keysOf(signer: unknown): Promise<Keys> {
     }
   }
   const bytes = (value: unknown): Uint8Array | undefined => (value instanceof Uint8Array ? value : undefined);
-  return { did, ed25519, mldsa44: bytes(held?.mldsa44PublicKey), slhdsa128: bytes(held?.slhdsa128PublicKeyBytes) };
+  return { did, ed25519, mldsa: bytes(held?.mldsaPublicKey), slhdsa128: bytes(held?.slhdsa128PublicKeyBytes) };
 }
 
 /** Whether a proof is one a verifier could check: a Data Integrity proof of a known suite whose proofValue is one signature of that suite. */
@@ -308,7 +309,7 @@ function wellFormed(proof: Record<string, unknown>): boolean {
   const suite = proof.cryptosuite;
   try {
     if (suite === CRYPTOSUITE_ID) decodeEd25519ProofValue(proof.proofValue);
-    else if (isMlDsaCryptosuite(suite)) decodeMlDsaProofValue(proof.proofValue);
+    else if (isMlDsaCryptosuite(suite)) decodeMlDsaProofValue(proof.proofValue, suite as string);
     else if (suite === SLHDSA128_CRYPTOSUITE_ID) decodeSlhDsaProofValue(proof.proofValue);
     else return false;
     return true;
@@ -331,9 +332,9 @@ function signedBy(made: Record<string, unknown>, keys: Keys): boolean {
     if (!Array.isArray(proof)) return verifyProof(made, keys.ed25519);
     const needsMl = proofs.some((p) => isMlDsaCryptosuite(p.cryptosuite));
     const needsSlh = proofs.some((p) => p.cryptosuite === SLHDSA128_CRYPTOSUITE_ID);
-    if ((keys.mldsa44 || !needsMl) && (keys.slhdsa128 || !needsSlh)) {
+    if ((keys.mldsa || !needsMl) && (keys.slhdsa128 || !needsSlh)) {
       return verifyProofSet(made, keys.ed25519, {
-        mldsa44PublicKey: needsMl ? keys.mldsa44 : undefined,
+        mldsaPublicKey: needsMl ? keys.mldsa : undefined,
         slhdsa128PublicKey: needsSlh ? keys.slhdsa128 : undefined,
       });
     }
@@ -378,7 +379,7 @@ export interface CredentialCheck {
   /** When the credential must be valid; by default, now. */
   now?: Date;
   /**
-   * Only `Under.sign` sets it: the check inside `Agent.sign` and `sign()`,
+   * Only `Under.sign` sets it: the check inside `AgentIdentity.sign` and `sign()`,
    * whose credential goes back to the code that called them. A helper that
    * called one of them may then check the copy it gave back once more. A
    * credential any other check took in is never used again.
@@ -436,7 +437,8 @@ export async function checkCredential(made: unknown, how: CredentialCheck): Prom
   if (starts === null || ends === null) throw new NoCredentialError(NO_CREDENTIAL);
   if (starts > ends || ends < nowNs || starts > nowNs + SKEW_NS) throw new NoCredentialError(NOT_NOW);
   const bound = ours.credentialSubject.intent;
-  const meant = how.intent;
+  // The signer adds the grants' currency to an amount that names none.
+  const meant = inGrantCurrency(how.parent, how.intent);
   if (!isObject(bound) || !isObject(meant) || !sameValue(bound, meant)) throw new NoCredentialError(OTHER_CALL);
   if (how.parent !== undefined && how.parent !== null && !signedUnder(ours, meant, how.parent)) {
     throw new NoCredentialError(OTHER_CALL);
@@ -444,6 +446,23 @@ export async function checkCredential(made: unknown, how: CredentialCheck): Prom
   if (!signedBy(ours, keys)) throw new NoCredentialError(NOT_SIGNED);
   take(ours.id, starts, ends, how.since, realNs, made, ours, how.handOn === true);
   return ours as unknown as VouchCredential;
+}
+
+/**
+ * `intent` as a signer signs it under `parent` (a grant or a grant chain),
+ * from the Rust core: an `amount`, or a sub-grant's `policy`, with no
+ * `currency` gets the currency the grants' policy names. The intent as it is
+ * when there is no parent or nothing to add. Grants the core cannot read add
+ * nothing: the intent is then compared as it is, so a credential that differs
+ * is refused.
+ */
+function inGrantCurrency<T>(parent: unknown, intent: T): T {
+  if (parent === undefined || parent === null || !isObject(intent)) return intent;
+  try {
+    return JSON.parse(core().intentInGrantCurrency(toJsonText({ parentCredential: parent, intent }))) as T;
+  } catch {
+    return intent;
+  }
 }
 
 /** The intent `opts` describes: its `intent`, with the named fields on top, as a signer merges them. */
@@ -589,7 +608,6 @@ function hideGrantSetting(text: string): string {
 function tellOnce(text: string): void {
   if (told.has(text) || told.size >= TOLD_MAX) return;
   told.add(text);
-  // eslint-disable-next-line no-console
   console.warn(hideGrantSetting(text));
 }
 
@@ -677,7 +695,7 @@ export function grantedIntent(parent: unknown): Record<string, unknown> {
   return intent && typeof intent === 'object' ? (intent as Record<string, unknown>) : {};
 }
 
-/** The DID an `Agent`, a `Signer` or another signer signs as, when it says so. */
+/** The DID an `AgentIdentity`, a `Signer` or another signer signs as, when it says so. */
 function didOf(signer: unknown): string | undefined {
   const known = signer as { getDid?: () => unknown; did?: unknown };
   const did = typeof known?.getDid === 'function' ? known.getDid() : known?.did;

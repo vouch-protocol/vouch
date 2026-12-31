@@ -26,7 +26,7 @@ from vouch.guard._engine import (
     _host_group,
 )
 from vouch.guard.hasura import HasuraWebhook
-from vouch.replay import MemoryNonceTracker
+from vouch.replay import MemoryReplayStore
 from vouch.policy import Policy
 from vouch.crypto.multikey import _b58encode, encode_ed25519_public
 from vouch.profiles.transport.http_rendezvous import (
@@ -60,7 +60,7 @@ def _guard(trust, **network):
             },
             env={},
         ),
-        replay_store=MemoryNonceTracker(),
+        replay_store=MemoryReplayStore(),
     )
 
 
@@ -261,7 +261,7 @@ def test_wildcard_subdomains_cannot_crowd_out_other_callers(monkeypatch):
 
     @app.post("/charge")
     async def charge(p=Depends(route_guard(action="query", resource="hasura:prod"))):  # noqa: B008
-        return {"iss": p.iss}
+        return {"iss": p.issuer}
 
     bad = generate_identity()
     legit = Signer(private_key=good.private_key_jwk, did="did:web:acme.com")

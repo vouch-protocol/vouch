@@ -35,9 +35,11 @@ public class VouchDecisionTests
         return Vouch.IssueCredential(request);
     }
 
-    private static string Decide(string credential, object? extra = null)
+    // The credentials issued here carry the Ed25519 proof alone, so the
+    // decision opts out of the post-quantum proof unless told otherwise.
+    private static string Decide(string credential, bool requirePostQuantum = false)
     {
-        var body = JsonSerializer.Serialize(new { credential, now = Now(), clockSkewSeconds = 30 });
+        var body = JsonSerializer.Serialize(new { credential, now = Now(), clockSkewSeconds = 30, requirePostQuantum });
         return Vouch.VerifyDecision(body);
     }
 
@@ -46,6 +48,9 @@ public class VouchDecisionTests
     {
         var (seed, _, did) = Key();
         var credential = Issue(seed, did);
+        using var strict = JsonDocument.Parse(Decide(credential, requirePostQuantum: true));
+        Assert.False(strict.RootElement.GetProperty("valid").GetBoolean());
+        Assert.Equal("a post-quantum proof is required", strict.RootElement.GetProperty("reason").GetString());
         using var decision = JsonDocument.Parse(Decide(credential));
         Assert.True(decision.RootElement.GetProperty("valid").GetBoolean());
         Assert.True(decision.RootElement.GetProperty("replay").GetProperty("singleUse").GetBoolean());
@@ -152,14 +157,25 @@ public class VouchDecisionTests
         var path = Path.Combine(AppContext.BaseDirectory, "intent-recheck-vector.json");
         using var vector = JsonDocument.Parse(File.ReadAllText(path));
         var escrow = Convert.ToBase64String(Convert.FromHexString(vector.RootElement.GetProperty("escrow_public_key_hex").GetString()!));
+        var agent = Convert.ToBase64String(Convert.FromHexString(vector.RootElement.GetProperty("public_key_hex").GetString()!));
+        var agentMl = vector.RootElement.GetProperty("mldsa_public_key").GetRawText();
+        var escrowMl = vector.RootElement.GetProperty("escrow_mldsa_public_key").GetRawText();
         foreach (var c in vector.RootElement.GetProperty("cases").EnumerateArray())
         {
             var request = "{\"fn\":\"recheckIntentFreshness\",\"credential\":" + c.GetProperty("credential").GetRawText() +
                 ",\"tier\":" + c.GetProperty("tier").GetRawText() + ",\"lastPulse\":" + c.GetProperty("last_pulse").GetRawText() +
                 ",\"now\":" + c.GetProperty("now").GetRawText() + ",\"clockSkewSeconds\":30,\"escrowPublicKey\":\"" + escrow + "\"" +
+                ",\"escrowMldsaPublicKey\":" + escrowMl +
                 Reference(c.GetProperty("tier").GetInt32()) + "}";
             using var got = JsonDocument.Parse(Vouch.ReasoningRules(request));
             Assert.Equal(c.GetProperty("expected_reason").GetRawText(), got.RootElement.GetProperty("reason").GetRawText());
+            var check = "{\"credential\":" + c.GetProperty("credential").GetRawText() + ",\"publicKey\":\"" + agent +
+                "\",\"escrowPublicKey\":\"" + escrow + "\",\"mldsaPublicKey\":" + agentMl +
+                ",\"escrowMldsaPublicKey\":" + escrowMl + ",\"requireEscrow\":false,\"now\":" +
+                c.GetProperty("now").GetRawText() + ",\"clockSkewSeconds\":30}";
+            using var checkedAction = JsonDocument.Parse(Reasoning.CheckReasonedAction(check));
+            Assert.Equal(c.GetProperty("expected_check_reason").GetRawText(),
+                checkedAction.RootElement.GetProperty("reason").GetRawText());
         }
     }
 
@@ -177,11 +193,14 @@ public class VouchDecisionTests
                 ",\"verificationMethod\":" + v.GetProperty("verification_method").GetRawText() +
                 ",\"validFrom\":" + v.GetProperty("signed_at").GetRawText() + ",\"credentialId\":\"urn:uuid:1\"" +
                 ",\"intent\":" + c.GetProperty("intent").GetRawText() +
-                ",\"justification\":" + c.GetProperty("justification").GetRawText() + "}";
+                ",\"justification\":" + c.GetProperty("justification").GetRawText() +
+                ",\"mldsaSecretKey\":" + v.GetProperty("mldsa_secret_key_b64").GetRawText() +
+                ",\"mldsaPublicKey\":" + v.GetProperty("mldsa_public_key_b64").GetRawText() + "}";
             var reason = c.GetProperty("expected_reason").GetString();
             if (reason is null)
             {
                 using var signed = JsonDocument.Parse(Vouch.ReasoningRules(request));
+                Assert.Equal(2, signed.RootElement.GetProperty("proof").GetArrayLength());
                 var digest = signed.RootElement.GetProperty("credentialSubject").GetProperty("justification")
                     .GetProperty("commitment").GetProperty("digest").GetString();
                 Assert.Equal(c.GetProperty("expected_digest").GetString(), digest);
@@ -195,16 +214,16 @@ public class VouchDecisionTests
     }
 
     [Fact]
-    public void Mldsa44AndTheProofSet()
+    public void MldsaAndTheProofSet()
     {
         var (seed, pub, did) = Key();
-        using var ml = JsonDocument.Parse(Vouch.GenerateMldsa44());
+        using var ml = JsonDocument.Parse(Vouch.GenerateMldsa());
         var secret = ml.RootElement.GetProperty("secret_b64").GetString()!;
         var mlPub = ml.RootElement.GetProperty("public_b64").GetString()!;
         var message = Convert.ToBase64String(Encoding.UTF8.GetBytes("hello"));
-        var sig = Vouch.Mldsa44Sign(secret, mlPub, message);
-        Assert.True(Vouch.Mldsa44Verify(mlPub, message, sig));
-        Assert.False(Vouch.Mldsa44Verify(mlPub, Convert.ToBase64String(Encoding.UTF8.GetBytes("hellp")), sig));
+        var sig = Vouch.MldsaSign(secret, mlPub, message);
+        Assert.True(Vouch.MldsaVerify(mlPub, message, sig));
+        Assert.False(Vouch.MldsaVerify(mlPub, Convert.ToBase64String(Encoding.UTF8.GetBytes("hellp")), sig));
 
         var credential = "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\"],\"type\":[\"VerifiableCredential\"],\"issuer\":\"" + did + "\",\"credentialSubject\":{\"id\":\"" + did + "\"}}";
         var signed = Vouch.SignDual(credential, seed, secret, mlPub, did + "#key-1", did + "#key-2", "2026-12-04T00:00:00Z");
@@ -222,7 +241,7 @@ public class VouchDecisionTests
             var name = c.GetProperty("name").GetString()!;
             var document = c.GetProperty("document").GetString()!;
             var unsigned = c.GetProperty("unsigned").GetString()!;
-            string Sign() => Vouch.Sign(unsigned, Text("seedB64"), Text("verificationMethod"), "2026-12-24T00:00:00Z");
+            string Sign() => Vouch.AttachProof(unsigned, Text("seedB64"), Text("verificationMethod"), "2026-12-24T00:00:00Z");
             if (c.GetProperty("accepted").GetBoolean())
             {
                 Assert.True(Vouch.VerifyProof(document, Text("publicKeyB64")), name);

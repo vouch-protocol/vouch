@@ -386,12 +386,21 @@ class FileLimitStore : public LimitStore {
 
 // -- signing -----------------------------------------------------------------------
 
-// Who signs a record a limit makes. An Agent is one, so you can pass it where
+namespace detail {
+struct RecordSignerAccess;
+}  // namespace detail
+
+// Who signs a record a limit makes. An AgentIdentity is one, so you can pass it where
 // this is asked for.
 class RecordSigner {
  public:
-  RecordSigner(const Agent& agent)  // NOLINT: an Agent is a signer
+  RecordSigner(const AgentIdentity& agent)  // NOLINT: an AgentIdentity is a signer
       : did_(agent.did_), public_b64_(agent.public_b64_), sign_(agent.backend_) {
+    const detail::Json* secret = agent.extra_->find("mldsaSecretKey");
+    const detail::Json* public_key = agent.extra_->find("mldsaPublicKey");
+    if (secret != nullptr && public_key != nullptr && secret->is_text() && public_key->is_text()) {
+      mldsa_ = std::make_pair(secret->as_text(), public_key->as_text());
+    }
     if (!sign_) {
       sign_ = [seed = agent.seed_b64_](const std::string& input_b64) {
         char* err = nullptr;
@@ -401,12 +410,12 @@ class RecordSigner {
   }
   // For a key held elsewhere: `sign` gets the bytes to sign and gives back the
   // 64-byte Ed25519 signature, both base64. `public_key_b64` is the raw key.
-  RecordSigner(std::string did, std::string public_key_b64, Agent::SignFunction sign)
+  RecordSigner(std::string did, std::string public_key_b64, AgentIdentity::SignFunction sign)
       : did_(std::move(did)), public_b64_(std::move(public_key_b64)), sign_(std::move(sign)) {}
 
   const std::string& did() const { return did_; }
   const std::string& public_key_b64() const { return public_b64_; }
-  static std::string new_credential_id() { return "urn:uuid:" + Agent::new_uuid(); }
+  static std::string new_credential_id() { return "urn:uuid:" + AgentIdentity::new_uuid(); }
 
   std::string sign(const std::string& input_b64) const {
     try {
@@ -419,8 +428,25 @@ class RecordSigner {
  private:
   std::string did_;
   std::string public_b64_;
-  Agent::SignFunction sign_;
+  AgentIdentity::SignFunction sign_;
+  // The ML-DSA key pair (secret, public), base64, when this signer holds one:
+  // the governor's records then carry the ML-DSA proof beside the Ed25519
+  // one. A signer made from an AgentIdentity takes the identity's.
+  std::optional<std::pair<std::string, std::string>> mldsa_;
+  friend struct detail::RecordSignerAccess;
 };
+
+namespace detail {
+struct RecordSignerAccess {
+  static RecordSigner with_mldsa(RecordSigner signer, std::string secret_b64, std::string public_b64) {
+    signer.mldsa_ = std::make_pair(std::move(secret_b64), std::move(public_b64));
+    return signer;
+  }
+  static const std::optional<std::pair<std::string, std::string>>& mldsa_keys(const RecordSigner& signer) {
+    return signer.mldsa_;
+  }
+};
+}  // namespace detail
 
 namespace limits_detail {
 
@@ -462,6 +488,24 @@ inline Json attach(const RecordSigner& signer, const Json& step) {
     request.set("prepared", step.at("prepared"));
     request.set("publicKey", Json::text(signer.public_key_b64()));
     request.set("signature", Json::text(signer.sign(step.at("signingInput").as_text())));
+    const Json answer = guard_detail::ask_core(vouch_identity_rules, "attach", std::move(request));
+    return answer.at("credential");
+  });
+}
+
+// attach, with the signer's ML-DSA proof beside the Ed25519 one when the
+// signer holds an ML-DSA key: the governor's records, checked under the
+// default rule that both proofs are there.
+inline Json attach_both(const RecordSigner& signer, const Json& step) {
+  return checked([&] {
+    Json request = Json::object();
+    request.set("prepared", step.at("prepared"));
+    request.set("publicKey", Json::text(signer.public_key_b64()));
+    request.set("signature", Json::text(signer.sign(step.at("signingInput").as_text())));
+    if (const auto& keys = detail::RecordSignerAccess::mldsa_keys(signer)) {
+      request.set("mldsaSecretKey", Json::text(keys->first));
+      request.set("mldsaPublicKey", Json::text(keys->second));
+    }
     const Json answer = guard_detail::ask_core(vouch_identity_rules, "attach", std::move(request));
     return answer.at("credential");
   });

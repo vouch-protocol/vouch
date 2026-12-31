@@ -13,7 +13,7 @@ import {
   Server,
   createMcpHandler,
 } from '@modelcontextprotocol/server';
-import { Agent, Guard, MemoryReplayStore, callResource, policyFromObject } from '@vouch-protocol-official/sdk';
+import { AgentIdentity, Guard, MemoryReplayStore, callResource, policyFromObject } from '@vouch-protocol-official/sdk';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 
@@ -76,7 +76,7 @@ async function legacy(server: SdkMcpServer | Server): Promise<Client> {
 }
 
 async function setUp() {
-  const agent = await Agent.create(undefined, { persist: false });
+  const agent = await AgentIdentity.create(undefined, { persist: false });
   const guard = guardFor(agent.did);
   const ran: string[] = [];
   const make = () => {
@@ -122,7 +122,7 @@ describe('each call on the 2026-07-28 revision is checked on its own', () => {
     tampered.credentialSubject.intent.resource = callResource({ path: 'b' });
     expect(reason(await call(client, 'b', tampered))).toBe('credential did not verify');
 
-    const stranger = await Agent.create(undefined, { persist: false });
+    const stranger = await AgentIdentity.create(undefined, { persist: false });
     const theirs = await stranger.sign({ action: 'read', target: TARGET, resource: callResource({ path: 'a' }) });
     expect(reason(await call(client, 'a', theirs))).toBe('untrusted issuer');
 
@@ -314,7 +314,7 @@ describe('a call that asks for more, and is sent again', () => {
 
 describe('a call that asks for more, on a 2025-era connection', () => {
   it('is refused before a tool swapped in during the question runs, even after a nested call with its context', async () => {
-    const agent = await Agent.create(undefined, { persist: false });
+    const agent = await AgentIdentity.create(undefined, { persist: false });
     const server = new McpServer({ name: TARGET, version: '1.0.0' }, { guard: guardFor(agent.did) });
     const ran: string[] = [];
     server.registerTool('b', { inputSchema: { q: z.string() } }, async () => {

@@ -6,7 +6,7 @@ using System.Text.Json.Nodes;
 
 namespace VouchProtocol.Core;
 
-/// <summary>One HTTP request, as your server received it (new in the next release).</summary>
+/// <summary>One HTTP request, as your server received it (new in 5.1.0).</summary>
 public sealed class HttpCall
 {
     /// <summary>"GET", "POST" and so on.</summary>
@@ -41,7 +41,7 @@ public sealed class HttpCall
     public IReadOnlyList<byte[]>? PeerCertificate { get; init; }
 }
 
-/// <summary>The answer on one request (new in the next release).</summary>
+/// <summary>The answer on one request (new in 5.1.0).</summary>
 public sealed class HttpDecision
 {
     internal HttpDecision(Decision decision, int status, string contentType, string body, byte[]? requestBody)
@@ -73,7 +73,7 @@ public sealed class HttpDecision
 }
 
 /// <summary>
-/// Checks an HTTP request before its handler runs (new in the next release).
+/// Checks an HTTP request before its handler runs (new in 5.1.0).
 /// <code>
 /// var http = new HttpGuard(gate);
 /// HttpDecision d = http.Check(new HttpCall { Method = ..., Scheme = ..., Target = rawTarget, Headers = lines, ReadBody = max => ... },
@@ -199,7 +199,7 @@ public sealed partial class Guard
                 if (next == "done") return Decision.Read(asked.GetProperty("decision"));
                 JsonElement made = asked.GetProperty("call");
                 Shown(seen, ToolSeen(made));
-                return DecideRaw(asked.GetProperty("credential").GetString(), WithPeer(made, call.PeerCertificate), default);
+                return DecideRaw(asked.GetProperty("credential").GetString(), WithPeer(made.GetRawText(), call.PeerCertificate), default);
             }
             throw new JsonException("the body was asked for twice");
         }, seen);

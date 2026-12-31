@@ -22,7 +22,7 @@ from _guard_kit import identity, policy
 from vouch._help import help_for
 from vouch.guard import Guard, http_resource
 from vouch.guard._resource import plain_host, request_url
-from vouch.replay import MemoryNonceTracker
+from vouch.replay import MemoryReplayStore
 
 pytest.importorskip("fastapi")
 
@@ -65,7 +65,7 @@ def make_guard(did: str, *resources: str) -> Guard:
             target=TARGET,
             checks={"revocation": False},
         ),
-        replay_store=MemoryNonceTracker(),
+        replay_store=MemoryReplayStore(),
     )
 
 
@@ -1534,7 +1534,7 @@ def test_an_except_holds_whatever_host_the_client_names(host):
             target=TARGET,
             checks={"revocation": False},
         ),
-        replay_store=MemoryNonceTracker(),
+        replay_store=MemoryReplayStore(),
     )
     ran: List[str] = []
     app = build_app(guard, ran)
@@ -1573,7 +1573,7 @@ def test_an_except_that_names_only_a_host_refuses_every_request_of_its_entry(fen
                 target=TARGET,
                 checks={"revocation": False},
             ),
-            replay_store=MemoryNonceTracker(),
+            replay_store=MemoryReplayStore(),
         )
         ran: List[str] = []
         app = build_app(guard, ran)

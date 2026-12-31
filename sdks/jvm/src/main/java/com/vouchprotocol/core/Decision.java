@@ -45,7 +45,7 @@ public final class Decision {
         this.ruleId = text(d, "ruleId");
         this.tier = text(d, "tier");
         this.log = d.get("log") == null ? (allowed ? "ALLOW" : "DENY   " + reason) : text(d, "log");
-        this.passport = d.get("passport") == null ? null : GuardNative.object(d.get("passport"));
+        this.passport = d.get("passport") == null ? null : new PassportMap(GuardNative.object(d.get("passport")));
         this.arguments = allowed ? arguments : null;
         if (allowed == (reason != null)) {
             throw new IllegalArgumentException("the decision contradicts itself");
@@ -114,8 +114,8 @@ public final class Decision {
         d.put("reason", reason);
         d.put("help", help);
         d.put("note", AUDIT_NOTE);
-        d.put("issuer", was.issuer);
-        d.put("tier", was.tier);
+        d.put("issuer", was == null ? null : was.issuer);
+        d.put("tier", was == null ? null : was.tier);
         d.put("log", "DENY   -  -  -  " + reason + " [" + AUDIT_NOTE + "]");
         return new Decision(d, null);
     }
@@ -227,6 +227,8 @@ public final class Decision {
 
     /**
      * What the verified credential says: its issuer, intent, dates and chain.
+     * The map cannot be changed. Asking it for {@code "iss"}, the old name of
+     * {@code "issuer"}, throws, so old code fails loudly instead of reading null.
      *
      * @return the values, or null when the credential did not verify
      */

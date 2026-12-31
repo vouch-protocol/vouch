@@ -55,13 +55,13 @@ function resign(core: Core, action: Json, by: Identity, change: (body: Json) => 
   delete body.proof;
   change(body);
   const keyName = `${by.did_key}#${by.did_key.slice('did:key:'.length)}`;
-  return JSON.parse(core.sign(JSON.stringify(body), by.seed_b64, keyName, iso(new Date())));
+  return JSON.parse(core.attachProof(JSON.stringify(body), by.seed_b64, keyName, iso(new Date())));
 }
 
 type Shown = { id: CaseId; sender: string; resource: string; valid: boolean; reason: string | null };
 
 export default function Enrollment() {
-  const state = useCore(['issueCredential', 'sign', 'verifyDecision']);
+  const state = useCore(['issueCredential', 'attachProof', 'verifyDecision']);
   const { core } = state;
   const [world, setWorld] = useState<World | null>(null);
   const [shown, setShown] = useState<Shown | null>(null);
@@ -90,7 +90,7 @@ export default function Enrollment() {
           now: iso(new Date()),
           clockSkewSeconds: 30,
           checkStatus: false,
-          trustedRoots: [world.root.did_key],
+          trustedRoot: [world.root.did_key],
           ...(id === 'revoked' && { revokedList: JSON.stringify(revoked) }),
         }),
       ),

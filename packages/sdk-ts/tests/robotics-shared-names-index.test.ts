@@ -1,4 +1,4 @@
-// The robotics names every Vouch Protocol SDK shares are reachable from the
+// The robotics names every Vouch Protocol SDK has are reachable from the
 // package root, and each points at the function in its own module.
 import { describe, expect, it } from 'vitest';
 import * as sdk from '../src/index';
@@ -9,7 +9,7 @@ import * as pq from '../src/robotics/pq';
 import * as revocation from '../src/robotics/revocation';
 import * as rootIdentity from '../src/robotics/root-identity';
 
-describe('the shared robotics names at the package root', () => {
+describe('the robotics names at the package root', () => {
   it.each([
     ['checkSignedPhysicalAction', capability.checkSignedPhysicalAction],
     ['SCOPE_NOT_VERIFIED', capability.SCOPE_NOT_VERIFIED],
@@ -29,12 +29,8 @@ describe('the shared robotics names at the package root', () => {
     expect((sdk as Record<string, unknown>)[name]).toBe(value);
   });
 
-  it('keeps the earlier names', () => {
+  it('the plain checks are reachable too', () => {
     expect(sdk.checkPhysicalAction).toBe(capability.checkPhysicalAction);
     expect(sdk.checkCredentialStatus).toBe(revocation.checkCredentialStatus);
-    expect(sdk.buildCustodyHead).toBe(sdk.buildOwnershipHead);
-    expect(sdk.verifyCustodyChain).toBe(sdk.verifyOwnershipChain);
-    expect(sdk.signPq).toBe(sdk.signRobotPostQuantum);
-    expect(sdk.buildRobotIdentity).toBe(sdk.buildRobotIdentityCredential);
   });
 });

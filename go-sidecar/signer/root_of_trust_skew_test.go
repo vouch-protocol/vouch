@@ -15,7 +15,7 @@ func futureChain(t *testing.T) (root *Signer, rec, ident map[string]any) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ident, err = BuildAgentIdentity(issuer, AgentIdentityOptions{SubjectDID: agent.DID(), Attributes: map[string]any{"owner": "Acme"}, ValidFrom: from})
+	ident, err = BuildAgentIdentityCredential(issuer, BuildAgentIdentityCredentialOptions{SubjectDID: agent.DID(), Attributes: map[string]any{"owner": "Acme"}, ValidFrom: from})
 	if err != nil {
 		t.Fatal(err)
 	}

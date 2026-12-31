@@ -32,10 +32,10 @@ func TestCallerChoosesValidityAndGetsTheDefaultOtherwise(t *testing.T) {
 	h := localHandler(t, newTestSigner(t), serverConfig{defaultValidSeconds: 900, maxValidSeconds: 7200})
 
 	cases := map[string]time.Duration{
-		`{` + intentFields + `}`:                      15 * time.Minute, // nothing asked: the default
-		`{` + intentFields + `,"validSeconds":60}`:    time.Minute,
-		`{` + intentFields + `,"validSeconds":7200}`:  2 * time.Hour, // exactly the ceiling
-		`{` + intentFields + `,"valid_seconds":1800}`: 30 * time.Minute,
+		`{` + intentFields + `}`:                     15 * time.Minute, // nothing asked: the default
+		`{` + intentFields + `,"validSeconds":60}`:   time.Minute,
+		`{` + intentFields + `,"validSeconds":7200}`: 2 * time.Hour, // exactly the ceiling
+		`{` + intentFields + `,"validSeconds":1800}`: 30 * time.Minute,
 	}
 	for body, want := range cases {
 		rec := do(t, h, http.MethodPost, "/sign", body)
@@ -50,15 +50,17 @@ func TestCallerChoosesValidityAndGetsTheDefaultOtherwise(t *testing.T) {
 	// An explicit lifetime must be a whole number above zero: 0 is refused,
 	// never read as "the default".
 	for _, value := range []string{"0", "-0", "-1", "0.0", "60.5", `"60"`, "null", "false", "true", "[]", "{}", `""`} {
-		for _, name := range []string{"validSeconds", "valid_seconds"} {
-			rec := do(t, h, http.MethodPost, "/sign", `{`+intentFields+`,"`+name+`":`+value+`}`)
-			if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), signer.ErrInvalidValidSeconds.Error()) {
-				t.Fatalf("%s %s: status %d %s", name, value, rec.Code, rec.Body.String())
-			}
+		rec := do(t, h, http.MethodPost, "/sign", `{`+intentFields+`,"validSeconds":`+value+`}`)
+		if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), signer.ErrInvalidValidSeconds.Error()) {
+			t.Fatalf("%s: status %d %s", value, rec.Code, rec.Body.String())
 		}
 	}
-	if rec := do(t, h, http.MethodPost, "/sign", `{`+intentFields+`,"validSeconds":60,"valid_seconds":60}`); rec.Code != http.StatusBadRequest {
-		t.Fatalf("both names: status %d", rec.Code)
+	// A member the sidecar does not know is refused by name, never ignored.
+	for _, body := range []string{`"valid_seconds":60`, `"validSeconds":60,"valid_seconds":60`, `"parent_credential":{}`} {
+		rec := do(t, h, http.MethodPost, "/sign", `{`+intentFields+`,`+body+`}`)
+		if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "unknown field in the request") {
+			t.Fatalf("%s: status %d %s", body, rec.Code, rec.Body.String())
+		}
 	}
 
 	rec := do(t, h, http.MethodPost, "/sign", `{`+intentFields+`,"validSeconds":7201}`)
@@ -149,7 +151,7 @@ func TestHybridCredentialNeedsBothKeysToVerify(t *testing.T) {
 	h := localHandler(t, s, serverConfig{hybrid: true})
 	cred := decode(t, do(t, h, http.MethodPost, "/sign", goodIntent))
 
-	if ok, _, err := signer.Verify(cred, s.PublicKeyEd25519(), 30, s.PublicKeyMLDSA44()); err != nil || !ok {
+	if ok, _, err := signer.Verify(cred, s.PublicKeyEd25519(), 30, s.PublicKeyMLDSA()); err != nil || !ok {
 		t.Fatalf("did not verify with both keys: ok=%v err=%v", ok, err)
 	}
 	// Only the Ed25519 key at hand: the second proof is unchecked, so no pass.
@@ -157,15 +159,15 @@ func TestHybridCredentialNeedsBothKeysToVerify(t *testing.T) {
 		t.Fatal("verified on the Ed25519 proof alone")
 	}
 	other := newTestSigner(t)
-	if ok, _, _ := signer.Verify(cred, s.PublicKeyEd25519(), 30, other.PublicKeyMLDSA44()); ok {
+	if ok, _, _ := signer.Verify(cred, s.PublicKeyEd25519(), 30, other.PublicKeyMLDSA()); ok {
 		t.Fatal("verified under another signer's ML-DSA-44 key")
 	}
-	if ok, _, _ := signer.Verify(cred, other.PublicKeyEd25519(), 30, s.PublicKeyMLDSA44()); ok {
+	if ok, _, _ := signer.Verify(cred, other.PublicKeyEd25519(), 30, s.PublicKeyMLDSA()); ok {
 		t.Fatal("verified under another signer's Ed25519 key")
 	}
 	subject := cred["credentialSubject"].(map[string]any)
 	subject["intent"].(map[string]any)["action"] = "ledger.transfer"
-	if ok, _, _ := signer.Verify(cred, s.PublicKeyEd25519(), 30, s.PublicKeyMLDSA44()); ok {
+	if ok, _, _ := signer.Verify(cred, s.PublicKeyEd25519(), 30, s.PublicKeyMLDSA()); ok {
 		t.Fatal("an altered credential still verified")
 	}
 }
@@ -204,13 +206,13 @@ func TestHybridEndpointKeepsEveryGuard(t *testing.T) {
 
 func TestPostQuantumKeyIsPublished(t *testing.T) {
 	s := newTestSigner(t)
-	wantPQ, err := s.PublicKeyMLDSA44Multikey()
+	wantPQ, err := s.PublicKeyMLDSAMultikey()
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	pub := decode(t, do(t, localHandler(t, s, serverConfig{}), http.MethodGet, "/pubkey", ""))
-	pq, _ := pub["mldsa44"].(map[string]any)
+	pq, _ := pub["mldsa"].(map[string]any)
 	if pq["publicKeyMultibase"] != wantPQ || pq["verificationMethod"] != testDID+"#key-2" {
 		t.Fatalf("/pubkey mldsa44 = %v", pq)
 	}

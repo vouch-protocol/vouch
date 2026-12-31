@@ -13,7 +13,7 @@ import java.util.logging.Level;
 import java.util.logging.Logger;
 
 /**
- * Checks an HTTP request before its handler runs (new in the next release).
+ * Checks an HTTP request before its handler runs (new in 5.1.0).
  *
  * <pre>
  * HttpGuard http = new HttpGuard(gate);

@@ -40,16 +40,11 @@ the other.
 
 ## When to use it
 
-| Deployment type | Recommendation |
-|---|---|
-| Public web app, low-stakes agent | `eddsa-jcs-2022` (default) |
-| Healthcare AI accessing PHI | Post-quantum profile recommended |
-| Banking or capital markets agents | Post-quantum profile recommended |
-| EU AI Act high-risk system | Post-quantum profile recommended |
-| Insurance claims authorization | Post-quantum profile required for long-tail liability |
-| FDA SaMD / clinical trials | Post-quantum profile required for 21 CFR Part 11 long retention |
-| Government / federal contracts | Required by CNSA 2.0 / NSM-10 timeline |
-| IoT / edge devices | Default, post-quantum profile only if mandated |
+It is on by default. `sign` and `delegate` add the ML-DSA-44 proof, and
+verifiers expect it. Sign with Ed25519 alone (`post_quantum=False`) only for an
+old verifier, a tiny device, or a key held in a cloud key service, and have the
+verifier pass `require_post_quantum=False`. ML-DSA-65
+(`mldsa65-jcs-2024`) is an option for rules that ask for a stronger key.
 
 ## Dependency setup
 
@@ -59,8 +54,8 @@ the other.
 pip install vouch-protocol
 ```
 
-The install includes `pqcrypto`, which provides ML-DSA-44 keypair
-generation, signing, and verification. There is nothing else to add.
+ML-DSA key generation, signing and verification run on the Rust core inside
+the wheel. There is nothing else to add.
 
 ### TypeScript
 
@@ -83,13 +78,13 @@ which is already a transitive dependency via
 ### Python
 
 ```python
-from vouch import Signer
+from vouch import Signer, generate_identity
 
-signer = Signer(private_key=jwk_str, did="did:web:agent.example.com")
+keys = generate_identity("agent.example.com")
+signer = Signer.from_keypair(keys)   # carries both keys
 
-# Issue under the post-quantum profile. The signer transparently generates
-# the ML-DSA-44 keypair if one is not already provisioned.
-credential = signer.sign_post_quantum(
+# sign makes both proofs by default.
+credential = signer.sign(
   action="submit_clinical_finding",
   target="trial:NCT00000001",
   resource="https://fda-submissions.example.com/api/findings",
@@ -98,27 +93,26 @@ credential = signer.sign_post_quantum(
 # credential["proof"] is an array of Data Integrity proofs over the same
 # document: one "eddsa-jcs-2022" and one "mldsa44-jcs-2024", and one
 # "slhdsa128-jcs-2024" too when the signer holds an SLH-DSA key.
-# sign_post_quantum was called sign_hybrid before; that name still works.
 
 # To check it, the verifier needs the ML-DSA-44 key as well as the Ed25519 key.
 # A did:web DID lists it in its DID document; for a local check, pass it:
 import vouch
 ok, passport = vouch.verify(
   credential,
-  public_key=ed25519_public_jwk,
-  mldsa44_public_key=signer.public_key_mldsa44(),
+  public_key=keys.public_key_jwk,
+  mldsa_public_key=signer.public_key_mldsa(),
 )
 ```
 
 ### TypeScript
 
 ```typescript
-import { Signer, verify } from '@vouch-protocol-official/sdk';
+import { AgentIdentity, verify } from '@vouch-protocol-official/sdk';
 
-const signer = new Signer({ privateKey, did });
+// A new identity holds both keys.
+const agent = await AgentIdentity.create('agent.example.com');
 
-// The signer makes its ML-DSA-44 key the first time it signs under the profile.
-const credential = await signer.signPostQuantum({
+const credential = await agent.signer.sign({
  intent: {
   action: 'submit_clinical_finding',
   target: 'trial:NCT00000001',
@@ -128,8 +122,8 @@ const credential = await signer.signPostQuantum({
 
 // A did:web DID lists the ML-DSA-44 key in its DID document. For a local check,
 // pass it along with the Ed25519 key:
-const result = await verify(credential, publicKey, {
- mldsa44PublicKey: signer.publicKeyMLDSA44(),
+const result = await verify(credential, agent.signer.getPublicKeyJwk(), {
+ mldsaPublicKey: agent.signer.publicKeyMLDSA(),
 });
 ```
 
@@ -287,12 +281,11 @@ Add the key to a saved identity and publish it:
 
 ```bash
 vouch init --domain agent.example.com --add-post-quantum-key --slh-dsa
-vouch did-document --did did:web:agent.example.com --post-quantum
+vouch did-document --did did:web:agent.example.com
 ```
 
 A signer that holds the key adds the third proof on its own. To choose the
-post-quantum proofs by name, pass `post_quantum_suites=` (earlier name
-`suites=`) to `sign_post_quantum` in Python,
+post-quantum proofs by name, pass `post_quantum_suites=` to `sign_post_quantum` in Python,
 `postQuantumSuites` to `signPostQuantum` in TypeScript, or `PostQuantumSuites` in
 Go's `SignOptions`.
 
@@ -326,7 +319,7 @@ A policy can pin an issuer's post-quantum keys next to its Ed25519 key, in
     "keys": {
       "did:web:agent.example.com": {
         "ed25519": "z6Mk...",
-        "mldsa44": "z...",
+        "mldsa": "u...",
         "slhdsa128": "u..."
       }
     }
@@ -335,8 +328,9 @@ A policy can pin an issuer's post-quantum keys next to its Ed25519 key, in
 ```
 
 A pinned post-quantum key checks that suite's proof, and the issuer's
-credentials, and every grant it issues, must then carry it. An SLH-DSA
-Multikey starts with `u`; the other two start with `z`. Without a policy,
+credentials, and every grant it issues, must then carry it. The Ed25519
+Multikey starts with `z` (base58btc). The ML-DSA and SLH-DSA Multikeys start
+with `u` (base64url). Without a policy,
 hand the verifier the key (`slhdsa128_public_key=` in Python,
 `slhdsa128PublicKey` in TypeScript, `WithSLHDSA128PublicKey` in Go) or answer
 it from your own lookup (`slhdsa128_key_resolver=`, `slhdsa128KeyResolver`,

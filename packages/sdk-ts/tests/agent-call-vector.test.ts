@@ -8,7 +8,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { Agent } from '../src/agent';
+import { AgentIdentity } from '../src/agent';
 import { CallNotSent, callMcpTool } from '../src/mcp-call';
 import { Signer } from '../src/signer';
 import { signTools } from '../src/sign-tools';
@@ -37,7 +37,7 @@ afterEach(() => vi.restoreAllMocks());
 
 describe('agent.call', () => {
   it('signs and sends, and sends nothing for a tool the server says nothing about', async () => {
-    const agent = await Agent.create(undefined, { persist: false });
+    const agent = await AgentIdentity.create(undefined, { persist: false });
     const sent: Obj[] = [];
     const client = {
       listTools: async () => ({
@@ -134,7 +134,7 @@ describe('agent.call against test-vectors/mcp-call', () => {
 
 describe('signTools', () => {
   it('signs each call of a plain function, and refuses what cannot be signed', async () => {
-    const agent = await Agent.create(undefined, { persist: false });
+    const agent = await AgentIdentity.create(undefined, { persist: false });
     const seen: Obj[] = [];
     const tools = signTools(
       { read: (args: { id: number }) => `report ${args.id}` },
@@ -158,7 +158,7 @@ describe('signTools against the Python vector', () => {
 
   // JavaScript cannot tell 1.0 from 1, so those cases cannot be asked here.
   it.each(cases.filter((c) => !c.floatText))('$name', async (c) => {
-    const agent = await Agent.create(undefined, { persist: false });
+    const agent = await AgentIdentity.create(undefined, { persist: false });
     const seen: Obj[] = [];
     const tools = signTools(
       { [c.tool]: () => null },

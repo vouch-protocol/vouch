@@ -30,7 +30,8 @@ key = Ed25519PrivateKey.generate()                 # stands in for your key serv
 public = key.public_key().public_bytes_raw()
 did = did_key_from_ed25519_public(public)
 signer = Signer.from_backend(did, public, key.sign)
-credential = signer.sign(action="read", target="reports-api", resource="reports/q3")
+# A key held elsewhere signs with Ed25519 alone, so say so.
+credential = signer.sign(action="read", target="reports-api", resource="reports/q3", post_quantum=False)
 print(credential["issuer"] == did)
 print(multikey.encode_ed25519_public(public) == did.split(":")[2])
 ```
@@ -76,20 +77,20 @@ print(Verifier.check_structure_only("not a credential").help)
 
 ## Used credentials
 
-A verifier accepts each credential once. `MemoryNonceTracker` remembers them in one process. `RedisNonceTracker` shares them between servers.
+A verifier accepts each credential once. `MemoryReplayStore` remembers them in one process. `RedisReplayStore` shares them between servers.
 
 ```python
 import asyncio
-from vouch.replay import MemoryNonceTracker, RedisNonceTracker
+from vouch.replay import MemoryReplayStore, RedisReplayStore
 
 async def main():
-    seen = MemoryNonceTracker()
+    seen = MemoryReplayStore()
     print(await seen.is_used("abc"))     # False
     await seen.mark_used("abc", 9999999999.0)
     print(await seen.is_used("abc"))     # True
 
 asyncio.run(main())
-# With Redis: RedisNonceTracker(redis.asyncio.Redis(), key_prefix="vouch:nonce:")
+# With Redis: RedisReplayStore(redis.asyncio.Redis(), key_prefix="vouch:nonce:")
 ```
 
 ## More checks a guard can make
@@ -311,21 +312,21 @@ print(len(aggregate(message, commitments, parts, group.group_public_key)))   # 6
 
 ## Post-quantum signatures
 
-`sign_dual` adds an ML-DSA-44 signature next to the Ed25519 one. SLH-DSA is a second kind built to hold up against quantum computers.
+`sign` already adds an ML-DSA-44 signature next to the Ed25519 one. `sign_dual` does the same to any JSON document. SLH-DSA is a second kind built to hold up against quantum computers.
 
 ```python
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from vouch.crypto.data_integrity_hybrid import (
-    generate_mldsa44_keypair, generate_slhdsa128_keypair, sign_dual, slhdsa128_sign, slhdsa128_verify,
+    generate_mldsa_keypair, generate_slhdsa128_keypair, sign_dual, slhdsa128_sign, slhdsa128_verify,
     verify_dual,
 )
 
 key = Ed25519PrivateKey.generate()
-mldsa_public, mldsa_secret = generate_mldsa44_keypair()
+mldsa_public, mldsa_secret = generate_mldsa_keypair()
 signed = sign_dual({"id": "urn:uuid:2", "note": "hello"}, ed25519_private_key=key,
-                   mldsa44_secret_key=mldsa_secret, ed25519_verification_method="did:web:a.example#key-1",
-                   mldsa44_verification_method="did:web:a.example#key-2")
-print(verify_dual(signed, ed25519_public_key=key.public_key(), mldsa44_public_key=mldsa_public))     # True
+                   mldsa_secret_key=mldsa_secret, ed25519_verification_method="did:web:a.example#key-1",
+                   mldsa_verification_method="did:web:a.example#key-2")
+print(verify_dual(signed, ed25519_public_key=key.public_key(), mldsa_public_key=mldsa_public))     # True
 
 slh_public, slh_secret = generate_slhdsa128_keypair()
 signature = slhdsa128_sign(slh_secret, b"hello")
@@ -339,13 +340,13 @@ print(slhdsa128_verify(slh_public, b"hello", signature))          # True
 ```python
 from vouch import AgentIdentity
 from vouch.identity.root_of_trust import (
-    ACTION_ISSUE_AGENT_IDENTITY, build_agent_identity, build_recognized_issuer, verify_identity_chain,
+    ACTION_ISSUE_AGENT_IDENTITY, build_agent_identity_credential, build_recognized_issuer, verify_identity_chain,
 )
 
 root, issuer = (AgentIdentity(persist=False) for _ in range(2))
 recognized = build_recognized_issuer(root.signer, issuer_did=issuer.did,
                                      recognized_actions=[ACTION_ISSUE_AGENT_IDENTITY])
-identity = build_agent_identity(issuer.signer, subject_did="did:web:agent.example",
+identity = build_agent_identity_credential(issuer.signer, subject_did="did:web:agent.example",
                                 attributes={"owner": "Acme", "model": "m1", "capabilityClass": "shopping"})
 result = verify_identity_chain(identity, recognized, trusted_root=root.did)
 print(result.ok, result.reason)

@@ -1,11 +1,12 @@
 /**
  * Vouch Protocol Signer (TypeScript).
  *
- * Issues Verifiable Credentials with W3C Data Integrity proofs
- * (eddsa-jcs-2022, Specification §3.1) via Signer.sign(): one signature,
- * Ed25519. The post-quantum profile is available via
- * Signer.signPostQuantum() (earlier name: signHybrid). It makes a proof set:
- * Ed25519 with ML-DSA-44, SLH-DSA, or both.
+ * Issues Verifiable Credentials with W3C Data Integrity proofs via
+ * Signer.sign(). By default the credential carries a proof set: an
+ * eddsa-jcs-2022 proof (Ed25519) and an ML-DSA proof (mldsa44-jcs-2024, or
+ * mldsa65-jcs-2024 for an ML-DSA-65 key), plus an SLH-DSA proof when the
+ * signer holds that key. `postQuantum: false` signs with Ed25519 alone.
+ * Signer.signPostQuantum() picks the post-quantum proofs by name.
  *
  * The credential is built by the Rust core (`./core`), the same code as every
  * other Vouch Protocol SDK: the intent checks, the lifetime, signing under a
@@ -16,32 +17,39 @@
  */
 
 import * as crypto from 'crypto';
-import { mldsa44KeysMatch } from './mldsa44-check';
+import { mldsaKeysMatch } from './mldsa-check';
 import * as jose from 'jose';
 
 import { core, coreMessage, toJsonText, WholeNumberError } from './core';
 import { buildProof, signerVerificationMethod } from './data-integrity';
 import {
   buildProofSet,
-  generateMLDSA44KeyPair,
+  generateMLDSAKeyPair,
   hybridVerificationMethodPair,
+  mldsaLevelOfPublic,
+  mldsaLevelOfSuite,
+  mldsaSuiteOfPublic,
   slhdsa128PublicKey,
   slhdsa128VerificationMethodFor,
   MLDSA44_CRYPTOSUITE_ID,
+  MLDSA65_CRYPTOSUITE_ID,
+  MLDSA87_CRYPTOSUITE_ID,
   SLHDSA128_CRYPTOSUITE_ID,
 } from './data-integrity-hybrid';
 import { PARENT_NOT_PLAIN_JSON } from './grant-chain';
 import { parseKeyJson } from './key-json';
-import { MLDSA44, SLHDSA128, type StoredKey } from './keystore';
+import { isMlDsaAlgorithm, MLDSA_KEY_ID, SLHDSA128, type StoredKey } from './keystore';
 import { grantFor } from './operator-grant';
 import { knownGrantKeys, sayUnchecked } from './parent-check';
 import {
   b58encode,
   decode as decodeMultikey,
   encodeEd25519Public,
-  encodeMLDSA44Public,
+  encodeMLDSAPublic,
   encodeSLHDSA128Public,
 } from './multikey';
+import { POST_QUANTUM_DEFAULTS, signsPostQuantum } from './pq-defaults';
+import { MLDSA_RENAMED, refuseRenamed } from './renamed';
 import type {
   SignOptions,
   SignerConfig,
@@ -88,6 +96,7 @@ function issue(request: Record<string, unknown>): Record<string, unknown> {
 
 /** The core's refusal as the reference raises it: a parent of the wrong kind is a TypeError. */
 function refusal(error: unknown): Error {
+  // core-wasm 4.4.0 puts "json error: " in front; removable once sdk-ts needs core-wasm 4.4.1 or later.
   const message = coreMessage(error).replace(/^json error: /, '');
   return message.startsWith('parent_credential must be') ? new TypeError(message) : new Error(message);
 }
@@ -104,15 +113,27 @@ function plainParent(parent: unknown): unknown {
 }
 
 /**
- * Signers that make no ML-DSA-44 key of their own. Each is mapped to what it
- * calls in place of making one: it throws, and says how to add one.
+ * Why a signer with no post-quantum key cannot sign with one, and what to do
+ * (the reference's text, in this SDK's words).
+ */
+export function noPostQuantumKeyMessage(did: string): string {
+  return (
+    `${did} holds no post-quantum key, so it cannot sign with one. Add one with ` +
+    '`vouch init --add-post-quantum-key`, or sign with postQuantum: false.'
+  );
+}
+
+/**
+ * Signers whose refusal, when they hold no ML-DSA key, says something more
+ * specific than {@link noPostQuantumKeyMessage}. Each is mapped to what it
+ * calls: it throws, and says how to add one.
  */
 const noKeyOfItsOwn = new WeakMap<Signer, () => never>();
 
 /**
- * Have `signer` make no ML-DSA-44 key of its own: when it would sign
- * post-quantum without one, it calls `refuse`. An Agent does this, so that its
- * signer signs with the keys of its identity alone. Not part of the public API.
+ * Have `signer` call `refuse` when it would sign post-quantum without an
+ * ML-DSA key. An AgentIdentity does this, so that its refusal names the
+ * identity's own way to add one. Not part of the public API.
  */
 export function makesNoKeyOfItsOwn(signer: Signer, refuse: () => never): void {
   noKeyOfItsOwn.set(signer, refuse);
@@ -121,18 +142,18 @@ export function makesNoKeyOfItsOwn(signer: Signer, refuse: () => never): void {
 /** The post-quantum keys among an identity's further keys, as a Signer takes them. */
 function postQuantumKeysOf(
   rows: readonly StoredKey[] | undefined,
-): Pick<SignerConfig, 'mldsa44Key' | 'slhdsa128SecretKey'> {
+): Pick<SignerConfig, 'mldsaKey' | 'slhdsa128SecretKey'> {
   const held = (alg: string) => rows?.find((row) => row.alg === alg && row.privateKey instanceof Uint8Array);
-  const mlDsa = held(MLDSA44);
+  const mlDsa = rows?.find((row) => isMlDsaAlgorithm(row.alg) && row.privateKey instanceof Uint8Array);
   return {
-    mldsa44Key: mlDsa && { publicKey: decodeMultikey(mlDsa.publicKey).rawKey, secretKey: mlDsa.privateKey },
+    mldsaKey: mlDsa && { publicKey: decodeMultikey(mlDsa.publicKey).rawKey, secretKey: mlDsa.privateKey },
     slhdsa128SecretKey: held(SLHDSA128)?.privateKey,
   };
 }
 
 /**
- * Signs credentials with one identity's Ed25519 key, and with its ML-DSA-44
- * key too for the post-quantum form. Most code uses {@link Agent} or
+ * Signs credentials with one identity's Ed25519 key and, by default, its
+ * ML-DSA key too. Most code uses {@link AgentIdentity} or
  * {@link sign} instead, which build a Signer for you.
  *
  * @example
@@ -140,7 +161,7 @@ function postQuantumKeysOf(
  * import { Signer, generateIdentity } from '@vouch-protocol-official/sdk';
  *
  * const keys = await generateIdentity('agent.example.com');
- * const signer = new Signer({ privateKey: keys.privateKeyJwk, did: keys.did! });
+ * const signer = Signer.fromKeypair(keys);
  * const credential = await signer.sign({
  *   intent: { action: 'read', target: 'inbox', resource: 'mail/inbox' },
  * });
@@ -160,11 +181,11 @@ export class Signer {
   private backendPublicKeyJwk?: string;
   private backendPublicMultikey?: string;
 
-  // Lazily-generated ML-DSA-44 keypair for the hybrid post-quantum profile
-  // (Specification §13.2). Independent of any other PQ key the caller may
-  // have configured for legacy paths.
-  private mldsa44SecretKey?: Uint8Array;
-  private mldsa44PublicKey?: Uint8Array;
+  // The identity's ML-DSA key (of any level), for the post-quantum proof
+  // (Specification §13.2). A key is never made up on the spot: no verifier
+  // could know it.
+  private mldsaSecretKey?: Uint8Array;
+  private mldsaPublicKey?: Uint8Array;
 
   // The identity's SLH-DSA-SHA2-128s key (the #key-3 slot), when it has one.
   private slhdsa128SecretKey?: Uint8Array;
@@ -178,18 +199,23 @@ export class Signer {
       throw new Error('did is required');
     }
 
+    refuseRenamed(config, MLDSA_RENAMED);
     this.did = config.did;
-    if (config.mldsa44Key !== undefined) {
-      const { publicKey, secretKey } = config.mldsa44Key;
+    if (config.mldsaKey !== undefined) {
+      const { publicKey, secretKey } = config.mldsaKey;
       if (
         !(publicKey instanceof Uint8Array) ||
         !(secretKey instanceof Uint8Array) ||
-        !mldsa44KeysMatch(publicKey, secretKey)
+        !mldsaKeysMatch(publicKey, secretKey)
       ) {
-        throw new Error('mldsa44Key must be an ML-DSA-44 public key and the secret key that belongs to it');
+        throw new Error(
+          'mldsaKey must be an ML-DSA public key (ML-DSA-44 or ML-DSA-65) and the secret key that belongs to it'
+        );
       }
-      this.mldsa44PublicKey = Uint8Array.from(publicKey);
-      this.mldsa44SecretKey = Uint8Array.from(secretKey);
+      // An ML-DSA-87 key signs only while that suite is switched on.
+      if (mldsaLevelOfPublic(publicKey) === 87) mldsaLevelOfSuite(MLDSA87_CRYPTOSUITE_ID);
+      this.mldsaPublicKey = Uint8Array.from(publicKey);
+      this.mldsaSecretKey = Uint8Array.from(secretKey);
     }
     checkValidSeconds(config.defaultExpirySeconds);
     this.defaultExpiry = config.defaultExpirySeconds ?? 300;
@@ -266,8 +292,7 @@ export class Signer {
    * `sign(signingInput) -> signature` that produces the Ed25519 signature over
    * the signing input. The raw key never enters this process, so it can live in an OS
    * secure element, a sidecar, a cloud KMS/HSM, or an MPC quorum. This Signer
-   * issues Data Integrity credentials; the legacy JWS sign() and the hybrid
-   * profile, which need the raw key, are not available.
+   * signs with the Ed25519 key alone, so it signs only with `postQuantum: false`.
    *
    * @param did The agent's DID.
    * @param publicKey The agent's public key as a JWK JSON string or a Multikey
@@ -354,43 +379,42 @@ export class Signer {
 
   /**
    * Attach a post-quantum proof SET to a pre-built credential: an
-   * `eddsa-jcs-2022` proof (Ed25519) and an `mldsa44-jcs-2024` proof
-   * (ML-DSA-44), and an `slhdsa128-jcs-2024` proof (SLH-DSA) when this
-   * signer holds an SLH-DSA key, each standing on its own. The post-quantum
-   * counterpart to `attachProof`, for custom credential types the caller
-   * assembles by hand. Any existing proof is replaced. Lazily generates the
-   * ML-DSA-44 keypair. `suites` chooses the post-quantum proofs by name, as
+   * `eddsa-jcs-2022` proof (Ed25519) and an ML-DSA proof of the key's level
+   * (`mldsa44-jcs-2024` or `mldsa65-jcs-2024`), and an `slhdsa128-jcs-2024`
+   * proof (SLH-DSA) when this signer holds an SLH-DSA key, each standing on
+   * its own. The post-quantum counterpart to `attachProof`, for custom
+   * credential types the caller assembles by hand. Any existing proof is
+   * replaced. `suites` chooses the post-quantum proofs by name, as
    * `postQuantumSuites` does for signPostQuantum.
    *
    * The verification methods default to the signer's Ed25519 method and the
-   * parallel #key-2 slot (ML-DSA-44); pass them explicitly to bind the proofs
+   * parallel #key-2 slot (ML-DSA); pass them explicitly to bind the proofs
    * to a different subject, for example a robot credential whose issuer is not
    * the signer's DID.
-   *
-   * {@link Signer.attachProofSet} is the shared name of this call.
    */
-  async attachProofHybrid(
+  async attachProofSet(
     credential: Record<string, unknown>,
     opts?: {
       created?: Date;
       ed25519VerificationMethod?: string;
-      mldsa44VerificationMethod?: string;
+      mldsaVerificationMethod?: string;
       slhdsa128VerificationMethod?: string;
       suites?: string[];
     }
   ): Promise<Record<string, unknown>> {
+    refuseRenamed(opts, MLDSA_RENAMED);
+    if (this.signFunc) throw new Error(this.keyHeldElsewhere());
     const chosen = this.postQuantumSuites(opts?.suites);
-    const withMl = chosen.includes(MLDSA44_CRYPTOSUITE_ID);
+    const withMl = chosen.some(isMlDsaSuite);
     const withSlh = chosen.includes(SLHDSA128_CRYPTOSUITE_ID);
-    if (withMl) this.ensureMldsa44KeyPair();
     const ed25519PrivateKey = await this.rawPrivateKeyPromise;
     const pair = hybridVerificationMethodPair(this.verificationMethodId());
     const proof = buildProofSet(credential, {
       ed25519PrivateKey,
-      mldsa44SecretKey: withMl ? this.mldsa44SecretKey! : undefined,
+      mldsaSecretKey: withMl ? this.mldsaSecretKey! : undefined,
       slhdsa128SecretKey: withSlh ? this.slhdsa128SecretKey! : undefined,
       ed25519VerificationMethod: opts?.ed25519VerificationMethod ?? pair.ed25519,
-      mldsa44VerificationMethod: opts?.mldsa44VerificationMethod ?? pair.mldsa44,
+      mldsaVerificationMethod: opts?.mldsaVerificationMethod ?? pair.mldsa,
       slhdsa128VerificationMethod:
         opts?.slhdsa128VerificationMethod ??
         slhdsa128VerificationMethodFor(opts?.ed25519VerificationMethod ?? pair.ed25519),
@@ -399,23 +423,6 @@ export class Signer {
     const base: Record<string, unknown> = { ...credential };
     delete base.proof;
     return { ...base, proof };
-  }
-
-  /**
-   * Add post-quantum signatures to a finished credential. The shared name of
-   * {@link Signer.attachProofHybrid}, the same in every Vouch Protocol SDK:
-   * it takes the same options and gives the same credential.
-   *
-   * The credential gets a proof set, one proof for each signature: Ed25519
-   * and ML-DSA-44, and SLH-DSA too when this signer holds an SLH-DSA key.
-   * `suites` picks the post-quantum ones by name, so it can ask for Ed25519
-   * with SLH-DSA alone. Any proof already there is replaced.
-   */
-  async attachProofSet(
-    credential: Record<string, unknown>,
-    opts?: Parameters<Signer['attachProofHybrid']>[1]
-  ): Promise<Record<string, unknown>> {
-    return this.attachProofHybrid(credential, opts);
   }
 
   /**
@@ -434,17 +441,27 @@ export class Signer {
   // ------------------------------------------------------------------
 
   /**
-   * Issue a Verifiable Credential with a Data Integrity proof.
+   * Issue a Verifiable Credential with Data Integrity proofs.
    *
-   * The credential carries one signature, Ed25519, even when this signer
-   * also holds ML-DSA-44 and SLH-DSA keys. For those signatures too, use
-   * {@link Signer.signPostQuantum}.
+   * By default (`postQuantum` left out or true) the credential carries a
+   * proof set: the Ed25519 proof, the ML-DSA proof of the key this signer
+   * holds, and the SLH-DSA proof when it holds that key too
+   * ({@link Signer.signPostQuantum}). A signer with no ML-DSA key refuses
+   * and says how to add one. `postQuantum: false` signs with the Ed25519
+   * key alone: one `proof` object (eddsa-jcs-2022).
    *
    * Implements the v1.0 issuance path per Specification §5 and §7.1.
    * Returns a credential dict that can be JSON-serialized and transmitted
    * in an HTTP body or header.
+   *
+   * @throws Error the post-quantum proof is asked for and this signer holds
+   *   no ML-DSA key, or its key is held elsewhere (`fromBackend`).
    */
   async sign(opts: SignOptions): Promise<VouchCredential> {
+    if (signsPostQuantum(opts?.postQuantum)) return this.observed(opts, () => this.signPostQuantumCore(opts));
+    if (opts.postQuantumSuites !== undefined) {
+      throw new Error('postQuantumSuites chooses post-quantum proofs; leave postQuantum true with it');
+    }
     return this.observed(opts, () => this.signCore(opts));
   }
 
@@ -566,64 +583,50 @@ export class Signer {
 
   /**
    * Issue a Vouch Credential under the post-quantum profile
-   * (Specification §13.2). The credential carries a `proof` SET: one
-   * `eddsa-jcs-2022` proof (Ed25519) and one `mldsa44-jcs-2024` proof
-   * (ML-DSA-44), each computed over the same unsecured document with its own
-   * proof configuration.
-   * Verification REQUIRES every proof to validate, and a verifier that
-   * understands only one of the cryptosuites can still check that proof.
+   * (Specification §13.2), with the post-quantum proofs chosen by name. The
+   * credential carries a `proof` SET: one `eddsa-jcs-2022` proof (Ed25519)
+   * and one ML-DSA proof of the key's level (`mldsa44-jcs-2024`, or
+   * `mldsa65-jcs-2024` for an ML-DSA-65 key), each computed over the same
+   * unsecured document with its own proof configuration. Verification
+   * REQUIRES every proof to validate, and a verifier that understands only
+   * one of the cryptosuites can still check that proof. This is what
+   * {@link Signer.sign} makes by default.
    *
    * A signer that holds an SLH-DSA-SHA2-128s key adds an
    * `slhdsa128-jcs-2024` proof (SLH-DSA) as a third member;
    * `opts.postQuantumSuites` chooses the post-quantum proofs by name instead.
    *
-   * A signer built on its own with no ML-DSA-44 key makes one on the first
-   * call, which lasts as long as the signer: hand it to whoever verifies
-   * (`publicKeyMLDSA44`). The signer of an `Agent` signs with the key its
-   * identity holds.
+   * It signs only with keys this signer holds, never with one made up on
+   * the spot: no verifier could know it. Hand the public key to whoever
+   * verifies (`publicKeyMLDSA`), or publish it in the DID document.
    *
-   * Note: this profile produces credentials roughly 2.5 KB larger than
-   * the eddsa-jcs-2022 default. Callers using this profile SHOULD
-   * transmit credentials in the HTTP request body.
-   *
-   * {@link Signer.signPostQuantum} is the shared name of this call.
-   */
-  async signHybrid(opts: SignOptions): Promise<VouchCredential> {
-    return this.observed(opts, () => this.signHybridCore(opts));
-  }
-
-  /**
-   * Sign an intent with post-quantum signatures too. The shared name of
-   * {@link Signer.signHybrid}, the same in every Vouch Protocol SDK: it takes
-   * the same options and gives the same credential.
-   *
-   * The credential carries a proof set, one proof for each signature:
-   * Ed25519 and ML-DSA-44, and SLH-DSA too when this signer holds an SLH-DSA
-   * key. `opts.postQuantumSuites` picks the post-quantum ones by name, so it
-   * can ask for Ed25519 with SLH-DSA alone. A verifier needs every proof in
-   * the set to check out.
+   * Note: this profile produces credentials roughly 3.5 KB larger than one
+   * eddsa-jcs-2022 proof alone. Callers SHOULD transmit credentials in the
+   * HTTP request body.
    */
   async signPostQuantum(opts: SignOptions): Promise<VouchCredential> {
-    return this.signHybrid(opts);
+    return this.observed(opts, () => this.signPostQuantumCore(opts));
   }
 
-  private async signHybridCore(opts: SignOptions): Promise<VouchCredential> {
-    if (this.signFunc) {
-      throw new Error(
-        'signHybrid is not supported for a backend Signer (fromBackend); ' +
-        'use the eddsa-jcs-2022 path or hold the key locally'
-      );
-    }
+  /** Why a backend Signer signs with the Ed25519 key alone. */
+  private keyHeldElsewhere(): string {
+    return (
+      `the key of ${this.did} is held elsewhere, so this signer signs with the Ed25519 key alone: ` +
+      'sign with postQuantum: false'
+    );
+  }
+
+  private async signPostQuantumCore(opts: SignOptions): Promise<VouchCredential> {
+    if (this.signFunc) throw new Error(this.keyHeldElsewhere());
     const chosen = this.postQuantumSuites(opts.postQuantumSuites);
     const request: Record<string, unknown> = {
       ...(await this.issueRequest(opts)),
       ed25519Seed: await this.seed(),
       postQuantum: true,
     };
-    if (chosen.includes(MLDSA44_CRYPTOSUITE_ID)) {
-      this.ensureMldsa44KeyPair();
-      request.mldsa44SecretKey = Buffer.from(this.mldsa44SecretKey!).toString('base64');
-      request.mldsa44PublicKey = Buffer.from(this.mldsa44PublicKey!).toString('base64');
+    if (chosen.some(isMlDsaSuite)) {
+      request.mldsaSecretKey = Buffer.from(this.mldsaSecretKey!).toString('base64');
+      request.mldsaPublicKey = Buffer.from(this.mldsaPublicKey!).toString('base64');
     }
     if (chosen.includes(SLHDSA128_CRYPTOSUITE_ID)) {
       request.slhdsa128SecretKey = Buffer.from(this.slhdsa128SecretKey!).toString('base64');
@@ -633,9 +636,15 @@ export class Signer {
     return credential as unknown as VouchCredential;
   }
 
+
   /** True when this signer holds an SLH-DSA-SHA2-128s key. */
   hasSLHDSA128Key(): boolean {
     return this.slhdsa128SecretKey !== undefined;
+  }
+
+  /** True when this signer holds an ML-DSA key (of any level). */
+  hasMLDSAKey(): boolean {
+    return this.mldsaSecretKey !== undefined && this.mldsaPublicKey !== undefined;
   }
 
   /** The SLH-DSA-SHA2-128s public key bytes (32 bytes). Throws without one. */
@@ -652,55 +661,94 @@ export class Signer {
   }
 
   /**
-   * The post-quantum proofs a proof set gets: the ones named, else ML-DSA-44
-   * plus SLH-DSA when this signer holds that key.
+   * The post-quantum proofs a proof set gets: the ones named, else the
+   * ML-DSA proof of the key held, plus SLH-DSA when this signer holds that
+   * key.
+   *
+   * @throws Error a name is not a post-quantum suite, none is named, the
+   *   ML-DSA suite named is not the level of the key held, this signer holds
+   *   no ML-DSA key, or SLH-DSA is named and this signer holds no SLH-DSA key.
    */
   private postQuantumSuites(suites?: string[]): string[] {
-    const known = [MLDSA44_CRYPTOSUITE_ID, SLHDSA128_CRYPTOSUITE_ID];
+    const mldsaSuites = [MLDSA44_CRYPTOSUITE_ID, MLDSA65_CRYPTOSUITE_ID, MLDSA87_CRYPTOSUITE_ID];
+    const known = [...mldsaSuites, SLHDSA128_CRYPTOSUITE_ID];
     if (suites === undefined) {
-      return this.hasSLHDSA128Key() ? known : [MLDSA44_CRYPTOSUITE_ID];
+      const ml = this.mldsaSuite();
+      return this.hasSLHDSA128Key() ? [ml, SLHDSA128_CRYPTOSUITE_ID] : [ml];
     }
     if (
       !Array.isArray(suites) ||
       suites.length === 0 ||
       suites.some((s) => !known.includes(s)) ||
-      new Set(suites).size !== suites.length
+      new Set(suites).size !== suites.length ||
+      suites.filter((s) => mldsaSuites.includes(s)).length > 1
     ) {
       throw new Error(
-        'postQuantumSuites names the post-quantum proofs: mldsa44-jcs-2024, slhdsa128-jcs-2024 or both'
+        'postQuantumSuites names the post-quantum proofs: one ML-DSA suite (mldsa44-jcs-2024, ' +
+        'mldsa65-jcs-2024), slhdsa128-jcs-2024, or one of each'
       );
     }
+    if (suites.includes(MLDSA87_CRYPTOSUITE_ID)) mldsaLevelOfSuite(MLDSA87_CRYPTOSUITE_ID);
     if (suites.includes(SLHDSA128_CRYPTOSUITE_ID) && !this.hasSLHDSA128Key()) {
       throw new Error('this signer holds no SLH-DSA-SHA2-128s key (pass slhdsa128SecretKey)');
+    }
+    const named = suites.find((s) => mldsaSuites.includes(s));
+    if (named !== undefined) {
+      const held = this.mldsaSuite();
+      if (named !== held) {
+        throw new Error(`${this.did} holds an ML-DSA key for ${held}, so it cannot sign with ${named}`);
+      }
     }
     return known.filter((s) => suites.includes(s));
   }
 
   /**
-   * Return the ML-DSA-44 public key bytes (1312 bytes). Used by callers
-   * that want to publish a second Multikey verification method in the
-   * DID Document for hybrid verification.
+   * The ML-DSA suite this signer's key signs with: `mldsa44-jcs-2024` or
+   * `mldsa65-jcs-2024`, by the key's level.
+   *
+   * @throws Error this signer holds no ML-DSA key.
    */
-  publicKeyMLDSA44(): Uint8Array {
-    this.ensureMldsa44KeyPair();
-    return this.mldsa44PublicKey!;
+  private mldsaSuite(): string {
+    return mldsaSuiteOfPublic(this.publicKeyMLDSA());
   }
 
   /**
-   * ML-DSA-44 public key encoded as a Multikey string
-   * (z-prefixed base58btc, with the ML-DSA-44 multicodec prefix).
+   * The ML-DSA public key bytes of this signer (1312 bytes for ML-DSA-44,
+   * 1952 for ML-DSA-65). Publish it as the `#key-2` verification method of
+   * the DID document, or hand it to whoever verifies.
+   *
+   * @throws Error this signer holds no ML-DSA key, saying how to add one or
+   *   to sign with `postQuantum: false`.
    */
-  publicKeyMLDSA44Multikey(): string {
-    return encodeMLDSA44Public(this.publicKeyMLDSA44());
+  publicKeyMLDSA(): Uint8Array {
+    this.ensureMldsaKeyPair();
+    return this.mldsaPublicKey!;
   }
 
-  private ensureMldsa44KeyPair(): void {
-    if (this.mldsa44SecretKey && this.mldsa44PublicKey) return;
-    noKeyOfItsOwn.get(this)?.();
-    const kp = generateMLDSA44KeyPair();
-    this.mldsa44SecretKey = kp.secretKey;
-    this.mldsa44PublicKey = kp.publicKey;
+  /**
+   * The ML-DSA public key as a Multikey string ("u", base64url, as in the
+   * W3C draft).
+   */
+  publicKeyMLDSAMultikey(): string {
+    return encodeMLDSAPublic(this.publicKeyMLDSA());
   }
+
+  /**
+   * Make sure this signer holds its ML-DSA key. A key is never made up on
+   * the spot: no verifier could know it.
+   *
+   * @throws Error the signer holds none, saying how to add one.
+   */
+  private ensureMldsaKeyPair(): void {
+    if (this.hasMLDSAKey()) return;
+    noKeyOfItsOwn.get(this)?.();
+    throw new Error(noPostQuantumKeyMessage(this.did));
+  }
+}
+
+/** True for an ML-DSA cryptosuite name of any level. */
+function isMlDsaSuite(suite: string): boolean {
+  return suite === MLDSA44_CRYPTOSUITE_ID || suite === MLDSA65_CRYPTOSUITE_ID || suite === MLDSA87_CRYPTOSUITE_ID;
 }
 
 /**
@@ -759,10 +807,24 @@ export function delegationLinks(
 }
 
 /**
- * Generate a new Ed25519 keypair for Vouch signing.
+ * Generate a new identity: an Ed25519 key pair and, by default, an ML-DSA
+ * key for post-quantum signing.
+ *
+ * With a `domain` the identity is `did:web:<domain>`, whose DID document is
+ * then hosted at that domain. Without one, `did` is null: use
+ * {@link generateDidKeyIdentity} for a did:key.
+ *
+ * The identity also gets an ML-DSA key (ML-DSA-44 unless `postQuantumSuite`
+ * names `mldsa65-jcs-2024`), in `additionalKeys` as `#key-2`: its public key
+ * as a "u" Multikey and its secret key as raw bytes. {@link Signer.fromKeypair}
+ * and {@link sign} sign with both keys from the start. `postQuantum: false`
+ * makes an Ed25519-only identity, for the rare case that needs one: it then
+ * signs only with `postQuantum: false`.
  *
  * @param domain - Optional domain for did:web generation
- * @returns Object containing privateKey, publicKey, and optional did
+ * @returns The private key as a JWK JSON string, the public key as a JWK and
+ *   as a Multikey, the DID (or null), and the further keys (the ML-DSA key).
+ * @throws Error `postQuantumSuite` is not an ML-DSA suite that is switched on.
  *
  * @example
  * ```ts
@@ -770,14 +832,26 @@ export function delegationLinks(
  *
  * const keys = await generateIdentity('agent.example.com');
  * console.log(keys.did); // did:web:agent.example.com
+ * const classical = await generateIdentity('old.example.com', { postQuantum: false });
+ * console.log(classical.additionalKeys.length); // 0
  * ```
  */
-export async function generateIdentity(domain?: string): Promise<{
+export async function generateIdentity(
+  domain?: string,
+  opts?: { postQuantum?: boolean; postQuantumSuite?: string }
+): Promise<{
   privateKeyJwk: string;
   publicKeyJwk: string;
   publicKeyMultikey: string;
   did: string | null;
+  /** The identity's ML-DSA key (`#key-2`), unless made with `postQuantum: false`. */
+  additionalKeys: StoredKey[];
 }> {
+  const postQuantum =
+    opts?.postQuantum === undefined ? POST_QUANTUM_DEFAULTS.newIdentity : opts.postQuantum;
+  if (typeof postQuantum !== 'boolean') throw new TypeError('postQuantum must be true or false');
+  // The level is checked before anything is made.
+  const level = postQuantum ? mldsaLevelOfSuite(opts?.postQuantumSuite ?? MLDSA44_CRYPTOSUITE_ID) : undefined;
   const { publicKey, privateKey } = await jose.generateKeyPair('EdDSA', {
     crv: 'Ed25519',
   });
@@ -786,12 +860,23 @@ export async function generateIdentity(domain?: string): Promise<{
   const publicJwk = await jose.exportJWK(publicKey);
 
   const xRaw = base64UrlDecode(publicJwk.x as string);
+  const additionalKeys: StoredKey[] = [];
+  if (level !== undefined) {
+    const made = generateMLDSAKeyPair(level);
+    additionalKeys.push({
+      id: MLDSA_KEY_ID,
+      alg: `ML-DSA-${level}`,
+      publicKey: encodeMLDSAPublic(made.publicKey),
+      privateKey: made.secretKey,
+    });
+  }
 
   return {
     privateKeyJwk: JSON.stringify(privateJwk),
     publicKeyJwk: JSON.stringify(publicJwk),
     publicKeyMultikey: encodeEd25519Public(xRaw),
     did: domain ? `did:web:${domain}` : null,
+    additionalKeys,
   };
 }
 
@@ -807,16 +892,22 @@ export async function generateIdentity(domain?: string): Promise<{
  * const guarded = requireSigned(handler, { trustedDids: [me.did] });
  * ```
  *
+ * It holds an ML-DSA key too, as {@link generateIdentity} makes it, unless
+ * `postQuantum: false`.
+ *
  * @returns The DID (`did:key:` followed by the public Multikey), the private
- *   key as a JWK JSON string, and the public key as a JWK and as a Multikey.
+ *   key as a JWK JSON string, the public key as a JWK and as a Multikey, and
+ *   the further keys (the ML-DSA key).
  */
-export async function generateDidKeyIdentity(): Promise<{
+export async function generateDidKeyIdentity(opts?: { postQuantum?: boolean; postQuantumSuite?: string }): Promise<{
   did: string;
   privateKeyJwk: string;
   publicKeyJwk: string;
   publicKeyMultikey: string;
+  /** The identity's ML-DSA key (`#key-2`), unless made with `postQuantum: false`. */
+  additionalKeys: StoredKey[];
 }> {
-  const keys = await generateIdentity();
+  const keys = await generateIdentity(undefined, opts);
   return { ...keys, did: `did:key:${keys.publicKeyMultikey}` };
 }
 
@@ -840,11 +931,13 @@ export async function generateDidKeyIdentity(): Promise<{
  *
  * const keys = await generateIdentity('agent.example.com');
  * const credential = await sign(keys, { action: 'read', target: 'reports-api', resource: 'reports/q3' });
- * console.log((await verify(credential, keys.publicKeyJwk)).isValid); // true
+ * // Two signatures, so the verifier gets both public keys (the ML-DSA one is `#key-2`).
+ * const mldsaPublicKey = keys.additionalKeys[0].publicKey;
+ * console.log((await verify(credential, keys.publicKeyJwk, { mldsaPublicKey })).valid); // true
  * ```
  */
 export async function sign(
-  keypair: { privateKeyJwk: string; did: string | null },
+  keypair: { privateKeyJwk: string; did: string | null; additionalKeys?: StoredKey[] },
   opts: SignOptions
 ): Promise<VouchCredential> {
   const signer = Signer.fromKeypair(keypair);

@@ -328,7 +328,7 @@ fn level_of(
     credential: &Value,
     clean: &Clean,
 ) -> Verdict {
-    let Some(issuer) = passport.get("iss").and_then(Value::as_str) else {
+    let Some(issuer) = passport.get("issuer").and_then(Value::as_str) else {
         return refusal(MALFORMED, None);
     };
     let chain = passport
@@ -656,6 +656,20 @@ fn content_member(m: &Map<String, Value>) -> Result<Vec<u8>> {
     bytes.ok_or_else(|| refused("give content (text, an object or a list) or contentB64, not both"))
 }
 
+/// The `trust` section of a governor policy: the owner as root, and the
+/// pinned keys (`keys`, as `trust.keys`) when there are any. A did:key names
+/// only its Ed25519 key, so its ML-DSA key comes from its pin.
+fn trust_of(m: &Map<String, Value>, owner: &str) -> Result<Value> {
+    let mut trust = json!({"roots": [text_member(m, owner)?]});
+    match present(m, "keys") {
+        None => {}
+        Some(Value::Object(keys)) if !keys.is_empty() => trust["keys"] = json!(keys),
+        Some(Value::Object(_)) => {}
+        Some(_) => return refuse("keys must be an object of pinned keys by DID"),
+    }
+    Ok(trust)
+}
+
 /// The tool guard's policy (`tool_policy` of the reference).
 fn tool_policy(m: &Map<String, Value>) -> Result<Value> {
     const TIERS: [&str; 3] = ["routine", "sensitive", "critical"];
@@ -684,6 +698,9 @@ fn tool_policy(m: &Map<String, Value>) -> Result<Value> {
         let mut settings = Map::new();
         if live {
             settings.insert("requireSession".into(), json!(true));
+        } else if tier == "routine" && used.contains(&tier) && !vitals.is_empty() {
+            // A routine tool asks for nothing live, so the policy says so.
+            settings.insert("requireSession".into(), json!(false));
         }
         settings.insert(
             "authority".into(),
@@ -710,7 +727,7 @@ fn tool_policy(m: &Map<String, Value>) -> Result<Value> {
     let mut policy = json!({
         "version": 1,
         "target": text_member(m, "target")?,
-        "trust": {"roots": [text_member(m, "owner")?]},
+        "trust": trust_of(m, "owner")?,
         "checks": {"chain": "required"},
         "freshness": {"tiers": tiers},
         "rules": [{"did": "*", "allow": allow}],
@@ -732,7 +749,7 @@ fn input_policy(m: &Map<String, Value>) -> Result<Value> {
     Ok(json!({
         "version": 1,
         "target": text_member(m, "governor")?,
-        "trust": {"roots": [owner]},
+        "trust": trust_of(m, "owner")?,
         "credential": {
             "maxLifetime": crate::rule_request::optional_text(m, "maxLifetime")?.unwrap_or("10m"),
         },
@@ -775,6 +792,7 @@ pub(crate) fn justification_block(
         valid_from,
         "urn:unsigned",
         &options,
+        None,
     )?;
     Ok(reasoned["credentialSubject"]["justification"].take())
 }
@@ -782,9 +800,9 @@ pub(crate) fn justification_block(
 /// `governor.request`: the unsigned pieces of the owner's and a peer's side,
 /// and the two guard policies. `kind` says which:
 ///
-/// - `inputPolicy` `{owner, governor, maxLifetime?}` to `{"policy"}`;
-/// - `toolPolicy` `{owner, target, tools: {tool: tier}, vitals?, sealMaxAge?}`
-///   to `{"policy"}`;
+/// - `inputPolicy` `{owner, governor, maxLifetime?, keys?}` to `{"policy"}`;
+/// - `toolPolicy` `{owner, target, tools: {tool: tier}, vitals?, sealMaxAge?,
+///   keys?}` to `{"policy"}`. `keys` pins keys by DID, as `trust.keys`;
 /// - `hash` `{content | contentB64}` to `{"sha256", "resource"}`;
 /// - `ownerRequest` `{content, governor, did, now, validSeconds?}`;
 /// - `peerGrant` `{peer, scopes, governor, did, now, validSeconds}`;
@@ -796,8 +814,8 @@ pub(crate) fn justification_block(
 pub(crate) fn request_json(request: &Value) -> Result<Value> {
     let kind = request.get("kind").and_then(Value::as_str).unwrap_or("");
     let members: &[&str] = match kind {
-        "inputPolicy" => &["owner", "governor", "maxLifetime"],
-        "toolPolicy" => &["owner", "target", "tools", "vitals", "sealMaxAge"],
+        "inputPolicy" => &["owner", "governor", "maxLifetime", "keys"],
+        "toolPolicy" => &["owner", "target", "tools", "vitals", "sealMaxAge", "keys"],
         "hash" => &["content", "contentB64"],
         "ownerRequest" => &["content", "contentB64", "governor", "validSeconds"],
         "peerGrant" => &["peer", "scopes", "governor", "validSeconds"],

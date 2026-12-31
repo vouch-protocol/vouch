@@ -38,7 +38,7 @@ under Article 6(2). L2 may be sufficient for limited-risk systems.
 | Article | Requirement (paraphrased) | Vouch mechanism | Spec section |
 |---|---|---|---|
 | 12(1) | Automatically generate logs of events ("logs") | Per-action Vouch Credentials | §5 |
-| 12(2)(b) | Logs identify situations resulting in high risk or substantial modification | Behavioural attestation + canary chain signals drift | §15.3, §15.4 |
+| 12(2)(b) | Logs identify situations resulting in high risk or substantial modification | Guard refusals and the audit trail record each call outside the agent's grant; the canary chain shows a broken or copied session | §15.3, §15.4 |
 | 13(1) | High-risk AI systems designed and developed so deployers can interpret output | Credential's `intent` field describes the action in deployer-readable terms | §5.4 |
 | 14(1) | Designed to be effectively overseen by natural persons | Trusted-principal anchoring; revocation invalidates compromised agents | §9 (root anchoring), §11 |
 | 15(1) | Appropriate level of accuracy, robustness, cybersecurity | Cryptographic per-action attestation; Identity Sidecar capability bound | §6, §10 |

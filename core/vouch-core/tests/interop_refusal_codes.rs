@@ -9,7 +9,7 @@ use std::fs;
 
 use serde_json::{json, Value};
 
-use vouch_core::decision::{decide, Decision, DecisionInput, TrustedRoots, REASON_REPLAYED};
+use vouch_core::decision::{decide, Decision, DecisionInput, TrustedRoot, REASON_REPLAYED};
 use vouch_core::fleet::{verify_delegated_chain, FleetOptions, FleetResult};
 use vouch_core::help::{code_for, REFUSAL_CODES};
 use vouch_core::keys::did_key_to_ed25519;
@@ -39,7 +39,7 @@ fn chain_revoked(
     verify_delegated_chain(
         creds,
         &FleetOptions {
-            trusted_roots: roots,
+            trusted_root: roots,
             revoked,
             now_iso: NOW,
             clock_skew_seconds: 30,
@@ -49,12 +49,14 @@ fn chain_revoked(
             check_status: true,
             status_lists: None,
             max_depth,
+            mldsa_keys: None,
+            require_post_quantum: false,
         },
     )
 }
 
 fn roots_of(case: &Value) -> BTreeMap<String, Vec<u8>> {
-    case["trustedRoots"]
+    case["trustedRoot"]
         .as_object()
         .unwrap()
         .keys()
@@ -213,8 +215,11 @@ fn embedded_chain_codes_match_the_expected_reasons() {
             let name = case["name"].as_str().unwrap();
             let mut input =
                 DecisionInput::new(case["credential"].clone(), case["now"].as_str().unwrap());
-            input.trusted_roots = Some(TrustedRoots {
-                dids: case["trustedRoots"]
+            // These chains are Ed25519 only and test the chain rules, so the
+            // decision opts out of the post-quantum default.
+            input.require_post_quantum = false;
+            input.trusted_root = Some(TrustedRoot {
+                dids: case["trustedRoot"]
                     .as_array()
                     .unwrap()
                     .iter()

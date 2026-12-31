@@ -23,7 +23,7 @@ UDNA's baseline lands.
 
 ## In every language
 
-Sealed envelopes, signed routes and the transport manager are in Python, TypeScript, Go, Rust, C++, .NET, Java and Swift (new in 4.5.0 outside Python). The names are `buildEnvelope`, `openEnvelope`, `buildRouteRecord`, `verifyRouteRecord` and `TransportManager`, spelled each language's way.
+Sealed envelopes, signed routes and the transport manager are in Python, TypeScript, Go, Rust, C++, .NET, Java and Swift (new in 5.0.0 outside Python). The names are `buildEnvelope`, `openEnvelope`, `buildRouteRecord`, `verifyRouteRecord` and `TransportManager`, spelled each language's way.
 
 ```typescript
 const { wire } = buildEnvelope({ from: did, to: peerDid, payload: JSON.stringify(credential) });
@@ -165,7 +165,7 @@ from vouch import Signer, generate_identity
 from vouch.profiles.transport import TransportManager, build_envelope
 
 kp = generate_identity(domain="agent.example.com")
-signer = Signer(private_key=kp.private_key_jwk, did=kp.did)
+signer = Signer.from_keypair(kp)
 credential = signer.sign(intent={
     "action": "settle_invoice",
     "target": "invoice-42",

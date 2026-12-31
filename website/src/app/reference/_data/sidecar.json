@@ -1,7 +1,7 @@
 {
   "openapi": "go-sidecar/openapi.json",
   "base": "http://127.0.0.1:8877",
-  "version": "0.8.0",
+  "version": "1.0.0",
   "routes": [
     {
       "path": "/sign",
@@ -50,12 +50,7 @@
           "validSeconds": {
             "type": "integer",
             "minimum": 1,
-            "description": "How long the credential lasts, in seconds. Left out, the policy's signing.defaultValidity. At most signing.maxValidity. valid_seconds is the same field."
-          },
-          "valid_seconds": {
-            "type": "integer",
-            "minimum": 1,
-            "description": "Another name for validSeconds."
+            "description": "How long the credential lasts, in seconds. Left out, the policy's signing.defaultValidity. At most signing.maxValidity."
           },
           "reputationScore": {
             "type": "integer",
@@ -66,22 +61,7 @@
             "description": "A credentialStatus entry (a status list position) to put in the credential, so it can be revoked."
           },
           "parentCredential": {
-            "description": "The grant this agent signs under: a grant object, or a grant chain (a list of grants, root first). The sidecar checks the intent against it and builds the chain links. parent_credential is the same field. Leave it out while the sidecar runs with VOUCH_GRANT: every credential is then signed under that grant.",
-            "oneOf": [
-              {
-                "type": "object"
-              },
-              {
-                "type": "array",
-                "items": {
-                  "type": "object"
-                },
-                "minItems": 1
-              }
-            ]
-          },
-          "parent_credential": {
-            "description": "Another name for parentCredential.",
+            "description": "The grant this agent signs under: a grant object, or a grant chain (a list of grants, root first). The sidecar checks the intent against it and builds the chain links. Leave it out while the sidecar runs with VOUCH_GRANT: every credential is then signed under that grant.",
             "oneOf": [
               {
                 "type": "object"
@@ -201,12 +181,7 @@
           "validSeconds": {
             "type": "integer",
             "minimum": 1,
-            "description": "How long the credential lasts, in seconds. Left out, the policy's signing.defaultValidity. At most signing.maxValidity. valid_seconds is the same field."
-          },
-          "valid_seconds": {
-            "type": "integer",
-            "minimum": 1,
-            "description": "Another name for validSeconds."
+            "description": "How long the credential lasts, in seconds. Left out, the policy's signing.defaultValidity. At most signing.maxValidity."
           },
           "reputationScore": {
             "type": "integer",
@@ -217,22 +192,7 @@
             "description": "A credentialStatus entry (a status list position) to put in the credential, so it can be revoked."
           },
           "parentCredential": {
-            "description": "The grant this agent signs under: a grant object, or a grant chain (a list of grants, root first). The sidecar checks the intent against it and builds the chain links. parent_credential is the same field. Leave it out while the sidecar runs with VOUCH_GRANT: every credential is then signed under that grant.",
-            "oneOf": [
-              {
-                "type": "object"
-              },
-              {
-                "type": "array",
-                "items": {
-                  "type": "object"
-                },
-                "minItems": 1
-              }
-            ]
-          },
-          "parent_credential": {
-            "description": "Another name for parentCredential.",
+            "description": "The grant this agent signs under: a grant object, or a grant chain (a list of grants, root first). The sidecar checks the intent against it and builds the chain links. Leave it out while the sidecar runs with VOUCH_GRANT: every credential is then signed under that grant.",
             "oneOf": [
               {
                 "type": "object"
@@ -370,7 +330,7 @@
       "path": "/health",
       "method": "GET",
       "summary": "Is the sidecar up",
-      "description": "Whether the sidecar is ready, which DID it signs as, where its key came from, whether it signs with the post-quantum proof, its validity window and when it last signed.",
+      "description": "Whether the sidecar is ready, which DID it signs as, where its key came from, whether it signs with the post-quantum proof, its validity window, when it last signed, and how its own heartbeats go.",
       "auth": false,
       "consent": false,
       "request": null,
@@ -414,7 +374,7 @@
       "path": "/pubkey",
       "method": "GET",
       "summary": "The public keys",
-      "description": "The Ed25519 public key as a Multikey and, when the sidecar has one, the ML-DSA-44 public key under mldsa44.",
+      "description": "The Ed25519 public key as a Multikey and, when the sidecar has one, the ML-DSA-44 public key under mldsa.",
       "auth": false,
       "consent": false,
       "request": null,

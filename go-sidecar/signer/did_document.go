@@ -5,7 +5,7 @@
 // The verifier hands each document to the Rust core, which applies the strict
 // key lookup every SDK applies: the key a proof names must be listed for
 // assertions and controlled by the DID, and a document that lists a
-// post-quantum assertion key (ML-DSA-44 or SLH-DSA-SHA2-128s) requires that
+// post-quantum assertion key (ML-DSA or SLH-DSA-SHA2-128s) requires that
 // proof.
 
 package signer

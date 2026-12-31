@@ -4,7 +4,7 @@ using System.Collections.Generic;
 namespace VouchProtocol.Core;
 
 /// <summary>
-/// The short-lived credentials a <see cref="VouchAgent"/> has accepted (replay
+/// The short-lived credentials a <see cref="AgentIdentity"/> has accepted (replay
 /// key to keep-until, epoch seconds), the same rule as the Python, TypeScript and
 /// Go replay stores. An entry is kept two minutes after its end. When the clock
 /// is set back to before the end of an entry that was dropped, it cannot say

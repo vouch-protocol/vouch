@@ -7,7 +7,7 @@ use serde_json::{json, Value};
 use vouch_core::data_integrity::{sign, BuildProofOptions};
 use vouch_core::sdk::{
     AgentIdentity, Guard, GuardOptions, HttpCall, HttpGuard, HttpRoute, PeerCertificate, Policy,
-    SpiffeBindings,
+    SignOptions, SpiffeBindings,
 };
 
 fn text<'a>(v: &'a Value, name: &str) -> &'a str {
@@ -28,6 +28,15 @@ fn der(pems: &Value) -> Vec<Vec<u8>> {
             STANDARD.decode(body).unwrap()
         })
         .collect()
+}
+
+/// Both public keys of `agent`, as a policy's `trust.keys` pins them.
+fn pins(agent: &AgentIdentity) -> Value {
+    let ml = agent.mldsa_public_key().unwrap();
+    json!({agent.did(): {
+        "ed25519": vouch_core::multikey::encode_ed25519_public(&agent.public_key()).unwrap(),
+        "mldsa": vouch_core::multikey::encode_mldsa_public(&ml).unwrap(),
+    }})
 }
 
 /// The options of a guard that checks the caller's workload: the agent binds
@@ -91,7 +100,13 @@ fn http_call_vectors() {
             .iter()
             .map(|r| serde_json::json!({"action": "*", "resource": r}))
             .collect();
-        let policy = serde_json::json!({
+        // A case with a client certificate binds the agent to its workload.
+        // The Rust SDK signs that binding with the Ed25519 proof alone, so
+        // there the agent signs with Ed25519 alone and the guard opts out of
+        // post-quantum, as in sdk_peer.rs. Every other case pins both keys
+        // and carries both proofs.
+        let workload = !case["peer"].is_null();
+        let mut policy = serde_json::json!({
             "version": 1,
             "target": vector["target"],
             "trust": {"issuers": [agent.did()]},
@@ -99,18 +114,27 @@ fn http_call_vectors() {
             "checks": {"revocation": false},
             "credential": {"maxBytes": vector["maxBytes"]},
         });
+        if workload {
+            policy["credential"]["requirePostQuantum"] = json!(false);
+        } else {
+            policy["trust"]["keys"] = pins(&agent);
+        }
         let policy = Policy::from_json(&policy.to_string()).unwrap();
-        let gate = if case["peer"].is_null() {
+        let gate = if !workload {
             Guard::new(policy).unwrap()
         } else {
             Guard::with_options(policy, workload_options(&agent, &vector["peer"])).unwrap()
         };
         let chain = (!case["peer"]["chain"].is_null()).then(|| der(&case["peer"]["chain"]));
         let credential = agent
-            .sign(
+            .sign_with(
                 text(&vector, "action"),
                 text(&vector, "target"),
                 text(case, "sign"),
+                SignOptions {
+                    post_quantum: !workload,
+                    ..Default::default()
+                },
             )
             .unwrap();
         let request = &case["request"];
@@ -151,7 +175,7 @@ fn http_call_vectors() {
             .iter()
             .map(|(k, v)| (k.clone(), v.as_str().unwrap().into()))
             .collect();
-        workload_cases += usize::from(!case["peer"].is_null());
+        workload_cases += usize::from(workload);
         let got = HttpGuard::new(&gate).check(&call, &route);
         let want = &case["expect"];
         assert_eq!(

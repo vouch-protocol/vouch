@@ -1,4 +1,4 @@
-// Check an HTTP request before its handler runs (new in the next release).
+// Check an HTTP request before its handler runs (new in 5.1.0).
 //
 //   vouch::Guard gate(vouch::Policy::load());
 //   vouch::HttpGuard http(gate);

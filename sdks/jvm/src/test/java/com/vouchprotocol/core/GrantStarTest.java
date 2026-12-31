@@ -14,8 +14,8 @@ class GrantStarTest {
 
     @Test
     void delegateMatchesTheSharedVector() throws IOException {
-        VouchAgent agent = VouchAgent.create(null);
-        String to = VouchAgent.create(null).did();
+        AgentIdentity agent = AgentIdentity.create((String) null);
+        String to = AgentIdentity.create((String) null).did();
         int refused = 0;
         int granted = 0;
         for (Map<String, Object> one : GuardTest.list(GuardTest.vectors("grant-star/vector.json").get("cases"))) {

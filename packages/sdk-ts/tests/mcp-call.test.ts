@@ -13,7 +13,7 @@ import * as os from 'os';
 import * as path from 'path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { Agent } from '../src/agent';
+import { AgentIdentity } from '../src/agent';
 import { CallNotSent, callMcpTool, type McpCallOptions } from '../src/mcp-call';
 import type { VouchCredential } from '../src/vc';
 
@@ -52,19 +52,19 @@ function tool(name: string, said?: unknown, properties?: string[], required?: st
   return { name, inputSchema, ...(said === undefined ? {} : { _meta: { [INTENT]: said } }) };
 }
 
-let agent: Agent;
+let agent: AgentIdentity;
 beforeEach(async () => {
   vi.stubEnv('VOUCH_GRANT', undefined as unknown as string);
   delete process.env.VOUCH_GRANT;
   vi.spyOn(console, 'warn').mockImplementation(() => undefined);
-  agent = await Agent.create(undefined, { persist: false });
+  agent = await AgentIdentity.create(undefined, { persist: false });
 });
 afterEach(() => {
   vi.unstubAllEnvs();
   vi.restoreAllMocks();
 });
 
-const call = (stand: Stand, name: string, args?: Obj, options: McpCallOptions = { target: TARGET }, by: Agent = agent) =>
+const call = (stand: Stand, name: string, args?: Obj, options: McpCallOptions = { target: TARGET }, by: AgentIdentity = agent) =>
   callMcpTool(by, stand, name, args, options);
 
 const intentOf = (sent: Sent): Obj =>
@@ -320,7 +320,7 @@ describe('the target', () => {
   });
 
   it('is the one the grant is for, when the grant names one', async () => {
-    const boss = await Agent.create(undefined, { persist: false });
+    const boss = await AgentIdentity.create(undefined, { persist: false });
     const grant = async (target: string) =>
       (await boss.delegate({ action: 'read', target, resource: 'customers', to: agent.did })) as VouchCredential;
     const stand = new Stand([tool('read', { resource: 'customers/{id}' }, ['id'])]);
@@ -332,7 +332,7 @@ describe('the target', () => {
 
 describe('under a grant', () => {
   it('a call outside of it is not sent', async () => {
-    const boss = await Agent.create(undefined, { persist: false });
+    const boss = await AgentIdentity.create(undefined, { persist: false });
     const parentCredential = (await boss.delegate({
       action: 'read', target: TARGET, resource: 'customers', to: agent.did,
     })) as VouchCredential;
@@ -345,7 +345,7 @@ describe('under a grant', () => {
   });
 
   it('that caps spending, the tool must say what holds the amount', async () => {
-    const boss = await Agent.create(undefined, { persist: false });
+    const boss = await AgentIdentity.create(undefined, { persist: false });
     const parentCredential = (await boss.delegate({
       action: 'pay', target: TARGET, resource: 'pay', to: agent.did, maxSpend: 10,
     })) as VouchCredential;
@@ -358,7 +358,7 @@ describe('under a grant', () => {
   });
 
   it('VOUCH_GRANT names counts, and one that cannot be used refuses', async () => {
-    const boss = await Agent.create(undefined, { persist: false });
+    const boss = await AgentIdentity.create(undefined, { persist: false });
     const grant = await boss.delegate({ action: 'read', target: TARGET, resource: 'customers', to: agent.did });
     const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'grant-')), 'grant.json');
     fs.writeFileSync(file, JSON.stringify(grant));
@@ -399,5 +399,19 @@ describe('a mistake in the call itself', () => {
   it('a client of the 2.x line that cannot sign later rounds gets no first one', async () => {
     const stand = Object.assign(new Stand([tool('read', { arguments: 'all' }, ['id'])]), { getProtocolEra: () => 'modern' });
     await refused(stand, call(stand, 'read', { id: 1 }), 'cannot sign the rounds');
+  });
+});
+
+describe('a call under a job card', () => {
+  it('signs the job call resource of its own arguments, so the guard can count it', async () => {
+    const { MemoryJobStore, issueJobCard, jobCallResource } = await import('../src/job');
+    const owner = await AgentIdentity.create(undefined, { persist: false });
+    const store = new MemoryJobStore();
+    const body = { title: 'Look up customers', endsIn: 3600, lines: [{ action: 'read', different: 'id', max: 2 }] };
+    const card = await issueJobCard(owner, agent.did, body, { storeId: store.storeId, target: TARGET });
+    const cardId = String((card.credentialSubject as { intent: { resource: string } }).intent.resource).slice(4);
+    const stand = new Stand([tool('read', { resource: 'customers/{id}' }, ['id'], ['id'])]);
+    await call(stand, 'read', { id: 'C1' }, { target: TARGET, parentCredential: card });
+    expect(signed(stand).resource).toBe(jobCallResource(cardId, { id: 'C1' }));
   });
 });

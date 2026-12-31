@@ -27,6 +27,7 @@
   <url><loc>https://vouch-protocol.org/concepts/heartbeats/</loc></url>
   <url><loc>https://vouch-protocol.org/concepts/identity/</loc></url>
   <url><loc>https://vouch-protocol.org/concepts/keys/</loc></url>
+  <url><loc>https://vouch-protocol.org/concepts/long-sessions/</loc></url>
   <url><loc>https://vouch-protocol.org/concepts/mcp-signer/</loc></url>
   <url><loc>https://vouch-protocol.org/concepts/organisations/</loc></url>
   <url><loc>https://vouch-protocol.org/concepts/policy/</loc></url>
@@ -38,6 +39,7 @@
   <url><loc>https://vouch-protocol.org/concepts/sidecar/</loc></url>
   <url><loc>https://vouch-protocol.org/concepts/signing/</loc></url>
   <url><loc>https://vouch-protocol.org/concepts/spending/</loc></url>
+  <url><loc>https://vouch-protocol.org/concepts/swarms/</loc></url>
   <url><loc>https://vouch-protocol.org/concepts/trust/</loc></url>
   <url><loc>https://vouch-protocol.org/concepts/versions/</loc></url>
   <url><loc>https://vouch-protocol.org/conformance/</loc></url>
@@ -53,6 +55,7 @@
   <url><loc>https://vouch-protocol.org/demos/halos/</loc></url>
   <url><loc>https://vouch-protocol.org/demos/identity/</loc></url>
   <url><loc>https://vouch-protocol.org/demos/intent-recheck/</loc></url>
+  <url><loc>https://vouch-protocol.org/demos/job-card/</loc></url>
   <url><loc>https://vouch-protocol.org/demos/post-quantum/</loc></url>
   <url><loc>https://vouch-protocol.org/demos/provenance/</loc></url>
   <url><loc>https://vouch-protocol.org/demos/reasoned-action/</loc></url>
@@ -60,6 +63,7 @@
   <url><loc>https://vouch-protocol.org/demos/robotics/</loc></url>
   <url><loc>https://vouch-protocol.org/demos/root-of-trust/</loc></url>
   <url><loc>https://vouch-protocol.org/demos/stop-an-agent/</loc></url>
+  <url><loc>https://vouch-protocol.org/demos/swarm/</loc></url>
   <url><loc>https://vouch-protocol.org/demos/transparency-log/</loc></url>
   <url><loc>https://vouch-protocol.org/demos/transparency/</loc></url>
   <url><loc>https://vouch-protocol.org/demos/validity/</loc></url>

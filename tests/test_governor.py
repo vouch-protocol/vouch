@@ -28,7 +28,7 @@ from vouch import timefmt
 from vouch.status.authority import authority_state_digest, sign_authority_state
 from vouch.delegation.grants import chain_links, grant_chain
 from vouch.policy import load_policy
-from vouch.replay import MemoryNonceTracker, NonceStoreError, NonceStoreFullError
+from vouch.replay import MemoryReplayStore, ReplayStoreError, ReplayStoreFullError
 from vouch.profiles import governor as gv
 from vouch.profiles.governor import uses
 from vouch.profiles.reasoning import (
@@ -56,6 +56,15 @@ def _signer(domain=None):
     return Signer.from_keypair(generate_identity(domain=domain) if domain else generate_identity())
 
 
+def _pins(*signers):
+    """The trust.keys pins of ``signers``: a did:key names only its Ed25519
+    key, so the ML-DSA key is pinned beside it."""
+    return {
+        s.did: {"ed25519": s.get_public_key_multikey(), "mldsa": s.public_key_mldsa_multikey()}
+        for s in signers
+    }
+
+
 class World:
     """Owner, governor, worker, two peers, an outsider, a vitals service and an
     escrow; the input guard, the standing grant, a task grant and the tool
@@ -68,8 +77,8 @@ class World:
         self.escrow = LocalEscrow(self.escrow_signer)
         self.revoked = set()
         self.registry_down = False
-        self.store = MemoryNonceTracker()
-        self.tool_store = MemoryNonceTracker()
+        self.store = MemoryReplayStore()
+        self.tool_store = MemoryReplayStore()
         self.grants = {
             p.did: gv.peer_grant(
                 self.owner,
@@ -164,7 +173,9 @@ class World:
                 "trust": {"roots": [self.owner.did]},
                 "checks": {"chain": "required"},
                 "heartbeat": {"vitals": [self.vitals.did]},
-                "freshness": {"tiers": {"critical": critical}},
+                "freshness": {
+                    "tiers": {"routine": {"requireSession": False}, "critical": critical}
+                },
                 "rules": [
                     {
                         "did": "*",
@@ -365,7 +376,7 @@ def test_e2_a_peer_with_tainted_or_undeclared_inputs_is_level_zero(w, case):
             target=w.gov.did,
             resource=gv.input_resource(PEER_TEXT),
             signer=w.peer,
-            parent=w.grants[w.peer.did],
+            parent_credential=w.grants[w.peer.did],
             publish=False,
         )
     elif case == "wrong_hash":
@@ -414,7 +425,7 @@ def test_e3_the_worker_is_level_zero_wherever_it_signs(w):
         to=w.peer2.did,
         signer=w.worker,
         valid_seconds=300,
-        parent=w.grants[w.worker.did],
+        parent_credential=w.grants[w.worker.did],
     )
     hidden = w.peer_message(signer=w.peer2, grant=[w.grants[w.worker.did], through])
     out = w.levels().assign(
@@ -506,7 +517,7 @@ def _chain(w, depth):
                 to=nxt.did,
                 signer=holder,
                 valid_seconds=600,
-                parent=list(grants) or None,
+                parent_credential=list(grants) or None,
             )
         )
         holder = nxt
@@ -541,9 +552,9 @@ def test_e10_an_unreachable_registry_or_replay_store_is_level_zero(w):
     span = w.peer_span(w.request(peers=[{"text": PEER_TEXT, "credential": w.peer_message()}]))
     assert (span.level, span.reason, span.exclusion) == (0, "revocation status unavailable", "E10")
 
-    class Broken(MemoryNonceTracker):
+    class Broken(MemoryReplayStore):
         def check_and_mark_sync(self, *a, **k):
-            raise NonceStoreError("down")
+            raise ReplayStoreError("down")
 
     w.registry_down = False
     out = w.levels(store=Broken()).assign(w.request())
@@ -655,7 +666,7 @@ def test_a_misconfigured_policy_still_gives_level_two_only_to_the_owner_key(w):
             "rules": [{"did": "*", "allow": [{"action": "*", "resource": "**"}]}],
         }
     )
-    levels = gv.InputLevels(Guard(policy, replay_store=MemoryNonceTracker()), owner_did=w.owner.did)
+    levels = gv.InputLevels(Guard(policy, replay_store=MemoryReplayStore()), owner_did=w.owner.did)
     grant = delegate(
         action=["request"],
         target=w.gov.did,
@@ -669,7 +680,7 @@ def test_a_misconfigured_policy_still_gives_level_two_only_to_the_owner_key(w):
         target=w.gov.did,
         resource=gv.input_resource(OWNER_TEXT),
         signer=w.peer,
-        parent=grant,
+        parent_credential=grant,
         publish=False,
     )
     req = {"owner_policy": OWNER_TEXT, "owner_signature": {"credential": credential}}
@@ -686,7 +697,7 @@ def test_a_justification_with_a_commitment_level_or_bad_anchors(w):
             target=w.gov.did,
             resource=gv.input_resource(PEER_TEXT),
             signer=w.peer,
-            parent=w.grants[w.peer.did],
+            parent_credential=w.grants[w.peer.did],
             publish=False,
         )
         if "block" in kw:
@@ -1005,74 +1016,110 @@ def test_fuzz_compile_task_raises_only_value_error(w):
             pass
 
 
-def test_a_hybrid_signer_or_credential_is_refused_not_downgraded(w):
+def test_a_credential_with_another_proof_is_refused_never_downgraded(w):
     from vouch.profiles.governor._common import with_justification
 
-    keys = generate_identity()
-    hybrid = Signer(
-        private_key=keys.private_key_jwk,
-        did=keys.did,
-        mldsa44_provider=lambda: (b"\0" * 1312, b"\0" * 2560),
-    )
-    grant = gv.issue_task_grant(
-        w.gov, w.standing, worker_did=hybrid.did, tools=RULES, target=TARGET
-    )
     anchor = evidence_anchor("asked", gv.content_hash(OWNER_TEXT), evidence=OWNER_TEXT)
-    with pytest.raises(ValueError, match="hybrid signers are not supported"):
-        gv.sign_governed_call(
-            hybrid, grant, "send_email", GOOD_EMAIL, target=TARGET, anchors=[anchor]
-        )
     credential = sign_intent(
         "send_email",
         target=TARGET,
         resource=gv.call_resource(GOOD_EMAIL),
         signer=w.worker,
-        parent=w.task["send_email"],
+        parent_credential=w.task["send_email"],
         publish=False,
     )
     pq = dict(credential["proof"], cryptosuite="mldsa44-jcs-2024")
-    for proof in ([credential["proof"], pq], pq, None):
-        with pytest.raises(ValueError, match="hybrid signers are not supported"):
+    for proof in (pq, None, [], "z1"):
+        with pytest.raises(ValueError, match="neither an Ed25519 proof nor a proof set"):
             with_justification(dict(credential, proof=proof), w.worker, [anchor])
+    # A proof set is signed again as a set, so a signer with no ML-DSA key
+    # cannot drop the ML-DSA proof by adding the justification.
+    with pytest.raises(ValueError):
+        with_justification(dict(credential, proof=[credential["proof"], pq]), w.worker, [anchor])
     signed, _ = with_justification(credential, w.worker, [anchor])
     assert signed["proof"]["cryptosuite"] == "eddsa-jcs-2022"
 
 
-def test_an_agents_signer_gets_the_same_answer_before_and_after_it_signs_post_quantum(w):
-    """An Agent's identity holds post-quantum keys: ML-DSA-44, and maybe
-    SLH-DSA too. The governor takes its signer every time, and each governed
-    call carries the Ed25519 proof alone. A signer handed the keys itself is
-    still refused."""
-    pytest.importorskip("pqcrypto")
-    from vouch import Agent
-    from vouch.keys import new_post_quantum_key, new_slhdsa128_key
-    from vouch.profiles.governor._common import ed25519_key
+@pytest.mark.post_quantum_default
+def test_the_inputs_carry_both_proofs_and_their_keys_are_pinned():
+    """Under the real defaults the owner's request and a peer's message carry
+    both proofs. With the pins the input guard places them; without, it
+    cannot check the ML-DSA proofs of did:key signers and leaves them at
+    Level 0."""
+    owner, gov, worker, peer = _signer(), _signer(), _signer(), _signer()
+    grant = gv.peer_grant(
+        owner, peer_did=peer.did, scopes=["data"], governor_did=gov.did, valid_seconds=600
+    )
+    message = gv.sign_peer_message(
+        peer,
+        PEER_TEXT,
+        scope="data",
+        governor_did=gov.did,
+        anchors=[evidence_anchor("read", gv.content_hash(OWNER_TEXT), evidence=OWNER_TEXT)],
+        grant=grant,
+    )
+    request = {
+        "owner_policy": OWNER_TEXT,
+        "owner_signature": {
+            "credential": gv.sign_owner_request(owner, OWNER_TEXT, governor_did=gov.did)
+        },
+        "peer_inputs": [{"source": "finance", "text": PEER_TEXT, "credential": message}],
+    }
+    assert len(message["proof"]) == 2
 
-    keys = generate_identity()
-    keys.additional_keys.append(new_post_quantum_key())
-    both = generate_identity()
-    both.additional_keys += [new_post_quantum_key(), new_slhdsa128_key()]
-    intent = {"action": "read", "target": TARGET, "resource": "r/1"}
+    def levels(keys):
+        policy = gv.input_policy(governor_did=gov.did, owner_did=owner.did, keys=keys)
+        guard = Guard(policy, replay_store=MemoryReplayStore())
+        return gv.InputLevels(guard, owner_did=owner.did, worker_did=worker.did)
+
+    pinned = levels(_pins(owner, peer)).assign(request)
+    assert [span.level for span in pinned.spans] == [2, 1]
+    assert [span.level for span in levels(None).assign(request).spans] == [0, 0]
+
+
+@pytest.mark.post_quantum_default
+def test_an_agents_governed_calls_carry_both_proofs():
+    """An AgentIdentity, or a Signer handed its post-quantum keys, signs its
+    governed calls with both proofs. The justification is added without
+    dropping the ML-DSA proof, and the tool's guard takes the call once the
+    ML-DSA keys are pinned."""
+    from vouch import AgentIdentity
+
+    owner, gov = _signer(), _signer()
+    standing = delegate(
+        action=["send_email", "delete_file"],
+        target=TARGET,
+        resource=gv.CALL_RESOURCE,
+        to=gov.did,
+        signer=owner,
+        valid_seconds=3600,
+    )
     anchor = evidence_anchor("asked", gv.content_hash(OWNER_TEXT), evidence=OWNER_TEXT)
-    for agent in (Agent(persist=False), Agent.from_keypair(keys), Agent.from_keypair(both)):
-        assert agent.signer.has_saved_mldsa44_key()
-        grant = gv.issue_task_grant(
-            w.gov, w.standing, worker_did=agent.did, tools=RULES, target=TARGET
+    for worker in (AgentIdentity(persist=False).signer, _signer()):
+        task = gv.issue_task_grant(gov, standing, worker_did=worker.did, tools=RULES, target=TARGET)
+        call = gv.sign_governed_call(
+            worker, task["send_email"], "send_email", GOOD_EMAIL, target=TARGET, anchors=[anchor]
         )
-        for _ in range(2):
-            call = gv.sign_governed_call(
-                agent.signer,
-                grant["send_email"],
-                "send_email",
-                GOOD_EMAIL,
-                target=TARGET,
-                anchors=[anchor],
-            )
-            assert call.credential["proof"]["cryptosuite"] == "eddsa-jcs-2022"
-            agent.signer.sign_hybrid(intent)
-    for held in (keys, both):
-        with pytest.raises(ValueError, match="hybrid signers are not supported"):
-            ed25519_key(Signer.from_keypair(held))
+        suites = [p["cryptosuite"] for p in call.credential["proof"]]
+        assert suites[:2] == ["eddsa-jcs-2022", "mldsa44-jcs-2024"]
+        policy = gv.tool_policy(
+            owner_did=owner.did,
+            target=TARGET,
+            tools={"send_email": "routine"},
+            keys=_pins(owner, gov, worker),
+        )
+        guard = gv.TaskGrantGuard(Guard(policy), governor_did=gov.did)
+        decision = guard.check(call.credential, "send_email", GOOD_EMAIL)
+        assert decision.allowed, decision
+        # The ML-DSA proof cut off: refused, the pinned key asks for it.
+        cut = dict(call.credential, proof=call.credential["proof"][0])
+        again = gv.TaskGrantGuard(Guard(policy), governor_did=gov.did)
+        assert not again.check(cut, "send_email", GOOD_EMAIL).allowed
+        # No pins: nobody knows the ML-DSA keys of these did:keys, so the
+        # default rule refuses the call.
+        bare = gv.tool_policy(owner_did=owner.did, target=TARGET, tools={"send_email": "routine"})
+        unpinned = gv.TaskGrantGuard(Guard(bare), governor_did=gov.did)
+        assert not unpinned.check(call.credential, "send_email", GOOD_EMAIL).allowed
 
 
 def test_end_to_end_a_task_is_allowed_recorded_and_reasoned(w, tmp_path):
@@ -1151,7 +1198,7 @@ def test_the_worker_cannot_sign_under_the_standing_grant_or_its_own(w):
         target=TARGET,
         resource=intent["resource"],
         signer=w.worker,
-        parent=own,
+        parent_credential=own,
         publish=False,
     )
     guard = w.tool_guard()
@@ -1566,15 +1613,15 @@ def test_f5_replaying_an_accepted_call_uses_none_of_the_count(w):
 
 
 def test_f5_replicas_share_a_count_only_through_a_shared_store(w):
-    shared = MemoryNonceTracker()  # the default counter lives in the replay store
+    shared = MemoryReplayStore()  # the default counter lives in the replay store
     one, two = w.tool_guard(store=shared), w.tool_guard(store=shared)
     assert one.check(w.call("send_email", GOOD_EMAIL).credential, "send_email", GOOD_EMAIL).allowed
     refused = two.check(w.call("send_email", GOOD_EMAIL).credential, "send_email", GOOD_EMAIL)
     assert refused.detail == gv.DETAIL_CALLS
     counter = uses.MemoryUseCounter()  # or a counter of its own, shared
     chain = _task(w, RULES)["send_email"]
-    three = w.tool_guard(store=MemoryNonceTracker(), use_counter=counter)
-    four = w.tool_guard(store=MemoryNonceTracker(), use_counter=counter)
+    three = w.tool_guard(store=MemoryReplayStore(), use_counter=counter)
+    four = w.tool_guard(store=MemoryReplayStore(), use_counter=counter)
     assert three.check(
         w.call("send_email", GOOD_EMAIL, chain=chain).credential, "send_email", GOOD_EMAIL
     ).allowed
@@ -1584,17 +1631,17 @@ def test_f5_replicas_share_a_count_only_through_a_shared_store(w):
     assert refused.detail == gv.DETAIL_CALLS
     chain = _task(w, RULES)["send_email"]  # a store per replica: each allows the full count
     for replica in (
-        w.tool_guard(store=MemoryNonceTracker()),
-        w.tool_guard(store=MemoryNonceTracker()),
+        w.tool_guard(store=MemoryReplayStore()),
+        w.tool_guard(store=MemoryReplayStore()),
     ):
         call = w.call("send_email", GOOD_EMAIL, chain=chain).credential
         assert replica.check(call, "send_email", GOOD_EMAIL).allowed
 
 
 def test_f5_a_store_that_cannot_count_refuses_and_uses_nothing(w):
-    class Broken(MemoryNonceTracker):
+    class Broken(MemoryReplayStore):
         def check_and_mark_sync(self, *a, **k):
-            raise NonceStoreError("down")
+            raise ReplayStoreError("down")
 
     class Vague:
         def check_and_mark_sync(self, *a, **k):
@@ -1614,12 +1661,12 @@ def test_f5_a_store_that_cannot_count_refuses_and_uses_nothing(w):
 
     class Down:
         def check_and_increment_sync(self, *a, **k):
-            raise NonceStoreError("down")
+            raise ReplayStoreError("down")
 
     call = w.call("send_email", GOOD_EMAIL).credential
     counters = (uses.ReplayStoreUseCounter(Broken()), uses.ReplayStoreUseCounter(Vague()))
     for counter in (Down(), Vague(), Pending(), *counters):
-        guard = w.tool_guard(store=MemoryNonceTracker(), use_counter=counter)
+        guard = w.tool_guard(store=MemoryReplayStore(), use_counter=counter)
         refused = guard.check(call, "send_email", GOOD_EMAIL)
         assert (refused.allowed, refused.reason, refused.detail) == (
             False,
@@ -1685,7 +1732,7 @@ def test_f5_a_malformed_rate_is_never_read_as_a_limit(w):
 
 
 def test_f5_the_use_counters_count_and_expire():
-    for counter in (uses.MemoryUseCounter(), uses.ReplayStoreUseCounter(MemoryNonceTracker())):
+    for counter in (uses.MemoryUseCounter(), uses.ReplayStoreUseCounter(MemoryReplayStore())):
         got = [counter.check_and_increment_sync("g", 2, 200.0, 100.0) for _ in range(3)]
         assert got == [True, True, False]
         assert counter.check_and_increment_sync("h", 2, 50.0, 100.0) is False  # past its end
@@ -1695,7 +1742,7 @@ def test_f5_the_use_counters_count_and_expire():
                 counter.check_and_increment_sync(key, limit, 200.0, 100.0)
     small = uses.MemoryUseCounter(max_size=1)
     assert small.check_and_increment_sync("a", 1, 200.0, 100.0)
-    with pytest.raises(NonceStoreError):
+    with pytest.raises(ReplayStoreError):
         small.check_and_increment_sync("b", 1, 200.0, 150.0)  # full of live counts
     assert small.check_and_increment_sync("b", 1, 400.0, 300.0)  # the expired one is dropped
     for size in (0, True, "1"):
@@ -1712,7 +1759,7 @@ def test_f5_the_use_counter_does_not_guess_after_the_clock_is_set_back():
     assert counter.check_and_increment_sync("ahead", 1, 9000.0, 8000.0) is True
     for moment in (100.0, 150.0, 200.0):
         for key in ("used", "new"):
-            with pytest.raises(NonceStoreError, match="clock"):
+            with pytest.raises(ReplayStoreError, match="clock"):
                 counter.check_and_increment_sync(key, 1, 400.0, moment)
     # What it still holds, it knows.
     assert counter.check_and_increment_sync("ahead", 1, 9000.0, 150.0) is False
@@ -1730,7 +1777,7 @@ def test_f5_a_count_that_starts_again_is_not_trusted_after_the_clock_is_set_back
     assert counter.check_and_increment_sync("k", 2, 100.0, 10.0) is True
     assert counter.check_and_increment_sync("k", 2, 300.0, 200.0) is True
     for key in ("k", "other"):
-        with pytest.raises(NonceStoreError, match="clock"):
+        with pytest.raises(ReplayStoreError, match="clock"):
             counter.check_and_increment_sync(key, 2, 300.0, 50.0)
     assert counter.check_and_increment_sync("k", 2, 300.0, 201.0) is True
     assert counter.check_and_increment_sync("k", 2, 300.0, 202.0) is False
@@ -1746,7 +1793,7 @@ def test_f5_a_count_used_up_still_says_no_after_the_clock_is_set_back():
     assert counter.check_and_increment_sync("b", 1, t + 100, t + 5) is True
     assert counter.check_and_increment_sync("a", 1, t + 100, t + 11) is True
     assert counter.check_and_increment_sync("b", 1, t + 100, t + 9) is False
-    with pytest.raises(NonceStoreError, match="clock"):
+    with pytest.raises(ReplayStoreError, match="clock"):
         counter.check_and_increment_sync("c", 1, t + 100, t + 9)
 
 
@@ -1756,7 +1803,7 @@ def test_f5_a_check_at_another_time_does_not_stop_live_counts():
     now = time.time()
     counter = uses.MemoryUseCounter(max_size=1)
     assert counter.check_and_increment_sync("live", 1, now + 3600, now) is True
-    with pytest.raises(NonceStoreFullError):
+    with pytest.raises(ReplayStoreFullError):
         counter.check_and_increment_sync("ahead", 1, now + 90000, now + 86400)
     assert counter.check_and_increment_sync("live", 1, now + 3600, now + 1) is False
 
@@ -1821,6 +1868,24 @@ def test_f5_f3_a_malformed_tool_entry_is_refused(w, entry):
         _task(w, {"search": entry})
 
 
+def test_a_call_under_a_cap_in_one_currency_is_signed_in_it(w):
+    standing = delegate(
+        action=["transfer"],
+        target=TARGET,
+        resource=gv.CALL_RESOURCE,
+        to=w.gov.did,
+        signer=w.owner,
+        valid_seconds=86400,
+        policy={"maxSpend": 1000, "currency": "INR"},
+    )
+    chain = _task(w, {"transfer": TRANSFER}, standing=standing)["transfer"]
+    assert _policy(chain)["currency"] == "INR"
+    governed = w.call("transfer", RENT, chain=chain)
+    assert governed.credential["credentialSubject"]["intent"]["currency"] == "INR"
+    assert governed.reasoned_action["credentialSubject"]["intent"]["currency"] == "INR"
+    assert w.tool_guard().check(governed.credential, "transfer", RENT).allowed
+
+
 def test_f2_a_task_grant_carries_the_standing_policy_forward(w):
     capped = _capped(w)
     chain = _task(w, {"transfer": TRANSFER}, standing=capped)["transfer"]
@@ -1848,7 +1913,7 @@ def test_f2_a_task_grant_carries_the_standing_policy_forward(w):
         to=w.gov.did,
         signer=relay,
         valid_seconds=3600,
-        parent=root,
+        parent_credential=root,
     )
     assert (
         _policy(_task(w, {"transfer": TRANSFER}, standing=grant_chain(root, relayed))["transfer"])[
@@ -1917,7 +1982,7 @@ def test_f3_a_governor_cannot_lift_the_cap_either(w):
             to=w.worker.did,
             signer=w.gov,
             valid_seconds=60,
-            parent=capped,
+            parent_credential=capped,
             policy={"maxSpend": 10**6},
         )
     for lifted in ({"maxSpend": 10**6}, None):
@@ -2013,9 +2078,9 @@ def test_the_seal_and_the_justification_must_fit_the_call(w):
     credential = w.forge("send_email", GOOD_EMAIL)
     with pytest.raises(ValueError, match="another intent"):
         attach_justification(credential, w.worker, reasoned)
-    hybrid = dict(credential, proof=[credential["proof"], credential["proof"]])
-    with pytest.raises(ValueError, match="hybrid signers are not supported"):
-        attach_justification(hybrid, w.worker, reasoned)
+    unsigned = dict(credential, proof=None)
+    with pytest.raises(ValueError, match="neither an Ed25519 proof nor a proof set"):
+        attach_justification(unsigned, w.worker, reasoned)
 
 
 def test_f4_the_argument_name_credential_is_reserved(w):
@@ -2079,7 +2144,7 @@ def test_a_shared_count_lasts_for_every_tool_whatever_its_skew(w):
     end = timefmt.parse_protocol_time(short[-1]["validUntil"])
     first = w.call("send_email", GOOD_EMAIL, chain=short, valid_seconds=30).credential
     second = w.call("send_email", GOOD_EMAIL, chain=short, valid_seconds=30).credential
-    store = MemoryNonceTracker()
+    store = MemoryReplayStore()
     strict = w.tool_guard(store=store, skew="0s")
     assert strict.check(first, "send_email", GOOD_EMAIL).allowed
     lenient = w.tool_guard(store=store, skew="120s", clock=lambda: end + timedelta(seconds=90))
@@ -2105,7 +2170,7 @@ def _documented(w, epochs):
     )
     guard = Guard(
         policy,
-        replay_store=MemoryNonceTracker(),
+        replay_store=MemoryReplayStore(),
         escrow_key=w.escrow_signer.get_public_key_multikey(),
         authority_source=epochs,
     )
@@ -2113,7 +2178,7 @@ def _documented(w, epochs):
 
 
 def _epochs(w, *states):
-    epochs = gv.WorkerEpochs({w.gov.did: w.gov.get_public_key_multikey()})
+    epochs = gv.AuthorityEpochs({w.gov.did: w.gov.get_public_key_multikey()})
     for state in states:
         epochs.publish(state)
     return epochs
@@ -2197,7 +2262,7 @@ def test_the_tier_defaults_would_refuse_every_critical_call(w):
         )
         guard = Guard(
             policy,
-            replay_store=MemoryNonceTracker(),
+            replay_store=MemoryReplayStore(),
             escrow_key=w.escrow_signer.get_public_key_multikey(),
             authority_source=epochs,
         )
@@ -2223,7 +2288,7 @@ def test_the_tier_defaults_would_refuse_every_critical_call(w):
 
 def test_the_tool_policy_writes_every_tier_in_full(w):
     routine = gv.tool_policy(owner_did=w.owner.did, target=TARGET, tools={"send_email": "routine"})
-    Guard(routine, replay_store=MemoryNonceTracker())  # nothing live: no source needed
+    Guard(routine, replay_store=MemoryReplayStore())  # nothing live: no source needed
     full = gv.tool_policy(
         owner_did=w.owner.did,
         target=TARGET,
@@ -2236,9 +2301,18 @@ def test_the_tool_policy_writes_every_tier_in_full(w):
         assert (rule.enforce_epoch, rule.require_live_cosign) == (epoch, False)
     assert full.freshness.tiers["critical"].intent_seal_max_age == 30
     assert full.freshness.tiers["critical"].require_session
-    assert not full.freshness.tiers["sensitive"].require_session  # no tool uses it
+    # Unwritten, so a policy with a vitals service asks for a live pass there.
+    assert full.freshness.tiers["sensitive"].require_session is None
+    assert full.freshness.tier("sensitive", bool(full.heartbeat.trusted_vitals)).require_session
+    mixed = gv.tool_policy(
+        owner_did=w.owner.did,
+        target=TARGET,
+        tools={"send_email": "routine", "delete_file": "critical"},
+        vitals_dids=[w.vitals.did],
+    )
+    assert not mixed.freshness.tiers["routine"].require_session  # nothing live
     with pytest.raises(Exception, match="authority source"):
-        Guard(full, replay_store=MemoryNonceTracker())  # the epoch check needs one
+        Guard(full, replay_store=MemoryReplayStore())  # the epoch check needs one
     for tools in ({}, {"x": "urgent"}, {"": "routine"}):
         with pytest.raises(ValueError):
             gv.tool_policy(owner_did=w.owner.did, target=TARGET, tools=tools)
@@ -2247,7 +2321,7 @@ def test_the_tool_policy_writes_every_tier_in_full(w):
 
 
 def test_raising_the_worker_epoch_ends_its_tasks_at_once(w):
-    epochs = gv.WorkerEpochs({w.gov.did: w.gov.get_public_key_multikey()})
+    epochs = gv.AuthorityEpochs({w.gov.did: w.gov.get_public_key_multikey()})
     first = sign_authority_state(w.gov, 0, subject_did=w.worker.did)
     assert epochs.publish(first) == 0 and epochs.epoch(w.worker.did) == 0
     guard = _documented(w, epochs)
@@ -2327,7 +2401,7 @@ def test_a_cancel_ends_earlier_grants_for_good_when_grants_record_the_epoch(w):
     tool = _documented(w, epochs)
     standing = _all_tools_standing(w)
     old = _three_tiers(w, standing, worker_epoch=0)
-    assert all(_intent(chain)[gv.EPOCH_KEY] == 0 for chain in old.values())
+    assert all(_intent(chain)[gv.GRANT_EPOCH_KEY] == 0 for chain in old.values())
 
     def run(plan, live_pass, name, args, sealed):
         call = w.call(name, args, chain=plan[name], sealed=sealed).credential
@@ -2344,7 +2418,7 @@ def test_a_cancel_ends_earlier_grants_for_good_when_grants_record_the_epoch(w):
         assert (refused.allowed, refused.reason, refused.detail, refused.note) == (
             False,
             "authority not fresh",
-            gv.DETAIL_EPOCH,
+            gv.DETAIL_GRANT_EPOCH,
             "grant_epoch_stale:grant=0,current=1",
         )
     stale = run(old, first, *_TIER_CALLS[2])  # routine, old live_pass: the grant decides
@@ -2384,7 +2458,7 @@ def test_a_tool_checking_grant_epochs_refuses_what_it_cannot_place(w):
 
     guard = Guard(
         gv.tool_policy(owner_did=w.owner.did, target=TARGET, tools={"send_email": "routine"}),
-        replay_store=MemoryNonceTracker(),
+        replay_store=MemoryReplayStore(),
     )
     broken = gv.TaskGrantGuard(guard, governor_did=w.gov.did, epochs=Broken())
     plan = _three_tiers(w, standing, worker_epoch=1)
@@ -2422,7 +2496,7 @@ def test_a_grant_epoch_the_governor_writes_by_hand_must_be_well_formed(w, value,
         "delegatee": w.worker.did,
         "rate": {"limit": 1, "window": "PT120S"},
         "policy": policy,
-        gv.EPOCH_KEY: value,
+        gv.GRANT_EPOCH_KEY: value,
     }
     grant = w.gov.sign(intent, valid_seconds=120, parent_credential=w.standing)
     chain = grant_chain(w.standing, grant)
@@ -2442,11 +2516,11 @@ def test_grant_epochs_are_opt_in_on_a_routine_tool_and_required_with_a_source(w)
         return tool.check(call, "send_email", GOOD_EMAIL)
 
     offline = gv.TaskGrantGuard(
-        Guard(routine, replay_store=MemoryNonceTracker()), governor_did=w.gov.did
+        Guard(routine, replay_store=MemoryReplayStore()), governor_did=w.gov.did
     )
     assert check(offline).allowed  # nothing live: a cancel does not reach this tool
     opted = gv.TaskGrantGuard(
-        Guard(routine, replay_store=MemoryNonceTracker()),
+        Guard(routine, replay_store=MemoryReplayStore()),
         governor_did=w.gov.did,
         epochs=_epochs(w, start, ended),
     )
@@ -2455,7 +2529,7 @@ def test_grant_epochs_are_opt_in_on_a_routine_tool_and_required_with_a_source(w)
     def facts_only(issuer, live_pass):  # an authority source that cannot name an epoch
         return _epochs(w, start)(issuer, live_pass)
 
-    sourced = Guard(routine, replay_store=MemoryNonceTracker(), authority_source=facts_only)
+    sourced = Guard(routine, replay_store=MemoryReplayStore(), authority_source=facts_only)
     with pytest.raises(ValueError, match="authority source"):
         gv.TaskGrantGuard(sourced, governor_did=w.gov.did)
     explicit = gv.TaskGrantGuard(sourced, governor_did=w.gov.did, epochs=_epochs(w, start))
@@ -2465,7 +2539,7 @@ def test_grant_epochs_are_opt_in_on_a_routine_tool_and_required_with_a_source(w)
 def test_a_stopped_governor_no_longer_ends_the_grants_of_another(w, tmp_path):
     """Two governors serve one tool. The tool's own epochs follow its list too."""
     rogue = _signer()
-    epochs = gv.WorkerEpochs({one.did: one.get_public_key_multikey() for one in (w.gov, rogue)})
+    epochs = gv.AuthorityEpochs({one.did: one.get_public_key_multikey() for one in (w.gov, rogue)})
     epochs.publish(sign_authority_state(w.gov, 3, subject_did=w.worker.did))
     epochs.publish(sign_authority_state(rogue, 9, subject_did=w.worker.did))
     rules = gv.tool_policy(owner_did=w.owner.did, target=TARGET, tools={"send_email": "routine"})
@@ -2474,7 +2548,7 @@ def test_a_stopped_governor_no_longer_ends_the_grants_of_another(w, tmp_path):
     listed.write_text(json.dumps({"version": 1, "revoked": []}))
     for one in (file, listed):
         one.chmod(0o600)
-    guard = Guard(load_policy(str(file), env={}), replay_store=MemoryNonceTracker())
+    guard = Guard(load_policy(str(file), env={}), replay_store=MemoryReplayStore())
     tool = gv.TaskGrantGuard(guard, governor_did=w.gov.did, epochs=epochs)
 
     def note(epoch):
@@ -2558,8 +2632,8 @@ def test_issuing_with_a_bad_worker_epoch_or_a_standing_epoch_is_refused(w):
     for bad in (True, -1, 1.0, "0"):
         with pytest.raises(ValueError, match="worker_epoch"):
             _task(w, entry, worker_epoch=bad)
-    assert gv.EPOCH_KEY not in _intent(_task(w, entry)["send_email"])
-    assert _intent(_task(w, entry, worker_epoch=7)["send_email"])[gv.EPOCH_KEY] == 7
+    assert gv.GRANT_EPOCH_KEY not in _intent(_task(w, entry)["send_email"])
+    assert _intent(_task(w, entry, worker_epoch=7)["send_email"])[gv.GRANT_EPOCH_KEY] == 7
     assert "toolWorkerEpoch" not in _policy(_task(w, entry, worker_epoch=7)["send_email"])
     carrying = delegate(
         action=["send_email"],
@@ -2809,3 +2883,29 @@ def test_fuzz_record_verification_never_raises(w, signed):
         record = _mutate(rng, signed) if rng.random() < 0.7 else _junk(rng)
         ok, reason = gv.verify_decision_record(record, governor_did=w.gov.did)
         assert ok is False and isinstance(reason, str)
+
+
+@pytest.mark.post_quantum_default
+def test_the_governor_policies_keep_the_default_rule_and_take_pins():
+    """The guard policies the governor writes ask for both proofs, under the
+    real defaults, and carry the pinned keys in trust.keys. A policy section
+    given by the caller wins."""
+    owner, gov = _signer(), _signer()
+    pins = _pins(owner, gov)
+    inputs = gv.input_policy(governor_did=gov.did, owner_did=owner.did, keys=pins)
+    tools = gv.tool_policy(
+        owner_did=owner.did, target="mail", tools={"send_email": "routine"}, keys=pins
+    )
+    for policy in (inputs, tools):
+        assert policy.credential.require_post_quantum is True
+        assert list(policy.trust.roots) == [owner.did]
+        assert policy.trust.keys[owner.did].mldsa == owner.public_key_mldsa_multikey()
+    bare = gv.tool_policy(owner_did=owner.did, target="mail", tools={"send_email": "routine"})
+    assert bare.credential.require_post_quantum is True and not bare.trust.keys
+    loose = gv.tool_policy(
+        owner_did=owner.did,
+        target="mail",
+        tools={"send_email": "routine"},
+        credential={"requirePostQuantum": False},
+    )
+    assert loose.credential.require_post_quantum is False

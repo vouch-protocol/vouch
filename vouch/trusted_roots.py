@@ -6,8 +6,7 @@ something if A is someone you trust. So a verifier that is handed a chained
 credential needs to know which starting points (trusted roots) you accept.
 
 Say so in the call (``vouch.verify(credential, trusted_root="yourcompany.com")``:
-one DID or domain, a list of them, or a map from DID to key;
-``trusted_roots`` is the earlier name of the same option and keeps working)
+one DID or domain, a list of them, or a map from DID to key)
 or in the policy file's ``trust.roots`` (see :mod:`vouch.policy`). The
 command-line tools also read ``$VOUCH_DIR/policy.json``, which
 ``vouch trust yourcompany.com`` writes. A library verifier never reads a

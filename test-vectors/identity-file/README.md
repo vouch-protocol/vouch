@@ -23,7 +23,7 @@ the list it is in. Binary values are standard base64.
 
 ```
 {"did", "ed25519Seed", "ed25519PublicKey",
- "mldsa44SecretKey"?, "mldsa44PublicKey"?, "slhdsa128SecretKey"?, "slhdsa128PublicKey"?,
+ "mldsaSecretKey"?, "mldsaPublicKey"?, "slhdsa128SecretKey"?, "slhdsa128PublicKey"?,
  "other"?: [rows of key types this release does not know, as they were saved]}
 ```
 

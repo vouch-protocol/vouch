@@ -4,7 +4,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
 
-/** What one route asks of a request (new in the next release). */
+/** What one route asks of a request (new in 5.1.0). */
 public final class HttpRoute {
     final String action;
     final Map<String, String> params = new LinkedHashMap<>();

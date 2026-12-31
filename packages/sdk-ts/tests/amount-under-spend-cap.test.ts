@@ -11,7 +11,7 @@
  */
 
 import {
-  Agent,
+  AgentIdentity,
   Guard,
   MemoryReplayStore,
   chainLinks,
@@ -32,9 +32,9 @@ type Obj = Record<string, unknown>;
 
 async function capped(rootCap: unknown = 100, aPolicy?: Obj) {
   // rootCap null: the root grant writes no cap.
-  const root = await Agent.create(undefined, { persist: false });
-  const a = await Agent.create(undefined, { persist: false });
-  const b = await Agent.create(undefined, { persist: false });
+  const root = await AgentIdentity.create(undefined, { persist: false });
+  const a = await AgentIdentity.create(undefined, { persist: false });
+  const b = await AgentIdentity.create(undefined, { persist: false });
   const rootIntent: Obj = { ...PAY, delegatee: a.did };
   if (rootCap !== null) rootIntent.policy = { maxSpend: rootCap };
   const rootGrant = await root.sign({ intent: rootIntent, validSeconds: 3600 } as never);
@@ -58,7 +58,7 @@ async function capped(rootCap: unknown = 100, aPolicy?: Obj) {
     ),
     { replayStore: new MemoryReplayStore() },
   );
-  const verdict = (c: Obj) => verifyDelegationChain(c, { trustedRoots: [root.did] });
+  const verdict = (c: Obj) => verifyDelegationChain(c, { trustedRoot: [root.did] });
   return { root, a, b, rootGrant, aGrant, grants, raw, guard, verdict };
 }
 
@@ -85,7 +85,7 @@ describe('every verifier: an action under a cap states its amount', () => {
 
   test('a sub-grant under a cap states no amount', async () => {
     const w = await capped();
-    const c = await Agent.create(undefined, { persist: false });
+    const c = await AgentIdentity.create(undefined, { persist: false });
     const sub = await w.b.sign({ intent: { ...PAY, delegatee: c.did }, parentCredential: w.grants, validSeconds: 600 } as never);
     expect(await w.verdict(sub as never)).toBeNull();
   });
@@ -106,10 +106,10 @@ describe('every verifier: an action under a cap states its amount', () => {
     const w = await capped(50, undefined);
     const roots = { [w.root.did]: w.root.publicKeyJwk };
     const leaf = await w.raw({ ...PAY });
-    const r = await verifyDelegatedChain([w.rootGrant, w.aGrant, leaf] as never, { trustedRoots: roots, replayStore: false } as never);
+    const r = await verifyDelegatedChain([w.rootGrant, w.aGrant, leaf] as never, { trustedRoot: roots, replayStore: false } as never);
     expect(r.ok).toBe(false);
     const honest = await w.b.sign({ intent: { ...PAY, amount: 50 }, parentCredential: w.grants } as never);
-    const ok = await verifyDelegatedChain([w.rootGrant, w.aGrant, honest] as never, { trustedRoots: roots, replayStore: false } as never);
+    const ok = await verifyDelegatedChain([w.rootGrant, w.aGrant, honest] as never, { trustedRoot: roots, replayStore: false } as never);
     expect(ok.ok).toBe(true);
   });
 });

@@ -20,9 +20,9 @@ namespace VouchProtocol.Core.Tests;
 /// BuildConformanceAttestation then signs a point-in-time attestation per
 /// profile and VerifyConformanceAttestation checks it offline.
 ///
-/// VLA accountability loop: VerifyIdentity / VerifyRobotCredential
+/// VLA accountability loop: VerifyRobotIdentity / VerifyRobotCredential
 /// authenticate the robot before trusting it (the wrapper-side analogue of
-/// provenance-on-load), and CheckAction reproduces the pre-actuation scope
+/// provenance-on-load), and CheckSignedPhysicalAction reproduces the pre-actuation scope
 /// gate, denying the over-speed and out-of-zone actions and allowing the safe
 /// ones.
 /// </summary>
@@ -46,8 +46,8 @@ public class RoboticsVerifyExampleTests
     private const string RobotDid = "did:web:robot.example.com";
 
     // The gate checks a SIGNED scope credential, bound to the assessor.
-    private static readonly string Scope = VouchRobotics.BuildScope(AssessorSeedB64,
-        "{\"issuerDid\":\"did:web:assessor.example.com\",\"subjectDid\":\"did:web:robot.example.com\",\"maxForceN\":80.0,\"maxSpeedMps\":1.5,\"maxSpeedNearHumansMps\":0.5,\"allowedZones\":[\"cell-3\"],\"validFrom\":\"2026-01-01T00:00:00Z\"}");
+    private static readonly string Scope = VouchRobotics.BuildPhysicalScopeCredential(AssessorSeedB64,
+        Classical.Params("{\"issuerDid\":\"did:web:assessor.example.com\",\"subjectDid\":\"did:web:robot.example.com\",\"maxForceN\":80.0,\"maxSpeedMps\":1.5,\"maxSpeedNearHumansMps\":0.5,\"allowedZones\":[\"cell-3\"],\"validFrom\":\"2026-01-01T00:00:00Z\"}"));
 
     private static readonly JsonElement Vector = LoadVector();
 
@@ -82,12 +82,15 @@ public class RoboticsVerifyExampleTests
     {
         string credential = Vector.GetProperty("robot_identity_credential").GetRawText();
 
-        string subject = VouchRobotics.VerifyIdentity(credential, RobotPublicB64(), RobotDid);
+        string subject = VouchRobotics.VerifyRobotIdentity(credential, RobotPublicB64(), RobotDid, postQuantumJson: Classical.Rule);
         Assert.NotEqual("null", subject);
         using var doc = JsonDocument.Parse(subject);
         Assert.Equal("Acme Robotics", doc.RootElement.GetProperty("make").GetString());
 
-        Assert.True(VouchRobotics.VerifyRobotCredential(credential, RobotPublicB64(), null, RobotDid));
+        // The vector's identity is classical: refused by default since 5.0,
+        // verified with the opt-out.
+        Assert.False(VouchRobotics.VerifyRobotCredential(credential, RobotPublicB64(), null, RobotDid));
+        Assert.True(VouchRobotics.VerifyRobotCredential(credential, RobotPublicB64(), null, RobotDid, requirePostQuantum: false));
     }
 
     [Fact]
@@ -106,7 +109,7 @@ public class RoboticsVerifyExampleTests
             }
             else
             {
-                // The vector's four-credential set carries no heartbeat motion
+                // The vector's five-credential set carries no heartbeat motion
                 // digest and no perception provenance, and its identity names a
                 // hardware root without the root's attestation, so these
                 // profiles report the open clause.
@@ -153,16 +156,16 @@ public class RoboticsVerifyExampleTests
                 "\"robotDid\":\"did:web:robot.example.com\"," +
                 "\"report\":" + report + "," +
                 "\"validFrom\":\"2026-01-01T00:00:00Z\"}";
-            string attestation = VouchRobotics.BuildConformanceAttestation(AssessorSeedB64, paramsJson);
+            string attestation = VouchRobotics.BuildConformanceAttestation(AssessorSeedB64, Classical.Params(paramsJson));
 
-            string subject = VouchRobotics.VerifyConformanceAttestation(attestation, AssessorPubB64, AssessorDid);
+            string subject = VouchRobotics.VerifyConformanceAttestation(attestation, AssessorPubB64, AssessorDid, postQuantumJson: Classical.Rule);
             Assert.NotEqual("null", subject);
             using var doc = JsonDocument.Parse(subject);
             Assert.Equal(pid, doc.RootElement.GetProperty("profileId").GetString());
 
             // A wrong key must not verify the attestation.
             Assert.Equal("null",
-                VouchRobotics.VerifyConformanceAttestation(attestation, RobotPublicB64(), AssessorDid));
+                VouchRobotics.VerifyConformanceAttestation(attestation, RobotPublicB64(), AssessorDid, postQuantumJson: Classical.Rule));
         }
     }
 
@@ -173,7 +176,7 @@ public class RoboticsVerifyExampleTests
     [InlineData("{\"forceN\":15.0,\"speedMps\":0.5,\"zone\":\"loading-bay\"}", false, "zone_not_allowed")]
     public void VlaGateAllowsSafeAndDeniesUnsafeActions(string action, bool wantOk, string? wantReason)
     {
-        string result = VouchRobotics.CheckAction(Scope, action, AssessorPubB64, AssessorDid, RobotDid);
+        string result = VouchRobotics.CheckSignedPhysicalAction(Scope, action, AssessorPubB64, AssessorDid, RobotDid, postQuantumJson: Classical.Rule);
         using var doc = JsonDocument.Parse(result);
         Assert.Equal(wantOk, doc.RootElement.GetProperty("ok").GetBoolean());
         if (wantReason != null)

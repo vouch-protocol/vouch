@@ -13,8 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/cloudflare/circl/sign/mldsa/mldsa44"
-
+	"github.com/cloudflare/circl/sign"
 	"github.com/vouch-protocol/vouch/go-sidecar/attenuation"
 	"github.com/vouch-protocol/vouch/go-sidecar/internal/jcs"
 )
@@ -412,18 +411,18 @@ func TestSigningUnderAnOlderNestedGrantCopiesItsChainVerbatim(t *testing.T) {
 
 func TestSignHybridUnderAGrantChain(t *testing.T) {
 	p := newFlatParties(t)
-	g1, err := p.root.SignHybrid(SignOptions{Intent: grantTo(p.a.DID(), nil), ValidSeconds: 3600})
+	g1, err := p.root.SignPostQuantum(SignOptions{Intent: grantTo(p.a.DID(), nil), ValidSeconds: 3600})
 	if err != nil {
 		t.Fatal(err)
 	}
-	g2, err := p.a.SignHybrid(SignOptions{Intent: grantTo(p.b.DID(), nil), ParentChain: []map[string]any{g1}})
+	g2, err := p.a.SignPostQuantum(SignOptions{Intent: grantTo(p.b.DID(), nil), ParentChain: []map[string]any{g1}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if g2["credentialSubject"].(map[string]any)[ParentGrantDigestField] != mustDigest(t, g1) {
 		t.Fatal("the hybrid sub-grant does not name its parent")
 	}
-	leaf, err := p.b.SignHybrid(SignOptions{Intent: readIntent(nil), ParentChain: mustGrantChain(t, []map[string]any{g1}, g2)})
+	leaf, err := p.b.SignPostQuantum(SignOptions{Intent: readIntent(nil), ParentChain: mustGrantChain(t, []map[string]any{g1}, g2)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -433,10 +432,10 @@ func TestSignHybridUnderAGrantChain(t *testing.T) {
 	if got, _ := verifyDelegationChainCfg(jsonRoundTrip(t, leaf), cfg); got != reasonSignatureInvalid {
 		t.Fatalf("hybrid grants with no ML-DSA-44 keys known: %q", got)
 	}
-	cfg.mldsaResolver = func(did string) (*mldsa44.PublicKey, error) {
+	cfg.mldsaResolver = func(did string) (sign.PublicKey, error) {
 		for _, s := range []*Signer{p.root, p.a, p.b} {
 			if s.DID() == did {
-				return s.PublicKeyMLDSA44(), nil
+				return s.PublicKeyMLDSA(), nil
 			}
 		}
 		return nil, errors.New("unknown")
@@ -457,7 +456,7 @@ func TestASubGrantAloneIsRefusedWithTheWholeChainAskedFor(t *testing.T) {
 	if err == nil || err.Error() != "this grant names a parent grant; pass the whole grant chain (a list, root first)" {
 		t.Fatalf("err = %v", err)
 	}
-	if _, err := p.b.SignHybrid(SignOptions{Intent: readIntent(nil), ParentCredential: c.g2}); err == nil || err.Error() != namesParentGrant {
+	if _, err := p.b.SignPostQuantum(SignOptions{Intent: readIntent(nil), ParentCredential: c.g2}); err == nil || err.Error() != namesParentGrant {
 		t.Fatalf("hybrid err = %v", err)
 	}
 }
@@ -467,7 +466,7 @@ func TestBothParentFormsAtOnceAreRefused(t *testing.T) {
 	c := newFlatChain(t, p)
 	_, err := p.b.Sign(SignOptions{Intent: readIntent(nil), ParentCredential: c.g1, ParentChain: c.bChain})
 	wantErrContaining(t, err, "ParentCredential", "ParentChain")
-	_, err = p.b.SignHybrid(SignOptions{Intent: readIntent(nil), ParentCredential: c.g1, ParentChain: c.bChain})
+	_, err = p.b.SignPostQuantum(SignOptions{Intent: readIntent(nil), ParentCredential: c.g1, ParentChain: c.bChain})
 	wantErrContaining(t, err, "ParentCredential", "ParentChain")
 }
 
@@ -794,7 +793,7 @@ func TestBindingRunsBeforeAnyKeyIsFetched(t *testing.T) {
 	if got != ReasonParentMismatch {
 		t.Fatalf("got %q", got)
 	}
-	ok, _, err := VerifyWith(forged, WithPublicKey(p.b.PublicKeyEd25519()), WithTrustedRoots(root),
+	ok, _, err := VerifyWith(forged, WithPublicKey(p.b.PublicKeyEd25519()), WithTrustedRoot(root),
 		WithKeyResolver(noFetch), WithoutReplayStore())
 	if ok || err != nil {
 		t.Fatalf("full verify = %v, %v", ok, err)
@@ -905,7 +904,7 @@ func newFlatFleet(t *testing.T, p flatParties) flatFleet {
 func TestFleetAcceptsABoundChain(t *testing.T) {
 	f := newFlatFleet(t, newFlatParties(t))
 	creds := []map[string]any{f.g1, f.g2, f.leaf}
-	if r := VerifyDelegatedChain(creds, VerifyDelegatedChainOptions{TrustedRoots: f.roots, WithoutReplay: true}); !r.OK {
+	if r := VerifyDelegatedChain(creds, VerifyDelegatedChainOptions{TrustedRoot: f.roots, WithoutReplay: true}); !r.OK {
 		t.Fatalf("refused: %s", r.Reason)
 	}
 	if i, code := presentedChainProblem(creds); i != -1 || code != "" {
@@ -915,7 +914,7 @@ func TestFleetAcceptsABoundChain(t *testing.T) {
 
 func TestFleetRefusesADigestMismatch(t *testing.T) {
 	f := newFlatFleet(t, newFlatParties(t))
-	r := VerifyDelegatedChain([]map[string]any{f.g1Other, f.g2, f.leaf}, VerifyDelegatedChainOptions{TrustedRoots: f.roots, WithoutReplay: true})
+	r := VerifyDelegatedChain([]map[string]any{f.g1Other, f.g2, f.leaf}, VerifyDelegatedChainOptions{TrustedRoot: f.roots, WithoutReplay: true})
 	if r.OK || r.Reason != "credential 1: delegation_parent_mismatch" {
 		t.Fatalf("got %v %q", r.OK, r.Reason)
 	}
@@ -925,7 +924,7 @@ func TestFleetRefusesAFirstCredentialThatNamesAParent(t *testing.T) {
 	p := newFlatParties(t)
 	f := newFlatFleet(t, p)
 	r := VerifyDelegatedChain([]map[string]any{f.g2, f.leaf}, VerifyDelegatedChainOptions{
-		TrustedRoots: map[string][]byte{p.a.DID(): p.a.PublicKeyEd25519()}, WithoutReplay: true,
+		TrustedRoot: map[string][]byte{p.a.DID(): p.a.PublicKeyEd25519()}, WithoutReplay: true,
 	})
 	if r.OK || r.Reason != "credential 0: delegation_parent_mismatch" {
 		t.Fatalf("got %v %q", r.OK, r.Reason)
@@ -937,7 +936,7 @@ func TestFleetRefusesADigestThatIsNotAString(t *testing.T) {
 	f := newFlatFleet(t, p)
 	for name, value := range map[string]any{"object": map[string]any{"u": 1}, "null": nil, "number": 7.0} {
 		g2 := withSubject(t, p.a, grantTo(p.b.DID(), nil), map[string]any{ParentGrantDigestField: value})
-		r := VerifyDelegatedChain([]map[string]any{f.g1, g2, f.leaf}, VerifyDelegatedChainOptions{TrustedRoots: f.roots, WithoutReplay: true})
+		r := VerifyDelegatedChain([]map[string]any{f.g1, g2, f.leaf}, VerifyDelegatedChainOptions{TrustedRoot: f.roots, WithoutReplay: true})
 		if r.OK || r.Reason != "credential 1: malformed_delegation" {
 			t.Fatalf("%s: got %v %q", name, r.OK, r.Reason)
 		}
@@ -997,7 +996,7 @@ func TestFleetReadsACredentialWithoutADigestAsBefore(t *testing.T) {
 	}
 	action := mustSign(t, p.a, SignOptions{Intent: readIntent(nil), ParentCredential: grant})
 	roots := map[string][]byte{p.root.DID(): p.root.PublicKeyEd25519()}
-	if r := VerifyDelegatedChain([]map[string]any{grant, action}, VerifyDelegatedChainOptions{TrustedRoots: roots, WithoutReplay: true}); !r.OK {
+	if r := VerifyDelegatedChain([]map[string]any{grant, action}, VerifyDelegatedChainOptions{TrustedRoot: roots, WithoutReplay: true}); !r.OK {
 		t.Fatalf("refused: %s", r.Reason)
 	}
 }
@@ -1009,7 +1008,7 @@ func TestTheSignerRefusesAGrantBackToSomeoneInTheChain(t *testing.T) {
 	for _, back := range []string{p.root.DID(), p.a.DID(), p.b.DID()} {
 		_, err := p.b.Sign(SignOptions{Intent: grantTo(back, nil), ParentChain: c.bChain})
 		wantErrContaining(t, err, "delegation_cycle")
-		_, err = p.b.SignHybrid(SignOptions{Intent: grantTo(back, nil), ParentChain: c.bChain})
+		_, err = p.b.SignPostQuantum(SignOptions{Intent: grantTo(back, nil), ParentChain: c.bChain})
 		wantErrContaining(t, err, "delegation_cycle")
 	}
 	_, err := p.root.Sign(SignOptions{Intent: grantTo(p.root.DID(), nil)})

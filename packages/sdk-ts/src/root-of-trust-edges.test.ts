@@ -10,7 +10,7 @@ import * as crypto from 'crypto';
 import { describe, expect, it } from 'vitest';
 
 import { encodeEd25519Public } from './multikey';
-import { buildAgentIdentity, buildRecognizedIssuer, buildRootOfTrust, verifyIdentityChain } from './root-of-trust';
+import { buildAgentIdentityCredential, buildRecognizedIssuer, buildRootOfTrust, verifyIdentityChain } from './root-of-trust';
 import { Signer } from './signer';
 
 function newSigner(): Signer {
@@ -25,7 +25,7 @@ async function chain() {
   const issuer = newSigner();
   const agent = newSigner();
   const rec = await buildRecognizedIssuer(root, { issuerDid: issuer.getDid() });
-  const ident = await buildAgentIdentity(issuer, { subjectDid: agent.getDid(), attributes: { o: 1 } });
+  const ident = await buildAgentIdentityCredential(issuer, { subjectDid: agent.getDid(), attributes: { o: 1 } });
   return { root, rec, ident };
 }
 

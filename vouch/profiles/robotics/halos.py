@@ -29,7 +29,7 @@ black-box and robot-identity primitives and adds no new cryptography.
 from __future__ import annotations
 
 from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Mapping, Optional
 
 from vouch.profiles.robotics.blackbox import BlackBoxLog
 from vouch.profiles.robotics import _core
@@ -110,6 +110,7 @@ def build_safety_evidence(
     valid_seconds: Optional[int] = None,
     valid_from: Optional[datetime] = None,
     created: Optional[datetime] = None,
+    post_quantum: bool = True,
 ) -> Dict[str, Any]:
     """
     Seal a robot's Halos safety-event record into a signed HalosSafetyEvidenceCredential.
@@ -117,6 +118,10 @@ def build_safety_evidence(
     The robot signs a credential that binds the black-box chain head and entry
     count to its identity, to the Halos stack elements it ran on, and to the time
     window. Pass either a `recorder` or an explicit `blackbox_head` + `entry_count`.
+
+    ``post_quantum`` (True by default) signs it with two proofs, the Ed25519
+    one and an ML-DSA one, so the signer must hold an ML-DSA key.
+    ``post_quantum=False`` signs with the Ed25519 key alone.
 
     Args:
       halos_stack: the certified Halos configuration, for example
@@ -126,6 +131,7 @@ def build_safety_evidence(
         hardware-rooted identity credential, tying the evidence to it.
       created: overrides the proof timestamp for reproducible test vectors.
     """
+    how = _core.signing_params(robot_signer, post_quantum)
     check_valid_seconds(valid_seconds)
     if not halos_stack:
         raise HalosError("halos_stack is required")
@@ -159,6 +165,7 @@ def build_safety_evidence(
                 "validSeconds": valid_seconds,
                 "validFrom": _iso(issued),
                 "created": _iso(signed_at),
+                **how,
             },
         },
     )
@@ -171,6 +178,8 @@ def verify_safety_evidence(
     entries: Optional[List[Dict[str, Any]]] = None,
     now: Optional[datetime] = None,
     robot_did: Optional[str] = None,
+    mldsa_keys: Optional[Mapping[str, Any]] = None,
+    require_post_quantum: bool = True,
 ) -> "tuple[bool, Optional[Dict[str, Any]]]":
     """
     Verify a HalosSafetyEvidenceCredential.
@@ -182,7 +191,13 @@ def verify_safety_evidence(
     matches the sealed entry count, and that its head matches the sealed head, so a
     truncated, extended, reordered, or tampered record is rejected. Returns
     (ok, credentialSubject).
+
+    The credential must carry two proofs, Ed25519 and ML-DSA, by default:
+    ``mldsa_keys`` (``{DID: ML-DSA public key}``) gives the robot's ML-DSA
+    key. ``require_post_quantum=False`` accepts the Ed25519 proof alone,
+    unless the robot's ML-DSA key is in ``mldsa_keys``.
     """
+    rule = _core.post_quantum_rule(mldsa_keys, require_post_quantum)
     if entries is not None and not isinstance(entries, list):
         return False, None
     key = _core.issuer_key(credential, robot_public_key, issuer_did=robot_did)
@@ -190,7 +205,13 @@ def verify_safety_evidence(
         return False, None
     res = _core.check(
         "verify_safety_evidence",
-        {"credential": credential, "robotPub": key[0], "issuerDid": key[1], "entries": entries},
+        {
+            "credential": credential,
+            "robotPub": key[0],
+            "issuerDid": key[1],
+            "entries": entries,
+            **rule,
+        },
         now,
     )
     if not isinstance(res, dict) or not res.get("ok"):

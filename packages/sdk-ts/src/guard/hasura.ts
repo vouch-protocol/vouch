@@ -60,8 +60,8 @@ function roleOf(config: RoleMapping, issuer: string, delegated: boolean): string
   if (Object.prototype.hasOwnProperty.call(byDid, issuer)) return byDid[issuer];
   if (delegated) return config.delegatedRole ?? 'agent_delegated';
   for (const [org, role] of Object.entries(config.orgRoles ?? {})) if (orgDid(org) === issuer) return role;
-  for (let [prefix, role] of Object.entries(config.orgPrefixRoles ?? {})) {
-    if (!prefix.endsWith(':')) prefix += ':';
+  for (const [written, role] of Object.entries(config.orgPrefixRoles ?? {})) {
+    const prefix = written.endsWith(':') ? written : `${written}:`;
     if (prefix.startsWith('did:') && issuer.startsWith(prefix)) return role;
   }
   return config.defaultRole ?? 'agent_minimal';
@@ -75,7 +75,7 @@ function roleOf(config: RoleMapping, issuer: string, delegated: boolean): string
  */
 export function sessionVars(roles: RoleMapping, passport: Obj): Record<string, string> {
   const chain = (passport.delegationChain ?? []) as Array<{ issuer: string }>;
-  const issuer = passport.iss as string;
+  const issuer = passport.issuer as string;
   const session: Record<string, string> = {
     'X-Hasura-Role': roleOf(roles, issuer, chain.length > 0),
     'X-Hasura-User-Id': issuer,

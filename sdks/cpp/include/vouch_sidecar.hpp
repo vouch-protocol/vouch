@@ -43,7 +43,7 @@ struct SidecarSignOptions {
   std::string parent_credential;                 // the grant, or grant chain (root first), as JSON
   std::optional<std::int64_t> reputation_score;  // this agent's own score, from 0 to 100
   std::string credential_status;                 // the credentialStatus to put in, as JSON
-  bool post_quantum = false;                     // ask for post-quantum signatures too
+  bool post_quantum = true;                      // post-quantum signatures too (false: Ed25519 alone)
 };
 
 // Talks to one sidecar.

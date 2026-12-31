@@ -41,6 +41,7 @@ import {
   untilOf,
   wrapAs,
 } from './core-bridge';
+import { type PostQuantumCheck, type PostQuantumSigning, pqRule } from './post-quantum-rule';
 import { type Keys, rawOf } from './verify';
 
 export const CONSENT_EVIDENCE_TYPE = 'BystanderConsentEvidence';
@@ -67,7 +68,7 @@ export function hashCapture(capture: Uint8Array): string {
 // Bystander consent token (signed by the bystander, bound to one capture)
 // ---------------------------------------------------------------------------
 
-export interface BuildConsentTokenOptions {
+export interface BuildConsentTokenOptions extends PostQuantumSigning {
   bystanderDid: string;
   captureHash: string;
   robotDid: string;
@@ -95,7 +96,8 @@ export async function buildConsentToken(
         validUntil: untilOf(issued, opts.validSeconds),
       }),
     },
-    wrapAs(RoboticsError)
+    wrapAs(RoboticsError),
+    opts.postQuantum
   );
 }
 
@@ -107,8 +109,9 @@ export async function buildConsentToken(
 export function verifyConsentToken(
   token: Record<string, unknown>,
   bystanderKeys: Keys,
-  opts: { captureHash: string; robotDid: string; now?: Date | string }
+  opts: { captureHash: string; robotDid: string; now?: Date | string } & PostQuantumCheck
 ): { ok: boolean; subject?: Record<string, unknown> } {
+  const rule = pqRule(opts);
   const k = keyArgs(token, bystanderKeys);
   if (!k) return { ok: false };
   const subject = rverify('verify_consent_token', {
@@ -120,6 +123,7 @@ export function verifyConsentToken(
       now: nowArg(opts.now),
     }),
     bystanderPublicKey: k.publicKey,
+    ...rule,
   });
   return subject ? { ok: true, subject } : { ok: false };
 }
@@ -128,7 +132,7 @@ export function verifyConsentToken(
 // Bystander-consent evidence (signed by the robot)
 // ---------------------------------------------------------------------------
 
-export interface BuildConsentEvidenceOptions {
+export interface BuildConsentEvidenceOptions extends PostQuantumSigning {
   robotDid: string;
   captureHash: string;
   basis: string;
@@ -159,7 +163,8 @@ export async function buildConsentEvidence(
         validUntil: untilOf(start, opts.validSeconds),
       }),
     },
-    wrapAs(RoboticsError)
+    wrapAs(RoboticsError),
+    opts.postQuantum
   );
 }
 
@@ -178,8 +183,9 @@ export function verifyConsentEvidence(
     consentTokens?: Array<Record<string, unknown>>;
     bystanderKeys?: Record<string, crypto.KeyObject | Uint8Array>;
     now?: Date | string;
-  } = {}
+  } & PostQuantumCheck = {}
 ): { ok: boolean; subject?: Record<string, unknown> } {
+  const rule = pqRule(opts);
   const k = keyArgs(evidence, robotKeys);
   if (!k) return { ok: false };
   if (opts.capture !== undefined && !(opts.capture instanceof Uint8Array)) return { ok: false };
@@ -201,6 +207,7 @@ export function verifyConsentEvidence(
       now: nowArg(opts.now),
     }),
     robotPublicKey: k.publicKey,
+    ...rule,
   });
   return subject ? { ok: true, subject } : { ok: false };
 }

@@ -13,13 +13,13 @@ from typing import Any, List
 
 import pytest
 
-from vouch import Agent
+from vouch import AgentIdentity
 from vouch._template import TemplateError, field_text, fill_template
 from vouch.guard import Guard
 from vouch.guard.function import require
 from vouch.keys import generate_identity
 from vouch.policy import Policy
-from vouch.replay import MemoryNonceTracker
+from vouch.replay import MemoryReplayStore
 
 STARS = ["*", "**", "wor*", "a*b", "*/x", "x/*"]
 
@@ -56,7 +56,7 @@ def test_a_list_is_named_a_list_whatever_it_holds():
 
 
 def test_a_rule_for_one_name_covers_no_call_with_a_star():
-    agent_id = Agent.from_keypair(generate_identity(), allow_key_export=False)
+    agent_id = AgentIdentity.from_keypair(generate_identity(), allow_key_export=False)
     document = {
         "version": 1,
         "target": "crm",
@@ -64,7 +64,7 @@ def test_a_rule_for_one_name_covers_no_call_with_a_star():
         "checks": {"revocation": False},
         "rules": [{"did": "*", "allow": [{"action": "read", "resource": "calendar/*"}]}],
     }
-    guard = Guard(Policy.from_dict(document, env={}), replay_store=MemoryNonceTracker())
+    guard = Guard(Policy.from_dict(document, env={}), replay_store=MemoryReplayStore())
     ran: List[Any] = []
 
     @require(guard, action="read", resource="calendar/{event}")

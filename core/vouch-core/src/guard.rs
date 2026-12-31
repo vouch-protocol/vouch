@@ -37,14 +37,15 @@ use crate::did_webvh::{self, LogClock, VerifyOptions};
 use crate::error::{CoreError, Result};
 use crate::grant_chain::{
     is_replica_grant, py_repr, py_repr_float, py_repr_str, REASON_REPLICA_CHAIN_TOO_LONG,
-    REPLICA_OF,
 };
 use crate::help::{code_for, help_for};
 use crate::live_pass::{self, key_from_json};
 use crate::nesting::text_too_deep;
 use crate::policy::{self, grant_too_long, ChainCheck, Policy, TierPolicy};
 use crate::py_printable::is_printable;
-use crate::reasoning::{recheck_intent_freshness, FreshnessRequirement, TIER_CRITICAL, TIER_HIGH};
+use crate::reasoning::{
+    recheck_intent_freshness_with, FreshnessRequirement, TIER_CRITICAL, TIER_HIGH,
+};
 use crate::revoked_list::RevokedList;
 use crate::rule_request::{object, rule_name, unknown_rule};
 use crate::rules::{self, RuleDecision};
@@ -96,6 +97,7 @@ pub fn rules_json(request: &Value) -> Result<Value> {
         "httpAnswer" => crate::http_call::http_answer_for_json(request),
         "callResource" => call_resource_json(request),
         "peerId" => crate::peer_cert::peer_id_json(request),
+        "certificateUse" => crate::peer_cert::certificate_use_json(request),
         _ => unknown_rule(RULES),
     }
 }
@@ -125,6 +127,10 @@ pub const REASON_INTENT: &str = "intent not fresh";
 /// JSON object the core can read.
 pub const REASON_DOCUMENT_NOT_READ: &str = "the DID document could not be read";
 
+/// A call under a job card at a guard that cannot count one.
+pub const DETAIL_NO_JOB_COUNTER: &str =
+    "this guard cannot count job cards yet, so it refuses every call under one";
+
 // Details under "credential not readable".
 pub const DETAIL_NOT_JSON: &str = "not valid JSON";
 pub const DETAIL_TOO_DEEP: &str = "nested too deeply";
@@ -138,6 +144,10 @@ pub const DETAIL_CHAIN_UNTRUSTED: &str = "delegation chain is not trusted";
 pub const DETAIL_SCOPE: &str = "scope exceeds the delegating grant";
 pub const DETAIL_GRANT_EXPIRED: &str = "a delegating grant has expired";
 pub const DETAIL_GRANT_NOT_YET_VALID: &str = "a delegating grant is not valid yet";
+/// A copy of an agent (a replica) handed on what it may not: anything at all
+/// without a job card, another replica grant under one.
+pub const DETAIL_REPLICA: &str =
+    "a copy of an agent cannot hand this on: ask the agent it was copied from";
 pub const DETAIL_GRANT_WINDOW: &str = "validity window reaches outside the delegating grant's";
 pub const DETAIL_LIFETIME: &str = "validity window is longer than this server accepts";
 pub const DETAIL_GRANT_LIFETIME: &str =
@@ -229,12 +239,19 @@ pub const DETAILS: &[&str] = &[
     DETAIL_GRANT_NOT_YET_VALID,
     DETAIL_GRANT_WINDOW,
     DETAIL_LIFETIME,
+    crate::live_pass::DETAIL_PASS_MISSING,
+    crate::live_pass::DETAIL_PASS_EXPIRED,
+    crate::live_pass::DETAIL_PASS_NOT_YET,
+    crate::live_pass::DETAIL_PASS_OTHER,
+    crate::live_pass::DETAIL_PASS_FAILED,
     DETAIL_GRANT_LIFETIME,
     DETAIL_STORE_UNAVAILABLE,
     DETAIL_GRANT,
     DETAIL_NOT_CANONICAL,
     DETAIL_TEMPLATE,
     DETAIL_STAR_FROM_FUNCTION,
+    DETAIL_REPLICA,
+    crate::job::DETAIL_SIGNED_CALL,
     DETAIL_RESOURCE,
     DETAIL_NO_TARGET,
     DETAIL_OWN_CREDENTIAL,
@@ -307,6 +324,8 @@ enum Stop {
     Refuse(Refusal),
     /// What the host fetches before the next round.
     Fetch(Map<String, Value>),
+    /// What the host asks its job store before the next round.
+    Take(Value),
 }
 
 impl From<Refusal> for Stop {
@@ -329,6 +348,9 @@ impl From<Halt> for Stop {
                         .then(|| code_for(REASON_REPLICA_CHAIN_TOO_LONG, None))
                         .flatten()
                 });
+                if why.note.as_deref() == Some(REASON_REPLICA_CHAIN_TOO_LONG) {
+                    return replica_refusal().into();
+                }
                 verify_refusal(&why.reason).note(why.note).code(code).into()
             }
         }
@@ -353,17 +375,21 @@ fn start_json(request: &Value) -> Result<Value> {
         Some(v) => kinds(v)?,
     };
     let revoked = text_or_null(members, "revokedList")?;
+    let mut unasked = None;
     let errors = match policy::load(needed_text(members, "policy")?, "policy") {
         Err(errors) if errors.is_empty() => vec!["the policy did not load".to_string()],
         Err(errors) => errors,
-        Ok(policy) => policy_problem(&policy, &can)
-            .or_else(|| {
-                RevokedList::from_text(revoked?)
-                    .err()
-                    .map(|e| format!("the revoked list cannot be used: {e}"))
-            })
-            .into_iter()
-            .collect(),
+        Ok(policy) => {
+            unasked = no_live_pass_line(&policy);
+            policy_problem(&policy, &can)
+                .or_else(|| {
+                    RevokedList::from_text(revoked?)
+                        .err()
+                        .map(|e| format!("the revoked list cannot be used: {e}"))
+                })
+                .into_iter()
+                .collect()
+        }
     };
     let mut errors = errors;
     if let Some(workspace) = members.get("workspace").filter(|v| !v.is_null()) {
@@ -372,7 +398,32 @@ fn start_json(request: &Value) -> Result<Value> {
             Err(problem) => errors.push(problem.to_string()),
         }
     }
-    Ok(json!({ "errors": errors }))
+    match unasked {
+        Some(text) if errors.is_empty() => {
+            Ok(json!({ "errors": errors, "say": { "level": "warning", "text": text } }))
+        }
+        _ => Ok(json!({ "errors": errors })),
+    }
+}
+
+/// The line a starting guard says when the policy names a vitals service and
+/// some tiers still take calls with no live pass, or None.
+fn no_live_pass_line(p: &Policy) -> Option<String> {
+    if p.heartbeat.trusted_vitals.is_empty() {
+        return None;
+    }
+    let open: Vec<&str> = tiers(p)
+        .into_iter()
+        .filter(|(_, t)| !t.requires_session(true))
+        .map(|(name, _)| name)
+        .collect();
+    (!open.is_empty()).then(|| {
+        format!(
+            "Vouch Protocol: heartbeat.vitals is set, but these tiers take calls with no live \
+             pass, because the policy says \"requireSession\": false: {}",
+            open.join(", ")
+        )
+    })
 }
 
 /// Why no guard can be made from this policy as it is written, or None.
@@ -416,7 +467,10 @@ fn policy_problem(p: &Policy, can: &[&str]) -> Option<String> {
     }
     let vitals_services = &p.heartbeat.trusted_vitals;
     if vitals_services.is_empty() {
-        if let Some((name, _)) = tiers(p).into_iter().find(|(_, t)| t.require_session) {
+        if let Some((name, _)) = tiers(p)
+            .into_iter()
+            .find(|(_, t)| t.require_session == Some(true))
+        {
             return Some(format!(
                 "freshness tier \"{name}\" requires a session but heartbeat.vitals is \
                  empty"
@@ -537,6 +591,9 @@ struct Call<'a> {
     later_round: bool,
     /// A `VouchSpiffeBinding` that came with the call.
     spiffe_binding: Option<&'a Value>,
+    /// The session proof that came beside the call: the call credential
+    /// signed again by the session key its job pass names.
+    session_proof: Option<&'a Value>,
     /// The server looked which workload is calling, whatever it found.
     peer_read: bool,
 }
@@ -560,6 +617,7 @@ impl<'a> Call<'a> {
                 "logArgs",
                 "laterRound",
                 "spiffeBinding",
+                "sessionProof",
                 "peerRead",
             ],
         )?;
@@ -587,6 +645,7 @@ impl<'a> Call<'a> {
             log_args: text("logArgs")?,
             later_round: flag("laterRound", false)?,
             spiffe_binding: members.get("spiffeBinding").filter(|v| !v.is_null()),
+            session_proof: members.get("sessionProof").filter(|v| !v.is_null()),
             peer_read: flag("peerRead", false)?,
         })
     }
@@ -738,8 +797,19 @@ pub(crate) fn verify_credential(
     let clock = LogClock::At(host.now_ns);
     let credential = request["credential"].clone();
     let links = chain_of(&credential);
-    let mut above = links.iter().rev().skip(1);
-    let replica = above.any(|l| l.get("parentCredential").is_some_and(is_replica_grant));
+    // Named only when the chain really breaks the replica rule, not for any
+    // failure of a chain that has a replica in it.
+    let replica = {
+        let flags: Vec<bool> = links
+            .iter()
+            .map(|l| l.get("parentCredential").is_some_and(is_replica_grant))
+            .collect();
+        let under_card = links
+            .first()
+            .and_then(|l| l.get("parentCredential"))
+            .is_some_and(|root| crate::job::job_of(root).is_some());
+        crate::grant_chain::replica_rule_broken(&flags, under_card).is_some()
+    };
     let ask = |rule: fn(&Value, LogClock) -> Result<Value>, request: &Value| {
         let answer = rule(request, clock).map_err(|error| NotVerified {
             reason: error.to_string(),
@@ -1006,6 +1076,7 @@ fn step_json(request: &Value) -> Result<Value> {
             "workspace",
             "card",
             "singleUse",
+            "job",
         ],
     )?;
     let now = needed_text(members, "now")?;
@@ -1044,6 +1115,10 @@ fn step_json(request: &Value) -> Result<Value> {
         None => None,
         Some(v) => Some(Workspace::read(v).map_err(bad)?),
     };
+    let job = match members.get("job").filter(|v| !v.is_null()) {
+        None => None,
+        Some(v) => Some(JobRound::read(v)?),
+    };
     let mut check = Check {
         policy: &policy,
         call: Call::read(call)?,
@@ -1062,6 +1137,10 @@ fn step_json(request: &Value) -> Result<Value> {
         workspace,
         card,
         bound_until: None,
+        job,
+        job_marks: false,
+        job_call_ed25519_alone: false,
+        card_owner_pinned: false,
     };
     if let Some(problem) = unread {
         let (reason, detail, _) = problem.refusal();
@@ -1071,6 +1150,7 @@ fn step_json(request: &Value) -> Result<Value> {
     }
     let mut reply = match check.decide(credential) {
         Err(Stop::Fetch(wanted)) => json!({ "next": "fetch", "fetch": wanted }),
+        Err(Stop::Take(take)) => json!({ "next": "take", "take": take }),
         Err(Stop::Refuse(why)) => {
             json!({ "next": "done", "decision": check.refused(why).to_json() })
         }
@@ -1078,13 +1158,23 @@ fn step_json(request: &Value) -> Result<Value> {
         Ok((allowed, Some(replay))) => {
             let used = check.refused(Refusal::new(REASON_ALREADY_USED));
             let failed = Refusal::new(REASON_DID_NOT_VERIFY).detail(DETAIL_STORE_UNAVAILABLE);
+            // A call under a job card is counted after the mark: the host
+            // marks, then steps again with `job.marked`, and the next round
+            // runs every check again on its clock before the take.
+            let first = match check.job_marks {
+                true => Value::Null,
+                false => allowed.to_json(),
+            };
             let mut reply = json!({
                 "next": "mark",
                 "replay": replay,
-                "ifFirst": allowed.to_json(),
+                "ifFirst": first,
                 "ifUsed": used.to_json(),
                 "ifFailed": check.refused(failed).to_json(),
             });
+            if check.job_marks {
+                reply["then"] = json!("step");
+            }
             // A binding may end while the replay store is asked. The host
             // then gives this answer instead.
             if let Some(until) = check.bound_until {
@@ -1164,6 +1254,85 @@ struct Check<'a> {
     card: Option<&'a AgentCard>,
     /// The last moment the binding that counted still counts.
     bound_until: Option<i128>,
+    /// What the host did so far for a call under a job card, when it counts
+    /// job calls. None: it cannot, and every call under a card is refused.
+    job: Option<JobRound<'a>>,
+    /// The mark this round asks for is the job's: the host steps again after.
+    job_marks: bool,
+    /// The call is under a job card and carries the Ed25519 proof alone (a
+    /// helper's call, under the guard's opt-out). The log line says so.
+    job_call_ed25519_alone: bool,
+    /// The call's chain starts with a job card whose owner is pinned in
+    /// `trust.keys` with the very ML-DSA key the card names. Only such a call
+    /// may carry the Ed25519 proof alone under `requirePostQuantum`: the card
+    /// itself still needs both proofs, under the owner's pinned keys.
+    card_owner_pinned: bool,
+}
+
+/// The start of the log note for a credential that did not verify because
+/// this policy pins no ML-DSA key for a did:key it trusts.
+pub const NOTE_NO_MLDSA_PIN: &str =
+    "post-quantum checks are on, and the policy pins no ML-DSA key for";
+
+/// True when `credential`'s chain starts with a job card whose owner is
+/// pinned in `keys` with an ML-DSA key, and the card names that same key.
+pub(crate) fn card_owner_pinned(
+    credential: &Value,
+    keys: &[(String, crate::policy::PinnedKey)],
+) -> bool {
+    let Some(root) = crate::job::chain_grants(credential).first().copied() else {
+        return false;
+    };
+    let Some(named) = crate::job::root_card_mldsa(root) else {
+        return false;
+    };
+    let pinned = crate::decision::issuer_did(root)
+        .and_then(|owner| keys.iter().find(|(did, _)| did == owner))
+        .map(|(_, pin)| pin)
+        .and_then(|pin| pin.mldsa.as_ref())
+        .and_then(|key| crate::decision::mldsa_key_from_json(&json!(key)));
+    pinned == Some(named)
+}
+
+/// The note of an allowed call under a job card that carries the Ed25519
+/// proof alone. Helpers are made while the job runs, so no guard can pin
+/// their ML-DSA keys yet; the log says so in plain words.
+pub const NOTE_JOB_CALL_ED25519_ALONE: &str =
+    "the call under the job card is signed with Ed25519 alone";
+
+/// `job` of a step: the host's job store and what it did so far.
+/// `{storeId, arguments, marked?, taken?}`.
+struct JobRound<'a> {
+    store_id: Option<&'a str>,
+    arguments: &'a Value,
+    marked: bool,
+    taken: Option<&'a Value>,
+}
+
+impl<'a> JobRound<'a> {
+    fn read(value: &'a Value) -> Result<Self> {
+        let m = object(value, &["storeId", "arguments", "marked", "taken"])?;
+        let store_id = match m.get("storeId") {
+            None | Some(Value::Null) => None,
+            Some(Value::String(s)) => Some(s.as_str()),
+            Some(_) => return Err(bad("\"job.storeId\" must be text, or null")),
+        };
+        let arguments = m
+            .get("arguments")
+            .filter(|a| a.is_object())
+            .ok_or_else(|| bad("\"job.arguments\" must be the call's arguments, as an object"))?;
+        let marked = match m.get("marked") {
+            None => false,
+            Some(Value::Bool(b)) => *b,
+            Some(_) => return Err(bad("\"job.marked\" must be true or false")),
+        };
+        Ok(JobRound {
+            store_id,
+            arguments,
+            marked,
+            taken: m.get("taken").filter(|t| !t.is_null()),
+        })
+    }
 }
 
 /// A credential that verified.
@@ -1172,6 +1341,9 @@ struct Verified {
     passport: Value,
     /// The Ed25519 key it was checked with, as Multikey text.
     issuer_key: Value,
+    /// The ML-DSA key it was checked with too (raw), when it carried that
+    /// proof.
+    issuer_mldsa_key: Option<Vec<u8>>,
     /// `{"key", "expiresAt"}` for the replay store, which keeps the key until
     /// then.
     replay: Value,
@@ -1286,12 +1458,12 @@ impl<'a> Check<'a> {
         self.lifetime(passport, true)?;
         let links = passport["delegationChain"].as_array();
         let links = links.map(Vec::as_slice).unwrap_or_default();
-        let issuer = passport["iss"].as_str().unwrap_or_default();
+        let issuer = passport["issuer"].as_str().unwrap_or_default();
         self.chain_rule(issuer, !links.is_empty())?;
         self.grant_lifetime(links)?;
-        let above = links.iter().rev().skip(1);
-        if above.clone().any(|l| l["intent"].get(REPLICA_OF).is_some()) {
-            return Err(Refusal::failed(Some(REASON_REPLICA_CHAIN_TOO_LONG)).into());
+        let intents: Vec<Value> = links.iter().map(|l| l["intent"].clone()).collect();
+        if crate::grant_chain::replica_rule_broken_intents(&intents).is_some() {
+            return Err(replica_refusal().into());
         }
         let chain: Vec<String> = links
             .iter()
@@ -1314,23 +1486,116 @@ impl<'a> Check<'a> {
         self.known.tier = Some(tier.clone());
         self.freshness(&tier, issuer, links, &verified)?;
         self.registry(issuer, links)?;
-        self.workspace_check(text, issuer, &verified.issuer_key)?;
+        self.workspace_check(text, issuer, &verified)?;
         self.card_check(passport)?;
         self.spent_amount(&passport["intent"])?;
         self.host.answers.only_what_was_asked()?;
+
+        // The job step: the card's lines, after the guard's own rules (they
+        // stay the ceiling). A host that cannot count job calls refuses every
+        // call under a card, never allowing one uncounted.
+        let mut counted = false;
+        if crate::job::under_card(&verified.credential, resource) {
+            let Some(job) = self.job.as_ref() else {
+                let code = crate::job::CODE_UNAVAILABLE;
+                return Err(Refusal::new(crate::job::reason_for(code))
+                    .detail(DETAIL_NO_JOB_COUNTER)
+                    .code(Some(code))
+                    .into());
+            };
+            let call = json!({
+                "action": self.call.action,
+                "target": asked_target,
+                "resource": resource,
+                "arguments": job.arguments,
+            });
+            // `credential.requirePostQuantumJobCards`: the owners pinned with
+            // an ML-DSA key, each with that key.
+            let pins: Option<Map<String, Value>> =
+                (self.policy.credential.require_post_quantum_job_cards || self.card_owner_pinned)
+                    .then(|| {
+                        let trust = &self.policy.trust;
+                        trust
+                            .keys
+                            .iter()
+                            .filter_map(|(did, k)| Some((did.clone(), json!(k.mldsa.as_ref()?))))
+                            .collect()
+                    });
+            let checked = crate::job_guard::checked(
+                &verified.credential,
+                None,
+                &call,
+                job.store_id,
+                pins.as_ref(),
+            )
+            .map_err(|e| Refusal::failed(Some(&e.to_string())))?;
+            let consume = self.call.consume;
+            let done = crate::job_guard::Done {
+                marked: job.marked,
+                // Each round after the mark runs every check again on the
+                // host's clock: those are the late checks.
+                late: job.marked || !consume,
+                taken: job.taken,
+            };
+            let step = crate::job_guard::next(&checked, consume, done)
+                .map_err(|e| Refusal::failed(Some(&e.to_string())))?;
+            if !matches!(step, crate::job_guard::Next::NotAJob) {
+                self.job_call_ed25519_alone =
+                    !crate::proof_json::proof_suites(&verified.credential)
+                        .iter()
+                        .any(|suite| suite.starts_with("mldsa"));
+            }
+            match step {
+                // A call let through on its card's pinned owner must be one
+                // the card's lines decide.
+                crate::job_guard::Next::NotAJob if self.card_owner_pinned => {
+                    return Err(
+                        Refusal::failed(Some("the call is not one the job card decides")).into(),
+                    )
+                }
+                crate::job_guard::Next::NotAJob => {}
+                crate::job_guard::Next::Mark => self.job_marks = true,
+                crate::job_guard::Next::Late => {
+                    return Err(Refusal::failed(Some("the job steps came out of order")).into())
+                }
+                crate::job_guard::Next::Take { store } => {
+                    return Err(Stop::Take(json!({
+                        "store": store,
+                        "storeId": checked
+                            .get("countStore")
+                            .or_else(|| checked.get("cardStore"))
+                            .cloned()
+                            .unwrap_or(Value::Null),
+                        "check": checked,
+                    })));
+                }
+                crate::job_guard::Next::Done(decided) => {
+                    if !crate::job_guard::allows(&decided) {
+                        return Err(job_refusal(&decided).into());
+                    }
+                    // Counted, after its mark: nothing is marked again.
+                    counted = true;
+                }
+            }
+        }
 
         // 9. and 10. Allow, once the store says that this is the first use.
         let allowed = Decision {
             allowed: true,
             reason: None,
             detail: None,
-            note: None,
+            note: self
+                .job_call_ed25519_alone
+                .then(|| NOTE_JOB_CALL_ED25519_ALONE.to_string()),
             rule_id: rule.rule_id,
             known: self.known.clone(),
             code: None,
             log: self.allowed_line(),
         };
-        Ok((allowed, self.call.consume.then_some(verified.replay)))
+        Ok((
+            allowed,
+            (self.call.consume && !counted).then_some(verified.replay),
+        ))
     }
 
     // -- the last checks, each only when the guard is told to make it ------
@@ -1374,7 +1639,7 @@ impl<'a> Check<'a> {
         &mut self,
         text: &str,
         issuer: &str,
-        issuer_key: &Value,
+        verified: &Verified,
     ) -> core::result::Result<(), Refusal> {
         let refuse = |detail: &str| Refusal::new(REASON_UNTRUSTED_ISSUER).detail(detail);
         let Some(workspace) = &self.workspace else {
@@ -1387,8 +1652,9 @@ impl<'a> Check<'a> {
         };
         let p = self.policy;
         let claimed = read_claims(text, p.credential.max_bytes)?;
-        // Any suite other than Ed25519 is a post-quantum one, and a binding
-        // carries an Ed25519 proof alone.
+        // Any suite other than Ed25519 is a post-quantum one. Then a binding
+        // counts with both proofs, the ML-DSA one under the key the call was
+        // checked with.
         let post_quantum = p.credential.require_post_quantum
             || p.credential
                 .require_suites
@@ -1398,14 +1664,15 @@ impl<'a> Check<'a> {
                 .any(|suite| suite != crate::data_integrity::CRYPTOSUITE_ID)
             || p.trust
                 .key(issuer)
-                .is_some_and(|k| k.mldsa44.is_some() || k.slhdsa128.is_some());
+                .is_some_and(|k| k.mldsa.is_some() || k.slhdsa128.is_some());
         let until = workspace
             .check(
                 issuer,
                 self.call.peer_spiffe_id,
                 self.call.spiffe_binding,
                 post_quantum,
-                issuer_key.as_str(),
+                verified.issuer_key.as_str(),
+                verified.issuer_mldsa_key.as_deref(),
                 self.host.now_ns,
             )
             .map_err(refuse)?;
@@ -1490,6 +1757,11 @@ impl<'a> Check<'a> {
             .into_iter()
             .collect();
         parts.extend(args.map(|args| loggable(args, 160)));
+        if self.job_call_ed25519_alone {
+            // Said plainly: helpers made at run time cannot be pinned, so
+            // their calls under a card are signed with Ed25519 alone for now.
+            parts.push(format!("[{NOTE_JOB_CALL_ED25519_ALONE}]"));
+        }
         let issuer = self.known.issuer.as_deref();
         format!(
             "ALLOW  {}  {}  {}",
@@ -1719,21 +1991,80 @@ impl<'a> Check<'a> {
     ) -> core::result::Result<Verified, Stop> {
         // The one strict reading: a member named twice is refused.
         let credential = parse_json_no_duplicates(text).map_err(|_| Refusal::failed(None))?;
+        self.card_owner_pinned = card_owner_pinned(&credential, &self.policy.trust.keys);
         let request = self.verify_request(&credential, claimed);
+        let post_quantum = request["requirePostQuantum"] == Value::Bool(true);
         let max_age = self.policy.freshness.tier(tier).status_max_age;
-        let mut answer = verify_credential(request, self.revoked, Some(max_age), &mut self.host)?;
+        let mut answer =
+            match verify_credential(request, self.revoked, Some(max_age), &mut self.host) {
+                Ok(answer) => answer,
+                Err(halt) => {
+                    let mut stop = Stop::from(halt);
+                    if let Stop::Refuse(why) = &mut stop {
+                        let failed = why.reason == REASON_DID_NOT_VERIFY
+                            && why.detail.as_deref() == Some(DETAIL_FAILED);
+                        let unpinned = failed
+                            .then(|| self.unpinned_note(&credential, claimed, post_quantum))
+                            .flatten();
+                        if let Some(note) = unpinned {
+                            why.note = Some(note);
+                            why.owner_note = true;
+                        }
+                    }
+                    return Err(stop);
+                }
+            };
         let passport = answer["passport"].take();
         let replay = &answer["replay"];
         let valid = answer["valid"] == Value::Bool(true) && replay["key"].is_string();
-        if !valid || passport["iss"].as_str() != Some(claimed) {
+        if !valid || passport["issuer"].as_str() != Some(claimed) {
             return Err(Refusal::failed(None).into());
         }
         Ok(Verified {
             passport,
             issuer_key: answer["issuerKey"].clone(),
+            issuer_mldsa_key: answer["issuerMldsaKey"]
+                .as_str()
+                .and_then(|k| crate::multikey::decode(k).ok())
+                .map(|k| k.raw_key),
             replay: json!({ "key": replay["key"], "expiresAt": replay["expiresAt"] }),
             credential,
         })
+    }
+
+    /// For the server's log, when a credential did not verify: the did:key
+    /// this policy trusts (the caller, or the owner of the card its chain
+    /// starts with) that has no ML-DSA key pinned, while the check needed
+    /// one, and how to pin it. The caller is told no more than before.
+    fn unpinned_note(
+        &self,
+        credential: &Value,
+        claimed: &str,
+        post_quantum: bool,
+    ) -> Option<String> {
+        let needed = post_quantum
+            || crate::proof_json::proof_suites(credential)
+                .iter()
+                .any(|suite| suite.starts_with("mldsa"));
+        if !needed {
+            return None;
+        }
+        let root = crate::job::chain_grants(credential).first().copied();
+        let owner = root.and_then(crate::decision::issuer_did);
+        let trust = &self.policy.trust;
+        [Some(claimed), owner]
+            .into_iter()
+            .flatten()
+            .filter(|did| did.starts_with("did:key:z6Mk") && self.names(did))
+            .find(|did| trust.key(did).and_then(|pin| pin.mldsa.as_ref()).is_none())
+            .map(|did| {
+                let ed25519 = &did["did:key:".len()..];
+                format!(
+                    "{NOTE_NO_MLDSA_PIN} {did}: a did:key names only its Ed25519 key. Pin its \
+                     ML-DSA key in trust.keys: \"{did}\": {{\"ed25519\": \"{ed25519}\", \
+                     \"mldsa\": \"<its ML-DSA public key, starting with u>\"}}"
+                )
+            })
     }
 
     /// What the verifier needs from the policy.
@@ -1743,13 +2074,15 @@ impl<'a> Check<'a> {
             "credential": credential,
             "now": self.now,
             "clockSkewSeconds": p.credential.clock_skew,
-            "requirePostQuantum": p.credential.require_post_quantum,
+            // Only a call under a card from a pinned owner may carry the
+            // Ed25519 proof alone; every other call follows the policy.
+            "requirePostQuantum": p.credential.require_post_quantum && !self.card_owner_pinned,
             "checkStatus": p.checks.revocation,
-            "trustedRoots": p.trust.chain_roots(),
+            "trustedRoot": p.trust.chain_roots(),
             // Who needs a chain at all is decided by `chain_rule`.
             "chainRequiredOutsideRoots": false,
             "resolvedKeys": {},
-            "mldsa44Keys": {},
+            "mldsaKeys": {},
             "slhdsa128Keys": {},
         });
         if !p.credential.require_suites.is_empty() {
@@ -1758,7 +2091,7 @@ impl<'a> Check<'a> {
         for (did, pin) in &p.trust.keys {
             request["resolvedKeys"][did] = json!(pin.ed25519);
             for (key, all, own) in [
-                (&pin.mldsa44, "mldsa44Keys", "mldsa44PublicKey"),
+                (&pin.mldsa, "mldsaKeys", "mldsaPublicKey"),
                 (&pin.slhdsa128, "slhdsa128Keys", "slhdsa128PublicKey"),
             ] {
                 if let Some(key) = key {
@@ -1878,8 +2211,8 @@ impl<'a> Check<'a> {
         }
     }
 
-    /// What `rule` answers: `{"refusal": null | {"reason", "note"}}`. An error
-    /// is a refusal with the reason `otherwise`.
+    /// What `rule` answers: `{"refusal": null | {"reason", "note", "detail"?}}`.
+    /// An error is a refusal with the reason `otherwise`.
     fn refusal_of(
         &self,
         rule: fn(&Value) -> Result<Value>,
@@ -1892,16 +2225,45 @@ impl<'a> Check<'a> {
         request["revokedList"] = json!(self.revoked);
         let answer = match rule(&request) {
             Ok(answer) => answer,
-            Err(_) => return Err(Refusal::new(otherwise).note(Some(note))),
+            Err(_) => {
+                let refused = Refusal::new(otherwise).note(Some(note));
+                return Err(match crate::live_pass::live_pass_detail(otherwise, note) {
+                    Some(detail) => refused.detail(detail),
+                    None => refused,
+                });
+            }
         };
         match answer.get("refusal") {
             Some(Value::Null) => Ok(()),
             refusal => {
                 let text = |name| refusal.and_then(|r| r.get(name)).and_then(Value::as_str);
+                // A job pass refusal carries the job code, with its own words.
+                if let Some(code) = text("code") {
+                    let code = crate::job::CODES
+                        .iter()
+                        .copied()
+                        .find(|c| *c == code)
+                        .unwrap_or(crate::job::CODE_PASS_MISSING);
+                    return Err(Refusal::new(crate::job::reason_for(code))
+                        .detail(text("detail").unwrap_or_default())
+                        .note(text("note"))
+                        .code(Some(code)));
+                }
                 let reason = [REASON_NO_SESSION, REASON_LOW_TRUST, REASON_AUTHORITY]
                     .into_iter()
                     .find(|r| text("reason") == Some(r));
-                Err(Refusal::new(reason.unwrap_or(otherwise)).note(text("note")))
+                let refusal = Refusal::new(reason.unwrap_or(otherwise)).note(text("note"));
+                // Only the fixed words the core gives (live_pass_detail).
+                match text("detail").and_then(|d| {
+                    live_pass::live_pass_detail(
+                        reason.unwrap_or(otherwise),
+                        text("note").unwrap_or_default(),
+                    )
+                    .filter(|fixed| *fixed == d)
+                }) {
+                    Some(detail) => Err(refusal.detail(detail)),
+                    None => Err(refusal),
+                }
             }
         }
     }
@@ -1919,8 +2281,8 @@ impl<'a> Check<'a> {
             let key = p.trust.key(did).map(|pin| &pin.ed25519);
             vitals_services.insert(did.clone(), json!(key));
         }
-        let request = json!({
-            "requireSession": tier.require_session,
+        let mut request = json!({
+            "requireSession": tier.requires_session(!p.heartbeat.trusted_vitals.is_empty()),
             "trustThreshold": tier.trust_threshold,
             "livePass": self.call.live_pass,
             "issuer": issuer,
@@ -1928,6 +2290,20 @@ impl<'a> Check<'a> {
             "vitals": vitals_services,
             "quorum": p.heartbeat.quorum,
         });
+        // A call under a card counted at a vitals service needs that card's
+        // job pass and a proof by the session key the pass names.
+        if let Some(job) = crate::job::pass_context(&verified.credential) {
+            if let Some(did) = job["vitals"].as_str() {
+                if request["vitals"].get(did).is_none_or(Value::is_null) {
+                    if let Some(pin) = p.trust.key(did) {
+                        request["vitals"][did] = json!(pin.ed25519);
+                    }
+                }
+            }
+            request["job"] = job;
+            request["sessionProof"] = json!(self.call.session_proof);
+            request["call"] = verified.credential.clone();
+        }
         self.refusal_of(
             live_pass::session_refusal_json,
             request,
@@ -2015,7 +2391,14 @@ impl<'a> Check<'a> {
         };
         // No key verifies nothing: then every receipt is refused.
         let key = self.escrow_key.and_then(key_from_json).map(|(key, _)| key);
-        let checked = recheck_intent_freshness(
+        // The receipt follows the policy's post-quantum rule. The escrow's
+        // ML-DSA key is the one a pin of its Ed25519 key names.
+        let escrow_mldsa = key.as_deref().and_then(|k| self.pinned_mldsa(k));
+        let rule = crate::hybrid::RecordRule {
+            require_post_quantum: self.policy.credential.require_post_quantum,
+            mldsa_public: escrow_mldsa.as_deref(),
+        };
+        let checked = recheck_intent_freshness_with(
             credential,
             number,
             last_pulse,
@@ -2023,6 +2406,8 @@ impl<'a> Check<'a> {
             &self.now,
             i64::try_from(self.policy.credential.clock_skew).unwrap_or(-1),
             Some(key.as_deref().unwrap_or_default()),
+            false,
+            rule,
         );
         match checked {
             Err(_) => not_fresh("intent_recheck_error"),
@@ -2032,6 +2417,18 @@ impl<'a> Check<'a> {
                 false => Ok(()),
             },
         }
+    }
+
+    /// The ML-DSA key (raw) a pin of this Ed25519 key names, if one does.
+    fn pinned_mldsa(&self, key: &[u8]) -> Option<Vec<u8>> {
+        let own = crate::multikey::encode_ed25519_public(key).ok()?;
+        self.policy
+            .trust
+            .keys
+            .iter()
+            .filter(|(_, pin)| pin.ed25519 == own)
+            .find_map(|(_, pin)| pin.mldsa.as_ref())
+            .and_then(|ml| crate::decision::mldsa_key_from_json(&Value::String(ml.clone())))
     }
 
     /// Whether this server revoked the escrow, by any name it knows it by: the
@@ -2064,6 +2461,26 @@ impl<'a> Check<'a> {
 
 /// The deepest a credential may nest, the same in every language.
 const MAX_CREDENTIAL_NESTING: usize = 64;
+
+/// The refusal for the core's job answer, in its own words.
+fn job_refusal(decided: &Value) -> Refusal {
+    let code = decided
+        .get("code")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let code = crate::job::CODES
+        .iter()
+        .copied()
+        .find(|c| *c == code)
+        .unwrap_or(crate::job::CODE_OUTSIDE);
+    let detail = decided
+        .get("detail")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    Refusal::new(crate::job::reason_for(code))
+        .detail(detail)
+        .code(Some(code))
+}
 
 fn not_readable(detail: &str) -> Refusal {
     Refusal::new(REASON_NOT_READABLE).detail(detail)
@@ -2207,6 +2624,24 @@ fn rules_refusal(rule: &RuleDecision) -> Refusal {
 }
 
 /// The fixed words for a failed verification. Nothing fetched is repeated.
+/// A copy of an agent tried to hand on what it may not (the replica rule).
+///
+/// What a refused chain may say, decided per reason: the caller sent the
+/// chain, and every grant in it is a public, signed document, so a fact about
+/// its shape or its time is safe to name. The verifier names these: a grant
+/// that has expired or not begun (`delegation_expired`, ...), a chain that
+/// does not start with someone this server trusts (`untrusted_principal`),
+/// asking for more than a grant gives (`scope_exceeds_parent`), and here, a
+/// copy that handed on. A bad signature, a wrong key or a broken issuer
+/// binding stays the one sentence [`DETAIL_FAILED`], so a caller never learns
+/// which key or which grant this server tried, or whom it does trust.
+fn replica_refusal() -> Refusal {
+    Refusal::new(REASON_DID_NOT_VERIFY)
+        .detail(DETAIL_REPLICA)
+        .note(Some(REASON_REPLICA_CHAIN_TOO_LONG))
+        .code(code_for(REASON_REPLICA_CHAIN_TOO_LONG, None))
+}
+
 fn verify_refusal(reason: &str) -> Refusal {
     let here = |reason, detail: &str| Refusal::new(reason).detail(detail);
     let did_not = |detail: &str| here(REASON_DID_NOT_VERIFY, detail);
@@ -2435,6 +2870,14 @@ const ADDED_DETAILS: &[&str] = &[
     crate::agent_card::DETAIL_CARD_CHANGED,
     crate::agent_card::DETAIL_CARD_ADDRESS,
     crate::agent_card::DETAIL_CARD_FOREIGN,
+    // Also in DETAILS; listed here too so a log note in these words is kept.
+    DETAIL_REPLICA,
+    crate::live_pass::DETAIL_PASS_MISSING,
+    crate::live_pass::DETAIL_PASS_EXPIRED,
+    crate::live_pass::DETAIL_PASS_NOT_YET,
+    crate::live_pass::DETAIL_PASS_OTHER,
+    crate::live_pass::DETAIL_PASS_FAILED,
+    crate::job::DETAIL_SIGNED_CALL,
 ];
 
 /// The SPIFFE details, which are fixed words too.
@@ -2811,5 +3254,129 @@ mod tests {
         ] {
             assert!(!facts_readable(&facts), "{facts}");
         }
+    }
+
+    /// The answer of "start" for a policy with these tiers and vitals services.
+    fn started(vitals: &[&str], tiers: Value) -> (Value, Policy) {
+        let text = json!({
+            "version": 1,
+            "trust": {"issuers": ["did:web:agent.example"]},
+            "target": "bank",
+            "rules": [{"did": "*", "allow": [{"action": "pay", "resource": "accounts/7"}]}],
+            "heartbeat": {"vitals": vitals},
+            "freshness": {"tiers": tiers},
+        })
+        .to_string();
+        let answer =
+            start_json(&json!({"fn": "start", "policy": text, "revokedList": null, "can": []}))
+                .unwrap();
+        (answer, policy::load(&text, "policy").unwrap())
+    }
+
+    const VITALS: &str = "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK";
+
+    #[test]
+    fn a_vitals_service_asks_for_a_live_pass_on_every_tier() {
+        for written in [
+            json!({}),
+            json!({"routine": {}, "critical": {"trustThreshold": 0.1}}),
+        ] {
+            let (answer, p) = started(&[VITALS], written);
+            assert_eq!(answer, json!({"errors": []}));
+            assert!(tiers(&p).iter().all(|(_, t)| t.requires_session(true)));
+        }
+    }
+
+    #[test]
+    fn a_tier_written_false_needs_none_and_the_start_says_so() {
+        let off = json!({"requireSession": false});
+        let (answer, p) = started(&[VITALS], json!({"routine": off, "sensitive": off}));
+        let needs: Vec<bool> = tiers(&p)
+            .iter()
+            .map(|(_, t)| t.requires_session(true))
+            .collect();
+        assert_eq!(needs, [false, false, true]);
+        assert_eq!(answer["errors"], json!([]));
+        assert_eq!(answer["say"]["level"], "warning");
+        let line = answer["say"]["text"].as_str().unwrap();
+        assert!(line.ends_with("\"requireSession\": false: routine, sensitive"));
+        assert!(!line.contains('\n'));
+    }
+
+    #[test]
+    fn no_vitals_service_changes_nothing() {
+        let (answer, p) = started(&[], json!({}));
+        assert_eq!(answer, json!({"errors": []}));
+        assert!(tiers(&p).iter().all(|(_, t)| !t.requires_session(false)));
+        let text = json!({
+            "version": 1,
+            "trust": {"issuers": ["did:web:agent.example"]},
+            "target": "bank",
+            "rules": [{"did": "*", "allow": [{"action": "pay", "resource": "accounts/7"}]}],
+            "freshness": {"tiers": {"routine": {"requireSession": true}}},
+        })
+        .to_string();
+        let refused =
+            start_json(&json!({"fn": "start", "policy": text, "revokedList": null})).unwrap();
+        assert_eq!(
+            refused["errors"],
+            json!(["freshness tier \"routine\" requires a session but heartbeat.vitals is empty"])
+        );
+        assert!(refused.get("say").is_none());
+    }
+
+    #[test]
+    fn a_file_with_no_vitals_service_and_one_added_in_code_asks_for_a_live_pass() {
+        let (_, mut p) = started(&[], json!({"routine": {"trustThreshold": 0.1}}));
+        // Nothing written in the file: nothing said, so the guard decides.
+        assert!(tiers(&p).iter().all(|(_, t)| t.require_session.is_none()));
+        p.heartbeat.trusted_vitals = vec![VITALS.into()];
+        assert!(tiers(&p)
+            .iter()
+            .all(|(_, t)| t.requires_session(!p.heartbeat.trusted_vitals.is_empty())));
+        assert_eq!(no_live_pass_line(&p), None);
+        // The text a guard is started from asks for a pass on every tier.
+        let back = policy::load(&p.to_json().to_string(), "policy").unwrap();
+        assert!(tiers(&back)
+            .iter()
+            .all(|(_, t)| t.require_session == Some(true)));
+    }
+
+    #[test]
+    fn a_policy_built_in_code_with_a_vitals_service_asks_for_a_live_pass() {
+        let mut p = Policy::default();
+        p.trust.issuers = vec!["did:web:agent.example".into()];
+        p.target = Some("bank".into());
+        p.heartbeat.trusted_vitals = vec![VITALS.into()];
+        assert!(tiers(&p)
+            .iter()
+            .all(|(_, t)| t.require_session.is_none() && t.requires_session(true)));
+        assert_eq!(no_live_pass_line(&p), None);
+        // The text a guard is started from says so, and loads back the same.
+        let text = p.to_json();
+        for name in ["routine", "sensitive", "critical"] {
+            assert_eq!(
+                text["freshness"]["tiers"][name]["requireSession"], true,
+                "{name}"
+            );
+        }
+        let back = policy::load(&text.to_string(), "policy").unwrap();
+        assert!(tiers(&back)
+            .iter()
+            .all(|(_, t)| t.require_session == Some(true)));
+        // Only an explicit false turns it off, and the start says so.
+        p.freshness.routine.require_session = Some(false);
+        let line = no_live_pass_line(&p).unwrap();
+        assert!(
+            line.ends_with("\"requireSession\": false: routine"),
+            "{line}"
+        );
+        // With no vitals service, a tier that does not say needs no pass.
+        p.heartbeat.trusted_vitals.clear();
+        assert!(!p.freshness.sensitive.requires_session(false));
+        assert_eq!(
+            p.to_json()["freshness"]["tiers"]["sensitive"]["requireSession"],
+            false
+        );
     }
 }

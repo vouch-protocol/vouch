@@ -94,7 +94,7 @@ final class VouchCallsTests: XCTestCase {
     func testCallMatchesTheSharedVectors() throws {
         let vector = try vectors("mcp-call/vector.json")
         let did = vector["agent"]!.string!
-        let agent = try VouchAgent.load(
+        let agent = try AgentIdentity.load(
             did: did, seed: Data(base64Encoded: vector["agentSeed"]!.string!)!,
             publicKey: publicKey(did))
         var ran = 0
@@ -117,7 +117,9 @@ final class VouchCallsTests: XCTestCase {
                         connection, tool,
                         arguments: given(call["arguments"]) ? call["arguments"]!.text : "{}",
                         target: call["target"]?.string,
-                        parentCredential: given(call["parentCredential"]) ? call["parentCredential"]!.text : nil)
+                        parentCredential: given(call["parentCredential"]) ? call["parentCredential"]!.text : nil,
+                        // The shared agent holds the Ed25519 key alone.
+                        postQuantum: false)
                 } catch {
                     XCTAssertTrue(refused, "\(name): \(error)")
                     XCTAssertEqual(before, state.sent.count, name)
@@ -138,8 +140,8 @@ final class VouchCallsTests: XCTestCase {
     }
 
     func testCallSignsEachRoundAndStopsOutsideTheGrant() throws {
-        let boss = try VouchAgent.create()
-        let agent = try VouchAgent.create()
+        let boss = try AgentIdentity.create()
+        let agent = try AgentIdentity.create()
         let grant = try boss.delegate(to: agent.did, action: "read", target: "crm", resource: "customers")
         let state = Pages()
         state.pages = list(try JsonReader.read(
@@ -166,7 +168,7 @@ final class VouchCallsTests: XCTestCase {
     }
 
     func testSignToolsRunsOnlyWhatIsSigned() throws {
-        let agent = try VouchAgent.create()
+        let agent = try AgentIdentity.create()
         var ran: [String] = []
         let tools = VouchTools.signTools(
             agent,
@@ -187,7 +189,7 @@ final class VouchCallsTests: XCTestCase {
 
     // What Python's sign_tools signs (test-vectors/sign-tools).
     func testSignToolsMatchesThePythonVector() throws {
-        let agent = try VouchAgent.create()
+        let agent = try AgentIdentity.create()
         for one in list(try vectors("sign-tools/vector.json")["cases"]) {
             let name = one["name"]!.string!
             let tool = one["tool"]!.string!

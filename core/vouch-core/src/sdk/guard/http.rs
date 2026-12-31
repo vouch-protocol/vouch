@@ -90,11 +90,20 @@ impl HttpDecision {
 /// Checks HTTP requests with a [`Guard`].
 ///
 /// ```
+/// use serde_json::json;
+/// use vouch_core::multikey::{encode_ed25519_public, encode_mldsa_public};
 /// use vouch_core::sdk::{AgentIdentity, Guard, HttpCall, HttpGuard, HttpRoute, Rules};
 ///
 /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
 /// let agent = AgentIdentity::create()?;
-/// let gate = Guard::new(Rules::new("api").trusted_root(agent.did()).allow("read", "**")?)?;
+/// // A did:key names only the Ed25519 key, so the policy pins the ML-DSA key.
+/// let mldsa = agent.mldsa_public_key().ok_or("no ML-DSA key")?;
+/// let keys = json!({agent.did(): {
+///     "ed25519": encode_ed25519_public(&agent.public_key())?,
+///     "mldsa": encode_mldsa_public(&mldsa)?,
+/// }});
+/// let policy = json!({"version": 1, "target": "api", "trust": {"roots": [agent.did()], "keys": keys}});
+/// let gate = Guard::new(Rules::from_json(&policy.to_string())?.allow("read", "**")?)?;
 /// let http = HttpGuard::new(&gate);
 ///
 /// let credential = agent.sign("read", "api", "GET https://api.example/items")?;

@@ -47,7 +47,7 @@ def identity(seed: bytes) -> Any:
     from cryptography.hazmat.primitives import serialization
     from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
-    from vouch import Agent, KeyPair
+    from vouch import AgentIdentity, KeyPair
     from vouch.keys import _did_key_of_public_jwk
 
     public = (
@@ -58,7 +58,7 @@ def identity(seed: bytes) -> Any:
     private_jwk = json.dumps({"kty": "OKP", "crv": "Ed25519", "d": _b64u(seed), "x": _b64u(public)})
     public_jwk = json.dumps({"kty": "OKP", "crv": "Ed25519", "x": _b64u(public)})
     keys = KeyPair(private_jwk, public_jwk, _did_key_of_public_jwk(public_jwk))
-    return Agent.from_keypair(keys, allow_key_export=False)
+    return AgentIdentity.from_keypair(keys, allow_key_export=False)
 
 
 def frozen_clock() -> Any:

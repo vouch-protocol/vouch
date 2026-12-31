@@ -50,7 +50,6 @@ extension TrustedRoot: ExpressibleByDictionaryLiteral {
     }
 }
 
-/// The error the core throws for any refusal. `VouchError` is the name the C++
-/// SDK uses too. `CoreError` is the earlier name for the same type, so
-/// `catch let error as CoreError` keeps working.
-public typealias VouchError = CoreError
+/// The error the core throws for any refusal: `VouchError.Core(message:)`, where
+/// the message says why. The type itself comes from the generated binding.
+public extension VouchError {}

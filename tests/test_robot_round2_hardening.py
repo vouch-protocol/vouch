@@ -24,7 +24,7 @@ from vouch.profiles.robotics import (
     lease_permits,
     verify_access_grant,
     verify_control_chain,
-    verify_custody_chain,
+    verify_ownership_chain,
     verify_decommission,
     verify_delegation_lease,
     verify_handoff_chain,
@@ -41,7 +41,7 @@ from vouch.profiles.robotics._verify import (
 from vouch.profiles.robotics.accumulator import SparseMerkleTree
 from vouch.profiles.robotics.bundle import (
     bind_credential_to_bundle,
-    custody_chain_ok,
+    bundle_custody_chain_ok,
     verify_bundle_trust,
 )
 from vouch.profiles.robotics.capability import (
@@ -293,12 +293,14 @@ class TestH1ThresholdsNeedAKeyMapOrMemberSet:
         )
 
     def test_bundle_custody_sybil(self):
-        from vouch.profiles.robotics.bundle import build_custody_transfer
+        from vouch.profiles.robotics.bundle import build_bundle_custody_transfer
 
         _, origin = dk()
         _, relay = dk()
-        t = build_custody_transfer(relay, bundle_id="b", previous_custodian=origin.did, epoch=1)
-        assert not custody_chain_ok([t], bundle_id="b", originator=origin.did)
+        t = build_bundle_custody_transfer(
+            relay, bundle_id="b", previous_custodian=origin.did, epoch=1
+        )
+        assert not bundle_custody_chain_ok([t], bundle_id="b", originator=origin.did)
 
     def test_single_verifier_pins(self):
         _, obs = dk()
@@ -375,12 +377,12 @@ def test_l9_string_trusted_issuers_refused():
 def test_m1_ownership_chain_needs_origin():
     _, mallory = dk()
     t = build_ownership_transfer(mallory, robot_did=ROBOT, to_owner=mallory.did)
-    assert verify_custody_chain([t], None, robot_did=ROBOT)[0] is False
+    assert verify_ownership_chain([t], None, robot_did=ROBOT)[0] is False
     assert (
-        verify_custody_chain([t], None, robot_did=ROBOT, origin_owner="did:web:owner")[0] is False
+        verify_ownership_chain([t], None, robot_did=ROBOT, origin_owner="did:web:owner")[0] is False
     )
     # the real first owner, pinned, verifies without a key map
-    ok, owner = verify_custody_chain(
+    ok, owner = verify_ownership_chain(
         [t], None, robot_did=ROBOT, origin_owner=mallory.did, history_only=True
     )
     assert ok is True and owner is None

@@ -127,8 +127,13 @@ mod tests {
                         "credential": case["credential"],
                         "now": case["now"],
                     });
-                    if let Some(roots) = case.get("trustedRoots").filter(|r| !r.is_null()) {
-                        request["trustedRoots"] = roots.clone();
+                    if let Some(roots) = case.get("trustedRoot").filter(|r| !r.is_null()) {
+                        request["trustedRoot"] = roots.clone();
+                    }
+                    // The vector's credentials are Ed25519 only, and it says
+                    // when the check opts out of the post-quantum default.
+                    if let Some(require) = case.get("requirePostQuantum") {
+                        request["requirePostQuantum"] = require.clone();
                     }
                     let answer = crate::decision::decide_json(&request).unwrap();
                     verified(

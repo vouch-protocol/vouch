@@ -176,7 +176,7 @@ def released_names(section: str, document: Any) -> Dict[str, Set[str]]:
 
 def mark_new(section: str, document: Any) -> Any:
     """Set ``"newIn": <next release>`` on every entry the last release did not
-    have, so the website can show "new in 4.5.0", and add ``"released"`` with
+    have, so the website can show "new in 5.0.0", and add ``"released"`` with
     both numbers for the page text. Reads only released.json."""
     if not RELEASED.exists():
         return document

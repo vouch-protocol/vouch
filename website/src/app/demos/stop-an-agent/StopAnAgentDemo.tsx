@@ -108,7 +108,7 @@ function decide(core: Core, world: World, call: Json, list: string | null): Answ
         now: iso(new Date()),
         clockSkewSeconds: 30,
         checkStatus: false,
-        trustedRoots: [world.company.did_key],
+        trustedRoot: [world.company.did_key],
         ...(list !== null && { revokedList: list }),
       }),
     ),

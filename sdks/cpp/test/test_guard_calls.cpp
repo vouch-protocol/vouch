@@ -6,6 +6,7 @@
 #include <ctime>
 #include <filesystem>
 #include <fstream>
+#include <set>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -95,30 +96,40 @@ static void certificate_vectors(const fs::path& vectors) {
   const Json vector = read_json(vectors / "spiffe/peer-certificates.json");
   // 2026-12-01T12:00:00Z, the time the certificates were made for.
   const auto now = std::chrono::system_clock::from_time_t(1796126400);
+  // Every case, checked by the core, in the shared file and in the one for keys
+  // and signatures.
   int checked = 0;
-  for (const Json& each : vector.at("cases").as_list()) {
-    if (each.find("needsSignatureCheck") != nullptr) continue;
-    const std::string name = each.at("name").as_text();
-    // A reader of its own: it remembers the intermediates it has seen.
-    const vouch::PeerCertificate yes(bundles_of(vector), [](const vouch::SignatureCheck&) { return true; });
-    std::vector<std::string> chain;
-    for (const Json& pem : each.at("chain").as_list()) chain.push_back(pem.as_text());
-    if (each.at("spiffeId").is_null()) {
-      check(reason_of(yes, chain, now) == each.at("reason").as_text(), "certificate: " + name);
-    } else {
-      check(reason_of(yes, chain, now).empty() && yes.read(chain, now) == each.at("spiffeId").as_text(),
-            "certificate: " + name);
+  for (const char* file : {"spiffe/peer-certificates.json", "spiffe/svid-certificates.json"}) {
+    const Json cases = read_json(vectors / file);
+    for (const Json& each : cases.at("cases").as_list()) {
+      const std::string name = each.at("name").as_text();
+      // A reader of its own: it remembers the intermediates it has seen.
+      const vouch::PeerCertificate reader(bundles_of(cases));
+      std::vector<std::string> chain;
+      for (const Json& pem : each.at("chain").as_list()) chain.push_back(pem.as_text());
+      std::string id, reason, said;
+      try {
+        id = reader.read(chain, now);
+      } catch (const vouch::PeerCertificateError& e) {
+        reason = e.reason();
+        said = e.what();
+      }
+      if (each.at("spiffeId").is_null()) {
+        check(id.empty() && reason == each.at("reason").as_text(), "certificate: " + name);
+        const Json* detail = each.find("detail");
+        check(said == (detail != nullptr ? reason + ": " + detail->as_text() : reason), "plain words: " + name);
+      } else {
+        check(id == each.at("spiffeId").as_text(), "certificate: " + name);
+      }
+      ++checked;
     }
-    ++checked;
   }
-  check(checked > 20, "the certificate cases ran");
+  check(checked > 50, "the certificate cases ran");
 
-  // Without a signature check, ECDSA and RSA certificates are refused; Ed25519
-  // ones are checked by the core.
+  // A check of your own takes the place of the core's.
   const vouch::PeerCertificate plain(bundles_of(vector));
-  check(plain.read(chain_of(vector, "a long-lived workload")) == AGENT, "Ed25519 needs no check");
   for (const char* name : {"a long-lived ECDSA workload", "a long-lived RSA workload"}) {
-    check(reason_of(plain, chain_of(vector, name), now) == "svid_untrusted", std::string("no check: ") + name);
+    check(plain.read(chain_of(vector, name), now) == AGENT, std::string("the core checks: ") + name);
     int asked = 0;
     const vouch::PeerCertificate counted(bundles_of(vector), [&asked](const vouch::SignatureCheck& q) {
       ++asked;
@@ -155,12 +166,20 @@ static void guard_reads_certificates(const fs::path& vectors) {
           "\",\"trustDomain\":\"example.org\"}}",
       seed, method, iso(now));
 
-  const vouch::Agent agent = vouch::Agent::load(did, seed, key.at("public_b64").as_text());
+  const vouch::AgentIdentity agent = vouch::AgentIdentity::load(did, seed, key.at("public_b64").as_text());
+  // This is about certificates, so the agent holds the Ed25519 key alone and
+  // the guard takes that alone.
   const auto credential = [&](const std::string& action, const std::string& resource) {
-    return agent.sign(action, "crm", resource);
+    vouch::SignOptions options;
+    options.post_quantum = false;
+    return agent.sign(action, "crm", resource, options);
   };
 
-  const vouch::Rules rules = vouch::Rules("crm").trusted_root(did).allow("read_customer", "customers/**");
+  const vouch::Rules rules =
+      vouch::Rules::from_json(
+          R"({"version": 1, "target": "crm", "rules": [], "credential": {"requirePostQuantum": false}})")
+          .trusted_root(did)
+          .allow("read_customer", "customers/**");
   const auto gate = [&](bool reads) {
     vouch::GuardOptions options;
     options.audit = vouch::Audit::off();
@@ -235,6 +254,49 @@ static void guard_reads_certificates(const fs::path& vectors) {
   check(!tool("read_customer", "\"../admin\"", "customers/7").allowed(), "outside the template");
 }
 
+// A client can name a new signature type on every call: the log says the
+// reason once, with the first detail.
+static void each_reason_told_once(const fs::path& vectors) {
+  const Json cases = read_json(vectors / "spiffe/svid-certificates.json");
+  const auto now = std::chrono::system_clock::from_time_t(1796126400);
+  const vouch::PeerCertificate reader(bundles_of(cases));
+  const std::string pem = chain_of(cases, "a SHA-1 signature").at(0);
+  std::string body;
+  std::istringstream lines(pem);
+  for (std::string line; std::getline(lines, line);) {
+    if (line.rfind("-----", 0) != 0) body += line;
+  }
+  const std::string leaf = vouch::guard_detail::from_base64(body);
+  // sha1WithRSAEncryption, 1.2.840.113549.1.1.5, in the certificate and in its signature.
+  const std::string oid("\x06\x09\x2a\x86\x48\x86\xf7\x0d\x01\x01\x05", 11);
+  std::vector<size_t> at;
+  for (size_t i = leaf.find(oid); i != std::string::npos; i = leaf.find(oid, i + 1)) at.push_back(i);
+  check(at.size() == 2, "the signature type is in two places");
+  std::ostringstream said;
+  std::streambuf* before = std::clog.rdbuf(said.rdbuf());
+  std::set<std::string> details;
+  // 100 certificates, each with a signature type of its own.
+  for (int last = 0x10; last < 0x74; ++last) {
+    std::string patched = leaf;
+    for (size_t i : at) patched[i + oid.size() - 1] = static_cast<char>(last);
+    try {
+      (void)reader.read({patched}, now);
+      check(false, "a signature type of its own is refused");
+    } catch (const vouch::PeerCertificateError& e) {
+      check(e.reason() == "svid_untrusted", "the reason stays fixed");
+      details.insert(e.what());
+    }
+    check(!reader.read_or_none({patched}, now).has_value(), "read_or_none refuses it");
+  }
+  std::clog.rdbuf(before);
+  check(details.size() == 100, "each refusal says its own detail");
+  const std::string log = said.str();
+  size_t told = 0;
+  for (size_t i = log.find("Vouch Protocol:"); i != std::string::npos; i = log.find("Vouch Protocol:", i + 1)) ++told;
+  check(told == 1, "the reason is told once");
+  check(log.find("1.2.840.113549.1.1.16") != std::string::npos, "with the first detail");
+}
+
 int main(int argc, char** argv) {
   const fs::path vectors =
       argc > 1 ? fs::path(argv[1])
@@ -242,6 +304,7 @@ int main(int argc, char** argv) {
   call_resource_vectors(vectors);
   certificate_vectors(vectors);
   guard_reads_certificates(vectors);
+  each_reason_told_once(vectors);
   if (failures == 0) std::printf("guard calls: all checks passed\n");
   return failures == 0 ? 0 : 1;
 }

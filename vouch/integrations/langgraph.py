@@ -19,7 +19,7 @@ credential. Pass ``on_signed=`` to receive each one. (A protected tool called
 directly with ``tool.invoke(...)`` does publish its credential there.)
 
 A call that cannot be signed (no identity, or a call outside the grant
-passed as ``parent=``) does not run: it raises :class:`SigningRefusedError`,
+passed as ``parent_credential=``) does not run: it raises :class:`SigningRefusedError`,
 importable from here.
 """
 
@@ -53,14 +53,14 @@ def sign_tools(
     tools: Sequence[Any],
     *,
     signer: Optional[Signer] = None,
-    parent: Optional[ParentCredential] = None,
+    parent_credential: Optional[ParentCredential] = None,
     **signed_kwargs: Any,
 ) -> List[Any]:
     """Sign-wrap the tools handed to a ToolNode or ``create_agent``.
 
     LangGraph tools are LangChain tools (or plain callables), so this delegates
     to the LangChain integration. Every tool call is signed before it runs,
-    under the tool's name. Takes ``parent``, ``target``, ``resource``,
+    under the tool's name. Takes ``parent_credential``, ``target``, ``resource``,
     ``on_signed`` and ``valid_seconds`` like :func:`vouch.autosign.signed`.
 
     Example::
@@ -70,7 +70,9 @@ def sign_tools(
 
         agent = create_agent(model, tools=sign_tools([search, send_email]))
     """
-    return _protect_tools(tools, signer=signer, parent=parent, **signed_kwargs)
+    return _protect_tools(
+        tools, signer=signer, parent_credential=parent_credential, **signed_kwargs
+    )
 
 
 def sign_node(

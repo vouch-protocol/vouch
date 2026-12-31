@@ -303,11 +303,11 @@ def test_a_guarded_mcp_server_runs_on_rules():
     pytest.importorskip("mcp")
     from _mcp_kit import connect
 
-    from vouch import Agent
+    from vouch import AgentIdentity
     from vouch.guard.mcp import FastMCP
     from vouch.keys import generate_identity
 
-    agent_id = Agent.from_keypair(generate_identity(), allow_key_export=False)
+    agent_id = AgentIdentity.from_keypair(generate_identity(), allow_key_export=False)
     rules = Rules(target="crm", issuers=[agent_id.did], checks={"revocation": False}).allow(
         "read_customer", resource="customers/**"
     )

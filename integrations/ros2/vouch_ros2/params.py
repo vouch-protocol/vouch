@@ -78,9 +78,11 @@ PARAMETERS: Tuple[Tuple[str, Any], ...] = (
     ('request.max_valid_seconds', DEFAULT_MAX_REQUEST_SECONDS),
     ('request.clock_skew_seconds', 30),
     ('request.trusted_operators_json', ''),
+    ('request.mldsa_keys_json', ''),
     ('request.max_grant_valid_seconds', DEFAULT_MAX_GRANT_SECONDS),
     ('request.status_list_dir', ''),
     ('request.fetch_status_lists', True),
+    ('request.fail_closed_on_unreachable_status', False),
     ('request.replay_store_path', ''),
     ('request.max_unauthenticated_denials_per_second', 50.0),
     # Behaviour
@@ -170,6 +172,41 @@ def trusted_operators_from_params(params: Dict[str, Any]) -> Dict[str, Any]:
     operators.
     """
     return _trusted_dids(params, 'request.trusted_operators_json', 'operator')
+
+
+def mldsa_keys_from_params(params: Dict[str, Any]) -> Dict[str, str]:
+    """
+    Return the ML-DSA public keys the gate checks post-quantum proofs with.
+
+    The result is ``{did: ML-DSA Multikey}``. ``request.mldsa_keys_json`` is a
+    JSON object mapping each planner, operator or delegated planner DID to
+    its ML-DSA public key (a Multikey that starts with ``u``, as ``vouch
+    whoami --mldsa-key`` prints it). A did:key names only its Ed25519 key, so
+    every signer's ML-DSA key is listed here: requests and grants carry two
+    proofs, Ed25519 and ML-DSA, and both are checked. Listing a key trusts
+    nobody new: a planner still needs to be listed, or to hold a grant.
+    """
+    from vouch.crypto import multikey
+
+    name = 'request.mldsa_keys_json'
+    entries = _json_param(params, name, {})
+    if not isinstance(entries, dict):
+        raise ActionGateError(f'{name} must be a JSON object of {{"<DID>": "<ML-DSA Multikey>"}}')
+    keys: Dict[str, str] = {}
+    for did, key in entries.items():
+        if not isinstance(did, str) or not did.startswith('did:'):
+            raise ActionGateError(f'{name}: {did!r} is not a DID')
+        try:
+            algorithm, _raw = multikey.decode(key) if isinstance(key, str) else ('', b'')
+        except ValueError:
+            algorithm = ''
+        if not isinstance(key, str) or algorithm not in multikey.MLDSA_ALGORITHMS:
+            raise ActionGateError(
+                f'{name}: the key for {did} must be its ML-DSA public key, a Multikey '
+                'that starts with u (vouch whoami --mldsa-key prints it)'
+            )
+        keys[did] = key
+    return keys
 
 
 def weights_hash_from_params(params: Dict[str, Any]) -> str:
@@ -328,28 +365,38 @@ def core_from_params(
                 str(merged.get('request.status_list_dir') or ''),
                 network=bool(merged.get('request.fetch_status_lists')),
             ),
+            fail_closed_on_unreachable_status=bool(
+                merged.get('request.fail_closed_on_unreachable_status')
+            ),
             replay_store_path=replay_store_path_from_params(merged),
+            post_quantum_keys=mldsa_keys_from_params(merged),
         )
 
-    core = ActionGateCore(
-        signer=signer,
-        robot_did=did,
-        scope=scope,
-        model_name=str(merged.get('model.name') or 'unnamed-planner'),
-        weights_hash=weights_hash_from_params(merged),
-        safety_policy=safety_policy,
-        model_config=model_config,
-        model_version=str(merged.get('model.version') or '') or None,
-        public_key_jwk=public_key_jwk,
-        blackbox_key=blackbox_key,
-        blackbox_path=str(merged.get('blackbox.log_path') or ''),
-        clock=(clock or _utc_hm) if merged.get('stamp_time_from_clock') else None,
-        request_verifier=request_verifier,
-        memory_entries=int(merged.get('blackbox.memory_entries')),
-        unauthenticated_denials_per_second=float(
-            merged.get('request.max_unauthenticated_denials_per_second')
-        ),
-    )
+    try:
+        core = ActionGateCore(
+            signer=signer,
+            robot_did=did,
+            scope=scope,
+            model_name=str(merged.get('model.name') or 'unnamed-planner'),
+            weights_hash=weights_hash_from_params(merged),
+            safety_policy=safety_policy,
+            model_config=model_config,
+            model_version=str(merged.get('model.version') or '') or None,
+            public_key_jwk=public_key_jwk,
+            blackbox_key=blackbox_key,
+            blackbox_path=str(merged.get('blackbox.log_path') or ''),
+            clock=(clock or _utc_hm) if merged.get('stamp_time_from_clock') else None,
+            request_verifier=request_verifier,
+            memory_entries=int(merged.get('blackbox.memory_entries')),
+            unauthenticated_denials_per_second=float(
+                merged.get('request.max_unauthenticated_denials_per_second')
+            ),
+        )
+    except Exception:
+        # A gate that does not start lets go of its replay store at once.
+        if request_verifier is not None:
+            request_verifier.close()
+        raise
     info = {
         'did': did,
         'scope': scope,
@@ -364,6 +411,7 @@ __all__ = [
     'PARAMETER_DEFAULTS',
     'core_from_params',
     'defaults',
+    'mldsa_keys_from_params',
     'replay_store_path_from_params',
     'scope_from_params',
     'trusted_operators_from_params',

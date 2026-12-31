@@ -107,6 +107,12 @@ class TelephonyGateway:
     def public_key_jwk(self) -> str:
         return self._agent.public_key_jwk
 
+    @property
+    def mldsa_public_key(self) -> str:
+        """The ML-DSA public key, which checks the post-quantum proof. A did:key
+        names only the Ed25519 key, so the gateway shares this one too."""
+        return self._agent.signer.public_key_mldsa_multikey()
+
     def verify_caller(self, caller_id: str) -> bool:
         """Verify if a caller ID is trusted.
 
@@ -182,8 +188,9 @@ class AIAgentReceiver:
     3. The caller identity embedded in the intent
     """
 
-    def __init__(self, trusted_gateway_keys: Dict[str, str]):
-        """trusted_gateway_keys maps a gateway DID to its public key (JWK)."""
+    def __init__(self, trusted_gateway_keys: Dict[str, Dict[str, str]]):
+        """trusted_gateway_keys maps a gateway DID to its two public keys:
+        {"ed25519": JWK, "mldsa": Multikey}."""
         self._trusted = trusted_gateway_keys
 
     def process_audio_packet(self, packet: SignedAudioPacket) -> dict:
@@ -203,11 +210,13 @@ class AIAgentReceiver:
             "audio_matches": False,
         }
 
-        key = self._trusted.get(packet.gateway_did)
-        if packet.credential is None or key is None:
+        keys = self._trusted.get(packet.gateway_did)
+        if packet.credential is None or keys is None:
             return result
 
-        is_valid, passport = vouch.verify(packet.credential, public_key=key)
+        is_valid, passport = vouch.verify(
+            packet.credential, public_key=keys["ed25519"], mldsa_public_key=keys["mldsa"]
+        )
         result["signature_valid"] = bool(is_valid)
         if is_valid and passport:
             signed_hash = passport.intent.get("audio_sha256")
@@ -232,8 +241,10 @@ def main():
     # Initialize gateway
     gateway = TelephonyGateway()
 
-    # Initialize AI Agent receiver. It trusts this gateway's key.
-    agent = AIAgentReceiver({gateway.did: gateway.public_key_jwk})
+    # Initialize AI Agent receiver. It trusts this gateway's two keys.
+    agent = AIAgentReceiver(
+        {gateway.did: {"ed25519": gateway.public_key_jwk, "mldsa": gateway.mldsa_public_key}}
+    )
 
     # Simulate incoming call
     call = CallMetadata(

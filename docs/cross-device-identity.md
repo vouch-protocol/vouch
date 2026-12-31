@@ -20,7 +20,7 @@ root = AgentIdentity("alice.example")
 trusted_root = {root.did: root.public_key_jwk}
 ```
 
-`AgentIdentity` holds an identity and signs with it. `Agent` is the same class under its older name, so code that uses `Agent` keeps working.
+`AgentIdentity` holds an identity and signs with it.
 
 ## 2. Enroll a device
 

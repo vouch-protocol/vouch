@@ -31,7 +31,7 @@ from pathlib import Path
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
-from vouch.crypto import data_integrity
+from vouch.crypto import data_integrity_hybrid, multikey
 from vouch.profiles.reasoning import evidence_anchor, justification_digest
 
 # A fixed seed (test material only, never for real use).
@@ -39,6 +39,9 @@ SEED = bytes([21] * 32)
 DID = "did:web:agent.example"
 VM = "did:web:agent.example#key-1"
 SIGNED_AT = "2026-12-24T10:00:00Z"
+# A reasoned action carries two proofs, Ed25519 and ML-DSA-44. The ML-DSA key
+# is new each time the vector is made (test material only).
+MLDSA_PUBLIC, MLDSA_SECRET = data_integrity_hybrid.generate_mldsa_keypair()
 MISMATCH = "justification_intent_mismatch"
 
 PAY = {"action": "pay", "target": "account:9911", "resource": "https://bank.example/v1/pay"}
@@ -108,13 +111,14 @@ def _credential(index, subject):
         "validFrom": SIGNED_AT,
         "credentialSubject": subject,
     }
-    body["proof"] = data_integrity.build_proof(
+    return data_integrity_hybrid.sign_proof_set(
         body,
-        Ed25519PrivateKey.from_private_bytes(SEED),
-        VM,
+        ed25519_private_key=Ed25519PrivateKey.from_private_bytes(SEED),
+        ed25519_verification_method=VM,
+        mldsa_secret_key=MLDSA_SECRET,
+        mldsa_verification_method=DID + "#key-2",
         created=datetime(2026, 12, 24, 10, 0, tzinfo=timezone.utc),
     )
-    return body
 
 
 def _verify_cases():
@@ -198,7 +202,9 @@ def build():
             "carries expected_digest, or stops with an error that names expected_reason. "
             "verify: verify_justification(justification, credential subject, records) "
             "gives expected_reason. null means accepted. Two actions are the same when "
-            "their canonical JSON (JCS) is the same."
+            "their canonical JSON (JCS) is the same. Each credential carries two proofs: "
+            "Ed25519 under public_key_b64 and ML-DSA-44 under mldsa_public_key_b64. Sign "
+            "with the seed and the ML-DSA key pair."
         ),
         "module": "vouch.profiles.reasoning",
         "version": "1.0",
@@ -206,6 +212,9 @@ def build():
         "verification_method": VM,
         "seed_b64": base64.b64encode(SEED).decode("ascii"),
         "public_key_b64": base64.b64encode(raw).decode("ascii"),
+        "mldsa_public_key_b64": base64.b64encode(MLDSA_PUBLIC).decode("ascii"),
+        "mldsa_secret_key_b64": base64.b64encode(MLDSA_SECRET).decode("ascii"),
+        "mldsa_public_multikey": multikey.encode_mldsa_public(MLDSA_PUBLIC),
         "signed_at": SIGNED_AT,
         "sign": _sign_cases(),
         "verify": _verify_cases(),

@@ -17,7 +17,7 @@
  * - the method is listed in `assertionMethod`, by reference (absolute or
  *   relative id) or embedded there;
  * - the method carries one kind of key material, allowed for its type:
- *   `Multikey` (Ed25519 or ML-DSA-44) or `Ed25519VerificationKey2020`
+ *   `Multikey` (Ed25519, ML-DSA or SLH-DSA) or `Ed25519VerificationKey2020`
  *   (Ed25519) with `publicKeyMultibase`, or `JsonWebKey2020`, `JsonWebKey` or
  *   `Ed25519VerificationKey2020` with a public Ed25519 `publicKeyJwk` whose
  *   `use`, `key_ops` and `alg`, when present, allow EdDSA signatures;
@@ -186,7 +186,8 @@ export async function fetchDidWebDocument(did: string, fetchJson?: JsonFetcher):
 // Keys in a DID document (the rules run in the Rust core)
 // ---------------------------------------------------------------------------
 
-export type KeyAlgorithm = 'Ed25519' | 'ML-DSA-44' | 'SLH-DSA-SHA2-128s';
+/** A key kind: `ML-DSA` takes an ML-DSA key of any level. */
+export type KeyAlgorithm = 'Ed25519' | 'ML-DSA' | 'SLH-DSA-SHA2-128s';
 
 /**
  * The raw public key a proof names, when `doc` lets `did` use it for
@@ -246,29 +247,65 @@ export function ed25519KeyFromDocument(doc: Obj, did: string, vmRef: unknown): c
 }
 
 /**
- * The ML-DSA-44 key (1312 raw bytes) that `vmRef` names in `doc`, under the
- * rules of {@link assertionKey}: a `Multikey` method with the ML-DSA-44 codec.
+ * The ML-DSA key (raw bytes, of any level) that `vmRef` names in `doc`, under
+ * the rules of {@link assertionKey}: a `Multikey` method with an ML-DSA codec
+ * (ML-DSA-44, ML-DSA-65 or ML-DSA-87), written in base64url ("u").
+ *
+ * @throws DidResolutionError the method is missing, not the DID's, not an
+ *   assertion key, or not a usable ML-DSA key.
+ *
+ * @example
+ * ```ts
+ * import { encodeMLDSAPublic, generateMLDSAKeyPair, mldsaKeyFromDocument } from '@vouch-protocol-official/sdk';
+ *
+ * const did = 'did:web:agent.example.com';
+ * const { publicKey } = generateMLDSAKeyPair();
+ * const doc = {
+ *   id: did,
+ *   verificationMethod: [
+ *     { id: `${did}#key-2`, type: 'Multikey', controller: did, publicKeyMultibase: encodeMLDSAPublic(publicKey) },
+ *   ],
+ *   assertionMethod: [`${did}#key-2`],
+ * };
+ * console.log(mldsaKeyFromDocument(doc, did, `${did}#key-2`).length); // 1312, an ML-DSA-44 key
+ * ```
  */
-export function mldsa44KeyFromDocument(doc: Obj, did: string, vmRef: unknown): Uint8Array {
-  return assertionKey(doc, did, vmRef, 'ML-DSA-44');
+export function mldsaKeyFromDocument(doc: Obj, did: string, vmRef: unknown): Uint8Array {
+  return assertionKey(doc, did, vmRef, 'ML-DSA');
 }
 
 /**
  * True when the document lists, for `did`'s assertions, a method whose
- * `publicKeyMultibase` names the ML-DSA-44 codec. A verifier then requires
+ * `publicKeyMultibase` names an ML-DSA codec (any level). A verifier then requires
  * the post-quantum proof, so it cannot be dropped from a credential.
  *
  * The rule looks at the codec alone: a method listed twice, a method of
  * another type, or a key of the wrong length still counts (the credential then
  * fails for want of a usable post-quantum key, never passes without one). A
  * JWK never counts. Decided in the core.
+ *
+ * @example
+ * ```ts
+ * import { encodeMLDSAPublic, generateMLDSAKeyPair, publishesMlDsaKey } from '@vouch-protocol-official/sdk';
+ *
+ * const did = 'did:web:agent.example.com';
+ * const doc = {
+ *   id: did,
+ *   verificationMethod: [
+ *     { id: `${did}#key-2`, type: 'Multikey', controller: did, publicKeyMultibase: encodeMLDSAPublic(generateMLDSAKeyPair().publicKey) },
+ *   ],
+ *   assertionMethod: [`${did}#key-2`],
+ * };
+ * console.log(publishesMlDsaKey(doc, did)); // true: its credentials need the ML-DSA proof
+ * console.log(publishesMlDsaKey({ id: did }, did)); // false
+ * ```
  */
-export function publishesMlDsa44Key(doc: Obj, did: string): boolean {
+export function publishesMlDsaKey(doc: Obj, did: string): boolean {
   if (typeof did !== 'string') return false;
   try {
     // The rules read no number, so one past 64 bits goes over as 0.
     const document = wideNumbersAsZero(doc);
-    return proofCall<{ mldsa44: boolean }>({ op: 'documentPublishes', document, did }).mldsa44 === true;
+    return proofCall<{ mldsa: boolean }>({ op: 'documentPublishes', document, did }).mldsa === true;
   } catch {
     // A document the core cannot read: require the post-quantum proof rather
     // than drop it (closed by default).

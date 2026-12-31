@@ -3,7 +3,7 @@
 from vouch import Signer, generate_identity
 from vouch.guard import Guard
 from vouch.policy import Policy
-from vouch.replay import MemoryNonceTracker
+from vouch.replay import MemoryReplayStore
 
 CARD_RULE = {
     "did": "*",
@@ -14,7 +14,7 @@ CARD_RULE = {
 def _guard(trust):
     return Guard(
         Policy.from_dict({"version": 1, "trust": trust, "rules": [CARD_RULE]}, env={}),
-        replay_store=MemoryNonceTracker(),
+        replay_store=MemoryReplayStore(),
     )
 
 

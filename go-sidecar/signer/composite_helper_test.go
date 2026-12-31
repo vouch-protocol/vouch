@@ -14,10 +14,9 @@ import (
 	"crypto"
 	"crypto/ed25519"
 	"crypto/rand"
+	"github.com/cloudflare/circl/sign"
 	"testing"
 	"time"
-
-	"github.com/cloudflare/circl/sign/mldsa/mldsa44"
 )
 
 const compositeCryptosuite = "hybrid-eddsa-mldsa44-jcs-2026"
@@ -26,7 +25,7 @@ func buildCompositeProofForTest(
 	t *testing.T,
 	credential map[string]any,
 	edPriv ed25519.PrivateKey,
-	mlPriv *mldsa44.PrivateKey,
+	mlPriv sign.PrivateKey,
 	verificationMethod string,
 ) map[string]any {
 	t.Helper()

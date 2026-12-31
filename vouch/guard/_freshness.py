@@ -78,7 +78,7 @@ class AuthorityFacts:
 #: ``(verified issuer, live pass or None) -> AuthorityFacts``.
 AuthoritySource = Callable[[str, Optional[Any]], AuthorityFacts]
 
-Refusal = Optional[Tuple[str, Optional[str]]]
+Refusal = Optional[Tuple[Any, ...]]
 
 
 def freshness_refusal(
@@ -95,10 +95,16 @@ def freshness_refusal(
     authority_source: Optional[AuthoritySource],
     clock: Callable[[], datetime],
     clock_skew: int,
+    job: Optional[Dict[str, Any]] = None,
+    session_proof: Any = None,
+    call_credential: Any = None,
 ) -> Refusal:
     """None when the tier's checks pass, else ``(reason, note)``. ``clock``
     gives the time: read for the live pass, and again for what the
-    authority source answers."""
+    authority source answers. ``job`` is what ``job.passContext`` says for a
+    call under a card counted at a vitals service: then the live pass must be
+    that card's job pass, and ``session_proof`` a proof of ``call_credential``
+    by the session key it names."""
     refusal = _session_refusal(
         tier=tier,
         live_pass=live_pass,
@@ -109,6 +115,9 @@ def freshness_refusal(
         revoked_list=revoked_list,
         now=clock(),
         clock_skew=clock_skew,
+        job=job,
+        session_proof=session_proof,
+        call_credential=call_credential,
     )
     if refusal is not None:
         return refusal
@@ -148,6 +157,7 @@ def intent_refusal(
     clock_skew: int,
     pins: Mapping[str, Any],
     revoked_list: Optional[str],
+    require_post_quantum: bool = True,
 ) -> Refusal:
     """The intent seal check, for a tier whose policy sets
     ``intentSealMaxAge``: None when the seal is fresh enough, else
@@ -158,7 +168,9 @@ def intent_refusal(
     without that key no receipt verifies, so the call is refused. So is every
     call when the escrow is on this server's ``revoked_list``, by the did:key
     of that key, by the DID its receipt names, or by a DID the policy ``pins``
-    the key for (``escrow_revoked``)."""
+    the key for (``escrow_revoked``). The receipt follows the policy's
+    post-quantum rule (``require_post_quantum``); the escrow's ML-DSA key is
+    the one a pin of its Ed25519 key names."""
     max_age = getattr(tier, "intent_seal_max_age", None)
     if max_age is None:
         return None
@@ -173,6 +185,8 @@ def intent_refusal(
             requirement,
             # No key verifies nothing: the core refuses every receipt.
             escrow_public_key=escrow_key if escrow_key is not None else b"",
+            escrow_mldsa_public_key=_pinned_mldsa(escrow_key, pins),
+            require_post_quantum=require_post_quantum,
             now=now,
             clock_skew_seconds=clock_skew,
         )
@@ -202,6 +216,17 @@ def escrow_revoked(
     return refused_by(revoked_list, *who) is not None
 
 
+def _pinned_mldsa(key: Any, pins: Mapping[str, Any]) -> Optional[str]:
+    """The ML-DSA Multikey a pin of this Ed25519 key names, if one does."""
+    text = (_key_text(key) or "").replace("did:key:", "")
+    if not text:
+        return None
+    for pin in pins.values():
+        if pin.ed25519 == text and pin.mldsa:
+            return pin.mldsa
+    return None
+
+
 def _key_text(key: Any) -> Optional[str]:
     """A key as the core reads it: a did:key DID as it is, else Multikey
     text; None for no key."""
@@ -218,8 +243,19 @@ def _key_text(key: Any) -> Optional[str]:
 
 
 def _refusal(answer: Dict[str, Any]) -> Refusal:
+    """The core's refusal: ``(reason, note)``, or ``(reason, note, detail)``
+    when the core gives the caller a detail (a live pass that is missing,
+    expired, not yet valid, for someone else, or did not verify)."""
     found = answer.get("refusal")
-    return None if found is None else (found["reason"], found["note"])
+    if found is None:
+        return None
+    if found.get("detail"):
+        return found["reason"], found["note"], found["detail"]
+    return found["reason"], found["note"]
+
+
+#: The core's detail for a live pass that did not verify (live_pass_detail).
+DETAIL_PASS_FAILED = "the live pass did not verify"
 
 
 def _session_refusal(
@@ -233,6 +269,9 @@ def _session_refusal(
     revoked_list: Optional[str],
     now: datetime,
     clock_skew: int,
+    job: Optional[Dict[str, Any]] = None,
+    session_proof: Any = None,
+    call_credential: Any = None,
 ) -> Refusal:
     """The session check, in the core: no live pass where the tier requires one
     is "no live session"; a live pass counts only when enough trusted
@@ -240,7 +279,9 @@ def _session_refusal(
     ``quorum`` of them), it is inside its
     window, it is not self-issued, and it names the verified issuer as its
     subject; its decayed trust must reach the tier's threshold ("trust below
-    threshold")."""
+    threshold"). Under a card counted at a vitals service the pass must be
+    that card's job pass, with a session proof of the call (the job reasons,
+    such as "no job pass")."""
     from vouch._corecall import call
     from vouch.verifier import _micro
 
@@ -256,10 +297,14 @@ def _session_refusal(
         "now": _micro(now),
         "clockSkewSeconds": clock_skew,
     }
+    if job is not None:
+        request["job"] = job
+        request["sessionProof"] = session_proof
+        request["call"] = call_credential
     try:
         return _refusal(call("guard_session_refusal", request))
     except Exception as exc:  # noqa: BLE001 - an unreadable live_pass is no session
-        return REASON_NO_SESSION, f"live_pass_malformed:{type(exc).__name__}"
+        return REASON_NO_SESSION, f"live_pass_malformed:{type(exc).__name__}", DETAIL_PASS_FAILED
 
 
 def _authority_refusal(

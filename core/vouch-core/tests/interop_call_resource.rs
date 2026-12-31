@@ -33,8 +33,12 @@ fn every_language_names_a_call_alike() {
 #[test]
 fn a_tool_that_exists_but_is_not_allowed_is_refused() {
     let agent = AgentIdentity::create().unwrap();
+    // A did:key names only its Ed25519 key: the guard pins both.
+    let ed = vouch_core::multikey::encode_ed25519_public(&agent.public_key()).unwrap();
+    let ml = vouch_core::multikey::encode_mldsa_public(&agent.mldsa_public_key().unwrap()).unwrap();
     let rules = Rules::new("crm")
         .trusted_root(agent.did())
+        .trust_key(agent.did(), &ed, Some(&ml))
         .allow("read_customer", "customers/**")
         .unwrap();
     let gate = Guard::new(rules).unwrap();

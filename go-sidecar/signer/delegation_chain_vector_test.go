@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/cloudflare/circl/sign"
 	"github.com/cloudflare/circl/sign/mldsa/mldsa44"
 )
 
@@ -41,7 +42,7 @@ func TestDelegationChainVector(t *testing.T) {
 		cred, _ := c["credential"].(map[string]any)
 		expected, _ := c["expected"].(string)
 		var roots []string
-		if raw, ok := c["trustedRoots"].([]any); ok {
+		if raw, ok := c["trustedRoot"].([]any); ok {
 			for _, r := range raw {
 				roots = append(roots, asString(r))
 			}
@@ -145,7 +146,7 @@ func TestFleetNarrowsActionAndTarget(t *testing.T) {
 			t.Fatal(err)
 		}
 		r := VerifyDelegatedChain([]map[string]any{grant, leaf}, VerifyDelegatedChainOptions{
-			TrustedRoots: map[string][]byte{rootDID: root.PublicKeyEd25519()},
+			TrustedRoot: map[string][]byte{rootDID: root.PublicKeyEd25519()},
 		})
 		if r.OK || !strings.Contains(r.Reason, "not within the granted") {
 			t.Fatalf("%s/%s: expected refusal, got ok=%v reason=%q", c.action, c.target, r.OK, r.Reason)
@@ -226,7 +227,7 @@ func TestDelegationChainSizeGuardVector(t *testing.T) {
 				}
 			}
 			var roots []string
-			for _, r := range bc["trustedRoots"].([]any) {
+			for _, r := range bc["trustedRoot"].([]any) {
 				roots = append(roots, r.(string))
 			}
 			if got := VerifyDelegationChain(cred, bc["now"].(string), 30, nil, roots); got != c.Expected {
@@ -248,8 +249,8 @@ func TestDelegationChainPostQuantumGrantVector(t *testing.T) {
 		Cases []struct {
 			Name               string            `json:"name"`
 			Now                string            `json:"now"`
-			TrustedRoots       []string          `json:"trustedRoots"`
-			MLDSA44Keys        map[string]string `json:"mldsa44Keys"`
+			TrustedRoots       []string          `json:"trustedRoot"`
+			MLDSAKeys          map[string]string `json:"mldsaKeys"`
 			RequirePostQuantum bool              `json:"requirePostQuantum"`
 			Credential         map[string]any    `json:"credential"`
 			Expected           *string           `json:"expected"`
@@ -263,8 +264,8 @@ func TestDelegationChainPostQuantumGrantVector(t *testing.T) {
 	}
 	for _, c := range v.Cases {
 		t.Run(c.Name, func(t *testing.T) {
-			keys := map[string]*mldsa44.PublicKey{}
-			for did, mk := range c.MLDSA44Keys {
+			keys := map[string]sign.PublicKey{}
+			for did, mk := range c.MLDSAKeys {
 				alg, rawKey, err := MultikeyDecode(mk)
 				if err != nil || alg != "ML-DSA-44" {
 					t.Fatalf("ML-DSA-44 key for %s: %s %v", did, alg, err)
@@ -281,7 +282,7 @@ func TestDelegationChainPostQuantumGrantVector(t *testing.T) {
 			}
 			got, _ := verifyDelegationChainCfg(c.Credential, chainConfig{
 				now: now, skew: 30, rootDIDs: c.TrustedRoots, requirePQ: c.RequirePostQuantum,
-				mldsaResolver: func(did string) (*mldsa44.PublicKey, error) {
+				mldsaResolver: func(did string) (sign.PublicKey, error) {
 					if k, ok := keys[did]; ok {
 						return k, nil
 					}

@@ -29,11 +29,13 @@
       shift_windows_json: ""
 
     # --- robot key material -------------------------------------------------
-    # The Ed25519 key that signs the provenance attestation, inline or in a
-    # file (a file keeps it out of parameter dumps; keep it 0600). Leave all
-    # empty for a bench run and the node generates an ephemeral identity,
-    # logging a warning: nothing signed with it is verifiable after the
-    # process exits.
+    # The robot's keys, which sign the provenance attestation with two
+    # signatures (Ed25519 and ML-DSA): a Vouch Protocol key file, inline or
+    # in a file (a file keeps it out of parameter dumps; keep it 0600).
+    # vouch keys convert --from-keystore <DID> --out robot.key writes one.
+    # Leave all empty for a bench run and the node generates an ephemeral
+    # identity, logging a warning: nothing signed with it is verifiable
+    # after the process exits.
     identity:
       did: ""
       private_key_jwk: ""
@@ -84,6 +86,13 @@
       # the scope above) and allowedTasks to limit the planner further; it can
       # only narrow this robot's limits, never widen them.
       trusted_operators_json: ""
+      # JSON object: {"<DID>": "<ML-DSA public key, a Multikey that starts
+      # with u>"}, for every planner, operator and planner under a grant.
+      # Requests and grants carry two signatures, Ed25519 and ML-DSA, and a
+      # did:key names only its Ed25519 key: the gate checks the second one
+      # with the key given here (vouch whoami --mldsa-key prints it).
+      # Listing a key trusts nobody new.
+      mldsa_keys_json: ""
       # The longest a grant may be valid, in seconds (default one day). A
       # robot that is offline cannot see a revocation, so a short grant is
       # what limits how long a revoked planner can keep driving it. A longer
@@ -93,10 +102,14 @@
       # can be reached. status_list_dir holds synced copies of the lists (one
       # file per list, named by the SHA-256 of its URL, see
       # vouch_ros2.grants.status_list_filename); it is read first. With
-      # fetch_status_lists true, a list not on disk is fetched over HTTPS. A
-      # list that cannot be reached does not block the request.
+      # fetch_status_lists true, a list not on disk is fetched over HTTPS. By
+      # default, a list that cannot be reached does not block the request.
       status_list_dir: ""
       fetch_status_lists: true
+      # Set to true to refuse a revocable grant whose status list cannot be
+      # reached (with grant_status_unreachable), instead of falling back on
+      # max_grant_valid_seconds while offline.
+      fail_closed_on_unreachable_status: false
       # File the gate remembers accepted requests in, so a restart does not
       # forget them and a captured request cannot be sent again. Empty means
       # "<blackbox.log_path>.replay", or with no log path,

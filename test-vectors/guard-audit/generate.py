@@ -20,7 +20,7 @@ HERE = Path(__file__).resolve().parent
 NOW = "2026-12-27T08:30:00Z"
 POLICY_ID = "sha256:" + "ab" * 32
 AGENT = "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK"
-PASSPORT = {"iss": AGENT, "credentialId": "urn:uuid:3f1c9a52-6f0e-4b8e-9c2d-1a2b3c4d5e6f"}
+PASSPORT = {"issuer": AGENT, "credentialId": "urn:uuid:3f1c9a52-6f0e-4b8e-9c2d-1a2b3c4d5e6f"}
 
 ENTRIES = [
     {

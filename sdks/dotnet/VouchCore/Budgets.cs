@@ -156,7 +156,7 @@ public static class Budgets
 {
     /// <summary>A budget credential signed by the principal that grants it, as JSON text.</summary>
     /// <exception cref="VouchException">The budget cannot be made.</exception>
-    public static string BuildBudgetCredential(VouchAgent issuer, NewBudget budget)
+    public static string BuildBudgetCredential(AgentIdentity issuer, NewBudget budget)
     {
         DateTimeOffset now = budget.Now ?? DateTimeOffset.UtcNow;
         JsonObject? caps = null;

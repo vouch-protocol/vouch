@@ -161,7 +161,7 @@ def test_static_verify_without_key_accepts_a_genuine_did_key_credential_once_lis
     credential = _genuine()
     refused = Verifier.verify(credential)
     assert refused.valid is False and refused.reason == REASON_UNPINNED_DID_KEY
-    valid, passport = Verifier.verify(credential, trusted_roots=[credential["issuer"]])
+    valid, passport = Verifier.verify(credential, trusted_root=[credential["issuer"]])
     assert valid is True
     assert passport is not None and passport.intent["action"] == "read_database"
 

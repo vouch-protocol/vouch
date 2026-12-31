@@ -76,13 +76,6 @@ def get_verify_url(signature_id: str) -> str:
     return f"{domain}{path}/{signature_id}"
 
 
-def get_redirect_url(signature_id: str) -> str:
-    """
-    Alias for get_verify_url - the URL that shortlinks redirect to.
-    """
-    return get_verify_url(signature_id)
-
-
 # =============================================================================
 # Configuration Summary (for debugging)
 # =============================================================================

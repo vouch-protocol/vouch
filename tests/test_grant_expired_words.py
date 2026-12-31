@@ -6,7 +6,7 @@ from unittest import mock
 
 import pytest
 
-from vouch import Agent, timefmt
+from vouch import AgentIdentity, timefmt
 from vouch.refusals import code_for
 
 FIRST = "Delegation refused: the parent grant has expired"
@@ -17,7 +17,7 @@ ADVICE = (
 
 
 def test_delegate_under_an_expired_grant_says_when_it_ended() -> None:
-    owner, helper, other = (Agent(persist=False) for _ in range(3))
+    owner, helper, other = (AgentIdentity(persist=False) for _ in range(3))
     scope = {"action": "read", "target": "files", "resource": "reports"}
     # The grant is made at a fixed time long past, so it has ended.
     made = datetime(2026, 5, 1, 10, 0, tzinfo=timezone.utc)

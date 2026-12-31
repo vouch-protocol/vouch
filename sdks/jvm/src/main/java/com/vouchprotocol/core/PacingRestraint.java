@@ -53,12 +53,12 @@ public final class PacingRestraint {
     }
 
     /** A device's signed work record and the blinding to keep. */
-    public static String workRecord(VouchAgent device, String censusCommitment, String period, String workload, long magnitude) {
+    public static String workRecord(AgentIdentity device, String censusCommitment, String period, String workload, long magnitude) {
         return workRecord(device, censusCommitment, period, workload, magnitude, null);
     }
 
     /** {@link #workRecord} with its optional members; {@code options} may be null. */
-    public static String workRecord(VouchAgent device, String censusCommitment, String period, String workload, long magnitude, WorkRecordOptions options) {
+    public static String workRecord(AgentIdentity device, String censusCommitment, String period, String workload, long magnitude, WorkRecordOptions options) {
         WorkRecordOptions o = options == null ? new WorkRecordOptions() : options;
         Instant now = PacingCall.now(o.validFrom);
         return new PacingCall("restraint.workRecord")
@@ -308,12 +308,12 @@ public final class PacingRestraint {
     }
 
     /** The operator's signed attestation of a ceiling and a quota. */
-    public static String attestRestraint(VouchAgent operator, String accounting, long ceiling, long quota) {
+    public static String attestRestraint(AgentIdentity operator, String accounting, long ceiling, long quota) {
         return attestRestraint(operator, accounting, ceiling, quota, null);
     }
 
     /** {@link #attestRestraint} with its optional members; {@code options} may be null. */
-    public static String attestRestraint(VouchAgent operator, String accounting, long ceiling, long quota, AttestRestraintOptions options) {
+    public static String attestRestraint(AgentIdentity operator, String accounting, long ceiling, long quota, AttestRestraintOptions options) {
         AttestRestraintOptions o = options == null ? new AttestRestraintOptions() : options;
         Instant now = PacingCall.now(o.validFrom);
         return new PacingCall("restraint.attestRestraint")

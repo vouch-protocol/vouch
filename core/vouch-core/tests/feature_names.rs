@@ -20,6 +20,7 @@ use vouch_core::help::help_for as _;
 use vouch_core::hybrid::sign_dual as _;
 use vouch_core::issuance::issue_credential as _;
 use vouch_core::jcs::canonicalize as _;
+use vouch_core::job::issue as _;
 use vouch_core::keys::ed25519_to_did_key as _;
 use vouch_core::lineage::verify_equivocation_proof as _;
 use vouch_core::live_pass::verify_live_pass as _;
@@ -126,6 +127,8 @@ fn every_name_in_the_feature_list_exists() {
     #[cfg(feature = "sdk")]
     let _ = vouch_core::sdk::AgentIdentity::call;
     #[cfg(feature = "sdk")]
+    let _ = vouch_core::sdk::AgentIdentity::helper;
+    #[cfg(feature = "sdk")]
     let _ = vouch_core::sdk::AgentIdentity::issue_replica;
     #[cfg(feature = "sdk")]
     let _ = vouch_core::sdk::AgentIdentity::load_saved;
@@ -147,5 +150,7 @@ fn every_name_in_the_feature_list_exists() {
     let _ = vouch_core::sdk::Policy::load;
     #[cfg(feature = "sdk")]
     let _ = vouch_core::sdk::Rules::allow;
+    #[cfg(feature = "sdk")]
+    let _ = vouch_core::sdk::Rules::trust_key;
     let _ = vouch_core::slh::SlhDsa128KeyPair::sign;
 }
