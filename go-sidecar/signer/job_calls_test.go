@@ -575,16 +575,21 @@ func TestJobCallsACardForADIDAloneSaysWhoWasCheckedOnEd25519(t *testing.T) {
 			t.Fatal(err)
 		}
 		d := guard.CheckCall(request, signer.CheckCallOptions{})
+		// The lead's grant names the helper's key, so both of its signatures count.
 		checked := []string{lead.DID()}
-		if agent == helper {
-			checked = append(checked, helper.DID())
-		}
 		if !d.Allowed || !slices.Equal(d.OneSignature, checked) ||
 			d.Note != "only the Ed25519 signature was checked for "+strings.Join(checked, ", ") {
 			t.Fatalf("a card that names no key: %+v", d)
 		}
 	}
 	one := signer.Bool(false)
+	single, err := helper.SignCall("crm_lookup", map[string]any{"customer_id": "C1"}, signer.SignCallOptions{PostQuantum: one})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d := guard.CheckCall(single, signer.CheckCallOptions{}); d.Allowed {
+		t.Fatalf("one signature from a helper whose key the lead names: %+v", d)
+	}
 	old, err := lead.Helper([]string{"crm_lookup"}, signer.HelperOptions{PostQuantum: one})
 	if err != nil {
 		t.Fatal(err)

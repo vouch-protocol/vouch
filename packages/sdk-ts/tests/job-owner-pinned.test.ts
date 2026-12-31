@@ -124,7 +124,9 @@ describe('a helper under the default policy, with only the owner pinned', () => 
     const { owner, lead, card, lines, guardWith, ownerPin } = await setUp(false);
     const guard = guardWith({ [owner.did]: ownerPin });
     const helper = await lead.helper({ actions: ['crm_lookup'], parentCredential: card });
-    for (const [who, checked] of [[lead, [lead.did]], [helper, [lead.did, helper.did]]] as const) {
+    // The lead's grant names the helper's key, so both of its signatures count.
+    const checked = [lead.did];
+    for (const who of [lead, helper]) {
       const decision = await guard.checkCall(await who.signCall('crm_lookup', { customer_id: who.did }));
       expect(decision.allowed, JSON.stringify(decision)).toBe(true);
       expect(decision.oneSignature).toEqual(checked);
@@ -132,6 +134,8 @@ describe('a helper under the default policy, with only the owner pinned', () => 
       expect(decision.passport?.keyNamedBy).toBeUndefined();
       expect(lines.at(-1)).toContain(`[${decision.note}]`);
     }
+    const one = await helper.signCall('crm_lookup', { customer_id: 'C9' }, { postQuantum: false });
+    expect((await guard.checkCall(one)).allowed).toBe(false);
     const pinned = guardWith({ [owner.did]: ownerPin, [lead.did]: await pinOf(lead) });
     for (const who of [lead, helper]) {
       const decision = await pinned.checkCall(await who.signCall('crm_lookup', { customer_id: `${who.did}-2` }));

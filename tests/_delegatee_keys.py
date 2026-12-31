@@ -54,10 +54,17 @@ class Party:
         other.line = f"{self.did}={other.keys['mldsa']}"
         return other
 
+    def on_the_web(self, did: str) -> "Party":
+        """The same keys under a did:web name, which publishes them."""
+        other = copy.copy(self)
+        other.did = other.line = did
+        return other
+
     def seal(self, document: Dict[str, Any], both: bool = True) -> Dict[str, Any]:
         """``document`` signed again as it stands, whatever it says."""
         bare = {k: v for k, v in copy.deepcopy(document).items() if k != "proof"}
-        method = f"{self.did}#{self.did[len('did:key:') :]}"
+        own = self.did.startswith("did:key:")
+        method = f"{self.did}#{self.did[len('did:key:') :] if own else 'key-1'}"
         if both and (self.mldsa or self.slhdsa128):
             bare["proof"] = build_proof_set(
                 bare,
@@ -89,6 +96,8 @@ def signed(who: Party, intent: Dict[str, Any], held: Any, both: bool, **options:
     test can hold what no signer of ours would sign."""
     options = {"valid_seconds": 300, "valid_from": who.created, **options}
     plain = who.agent.signer.sign(intent=intent, post_quantum=False, **options)
+    if who.did != who.agent.did:
+        plain["issuer"] = plain["credentialSubject"]["id"] = who.did
     if held is not None:
         grants = held if isinstance(held, list) else [held]
         plain["credentialSubject"]["delegationChain"] = chain_links(grants, intent)

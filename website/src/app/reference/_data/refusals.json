@@ -755,6 +755,17 @@
           ]
         },
         {
+          "reason": "the signer's DID document could not be fetched, so its ML-DSA key is not known",
+          "meaning": "The call is under a job card, its signer (did:web or did:webvh) publishes its keys in a DID document, and the server could not read that document.",
+          "fix": "Make the document reachable from the server (network.didResolution), or pin both keys of the signer in trust.keys.",
+          "help": "The signer publishes its keys in a DID document, and the server could not read it, so it cannot tell which second key the signer has. Try again when the document can be reached, or pin both of the signer's keys on the server.",
+          "code": null,
+          "sources": [
+            "core/vouch-core/src/decision.rs"
+          ],
+          "newIn": "5.1.0"
+        },
+        {
           "reason": "no ML-DSA key to check the post-quantum proof with",
           "meaning": "The credential carries an ML-DSA proof, and the verifier has no ML-DSA key for the issuer. A did:key names only the Ed25519 key.",
           "fix": "Publish the ML-DSA key in the issuer's DID document, or pin it in trust.keys under mldsa.",

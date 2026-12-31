@@ -244,12 +244,14 @@ def test_a_card_that_names_no_second_key_is_checked_on_ed25519_and_says_so(caplo
     assert any(
         f"[{NOTE_ONLY_ED25519_CHECKED} {lead.did}]" in r.getMessage() for r in caplog.records
     )
-    # A helper below it: the lead's grant names its key, but nobody here can
-    # check the ML-DSA proof of that grant, so the name counts for nothing.
+    # A helper below it: the lead's grant names its key. Nobody here can check
+    # the ML-DSA proof of that grant, but the key it names is asked for.
     helper = lead.helper(actions=[ACTION], parent_credential=card)
     below = guard.check_call(helper.sign_call(ACTION, customer_id="C2"))
-    assert below.allowed and below.one_signature == (lead.did, helper.did)
+    assert below.allowed and below.one_signature == (lead.did,)
     assert below.passport.key_named_by is None
+    single = helper.sign_call(ACTION, customer_id="C5", post_quantum=False)
+    assert not guard.check_call(single).allowed
     # The lead's key pinned here: both proofs of both of them are checked.
     pinned = _guard(owner, store, more=(lead,))
     for who, n in ((lead, 3), (helper, 4)):
@@ -457,11 +459,11 @@ def test_an_unpinned_lead_that_signs_both_proofs_is_taken_and_the_answer_says_so
     stripped = copy.deepcopy(both)
     stripped["credential"]["proof"] = both["credential"]["proof"][0]
     assert not guard.check_call(stripped).allowed
-    # A helper whose grant and call carry both.
+    # A helper whose grant and call carry both, with its key named by the grant.
     helper = lead.helper(actions=["look_up_customer"], post_quantum=True)
     made = helper.sign_call("look_up_customer", customer_id="C1", post_quantum=True)
     decision = guard.check_call(made)
-    assert decision.allowed and decision.one_signature == (lead.did, helper.did)
+    assert decision.allowed and decision.one_signature == (lead.did,)
 
 
 @pytest.mark.parametrize("both", [False, True])

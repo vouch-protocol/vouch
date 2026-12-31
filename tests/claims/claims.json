@@ -4069,6 +4069,19 @@
       ]
     },
     {
+      "id": "changelog-a-did-document-out-of-reach-is-refused",
+      "source": "CHANGELOG.md",
+      "text": "An agent with a `did:web` or `did:webvh` name publishes its keys in a DID document: when your server cannot get that document, the call is refused, unless you pin both of the agent's keys.",
+      "tests": [
+        "core/vouch-core/src/job_pq_tests.rs::a_did_document_that_is_not_here_is_no_word_that_it_names_no_key",
+        "tests/test_delegatee_keys_vector.py::test_the_guard_gives_the_answer"
+      ],
+      "languages": [
+        "rust",
+        "python"
+      ]
+    },
+    {
       "id": "cl-job-report-2",
       "source": "CHANGELOG.md",
       "text": "An agent's own code can report what it refused itself: `VitalsJobStore.self_report(agent, card, refused)`.",
@@ -11342,6 +11355,19 @@
       ]
     },
     {
+      "id": "spec-a-key-named-on-ed25519-is-asked-for",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "A key that such a grant names for its agent makes that agent's proof under the key REQUIRED all the same, and it says nothing more: a verifier MUST NOT report the key as known from the grant, nor take it as its own knowledge of the agent.",
+      "tests": [
+        "core/vouch-core/src/job_pq_tests.rs::a_key_named_on_an_ed25519_proof_is_asked_for_and_vouches_for_nobody",
+        "tests/test_delegatee_keys_vector.py::test_the_guard_gives_the_answer"
+      ],
+      "languages": [
+        "rust",
+        "python"
+      ]
+    },
+    {
       "id": "sp-vitals-keys-given-first",
       "source": "docs/specs/w3c-cg-report.md",
       "text": "A key the verifier was given itself for that service comes first, and a card that names another one is refused.",
@@ -14619,6 +14645,19 @@
         "tests/test_wave2_h1m1.py::test_a_newer_session_supersedes_the_head"
       ],
       "languages": [
+        "python"
+      ]
+    },
+    {
+      "id": "spec-a-missing-did-document-under-a-card-is-refused",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "When the signer's DID is one that publishes its keys in a DID document, and the verifier holds no ML-DSA key for it, a verifier MUST refuse the call when that document is not available.",
+      "tests": [
+        "core/vouch-core/src/job_pq_tests.rs::a_did_document_that_is_not_here_is_no_word_that_it_names_no_key",
+        "tests/test_delegatee_keys_vector.py::test_the_guard_gives_the_answer"
+      ],
+      "languages": [
+        "rust",
         "python"
       ]
     },

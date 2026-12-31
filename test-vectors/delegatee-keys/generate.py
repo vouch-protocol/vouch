@@ -435,6 +435,48 @@ def guards() -> List[Dict[str, Any]]:
     add("good-a-card-that-names-no-key-and-a-pin", call(lead, bare, **under), pinned=[lead])
     add("a-card-with-a-key-added-on-the-way", call(lead, {**card, "proof": bare["proof"]}, **under))
     add("a-call-with-a-key-of-its-own", call(borrowed, part, **under))
+    # A card that names no key of the lead: its grant counts on Ed25519 alone.
+    # The key it names for the helper is asked for all the same, and so on
+    # down the chain.
+    below = grant(lead, helper, bare, **job)
+    add("good-a-helper-named-below-a-bare-card", call(helper, below, **under))
+    add(
+        "a-helper-named-below-a-bare-card-with-one-signature",
+        call(helper, below, **under, both=False),
+    )
+    add("a-helper-named-below-a-bare-card-with-another-key", call(borrowed, below, **under))
+    add("a-named-helper-below-a-bare-card", call(helper, below, **under), [helper])
+    below = grant(lead, helper, bare, both=False, **job)
+    add("good-a-helper-named-on-ed25519-alone", call(helper, below, **under))
+    add(
+        "a-helper-named-on-ed25519-alone-with-one-signature",
+        call(helper, below, **under, both=False),
+    )
+    last = Party()
+    below = grant(helper, last, grant(lead, helper, bare, **job), **job)
+    add("good-a-second-helper-named-below-a-bare-card", call(last, below, **under))
+    add(
+        "a-second-helper-named-below-a-bare-card-with-one-signature",
+        call(last, below, **under, both=False),
+    )
+    below = grant(helper, last, grant(lead, helper, bare, **job), both=False, **job)
+    add("a-helper-named-below-a-bare-card-grants-with-one-signature", call(last, below, **under))
+    # An agent that publishes its keys in a DID document, which this server
+    # does not get: only a pin with both keys will do.
+    web = lead.on_the_web("did:web:agent.example")
+    away = {"more": {"network": {"didResolution": False}}}
+    for_web = signed(owner, {**older, "delegatee": web.did}, None, True, valid_seconds=3600)
+    half = {**away["more"], "trust": {"roots": [owner.did], "keys": {}}}
+    half["trust"]["keys"] = {owner.did: owner.pin(), web.did: web.pin(mldsa=False)}
+    made_both = call(web, for_web, **under)
+    for name, both in (("", True), ("-and-one-signature", False)):
+        made = call(web, for_web, **under, both=both)
+        add(f"a-did-document-that-is-not-there{name}", made, more=half)
+    add("good-a-did-document-that-is-not-there-and-both-pins", made_both, pinned=[web], **away)
+    below = grant(web, helper, for_web, **job)
+    add("a-grant-whose-did-document-is-not-there", call(helper, below, **under), more=half)
+    below = call(helper, below, **under)
+    add("good-a-grant-whose-did-document-is-not-there-and-both-pins", below, pinned=[web], **away)
     # One signature is enough where no grant names a key: under a pinned
     # owner's card, or where the policy says so.
     lax = {"credential": {"requirePostQuantum": False}}

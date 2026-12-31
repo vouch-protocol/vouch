@@ -561,6 +561,11 @@ agent's ML-DSA key, and both signatures are checked. When the owner is not
 pinned this way, the guard refuses the call, and its log says which key to add.
 A key that a card, a grant or the policy names always needs its signature.
 
+A key that a grant does name always needs its signature, also when the card
+above it names none. An agent with a `did:web` or `did:webvh` name publishes
+its keys in a DID document: when your server cannot get that document, the call
+is refused, unless you pin both of the agent's keys.
+
 An owner who wants one signature for every call says so in the policy, with
 `"credential": {"requirePostQuantum": false}`. The card is then made for the
 agent's DID alone, and `helper` and `sign_call` get `post_quantum=False`

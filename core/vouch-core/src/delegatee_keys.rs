@@ -18,7 +18,10 @@
 //!   job card names for its own signer is no such key.
 //! * A key the server was given for the same DID stands first. When the two
 //!   differ, the chain is refused ([`REASON_KEY_MISMATCH`]).
-//! * It makes that proof required of its holder, as a given key does.
+//! * It makes that proof required of its holder, as a given key does. Under a
+//!   card from a pinned owner, where a grant may count on its Ed25519 proof
+//!   alone, the key such a grant names does this and no more
+//!   ([`DelegateeKeys::only_asked`]).
 //! * It is good inside this one chain: for the holder's next grant or call,
 //!   and for the holder's own status lists. Nothing else is told of it.
 
@@ -49,6 +52,10 @@ pub struct DelegateeKeys {
     pub slhdsa128: Option<Vec<u8>>,
     /// Who named them: the DID that signed the grant.
     pub by: String,
+    /// The grant that names them counts on its Ed25519 proof alone. The
+    /// holder's proofs under them are then asked for, and vouch for nothing:
+    /// not for the keys its own grants name, nor for who the holder is.
+    pub only_asked: bool,
 }
 
 /// The keys the grants of one chain name, by the DID each is for. No DID
@@ -152,11 +159,14 @@ pub(crate) fn differ(given: Option<&Vec<u8>>, named: &Option<Vec<u8>>) -> bool {
 /// Read the keys a grant names, once the grant has verified, into `named`.
 /// `post_quantum` says that a post-quantum proof of the grant verified with a
 /// key that was known before the grant was read; without it the grant names
-/// nothing. `Err` when a key given for the same agent is another one.
+/// nothing, unless `ask_anyway` is set: then what it names is asked for and no
+/// more ([`DelegateeKeys::only_asked`]). `Err` when a key given for the same
+/// agent is another one.
 pub(crate) fn note(
     named: &mut NamedKeys,
     grant: &Value,
     post_quantum: bool,
+    ask_anyway: bool,
     given_mldsa: Option<&BTreeMap<String, Vec<u8>>>,
     given_slhdsa128: Option<&BTreeMap<String, Vec<u8>>>,
 ) -> core::result::Result<(), &'static str> {
@@ -164,7 +174,7 @@ pub(crate) fn note(
     let Some(delegatee) = intent.get("delegatee").and_then(Value::as_str) else {
         return Ok(());
     };
-    if !post_quantum || shape_problem(intent).is_some() {
+    if !(post_quantum || ask_anyway) || shape_problem(intent).is_some() {
         return Ok(());
     }
     let Some(mut keys) = read(intent) else {
@@ -181,6 +191,7 @@ pub(crate) fn note(
     keys.by = crate::credentials::issuer_did(grant)
         .unwrap_or_default()
         .into();
+    keys.only_asked = !post_quantum;
     named.insert(delegatee.into(), keys);
     Ok(())
 }
@@ -212,6 +223,7 @@ pub(crate) fn note_verified(
         &mut found,
         grant,
         held && known,
+        false,
         given_mldsa,
         given_slhdsa128,
     )?;
@@ -259,6 +271,7 @@ pub fn note_json(request: &Value) -> Result<Value> {
                 mldsa: raw("mldsa")?,
                 slhdsa128: raw("slhdsa128")?,
                 by: entry["by"].as_str().unwrap_or_default().into(),
+                only_asked: false,
             };
             out.insert(did.clone(), keys);
         }
@@ -293,6 +306,24 @@ pub(crate) fn required(named: &NamedKeys, did: &str) -> hybrid::Required {
         mldsa: keys.is_some_and(|k| k.mldsa.is_some()),
         mldsa_levels: 0,
         slhdsa128: keys.is_some_and(|k| k.slhdsa128.is_some()),
+    }
+}
+
+/// Which of `did`'s keys the server has from a grant that only asks for the
+/// proof ([`DelegateeKeys::only_asked`]), with none given for `did`.
+pub(crate) fn only_asked(
+    named: &NamedKeys,
+    did: &str,
+    given_mldsa: Option<&BTreeMap<String, Vec<u8>>>,
+    given_slhdsa128: Option<&BTreeMap<String, Vec<u8>>>,
+) -> hybrid::Required {
+    let asked = named.get(did).is_some_and(|keys| keys.only_asked);
+    let given = |keys: Option<&BTreeMap<_, _>>| keys.is_some_and(|k| k.contains_key(did));
+    hybrid::Required {
+        post_quantum: false,
+        mldsa: asked && !given(given_mldsa),
+        mldsa_levels: 0,
+        slhdsa128: asked && !given(given_slhdsa128),
     }
 }
 

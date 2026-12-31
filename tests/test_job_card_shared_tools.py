@@ -1254,8 +1254,12 @@ def test_a_replica_under_no_card_signs_as_before_and_under_its_grant_when_given(
 
 
 def test_a_replica_of_a_helper_works_under_the_card(job, kind):
-    replica, _ = issue_replica_identity(job.first, post_quantum=False)
     ran: List[Any] = []
+    # The lead's grant names the helper's key, so its grant needs both proofs.
+    single, _ = issue_replica_identity(job.first, post_quantum=False)
+    (tool,) = kind.sign([kind.make(_send_email(ran))], signer=single, guard=job.guard)
+    assert "was not run" in _said(kind, tool, {"to": "asha@acme.com"}) and not ran
+    replica, _ = issue_replica_identity(job.first)
     (tool,) = kind.sign([kind.make(_send_email(ran))], signer=replica, guard=job.guard)
     kind.run(tool, {"to": "asha@acme.com"})
     assert len(ran) == 1

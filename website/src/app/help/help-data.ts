@@ -1849,6 +1849,8 @@ The only setup is your own pin, with both keys, as shown above. The guard reads 
 
 A helper made with 5.0.0, or a card for a DID alone, names no second key. Under a card whose owner is pinned with both keys, the guard then checks that agent's Ed25519 signature. The log and the answer (\`one_signature\`, \`oneSignature\` in TypeScript) name the agent. Make the helper or the card again, or pin the agent's ML-DSA key, and both signatures are checked. When the owner is not pinned this way, the guard refuses the call, and its log says which key to add.
 
+A key that a grant does name always needs its signature, also when the card above it names none. An agent with a \`did:web\` or \`did:webvh\` name publishes its keys in a DID document: when your server cannot get that document, the call is refused, unless you pin both of the agent's keys.
+
 To take one signature for every call, set \`"credential": {"requirePostQuantum": false}\` in the policy, make the card for the agent's DID alone, and pass \`post_quantum=False\` to \`helper\` and \`sign_call\`.
 
 A call can also fail because the policy has no ML-DSA key for a \`did:key\` it trusts. The guard's log line then says so and shows the \`trust.keys\` entry to add. The caller is not told.

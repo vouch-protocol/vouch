@@ -648,7 +648,8 @@ pub(crate) fn check_grant_naming(
         delegatee_keys::note(
             named,
             grant,
-            trusted_post_quantum(&carried, &keys),
+            trusted_post_quantum(&carried, &keys, hybrid::Required::default()),
+            false,
             Some(&known.mldsa),
             Some(&known.slhdsa128),
         )?;
@@ -660,10 +661,16 @@ pub(crate) fn check_grant_naming(
 
 /// Whether a verified grant carries a post-quantum proof checked with a key
 /// that did not come from the grant itself.
-fn trusted_post_quantum(carried: &[hybrid::Suite], keys: &GrantIssuerKeys) -> bool {
+fn trusted_post_quantum(
+    carried: &[hybrid::Suite],
+    keys: &GrantIssuerKeys,
+    only_asked: hybrid::Required,
+) -> bool {
     carried.iter().any(|suite| match suite.mldsa_level() {
-        Some(_) => keys.mldsa.is_some() && !keys.mldsa_from_card,
-        None => *suite == hybrid::Suite::Slhdsa128 && keys.slhdsa128.is_some(),
+        Some(_) => keys.mldsa.is_some() && !keys.mldsa_from_card && !only_asked.mldsa,
+        None => {
+            *suite == hybrid::Suite::Slhdsa128 && keys.slhdsa128.is_some() && !only_asked.slhdsa128
+        }
     })
 }
 
@@ -1134,6 +1141,15 @@ fn walk_links(
             *cause = Some(hybrid::CAUSE_KEY_NOT_KNOWN);
             return Some(crate::decision::MISSING_MLDSA_KEY.into());
         }
+        // Where the Ed25519 proof may decide, the document that could name an
+        // ML-DSA key has to be here: its absence is no word that there is none.
+        if index > 0
+            && opts.mldsa_may_be_unchecked
+            && crate::decision::document_missing(link_issuer, opts.grant_documents, opts.mldsa_keys)
+        {
+            *cause = Some(crate::decision::REASON_NO_DOCUMENT);
+            return Some("delegation_issuer_key_unresolved".into());
+        }
         // Below a job card, an ML-DSA proof with no key known for its signer
         // is not checked: the Ed25519 proof decides.
         let alone = (index > 0
@@ -1206,10 +1222,13 @@ fn walk_links(
         }
         // The grant holds, so what it names for its delegatee counts for the
         // link below, or for the call.
+        let only_asked =
+            delegatee_keys::only_asked(named, link_issuer, opts.mldsa_keys, opts.slhdsa_keys);
         if let Err(reason) = delegatee_keys::note(
             named,
             grant,
-            trusted_post_quantum(&carried, &keys),
+            trusted_post_quantum(&carried, &keys, only_asked),
+            opts.mldsa_may_be_unchecked,
             opts.mldsa_keys,
             opts.slhdsa_keys,
         ) {

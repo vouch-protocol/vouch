@@ -53,6 +53,10 @@ use crate::time::{
 
 /// The refusal when the issuer's key cannot be established.
 pub const REASON_NO_KEY: &str = "no key to check the signature with";
+/// Under a pinned owner's card: the signer publishes its keys in a DID
+/// document, the server has no ML-DSA key for it, and the document is not here.
+pub const REASON_NO_DOCUMENT: &str =
+    "the signer's DID document could not be fetched, so its ML-DSA key is not known";
 /// A proof set carries an ML-DSA proof, and no ML-DSA key was found for it.
 /// It lives here so the no_std build has it too.
 pub const REASON_NO_MLDSA_KEY: &str = "no ML-DSA key to check the post-quantum proof with";
@@ -225,8 +229,10 @@ pub struct DecisionInput {
     /// is in `mldsa_keys` with the very key the card names, and nothing asks
     /// for a post-quantum proof of the signer, an ML-DSA proof below the card
     /// with no key known for its signer does not refuse: the Ed25519 proof is
-    /// checked, and [`Decision::one_signature`] names the signer. The card
-    /// itself always needs both proofs. False by default.
+    /// checked, and [`Decision::one_signature`] names the signer. A key that
+    /// a grant names is asked for all the same, and so is the DID document of
+    /// a signer that has one ([`REASON_NO_DOCUMENT`]). The card itself always
+    /// needs both proofs. False by default.
     pub mldsa_may_be_unchecked_under_card: bool,
     /// The server's own revoked list, or the refusal of one it cannot use:
     /// then every credential is refused.
@@ -1179,6 +1185,19 @@ fn may_leave_mldsa_unchecked(input: &DecisionInput) -> bool {
         && crate::job::card_names_the_key_of(&input.credential, |owner| {
             input.mldsa_keys.get(owner).cloned()
         })
+}
+
+/// Whether `did` publishes its keys in a DID document that is not at hand, and
+/// no ML-DSA key was given for it. Whoever stopped the fetch must not hide the
+/// ML-DSA key in it.
+pub(crate) fn document_missing(
+    did: &str,
+    documents: Option<&BTreeMap<String, Value>>,
+    mldsa_keys: Option<&BTreeMap<String, Vec<u8>>>,
+) -> bool {
+    has_did_document(did)
+        && !documents.is_some_and(|all| all.contains_key(did))
+        && !mldsa_keys.is_some_and(|all| all.contains_key(did))
 }
 
 /// The credential with its Ed25519 proof only, when it carries that and an
@@ -2152,6 +2171,15 @@ pub fn decide(input: &DecisionInput) -> Result<Decision> {
     if input.slhdsa128_public_key.is_some() {
         own.slhdsa128 = keys.slhdsa128.clone();
     }
+    if mldsa_may_be_unchecked
+        && input.mldsa_public_key.is_none()
+        && document_missing(&issuer, Some(&input.documents), Some(&input.mldsa_keys))
+    {
+        return Ok(Decision {
+            cause: Some(REASON_NO_DOCUMENT),
+            ..Decision::refuse(REASON_NO_DOCUMENT)
+        });
+    }
     let unchecked = mldsa_may_be_unchecked
         && !required.any()
         && input
@@ -2297,7 +2325,7 @@ pub fn decide(input: &DecisionInput) -> Result<Decision> {
     }
 
     let mut passport = passport(cred, &grants);
-    if !own_post_quantum(cred, &own) && own_post_quantum(cred, &keys) {
+    if !named.only_asked && !own_post_quantum(cred, &own) && own_post_quantum(cred, &keys) {
         // Whoever reads the passport can tell that this server has the
         // caller's post-quantum key from a grant, and whose grant it was.
         passport["keyNamedBy"] = json!(named.by);

@@ -3148,6 +3148,7 @@ fn refused_detail(reason: &str, detail: Option<&str>) -> Option<String> {
 const FIXED_NOTES: &[&str] = &[
     "a post-quantum proof is missing",
     "a proof whose key is not known",
+    crate::decision::REASON_NO_DOCUMENT,
     "a status list URL is https with no user name or password",
     "build the guard with spiffe=SpiffeBindings(...)",
     "host not in fetchHosts",

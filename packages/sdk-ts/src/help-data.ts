@@ -64,6 +64,7 @@ export const REASONS: ReadonlyArray<readonly [string, string]> = [
   ["binding_lifetime_too_long", "The binding is valid for longer than the 30 days a binding may last. Sign it again with a shorter lifetime."],
   ["binding_names_another_agent", "The binding is for a different agent than the one asked about. Use the binding the credential's signer made for itself."],
   ["no key to check the signature with", "The verifier has no key for the credential's issuer, so it cannot check the signature. Let the verifier look up the issuer's identity document, or pass the issuer's public key from a source you trust."],
+  ["the signer's DID document could not be fetched, so its ML-DSA key is not known", "The signer publishes its keys in a DID document, and the server could not read it, so it cannot tell which second key the signer has. Try again when the document can be reached, or pin both of the signer's keys on the server."],
   ["the chain's starting point is not trusted: run `vouch trust <root DID>`", "The grant chain starts with an identity this verifier has not been told to trust. Get a credential whose chain starts with someone it already trusts, or ask its owner to decide whether to trust this starting point."],
   ["the chain's starting point is not trusted: run `vouch trust <root DID>` (it is not one of the trusted roots)", "The grant chain starts with an identity that is not one of this verifier's trusted starting points. Get a credential whose chain starts with one of them, or ask the verifier's owner to decide whether to trust this one."],
   ["the chain's starting point is not trusted: pass trusted roots", "A grant chain was checked with no trusted starting points given, so it cannot be accepted. Pass the starting points you already trust to the chain check."],
@@ -890,6 +891,7 @@ export const GRANT_CODES: ReadonlyArray<
   readonly [string, (typeof REFUSAL_CODES)[number] | null]
 > = [
   ["no key to check the signature with", "link_signature_invalid"],
+  ["the signer's DID document could not be fetched, so its ML-DSA key is not known", "link_signature_invalid"],
   ["the credential expired", "outside_validity_window"],
   ["the credential is not yet valid", "outside_validity_window"],
   ["a proof is not an object", "link_signature_invalid"],
