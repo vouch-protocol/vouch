@@ -1197,7 +1197,7 @@ static void wrapped_tools_work_under_a_job_card() {
   check(intent_of(call, "target") == "files", "the target comes from the card");
   check(intent_of(call, "resource") == vouch::job::call_resource(f.card_id, customer("C1")),
         "the call signs the hash of its own arguments");
-  check(proof_count(Json::parse(call)) == 1, "a call under a card is signed with Ed25519 alone");
+  check(proof_count(Json::parse(call)) == 2, "a lead's call under its card is signed with both keys");
   check(f.check_request("crm_lookup", customer("C1"), call) == "allowed", "the lead's call runs");
   // A template says nothing under a card: the call signs its own arguments.
   vouch::SignToolsOptions templated;
@@ -1358,7 +1358,7 @@ static void a_lead_keeps_its_own_tool_calls() {
   check(intent_of(run_tool(f.agent, "crm_lookup", R"({"id":"r/1"})", elsewhere), "resource") == "r/1",
         "the same action at another server is not one for the card");
   const std::string call = run_tool(f.agent, "crm_lookup", customer("C1"));
-  check(proof_count(Json::parse(call)) == 1 && f.check_request("crm_lookup", customer("C1"), call) == "allowed",
+  check(proof_count(Json::parse(call)) == 2 && f.check_request("crm_lookup", customer("C1"), call) == "allowed",
         "what the card is for is signed under it");
   check(!thrown([&] { f.agent.sign("read", "db", "r/1"); }).empty(), "sign stays under the card");
   check(!thrown([&] { f.agent.delegate(f.owner.did(), "read", "db", "r"); }).empty(), "and so does delegate");
@@ -1456,15 +1456,11 @@ static void a_part_of_a_card_is_handed_on_as_a_chain() {
   for (const vouch::AgentIdentity& who : {helper, f.agent}) {
     const vouch::AgentIdentity worker = vouch::AgentIdentity::create();
     const std::string chain = who.delegate(worker.did(), "crm_lookup", "files", on_card);
-    check(proof_count(Json::parse(chain).as_list().back()) == 1, "a part of a card is signed with Ed25519 alone");
+    check(proof_count(Json::parse(chain).as_list().back()) == 2, "a part of a card is signed with both keys");
     vouch::SignCallOptions under;
     under.parent_credential = chain;
     const vouch::Decision decision = f.guard->check_call(worker.sign_call("crm_lookup", customer("C1"), under));
     check(decision.allowed(), "the worker signs with the chain: " + ToolJob::code(decision));
-    vouch::DelegateOptions both;
-    both.post_quantum = true;
-    check(proof_count(Json::parse(who.delegate(worker.did(), "crm_lookup", "files", on_card, both)).as_list().back()) == 2,
-          "both proofs when asked for");
   }
   check(!thrown([&] { helper.delegate(f.owner.did(), "send_email", "files", on_card); }).empty(),
         "an action the helper does not have is not handed on");

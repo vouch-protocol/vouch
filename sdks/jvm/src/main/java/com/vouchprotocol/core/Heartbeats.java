@@ -109,7 +109,10 @@ final class Heartbeats {
     private static final class Beats {
         final HeartbeatSession session;
         volatile String livePass;
-        boolean resend;
+        volatile boolean resend;
+        // Its lock is taken before the session's own.
+        final Object jobLock = new Object();
+        JobBeats job;
         // The rest is read and written under the lock of BEATS.
         boolean onTimer;
         boolean stopped;
@@ -121,8 +124,27 @@ final class Heartbeats {
         }
     }
 
+    /** What the heartbeats keep for the job card they run under, in memory only. */
+    private static final class JobBeats {
+        final Object card;
+        final String vitals;
+        final VitalsJobStore store;
+        final Consumer<String> onProblem;
+        Map<String, Object> key; // the session's key, as job.sessionKeyFor gives it
+        Object held; // the latest job pass
+
+        JobBeats(Object card, String vitals, VitalsJobStore store, Consumer<String> onProblem) {
+            this.card = card;
+            this.vitals = vitals;
+            this.store = store;
+            this.onProblem = onProblem;
+        }
+    }
+
     private static final Map<String, Beats> BEATS = new HashMap<>();
     private static final Map<String, String> ENDED = new HashMap<>();
+    // The key of each of those that had one.
+    private static final Map<String, Map<String, Object>> ENDED_KEYS = new HashMap<>();
 
     private static Beats beatsFor(AgentIdentity agent, Object to) {
         Beats beats = BEATS.get(agent.did());
@@ -149,6 +171,25 @@ final class Heartbeats {
 
     static void start(AgentIdentity agent, String did, Function<String, String> send, double every,
             Consumer<String> onProblem) {
+        start(agent, did, send, every, onProblem, null);
+    }
+
+    /** {@link AgentIdentity#startHeartbeatsAt(String, AgentIdentity.HeartbeatsAtOptions)}. */
+    static void startAt(AgentIdentity agent, String url, AgentIdentity.HeartbeatsAtOptions options) {
+        Object card = agent.heldChain(options.card).get(0);
+        String context = Job.passContext(GuardNative.write(card));
+        if (context == null) {
+            throw new AgentIdentity.AgentIdentityException(
+                    "the job card is not counted at a vitals service (countedAt.vitals)");
+        }
+        String vitals = JsonReader.string(JsonReader.object(context), "vitals");
+        VitalsJobStore store = new VitalsJobStore(url, vitals, vitals, null, 10_000, options.network);
+        start(agent, vitals, heartbeat -> GuardNative.write(store.post("/heartbeat", JsonReader.objectStrict(heartbeat))),
+                options.every, options.onProblem, new JobBeats(card, vitals, store, options.onProblem));
+    }
+
+    private static void start(AgentIdentity agent, String did, Function<String, String> send, double every,
+            Consumer<String> onProblem, JobBeats job) {
         checkEvery(every);
         Beats beats;
         synchronized (BEATS) {
@@ -157,6 +198,10 @@ final class Heartbeats {
                 throw new AgentIdentity.AgentIdentityException("This agent's heartbeats already run on a timer");
             }
             beats.onTimer = true;
+            if (job != null) {
+                job.key = ENDED_KEYS.get(agent.did());
+                beats.job = job;
+            }
         }
         tell(onProblem, beat(beats, send));
         synchronized (BEATS) {
@@ -192,6 +237,11 @@ final class Heartbeats {
     private static String beat(Beats beats, Function<String, String> send) {
         String heartbeat;
         try {
+            if (!beats.resend) {
+                synchronized (beats.jobLock) {
+                    if (beats.job != null) beats.job.key = beats.session.keyFor(beats.job.card, beats.job.key);
+                }
+            }
             heartbeat = beats.resend ? beats.session.retry() : beats.session.build();
         } catch (Throwable e) {
             return String.valueOf(e.getMessage());
@@ -243,9 +293,94 @@ final class Heartbeats {
             }
         }
         String ended = beats.session.sessionId();
+        Map<String, Object> key = lastJobBeat(beats, ended);
         synchronized (BEATS) {
             ENDED.put(agent.did(), ended);
+            if (key != null) ENDED_KEYS.put(agent.did(), key);
         }
+    }
+
+    // The session's signed last heartbeat, best effort: without it the session
+    // lapses as before. Gives back the session's key, when it had one.
+    private static Map<String, Object> lastJobBeat(Beats beats, String session) {
+        synchronized (beats.jobLock) {
+            JobBeats job = beats.job;
+            beats.job = null;
+            if (job == null || job.key == null || !session.equals(job.key.get("sessionId"))) return null;
+            if (beats.session.intervalIndex() > 0 && !beats.resend) {
+                try {
+                    job.store.post("/heartbeat", JsonReader.objectStrict(beats.session.build(true)));
+                } catch (RuntimeException ignored) {
+                    // Nobody waits for this answer.
+                }
+            }
+            return job.key;
+        }
+    }
+
+    private static Beats running(AgentIdentity agent) {
+        synchronized (BEATS) {
+            return BEATS.get(agent.did());
+        }
+    }
+
+    static String jobPass(AgentIdentity agent) {
+        Beats beats = running(agent);
+        if (beats == null) return null;
+        JobBeats job;
+        String problem;
+        synchronized (beats.jobLock) {
+            job = beats.job;
+            if (job == null || job.key == null) return null;
+            try {
+                Object pass = askJobPass(agent, job, beats.session.sessionId());
+                return pass == null ? null : GuardNative.write(pass);
+            } catch (RuntimeException e) {
+                problem = "the vitals service gave no job pass: " + e.getMessage();
+            }
+        }
+        tell(job.onProblem, problem);
+        return null;
+    }
+
+    private static Object askJobPass(AgentIdentity agent, JobBeats job, String session) {
+        Map<String, Object> asked = Job.ask("job.passAsk", "agent", agent.did(), "sessionId", session, "key", job.key,
+                "card", job.card, "held", job.held, "vitals", job.vitals, "now", now());
+        if (asked.get("signingInput") == null) return asked.get("jobPass");
+        Map<String, Object> sent = Job.ask("job.passSend", "request", asked.get("request"), "signature",
+                sign(agent, asked.get("signingInput")), "card", job.card);
+        Map<String, Object> answer = job.store.post("/job-pass", sent.get("body"));
+        Object pass = Job.ask("job.passTake", "answer", answer, "agent", agent.did(), "key", job.key, "card", job.card)
+                .get("jobPass");
+        if (!(pass instanceof Map)) {
+            Object reasons = answer.get("reasons");
+            boolean said = reasons instanceof java.util.List && !((java.util.List<?>) reasons).isEmpty();
+            throw new AgentIdentity.AgentIdentityException(said ? String.valueOf(((java.util.List<?>) reasons).get(0))
+                    : "its answer holds no pass for this agent");
+        }
+        job.held = pass;
+        return pass;
+    }
+
+    static String sessionProof(AgentIdentity agent, String credential) {
+        Beats beats = running(agent);
+        if (beats == null) return null;
+        Object seed;
+        synchronized (beats.jobLock) {
+            if (beats.job == null || beats.job.key == null) return null;
+            seed = beats.job.key.get("sessionSeed");
+        }
+        return GuardNative.write(Job.ask("job.sessionProofBuild", "call", JsonReader.objectStrict(credential),
+                "sessionSeed", seed, "created", now()).get("sessionProof"));
+    }
+
+    /**
+     * What goes with a call under a job card that a vitals service counts: its
+     * job pass and its session proof, each null when there is none.
+     */
+    static String[] passesFor(AgentIdentity agent, String credential) {
+        if (running(agent) == null || Job.passContext(credential) == null) return new String[2];
+        return new String[] {jobPass(agent), sessionProof(agent, credential)};
     }
 
     static String livePass(AgentIdentity agent) {

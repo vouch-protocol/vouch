@@ -138,6 +138,39 @@ A refusal throws a `RefusedError`. Its `help` says what the caller can do next. 
 
 The guard also takes a revocation registry, authority epochs, SPIFFE bindings and a span hook, and checks agent cards (`checkAgentCard`), OpenAI tool calls (`checkOpenAIToolCall`) and Hasura requests (`HasuraWebhook`).
 
+## Check an HTTP request (new in 5.1.0)
+
+This runs on your server, before the handler. The request must bring a credential in the `Vouch-Credential` header that names this action and this exact request. It gives the same answers as the Python and TypeScript guards, and the refusal to send back (401, 403, 413 or 503).
+
+```swift
+let call = HttpCall(method: "POST", scheme: "https", target: target, headers: headers,
+    readBody: { max in body.prefix(max + 1) })
+let d = HttpGuard(gate).check(call, try HttpRoute(action: "charge"))
+guard d.allowed else { return respond(d.status, d.contentType, d.body) }
+```
+
+Give the handler `d.requestBody`, the bytes that were checked.
+
+To hold a spending cap to what a request spends, name the amount and say where it is:
+
+```swift
+// POST /pay/5: the path says it.
+try HttpRoute(action: "pay", params: ["total": "5"], amount: "path:total")
+// POST /charge with {"total": 5}: the JSON body says it.
+try HttpRoute(action: "charge", amount: "body:total")
+```
+
+A few things to know:
+
+- `target` is the path and query as the client sent them, with the whole path. A router that takes a prefix off, such as `/admin`, still counts: a credential for `/x` does not open `/admin/x`.
+- `path:total` is a path parameter in `params`, and `body:total` is a member of the JSON body. Write the place your handler reads. Plain `total` works too, and the guard then looks in the path, then in the JSON body, or in the query on a `GET`. When it reads the amount outside the path, it logs once what to write. For the query, write `query:total`, and read it from the query and nowhere else. A request that also says the amount somewhere else, or under a name such as `Total`, `[total]` or `order.total`, is refused.
+- Beside an amount in the URL, a body the guard cannot look into, such as an upload, is refused. Set `bodyHasNoAmount: true` when the handler never takes the amount from the body.
+- On a route with an amount, the query and a form may each have at most 500 parts, and a `GET` has no body. Some servers read no further than that.
+- Give `readBody` for every request, also for a `GET`. A body that cannot be read is refused.
+- A resource such as `files/{path...}` could not work. `HttpRoute` throws.
+
+To read the caller's workload from its mTLS client certificate, build the guard with a `PeerCertificate` (below) and pass `peerCertificate:` to `HttpCall`, the chain your TLS layer verified.
+
 ## Stop an agent from code (new in 5.0.0)
 
 Something went wrong with an agent, and you want it out now. A guard can stop it for you, and let it in again later.
@@ -490,7 +523,9 @@ let customer = try tools["crm_lookup"]!(#"{"customer_id":"C1"}"#)
 
 `helper.call(session, "crm_lookup", arguments: arguments)` does the same for a tool on a guarded MCP server.
 
-A call the card does not allow, or outside the helper's own grant, is not signed and does not run. Each call carries the signatures that `signCall` gives it. Pass `postQuantum: true` to send both. A grant you pass in (`parentCredential`) is used first, then the one the helper holds, then the one `VOUCH_GRANT` names. With `guard`, the guard checks and counts each call before the function runs. Leave it out when the tool's server has a guard of its own, or the call is counted twice. A tool with a guard inside another one with a guard: the same guard checks and counts the call once, and two different guards both check it, so the tool runs only when both say yes. Guards that share a job store count the call once, and guards with a store each count it in each.
+A call the card does not allow, or outside the helper's own grant, is not signed and does not run. Each call carries both signatures, Ed25519 and ML-DSA. A helper made with a new key while the job runs signs with Ed25519 alone, unless you set `postQuantum: true`. `postQuantum: false` signs with Ed25519 alone. A grant you pass in (`parentCredential`) is used first, then the one the helper holds, then the one `VOUCH_GRANT` names. With `guard`, the guard checks and counts each call before the function runs. Leave it out when the tool's server has a guard of its own, or the call is counted twice. A tool with a guard inside another one with a guard: the same guard checks and counts the call once, and two different guards both check it, so the tool runs only when both say yes. Guards that share a job store count the call once, and guards with a store each count it in each. This holds for a call made on the same thread. A tool that calls another one on a new thread makes a new call, which is counted again.
+
+A card counted at a vitals service (`countedAt.vitals`) needs a live session. Start it at that service, and each MCP call under the card sends its job pass and session proof by itself, and so does a wrapped tool with a `guard`: `try helper.startHeartbeats(at: "http://127.0.0.1:8088")`. `jobPass` and `sessionProof` give the two for a call you send yourself. New in 5.1.0.
 
 The tool runs with exactly the arguments that were signed. When a server lists what a tool takes, a call with an argument the tool does not take is refused. When the card's line goes by an argument, a tool that takes any argument gets only the ones it lists. One that lists none gets the ones that line names. A function you give a `guard` here is such a tool. A lead keeps the job card it made a helper under, and signs everything under it. A call outside the card does not run. To sign an ordinary call, load the lead again and use that one: it holds no card. A replica's tools sign under the replica's grant, and a call outside that grant does not run. Handing on a part of the card (`delegate`) gives back the whole chain, for the other agent to sign with. When a call the guard counted then fails, the error or the log says that it still counts.
 
@@ -998,7 +1033,7 @@ New in 5.0.0. Give an agent a spending budget, keep its total across a restart, 
 
 Start with `BudgetVerifier`, `FileLimitStore`, `PaceKeeper`, `ReputationEngine`, `compileTask`, `TaskGrantGuard`, `IssuingEpochs`. The guide is at https://vouch-protocol.org/help/#limits-every-language
 
-`FileLimitStore` keeps totals over a restart on Linux and macOS.
+`FileLimitStore` keeps totals over a restart on macOS and Linux, in the one file every Vouch Protocol SDK shares (new in 5.1.0).
 
 Also new in 5.0.0: a signed list of an operator's devices. Start with `Pacing.enrollCensusDevice` and `Pacing.buildCensus`.
 

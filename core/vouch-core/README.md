@@ -459,6 +459,92 @@ fn main() -> Result<(), vouch_core::sdk::BoxError> {
 }
 ```
 
+## Check an HTTP request (new in 5.1.0)
+
+This runs on your server, before the handler. The request must bring a
+credential in the `Vouch-Credential` header that names this action and this
+exact request. It gives the same answers as the Python and TypeScript guards,
+and the refusal to send back (401, 403, 413 or 503).
+
+```rust
+use serde_json::json;
+use vouch_core::multikey;
+use vouch_core::sdk::{AgentIdentity, Guard, HttpCall, HttpGuard, HttpRoute, Rules};
+
+fn main() -> Result<(), vouch_core::sdk::BoxError> {
+    let agent = AgentIdentity::create()?;
+    // A did:key names only the Ed25519 key, so the policy pins the ML-DSA key.
+    let mldsa = agent.mldsa_public_key().ok_or("no ML-DSA key")?;
+    let policy = json!({"version": 1, "target": "api", "trust": {
+        "roots": [agent.did()],
+        "keys": {agent.did(): {
+            "ed25519": multikey::encode_ed25519_public(&agent.public_key())?,
+            "mldsa": multikey::encode_mldsa_public(&mldsa)?,
+        }},
+    }});
+    let gate = Guard::new(Rules::from_json(&policy.to_string())?.allow("read", "**")?)?;
+
+    let credential = agent.sign("read", "api", "GET https://api.example/items")?;
+    let call = HttpCall {
+        method: "GET",
+        scheme: "https",
+        target: "/items", // the path and query as the client sent them
+        headers: vec![
+            ("Host".into(), "api.example".into()),
+            ("Vouch-Credential".into(), credential),
+        ],
+        body: Some(b""),
+        // peer_certificate: Some(&chain), // the client certificate your TLS layer checked
+        ..Default::default()
+    };
+    let d = HttpGuard::new(&gate).check(&call, &HttpRoute::new("read"));
+    assert!(d.allowed(), "{}", d.body); // on a no, answer d.status with d.body
+    Ok(())
+}
+```
+
+To hold a spending cap to what a request spends, name the amount and say where
+it is:
+
+```rust
+use vouch_core::sdk::HttpRoute;
+
+// POST /pay/5: the path says it.
+let mut pay = HttpRoute::new("pay");
+pay.amount = Some("path:total");
+pay.params.insert("total".into(), "5".into()); // what your router matched
+// POST /charge with {"total": 5}: the JSON body says it.
+let mut charge = HttpRoute::new("charge");
+charge.amount = Some("body:total");
+```
+
+A few things to know:
+
+- `target` is the whole path the client asked for. In a nested axum router, take
+  it from `OriginalUri`. A credential for `/x` does not open `/admin/x`.
+- `path:total` is a path parameter in `route.params`, and `body:total` is a
+  member of the JSON body. Write the place your
+  handler reads. Plain `total` works too, and the guard then looks in the path,
+  then in the JSON body, or in the query on a `GET`. When it reads the amount
+  outside the path, it logs once what to write.
+  For the query, write `query:total`, and read it from the query and nowhere
+  else. A request that also says the amount somewhere else, or under a
+  name such as `Total`, `[total]` or `order.total`, is refused.
+- Beside an amount in the URL, a body the guard cannot look into, such as an
+  upload, is refused. Set `route.body_has_no_amount = true` when the handler
+  never takes the amount from the body.
+- On a route with an amount, the query and a form may each have at most 500
+  parts, and a `GET` has no body. Some servers read no further than that.
+- `body` is `Some(b"")` for a request with no body. `None` says that you could
+  not read it, and the request is refused.
+- `HttpRoute::new("read").resource("reports/{name}")?` names what the route acts
+  on. A resource such as `files/{path...}` could not work, and gives an error.
+
+To read the caller's workload from its mTLS client certificate, build the
+guard with `GuardOptions::peer_certificate` and set `peer_certificate` on the
+`HttpCall` to the chain your TLS layer verified, in DER, leaf first. The guard
+then reads the caller's SPIFFE ID from that certificate and from nothing else.
+
 ## Sign the calls your agent makes
 
 ```rust
@@ -520,7 +606,9 @@ fn look_up_one(lead: &AgentIdentity, card: &str, guard: &Guard) -> Result<Value,
 
 `helper.call(&mut session, "crm_lookup", arguments)` does the same for a tool on a guarded MCP server.
 
-A call the card does not allow, or outside the helper's own grant, is not signed and does not run. Each call carries the signatures that `sign_call` gives it. Set `post_quantum_under_card: true` to send both. A grant you pass in (`parent_credential`) is used first, then the one the helper holds, then the one `VOUCH_GRANT` names. With `guard`, the guard checks and counts each call before the function runs. Leave it out when the tool's server has a guard of its own, or the call is counted twice. A tool with a guard inside another one with a guard: the same guard checks and counts the call once, and two different guards both check it, so the tool runs only when both say yes. Guards that share a job store count the call once, and guards with a store each count it in each.
+A call the card does not allow, or outside the helper's own grant, is not signed and does not run. Each call carries both signatures, Ed25519 and ML-DSA. A helper made with a new key while the job runs signs with Ed25519 alone, unless you set `post_quantum_under_card: true`. `post_quantum: false` signs with Ed25519 alone. A grant you pass in (`parent_credential`) is used first, then the one the helper holds, then the one `VOUCH_GRANT` names. With `guard`, the guard checks and counts each call before the function runs. Leave it out when the tool's server has a guard of its own, or the call is counted twice. A tool with a guard inside another one with a guard: the same guard checks and counts the call once, and two different guards both check it, so the tool runs only when both say yes. Guards that share a job store count the call once, and guards with a store each count it in each. This holds for a call made on the same thread. A tool that calls another one on a new thread makes a new call, which is counted again.
+
+A card counted at a vitals service (`countedAt.vitals`) needs a live session. Start it at that service, and each MCP call under the card sends its job pass and session proof by itself, and so does a wrapped tool with a `guard`: `helper.start_heartbeats_at("http://127.0.0.1:8088", Default::default())?`. `job_pass` and `session_proof` give the two for a call you send yourself. New in 5.1.0.
 
 The tool runs with exactly the arguments that were signed. When a server lists what a tool takes, a call with an argument the tool does not take is refused. When the card's line goes by an argument, a tool that takes any argument gets only the ones it lists. One that lists none gets the ones that line names. A function you give a `guard` here is such a tool. A lead keeps the job card it made a helper under, and its wrapped tools and MCP calls sign the calls the card names under it. Its other tool calls are signed as before, as ordinary calls. A replica of a helper signs under the card too. The tools of a replica with no card sign ordinary calls: pass its grant as `parent_credential` to sign them under it. Handing on a part of the card (`delegate`) gives back the whole chain, for the other agent to sign with. When a call the guard counted then fails, the error or the log says that it still counts.
 

@@ -5,6 +5,7 @@ Run from the repository root: ``python test-vectors/sign-tools/generate_job_card
 
 import json
 from pathlib import Path
+from types import SimpleNamespace
 
 from vouch.autosign import card_resource, proofs_for
 
@@ -46,7 +47,10 @@ def case(name, under, tool, arguments, post_quantum=None):
     parent = GRANTS[under]
     entry = {"name": name, "grant": under, "tool": tool, "arguments": arguments}
     entry["postQuantum"] = post_quantum
-    both = proofs_for(post_quantum, parent).get("post_quantum", True)
+    # Whether the signer is a helper, made while the job runs.
+    entry["helper"] = under.startswith("helper")
+    signer = SimpleNamespace(_is_helper=entry["helper"])
+    both = proofs_for(post_quantum, parent, signer).get("post_quantum", True)
     try:
         resource = card_resource(parent, tool, "acme-dev", arguments)
         entry["expect"] = {"resource": resource, "postQuantum": both}

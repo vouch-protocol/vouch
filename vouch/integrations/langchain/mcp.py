@@ -202,7 +202,8 @@ class SignEachCall:
             call over the cap is not sent.
         post_quantum: True signs each call with both proofs, Ed25519 and
             ML-DSA. False signs with the Ed25519 key alone, for a server that
-            takes it. Default: both proofs, or Ed25519 alone under a job card.
+            takes it. Default: both proofs, or Ed25519 alone for a
+            helper under its job card.
 
     Raises:
         ValueError: no session or connection is given, no ``target`` is given

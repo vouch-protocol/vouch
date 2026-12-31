@@ -62,6 +62,8 @@ pub struct AgentIdentity {
     /// two use it, and any call that is one for the card. Whatever else this
     /// identity signs stays as it was.
     pub(super) kept_card: std::sync::Mutex<Option<Value>>,
+    /// Made by [`AgentIdentity::helper`] while the job runs.
+    pub(super) is_helper: bool,
 }
 
 /// A function that signs for a key that never enters this program: it gets
@@ -149,12 +151,8 @@ pub struct DelegateOptions<'a> {
     /// The grant you hold, to pass on a part of it.
     pub parent_credential: Option<&'a str>,
     /// Add a post-quantum proof for each post-quantum key held. On by
-    /// default; `false` signs with the Ed25519 key alone. A part of the job
-    /// card this identity holds is signed with the Ed25519 key alone, unless
-    /// `post_quantum_under_card` is set too.
+    /// default; `false` signs with the Ed25519 key alone.
     pub post_quantum: bool,
-    /// Sign a part of a job card with both kinds of proof too.
-    pub post_quantum_under_card: bool,
 }
 
 impl Default for DelegateOptions<'_> {
@@ -164,7 +162,6 @@ impl Default for DelegateOptions<'_> {
             valid_seconds: None,
             parent_credential: None,
             post_quantum: true,
-            post_quantum_under_card: false,
         }
     }
 }
@@ -398,6 +395,7 @@ impl AgentIdentity {
             store: default_replay_store(),
             held: std::sync::Mutex::new(None),
             kept_card: std::sync::Mutex::new(None),
+            is_helper: false,
         }
     }
 
@@ -566,16 +564,11 @@ impl AgentIdentity {
         }
         let under_operator = options.parent_credential.is_none();
         let parent = self.parent_of(options.parent_credential, resource)?;
-        let on_card = under_operator
-            && (self.held_card().is_some() || self.kept_card().is_some())
-            && parent.as_ref().is_some_and(|card| {
-                crate::job::for_kept_card(card, &json!({ "resource": resource }))
-            });
         let made = self.issue(
             intent,
             options.valid_seconds,
             parent.clone(),
-            options.post_quantum && (options.post_quantum_under_card || !on_card),
+            options.post_quantum,
         )?;
         // Under VOUCH_GRANT, or the chain this identity holds, the caller did
         // not name the grant above, so the whole chain comes back.

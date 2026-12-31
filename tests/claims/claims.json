@@ -339,6 +339,22 @@
       ]
     },
     {
+      "id": "cl-limits-a-running-program-keeps-to-the-counts-it-saw",
+      "source": "CHANGELOG.md",
+      "text": "**A running program keeps to the counts it saw.** If the limit file is replaced, or a count in it goes missing or goes back to an older one, the program refuses with `limit_store_unavailable` and says which file it is.",
+      "tests": [
+        "core/vouch-core/src/limit_file.rs::a_file_that_lost_a_count_or_went_back_is_refused",
+        "packages/sdk-ts/tests/limits-budget.test.ts::refuses a file that lost a count or went back",
+        "tests/test_limit_file_shared.py::test_a_running_program_keeps_to_the_counts_it_saw",
+        "tests/test_limit_store.py::test_a_file_put_in_place_of_the_store_is_never_a_new_start"
+      ],
+      "languages": [
+        "python",
+        "rust",
+        "typescript"
+      ]
+    },
+    {
       "id": "cl-1822-a-saved-status-list-must-give-its-length-as-a-whole-number",
       "source": "CHANGELOG.md",
       "text": "**A saved status list must give its length as a whole number.** `StatusList.from_state_dict` now refuses a length written as `131072.0`, `true` or text, as every other language already did.",
@@ -830,6 +846,27 @@
       ]
     },
     {
+      "id": "http-tighter-checks-in-every-language",
+      "source": "CHANGELOG.md",
+      "text": "**Tighter checks on HTTP requests, in every language.** Write and sign a request like this, or the guard refuses it:",
+      "tests": [
+        "tests/test_http_call_vector.py::test_vector_is_up_to_date",
+        "core/vouch-core/tests/interop_http_call.rs::http_call_vectors",
+        "go-sidecar/signer::TestHTTPCallVector",
+        "sdks/dotnet/VouchCore.Tests/HttpGuardTests.cs::TheSharedCasesGiveTheSameAnswers",
+        "sdks/jvm/src/test/java/com/vouchprotocol/core/HttpGuardTest.java::theSharedCasesGiveTheSameAnswers",
+        "packages/sdk-ts/tests/guard-amount.test.ts::reads an amount only where the handler reads it"
+      ],
+      "languages": [
+        "python",
+        "rust",
+        "typescript",
+        "go",
+        "dotnet",
+        "java"
+      ]
+    },
+    {
       "id": "cl-codes-to-get-the-code-of-a-reason-you-already-have",
       "source": "CHANGELOG.md",
       "text": "**To get the code of a reason you already have,** for example from a log line, use `code_for` from `vouch.refusals` in Python, `codeFor` in TypeScript, or `help.CodeFor` in Go.",
@@ -901,6 +938,17 @@
       ],
       "languages": [
         "python"
+      ]
+    },
+    {
+      "id": "cl-limits-very-large-numbers-in-typescript",
+      "source": "CHANGELOG.md",
+      "text": "**Very large numbers in TypeScript.** A payment amount such as `-1e30` is now refused with `amount_invalid`.",
+      "tests": [
+        "packages/sdk-ts/tests/limits-budget.test.ts::refuses an amount too large for the core, and never throws"
+      ],
+      "languages": [
+        "typescript"
       ]
     },
     {
@@ -1395,6 +1443,30 @@
       ]
     },
     {
+      "id": "cl-limits-every-language-waits-then-refuses",
+      "source": "CHANGELOG.md",
+      "text": "A change waits up to 10 seconds for another program that is changing the file, and then is refused with `limit_store_unavailable`, writing nothing.",
+      "tests": [
+        "core/vouch-core/src/limit_file.rs::a_change_waits_as_long_as_it_is_told",
+        "core/vouch-core/src/sdk/budget.rs::a_file_store_waits_as_long_as_it_is_told",
+        "go-sidecar/signer::TestAFileStoreWaitsAsLongAsItIsTold",
+        "packages/sdk-ts/tests/limits-budget.test.ts::waits for a held file as long as it is told",
+        "sdks/dotnet/VouchCore.Tests/LimitBudgetsTests.cs::AFileStoreWaitsAsLongAsItIsTold",
+        "sdks/jvm/src/test/java/com/vouchprotocol/core/LimitBudgetsTest.java::aFileStoreWaitsAsLongAsItIsTold",
+        "tests/test_limit_store.py::test_a_lock_that_outlasts_the_wait_writes_nothing_and_says_so",
+        "tests/test_limit_store.py::test_no_wait_refuses_at_once",
+        "tests/test_limit_store.py::test_a_write_waits_for_a_lock_let_go_in_time"
+      ],
+      "languages": [
+        "dotnet",
+        "go",
+        "java",
+        "python",
+        "rust",
+        "typescript"
+      ]
+    },
+    {
       "id": "cl-robot-condition-needs-max-or-min-name",
       "source": "CHANGELOG.md",
       "text": "A condition named any other way, such as `minutesAloft`, is now refused as badly formed instead of being read as a lower bound.",
@@ -1749,6 +1821,27 @@
       "languages": [
         "go",
         "python",
+        "typescript"
+      ]
+    },
+    {
+      "id": "cl-limits-a-file-that-is-not-a-limit-file-is-refused",
+      "source": "CHANGELOG.md",
+      "text": "A file that is not a limit file, an empty one too, is refused and never read as nothing spent.",
+      "tests": [
+        "tests/test_limit_file_shared.py::test_a_file_that_is_not_there_or_not_ours_is_refused",
+        "core/vouch-core/src/sdk/budget.rs::a_total_survives_a_restart_in_a_file_and_a_broken_file_refuses",
+        "go-sidecar/signer::TestBudgetSurvivesARestartAndRefusesABrokenFile",
+        "packages/sdk-ts/tests/limits-budget.test.ts::keeps a total in a file across a restart, and refuses a broken or open file",
+        "sdks/swift/Tests/VouchCoreTests/LimitBudgetTests.swift::testOverspendReplayAndRestart",
+        "tests/test_limit_store.py::test_a_database_file_is_not_one_of_ours_and_is_never_read",
+        "tests/test_limit_store.py::test_a_file_that_was_emptied_is_refused_and_never_a_new_start"
+      ],
+      "languages": [
+        "go",
+        "python",
+        "rust",
+        "swift",
         "typescript"
       ]
     },
@@ -2904,6 +2997,27 @@
       "languages": [
         "python",
         "typescript"
+      ]
+    },
+    {
+      "id": "http-body-that-does-not-reach-the-guard",
+      "source": "CHANGELOG.md",
+      "text": "A request that says it has a body is refused when the body does not reach the guard.",
+      "tests": [
+        "tests/test_http_call_vector.py::test_vector_is_up_to_date",
+        "core/vouch-core/tests/interop_http_call.rs::http_call_vectors",
+        "go-sidecar/signer::TestHTTPCallVector",
+        "sdks/dotnet/VouchCore.Tests/HttpGuardTests.cs::TheSharedCasesGiveTheSameAnswers",
+        "sdks/jvm/src/test/java/com/vouchprotocol/core/HttpGuardTest.java::theSharedCasesGiveTheSameAnswers",
+        "core/vouch-core/src/http_call.rs::a_body_that_is_not_whole_is_refused",
+        "go-sidecar/signer::TestHTTPGuardReadsTheWholeBodyOrRefuses"
+      ],
+      "languages": [
+        "python",
+        "rust",
+        "go",
+        "dotnet",
+        "java"
       ]
     },
     {
@@ -4066,6 +4180,29 @@
       ]
     },
     {
+      "id": "http-an-upload-beside-a-url-amount",
+      "source": "CHANGELOG.md",
+      "text": "An upload, XML or a compressed body is refused there.",
+      "tests": [
+        "tests/test_http_call_vector.py::test_vector_is_up_to_date",
+        "core/vouch-core/tests/interop_http_call.rs::http_call_vectors",
+        "go-sidecar/signer::TestHTTPCallVector",
+        "sdks/dotnet/VouchCore.Tests/HttpGuardTests.cs::TheSharedCasesGiveTheSameAnswers",
+        "sdks/jvm/src/test/java/com/vouchprotocol/core/HttpGuardTest.java::theSharedCasesGiveTheSameAnswers",
+        "core/vouch-core/src/http_call.rs::an_amount_said_under_another_spelling_is_not_said",
+        "tests/test_guard_http_amount.py::test_a_name_in_other_letter_case_counts_as_said_too",
+        "packages/sdk-ts/tests/guard-amount.test.ts::reads an amount only where the handler reads it"
+      ],
+      "languages": [
+        "python",
+        "rust",
+        "typescript",
+        "go",
+        "dotnet",
+        "java"
+      ]
+    },
+    {
       "id": "cl-a-refusal-names-the-limit-that-failed-first",
       "source": "CHANGELOG.md",
       "text": "And a call that breaks another limit first, such as an action the grant does not allow, is now refused for that limit, so the refusal names what really went wrong.",
@@ -4082,6 +4219,27 @@
         "rust",
         "typescript",
         "go"
+      ]
+    },
+    {
+      "id": "cl-limits-a-program-that-lost-its-turn-loses-no-other-change",
+      "source": "CHANGELOG.md",
+      "text": "Another program's change is never lost.",
+      "tests": [
+        "core/vouch-core/tests/interop_revoked_list_edit.rs::a_lock_whose_program_may_still_run_is_never_taken_away",
+        "core/vouch-core/src/revoked_file.rs::a_program_whose_turn_was_taken_starts_again",
+        "packages/sdk-ts/tests/guard-revoke.test.ts::a change that lost its lock starts again",
+        "tests/test_guard_revoke.py::test_a_change_that_lost_its_new_file_starts_again",
+        "tests/test_lock_steps.py::test_a_program_stopped_at_any_step_loses_no_change",
+        "tests/test_lock_steps.py::test_the_same_with_a_boot_id_for_each_container",
+        "tests/test_limit_file_shared.py::test_a_writer_that_stands_still_keeps_its_turn",
+        "tests/test_lock_after_a_crash.py::test_a_live_writer_in_another_container_keeps_its_turn",
+        "tests/test_lock_steps.py::test_two_programs_that_meet_a_lock_left_behind"
+      ],
+      "languages": [
+        "python",
+        "rust",
+        "typescript"
       ]
     },
     {
@@ -5155,6 +5313,29 @@
       ]
     },
     {
+      "id": "http-amount-said-once",
+      "source": "CHANGELOG.md",
+      "text": "If it also says `Total`, `[total]` or `order.total`, or says it in a form beside the URL, it is refused.",
+      "tests": [
+        "tests/test_http_call_vector.py::test_vector_is_up_to_date",
+        "core/vouch-core/tests/interop_http_call.rs::http_call_vectors",
+        "go-sidecar/signer::TestHTTPCallVector",
+        "sdks/dotnet/VouchCore.Tests/HttpGuardTests.cs::TheSharedCasesGiveTheSameAnswers",
+        "sdks/jvm/src/test/java/com/vouchprotocol/core/HttpGuardTest.java::theSharedCasesGiveTheSameAnswers",
+        "core/vouch-core/src/http_call.rs::an_amount_said_under_another_spelling_is_not_said",
+        "tests/test_guard_http_amount.py::test_a_name_in_other_letter_case_counts_as_said_too",
+        "packages/sdk-ts/tests/guard-amount.test.ts::reads an amount only where the handler reads it"
+      ],
+      "languages": [
+        "python",
+        "rust",
+        "typescript",
+        "go",
+        "dotnet",
+        "java"
+      ]
+    },
+    {
       "id": "cl-44-refusal-shows-the-resource-to-write",
       "source": "CHANGELOG.md",
       "text": "If it does not, the refusal shows you the line to write.",
@@ -5232,6 +5413,29 @@
         "python",
         "rust",
         "typescript"
+      ]
+    },
+    {
+      "id": "http-a-body-without-an-amount",
+      "source": "CHANGELOG.md",
+      "text": "If the route never reads the amount from its body, set `bodyHasNoAmount` (`body_has_no_amount` in Python, Rust and C++), and any body is fine.",
+      "tests": [
+        "tests/test_http_call_vector.py::test_vector_is_up_to_date",
+        "core/vouch-core/tests/interop_http_call.rs::http_call_vectors",
+        "go-sidecar/signer::TestHTTPCallVector",
+        "sdks/dotnet/VouchCore.Tests/HttpGuardTests.cs::TheSharedCasesGiveTheSameAnswers",
+        "sdks/jvm/src/test/java/com/vouchprotocol/core/HttpGuardTest.java::theSharedCasesGiveTheSameAnswers",
+        "core/vouch-core/src/http_call.rs::an_amount_said_under_another_spelling_is_not_said",
+        "tests/test_guard_http_amount.py::test_a_name_in_other_letter_case_counts_as_said_too",
+        "packages/sdk-ts/tests/guard-amount.test.ts::reads an amount only where the handler reads it"
+      ],
+      "languages": [
+        "python",
+        "rust",
+        "typescript",
+        "go",
+        "dotnet",
+        "java"
       ]
     },
     {
@@ -5328,6 +5532,21 @@
       ],
       "languages": [
         "go",
+        "python",
+        "rust",
+        "typescript"
+      ]
+    },
+    {
+      "id": "cl-limits-an-old-database-file-is-refused",
+      "source": "CHANGELOG.md",
+      "text": "If you point Python at the old database file, it says so and refuses.",
+      "tests": [
+        "tests/test_limit_store.py::test_a_database_file_is_not_one_of_ours_and_is_never_read",
+        "core/vouch-core/src/limit_file.rs::a_database_is_named_with_what_to_do",
+        "packages/sdk-ts/tests/limits-budget.test.ts::names an SQLite database and says what to do"
+      ],
+      "languages": [
         "python",
         "rust",
         "typescript"
@@ -6204,6 +6423,21 @@
       ],
       "languages": [
         "python"
+      ]
+    },
+    {
+      "id": "cl-limits-the-windows-file-store-refuses-what-others-may-change",
+      "source": "CHANGELOG.md",
+      "text": "On Windows, Python and TypeScript now check who may change the file and its folders, as the other languages do: a file or folder other users may change is refused, with the `icacls` command that fixes it.",
+      "tests": [
+        "tests/test_limit_file_shared.py::test_a_folder_other_users_may_change_is_refused",
+        "tests/test_limit_file_shared.py::test_a_file_everyone_may_write_is_refused_with_the_fix",
+        "packages/sdk-ts/tests/limits-windows.test.ts::refuses a file everyone may write, and names the fix",
+        "packages/sdk-ts/tests/limits-windows.test.ts::refuses a folder, or one above it, that everyone may change"
+      ],
+      "languages": [
+        "python",
+        "typescript"
       ]
     },
     {
@@ -12825,6 +13059,19 @@
       ],
       "languages": [
         "go"
+      ]
+    },
+    {
+      "id": "cl-spec-unknown-mldsa-key-is-never-reported-as-checked",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "It then checks the Ed25519 proof, and it MUST NOT report the ML-DSA proof as checked.",
+      "tests": [
+        "core/vouch-core/src/job_pq_tests.rs::an_unknown_mldsa_key_below_a_pinned_card_is_said_and_never_counted_as_checked",
+        "tests/test_job_helper_post_quantum.py::test_an_unpinned_lead_that_signs_both_proofs_is_taken_and_the_answer_says_so"
+      ],
+      "languages": [
+        "python",
+        "rust"
       ]
     },
     {

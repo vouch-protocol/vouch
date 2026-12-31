@@ -12,8 +12,9 @@ Made by `generate.py` from the Python reference.
 
 What a call signs under a job card, and whether it carries both proofs. Each
 case names one of the `grants` (a chain, the first grant first), the tool, its
-arguments and what the caller chose for `postQuantum` (null when nothing was
-chosen). `expect` is the resource and the proofs, or `refused` with the reason
+arguments, whether the signer is a helper made while the job runs (`helper`),
+and what the caller chose for `postQuantum` (null when nothing was chosen).
+`expect` is the resource and the proofs, or `refused` with the reason
 when the card does not allow the call. A null resource means the grant is no job
 card, so the usual rules above say what the call acts on.
 

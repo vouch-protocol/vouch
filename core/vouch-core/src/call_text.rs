@@ -636,12 +636,19 @@ impl Tool {
     }
 }
 
+/// A name without its letter case. It goes through small, capital and small
+/// letters, as some letters have more than one form of each: the long s
+/// (U+017F) is an s, and the Kelvin sign (U+212A) is a k. An i is an i with a
+/// dot or without one, as some readers take them.
+pub(crate) fn folded(name: &str) -> String {
+    let name = name.replace(['\u{130}', '\u{131}'], "i");
+    name.to_lowercase().to_uppercase().to_lowercase()
+}
+
 /// A member that has the same name apart from letter case. Some JSON readers
 /// take the two for one, so what is checked here and what the tool reads could
 /// be two different values.
-fn other_spelling<'a>(name: &str, members: &'a Map<String, Value>) -> Option<&'a str> {
-    // Both ways, as some letters have more than one small or capital form.
-    let folded = |text: &str| text.to_uppercase().to_lowercase();
+pub(crate) fn other_spelling<'a>(name: &str, members: &'a Map<String, Value>) -> Option<&'a str> {
     let mut names = members.keys().map(String::as_str);
     names.find(|other| *other != name && folded(other) == folded(name))
 }

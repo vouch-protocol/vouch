@@ -139,7 +139,7 @@ public final class AgentIdentity {
         private Integer validSeconds;
         private Integer reputationScore;
         private String parentCredential;
-        private Boolean postQuantum;
+        private boolean postQuantum = true;
 
         /** The most one action under the grant may spend. */
         public DelegateOptions maxSpend(Number value) {
@@ -165,8 +165,7 @@ public final class AgentIdentity {
 
         /**
          * Sign the grant with the post-quantum keys too. Default: true. False signs with the Ed25519 key
-         * alone. Left out, a part of the job card this identity holds carries the Ed25519 proof alone.
-         * True asks for both there too.
+         * alone.
          */
         public DelegateOptions postQuantum(boolean value) {
             postQuantum = value;
@@ -415,6 +414,8 @@ public final class AgentIdentity {
     // made by helper or as a replica, or was given its job card once; null
     // otherwise.
     private volatile List<Object> held;
+    // True for an identity helper made while the job runs.
+    boolean isHelper;
 
     // One call of the core; a refusal is thrown.
     private static Map<String, Object> call(java.util.function.BiFunction<String, PointerByReference, Pointer> run,
@@ -730,6 +731,81 @@ public final class AgentIdentity {
         Heartbeats.start(this, did, send, every, onProblem);
     }
 
+    /** {@link #startHeartbeatsAt(String, HeartbeatsAtOptions)} every 60 seconds, under the card this agent holds. */
+    public final void startHeartbeatsAt(String url) {
+        startHeartbeatsAt(url, null);
+    }
+
+    /**
+     * Send heartbeats to the vitals service at {@code url} that counts the job
+     * card this agent works under, until {@link #stopHeartbeats()}. Its calls
+     * under the card then carry the job pass and session proof that service
+     * gives: {@code call} and signed tools send them. The service is the one
+     * the card names (countedAt.vitals). New in 5.1.0.
+     *
+     * <pre>{@code
+     * AgentIdentity helper = lead.helper(List.of("look_up"));
+     * helper.startHeartbeatsAt("http://127.0.0.1:8088");
+     * }</pre>
+     *
+     * @throws AgentIdentityException when the agent holds no card, or no vitals service counts it
+     */
+    public final void startHeartbeatsAt(String url, HeartbeatsAtOptions options) {
+        Heartbeats.startAt(this, url, options == null ? new HeartbeatsAtOptions() : options);
+    }
+
+    /** What {@link #startHeartbeatsAt(String, HeartbeatsAtOptions)} can also say. New in 5.1.0. */
+    public static final class HeartbeatsAtOptions {
+        String card;
+        double every = 60;
+        java.util.function.Consumer<String> onProblem;
+        VouchFetch.VouchNetwork network;
+
+        /** The job card, as JSON. Left out, it is the one the agent holds. */
+        public HeartbeatsAtOptions card(String value) {
+            card = value;
+            return this;
+        }
+
+        /** How often to send, in seconds. 60 when left out. */
+        public HeartbeatsAtOptions every(double value) {
+            every = value;
+            return this;
+        }
+
+        /** Hears each refusal or failed send in plain words. */
+        public HeartbeatsAtOptions onProblem(java.util.function.Consumer<String> value) {
+            onProblem = value;
+            return this;
+        }
+
+        /** How to reach the vitals service, when the usual way does not do. */
+        public HeartbeatsAtOptions network(VouchFetch.VouchNetwork value) {
+            network = value;
+            return this;
+        }
+    }
+
+    /**
+     * The job pass for the card of {@link #startHeartbeatsAt(String)}, as JSON,
+     * or null. It is asked for when there is none or it has 10 seconds left or
+     * less, so this may wait for the vitals service. Send it with each call
+     * under the card, together with {@link #sessionProof(String)}. New in 5.1.0.
+     */
+    public final String jobPass() {
+        return Heartbeats.jobPass(this);
+    }
+
+    /**
+     * The session proof of the signed call {@code credential}, by this agent's
+     * session key: what a call under a card counted at a vitals service needs
+     * beside its job pass. Null before {@link #startHeartbeatsAt(String)}. New
+     * in 5.1.0.
+     */
+    public final String sessionProof(String credential) {
+        return Heartbeats.sessionProof(this, credential);
+    }
+
     /** Stop the heartbeats. The next session follows the one that ended. */
     public final void stopHeartbeats() {
         Heartbeats.stop(this);
@@ -779,14 +855,8 @@ public final class AgentIdentity {
         Map<String, Object> what = intent(action, target, resource);
         what.put("delegatee", to);
         if (options.maxSpend != null) what.put("maxSpend", number(options.maxSpend));
-        // No guard can know the ML-DSA key of a helper, so a part of its card
-        // carries the Ed25519 proof alone.
-        List<Object> card = held;
-        boolean named = options.parentCredential != null && !options.parentCredential.isEmpty();
-        boolean onCard = !named && card != null && Boolean.TRUE.equals(
-                Job.ask("job.forKeptCard", "card", card, "resource", resource).get("forCard"));
         return made(what, options.validSeconds, options.reputationScore, options.parentCredential,
-                options.postQuantum != null ? options.postQuantum : !onCard);
+                options.postQuantum);
     }
 
     /**
@@ -1205,7 +1275,7 @@ public final class AgentIdentity {
     // The whole chain this identity works under, root first: the one given,
     // the one it was made with, or the one VOUCH_GRANT names.
     @SuppressWarnings("unchecked")
-    private List<Object> heldChain(String given) {
+    List<Object> heldChain(String given) {
         Object found;
         if (given != null && !given.isEmpty()) {
             found = grantOf(given);
@@ -1275,6 +1345,7 @@ public final class AgentIdentity {
                 own.get("resource"), "delegatee", made.did());
         String grant = made(what, null, null, GuardNative.write(chain), options != null && options.postQuantum);
         made.held = chainWith(chain, JsonReader.parseStrict(grant));
+        made.isHelper = true;
         keep(chain, given);
         return made;
     }

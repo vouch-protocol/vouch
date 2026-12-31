@@ -12,7 +12,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AgentIdentity, Guard, MemoryReplayStore, policyFromObject, requireGuard } from '../src/index';
 import { checkJobCall, issueJobCard, jobAnswer, jobCallResource, jobRule, newJobIds, type JobCheck, type JobRequest } from '../src/job';
@@ -171,11 +171,41 @@ describe('the folder is the one every language counts in', { timeout: SLOW }, ()
     fs.mkdirSync(path.join(line, 'v'), { recursive: true, mode: 0o700 });
     const lock = path.join(line, '.vouch-job.lock');
     // A program number that is not running, on this computer: left behind.
-    fs.writeFileSync(lock, `999999999@${os.hostname()}/\n`);
-    const old = new Date(Date.now() - 120_000);
+    let place = os.hostname();
+    if (process.platform === 'linux') {
+      const boot = fs.readFileSync('/proc/sys/kernel/random/boot_id', 'utf8').trim();
+      place += `/${boot}/${fs.statSync('/proc/self/ns/pid', { bigint: true }).ino}/1/none/0`;
+    }
+    fs.writeFileSync(lock, `999999999@${place}\n`);
+    // The host alone is how 5.0.0 wrote it: that one goes after ten minutes.
+    const old = new Date(Date.now() - 660_000);
     fs.utimesSync(lock, old, old);
     expect(store.take(step.check, step.arguments, step.now).answer).toBe('allowed');
     expect(fs.existsSync(lock)).toBe(false);
+  });
+
+  it('starts again once its lock is another one', () => {
+    const store = new FileJobStore(COUNTER.storeId, { create: true });
+    const step = COUNTER.steps.find((s: { check: JobCheck }) => s.check.kind !== 'free');
+    const line = path.join(store.folder, 'lines', (step.check.takes as { keyHex: string }[])[0].keyHex);
+    const lock = path.join(line, '.vouch-job.lock');
+    const nodeFs = process.getBuiltinModule('node:fs');
+    const real = nodeFs.writeFileSync.bind(nodeFs);
+    // While the new count is written, another take has a turn of its own.
+    let turns = 0;
+    const spy = vi.spyOn(nodeFs, 'writeFileSync').mockImplementation((file, data, options) => {
+      if (typeof file === 'number' && String(data).startsWith('{"n":') && ++turns === 1) {
+        fs.unlinkSync(lock);
+        real(path.join(line, 'count'), '{"n":4,"total":0}');
+      }
+      return real(file, data, options);
+    });
+    const late = store.take(step.check, step.arguments, step.now);
+    spy.mockRestore();
+    expect(late.answer).toBe('allowed');
+    expect(turns).toBe(2);
+    expect(JSON.parse(fs.readFileSync(path.join(line, 'count'), 'utf8')).n).toBe(5);
+    expect(fs.readdirSync(line).sort()).toEqual(['count', 'v']);
   });
 });
 

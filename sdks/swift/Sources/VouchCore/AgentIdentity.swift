@@ -38,6 +38,8 @@ public struct AgentIdentity {
     // first): the one it was made with by ``helper(_:options:)`` or as a
     // replica, or the card it was first given. Shared by copies of this value.
     private let heldChainBox = HeldChain()
+    // True for an identity `helper` made while the job runs.
+    var isHelper = false
     var held: String? {
         get { heldChainBox.get() }
         nonmutating set { heldChainBox.set(newValue) }
@@ -564,18 +566,9 @@ public struct AgentIdentity {
     ) throws -> String {
         var what: [String: Any] = ["action": action, "target": target, "resource": resource, "delegatee": to]
         if let most = options.maxSpend { what["maxSpend"] = try AgentIdentity.number(most) }
-        // No guard can know the ML-DSA key of a helper, so a part of its card
-        // carries the Ed25519 proof alone.
-        var both = true
-        if (options.parentCredential ?? "").isEmpty, let card = held {
-            let answer = try Job.ask("job.forKeptCard", [
-                Json.Member("card", try JsonReader.read(card)), Json.Member("resource", .string(resource)),
-            ])
-            if case .bool(true)? = answer["forCard"] { both = false }
-        }
         return try made(
             what, validSeconds: options.validSeconds, reputationScore: options.reputationScore,
-            parentCredential: options.parentCredential, postQuantum: options.postQuantumChosen ?? both)
+            parentCredential: options.parentCredential, postQuantum: options.postQuantum)
     }
 
     // A whole number as a whole number, so the credential reads the same in every language.
@@ -1016,25 +1009,18 @@ public struct DelegateOptions {
     /// this identity was made with, else the one VOUCH_GRANT names, if any.
     public var parentCredential: String?
     /// Sign the grant with the post-quantum keys too. True when left out.
-    /// False signs with the Ed25519 key alone. Left out, a part of the job card
-    /// this identity holds carries the Ed25519 proof alone. True asks for both
-    /// there too.
-    public var postQuantum: Bool {
-        get { postQuantumChosen ?? true }
-        set { postQuantumChosen = newValue }
-    }
-    // What the caller set, or nil when it is left out.
-    var postQuantumChosen: Bool?
+    /// False signs with the Ed25519 key alone.
+    public var postQuantum: Bool
 
     public init(
         maxSpend: Double? = nil, validSeconds: Int64? = nil, reputationScore: Int? = nil,
-        parentCredential: String? = nil, postQuantum: Bool? = nil
+        parentCredential: String? = nil, postQuantum: Bool = true
     ) {
         self.maxSpend = maxSpend
         self.validSeconds = validSeconds
         self.reputationScore = reputationScore
         self.parentCredential = parentCredential
-        self.postQuantumChosen = postQuantum
+        self.postQuantum = postQuantum
     }
 }
 

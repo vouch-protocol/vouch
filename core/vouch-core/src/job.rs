@@ -1434,18 +1434,6 @@ pub fn card_resource(
     }
 }
 
-/// Whether the card at the root of `parent` counts its calls at a vitals
-/// service, so that each call needs the agent's job pass and session proof.
-#[cfg(feature = "std")]
-pub fn needs_job_pass(parent: &Value) -> bool {
-    crate::nesting::deep_guard!(true; parent);
-    let root = match parent {
-        Value::Array(chain) => chain.first(),
-        grant => Some(chain_grants(grant).first().copied().unwrap_or(grant)),
-    };
-    held_card_id(parent).is_some() && root.and_then(pass_context).is_some()
-}
-
 fn quoted_list(items: &[&str]) -> String {
     match items {
         [] => "no target".into(),
@@ -1598,6 +1586,21 @@ pub fn root_card_mldsa(grant: &Value) -> Option<Vec<u8>> {
     }
     let key = Card::read(job_of(grant)?).ok()?.mldsa?;
     crate::decision::mldsa_key_from_json(&json!(key))
+}
+
+/// True when `credential`'s chain starts with a job card, and the card names
+/// for its owner the very ML-DSA key (raw bytes) that `key_of` gives.
+pub(crate) fn card_names_the_key_of(
+    credential: &Value,
+    key_of: impl Fn(&str) -> Option<Vec<u8>>,
+) -> bool {
+    let Some(root) = chain_grants(credential).first().copied() else {
+        return false;
+    };
+    let Some(named) = root_card_mldsa(root) else {
+        return false;
+    };
+    crate::decision::issuer_did(root).and_then(key_of) == Some(named)
 }
 
 /// The grants of a credential's embedded chain, root first.
@@ -2427,7 +2430,7 @@ pub fn answer(check: &Value, taken: &Value) -> Result<Value> {
 // The JSON entry
 // ---------------------------------------------------------------------------
 
-type JobRule = fn(&Value) -> Result<Value>;
+pub(crate) type JobRule = fn(&Value) -> Result<Value>;
 
 fn rules_table() -> Vec<(&'static str, JobRule)> {
     #[allow(unused_mut)]
@@ -2514,6 +2517,8 @@ fn rules_table() -> Vec<(&'static str, JobRule)> {
         "job.passBuild",
         crate::job_pass_issue::pass_build_json as JobRule,
     ));
+    #[cfg(feature = "std")]
+    table.extend_from_slice(crate::job_pass_agent::RULES);
     #[cfg(feature = "revoked-file")]
     table.extend_from_slice(crate::job_store::RULES);
     table

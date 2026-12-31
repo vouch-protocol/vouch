@@ -1773,9 +1773,11 @@ grant = agent.delegate(to=helper.did, action=["crm_lookup"], parent_credential=[
 
 Helpers work under the default policy. `helper` and `sign_call` (TypeScript `helper` and `signCall`) sign with Ed25519 alone by default, because a helper is made while the job runs and no guard can pin its ML-DSA key.
 
-The only setup is your pin. Pin the owner with both keys in `trust.keys`: `{"ed25519": "z6Mk...", "mldsa": "u..."}`. A guard then takes a call with the Ed25519 signature alone only under a card whose owner is pinned this way, and only when the card names that same ML-DSA key. The card itself still needs both signatures, and so does every other call.
+The only setup is your pin. Pin the owner with both keys in `trust.keys`: `{"ed25519": "z6Mk...", "mldsa": "u..."}`. A guard then takes a call with the Ed25519 signature alone only under a card whose owner is pinned this way, and only when the card names that same ML-DSA key. The card itself still needs both signatures, and so does every call outside such a card.
 
-`delegate` signs both by default, so pass `post_quantum=False` (TypeScript `postQuantum: false`) on a grant you write for a helper by hand, as above. An agent whose own ML-DSA key the guard pins passes `post_quantum=True` to `sign_call`, because a pinned key always needs its signature.
+From 5.1.0 (TypeScript SDK 6.1.0): A lead's tools, `call` and `delegate` sign with both keys. When the guard does not know the lead's ML-DSA key, it checks the lead's Ed25519 signature, and the log and the answer (`one_signature`, `oneSignature` in TypeScript) name the lead.
+
+`delegate` signs both by default. If your guards still run 5.0.0, pass `post_quantum=False` (TypeScript `postQuantum: false`) on a grant you write for a helper by hand, as above. An agent whose own ML-DSA key the guard pins passes `post_quantum=True` to `sign_call`, because a pinned key always needs its signature.
 
 If a call fails because your policy has no ML-DSA key for a `did:key` it trusts, the guard's log line says so and shows the `trust.keys` entry to add. The caller is not told.
 
@@ -4144,10 +4146,12 @@ card itself still needs both signatures. Every other call follows
 An agent whose own ML-DSA key the guard pins passes `post_quantum=True` to
 `sign_call`. A pinned key always needs its signature.
 
-This goes for the lead agent too. Under a job card, the agents' own calls
-carry the Ed25519 signature alone, unless the guard pins that agent with an
-ML-DSA key. The card limits what those calls can do, and the card itself has
-both signatures.
+From 5.1.0 (TypeScript SDK 6.1.0), a lead's tools, `call` and `delegate` sign
+with both keys. When the guard does not know the lead's ML-DSA key, it checks
+the lead's Ed25519 signature, and the log and the answer (`one_signature`,
+`oneSignature` in TypeScript) name the lead. Pin the lead's ML-DSA key too, and
+both are checked. The card limits what those calls can do, and the card itself
+has both signatures.
 
 `requirePostQuantumJobCards` is for a guard that turns
 `requirePostQuantum` off and still wants card owners pinned.
@@ -5124,6 +5128,35 @@ The wrappers also expose the core's JSON entry points: the verifier's decision
 state, lineage, reasoned actions, ML-DSA-44 and SLH-DSA, the proof set and the
 robotics entry point (`Call`, `CallLimited`).
 
+### Check an HTTP request in every language
+
+Check an HTTP request before its handler runs (new in 5.1.0): the guard reads the request on your server and lets it through only with a `Vouch-Credential` header that names this action and this exact request. Use it for requests coming in. To fetch a web address safely, that is a different feature.
+
+| Language | What to call |
+|---|---|
+| Python | `vouch.guard.fastapi.RouteGuard` |
+| TypeScript | `checkRequest` |
+| Go | `signer.NewHTTPGuard(gate).Protect(handler, route)` |
+| Rust | `sdk::HttpGuard::check` |
+| C++ | `vouch::HttpGuard::check` |
+| .NET | `HttpGuard.Check` |
+| Java | `HttpGuard.check` |
+| Swift | `HttpGuard.check(_:_:)` |
+
+Give the guard the whole path the client asked for, also behind a router that takes a prefix off: a credential for `/x` does not open `/admin/x`. The route's `amount` says what a request spends, and where:
+
+- `path:total` is a path parameter. Hand the guard the route's path parameters too.
+- `body:total` is a member at the top of the JSON body.
+- `query:total` is in the query.
+
+Write the place your handler reads. Plain `total` works too: it is the path parameter of that name, or else a member of the JSON body, or a query parameter on a GET. When the guard reads it outside the path, it logs once what to write. When the guard sits outside the router, so that it gets no path parameters, write `path:total` for an amount in the path.
+
+Read it there and nowhere else in the handler. A request that also says the amount somewhere else, or under a name such as `Total`, `[total]` or `order.total`, is refused. So is a request whose body cannot be read. Beside an amount in the URL, a body the guard cannot look into, such as an upload, is refused too. If the handler never takes the amount from its body, say so on the route with `bodyHasNoAmount` (`body_has_no_amount` in Python, Rust and C++).
+
+A route with a resource that could not work, such as `files/{path...}`, fails when it is made. In Go, put `Protect` on each route inside the mux.
+
+To know which workload sends a request, give the guard a `PeerCertificate` (see "Which workload calls" below) and hand the request the client certificate chain your TLS layer checked: `HttpCall::peer_certificate` in Rust and C++, `HttpCall.PeerCertificate` in .NET, `call.peerCertificate(chain)` on an `HttpCall` in Java, and `HttpCall(..., peerCertificate: chain)` in Swift. In Go, set `PeerCertificate` on the `HTTPGuard` to a `*spiffe.PeerReader`, and build the guard with `signer.WithGuardPeerCheck`. The guard reads the caller's SPIFFE ID from that certificate and from nothing else in the request.
+
 ### Mobile and native builds
 
 For mobile, the native core compiles on the build server. As with the audio
@@ -5143,13 +5176,13 @@ build would fail.
 
 A guard in Rust, C++, .NET, Java and Swift can read the caller's SPIFFE ID from the client certificate of its TLS connection, with the same rules and refusal codes as Python. Give the guard a `PeerCertificate` with the certificate authorities of each trust domain you accept, and pass each call the certificate chain your TLS layer checked.
 
-| Language | Give the guard | Give the call |
-|---|---|---|
-| Rust | `GuardOptions::peer_certificate(PeerCertificate::new(&[("example.org", pem)])?)` | `Call::peer_certificate` |
-| C++ | `GuardOptions::peer_certificate` | `Call::peer_certificate` |
-| .NET | `new GuardOptions { PeerCertificate = new PeerCertificate(bundles) }` | `Call.PeerCertificate` |
-| Java | `new Guard.Options().peerCertificate(new PeerCertificate(bundles))` | `call.peerCertificate(chain)` |
-| Swift | `Guard(policy, peerCertificate: try PeerCertificate(bundles: bundles))` | `Call(..., peerCertificate: chain)` |
+| Language | Give the guard | Give the call | Give an HTTP request |
+|---|---|---|---|
+| Rust | `GuardOptions::peer_certificate(PeerCertificate::new(&[("example.org", pem)])?)` | `Call::peer_certificate` | `HttpCall::peer_certificate` |
+| C++ | `GuardOptions::peer_certificate` | `Call::peer_certificate` | `HttpCall::peer_certificate` |
+| .NET | `new GuardOptions { PeerCertificate = new PeerCertificate(bundles) }` | `Call.PeerCertificate` | `HttpCall.PeerCertificate` |
+| Java | `new Guard.Options().peerCertificate(new PeerCertificate(bundles))` | `call.peerCertificate(chain)` | `httpCall.peerCertificate(chain)` |
+| Swift | `Guard(policy, peerCertificate: try PeerCertificate(bundles: bundles))` | `Call(..., peerCertificate: chain)` | `HttpCall(..., peerCertificate: chain)` |
 
 - The certificate must hold exactly one `spiffe://` URI, chain to the authority of the trust domain that URI names, and be inside its validity window.
 - When a certificate is involved, a SPIFFE ID your code passes in does not count.
@@ -5809,7 +5842,7 @@ The guard won't be built until the policy says who may call it. Use one of these
 Other options:
 
 - `resource=` on the dependency gives a fixed string, a template, or a function of the request, in place of the URL.
-- `amount="total"` names what a request spends: a path parameter, a query parameter the route declares, or a member of the JSON body. A spending cap (`maxSpend`) in the caller's grant then holds for it. The member has to be at the top of the body, not inside another one. A request has to say it once, as a number, in the place the route reads, and nowhere else. If it leaves the amount out, your route's own default counts, and without a default the request is refused. On a route that also takes the `Request` itself, or a body of any shape, the request has to say the amount, under the name in `amount=`, because that code may have a default of its own. The guard reads a JSON body through your route's own models, so a default, an alias or a choice between two models counts as your route sees it. Those models run only after the caller's signature and permission are checked. An amount that a function in `Depends()` changes counts as the request says it, so do such arithmetic in the route. A route that uses the name for two things, such as a query flag and a body member, or doesn't read it at all, raises an error that says what to change. Write `amount="query:total"` when the route reads it from the query without declaring it.
+- `amount="body:total"` names what a request spends, here `total` in the JSON body. Write the place your route reads: `body:total`, `path:total` or `query:total`. A spending cap (`maxSpend`) in the caller's grant then holds for it. The member has to be at the top of the body, not inside another one. A request has to say it once, as a number, in the place the route reads, and nowhere else. A name such as `Total` counts as somewhere else. If it leaves the amount out, your route's own default counts, and without a default the request is refused. On a route that also takes the `Request` itself, or a body of any shape, the request has to say the amount, under the name in `amount=`, because that code may have a default of its own. The guard reads a JSON body through your route's own models, so a default, an alias or a choice between two models counts as your route sees it. Those models run only after the caller's signature and permission are checked. An amount that a function in `Depends()` changes counts as the request says it, so do such arithmetic in the route. A route that uses the name for two things, such as a query flag and a body member, or doesn't read it at all, raises an error that says what to change. A plain `total` works too: it is the place the route declares. For a route that declares nothing and reads the `Request` by hand, it is the path parameter of that name, or else a member of the JSON body, or a query parameter on a GET. When the guard reads such a name outside the path, it logs once what to write. A POST that reads the query by hand needs `query:total`. Names such as `[total]` and `order.total` count as said too. Beside an amount in the URL, a body the guard cannot look into, such as an upload read by hand, is refused. Write `body_has_no_amount=True` when the route never takes the amount from its body.
 - `bind_body=False` leaves the body out. A route that takes a form or an upload needs this or `resource=`, because FastAPI has read the body before the guard runs.
 - `credential.maxBytes` (default 256 KiB) caps what the guard reads. A header or body over it answers 413.
 
@@ -8969,7 +9002,7 @@ What to know:
   memory serves the whole process, and it ends with the process. It is for one
   process. To keep the totals over a restart, or to share them between
   processes on one computer, pass
-  `store=FileLimitStore("/var/lib/myapp/limits.db")` (new in 5.0.0; not in 4.4.1) (from
+  `store=FileLimitStore("/var/lib/myapp/limits.json")` (new in 5.0.0; not in 4.4.1) (from
   `vouch.limit_store`). For several computers, write your own store. It has
   two methods, `read` and `swap`. A payment is allowed only once it is
   counted. When the store can't answer, the payment is refused
@@ -8978,20 +9011,54 @@ What to know:
   folder it starts in. A new file is logged once, with its path, because every
   total in it starts at zero. Add `create=False` once the file exists, and a
   file that is not there is an error.
-- **The file is yours alone.** On Linux and macOS, a file that was there
-  before is used only when it belongs to the user the program runs as and no
-  other user can change it. Its folder has to be yours too, and no other user
-  may add a file to it. No other user may rename anything in the folders
-  above it either (a shared folder such as /tmp is fine), and a file SQLite
-  keeps next to it, such as `limits.db-journal`, has to be yours alone.
-  Otherwise the store stops and shows the command that puts it right. It does
-  the same when you may not write the folder. Folders the store makes are
-  yours alone. On Windows the file store refuses to open, because it cannot
-  make those checks there: use `MemoryLimitStore` or a store of your own. The
-  store keeps to the file it checked. If the file or its
-  folder is replaced while the program runs, each payment is refused
-  (`limit_store_unavailable`) until the same file is back in place, or the
-  program is started again with the right file.
+- **The file is yours alone.** A file that was there before is used only when
+  it belongs to the user the program runs as and no other user can change it.
+  Its folder has to be yours too, and no other user may add a file or a folder
+  to it. No other user may rename anything in the folders above it either (a
+  shared folder such as /tmp is fine). Otherwise the store stops and shows the
+  command that puts it right. It does the same when you may not write the
+  folder. On Linux and macOS, folders the store makes are yours alone. On
+  Windows a new folder takes its access list from the folder above it, so keep
+  the file under a folder of your own, such as one in `%LOCALAPPDATA%`. On
+  Windows, Windows itself says who may change the file and its folders, and the
+  command is an `icacls` one. A folder that would give other users rights over
+  the files made in it is refused too. An empty file, or one that is not a
+  limit file, is refused, never taken as a new start. The store keeps to the
+  file it checked. If the file goes away, the file or its folder is replaced,
+  or a count in it goes missing or goes back to an older one while the program runs,
+  each payment is refused (`limit_store_unavailable`) until the same file is
+  back in place, or the program is started again with the right file.
+- **Do not put an old copy back while programs use the file.** Each program
+  remembers the last count it saw, and refuses a lower one. But when other
+  programs go on spending in the old copy, its count can pass the one a program
+  remembers. That program then goes on from the old copy's total, which is
+  lower than what was really spent. Only someone who can write your file, such
+  as you, can put an old copy back.
+- **One file for every language (new in 5.1.0).** Python keeps its totals in
+  the same file as Go, Rust, C++, .NET, Java, Swift and TypeScript, so programs
+  in different languages on one computer count against the same limits. The
+  move from 5.0.0 needs a new file too: Python kept a database there, such as
+  `limits.db`. This version refuses that file and does not read its totals, so
+  every total starts again at zero in `limits.json`.
+- **When another program is writing (new in 5.1.0).** A write waits for it up
+  to `wait_seconds` (10 by default, at most a day), then is refused with
+  `limit_store_unavailable`, as in every language, and changes nothing. A read
+  never waits. A program that ended in the middle of a write holds no one up:
+  its lock is cleared by itself, also when it ran in another container on the
+  same computer. A lock that a TypeScript program left in another container,
+  or in a worker thread that was ended, goes away by itself after 10 minutes,
+  and until then a write is refused. A program that stood still for so long
+  that another one took its turn starts its write again. When its waiting time
+  is over by then, the write is refused and changes nothing. When a program is
+  killed in the middle of a write and a child process it forked still runs, a
+  write may have to wait until that child ends. Only when the lock was made on
+  another computer, or in another container on a network folder without file
+  locks, does the refusal ask you to delete the lock file it names, once that
+  program has ended. Every language takes the same wait: `waitSeconds` in
+  TypeScript, Java and Swift, `waitSeconds` as a parameter in .NET,
+  `wait_seconds` in C++, `with_wait_seconds` in Rust and `WithWaitSeconds` in
+  Go. Programs of version 5.0.0 take turns in a different way, so update every
+  program that shares the file.
 - **Budgets from principals you do not know.** The store in memory holds up
   to 100,000 records and 256 MiB. When it is full, a payment is refused with
   `limit_record_full`. It makes room only by dropping the totals of budgets
@@ -9386,15 +9453,17 @@ What to know:
   The figures behind a limit are in `numbers`.
 - **Totals that survive a restart.** Give the verifier a `FileLimitStore` with
   the file's full path, in a folder only you can change (a file straight in
-  /tmp is refused). Programs on one computer, in any of these seven
-  languages, can share it. Python keeps its own database file, so give Python
-  and the others different files. For several computers, write a store over
-  your own database: two methods, `read` and `swap`.
-- **On Windows.** Go, Rust, C++, .NET and Java check who owns the file and its
-  folder and who may change them, and a new file is made for your user only. If
-  other users could change them, the store refuses and shows the command that
-  fixes it. In TypeScript the file store does not open on Windows, so use a
-  `MemoryLimitStore` there.
+  /tmp is refused). Programs on one computer, in any of these languages, can
+  share it: Go, Rust, C++, .NET, Java, Swift, Python and TypeScript all use
+  the same file, so they count against the same limits. For several
+  computers, write a store over your own database: two methods, `read` and
+  `swap`.
+- **On Windows.** Each language checks who owns the file and its folder and
+  who may change them, and a new file is made for your user only. If other
+  users could change them, the store refuses and shows the command that fixes
+  it. TypeScript asks Windows PowerShell who may change the file, so each read
+  or write takes a moment longer there. Python and TypeScript check this
+  from 5.1.0.
 - **Money is exact.** Pass amounts as text, such as `"40.25"`.
 - **A refusal from a pace keeper never means "use your default rate".** Keep
   the last pace.
@@ -15773,11 +15842,16 @@ names.
 params: c.req.param() })` does the same for a web route. `params` is the route's
 path parameters (`c.req.param()` in Hono, `req.params` in Express).
 
-Add `amount: 'total'` when the request spends something. The guard then holds a
-spending cap in the caller's grant to it. It reads `total` from `params`, else
-from the JSON body (from the query, for a GET). If the handler of a POST reads
-it from the query, write `amount: 'query:total'`. Call `checkRequest` before
-anything else reads the body, such as a validator.
+Add `amount: 'body:total'` when the request spends something, here `total` in the
+JSON body. The guard then holds a spending cap in the caller's grant to it. Write
+the place your handler reads: `body:total`, `path:total` (from `params`) or
+`query:total`. A plain `total` works too: it is read from `params`, or else from
+the JSON body, or from the query on a GET, and the guard logs once what to write.
+A request that also says it somewhere else, or under a name such as `Total`, `[total]` or `order.total`, is refused.
+Call `checkRequest` before anything else reads the body, such as a validator.
+Beside an amount in the URL, a body that was read already, or an upload, is
+refused. Set `bodyHasNoAmount: true` when the handler never takes the amount from
+the body.
 
 The SDK also has `requireAll`, `checkRequest` for a web-standard `Request`,
 `httpResource`, `Refused`, and the types `Policy` and `Decision`. A refused

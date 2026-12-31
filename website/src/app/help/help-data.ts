@@ -1845,11 +1845,11 @@ The pin is the key. A card that names another key is refused with \`job_no_card\
 
 Helpers work under the default policy. \`helper\` and \`sign_call\` (\`helper\` and \`signCall\` in TypeScript) sign with Ed25519 alone by default, because a helper is made while the job runs and no guard can pin its ML-DSA key.
 
-The only setup is your own pin, with both keys, as shown above. A guard then takes a call with the Ed25519 signature alone only under a card whose owner is pinned this way, and only when the card names that same ML-DSA key. Your card is still checked with both signatures. Every other call still needs both.
+The only setup is your own pin, with both keys, as shown above. A guard then takes a call with the Ed25519 signature alone only under a card whose owner is pinned this way, and only when the card names that same ML-DSA key. Your card is still checked with both signatures. Every call outside such a card still needs both.
 
 If the guard pins an agent's own ML-DSA key, that agent passes \`post_quantum=True\` to \`sign_call\`. A pinned key always needs its signature.
 
-This goes for the lead agent too. Under a job card, the agents' own calls carry the Ed25519 signature alone, unless the guard pins that agent with an ML-DSA key. The card limits what those calls can do, and the card itself has both signatures.
+From 5.1.0 (TypeScript SDK 6.1.0), a lead's tools, \`call\` and \`delegate\` sign with both keys. When the guard does not know the lead's ML-DSA key, it checks the lead's Ed25519 signature, and the log and the answer (\`one_signature\`, \`oneSignature\` in TypeScript) name the lead. Pin the lead's ML-DSA key too, and both are checked. The card limits what those calls can do, and the card itself has both signatures.
 
 A call can also fail because the policy has no ML-DSA key for a \`did:key\` it trusts. The guard's log line then says so and shows the \`trust.keys\` entry to add. The caller is not told.
 
@@ -3902,15 +3902,17 @@ What to know:
   The figures behind a limit are in \`numbers\`.
 - **Totals that survive a restart.** Give the verifier a \`FileLimitStore\` with
   the file's full path, in a folder only you can change (a file straight in
-  /tmp is refused). Programs on one computer, in any of these seven
-  languages, can share it. Python keeps its own database file, so give Python
-  and the others different files. For several computers, write a store over
-  your own database: two methods, \`read\` and \`swap\`.
-- **On Windows.** Go, Rust, C++, .NET and Java check who owns the file and its
-  folder and who may change them, and a new file is made for your user only. If
-  other users could change them, the store refuses and shows the command that
-  fixes it. In TypeScript the file store does not open on Windows, so use a
-  \`MemoryLimitStore\` there.
+  /tmp is refused). Programs on one computer, in any of these languages, can
+  share it: Go, Rust, C++, .NET, Java, Swift, Python and TypeScript all use
+  the same file, so they count against the same limits. For several
+  computers, write a store over your own database: two methods, \`read\` and
+  \`swap\`.
+- **On Windows.** Each language checks who owns the file and its folder and
+  who may change them, and a new file is made for your user only. If other
+  users could change them, the store refuses and shows the command that fixes
+  it. TypeScript asks Windows PowerShell who may change the file, so each read
+  or write takes a moment longer there. Python and TypeScript check this
+  from 5.1.0.
 - **Money is exact.** Pass amounts as text, such as \`"40.25"\`.
 - **A refusal from a pace keeper never means "use your default rate".** Keep
   the last pace.
@@ -3989,12 +3991,15 @@ budget = BudgetVerifier(
     credential,
     public_key=principal.get_public_key_multikey(),
     agent_did=agent.did,
-    store=FileLimitStore("/var/lib/myapp/limits.db"),
+    store=FileLimitStore("/var/lib/myapp/limits.json"),
 )
 \`\`\`
 
 - **Give the full path.** Then the program finds the same file from whatever folder it starts in. A new file is logged once, with its path, because every total in it starts at zero. Add \`create=False\` once the file exists, and a file that is not there is an error.
-- **The file is yours alone.** On Linux and macOS, a file that was there before is used only when it belongs to the user the program runs as and no other user can change it. Its folder has to be yours too, and no other user may add a file to it. No other user may rename anything in the folders above it either (a shared folder such as /tmp is fine), and a file SQLite keeps next to it, such as \`limits.db-journal\`, has to be yours alone. Otherwise the store stops and shows the command that puts it right. It does the same when you may not write the folder. Folders the store makes are yours alone. On Windows the file store refuses to open, because it cannot make those checks there: use \`MemoryLimitStore\` or a store of your own. The store keeps to the file it checked. If the file or its folder is replaced while the program runs, each payment is refused (\`limit_store_unavailable\`) until the same file is back in place, or the program is started again with the right file.
+- **The file is yours alone.** A file that was there before is used only when it belongs to the user the program runs as and no other user can change it. Its folder has to be yours too, and no other user may add a file or a folder to it. No other user may rename anything in the folders above it either (a shared folder such as /tmp is fine). Otherwise the store stops and shows the command that puts it right. It does the same when you may not write the folder. On Linux and macOS, folders the store makes are yours alone. On Windows a new folder takes its access list from the folder above it, so keep the file under a folder of your own, such as one in \`%LOCALAPPDATA%\`. On Windows, Windows itself says who may change the file and its folders, and the command is an \`icacls\` one. A folder that would give other users rights over the files made in it is refused too. An empty file, or one that is not a limit file, is refused, never taken as a new start. The store keeps to the file it checked. If the file goes away, the file or its folder is replaced, or a count in it goes missing or goes back to an older one while the program runs, each payment is refused (\`limit_store_unavailable\`) until the same file is back in place, or the program is started again with the right file.
+- **Do not put an old copy back while programs use the file.** Each program remembers the last count it saw, and refuses a lower one. But when other programs go on spending in the old copy, its count can pass the one a program remembers. That program then goes on from the old copy's total, which is lower than what was really spent. Only someone who can write your file, such as you, can put an old copy back.
+- **One file for every language (new in 5.1.0).** Python keeps its totals in the same file as Go, Rust, C++, .NET, Java, Swift and TypeScript, so programs in different languages on one computer count against the same limits. The move from 5.0.0 needs a new file too: Python kept a database there, such as \`limits.db\`. This version refuses that file and does not read its totals, so every total starts again at zero in \`limits.json\`.
+- **When another program is writing (new in 5.1.0).** A write waits for it up to \`wait_seconds\` (10 by default, at most a day), then is refused with \`limit_store_unavailable\`, as in every language, and changes nothing. A read never waits. A program that ended in the middle of a write holds no one up: its lock is cleared by itself, also when it ran in another container on the same computer. A lock that a TypeScript program left in another container, or in a worker thread that was ended, goes away by itself after 10 minutes, and until then a write is refused. A program that stood still for so long that another one took its turn starts its write again. When its waiting time is over by then, the write is refused and changes nothing. When a program is killed in the middle of a write and a child process it forked still runs, a write may have to wait until that child ends. Only when the lock was made on another computer, or in another container on a network folder without file locks, does the refusal ask you to delete the lock file it names, once that program has ended. Every language takes the same wait: \`waitSeconds\` in TypeScript, Java and Swift, \`waitSeconds\` as a parameter in .NET, \`wait_seconds\` in C++, \`with_wait_seconds\` in Rust and \`WithWaitSeconds\` in Go. Programs of version 5.0.0 take turns in a different way, so update every program that shares the file.
 - **Budgets from principals you do not know.** The store in memory holds up to 100,000 records and 256 MiB. When it is full, a payment is refused with \`limit_record_full\`. It makes room only by dropping the totals of budgets that have ended, never those of a live one. If your service takes budgets from principals it does not know yet, pass \`issuer_did=\`, or give each principal's verifiers a store of their own.
 - **Several computers.** Write your own store over the database you have. It has two methods, \`read\` and \`swap\`, and \`vouch.limit_store\` says what each has to do.
 - **No answer is a no.** A payment is allowed only once it is counted. When the store can't answer, the payment is refused with \`limit_store_unavailable\`.
@@ -4201,11 +4206,11 @@ This guide helps you keep limits in force across restarts. Use it when an agent 
 \`\`\`python
 from vouch.limit_store import FileLimitStore
 
-store = FileLimitStore("/var/lib/myapp/limits.db")
+store = FileLimitStore("/var/lib/myapp/limits.json")
 # pass it to BudgetVerifier(..., store=store)
 \`\`\`
 
-The totals are still there after a restart, and several processes on one computer can share the file. Give the full path. The file and its folder must belong to the user that runs the program, and only that user may change them. If not, the store stops and shows the command that puts it right. On Windows use \`MemoryLimitStore\` or your own store. Your own store has two methods, \`read\` and \`swap\`. \`reset_totals()\` starts totals again at zero.
+The totals are still there after a restart, and several processes on one computer can share the file. Give the full path. The file and its folder must belong to the user that runs the program, and only that user may change them. If not, the store stops and shows the command that puts it right. The file is the one the other languages use, so they all share the totals. Your own store has two methods, \`read\` and \`swap\`. \`reset_totals()\` starts totals again at zero.
 
 In TypeScript and the other languages, keep your own totals in your store. The budget check is in Python.
 
@@ -4216,7 +4221,7 @@ from vouch.limit_store import FileLimitStore
 from vouch.profiles.governor import IssuingEpochs
 from vouch.profiles.governor.authority import publish_to
 
-epochs = IssuingEpochs(governor_signer, publish_to(tools, vitals), store=FileLimitStore("/var/lib/myapp/limits.db"))
+epochs = IssuingEpochs(governor_signer, publish_to(tools, vitals), store=FileLimitStore("/var/lib/myapp/limits.json"))
 epochs.start(worker_did)
 epochs.cancel(worker_did)
 \`\`\`
@@ -5265,7 +5270,7 @@ To let an AI assistant call a server that already guards its tools, use [Connect
         summary:
           'Add one dependency so your API turns away callers with no trusted credential, and see what each other check covers.',
         body: `
-This guide helps you protect a web API, so only callers with a credential from someone you trust get through. Use it for a FastAPI or Starlette app, a Hasura GraphQL endpoint, or to see what Vouch Protocol checks for models, media and agent cards.
+This guide helps you protect a web API, so only callers with a credential from someone you trust get through. Use it for a FastAPI or Starlette app, a server in another language, a Hasura GraphQL endpoint, or to see what Vouch Protocol checks for models, media and agent cards.
 
 A route guard sits in front of your handler. Before your code runs, it:
 
@@ -5355,7 +5360,7 @@ The guard won't be built until the policy says who may call it. Use one of these
 More options:
 
 - \`resource=\` on the dependency gives a fixed string, a template, or a function of the request, in place of the URL.
-- \`amount="total"\` names what a request spends: a path parameter, a query parameter the route declares, or a member at the top of the JSON body. A spending cap in the caller's grant then holds for it. Write \`amount="query:total"\` when the route reads it from the query without declaring it. If your route uses that name for two things, or doesn't read it, the guard raises an error that says what to change.
+- \`amount="body:total"\` names what a request spends, here \`total\` at the top of the JSON body. Write the place your route reads: \`body:total\`, \`path:total\` or \`query:total\`. A spending cap in the caller's grant then holds for it. A plain \`total\` works too. If your route does not declare it, the guard logs once where it read it and what to write. A request that also says it somewhere else, or under a name such as \`Total\` or \`order.total\`, is refused. So is an upload beside an amount in the URL. Write \`body_has_no_amount=True\` when the route never takes the amount from its body. If your route uses that name for two things, or doesn't read it, the guard raises an error that says what to change.
 - \`bind_body=False\` leaves the body out. A route that takes a form or an upload needs this or \`resource=\`, because FastAPI has read the body before the guard runs.
 - \`credential.maxBytes\` (default 256 KiB) caps what the guard reads. A header or body over it gets a 413.
 - The scheme and host come from the request, so put the app behind a proxy that sets them.
@@ -5366,6 +5371,31 @@ A refusal answers with a status code, and the body carries the reason from a fix
 - **403** when we know who it is, but it's not allowed: the call doesn't match, the rules, freshness.
 - **503** when the guard couldn't answer: busy, or the status or replay store isn't available.
 - **413** when the request is too large.
+
+## In other languages {#endpoint-other-languages}
+
+The same check runs in TypeScript, Go, Rust, C++, .NET, Java and Swift (Go, Rust, C++, .NET, Java and Swift new in 5.1.0). It reads the same policy file, wants the same \`Vouch-Credential\` header, and gives the same answers and status codes.
+
+| Language | What to call |
+|---|---|
+| TypeScript | \`checkRequest\` |
+| Go | \`signer.NewHTTPGuard(gate).Protect(handler, route)\` |
+| Rust | \`sdk::HttpGuard::check\` |
+| C++ | \`vouch::HttpGuard::check\` |
+| .NET | \`HttpGuard.Check\` |
+| Java | \`HttpGuard.check\` |
+| Swift | \`HttpGuard.check(_:_:)\` |
+
+In Go, one line guards a route:
+
+\`\`\`go
+h := signer.NewHTTPGuard(gate)
+mux.Handle("POST /charge", h.Protect(chargeHandler, signer.HTTPRoute{Action: "charge", Amount: "body:total"}))
+\`\`\`
+
+In the other languages you hand the guard the request (its method, scheme, target, headers and body) and the route's action. On a no, send back the status and body it gives you. Each SDK's README has a short example.
+
+To know which workload sends the request, give the guard the certificate authorities you accept and hand it the client certificate chain your TLS layer checked: \`HttpCall::peer_certificate\` in Rust and C++, \`HttpCall.PeerCertificate\` in .NET, \`peerCertificate(chain)\` on the \`HttpCall\` in Java, \`HttpCall(..., peerCertificate: chain)\` in Swift, and \`h.PeerCertificate\` in Go. The guard reads the caller's SPIFFE ID from that certificate and from nothing else in the request. See [the SPIFFE bridge](/help/#spiffe-bridge).
 
 ## Each credential works once {#replay-memory}
 
@@ -6277,6 +6307,8 @@ var guard = new Guard(policy, new GuardOptions {
 });
 var decision = guard.Check(credential, new Call("read", resource) { PeerCertificate = chain });
 \`\`\`
+
+An HTTP request works the same way: put the chain on the \`HttpCall\` (\`PeerCertificate\` in .NET, \`peer_certificate\` in Rust and C++, \`peerCertificate\` in Java and Swift). In Go, set \`PeerCertificate\` on the \`HTTPGuard\` to a \`spiffe.PeerReader\`. See [A protected web endpoint](/help/#endpoint-other-languages).
 
 A workload certificate, and each authority above it, may use ECDSA P-256 or P-384 with SHA-256 or SHA-384, RSA (PKCS #1 v1.5 or PSS) of 2048 to 16384 bits with SHA-256, SHA-384 or SHA-512, and ML-DSA-44, ML-DSA-65 and ML-DSA-87 (RFC 9881). An ML-DSA certificate marked for encryption is refused too. SPIRE's default is among them. Anything else, such as Ed25519, P-521, SHA-1 or a smaller RSA key, is refused, and the refusal names it.
 

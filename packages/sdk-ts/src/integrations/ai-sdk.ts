@@ -75,8 +75,8 @@ export interface AiSdkSignOptions {
   /** How long each call's credential stays valid, in seconds. */
   validSeconds?: number;
   /**
-   * Sign each call with the ML-DSA key too (default true, and false under a
-   * job card, as `signCall` signs): two proofs, Ed25519 and ML-DSA. `false`
+   * Sign each call with the ML-DSA key too (default true, and false for a
+   * helper under its job card, as `signCall` signs): two proofs, Ed25519 and ML-DSA. `false`
    * signs with the Ed25519 key alone. A signer with no ML-DSA key does not run
    * a call that needs it, and the refusal says how to add one.
    */
@@ -276,7 +276,7 @@ function plainInput(input: unknown): Record<string, unknown> {
  *
  * Each call's credential carries two proofs, Ed25519 and ML-DSA, when the
  * signer is an `AgentIdentity` or a `Signer`, and the Ed25519 proof alone
- * under a job card.
+ * for a helper made with `agent.helper()` under its job card.
  *
  * @throws TypeError the record or an entry is not a tool object, no signer
  *   is given, or `parentCredential` and `parent` are both given.
@@ -366,16 +366,19 @@ export function signToolRecord<T extends Record<string, unknown>>(
       const { action: signedFor, resource } = credential.credentialSubject.intent as { action: string; resource: string };
       // What is around this tool signed the same call, and its guard counted it:
       // no job counter counts it twice.
-      const same = outside !== undefined && outside.action === signedFor && outside.resource === resource;
+      // A call that comes back to a tool it went through is a new one.
+      const same =
+        outside !== undefined && outside.action === signedFor && outside.resource === resource && !outside.through.has(execute);
       if (same) countedCalls.delete(callOptions?.vouchCredential as object);
       const counters = new Set(same ? outside.counters : []);
+      const through = new Set(same ? outside.through : []).add(execute);
       if (options.guard !== undefined) {
         const refused = await guardRefusal(options.guard, options.signer, name, credential, input, entry, counters, same);
         if (refused !== undefined) {
           if (options.onRefused === 'throw') throw refused;
           return aiSdkRefusalText(refused);
         }
-        countedCalls.set(credential, { action: signedFor, resource, counters });
+        countedCalls.set(credential, { action: signedFor, resource, counters, through });
       }
       try {
         return await (original as (i: unknown, o: unknown) => unknown).call(entry, input, {
@@ -399,7 +402,7 @@ export function signToolRecord<T extends Record<string, unknown>>(
  * The calls a guard counted, by their credential, while their tool runs. A
  * tool that is signed inside gets that very object as `vouchCredential`.
  */
-const countedCalls = new WeakMap<object, { action: string; resource: string; counters: Set<unknown> }>();
+const countedCalls = new WeakMap<object, { action: string; resource: string; counters: Set<unknown>; through: Set<unknown> }>();
 
 /**
  * Why `guard` does not let a signed call run, or undefined when it does.
@@ -548,6 +551,6 @@ function callRequest(
   const request: SignOptions = { intent: intent as SignOptions['intent'] };
   if (parent !== undefined) request.parentCredential = parent as SignOptions['parentCredential'];
   if (options.validSeconds !== undefined) request.validSeconds = options.validSeconds;
-  request.postQuantum = callPostQuantum(options.postQuantum, parent);
+  request.postQuantum = callPostQuantum(options.postQuantum, parent, options.signer);
   return request;
 }

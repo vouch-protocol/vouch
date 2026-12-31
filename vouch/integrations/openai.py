@@ -60,10 +60,12 @@ from vouch._operator_grant import NoCredentialError, signer_grant
 from vouch._person import offer_identity_soon
 from vouch._template import TemplateError
 from vouch._wrapped import (
+    Given,
     Original,
     post_quantum_setting,
     function_is_signed,
     handed_over,
+    guards_in,
     handing_over,
     is_signed,
     signed_copy,
@@ -217,22 +219,25 @@ def signed_tool(
             advice="give signed_tool a function whose arguments Python can read",
         )
 
+        def this_call(args: tuple, kwargs: Dict[str, Any]) -> Given:
+            arguments = call_arguments(func, args, kwargs)
+            own = {k: v for k, v in arguments.items() if not _is_context(v)}
+            return Given(func, own, unguarded=not guards_in(settings.get("guard")))
+
         def check_call(args: tuple, kwargs: Dict[str, Any]) -> None:
             """A call that does not fit fails here, before anyone is asked or
             anything is signed, and leaves no credential current."""
-            if not handed_over(wrapper):
+            if not handed_over(wrapper, lambda: this_call(args, kwargs)):
                 _current_credential.set(None)
                 check_fits(func, args, kwargs, False)
 
         def sign_call(args: tuple, kwargs: Dict[str, Any]) -> Ready:
             tool = functools.partial(func, *args, **kwargs)
-            handed = signed_outside(wrapper)
+            handed = signed_outside(wrapper, lambda: this_call(args, kwargs))
             if handed is not None:  # signed by the tool made from this function
                 _current_credential.set(handed.credential)
                 return None, tool
-            arguments = {
-                k: v for k, v in call_arguments(func, args, kwargs).items() if not _is_context(v)
-            }
+            arguments = this_call(args, kwargs).arguments
             defaults = with_own_defaults(func, {})
             check = _sign(settings, arguments, defaults, through_args(func, args))
             return check._replace(takes=what_a_function_takes(func)), tool
@@ -377,7 +382,9 @@ def _sign(
                 parent_credential=parent_credential,
                 valid_seconds=settings.get("valid_seconds"),
                 extra=extra,
-                **proofs_for(settings.get("post_quantum"), parent_credential),
+                **proofs_for(
+                    settings.get("post_quantum"), parent_credential, settings.get("signer")
+                ),
             )
     except Exception as e:  # noqa: BLE001 - a signer that fails refuses the call
         hint = "" if resource is not None else _resource_hint(parent_credential, named)
@@ -516,10 +523,10 @@ def _sign_function_tool(
                 check = _sign(settings, _parse_args(input_json))._replace(takes=takes())
             except ValueError as e:
                 raise SigningRefusedError(str(e)) from e
-            return check, functools.partial(run, check.credential)
+            return check, functools.partial(run, check)
 
-        async def run(credential: Optional[Dict[str, Any]]) -> Any:
-            with handing_over(function, credential):
+        async def run(check: GuardCheck) -> Any:
+            with handing_over(function, check.credential, check.now()):
                 return await invoke(ctx, input_json)
 
         # The tool of a refused call does not run. The refusal goes back to the
@@ -569,7 +576,7 @@ def sign_tool_call(
         where a call is signed for the hash of its arguments.
       post_quantum: True signs with both proofs, Ed25519 and ML-DSA, False
         with the Ed25519 key alone. Default: both proofs, or Ed25519 alone
-        under a job card.
+        for a helper under its job card.
 
     Returns None only when the call cannot be signed and the computer's
     admin account let such calls run unsigned (see ``vouch unsigned``); then
@@ -614,7 +621,7 @@ def sign_tool_call(
             signer=found,  # the one this call found: signing does not look again
             parent_credential=parent_credential,
             publish=publish,
-            **proofs_for(post_quantum, parent_credential),
+            **proofs_for(post_quantum, parent_credential, signer),
         )
     except ValueError as e:
         if not isinstance(e, NoCredentialError) and not isinstance(e.__cause__, NoCredentialError):

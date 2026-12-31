@@ -91,6 +91,7 @@ from vouch._template import (
     field_names,
     fill_template,
     names_no_argument,
+    other_spelling,
 )
 from vouch.guard._engine import (
     REASON_AUDIT_NOT_WRITTEN,
@@ -118,11 +119,17 @@ from vouch.guard._headers import joined_value
 from vouch.guard._peer import check_peer_reader
 from vouch.guard._resource import (
     BODY_BOUND_METHODS,
+    BROKEN_ESCAPE,
+    DETAIL_BODY_MISSING,
+    DETAIL_BODY_TYPE,
+    DETAIL_METHOD_HEADER,
     DETAIL_TARGET,
+    DETAIL_TOO_MANY,
     DETAIL_UNSIGNED_BODY,
     SESSION_PROOF_HEADER,
     STAR_FROM_FUNCTION,
     http_resource,
+    names_another_method,
     request_url,
     resource_problem,
 )
@@ -132,7 +139,20 @@ try:
     from fastapi import HTTPException
     from starlette.requests import Request
 
-    from vouch.guard._route_amount import GUARD, QUERY, Place, Reading, find_place, read_json
+    from vouch.guard._route_amount import (
+        GUARD,
+        MissingBody,
+        Place,
+        Reading,
+        TooLarge,
+        TooManyParts,
+        UnreadableBody,
+        amount_name,
+        carries_body,
+        find_place,
+        read_json,
+        too_many_parts,
+    )
 except ImportError as exc:  # pragma: no cover - optional dependency
     raise ImportError(
         'vouch.guard.fastapi needs FastAPI: pip install "vouch-protocol[fastapi]"'
@@ -259,6 +279,7 @@ class RouteGuard:
         *,
         bind_body: bool = True,
         amount: Optional[str] = None,
+        body_has_no_amount: bool = False,
     ) -> Callable[..., Any]:
         """A dependency: the verified passport, or an ``HTTPException``.
 
@@ -274,8 +295,20 @@ class RouteGuard:
         of the JSON body that holds what a request spends, so that a spending
         cap (``maxSpend``) in the caller's grant holds for it. The guard reads
         it where the route does, and refuses a request that does not say it
-        there once, as a number, or that says it somewhere else too. For a
-        route that reads the query by hand, say so: ``amount="query:total"``.
+        there once, as a number, or that says it somewhere else too. A name
+        that differs only in letter case counts as said too, and so does one
+        such as ``order[total]`` or ``order.total``. For a route that takes the
+        request itself and declares nothing, a plain name is the path parameter
+        of that name, or else a member of the JSON body, or of the query for a
+        method that carries no body, such as GET. To say the place
+        yourself, write ``"path:total"``, ``"body:total"`` or ``"query:total"``.
+        On such a route, the guard logs once for each action and place when it
+        reads a plain name outside the path, with the line to write.
+        A route that reads the query of a POST by hand needs the last one.
+        Beside an amount in the URL, a body the guard cannot look into, such as
+        an upload, is refused, as it could say another one. Write
+        ``body_has_no_amount=True`` when the route never takes the amount from
+        its body. A plain name is then never looked for there.
         To count what the route gets, it fills the argument that holds the
         amount with the route's own models, once more than FastAPI does, and
         only after the caller's signature and permission are checked. The
@@ -291,13 +324,15 @@ class RouteGuard:
             ``amount`` is not a name.
         """
         check_resource(resource, None, action or "route")
-        if amount is not None and (not isinstance(amount, str) or amount in ("", QUERY)):
+        if amount is not None and (not isinstance(amount, str) or not amount_name(amount)):
             raise TypeError(
                 "amount= takes the name of a path or query parameter, or of a JSON body member"
             )
 
         async def dependency(request: Request) -> Any:
-            decision, spends = await self._check(request, action, resource, bind_body, amount)
+            decision, spends = await self._check(
+                request, action, resource, bind_body, amount, body_has_no_amount
+            )
             if not decision.allowed:
                 if spends is not None and spends.problem is not None:
                     # Signed, but not a request this route takes: it says why, as
@@ -318,15 +353,24 @@ class RouteGuard:
         resource: ResourceSpec = None,
         bind_body: bool = True,
         amount: Optional[str] = None,
+        body_has_no_amount: bool = False,
     ) -> Decision:
         """Decide one request (for a plain Starlette or ASGI app).
+
+        ``amount`` says where the amount is: ``"path:total"``, ``"body:total"``
+        or ``"query:total"``. A plain name is a path parameter, or else a member
+        of the JSON body, or of the query for a method that carries no body,
+        such as GET. The guard logs once when it reads one outside the path.
 
         Raises:
           ValueError: a ``resource`` template that could not work, or that
             names something the route has no path parameter for. Or ``amount``
             names something the route does not read, or reads in two places.
         """
-        return (await self._check(request, action, resource, bind_body, amount))[0]
+        checked = await self._check(
+            request, action, resource, bind_body, amount, body_has_no_amount
+        )
+        return checked[0]
 
     async def _check(
         self,
@@ -335,6 +379,7 @@ class RouteGuard:
         resource: ResourceSpec,
         bind_body: bool,
         amount: Optional[str],
+        body_has_no_amount: bool,
     ) -> Tuple[Decision, Optional[Reading]]:
         """The decision on one request, and how its amount was read."""
         name = action or _endpoint_name(request)
@@ -349,14 +394,27 @@ class RouteGuard:
         url, unreadable = request_url(request.scope)
         if url is None:
             return early(Decision(False, REASON_INVALID_RESOURCE, unreadable))
+        if amount is not None and BROKEN_ESCAPE.search(request.scope.get("query_string") or b""):
+            # The amount may be in the query, and readers differ about it.
+            return early(Decision(False, REASON_INVALID_RESOURCE, DETAIL_TARGET))
+        if names_another_method(request.scope):
+            return early(Decision(False, REASON_INVALID_RESOURCE, DETAIL_METHOD_HEADER))
         if callable(resource) and not _url_reads_as_routed(request):
             # The function may read request.url, which Starlette builds from
             # the decoded path and reads again.
             return early(Decision(False, REASON_INVALID_RESOURCE, DETAIL_TARGET))
         in_body = request.method.upper() in BODY_BOUND_METHODS
-        if resource is None and bind_body and not in_body and await _has_body(request):
+        may_hold_one = amount is not None and not body_has_no_amount
+        if amount is not None and too_many_parts(request.scope.get("query_string") or b""):
+            return early(Decision(False, REASON_INVALID_RESOURCE, DETAIL_TOO_MANY))
+        if (
+            ((resource is None and bind_body) or may_hold_one)
+            and not in_body
+            and await _has_body(request)
+        ):
             # The credential for this method covers no body, while the route
-            # may still read the one that came.
+            # may still read the one that came. Or many servers and libraries
+            # drop it, so that nobody can tell what it says.
             return early(Decision(False, REASON_INVALID_RESOURCE, DETAIL_UNSIGNED_BODY))
         limit = self.guard.policy.credential.max_bytes
         credential = joined_value(request.headers.getlist(self.header))
@@ -370,19 +428,31 @@ class RouteGuard:
             self._say_gone(name)
         try:
             value, error = await self._resource(request, url, resource, bind_body, limit), None
-        except _TooLarge:
+        except TooLarge:
             return early(Decision(False, REASON_BODY_TOO_LARGE))
         except Exception as exc:  # noqa: BLE001 - refused as not canonical
             value, error = "", resource_problem(exc)
+        if resource is None and bind_body and in_body and error is None:
+            if not await _body(request, limit) and carries_body(request):
+                # Something in front of the guard read it and passed none on.
+                return early(Decision(False, REASON_INVALID_RESOURCE, DETAIL_BODY_MISSING))
         spends = None
         if amount is not None:
             place = find_place(request, amount, name)
             try:
-                sent = await read_json(request, place, lambda: _body(request, limit))
-            except _TooLarge:
+                sent = await read_json(
+                    request, place, lambda: _body(request, limit), body_has_no_amount
+                )
+            except TooLarge:
                 return early(Decision(False, REASON_BODY_TOO_LARGE))
+            except TooManyParts:
+                return early(Decision(False, REASON_INVALID_RESOURCE, DETAIL_TOO_MANY))
+            except MissingBody:
+                return early(Decision(False, REASON_INVALID_RESOURCE, DETAIL_BODY_MISSING))
+            except UnreadableBody:
+                return early(Decision(False, REASON_INVALID_RESOURCE, DETAIL_BODY_TYPE))
             spends = Reading(request, amount, place, sent)
-            self._say_where(name, amount, place, spends)
+            self._say_where(name, amount_name(amount), place, spends)
         if resource is not None and bind_body and in_body:
             self._say_unsigned(name)
         if names_no_argument(resource, request.path_params):
@@ -405,6 +475,10 @@ class RouteGuard:
         decision = await self.guard.acheck(credential, call)
         if spends is not None and spends.unsaid:
             self._say_unsaid(name, spends.unsaid)
+        if spends is not None and spends.looked:
+            self._say_looked(name, amount_name(amount or ""), spends.looked)
+        if spends is not None and spends.found and not place.guessed:
+            self._say_found(name, amount_name(amount or ""), spends.found)
         return decision, spends
 
     def _say_unsaid(self, name: str, why: str) -> None:
@@ -458,6 +532,20 @@ class RouteGuard:
                 name,
             )
 
+    def _say_found(self, name: str, amount: str, found: str) -> None:
+        """Tell the owner, once for each action and place, where the guard read a
+        plain name that the route does not declare, and how to say the place."""
+        if (name, amount, found) in self._advised or len(self._advised) >= 1000:
+            return
+        self._advised.add((name, amount, found))
+        here, other = ("query", "body") if found == "query" else ("body", "query")
+        logger.warning(
+            "Vouch Protocol: the guard reads %s for %s from the %s, because a plain name does not "
+            'say where it is. If the route reads it there, write amount="%s:%s". If not, write '
+            'amount="%s:%s" or amount="path:%s"',
+            *(amount, name, found, here, amount, other, amount, amount),
+        )
+
     def _say_where(self, name: str, amount: str, place: Place, spends: Reading) -> None:
         """Tell the owner, once for each route that reads the request by hand,
         where the guard looks for the amount, when that may be the wrong place."""
@@ -470,17 +558,35 @@ class RouteGuard:
         here = f"the guard reads {amount} from the JSON body"
         if found == "form":
             said = f"a request for {name} is a form, and {here}. Put the amount in the URL"
-        elif found:
+        elif found is None:
+            said = (
+                f"{name} declares no argument called {amount}, so {here}, by that name. If the "
+                f'route reads it there, write amount="body:{amount}". If not, write '
+                f'amount="query:{amount}" or amount="path:{amount}"'
+            )
+        else:
             said = (
                 f"a request for {name} says {amount} in its query, and {here}. If the route reads "
                 f'the query, write amount="query:{amount}"'
             )
-        else:
-            said = (
-                f"{name} declares no argument called {amount}, so {here}, by that name. If that is "
-                "not what the route spends, correct amount="
-            )
         logger.warning("Vouch Protocol: %s", said)
+
+    def _say_looked(self, name: str, amount: str, looked: str) -> None:
+        """Tell the owner, once for each route, where the guard looked for a
+        plain name that it did not find."""
+        if (name, looked) not in self._advised and len(self._advised) < 1000:
+            self._advised.add((name, looked))
+            logger.warning(
+                "Vouch Protocol: a request for %s does not say %s once, as a number, where the "
+                "guard looks, so it is refused. It looked in %s. Say where it is: write "
+                'amount="path:%s", amount="query:%s" or amount="body:%s"',
+                name,
+                amount,
+                looked,
+                amount,
+                amount,
+                amount,
+            )
 
     async def _resource(
         self, request: Request, url: str, resource: ResourceSpec, bind_body: bool, limit: int
@@ -491,6 +597,12 @@ class RouteGuard:
         if isinstance(resource, str):
             if not field_names(resource):
                 return resource
+            for field in field_names(resource):
+                other = other_spelling(field, request.path_params)
+                if other is not None:
+                    raise TemplateError(
+                        f"the argument '{other}' differs from {{{field}}} only in letter case"
+                    )
             return fill_template(resource, dict(request.path_params))
         if resource is not None:
             value = resource(request)
@@ -505,25 +617,12 @@ class RouteGuard:
         return http_resource(request.method, url, await _body(request, limit))
 
 
-class _TooLarge(Exception):
-    pass
-
-
-def _carries_body(request: Request) -> bool:
-    """Whether the request's headers say it has a body: a ``Content-Length``
-    other than 0, or any ``Transfer-Encoding``."""
-    if "transfer-encoding" in request.headers:
-        return True
-    lengths = request.headers.getlist("content-length")
-    return any(re.fullmatch(r"[ \t]*0+[ \t]*", value) is None for value in lengths)
-
-
 async def _has_body(request: Request) -> bool:
     """Whether a body came with the request: its headers say so, or a byte of
     it arrives. An HTTP/2 or HTTP/3 server may hand over a body with neither
     ``Content-Length`` nor ``Transfer-Encoding``, so it is read until its end
     or its first byte. An empty one stays readable by the route."""
-    if _carries_body(request):
+    if carries_body(request):
         return True
     body = getattr(request, "_body", None)
     if body is not None:
@@ -573,7 +672,7 @@ async def _body(request: Request, limit: int) -> bytes:
     """The request's body, at most ``limit`` bytes of it."""
     declared = request.headers.get("content-length")
     if declared and declared.isdigit() and int(declared) > limit:
-        raise _TooLarge()
+        raise TooLarge()
     body = getattr(request, "_body", None)
     if body is None:
         chunks = []
@@ -581,12 +680,12 @@ async def _body(request: Request, limit: int) -> bytes:
         async for chunk in request.stream():
             size += len(chunk)
             if size > limit:
-                raise _TooLarge()
+                raise TooLarge()
             chunks.append(chunk)
         body = b"".join(chunks)
         request._body = body  # the endpoint reads the same bytes
     if len(body) > limit:
-        raise _TooLarge()
+        raise TooLarge()
     return body
 
 

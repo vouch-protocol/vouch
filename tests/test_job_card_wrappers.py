@@ -336,7 +336,9 @@ def _decide(
     """The guard's decision on one call through the wrapper: ``args`` are what
     was signed, ``sent`` what the server gets (default: the same)."""
     credential = sign(agent, name, args, {})
-    assert _suites(credential) == ["eddsa-jcs-2022"]
+    # Only an identity made by helper() signs its calls with Ed25519 alone.
+    alone = agent.did != job.lead.did
+    assert _suites(credential) == ["eddsa-jcs-2022", "mldsa44-jcs-2024"][: 1 if alone else 2]
     return job.guard.check_call(
         {"action": name, "arguments": args if sent is None else sent, "credential": credential}
     )

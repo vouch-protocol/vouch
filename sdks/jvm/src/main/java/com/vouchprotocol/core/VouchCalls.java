@@ -76,6 +76,7 @@ final class VouchCalls {
                 Map<String, Object> ask = request("fn", "toolCall", "tool", tool, "listed", listed, "seen",
                         session.seen, "target", target, "parentCredential", grant.parent);
                 ask.put("postQuantum", postQuantum);
+                ask.put("helper", agent.isHelper);
                 try {
                     answer = AgentIdentity.coreRule(splice(ask, "arguments", arguments));
                 } catch (AgentIdentity.AgentIdentityException e) {
@@ -104,7 +105,7 @@ final class VouchCalls {
                 } catch (AgentIdentity.AgentIdentityException e) {
                     throw new CallNotSentException(start + ": it cannot be signed" + grant.words + " (" + e.getMessage() + ")");
                 }
-                String meta = "{\"com.vouch-protocol/credential\":" + credential + "}";
+                String meta = meta(agent, credential);
                 String result = session.callTool.apply(
                         new McpSession.ToolRequest(tool, sent, meta, responses, state));
                 if (session.answerInput == null) return result;
@@ -119,6 +120,14 @@ final class VouchCalls {
                 state = said.get("requestState") instanceof String ? (String) said.get("requestState") : null;
             }
         }
+    }
+
+    /** The _meta of one signed call, with what a card counted at a vitals service needs. */
+    private static String meta(AgentIdentity agent, String credential) {
+        String[] passes = Heartbeats.passesFor(agent, credential);
+        return "{\"com.vouch-protocol/credential\":" + credential
+                + (passes[0] == null ? "" : ",\"com.vouch-protocol/live-pass\":" + passes[0])
+                + (passes[1] == null ? "" : ",\"com.vouch-protocol/session-proof\":" + passes[1]) + "}";
     }
 
     private static Map<String, Object> object(String text) {

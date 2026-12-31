@@ -73,9 +73,8 @@ public struct SignToolsOptions {
     public var onSigned: ((String, String) -> Void)?
     /// Sign each call with the post-quantum keys too. Default: true. False
     /// signs with the Ed25519 key alone, as an identity with no ML-DSA key, or
-    /// one whose key is held elsewhere, must. Left out, a call under a job card
-    /// carries the Ed25519 proof alone, as `signCall` signs it. True asks for
-    /// both there too.
+    /// one whose key is held elsewhere, must. Left out, so does a call under a
+    /// job card by an agent `helper` made.
     public var postQuantum: Bool {
         get { postQuantumChosen ?? true }
         set { postQuantumChosen = newValue }
@@ -248,6 +247,7 @@ extension AgentIdentity {
                 Json.Member("fn", .string("toolCall")), Json.Member("tool", .string(tool)),
                 Json.Member("arguments", sentArguments), Json.Member("listed", .bool(listed)),
                 Json.Member("postQuantum", postQuantum.map { .bool($0) } ?? .null),
+                Json.Member("helper", .bool(isHelper)),
             ]
             request += optional("seen", session.seen) + optional("target", target)
             if let parent = grant.parent { request.append(Json.Member("parentCredential", parent)) }
@@ -281,8 +281,12 @@ extension AgentIdentity {
             } catch {
                 throw CallNotSent(message: "\(start): it cannot be signed\(grant.under) (\(said(error)))")
             }
+            let (livePass, sessionProof) = try passesFor(credential)
+            let meta = "{\"com.vouch-protocol/credential\":\(credential)"
+                + (livePass.map { ",\"com.vouch-protocol/live-pass\":\($0)" } ?? "")
+                + (sessionProof.map { ",\"com.vouch-protocol/session-proof\":\($0)" } ?? "") + "}"
             let result = try session.callTool(ToolRequest(
-                name: tool, arguments: sent, meta: "{\"com.vouch-protocol/credential\":\(credential)}",
+                name: tool, arguments: sent, meta: meta,
                 inputResponses: responses, requestState: state))
             guard let answerInput = session.answerInput, let reply = readObject(result),
                   reply["resultType"]?.string == "input_required"
@@ -342,6 +346,7 @@ extension AgentIdentity {
                 Json.Member("arguments", given),
                 Json.Member("grantFromEnvironment", .bool(grant.parent != nil && !grant.named)),
                 Json.Member("postQuantum", options.postQuantumChosen.map { .bool($0) } ?? .null),
+                Json.Member("helper", .bool(isHelper)),
                 Json.Member("guard", .bool(options.guard != nil)),
             ]
             request += optional("target", options.target) + optional("resource", options.resource)
@@ -377,7 +382,9 @@ extension AgentIdentity {
         if !counted { options.onSigned?(credential, name) }
         if let here = options.guard, let went = call?.went, !went.guards.contains(where: { $0 === here }) {
             let request = "{\"action\":\(Json.string(name).text),\"arguments\":\(sent),\"credential\":\(credential)}"
-            let decision = here.checkCall(request, after: went.guards)
+            let (livePass, sessionProof) = try passesFor(credential)
+            let decision = here.checkCall(
+                request, livePass: livePass, sessionProof: sessionProof, after: went.guards)
             if !decision.allowed {
                 let detail = decision.detail.map { " (\($0))" } ?? ""
                 let still = counted ? ". Another guard let it through first, so the call still counts" : ""

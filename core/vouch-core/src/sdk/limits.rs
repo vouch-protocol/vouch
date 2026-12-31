@@ -200,17 +200,33 @@ pub fn default_limit_store() -> Arc<MemoryLimitStore> {
 
 /// The records in one file, so they survive a restart. Several programs on one
 /// computer can share it. Give its full path. It keeps every record.
-/// A program keeps to the file it used: one that went away, or a folder put
-/// in its folder's place, is refused. On Windows the owner and
+/// A program keeps to the file it used: one that went away, another file or
+/// folder put in its place, or one in which a count is missing or went back,
+/// is refused. On Windows the owner and
 /// access list are checked, and a new file is for your user alone.
+/// A change waits up to ten seconds for another program that is changing the
+/// file (see [`FileLimitStore::with_wait_seconds`]), and then fails, writing
+/// nothing, which a limit answers with a refusal.
 #[derive(Debug, Clone)]
 pub struct FileLimitStore {
     path: PathBuf,
+    wait_seconds: Option<f64>,
 }
 
 impl FileLimitStore {
     pub fn new(path: impl Into<PathBuf>) -> Self {
-        FileLimitStore { path: path.into() }
+        FileLimitStore {
+            path: path.into(),
+            wait_seconds: None,
+        }
+    }
+
+    /// The same store, with changes that wait up to `seconds` (from 0 to
+    /// 86400) for another program. A wait outside that makes every change
+    /// fail. New in 5.1.0.
+    pub fn with_wait_seconds(mut self, seconds: f64) -> Self {
+        self.wait_seconds = Some(seconds);
+        self
     }
 
     fn path(&self) -> std::result::Result<&str, BoxError> {
@@ -237,9 +253,13 @@ impl LimitStore for FileLimitStore {
         new: &str,
         _keep_until: Option<f64>,
     ) -> std::result::Result<bool, BoxError> {
-        let answer = rule(&json!({
+        let mut request = json!({
             "fn": "limits.fileSwap", "path": self.path()?, "key": key, "old": old, "new": new,
-        }))?;
+        });
+        if let Some(seconds) = self.wait_seconds {
+            request["waitSeconds"] = json!(seconds);
+        }
+        let answer = rule(&request)?;
         answer["swapped"]
             .as_bool()
             .ok_or_else(|| "the limit file gave no answer".into())

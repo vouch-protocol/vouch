@@ -95,7 +95,7 @@ final class JobToolsTests: XCTestCase {
         XCTAssertEqual(try intent(lead, "target"), "acme-dev")
         let cardResource = try XCTUnwrap(intent(job.card, "resource"))
         XCTAssertTrue(try XCTUnwrap(intent(lead, "resource")).hasPrefix(cardResource + "/sha256:"))
-        XCTAssertEqual(try proofs(lead), 1)
+        XCTAssertEqual(try proofs(lead), 2)
         XCTAssertEqual(code(job.check("crm_lookup", customer("C1"), lead)), "allowed")
         // A template says nothing under a card: the call signs its own arguments.
         let helper = try run(job.helper("crm_lookup"), "crm_lookup", customer("C2"),
@@ -256,7 +256,7 @@ final class JobToolsTests: XCTestCase {
         XCTAssertThrowsError(try job.lead.sign(action: "read", target: "db", resource: "r/1"))
         XCTAssertThrowsError(try job.lead.delegate(to: job.owner.did, action: "read", target: "db", resource: "r"))
         let call = try run(job.lead, "crm_lookup", customer("C1"))
-        XCTAssertEqual(try proofs(call), 1)
+        XCTAssertEqual(try proofs(call), 2)
         XCTAssertEqual(code(job.check("crm_lookup", customer("C1"), call)), "allowed")
         // Its next helper and signed call need no card.
         _ = try job.lead.helper(["crm_lookup"])
@@ -362,14 +362,11 @@ final class JobToolsTests: XCTestCase {
         }
         for who in [helper, job.lead] {
             let worker = try AgentIdentity.create()
-            var chain = try who.delegate(to: worker.did, action: "crm_lookup", target: "acme-dev", resource: onCard)
-            XCTAssertEqual(try proofs(try last(chain)), 1)
+            let chain = try who.delegate(to: worker.did, action: "crm_lookup", target: "acme-dev", resource: onCard)
+            XCTAssertEqual(try proofs(try last(chain)), 2)
             let call = try worker.signCall(
                 "crm_lookup", arguments: customer("C1"), options: SignCallOptions(parentCredential: chain))
             XCTAssertEqual(code(job.gate.checkCall(call)), "allowed")
-            chain = try who.delegate(to: worker.did, action: "crm_lookup", target: "acme-dev", resource: onCard,
-                                     options: DelegateOptions(postQuantum: true))
-            XCTAssertEqual(try proofs(try last(chain)), 2)
         }
         XCTAssertThrowsError(
             try helper.delegate(to: job.owner.did, action: "send_email", target: "acme-dev", resource: onCard))

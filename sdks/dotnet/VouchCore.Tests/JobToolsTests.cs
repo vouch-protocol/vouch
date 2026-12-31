@@ -87,7 +87,7 @@ public sealed class JobToolsTests : IDisposable
         string cardId = Intent(JsonNode.Parse(_card)!)["resource"]!.GetValue<string>().Substring("job:".Length);
         Assert.Equal("acme-dev", Intent(lead)["target"]!.GetValue<string>());
         Assert.Equal(Job.CallResource(cardId, Customer("C1")), Intent(lead)["resource"]!.GetValue<string>());
-        Assert.Equal(1, Proofs(lead));
+        Assert.Equal(2, Proofs(lead));
         Assert.Equal("allowed", Code(Check("crm_lookup", Customer("C1"), lead)));
         // A template says nothing under a card: the call signs its own arguments.
         JsonNode helper = await Run(Helper("crm_lookup"), "crm_lookup", Customer("C2"), new SignToolsOptions { Resource = "customers/{customer_id}" });
@@ -241,7 +241,7 @@ public sealed class JobToolsTests : IDisposable
         Assert.Throws<VouchException>(() => _lead.Sign("read", "db", "r/1"));
         Assert.Throws<VouchException>(() => _lead.Delegate(_owner.Did, "read", "db", "r"));
         JsonNode call = await Run(_lead, "crm_lookup", Customer("C1"));
-        Assert.Equal(1, Proofs(call));
+        Assert.Equal(2, Proofs(call));
         Assert.Equal("allowed", Code(Check("crm_lookup", Customer("C1"), call)));
         // Its next helper and signed call need no card.
         _lead.Helper(new[] { "crm_lookup" });
@@ -331,11 +331,9 @@ public sealed class JobToolsTests : IDisposable
         {
             AgentIdentity worker = AgentIdentity.Create();
             string chain = who.Delegate(worker.Did, "crm_lookup", "acme-dev", onCard);
-            Assert.Equal(1, Proofs(JsonNode.Parse(chain)!.AsArray()[^1]!));
+            Assert.Equal(2, Proofs(JsonNode.Parse(chain)!.AsArray()[^1]!));
             string call = worker.SignCall("crm_lookup", Customer("C1"), new SignCallOptions { ParentCredential = chain });
             Assert.Equal("allowed", Code(_guard.CheckCall(call)));
-            chain = who.Delegate(worker.Did, "crm_lookup", "acme-dev", onCard, new DelegateOptions { PostQuantum = true });
-            Assert.Equal(2, Proofs(JsonNode.Parse(chain)!.AsArray()[^1]!));
         }
         Assert.Throws<VouchException>(() => helper.Delegate(_owner.Did, "send_email", "acme-dev", onCard));
     }

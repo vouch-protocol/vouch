@@ -50,7 +50,7 @@ const MASTRA_TOOL = Symbol.for('mastra.core.tool.Tool');
  *
  * Each call's credential carries two proofs, Ed25519 and ML-DSA, when the
  * signer is an `AgentIdentity` or a `Signer`, and the Ed25519 proof alone
- * under a job card.
+ * for a helper made with `agent.helper()` under its job card.
  *
  * @throws TypeError the record or an entry is not a tool object, no signer
  *   is given, or `parentCredential` and `parent` are both given.

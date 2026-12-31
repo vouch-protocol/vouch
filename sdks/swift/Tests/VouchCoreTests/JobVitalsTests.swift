@@ -143,9 +143,9 @@ final class JobVitalsTests: XCTestCase {
             try VitalsJobStore(url: vitals.url, vitals: did ?? vitals.did, storeId: storeId ?? vitals.storeId)
         }
 
-        func server(_ store: JobStore) throws -> Guard {
+        func server(_ store: JobStore, root: String? = nil) throws -> Guard {
             let policy = """
-                {"version":1,"target":"acme-dev","trust":{"roots":["\(owner.did)"]},"credential":{"requirePostQuantum":false},"checks":{"revocation":false},
+                {"version":1,"target":"acme-dev","trust":{"roots":["\(root ?? owner.did)"]},"credential":{"requirePostQuantum":false},"checks":{"revocation":false},
                  "rules":[{"did":"*","allow":[{"action":"*","resource":"**"}]}]}
                 """
             return try Guard(
@@ -262,6 +262,55 @@ final class JobVitalsTests: XCTestCase {
         let said = try f.vitals.send(.object([Json.Member("op", .string("stopVitalsCard"))]))
         guard case .bool(true)? = said["ok"] else { return XCTFail("the stop was not taken: \(said.text)") }
         XCTAssertEqual(try stopped.run(gate, "run_tests"), "job_stopped")
+    }
+
+    /// A call under a card that a vitals service counts carries the job pass and
+    /// session proof of the agent's heartbeats: an MCP call, and a signed tool
+    /// with a guard. Without them the guard refuses it.
+    func testACallUnderAVitalsCardCarriesItsJobPassAndSessionProof() throws {
+        let f = try family()
+        let made = try f.vitals.send(
+            .object([Json.Member("op", .string("vitalsCard")), Json.Member("agent", .string(f.agent.did))]))
+        let url = try XCTUnwrap(made["url"]?.string)
+        let did = try XCTUnwrap(made["vitals"]?.string)
+        let gate = try f.server(VitalsJobStore(url: url, vitals: did, storeId: did), root: made["owner"]?.string)
+        let helper = try f.agent.helper(
+            ["run_tests"], options: HelperOptions(parentCredential: try XCTUnwrap(made["card"]).text))
+        var code = ""
+        let session = McpSession(
+            listTools: { _ in
+                #"{"tools":[{"name":"run_tests","inputSchema":{"type":"object"},"#
+                    + #""_meta":{"com.vouch-protocol/intent":{"arguments":"all"}}}]}"#
+            },
+            callTool: { request in
+                let decision: Decision = gate.checkToolCall(
+                    "{\"name\":\"run_tests\",\"arguments\":\(request.arguments),\"_meta\":\(request.meta)}",
+                    inputSchema: #"{"type":"object"}"#)
+                code = decision.allowed ? "allowed" : decision.code ?? decision.reason ?? "?"
+                return "{}"
+            })
+        func call() throws -> String {
+            _ = try helper.call(session, "run_tests")
+            return code
+        }
+        XCTAssertEqual(try call(), "job_pass_missing")
+        XCTAssertNil(helper.jobPass())
+        var problems: [String] = []
+        try helper.startHeartbeats(at: url, every: 3600) { problems.append($0) }
+        defer { helper.stopHeartbeats() }
+        XCTAssertEqual(try call(), "allowed")
+        let pass = try XCTUnwrap(helper.jobPass())
+        XCTAssertEqual(pass, helper.jobPass())
+        var here = SignToolsOptions()
+        here.guard = gate
+        let tools = VouchTools.signTools(helper, ["run_tests": { _, _ in "done" }], options: here)
+        XCTAssertEqual(try tools["run_tests"]?("{}"), "done")
+        // The next session goes on at once: it shows it follows the last one.
+        helper.stopHeartbeats()
+        try helper.startHeartbeats(at: url, every: 3600) { problems.append($0) }
+        XCTAssertEqual(try call(), "allowed")
+        XCTAssertEqual(problems, [])
+        XCTAssertThrowsError(try f.owner.startHeartbeats(at: url, card: f.card))
     }
 
     /// A guard the card names in watchedBy reports each try outside the card to

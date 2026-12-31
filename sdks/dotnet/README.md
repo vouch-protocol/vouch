@@ -125,6 +125,50 @@ Console.WriteLine(d.Allowed ? "go ahead" : d.Help);   // Help says what to do ne
 
 `Telemetry.Enable(hook)` gives your tracer one span for each `AgentIdentity` sign and verify, with the same names and fields as the Python SDK. A guard gives its own spans to its span option.
 
+## Check an HTTP request (new in 5.1.0)
+
+This runs on your server, before the handler. The request must bring a credential in the `Vouch-Credential` header that names this action and this exact request. It gives the same answers as the Python and TypeScript guards, and the refusal to send back (401, 403, 413 or 503).
+
+```csharp
+var call = new HttpCall { Method = "POST", Scheme = "https", Target = target,
+    Headers = headers, ReadBody = max => ReadAtMost(max + 1) };
+HttpDecision d = new HttpGuard(gate).Check(call, new HttpRoute("charge"));
+if (!d.Allowed) Respond(d.Status, d.ContentType, d.Body);
+```
+
+Give the handler `d.RequestBody`, the bytes that were checked.
+
+In ASP.NET Core, take the target as the client sent it, and give the path your router read beside it:
+
+```csharp
+string target = context.Features.Get<IHttpRequestFeature>()!.RawTarget;   // Microsoft.AspNetCore.Http.Features
+var call = new HttpCall { Target = target, RoutePath = context.Request.Path.Value, /* the rest as above */ };
+```
+
+Do not build `Target` from `Path.Value`. That text is decoded, so a `%3F` in it is a `?` already, and the query would start in another place. With `RoutePath`, the guard refuses a target that names another path than the one your router read.
+
+To hold a spending cap to what a request spends, name the amount and say where it is:
+
+```csharp
+// POST /pay/5: the path says it.
+new HttpRoute("pay") { Amount = "path:total", Parameters = new Dictionary<string, string> { ["total"] = "5" } };
+// POST /charge with {"total": 5}: the JSON body says it.
+new HttpRoute("charge") { Amount = "body:total" };
+```
+
+A few things to know:
+
+- `Target` is the path and query as the client sent them, with the whole path: `RawTarget` in ASP.NET Core. A router that takes a prefix off, such as `/admin`, still counts: a credential for `/x` does not open `/admin/x`.
+- `path:total` is a path parameter in `Parameters`, and `body:total` is a member of the JSON body. Write the place your handler reads. Plain `total` works too, and the guard then looks in the path, then in the JSON body, or in the query on a `GET`. When it reads the amount outside the path, it logs once what to write. For the query, write `query:total`. In the handler, take the amount with `[FromRoute]`, `[FromBody]` or `[FromQuery]`, so that no other place can say another one. A request that also says the amount somewhere else, or under a name such as `Total`, `[total]` or `order.total`, is refused.
+- Beside an amount in the URL, a body the guard cannot look into, such as an upload, is refused. Set `BodyHasNoAmount = true` when the handler never takes the amount from the body.
+- On a route with an amount, the query and a form may each have at most 500 parts, and a `GET` has no body. Some servers read no further than that.
+- Put `[FromRoute]` on every path parameter of an MVC action: `Get([FromRoute] string id)`. Without it, ASP.NET Core takes a form field called `id` before the path. So when `Resource` names `{id}`, the guard reads the fields of a form or an upload. It refuses one whose `id` differs from the path's, or with a field name it cannot read. A photo or another file in the upload is fine, as long as the whole upload fits in `credential.maxBytes` of your policy. When every path parameter has `[FromRoute]`, set `PathOnly = true`. The guard then does not look into the form for this, and a larger upload is fine too.
+- For an amount in the query, use `[FromQuery] decimal total`. It reads `2.5` the same for every caller. `decimal.Parse(text)` follows the caller's `Accept-Language` when your app uses request localization, and a German one makes 25 of it. If you parse by hand, pass `CultureInfo.InvariantCulture`.
+- Give `ReadBody` for every request, also for a `GET`. A body that cannot be read is refused.
+- A resource such as `files/{path...}` could not work. Setting `Resource` to it throws an `ArgumentException`.
+
+To read the caller's workload from its mTLS client certificate, build the guard with a `PeerCertificate` (below) and set `PeerCertificate` on the `HttpCall` to the chain your TLS layer verified.
+
 ## Stop an agent from code (new in 5.0.0)
 
 Something went wrong with an agent, and you want it out now. A guard can stop it for you, and let it in again later.
@@ -198,7 +242,9 @@ string customer = await tools["crm_lookup"]("""{"customer_id":"C1"}""");
 
 `helper.CallAsync(session, "crm_lookup", arguments)` does the same for a tool on a guarded MCP server.
 
-A call the card does not allow, or outside the helper's own grant, is not signed and does not run. Each call carries the signatures that `SignCall` gives it. Set `PostQuantum = true` to send both. A grant you pass in (`ParentCredential`) is used first, then the one the helper holds, then the one `VOUCH_GRANT` names. With `Guard`, the guard checks and counts each call before the function runs. Leave it out when the tool's server has a guard of its own, or the call is counted twice. A tool with a guard inside another one with a guard: the same guard checks and counts the call once, and two different guards both check it, so the tool runs only when both say yes. Guards that share a job store count the call once, and guards with a store each count it in each.
+A call the card does not allow, or outside the helper's own grant, is not signed and does not run. Each call carries both signatures, Ed25519 and ML-DSA. A helper made with a new key while the job runs signs with Ed25519 alone, unless you set `PostQuantum = true`. `PostQuantum = false` signs with Ed25519 alone. A grant you pass in (`ParentCredential`) is used first, then the one the helper holds, then the one `VOUCH_GRANT` names. With `Guard`, the guard checks and counts each call before the function runs. Leave it out when the tool's server has a guard of its own, or the call is counted twice. A tool with a guard inside another one with a guard: the same guard checks and counts the call once, and two different guards both check it, so the tool runs only when both say yes. Guards that share a job store count the call once, and guards with a store each count it in each.
+
+A card counted at a vitals service (`countedAt.vitals`) needs a live session. Start it at that service, and each MCP call under the card sends its job pass and session proof by itself, and so does a wrapped tool with a `Guard`: `helper.StartHeartbeatsAt("http://127.0.0.1:8088")`. `JobPass` and `SessionProof` give the two for a call you send yourself. New in 5.1.0.
 
 The tool runs with exactly the arguments that were signed. When a server lists what a tool takes, a call with an argument the tool does not take is refused. When the card's line goes by an argument, a tool that takes any argument gets only the ones it lists. One that lists none gets the ones that line names. A function you give a `Guard` here is such a tool. A lead keeps the job card it made a helper under, and signs everything under it. A call outside the card does not run. To sign an ordinary call, load the lead again and use that one: it holds no card. A replica's tools sign under the replica's grant, and a call outside that grant does not run. Handing on a part of the card (`Delegate`) gives back the whole chain, for the other agent to sign with. When a call the guard counted then fails, the error or the log says that it still counts.
 

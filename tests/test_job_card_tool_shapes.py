@@ -569,6 +569,7 @@ class Pay:
         rules = Rules(target="shop", roots=[owner.did]).trust_key(owner)
         for action in ("pay", "search"):
             rules = rules.allow(action, resource="job:*/*")
+        self.store = store
         self.guard = Guard(rules, audit=False, job_store=store)
 
     @property

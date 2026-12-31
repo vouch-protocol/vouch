@@ -123,7 +123,7 @@ class JobToolsTest {
         String cardId = ((String) intent(card).get("resource")).substring("job:".length());
         assertEquals("acme-dev", intent(call).get("target"));
         assertEquals(Job.callResource(cardId, customer("C1")), intent(call).get("resource"));
-        assertEquals(1, proofs(call));
+        assertEquals(2, proofs(call));
         assertEquals("allowed", code(check("crm_lookup", customer("C1"), call)));
         // A template says nothing under a card: the call signs its own arguments.
         call = run(helper("crm_lookup"), "crm_lookup", customer("C2"), options().resource("customers/{customer_id}"));
@@ -266,7 +266,7 @@ class JobToolsTest {
         assertThrows(AgentIdentity.AgentIdentityException.class, () -> lead.sign("read", "db", "r/1"));
         assertThrows(AgentIdentity.AgentIdentityException.class, () -> lead.delegate(owner.did(), "read", "db", "r"));
         String call = run(lead, "crm_lookup", customer("C1"), options());
-        assertEquals(1, proofs(call));
+        assertEquals(2, proofs(call));
         assertEquals("allowed", code(check("crm_lookup", customer("C1"), call)));
         // Its next helper and signed call need no card.
         lead.helper(List.of("crm_lookup"));
@@ -350,13 +350,10 @@ class JobToolsTest {
         for (AgentIdentity who : List.of(helper, lead)) {
             AgentIdentity worker = AgentIdentity.create(null);
             String chain = who.delegate(worker.did(), "crm_lookup", "acme-dev", onCard);
-            assertEquals(1, lastProofs(chain));
+            assertEquals(2, lastProofs(chain));
             String call = worker.signCall("crm_lookup", customer("C1"),
                     new AgentIdentity.SignCallOptions().parentCredential(chain));
             assertEquals("allowed", code(guard.checkCall(call)));
-            chain = who.delegate(worker.did(), "crm_lookup", "acme-dev", onCard,
-                    new AgentIdentity.DelegateOptions().postQuantum(true));
-            assertEquals(2, lastProofs(chain));
         }
         assertThrows(AgentIdentity.AgentIdentityException.class,
                 () -> helper.delegate(owner.did(), "send_email", "acme-dev", onCard));

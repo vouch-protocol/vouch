@@ -94,7 +94,7 @@ class VouchToolset(WrapperToolset[Any]):
             return self.signing.refused(e)
         if check is None:
             return await self.wrapped.call_tool(name, tool_args, ctx, tool)
-        with check.counted(), handing_over(function, check.credential):
+        with check.counted(), handing_over(function, check.credential, check.now()):
             return await self.wrapped.call_tool(name, tool_args, ctx, tool)
 
 

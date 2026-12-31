@@ -69,9 +69,8 @@ type CallOptions struct {
 	// PostQuantum says whether each call carries the post-quantum proof too.
 	// nil, the default, means yes: the Ed25519 proof plus the ML-DSA proof.
 	// An identity with no ML-DSA key then refuses and says how to add one.
-	// Under a job card nil means the Ed25519 proof alone, as SignCall signs it.
-	// Bool(true) asks for both there too, and Bool(false) signs with the
-	// Ed25519 key alone.
+	// Bool(false) signs with the Ed25519 key alone, and so does nil for a call
+	// under a job card by an agent Helper made.
 	PostQuantum *bool
 }
 
@@ -195,8 +194,8 @@ func (a *AgentIdentity) grantUnder(given []map[string]any) ([]map[string]any, st
 	return chain, " under the grant " + grantEnv + " names", os.Getenv(grantEnv) != "", nil
 }
 
-// proofsFor is the PostQuantum option a call is signed with: the core's no for
-// a call under a job card, else what the caller chose.
+// proofsFor is the PostQuantum option a call is signed with: the core's no,
+// else what the caller chose.
 func proofsFor(answer map[string]json.RawMessage, chosen *bool) *bool {
 	if string(answer["postQuantum"]) == "false" {
 		return Bool(false)
@@ -264,7 +263,8 @@ func (a *AgentIdentity) Call(ctx context.Context, session *McpSession, tool stri
 
 	var answer map[string]json.RawMessage
 	for listed := false; ; listed = true {
-		request := map[string]any{"fn": "toolCall", "tool": tool, "arguments": json.RawMessage(given), "listed": listed, "postQuantum": opts.PostQuantum}
+		request := map[string]any{"fn": "toolCall", "tool": tool, "arguments": json.RawMessage(given), "listed": listed,
+			"postQuantum": opts.PostQuantum, "helper": a.isHelper}
 		if session.seen != "" {
 			request["seen"] = session.seen
 		}
@@ -317,7 +317,7 @@ func (a *AgentIdentity) Call(ctx context.Context, session *McpSession, tool stri
 		if err != nil {
 			return nil, &CallNotSent{Why: fmt.Sprintf("%s: it cannot be signed%s (%v)", start, under, err)}
 		}
-		meta, err := core.Marshal(map[string]any{"com.vouch-protocol/credential": credential})
+		meta, err := a.callMeta(credential)
 		if err != nil {
 			return nil, err
 		}

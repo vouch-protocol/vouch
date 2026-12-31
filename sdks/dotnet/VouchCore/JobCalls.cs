@@ -118,7 +118,8 @@ public partial class AgentIdentity
             ["delegatee"] = made.Did,
         };
         string grant = Made(sign, null, null, chain.ToJsonString(TrustNative.Writing), options?.PostQuantum ?? false);
-        ((AgentIdentity)made)._held = GrantChain(chain, ParseGrant(grant));
+        made._held = GrantChain(chain, ParseGrant(grant));
+        made._isHelper = true;
         Keep(chain, options?.ParentCredential);
         return made;
     }

@@ -57,9 +57,8 @@ type SignToolsOptions struct {
 	// PostQuantum says whether each call carries the post-quantum proof too.
 	// nil, the default, means yes: the Ed25519 proof plus the ML-DSA proof.
 	// An identity with no ML-DSA key then refuses and says how to add one.
-	// Under a job card nil means the Ed25519 proof alone, as SignCall signs it.
-	// Bool(true) asks for both there too, and Bool(false) signs with the
-	// Ed25519 key alone.
+	// Bool(false) signs with the Ed25519 key alone, and so does nil for a call
+	// under a job card by an agent Helper made.
 	PostQuantum *bool
 	// Guard, when set, checks each call under a job card right here, after it
 	// is signed and before the function runs, so the card's limits hold for a
@@ -106,7 +105,7 @@ func (a *AgentIdentity) signTool(name string, run ToolFunc, options SignToolsOpt
 			return nil, cannot(err.Error())
 		}
 		request := map[string]any{"fn": "functionCall", "name": name, "arguments": json.RawMessage(given), "grantFromEnvironment": fromEnvironment,
-			"postQuantum": options.PostQuantum, "guard": options.Guard != nil}
+			"postQuantum": options.PostQuantum, "helper": a.isHelper, "guard": options.Guard != nil}
 		for key, value := range map[string]string{"target": options.Target, "resource": options.Resource, "amount": options.Amount} {
 			if value != "" {
 				request[key] = value
@@ -154,8 +153,9 @@ func (a *AgentIdentity) signTool(name string, run ToolFunc, options SignToolsOpt
 			}
 		}
 		if options.Guard != nil && !slices.Contains(call.guards, options.Guard) {
+			livePass, sessionProof := a.passesFor(credential)
 			d := options.Guard.CheckCall(map[string]any{"action": name, "arguments": answer["arguments"], "credential": credential},
-				CheckCallOptions{after: call})
+				CheckCallOptions{LivePass: livePass, SessionProof: sessionProof, after: call})
 			if !d.Allowed {
 				still := ""
 				if again {

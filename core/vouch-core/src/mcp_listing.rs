@@ -91,9 +91,6 @@ const SAY_TARGET: &str = "say which server this is, with target= (the name its p
                           calls against, by default the server's own name). It is never read \
                           from the server, so that a credential for one server cannot be used \
                           at another";
-const NEEDS_JOB_PASS: &str = "a vitals service counts the calls under this job card, so each one \
-                              needs the agent's job pass and session proof beside it. Sign the \
-                              call on its own under the card, and send both with it in _meta";
 const TOO_DEEP: &str = "an argument has no JSON form (maximum recursion depth exceeded)";
 const WIDE_ARGUMENT: &str = "an argument holds a whole number outside the 64-bit range, which has \
                              no exact JSON reading: write it as text";
@@ -403,7 +400,7 @@ fn defaults(properties: Option<&Map<String, Value>>) -> Map<String, Value> {
 ///
 /// `{"fn": "toolCall", "seen": text | null, "tool": text, "arguments": {...} |
 /// null, "target": text | null, "parentCredential"?: grant or grant chain,
-/// "listed"?: bool, "postQuantum"?: bool | null}` to one of:
+/// "listed"?: bool, "postQuantum"?: bool | null, "helper"?: bool}` to one of:
 ///
 /// - `{"list": true}`: `seen` holds nothing for the tool. Read the listing
 ///   with `readListing`, then ask again with `"listed": true`.
@@ -419,9 +416,9 @@ fn defaults(properties: Option<&Map<String, Value>>) -> Map<String, Value> {
 ///
 /// With `postQuantum` in the request, the answer to sign holds `postQuantum`
 /// too (see [`chosen_post_quantum`]). Under a job card the call signs the hash
-/// of its own arguments, and one the card does not allow is refused. So is one
-/// under a card that a vitals service counts: it needs a job pass and a session
-/// proof beside it, which the hosts of this rule do not have.
+/// of its own arguments, and one the card does not allow is refused. Under a
+/// card that a vitals service counts, the host sends the agent's job pass and
+/// session proof beside it (`job.passAsk`).
 pub(crate) fn tool_call_json(request: &Value) -> Result<Value> {
     let members = object(
         request,
@@ -434,6 +431,7 @@ pub(crate) fn tool_call_json(request: &Value) -> Result<Value> {
             "parentCredential",
             "listed",
             "postQuantum",
+            "helper",
         ],
     )?;
     let tool = tool_name(members)?;
@@ -494,9 +492,6 @@ pub(crate) fn tool_call_json(request: &Value) -> Result<Value> {
             quote(&target, false)
         );
         return Ok(refusal(&not_sent, &why));
-    }
-    if parent.is_some_and(crate::job::needs_job_pass) {
-        return Ok(refusal(&not_sent, NEEDS_JOB_PASS));
     }
     match strict_intent(tool, &target, listed, &given, parent) {
         Err(why) => Ok(refusal(&not_sent, &why)),
@@ -706,7 +701,7 @@ fn field_text(value: &Value, field: &str) -> core::result::Result<String, String
 /// template | null, "resource": template | null, "amount": argument name |
 /// null, "defaults"?: {...}, "parentCredential"?: grant or grant chain,
 /// "grantFromEnvironment"?: bool, "validSeconds"?: number, "postQuantum"?:
-/// bool | null, "guard"?: bool}` to `{"sign": {"action", "target", "resource",
+/// bool | null, "helper"?: bool, "guard"?: bool}` to `{"sign": {"action", "target", "resource",
 /// "amount"?, "parentCredential"?, "validSeconds"?}, "arguments": {...},
 /// "postQuantum"?: bool}` or `{"refusal": text}`.
 ///
@@ -746,6 +741,7 @@ pub(crate) fn function_call_json(request: &Value) -> Result<Value> {
             "grantFromEnvironment",
             "validSeconds",
             "postQuantum",
+            "helper",
             "guard",
         ],
     )?;
@@ -1055,17 +1051,21 @@ fn under_card(
 }
 
 /// Whether a call is signed with the post-quantum keys too, when the request
-/// asks: what the caller chose, and for null yes, except under a job card. A
-/// helper is made while the job runs, so no guard can pin its ML-DSA key, and a
-/// call under a card carries the Ed25519 proof alone, as `job.callIntent`'s
-/// hosts sign it. Mirrors `proofs_for` in vouch/autosign.py.
+/// asks: what the caller chose, and for null yes. With `helper`, the signer was
+/// made while the job runs, so a guard does not have its ML-DSA key, and its
+/// calls under the card carry the Ed25519 proof alone.
 fn chosen_post_quantum(
     members: &Map<String, Value>,
     parent: Option<&Value>,
 ) -> Result<Option<bool>> {
+    let helper = match members.get("helper") {
+        None | Some(Value::Null) => false,
+        Some(Value::Bool(helper)) => *helper,
+        Some(_) => return Err(bad("\"helper\" must be true or false")),
+    };
     match members.get("postQuantum") {
         None => Ok(None),
-        Some(Value::Null) => Ok(Some(job_card_id(parent).is_none())),
+        Some(Value::Null) => Ok(Some(!helper || job_card_id(parent).is_none())),
         Some(Value::Bool(chosen)) => Ok(Some(*chosen)),
         Some(_) => Err(bad("\"postQuantum\" must be true, false or null")),
     }

@@ -63,9 +63,8 @@ struct CallOptions {
   // agent holds (a helper's), else the one VOUCH_GRANT names.
   std::string parent_credential;
   // Each call carries both proofs, Ed25519 and ML-DSA. false signs with the
-  // Ed25519 key alone, as an identity whose key is held elsewhere must. Left
-  // unset, a call under a job card carries the Ed25519 proof alone, as
-  // sign_call signs it. true asks for both there too.
+  // Ed25519 key alone, as an identity whose key is held elsewhere must, and so
+  // does an unset option for a call under a job card by an agent helper() made.
   std::optional<bool> post_quantum;
 };
 
@@ -83,9 +82,8 @@ struct SignToolsOptions {
   std::string parent_credential;
   int64_t valid_seconds = 0;
   // Each call carries both proofs, Ed25519 and ML-DSA. false signs with the
-  // Ed25519 key alone, as an identity whose key is held elsewhere must. Left
-  // unset, a call under a job card carries the Ed25519 proof alone, as
-  // sign_call signs it. true asks for both there too.
+  // Ed25519 key alone, as an identity whose key is held elsewhere must, and so
+  // does an unset option for a call under a job card by an agent helper() made.
   std::optional<bool> post_quantum;
   // Called with each credential and tool name before the function runs.
   std::function<void(const std::string&, const std::string&)> on_signed;
@@ -234,6 +232,7 @@ struct CallAccess {
         optional(request, "seen", session.seen);
         optional(request, "target", options.target);
         request.set("postQuantum", chosen(options.post_quantum));
+        request.set("helper", Json::boolean(agent.is_helper_));
         if (!grant.parent.is_null()) request.set("parentCredential", grant.parent);
         answer = core(request);
       } catch (const CallNotSent&) {
@@ -264,7 +263,13 @@ struct CallAccess {
       } catch (const VouchError& e) {
         throw CallNotSent(start + ": it cannot be signed" + grant.under + " (" + e.what() + ")");
       }
-      request.meta = "{\"com.vouch-protocol/credential\":" + credential + "}";
+      request.meta = "{\"com.vouch-protocol/credential\":" + credential;
+      if (const CallPasses passes = call_passes().load()) {
+        const auto [live_pass, session_proof] = passes(agent, credential);
+        if (!live_pass.empty()) request.meta += ",\"com.vouch-protocol/live-pass\":" + live_pass;
+        if (!session_proof.empty()) request.meta += ",\"com.vouch-protocol/session-proof\":" + session_proof;
+      }
+      request.meta += "}";
       std::string result = session.call_tool(request);
       if (!session.answer_input) return result;
       request.input_responses.clear();
@@ -307,6 +312,7 @@ struct CallAccess {
       optional(request, "resource", options.resource);
       optional(request, "amount", options.amount);
       request.set("postQuantum", chosen(options.post_quantum));
+      request.set("helper", Json::boolean(agent.is_helper_));
       if (!grant.parent.is_null()) request.set("parentCredential", grant.parent);
       request.set("grantFromEnvironment", Json::boolean(grant.from_environment));
       if (options.valid_seconds != 0) request.set("validSeconds", Json::integer(options.valid_seconds));

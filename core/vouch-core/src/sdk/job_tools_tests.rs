@@ -156,7 +156,7 @@ fn a_lead_and_its_helpers_share_one_limit_at_a_default_guard() {
         intent(&lead)["resource"],
         json!(crate::job::call_resource(&job.card_id(), &one).unwrap())
     );
-    assert_eq!(proofs(&lead), 1);
+    assert_eq!(proofs(&lead), 2);
     let decision = job.check("look_up", &one, &lead);
     assert!(decision.allowed, "{decision:?}");
     // A template says nothing under a card: the call signs its own arguments.
@@ -376,14 +376,137 @@ fn a_helpers_mcp_call_is_signed_under_its_card() {
     assert!(sent.unwrap_err().contains("was not sent"));
 }
 
+/// The HTTP server of a vitals service: it answers heartbeats and job pass
+/// requests until the test ends. Its address, and the passes it gave.
+fn vitals_server(vitals: AgentIdentity) -> (String, Arc<std::sync::atomic::AtomicUsize>) {
+    use std::io::{BufRead, BufReader, Read, Write};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let given = Arc::new(AtomicUsize::new(0));
+    let count = given.clone();
+    std::thread::spawn(move || {
+        let did = vitals.did().to_string();
+        let service = crate::sdk::Vitals::new(vitals).unwrap();
+        let rule = |request: Value| crate::job::rules_json(&request).unwrap();
+        for stream in listener.incoming() {
+            let mut reader = BufReader::new(stream.unwrap());
+            let (mut line, mut path, mut length) = (String::new(), String::new(), 0);
+            while reader.read_line(&mut line).unwrap() > 2 {
+                if path.is_empty() {
+                    path = line.split(' ').nth(1).unwrap().into();
+                }
+                if let Some(n) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+                    length = n.trim().parse().unwrap();
+                }
+                line.clear();
+            }
+            let mut body = vec![0; length];
+            reader.read_exact(&mut body).unwrap();
+            let body: Value = serde_json::from_slice(&body).unwrap();
+            let answer = if path == "/heartbeat" {
+                service.answer(&body.to_string())
+            } else {
+                assert_eq!(path, "/job-pass");
+                let now = protocol_time(std::time::SystemTime::now());
+                let read = rule(
+                    json!({"fn": "job.passRequestVerify", "request": body["request"], "now": now}),
+                );
+                assert_eq!(read["ok"], true, "{read}");
+                count.fetch_add(1, Ordering::SeqCst);
+                rule(json!({
+                    "fn": "job.passBuild", "vitals": did, "subject": read["agent"],
+                    "sessionId": read["sessionId"], "sessionKey": read["sessionKey"],
+                    "card": read["card"], "now": now, "validSeconds": 60, "scope": ["read"],
+                    "decayLambda": 0.01, "initialTrust": 1.0, "maxTtl": 300,
+                }))
+                .as_object()
+                .map(|made| json!({"ok": true, "jobPass": made["livePass"]}))
+                .unwrap()
+            };
+            let text = answer.to_string();
+            write!(
+                reader.get_mut(),
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{text}",
+                text.len()
+            )
+            .unwrap();
+        }
+    });
+    (url, given)
+}
+
 #[test]
-fn a_call_that_needs_a_job_pass_is_not_sent_without_one() {
+fn a_call_under_a_vitals_card_carries_its_job_pass_and_session_proof() {
     let vitals = AgentIdentity::create().unwrap();
     let job = job_with(json!({"vitals": vitals.did()}));
+    let (url, given) = vitals_server(vitals);
     let helper = job.helper(&["look_up"]);
-    let (codes, sent) = called(&job, &helper, &CallOptions::default(), "look_up", &["C1"]);
-    assert!(codes.is_empty());
-    assert!(sent.unwrap_err().contains("job pass and session proof"));
+    let metas = std::cell::RefCell::new(Vec::<Value>::new());
+    let call = || {
+        let mut session = McpSession::new(
+            |_| {
+                let schema =
+                    json!({"type": "object", "properties": {"customer": {"type": "string"}}});
+                let listed = json!({
+                    "name": "look_up", "inputSchema": schema,
+                    "_meta": {"com.vouch-protocol/intent": {"arguments": "all"}},
+                });
+                Ok(json!({ "tools": [listed] }).to_string())
+            },
+            |request| {
+                let meta = serde_json::from_str(&request.meta).unwrap();
+                metas.borrow_mut().push(meta);
+                Ok("{}".into())
+            },
+        );
+        helper
+            .call(&mut session, "look_up", r#"{"customer": "C1"}"#)
+            .unwrap();
+        metas.borrow().last().unwrap().clone()
+    };
+    // With no heartbeats the call goes alone, and the server says what it needs.
+    assert_eq!(call().as_object().unwrap().len(), 1);
+    assert!(helper.job_pass().is_none());
+    let problems = Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+    let start = || {
+        let told = problems.clone();
+        let options = crate::sdk::HeartbeatsAtOptions {
+            every: std::time::Duration::from_secs(3600),
+            on_problem: Some(Arc::new(move |why| told.lock().unwrap().push(why.into()))),
+            ..Default::default()
+        };
+        helper.start_heartbeats_at(&url, options).unwrap();
+    };
+    let checked = |meta: &Value| {
+        let pass = &meta["com.vouch-protocol/live-pass"];
+        let problem = crate::job::rules_json(&json!({
+            "fn": "job.sessionProofVerify", "call": meta["com.vouch-protocol/credential"],
+            "sessionProof": meta["com.vouch-protocol/session-proof"],
+            "sessionKey": pass["credentialSubject"]["sessionKey"],
+            "now": protocol_time(std::time::SystemTime::now()),
+        }));
+        assert_eq!(problem.unwrap()["problem"], Value::Null, "{meta}");
+        pass["credentialSubject"]["sessionId"].clone()
+    };
+    start();
+    let first = checked(&call());
+    assert_eq!(checked(&call()), first);
+    // One pass serves the calls until it is near its end.
+    assert_eq!(given.load(std::sync::atomic::Ordering::SeqCst), 1);
+    helper.stop_heartbeats();
+    start();
+    assert_ne!(checked(&call()), first);
+    helper.stop_heartbeats();
+    assert_eq!(*problems.lock().unwrap(), Vec::<String>::new());
+    // A card that no vitals service counts.
+    let plain = self::job();
+    let lead = plain.helper(&["look_up"]);
+    let refused = lead.start_heartbeats_at(&url, Default::default());
+    assert!(refused
+        .unwrap_err()
+        .to_string()
+        .contains("countedAt.vitals"));
 }
 
 #[test]
@@ -494,7 +617,7 @@ fn making_a_helper_leaves_the_leads_other_calls_alone() {
     // What the card is for is signed under it.
     let one = json!({"customer": "C1"});
     let call = signed(&job.lead, by_default(), "look_up", &one).unwrap();
-    assert_eq!(proofs(&call), 1);
+    assert_eq!(proofs(&call), 2);
     assert!(job.check("look_up", &one, &call).allowed);
     let resource = intent(&call)["resource"].as_str().unwrap();
     let call = job.lead.sign("look_up", TARGET, resource).unwrap();
@@ -681,7 +804,7 @@ fn a_part_of_a_card_is_handed_on_as_a_chain() {
             (text, proofs(chain.as_array().unwrap().last().unwrap()))
         };
         let (chain, signatures) = give(DelegateOptions::default());
-        assert_eq!(signatures, 1);
+        assert_eq!(signatures, 2);
         let options = SignCallOptions {
             parent_credential: Some(&chain),
             ..Default::default()
@@ -689,11 +812,11 @@ fn a_part_of_a_card_is_handed_on_as_a_chain() {
         let request = worker.sign_call("look_up", &one, options).unwrap();
         let decision = job.guard.check_call(&request, CheckCallOptions::default());
         assert!(decision.allowed, "{decision:?}");
-        let both = DelegateOptions {
-            post_quantum_under_card: true,
+        let one = DelegateOptions {
+            post_quantum: false,
             ..Default::default()
         };
-        assert_eq!(give(both).1, 2);
+        assert_eq!(give(one).1, 1);
     }
     // Not one of the actions this helper has.
     let worker = AgentIdentity::create().unwrap();

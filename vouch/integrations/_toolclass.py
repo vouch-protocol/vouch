@@ -17,6 +17,8 @@ from vouch.autosign import SigningRefusedError, logger, to_wrap
 
 _BASE = "__vouch_signed_class_of__"
 _METHODS = ("_run", "_arun")
+#: What a framework, or your own code, runs such a tool with.
+_ENTRIES = ("run", "arun", "invoke", "ainvoke")
 
 
 def unsigned_class(tool: Any) -> type:
@@ -34,9 +36,31 @@ def put_on_tool(tool: Any, methods: Dict[str, Callable[..., Any]]) -> None:
         "__doc__": base.__doc__,
     }
     namespace.update(methods)
+    if any(name in methods for name in _METHODS):
+        # A _run that runs the tool again this way makes a new call.
+        for name in _ENTRIES:
+            method = methods.get(name) or getattr(base, name, None)
+            if inspect.isfunction(method):
+                namespace[name] = _anew(method)
     made = type(base)(base.__name__, (base,), namespace)
     setattr(made, _BASE, base)
     object.__setattr__(tool, "__class__", made)
+
+
+def _anew(method: Callable[..., Any]) -> Callable[..., Any]:
+    """``method``, which runs the tool, as a call of its own."""
+
+    @functools.wraps(method)
+    def anew(*args: Any, **kwargs: Any) -> Any:
+        with _wrapped.a_new_call():
+            return method(*args, **kwargs)
+
+    @functools.wraps(method)
+    async def a_anew(*args: Any, **kwargs: Any) -> Any:
+        with _wrapped.a_new_call():
+            return await method(*args, **kwargs)
+
+    return a_anew if inspect.iscoroutinefunction(method) else anew
 
 
 def args_of(tool: Any) -> Any:
@@ -138,7 +162,7 @@ def _watched(
     is not a method of a class."""
 
     async def afinish(self: Any, answer: Any, notes: List[Any], apart: int) -> Any:
-        with _wrapped.watching(notes):
+        with _wrapped.a_new_call(), _wrapped.watching(notes):
             result = await answer
         _check_signed(self, name, notes, apart, result)
         return result
@@ -146,6 +170,10 @@ def _watched(
     @functools.wraps(method)
     def watched(*args: Any, **kwargs: Any) -> Any:
         self, args = (args[0], args[1:]) if tool is None else (tool, args)
+        with _wrapped.a_new_call():
+            return look(self, args, kwargs)
+
+    def look(self: Any, args: tuple, kwargs: Dict[str, Any]) -> Any:
         if any(_wrapped.handed_over(own.wrapper()) for own in _signers_in(self)):
             return run(self, *args, **kwargs)  # signed already, by what is around the tool
         notes: List[Any] = []

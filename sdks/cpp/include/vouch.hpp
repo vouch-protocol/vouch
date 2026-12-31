@@ -15,6 +15,7 @@
 #define VOUCH_HPP
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <ctime>
@@ -731,9 +732,7 @@ struct DelegateOptions {
   Amount reputation_score;
   std::string parent_credential;  // The grant you hold, to pass on part of it.
   // Both proofs, Ed25519 and ML-DSA, as sign makes them. false: Ed25519 alone.
-  // Left unset, a part of the job card this identity holds carries the Ed25519
-  // proof alone. true asks for both there too.
-  std::optional<bool> post_quantum;
+  bool post_quantum = true;
 };
 
 // How AgentIdentity::verify judges a credential when you name whom you trust.
@@ -784,6 +783,8 @@ struct McpSession;
 struct CallOptions;
 // Defined in vouch_job.hpp: one owner-signed job card for a whole job.
 struct JobCardOptions;
+// Defined in vouch_job_vitals.hpp: heartbeats under a card a vitals service counts.
+struct HeartbeatsAtOptions;
 namespace job {
 class JobStore;
 }  // namespace job
@@ -792,6 +793,7 @@ struct CallAccess;
 // Defined in vouch_media.hpp: binding an identity to a file.
 struct MediaAccess;
 struct HeartbeatAccess;
+struct JobPassAccess;  // vouch_job_vitals.hpp
 struct ReportAccess;
 }  // namespace detail
 
@@ -949,6 +951,22 @@ class AgentIdentity {
   void stop_heartbeats() const;
   // The latest live pass the timer got, while it is valid, or "".
   std::string live_pass() const;
+  // Heartbeats to the vitals service at `url` that counts the job card this
+  // agent works under, until stop_heartbeats() (include vouch_job_vitals.hpp).
+  // Its calls under the card then carry the job pass and session proof that
+  // service gives: call() sends them. The service is the one the card names
+  // (countedAt.vitals). New in 5.1.0.
+  void start_heartbeats_at(const std::string& url) const;
+  void start_heartbeats_at(const std::string& url, const HeartbeatsAtOptions& options) const;
+  // The job pass for that card, as JSON, or "". It is asked for when there is
+  // none or it has 10 seconds left or less, so this may wait for the vitals
+  // service. Send it with each call under the card, together with
+  // session_proof(). New in 5.1.0.
+  std::string job_pass() const;
+  // The session proof of the signed call `credential`, by this agent's session
+  // key: what a call under a card counted at a vitals service needs beside its
+  // job pass. "" before start_heartbeats_at(). New in 5.1.0.
+  std::string session_proof(const std::string& credential) const;
 
   // Give another agent (`to`, its DID) a permission: this action, at this
   // service, on this and what is under it. Returns the grant, or under
@@ -959,17 +977,8 @@ class AgentIdentity {
     Json what = intent(action, target, resource);
     what.set("delegatee", Json::text(to));
     if (options.max_spend.given) what.set("maxSpend", Json::number(options.max_spend.value));
-    // No guard can know the ML-DSA key of a helper, so a part of its card
-    // carries the Ed25519 proof alone.
-    const Json card = held();
-    bool both = true;
-    if (options.parent_credential.empty() && !card.is_null()) {
-      Json call = Json::object();
-      call.set("resource", Json::text(resource));
-      both = !is_for_card(card, std::move(call));
-    }
     return made(what, options.valid_seconds, options.reputation_score, options.parent_credential,
-                options.post_quantum.value_or(both));
+                options.post_quantum);
   }
 
   // Make a helper: a new identity, kept in memory, with a grant from this
@@ -1328,6 +1337,7 @@ class AgentIdentity {
   friend struct detail::CallAccess;
   friend struct detail::MediaAccess;
   friend struct detail::HeartbeatAccess;
+  friend struct detail::JobPassAccess;
   friend struct detail::ReportAccess;  // a guard signs its reports of tries (vouch_guard.hpp)
   friend class RecordSigner;  // signs what a limit makes (vouch_limits.hpp)
 
@@ -1661,6 +1671,8 @@ class AgentIdentity {
   std::shared_ptr<Json> held_ = std::make_shared<Json>();
   // True when that chain is a job card it was given once.
   std::shared_ptr<bool> given_once_ = std::make_shared<bool>(false);
+  // True for an identity helper() made while the job runs.
+  bool is_helper_ = false;
 };
 
 // What AgentIdentity::issue_replica can also say.
@@ -1765,6 +1777,7 @@ inline AgentIdentity AgentIdentity::helper(const std::vector<std::string>& actio
   what.set("delegatee", Json::text(made_helper.did()));
   const Json grant = Json::parse(made(what, 0, Amount(), chain.dump(), options.post_quantum));
   made_helper.hold(chain_with(chain, grant.is_list() ? grant.as_list().back() : grant));
+  made_helper.is_helper_ = true;
   keep(chain, options.parent_credential);
   return made_helper;
 }
@@ -4010,6 +4023,19 @@ inline std::string build_ownership_head(const std::string& robot_seed_b64,
 }
 
 }  // namespace robotics
+
+namespace detail {
+
+// The job pass and the session proof that go beside a signed call, each "" when
+// it needs none. start_heartbeats_at() sets it, so a program with no heartbeats
+// needs no vouch_job_vitals.hpp.
+using CallPasses = std::pair<std::string, std::string> (*)(const AgentIdentity&, const std::string&);
+inline std::atomic<CallPasses>& call_passes() {
+  static std::atomic<CallPasses> found{nullptr};
+  return found;
+}
+
+}  // namespace detail
 
 }  // namespace vouch
 

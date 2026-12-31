@@ -179,12 +179,12 @@ pub struct CallOptions<'a> {
     pub parent_credential: Option<&'a str>,
     /// Sign each call with the identity's post-quantum key too. On by
     /// default; `false` signs with the Ed25519 key alone, for a key held
-    /// elsewhere or a server that opted out. Under a job card a call carries
-    /// the Ed25519 proof alone, as [`AgentIdentity::sign_call`] signs it: see
+    /// elsewhere or a server that opted out. For a helper, see
     /// `post_quantum_under_card`.
     pub post_quantum: bool,
-    /// Sign a call under a job card with both keys too, for an agent whose
-    /// ML-DSA key the server's guard pins. Off by default. New in 5.1.0.
+    /// An agent made by [`AgentIdentity::helper`] signs its calls under the
+    /// job card with the Ed25519 key alone. `true` signs them with both, for a
+    /// guard that pins its ML-DSA key. New in 5.1.0.
     pub post_quantum_under_card: bool,
 }
 
@@ -200,7 +200,7 @@ impl Default for CallOptions<'_> {
 }
 
 /// What the caller chose for the core's `postQuantum`: null when the options
-/// leave it to the core, which signs a call under a job card with Ed25519 alone.
+/// leave it to the core.
 fn chosen(post_quantum: bool, under_card: bool) -> Value {
     match (post_quantum, under_card) {
         (false, _) => json!(false),
@@ -299,6 +299,7 @@ impl AgentIdentity {
                 "fn": "toolCall", "seen": session.seen, "tool": tool, "arguments": given,
                 "target": options.target, "parentCredential": parent, "listed": listed,
                 "postQuantum": chosen(options.post_quantum, options.post_quantum_under_card),
+                "helper": self.is_helper,
             }))
             .map_err(not_sent)?;
             if let Some(why) = answer["refusal"].as_str() {
@@ -336,10 +337,18 @@ impl AgentIdentity {
             let credential = issue(self, sign, parent.clone(), post_quantum)
                 .map_err(|e| not_sent(format!("{start}: it cannot be signed{under} ({e})")))?;
             let credential: Value = serde_json::from_str(&credential).map_err(not_sent)?;
+            let (live_pass, session_proof) = self.passes_for(&credential);
+            let mut meta = json!({"com.vouch-protocol/credential": credential});
+            if let Some(pass) = live_pass {
+                meta["com.vouch-protocol/live-pass"] = pass;
+            }
+            if let Some(proof) = session_proof {
+                meta["com.vouch-protocol/session-proof"] = proof;
+            }
             let result = (session.call_tool)(ToolRequest {
                 name: tool.to_string(),
                 arguments: arguments.clone(),
-                meta: json!({"com.vouch-protocol/credential": credential}).to_string(),
+                meta: meta.to_string(),
                 input_responses: responses.take(),
                 request_state: state.take(),
             })
@@ -430,11 +439,10 @@ pub struct SignToolsOptions<'a> {
     /// Called with each credential before the function runs.
     pub on_signed: Option<&'a dyn Fn(&str)>,
     /// Sign each call with the identity's post-quantum key too. On by
-    /// default; `false` signs with the Ed25519 key alone. Under a job card a
-    /// call carries the Ed25519 proof alone: see `post_quantum_under_card`.
+    /// default; `false` signs with the Ed25519 key alone. For a helper, see
+    /// `post_quantum_under_card`.
     pub post_quantum: bool,
-    /// Sign a call under a job card with both keys too, for an agent whose
-    /// ML-DSA key the guard pins. Off by default. New in 5.1.0.
+    /// As for [`CallOptions::post_quantum_under_card`]. New in 5.1.0.
     pub post_quantum_under_card: bool,
     /// A guard that checks each call under a job card right here, after it is
     /// signed and before the function runs, so the card's limits hold for a
@@ -546,6 +554,7 @@ impl SignedTool<'_> {
             "validSeconds": self.options.valid_seconds,
             "postQuantum":
                 chosen(self.options.post_quantum, self.options.post_quantum_under_card),
+            "helper": self.agent.is_helper,
             "guard": self.options.guard.is_some(),
         }))
         .map_err(cannot)?;
@@ -585,13 +594,18 @@ impl SignedTool<'_> {
                 None
             } else {
                 let signed: Value = serde_json::from_str(&credential).map_err(not_sent)?;
+                let (live_pass, session_proof) = self.agent.passes_for(&signed);
                 let request = json!({
                     "action": name, "arguments": answer["arguments"], "credential": signed,
                 });
                 let places: Vec<_> = went.guards.iter().map(|(_, places)| *places).collect();
                 Some(guard.check_call_after(
                     &request.to_string(),
-                    CheckCallOptions::default(),
+                    CheckCallOptions {
+                        live_pass,
+                        session_proof,
+                        ..Default::default()
+                    },
                     guard.before(&places),
                 ))
             };

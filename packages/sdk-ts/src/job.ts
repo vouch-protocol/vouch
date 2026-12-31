@@ -20,7 +20,7 @@ import type { AgentIdentity } from './agent';
 import { ruleCall } from './core';
 import { attachSignature, prepareProof } from './data-integrity';
 import { MLDSA44_CRYPTOSUITE_ID } from './data-integrity-hybrid';
-import { cardIdOf } from './operator-grant';
+import { cardIdOf, isHelper } from './operator-grant';
 import { signsPostQuantum, underCardPostQuantum } from './pq-defaults';
 import type { Signer } from './signer';
 import type { Intent } from './types';
@@ -424,15 +424,16 @@ export function cardResource(parent: unknown, action: string, target: string, ar
 }
 
 /**
- * Whether a wrapper signs a call under `parent` with the ML-DSA key too: the
- * value given, else not under a job card (as `signCall` signs it), else the
- * default.
+ * Whether a wrapper signs a call by `signer` under `parent` with the ML-DSA key
+ * too: the value given, else not for a helper under its job card (as `signCall`
+ * signs it), else the default. A lead's call carries both proofs.
  *
  * @throws TypeError the value is neither true, false nor left out.
  * @internal
  */
-export function callPostQuantum(value: unknown, parent: unknown): boolean {
-  return cardIdOf(parent) === undefined ? signsPostQuantum(value) : underCardPostQuantum(value);
+export function callPostQuantum(value: unknown, parent: unknown, signer: unknown): boolean {
+  const helper = isHelper(signer) && cardIdOf(parent) !== undefined;
+  return helper ? underCardPostQuantum(value) : signsPostQuantum(value);
 }
 
 /**

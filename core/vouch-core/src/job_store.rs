@@ -40,6 +40,11 @@
 //! Writes go in the order that errs toward counting more: the count first,
 //! then the value, then the credential. A crash between two of them leaves a
 //! line that counts one more than was used, never one less.
+//!
+//! A lock can be taken away from a take that stood still for a long time. The
+//! steps of a take therefore go in the order [`crate::revoked_file`] gives:
+//! what an earlier take was writing in a line's folder is deleted before the
+//! line is read, so that take can no longer put it in place.
 
 use std::fs::{self, File, OpenOptions};
 use std::io::{ErrorKind, Write};
@@ -50,6 +55,9 @@ use serde_json::{json, Map, Value};
 
 use crate::error::{CoreError, Result};
 use crate::job::{self, key_hex};
+use crate::revoked_file::{
+    clear_new_files, in_turns, is_hex16, random_hex, tmp_name, Flock, LockFile, NotPlaced, Turn,
+};
 use crate::rule_request::object;
 
 /// The format of `store.json` this build reads.
@@ -58,6 +66,8 @@ const STORE_FORMAT: u64 = 1;
 pub const LOCK_NAME: &str = ".vouch-job.lock";
 /// How long a take waits for a line's lock while it does not change hands.
 const LOCK_WAIT: Duration = Duration::from_secs(10);
+/// For how many times that wait a take that lost its turn starts again.
+const TURNS: u32 = 6;
 /// The most requests a store files.
 const MAX_REQUESTS: u64 = 100_000;
 
@@ -201,10 +211,15 @@ fn make_new(path: &Path, text: &[u8]) -> core::result::Result<bool, String> {
         options.mode(0o600);
     }
     match options.open(path) {
-        Ok(mut file) => {
-            file.write_all(text).map_err(|e| io("write", path, &e))?;
-            Ok(true)
-        }
+        Ok(mut file) => match file.write_all(text) {
+            Ok(()) => Ok(true),
+            Err(e) => {
+                drop(file);
+                // A full disk: take away what was written of it.
+                let _ = fs::remove_file(path);
+                Err(io("write", path, &e))
+            }
+        },
         Err(e) if e.kind() == ErrorKind::AlreadyExists => Ok(false),
         Err(e) => Err(io("make", path, &e)),
     }
@@ -212,14 +227,59 @@ fn make_new(path: &Path, text: &[u8]) -> core::result::Result<bool, String> {
 
 /// Replace a file whole: write a file beside it, then rename it over.
 fn replace(path: &Path, text: &[u8]) -> core::result::Result<(), String> {
+    let beside = write_beside(path, text)?;
+    fs::rename(&beside, path).map_err(|e| {
+        let _ = fs::remove_file(&beside);
+        io("write", path, &e)
+    })
+}
+
+/// `text` in a new file beside `path`, `<path>.<16 hex>.tmp`.
+fn write_beside(path: &Path, text: &[u8]) -> core::result::Result<PathBuf, String> {
+    let hex = random_hex().map_err(|e| io("write", path, &e))?;
     let mut beside = path.as_os_str().to_owned();
-    beside.push(format!(".{}.tmp", std::process::id()));
+    beside.push(format!(".{hex}.tmp"));
     let beside = PathBuf::from(beside);
-    let _ = fs::remove_file(&beside);
     if !make_new(&beside, text)? {
         return Err(format!("cannot write {}", beside.display()));
     }
-    fs::rename(&beside, path).map_err(|e| io("write", path, &e))
+    Ok(beside)
+}
+
+/// Replace `path` whole, as part of a take that holds `locks`. The new file is
+/// first written beside `beside`, in the folder of a line that every take which
+/// writes `path` locks: the next one deletes what is left of it there
+/// ([`lock_line`]).
+fn replace_under(
+    turn: &Turn,
+    path: &Path,
+    beside: &Path,
+    text: &[u8],
+    locks: &[LineLock],
+) -> core::result::Result<(), String> {
+    let beside = write_beside(beside, text)?;
+    let files = locks.iter().map(|lock| &lock.file);
+    let done = turn.place(files, path, || fs::rename(&beside, path));
+    done.map_err(|e| {
+        let _ = fs::remove_file(&beside);
+        match e {
+            NotPlaced::Lost(why) => why,
+            NotPlaced::Failed(e) => io("write", path, &e),
+        }
+    })
+}
+
+/// The file in a line's folder that holds its count.
+const COUNT: &str = "count";
+/// What a new file for the number of a call's open request is made for.
+const CALL: &str = "call";
+
+/// Whether the end of a name, after `count.`, is that of a new file:
+/// `<16 hex>.tmp`, or `<pid>.tmp` as 5.0.0 named it.
+fn new_count(end: &str) -> bool {
+    let old = |pid: &str| (1..=10).contains(&pid.len()) && pid.bytes().all(|b| b.is_ascii_digit());
+    end.strip_suffix(".tmp")
+        .is_some_and(|end| is_hex16(end) || old(end))
 }
 
 fn there(path: &Path) -> core::result::Result<bool, String> {
@@ -240,20 +300,12 @@ fn read_json_file(path: &Path) -> core::result::Result<Option<Value>, String> {
     }
 }
 
-/// The locks on one line's folder, let go when dropped.
+/// The locks on one line's folder, let go when dropped: first the lock file,
+/// then the folder's.
 struct LineLock {
-    #[allow(dead_code)]
-    folder: Option<File>,
-    file: PathBuf,
-    ours: String,
-}
-
-impl Drop for LineLock {
-    fn drop(&mut self) {
-        if fs::read_to_string(&self.file).is_ok_and(|text| text == self.ours) {
-            let _ = fs::remove_file(&self.file);
-        }
-    }
+    file: LockFile,
+    _folder: Option<Flock>,
+    place: PathBuf,
 }
 
 /// Which holder has the lock file now: its inode (Unix) and when it was
@@ -282,7 +334,9 @@ struct LockWait<'a> {
 }
 
 impl LockWait<'_> {
-    fn again(&mut self, folder: &Path) -> core::result::Result<(), String> {
+    /// `flock` when the system's lock on the folder is held already, and it is
+    /// the lock file that is waited for.
+    fn again(&mut self, folder: &Path, flock: bool) -> core::result::Result<(), String> {
         let now = holder_of(self.file);
         if now != self.seen {
             // Another holder, or none: the line is moving.
@@ -291,9 +345,13 @@ impl LockWait<'_> {
         }
         if Instant::now() >= self.until {
             return Err(format!(
-                "the job counter at {} stayed locked by one holder for {} s",
+                "the job counter at {} stayed locked by one holder for {} s{}",
                 folder.display(),
-                self.wait.as_secs()
+                self.wait.as_secs(),
+                match flock || cfg!(not(unix)) {
+                    true => crate::lock_owner::left_hint(self.file, flock),
+                    false => String::new(), // its program runs
+                }
             ));
         }
         std::thread::sleep(self.pause);
@@ -319,25 +377,37 @@ fn lock_line(folder: &Path, wait: Duration) -> core::result::Result<LineLock, St
         loop {
             match handle.try_lock() {
                 Ok(()) => break,
-                Err(std::fs::TryLockError::WouldBlock) => waiting.again(folder)?,
+                Err(std::fs::TryLockError::WouldBlock) => waiting.again(folder, false)?,
                 Err(std::fs::TryLockError::Error(e)) => return Err(io("lock", folder, &e)),
             }
         }
-        opened = Some(handle);
+        opened = Some(Flock(handle));
     }
-    let ours = crate::revoked_file::lock_text();
-    loop {
-        if make_new(&file, ours.as_bytes())? {
-            return Ok(LineLock {
-                folder: opened,
-                file,
-                ours,
-            });
+    let flock = opened.is_some();
+    let made = loop {
+        match LockFile::make(&file, flock) {
+            Ok(made) => break made,
+            Err(e) if e.kind() == ErrorKind::AlreadyExists => {
+                if !crate::revoked_file::clear_if_left_behind(&file, flock) {
+                    waiting.again(folder, flock)?;
+                }
+            }
+            // On Windows a lock file being let go refuses access for a moment.
+            Err(e) if cfg!(windows) && e.kind() == ErrorKind::PermissionDenied => {
+                waiting.again(folder, flock)?;
+            }
+            Err(e) => return Err(io("make", &file, &e)),
         }
-        if !crate::revoked_file::clear_if_left_behind(&file) {
-            waiting.again(folder)?;
-        }
-    }
+    };
+    let held = LineLock {
+        file: made,
+        _folder: opened,
+        place: folder.to_path_buf(),
+    };
+    // Before anything is read, so no earlier take can still write here.
+    clear_new_files(&folder.join(COUNT), new_count)?;
+    clear_new_files(&folder.join(CALL), tmp_name)?;
+    Ok(held)
 }
 
 /// A store folder, opened and checked.
@@ -503,7 +573,13 @@ impl Store {
     }
 
     /// File the request [`job::take_step`] made, under its request key.
-    fn file_request(&self, request_key: &str, made: &Value) -> core::result::Result<u64, String> {
+    fn file_request(
+        &self,
+        turn: &Turn,
+        held: &[LineLock],
+        request_key: &str,
+        made: &Value,
+    ) -> core::result::Result<u64, String> {
         // At a device on its own the id comes from the request itself, so the
         // owner's yes can be made for it far away (see job::request_id).
         let alone = made.get("store").and_then(Value::as_str);
@@ -537,9 +613,14 @@ impl Store {
             }
             n += 1;
         }
-        replace(
+        turn.wrote();
+        replace_under(
+            turn,
             &self.root.join("calls").join(request_key),
+            // The same call by the same caller always locks the same lines.
+            &held[0].place.join(CALL),
             n.to_string().as_bytes(),
+            held,
         )?;
         Ok(n)
     }
@@ -554,6 +635,18 @@ impl Store {
         if counting_store(check) != self.id {
             return Ok(json!({"answer": "wrong_store"}));
         }
+        in_turns(self.lock_wait * TURNS, |turn| {
+            self.take_once(turn, check, arguments, now)
+        })
+    }
+
+    fn take_once(
+        &self,
+        turn: &Turn,
+        check: &Value,
+        arguments: &Value,
+        now: &str,
+    ) -> core::result::Result<Value, String> {
         let takes = check
             .get("takes")
             .and_then(Value::as_array)
@@ -584,7 +677,7 @@ impl Store {
             .map(|t| (t, t["keyHex"].as_str().unwrap_or_default()))
         {
             let folder = self.root.join("lines").join(key);
-            let count = read_json_file(&folder.join("count"))?.unwrap_or(json!({}));
+            let count = read_json_file(&folder.join(COUNT))?.unwrap_or(json!({}));
             let mut entry = json!({
                 "n": count.get("n").cloned().unwrap_or(json!(0)),
                 "total": count.get("total").cloned().unwrap_or(json!(0)),
@@ -627,8 +720,10 @@ impl Store {
             out["full"] = full.clone();
         }
         if answer == "allowed" {
+            turn.check(held.iter().map(|lock| &lock.file), &self.root)?;
             // The approval first: used once, whoever comes first.
             if let Some(id) = step.get("useApproval").and_then(Value::as_str) {
+                turn.wrote();
                 if !make_new(&self.root.join("used").join(id), b"")? {
                     return Ok(json!({"answer": "need_approval"}));
                 }
@@ -639,7 +734,9 @@ impl Store {
                 let key = write["keyHex"].as_str().unwrap_or_default();
                 let folder = self.root.join("lines").join(key);
                 let count = json!({"n": write["n"], "total": write["total"]});
-                replace(&folder.join("count"), count.to_string().as_bytes())?;
+                let count = count.to_string();
+                let path = folder.join(COUNT);
+                replace_under(turn, &path, &path, count.as_bytes(), &held)?;
                 if let Some(value) = write.get("value").and_then(Value::as_str) {
                     make_new(&folder.join("v").join(value), b"")?;
                 }
@@ -649,7 +746,7 @@ impl Store {
                 return Ok(json!({"answer": "already_used"}));
             }
         } else if let Some(made) = step.get("newRequest") {
-            out["request"] = json!(self.file_request(&request_key, made)?);
+            out["request"] = json!(self.file_request(turn, &held, &request_key, made)?);
         } else if let Some(n) = step.get("request") {
             out["request"] = n.clone();
         }
@@ -789,7 +886,7 @@ fn read_json(request: &Value) -> Result<Value> {
         for folder in files_in(&store.root.join("lines"))? {
             // A line a take only looked at (refused, nothing written) has no
             // count yet, and is not listed, as in every other store.
-            let Some(count) = read_json_file(&folder.join("count"))? else {
+            let Some(count) = read_json_file(&folder.join(COUNT))? else {
                 continue;
             };
             let values = files_in(&folder.join("v")).map(|v| v.len()).unwrap_or(0);

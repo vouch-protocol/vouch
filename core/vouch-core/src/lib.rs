@@ -151,6 +151,8 @@ mod history_files;
 mod host_letters;
 #[cfg(feature = "std")]
 pub mod http_answer;
+#[cfg(feature = "std")]
+mod http_call;
 pub mod hybrid;
 #[cfg(feature = "std")]
 pub mod identity;
@@ -168,6 +170,8 @@ mod job_approval;
 mod job_count;
 pub mod job_counter;
 pub mod job_guard;
+#[cfg(feature = "std")]
+mod job_pass_agent;
 pub mod job_pass_issue;
 #[cfg(feature = "std")]
 mod job_pause;
@@ -199,6 +203,8 @@ pub mod lineage;
 pub mod live_pass;
 #[cfg(feature = "std")]
 mod live_pass_build;
+#[cfg(feature = "revoked-file")]
+mod lock_owner;
 #[cfg(feature = "std")]
 mod locked_box;
 #[cfg(feature = "std")]

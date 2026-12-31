@@ -5790,7 +5790,7 @@ def test_a_call_the_tool_outside_signed_already_asks_nobody(a_person_answers):
         vouch.signed(_async_payer(ran)),
         wrap_callable(_async_payer(ran), "pay", CallSigner("test")),
     ):
-        with _wrapped.handing_over(wrapper, None):
+        with _wrapped.handing_over(wrapper, None, {"to": "bob"}):
             assert asyncio.run(wrapper("bob")) == "paid bob"
     assert asked == [] and ran == ["bob", "bob"]
 

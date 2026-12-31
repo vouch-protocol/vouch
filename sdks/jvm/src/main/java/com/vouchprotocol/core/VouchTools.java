@@ -108,9 +108,8 @@ public final class VouchTools {
         /**
          * Sign each call with the post-quantum keys too. Default: true. False
          * signs with the Ed25519 key alone, as an identity with no ML-DSA key,
-         * or one whose key is held elsewhere, must. Left out, a call under a job
-         * card carries the Ed25519 proof alone, as {@code signCall} signs it.
-         * True asks for both there too.
+         * or one whose key is held elsewhere, must. Left out, so does a call
+         * under a job card by an agent {@code helper} made.
          */
         public SignToolsOptions postQuantum(boolean value) {
             postQuantum = value;
@@ -185,6 +184,7 @@ public final class VouchTools {
                     grant.parent, "grantFromEnvironment", grant.fromEnvironment, "validSeconds",
                     options.validSeconds == null ? null : (long) options.validSeconds);
             ask.put("postQuantum", options.postQuantum);
+            ask.put("helper", agent.isHelper);
             ask.put("guard", options.guard != null);
             answer = AgentIdentity.coreRule(VouchCalls.splice(ask, "arguments", arguments));
         } catch (AgentIdentity.AgentIdentityException e) {
@@ -213,8 +213,10 @@ public final class VouchTools {
         }
         if (options.onSigned != null && !counted) options.onSigned.accept(credential, name);
         if (call != null && !call.went.guards.contains(options.guard)) {
+            String[] passes = Heartbeats.passesFor(agent, credential);
+            Guard.CheckCallOptions came = new Guard.CheckCallOptions().livePass(passes[0]).sessionProof(passes[1]);
             Decision decision = options.guard.checkCall("{\"action\":" + GuardNative.write(name)
-                    + ",\"arguments\":" + sent + ",\"credential\":" + credential + "}", null, call.went.guards);
+                    + ",\"arguments\":" + sent + ",\"credential\":" + credential + "}", came, call.went.guards);
             if (!decision.allowed()) {
                 String detail = decision.detail() == null ? "" : " (" + decision.detail() + ")";
                 String still = counted ? ". Another guard let it through first, so the call still counts" : "";

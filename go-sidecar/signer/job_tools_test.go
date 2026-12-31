@@ -112,7 +112,7 @@ func TestJobToolsALeadAndItsHelpersShareOneLimit(t *testing.T) {
 	f := newToolJob(t)
 	lead := mustRun(t, f.agent, signer.SignToolsOptions{ParentChain: []map[string]any{f.card}}, "crm_lookup", customer("C1"))
 	want, _ := signer.JobCallResource(f.cardID, customer("C1"))
-	if got := intentOf(lead); got["target"] != guardTarget || got["resource"] != want || proofCount(t, lead) != 1 {
+	if got := intentOf(lead); got["target"] != guardTarget || got["resource"] != want || proofCount(t, lead) != 2 {
 		t.Fatalf("the lead's call: %v, %d proofs", got, proofCount(t, lead))
 	}
 	if d := f.decide("crm_lookup", customer("C1"), lead); !d.Allowed {
@@ -393,7 +393,7 @@ func TestJobToolsALeadSignsUnderTheCardItKeeps(t *testing.T) {
 		t.Fatal("the lead handed on what is not on its card")
 	}
 	call := mustRun(t, f.agent, signer.SignToolsOptions{}, "crm_lookup", customer("C1"))
-	if d := f.decide("crm_lookup", customer("C1"), call); !d.Allowed || proofCount(t, call) != 1 {
+	if d := f.decide("crm_lookup", customer("C1"), call); !d.Allowed || proofCount(t, call) != 2 {
 		t.Fatalf("a call for the card: %+v", d)
 	}
 	// Its next helper and signed call need no card.
@@ -525,12 +525,12 @@ func TestJobToolsAPartOfACardIsHandedOnAsAChain(t *testing.T) {
 	part := signer.DelegateOptions{Action: "crm_lookup", Target: guardTarget, Resource: "job:" + f.cardID}
 	for name, who := range map[string]*signer.AgentIdentity{"helper": helper, "lead": f.agent} {
 		worker := newAgent(t)
-		part.To, part.PostQuantum = worker.DID(), nil
+		part.To = worker.DID()
 		chain, err := who.Delegate(part)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if chain[0]["id"] != f.card["id"] || proofCount(t, chain[len(chain)-1]) != 1 {
+		if chain[0]["id"] != f.card["id"] || proofCount(t, chain[len(chain)-1]) != 2 {
 			t.Fatalf("%s: %v", name, chain)
 		}
 		request, err := worker.SignCall("crm_lookup", customer("C1"), signer.SignCallOptions{ParentChain: chain})
@@ -539,10 +539,6 @@ func TestJobToolsAPartOfACardIsHandedOnAsAChain(t *testing.T) {
 		}
 		if d := f.guard.CheckCall(request, signer.CheckCallOptions{}); !d.Allowed {
 			t.Fatalf("%s: %+v", name, d)
-		}
-		part.PostQuantum = signer.Bool(true)
-		if chain, err = who.Delegate(part); err != nil || proofCount(t, chain[len(chain)-1]) != 2 {
-			t.Fatalf("%s, both proofs: %v %v", name, chain, err)
 		}
 	}
 	part.Action = "send_email"

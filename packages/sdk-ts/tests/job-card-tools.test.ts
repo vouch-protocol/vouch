@@ -128,7 +128,7 @@ function around(name: string, execute: (args: Obj, context?: Obj) => Promise<unk
     signAiSdkTools: signAiSdkTools({ send_email: { execute } }, throwing).send_email.execute,
     signMastraTools: signMastraTools({ send_email: { id: 'send_email', execute } }, throwing).send_email.execute,
   };
-  return (args: Obj) => tools[name](args, {});
+  return (args: Obj, context: Obj = {}) => tools[name](args, context);
 }
 
 /** What a call ended as: `ran`, or the code of the refusal (or its message, with no code). */
@@ -268,6 +268,16 @@ describe.each(Object.entries(WRAPPERS))('%s under a job card', (_name, wrap) => 
     expect(proofs(await signedBy(wrap, { signer: await newAgent() }, 'crm_lookup', args))).toBe(2);
   });
 
+  it("signs a lead's call under its card with both proofs, and the guard says which it checked", async () => {
+    const { lead, helper, guard } = await job();
+    const signer = await helper(); // the lead keeps the card from now on
+    const args = { customer_id: 'C1' };
+    expect(proofs(await signedBy(wrap, { signer: lead }, 'crm_lookup', args))).toBe(2);
+    expect(proofs(await signedBy(wrap, { signer: lead, postQuantum: false }, 'crm_lookup', args))).toBe(1);
+    expect(proofs(await signedBy(wrap, { signer }, 'crm_lookup', args))).toBe(1);
+    expect(await outcome(wrap({ signer: lead, guard })('crm_lookup', args))).toBe('ran');
+  });
+
   it('lets each agent sign its own calls with a tool they share', async () => {
     const { helper, guard } = await job();
     const [one, two] = [await helper(), await helper(['send_email'])];
@@ -376,6 +386,20 @@ describe.each(Object.entries(WRAPPERS))('%s under a job card', (_name, wrap) => 
     expect(await outcome(call({ customer_id: 'C1' }, {}))).toBe('ran');
     expect(store.read().lines[0].n).toBe(2);
     expect(await outcome(call({ customer_id: 'C3' }, {}))).toBe('job_full');
+  });
+
+  it('checks each call of a tool that calls itself, also with the same arguments', async () => {
+    const { helper, guard, store } = await job();
+    const args = { to: 'asha@acme.com' };
+    const itself = async (_given: Obj, context?: Obj): Promise<unknown> => {
+      ran.push('ran');
+      return ran.length < 9 ? call(args, context) : 'done';
+    };
+    const signed = around(_name, itself, { signer: await helper(['send_email']), guard });
+    const call: (given: Obj, context?: Obj) => Promise<unknown> = signed;
+    expect(await outcome(call(args))).toBe('job_full');
+    expect(store.read().lines[0].n).toBe(1);
+    expect(ran).toHaveLength(1);
   });
 
   it.each(['inside', 'outside'])('counts at each of two counters with one store id: %s', async (where) => {
@@ -603,6 +627,14 @@ describe('callMcpTool under a job card', () => {
     const credential = (server.sent[0]._meta as Obj)['com.vouch-protocol/credential'];
     expect(intentOf(credential)).toMatchObject({ target: TARGET, resource: jobCallResource(cardId, { customer_id: 'C1' }) });
     expect(proofs(credential)).toBe(1);
+  });
+
+  it("carries both proofs for a lead's call under its card", async () => {
+    const { lead, helper, guard } = await job();
+    await helper(); // the lead keeps the card from now on
+    const server = served(guard);
+    expect(await callMcpTool(lead, server, 'crm_lookup', { customer_id: 'C1' })).toBe('ran');
+    expect(proofs((server.sent[0]._meta as Obj)['com.vouch-protocol/credential'])).toBe(2);
   });
 
   it('is not sent for an action the helper does not hold', async () => {

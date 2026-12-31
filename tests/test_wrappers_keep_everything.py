@@ -699,7 +699,7 @@ def test_a_credential_is_handed_to_one_call_only():
     pay = signed(_function(seen), signer=AGENT.signer)
     other = signed(_function(seen), signer=AGENT.signer)
     handed = sign_intent("pay", target="t", resource="r", signer=AGENT.signer)
-    with handing_over(pay, handed):
+    with handing_over(pay, handed, {"to": "bob"}):
         other("bob")
         assert seen.pop() not in (None, handed)  # another function signs its own call
         pay("bob")
@@ -707,7 +707,7 @@ def test_a_credential_is_handed_to_one_call_only():
         pay("bob")
         assert seen.pop()["id"] != handed["id"]
     contexts = []
-    with handing_over(pay, handed):  # the tool never ran its function
+    with handing_over(pay, handed, {"to": "bob"}):  # the tool never ran its function
         contexts.append(contextvars.copy_context())
     current = current_credential()
     for run in (lambda: pay("bob"), lambda: contexts[0].run(pay, "bob")):

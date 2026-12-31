@@ -166,9 +166,10 @@
         "customer_id": "C1"
       },
       "postQuantum": null,
+      "helper": false,
       "expect": {
         "resource": "job:CsFXbjXghw9E3bxgTZwZkQ/sha256:c71c89258f8738fa891fe013869eef09fc7486f575f1a6ddca3390068f14dfea",
-        "postQuantum": false
+        "postQuantum": true
       }
     },
     {
@@ -179,6 +180,7 @@
         "customer_id": "C1"
       },
       "postQuantum": null,
+      "helper": true,
       "expect": {
         "resource": "job:CsFXbjXghw9E3bxgTZwZkQ/sha256:c71c89258f8738fa891fe013869eef09fc7486f575f1a6ddca3390068f14dfea",
         "postQuantum": false
@@ -190,6 +192,7 @@
       "tool": "crm_lookup",
       "arguments": {},
       "postQuantum": null,
+      "helper": true,
       "expect": {
         "resource": "job:CsFXbjXghw9E3bxgTZwZkQ/sha256:44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
         "postQuantum": false
@@ -206,9 +209,10 @@
         ]
       },
       "postQuantum": null,
+      "helper": false,
       "expect": {
         "resource": "job:CsFXbjXghw9E3bxgTZwZkQ/sha256:708747538ba81fd60b5aac8c646370de5e24abf70ab1872f67458a5a4f3af05d",
-        "postQuantum": false
+        "postQuantum": true
       }
     },
     {
@@ -219,6 +223,7 @@
         "customer_id": "café/☃"
       },
       "postQuantum": null,
+      "helper": true,
       "expect": {
         "resource": "job:CsFXbjXghw9E3bxgTZwZkQ/sha256:f7b26f85eda0954ac1a9969099ea058c964feb52fbd4137c4a39e4e22082ff8b",
         "postQuantum": false
@@ -232,6 +237,7 @@
         "customer_id": "C1"
       },
       "postQuantum": true,
+      "helper": true,
       "expect": {
         "resource": "job:CsFXbjXghw9E3bxgTZwZkQ/sha256:c71c89258f8738fa891fe013869eef09fc7486f575f1a6ddca3390068f14dfea",
         "postQuantum": true
@@ -245,6 +251,7 @@
         "customer_id": "C1"
       },
       "postQuantum": false,
+      "helper": true,
       "expect": {
         "resource": "job:CsFXbjXghw9E3bxgTZwZkQ/sha256:c71c89258f8738fa891fe013869eef09fc7486f575f1a6ddca3390068f14dfea",
         "postQuantum": false
@@ -256,6 +263,7 @@
       "tool": "wire_money",
       "arguments": {},
       "postQuantum": null,
+      "helper": false,
       "expect": {
         "refused": "outside the job card: the action 'wire_money' is not on the job card"
       }
@@ -268,6 +276,7 @@
         "to": "eve@evil.com"
       },
       "postQuantum": null,
+      "helper": false,
       "expect": {
         "refused": "outside the job card: 'to' is not the value on the job card"
       }
@@ -280,6 +289,7 @@
         "path": "../secrets"
       },
       "postQuantum": null,
+      "helper": false,
       "expect": {
         "refused": "outside the job card: 'path' is outside 'acme-app/' on the job card"
       }
@@ -290,6 +300,7 @@
       "tool": "crm_lookup",
       "arguments": {},
       "postQuantum": null,
+      "helper": true,
       "expect": {
         "refused": "outside the job card: the call has no 'customer_id', which the job card rules on"
       }
@@ -302,6 +313,7 @@
         "customer_id": "C1"
       },
       "postQuantum": null,
+      "helper": false,
       "expect": {
         "resource": null,
         "postQuantum": true
@@ -315,6 +327,7 @@
         "customer_id": "C1"
       },
       "postQuantum": false,
+      "helper": false,
       "expect": {
         "resource": null,
         "postQuantum": false

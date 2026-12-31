@@ -164,7 +164,7 @@ public struct Decision: Sendable {
 }
 
 /// What stopped the guard from reaching an answer. For the log only.
-private enum GuardFailure: String, Error {
+enum GuardFailure: String, Error {
     case badAnswer = "the core gave no usable answer"
     case tooManyRounds = "the core asked too many times"
     case badTime = "the clock gave no usable time"
@@ -768,8 +768,10 @@ public final class Guard: @unchecked Sendable {
     /// ``checkCall(_:target:tier:amount:livePass:sessionProof:peerSpiffeId:spiffeBinding:peerCertificate:)``
     /// for a call that `guards`, others of the same tool, let through a moment ago
     /// with this very credential.
-    func checkCall(_ request: String, after guards: [Guard]) -> Decision {
-        var given = Call("", "")
+    func checkCall(
+        _ request: String, livePass: String?, sessionProof: String?, after guards: [Guard]
+    ) -> Decision {
+        var given = Call("", "", livePass: livePass, sessionProof: sessionProof)
         // Without a store of their own, two guards count in the same folder store.
         given.before = (
             guards.contains { sameStore($0.store, store) },
@@ -867,7 +869,7 @@ public final class Guard: @unchecked Sendable {
 
     // MARK: The caller's workload
 
-    private func readPeer(_ chain: [Data]?) throws -> String? {
+    func readPeer(_ chain: [Data]?) throws -> String? {
         guard let reader = peerCertificate, let chain = chain else { return nil }
         return reader.readOrNil(chain, at: try time())
     }
@@ -947,6 +949,12 @@ public final class Guard: @unchecked Sendable {
     /// resource its template made, or null.
     static func shown(tool call: Json) -> [Json.Member] {
         [Json.Member("action", .text(call["action"]?.string)), Json.Member("logResource", .text(call["logResource"]?.string))]
+    }
+
+    /// A refusal the core made before any check, such as for an HTTP request it
+    /// cannot read.
+    func refusedByCore(_ answer: Json) throws -> (Decision, line: String) {
+        try finished(answer["decision"], yesMayStand: false)
     }
 
     /// Ask the core, fetch what it wants, and ask again, until it is done. `call` is

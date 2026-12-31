@@ -46,6 +46,7 @@ from vouch._wrapped import (
     guards_in,
     post_quantum_setting,
     settings_of,
+    Given,
     signed_outside,
 )
 from vouch.autosign import (
@@ -169,8 +170,8 @@ class CallSigner:
             key), for a verifier that pins the agent's post-quantum key or
             requires one. Needs a signer with its keys in this process. False
             signs with the Ed25519 key alone. Default: the proof set, except
-            under a job card, where a call carries the Ed25519 proof alone as
-            :meth:`vouch.AgentIdentity.sign_call` signs it.
+            for a helper under its job card, whose calls carry the Ed25519
+            proof alone as :meth:`vouch.AgentIdentity.sign_call` signs them.
         on_signed: Receives each credential (one argument).
         on_refused: ``"answer"`` (the default) or ``"raise"``.
         guard: A :class:`vouch.Guard` that checks each call under a job card
@@ -514,7 +515,7 @@ class CallSigner:
             parent_credential=parent_credential,
             valid_seconds=self.valid_seconds,
             extra=extra or None,
-            **proofs_for(self.post_quantum, parent_credential),
+            **proofs_for(self.post_quantum, parent_credential, self.signer),
         )
 
     def refused(self, error: SigningRefusedError) -> str:
@@ -569,6 +570,13 @@ def wrap_callable(
         skip=skip,
     )
 
+    def named(args: tuple, kwargs: Dict[str, Any]) -> Dict[str, Any]:
+        arguments = call_arguments(fn, args, kwargs, skip=skip)
+        return {k: v for k, v in arguments.items() if is_context is None or not is_context(v)}
+
+    def this_call(args: tuple, kwargs: Dict[str, Any]) -> Given:
+        return Given(fn, named(args, kwargs), unguarded=not guards_in(signing.guard))
+
     def sign_call(args: tuple, kwargs: Dict[str, Any]) -> Ready:
         """The signed call the guard still has to check (None when the tool
         made from this function signed it), and what runs ``fn``.
@@ -576,15 +584,13 @@ def wrap_callable(
         Raises:
             SigningRefusedError: it cannot be signed."""
         run = functools.partial(fn, *args, **kwargs)
-        handed = signed_outside(wrapper)
+        handed = signed_outside(wrapper, lambda: this_call(args, kwargs))
         if handed is not None:
             _current_credential.set(handed.credential)
             return None, run
         _current_credential.set(None)  # a call that does not fit leaves none current
         check_fits(fn, args, kwargs, False)
-        arguments = call_arguments(fn, args, kwargs, skip=skip)
-        if is_context is not None:
-            arguments = {k: v for k, v in arguments.items() if not is_context(v)}
+        arguments = named(args, kwargs)
         check = signing.signed(
             tool_name,
             arguments,

@@ -70,7 +70,7 @@ fn refused(message: impl Into<String>) -> CoreError {
 
 impl AgentIdentity {
     /// The whole chain this identity works under, root first.
-    fn held_chain(&self, given: Option<&str>) -> Result<Vec<Value>> {
+    pub(super) fn held_chain(&self, given: Option<&str>) -> Result<Vec<Value>> {
         let held = match given {
             Some(text) => Some(
                 parse_json_no_duplicates(text)
@@ -136,7 +136,8 @@ impl AgentIdentity {
         let mut names: Vec<&str> = actions.to_vec();
         names.sort_unstable();
         names.dedup();
-        let made = AgentIdentity::create()?;
+        let mut made = AgentIdentity::create()?;
+        made.is_helper = true;
         let intent = json!({
             "action": names,
             "target": own["target"],

@@ -235,16 +235,33 @@ public final class HeartbeatSession {
     }
 
     /// The next heartbeat, signed. Send it to the vitals service.
-    public func build() throws -> String {
+    public func build() throws -> String { try build(end: false) }
+
+    /// With `end`, the session's last heartbeat.
+    fileprivate func build(end: Bool) throws -> String {
         try locked {
             let next = try chain.peek()
-            let out = try step([
+            var event: [(String, Json)] = [
                 ("type", .string("build")), ("now", .string(nowText())), ("commitment", .string(next.commitment)),
                 ("reveal", .text(next.reveal)),
-            ])
-            let heartbeat = try finish(out)
+            ]
+            if end { event.append(("end", .bool(true))) }
+            let heartbeat = try finish(step(event))
             chain.keep(next.fresh)
             return heartbeat
+        }
+    }
+
+    /// Give a session that opens under a job card its key, before its first
+    /// heartbeat is built. `last` is the last key; gives back the session's.
+    fileprivate func keyFor(_ card: Json, _ last: Json?) throws -> Json? {
+        try locked {
+            let made = try Job.ask("job.sessionKeyFor", [
+                Json.Member("agent", .string(state)), Json.Member("card", card), Json.Member("last", last ?? .null),
+            ])
+            guard let event = made["event"]?.members else { return last }
+            try keepStep(event.map { ($0.name, $0.value) })
+            return made["key"]
         }
     }
 
@@ -435,6 +452,23 @@ private func words(_ error: Error) -> String {
 
 private typealias Send = (String) throws -> String
 
+/// What the heartbeats keep for the job card they run under, in memory only.
+private final class JobBeats {
+    let card: Json
+    let vitals: String
+    let store: VitalsJobStore
+    let onProblem: ((String) -> Void)?
+    var key: Json?  // the session's key, as job.sessionKeyFor gives it
+    var held: Json?  // the latest job pass
+
+    init(_ card: Json, _ vitals: String, _ store: VitalsJobStore, _ onProblem: ((String) -> Void)?) {
+        self.card = card
+        self.vitals = vitals
+        self.store = store
+        self.onProblem = onProblem
+    }
+}
+
 /// The heartbeats of one agent DID: its session, its live pass and its timer.
 private final class Beats {
     let session: HeartbeatSession
@@ -444,6 +478,9 @@ private final class Beats {
     var stopped = false
     // Set and read under `registry`.
     var onTimer = false
+    // Taken before the session's own lock.
+    let jobLock = NSLock()
+    var job: JobBeats?
     private let passLock = NSLock()
     private var pass: String?
 
@@ -462,10 +499,31 @@ private final class Beats {
         }
     }
 
+    private func keyTheSession() throws {
+        jobLock.lock()
+        defer { jobLock.unlock() }
+        if let job = job { job.key = try session.keyFor(job.card, job.key) }
+    }
+
+    /// The session's signed last heartbeat, best effort: without it the
+    /// session lapses as before. Gives back the session's key, when it had one.
+    func lastJobBeat() -> Json? {
+        jobLock.lock()
+        defer { jobLock.unlock() }
+        guard let ended = job else { return nil }
+        job = nil
+        guard let key = ended.key, key["sessionId"]?.string == session.sessionId else { return nil }
+        if session.intervalIndex > 0, !resend, let last = try? session.build(end: true), let body = try? parsed(last) {
+            _ = try? ended.store.post("/heartbeat", body)
+        }
+        return key
+    }
+
     /// Send one heartbeat and read the answer. Returns the problem, or nil.
     private func beat(_ send: Send) -> String? {
         let heartbeat: String
         do {
+            if !resend { try keyTheSession() }
             heartbeat = try resend ? session.retry() : session.build()
         } catch {
             return words(error)
@@ -521,6 +579,8 @@ private final class Beats {
 private let registry = NSLock()
 private var beatsByDid: [String: Beats] = [:]
 private var endedSessions: [String: String] = [:]
+// The key of each of those that had one.
+private var endedKeys: [String: Json] = [:]
 
 private func beatsFor(_ identity: AgentIdentity, _ to: Json) throws -> Beats {
     registry.lock()
@@ -585,7 +645,7 @@ public extension AgentIdentity {
     }
 
     private func startBeats(
-        _ to: String, _ every: Double, _ onProblem: ((String) -> Void)?, _ send: @escaping Send
+        _ to: String, _ every: Double, _ onProblem: ((String) -> Void)?, job: JobBeats? = nil, _ send: @escaping Send
     ) throws {
         guard every.isFinite, every > 0 else {
             throw VouchError.Core(message: "every must be a number of seconds above 0")
@@ -594,8 +654,15 @@ public extension AgentIdentity {
         registry.lock()
         let taken = beats.onTimer
         beats.onTimer = true
+        let lastKey = endedKeys[did]
         registry.unlock()
         if taken { throw VouchError.Core(message: "This agent's heartbeats already run on a timer") }
+        if let job = job {
+            job.key = lastKey
+            beats.jobLock.lock()
+            beats.job = job
+            beats.jobLock.unlock()
+        }
         beats.tick(send, onProblem)
         beats.schedule(on: DispatchQueue(label: "com.vouch-protocol.heartbeat"), every: every, send, onProblem)
     }
@@ -609,11 +676,114 @@ public extension AgentIdentity {
         // Waits for a beat in flight, which may still start a new session.
         ended.running.lock()
         ended.stopped = true
-        ended.running.unlock()
         let session = ended.session.sessionId
+        let key = ended.lastJobBeat()
+        ended.running.unlock()
         registry.lock()
         endedSessions[did] = session
+        if let key = key { endedKeys[did] = key }
         registry.unlock()
+    }
+
+    /// Send heartbeats to the vitals service at `url` that counts the job card
+    /// this agent works under, until ``stopHeartbeats()``. Its calls under the
+    /// card then carry the job pass and session proof that service gives:
+    /// `call` and signed tools send them. The service is the one the card
+    /// names (countedAt.vitals). `card` is the job card, as JSON; left out, it
+    /// is the one the agent holds. `onProblem` hears each refusal or failed
+    /// send in plain words. New in 5.1.0.
+    ///
+    ///     let helper = try lead.helper(["look_up"])
+    ///     try helper.startHeartbeats(at: "http://127.0.0.1:8088")
+    public func startHeartbeats(
+        at url: String, card: String? = nil, every: Double = 60, network: VouchNetwork = VouchNetwork(),
+        onProblem: ((String) -> Void)? = nil
+    ) throws {
+        guard case .array(let chain) = try heldChain(card), let card = chain.first,
+              let vitals = try Job.ask("job.passContext", [Json.Member("credential", card)])["job"]?["vitals"]?.string
+        else {
+            throw VouchError.Core(message: "the job card is not counted at a vitals service (countedAt.vitals)")
+        }
+        let store = try VitalsJobStore(url: url, vitals: vitals, storeId: vitals, timeoutSeconds: 10, network: network)
+        try startBeats(vitals, every, onProblem, job: JobBeats(card, vitals, store, onProblem)) {
+            try store.post("/heartbeat", parsed($0)).text
+        }
+    }
+
+    private var runningBeats: Beats? {
+        registry.lock()
+        defer { registry.unlock() }
+        return beatsByDid[did]
+    }
+
+    /// The job pass for the card of ``startHeartbeats(at:card:every:network:onProblem:)``,
+    /// as JSON, or nil. It is asked for when there is none or it has 10 seconds
+    /// left or less, so this may wait for the vitals service. Send it with each
+    /// call under the card, together with ``sessionProof(_:)``. New in 5.1.0.
+    public func jobPass() -> String? {
+        guard let beats = runningBeats else { return nil }
+        beats.jobLock.lock()
+        guard let job = beats.job, let key = job.key else {
+            beats.jobLock.unlock()
+            return nil
+        }
+        let asked = Result { try askJobPass(job, key, beats.session.sessionId) }
+        beats.jobLock.unlock()
+        switch asked {
+        case .success(let pass): return pass?.text
+        case .failure(let error):
+            job.onProblem?("the vitals service gave no job pass: \(words(error))")
+            return nil
+        }
+    }
+
+    private func askJobPass(_ job: JobBeats, _ key: Json, _ session: String) throws -> Json? {
+        let asked = try Job.ask("job.passAsk", [
+            Json.Member("agent", .string(did)), Json.Member("sessionId", .string(session)), Json.Member("key", key),
+            Json.Member("card", job.card), Json.Member("held", job.held ?? .null),
+            Json.Member("vitals", .string(job.vitals)), Json.Member("now", .string(nowText())),
+        ])
+        guard let request = asked["request"], asked["signingInput"]?.string != nil else {
+            return asked["jobPass"].flatMap { $0.members == nil ? nil : $0 }
+        }
+        let sent = try Job.ask("job.passSend", [
+            Json.Member("request", request), Json.Member("signature", try signature(of: asked, by: self)),
+            Json.Member("card", job.card),
+        ])
+        let answer = try job.store.post("/job-pass", sent["body"] ?? .null)
+        let taken = try Job.ask("job.passTake", [
+            Json.Member("answer", answer), Json.Member("agent", .string(did)), Json.Member("key", key),
+            Json.Member("card", job.card),
+        ])
+        guard let pass = taken["jobPass"], pass.members != nil else {
+            throw VouchError.Core(
+                message: answer["reasons"]?.strings?.first ?? "its answer holds no pass for this agent")
+        }
+        job.held = pass
+        return pass
+    }
+
+    /// The session proof of the signed call `credential`, by this agent's
+    /// session key: what a call under a card counted at a vitals service needs
+    /// beside its job pass. Nil before
+    /// ``startHeartbeats(at:card:every:network:onProblem:)``. New in 5.1.0.
+    public func sessionProof(_ credential: String) throws -> String? {
+        guard let beats = runningBeats else { return nil }
+        beats.jobLock.lock()
+        let seed = beats.job?.key?["sessionSeed"]
+        beats.jobLock.unlock()
+        guard let seed = seed else { return nil }
+        return try Job.ask("job.sessionProofBuild", [
+            Json.Member("call", try given(credential, "the credential")), Json.Member("sessionSeed", seed),
+            Json.Member("created", .string(nowText())),
+        ])["sessionProof"]?.text
+    }
+
+    /// What goes with a call under a job card that a vitals service counts:
+    /// its job pass and its session proof, each nil when there is none.
+    internal func passesFor(_ credential: String) throws -> (livePass: String?, sessionProof: String?) {
+        guard runningBeats != nil, try Job.passContext(credential) != nil else { return (nil, nil) }
+        return (jobPass(), try sessionProof(credential))
     }
 
     /// The latest live pass the heartbeat timer got, while it is valid, or nil.

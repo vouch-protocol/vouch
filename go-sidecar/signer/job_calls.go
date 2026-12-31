@@ -134,6 +134,7 @@ func (a *AgentIdentity) Helper(actions []string, opts HelperOptions) (*AgentIden
 		return nil, err
 	}
 	made.hold(held)
+	made.isHelper = true
 	a.keep(chain, opts.ParentChain)
 	return made, nil
 }

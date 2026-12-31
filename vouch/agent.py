@@ -149,6 +149,9 @@ class AgentIdentity:
     _held: Optional[List[Dict[str, Any]]] = None
     #: It was made with that chain, and did not only keep a card it was given.
     _made_with_grant = False
+    #: It was made by :meth:`helper`: its calls under the card carry the Ed25519
+    #: proof alone, as :meth:`sign_call` signs them.
+    _is_helper = False
 
     def __init__(
         self,
@@ -823,7 +826,7 @@ class AgentIdentity:
             post_quantum=post_quantum,
         )
         made._held = grant if isinstance(grant, list) else grant_chain(chain, grant)
-        made._made_with_grant = True
+        made._made_with_grant = made._is_helper = True
         self._keep(chain, parent_credential)
         return made
 
@@ -1462,7 +1465,8 @@ class AgentIdentity:
         An agent that holds a grant signs under it. For a :meth:`helper`, the
         call is signed under its job card as :meth:`sign_call` signs one: for
         the hash of its arguments, with the Ed25519 proof alone unless you
-        pass ``post_quantum=True``. Under a card that a vitals service counts,
+        pass ``post_quantum=True``. A lead's call under its card carries both
+        proofs. Under a card that a vitals service counts,
         the agent's job pass and session proof go with the call.
 
         Returns what ``session.call_tool`` returns; a refusal by the server

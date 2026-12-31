@@ -1116,6 +1116,7 @@ fn a_call_under_a_job_card_matches_the_shared_vector() {
             let mut request = json!({
                 "arguments": case["arguments"], "target": vector["target"],
                 "postQuantum": case["postQuantum"],
+                "helper": case["helper"],
                 "parentCredential": vector["grants"][case["grant"].as_str().unwrap()],
             });
             for (name, value) in fields.as_object().unwrap() {
@@ -1153,16 +1154,4 @@ fn request_listing(tool_name: &str) -> Value {
     ask(json!({"fn": "readListing", "tools": [listed], "last": true, "tool": tool_name})).unwrap()
         ["seen"]
         .clone()
-}
-
-#[test]
-fn a_call_that_needs_a_job_pass_is_not_sent() {
-    let card = json!({"credentialSubject": {"intent": {"action": "read", "target": TARGET,
-        "resource": "job:FQFLEF129tmc3TJ3eN5BdW",
-        "policy": {"job": {"format": 1, "title": "t", "lines": [{"id": "f1", "action": "read"}],
-            "countedAt": {"vitals": "did:web:vitals.example"}}}}}});
-    let mut s = Session::one(json!([tool("read", json!({"arguments": "all"}), &["id"])]));
-    let why = s.call("read", json!({"id": "C1"}), json!(TARGET), card);
-    let why = why.unwrap()["refusal"].as_str().unwrap().to_string();
-    assert!(why.contains("job pass and session proof"), "{why}");
 }
