@@ -213,7 +213,7 @@ export type {
   HasuraWebhookOptions,
   RoleMapping,
 } from './guard/index';
-// Every decision recorded in an audit trail by default (new in 4.5.0): the
+// Every decision recorded in an audit trail by default (new in SDK 6.0.0): the
 // refusal when the policy requires an entry and it could not be written.
 export { REASON_AUDIT_NOT_WRITTEN } from './guard/index';
 // Which DIDs are revoked: a registry of your own and the domain's published list.
@@ -226,7 +226,7 @@ export {
 export type { RevocationRecord, RevocationStore } from './revocation-registry';
 
 // Stop an agent, or one grant, at this server from code, and let it in again
-// (new in 4.5.0, Node only): the same list `vouch revoke` changes.
+// (new in SDK 6.0.0, Node only): the same list `vouch revoke` changes.
 export { revoke, unrevoke, revoked } from './guard/index';
 export type { RevokeResult, RevokedEntry, RevokeWhat } from './guard/index';
 // A reference epoch source, kept in memory: the highest epoch per DID from published AuthorityStates.

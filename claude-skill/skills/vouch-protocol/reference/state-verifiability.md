@@ -17,7 +17,7 @@ guard at each door only looks at the badge.
 
 A missed heartbeat cuts an agent off only where the guard requires a live pass.
 
-## The short way (release 4.5.0 or later)
+## The short way (release 5.0.0 or later)
 
 ```python
 from vouch import AgentIdentity, Call, Vitals

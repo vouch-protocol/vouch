@@ -348,7 +348,7 @@ public sealed class GuardOptions
     public Action<string>? Log { get; init; }
 
     /// <summary>
-    /// Where the guard records each decision (new in 4.5.0): <see cref="Core.Audit.Off"/>,
+    /// Where the guard records each decision (new in 5.0.0): <see cref="Core.Audit.Off"/>,
     /// <see cref="Core.Audit.File"/> or <see cref="Core.Audit.Required"/>. Leave it out for the
     /// policy's <c>"audit"</c>, and without that for <c>vouch-audit.jsonl</c> next to the policy file.
     /// </summary>
@@ -483,11 +483,11 @@ public sealed class Guard : IDisposable
         _recording = audit is null ? null : StartRecording(audit, policy, options.Audit, _say);
     }
 
-    /// <summary>The file this guard records each decision in (new in 4.5.0). Null when recording is off.</summary>
+    /// <summary>The file this guard records each decision in (new in 5.0.0). Null when recording is off.</summary>
     public string? AuditPath => _recording?.Path;
 
     /// <summary>
-    /// Stop an agent, or one grant, at this server, from its next call on (new in 4.5.0).
+    /// Stop an agent, or one grant, at this server, from its next call on (new in 5.0.0).
     /// The change goes to this server's revoked list, with the same locks as "vouch revoke".
     /// Every guard reads the list again for each call, so it counts in every process.
     /// </summary>

@@ -428,7 +428,7 @@
           "message": "must be between 1m and 400d"
         }
       ],
-      "newIn": "4.5.0"
+      "newIn": "5.0.0"
     },
     {
       "key": "credential.clockSkew",
@@ -498,7 +498,7 @@
           "message": "must be a boolean"
         }
       ],
-      "newIn": "4.5.0"
+      "newIn": "5.0.0"
     },
     {
       "key": "credential.requireSuites",
@@ -1190,7 +1190,7 @@
           "message": "must be a non-empty string"
         }
       ],
-      "newIn": "4.5.0"
+      "newIn": "5.0.0"
     },
     {
       "key": "freshness",
@@ -1777,7 +1777,7 @@
           "message": "is not a DID"
         }
       ],
-      "newIn": "4.5.0"
+      "newIn": "5.0.0"
     },
     {
       "key": "heartbeat.quorum",
@@ -1843,7 +1843,7 @@
           "message": "must be an http:// or https:// URL"
         }
       ],
-      "newIn": "4.5.0"
+      "newIn": "5.0.0"
     },
     {
       "key": "heartbeat.client.interval",
@@ -1881,7 +1881,7 @@
       "type": "object",
       "allowed": "",
       "refusals": [],
-      "newIn": "4.5.0"
+      "newIn": "5.0.0"
     },
     {
       "key": "heartbeat.vitalsService.agents",
@@ -1916,7 +1916,7 @@
           "message": "is not a DID"
         }
       ],
-      "newIn": "4.5.0"
+      "newIn": "5.0.0"
     },
     {
       "key": "heartbeat.vitalsService.acceptAnyDidKey",
@@ -1941,7 +1941,7 @@
           "message": "must be a boolean"
         }
       ],
-      "newIn": "4.5.0"
+      "newIn": "5.0.0"
     },
     {
       "key": "heartbeat.vitalsService.interval",
@@ -1971,7 +1971,7 @@
           "message": "must be between 1s and 1d"
         }
       ],
-      "newIn": "4.5.0"
+      "newIn": "5.0.0"
     },
     {
       "key": "heartbeat.vitalsService.maxMissed",
@@ -2000,7 +2000,7 @@
           "message": "must be between 0 and 1000"
         }
       ],
-      "newIn": "4.5.0"
+      "newIn": "5.0.0"
     },
     {
       "key": "heartbeat.vitalsService.livePassValidity",
@@ -2034,7 +2034,7 @@
           "message": "a live pass must last at least one interval"
         }
       ],
-      "newIn": "4.5.0"
+      "newIn": "5.0.0"
     },
     {
       "key": "heartbeat.vitalsService.requireAudience",
@@ -2059,7 +2059,7 @@
           "message": "must be a boolean"
         }
       ],
-      "newIn": "4.5.0"
+      "newIn": "5.0.0"
     },
     {
       "key": "heartbeat.vitalsService.quorumMembers",
@@ -2102,7 +2102,7 @@
           "message": "must name no vitals services, or 2 to 16"
         }
       ],
-      "newIn": "4.5.0"
+      "newIn": "5.0.0"
     },
     {
       "key": "heartbeat.vitalsService.initialTrust",
@@ -2131,7 +2131,7 @@
           "message": "must be between 0 and 1"
         }
       ],
-      "newIn": "4.5.0"
+      "newIn": "5.0.0"
     },
     {
       "key": "heartbeat.vitalsService.decayLambda",
@@ -2160,7 +2160,7 @@
           "message": "must be between more than 0 and 10"
         }
       ],
-      "newIn": "4.5.0"
+      "newIn": "5.0.0"
     },
     {
       "key": "heartbeat.vitalsService.maxTtl",
@@ -2189,7 +2189,7 @@
           "message": "must be between 1s and 30d"
         }
       ],
-      "newIn": "4.5.0"
+      "newIn": "5.0.0"
     },
     {
       "key": "heartbeat.vitalsService.scope",
@@ -2232,7 +2232,7 @@
           "message": "must name at least one scope"
         }
       ],
-      "newIn": "4.5.0"
+      "newIn": "5.0.0"
     },
     {
       "key": "heartbeat.vitalsService.maxRequestAge",
@@ -2261,7 +2261,7 @@
           "message": "must be between 1s and 1d"
         }
       ],
-      "newIn": "4.5.0"
+      "newIn": "5.0.0"
     },
     {
       "key": "heartbeat.vitalsService.requireActionLeafHashes",
@@ -2286,7 +2286,7 @@
           "message": "must be a boolean"
         }
       ],
-      "newIn": "4.5.0"
+      "newIn": "5.0.0"
     },
     {
       "key": "signing",
@@ -2524,7 +2524,7 @@
       "key": "audit",
       "pointer": "/audit",
       "section": "audit",
-      "description": "Where a guard records each decision, allowed or refused, before its answer goes back (new in 4.5.0). Recording is on by default, in vouch-audit.jsonl next to this file. false turns it off. An entry holds the time, the agent's DID, the tool or route, what it acts on, the decision, the reason for a refusal, the credential's id and the policy's id, and never the call's arguments or secrets. Read it with: vouch history <DID>.",
+      "description": "Where a guard records each decision, allowed or refused, before its answer goes back (new in 5.0.0). Recording is on by default, in vouch-audit.jsonl next to this file. false turns it off. An entry holds the time, the agent's DID, the tool or route, what it acts on, the decision, the reason for a refusal, the credential's id and the policy's id, and never the call's arguments or secrets. Read it with: vouch history <DID>.",
       "type": "None",
       "allowed": "",
       "example": {
@@ -2539,12 +2539,12 @@
         }
       },
       "refusals": [],
-      "newIn": "4.5.0"
+      "newIn": "5.0.0"
     }
   ],
   "released": {
     "version": "4.4.1",
-    "next": "4.5.0",
+    "next": "5.0.0",
     "packages": {
       "python": "4.4.1",
       "typescript": "5.4.1",

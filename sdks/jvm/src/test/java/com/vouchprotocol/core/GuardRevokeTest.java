@@ -24,7 +24,7 @@ import java.util.concurrent.Future;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-/** Guard.revoke, unrevoke and revoked, and the script calls in Revoking (new in 4.5.0), with the real core. */
+/** Guard.revoke, unrevoke and revoked, and the script calls in Revoking (new in 5.0.0), with the real core. */
 class GuardRevokeTest {
 
     private static final String IN_MEMORY = "This guard's policy is in memory, so it has no revoked list. Give the "

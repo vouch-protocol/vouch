@@ -9,7 +9,7 @@ import java.util.Map;
 
 /**
  * Stopping an agent, or one grant, at a server from a script that has no
- * guard, and letting it in again (new in 4.5.0). A guard does the same with
+ * guard, and letting it in again (new in 5.0.0). A guard does the same with
  * {@link Guard#revoke}, {@link Guard#unrevoke} and {@link Guard#revoked}.
  *
  * <pre>{@code

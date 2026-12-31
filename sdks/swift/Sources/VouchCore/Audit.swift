@@ -1,6 +1,6 @@
 import Foundation
 
-/// Where a ``Guard`` records each decision, set in code (new in 4.5.0). It wins
+/// Where a ``Guard`` records each decision, set in code (new in 5.0.0). It wins
 /// over the policy's `"audit"`.
 ///
 /// By default a guard writes one entry for each decision, allowed or refused, to

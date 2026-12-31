@@ -10,7 +10,7 @@ import Darwin
 @testable import VouchCore
 
 /// Guard.revoke, unrevoke and revoked, and the script calls in Revoking (new in
-/// 4.5.0), with the real core.
+/// 5.0.0), with the real core.
 final class GuardRevokeTests: XCTestCase {
     private static let inMemory =
         "This guard's policy is in memory, so it has no revoked list. Give the policy as a file, or name a list "

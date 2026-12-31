@@ -11,7 +11,7 @@ using Xunit;
 
 namespace VouchProtocol.Core.Tests;
 
-/// <summary>Audit by default (new in 4.5.0): a guard records each decision before its answer goes back, with the real core.</summary>
+/// <summary>Audit by default (new in 5.0.0): a guard records each decision before its answer goes back, with the real core.</summary>
 public sealed class GuardAuditTests : IDisposable
 {
     private const string Trail = "vouch-audit.jsonl";

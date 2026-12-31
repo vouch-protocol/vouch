@@ -820,6 +820,8 @@ def test_a_change_held_back_or_replayed_on_the_way_says_not_confirmed(swarm, med
     from vouch.job.family import family_events_as
     from vouch.job.vitals import NotConfirmed, VitalsJobStore
 
+    # The four helpers whose calls below are the changes on the way.
+    swarm.make_helpers(4)
     assert _call(swarm, swarm.agents[0], "read_file", {"path": "acme-app/a.py"}).allowed
 
     class Relay(BaseHTTPRequestHandler):

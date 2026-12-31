@@ -144,7 +144,7 @@ public final class Guard {
     }
 
     /**
-     * The file this guard records each decision in (new in 4.5.0).
+     * The file this guard records each decision in (new in 5.0.0).
      *
      * @return the file's whole path, or null when recording is off
      */
@@ -185,7 +185,7 @@ public final class Guard {
 
     /**
      * Stop an agent, or one grant, at this server, from its next call on (new
-     * in 4.5.0). The change goes to this server's revoked list, with the same
+     * in 5.0.0). The change goes to this server's revoked list, with the same
      * locks as {@code vouch revoke}. Every guard reads the list again for each
      * call, so it counts in every process.
      *
@@ -1790,7 +1790,7 @@ public final class Guard {
         }
 
         /**
-         * Where the guard records each decision (new in 4.5.0):
+         * Where the guard records each decision (new in 5.0.0):
          * {@link Audit#off()}, {@link Audit#file(String)} or
          * {@link Audit#defaultPlace()}, each with {@link Audit#required()} if
          * you like. Leave it out for the policy's {@code "audit"}, and without

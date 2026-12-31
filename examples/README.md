@@ -23,6 +23,8 @@ credential twice pass `replay_store=False` and say so.
 
 `AgentIdentity` holds an identity and signs with it.
 
+Brand new? Run `vouch init`, then `python quickstart_5min.py`. In 5 minutes you sign a credential with two signatures, check it, give a helper a job card from one prompt, and see a call outside the card refused. It is the one example that opens the identity `vouch init` saved.
+
 New to this? Start with the lessons in [notebooks/](notebooks/): short notebooks you run from top to bottom. The first one starts a guarded server and shares a smaller permission with a second agent.
 
 ## Run Them All

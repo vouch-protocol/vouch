@@ -1313,7 +1313,7 @@ dependencies = [
 
 [[package]]
 name = "vouch-core"
-version = "4.4.0"
+version = "5.0.0"
 dependencies = [
  "aes-gcm",
  "base64",
@@ -1343,7 +1343,7 @@ dependencies = [
 
 [[package]]
 name = "vouch-core-python"
-version = "4.4.0"
+version = "5.0.0"
 dependencies = [
  "base64",
  "pyo3",

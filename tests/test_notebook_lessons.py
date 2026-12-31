@@ -158,9 +158,9 @@ def test_the_first_lesson_runs_in_a_throwaway_folder():
     assert "tempfile.TemporaryDirectory(" in source
     assert "lesson.cleanup()" in source
     # Whoever installs the lesson gets a version that has AgentIdentity.
-    assert 'pip install "vouch-protocol[mcp]>=4.5.0"' in source
+    assert 'pip install "vouch-protocol[mcp]>=5.0.0"' in source
     readme = (NOTEBOOKS / "README.md").read_text(encoding="utf-8")
-    assert 'pip install "vouch-protocol[mcp]>=4.5.0"' in readme
+    assert 'pip install "vouch-protocol[mcp]>=5.0.0"' in readme
 
 
 def test_the_first_lesson_allows_and_refuses_what_it_says(tmp_path):

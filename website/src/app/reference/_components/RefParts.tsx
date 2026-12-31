@@ -57,7 +57,7 @@ export function RefHero({
 }
 
 /**
- * A small "new in 4.5.0" mark for an entry the last release did not have.
+ * A small "new in 5.0.0" mark for an entry the last release did not have.
  * The number comes from the generated data (scripts/reference/released.json).
  */
 export function NewBadge({ version, className = 'ml-2' }: { version?: string; className?: string }) {

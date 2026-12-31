@@ -284,7 +284,7 @@ public final class Guard: @unchecked Sendable {
         let on: Bool
     }
 
-    /// The file this guard records each decision in (new in 4.5.0). Nil when
+    /// The file this guard records each decision in (new in 5.0.0). Nil when
     /// recording is off.
     public var auditPath: String? { recording?.path }
 
@@ -321,7 +321,7 @@ public final class Guard: @unchecked Sendable {
     ///     lines go to standard error, where the same refusal again (the same
     ///     action and the same words) prints in full five times and is then
     ///     counted: one line says how many, 10 seconds later.
-    ///   - audit: where the guard records each decision (new in 4.5.0): `.off`,
+    ///   - audit: where the guard records each decision (new in 5.0.0): `.off`,
     ///     `.file("logs/audit.jsonl")`, `.file(..., required: true)` or `.required`.
     ///     Leave it out for the policy's `"audit"`, and without that for
     ///     `vouch-audit.jsonl` next to the policy file. Where it records, and when
