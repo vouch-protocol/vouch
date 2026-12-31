@@ -45,11 +45,13 @@ from strands.types.tools import AgentTool
 
 from vouch._wrapped import (
     Original,
+    SignsItself,
     each_step_handed_over,
     function_is_signed,
     is_signed,
     settings_of,
     signed_copy,
+    signed_outside,
 )
 from vouch.autosign import AmountField, IntentField, OnSigned, to_wrap
 from vouch.guard._resource import what_it_takes
@@ -112,7 +114,7 @@ def _takes(tool: Optional[AgentTool]) -> Dict[str, Any]:
     )
 
 
-class SignedTool(AgentTool):
+class SignedTool(AgentTool, SignsItself):
     """An ``AgentTool`` whose every call is signed before the tool it holds runs.
 
     Make these with :func:`sign_tools`. The name, spec and type are the held
@@ -146,6 +148,14 @@ class SignedTool(AgentTool):
     async def stream(
         self, tool_use: Any, invocation_state: Dict[str, Any], **kwargs: Any
     ) -> AsyncGenerator[Any, None]:
+        # A @tool function holds the function it was made from.
+        function = getattr(self._tool, "_tool_func", None)
+        steps = self._tool.stream(tool_use, invocation_state, **kwargs)
+        handed = signed_outside(self)
+        if handed is not None:  # signed by the middleware around this tool
+            async for event in each_step_handed_over(function, steps, handed.credential):
+                yield event
+            return
         try:
             check = await self._signing.acheck(
                 self.tool_name, lambda: _model_input(tool_use.get("input")), _takes(self._tool)
@@ -154,9 +164,6 @@ class SignedTool(AgentTool):
             # The tool does not run: the model gets the refusal as its result.
             yield _refusal_event(tool_use, self._signing, e)
             return
-        # A @tool function holds the function it was made from.
-        function = getattr(self._tool, "_tool_func", None)
-        steps = self._tool.stream(tool_use, invocation_state, **kwargs)
         with check.counted():
             async for event in each_step_handed_over(function, steps, check.credential):
                 yield event
@@ -285,7 +292,9 @@ def signing_middleware(
         agent.add_middleware(ExecuteToolStage, signing_middleware(parent_credential=grant,
                                                                   resource="calendar:{user}"))
 
-    It takes the options of :func:`sign_tools`. A call that cannot be signed
+    It takes the options of :func:`sign_tools`. A tool that is signed already
+    keeps the settings it was signed with, such as its ``guard``, where none is
+    given here, and each call is signed and counted once. A call that cannot be signed
     does not run: the handler yields the refusal as the call's error result.
 
     Raises:
@@ -306,19 +315,19 @@ def signing_middleware(
     )
 
     async def vouch_signing(context: Any, next_fn: Callable[..., Any]) -> AsyncGenerator[Any, None]:
-        tool_use = context.tool_use
+        tool_use, tool = context.tool_use, context.tool
+        inside = tool if isinstance(tool, SignedTool) else getattr(tool, "_tool_func", None)
         try:
-            check = await signing.acheck(
+            check = await signing.around(inside).acheck(
                 str(tool_use.get("name")),
                 lambda: _model_input(tool_use.get("input")),
-                _takes(context.tool),
+                _takes(tool),
             )
         except SigningRefusedError as e:
             yield _refusal_event(tool_use, signing, e)
             return
-        function = getattr(context.tool, "_tool_func", None)
         with check.counted():
-            async for event in each_step_handed_over(function, next_fn(context), check.credential):
+            async for event in each_step_handed_over(inside, next_fn(context), check.credential):
                 yield event
 
     return vouch_signing

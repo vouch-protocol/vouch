@@ -83,7 +83,8 @@ class VouchToolset(WrapperToolset[Any]):
                 raise SigningRefusedError(f"{name} was not run: {e}") from e
             check = None
             if not signed_already:
-                signing = self.signing.over(function)
+                inside = _signed_inside(self.wrapped, tool)
+                signing = self.signing.over(function).beside(inside and inside.signing.guard)
                 check = await signing.acheck(name, lambda: tool_args, _takes(tool))
         except SigningRefusedError as e:
             # The tool does not run. The refusal is the tool's answer, so the
@@ -100,6 +101,17 @@ def _function_of(tool: Any) -> Any:
     one (or this Pydantic AI release keeps it elsewhere)."""
     tool = getattr(tool, "source_tool", tool)  # a combined toolset's tool
     return getattr(getattr(getattr(tool, "call_func", None), "__self__", None), "function", None)
+
+
+def _signed_inside(toolset: Any, tool: Any) -> Optional[VouchToolset]:
+    """The signed toolset inside ``toolset`` that ``tool`` comes from, if any."""
+    while toolset is not None and not isinstance(toolset, VouchToolset):
+        source = getattr(tool, "source_toolset", None)  # a combined toolset's tool
+        if source is not None and not hasattr(toolset, "wrapped"):
+            toolset, tool = source, getattr(tool, "source_tool", None)
+        else:
+            toolset = getattr(toolset, "wrapped", None)
+    return toolset
 
 
 def _takes(tool: Any) -> Dict[str, Any]:

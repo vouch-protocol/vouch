@@ -2337,6 +2337,7 @@ def sign_function(
         return signed_run
 
     def sign_call(args: tuple, kwargs: Dict[str, Any]) -> Ready:
+        _wrapped.note(wrapper)
         handed = _wrapped.signed_outside(wrapper)
         if handed is not None:  # signed by the tool made from this function
             _current_credential.set(handed.credential)

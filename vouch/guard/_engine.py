@@ -302,7 +302,8 @@ class Call:
       takes_any: the tool takes arguments that are not in ``takes`` too, such
         as a function with ``**kwargs``. Nobody can say what it does with one
         of those. So when the job card goes by an argument, a call that sends
-        one sends only the arguments the card's lines name, or it is refused.
+        one is refused. For a tool that names no argument at all (``takes`` is
+        empty), a call may send the arguments the card's lines name.
       amount: what this call really spends, read by the tool from its own
         arguments. When set, the credential's ``intent.amount`` must equal it,
         so an agent cannot state a small amount and spend a large one. A
@@ -2891,10 +2892,10 @@ _NOT_TAKEN = Decision(
     "the call has an argument this tool does not take",
     code="job_outside",
 )
-_NOT_ON_THE_LINE = Decision(
+_NOT_LISTED = Decision(
     False,
     "outside the job card",
-    "this tool takes any argument, so a call may only send the ones its line on the job card names",
+    "this tool takes any argument, and the call has one that the tool does not list",
     code="job_outside",
 )
 
@@ -2913,7 +2914,7 @@ def _not_taken(credential: Mapping[str, Any], call: Call) -> Optional[Decision]:
         return _NOT_TAKEN
     links = credential["credentialSubject"]["delegationChain"]
     named = job_rules.arguments_named(links[0]["parentCredential"], call.action)
-    return None if not named or sent <= named else _NOT_ON_THE_LINE
+    return None if not named or (not call.takes and sent <= named) else _NOT_LISTED
 
 
 def _job_resource(claimed: Any, arguments: Mapping[str, Any]) -> Optional[str]:

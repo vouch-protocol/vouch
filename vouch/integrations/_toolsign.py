@@ -37,7 +37,16 @@ from typing import (
 
 from vouch._help import help_for, is_table_text
 from vouch._person import offer_identity_soon
-from vouch._wrapped import Original, post_quantum_setting, settings_of, signed_outside
+from vouch._wrapped import (
+    SIGNED,
+    Original,
+    SignsItself,
+    find_inside,
+    note,
+    post_quantum_setting,
+    settings_of,
+    signed_outside,
+)
 from vouch.autosign import (
     AmountField,
     GuardCheck,
@@ -278,6 +287,31 @@ class CallSigner:
         out._default_target = now.get("default_target")
         out._default_resource = now.get("default_resource")
         out._original = self._original
+        return out
+
+    def around(self, inside: Any) -> "CallSigner":
+        """These settings for a middleware around a tool that may be signed
+        already, by ``inside``: a function, or an object of ours that holds the
+        tool. The middleware signs the call and hands it over, so what the tool
+        was signed with, such as its own ``guard``, has to hold here."""
+        if isinstance(inside, SignsItself):
+            return self.over(inside._signing)
+        own = settings_of(inside)
+        if own:
+            out = self.over(inside)
+            # A tool signed for two agents, and nobody said here whose call it is.
+            return out if self.signer is not None else out.for_original(own.get("original"))
+        # A signed function inside another decorator cannot be handed the call.
+        return self.beside(settings_of(find_inside(inside, (SIGNED,))).get("guard"))
+
+    def beside(self, guard: Optional["Guard"]) -> "CallSigner":
+        """These settings when something further in signs the call again, and
+        has ``guard`` check it: when that is the guard given here too, it
+        counts the call there, and not twice."""
+        if guard is None or guard is not self.guard:
+            return self
+        out = copy.copy(self)
+        out.guard = None
         return out
 
     def _target_by_default(self, arguments: Dict[str, Any]) -> str:
@@ -535,6 +569,7 @@ def wrap_callable(
 
         Raises:
             SigningRefusedError: it cannot be signed."""
+        note(wrapper)
         run = functools.partial(fn, *args, **kwargs)
         handed = signed_outside(wrapper)
         if handed is not None:

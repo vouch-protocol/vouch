@@ -7,6 +7,7 @@ as they are when the tool starts.
 """
 
 import asyncio
+import functools
 import json
 import threading
 import time
@@ -248,6 +249,186 @@ def _said(kind: Kind, tool: Any, args: Optional[Dict[str, Any]] = None) -> str:
         return " ".join(str(getattr(part, "text", part)) for part in parts)
     except Exception as e:  # noqa: BLE001 - a framework may put its own error around ours
         return str(e)
+
+
+# --- a tool signed with a guard keeps it, whatever is around it ----------------
+
+
+def _strands_middleware(kind: Kind, tools: List[Any], **options: Any) -> List[Any]:
+    """Each tool as an agent with ``signing_middleware(**options)`` runs it."""
+    from vouch.integrations.strands import signing_middleware
+
+    around = signing_middleware(**options)
+
+    def held(tool: Any) -> Any:
+        async def stream(tool_use: Any, state: Any) -> Any:
+            context = SimpleNamespace(tool=tool, tool_use=tool_use)
+            async for event in around(context, lambda c: c.tool.stream(c.tool_use, state)):
+                yield event
+
+        return SimpleNamespace(stream=stream)
+
+    return [held(tool) for tool in tools]
+
+
+def _agent_framework_middleware(kind: Kind, tools: List[Any], **options: Any) -> List[Any]:
+    from vouch.integrations.agent_framework import signing_middleware
+
+    around = signing_middleware(**options)
+
+    def held(tool: Any) -> Any:
+        async def invoke(arguments: Any) -> Any:
+            context = SimpleNamespace(function=tool, arguments=arguments, result=None)
+
+            async def call_next() -> None:
+                context.result = await tool.invoke(arguments=arguments)
+
+            await around(context, call_next)
+            return context.result
+
+        return SimpleNamespace(invoke=invoke)
+
+    return [held(tool) for tool in tools]
+
+
+MIDDLEWARE = {"strands": _strands_middleware, "agent framework": _agent_framework_middleware}
+
+
+def _own_decorator(fn: Callable[..., Any]) -> Callable[..., Any]:
+    @functools.wraps(fn)
+    def around(*args: Any, **kwargs: Any) -> Any:
+        return fn(*args, **kwargs)
+
+    return around
+
+
+#: How a tool comes to be signed with a guard, before something goes around it.
+GUARDED = {
+    "by its wrapper": lambda kind, fn, **on: kind.sign([kind.make(fn)], **on)[0],
+    "as a function": lambda kind, fn, **on: kind.make(vouch.signed(**on)(fn)),
+    "inside a decorator": lambda kind, fn, **on: kind.make(_own_decorator(vouch.signed(**on)(fn))),
+}
+
+
+#: Tools whose own code calls the function.
+CALLS_IT_ITSELF = ("langchain class", "crewai class", "openai shape", "claude agent sdk")
+
+
+def _counted_once(kind: Kind, tool: Any, ran: List[Any]) -> None:
+    """The card allows one email. Not counted, it runs three times. Counted
+    twice, it never runs."""
+    said = [_said(kind, tool) for _ in range(3)]
+    assert len(ran) == 1, said
+
+
+@pytest.mark.parametrize("before", list(GUARDED))
+@pytest.mark.parametrize("given", ["nothing", "a signer", "the guard too"])
+def test_a_tool_signed_with_a_guard_and_signed_again_is_counted_once(
+    job, kind, before, given, request
+):
+    name = request.node.callspec.params["kind"]
+    ran: List[Any] = []
+    tool = GUARDED[before](kind, _send_email(ran), signer=job.first, guard=job.guard)
+    options = {
+        "nothing": {},
+        "a signer": {"signer": job.first},
+        "the guard too": {"signer": job.first, "guard": job.guard},
+    }[given]
+    if name in CALLS_IT_ITSELF and before != "by its wrapper":
+        # Nothing shows the signed function in such a tool, so each signs. A
+        # guard given to both checks the call twice, and refuses the second.
+        (tool,) = kind.sign([tool], **(options or {"signer": AgentIdentity(persist=False)}))
+        if given == "the guard too":
+            assert "limit reached" in _said(kind, tool) and ran == []
+        else:
+            _counted_once(kind, tool, ran)
+        return
+    try:
+        (tool,) = kind.sign([tool], **options)
+    except ValueError as e:  # refused when it is handed over
+        assert before == "inside a decorator" and "signed already" in str(e)
+        return
+    _counted_once(kind, tool, ran)
+
+
+@pytest.mark.parametrize("before", list(GUARDED))
+@pytest.mark.parametrize("given", ["nothing", "a signer", "another agent", "the guard too"])
+@pytest.mark.parametrize("name", list(MIDDLEWARE), ids=lambda name: name.replace(" ", "-"))
+def test_a_tool_signed_with_a_guard_is_counted_once_in_a_middleware(job, name, before, given):
+    kind = KINDS[name]()
+    ran: List[Any] = []
+    tool = GUARDED[before](kind, _send_email(ran), signer=job.first, guard=job.guard)
+    options = {
+        "nothing": {},
+        "a signer": {"signer": job.first},
+        "another agent": {"signer": job.second},
+        "the guard too": {"signer": job.first, "guard": job.guard},
+    }[given]
+    if given == "nothing" and before == "inside a decorator":
+        options = {"signer": AgentIdentity(persist=False)}  # it signs one more call of its own
+    (tool,) = MIDDLEWARE[name](kind, [tool], **options)
+    _counted_once(kind, tool, ran)
+
+
+@pytest.mark.parametrize("name", list(MIDDLEWARE), ids=lambda name: name.replace(" ", "-"))
+def test_a_tool_signed_for_two_agents_is_refused_in_a_middleware_too(job, name):
+    kind = KINDS[name]()
+    seen: List[Any] = []
+    tool = kind.make(_send_email(seen))
+    kind.sign([tool], signer=job.first)
+    kind.sign([tool], signer=job.second)
+    (nobody,) = MIDDLEWARE[name](kind, [tool])
+    assert "signed this tool for two agents" in _said(kind, nobody) and seen == []
+    (named,) = MIDDLEWARE[name](kind, [tool], signer=job.second)
+    kind.run(named, {"to": "asha@acme.com"})
+    assert [c["issuer"] for c in seen] == [job.second.did]
+
+
+@pytest.mark.parametrize("given", ["nothing", "the guard too"])
+@pytest.mark.parametrize("layers", ["none", "prefixed", "combined"])
+@pytest.mark.parametrize("before", ["a function", "a toolset"])
+def test_a_tool_signed_with_a_guard_is_counted_once_in_a_signed_toolset(job, before, layers, given):
+    ai = pytest.importorskip("pydantic_ai")
+    models = pytest.importorskip("pydantic_ai.models.function")
+    toolsets = pytest.importorskip("pydantic_ai.toolsets")
+    from pydantic_ai.messages import ModelResponse, TextPart, ToolCallPart
+
+    from vouch.integrations.pydantic_ai import sign_toolset
+
+    ran: List[Any] = []
+    on = {"signer": job.first, "guard": job.guard}
+    body = _send_email(ran)
+    if before == "a function":
+        inner = toolsets.FunctionToolset([vouch.signed(**on)(body)])
+    else:
+        inner = sign_toolset(toolsets.FunctionToolset([body]), **on)
+    if layers == "prefixed":
+        inner = inner.prefixed("mail")
+    elif layers == "combined":
+        inner = toolsets.CombinedToolset([inner])
+    # Around a prefix, a call has another name, so it is signed as an ordinary one.
+    signer = AgentIdentity(persist=False) if layers == "prefixed" else job.first
+    outer = (
+        {"signer": signer, "guard": job.guard} if given == "the guard too" else {"signer": signer}
+    )
+    if layers == "prefixed" and (given == "the guard too" or before == "a function"):
+        pytest.skip("the card does not know the prefixed name")
+    outer = sign_toolset(inner, **outer)
+    name = "mail_send_email" if layers == "prefixed" else "send_email"
+
+    def model(messages: Any, info: Any) -> Any:
+        last = messages[-1].parts[-1]
+        if last.part_kind == "user-prompt":
+            return ModelResponse(parts=[ToolCallPart(name, {"to": "asha@acme.com"})])
+        return ModelResponse(parts=[TextPart(str(last.content))])
+
+    agent = ai.Agent(models.FunctionModel(model), toolsets=[outer])
+    for _ in range(3):
+        try:
+            asyncio.run(agent.run("go"))
+        except SigningRefusedError:  # the function's own refusal
+            assert before == "a function"
+    assert len(ran) == 1
 
 
 # --- one tool, two agents ------------------------------------------------------
@@ -840,48 +1021,33 @@ def test_a_helper_signs_nothing_outside_its_grant(job, who):
         vouch.sign_tools([lambda customer: None], action="note", signer=agent)[0]("C1")
 
 
-@pytest.mark.parametrize("name", list(KINDS), ids=lambda name: name.replace(" ", "-"))
-def test_a_replica_signs_under_its_grant_in_every_framework(name):
-    """A replica has nothing else to act on, whether a job card is behind its
-    grant or not."""
-    kind = KINDS[name]()
+def test_a_replica_under_no_card_signs_as_before_and_under_its_grant_when_given(kind):
+    """As on 5.0.0: its grant is for ``replica.sign``, until you pass it."""
     parent = AgentIdentity(persist=False)
     ran: List[Any] = []
-    for to in ("asha", "bob"):
-        replica, grant = issue_replica_identity(
-            parent, action="send_email", target="mail", resource="mail/asha"
-        )
-        seen: List[Any] = []
-        (tool,) = kind.sign(
-            [kind.make(_send_email(ran))],
-            signer=replica,
-            resource="mail/{to}",
-            on_signed=seen.append,
-        )
-        said = _said(kind, tool, {"to": to})
-        if to == "asha":
-            (made,) = seen
-            assert made["issuer"] == replica.did
-            (link,) = made["credentialSubject"]["delegationChain"]
-            assert link["parentCredential"] == grant
-        else:
-            assert "was not run" in said and seen == []
+    replica, grant = issue_replica_identity(
+        parent, action="send_email", target="mail", resource="mail/asha"
+    )
+    seen: List[Any] = []
+    on = {"signer": replica, "resource": "mail/{to}", "on_signed": seen.append}
+    (plain,) = kind.sign([kind.make(_send_email(ran))], **on)
+    kind.run(plain, {"to": "bob"})
+    assert seen[0]["issuer"] == replica.did and _plain_call(seen[0])
+    (granted,) = kind.sign([kind.make(_send_email(ran))], parent_credential=grant, **on)
+    kind.run(granted, {"to": "asha"})
+    (link,) = seen[1]["credentialSubject"]["delegationChain"]
+    assert link["parentCredential"] == grant
+    assert "was not run" in _said(kind, granted, {"to": "bob"})
+    assert len(ran) == len(seen) == 2
+
+
+def test_a_replica_of_a_helper_works_under_the_card(job, kind):
+    replica, _ = issue_replica_identity(job.first, post_quantum=False)
+    ran: List[Any] = []
+    (tool,) = kind.sign([kind.make(_send_email(ran))], signer=replica, guard=job.guard)
+    kind.run(tool, {"to": "asha@acme.com"})
     assert len(ran) == 1
-
-
-def test_a_replica_signs_nothing_outside_its_grant_on_its_own():
-    parent = AgentIdentity(persist=False)
-    replica, _ = issue_replica_identity(parent, action="read", target="reports", resource="reports")
-    for resource, allowed in (("reports/q1", True), ("payroll/q1", False)):
-        for sign in (
-            lambda: sign_intent("read", target="reports", resource=resource, signer=replica),  # noqa: B023
-            lambda: CallSigner("t", signer=replica, resource=resource).sign("read", {}),  # noqa: B023
-        ):
-            if allowed:
-                assert not _plain_call(sign())
-            else:
-                with pytest.raises((ValueError, SigningRefusedError)):
-                    sign()
+    assert "was not run" in _said(kind, tool, {"to": "asha@acme.com"})
 
 
 def test_sign_intent_signs_a_helpers_call_as_sign_call_does(job):

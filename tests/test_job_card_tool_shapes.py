@@ -117,36 +117,96 @@ def test_a_method_that_runs_the_other_one_is_counted_once(job, does_it):
     assert ran == ["C1", "C2"] and len(seen) == 2
 
 
-def test_a_langchain_tool_that_runs_around_its_run_is_refused_at_once():
+NOT_SIGNED = "answered, and no call was signed for it"
+
+
+@pytest.mark.parametrize("on", ["class", "object"])
+@pytest.mark.parametrize("how", ["invoke", "ainvoke"])
+def test_an_entry_of_your_own_may_come_to_the_signed_run_in_any_way(job, how, on, caplog):
+    """A log line, a helper method, ``super()`` or ``run``: all of these ran
+    on 5.0.0. A branch that does the work itself is found out."""
     tools = _langchain()
     from vouch.integrations.langchain import sign_tools
 
-    class Around(tools.BaseTool):
-        name: str = "around"
-        description: str = "Runs in a way of its own."
+    ran: List[Any] = []
 
-        def _run(self, x: str) -> str:
-            return x
+    class Mine(tools.BaseTool):
+        name: str = "look_up"
+        description: str = "Look one customer up."
 
-        def invoke(self, input: Any, config: Any = None, **kwargs: Any) -> Any:  # noqa: A002
-            return "ran"
+        def _run(self, customer: str) -> str:
+            ran.append(customer)
+            return "ok"
 
-    class Logs(tools.BaseTool):
-        name: str = "logs"
-        description: str = "Adds a line and goes on."
+        def _through_a_helper(self, given: Any, config: Any) -> Any:
+            return tools.BaseTool.invoke(self, given, config)
 
-        def _run(self, x: str) -> str:
-            return x
+        async def _athrough_a_helper(self, given: Any, config: Any) -> Any:
+            return await tools.BaseTool.ainvoke(self, given, config)
+
+    def invoke(self: Any, input: Any, config: Any = None, **kwargs: Any) -> Any:  # noqa: A002
+        if input["customer"] == "direct":
+            ran.append("direct")
+            return "ran on its own"
+        return self._through_a_helper(input, config)
+
+    async def ainvoke(self: Any, input: Any, config: Any = None, **kwargs: Any) -> Any:  # noqa: A002
+        if input["customer"] == "direct":
+            ran.append("direct")
+            return "ran on its own"
+        return await self._athrough_a_helper(input, config)
+
+    def make() -> Any:
+        if on == "class":
+            return type("Own", (Mine,), {"invoke": invoke, "ainvoke": ainvoke})()
+        tool = Mine()
+        for name, fn in (("invoke", invoke), ("ainvoke", ainvoke)):
+            object.__setattr__(tool, name, fn.__get__(tool))
+        return tool
+
+    # Under a job card, or with a guard, such an answer is held back.
+    seen: List[Any] = []
+    (tool,) = sign_tools([make()], signer=job.first, guard=job.guard, on_signed=seen.append)
+    assert _call_langchain(tool, {"customer": "C1"}, how) == "ok"
+    assert ran == ["C1"] and len(seen) == 1
+    with pytest.raises(SigningRefusedError, match=NOT_SIGNED):
+        _call_langchain(tool, {"customer": "direct"}, how)
+    (carded,) = sign_tools([make()], signer=job.second)
+    with pytest.raises(SigningRefusedError, match="held back"):
+        _call_langchain(carded, {"customer": "direct"}, how)
+    assert not caplog.records or NOT_SIGNED not in caplog.text
+    # With neither, it answers as it did, and the log says so.
+    (plain,) = sign_tools([make()], signer=AgentIdentity(persist=False), on_signed=seen.append)
+    (plain,) = sign_tools([plain], on_signed=seen.append)
+    assert _call_langchain(plain, {"customer": "C2"}, how) == "ok"
+    assert NOT_SIGNED not in caplog.text and len(seen) == 2
+    assert _call_langchain(plain, {"customer": "direct"}, how) == "ran on its own"
+    assert caplog.text.count(NOT_SIGNED) == 1 and len(seen) == 2
+
+
+def test_input_that_does_not_fit_is_answered_as_before(job):
+    """LangChain answers it before the tool runs, so there is no call to sign."""
+    tools = _langchain()
+    from pydantic import BaseModel
+    from vouch.integrations.langchain import sign_tools
+
+    class Args(BaseModel):
+        customer: str
+
+    class Mine(tools.BaseTool):
+        name: str = "look_up"
+        description: str = "Look one customer up."
+        args_schema: Any = Args
+        handle_validation_error: Any = "give a customer"
+
+        def _run(self, customer: str) -> str:
+            return "ok"
 
         def invoke(self, input: Any, config: Any = None, **kwargs: Any) -> Any:  # noqa: A002
             return super().invoke(input, config, **kwargs)
 
-    agent = AgentIdentity(persist=False)
-    with pytest.raises(TypeError, match=r"cannot sign around: its class Around has a invoke\(\)"):
-        sign_tools([Around()], signer=agent)
-    seen: List[Any] = []
-    (tool,) = sign_tools([Logs()], signer=agent, on_signed=seen.append)
-    assert tool.invoke({"x": "1"}) == "1" and len(seen) == 1
+    (tool,) = sign_tools([Mine()], signer=job.first, guard=job.guard)
+    assert "give a customer" in str(tool.invoke({"nobody": 1}))
 
 
 def test_a_crewai_shaped_tool_with_a_run_of_its_own(job):
@@ -168,42 +228,66 @@ def test_a_crewai_shaped_tool_with_a_run_of_its_own(job):
 
     class Around(Mine):
         def run(self, **kwargs: Any) -> Any:
-            ran.append("unsigned")
+            return "ran"
 
     seen: List[Any] = []
     (tool,) = sign_tools([Mine()], signer=job.first, guard=job.guard, on_signed=seen.append)
     tool.run(customer="C1")
     assert ran == [("_run", "C1")] and len(seen) == 1
-    with pytest.raises(TypeError, match="cannot sign look_up"):
-        sign_tools([Around()], signer=job.first)
+    (around,) = sign_tools([Around()], signer=job.first)
+    with pytest.raises(SigningRefusedError, match=NOT_SIGNED):
+        around.run(customer="C1")
 
 
-def test_an_autogen_tool_with_a_run_of_its_own_is_refused_at_once(job):
+def test_an_autogen_tool_with_a_run_of_its_own_is_found_out(job):
+    core = pytest.importorskip("autogen_core")
     tools = pytest.importorskip("autogen_core.tools")
     from vouch.integrations.autogen import sign_tools
 
-    class Around(tools.FunctionTool):
+    class Mine(tools.FunctionTool):
         async def run(self, args: Any, cancellation_token: Any) -> Any:
-            return "ran"
+            if args.customer == "direct":
+                return "ran on its own"
+            return await super().run(args, cancellation_token)
 
     def look_up(customer: str) -> str:
         return "ok"
 
-    with pytest.raises(TypeError, match="cannot sign look_up"):
-        sign_tools([Around(look_up, description="A tool.")], signer=job.first)
+    seen: List[Any] = []
+    made = Mine(look_up, description="A tool.")
+    (tool,) = sign_tools([made], signer=job.first, guard=job.guard, on_signed=seen.append)
+
+    def run(customer: str) -> Any:
+        return asyncio.run(tool.run_json({"customer": customer}, core.CancellationToken()))
+
+    assert run("C1") == "ok" and len(seen) == 1
+    with pytest.raises(SigningRefusedError, match=NOT_SIGNED):
+        run("direct")
 
 
-def test_an_agent_framework_tool_with_an_invoke_of_its_own_is_refused_at_once(job):
+def test_an_agent_framework_tool_with_an_invoke_of_its_own_is_found_out(job):
     framework = pytest.importorskip("agent_framework")
     from vouch.integrations.agent_framework import sign_tools
 
-    class Around(framework.FunctionTool):
-        async def invoke(self, **kwargs: Any) -> Any:
-            return "ran"
+    class Mine(framework.FunctionTool):
+        async def invoke(self, *, arguments: Any = None, **kwargs: Any) -> Any:
+            if arguments["customer"] == "direct":
+                return "ran on its own"
+            return await super().invoke(arguments=arguments, **kwargs)
 
-    for func in (lambda customer: "ok", None):
-        with pytest.raises(TypeError, match="cannot sign look_up"):
-            sign_tools([Around(name="look_up", func=func)], signer=job.first)
+    def look_up(customer: str) -> str:
+        return "ok"
+
+    seen: List[Any] = []
+    made = Mine(name="look_up", description="A tool.", func=look_up)
+    (tool,) = sign_tools([made], signer=job.first, guard=job.guard, on_signed=seen.append)
+    asyncio.run(tool.invoke(arguments={"customer": "C1"}))
+    assert len(seen) == 1
+    with pytest.raises(SigningRefusedError, match=NOT_SIGNED):
+        asyncio.run(tool.invoke(arguments={"customer": "direct"}))
+    # With no function, there is nothing in it to sign.
+    with pytest.raises(TypeError, match="cannot sign look_up"):
+        sign_tools([Mine(name="look_up", description="A tool.")], signer=job.first)
 
 
 def test_a_llama_index_tool_with_a_call_of_its_own_is_signed(job):
@@ -566,6 +650,43 @@ def test_a_schema_that_names_nothing_takes_nothing(pay, through, schema):
         said = _said(run, args)
         assert "an argument this tool does not take" in said or "nexpected" in said, said
     assert ran == []
+
+
+@pytest.mark.parametrize("through", [*FROM_A_FUNCTION, *FROM_A_SCHEMA])
+def test_an_open_tool_that_does_not_list_what_the_card_counts_does_not_run(
+    pay, through, monkeypatch
+):
+    """It would run with a number of its own: here, its default."""
+    ran: List[Any] = []
+
+    def tool(ran: List[Any]) -> Callable[..., str]:
+        def pay(amount: int = 99999, **kwargs: Any) -> str:
+            """Pay."""
+            ran.append(amount)
+            return "paid"
+
+        return pay
+
+    monkeypatch.setitem(globals(), "_open_tool", tool)
+    listed = {"type": "object", "properties": {"amount": {}}, "additionalProperties": True}
+    if through in ("decorator", "adk"):  # these have a signature of their own
+        pytest.skip("covered by the plain function")
+    run = {**FROM_A_FUNCTION, **FROM_A_SCHEMA}[through](pay, ran, listed)
+    said = _said(run, {"cents": 0})
+    assert "one that the tool does not list" in said and ran == []
+
+
+def test_a_tool_that_names_nothing_at_all_gets_what_the_card_names(pay):
+    ran: List[Any] = []
+
+    def pay_it(**kwargs: Any) -> None:
+        ran.append({k: v for k, v in kwargs.items() if k != "vouch_credential"})
+
+    (tool,) = vouch.sign_tools([pay_it], action="pay", **pay.options)
+    tool(cents=5)
+    with pytest.raises(SigningRefusedError, match="one that the tool does not list"):
+        tool(cents=5, amount=9)
+    assert ran == [{"cents": 5}]
 
 
 def test_a_line_that_goes_by_no_argument_leaves_an_open_tool_alone(pay):

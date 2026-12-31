@@ -3555,18 +3555,16 @@ def test_another_greenlet_signs_while_one_waits_in_its_look(monkeypatch):
     it is not inside the first one's look. Then the first one signs. Before:
     the second was refused as if it were inside the look."""
     greenlet = pytest.importorskip("greenlet").greenlet
-    from vouch.keys import source
-
     monkeypatch.setenv("VOUCH_KEY", generate_identity().private_key_jwk)
-    read, waited, said = source.load_private_key, [], []
+    look, waited, said = autosign._build_default_signer, [], []
 
     def waits_on_io(*args, **kwargs):
         if not waited:
             waited.append(1)
             hub.switch()  # waiting on I/O: the hub runs another greenlet
-        return read(*args, **kwargs)
+        return look(*args, **kwargs)
 
-    monkeypatch.setattr(source, "load_private_key", waits_on_io)
+    monkeypatch.setattr(autosign, "_build_default_signer", waits_on_io)
     autosign.reset_default_signer()
     pay = vouch.signed(_payer([]))
     hub = greenlet.getcurrent()
@@ -4833,7 +4831,8 @@ def test_a_signer_given_in_code_that_holds_no_key_is_told_so(framework, keystore
     words = "the signer it was given holds no key"
     call = _outcome(lambda: _through(framework, _body(framework, ran), signer=holder))
     said = _said(call) if isinstance(call, Exception) else _said(_outcome(lambda: call(to="bob")))
-    assert ran == [] and words in said and "vouch init" not in said, said
+    # The help after it may name the identity `vouch init` saves, as one to give.
+    assert ran == [] and words in said and "run `vouch init`" not in said.lower(), said
 
 
 def test_a_signer_that_holds_no_key_runs_unsigned_only_when_the_admin_allowed_it(let_run):

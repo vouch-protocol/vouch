@@ -805,22 +805,22 @@ def held_grant(signer: Any, for_grant: Optional[ForGrant] = None) -> Optional[Pa
     """The grant chain an ``AgentIdentity`` signs a call under, or None. Any
     other signer holds none.
 
-    An agent made with a grant, as a helper (:meth:`vouch.AgentIdentity.helper`)
-    or a replica is, has nothing else to act on, so every call it signs is
-    under that grant, and one outside it is refused. A lead only keeps the job
-    card it made its helpers under. Its calls are under that card when they
-    are for it (``for_grant`` says so); any other call it signs as it would
-    without a helper."""
+    An agent made under a job card (:meth:`vouch.AgentIdentity.helper`, or a
+    replica of such an agent) has nothing else to act on, so every call it
+    signs is under its grant, and one outside that is refused. A lead only
+    keeps the job card it made its helpers under. Its calls are under that
+    card when they are for it (``for_grant`` says so); any other call it signs
+    as it would without a helper. A grant that is no job card, such as that of
+    a replica with no card behind it, is for :meth:`vouch.AgentIdentity.sign`
+    alone: give it as ``parent_credential`` to sign a tool's calls under it."""
     from vouch.agent import AgentIdentity
     from vouch.autosign import _job_card_id
 
-    if not isinstance(signer, AgentIdentity) or signer._held is None:
+    if not isinstance(signer, AgentIdentity) or _job_card_id(signer._held) is None:
         return None
-    if signer._made_with_grant:
+    if signer._made_with_grant or (for_grant is not None and for_grant(signer._held)):
         return signer._held
-    if _job_card_id(signer._held) is None or for_grant is None or not for_grant(signer._held):
-        return None
-    return signer._held
+    return None
 
 
 def signer_grant(

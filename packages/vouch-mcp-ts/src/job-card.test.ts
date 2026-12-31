@@ -479,7 +479,7 @@ describe('a card that counts by an argument the tool does not take', () => {
   const outside = { code: 'job_outside', detail: 'the call has an argument this tool does not take' };
   const open = {
     code: 'job_outside',
-    detail: 'this tool takes any argument, so a call may only send the ones its line on the job card names',
+    detail: 'this tool takes any argument, and the call has one that the tool does not list',
   };
 
   describe.each(LINES)('mcp $line', ({ entry, connect }) => {

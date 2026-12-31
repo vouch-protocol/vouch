@@ -389,8 +389,9 @@ export interface Call {
   /**
    * The tool takes arguments that are not in `takes` too, such as one whose
    * schema has `additionalProperties`. Nobody can say what it does with one of
-   * those. So when the job card goes by an argument, a call that sends one
-   * sends only the arguments the card's lines name, or it is refused.
+   * those. So when the job card goes by an argument, a call that sends one is
+   * refused. For a tool that names no argument at all (`takes` is empty), a
+   * call may send the arguments the card's lines name.
    */
   takesAny?: boolean;
   tier?: string;
@@ -801,10 +802,10 @@ const NOT_TAKEN: JobDecision = {
   detail: 'the call has an argument this tool does not take',
 };
 
-const NOT_ON_THE_LINE: JobDecision = {
+const NOT_LISTED: JobDecision = {
   allowed: false,
   code: 'job_outside',
-  detail: 'this tool takes any argument, so a call may only send the ones its line on the job card names',
+  detail: 'this tool takes any argument, and the call has one that the tool does not list',
 };
 
 /** The arguments the card's lines for `action` go by: the ones they rule on, count or add up. */
@@ -826,7 +827,8 @@ function notTaken(credential: unknown, call: Call): JobDecision | undefined {
   if (!call.takesAny) return NOT_TAKEN;
   const { delegationChain } = (credential as { credentialSubject: { delegationChain: { parentCredential: unknown }[] } }).credentialSubject;
   const named = argumentsNamed(delegationChain[0].parentCredential, call.action);
-  return named.size === 0 || sent.every((name) => named.has(name)) ? undefined : NOT_ON_THE_LINE;
+  const unlisted = named.size > 0 && (call.takes?.length || !sent.every((name) => named.has(name)));
+  return unlisted ? NOT_LISTED : undefined;
 }
 
 /** The guard's refusal for the core's job answer, in its words. */

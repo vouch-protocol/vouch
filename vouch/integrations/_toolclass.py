@@ -8,11 +8,13 @@ A method on a class receives the object it is called on, so a copy of the tool
 again leaves the first tool as it is.
 """
 
+import functools
 import inspect
-from types import CodeType
-from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Set, Tuple
+from typing import Any, Callable, Dict, Iterable, List, Mapping, Tuple
 
-from vouch.autosign import to_wrap
+from vouch import _wrapped
+from vouch._operator_grant import held_grant
+from vouch.autosign import SigningRefusedError, _job_card_id, logger, to_wrap
 
 _BASE = "__vouch_signed_class_of__"
 _METHODS = ("_run", "_arun")
@@ -65,37 +67,136 @@ def is_frameworks(tool: Any, name: str, package: str) -> bool:
     return module == package or module.startswith(f"{package}.")
 
 
-def check_reached(tool: Any, entries: Iterable[str], package: str, signed: Iterable[str]) -> None:
-    """Refuse a tool whose calls signing would not reach: a class of yours
-    replaces one of ``entries`` (what the framework calls to run a tool) with
-    a method that goes on neither to the framework's own (``super``) nor to
-    one of ``signed`` (what the wrapper signs).
+#: What a tool may run, by name: signing puts its wrappers there.
+_SIGNED_PARTS = ("_run", "_arun", "func", "coroutine", "_func")
+
+
+def watch(tool: Any, entries: Iterable[str], package: str) -> Dict[str, Callable[..., Any]]:
+    """Methods for :func:`put_on_tool` that watch a tool whose class has a way
+    of its own to run it: one that replaces one of ``entries``, what the
+    framework calls. Such a method usually goes on to the signed ``_run``. One
+    that did the work itself is found out when it answers: no signed call was
+    made. The log says so, and under a job card or a ``guard=`` the answer is
+    held back. Empty for a tool that runs the framework's way."""
+    names = [name for name in entries if hasattr(tool, name)]
+    yours = [name for name in names if not is_frameworks(tool, name, package)]
+    if not yours:
+        return {}
+    out = {}
+    for name in names:
+        on_object = getattr(tool, "__dict__", {}).get(name)
+        if on_object is not None:  # put on this one object, so it is not given the tool
+            method = getattr(on_object, "__vouch_unwatched__", on_object)
+            # A copy of the tool has it too, and there it still runs the first one.
+            of = getattr(method, "__self__", None)
+            run = functools.partial(_without_tool, method)
+            _set(
+                tool,
+                name,
+                _watched(run, name, method, of if isinstance(of, unsigned_class(tool)) else tool),
+            )
+        else:
+            method = getattr(unsigned_class(tool), name)
+            out[name] = _watched(method, name, method) if name in yours else _noted(method)
+    return out
+
+
+def _without_tool(method: Callable[..., Any], _tool: Any, *args: Any, **kwargs: Any) -> Any:
+    return method(*args, **kwargs)
+
+
+def _noted(method: Callable[..., Any]) -> Callable[..., Any]:
+    """The framework's own ``method``, which goes on to what is signed."""
+
+    @functools.wraps(method)
+    def noted(self: Any, *args: Any, **kwargs: Any) -> Any:
+        _wrapped.note(self)
+        return method(self, *args, **kwargs)
+
+    @functools.wraps(method)
+    async def anoted(self: Any, *args: Any, **kwargs: Any) -> Any:
+        _wrapped.note(self)
+        return await method(self, *args, **kwargs)
+
+    return anoted if inspect.iscoroutinefunction(method) else noted
+
+
+def _watched(
+    run: Callable[..., Any], name: str, method: Callable[..., Any], tool: Any = None
+) -> Callable[..., Any]:
+    """``run`` (what ``method`` does, given the tool first), and a look at
+    whether it came to a signed call. ``tool`` is the one it is put on, when it
+    is not a method of a class."""
+
+    async def afinish(self: Any, answer: Any, notes: List[Any], apart: int) -> Any:
+        with _wrapped.watching(notes):
+            result = await answer
+        _check_signed(self, name, notes, apart)
+        return result
+
+    @functools.wraps(method)
+    def watched(*args: Any, **kwargs: Any) -> Any:
+        self, args = (args[0], args[1:]) if tool is None else (tool, args)
+        if any(_wrapped.handed_over(own.wrapper()) for own in _signers_in(self)):
+            return run(self, *args, **kwargs)  # signed already, by what is around the tool
+        notes: List[Any] = []
+        apart = _signed_apart(self)
+        with _wrapped.watching(notes):
+            result = run(self, *args, **kwargs)
+        if inspect.isawaitable(result):
+            return afinish(self, result, notes, apart)
+        _check_signed(self, name, notes, apart)
+        return result
+
+    @functools.wraps(method)
+    async def awatched(*args: Any, **kwargs: Any) -> Any:
+        return await watched(*args, **kwargs)
+
+    out = awatched if inspect.iscoroutinefunction(method) else watched
+    out.__vouch_unwatched__ = method  # type: ignore[attr-defined]
+    return out
+
+
+def _signers_in(tool: Any) -> List[_wrapped.Mark]:
+    """The marks of the signing wrappers in ``tool``."""
+    marks = (
+        _wrapped.own_mark(getattr(tool, name, None), _wrapped.SIGNED) for name in _SIGNED_PARTS
+    )
+    return [own for own in marks if own is not None]
+
+
+def _signed_apart(tool: Any) -> int:
+    """How many calls of ``tool`` were signed where no context told whose they
+    are (see :func:`vouch._wrapped.note`)."""
+    return sum(own.facts.get("apart", 0) for own in _signers_in(tool))
+
+
+def _check_signed(tool: Any, name: str, notes: List[Any], apart: int) -> None:
+    """Say so when a tool answered and came to none of what is signed in it.
 
     Raises:
-      TypeError: it does, so the tool would run unsigned.
+      SigningRefusedError: it did, and its calls are counted on a job card or
+        checked by a guard.
     """
-    signed = tuple(signed)
-    for name in entries:
-        if not hasattr(tool, name) or is_frameworks(tool, name, package):
-            continue
-        method = inspect.unwrap(getattr(tool, name))
-        if {"super", *signed}.isdisjoint(_names_in(getattr(method, "__code__", None))):
-            raise TypeError(
-                f"vouch sign_tools() cannot sign {getattr(tool, 'name', None) or 'this tool'}: "
-                f"its class {unsigned_class(tool).__name__} has a {name}() of its own, which runs "
-                f"the tool without {signed[0]}, so its calls would not be signed. Do the work in "
-                f"{signed[0]} instead, or pass the function"
-            )
-
-
-def _names_in(code: Optional[CodeType]) -> Set[str]:
-    if code is None:
-        return set()
-    out = set(code.co_names)
-    for const in code.co_consts:
-        if isinstance(const, CodeType):  # a function inside it
-            out |= _names_in(const)
-    return out
+    signing = _signers_in(tool)
+    signers = [own.wrapper() for own in signing]
+    if any(one is tool or any(one is wrapper for wrapper in signers) for one in notes):
+        return
+    if _signed_apart(tool) != apart:
+        return
+    said = (
+        f"{getattr(tool, 'name', None) or 'a tool'}: the {name}() of its class "
+        f"{unsigned_class(tool).__name__} answered, and no call was signed for it. To have every "
+        "call signed, do the work in the function or the _run that sign_tools() signs"
+    )
+    settings = [own.facts.get("settings") or {} for own in signing]
+    if any(
+        given.get("guard") is not None
+        or _job_card_id(given.get("parent_credential") or held_grant(given.get("signer")))
+        for given in settings
+    ):
+        raise SigningRefusedError(f"{said}. The answer is held back")
+    logger.warning("%s", said)
 
 
 def _parts(tool: Any, framework_base: type, package: str) -> Tuple[List[str], List[str]]:

@@ -308,6 +308,25 @@ describe.each(Object.entries(WRAPPERS))('%s under a job card', (_name, wrap) => 
     expect(ran).toEqual([]);
   });
 
+  it.each(Object.entries(WRAPPERS))('keeps the guard of a tool signed by %s inside it, and counts each call once', async (_inner, inner) => {
+    const { helper, guard } = await job();
+    const signer = await helper(['send_email']);
+    const inside = inner({ signer, guard });
+    const around = { signer, guard: undefined };
+    const execute = (args: Obj) => inside('send_email', args);
+    // Something around it signs each call again, and knows of no guard.
+    const tools: Record<string, (args: Obj) => Promise<unknown>> = {
+      signTools: signTools({ send_email: execute }, around).send_email,
+      signAiSdkTools: signAiSdkTools({ send_email: { execute } }, { ...around, onRefused: 'throw' }).send_email.execute,
+      signMastraTools: signMastraTools({ send_email: { id: 'send_email', execute } }, { ...around, onRefused: 'throw' }).send_email.execute,
+    };
+    const args = { to: 'asha@acme.com' };
+    expect(await outcome(tools[_name](args))).toBe('ran');
+    expect(await outcome(tools[_name](args))).toBe('job_full');
+    expect(await outcome(tools[_name](args))).toBe('job_full');
+    expect(ran).toHaveLength(1);
+  });
+
   it('refuses when the guard gives no clear answer', async () => {
     const { helper } = await job();
     const signer = await helper();
@@ -351,7 +370,7 @@ describe('an argument the tool may not read', () => {
   const both = { cents: 1, amount: 99999 };
   const standard = (output: () => unknown) => ({ '~standard': { jsonSchema: { output } } });
   const CLOSED = 'the call has an argument this tool does not take';
-  const OPEN = 'this tool takes any argument, so a call may only send the ones its line on the job card names';
+  const OPEN = 'this tool takes any argument, and the call has one that the tool does not list';
 
   it.each<[string, unknown, Obj, string]>([
     ['a JSON Schema that lists both', { jsonSchema: object }, both, 'ran'],
@@ -370,6 +389,8 @@ describe('an argument the tool may not read', () => {
     ['more properties: {}', { jsonSchema: { type: 'object', properties: { amount: {} }, additionalProperties: {} } }, both, OPEN],
     ['anyOf', { jsonSchema: { type: 'object', anyOf: [object] } }, both, OPEN],
     ['a loose Zod object', z.object({ amount: z.number() }).passthrough(), both, OPEN],
+    ['the same, for the counted one alone', z.object({ amount: z.number() }).passthrough(), { cents: 1 }, OPEN],
+    ['a loose Zod object that names nothing', z.object({}).passthrough(), { cents: 1 }, 'ran'],
     ['a Zod object with a catchall', z.object({ amount: z.number() }).catchall(z.any()), both, OPEN],
     ['a validator that gives no schema', { '~standard': {} }, both, OPEN],
     ['no schema', undefined, both, OPEN],
@@ -411,6 +432,14 @@ describe('an argument the tool may not read', () => {
     const signed = signAiSdkTools({ pay: plain }, options);
     expect(await message((signed.pay.execute as unknown as (a: Obj, o: Obj) => Promise<unknown>)(both, {}))).toBe('ran');
   });
+});
+
+it('takes no tool that is signed already, so its guard is never left out', async () => {
+  const { helper, guard } = await job();
+  const signer = await helper();
+  const signed = signAiSdkTools({ crm_lookup: { execute: body('crm_lookup') } }, { signer, guard });
+  expect(() => signAiSdkTools(signed, { signer })).toThrow('signed already');
+  expect(() => signMastraTools(signed, { signer })).toThrow('signed already');
 });
 
 it('answers the model with the refusal of the guard by default', async () => {

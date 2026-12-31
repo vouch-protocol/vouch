@@ -61,11 +61,11 @@ from vouch.autosign import (  # noqa: F401
 from vouch.autosign import sign_tools as _protect_callables
 from vouch.integrations._toolclass import (
     args_of,
-    check_reached,
     put_on_tool,
     sign_parts,
     signed_functions,
     unsigned_class,
+    watch,
 )
 from vouch.signer import ParentCredential
 
@@ -145,12 +145,15 @@ def _is_mcp_adapter_tool(tool: Any) -> bool:
     ).endswith("call_tool")
 
 
-def _hand_back_to_caller(base: type) -> Tuple[OnSigned, Dict[str, Callable[..., Any]]]:
+def _hand_back_to_caller(
+    base: type, watched: Mapping[str, Callable[..., Any]]
+) -> Tuple[OnSigned, Dict[str, Callable[..., Any]]]:
     """How a tool publishes its credential to the code that runs it.
 
     ``invoke``, ``ainvoke``, ``run`` and ``arun`` of the tool class ``base``,
     wrapped so that after each call :func:`current_credential` in the caller's
-    context is the credential signed for that call, or None; and the function
+    context is the credential signed for that call, or None (``watched`` holds
+    the ones to use in place of its own); and the function
     that records a credential signed for this tool.
     """
     key = object()
@@ -195,8 +198,11 @@ def _hand_back_to_caller(base: type) -> Tuple[OnSigned, Dict[str, Callable[..., 
 
         return handing_back
 
-    methods = {name: sync(getattr(base, name)) for name in ("invoke", "run")}
-    methods.update({name: asynchronous(getattr(base, name)) for name in ("ainvoke", "arun")})
+    def of(name: str) -> Callable[..., Any]:
+        return watched.get(name) or getattr(base, name)
+
+    methods = {name: sync(of(name)) for name in ("invoke", "run")}
+    methods.update({name: asynchronous(of(name)) for name in ("ainvoke", "arun")})
     return record, methods
 
 
@@ -235,13 +241,10 @@ def _sign_tool(
     action: Optional[str],
     signed_kwargs: Dict[str, Any],
 ) -> None:
-    """Sign every way a LangChain tool can run, where it is.
-
-    Raises:
-      TypeError: it runs in a way that signing does not reach.
-    """
-    check_reached(tool, ("invoke", "ainvoke", "run", "arun"), _TOOLS, ("_run", "_arun"))
-    record, hand_back = _hand_back_to_caller(unsigned_class(tool))
+    """Sign every way a LangChain tool can run, where it is."""
+    record, hand_back = _hand_back_to_caller(
+        unsigned_class(tool), watch(tool, ("invoke", "ainvoke", "run", "arun"), _TOOLS)
+    )
     if _is_mcp_adapter_tool(tool):
         if to_wrap(tool.coroutine, options) is None:
             return

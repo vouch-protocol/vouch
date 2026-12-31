@@ -33,10 +33,10 @@ from vouch.autosign import (  # noqa: F401
 from vouch.autosign import sign_tools as _protect_callables
 from vouch.integrations._toolclass import (
     args_of,
-    check_reached,
     put_on_tool,
     sign_parts,
     signed_functions,
+    watch,
 )
 from vouch.signer import ParentCredential
 
@@ -67,13 +67,7 @@ def _functions(tool: Any) -> List[Any]:
 def _sign_tool(
     tool: Any, original: Optional[Original], options: bool, given: Dict[str, Any]
 ) -> None:
-    """Sign every way a CrewAI tool can run, where it is.
-
-    Raises:
-      TypeError: it runs in a way that signing does not reach.
-    """
-    runs = ("_run", "_arun", "func")
-    check_reached(tool, ("run", "arun", "invoke", "ainvoke"), "crewai", runs)
+    """Sign every way a CrewAI tool can run, where it is."""
 
     def wrap(
         fn: Callable[..., Any], skip: Tuple[str, ...] = (), inside: Tuple[Any, ...] = ()
@@ -89,7 +83,9 @@ def _sign_tool(
             inside=inside,
         )
 
-    _, methods = sign_parts(tool, _base_tool_class(), "crewai", wrap, options)
+    on_object, methods = sign_parts(tool, _base_tool_class(), "crewai", wrap, options)
+    if on_object or methods:
+        methods.update(watch(tool, ("run", "arun", "invoke", "ainvoke"), "crewai"))
     if methods:
         put_on_tool(tool, methods)
 

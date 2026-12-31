@@ -104,15 +104,15 @@ tools = sign_tools([look_up_customer], signer=helper, guard=guard)
 - **The card comes by itself.** The helper holds its grant, so you pass no `parent_credential`. If you do pass one, that one is used. `VOUCH_GRANT` comes last.
 - **Pass the helper itself, not `helper.signer`.** The bare signer holds no grant.
 - **Give each agent its own list.** `sign_tools` returns signed copies, so the same tools can be signed for the lead and for each helper: `a = sign_tools(tools, signer=first)`, then `b = sign_tools(tools, signer=second)`. The tool you passed is signed too, for the first agent. Sign it for a second agent, and that one refuses to run, so use the lists. Two kinds of tool cannot be signed where they are: a LlamaIndex tool that is no `FunctionTool`, and a Strands tool not made with `@tool`. There, only the tool in the list signs, and the one you passed runs unsigned.
-- **Every tool is signed, or refused at once.** A tool class with a `_run` of its own is signed too. If a class runs its tool in a way signing cannot reach, `sign_tools` raises a `TypeError` that says so.
+- **Do the work in the function or in `_run`.** That is what `sign_tools` signs, in a tool class of your own too. Your class may also have its own `invoke` or `run`, as long as it goes on to `_run`. If it answers without that, no call was signed. Under a job card or with `guard=`, the answer is then held back with an error, though the work in that method is done by then. Otherwise the answer goes through, and the log has a warning.
 - **An agent is its DID.** Load the same agent again, or give it a new grant, and it is no second agent: the new grant takes the place of the old one.
 - **Each call signs its own arguments.** The target comes from the card, and `resource=` is not used. Change an argument after signing, even while the guard is checking, and the tool does not run. Only objects the framework passes in, such as LangChain's callbacks or AutoGen's cancellation token, are left out.
 - **A tool gets only the arguments it takes.** The guard refuses a call with an argument the tool's schema does not list. A card may count by that argument, and the tool would never read it. A schema that names no arguments takes none.
-- **A tool that takes any argument gets what its card names.** Nobody can say what a function with `**kwargs`, or a schema with `additionalProperties`, does with an argument it does not list. So when the card's line goes by an argument, a call that sends an unlisted one may only send the arguments that line names. List the tool's arguments, and they all work.
+- **List the arguments of a tool that takes any argument.** Nobody can say what a function with `**kwargs`, or a schema with `additionalProperties`, does with an argument it does not list. So when the card's line goes by an argument, a call that sends an unlisted one is refused. A tool that lists no arguments at all still gets the ones that line names.
 - **The calls carry the Ed25519 signature alone,** as `sign_call` signs them. If your guard pins the agent's own ML-DSA key, pass `post_quantum=True` (`postQuantum: true`).
 - **`guard=` is optional.** The guard checks and counts each call right here, before the tool runs. If it says no, the tool does not run, and the refusal comes back the way that wrapper reports any refusal. A call it let through stays counted, even when the tool then fails, and the error says so.
 - **The lead keeps its own calls.** With `signer=lead`, a call the card names is signed under the card. In Python, any other call is signed as an ordinary call, as in 5.0.0. To hold the lead to the card, pass `parent_credential=card` or `guard=`. In TypeScript, any other call is refused, as in 6.0.0. To sign an ordinary call on purpose there, pass `signer: lead.signer`.
-- **A replica signs under its grant.** So does a helper. A call outside that grant does not run, in Python and in TypeScript.
+- **A helper signs under its grant.** A call outside that grant does not run. So does a replica under a job card. In Python, the tools of a replica with no job card sign ordinary calls, as in 5.0.0: pass `parent_credential=grant` to sign them under its grant. In TypeScript, they sign under it always, as in 6.0.0.
 - **Leave `guard=` out when a server checks the call.** A guarded MCP server counts the call itself, and a second check would refuse it as used already.
 
 In TypeScript: `signTools({ look_up_customer }, { signer: helper, guard })`. `signAiSdkTools` and `signMastraTools` take the same options. A plain function in TypeScript does not say which arguments it takes. If your card goes by an argument and the tool takes others too, use `signAiSdkTools` with an `inputSchema` that lists them.
@@ -179,6 +179,8 @@ agent.add_middleware(ExecuteToolStage, signing_middleware(parent_credential=gran
 
 A refused call comes back to the model as an error tool result.
 
+Use the tools `sign_tools` returns. For a tool not made with `@tool`, only the one in that list signs, and the one you passed runs unsigned.
+
 ## LlamaIndex
 
 ```python
@@ -190,6 +192,8 @@ agent = FunctionAgent(tools=sign_tools([read_day], parent_credential=grant,
 ```
 
 `sign_tools` takes `FunctionTool` objects, plain functions, and any other LlamaIndex tool (a `QueryEngineTool`, the tools `McpToolSpec` loads). It signs both the sync and the async path of each tool. A workflow `Context` argument is not part of the signed arguments.
+
+Use the tools `sign_tools` returns. For a tool that is no `FunctionTool`, such as a `QueryEngineTool`, only the one in that list signs, and the one you passed runs unsigned.
 
 ## Claude Agent SDK
 
@@ -249,6 +253,8 @@ const agent = new Agent({
 ## Use one way per tool
 
 Each framework with two entry points (a tool wrapper and a middleware or hook) signs at either place. Use one of them for a given tool, so each call is signed once.
+
+If a tool signed with `guard=` also runs inside a Python middleware or a signed toolset, its guard still checks and counts each call once. The Claude hook is a separate step, so give the guard to the hook or to `sign_tools`, never to both: the second check would count the call again.
 
 ## Examples
 

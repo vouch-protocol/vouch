@@ -47,7 +47,7 @@ from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional, Sequence
 from vouch._wrapped import Original, handing_over, signed_copy
 from vouch.autosign import AmountField, IntentField, OnSigned
 from vouch.guard._resource import what_it_takes
-from vouch.integrations._toolclass import check_reached
+from vouch.integrations._toolclass import is_frameworks, put_on_tool, watch
 from vouch.integrations._toolsign import (
     ActionField,
     CallSigner,
@@ -59,6 +59,9 @@ from vouch.signer import ParentCredential, Signer
 
 if TYPE_CHECKING:
     from vouch.guard import Guard
+
+#: What the framework calls to run a tool.
+_ENTRIES = ("invoke", "__call__")
 
 __all__ = ["sign_tools", "signing_middleware", "SigningRefusedError", "refusal_text"]
 
@@ -108,8 +111,8 @@ def sign_tools(
     options are those of :class:`vouch.integrations._toolsign.CallSigner`.
 
     Raises:
-        TypeError: an entry is not a tool or a function, or it is a tool whose
-            own ``invoke`` never comes to its function.
+        TypeError: an entry is not a tool or a function, or it is a tool with no
+            function whose class runs it in a way of its own.
         ValueError: ``on_refused`` is not ``"answer"`` or ``"raise"``.
     """
     signing = CallSigner(
@@ -129,8 +132,12 @@ def sign_tools(
     out: List[Any] = []
     for t in tools:
         if _is_function_tool(t):
-            check_reached(t, ("invoke", "__call__"), "agent_framework", ("func",))
             if t.func is None:
+                if not all(is_frameworks(t, name, "agent_framework") for name in _ENTRIES):
+                    raise TypeError(
+                        f"vouch sign_tools() cannot sign {t.name}: its class "
+                        f"{type(t).__name__} runs it without a function. Give it one (func=)"
+                    )
                 out.append(t)
                 continue
             sign = functools.partial(_sign_function_tool, signing=signing)
@@ -156,6 +163,9 @@ def _sign_function_tool(
     tool.func = wrap_callable(
         tool.func, tool.name, signing, is_context=_is_context, schema=_schema_of(tool)
     )
+    methods = watch(tool, _ENTRIES, "agent_framework")
+    if methods:
+        put_on_tool(tool, methods)
 
 
 def _schema_of(tool: Any) -> Any:
@@ -182,7 +192,9 @@ def signing_middleware(
 
     Pass it to ``Agent(middleware=[...])``. It takes the same options as
     :func:`sign_tools`. Each call is signed under the function's name with
-    its arguments before the function runs. A call that cannot be signed
+    its arguments before the function runs. A function that is signed already
+    keeps the settings it was signed with, such as its ``guard``, where none
+    is given here, and each call is signed and counted once. A call that cannot be signed
     does not run and its result is the refusal (under ``on_refused="raise"``
     the middleware raises :class:`SigningRefusedError`, which the framework
     turns into a tool error).
@@ -219,8 +231,9 @@ def signing_middleware(
     )
 
     async def vouch_signing(context: Any, call_next: Callable[[], Any]) -> None:
+        function = getattr(context.function, "func", None)
         try:
-            check = await signing.acheck(
+            check = await signing.around(function).acheck(
                 context.function.name,
                 lambda: _plain_arguments(context.arguments),
                 what_it_takes(_schema_of(context.function)),
@@ -229,7 +242,6 @@ def signing_middleware(
             # The function does not run: its result is the refusal.
             context.result = signing.refused(e)
             return
-        function = getattr(context.function, "func", None)
         with check.counted(), handing_over(function, check.credential):
             await call_next()
 

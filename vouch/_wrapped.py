@@ -28,6 +28,7 @@ from typing import (
     List,
     Mapping,
     Optional,
+    Tuple,
     Union,
 )
 
@@ -334,6 +335,23 @@ def signed_copy(
     return made
 
 
+class SignsItself:
+    """An object of ours that signs each call of the tool it holds, with the
+    ``CallSigner`` in ``_signing``. Like a signing wrapper, it asks
+    :func:`signed_outside` first, so what is around it can hand it a call."""
+
+    _signing: Any
+
+
+def _taking_over(fn: Any) -> List[Any]:
+    """What in ``fn`` (one thing, or a list) takes a call that is handed over."""
+    marks = [
+        one if isinstance(one, SignsItself) else own_mark(one, SIGNED)
+        for one in (fn if isinstance(fn, (list, tuple)) else (fn,))
+    ]
+    return [one.wrapper() if isinstance(one, Mark) else one for one in marks if one is not None]
+
+
 class _HandOver:
     """One call whose credential is signed, on its way to the signing wrapper
     inside the tool, with that credential. Shared by every copy of the
@@ -361,8 +379,7 @@ def handing_over(fn: Any, credential: Optional[Dict[str, Any]]) -> Iterator[None
     own settings. Does nothing for any other ``fn``. A list means whichever of
     them runs first. Never hold it across a ``yield``: see
     :func:`each_step_handed_over`."""
-    marks = [own_mark(one, SIGNED) for one in (fn if isinstance(fn, (list, tuple)) else (fn,))]
-    wrappers = [own.wrapper() for own in marks if own is not None]
+    wrappers = _taking_over(fn)
     if not wrappers:
         yield
         return
@@ -382,8 +399,8 @@ async def each_step_handed_over(
     ``credential`` (as with :func:`handing_over`) only while a step runs,
     never while one waits at a ``yield``, so code that runs then in the same
     task signs for itself."""
-    own = own_mark(fn, SIGNED)
-    handed = None if own is None else _HandOver([own.wrapper()], credential)
+    wrappers = _taking_over(fn)
+    handed = _HandOver(wrappers, credential) if wrappers else None
     try:
         while True:
             token = None if handed is None else _hand_over.set(handed)
@@ -398,6 +415,34 @@ async def each_step_handed_over(
     finally:
         if handed is not None:
             handed.waiting = False
+
+
+#: What each tool call that is being watched came to so far (see watching()).
+_watching: "ContextVar[Tuple[List[Any], ...]]" = ContextVar("vouch_watching", default=())
+
+
+@contextlib.contextmanager
+def watching(notes: List[Any]) -> Iterator[None]:
+    """While a tool call runs, ``notes`` gets everything :func:`note` is
+    given in this context, or in a copy of it."""
+    token = _watching.set((*_watching.get(), notes))
+    try:
+        yield
+    finally:
+        _watching.reset(token)
+
+
+def note(came_to: Any) -> None:
+    """Tell the calls this one is inside that they came to ``came_to``: a
+    signing wrapper, which signs its call or refuses it, or a tool."""
+    inside = _watching.get()
+    for notes in inside:
+        notes.append(came_to)
+    own = own_mark(came_to, SIGNED)
+    if own is not None and not inside:
+        # In a thread that got no context, as AutoGen starts for a plain
+        # function, nobody can say which call this is. It is counted here.
+        own.facts["apart"] = own.facts.get("apart", 0) + 1
 
 
 def handed_over(wrapper: Any) -> bool:
