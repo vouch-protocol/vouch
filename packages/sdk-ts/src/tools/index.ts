@@ -73,7 +73,9 @@ export const approveTool = (members: Members) => run('toolCheck', { ...members, 
 export const toolDigest = (members: Members) => run('toolDigest', members, false);
 /**
  * Whether a set of tools can read private data, take in strange text and send
- * things out (`capabilities`, or a `credential`).
+ * things out (`capabilities`, or a `credential`: the JSON text of a credential,
+ * a grant or a grant chain). Throws when the credential cannot be read in full,
+ * or names nothing.
  *
  * @example
  * ```ts

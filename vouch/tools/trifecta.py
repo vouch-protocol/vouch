@@ -21,7 +21,9 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
-from typing import Any, Dict, Iterable, List, Optional, Set
+from typing import Any, Dict, Iterable, List, Optional, Set, Union
+
+from vouch import _corecall
 
 PRIVATE_DATA = "private_data"
 UNTRUSTED_INPUT = "untrusted_input"
@@ -179,50 +181,40 @@ def analyze(
     )
 
 
-def capabilities_from_credential(credential: Dict[str, Any]) -> List[str]:
+def capabilities_from_credential(credential: Union[Dict[str, Any], List[Any]]) -> List[str]:
     """
     Extract capability tokens from a Vouch credential: its intent action,
-    target and resource and any scope list, then the same fields of every
-    grant in its delegation chain, root first.
+    target and resource and its scope, each a text or a list of texts, then
+    the same fields of every grant in its delegation chain, root first. A
+    grant chain (a list of grants, root first, as ``vouch delegate`` writes it
+    under another grant) is read grant by grant.
 
     Each grant's fields are read from the signed grant the link embeds
     (``parentCredential``: its ``credentialSubject.intent`` and
     ``credentialSubject.scope``), never from the link's own fields, which
-    only the outer credential's signature covers. A link without a grant
-    object adds nothing.
+    only the outer credential's signature covers.
+
+    Raises:
+      ValueError: a part of the credential cannot be read, or it (or a grant
+        in it) names nothing, so what it allows is not known.
+      TypeError: the credential holds a value that is not JSON.
     """
-    caps: List[str] = []
-
-    def _subject(cred: Any) -> Dict[str, Any]:
-        subject = cred.get("credentialSubject") if isinstance(cred, dict) else None
-        return subject if isinstance(subject, dict) else {}
-
-    def _from_subject(subject: Dict[str, Any]) -> None:
-        intent = subject.get("intent")
-        if isinstance(intent, dict):
-            for field_name in ("action", "target", "resource"):
-                val = intent.get(field_name)
-                if isinstance(val, str) and val:
-                    caps.append(val)
-        scope = subject.get("scope")
-        if isinstance(scope, list):
-            caps.extend(str(s) for s in scope)
-
-    subject = _subject(credential)
-    _from_subject(subject)
-
-    chain = subject.get("delegationChain")
-    for link in chain if isinstance(chain, list) else []:
-        grant = link.get("parentCredential") if isinstance(link, dict) else None
-        if isinstance(grant, dict):
-            _from_subject(_subject(grant))
-
-    return caps
+    request = {"fn": "trifecta", "credential": _corecall.json_text(credential)}
+    try:
+        return _corecall.call_secret("tool_rules", request)["capabilities"]
+    except _corecall.CoreError as e:
+        raise ValueError(_corecall.message(e)) from None
 
 
 def analyze_credential(
-    credential: Dict[str, Any],
+    credential: Union[Dict[str, Any], List[Any]],
     rules: Optional[Dict[str, Set[str]]] = None,
 ) -> TrifectaResult:
-    """Convenience: extract capabilities from a credential and analyze them."""
+    """Convenience: extract capabilities from a credential and analyze them.
+
+    Raises:
+      ValueError: the credential cannot be read in full, or names nothing
+        (see :func:`capabilities_from_credential`).
+      TypeError: the credential holds a value that is not JSON.
+    """
     return analyze(capabilities_from_credential(credential), rules)

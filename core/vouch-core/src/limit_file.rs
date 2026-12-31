@@ -41,7 +41,7 @@ use sha2::{Digest, Sha256};
 
 use crate::error::{CoreError, Result};
 use crate::limit_record;
-use crate::revoked_file::{one_at_a_time_within, Locked};
+use crate::revoked_file::{in_turns, is_hex16, one_at_a_time, random_hex, Locked, NotPlaced, Turn};
 use crate::rule_request::object;
 
 /// The largest file read or written, in bytes.
@@ -750,21 +750,24 @@ pub(crate) fn swap_json(request: &Value) -> Result<Value> {
     let old = maybe_text(members, "old")?;
     let new = text(members, "new")?;
     let wait = wait_of(members)?;
-    // Checked before the lock, so no lock file is made in a folder that fails.
-    let place = place::checked(&path)?;
-    let lock = one_at_a_time_within(&path, wait).map_err(error)?;
-    let mut records = load(&path, &place)?.unwrap_or_default();
-    if records.get(key).and_then(Value::as_str) != old {
-        return Ok(json!({ "swapped": false }));
-    }
-    records.insert(key.to_owned(), Value::String(new.to_owned()));
-    change(&path, &place, &mut records, Some(key), &lock)?;
-    Ok(json!({ "swapped": true }))
+    in_turns(wait, |turn| {
+        // Checked before the lock, so no lock file is made in a folder that fails.
+        let place = place::checked(&path)?;
+        let lock = one_at_a_time(&path, new_name, turn).map_err(error)?;
+        let mut records = load(&path, &place)?.unwrap_or_default();
+        if records.get(key).and_then(Value::as_str) != old {
+            return Ok(json!({ "swapped": false }));
+        }
+        records.insert(key.to_owned(), Value::String(new.to_owned()));
+        change(turn, &path, &place, &mut records, Some(key), &lock)?;
+        Ok(json!({ "swapped": true }))
+    })
 }
 
 /// Write the file whole: `records`, where the one under `key` is new, and the
 /// file's own record when it has none yet.
 fn change(
+    turn: &Turn,
     path: &Path,
     place: &place::Place,
     records: &mut Map<String, Value>,
@@ -784,7 +787,7 @@ fn change(
     if bytes.len() as u64 > MAX_BYTES {
         return Err(error("the limit file is full"));
     }
-    write(&place.real, &bytes, lock)?;
+    write(turn, &place.real, &bytes, lock)?;
     let marks = new.into_iter().filter_map(|key| {
         let text = records.get(key)?.as_str()?;
         Some((key.to_owned(), mark(key, text, Sha256::digest(text).into())))
@@ -825,26 +828,32 @@ pub(crate) fn create_json(request: &Value) -> Result<Value> {
 }
 
 fn create(path: &Path, wait: std::time::Duration) -> Result<bool> {
-    let place = place::checked(path)?;
-    let lock = one_at_a_time_within(path, wait).map_err(error)?;
-    if load(path, &place)?.is_some() {
-        return Ok(false);
-    }
-    change(path, &place, &mut Map::new(), None, &lock)?;
-    Ok(true)
+    in_turns(wait, |turn| {
+        let place = place::checked(path)?;
+        let lock = one_at_a_time(path, new_name, turn).map_err(error)?;
+        if load(path, &place)?.is_some() {
+            return Ok(false);
+        }
+        change(turn, path, &place, &mut Map::new(), None, &lock)?;
+        Ok(true)
+    })
 }
 
-fn random_hex() -> std::io::Result<String> {
-    let mut random = [0u8; 8];
-    getrandom::getrandom(&mut random).map_err(|_| std::io::Error::from(ErrorKind::Other))?;
-    Ok(random.iter().map(|b| format!("{b:02x}")).collect())
+/// Whether the end of a name, after `<file>.`, is that of a write's new file:
+/// `<pid>.<16 hex>.new`, or `<16 hex>.new` as 5.0.0 named it.
+fn new_name(end: &str) -> bool {
+    let Some(end) = end.strip_suffix(".new") else {
+        return false;
+    };
+    let (pid, hex) = end.split_once('.').unwrap_or(("0", end));
+    (1..=10).contains(&pid.len()) && pid.bytes().all(|b| b.is_ascii_digit()) && is_hex16(hex)
 }
 
 /// The new file in place of the old one, in one step, on the disk, while
-/// `lock` is still held.
-fn write(path: &Path, bytes: &[u8], lock: &Locked) -> Result<()> {
+/// `lock` is still held. Steps 4 to 6 of a change: why the order matters is in
+/// [`crate::revoked_file`].
+fn write(turn: &Turn, path: &Path, bytes: &[u8], lock: &Locked) -> Result<()> {
     let failed = |e: std::io::Error| error(format!("cannot write the limit file: {}", e.kind()));
-    clear_left_over(path);
     let mut name = path.file_name().unwrap_or_default().to_owned();
     let suffix = random_hex().map_err(failed)?;
     name.push(format!(".{}.{suffix}.new", std::process::id()));
@@ -857,17 +866,20 @@ fn write(path: &Path, bytes: &[u8], lock: &Locked) -> Result<()> {
     let written = made.map_err(failed).and_then(|()| {
         let mut tries = 0;
         loop {
-            lock.still_ours().map_err(error)?;
-            match place::replace(&aside, path) {
+            match turn.place(lock.file().into_iter(), path, || {
+                place::replace(&aside, path)
+            }) {
+                Ok(()) => return Ok(()),
+                Err(NotPlaced::Lost(why)) => return Err(error(why)),
                 // Windows refuses for a moment while a reader or a virus
                 // scanner has the old file open.
-                Err(e)
+                Err(NotPlaced::Failed(e))
                     if cfg!(windows) && e.kind() == ErrorKind::PermissionDenied && tries < 40 =>
                 {
                     tries += 1;
                     std::thread::sleep(std::time::Duration::from_millis(50));
                 }
-                done => return done.map_err(failed),
+                Err(NotPlaced::Failed(e)) => return Err(failed(e)),
             }
         }
     });
@@ -875,36 +887,6 @@ fn write(path: &Path, bytes: &[u8], lock: &Locked) -> Result<()> {
         let _ = fs::remove_file(&aside);
     }
     written
-}
-
-/// Take away the new files of writers that ended before they were done:
-/// `<file>.<pid>.<16 hex>.new`, where no program has that number now. Called
-/// with the lock held, so a writer in another container is not at work on one.
-fn clear_left_over(path: &Path) {
-    let (Some(folder), Some(name)) = (path.parent(), path.file_name().and_then(|n| n.to_str()))
-    else {
-        return;
-    };
-    let Ok(entries) = fs::read_dir(folder) else {
-        return; // the write says why
-    };
-    for entry in entries.flatten() {
-        let ended = entry.file_name().to_str().is_some_and(|found| {
-            found
-                .strip_prefix(name)
-                .and_then(|rest| {
-                    rest.strip_prefix('.')?
-                        .strip_suffix(".new")?
-                        .split_once('.')
-                })
-                .filter(|(_, hex)| hex.len() == 16 && hex.bytes().all(|b| b.is_ascii_hexdigit()))
-                .and_then(|(pid, _)| pid.parse().ok())
-                .is_some_and(|pid: u32| pid > 0 && crate::trail_file::process_ended(pid))
-        });
-        if ended && entry.file_type().is_ok_and(|kind| kind.is_file()) {
-            let _ = fs::remove_file(entry.path());
-        }
-    }
 }
 
 #[cfg(test)]
@@ -1394,14 +1376,16 @@ mod tests {
         let before = fs::read(&path).unwrap();
         let file = folder.join(crate::revoked_file::LOCK_NAME);
         for other in [None, Some("another@change\n")] {
-            let lock = one_at_a_time_within(&path, std::time::Duration::ZERO).unwrap();
-            match other {
-                Some(text) => fs::write(&file, text).unwrap(),
-                None => fs::remove_file(&file).unwrap(),
-            }
-            let why = write(&path, b"{}", &lock).unwrap_err().to_string();
-            assert!(why.contains("Nothing was changed"), "{why}");
-            drop(lock);
+            let why = in_turns(std::time::Duration::ZERO, |turn| {
+                let lock = one_at_a_time(&path, new_name, turn).unwrap();
+                match other {
+                    Some(text) => fs::write(&file, text).unwrap(),
+                    None => fs::remove_file(&file).unwrap(),
+                }
+                write(turn, &path, b"{}", &lock)
+            });
+            let why = why.unwrap_err().to_string();
+            assert!(why.contains("so it was not changed. Try again"), "{why}");
             // Another change's lock stays.
             assert_eq!(fs::read_to_string(&file).ok().as_deref(), other);
             assert_eq!(fs::read(&path).unwrap(), before);
@@ -1411,33 +1395,62 @@ mod tests {
         fs::remove_dir_all(&folder).unwrap();
     }
 
-    /// The new file of a writer that ended is taken away at the next write,
-    /// and nothing else is.
-    #[cfg(any(target_os = "linux", windows))]
+    /// The new files of other writers are taken away before a write reads,
+    /// whether their programs run or not, and nothing else is.
+    #[cfg(any(unix, windows))]
     #[test]
-    fn new_files_left_over_are_cleared() {
+    fn new_files_of_other_writers_are_cleared() {
         let folder = own_folder();
         let path = folder.join("limits.json");
         let me = std::process::id();
         let hex = "0123456789abcdef";
-        let left = folder.join(format!("limits.json.2147483646.{hex}.new"));
-        let kept = [
+        let left = [
+            format!("limits.json.2147483646.{hex}.new"),
             format!("limits.json.{me}.{hex}.new"),
+            // As 5.0.0 named it.
             format!("limits.json.{hex}.new"),
+        ];
+        let kept = [
             "limits.json.2147483646.0123.new".to_owned(),
+            format!("limits.json.{}.new", hex.to_uppercase()),
+            format!("limits.json..{hex}.new"),
+            format!("limits.json.x.{hex}.new"),
+            format!("limits.json.{hex}.tmp"),
             format!("other.json.2147483646.{hex}.new"),
             format!("limits.json.2147483646.{hex}.new.txt"),
         ];
-        fs::write(&left, "").unwrap();
+        for name in &left {
+            fs::write(folder.join(name), "").unwrap();
+        }
         for name in &kept {
             fs::write(folder.join(name), "").unwrap();
         }
         assert_eq!(swapped(&path).unwrap(), json!({"swapped": true}));
-        assert!(!left.exists());
+        for name in &left {
+            assert!(!folder.join(name).exists(), "{name}");
+        }
         for name in &kept {
             assert!(folder.join(name).exists(), "{name}");
         }
         assert_eq!(fs::read_dir(&folder).unwrap().count(), kept.len() + 1);
+        fs::remove_dir_all(&folder).unwrap();
+    }
+
+    /// A link or a folder with the name of a new file is not one, and what a
+    /// link leads to is never touched.
+    #[cfg(unix)]
+    #[test]
+    fn a_link_with_the_name_of_a_new_file_stays() {
+        let folder = own_folder();
+        let path = folder.join("limits.json");
+        let mine = folder.join("mine");
+        fs::write(&mine, "text").unwrap();
+        let link = folder.join("limits.json.1.0123456789abcdef.new");
+        std::os::unix::fs::symlink(&mine, &link).unwrap();
+        fs::create_dir(folder.join("limits.json.2.0123456789abcdef.new")).unwrap();
+        assert_eq!(swapped(&path).unwrap(), json!({"swapped": true}));
+        assert_eq!(fs::read_to_string(&link).unwrap(), "text");
+        assert_eq!(fs::read_dir(&folder).unwrap().count(), 4);
         fs::remove_dir_all(&folder).unwrap();
     }
 

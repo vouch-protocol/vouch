@@ -14,7 +14,7 @@ import { ruleCall } from '../core';
 import { ownedByAnother } from '../file-mode';
 import { realPath } from '../paths';
 import { nodeBuiltin } from '../node-builtin';
-import { HeldFolder, oneAtATime } from '../guard/revoking';
+import { type HeldFolder, type Turn, inTurns, oneAtATime } from '../guard/revoking';
 import { hasLoneSurrogate, parseStrictJson } from '../policy/strict-json';
 import { lookAndMake } from './windows-acl';
 
@@ -488,7 +488,7 @@ function windowsPlace(path: string, makeAside: boolean): Place {
   const judged = fs.existsSync(real);
   if (judged) wanted.push([real, 'file']);
   const paths = [...new Set(wanted.map(([p]) => p))];
-  const aside = makeAside ? asideOf(real) : undefined;
+  const aside = makeAside ? asideOf(real, 'wait') : undefined;
   const looked = lookAndMake(paths, aside);
   try {
     const places = wanted.map(([p, is]) => {
@@ -580,8 +580,6 @@ export class FileLimitStore implements LimitStore {
   }
 
   swap(key: string, oldText: string | null, newText: string, _keepUntil?: Date | null): boolean {
-    const fs = nodeBuiltin('node:fs');
-    const nodePath = nodeBuiltin('node:path');
     // What the core refuses is never written: the file must stay one every language reads.
     for (const [name, value] of [
       ['key', key],
@@ -593,12 +591,16 @@ export class FileLimitStore implements LimitStore {
     for (const text of [key, oldText ?? '', newText]) {
       if (hasLoneSurrogate(text)) throw new Error('the limit file takes text with no lone surrogate');
     }
+    return inTurns(this.waitSeconds * 1000, (turn) => this.swapOnce(turn, key, oldText, newText));
+  }
+
+  private swapOnce(turn: Turn, key: string, oldText: string | null, newText: string): boolean {
+    const fs = nodeBuiltin('node:fs');
     // Checked before the lock, so no lock file is made in a folder that fails.
     const place = checkedPlace(this.path, true);
     let held: HeldFolder;
     try {
-      // The folder of the file its links lead to, as the core locks it.
-      held = oneAtATime(fs, nodePath.dirname(place.real), this.waitSeconds * 1000);
+      held = oneAtATime(fs, place.real, NEW_NAME, turn.until);
     } catch (error) {
       if (place.aside !== undefined) fs.rmSync(place.aside, { force: true });
       throw error;
@@ -617,7 +619,7 @@ export class FileLimitStore implements LimitStore {
       for (const [k, v] of records) entries[k] = v;
       const bytes = Buffer.from(JSON.stringify(entries), 'utf8');
       if (bytes.length > MAX_FILE_BYTES) throw new Error('the limit file is full');
-      this.write(place, bytes, held);
+      this.write(turn, place, bytes, held);
       const seen = used.get(this.path)?.seen ?? new Map<string, Mark>();
       for (const [k, v] of written) seen.set(k, markOf(k, v));
       used.set(this.path, { place, seen });
@@ -711,15 +713,25 @@ export class FileLimitStore implements LimitStore {
     return records;
   }
 
-  /** The new file in place of the old one, in one step, on the disk, while `held` is still held. */
-  private write(place: Place, bytes: Buffer, held: HeldFolder): void {
+  /**
+   * The new file in place of the old one, in one step, on the disk, while
+   * `held` is still held. Steps 4 to 6 of a change: `inTurns` in
+   * ../guard/revoking says why the order matters.
+   */
+  private write(turn: Turn, place: Place, bytes: Buffer, held: HeldFolder): void {
     const fs = nodeBuiltin('node:fs');
     const nodePath = nodeBuiltin('node:path');
     const path = place.real;
-    clearLeftOver(path);
-    // On Windows the new file was made for this user alone, as its folders were checked.
-    const aside = place.aside ?? asideOf(path);
+    const aside = asideOf(path, 'new');
     try {
+      if (place.aside !== undefined) {
+        // On Windows a file was made for this user alone as its folders were
+        // checked, before the folder was locked. It gets the name of a new file
+        // only now: a change that waits for its turn is to keep it, and one that
+        // lost its turn is not.
+        clearLeftOver(path);
+        fs.renameSync(place.aside, aside);
+      }
       const fd = place.aside === undefined ? fs.openSync(aside, 'wx', 0o600) : fs.openSync(aside, 'r+');
       try {
         fs.writeFileSync(fd, bytes);
@@ -727,12 +739,11 @@ export class FileLimitStore implements LimitStore {
       } finally {
         fs.closeSync(fd);
       }
-      patiently(() => {
-        held.stillOurs();
-        fs.renameSync(aside, path);
-      });
+      patiently(() => turn.place([held], path, () => fs.renameSync(aside, path)));
     } catch (error) {
       fs.rmSync(aside, { force: true });
+      // The next change took the new file away, and has the turn now.
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT' && !turn.wrote) turn.check([held], path);
       throw error;
     }
     const folder = nodePath.dirname(path);
@@ -763,17 +774,20 @@ function flush(path: string, flags: 'r' | 'r+'): void {
   }
 }
 
-/** A name for the new file of a write by this program, as the core gives it: `<file>.<pid>.<16 hex>.new`. */
-function asideOf(path: string): string {
-  const crypto = nodeBuiltin('node:crypto') as typeof import('node:crypto');
-  return `${path}.${process.pid}.${crypto.randomBytes(8).toString('hex')}.new`;
-}
+/** How the name of a write's new file ends, after `<file>.`: `<pid>.<16 hex>.new`, or without the pid as 5.0.0 named it. */
+const NEW_NAME = /^([0-9]{1,10}\.)?[0-9a-f]{16}\.new$/;
 
 /**
- * Take away the new files of writers that ended before they were done, where
- * no program has their number now. Called with the folder held, so a writer in
- * another container is not at work on one.
+ * A name for a file of a write by this program, `<file>.<pid>.<16 hex>.<ending>`:
+ * its new file (`new`, as the core names it), or one made on Windows before the
+ * folder is locked (`wait`).
  */
+function asideOf(path: string, ending: 'new' | 'wait'): string {
+  const crypto = nodeBuiltin('node:crypto') as typeof import('node:crypto');
+  return `${path}.${process.pid}.${crypto.randomBytes(8).toString('hex')}.${ending}`;
+}
+
+/** On Windows, take away the files made for a write by programs that ended before their turn came. */
 function clearLeftOver(path: string): void {
   const fs = nodeBuiltin('node:fs');
   const nodePath = nodeBuiltin('node:path');
@@ -786,7 +800,7 @@ function clearLeftOver(path: string): void {
   }
   for (const entry of entries) {
     if (!entry.isFile() || !entry.name.startsWith(`${name}.`)) continue;
-    const pid = Number(/^([0-9]{1,10})\.[0-9a-f]{16}\.new$/.exec(entry.name.slice(name.length + 1))?.[1] ?? 0);
+    const pid = Number(/^([0-9]{1,10})\.[0-9a-f]{16}\.wait$/.exec(entry.name.slice(name.length + 1))?.[1] ?? 0);
     if (pid <= 0) continue;
     try {
       process.kill(pid, 0); // asks only whether it is there

@@ -21,9 +21,37 @@
 //! Status-list slots on the computer that gave a grant stay with the
 //! terminal command `vouch revoke` there.
 //!
+//! # Why the order of the steps matters
+//!
+//! A lock file can be taken away from a program that still runs: one that was
+//! stopped for a long time, or one in a container nobody here can ask about
+//! ([`crate::lock_owner`]). Looking at the lock once more just before the
+//! rename is not enough, because the program can be stopped between the two.
+//! So every change, in every language and on every system, does this, in this
+//! order:
+//!
+//! 1. Take the lock.
+//! 2. Delete the new files that other changes made for each file it reads.
+//! 3. Read.
+//! 4. Write its own new file.
+//! 5. See that the lock is still its own.
+//! 6. Rename the new file over the old one.
+//!
+//! Then no program can put a file in place that was worked out from older
+//! text. Say A stands still and B takes the lock. A new file A made before B's
+//! step 2 is gone, so A's rename fails. One A made later than that is made
+//! after B took the lock, so A's step 5 sees it. And a rename A did before B's
+//! step 2 is one that B reads in step 3. The new file must never be made
+//! before the lock is taken, nor anything be read before step 2.
+//!
+//! For the same reason a lock is never put back once it was moved: a program
+//! that let go of it meanwhile would never take it away again. A program that
+//! loses its turn before it wrote anything takes a new one ([`in_turns`]).
+//!
 //! One JSON entry point, [`rules_json_text`]: `{"fn": "revoke" | "unrevoke" |
 //! "revoked", ...}`. A refusal is an answer: `{"error": text}`.
 
+use std::cell::Cell;
 use std::fs::{self, File, Metadata, OpenOptions};
 use std::io::{ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
@@ -221,6 +249,12 @@ fn read_grant_file(file: &str) -> core::result::Result<Value, String> {
 // ---------------------------------------------------------------------------
 
 fn change(place: &Place, request: &Value, undo: bool, now: i128) -> Answer {
+    in_turns(Duration::from_secs(LOCK_SECONDS), |turn| {
+        change_once(turn, place, request, undo, now)
+    })
+}
+
+fn change_once(turn: &Turn, place: &Place, request: &Value, undo: bool, now: i128) -> Answer {
     let at = crate::issuance::format_protocol_time(now).map_err(|e| e.to_string())?;
     // Read once before the locks, for the keys it pins. What is changed is
     // read again under them.
@@ -243,19 +277,22 @@ fn change(place: &Place, request: &Value, undo: bool, now: i128) -> Answer {
     let mut beside = None;
     let (path, policy, locks) = match (&place.policy, &place.named) {
         (Some(policy), _) => {
-            let policy_lock = one_at_a_time(policy)?;
+            let policy_lock = one_at_a_time(policy, tmp_name, turn)?;
             let (named, text) = policy_document(policy)?;
             let path = folder_of(policy).join(named.as_deref().unwrap_or(DEFAULT_NAME));
             let next_to = folder_of(policy).join(DEFAULT_NAME);
             if named.is_some() && next_to.is_file() && real_path(&next_to) != real_path(&path) {
                 // A list the policy named before, which no longer counts.
+                policy_lock.clear_new_files(&next_to, tmp_name)?;
                 beside = Some(next_to);
             }
             let beside = named.as_deref().is_none_or(|n| !Path::new(n).is_absolute());
             refuse_mounted_alone(beside, policy, &path)?;
             let list_folder = parent_of(&real_path(&path));
             let mut locks = vec![policy_lock];
-            if list_folder != folder_of(policy) {
+            if list_folder == folder_of(policy) {
+                locks[0].clear_new_files(&path, tmp_name)?;
+            } else {
                 if !is_there(&list_folder)? {
                     if !asked["new"].as_bool().unwrap_or(false) {
                         return Err(revoking::gone(&path.display().to_string()));
@@ -263,7 +300,7 @@ fn change(place: &Place, request: &Value, undo: bool, now: i128) -> Answer {
                     fs::create_dir_all(&list_folder)
                         .map_err(|e| cannot_change(&list_folder, &e))?;
                 }
-                locks.push(one_at_a_time(&path)?);
+                locks.push(one_at_a_time(&path, tmp_name, turn)?);
             }
             asked["named"] = json!(named.is_some());
             if named.is_none() {
@@ -275,7 +312,7 @@ fn change(place: &Place, request: &Value, undo: bool, now: i128) -> Answer {
         (None, Some(named)) => {
             let path =
                 std::path::absolute(named).map_err(|e| cannot_change(Path::new(named), &e))?;
-            let lock = one_at_a_time(&path)?;
+            let lock = one_at_a_time(&path, tmp_name, turn)?;
             asked["named"] = json!(true);
             (path, None, vec![lock])
         }
@@ -288,11 +325,11 @@ fn change(place: &Place, request: &Value, undo: bool, now: i128) -> Answer {
     asked["list"] = json!(list);
     let plan = revoking::change_json(&asked)?;
     if let Some(text) = plan["list"].as_str() {
-        replace_text(&path, text, policy.as_deref(), &locks)?;
+        replace_text(turn, &path, text, policy.as_deref(), &locks)?;
     }
     let mut by_hand = plan["byHand"].as_str().map(str::to_string);
     if let (Some(text), Some(policy)) = (plan["policy"].as_str(), &policy) {
-        if let Err(why) = replace_text(policy, text, None, &locks) {
+        if let Err(why) = replace_text(turn, policy, text, None, &locks) {
             by_hand = Some(why);
         }
     }
@@ -302,7 +339,7 @@ fn change(place: &Place, request: &Value, undo: bool, now: i128) -> Answer {
     );
     if let (true, Some(beside)) = (undo, &beside) {
         // Else the next start would call it one that is let in by mistake.
-        if take_off_too(beside, &ready["entry"], policy.as_deref(), &locks) {
+        if take_off_too(turn, beside, &ready["entry"], policy.as_deref(), &locks) {
             message += &match plan["changed"].as_bool().unwrap_or(false) {
                 true => format!(
                     "\n   Taken off {} too, which this server does not read any more.",
@@ -325,7 +362,13 @@ fn change(place: &Place, request: &Value, undo: bool, now: i128) -> Answer {
 /// Take `entry` off the list next to the policy, which the policy no longer
 /// names. Whether it was there and is gone now. A list there that cannot be
 /// read or written is left as it is: the one that counts is done.
-fn take_off_too(beside: &Path, entry: &Value, like: Option<&Path>, locks: &[Locked]) -> bool {
+fn take_off_too(
+    turn: &Turn,
+    beside: &Path,
+    entry: &Value,
+    like: Option<&Path>,
+    locks: &[Locked],
+) -> bool {
     let Some(entry) = entry.as_object() else {
         return false;
     };
@@ -335,7 +378,7 @@ fn take_off_too(beside: &Path, entry: &Value, like: Option<&Path>, locks: &[Lock
     let Ok(edited) = revoked_list::edit_text(Some(&text), entry, true, system_now_ns()) else {
         return false;
     };
-    edited.changed && replace_text(beside, &edited.text, like, locks).is_ok()
+    edited.changed && replace_text(turn, beside, &edited.text, like, locks).is_ok()
 }
 
 /// Refuse a list in a folder other users may change: they could put a list
@@ -479,9 +522,8 @@ fn is_there(path: &Path) -> core::result::Result<bool, String> {
 /// Windows nobody can.
 pub const LOCK_NAME: &str = ".vouch-revoked.lock";
 
-/// A lock file older than this that names no program, or a new file older
-/// than this, was left by a change that never ended: a change takes
-/// milliseconds.
+/// A lock file older than this that names no program was left by a change that
+/// never ended: a change takes milliseconds.
 const LOCK_STALE: Duration = Duration::from_secs(60);
 
 /// A lock file younger than this is never taken away, even when its program
@@ -499,86 +541,272 @@ impl Drop for Flock {
     }
 }
 
+/// One try at a change, from taking the lock to the last file written.
+pub(crate) struct Turn {
+    /// How long it waits for another change.
+    until: Instant,
+    /// Another change took its lock, or its new file.
+    lost: Cell<bool>,
+    /// It put a file in place, so it cannot start again.
+    wrote: Cell<bool>,
+}
+
+/// Why a new file did not take the old one's place.
+pub(crate) enum NotPlaced {
+    /// Another change has the turn now. What to say.
+    Lost(String),
+    Failed(std::io::Error),
+}
+
+impl Turn {
+    /// Refuses when one of `locks` is not this change's any more: `file` is
+    /// then left as it is.
+    pub(crate) fn check<'a>(
+        &self,
+        mut locks: impl Iterator<Item = &'a LockFile>,
+        file: &Path,
+    ) -> core::result::Result<(), String> {
+        match locks.find(|lock| !lock.still_ours()) {
+            Some(lock) => Err(self.lose(&lock.path, file)),
+            None => Ok(()),
+        }
+    }
+
+    fn lose(&self, lock: &Path, file: &Path) -> String {
+        self.lost.set(true);
+        format!(
+            "another program took over the lock {} before {} was changed, so it was not \
+             changed. Try again",
+            lock.display(),
+            file.display()
+        )
+    }
+
+    /// Steps 5 and 6 of a change (see the module's notes): put the new file in
+    /// place of `file` with `rename`, when `locks` are still its own. A new
+    /// file that is not there any more was taken away by the next change.
+    pub(crate) fn place<'a>(
+        &self,
+        locks: impl Iterator<Item = &'a LockFile> + Clone,
+        file: &Path,
+        rename: impl FnOnce() -> std::io::Result<()>,
+    ) -> core::result::Result<(), NotPlaced> {
+        self.check(locks.clone(), file).map_err(NotPlaced::Lost)?;
+        match (rename(), locks.clone().next()) {
+            (Ok(()), _) => {
+                self.wrote.set(true);
+                Ok(())
+            }
+            (Err(e), Some(lock)) if e.kind() == ErrorKind::NotFound => {
+                Err(NotPlaced::Lost(self.lose(&lock.path, file)))
+            }
+            (Err(e), _) => Err(NotPlaced::Failed(e)),
+        }
+    }
+
+    /// Something was written that a second try would do twice.
+    pub(crate) fn wrote(&self) {
+        self.wrote.set(true);
+    }
+}
+
+/// Do `change`, and do it again from the start when another program took over
+/// before anything was written, for at most `wait`.
+pub(crate) fn in_turns<T, E>(
+    wait: Duration,
+    mut change: impl FnMut(&Turn) -> core::result::Result<T, E>,
+) -> core::result::Result<T, E> {
+    let until = Instant::now() + wait;
+    loop {
+        let turn = Turn {
+            until,
+            lost: Cell::new(false),
+            wrote: Cell::new(false),
+        };
+        let done = change(&turn);
+        if !turn.lost.get() || turn.wrote.get() || Instant::now() >= until {
+            return done;
+        }
+    }
+}
+
+/// A lock file this change made, taken away when this is dropped.
+pub(crate) struct LockFile {
+    path: PathBuf,
+    ours: String,
+}
+
+impl LockFile {
+    /// Make the lock file at `path`, when none is there. `flock`: the system's
+    /// lock on its folder is held. Everyone may read it: it holds nothing
+    /// secret, and a program of another user has to see whose it is.
+    pub(crate) fn make(path: &Path, flock: bool) -> std::io::Result<Self> {
+        let ours = lock_owner::lock_text(flock);
+        let mut made = OpenOptions::new().write(true).create_new(true).open(path)?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            // Whatever this user's usual mode is. Some file systems have none.
+            let _ = made.set_permissions(fs::Permissions::from_mode(0o644));
+        }
+        if let Err(e) = made.write_all(ours.as_bytes()) {
+            drop(made);
+            // A full disk: take away what was written of it.
+            if matches!(read_lock(path), LockText::Is(text) if ours.starts_with(&text)) {
+                let _ = fs::remove_file(path);
+            }
+            return Err(e);
+        }
+        Ok(LockFile {
+            path: path.to_path_buf(),
+            ours,
+        })
+    }
+
+    fn still_ours(&self) -> bool {
+        matches!(read_lock(&self.path), LockText::Is(text) if text == self.ours)
+    }
+}
+
+impl Drop for LockFile {
+    /// Take it away when it is still ours: any other is another change's.
+    fn drop(&mut self) {
+        let until = Instant::now() + RELEASE_WAIT;
+        loop {
+            let done = match read_lock(&self.path) {
+                LockText::Is(text) if text == self.ours => fs::remove_file(&self.path).is_ok(),
+                LockText::Unreadable => false,
+                _ => true,
+            };
+            if done || !cfg!(windows) || Instant::now() >= until {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+}
+
+/// What is in a lock file.
+#[derive(PartialEq)]
+pub(crate) enum LockText {
+    Is(String),
+    Gone,
+    /// This user may not read it, or (on Windows) it is being let go.
+    Unreadable,
+}
+
+pub(crate) fn read_lock(lock: &Path) -> LockText {
+    match fs::read(lock) {
+        Ok(bytes) => LockText::Is(String::from_utf8_lossy(&bytes).into_owned()),
+        Err(e) if e.kind() == ErrorKind::NotFound => LockText::Gone,
+        Err(_) => LockText::Unreadable,
+    }
+}
+
+/// How long letting go of a lock file, or deleting another change's new file,
+/// is tried again on Windows, where a program that looks at a file can keep it
+/// for a moment.
+const RELEASE_WAIT: Duration = Duration::from_secs(2);
+
+/// Whether the end of a file's name, after `<file>.`, is one a change gives the
+/// new file it makes for `<file>`.
+pub(crate) type NewName = fn(&str) -> bool;
+
+/// `<file>.<16 lowercase hex>.tmp`: a policy, a revoked list, a job's count.
+pub(crate) fn tmp_name(end: &str) -> bool {
+    end.strip_suffix(".tmp").is_some_and(is_hex16)
+}
+
+pub(crate) fn is_hex16(text: &str) -> bool {
+    text.len() == 16 && text.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+}
+
+/// 16 random lowercase hex digits, for the name of a new file.
+pub(crate) fn random_hex() -> std::io::Result<String> {
+    let mut random = [0u8; 8];
+    getrandom::getrandom(&mut random).map_err(|_| std::io::Error::from(ErrorKind::Other))?;
+    Ok(random.iter().map(|b| format!("{b:02x}")).collect())
+}
+
+/// Step 2 of a change (see the module's notes): delete the new files other
+/// changes made for `file`, with the lock held and before `file` is read. Only
+/// names `is_new` knows go, never a link or a folder. One that cannot be
+/// deleted refuses the change, since its program could still put it in place.
+pub(crate) fn clear_new_files(file: &Path, is_new: NewName) -> core::result::Result<(), String> {
+    let real = real_path(file);
+    let folder = parent_of(&real);
+    let name = real.file_name().unwrap_or_default().to_string_lossy();
+    let entries = match fs::read_dir(&folder) {
+        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(()),
+        entries => entries.map_err(|e| cannot_change(&folder, &e))?,
+    };
+    for entry in entries {
+        let entry = entry.map_err(|e| cannot_change(&folder, &e))?;
+        let found = entry.file_name();
+        let end = found
+            .to_str()
+            .and_then(|found| found.strip_prefix(&*name)?.strip_prefix('.'));
+        // The kind of the entry itself: a link is not followed.
+        if !end.is_some_and(is_new) || !entry.file_type().is_ok_and(|kind| kind.is_file()) {
+            continue;
+        }
+        let until = Instant::now() + RELEASE_WAIT;
+        while let Err(e) = fs::remove_file(entry.path()) {
+            if e.kind() == ErrorKind::NotFound {
+                break;
+            }
+            if !cfg!(windows) || Instant::now() >= until {
+                return Err(format!(
+                    "cannot change {}: another change left {}, and it cannot be deleted: {}",
+                    file.display(),
+                    entry.path().display(),
+                    io_words(&e)
+                ));
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+    Ok(())
+}
+
 /// The locks on a folder, let go when this is dropped: first the lock file,
 /// then the operating system's (`flock`, where there is one). In that order,
 /// because the file says that its program holds the other.
 pub(crate) struct Locked {
-    folder: Option<Flock>,
-    file: Option<(PathBuf, String)>,
+    /// None: the folder is not there, or nothing in it can be changed.
+    file: Option<LockFile>,
+    _folder: Option<Flock>,
 }
 
 impl Locked {
-    /// Refuses when the lock file is not this change's any more. Asked just
-    /// before a new file takes the old one's place.
-    pub(crate) fn still_ours(&self) -> core::result::Result<(), String> {
-        let Some((file, ours)) = &self.file else {
-            return Ok(());
-        };
-        still_ours(file, ours)
-    }
-}
-
-/// Refuses when the lock file at `file` does not hold `ours` any more.
-pub(crate) fn still_ours(file: &Path, ours: &str) -> core::result::Result<(), String> {
-    match fs::read_to_string(file) {
-        Ok(text) if text == ours => Ok(()),
-        _ => Err(format!(
-            "the lock {} was taken away while this change was made. Nothing was changed. \
-             Try again",
-            file.display()
-        )),
-    }
-}
-
-/// How long letting go of a lock file is tried again on Windows, where a
-/// program that looks at it can keep it for a moment.
-const RELEASE_WAIT: Duration = Duration::from_secs(2);
-
-impl Drop for Locked {
-    fn drop(&mut self) {
-        if let Some((file, ours)) = &self.file {
-            let_go(file, ours);
+    /// [`clear_new_files`], for another file in the folder.
+    fn clear_new_files(&self, file: &Path, is_new: NewName) -> core::result::Result<(), String> {
+        match self.file {
+            Some(_) => clear_new_files(file, is_new),
+            None => Ok(()),
         }
-        drop(self.folder.take());
     }
-}
 
-/// Take away a lock file that still holds `ours`: any other is another
-/// change's.
-pub(crate) fn let_go(lock: &Path, ours: &str) {
-    let until = Instant::now() + RELEASE_WAIT;
-    loop {
-        let done = match fs::read_to_string(lock) {
-            Ok(text) if text != ours => return,
-            Ok(_) => fs::remove_file(lock),
-            Err(e) => Err(e),
-        };
-        match done {
-            Err(e) if cfg!(windows) && e.kind() != ErrorKind::NotFound => {}
-            _ => return,
-        }
-        if Instant::now() >= until {
-            return;
-        }
-        std::thread::sleep(Duration::from_millis(20));
+    pub(crate) fn file(&self) -> Option<&LockFile> {
+        self.file.as_ref()
     }
 }
 
 /// Hold the folder of `file` while the change is made: `flock` on the
 /// folder, as Python's `one_at_a_time` takes it, and then the lock file in
-/// it ([`LOCK_NAME`]), which Python and Node take too. Waits at most
-/// [`LOCK_SECONDS`].
-pub(crate) fn one_at_a_time(file: &Path) -> core::result::Result<Locked, String> {
-    one_at_a_time_within(file, Duration::from_secs(LOCK_SECONDS))
+/// it ([`LOCK_NAME`]), which Python and Node take too. Then nothing another
+/// change made for `file` is left ([`clear_new_files`]).
+pub(crate) fn one_at_a_time(
+    file: &Path,
+    is_new: NewName,
+    turn: &Turn,
+) -> core::result::Result<Locked, String> {
+    let held = lock_folder(&folder_of(file), turn.until)?;
+    held.clear_new_files(file, is_new)?;
+    Ok(held)
 }
 
-/// [`one_at_a_time`], waiting at most `wait` for another program to let go.
-pub(crate) fn one_at_a_time_within(
-    file: &Path,
-    wait: Duration,
-) -> core::result::Result<Locked, String> {
-    let folder = folder_of(file);
-    let until = Instant::now() + wait;
+fn lock_folder(folder: &Path, until: Instant) -> core::result::Result<Locked, String> {
     let lock = folder.join(LOCK_NAME);
     let busy = |hint: String| {
         format!(
@@ -588,12 +816,12 @@ pub(crate) fn one_at_a_time_within(
         )
     };
     let mut held = Locked {
-        folder: None,
         file: None,
+        _folder: None,
     };
     // No such folder, or not readable: what follows says so.
-    if let (true, Ok(opened)) = (cfg!(unix), File::open(&folder)) {
-        held.folder = loop {
+    if let (true, Ok(opened)) = (cfg!(unix), File::open(folder)) {
+        held._folder = loop {
             match opened.try_lock() {
                 Ok(()) => break Some(Flock(opened)),
                 Err(std::fs::TryLockError::Error(_)) => break None, // no locks there
@@ -605,48 +833,28 @@ pub(crate) fn one_at_a_time_within(
             std::thread::sleep(Duration::from_millis(50));
         };
     }
-    let flock = held.folder.is_some();
-    let ours = lock_owner::lock_text(flock);
+    let flock = held._folder.is_some();
     loop {
-        let mut options = OpenOptions::new();
-        options.write(true).create_new(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            options.mode(0o600);
-        }
-        match options.open(&lock) {
-            Ok(mut made) => {
-                if let Err(e) = made.write_all(ours.as_bytes()) {
-                    drop(made);
-                    // A full disk: take away what was written of it.
-                    if fs::read_to_string(&lock).is_ok_and(|text| ours.starts_with(&text)) {
-                        let _ = fs::remove_file(&lock);
-                    }
-                    return Err(cannot_change(&folder, &e));
-                }
-                held.file = Some((lock, ours));
+        match LockFile::make(&lock, flock) {
+            Ok(made) => {
+                held.file = Some(made);
                 return Ok(held);
             }
-            Err(e) => match after_failing(&e, &folder) {
-                Next::Clear => {}
-                Next::GoOn => return Ok(held),
-                Next::Wait => {
-                    if Instant::now() >= until {
-                        return Err(busy(lock_owner::left_hint(&lock, flock)));
+            Err(e) => match after_failing(&e, folder) {
+                Next::Clear => {
+                    if clear_if_left_behind(&lock, flock) {
+                        continue;
                     }
-                    std::thread::sleep(Duration::from_millis(50));
-                    continue;
                 }
-                Next::Refuse => return Err(cannot_change(&folder, &e)),
+                Next::GoOn => return Ok(held),
+                Next::Wait => {}
+                Next::Refuse => return Err(cannot_change(folder, &e)),
             },
         }
-        if !clear_if_left_behind(&lock, flock) {
-            if Instant::now() >= until {
-                return Err(busy(lock_owner::left_hint(&lock, flock)));
-            }
-            std::thread::sleep(Duration::from_millis(50));
+        if Instant::now() >= until {
+            return Err(busy(lock_owner::left_hint(&lock, flock)));
         }
+        std::thread::sleep(Duration::from_millis(50));
     }
 }
 
@@ -708,61 +916,45 @@ fn writable(folder: &Path) -> bool {
 
 /// Take away a lock file whose change ended without letting go. Its program
 /// has ended, as far as [`crate::lock_owner`] can tell; or it names no
-/// program and is older than [`LOCK_STALE`]; or it had no `flock`, nobody
-/// here can ask about it, and the file is older than
-/// [`lock_owner::LOCK_PASSES`]. Never one whose program runs, however old the
-/// file is, and never one younger than [`LOCK_MIN_AGE`]. `flock`: the caller
-/// holds the system's lock on the folder. The file is renamed first; when
-/// what was renamed is not what was judged, it is put back and this waits.
-/// Whether the lock may be tried again at once.
+/// program and is older than [`LOCK_STALE`]; or nobody here can ask about it,
+/// and the file is older than [`lock_owner::LOCK_PASSES`]. Never one younger
+/// than [`LOCK_MIN_AGE`]. `flock`: the caller holds the system's lock on the
+/// folder. Whether the lock may be tried again at once.
+///
+/// Another change can clear the same file and make its own just before this
+/// deletes it. That one then loses its turn, and starts again. Nothing is ever
+/// put back (see the module's notes).
 pub(crate) fn clear_if_left_behind(lock: &Path, flock: bool) -> bool {
     let info = match fs::symlink_metadata(lock) {
         Ok(info) => info,
-        Err(e) if e.kind() == ErrorKind::NotFound => return true, // gone already
-        Err(_) => return false,
-    };
-    let text = match fs::read_to_string(lock) {
-        Ok(text) => text,
-        Err(e) if e.kind() == ErrorKind::NotFound => return true,
-        Err(_) => return false, // being let go: wait
+        Err(e) => return e.kind() == ErrorKind::NotFound, // gone already
     };
     // None when the clock was set back since it was made.
     let age = info.modified().ok().and_then(|at| at.elapsed().ok());
     if age.is_some_and(|age| age < LOCK_MIN_AGE) {
         return false;
     }
-    let left_behind = match lock_owner::owner_of(lock, &text, flock) {
+    let found = read_lock(lock);
+    let owner = match &found {
+        LockText::Is(text) => lock_owner::owner_of(lock, text, flock),
+        LockText::Gone => return true,
+        LockText::Unreadable if cfg!(windows) => return false, // being let go: wait
+        LockText::Unreadable => Owner::Unknown { passes: true },
+    };
+    let left_behind = match owner {
         Owner::Gone => true,
         Owner::Unnamed => age.is_some_and(|age| age > LOCK_STALE),
         Owner::Unknown { passes: true } => age.is_some_and(|age| age > lock_owner::LOCK_PASSES),
         Owner::Running | Owner::Unknown { passes: false } => false,
     };
-    if !left_behind {
+    // Judging it can take a while, so it is looked at once more.
+    if !left_behind || read_lock(lock) != found {
         return false;
     }
-    let mut random = [0u8; 8];
-    if getrandom::getrandom(&mut random).is_err() {
-        return false;
+    match fs::remove_file(lock) {
+        Ok(()) => true,
+        Err(e) => e.kind() == ErrorKind::NotFound,
     }
-    let hex: String = random.iter().map(|b| format!("{b:02x}")).collect();
-    let name = lock
-        .file_name()
-        .map_or_else(|| LOCK_NAME.into(), |n| n.to_string_lossy().into_owned());
-    let aside = lock.with_file_name(format!("{name}.{hex}.stale"));
-    match fs::rename(lock, &aside) {
-        Ok(()) => {}
-        Err(e) if e.kind() == ErrorKind::NotFound => return true, // moved first
-        Err(_) => return false,
-    }
-    let moved = fs::read_to_string(&aside).ok();
-    if moved.as_ref().is_some_and(|moved| *moved != text) {
-        // Another change's lock: put it back, and wait for it.
-        let _ = fs::hard_link(&aside, lock); // not when a new one is there
-        let _ = fs::remove_file(&aside);
-        return false;
-    }
-    let _ = fs::remove_file(&aside);
-    true
 }
 
 /// Read a file only this user (or root) can change. None when it is not
@@ -816,6 +1008,7 @@ pub(crate) fn read_own_file(
 /// of `like`. Refuses when one of `locks` is not ours any more. As
 /// `replace_text` in vouch/policy/_edit.py.
 fn replace_text(
+    turn: &Turn,
     file: &Path,
     text: &str,
     like: Option<&Path>,
@@ -823,10 +1016,7 @@ fn replace_text(
 ) -> core::result::Result<(), String> {
     let real = real_path(file);
     let folder = parent_of(&real);
-    let name = real
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_default();
+    let name = real.file_name().unwrap_or_default().to_string_lossy();
     let old = match fs::metadata(&real) {
         Ok(info) => Some(info),
         Err(e) if e.kind() == ErrorKind::NotFound => {
@@ -835,27 +1025,7 @@ fn replace_text(
         }
         Err(e) => return Err(cannot_change(file, &e)),
     };
-    // What a killed change left: its exact name, and old.
-    if cfg!(unix) {
-        if let Ok(entries) = fs::read_dir(&folder) {
-            for entry in entries.flatten() {
-                let left = entry.file_name().to_string_lossy().into_owned();
-                // A young one may be a change at work in another language.
-                let old = entry
-                    .metadata()
-                    .ok()
-                    .and_then(|info| info.modified().ok())
-                    .and_then(|at| at.elapsed().ok())
-                    .is_some_and(|age| age > LOCK_STALE);
-                if old && is_left_over(&left, &name) {
-                    let _ = fs::remove_file(entry.path());
-                }
-            }
-        }
-    }
-    let mut random = [0u8; 8];
-    getrandom::getrandom(&mut random).map_err(|_| "no random bytes for a file name".to_string())?;
-    let hex: String = random.iter().map(|b| format!("{b:02x}")).collect();
+    let hex = random_hex().map_err(|_| "no random bytes for a file name".to_string())?;
     let temporary = folder.join(format!("{name}.{hex}.tmp"));
     let mut options = OpenOptions::new();
     options.write(true).create_new(true);
@@ -876,23 +1046,17 @@ fn replace_text(
             .write_all(text.as_bytes())
             .map_err(|e| cannot_change(file, &e))?;
         handle.sync_all().map_err(|e| cannot_change(file, &e))?;
-        locks.iter().try_for_each(Locked::still_ours)?;
-        fs::rename(&temporary, &real).map_err(|e| cannot_change(file, &e))
+        let locks = locks.iter().filter_map(Locked::file);
+        turn.place(locks, file, || fs::rename(&temporary, &real))
+            .map_err(|e| match e {
+                NotPlaced::Lost(why) => why,
+                NotPlaced::Failed(e) => cannot_change(file, &e),
+            })
     })();
     if written.is_err() {
         let _ = fs::remove_file(&temporary);
     }
     written
-}
-
-fn is_left_over(entry: &str, name: &str) -> bool {
-    let Some(rest) = entry.strip_prefix(name).and_then(|r| r.strip_prefix('.')) else {
-        return false;
-    };
-    let Some(hex) = rest.strip_suffix(".tmp") else {
-        return false;
-    };
-    hex.len() == 16 && hex.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
 }
 
 fn create_private_folder(folder: &Path) -> core::result::Result<(), String> {
@@ -1078,9 +1242,175 @@ fn system_now_ns() -> i128 {
     }
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
 mod tests {
     use super::*;
+
+    fn folder(name: &str) -> PathBuf {
+        let folder = std::env::temp_dir().join(format!("vouch-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&folder);
+        fs::create_dir_all(&folder).unwrap();
+        real_path(&folder)
+    }
+
+    fn names(folder: &Path) -> Vec<String> {
+        let mut names: Vec<String> = fs::read_dir(folder)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        names
+    }
+
+    /// Add `line` to the file, and call `at` with the number of the try just
+    /// before the new file takes the old one's place.
+    fn add(
+        file: &Path,
+        line: &str,
+        wait: Duration,
+        mut at: impl FnMut(u32),
+    ) -> core::result::Result<(), String> {
+        let mut tries = 0;
+        in_turns(wait, |turn| {
+            tries += 1;
+            let held = one_at_a_time(file, tmp_name, turn)?;
+            let text = fs::read_to_string(file).unwrap_or_default();
+            let new = file.with_file_name(format!("list.{}.tmp", random_hex().unwrap()));
+            fs::write(&new, format!("{text}{line}\n")).unwrap();
+            let placed = turn.place(held.file().into_iter(), file, || {
+                at(tries);
+                fs::rename(&new, file)
+            });
+            let _ = fs::remove_file(&new);
+            placed.map_err(|e| match e {
+                NotPlaced::Lost(why) => why,
+                NotPlaced::Failed(e) => e.to_string(),
+            })
+        })
+    }
+
+    #[test]
+    fn a_program_whose_turn_was_taken_starts_again() {
+        let folder = folder("turns");
+        let file = folder.join("list");
+        let wait = Duration::from_secs(5);
+        let mut tries = 0;
+        // Between the look at the lock and the rename, another change is made.
+        add(&file, "one", wait, |n| {
+            tries = n;
+            if n == 1 {
+                fs::remove_file(folder.join(LOCK_NAME)).unwrap();
+                clear_new_files(&file, tmp_name).unwrap();
+                fs::write(&file, "two\n").unwrap();
+            }
+        })
+        .unwrap();
+        assert_eq!(tries, 2);
+        assert_eq!(fs::read_to_string(&file).unwrap(), "two\none\n");
+        assert_eq!(names(&folder), ["list"]);
+        // Each time: it says so when its waiting time is over.
+        let refused = add(&file, "three", Duration::from_millis(50), |_| {
+            fs::remove_file(folder.join(LOCK_NAME)).unwrap();
+            clear_new_files(&file, tmp_name).unwrap();
+        })
+        .unwrap_err();
+        let lock = folder.join(LOCK_NAME);
+        assert_eq!(
+            refused,
+            format!(
+                "another program took over the lock {} before {} was changed, so it was not \
+                 changed. Try again",
+                lock.display(),
+                file.display()
+            )
+        );
+        assert_eq!(fs::read_to_string(&file).unwrap(), "two\none\n");
+        assert_eq!(names(&folder), ["list"]);
+        fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[test]
+    fn a_lock_of_another_change_is_left_as_it_is() {
+        let folder = folder("left");
+        let (file, lock) = (folder.join("list"), folder.join(LOCK_NAME));
+        let turn = Turn {
+            until: Instant::now(),
+            lost: Cell::new(false),
+            wrote: Cell::new(false),
+        };
+        let held = one_at_a_time(&file, tmp_name, &turn).unwrap();
+        fs::write(&lock, "another\n").unwrap();
+        assert!(turn.check(held.file().into_iter(), &file).is_err());
+        assert!(turn.lost.get());
+        drop(held);
+        assert_eq!(fs::read_to_string(&lock).unwrap(), "another\n");
+        fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[test]
+    fn only_the_new_files_of_other_changes_are_deleted() {
+        let folder = folder("names");
+        let file = folder.join("list");
+        let kept = [
+            "list",
+            "list.0123.tmp",
+            "list.0123456789ABCDEF.tmp",
+            "list.0123456789abcdef.tmp.txt",
+            "list2.0123456789abcdef.tmp",
+        ];
+        for name in kept.iter().chain(&["list.0123456789abcdef.tmp"]) {
+            fs::write(folder.join(name), "x").unwrap();
+        }
+        fs::create_dir(folder.join("list.fedcba9876543210.tmp")).unwrap();
+        clear_new_files(&file, tmp_name).unwrap();
+        let mut all: Vec<&str> = kept.to_vec();
+        all.push("list.fedcba9876543210.tmp");
+        all.sort_unstable();
+        assert_eq!(names(&folder), all);
+        fs::remove_dir_all(&folder).unwrap();
+    }
+
+    /// The lock may hold nothing yet, or the text of a program that has ended.
+    #[test]
+    fn a_lock_left_behind_goes_and_never_comes_back() {
+        let folder = folder("behind");
+        let lock = folder.join(LOCK_NAME);
+        for (text, seconds) in [("", 61), ("7@5.0.0-computer/space\n", 660)] {
+            fs::write(&lock, text).unwrap();
+            let then = std::time::SystemTime::now() - Duration::from_secs(seconds);
+            let made = File::options().write(true).open(&lock).unwrap();
+            made.set_modified(then).unwrap();
+            drop(made);
+            assert!(clear_if_left_behind(&lock, false), "{text}");
+            assert!(names(&folder).is_empty());
+        }
+        // One just made stays, and one that is gone may be tried again at once.
+        let made = LockFile::make(&lock, false).unwrap();
+        assert!(!clear_if_left_behind(&lock, false));
+        drop(made);
+        assert!(clear_if_left_behind(&lock, false));
+        fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn everyone_may_read_a_lock_and_one_that_cannot_be_read_is_named() {
+        use std::os::unix::fs::PermissionsExt;
+        let folder = folder("read");
+        let lock = folder.join(LOCK_NAME);
+        let made = LockFile::make(&lock, false).unwrap();
+        let mode = fs::metadata(&lock).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o644);
+        std::mem::forget(made);
+        fs::set_permissions(&lock, fs::Permissions::from_mode(0)).unwrap();
+        if fs::read(&lock).is_err() {
+            // Not root, who may read any file.
+            let hint = lock_owner::left_hint(&lock, true);
+            assert!(hint.contains(&lock.display().to_string()), "{hint}");
+            assert!(!clear_if_left_behind(&lock, true));
+        }
+        fs::remove_dir_all(&folder).unwrap();
+    }
 
     /// A forked child has the folder open too, as a second handle on it does.
     #[cfg(unix)]
@@ -1088,16 +1418,16 @@ mod tests {
     fn a_lock_that_is_let_go_is_free_whoever_has_the_folder_open() {
         let folder = std::env::temp_dir().join(format!("vouch-forked-{}", std::process::id()));
         fs::create_dir_all(&folder).unwrap();
-        let file = folder.join("vouch-revoked.json");
-        let held = one_at_a_time_within(&file, Duration::ZERO).unwrap();
-        let child = held.folder.as_ref().unwrap().0.try_clone().unwrap();
-        assert!(one_at_a_time_within(&file, Duration::ZERO).is_err());
+        let held = lock_folder(&folder, Instant::now()).unwrap();
+        let child = held._folder.as_ref().unwrap().0.try_clone().unwrap();
+        assert!(lock_folder(&folder, Instant::now()).is_err());
         drop(held);
-        assert!(one_at_a_time_within(&file, Duration::ZERO).is_ok());
+        assert!(lock_folder(&folder, Instant::now()).is_ok());
         drop(child);
         fs::remove_dir_all(&folder).unwrap();
     }
 
+    #[cfg(unix)]
     #[test]
     fn only_a_missing_or_unwritable_folder_goes_on_without_the_lock_file() {
         let here = std::env::temp_dir();

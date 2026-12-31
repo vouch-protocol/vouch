@@ -273,7 +273,16 @@ const agent = await AgentIdentity.create(undefined, { persist: false });
 const guard = new Guard(policyFromObject({
   version: 1,
   target: 'ledger',
-  trust: { issuers: [agent.did] },
+  trust: {
+    issuers: [agent.did],
+    // A did:key name holds one key of the two, so pin both.
+    keys: {
+      [agent.did]: {
+        ed25519: agent.did.replace('did:key:', ''),   // a did:key is its Ed25519 key
+        mldsa: agent.signer.publicKeyMLDSAMultikey(),
+      },
+    },
+  },
   rules: [{ did: agent.did, allow: [{ action: 'transfer', resource: '**' }] }],
 }));
 
@@ -436,8 +445,10 @@ in a sidecar and use the sidecar client above.
 Anyone can make a did:key in a moment, so a verifier won't trust one until you
 say so.
 
-A verifier given no key source accepts a did:key issuer only once you name it:
-`verify(credential, undefined, { trustedRoot: [issuerDid] })`, or pass its key.
+A verifier given no key source accepts a did:key issuer only once you name it.
+A signed call carries two signatures, and a did:key name holds only the Ed25519
+key, so pass both: `verify(credential, publicKeyJwk, { mldsaPublicKey })`. A
+did:web agent needs neither, because its web document lists both.
 Otherwise it answers "the issuer is a did:key that was not pinned or listed"
 (`REASON_UNPINNED_DID_KEY`).
 

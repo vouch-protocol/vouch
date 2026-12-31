@@ -243,7 +243,11 @@ well-formed will not pass. When you do not pass a key, it resolves the issuer's
 key from the credential's DID: `did:key` is
 self-certifying and resolves offline, while `did:web` is fetched over HTTPS from
 the issuer's own domain. If the key cannot be resolved, the credential is
-rejected. A `did:key` issuer verifies fully offline. A `did:web` issuer's key always
+rejected. A `did:key` issuer signs with two keys, and its name holds only the
+first. So pin both under `trust.keys` in the policy:
+`"keys": {"did:key:z6Mk...": {"ed25519": "z6Mk...", "mldsa": "u..."}}`.
+The other agent prints the second key with `vouch whoami --mldsa-key`. With both
+pinned, its credentials verify fully offline. A `did:web` issuer's key always
 comes from its DID document (or, for this server's own DID, from the server's own
 key), and `public_key` is not a way to supply one: it counts only for a `did:key`
 issuer that encodes exactly that key. A credential that names no issuer DID is

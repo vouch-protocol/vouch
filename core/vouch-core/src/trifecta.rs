@@ -19,7 +19,6 @@ use serde_json::{json, Map, Value};
 
 use crate::error::{CoreError, Result};
 use crate::rule_request::object;
-use crate::rule_text::py_str;
 use crate::signed_tool::parse_text;
 
 /// The part for reading private data.
@@ -224,48 +223,131 @@ pub fn analyze(capabilities: &[String], rules: Option<&Rules>) -> TrifectaResult
 }
 
 /// The capabilities a credential names: its intent's action, target and
-/// resource (each a text that is not empty) and every member of its scope
-/// list; then the same of each grant in its delegation chain, root first.
-/// A grant is read from the signed grant a link carries (`parentCredential`),
-/// never from the link's own members. Anything else adds nothing.
-pub fn capabilities_from_credential(credential: &Value) -> Vec<String> {
-    crate::nesting::deep_guard!(Vec::new(); credential);
-    fn subject(credential: &Value) -> Option<&Map<String, Value>> {
-        credential.get("credentialSubject")?.as_object()
-    }
-    fn from_subject(subject: Option<&Map<String, Value>>, out: &mut Vec<String>) {
-        let Some(subject) = subject else {
-            return;
-        };
-        if let Some(Value::Object(intent)) = subject.get("intent") {
-            for name in ["action", "target", "resource"] {
-                if let Some(Value::String(v)) = intent.get(name) {
-                    if !v.is_empty() {
-                        out.push(v.clone());
-                    }
-                }
-            }
-        }
-        if let Some(Value::Array(scope)) = subject.get("scope") {
-            out.extend(scope.iter().map(|s| py_str(Some(s))));
-        }
-    }
+/// resource and its scope, then the same of each grant in its delegation
+/// chain, root first. Each of these is a text or a list of texts. A grant
+/// chain (a list of grants, root first) is read grant by grant.
+///
+/// Each grant is read from the signed grant a link carries
+/// (`parentCredential`), never from the link's own members, which only the
+/// outer credential's signature covers.
+///
+/// A grant's `policy`, the lines of a job card included, is not read: it only
+/// narrows what the action already names. A policy file's `except` lists are
+/// never part of a grant.
+///
+/// # Errors
+///
+/// When part of the credential cannot be read, or when it (or a grant in it)
+/// names nothing: the capabilities are then not known, and there is no answer
+/// to give about them.
+pub fn capabilities_from_credential(credential: &Value) -> Result<Vec<String>> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential);
     let mut out = Vec::new();
-    let top = subject(credential);
-    from_subject(top, &mut out);
-    if let Some(Value::Array(chain)) = top.and_then(|s| s.get("delegationChain")) {
-        for link in chain {
-            if let Some(grant @ Value::Object(_)) = link.get("parentCredential") {
-                from_subject(subject(grant), &mut out);
+    match credential {
+        Value::Array(grants) if grants.is_empty() => {
+            return Err(CoreError::Json(
+                "the list holds no grant, so there is nothing to check".into(),
+            ))
+        }
+        Value::Array(grants) => {
+            for (i, grant) in grants.iter().enumerate() {
+                read_with_chain(grant, &format!("grant {} of the list", i + 1), &mut out)?;
+            }
+        }
+        one => read_with_chain(one, "the credential", &mut out)?,
+    }
+    Ok(out)
+}
+
+/// The refusal for a grant that has a part this check cannot read.
+fn unread(place: &str, problem: &str) -> CoreError {
+    CoreError::Json(format!("{place} could not be read in full: {problem}"))
+}
+
+/// Read a credential, then each grant its delegation chain carries. A grant's
+/// own copy of the chain above it repeats the links before it, so it is not
+/// read again.
+fn read_with_chain(credential: &Value, place: &str, out: &mut Vec<String>) -> Result<()> {
+    let subject = read_grant(credential, place, out)?;
+    let links = match subject.get("delegationChain") {
+        None => return Ok(()),
+        Some(Value::Array(links)) => links,
+        Some(_) => return Err(unread(place, "its delegationChain is not a list")),
+    };
+    for (i, link) in links.iter().enumerate() {
+        let place = format!("{place}, link {} of its delegation chain,", i + 1);
+        match link.get("parentCredential") {
+            Some(grant @ Value::Object(_)) => read_grant(grant, &place, out)?,
+            _ => return Err(unread(&place, "it carries no signed grant")),
+        };
+    }
+    Ok(())
+}
+
+/// Add what one grant names, without its chain, and give back its subject.
+fn read_grant<'a>(
+    grant: &'a Value,
+    place: &str,
+    out: &mut Vec<String>,
+) -> Result<&'a Map<String, Value>> {
+    let subject = grant
+        .get("credentialSubject")
+        .and_then(Value::as_object)
+        .ok_or_else(|| unread(place, "its credentialSubject is not an object"))?;
+    let before = out.len();
+    match subject.get("intent") {
+        None => {}
+        Some(Value::Object(intent)) => {
+            if !intent.contains_key("action") {
+                return Err(unread(place, "its intent names no action"));
+            }
+            for name in ["action", "target", "resource"] {
+                read_texts(intent, name, place, out)?;
+            }
+        }
+        Some(_) => return Err(unread(place, "its intent is not an object")),
+    }
+    read_texts(subject, "scope", place, out)?;
+    if out.len() == before {
+        return Err(CoreError::Json(format!(
+            "{place} names no action, target, resource or scope, so there is nothing to check"
+        )));
+    }
+    Ok(subject)
+}
+
+/// Add the texts of one member, which is left out, a text or a list of texts.
+/// An empty text names nothing.
+fn read_texts(
+    members: &Map<String, Value>,
+    name: &str,
+    place: &str,
+    out: &mut Vec<String>,
+) -> Result<()> {
+    let items = match members.get(name) {
+        None => return Ok(()),
+        Some(Value::Array(items)) => items.as_slice(),
+        Some(one) => core::slice::from_ref(one),
+    };
+    for item in items {
+        match item {
+            Value::String(text) if text.is_empty() => {}
+            Value::String(text) => out.push(text.clone()),
+            _ => {
+                return Err(unread(
+                    place,
+                    &format!("its {name} is not a text or a list of texts"),
+                ))
             }
         }
     }
-    out
+    Ok(())
 }
 
 /// `{"capabilities": [text]}` or `{"credential": text}`, with `"rules"?:
 /// {part: [keyword]} | null`, to `{"lethal", "present", "missing",
-/// "contributing", "unclassified", "capabilities"}`.
+/// "contributing", "unclassified", "capabilities"}`. An error when the
+/// credential cannot be read in full ([`capabilities_from_credential`]).
 pub(crate) fn trifecta_json(request: &Value) -> Result<Value> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); request);
     let obj = object(request, &["fn", "capabilities", "credential", "rules"])?;
@@ -281,7 +363,7 @@ pub(crate) fn trifecta_json(request: &Value) -> Result<Value> {
         (None, Some(Value::String(text))) => {
             let credential = parse_text(text)
                 .map_err(|e| CoreError::Json(format!("\"credential\" is not JSON text: {e}")))?;
-            capabilities_from_credential(&credential)
+            capabilities_from_credential(&credential)?
         }
         _ => {
             return Err(CoreError::Json(

@@ -395,6 +395,7 @@ let canonical = try Vouch.canonicalize(#"{"b":1,"a":2}"#)  // {"a":2,"b":1}
 ```swift
 let agent = try AgentIdentity.create()
 let policy = try Rules(target: "crm", trustedRoot: agent.did)
+    .trustKey(agent)  // both public keys of the caller
     .allow("read_customer", resource: "customers/**")
     .policy()
 
@@ -896,7 +897,14 @@ let asked = try helper.sign(
     action: "read", target: "crm", resource: "reports/q1",
     options: SignOptions(parentCredential: grant))
 
-let decision = try Guard(policy).check(asked, Call("read", "reports/q1"))
+// The guard needs both public keys of the two who signed.
+let pinned = try Rules(
+    target: "crm", trustedRoot: boss.did,
+    sections: #"{"credential":{"maxGrantLifetime":"30d"}}"#)
+    .trustKey(boss).trustKey(helper)
+    .allow("read", resource: "reports/**", except: ["reports/pay/**"])
+
+let decision = try Guard(pinned).check(asked, Call("read", "reports/q1"))
 print(decision.allowed, decision.detail ?? "")
 ```
 

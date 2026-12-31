@@ -10,12 +10,10 @@
 
 // Import TweetNaCl for crypto operations (fallback)
 // and secure-keys.js for WebCrypto-based secure storage
-// and bridge-migration.js for signing through the local sidecar
 importScripts(
     'lib/tweetnacl.min.js',
     'lib/signer.js',
-    'lib/secure-keys.js',
-    'lib/bridge-migration.js'
+    'lib/secure-keys.js'
 );
 
 // =============================================================================
@@ -25,9 +23,8 @@ importScripts(
 /**
  * Keep chrome.storage.local to the extension's own pages and this worker.
  * By default content scripts, which run inside web pages, can read and write
- * it too, and it holds the trusted contacts (address book) and the Bridge
- * token. Runs every time the worker starts. Browsers without setAccessLevel
- * keep their default.
+ * it too, and it holds the trusted contacts (address book). Runs every time
+ * the worker starts. Browsers without setAccessLevel keep their default.
  */
 function restrictStorageToExtension() {
     const area = chrome.storage && chrome.storage.local;
@@ -50,6 +47,22 @@ function restrictStorageToExtension() {
 restrictStorageToExtension();
 
 // =============================================================================
+// Caller checks
+// =============================================================================
+
+/**
+ * True only for messages sent by this extension's own pages (popup, options).
+ * Content scripts run inside web pages, so they are never trusted with
+ * privileged actions (identity, contacts).
+ */
+function isExtensionPageSender(sender) {
+    if (!sender || sender.tab) return false;
+    if (sender.id && sender.id !== chrome.runtime.id) return false;
+    const base = chrome.runtime.getURL('');
+    return typeof sender.url === 'string' && sender.url.startsWith(base);
+}
+
+// =============================================================================
 // Constants
 // =============================================================================
 
@@ -58,6 +71,10 @@ const STORAGE_KEYS = {
     PUBLIC_KEY: 'vouch_public_key',
     ADDRESS_BOOK: 'vouch_address_book',
 };
+
+// Keys saved by versions that could talk to a local signing program. None of
+// them holds a signing key. They are deleted on install and update.
+const OLD_STORAGE_KEYS = ['vouch_bridge_token', 'vouch_mode', 'vouch_bridge_did', 'vouch_migrated_at'];
 
 const CONTEXT_MENU_ID = 'vouch-sign-selection';
 const CONTEXT_MENU_SCAN_ID = 'vouch-smart-scan';
@@ -234,7 +251,8 @@ function createContextMenu() {
 async function handleContextMenuClick(info, tab) {
     if (info.menuItemId !== CONTEXT_MENU_ID) return;
 
-    const selectedText = info.selectionText;
+    // Trimmed, because a reader of the pasted block cannot see the outer spaces.
+    const selectedText = (info.selectionText || '').trim();
     if (!selectedText) {
         console.error('Vouch: No text selected');
         return;
@@ -317,7 +335,7 @@ async function handleContextMenuClick(info, tab) {
             try {
                 await chrome.scripting.executeScript({
                     target: { tabId: tab.id },
-                    files: ['content.js']
+                    files: ['lib/tweetnacl.min.js', 'content.js']
                 });
                 // Now try again
                 await chrome.tabs.sendMessage(tab.id, {
@@ -399,8 +417,28 @@ const CONTENT_SCRIPT_ACTIONS = ['lookupContact', 'pinContact', 'fetchSignature']
 
 // Signed blocks seen in a tab whose key differs from the key the user trusted
 // for that email. Shown in the popup (with the toolbar badge set), never in the
-// page. Held in memory only, and bounded.
+// page. Bounded, and copied to session storage (cleared when the browser
+// closes) because the browser stops this worker when it is idle.
 const PAGE_CONFLICTS = new Map();
+const PAGE_CONFLICTS_KEY = 'vouch_page_conflicts';
+const conflictsLoaded = (async () => {
+    try {
+        const r = await chrome.storage.session.get([PAGE_CONFLICTS_KEY]);
+        for (const [tabId, list] of r[PAGE_CONFLICTS_KEY] || []) PAGE_CONFLICTS.set(tabId, list);
+    } catch (e) { /* no session storage: memory only */ }
+})();
+
+function savePageConflicts() {
+    try {
+        chrome.storage.session.set({ [PAGE_CONFLICTS_KEY]: [...PAGE_CONFLICTS] })
+            .catch((error) => console.error('Vouch: could not save warnings', error));
+    } catch (e) { /* no session storage: memory only */ }
+}
+
+async function forgetPageConflicts(tabId) {
+    await conflictsLoaded;
+    if (PAGE_CONFLICTS.delete(tabId)) savePageConflicts();
+}
 const MAX_CONFLICT_TABS = 50;
 const MAX_CONFLICTS_PER_TAB = 10;
 
@@ -425,6 +463,7 @@ function notePageConflict(sender, email, blockKey, contact) {
     while (PAGE_CONFLICTS.size > MAX_CONFLICT_TABS) {
         PAGE_CONFLICTS.delete(PAGE_CONFLICTS.keys().next().value);
     }
+    savePageConflicts();
     try {
         chrome.action.setBadgeText({ tabId, text: '!' });
         chrome.action.setBadgeBackgroundColor({ tabId, color: '#ef4444' });
@@ -434,9 +473,9 @@ function notePageConflict(sender, email, blockKey, contact) {
 if (chrome.tabs && chrome.tabs.onUpdated && chrome.tabs.onRemoved) {
     // A new page in the tab starts with no warnings.
     chrome.tabs.onUpdated.addListener((tabId, info) => {
-        if (info && info.status === 'loading') PAGE_CONFLICTS.delete(tabId);
+        if (info && info.status === 'loading') forgetPageConflicts(tabId);
     });
-    chrome.tabs.onRemoved.addListener((tabId) => PAGE_CONFLICTS.delete(tabId));
+    chrome.tabs.onRemoved.addListener((tabId) => forgetPageConflicts(tabId));
 }
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
@@ -570,6 +609,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
             const matches = found && typeof publicKey === 'string' &&
                 String(addressBook[email].publicKey).toLowerCase() === publicKey.toLowerCase();
             if (found && !matches && typeof publicKey === 'string' && KEY_SHAPE.test(publicKey)) {
+                await conflictsLoaded;
                 notePageConflict(sender, email, publicKey, addressBook[email]);
             }
             sendResponse({ success: true, found, matches });
@@ -579,8 +619,10 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
     if (message.action === 'getPageConflicts') {
         const tabId = message.tabId;
-        sendResponse({ success: true, data: (PAGE_CONFLICTS.get(tabId) || []).slice() });
-        return false;
+        conflictsLoaded.then(() => {
+            sendResponse({ success: true, data: (PAGE_CONFLICTS.get(tabId) || []).slice() });
+        });
+        return true;
     }
 
     // Handle fetching signature from API for verification
@@ -609,6 +651,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 // Initialize on install
 chrome.runtime.onInstalled.addListener(async (details) => {
     console.log('Vouch: Extension installed/updated', details.reason);
+
+    await chrome.storage.local.remove(OLD_STORAGE_KEYS);
 
     // Generate keys
     await initializeKeys();

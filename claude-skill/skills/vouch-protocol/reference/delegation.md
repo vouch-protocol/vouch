@@ -74,7 +74,10 @@ action = worker.sign(
     action="submit_claim", target="claim:HC-001", resource="orders/HC-001",
     parent_credential=chain,
 )
-ok, passport = vouch.verify(action, trusted_root=[company.did])
+# A did:key name holds only the Ed25519 key. The calls and grants carry a second
+# (ML-DSA) signature, so give the verifier that key for every DID in the chain.
+mldsa_keys = {who.did: who.signer.public_key_mldsa_multikey() for who in (company, agent, worker)}
+ok, passport = vouch.verify(action, trusted_root=[company.did], mldsa_key_resolver=mldsa_keys.get)
 print(ok, passport.issuer == worker.did)   # True True
 ```
 

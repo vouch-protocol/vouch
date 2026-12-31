@@ -1,30 +1,24 @@
 /**
  * Example: how the extension's background service worker handles messages.
  *
- * This mirrors browser-extension/background.js and lib/bridge-migration.js,
- * the files the extension actually ships:
+ * This mirrors browser-extension/background.js, the file the extension ships:
  *
  * 1. Storage is closed to content scripts as soon as the worker starts, so a
- *    web page cannot read the trusted contacts or the sidecar token.
+ *    web page cannot read the trusted contacts.
  * 2. Every message is checked against its sender. Content scripts run inside
- *    web pages, so they get a short list of harmless actions. Signing, keys
- *    and settings are for the extension's own pages (the popup) only.
- * 3. Signing goes to the local signing sidecar (`vouch sidecar`, port 8877)
- *    through SidecarClient, with the sidecar's token as a bearer header. The
- *    sidecar's policy must list the extension's origin under
- *    network.allowedOrigins.
+ *    web pages, so they get a short list of harmless actions. Keys and
+ *    contacts are for the extension's own pages (the popup) only.
+ * 3. A short link is looked up only by an ID of the allowed shape, and only at
+ *    our own service.
  */
-
-import { SidecarClient, SidecarError } from '@vouch-protocol-official/sdk';
 
 declare const chrome: any; // the extension API (install @types/chrome for full types)
 
-const SIDECAR_URL = 'http://127.0.0.1:8877';
-const TOKEN_KEY = 'vouch_bridge_token'; // where the popup saves the pasted sidecar token
+const API_BASE_URL = 'https://api.vouch-protocol.com';
 
 // Actions a content script (a web page) may ask for. Everything else is
 // refused unless the sender is one of the extension's own pages.
-const CONTENT_SCRIPT_ACTIONS = ['lookupContact'];
+const CONTENT_SCRIPT_ACTIONS = ['lookupContact', 'fetchSignature'];
 
 // ============================================================================
 // 1. Keep storage away from content scripts
@@ -60,59 +54,34 @@ async function handleMessage(message: any, sender: any): Promise<any> {
     }
     switch (message.action) {
         case 'lookupContact':
-            return lookupContact(message.email);
-        case 'signContent':
-            return signViaSidecar(message.content);
-        case 'checkBridgeStatus':
-            return { success: true, available: await isSidecarAvailable() };
+            return lookupContact(message.email, message.publicKey);
+        case 'fetchSignature':
+            return fetchSignature(message.id);
         default:
             return { success: false, error: 'Unknown action' };
     }
 }
 
-async function lookupContact(email: unknown) {
+// A web page learns only whether the key matches the one you trusted.
+async function lookupContact(email: unknown, publicKey: unknown) {
     const result = await chrome.storage.local.get(['vouch_address_book']);
     const book = result.vouch_address_book || {};
     const found = typeof email === 'string' && Object.prototype.hasOwnProperty.call(book, email);
-    return { success: true, found, contact: found ? book[email as string] : null };
+    const matches = found && typeof publicKey === 'string' &&
+        String(book[email as string].publicKey).toLowerCase() === publicKey.toLowerCase();
+    return { success: true, found, matches };
 }
 
 // ============================================================================
-// 3. Talk to the sidecar with its token
+// 3. Look up a short link
 // ============================================================================
 
-async function sidecarClient(timeout?: number): Promise<SidecarClient> {
-    const stored = await chrome.storage.local.get([TOKEN_KEY]);
-    const token = typeof stored[TOKEN_KEY] === 'string' ? stored[TOKEN_KEY].trim() : '';
-    return new SidecarClient({ url: SIDECAR_URL, token, timeout });
-}
-
-async function isSidecarAvailable(): Promise<boolean> {
-    try {
-        await (await sidecarClient(2000)).health();
-        return true;
-    } catch {
-        return false;
+async function fetchSignature(id: unknown) {
+    if (typeof id !== 'string' || !/^[A-Za-z0-9]{4,32}$/.test(id)) {
+        return { success: false, error: 'Invalid signature id' };
     }
-}
-
-async function signViaSidecar(content: unknown) {
-    if (typeof content !== 'string' || content.length === 0) {
-        return { success: false, error: 'Nothing to sign' };
-    }
-    try {
-        // A sidecar started with --consent asks the person at the machine
-        // first (naming this extension, from the browser's Origin header), so
-        // give it time to wait for an answer.
-        const signature = await (await sidecarClient(60000)).signContent(content);
-        return { success: true, data: signature };
-    } catch (error) {
-        if (error instanceof SidecarError) {
-            if (error.status === 401) return { success: false, error: 'Set the sidecar token in the popup' };
-            if (error.status === 403) return { success: false, error: 'Signing was declined' };
-        }
-        return { success: false, error: 'Signing failed' };
-    }
+    const response = await fetch(`${API_BASE_URL}/verify/${id}`);
+    return response.json();
 }
 
 // ============================================================================
@@ -129,4 +98,4 @@ if (typeof chrome !== 'undefined' && chrome.runtime?.id) {
     });
 }
 
-export { handleMessage, isExtensionPageSender, restrictStorageToExtension, signViaSidecar };
+export { handleMessage, isExtensionPageSender, restrictStorageToExtension, fetchSignature };

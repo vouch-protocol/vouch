@@ -199,7 +199,7 @@ Rules for the request itself:
 - `GET /pubkey` - return the Multikey-encoded public keys
 - `GET /.well-known/did.json` - the DID document for the signing key
 - `POST /sign/hybrid` - explicit post-quantum signing endpoint
-- `POST /sign/content` - sign page content for the browser extension (only with `signing.consent` on)
+- `POST /sign/content` - sign page content for a web page or a browser extension (only with `signing.consent` on)
 
 For browser callers:
 

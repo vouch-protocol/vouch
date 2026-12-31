@@ -125,7 +125,7 @@ static void vectors() {
       }
     }
   }
-  CHECK(count == 81);
+  CHECK(count == 100);
 }
 
 struct Fixed : transport::Transport {

@@ -457,6 +457,7 @@ std::string canonical = vouch::canonicalize(R"({"b":1,"a":2})");  // {"a":2,"b":
 vouch::AgentIdentity agent = vouch::AgentIdentity::create();
 vouch::Policy policy = vouch::Rules("crm")
                            .trusted_root(agent.did())
+                           .trust_key(agent)  // both public keys of the caller
                            .allow("read_customer", "customers/**")
                            .policy();
 
@@ -959,6 +960,8 @@ vouch::Policy policy =
     vouch::Rules::from_json(
         R"({"version":1,"target":"crm","credential":{"maxGrantLifetime":"30d"},"rules":[]})")
         .trusted_root(boss.did())
+        .trust_key(boss)
+        .trust_key(helper)
         .allow("read", "reports/**", not_pay)
         .policy();
 

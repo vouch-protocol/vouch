@@ -178,20 +178,21 @@ describe('budgets', () => {
     expect(store.swap('k', record(7, '100'), record(8, '100'))).toBe(true);
   });
 
-  it('clears the new files of writers that ended, and nothing else', () => {
+  it('clears the new files of other writers, and nothing else', () => {
     const path = file();
     const hex = '0123456789abcdef';
-    const left = `${path}.2147483646.${hex}.new`;
-    const kept = [`${path}.${process.pid}.${hex}.new`, `${path}.${hex}.new`, `${path}.2147483646.${hex}.new.txt`];
-    for (const name of [left, ...kept]) writeFileSync(name, '');
+    // The second is the name that version 5.0.0 gave.
+    const left = [`${path}.${process.pid}.${hex}.new`, `${path}.${hex}.new`];
+    const kept = [`${path}.2147483646.${hex}.new.txt`, `${path}.x.${hex}.new`, `${path}.${hex.toUpperCase()}.new`];
+    for (const name of [...left, ...kept]) writeFileSync(name, '');
     expect(new FileLimitStore(path).swap('k', null, 'one')).toBe(true);
-    expect(existsSync(left)).toBe(false);
+    for (const name of left) expect(existsSync(name)).toBe(false);
     expect(readdirSync(dirname(path)).sort()).toEqual([path, ...kept].map((name) => basename(name)).sort());
   });
 
   it('writes nothing once its lock is another one', () => {
     const path = file();
-    const store = new FileLimitStore(path);
+    const store = new FileLimitStore(path, { waitSeconds: 0.2 });
     expect(store.swap('k', null, 'one')).toBe(true);
     const lock = join(dirname(path), '.vouch-revoked.lock');
     const fs = process.getBuiltinModule('node:fs');
@@ -201,7 +202,7 @@ describe('budgets', () => {
       return real(fd);
     });
     try {
-      expect(() => store.swap('k', 'one', 'two')).toThrow(/Nothing was changed. Try again/);
+      expect(() => store.swap('k', 'one', 'two')).toThrow(/locked. Nothing was changed. Try again/);
     } finally {
       spy.mockRestore();
     }

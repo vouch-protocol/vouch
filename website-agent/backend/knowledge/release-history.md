@@ -79,7 +79,7 @@ post-quantum signature, the status list needs `post_quantum=True`.
 This version covers Vouch Protocol 4.4.
 
 - Rules for a server in one command: `vouch policy init --root yourcompany.com`
-  writes a policy that works as it is. `vouch policy init --signer --action
+  writes a starting policy. `vouch policy init --signer --action
   ACTION` writes what this machine may sign.
 - An agent gets its permission from a file: `VOUCH_GRANT=grant.json python3
   agent.py`. Every call it signs is then signed under that grant, and a call the

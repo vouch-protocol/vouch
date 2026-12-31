@@ -351,7 +351,7 @@ fn a_lock_whose_program_may_still_run_is_never_taken_away() {
             delete,
         ),
         (
-            format!("7@another-computer/another-boot/{space}/1/flock/0\n"),
+            format!("7@another-computer/another-boot/{space}/1/none/0\n"),
             3600,
             delete,
         ),
@@ -375,6 +375,17 @@ fn a_lock_whose_program_may_still_run_is_never_taken_away() {
     made(&format!("7@{elsewhere}/flock/0\n"), 3);
     assert_eq!(asked(false)["cleared"], json!(false));
     assert_eq!(asked(true), json!({"cleared": true, "hint": ""}));
+    // The same in a container with a name and a boot id of its own, on a disk
+    // of this computer: one kernel keeps every flock on it.
+    use std::os::unix::fs::MetadataExt;
+    if (fs::metadata(&dir).unwrap().dev() >> 8) & 0xfff != 0 {
+        made(
+            &format!("7@another-name/another-boot/{space}/1/flock/0\n"),
+            3,
+        );
+        assert_eq!(asked(false)["cleared"], json!(false));
+        assert_eq!(asked(true), json!({"cleared": true, "hint": ""}));
+    }
     // One Node made, more than ten minutes ago.
     made(&format!("7@{elsewhere}/node/0\n"), 660);
     assert_eq!(asked(true), json!({"cleared": true, "hint": ""}));

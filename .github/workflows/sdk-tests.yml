@@ -170,7 +170,7 @@ jobs:
       # limit file, the saved key file, their access list checks and the
       # limits kept in the limit file.
       - name: Test the limit file and the key file on Windows
-        run: cargo test --manifest-path core/vouch-core/Cargo.toml --features sdk --lib -- limit windows_acl identity_store sdk::budget sdk::reputation sdk::pacing
+        run: cargo test --manifest-path core/vouch-core/Cargo.toml --features sdk --lib -- limit windows_acl identity_store lock_owner revoked_file sdk::budget sdk::reputation sdk::pacing
 
   microcontrollers:
     name: Rust core without std (microcontrollers)

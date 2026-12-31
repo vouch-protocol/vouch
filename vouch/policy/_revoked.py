@@ -340,7 +340,19 @@ def change(
         was.
       OSError: a file could not be written. It is left as it was.
     """
-    from vouch.policy._edit import one_at_a_time, replace_text
+    from vouch.policy._edit import in_turns
+
+    return in_turns(lambda: _change(policy_file, entry, undo, new, named))
+
+
+def _change(
+    policy_file: Optional[str],
+    entry: Optional[Dict[str, str]],
+    undo: bool,
+    new: bool,
+    named: Optional[str],
+) -> Revocation:
+    from vouch.policy._edit import clear_new_files, one_at_a_time, replace_text
 
     if policy_file is None:
         held = RevokedList(None, named)
@@ -361,6 +373,8 @@ def change(
         held = RevokedList(policy_file, named)
         _refuse_mounted_alone(held)
         other = held.beside()
+        if other is not None:
+            clear_new_files(other.path)
         also = None
         with _also_locked(held.path, policy_file, new):
             _refuse_open_folder(held.path)
@@ -434,19 +448,28 @@ def use_list(policy_file: str, to: str, *, new: bool = False) -> Revocation:
         user. All is left as it was.
       OSError: a file could not be written. It is left as it was.
     """
-    from vouch.policy._edit import one_at_a_time, replace_text
+    from vouch.policy._edit import in_turns
 
-    to = list_file(to)
+    return in_turns(lambda: _use_list(policy_file, list_file(to), new))
+
+
+def _use_list(policy_file: str, to: str, new: bool) -> Revocation:
+    from vouch.policy._edit import clear_new_files, one_at_a_time, replace_text
+
     with one_at_a_time(policy_file):
         document, text = _policy_document(policy_file)
         named = (document.get("checks") or {}).get("revokedList")
         held, wanted = RevokedList(policy_file, named), RevokedList(policy_file, to)
         _refuse_mounted_alone(held)
         same = os.path.realpath(held.path) == os.path.realpath(to)
-        # An empty one in place of one that is gone lets everybody in.
-        ours = [] if new and same and not _is_there(to) else held.entries()
+        # A change to the list that is left must be in it, or not be made.
+        with _also_locked(held.path, policy_file, gone_ok=True):
+            # An empty one in place of one that is gone lets everybody in.
+            ours = [] if new and same and not _is_there(to) else held.entries()
         sources = [(ours, held.path)]
         beside = wanted.beside()
+        if beside is not None:
+            clear_new_files(beside.path)
         if beside is not None and not same and beside.path != held.path:
             sources.append((_not_among(ours, beside.entries()), beside.path))
         with _also_locked(to, policy_file, new):
@@ -594,13 +617,20 @@ def _named_by_hand(file: str, document: Dict[str, Any], text: str, name: str) ->
 
 
 @contextlib.contextmanager
-def _also_locked(path: str, policy_file: str, make: bool = False) -> Iterator[None]:
-    """Hold the list's folder too, when it is not the policy's (which is held).
-    With ``make`` a folder that is not there is made."""
-    from vouch.policy._edit import one_at_a_time
+def _also_locked(
+    path: str, policy_file: str, make: bool = False, *, gone_ok: bool = False
+) -> Iterator[None]:
+    """Hold the list's folder too, when it is not the policy's (which is held),
+    before the list is read. With ``make`` a folder that is not there is made,
+    and with ``gone_ok`` it is left so."""
+    from vouch.policy._edit import clear_new_files, one_at_a_time
 
     folder = os.path.dirname(os.path.realpath(path))
     if folder == _folder_of(policy_file):
+        clear_new_files(path)
+        yield
+        return
+    if gone_ok and not _is_there(folder):
         yield
         return
     if not _is_there(folder):

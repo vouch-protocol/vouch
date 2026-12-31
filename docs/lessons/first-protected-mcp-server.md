@@ -46,29 +46,32 @@ vouch --version
 Expected output:
 
 ```
-vouch-protocol 4.4.1
+vouch-protocol 5.0.0
 ```
 
 A newer number is fine.
 
 ## Step 2: Make an identity
 
-An identity is a private key and a public name for it, called a DID. The owner of the server signs with this identity. Save this as `make_owner.py`:
+An identity has a public name, called a DID, and two private keys. Every call is signed with both: one is the everyday Ed25519 signature, and the other is ML-DSA, a newer kind made to hold up against quantum computers. The owner of the server signs with this identity. Save this as `make_owner.py`:
 
 ```python
 from vouch import AgentIdentity
 from vouch.keys.store import EncryptedFileKeyStore
 
-owner = AgentIdentity(store=EncryptedFileKeyStore())  # a new identity, saved in ~/.vouch/keys
+store = EncryptedFileKeyStore(password="lesson-only")  # the password that locks the saved key
+owner = AgentIdentity(store=store)  # a new identity, saved in ~/.vouch/keys
 open("owner-did.txt", "w").write(owner.did)  # write down its name for the next steps
+open("owner-mldsa.txt", "w").write(owner.signer.public_key_mldsa_multikey())  # its second public key
 print("owner:", owner.did)
 ```
 
 | New thing | What it does |
 |---|---|
 | `AgentIdentity` | Holds an identity and signs with it. One object does both. |
-| `store=EncryptedFileKeyStore()` | Saves the key in `~/.vouch/keys`, so the next steps can use it. |
+| `EncryptedFileKeyStore(password=...)` | Saves the key in `~/.vouch/keys`, locked with the password, so the next steps can use it. |
 | `owner.did` | The public name of the identity. It is safe to share. |
+| `public_key_mldsa_multikey()` | The public half of the ML-DSA key. It is safe to share. The name does not hold it, so the server is given it in Step 3. |
 
 Run it:
 
@@ -79,11 +82,10 @@ python make_owner.py
 Expected output (your DID will be different):
 
 ```
-Saving identity did:key:z6Mkj1XegBmfSJQPd9a9QKGJXK7SnG6rkBMwMybh6VM54UR6 WITHOUT a password: the private key is stored in plaintext. Provide a password to encrypt it.
-owner: did:key:z6Mkj1XegBmfSJQPd9a9QKGJXK7SnG6rkBMwMybh6VM54UR6
+owner: did:key:z6MkikYnEgLParK9q2t7RseJVuUgLyy2eTJXQnb9rXzFGSMe
 ```
 
-The first line is a warning, and for a lesson it is fine. For real use, give a password: `EncryptedFileKeyStore(password="...")`, and the same password when you load it.
+The password is written in the code to keep the lesson short. For real use, pick your own and keep it out of your files.
 
 ## Step 3: Write the rules
 
@@ -108,7 +110,7 @@ Wrote vouch-policy.json
    Who may call: anyone with a grant from did:key:z6Mkj1XegBmfSJQPd9a9QKGJXK7SnG6rkBMwMybh6VM54UR6
    What they may do: what their grant allows, within the rules in vouch-policy.json
    Start your server in this folder. It reads the file by itself.
-   Then give each agent a grant, as the company named above:
+   Then give each agent a grant, signed as did:key:z6Mkj1XegBmfSJQPd9a9QKGJXK7SnG6rkBMwMybh6VM54UR6:
    vouch delegate --to AGENT_DID --action read_customer --target customers --resource customers --out grant.json
 ```
 
@@ -157,6 +159,20 @@ What the parts mean:
 You may see `trust.issuers` on other pages. It lists identities that may call on their own, with no grant. This lesson does not need it.
 
 **The allow-list limits everyone, roots included.** Being a root says whose signature counts. It does not lift the allow-list. The owner can read customers and cannot delete them, because the rules do not allow deleting. A permission the owner shares can only make that smaller, never larger.
+
+Now tell the server the owner's second public key:
+
+```bash
+vouch trust --mldsa-key "$(cat owner-did.txt)=$(cat owner-mldsa.txt)"
+```
+
+Expected output:
+
+```
+Pinned: the ML-DSA key of did:key:z6MkikYnEgLParK9q2t7RseJVuUgLyy2eTJXQnb9rXzFGSMe (vouch-policy.json)
+```
+
+This adds both of the owner's public keys under `trust.keys` in `vouch-policy.json`. To pin a key means to write it down as the one to check against.
 
 ## Step 4: Write the server
 
@@ -215,7 +231,7 @@ from mcp.client.stdio import stdio_client  # ordinary MCP
 from vouch import AgentIdentity  # Vouch Protocol
 from vouch.keys.store import EncryptedFileKeyStore  # Vouch Protocol
 
-owner = AgentIdentity.from_store(open("owner-did.txt").read(), EncryptedFileKeyStore())
+owner = AgentIdentity.from_store(open("owner-did.txt").read(), EncryptedFileKeyStore(password="lesson-only"))
 
 
 def signed(tool, customer_id):
@@ -262,32 +278,56 @@ python client.py
 Expected output:
 
 ```
-Vouch Protocol: guarding 'customers' (target=customers, policy=vouch-policy.json, issuers=0, roots=1, chain=required, replay=memory)
-DENY   -  read_customer  customers/42 args=sha256:1869d7833cb920d1  no credential
-1. read, not signed: {"error":"refused","reason":"no credential","tool":"read_customer"}
-ALLOW  did:key:z6Mkj1XegBmfSJQPd9a9QKGJXK7SnG6rkBMwMybh6VM54UR6  read_customer  customers/42 args=sha256:1869d7833cb920d1
+Vouch Protocol: guarding 'customers' (target=customers, policy=vouch-policy.json, issuers=1, roots=1, chain=required, replay=memory)
+DENY   -  sha256:1378d25409ea9f86  sha256:09eccda431d8865a args=sha256:1869d7833cb920d1  no credential
+1. read, not signed: {"error":"refused","reason":"no credential","tool":"read_customer","help":"This server only accepts signed requests. Sign this one and send it again, or tell the user if you cannot sign."}
+ALLOW  did:key:z6MkikYnEgLParK9q2t7RseJVuUgLyy2eTJXQnb9rXzFGSMe  read_customer  customers/42 args=sha256:1869d7833cb920d1
 2. read, signed: Ada Lovelace
-DENY   did:key:z6Mkj1XegBmfSJQPd9a9QKGJXK7SnG6rkBMwMybh6VM54UR6  delete_customer  customers/42 args=sha256:1869d7833cb920d1  no matching rule
-3. delete, signed: {"error":"refused","reason":"no matching rule","tool":"delete_customer"}
-ALLOW  did:key:z6Mkj1XegBmfSJQPd9a9QKGJXK7SnG6rkBMwMybh6VM54UR6  read_customer  customers/42 args=sha256:1869d7833cb920d1
+DENY   did:key:z6MkikYnEgLParK9q2t7RseJVuUgLyy2eTJXQnb9rXzFGSMe  sha256:f104742c3ad012e4  sha256:09eccda431d8865a args=sha256:1869d7833cb920d1  no matching rule
+Vouch Protocol: a call to the listed tool 'delete_customer' was refused: no rule in the policy (/home/you/vouch-lesson/vouch-policy.json) allows it for the caller. If it should be allowed, add the action 'delete_customer' to a rule for that identity there
+3. delete, signed: {"error":"refused","reason":"no matching rule","tool":"delete_customer","help":"This tool exists, but the server's policy does not allow this identity to use it on this target. Ask the owner of this server whether it should be allowed."}
+ALLOW  did:key:z6MkikYnEgLParK9q2t7RseJVuUgLyy2eTJXQnb9rXzFGSMe  read_customer  customers/42 args=sha256:1869d7833cb920d1
 4. read again: Ada Lovelace
 ```
 
 How to read it:
 
-- The lines with `ALLOW` and `DENY` come from the server. Each call gets one. The first line says the server read `vouch-policy.json` as it started.
+- The lines with `ALLOW` and `DENY` come from the server. Each call gets one. The first line says the server read `vouch-policy.json` as it started. A refused line shows short codes (`sha256:...`) in place of the tool and customer names.
 - The numbered lines come from the client.
 - Call 1 has no signature, so the reason is `no credential`.
 - Call 3 is signed, by the owner, and is still refused. The reason is `no matching rule`: the signature was fine, and the rules do not allow deleting. So the reason tells you which one went wrong.
 - Call 4 shows customer 42 is still there.
 
-From Vouch Protocol 4.5.0, a refusal also has a `help` line in plain words. For call 3 it says: "This tool exists, but the server's policy does not allow this identity to use it on this target." The server can say that because a client asked, as `client.py` does, and that client can see `delete_customer` in the server's tool list.
+A refusal also has a `help` line in plain words. For call 3 it says the tool exists and the policy does not allow it. The server can say that because a client asked, as `client.py` does, and that client can see `delete_customer` in the server's tool list.
 
 If your own code calls the server object directly, as `mcp.call_tool(...)`, no client asks. The server cannot tell which tools the caller may see, so it gives the general help instead. The reason, `no matching rule`, is the same both ways.
 
 ## Step 6: Share a smaller permission
 
-The owner can let a helper agent do part of what the owner may do. This is called a grant. Here the owner shares one thing: reading customer 42. Each grant here passes `valid_seconds=3600`, one hour, because a grant made in code lasts only 5 minutes, which is short when you read a lesson step by step. Save this as `helper.py`:
+The owner can let a helper agent do part of what the owner may do. This is called a grant. Here the owner shares one thing: reading customer 42. Each grant here passes `valid_seconds=3600`, one hour, because a grant made in code lasts only 5 minutes, which is short when you read a lesson step by step.
+
+The helper needs an identity of its own, and the server needs the helper's second public key to check its signature. Save this as `make_helper.py`:
+
+```python
+from vouch import AgentIdentity
+from vouch.keys.store import EncryptedFileKeyStore
+
+helper = AgentIdentity(store=EncryptedFileKeyStore(password="lesson-only"))
+open("helper-did.txt", "w").write(helper.did)
+open("helper-mldsa.txt", "w").write(helper.signer.public_key_mldsa_multikey())
+print("helper:", helper.did)
+```
+
+Run it, then pin the helper's key:
+
+```bash
+python make_helper.py
+vouch trust --mldsa-key "$(cat helper-did.txt)=$(cat helper-mldsa.txt)"
+```
+
+Pinning a key gives the helper no permission. It only lets the server check the helper's signature.
+
+Save this as `helper.py`:
 
 ```python
 import asyncio
@@ -299,8 +339,9 @@ from mcp.client.stdio import stdio_client  # ordinary MCP
 from vouch import AgentIdentity  # Vouch Protocol
 from vouch.keys.store import EncryptedFileKeyStore  # Vouch Protocol
 
-owner = AgentIdentity.from_store(open("owner-did.txt").read(), EncryptedFileKeyStore())
-helper = AgentIdentity(persist=False)  # a second identity, kept in memory only
+store = EncryptedFileKeyStore(password="lesson-only")
+owner = AgentIdentity.from_store(open("owner-did.txt").read(), store)
+helper = AgentIdentity.from_store(open("helper-did.txt").read(), store)
 
 # The owner shares one thing: reading customer 42.
 grant = owner.delegate(
@@ -362,7 +403,7 @@ asyncio.run(main())
 
 | New thing | What it does |
 |---|---|
-| `AgentIdentity(persist=False)` | A second identity for the helper, kept in memory only. The helper is not in the rules file. Its permission comes from the grant. |
+| `from_store(..., store)` | Loads the owner and the helper. No rule names the helper. Its permission comes from the grant. |
 | `owner.delegate(..., to=helper.did)` | The owner signs a grant: the helper may read customer 42, and nothing else. |
 | `parent_credential=grant` | The helper signs under that grant. The server checks the helper's signature, the grant, and that the grant came from a root. |
 
@@ -375,19 +416,21 @@ python helper.py
 Expected output (your DIDs will be different):
 
 ```
-vouch.AgentIdentity minted identity did:key:z6MkiHndtxmsFR9eFnpBHSjhytg4MRWqXjMvoe3T69uVrEqa (did:key, in memory only, not persisted). It is lost when this process exits; call agent.save(...) or set a store/password to keep it.
-Vouch Protocol: guarding 'customers' (target=customers, policy=vouch-policy.json, issuers=0, roots=1, chain=required, replay=memory)
-ALLOW  did:key:z6MkiHndtxmsFR9eFnpBHSjhytg4MRWqXjMvoe3T69uVrEqa  read_customer  customers/42 args=sha256:1869d7833cb920d1
+Vouch Protocol: guarding 'customers' (target=customers, policy=vouch-policy.json, issuers=2, roots=1, chain=required, replay=memory)
+Vouch Protocol: the post-quantum proof of the grant from did:key:z6MkikYnEgLParK9q2t7RseJVuUgLyy2eTJXQnb9rXzFGSMe was not checked here, because that issuer's key is not at hand. Whoever receives the call checks it.
+ALLOW  did:key:z6MkpeKGQd8dp3wTSWJFGujr9up1CCh2ey7waR3HoxYL9N7J  read_customer  customers/42 args=sha256:1869d7833cb920d1
 5. helper reads customer 42: Ada Lovelace
-6. helper reads customer 7: not signed: Delegation violates resource-narrowing rule: child resource 'customers/7' is not a sub-resource of parent 'customers/42'
-7. helper deletes customer 42: not signed: Delegation violates the non-expansion rule: the child is broader than the parent grant on 'action'
-DENY   did:key:z6MkiHndtxmsFR9eFnpBHSjhytg4MRWqXjMvoe3T69uVrEqa  delete_customer  customers/42 args=sha256:1869d7833cb920d1  no matching rule
-8. helper deletes, with a grant for it: {"error":"refused","reason":"no matching rule","tool":"delete_customer"}
+6. helper reads customer 7: not signed: Delegation violates resource-narrowing rule: child resource 'customers/7' is not a sub-resource of parent 'customers/42'. You asked to sign for 'customers/7', and the grant you sign under covers only 'customers/42'. Sign for a resource inside the grant, or ask whoever gave you the grant for a wider one
+7. helper deletes customer 42: not signed: Delegation violates the non-expansion rule: the child is broader than the parent grant on 'action'. This asks for more than the grant you sign under allows, on 'action'. Ask for no more than the grant allows, or ask whoever gave you the grant for a wider one
+Vouch Protocol: the post-quantum proof of the grant from did:key:z6MkikYnEgLParK9q2t7RseJVuUgLyy2eTJXQnb9rXzFGSMe was not checked here, because that issuer's key is not at hand. Whoever receives the call checks it.
+DENY   did:key:z6MkpeKGQd8dp3wTSWJFGujr9up1CCh2ey7waR3HoxYL9N7J  sha256:f104742c3ad012e4  sha256:09eccda431d8865a args=sha256:1869d7833cb920d1  no matching rule
+Vouch Protocol: a call to the listed tool 'delete_customer' was refused: no rule in the policy (/home/you/vouch-lesson/vouch-policy.json) allows it for the caller. If it should be allowed, add the action 'delete_customer' to a rule for that identity there
+8. helper deletes, with a grant for it: {"error":"refused","reason":"no matching rule","tool":"delete_customer","help":"This tool exists, but the server's policy does not allow this identity to use it on this target. Ask the owner of this server whether it should be allowed."}
 ```
 
 How to read it:
 
-- The first line says the helper's identity lives in memory only. That is what `persist=False` asks for.
+- The "was not checked here" line comes from the helper's side. The helper does not hold the owner's second key. The server does, and it checks it.
 - Call 5: the helper reads customer 42, which the owner shared.
 - Calls 6 and 7: customer 7 and deleting were not shared, so the helper cannot even sign them. Nothing is sent.
 - Call 8: the owner shares deleting too, and the server still refuses. The rules do not allow deleting, for anyone. A grant can only make a permission smaller.
@@ -402,12 +445,13 @@ You now have a server that checks every call, and rules that hold for everyone.
 | `error: externally-managed-environment` | Your system Python does not allow installs. | Make and activate a private environment, as in Step 1. |
 | `ensurepip is not available` when you make the environment | On Ubuntu and Debian, the part of Python that makes environments is a separate package. | Install the package the message names, such as `sudo apt install python3.12-venv`, then do Step 1 again. |
 | `vouch: command not found` | The environment is not active in this terminal. | Run `source .venv/bin/activate` again. |
-| `Error: vouch-policy.json already exists` | You ran Step 3 before. | Add `--force` to replace the file. |
+| `Error: vouch-policy.json already exists` | You ran Step 3 before. | Add `--force` to replace the file, then run the `vouch trust` commands again. |
 | `PolicyError: no policy file` | The server cannot find `vouch-policy.json`. | Run the client in the folder that has the file, or do Step 3. |
 | `"reason":"no credential"` | The call carried no signature. | Sign the call and send it in `meta`, as in Step 5. |
 | `"reason":"no matching rule"` | The signature is fine, and the rules do not allow this action on this resource. | Allow it in the rules, then restart the server. |
 | `"reason":"credential does not match request"` | The call was signed for something else: another tool, another customer, or another target. The `detail` says which. | Sign for exactly this call. The target is the `--target` name. |
 | `"reason":"untrusted issuer"` | The signer is not a root and has no grant from one. | Sign as the owner, or under the owner's grant. |
+| `"reason":"credential did not verify"` | A signature could not be checked. Often the server was not given the signer's second public key. | Run the `vouch trust --mldsa-key` command for that signer, then start the server again. |
 | `"reason":"credential already used"` | Each credential works once. | Sign again for each call. |
 | `Delegation violates ...` when signing | The grant does not cover this call. | Ask the owner for a grant that covers it. |
 | You changed the rules and nothing changed | The server reads the rules only when it starts. | Stop the server and start it again. |

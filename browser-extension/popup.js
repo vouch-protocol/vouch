@@ -75,15 +75,6 @@ document.getElementById('save-settings').addEventListener('click', async () => {
         vouch_is_pro: displayName ? true : false,  // Auto-enable pro if name is set
     });
 
-    // Bridge token: only sent when the box was filled in; kept in extension
-    // storage by the background script, never exposed to a web page.
-    const tokenBox = document.getElementById('bridge-token');
-    if (tokenBox && tokenBox.value.trim()) {
-        await chrome.runtime.sendMessage({ action: 'setBridgeToken', token: tokenBox.value });
-        tokenBox.value = '';
-        tokenBox.placeholder = 'Token saved (paste a new one to replace)';
-    }
-
     const btn = document.getElementById('save-settings');
     btn.textContent = '✅ Saved!';
     setTimeout(() => {

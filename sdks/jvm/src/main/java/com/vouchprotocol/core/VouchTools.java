@@ -37,6 +37,11 @@ public final class VouchTools {
         return rule("toolDigest", members, false);
     }
 
+    /**
+     * Whether a set of tools can read private data, take in strange text and send things out
+     * ("capabilities", or a "credential": the JSON text of a credential, a grant or a grant chain).
+     * Throws when the credential cannot be read in full, or names nothing.
+     */
     public static Map<String, Object> analyzeTrifecta(Map<String, ?> members) {
         return rule("trifecta", members, false);
     }

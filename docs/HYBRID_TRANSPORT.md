@@ -169,7 +169,7 @@ from vouch import Signer, generate_identity
 from vouch.profiles.transport import TransportManager, build_envelope
 
 kp = generate_identity(domain="agent.example.com")
-signer = Signer(private_key=kp.private_key_jwk, did=kp.did)
+signer = Signer.from_keypair(kp)
 
 credential = signer.sign(intent={
     "action": "settle_invoice",

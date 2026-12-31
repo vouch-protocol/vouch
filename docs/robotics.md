@@ -6,7 +6,7 @@ built on the existing Vouch primitives, so they verify with the cross-language
 SDKs. These are formats plus references; hosted storage and fleet-scale services
 are out of scope.
 
-The examples below are in Python, but all twenty-one capabilities are implemented in
+The examples below are in Python, but every capability is implemented in
 Python (`vouch.profiles.robotics`), TypeScript (`packages/sdk-ts/src/robotics`), Go
 (`go-sidecar/robotics`), and the Rust core (`core/vouch-core`, module `robotics`),
 which flows to the Swift, Kotlin/JVM, .NET, C/C++, and WebAssembly wrappers. A
@@ -26,6 +26,13 @@ Every robot credential is signed with two proofs by default: an `eddsa-jcs-2022`
 - It needs the issuer's ML-DSA key (`mldsa_keys={did: key}`, TypeScript `mldsaKeys`). A proof set is refused without it, unless the check says `require_post_quantum=False`.
 - A credential with the Ed25519 proof alone is refused, unless the check says `require_post_quantum=False`. It is refused even then when the issuer's ML-DSA key is known, because the ML-DSA proof was dropped.
 - With the key, both proofs must hold.
+
+A did:key names only the Ed25519 key, so the checker is given each signer's ML-DSA key. The examples below call that map `mldsa_keys`:
+
+```python
+# one entry for every signer whose records you check
+mldsa_keys = {signer.did: signer.public_key_mldsa_multikey()}
+```
 
 **Referring to a signed record.** Some records name another signed record: a wear attestation's `prevProof` names the previous attestation, a consent evidence's `consentTokenRefs` name the consent tokens, and a handover acknowledgement's `handoverRef` names the handover. The reference is:
 
@@ -48,7 +55,7 @@ from vouch.profiles.robotics import SoftwareRootOfTrust, mint_robot_identity, ve
 
 root = SoftwareRootOfTrust(kind="TPM")          # reference; a TPM/secure-element backend subclasses HardwareRootOfTrust
 cred = mint_robot_identity(robot_signer, root, make="Acme", model="AR-7", serial="SN-123")
-ok, subject = verify_robot_identity(cred, robot_public_key)
+ok, subject = verify_robot_identity(cred, robot_public_key, mldsa_keys=mldsa_keys)
 ```
 
 `HardwareRootOfTrust` is the interface a TPM- or secure-element-backed
@@ -68,7 +75,7 @@ from vouch.profiles.robotics import build_provenance_attestation, verify_provena
 att = build_provenance_attestation(builder_signer, robot_did=robot,
         model_name="OpenVLA-7B", weights_hash="u...", safety_policy="u...",
         config=runtime_config, version="2.1.0", supersedes=prev_id)
-ok, subject = verify_provenance_attestation(att, builder_public_key, config=runtime_config)
+ok, subject = verify_provenance_attestation(att, builder_public_key, config=runtime_config, mldsa_keys=mldsa_keys)
 ```
 
 `configHash` is the multibase SHA-256 of the JCS-canonical config, reproducible
@@ -124,13 +131,14 @@ broader than what either side grants.
 ```python
 from vouch.profiles.robotics import build_hello, build_accept, verify_accept, build_confirm, verify_confirm, TrustPolicy
 
-hello = build_hello(robot_a_signer, proposed_scope=["lift", "carry"])
+hello = build_hello(robot_a_signer, proposed_scope=["lift", "carry"], peer_did=robot_b_did)
 accept = build_accept(robot_b_signer, hello=hello, hello_public_key=a_pub,
                       policy=TrustPolicy(trusted_domains={"robot-a.example.com"}),
-                      offered_scope=["carry", "weld"])
-ok, session = verify_accept(accept, b_pub, hello=hello, expected_nonce=hello["nonce"])   # session.scope == ["carry"]
+                      offered_scope=["carry", "weld"], mldsa_keys=mldsa_keys)
+ok, session = verify_accept(accept, b_pub, hello=hello, expected_nonce=hello["nonce"],
+                            mldsa_keys=mldsa_keys)                              # session.scope == ["carry"]
 confirm = build_confirm(robot_a_signer, session=session)
-verify_confirm(confirm, a_pub, accept=accept)
+verify_confirm(confirm, a_pub, accept=accept, mldsa_keys=mldsa_keys)
 ```
 
 ## 5.5 Black box and kill switch (`vouch.profiles.robotics.blackbox`)
@@ -142,16 +150,19 @@ verifiable emergency-stop record; with an authority allowlist, only an attested
 authority can trigger it.
 
 ```python
+import os
 from vouch.profiles.robotics import BlackBoxLog, open_entry, verify_blackbox_chain
 from vouch.profiles.robotics import build_killswitch_credential, verify_killswitch_credential
 
-log = BlackBoxLog(key=os.urandom(32))
+key = os.urandom(32)                                # keep this secret
+log = BlackBoxLog(key=key)
 log.append("FAULT", {"code": "E12"})
 ok, _ = verify_blackbox_chain(log.entries())        # verifiable without the key
 payload = open_entry(log.entries()[0], key)          # only the key opens the payload
 
 stop = build_killswitch_credential(authority_signer, target=robot_did, reason="human in path")
-ok, subject = verify_killswitch_credential(stop, authority_pub, trusted_authorities={authority_did})
+ok, subject = verify_killswitch_credential(stop, authority_pub, trusted_authorities={authority_did},
+                                           mldsa_keys=mldsa_keys)
 ```
 
 Long logs: a black-box, safety or perception log check, or a fork check, reads up to 64 MiB and 1,000,000 entries in one call by default. An operator can raise that in `vouch-policy.json` with `robotics.maxInputBytes` and `robotics.maxItems`, up to 1 GiB and 50,000,000 entries (256 MiB in the browser build, where memory is smaller). For anything longer, Vouch Protocol checks the log in segments: `verify_log_stream` and `check_no_fork_stream` read a JSON Lines file or an iterator one piece at a time, carry a small state from one piece to the next, and give the same verdict as checking the whole log at once. The fork check reads embodiments in `validFrom` order, and a state saved between runs should be sealed with a 32-byte `state_key`.
@@ -170,7 +181,7 @@ passport = build_passport(robot_signer, robot_did=robot, make="Acme", model="AR-
                           owner=owner_did, authorized_actions=["carry", "scan"],
                           certification="CE-2026-001", status="active")
 uri = encode_passport(passport)                      # put this in a QR or NFC tag
-ok, summary = verify_passport(uri, robot_public_key) # offline check of owner/actions/standing
+ok, summary = verify_passport(uri, robot_public_key, mldsa_keys=mldsa_keys) # offline check
 ```
 
 Interop vector: `test-vectors/robotics/vector.json` pins the hardware-root binding
@@ -189,7 +200,7 @@ fresh and in-envelope heartbeat exists, inverting "trusted until revoked" to
 ```python
 from vouch.profiles.robotics import MotionCollector, build_robot_heartbeat, is_live
 
-col = MotionCollector(scope=scope["physicalScope"])
+col = MotionCollector(scope=scope)                    # the physicalScope from 5.3
 col.record(force_n=12.0, speed_mps=0.4, near_humans=True, zone="cell-3", time_hm="10:00")
 hb = build_robot_heartbeat(robot_signer, session_id="sess-1", interval_index=0,
                            motion_digest=col.digest(), interval_seconds=30)
@@ -278,15 +289,17 @@ from vouch.profiles.robotics import (
 authority = generate_identity(domain="plant-ops.example.com")
 authority_signer = Signer.from_keypair(authority)
 authority_keys = {authority.did: authority.public_key_jwk}   # pre-distributed to the robot
+mldsa_keys = {authority.did: authority_signer.public_key_mldsa_multikey()}   # and this one
 robot = "did:web:robot-7.example.com"
 
 lease = build_delegation_lease(authority_signer, robot_did=robot, lease_id="shift-42",
                                scope={"maxForceN": 80.0, "allowedZones": ["cell-3"]},
                                valid_seconds=3600)
-ok, subject = verify_delegation_lease(lease, authority_keys, expected_robot=robot)   # offline
+ok, subject = verify_delegation_lease(lease, authority_keys, expected_robot=robot,
+                                      mldsa_keys=mldsa_keys)   # offline
 assert ok
 assert lease_permits(subject, PhysicalAction(force_n=40.0, zone="cell-3"), lease,
-                     public_key=authority_keys)
+                     public_key=authority_keys, mldsa_keys=mldsa_keys)
 ```
 
 ## 5.12 Physical quorum (`vouch.profiles.robotics.physical_quorum`)
@@ -301,7 +314,8 @@ from vouch.profiles.robotics import build_action_approval, verify_action_authori
 
 approvals = [build_action_approval(a, action_id="weld-7", robot_did=robot) for a in approvers]
 authorized, who = verify_action_authorization(approvals, action_id="weld-7", robot_did=robot,
-                                              approver_keys=approver_keys, threshold=2)
+                                              approver_keys=approver_keys, threshold=2,
+                                              mldsa_keys=mldsa_keys)
 ```
 
 ## 5.13 Lifecycle and decommissioning (`vouch.profiles.robotics.lifecycle`)
@@ -382,11 +396,16 @@ ownership custody chain: there one body passes between owners, here one mind pas
 between bodies.
 
 ```python
+from datetime import datetime, timedelta, timezone
 from vouch.profiles.robotics import build_embodiment, verify_continuity_chain, check_no_fork
 
-a = build_embodiment(agent, agent_did=agent_did, body_did="body-a", body_hardware_root="uA", valid_seconds=3600)
-b = build_embodiment(agent, agent_did=agent_did, body_did="body-b", body_hardware_root="uB", from_body="body-a")
-ok, current_body = verify_continuity_chain([a, b], agent_public_key)
+# The agent leaves body-a at the moment it enters body-b, so the two never overlap.
+start = datetime.now(timezone.utc) - timedelta(hours=1)
+a = build_embodiment(agent, agent_did=agent_did, body_did="body-a", body_hardware_root="uA",
+                     embodied_at=start, valid_seconds=3600)
+b = build_embodiment(agent, agent_did=agent_did, body_did="body-b", body_hardware_root="uB",
+                     from_body="body-a", embodied_at=start + timedelta(hours=1), valid_seconds=3600)
+ok, current_body = verify_continuity_chain([a, b], agent_public_key, mldsa_keys=mldsa_keys)
 no_fork, _ = check_no_fork([a, b])
 ```
 
@@ -418,7 +437,7 @@ h2 = build_handoff(robot_b, task_id="tote-42", from_actor=robot_a_did, to_actor=
                    condition="damaged", release=r2, prev_handoff_id=h1["id"])
 ok, current_holder = verify_handoff_chain(
     [h1, h2], {picker_did: picker_key, robot_a_did: a_key, robot_b_did: b_key},
-    task_id="tote-42", origin_actor=picker_did)
+    task_id="tote-42", origin_actor=picker_did, mldsa_keys=mldsa_keys)
 change = locate_condition_change([h1, h2])
 ```
 
@@ -444,7 +463,8 @@ from vouch.profiles.robotics import build_access_grant, build_access_request, au
 
 grant = build_access_grant(operator, robot_did=robot_did, resource="door-3", operations=["open", "close"], zone="cell-3", valid_seconds=3600)
 request = build_access_request(robot, robot_did=robot_did, resource="door-3", operation="open", zone="cell-3")
-result = authorize_access(grant, request, operator_key, robot_key, seen_nonces=seen_nonces)   # seen_nonces: a set you keep, so a request is accepted once
+result = authorize_access(grant, request, operator_key, robot_key, seen_nonces=seen_nonces,
+                          mldsa_keys=mldsa_keys)   # seen_nonces: a set you keep, so a request is accepted once
 ```
 
 The open layer is signed grants and requests, offline authorization, and shrink-only
@@ -469,7 +489,7 @@ from vouch.profiles.robotics import build_fused_attestation, verify_fused_attest
 
 inputs = [hash_frame(cam), hash_frame(lidar), hash_frame(radar)]
 att = build_fused_attestation(robot, robot_did=robot_did, fusion_method="occupancy-grid-v1", input_frame_hashes=inputs, fused_output=world_model)
-ok, subject = verify_fused_attestation(att, robot_key, fused_output=world_model)
+ok, subject = verify_fused_attestation(att, robot_key, fused_output=world_model, mldsa_keys=mldsa_keys)
 inputs_ok, missing = verify_fusion_inputs(att, perception_log.entries())
 ```
 
@@ -492,7 +512,7 @@ from vouch.profiles.robotics import build_wear_attestation, verify_wear_chain, a
 
 w1 = build_wear_attestation(robot, robot_did=robot_did, wear_level=0.1)
 w2 = build_wear_attestation(robot, robot_did=robot_did, wear_level=0.3, prev_proof=proof_reference(w1))
-ok, latest = verify_wear_chain([w1, w2], robot_key)
+ok, latest = verify_wear_chain([w1, w2], robot_key, mldsa_keys=mldsa_keys)
 narrowed = attenuate_for_wear(full_scope, latest["wearLevel"])
 ```
 
@@ -518,7 +538,8 @@ from vouch.profiles.robotics import hash_capture, build_consent_token, build_con
 ch = hash_capture(frame)
 token = build_consent_token(person, bystander_did=person_did, capture_hash=ch, robot_did=robot_did, valid_seconds=3600)
 ev = build_consent_evidence(robot, robot_did=robot_did, capture_hash=ch, basis="explicit-consent", consent_tokens=[token])
-ok, subject = verify_consent_evidence(ev, robot_key, capture=frame, consent_tokens=[token], bystander_keys={person_did: person_key})
+ok, subject = verify_consent_evidence(ev, robot_key, capture=frame, consent_tokens=[token], bystander_keys={person_did: person_key},
+                                      mldsa_keys=mldsa_keys)
 ```
 
 The open layer is the cryptographic binding of a consent basis to a capture and its
@@ -620,7 +641,7 @@ from vouch.profiles.robotics import capture_presence_attestation, verify_presenc
 att = capture_presence_attestation(node, peer_did=peer, nonce=n,
     claimed_position=[100, 0, 0], range_sensor=my_radio, tolerance_m=1.0)
 # on the verifier: check against its own live position
-ok, subject = verify_presence_live(att, peer_key, nav=my_gnss, expected_nonce=n)
+ok, subject = verify_presence_live(att, peer_key, nav=my_gnss, expected_nonce=n, mldsa_keys=mldsa_keys)
 ```
 
 ## Who counts, and what a permission names

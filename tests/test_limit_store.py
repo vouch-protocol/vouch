@@ -787,10 +787,10 @@ def test_a_lock_that_outlasts_the_wait_writes_nothing_and_says_so(tmp_path):
     store = FileLimitStore(tmp_path / "l.json", wait_seconds=0.3)
     assert store.swap("k", None, "a", None) is True
     with _held(tmp_path):
-        started = time.monotonic()
+        started = time.perf_counter()  # monotonic() moves in 16 ms steps on Windows
         with pytest.raises(LimitStoreError) as busy:
             store.swap("k", "a", "b", None)
-        assert 0.3 <= time.monotonic() - started < 10
+        assert 0.3 <= time.perf_counter() - started < 10
         # The refusal every language gives for it.
         assert busy.value.reason == "limit_store_unavailable"
         assert str(tmp_path / "l.json") in str(busy.value)

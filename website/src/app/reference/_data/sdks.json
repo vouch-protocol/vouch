@@ -5140,7 +5140,7 @@
             },
             {
               "signature": "public static JsonObject AnalyzeTrifecta(JsonObject members)",
-              "summary": ""
+              "summary": "Whether a set of tools can read private data, take in strange text and send things out (\"capabilities\", or a \"credential\": the JSON text of a credential, a grant or a grant chain). Throws when the credential cannot be read in full, or names nothing."
             },
             {
               "signature": "public static JsonObject ScanText(string text)",
@@ -5983,7 +5983,7 @@
         }
       ],
       "memberCount": 1182,
-      "undocumented": 204
+      "undocumented": 203
     },
     {
       "id": "jvm",
@@ -12183,7 +12183,7 @@
             },
             {
               "signature": "public static Map<String, Object> analyzeTrifecta(Map<String, ?> members)",
-              "summary": ""
+              "summary": "Whether a set of tools can read private data, take in strange text and send things out (\"capabilities\", or a \"credential\": the JSON text of a credential, a grant or a grant chain). Throws when the credential cannot be read in full, or names nothing."
             },
             {
               "signature": "public static Map<String, Object> scanText(String text)",
@@ -12282,7 +12282,7 @@
         }
       ],
       "memberCount": 1357,
-      "undocumented": 124
+      "undocumented": 123
     },
     {
       "id": "swift",
@@ -17033,7 +17033,7 @@
             },
             {
               "signature": "public static func analyzeTrifecta(_ m: Members) throws -> Members",
-              "summary": ""
+              "summary": "Whether a set of tools can read private data, take in strange text and send things out (\"capabilities\", or a \"credential\": the JSON text of a credential, a grant or a grant chain). Throws when the credential cannot be read in full, or names nothing."
             },
             {
               "signature": "public static func scanText(_ text: String) throws -> Members",
@@ -17876,7 +17876,7 @@
         }
       ],
       "memberCount": 1091,
-      "undocumented": 290
+      "undocumented": 289
     }
   ],
   "released": {

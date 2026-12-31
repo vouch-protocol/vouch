@@ -25,13 +25,15 @@ export default function PrivacyPage() {
                     <p>
                         Vouch Protocol&trade; is an open-source specification and reference implementation. The
                         software is Apache 2.0; the protocol is W3C-track. When you visit vouch-protocol.org, you&apos;re
-                        looking at our marketing and documentation surface plus an AI assistant. Three surfaces
-                        collect data:
+                        looking at our marketing and documentation surface plus an AI assistant. This page
+                        covers five things that collect data:
                     </p>
                     <ul>
                         <li><strong>The website itself</strong> (static pages): uses Google Analytics and Cloudflare Web Analytics to measure visits. Google Analytics sets cookies in your browser. Cloudflare Web Analytics does not. Details are just below this list.</li>
                         <li><strong>The Vouch Protocol AI Assistant chat</strong> (the panel at <code>/ask</code> and the floating widget): logs as described below.</li>
                         <li><strong>The AI email assistant</strong> (replies to <code>ask@vouch-protocol.com</code>): processes your message via Gemini and replies via Resend.</li>
+                        <li><strong>The browser extension</strong> (Chrome and Edge): sends data when you sign text, and when it checks a short link on a page.</li>
+                        <li><strong>The short-link service</strong> (<code>vch.sh</code> and <code>api.vouch-protocol.com</code>): stores what was signed, so that others can check it.</li>
                     </ul>
                     <p>
                         Google Analytics loads on every page of the website. It sets two first-party cookies
@@ -101,11 +103,53 @@ export default function PrivacyPage() {
                     </p>
                 </Section>
 
+                <Section title="What the browser extension and short links send and keep">
+                    <p>
+                        When you sign text with the browser extension, four things are sent to{' '}
+                        <code>api.vouch-protocol.com</code>: the text you selected, the email address of the account
+                        your browser is signed in to, your public key and the signature. The service stores them
+                        with the date, the end date and a short fingerprint of your key, so that others can check
+                        the signature.
+                    </p>
+                    <p>
+                        Anyone who has the short link (<code>vch.sh/&lt;id&gt;</code>) can read the text and your
+                        email address. So sign only text you are happy to share. It is kept for 365 days.
+                    </p>
+                    <p>
+                        On web pages, the extension looks for signed blocks. This happens on your computer. When a
+                        block has a Vouch Protocol link (such as <code>vch.sh/&lt;id&gt;</code>), the extension asks{' '}
+                        <code>api.vouch-protocol.com</code> for that signature by its ID, without a click from you. It
+                        does not send the page&apos;s address or the page&apos;s text. On Gmail and some
+                        banking and sign-in pages it runs only after you sign text there.
+                    </p>
+                    <p>
+                        The service runs on Cloudflare and sees your IP address, as any website does. To limit abuse,
+                        it keeps a scrambled (hashed) form of the address for about 2 hours after you sign or register
+                        a paper.
+                    </p>
+                    <p>
+                        The service can also register a paper. It stores the paper&apos;s fingerprint (SHA-256), the
+                        author and signer names, and the title and signature if given. Anyone with the link can read
+                        these. Paper records have no end date.
+                    </p>
+                    <p>
+                        Your private key stays on your computer. Your browser also keeps your keys, your display
+                        name and the people you trust (email address, public key, the site where you trusted them,
+                        and when). Until you close it, it keeps key warnings for your open tabs. The badge shows
+                        the signed text and the signer&apos;s email address inside the web page, so that website can see
+                        them. The extension has no ads and no analytics.
+                    </p>
+                    <p>
+                        To ask for a signature or a paper record to be deleted, email{' '}
+                        <a className="text-burgundy" href="mailto:privacy@vouch-protocol.com">privacy@vouch-protocol.com</a>.
+                    </p>
+                </Section>
+
                 <Section title="Third parties that touch your data">
                     <ul>
                         <li><strong>Google (Gemini API)</strong>: processes your question to generate a reply. Subject to <a className="text-burgundy" href="https://ai.google.dev/gemini-api/terms">Gemini API terms</a>. We use the free tier; queries may be used by Google to improve their models per Google&apos;s policy.</li>
                         <li><strong>Google (Analytics)</strong>: measures visits to the website, as described under &quot;What we run&quot;. Subject to <a className="text-burgundy" href="https://policies.google.com/privacy">Google&apos;s privacy policy</a>. Google explains how it uses data from sites that use its services at <a className="text-burgundy" href="https://policies.google.com/technologies/partner-sites">policies.google.com/technologies/partner-sites</a>.</li>
-                        <li><strong>Cloudflare</strong>: routes traffic, runs the email worker, terminates TLS, and measures page views and loading speed through Web Analytics, as described under &quot;What we run&quot;. Subject to <a className="text-burgundy" href="https://www.cloudflare.com/privacypolicy/">Cloudflare&apos;s privacy policy</a>.</li>
+                        <li><strong>Cloudflare</strong>: routes traffic, runs the email worker and the short-link service, stores its records, terminates TLS, and measures page views and loading speed through Web Analytics, as described under &quot;What we run&quot;. Subject to <a className="text-burgundy" href="https://www.cloudflare.com/privacypolicy/">Cloudflare&apos;s privacy policy</a>.</li>
                         <li><strong>Fly.io</strong>: hosts the Vouch Protocol AI Assistant backend in Mumbai. Standard Fly data-handling.</li>
                         <li><strong>Resend</strong>: sends email replies. Subject to <a className="text-burgundy" href="https://resend.com/legal/privacy-policy">Resend privacy policy</a>.</li>
                         <li><strong>GitHub Pages</strong>: serves the static parts of this website.</li>
@@ -116,7 +160,9 @@ export default function PrivacyPage() {
                     <ul>
                         <li>Chat interaction logs: indefinitely while we are actively maintaining the AI assistant; we will purge logs older than 24 months on a rolling basis once the protocol stabilises</li>
                         <li>Email worker logs: 30 days, then Cloudflare expires them</li>
-                        <li>Vouch credentials we publish at <code>vch.sh/&lt;id&gt;</code>: as long as you (the creator) request, up to the free-tier expiry (1 year) or indefinitely for Pro-tier credentials</li>
+                        <li>Signatures behind short links (<code>vch.sh/&lt;id&gt;</code>): 365 days for every new one</li>
+                        <li>Paper records: no end date</li>
+                        <li>Hashed IP address used to limit signing and registering: about 2 hours</li>
                     </ul>
                 </Section>
 
@@ -128,7 +174,7 @@ export default function PrivacyPage() {
                         <li><strong>Request your data</strong>: email <a className="text-burgundy" href="mailto:privacy@vouch-protocol.com">privacy@vouch-protocol.com</a>. We can&apos;t look up a specific person without an identifier you provide, but if you tell us a session ID, IP prefix, or approximate timestamp, we can return what&apos;s in our logs.</li>
                         <li><strong>Request deletion</strong>: same address. We delete on next request and confirm.</li>
                         <li><strong>Skip the chat</strong>: every page on this site reads fine without it. The chat is optional.</li>
-                        <li><strong>Verify our claims</strong>: the source code is at <a className="text-burgundy" href="https://github.com/vouch-protocol/vouch">github.com/vouch-protocol/vouch</a>. The logging logic is in <code>website-agent/backend/vouch_agent/interactions.py</code> and is open for inspection.</li>
+                        <li><strong>Verify our claims</strong>: the source code is at <a className="text-burgundy" href="https://github.com/vouch-protocol/vouch">github.com/vouch-protocol/vouch</a>. The logging logic is in <code>website-agent/backend/vouch_agent/interactions.py</code>, the short-link service in <code>cloudflare-worker/src/worker.js</code> and the extension in <code>browser-extension/</code>. All are open for inspection.</li>
                     </ul>
                 </Section>
 
@@ -155,7 +201,7 @@ export default function PrivacyPage() {
                     <p>
                         We&apos;ll update this page when our practices change. For material changes, we&apos;ll also
                         publish a note in the blog and (if you&apos;ve given us your email) drop you a line. Last
-                        substantive update: 2026-11-28.
+                        substantive update: 2026-12-31.
                     </p>
                 </Section>
 

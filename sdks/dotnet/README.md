@@ -455,7 +455,9 @@ await pay("{\"invoice\":\"42\",\"cost\":10}");
 using System;
 
 var boss = AgentIdentity.Create();   // the caller
-var rules = new Rules(target: "crm", issuers: boss.Did).Allow("read_customer", resource: "customers/**");
+var rules = new Rules(target: "crm", issuers: boss.Did)
+    .TrustKey(boss)                                // both public keys of the caller
+    .Allow("read_customer", resource: "customers/**");
 var registry = new RevocationRegistry();           // DIDs you revoked
 registry.Revoke("did:web:gone.example");
 
@@ -485,7 +487,7 @@ Console.WriteLine(policy.CheckRules(boss.Did, "read_customer", "crm", "customers
 Console.WriteLine(Vouch.HelpFor(GuardReason.AlreadyUsed));
 
 // only accept a call that comes from the workload the agent is bound to (`vouch bind` writes the file)
-var meshGate = new Guard(new Rules(target: "crm", issuers: bound.Did).Allow("read_customer", resource: "customers/**"),
+var meshGate = new Guard(new Rules(target: "crm", issuers: bound.Did).TrustKey(bound).Allow("read_customer", resource: "customers/**"),
     new GuardOptions { Spiffe = SpiffeBindings.FromFile(bindingsFile) });
 Decision fromMesh = meshGate.Check(boundCredential, new Call("read_customer", "customers/7")
 {
@@ -779,6 +781,7 @@ var helper = AgentIdentity.Create();
 
 var limited = new Rules(target: "crm", trustedRoot: boss.Did,
         sections: new JsonObject { ["credential"] = new JsonObject { ["maxGrantLifetime"] = "1h" } })
+    .TrustKey(boss).TrustKey(helper)
     .Allow("read", resource: "customers/**", except: new[] { "customers/vip/**" });
 var door = new Guard(limited);
 

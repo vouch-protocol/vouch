@@ -184,24 +184,28 @@ describe('the folder is the one every language counts in', { timeout: SLOW }, ()
     expect(fs.existsSync(lock)).toBe(false);
   });
 
-  it('counts nothing once its lock is another one', () => {
+  it('starts again once its lock is another one', () => {
     const store = new FileJobStore(COUNTER.storeId, { create: true });
     const step = COUNTER.steps.find((s: { check: JobCheck }) => s.check.kind !== 'free');
     const line = path.join(store.folder, 'lines', (step.check.takes as { keyHex: string }[])[0].keyHex);
     const lock = path.join(line, '.vouch-job.lock');
     const nodeFs = process.getBuiltinModule('node:fs');
     const real = nodeFs.writeFileSync.bind(nodeFs);
-    // While the new count is written, the lock becomes another take's.
+    // While the new count is written, another take has a turn of its own.
+    let turns = 0;
     const spy = vi.spyOn(nodeFs, 'writeFileSync').mockImplementation((file, data, options) => {
-      if (typeof file === 'number' && String(data).startsWith('{"n":')) real(lock, 'another@take\n');
+      if (typeof file === 'number' && String(data).startsWith('{"n":') && ++turns === 1) {
+        fs.unlinkSync(lock);
+        real(path.join(line, 'count'), '{"n":4,"total":0}');
+      }
       return real(file, data, options);
     });
     const late = store.take(step.check, step.arguments, step.now);
     spy.mockRestore();
-    expect(late.answer).toBe('unavailable');
-    expect(late.why).toContain('Nothing was changed');
-    expect(fs.readFileSync(lock, 'utf8')).toBe('another@take\n');
-    expect(fs.readdirSync(line).sort()).toEqual(['.vouch-job.lock', 'v']);
+    expect(late.answer).toBe('allowed');
+    expect(turns).toBe(2);
+    expect(JSON.parse(fs.readFileSync(path.join(line, 'count'), 'utf8')).n).toBe(5);
+    expect(fs.readdirSync(line).sort()).toEqual(['count', 'v']);
   });
 });
 

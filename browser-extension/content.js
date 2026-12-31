@@ -19,23 +19,33 @@ const B64_KEY_RE = '[A-Za-z0-9_-]{43,44}';      // 32 bytes, base64url
 const B64_SIG_RE = '[A-Za-z0-9_-]{86,88}';      // 64 bytes, base64url
 const HEX_KEY_RE = '[a-fA-F0-9]{64}';
 const HEX_SIG_RE = '[a-fA-F0-9]{128}';
-const SHORT_URL_RE = 'https://[A-Za-z0-9.-]{1,253}/v/[A-Za-z0-9]{4,32}';
+// Links to our own service, the only ones a block may name: the short link and
+// the two older addresses. The ID is the one group.
+const LINK_RE = '(?:https://)?(?:vch\\.sh/|v\\.vouch-protocol\\.com/(?:p/)?|vouch-protocol\\.com/v/)' +
+    '([A-Za-z0-9]{4,32})(?![A-Za-z0-9_-])';
+// The signed text of a [Signed] block. It never runs into the next block.
+const TEXT_RE = '((?:(?!\\[Signed\\])[\\s\\S])*?)';
 
-// Detection patterns for different signature formats
+// Detection patterns for the block formats the extension has copied
 const PATTERNS = {
+    // Current short format: ✅ Signed by NAME 🔗 link. NAME is not checked and
+    // not used: who signed comes from the record the link points at.
+    badge: new RegExp(`✅\\s*Signed\\s+by\\s[^\\n]{1,254}?\\s*🔗\\s*${LINK_RE}`),
     // Short URL format: [Signed] ... By: email 🔗 url
-    short: new RegExp(`\\[Signed\\]\\s*([\\s\\S]*?)\\s*---\\s*By:\\s*(${EMAIL_RE})\\s*🔗\\s*(${SHORT_URL_RE})`),
+    short: new RegExp(`\\[Signed\\]\\s*${TEXT_RE}\\s*---\\s*By:\\s*(${EMAIL_RE})\\s*🔗\\s*${LINK_RE}`),
     // Base64 format: [Signed] ... By: email Key: base64 Sig: base64
-    base64: new RegExp(`\\[Signed\\]\\s*([\\s\\S]*?)\\s*---\\s*By:\\s*(${EMAIL_RE})\\s*Key:\\s*(${B64_KEY_RE})\\s*Sig:\\s*(${B64_SIG_RE})`),
+    base64: new RegExp(`\\[Signed\\]\\s*${TEXT_RE}\\s*---\\s*By:\\s*(${EMAIL_RE})\\s*Key:\\s*(${B64_KEY_RE})\\s*Sig:\\s*(${B64_SIG_RE})`),
     // Legacy hex format: [Signed] ... Signed-by: email Key: hex Sig: hex
-    hex: new RegExp(`\\[Signed\\]\\s*([\\s\\S]*?)\\s*---\\s*Signed-by:\\s*(${EMAIL_RE})\\s*Key:\\s*(${HEX_KEY_RE})\\s*Sig:\\s*(${HEX_SIG_RE})`),
+    hex: new RegExp(`\\[Signed\\]\\s*${TEXT_RE}\\s*---\\s*Signed-by:\\s*(${EMAIL_RE})\\s*Key:\\s*(${HEX_KEY_RE})\\s*Sig:\\s*(${HEX_SIG_RE})`),
 };
+const ANY_BLOCK_RE = Object.values(PATTERNS).map((p) => p.source).join('|');
 
 const VERIFICATION_STATES = {
     UNKNOWN: 'unknown',   // Signature is valid but the key is not pinned by the user
     VERIFIED: 'verified', // Email + key match a key the user pinned
     CONFLICT: 'conflict', // Email known but key different
     INVALID: 'invalid',   // Signature doesn't verify
+    UNREAD: 'unread',     // The signed record could not be fetched
     LOADING: 'loading',   // Fetching from API
 };
 
@@ -67,6 +77,13 @@ const STATE_STYLES = {
         bgColor: 'rgba(239, 68, 68, 0.1)',
         label: 'Invalid Signature',
         description: 'Signature verification failed',
+    },
+    [VERIFICATION_STATES.UNREAD]: {
+        badge: '❔',
+        color: '#6b7280',
+        bgColor: 'rgba(107, 114, 128, 0.1)',
+        label: 'Could not check',
+        description: 'The signed record could not be read',
     },
     [VERIFICATION_STATES.LOADING]: {
         badge: '⏳',
@@ -133,40 +150,75 @@ function verifySignature(message, signature, publicKey) {
 // DOM Scanner
 // =============================================================================
 
-function findVouchBlocks() {
-    const blocks = [];
-    const walker = document.createTreeWalker(
-        document.body,
-        NodeFilter.SHOW_TEXT,
-        null,
-        false
-    );
+// Text in these is not part of what a reader sees as a post.
+const SKIP_TAGS = ['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE', 'TEXTAREA', 'INPUT', 'SELECT'];
+const LINE_TAGS = ['ADDRESS', 'ARTICLE', 'ASIDE', 'BLOCKQUOTE', 'DD', 'DIV', 'DL', 'DT', 'FIGURE',
+    'FOOTER', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'HEADER', 'HR', 'LI', 'MAIN', 'NAV', 'OL', 'P',
+    'PRE', 'SECTION', 'TABLE', 'TD', 'TH', 'TR', 'UL'];
+const INLINE_TAGS = ['A', 'B', 'EM', 'FONT', 'I', 'SPAN', 'STRONG', 'U'];
 
-    let node;
-    while (node = walker.nextNode()) {
-        const text = node.textContent;
-        if (text.includes('[Signed]')) {
-            if (node.parentElement && node.parentElement.classList.contains('vouch-processed')) {
-                continue;
-            }
-            blocks.push(node);
+// The page's text as one string, with a line break where the page shows one,
+// and where each text node sits in it. A pasted block is often split over
+// several nodes: line breaks, paragraphs and links.
+function pageText(root) {
+    let text = '';
+    const nodes = [];
+    const newLine = () => { if (text && !text.endsWith('\n')) text += '\n'; };
+    const walk = (node) => {
+        if (node.nodeType === Node.TEXT_NODE) {
+            nodes.push({ node, start: text.length });
+            text += node.data;
+            return;
         }
-    }
+        if (node.nodeType !== Node.ELEMENT_NODE) return;
+        const tag = String(node.tagName).toUpperCase();
+        // Never touch a post that is still being written, or our own badges.
+        if (SKIP_TAGS.includes(tag) || node.isContentEditable ||
+            node.classList.contains('vouch-processed') || node.classList.contains('vouch-notification')) return;
+        if (tag === 'BR') { text += '\n'; return; }
+        const line = LINE_TAGS.includes(tag);
+        if (line) newLine();
+        for (const child of node.childNodes) walk(child);
+        if (line) newLine();
+    };
+    walk(root);
+    return { text, nodes };
+}
 
+// The blocks on the page, each with the first and last text node it covers.
+function findVouchBlocks() {
+    const { text, nodes } = pageText(document.body);
+    const blocks = [];
+    let i = 0;
+    for (const match of text.matchAll(new RegExp(ANY_BLOCK_RE, 'g'))) {
+        const end = match.index + match[0].length;
+        while (i + 1 < nodes.length && nodes[i + 1].start <= match.index) i++;
+        let j = i;
+        while (j + 1 < nodes.length && nodes[j + 1].start < end) j++;
+        blocks.push({
+            raw: match[0],
+            first: nodes[i].node,
+            last: nodes[j].node,
+            offset: match.index - nodes[i].start,
+        });
+    }
     return blocks;
 }
 
 function parseVouchBlock(text) {
+    const badgeMatch = text.match(PATTERNS.badge);
+    if (badgeMatch) {
+        return { fullMatch: badgeMatch[0], format: 'badge', text: '', email: '', shortId: badgeMatch[1] };
+    }
+
     const shortMatch = text.match(PATTERNS.short);
     if (shortMatch) {
-        const urlMatch = shortMatch[3].match(/\/v\/([a-zA-Z0-9]+)$/);
         return {
             fullMatch: shortMatch[0],
             format: 'short',
             text: shortMatch[1].trim(),
             email: shortMatch[2].trim(),
-            verifyUrl: shortMatch[3].trim(),
-            shortId: urlMatch ? urlMatch[1] : null,
+            shortId: shortMatch[3],
         };
     }
 
@@ -201,59 +253,64 @@ function parseVouchBlock(text) {
 // Verification
 // =============================================================================
 
-async function verifyVouchBlock(parsed) {
-    // For short URL format, fetch from API first
-    if (parsed.format === 'short' && parsed.shortId) {
-        try {
-            const response = await new Promise((resolve) => {
-                chrome.runtime.sendMessage(
-                    { action: 'fetchSignature', id: parsed.shortId },
-                    resolve
-                );
-            });
+// One lookup per ID on a page. A failed one is asked again next time.
+const LOOKUPS = new Map();
 
-            if (response && response.success) {
-                const keyOk = typeof response.key === 'string' &&
-                    new RegExp(`^(?:${B64_KEY_RE}|${HEX_KEY_RE})$`).test(response.key);
-                const sigOk = typeof response.sig === 'string' &&
-                    new RegExp(`^(?:${B64_SIG_RE}|${HEX_SIG_RE})$`).test(response.sig);
-                if (typeof response.text !== 'string' || !keyOk || !sigOk) {
-                    return { state: VERIFICATION_STATES.INVALID, parsed };
-                }
-                parsed.text = response.text;
-                parsed.publicKey = response.key;
-                parsed.signature = response.sig;
-                parsed.format = 'base64'; // Now treat as base64
-            } else {
-                return { state: VERIFICATION_STATES.INVALID, parsed };
+function lookupSignature(id) {
+    if (!LOOKUPS.has(id)) {
+        LOOKUPS.set(id, new Promise((resolve) => {
+            chrome.runtime.sendMessage({ action: 'fetchSignature', id }, (response) => {
+                if (!response || !response.success) LOOKUPS.delete(id);
+                resolve(response);
+            });
+        }));
+    }
+    return LOOKUPS.get(id);
+}
+
+const sameWords = (a, b) => a.replace(/\s+/g, ' ').trim() === b.replace(/\s+/g, ' ').trim();
+
+async function verifyVouchBlock(parsed) {
+    const invalid = { state: VERIFICATION_STATES.INVALID, parsed };
+    const unread = { state: VERIFICATION_STATES.UNREAD, parsed };
+
+    // For a link, fetch the signed record from our service first
+    if (parsed.shortId) {
+        try {
+            const response = await lookupSignature(parsed.shortId);
+            if (!response || !response.success) return unread;
+            const keyOk = typeof response.key === 'string' &&
+                new RegExp(`^(?:${B64_KEY_RE}|${HEX_KEY_RE})$`).test(response.key);
+            const sigOk = typeof response.sig === 'string' &&
+                new RegExp(`^(?:${B64_SIG_RE}|${HEX_SIG_RE})$`).test(response.sig);
+            if (typeof response.text !== 'string' || !keyOk || !sigOk) return invalid;
+            if (parsed.format === 'badge') {
+                if (typeof response.email !== 'string' ||
+                    !new RegExp(`^${EMAIL_RE}$`).test(response.email)) return invalid;
+                parsed.email = response.email;
+            } else if (!sameWords(parsed.text, response.text)) {
+                // The text on the page is not the text that was signed.
+                return invalid;
             }
+            parsed.text = response.text;
+            parsed.publicKey = response.key;
+            parsed.signature = response.sig;
         } catch (error) {
             console.error('Vouch: Failed to fetch signature:', error);
-            return { state: VERIFICATION_STATES.INVALID, parsed };
+            return invalid;
         }
     }
 
-    // Verify the cryptographic signature
-    const messageToSign = `${parsed.text}\n---\nBy: ${parsed.email}`;
-    const signatureValid = verifySignature(
-        messageToSign,
-        parsed.signature,
-        parsed.publicKey
-    );
-
-    if (!signatureValid) {
-        // Try legacy message format
-        const legacyMessage = `${parsed.text}\n---\nSigned-by: ${parsed.email}`;
-        const legacyValid = verifySignature(
-            legacyMessage,
-            parsed.signature,
-            parsed.publicKey
-        );
-
-        if (!legacyValid) {
-            return { state: VERIFICATION_STATES.INVALID, parsed };
-        }
-    }
+    // Verify the cryptographic signature. A page may have turned spaces into
+    // non-breaking ones or wrapped the lines: whichever reading verifies is the
+    // signed text, and it is the one shown.
+    const readings = [parsed.text, parsed.text.replace(/\u00a0/g, ' '), parsed.text.replace(/\s+/g, ' ')];
+    const signedText = readings.find((text) =>
+        verifySignature(`${text}\n---\nBy: ${parsed.email}`, parsed.signature, parsed.publicKey) ||
+        // Legacy message format
+        verifySignature(`${text}\n---\nSigned-by: ${parsed.email}`, parsed.signature, parsed.publicKey));
+    if (signedText === undefined) return invalid;
+    parsed.text = signedText;
 
     // Look up in Address Book. The background compares the keys and answers
     // only whether they match: the saved key and where it was trusted never
@@ -295,7 +352,7 @@ function pageState(state) {
     return state === VERIFICATION_STATES.CONFLICT ? VERIFICATION_STATES.UNKNOWN : state;
 }
 
-function wrapVouchBlock(textNode, result) {
+function buildBadge(result) {
     const parsed = result.parsed;
     const shown = pageState(result.state);
     const stateInfo = STATE_STYLES[shown];
@@ -349,7 +406,7 @@ function wrapVouchBlock(textNode, result) {
     font-size: 0.95em;
     border: 1px solid rgba(0,0,0,0.05);
   `;
-    content.textContent = parsed.text;
+    content.textContent = parsed.text || stateInfo.description;
 
     // Footer with signer info
     const footer = document.createElement('div');
@@ -370,7 +427,7 @@ function wrapVouchBlock(textNode, result) {
     const signerLabel = document.createElement('strong');
     signerLabel.textContent = 'Signed by: ';
     signerLine.appendChild(signerLabel);
-    signerLine.appendChild(document.createTextNode(parsed.email));
+    signerLine.appendChild(document.createTextNode(parsed.email || 'unknown'));
     footer.appendChild(signerLine);
 
     const keyLine = document.createElement('div');
@@ -420,22 +477,33 @@ function wrapVouchBlock(textNode, result) {
     wrapper.appendChild(header);
     wrapper.appendChild(content);
     wrapper.appendChild(footer);
+    return wrapper;
+}
 
-    // Replace the text node with our wrapper
-    const parent = textNode.parentElement;
-    if (parent) {
-        const before = textNode.textContent.split(parsed.fullMatch)[0];
-        const after = textNode.textContent.split(parsed.fullMatch)[1];
+// Blocks already given a badge that left the page's own text in place.
+const BADGED = new WeakMap();
 
-        if (before) {
-            parent.insertBefore(document.createTextNode(before), textNode);
-        }
-        parent.insertBefore(wrapper, textNode);
-        if (after) {
-            parent.insertBefore(document.createTextNode(after), textNode);
-        }
-        textNode.remove();
+// A valid block held by one text node is replaced by its badge. Otherwise the
+// page keeps its text and links, and the badge follows them.
+function placeBadge(block, result) {
+    const { first, last, offset, raw } = block;
+    // The page may have changed while the signature was checked.
+    if (!first.parentNode || !last.parentNode) return;
+    const wrapper = buildBadge(result);
+    const checked = result.state !== VERIFICATION_STATES.INVALID && result.state !== VERIFICATION_STATES.UNREAD;
+    if (first === last && checked) {
+        if (first.data.substr(offset, raw.length) !== raw) return;
+        const middle = first.splitText(offset);
+        middle.splitText(raw.length);
+        middle.parentNode.insertBefore(wrapper, middle);
+        middle.remove();
+        return;
     }
+    if (!BADGED.has(last)) BADGED.set(last, new Set());
+    BADGED.get(last).add(raw);
+    let after = last;
+    while (INLINE_TAGS.includes(String(after.parentNode.tagName).toUpperCase())) after = after.parentNode;
+    after.parentNode.insertBefore(wrapper, after.nextSibling);
 }
 
 // =============================================================================
@@ -509,15 +577,29 @@ function showNotification(message, type = 'info') {
 // Main Scanner
 // =============================================================================
 
+let scanning = false;
+let scanAgain = false;
+
 async function scanPage() {
-    const textNodes = findVouchBlocks();
-
-    for (const node of textNodes) {
-        const parsed = parseVouchBlock(node.textContent);
-        if (!parsed) continue;
-
-        const result = await verifyVouchBlock(parsed);
-        wrapVouchBlock(node, result);
+    // One scan at a time: a change during a scan starts another one after it.
+    if (scanning) {
+        scanAgain = true;
+        return;
+    }
+    scanning = true;
+    try {
+        do {
+            scanAgain = false;
+            // Last block first, so the places of the earlier ones stay good.
+            for (const block of findVouchBlocks().reverse()) {
+                if (BADGED.has(block.last) && BADGED.get(block.last).has(block.raw)) continue;
+                const parsed = parseVouchBlock(block.raw);
+                if (!parsed) continue;
+                placeBadge(block, await verifyVouchBlock(parsed));
+            }
+        } while (scanAgain);
+    } finally {
+        scanning = false;
     }
 }
 
@@ -535,7 +617,7 @@ const observer = new MutationObserver((mutations) => {
         if (mutation.type === 'childList' && mutation.addedNodes.length > 0) {
             for (const node of mutation.addedNodes) {
                 if (node.nodeType === Node.ELEMENT_NODE || node.nodeType === Node.TEXT_NODE) {
-                    if (node.textContent && node.textContent.includes('[Signed]')) {
+                    if (node.textContent && /\[Signed\]|🔗/.test(node.textContent)) {
                         shouldScan = true;
                         break;
                     }
@@ -700,7 +782,7 @@ async function performSmartScan(selectedText) {
     const signatures = findVerifiedSignatures();
 
     if (signatures.length === 0) {
-        showNotification('No Vouch signatures found on this page. Look for [Signed] blocks.', 'info');
+        showNotification('No Vouch signatures found on this page.', 'info');
         return;
     }
 

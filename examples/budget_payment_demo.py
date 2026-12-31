@@ -65,7 +65,11 @@ def main() -> None:
         {"amount": 80.0, "currency": "USD", "payee": vendor},
         {"amount": 80.0, "currency": "USD", "payee": vendor},
         {"amount": 120.0, "currency": "USD", "payee": vendor},  # over per-transaction
-        {"amount": 90.0, "currency": "USD", "payee": vendor},  # over daily after 160 spent
+        {
+            "amount": 90.0,
+            "currency": "USD",
+            "payee": vendor,
+        },  # fits: 160 + 90 is exactly the daily 250
     ]
 
     for i, m in enumerate(mandates, 1):

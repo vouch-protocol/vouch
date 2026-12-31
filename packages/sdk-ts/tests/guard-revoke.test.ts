@@ -484,7 +484,7 @@ describe('two processes at once', () => {
     const lock = path.join(dir, '.vouch-revoked.lock');
     const [host, , space] = place().split('/');
     for (const text of [
-      `7@another-computer/another-boot/${space}/1/flock/0\n`,
+      `7@another-computer/another-boot/${space}/1/none/0\n`,
       `7@${host}/${boot()}/1/1/none/0\n`, // a container on a file system without flock
     ]) {
       const said = refusedBy(lock, text, 3 * 86_400_000);
@@ -653,18 +653,59 @@ describe('two processes at once', () => {
     write(list, emptyList);
     const lock = path.join(dir, '.vouch-revoked.lock');
     const real = nodeFs.fsyncSync.bind(nodeFs);
-    // While the new list is written, the lock becomes another change's.
+    // While the new list is written, the lock becomes another change's, which
+    // then holds it for as long as this one waits.
     const spy = vi.spyOn(nodeFs, 'fsyncSync').mockImplementation((fd) => {
+      write(lock, `7@another-name/another-boot/1/1/node/0\n`);
+      return real(fd);
+    });
+    expect(() => revoke('did:web:agent.example', { policy: policyFile })).toThrow(`folder ${dir} locked`);
+    spy.mockRestore();
+    expect(readOrNull(list)).toBe(emptyList);
+    fs.unlinkSync(lock);
+    // Every time, until the time to wait is over.
+    let clock = Date.now();
+    vi.spyOn(Date, 'now').mockImplementation(() => (clock += 1_000));
+    const each = vi.spyOn(nodeFs, 'fsyncSync').mockImplementation((fd) => {
       write(lock, 'another@change\n');
+      aged(lock, 600_000);
       return real(fd);
     });
     expect(() => revoke('did:web:agent.example', { policy: policyFile })).toThrow(
-      `the lock ${lock} was taken away while this change was made. Nothing was changed. Try again`,
+      `another program took over the lock ${lock} before ${list} was changed, so it was not changed. Try again`,
     );
-    spy.mockRestore();
+    expect(each.mock.calls.length).toBeGreaterThan(1);
+    vi.restoreAllMocks();
     expect(readOrNull(list)).toBe(emptyList);
     expect(readOrNull(lock)).toBe('another@change\n');
     expect(fs.readdirSync(dir).filter((name) => name.endsWith('.tmp'))).toEqual([]);
+  }, 60_000);
+
+  test('a change that lost its lock starts again', () => {
+    writePolicy({ revokedList: 'vouch-revoked.json' });
+    const list = path.join(dir, 'vouch-revoked.json');
+    write(list, emptyList);
+    const lock = path.join(dir, '.vouch-revoked.lock');
+    const real = nodeFs.renameSync.bind(nodeFs);
+    let turns = 0;
+    vi.spyOn(nodeFs, 'renameSync').mockImplementation((from, to) => {
+      turns += 1;
+      if (turns === 1) {
+        // Another change came between the look at the lock and this rename.
+        fs.unlinkSync(lock);
+        fs.unlinkSync(String(from));
+        write(list, `{"version": 1, "revoked": [{"did": "did:web:other.example"}]}`);
+      }
+      return real(from, to);
+    });
+    expect(revoke('did:web:agent.example', { policy: policyFile }).changed).toBe(true);
+    vi.restoreAllMocks();
+    expect(turns).toBe(2);
+    expect(revoked({ policy: policyFile }).map((entry) => entry.did)).toEqual([
+      'did:web:other.example',
+      'did:web:agent.example',
+    ]);
+    expect(fs.readdirSync(dir).sort()).toEqual(['vouch-policy.json', 'vouch-revoked.json']);
   });
 
   test('a lock that cannot be written is not left behind', () => {
@@ -697,25 +738,26 @@ describe('the list and the folder around it', () => {
     expect(readOrNull(path.join(dir, 'vouch-revoked.json'))).toBe(emptyList);
   });
 
-  test('only old files with the exact name of a killed change are cleared', () => {
+  test.skipIf(process.platform === 'win32')('every new file of another change is cleared, and nothing else', () => {
     writePolicy({ revokedList: 'vouch-revoked.json' });
     write(path.join(dir, 'vouch-revoked.json'), emptyList);
-    const old = new Date(Date.now() - 120_000);
     const names = {
-      leftOver: 'vouch-revoked.json.0123456789abcdef.tmp',
-      young: 'vouch-revoked.json.fedcba9876543210.tmp',
+      left: 'vouch-revoked.json.0123456789abcdef.tmp',
+      link: 'vouch-revoked.json.0123456789abcde0.tmp',
       upper: 'vouch-revoked.json.0123456789ABCDEF.tmp',
       short: 'vouch-revoked.json.0123.tmp',
       other: 'notes.json.0123456789abcdef.tmp',
     };
-    for (const name of Object.values(names)) write(path.join(dir, name), 'x');
-    for (const name of [names.leftOver, names.upper, names.short, names.other]) {
-      fs.utimesSync(path.join(dir, name), old, old);
+    for (const name of Object.values(names)) {
+      if (name === names.link) fs.symlinkSync(path.join(dir, names.other), path.join(dir, name));
+      else write(path.join(dir, name), 'x');
     }
+    fs.mkdirSync(path.join(dir, 'vouch-revoked.json.0123456789abcde1.tmp'));
     expect(revoke('did:web:agent.example', { policy: policyFile }).changed).toBe(true);
-    const left = fs.readdirSync(dir);
-    expect(left).not.toContain(names.leftOver);
-    for (const name of [names.young, names.upper, names.short, names.other]) expect(left).toContain(name);
+    const kept = fs.readdirSync(dir);
+    expect(kept).not.toContain(names.left);
+    for (const name of [names.link, names.upper, names.short, names.other]) expect(kept).toContain(name);
+    expect(kept).toContain('vouch-revoked.json.0123456789abcde1.tmp');
   });
 
   test('undo takes the entry off the list next to the policy that is no longer read', () => {

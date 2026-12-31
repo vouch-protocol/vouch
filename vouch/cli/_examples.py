@@ -185,7 +185,7 @@ EXAMPLES: Dict[str, List[Example]] = {
     "policy init": [
         Example(
             "vouch policy init --root yourcompany.com",
-            "Write a policy that works at once: anyone with a grant from yourcompany.com may "
+            "Write a policy: anyone with a grant from yourcompany.com may "
             "call, and may do what the grant allows.",
             True,
         ),
@@ -318,11 +318,6 @@ EXAMPLES: Dict[str, List[Example]] = {
         Example(
             "vouch trifecta --scopes read_email,browse_web",
             "Check a set of scopes for the lethal trifecta. It exits with 1 when they hold all three legs.",
-            True,
-        ),
-        Example(
-            "vouch trifecta credential.json --json",
-            "Check what a credential allows, as JSON.",
             True,
         ),
     ],

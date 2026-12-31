@@ -3,9 +3,10 @@
 //!
 //! The text is `pid@host/boot/namespace/started/kind/tag` and a line end:
 //!
-//! - `boot` is the id this computer got when it started, the same in every
-//!   container on it, and never that of another computer. Empty where there
-//!   is none, as on Windows.
+//! - `boot` is the id this computer got when it started. It is never that of
+//!   another computer. Most containers show it as it is; some, such as those
+//!   of systemd-nspawn and LXC, get one of their own. Empty where there is
+//!   none, as on Windows.
 //! - `namespace` is the inode of `/proc/self/ns/pid`, empty where there is
 //!   none. A program id means something only in its own namespace.
 //! - `started` says when the program started, so that a program that was
@@ -19,28 +20,34 @@
 //!   has no `flock`.
 //! - `tag` is random, so no two locks hold the same text.
 //!
+//! What is decided here is only how long others wait. That no change is lost
+//! does not rest on it: a program whose lock is taken away while it still runs
+//! finds its new file gone, and starts again or changes nothing
+//! ([`crate::revoked_file`] says how).
+//!
 //! When the program is one of another container, or ran on another computer,
 //! its number says nothing here. Then:
 //!
-//! - **Rust or Python meets a `flock` lock made since this computer started.**
-//!   The system drops a `flock` when its program ends, and shares it between
-//!   the containers of one computer. So whoever holds it now knows that the
-//!   program that made the file is gone, and takes the file away.
+//! - **Rust or Python meets a `flock` lock** made since this computer started,
+//!   or in a folder on a disk of this computer ([`own_disk`]). The system drops
+//!   a `flock` when its program ends, and shares it between the containers of
+//!   one computer. So whoever holds it now knows that the program that made the
+//!   file is gone, and takes the file away.
 //! - **Rust or Python meets a lock Node made.** Nothing can be asked. It is
 //!   waited for, and taken away once it is [`LOCK_PASSES`] old: a change
-//!   takes milliseconds. A Node program that stood still for longer looks at
-//!   its lock again just before it puts its new file in place, and then
-//!   changes nothing.
-//! - **Node meets a `flock` lock made since this computer started.** It asks
-//!   the system's `flock` command, where there is one, and that settles it as
-//!   above. Where there is none, it waits as for a lock Node made, and the
-//!   Rust or Python program looks at its lock again in the same way.
+//!   takes milliseconds. That is so even when the program still runs: one of
+//!   its worker threads may have been ended in the middle of a change.
+//! - **Node meets a `flock` lock** as above. It asks the system's `flock`
+//!   command, where there is one, and that settles it. Where there is none, it
+//!   waits as for a lock Node made.
 //! - **Node meets a lock Node made.** As Rust and Python do.
-//! - **Any of them meets a lock with this computer's name from before it
-//!   started.** On a disk of this computer ([`own_disk`]) the program went
-//!   when the computer stopped, and the file is taken away. On any other file
-//!   system, a computer with the same name may share the folder: a `flock`
-//!   lock is then treated as one Node made.
+//! - **Any of them meets another lock with this computer's name and another
+//!   boot id.** On a disk of this computer the program went when the computer
+//!   stopped, and the file is taken away. On any other file system, a computer
+//!   with the same name may share the folder: a `flock` lock is then treated as
+//!   one Node made.
+//! - **Any of them meets a lock of version 5.0.0, or one this user may not
+//!   read** (5.0.0 made them so). As one Node made.
 //! - **Any other** (`none`, or a `flock` lock of another computer) is never
 //!   taken away, however old it is. The refusal names the file to delete.
 //!
@@ -51,6 +58,7 @@ use std::fs;
 use std::path::Path;
 use std::time::Duration;
 
+use crate::revoked_file::LockText;
 use crate::trail_file::{host_name, process_ended};
 
 /// What is known of the program that made a lock file.
@@ -60,9 +68,10 @@ pub(crate) enum Owner {
     Gone,
     /// It runs on this computer now.
     Running,
-    /// It cannot be told: another computer, another container, or a system
-    /// that does not say when a program started. `passes`: its lock is taken
-    /// away all the same once it is [`LOCK_PASSES`] old.
+    /// It cannot be told: another computer, another container, a system that
+    /// does not say when a program started, or a Node program whose worker
+    /// thread may have ended. `passes`: its lock is taken away all the same
+    /// once it is [`LOCK_PASSES`] old.
     Unknown { passes: bool },
     /// The file names no program: it is still being written, or it was left
     /// part written.
@@ -107,25 +116,30 @@ pub(crate) fn owner_of(lock: &Path, text: &str, flock: bool) -> Owner {
     };
     let parts: Vec<&str> = place.split('/').collect();
     let [host, boot, space, at, kind, _tag] = parts[..] else {
-        // Version 5.0.0 wrote the host alone, and took any lock after a minute.
+        // Version 5.0.0 wrote the host and the namespace.
         return Owner::Unknown {
-            passes: parts.len() == 1,
+            passes: parts.len() <= 2,
         };
     };
     let here = boot == boot_id();
     let same_name = host.eq_ignore_ascii_case(&host_name());
     let before = same_name && !here && !boot.is_empty() && !boot_id().is_empty();
-    if before && own_disk(lock) {
-        return Owner::Gone;
-    }
-    if flock && kind == "flock" && here && !boot.is_empty() {
+    if kind == "flock" {
+        // One kernel keeps every `flock` on a disk of this computer.
+        if flock && (here && !boot.is_empty() || own_disk(lock)) {
+            return Owner::Gone;
+        }
+    } else if before && own_disk(lock) {
         return Owner::Gone;
     }
     let unknown = Owner::Unknown {
         passes: kind == "node" || (kind == "flock" && before),
     };
-    // On Linux a program with no namespace to name may be in a container.
-    let nowhere = space.is_empty() && cfg!(any(target_os = "linux", target_os = "android"));
+    // On Linux a program with no namespace to name may be in a container, and
+    // one with no boot id may be on another computer: the first namespace has
+    // the same number on every computer.
+    let linux = cfg!(any(target_os = "linux", target_os = "android"));
+    let nowhere = linux && (space.is_empty() || boot.is_empty());
     if nowhere || space != namespace() || !here || (boot.is_empty() && !same_name) {
         return unknown;
     }
@@ -134,7 +148,11 @@ pub(crate) fn owner_of(lock: &Path, text: &str, flock: bool) -> Owner {
     }
     match started(pid) {
         Some(now) if now == ENDED => Owner::Gone,
-        Some(now) if !at.is_empty() && now == at => Owner::Running,
+        Some(now) if !at.is_empty() && now == at => match kind {
+            // Its worker thread may have been ended.
+            "node" => unknown,
+            _ => Owner::Running,
+        },
         Some(_) if !at.is_empty() => Owner::Gone,
         _ => unknown,
     }
@@ -144,7 +162,11 @@ pub(crate) fn owner_of(lock: &Path, text: &str, flock: bool) -> Owner {
 /// that made `lock` still runs. Empty when it does, or when there is none.
 /// `flock` as for [`owner_of`].
 pub(crate) fn left_hint(lock: &Path, flock: bool) -> String {
-    let owner = fs::read_to_string(lock).map(|text| owner_of(lock, &text, flock));
+    let owner = match crate::revoked_file::read_lock(lock) {
+        LockText::Is(text) => Ok(owner_of(lock, &text, flock)),
+        LockText::Unreadable => Ok(Owner::Unknown { passes: true }),
+        LockText::Gone => Err(()),
+    };
     let by_itself = |after: &str| {
         format!(
             ". If the program that made {} has ended, that file goes away by itself {after} \
@@ -297,6 +319,9 @@ mod tests {
         {
             assert!(at.parse::<u64>().unwrap() > 0, "{text}");
             assert_eq!(owner_of(nowhere(), &text, false), Owner::Running);
+            // A worker thread of a Node program may have been ended.
+            let node = text.replace("/none/", "/node/");
+            assert_eq!(owner_of(nowhere(), &node, false), PASSES);
             // The same number, given to another program since.
             assert_eq!(
                 owner(format!("{pid}@{host}/{boot}/{space}/1/none/0")),
@@ -309,6 +334,12 @@ mod tests {
             owner(format!("{pid}@{host}/{boot}/{space}//node/0")),
             PASSES
         );
+        // With no boot id it may be a program of another computer.
+        #[cfg(target_os = "linux")]
+        for (kind, expected) in [("none", STAYS), ("node", PASSES)] {
+            let line = format!("2147483646@{host}//{space}/{at}/{kind}/0");
+            assert_eq!(owner(line), expected, "{kind}");
+        }
         // A number no program has.
         assert_eq!(
             owner(format!("2147483646@{host}/{boot}/{space}/{at}/none/0")),
@@ -329,6 +360,7 @@ mod tests {
         }
         // As 5.0.0 wrote it, and a form of a later version.
         assert_eq!(owner(format!("2147483646@{host}")), PASSES);
+        assert_eq!(owner(format!("2147483646@{host}/{space}")), PASSES);
         assert_eq!(owner(format!("2147483646@{host}/{space}/1/0")), STAYS);
         // Part written, or not ours.
         for text in ["", "12", "held", "0@h/1/1/1/none/0\n", text.trim_end()] {
@@ -371,11 +403,17 @@ mod tests {
         if !own_disk(&lock) {
             return; // built in a folder that is on no disk
         }
-        for kind in ["flock", "node", "none"] {
+        for kind in ["node", "none"] {
             let text = format!("7@{}/another-boot/1/1/{kind}/0\n", host_name());
             assert_eq!(owner_of(&lock, &text, false), Owner::Gone, "{kind}");
             let text = format!("7@another-name/another-boot/1/1/{kind}/0\n");
             assert_ne!(owner_of(&lock, &text, true), Owner::Gone, "{kind}");
+        }
+        // A container with a boot id of its own, on this disk: the flock says it.
+        for name in [&*host_name(), "another-name"] {
+            let text = format!("7@{name}/another-boot/1/1/flock/0\n");
+            assert_eq!(owner_of(&lock, &text, true), Owner::Gone, "{name}");
+            assert_ne!(owner_of(&lock, &text, false), Owner::Gone, "{name}");
         }
     }
 

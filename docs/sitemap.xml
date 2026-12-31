@@ -48,24 +48,39 @@
   <url><loc>https://vouch-protocol.org/demo/</loc></url>
   <url><loc>https://vouch-protocol.org/demos/</loc></url>
   <url><loc>https://vouch-protocol.org/demos/authority-freshness/</loc></url>
+  <url><loc>https://vouch-protocol.org/demos/copied-key/</loc></url>
   <url><loc>https://vouch-protocol.org/demos/delegation/</loc></url>
   <url><loc>https://vouch-protocol.org/demos/deliberation/</loc></url>
   <url><loc>https://vouch-protocol.org/demos/envelope/</loc></url>
+  <url><loc>https://vouch-protocol.org/demos/except-rules/</loc></url>
   <url><loc>https://vouch-protocol.org/demos/first-run/</loc></url>
   <url><loc>https://vouch-protocol.org/demos/halos/</loc></url>
+  <url><loc>https://vouch-protocol.org/demos/identity-history/</loc></url>
   <url><loc>https://vouch-protocol.org/demos/identity/</loc></url>
   <url><loc>https://vouch-protocol.org/demos/intent-recheck/</loc></url>
   <url><loc>https://vouch-protocol.org/demos/job-card/</loc></url>
+  <url><loc>https://vouch-protocol.org/demos/outcome-evidence/</loc></url>
+  <url><loc>https://vouch-protocol.org/demos/payment-checks/</loc></url>
+  <url><loc>https://vouch-protocol.org/demos/position-check/</loc></url>
   <url><loc>https://vouch-protocol.org/demos/post-quantum/</loc></url>
   <url><loc>https://vouch-protocol.org/demos/provenance/</loc></url>
+  <url><loc>https://vouch-protocol.org/demos/reach-by-did/</loc></url>
   <url><loc>https://vouch-protocol.org/demos/reasoned-action/</loc></url>
   <url><loc>https://vouch-protocol.org/demos/replicas/</loc></url>
+  <url><loc>https://vouch-protocol.org/demos/reputation/</loc></url>
+  <url><loc>https://vouch-protocol.org/demos/robot-handshake/</loc></url>
+  <url><loc>https://vouch-protocol.org/demos/robot-identity/</loc></url>
   <url><loc>https://vouch-protocol.org/demos/robotics/</loc></url>
   <url><loc>https://vouch-protocol.org/demos/root-of-trust/</loc></url>
+  <url><loc>https://vouch-protocol.org/demos/signed-media/</loc></url>
+  <url><loc>https://vouch-protocol.org/demos/spending-limits/</loc></url>
   <url><loc>https://vouch-protocol.org/demos/stop-an-agent/</loc></url>
+  <url><loc>https://vouch-protocol.org/demos/stop-order/</loc></url>
   <url><loc>https://vouch-protocol.org/demos/swarm/</loc></url>
+  <url><loc>https://vouch-protocol.org/demos/tool-governor/</loc></url>
   <url><loc>https://vouch-protocol.org/demos/transparency-log/</loc></url>
   <url><loc>https://vouch-protocol.org/demos/transparency/</loc></url>
+  <url><loc>https://vouch-protocol.org/demos/trifecta/</loc></url>
   <url><loc>https://vouch-protocol.org/demos/validity/</loc></url>
   <url><loc>https://vouch-protocol.org/disclosures/</loc></url>
   <url><loc>https://vouch-protocol.org/docs/</loc></url>

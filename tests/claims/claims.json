@@ -4115,6 +4115,27 @@
       ]
     },
     {
+      "id": "cl-limits-a-program-that-lost-its-turn-loses-no-other-change",
+      "source": "CHANGELOG.md",
+      "text": "Another program's change is never lost.",
+      "tests": [
+        "core/vouch-core/tests/interop_revoked_list_edit.rs::a_lock_whose_program_may_still_run_is_never_taken_away",
+        "core/vouch-core/src/revoked_file.rs::a_program_whose_turn_was_taken_starts_again",
+        "packages/sdk-ts/tests/guard-revoke.test.ts::a change that lost its lock starts again",
+        "tests/test_guard_revoke.py::test_a_change_that_lost_its_new_file_starts_again",
+        "tests/test_lock_steps.py::test_a_program_stopped_at_any_step_loses_no_change",
+        "tests/test_lock_steps.py::test_the_same_with_a_boot_id_for_each_container",
+        "tests/test_limit_file_shared.py::test_a_writer_that_stands_still_keeps_its_turn",
+        "tests/test_lock_after_a_crash.py::test_a_live_writer_in_another_container_keeps_its_turn",
+        "tests/test_lock_steps.py::test_two_programs_that_meet_a_lock_left_behind"
+      ],
+      "languages": [
+        "python",
+        "rust",
+        "typescript"
+      ]
+    },
+    {
       "id": "cl-limits-a-budget-not-from-its-issuer-is-refused",
       "source": "CHANGELOG.md",
       "text": "Any other budget is refused with `budget_issuer_mismatch`.",
@@ -5232,24 +5253,6 @@
       "tests": [
         "tests/test_mcp_server_status_tools.py::test_a_status_with_no_list_to_read_is_not_passed_over",
         "packages/sdk-ts/tests/grant-issuer-status.test.ts::is refused, on a call and on a grant: %s"
-      ],
-      "languages": [
-        "python",
-        "rust",
-        "typescript"
-      ]
-    },
-    {
-      "id": "cl-limits-a-lock-stays-while-its-program-may-run",
-      "source": "CHANGELOG.md",
-      "text": "If the program may still be running, the change is refused and nothing is written.",
-      "tests": [
-        "core/vouch-core/tests/interop_revoked_list_edit.rs::a_lock_whose_program_may_still_run_is_never_taken_away",
-        "packages/sdk-ts/tests/guard-revoke.test.ts::a lock made with flock in another container stays while its program runs, and no longer",
-        "packages/sdk-ts/tests/guard-revoke.test.ts::a lock nobody here can ask about stays, and its file is named",
-        "tests/test_guard_revoke.py::test_a_lock_nobody_here_can_ask_about_stays_and_its_file_is_named",
-        "tests/test_limit_file_shared.py::test_a_writer_that_stands_still_keeps_its_turn",
-        "tests/test_lock_after_a_crash.py::test_a_live_writer_in_another_container_keeps_its_turn"
       ],
       "languages": [
         "python",

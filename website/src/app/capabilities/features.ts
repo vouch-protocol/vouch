@@ -47,7 +47,7 @@ export const FEATURES: Feature[] = [
     num: 'viii.',
     title: 'Robots & Embodied Agents',
     body: 'A robot identity rooted in a TPM or secure element, physical limits enforced as cryptographic capability, and a kill-switch only an attested authority can trigger. One accountable identity carries across robot bodies, custody hands off cleanly between human and robot actors, and access to doors and chargers stays bounded and revocable, all in a tamper-evident record and post-quantum by default for a decade-long service life.',
-    spec: 'Twenty-one robotics capabilities',
+    spec: 'Robotics capabilities, in every SDK',
     href: '/robotics/',
   },
   {
@@ -71,13 +71,13 @@ export const FEATURES: Feature[] = [
   {
     num: 'xii.',
     title: 'Reach AI Agents by Identity',
-    body: 'Agents move across hosts and clouds and rarely hold a stable domain or IP, but they always hold a key. Vouch reaches a peer by its identity, not its location. It prefers identity-first routing over UDNA (Universal DID-Native Addressing) and falls back to standard DNS and HTTPS when a peer is not on the overlay. The signed credential, liability attestations, and provenance cross the switch unchanged, so the trust properties hold whichever path the bytes take. Optional and aligned with the W3C UDNA Community Group.',
+    body: 'Agents move across hosts and clouds and rarely hold a stable domain or IP, but they always hold a key. Vouch Protocol reaches a peer by its identity, not its location. It prefers identity-first routing over UDNA (Universal DID-Native Addressing) and falls back to standard DNS and HTTPS when a peer is not on the overlay. The signed credential, liability attestations, and provenance cross the switch unchanged, so the trust properties hold whichever path the bytes take. Optional and aligned with the W3C UDNA Community Group.',
     spec: 'Hybrid Transport',
   },
   {
     num: 'xiii.',
     title: 'Drops Into Your Agent Framework',
-    body: "One install extra per framework, so it signs each tool call in the stack you already use. pip install \"vouch-protocol[langchain]\" and [langgraph] sign tool calls and graph nodes, [crewai] adds supervisor-to-worker delegation that can only narrow authority, [a2a] binds an A2A Agent Card to a Vouch identity, and [goose] registers the Vouch MCP signer as an extension for Block's Goose agent. The receiving side runs one guard engine and one policy file, vouch-policy.json.",
+    body: "One install extra per framework, so it signs each tool call in the stack you already use. pip install \"vouch-protocol[langchain]\" and [langgraph] sign tool calls and graph nodes, [crewai] adds supervisor-to-worker delegation that can only narrow authority, [a2a] binds an A2A Agent Card to a Vouch Protocol identity, and [goose] registers the Vouch Protocol MCP signer as an extension for Block's Goose agent. The receiving side runs one guard engine and one policy file, vouch-policy.json.",
     spec: 'Framework integrations',
     href: '/tools/',
   },

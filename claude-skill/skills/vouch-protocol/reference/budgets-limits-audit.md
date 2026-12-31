@@ -169,14 +169,20 @@ What to know:
   `limit_store_unavailable`, as in every language, and changes nothing. A read
   never waits. A program that ended in the middle of a write holds no one up:
   its lock is cleared by itself, also when it ran in another container on the
-  same computer. A lock that a TypeScript program left in another container
-  goes away by itself after 10 minutes, and until then a write is refused. Only
-  when the lock was made on another computer, or in another container on a
-  network folder without file locks, does the refusal ask you to delete the
-  lock file it names, once that program has ended. Every language takes the
-  same wait: `waitSeconds` in TypeScript, Java and Swift, `waitSeconds` as a
-  parameter in .NET, `wait_seconds` in C++, `with_wait_seconds` in Rust and
-  `WithWaitSeconds` in Go.
+  same computer. A lock that a TypeScript program left in another container,
+  or in a worker thread that was ended, goes away by itself after 10 minutes,
+  and until then a write is refused. A program that stood still for so long
+  that another one took its turn starts its write again. When its waiting time
+  is over by then, the write is refused and changes nothing. When a program is
+  killed in the middle of a write and a child process it forked still runs, a
+  write may have to wait until that child ends. Only when the lock was made on
+  another computer, or in another container on a network folder without file
+  locks, does the refusal ask you to delete the lock file it names, once that
+  program has ended. Every language takes the same wait: `waitSeconds` in
+  TypeScript, Java and Swift, `waitSeconds` as a parameter in .NET,
+  `wait_seconds` in C++, `with_wait_seconds` in Rust and `WithWaitSeconds` in
+  Go. Programs of version 5.0.0 take turns in a different way, so update every
+  program that shares the file.
 - **Budgets from principals you do not know.** The store in memory holds up
   to 100,000 records and 256 MiB. When it is full, a payment is refused with
   `limit_record_full`. It makes room only by dropping the totals of budgets
@@ -215,6 +221,43 @@ What to know:
     `"10000000000000000500000000"`. A number that JSON can't hold digit for
     digit is refused with `amount_invalid`.
   - Pass `scope=` to name what the payment is for.
+
+## Payment checks: AP2 and x402
+
+AP2 and x402 are two common ways for an AI agent to ask to pay. Vouch Protocol
+does not move money. It checks, before you pay, that the payment fits inside the
+budget a person or organisation signed for that agent.
+
+Turn the payment request into a small dict with `amount`, `currency` and `payee`,
+and hand it over with the budget:
+
+```python
+from vouch import Signer
+from vouch.identity.root_of_trust import generate_did_key_identity
+from vouch.profiles.budgets import build_budget_credential, verify_mandate_within_budget
+
+principal = Signer.from_keypair(generate_did_key_identity())
+agent = Signer.from_keypair(generate_did_key_identity())
+budget = build_budget_credential(principal, subject_did=agent.did, currency="USD",
+                                 per_transaction=100)
+
+for amount in (80, 120):
+    mandate = {"amount": amount, "currency": "USD", "payee": "did:web:vendor.example.com"}
+    verdict = verify_mandate_within_budget(
+        budget, mandate,
+        budget_public_key=principal.get_public_key_multikey(),
+        agent_did=agent.did,   # the agent you authenticated
+    )
+    print(amount, verdict.allowed, verdict.reasons)
+# 80 True []
+# 120 False ['over_per_transaction:120>100']
+```
+
+This checks one payment against the per-payment and per-payee limits. To also
+hold a daily or monthly total, spend through `BudgetVerifier.check_and_record`
+(above). A budget credential carries one signature (Ed25519). The other SDKs
+have `verifyMandateWithinBudget` too, in each language's own style. A runnable
+demo is `examples/budget_payment_demo.py`.
 
 ## Rate limits
 

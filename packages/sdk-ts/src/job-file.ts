@@ -14,7 +14,9 @@
  * other. The core takes the same lock file (and the system's `flock`, which
  * Node does not have), so they take turns. Writes go in the order that errs
  * toward counting more: the count first, then the value, then the
- * credential.
+ * credential. What an earlier take was writing for a line is deleted before the
+ * line is read, so a take that lost its lock can no longer put it in place
+ * (`inTurns` in ./guard/revoking says why the order matters).
  *
  * Node only. On Windows a file's mode does nothing, and the access list
  * decides who may change the folder. Node cannot read or set one itself, so
@@ -29,7 +31,7 @@
 
 import { b58decode } from './multikey';
 import { jobRule, jobTime, newJobIds, type JobCheck, type JobRequest, type JobStore, type JobStoreState, type JobTaken } from './job';
-import { type HeldFolder, clearIfLeftBehind, heldBy, leftHint, lockText } from './guard/revoking';
+import { type HeldFolder, NEW_FILE, type Turn, clearIfLeftBehind, inTurns, leftHint, makeLock } from './guard/revoking';
 import { nodeBuiltin } from './node-builtin';
 import { vouchDir } from './readfile';
 import type { VouchCredential } from './vc';
@@ -43,6 +45,12 @@ const STORE_FORMAT = 1;
 const LOCK_NAME = '.vouch-job.lock';
 /** How long a take waits for a line's lock, in milliseconds. */
 const LOCK_WAIT_MS = 10_000;
+/** For how long a take that lost its turn starts again, in milliseconds. */
+const TURNS_MS = 60_000;
+/** How the name of a count's new file ends: as now, or `<pid>.tmp` as 5.0.0 named it. */
+const NEW_COUNT = /^([0-9a-f]{16}|[0-9]{1,10})\.tmp$/;
+/** What a new file for the number of a call's open request is made for. */
+const CALL = 'call';
 /** The most requests a store files. */
 const MAX_REQUESTS = 100_000;
 /** The folders inside a store. */
@@ -251,25 +259,39 @@ function makeNew(fs: Fs, path: string, text: string): boolean {
   return true;
 }
 
-/**
- * Replace a file whole: write a file beside it, then rename it over. Refused
- * when one of `locks` is not this take's any more, asked just before the rename.
- */
-function replace(fs: Fs, path: string, text: string, locks: HeldFolder[] = []): void {
-  const beside = `${path}.${process.pid}.tmp`;
-  try {
-    fs.unlinkSync(beside);
-  } catch {
-    // not there
-  }
+/** `text` in a new file beside `path`, `<path>.<16 hex>.tmp`. */
+function writeBeside(fs: Fs, path: string, text: string): string {
+  const crypto = nodeBuiltin('node:crypto') as typeof import('node:crypto');
+  const beside = `${path}.${crypto.randomBytes(8).toString('hex')}.tmp`;
   if (!makeNew(fs, beside, text)) throw new Error(`cannot write ${beside}`);
+  return beside;
+}
+
+/** Replace a file whole: write a file beside it, then rename it over. */
+function replace(fs: Fs, path: string, text: string): void {
+  const beside = writeBeside(fs, path, text);
   try {
-    for (const lock of locks) lock.stillOurs();
+    fs.renameSync(beside, path);
   } catch (error) {
-    fs.unlinkSync(beside);
+    fs.rmSync(beside, { force: true });
     throw error;
   }
-  fs.renameSync(beside, path);
+}
+
+/**
+ * Replace `path` whole, as part of a take that holds `locks`. The new file is
+ * first written beside `near`, in the folder of a line that every take which
+ * writes `path` locks: the next one deletes what is left of it there
+ * ({@link lockLine}).
+ */
+function replaceUnder(fs: Fs, turn: Turn, path: string, near: string, text: string, locks: HeldFolder[]): void {
+  const beside = writeBeside(fs, near, text);
+  try {
+    turn.place(locks, path, () => fs.renameSync(beside, path));
+  } catch (error) {
+    fs.rmSync(beside, { force: true });
+    throw error;
+  }
 }
 
 /** A folder made for this user alone (0700). */
@@ -361,12 +383,30 @@ function holderOf(fs: Fs, lock: string): string {
  */
 function lockLine(fs: Fs, folder: string, waitMs: number): HeldFolder {
   const lock = pathOf().join(folder, LOCK_NAME);
-  const ours = lockText(fs);
   let pause = 1;
   let seen = holderOf(fs, lock);
   let until = Date.now() + waitMs;
   for (;;) {
-    if (makeNew(fs, lock, ours)) return heldBy(fs, lock, ours);
+    let held: HeldFolder | undefined;
+    try {
+      held = makeLock(fs, lock);
+    } catch (error) {
+      const code = codeOf(error);
+      // On Windows a lock file being let go refuses access for a moment.
+      const denied = process.platform === 'win32' && (code === 'EPERM' || code === 'EACCES');
+      if (code !== 'EEXIST' && !denied) throw new Error(`cannot make ${lock}: ${messageOf(error)}`);
+    }
+    if (held !== undefined) {
+      try {
+        // Before anything is read, so no earlier take can still write here.
+        held.clearNewFiles(pathOf().join(folder, 'count'), NEW_COUNT);
+        held.clearNewFiles(pathOf().join(folder, CALL), NEW_FILE);
+        return held;
+      } catch (error) {
+        held.release();
+        throw error;
+      }
+    }
     if (clearIfLeftBehind(fs, lock)) continue;
     const now = holderOf(fs, lock);
     if (now !== seen) {
@@ -500,7 +540,7 @@ export class FileJobStore implements JobStore {
   }
 
   /** File the request the core made, under its request key. */
-  private fileRequest(fs: Fs, requestKey: string, made: Obj): number {
+  private fileRequest(fs: Fs, turn: Turn, held: HeldFolder[], requestKey: string, made: Obj): number {
     // At a device on its own the id comes from the request itself, so the
     // owner's yes can be made for it far away.
     const alone = typeof made.store === 'string' ? made.store : undefined;
@@ -517,21 +557,25 @@ export class FileJobStore implements JobStore {
       if (makeNew(fs, pathOf().join(folder, `${n}.json`), JSON.stringify({ ...made, n, requestId: idOf(n) }))) break;
       n += 1;
     }
-    replace(fs, this.at('calls', requestKey), String(n));
+    turn.wrote = true;
+    // The same call by the same caller always locks the same lines.
+    const near = pathOf().join(pathOf().dirname(held[0].lock), CALL);
+    replaceUnder(fs, turn, this.at('calls', requestKey), near, String(n), held);
     return n;
   }
 
   take(check: JobCheck, args: Record<string, unknown>, now?: string): JobTaken {
     if (countingStore(check) !== this.storeId) return { answer: 'wrong_store' };
     try {
-      return this.takeLocked(this.open(), check, args, now ?? jobTime());
+      const at = now ?? jobTime();
+      return inTurns(TURNS_MS, (turn) => this.takeLocked(this.open(), turn, check, args, at));
     } catch (error) {
       const why = messageOf(error);
       return why === WRONG_STORE ? { answer: 'wrong_store' } : { answer: 'unavailable', why };
     }
   }
 
-  private takeLocked(fs: Fs, check: JobCheck, args: Record<string, unknown>, now: string): JobTaken {
+  private takeLocked(fs: Fs, turn: Turn, check: JobCheck, args: Record<string, unknown>, now: string): JobTaken {
     const takes = check.takes as { keyHex?: unknown; valueDigest?: unknown }[] | undefined;
     if (!Array.isArray(takes) || takes.length === 0) throw new Error('the check has nothing for the counter to take');
     const keys = takes.map((t) => (typeof t.keyHex === 'string' ? t.keyHex : ''));
@@ -583,9 +627,10 @@ export class FileJobStore implements JobStore {
       out = { answer: step.answer };
       if (step.full !== undefined) out.full = step.full;
       if (step.answer === 'allowed') {
-        for (const lock of held) lock.stillOurs();
+        turn.check(held, this.folder);
         // The approval first: used once, whoever comes first.
         if (typeof step.useApproval === 'string') {
+          turn.wrote = true;
           if (!makeNew(fs, this.at('used', step.useApproval), '')) return { answer: 'need_approval' };
           try {
             fs.unlinkSync(this.at('calls', requestKey));
@@ -596,13 +641,14 @@ export class FileJobStore implements JobStore {
         }
         for (const write of step.writes ?? []) {
           const folder = this.at('lines', write.keyHex);
-          replace(fs, pathOf().join(folder, 'count'), JSON.stringify({ n: write.n, total: write.total }), held);
+          const count = pathOf().join(folder, 'count');
+          replaceUnder(fs, turn, count, count, JSON.stringify({ n: write.n, total: write.total }), held);
           if (typeof write.value === 'string') makeNew(fs, pathOf().join(folder, 'v', write.value), '');
         }
         // Cannot happen under the locks; counted already, so refuse.
         if (!makeNew(fs, credPath, '')) return { answer: 'already_used' };
       } else if (step.newRequest !== undefined && step.newRequest !== null) {
-        out.request = this.fileRequest(fs, requestKey, step.newRequest);
+        out.request = this.fileRequest(fs, turn, held, requestKey, step.newRequest);
       } else if (step.request !== undefined && step.request !== null) {
         out.request = step.request;
       }
