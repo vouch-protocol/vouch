@@ -564,7 +564,7 @@ def test_a_did_key_robot_order_with_another_key_is_refused(world):
     rt = guard(world, hw)
     rt.call("run_instruction", {"instruction": "wipe the table"})
     order = hw.orders[0]
-    args = dict(point=[0.4, 0.5, 0.2], force_n=5, speed_mps=0.3, near_humans=False)
+    args = dict(point=[0.4, 0.5, 0.2], force_n=0, speed_mps=0.3, near_humans=False)
     robot = world["robot"]
     own = robot.signer.get_public_key_jwk()
     other = world["stranger"].signer.get_public_key_jwk()
@@ -580,7 +580,7 @@ def test_an_order_that_was_changed_or_is_not_for_this_robot_is_refused(world):
     rt.call("run_instruction", {"instruction": "wipe the table"})
     order = hw.orders[0]
     robot, trust = world["robot"].did, world["trust"]
-    args = dict(point=[0.4, 0.5, 0.2], force_n=5, speed_mps=0.3, near_humans=False)
+    args = dict(point=[0.4, 0.5, 0.2], force_n=0, speed_mps=0.3, near_humans=False)
 
     changed = copy.deepcopy(order)
     changed["credentialSubject"]["intent"]["instruction"] = "throw the cup"
