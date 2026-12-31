@@ -1,6 +1,7 @@
 package com.vouchprotocol.core;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Base64;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -17,7 +18,7 @@ import java.util.logging.Logger;
  *
  * <pre>
  * HttpGuard http = new HttpGuard(gate);
- * HttpDecision d = http.check(call, new HttpRoute("charge").amount("total"));
+ * HttpDecision d = http.check(call, new HttpRoute("charge").amount("body:total"));
  * if (!d.allowed()) respond(d.status(), d.contentType(), d.body());
  * </pre>
  *
@@ -107,6 +108,8 @@ public final class HttpGuard {
         asked.put("params", route.params);
         asked.put("bindBody", route.bindBody);
         asked.put("amount", route.amount);
+        asked.put("bodyHasNoAmount", route.bodyHasNoAmount);
+        asked.put("overPath", route.pathOnly ? Collections.emptyList() : Arrays.asList("form", "query"));
         asked.put("header", route.header);
         asked.put("livePassHeader", route.livePassHeader);
         Map<String, Object> out = new LinkedHashMap<>();

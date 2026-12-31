@@ -110,10 +110,9 @@ async function ask(guard: Guard, credential?: unknown): Promise<string> {
 }
 
 beforeEach(async () => {
-  vi.spyOn(console, 'error').mockImplementation(() => undefined);
   infos = [];
   warnings = [];
-  vi.spyOn(console, 'info').mockImplementation((text: unknown) => void infos.push(String(text)));
+  vi.spyOn(console, 'error').mockImplementation((text: unknown) => void infos.push(String(text)));
   vi.spyOn(console, 'warn').mockImplementation((text: unknown) => void warnings.push(String(text)));
   agent = await AgentIdentity.create(undefined, { persist: false });
   warnings.length = 0;

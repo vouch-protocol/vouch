@@ -11,6 +11,8 @@ public final class HttpRoute {
     String resource;
     String amount;
     boolean bindBody = true;
+    boolean bodyHasNoAmount;
+    boolean pathOnly;
     String header = "Vouch-Credential";
     String livePassHeader = "Vouch-Live-Pass";
 
@@ -44,8 +46,9 @@ public final class HttpRoute {
     }
 
     /**
-     * What the request spends: a path parameter, or else a member of the JSON body, by its name. Write
-     * {@code query:name} for one in the query. The handler then reads the query itself, and not
+     * What the request spends. {@code total} is the path parameter you gave with {@link #param}, or else a member
+     * of the JSON body, or a query parameter on a GET. To say the place yourself, write {@code path:total},
+     * {@code body:total} or {@code query:total}. For the query, the handler reads the query itself, and not
      * {@code getParameter}, which looks into a form too.
      *
      * @throws IllegalArgumentException when this is no name
@@ -53,6 +56,27 @@ public final class HttpRoute {
     public HttpRoute amount(String name) {
         check("amount", name);
         amount = name;
+        return this;
+    }
+
+    /**
+     * Whether the handler never takes the amount from the body. Set it on a route with its amount in the URL that
+     * takes a body the guard cannot look into, such as an upload. Such a body is refused otherwise. A plain
+     * name is then a path parameter only. With {@code body:total} it changes nothing.
+     */
+    public HttpRoute bodyHasNoAmount(boolean none) {
+        bodyHasNoAmount = none;
+        return this;
+    }
+
+    /**
+     * Whether the handler takes its path parameters from the path alone, with {@code @PathVariable} in Spring. When
+     * Spring fills an object from a request, a query or form field comes before the path parameter of the same name.
+     * So the guard refuses a query, a form or an upload that gives a name in {@link #resource} another value than the
+     * path. Set this when the handler reads only the path, and such a request is fine.
+     */
+    public HttpRoute pathOnly(boolean only) {
+        pathOnly = only;
         return this;
     }
 

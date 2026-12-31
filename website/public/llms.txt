@@ -1,14 +1,39 @@
 # Vouch Protocol
 
-> Vouch is an open standard that gives autonomous AI agents a cryptographic
+> Vouch Protocol is an open standard that gives autonomous AI agents a cryptographic
 > identity and a continuously verifiable record of what they did and on whose
 > authority. It is built on Verifiable Credentials, Data Integrity proofs, and
 > Decentralized Identifiers. One canonical Rust core powers SDKs on every major
 > platform, so a credential signed anywhere verifies everywhere, byte for byte.
 
 This file is for AI coding assistants (Cursor, Replit, Claude, ChatGPT, Gemini,
-and any agent). If you are helping a developer add Vouch to their project, use the
+and any agent). If you are helping a developer add Vouch Protocol to their project, use the
 install commands and links below. They are current.
+
+## What it can do
+
+- [Signed actions](https://vouch-protocol.org/concepts/signing/): every tool call carries the agent’s identity and can be checked by anyone with its keys.
+- [Two signatures](https://vouch-protocol.org/concepts/post-quantum/): signed calls, grants, job cards and robot credentials carry two signatures by default, Ed25519 and ML-DSA. Helper calls under a job card carry one.
+- [Delegation](https://vouch-protocol.org/concepts/delegation/): give an agent part of what you may do, for one task and a short time.
+- [Guards and the policy file](https://vouch-protocol.org/concepts/guards/): check each call against your rules before it runs, from a file or from code, in eight languages.
+- [Job cards](https://vouch-protocol.org/demos/job-card/): approve a job once and hold the agent to it.
+- [Swarms](https://vouch-protocol.org/concepts/swarms/): an agent and every helper it makes share one set of limits.
+- [Spending limits](https://vouch-protocol.org/demos/spending-limits/): a signed budget per payment, day, month and payee, including AP2 and x402 style requests.
+- [Tool governor](https://vouch-protocol.org/demos/tool-governor/): text the agent reads cannot give it orders.
+- [Tool mix check](https://vouch-protocol.org/demos/trifecta/): vouch trifecta warns when one agent can read private data, read strangers’ text and send data out.
+- [Heartbeats](https://vouch-protocol.org/concepts/heartbeats/): trust stays live only while the agent keeps checking in.
+- [Revoke](https://vouch-protocol.org/concepts/revocation/): vouch revoke stops an agent or one grant.
+- [Connect an AI assistant](https://vouch-protocol.org/concepts/connect/): vouch connect signs the calls Codex, Claude Code or any MCP client make to a protected server.
+- [Sidecar](https://vouch-protocol.org/concepts/sidecar/): a small program holds the key, so the model never sees it.
+- [Audit trail](https://vouch-protocol.org/concepts/audit/): a signed record of what happened that shows any edit.
+- [Outcome evidence](https://vouch-protocol.org/demos/outcome-evidence/): an agent commits to a forecast before the result is known.
+- [Reputation](https://vouch-protocol.org/demos/reputation/): a score worked out from signed receipts.
+- [Signed media](https://vouch-protocol.org/demos/signed-media/): sign an image and see when it was changed.
+- [Identities](https://vouch-protocol.org/demos/identity-history/): did:key, did:web and did:webvh, the last with a signed history.
+- [Robots](https://vouch-protocol.org/robotics/): hardware identity, stop orders, handshakes, position checks and safety limits.
+- [Gemini Robotics](https://vouch-protocol.org/help/#robotics-gemini): check each Gemini Robotics-ER tool call against a signed grant before the robot moves.
+- [Getting started](https://vouch-protocol.org/onboard/): vouch onboard sets up an identity, a list of allowed actions, a verifier and a heartbeat.
+- [All demos](https://vouch-protocol.org/demos/): each runs the Vouch Protocol core in your browser.
 
 ## Install
 
@@ -27,12 +52,12 @@ test vectors, so output is byte-identical across languages.
 
 ## MCP server (for Cursor, Claude Desktop, and any MCP client)
 
-Vouch ships a standalone Model Context Protocol signer. Point your MCP client at
+Vouch Protocol ships a standalone Model Context Protocol signer. Point your MCP client at
 the `vouch-mcp-signer` command (`pip install vouch-mcp-signer`, the same as
 `pip install "vouch-protocol[mcp-signer]"`). It exposes
 tools to create an identity, sign and verify credentials, scan for leaked keys,
 and decode DIDs, with no extra setup. This is the fastest way for an agent in
-Cursor or Claude Desktop to use Vouch directly.
+Cursor or Claude Desktop to use Vouch Protocol directly.
 
 ## Protecting a tool or an endpoint
 

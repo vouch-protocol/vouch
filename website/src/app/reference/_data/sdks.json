@@ -1652,11 +1652,11 @@
             },
             {
               "signature": "public required string Target",
-              "summary": "The path and query as the client sent them, such as \"/items?page=2\". In ASP.NET Core, take RawTarget of IHttpRequestFeature, or PathBase and Path and the query together. Path alone leaves the base path out."
+              "summary": "The path and query as the client sent them, such as \"/items?page=2\". In ASP.NET Core, that is context.Features.Get&lt;IHttpRequestFeature&gt;()!.RawTarget. Do not build it from PathBase and Path: those are decoded, so a \"?\" that the client wrote as \"%3F\" would start the query in another place."
             },
             {
               "signature": "public string? RoutePath",
-              "summary": "The path your router matched, decoded, when it may differ from `Target`. It must be the end of the target's path, or the request is refused."
+              "summary": "The path your router matched, decoded: context.Request.Path.Value in ASP.NET Core. It must be the end of the path in `Target`, or the request is refused. Give it, so that a target that names another path than the one your router took is found."
             },
             {
               "signature": "public IReadOnlyList<KeyValuePair<string, string>> Headers",
@@ -1705,7 +1705,15 @@
             },
             {
               "signature": "public string? Amount",
-              "summary": "What the request spends: a path parameter, or else a member of the JSON body, by its name. Write \"query:name\" for one in the query, and take it with [FromQuery], so that a form cannot say another one."
+              "summary": "What the request spends. \"total\" is the path parameter of that name in `Parameters`, or else a member of the JSON body, or a query parameter on a GET. To say the place yourself, write \"path:total\", \"body:total\" or \"query:total\". Take it in the handler with [FromRoute], [FromBody] or [FromQuery], so that no other place can say another one."
+            },
+            {
+              "signature": "public bool BodyHasNoAmount",
+              "summary": "Whether the handler never takes the amount from the body. Set it on a route with its amount in the URL that takes a body the guard cannot look into, such as an upload. Such a body is refused otherwise. A plain name is then a path parameter only. With \"body:total\" it changes nothing."
+            },
+            {
+              "signature": "public bool PathOnly",
+              "summary": "Whether the handler takes its path parameters from the path alone, with [FromRoute]. An MVC action without it takes a form field of the same name first. So the guard refuses a form or an upload that gives a name in `Resource` another value than the path. Set this when every one of them has [FromRoute], and such a form is fine."
             },
             {
               "signature": "public string Header",
@@ -1755,7 +1763,7 @@
         {
           "name": "HttpGuard",
           "kind": "class",
-          "summary": "Checks an HTTP request before its handler runs (new in 5.1.0).\n\nvar http = new HttpGuard(gate); HttpDecision d = http.Check(new HttpCall { Method = ..., Scheme = ..., Target = rawTarget, Headers = lines, ReadBody = max => ... }, new HttpRoute(\"charge\") { Amount = \"total\" }); if (!d.Allowed) return Results.Text(d.Body, d.ContentType, statusCode: d.Status);",
+          "summary": "Checks an HTTP request before its handler runs (new in 5.1.0).\n\nvar http = new HttpGuard(gate); HttpDecision d = http.Check(new HttpCall { Method = ..., Scheme = ..., Target = rawTarget, Headers = lines, ReadBody = max => ... }, new HttpRoute(\"charge\") { Amount = \"body:total\" }); if (!d.Allowed) return Results.Text(d.Body, d.ContentType, statusCode: d.Status);",
           "members": [
             {
               "signature": "public HttpGuard(Guard guard)",
@@ -5271,7 +5279,7 @@
             },
             {
               "signature": "public static JsonObject AnalyzeTrifecta(JsonObject members)",
-              "summary": ""
+              "summary": "Whether a set of tools can read private data, take in strange text and send things out (\"capabilities\", or a \"credential\": the JSON text of a credential, a grant or a grant chain). Throws when the credential cannot be read in full, or names nothing."
             },
             {
               "signature": "public static JsonObject ScanText(string text)",
@@ -6113,8 +6121,8 @@
           "file": "sdks/dotnet/VouchCore/VouchRobotics.cs"
         }
       ],
-      "memberCount": 1206,
-      "undocumented": 204
+      "memberCount": 1208,
+      "undocumented": 203
     },
     {
       "id": "jvm",
@@ -7558,7 +7566,15 @@
             },
             {
               "signature": "public HttpRoute amount(String name)",
-              "summary": "What the request spends: a path parameter, or else a member of the JSON body, by its name. Write `query:name` for one in the query. The handler then reads the query itself, and not `getParameter`, which looks into a form too."
+              "summary": "What the request spends. `total` is the path parameter you gave with `#param`, or else a member of the JSON body, or a query parameter on a GET. To say the place yourself, write `path:total`, `body:total` or `query:total`. For the query, the handler reads the query itself, and not `getParameter`, which looks into a form too."
+            },
+            {
+              "signature": "public HttpRoute bodyHasNoAmount(boolean none)",
+              "summary": "Whether the handler never takes the amount from the body. Set it on a route with its amount in the URL that takes a body the guard cannot look into, such as an upload. Such a body is refused otherwise. A plain name is then a path parameter only. With `body:total` it changes nothing."
+            },
+            {
+              "signature": "public HttpRoute pathOnly(boolean only)",
+              "summary": "Whether the handler takes its path parameters from the path alone, with `@PathVariable` in Spring. When Spring fills an object from a request, a query or form field comes before the path parameter of the same name. So the guard refuses a query, a form or an upload that gives a name in `#resource` another value than the path. Set this when the handler reads only the path, and such a request is fine."
             },
             {
               "signature": "public HttpRoute header(String name)",
@@ -12433,7 +12449,7 @@
             },
             {
               "signature": "public static Map<String, Object> analyzeTrifecta(Map<String, ?> members)",
-              "summary": ""
+              "summary": "Whether a set of tools can read private data, take in strange text and send things out (\"capabilities\", or a \"credential\": the JSON text of a credential, a grant or a grant chain). Throws when the credential cannot be read in full, or names nothing."
             },
             {
               "signature": "public static Map<String, Object> scanText(String text)",
@@ -12531,8 +12547,8 @@
           "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/VouchTransport.java"
         }
       ],
-      "memberCount": 1378,
-      "undocumented": 126
+      "memberCount": 1380,
+      "undocumented": 125
     },
     {
       "id": "swift",
@@ -13989,7 +14005,11 @@
             },
             {
               "signature": "public let amount: String?",
-              "summary": "What the request spends: a path parameter, or else a member of the JSON body, by its name. Write `\"query:name\"` for one in the query, and read it there and nowhere else in the handler."
+              "summary": "What the request spends. `\"total\"` is the path parameter of that name in `params`, or else a member of the JSON body, or a query parameter on a GET. To say the place yourself, write `\"path:total\"`, `\"body:total\"` or `\"query:total\"`. Read it there and nowhere else in the handler."
+            },
+            {
+              "signature": "public var bodyHasNoAmount: Bool",
+              "summary": "Whether the handler never takes the amount from the body. Set it on a route with its amount in the URL that takes a body the guard cannot look into, such as an upload. Such a body is refused otherwise. A plain name is then a path parameter only. With `\"body:total\"` it changes nothing."
             },
             {
               "signature": "public var header: String",
@@ -14000,7 +14020,7 @@
               "summary": "The header that carries a LivePass."
             },
             {
-              "signature": "public init(action: String, resource: String? = nil, params: [String: String] = [:], bindBody: Bool = true, amount: String? = nil, header: String = \"Vouch-Credential\", livePassHeader: String = \"Vouch-Live-Pass\") throws",
+              "signature": "public init(action: String, resource: String? = nil, params: [String: String] = [:], bindBody: Bool = true, amount: String? = nil, bodyHasNoAmount: Bool = false, header: String = \"Vouch-Credential\", livePassHeader: String = \"Vouch-Live-Pass\") throws",
               "summary": "Throws when the route could not work, such as with the resource `\"files/{path...}\"`."
             }
           ],
@@ -14043,7 +14063,7 @@
         {
           "name": "HttpGuard",
           "kind": "struct",
-          "summary": "Checks an HTTP request before its handler runs (new in 5.1.0).\n\nlet http = HttpGuard(gate) let d = http.check(call, try HttpRoute(action: \"charge\", amount: \"total\")) guard d.allowed else { return respond(d.status, d.contentType, d.body) }\n\nThe request is read by the core, the same way in every language: the host, the path, the query and the body are checked, and what your router could read another way is refused.",
+          "summary": "Checks an HTTP request before its handler runs (new in 5.1.0).\n\nlet http = HttpGuard(gate) let d = http.check(call, try HttpRoute(action: \"charge\", amount: \"body:total\")) guard d.allowed else { return respond(d.status, d.contentType, d.body) }\n\nThe request is read by the core, the same way in every language: the host, the path, the query and the body are checked, and what your router could read another way is refused.",
           "members": [
             {
               "signature": "public init(_ gate: Guard)",
@@ -17413,7 +17433,7 @@
             },
             {
               "signature": "public static func analyzeTrifecta(_ m: Members) throws -> Members",
-              "summary": ""
+              "summary": "Whether a set of tools can read private data, take in strange text and send things out (\"capabilities\", or a \"credential\": the JSON text of a credential, a grant or a grant chain). Throws when the credential cannot be read in full, or names nothing."
             },
             {
               "signature": "public static func scanText(_ text: String) throws -> Members",
@@ -18255,8 +18275,8 @@
           "file": "sdks/swift/Sources/VouchCore/VouchRobotics.swift"
         }
       ],
-      "memberCount": 1115,
-      "undocumented": 292
+      "memberCount": 1116,
+      "undocumented": 291
     }
   ],
   "released": {

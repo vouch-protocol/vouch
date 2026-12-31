@@ -490,7 +490,8 @@ Does not affect quorum counting.</li>
 <li><strong>weight:</strong>  For weighted quorum schemes. Default 1.0 means each
 vitals service counts as one vote toward the threshold.
 Set higher to give a vitals service more voting power (e.g., 2.0
-so its approval counts as two of the M threshold).</li>
+so its approval counts as two of the M threshold). Weights are
+added exactly: ten weights of 0.1 reach a threshold of 1.0.</li>
 </ul>
 </div>
 

@@ -102,8 +102,9 @@ class HttpGuardTest {
         Map<String, Object> vector = vectors("http-call/vector.json");
         String action = (String) vector.get("action");
         String target = (String) vector.get("target");
-        List<Map<String, Object>> cases = list(vector.get("cases"));
-        assertTrue(cases.size() >= 60);
+        List<Map<String, Object>> cases = new ArrayList<>(list(vector.get("cases")));
+        cases.addAll(list(vector.get("overPath")));
+        assertTrue(cases.size() >= 320);
         int workloadCases = 0;
         for (Map<String, Object> c : cases) {
             String name = (String) c.get("name");
@@ -156,7 +157,8 @@ class HttpGuardTest {
             });
 
             HttpRoute route = new HttpRoute(action).resource((String) routeOf.get("resource"))
-                    .bindBody((Boolean) routeOf.get("bindBody")).amount((String) routeOf.get("amount"));
+                    .bindBody((Boolean) routeOf.get("bindBody")).amount((String) routeOf.get("amount"))
+                    .bodyHasNoAmount(Boolean.TRUE.equals(routeOf.get("bodyHasNoAmount")));
             object(routeOf.get("params")).forEach((k, v) -> route.param(k, (String) v));
 
             Guard.Options options = new Guard.Options().replayStore(new MemoryReplayStore()).log((line, decision) -> { });
@@ -174,6 +176,9 @@ class HttpGuardTest {
             HttpDecision got = http.check(call, route);
             String told = name + ": " + got.decision().reason() + " " + got.decision().detail();
             assertEquals(want.get("allowed"), got.allowed(), told);
+            if (c.get("reads") != null && !got.allowed()) {
+                assertTrue(http.check(call, route.pathOnly(true)).allowed(), name);
+            }
             if (!got.allowed() && want.get("reason") != null) {
                 assertEquals(want.get("reason"), got.decision().reason(), name);
                 assertEquals(want.get("detail"), got.decision().detail(), name);
@@ -190,7 +195,7 @@ class HttpGuardTest {
         byte[] body = "{\"total\":5}".getBytes(StandardCharsets.UTF_8);
         HttpCall call = new HttpCall("POST", "https", "/charge").header("Host", "api.example").body(max -> body);
         HttpDecision d = gate(agent, Collections.singletonList("**"), "api", 4096)
-                .check(call, new HttpRoute("charge").amount("total"));
+                .check(call, new HttpRoute("charge").amount("body:total"));
         assertEquals(401, d.status());
         assertArrayEquals(body, d.requestBody());
     }
@@ -232,5 +237,7 @@ class HttpGuardTest {
             }
         }
         assertThrows(IllegalArgumentException.class, () -> new HttpRoute("call").amount("query:"));
+        assertThrows(IllegalArgumentException.class, () -> new HttpRoute("call").amount("body:"));
+        assertThrows(IllegalArgumentException.class, () -> new HttpRoute("call").amount("path:"));
     }
 }

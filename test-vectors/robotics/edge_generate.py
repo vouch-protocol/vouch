@@ -13,7 +13,8 @@ Python reference computed (`expect`), already in the facade's result shape:
 * checks and predicates: a boolean, number, string or small object.
 
 Keys are raw Ed25519 public keys as base64url. Times are fixed. Floats are
-compared with a small tolerance (`floatTolerance`).
+compared with a small tolerance (`floatTolerance`), except in a case marked
+`exact`: its number decides something, so it must match to the last bit.
 
 Run:  PYTHONPATH=<repo> python test-vectors/robotics/edge_generate.py
 """
@@ -31,6 +32,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 import _classical  # noqa: E402
 from binding_generate import Party, resign  # noqa: E402
 
+from vouch import _steady_math  # noqa: E402
 from vouch.profiles.robotics import accumulator, blackbox, bundle, dtn_revocation  # noqa: E402
 from vouch.profiles.robotics import edge_trust, freshness, geoscope, localization  # noqa: E402
 from vouch.profiles.robotics import orbital, presence, provenance, quorum_trust  # noqa: E402
@@ -63,13 +65,16 @@ def main():
     seeds = {p.did: s for p, s in ((a, 0x61), (bb, 0x62), (c, 0x63), (auth, 0x64))}
     cases = []
 
-    def add(name, fn, params, expect, seed=None, json_number_grammar=False):
+    def add(name, fn, params, expect, seed=None, json_number_grammar=False, exact=False):
         if seed is not None:
             # The vector's credentials carry the Ed25519 proof alone.
             params = {**params, "postQuantum": False}
         case = {"name": name, "fn": fn, "params": params, "expect": expect}
         if seed is not None:
             case["seed"] = seed
+        if exact:
+            # The number decides something, so it must match to the last bit.
+            case["exact"] = True
         if json_number_grammar:
             # The case needs a JSON reader that keeps 9.0 apart from 9.
             case["jsonNumberGrammar"] = True
@@ -170,6 +175,49 @@ def main():
             freshness.decay_permits(
                 elapsed_epochs=3, half_life_epochs=4.0, tier="routine", form=form
             ),
+        )
+    # Weights a step of the last digit from a threshold, or exactly on it, and
+    # weights near the halfway point between two doubles, where a system's
+    # pow can round the wrong way. Every language must give the same bits.
+    edge_decay = (
+        ("critical, a step below", 1, 6.578813478960575, "critical", None),
+        ("critical, exactly on", 1, 6.578813478960582, "critical", None),
+        ("critical, a step above", 1, 6.57881347896059, "critical", None),
+        ("sensitive, a step below", 3, 2.999999999999999, "sensitive", None),
+        ("sensitive, exactly on", 3, 3.0, "sensitive", None),
+        ("routine, exactly on", 5, 1.505149978319906, "routine", None),
+        ("near halfway, at its own weight", 62, 333.259, "critical", 0.8790142829354392),
+        ("near halfway, a step above", 62, 333.259, "critical", 0.8790142829354393),
+        ("near halfway, tiny weight", 1603, 68.004, "routine", None),
+        ("near halfway, routine", 950, 300.728, "routine", 0.11195564476586223),
+    )
+    for label, elapsed, half_life, tier, override in edge_decay:
+        add(
+            f"decay weight edge {label}",
+            "decay_weight",
+            {"elapsedEpochs": elapsed, "halfLifeEpochs": half_life, "form": "exponential"},
+            freshness.decay_weight(elapsed_epochs=elapsed, half_life_epochs=half_life),
+            exact=True,
+        )
+        params = {
+            "elapsedEpochs": elapsed,
+            "halfLifeEpochs": half_life,
+            "tier": tier,
+            "form": "exponential",
+        }
+        if override is not None:
+            params["thresholdOverride"] = override
+        add(
+            f"decay permits edge {label}",
+            "decay_permits",
+            params,
+            freshness.decay_permits(
+                elapsed_epochs=elapsed,
+                half_life_epochs=half_life,
+                tier=tier,
+                thresholds=None if override is None else {tier: override},
+            ),
+            exact=True,
         )
 
     # --- presence -------------------------------------------------------------
@@ -457,6 +505,41 @@ def main():
             {"pointing": [1.0, 0.0, 0.0], "peerDirection": d, "beamwidthRad": bw},
             localization.within_beam([1.0, 0.0, 0.0], d, bw),
         )
+
+    # A peer right on the beam's edge: the beamwidth is exactly twice the
+    # angle, then one step of the last digit less. The angle is worked out
+    # here in plain Python with the exact acos (vouch/_steady_math.py), and
+    # the core must agree, so every language decides the edge the same way.
+    def beam_angle(pointing, d):
+        def dot(u, w):
+            return u[0] * w[0] + u[1] * w[1] + u[2] * w[2]
+
+        cos = dot(pointing, d) / (math.sqrt(dot(pointing, pointing)) * math.sqrt(dot(d, d)))
+        return _steady_math.acos(min(1.0, max(-1.0, cos)))
+
+    edge_beams = (
+        ("narrow", [1.0, 0.0, 0.0], [1.0, 0.02, 0.0]),
+        ("a tiny angle", [1.0, 0.0, 0.0], [1.0, 3e-8, 0.0]),
+        ("near a right angle", [1.0, 0.0, 0.0], [1e-9, 1.0, 0.0]),
+        ("just past a right angle", [0.0, 0.0, 1.0], [0.3, -0.4, -1e-12]),
+        ("nearly behind", [1.0, 0.0, 0.0], [-1.0, 1e-7, 0.0]),
+        ("slanted", [0.3, -0.5, 0.8], [0.31, -0.49, 0.79]),
+    )
+    for label, pointing, d in edge_beams:
+        angle = beam_angle(pointing, d)
+        for side, width, want in (
+            ("on the edge", 2.0 * angle, True),
+            ("a step inside", 2.0 * math.nextafter(angle, 0.0), False),
+        ):
+            got = localization.within_beam(pointing, d, width)
+            assert got is want, (label, side, got)
+            add(
+                f"within beam {label}, {side}",
+                "within_beam",
+                {"pointing": pointing, "peerDirection": d, "beamwidthRad": width},
+                got,
+                exact=True,
+            )
     beam = build(
         "beam presence",
         "build_beam_presence",
@@ -498,6 +581,7 @@ def main():
         "propagate_two_body",
         {"r0": r0, "v0": v0, "dt": 600.0},
         {"position": r, "velocity": v},
+        exact=True,
     )
     for label, claimed in (("on the orbit", r), ("off the orbit", [r[0] + 50e3, r[1], r[2]])):
         add(
@@ -520,6 +604,75 @@ def main():
                 tolerance_m=10.0,
             ),
         )
+
+    # Orbits worked out in plain Python with the exact sin, cos, sinh and cosh
+    # (vouch/_steady_math.py). The core must give the same bits: a quarter
+    # turn (the angle near pi/2), a half and a whole turn, many turns (an
+    # angle of thousands of radians), an escape path (sinh and cosh), a tiny
+    # step, a step back, and a tilted orbit.
+    mu = orbital.MU_EARTH
+    radius = 7000e3
+    circular = math.sqrt(mu / radius)
+    period = 2.0 * math.pi * math.sqrt(radius * radius * radius / mu)
+    tilted_r, tilted_v = [6524.834e3, 6862.875e3, 6448.296e3], [4901.327, 5533.756, -1976.341]
+    orbits = (
+        ("a quarter turn", [radius, 0.0, 0.0], [0.0, circular, 0.0], period / 4.0),
+        ("a half turn", [radius, 0.0, 0.0], [0.0, circular * 1.1, 0.0], period / 2.0),
+        ("a whole turn", [radius, 0.0, 0.0], [0.0, circular, 0.0], period),
+        ("a thousand turns", [radius, 0.0, 0.0], [0.0, circular * 1.05, 0.0], 1000.0 * period),
+        ("a long elliptic orbit", tilted_r, tilted_v, 3.15e7),
+        ("an escape path", [radius, 0.0, 0.0], [0.0, 12000.0, 1500.0], 86400.0),
+        ("a tiny step", [radius, 0.0, 0.0], [0.0, circular, 0.0], 1e-3),
+        ("a step back", tilted_r, tilted_v, -5400.0),
+    )
+    for label, pr, pv, dt in orbits:
+        r, v = orbital.propagate_two_body(pr, pv, dt)
+        add(
+            f"propagate two-body, {label}",
+            "propagate_two_body",
+            {"r0": pr, "v0": pv, "dt": dt},
+            {"position": r, "velocity": v},
+            exact=True,
+        )
+        # A claim about 100 m off the predicted position, with the tolerance
+        # exactly that distance, then one step of the last digit less. A
+        # predicted position one step off anywhere moves the distance by far
+        # more than a step, so only the same bits say the same yes and no.
+        claimed = [r[0] + 61.25, r[1] - 77.5, r[2] + 12.0]
+        gap = math.sqrt(
+            (claimed[0] - r[0]) * (claimed[0] - r[0])
+            + (claimed[1] - r[1]) * (claimed[1] - r[1])
+            + (claimed[2] - r[2]) * (claimed[2] - r[2])
+        )
+        if dt < 0:
+            continue  # elapsed time is never negative
+        for side, tol, want in (
+            ("at its edge", gap, True),
+            ("a step past its edge", math.nextafter(gap, 0.0), False),
+        ):
+            got = orbital.reachable_two_body(
+                prior_position=pr,
+                prior_velocity=pv,
+                claimed_position=claimed,
+                elapsed_seconds=dt,
+                max_delta_v_mps=0.0,
+                tolerance_m=tol,
+            )
+            assert got is want, (label, side, got)
+            add(
+                f"reachable two-body, {label}, {side}",
+                "reachable_two_body",
+                {
+                    "priorPosition": pr,
+                    "priorVelocity": pv,
+                    "claimedPosition": claimed,
+                    "elapsedSeconds": dt,
+                    "maxDeltaVMps": 0.0,
+                    "toleranceM": tol,
+                },
+                got,
+                exact=True,
+            )
 
     # --- edge trust -----------------------------------------------------------
     tq = build(

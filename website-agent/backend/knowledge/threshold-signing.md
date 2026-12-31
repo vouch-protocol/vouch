@@ -82,7 +82,8 @@ signer = Signer.from_backend(
     public_key=generated.group_public_key.public_key_jwk,
     sign=threshold_signer.sign,
 )
-credential = signer.sign(action="read", target="t", resource="https://x/y")
+# A shared key is an Ed25519 key, so this credential carries that one signature.
+credential = signer.sign(action="read", target="t", resource="https://x/y", post_quantum=False)
 ```
 
 The callback in `Signer.from_backend` signs a digest and returns a signature.
@@ -91,14 +92,19 @@ verifier, never knows a threshold ceremony made the signature.
 
 ## Verify
 
-Nothing changes for the verifier. The combined signature is a standard Ed25519
-signature over `group_public_key`. So any Vouch Protocol verifier checks it
-exactly like a single-key credential:
+The combined signature is a standard Ed25519 signature over
+`group_public_key`. Verifiers expect two signatures by default, so tell this one
+that the group signs with one (`require_post_quantum=False`, or
+`"credential": {"requirePostQuantum": false}` in a policy):
 
 ```python
 from vouch import Verifier
 
-valid, _ = Verifier.verify(credential, public_key=generated.group_public_key.public_key_jwk)
+valid, _ = Verifier.verify(
+    credential,
+    public_key=generated.group_public_key.public_key_jwk,
+    require_post_quantum=False,
+)
 assert valid
 ```
 

@@ -17,6 +17,7 @@ package robotics
 
 import (
 	"crypto/ed25519"
+	"encoding/json"
 	"errors"
 	"math"
 	"strconv"
@@ -326,17 +327,19 @@ func DecayPermits(elapsedEpochs int64, halfLifeEpochs float64, tier, form string
 
 // ExpectedRangeM returns the Euclidean distance between two positions.
 func ExpectedRangeM(a, b [3]float64) float64 {
-	return math.Sqrt((a[0]-b[0])*(a[0]-b[0]) + (a[1]-b[1])*(a[1]-b[1]) + (a[2]-b[2])*(a[2]-b[2]))
+	// Each product is rounded on its own (float64(...)): Go may otherwise
+	// fuse a multiply and an add, and the core never does.
+	return math.Sqrt(float64((a[0]-b[0])*(a[0]-b[0])) + float64((a[1]-b[1])*(a[1]-b[1])) + float64((a[2]-b[2])*(a[2]-b[2])))
 }
 
 // RadialVelocityMps returns the peer's velocity along the line of sight.
 func RadialVelocityMps(verifier, peer, peerVel [3]float64) float64 {
 	los := [3]float64{peer[0] - verifier[0], peer[1] - verifier[1], peer[2] - verifier[2]}
-	dist := math.Sqrt(los[0]*los[0] + los[1]*los[1] + los[2]*los[2])
+	dist := math.Sqrt(float64(los[0]*los[0]) + float64(los[1]*los[1]) + float64(los[2]*los[2]))
 	if dist == 0 {
 		return 0
 	}
-	return (los[0]*peerVel[0] + los[1]*peerVel[1] + los[2]*peerVel[2]) / dist
+	return (float64(los[0]*peerVel[0]) + float64(los[1]*peerVel[1]) + float64(los[2]*peerVel[2])) / dist
 }
 
 // ExpectedDopplerHz returns the predicted Doppler shift (Hz); negative when receding.
@@ -550,82 +553,28 @@ func GeoscopePermits(subject map[string]any, position [3]float64) bool {
 
 // ---- PAD-114: two-body propagation + kinematic plausibility ---------------
 
-func stumpffC(z float64) float64 {
-	if z > 1e-12 {
-		return (1 - math.Cos(math.Sqrt(z))) / z
-	}
-	if z < -1e-12 {
-		return (math.Cosh(math.Sqrt(-z)) - 1) / -z
-	}
-	return 0.5
-}
-
-func stumpffS(z float64) float64 {
-	if z > 1e-12 {
-		s := math.Sqrt(z)
-		return (s - math.Sin(s)) / (s * s * s)
-	}
-	if z < -1e-12 {
-		s := math.Sqrt(-z)
-		return (math.Sinh(s) - s) / (s * s * s)
-	}
-	return 1.0 / 6.0
-}
-
-func dot3(a, b [3]float64) float64 { return a[0]*b[0] + a[1]*b[1] + a[2]*b[2] }
-func norm3(a [3]float64) float64   { return math.Sqrt(dot3(a, a)) }
-
-// PropagateTwoBody propagates a state vector forward by dt seconds under two-body gravity.
+// PropagateTwoBody propagates a state vector forward by dt seconds under
+// two-body gravity. The core works it out with exact sin, cos, sinh and cosh,
+// so the position has the same bits here as in every other language and on
+// every machine.
 func PropagateTwoBody(r0, v0 [3]float64, dt, mu float64) ([3]float64, [3]float64, error) {
-	if mu <= 0 {
-		return r0, v0, errors.New("robotics: mu must be positive")
+	if !finite3(r0) || !finite3(v0) || !finiteNum(dt) || !finiteNum(mu) {
+		return r0, v0, errors.New("robotics: the state, dt and mu must be finite numbers")
 	}
-	if dt == 0 {
-		return r0, v0, nil
+	out, err := rcall("propagate_two_body", map[string]any{"params": map[string]any{
+		"r0": vec3Slice(r0), "v0": vec3Slice(v0), "dt": dt, "mu": mu,
+	}})
+	if err != nil {
+		return r0, v0, errors.New("robotics: " + err.Error())
 	}
-	r0mag := norm3(r0)
-	if r0mag == 0 {
-		return r0, v0, errors.New("robotics: degenerate state |r0|=0")
+	var state struct {
+		Position [3]float64 `json:"position"`
+		Velocity [3]float64 `json:"velocity"`
 	}
-	v0mag := norm3(v0)
-	sqrtMu := math.Sqrt(mu)
-	vr0 := dot3(r0, v0) / r0mag
-	alpha := 2/r0mag - v0mag*v0mag/mu
-	chi := sqrtMu * math.Abs(alpha) * dt
-	converged := false
-	for i := 0; i < 100; i++ {
-		z := alpha * chi * chi
-		c := stumpffC(z)
-		sfn := stumpffS(z)
-		f := (r0mag*vr0/sqrtMu)*chi*chi*c + (1-alpha*r0mag)*chi*chi*chi*sfn + r0mag*chi - sqrtMu*dt
-		df := (r0mag*vr0/sqrtMu)*chi*(1-alpha*chi*chi*sfn) + (1-alpha*r0mag)*chi*chi*c + r0mag
-		if df == 0 {
-			return r0, v0, errors.New("robotics: two-body propagation stalled")
-		}
-		dchi := f / df
-		chi -= dchi
-		if math.Abs(dchi) < 1e-8 {
-			converged = true
-			break
-		}
+	if err := json.Unmarshal(out, &state); err != nil {
+		return r0, v0, err
 	}
-	if !converged {
-		return r0, v0, errors.New("robotics: two-body propagation did not converge")
-	}
-	z := alpha * chi * chi
-	c := stumpffC(z)
-	sfn := stumpffS(z)
-	fl := 1 - (chi*chi/r0mag)*c
-	gl := dt - (chi*chi*chi/sqrtMu)*sfn
-	r := [3]float64{fl*r0[0] + gl*v0[0], fl*r0[1] + gl*v0[1], fl*r0[2] + gl*v0[2]}
-	rmag := norm3(r)
-	if rmag == 0 {
-		return r0, v0, errors.New("robotics: degenerate propagated state")
-	}
-	fdot := (sqrtMu / (rmag * r0mag)) * (alpha*chi*chi*chi*sfn - chi)
-	gdot := 1 - (chi*chi/rmag)*c
-	v := [3]float64{fdot*r0[0] + gdot*v0[0], fdot*r0[1] + gdot*v0[1], fdot*r0[2] + gdot*v0[2]}
-	return r, v, nil
+	return state.Position, state.Velocity, nil
 }
 
 // ReachableTwoBody reports whether claimed is reachable from the prior orbital state.

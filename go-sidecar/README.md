@@ -99,7 +99,7 @@ With no key the sidecar does not start, and it never makes up a lasting one. A r
 |---|---|
 | `POST /sign` | A credential for the intent, with an `eddsa-jcs-2022` proof |
 | `POST /sign/hybrid` | The same, with the post-quantum proof set |
-| `POST /sign/content` | A signature over page content, for the browser extension (only with `signing.consent` on) |
+| `POST /sign/content` | A signature over page content, for a web page or a browser extension (only with `signing.consent` on) |
 | `GET /health` | Readiness, the DID, the key source, the validity settings, the last signature time |
 | `GET /did` | The DID and its verification method |
 | `GET /pubkey` | The public keys as Multikeys |
@@ -235,16 +235,29 @@ This runs on your server, before the handler. The request must bring a credentia
 
 ```go
 h := signer.NewHTTPGuard(gate)
-mux.Handle("POST /charge", h.Protect(chargeHandler, signer.HTTPRoute{Action: "charge", Amount: "total"}))
+mux.Handle("POST /charge", h.Protect(chargeHandler, signer.HTTPRoute{Action: "charge"}))
 ```
 
 Inside the handler, `signer.HTTPPassport(r.Context())` says who called. To answer yourself, call `h.Check(r, route)`. When TLS ends before your server, set `h.Scheme = "https"`.
 
+To hold a spending cap to what a request spends, name the amount and say where it is:
+
+```go
+// POST /pay/5: the path says it.
+mux.Handle("POST /pay/{total}", h.Protect(payHandler, signer.HTTPRoute{Action: "pay", Amount: "path:total"}))
+// POST /charge with {"total": 5}: the JSON body says it.
+mux.Handle("POST /charge", h.Protect(chargeHandler, signer.HTTPRoute{Action: "charge", Amount: "body:total"}))
+```
+
 A few things to know:
 
 - What the credential must name is the whole path the client asked for. A router that takes a prefix off, such as `/admin`, still counts: a credential for `/x` does not open `/admin/x`.
-- `Amount` is a path parameter, or else a member of the JSON body. For an amount in the query, write `query:total`, and read it with `r.URL.Query().Get("total")`. `r.FormValue` looks into a form first. A request that also says the amount somewhere else, or under a name such as `Total`, is refused.
-- Put `Protect` on each route, inside the mux, as above. Around the whole mux, the path parameters are not there yet, so a route with an amount in its path is refused.
+- `path:total` is `r.PathValue("total")`, and `body:total` is a member of the JSON body. Plain `total` works too: it is the path value of that name, or else a member of the JSON body, or a query parameter on a `GET`. For the query, write `query:total`, and read it with `r.URL.Query().Get("total")`. `r.FormValue` looks into a form first. A request that also says the amount somewhere else, or under a name such as `Total`, `[total]` or `order.total`, is refused.
+- On another router, set the path value before the guard: `r.SetPathValue("total", chi.URLParam(r, "total"))`.
+- Beside an amount in the URL, a body the guard cannot look into, such as an upload, is refused. Set `BodyHasNoAmount: true` when the handler never takes the amount from the body.
+- On a route with an amount, the query and a form may each have at most 500 parts, and a `GET` has no body. Some servers read no further than that.
+- In Echo, read a path value with `c.Param("id")`. `c.Bind` lets the query of a `GET`, or the body, write over it.
+- Put `Protect` on each route, inside the mux, as above. Around the whole mux, or around middleware with the mux inside, the path parameters are not there yet. Write `path:total` for an amount in the path, and the guard refuses a request it cannot read it from.
 - A resource such as `files/{path...}` could not work. `Protect` panics on it when your program starts, as the mux does for a bad pattern.
 
 To read the caller's workload from its mTLS client certificate, set `h.PeerCertificate` to a `spiffe.PeerReader` and build the guard with `signer.WithGuardPeerCheck`.
@@ -302,13 +315,25 @@ func check(err error) {
     }
 }
 
+// pin gives a policy both public keys of an agent. A did:key names only
+// the Ed25519 key, so the ML-DSA key is pinned too.
+func pin(a *signer.AgentIdentity) policy.RulesOption {
+    ed, err := a.Signer().PublicKeyMultikey()
+    check(err)
+    ml, err := a.Signer().PublicKeyMLDSAMultikey()
+    check(err)
+    return policy.WithTrustKey(a.DID(), ed, ml)
+}
+
 func main() {
     // Sign and verify
     boss, err := signer.NewAgentIdentity("") // a new did:key
     check(err)
     own, err := boss.Sign(signer.SignOptions{Action: "read", Target: "files", Resource: "reports/q1"})
     check(err)
-    ok, _, err := signer.VerifyWith(own, signer.WithPublicKey(boss.PublicKey()))
+    // Each credential carries two signatures, Ed25519 and ML-DSA: give both keys
+    ok, _, err := signer.VerifyWith(own, signer.WithPublicKey(boss.PublicKey()),
+        signer.WithMLDSAPublicKey(boss.Signer().PublicKeyMLDSA()))
     check(err)
     fmt.Println(ok) // true
 
@@ -323,7 +348,8 @@ func main() {
     check(err)
 
     // Guard: only calls that start from the boss and match a rule may run
-    g, err := policy.NewRules(policy.WithTarget("files"), policy.WithTrustedRoot(boss.DID())).
+    g, err := policy.NewRules(policy.WithTarget("files"), policy.WithTrustedRoot(boss.DID()),
+        pin(boss), pin(helper)).
         Allow("read", "reports/**").
         Guard(signer.WithAudit(signer.Audit{Off: true})) // leave this out to keep a record
     check(err)
@@ -342,6 +368,7 @@ A failed check says which check it was. A policy can also cap how long a grant m
 package main
 
 import (
+    "encoding/json"
     "fmt"
     "log"
     "os"
@@ -357,6 +384,15 @@ func check(err error) {
     }
 }
 
+// keysOf is one entry of a policy's trust.keys: both public keys of an agent.
+func keysOf(a *signer.AgentIdentity) map[string]string {
+    ed, err := a.Signer().PublicKeyMultikey()
+    check(err)
+    ml, err := a.Signer().PublicKeyMLDSAMultikey()
+    check(err)
+    return map[string]string{"ed25519": ed, "mldsa": ml}
+}
+
 func main() {
     boss, err := signer.NewAgentIdentity("")
     check(err)
@@ -368,7 +404,8 @@ func main() {
         Action: "read", Target: "files", Resource: "reports/q3", ValidSeconds: 60})
     check(err)
     later := time.Now().Add(time.Hour).UTC().Format(time.RFC3339)
-    out, err := signer.VerifyWithOutcome(cred, signer.WithPublicKey(boss.PublicKey()), signer.WithNow(later))
+    out, err := signer.VerifyWithOutcome(cred, signer.WithPublicKey(boss.PublicKey()),
+        signer.WithMLDSAPublicKey(boss.Signer().PublicKeyMLDSA()), signer.WithNow(later))
     check(err)
     fmt.Println(out.Valid)        // false
     fmt.Println(out.Reason)       // which check failed
@@ -377,9 +414,11 @@ func main() {
     fmt.Println(out.RevokedEntry) // set when your own revoked list refused it
 
     // A limit on how long a grant may last, and an "except" rule
+    keys, err := json.Marshal(map[string]any{boss.DID(): keysOf(boss), helper.DID(): keysOf(helper)})
+    check(err)
     check(os.WriteFile("vouch-policy.json", []byte(`{
   "version": 1, "target": "files", "audit": false,
-  "trust": {"roots": ["`+boss.DID()+`"]},
+  "trust": {"roots": ["`+boss.DID()+`"], "keys": `+string(keys)+`},
   "credential": {"maxGrantLifetime": "1h"},
   "rules": [{"did": "*", "allow": [
     {"action": "read", "resource": "reports/**", "except": ["reports/private/**"]}
@@ -514,13 +553,14 @@ fmt.Println(must(signer.VerifyDataIntegrityProof(doc, pub)))
 (new in sidecar 1.0.0: `NewAgentIdentity`, `Delegate`, `CheckStructureOnly` and `SafeFetchJSON`)
 
 ```go
-// import: context, fmt, signer
+// import: context, fmt, signer, sign (github.com/cloudflare/circl/sign)
 agent := must(signer.NewAgentIdentity(""))
 cred := must(agent.Sign(signer.SignOptions{Action: "read", Target: "files", Resource: "reports/q3"}))
 
 // Name the issuer you accept. Each credential is accepted once.
 store := signer.NewMemoryReplayStore(10000) // or your own signer.ReplayStore
-opts := []signer.VerifyOption{signer.WithPublicKey(agent.PublicKey()), signer.WithReplayStore(store)}
+opts := []signer.VerifyOption{signer.WithPublicKey(agent.PublicKey()),
+    signer.WithMLDSAPublicKey(agent.Signer().PublicKeyMLDSA()), signer.WithReplayStore(store)}
 ok, passport, err := signer.VerifyWith(cred, opts...)
 check(err)
 // The passport (*signer.CredentialPassport) says what the credential says
@@ -539,8 +579,13 @@ chain := must(owner.Delegate(signer.DelegateOptions{
     Action: "read", Target: "files", Resource: "reports", To: helper.DID()}))
 under := must(helper.Sign(signer.SignOptions{
     Action: "read", Target: "files", Resource: "reports/q4", ParentChain: chain}))
+// The ML-DSA keys of the signer and of whoever granted the permission
+mlKeys := map[string]sign.PublicKey{
+    helper.DID(): helper.Signer().PublicKeyMLDSA(), owner.DID(): owner.Signer().PublicKeyMLDSA()}
 ok, _, err = signer.VerifyWith(under,
     signer.WithPublicKey(helper.PublicKey()),
+    signer.WithMLDSAPublicKey(mlKeys[helper.DID()]),
+    signer.WithMLDSAKeyResolver(func(did string) (sign.PublicKey, error) { return mlKeys[did], nil }),
     signer.WithTrustedRoot(owner.DID()))
 fmt.Println(ok, err)
 
@@ -558,9 +603,13 @@ A guard answers one question: may this call run?
 ```go
 // import: context, fmt, net/http, signer, policy
 agent := must(signer.NewAgentIdentity(""))
+// Both public keys of the agent: a did:key names only the Ed25519 one
+edKey := must(agent.Signer().PublicKeyMultikey())
+mlKey := must(agent.Signer().PublicKeyMLDSAMultikey())
 // The same file format as vouch-policy.json, here built in code
 g := must(policy.NewRules(
     policy.WithTarget("billing"), policy.WithIssuers(agent.DID()),
+    policy.WithTrustKey(agent.DID(), edKey, mlKey),
 ).Allow("pay", "invoice/**", policy.ForDID(agent.DID())).Guard(
     signer.WithGuardLog(func(line string, d signer.GuardDecision) {}),
 ))
@@ -639,7 +688,9 @@ must(epochs.Publish(state))
 // Tie a caller's workload (SPIFFE ID) to its credential
 bindings := must(spiffe.NewBindings(nil, spiffe.BindingsOptions{})) // load yours with spiffe.LoadBindings
 
-g := must(policy.NewRules(policy.WithTarget("billing"), policy.WithIssuers(agent.DID())).
+g := must(policy.NewRules(policy.WithTarget("billing"), policy.WithIssuers(agent.DID()),
+    policy.WithTrustKey(agent.DID(), must(agent.Signer().PublicKeyMultikey()),
+        must(agent.Signer().PublicKeyMLDSAMultikey()))).
     Allow("pay", "invoice/**", policy.ForDID(agent.DID())).Guard(
     signer.WithGuardRevocationRegistry(registry),
     signer.WithGuardEpochs(epochs),
@@ -659,9 +710,12 @@ fmt.Println(d.Allowed, d.Reason, d.Detail)
 ```go
 // import: fmt, os, signer, policy, help
 agent := must(signer.NewAgentIdentity(""))
+edKey := must(agent.Signer().PublicKeyMultikey())
+mlKey := must(agent.Signer().PublicKeyMLDSAMultikey())
 os.WriteFile("vouch-policy.json", []byte(`{
   "version": 1, "target": "billing",
-  "trust": {"issuers": ["`+agent.DID()+`"]},
+  "trust": {"issuers": ["`+agent.DID()+`"],
+    "keys": {"`+agent.DID()+`": {"ed25519": "`+edKey+`", "mldsa": "`+mlKey+`"}}},
   "rules": [{"did": "*", "allow": [{"action": "pay", "resource": "invoice/**"}]}]
 }`), 0o600)
 
@@ -703,14 +757,15 @@ index := must(list.AllocateIndex())
 check(list.Revoke(index))
 listCred := must(signer.BuildStatusListCredential(signer.BuildStatusListCredentialOptions{
     IssuerDID: root.DID(), StatusList: list}))
-listCred = must(root.Signer().AttachProof(listCred))
+listCred = must(root.Signer().AttachHybridProof(listCred)) // Ed25519 and ML-DSA
 
 cred := must(root.Sign(signer.SignOptions{Action: "read", Target: "files", Resource: "a",
     CredentialStatus: must(signer.BuildStatusListEntry(signer.BuildStatusListEntryOptions{
         StatusListCredential: list.StatusListID(), StatusListIndex: index}))}))
 res := signer.CheckCredentialStatus(cred, signer.StatusCheckOptions{
     Fetch:     func(url string) (map[string]any, error) { return listCred, nil },
-    IssuerKey: root.PublicKey(),
+    IssuerKey:      root.PublicKey(),
+    IssuerMLDSAKey: root.Signer().PublicKeyMLDSA(),
 })
 fmt.Println(res.OK, res.Reason) // false: revoked
 

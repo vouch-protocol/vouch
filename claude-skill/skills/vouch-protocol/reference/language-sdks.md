@@ -98,7 +98,7 @@ All of the local SDKs cover the same ground:
   proof on the same credential)
 - Delegation: build a link and validate a chain's time-bound rule
 - Revocation: check a credential's BitstringStatusList status
-- Robotics: the twenty-one embodied-agent capabilities (see the Robotics section below)
+- Robotics: the embodied-agent capabilities (see the Robotics section below)
 
 Binary values cross the boundary as base64. Credentials and proofs cross as JSON.
 
@@ -205,7 +205,7 @@ Your own code opens the pictures and sound and connects to the network. See `med
 
 ## Robotics in every language
 
-All twenty-one robotics primitives work in every language. They run from
+The robotics primitives work in every language. They run from
 hardware-rooted identity and the scannable passport to fused-sensor provenance and
 bystander-consent evidence.
 
@@ -280,7 +280,17 @@ Check an HTTP request before its handler runs (new in 5.1.0): the guard reads th
 | Java | `HttpGuard.check` |
 | Swift | `HttpGuard.check(_:_:)` |
 
-Give the guard the whole path the client asked for, also behind a router that takes a prefix off: a credential for `/x` does not open `/admin/x`. The route's `amount` (say `total`) is a path parameter, or else a member of the JSON body. For an amount in the query, write `query:total`, and read it from the query and nowhere else in the handler. A request that also says the amount somewhere else, or under a name such as `Total`, is refused. So is a request whose body cannot be read. A route with a resource that could not work, such as `files/{path...}`, fails when it is made. In Go, put `Protect` on each route inside the mux.
+Give the guard the whole path the client asked for, also behind a router that takes a prefix off: a credential for `/x` does not open `/admin/x`. The route's `amount` says what a request spends, and where:
+
+- `path:total` is a path parameter. Hand the guard the route's path parameters too.
+- `body:total` is a member at the top of the JSON body.
+- `query:total` is in the query.
+
+Plain `total` works too. It is the path parameter of that name, or else a member of the JSON body, or a query parameter on a GET. When the guard sits outside the router, so that it gets no path parameters, write `path:total` for an amount in the path.
+
+Read it there and nowhere else in the handler. A request that also says the amount somewhere else, or under a name such as `Total`, `[total]` or `order.total`, is refused. So is a request whose body cannot be read. Beside an amount in the URL, a body the guard cannot look into, such as an upload, is refused too. If the handler never takes the amount from its body, say so on the route with `bodyHasNoAmount` (`body_has_no_amount` in Python, Rust and C++).
+
+A route with a resource that could not work, such as `files/{path...}`, fails when it is made. In Go, put `Protect` on each route inside the mux.
 
 To know which workload sends a request, give the guard a `PeerCertificate` (see "Which workload calls" below) and hand the request the client certificate chain your TLS layer checked: `HttpCall::peer_certificate` in Rust and C++, `HttpCall.PeerCertificate` in .NET, `call.peerCertificate(chain)` on an `HttpCall` in Java, and `HttpCall(..., peerCertificate: chain)` in Swift. In Go, set `PeerCertificate` on the `HTTPGuard` to a `*spiffe.PeerReader`, and build the guard with `signer.WithGuardPeerCheck`. The guard reads the caller's SPIFFE ID from that certificate and from nothing else in the request.
 

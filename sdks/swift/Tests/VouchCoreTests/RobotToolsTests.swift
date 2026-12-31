@@ -276,7 +276,7 @@ final class RobotToolsTests: XCTestCase {
 
     func testPlayEverySharedCase() throws {
         let cases = items(v["cases"])
-        XCTAssertEqual(cases.count, 52)
+        XCTAssertEqual(cases.count, 54)
         var differ: [String] = []
         for c in cases {
             let want = Json.array(items(c["steps"]).map { $0["expect"] ?? .null })

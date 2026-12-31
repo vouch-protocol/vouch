@@ -55,10 +55,16 @@ public struct HttpRoute {
     public var params: [String: String]
     /// Whether the default resource binds the body.
     public var bindBody: Bool
-    /// What the request spends: a path parameter, or else a member of the JSON body,
-    /// by its name. Write `"query:name"` for one in the query, and read it there and
-    /// nowhere else in the handler.
+    /// What the request spends. `"total"` is the path parameter of that name in
+    /// `params`, or else a member of the JSON body, or a query parameter on a GET.
+    /// To say the place yourself, write `"path:total"`, `"body:total"` or
+    /// `"query:total"`. Read it there and nowhere else in the handler.
     public let amount: String?
+    /// Whether the handler never takes the amount from the body. Set it on a route
+    /// with its amount in the URL that takes a body the guard cannot look into, such
+    /// as an upload. Such a body is refused otherwise. A plain name is then a path
+    /// parameter only. With `"body:total"` it changes nothing.
+    public var bodyHasNoAmount: Bool
     /// The header that carries the credential.
     public var header: String
     /// The header that carries a LivePass.
@@ -68,7 +74,8 @@ public struct HttpRoute {
     /// `"files/{path...}"`.
     public init(
         action: String, resource: String? = nil, params: [String: String] = [:], bindBody: Bool = true,
-        amount: String? = nil, header: String = "Vouch-Credential", livePassHeader: String = "Vouch-Live-Pass"
+        amount: String? = nil, bodyHasNoAmount: Bool = false, header: String = "Vouch-Credential",
+        livePassHeader: String = "Vouch-Live-Pass"
     ) throws {
         if resource != nil || amount != nil {
             let answer = try GuardCore().askGuard([
@@ -82,6 +89,7 @@ public struct HttpRoute {
         self.params = params
         self.bindBody = bindBody
         self.amount = amount
+        self.bodyHasNoAmount = bodyHasNoAmount
         self.header = header
         self.livePassHeader = livePassHeader
     }
@@ -121,7 +129,7 @@ private let advised = Advised()
 /// Checks an HTTP request before its handler runs (new in 5.1.0).
 ///
 ///     let http = HttpGuard(gate)
-///     let d = http.check(call, try HttpRoute(action: "charge", amount: "total"))
+///     let d = http.check(call, try HttpRoute(action: "charge", amount: "body:total"))
 ///     guard d.allowed else { return respond(d.status, d.contentType, d.body) }
 ///
 /// The request is read by the core, the same way in every language: the host, the
@@ -207,6 +215,7 @@ public struct HttpGuard: Sendable {
                     Json.Member("resource", .text(route.resource)),
                     Json.Member("params", .object(route.params.map { Json.Member($0.key, .string($0.value)) })),
                     Json.Member("bindBody", .bool(route.bindBody)), Json.Member("amount", .text(route.amount)),
+                    Json.Member("bodyHasNoAmount", .bool(route.bodyHasNoAmount)),
                     Json.Member("header", .string(route.header)),
                     Json.Member("livePassHeader", .string(route.livePassHeader)),
                 ])),

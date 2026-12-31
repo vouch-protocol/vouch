@@ -16,14 +16,16 @@ public sealed class HttpCall
     public required string Scheme { get; init; }
 
     /// <summary>
-    /// The path and query as the client sent them, such as "/items?page=2". In ASP.NET Core, take RawTarget of
-    /// IHttpRequestFeature, or PathBase and Path and the query together. Path alone leaves the base path out.
+    /// The path and query as the client sent them, such as "/items?page=2". In ASP.NET Core, that is
+    /// <c>context.Features.Get&lt;IHttpRequestFeature&gt;()!.RawTarget</c>. Do not build it from PathBase and Path: those
+    /// are decoded, so a "?" that the client wrote as "%3F" would start the query in another place.
     /// </summary>
     public required string Target { get; init; }
 
     /// <summary>
-    /// The path your router matched, decoded, when it may differ from <see cref="Target"/>. It must be the end of the
-    /// target's path, or the request is refused.
+    /// The path your router matched, decoded: <c>context.Request.Path.Value</c> in ASP.NET Core. It must be the end of
+    /// the path in <see cref="Target"/>, or the request is refused. Give it, so that a target that names another path
+    /// than the one your router took is found.
     /// </summary>
     public string? RoutePath { get; init; }
 
@@ -79,8 +81,10 @@ public sealed class HttpRoute
     public bool BindBody { get; init; } = true;
 
     /// <summary>
-    /// What the request spends: a path parameter, or else a member of the JSON body, by its name. Write "query:name"
-    /// for one in the query, and take it with [FromQuery], so that a form cannot say another one.
+    /// What the request spends. "total" is the path parameter of that name in <see cref="Parameters"/>, or else a
+    /// member of the JSON body, or a query parameter on a GET. To say the place yourself, write "path:total",
+    /// "body:total" or "query:total". Take it in the handler with [FromRoute], [FromBody] or [FromQuery], so that
+    /// no other place can say another one.
     /// </summary>
     /// <exception cref="ArgumentException">This is no name.</exception>
     public string? Amount
@@ -88,6 +92,21 @@ public sealed class HttpRoute
         get => _amount;
         init => _amount = Checked("amount", value);
     }
+
+    /// <summary>
+    /// Whether the handler never takes the amount from the body. Set it on a route with its amount in the URL that
+    /// takes a body the guard cannot look into, such as an upload. Such a body is refused otherwise. A plain name is
+    /// then a path parameter only. With "body:total" it changes nothing.
+    /// </summary>
+    public bool BodyHasNoAmount { get; init; }
+
+    /// <summary>
+    /// Whether the handler takes its path parameters from the path alone, with [FromRoute]. An MVC action without it
+    /// takes a form field of the same name first. So the guard refuses a form or an upload that gives a name in
+    /// <see cref="Resource"/> another value than the path. Set this when every one of them has [FromRoute], and such a
+    /// form is fine.
+    /// </summary>
+    public bool PathOnly { get; init; }
 
     /// <summary>The header that carries the credential.</summary>
     public string Header { get; init; } = "Vouch-Credential";
@@ -139,7 +158,7 @@ public sealed class HttpDecision
 /// <code>
 /// var http = new HttpGuard(gate);
 /// HttpDecision d = http.Check(new HttpCall { Method = ..., Scheme = ..., Target = rawTarget, Headers = lines, ReadBody = max => ... },
-///                             new HttpRoute("charge") { Amount = "total" });
+///                             new HttpRoute("charge") { Amount = "body:total" });
 /// if (!d.Allowed) return Results.Text(d.Body, d.ContentType, statusCode: d.Status);
 /// </code>
 /// </summary>
@@ -224,6 +243,10 @@ public sealed partial class Guard
                     w.WriteEndObject();
                     w.WriteBoolean("bindBody", route.BindBody);
                     w.WriteText("amount", route.Amount);
+                    w.WriteBoolean("bodyHasNoAmount", route.BodyHasNoAmount);
+                    w.WriteStartArray("overPath");
+                    if (!route.PathOnly) w.WriteStringValue("form");
+                    w.WriteEndArray();
                     w.WriteText("header", route.Header);
                     w.WriteText("livePassHeader", route.LivePassHeader);
                     w.WriteEndObject();

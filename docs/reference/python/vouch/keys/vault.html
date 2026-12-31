@@ -55,6 +55,12 @@
             <li>
                     <a class="class" href="#NoVaultError">NoVaultError</a>
                             <ul class="memberlist">
+                        <li>
+                                <a class="function" href="#NoVaultError.__init__">NoVaultError</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#NoVaultError.reason">reason</a>
+                        </li>
                 </ul>
 
             </li>
@@ -230,6 +236,29 @@ passphrase was given. The message says how to go on.</p>
 </div>
 
 
+                            <div id="NoVaultError.__init__" class="classattr">
+                                <div class="attr function">
+            
+        <span class="name">NoVaultError</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">message</span><span class="p">:</span> <span class="nb">str</span>, </span><span class="param"><span class="n">reason</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">''</span></span>)</span>
+
+        
+    </div>
+    <a class="headerlink" href="#NoVaultError.__init__"></a>
+    
+    
+
+                            </div>
+                            <div id="NoVaultError.reason" class="classattr">
+                                <div class="attr variable">
+            <span class="name">reason</span>
+
+        
+    </div>
+    <a class="headerlink" href="#NoVaultError.reason"></a>
+    
+    
+
+                            </div>
                 </section>
                 <section id="VaultError">
                     <div class="attr class">
@@ -304,14 +333,15 @@ identity file's <code>kdf</code>.</p>
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">no_vault_refusal</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">rerun</span><span class="p">:</span> <span class="nb">str</span></span><span class="return-annotation">) -> <span class="nb">str</span>:</span></span>
+        <span class="name">no_vault_refusal</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">rerun</span><span class="p">:</span> <span class="nb">str</span>, </span><span class="param"><span class="n">reason</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">''</span></span><span class="return-annotation">) -> <span class="nb">str</span>:</span></span>
 
         
     </div>
     <a class="headerlink" href="#no_vault_refusal"></a>
     
             <div class="docstring"><p>Why a new identity was not saved on a computer with no OS vault, and
-the exact command or variable that saves it.</p>
+the exact command or variable that saves it. <code>reason</code> is what each vault
+of this computer said (<code><a href="#NoVaultError.reason">NoVaultError.reason</a></code>).</p>
 </div>
 
 

@@ -147,6 +147,8 @@ func TestHTTPCallVector(t *testing.T) {
 				Params   map[string]string
 				BindBody bool
 				Amount   string
+
+				BodyHasNoAmount bool
 			}
 			Amount *float64
 			Sent   int
@@ -272,12 +274,14 @@ func TestHTTPCallVector(t *testing.T) {
 			if c.Request.BodyFails {
 				r.ContentLength = -1
 			}
-			route := signer.HTTPRoute{Action: vector.Action, UnboundBody: !c.Route.BindBody, Amount: c.Route.Amount}
+			route := signer.HTTPRoute{Action: vector.Action, UnboundBody: !c.Route.BindBody, Amount: c.Route.Amount,
+				BodyHasNoAmount: c.Route.BodyHasNoAmount}
 			if c.Route.Resource != nil {
 				route.Resource = *c.Route.Resource
 			}
 			for name, value := range c.Route.Params {
 				r.SetPathValue(name, value)
+				r.Pattern += "/{" + name + "}" // what ServeMux sets
 			}
 			guard := signer.NewHTTPGuard(gate)
 			guard.Scheme = c.Request.Scheme
@@ -394,6 +398,29 @@ func TestHTTPGuardReadsAPathAmountInThePathOnly(t *testing.T) {
 	bare := http.NewServeMux()
 	bare.Handle("/pay/{total}", pay)
 	outside := guard.Protect(bare, route)
+	inPath := signer.HTTPRoute{Action: "pay", Amount: "path:total"}
+	named := http.NewServeMux()
+	named.Handle("/pay/{total}", guard.Protect(pay, inPath))
+	middleware := guard.Protect(http.HandlerFunc(bare.ServeHTTP), inPath)
+	stripped := http.NewServeMux()
+	stripped.Handle("/api/", guard.Protect(http.StripPrefix("/api", bare), inPath))
+	capital := http.NewServeMux()
+	capital.Handle("/pay/{Total}", guard.Protect(pay, route))
+	inBody := signer.HTTPRoute{Action: "pay", Amount: "body:total"}
+	capitalBody := http.NewServeMux()
+	capitalBody.Handle("/pay/{Total}", guard.Protect(pay, inBody))
+	ownRouter := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		r.SetPathValue("total", strings.TrimPrefix(r.URL.Path, "/pay/"))
+		guard.Protect(pay, route).ServeHTTP(w, r)
+	})
+	toBob := http.NewServeMux()
+	toBob.Handle("POST /pay/{to}", guard.Protect(pay, inBody))
+	plainBob := http.NewServeMux()
+	plainBob.Handle("POST /pay/{to}", guard.Protect(pay, route))
+	charge := http.NewServeMux()
+	charge.Handle("/charge", guard.Protect(pay, route))
+	optional := http.NewServeMux()
+	optional.Handle("/pay/{total...}", guard.Protect(pay, route))
 	for _, c := range []struct {
 		name, method, target, body string
 		handler                    http.Handler
@@ -403,7 +430,24 @@ func TestHTTPGuardReadsAPathAmountInThePathOnly(t *testing.T) {
 		{"another amount", "GET", "/pay/6", "", inside, 403},
 		{"the query beside it", "GET", "/pay/5?total=5", "", inside, 403},
 		{"around the mux", "GET", "/pay/1000000?total=5", "", outside, 403},
-		{"around the mux, with a body", "POST", "/pay/1000000", `{"total":5}`, outside, 403},
+		{"around the mux, with a body", "POST", "/pay/1000000", `{"total":5}`, guard.Protect(bare, inPath), 403},
+		{"path:", "GET", "/pay/5", "", named, 200},
+		{"path:, and the body says it too", "POST", "/pay/5", `{"total":5}`, named, 403},
+		{"a plain name, on a route with no path value", "POST", "/charge", `{"total":5}`, charge, 200},
+		{"a plain name, and no amount", "POST", "/charge", `{}`, charge, 403},
+		{"a plain name in the query of a GET", "GET", "/charge?total=5", "", charge, 200},
+		{"a plain name in the query of a POST", "POST", "/charge?total=5", "{}", charge, 403},
+		{"a plain name in the body", "POST", "/pay/bob", `{"total":5}`, plainBob, 200},
+		{"a plain name in the body and the query", "POST", "/pay/bob?total=5", `{"total":5}`, plainBob, 403},
+		{"a path value that is empty", "POST", "/pay/", `{"total":5}`, optional, 403},
+		{"around middleware", "POST", "/pay/1000000", `{"total":5}`, middleware, 403},
+		{"around a prefix", "POST", "/api/pay/1000000", `{"total":5}`, stripped, 403},
+		{"a pattern with a capital", "POST", "/pay/1000000", `{"total":5}`, capital, 403},
+		{"a pattern with a capital, and body:", "POST", "/pay/1000000", `{"total":5}`, capitalBody, 403},
+		{"body:, beside another path value", "POST", "/pay/bob", `{"total":5}`, toBob, 200},
+		{"body:, on another router", "POST", "/pay/bob", `{"total":5}`, guard.Protect(pay, inBody), 200},
+		{"a path value another router set", "POST", "/pay/5", `{}`, ownRouter, 200},
+		{"another path value another router set", "POST", "/pay/6", `{"total":5}`, ownRouter, 403},
 	} {
 		resource := c.method + " http://api.example" + c.target
 		if c.body != "" {
@@ -429,7 +473,7 @@ func TestProtectHandsTheHandlerTheCheckedBody(t *testing.T) {
 	handler := signer.NewHTTPGuard(gate).Protect(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
 		b, _ := io.ReadAll(r.Body)
 		got = string(b) + " " + signer.HTTPPassport(r.Context()).Issuer
-	}), signer.HTTPRoute{Action: "charge", Amount: "total"})
+	}), signer.HTTPRoute{Action: "charge", Amount: "body:total"})
 
 	body := `{"total":5}`
 	signed := credential(t, agent, "charge",

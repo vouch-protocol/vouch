@@ -8,6 +8,8 @@
 //! into the status and the body to send back. Nothing is read from a socket
 //! here.
 
+use std::borrow::Cow;
+use std::collections::HashSet;
 use std::net::Ipv6Addr;
 
 use serde_json::{json, Map, Value};
@@ -38,12 +40,36 @@ const DETAIL_TARGET: &str = "the request target is not a plain path and query";
 const DETAIL_SCHEME: &str = "the request's scheme is not http or https";
 const DETAIL_UNSIGNED_BODY: &str = "a request with this method must be sent without a body";
 const DETAIL_BODY_MISSING: &str = "the request's body did not reach the guard";
+const DETAIL_BODY_TYPE: &str = "the guard cannot look for the amount in a body of this type";
+const DETAIL_TOO_MANY: &str = "the request's query or form has more than 500 parts";
+const DETAIL_OVER_PATH: &str =
+    "a query or form field of the request may change what its path names";
+const DETAIL_METHOD_HEADER: &str = "a header of the request names another method than its own";
 
 /// HTTP methods whose request body is part of the resource by default.
 const BODY_BOUND: [&str; 4] = ["POST", "PUT", "PATCH", "DELETE"];
 
+/// Headers that some servers take the method from, in place of the request's own.
+const METHOD_HEADERS: [&str; 3] = [
+    "x-http-method-override",
+    "x-http-method",
+    "x-method-override",
+];
+
 /// `amount: "query:total"`: the handler reads `total` from the query.
 const QUERY: &str = "query:";
+/// `amount: "body:total"`: the handler reads `total` from the JSON body.
+const IN_BODY: &str = "body:";
+/// `amount: "path:total"`: the handler reads the path parameter `total`.
+const IN_PATH: &str = "path:";
+/// The most parts a query or a form may have beside an amount. Servers stop
+/// reading after a number of them, some at 1000, and the rest never reaches the
+/// handler.
+const MOST_PARTS: usize = 500;
+/// The deepest a JSON body may nest, and the longest a whole number in it may
+/// be. Not every reader takes more.
+const DEEPEST: usize = 256;
+const LONGEST_NUMBER: usize = 4300;
 /// What an amount that the request does not say once, as a number, is sent
 /// as. The check refuses it.
 const NOT_SAID: &str = "not said";
@@ -244,12 +270,25 @@ fn decoded_once(text: &str) -> Option<String> {
     String::from_utf8(out).ok()
 }
 
-/// Whether every reader splits the path the same way.
+/// Whether each `%` starts an escape of two hex digits. Readers differ about
+/// any other one, such as `%u0074`.
+fn whole_escapes(text: &str) -> bool {
+    text.split('%').skip(1).all(|rest| {
+        let digits = rest.as_bytes().get(..2);
+        digits.is_some_and(|d| d.iter().all(u8::is_ascii_hexdigit))
+    })
+}
+
+/// Whether every reader splits the path the same way. Some drop a `;` and what
+/// follows it, which leaves nothing of a part that starts with one.
 fn plain_path(path: &str) -> bool {
     let Some(rest) = path.strip_prefix('/') else {
         return false;
     };
     let mut pieces: Vec<&str> = rest.split('/').collect();
+    if pieces.iter().any(|piece| piece.starts_with(';')) {
+        return false;
+    }
     pieces.pop();
     !pieces.contains(&"") && !has_a_dot_part(path)
 }
@@ -275,12 +314,52 @@ impl Request {
 
     /// Whether the headers say a body comes with the request.
     fn announces_body(&self) -> bool {
+        self.joined("transfer-encoding").is_some() || self.states_a_length()
+    }
+
+    /// Whether the headers give the body a length other than 0.
+    fn states_a_length(&self) -> bool {
         self.headers.iter().any(|(name, value)| {
-            name.eq_ignore_ascii_case("transfer-encoding")
-                || (name.eq_ignore_ascii_case("content-length") && {
-                    let digits = value.trim_matches([' ', '\t']);
-                    digits.is_empty() || !digits.bytes().all(|b| b == b'0')
+            name.eq_ignore_ascii_case("content-length") && {
+                let digits = value.trim_matches([' ', '\t']);
+                digits.is_empty() || !digits.bytes().all(|b| b == b'0')
+            }
+        })
+    }
+
+    /// Whether a header names another method than the request's own. It may say
+    /// its own more than once.
+    fn names_another_method(&self) -> bool {
+        self.headers.iter().any(|(name, value)| {
+            METHOD_HEADERS.iter().any(|h| name.eq_ignore_ascii_case(h))
+                && value.split(',').any(|said| {
+                    !said
+                        .trim_matches([' ', '\t'])
+                        .eq_ignore_ascii_case(&self.method)
                 })
+        })
+    }
+
+    /// Whether the headers call the body a form.
+    fn is_a_form(&self) -> bool {
+        let said = self.joined("content-type").unwrap_or_default();
+        let said = said.to_ascii_lowercase();
+        said.contains("form-urlencoded") || said.contains("multipart/")
+    }
+
+    /// Whether the body is one multipart form, not packed, in letters that every
+    /// reader takes for the same ones.
+    fn is_plain_multipart(&self) -> bool {
+        let said = self.joined("content-type").unwrap_or_default();
+        let said = said.to_ascii_lowercase();
+        said.starts_with("multipart/form-data") && !said.contains("charset") && !self.packed()
+    }
+
+    /// Whether the body is packed, with gzip say.
+    fn packed(&self) -> bool {
+        self.joined("content-encoding").is_some_and(|v| {
+            let v = v.trim_matches([' ', '\t']);
+            !v.is_empty() && !v.eq_ignore_ascii_case("identity")
         })
     }
 
@@ -325,10 +404,13 @@ fn without_host<'a>(target: &'a str, host: &str) -> Option<&'a str> {
 /// The URL the client asked for, and its path decoded once; or why there is
 /// none. `routePath` is what the router matched. A router that a prefix was
 /// taken off for, such as a mounted one, sees the end of the path. One that
-/// sees anything else was handed another request, so there is no URL.
+/// sees anything else was handed another request, so there is no URL. With
+/// `spends`, an amount may be in the query, so each `%` there has to start an
+/// escape too.
 fn address(
     request: &Map<String, Value>,
     headers: &[(String, String)],
+    spends: bool,
 ) -> Result<std::result::Result<(String, String), &'static str>> {
     let scheme = request
         .get("scheme")
@@ -361,13 +443,21 @@ fn address(
         return Ok(Err(DETAIL_TARGET));
     };
     let (raw_path, raw_query) = target.split_once('?').unwrap_or((target, ""));
+    if !whole_escapes(raw_path) || (spends && !whole_escapes(raw_query)) {
+        return Ok(Err(DETAIL_TARGET));
+    }
     let raw_path = if raw_path.is_empty() { "/" } else { raw_path };
     let Some(path) = decoded_once(raw_path) else {
         return Ok(Err(DETAIL_TARGET));
     };
     let routed = match request.get("routePath") {
         None | Some(Value::Null) => true,
-        Some(Value::String(seen)) => path.ends_with(seen.as_str()),
+        // Some routers, such as ASP.NET Core's, leave a `/` in an escape as it is.
+        Some(Value::String(seen)) => {
+            path.ends_with(seen.as_str())
+                || decoded_once(&raw_path.replace("%2F", "%252F").replace("%2f", "%252f"))
+                    .is_some_and(|kept| kept.ends_with(seen.as_str()))
+        }
         Some(_) => return Err(bad("\"routePath\" must be a string or null")),
     };
     if !routed || !plain_path(&path) {
@@ -419,6 +509,66 @@ fn query_pairs(query: &str) -> Vec<(String, String)> {
         .collect()
 }
 
+/// The parts of a name, without letter case: `order[total]` and `order.total`
+/// are both `order` and `total`. Many programs read such a name as a member
+/// inside another, and some end a name at a zero character. Many also drop the
+/// spaces, control characters and byte order marks around one, and some the `?`
+/// that a second one leaves at the start of a query.
+fn name_parts(name: &str) -> Vec<String> {
+    folded(name)
+        .split(['[', ']', '.', '\0'])
+        .map(|part| {
+            part.trim_matches(|c: char| c <= ' ' || c == '?' || around(c))
+                .to_string()
+        })
+        .filter(|part| !part.is_empty())
+        .collect()
+}
+
+/// White space, and what some readers drop as if it were.
+fn around(c: char) -> bool {
+    c <= ' ' || c.is_whitespace() || c == '\u{feff}'
+}
+
+/// Whether a text is in more than [`MOST_PARTS`] parts, empty ones too.
+fn too_many_parts(text: &[u8]) -> bool {
+    text.iter().filter(|b| **b == b'&').count() >= MOST_PARTS
+}
+
+/// Whether some reader may take `said` for `name`.
+fn reads_as(name: &str, said: &str) -> bool {
+    let (want, parts) = (name_parts(name), name_parts(said));
+    folded(name) == folded(said)
+        || (!want.is_empty() && parts.windows(want.len()).any(|some| some == want))
+}
+
+/// A name in `held` that some reader may take for `name`, and that is not
+/// `name` itself.
+fn other_name(name: &str, held: &Map<String, Value>) -> bool {
+    held.keys().any(|said| said != name && reads_as(name, said))
+}
+
+/// Each name in a query or a form that some reader may take for `name`. Some
+/// split the pairs at `;` too. A name that is no text, or still holds a `%`
+/// once decoded, counts: a second decoding could give any name.
+fn said_in_pairs(name: &str, text: &str) -> Vec<String> {
+    text.split(['&', ';'])
+        .filter(|pair| !pair.is_empty())
+        .map(|pair| {
+            let said = pair.split_once('=').map_or(pair, |(said, _)| said);
+            decoded_once(&said.replace('+', " ")).unwrap_or_else(|| "\u{fffd}".into())
+        })
+        .filter(|said| said.contains(['%', '\u{fffd}']) || reads_as(name, said))
+        .collect()
+}
+
+/// Whether a path says `name` beside a part, as in `/pay/5;total=6`.
+fn said_in_path(name: &str, path: &str) -> bool {
+    path.split('/')
+        .filter_map(|part| part.split_once(';'))
+        .any(|(_, pairs)| !said_in_pairs(name, pairs).is_empty())
+}
+
 /// A path or query parameter's number.
 fn text_number(text: &str) -> Option<Value> {
     let digits = |t: &str| (1..=300).contains(&t.len()) && t.bytes().all(|b| b.is_ascii_digit());
@@ -436,7 +586,7 @@ fn text_number(text: &str) -> Option<Value> {
 }
 
 /// What the sender says a body is.
-#[derive(PartialEq)]
+#[derive(Clone, Copy, PartialEq)]
 enum Kind {
     /// JSON, or a body whose sender did not say what it is.
     Json,
@@ -444,118 +594,428 @@ enum Kind {
     Form,
     /// Two types at once, so the next reader may pick the other one.
     Two,
+    /// An upload, XML, or text in letters other than UTF-8, say. The guard
+    /// does not look into it.
     Other,
 }
 
 fn kind_of(request: &Request) -> Kind {
-    let kind = request.joined("content-type").unwrap_or_default();
-    if kind.contains(',') {
+    let said = request.joined("content-type").unwrap_or_default();
+    if said.contains(',') {
         return Kind::Two;
     }
-    let kind = kind.split(';').next().unwrap_or_default();
-    match kind.trim().to_ascii_lowercase().as_str() {
-        "" | "text/plain" | "application/json" => Kind::Json,
-        "application/x-www-form-urlencoded" => Kind::Form,
+    let said = said.to_ascii_lowercase();
+    let mut parts = said.split(';').map(str::trim);
+    let kind = parts.next().unwrap_or_default();
+    // Latin letters write every name in ASCII as UTF-8 does, and the body still
+    // has to be UTF-8.
+    let utf8 = parts
+        .filter(|part| part.starts_with("charset"))
+        .all(|part| {
+            let letters = part.split_once('=').map_or("", |(_, v)| v);
+            matches!(
+                letters.trim().trim_matches('"'),
+                "utf-8" | "utf8" | "us-ascii" | "iso-8859-1" | "latin1" | "windows-1252"
+            )
+        });
+    match kind {
+        _ if !utf8 => Kind::Other,
+        "" | "text/plain" | "application/json" | "text/json" => Kind::Json,
+        "application/x-www-form-urlencoded" if !request.packed() => Kind::Form,
         other if other.ends_with("+json") => Kind::Json,
         _ => Kind::Other,
     }
 }
 
+/// Whether a reader that takes comments or odd white space may find JSON in a
+/// text that is not declared to be an object.
+fn may_be_an_object(text: &str) -> bool {
+    let start = text.trim_start_matches(around);
+    ["{", "//", "/*"].iter().any(|s| start.starts_with(s))
+}
+
 /// The members of the JSON object a body holds: none when it holds no object,
-/// None when the next reader may read it another way.
-fn members(body: &[u8]) -> Option<Map<String, Value>> {
+/// None when the next reader may read it another way. A byte order mark at the
+/// start is no part of the JSON: a reader drops it or takes no such body. Only
+/// numbers keep their value.
+fn members(body: &[u8], packed: bool) -> Option<Map<String, Value>> {
     let text = std::str::from_utf8(body).ok()?;
-    let start = text.trim_start_matches(['\u{feff}', ' ', '\t', '\r', '\n']);
-    if !text.contains('\0') && !start.starts_with('{') {
-        return Some(Map::new());
+    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
+    if !text.contains('\0') && !may_be_an_object(text) {
+        // A packed body holds what the next reader unpacks.
+        return (!packed || text.is_empty()).then(Map::new);
     }
-    match crate::authority_state::parse_json_no_duplicates(text) {
-        Ok(Value::Object(object)) => Some(object),
+    let mut reader = JsonText { text, at: 0 };
+    let held = reader.object(0)?;
+    reader.space();
+    (reader.at == text.len()).then_some(())?;
+    held.into_iter()
+        .map(|(name, value)| Some((String::from_utf16(&name).ok()?, value)))
+        .collect()
+}
+
+/// A reader of a body's JSON that takes what servers take, and nothing else: a
+/// number of any size, half of a surrogate pair in a text, and lists inside
+/// lists. A name twice in one object is refused, as readers differ about it.
+struct JsonText<'a> {
+    text: &'a str,
+    at: usize,
+}
+
+impl<'a> JsonText<'a> {
+    fn next(&self) -> Option<u8> {
+        self.text.as_bytes().get(self.at).copied()
+    }
+
+    fn space(&mut self) {
+        while matches!(self.next(), Some(b' ' | b'\t' | b'\r' | b'\n')) {
+            self.at += 1;
+        }
+    }
+
+    fn take(&mut self, byte: u8) -> Option<()> {
+        self.space();
+        (self.next()? == byte).then(|| self.at += 1)
+    }
+
+    /// The members of the object that starts here.
+    fn object(&mut self, depth: usize) -> Option<Vec<(Vec<u16>, Value)>> {
+        self.take(b'{')?;
+        let (mut held, mut seen) = (Vec::new(), HashSet::new());
+        self.space();
+        if self.next()? == b'}' {
+            self.at += 1;
+            return Some(held);
+        }
+        loop {
+            self.space();
+            let name = self.string()?;
+            seen.insert(name.clone()).then_some(())?;
+            self.take(b':')?;
+            held.push((name, self.value(depth + 1)?));
+            self.space();
+            self.at += 1;
+            match self.text.as_bytes().get(self.at - 1)? {
+                b',' => {}
+                b'}' => return Some(held),
+                _ => return None,
+            }
+        }
+    }
+
+    fn value(&mut self, depth: usize) -> Option<Value> {
+        self.space();
+        match self.next()? {
+            b'{' | b'[' if depth >= DEEPEST => None,
+            b'{' => self.object(depth).map(|_| Value::Null),
+            b'[' => {
+                self.at += 1;
+                self.space();
+                if self.next()? == b']' {
+                    self.at += 1;
+                    return Some(Value::Null);
+                }
+                loop {
+                    self.value(depth + 1)?;
+                    self.space();
+                    self.at += 1;
+                    match self.text.as_bytes().get(self.at - 1)? {
+                        b',' => {}
+                        b']' => return Some(Value::Null),
+                        _ => return None,
+                    }
+                }
+            }
+            b'"' => self.string().map(|_| Value::Null),
+            b'-' | b'0'..=b'9' => self.number(),
+            _ => {
+                let word = ["true", "false", "null"]
+                    .into_iter()
+                    .find(|word| self.text[self.at..].starts_with(word))?;
+                self.at += word.len();
+                Some(Value::Null)
+            }
+        }
+    }
+
+    /// A number, or null for one that is not finite.
+    fn number(&mut self) -> Option<Value> {
+        let start = self.at;
+        let digits = |me: &mut Self| {
+            let from = me.at;
+            while matches!(me.next(), Some(b'0'..=b'9')) {
+                me.at += 1;
+            }
+            me.at - from
+        };
+        if self.next() == Some(b'-') {
+            self.at += 1;
+        }
+        let zero = self.next() == Some(b'0');
+        let whole = digits(self);
+        if whole == 0 || (zero && whole > 1) {
+            return None;
+        }
+        let mut decimal = false;
+        if self.next() == Some(b'.') {
+            self.at += 1;
+            decimal = true;
+            (digits(self) > 0).then_some(())?;
+        }
+        if matches!(self.next(), Some(b'e' | b'E')) {
+            self.at += 1;
+            decimal = true;
+            if matches!(self.next(), Some(b'+' | b'-')) {
+                self.at += 1;
+            }
+            (digits(self) > 0).then_some(())?;
+        }
+        if !decimal && whole > LONGEST_NUMBER {
+            return None;
+        }
+        Some(serde_json::from_str(&self.text[start..self.at]).unwrap_or_default())
+    }
+
+    /// A text, as the UTF-16 units most readers hold it in.
+    fn string(&mut self) -> Option<Vec<u16>> {
+        (self.next()? == b'"').then(|| self.at += 1)?;
+        let mut out = Vec::new();
+        loop {
+            let c = self.text[self.at..].chars().next()?;
+            self.at += c.len_utf8();
+            match c {
+                '"' => return Some(out),
+                '\0'..='\x1f' => return None,
+                '\\' => {
+                    let escape = self.next()?;
+                    self.at += 1;
+                    out.push(u16::from(match escape {
+                        b'"' | b'\\' | b'/' => escape,
+                        b'b' => 8,
+                        b'f' => 12,
+                        b'n' => b'\n',
+                        b'r' => b'\r',
+                        b't' => b'\t',
+                        b'u' => {
+                            let hex = self.text.get(self.at..self.at + 4)?;
+                            hex.bytes().all(|b| b.is_ascii_hexdigit()).then_some(())?;
+                            self.at += 4;
+                            out.push(u16::from_str_radix(hex, 16).ok()?);
+                            continue;
+                        }
+                        _ => return None,
+                    }));
+                }
+                c => out.extend_from_slice(c.encode_utf16(&mut [0; 2])),
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Fields that some frameworks take before the path
+// ---------------------------------------------------------------------------
+
+type Fields<'a> = Vec<(Cow<'a, str>, Cow<'a, str>)>;
+
+/// The fields of a form, each with its value: None when the next reader may
+/// read it another way. Another body has none.
+fn form_fields<'a>(request: &Request, body: &'a [u8]) -> Option<Fields<'a>> {
+    if body.is_empty() || !request.is_a_form() {
+        return Some(Vec::new());
+    }
+    let text = std::str::from_utf8(body).ok()?;
+    match kind_of(request) {
+        Kind::Form => Some(pairs_of(text)),
+        Kind::Other if request.is_plain_multipart() => multipart_fields(text),
         _ => None,
     }
+}
+
+/// The pairs of a query or a form, split at `;` too. A name or a value that is
+/// no text is given as one no path holds.
+fn pairs_of(text: &str) -> Fields<'static> {
+    let plain = |t: &str| decoded_once(&t.replace('+', " ")).unwrap_or_else(|| "\u{fffd}".into());
+    text.split(['&', ';'])
+        .filter(|pair| !pair.is_empty())
+        .map(|pair| pair.split_once('=').unwrap_or((pair, "")))
+        .map(|(name, value)| (plain(name).into(), plain(value).into()))
+        .collect()
+}
+
+/// The fields of a multipart form. Every `Content-Disposition` line counts,
+/// wherever it is, so that no other reading of the body finds one more.
+fn multipart_fields(text: &str) -> Option<Fields<'_>> {
+    // Letters keep their places: only ASCII ones change.
+    let low = text.to_ascii_lowercase();
+    let (mut out, mut at) = (Vec::new(), 0);
+    for _ in 0..=MOST_PARTS {
+        let Some(found) = low[at..].find("content-disposition") else {
+            return Some(out);
+        };
+        at += found;
+        // The headers of a part end at an empty line.
+        let (end, blank) = ["\r\n\r\n", "\n\n"]
+            .iter()
+            .filter_map(|blank| text[at..].find(blank).map(|end| (at + end, blank.len())))
+            .min()?;
+        let head = &text[at..end];
+        let value = text[end + blank..].split("\r\n--").next()?;
+        for (from, _) in low[at..end].match_indices("name") {
+            let before = head[..from].chars().next_back();
+            if before.is_some_and(|c| c.is_alphanumeric() || c == '_' || c == '-') {
+                continue; // filename=
+            }
+            let said = head[from + 4..].trim_start();
+            if said.starts_with('*') {
+                return None;
+            }
+            let Some(said) = said.strip_prefix('=') else {
+                continue;
+            };
+            let said = said.trim_start();
+            let name = match said.strip_prefix('"') {
+                Some(quoted) => quoted.split_once('"')?.0,
+                None => said.split([';', ' ', '\t', '\r', '\n']).next()?,
+            };
+            if name.contains(['\\', '%', '\'', '\r', '\n']) || name.contains("=?") {
+                return None;
+            }
+            out.push((name.into(), value.into()));
+        }
+        at = end;
+    }
+    None
+}
+
+/// Whether a field may take the place of a path parameter that `names` lists,
+/// with another value than the path's.
+fn over_path(fields: &Fields, names: &[&str], params: &Map<String, Value>) -> bool {
+    fields.iter().any(|(said, value)| {
+        said.contains(['%', '\u{fffd}'])
+            || names.iter().any(|name| {
+                let held = match params.get(*name) {
+                    Some(Value::String(text)) => text.clone(),
+                    Some(other) => other.to_string(),
+                    None => return false,
+                };
+                reads_as(name, said) && held != *value
+            })
+    })
 }
 
 /// Where the handler reads what the request spends.
 #[derive(Clone, Copy, PartialEq)]
 enum Place {
+    /// For `path:name`, and for a plain `name` that is a path parameter.
     Path,
-    /// Only for `query:name`.
+    /// For `query:name`, and for a plain `name` that is no path parameter when
+    /// the method, such as GET, carries no body.
     Query,
+    /// For `body:name`, and for a plain `name` that is no path parameter.
     Body,
-    /// The route has no parameter of that name and the method carries no body.
+    /// `path:name` when no path parameter has that name, or `body:name` for a
+    /// method that carries no body.
     Nowhere,
 }
 
 struct Spend<'a> {
     name: &'a str,
     place: Place,
+    /// Whether the body is looked into: where the amount is, or for a second
+    /// one that the handler could take in its place.
+    looks: bool,
 }
 
 impl<'a> Spend<'a> {
-    fn new(amount: &'a str, params: &Map<String, Value>, body_bound: bool) -> Self {
-        let place = match amount.strip_prefix(QUERY) {
-            Some(_) => Place::Query,
-            None if params.contains_key(amount) => Place::Path,
-            None if body_bound => Place::Body,
-            None => Place::Nowhere,
+    fn new(
+        amount: &'a str,
+        params: &Map<String, Value>,
+        body_bound: bool,
+        body_has_none: bool,
+    ) -> Self {
+        let (place, name) = if let Some(name) = amount.strip_prefix(QUERY) {
+            (Place::Query, name)
+        } else if let Some(name) = amount.strip_prefix(IN_BODY) {
+            (Place::Body, name)
+        } else if let Some(name) = amount.strip_prefix(IN_PATH) {
+            (Place::Path, name)
+        } else if params.contains_key(amount) {
+            (Place::Path, amount)
+        } else if !body_bound {
+            (Place::Query, amount)
+        } else if body_has_none {
+            (Place::Path, amount)
+        } else {
+            (Place::Body, amount)
         };
-        Spend {
-            name: amount.strip_prefix(QUERY).unwrap_or(amount),
-            place,
-        }
-    }
-
-    /// Whether the body is read for the amount: where it is, or for a second
-    /// one that the handler could take in its place.
-    fn reads_body(&self, kind: &Kind) -> bool {
-        match self.place {
+        let place = match place {
+            Place::Path if !params.contains_key(name) => Place::Nowhere,
+            Place::Body if !body_bound => Place::Nowhere,
+            _ => place,
+        };
+        let looks = match place {
             Place::Nowhere => false,
-            Place::Body => *kind == Kind::Json,
-            Place::Path | Place::Query => matches!(kind, Kind::Json | Kind::Form),
-        }
+            Place::Body => true,
+            Place::Path | Place::Query => !body_has_none,
+        };
+        Spend { name, place, looks }
     }
 
-    /// What the request spends, read from one place only; `NOT_SAID` when it
-    /// does not say it there once, as a number, or says it elsewhere too. A
-    /// name that differs only in letter case counts as said too, because many
-    /// readers take the two for one.
-    fn read(&self, query: &str, params: &Map<String, Value>, kind: &Kind, body: &[u8]) -> Value {
-        let not_said = || Value::from(NOT_SAID);
-        let name = folded(self.name);
-        let named = |pairs: Vec<(String, String)>| -> Vec<(String, String)> {
-            // total[]=5 counts too: some programs read it as total.
-            let same = |k: &str| folded(k.split('[').next().unwrap_or_default()) == name;
-            pairs.into_iter().filter(|(k, _)| same(k)).collect()
-        };
-        let asked = named(query_pairs(query));
+    /// Whether the body's text is needed.
+    fn reads_body(&self, kind: Kind) -> bool {
+        self.looks && (kind == Kind::Json || (kind == Kind::Form && self.place != Place::Body))
+    }
+
+    /// What the request spends, read from one place only; None when it does
+    /// not say it there once, as a number, or says it elsewhere too.
+    fn read(
+        &self,
+        request: &Request,
+        query: &str,
+        params: &Map<String, Value>,
+        kind: Kind,
+        body: &[u8],
+    ) -> Option<Value> {
         let sent = match kind {
-            Kind::Json => match members(body) {
-                Some(sent) => sent,
-                None => return not_said(),
-            },
-            Kind::Form if !named(query_pairs(&String::from_utf8_lossy(body))).is_empty() => {
-                return not_said()
+            _ if !self.looks => Map::new(),
+            Kind::Json => members(body, request.packed())?,
+            Kind::Form => {
+                let form = std::str::from_utf8(body).ok()?;
+                // Some readers go by what the body looks like.
+                let start = form.trim_start_matches(around);
+                if may_be_an_object(form)
+                    || start.starts_with('[')
+                    || !said_in_pairs(self.name, form).is_empty()
+                {
+                    return None;
+                }
+                Map::new()
             }
-            Kind::Two => return not_said(),
-            _ => Map::new(),
+            Kind::Two => return None,
+            Kind::Other => Map::new(),
         };
-        if other_spelling(self.name, &sent).is_some()
-            || (self.place != Place::Query && other_spelling(self.name, params).is_some())
+        if other_name(self.name, &sent)
+            || other_name(self.name, params)
+            || said_in_path(self.name, &request.path)
         {
-            return not_said();
+            return None;
         }
-        let member = sent.get(self.name);
-        match (self.place, &asked[..], member) {
-            (Place::Body, [], Some(Value::Number(n))) => Value::Number(n.clone()),
-            (Place::Path, [], None) => match params.get(self.name) {
-                Some(Value::Number(n)) => Value::Number(n.clone()),
-                Some(Value::String(t)) => text_number(t).unwrap_or_else(not_said),
-                _ => not_said(),
-            },
-            (Place::Query, [(key, value)], None) if key == self.name => {
-                text_number(value).unwrap_or_else(not_said)
-            }
-            _ => not_said(),
+        let asked = said_in_pairs(self.name, query);
+        match (
+            self.place,
+            &asked[..],
+            sent.get(self.name),
+            params.get(self.name),
+        ) {
+            (Place::Body, [], Some(Value::Number(n)), None)
+            | (Place::Path, [], None, Some(Value::Number(n))) => Some(Value::Number(n.clone())),
+            (Place::Path, [], None, Some(Value::String(t))) => text_number(t),
+            (Place::Query, [said], None, None) if said == self.name => query_pairs(query)
+                .iter()
+                .find(|(k, _)| k == self.name)
+                .and_then(|(_, v)| text_number(v)),
+            _ => None,
         }
     }
 }
@@ -622,10 +1082,10 @@ fn route_resource(
 /// Why a route could not work for any request, or None: its resource template
 /// or the name of its amount. The server's owner reads this, never a caller.
 pub(crate) fn route_problem(resource: Option<&str>, amount: Option<&str>) -> Option<String> {
-    if matches!(amount, Some("" | QUERY)) {
+    if matches!(amount, Some("" | QUERY | IN_BODY | IN_PATH)) {
         return Some(
-            "amount takes the name of a path parameter or of a member of the JSON body, or \
-             query:name"
+            "amount takes a name, path:name for a path parameter, body:name for a member of the \
+             JSON body, or query:name"
                 .into(),
         );
     }
@@ -633,8 +1093,8 @@ pub(crate) fn route_problem(resource: Option<&str>, amount: Option<&str>) -> Opt
 }
 
 /// `{"fn": "httpRoute", "resource": template | null, "amount": name |
-/// "query:name" | null}` to `{"problem": why | null}`. An SDK asks when a
-/// route is made, so that a mistake shows before the first request.
+/// "path:name" | "body:name" | "query:name" | null}` to `{"problem": why |
+/// null}`. An SDK asks when a route is made, so that a mistake shows before the first request.
 pub(crate) fn http_route_json(request: &Value) -> Result<Value> {
     let top = object(request, &["fn", "resource", "amount"])?;
     let text = |name: &str| match top.get(name) {
@@ -656,9 +1116,16 @@ pub(crate) fn http_route_json(request: &Value) -> Result<Value> {
 /// "body": "unread" | "none" | "gone" (the host has no way to read it) |
 /// "failed" (it could not be read) | "tooLarge" | {"b64"}}`. `route` is
 /// `{"resource": template | null, "params": {...}, "bindBody": bool,
-/// "amount": name | "query:name" | null, "header", "livePassHeader"}`. A plain
-/// `amount` is a path parameter, or else a member of the JSON body. The query
-/// is read only for `"query:name"`.
+/// "amount": name | "path:name" | "body:name" | "query:name" | null,
+/// "bodyHasNoAmount": bool, "overPath": ["form", "query"], "header",
+/// "livePassHeader"}`. A plain `amount` is the path parameter of that name in
+/// `params`, or else a member of the JSON body, or of the query when the method
+/// carries no body. With a prefix it is in that place and nowhere else.
+/// `overPath` says what the host's framework may read before the path: a field
+/// there that names a part of the resource has to agree with the path. With
+/// `bodyHasNoAmount`, the owner says that the handler never takes the amount
+/// from the body: a plain name is then a path parameter, and the guard does not
+/// look into the body for a second one.
 pub(crate) fn http_call_json(request: &Value) -> Result<Value> {
     let top = object(
         request,
@@ -703,6 +1170,8 @@ pub(crate) fn http_call_json(request: &Value) -> Result<Value> {
             "params",
             "bindBody",
             "amount",
+            "bodyHasNoAmount",
+            "overPath",
             "header",
             "livePassHeader",
         ],
@@ -738,8 +1207,17 @@ pub(crate) fn http_call_json(request: &Value) -> Result<Value> {
     };
     let amount = match route.get("amount") {
         None | Some(Value::Null) => None,
-        Some(Value::String(s)) if !s.is_empty() && s != QUERY => Some(s.as_str()),
+        Some(Value::String(s)) if route_problem(None, Some(s)).is_none() => Some(s.as_str()),
         Some(_) => return Err(bad("\"amount\" takes a name")),
+    };
+    let body_has_none = match route.get("bodyHasNoAmount") {
+        None => false,
+        Some(Value::Bool(b)) => *b,
+        Some(_) => return Err(bad("\"bodyHasNoAmount\" must be true or false")),
+    };
+    let over = |name: &str| {
+        let said = route.get("overPath").and_then(Value::as_array);
+        said.is_some_and(|said| said.iter().any(|s| s == name))
     };
     let header = match route.get("header") {
         None | Some(Value::Null) => "Vouch-Credential",
@@ -758,18 +1236,37 @@ pub(crate) fn http_call_json(request: &Value) -> Result<Value> {
         path: String::new(),
         headers,
     };
-    let (url, path) = match address(facts, &seen.headers)? {
+    let (url, path) = match address(facts, &seen.headers, amount.is_some())? {
         Ok(found) => found,
         Err(why) => return Ok(done(&action, REASON_INVALID_RESOURCE, Some(why))),
     };
     let seen = Request { path, ..seen };
+    if seen.names_another_method() {
+        return Ok(done(
+            &action,
+            REASON_INVALID_RESOURCE,
+            Some(DETAIL_METHOD_HEADER),
+        ));
+    }
     let method = seen.method.as_str();
     let body_bound = BODY_BOUND.contains(&method);
+    let query = url.split_once('?').map_or("", |(_, q)| q);
+    if amount.is_some() && too_many_parts(query.as_bytes()) {
+        return Ok(done(
+            &action,
+            REASON_INVALID_RESOURCE,
+            Some(DETAIL_TOO_MANY),
+        ));
+    }
+    let spend = amount.map(|a| Spend::new(a, params, body_bound, body_has_none));
+    let looks = spend.as_ref().is_some_and(|s| s.looks);
     let body = body_of(facts.get("body"))?;
     let ask = || json!({"next": "body", "limit": limit});
 
-    // A body that the credential for this method does not cover.
-    if resource.is_none() && bind_body && !body_bound {
+    // A body that the credential for this method does not cover, or that many
+    // servers and libraries drop, so that nobody can tell what it says.
+    let may_hold_one = amount.is_some() && !body_has_none;
+    if !body_bound && ((resource.is_none() && bind_body) || may_hold_one) {
         let came = match &body {
             _ if seen.announces_body() => true,
             Body::Unread => return Ok(ask()),
@@ -805,11 +1302,18 @@ pub(crate) fn http_call_json(request: &Value) -> Result<Value> {
     let live_pass = json_header(live_pass_header);
     let session_proof = json_header(SESSION_PROOF_HEADER);
 
-    let spend = amount.map(|a| Spend::new(a, params, body_bound));
     let needs_body_for_resource = resource.is_none() && bind_body && body_bound;
     let kind = kind_of(&seen);
-    let needs_body_for_amount = spend.as_ref().is_some_and(|s| s.reads_body(&kind));
-    if needs_body_for_resource || needs_body_for_amount {
+    let needs_body_for_amount = spend.as_ref().is_some_and(|s| s.reads_body(kind));
+    // The path parameters that say what the request acts on, where the
+    // signature does not cover the body or the query.
+    let acts_on: Vec<&str> = match resource {
+        Some(template) => crate::call_text::field_names(template),
+        None if !bind_body => params.keys().map(String::as_str).collect(),
+        None => Vec::new(),
+    };
+    let needs_form = over("form") && !acts_on.is_empty() && seen.is_a_form();
+    if needs_body_for_resource || needs_body_for_amount || needs_form {
         match &body {
             Body::TooLarge => return Ok(done(&action, REASON_BODY_TOO_LARGE, None)),
             _ if seen.declares_more_than(limit) => {
@@ -825,8 +1329,11 @@ pub(crate) fn http_call_json(request: &Value) -> Result<Value> {
     // Code in front of the guard read the body and passed none on, or the
     // body did not come whole.
     let missing = match &body {
-        Body::Failed => needs_body_for_resource || needs_body_for_amount,
-        Body::Gone => needs_body_for_resource || (needs_body_for_amount && seen.announces_body()),
+        Body::Failed => needs_body_for_resource || needs_body_for_amount || needs_form,
+        Body::Gone => {
+            needs_body_for_resource
+                || ((needs_body_for_amount || needs_form) && seen.announces_body())
+        }
         Body::Bytes(b) => needs_body_for_resource && b.is_empty() && seen.announces_body(),
         _ => false,
     };
@@ -837,10 +1344,55 @@ pub(crate) fn http_call_json(request: &Value) -> Result<Value> {
             Some(DETAIL_BODY_MISSING),
         ));
     }
+    // A body the guard cannot look into may hold a second amount, unless it is
+    // empty.
+    if kind == Kind::Other && looks {
+        let holds = match &body {
+            _ if seen.states_a_length() => true,
+            Body::Unread => return Ok(ask()),
+            Body::Gone => seen.announces_body(),
+            Body::Failed | Body::TooLarge => true,
+            Body::Bytes(b) => !b.is_empty(),
+        };
+        if holds {
+            return Ok(done(
+                &action,
+                REASON_INVALID_RESOURCE,
+                Some(DETAIL_BODY_TYPE),
+            ));
+        }
+    }
     let bytes: &[u8] = match &body {
         Body::Bytes(b) => b,
         _ => &[],
     };
+    // The headers say that a body comes, and none did, so the handler may read
+    // one that the guard never saw.
+    let reads = needs_body_for_amount || (looks && kind == Kind::Other) || needs_form;
+    if reads && bytes.is_empty() && seen.announces_body() {
+        return Ok(done(
+            &action,
+            REASON_INVALID_RESOURCE,
+            Some(DETAIL_BODY_MISSING),
+        ));
+    }
+    if needs_body_for_amount && kind == Kind::Form && too_many_parts(bytes) {
+        return Ok(done(
+            &action,
+            REASON_INVALID_RESOURCE,
+            Some(DETAIL_TOO_MANY),
+        ));
+    }
+    let changes = (over("query") && over_path(&pairs_of(query), &acts_on, params))
+        || (needs_form
+            && form_fields(&seen, bytes).map_or(true, |f| over_path(&f, &acts_on, params)));
+    if changes && !acts_on.is_empty() {
+        return Ok(done(
+            &action,
+            REASON_INVALID_RESOURCE,
+            Some(DETAIL_OVER_PATH),
+        ));
+    }
 
     let mut advice = Vec::new();
     let (value, error) = match resource {
@@ -885,16 +1437,27 @@ pub(crate) fn http_call_json(request: &Value) -> Result<Value> {
         call.insert("resourceError".into(), error.into());
     }
     if let Some(spend) = spend {
-        let query = url.split_once('?').map_or("", |(_, q)| q);
-        let asked = query_pairs(query);
-        if spend.place == Place::Nowhere && asked.iter().any(|(k, _)| k == spend.name) {
-            let name = spend.name;
+        let name = spend.name;
+        let spends = spend.read(&seen, query, params, kind, bytes);
+        if spends.is_none() && amount == Some(name) && !params.contains_key(name) {
+            let held: Vec<&str> = params.keys().map(String::as_str).collect();
+            let held = match held.is_empty() {
+                true => "none came".to_string(),
+                false => held.join(", "),
+            };
+            let then = match (spend.place, body_has_none) {
+                (Place::Query, _) => ", then in the query",
+                (_, true) => "",
+                _ => ", then in the JSON body",
+            };
             advice.push(format!(
-                "a request for {action} says {name} in its query, and {name} is no path parameter \
-                 here. If the handler reads the query, write query:{name}"
+                "a request for {action} does not say {name} once, as a number, where the guard \
+                 looks, so it is refused. It looked in the route's path parameters \
+                 ({held}){then}. Say where it is: write path:{name} and give the guard the \
+                 route's path parameters, or write query:{name} or body:{name}"
             ));
         }
-        call.insert("amount".into(), spend.read(query, params, &kind, bytes));
+        call.insert("amount".into(), spends.unwrap_or_else(|| NOT_SAID.into()));
     }
     if let Some(pass) = live_pass {
         call.insert("livePass".into(), pass);
@@ -1019,46 +1582,191 @@ mod tests {
     #[test]
     fn an_amount_is_read_from_one_place_once() {
         let none = json!({});
-        assert_eq!(amount_of("/c", r#"{"total":5}"#, "total", none.clone()), 5);
+        let five = json!({"total": "5"});
+        assert_eq!(
+            amount_of("/c", r#"{"total":5}"#, "body:total", none.clone()),
+            5
+        );
         assert_eq!(
             amount_of("/c?total=007", "{}", "query:total", none.clone()),
             7
         );
-        assert_eq!(amount_of("/c", "{}", "total", json!({"total": "2.5"})), 2.5);
-        for (target, body) in [
-            ("/c?total=1", r#"{"total":5}"#),
-            ("/c?total[]=1", r#"{"total":5}"#),
-            ("/c", r#"{"total":5,"total":1}"#),
-            ("/c", r#"{"total":"5"}"#),
-            ("/c", r#"{}"#),
+        let half = json!({"total": "2.5"});
+        assert_eq!(amount_of("/c", "{}", "total", half.clone()), 2.5);
+        assert_eq!(amount_of("/c", "{}", "path:total", half), 2.5);
+        // A plain name that no path parameter has is in the JSON body.
+        for params in [&none, &json!({"to": "bob"})] {
+            let body = r#"{"total":5}"#;
+            assert_eq!(amount_of("/c?page=2", body, "total", params.clone()), 5);
+        }
+        for (target, body, amount, params) in [
+            ("/c?total=1", r#"{"total":5}"#, "body:total", &none),
+            ("/c?total[]=1", r#"{"total":5}"#, "body:total", &none),
+            ("/c", r#"{"total":5,"total":1}"#, "body:total", &none),
+            ("/c", r#"{"total":"5"}"#, "body:total", &none),
+            ("/c", r#"{}"#, "body:total", &none),
+            ("/c", r#"{"total":5}"#, "body:total", &five),
+            ("/c?total=1&total=2", "{}", "query:total", &none),
+            ("/c?total=5", "{}", "query:total", &five),
+            // A plain name is not read from the query of a POST.
+            ("/c?total=5", "{}", "total", &none),
+            ("/c?total=5", r#"{"total":5}"#, "total", &none),
+            ("/c", r#"{"total":5}"#, "total", &five),
+            ("/c", r#"{"total":5}"#, "total", &json!({"total": ""})),
+            ("/c", r#"{"total":5}"#, "total", &json!({"total": null})),
+            ("/c", r#"{"total":5}"#, "total", &json!({"Total": "9"})),
+            ("/c", r#"{"total":5}"#, "path:total", &none),
+            ("/c?total=5", "{}", "path:total", &none),
         ] {
             assert_eq!(
-                amount_of(target, body, "total", none.clone()),
+                amount_of(target, body, amount, params.clone()),
                 NOT_SAID,
-                "{target} {body}"
+                "{target} {body} {amount}"
             );
         }
-        assert_eq!(
-            amount_of("/c?total=1&total=2", "{}", "query:total", none),
-            NOT_SAID
+    }
+
+    /// The cases for a host whose framework takes a form or a query field before
+    /// the path.
+    #[test]
+    fn a_field_agrees_with_the_path_where_it_could_take_its_place() {
+        let vector: Value =
+            serde_json::from_str(include_str!("../../../test-vectors/http-call/vector.json"))
+                .unwrap();
+        let cases = vector["overPath"].as_array().unwrap();
+        assert!(cases.len() >= 20);
+        for case in cases {
+            let (name, over) = (&case["name"], &case["reads"]);
+            let body = base64(case["request"]["body"].as_str().unwrap_or_default());
+            let ask = |over: Value| {
+                let mut route = case["route"].clone();
+                route["overPath"] = over;
+                let mut request = case["request"].clone();
+                request["body"] = json!({"b64": body});
+                http_call_json(&json!({
+                    "fn": "httpCall", "maxBytes": 16384, "action": "call",
+                    "request": request, "route": route,
+                }))
+                .unwrap()
+            };
+            let answer = ask(json!([over]));
+            match case["expect"]["allowed"] == true {
+                true => assert_eq!(answer["next"], "check", "{name}"),
+                false => assert_eq!(
+                    answer["decision"]["detail"], case["expect"]["detail"],
+                    "{name}"
+                ),
+            }
+            // Nothing is asked of a host that reads the path alone.
+            assert_eq!(ask(json!([]))["next"], "check", "{name}");
+        }
+    }
+
+    #[test]
+    fn a_form_is_asked_for_where_a_field_could_take_the_paths_place() {
+        let ask = |kind: &str, body: Value| {
+            http_call_json(&json!({
+                "fn": "httpCall", "maxBytes": 64, "action": "call",
+                "request": {
+                    "method": "POST", "scheme": "https", "target": "/invoices/1", "body": body,
+                    "headers": [["Host", "a.example"], ["Content-Type", kind], ["Content-Length", "9"]],
+                },
+                "route": {"resource": "invoices/{id}", "params": {"id": "1"}, "overPath": ["form"]},
+            }))
+            .unwrap()
+        };
+        let form = "application/x-www-form-urlencoded";
+        assert_eq!(ask(form, json!("unread"))["next"], "body");
+        assert_eq!(ask("application/json", json!("unread"))["next"], "check");
+        for (body, why) in [
+            (json!("gone"), DETAIL_BODY_MISSING),
+            (json!("failed"), DETAIL_BODY_MISSING),
+            (json!("none"), DETAIL_BODY_MISSING),
+        ] {
+            assert_eq!(ask(form, body)["decision"]["detail"], why);
+        }
+        let large = ask(form, json!("tooLarge"));
+        assert_eq!(large["decision"]["reason"], REASON_BODY_TOO_LARGE);
+    }
+
+    #[test]
+    fn an_owner_hears_where_a_plain_amount_is_looked_for() {
+        let post = json!({"method": "POST", "headers": [["Host", "api.example"]]});
+        for (request, params, looked) in [
+            (json!({}), json!({}), "(none came), then in the query"),
+            (post, json!({"to": "bob"}), "(to), then in the JSON body"),
+        ] {
+            let answer = asked(request, json!({"amount": "total", "params": params})).unwrap();
+            assert_eq!(answer["call"]["amount"], NOT_SAID);
+            let advice = answer["advice"][0].as_str().unwrap();
+            for part in [looked, "write path:total", "query:total or body:total"] {
+                assert!(advice.contains(part), "{advice}");
+            }
+        }
+        let answer = asked(
+            json!({}),
+            json!({"amount": "total", "params": {"total": "5"}}),
         );
+        assert_eq!(answer.unwrap()["advice"], json!([]));
+    }
+
+    #[test]
+    fn a_name_is_read_in_every_way_a_reader_may() {
+        for said in [
+            "total",
+            "Total",
+            "[total]",
+            "total[]",
+            "a[b][TOTAL]",
+            "a.total",
+            "total.a",
+            " total\t",
+            "total\0x",
+        ] {
+            assert!(reads_as("total", said), "{said:?}");
+        }
+        for said in ["", "tot", "totals", "sub_total", "to.tal", "to tal"] {
+            assert!(!reads_as("total", said), "{said:?}");
+        }
+        assert!(reads_as("a.total", "x[A][total]"));
+        assert!(!reads_as("a.total", "total"));
+        assert!(!reads_as(".", "a.b"));
+        for held in ["%2574otal=1", "%C1%B4otal", "a;total=1", "%u0074otal=1"] {
+            assert_eq!(said_in_pairs("total", held).len(), 1, "{held}");
+        }
+        assert!(said_in_pairs("total", "a=%2574&b=total;c=100%").is_empty());
+    }
+
+    #[test]
+    fn each_percent_sign_starts_an_escape() {
+        for target in ["/a%20b?c=%2F", "/a", "/%41%5a"] {
+            assert!(whole_escapes(target), "{target}");
+        }
+        for target in ["/%", "/a%4", "/a%4?b", "/%u0074", "/a?b=%%41", "/%\u{e9}9"] {
+            assert!(!whole_escapes(target), "{target}");
+        }
     }
 
     #[test]
     fn an_amount_said_under_another_spelling_is_not_said() {
         let none = json!({});
         for (target, body, amount, params) in [
-            ("/c", r#"{"total":5,"Total":9}"#, "total", &none),
-            ("/c", r#"{"TOTAL":9,"total":5}"#, "total", &none),
-            ("/c", "{\"cost\":5,\"co\u{17f}t\":9}", "cost", &none),
-            ("/c", "{\"kilos\":5,\"\u{212a}ilos\":9}", "kilos", &none),
+            ("/c", r#"{"total":5,"Total":9}"#, "body:total", &none),
+            ("/c", r#"{"TOTAL":9,"total":5}"#, "body:total", &none),
+            ("/c", "{\"cost\":5,\"co\u{17f}t\":9}", "body:cost", &none),
+            (
+                "/c",
+                "{\"kilos\":5,\"\u{212a}ilos\":9}",
+                "body:kilos",
+                &none,
+            ),
             (
                 "/c",
                 "{\"limit\":5,\"L\u{130}M\u{131}T\":9}",
-                "limit",
+                "body:limit",
                 &none,
             ),
-            ("/c?Total=9", r#"{"total":5}"#, "total", &none),
+            ("/c?Total=9", r#"{"total":5}"#, "body:total", &none),
             ("/c?total=5&TOTAL=9", "{}", "query:total", &none),
             ("/c?total=5", r#"{"Total":9}"#, "query:total", &none),
             ("/c", r#"{"Total":9}"#, "total", &json!({"total": "5"})),
@@ -1068,9 +1776,39 @@ mod tests {
             assert_eq!(got, NOT_SAID, "{target} {body} {params}");
         }
         assert_eq!(
-            amount_of("/c?totals=9", r#"{"total":5,"tot":9}"#, "total", none),
+            amount_of("/c?totals=9", r#"{"total":5,"tot":9}"#, "body:total", none),
             5
         );
+    }
+
+    #[test]
+    fn a_body_of_a_type_the_guard_cannot_look_into_is_refused() {
+        let route = json!({"resource": "a", "amount": "total", "params": {"total": "5"}});
+        let mut own = route.clone();
+        own["bodyHasNoAmount"] = json!(true);
+        let headers = |length: &str| {
+            json!([
+                ["Host", "api.example"],
+                ["Content-Type", "image/png"],
+                ["Content-Length", length],
+            ])
+        };
+        let ask = |body: Value, length: &str, route: &Value| {
+            let request = json!({"method": "POST", "body": body, "headers": headers(length)});
+            asked(request, route.clone()).unwrap()
+        };
+        // The length alone says so, and nothing is read.
+        for body in [json!("unread"), json!("gone"), json!({"b64": base64("x")})] {
+            let answer = ask(body.clone(), "1", &route);
+            assert_eq!(answer["decision"]["detail"], DETAIL_BODY_TYPE, "{body}");
+            assert_eq!(ask(body, "1", &own)["call"]["amount"], 5);
+        }
+        assert_eq!(ask(json!("unread"), "0", &route)["next"], "body");
+        assert_eq!(ask(json!("none"), "0", &route)["call"]["amount"], 5);
+        for body in ["tooLarge", "failed"] {
+            let answer = ask(json!(body), "0", &route);
+            assert_eq!(answer["decision"]["detail"], DETAIL_BODY_TYPE, "{body}");
+        }
     }
 
     /// What `httpCall` answers for a request to `/admin/x`, with `request`
@@ -1129,7 +1867,7 @@ mod tests {
                 "POST",
                 "failed",
                 &host,
-                json!({"resource": "a", "amount": "total"}),
+                json!({"resource": "a", "amount": "body:total"}),
             ),
             (
                 "POST",
@@ -1207,7 +1945,7 @@ mod tests {
         ] {
             assert_eq!(http_route_json(&route).unwrap(), json!({"problem": null}));
         }
-        for amount in ["", "query:"] {
+        for amount in ["", "query:", "body:", "path:"] {
             let said = http_route_json(&json!({"fn": "httpRoute", "amount": amount}));
             assert!(said.unwrap()["problem"].is_string(), "{amount}");
         }
@@ -1244,7 +1982,7 @@ mod tests {
                 ],
                 "body": {"b64": base64(&format!(r#"{{"peerSpiffeId":"{spiffe}","total":5}}"#))},
             },
-            "route": {"amount": "total", "params": {"peerSpiffeId": spiffe}},
+            "route": {"amount": "body:total", "params": {"peerSpiffeId": spiffe}},
         }))
         .unwrap();
         let call = answer["call"].as_object().expect(&answer.to_string());

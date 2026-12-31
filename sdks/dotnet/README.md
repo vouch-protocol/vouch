@@ -39,32 +39,6 @@ Run `build-native.sh` on each platform you target (Linux, macOS, Windows) so all
 runtime identifiers are populated. The native library is bundled in the NuGet
 package under `runtimes/<rid>/native`, so consumers need no extra setup.
 
-## Use
-
-```csharp
-using System;
-using System.Text.Json;
-using VouchProtocol.Core;
-
-using var kp = JsonDocument.Parse(Vouch.GenerateEd25519());
-var seed = kp.RootElement.GetProperty("seed_b64").GetString()!;
-var pub  = kp.RootElement.GetProperty("public_b64").GetString()!;
-var did  = kp.RootElement.GetProperty("did_key").GetString()!;
-
-var credentialJson = "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"type\":[\"VerifiableCredential\",\"VouchCredential\"],"
-    + "\"issuer\":\"" + did + "\",\"validFrom\":\"2026-04-26T09:00:00Z\",\"validUntil\":\"2026-04-26T12:00:00Z\","
-    + "\"credentialSubject\":{\"vouchVersion\":\"1.0\",\"id\":\"" + did + "\","
-    + "\"intent\":{\"action\":\"read\",\"target\":\"crm\",\"resource\":\"customers/7\"}}}";
-// AttachProof is new in 5.0.0; in 4.4.0 it is Vouch.Sign
-var signed = Vouch.AttachProof(credentialJson, seed, did + "#key-1", "2026-04-26T10:00:00Z");
-bool ok = Vouch.VerifyProof(signed, pub);
-var result = Vouch.Verify(signed, pub, "2026-04-26T10:00:00Z");  // JSON {proofValid, timeValid, valid}
-Console.WriteLine($"{ok} {result}");
-```
-
-Binary values are base64 strings; credentials and proofs are JSON strings.
-Methods throw `VouchException` on error.
-
 ## Sign, verify and delegate (new in 5.0.0)
 
 ```csharp
@@ -89,6 +63,33 @@ VerifyOutcome outcome = boss.VerifyWithOptions(underGrant,
     new AgentVerifyOptions { TrustedRoot = new[] { boss.Did }, ExpectedResource = "customers/7" });
 Console.WriteLine(outcome.Valid ? "yes" : outcome.Reason);
 ```
+
+## Sign with your own Ed25519 key
+
+This is the low-level call, with one signature. `AgentIdentity` above signs with
+both keys, which is what a guard asks for.
+
+```csharp
+using System;
+using System.Text.Json;
+using VouchProtocol.Core;
+
+using var kp = JsonDocument.Parse(Vouch.GenerateEd25519());
+var seed = kp.RootElement.GetProperty("seed_b64").GetString()!;
+var pub  = kp.RootElement.GetProperty("public_b64").GetString()!;
+var did  = kp.RootElement.GetProperty("did_key").GetString()!;
+
+var credentialJson = "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"type\":[\"VerifiableCredential\",\"VouchCredential\"],"
+    + "\"issuer\":\"" + did + "\",\"validFrom\":\"2026-04-26T09:00:00Z\",\"validUntil\":\"2026-04-26T12:00:00Z\","
+    + "\"credentialSubject\":{\"vouchVersion\":\"1.0\",\"id\":\"" + did + "\","
+    + "\"intent\":{\"action\":\"read\",\"target\":\"crm\",\"resource\":\"customers/7\"}}}";
+var signed = Vouch.AttachProof(credentialJson, seed, did + "#key-1", "2026-04-26T10:00:00Z");
+bool ok = Vouch.VerifyProof(signed, pub);
+Console.WriteLine(ok);   // True
+```
+
+Binary values are base64 strings; credentials and proofs are JSON strings.
+Methods throw `VouchException` on error.
 
 ## Guard a call (new in 5.0.0)
 
@@ -131,16 +132,38 @@ This runs on your server, before the handler. The request must bring a credentia
 ```csharp
 var call = new HttpCall { Method = "POST", Scheme = "https", Target = target,
     Headers = headers, ReadBody = max => ReadAtMost(max + 1) };
-HttpDecision d = new HttpGuard(gate).Check(call, new HttpRoute("charge") { Amount = "total" });
+HttpDecision d = new HttpGuard(gate).Check(call, new HttpRoute("charge"));
 if (!d.Allowed) Respond(d.Status, d.ContentType, d.Body);
 ```
 
 Give the handler `d.RequestBody`, the bytes that were checked.
 
+In ASP.NET Core, take the target as the client sent it, and give the path your router read beside it:
+
+```csharp
+string target = context.Features.Get<IHttpRequestFeature>()!.RawTarget;   // Microsoft.AspNetCore.Http.Features
+var call = new HttpCall { Target = target, RoutePath = context.Request.Path.Value, /* the rest as above */ };
+```
+
+Do not build `Target` from `Path.Value`. That text is decoded, so a `%3F` in it is a `?` already, and the query would start in another place. With `RoutePath`, the guard refuses a target that names another path than the one your router read.
+
+To hold a spending cap to what a request spends, name the amount and say where it is:
+
+```csharp
+// POST /pay/5: the path says it.
+new HttpRoute("pay") { Amount = "path:total", Parameters = new Dictionary<string, string> { ["total"] = "5" } };
+// POST /charge with {"total": 5}: the JSON body says it.
+new HttpRoute("charge") { Amount = "body:total" };
+```
+
 A few things to know:
 
-- `Target` is the path and query as the client sent them, with the whole path: `PathBase` and `Path` together in ASP.NET Core. A router that takes a prefix off, such as `/admin`, still counts: a credential for `/x` does not open `/admin/x`.
-- `Amount` is a path parameter, or else a member of the JSON body. For an amount in the query, write `query:total`, and take it with `[FromQuery]`, so that a form cannot say another one. A request that also says the amount somewhere else, or under a name such as `Total`, is refused.
+- `Target` is the path and query as the client sent them, with the whole path: `RawTarget` in ASP.NET Core. A router that takes a prefix off, such as `/admin`, still counts: a credential for `/x` does not open `/admin/x`.
+- `path:total` is a path parameter in `Parameters`, and `body:total` is a member of the JSON body. Plain `total` works too: it is the path parameter of that name, or else a member of the JSON body, or a query parameter on a `GET`. For the query, write `query:total`. In the handler, take the amount with `[FromRoute]`, `[FromBody]` or `[FromQuery]`, so that no other place can say another one. A request that also says the amount somewhere else, or under a name such as `Total`, `[total]` or `order.total`, is refused.
+- Beside an amount in the URL, a body the guard cannot look into, such as an upload, is refused. Set `BodyHasNoAmount = true` when the handler never takes the amount from the body.
+- On a route with an amount, the query and a form may each have at most 500 parts, and a `GET` has no body. Some servers read no further than that.
+- Put `[FromRoute]` on every path parameter of an MVC action: `Get([FromRoute] string id)`. Without it, ASP.NET Core takes a form field called `id` before the path. The guard refuses such a form, or an upload, when `Resource` names `{id}` and the two differ. When every one has `[FromRoute]`, set `PathOnly = true`, and the form may say what it likes.
+- For an amount in the query, use `[FromQuery] decimal total`. It reads `2.5` the same for every caller. `decimal.Parse(text)` follows the caller's `Accept-Language` when your app uses request localization, and a German one makes 25 of it. If you parse by hand, pass `CultureInfo.InvariantCulture`.
 - Give `ReadBody` for every request, also for a `GET`. A body that cannot be read is refused.
 - A resource such as `files/{path...}` could not work. Setting `Resource` to it throws an `ArgumentException`.
 
@@ -476,7 +499,9 @@ await pay("{\"invoice\":\"42\",\"cost\":10}");
 using System;
 
 var boss = AgentIdentity.Create();   // the caller
-var rules = new Rules(target: "crm", issuers: boss.Did).Allow("read_customer", resource: "customers/**");
+var rules = new Rules(target: "crm", issuers: boss.Did)
+    .TrustKey(boss)                                // both public keys of the caller
+    .Allow("read_customer", resource: "customers/**");
 var registry = new RevocationRegistry();           // DIDs you revoked
 registry.Revoke("did:web:gone.example");
 
@@ -506,7 +531,7 @@ Console.WriteLine(policy.CheckRules(boss.Did, "read_customer", "crm", "customers
 Console.WriteLine(Vouch.HelpFor(GuardReason.AlreadyUsed));
 
 // only accept a call that comes from the workload the agent is bound to (`vouch bind` writes the file)
-var meshGate = new Guard(new Rules(target: "crm", issuers: bound.Did).Allow("read_customer", resource: "customers/**"),
+var meshGate = new Guard(new Rules(target: "crm", issuers: bound.Did).TrustKey(bound).Allow("read_customer", resource: "customers/**"),
     new GuardOptions { Spiffe = SpiffeBindings.FromFile(bindingsFile) });
 Decision fromMesh = meshGate.Check(boundCredential, new Call("read_customer", "customers/7")
 {
@@ -800,6 +825,7 @@ var helper = AgentIdentity.Create();
 
 var limited = new Rules(target: "crm", trustedRoot: boss.Did,
         sections: new JsonObject { ["credential"] = new JsonObject { ["maxGrantLifetime"] = "1h" } })
+    .TrustKey(boss).TrustKey(helper)
     .Allow("read", resource: "customers/**", except: new[] { "customers/vip/**" });
 var door = new Guard(limited);
 

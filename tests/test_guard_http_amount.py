@@ -390,6 +390,15 @@ def test_an_amount_counts_only_where_the_route_reads_it(caplog):
     def renamed_path(total: float = Path(alias="sum")):
         ran.append(total)
 
+    # It declares no total, so a plain name is in the JSON body.
+    @reads("/raw-plain/{to}")
+    async def raw_plain(request: Request):
+        ran.append((await request.json()).get("total", 1000))
+
+    @reads("/declared-body/{to}", "body:total")
+    def declared_body(to: str, order: Order):
+        ran.append(order.total)
+
     @reads("/nothing")
     def nothing(name: str = "x"):
         ran.append(1000)
@@ -440,6 +449,13 @@ def test_an_amount_counts_only_where_the_route_reads_it(caplog):
     assert ran == [5] * (len(in_body) + len(in_query) + 4)
 
     # Whatever the body is declared as, the guard counts what the route gets.
+    ran.clear()
+    assert send("/raw-plain/bob", {"total": 5}) == 200
+    assert send("/raw-plain/bob", {}) == 403
+    assert send("/raw-plain/bob?total=5", {"total": 5}) == 403
+    assert send("/declared-body/bob", {"total": 5}) == 200
+    assert send("/declared-body/bob", {"total": 5, "order.total": 5000}) == 403
+    assert send("/declared-body/bob?order[total]=5000", {"total": 5}) == 403
     ran.clear()
     assert send("/either", {"kind": "part", "total": 5}) == 200
     assert send("/either", {"kind": "card", "sum": 5}) == 200
@@ -527,8 +543,7 @@ def test_an_amount_counts_only_where_the_route_reads_it(caplog):
     with pytest.raises(ValueError, match='query by hand, write amount="query:total"'):
         TestClient(api).get("/requests")
     assert ran == []
-    assert 'write amount="query:total"' in caplog.text
-    assert caplog.text.count("pay declares no argument called total") == 1
+    assert 'amount="query:total"' in caplog.text
     for why in ("does not say total by that name", "says another total than the route's own"):
         assert caplog.text.count(f"a request for pay {why}") == 1
 
@@ -548,7 +563,11 @@ def test_the_routes_own_code_runs_only_for_a_caller_who_may():
     api = FastAPI()
     rules = policy({"issuers": [did]}, [allow_all()], target=TARGET)
     route_guard = RouteGuard(Guard(rules, replay_store=MemoryReplayStore()))
-    guarded = [Depends(route_guard(action="pay", resource="pay/bob", amount="total"))]
+
+    def guard_of(amount="total", **more):
+        return [Depends(route_guard(action="pay", resource="pay/bob", amount=amount, **more))]
+
+    guarded = guard_of()
     looked_up, ran = [], []
 
     class Order(pydantic.BaseModel):
@@ -578,8 +597,12 @@ def test_the_routes_own_code_runs_only_for_a_caller_who_may():
     def path_in_cents(total: cents):
         ran.append(total)
 
-    @api.put("/upload/{total}", dependencies=guarded)
+    @api.put("/upload/{total}", dependencies=guard_of(body_has_no_amount=True))
     async def upload(total: float, request: Request):
+        ran.append(total)
+
+    @api.put("/any/{total}", dependencies=guarded)
+    async def any_body(total: float, request: Request):
         ran.append(total)
 
     if FORMS:
@@ -621,12 +644,17 @@ def test_the_routes_own_code_runs_only_for_a_caller_who_may():
     for path in ("/cents?total=5", "/cents/5"):
         assert send(path).status_code == 403
         assert send(path, amount=500).is_success
-    # An upload is the route's to read, whatever its size.
+    # An upload is the route's to read, whatever its size, once its owner says
+    # that it never holds the amount.
     blob = {"content": b"x" * (1 << 20), "headers": {"Content-Type": "application/octet-stream"}}
     assert send("/upload/5", method="PUT", **blob).is_success
+    refused = send("/any/5", method="PUT", **blob)
+    assert refused.status_code == 403
+    assert "body_has_no_amount" in refused.json()["detail"]["help"]
+    assert send("/any/5", method="PUT", headers=blob["headers"]).is_success
     assert send("/by-hand", json={"total": 5}).is_success
     assert send("/by-hand", json={"total": 5000}).status_code == 403
-    assert ran == [5, 500, 500, 5, 5]
+    assert ran == [5, 500, 500, 5, 5, 5]
     if FORMS:
         assert send("/receipt?total=5", files={"file": ("a.txt", b"x")}).is_success
 
@@ -695,15 +723,19 @@ def test_a_name_in_other_letter_case_counts_as_said_too():
 
     async def by_hand(request: Request):
         d = await route_guard.check_request(
-            request, action="pay", resource="pay/bob", amount="total"
+            request, action="pay", resource="pay/bob", amount=request.headers.get("spends", "")
         )
         return PlainTextResponse("", 200 if d.allowed else 403)
 
     hand = Starlette(routes=[Route("/hand", by_hand, methods=["GET", "POST"])])
 
-    def send(url, body, app=api, kind="application/json", method="POST"):
+    def send(url, body, app=api, kind="application/json", method="POST", spends="body:total"):
         intent = {"action": "pay", "target": TARGET, "resource": "pay/bob", "amount": 5}
-        headers = {"Vouch-Credential": json.dumps(agent.sign(intent)), "Content-Type": kind}
+        headers = {
+            "Vouch-Credential": json.dumps(agent.sign(intent)),
+            "Content-Type": kind,
+            "Spends": spends,
+        }
         client = TestClient(app, raise_server_exceptions=False)
         return client.request(method, url, content=body, headers=headers).status_code
 
@@ -730,8 +762,70 @@ def test_a_name_in_other_letter_case_counts_as_said_too():
     form = "application/x-www-form-urlencoded"
     assert send("/path/5", "note=x", kind=form) == 200
     assert send("/path/5", "Total=9", kind=form) == 403
-    # A plain name is never read from the query of a route by hand.
-    assert send("/hand?total=5", None, hand, method="GET") == 403
+    # A plain name is in the query when the method carries no body.
+    assert send("/hand?total=5", None, hand, method="GET", spends="total") == 200
+    for query in ("", "?Total=5", "?total=5&total=5", "?total=5&TOTAL=9", "?total=5&order.total=9"):
+        assert send(f"/hand{query}", None, hand, method="GET", spends="total") == 403
+    assert send("/hand?total=5", "", hand, spends="total") == 403
+    assert send("/hand?total=5", None, hand, method="GET", spends="query:total") == 200
+    # It is read from the JSON body, unless the owner says that it is in the path.
+    assert send("/hand", f"{{{small}}}", hand, spends="total") == 200
+    assert send("/hand", f"{{{small}, {other}}}", hand, spends="total") == 403
+    assert send("/hand?Total=9", f"{{{small}}}", hand, spends="total") == 403
+    assert send("/hand", f"{{{small}}}", hand, spends="path:total") == 403
+
+
+def test_the_owner_hears_where_a_plain_name_was_looked_for(caplog):
+    """The route's parameters did not come, or the route reads the query: even an
+    honest request is refused, and the log says what to write."""
+    pytest.importorskip("fastapi")
+    from starlette.requests import Request
+
+    from vouch.guard.fastapi import RouteGuard
+
+    did, agent = identity()
+    route_guard = RouteGuard(
+        Guard(
+            policy({"issuers": [did]}, [allow_all()], target=TARGET, checks={"revocation": False}),
+            replay_store=MemoryReplayStore(),
+        )
+    )
+
+    def ask(method, path, query=b"", params=None):
+        signed = agent.sign({"action": "pay", "target": TARGET, "resource": "pay", "amount": 5})
+        scope = {
+            "type": "http",
+            "method": method,
+            "scheme": "https",
+            "path": path,
+            "raw_path": path.encode(),
+            "query_string": query,
+            "headers": [(b"host", b"h"), (b"vouch-credential", json.dumps(signed).encode())],
+            "path_params": params or {},
+        }
+
+        async def receive():
+            return {"type": "http.request", "body": b"", "more_body": False}
+
+        asked = route_guard.check_request(
+            Request(scope, receive), action="pay", resource="pay", amount="total"
+        )
+        return asyncio.run(asked)
+
+    for asked, looked in (
+        (("POST", "/pay/5"), "(none came), then in the JSON body"),
+        (("POST", "/pay/bob", b"total=5", {"to": "bob"}), "(to), then in the JSON body"),
+        (("GET", "/pay/5"), "(none came), then in the query"),
+    ):
+        caplog.clear()
+        refused = ask(*asked)
+        assert not refused.allowed
+        assert "path:total, query:total or body:total" in refused.help
+        assert f"It looked in the route's path parameters {looked}." in caplog.text
+        for place in ("path", "query", "body"):
+            assert f'amount="{place}:total"' in caplog.text
+    assert ask("GET", "/pay/bob", b"total=5").allowed
+    assert ask("POST", "/pay/5", params={"total": "5"}).allowed
 
 
 def test_a_route_parameter_in_other_letter_case_fills_no_resource():

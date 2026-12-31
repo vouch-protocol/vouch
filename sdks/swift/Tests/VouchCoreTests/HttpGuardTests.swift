@@ -135,9 +135,11 @@ final class HttpGuardTests: XCTestCase {
             for member in routeOf["params"]!.members! { params[member.name] = member.value.string! }
             var bindBody = true
             if case .bool(let bind)? = routeOf["bindBody"] { bindBody = bind }
+            var bodyHasNoAmount = false
+            if case .bool(let none)? = routeOf["bodyHasNoAmount"] { bodyHasNoAmount = none }
             let route = try HttpRoute(
                 action: action, resource: routeOf["resource"]?.string, params: params, bindBody: bindBody,
-                amount: routeOf["amount"]?.string)
+                amount: routeOf["amount"]?.string, bodyHasNoAmount: bodyHasNoAmount)
             let http = try gate(agent, item["allow"]!.strings!, target, vector["maxBytes"]!, checking)
             if case .number(let sent)? = item["sent"] {
                 for _ in 1..<Int(sent)! { XCTAssertTrue(http.check(call, route).allowed, name) }
@@ -185,5 +187,7 @@ final class HttpGuardTests: XCTestCase {
             XCTAssertEqual((try? HttpRoute(action: "call", resource: resource)) != nil, works, resource)
         }
         XCTAssertThrowsError(try HttpRoute(action: "call", amount: "query:"))
+        XCTAssertThrowsError(try HttpRoute(action: "call", amount: "body:"))
+        XCTAssertThrowsError(try HttpRoute(action: "call", amount: "path:"))
     }
 }

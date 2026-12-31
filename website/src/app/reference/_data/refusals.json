@@ -239,7 +239,7 @@
           "reason": "the call's amount is not a finite number the guard can compare",
           "meaning": "The tool passed the guard an amount that is not a finite number of at most 2^53 - 1 in size (a boolean, text, NaN or infinity, for example).",
           "fix": "Pass the amount the call spends as a plain number.",
-          "help": "The amount this call spends could not be read as a plain number, so the call cannot be checked. Send the amount as a plain number, or ask the owner of this server if it already is one.",
+          "help": "The guard could not read what this call spends as one plain number where it looks: on a web route the path, then the JSON body, or the query of a GET. Send it there once as a number, or ask the owner of this server to say the place, such as path:total, query:total or body:total.",
           "code": null,
           "sources": [
             "vouch/guard/_engine.py"

@@ -49,10 +49,17 @@ pub struct HttpRoute<'a> {
     pub params: BTreeMap<String, String>,
     /// Whether the default resource binds the body.
     pub bind_body: bool,
-    /// What the request spends: a path parameter, or else a member of the JSON
-    /// body, by its name. Write `"query:name"` for one in the query, and read
-    /// it there and nowhere else in the handler.
+    /// What the request spends. `"total"` is the path parameter of that name in
+    /// `params`, or else a member of the JSON body, or a query parameter on a
+    /// GET. To say the place yourself, write `"path:total"`, `"body:total"` or
+    /// `"query:total"`. Read it there and nowhere else in the handler.
     pub amount: Option<&'a str>,
+    /// Whether the handler never takes the amount from the body. Set it on a
+    /// route with its amount in the URL that takes a body the guard cannot look
+    /// into, such as an upload. Such a body is refused otherwise. A
+    /// plain name is then a path parameter only. With `"body:total"` it changes
+    /// nothing.
+    pub body_has_no_amount: bool,
     /// The header that carries the credential.
     pub header: &'a str,
     /// The header that carries a LivePass.
@@ -67,6 +74,7 @@ impl<'a> HttpRoute<'a> {
             params: BTreeMap::new(),
             bind_body: true,
             amount: None,
+            body_has_no_amount: false,
             header: "Vouch-Credential",
             live_pass_header: "Vouch-Live-Pass",
         }
@@ -217,6 +225,7 @@ impl<'g> HttpGuard<'g> {
                     "params": params,
                     "bindBody": route.bind_body,
                     "amount": route.amount,
+                    "bodyHasNoAmount": route.body_has_no_amount,
                     "header": route.header,
                     "livePassHeader": route.live_pass_header,
                 },

@@ -247,8 +247,9 @@ To write the rules in Python, with no JSON, use `vouch.policy.Rules` (new in 5.0
 ```python
 from vouch.policy import Rules
 
-rules = Rules(target="crm", roots=[boss_did]).allow("read_customer", resource="customers/**")
-guard = Guard(rules)
+# boss and agent are AgentIdentity objects. A did:key signer needs both its keys pinned.
+rules = Rules(target="crm", roots=[boss.did]).allow("read_customer", resource="customers/**")
+guard = Guard(rules.trust_key(boss).trust_key(agent))
 ```
 
 `Rules` writes the policy file's own text and reads it with the same loader, so the checks and the messages are the same. `Rules()` allows nothing. Each `.allow(...)` adds one rule, and every rule needs a resource. A rule is for every caller the policy trusts, unless `did=` names one. Use it wherever a policy goes: `Guard`, `FastMCP(policy=...)`, the MCP signer and `vouch.verify(..., policy=...)`, which then checks the credential against the rules too. `rules.to_dict()` gives the policy file's JSON.
@@ -458,14 +459,15 @@ vouch history DID                       One agent's timeline from local records,
 
 ## Naming the issuers you trust (did:key)
 
-Anyone can make a did:key in a moment. So a verifier given no key source accepts a did:key issuer only once you name it:
+Anyone can make a did:key in a moment. So a verifier given no key source accepts a did:key issuer only once you name it. To check your own credential, use `AgentIdentity.load().verify(credential)`. A did:web agent needs neither key, because its web document lists both.
 
 ```python
 import vouch
 
-ok, passport = vouch.verify(credential, trusted_root=["did:key:z6Mk..."])
-# or pass its key:     vouch.verify(credential, public_key=issuer_key)
-# or a policy that names it: vouch.verify(credential, policy=policy)
+# A signed call carries two signatures, and a did:key name holds only one of the
+# keys, so pass both:
+ok, passport = vouch.verify(credential, public_key=issuer_key, mldsa_public_key=issuer_mldsa_key)
+# or a policy that pins both under trust.keys: vouch.verify(credential, policy=policy)
 ```
 
 Otherwise the answer is not valid, with the reason "the issuer is a did:key that was not pinned or listed: pass its key, or list its DID in the trusted roots" (`vouch.verifier.REASON_UNPINNED_DID_KEY`).

@@ -4,8 +4,11 @@ A spending cap holds only when the guard counts the amount the route really
 uses. So for a FastAPI route this first finds, in what the route declares, the
 one place it reads that name from. It then fills that argument the way FastAPI
 does, with the route's own models, so a default, a renamed member and a choice
-between two models count as the route sees them. A route that takes the request
-itself and declares nothing is read by name.
+between two models count as the route sees them. For a route that takes the
+request itself and declares nothing, a plain name is the path parameter of that
+name, or else a member of the JSON body, or of the query on a GET. ``path:name``, ``body:name`` and
+``query:name`` say the place outright. The Rust core reads a request the same way
+(``core/vouch-core/src/http_call.rs``).
 
 The route's own code (a validator, say) runs for this only after the caller's
 signature and permission are checked.
@@ -20,13 +23,13 @@ import json
 import math
 import re
 import types
-import urllib.parse
 from typing import (
     Annotated,
     Any,
     Awaitable,
     Callable,
     Dict,
+    Iterable,
     Iterator,
     List,
     Optional,
@@ -45,10 +48,14 @@ from starlette.requests import Request
 
 from vouch._template import folded_name
 from vouch.guard._engine import _finite
-from vouch.guard._resource import BODY_BOUND_METHODS, call_spend
+from vouch.guard._resource import BODY_BOUND_METHODS, _decoded_once, call_spend
 
 #: ``amount="query:total"``: the route reads ``total`` from the query.
 QUERY = "query:"
+#: ``amount="body:total"``: the route reads ``total`` from the JSON body.
+IN_BODY = "body:"
+#: ``amount="path:total"``: the route reads the path parameter ``total``.
+IN_PATH = "path:"
 
 #: The mark on a guard's own dependency, which reads the request for itself.
 #: It holds that function, so that a wrapper around it, with the mark copied,
@@ -58,8 +65,96 @@ GUARD = "_vouch_route_guard"
 _BODY = "JSON body"
 _PLACES = ("path", "query", "headers", "cookies", "form", _BODY)
 
+#: The most parts a query or a form may have beside an amount. Servers stop
+#: reading after a number of them, some at 1000, and the rest never reaches the
+#: route.
+_MOST_PARTS = 500
+#: The deepest a JSON body may nest. Not every reader takes more.
+_DEEPEST = 256
+
 #: A body that the next reader may read another way.
 _UNCLEAR = object()
+
+
+class TooLarge(Exception):
+    """The body is larger than the policy takes."""
+
+
+class TooManyParts(Exception):
+    """A form has more parts than every server reads."""
+
+
+class MissingBody(Exception):
+    """The headers say that a body comes, and none did."""
+
+
+class UnreadableBody(Exception):
+    """The guard cannot look into a body of this type, which may hold a second
+    amount."""
+
+
+# -- the names a request says something under ---------------------------------
+
+
+def amount_name(amount: str) -> str:
+    """The name in ``amount``, without ``query:``, ``body:`` or ``path:``."""
+    for prefix in (QUERY, IN_BODY, IN_PATH):
+        if amount.startswith(prefix):
+            return amount[len(prefix) :]
+    return amount
+
+
+def _name_parts(name: str) -> List[str]:
+    """The parts of a name, without letter case: ``order[total]`` and
+    ``order.total`` are both ``order`` and ``total``. Many programs read such a
+    name as a member inside another, and some end a name at a zero character.
+    Many also drop the spaces, control characters and byte order marks around
+    one, and some the ``?`` that a second one leaves at the start of a query."""
+    parts = re.split(r"[\[\].\0]", folded_name(name))
+    return [part for part in (_AROUND.sub("", part) for part in parts) if part]
+
+
+_AROUND = re.compile(r"\A[\0-\x20\s\ufeff?]+|[\0-\x20\s\ufeff?]+\Z")
+
+
+def too_many_parts(text: bytes) -> bool:
+    """Whether a query or a form is in more than 500 parts, empty ones too."""
+    return text.count(b"&") >= _MOST_PARTS
+
+
+def reads_as(name: str, said: str) -> bool:
+    """Whether some reader may take ``said`` for ``name``."""
+    if folded_name(name) == folded_name(said):
+        return True
+    want, parts = _name_parts(name), _name_parts(said)
+    return bool(want) and any(
+        parts[at : at + len(want)] == want for at in range(len(parts) - len(want) + 1)
+    )
+
+
+def said_in_pairs(names: Iterable[str], text: Union[str, bytes]) -> List[str]:
+    """Each name in a query or a form that some reader may take for one of
+    ``names``. Some split the pairs at ``;`` too. A name that is no text, or
+    still holds a ``%`` once decoded, counts: a second decoding could give any
+    name."""
+    raw = text.encode("utf-8", "surrogateescape") if isinstance(text, str) else bytes(text)
+    names, out = list(names), []
+    for pair in re.split(rb"[&;]", raw):
+        if not pair:
+            continue
+        said = _decoded_once(pair.partition(b"=")[0].replace(b"+", b" "))
+        said = "\ufffd" if said is None else said
+        if "%" in said or "\ufffd" in said or any(reads_as(name, said) for name in names):
+            out.append(said)
+    return out
+
+
+def said_in_path(names: Iterable[str], path: str) -> bool:
+    """Whether a path says one of ``names`` beside a part, as in
+    ``/pay/5;total=6``."""
+    beside = [part.partition(";")[2] for part in path.split("/")]
+    names = list(names)
+    return any(said_in_pairs(names, pairs) for pairs in beside)
 
 
 @dataclasses.dataclass
@@ -74,13 +169,14 @@ class Place:
     readers: List[Tuple[Any, Any]]
     #: One argument is the whole JSON body, and several are its members.
     whole: bool = False
-    #: Nothing the route declares says that it reads the JSON body by hand.
-    guessed: bool = False
     #: Something else on the route may read the amount for itself, with a
     #: default of its own, so the request has to say it.
     unseen: bool = False
     #: An argument of the endpoint itself holds the amount.
     own: bool = False
+    #: The owner gave a plain name, and the route does not say where it reads
+    #: it: the JSON body, or the query of a request that carries no body.
+    plain: bool = False
 
 
 # -- where the route reads it ------------------------------------------------
@@ -108,8 +204,9 @@ def find_place(request: Request, amount: str, tool: str) -> Place:
     whole = any(field is body_field for _, field in bodies)
     keys = {"" if whole else _key(field) for _, field in bodies}
 
-    in_query = amount.startswith(QUERY)
-    amount = amount[len(QUERY) :] if in_query else amount
+    in_query, by_body = amount.startswith(QUERY), amount.startswith(IN_BODY)
+    by_path = amount.startswith(IN_PATH)
+    amount = amount_name(amount)
     found: Dict[Tuple[str, Tuple[str, ...]], List[Tuple[Any, Any]]] = {}
     in_body = {amount}
     for where, fields in (
@@ -130,6 +227,12 @@ def find_place(request: Request, amount: str, tool: str) -> Place:
         found = {key: readers for key, readers in found.items() if key[0] == "query"}
         if not found and by_hand:
             return Place("query", {amount}, [])
+    elif by_body:
+        found = {key: readers for key, readers in found.items() if key[0] == body}
+    elif by_path:
+        found = {key: readers for key, readers in found.items() if key[0] == "path"}
+        if not found and (endpoint is None or amount in request.path_params):
+            return Place("path", {amount}, [])
     elif amount in request.path_params:
         found.setdefault(("path", (amount,)), [])
     if len(found) > 1:
@@ -177,23 +280,29 @@ def find_place(request: Request, amount: str, tool: str) -> Place:
     # Not declared. A body that is a plain dict may hold any name, and so may
     # the request of a route that declares nothing and reads it by hand.
     kinds = [kind for _, field in bodies for kind in _kinds(_type(field))]
-    if not in_query:
+    if not in_query and not by_path:
         if body == _BODY and len(keys) == 1 and all(_is_dict(kind) for kind in kinds):
             return Place(_BODY, {amount}, bodies, whole)
-        asks = any(part.query_params for part in parts)
-        if by_hand and not bodies:
-            if request.method.upper() in BODY_BOUND_METHODS:
-                # By name alone, so the owner hears about it when it is a guess.
-                guessed = endpoint is not None and (asks or not endpoint.request_param_name)
-                return Place(_BODY, {amount}, [], guessed=guessed)
-            if endpoint is None:
-                # The guard refuses it: a plain name is never read from the query.
-                return Place(_BODY, {amount}, [])
+        if by_hand and (by_body or not bodies):
+            if by_body:
+                if endpoint is None or request.method.upper() in BODY_BOUND_METHODS:
+                    return Place(_BODY, {amount}, [])
+            elif request.method.upper() in BODY_BOUND_METHODS:
+                return Place(_BODY, {amount}, [], plain=True)
+            elif not any(part.query_params for part in parts):
+                # A GET, say, which carries no body. One that declares query
+                # parameters would declare this one too.
+                return Place("query", {amount}, [], plain=True)
     has = dict.fromkeys(name for kind in kinds for name in _members(kind))
     raise ValueError(
         f"{start} names something this route does not read"
         + (f": its {body} has {', '.join(has)}, and no member inside those counts" if has else "")
-        + (f'. If it reads the query by hand, write amount="query:{amount}"' if by_hand else "")
+        + (
+            f'. If it reads the JSON body by hand, write amount="body:{amount}". If it reads the '
+            f'query by hand, write amount="query:{amount}"'
+            if by_hand
+            else ""
+        )
     )
 
 
@@ -312,8 +421,7 @@ class Reading:
 
     def __init__(self, request: Request, amount: str, place: Place, sent: Any) -> None:
         self._request = request
-        self._in_query = amount.startswith(QUERY)
-        self._amount = amount[len(QUERY) :] if amount.startswith(QUERY) else amount
+        self._amount = amount_name(amount)
         self._place = place
         self._sent = sent
         #: What the route itself raises for this request: one that does not fit
@@ -322,12 +430,14 @@ class Reading:
         #: Why the amount does not count where the guard cannot see all that
         #: reads it, and what to send: the request leaves it to a default, say.
         self.unsaid: Optional[str] = None
+        #: Where the guard looked for a plain name, when it did not find it.
+        self.looked: Optional[str] = None
 
     @property
     def elsewhere(self) -> Optional[str]:
-        """Where the request says it, when the guard takes a route that reads by
-        hand to read a JSON body: the ``query``, or a ``form``."""
-        if self._place.where != _BODY or self._place.readers:
+        """Where the request says it, when the route reads a JSON body by hand:
+        the ``query``, or a ``form``."""
+        if self._place.where != _BODY or self._place.readers or self._place.plain:
             return None
         kind = self._request.headers.get("content-type", "").lower()
         if kind.startswith(("multipart/form-data", "application/x-www-form-urlencoded")):
@@ -335,25 +445,41 @@ class Reading:
         return "query" if self._asked() else None
 
     def _asked(self) -> List[Tuple[str, str]]:
-        # total[]=5 counts too: some programs read it as total.
-        asked = self._request.query_params.multi_items()
-        return [(key, text) for key, text in asked if self._reads_as(key.split("[")[0])]
+        held = dict(self._request.query_params.multi_items())
+        query = self._request.scope.get("query_string") or b""
+        return [(key, held.get(key, "")) for key in said_in_pairs(self._place.names, query)]
 
     def _reads_as(self, key: str) -> bool:
-        """Whether a reader may take ``key`` for the amount: many do not look
-        at letter case."""
-        return folded_name(key) in {folded_name(name) for name in self._place.names}
+        """Whether a reader may take ``key`` for the amount."""
+        return any(reads_as(name, key) for name in self._place.names)
 
     def _respelled(self, held: Any, *also: str) -> bool:
         """Whether ``held`` says the amount, or an argument in ``also``, under
-        a name that differs only in letter case."""
+        another name that a reader may take for it."""
         if not isinstance(held, dict):
             return False
         names = {*self._place.names, *also}
-        folded = {folded_name(name) for name in names}
-        return any(key not in names and folded_name(key) in folded for key in held)
+        return any(key not in names and any(reads_as(n, key) for n in names) for key in held)
+
+    def _beside_the_path(self) -> bool:
+        """Whether the path says the amount in another place than its own
+        parameter."""
+        params = self._request.path_params
+        if self._place.where != "path" and any(self._reads_as(key) for key in params):
+            return True
+        raw = self._request.scope.get("raw_path")
+        path = _decoded_once(raw) if isinstance(raw, (bytes, bytearray)) else None
+        path = self._request.scope["path"] if path is None else path
+        return self._respelled(params) or said_in_path(self._place.names, path)
 
     def __call__(self) -> Union[int, float]:
+        spends = self._count()
+        if self._place.plain and math.isnan(spends):
+            held = ", ".join(self._request.path_params) or "none came"
+            self.looked = f"the route's path parameters ({held}), then in the {self._place.where}"
+        return spends
+
+    def _count(self) -> Union[int, float]:
         place, asked = self._place, self._asked()
         sent = self._sent if isinstance(self._sent, dict) else {}
         if self._sent is _UNCLEAR or len(asked) > (1 if place.where == "query" else 0):
@@ -364,8 +490,8 @@ class Reading:
         if (
             self._respelled(sent, *keys)
             or any(self._respelled(sent.get(key)) for key in keys)
-            or self._respelled({key.split("[")[0]: None for key, _ in asked})
-            or (not self._in_query and self._respelled(self._request.path_params))
+            or any(key not in place.names for key, _ in asked)
+            or self._beside_the_path()
         ):
             return math.nan
         if not place.readers:
@@ -506,43 +632,160 @@ def _number(sent: Any) -> Any:
     return float(sent) if "." in sent else int(sent)
 
 
-async def read_json(request: Request, place: Place, load: Callable[[], Awaitable[bytes]]) -> Any:
+def _packed(request: Request) -> bool:
+    """Whether the body is packed, with gzip say."""
+    said = ", ".join(request.headers.getlist("content-encoding")).strip(" \t").lower()
+    return said not in ("", "identity")
+
+
+#: Letters that write every name in ASCII as UTF-8 does. The body still has to be
+#: UTF-8.
+_LETTERS = ("utf-8", "utf8", "us-ascii", "iso-8859-1", "latin1", "windows-1252")
+
+
+def _kind(kinds: str) -> str:
+    """What the sender says a body is, or ``unknown`` when its letters are not
+    UTF-8."""
+    kind, *parts = [part.strip() for part in kinds.lower().split(";")]
+    for part in parts:
+        letters = part.partition("=")[2].strip().strip('"')
+        if part.startswith("charset") and letters not in _LETTERS:
+            return "unknown"
+    return kind
+
+
+async def read_json(
+    request: Request,
+    place: Place,
+    load: Callable[[], Awaitable[bytes]],
+    body_has_no_amount: bool = False,
+) -> Any:
     """The JSON the request's body holds, as the route's own request reads it:
     None when it holds none, and ``_UNCLEAR`` when two readers may differ about
-    it. The names in a form count as members when the amount is in the URL, for
-    the route could take it from there. A body that says it is something else, an
-    upload say, is left alone."""
+    it, or when the amount is in the URL and a form says it too. With
+    ``body_has_no_amount``, a body beside an amount in the URL is left alone, and
+    a plain name is not looked for in it.
+
+    Raises:
+      UnreadableBody: a body the guard cannot look into, such as an upload.
+      TooManyParts: a form with more parts than every server reads.
+      MissingBody: the headers say that a body comes, and none did.
+    """
+    if body_has_no_amount and (place.where != _BODY or place.plain):
+        return None
+    if place.where == "path" and not place.names & request.path_params.keys():
+        return None  # the path does not say it, so it is refused whatever the body holds
     declared = place.where == _BODY and bool(place.readers)
     kinds = ", ".join(request.headers.getlist("content-type"))
     if "," in kinds:
         return _UNCLEAR  # two types, and the next reader may pick the other
-    kind = kinds.split(";")[0].strip().lower()
-    if place.where != _BODY:
-        form = getattr(request, "_form", None)  # FastAPI read it already
-        if form is None and kind == "application/x-www-form-urlencoded":
-            text = (await load()).decode("utf-8", "replace")
-            form = dict(urllib.parse.parse_qsl(text, keep_blank_values=True))
-        if form is not None:
-            return {key.split("[")[0]: None for key in form}
-    if kind not in ("", "text/plain", "application/json") and not kind.endswith("+json"):
-        return _UNCLEAR if place.where == _BODY else None
-    body = await load()
+    kind, packed = _kind(kinds), _packed(request)
+    form = getattr(request, "_form", None)  # FastAPI read it already
+    if form is not None and place.where != _BODY:
+        if len(form) > _MOST_PARTS:
+            raise TooManyParts()
+        said = any("%" in key or reads_as(name, key) for key in form for name in place.names)
+        return _UNCLEAR if said else None
+    if kind == "application/x-www-form-urlencoded" and not packed:
+        if place.where == _BODY:
+            return _UNCLEAR
+        sent = await _whole(request, load)
+        if too_many_parts(sent):
+            raise TooManyParts()
+        text = _decoded(sent)
+        # Some readers go by what the body looks like.
+        if text is None or _may_be_an_object(text) or _AROUND.sub("", text)[:1] == "[":
+            return _UNCLEAR
+        return _UNCLEAR if said_in_pairs(place.names, sent) else None
+    if kind not in ("", "text/plain", "text/json", "application/json"):
+        if not kind.endswith("+json"):
+            if form is not None or await _holds_a_body(request, load):
+                raise UnreadableBody()
+            await _whole(request, load)
+            return None
+    body = await _whole(request, load)
     if not body.strip():
         return None
     if declared and kind and not kind.startswith("application/"):
         return _UNCLEAR  # FastAPI gives the route the bytes
-    try:
-        text = body.decode("utf-8")
-    except UnicodeDecodeError:
+    text = _decoded(body)
+    if text is None:
         return _UNCLEAR
+    # A byte order mark is no part of the JSON: a reader drops it, or takes no
+    # such body.
+    text = text[1:] if text.startswith("\ufeff") else text
+    if packed and not _may_be_an_object(text):
+        return _UNCLEAR  # the next reader unpacks it
+    if not declared and "\0" not in text and not _may_be_an_object(text):
+        return None  # nobody finds a member in this
     try:
+        if _depth(text) > _DEEPEST:
+            return _UNCLEAR
         # A member named twice reads differently to the next reader.
-        json.loads(text, object_pairs_hook=_once, parse_constant=_finite)
+        read = json.loads(text, object_pairs_hook=_once, parse_constant=_finite)
+        if isinstance(read, dict) and any(_HALF.search(name) for name in read):
+            return _UNCLEAR  # half of a surrogate pair, which some readers replace
         return await request.json()
     except (ValueError, RecursionError):
-        if not declared and "\0" not in text and text.lstrip("\ufeff \t\r\n")[:1] != "{":
-            return None  # nobody finds a member in this
         return _UNCLEAR
+
+
+#: Half of a surrogate pair in a text.
+_HALF = re.compile("[\ud800-\udfff]")
+
+
+def _may_be_an_object(text: str) -> bool:
+    """Whether a reader that takes comments or odd white space may find JSON in
+    a text that is not declared to be an object."""
+    return _AROUND.sub("", text).startswith(("{", "//", "/*"))
+
+
+def _depth(text: str) -> int:
+    """How deep a JSON text nests."""
+    deepest = depth = 0
+    for mark in re.findall(r"[\[{\]}]", re.sub(r'"(?:[^"\\]|\\.)*"', "", text, flags=re.S)):
+        depth += 1 if mark in "[{" else -1
+        deepest = max(deepest, depth)
+    return deepest
+
+
+def carries_body(request: Request) -> bool:
+    """Whether the request's headers say it has a body: a ``Content-Length``
+    other than 0, or any ``Transfer-Encoding``."""
+    if "transfer-encoding" in request.headers:
+        return True
+    lengths = request.headers.getlist("content-length")
+    return any(re.fullmatch(r"[ \t]*0+[ \t]*", value) is None for value in lengths)
+
+
+async def _whole(request: Request, load: Callable[[], Awaitable[bytes]]) -> bytes:
+    """The body.
+
+    Raises:
+      MissingBody: the headers say that one comes, and none did, so the route may
+        read one that the guard never saw.
+    """
+    body = await load()
+    if not body and carries_body(request):
+        raise MissingBody()
+    return body
+
+
+async def _holds_a_body(request: Request, load: Callable[[], Awaitable[bytes]]) -> bool:
+    lengths = request.headers.getlist("content-length")
+    if any(re.fullmatch(r"[ \t]*0+[ \t]*", length) is None for length in lengths):
+        return True
+    try:
+        return bool(await load())
+    except TooLarge:
+        return True
+
+
+def _decoded(body: bytes) -> Optional[str]:
+    try:
+        return body.decode("utf-8")
+    except UnicodeDecodeError:
+        return None
 
 
 def _once(pairs: List[Tuple[str, Any]]) -> Dict[str, Any]:

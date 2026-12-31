@@ -42,7 +42,8 @@ signer = Signer.from_backend(
     public_key=generated.group_public_key.public_key_jwk,
     sign=threshold_signer.sign,
 )
-credential = signer.sign(action="read", target="t", resource="https://x/y")
+# The split key is Ed25519, so this identity signs with one signature.
+credential = signer.sign(action="read", target="t", resource="https://x/y", post_quantum=False)
 ```
 
 `Signer.from_backend`'s callback signs a digest and returns a signature; a
@@ -58,7 +59,11 @@ checks it exactly like a single-key credential.
 ```python
 from vouch import Verifier
 
-valid, _ = Verifier.verify(credential, public_key=generated.group_public_key.public_key_jwk)
+valid, _ = Verifier.verify(
+    credential,
+    public_key=generated.group_public_key.public_key_jwk,
+    require_post_quantum=False,  # a threshold signature is Ed25519 alone
+)
 assert valid
 ```
 

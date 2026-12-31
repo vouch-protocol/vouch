@@ -33,11 +33,20 @@ type HTTPRoute struct {
 	Resource string
 	// UnboundBody leaves the body out of the default resource.
 	UnboundBody bool
-	// Amount is what the request spends: a path value, or else a member of the
-	// JSON body, by its name. "query:total" reads it from the query. The handler
-	// then reads r.URL.Query().Get("total"), and not r.FormValue, which takes a
-	// form's total before the query's.
+	// Amount is what the request spends. "total" is r.PathValue("total"), or
+	// else a member of the JSON body, or a query parameter on a GET. To say the
+	// place yourself, write "path:total", "body:total" or "query:total". For the
+	// query, the handler reads r.URL.Query().Get("total"), and not
+	// r.FormValue, which takes a form's total before the query's. Behind a router
+	// that does not set path values, call r.SetPathValue("total", ...) with the
+	// router's own value.
 	Amount string
+	// BodyHasNoAmount says that the handler never takes the amount from the
+	// body. Set it on a route with its amount in the URL that takes a body the
+	// guard cannot look into, such as an upload. Such a body is refused
+	// otherwise. A plain name is then a path value only. With "body:total" it
+	// changes nothing.
+	BodyHasNoAmount bool
 	// Header carries the credential. Empty is "Vouch-Credential".
 	Header string
 	// LivePassHeader carries a LivePass. Empty is "Vouch-Live-Pass".
@@ -87,7 +96,9 @@ func HTTPPassport(ctx context.Context) *CredentialPassport {
 //
 // Put it on the route's own handler, inside the mux:
 // mux.Handle("POST /pay/{total}", h.Protect(pay, route)). Around a whole mux,
-// no path value is there yet when the guard looks.
+// or around middleware that has a mux inside, no path value is there yet when
+// the guard looks. There, write "path:total" for an amount in the path: the guard
+// then refuses the request instead of looking in the body.
 //
 // It panics when the route could not work, such as with the Resource
 // "files/{path...}", as ServeMux does for a bad pattern.
@@ -114,8 +125,8 @@ func (h *HTTPGuard) Protect(next http.Handler, route HTTPRoute) http.Handler {
 
 // problem says why a route could not work for any request.
 func (route HTTPRoute) problem() error {
-	if route.Amount == "query:" {
-		return errors.New("Amount takes a name, or query: and a name")
+	if route.Amount == "query:" || route.Amount == "body:" || route.Amount == "path:" {
+		return errors.New("Amount takes a name, or path:, body: or query: and a name")
 	}
 	return checkTemplate(route.Resource)
 }
@@ -233,16 +244,22 @@ func (h *HTTPGuard) ask(r *http.Request, route HTTPRoute, pattern string) (httpA
 	if r.ContentLength > 0 && r.Header.Get("Content-Length") == "" {
 		headers = append(headers, [2]string{"Content-Length", strconv.FormatInt(r.ContentLength, 10)})
 	}
+	// Each name the pattern has, also one with no value yet: the core refuses an
+	// amount that the path names in other letter case.
 	params := map[string]string{}
-	for _, name := range append(fieldNames(route.Resource), route.Amount) {
+	for _, name := range patternNames(pattern) {
+		params[name] = r.PathValue(name)
+	}
+	for _, name := range fieldNames(route.Resource) {
 		if v := r.PathValue(name); v != "" {
 			params[name] = v
+		} else {
+			delete(params, name)
 		}
 	}
-	// An amount that the pattern names is in the path, also when this request
-	// does not have it yet, so the guard looks for it nowhere else.
-	if strings.Contains(pattern, "{"+route.Amount+"}") || strings.Contains(pattern, "{"+route.Amount+"...}") {
-		params[route.Amount] = r.PathValue(route.Amount)
+	amount := strings.TrimPrefix(route.Amount, "path:")
+	if v := r.PathValue(amount); v != "" {
+		params[amount] = v
 	}
 	limit := h.guard.policy.MaxBytes
 	var sent any = "unread"
@@ -262,12 +279,13 @@ func (h *HTTPGuard) ask(r *http.Request, route HTTPRoute, pattern string) (httpA
 				"body":      sent,
 			},
 			"route": map[string]any{
-				"resource":       orNil(route.Resource),
-				"params":         params,
-				"bindBody":       !route.UnboundBody,
-				"amount":         orNil(route.Amount),
-				"header":         orNil(route.Header),
-				"livePassHeader": orNil(route.LivePassHeader),
+				"resource":        orNil(route.Resource),
+				"params":          params,
+				"bindBody":        !route.UnboundBody,
+				"amount":          orNil(route.Amount),
+				"bodyHasNoAmount": route.BodyHasNoAmount,
+				"header":          orNil(route.Header),
+				"livePassHeader":  orNil(route.LivePassHeader),
 			},
 		}
 		raw, err := core.GuardRules(request)
@@ -300,6 +318,19 @@ func (h *HTTPGuard) ask(r *http.Request, route HTTPRoute, pattern string) (httpA
 		}
 	}
 	return asked, read, io.ErrNoProgress
+}
+
+// patternNames gives the names of a ServeMux pattern's path values: "to" and
+// "rest" of "POST /pay/{to}/{rest...}".
+func patternNames(pattern string) []string {
+	var names []string
+	for _, piece := range strings.Split(pattern, "{")[1:] {
+		name, _, _ := strings.Cut(piece, "}")
+		if name = strings.TrimSuffix(name, "..."); name != "$" && name != "" {
+			names = append(names, name)
+		}
+	}
+	return names
 }
 
 // escapedTarget writes each byte outside ASCII as an escape, as the core

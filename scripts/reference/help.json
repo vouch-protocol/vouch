@@ -182,7 +182,7 @@
         "an argument does not fit the resource template": "An argument the tool builds its resource from is missing or in a form it cannot use. Send that argument as plain text, a number, or true or false, and sign again.",
         "an argument does not fit the resource template: <value>": "An argument the tool builds its resource from is missing or in a form it cannot use. Send that argument as plain text, a number, or true or false, and sign again.",
         "intent.amount does not match the amount this call spends": "The credential states a different amount from what this call spends. Sign again with exactly the amount this call spends.",
-        "the call's amount is not a finite number the guard can compare": "The amount this call spends could not be read as a plain number, so the call cannot be checked. Send the amount as a plain number, or ask the owner of this server if it already is one.",
+        "the call's amount is not a finite number the guard can compare": "The guard could not read what this call spends as one plain number where it looks: on a web route the path, then the JSON body, or the query of a GET. Send it there once as a number, or ask the owner of this server to say the place, such as path:total, query:total or body:total.",
         "the card does not match its credential: it was changed after signing, or the credential was signed for another card": "The agent card was changed after it was signed, or its credential belongs to another card. Fetch the card and its credential again from the agent that publishes them.",
         "a signed call holds a tool name, its arguments and a credential, and nothing else": "This is not a signed call the guard can read. Send what sign_call gave you, unchanged: the action, the arguments and the credential."
       }
@@ -299,9 +299,13 @@
         "the request's Host header must be in lower case": "The request's Host header has capital letters. Send the host name in lower case.",
         "the request's Host header must write its port without leading zeros": "The port in the request's Host header starts with a zero. Write the port without leading zeros.",
         "the request's Host header must leave out the default port, 80 for http and 443 for https": "The request's Host header names the default port, 80 for http or 443 for https. Leave the port out.",
-        "the request target is not a plain path and query": "The request's path or query is not plain: it has an empty part, or a part that is one or two dots. Ask for the plain path.",
+        "the request target is not a plain path and query": "The request's path or query is not plain: it has an empty part, a part that is one or two dots or starts with a semicolon, or a percent sign without two hex digits after it. Ask for the plain path, and write a percent sign as %25.",
         "a request with this method must be sent without a body": "This route signs no body for this method, and the request sent one. Send the request without a body.",
-        "the request's body did not reach the guard": "The request says it has a body, or the route needs one, and the guard got none or only a part of it. Send the whole body, and on the server let nothing read it before the guard."
+        "the request's body did not reach the guard": "The request says it has a body, or the route needs one, and the guard got none or only a part of it. Send the whole body, and on the server let nothing read it before the guard.",
+        "the guard cannot look for the amount in a body of this type": "The guard counts an amount here and cannot look into a body of this type for another one. Send JSON (application/json) or no body, or ask the owner of this server to set bodyHasNoAmount (body_has_no_amount) if the route never takes the amount from its body.",
+        "the request's query or form has more than 500 parts": "This route counts an amount, and some servers stop reading a query or a form after a number of fields. Send at most 500 parts in each.",
+        "a query or form field of the request may change what its path names": "The path names what the request acts on, and a field of its query or form has the same name and another value, or the guard cannot read the form. Leave that field out, or ask the owner of this server to set PathOnly (pathOnly) if the handler reads the path only.",
+        "a header of the request names another method than its own": "The request carries a header such as X-HTTP-Method-Override that names another method than its own. Send the request with the method you mean, and leave that header out."
       }
     },
     "malformed rules": {

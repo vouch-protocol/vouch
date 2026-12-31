@@ -184,6 +184,7 @@ fn http_call_vectors() {
             .map(|(k, v)| (k.clone(), v.as_str().unwrap().into()))
             .collect();
         route.amount = case["route"]["amount"].as_str();
+        route.body_has_no_amount = case["route"]["bodyHasNoAmount"].as_bool().unwrap_or(false);
         workload_cases += usize::from(workload);
         let http = HttpGuard::new(&gate);
         for _ in 1..case["sent"].as_u64().unwrap_or(1) {

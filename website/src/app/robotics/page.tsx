@@ -253,6 +253,19 @@ export default function RoboticsPage() {
                             </div>
                         ))}
                     </div>
+                    <p className="text-ink-soft mt-12 mb-3">More to try in your browser:</p>
+                    <div className="flex flex-wrap gap-x-6 gap-y-2 text-[0.95rem]">
+                        {[
+                            { href: '/demos/robot-identity/', label: 'Tie a robot to its body' },
+                            { href: '/demos/robot-handshake/', label: 'Two robots shake hands' },
+                            { href: '/demos/stop-order/', label: 'Stop a robot, if you may' },
+                            { href: '/demos/position-check/', label: 'Check where a robot says it is' },
+                        ].map((d) => (
+                            <Link key={d.href} href={d.href} className="text-burgundy no-underline border-b border-burgundy">
+                                {d.label}
+                            </Link>
+                        ))}
+                    </div>
                 </div>
             </section>
 

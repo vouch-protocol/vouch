@@ -8,6 +8,8 @@ The open standards-aligned standard for cryptographic identity and provenance of
 
 ## Installation
 
+Use Node 20 or newer.
+
 ```bash
 npm install @vouch-protocol-official/sdk
 ```
@@ -71,6 +73,8 @@ A verifier accepts each credential once, so verifying the same credential a seco
 
 One agent can hand another a smaller permission. A guard then lets a call run only when the permission covers it.
 
+Every credential here carries two signatures, Ed25519 and ML-DSA. A did:key name holds only the Ed25519 key. So the guard must be told both keys of every agent that signs, with `trustKey`.
+
 (`AgentIdentity` and `Rules` are new in 6.0.0)
 
 ```typescript
@@ -87,10 +91,12 @@ const credential = await helper.sign({
 });
 
 // Guard: only calls that start from the boss and match a rule may run
-const guard = new Guard(
-  new Rules({ target: 'files', trustedRoot: boss.did }).allow('read', { resource: 'reports/**' }),
-  { audit: false }, // leave this out to keep a record of every decision
-);
+let rules = new Rules({ target: 'files', trustedRoot: boss.did }).allow('read', { resource: 'reports/**' });
+for (const agent of [boss, helper]) {
+  // both public keys of each agent that signs
+  rules = rules.trustKey(agent.did, await agent.signer.getPublicKeyMultikey(), agent.signer.publicKeyMLDSAMultikey());
+}
+const guard = new Guard(rules, { audit: false }); // leave this out to keep a record of every decision
 const decision = await guard.check(credential, { action: 'read', resource: 'reports/q3' });
 console.log(decision.allowed); // true
 ```
@@ -111,7 +117,10 @@ const credential = await agent.sign({
 
 // Check it as if an hour had passed
 const later = new Date(Date.now() + 3600_000);
-const result = await verify(credential, agent.publicKeyJwk, { now: later });
+const result = await verify(credential, agent.publicKeyJwk, {
+  now: later,
+  mldsaPublicKey: agent.signer.publicKeyMLDSA(), // the second public key
+});
 
 console.log(result.valid); // false
 console.log(result.reason); // which check failed
@@ -132,10 +141,19 @@ import { AgentIdentity, Guard, policyFromObject } from '@vouch-protocol-official
 const boss = await AgentIdentity.create(undefined, { persist: false });
 const helper = await AgentIdentity.create(undefined, { persist: false });
 
+// Both public keys of an agent, the way a policy file writes them
+const keysOf = async (agent: AgentIdentity) => ({
+  ed25519: await agent.signer.getPublicKeyMultikey(),
+  mldsa: agent.signer.publicKeyMLDSAMultikey(),
+});
+
 const guard = new Guard(policyFromObject({
   version: 1,
   target: 'files',
-  trust: { roots: [boss.did] },
+  trust: {
+    roots: [boss.did],
+    keys: { [boss.did]: await keysOf(boss), [helper.did]: await keysOf(helper) },
+  },
   credential: { maxGrantLifetime: '1h' }, // no grant may last longer than this
   rules: [{
     did: '*',
@@ -166,16 +184,20 @@ A verdict of valid always means a signature was checked.
 ```typescript
 import { verify } from '@vouch-protocol-official/sdk';
 
-// With no key, a did:web issuer's key is read from its DID document (only a
-// key listed under assertionMethod). A did:key is accepted once you list it.
+// With no key, a did:web issuer's keys are read from its DID document (only
+// keys listed under assertionMethod).
 const r = await verify(credential, undefined, { trustedRoot: issuerDid });
 
-// Offline, with a key you already hold.
-const r2 = await verify(credential, issuerPublicKey);
+// Offline, or for a did:key issuer: give both public keys you already hold.
+// A did:key name holds only the first one.
+const r2 = await verify(credential, issuerPublicKey, { mldsaPublicKey: issuerMldsaKey });
 
 // A credential that carries a delegation chain needs the chain's trusted
 // starting point. A bare domain means its did:web.
-const r3 = await verify(credential, issuerPublicKey, { trustedRoot: 'yourcompany.com' });
+const r3 = await verify(credential, issuerPublicKey, {
+  mldsaPublicKey: issuerMldsaKey,
+  trustedRoot: 'yourcompany.com',
+});
 ```
 
 What the verifier checks, in order:
@@ -194,7 +216,7 @@ The refusal reason is in `result.reason`. A bad `clockSkewSeconds` (anything out
 When a chain of grants is refused, or a credential was already used, the result also has a `code`. It is one fixed word, spelled the same in every language of Vouch Protocol, so your program can match on it:
 
 ```typescript
-const again = await verify(credential, issuerPublicKey);
+const again = await verify(credential, issuerPublicKey, { mldsaPublicKey: issuerMldsaKey });
 if (again.code === 'nonce_replay') console.log('This credential was already used. Ask for a new one.');
 ```
 
@@ -307,7 +329,11 @@ import { Guard, policyFromObject, requireGuard } from '@vouch-protocol-official/
 const policy = policyFromObject({
   version: 1,
   target: 'files',
-  trust: { issuers: ['did:key:z6Mk...'] },
+  trust: {
+    issuers: ['did:key:z6Mk...'],
+    // The caller's two public keys. A did:web caller needs none of this.
+    keys: { 'did:key:z6Mk...': { ed25519: 'z6Mk...', mldsa: 'u...' } },
+  },
   rules: [{ did: 'did:key:z6Mk...', allow: [{ action: 'writeFile', resource: '**' }] }],
 });
 
@@ -328,7 +354,7 @@ The credential comes in the handler's `credential` argument (removed before the 
 
 The answer a caller gets (`refusalPayload`, `refusalResponse`) has a `code` when its reason and detail have one, such as `nonce_replay` for a credential that was already used. For your own log, `decision.code` holds the exact code.
 
-For HTTP, `checkRequest(guard, request, { action })` takes a web-standard `Request`, reads the `Vouch-Credential` header, binds POST, PUT and PATCH bodies (and a DELETE body) by default, with a resource of `METHOD url#sha256:<hex>` (`bindBody: false` gives `METHOD url`). With `resource: 'reports/{name}'` and `params` (the route's path parameters: `c.req.param()` in Hono, `req.params` in Express) a grant for `reports` covers the route. `amount: 'total'` holds a spending cap in the caller's grant to what the request spends. It reads `total` from `params`, else from the JSON body. If the handler reads it from the query, write `amount: 'query:total'`. A request that also says it somewhere else, or under a name such as `Total`, is refused. `refusalResponse(decision, action)` gives the matching 401, 403, 413 or 503. `requireAll(guard, handlers)` guards a list with one replay store. For MCP servers use `@vouch-protocol-official/mcp-guard` (`guardServer`, `McpServer`). A guard throws when it is built with a policy that cannot protect anything, and the policy file's sections are described in the main README.
+For HTTP, `checkRequest(guard, request, { action })` takes a web-standard `Request`, reads the `Vouch-Credential` header, binds POST, PUT and PATCH bodies (and a DELETE body) by default, with a resource of `METHOD url#sha256:<hex>` (`bindBody: false` gives `METHOD url`). With `resource: 'reports/{name}'` and `params` (the route's path parameters: `c.req.param()` in Hono, `req.params` in Express) a grant for `reports` covers the route. `amount: 'total'` holds a spending cap in the caller's grant to what the request spends. `total` is read from `params`, or else from the JSON body, or from the query on a GET. To say the place yourself, write `amount: 'path:total'`, `amount: 'body:total'` or `amount: 'query:total'`: `checkRequest(guard, request, { action: 'pay', amount: 'path:total', params: c.req.param() })`. On a route with an amount, the query and a form may each have at most 500 fields, and a GET has no body. A request that also says it somewhere else, or under a name such as `Total`, `[total]` or `order.total`, is refused. So is one that comes with an upload, or whose body something read before the guard, when the amount is in the URL. Set `bodyHasNoAmount: true` when the handler never takes the amount from the body. `refusalResponse(decision, action)` gives the matching 401, 403, 413 or 503. `requireAll(guard, handlers)` guards a list with one replay store. For MCP servers use `@vouch-protocol-official/mcp-guard` (`guardServer`, `McpServer`). A guard throws when it is built with a policy that cannot protect anything, and the policy file's sections are described in the main README.
 
 ### Job cards (new in 6.0.0)
 
@@ -373,7 +399,7 @@ guard.revoke({ file: 'grant.json' });           // stop one grant, from its file
 revoke('did:key:z6Mk...', { policy: 'vouch-policy.json' });
 ```
 
-The change goes to the server's revoked list, the file next to the policy (or the one `checks.revokedList` names). Every guard reads that file again for each call, so the agent is refused from its next call on, in every process. To stop one grant, pass the grant itself, or its file as `{ file: path }`. Plain text is always a DID, never a file name. A grant must carry its giver's signature, checked with the keys your policy pins, so a copy someone changed is refused.
+The change goes to the server's revoked list, the file next to the policy (or the one `checks.revokedList` names). Every guard reads that file again for each call, so the agent is refused from its next call on, in every process. To stop one grant, pass the grant itself, or its file as `{ file: path }`. Plain text is always a DID, never a file name. A grant must carry its giver's signature, so a copy someone changed is refused. The signature is checked with the keys your policy pins, so pin both of the giver's keys in `trust.keys`.
 
 This works in Node only, because it changes a file. A guard whose policy was written in code has no file, so it needs `checks.revokedList` to name one. Two changes at the same moment never lose each other, in any language: each one holds a small lock file (`.vouch-revoked.lock`) in the folder while it works, the same one `vouch revoke` uses.
 
@@ -422,7 +448,7 @@ Each block here runs on its own. Save it as a `.mts` file and run it.
 
 ### Keys held elsewhere, DIDs and saved tools
 
-`Signer.fromBackend` signs with a key that stays in a key service. You give it the DID, the public key and a function that signs. `signTools` signs every call your functions make. `ed25519KeyFromDidKey` reads the key inside a did:key.
+`Signer.fromBackend` signs with a key that stays in a key service. You give it the DID, the public key and a function that signs. A key held this way makes one signature, Ed25519. So you ask for `postQuantum: false` when you sign, and the checker says `requirePostQuantum: false`. `signTools` signs every call your functions make. `ed25519KeyFromDidKey` reads the key inside a did:key.
 
 (`signTools` is new in 6.0.0)
 
@@ -436,11 +462,17 @@ const raw = Buffer.from((pair.publicKey.export({ format: 'jwk' }) as { x: string
 const did = `did:key:${encodeEd25519Public(raw)}`;
 
 const signer = Signer.fromBackend(did, encodeEd25519Public(raw), (data) => crypto.sign(null, data, pair.privateKey));
-const credential = await signer.sign({ intent: { action: 'read', target: 'reports-api', resource: 'reports/q3' } });
-console.log((await verify(credential, encodeEd25519Public(raw))).valid); // true
+const credential = await signer.sign({
+  intent: { action: 'read', target: 'reports-api', resource: 'reports/q3' },
+  postQuantum: false,
+});
+console.log((await verify(credential, encodeEd25519Public(raw), { requirePostQuantum: false })).valid); // true
 console.log(ed25519KeyFromDidKey(did).asymmetricKeyType); // ed25519
 
-const tools = signTools({ search: async (args: { q: string }) => `results for ${args.q}` }, { signer });
+const tools = signTools(
+  { search: async (args: { q: string }) => `results for ${args.q}` },
+  { signer, postQuantum: false },
+);
 console.log(await tools.search({ q: 'vouch' }));
 ```
 
@@ -796,7 +828,7 @@ The sidecar will not start without a policy file (`--policy`, or `VOUCH_POLICY`,
 | --- | --- |
 | `POST /sign` | a Verifiable Credential for the intent, with an `eddsa-jcs-2022` proof |
 | `POST /sign/hybrid` | the same, with the post-quantum proof set |
-| `POST /sign/content` | a signature over page content, for the browser extension (only with `signing.consent` on) |
+| `POST /sign/content` | a signature over page content, for a web page or a browser extension (only with `signing.consent` on) |
 | `GET /health` | readiness, the DID, the key source, the validity settings and the last signature time |
 | `GET /did` | the DID and its verification method |
 | `GET /pubkey` | the public keys as Multikeys |
@@ -842,6 +874,7 @@ curl -s http://127.0.0.1:8877/sign -H 'Content-Type: application/json' \
 - `Guard`, `policyFromObject`, `loadPolicy`, `requireGuard`, `requireAll`, `checkRequest`, `refusalResponse`, `Refused`, the guard engine and its adapters
 - `helpFor`, `helpForMessage`, `helpForGroup`, `codeFor`, `REFUSAL_CODES`, what to do next after a refusal, and its fixed code
 - `SidecarClient`, `SidecarError`, `delegationLinks`, the sidecar client
+- `attestDecision`, `attestDecisionsFromLog`, signed records of Amnesia decisions, imported from `@vouch-protocol-official/sdk/integrations/amnesia`
 
 ## License
 

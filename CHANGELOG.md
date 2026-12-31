@@ -10,18 +10,51 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - **Check HTTP requests in every language (new in 5.1.0).** A server in Go, Rust, C++, .NET, Java or Swift can now check a request before the handler runs, as Python and TypeScript servers already do. The request must bring a credential for this action and this exact request. For example, in Go: `signer.NewHTTPGuard(gate).Protect(handler, signer.HTTPRoute{Action: "charge"})`. It can also read which workload is calling from the client certificate your TLS layer checked.
+- **A guide for LangChain and LangGraph, with examples you can run.** It shows how to sign tool calls, ask a person before one exact call, and share one limit between helpers (`docs/interop/langchain-middleware.md`).
+- **Fifteen new demos on the website.** Try spending limits, payment checks, signed media, outcome evidence, `vouch trifecta`, robot checks and more. Each one runs the Vouch Protocol core in your browser.
+- **More guides, answers and examples.** The FAQ, help pages, README, Tools page and AI assistant files now cover job cards for swarms, budgets, payment checks, reputation, key recovery, Gemini Robotics checks and the other features that were hard to find.
+- **TypeScript users can import the Amnesia bridge.** Write `import { attestDecision } from '@vouch-protocol-official/sdk/integrations/amnesia'` to sign each allow or block decision as a record anyone can check.
 
 ### Changed
 
 - **Tighter checks on HTTP requests, in every language.** Write and sign a request like this, or the guard refuses it:
-  - `amount="total"` means a path parameter or a member of the JSON body. The guard reads the query only when you write `amount="query:total"`, or when a FastAPI route declares that query parameter.
-  - A request says its amount once. If it also says `Total`, or says it in a form beside the URL, it is refused.
+  - `amount="total"` works as before: it is a path parameter, a query parameter that a FastAPI route declares, or a member of the JSON body. On a GET that reads the query by hand, it is in the query. You can also say the place: `path:total`, `body:total` or `query:total`.
+  - If a POST reads its amount from the query by hand, write `amount="query:total"`. A plain `total` is not looked for there. When the guard does not find a plain name, its log says where it looked and what to write.
+  - A request says its amount once. If it also says `Total`, `[total]` or `order.total`, or says it in a form beside the URL, it is refused.
+  - Beside an amount in the URL, send JSON, a form or no body. An upload, XML or a compressed body is refused there. If the route never reads the amount from its body, set `bodyHasNoAmount` (`body_has_no_amount` in Python, Rust and C++), and any body is fine. In TypeScript, do the same when something reads the body before the guard, or call `checkRequest` first.
+  - If your server unpacks compressed bodies before the guard, have it drop the `Content-Encoding` header too.
+  - In a path, write a percent sign as `%25`, and start no part of it with `;`. On a route with an amount, write a percent sign as `%25` in the query too, and a `;` as `%3B`.
+  - Leave out headers such as `X-HTTP-Method-Override`, or have them name the request's own method. If your app uses one to change the method, let that code run before the guard, and sign for the method it gives.
+  - On a route with an amount, send at most 500 fields in the query, and at most 500 in a form. Some servers stop reading after a number of them.
+  - On a route with an amount, send a GET without a body.
+  - In .NET and Java, on a route whose resource names a path parameter such as `{id}`, leave a field called `id` out of the form, or give it the same value. ASP.NET Core and Spring can take the field and not the path. In Java, this counts for the query too. If your handler reads the path only, set `PathOnly` (`pathOnly(true)` in Java).
+  - Send one `Content-Type` header.
   - Behind a router that takes a prefix off, such as `/admin`, sign for the whole path the client asks for: `/admin/x`, and not `/x`.
   - A request that says it has a body is refused when the body does not reach the guard.
+- **More JSON bodies count for an amount.** The guard now reads an amount from a `text/json` body, and from JSON that starts with a byte order mark.
+
+### Fixed
+
+- **A robot's fading trust gets the same yes or no on every machine.** The weight a robot's trust has left is now worked out exactly, in every language. Before, it came from the computer's maths library, which can be one digit off in the last place, and Windows' can be more. So a weight right at a threshold, such as 0.9, could pass on Linux and fail on Windows. The same goes for the time until a live pass's trust drops to a threshold, and a pace grant's standing. A microcontroller build can now work out fading trust too, and gets the same answer as a server.
+- **Orbit checks, the narrow-beam check and sound marks give the same answer on every machine.** A spacecraft's predicted position, whether a peer sits inside a narrow beam, and the quiet tones of a sound mark now use sine, cosine and the like worked out exactly, in every language. Before, they came from the computer's maths library, so a claimed position or a peer right at the edge could pass on one machine and fail on another, and a marked sound could differ in its last bits. A microcontroller build can now run the orbit and beam checks too.
+- **Python's exact maths no longer depends on your program's decimal settings.** If your code set Python's `decimal` precision to a small number, the exact sine, cosine and the like used it too and came out wrong. They now always use their own settings.
+- **`vouch init` says why your computer's key vault said no.** If the Mac Keychain or another vault refuses to keep a new identity's lock, the message now gives the reason it got. Before, it only said there was no vault.
+- **Your TypeScript MCP server's output stays clean.** The SDK used to print a short note about where it records decisions. On a server that talks over standard output, that note landed in the middle of the conversation, and some apps showed an error. The note now goes to standard error.
+- **A power that lands exactly halfway between two numbers rounds the same way everywhere.** For example, 94906267 squared sits exactly halfway between two numbers a computer can hold. The Rust core sometimes picked the higher one, while Python and C pick the even one. Now every language picks the even one.
+- **Examples show both of an agent's keys.** An agent with a `did:key` identity signs with two keys, and its name holds only one. The README, guides and package pages now show how to give a server the second one: `vouch trust --mldsa-key AGENT_DID=KEY`.
+- **The browser extension checks the signed blocks it copies.** Sign some text, paste it on a page, and readers with the extension now see the badge there, with the signed text and who signed it.
+- **The browser extension says exactly what it sends.** Its store page and our privacy page now list what goes to our service when you sign, how long it is kept and who can read it. The extension no longer looks for a signing program on your computer.
+- **`vouch connect` no longer hangs when it is asked to stop.** Sometimes, under load, it kept waiting for a server program that had already gone. It now ends a few seconds after the stop signal at most.
+- **`vouch trifecta` reads grants that name several actions.** For example, a grant made with `vouch delegate --action read_email,browse_web,send_email` is checked action by action, and the answer names the action behind each of the three parts. Lists of targets, resources and scopes are read too, and so is a grant chain file. If any part of the credential cannot be read, or it names nothing at all, you get a clear message and exit code 2 instead of an answer. The same check in every SDK now gives an error then. In the Rust crate, `trifecta::capabilities_from_credential` returns a `Result`.
+- **More checks add up and scale numbers the same way everywhere.** The hashing steps a capability increase needs, a robot's speed worked out from its parts, the weights in a vitals quorum, a reputation score and a conformance trust value could differ in the last digit from one computer or Python version to another. For example, a robot moving at 1.36, 1.83 and 0.48 m/s in three directions, with a limit of 2.33 m/s, was allowed on Python 3.12 and refused on 3.11. Now Python and TypeScript work these out the way the Rust core does. Quorum weights are now added exactly, so ten weights of 0.1 reach a threshold of 1.0 on every Python version.
+- **The AAT bridge works with two signatures.** With 5.0.0, its example in `integrations/aat` refused every call, because it named only one of the owner's two keys. Now it names both.
+- **An orbit that cannot be worked out is always refused with `RoboticsError` in Python.** For a very fast escape path, `propagate_two_body` could raise `OverflowError` or `ValueError` instead. In every language, a state with no finite answer now gives an error.
+- **Python's exact maths is safe to use from many threads at once.** Two threads could sometimes stop with "dictionary changed size during iteration".
+- **A vitals quorum takes only ordinary numbers.** Weights and the threshold must be above zero and finite. Anything else now gives a clear `QuorumError` when you set the quorum up.
 
 ## [5.0.0] - 2026-12-31
 
-Post-quantum signatures are now the default. Every new identity has two keys. One is Ed25519, the signature you know today. The other is ML-DSA, which is built to hold up against quantum computers. So every credential and every grant now carries two signatures, and the checks ask for both.
+Post-quantum signatures are now the default. Every new identity has two keys. One is Ed25519, the signature you know today. The other is ML-DSA, which is built to hold up against quantum computers. So tool calls, grants, job cards, reasoned actions and robot credentials now carry two signatures by default, and the checks ask for both. These records still carry one Ed25519 signature: calls made under a job card, budgets, pacing and reputation records, audit exports, outcome records, capabilities, authority states, and media records outside C2PA. The credential inside a C2PA file carries two.
 
 Also new in 5.0.0:
 

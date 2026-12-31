@@ -4,7 +4,7 @@
 //   vouch::HttpGuard http(gate);
 //   vouch::HttpRoute route;
 //   route.action = "charge";
-//   route.amount = "total";
+//   route.amount = "body:total";
 //   const vouch::HttpDecision d = http.check(call, route);
 //   if (!d.allowed()) reply(d.status, d.content_type, d.body);
 //
@@ -84,12 +84,18 @@ struct HttpRoute {
   HttpResource resource;
   std::map<std::string, std::string> params;  // the route's path parameters
   bool bind_body = true;                      // whether the default resource binds the body
-  // What the request spends: a path parameter, or else a member of the JSON
-  // body, by its name. Write "query:name" for one in the query, and read it
-  // there and nowhere else in the handler.
+  // What the request spends. "total" is the path parameter of that name in
+  // `params`, or else a member of the JSON body, or a query parameter on a GET.
+  // To say the place yourself, write "path:total", "body:total" or
+  // "query:total". Read it there and nowhere else in the handler.
   std::string amount;
   std::string header = "Vouch-Credential";
   std::string live_pass_header = "Vouch-Live-Pass";
+  // Whether the handler never takes the amount from the body. Set it on a route
+  // with its amount in the URL that takes a body the guard cannot look into,
+  // such as an upload. Such a body is refused otherwise. A plain name
+  // is then a path parameter only. With "body:total" it changes nothing.
+  bool body_has_no_amount = false;
 };
 
 // The answer on one request.
@@ -224,6 +230,7 @@ class HttpGuard {
     asked.set("params", std::move(params));
     asked.set("bindBody", Json::boolean(route.bind_body));
     asked.set("amount", Json::text_or_null(route.amount));
+    asked.set("bodyHasNoAmount", Json::boolean(route.body_has_no_amount));
     asked.set("header", Json::text(route.header));
     asked.set("livePassHeader", Json::text(route.live_pass_header));
     Json out = Json::object();

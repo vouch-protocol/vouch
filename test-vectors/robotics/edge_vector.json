@@ -370,6 +370,239 @@
    "expect": true
   },
   {
+   "name": "decay weight edge critical, a step below",
+   "fn": "decay_weight",
+   "params": {
+    "elapsedEpochs": 1,
+    "halfLifeEpochs": 6.578813478960575,
+    "form": "exponential"
+   },
+   "expect": 0.8999999999999999,
+   "exact": true
+  },
+  {
+   "name": "decay permits edge critical, a step below",
+   "fn": "decay_permits",
+   "params": {
+    "elapsedEpochs": 1,
+    "halfLifeEpochs": 6.578813478960575,
+    "tier": "critical",
+    "form": "exponential"
+   },
+   "expect": false,
+   "exact": true
+  },
+  {
+   "name": "decay weight edge critical, exactly on",
+   "fn": "decay_weight",
+   "params": {
+    "elapsedEpochs": 1,
+    "halfLifeEpochs": 6.578813478960582,
+    "form": "exponential"
+   },
+   "expect": 0.9,
+   "exact": true
+  },
+  {
+   "name": "decay permits edge critical, exactly on",
+   "fn": "decay_permits",
+   "params": {
+    "elapsedEpochs": 1,
+    "halfLifeEpochs": 6.578813478960582,
+    "tier": "critical",
+    "form": "exponential"
+   },
+   "expect": true,
+   "exact": true
+  },
+  {
+   "name": "decay weight edge critical, a step above",
+   "fn": "decay_weight",
+   "params": {
+    "elapsedEpochs": 1,
+    "halfLifeEpochs": 6.57881347896059,
+    "form": "exponential"
+   },
+   "expect": 0.9000000000000001,
+   "exact": true
+  },
+  {
+   "name": "decay permits edge critical, a step above",
+   "fn": "decay_permits",
+   "params": {
+    "elapsedEpochs": 1,
+    "halfLifeEpochs": 6.57881347896059,
+    "tier": "critical",
+    "form": "exponential"
+   },
+   "expect": true,
+   "exact": true
+  },
+  {
+   "name": "decay weight edge sensitive, a step below",
+   "fn": "decay_weight",
+   "params": {
+    "elapsedEpochs": 3,
+    "halfLifeEpochs": 2.999999999999999,
+    "form": "exponential"
+   },
+   "expect": 0.49999999999999994,
+   "exact": true
+  },
+  {
+   "name": "decay permits edge sensitive, a step below",
+   "fn": "decay_permits",
+   "params": {
+    "elapsedEpochs": 3,
+    "halfLifeEpochs": 2.999999999999999,
+    "tier": "sensitive",
+    "form": "exponential"
+   },
+   "expect": false,
+   "exact": true
+  },
+  {
+   "name": "decay weight edge sensitive, exactly on",
+   "fn": "decay_weight",
+   "params": {
+    "elapsedEpochs": 3,
+    "halfLifeEpochs": 3.0,
+    "form": "exponential"
+   },
+   "expect": 0.5,
+   "exact": true
+  },
+  {
+   "name": "decay permits edge sensitive, exactly on",
+   "fn": "decay_permits",
+   "params": {
+    "elapsedEpochs": 3,
+    "halfLifeEpochs": 3.0,
+    "tier": "sensitive",
+    "form": "exponential"
+   },
+   "expect": true,
+   "exact": true
+  },
+  {
+   "name": "decay weight edge routine, exactly on",
+   "fn": "decay_weight",
+   "params": {
+    "elapsedEpochs": 5,
+    "halfLifeEpochs": 1.505149978319906,
+    "form": "exponential"
+   },
+   "expect": 0.1,
+   "exact": true
+  },
+  {
+   "name": "decay permits edge routine, exactly on",
+   "fn": "decay_permits",
+   "params": {
+    "elapsedEpochs": 5,
+    "halfLifeEpochs": 1.505149978319906,
+    "tier": "routine",
+    "form": "exponential"
+   },
+   "expect": true,
+   "exact": true
+  },
+  {
+   "name": "decay weight edge near halfway, at its own weight",
+   "fn": "decay_weight",
+   "params": {
+    "elapsedEpochs": 62,
+    "halfLifeEpochs": 333.259,
+    "form": "exponential"
+   },
+   "expect": 0.8790142829354392,
+   "exact": true
+  },
+  {
+   "name": "decay permits edge near halfway, at its own weight",
+   "fn": "decay_permits",
+   "params": {
+    "elapsedEpochs": 62,
+    "halfLifeEpochs": 333.259,
+    "tier": "critical",
+    "form": "exponential",
+    "thresholdOverride": 0.8790142829354392
+   },
+   "expect": true,
+   "exact": true
+  },
+  {
+   "name": "decay weight edge near halfway, a step above",
+   "fn": "decay_weight",
+   "params": {
+    "elapsedEpochs": 62,
+    "halfLifeEpochs": 333.259,
+    "form": "exponential"
+   },
+   "expect": 0.8790142829354392,
+   "exact": true
+  },
+  {
+   "name": "decay permits edge near halfway, a step above",
+   "fn": "decay_permits",
+   "params": {
+    "elapsedEpochs": 62,
+    "halfLifeEpochs": 333.259,
+    "tier": "critical",
+    "form": "exponential",
+    "thresholdOverride": 0.8790142829354393
+   },
+   "expect": false,
+   "exact": true
+  },
+  {
+   "name": "decay weight edge near halfway, tiny weight",
+   "fn": "decay_weight",
+   "params": {
+    "elapsedEpochs": 1603,
+    "halfLifeEpochs": 68.004,
+    "form": "exponential"
+   },
+   "expect": 8.018219677522122e-08,
+   "exact": true
+  },
+  {
+   "name": "decay permits edge near halfway, tiny weight",
+   "fn": "decay_permits",
+   "params": {
+    "elapsedEpochs": 1603,
+    "halfLifeEpochs": 68.004,
+    "tier": "routine",
+    "form": "exponential"
+   },
+   "expect": false,
+   "exact": true
+  },
+  {
+   "name": "decay weight edge near halfway, routine",
+   "fn": "decay_weight",
+   "params": {
+    "elapsedEpochs": 950,
+    "halfLifeEpochs": 300.728,
+    "form": "exponential"
+   },
+   "expect": 0.11195564476586221,
+   "exact": true
+  },
+  {
+   "name": "decay permits edge near halfway, routine",
+   "fn": "decay_permits",
+   "params": {
+    "elapsedEpochs": 950,
+    "halfLifeEpochs": 300.728,
+    "tier": "routine",
+    "form": "exponential",
+    "thresholdOverride": 0.11195564476586223
+   },
+   "expect": false,
+   "exact": true
+  },
+  {
    "name": "expected range",
    "fn": "expected_range_m",
    "params": {
@@ -1712,6 +1945,234 @@
    "expect": false
   },
   {
+   "name": "within beam narrow, on the edge",
+   "fn": "within_beam",
+   "params": {
+    "pointing": [
+     1.0,
+     0.0,
+     0.0
+    ],
+    "peerDirection": [
+     1.0,
+     0.02,
+     0.0
+    ],
+    "beamwidthRad": 0.03999466794629139
+   },
+   "expect": true,
+   "exact": true
+  },
+  {
+   "name": "within beam narrow, a step inside",
+   "fn": "within_beam",
+   "params": {
+    "pointing": [
+     1.0,
+     0.0,
+     0.0
+    ],
+    "peerDirection": [
+     1.0,
+     0.02,
+     0.0
+    ],
+    "beamwidthRad": 0.03999466794629138
+   },
+   "expect": false,
+   "exact": true
+  },
+  {
+   "name": "within beam a tiny angle, on the edge",
+   "fn": "within_beam",
+   "params": {
+    "pointing": [
+     1.0,
+     0.0,
+     0.0
+    ],
+    "peerDirection": [
+     1.0,
+     3e-08,
+     0.0
+    ],
+    "beamwidthRad": 5.960464477539063e-08
+   },
+   "expect": true,
+   "exact": true
+  },
+  {
+   "name": "within beam a tiny angle, a step inside",
+   "fn": "within_beam",
+   "params": {
+    "pointing": [
+     1.0,
+     0.0,
+     0.0
+    ],
+    "peerDirection": [
+     1.0,
+     3e-08,
+     0.0
+    ],
+    "beamwidthRad": 5.960464477539062e-08
+   },
+   "expect": false,
+   "exact": true
+  },
+  {
+   "name": "within beam near a right angle, on the edge",
+   "fn": "within_beam",
+   "params": {
+    "pointing": [
+     1.0,
+     0.0,
+     0.0
+    ],
+    "peerDirection": [
+     1e-09,
+     1.0,
+     0.0
+    ],
+    "beamwidthRad": 3.1415926515897934
+   },
+   "expect": true,
+   "exact": true
+  },
+  {
+   "name": "within beam near a right angle, a step inside",
+   "fn": "within_beam",
+   "params": {
+    "pointing": [
+     1.0,
+     0.0,
+     0.0
+    ],
+    "peerDirection": [
+     1e-09,
+     1.0,
+     0.0
+    ],
+    "beamwidthRad": 3.141592651589793
+   },
+   "expect": false,
+   "exact": true
+  },
+  {
+   "name": "within beam just past a right angle, on the edge",
+   "fn": "within_beam",
+   "params": {
+    "pointing": [
+     0.0,
+     0.0,
+     1.0
+    ],
+    "peerDirection": [
+     0.3,
+     -0.4,
+     -1e-12
+    ],
+    "beamwidthRad": 3.141592653593793
+   },
+   "expect": true,
+   "exact": true
+  },
+  {
+   "name": "within beam just past a right angle, a step inside",
+   "fn": "within_beam",
+   "params": {
+    "pointing": [
+     0.0,
+     0.0,
+     1.0
+    ],
+    "peerDirection": [
+     0.3,
+     -0.4,
+     -1e-12
+    ],
+    "beamwidthRad": 3.1415926535937926
+   },
+   "expect": false,
+   "exact": true
+  },
+  {
+   "name": "within beam nearly behind, on the edge",
+   "fn": "within_beam",
+   "params": {
+    "pointing": [
+     1.0,
+     0.0,
+     0.0
+    ],
+    "peerDirection": [
+     -1.0,
+     1e-07,
+     0.0
+    ],
+    "beamwidthRad": 6.283185109493344
+   },
+   "expect": true,
+   "exact": true
+  },
+  {
+   "name": "within beam nearly behind, a step inside",
+   "fn": "within_beam",
+   "params": {
+    "pointing": [
+     1.0,
+     0.0,
+     0.0
+    ],
+    "peerDirection": [
+     -1.0,
+     1e-07,
+     0.0
+    ],
+    "beamwidthRad": 6.283185109493343
+   },
+   "expect": false,
+   "exact": true
+  },
+  {
+   "name": "within beam slanted, on the edge",
+   "fn": "within_beam",
+   "params": {
+    "pointing": [
+     0.3,
+     -0.5,
+     0.8
+    ],
+    "peerDirection": [
+     0.31,
+     -0.49,
+     0.79
+    ],
+    "beamwidthRad": 0.028716352820718178
+   },
+   "expect": true,
+   "exact": true
+  },
+  {
+   "name": "within beam slanted, a step inside",
+   "fn": "within_beam",
+   "params": {
+    "pointing": [
+     0.3,
+     -0.5,
+     0.8
+    ],
+    "peerDirection": [
+     0.31,
+     -0.49,
+     0.79
+    ],
+    "beamwidthRad": 0.028716352820718175
+   },
+   "expect": false,
+   "exact": true
+  },
+  {
    "name": "beam presence",
    "fn": "build_beam_presence",
    "params": {
@@ -1898,7 +2359,8 @@
      6021.849851003936,
      0.0
     ]
-   }
+   },
+   "exact": true
   },
   {
    "name": "reachable two-body on the orbit",
@@ -1949,6 +2411,610 @@
     "toleranceM": 10.0
    },
    "expect": false
+  },
+  {
+   "name": "propagate two-body, a quarter turn",
+   "fn": "propagate_two_body",
+   "params": {
+    "r0": [
+     7000000.0,
+     0.0,
+     0.0
+    ],
+    "v0": [
+     0.0,
+     7546.053290107542,
+     0.0
+    ],
+    "dt": 1457.1291594215038
+   },
+   "expect": {
+    "position": [
+     1.5543122344752192e-09,
+     7000000.000000002,
+     0.0
+    ],
+    "velocity": [
+     -7546.053290107543,
+     4.188901053862905e-12,
+     0.0
+    ]
+   },
+   "exact": true
+  },
+  {
+   "name": "reachable two-body, a quarter turn, at its edge",
+   "fn": "reachable_two_body",
+   "params": {
+    "priorPosition": [
+     7000000.0,
+     0.0,
+     0.0
+    ],
+    "priorVelocity": [
+     0.0,
+     7546.053290107542,
+     0.0
+    ],
+    "claimedPosition": [
+     61.25000000155431,
+     6999922.500000002,
+     12.0
+    ],
+    "elapsedSeconds": 1457.1291594215038,
+    "maxDeltaVMps": 0.0,
+    "toleranceM": 99.50785144901883
+   },
+   "expect": true,
+   "exact": true
+  },
+  {
+   "name": "reachable two-body, a quarter turn, a step past its edge",
+   "fn": "reachable_two_body",
+   "params": {
+    "priorPosition": [
+     7000000.0,
+     0.0,
+     0.0
+    ],
+    "priorVelocity": [
+     0.0,
+     7546.053290107542,
+     0.0
+    ],
+    "claimedPosition": [
+     61.25000000155431,
+     6999922.500000002,
+     12.0
+    ],
+    "elapsedSeconds": 1457.1291594215038,
+    "maxDeltaVMps": 0.0,
+    "toleranceM": 99.50785144901882
+   },
+   "expect": false,
+   "exact": true
+  },
+  {
+   "name": "propagate two-body, a half turn",
+   "fn": "propagate_two_body",
+   "params": {
+    "r0": [
+     7000000.0,
+     0.0,
+     0.0
+    ],
+    "v0": [
+     0.0,
+     8300.658619118298,
+     0.0
+    ],
+    "dt": 2914.2583188430076
+   },
+   "expect": {
+    "position": [
+     -8116553.048346175,
+     6135269.459438533,
+     0.0
+    ],
+    "velocity": [
+     -4136.649901036983,
+     -4031.902254156339,
+     -0.0
+    ]
+   },
+   "exact": true
+  },
+  {
+   "name": "reachable two-body, a half turn, at its edge",
+   "fn": "reachable_two_body",
+   "params": {
+    "priorPosition": [
+     7000000.0,
+     0.0,
+     0.0
+    ],
+    "priorVelocity": [
+     0.0,
+     8300.658619118298,
+     0.0
+    ],
+    "claimedPosition": [
+     -8116491.798346175,
+     6135191.959438533,
+     12.0
+    ],
+    "elapsedSeconds": 2914.2583188430076,
+    "maxDeltaVMps": 0.0,
+    "toleranceM": 99.50785144901883
+   },
+   "expect": true,
+   "exact": true
+  },
+  {
+   "name": "reachable two-body, a half turn, a step past its edge",
+   "fn": "reachable_two_body",
+   "params": {
+    "priorPosition": [
+     7000000.0,
+     0.0,
+     0.0
+    ],
+    "priorVelocity": [
+     0.0,
+     8300.658619118298,
+     0.0
+    ],
+    "claimedPosition": [
+     -8116491.798346175,
+     6135191.959438533,
+     12.0
+    ],
+    "elapsedSeconds": 2914.2583188430076,
+    "maxDeltaVMps": 0.0,
+    "toleranceM": 99.50785144901882
+   },
+   "expect": false,
+   "exact": true
+  },
+  {
+   "name": "propagate two-body, a whole turn",
+   "fn": "propagate_two_body",
+   "params": {
+    "r0": [
+     7000000.0,
+     0.0,
+     0.0
+    ],
+    "v0": [
+     0.0,
+     7546.053290107542,
+     0.0
+    ],
+    "dt": 5828.516637686015
+   },
+   "expect": {
+    "position": [
+     7000000.0,
+     -2.058928645994695e-08,
+     0.0
+    ],
+    "velocity": [
+     3.1128075225879464e-11,
+     7546.053290107542,
+     0.0
+    ]
+   },
+   "exact": true
+  },
+  {
+   "name": "reachable two-body, a whole turn, at its edge",
+   "fn": "reachable_two_body",
+   "params": {
+    "priorPosition": [
+     7000000.0,
+     0.0,
+     0.0
+    ],
+    "priorVelocity": [
+     0.0,
+     7546.053290107542,
+     0.0
+    ],
+    "claimedPosition": [
+     7000061.25,
+     -77.50000002058928,
+     12.0
+    ],
+    "elapsedSeconds": 5828.516637686015,
+    "maxDeltaVMps": 0.0,
+    "toleranceM": 99.50785144901883
+   },
+   "expect": true,
+   "exact": true
+  },
+  {
+   "name": "reachable two-body, a whole turn, a step past its edge",
+   "fn": "reachable_two_body",
+   "params": {
+    "priorPosition": [
+     7000000.0,
+     0.0,
+     0.0
+    ],
+    "priorVelocity": [
+     0.0,
+     7546.053290107542,
+     0.0
+    ],
+    "claimedPosition": [
+     7000061.25,
+     -77.50000002058928,
+     12.0
+    ],
+    "elapsedSeconds": 5828.516637686015,
+    "maxDeltaVMps": 0.0,
+    "toleranceM": 99.50785144901882
+   },
+   "expect": false,
+   "exact": true
+  },
+  {
+   "name": "propagate two-body, a thousand turns",
+   "fn": "propagate_two_body",
+   "params": {
+    "r0": [
+     7000000.0,
+     0.0,
+     0.0
+    ],
+    "v0": [
+     0.0,
+     7923.35595461292,
+     0.0
+    ],
+    "dt": 5828516.637686015
+   },
+   "expect": {
+    "position": [
+     -2066673.0618889986,
+     7655272.690229186,
+     0.0
+    ],
+    "velocity": [
+     -6938.323151565495,
+     -1136.4816174445457,
+     -0.0
+    ]
+   },
+   "exact": true
+  },
+  {
+   "name": "reachable two-body, a thousand turns, at its edge",
+   "fn": "reachable_two_body",
+   "params": {
+    "priorPosition": [
+     7000000.0,
+     0.0,
+     0.0
+    ],
+    "priorVelocity": [
+     0.0,
+     7923.35595461292,
+     0.0
+    ],
+    "claimedPosition": [
+     -2066611.8118889986,
+     7655195.190229186,
+     12.0
+    ],
+    "elapsedSeconds": 5828516.637686015,
+    "maxDeltaVMps": 0.0,
+    "toleranceM": 99.50785144901883
+   },
+   "expect": true,
+   "exact": true
+  },
+  {
+   "name": "reachable two-body, a thousand turns, a step past its edge",
+   "fn": "reachable_two_body",
+   "params": {
+    "priorPosition": [
+     7000000.0,
+     0.0,
+     0.0
+    ],
+    "priorVelocity": [
+     0.0,
+     7923.35595461292,
+     0.0
+    ],
+    "claimedPosition": [
+     -2066611.8118889986,
+     7655195.190229186,
+     12.0
+    ],
+    "elapsedSeconds": 5828516.637686015,
+    "maxDeltaVMps": 0.0,
+    "toleranceM": 99.50785144901882
+   },
+   "expect": false,
+   "exact": true
+  },
+  {
+   "name": "propagate two-body, a long elliptic orbit",
+   "fn": "propagate_two_body",
+   "params": {
+    "r0": [
+     6524834.0,
+     6862875.0,
+     6448296.0
+    ],
+    "v0": [
+     4901.327,
+     5533.756,
+     -1976.341
+    ],
+    "dt": 31500000.0
+   },
+   "expect": {
+    "position": [
+     -5891954.112223893,
+     -5703251.400363512,
+     -14723414.445350934
+    ],
+    "velocity": [
+     -665.2086030564537,
+     -1063.059307488751,
+     5890.467173496536
+    ]
+   },
+   "exact": true
+  },
+  {
+   "name": "reachable two-body, a long elliptic orbit, at its edge",
+   "fn": "reachable_two_body",
+   "params": {
+    "priorPosition": [
+     6524834.0,
+     6862875.0,
+     6448296.0
+    ],
+    "priorVelocity": [
+     4901.327,
+     5533.756,
+     -1976.341
+    ],
+    "claimedPosition": [
+     -5891892.862223893,
+     -5703328.900363512,
+     -14723402.445350934
+    ],
+    "elapsedSeconds": 31500000.0,
+    "maxDeltaVMps": 0.0,
+    "toleranceM": 99.50785144901883
+   },
+   "expect": true,
+   "exact": true
+  },
+  {
+   "name": "reachable two-body, a long elliptic orbit, a step past its edge",
+   "fn": "reachable_two_body",
+   "params": {
+    "priorPosition": [
+     6524834.0,
+     6862875.0,
+     6448296.0
+    ],
+    "priorVelocity": [
+     4901.327,
+     5533.756,
+     -1976.341
+    ],
+    "claimedPosition": [
+     -5891892.862223893,
+     -5703328.900363512,
+     -14723402.445350934
+    ],
+    "elapsedSeconds": 31500000.0,
+    "maxDeltaVMps": 0.0,
+    "toleranceM": 99.50785144901882
+   },
+   "expect": false,
+   "exact": true
+  },
+  {
+   "name": "propagate two-body, an escape path",
+   "fn": "propagate_two_body",
+   "params": {
+    "r0": [
+     7000000.0,
+     0.0,
+     0.0
+    ],
+    "v0": [
+     0.0,
+     12000.0,
+     1500.0
+    ],
+    "dt": 86400.0
+   },
+   "expect": {
+    "position": [
+     -325920968.36762476,
+     413632423.7240622,
+     51704052.965507776
+    ],
+    "velocity": [
+     -3709.386941172415,
+     4449.9214587863835,
+     556.2401823482979
+    ]
+   },
+   "exact": true
+  },
+  {
+   "name": "reachable two-body, an escape path, at its edge",
+   "fn": "reachable_two_body",
+   "params": {
+    "priorPosition": [
+     7000000.0,
+     0.0,
+     0.0
+    ],
+    "priorVelocity": [
+     0.0,
+     12000.0,
+     1500.0
+    ],
+    "claimedPosition": [
+     -325920907.11762476,
+     413632346.2240622,
+     51704064.965507776
+    ],
+    "elapsedSeconds": 86400.0,
+    "maxDeltaVMps": 0.0,
+    "toleranceM": 99.50785144901883
+   },
+   "expect": true,
+   "exact": true
+  },
+  {
+   "name": "reachable two-body, an escape path, a step past its edge",
+   "fn": "reachable_two_body",
+   "params": {
+    "priorPosition": [
+     7000000.0,
+     0.0,
+     0.0
+    ],
+    "priorVelocity": [
+     0.0,
+     12000.0,
+     1500.0
+    ],
+    "claimedPosition": [
+     -325920907.11762476,
+     413632346.2240622,
+     51704064.965507776
+    ],
+    "elapsedSeconds": 86400.0,
+    "maxDeltaVMps": 0.0,
+    "toleranceM": 99.50785144901882
+   },
+   "expect": false,
+   "exact": true
+  },
+  {
+   "name": "propagate two-body, a tiny step",
+   "fn": "propagate_two_body",
+   "params": {
+    "r0": [
+     7000000.0,
+     0.0,
+     0.0
+    ],
+    "v0": [
+     0.0,
+     7546.053290107542,
+     0.0
+    ],
+    "dt": 0.001
+   },
+   "expect": {
+    "position": [
+     6999999.999995932,
+     7.546053290106081,
+     0.0
+    ],
+    "velocity": [
+     -0.008134702893875977,
+     7546.053290103157,
+     0.0
+    ]
+   },
+   "exact": true
+  },
+  {
+   "name": "reachable two-body, a tiny step, at its edge",
+   "fn": "reachable_two_body",
+   "params": {
+    "priorPosition": [
+     7000000.0,
+     0.0,
+     0.0
+    ],
+    "priorVelocity": [
+     0.0,
+     7546.053290107542,
+     0.0
+    ],
+    "claimedPosition": [
+     7000061.249995932,
+     -69.95394670989391,
+     12.0
+    ],
+    "elapsedSeconds": 0.001,
+    "maxDeltaVMps": 0.0,
+    "toleranceM": 99.50785144901883
+   },
+   "expect": true,
+   "exact": true
+  },
+  {
+   "name": "reachable two-body, a tiny step, a step past its edge",
+   "fn": "reachable_two_body",
+   "params": {
+    "priorPosition": [
+     7000000.0,
+     0.0,
+     0.0
+    ],
+    "priorVelocity": [
+     0.0,
+     7546.053290107542,
+     0.0
+    ],
+    "claimedPosition": [
+     7000061.249995932,
+     -69.95394670989391,
+     12.0
+    ],
+    "elapsedSeconds": 0.001,
+    "maxDeltaVMps": 0.0,
+    "toleranceM": 99.50785144901882
+   },
+   "expect": false,
+   "exact": true
+  },
+  {
+   "name": "propagate two-body, a step back",
+   "fn": "propagate_two_body",
+   "params": {
+    "r0": [
+     6524834.0,
+     6862875.0,
+     6448296.0
+    ],
+    "v0": [
+     4901.327,
+     5533.756,
+     -1976.341
+    ],
+    "dt": -5400.0
+   },
+   "expect": {
+    "position": [
+     -4638616.722110162,
+     -3917321.0426454153,
+     -21911532.73648972
+    ],
+    "velocity": [
+     -1064.3341511237081,
+     -1431.2420546274175,
+     4565.867997957828
+    ]
+   },
+   "exact": true
   },
   {
    "name": "time quality",

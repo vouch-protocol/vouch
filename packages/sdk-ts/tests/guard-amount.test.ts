@@ -70,7 +70,12 @@ describe('checkRequest', () => {
         body,
         headers: { 'Vouch-Credential': JSON.stringify(await signed(stated)) },
       });
-      const decision = await checkRequest(guard, request, { action: 'pay', resource: 'pay/bob', amount: 'total', params });
+      const decision = await checkRequest(guard, request, {
+        action: 'pay',
+        resource: 'pay/bob',
+        amount: 'total' in params ? 'total' : 'body:total',
+        params,
+      });
       expect(await request.text()).toBe(body); // the handler can still read it
       return decision.allowed ? true : decision.detail;
     };
@@ -82,14 +87,14 @@ describe('checkRequest', () => {
     for (const total of ['5000', 'much', '5e0', '']) expect(await send(5, '{"total": 5}', { total }), total).toContain('amount');
     expect(logged().filter((line) => line.includes("covers its resource and not the request's body"))).toHaveLength(1);
     const request = new Request('https://api.example/pay/bob');
-    for (const bad of [5, '', 'query:', () => 5] as any[]) {
+    for (const bad of [5, '', 'query:', 'body:', () => 5] as any[]) {
       await expect(checkRequest(guard, request, { action: 'pay', amount: bad })).rejects.toThrow('amount');
     }
   });
 
   it('reads an amount only where the handler reads it', async () => {
     const { guard, signed } = await payers();
-    const send = async (amount: string, query: string, body?: string, type?: string, method = 'POST', params?: Record<string, string>) => {
+    const send = async (amount: string, query: string, body?: string, type?: string, method = 'POST', params?: Record<string, unknown>) => {
       const headers: Record<string, string> = { 'Vouch-Credential': JSON.stringify(await signed(5)) };
       if (type !== undefined) headers['Content-Type'] = type;
       const request = new Request(`https://api.example/pay/bob${query}`, { method, body, headers });
@@ -97,19 +102,29 @@ describe('checkRequest', () => {
     };
     // The body, for a POST. A handler whose total has a default of its own would
     // spend that when the small amount is said somewhere else.
-    expect(await send('total', '', '{"total":5}', 'application/vnd.bank+json; charset=utf-8')).toBe(true);
+    expect(await send('body:total', '', '{"total":5}', 'application/vnd.bank+json; charset=utf-8')).toBe(true);
     for (const body of ['{}', '[]', '{"note":"x"}', undefined, '{"total":5}', '{"total":5000}']) {
       for (const query of ['?total=5', '?total[]=5', '?total=5000']) {
-        expect(await send('total', query, body, 'application/json'), `${query} ${body}`).toBe(false);
+        expect(await send('body:total', query, body, 'application/json'), `${query} ${body}`).toBe(false);
       }
     }
     expect(logged().filter((line) => line.includes("write amount: 'query:total'"))).toHaveLength(1);
     // One text that is JSON to this and a form to the handler.
     const both = '{"total":5,"a":"&total=5000&"}';
     for (const type of ['application/x-www-form-urlencoded', 'multipart/form-data; boundary=x', 'text/yaml']) {
-      expect(await send('total', '', both, type), type).toBe(false);
+      expect(await send('body:total', '', both, type), type).toBe(false);
     }
-    // The query, only when the owner says so.
+    // A plain name is the route parameter of that name, or else a member of the JSON body.
+    expect(await send('total', '', '{"total":5}', 'application/json')).toBe(true);
+    expect(await send('total', '?page=2', '{"total":5}', 'application/json', 'POST', { to: 'bob' })).toBe(true);
+    for (const params of [{ Total: '1000' }, { total: '5' }, { total: '' }, { total: undefined }, { total: null }]) {
+      expect(await send('total', '', '{"total":5}', 'application/json', 'POST', params), JSON.stringify(params)).toBe(false);
+    }
+    expect(await send('total', '?total=5', '{"total":5}', 'application/json')).toBe(false);
+    expect(await send('total', '', '{"totl":5}', 'application/json')).toBe(false);
+    expect(await send('path:total', '', '{"total":5}', 'application/json')).toBe(false);
+    expect(await send('path:total', '', undefined, undefined, 'POST', { total: '5' })).toBe(true);
+    // The query, when the owner says so, or for a plain name on a GET, which carries no body.
     const asked: [string, boolean][] = [
       ['?total=5', true],
       ['?total=5&note=x', true],
@@ -129,11 +144,13 @@ describe('checkRequest', () => {
       expect(await send('query:total', query, '{"note":5}', 'application/json'), query).toBe(allowed);
       expect(await send('query:total', query, 'pay {"total":1}', 'text/plain'), query).toBe(allowed);
       expect(await send('query:total', query, undefined, undefined, 'GET'), query).toBe(allowed);
-      expect(await send('total', query, undefined, undefined, 'GET'), query).toBe(false);
+      expect(await send('total', query, undefined, undefined, 'GET'), query).toBe(allowed);
+      expect(await send('total', query, undefined, undefined, 'DELETE'), query).toBe(false);
+      expect(await send('total', query), query).toBe(false);
     }
     // Many readers take a name in other letter case for the same one.
     for (const other of ['Total', 'TOTAL', '\\u0054otal']) {
-      expect(await send('total', '', `{"total":5,"${other}":1000}`, 'application/json'), other).toBe(false);
+      expect(await send('body:total', '', `{"total":5,"${other}":1000}`, 'application/json'), other).toBe(false);
       expect(await send('query:total', '?total=5', `{"${other}":1000}`, 'application/json'), other).toBe(false);
     }
     expect(await send('total', '', undefined, undefined, 'POST', { total: '5', Total: '6' })).toBe(false);
@@ -152,7 +169,26 @@ describe('checkRequest', () => {
     expect(await send('total', '?total=5', undefined, undefined, 'POST', { total: '5' })).toBe(false);
   });
 
-  it('leaves an upload to the handler, whatever its size', async () => {
+  it('tells the owner where it looked for a plain name, and how to say the place', async () => {
+    const { guard, signed } = await payers();
+    const send = async (target: string, params?: Record<string, unknown>, method = 'POST') => {
+      const headers = { 'Vouch-Credential': JSON.stringify(await signed(5)) };
+      const request = new Request(`https://api.example${target}`, { method, headers });
+      const decision = await checkRequest(guard, request, { action: 'pay', resource: 'pay/bob', amount: 'price', params });
+      expect(decision.allowed).toBe(false);
+      expect(decision.help).toContain('path:total, query:total or body:total');
+      return logged().filter((line) => line.includes('a request for pay does not say price'));
+    };
+    // The route's parameters did not come, and the handler reads the query. An honest request is refused too.
+    expect((await send('/pay/5')).join()).toContain('in params (none came), then in the JSON body');
+    expect((await send('/pay/bob?price=5', { to: 'bob' })).join()).toContain('in params (to), then in the JSON body');
+    expect((await send('/pay/5', undefined, 'GET')).join()).toContain('in params (none came), then in the query');
+    const said = await send('/pay/5', undefined, 'GET');
+    expect(said).toHaveLength(3); // each said once
+    for (const place of ['path', 'query', 'body']) expect(said[0]).toContain(`amount: '${place}:price'`);
+  });
+
+  it('leaves an upload to the handler, whatever its size, when its owner says it has no amount', async () => {
     const { guard, signed } = await payers();
     const upload = async (type: string) =>
       new Request('https://api.example/pay/bob/5', {
@@ -161,13 +197,19 @@ describe('checkRequest', () => {
         headers: { 'content-type': type, 'Vouch-Credential': JSON.stringify(await signed(5)) },
       });
     const options = { action: 'pay', resource: 'pay/bob', amount: 'total', params: { total: '5' } };
-    expect(await checkRequest(guard, await upload('application/octet-stream'), options)).toMatchObject({ allowed: true });
+    const own = { ...options, bodyHasNoAmount: true };
+    expect(await checkRequest(guard, await upload('application/octet-stream'), own)).toMatchObject({ allowed: true });
+    expect(await checkRequest(guard, await upload('application/octet-stream'), options)).toMatchObject({
+      allowed: false,
+      detail: 'the guard cannot look for the amount in a body of this type',
+      help: expect.stringContaining('bodyHasNoAmount'),
+    });
     expect(await checkRequest(guard, await upload('application/json'), options)).toMatchObject({ reason: 'request body too large' });
     const none = { ...options, params: null as unknown as undefined };
     expect((await checkRequest(guard, await upload('application/octet-stream'), none)).allowed).toBe(false);
   });
 
-  it('finds an amount in the URL after something read the body, and else says what to do', async () => {
+  it('takes an amount in the URL after something read the body, when its owner says the body has none', async () => {
     const { guard, signed } = await payers();
     const read = async (url: string) => {
       const request = new Request(`https://api.example${url}`, {
@@ -179,10 +221,14 @@ describe('checkRequest', () => {
       return request;
     };
     const options = { action: 'pay', resource: 'pay/bob', amount: 'total' };
-    expect(await checkRequest(guard, await read('/pay/5'), { ...options, params: { total: '5' } })).toMatchObject({ allowed: true });
-    expect(await checkRequest(guard, await read('/pay?total=5'), { ...options, amount: 'query:total' })).toMatchObject({ allowed: true });
-    expect(logged().join()).toContain('cannot see whether it says total as well. Call checkRequest first');
-    await expect(checkRequest(guard, await read('/pay'), options)).rejects.toThrow("'pay': the request's body was read before");
+    const inPath = { ...options, params: { total: '5' } };
+    const inQuery = { ...options, amount: 'query:total' };
+    expect(await checkRequest(guard, await read('/pay/5'), inPath)).toMatchObject({ allowed: false });
+    expect(await checkRequest(guard, await read('/pay?total=5'), inQuery)).toMatchObject({ allowed: false });
+    expect(logged().join()).toContain('so it is refused. Call checkRequest first, or set bodyHasNoAmount: true');
+    expect(await checkRequest(guard, await read('/pay/5'), { ...inPath, bodyHasNoAmount: true })).toMatchObject({ allowed: true });
+    expect(await checkRequest(guard, await read('/pay?total=5'), { ...inQuery, bodyHasNoAmount: true })).toMatchObject({ allowed: true });
+    await expect(checkRequest(guard, await read('/pay'), { ...options, amount: 'body:total' })).rejects.toThrow("'pay': the request's body was read before");
     await expect(checkRequest(guard, await read('/pay'), { action: 'pay' })).rejects.toThrow('Call checkRequest before');
   });
 
@@ -190,7 +236,7 @@ describe('checkRequest', () => {
     const { guard } = await payers();
     for (let i = 0; i < 2; i++) {
       const request = new Request('https://api.example/give', { method: 'POST', body: new URLSearchParams({ total: '5' }) });
-      const decision = await checkRequest(guard, request, { action: 'give', resource: 'pay/bob', amount: 'total' });
+      const decision = await checkRequest(guard, request, { action: 'give', resource: 'pay/bob', amount: 'body:total' });
       expect(decision.allowed).toBe(false);
     }
     expect(logged().filter((line) => line.includes('a request for give is a form'))).toHaveLength(1);
@@ -211,7 +257,7 @@ describe('checkRequest', () => {
       body: 'x'.repeat(guard.policy.credential.maxBytes + 1),
       headers: { 'Vouch-Credential': JSON.stringify(await signed(5)) },
     });
-    const decision = await checkRequest(guard, request, { action: 'pay', resource: 'pay/bob', amount: 'total' });
+    const decision = await checkRequest(guard, request, { action: 'pay', resource: 'pay/bob', amount: 'body:total' });
     expect(decision).toMatchObject({ allowed: false, reason: 'request body too large' });
   });
 });

@@ -83,6 +83,8 @@ def case(name, method="GET", target="/items", host="api.example", scheme="https"
             out["request"][name] = more.pop(name)
     if "spends" in more:
         out["route"]["amount"] = more.pop("spends")
+    if "bodyHasNoAmount" in more:
+        out["route"]["bodyHasNoAmount"] = more.pop("bodyHasNoAmount")
     for name in ("amount", "sent"):
         if name in more:
             out[name] = more.pop(name)
@@ -90,15 +92,37 @@ def case(name, method="GET", target="/items", host="api.example", scheme="https"
     return out
 
 
-def spending(name, spends="total", body=None, method="POST", **more):
+def spending(name, spends="body:total", body=None, method="POST", **more):
     """A case whose credential states that it spends 5."""
     kind = more.pop("kind", None)
     headers = [["Host", "api.example"], *(["Content-Type", k] for k in kind or [])]
+    headers += more.pop("lines", [])
     return case(name, method=method, body=body, headers=headers, spends=spends, amount=5, **more)
 
 
 JSON = ["application/json"]
 FORM = ["application/x-www-form-urlencoded"]
+UPLOAD = ["multipart/form-data; boundary=b"]
+UPLOADED = '--b\r\nContent-Disposition: form-data; name="total"\r\n\r\n1000\r\n--b--\r\n'
+
+
+def in_query(name, query, spends="query:total", **more):
+    return spending(name, spends, method="GET", target=f"/c?{query}", **more)
+
+
+def asking(name, target, **more):
+    """A case whose credential names exactly the address it asks for."""
+    return case(
+        name, target=target, sign=http_resource("GET", f"https://api.example{target}"), **more
+    )
+
+
+def in_path(name, target="/pay/5", params=None, spends="total", **more):
+    return spending(name, spends, target=target, params=params or {"total": "5"}, **more)
+
+
+def in_body(name, target="/pay/bob", body='{"total":5}', kind=JSON, spends="total", **more):
+    return spending(name, spends, target=target, body=body, kind=kind, **more)
 
 
 ONLY_API = ["GET https://api.example/**", "POST https://api.example/**"]
@@ -229,11 +253,14 @@ CASES = [
     ),
     spending("the amount with a capital only", body='{"Total":5}', kind=JSON),
     spending(
-        "a second amount with a long s", "cost", body='{"cost":5,"co\u017ft":1000000}', kind=JSON
+        "a second amount with a long s",
+        "body:cost",
+        body='{"cost":5,"co\u017ft":1000000}',
+        kind=JSON,
     ),
     spending(
         "a second amount with a Kelvin sign",
-        "kilos",
+        "body:kilos",
         body='{"kilos":5,"\u212ailos":1000000}',
         kind=JSON,
     ),
@@ -295,24 +322,255 @@ CASES = [
         body="T%6ftal=1000000",
         kind=FORM,
     ),
-    spending("a plain name is not read from the query", method="GET", target="/c?total=5"),
-    spending("a path amount that no parameter holds", method="GET", target="/pay/1000000?total=5"),
-    spending("an amount in the path", method="GET", target="/pay/5", params={"total": "5"}),
-    spending("another amount in the path", method="GET", target="/pay/6", params={"total": "6"}),
+    spending(
+        "a path amount that no parameter holds",
+        "path:total",
+        method="GET",
+        target="/pay/1000000?total=5",
+    ),
+    spending(
+        "an amount in the path", "total", method="GET", target="/pay/5", params={"total": "5"}
+    ),
+    spending(
+        "another amount in the path", "total", method="GET", target="/pay/6", params={"total": "6"}
+    ),
     spending(
         "an amount in the path and the query",
+        "total",
         method="GET",
         target="/pay/5?total=5",
         params={"total": "5"},
     ),
     spending(
         "an amount in the path and in the body",
+        "total",
         target="/pay/5",
         params={"total": "5"},
         body='{"TOTAL":6}',
     ),
     spending(
-        "a path parameter with a capital", method="GET", target="/pay/5", params={"Total": "5"}
+        "a path parameter with a capital",
+        "total",
+        method="GET",
+        target="/pay/5",
+        params={"Total": "5"},
+    ),
+    # A plain name that no path parameter has is in the JSON body.
+    in_body("a plain name in the body"),
+    in_body("a plain name in the body of a PUT", method="PUT"),
+    in_body("a plain name in a body of no type", kind=None),
+    in_body("a plain name in text/plain", kind=["text/plain"]),
+    in_body("a plain name in the body beside another path parameter", params={"to": "bob"}),
+    in_body("a plain name in the body beside another query", target="/pay/bob?page=2"),
+    in_body("a plain name in unpacked JSON", lines=[["Content-Encoding", "gzip"]]),
+    in_body("another amount than the signed one under a plain name", body='{"total":6}'),
+    in_body("a plain name that the body does not have", body='{"totl":5}'),
+    in_body("a plain name in a form", body="total=5", kind=FORM),
+    in_body("a plain name in an upload", body=UPLOADED, kind=UPLOAD),
+    in_body("a plain name, and a path parameter with a capital", params={"Total": "1000000"}),
+    in_body("a plain name, and a path parameter in brackets", params={"order.total": "9"}),
+    in_body("a plain name, and a path parameter that is empty", params={"total": ""}),
+    in_body("a plain name in the path and in the body", params={"total": "5"}),
+    in_body("a plain name in the body and in the query", target="/pay/bob?total=5"),
+    in_body("a plain name in the body, and in capitals in the query", target="/pay/bob?TOTAL=9"),
+    in_body("a plain name in the body, and in brackets in the query", target="/pay/bob?[total]=9"),
+    in_body("a plain name in the body, and after a dot in the query", target="/c?order.total=9"),
+    in_body("a plain name in the body, and escaped twice in the query", target="/c?%2574otal=9"),
+    in_body("a plain name in the body, and beside a part of the path", target="/pay/bob;total=9"),
+    in_body("a plain name in the body, and with a capital there", body='{"total":5,"Total":9}'),
+    in_body("a plain name in the body, and after a dot there", body='{"total":5,"order.total":9}'),
+    in_body("a plain name on a route whose body has no amount", bodyHasNoAmount=True),
+    # path:total is a path parameter, and nothing else.
+    in_path("path: and a path parameter", spends="path:total"),
+    in_path("path: and another amount in the path", spends="path:total", params={"total": "6"}),
+    in_body("path: and no path parameter of that name", spends="path:total"),
+    in_body(
+        "path: and no path parameter of that name, beside an upload",
+        body=UPLOADED,
+        kind=UPLOAD,
+        spends="path:total",
+    ),
+    in_body("path: and the body says it too", spends="path:total", params={"total": "5"}),
+    in_body(
+        "path: and a path parameter with a capital", spends="path:total", params={"Total": "5"}
+    ),
+    in_path("path: and a path parameter that is empty", spends="path:total", params={"total": ""}),
+    spending(
+        "an amount in the body beside another path parameter",
+        target="/pay/bob",
+        params={"to": "bob"},
+        body='{"total":5}',
+    ),
+    spending(
+        "an amount in the body and in the path",
+        target="/pay/1000000",
+        params={"total": "1000000"},
+        body='{"total":5}',
+    ),
+    spending(
+        "an amount in the body and in the path with a capital",
+        target="/pay/1000000",
+        params={"Total": "1000000"},
+        body='{"total":5}',
+    ),
+    spending(
+        "an amount in the query and in the path",
+        "query:total",
+        target="/pay/1000000?total=5",
+        params={"total": "1000000"},
+    ),
+    # Escapes that readers differ about.
+    asking(
+        "a percent sign and a u in a name of the query",
+        "/c?%u0074otal=1000&total=5",
+        spends="query:total",
+        amount=5,
+    ),
+    asking(
+        "a percent sign and one digit in the query",
+        "/c?note=%4&total=5",
+        spends="query:total",
+        amount=5,
+    ),
+    asking(
+        "a percent sign at the end of the query",
+        "/c?total=5&note=100%",
+        spends="query:total",
+        amount=5,
+    ),
+    in_query("a percent sign written as an escape", "total=5&note=100%25"),
+    case("a percent sign at the end of the query of a route with no amount", target="/c?q=100%"),
+    case("a percent sign and a u in the query of a route with no amount", target="/c?q=%u0041"),
+    in_query("a name in the query escaped twice", "%2574otal=1000&total=5"),
+    in_query("a value in the query escaped twice", "total=5&note=%2574"),
+    in_query("an amount in the query with an escaped letter", "%74otal=5"),
+    in_query("a name in the query that is not UTF-8", "%C1%B4otal=1000&total=5"),
+    asking("a percent sign and a u in the path", "/a/%u0062"),
+    asking("a percent sign and no digits in the path", "/a/%zz"),
+    case("a percent sign written as an escape in the path", target="/a/100%25"),
+    # Names that some readers take for the amount's.
+    in_query("a second amount in the query in brackets", "[total]=1000&total=5"),
+    in_query("a second amount in the query after a dot", "order.total=1000&total=5"),
+    in_query("a second amount in the query inside another name", "order[Total]=1000&total=5"),
+    in_query("a second amount in the query with a member", "total.value=1000&total=5"),
+    in_query("other names with dots and brackets in the query", "order.id=7&page[size]=9&total=5"),
+    in_query("a longer name in the query", "subtotal=1000&totals=1000&total=5"),
+    in_query("a second amount in the query after a space", "+total=1000&total=5"),
+    in_query(
+        "a second amount in the query before a zero character",
+        "total%00x=1000&total=5",
+        resource="pay",
+        sign="pay",
+    ),
+    in_query("a second amount in the query after a semicolon", "total=5&a=1;total=1000"),
+    in_query("a semicolon in another value of the query", "total=5&a=1;b=2"),
+    spending("an amount whose name has a dot", "query:order.total", target="/c?order.total=5"),
+    spending(
+        "a second amount in brackets, whose name has a dot",
+        "query:order.total",
+        target="/c?order.total=5&order[total]=1000",
+    ),
+    spending("a second amount in the body after a dot", body='{"total":5,"order.total":1000}'),
+    spending("a second amount in the body in brackets", body='{"total":5,"[total]":1000}'),
+    spending("another name with a dot in the body", body='{"total":5,"order.id":7}'),
+    spending(
+        "a second amount in the body before a zero character",
+        body='{"total":5,"total\\u0000x":1000}',
+    ),
+    in_path("an amount in the path and in the body after a dot", body='{"order.total":1000}'),
+    in_path("an amount in the path and in a form after a dot", body="order.total=1", kind=FORM),
+    in_path("an amount in the path and in a form in brackets", body="[total]=1", kind=FORM),
+    in_path("a form with other names beside a path amount", body="order.id=7&note=x", kind=FORM),
+    in_path("a percent sign and a u in a form", body="%u0074otal=1000", kind=FORM),
+    in_path("a name in a form that is not UTF-8", body="%C1%B4otal=1000", kind=FORM),
+    in_path("a semicolon in a form", body="note=x;total=1000", kind=FORM),
+    in_path("a form that starts with a byte order mark", body="\ufefftotal=1000", kind=FORM),
+    in_path("a wide space in a name of a form", body="note=x&total%C2%A0=1000", kind=FORM),
+    in_path("a byte order mark and another name in a form", body="\ufeffnote=x", kind=FORM),
+    in_path("an amount beside a part of the path", target="/pay/5;total=1000"),
+    in_path("another name beside a part of the path", target="/pay/5;v=2"),
+    # Bodies beside an amount in the path.
+    in_path("a JSON body beside a path amount", body='{"note":"x"}', kind=JSON),
+    in_path("no body beside a path amount"),
+    in_path("text/json with an amount", body='{"total":1000}', kind=["text/json"]),
+    in_path("text/json with no amount", body='{"note":"x"}', kind=["text/json"]),
+    in_path("JSON of another name", body='{"total":1000}', kind=["application/vnd.api+json"]),
+    in_path("an upload beside a path amount", body=UPLOADED, kind=UPLOAD),
+    in_path("an upload with no bytes beside a path amount", kind=UPLOAD),
+    in_path(
+        "an upload on a route whose body has no amount",
+        body=UPLOADED,
+        kind=UPLOAD,
+        bodyHasNoAmount=True,
+    ),
+    in_path(
+        "an amount in the query, on a route whose body has no amount",
+        target="/pay/5?total=1000",
+        body=UPLOADED,
+        kind=UPLOAD,
+        bodyHasNoAmount=True,
+    ),
+    in_path("XML beside a path amount", body="<total>1000</total>", kind=["application/xml"]),
+    in_path(
+        "a form in other letters than UTF-8",
+        body="%A3%96%A3%81%93=1000",
+        kind=["application/x-www-form-urlencoded; charset=ibm037"],
+    ),
+    in_path(
+        "JSON in Latin letters beside a path amount",
+        body='{"note":"x"}',
+        kind=["application/json; charset=ISO-8859-1"],
+    ),
+    in_path(
+        "a form in Latin letters with an amount",
+        body="note=x&Total=1000",
+        kind=["application/x-www-form-urlencoded; charset=windows-1252"],
+    ),
+    in_path(
+        "a form that says it is UTF-8",
+        body="note=x",
+        kind=["application/x-www-form-urlencoded; charset=UTF-8"],
+    ),
+    in_path(
+        "a packed body beside a path amount",
+        body="packed",
+        kind=JSON,
+        lines=[["Content-Encoding", "gzip"]],
+    ),
+    in_path(
+        "a body that says it is not packed",
+        body="[1]",
+        kind=JSON,
+        lines=[["Content-Encoding", "identity"]],
+    ),
+    spending("an amount in text/json", body='{"total":5}', kind=["text/json; charset=utf-8"]),
+    spending("an amount in an upload", body=UPLOADED, kind=UPLOAD),
+    spending(
+        "an amount in an upload, on a route whose body has no amount",
+        body=UPLOADED,
+        kind=UPLOAD,
+        bodyHasNoAmount=True,
+    ),
+    spending("a byte order mark before the JSON", body='\ufeff{"total":5}', kind=JSON),
+    spending("two byte order marks before the JSON", body='\ufeff\ufeff{"total":5}', kind=JSON),
+    spending(
+        "a byte order mark and a second amount", body='\ufeff{"total":5,"Total":9}', kind=JSON
+    ),
+    # A part of the path that starts with a semicolon.
+    asking("a part of the path that is a semicolon", "/a/;/b"),
+    asking("a part of the path that starts with a semicolon", "/a/;v=1/b"),
+    asking("a part of the path that starts with an escaped semicolon", "/a/%3Bv/b"),
+    asking("a last part of the path that starts with a semicolon", "/a/;v=1"),
+    case("a semicolon inside a part of the path", target="/a;v=1/b"),
+    # A header that names a method.
+    *(
+        case(name, method="POST", headers=[["Host", "api.example"], line])
+        for name, line in (
+            ("a header that names another method", ["X-HTTP-Method-Override", "DELETE"]),
+            ("a second header that names another method", ["X-HTTP-Method", "PUT"]),
+            ("a third header that names another method", ["X-Method-Override", "GET"]),
+            ("a header that names the same method", ["X-HTTP-Method-Override", "post"]),
+        )
     ),
     # The same credential again.
     case("a credential used twice", sent=2),
@@ -322,6 +580,12 @@ CASES = [
         "a POST that announces a body and brings none",
         method="POST",
         headers=[["Host", "api.example"], ["Content-Length", "7"]],
+    ),
+    case(
+        "a POST that announces a body and brings an empty one",
+        method="POST",
+        headers=[["Host", "api.example"], ["Content-Length", "7"]],
+        body="",
     ),
     case("a GET whose body breaks off", body='{"total":5}', bodyFails=True),
     case("a POST whose body breaks off", method="POST", body='{"total":5}', bodyFails=True),
@@ -354,6 +618,253 @@ CASES = [
             ("two live passes", [["Vouch-Live-Pass", '{"a":1}'], ["Vouch-Live-Pass", '{"a":1}']]),
             ("a session proof no job card asks for", [["Vouch-Session-Proof", '{"a":1}']]),
         )
+    ),
+]
+
+#: A route that names its own resource, so that nothing else reads the body.
+NAMED = {"resource": "pay", "sign": "pay"}
+
+CASES += [
+    # A plain name on a GET, which carries no body, is in the query.
+    in_query("a plain name in the query of a GET", "total=5", spends="total"),
+    in_query("another amount than the signed one in the query of a GET", "total=6", spends="total"),
+    in_query("a plain name twice in the query of a GET", "total=5&total=5", spends="total"),
+    in_query("a plain name and one in capitals in a GET", "total=5&TOTAL=9", spends="total"),
+    in_query("a plain name that a GET does not say", "totl=5", spends="total"),
+    in_query(
+        "a plain name in a GET and in its path", "total=5", params={"total": "5"}, spends="total"
+    ),
+    spending("a plain name in the query of a HEAD", "total", method="HEAD", target="/c?total=5"),
+    spending(
+        "a plain name in the query of a DELETE", "total", method="DELETE", target="/c?total=5"
+    ),
+    in_body("a plain name in the body of a DELETE", method="DELETE"),
+    spending("a plain name in the query of a POST", "total", target="/c?total=5"),
+    # The route's parameters did not come, so even an honest request is refused.
+    spending("a path amount without the route's parameters", "total", target="/pay/5"),
+    spending(
+        "a GET with a path amount without the route's parameters",
+        "total",
+        method="GET",
+        target="/pay/5",
+    ),
+    in_body("a path amount without the route's parameters, and a note", body='{"note":"x"}'),
+    # Servers stop reading a query or a form after a number of parts.
+    in_query("an amount after 499 other parts", "a&" * 499 + "total=5"),
+    in_query("an amount after 500 other parts", "a&" * 500 + "total=5"),
+    in_query("an amount after 1000 other parts", "a&" * 1000 + "total=5"),
+    in_query("an amount after 1000 empty parts", "&" * 1000 + "total=5"),
+    in_body("an amount in the body beside a query of 501 parts", target="/c?" + "a&" * 500 + "a"),
+    case("a query of 1001 parts on a route with no amount", target="/c?" + "a&" * 1000 + "a"),
+    in_path("a path amount beside a form of 500 parts", body="a&" * 499 + "a", kind=FORM),
+    in_path("a path amount beside a form of 501 parts", body="a&" * 500 + "a", kind=FORM),
+    # A body that is not what its type says.
+    in_path("a path amount beside JSON that is called a form", body='{"note":600}', kind=FORM),
+    in_path("a path amount beside a list that is called a form", body=' [{"a":1}]', kind=FORM),
+    spending(
+        "a query amount beside JSON that is called a form",
+        "query:total",
+        target="/c?total=5",
+        body='\n{"total":600}',
+        kind=FORM,
+    ),
+    in_path("a path amount beside JSON after a comment", body='/**/{"total":600}', kind=JSON),
+    in_path("a path amount beside JSON after a line comment", body='//\n{"total":600}', kind=JSON),
+    in_path("a path amount beside JSON after a wide space", body='\u00a0{"total":600}', kind=JSON),
+    in_path("a path amount beside text that starts with a slash", body="/start", kind=None),
+    in_path("a path amount beside a list", body='[{"note":1}]', kind=JSON),
+    # A body that the headers announce, and that never came.
+    in_path("a path amount and a body that never came", lines=[["Content-Length", "7"]], **NAMED),
+    in_path(
+        "a path amount and a body in pieces that never came",
+        lines=[["Transfer-Encoding", "chunked"]],
+        **NAMED,
+    ),
+    in_path(
+        "a path amount and an announced body of another kind that is empty",
+        lines=[["Content-Type", "application/xml"], ["Content-Length", "7"]],
+        body="",
+        **NAMED,
+    ),
+    in_path("a path amount and a body of no length", lines=[["Content-Length", "0"]], **NAMED),
+    in_path(
+        "a path amount, a body that never came, and a route whose body has no amount",
+        lines=[["Content-Length", "7"]],
+        bodyHasNoAmount=True,
+        **NAMED,
+    ),
+    in_path("a GET with a path amount and a body", method="GET", body='{"note":1}', **NAMED),
+    in_path("a GET with a path amount and no body", method="GET", **NAMED),
+    in_path(
+        "a GET with a path amount and a body that has no amount",
+        method="GET",
+        body='{"note":1}',
+        bodyHasNoAmount=True,
+        **NAMED,
+    ),
+    case("a GET with a body on a route that names its resource", body="x", **NAMED),
+    # A name after a second question mark.
+    in_query("an amount after a second question mark", "?total=600&total=5"),
+    in_query("another name after a second question mark", "?note=600&total=5"),
+    # A router that leaves a slash in an escape as it is.
+    *(
+        case(f"a router that {what}", target=target, routePath=seen, **NAMED)
+        for what, target, seen in (
+            ("reads an escaped slash", "/a%2Fb/c%20d", "/a/b/c d"),
+            ("keeps an escaped slash", "/a%2Fb/c%20d", "/a%2Fb/c d"),
+            ("keeps an escaped slash in small letters", "/a%2fb", "/a%2fb"),
+            ("keeps an escaped slash behind a prefix", "/x/a%2Fb", "/a%2Fb"),
+            ("sees another escaped slash", "/a%2Fb", "/c%2Fb"),
+        )
+    ),
+    # The same method said twice.
+    *(
+        case(name, method="POST", headers=[["Host", "api.example"], *lines])
+        for name, lines in (
+            ("the request's own method twice", [["X-HTTP-Method-Override", "POST"]] * 2),
+            ("the request's own method twice on one line", [["X-HTTP-Method", "post, POST"]]),
+            (
+                "the request's own method and another",
+                [["X-HTTP-Method-Override", "POST"], ["X-HTTP-Method-Override", "DELETE"]],
+            ),
+            ("the request's own method and another on one line", [["X-HTTP-Method", "POST, PUT"]]),
+        )
+    ),
+]
+
+#: Members beside the amount that have nothing to do with it, and whether they
+#: keep the request from being read.
+BESIDE = {
+    "a whole number of 2^64": '"n":18446744073709551616',
+    "a whole number of 300 digits": '"n":' + "9" * 300,
+    "a number of more digits than every reader takes": '"n":' + "9" * 4301,
+    "a number too large to be finite": '"n":1e400',
+    "half of a surrogate pair": '"n":"\\ud800"',
+    "half of a surrogate pair in a name": '"\\ud800":1',
+    "half of a surrogate pair in a name inside another member": '"n":{"\\ud800":1}',
+    "100 lists inside each other": '"n":' + "[" * 100 + "]" * 100,
+    "255 lists inside each other": '"n":' + "[" * 255 + "]" * 255,
+    "256 lists inside each other": '"n":' + "[" * 256 + "]" * 256,
+    "a name twice inside another member": '"n":{"a":1,"a":2}',
+    "a number that starts with a zero": '"n":01',
+    "a word that is no JSON": '"n":NaN',
+    "a tab in a text": '"n":"\t"',
+    "a comma at the end": '"n":[1,]',
+}
+for what, member in BESIDE.items():
+    CASES.append(in_body(f"an amount beside {what}", body='{"total":5,%s}' % member))
+    CASES.append(in_path(f"a path amount beside {what}", body="{%s}" % member, kind=JSON))
+CASES += [
+    in_body("an amount of 2^64", body='{"total":18446744073709551616}'),
+    in_body("an amount too large to be finite", body='{"total":1e400}'),
+]
+
+
+def acting(name, body=None, kind=FORM, allowed=True, params=None, reads="form", **more):
+    """A request on a route whose framework may take a field over the path."""
+    kinds = [["Content-Type", k] for k in kind or []]
+    params = params or {"id": "1"}
+    return {
+        **case(
+            name,
+            method=more.pop("method", "POST"),
+            target=more.pop("target", "/invoices/1"),
+            headers=[["Host", "api.example"], *kinds, *more.pop("lines", [])],
+            body=body,
+            resource=more.pop("resource", "invoices/{id}"),
+            sign=more.pop("sign", "invoices/1"),
+            params=params,
+            **more,
+        ),
+        "reads": reads,
+        "expect": {"allowed": allowed}
+        if allowed
+        else {
+            "allowed": False,
+            "reason": "invalid resource",
+            "detail": "a query or form field of the request may change what its path names",
+            "status": 403,
+        },
+    }
+
+
+def part(name, value, disposition='Content-Disposition: form-data; name="%s"'):
+    return f"--b\r\n{disposition % name}\r\n\r\n{value}\r\n"
+
+
+#: For the SDKs whose frameworks take a form field (ASP.NET Core and Spring) or
+#: a query field (Spring) before the path. The guard reads the path alone in the
+#: others, as their frameworks do.
+OVER_PATH = [
+    acting("a form that says nothing of the path's names", body="note=2"),
+    acting("a form that says the same as the path", body="id=1&note=2"),
+    acting("a form that names another one", body="id=2", allowed=False),
+    acting("a form that names another one in capitals", body="ID=2", allowed=False),
+    acting("a form that names another one in brackets", body="[id]=2", allowed=False),
+    acting("a form that names another one in escapes", body="%69d=2", allowed=False),
+    acting("a form that names the same one and another", body="id=1&id=2", allowed=False),
+    acting("a form in other letters", body="x", kind=[FORM[0] + "; charset=utf-7"], allowed=False),
+    acting("an empty form", body=""),
+    acting("JSON that names another one", body='{"id":2}', kind=JSON),
+    acting("an upload that says nothing of it", body=part("note", "2") + "--b--\r\n", kind=UPLOAD),
+    acting("an upload that says the same", body=part("id", "1") + "--b--\r\n", kind=UPLOAD),
+    acting(
+        "an upload that names another one",
+        body=part("note", "x") + part("id", "2") + "--b--\r\n",
+        kind=UPLOAD,
+        allowed=False,
+    ),
+    acting(
+        "an upload that names another one in capitals",
+        body=part("ID", "2", 'CONTENT-DISPOSITION: form-data; NAME="%s"') + "--b--\r\n",
+        kind=UPLOAD,
+        allowed=False,
+    ),
+    acting(
+        "an upload that names another one without quotes",
+        body=part("id", "2", "Content-Disposition: form-data; name=%s") + "--b--\r\n",
+        kind=UPLOAD,
+        allowed=False,
+    ),
+    acting(
+        "an upload that names another one on a second line",
+        body=part("id", "2", 'Content-Disposition: form-data;\r\n name="%s"') + "--b--\r\n",
+        kind=UPLOAD,
+        allowed=False,
+    ),
+    acting(
+        "an upload whose file is called what the path is",
+        body=part("photo", "2", 'Content-Disposition: form-data; name="%s"; filename="id"')
+        + "--b--\r\n",
+        kind=UPLOAD,
+    ),
+    acting(
+        "a form that names another one on a route that signs the whole request",
+        body="id=2",
+        resource=None,
+        sign=http_resource("POST", "https://api.example/invoices/1", b"id=2"),
+    ),
+    acting(
+        "a form that names another one on a route that leaves the body out",
+        body="id=2",
+        resource=None,
+        bindBody=False,
+        sign="POST https://api.example/invoices/1",
+        allowed=False,
+    ),
+    acting(
+        "a form that names another one, and a fixed resource", body="id=2", resource="invoices/1"
+    ),
+    acting("a query that says the same as the path", target="/invoices/1?id=1", reads="query"),
+    acting(
+        "a query that names another one", target="/invoices/1?id=2", reads="query", allowed=False
+    ),
+    acting(
+        "a query of a GET that names another one",
+        method="GET",
+        target="/invoices/1?Id=2",
+        reads="query",
+        allowed=False,
     ),
 ]
 
@@ -499,6 +1010,7 @@ async def decide(c):
                 resource=c["route"]["resource"],
                 bind_body=c["route"]["bindBody"],
                 amount=c["route"].get("amount"),
+                body_has_no_amount=c["route"].get("bodyHasNoAmount", False),
             )
         except ClientDisconnect:
             return None
@@ -529,6 +1041,7 @@ def generate():
             "bundles": CERTIFICATES["bundles"],
         },
         "cases": out,
+        "overPath": OVER_PATH,
         "templates": [{"resource": t, "works": makes_a_route(t)} for t in TEMPLATES],
     }
 

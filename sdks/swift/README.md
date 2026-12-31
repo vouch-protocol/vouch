@@ -53,7 +53,7 @@ rustup target add aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios
 ## Use (Swift Package Manager)
 
 ```swift
-.package(path: "../vouch-protocol/sdks/swift")   // or a tagged URL once published
+.package(url: "https://github.com/vouch-protocol/vouch-swift.git", from: "5.0.0")
 ```
 
 ```swift
@@ -76,8 +76,7 @@ exported directly if you prefer them over the `Vouch` namespace.
 
 ## Start here (new in 5.0.0)
 
-Build the package as shown above, add it to your app, and put this in
-`main.swift`. It signs an action, checks it, gives a helper a permission, and
+Add the package to your app as shown above, and put this in `main.swift`. It signs an action, checks it, gives a helper a permission, and
 guards a call.
 
 ```swift
@@ -146,16 +145,27 @@ This runs on your server, before the handler. The request must bring a credentia
 ```swift
 let call = HttpCall(method: "POST", scheme: "https", target: target, headers: headers,
     readBody: { max in body.prefix(max + 1) })
-let d = HttpGuard(gate).check(call, try HttpRoute(action: "charge", amount: "total"))
+let d = HttpGuard(gate).check(call, try HttpRoute(action: "charge"))
 guard d.allowed else { return respond(d.status, d.contentType, d.body) }
 ```
 
 Give the handler `d.requestBody`, the bytes that were checked.
 
+To hold a spending cap to what a request spends, name the amount and say where it is:
+
+```swift
+// POST /pay/5: the path says it.
+try HttpRoute(action: "pay", params: ["total": "5"], amount: "path:total")
+// POST /charge with {"total": 5}: the JSON body says it.
+try HttpRoute(action: "charge", amount: "body:total")
+```
+
 A few things to know:
 
 - `target` is the path and query as the client sent them, with the whole path. A router that takes a prefix off, such as `/admin`, still counts: a credential for `/x` does not open `/admin/x`.
-- `amount` is a path parameter, or else a member of the JSON body. For an amount in the query, write `query:total`, and read it from the query and nowhere else. A request that also says the amount somewhere else, or under a name such as `Total`, is refused.
+- `path:total` is a path parameter in `params`, and `body:total` is a member of the JSON body. Plain `total` works too: it is the path parameter of that name, or else a member of the JSON body, or a query parameter on a `GET`. For the query, write `query:total`, and read it from the query and nowhere else. A request that also says the amount somewhere else, or under a name such as `Total`, `[total]` or `order.total`, is refused.
+- Beside an amount in the URL, a body the guard cannot look into, such as an upload, is refused. Set `bodyHasNoAmount: true` when the handler never takes the amount from the body.
+- On a route with an amount, the query and a form may each have at most 500 parts, and a `GET` has no body. Some servers read no further than that.
 - Give `readBody` for every request, also for a `GET`. A body that cannot be read is refused.
 - A resource such as `files/{path...}` could not work. `HttpRoute` throws.
 
@@ -418,6 +428,7 @@ let canonical = try Vouch.canonicalize(#"{"b":1,"a":2}"#)  // {"a":2,"b":1}
 ```swift
 let agent = try AgentIdentity.create()
 let policy = try Rules(target: "crm", trustedRoot: agent.did)
+    .trustKey(agent)  // both public keys of the caller
     .allow("read_customer", resource: "customers/**")
     .policy()
 
@@ -919,7 +930,14 @@ let asked = try helper.sign(
     action: "read", target: "crm", resource: "reports/q1",
     options: SignOptions(parentCredential: grant))
 
-let decision = try Guard(policy).check(asked, Call("read", "reports/q1"))
+// The guard needs both public keys of the two who signed.
+let pinned = try Rules(
+    target: "crm", trustedRoot: boss.did,
+    sections: #"{"credential":{"maxGrantLifetime":"30d"}}"#)
+    .trustKey(boss).trustKey(helper)
+    .allow("read", resource: "reports/**", except: ["reports/pay/**"])
+
+let decision = try Guard(pinned).check(asked, Call("read", "reports/q1"))
 print(decision.allowed, decision.detail ?? "")
 ```
 

@@ -186,6 +186,7 @@ int main(int argc, char** argv) {
     }
 
     route.amount = text_of(route_of, "amount");
+    if (const Json* none = route_of.find("bodyHasNoAmount")) route.body_has_no_amount = none->as_boolean();
     const vouch::HttpGuard once(gate);
     const Json* sent = c.find("sent");
     for (int i = 1; i < (sent == nullptr ? 1 : static_cast<int>(sent->as_number())); i++) {

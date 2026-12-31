@@ -190,7 +190,7 @@ The sidecar speaks the same HTTP to every language.
 
 - `POST /sign`
 - `POST /sign/hybrid`
-- `POST /sign/content` (page content for the browser extension, with consent on)
+- `POST /sign/content` (page content for a web page or a browser extension, with consent on)
 - `GET /health`
 - `GET /did`
 - `GET /pubkey`
@@ -285,8 +285,9 @@ How both clients call the sidecar:
   machine only. Calls to another machine go out without it.
 - An answer larger than 4 MiB is not used.
 
-The browser extension talks to the same sidecar. It sends its origin, which must
-be listed in `network.allowedOrigins`. When `signing.consent` is `first-use` or
+A web page or a browser extension can call the same sidecar. It sends its origin,
+which must be listed in `network.allowedOrigins`. The Vouch Protocol browser
+extension does not: it signs with its own key. When `signing.consent` is `first-use` or
 `always`, the sidecar asks the person at the machine before it signs. A first-use
 approval covers one kind of request (credentials or grants), and signing page
 content always asks.

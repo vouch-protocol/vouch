@@ -261,7 +261,12 @@ RESOURCE = "https://pay.example.com/transfer"
 policy = {
     "version": 1,
     "target": "invoice:42",
-    "trust": {"issuers": [agent.did]},
+    "trust": {
+        "issuers": [agent.did],
+        # A did:key name holds one key of the two, so pin both.
+        "keys": {agent.did: {"ed25519": agent.signer.get_public_key_multikey(),
+                             "mldsa": agent.signer.public_key_mldsa_multikey()}},
+    },
     "rules": [{"did": agent.did, "allow": [{"action": "transfer", "resource": RESOURCE}]}],
     "heartbeat": {"vitals": [vitals_key.did]},
 }

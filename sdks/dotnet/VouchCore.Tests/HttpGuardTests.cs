@@ -87,8 +87,10 @@ public class HttpGuardTests
         JsonNode vector = Vector();
         string action = vector["action"]!.GetValue<string>(), target = vector["target"]!.GetValue<string>();
         int maxBytes = vector["maxBytes"]!.GetValue<int>();
-        JsonArray cases = vector["cases"]!.AsArray();
-        Assert.True(cases.Count >= 60);
+        // A form field comes before the path in ASP.NET Core, and a query field does not.
+        List<JsonNode?> cases = vector["cases"]!.AsArray()
+            .Concat(vector["overPath"]!.AsArray().Where(c => c!["reads"]!.GetValue<string>() == "form")).ToList();
+        Assert.True(cases.Count >= 320);
         int workloadCases = 0;
         foreach (JsonNode? c in cases)
         {
@@ -135,15 +137,22 @@ public class HttpGuardTests
                 ReadBody = max => fails ? throw new IOException("the client went away") : body.Take(max + 1).ToArray(),
                 PeerCertificate = chain,
             };
-            var asks = new HttpRoute(action)
+            HttpRoute Asks(bool pathOnly) => new(action)
             {
+                PathOnly = pathOnly,
                 Resource = route["resource"]?.GetValue<string>(),
                 Parameters = route["params"]!.AsObject().ToDictionary(p => p.Key, p => p.Value!.GetValue<string>()),
                 BindBody = route["bindBody"]!.GetValue<bool>(),
                 Amount = route["amount"]?.GetValue<string>(),
+                BodyHasNoAmount = route["bodyHasNoAmount"]?.GetValue<bool>() ?? false,
             };
+            HttpRoute asks = Asks(false);
             for (int i = 1; i < (c["sent"]?.GetValue<int>() ?? 1); i++) Assert.True(http.Check(call, asks).Allowed, name);
             HttpDecision d = http.Check(call, asks);
+            if (c["reads"] is not null && !d.Allowed)
+            {
+                Assert.True(http.Check(call, Asks(true)).Allowed, name);
+            }
             Assert.True(d.Allowed == want["allowed"]!.GetValue<bool>(), $"{name}: {d.Decision.Reason} {d.Decision.Detail} {d.Decision.Note}");
             if (d.Allowed || want["reason"] is null) continue;
             Assert.True(want["reason"]!.GetValue<string>() == d.Decision.Reason, $"{name}: {d.Decision.Reason}");
@@ -168,7 +177,7 @@ public class HttpGuardTests
             Headers = new List<KeyValuePair<string, string>> { new("Host", "api.example") },
             ReadBody = _ => body,
         };
-        HttpDecision d = http.Check(call, new HttpRoute("charge") { Amount = "total" });
+        HttpDecision d = http.Check(call, new HttpRoute("charge") { Amount = "body:total" });
         Assert.Equal(GuardReason.NoCredential, d.Decision.Reason);
         Assert.Equal(401, d.Status);
         Assert.Equal(body, d.RequestBody);
@@ -225,5 +234,35 @@ public class HttpGuardTests
             else Assert.Throws<ArgumentException>(Make);
         }
         Assert.Throws<ArgumentException>(() => new HttpRoute("call") { Amount = "query:" });
+        Assert.Throws<ArgumentException>(() => new HttpRoute("call") { Amount = "body:" });
+        Assert.Throws<ArgumentException>(() => new HttpRoute("call") { Amount = "path:" });
+    }
+
+    [Fact]
+    public void ATargetWrittenFromTheDecodedPathIsRefused()
+    {
+        AgentIdentity agent = AgentIdentity.Create();
+        HttpGuard http = Gate(agent, new[] { "**" }, "api", 16384);
+        // The router reads the decoded path: "/pay now" for /pay%20now, and "/pay?total=5" for the one part
+        // /pay%3Ftotal=5. Used as the target, the second would have a query that the client did not send.
+        foreach ((string target, string routed, bool allowed) in new[]
+            { ("/pay%20now?total=5", "/pay now", true), ("/pay?total=5", "/pay?total=5", false) })
+        {
+            var call = new HttpCall
+            {
+                Method = "GET",
+                Scheme = "https",
+                Target = target,
+                RoutePath = routed,
+                Headers = new List<KeyValuePair<string, string>>
+                {
+                    new("Host", "api.example"),
+                    new("Vouch-Credential", agent.Sign("call", "api", "GET https://api.example" + target)),
+                },
+                ReadBody = _ => Array.Empty<byte>(),
+            };
+            HttpDecision d = http.Check(call, new HttpRoute("call"));
+            Assert.True(allowed == d.Allowed, $"{target}: {d.Decision.Reason} {d.Decision.Detail}");
+        }
     }
 }

@@ -468,6 +468,17 @@
       ]
     },
     {
+      "id": "cl-an-orbit-with-no-answer-is-refused",
+      "source": "CHANGELOG.md",
+      "text": "**An orbit that cannot be worked out is always refused with `RoboticsError` in Python.** For a very fast escape path, `propagate_two_body` could raise `OverflowError` or `ValueError` instead.",
+      "tests": [
+        "tests/test_steady_math.py::test_an_orbit_with_no_answer_is_refused"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
       "id": "cl-174-c-net-and-java-text-that-holds-a-zero-character",
       "source": "CHANGELOG.md",
       "text": "**C++, .NET and Java: text that holds a zero character is refused.** Every call that sends text to the core stops with a clear error when the text holds a zero character, so the core always reads the whole text you pass.",
@@ -742,6 +753,18 @@
       ]
     },
     {
+      "id": "cl-aat-bridge-two-signatures",
+      "source": "CHANGELOG.md",
+      "text": "**The AAT bridge works with two signatures.** With 5.0.0, its example in `integrations/aat` refused every call, because it named only one of the owner's two keys.",
+      "tests": [
+        "integrations/aat/tests/test_aat02_jws.py::test_readme_quickstart_code_executes_cleanly",
+        "integrations/aat/tests/test_aat02_jws.py::test_aat02_bridge_20_workers_share_one_pool_and_instant_stop"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
       "id": "cl-web-host-header-lower-case",
       "source": "CHANGELOG.md",
       "text": "**The Host header must be in lower case.** Both web guards sign the Host header exactly as it was sent, and refuse one with an upper-case letter, such as `API.example.com`, as `invalid resource`.",
@@ -916,6 +939,18 @@
       "tests": [
         "tests/test_status_list_signing.py::test_a_list_signed_with_a_key_nobody_published_has_to_be_signed_again",
         "tests/test_status_list_signing.py::test_the_default_list_works_for_a_did_key_issuer"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
+      "id": "cl-vouch-init-says-why-the-key-vault-said-no",
+      "source": "CHANGELOG.md",
+      "text": "**`vouch init` says why your computer's key vault said no.** If the Mac Keychain or another vault refuses to keep a new identity's lock, the message now gives the reason it got.",
+      "tests": [
+        "tests/test_os_vault.py::test_init_says_what_the_vault_answered",
+        "tests/test_os_vault.py::test_the_core_gives_the_reason_on_its_own"
       ],
       "languages": [
         "python"
@@ -4031,6 +4066,29 @@
       ]
     },
     {
+      "id": "http-an-upload-beside-a-url-amount",
+      "source": "CHANGELOG.md",
+      "text": "An upload, XML or a compressed body is refused there.",
+      "tests": [
+        "tests/test_http_call_vector.py::test_vector_is_up_to_date",
+        "core/vouch-core/tests/interop_http_call.rs::http_call_vectors",
+        "go-sidecar/signer::TestHTTPCallVector",
+        "sdks/dotnet/VouchCore.Tests/HttpGuardTests.cs::TheSharedCasesGiveTheSameAnswers",
+        "sdks/jvm/src/test/java/com/vouchprotocol/core/HttpGuardTest.java::theSharedCasesGiveTheSameAnswers",
+        "core/vouch-core/src/http_call.rs::an_amount_said_under_another_spelling_is_not_said",
+        "tests/test_guard_http_amount.py::test_a_name_in_other_letter_case_counts_as_said_too",
+        "packages/sdk-ts/tests/guard-amount.test.ts::reads an amount only where the handler reads it"
+      ],
+      "languages": [
+        "python",
+        "rust",
+        "typescript",
+        "go",
+        "dotnet",
+        "java"
+      ]
+    },
+    {
       "id": "cl-a-refusal-names-the-limit-that-failed-first",
       "source": "CHANGELOG.md",
       "text": "And a call that breaks another limit first, such as an action the grant does not allow, is now refused for that limit, so the refusal names what really went wrong.",
@@ -4776,6 +4834,18 @@
       ]
     },
     {
+      "id": "cl-a-robot-speed-gets-one-answer-on-every-python",
+      "source": "CHANGELOG.md",
+      "text": "For example, a robot moving at 1.36, 1.83 and 0.48 m/s in three directions, with a limit of 2.33 m/s, was allowed on Python 3.12 and refused on 3.11.",
+      "tests": [
+        "tests/test_steady_math.py::test_a_velocity_is_added_part_by_part",
+        "tests/test_gemini_robotics_vectors.py::test_the_guard_plays_the_shared_vector"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
       "id": "cl-weak-key-refused-in-plain-words",
       "source": "CHANGELOG.md",
       "text": "For example, a weak key is now refused as \"Ed25519 public key is a small-order point\" everywhere.",
@@ -5085,7 +5155,7 @@
     {
       "id": "http-amount-said-once",
       "source": "CHANGELOG.md",
-      "text": "If it also says `Total`, or says it in a form beside the URL, it is refused.",
+      "text": "If it also says `Total`, `[total]` or `order.total`, or says it in a form beside the URL, it is refused.",
       "tests": [
         "tests/test_http_call_vector.py::test_vector_is_up_to_date",
         "core/vouch-core/tests/interop_http_call.rs::http_call_vectors",
@@ -5183,6 +5253,29 @@
         "python",
         "rust",
         "typescript"
+      ]
+    },
+    {
+      "id": "http-a-body-without-an-amount",
+      "source": "CHANGELOG.md",
+      "text": "If the route never reads the amount from its body, set `bodyHasNoAmount` (`body_has_no_amount` in Python, Rust and C++), and any body is fine.",
+      "tests": [
+        "tests/test_http_call_vector.py::test_vector_is_up_to_date",
+        "core/vouch-core/tests/interop_http_call.rs::http_call_vectors",
+        "go-sidecar/signer::TestHTTPCallVector",
+        "sdks/dotnet/VouchCore.Tests/HttpGuardTests.cs::TheSharedCasesGiveTheSameAnswers",
+        "sdks/jvm/src/test/java/com/vouchprotocol/core/HttpGuardTest.java::theSharedCasesGiveTheSameAnswers",
+        "core/vouch-core/src/http_call.rs::an_amount_said_under_another_spelling_is_not_said",
+        "tests/test_guard_http_amount.py::test_a_name_in_other_letter_case_counts_as_said_too",
+        "packages/sdk-ts/tests/guard-amount.test.ts::reads an amount only where the handler reads it"
+      ],
+      "languages": [
+        "python",
+        "rust",
+        "typescript",
+        "go",
+        "dotnet",
+        "java"
       ]
     },
     {

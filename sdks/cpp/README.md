@@ -166,10 +166,24 @@ if (!d.allowed()) respond(d.status, d.content_type, d.body);
 
 Include `vouch_http_guard.hpp`. Give the handler `d.request_body`, the bytes that were checked.
 
+To hold a spending cap to what a request spends, name the amount and say where it is:
+
+```cpp
+vouch::HttpRoute pay;                    // POST /pay/5: the path says it
+pay.action = "pay";
+pay.amount = "path:total";
+pay.params = {{"total", "5"}};           // what your router matched
+vouch::HttpRoute charge;                 // POST /charge with {"total": 5}: the JSON body says it
+charge.action = "charge";
+charge.amount = "body:total";
+```
+
 A few things to know:
 
 - `target` is the whole path the client asked for. A router that takes a prefix off, such as `/admin`, still counts: a credential for `/x` does not open `/admin/x`.
-- `route.amount` is a path parameter, or else a member of the JSON body. For an amount in the query, write `query:total`, and read it from the query and nowhere else. A request that also says the amount somewhere else, or under a name such as `Total`, is refused.
+- `path:total` is a path parameter in `route.params`, and `body:total` is a member of the JSON body. Plain `total` works too: it is the path parameter of that name, or else a member of the JSON body, or a query parameter on a `GET`. For the query, write `query:total`, and read it from the query and nowhere else. A request that also says the amount somewhere else, or under a name such as `Total`, `[total]` or `order.total`, is refused.
+- Beside an amount in the URL, a body the guard cannot look into, such as an upload, is refused. Set `route.body_has_no_amount = true` when the handler never takes the amount from the body.
+- On a route with an amount, the query and a form may each have at most 500 parts, and a `GET` has no body. Some servers read no further than that.
 - Give `read_body` for every request, also for a `GET`. A body that cannot be read is refused.
 - A resource such as `files/{path...}` could not work. Setting `route.resource` to it throws a `vouch::VouchError`.
 
@@ -480,6 +494,7 @@ std::string canonical = vouch::canonicalize(R"({"b":1,"a":2})");  // {"a":2,"b":
 vouch::AgentIdentity agent = vouch::AgentIdentity::create();
 vouch::Policy policy = vouch::Rules("crm")
                            .trusted_root(agent.did())
+                           .trust_key(agent)  // both public keys of the caller
                            .allow("read_customer", "customers/**")
                            .policy();
 
@@ -982,6 +997,8 @@ vouch::Policy policy =
     vouch::Rules::from_json(
         R"({"version":1,"target":"crm","credential":{"maxGrantLifetime":"30d"},"rules":[]})")
         .trusted_root(boss.did())
+        .trust_key(boss)
+        .trust_key(helper)
         .allow("read", "reports/**", not_pay)
         .policy();
 

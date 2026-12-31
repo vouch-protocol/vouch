@@ -12,7 +12,8 @@ Each case is one rule: {"name", "rules", "request", "expect"}. A case with
 (JSON in, JSON out) or "bytes" (a request and the bytes beside it, given as
 "dataB64" or as "sound": the number of samples of `test_sound`). With
 "markFound", the bytes the rule gives back must hold the mark: watermarkDetect
-on them gives the same "payloadHash".
+on them gives the same "payloadHash". With "markedDigest", fileDigest of those
+bytes must give that digest, so every platform marks a sound the same way.
 """
 
 from __future__ import annotations
@@ -443,9 +444,14 @@ def add_bytes(name, request, data=None, sound=None, error=False, keep=None):
     answer, out = result if isinstance(result, tuple) else (result, None)
     case["expect"] = json.loads(answer)
     if out is not None:
-        # The marked samples can differ in the last bit between platforms, so
-        # the vector asks that the mark be found in them, not for their bytes.
+        # The mark must be found in the bytes the rule gives back, and they
+        # must be these very bytes: the core works the tones out with exact
+        # sin, cos and powers, so every platform gives the same samples.
+        # "markedDigest" is the fileDigest of the marked bytes.
         case["markFound"] = True
+        digest = _core.media_bytes(json.dumps({"fn": "fileDigest"}), out)
+        digest = digest[0] if isinstance(digest, tuple) else digest
+        case["markedDigest"] = json.loads(digest)["digest"]
     files["media"].append(case)
     return case
 
@@ -475,7 +481,8 @@ payload = Signer(private_key=jwk(SEED), did=DID).sign(
         "action": "settle_invoice",
         "target": "invoice-42",
         "resource": "https://api.example.com/invoices/42",
-    }
+    },
+    post_quantum=False,  # the envelope is what is checked here
 )
 env = envelope.build_envelope(
     from_did=DID,
@@ -723,6 +730,139 @@ for name, capabilities in [
         {"fn": "trifecta", "capabilities": capabilities},
         lambda a, result=result: all(a[k] == v for k, v in result.items() if k in a),
     )
+
+
+def named(subject):
+    """A credential, as far as this check reads one."""
+    return {"credentialSubject": subject}
+
+
+def ask_about(credential):
+    return {"fn": "trifecta", "credential": json.dumps(credential)}
+
+
+def python_says(credential):
+    """The Python check's answer, or None when it refuses the credential."""
+    try:
+        return trifecta.analyze_credential(credential).to_dict()
+    except ValueError:
+        return None
+
+
+ALL_THREE = ["read_email", "browse_web", "send_email"]
+several = named({"intent": {"action": ALL_THREE, "resource": "inbox"}})
+one = named({"intent": {"action": "read_page", "target": "crm", "resource": "notes"}})
+JOB_BODY = {
+    "title": "Answer the mail",
+    "endsIn": 3600,
+    "lines": [
+        {"action": "read_email"},
+        {"action": "browse_web", "max": 5},
+        {"action": "send_email", "ask": True},
+    ],
+}
+job_card = named(
+    json.loads(
+        _core.call_secret(
+            "job_rules",
+            json.dumps(
+                {
+                    "fn": "job.issue",
+                    "body": JOB_BODY,
+                    "cardId": "1" * 16,
+                    "storeId": "st_" + "1" * 16,
+                    "nowIso": NOW,
+                    "ownerDid": DID,
+                    "agentDid": OTHER_DID,
+                    "target": "crm",
+                }
+            ),
+        )
+    )
+)
+# (name, credential, whether it holds all three parts, what it names)
+for name, credential, lethal, names in [
+    ("a grant with one of each", one, False, ["read_page", "crm", "notes"]),
+    ("a grant with several actions", several, True, [*ALL_THREE, "inbox"]),
+    (
+        "a grant with several resources",
+        named({"intent": {"action": "sort", "resource": ["inbox", "outbound"]}}),
+        True,
+        ["sort", "inbox", "outbound"],
+    ),
+    (
+        "a grant with several targets",
+        named({"intent": {"action": "sort", "target": ["inbox", "slack"], "resource": "notes"}}),
+        True,
+        ["sort", "inbox", "slack", "notes"],
+    ),
+    (
+        "a scope as one text",
+        named({"intent": {"action": "sort", "resource": "inbox"}, "scope": "slack"}),
+        True,
+        ["sort", "inbox", "slack"],
+    ),
+    (
+        "a grant in a chain with several actions",
+        named({**one["credentialSubject"], "delegationChain": [{"parentCredential": several}]}),
+        True,
+        ["read_page", "crm", "notes", *ALL_THREE, "inbox"],
+    ),
+    (
+        "a link's own members beside its grant",
+        named(
+            {
+                **one["credentialSubject"],
+                "delegationChain": [{"intent": {"action": ALL_THREE}, "parentCredential": one}],
+            }
+        ),
+        False,
+        ["read_page", "crm", "notes"] * 2,
+    ),
+    (
+        "a grant chain as a list",
+        [several, one],
+        True,
+        [*ALL_THREE, "inbox", "read_page", "crm", "notes"],
+    ),
+    (
+        "the tools of a job card",
+        job_card,
+        True,
+        [*sorted(ALL_THREE), "crm", "job:" + "1" * 16],
+    ),
+]:
+    add(
+        "transport",
+        f"trifecta, {name}",
+        "tool",
+        ask_about(credential),
+        lambda a, credential=credential, lethal=lethal, names=names: (
+            a["lethal"] is lethal
+            and a["capabilities"] == names
+            and python_says(credential) == {k: v for k, v in a.items() if k != "capabilities"}
+        ),
+    )
+for name, credential in [
+    ("an action that is an object", named({"intent": {"action": {"any": ["send_email"]}}})),
+    ("a list of actions with a number", named({"intent": {"action": ["read_page", 5]}})),
+    ("a resource that is null", named({"intent": {"action": "read_page", "resource": None}})),
+    ("a scope that is an object", named({"intent": {"action": "read_page"}, "scope": {"a": 1}})),
+    ("an intent with no action", named({"intent": {"resource": "notes"}})),
+    ("an empty grant", named({})),
+    ("a credential with no subject", {}),
+    ("an empty list of grants", []),
+    (
+        "a link without its grant",
+        named({**one["credentialSubject"], "delegationChain": [one["credentialSubject"]]}),
+    ),
+    (
+        "an empty grant in a chain",
+        named({**one["credentialSubject"], "delegationChain": [{"parentCredential": named({})}]}),
+    ),
+]:
+    assert python_says(credential) is None, name
+    add("transport", f"trifecta, {name}", "tool", ask_about(credential), error=True)
 pem = (
     key(SEED)
     .private_bytes(

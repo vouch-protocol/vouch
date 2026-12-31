@@ -232,6 +232,15 @@ DETAIL_TARGET = "the request target is not a plain path and query"
 DETAIL_SCHEME = "the request's scheme is not http or https"
 DETAIL_UNSIGNED_BODY = "a request with this method must be sent without a body"
 DETAIL_BODY_MISSING = "the request's body did not reach the guard"
+DETAIL_TOO_MANY = "the request's query or form has more than 500 parts"
+DETAIL_BODY_TYPE = "the guard cannot look for the amount in a body of this type"
+DETAIL_METHOD_HEADER = "a header of the request names another method than its own"
+
+#: Headers that some servers take the method from, in place of the request's own.
+_METHOD_HEADERS = ("x-http-method-override", "x-http-method", "x-method-override")
+#: A ``%`` that starts no escape of two hex digits. Readers differ about one,
+#: such as ``%u0074``.
+BROKEN_ESCAPE = re.compile(rb"%(?![0-9A-Fa-f]{2})")
 
 #: A host name: labels of lower-case letters, digits, "-" and "_", split by
 #: single dots, with an optional dot at the end. An IPv4 address is one too.
@@ -354,14 +363,16 @@ def plain_path(path: Any) -> bool:
     """Whether ``path`` is a path that every reader splits the same way.
 
     It starts with ``/``, has no ``.`` or ``..`` piece (:func:`has_dot_piece`),
-    and has no empty piece (``//``), except one at the end for a trailing
-    slash. A router reads the path as text, while the rules and many file
+    has no empty piece (``//``), except one at the end for a trailing slash,
+    and no piece that starts with ``;``: some servers drop a ``;`` and what
+    follows it, which leaves nothing of that piece. A router reads the path as text, while the rules and many file
     and URL readers resolve those pieces, so a path that holds them would be
     read as two different places.
     """
     if not isinstance(path, str) or not path.startswith("/"):
         return False
-    if "" in path[1:].split("/")[:-1]:
+    pieces = path[1:].split("/")
+    if "" in pieces[:-1] or any(piece.startswith(";") for piece in pieces):
         return False
     return not has_dot_piece(path)
 
@@ -459,9 +470,10 @@ def request_url(scope: Mapping[str, Any]) -> Tuple[Optional[str], Optional[str]]
 
     These name no URL: two Host headers, a Host header that holds anything
     more, a scheme other than ``http`` or ``https``, a path or query whose
-    escapes are not UTF-8 text, a path that is not a plain path
-    (:func:`plain_path`: it must start with ``/`` and hold no ``.``, ``..``
-    or empty piece), and a query with a ``.`` or ``..`` piece next to a
+    escapes are not UTF-8 text or that holds a ``%`` with no two hex digits
+    after it, a path that is not a plain path (:func:`plain_path`: it must
+    start with ``/`` and hold no ``.``, ``..`` or empty piece, and none that
+    starts with ``;``), and a query with a ``.`` or ``..`` piece next to a
     ``/`` (:func:`has_dot_piece`). The rules resolve such pieces, while the
     router reads the path as text, so they would read the request as
     another one.
@@ -493,11 +505,13 @@ def request_url(scope: Mapping[str, Any]) -> Tuple[Optional[str], Optional[str]]
     sent = None
     if isinstance(raw_path, (bytes, bytearray)):
         asked = _decoded_once(bytes(raw_path))
-        if asked is None:
+        if asked is None or BROKEN_ESCAPE.search(raw_path):
             return None, DETAIL_TARGET
         if path != str(scope.get("root_path") or "") + asked:
             # Else the server put its own prefix in front, and the path has it.
-            if not asked.endswith(path) or not plain_path(asked):
+            # Some servers leave a slash in an escape as it is.
+            kept = _decoded_once(re.sub(rb"%(?=2[Ff])", b"%25", bytes(raw_path))) or ""
+            if not (asked.endswith(path) or kept.endswith(path)) or not plain_path(asked):
                 return None, DETAIL_TARGET
             path = asked
         if asked == path:
@@ -510,6 +524,20 @@ def request_url(scope: Mapping[str, Any]) -> Tuple[Optional[str], Optional[str]]
         return None, DETAIL_TARGET
     url = f"{scheme}://{host}{sent}"
     return (url + "?" + url_text(raw_query, query=True) if raw_query else url), None
+
+
+def names_another_method(scope: Mapping[str, Any]) -> bool:
+    """Whether a header, such as ``X-HTTP-Method-Override``, names another
+    method than the request's own. Some servers run that one, while the
+    credential is for the request's own. It may say its own more than once."""
+    own = str(scope.get("method", "")).upper()
+    return any(
+        bytes(key).lower().decode("latin-1") in _METHOD_HEADERS
+        and any(
+            said.strip(" \t").upper() != own for said in bytes(value).decode("latin-1").split(",")
+        )
+        for key, value in scope.get("headers") or ()
+    )
 
 
 def json_ready(value: Any) -> Any:

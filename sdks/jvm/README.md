@@ -45,37 +45,6 @@ per-ABI Android `.so` files into `src/main/jniLibs/`.
 The host native library is bundled under `src/main/resources/<jna-platform>/`
 (e.g. `linux-x86-64/`), so JNA loads it from the jar with no extra setup.
 
-## Use (Java)
-
-```java
-import com.vouchprotocol.core.Vouch;
-
-public class SignAndVerify {
-    // reads one text value; use your JSON library in real code
-    static String field(String json, String name) {
-        return json.replaceAll(".*\"" + name + "\":\"([^\"]*)\".*", "$1");
-    }
-
-    public static void main(String[] args) {
-        String kp = Vouch.generateEd25519();   // JSON {seed_b64, public_b64, multikey, did_key}
-        String did = field(kp, "did_key");
-        String publicB64 = field(kp, "public_b64");
-
-        String credentialJson = "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"type\":[\"VerifiableCredential\",\"VouchCredential\"],"
-            + "\"issuer\":\"" + did + "\",\"validFrom\":\"2026-04-26T09:00:00Z\",\"validUntil\":\"2026-04-26T12:00:00Z\","
-            + "\"credentialSubject\":{\"vouchVersion\":\"1.0\",\"id\":\"" + did + "\","
-            + "\"intent\":{\"action\":\"read\",\"target\":\"crm\",\"resource\":\"customers/7\"}}}";
-        // attachProof is new in 5.0.0; in 4.4.0 it is Vouch.sign
-        String signed = Vouch.attachProof(credentialJson, field(kp, "seed_b64"), did + "#key-1", "2026-04-26T10:00:00Z");
-        boolean ok = Vouch.verifyProof(signed, publicB64);
-        String result = Vouch.verify(signed, publicB64, "2026-04-26T10:00:00Z", 30);  // JSON {proofValid, timeValid, valid}
-        System.out.println(ok + " " + result);
-    }
-}
-```
-
-Binary values are base64 strings; credentials and proofs are JSON strings.
-
 ## Sign, verify and delegate (new in 5.0.0)
 
 ```java
@@ -103,6 +72,38 @@ public class Delegate {
     }
 }
 ```
+
+## Sign with your own Ed25519 key
+
+This is the low-level call, with one signature. `AgentIdentity` above signs with
+both keys, which is what a guard asks for.
+
+```java
+import com.vouchprotocol.core.Vouch;
+
+public class SignAndVerify {
+    // reads one text value; use your JSON library in real code
+    static String field(String json, String name) {
+        return json.replaceAll(".*\"" + name + "\":\"([^\"]*)\".*", "$1");
+    }
+
+    public static void main(String[] args) {
+        String kp = Vouch.generateEd25519();   // JSON {seed_b64, public_b64, multikey, did_key}
+        String did = field(kp, "did_key");
+        String publicB64 = field(kp, "public_b64");
+
+        String credentialJson = "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"type\":[\"VerifiableCredential\",\"VouchCredential\"],"
+            + "\"issuer\":\"" + did + "\",\"validFrom\":\"2026-04-26T09:00:00Z\",\"validUntil\":\"2026-04-26T12:00:00Z\","
+            + "\"credentialSubject\":{\"vouchVersion\":\"1.0\",\"id\":\"" + did + "\","
+            + "\"intent\":{\"action\":\"read\",\"target\":\"crm\",\"resource\":\"customers/7\"}}}";
+        String signed = Vouch.attachProof(credentialJson, field(kp, "seed_b64"), did + "#key-1", "2026-04-26T10:00:00Z");
+        boolean ok = Vouch.verifyProof(signed, publicB64);
+        System.out.println(ok);   // true
+    }
+}
+```
+
+Binary values are base64 strings; credentials and proofs are JSON strings.
 
 ## Guard a call (Java, new in 5.0.0)
 
@@ -196,16 +197,28 @@ This runs on your server, before the handler. The request must bring a credentia
 ```java
 HttpCall call = new HttpCall("POST", "https", target).header("Host", host)
         .header("Vouch-Credential", credential).body(max -> in.readNBytes(max + 1));
-HttpDecision d = new HttpGuard(gate).check(call, new HttpRoute("charge").amount("total"));
+HttpDecision d = new HttpGuard(gate).check(call, new HttpRoute("charge"));
 if (!d.allowed()) respond(d.status(), d.contentType(), d.body());
 ```
 
 Add every header line the request has. Give the handler `d.requestBody()`, the bytes that were checked.
 
+To hold a spending cap to what a request spends, name the amount and say where it is:
+
+```java
+// POST /pay/5: the path says it.
+new HttpRoute("pay").amount("path:total").param("total", "5");
+// POST /charge with {"total": 5}: the JSON body says it.
+new HttpRoute("charge").amount("body:total");
+```
+
 A few things to know:
 
 - `target` is the whole path the client asked for. In a servlet, take it from `getRequestURI()`. A router that takes a prefix off, such as `/admin`, still counts: a credential for `/x` does not open `/admin/x`.
-- `amount` is a path parameter, or else a member of the JSON body. For an amount in the query, write `query:total`, and read it from `getQueryString()`. `getParameter` looks into a form too. A request that also says the amount somewhere else, or under a name such as `Total`, is refused.
+- `path:total` is a path parameter you gave with `param`, and `body:total` is a member of the JSON body. Plain `total` works too: it is the path parameter of that name, or else a member of the JSON body, or a query parameter on a `GET`. For the query, write `query:total`, and read it from `getQueryString()`. `getParameter` looks into a form too. A request that also says the amount somewhere else, or under a name such as `Total`, `[total]` or `order.total`, is refused.
+- Beside an amount in the URL, a body the guard cannot look into, such as an upload, is refused. Call `bodyHasNoAmount(true)` when the handler never takes the amount from the body.
+- On a route with an amount, the query and a form may each have at most 500 parts, and a `GET` has no body. Some servers read no further than that.
+- In Spring, take a path parameter with `@PathVariable`. When Spring fills an object from the request (`@ModelAttribute`), a query or form field called `id` comes before the path. The guard refuses such a request when `resource` names `{id}` and the two differ. When the handler reads the path only, call `pathOnly(true)`, and the other field may say what it likes.
 - Give `body` for every request, also for a `GET`. A body that cannot be read is refused.
 - A resource such as `files/{path...}` could not work. `resource` throws an `IllegalArgumentException`.
 
@@ -488,7 +501,9 @@ import java.time.Instant;
 import java.util.*;
 
 AgentIdentity boss = AgentIdentity.create((String) null);   // the caller
-Rules rules = new Rules().target("crm").issuers(boss.did()).allow("read_customer", "customers/**");
+Rules rules = new Rules().target("crm").issuers(boss.did())
+    .trustKey(boss)                                        // both public keys of the caller
+    .allow("read_customer", "customers/**");
 RevocationRegistry registry = new RevocationRegistry();    // DIDs you revoked
 registry.revoke("did:web:gone.example");
 
@@ -518,7 +533,7 @@ System.out.println(policy.checkRules(boss.did(), "read_customer", "crm", "custom
 System.out.println(Vouch.helpFor(GuardReason.ALREADY_USED, null));
 
 // only accept a call that comes from the workload the agent is bound to (`vouch bind` writes the file)
-Guard meshGate = new Guard(new Rules().target("crm").issuers(bound.did()).allow("read_customer", "customers/**"),
+Guard meshGate = new Guard(new Rules().target("crm").issuers(bound.did()).trustKey(bound).allow("read_customer", "customers/**"),
     new Guard.Options().spiffe(SpiffeBindings.fromFile(bindingsFile).trustDomains("example.org")));
 Decision fromMesh = meshGate.check(boundCredential, new Call("read_customer", "customers/7")
     .peerSpiffeId("spiffe://example.org/ns/prod/sa/agent"));     // from your mTLS connection
@@ -786,6 +801,7 @@ AgentIdentity helper = AgentIdentity.create((String) null);
 
 Rules limited = new Rules().target("crm").trustedRoot(boss.did())
     .section("credential", Map.of("maxGrantLifetime", "1h"))
+    .trustKey(boss).trustKey(helper)
     .allow("read", "customers/**", new Rules.Allow().except("customers/vip/**"));
 Guard door = new Guard(limited);
 

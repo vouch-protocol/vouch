@@ -11,7 +11,10 @@ an `eddsa-jcs-2022` Data Integrity proof. The key never reaches the model.
   post_quantum=True, valid_seconds=None)`:
   sign one action before an authenticated call. The server checks the action
   against the rules in its policy file and refuses anything they do not
-  allow. A refusal carries a `fix`: the command the user runs to allow it. Pass
+  allow. A refusal carries a `fix`: the command the user runs to allow it. It
+  can also carry a `code` to match on and `help` on what to do next. The policy
+  can keep part of a rule closed (`except`) and cap how long a grant lasts
+  (`credential.maxGrantLifetime`). Pass
   the grant the user gave you as `parent`, and `amount` when it spends. By
   default the credential carries a proof set: an `eddsa-jcs-2022` proof and an
   `mldsa44-jcs-2024` proof. `post_quantum=False` signs with Ed25519 alone, and
@@ -19,6 +22,9 @@ an `eddsa-jcs-2022` Data Integrity proof. The key never reaches the model.
 - `verify(credential_json, ...)`: check a credential another agent or service
   presented. An issuer this server does not trust answers `UNTRUSTED ISSUER`.
 - `get_identity()`: the DID this server signs as.
+- `job_status()`: under a job card, what is used so far and the calls waiting
+  for the owner's yes. Under a card, give `sign` the call's `arguments` (a JSON
+  object) instead of a resource. Only the owner can approve or stop the job.
 - `delegate(action, target, resource, to=None, valid_seconds=None, max_spend=None, ...)`:
   hand a narrowed grant to another agent's DID. `max_spend` caps what one
   action under it may spend.
