@@ -164,6 +164,11 @@ type jobKey struct {
 	restart   string
 }
 
+// publicKey is the session key, an Ed25519 Multikey.
+func (k *jobKey) publicKey() string {
+	return ed25519Multikey(ed25519.NewKeyFromSeed(k.seed).Public().(ed25519.PublicKey))
+}
+
 // HeartbeatOptions are the choices of NewSignerHeartbeatSessionWith.
 type HeartbeatOptions struct {
 	// SessionKey makes a session key for each session, in memory only, and
@@ -287,7 +292,15 @@ func (h *HeartbeatSession) SessionKey() string {
 	if h.job == nil || h.job.sessionID != id {
 		return ""
 	}
-	return ed25519Multikey(ed25519.NewKeyFromSeed(h.job.seed).Public().(ed25519.PublicKey))
+	return h.job.publicKey()
+}
+
+// keyFrom gives each session from now on a key of its own (see
+// HeartbeatOptions.SessionKey).
+func (h *HeartbeatSession) keyFrom(restart *HeartbeatRestart) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.sessionKeys, h.restart = true, restart
 }
 
 // keyed is the session state with the current session's job key given to
@@ -318,9 +331,10 @@ func (h *HeartbeatSession) keyed() (string, *jobKey, error) {
 	if err != nil {
 		return "", nil, coreError(err)
 	}
+	job := &jobKey{sessionID: id, seed: seed, restart: restart}
 	event := map[string]any{
 		"type":              "jobKey",
-		"sessionKey":        ed25519Multikey(ed25519.NewKeyFromSeed(seed).Public().(ed25519.PublicKey)),
+		"sessionKey":        job.publicKey(),
 		"restartCommitment": commitment,
 	}
 	before, _ := v["predecessor"].(map[string]any)
@@ -336,7 +350,7 @@ func (h *HeartbeatSession) keyed() (string, *jobKey, error) {
 	if err != nil {
 		return "", nil, err
 	}
-	return out["agent"].(string), &jobKey{sessionID: id, seed: seed, restart: restart}, nil
+	return out["agent"].(string), job, nil
 }
 
 // keepSaved hands what a restart needs to Save when it changed (call with
@@ -542,6 +556,11 @@ func (h *HeartbeatSession) finish(out map[string]any, job *jobKey) (map[string]a
 
 // Build makes the next heartbeat, signed. Send it to the vitals service.
 func (h *HeartbeatSession) Build() (map[string]any, error) {
+	return h.build(false)
+}
+
+// build makes the next heartbeat: with end, the session's last one.
+func (h *HeartbeatSession) build(end bool) (map[string]any, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	step, fresh, err := h.chain.Peek()
@@ -555,6 +574,9 @@ func (h *HeartbeatSession) Build() (map[string]any, error) {
 	event := map[string]any{"type": "build", "now": heartbeatNow(), "commitment": step.Commitment, "reveal": nil}
 	if step.Reveal != "" {
 		event["reveal"] = step.Reveal
+	}
+	if end {
+		event["end"] = true
 	}
 	out, err := heartbeatRules(map[string]any{"fn": "agentStep", "agent": state, "event": event})
 	if err != nil {
@@ -859,12 +881,17 @@ type beatsState struct {
 	stop     chan struct{}
 	done     chan struct{}
 	resend   bool
+
+	jobMu sync.Mutex
+	job   *jobBeats
 }
 
 var (
 	beatsMu    sync.Mutex
 	beatsByDID = map[string]*beatsState{}
 	endedByDID = map[string]string{}
+	// endedKeys is the restart secret of each ended session that had a key.
+	endedKeys = map[string]*HeartbeatRestart{}
 )
 
 func beatsFor(agent *AgentIdentity, to []string) (*beatsState, error) {
@@ -927,6 +954,10 @@ func (a *AgentIdentity) RetryHeartbeat() (map[string]any, error) {
 // goroutine of its own, until StopHeartbeats. onProblem (may be nil) hears
 // each refusal or failed send in plain words.
 func (a *AgentIdentity) StartHeartbeats(target HeartbeatTarget, every time.Duration, onProblem func(string)) error {
+	return a.startBeats(target, every, onProblem, nil)
+}
+
+func (a *AgentIdentity) startBeats(target HeartbeatTarget, every time.Duration, onProblem func(string), job *jobBeats) error {
 	if every <= 0 {
 		return errors.New("every must be a number of seconds above 0")
 	}
@@ -940,7 +971,14 @@ func (a *AgentIdentity) StartHeartbeats(target HeartbeatTarget, every time.Durat
 		return errors.New("This agent's heartbeats already run on a timer")
 	}
 	b.stop, b.done = make(chan struct{}), make(chan struct{})
+	restart := endedKeys[a.DID()]
 	beatsMu.Unlock()
+	if job != nil {
+		b.jobMu.Lock()
+		b.job = job
+		b.jobMu.Unlock()
+		b.session.keyFrom(restart)
+	}
 	tell := func(problem string) {
 		if problem != "" && onProblem != nil {
 			onProblem(problem)
@@ -977,8 +1015,24 @@ func (a *AgentIdentity) StopHeartbeats() {
 		close(b.stop)
 		<-b.done
 	}
+	last, key := b.session.jobSession()
+	b.jobMu.Lock()
+	job := b.job
+	b.job = nil
+	b.jobMu.Unlock()
+	keyed := job != nil && key != nil && key.sessionID == last
+	if keyed && b.session.IntervalIndex() > 0 && !b.resend {
+		// The session's signed last heartbeat, best effort: without it the
+		// session lapses as before.
+		if heartbeat, err := b.session.build(true); err == nil {
+			_, _ = job.vitals.Answer(heartbeat)
+		}
+	}
 	beatsMu.Lock()
-	endedByDID[a.DID()] = b.session.SessionID()
+	endedByDID[a.DID()] = last
+	if keyed {
+		endedKeys[a.DID()] = &HeartbeatRestart{Session: last, Secret: key.restart}
+	}
 	beatsMu.Unlock()
 }
 

@@ -39,10 +39,12 @@ type AgentIdentity struct {
 	held map[string]any
 	// chain is the grant chain this identity works under (root first), when
 	// it was made by Helper or IssueReplica, or was given its job card once:
-	// Sign, Delegate, Helper and SignCall use it when no grant is given.
+	// whatever it signs is under it when no grant is given.
 	// chainMu guards it, as one identity may sign from many goroutines.
 	chainMu sync.Mutex
 	chain   []map[string]any
+	// isHelper is true for an identity Helper made while the job runs.
+	isHelper bool
 }
 
 // heldOwn is the chain this identity holds, or nil.
@@ -375,7 +377,7 @@ type DelegateOptions struct {
 	// IssueReplica), else the grant VOUCH_GRANT names, when there is one.
 	ParentChain []map[string]any
 	// PostQuantum says whether the grant carries the post-quantum proofs
-	// too. nil, the default, means yes; Bool(false) signs it with the
+	// too. nil, the default, means yes, and Bool(false) signs with the
 	// Ed25519 key alone (as SignOptions.PostQuantum).
 	PostQuantum *bool
 }

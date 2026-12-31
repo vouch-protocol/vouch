@@ -215,8 +215,12 @@ public sealed partial class AgentIdentity
     private Func<byte[], byte[]>? _backend;
 
     // The grant chain this identity works under (root first), when it was made
-    // by Helper or as a replica: what it signs under when no parent credential is given.
+    // by Helper or as a replica, or was given its job card once: what it signs under when no
+    // parent credential is given.
     private JsonArray? _held;
+
+    // True for an identity Helper made while the job runs.
+    internal bool _isHelper;
 
     /// <summary>
     /// The identity this computer saved, the one <c>vouch init</c> made: the key

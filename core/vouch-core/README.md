@@ -584,6 +584,34 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 ```
 
+### A helper with wrapped tools (new in 5.1.0)
+
+A job card is one grant an owner signs for a whole job. The agent that holds it can make helpers, and a helper's wrapped tools are signed under that card. Each call says exactly which arguments it is for:
+
+```rust
+use serde_json::{json, Value};
+use vouch_core::sdk::calls::{CallError, Tool};
+use vouch_core::sdk::{sign_tools, AgentIdentity, Guard, HelperOptions, SignToolsOptions};
+
+/// `card` is the job card the owner gave `lead`.
+fn look_up_one(lead: &AgentIdentity, card: &str, guard: &Guard) -> Result<Value, CallError> {
+    let under = HelperOptions { parent_credential: Some(card), ..Default::default() };
+    let helper = lead.helper(&["crm_lookup"], under).map_err(|e| CallError::Failed(e.into()))?;
+    let look_up: Tool = Box::new(|args: &Value, _credential: &str| Ok(args["customer_id"].clone()));
+    let options = SignToolsOptions { guard: Some(guard), ..Default::default() };
+    let tools = sign_tools(&helper, vec![("crm_lookup", look_up)], options);
+    tools["crm_lookup"].run(&json!({"customer_id": "C1"}))
+}
+```
+
+`helper.call(&mut session, "crm_lookup", arguments)` does the same for a tool on a guarded MCP server.
+
+A call the card does not allow, or outside the helper's own grant, is not signed and does not run. Each call carries both signatures, Ed25519 and ML-DSA. A helper made with a new key while the job runs signs with Ed25519 alone, unless you set `post_quantum_under_card: true`. `post_quantum: false` signs with Ed25519 alone. A grant you pass in (`parent_credential`) is used first, then the one the helper holds, then the one `VOUCH_GRANT` names. With `guard`, the guard checks and counts each call before the function runs. Leave it out when the tool's server has a guard of its own, or the call is counted twice. A tool with a guard inside another one with a guard: the same guard checks and counts the call once, and two different guards both check it, so the tool runs only when both say yes. Guards that share a job store count the call once, and guards with a store each count it in each. This holds for a call made on the same thread. A tool that calls another one on a new thread makes a new call, which is counted again.
+
+A card counted at a vitals service (`countedAt.vitals`) needs a live session. Start it at that service, and each MCP call under the card sends its job pass and session proof by itself, and so does a wrapped tool with a `guard`: `helper.start_heartbeats_at("http://127.0.0.1:8088", Default::default())?`. `job_pass` and `session_proof` give the two for a call you send yourself. New in 5.1.0.
+
+The tool runs with exactly the arguments that were signed. When a server lists what a tool takes, a call with an argument the tool does not take is refused. When the card's line goes by an argument, a tool that takes any argument gets only the ones it lists. One that lists none gets the ones that line names. A function you give a `guard` here is such a tool. A lead keeps the job card it made a helper under, and its wrapped tools and MCP calls sign the calls the card names under it. Its other tool calls are signed as before, as ordinary calls. A replica of a helper signs under the card too. The tools of a replica with no card sign ordinary calls: pass its grant as `parent_credential` to sign them under it. Handing on a part of the card (`delegate`) gives back the whole chain, for the other agent to sign with. When a call the guard counted then fails, the error or the log says that it still counts.
+
 ## Fetch safely, and sign through the sidecar
 
 `safe_fetch_json` gets a status list over https from public addresses only.

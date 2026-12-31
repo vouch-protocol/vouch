@@ -2065,6 +2065,54 @@
           "file": "sdks/dotnet/VouchCore/JobCalls.cs"
         },
         {
+          "name": "HeartbeatsAtOptions",
+          "kind": "class",
+          "summary": "What `AgentIdentity.StartHeartbeatsAt` can also say. New in 5.1.0.",
+          "members": [
+            {
+              "signature": "public string? Card",
+              "summary": "The job card, as JSON. Left out, it is the one the agent holds."
+            },
+            {
+              "signature": "public double Every",
+              "summary": "How often to send, in seconds."
+            },
+            {
+              "signature": "public Action<string>? OnProblem",
+              "summary": "Hears each refusal or failed send in plain words."
+            },
+            {
+              "signature": "public VouchNetwork? Network",
+              "summary": "How to reach the vitals service, when the usual way does not do."
+            }
+          ],
+          "file": "sdks/dotnet/VouchCore/JobPass.cs",
+          "newIn": "5.1.0"
+        },
+        {
+          "name": "AgentIdentity",
+          "kind": "class",
+          "summary": "",
+          "members": [
+            {
+              "signature": "public void StartHeartbeatsAt(string url, HeartbeatsAtOptions? options = null)",
+              "summary": "Send heartbeats to the vitals service at url that counts the job card this agent works under, until `StopHeartbeats`. Its calls under the card then carry the job pass and session proof that service gives: `Call(McpSession, string, string, CallOptions)` and wrapped tools send them. The service is the one the card names (countedAt.vitals). New in 5.1.0.\n\n<example>\n\nAgentIdentity helper = lead.Helper(new[] { \"look_up\" }); helper.StartHeartbeatsAt(\"http://127.0.0.1:8088\");\n\n</example>",
+              "newIn": "5.1.0"
+            },
+            {
+              "signature": "public string? JobPass()",
+              "summary": "The job pass for the card of `StartHeartbeatsAt`, as JSON, or null. It is asked for when there is none or it has 10 seconds left or less, so this may wait for the vitals service. Send it with each call under the card, together with `SessionProof`. New in 5.1.0.",
+              "newIn": "5.1.0"
+            },
+            {
+              "signature": "public string? SessionProof(string credential)",
+              "summary": "The session proof of the signed call credential, by this agent's session key: what a call under a card counted at a vitals service needs beside its job pass. Null before `StartHeartbeatsAt`. New in 5.1.0.",
+              "newIn": "5.1.0"
+            }
+          ],
+          "file": "sdks/dotnet/VouchCore/JobPass.cs"
+        },
+        {
           "name": "ISignedCallCounter",
           "kind": "interface",
           "summary": "A job store that counts signed calls somewhere else, such as a vitals service (`VitalsJobStore`). A guard given one hands it the signed call in place of `IJobStore.Take` and `IJobStore.Free`, and takes a last look there right before it allows a call it counted. Everything goes in and out as JSON text.",
@@ -4867,11 +4915,11 @@
             },
             {
               "signature": "public string? ParentCredential",
-              "summary": "The grant, or grant chain, to sign under, as JSON. Left out, it is the one VOUCH_GRANT names."
+              "summary": "The grant, or grant chain, to sign under, as JSON. Left out, it is the one the agent holds (a helper's), else the one VOUCH_GRANT names."
             },
             {
               "signature": "public bool PostQuantum",
-              "summary": "Each call carries both proofs, Ed25519 and ML-DSA. False signs with the Ed25519 key alone, as an identity whose key is held elsewhere must."
+              "summary": "Each call carries both proofs, Ed25519 and ML-DSA. False signs with the Ed25519 key alone, as an identity whose key is held elsewhere must. Left out, so does a call under a job card by an agent `AgentIdentity.Helper` made."
             }
           ],
           "file": "sdks/dotnet/VouchCore/VouchCalls.cs"
@@ -4899,7 +4947,7 @@
             },
             {
               "signature": "public string? Resource",
-              "summary": "A template for the resource, such as \"invoices/{invoice_id}\". Left out, it is the first of the arguments resource, path, id, invoice_id, query and table that is not null, else the function's name."
+              "summary": "A template for the resource, such as \"invoices/{invoice_id}\". Left out, it is the first of the arguments resource, path, id, invoice_id, query and table that is not null, else the function's name. It is not used under a job card: a call there signs the hash of its own arguments."
             },
             {
               "signature": "public string? Amount",
@@ -4907,7 +4955,7 @@
             },
             {
               "signature": "public string? ParentCredential",
-              "summary": ""
+              "summary": "The grant, or grant chain, to sign under, as JSON. Left out, it is the one the agent holds (a helper's), else the one VOUCH_GRANT names. A call the job card does not allow does not run."
             },
             {
               "signature": "public int? ValidSeconds",
@@ -4915,11 +4963,16 @@
             },
             {
               "signature": "public bool PostQuantum",
-              "summary": "Each call carries both proofs, Ed25519 and ML-DSA. False signs with the Ed25519 key alone, as an identity whose key is held elsewhere must."
+              "summary": "Each call carries both proofs, Ed25519 and ML-DSA. False signs with the Ed25519 key alone, as an identity whose key is held elsewhere must. Left out, so does a call under a job card by an agent `AgentIdentity.Helper` made."
             },
             {
               "signature": "public Action<string, string>? OnSigned",
               "summary": "Called with each credential and tool name before the function runs."
+            },
+            {
+              "signature": "public Guard? Guard",
+              "summary": "A guard that checks each call under a job card right here, after it is signed and before the function runs, so the card's limits hold for a function in this process. Leave it out when a server with its own guard checks the call: it would be counted twice. New in 5.1.0.",
+              "newIn": "5.1.0"
             }
           ],
           "file": "sdks/dotnet/VouchCore/VouchCalls.cs"
@@ -6127,8 +6180,8 @@
           "file": "sdks/dotnet/VouchCore/VouchRobotics.cs"
         }
       ],
-      "memberCount": 1209,
-      "undocumented": 203
+      "memberCount": 1217,
+      "undocumented": 202
     },
     {
       "id": "jvm",
@@ -6254,15 +6307,15 @@
             },
             {
               "signature": "public final String call(McpSession session, String tool, String arguments)",
-              "summary": "Call `tool` on a guarded MCP server: sign exactly what the server publishes for it, then send it. `arguments` is a JSON object. What comes back is the result of tools/call; a refusal by the server comes back the same way. The call carries the Ed25519 proof and the post-quantum proof."
+              "summary": "Call `tool` on a guarded MCP server: sign exactly what the server publishes for it, then send it. `arguments` is a JSON object. What comes back is the result of tools/call; a refusal by the server comes back the same way. The call carries the Ed25519 proof and the post-quantum proof. Under a job card it carries the Ed25519 proof alone, as `signCall` signs it."
             },
             {
               "signature": "public final String call(McpSession session, String tool, String arguments, String target, String parentCredential)",
-              "summary": "`#call(McpSession, String, String)`, naming the target or the grant.\n\nfor the one your grant is for\n\nJSON, or null for the one VOUCH_GRANT names"
+              "summary": "`#call(McpSession, String, String)`, naming the target or the grant.\n\nfor the one your grant is for\n\nJSON, or null for the one this identity holds (a helper's), else the one VOUCH_GRANT names"
             },
             {
               "signature": "public final String call(McpSession session, String tool, String arguments, String target, String parentCredential, boolean postQuantum)",
-              "summary": "`#call(McpSession, String, String, String, String)`, with `postQuantum` false to sign with the Ed25519 key alone, as an identity with no ML-DSA key, or one whose key is held elsewhere, must."
+              "summary": "`#call(McpSession, String, String, String, String)`, with `postQuantum` false to sign with the Ed25519 key alone, as an identity with no ML-DSA key, or one whose key is held elsewhere, must. True signs with both, under a job card too."
             },
             {
               "signature": "public static AgentIdentity load()",
@@ -6317,6 +6370,31 @@
               "summary": "The same for a vitals service somewhere else: its DID, and your own `send`, which takes the heartbeat and gives back the service's answer, both as JSON."
             },
             {
+              "signature": "public final void startHeartbeatsAt(String url)",
+              "summary": "`#startHeartbeatsAt(String, HeartbeatsAtOptions)` every 60 seconds, under the card this agent holds.",
+              "newIn": "5.1.0"
+            },
+            {
+              "signature": "public final void startHeartbeatsAt(String url, HeartbeatsAtOptions options)",
+              "summary": "Send heartbeats to the vitals service at `url` that counts the job card this agent works under, until `#stopHeartbeats()`. Its calls under the card then carry the job pass and session proof that service gives: `call` and signed tools send them. The service is the one the card names (countedAt.vitals). New in 5.1.0.",
+              "newIn": "5.1.0"
+            },
+            {
+              "signature": "public static final class HeartbeatsAtOptions",
+              "summary": "What `#startHeartbeatsAt(String, HeartbeatsAtOptions)` can also say. New in 5.1.0.",
+              "newIn": "5.1.0"
+            },
+            {
+              "signature": "public final String jobPass()",
+              "summary": "The job pass for the card of `#startHeartbeatsAt(String)`, as JSON, or null. It is asked for when there is none or it has 10 seconds left or less, so this may wait for the vitals service. Send it with each call under the card, together with `#sessionProof(String)`. New in 5.1.0.",
+              "newIn": "5.1.0"
+            },
+            {
+              "signature": "public final String sessionProof(String credential)",
+              "summary": "The session proof of the signed call `credential`, by this agent's session key: what a call under a card counted at a vitals service needs beside its job pass. Null before `#startHeartbeatsAt(String)`. New in 5.1.0.",
+              "newIn": "5.1.0"
+            },
+            {
               "signature": "public final void stopHeartbeats()",
               "summary": "Stop the heartbeats. The next session follows the one that ended."
             },
@@ -6330,7 +6408,7 @@
             },
             {
               "signature": "public final String delegate(String to, String action, String target, String resource)",
-              "summary": "Give another agent (`to`, its DID) a permission: this action, at this service, on this and what is under it. Returns the grant, or under VOUCH_GRANT the whole chain, ready to hand on."
+              "summary": "Give another agent (`to`, its DID) a permission: this action, at this service, on this and what is under it. Returns the grant, or under VOUCH_GRANT or the chain this identity holds (`#helper`) the whole chain, ready to hand on."
             },
             {
               "signature": "public final String delegate(String to, String action, String target, String resource, DelegateOptions options)",
@@ -12563,7 +12641,7 @@
           "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/VouchTransport.java"
         }
       ],
-      "memberCount": 1382,
+      "memberCount": 1387,
       "undocumented": 125
     },
     {
@@ -12846,11 +12924,11 @@
             },
             {
               "signature": "public func call(_ session: McpSession, _ tool: String, arguments: String = \"{}\", target: String? = nil, parentCredential: String? = nil) throws -> String",
-              "summary": "Call `tool` on a guarded MCP server: sign exactly what the server publishes for it, then send it. `arguments` is a JSON object. Returns the result of tools/call; a refusal by the server comes back the same way. A call that is not sent throws `CallNotSent`. The call carries the Ed25519 proof and the post-quantum proof."
+              "summary": "Call `tool` on a guarded MCP server: sign exactly what the server publishes for it, then send it. `arguments` is a JSON object. Returns the result of tools/call; a refusal by the server comes back the same way. A call that is not sent throws `CallNotSent`. The call carries the Ed25519 proof and the post-quantum proof. Under a job card it carries the Ed25519 proof alone, as `signCall` signs it. A grant given comes first, then the one this identity holds, then the one VOUCH_GRANT names."
             },
             {
               "signature": "public func call(_ session: McpSession, _ tool: String, arguments: String = \"{}\", target: String? = nil, parentCredential: String? = nil, postQuantum: Bool) throws -> String",
-              "summary": "`call(_:_:arguments:target:parentCredential:)`, with `postQuantum: false` to sign with the Ed25519 key alone, as an identity with no ML-DSA key, or one whose key is held elsewhere, must."
+              "summary": "`call(_:_:arguments:target:parentCredential:)`, with `postQuantum: false` to sign with the Ed25519 key alone, as an identity with no ML-DSA key, or one whose key is held elsewhere, must. True signs with both, under a job card too."
             },
             {
               "signature": "public func verify(_ credentialJson: String, options: AgentVerifyOptions) throws -> VerifyOutcome",
@@ -13947,6 +14025,21 @@
               "summary": "Stop the heartbeats. The next session follows the one that ended."
             },
             {
+              "signature": "public func startHeartbeats(at url: String, card: String? = nil, every: Double = 60, network: VouchNetwork = VouchNetwork(), onProblem: ((String) -> Void)? = nil) throws",
+              "summary": "Send heartbeats to the vitals service at `url` that counts the job card this agent works under, until `stopHeartbeats()`. Its calls under the card then carry the job pass and session proof that service gives: `call` and signed tools send them. The service is the one the card names (countedAt.vitals). `card` is the job card, as JSON; left out, it is the one the agent holds. `onProblem` hears each refusal or failed send in plain words. New in 5.1.0.\n\nlet helper = try lead.helper([\"look_up\"]) try helper.startHeartbeats(at: \"http://127.0.0.1:8088\")",
+              "newIn": "5.1.0"
+            },
+            {
+              "signature": "public func jobPass() -> String?",
+              "summary": "The job pass for the card of `startHeartbeats(at:card:every:network:onProblem:)`, as JSON, or nil. It is asked for when there is none or it has 10 seconds left or less, so this may wait for the vitals service. Send it with each call under the card, together with `sessionProof(_:)`. New in 5.1.0.",
+              "newIn": "5.1.0"
+            },
+            {
+              "signature": "public func sessionProof(_ credential: String) throws -> String?",
+              "summary": "The session proof of the signed call `credential`, by this agent's session key: what a call under a card counted at a vitals service needs beside its job pass. Nil before `startHeartbeats(at:card:every:network:onProblem:)`. New in 5.1.0.",
+              "newIn": "5.1.0"
+            },
+            {
               "signature": "public var livePass: String?",
               "summary": "The latest live pass the heartbeat timer got, while it is valid, or nil."
             }
@@ -14618,7 +14711,7 @@
             },
             {
               "signature": "public var resource: String?",
-              "summary": "A template for the resource. Left out, it is the first of the arguments resource, path, id, invoice_id, query and table that is not null, else the function's name."
+              "summary": "A template for the resource. Left out, it is the first of the arguments resource, path, id, invoice_id, query and table that is not null, else the function's name. It is not used under a job card: a call there signs the hash of its own arguments."
             },
             {
               "signature": "public var amount: String?",
@@ -14626,7 +14719,7 @@
             },
             {
               "signature": "public var parentCredential: String?",
-              "summary": ""
+              "summary": "The grant, or grant chain, to sign under, as JSON. Left out, it is the one the agent holds (a helper's), else the one VOUCH_GRANT names. A call the job card does not allow does not run."
             },
             {
               "signature": "public var validSeconds: Int?",
@@ -14638,11 +14731,17 @@
             },
             {
               "signature": "public var postQuantum: Bool",
-              "summary": "Sign each call with the post-quantum keys too. Default: true. False signs with the Ed25519 key alone, as an identity with no ML-DSA key, or one whose key is held elsewhere, must."
+              "summary": "Sign each call with the post-quantum keys too. Default: true. False signs with the Ed25519 key alone, as an identity with no ML-DSA key, or one whose key is held elsewhere, must. Left out, so does a call under a job card by an agent `helper` made."
             },
             {
-              "signature": "public init(target: String? = nil, resource: String? = nil, amount: String? = nil, parentCredential: String? = nil, validSeconds: Int? = nil, onSigned: ((String, String) -> Void)? = nil, postQuantum: Bool = true)",
-              "summary": ""
+              "signature": "public var `guard`: Guard?",
+              "summary": "A guard that checks each call under a job card right here, after it is signed and before the function runs, so the card's limits hold for a function in this process. Leave it out when a server with its own guard checks the call: it would be counted twice. New in 5.1.0.",
+              "newIn": "5.1.0"
+            },
+            {
+              "signature": "public init(target: String? = nil, resource: String? = nil, amount: String? = nil, parentCredential: String? = nil, validSeconds: Int? = nil, onSigned: ((String, String) -> Void)? = nil, postQuantum: Bool? = nil)",
+              "summary": "",
+              "newIn": "5.1.0"
             }
           ],
           "file": "sdks/swift/Sources/VouchCore/McpCall.swift"
@@ -18302,8 +18401,8 @@
           "file": "sdks/swift/Sources/VouchCore/VouchRobotics.swift"
         }
       ],
-      "memberCount": 1118,
-      "undocumented": 291
+      "memberCount": 1122,
+      "undocumented": 290
     }
   ],
   "released": {

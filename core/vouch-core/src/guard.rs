@@ -599,6 +599,12 @@ struct Call<'a> {
     session_proof: Option<&'a Value>,
     /// The server looked which workload is calling, whatever it found.
     peer_read: bool,
+    /// The names of the arguments the tool takes, when the server knows them:
+    /// a call under a job card is held to them.
+    takes: Option<&'a Value>,
+    /// The tool takes arguments that `takes` does not list too, or nobody
+    /// knows which it takes.
+    takes_any: bool,
 }
 
 impl<'a> Call<'a> {
@@ -622,6 +628,8 @@ impl<'a> Call<'a> {
                 "spiffeBinding",
                 "sessionProof",
                 "peerRead",
+                "takes",
+                "takesAny",
             ],
         )?;
         let text = |name: &str| match members.contains_key(name) {
@@ -650,6 +658,8 @@ impl<'a> Call<'a> {
             spiffe_binding: members.get("spiffeBinding").filter(|v| !v.is_null()),
             session_proof: members.get("sessionProof").filter(|v| !v.is_null()),
             peer_read: flag("peerRead", false)?,
+            takes: members.get("takes").filter(|v| !v.is_null()),
+            takes_any: flag("takesAny", false)?,
         })
     }
 }
@@ -1525,6 +1535,8 @@ impl<'a> Check<'a> {
                 "target": asked_target,
                 "resource": resource,
                 "arguments": job.arguments,
+                "takes": self.call.takes,
+                "takesAny": self.call.takes_any,
             });
             // `credential.requirePostQuantumJobCards`: the owners pinned with
             // an ML-DSA key, each with that key.

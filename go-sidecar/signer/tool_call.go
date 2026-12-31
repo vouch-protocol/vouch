@@ -124,6 +124,7 @@ func (g *Guard) CheckToolCall(params any, opts ToolCallOptions) ToolCallDecision
 	args := callArguments{sent: read.arguments, resource: opts.Resource, amount: opts.Amount, problem: read.problem}
 	schema := readSchema(opts.InputSchema)
 	args.defaults, args.names = schema.defaults, schema.names
+	call.takes, call.takesAny = schema.takes, schema.takesAny
 	if args.problem == nil {
 		args.problem = schema.problem
 	}
@@ -553,6 +554,10 @@ var errSchema = errors.New("the tool's input schema is not a JSON object")
 type inputSchema struct {
 	defaults map[string]any // of each argument that has one
 	names    []string       // of them all, nil when the schema lists none
+	// takes is the same names, never nil for a schema that can be read.
+	// takesAny: the tool takes others too, or there is no schema to say.
+	takes    []string
+	takesAny bool
 	// ownCredential: the tool takes an argument named "credential" for itself,
 	// as any schema that lists one says, as in Python and the core.
 	ownCredential bool
@@ -561,7 +566,7 @@ type inputSchema struct {
 
 func readSchema(schema any) inputSchema {
 	if schema == nil {
-		return inputSchema{}
+		return inputSchema{takesAny: true}
 	}
 	text, err := jsonText(schema)
 	if err != nil {
@@ -572,7 +577,7 @@ func readSchema(schema any) inputSchema {
 		return inputSchema{problem: errSchema}
 	}
 	properties, _ := whole["properties"].(map[string]any)
-	out := inputSchema{defaults: map[string]any{}}
+	out := inputSchema{defaults: map[string]any{}, takes: []string{}}
 	for name, value := range properties {
 		field, _ := value.(map[string]any)
 		if name == credentialArgument {
@@ -580,8 +585,15 @@ func readSchema(schema any) inputSchema {
 			continue
 		}
 		out.names = append(out.names, name)
+		out.takes = append(out.takes, name)
 		if field["default"] != nil {
 			out.defaults[name] = field["default"]
+		}
+	}
+	for _, name := range []string{"additionalProperties", "patternProperties", "$ref", "allOf", "anyOf", "oneOf"} {
+		// {} as additionalProperties takes anything, as true does.
+		if said := whole[name]; said != nil && said != false {
+			out.takesAny = true
 		}
 	}
 	return out
