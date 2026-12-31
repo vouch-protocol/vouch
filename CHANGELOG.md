@@ -17,10 +17,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Check an agent card as the text you received.** `check_agent_card` in Python and `checkAgentCard` in TypeScript now take the text of the response, as the other languages do. An A2A library may write the card in another way when it reads it first.
 - **A gRPC address on an agent card.** An interface whose `protocolBinding` is `GRPC` may now give a host and a port, such as `agents.acme.com:443`, the way A2A writes it.
 - **[A guide to the A2A extension](docs/interop/a2a-extension-v1.md).** It shows how to sign a card, and how to send a signed call in an A2A message, with an example you can run.
+- **Check HTTP requests in every language (new in 5.1.0).** A server in Go, Rust, C++, .NET, Java or Swift can now check a request before the handler runs, as Python and TypeScript servers already do. The request must bring a credential for this action and this exact request. For example, in Go: `signer.NewHTTPGuard(gate).Protect(handler, signer.HTTPRoute{Action: "charge"})`. It can also read which workload is calling from the client certificate your TLS layer checked.
 - **A guide for LangChain and LangGraph, with examples you can run.** It shows how to sign tool calls, ask a person before one exact call, and share one limit between helpers (`docs/interop/langchain-middleware.md`).
 - **Fifteen new demos on the website.** Try spending limits, payment checks, signed media, outcome evidence, `vouch trifecta`, robot checks and more. Each one runs the Vouch Protocol core in your browser.
 - **More guides, answers and examples.** The FAQ, help pages, README, Tools page and AI assistant files now cover job cards for swarms, budgets, payment checks, reputation, key recovery, Gemini Robotics checks and the other features that were hard to find.
 - **TypeScript users can import the Amnesia bridge.** Write `import { attestDecision } from '@vouch-protocol-official/sdk/integrations/amnesia'` to sign each allow or block decision as a record anyone can check.
+
+### Changed
+
+- **Tighter checks on HTTP requests, in every language.** Write and sign a request like this, or the guard refuses it:
+  - Say where a request's amount is: `amount="body:total"`, `amount="path:total"` or `amount="query:total"`. Write the place your handler reads. A plain `total` works as before: it is a path parameter, a query parameter that a FastAPI route declares, or a member of the JSON body. On a GET that reads the query by hand, it is in the query. When the guard reads a plain name outside the path, it logs where it read it and what to write, once for each action and place. A FastAPI route that declares `total` says the place itself, so nothing is logged there.
+  - If a POST reads its amount from the query by hand, write `amount="query:total"`. A plain `total` is not looked for there. When the guard does not find a plain name, its log says where it looked and what to write.
+  - A request says its amount once. If it also says `Total`, `[total]` or `order.total`, or says it in a form beside the URL, it is refused.
+  - Beside an amount in the URL, send JSON, a form or no body. An upload, XML or a compressed body is refused there. If the route never reads the amount from its body, set `bodyHasNoAmount` (`body_has_no_amount` in Python, Rust and C++), and any body is fine. In TypeScript, do the same when something reads the body before the guard, or call `checkRequest` first.
+  - If your server unpacks compressed bodies before the guard, have it drop the `Content-Encoding` header too.
+  - In a path, write a percent sign as `%25`, and start no part of it with `;`. On a route with an amount, write a percent sign as `%25` in the query too, and a `;` as `%3B`.
+  - Leave out headers such as `X-HTTP-Method-Override`, or have them name the request's own method. If your app uses one to change the method, let that code run before the guard, and sign for the method it gives.
+  - On a route with an amount, send at most 500 fields in the query, and at most 500 in a form. Some servers stop reading after a number of them.
+  - On a route with an amount, send a GET without a body.
+  - In .NET and Java, on a route whose resource names a path parameter such as `{id}`, leave a field called `id` out of the form, or give it the same value. An upload may hold a photo or any other file, as long as the whole upload fits in `credential.maxBytes`. Send its `id` part in UTF-8. ASP.NET Core and Spring can take the field and not the path. In Java, this counts for the query too. If your handler reads the path only, set `PathOnly` (`pathOnly(true)` in Java).
+  - Send one `Content-Type` header.
+  - Behind a router that takes a prefix off, such as `/admin`, sign for the whole path the client asks for: `/admin/x`, and not `/x`.
+  - A request that says it has a body is refused when the body does not reach the guard.
+- **More JSON bodies count for an amount.** The guard now reads an amount from a `text/json` body, and from JSON that starts with a byte order mark.
+- **Every language reads the addresses in an agent card the same way.** The provider's website, the documents and the icon may be on any host only in the member A2A gives them, with that exact name. For example, an address in `provider.url` may be anybody's, and one in `Provider.url` has to be the signer's. An interface's `tenant` has to be one plain name, such as `t1`. A `did:web` with no path speaks for every path on its host.
+- **`vouch grade` checks that a card is the one that was signed.** A card that was changed after signing now shows as `declared`, no longer as `verified`. Sign the card again after each change.
 
 ### Fixed
 
@@ -40,11 +61,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **An orbit that cannot be worked out is always refused with `RoboticsError` in Python.** For a very fast escape path, `propagate_two_body` could raise `OverflowError` or `ValueError` instead. In every language, a state with no finite answer now gives an error.
 - **Python's exact maths is safe to use from many threads at once.** Two threads could sometimes stop with "dictionary changed size during iteration".
 - **A vitals quorum takes only ordinary numbers.** Weights and the threshold must be above zero and finite. Anything else now gives a clear `QuorumError` when you set the quorum up.
-
-### Changed
-
-- **Every language reads the addresses in an agent card the same way.** The provider's website, the documents and the icon may be on any host only in the member A2A gives them, with that exact name. For example, an address in `provider.url` may be anybody's, and one in `Provider.url` has to be the signer's. An interface's `tenant` has to be one plain name, such as `t1`. A `did:web` with no path speaks for every path on its host.
-- **`vouch grade` checks that a card is the one that was signed.** A card that was changed after signing now shows as `declared`, no longer as `verified`. Sign the card again after each change.
 
 ### Good to know
 

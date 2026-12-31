@@ -229,6 +229,39 @@ agent.StopHeartbeats()
 
 A vitals service never gives a pass to a heartbeat from its own DID or key, so an agent cannot vouch for itself. `signer.NewHeartbeatSession` is the step-by-step form, and `signer.CanaryChain` the chain of secrets that links one heartbeat to the next. A program that holds a `*signer.Signer` and no identity (the sidecar does, when its key lives in a cloud key service) starts its session with `signer.NewSignerHeartbeatSession`. `session.RecordCalls(endpoint, count, at)` records many calls at once, and `session.Send(target, again)` sends one heartbeat and reads the answer, as the timer does.
 
+## Check an HTTP request (new in 5.1.0)
+
+This runs on your server, before the handler. The request must bring a credential in the `Vouch-Credential` header that names this action and this exact request. It gives the same answers as the Python and TypeScript guards, and the refusal to send back (401, 403, 413 or 503).
+
+```go
+h := signer.NewHTTPGuard(gate)
+mux.Handle("POST /charge", h.Protect(chargeHandler, signer.HTTPRoute{Action: "charge"}))
+```
+
+Inside the handler, `signer.HTTPPassport(r.Context())` says who called. To answer yourself, call `h.Check(r, route)`. When TLS ends before your server, set `h.Scheme = "https"`.
+
+To hold a spending cap to what a request spends, name the amount and say where it is:
+
+```go
+// POST /pay/5: the path says it.
+mux.Handle("POST /pay/{total}", h.Protect(payHandler, signer.HTTPRoute{Action: "pay", Amount: "path:total"}))
+// POST /charge with {"total": 5}: the JSON body says it.
+mux.Handle("POST /charge", h.Protect(chargeHandler, signer.HTTPRoute{Action: "charge", Amount: "body:total"}))
+```
+
+A few things to know:
+
+- What the credential must name is the whole path the client asked for. A router that takes a prefix off, such as `/admin`, still counts: a credential for `/x` does not open `/admin/x`.
+- `path:total` is `r.PathValue("total")`, and `body:total` is a member of the JSON body. Write the place your handler reads. Plain `total` works too, and the guard then looks in the path, then in the JSON body, or in the query on a `GET`. When it reads the amount outside the path, it logs once what to write. For the query, write `query:total`, and read it with `r.URL.Query().Get("total")`. `r.FormValue` looks into a form first. A request that also says the amount somewhere else, or under a name such as `Total`, `[total]` or `order.total`, is refused.
+- On another router, set the path value before the guard: `r.SetPathValue("total", chi.URLParam(r, "total"))`.
+- Beside an amount in the URL, a body the guard cannot look into, such as an upload, is refused. Set `BodyHasNoAmount: true` when the handler never takes the amount from the body.
+- On a route with an amount, the query and a form may each have at most 500 parts, and a `GET` has no body. Some servers read no further than that.
+- In Echo, read a path value with `c.Param("id")`. `c.Bind` lets the query of a `GET`, or the body, write over it.
+- Put `Protect` on each route, inside the mux, as above. Around the whole mux, or around middleware with the mux inside, the path parameters are not there yet. Write `path:total` for an amount in the path, and the guard refuses a request it cannot read it from.
+- A resource such as `files/{path...}` could not work. `Protect` panics on it when your program starts, as the mux does for a bad pattern.
+
+To read the caller's workload from its mTLS client certificate, set `h.PeerCertificate` to a `spiffe.PeerReader` and build the guard with `signer.WithGuardPeerCheck`.
+
 ## Audit trail, history and actions that wait
 
 Keep a log where a changed or missing line shows, look back at what an agent

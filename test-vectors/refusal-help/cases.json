@@ -423,7 +423,7 @@
     {
       "reason": "credential does not match request",
       "detail": "the call's amount is not a finite number the guard can compare",
-      "help": "The amount this call spends could not be read as a plain number, so the call cannot be checked. Send the amount as a plain number, or ask the owner of this server if it already is one.",
+      "help": "The guard could not read what this call spends as one plain number where it looks: on a web route the path, then the JSON body, or the query of a GET. Send it there once as a number, or ask the owner of this server to say the place, such as path:total, query:total or body:total.",
       "code": null,
       "why": "detail"
     },
@@ -700,7 +700,7 @@
     {
       "reason": "invalid resource",
       "detail": "the request target is not a plain path and query",
-      "help": "The request's path or query is not plain: it has an empty part, or a part that is one or two dots. Ask for the plain path.",
+      "help": "The request's path or query is not plain: it has an empty part, a part that is one or two dots or starts with a semicolon, or a percent sign without two hex digits after it. Ask for the plain path, and write a percent sign as %25.",
       "code": null,
       "why": "detail"
     },
@@ -708,6 +708,41 @@
       "reason": "invalid resource",
       "detail": "a request with this method must be sent without a body",
       "help": "This route signs no body for this method, and the request sent one. Send the request without a body.",
+      "code": null,
+      "why": "detail"
+    },
+    {
+      "reason": "invalid resource",
+      "detail": "the request's body did not reach the guard",
+      "help": "The request says it has a body, or the route needs one, and the guard got none or only a part of it. Send the whole body, and on the server let nothing read it before the guard.",
+      "code": null,
+      "why": "detail"
+    },
+    {
+      "reason": "invalid resource",
+      "detail": "the guard cannot look for the amount in a body of this type",
+      "help": "The guard counts an amount here and cannot look into a body of this type for another one. Send JSON (application/json) or no body, or ask the owner of this server to set bodyHasNoAmount (body_has_no_amount) if the route never takes the amount from its body.",
+      "code": null,
+      "why": "detail"
+    },
+    {
+      "reason": "invalid resource",
+      "detail": "the request's query or form has more than 500 parts",
+      "help": "This route counts an amount, and some servers stop reading a query or a form after a number of fields. Send at most 500 parts in each.",
+      "code": null,
+      "why": "detail"
+    },
+    {
+      "reason": "invalid resource",
+      "detail": "a query or form field of the request may change what its path names",
+      "help": "The path names what the request acts on, and a field of its query or form has the same name and another value, or the guard cannot read the form. Leave that field out, or ask the owner of this server to set PathOnly (pathOnly) if the handler reads the path only.",
+      "code": null,
+      "why": "detail"
+    },
+    {
+      "reason": "invalid resource",
+      "detail": "a header of the request names another method than its own",
+      "help": "The request carries a header such as X-HTTP-Method-Override that names another method than its own. Send the request with the method you mean, and leave that header out.",
       "code": null,
       "why": "detail"
     },
