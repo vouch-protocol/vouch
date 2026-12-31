@@ -183,7 +183,7 @@ describe('budgets', () => {
     const hex = '0123456789abcdef';
     // The second is the name that version 5.0.0 gave.
     const left = [`${path}.${process.pid}.${hex}.new`, `${path}.${hex}.new`];
-    const kept = [`${path}.2147483646.${hex}.new.txt`, `${path}.x.${hex}.new`, `${path}.${hex.toUpperCase()}.new`];
+    const kept = [`${path}.2147483646.${hex}.new.txt`, `${path}.x.${hex}.new`, `${path}.FEDCBA9876543210.new`];
     for (const name of [...left, ...kept]) writeFileSync(name, '');
     expect(new FileLimitStore(path).swap('k', null, 'one')).toBe(true);
     for (const name of left) expect(existsSync(name)).toBe(false);
