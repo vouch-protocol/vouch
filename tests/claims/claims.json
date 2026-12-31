@@ -100,6 +100,18 @@
       ]
     },
     {
+      "id": "cl-aat-pop-share-full-code",
+      "source": "CHANGELOG.md",
+      "text": "**A full share says so.** When a share is full, the bridge refuses with `aat_pop_share_full`, not `aat_step_7i`.",
+      "tests": [
+        "integrations/aat/tests/test_aat_pop_replay.py::test_a_full_share_and_a_replay_are_told_apart",
+        "integrations/aat/tests/test_aat_pop_replay.py::test_each_full_share_names_its_setting"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
       "id": "cl-grant-expired-says-when",
       "source": "CHANGELOG.md",
       "text": "**A grant that has ended now says when, and what to do.** For example: `Delegation refused: the parent grant has expired.",
@@ -598,6 +610,17 @@
       ]
     },
     {
+      "id": "cl-aat-verify-presentation-no-store-refused",
+      "source": "CHANGELOG.md",
+      "text": "**Give `verify_presentation` a proof memory.** If you call `integrations.aat.verify_presentation` yourself with no `replay_store`, every call is now refused at step 7i.",
+      "tests": [
+        "integrations/aat/tests/test_aat_pop_replay.py::test_verify_presentation_needs_a_store_to_track_replays"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
       "id": "cl-go-seed-only-identity-refuses-post-quantum",
       "source": "CHANGELOG.md",
       "text": "**Go: an identity opened from a seed with no post-quantum key says so.** `LoadAgentIdentity` with a seed and no saved post-quantum key now refuses a post-quantum signature with a clear message and the command that adds a key, `vouch init --add-post-quantum-key`.",
@@ -782,6 +805,19 @@
       "languages": [
         "python",
         "rust"
+      ]
+    },
+    {
+      "id": "cl-aat-pop-replay-refused-by-default",
+      "source": "CHANGELOG.md",
+      "text": "**The AAT bridge accepts each proof of possession once, by default.** Send the same signed proof twice and the second call is refused with `aat_step_7i`, before it uses any of the job's allowance.",
+      "tests": [
+        "integrations/aat/tests/test_aat_pop_replay.py::test_the_policy_tracks_pop_jti_by_default",
+        "integrations/aat/tests/test_aat_pop_replay.py::test_the_bridge_refuses_a_replayed_pop_by_default",
+        "integrations/aat/tests/test_aat_pop_replay.py::test_a_replay_is_refused_before_the_job_allowance_is_spent"
+      ],
+      "languages": [
+        "python"
       ]
     },
     {
@@ -2229,6 +2265,19 @@
       ]
     },
     {
+      "id": "cl-aat-pop-per-holder-cap",
+      "source": "CHANGELOG.md",
+      "text": "A holder that sends more is refused until its older proofs run out, and every other holder carries on.",
+      "tests": [
+        "integrations/aat/tests/test_aat_pop_replay.py::test_one_holder_at_its_cap_is_refused_and_others_go_on",
+        "integrations/aat/tests/test_aat_pop_replay.py::test_an_honest_holder_passes_while_another_is_at_its_cap",
+        "integrations/aat/tests/test_aat_pop_replay.py::test_verify_presentation_counts_each_holder_on_its_own"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
       "id": "cl-129-a-key-file-is-held-to-the-policy-file-s-rule-a-f",
       "source": "CHANGELOG.md",
       "text": "A key file is held to the policy file's rule: a file that anyone other than its owner can change is refused, with group write allowed only on the owner's private group.",
@@ -2759,6 +2808,19 @@
       ]
     },
     {
+      "id": "cl-aat-pop-older-than-forgotten-refused",
+      "source": "CHANGELOG.md",
+      "text": "A proof older than the ones already let go is refused too.",
+      "tests": [
+        "integrations/aat/tests/test_aat_pop_replay.py::test_a_forgotten_pop_replayed_later_is_still_refused",
+        "integrations/aat/tests/test_aat_pop_replay.py::test_a_new_pop_older_than_one_let_go_is_refused",
+        "integrations/aat/tests/test_aat_pop_replay.py::test_the_bridge_refuses_a_new_pop_older_than_one_let_go"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
       "id": "cl-20-a-proof-that-carries-an-context-is-accep",
       "source": "CHANGELOG.md",
       "text": "A proof that carries an `@context` is accepted only when the document's `@context` starts with every value of the proof's, in the same order; any other proof `@context` is refused.",
@@ -2939,6 +3001,18 @@
       "languages": [
         "python",
         "typescript"
+      ]
+    },
+    {
+      "id": "cl-aat-pop-replay-still-7i",
+      "source": "CHANGELOG.md",
+      "text": "A replayed proof is still refused with `aat_step_7i`.",
+      "tests": [
+        "integrations/aat/tests/test_aat_pop_replay.py::test_a_full_share_and_a_replay_are_told_apart",
+        "integrations/aat/tests/test_aat_pop_replay.py::test_the_bridge_refuses_a_replayed_pop_by_default"
+      ],
+      "languages": [
+        "python"
       ]
     },
     {
@@ -3614,6 +3688,17 @@
       ]
     },
     {
+      "id": "cl-aat-pop-tree-share-refused",
+      "source": "CHANGELOG.md",
+      "text": "A tree that sends more is refused until its older proofs run out, and tokens from other root tokens carry on.",
+      "tests": [
+        "integrations/aat/tests/test_aat_pop_replay.py::test_fresh_delegated_keys_never_get_past_the_trees_share"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
       "id": "cl-40-a-trust-value-that-is-not-a-finite-number-is-ref",
       "source": "CHANGELOG.md",
       "text": "A trust value that is not a finite number is refused (`TrustEntropyError` in Python).",
@@ -3907,6 +3992,17 @@
         "rust",
         "typescript",
         "go"
+      ]
+    },
+    {
+      "id": "cl-aat-pop-tree-share-fresh-keys",
+      "source": "CHANGELOG.md",
+      "text": "All the tokens made from one root token share at most 10,000 (`max_per_tree=...`), so making fresh keys and handing a token to each never gets past that.",
+      "tests": [
+        "integrations/aat/tests/test_aat_pop_replay.py::test_fresh_delegated_keys_never_get_past_the_trees_share"
+      ],
+      "languages": [
+        "python"
       ]
     },
     {
@@ -5508,6 +5604,17 @@
       "tests": [
         "tests/test_verify_applies_rules.py::test_rules_dict_and_file_give_the_same_answer",
         "tests/test_verify_applies_rules.py::test_the_readme_example_refuses_what_the_rules_do_not_allow"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
+      "id": "cl-aat-verify-presentation-needs-store",
+      "source": "CHANGELOG.md",
+      "text": "If you call `verify_presentation` yourself, pass `replay_store=PopReplayStore()`, or it refuses at step 7i.",
+      "tests": [
+        "integrations/aat/tests/test_aat_pop_replay.py::test_verify_presentation_needs_a_store_to_track_replays"
       ],
       "languages": [
         "python"
@@ -9514,6 +9621,18 @@
       ],
       "languages": [
         "go",
+        "python"
+      ]
+    },
+    {
+      "id": "cl-aat-pop-store-full-refuses",
+      "source": "CHANGELOG.md",
+      "text": "When that many are still in their window, a new proof is refused until older ones run out.",
+      "tests": [
+        "integrations/aat/tests/test_aat_pop_replay.py::test_a_full_store_refuses_rather_than_forgets",
+        "integrations/aat/tests/test_aat_pop_replay.py::test_a_full_bridge_store_refuses_new_pops_until_old_ones_expire"
+      ],
+      "languages": [
         "python"
       ]
     },

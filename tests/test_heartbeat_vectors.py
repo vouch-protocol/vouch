@@ -85,12 +85,16 @@ def no_network(monkeypatch: Any) -> None:
 @pytest.mark.parametrize("path,name", _each(*VITALS_FILES))
 def test_the_vitals_answers_as_the_vector_says(path: str, name: str) -> None:
     case = _cases(path)[name]
-    with gen.pinned(), gen.vitals_of(case) as (vitals, _):
-        for number, step in enumerate(case["steps"]):
-            gen.CLOCK.now = parse_protocol_time(step["now"])
-            got = _plain(gen._run_event(vitals, step["event"]))
-            want = {k: step[k] for k in ("expect", "session", "lineage") if k in step}
-            assert got == want, f"{name}, step {number}"
+    keys = ("expect", "session", "lineage", "lineageTimes")
+    with gen.pinned():
+        # The vitals service starts at the time of the first step.
+        gen.CLOCK.now = parse_protocol_time(case["steps"][0]["now"])
+        with gen.vitals_of(case) as (vitals, _):
+            for number, step in enumerate(case["steps"]):
+                gen.CLOCK.now = parse_protocol_time(step["now"])
+                got = _plain(gen._run_event(vitals, step["event"]))
+                want = {k: step[k] for k in keys if k in step}
+                assert got == want, f"{name}, step {number}"
 
 
 def test_a_full_store_of_live_sessions_refuses_a_newcomer() -> None:

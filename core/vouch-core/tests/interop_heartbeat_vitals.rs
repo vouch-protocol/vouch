@@ -98,6 +98,20 @@ fn lineage_view(view: &Value) -> Value {
     out
 }
 
+/// When the chain head's session started and last beat, as kept with
+/// lapseRequiresReset (checked here only: the SDKs leave it out).
+fn lineage_times(view: &Value) -> Map<String, Value> {
+    let mut out = Map::new();
+    if let Some(h) = view["head"].as_object() {
+        for k in ["at", "seen"] {
+            if let Some(v) = h.get(k) {
+                out.insert(k.into(), v.clone());
+            }
+        }
+    }
+    out
+}
+
 fn answer_view(answer: &Value, quorum: bool) -> Value {
     let evidence: Vec<Value> = answer["evidence"]
         .as_array()
@@ -182,6 +196,10 @@ fn play(case: &Value) -> Result<(), String> {
                     got.insert("session".into(), session_view(&state["session"]));
                     let view = played.step(now, json!({"type": "lineage", "did": did}));
                     got.insert("lineage".into(), lineage_view(&view));
+                    let times = lineage_times(&view);
+                    if !times.is_empty() {
+                        got.insert("lineageTimes".into(), Value::Object(times));
+                    }
                 }
             }
             "authorityState" => {
@@ -203,7 +221,7 @@ fn play(case: &Value) -> Result<(), String> {
             other => return Err(format!("{name}: unknown event {other}")),
         }
         let mut want = Map::new();
-        for k in ["expect", "session", "lineage"] {
+        for k in ["expect", "session", "lineage", "lineageTimes"] {
             if let Some(v) = step.get(k) {
                 want.insert(k.into(), v.clone());
             }
