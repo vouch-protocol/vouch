@@ -61,6 +61,8 @@ describe('shared vectors', () => {
         sampleRate: c.request.sampleRate,
       });
       expect(found.payloadHash).toBe((answer as { payloadHash: string }).payloadHash);
+      // The very same samples on every platform.
+      expect(media.computeFileDigest(data!)).toBe(c.markedDigest);
     }
   });
 });

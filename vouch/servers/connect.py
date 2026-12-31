@@ -1285,6 +1285,7 @@ async def serve(connection: Mapping[str, Any], signer: CallSigner) -> bool:
     # An AI assistant that closes ends this process, some half a second after the
     # first sign. The program this started has to end first, or it stays behind.
     ending = anyio.CancelScope()
+    loop = asyncio.get_running_loop()
 
     def end() -> None:
         from mcp.client import stdio
@@ -1293,10 +1294,13 @@ async def serve(connection: Mapping[str, Any], signer: CallSigner) -> bool:
         # its work at the end has that long.
         stdio.PROCESS_TERMINATION_TIMEOUT = 0.2
         ending.cancel()
+        # The library can wait without end for a program that has stopped, when
+        # much of what it wrote was never read. By now it has had its time.
+        loop.call_later(5, os._exit, 0)
 
     with contextlib.suppress(AttributeError, NotImplementedError, RuntimeError, ValueError):
         for one in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):  # Windows has no such thing
-            asyncio.get_running_loop().add_signal_handler(one, end)
+            loop.add_signal_handler(one, end)
     try:
         async with open_server(connection) as (messages, stream):
             with ending:

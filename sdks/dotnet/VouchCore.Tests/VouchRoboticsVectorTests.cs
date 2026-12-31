@@ -247,7 +247,8 @@ public class VouchRoboticsVectorTests
             var want = c["expect"];
             bool ok = fn == "validate_safety_summary" || fn == "verify_chain_against_head"
                 ? got is JsonObject go && Same(go["ok"], want!["ok"], 0)
-                : Same(got, want, tol);
+                // An `exact` case's number decides something: no tolerance.
+                : Same(got, want, c["exact"]?.GetValue<bool>() == true ? 0 : tol);
             if (!ok) failures.Add($"{c["name"]}: got {got?.ToJsonString() ?? "null"}");
         }
         Assert.True(failures.Count == 0, $"{failures.Count} cases differ:\n" + string.Join("\n", failures));

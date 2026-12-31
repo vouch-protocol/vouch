@@ -30,6 +30,7 @@ import math
 from dataclasses import dataclass
 from typing import Any, Dict, List, Optional, Sequence
 
+from vouch import _steady_math
 from vouch.profiles.pacing._common import (
     PacingError,
     base_credential,
@@ -78,7 +79,7 @@ def required_steps(increment: float, parameters: Optional[Dict[str, Any]] = None
     if base < 0 or per_unit < 0 or exponent < 0 or ceiling < base:
         raise PacingError("delay parameters must be non-negative with maxSteps >= baseSteps")
     delta = max(0.0, float(increment))
-    steps = base + int(per_unit * (delta**exponent))
+    steps = base + int(per_unit * _steady_math.pow(delta, exponent))
     return min(steps, ceiling)
 
 

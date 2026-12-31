@@ -936,7 +936,7 @@ A few things to know:
 - Read JSON with \`vouch_core::nesting::parse\`. It refuses anything nested more than 32 levels deep.
 - Give the main stack about 48 KiB.
 
-Some parts stay in the full build and return an error on a board: random numbers, the system clock, reading gzip status lists, and some advanced math. Writing a status list works on a board too. The [microcontroller guide](https://github.com/vouch-protocol/vouch/blob/main/docs/microcontrollers.md) has the full list, the measured stack and flash sizes, and a small example that builds for both chips.
+Some parts stay in the full build and return an error on a board: random numbers, the system clock and reading gzip status lists. From 5.1.0, the maths behind fading trust, orbit positions and radio beam checks runs on a board too, with the same answer as on every other platform. Writing a status list works on a board too. The [microcontroller guide](https://github.com/vouch-protocol/vouch/blob/main/docs/microcontrollers.md) has the full list, the measured stack and flash sizes, and a small example that builds for both chips.
 `,
       },
       {

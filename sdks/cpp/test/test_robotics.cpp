@@ -11,7 +11,9 @@
 // sidecar interop tests do.
 
 #include <cassert>
+#include <cctype>
 #include <cstdio>
+#include <cstdlib>
 #include <fstream>
 #include <sstream>
 #include <string>
@@ -352,6 +354,35 @@ static std::string compact(const std::string& s) {
   return out;
 }
 
+// Whether two compact JSON texts are the same, reading each number in them
+// as a double and comparing to the last bit (Python writes 1e-08 where the
+// core writes 1e-8).
+static bool same_json_numbers(const std::string& a, const std::string& b) {
+  size_t i = 0, j = 0;
+  auto starts_number = [](const std::string& s, size_t k) {
+    return k < s.size() && (std::isdigit(static_cast<unsigned char>(s[k])) ||
+                            (s[k] == '-' && k + 1 < s.size() &&
+                             std::isdigit(static_cast<unsigned char>(s[k + 1]))));
+  };
+  while (i < a.size() && j < b.size()) {
+    if (starts_number(a, i) && starts_number(b, j)) {
+      char* ea = nullptr;
+      char* eb = nullptr;
+      double x = std::strtod(a.c_str() + i, &ea);
+      double y = std::strtod(b.c_str() + j, &eb);
+      if (x != y) return false;
+      i = static_cast<size_t>(ea - a.c_str());
+      j = static_cast<size_t>(eb - b.c_str());
+    } else if (a[i] == b[j]) {
+      i++;
+      j++;
+    } else {
+      return false;
+    }
+  }
+  return i == a.size() && j == b.size();
+}
+
 static std::string read_file(const char* path) {
   std::ifstream in(path, std::ios::binary);
   if (!in) {
@@ -392,6 +423,11 @@ static void edge_and_binding_checks() {
       {"conditional_revocation_active", classical<r::conditional_revocation_active>, false},
       {"preserves_or_narrows", r::preserves_or_narrows, false},
       {"epoch_acceptable", r::epoch_acceptable, false},
+      {"decay_weight", r::decay_weight, false},
+      {"decay_permits", r::decay_permits, false},
+      {"within_beam", r::within_beam, false},
+      {"propagate_two_body", r::propagate_two_body, false},
+      {"reachable_two_body", r::reachable_two_body, false},
   };
   int ran = 0, agreed = 0;
   std::string edge = read_file("../../../test-vectors/robotics/edge_vector.json");
@@ -412,7 +448,8 @@ static void edge_and_binding_checks() {
           ok = (expect == "null") == (got == "null");
         }
       } else {
-        ok = got == expect;
+        // Every number to the last bit, whether alone or in an object.
+        ok = same_json_numbers(got, expect);
       }
       ran++;
       if (ok) {

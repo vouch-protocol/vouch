@@ -2584,6 +2584,182 @@
     "tier": "neutral"
    },
    "store": "settings"
+  },
+  {
+   "name": "exact power after 2640 seconds 88: boost on day 0",
+   "request": {
+    "fn": "reputation.standing",
+    "op": "boost",
+    "did": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+    "now": "2026-06-01T12:00:00Z",
+    "config": {
+     "decayRate": 0.9543399401976542,
+     "decayThresholdDays": 0
+    },
+    "amount": 50
+   },
+   "expect": {
+    "allowed": true,
+    "reasons": [],
+    "numbers": {
+     "score": 100,
+     "totalActions": 0,
+     "successRate": 0.0,
+     "lastActionAt": 1780315200
+    },
+    "tier": "exceptional"
+   },
+   "store": "exact power after 2640 seconds"
+  },
+  {
+   "name": "exact power after 2640 seconds 89: read on day 0.030555555555555555",
+   "request": {
+    "fn": "reputation.standing",
+    "op": "read",
+    "did": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+    "now": "2026-06-01T12:44:00Z",
+    "config": {
+     "decayRate": 0.9543399401976542,
+     "decayThresholdDays": 0
+    }
+   },
+   "expect": {
+    "allowed": true,
+    "reasons": [],
+    "numbers": {
+     "score": 95,
+     "totalActions": 0,
+     "successRate": 0.0,
+     "lastActionAt": 1780315200
+    },
+    "tier": "exceptional"
+   },
+   "store": "exact power after 2640 seconds"
+  },
+  {
+   "name": "exact power after 14100 seconds 90: boost on day 0",
+   "request": {
+    "fn": "reputation.standing",
+    "op": "boost",
+    "did": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+    "now": "2026-06-01T12:00:00Z",
+    "config": {
+     "decayRate": 0.7641186168113132,
+     "decayThresholdDays": 0
+    },
+    "amount": 50
+   },
+   "expect": {
+    "allowed": true,
+    "reasons": [],
+    "numbers": {
+     "score": 100,
+     "totalActions": 0,
+     "successRate": 0.0,
+     "lastActionAt": 1780315200
+    },
+    "tier": "exceptional"
+   },
+   "store": "exact power after 14100 seconds"
+  },
+  {
+   "name": "exact power after 14100 seconds 91: read on day 0.16319444444444445",
+   "request": {
+    "fn": "reputation.standing",
+    "op": "read",
+    "did": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+    "now": "2026-06-01T15:55:00Z",
+    "config": {
+     "decayRate": 0.7641186168113132,
+     "decayThresholdDays": 0
+    }
+   },
+   "expect": {
+    "allowed": true,
+    "reasons": [],
+    "numbers": {
+     "score": 90,
+     "totalActions": 0,
+     "successRate": 0.0,
+     "lastActionAt": 1780315200
+    },
+    "tier": "exceptional"
+   },
+   "store": "exact power after 14100 seconds"
+  },
+  {
+   "name": "a fading weight that must be exact, 207 days old",
+   "request": {
+    "fn": "reputation.score",
+    "agent": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+    "receipts": [
+     "{\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": [\"VerifiableCredential\", \"StateReceipt\"], \"id\": \"urn:uuid:00000000-0000-0000-0000-000000000016\", \"issuer\": \"did:web:bank.example\", \"validFrom\": \"2025-11-06T12:00:00Z\", \"credentialSubject\": {\"id\": \"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\", \"interactionId\": \"i-18\", \"action\": \"pay\", \"result\": \"success\"}, \"proof\": {\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": \"DataIntegrityProof\", \"cryptosuite\": \"eddsa-jcs-2022\", \"created\": \"2026-06-01T12:00:00Z\", \"verificationMethod\": \"did:web:bank.example#key-1\", \"proofPurpose\": \"assertionMethod\", \"proofValue\": \"z5Do2mLyscnf3Zk7zkq6mqwAPasm9Vkten9J75gnKWhE7ms22EayjxWj8FnQ9Cs4Jw9ZvxjLRFkLcLUQygn8SnobV\"}}"
+    ],
+    "publicKeys": {
+     "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX": "z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+     "did:web:bank.example": "z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+     "did:key:z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2": "z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2",
+     "did:web:authority.example": "z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP",
+     "did:web:ledger.example": "z6MkmtWtY63GQVBrpMyRJWEzsnxfsGkemu6CtMDwGTv4RYj2",
+     "did:key:z6Mkon22vwz9JoNpGDxCrGZRgeNFTdRTwXYYN3fvAhA3K19x": "z6Mkon22vwz9JoNpGDxCrGZRgeNFTdRTwXYYN3fvAhA3K19x",
+     "did:web:alias.example": "z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX"
+    },
+    "at": "2026-06-01T12:00:00Z",
+    "halfLifeDays": 839.3054116569132
+   },
+   "expect": {
+    "score": {
+     "version": "1.0",
+     "composite": 100.0,
+     "dimensions": {
+      "reliability": 100.0
+     },
+     "support": {
+      "reliability": 0.842862
+     },
+     "count": 1
+    },
+    "receiptCount": 1,
+    "evidenceRoot": "uSH34BCz1LWi0lsd9KLGYUFuoiK7hKmMLKB0IPha4BlY",
+    "leftOut": []
+   }
+  },
+  {
+   "name": "a fading weight that must be exact, 386 days old",
+   "request": {
+    "fn": "reputation.score",
+    "agent": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+    "receipts": [
+     "{\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": [\"VerifiableCredential\", \"StateReceipt\"], \"id\": \"urn:uuid:00000000-0000-0000-0000-000000000017\", \"issuer\": \"did:web:bank.example\", \"validFrom\": \"2025-05-11T12:00:00Z\", \"credentialSubject\": {\"id\": \"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\", \"interactionId\": \"i-19\", \"action\": \"pay\", \"result\": \"success\"}, \"proof\": {\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": \"DataIntegrityProof\", \"cryptosuite\": \"eddsa-jcs-2022\", \"created\": \"2026-06-01T12:00:00Z\", \"verificationMethod\": \"did:web:bank.example#key-1\", \"proofPurpose\": \"assertionMethod\", \"proofValue\": \"z6gS2su3aQXrMko2uD6HkaAoHLoAXhtHu2TgRkPf6AA2Zm47PXvT77GqFR9BiQ9q1RkNp599PWRGMecDNhUXBe9v\"}}"
+    ],
+    "publicKeys": {
+     "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX": "z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+     "did:web:bank.example": "z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+     "did:key:z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2": "z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2",
+     "did:web:authority.example": "z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP",
+     "did:web:ledger.example": "z6MkmtWtY63GQVBrpMyRJWEzsnxfsGkemu6CtMDwGTv4RYj2",
+     "did:key:z6Mkon22vwz9JoNpGDxCrGZRgeNFTdRTwXYYN3fvAhA3K19x": "z6Mkon22vwz9JoNpGDxCrGZRgeNFTdRTwXYYN3fvAhA3K19x",
+     "did:web:alias.example": "z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX"
+    },
+    "at": "2026-06-01T12:00:00Z",
+    "halfLifeDays": 1682.0666736918806
+   },
+   "expect": {
+    "score": {
+     "version": "1.0",
+     "composite": 100.0,
+     "dimensions": {
+      "reliability": 100.0
+     },
+     "support": {
+      "reliability": 0.852943
+     },
+     "count": 1
+    },
+    "receiptCount": 1,
+    "evidenceRoot": "uug9nfkK0zL9K5ArPvSQzJC46Umd66NDj7rF2sMlOM9E",
+    "leftOut": []
+   }
   }
  ]
 }

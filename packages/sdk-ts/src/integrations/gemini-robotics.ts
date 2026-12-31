@@ -1441,10 +1441,15 @@ export class RobotTools {
     if (typeof value === 'string') return args[value];
     if (Array.isArray(value)) {
       const parts = value.map((n) => args[n]);
-      if (!parts.every(finite)) return Number.NaN;
+      // A size below zero is refused with the same words as one that is not
+      // finite, in every language. NaN and Infinity cannot go to the core as
+      // JSON, so this stands for them.
+      const NO_SIZE = -1;
+      if (!parts.every(finite)) return NO_SIZE;
       let sum = 0;
-      for (const p of parts as number[]) sum += p ** 2;
-      return Math.sqrt(sum);
+      // p * p, added in turn, as the core does: `**` may be the last digit off.
+      for (const p of parts as number[]) sum += p * p;
+      return Number.isFinite(sum) ? Math.sqrt(sum) : NO_SIZE;
     }
     return value;
   }
