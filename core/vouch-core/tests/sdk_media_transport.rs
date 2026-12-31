@@ -63,7 +63,7 @@ fn every_vector_answers_as_the_reference_did() {
             count += 1;
         }
     }
-    assert_eq!(count, 81);
+    assert_eq!(count, 100);
 }
 
 #[test]

@@ -87,7 +87,7 @@ class MediaTransportTest {
                 assertEquals(c.get("markedDigest"), VouchMedia.computeFileDigest(data), name);
             }
         }
-        assertEquals(81, count);
+        assertEquals(100, count);
     }
 
     private static Map<String, Object> agent() {
