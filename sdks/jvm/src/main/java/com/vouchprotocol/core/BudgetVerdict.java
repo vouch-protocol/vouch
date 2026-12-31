@@ -3,7 +3,7 @@ package com.vouchprotocol.core;
 import java.util.List;
 import java.util.Map;
 
-/** Whether a payment is within a budget (new in the next release). */
+/** Whether a payment is within a budget (new in 5.0.0). */
 public final class BudgetVerdict {
     private final boolean allowed;
     private final List<String> reasons;

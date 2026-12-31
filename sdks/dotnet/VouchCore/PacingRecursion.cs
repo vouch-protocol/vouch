@@ -6,7 +6,7 @@ namespace VouchProtocol.Core;
 
 // The core's pacing.recursion rules: how many steps an artifact is from a person.
 // Records and nested values are JSON text, named as in the Python SDK. An argument left null
-// is left out. Anything thrown means refuse. New in the next release.
+// is left out. Anything thrown means refuse. New in 5.0.0.
 public static partial class Pacing
 {
     /// <summary>An authorship record, signed by its author.</summary>

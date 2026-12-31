@@ -3,8 +3,8 @@
  * WebAssembly: an owner, a vitals service, a guard, a shared job counter, a
  * lead agent and 20 helpers. Nothing here decides anything itself. The core
  * suggests and draws the card (jobRules job.suggest, job.show, job.issue),
- * signs every card, grant and call (issueCredential), builds and signs each
- * heartbeat (heartbeatRules agentStart and agentStep, ed25519Sign), checks it
+ * signs every card, grant and call with Ed25519 and ML-DSA (issueCredential),
+ * builds and signs each heartbeat (heartbeatRules agentStart and agentStep, ed25519Sign), checks it
  * and makes the live pass (heartbeatRules vitalsStart and vitalsStep), checks
  * each call as a guard does (verifyDecision, guardSessionRefusal, then
  * job.check, job.takeStep and job.answer), and signs and checks the owner's
@@ -18,7 +18,7 @@
  * Every time the core is asked about goes in as `now`.
  */
 
-import type { Core, Identity, Json } from '../_shared/wasm';
+import { KEY_CALLS, bothKeys, mldsaKeysOf, newIdentity, type Core, type Identity, type Json } from '../_shared/wasm';
 
 export type SwarmCore = Core & {
   ed25519Sign: (seedB64: string, messageB64: string) => string;
@@ -30,7 +30,7 @@ export type SwarmCore = Core & {
 
 /** The calls this demo makes. The page says so and runs nothing when one is missing. */
 export const NEEDS = [
-  'generateEd25519',
+  ...KEY_CALLS,
   'issueCredential',
   'verifyDecision',
   'jobRules',
@@ -60,16 +60,10 @@ export const SKEW_SECONDS = 30;
 /** The trust a routine call needs, as the policy default. */
 export const ROUTINE_THRESHOLD = 0.5;
 
-type FullIdentity = Identity & { multikey: string };
-
 const iso = (ms: number) => new Date(ms).toISOString().replace(/\.\d{3}Z$/, 'Z');
 
 function hexOf(b64: string): string {
   return Array.from(atob(b64), (c) => c.charCodeAt(0).toString(16).padStart(2, '0')).join('');
-}
-
-function newId(core: SwarmCore): FullIdentity {
-  return JSON.parse(core.generateEd25519()) as FullIdentity;
 }
 
 function uuid(): string {
@@ -103,11 +97,11 @@ function heartbeat<T = Json>(core: SwarmCore, request: Json): T {
 
 /** A vitals service: it checks heartbeats and signs live passes with its own key. */
 export class VitalsService {
-  readonly id: FullIdentity;
+  readonly id: Identity;
   private state: string;
 
   constructor(private core: SwarmCore, private clock: Clock) {
-    this.id = newId(core);
+    this.id = newIdentity(core);
     this.state = heartbeat<{ vitals: string }>(core, {
       fn: 'vitalsStart',
       settings: {
@@ -145,7 +139,7 @@ class Heartbeats {
   private state: string;
   private pending: string | null = null;
 
-  constructor(private core: SwarmCore, private id: FullIdentity, vitalsDid: string) {
+  constructor(private core: SwarmCore, private id: Identity, vitalsDid: string) {
     this.state = heartbeat<{ agent: string }>(core, {
       fn: 'agentStart',
       did: id.did_key,
@@ -262,19 +256,28 @@ export class Counter {
   }
 
   /** Keep the owner's yes to request n, once the core has checked it. */
-  approve(n: number, approval: Json, card: Json) {
+  approve(n: number, approval: Json, card: Json, ownerMldsaPublicKey: string) {
     const request = this.requests[n - 1];
-    job(this.core, 'approval.verify', { approval, card, request, now: this.clock.now() });
+    job(this.core, 'approval.verify', {
+      approval,
+      card,
+      request,
+      now: this.clock.now(),
+      ownerMldsaPublicKey,
+      requirePostQuantum: true,
+    });
     this.approvals.set(request.requestId, approval);
   }
 
   /** Take the owner's stop, once the core has checked it is the owner's, for this card, at this store. */
-  stop(stop: Json, card: Json) {
+  stop(stop: Json, card: Json, ownerMldsaPublicKey: string) {
     const ok = job<{ ok: boolean; cardDigest: string }>(this.core, 'job.stopVerify', {
       stop,
       card,
       now: this.clock.now(),
       storeId: this.storeId,
+      ownerMldsaPublicKey,
+      requirePostQuantum: true,
     });
     if (!ok.ok) throw new Error('the counter did not take the stop');
     this.stoppedCard = ok.cardDigest;
@@ -377,12 +380,15 @@ export class Pauses {
       decision,
       now: this.clock.now(),
       seed: hexOf(swarm.owner.seed_b64),
+      mldsaSecretKey: swarm.owner.mldsa.secret_b64,
     }).word;
     const said = job<{ ok: boolean; did: string; pause: string; decision: string; cardDigest: string }>(this.core, 'job.pauseVerify', {
       word,
       card: swarm.card,
       storeId: swarm.counter.storeId,
       now: this.clock.now(),
+      ownerMldsaPublicKey: swarm.owner.mldsa.multikey,
+      requirePostQuantum: true,
     });
     if (!said.ok || said.did !== did || said.pause !== pause || said.decision !== decision) {
       throw new Error('the vitals service did not take the owner\'s word');
@@ -411,7 +417,7 @@ export class Pauses {
 
 export type Member = {
   name: string;
-  id: FullIdentity;
+  id: Identity;
   chain: Json[];
   beats: Heartbeats;
   livePass: Json | null;
@@ -424,7 +430,7 @@ export type Verdict = { who: string; what: string; allowed: boolean; words: stri
 export type Swarm = {
   core: SwarmCore;
   clock: Clock;
-  owner: FullIdentity;
+  owner: Identity;
   vitals: VitalsService;
   card: Json;
   cardId: string;
@@ -439,12 +445,12 @@ export type Swarm = {
   family: Member[];
 };
 
-export type Suggested = { body: Json; why: string[]; screen: string; owner: FullIdentity; lead: FullIdentity };
+export type Suggested = { body: Json; why: string[]; screen: string; owner: Identity; lead: Identity };
 
 /** Step 1a: the core reads the prompt and the four tools, and suggests a card. No AI model is used. */
 export function suggest(core: SwarmCore): Suggested {
-  const owner = newId(core);
-  const lead = newId(core);
+  const owner = newIdentity(core);
+  const lead = newIdentity(core);
   const { body, why } = job<{ body: Json; why: string[] }>(core, 'job.suggest', { prompt: PROMPT, tools: TOOLS });
   const screen = job<{ text: string }>(core, 'job.show', {
     body,
@@ -463,7 +469,7 @@ function signed(core: SwarmCore, clock: Clock, by: Identity, intent: Json, paren
         issuer: by.did_key,
         intent,
         now: clock.now(),
-        ed25519Seed: by.seed_b64,
+        ...bothKeys(by),
         ...(validSeconds && { validSeconds }),
         ...(parent && { parentCredential: parent.length === 1 ? parent[0] : parent }),
       }),
@@ -483,6 +489,7 @@ export function signCard(core: SwarmCore, s: Suggested): Swarm {
     ownerDid: s.owner.did_key,
     agentDid: s.lead.did_key,
     target: TARGET,
+    mldsaPublicKey: s.owner.mldsa.multikey,
   });
   const card = signed(core, clock, s.owner, issued.intent, null, issued.validSeconds);
   const { lines, cardDigest } = job<{ lines: { action: string; keyHex: string; max?: number }[]; cardDigest: string }>(
@@ -513,7 +520,7 @@ export function signCard(core: SwarmCore, s: Suggested): Swarm {
 export function makeHelper(swarm: Swarm, maker: Member, name: string): Member {
   const { core, clock } = swarm;
   const { resource, policy } = swarm.card.credentialSubject.intent;
-  const id = newId(core);
+  const id = newIdentity(core);
   const grant = signed(
     core,
     clock,
@@ -556,10 +563,17 @@ export function call(swarm: Swarm, who: Member, action: string, args: Json, what
     const text = e instanceof Error ? e.message : String(e);
     return { who: who.name, what, allowed: false, code: 'not_signed', words: `not signed: ${text.replace(/^json error: /, '')}` };
   }
-  // 1. The signature and the chain back to the owner.
+  // 1. Both signatures, and the chain back to the owner. The guard pins each one's ML-DSA key.
   const verified = JSON.parse(
     core.verifyDecision(
-      JSON.stringify({ credential, now: clock.now(), clockSkewSeconds: SKEW_SECONDS, checkStatus: false, trustedRoot: [swarm.owner.did_key] }),
+      JSON.stringify({
+        credential,
+        now: clock.now(),
+        clockSkewSeconds: SKEW_SECONDS,
+        checkStatus: false,
+        trustedRoot: [swarm.owner.did_key],
+        mldsaKeys: mldsaKeysOf(swarm.owner, ...swarm.family.map((m) => m.id)),
+      }),
     ),
   ) as { valid: boolean; reason: string | null };
   if (!verified.valid) return { who: who.name, what, allowed: false, code: 'did_not_verify', words: verified.reason ?? 'refused' };
@@ -618,14 +632,19 @@ export function approve(swarm: Swarm, request: FiledRequest) {
     now: swarm.clock.now(),
     seconds: 300,
     seed: hexOf(swarm.owner.seed_b64),
+    mldsaSecretKey: swarm.owner.mldsa.secret_b64,
   }).approval;
-  swarm.counter.approve(request.n, approval, swarm.card);
+  swarm.counter.approve(request.n, approval, swarm.card, swarm.owner.mldsa.multikey);
 }
 
 /** The owner's one stop for the card, signed with the owner's key and given to the shared counter. */
 export function stopJob(swarm: Swarm): Json {
-  const stop = job<{ stop: Json }>(swarm.core, 'job.stopBuild', { card: swarm.card, seed: hexOf(swarm.owner.seed_b64) }).stop;
-  swarm.counter.stop(stop, swarm.card);
+  const stop = job<{ stop: Json }>(swarm.core, 'job.stopBuild', {
+    card: swarm.card,
+    seed: hexOf(swarm.owner.seed_b64),
+    mldsaSecretKey: swarm.owner.mldsa.secret_b64,
+  }).stop;
+  swarm.counter.stop(stop, swarm.card, swarm.owner.mldsa.multikey);
   return stop;
 }
 

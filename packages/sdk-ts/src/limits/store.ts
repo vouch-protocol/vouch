@@ -1,6 +1,6 @@
 /**
  * Where the running totals behind a limit are kept, and the loop every limit
- * runs (new in the next release).
+ * runs (new in 6.0.0).
  *
  * A limit that adds up over time (what an agent spent this month, the newest
  * epoch a governor signed) is one small text record in a {@link LimitStore}.

@@ -38,28 +38,16 @@
                     <a class="variable" href="#POST_QUANTUM_CRYPTOSUITE">POST_QUANTUM_CRYPTOSUITE</a>
             </li>
             <li>
-                    <a class="function" href="#sign_pq">sign_pq</a>
-            </li>
-            <li>
-                    <a class="function" href="#is_pq">is_pq</a>
-            </li>
-            <li>
-                    <a class="function" href="#verify_pq">verify_pq</a>
-            </li>
-            <li>
-                    <a class="function" href="#verify_robot_credential">verify_robot_credential</a>
-            </li>
-            <li>
-                    <a class="function" href="#migrate_to_pq">migrate_to_pq</a>
-            </li>
-            <li>
                     <a class="function" href="#sign_robot_post_quantum">sign_robot_post_quantum</a>
+            </li>
+            <li>
+                    <a class="function" href="#is_post_quantum">is_post_quantum</a>
             </li>
             <li>
                     <a class="function" href="#verify_robot_post_quantum">verify_robot_post_quantum</a>
             </li>
             <li>
-                    <a class="function" href="#is_post_quantum">is_post_quantum</a>
+                    <a class="function" href="#verify_robot_credential">verify_robot_credential</a>
             </li>
             <li>
                     <a class="function" href="#migrate_to_post_quantum">migrate_to_post_quantum</a>
@@ -90,15 +78,15 @@ once a quantum computer arrives. This module makes the post-quantum proof set
 <code>proof</code> array) the recommended default for robot credentials, so they stay
 unforgeable across the robot's whole service life. The earlier composite
 proof (<code>hybrid-eddsa-mldsa44-jcs-2026</code>) is refused by every verifier as of
-4.0; issue such credentials again as a proof set (<code><a href="#migrate_to_pq">migrate_to_pq</a></code>).</p>
+4.0; issue such credentials again as a proof set (<code><a href="#migrate_to_post_quantum">migrate_to_post_quantum</a></code>).</p>
 
 <ul>
-<li>sign_pq: attach a post-quantum proof set to a robot credential.</li>
+<li>sign_robot_post_quantum: attach a post-quantum proof set to a robot credential.</li>
 <li>verify_robot_credential: verify a robot credential whether it carries a
 classical or a post-quantum proof, auto-detected from the proof, so a fleet
 can move to PQ gradually without breaking the classical credentials already
 in the field.</li>
-<li>migrate_to_pq: re-sign a fielded robot's classical credential under PQ.</li>
+<li>migrate_to_post_quantum: re-sign a fielded robot's classical credential under PQ.</li>
 </ul>
 
 <p>This is the open layer: post-quantum signing, backward-compatible verification,
@@ -134,103 +122,6 @@ PQ migration orchestration are out of scope for the open layer.</p>
     
 
                 </section>
-                <section id="sign_pq">
-                    <div class="attr function">
-            
-        <span class="def">def</span>
-        <span class="name">sign_pq</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">credential</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>, </span><span class="param"><span class="n">signer</span><span class="p">:</span> <span class="n">Any</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
-
-        
-    </div>
-    <a class="headerlink" href="#sign_pq"></a>
-    
-            <div class="docstring"><p>Attach a post-quantum proof set (a classical Ed25519 proof plus an
-ML-DSA-44 proof) to a pre-built robot <code>credential</code>. Any existing proof is
-replaced.</p>
-</div>
-
-
-                </section>
-                <section id="is_pq">
-                    <div class="attr function">
-            
-        <span class="def">def</span>
-        <span class="name">is_pq</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">credential</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span></span><span class="return-annotation">) -> <span class="nb">bool</span>:</span></span>
-
-        
-    </div>
-    <a class="headerlink" href="#is_pq"></a>
-    
-            <div class="docstring"><p>Return True if <code>credential</code> carries a post-quantum proof: a proof set
-(an array) holding an ML-DSA-44 proof. One proof object is never
-post-quantum: the earlier composite proof is refused by every verifier.</p>
-</div>
-
-
-                </section>
-                <section id="verify_pq">
-                    <div class="attr function">
-            
-        <span class="def">def</span>
-        <span class="name">verify_pq</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">credential</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="n">ed25519_public_key</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="n">mldsa44_public_key</span><span class="p">:</span> <span class="n">Any</span></span><span class="return-annotation">) -> <span class="nb">bool</span>:</span></span>
-
-        
-    </div>
-    <a class="headerlink" href="#verify_pq"></a>
-    
-            <div class="docstring"><p>Verify a post-quantum robot credential: a proof set whose Ed25519 and
-ML-DSA-44 signatures both validate. One proof object is refused, the
-earlier composite proof included. <code>mldsa44_public_key</code> is raw bytes or a
-Multikey string.</p>
-</div>
-
-
-                </section>
-                <section id="verify_robot_credential">
-                    <div class="attr function">
-            
-        <span class="def">def</span>
-        <span class="name">verify_robot_credential</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">credential</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="n">ed25519_public_key</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">mldsa44_public_key</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">expected_type</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">now</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">,</span> <span class="nb">str</span><span class="p">,</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">issuer_did</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="nb">bool</span>:</span></span>
-
-        
-    </div>
-    <a class="headerlink" href="#verify_robot_credential"></a>
-    
-            <div class="docstring"><p>Verify a robot credential whether it carries a classical or a post-quantum
-proof, auto-detected from the proof cryptosuite.</p>
-
-<p>Every proof must be bound to the issuer: <code>proofPurpose</code> assertionMethod
-and a verification method of the issuer DID. The Ed25519 key must belong
-to the issuer: for a did:key issuer it is the key inside the DID (a
-different <code>ed25519_public_key</code> is refused); for any other DID pass a
-<code>{issuer_did: key}</code> map or a resolver. <code>mldsa44_public_key</code> may also be
-such a map. <code>validFrom</code> / <code>validUntil</code>, when present, must be strict
-protocol times with <code>now</code> inside them. When <code>expected_type</code> is given,
-the credential must carry it.</p>
-
-<p>A post-quantum credential requires <code>mldsa44_public_key</code>; a classical
-credential ignores it. This is the backward-compatible verify a fleet uses
-while migrating to PQ. Malformed input returns False.</p>
-</div>
-
-
-                </section>
-                <section id="migrate_to_pq">
-                    <div class="attr function">
-            
-        <span class="def">def</span>
-        <span class="name">migrate_to_pq</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">credential</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>, </span><span class="param"><span class="n">signer</span><span class="p">:</span> <span class="n">Any</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
-
-        
-    </div>
-    <a class="headerlink" href="#migrate_to_pq"></a>
-    
-            <div class="docstring"><p>Re-sign a fielded robot's classical <code>credential</code> under the post-quantum
-proof set, preserving its body. The signer holds the robot's current key.</p>
-</div>
-
-
-                </section>
                 <section id="sign_robot_post_quantum">
                     <div class="attr function">
             
@@ -242,26 +133,8 @@ proof set, preserving its body. The signer holds the robot's current key.</p>
     <a class="headerlink" href="#sign_robot_post_quantum"></a>
     
             <div class="docstring"><p>Attach a post-quantum proof set (a classical Ed25519 proof plus an
-ML-DSA-44 proof) to a pre-built robot <code>credential</code>. Any existing proof is
+ML-DSA proof) to a pre-built robot <code>credential</code>. Any existing proof is
 replaced.</p>
-</div>
-
-
-                </section>
-                <section id="verify_robot_post_quantum">
-                    <div class="attr function">
-            
-        <span class="def">def</span>
-        <span class="name">verify_robot_post_quantum</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">credential</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="n">ed25519_public_key</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="n">mldsa44_public_key</span><span class="p">:</span> <span class="n">Any</span></span><span class="return-annotation">) -> <span class="nb">bool</span>:</span></span>
-
-        
-    </div>
-    <a class="headerlink" href="#verify_robot_post_quantum"></a>
-    
-            <div class="docstring"><p>Verify a post-quantum robot credential: a proof set whose Ed25519 and
-ML-DSA-44 signatures both validate. One proof object is refused, the
-earlier composite proof included. <code>mldsa44_public_key</code> is raw bytes or a
-Multikey string.</p>
 </div>
 
 
@@ -277,8 +150,57 @@ Multikey string.</p>
     <a class="headerlink" href="#is_post_quantum"></a>
     
             <div class="docstring"><p>Return True if <code>credential</code> carries a post-quantum proof: a proof set
-(an array) holding an ML-DSA-44 proof. One proof object is never
+(an array) holding an ML-DSA proof. One proof object is never
 post-quantum: the earlier composite proof is refused by every verifier.</p>
+</div>
+
+
+                </section>
+                <section id="verify_robot_post_quantum">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">verify_robot_post_quantum</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">credential</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="n">ed25519_public_key</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="n">mldsa_public_key</span><span class="p">:</span> <span class="n">Any</span></span><span class="return-annotation">) -> <span class="nb">bool</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#verify_robot_post_quantum"></a>
+    
+            <div class="docstring"><p>Verify a post-quantum robot credential: a proof set whose Ed25519 and
+ML-DSA signatures both validate. One proof object is refused, the
+earlier composite proof included. <code>mldsa_public_key</code> is raw bytes or a
+Multikey string.</p>
+</div>
+
+
+                </section>
+                <section id="verify_robot_credential">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">verify_robot_credential</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">credential</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="n">ed25519_public_key</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">mldsa_public_key</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">expected_type</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">now</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">,</span> <span class="nb">str</span><span class="p">,</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">issuer_did</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">require_post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span></span><span class="return-annotation">) -> <span class="nb">bool</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#verify_robot_credential"></a>
+    
+            <div class="docstring"><p>Verify a robot credential whether it carries a classical or a post-quantum
+proof, auto-detected from the proof cryptosuite.</p>
+
+<p>Every proof must be bound to the issuer: <code>proofPurpose</code> assertionMethod
+and a verification method of the issuer DID. The Ed25519 key must belong
+to the issuer: for a did:key issuer it is the key inside the DID (a
+different <code>ed25519_public_key</code> is refused); for any other DID pass a
+<code>{issuer_did: key}</code> map or a resolver. <code>mldsa_public_key</code> may also be
+such a map. <code>validFrom</code> / <code>validUntil</code>, when present, must be strict
+protocol times with <code>now</code> inside them. When <code>expected_type</code> is given,
+the credential must carry it.</p>
+
+<p>A post-quantum credential requires <code>mldsa_public_key</code>. Since 5.0 a
+classical (Ed25519-only) credential is refused by default; a fleet still
+migrating passes <code>require_post_quantum=False</code> to accept it. Even then an
+ML-DSA key given means the post-quantum proof is required. Malformed
+input returns False.</p>
 </div>
 
 

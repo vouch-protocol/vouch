@@ -12,7 +12,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
 
-/** Verified receipts in memory, each counted once (new in the next release). */
+/** Verified receipts in memory, each counted once (new in 5.0.0). */
 public final class ReputationLedger {
 
     private static final class Held {

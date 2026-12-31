@@ -52,7 +52,7 @@ with `vouch_string_free`).
 
 `AgentIdentity::load()` opens the identity `vouch init` saved. `from_backend` signs with a key held in a key service.
 
-## Start here (new in the next release)
+## Start here (new in 5.0.0)
 
 Build the library once. You need Rust for this step.
 
@@ -208,7 +208,7 @@ agent.stop_heartbeats();
 
 A refusal is a `vouch::HeartbeatRefused` that says why in plain words, the same words as every other Vouch Protocol SDK. A vitals service never gives a pass to a heartbeat from its own DID or key. `vouch::HeartbeatSession` is the step-by-step form, and `vouch::CanaryChain` the chain of secrets that links one heartbeat to the next. To reach a vitals service on another machine, give `start_heartbeats` its DID and your own function that sends the heartbeat and returns the answer.
 
-## The caller's workload (new in the next release)
+## The caller's workload (new in 5.0.0)
 
 The guard can read the caller's SPIFFE ID from its TLS client certificate. An ID your code passes in then does not count.
 
@@ -353,11 +353,11 @@ std::string credential = sidecar.sign(R"({"action":"read","target":"crm","resour
 ## More examples
 
 Each block starts with the headers it needs. Put the headers at the top of your
-file and the rest inside `main`. A heading marked "new in the next release" uses
+file and the rest inside `main`. A heading marked "new in 5.0.0" uses
 names that 4.4.0 does not have. `vouch_trust.hpp` has
 `generate_did_key_identity()`, a quick way to get a DID and its key.
 
-### Identities and keys (new in the next release)
+### Identities and keys (new in 5.0.0)
 
 ```cpp
 #include <cstdlib>
@@ -388,7 +388,7 @@ classical.post_quantum = false;
 std::string paid = remote.sign("pay", "bank", "accounts/7", classical);
 ```
 
-### Say how much, and hand on a smaller permission (new in the next release)
+### Say how much, and hand on a smaller permission (new in 5.0.0)
 
 ```cpp
 #include <iostream>
@@ -417,7 +417,7 @@ vouch::VerifyOutcome outcome = server.verify(credential, from);
 std::cout << outcome.valid << " " << outcome.reason << "\n";
 ```
 
-### Read a credential, and sign any JSON document (new in the next release)
+### Read a credential, and sign any JSON document (new in 5.0.0)
 
 ```cpp
 #include <iostream>
@@ -448,7 +448,7 @@ std::string proof = vouch::build_proof(note, key.seed_b64, key.did + "#key-1",
 std::string canonical = vouch::canonicalize(R"({"b":1,"a":2})");  // {"a":2,"b":1}
 ```
 
-### Guard tool calls (new in the next release)
+### Guard tool calls (new in 5.0.0)
 
 ```cpp
 #include <iostream>
@@ -482,7 +482,7 @@ vouch::HasuraResponse answer = hook.authenticate({});  // no credential: 401
 std::cout << vouch::help_for("credential already used") << "\n";
 ```
 
-### More checks on a guard (new in the next release)
+### More checks on a guard (new in 5.0.0)
 
 Each is a function of yours, or a store you fill. A function that throws
 refuses the call.
@@ -516,7 +516,7 @@ vouch::Guard gate(vouch::Rules("crm")
                   options);
 ```
 
-### Sign the calls your agent makes (new in the next release)
+### Sign the calls your agent makes (new in 5.0.0)
 
 ```cpp
 #include "vouch_call.hpp"
@@ -548,7 +548,7 @@ options.target = "crm";
 std::string result = agent.call(session, "read_customer", R"({"id":"7"})", options);
 ```
 
-### Fetch safely (new in the next release)
+### Fetch safely (new in 5.0.0)
 
 ```cpp
 #include <iostream>
@@ -562,7 +562,7 @@ try {
 }
 ```
 
-### Cancelled credentials, narrowing and roots of trust (new in the next release)
+### Cancelled credentials, narrowing and roots of trust (new in 5.0.0)
 
 ```cpp
 #include <iostream>
@@ -614,7 +614,7 @@ vouch::IdentityChainResult found = rot::verify_identity_chain(identity, recogniz
 std::cout << found.ok << " " << found.issuer_did << "\n";
 ```
 
-### Fleets of devices (new in the next release)
+### Fleets of devices (new in 5.0.0)
 
 ```cpp
 #include <iostream>
@@ -654,7 +654,7 @@ std::cout << checked << "\n";
 registry.revoke(device.did());
 ```
 
-### Keys, DIDs and times (new in the next release)
+### Keys, DIDs and times (new in 5.0.0)
 
 ```cpp
 #include <fstream>
@@ -682,7 +682,7 @@ std::string resolved = vouch::verify_did_webvh_log(
     "2026-07-01T00:00:00Z");
 ```
 
-### Post-quantum, group signing and recovery (new in the next release)
+### Post-quantum, group signing and recovery (new in 5.0.0)
 
 The group and recovery functions take and give JSON text.
 
@@ -731,7 +731,7 @@ std::string parts = vouch::recovery_split_identity(key.seed_b64, 2, 3);
 std::string restored = vouch::recovery_recover_identity(parts, key.did);
 ```
 
-### Records you can check later (new in the next release)
+### Records you can check later (new in 5.0.0)
 
 These take and give JSON text. The signer holds a key.
 
@@ -780,7 +780,7 @@ std::string waiting = vouch::commit_intent(
     R"("opensAt":"2026-07-01T00:00:00Z"})");
 ```
 
-### Reasons, sessions and authority (new in the next release)
+### Reasons, sessions and authority (new in 5.0.0)
 
 ```cpp
 #include <iostream>
@@ -842,7 +842,7 @@ std::cout << proven << "\n";
 `vouch::verify_authority_state_bound(state_json, request_json)` checks a signed
 authority state against the authorities you trust.
 
-### Robots, media and messages (new in the next release)
+### Robots, media and messages (new in 5.0.0)
 
 ```cpp
 #include <iostream>
@@ -895,7 +895,7 @@ vouch::transport::TransportManager manager({std::make_shared<Http>()});
 std::cout << manager.dispatch(wire).transport << "\n";
 ```
 
-### Why a check failed (new in the next release)
+### Why a check failed (new in 5.0.0)
 
 `vouch::verify_decision` takes one JSON request and answers in JSON. When the
 credential is refused for its dates, `cause` says if the signature holds, and
@@ -928,7 +928,7 @@ Json stopped = Json::parse(vouch::verify_decision(request.dump()));
 std::cout << stopped.at("reason").as_text() << " " << stopped.at("revokedEntry").as_text() << "\n";
 ```
 
-### Limit how long a grant lasts, and leave things out of a rule (new in the next release)
+### Limit how long a grant lasts, and leave things out of a rule (new in 5.0.0)
 
 `credential.maxGrantLifetime` in the policy sets the longest a grant may last.
 A rule's `except` list names what the rule does not cover. In a policy file they
@@ -978,7 +978,7 @@ vouch::Decision decision = gate.check(asked, vouch::Call("read", "reports/q1"));
 std::cout << decision.allowed() << " " << decision.detail() << "\n";
 ```
 
-### Gemini Robotics tool calls (new in the next release)
+### Gemini Robotics tool calls (new in 5.0.0)
 
 A guard checks each robot tool call that Gemini Robotics-ER 2 asks for before the tool runs: it must fit the robot's signed grant, work area and limits. A refused call never reaches the hardware, and the model gets the reason in plain words.
 
@@ -1098,15 +1098,15 @@ built here matches every other Vouch SDK.
 
 ## Budgets, pacing, reputation and task limits
 
-New in the next release. Give an agent a spending budget, keep its total across a restart, hold a training run to an agreed pace, score an agent from signed receipts, and limit each tool call of a task. The names match Python's, and so do the refusal words.
+New in 5.0.0. Give an agent a spending budget, keep its total across a restart, hold a training run to an agreed pace, score an agent from signed receipts, and limit each tool call of a task. The names match Python's, and so do the refusal words.
 
 Start with `vouch::BudgetVerifier`, `vouch::FileLimitStore` (`vouch_limits.hpp`), `vouch::pacing::PaceKeeper` (`vouch_pacing.hpp`), `vouch::reputation::ReputationEngine` (`vouch_reputation.hpp`), `vouch::governor::TaskGrantGuard` (`vouch_governor.hpp`). The guide is at https://vouch-protocol.org/help/#limits-every-language
 
 `vouch::FileLimitStore` keeps totals over a restart on Linux, macOS and Windows. The file and its folder have to be yours alone. On Windows the store reads who owns them and who may change them, and it makes a new file for your user only. If other users could change them, it refuses and shows the command that fixes it.
 
-Also new in the next release: a signed list of an operator's devices. Start with `vouch::pacing::enroll_census_device` and `vouch::pacing::build_census`.
+Also new in 5.0.0: a signed list of an operator's devices. Start with `vouch::pacing::enroll_census_device` and `vouch::pacing::build_census`.
 
-The rest of the pacing profile is there too (new in the next release): proven ordering, the pipeline bound, sequential delays, sealed concerns, registered steps, redlines, disclosure rounds, oversight, compute custody and proof of restraint. There is one function for each rule in `vouch::pacing`, in the `vouch_pacing_<part>.hpp` headers that `vouch_pacing.hpp` includes. Start with `vouch::pacing::prove_position` or `vouch::pacing::register_concern`.
+The rest of the pacing profile is there too (new in 5.0.0): proven ordering, the pipeline bound, sequential delays, sealed concerns, registered steps, redlines, disclosure rounds, oversight, compute custody and proof of restraint. There is one function for each rule in `vouch::pacing`, in the `vouch_pacing_<part>.hpp` headers that `vouch_pacing.hpp` includes. Start with `vouch::pacing::prove_position` or `vouch::pacing::register_concern`.
 
 ## Job cards
 

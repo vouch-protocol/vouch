@@ -49,19 +49,19 @@
                     <a class="variable" href="#DETAIL_CALLS">DETAIL_CALLS</a>
             </li>
             <li>
-                    <a class="variable" href="#DETAIL_EPOCH">DETAIL_EPOCH</a>
+                    <a class="variable" href="#DETAIL_GRANT_EPOCH">DETAIL_GRANT_EPOCH</a>
             </li>
             <li>
-                    <a class="variable" href="#EPOCH_KEY">EPOCH_KEY</a>
+                    <a class="variable" href="#GRANT_EPOCH_KEY">GRANT_EPOCH_KEY</a>
             </li>
             <li>
                     <a class="variable" href="#DETAIL_RESERVED">DETAIL_RESERVED</a>
             </li>
             <li>
-                    <a class="variable" href="#MAX_TOOL_CALLS">MAX_TOOL_CALLS</a>
+                    <a class="variable" href="#MAX_USES">MAX_USES</a>
             </li>
             <li>
-                    <a class="variable" href="#RESERVED_ARGUMENT">RESERVED_ARGUMENT</a>
+                    <a class="variable" href="#CREDENTIAL_ARG">CREDENTIAL_ARG</a>
             </li>
             <li>
                     <a class="variable" href="#CALL_RESOURCE">CALL_RESOURCE</a>
@@ -151,7 +151,19 @@
 
             </li>
             <li>
-                    <a class="variable" href="#WorkerEpochs">WorkerEpochs</a>
+                    <a class="class" href="#AuthorityEpochs">AuthorityEpochs</a>
+                            <ul class="memberlist">
+                        <li>
+                                <a class="function" href="#AuthorityEpochs.__init__">AuthorityEpochs</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#AuthorityEpochs.publish">publish</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#AuthorityEpochs.epoch">epoch</a>
+                        </li>
+                </ul>
+
             </li>
             <li>
                     <a class="class" href="#InputLevels">InputLevels</a>
@@ -454,8 +466,9 @@ the clock skew), and the replay store (a call credential works once).</li>
 <li>A high-consequence call without live trust: the tier's live pass
 and intent seal.</li>
 <li>Record tampering: one <code>eddsa-jcs-2022</code> proof by the named governor.</li>
-<li>A silent post-quantum downgrade: adding a justification re-signs with
-Ed25519, so a hybrid signer or credential is refused.</li>
+<li>A silent post-quantum downgrade: adding a justification signs a proof
+set again as a set, and the guard policies ask for both proofs, with
+each person's ML-DSA key pinned (<code>keys=</code>).</li>
 </ul>
 
 <p>Not stopped at the tool:</p>
@@ -534,26 +547,26 @@ request.</p>
     
 
                 </section>
-                <section id="DETAIL_EPOCH">
+                <section id="DETAIL_GRANT_EPOCH">
                     <div class="attr variable">
-            <span class="name">DETAIL_EPOCH</span>        =
+            <span class="name">DETAIL_GRANT_EPOCH</span>        =
 <span class="default_value">&#34;a delegating grant is not under its delegate&#39;s current authority epoch&#34;</span>
 
         
     </div>
-    <a class="headerlink" href="#DETAIL_EPOCH"></a>
+    <a class="headerlink" href="#DETAIL_GRANT_EPOCH"></a>
     
     
 
                 </section>
-                <section id="EPOCH_KEY">
+                <section id="GRANT_EPOCH_KEY">
                     <div class="attr variable">
-            <span class="name">EPOCH_KEY</span>        =
+            <span class="name">GRANT_EPOCH_KEY</span>        =
 <span class="default_value">&#39;delegateeEpoch&#39;</span>
 
         
     </div>
-    <a class="headerlink" href="#EPOCH_KEY"></a>
+    <a class="headerlink" href="#GRANT_EPOCH_KEY"></a>
     
     
 
@@ -570,26 +583,26 @@ request.</p>
     
 
                 </section>
-                <section id="MAX_TOOL_CALLS">
+                <section id="MAX_USES">
                     <div class="attr variable">
-            <span class="name">MAX_TOOL_CALLS</span>        =
+            <span class="name">MAX_USES</span>        =
 <span class="default_value">100</span>
 
         
     </div>
-    <a class="headerlink" href="#MAX_TOOL_CALLS"></a>
+    <a class="headerlink" href="#MAX_USES"></a>
     
     
 
                 </section>
-                <section id="RESERVED_ARGUMENT">
+                <section id="CREDENTIAL_ARG">
                     <div class="attr variable">
-            <span class="name">RESERVED_ARGUMENT</span>        =
+            <span class="name">CREDENTIAL_ARG</span>        =
 <span class="default_value">&#39;credential&#39;</span>
 
         
     </div>
-    <a class="headerlink" href="#RESERVED_ARGUMENT"></a>
+    <a class="headerlink" href="#CREDENTIAL_ARG"></a>
     
     
 
@@ -876,9 +889,9 @@ tool.</p>
 task grants under, published before it is used.</p>
 
 <p><code>publish(state)</code> delivers a signed AuthorityState to every tool (its
-<code><a href="#WorkerEpochs">WorkerEpochs</a></code>) and to the heartbeat vitals service, and
+<code><a href="#AuthorityEpochs">AuthorityEpochs</a></code>) and to the heartbeat vitals service, and
 <code><a href="#publish_to">publish_to()</a></code> makes one. It asks every tool first and returns what
-each tool's <code><a href="#WorkerEpochs">WorkerEpochs</a></code> answered: one epoch, or a list with one
+each tool's <code><a href="#AuthorityEpochs">AuthorityEpochs</a></code> answered: one epoch, or a list with one
 for each tool. It raises when a tool did not take the state. A worker's
 epoch becomes its issuing epoch only after that. While a new epoch is on
 its way, or after storing or publishing it failed, the worker has none, and
@@ -1045,17 +1058,98 @@ newest state is not yet published everywhere.</li>
 
                             </div>
                 </section>
-                <section id="WorkerEpochs">
-                    <div class="attr variable">
-            <span class="name">WorkerEpochs</span>        =
-<span class="default_value">&lt;class &#39;<a href="../status/authority.html#AuthorityEpochs">vouch.status.authority.AuthorityEpochs</a>&#39;&gt;</span>
+                <section id="AuthorityEpochs">
+                    <div class="attr class">
+            
+    <span class="def">class</span>
+    <span class="name">AuthorityEpochs</span>:
 
         
     </div>
-    <a class="headerlink" href="#WorkerEpochs"></a>
+    <a class="headerlink" href="#AuthorityEpochs"></a>
+    
+            <div class="docstring"><p>A reference epoch source, kept in memory: the highest epoch verified
+for each DID, from the AuthorityStates its trusted authorities publish.</p>
+
+<p>Give it to a guard as its authority source
+(<code>Guard(policy, authority_source=epochs)</code>). The guard's tiers then
+compare a live pass's epoch with the highest one here, and its
+grant-epoch check compares each grant's <code>intent.delegateeEpoch</code> with
+<code><a href="#AuthorityEpochs.epoch">epoch()</a></code> (strict equality). To end a delegate's grants, the
+authority signs the delegate's next state (<code>sign_authority_state()</code>)
+and publishes it to every guard before it issues any grant under the new
+epoch.</p>
+
+<p>What an authority on the guard's revoked list published does not count
+there. That holds inside a source of your own too: a subclass, or a
+function that asks these epochs and adds to the answer.</p>
+
+<h6 id="arguments">Arguments:</h6>
+
+<ul>
+<li><strong>trusted_authorities:</strong>  <code>{authority DID: key}</code>, the authorities whose
+states count (see <code>trusted_authority_keys()</code>).</li>
+</ul>
+
+<h6 id="raises">Raises:</h6>
+
+<ul>
+<li><strong>ValueError:</strong>  <code>trusted_authorities</code> is empty or holds an unusable key.</li>
+</ul>
+</div>
+
+
+                            <div id="AuthorityEpochs.__init__" class="classattr">
+                                <div class="attr function">
+            
+        <span class="name">AuthorityEpochs</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">trusted_authorities</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span></span>)</span>
+
+        
+    </div>
+    <a class="headerlink" href="#AuthorityEpochs.__init__"></a>
     
     
 
+                            </div>
+                            <div id="AuthorityEpochs.publish" class="classattr">
+                                <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">publish</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span>, </span><span class="param"><span class="n">state</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span></span><span class="return-annotation">) -> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#AuthorityEpochs.publish"></a>
+    
+            <div class="docstring"><p>Verify <code>state</code> under a trusted authority and keep it. Returns its
+subject's highest epoch, which never goes down: an older state, sent
+again, changes nothing. (None only while a guard asks, when no
+authority that counts there said one.)</p>
+
+<h6 id="raises">Raises:</h6>
+
+<ul>
+<li><strong>ValueError:</strong>  the state does not verify under a trusted authority.</li>
+</ul>
+</div>
+
+
+                            </div>
+                            <div id="AuthorityEpochs.epoch" class="classattr">
+                                <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">epoch</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span>, </span><span class="param"><span class="n">did</span><span class="p">:</span> <span class="nb">str</span></span><span class="return-annotation">) -> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#AuthorityEpochs.epoch"></a>
+    
+            <div class="docstring"><p>The highest epoch verified for <code>did</code>, or None when none was.</p>
+</div>
+
+
+                            </div>
                 </section>
                 <section id="InputLevels">
                     <div class="attr class">
@@ -1461,7 +1555,7 @@ grant says, so a governor cannot drop a cap by not naming one.</li>
 the guard's replay store, through
 <code><a href="governor/uses.html#ReplayStoreUseCounter">.uses.ReplayStoreUseCounter</a></code>, when None.</li>
 <li><strong>epochs:</strong>  the worker epochs the governor publishes
-(<code>~<a href="#WorkerEpochs">vouch.profiles.governor.WorkerEpochs</a></code>). A call is then
+(<code>~<a href="#AuthorityEpochs">vouch.profiles.governor.AuthorityEpochs</a></code>). A call is then
 refused unless its task grant records exactly the worker's current
 epoch (<code>issue_task_grant(worker_epoch=...)</code>), on every tier, so a
 raised epoch ends the worker's earlier grants for good, and its older
@@ -1794,7 +1888,7 @@ input by this value (its <code>ref</code>).</p>
     
             <div class="docstring"><p>The worker's next AuthorityState, at epoch <code>after_epoch + 1</code>,
 signed by the governor. Publish it to every tool's
-<code><a href="#WorkerEpochs">WorkerEpochs</a></code>; a live pass the worker holds from an earlier epoch
+<code><a href="#AuthorityEpochs">AuthorityEpochs</a></code>; a live pass the worker holds from an earlier epoch
 is then refused on every tier that checks the epoch.</p>
 
 <h6 id="raises">Raises:</h6>
@@ -1811,7 +1905,7 @@ is then refused on every tier that checks the epoch.</p>
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">input_policy</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">governor_did</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">owner_did</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">max_lifetime</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">'10m'</span>,</span><span class="param">	<span class="o">**</span><span class="n">sections</span><span class="p">:</span> <span class="n">Any</span></span><span class="return-annotation">) -> <span class="n"><a href="../../vouch.html#Policy">vouch.Policy</a></span>:</span></span>
+        <span class="name">input_policy</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">governor_did</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">owner_did</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">max_lifetime</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">'10m'</span>,</span><span class="param">	<span class="n">keys</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="o">**</span><span class="n">sections</span><span class="p">:</span> <span class="n">Any</span></span><span class="return-annotation">) -> <span class="n"><a href="../../vouch.html#Policy">vouch.Policy</a></span>:</span></span>
 
         
     </div>
@@ -1819,8 +1913,12 @@ is then refused on every tier that checks the epoch.</p>
     
             <div class="docstring"><p>The guard policy for a governor's inputs: target the governor, trust
 the owner as root, <code>request</code> for the owner alone, the peer scopes for
-the owner's delegates, and credentials of at most <code>max_lifetime</code>. Other
-policy sections (<code>checks</code>, <code>network</code>, ...) pass through.</p>
+the owner's delegates, and credentials of at most <code>max_lifetime</code>. A
+credential needs both proofs, Ed25519 and ML-DSA, under the default
+rule. <code>keys</code> pins the owner's and the peers' keys (as <code>trust.keys</code>):
+a did:key names only its Ed25519 key, so the guard finds a did:key's
+ML-DSA key here. Other policy sections (<code>checks</code>, <code>network</code>, ...)
+pass through.</p>
 </div>
 
 
@@ -1927,7 +2025,7 @@ Level 1).</p>
 heartbeat vitals service that this program can call.</p>
 
 <p>It gives the state to every tool first (<code>tool.publish(state)</code>, as
-<code><a href="#WorkerEpochs">WorkerEpochs</a></code> has it) and returns the epoch each one answered, in
+<code><a href="#AuthorityEpochs">AuthorityEpochs</a></code> has it) and returns the epoch each one answered, in
 the order of <code>tools</code>. Then it gives the state to the vitals service
 (<code>vitals.push_authority_state(state)</code>). A vitals service that already holds
 this state, or a later one, counts as having it.</p>
@@ -2062,7 +2160,7 @@ Level 1 span of the same request for the message to reach Level 1.</p>
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">tool_policy</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">owner_did</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">target</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">tools</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]</span>,</span><span class="param">	<span class="n">vitals_dids</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="p">()</span>,</span><span class="param">	<span class="n">seal_max_age</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">'60s'</span>,</span><span class="param">	<span class="o">**</span><span class="n">sections</span><span class="p">:</span> <span class="n">Any</span></span><span class="return-annotation">) -> <span class="n"><a href="../../vouch.html#Policy">vouch.Policy</a></span>:</span></span>
+        <span class="name">tool_policy</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">owner_did</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">target</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">tools</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]</span>,</span><span class="param">	<span class="n">vitals_dids</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="p">()</span>,</span><span class="param">	<span class="n">seal_max_age</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">'60s'</span>,</span><span class="param">	<span class="n">keys</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="o">**</span><span class="n">sections</span><span class="p">:</span> <span class="n">Any</span></span><span class="return-annotation">) -> <span class="n"><a href="../../vouch.html#Policy">vouch.Policy</a></span>:</span></span>
 
         
     </div>
@@ -2084,9 +2182,13 @@ minted under the worker's current authority epoch;</li>
 a sensitive or critical tier that some tool uses, and no tier asks for
 a live authority co-sign. A tier no tool uses checks nothing. The epoch
 check needs an authority source on the guard
-(<code>~<a href="#WorkerEpochs">vouch.profiles.governor.WorkerEpochs</a></code>); the guard refuses to
-start without one. Other policy sections (<code>credential</code>, <code>network</code>,
-...) pass through.</p>
+(<code>~<a href="#AuthorityEpochs">vouch.profiles.governor.AuthorityEpochs</a></code>); the guard refuses to
+start without one. A credential needs both proofs, Ed25519 and
+ML-DSA, under the default rule. <code>keys</code> pins the keys of the owner,
+the governor and the worker (<code>{did: {"ed25519": ..., "mldsa": ...}}</code>,
+as <code>trust.keys</code>): a did:key names only its Ed25519 key, so the guard
+finds a did:key's ML-DSA key here. Other policy sections
+(<code>credential</code>, <code>network</code>, ...) pass through.</p>
 
 <h6 id="raises">Raises:</h6>
 
@@ -2116,7 +2218,7 @@ task policy: its argument rules alone (one call, no amount), or
 
 <ul>
 <li><strong>ValueError:</strong>  the entry is malformed, the count is outside 1 to
-<code><a href="#MAX_TOOL_CALLS">MAX_TOOL_CALLS</a></code>, or the amount argument is missing or not a
+<code><a href="#MAX_USES">MAX_USES</a></code>, or the amount argument is missing or not a
 number of zero or more.</li>
 </ul>
 </div>

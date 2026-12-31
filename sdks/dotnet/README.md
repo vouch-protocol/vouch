@@ -13,7 +13,7 @@ the exact same bytes as every other Vouch SDK. Apache-2.0.
 - Post-quantum by default: each credential carries an Ed25519 proof and an ML-DSA proof (ML-DSA-44, or ML-DSA-65), and each check asks for both. Proof sets with SLH-DSA-SHA2-128s too, and SLH-DSA keygen, sign and verify (the earlier composite proof is refused)
 - BitstringStatusList revocation checks
 - `AgentIdentity.Verify` decides on the Rust core. It accepts the agent's own credentials and those of issuers named with `agent.Trust(did, publicKeyB64, mldsaPublicKeyB64)`; a did:key is accepted only once named, and a short-lived credential is accepted once
-- `AgentIdentity` holds an identity and signs with it. Every Vouch Protocol SDK uses this name. (It is new in the next release; in 4.4.0 the class is `VouchAgent`.)
+- `AgentIdentity` holds an identity and signs with it. Every Vouch Protocol SDK uses this name. (It is new in 5.0.0; in 4.4.0 the class is `VouchAgent`.)
 - `AgentIdentity.Load()` opens the identity `vouch init` saved. `AgentIdentity.FromBackend` signs with a key held in a key service.
 - The core's JSON entry points: the verifier's decision, issuance, replay identity, authority state, reasoned actions, and the robotics entry point (`Call` / `CallLimited`), whose log and history checks take the host's limits (64 MiB and 1,000,000 items by default, up to 1 GiB and 50,000,000)
 - Robotics (`VouchRobotics`): verify a robot credential (classical or post-quantum, auto-detected), mint and verify identity, regulatory conformance, passport, and physical action checks
@@ -26,7 +26,7 @@ the exact same bytes as every other Vouch SDK. Apache-2.0.
 dotnet add package VouchProtocol.Core
 ```
 
-Version 4.4.0 has `Vouch`, `VouchAgent`, `VouchCredentials`, `VouchFleet` and `VouchRobotics`. For what is new in the next release, build from source.
+Version 5.0.0 has everything in this file. Version 4.4.0 has only `Vouch`, `VouchAgent`, `VouchCredentials`, `VouchFleet` and `VouchRobotics`.
 
 ## Build
 
@@ -55,7 +55,7 @@ var credentialJson = "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"
     + "\"issuer\":\"" + did + "\",\"validFrom\":\"2026-04-26T09:00:00Z\",\"validUntil\":\"2026-04-26T12:00:00Z\","
     + "\"credentialSubject\":{\"vouchVersion\":\"1.0\",\"id\":\"" + did + "\","
     + "\"intent\":{\"action\":\"read\",\"target\":\"crm\",\"resource\":\"customers/7\"}}}";
-// AttachProof is new in the next release; in 4.4.0 it is Vouch.Sign
+// AttachProof is new in 5.0.0; in 4.4.0 it is Vouch.Sign
 var signed = Vouch.AttachProof(credentialJson, seed, did + "#key-1", "2026-04-26T10:00:00Z");
 bool ok = Vouch.VerifyProof(signed, pub);
 var result = Vouch.Verify(signed, pub, "2026-04-26T10:00:00Z");  // JSON {proofValid, timeValid, valid}
@@ -65,7 +65,7 @@ Console.WriteLine($"{ok} {result}");
 Binary values are base64 strings; credentials and proofs are JSON strings.
 Methods throw `VouchException` on error.
 
-## Sign, verify and delegate (new in the next release)
+## Sign, verify and delegate (new in 5.0.0)
 
 ```csharp
 using System;
@@ -90,7 +90,7 @@ VerifyOutcome outcome = boss.VerifyWithOptions(underGrant,
 Console.WriteLine(outcome.Valid ? "yes" : outcome.Reason);
 ```
 
-## Guard a call (new in the next release)
+## Guard a call (new in 5.0.0)
 
 A `Guard` decides whether a call may run. The credential must verify, come from someone your policy trusts, name exactly this call, be allowed by a rule, and not have been used before. Anything that goes wrong is a no.
 
@@ -145,7 +145,7 @@ gate.Unrevoke(bad);                     // let it in again
 - The guard needs its policy in a file, or a list named in `checks.revokedList`. A policy written only in code has no list, so it throws `PolicyException`.
 - Status-list slots, on the computer that gave a grant, stay with the terminal command `vouch revoke` there.
 
-## Job cards (new in the next release)
+## Job cards (new in 5.0.0)
 
 You give your agent one job. A job card says what the agent, and every helper it makes, may do freely, may do only so many times, and must ask you about first. You sign it once, and the guard counts every call in one place.
 
@@ -232,7 +232,7 @@ me.StopHeartbeats();
 - An agent cannot be its own vitals service.
 - `HeartbeatSession` and `CanaryChain` are there when you want to drive the steps yourself.
 
-## The caller's workload (new in the next release)
+## The caller's workload (new in 5.0.0)
 
 The guard can read the caller's SPIFFE ID from its TLS client certificate. An ID your code passes in then does not count.
 
@@ -248,7 +248,7 @@ Certificates may use ECDSA P-256 or P-384 with SHA-256 or SHA-384, RSA (PKCS #1 
 
 `Guard.CallResource(argumentsJson, "reports/{path}")` gives what a call must name as its resource.
 
-## Trust data (new in the next release)
+## Trust data (new in 5.0.0)
 
 `StatusList`, `Attenuation`, `LivePass`, `RootOfTrust`, `DidKey`, `Multikey` and `ProtocolTime` cover cancelled credential lists, the narrowing check, live passes, following an agent back to its organization, and keys and times. Each one gives the same answers as the Python SDK. Sign a status list before you publish it.
 
@@ -259,7 +259,7 @@ The same thing has the same name in every Vouch Protocol SDK, and each thing has
 - `Vouch.VerifyWithKeys(credentialJson, options)` verifies a credential with the keys you hold. The options are `PublicKeyB64` (required), `MldsaPublicKeyB64`, `Slhdsa128PublicKeyB64`, `Now`, `ClockSkewSeconds`, `TrustedRoot` and `RequirePostQuantum`. C++, Java and Swift use the same option names.
 - `TrustedRoot` says who may start a chain of grants: one DID, a list of DIDs, or a map from DID to key. With none, or with an empty list, nobody is trusted.
 - `VouchFleet.VerifyDelegatedChain(credentials, options)` takes `TrustedRoot` too: a map from DID to key, or did:key DIDs, which carry their own key.
-- `Vouch.AttachProof` (new in the next release) adds one signature (Ed25519) to a finished credential.
+- `Vouch.AttachProof` (new in 5.0.0) adds one signature (Ed25519) to a finished credential.
 - `Vouch.GenerateSlhdsa128` makes an SLH-DSA key pair.
 
 ```csharp
@@ -278,7 +278,7 @@ There are three signatures: Ed25519, ML-DSA (ML-DSA-44 or ML-DSA-65; the key's l
 
 A call that sends text holding a zero character, or half of a character pair, stops with a clear error.
 
-## Help for errors (new in the next release)
+## Help for errors (new in 5.0.0)
 
 A `VouchException` has a `Help` property that says what to do next, in one or two plain sentences, or `null` when there is none. The error message is the same as before. `Vouch.HelpFor(reason)` looks up the help for a reason you already have.
 
@@ -317,7 +317,7 @@ if (agent.Verify(credentialJson))
 
 `AgentIdentity.VerifyWith(credentialJson, publicKeyB64, mldsaPublicKeyB64)` is a smaller check. It checks the signatures and the dates under the keys you give. A credential with a post-quantum proof needs the ML-DSA key. It does not look at the issuer, at used credentials or at status lists.
 
-### Cancelled credentials (new in the next release)
+### Cancelled credentials (new in 5.0.0)
 
 An issuer can cancel a credential before it ends. It writes that in a status list, a signed file on its website, and the credential names the file. `Verify` does not fetch the file. So it refuses such a credential, with the reason `status_unavailable`, unless you say one of these:
 
@@ -356,7 +356,7 @@ server.Trust(partnerDid, partnerPublicKeyB64, partnerMldsaPublicKeyB64);
 - Reasoned actions and escrow receipts carry the same two proofs. To sign one, give `mldsaSecretKey` and `mldsaPublicKey` beside the seed, or `"postQuantum": false`. To check one, give the signer's ML-DSA Multikey as `mldsaPublicKey` (the escrow's as `escrowMldsaPublicKey`), or `"requirePostQuantum": false` to accept the Ed25519 proof alone.
 - An ML-DSA key is written as a Multikey that starts with "u". The older "z" form is refused.
 
-## Audit trail, history and actions that wait (new in the next release)
+## Audit trail, history and actions that wait (new in 5.0.0)
 
 Keep a log where a changed or missing line shows, look back at what an agent
 did, pass on a permission with limits, and make a big action wait so a person
@@ -375,9 +375,9 @@ Console.WriteLine(trail.Verify()); // {"ok":true, ...}
 
 Each block needs `using VouchProtocol.Core;` and the usings shown at its top. A later block may use `me`, `boss` or an identity made in an earlier one. Names a block does not declare, such as `kms`, `mcpListTools`, `livePassJson` or `token`, stand for your own code or for what you received.
 
-Version 4.4.0 has `Vouch`, `VouchAgent`, `VouchCredentials`, `VouchFleet` and `VouchRobotics`. Every other class named below is new in the next release, and so are `Vouch.AttachProof`, `Vouch.HelpFor` and `Vouch.GenerateSlhdsa128`. In 4.4.0, `Vouch.AttachProof` is `Vouch.Sign`.
+Version 4.4.0 has `Vouch`, `VouchAgent`, `VouchCredentials`, `VouchFleet` and `VouchRobotics`. Every other class named below is new in 5.0.0, and so are `Vouch.AttachProof`, `Vouch.HelpFor` and `Vouch.GenerateSlhdsa128`. In 4.4.0, `Vouch.AttachProof` is `Vouch.Sign`.
 
-### Identities and signing (new in the next release)
+### Identities and signing (new in 5.0.0)
 
 ```csharp
 using System;
@@ -423,7 +423,7 @@ string proof = Vouch.BuildProof(doc, seedB64, didKey + "#key-1", created);      
 string signedDoc = Vouch.AttachProof(doc, seedB64, didKey + "#key-1", created);   // the document with its proof
 ```
 
-### Signing tool calls (new in the next release)
+### Signing tool calls (new in 5.0.0)
 
 ```csharp
 using System;
@@ -448,7 +448,7 @@ var pay = VouchTools.SignTools(me, tools, new SignToolsOptions
 await pay("{\"invoice\":\"42\",\"cost\":10}");
 ```
 
-### More guard checks (new in the next release)
+### More guard checks (new in 5.0.0)
 
 ```csharp
 using System;
@@ -592,7 +592,7 @@ string canonical = Vouch.Canonicalize("{\"b\":2,\"a\":1}");       // {"a":1,"b":
 DateTimeOffset when = ProtocolTime.ParseProtocolTime("2026-04-26T10:00:00Z");
 ```
 
-### Records and reasons (new in the next release)
+### Records and reasons (new in 5.0.0)
 
 ```csharp
 // Accountability and Reasoning take JSON and give JSON.
@@ -684,7 +684,7 @@ using var slhKeys = JsonDocument.Parse(slh);
 string sig = Vouch.Slhdsa128Sign(slhKeys.RootElement.GetProperty("secretKey").GetString()!, "aGVsbG8=");
 ```
 
-### Sidecar and safe fetching (new in the next release)
+### Sidecar and safe fetching (new in 5.0.0)
 
 ```csharp
 // the sidecar holds the key; your app asks it to sign
@@ -697,7 +697,7 @@ string listJson = await VouchFetch.SafeFetchJsonAsync("https://vouch-protocol.or
 
 ### Robots, media and delivery
 
-`VouchMedia` and `VouchTransport` are new in the next release.
+`VouchMedia` and `VouchTransport` are new in 5.0.0.
 
 ```csharp
 using System.Text.Json.Nodes;
@@ -737,7 +737,7 @@ string wire = (string)VouchTransport.BuildEnvelope(new JsonObject
 DeliveryResult sent = await new TransportManager(new Http()).DispatchAsync(wire);
 ```
 
-### Why a credential was refused (new in the next release)
+### Why a credential was refused (new in 5.0.0)
 
 `Vouch.VerifyDecision` answers in JSON. `reason` says which check failed. `windowTime` is the signed end or start time of a credential that is out of date. `revokedEntry` is what your own revoked list names. `cause`, when present, says more: for an out of date credential it confirms that the signature holds, and for a grant or status list it says which proof was the problem.
 
@@ -764,7 +764,7 @@ JsonNode stopped = JsonNode.Parse(Vouch.VerifyDecision(ask.ToJsonString()))!;
 Console.WriteLine($"{stopped["reason"]} {stopped["revokedEntry"]}");
 ```
 
-### Limit how long a grant lasts, and leave things out (new in the next release)
+### Limit how long a grant lasts, and leave things out (new in 5.0.0)
 
 `maxGrantLifetime` refuses a grant that lasts longer than you allow. `except` cuts a part out of one rule. In `vouch-policy.json` they are `credential.maxGrantLifetime` and a rule's `except` list.
 
@@ -792,7 +792,7 @@ foreach (string name in new[] { "customers/7", "customers/vip/1" })
 }
 ```
 
-### Gemini Robotics tool calls (new in the next release)
+### Gemini Robotics tool calls (new in 5.0.0)
 
 A guard checks each robot tool call that Gemini Robotics-ER 2 asks for before the tool runs: it must fit the robot's signed grant, work area and limits. A refused call never reaches the hardware, and the model gets the reason in plain words.
 
@@ -871,12 +871,12 @@ core. A proof built here verifies in every other Vouch SDK.
 
 ## Budgets, pacing, reputation and task limits
 
-New in the next release. Give an agent a spending budget, keep its total across a restart, hold a training run to an agreed pace, score an agent from signed receipts, and limit each tool call of a task. The names match Python's, and so do the refusal words.
+New in 5.0.0. Give an agent a spending budget, keep its total across a restart, hold a training run to an agreed pace, score an agent from signed receipts, and limit each tool call of a task. The names match Python's, and so do the refusal words.
 
 Start with `BudgetVerifier`, `FileLimitStore`, `PaceKeeper`, `ReputationEngine`, `Governor.CompileTask`, `TaskGrantGuard`, `IssuingEpochs`. The guide is at https://vouch-protocol.org/help/#limits-every-language
 
 `FileLimitStore` keeps totals over a restart on Linux, macOS and Windows. The file and its folder have to be yours alone. On Windows the store reads who owns them and who may change them, and it makes a new file for your user only. If other users could change them, it refuses and shows the command that fixes it.
 
-Also new in the next release: a signed list of an operator's devices. Start with `Pacing.EnrollCensusDevice` and `Pacing.BuildCensus`.
+Also new in 5.0.0: a signed list of an operator's devices. Start with `Pacing.EnrollCensusDevice` and `Pacing.BuildCensus`.
 
-The rest of the pacing profile is there too (new in the next release): proven ordering, the pipeline bound, sequential delays, sealed concerns, registered steps, redlines, disclosure rounds, oversight, compute custody and proof of restraint. There is one `Pacing` method for each rule. Start with `Pacing.ProvePosition` or `Pacing.RegisterConcern`.
+The rest of the pacing profile is there too (new in 5.0.0): proven ordering, the pipeline bound, sequential delays, sealed concerns, registered steps, redlines, disclosure rounds, oversight, compute custody and proof of restraint. There is one `Pacing` method for each rule. Start with `Pacing.ProvePosition` or `Pacing.RegisterConcern`.

@@ -12,7 +12,7 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Function;
 
 /**
- * The governor's side of each worker's epoch (new in the next release): stored,
+ * The governor's side of each worker's epoch (new in 5.0.0): stored,
  * published to every tool, and only then used. A cancel succeeds only when the
  * tools confirm the new epoch. Give it a store that outlives the program, so a
  * restart carries on.

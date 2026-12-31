@@ -47,12 +47,6 @@
                     <a class="function" href="#verify_ownership_transfer">verify_ownership_transfer</a>
             </li>
             <li>
-                    <a class="function" href="#build_custody_head">build_custody_head</a>
-            </li>
-            <li>
-                    <a class="function" href="#verify_custody_chain">verify_custody_chain</a>
-            </li>
-            <li>
                     <a class="function" href="#build_ownership_head">build_ownership_head</a>
             </li>
             <li>
@@ -155,7 +149,7 @@ out of scope for the open layer.</p>
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">build_ownership_transfer</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">current_owner_signer</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">robot_did</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">to_owner</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">from_owner</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">prev_transfer_id</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">transferred_at</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">credential_id</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
+        <span class="name">build_ownership_transfer</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">current_owner_signer</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">robot_did</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">to_owner</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">from_owner</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">prev_transfer_id</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">transferred_at</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">credential_id</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
 
         
     </div>
@@ -166,6 +160,10 @@ The signer is the current owner; <code>from_owner</code> defaults to the signer'
 <code>prev_transfer_id</code> links this transfer to the previous one, forming a chain:
 it must be the previous transfer's <code>id</code>. <code>credential_id</code> sets this
 transfer's <code>id</code> (a fresh urn:uuid by default).</p>
+
+<p><code>post_quantum</code> (True by default) signs the transfer with two proofs,
+the Ed25519 one and an ML-DSA one, so the signer must hold an ML-DSA
+key. <code>post_quantum=False</code> signs with the Ed25519 key alone.</p>
 </div>
 
 
@@ -174,7 +172,7 @@ transfer's <code>id</code> (a fresh urn:uuid by default).</p>
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">verify_ownership_transfer</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">credential</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="n">current_owner_public_key</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">robot_did</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">now</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">,</span> <span class="nb">str</span><span class="p">,</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">from_owner</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="nb">tuple</span><span class="p">[</span><span class="nb">bool</span><span class="p">,</span> <span class="n">typing</span><span class="o">.</span><span class="n">Optional</span><span class="p">[</span><span class="n">typing</span><span class="o">.</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">typing</span><span class="o">.</span><span class="n">Any</span><span class="p">]]]</span>:</span></span>
+        <span class="name">verify_ownership_transfer</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">credential</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="n">current_owner_public_key</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">robot_did</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">now</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">,</span> <span class="nb">str</span><span class="p">,</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">from_owner</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">mldsa_keys</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">require_post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span></span><span class="return-annotation">) -> <span class="nb">tuple</span><span class="p">[</span><span class="nb">bool</span><span class="p">,</span> <span class="n">typing</span><span class="o">.</span><span class="n">Optional</span><span class="p">[</span><span class="n">typing</span><span class="o">.</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">typing</span><span class="o">.</span><span class="n">Any</span><span class="p">]]]</span>:</span></span>
 
         
     </div>
@@ -182,6 +180,11 @@ transfer's <code>id</code> (a fresh urn:uuid by default).</p>
     
             <div class="docstring"><p>Verify a transfer: the current owner's proof, and that the verified issuer
 is the fromOwner (only the current owner can transfer the robot).</p>
+
+<p>The transfer must carry two proofs, Ed25519 and ML-DSA, by default:
+<code>mldsa_keys</code> (<code>{DID: ML-DSA public key}</code>) gives the owner's ML-DSA
+key. <code>require_post_quantum=False</code> accepts the Ed25519 proof alone,
+unless the owner's ML-DSA key is in <code>mldsa_keys</code>.</p>
 
 <h6 id="arguments">Arguments:</h6>
 
@@ -205,88 +208,11 @@ names it.</li>
 
 
                 </section>
-                <section id="build_custody_head">
-                    <div class="attr function">
-            
-        <span class="def">def</span>
-        <span class="name">build_custody_head</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">robot_signer</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">robot_did</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">owner</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">head_transfer_id</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">challenge</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">attested_at</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
-
-        
-    </div>
-    <a class="headerlink" href="#build_custody_head"></a>
-    
-            <div class="docstring"><p>Build a <code>RobotCustodyHead</code>: the robot signs who owns it now and which
-transfer it follows.</p>
-
-<p>The robot signs this when it accepts a transfer, and again whenever a
-verifier asks (pass the verifier's <code>challenge</code> so the answer can't be
-replayed). A former owner no longer holds the robot, so it can't get a
-fresh head that names itself after a sale.</p>
-
-<h6 id="arguments">Arguments:</h6>
-
-<ul>
-<li><strong>robot_signer:</strong>  The robot's own signer.</li>
-<li><strong>robot_did:</strong>  The robot's DID.</li>
-<li><strong>owner:</strong>  The <code>toOwner</code> of the newest transfer the robot accepted, or
-the origin owner before any transfer.</li>
-<li><strong>head_transfer_id:</strong>  The <code>id</code> of that newest transfer (None before any).</li>
-<li><strong>challenge:</strong>  A verifier's challenge to echo.</li>
-<li><strong>attested_at:</strong>  When the statement is made (defaults to now).</li>
-</ul>
-
-<h6 id="returns">Returns:</h6>
-
-<blockquote>
-  <p>The signed credential.</p>
-</blockquote>
-</div>
-
-
-                </section>
-                <section id="verify_custody_chain">
-                    <div class="attr function">
-            
-        <span class="def">def</span>
-        <span class="name">verify_custody_chain</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">transfers</span><span class="p">:</span> <span class="n">List</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span>,</span><span class="param">	<span class="n">public_keys</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">robot_did</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">origin_owner</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">custody_head</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">challenge</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">max_age_seconds</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">history_only</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>,</span><span class="param">	<span class="n">now</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">,</span> <span class="nb">str</span><span class="p">,</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="nb">tuple</span><span class="p">[</span><span class="nb">bool</span><span class="p">,</span> <span class="n">typing</span><span class="o">.</span><span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]]</span>:</span></span>
-
-        
-    </div>
-    <a class="headerlink" href="#verify_custody_chain"></a>
-    
-            <div class="docstring"><p>Verify a chain of custody and who owns the robot now.</p>
-
-<p>The links: every transfer must be for <code>robot_did</code>, verify under the
-owner who signed it (keys from <code>public_keys</code>, a map keyed by DID), name
-the previous transfer's <code>id</code> as its <code>prevTransferId</code>, and be dated no
-earlier than the previous one. Each toOwner must be the next transfer's
-fromOwner, and the first fromOwner must be <code>origin_owner</code> (required:
-anyone can sign a first transfer of any robot from themselves).</p>
-
-<p>The end: a chain cut short still links, so the robot's own
-<code>custody_head</code> (see <code><a href="#build_custody_head">build_custody_head()</a></code>) must confirm it. The head
-must verify under the robot's key (from <code>public_keys</code>, or a did:key
-robot's own), name the last transfer and its toOwner, be no older than
-<code>max_age_seconds</code> (one day by default) and, when <code>challenge</code> is given,
-carry it.</p>
-
-<p><code>history_only=True</code> checks the links alone, for an audit of past sales.
-The result then names no current owner.</p>
-
-<h6 id="returns">Returns:</h6>
-
-<blockquote>
-  <p>(ok, current_owner). With <code>history_only</code>, (ok, None).</p>
-</blockquote>
-</div>
-
-
-                </section>
                 <section id="build_ownership_head">
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">build_ownership_head</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">robot_signer</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">robot_did</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">owner</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">head_transfer_id</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">challenge</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">attested_at</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
+        <span class="name">build_ownership_head</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">robot_signer</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">robot_did</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">owner</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">head_transfer_id</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">challenge</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">attested_at</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
 
         
     </div>
@@ -299,6 +225,10 @@ transfer it follows.</p>
 verifier asks (pass the verifier's <code>challenge</code> so the answer can't be
 replayed). A former owner no longer holds the robot, so it can't get a
 fresh head that names itself after a sale.</p>
+
+<p><code>post_quantum</code> (True by default) signs the head with two proofs, the
+Ed25519 one and an ML-DSA one, so the signer must hold an ML-DSA key.
+<code>post_quantum=False</code> signs with the Ed25519 key alone.</p>
 
 <h6 id="arguments">Arguments:</h6>
 
@@ -325,7 +255,7 @@ the origin owner before any transfer.</li>
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">verify_ownership_chain</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">transfers</span><span class="p">:</span> <span class="n">List</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span>,</span><span class="param">	<span class="n">public_keys</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">robot_did</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">origin_owner</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">custody_head</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">challenge</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">max_age_seconds</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">history_only</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>,</span><span class="param">	<span class="n">now</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">,</span> <span class="nb">str</span><span class="p">,</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="nb">tuple</span><span class="p">[</span><span class="nb">bool</span><span class="p">,</span> <span class="n">typing</span><span class="o">.</span><span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]]</span>:</span></span>
+        <span class="name">verify_ownership_chain</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">transfers</span><span class="p">:</span> <span class="n">List</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span>,</span><span class="param">	<span class="n">public_keys</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">robot_did</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">origin_owner</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">custody_head</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">challenge</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">max_age_seconds</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">history_only</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>,</span><span class="param">	<span class="n">now</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">,</span> <span class="nb">str</span><span class="p">,</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">mldsa_keys</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">require_post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span></span><span class="return-annotation">) -> <span class="nb">tuple</span><span class="p">[</span><span class="nb">bool</span><span class="p">,</span> <span class="n">typing</span><span class="o">.</span><span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]]</span>:</span></span>
 
         
     </div>
@@ -341,7 +271,7 @@ fromOwner, and the first fromOwner must be <code>origin_owner</code> (required:
 anyone can sign a first transfer of any robot from themselves).</p>
 
 <p>The end: a chain cut short still links, so the robot's own
-<code>custody_head</code> (see <code><a href="#build_custody_head">build_custody_head()</a></code>) must confirm it. The head
+<code>custody_head</code> (see <code><a href="#build_ownership_head">build_ownership_head()</a></code>) must confirm it. The head
 must verify under the robot's key (from <code>public_keys</code>, or a did:key
 robot's own), name the last transfer and its toOwner, be no older than
 <code>max_age_seconds</code> (one day by default) and, when <code>challenge</code> is given,
@@ -349,6 +279,12 @@ carry it.</p>
 
 <p><code>history_only=True</code> checks the links alone, for an audit of past sales.
 The result then names no current owner.</p>
+
+<p>Every transfer and the custody head must carry two proofs, Ed25519 and
+ML-DSA, by default: <code>mldsa_keys</code> (<code>{DID: ML-DSA public key}</code>) gives
+each signer's ML-DSA key. <code>require_post_quantum=False</code> accepts the
+Ed25519 proof alone, unless that signer's ML-DSA key is in
+<code>mldsa_keys</code>.</p>
 
 <h6 id="returns">Returns:</h6>
 
@@ -363,7 +299,7 @@ The result then names no current owner.</p>
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">build_key_rotation</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">old_key_signer</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">robot_did</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">new_key_multibase</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">reason</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">rotated_at</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
+        <span class="name">build_key_rotation</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">old_key_signer</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">robot_did</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">new_key_multibase</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">reason</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">rotated_at</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
 
         
     </div>
@@ -372,6 +308,10 @@ The result then names no current owner.</p>
             <div class="docstring"><p>Build a key-rotation credential in which the robot's current (old) key
 authorizes a new key. Signed by the old key, so anyone trusting the old key
 can trust the new one.</p>
+
+<p><code>post_quantum</code> (True by default) signs the rotation with two proofs,
+the Ed25519 one and an ML-DSA one, so the signer must hold an ML-DSA
+key. <code>post_quantum=False</code> signs with the Ed25519 key alone.</p>
 </div>
 
 
@@ -380,7 +320,7 @@ can trust the new one.</p>
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">verify_key_rotation</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">credential</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="n">old_public_key</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">robot_did</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">now</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">,</span> <span class="nb">str</span><span class="p">,</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="nb">tuple</span><span class="p">[</span><span class="nb">bool</span><span class="p">,</span> <span class="n">typing</span><span class="o">.</span><span class="n">Optional</span><span class="p">[</span><span class="n">typing</span><span class="o">.</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">typing</span><span class="o">.</span><span class="n">Any</span><span class="p">]]]</span>:</span></span>
+        <span class="name">verify_key_rotation</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">credential</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="n">old_public_key</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">robot_did</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">now</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">,</span> <span class="nb">str</span><span class="p">,</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">mldsa_keys</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">require_post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span></span><span class="return-annotation">) -> <span class="nb">tuple</span><span class="p">[</span><span class="nb">bool</span><span class="p">,</span> <span class="n">typing</span><span class="o">.</span><span class="n">Optional</span><span class="p">[</span><span class="n">typing</span><span class="o">.</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">typing</span><span class="o">.</span><span class="n">Any</span><span class="p">]]]</span>:</span></span>
 
         
     </div>
@@ -392,6 +332,11 @@ can trust the new one.</p>
 (<code>credentialSubject.id</code>), and <code>previousKey</code> must decode to exactly
 the key the caller trusts as the robot's current key (<code>old_public_key</code>).
 The proof is checked under that key.</p>
+
+<p>The rotation must carry two proofs, Ed25519 and ML-DSA, by default:
+<code>mldsa_keys</code> (<code>{DID: ML-DSA public key}</code>) gives the robot's ML-DSA
+key. <code>require_post_quantum=False</code> accepts the Ed25519 proof alone,
+unless the robot's ML-DSA key is in <code>mldsa_keys</code>.</p>
 
 <h6 id="arguments">Arguments:</h6>
 
@@ -416,7 +361,7 @@ current key: a bare key, or a <code>{robot_did: key}</code> map / resolver.</li>
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">verify_key_history</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">rotations</span><span class="p">:</span> <span class="n">List</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span>,</span><span class="param">	<span class="n">origin_key_multibase</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">public_keys</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">robot_did</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">now</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">,</span> <span class="nb">str</span><span class="p">,</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="nb">tuple</span><span class="p">[</span><span class="nb">bool</span><span class="p">,</span> <span class="n">typing</span><span class="o">.</span><span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]]</span>:</span></span>
+        <span class="name">verify_key_history</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">rotations</span><span class="p">:</span> <span class="n">List</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span>,</span><span class="param">	<span class="n">origin_key_multibase</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">public_keys</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">robot_did</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">now</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">,</span> <span class="nb">str</span><span class="p">,</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">mldsa_keys</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">require_post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span></span><span class="return-annotation">) -> <span class="nb">tuple</span><span class="p">[</span><span class="nb">bool</span><span class="p">,</span> <span class="n">typing</span><span class="o">.</span><span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]]</span>:</span></span>
 
         
     </div>
@@ -439,6 +384,11 @@ can sign. The second rotation is refused (fail closed). Robots that need
 repeated rotation use a DID method whose key can change (did:web,
 did:webvh) with the history checked here.</p>
 
+<p>Every rotation must carry two proofs, Ed25519 and ML-DSA, by default:
+<code>mldsa_keys</code> (<code>{DID: ML-DSA public key}</code>) gives the robot's ML-DSA
+key. <code>require_post_quantum=False</code> accepts the Ed25519 proof alone,
+unless the robot's ML-DSA key is in <code>mldsa_keys</code>.</p>
+
 <h6 id="returns">Returns:</h6>
 
 <blockquote>
@@ -452,7 +402,7 @@ did:webvh) with the history checked here.</p>
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">build_decommission</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">signer</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">robot_did</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">reason</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">final_disposition</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">decommissioned_at</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">valid_seconds</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
+        <span class="name">build_decommission</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">signer</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">robot_did</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">reason</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">final_disposition</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">decommissioned_at</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">valid_seconds</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
 
         
     </div>
@@ -462,6 +412,10 @@ did:webvh) with the history checked here.</p>
 decommissioning, a verifier should refuse to trust the robot. <code>signer</code> is the
 owner or an authority; <code>final_disposition</code> records the outcome (for example
 recycled, destroyed, or transferred to parts).</p>
+
+<p><code>post_quantum</code> (True by default) signs the credential with two proofs,
+the Ed25519 one and an ML-DSA one, so the signer must hold an ML-DSA
+key. <code>post_quantum=False</code> signs with the Ed25519 key alone.</p>
 </div>
 
 
@@ -470,7 +424,7 @@ recycled, destroyed, or transferred to parts).</p>
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">verify_decommission</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">credential</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="n">public_key</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">trusted_authorities</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Set</span><span class="p">[</span><span class="nb">str</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">robot_did</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">now</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">,</span> <span class="nb">str</span><span class="p">,</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="nb">tuple</span><span class="p">[</span><span class="nb">bool</span><span class="p">,</span> <span class="n">typing</span><span class="o">.</span><span class="n">Optional</span><span class="p">[</span><span class="n">typing</span><span class="o">.</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">typing</span><span class="o">.</span><span class="n">Any</span><span class="p">]]]</span>:</span></span>
+        <span class="name">verify_decommission</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">credential</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="n">public_key</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">trusted_authorities</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Set</span><span class="p">[</span><span class="nb">str</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">robot_did</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">now</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">,</span> <span class="nb">str</span><span class="p">,</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">mldsa_keys</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">require_post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span></span><span class="return-annotation">) -> <span class="nb">tuple</span><span class="p">[</span><span class="nb">bool</span><span class="p">,</span> <span class="n">typing</span><span class="o">.</span><span class="n">Optional</span><span class="p">[</span><span class="n">typing</span><span class="o">.</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">typing</span><span class="o">.</span><span class="n">Any</span><span class="p">]]]</span>:</span></span>
 
         
     </div>
@@ -483,6 +437,11 @@ recycled, destroyed, or transferred to parts).</p>
 <code>decommissionedBy</code> must be that issuer. When <code>trusted_authorities</code> is
 supplied, the verified issuer DID must be in it, so only an attested
 authority can retire the robot.</p>
+
+<p>The credential must carry two proofs, Ed25519 and ML-DSA, by default:
+<code>mldsa_keys</code> (<code>{DID: ML-DSA public key}</code>) gives the issuer's ML-DSA
+key. <code>require_post_quantum=False</code> accepts the Ed25519 proof alone,
+unless the issuer's ML-DSA key is in <code>mldsa_keys</code>.</p>
 
 <h6 id="returns">Returns:</h6>
 

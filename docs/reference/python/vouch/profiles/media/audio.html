@@ -1705,7 +1705,7 @@ with psychoacoustic masking for imperceptibility.</p>
                             <div id="AudioSigner.__init__" class="classattr">
                                 <div class="attr function">
             
-        <span class="name">AudioSigner</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">did</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">private_key</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">certificate_chain</span><span class="p">:</span> <span class="nb">bytes</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">display_name</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">watermarker</span><span class="p">:</span> <span class="n"><a href="#AudioWatermarker">AudioWatermarker</a></span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">vouch_signer</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">tsa_url</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span></span>)</span>
+        <span class="name">AudioSigner</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">did</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">private_key</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">certificate_chain</span><span class="p">:</span> <span class="nb">bytes</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">display_name</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">watermarker</span><span class="p">:</span> <span class="n"><a href="#AudioWatermarker">AudioWatermarker</a></span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">vouch_signer</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">tsa_url</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span></span>)</span>
 
         
     </div>
@@ -1733,6 +1733,9 @@ claim generator), so verifiers report the identity as
 verified. Without it the identity is an unverified claim.</li>
 <li><strong>tsa_url:</strong>  RFC 3161 time-stamp authority for the C2PA claim, or None
 for none (the default).</li>
+<li><strong>post_quantum:</strong>  Sign that credential with both proofs, Ed25519 and
+ML-DSA (the default). False signs with the Ed25519 key alone,
+as a signer whose key is held elsewhere must.</li>
 </ul>
 </div>
 
@@ -1899,7 +1902,7 @@ Ed25519 private key. Nothing is written.</li>
                             <div id="AudioVerifier.__init__" class="classattr">
                                 <div class="attr function">
             
-        <span class="name">AudioVerifier</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">watermarker</span><span class="p">:</span> <span class="n"><a href="#AudioWatermarker">AudioWatermarker</a></span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">allow_did_resolution</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>,</span><span class="param">	<span class="n">check_status</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>,</span><span class="param">	<span class="n">trust_anchors</span><span class="p">:</span> <span class="nb">bytes</span> <span class="o">|</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span></span>)</span>
+        <span class="name">AudioVerifier</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">watermarker</span><span class="p">:</span> <span class="n"><a href="#AudioWatermarker">AudioWatermarker</a></span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">allow_did_resolution</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>,</span><span class="param">	<span class="n">check_status</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>,</span><span class="param">	<span class="n">trust_anchors</span><span class="p">:</span> <span class="nb">bytes</span> <span class="o">|</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">require_post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>,</span><span class="param">	<span class="n">mldsa_keys</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">bytes</span> <span class="o">|</span> <span class="nb">str</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span></span>)</span>
 
         
     </div>
@@ -1918,6 +1921,12 @@ identity in a C2PA manifest (default True).</li>
 this verifier trusts, for example the test CA that
 <code><a href="c2pa.html#generate_self_signed_certificate">vouch.profiles.media.c2pa.generate_self_signed_certificate()</a></code>
 makes, for local testing. Nothing extra is trusted by default.</li>
+<li><strong>require_post_quantum:</strong>  The identity credential must carry its
+ML-DSA proof (the default). False takes one signed with the
+Ed25519 key alone, unless its ML-DSA key is known.</li>
+<li><strong>mldsa_keys:</strong>  The ML-DSA public key of each identity DID you trust
+(raw bytes or a "u" Multikey), by DID. A did:key names only
+its Ed25519 key, so its ML-DSA key is pinned here.</li>
 </ul>
 
 <h6 id="raises">Raises:</h6>

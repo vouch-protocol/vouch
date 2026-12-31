@@ -41,13 +41,7 @@
                     <a class="variable" href="#AMOUNTS_KEY">AMOUNTS_KEY</a>
             </li>
             <li>
-                    <a class="variable" href="#EPOCH_KEY">EPOCH_KEY</a>
-            </li>
-            <li>
                     <a class="variable" href="#TASK_KEYS">TASK_KEYS</a>
-            </li>
-            <li>
-                    <a class="variable" href="#RESERVED_ARGUMENT">RESERVED_ARGUMENT</a>
             </li>
             <li>
                     <a class="variable" href="#ARGUMENT_SET">ARGUMENT_SET</a>
@@ -78,9 +72,6 @@
             </li>
             <li>
                     <a class="variable" href="#DEFAULT_TOOL_CALLS">DEFAULT_TOOL_CALLS</a>
-            </li>
-            <li>
-                    <a class="variable" href="#MAX_TOOL_CALLS">MAX_TOOL_CALLS</a>
             </li>
             <li>
                     <a class="function" href="#call_resource">call_resource</a>
@@ -243,18 +234,6 @@ name <code>credential</code> is reserved and refused.</p>
     
 
                 </section>
-                <section id="EPOCH_KEY">
-                    <div class="attr variable">
-            <span class="name">EPOCH_KEY</span>        =
-<span class="default_value">&#39;delegateeEpoch&#39;</span>
-
-        
-    </div>
-    <a class="headerlink" href="#EPOCH_KEY"></a>
-    
-    
-
-                </section>
                 <section id="TASK_KEYS">
                     <div class="attr variable">
             <span class="name">TASK_KEYS</span>        =
@@ -263,18 +242,6 @@ name <code>credential</code> is reserved and refused.</p>
         
     </div>
     <a class="headerlink" href="#TASK_KEYS"></a>
-    
-    
-
-                </section>
-                <section id="RESERVED_ARGUMENT">
-                    <div class="attr variable">
-            <span class="name">RESERVED_ARGUMENT</span>        =
-<span class="default_value">&#39;credential&#39;</span>
-
-        
-    </div>
-    <a class="headerlink" href="#RESERVED_ARGUMENT"></a>
     
     
 
@@ -399,18 +366,6 @@ name <code>credential</code> is reserved and refused.</p>
     
 
                 </section>
-                <section id="MAX_TOOL_CALLS">
-                    <div class="attr variable">
-            <span class="name">MAX_TOOL_CALLS</span>        =
-<span class="default_value">100</span>
-
-        
-    </div>
-    <a class="headerlink" href="#MAX_TOOL_CALLS"></a>
-    
-    
-
-                </section>
                 <section id="call_resource">
                     <div class="attr function">
             
@@ -488,7 +443,7 @@ task policy: its argument rules alone (one call, no amount), or
 
 <ul>
 <li><strong>ValueError:</strong>  the entry is malformed, the count is outside 1 to
-<code><a href="#MAX_TOOL_CALLS">MAX_TOOL_CALLS</a></code>, or the amount argument is missing or not a
+<code>MAX_USES</code>, or the amount argument is missing or not a
 number of zero or more.</li>
 </ul>
 </div>

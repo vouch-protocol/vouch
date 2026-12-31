@@ -106,6 +106,17 @@ jobs:
             echo "resolved $link"
           done
 
+      # Some tests run Swift and Python guards side by side, so they need the
+      # Python package, the same way the Swift job in sdk-tests.yml installs it.
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: pyproject.toml
+
+      - name: Install the Python package for the interop tests
+        run: python -m pip install -e ".[vitals]"
+
       - name: Verify with swift test
         working-directory: sdks/swift
         run: swift test

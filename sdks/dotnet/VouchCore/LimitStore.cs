@@ -7,7 +7,7 @@ using System.Text.Json.Nodes;
 namespace VouchProtocol.Core;
 
 /// <summary>
-/// Where a limit keeps its records (new in the next release). Write one over a
+/// Where a limit keeps its records (new in 5.0.0). Write one over a
 /// database your servers already use, or use <see cref="MemoryLimitStore"/> or
 /// <see cref="FileLimitStore"/>.
 /// <list type="number">
@@ -40,7 +40,7 @@ public sealed class LimitRefusedException : Exception
 }
 
 /// <summary>
-/// An <see cref="ILimitStore"/> in this process's memory (new in the next release).
+/// An <see cref="ILimitStore"/> in this process's memory (new in 5.0.0).
 /// The records end with the process, and no other process sees them. When it is
 /// full, records past their time go first, and then a new one is refused. A
 /// clock set ahead never ends a record early.
@@ -134,7 +134,7 @@ public sealed class MemoryLimitStore : ILimitStore
 
 /// <summary>
 /// An <see cref="ILimitStore"/> in one file, so the records survive a restart
-/// (new in the next release). Several programs on one computer can share the
+/// (new in 5.0.0). Several programs on one computer can share the
 /// file: this SDK and the others that use the Vouch Protocol core's file store
 /// (Python keeps its own database file, so give it another one). A file that is
 /// not there is made on the first write, for its owner alone. A file that other

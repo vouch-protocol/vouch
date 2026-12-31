@@ -6,11 +6,11 @@ The [README](../../README.md) shows how to sign, verify, hand on a permission an
 pip install vouch-protocol
 ```
 
-Most blocks use `AgentIdentity`, which is new in the next release. On 4.4.1 it is called `Agent`. Other names that 4.4.1 does not have are marked (new in the next release).
+Most blocks use `AgentIdentity`, which is new in 5.0.0. On 4.4.1 it is called `Agent`. Other names that 4.4.1 does not have are marked (new in 5.0.0).
 
 ## Keys
 
-`load_private_key` reads the key that `VOUCH_KEY` names: a key file, a saved identity or the key itself. `Signer.from_backend` signs with a key that stays in a key service (giving it the raw public key bytes is new in the next release). A did:key holds its own public key.
+`load_private_key` reads the key that `VOUCH_KEY` names: a key file, a saved identity or the key itself. `Signer.from_backend` signs with a key that stays in a key service (giving it the raw public key bytes is new in 5.0.0). A did:key holds its own public key.
 
 ```python
 import os
@@ -58,7 +58,7 @@ print(parse_protocol_time("2026-01-02T03:04:05Z").hour)  # 3
 
 ## Reading and looking at a credential
 
-`Credential` reads what a credential says. `check_structure_only` checks its shape without trusting it. When a check says no, `help` says what to do next (new in the next release).
+`Credential` reads what a credential says. `check_structure_only` checks its shape without trusting it. When a check says no, `help` says what to do next (new in 5.0.0).
 
 ```python
 from vouch import AgentIdentity
@@ -95,7 +95,7 @@ asyncio.run(main())
 
 ## More checks a guard can make
 
-A guard can refuse a DID that a revocation registry lists, check the workload a call comes from, check that an authority still stands, and tie a grant to a moment (an epoch) so older grants stop. (`LIVE_PASS_META_KEY` is new in the next release.)
+A guard can refuse a DID that a revocation registry lists, check the workload a call comes from, check that an authority still stands, and tie a grant to a moment (an epoch) so older grants stop. (`LIVE_PASS_META_KEY` is new in 5.0.0.)
 
 ```python
 from vouch import AgentIdentity
@@ -139,7 +139,7 @@ print(decision.allow)      # True
 
 A refusal says which check failed. `reason` is the fixed reason, and a guard's `detail` names the exact check. When a credential is checked outside its time, `window_time` is the time it was signed with. `cause` and `revoked_entry` say more when a grant, a status list or the policy's own revoked list said no.
 
-`credential.maxGrantLifetime` in the policy is the longest any grant in a chain may last. A rule's `except` list leaves part of what it allows out. All of these are new in the next release.
+`credential.maxGrantLifetime` in the policy is the longest any grant in a chain may last. A rule's `except` list leaves part of what it allows out. All of these are new in 5.0.0.
 
 ```python
 from datetime import datetime, timedelta, timezone
@@ -235,7 +235,7 @@ print(validate_chain([], now_iso="2026-01-01T00:00:00Z")["valid"])
 
 ## Live passes and authority
 
-A vitals service answers a heartbeat with a short-lived live pass. Check it with the vitals service's key. An authority can sign a statement saying whether it still stands. (`vouch.heartbeat.live_pass` is new in the next release.)
+A vitals service answers a heartbeat with a short-lived live pass. Check it with the vitals service's key. An authority can sign a statement saying whether it still stands. (`vouch.heartbeat.live_pass` is new in 5.0.0.)
 
 ```python
 from datetime import datetime, timezone

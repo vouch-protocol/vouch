@@ -6,7 +6,7 @@ namespace VouchProtocol.Core;
 
 // The core's pacing.redline rules: thresholds fixed before they are measured.
 // Records and nested values are JSON text, named as in the Python SDK. An argument left null
-// is left out. Anything thrown means refuse. New in the next release.
+// is left out. Anything thrown means refuse. New in 5.0.0.
 public static partial class Pacing
 {
     /// <summary>A threshold, checked and written in one form.</summary>

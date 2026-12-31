@@ -83,7 +83,7 @@
                                 <a class="function" href="#DIDDocument.assertion_key">assertion_key</a>
                         </li>
                         <li>
-                                <a class="function" href="#DIDDocument.publishes_mldsa44_assertion_key">publishes_mldsa44_assertion_key</a>
+                                <a class="function" href="#DIDDocument.publishes_mldsa_assertion_key">publishes_mldsa_assertion_key</a>
                         </li>
                         <li>
                                 <a class="function" href="#DIDDocument.publishes_slhdsa128_assertion_key">publishes_slhdsa128_assertion_key</a>
@@ -95,10 +95,10 @@
                                 <a class="function" href="#DIDDocument.get_public_key_multibase">get_public_key_multibase</a>
                         </li>
                         <li>
-                                <a class="function" href="#DIDDocument.get_mldsa44_public_key_multibase">get_mldsa44_public_key_multibase</a>
+                                <a class="function" href="#DIDDocument.get_mldsa_public_key_multibase">get_mldsa_public_key_multibase</a>
                         </li>
                         <li>
-                                <a class="function" href="#DIDDocument.get_mldsa44_public_key">get_mldsa44_public_key</a>
+                                <a class="function" href="#DIDDocument.get_mldsa_public_key">get_mldsa_public_key</a>
                         </li>
                         <li>
                                 <a class="function" href="#DIDDocument.get_slhdsa128_public_key_multibase">get_slhdsa128_public_key_multibase</a>
@@ -404,18 +404,18 @@ the earlier <code>Ed25519VerificationKey2020</code>) with a public Ed25519
 
 
                             </div>
-                            <div id="DIDDocument.publishes_mldsa44_assertion_key" class="classattr">
+                            <div id="DIDDocument.publishes_mldsa_assertion_key" class="classattr">
                                 <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">publishes_mldsa44_assertion_key</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span>, </span><span class="param"><span class="n">did</span><span class="p">:</span> <span class="nb">str</span></span><span class="return-annotation">) -> <span class="nb">bool</span>:</span></span>
+        <span class="name">publishes_mldsa_assertion_key</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span>, </span><span class="param"><span class="n">did</span><span class="p">:</span> <span class="nb">str</span></span><span class="return-annotation">) -> <span class="nb">bool</span>:</span></span>
 
         
     </div>
-    <a class="headerlink" href="#DIDDocument.publishes_mldsa44_assertion_key"></a>
+    <a class="headerlink" href="#DIDDocument.publishes_mldsa_assertion_key"></a>
     
             <div class="docstring"><p>True when the document lists, for <code>did</code>'s assertions, a method
-whose Multikey names the ML-DSA-44 codec. A verifier then requires the
+whose Multikey names an ML-DSA codec (any level). A verifier then requires the
 post-quantum proof, so it cannot be dropped from a credential.</p>
 </div>
 
@@ -498,17 +498,17 @@ Multikey verification method available.</li>
 
 
                             </div>
-                            <div id="DIDDocument.get_mldsa44_public_key_multibase" class="classattr">
+                            <div id="DIDDocument.get_mldsa_public_key_multibase" class="classattr">
                                 <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">get_mldsa44_public_key_multibase</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span>, </span><span class="param"><span class="n">key_id</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>:</span></span>
+        <span class="name">get_mldsa_public_key_multibase</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span>, </span><span class="param"><span class="n">key_id</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>:</span></span>
 
         
     </div>
-    <a class="headerlink" href="#DIDDocument.get_mldsa44_public_key_multibase"></a>
+    <a class="headerlink" href="#DIDDocument.get_mldsa_public_key_multibase"></a>
     
-            <div class="docstring"><p>The <code>publicKeyMultibase</code> of the document's ML-DSA-44 Multikey
+            <div class="docstring"><p>The <code>publicKeyMultibase</code> of the document's ML-DSA Multikey (any level)
 verification method (the post-quantum half of a dual-proof key pair),
 or None.</p>
 
@@ -518,17 +518,17 @@ document lists for the DID's assertions (see <code><a href="#DIDDocument.asserti
 
 
                             </div>
-                            <div id="DIDDocument.get_mldsa44_public_key" class="classattr">
+                            <div id="DIDDocument.get_mldsa_public_key" class="classattr">
                                 <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">get_mldsa44_public_key</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span>, </span><span class="param"><span class="n">key_id</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n">Optional</span><span class="p">[</span><span class="nb">bytes</span><span class="p">]</span>:</span></span>
+        <span class="name">get_mldsa_public_key</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span>, </span><span class="param"><span class="n">key_id</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n">Optional</span><span class="p">[</span><span class="nb">bytes</span><span class="p">]</span>:</span></span>
 
         
     </div>
-    <a class="headerlink" href="#DIDDocument.get_mldsa44_public_key"></a>
+    <a class="headerlink" href="#DIDDocument.get_mldsa_public_key"></a>
     
-            <div class="docstring"><p>The raw ML-DSA-44 public key from this document, or None. With
+            <div class="docstring"><p>The raw ML-DSA public key (any level) from this document, or None. With
 <code>key_id</code>, the same rules as <code><a href="#DIDDocument.assertion_key">assertion_key()</a></code> apply.</p>
 </div>
 

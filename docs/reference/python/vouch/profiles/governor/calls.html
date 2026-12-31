@@ -47,9 +47,6 @@
                     <a class="variable" href="#DETAIL_RESERVED">DETAIL_RESERVED</a>
             </li>
             <li>
-                    <a class="variable" href="#DETAIL_EPOCH">DETAIL_EPOCH</a>
-            </li>
-            <li>
                     <a class="function" href="#tool_policy">tool_policy</a>
             </li>
             <li>
@@ -210,23 +207,11 @@ replicas needs a shared one, as its replay check already does.</p>
     
 
                 </section>
-                <section id="DETAIL_EPOCH">
-                    <div class="attr variable">
-            <span class="name">DETAIL_EPOCH</span>        =
-<span class="default_value">&#34;a delegating grant is not under its delegate&#39;s current authority epoch&#34;</span>
-
-        
-    </div>
-    <a class="headerlink" href="#DETAIL_EPOCH"></a>
-    
-    
-
-                </section>
                 <section id="tool_policy">
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">tool_policy</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">owner_did</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">target</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">tools</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]</span>,</span><span class="param">	<span class="n">vitals_dids</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="p">()</span>,</span><span class="param">	<span class="n">seal_max_age</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">'60s'</span>,</span><span class="param">	<span class="o">**</span><span class="n">sections</span><span class="p">:</span> <span class="n">Any</span></span><span class="return-annotation">) -> <span class="n"><a href="../../../vouch.html#Policy">vouch.Policy</a></span>:</span></span>
+        <span class="name">tool_policy</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">owner_did</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">target</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">tools</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]</span>,</span><span class="param">	<span class="n">vitals_dids</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="p">()</span>,</span><span class="param">	<span class="n">seal_max_age</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">'60s'</span>,</span><span class="param">	<span class="n">keys</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="o">**</span><span class="n">sections</span><span class="p">:</span> <span class="n">Any</span></span><span class="return-annotation">) -> <span class="n"><a href="../../../vouch.html#Policy">vouch.Policy</a></span>:</span></span>
 
         
     </div>
@@ -248,9 +233,13 @@ minted under the worker's current authority epoch;</li>
 a sensitive or critical tier that some tool uses, and no tier asks for
 a live authority co-sign. A tier no tool uses checks nothing. The epoch
 check needs an authority source on the guard
-(<code>~<a href="../governor.html#WorkerEpochs">vouch.profiles.governor.WorkerEpochs</a></code>); the guard refuses to
-start without one. Other policy sections (<code>credential</code>, <code>network</code>,
-...) pass through.</p>
+(<code>~<a href="../governor.html#AuthorityEpochs">vouch.profiles.governor.AuthorityEpochs</a></code>); the guard refuses to
+start without one. A credential needs both proofs, Ed25519 and
+ML-DSA, under the default rule. <code>keys</code> pins the keys of the owner,
+the governor and the worker (<code>{did: {"ed25519": ..., "mldsa": ...}}</code>,
+as <code>trust.keys</code>): a did:key names only its Ed25519 key, so the guard
+finds a did:key's ML-DSA key here. Other policy sections
+(<code>credential</code>, <code>network</code>, ...) pass through.</p>
 
 <h6 id="raises">Raises:</h6>
 
@@ -388,7 +377,7 @@ grant says, so a governor cannot drop a cap by not naming one.</li>
 the guard's replay store, through
 <code><a href="uses.html#ReplayStoreUseCounter">.uses.ReplayStoreUseCounter</a></code>, when None.</li>
 <li><strong>epochs:</strong>  the worker epochs the governor publishes
-(<code>~<a href="../governor.html#WorkerEpochs">vouch.profiles.governor.WorkerEpochs</a></code>). A call is then
+(<code>~<a href="../governor.html#AuthorityEpochs">vouch.profiles.governor.AuthorityEpochs</a></code>). A call is then
 refused unless its task grant records exactly the worker's current
 epoch (<code>issue_task_grant(worker_epoch=...)</code>), on every tier, so a
 raised epoch ends the worker's earlier grants for good, and its older

@@ -22,8 +22,7 @@ provenance and hardware-rooting.</p>
 <li>The authority chain: the recognized manufacturer must be recognized by the
 pinned root for the <code>issueRobotIdentity</code> action, and the authority identity
 must be signed by that manufacturer (via the shared identity-chain walk;
-keys of issuers that are not did:key come from <code>pinnedKeys</code>, or
-<code>trustedRoots</code>, its earlier name).</li>
+keys of issuers that are not did:key come from <code>pinnedKeys</code>).</li>
 <li>The vouched key: the authority identity must carry a hardware key.</li>
 <li>The robot credential: the robot's own RobotIdentityCredential must verify
 under <code>robotPublicKey</code> and its secure-element attestation, name the same
@@ -32,6 +31,11 @@ robot, and its key must equal the key the manufacturer vouched for.</li>
 attestation's hardware key must be exactly that key (else
 <code>hardware_root_mismatch</code>), and only then is <code>hardwareRooted</code> true.</li>
 </ol>
+<p>Post-quantum by default: the root's and the manufacturer's credentials,
+and the robot's own hardware credential, need their ML-DSA proof, checked
+with the ML-DSA key pinned for the issuer in <code>mldsaKeys</code> (see
+<code>verifyIdentityChain</code>); <code>requirePostQuantum: false</code> takes Ed25519-only
+credentials from issuers with no pinned ML-DSA key.</p>
 <p>Every rule runs in the Rust core (<code>rootOfTrustRules</code> <code>verifyRobotChain</code>);
 returns a <a href="../interfaces/RobotIdentityChainResult.html" class="tsd-kind-interface">RobotIdentityChainResult</a> with a reason code on any failure.</p>
 </div>
@@ -46,9 +50,6 @@ returns a <a href="../interfaces/RobotIdentityChainResult.html" class="tsd-kind-
 <div class="tsd-comment tsd-typography">
 <div class="tsd-tag-throws">
 <h4 class="tsd-anchor-link" id="throws">Throws<a href="#throws" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h4><p>Error when <code>clockSkewSeconds</code> is not a whole number from 0 to 120.</p>
-</div>
-<div class="tsd-tag-throws">
-<h4 class="tsd-anchor-link" id="throws-1">Throws<a href="#throws-1" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h4><p>TypeError <code>pinnedKeys</code> and <code>trustedRoots</code> are both given.</p>
 </div></div></div></li></ul></section></div>
 <div class="col-sidebar">
 <div class="page-menu">

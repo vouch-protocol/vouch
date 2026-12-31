@@ -3,7 +3,7 @@ import Foundation
 // Oversight work counted against the computing it watches over.
 // Records and lists of records are JSON text. The Rust core holds every rule,
 // and anything that cannot be decided is thrown, which means refuse.
-// New in the next release.
+// New in 5.0.0.
 
 /// Oversight work counted against the computing it watches over.
 public enum PacingOversight {

@@ -233,7 +233,7 @@ ok, passport = agent.verify(signed, require_post_quantum=True)
 
 `AgentIdentity.from_backend(did, public_key, sign)` is an identity whose Ed25519 key stays
 in a cloud key service or a hardware key. Each credential is checked against
-`public_key` before it is handed out. New in the next release: `add_post_quantum_key`,
+`public_key` before it is handed out. New in 5.0.0: `add_post_quantum_key`,
 `sign_post_quantum` and `from_backend` on an `AgentIdentity`.
 
 In other languages:

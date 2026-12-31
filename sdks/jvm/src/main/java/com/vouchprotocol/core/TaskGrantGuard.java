@@ -8,8 +8,8 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
- * The check at the tool, for calls made under task grants (new in the next
- * release). A call refused here is not marked used and takes none of the
+ * The check at the tool, for calls made under task grants (new in
+ * 5.0.0). A call refused here is not marked used and takes none of the
  * grant's calls.
  */
 public final class TaskGrantGuard {

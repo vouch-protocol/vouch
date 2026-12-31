@@ -4,7 +4,7 @@ import Foundation
 // governor turns them into one grant for each tool, a worker signs each call,
 // and the tool checks it. A worker's epoch cancels its tasks. The Rust core
 // holds every rule.
-// New in the next release.
+// New in 5.0.0.
 
 /// The text of a request part: plain text, or the JSON of an object or a list.
 private func content(_ text: String, isJson: Bool) throws -> Json {

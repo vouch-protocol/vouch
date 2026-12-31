@@ -471,8 +471,8 @@ ros2 run vouch_ros2 vouch_action_gate --ros-args --params-file my_gate.yaml
 ## From Gemini Robotics-ER 2 to a ROS 2 action
 
 [`examples/gemini_er2_bridge.py`](examples/gemini_er2_bridge.py) is a small
-bridge for a robot whose planner is Gemini Robotics-ER 2 (new in the next
-release). Each function call the model asks for is checked by Vouch Protocol
+bridge for a robot whose planner is Gemini Robotics-ER 2 (new in
+5.0.0). Each function call the model asks for is checked by Vouch Protocol
 first: the tool must be in the robot's signed grant, the point inside its
 signed work area, and the force and speed inside its signed limits. A `grip`
 also waits for a person's signed approval. Only an allowed call is sent on, as

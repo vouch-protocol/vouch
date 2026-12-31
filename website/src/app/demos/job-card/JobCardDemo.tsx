@@ -3,7 +3,18 @@
 import React, { useState } from 'react';
 
 import CoreStatus from '../_shared/CoreStatus';
-import { useCore, type Core, type Identity, type Json, iso, newIdentity, short } from '../_shared/wasm';
+import {
+  KEY_CALLS,
+  bothKeys,
+  iso,
+  mldsaKeysOf,
+  newIdentity,
+  short,
+  useCore,
+  type Core,
+  type Identity,
+  type Json,
+} from '../_shared/wasm';
 import styles from './JobCardDemo.module.css';
 
 /**
@@ -15,8 +26,8 @@ import styles from './JobCardDemo.module.css';
  * Everything is real. The Vouch Protocol core, compiled to WebAssembly,
  * makes the keys, suggests the card and draws its screen (jobRules:
  * job.suggest, job.show), signs the card, the helpers' grants and every call
- * (issueCredential), checks each call as a guard does (verifyDecision, then
- * job.check), counts it (job.takeStep), words the answer (job.answer), and
+ * with Ed25519 and ML-DSA (issueCredential), checks each call as a guard that
+ * pins every signer's two keys does (verifyDecision, then job.check), counts it (job.takeStep), words the answer (job.answer), and
  * signs and checks the owner's yes (approval.build, approval.verify). The
  * counter here keeps what job.takeStep says to keep, as the TypeScript SDK's
  * MemoryJobStore does.
@@ -125,9 +136,16 @@ class Counter {
   }
 
   /** Keep the owner's yes to request n, once the core has checked it. */
-  approve(n: number, approval: Json, card: Json) {
+  approve(n: number, approval: Json, card: Json, ownerMldsaPublicKey: string) {
     const request = this.requests[n - 1];
-    rule(this.core, 'approval.verify', { approval, card, request, now: iso(new Date()) });
+    rule(this.core, 'approval.verify', {
+      approval,
+      card,
+      request,
+      now: iso(new Date()),
+      ownerMldsaPublicKey,
+      requirePostQuantum: true,
+    });
     this.approvals.set(request.requestId, approval);
   }
 }
@@ -159,7 +177,7 @@ function signed(core: Core, by: Identity, intent: Json, parent: Json[] | null, v
         issuer: by.did_key,
         intent,
         now: iso(new Date()),
-        ed25519Seed: by.seed_b64,
+        ...bothKeys(by),
         ...(validSeconds && { validSeconds }),
         ...(parent && { parentCredential: parent.length === 1 ? parent[0] : parent }),
       }),
@@ -185,6 +203,7 @@ function call(core: Core, world: World, who: Member, action: string, args: Json,
         clockSkewSeconds: 30,
         checkStatus: false,
         trustedRoot: [world.owner.did_key],
+        mldsaKeys: mldsaKeysOf(world.owner, ...world.family.map((m) => m.id)),
       }),
     ),
   ) as { valid: boolean; reason: string | null };
@@ -279,7 +298,7 @@ type Lookups = { rows: Verdict[]; used: number; refused: Verdict[] };
 type Deploy = { waiting: Verdict; request: Request };
 
 function JobCard() {
-  const state = useCore(['generateEd25519', 'issueCredential', 'verifyDecision', 'jobRules']);
+  const state = useCore([...KEY_CALLS, 'issueCredential', 'verifyDecision', 'jobRules']);
   const core = state.core;
   const [stepError, setStepError] = useState('');
   const [suggested, setSuggested] = useState<Suggested | null>(null);
@@ -337,6 +356,7 @@ function JobCard() {
       ownerDid: suggested.owner.did_key,
       agentDid: suggested.agent.did_key,
       target: TARGET,
+      mldsaPublicKey: suggested.owner.mldsa.multikey,
     });
     const card = signed(core, suggested.owner, issued.intent, null, issued.validSeconds);
     const lines = rule<{ lines: { action: string; keyHex: string }[] }>(core, 'job.lines', { card }).lines;
@@ -409,8 +429,9 @@ function JobCard() {
       now: iso(new Date()),
       seconds: 300,
       seed: hexOf(world.owner.seed_b64),
+      mldsaSecretKey: world.owner.mldsa.secret_b64,
     }).approval;
-    world.counter.approve(deploy.request.n, approval, world.card);
+    world.counter.approve(deploy.request.n, approval, world.card, world.owner.mldsa.multikey);
     const lead = world.family[0];
     setApproved([
       call(core, world, lead, 'deploy', { env: 'prod' }, 'deploy env=prod'),

@@ -3,7 +3,7 @@ package com.vouchprotocol.core;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
-/** How good a score must be (new in the next release). */
+/** How good a score must be (new in 5.0.0). */
 public final class ReputationPolicy {
     private final String stakes;
     private final Map<String, Object> thresholds;

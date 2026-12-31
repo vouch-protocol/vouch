@@ -16,7 +16,7 @@
 //! The rules are those of `vouch.profiles.governor` in Python, under the same
 //! names.
 //!
-//! New in the next release.
+//! New in 5.0.0.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::atomic::{AtomicU64, Ordering};

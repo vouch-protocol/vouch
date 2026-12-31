@@ -1157,7 +1157,7 @@ Making a key in a script? \`vouch init --yes\` locks the new key with \`VOUCH_KE
 
 ### Load the key file into the signer {#load-key-file}
 
-New in the next release: \`Signer(private_key=...)\` also takes a key file. That is the \`agent.key.json\` the MCP demo setup writes, or the file \`vouch init --no-passphrase\` writes in \`~/.vouch/keyfiles\`. \`vouch init\` prints its path after \`Key file:\`. Give \`Signer\` the path, and leave \`did\` out, because the file names it. If the file holds a post-quantum key, \`signer.sign_post_quantum(...)\` signs with it.
+New in 5.0.0: \`Signer(private_key=...)\` also takes a key file. That is the \`agent.key.json\` the MCP demo setup writes, or the file \`vouch init --no-passphrase\` writes in \`~/.vouch/keyfiles\`. \`vouch init\` prints its path after \`Key file:\`. Give \`Signer\` the path, and leave \`did\` out, because the file names it. If the file holds a post-quantum key, \`signer.sign_post_quantum(...)\` signs with it.
 
 \`\`\`python
 from pathlib import Path
@@ -1242,7 +1242,7 @@ const signer = signerFromVouchKey();   // null when VOUCH_KEY is not set
 
 Go \`signer.LoadAgentIdentity\`, Rust \`sdk::AgentIdentity::load_saved\`, C++ \`vouch::AgentIdentity::load\`, .NET \`AgentIdentity.Load\`, Java \`AgentIdentity.load\`, Swift \`AgentIdentity.load()\`. They follow \`VOUCH_KEY\`, \`VOUCH_DID\` and \`VOUCH_KEY_PASSPHRASE\`, and ask you to choose when several are saved. An identity whose lock is in the OS vault opens in each of them with nothing to type, and \`Save()\` with no passphrase puts a new lock there.
 
-New in the next release: \`AgentIdentity\` in Python, these names in Go, Rust, C++, .NET, Java and Swift, and \`AgentIdentity.from_backend\`.
+New in 5.0.0: \`AgentIdentity\` in Python, these names in Go, Rust, C++, .NET, Java and Swift, and \`AgentIdentity.from_backend\`.
 
 ## A key held somewhere else {#key-elsewhere}
 
@@ -1699,9 +1699,9 @@ ok, passport = vouch.verify(
 )
 \`\`\`
 
-New in the next release: if your key is in a key file, load it with \`Signer(private_key=Path("agent.key.json"))\` (\`from pathlib import Path\`). The file names the DID. See [Load the key file into the signer](/help/#load-key-file), which also covers the other SDKs.
+New in 5.0.0: if your key is in a key file, load it with \`Signer(private_key=Path("agent.key.json"))\` (\`from pathlib import Path\`). The file names the DID. See [Load the key file into the signer](/help/#load-key-file), which also covers the other SDKs.
 
-TypeScript (save it as a \`.mts\` file, because it uses top-level \`await\`). \`signPostQuantum\` is new in the next release; on 5.4.1 use \`signHybrid\`:
+TypeScript (save it as a \`.mts\` file, because it uses top-level \`await\`). \`signPostQuantum\` is new in 6.0.0; on 5.4.1 use \`signHybrid\`:
 
 \`\`\`ts
 import { AgentIdentity, verify } from '@vouch-protocol-official/sdk';
@@ -2422,7 +2422,7 @@ action = sub_agent.sign(
 )
 \`\`\`
 
-New in the next release: if your key is in a key file, load it with \`Signer(private_key=Path("agent.key.json"))\` (\`from pathlib import Path\`). The file names the DID. See [Load the key file into the signer](/help/#load-key-file), which also covers the other SDKs.
+New in 5.0.0: if your key is in a key file, load it with \`Signer(private_key=Path("agent.key.json"))\` (\`from pathlib import Path\`). The file names the DID. See [Load the key file into the signer](/help/#load-key-file), which also covers the other SDKs.
 
 ## Pass a grant on
 
@@ -2815,7 +2815,7 @@ const result = await verify(call, undefined, { trustedRoot: [agent.did] });
 console.log(result.valid); // true
 \`\`\`
 
-(\`trustedRoot\` is new in the next release; on 5.4.1 use \`trustedRoots\`)
+(\`trustedRoot\` is new in 6.0.0; on 5.4.1 use \`trustedRoots\`)
 
 ## In other languages
 
@@ -2857,7 +2857,7 @@ The [one agent, many copies demo](/demos/replicas/) shows this step by step in y
         summary:
           'See your agent, its helpers and its copies live, and what each one has used.',
         body: `
-A job card is one signed permission you give an agent for a job. The agent can make helpers and copies of itself, and they all share the card's limits. This guide shows the whole family live. New in the next release.
+A job card is one signed permission you give an agent for a job. The agent can make helpers and copies of itself, and they all share the card's limits. This guide shows the whole family live. New in 5.0.0.
 
 ## Try the demo {#watch-demo}
 
@@ -3809,7 +3809,7 @@ Every language is tested against the same shared set of decisions, so a rule mea
         summary:
           'Budgets, training pace, reputation scores and per-task tool limits in all eight SDKs.',
         body: `
-New in the next release. These four began in Python. Now TypeScript, Go, Rust,
+New in 5.0.0. These four began in Python. Now TypeScript, Go, Rust,
 C++, .NET, Java and Swift have them too, with the same names (in each
 language's own style) and the same refusal words.
 
@@ -4068,7 +4068,7 @@ epochs.cancel(worker_did)
 
 It writes down each worker's epoch before it publishes it. After a restart, \`start\` publishes the stored epoch again. \`cancel\` returns only when every tool says it holds the new epoch, and otherwise raises \`EpochNotConfirmed\`, so call it again. \`publish_to\` gives each state to every tool first and then to the vitals service. If you write your own \`publish\`, make it return what the tools answered.
 
-New in the next release: everything in this guide.
+New in 5.0.0: everything in this guide.
 `,
       },
       {
@@ -4626,7 +4626,7 @@ If the caller can see the tool in the server's tool list, the help says: "This t
 
 A tool the list does not show gets the same answer as a tool that does not exist. Connect an MCP client to get the clearer words. A call your code makes straight to the server object keeps the older words. The server's log tells its owner which policy file and action to change. TypeScript's \`mcp-guard\` does the same.
 
-New in the next release: everything in this guide.
+New in 5.0.0: everything in this guide.
 `,
       },
       {
@@ -4674,7 +4674,7 @@ const guard = new Guard(new Rules({ target: 'crm', trustedRoot: ['did:key:z6Mk..
 
 The names: Go \`policy.NewRules()\`, Rust \`sdk::Rules\`, C++ \`vouch::Rules\`, .NET, Java and Swift \`Rules\`. \`Rules()\` on its own allows nothing.
 
-New in the next release: \`call\` and \`Rules\`, in every language.
+New in 5.0.0: \`call\` and \`Rules\`, in every language.
 `,
       },
       {
@@ -4733,7 +4733,7 @@ Every address in a card must belong to the agent that signed it, as plain \`http
 
 Give the Go guard one function that gets JSON from a URL with \`signer.WithGuardDIDDocumentFetcher(getJSON)\`, and \`signer.WithGuardDIDLogFetcher\` for \`did:webvh\`. It asks only for agents your policy accepts, on hosts in \`network.fetchHosts\`. Use HTTPS only, follow no redirects, reach public addresses only, set time and size limits, and call \`signer.CheckNoDuplicateKeys(body)\` before \`json.Unmarshal\`. Keep a fetched document for at most 300 seconds.
 
-New in the next release: the guard in Go, Rust, C++, .NET, Java and Swift, the TypeScript agent card, OpenAI and Hasura checks, and the agent card address rules.
+New in 5.0.0: the guard in Go, Rust, C++, .NET, Java and Swift, the TypeScript agent card, OpenAI and Hasura checks, and the agent card address rules.
 `,
       },
       {
@@ -5401,7 +5401,7 @@ const signed = signImageNative(data, seed, { did, displayName: 'Ana' });
 
 The same languages can send a credential in a sealed envelope (\`buildEnvelope\`, \`openEnvelope\`), sign where an agent can be reached (\`buildRouteRecord\`, \`verifyRouteRecord\`), and check a signed tool before calling it (\`signTool\`, \`checkTool\`).
 
-New in the next release: these outside Python.
+New in 5.0.0: these outside Python.
 `,
       },
       {
@@ -6072,7 +6072,7 @@ Pass the peer with each call as \`peerSpiffeId\`, or let \`checkRequest\` read i
 
 ## Rust, C++, .NET, Java and Swift
 
-New in the next release, these guards read the caller's SPIFFE ID from its certificate too. You give the guard the authorities of each trust domain you accept, and give each call the certificate chain your TLS layer checked (DER, leaf first). An ID your code passes in then does not count.
+New in 5.0.0, these guards read the caller's SPIFFE ID from its certificate too. You give the guard the authorities of each trust domain you accept, and give each call the certificate chain your TLS layer checked (DER, leaf first). An ID your code passes in then does not count.
 
 \`\`\`csharp
 var guard = new Guard(policy, new GuardOptions {
@@ -6369,7 +6369,7 @@ The DID is still only a claim. So read the attribute as "a credential claiming t
 
 Every language gives a \`vouch.delegate\` span when an agent hands on a permission, and every language but Rust gives a \`vouch.live_pass.verify\` span when it checks a live pass. A \`vouch.sign\` span covers signing with options, under \`VOUCH_GRANT\`, with a key held elsewhere, and for an MCP call. Each guard can send a span for each decision too. You give it your tracer: Python \`vouch.telemetry.enable\`, TypeScript \`enableTelemetry\`, Go \`signer.EnableTelemetry\`, Rust \`GuardOptions::on_span\`, C++ and .NET \`GuardOptions\`, Java \`Guard.Options.onSpan\`.
 
-New in the next release: these spans outside Python, TypeScript and Go.
+New in 5.0.0: these spans outside Python, TypeScript and Go.
 `,
       },
       {
@@ -6629,7 +6629,7 @@ store.save(status_list)
 published = signer.sign_status_list(status_list)
 \`\`\`
 
-New in the next release: if your key is in a key file, load it with \`Signer(private_key=Path("agent.key.json"))\` (\`from pathlib import Path\`). The file names the DID. See [Load the key file into the signer](/help/#load-key-file), which also covers the other SDKs.
+New in 5.0.0: if your key is in a key file, load it with \`Signer(private_key=Path("agent.key.json"))\` (\`from pathlib import Path\`). The file names the DID. See [Load the key file into the signer](/help/#load-key-file), which also covers the other SDKs.
 
 \`sign_status_list\` takes a few options:
 
@@ -8124,7 +8124,7 @@ False cosign_nonce_mismatch
 
 ## In TypeScript
 
-(new in the next release)
+(new in 5.0.0)
 
 \`\`\`typescript
 import * as crypto from 'crypto';
@@ -8356,7 +8356,7 @@ trail.append({ action: 'payment.approved', actor: did, resource: 'invoice:42', d
 
 Writers in every language take turns through a lock file next to the trail, so a TypeScript writer and a Python writer can share one file. The details are in [Audit trails](/help/#audit-trails).
 
-New in the next release: these records outside Python.
+New in 5.0.0: these records outside Python.
 `,
       },
       {
@@ -8687,7 +8687,7 @@ This guide helps you prove you kept a promise about how fast you build autonomou
 
 Think of a speed limit with a sealed tachograph in the truck. The inspector doesn't ride along, but the record shows how fast you went.
 
-The Pacing Profile (\`vouch.profiles.pacing\` in Python, and in every language from the next release) is a set of checks for that. Every record is a Vouch Protocol credential with an \`eddsa-jcs-2022\` proof, so it verifies the same way as any other credential.
+The Pacing Profile (\`vouch.profiles.pacing\` in Python, and in every language since 5.0.0) is a set of checks for that. Every record is a Vouch Protocol credential with an \`eddsa-jcs-2022\` proof, so it verifies the same way as any other credential.
 
 ## What each module answers
 
@@ -10223,7 +10223,7 @@ collector.record({ forceN: 12, speedMps: 0.4, nearHumans: true, zone: 'cell-3' }
 
 The heartbeat must also be recent, hold at least one move and report no move outside the limits. With no setting of your own, a robot may miss 2 heartbeats. In Rust, write \`near_humans: Some(false)\` when no one is near: leaving it out counts as a person near, so the slower speed applies.
 
-New in the next release: the \`scopeChecked\` rule, the grace of 2 and the Rust \`Option<bool>\`.
+New in 5.0.0: the \`scopeChecked\` rule, the grace of 2 and the Rust \`Option<bool>\`.
 `,
       },
       {
@@ -10402,7 +10402,7 @@ This guide helps you put a permission check between Gemini Robotics-ER 2 and you
 
 Think of a work permit. The operator writes down which jobs the robot may do, where, and how hard. A guard reads the permit before every move.
 
-Vouch Protocol is the permission and record layer. It works alongside the robot's own stop, limits and safety controller, which stay in place. It works in Python, TypeScript, Rust, Go, C++, .NET, Java and Swift, new in the next release.
+Vouch Protocol is the permission and record layer. It works alongside the robot's own stop, limits and safety controller, which stay in place. It works in Python, TypeScript, Rust, Go, C++, .NET, Java and Swift, new in 5.0.0.
 
 The guard's entry point in each language: Python \`guard_robot_tools\`, TypeScript \`guardRobotTools\`, Rust \`RobotTools::new\`, Go \`robotics.GuardRobotTools\`, C++ \`vouch::robotics::RobotTools\`, and \`RobotTools\` in .NET, Java and Swift.
 

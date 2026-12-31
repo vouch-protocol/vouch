@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-// Reputation (new in the next release), as vouch.profiles.reputation does it
+// Reputation (new in sidecar 1.0.0), as vouch.profiles.reputation does it
 // in Python. ReputationLedger collects receipts that others signed about an
 // agent and works out the same score everyone else would from them.
 // ReputationEngine keeps a simple score of your own in a LimitStore: it goes
