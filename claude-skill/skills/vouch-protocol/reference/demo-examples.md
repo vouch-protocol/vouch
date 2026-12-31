@@ -349,15 +349,18 @@ from vouch.status.authority import (
 # The treasury is the authority. The agent's live pass was minted under epoch 5,
 # and it stays time-valid the whole way through.
 kp = generate_identity(domain="treasury.example.com")
-treasury = Signer(private_key=kp.private_key_jwk, did=kp.did)
+treasury = Signer.from_keypair(kp)
 quorum = generate_key(min_signers=2, max_signers=3)  # three custodians, any two can sign
 LIVE_PASS_EPOCH = 5
 
 
 def publish(epoch, status):
-    """The treasury signs its current state, and the verifier checks the signature."""
+    """The treasury signs its current state with both keys, and the verifier checks both."""
     state = sign_authority_state(treasury, epoch, status=status)
-    ok, passport = verify_authority_state(state, kp.public_key_jwk, issuer_did=kp.did)
+    ml_key = treasury.public_key_mldsa_multikey()
+    ok, passport = verify_authority_state(
+        state, kp.public_key_jwk, issuer_did=kp.did, mldsa_public_key=ml_key
+    )
     assert ok
     return passport
 
@@ -578,10 +581,13 @@ from vouch.profiles.reasoning.deliberation import (
 )
 
 agent_kp = generate_identity(domain="agent.example.com")
-agent = Signer(private_key=agent_kp.private_key_jwk, did=agent_kp.did)
+agent = Signer.from_keypair(agent_kp)
 boss_kp = generate_identity(domain="controller.example.com")
-controller = Signer(private_key=boss_kp.private_key_jwk, did=boss_kp.did)
+controller = Signer.from_keypair(boss_kp)
 veto_keys = {controller.get_did(): boss_kp.public_key_jwk}
+# Both sign with an ML-DSA key too, and the verifier has those public keys as well.
+ml_key = agent.public_key_mldsa_multikey()
+veto_ml_keys = {controller.get_did(): controller.public_key_mldsa_multikey()}
 
 # 1. The agent commits its intent: wire $5,000, wait 15 minutes, the controller may veto.
 start = datetime.now(timezone.utc)
@@ -606,6 +612,8 @@ def try_execute(label, minutes, vetoes, expect_ok):
         agent_kp.public_key_jwk,
         vetoes=vetoes,
         veto_public_keys=veto_keys,
+        executor_mldsa_public_key=ml_key,
+        veto_mldsa_public_keys=veto_ml_keys,
         seen_at=seen_at,
         now=now,
     )
@@ -648,8 +656,9 @@ from vouch.profiles.reasoning.caveats import (
 ids = {
     name: generate_identity(domain=f"{name}.example.com") for name in ("ceo", "manager", "agent")
 }
-people = {name: Signer(private_key=kp.private_key_jwk, did=kp.did) for name, kp in ids.items()}
+people = {name: Signer.from_keypair(kp) for name, kp in ids.items()}
 keys = {kp.did: kp.public_key_jwk for kp in ids.values()}
+ml_keys = {who.get_did(): who.public_key_mldsa_multikey() for who in people.values()}
 refunds = {"action": "refund", "target": "store"}
 
 # The CEO lets the manager refund, but only for shipped orders.
@@ -679,6 +688,7 @@ def refund(label, chain, amount, hour, shipped, expect_ok):
         keys.get,
         {**refunds, "amount": amount, "hour": hour, "shipped": shipped},
         root_issuer=people["ceo"].get_did(),
+        mldsa_key_resolver=ml_keys.get,
     )
     assert (why is None) == expect_ok, why
     print(f"{label}: {'allowed' if why is None else 'refused (' + why + ')'}")
@@ -790,8 +800,12 @@ from vouch.accountability.transparency import (
 )
 
 log_kp = generate_identity(domain="log.example.com")
-log_signer = Signer(private_key=log_kp.private_key_jwk, did=log_kp.did)
-log_key = log_kp.public_key_jwk
+log_signer = Signer.from_keypair(log_kp)
+# The log signs with two keys, and whoever checks it has both public keys.
+log_keys = {
+    "log_public_key": log_kp.public_key_jwk,
+    "log_mldsa_public_key": log_signer.public_key_mldsa_multikey(),
+}
 
 actions = [
     {"action": "transfer_funds", "resource": "usd:5000"},
@@ -806,13 +820,13 @@ for a in actions:
 head = sign_tree_head(log_signer, log, log_id=log_kp.did)
 
 # 2. A verifier asks for proof that action #0 is in the log.
-why = check_inclusion(actions[0], 0, head, log.inclusion_proof(0), log_public_key=log_key)
+why = check_inclusion(actions[0], 0, head, log.inclusion_proof(0), **log_keys)
 assert why is None
 print("action #0 is in the log: verified")
 
 # 3. Someone claims an action that was never logged, reusing #0's proof.
 never_logged = {"action": "exfiltrate", "resource": "customer-db"}
-why = check_inclusion(never_logged, 0, head, log.inclusion_proof(0), log_public_key=log_key)
+why = check_inclusion(never_logged, 0, head, log.inclusion_proof(0), **log_keys)
 assert why is not None
 print(f"action that was never logged: caught ({why})")
 
@@ -820,7 +834,7 @@ print(f"action that was never logged: caught ({why})")
 refund = {"action": "refund", "resource": "usd:120"}
 log.append(refund)
 new_head = sign_tree_head(log_signer, log, log_id=log_kp.did)
-why = check_consistency(head, new_head, log.consistency_proof(3), log_public_key=log_key)
+why = check_consistency(head, new_head, log.consistency_proof(3), **log_keys)
 assert why is None
 print("new tree head extends the old one: verified")
 
@@ -830,7 +844,7 @@ forged.append({"action": "transfer_funds", "resource": "usd:50"})
 for a in actions[1:] + [refund]:
     forged.append(a)
 forged_head = sign_tree_head(log_signer, forged, log_id=log_kp.did)
-why = check_consistency(head, forged_head, forged.consistency_proof(3), log_public_key=log_key)
+why = check_consistency(head, forged_head, forged.consistency_proof(3), **log_keys)
 assert why is not None
 print(f"log rewrote an old entry: caught ({why})")
 ```
@@ -856,7 +870,7 @@ from vouch.profiles.media.provenance import (
 )
 
 agent_kp = generate_identity(domain="agent.example.com")
-agent = Signer(private_key=agent_kp.private_key_jwk, did=agent_kp.did)
+agent = Signer.from_keypair(agent_kp)
 
 # Stand-ins for the model's weights and the sources the agent read.
 model = weights_hash(b"llama-3-8b weights")
@@ -872,8 +886,11 @@ credential = sign_inference_provenance(
     sampler={"seed": 42, "temperature": 0.0},
 )
 
-# 2. The auditor checks the signature.
-ok, subject = verify_inference_provenance(credential, agent_kp.public_key_jwk)
+# 2. The auditor checks both signatures, with both of the agent's public keys.
+ml_key = agent.public_key_mldsa_multikey()
+ok, subject = verify_inference_provenance(
+    credential, agent_kp.public_key_jwk, mldsa_public_key=ml_key
+)
 assert ok
 
 # Same sources, same model, same output on re-run: everything matches.

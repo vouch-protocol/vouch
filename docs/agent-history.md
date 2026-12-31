@@ -32,7 +32,8 @@ A record is marked ok only when it checks out against something you vouch for. A
 
 - Pass the key of each grant issuer, vitals service or other signer you trust with `--key DID=KEY` (a Multikey or a JWK), whatever kind of DID it is. A grant the agent received, or a live pass, from a signer you did not name is shown as unchecked.
 - The agent's own did:key is checked from the DID itself: only the agent holds that key.
-- For a signer that signs with a post-quantum proof set, pass its ML-DSA-44 key too, with `--key DID=mldsa:MULTIKEY` (the `publicKeyMultibase` of the ML-DSA-44 key in its DID document). History cannot know a post-quantum proof was expected without it. Without the key, a proof set is unchecked, and a proof set cut down to its Ed25519 proof looks like an ordinary signed record and shows as ok. With the key, the whole proof set is checked, and a grant, log entry or session opening from that signer with no ML-DSA-44 proof fails with `post_quantum_proof_missing`.
+- An audit head and a log's tree head need both signatures. Give the ML-DSA-44 key of the one who signed it with `--key DID=mldsa:MULTIKEY`. For a head made with an older version, which has one signature, add `--no-require-post-quantum`.
+- For a signer of grants, log entries or sessions that signs with a post-quantum proof set, pass its ML-DSA-44 key too, with `--key DID=mldsa:MULTIKEY` (the `publicKeyMultibase` of the ML-DSA-44 key in its DID document). History cannot know a post-quantum proof was expected without it. Without the key, a proof set is unchecked, and a proof set cut down to its Ed25519 proof looks like an ordinary signed record and shows as ok. With the key, the whole proof set is checked, and a grant, log entry or session opening from that signer with no ML-DSA-44 proof fails with `post_quantum_proof_missing`.
 - For an audit trail, pass the signed head its keeper made (`signed_head` in `vouch.accountability.audit_trail`) with `--audit-head`, and say whose heads you trust: the keeper's key with `--audit-head-key`, or the keeper's DID with `--audit-head-signer DID` and its key with `--key`. A key passed with `--key` alone does not make its holder a head signer. The n-th `--audit-head` goes with the n-th `--audit-trail`. Without a head, an intact entry is shown as unchecked (`no_signed_head`).
 - A head the agent signed itself never counts (`head_signed_by_agent`): an agent vouching for its own trail proves nothing about it.
 - Pass the transparency log's key with `--log-key`.
@@ -88,6 +89,7 @@ records = build_history(
     audit_head_key="z6Mk...",
     vitals_dirs=["/data/vitals"],
     keys={"did:web:boss.example.com": "z6Mk...", "did:key:z6MkVitals...": "z6Mk..."},
+    mldsa_keys={"did:web:boss.example.com": "u..."},
 )
 print(render_table(did, records))
 ```

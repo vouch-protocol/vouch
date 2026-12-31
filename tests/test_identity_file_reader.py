@@ -177,9 +177,10 @@ def test_vitals_key_follows_a_kubernetes_secret_volume(tmp_path, monkeypatch):
     keys = generate_identity("agent.example.com")
     path = _kubernetes_secret(tmp_path, "key.json", keyfile.dumps(keyfile.from_key_pair(keys)))
     args = types.SimpleNamespace(key=str(path), dev=False, did=None, create_identity=False)
-    did, private_jwk, created = vitals_server._vitals_identity(args)
-    assert did == DID and created is None
-    assert json.loads(private_jwk)["d"] == json.loads(keys.private_key_jwk)["d"]
+    identity, created = vitals_server._vitals_identity(args)
+    assert identity.did == DID and created is None
+    assert identity.mldsa == keys.mldsa_keypair()
+    assert json.loads(identity.private_jwk)["d"] == json.loads(keys.private_key_jwk)["d"]
 
 
 def test_a_link_to_a_fifo_is_refused_without_blocking(tmp_path):

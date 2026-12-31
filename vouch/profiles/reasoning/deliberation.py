@@ -92,7 +92,13 @@ from typing import Any, Dict, Iterable, List, NamedTuple, Optional, Set, Tuple, 
 from vouch.crypto import data_integrity
 from vouch import timefmt
 from vouch.crypto.jcs import canonicalize
-from vouch.crypto.record_proofs import issuer_problem, mldsa_raw, sign_record
+from vouch.crypto.record_proofs import (
+    issuer_problem,
+    mldsa_raw,
+    second_signature,
+    sign_record,
+    signer_keys,
+)
 
 VC_CONTEXT_V2 = "https://www.w3.org/ns/credentials/v2"
 VOUCH_CONTEXT_V1 = "https://vouch-protocol.com/contexts/v1"
@@ -229,15 +235,21 @@ class _Keys(NamedTuple):
 
     ed25519: Any
     mldsa: Any
-    both: Optional[bool]
+    both: bool
 
 
 def _signed_by(credential: Any, keys: _Keys) -> bool:
     """True when ``credential`` carries good proofs made with ``keys``."""
+    return _refusal(credential, keys, REASON_INVALID_PROOF) is None
+
+
+def _refusal(credential: Any, keys: _Keys, general: str) -> Optional[str]:
+    """None when ``credential`` carries good proofs made with ``keys``, else what
+    its second signature lacks, or ``general``."""
     from vouch._limits import too_deep
 
     if not isinstance(credential, dict) or too_deep(credential):
-        return False
+        return general
     problem = issuer_problem(
         credential,
         keys.ed25519,
@@ -245,18 +257,17 @@ def _signed_by(credential: Any, keys: _Keys) -> bool:
         require_post_quantum=keys.both,
         lone_names_party=False,
     )
-    return problem is None
+    return None if problem is None else second_signature(problem, general)
 
 
 def _speaks_against(credential: Any, keys: _Keys) -> bool:
     """Whether a record that speaks against the action (a veto, or another
-    announcement with more care) carries good proofs made with ``keys``. With
-    the signer's ML-DSA key given it needs both. With no such key, one good
-    ``eddsa-jcs-2022`` proof of a proof set is enough: counting such a record
-    can only refuse the action. Each proof of a set is made over the same
+    announcement with more care) carries good proofs made with ``keys``. Where
+    both are not asked for, one good ``eddsa-jcs-2022`` proof of a proof set is
+    enough: counting such a record can only refuse the action. Each proof of a set is made over the same
     document, so each is checked on its own copy."""
     proofs = credential.get("proof") if isinstance(credential, dict) else None
-    if keys.both or (keys.both is None and keys.mldsa is not None) or not isinstance(proofs, list):
+    if keys.both or not isinstance(proofs, list):
         return _signed_by(credential, keys)
     return any(
         isinstance(proof, dict)
@@ -333,7 +344,7 @@ def commit_intent(
     broadcast: Optional[Iterable[str]] = None,
     opens_at: Optional[datetime] = None,
     credential_id: Optional[str] = None,
-    post_quantum: bool = False,
+    post_quantum: bool = True,
 ) -> Dict[str, Any]:
     """
     Issue a ``VouchIntentCredential`` announcing an action before it executes.
@@ -353,7 +364,7 @@ def commit_intent(
         broadcast: Opaque channel locators the intent is published to.
         opens_at: Window open time (defaults to now, UTC).
         credential_id: Optional credential id (defaults to a ``urn:uuid``).
-        post_quantum: True adds a second, ML-DSA proof.
+        post_quantum: False signs with the Ed25519 key alone.
     """
     if not isinstance(intent, dict) or not intent.get("action") or not intent.get("target"):
         raise DeliberationError("intent must be a dict with at least action and target")
@@ -397,16 +408,14 @@ def verify_intent(
     public_key: Any,
     *,
     mldsa_public_key: Any = None,
-    require_post_quantum: Optional[bool] = None,
+    require_post_quantum: bool = True,
 ) -> Tuple[bool, Optional[Dict[str, Any]]]:
     """Verify an announcement's proof and structure. Returns (ok, subject).
 
     The action people read (``intent``) must be the action the digest fixes.
     With the agent's ML-DSA key in ``mldsa_public_key`` (raw bytes or a "u"
-    Multikey) both proofs must be good. With no such key, one proof is checked,
-    and the log says so, and an announcement with two is refused.
-    ``require_post_quantum=True`` always asks for both, and False checks the
-    Ed25519 proof alone.
+    Multikey) both proofs must be good. ``require_post_quantum=False``
+    checks the Ed25519 proof alone, for an announcement made with an older version.
     """
     keys = _Keys(public_key, mldsa_public_key, require_post_quantum)
     if INTENT_TYPE not in _type_list(credential) or not _signed_by(credential, keys):
@@ -444,7 +453,7 @@ def veto_intent(
     intent_credential: Dict[str, Any],
     reason: str = "",
     credential_id: Optional[str] = None,
-    post_quantum: bool = False,
+    post_quantum: bool = True,
 ) -> Dict[str, Any]:
     """
     Issue a ``VouchVetoCredential`` blocking a committed intent.
@@ -453,7 +462,7 @@ def veto_intent(
     ``vetoAuthorities``), it binds to the intent's action digest so a verifier can
     match it to exactly this intent.
 
-    ``post_quantum=True`` adds a second, ML-DSA proof.
+    ``post_quantum=False`` signs with the Ed25519 key alone.
     """
     digest = _obj(intent_credential, "credentialSubject", "actionDigest").get("digest")
     if not digest:
@@ -542,7 +551,7 @@ def execute(
     intent_credential: Dict[str, Any],
     closed_at: Optional[datetime] = None,
     credential_id: Optional[str] = None,
-    post_quantum: bool = False,
+    post_quantum: bool = True,
 ) -> Dict[str, Any]:
     """
     Issue a ``VouchExecuteCredential`` for a committed intent after its window.
@@ -553,7 +562,7 @@ def execute(
     announcement and repeats its digest, so the executed action is bound to
     exactly what was announced.
 
-    ``post_quantum=True`` adds a second, ML-DSA proof.
+    ``post_quantum=False`` signs with the Ed25519 key alone.
     """
     subject = _obj(intent_credential, "credentialSubject")
     digest = _obj(subject, "actionDigest").get("digest")
@@ -618,16 +627,13 @@ def _log_time(receipt: Any, keys: _Keys, intent_credential: Dict[str, Any]) -> _
     if keys.ed25519 is None or too_deep(head):
         return None, log.REASON_INVALID_STH
     try:
-        ok, subject = log.verify_tree_head(
-            head,
-            keys.ed25519,
-            log_mldsa_public_key=keys.mldsa,
-            require_post_quantum=keys.both,
-        )
+        subject, refusal = log._checked_head(head, keys.ed25519, keys.mldsa, keys.both)
+        if subject is None:
+            return None, refusal
         signed_at = timefmt.parse_protocol_time_ns(head.get("validFrom"))
     except (AttributeError, TypeError, ValueError, RecursionError):
         return None, log.REASON_INVALID_STH
-    if not ok or subject is None or isinstance(subject.get("treeSize"), bool):
+    if isinstance(subject.get("treeSize"), bool):
         return None, log.REASON_INVALID_STH
     index, steps = _obj(receipt).get("index"), _obj(receipt).get("proof")
     if isinstance(index, bool) or not isinstance(index, int) or not isinstance(steps, list):
@@ -818,11 +824,9 @@ def check_execution(
         same agent with more care (``intent_weakened``). One the agent's key
         does not verify is ``other_intent_not_checked``.
 
-    A signer whose ML-DSA key you give must sign with both keys, and both
-    proofs must be good. Each ``..._mldsa_public_key`` is a "u" Multikey or its
-    raw bytes, pinned or from the signer's DID document. From a signer with no
-    such key, one proof is checked, and the log says so, and an announcement, an
-    execution or a log receipt with two is refused.
+    Every record must carry both proofs, and both must be good. Each ``..._mldsa_public_key`` is a "u" Multikey or its
+    raw bytes, pinned or from the signer's DID document. A signer's Ed25519 key
+    may also be given as its own identity, which holds both.
 
     Args:
         execute_credential: The execution to check.
@@ -845,7 +849,7 @@ def check_execution(
             ``announcement_digest(intent_credential)``.
         escrow_public_key: That escrow's key.
         escrow_mldsa_public_key: That escrow's ML-DSA public key. Its receipt
-            must then carry an ML-DSA proof that this key verifies, next to the
+            must carry an ML-DSA proof that this key verifies, next to the
             Ed25519 proof.
         require_post_quantum: True (the default, also for None) refuses an
             escrow receipt with the Ed25519 proof alone. False takes one from
@@ -895,29 +899,20 @@ def check_execution(
     if veto_mldsa_public_keys is not None and not isinstance(veto_mldsa_public_keys, dict):
         raise DeliberationError("veto_mldsa_public_keys is a dict of DID to key")
 
-    # The escrow receipt always needed both proofs. The other records need them
-    # from a signer whose ML-DSA key is given.
-    rest = None if require_post_quantum else False
-
-    def keys_of(ed25519: Any, mldsa: Any, name: str, both: Optional[bool] = rest) -> _Keys:
+    def keys_of(given: Any, mldsa: Any, name: str) -> _Keys:
         try:
-            raw = mldsa_raw(mldsa, name)
+            ed25519, own = signer_keys(given, mldsa_raw(mldsa, name))
         except ValueError as exc:
             raise DeliberationError(str(exc)) from None
-        if ed25519 is None and raw is not None and name != "escrow_mldsa_public_key":
+        if ed25519 is None and own is not None and name != "escrow_mldsa_public_key":
             raise DeliberationError(f"{name} needs the Ed25519 key beside it")
-        return _Keys(ed25519, raw, both)
+        return _Keys(ed25519, own, require_post_quantum)
 
     executor_keys = keys_of(
         executor_public_key, executor_mldsa_public_key, "executor_mldsa_public_key"
     )
     intent_keys = keys_of(intent_public_key, intent_mldsa_public_key, "intent_mldsa_public_key")
-    escrow_keys = keys_of(
-        escrow_public_key,
-        escrow_mldsa_public_key,
-        "escrow_mldsa_public_key",
-        require_post_quantum,
-    )
+    escrow_keys = keys_of(escrow_public_key, escrow_mldsa_public_key, "escrow_mldsa_public_key")
     log_keys = keys_of(log_public_key, log_mldsa_public_key, "log_mldsa_public_key")
     veto_mldsa = dict(veto_mldsa_public_keys or {})
     veto_keys = {
@@ -929,8 +924,9 @@ def check_execution(
 
     if EXECUTE_TYPE not in _type_list(execute_credential):
         return REASON_NOT_EXECUTE
-    if not _signed_by(execute_credential, executor_keys):
-        return REASON_INVALID_PROOF
+    refusal = _refusal(execute_credential, executor_keys, REASON_INVALID_PROOF)
+    if refusal is not None:
+        return refusal
 
     # Only the agent that made the announcement may execute it.
     agent = _issuer(intent_credential)
@@ -938,10 +934,12 @@ def check_execution(
         return REASON_UNAUTHORIZED_EXECUTOR
 
     announcer_keys = executor_keys if intent_public_key is None else intent_keys
-    if INTENT_TYPE not in _type_list(intent_credential) or not _signed_by(
-        intent_credential, announcer_keys
-    ):
-        return REASON_INTENT_NOT_CHECKED if intent_public_key is None else REASON_INVALID_PROOF
+    general = REASON_INTENT_NOT_CHECKED if intent_public_key is None else REASON_INVALID_PROOF
+    if INTENT_TYPE not in _type_list(intent_credential):
+        return general
+    refusal = _refusal(intent_credential, announcer_keys, general)
+    if refusal is not None:
+        return refusal
 
     # The execution is for this announcement, and for exactly its action.
     esub = _obj(execute_credential, "credentialSubject")
@@ -977,7 +975,7 @@ def check_execution(
 
     witnessed, reason = _witnessed_ns(
         intent_credential,
-        (executor_public_key, intent_public_key),
+        (executor_keys.ed25519, intent_keys.ed25519),
         seen_at,
         (escrow_receipt, escrow_keys),
         (log_receipt, log_keys),

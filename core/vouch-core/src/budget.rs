@@ -329,8 +329,9 @@ pub(crate) fn mandate_json(request: &Value) -> Result<Value> {
 ///
 /// The totals are found by the issuer the credential names, so the
 /// credential has to be that issuer's own. Its proof must name a key of its
-/// issuer, and a `did:key` issuer must be the key that checked the proof. With
-/// `mldsaPublicKey` it must carry an ML-DSA proof too.
+/// issuer, and a `did:key` issuer must be the key that checked the proof. It
+/// carries an ML-DSA proof too, checked with `mldsaPublicKey`, unless
+/// `requirePostQuantum` is false.
 /// For any other kind of DID, pass the key looked up for the credential's
 /// own issuer, and name that issuer in `issuerDid`.
 pub(crate) fn spend_json(request: &Value) -> Result<Value> {
@@ -584,10 +585,15 @@ fn reset(request: &Value, budget: &Budget, now_ns: i128) -> Result<Value> {
         Stored::Text(text) => text,
     };
     let mut fresh = Totals::fresh(now_ns);
-    // A record that cannot be read is replaced as well.
-    if let Some(held) = Totals::load(&budget.key, Some(text), now_ns) {
-        fresh.count = held.count;
-        fresh.keep_until = held.keep_until;
+    match Totals::load(&budget.key, Some(text), now_ns) {
+        Some(held) => {
+            fresh.count = held.count;
+            fresh.keep_until = held.keep_until;
+        }
+        // A record that cannot be read is replaced as well. Its number is
+        // not known, so the new one counts on from the time in seconds: more
+        // than any number a record gets one change at a time.
+        None => fresh.count = u64::try_from(seconds(now_ns)).unwrap_or(0),
     }
     let Some((new, keep_until)) = fresh.written(&budget.key, budget.ends) else {
         return Ok(limit_record::done(refused(limit_record::FULL)));
@@ -1406,7 +1412,7 @@ mod tests {
     fn pay(rule: &str, credential: &Value, by: &Issuer, now: &str, payment: Value) -> Value {
         json!({
             "fn": rule, "credential": credential.to_string(), "publicKey": by.key,
-            "agentDid": AGENT, "now": now, "payment": payment,
+            "agentDid": AGENT, "now": now, "payment": payment, "requirePostQuantum": false,
         })
     }
 
@@ -1955,7 +1961,7 @@ mod tests {
         let check = |mandate: Value| {
             let request = json!({
                 "fn": "budget.mandate", "credential": budget, "publicKey": by.key,
-                "agentDid": AGENT, "now": DAY1, "mandate": mandate,
+                "agentDid": AGENT, "now": DAY1, "mandate": mandate, "requirePostQuantum": false,
             });
             crate::limits::rules_json(&request).unwrap()
         };
@@ -2109,6 +2115,7 @@ mod tests {
         let mut mandate = json!({
             "fn": "budget.mandate", "credential": by_web, "publicKey": signer.key,
             "agentDid": AGENT, "now": DAY1, "mandate": {"amount": 1, "currency": "USD"},
+            "requirePostQuantum": false,
         });
         assert_eq!(
             crate::limits::rules_json(&mandate).unwrap()["allowed"],

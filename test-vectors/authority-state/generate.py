@@ -153,7 +153,9 @@ def _verify_cases(priv: Ed25519PrivateKey, unsigned: dict) -> list:
     cases = []
     for name, text, expected in specs:
         json.loads(text)  # every case is well-formed JSON text
-        ok, _ = verify_authority_state(text, priv.public_key(), clock_skew_seconds=30, at_time=now)
+        ok, _ = verify_authority_state(
+            text, priv.public_key(), clock_skew_seconds=30, at_time=now, require_post_quantum=False
+        )
         assert ok == expected, f"reference disagrees with the expected verdict for {name}"
         cases.append({"name": name, "credential_text": text, "expected_valid": expected})
     return cases
@@ -205,7 +207,11 @@ def _issuer_binding_cases(unsigned: dict) -> dict:
     cases = []
     for name, text, expected in specs:
         ok, _ = verify_authority_state(
-            text, trusted_authorities=keys, clock_skew_seconds=30, at_time=now
+            text,
+            trusted_authorities=keys,
+            clock_skew_seconds=30,
+            at_time=now,
+            require_post_quantum=False,
         )
         assert ok == expected, f"reference disagrees with the expected verdict for {name}"
         cases.append({"name": name, "credential_text": text, "expected_valid": expected})
@@ -216,7 +222,11 @@ def _issuer_binding_cases(unsigned: dict) -> dict:
     for name, empty in (("empty_map", {}), ("empty_list", [])):
         try:
             verify_authority_state(
-                specs[0][1], trusted_authorities=empty, clock_skew_seconds=30, at_time=now
+                specs[0][1],
+                trusted_authorities=empty,
+                clock_skew_seconds=30,
+                at_time=now,
+                require_post_quantum=False,
             )
         except ValueError:
             pass

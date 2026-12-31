@@ -129,7 +129,7 @@ def sign_inference_provenance(
     include_output: bool = True,
     valid_from: Optional[datetime] = None,
     credential_id: Optional[str] = None,
-    post_quantum: bool = False,
+    post_quantum: bool = True,
 ) -> Dict[str, Any]:
     """
     Issue an ``InferenceProvenanceCredential`` binding an output to its model and
@@ -151,8 +151,7 @@ def sign_inference_provenance(
         include_output: If False, publish only the output digest.
         valid_from: Issuance time (defaults to now, UTC).
         credential_id: Optional credential id (defaults to a ``urn:uuid``).
-        post_quantum: True adds a second, ML-DSA proof. The signer needs an
-            ML-DSA key.
+        post_quantum: False signs with the Ed25519 key alone.
 
     At least one binding (model weights hash or context root) is required.
     """
@@ -198,7 +197,7 @@ def verify_inference_provenance(
     public_key: Any,
     *,
     mldsa_public_key: Any = None,
-    require_post_quantum: Optional[bool] = None,
+    require_post_quantum: bool = True,
 ) -> Tuple[bool, Optional[Dict[str, Any]]]:
     """
     Verify an inference-provenance credential's proof and structure. Returns
@@ -206,9 +205,9 @@ def verify_inference_provenance(
     at least one binding (model weights hash or context root).
 
     With the issuer's ML-DSA key in ``mldsa_public_key``, both proofs must be
-    good. With no key, one proof is checked, and the log says so, and a
-    credential with two is refused. ``require_post_quantum=True`` always asks
-    for both, and False checks the Ed25519 proof alone.
+    good. ``public_key`` may also be the issuer's own identity, which holds both
+    keys. ``require_post_quantum=False`` checks the Ed25519 proof alone, for a
+    credential made with an older version.
     """
     if PROVENANCE_TYPE not in _type_list(credential):
         return False, None

@@ -564,7 +564,8 @@ Signing runs this check by itself, so call it only to look first. Nothing is fet
 from vouch.guard import Guard
 from vouch.status.authority import AuthorityEpochs
 
-epochs = AuthorityEpochs({authority_did: authority_key})
+# Pin both keys of the authority: Ed25519 and ML-DSA.
+epochs = AuthorityEpochs({authority_did: {"ed25519": authority_key, "mldsa": authority_mldsa_key}})
 guard = Guard(rules, epochs=epochs)
 epochs.publish(signed_state)
 ```

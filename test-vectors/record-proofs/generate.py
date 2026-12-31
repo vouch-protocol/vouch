@@ -1,10 +1,9 @@
 #!/usr/bin/env python3
 """
-How a signed record's signatures are checked (test-vectors/record-proofs/vector.json).
+Every signed record carries two signatures (test-vectors/record-proofs/vector.json).
 
-A record is signed with an Ed25519 proof, or with an Ed25519 proof and an ML-DSA
-proof over the same content. The keys a caller gives say which a check asks for.
-This file has one record of each kind, its
+A record is signed with an Ed25519 proof and an ML-DSA proof over the same
+content, and a check needs both. This file has one record of each kind, its
 proofs, some proofs that must not count, and one list of cases that every kind
 goes through.
 
@@ -30,10 +29,8 @@ goes through.
   name for a ``proof`` that is one object, as a record with one signature has;
 - ``keys``: ``both`` gives the check the signer's two keys, ``ed25519`` its
   Ed25519 key alone, and ``wrongMldsa`` the stranger's ML-DSA key beside it;
-- ``requirePostQuantum``: null is the default: both proofs with an ML-DSA key
-  given, and the Ed25519 one without. True always asks for both, false checks
-  the Ed25519 proof alone, and ``"whenPresent"`` checks an ML-DSA proof that is
-  there with a key that was found, and asks for none;
+- ``requirePostQuantum``: null is the default, which asks for both proofs, as
+  true does. False checks the Ed25519 proof alone, for a record made with 5.0.0;
 - ``ok`` and ``reason``: whether the record is accepted, and the word a rule
   with ``reasons`` gives when it is not (null: any reason).
 
@@ -147,10 +144,9 @@ def _case(
 
 REQUIRED, MISSING = "post_quantum_required", "mldsa_key_missing"
 TWO = ["ed25519", "mldsa"]
-FOUND = "whenPresent"
 CASES = {
-    # The default: the keys the caller gives say what is asked for.
-    "one signature": _case("ed25519", "ed25519", None, True),
+    # The default: both proofs.
+    "one signature": _case("ed25519", "ed25519", None, False, REQUIRED),
     "one signature, with an ML-DSA key": _case("ed25519", "both", None, False, REQUIRED),
     "one signature by another key": _case("ed25519WrongKey", "ed25519", None, False),
     "one signature for another record": _case("ed25519OtherContent", "ed25519", None, False),
@@ -192,7 +188,7 @@ CASES = {
     "both asked for: the ML-DSA proof was made by another key": _case(
         ["ed25519", "mldsaWrongKey"], "both", True, False
     ),
-    # False: the Ed25519 proof alone.
+    # False: the Ed25519 proof alone. The second is not looked at.
     "Ed25519 asked for: one signature": _case("ed25519", "ed25519", False, True),
     "Ed25519 asked for: one signature, with an ML-DSA key": _case("ed25519", "both", False, True),
     "Ed25519 asked for: two signatures, no ML-DSA key": _case(TWO, "ed25519", False, True),
@@ -202,15 +198,14 @@ CASES = {
     "Ed25519 asked for: two signatures, the Ed25519 one by another key": _case(
         ["ed25519WrongKey", "mldsa"], "both", False, False
     ),
-    "Ed25519 asked for: the ML-DSA proof alone": _case(["mldsa"], "both", False, False),
-    # "whenPresent": the ML-DSA key was found and not given.
-    "a found key: one signature": _case("ed25519", "both", FOUND, True),
-    "a found key: two signatures": _case(TWO, "both", FOUND, True),
-    "a found key: the ML-DSA proof was made by another key": _case(
-        ["ed25519", "mldsaWrongKey"], "both", FOUND, False
+    "Ed25519 asked for: one signature for another record": _case(
+        "ed25519OtherContent", "ed25519", False, False
     ),
-    "a found key: another ML-DSA key": _case(TWO, "wrongMldsa", FOUND, False),
-    "no key found: two signatures": _case(TWO, "ed25519", FOUND, False, MISSING),
+    "Ed25519 asked for: the ML-DSA proof was made by another key": _case(
+        ["ed25519", "mldsaWrongKey"], "both", False, True
+    ),
+    "Ed25519 asked for: a list of one signature": _case(["ed25519"], "ed25519", False, False),
+    "Ed25519 asked for: the ML-DSA proof alone": _case(["mldsa"], "both", False, False),
 }
 
 
@@ -228,6 +223,7 @@ def records() -> Dict[str, Dict[str, Any]]:
         check = {"door": door, "request": request, "yes": yes, "reasons": reasons}
         out[kind] = {"document": record, "proofs": proofs_of(record), "check": check}
 
+    one = {"post_quantum": False}
     trail = at.AuditTrail()
     for n in range(2):
         trail.append("read", actor=AGENT, resource=f"doc-{n}", decision="allow")
@@ -235,7 +231,7 @@ def records() -> Dict[str, Dict[str, Any]]:
     limits = "limits_rules"
     reasoning = "reasoning_rules"
 
-    export = at.signed_export(trail, SIGNER)
+    export = at.signed_export(trail, SIGNER, **one)
     add(
         "auditExport",
         unsigned(export, exportedAt=SECOND),
@@ -246,13 +242,13 @@ def records() -> Dict[str, Dict[str, Any]]:
     text = "".join(json.dumps(e.to_dict()) + "\n" for e in trail.entries)
     add(
         "auditHead",
-        unsigned(at.signed_head(trail, SIGNER), signedAt=SECOND),
+        unsigned(at.signed_head(trail, SIGNER, **one), signedAt=SECOND),
         accountability,
         {"fn": "trailRead", "text": text, "signedHead": DOCUMENT, **KEYS},
         {"ok": True},
     )
     oversight = at.build_human_oversight_attestation(
-        SIGNER, reviewer="Ana", action_ref="urn:uuid:action-1", decision="approved"
+        SIGNER, reviewer="Ana", action_ref="urn:uuid:action-1", decision="approved", **one
     )
     add(
         "humanOversight",
@@ -264,7 +260,7 @@ def records() -> Dict[str, Dict[str, Any]]:
 
     terms = {"method": "market-settlement", "resolutionCriteria": "price at expiry"}
     commitment, secret = oc.commit_outcome(
-        SIGNER, claim={"dir": "up"}, settlement=terms, private=True, valid_from=AT
+        SIGNER, claim={"dir": "up"}, settlement=terms, private=True, valid_from=AT, **one
     )
     add(
         "outcomeCommitment",
@@ -280,6 +276,7 @@ def records() -> Dict[str, Dict[str, Any]]:
         secret=secret,
         matches=True,
         valid_from=AT + timedelta(days=1),
+        **one,
     )
     add(
         "outcomeAttestation",
@@ -292,7 +289,9 @@ def records() -> Dict[str, Dict[str, Any]]:
     log = tl.TransparencyLog()
     for n in range(3):
         log.append({"n": n})
-    head = tl.sign_tree_head(SIGNER, log, log_id="https://log.example.com/actions", timestamp=AT)
+    head = tl.sign_tree_head(
+        SIGNER, log, log_id="https://log.example.com/actions", timestamp=AT, **one
+    )
     add(
         "treeHead",
         unsigned(head),
@@ -309,7 +308,7 @@ def records() -> Dict[str, Dict[str, Any]]:
     )
 
     budget = budgets.build_budget_credential(
-        SIGNER, subject_did=AGENT, currency="USD", per_transaction=100.0, daily=250.0
+        SIGNER, subject_did=AGENT, currency="USD", per_transaction=100.0, daily=250.0, **one
     )
     add(
         "budget",
@@ -335,6 +334,7 @@ def records() -> Dict[str, Dict[str, Any]]:
         action="pay",
         result="success",
         valid_from=AT,
+        **one,
     )
     penalty = receipts.build_penalty_receipt(
         SIGNER,
@@ -343,19 +343,23 @@ def records() -> Dict[str, Dict[str, Any]]:
         kind="policy-violation",
         severity=0.5,
         valid_from=AT,
+        **one,
     )
-    dispute = disputes.build_dispute(SIGNER, receipt=penalty, reason="issued in error")
-    resolution = disputes.build_dispute_resolution(SIGNER, dispute=dispute, upheld=True)
-    book = ledger.ReputationLedger(resolver=lambda did: SIGNER.get_public_key_jwk())
+    dispute = disputes.build_dispute(SIGNER, receipt=penalty, reason="issued in error", **one)
+    resolution = disputes.build_dispute_resolution(SIGNER, dispute=dispute, upheld=True, **one)
+    book = ledger.ReputationLedger(
+        resolver=lambda did: SIGNER.get_public_key_jwk(), require_post_quantum=False
+    )
     book.append(state)
     score = book.score(AGENT)
-    snapshot = book.snapshot(SIGNER, AGENT)
+    snapshot = book.snapshot(SIGNER, AGENT, **one)
     threshold = portability.build_reputation_proof(
         SIGNER,
         AGENT,
         score,
         predicates=[{"path": "composite", "op": ">=", "value": 10}],
         audience="did:web:shop.example.com",
+        **one,
     )
     verify = {"fn": "reputation.verify", "record": DOCUMENT, **KEYS}
     for kind, name, record, more in (
@@ -380,6 +384,7 @@ def records() -> Dict[str, Dict[str, Any]]:
         attenuation={"action": "refund", "target": "store"},
         caveats=[caveats.value_ceiling("under-200", field="amount", limit=200)],
         valid_from=AT,
+        **one,
     )
     add(
         "capability",
@@ -409,6 +414,7 @@ def records() -> Dict[str, Dict[str, Any]]:
         min_seconds=60,
         veto_authorities=[STRANGER.did],
         opens_at=AT,
+        **one,
     )
     add(
         "deliberationIntent",
@@ -437,6 +443,7 @@ def records() -> Dict[str, Dict[str, Any]]:
         model_weights_hash=provenance.weights_hash(b"weights"),
         context_chunks=["order 7", "policy"],
         valid_from=AT,
+        **one,
     )
     add(
         "inferenceProvenance",
@@ -487,7 +494,9 @@ def records() -> Dict[str, Dict[str, Any]]:
         {"valid": True},
     )
 
-    status = authority.sign_authority_state(SIGNER, 5, subject_did=AGENT, valid_from=AT, created=AT)
+    status = authority.sign_authority_state(
+        SIGNER, 5, subject_did=AGENT, valid_from=AT, created=AT, **one
+    )
     add(
         "authorityState",
         unsigned(status, validUntil=END),
@@ -512,6 +521,7 @@ def records() -> Dict[str, Dict[str, Any]]:
                 "description": "Read one invoice.",
                 "inputSchema": {"type": "object"},
             },
+            **one,
         )
     )
     add(
@@ -534,6 +544,7 @@ def records() -> Dict[str, Dict[str, Any]]:
         challenge,
         private_key=json.dumps(json.loads(SIGNER._key.export_private())),
         did=SIGNER.did,
+        **one,
     )
     add(
         "integrationResponse",
@@ -553,6 +564,7 @@ def records() -> Dict[str, Dict[str, Any]]:
         private_key=json.dumps(json.loads(SIGNER._key.export_private())),
         did=SIGNER.did,
         observed_at=AT,
+        **one,
     )
     add("conformanceReceipt", unsigned(seen), None, {}, {}, reasons=False)
     return out

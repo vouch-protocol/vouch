@@ -47,6 +47,7 @@ use sha2::{Digest, Sha256};
 use crate::error::Result;
 use crate::grant_chain::truthy;
 use crate::merkle::encode_multibase;
+use crate::record_proof::{MLDSA_KEY_MISSING, POST_QUANTUM_REQUIRED};
 use crate::rule_request::{
     credential_id, get, has_type, obj, object, present, protocol_time, protocol_time_ns,
     record_text, record_texts, refused, required, required_record, too_deep,
@@ -163,7 +164,17 @@ fn signed_by(credential: &Value, key: Option<&[u8; 32]>) -> bool {
 /// the record agree. A did:key issuer holds one Ed25519 key, so only that key
 /// signs for it.
 fn signed_as_issuer(credential: &Value, keys: &SignerKeys) -> bool {
-    credential.is_object() && !too_deep(credential) && keys.hold(credential, issuer(credential))
+    unsigned(credential, keys, REASON_INVALID_PROOF).is_none()
+}
+
+/// Why the record does not hold under the signer's keys: what its second proof
+/// lacks, or `general`.
+fn unsigned(credential: &Value, keys: &SignerKeys, general: &'static str) -> Option<&'static str> {
+    if !credential.is_object() || too_deep(credential) {
+        return Some(general);
+    }
+    let problem = keys.problem(credential, issuer(credential))?;
+    Some(problem.reason(general))
 }
 
 /// A wait in whole seconds. A number of 2^64 or more is `Rounded`: the JSON
@@ -451,7 +462,8 @@ pub(crate) fn commit_intent_json(request: &Value) -> Result<Value> {
 /// "requirePostQuantum"?}` to `{"ok", "reason", "subject"}`: the announcement
 /// is signed under the keys by the agent it names, and the action shown is the one its digest fixes. `subject` is the credential subject's
 /// JSON text when it holds, so no number in it changes on the way, else null.
-/// The reason is `not_intent_credential`, `invalid_proof` or
+/// The reason is `not_intent_credential`, `invalid_proof` (or
+/// `post_quantum_required` or `mldsa_key_missing`, for the second proof) or
 /// `intent_mismatch` (the action shown is not the one its digest fixes), or
 /// null when it holds.
 pub(crate) fn verify_intent_json(request: &Value) -> Result<Value> {
@@ -471,8 +483,8 @@ pub(crate) fn verify_intent_json(request: &Value) -> Result<Value> {
     let subject = obj(&credential, &["credentialSubject"]);
     let reason = if !has_type(&credential, INTENT_TYPE) {
         Some(REASON_NOT_INTENT)
-    } else if !signed_as_issuer(&credential, &keys) {
-        Some(REASON_INVALID_PROOF)
+    } else if let Some(reason) = unsigned(&credential, &keys, REASON_INVALID_PROOF) {
+        Some(reason)
     } else if announced_digest(subject).is_none() {
         Some(REASON_INTENT_MISMATCH)
     } else {
@@ -607,9 +619,9 @@ fn no(reason: &str) -> Witness {
 }
 
 /// When an escrow took in the announcement's digest. The receipt is checked
-/// under the escrow's keys: both proofs when its ML-DSA key is known, and by
-/// default a receipt with the Ed25519 proof alone is refused.
-fn escrow_time(receipt: &Value, keys: Option<&SignerKeys>, both: bool, intent: &Value) -> Witness {
+/// under the escrow's keys, both proofs unless the caller asks for the Ed25519
+/// one alone.
+fn escrow_time(receipt: &Value, keys: Option<&SignerKeys>, intent: &Value) -> Witness {
     use crate::reasoning::{
         REASON_ESCROW_AGENT_MISMATCH, REASON_ESCROW_DIGEST_MISMATCH, REASON_ESCROW_INVALID,
     };
@@ -617,7 +629,7 @@ fn escrow_time(receipt: &Value, keys: Option<&SignerKeys>, both: bool, intent: &
         return no(REASON_ESCROW_INVALID);
     };
     let rule = crate::hybrid::RecordRule {
-        require_post_quantum: both,
+        require_post_quantum: keys.second == SecondProof::Required,
         mldsa_public: keys.mldsa.as_deref(),
     };
     if !receipt.is_object() || too_deep(receipt) {
@@ -708,7 +720,12 @@ fn log_time(receipt: &Value, keys: Option<&SignerKeys>, intent: &Value) -> Witne
     // The head's own signature comes first. Ask about place 0 with no steps:
     // the answer speaks for the head whatever the receipt holds.
     match log_inclusion(&head_text, &digest, &json!(0), &json!([]), keys) {
-        Ok(Some(reason)) if reason == REASON_INVALID_STH => return no(REASON_INVALID_STH),
+        Ok(Some(reason))
+            if [REASON_INVALID_STH, POST_QUANTUM_REQUIRED, MLDSA_KEY_MISSING]
+                .contains(&reason.as_str()) =>
+        {
+            return no(&reason)
+        }
         Err(()) => return no(REASON_INVALID_STH),
         _ => {}
     }
@@ -732,7 +749,6 @@ struct Witnesses<'a> {
     seen_at: Option<&'a Value>,
     escrow: Receipt<'a>,
     /// Whether an escrow receipt with the Ed25519 proof alone is refused.
-    escrow_both: bool,
     log: Receipt<'a>,
 }
 
@@ -757,7 +773,7 @@ fn witnessed(
             continue;
         };
         let read = match is_escrow {
-            true => escrow_time(receipt, keys, w.escrow_both, intent),
+            true => escrow_time(receipt, keys, intent),
             false => log_time(receipt, keys, intent),
         };
         let when = match read {
@@ -1039,10 +1055,10 @@ fn veto_keys(r: &Map<String, Value>, second: SecondProof) -> Result<BTreeMap<Str
 ///
 /// An ML-DSA proof is checked with the key given for its signer:
 /// `executorMldsaPublicKey`, `intentMldsaPublicKey`, `vetoMldsaPublicKeys` (by
-/// DID), `escrowMldsaPublicKey` and `logMldsaPublicKey`. A record of a signer
-/// whose ML-DSA key is given must carry both proofs. `requirePostQuantum` is
-/// about the escrow receipt, which carries both unless it is false. False
-/// also checks every other record with its Ed25519 proof alone.
+/// DID), `escrowMldsaPublicKey` and `logMldsaPublicKey`. Every record must
+/// carry both proofs. With `requirePostQuantum` false each record is checked
+/// with its Ed25519 proof alone; an escrow receipt whose ML-DSA key is given
+/// still needs both.
 fn check_execution(r: &Map<String, Value>) -> Result<Option<String>> {
     // Caller errors first, before any check, as the reference raises them.
     let now = protocol_time(r, "now")?.1;
@@ -1082,13 +1098,7 @@ fn check_execution(r: &Map<String, Value>) -> Result<Option<String>> {
                 )),
             },
         };
-    let asked = SecondProof::from_json(r.get("requirePostQuantum"))?;
-    // True is the answer this check has always taken for the escrow receipt
-    // alone, so it asks no more of the other records than their keys do.
-    let second = match asked {
-        SecondProof::Required => SecondProof::ByKey,
-        other => other,
-    };
+    let second = SecondProof::from_json(r.get("requirePostQuantum"))?;
     let keys = |key: &str, mldsa: &str| -> Result<Option<SignerKeys>> {
         let keys = SignerKeys::optional(r, key, mldsa)?;
         Ok(keys.map(|keys| SignerKeys { second, ..keys }))
@@ -1119,8 +1129,8 @@ fn check_execution(r: &Map<String, Value>) -> Result<Option<String>> {
     if !has_type(&execution, EXECUTE_TYPE) {
         return Ok(Some(REASON_NOT_EXECUTE.into()));
     }
-    if !signed_as_issuer(&execution, &executor_key) {
-        return Ok(Some(REASON_INVALID_PROOF.into()));
+    if let Some(reason) = unsigned(&execution, &executor_key, REASON_INVALID_PROOF) {
+        return Ok(Some(reason.into()));
     }
 
     // Only the agent that made the announcement may carry it out.
@@ -1130,12 +1140,14 @@ fn check_execution(r: &Map<String, Value>) -> Result<Option<String>> {
     }
 
     let announcer_key = intent_key.as_ref().unwrap_or(&executor_key);
-    if !has_type(&intent, INTENT_TYPE) || !signed_as_issuer(&intent, announcer_key) {
-        let reason = if intent_key.is_none() {
-            REASON_INTENT_NOT_CHECKED
-        } else {
-            REASON_INVALID_PROOF
-        };
+    let general = match intent_key {
+        None => REASON_INTENT_NOT_CHECKED,
+        Some(_) => REASON_INVALID_PROOF,
+    };
+    if !has_type(&intent, INTENT_TYPE) {
+        return Ok(Some(general.into()));
+    }
+    if let Some(reason) = unsigned(&intent, announcer_key, general) {
         return Ok(Some(reason.into()));
     }
 
@@ -1199,7 +1211,6 @@ fn check_execution(r: &Map<String, Value>) -> Result<Option<String>> {
     let witnesses = Witnesses {
         seen_at: present(r, "seenAt"),
         escrow: (escrow_receipt.as_ref(), escrow_key.as_ref()),
-        escrow_both: asked != SecondProof::Skipped,
         log: (log_receipt.as_ref(), log_key.as_ref()),
     };
     match witnessed(
@@ -1272,7 +1283,8 @@ mod tests {
     }
 
     fn signer(did: &str, n: u8) -> Value {
-        json!({"did": did, "verificationMethod": format!("{did}#key-1"), "seed": seed(n)})
+        json!({"did": did, "verificationMethod": format!("{did}#key-1"), "seed": seed(n),
+               "postQuantum": false})
     }
 
     /// The record a builder answered, read back.
@@ -1313,12 +1325,17 @@ mod tests {
         let mut request = json!({
             "fn": "checkExecution", "executeCredential": run(intent, NOW).to_string(),
             "intentCredential": intent.to_string(), "executorPublicKey": key(1), "now": NOW,
-            "seenAt": "2026-12-20T00:00:00Z",
+            "seenAt": "2026-12-20T00:00:00Z", "requirePostQuantum": false,
         });
         for (name, value) in extra.as_object().unwrap() {
             request[name] = value.clone();
         }
         check_execution_json(&request).unwrap_or_else(|e| json!({"error": e.to_string()}))
+    }
+
+    /// The answer to a good action.
+    fn accepted() -> Value {
+        json!({"ok": true, "reason": null})
     }
 
     fn check(extra: Value) -> Value {
@@ -1327,7 +1344,7 @@ mod tests {
 
     #[test]
     fn a_waited_and_witnessed_action_is_accepted() {
-        assert_eq!(check(json!({})), json!({"ok": true, "reason": null}));
+        assert_eq!(check(json!({})), accepted());
     }
 
     #[test]
@@ -1337,7 +1354,7 @@ mod tests {
         assert_eq!(answer["ok"], json!(false));
         assert_eq!(
             check(json!({"seenAt": null, "requireWitness": false})),
-            json!({"ok": true, "reason": null})
+            accepted()
         );
         assert_eq!(
             check(json!({"seenAt": null, "requireWitness": null}))["reason"],
@@ -1357,12 +1374,12 @@ mod tests {
             assert_eq!(answer["reason"], json!(REASON_WINDOW_NOT_WITNESSED));
         }
         let taken = check_on(&intent, json!({"seenAt": null, "requireWitness": false}));
-        assert_eq!(taken, json!({"ok": true, "reason": null}));
+        assert_eq!(taken, accepted());
         // With no wait there is nothing to witness.
         let at_once = announce_as(CLASS_REVERSIBLE_COSTLY, NOW, 0);
         assert_eq!(
             check_on(&at_once, json!({"seenAt": null, "requireWitness": true})),
-            json!({"ok": true, "reason": null})
+            accepted()
         );
     }
 
@@ -1378,11 +1395,11 @@ mod tests {
         assert_eq!(costly["reason"], json!(REASON_CLASS_BELOW_MINIMUM));
         assert_eq!(
             check_on(&relabelled, json!({"minClass": CLASS_REVERSIBLE})),
-            json!({"ok": true, "reason": null})
+            accepted()
         );
         assert_eq!(
             check(json!({"minClass": CLASS_IRREVERSIBLE_EXTERNAL})),
-            json!({"ok": true, "reason": null})
+            accepted()
         );
         for odd in [json!("risky"), json!(2), json!([CLASS_REVERSIBLE])] {
             let answer = check(json!({ "minClass": odd }));
@@ -1436,7 +1453,7 @@ mod tests {
         let vm = format!("{b}#{}", b.trim_start_matches("did:key:"));
         let request = json!({
             "fn": "commitIntent",
-            "signer": {"did": b, "verificationMethod": vm, "seed": seed(1)},
+            "signer": {"did": b, "verificationMethod": vm, "seed": seed(1), "postQuantum": false},
             "intent": {"action": "pay", "target": "x"}, "reversibilityClass": "reversible",
             "opensAt": NOW,
         });
@@ -1455,7 +1472,7 @@ mod tests {
         let verify = |k: String| {
             verify_intent_json(
                 &json!({"fn": "verifyIntent", "credential": forged.to_string(),
-                                       "publicKey": k}),
+                        "publicKey": k, "requirePostQuantum": false}),
             )
             .unwrap()["ok"]
                 .clone()
@@ -1488,7 +1505,7 @@ mod tests {
             json!(format!("{REASON_VETO_NOT_CHECKED}:issuer={BOSS}"))
         );
         let nobody = check_on(&again, json!({"vetoes": [no.to_string()]}));
-        assert_eq!(nobody, json!({"ok": true, "reason": null}));
+        assert_eq!(nobody, accepted());
     }
 
     #[test]
@@ -1545,7 +1562,7 @@ mod tests {
             &intent,
             json!({"vetoes": [elsewhere.to_string()], "vetoPublicKeys": {BOSS: key(8)}}),
         );
-        assert_eq!(skipped, json!({"ok": true, "reason": null}));
+        assert_eq!(skipped, accepted());
     }
 
     #[test]
@@ -1580,6 +1597,7 @@ mod tests {
             // With the agent's key the announcement must verify too.
             request["intentCredential"] = json!(intent.to_string());
             request["intentPublicKey"] = json!(key(1));
+            request["requirePostQuantum"] = json!(false);
             assert!(build(&request).is_ok(), "{name}");
             request["intentPublicKey"] = json!(key(8));
             assert!(build(&request).is_err(), "{name}");

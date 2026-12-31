@@ -632,7 +632,9 @@ Each record is marked ok, FAILED (with a reason), unchecked, or unsigned.
 
 In code: `build_history`, `history_json` and `render_table` from `vouch.accountability.history`. The full guide is `docs/agent-history.md`.
 
-History can't know a post-quantum proof was expected unless you give the signer's ML-DSA-44 key: `--key DID=mldsa:MULTIKEY` (the `publicKeyMultibase` of that key in its DID document; `mldsa_keys` in `build_history`).
+An audit head and a log's tree head need both signatures. For ones made with an older version, add `--no-require-post-quantum`.
+
+For a grant, a log entry or a session opening, history can't know a post-quantum proof was expected unless you give the signer's ML-DSA-44 key: `--key DID=mldsa:MULTIKEY` (the `publicKeyMultibase` of that key in its DID document; `mldsa_keys` in `build_history`).
 
 - Without it, a post-quantum proof set is unchecked, and one cut down to its Ed25519 proof looks like an ordinary signed record.
 - With it, the whole proof set is checked. A grant, log entry or session opening from that signer with no ML-DSA-44 proof fails with `post_quantum_proof_missing`.

@@ -59,7 +59,14 @@ from vouch.delegation.attenuation import (
     resource_within,
 )
 from vouch.crypto.jcs import canonicalize
-from vouch.crypto.record_proofs import check_rule, issuer_problem, look_up_mldsa, sign_record
+from vouch.crypto.record_proofs import (
+    check_rule,
+    issuer_problem,
+    look_up_mldsa,
+    second_signature,
+    sign_record,
+    signer_keys,
+)
 from vouch.timefmt import (
     ProtocolTimeError,
     check_clock_skew,
@@ -388,7 +395,7 @@ def build_capability(
     credential_id: Optional[str] = None,
     valid_seconds: int = DEFAULT_CAPABILITY_VALID_SECONDS,
     valid_from: Optional[datetime] = None,
-    post_quantum: bool = False,
+    post_quantum: bool = True,
 ) -> Dict[str, Any]:
     """
     Issue a signed capability-delegation link, optionally carrying caveats and
@@ -397,7 +404,7 @@ def build_capability(
     The link is valid for `valid_seconds` from `valid_from` (default now). A
     child link is clamped inside its parent's window.
 
-    ``post_quantum=True`` adds a second, ML-DSA proof.
+    ``post_quantum=False`` signs with the Ed25519 key alone.
     """
     if isinstance(valid_seconds, bool) or not isinstance(valid_seconds, int) or valid_seconds <= 0:
         raise CaveatError("valid_seconds must be a positive integer")
@@ -488,8 +495,9 @@ def _trusted_starts(root_issuer: Any, trusted_root: Any) -> List[str]:
     return out
 
 
-def _link_key(key_resolver: Callable[[str], Any], issuer: str) -> Any:
-    """The Ed25519 key to check a link with, or None (a refusal).
+def _link_key(key_resolver: Callable[[str], Any], issuer: str) -> Tuple[Any, Optional[str]]:
+    """The Ed25519 key to check a link with, or None (a refusal), and the
+    ML-DSA key that came with it, if any.
 
     A resolver that raises is a refusal. For a did:key issuer the key is the
     one the DID encodes: a resolver answer must equal it, and a did:key that
@@ -498,20 +506,20 @@ def _link_key(key_resolver: Callable[[str], Any], issuer: str) -> Any:
     from vouch.verifier import _coerce_ed25519_public_key, _resolve_did_key
 
     try:
-        key = key_resolver(issuer)
+        key, mldsa = signer_keys(key_resolver(issuer), None, issuer)
     except Exception as e:  # noqa: BLE001 - a resolver failure is a refusal
         logger.debug("capability key resolver failed for %s: %s", issuer[:80], type(e).__name__)
-        return None
+        return None, None
     resolved = _coerce_ed25519_public_key(key) if key is not None else None
     if issuer.startswith("did:key:"):
         own = _resolve_did_key(issuer)
         if own is None:
-            return None
+            return None, None
         if resolved is None:
-            return own if key is None else None
+            return (own if key is None else None), mldsa
         if _raw(resolved) != _raw(own):
-            return None
-    return resolved
+            return None, None
+    return resolved, mldsa
 
 
 def _raw(key: Any) -> bytes:
@@ -533,7 +541,7 @@ def verify_capability(
     clock_skew_seconds: int = 30,
     trusted_root: Optional[Iterable[str]] = None,
     mldsa_key_resolver: Optional[Callable[[str], Any]] = None,
-    require_post_quantum: Optional[bool] = None,
+    require_post_quantum: bool = True,
 ) -> Optional[str]:
     """
     Verify a capability chain and evaluate its accumulated caveats.
@@ -570,10 +578,11 @@ def verify_capability(
             ``root_issuer`` every chain is refused.
         mldsa_key_resolver: Maps an issuer DID to its ML-DSA key (raw bytes or
             a "u" Multikey), pinned or from its DID document, or to None when it
-            has none. A link from an issuer with one must carry both proofs. A
-            lookup that raises refuses the chain.
-        require_post_quantum: True asks every link for both proofs, and False
-            checks the Ed25519 proofs alone.
+            has none. A lookup that raises refuses the chain. Leave it out when
+            ``key_resolver`` gives each issuer's own identity, DID document or
+            both keys.
+        require_post_quantum: Every link needs both proofs. False checks the
+            Ed25519 proofs alone, for links made with an older version.
         max_caveats: Optional ceiling on the accumulated caveat count.
         now: Evaluation time for the validity windows (default: now, UTC). A
             datetime without a timezone is refused.
@@ -625,7 +634,7 @@ def verify_capability(
     for i, link in enumerate(chain):
         if CAPABILITY_TYPE not in _type_list(link):
             return REASON_INVALID_LINK_PROOF
-        resolved = _link_key(key_resolver, link["issuer"])
+        resolved, own_mldsa = _link_key(key_resolver, link["issuer"])
         if resolved is None or not _proof_acceptable(link, moment, clock_skew_seconds):
             return REASON_INVALID_LINK_PROOF
         mldsa, failed = look_up_mldsa(mldsa_key_resolver, link["issuer"], require_post_quantum)
@@ -634,11 +643,11 @@ def verify_capability(
         problem = issuer_problem(
             link,
             resolved,
-            mldsa_public_key=mldsa,
+            mldsa_public_key=mldsa or own_mldsa,
             require_post_quantum=require_post_quantum,
         )
         if problem is not None:
-            return REASON_INVALID_LINK_PROOF
+            return second_signature(problem, REASON_INVALID_LINK_PROOF)
 
         view = _link_view(link)
         cavs = _link_caveats(link)

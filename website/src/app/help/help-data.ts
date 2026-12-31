@@ -1853,15 +1853,15 @@ This goes for the lead agent too. Under a job card, the agents' own calls carry 
 
 A call can also fail because the policy has no ML-DSA key for a \`did:key\` it trusts. The guard's log line then says so and shows the \`trust.keys\` entry to add. The caller is not told.
 
-### Records: one signature, or both when you ask
+### Records: two signatures, by default
 
-Audit exports, heads and human oversight records, outcome records, log tree
-heads, budgets, reputation records, capability grants, announced intents,
-executions and vetoes, decision records, inference provenance, code
+These records carry two separate signatures, Ed25519 and ML-DSA, and a check
+needs both: audit exports, heads and human oversight records, outcome records,
+log tree heads, budgets, reputation records, capability grants, announced
+intents, executions and vetoes, decision records, inference provenance, code
 attribution, authority states, tool descriptors, conformance receipts,
-integration answers and Amnesia attestations carry one Ed25519 signature by
-default. In Python and in the Rust core they can carry a second, separate
-ML-DSA signature:
+integration answers, Amnesia attestations and the record beside a signed
+picture (its \`.vouch\` file). This is in Python and in the Rust core.
 
 \`\`\`python
 from vouch import Signer, generate_identity
@@ -1871,29 +1871,48 @@ signer = Signer.from_keypair(generate_identity(domain="agent.example.com"))
 trail = AuditTrail()
 trail.append("read", actor=signer.get_did(), resource="customers/7", decision="allow")
 
-export = signed_export(trail, signer, post_quantum=True)
-signer_key, signer_mldsa_key = signer.get_public_key_multikey(), signer.public_key_mldsa_multikey()
-ok, reasons = verify_export(export, signer_key, mldsa_public_key=signer_mldsa_key)
+export = signed_export(trail, signer)
+ok, reasons = verify_export(export, signer)
 print(ok)  # True
+
+# Someone else has only the two public keys. "vouch whoami" prints both.
+ed_key, ml_key = signer.get_public_key_multikey(), signer.public_key_mldsa_multikey()
+print(verify_export(export, ed_key, mldsa_public_key=ml_key)[0])  # True
 \`\`\`
 
-\`require_post_quantum\` says what a check asks for:
+In Python, a check takes the signer, its identity or its DID document in place
+of a key, and reads both keys from it. A \`did:key\` name and a bare Ed25519 key
+hold no ML-DSA key, so give that key too.
 
-- Left out: with the signer's ML-DSA key given, both signatures must be good,
-  and a record with one is refused (\`post_quantum_required\`). With no ML-DSA
-  key, a record with one signature is checked with that, and the log says so
-  once for each signer. A record with two is then refused
-  (\`mldsa_key_missing\`), because nothing could check the second.
-- \`True\`: both signatures, always.
-- \`False\`: the Ed25519 signature alone.
+- **Your signer has no ML-DSA key?** Signing stops and says so. Add one with
+  \`vouch init --add-post-quantum-key\`, or sign with \`post_quantum=False\`. A
+  signer whose key is held elsewhere, such as in a cloud key service, signs with
+  \`post_quantum=False\`.
+- **The record was made with an older version?** It has one signature, so the check says
+  \`post_quantum_required\`. Read it with \`require_post_quantum=False\`. That
+  checks the Ed25519 signature alone. On the command line it is
+  \`vouch history --no-require-post-quantum\`,
+  \`vouch attribute verify --no-require-post-quantum\`,
+  \`vouch media verify PICTURE --no-require-post-quantum\`, and for a vitals service
+  \`vouch vitals --no-require-post-quantum-states\`.
+- **The check says \`mldsa_key_missing\`?** The record has two signatures and you
+  gave one key. The signer prints the other with \`vouch whoami --mldsa-key\`.
 
-An ML-DSA key that only the record names never counts. A key found in a DID
-document checks a second signature that is there, and asks for none. If a key
-lookup fails, the record is refused.
+An ML-DSA key that only the record names never counts. If a key lookup fails,
+the record is refused.
 
 ### What stays Ed25519
 
 Count answers, freezes, live passes, vitals answers and sidecar heartbeats stay Ed25519. They last seconds and are checked within seconds. Post-quantum signatures protect records that must stay trustworthy for years.
+
+The entries of a did:webvh log carry one signature too. The did:webvh standard
+allows nothing else there, so other tools would refuse a log with a second one.
+The [v1.0 spec](https://identity.foundation/didwebvh/v1.0/) says the
+allowed cryptosuites for log entries are "exactly \`eddsa-jcs-2022\`", and
+that any other "MUST cause the entry to be rejected". The DID document inside the log can still list your ML-DSA
+key, and your credentials are then checked with both. To protect the log itself,
+announce your next keys ahead of time as hashes (\`nextKeyHashes\`): then a broken
+key alone can't add an entry. Vouch Protocol checks this.
 
 ### The vitals counter
 
@@ -2639,7 +2658,11 @@ A grant can carry a number, \`intent.delegateeEpoch\`. It is the number the agen
 from vouch.guard import Guard
 from vouch.status.authority import AuthorityEpochs, sign_authority_state
 
-epochs = AuthorityEpochs({authority.did: authority.get_public_key_multikey()})
+# Pin both keys of the authority: Ed25519 and ML-DSA.
+epochs = AuthorityEpochs({authority.did: {
+    "ed25519": authority.get_public_key_multikey(),
+    "mldsa": authority.public_key_mldsa_multikey(),
+}})
 epochs.publish(sign_authority_state(authority, 0, subject_did=worker.did))
 guard = Guard(policy, authority_source=epochs)
 
@@ -3254,7 +3277,8 @@ A grant can record a number for the agent it is given to, as \`intent.delegateeE
 from vouch.guard import Guard
 from vouch.status.authority import AuthorityEpochs
 
-epochs = AuthorityEpochs({authority_did: authority_key})
+# Pin both keys of the authority: Ed25519 and ML-DSA.
+epochs = AuthorityEpochs({authority_did: {"ed25519": authority_key, "mldsa": authority_mldsa_key}})
 guard = Guard(rules, epochs=epochs)
 epochs.publish(signed_state)   # the authority's newest state
 \`\`\`
@@ -3921,15 +3945,17 @@ What to know:
   The figures behind a limit are in \`numbers\`.
 - **Totals that survive a restart.** Give the verifier a \`FileLimitStore\` with
   the file's full path, in a folder only you can change (a file straight in
-  /tmp is refused). Programs on one computer, in any of these seven
-  languages, can share it. Python keeps its own database file, so give Python
-  and the others different files. For several computers, write a store over
-  your own database: two methods, \`read\` and \`swap\`.
-- **On Windows.** Go, Rust, C++, .NET and Java check who owns the file and its
-  folder and who may change them, and a new file is made for your user only. If
-  other users could change them, the store refuses and shows the command that
-  fixes it. In TypeScript the file store does not open on Windows, so use a
-  \`MemoryLimitStore\` there.
+  /tmp is refused). Programs on one computer, in any of these languages, can
+  share it: Go, Rust, C++, .NET, Java, Swift, Python and TypeScript all use
+  the same file, so they count against the same limits. For several
+  computers, write a store over your own database: two methods, \`read\` and
+  \`swap\`.
+- **On Windows.** Each language checks who owns the file and its folder and
+  who may change them, and a new file is made for your user only. If other
+  users could change them, the store refuses and shows the command that fixes
+  it. TypeScript asks Windows PowerShell who may change the file, so each read
+  or write takes a moment longer there. Python and TypeScript check this
+  from 5.1.0.
 - **Money is exact.** Pass amounts as text, such as \`"40.25"\`.
 - **A refusal from a pace keeper never means "use your default rate".** Keep
   the last pace.
@@ -3971,8 +3997,8 @@ credential = build_budget_credential(
 
 budget = BudgetVerifier(
     credential,
-    public_key=principal.get_public_key_multikey(),   # the principal's key
-    agent_did=agent.did,                              # the agent that pays
+    public_key=principal,   # who set the limits
+    agent_did=agent.did,    # the agent that pays
 )
 
 budget.check_and_record("40", counterparty="vendor-a", currency="USD").to_dict()
@@ -4006,14 +4032,17 @@ from vouch.limit_store import FileLimitStore
 
 budget = BudgetVerifier(
     credential,
-    public_key=principal.get_public_key_multikey(),
+    public_key=principal,
     agent_did=agent.did,
-    store=FileLimitStore("/var/lib/myapp/limits.db"),
+    store=FileLimitStore("/var/lib/myapp/limits.json"),
 )
 \`\`\`
 
 - **Give the full path.** Then the program finds the same file from whatever folder it starts in. A new file is logged once, with its path, because every total in it starts at zero. Add \`create=False\` once the file exists, and a file that is not there is an error.
-- **The file is yours alone.** On Linux and macOS, a file that was there before is used only when it belongs to the user the program runs as and no other user can change it. Its folder has to be yours too, and no other user may add a file to it. No other user may rename anything in the folders above it either (a shared folder such as /tmp is fine), and a file SQLite keeps next to it, such as \`limits.db-journal\`, has to be yours alone. Otherwise the store stops and shows the command that puts it right. It does the same when you may not write the folder. Folders the store makes are yours alone. On Windows the file store refuses to open, because it cannot make those checks there: use \`MemoryLimitStore\` or a store of your own. The store keeps to the file it checked. If the file or its folder is replaced while the program runs, each payment is refused (\`limit_store_unavailable\`) until the same file is back in place, or the program is started again with the right file.
+- **The file is yours alone.** A file that was there before is used only when it belongs to the user the program runs as and no other user can change it. Its folder has to be yours too, and no other user may add a file or a folder to it. No other user may rename anything in the folders above it either (a shared folder such as /tmp is fine). Otherwise the store stops and shows the command that puts it right. It does the same when you may not write the folder. On Linux and macOS, folders the store makes are yours alone. On Windows a new folder takes its access list from the folder above it, so keep the file under a folder of your own, such as one in \`%LOCALAPPDATA%\`. On Windows, Windows itself says who may change the file and its folders, and the command is an \`icacls\` one. A folder that would give other users rights over the files made in it is refused too. An empty file, or one that is not a limit file, is refused, never taken as a new start. The store keeps to the file it checked. If the file goes away, the file or its folder is replaced, or a count in it goes missing or goes back to an older one while the program runs, each payment is refused (\`limit_store_unavailable\`) until the same file is back in place, or the program is started again with the right file.
+- **Do not put an old copy back while programs use the file.** Each program remembers the last count it saw, and refuses a lower one. But when other programs go on spending in the old copy, its count can pass the one a program remembers. That program then goes on from the old copy's total, which is lower than what was really spent. Only someone who can write your file, such as you, can put an old copy back.
+- **One file for every language (new in 5.1.0).** Python keeps its totals in the same file as Go, Rust, C++, .NET, Java, Swift and TypeScript, so programs in different languages on one computer count against the same limits. The move from 5.0.0 needs a new file too: Python kept a database there, such as \`limits.db\`. This version refuses that file and does not read its totals, so every total starts again at zero in \`limits.json\`.
+- **When another program is writing (new in 5.1.0).** A write waits for it up to \`wait_seconds\` (10 by default, at most a day), then is refused with \`limit_store_unavailable\`, as in every language, and changes nothing. A read never waits. A program that ended in the middle of a write holds no one up: its lock is cleared by itself, also when it ran in another container on the same computer. A lock that a TypeScript program left in another container, or in a worker thread that was ended, goes away by itself after 10 minutes, and until then a write is refused. A program that stood still for so long that another one took its turn starts its write again. When its waiting time is over by then, the write is refused and changes nothing. When a program is killed in the middle of a write and a child process it forked still runs, a write may have to wait until that child ends. Only when the lock was made on another computer, or in another container on a network folder without file locks, does the refusal ask you to delete the lock file it names, once that program has ended. Every language takes the same wait: \`waitSeconds\` in TypeScript, Java and Swift, \`waitSeconds\` as a parameter in .NET, \`wait_seconds\` in C++, \`with_wait_seconds\` in Rust and \`WithWaitSeconds\` in Go. Programs of version 5.0.0 take turns in a different way, so update every program that shares the file.
 - **Budgets from principals you do not know.** The store in memory holds up to 100,000 records and 256 MiB. When it is full, a payment is refused with \`limit_record_full\`. It makes room only by dropping the totals of budgets that have ended, never those of a live one. If your service takes budgets from principals it does not know yet, pass \`issuer_did=\`, or give each principal's verifiers a store of their own.
 - **Several computers.** Write your own store over the database you have. It has two methods, \`read\` and \`swap\`, and \`vouch.limit_store\` says what each has to do.
 - **No answer is a no.** A payment is allowed only once it is counted. When the store can't answer, the payment is refused with \`limit_store_unavailable\`.
@@ -4139,7 +4168,7 @@ budget = build_budget_credential(
 def check(amount, payee):
     mandate = {"amount": amount, "currency": "USD", "payee": payee}
     verdict = verify_mandate_within_budget(
-        budget, mandate, budget_public_key=principal.get_public_key_multikey(), agent_did=agent.did
+        budget, mandate, budget_public_key=principal, agent_did=agent.did
     )
     print(amount, "->", "pay" if verdict.allowed else verdict.reasons)
 
@@ -4220,11 +4249,11 @@ This guide helps you keep limits in force across restarts. Use it when an agent 
 \`\`\`python
 from vouch.limit_store import FileLimitStore
 
-store = FileLimitStore("/var/lib/myapp/limits.db")
+store = FileLimitStore("/var/lib/myapp/limits.json")
 # pass it to BudgetVerifier(..., store=store)
 \`\`\`
 
-The totals are still there after a restart, and several processes on one computer can share the file. Give the full path. The file and its folder must belong to the user that runs the program, and only that user may change them. If not, the store stops and shows the command that puts it right. On Windows use \`MemoryLimitStore\` or your own store. Your own store has two methods, \`read\` and \`swap\`. \`reset_totals()\` starts totals again at zero.
+The totals are still there after a restart, and several processes on one computer can share the file. Give the full path. The file and its folder must belong to the user that runs the program, and only that user may change them. If not, the store stops and shows the command that puts it right. The file is the one the other languages use, so they all share the totals. Your own store has two methods, \`read\` and \`swap\`. \`reset_totals()\` starts totals again at zero.
 
 In TypeScript and the other languages, keep your own totals in your store. The budget check is in Python.
 
@@ -4235,7 +4264,7 @@ from vouch.limit_store import FileLimitStore
 from vouch.profiles.governor import IssuingEpochs
 from vouch.profiles.governor.authority import publish_to
 
-epochs = IssuingEpochs(governor_signer, publish_to(tools, vitals), store=FileLimitStore("/var/lib/myapp/limits.db"))
+epochs = IssuingEpochs(governor_signer, publish_to(tools, vitals), store=FileLimitStore("/var/lib/myapp/limits.json"))
 epochs.start(worker_did)
 epochs.cancel(worker_did)
 \`\`\`
@@ -5284,7 +5313,7 @@ To let an AI assistant call a server that already guards its tools, use [Connect
         summary:
           'Add one dependency so your API turns away callers with no trusted credential, and see what each other check covers.',
         body: `
-This guide helps you protect a web API, so only callers with a credential from someone you trust get through. Use it for a FastAPI or Starlette app, a Hasura GraphQL endpoint, or to see what Vouch Protocol checks for models, media and agent cards.
+This guide helps you protect a web API, so only callers with a credential from someone you trust get through. Use it for a FastAPI or Starlette app, a server in another language, a Hasura GraphQL endpoint, or to see what Vouch Protocol checks for models, media and agent cards.
 
 A route guard sits in front of your handler. Before your code runs, it:
 
@@ -5374,7 +5403,7 @@ The guard won't be built until the policy says who may call it. Use one of these
 More options:
 
 - \`resource=\` on the dependency gives a fixed string, a template, or a function of the request, in place of the URL.
-- \`amount="total"\` names what a request spends: a path parameter, a query parameter the route declares, or a member at the top of the JSON body. A spending cap in the caller's grant then holds for it. Write \`amount="query:total"\` when the route reads it from the query without declaring it. If your route uses that name for two things, or doesn't read it, the guard raises an error that says what to change.
+- \`amount="body:total"\` names what a request spends, here \`total\` at the top of the JSON body. Write the place your route reads: \`body:total\`, \`path:total\` or \`query:total\`. A spending cap in the caller's grant then holds for it. A plain \`total\` works too. If your route does not declare it, the guard logs once where it read it and what to write. A request that also says it somewhere else, or under a name such as \`Total\` or \`order.total\`, is refused. So is an upload beside an amount in the URL. Write \`body_has_no_amount=True\` when the route never takes the amount from its body. If your route uses that name for two things, or doesn't read it, the guard raises an error that says what to change.
 - \`bind_body=False\` leaves the body out. A route that takes a form or an upload needs this or \`resource=\`, because FastAPI has read the body before the guard runs.
 - \`credential.maxBytes\` (default 256 KiB) caps what the guard reads. A header or body over it gets a 413.
 - The scheme and host come from the request, so put the app behind a proxy that sets them.
@@ -5385,6 +5414,31 @@ A refusal answers with a status code, and the body carries the reason from a fix
 - **403** when we know who it is, but it's not allowed: the call doesn't match, the rules, freshness.
 - **503** when the guard couldn't answer: busy, or the status or replay store isn't available.
 - **413** when the request is too large.
+
+## In other languages {#endpoint-other-languages}
+
+The same check runs in TypeScript, Go, Rust, C++, .NET, Java and Swift (Go, Rust, C++, .NET, Java and Swift new in 5.1.0). It reads the same policy file, wants the same \`Vouch-Credential\` header, and gives the same answers and status codes.
+
+| Language | What to call |
+|---|---|
+| TypeScript | \`checkRequest\` |
+| Go | \`signer.NewHTTPGuard(gate).Protect(handler, route)\` |
+| Rust | \`sdk::HttpGuard::check\` |
+| C++ | \`vouch::HttpGuard::check\` |
+| .NET | \`HttpGuard.Check\` |
+| Java | \`HttpGuard.check\` |
+| Swift | \`HttpGuard.check(_:_:)\` |
+
+In Go, one line guards a route:
+
+\`\`\`go
+h := signer.NewHTTPGuard(gate)
+mux.Handle("POST /charge", h.Protect(chargeHandler, signer.HTTPRoute{Action: "charge", Amount: "body:total"}))
+\`\`\`
+
+In the other languages you hand the guard the request (its method, scheme, target, headers and body) and the route's action. On a no, send back the status and body it gives you. Each SDK's README has a short example.
+
+To know which workload sends the request, give the guard the certificate authorities you accept and hand it the client certificate chain your TLS layer checked: \`HttpCall::peer_certificate\` in Rust and C++, \`HttpCall.PeerCertificate\` in .NET, \`peerCertificate(chain)\` on the \`HttpCall\` in Java, \`HttpCall(..., peerCertificate: chain)\` in Swift, and \`h.PeerCertificate\` in Go. The guard reads the caller's SPIFFE ID from that certificate and from nothing else in the request. See [the SPIFFE bridge](/help/#spiffe-bridge).
 
 ## Each credential works once {#replay-memory}
 
@@ -5441,7 +5495,7 @@ Each of these checks something specific. Say whom you trust, and the verifier do
 |---|---|
 | Model files (\`vouch.integrations.safetensors\`, \`vouch.integrations.mlflow\`) | The credential is bound to a SHA-256 over the whole artifact: for safetensors, the whole file except the credential (header, tensor names, dtypes, shapes, offsets and the weights); for MLflow, the whole file tree. Verifying needs \`expected_issuer=\`, \`public_key=\` or \`trusted_root=\`. Files signed by the first versions are refused, with a reason that asks you to sign them again. |
 | C2PA media | C2PA is a standard for labelling where a picture or sound came from. A manifest counts as valid only when its own state is Valid or Trusted and it reports no failures. A name written into a manifest isn't an identity: identity comes from a Vouch Protocol credential tied to it. A version 2 identity covers the DID, name, email, dates, what the image shows, the signing certificate, the title and the claim generator. So an identity copied into another manifest reads as unverified. The result lists \`unverified_fields\` for anything no identity covers. Only manifests inside the file are read, and nothing is fetched. Audio signing needs a certificate chain and an Ed25519 key. With c2pa-python 0.29 and later, a manifest whose signing CA isn't in \`trust_anchors\` is reported invalid (\`signingCredential.untrusted\`), even when a real CA issued the certificate. To check files from real cameras and editing tools, pass the PEM file of the C2PA trust list as \`trust_anchors\` (plus the test CA when you check your own test files). |
-| Native media signatures | The signer's key is checked against the DID the record names, and every field the verifier shows is signed. Record version 3.2 is current: it covers the whole file. Versions 3.1 and 3.0 still verify, with a warning, and \`vouch media verify IMAGE --min-version 3.2\` accepts only records that cover the whole file. |
+| Native media signatures | The signer's key is checked against the DID the record names, and every field the verifier shows is signed. The record has two signatures, Ed25519 and ML-DSA, and a check needs both. Record version 3.2 is current: it covers the whole file. Versions 3.1 and 3.0 still verify, with a warning, and \`vouch media verify IMAGE --min-version 3.2\` accepts only records that cover the whole file. |
 | Media server | \`vouch media serve\` (\`vouch.servers.media\`) listens on \`127.0.0.1:21001\`. Change that with \`VOUCH_MEDIA_HOST\` and \`VOUCH_MEDIA_PORT\` (or \`--host\` and \`--port\`). Every request except the health checks sends \`Authorization: Bearer <token>\`. The token is \`VOUCH_MEDIA_TOKEN\`, or the one the server keeps in \`$VOUCH_DIR/media-token\`, which also limits it to this machine. Any other address needs a token. It signs with the key \`VOUCH_KEY\` names. The policy file's \`network.allowedOrigins\` and \`network.allowedHosts\` say which web origins and host names it serves. Pass \`--trust-anchors\` the PEM file of the C2PA trust list (and your own CA): with c2pa-python 0.29 and later, \`/verify\` reports every manifest whose CA is not in it as invalid, including images the server signed itself. A PEM file with text around the certificates is accepted. |
 | Signing sidecar | The SDK clients talk to the one Go sidecar (port 8877). A browser origin must be listed in the policy's \`network.allowedOrigins\`, and then every call carries a token (the sidecar makes one in \`~/.vouch/sidecar-token\` if you set none). With \`signing.consent\` set to \`first-use\` or \`always\`, the sidecar asks the person at the machine before it signs. \`POST /sign/content\` signs text for a web page or a browser extension. |
 | Browser extension | It signs with its own key, kept in your browser. A signer you haven't trusted shows as "Not verified", with a "Trust this key" button. Trusting a key takes a click and a confirmation. If a later block for the same email is signed by a different key, it shows "Identity Changed!". |
@@ -5467,14 +5521,20 @@ Signing gives you a signed record, a short text you keep beside the file. Anyone
 
 Pass \`publicKey\` when you check, to name the signer you expect.
 
+In Python and in the Rust core, the record has two signatures, Ed25519 and ML-DSA, and a check needs both. A \`did:key\` names the Ed25519 key alone, so give the ML-DSA key too. A \`did:web\` document lists both, and the check reads them there. If the check says \`post_quantum_required\`, the record was made with an older version: read it with \`require_post_quantum=False\`, or \`vouch media verify photo.jpg --no-require-post-quantum\`. A signer with no ML-DSA key is refused: run \`vouch init --add-post-quantum-key\`, or sign with \`post_quantum=False\`.
+
 ### Python
 
 \`\`\`python
 # pip install "vouch-protocol[media]"
 from vouch.profiles.media.native import sign_image_native, verify_image_native
 
-signed = sign_image_native("photo.jpg", private_key, did, "Ana")   # private_key: Ed25519PrivateKey
-print(verify_image_native(signed.output_path).is_valid)
+signed = sign_image_native("photo.jpg", signer, signer.get_did(), "Ana")   # signer: a vouch.Signer
+print(verify_image_native(signed.output_path, public_key=signer).is_valid)
+
+# Someone else has your DID and your ML-DSA key ("vouch whoami --mldsa-key" prints it).
+ml_key = signer.public_key_mldsa_multikey()
+print(verify_image_native(signed.output_path, mldsa_public_key=ml_key).is_valid)
 \`\`\`
 
 ### TypeScript
@@ -5499,12 +5559,13 @@ answer, err := media.VerifyImageNative(data, signed["record"].(string), nil, med
 
 \`\`\`rust
 // vouch-core with features = ["sdk"]
-use vouch_core::sdk::{sign_image_native, verify_image_native, MediaHost};
+use vouch_core::sdk::{sign_image_native_with, verify_image_native, MediaHost};
 use vouch_core::serde_json::json;
 
-let signed = sign_image_native(&data, &seed, json!({"did": did, "displayName": "Ana"}))?;
+let signed = sign_image_native_with(&data, &agent, json!({"displayName": "Ana"}))?;   // agent: an AgentIdentity
 let record = signed["record"].as_str().unwrap_or_default();
-let answer = verify_image_native(&data, record, json!({}), &MediaHost::default())?;
+let keys = json!({"mldsaPublicKey": agent.public_key_mldsa_multikey()});
+let answer = verify_image_native(&data, record, keys, &MediaHost::default())?;
 // answer["valid"]
 \`\`\`
 
@@ -5610,7 +5671,7 @@ route = build_route_record(did=did, endpoint="https://a.example/inbox", private_
 print(route.verify())
 
 tool = sign_tool(signer, {"name": "read", "description": "Reads."})
-print(verify_tool(tool, did))
+print(verify_tool(tool, signer))
 \`\`\`
 
 ### TypeScript
@@ -6296,6 +6357,8 @@ var guard = new Guard(policy, new GuardOptions {
 });
 var decision = guard.Check(credential, new Call("read", resource) { PeerCertificate = chain });
 \`\`\`
+
+An HTTP request works the same way: put the chain on the \`HttpCall\` (\`PeerCertificate\` in .NET, \`peer_certificate\` in Rust and C++, \`peerCertificate\` in Java and Swift). In Go, set \`PeerCertificate\` on the \`HTTPGuard\` to a \`spiffe.PeerReader\`. See [A protected web endpoint](/help/#endpoint-other-languages).
 
 A workload certificate, and each authority above it, may use ECDSA P-256 or P-384 with SHA-256 or SHA-384, RSA (PKCS #1 v1.5 or PSS) of 2048 to 16384 bits with SHA-256, SHA-384 or SHA-512, and ML-DSA-44, ML-DSA-65 and ML-DSA-87 (RFC 9881). An ML-DSA certificate marked for encryption is refused too. SPIRE's default is among them. Anything else, such as Ed25519, P-521, SHA-1 or a smaller RSA key, is refused, and the refusal names it.
 
@@ -7561,7 +7624,7 @@ An agent's authority is whoever stands behind it, say the company that runs it. 
 
 A live pass records authority state only from a signed AuthorityState the vitals service checked itself. The agent carries the state beside each heartbeat (\`HeartbeatSession(authority_state=...)\`). The heartbeat signs a fingerprint of it, so the state can't be swapped on the way.
 
-The vitals service trusts a list of authorities, each a DID tied to one key (\`trusted_authorities=\` in Python, \`--trusted-authority DID=KEY\` on \`vouch vitals\`). A state counts only when it verifies under the key of the DID it names as its issuer. Then the live pass carries all four of \`authorityStateDigest\`, \`authorityEpoch\`, \`authorityStatus\` and \`authorityIssuer\`, and it ends no later than the state does.
+The vitals service trusts a list of authorities, each a DID tied to its two keys (\`trusted_authorities=\` in Python, \`--trusted-authority DID=KEY\` on \`vouch vitals\`). A state counts only when it verifies under the key of the DID it names as its issuer. Then the live pass carries all four of \`authorityStateDigest\`, \`authorityEpoch\`, \`authorityStatus\` and \`authorityIssuer\`, and it ends no later than the state does.
 
 The vitals service remembers the highest epoch it verified for each issuer and agent, even while the agent is quiet.
 
@@ -8058,12 +8121,15 @@ The state is a plain VC Data Model 2.0 credential signed with \`eddsa-jcs-2022\`
 
 The live pass records the state the vitals service checked (see Authority state in a live pass). The verifier gets the authority's current counter and status from a signed state it has checked itself. It keeps the highest counter it has seen per authority.
 
-Name the authorities you trust, each a DID tied to one key. A state counts only when it verifies under the key of the DID it names as its issuer, for the assertion purpose:
+Name the authorities you trust, each a DID tied to its two keys. A state counts only when it verifies under the key of the DID it names as its issuer, for the assertion purpose:
 
 \`\`\`python
 from vouch.status.authority import verify_authority_state
 
-ok, passport = verify_authority_state(state, trusted_authorities={authority.did: authority.get_public_key_multikey()})
+ok, passport = verify_authority_state(state, trusted_authorities={authority.did: {
+    "ed25519": authority.get_public_key_multikey(),
+    "mldsa": authority.public_key_mldsa_multikey(),
+}})
 if ok:
     last_seen_epoch = passport.authority_epoch   # 6
     current_status = passport.status             # "suspended"
@@ -8103,8 +8169,12 @@ authority = Signer.from_keypair(generate_identity())
 # The authority issues the agent's state at epoch 5. The agent carries it in its
 # heartbeats; the vitals service trusts the authority and records it in the live pass.
 state5 = sign_authority_state(authority, authority_epoch=5, subject_did=agent.did)
-vitals = HeartbeatVitals(vitals_did=vitals_key.did,
-                               trusted_authorities=[authority.did])
+# Pin both keys of the authority you trust.
+authorities = {authority.did: {
+    "ed25519": authority.get_public_key_multikey(),
+    "mldsa": authority.public_key_mldsa_multikey(),
+}}
+vitals = HeartbeatVitals(vitals_did=vitals_key.did, trusted_authorities=authorities)
 session = HeartbeatSession(
     subject_did=agent.did, signer=agent.signer, audience=vitals_key.did, authority_state=state5
 )
@@ -8144,7 +8214,7 @@ When the checked status isn't \`active\`, the check fails with \`authority_statu
 
 Whenever you rely on authority freshness, give the guard \`current_status\` and \`last_seen_epoch\` from the checked state.
 
-To work from the state attached to the call instead, return \`AuthorityFacts(state=state, trusted_authorities=[authority.did])\`. The state must verify under a trusted authority, and its fingerprint must match the live pass's \`authorityStateDigest\`.
+To work from the state attached to the call instead, return \`AuthorityFacts(state=state, trusted_authorities=authorities)\`. The state must verify under a trusted authority, and its fingerprint must match the live pass's \`authorityStateDigest\`.
 
 The same credential passes a guard once. A second check of it is refused with \`credential already used\`. Sign a fresh credential for each call.
 
@@ -8501,7 +8571,6 @@ from vouch.accountability.audit_trail import (
 )
 
 signer = Signer.from_keypair(generate_did_key_identity())
-key = signer.get_public_key_multikey()
 path = os.path.join(tempfile.mkdtemp(), "audit.jsonl")
 
 trail = AuditTrail(path)
@@ -8514,14 +8583,14 @@ print(len(trail), trail.verify())         # 3 (True, None)
 
 head = signed_head(trail, signer)         # store this where the writer cannot edit it
 export = signed_export(trail, signer)
-print(verify_export(export, key))         # (True, [])
+print(verify_export(export, signer))      # (True, [])
 
 # Someone cuts the last entry off the file.
 lines = open(path).read().splitlines()
 open(path, "w").write("\\n".join(lines[:-1]) + "\\n")
 
 print(load_trail(path).verify())                                            # (True, None)
-print(verify_against_head(load_trail(path).entries, head, key))             # (False, ['truncated'])
+print(verify_against_head(load_trail(path).entries, head, signer))          # (False, ['truncated'])
 \`\`\`
 
 What to know:
@@ -8628,7 +8697,8 @@ Why? Anyone can make a did:key and sign with it, and anyone can write a fresh ha
 
 - **Signers you trust.** Pass the key of each grant issuer, vitals service or other signer you trust with \`--key DID=KEY\` (a Multikey or a JWK). A grant or live pass from a signer you didn't name is shown as unchecked.
 - **The agent itself.** The agent's own did:key is checked from the DID itself, because only the agent holds that key.
-- **Post-quantum signers.** For a signer that signs with a post-quantum proof set, also pass its ML-DSA-44 key with \`--key DID=mldsa:MULTIKEY\` (the \`publicKeyMultibase\` of that key in its DID document). Without it, history can't know a post-quantum proof was expected. A proof set is then shown as unchecked, and one cut down to its Ed25519 proof looks like an ordinary signed record. With the key, the whole proof set is checked. A grant, log entry or session opening from that signer with no ML-DSA-44 proof fails with \`post_quantum_proof_missing\`.
+- **Two signatures.** An audit head and a log's tree head need both. For ones made with an older version, add \`--no-require-post-quantum\`.
+- **Post-quantum signers.** For a signer of grants, log entries or sessions that signs with a post-quantum proof set, also pass its ML-DSA-44 key with \`--key DID=mldsa:MULTIKEY\` (the \`publicKeyMultibase\` of that key in its DID document). Without it, history can't know a post-quantum proof was expected. A proof set is then shown as unchecked, and one cut down to its Ed25519 proof looks like an ordinary signed record. With the key, the whole proof set is checked. A grant, log entry or session opening from that signer with no ML-DSA-44 proof fails with \`post_quantum_proof_missing\`.
 - **Audit trails.** Pass the signed head its keeper made with \`--audit-head\`, and the keeper's key with \`--audit-head-key\` (or the keeper's DID with \`--audit-head-signer\` and its key with \`--key\`). The n-th \`--audit-head\` goes with the n-th \`--audit-trail\`. A head the agent signed itself never counts.
 - **Transparency logs.** Pass the log's key with \`--log-key\`.
 
@@ -8665,6 +8735,7 @@ records = build_history(
     audit_head_key="z6Mk...",
     vitals_dirs=["/data/vitals"],  # from 5.0.0
     keys={"did:web:boss.example.com": "z6Mk..."},
+    mldsa_keys={"did:web:boss.example.com": "u..."},
 )
 print(render_table(did, records))
 \`\`\`
@@ -8720,7 +8791,7 @@ commitment, secret = commit_outcome(
     private=True,  # publish only the digest; keep \`secret\` to settle later
 )
 
-ok, subject, reasons = verify_commitment_reasons(commitment, agent.get_public_key_multikey())
+ok, subject, reasons = verify_commitment_reasons(commitment, agent)
 # ok is True and reasons is []
 \`\`\`
 
@@ -8745,9 +8816,9 @@ attestation = attest_outcome(
 
 ok, subject, reasons = verify_attestation_reasons(
     attestation,
-    settler.get_public_key_multikey(),
+    settler,
     commitment=commitment,                                    # always pass it as a third party
-    committer_public_key=agent.get_public_key_multikey(),
+    committer_public_key=agent,
 )
 # ok is True and reasons is []
 \`\`\`
@@ -8894,13 +8965,15 @@ Both checks take two new options:
 
 \`evaluate_reputation\` gives a snapshot the same 30 seconds, so the two checks agree.
 
+\`registry_signer\` stands for both keys of the registry. To check from outside, give its two public keys: \`registry_pub, mldsa_public_key=registry_mldsa\`.
+
 \`\`\`python
 from vouch.profiles.reputation.ledger import verify_reputation_credential
 from vouch.profiles.reputation.portability import verify_reputation_proof
 
-ok, assertions = verify_reputation_proof(proof, registry_pub, audience=verifier_did)
-ok, subject = verify_reputation_credential(snapshot, registry_pub)
-ok, subject = verify_reputation_credential(snapshot, registry_pub, at=received_at)  # at= from 5.0.0
+ok, assertions = verify_reputation_proof(proof, registry_signer, audience=verifier_did)
+ok, subject = verify_reputation_credential(snapshot, registry_signer)
+ok, subject = verify_reputation_credential(snapshot, registry_signer, at=received_at)  # at= from 5.0.0
 \`\`\`
 
 ### Demo
@@ -9435,12 +9508,14 @@ Sign an image. By default it uses native Vouch Protocol signing (no certificates
 - \`-o, --output <path>\`, \`-n, --name <name>\`, \`-e, --email <email>\`, \`--did <DID>\`, \`--key <JWK>\`, \`--title <title>\`
 - \`--pro\` set the credential's type label to \`PRO\` (it is \`FREE\` otherwise); the label is a plain marker and changes nothing else
 - \`--c2pa\` use the C2PA industry standard instead of native signing
+- \`--no-post-quantum\` sign with the Ed25519 key alone; the default is both keys
 
 ### vouch media verify <image>
 
 Check an image's signature. \`--json\` for JSON, \`--c2pa\` to check a C2PA manifest instead.
 
 - A native signature is checked against the key of the DID it names.
+- A native record needs both signatures. A \`did:key\` names the Ed25519 key alone, so give the signer's other key with \`--mldsa-key DID=KEY\`. The signer prints it with \`vouch whoami --mldsa-key\`. For a record made with an older version, add \`--no-require-post-quantum\`.
 - A C2PA manifest counts as valid only when its own validation state is Valid or Trusted, with no failures.
 
 Native records signed in the older formats 3.1 and 3.0 still verify, with a warning. Their fingerprint covers the pixels (and, in 3.1, a listed set of display settings), not the whole file. So an old sidecar also verifies a copy whose other display settings were edited. In Python, \`verify_image_native(path, min_version="3.2")\` accepts only records that cover the whole file, and fails older ones with a reason.

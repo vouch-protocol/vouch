@@ -14,7 +14,7 @@ to demonstrate. The candidate answers over its own protocol surface
 (:func:`answer_integration_challenge`) with an eddsa-jcs-2022 Verifiable
 Credential whose subject binds the nonce, the responder DID, and a digest of the
 probed artifact, signed by the key bound to the candidate's claimed DID (and,
-with ``post_quantum=True``, its ML-DSA key too). The
+its ML-DSA key too, unless it says ``post_quantum=False``). The
 authority verifies the response against the candidate's key
 (:func:`verify_integration_response`), confirms the nonce and DID, and, when an
 artifact was probed, recomputes and compares its digest.
@@ -41,10 +41,11 @@ from vouch.accountability.outcomes import _mb64, commitment_digest
 from vouch.crypto import data_integrity
 from vouch.crypto.record_proofs import (
     check_rule,
-    mldsa_multikey,
+    need_keypair,
     proofs_of,
     sign_record,
     signature_problem,
+    signer_keys,
 )
 
 VC_CONTEXT_V2 = "https://www.w3.org/ns/credentials/v2"
@@ -153,7 +154,7 @@ def answer_integration_challenge(
     did: str,
     artifact: Optional[Dict[str, Any]] = None,
     mldsa_keypair: Optional[Tuple[bytes, bytes]] = None,
-    post_quantum: bool = False,
+    post_quantum: bool = True,
 ) -> Dict[str, Any]:
     """Answer an integration challenge with a signed response credential.
 
@@ -169,7 +170,7 @@ def answer_integration_challenge(
             multibase SHA-256 (over the JCS form) is bound into the response.
         mldsa_keypair: The candidate's ML-DSA key as raw (public, secret)
             bytes, as ``KeyPair.mldsa_keypair()`` gives it.
-        post_quantum: True adds a second proof, with ``mldsa_keypair``.
+        post_quantum: False signs with the Ed25519 key alone.
 
     Returns:
         The signed IntegrationResponseCredential.
@@ -182,6 +183,7 @@ def answer_integration_challenge(
     if not did or not isinstance(did, str):
         raise ProofOfIntegrationError("did is required")
 
+    need_keypair(did, post_quantum, mldsa_keypair, ProofOfIntegrationError)
     signer = _signer(private_key, did, mldsa_keypair)
     issued = datetime.now(timezone.utc)
 
@@ -211,7 +213,7 @@ def verify_integration_response(
     public_key: str,
     artifact: Optional[Dict[str, Any]] = None,
     mldsa_public_key: Any = None,
-    require_post_quantum: Optional[bool] = None,
+    require_post_quantum: bool = True,
 ) -> Tuple[bool, Dict[str, Any]]:
     """Verify an integration response against a challenge.
 
@@ -226,10 +228,10 @@ def verify_integration_response(
         public_key: The candidate's public key (Multikey or JWK string).
         artifact: Optional probed artifact to recompute the digest against.
         mldsa_public_key: The candidate's ML-DSA key (raw bytes or a "u"
-            Multikey), pinned or from its DID document. The response must then
+            Multikey), pinned or from its DID document. The response must
             carry both proofs.
-        require_post_quantum: True always asks for both proofs, and False
-            checks the Ed25519 proof alone.
+        require_post_quantum: Both proofs are needed. False checks the
+            Ed25519 one alone, for a record made with an older version.
 
     Returns:
         ``(ok, details)``. `details` carries ``nonce``, ``did``, ``surface``,
@@ -246,14 +248,14 @@ def verify_integration_response(
     if RESPONSE_TYPE not in types:
         return False, details
 
-    resolved = _coerce_ed25519_public_key(public_key) if public_key is not None else None
-    if resolved is None:
-        return False, details
     subject = response.get("credentialSubject") or {}
     if not isinstance(subject, dict):
         return False, details
-    mldsa = mldsa_multikey(mldsa_public_key)
+    key, mldsa = signer_keys(public_key, mldsa_public_key, subject.get("id"))
     check_rule(require_post_quantum)
+    resolved = _coerce_ed25519_public_key(key) if key is not None else None
+    if resolved is None:
+        return False, details
     try:
         problem = signature_problem(
             response,

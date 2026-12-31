@@ -66,12 +66,12 @@ from typing import Any, Callable, Dict, Mapping, NamedTuple, Optional, Tuple, Un
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
 from vouch.crypto.record_proofs import (
+    READ_ONE_SIGNATURE,
     check_rule,
     mldsa_multikey,
-    note,
-    pin_keys,
     record_problem,
     sign_record,
+    signer_keys,
 )
 from vouch import timefmt
 from vouch.status.list import (
@@ -219,7 +219,7 @@ def sign_authority_state(
     subject_did: Optional[str] = None,
     credential_id: Optional[str] = None,
     created: Optional[datetime] = None,
-    post_quantum: bool = False,
+    post_quantum: bool = True,
 ) -> Dict[str, Any]:
     """
     Build an AuthorityState credential and attach the authority's proof.
@@ -234,9 +234,10 @@ def sign_authority_state(
       status: One of VALID_AUTHORITY_STATUSES. Defaults to "active".
       created: Optional override for the proof timestamp, used to produce
         reproducible test vectors.
-      post_quantum: True adds a second, ML-DSA proof. It needs the authority's
-        ML-DSA key in this process. Whoever checks the state then needs that
-        key too (`vouch whoami --mldsa-key` prints it).
+      post_quantum: The state carries two proofs, Ed25519 and ML-DSA, so
+        whoever checks it needs the authority's ML-DSA key too
+        (`vouch whoami --mldsa-key` prints it). False signs with the Ed25519
+        key alone.
     """
     check_valid_seconds(valid_seconds)
     credential = build_authority_state(
@@ -378,10 +379,10 @@ def trusted_authority_pins(trusted: Any) -> Dict[str, AuthorityKeys]:
     """Normalise trusted authorities to {authority DID: both its keys}.
 
     Accepts a mapping {DID: key} (a Multikey, a JWK, or a key object) or a
-    list of did:key DIDs (each key is read from its DID). For an authority
-    that signs with two keys, write them as in a policy's ``trust.keys``:
+    list of did:key DIDs (each key is read from its DID). An authority
+    signs with two keys, so write them as in a policy's ``trust.keys``:
     ``{"ed25519": key, "mldsa": "u..."}``, where a did:key may leave out
-    ``ed25519``. Its states must then carry both proofs. An authority is
+    ``ed25519``, or give the authority's own identity. An authority is
     always a DID bound to its keys: a state counts only when it verifies under
     the keys of the DID it names as its issuer.
 
@@ -413,7 +414,7 @@ def trusted_authority_pins(trusted: Any) -> Dict[str, AuthorityKeys]:
         if isinstance(key, AuthorityKeys):
             key, mldsa = key
         else:
-            key, mldsa = pin_keys(key, f"trusted authority {did}")
+            key, mldsa = signer_keys(key, None, did, name=f"trusted authority {did}")
         own = _resolve_did_key(did) if did.startswith("did:key:") else None
         resolved = _coerce_ed25519_public_key(key) if key is not None else own
         if resolved is None:
@@ -439,7 +440,7 @@ def verify_authority_state(
     trusted_authorities: Optional[Any] = None,
     issuer_did: Optional[str] = None,
     mldsa_public_key: Any = None,
-    require_post_quantum: Optional[bool] = None,
+    require_post_quantum: bool = True,
 ) -> Tuple[bool, Optional[AuthorityStatePassport]]:
     """
     Verify an AuthorityState credential's proof, timing, and shape.
@@ -465,10 +466,9 @@ def verify_authority_state(
     issuer's key on the caller's word (the old form, kept for callers that
     already bind it themselves).
 
-    `require_post_quantum` None (the default) asks for both proofs when the
-    issuer's ML-DSA key is given. With no such key, a state with one proof is
-    checked with that, and the log says so, and one with both is refused. True
-    always asks for both, and False checks the Ed25519 proof alone.
+    A state needs both proofs. `require_post_quantum=False` checks the Ed25519
+    proof alone, for an authority on an older version. `public_key` may also be the
+    issuer's own identity, which holds both keys.
 
     Returns (True, passport) on success, (False, None) otherwise: any
     credential, however malformed (deeply nested text, a `type` that is a
@@ -482,8 +482,34 @@ def verify_authority_state(
         map or list (a configuration error: it would trust no one), or given
         together with `mldsa_public_key` (write that key in the map).
       ValueError: `mldsa_public_key` is not an ML-DSA public key, or
-        `require_post_quantum` is not None, True or False.
+        `require_post_quantum` is not True or False.
     """
+    return _checked_state(
+        credential,
+        public_key,
+        clock_skew_seconds=clock_skew_seconds,
+        at_time=at_time,
+        trusted_authorities=trusted_authorities,
+        issuer_did=issuer_did,
+        mldsa_public_key=mldsa_public_key,
+        require_post_quantum=require_post_quantum,
+    )
+
+
+def _checked_state(
+    credential: Union[Dict[str, Any], str],
+    public_key: Any = None,
+    *,
+    clock_skew_seconds: int,
+    at_time: Optional[datetime],
+    trusted_authorities: Any,
+    issuer_did: Optional[str] = None,
+    mldsa_public_key: Any = None,
+    require_post_quantum: bool,
+    option: str = READ_ONE_SIGNATURE,
+) -> Tuple[bool, Optional[AuthorityStatePassport]]:
+    """:func:`verify_authority_state`. ``option`` is how the caller reads a
+    state with one signature, for the log."""
     from vouch._corecall import CoreError, call, json_text
 
     timefmt.check_clock_skew(clock_skew_seconds)
@@ -492,6 +518,8 @@ def verify_authority_state(
     )
     if trusted is not None and mldsa_public_key is not None:
         raise ValueError("write each authority's ML-DSA key in trusted_authorities")
+    if public_key is not None:
+        public_key, mldsa_public_key = signer_keys(public_key, mldsa_public_key, issuer_did)
     mldsa = mldsa_multikey(mldsa_public_key)
     check_rule(require_post_quantum)
     if not credential:
@@ -524,9 +552,8 @@ def verify_authority_state(
         return False, None
     found = answer.get("passport")
     if not answer.get("valid") or not isinstance(found, dict):
-        _note_refusal(request)
+        _note_refusal(request, option)
         return False, None
-    note(None, _document(request), found["issuerDid"], require_post_quantum=require_post_quantum)
     return True, AuthorityStatePassport(
         issuer_did=found["issuerDid"],
         subject_did=found["subjectDid"],
@@ -545,15 +572,14 @@ def _document(request: Dict[str, Any]) -> Any:
         return None
 
 
-def _note_refusal(request: Dict[str, Any]) -> None:
-    """Say in the log when a state was refused only because it has two proofs
-    and nobody gave the authority's ML-DSA key."""
+def _note_refusal(request: Dict[str, Any], option: str) -> None:
+    """Say in the log when a state was refused only for its second proof."""
     document = _document(request)
     issuer = document.get("issuer") if isinstance(document, dict) else None
     issuer = issuer.get("id") if isinstance(issuer, dict) else issuer
     keys = request.get("trustedAuthorities", {}).get(issuer) if isinstance(issuer, str) else None
     key = (keys or {}).get("ed25519") or request.get("publicKeyB64")
-    if not isinstance(issuer, str) or not isinstance(document.get("proof"), list):
+    if not isinstance(issuer, str):
         return
     if key is None and "trustedAuthorities" not in request:
         from vouch.verifier import _resolve_did_key
@@ -567,6 +593,7 @@ def _note_refusal(request: Dict[str, Any]) -> None:
             Ed25519PublicKey.from_public_bytes(base64.b64decode(key)),
             mldsa_public_key=(keys or {}).get("mldsa") or request.get("mldsaPublicKey"),
             require_post_quantum=request["requirePostQuantum"],
+            option=option,
         )
 
 
@@ -926,16 +953,15 @@ class AuthorityEpochs:
     Args:
       trusted_authorities: ``{authority DID: key}``, the authorities whose
         states count (see :func:`trusted_authority_pins`).
-      require_post_quantum: True takes only a state with both proofs, and
-        False checks the Ed25519 proof alone. None goes by whether the
-        authority's ML-DSA key is given.
+      require_post_quantum: A state needs both proofs. False checks the
+        Ed25519 proof alone, for an authority on an older version.
 
     Raises:
       ValueError: ``trusted_authorities`` is empty or holds an unusable key.
     """
 
     def __init__(
-        self, trusted_authorities: Mapping[str, Any], *, require_post_quantum: Optional[bool] = None
+        self, trusted_authorities: Mapping[str, Any], *, require_post_quantum: bool = True
     ) -> None:
         self._require_post_quantum = check_rule(require_post_quantum)
         self._trusted = dict(trusted_authorities)

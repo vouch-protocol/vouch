@@ -4,10 +4,8 @@
 //! The party is the DID the record names as its signer. Each proof must name
 //! a key of that DID and verify under the key the caller knows for it. The
 //! ML-DSA key is pinned by the caller or read from the party's DID document:
-//! a key that only the record names is no key. A record with the Ed25519
-//! proof alone holds unless the caller asks for both, or gives the party's
-//! ML-DSA key ([`ProofRule`]). A record with both proofs is refused when there
-//! is no ML-DSA key to check the second.
+//! a key that only the record names is no key. Both proofs are asked for,
+//! unless the caller asks for the Ed25519 one alone ([`SecondProof`]).
 
 #[allow(unused_imports)]
 use crate::prelude::*;
@@ -20,20 +18,12 @@ use crate::error::{CoreError, Result};
 /// `requirePostQuantum`.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum SecondProof {
-    /// Absent or null, the default. With the signer's ML-DSA key, both proofs
-    /// must be good. With no key, a record with the Ed25519 proof alone is
-    /// checked with that, and one with both proofs is refused.
+    /// `true`, and what holds when nothing is said: both proofs.
     #[default]
-    ByKey,
-    /// `true`: both proofs, always.
     Required,
-    /// `false`: the Ed25519 proof alone. A second proof is not looked at.
+    /// `false`: the Ed25519 proof alone, as in a record made with an older version. A
+    /// second proof is not looked at.
     Skipped,
-    /// `"whenPresent"`: the ML-DSA key was found, not given (in a saved
-    /// identity or a DID document). It checks a second proof that is there,
-    /// and none is asked for. With both proofs and no key, as
-    /// [`SecondProof::ByKey`].
-    WhenPresent,
 }
 
 impl SecondProof {
@@ -41,24 +31,17 @@ impl SecondProof {
     pub fn from_json(value: Option<&Value>) -> Result<Self> {
         crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); value);
         match value {
-            None | Some(Value::Null) => Ok(SecondProof::ByKey),
-            Some(Value::Bool(true)) => Ok(SecondProof::Required),
+            None | Some(Value::Null) | Some(Value::Bool(true)) => Ok(SecondProof::Required),
             Some(Value::Bool(false)) => Ok(SecondProof::Skipped),
-            Some(Value::String(word)) if word == "whenPresent" => Ok(SecondProof::WhenPresent),
             Some(_) => Err(CoreError::Json(
-                "requirePostQuantum must be true, false, null or \"whenPresent\"".into(),
+                "requirePostQuantum must be true, false or null".into(),
             )),
         }
     }
 
     /// This, as a request holds it.
     pub fn to_json(self) -> Value {
-        match self {
-            SecondProof::ByKey => Value::Null,
-            SecondProof::Required => Value::Bool(true),
-            SecondProof::Skipped => Value::Bool(false),
-            SecondProof::WhenPresent => Value::String("whenPresent".into()),
-        }
+        Value::Bool(self == SecondProof::Required)
     }
 
     /// This, with the signer's raw ML-DSA key.
@@ -70,8 +53,8 @@ impl SecondProof {
     }
 }
 
-/// How a signed record's ML-DSA proof is checked. The default is the check
-/// for a caller that knows the Ed25519 key alone.
+/// How a signed record's ML-DSA proof is checked. The default asks for it
+/// and has no key, so every record is refused, and the reason says what to do.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct ProofRule<'a> {
     pub second: SecondProof,
@@ -85,22 +68,27 @@ impl<'a> ProofRule<'a> {
         SecondProof::Required.with_key(Some(mldsa_public))
     }
 
+    /// The rule for a record that was just signed: the proofs it was given.
+    pub(crate) fn as_signed(mldsa_public: Option<&'a [u8]>) -> Self {
+        match mldsa_public {
+            Some(key) => Self::both(key),
+            None => SecondProof::Skipped.with_key(None),
+        }
+    }
+
     /// Whether a record with the Ed25519 proof alone is refused.
     pub(crate) fn needs_both(&self) -> bool {
-        match self.second {
-            SecondProof::Required => true,
-            SecondProof::ByKey => self.mldsa_public.is_some(),
-            SecondProof::Skipped | SecondProof::WhenPresent => false,
-        }
+        self.second == SecondProof::Required
     }
 }
 
-/// What a program says when a record was taken on one signature. Every
-/// language uses the same words.
-pub fn note_one_signature(did: &str) -> String {
+/// What a program says of a record refused with [`POST_QUANTUM_REQUIRED`].
+/// `option` is how to read it on its Ed25519 signature alone, as the caller
+/// writes it. Every language uses the same words.
+pub fn note_post_quantum_required(did: &str, option: &str) -> String {
     format!(
-        "Vouch Protocol: only the Ed25519 signature of a record from {} was checked. Give the \
-         ML-DSA key of that DID to check both signatures.",
+        "Vouch Protocol: a record from {} has one signature and needs two, so the record is \
+         refused. Records made with an older version have one. To read them, use: {option}",
         shown(did)
     )
 }
@@ -109,9 +97,146 @@ pub fn note_one_signature(did: &str) -> String {
 pub fn note_mldsa_key_missing(did: &str) -> String {
     format!(
         "Vouch Protocol: a record from {} has two signatures, and no ML-DSA key was given for \
-         that DID, so the record is refused. Give its ML-DSA key to check both signatures.",
+         that DID, so the record is refused. Give its ML-DSA key to check both signatures: the \
+         signer prints it with vouch whoami --mldsa-key",
         shown(did)
     )
+}
+
+/// The member of an answer that names the signers whose record was checked on
+/// its Ed25519 signature alone. It is there only when the answer is a yes and
+/// the request said `"requirePostQuantum": false`.
+pub const ONE_SIGNATURE: &str = "oneSignature";
+
+/// The checks of signed records, and the members of each request that hold
+/// one.
+const CHECKED_RECORDS: &[(&str, &[&str])] = &[
+    ("trailRead", &["signedHead"]),
+    ("verifyExport", &["document"]),
+    ("verifyOversight", &["document"]),
+    ("verifyTreeHead", &["treeHead"]),
+    ("checkInclusion", &["treeHead"]),
+    ("checkConsistency", &["oldHead", "newHead"]),
+    ("verifyCommitment", &["commitment"]),
+    ("verifyAttestation", &["attestation", "commitment"]),
+    ("verifyIntent", &["credential"]),
+    (
+        "checkExecution",
+        &[
+            "executeCredential",
+            "intentCredential",
+            "escrowReceipt",
+            "logReceipt",
+        ],
+    ),
+    ("verifyCapability", &["chain"]),
+    ("budget.mandate", &["credential"]),
+    ("budget.spend", &["credential"]),
+    ("budget.check", &["credential"]),
+    ("budget.record", &["credential"]),
+    ("governor.verifyRecord", &["record"]),
+    ("reputation.verify", &["record"]),
+    ("provenanceVerify", &["credential"]),
+    ("attributionVerify", &["manifest"]),
+    ("attributionBlame", &["manifest"]),
+    ("toolCheck", &["tool"]),
+    ("integrationVerify", &["response"]),
+    ("verify", &["credential"]),
+];
+
+/// `answer` to `request`, with [`ONE_SIGNATURE`] when it applies.
+pub(crate) fn say_one_signature(request: &Value, mut answer: Value) -> Value {
+    if request.get("requirePostQuantum") != Some(&Value::Bool(false)) {
+        return answer;
+    }
+    let name = request.get("fn").and_then(Value::as_str);
+    let Some((_, members)) = CHECKED_RECORDS.iter().find(|(rule, _)| Some(*rule) == name) else {
+        return answer;
+    };
+    // A limit's answer is inside the step it is the end of.
+    let said = match answer.get("next") {
+        Some(next) if next == "done" => &mut answer["answer"],
+        Some(_) => return answer,
+        None => &mut answer,
+    };
+    if !["ok", "valid", "allowed"]
+        .iter()
+        .any(|m| said.get(m) == Some(&Value::Bool(true)))
+    {
+        return answer;
+    }
+    let mut signers: Vec<Value> = Vec::new();
+    for member in *members {
+        let given = match request.get(*member) {
+            Some(Value::Array(records)) => records.as_slice(),
+            Some(record) => core::slice::from_ref(record),
+            None => continue,
+        };
+        for record in given {
+            for signer in signers_of_given(record).into_iter().map(Value::String) {
+                if !signers.contains(&signer) {
+                    signers.push(signer);
+                }
+            }
+        }
+    }
+    if !signers.is_empty() {
+        said[ONE_SIGNATURE] = Value::Array(signers);
+    }
+    answer
+}
+
+/// The signers of a record as a request holds it: an object, or its text. A
+/// log receipt is signed by its tree head's signer, and each AI attestation in
+/// an attribution manifest by the session it names.
+fn signers_of_given(given: &Value) -> Vec<String> {
+    let parsed;
+    let record = match given {
+        Value::String(text) => {
+            let Ok(read) = crate::jcs::parse_deep(text) else {
+                return Vec::new();
+            };
+            parsed = read;
+            &parsed
+        }
+        object => object,
+    };
+    let record = match record.get("treeHead") {
+        Some(head) if record.get("proof").is_none() => head,
+        _ => record,
+    };
+    if record.get("proof").is_none_or(Value::is_null) {
+        return Vec::new();
+    }
+    let attested = record.get("aiAttestations").and_then(Value::as_array);
+    let sessions = attested
+        .into_iter()
+        .flatten()
+        .filter_map(|a| a.get("session")?.as_str());
+    signer_of(record)
+        .into_iter()
+        .chain(sessions)
+        .map(str::to_string)
+        .collect()
+}
+
+/// The DID a record names as its signer. The records name it in different
+/// members.
+pub(crate) fn signer_of(record: &Value) -> Option<&str> {
+    [
+        "issuer",
+        "governor",
+        "signedBy",
+        "exportedBy",
+        "publisher",
+        "createdBy",
+    ]
+    .iter()
+    .find_map(|name| {
+        let value = record.get(name)?;
+        value.as_str().or_else(|| value.get("id")?.as_str())
+    })
+    .filter(|did| !did.is_empty())
 }
 
 /// `did` for one line of a log: a name out of a record can hold anything.
@@ -160,6 +285,15 @@ pub const POST_QUANTUM_REQUIRED: &str = "post_quantum_required";
 pub const MLDSA_KEY_MISSING: &str = "mldsa_key_missing";
 
 impl ProofProblem {
+    /// The reason a check gives for this: what the second proof lacks, or the
+    /// check's own `general` reason.
+    pub(crate) fn reason(self, general: &'static str) -> &'static str {
+        match self {
+            ProofProblem::PostQuantumRequired | ProofProblem::MldsaKeyMissing => self.word(),
+            _ => general,
+        }
+    }
+
     /// The word the host languages get.
     pub(crate) fn word(self) -> &'static str {
         match self {
@@ -230,7 +364,10 @@ pub(crate) fn signature_problem(
                 return Some(ProofProblem::Malformed);
             };
             if members.mldsa.is_none() {
-                return Some(ProofProblem::PostQuantumRequired);
+                return Some(match rule.needs_both() {
+                    true => ProofProblem::PostQuantumRequired,
+                    false => ProofProblem::Malformed,
+                });
             }
             if members.slhdsa128.is_some() {
                 return Some(ProofProblem::Malformed);

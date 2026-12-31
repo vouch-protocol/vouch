@@ -27,8 +27,9 @@ fn head_request(
     request
 }
 
-/// Say in the log what the check of a signed head left open.
-fn noted(got: Result<Value>, head: Option<(&str, &str)>, second: SecondSignature) -> Result<Value> {
+/// Say in the log what to do about a signed head refused for its second
+/// signature.
+fn noted(got: Result<Value>, head: Option<(&str, &str)>) -> Result<Value> {
     let Some(signed) = head.and_then(|(h, _)| parse_json_no_duplicates(h).ok()) else {
         return got;
     };
@@ -37,7 +38,7 @@ fn noted(got: Result<Value>, head: Option<(&str, &str)>, second: SecondSignature
         Ok(answer) if answer["ok"] == Value::Bool(false) => Some(answer["reasons"].to_string()),
         Ok(_) => None,
     };
-    note(&signed, second.require_post_quantum, why.as_deref());
+    note(&signed, why.as_deref());
     got
 }
 
@@ -76,7 +77,7 @@ impl AuditTrail {
         head: Option<(&str, &str)>,
         second: SecondSignature,
     ) -> Result<Self> {
-        let got = noted(rule(head_request("open", path, head, second)), head, second)?;
+        let got = noted(rule(head_request("open", path, head, second)), head)?;
         Ok(Self {
             path: path.into(),
             file: got["file"].as_str().unwrap_or_default().into(),
@@ -172,7 +173,7 @@ impl AuditTrail {
         head: Option<(&str, &str)>,
         second: SecondSignature,
     ) -> Result<Value> {
-        noted(rule(head_request("read", path, head, second)), head, second)
+        noted(rule(head_request("read", path, head, second)), head)
     }
 
     /// Cuts off a last line that a crash left half written.

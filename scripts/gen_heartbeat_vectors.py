@@ -285,6 +285,9 @@ class Agent:
 # The vitals service, made from settings the way `vouch vitals` makes it
 # ---------------------------------------------------------------------------
 
+# The authority states here are signed with Ed25519 alone, as 5.0.0 signs them.
+ONE_SIGNATURE = {"requirePostQuantumAuthorityStates": False}
+
 VITALS_DEFAULTS: Dict[str, Any] = {
     "agents": [],
     "acceptAnyDidKey": False,
@@ -339,6 +342,7 @@ def make_vitals(
         require_action_leaf_hashes=s["requireActionLeafHashes"],
         trusted_authorities=dict(s["trustedAuthorities"]) or None,
         max_authority_state_seconds=int(s["maxAuthorityStateSeconds"]),
+        require_post_quantum_authority_states=s.get("requirePostQuantumAuthorityStates", True),
         session_lineage=s["sessionLineage"],
         lapse_requires_reset=bool(s["lapseRequiresReset"]),
         lineage=LineageRegistry(path=lineage_path, exempt=agents, background_compaction=False),
@@ -547,6 +551,7 @@ def authority_state(
         subject_did=subject,
         credential_id=f"urn:uuid:00000000-0000-4000-a000-{number:012x}",
         created=valid_from,
+        post_quantum=False,
     )
 
 
@@ -1535,7 +1540,7 @@ def _authority_scripts(
     val: Key, a: Key, b: Key, auth: Key, auth2: Key, digest_of: Callable[[Any], str]
 ) -> List[Script]:
     out: List[Script] = []
-    trusted = {"did": val.did, "trustedAuthorities": {auth.did: auth.multikey}}
+    trusted = {"did": val.did, "trustedAuthorities": {auth.did: auth.multikey}, **ONE_SIGNATURE}
 
     def agent(state: Optional[Dict[str, Any]], n: int = 1) -> Agent:
         return Agent(a, sid(n), audience=val.did, authority_state=state)
@@ -1577,7 +1582,7 @@ def _authority_scripts(
         Script(
             "authority_issuer_untrusted",
             "A state from an authority this vitals service does not trust is refused.",
-            {"did": val.did, "trustedAuthorities": {auth2.did: auth2.multikey}},
+            {"did": val.did, "trustedAuthorities": {auth2.did: auth2.multikey}, **ONE_SIGNATURE},
         ).heartbeat(at(0), h0)
     )
     other = authority_state(auth, a.did, 4, number=3)
@@ -1688,6 +1693,7 @@ def _authority_scripts(
     both = {
         "did": val.did,
         "trustedAuthorities": {auth.did: auth.multikey, auth2.did: auth2.multikey},
+        **ONE_SIGNATURE,
     }
     g = agent(full, n=2)
     k0 = g.beat(at(1))
@@ -1761,7 +1767,7 @@ def _order_scripts(
 ) -> List[Script]:
     out: List[Script] = []
     auth = key("authority-1")
-    trusted = {"did": val.did, "trustedAuthorities": {auth.did: auth.multikey}}
+    trusted = {"did": val.did, "trustedAuthorities": {auth.did: auth.multikey}, **ONE_SIGNATURE}
     g = Agent(a, sid(1), audience=val.did)
     h0, h1 = g.beat(at(0)), g.beat(at(60))
     w0 = Agent(web, sid(1), audience=val.did).beat(at(0))
@@ -2808,6 +2814,7 @@ def receipt_cases() -> List[Dict[str, Any]]:
                 private_key=jwk_of[by.name],
                 did=by.did,
                 observed_at=observed,
+                post_quantum=False,
             )
 
     good = receipt("pass", at(0))
@@ -2860,6 +2867,7 @@ def receipt_cases() -> List[Dict[str, Any]]:
             private_key=jwk_of[prober.name],
             did=prober.did,
             observed_at=at(0),
+            post_quantum=False,
         )
         args.update(change)
         try:
@@ -2873,7 +2881,7 @@ def receipt_cases() -> List[Dict[str, Any]]:
                 "what": "A receipt that cannot be made.",
                 "kind": "build",
                 "input": {
-                    k if k != "observed_at" else "observedAt": (
+                    {"observed_at": "observedAt", "post_quantum": "postQuantum"}.get(k, k): (
                         iso(v) if isinstance(v, datetime) else v
                     )
                     for k, v in args.items()
@@ -2941,7 +2949,9 @@ def receipt_cases() -> List[Dict[str, Any]]:
         ("no_proof", {k: v for k, v in good.items() if k != "proof"}, prober, "No proof."),
     ]
     for name, credential, by, what in checks:
-        ok, subject = cr.verify_conformance_receipt(credential, public_key=by.multikey)
+        ok, subject = cr.verify_conformance_receipt(
+            credential, public_key=by.multikey, require_post_quantum=False
+        )
         out.append(
             {
                 "name": f"verify_{name}",
@@ -2972,7 +2982,11 @@ def receipt_cases() -> List[Dict[str, Any]]:
             now = at(when)
             expect: Dict[str, Any] = {}
             last = cr.last_conformant(
-                history, prober_public_key=prober.multikey, holder=holder.did, at_time=now
+                history,
+                prober_public_key=prober.multikey,
+                holder=holder.did,
+                at_time=now,
+                require_post_quantum=False,
             )
             expect["lastConformant"] = (
                 last.strftime("%Y-%m-%dT%H:%M:%S.%fZ") if last is not None else None
@@ -2984,6 +2998,7 @@ def receipt_cases() -> List[Dict[str, Any]]:
                 holder=holder.did,
                 half_life_days=30.0,
                 baseline=100.0,
+                require_post_quantum=False,
             )
             expect["revoke"] = cr.should_revoke(
                 history,
@@ -2991,6 +3006,7 @@ def receipt_cases() -> List[Dict[str, Any]]:
                 lapse_threshold_days=15,
                 prober_public_key=prober.multikey,
                 holder=holder.did,
+                require_post_quantum=False,
             )
             out.append(
                 {
@@ -3602,7 +3618,7 @@ def route_cases() -> List[Route]:
             headers={"authorization": f"Bearer {TOKEN}"},
         )
     )
-    trusted = {"did": val.did, "trustedAuthorities": {auth.did: auth.multikey}}
+    trusted = {"did": val.did, "trustedAuthorities": {auth.did: auth.multikey}, **ONE_SIGNATURE}
     state = authority_state(auth, a.did, 2, number=30)
     out.append(
         Route(

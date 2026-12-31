@@ -3,6 +3,8 @@
 
 #![cfg(feature = "trail-file")]
 
+mod common;
+use common::ed25519_only;
 use serde_json::{json, Value};
 
 const PATHS: [&str; 7] = [
@@ -59,7 +61,8 @@ fn history_matches_the_reference() {
     for case in vector["cases"].as_array().unwrap() {
         let name = case["name"].as_str().unwrap();
         let request = request(folder, &vector["did"], &case["args"]);
-        let mut got = vouch_core::trail_file::rules_json_text(request.to_string()).unwrap();
+        let mut got =
+            vouch_core::trail_file::rules_json_text(ed25519_only(&request).to_string()).unwrap();
         // The refs hold the paths as given.
         let prefix = format!("{folder}/");
         let text = got.to_string().replace(&prefix, "");

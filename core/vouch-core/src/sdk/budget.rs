@@ -11,7 +11,7 @@
 //!     build_budget_credential, BudgetVerifier, NewBudget, Payment,
 //! };
 //! use vouch_core::sdk::limits::MemoryLimitStore;
-//! use vouch_core::sdk::AgentIdentity;
+//! use vouch_core::sdk::{AgentIdentity, SecondSignature};
 //!
 //! # fn main() -> Result<(), Box<dyn std::error::Error>> {
 //! let (boss, agent) = (AgentIdentity::create()?, AgentIdentity::create()?);
@@ -21,7 +21,9 @@
 //! };
 //! let credential = build_budget_credential(&boss, &budget, None)?;
 //! let key = vouch_core::multikey::encode_ed25519_public(&boss.public_key())?;
+//! let second = boss.public_key_mldsa_multikey().ok_or("no ML-DSA key")?;
 //! let verifier = BudgetVerifier::new(&credential, &key, agent.did())
+//!     .second_signature(SecondSignature::with_key(&second))
 //!     .store(MemoryLimitStore::new());
 //!
 //! assert!(verifier.check_and_record(&Payment::new("60", "USD"))?.allowed);
@@ -76,7 +78,8 @@ impl<'a> NewBudget<'a> {
 }
 
 /// A budget credential signed by `issuer`, as JSON text.
-/// [`BothSignatures`](super::limits::BothSignatures) signs it with both keys.
+/// It carries both signatures. [`OneSignature`](super::limits::OneSignature) signs with
+/// the Ed25519 key alone.
 pub fn build_budget_credential(
     issuer: &dyn RecordSigner,
     budget: &NewBudget,
@@ -161,12 +164,13 @@ pub struct BudgetVerdict {
 }
 
 impl BudgetVerdict {
-    /// Say in the log what the check of the budget's signatures left open.
-    fn noted(&self, credential: &str, require_post_quantum: Option<bool>) {
+    /// Say in the log what to do about a budget refused for its second
+    /// signature.
+    fn noted(&self, credential: &str) {
         if let Ok(credential) = crate::authority_state::parse_json_no_duplicates(credential) {
             let why = self.reasons.join(", ");
             let why = (!self.allowed).then_some(why.as_str());
-            note(&credential, require_post_quantum, why);
+            note(&credential, why);
         }
     }
 
@@ -252,7 +256,7 @@ impl BudgetVerifier {
             ("scope", payment.scope),
         ]);
         let verdict = BudgetVerdict::read(run(&*self.store, request)?)?;
-        verdict.noted(&self.credential, self.require_post_quantum);
+        verdict.noted(&self.credential);
         Ok(verdict)
     }
 
@@ -330,7 +334,7 @@ pub fn verify_mandate_within_budget_with(
         request["scope"] = json!(scope);
     }
     let verdict = BudgetVerdict::read(rule(&request)?)?;
-    verdict.noted(credential, second.require_post_quantum);
+    verdict.noted(credential);
     Ok(verdict)
 }
 
@@ -380,7 +384,9 @@ mod tests {
                 let which = (credential, step["verifier"].as_u64().unwrap_or(0));
                 let verifier = verifiers.entry(which).or_insert_with(|| {
                     let credential = scenario["credentials"][credential as usize].to_string();
-                    BudgetVerifier::new(&credential, key, agent).store(store.clone())
+                    BudgetVerifier::new(&credential, key, agent)
+                        .store(store.clone())
+                        .second_signature(SecondSignature::ed25519_alone())
                 });
                 let now = text("now").map(now_of);
                 let payment = Payment {
@@ -421,7 +427,8 @@ mod tests {
         }
     }
 
-    fn budget(daily: &str) -> (String, String, String) {
+    /// A budget with both signatures, its issuer's two keys and the agent.
+    fn budget(daily: &str) -> (String, [String; 2], String) {
         let boss = AgentIdentity::create().unwrap();
         let agent = AgentIdentity::create().unwrap();
         let budget = NewBudget {
@@ -430,15 +437,20 @@ mod tests {
         };
         let credential = build_budget_credential(&boss, &budget, None).unwrap();
         let key = crate::multikey::encode_ed25519_public(&boss.public_key()).unwrap();
-        (credential, key, agent.did().to_string())
+        let mldsa = boss.public_key_mldsa_multikey().unwrap();
+        (credential, [key, mldsa], agent.did().to_string())
+    }
+
+    fn verifier(credential: &str, key: &[String; 2], agent: &str) -> BudgetVerifier {
+        BudgetVerifier::new(credential, &key[0], agent)
+            .second_signature(SecondSignature::with_key(&key[1]))
     }
 
     #[test]
     fn a_total_survives_a_restart_in_a_file_and_a_broken_file_refuses() {
         let path = crate::sdk::limits::test_limit_file("limits");
         let (credential, key, agent) = budget("100");
-        let open =
-            || BudgetVerifier::new(&credential, &key, &agent).store(FileLimitStore::new(&path));
+        let open = || verifier(&credential, &key, &agent).store(FileLimitStore::new(&path));
         let pay = Payment::new("60", "USD");
         assert!(open().check_and_record(&pay).unwrap().allowed);
         let again = open().check_and_record(&pay).unwrap();
@@ -450,10 +462,33 @@ mod tests {
         let _ = std::fs::remove_dir_all(path.parent().unwrap());
     }
 
+    /// Another program holds the folder: a change waits as long as it was
+    /// told, then fails and writes nothing.
+    #[test]
+    fn a_file_store_waits_as_long_as_it_is_told() {
+        use crate::sdk::limits::LimitStore;
+        let path = crate::sdk::limits::test_limit_file("waits");
+        let folder = path.parent().unwrap().to_path_buf();
+        assert!(FileLimitStore::new(&path)
+            .with_wait_seconds(-1.0)
+            .swap("k", None, "one", None)
+            .is_err());
+        let quick = FileLimitStore::new(&path).with_wait_seconds(0.2);
+        assert!(quick.swap("k", None, "one", None).unwrap());
+        let held = folder.join(crate::revoked_file::LOCK_NAME);
+        std::fs::write(&held, "held").unwrap();
+        let started = std::time::Instant::now();
+        assert!(quick.swap("k", Some("one"), "two", None).is_err());
+        assert!(started.elapsed() < std::time::Duration::from_secs(5));
+        std::fs::remove_file(&held).unwrap();
+        assert!(quick.swap("k", Some("one"), "two", None).unwrap());
+        let _ = std::fs::remove_dir_all(&folder);
+    }
+
     #[test]
     fn a_store_that_fails_refuses() {
         let (credential, key, agent) = budget("100");
-        let verifier = BudgetVerifier::new(&credential, &key, &agent).store(Down);
+        let verifier = verifier(&credential, &key, &agent).store(Down);
         for verdict in [
             verifier.check_payment(&Payment::new("1", "USD")).unwrap(),
             verifier
@@ -470,8 +505,7 @@ mod tests {
     #[test]
     fn payments_at_once_never_pass_the_limit_together() {
         let (credential, key, agent) = budget("100");
-        let verifier =
-            BudgetVerifier::new(&credential, &key, &agent).store(MemoryLimitStore::new());
+        let verifier = verifier(&credential, &key, &agent).store(MemoryLimitStore::new());
         let yes: usize = std::thread::scope(|scope| {
             let all: Vec<_> = (0..16)
                 .map(|_| {
@@ -503,7 +537,17 @@ mod tests {
         let (credential, key, agent) = budget("100");
         let judge = |amount: &str| {
             let mandate = json!({"amount": amount, "currency": "USD"});
-            verify_mandate_within_budget(&credential, &mandate, &key, &agent, None, None).unwrap()
+            let second = SecondSignature::with_key(&key[1]);
+            verify_mandate_within_budget_with(
+                &credential,
+                &mandate,
+                &key[0],
+                &agent,
+                None,
+                None,
+                second,
+            )
+            .unwrap()
         };
         assert!(judge("10").allowed);
         assert!(!judge("101").allowed);

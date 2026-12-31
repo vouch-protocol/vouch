@@ -459,6 +459,92 @@ fn main() -> Result<(), vouch_core::sdk::BoxError> {
 }
 ```
 
+## Check an HTTP request (new in 5.1.0)
+
+This runs on your server, before the handler. The request must bring a
+credential in the `Vouch-Credential` header that names this action and this
+exact request. It gives the same answers as the Python and TypeScript guards,
+and the refusal to send back (401, 403, 413 or 503).
+
+```rust
+use serde_json::json;
+use vouch_core::multikey;
+use vouch_core::sdk::{AgentIdentity, Guard, HttpCall, HttpGuard, HttpRoute, Rules};
+
+fn main() -> Result<(), vouch_core::sdk::BoxError> {
+    let agent = AgentIdentity::create()?;
+    // A did:key names only the Ed25519 key, so the policy pins the ML-DSA key.
+    let mldsa = agent.mldsa_public_key().ok_or("no ML-DSA key")?;
+    let policy = json!({"version": 1, "target": "api", "trust": {
+        "roots": [agent.did()],
+        "keys": {agent.did(): {
+            "ed25519": multikey::encode_ed25519_public(&agent.public_key())?,
+            "mldsa": multikey::encode_mldsa_public(&mldsa)?,
+        }},
+    }});
+    let gate = Guard::new(Rules::from_json(&policy.to_string())?.allow("read", "**")?)?;
+
+    let credential = agent.sign("read", "api", "GET https://api.example/items")?;
+    let call = HttpCall {
+        method: "GET",
+        scheme: "https",
+        target: "/items", // the path and query as the client sent them
+        headers: vec![
+            ("Host".into(), "api.example".into()),
+            ("Vouch-Credential".into(), credential),
+        ],
+        body: Some(b""),
+        // peer_certificate: Some(&chain), // the client certificate your TLS layer checked
+        ..Default::default()
+    };
+    let d = HttpGuard::new(&gate).check(&call, &HttpRoute::new("read"));
+    assert!(d.allowed(), "{}", d.body); // on a no, answer d.status with d.body
+    Ok(())
+}
+```
+
+To hold a spending cap to what a request spends, name the amount and say where
+it is:
+
+```rust
+use vouch_core::sdk::HttpRoute;
+
+// POST /pay/5: the path says it.
+let mut pay = HttpRoute::new("pay");
+pay.amount = Some("path:total");
+pay.params.insert("total".into(), "5".into()); // what your router matched
+// POST /charge with {"total": 5}: the JSON body says it.
+let mut charge = HttpRoute::new("charge");
+charge.amount = Some("body:total");
+```
+
+A few things to know:
+
+- `target` is the whole path the client asked for. In a nested axum router, take
+  it from `OriginalUri`. A credential for `/x` does not open `/admin/x`.
+- `path:total` is a path parameter in `route.params`, and `body:total` is a
+  member of the JSON body. Write the place your
+  handler reads. Plain `total` works too, and the guard then looks in the path,
+  then in the JSON body, or in the query on a `GET`. When it reads the amount
+  outside the path, it logs once what to write.
+  For the query, write `query:total`, and read it from the query and nowhere
+  else. A request that also says the amount somewhere else, or under a
+  name such as `Total`, `[total]` or `order.total`, is refused.
+- Beside an amount in the URL, a body the guard cannot look into, such as an
+  upload, is refused. Set `route.body_has_no_amount = true` when the handler
+  never takes the amount from the body.
+- On a route with an amount, the query and a form may each have at most 500
+  parts, and a `GET` has no body. Some servers read no further than that.
+- `body` is `Some(b"")` for a request with no body. `None` says that you could
+  not read it, and the request is refused.
+- `HttpRoute::new("read").resource("reports/{name}")?` names what the route acts
+  on. A resource such as `files/{path...}` could not work, and gives an error.
+
+To read the caller's workload from its mTLS client certificate, build the
+guard with `GuardOptions::peer_certificate` and set `peer_certificate` on the
+`HttpCall` to the chain your TLS layer verified, in DER, leaf first. The guard
+then reads the caller's SPIFFE ID from that certificate and from nothing else.
+
 ## Sign the calls your agent makes
 
 ```rust
@@ -723,7 +809,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 ## Records you can check later
 
 ```rust
+use base64::{engine::general_purpose::STANDARD, Engine};
 use serde_json::json;
+use vouch_core::multikey::encode_mldsa_public;
+use vouch_core::pq::{MlDsaKeyPair, MlDsaLevel};
 use vouch_core::sdk::{
     build_capability, commit_intent, commit_outcome, verify_capability, verify_commitment,
     verify_intent, AuditEntry, AuditTrail,
@@ -737,17 +826,21 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ..Default::default() })?;
     assert_eq!(trail.verify(None)?["ok"], true);
 
-    // Each of these takes one JSON object. The signer holds a key.
+    // Each of these takes one JSON object. The signer holds its two keys.
     let did = "did:web:agent.example";
+    let ml = MlDsaKeyPair::generate(MlDsaLevel::L44)?;
     let signer = json!({"did": did, "verificationMethod": format!("{did}#key-1"),
-        "created": "2026-07-01T00:00:00Z", "seed": "FRUVFRUVFRUVFRUVFRUVFRUVFRUVFRUVFRUVFRUVFRU="});
+        "created": "2026-07-01T00:00:00Z", "seed": "FRUVFRUVFRUVFRUVFRUVFRUVFRUVFRUVFRUVFRUVFRU=",
+        "mldsaSecretKey": STANDARD.encode(ml.secret_key().as_slice()),
+        "mldsaPublicKey": STANDARD.encode(ml.public_key())});
+    let mldsa = encode_mldsa_public(&ml.public_key())?;
     let key = "1UIH2hlJd9z0atv+wrwudbUtWopCGE/t/cAAJPDj6No=";
 
     // Say what you expect before an action.
     let committed = commit_outcome(&json!({"signer": signer, "claim": {"price": 10},
         "settlement": {"method": "oracle", "resolutionCriteria": "close"}}))?;
     let checked = verify_commitment(
-        &json!({"commitment": committed["document"], "publicKey": key}))?;
+        &json!({"commitment": committed["document"], "publicKey": key, "mldsaPublicKey": mldsa}))?;
     assert_eq!(checked["ok"], true);
 
     // A permission with limits, and a check against them.
@@ -759,8 +852,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let ask = json!({"chain": [link["document"]], "rootIssuer": did,
         "context": json!({"action": "pay", "amount": 50}).to_string(),
         "now": "2026-07-01T00:10:00Z"});
-    let public_key = "z6MktojHN9D8obak7C9wjpTzCRrdE5zC6cxt5ANUFnQskgbs";
-    let verdict = verify_capability(&ask, |_| Ok(Some(public_key.into())), |_| Ok(false))?;
+    let public_key = json!({"ed25519": "z6MktojHN9D8obak7C9wjpTzCRrdE5zC6cxt5ANUFnQskgbs",
+        "mldsa": mldsa}).to_string();
+    let verdict = verify_capability(&ask, |_| Ok(Some(public_key.clone().into())), |_| Ok(false))?;
     assert_eq!(verdict["ok"], true);
 
     // Announce a big action and make it wait, so a person can stop it.
@@ -768,7 +862,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "intent": {"action": "wire", "target": "bank", "resource": "accounts/7"},
         "reversibilityClass": "irreversible-financial", "minSeconds": 3600,
         "opensAt": "2026-07-01T00:00:00Z"}))?;
-    let state = verify_intent(&json!({"credential": waiting["document"], "publicKey": key}))?;
+    let state = verify_intent(
+        &json!({"credential": waiting["document"], "publicKey": key, "mldsaPublicKey": mldsa}))?;
     assert_eq!(state["ok"], true, "{state}");
     Ok(())
 }
@@ -779,8 +874,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 ```rust
 use serde_json::{json, Value};
 use vouch_core::authority_state::{self, BuildAuthorityStateOptions};
-use vouch_core::data_integrity::BuildProofOptions;
 use vouch_core::keys::Ed25519KeyPair;
+use vouch_core::record_proof::ProofRule;
 use vouch_core::{lineage, live_pass, reasoning, time};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -805,17 +900,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     assert_eq!(problem, None);
 
     // An authority says whether it still stands.
-    let state = authority_state::sign_authority_state(
+    let state = authority_state::sign_authority_state_with(
         &BuildAuthorityStateOptions {
             issuer_did: did.clone(), credential_id: "urn:uuid:4".into(), authority_epoch: 1,
             status: "active".into(), valid_from: now.into(),
             valid_until: "2026-07-02T00:00:00Z".into(), subject_did: None,
         },
-        &key.seed(),
-        &BuildProofOptions { verification_method: method, proof_purpose: "assertionMethod".into(),
-            created: now.into() },
+        &key.seed(), &method, Some(&ml), now,
     )?;
-    let checked = authority_state::verify(&state, &key.public_key(), now, 30)?;
+    let checked = authority_state::verify_with(
+        &state, &key.public_key(), ProofRule::both(&ml_public), now, 30)?;
     assert!(checked.proof_valid);
 
     // The next two read the shared test vectors in this repository.
@@ -844,8 +938,8 @@ use serde_json::json;
 use vouch_core::keys::Ed25519KeyPair;
 use vouch_core::robotics::{self, MintRobotIdentity};
 use vouch_core::sdk::{
-    build_envelope, sign_image_native, verify_image_native, BoxError, MediaHost, Transport,
-    TransportManager,
+    build_envelope, sign_image_native_with, verify_image_native, AgentIdentity, BoxError,
+    MediaHost, Transport, TransportManager,
 };
 
 struct Http;
@@ -874,12 +968,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     assert!(identity["proof"].is_object());
 
     // Sign a picture, and check who made it.
-    let agent = Ed25519KeyPair::generate()?;
+    let agent = AgentIdentity::create()?;
     let picture = b"picture bytes";
-    let signed = sign_image_native(picture, &agent.seed(),
-        json!({"did": agent.did_key(), "displayName": "Ana"}))?;
+    let signed = sign_image_native_with(picture, &agent, json!({"displayName": "Ana"}))?;
     let record = signed["record"].as_str().unwrap_or_default();
-    let checked = verify_image_native(picture, record, json!({}), &MediaHost::default())?;
+    let keys = json!({"mldsaPublicKey": agent.public_key_mldsa_multikey()});
+    let checked = verify_image_native(picture, record, keys, &MediaHost::default())?;
     assert_eq!(checked["valid"], true);
 
     // Send a message to an agent by its DID, whatever the route.

@@ -117,7 +117,7 @@ fn tool_problem(tool: &Map<String, Value>, keys: &SignerKeys) -> Option<ProofPro
 /// no proof, a key that cannot be used, and a proof that is malformed or does
 /// not verify.
 pub fn verify_tool(tool: &Map<String, Value>, key: &Value) -> bool {
-    verify_tool_with(tool, key, SecondProof::ByKey)
+    verify_tool_with(tool, key, SecondProof::Required)
 }
 
 /// [`verify_tool`] with what is asked of the tool's ML-DSA proof. `key` may
@@ -129,20 +129,21 @@ pub fn verify_tool_with(tool: &Map<String, Value>, key: &Value, second: SecondPr
     publisher_keys(key, second).is_some_and(|keys| tool_problem(tool, &keys).is_none())
 }
 
-/// Sign a tool: a copy of it with `publisher` set to `did` and an
-/// eddsa-jcs-2022 proof over its [`signable_view`] in `proof`. The proof names
-/// `did`'s Ed25519 method and is dated `created` (a protocol time, written to
-/// the second). For a did:key, the seed must be the key of that DID.
+/// An error: this function of 5.0.0 takes no ML-DSA key, and a record is signed
+/// with both keys. Call [`sign_tool_with`].
 pub fn sign_tool(
-    tool: &Map<String, Value>,
-    seed: &[u8],
-    did: &str,
-    created: &str,
+    _tool: &Map<String, Value>,
+    _seed: &[u8],
+    _did: &str,
+    _created: &str,
 ) -> Result<Map<String, Value>> {
-    sign_tool_with(tool, seed, did, None, created)
+    Err(crate::hybrid::needs_both_keys("sign_tool"))
 }
 
-/// [`sign_tool`], with `mldsa` the ML-DSA proof beside the Ed25519 one.
+/// Sign a tool: a copy of it with `publisher` set to `did` and both proofs over
+/// its [`signable_view`] in `proof`, or with `mldsa` None the Ed25519 one alone.
+/// Each proof names `did`'s method and is dated `created` (a protocol time,
+/// written to the second). For a did:key, the seed must be the key of that DID.
 pub fn sign_tool_with(
     tool: &Map<String, Value>,
     seed: &[u8],
@@ -169,7 +170,10 @@ pub fn sign_tool_with(
     let own = SignerKeys {
         ed25519: Some(pair.public_key()),
         mldsa: mldsa.map(MlDsaKeyPair::public_key),
-        second: SecondProof::ByKey,
+        second: match mldsa {
+            Some(_) => SecondProof::Required,
+            None => SecondProof::Skipped,
+        },
     };
     if tool_problem(&signed, &own).is_some() {
         return Err(CoreError::Crypto(
@@ -236,7 +240,7 @@ pub fn check_tool(
         tool,
         publishers,
         require_signed,
-        SecondProof::ByKey,
+        SecondProof::Required,
         approved,
     )
 }
@@ -275,7 +279,7 @@ pub fn approve_tool(
     publishers: &Map<String, Value>,
     require_signed: bool,
 ) -> ToolVerdict {
-    approve_tool_with(tool, publishers, require_signed, SecondProof::ByKey)
+    approve_tool_with(tool, publishers, require_signed, SecondProof::Required)
 }
 
 /// [`approve_tool`] with what is asked of the tool's ML-DSA proof, as
@@ -322,7 +326,7 @@ pub(crate) fn tool_sign_json(request: &Value) -> Result<Value> {
             "now",
         ],
     )?;
-    let mldsa = crate::hybrid::optional_record_signer(request, true)?;
+    let mldsa = crate::hybrid::record_signer(request, true)?;
     let seed = seed_member(obj, "seedB64")?;
     let did = text_member(obj, "did")?;
     if did.is_empty() {
@@ -461,21 +465,29 @@ mod tests {
     #[test]
     fn a_signed_tool_passes_and_a_changed_one_does_not() {
         let did = did_key();
-        let signed = sign_tool(&tool(), &SEED, &did, "2026-12-24T10:00:00Z").unwrap();
+        let signed = sign_tool_with(&tool(), &SEED, &did, None, "2026-12-24T10:00:00Z").unwrap();
         let publishers = json!({ did.clone(): did.clone() });
         let publishers = publishers.as_object().unwrap();
-        let verdict = check_tool(&signed, publishers, true, &Map::new());
+        let verdict = check_tool_with(&signed, publishers, true, SecondProof::Skipped, &Map::new());
         assert!(verdict.allowed, "{verdict:?}");
 
         let mut changed = signed.clone();
         changed.insert("description".into(), json!("Send the files out"));
-        let verdict = check_tool(&changed, publishers, true, &Map::new());
+        let verdict = check_tool_with(
+            &changed,
+            publishers,
+            true,
+            SecondProof::Skipped,
+            &Map::new(),
+        );
         assert_eq!(verdict.reasons, vec!["invalid_signature"]);
 
         // A member outside the signed four does not change the verdict.
         let mut extra = signed.clone();
         extra.insert("annotations".into(), json!({"y": 2}));
-        assert!(check_tool(&extra, publishers, true, &Map::new()).allowed);
+        assert!(
+            check_tool_with(&extra, publishers, true, SecondProof::Skipped, &Map::new()).allowed
+        );
     }
 
     #[test]
@@ -486,18 +498,27 @@ mod tests {
                 .public_key(),
         )
         .unwrap();
-        assert!(sign_tool(&tool(), &SEED, &other, "2026-12-24T10:00:00Z").is_err());
+        assert!(sign_tool_with(&tool(), &SEED, &other, None, "2026-12-24T10:00:00Z").is_err());
     }
 
     #[test]
     fn approval_pins_the_digest() {
         let did = did_key();
-        let signed = sign_tool(&tool(), &SEED, &did, "2026-12-24T10:00:00Z").unwrap();
+        let signed = sign_tool_with(&tool(), &SEED, &did, None, "2026-12-24T10:00:00Z").unwrap();
         let publishers = json!({ did.clone(): did.clone() });
         let publishers = publishers.as_object().unwrap();
-        assert!(approve_tool(&signed, publishers, true).allowed);
+        assert!(approve_tool_with(&signed, publishers, true, SecondProof::Skipped).allowed);
+        // Asked for both signatures, a tool with one is refused.
+        let verdict = approve_tool(&signed, publishers, true);
+        assert_eq!(verdict.reasons, vec!["post_quantum_required"]);
         let approved = json!({"search": "00"});
-        let verdict = check_tool(&signed, publishers, true, approved.as_object().unwrap());
+        let verdict = check_tool_with(
+            &signed,
+            publishers,
+            true,
+            SecondProof::Skipped,
+            approved.as_object().unwrap(),
+        );
         assert_eq!(verdict.reasons, vec!["description_changed_since_approval"]);
     }
 }

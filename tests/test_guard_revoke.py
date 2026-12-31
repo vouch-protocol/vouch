@@ -513,16 +513,13 @@ def test_the_mcp_signer_offers_no_tool_that_revokes():
 # -- the lock every language takes ---------------------------------------------------
 
 
-def _host() -> str:
-    import socket
-
-    return socket.gethostname()
-
-
 def _place() -> str:
+    """This computer, as it started last, and this namespace, as a lock file
+    holds them."""
     from vouch.policy._edit import lock_text
 
-    return lock_text().rstrip("\n").partition("@")[2]
+    host, boot, space, *_ = lock_text().rstrip("\n").partition("@")[2].split("/")
+    return f"{host}/{boot}/{space}"
 
 
 def _aged(file, seconds: float) -> None:
@@ -533,12 +530,12 @@ def _aged(file, seconds: float) -> None:
 @posix
 def test_a_lock_its_program_left_behind_is_taken_away(world):
     lock = world.folder / ".vouch-revoked.lock"
-    lock.write_text(f"2147483646@{_place()}\n")  # a program here that has ended
+    lock.write_text(f"2147483646@{_place()}/1/none/0\n")  # a program here that ended
     _aged(lock, 5)
     assert world.guard().revoke(world.agent).changed
     assert not lock.exists()
-    # One from another computer counts as left behind only when it is old.
-    lock.write_text("1@another-computer/\n")
+    # One that names no program counts as left behind only when it is old.
+    lock.write_text("")
     _aged(lock, 120)
     assert world.guard().unrevoke(world.agent).changed
     # Only the list and the policy are left, beside the guard's own audit trail.
@@ -549,27 +546,143 @@ def test_a_lock_its_program_left_behind_is_taken_away(world):
 @posix
 def test_a_lock_is_never_taken_away_in_its_first_two_seconds(world):
     lock = world.folder / ".vouch-revoked.lock"
-    lock.write_text(f"2147483646@{_place()}\n")
+    lock.write_text(f"2147483646@{_place()}/1/none/0\n")
     started = time.monotonic()
     assert world.guard().revoke(world.agent).changed
     assert time.monotonic() - started >= 1.5
 
 
 @posix
-def test_a_lock_from_another_namespace_counts_as_held_until_it_is_old(world, monkeypatch):
+def test_a_lock_nobody_here_can_ask_about_stays_and_its_file_is_named(world, monkeypatch):
     from vouch.policy import _edit
 
     monkeypatch.setattr(_edit, "LOCK_SECONDS", 0.3)
     lock = world.folder / ".vouch-revoked.lock"
-    host = _host()
-    for text in (f"2147483646@{host}/1\n", f"2147483646@{host}\n"):
+    host, boot, space = _place().split("/")
+    for text in (
+        f"7@another-computer/another-boot/{space}/1/none/0\n",
+        f"7@{host}/{boot}/1/1/none/0\n",  # a container on a file system without flock
+    ):
         lock.write_text(text)
-        _aged(lock, 5)
-        with pytest.raises(PolicyError, match="another program keeps the folder .* locked"):
+        _aged(lock, 3 * 86_400)
+        with pytest.raises(PolicyError, match="another program keeps the folder .* locked") as no:
             world.guard().revoke(world.agent)
+        assert f"If the program that made {lock} has ended" in str(no.value)
+        assert str(no.value).endswith("delete that file")
         assert lock.read_text() == text
-    _aged(lock, 120)
+    if sys.platform.startswith("linux") and os.major(world.folder.stat().st_dev):
+        # A container with a boot id of its own, on this disk: whoever holds
+        # the flock now knows that its program has ended.
+        lock.write_text(f"7@another-name/another-boot/{space}/1/flock/0\n")
+        _aged(lock, 3)
+        assert world.guard().revoke(world.agent).changed
+        assert not lock.exists()
+        assert world.guard().unrevoke(world.agent).changed
+    else:
+        lock.unlink()
     assert world.guard().revoke(world.agent).changed
+
+
+@posix
+def test_a_lock_node_made_elsewhere_goes_after_ten_minutes(world, monkeypatch):
+    from vouch.policy import _edit
+
+    monkeypatch.setattr(_edit, "LOCK_SECONDS", 0.3)
+    lock = world.folder / ".vouch-revoked.lock"
+    lock.write_text("7@another-name/another-boot/1/1/node/0\n")
+    _aged(lock, 540)
+    with pytest.raises(PolicyError, match="goes away by itself 10 minutes after it was made"):
+        world.guard().revoke(world.agent)
+    assert lock.exists()
+    _aged(lock, 660)
+    assert world.guard().revoke(world.agent).changed
+    assert not lock.exists()
+
+
+@posix
+def test_a_change_whose_lock_is_another_one_by_now_writes_nothing(world, monkeypatch):
+    from vouch.policy import _edit
+
+    guard = world.guard()
+    guard.revoke(world.agent)
+    before = (world.folder / LIST).read_bytes()
+    lock = world.folder / ".vouch-revoked.lock"
+    real = os.fsync
+    turns = []
+
+    def synced(fd):
+        turns.append(fd)
+        lock.write_text("another@change\n")
+        _aged(lock, 660)
+        return real(fd)
+
+    monkeypatch.setattr(_edit, "LOCK_SECONDS", 2.0)
+    monkeypatch.setattr(_edit.os, "fsync", synced)
+    with pytest.raises(PolicyError) as no:
+        guard.unrevoke(world.agent)
+    monkeypatch.setattr(_edit.os, "fsync", real)
+    assert str(no.value).endswith(
+        f"another program took over the lock {lock} before {world.folder / LIST} was changed, "
+        "so it was not changed. Try again"
+    )
+    # It started again for as long as it waits for its turn.
+    assert len(turns) > 1
+    assert (world.folder / LIST).read_bytes() == before
+    assert lock.read_text() == "another@change\n"
+    assert not list(world.folder.glob("*.tmp"))
+
+
+@posix
+def test_a_change_that_lost_its_new_file_starts_again(world, monkeypatch):
+    from vouch.policy import _edit
+
+    world.guard().revoke("did:web:other.example")
+    lock = world.folder / ".vouch-revoked.lock"
+    real = os.replace
+    turns = []
+
+    def replaced(new, old):
+        turns.append(new)
+        if len(turns) == 1:
+            # Another change came between the look at the lock and this rename.
+            os.unlink(lock)
+            os.unlink(new)
+        return real(new, old)
+
+    monkeypatch.setattr(_edit.os, "replace", replaced)
+    assert world.guard().revoke(world.agent).changed
+    assert len(turns) == 2
+    assert [e["did"] for e in world.guard().revoked()] == ["did:web:other.example", world.agent]
+
+
+@posix
+def test_a_lock_that_cannot_be_written_is_not_left_behind(world, monkeypatch):
+    import errno
+
+    from vouch.policy import _edit
+
+    real = os.fdopen
+
+    def full(fd, *args, **kwargs):
+        handle = real(fd, *args, **kwargs)
+
+        class Full:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_):
+                handle.close()
+
+            def write(self, _text):
+                raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC))
+
+        return Full()
+
+    monkeypatch.setattr(_edit.os, "fdopen", full)
+    with pytest.raises(PolicyError, match="No space left on device"):
+        world.guard().revoke(world.agent)
+    monkeypatch.setattr(_edit.os, "fdopen", real)
+    assert not (world.folder / ".vouch-revoked.lock").exists()
 
 
 def test_access_denied_on_the_lock_file_is_waited_out_and_other_errors_refuse(world, monkeypatch):
@@ -612,7 +725,8 @@ def test_a_lock_held_by_a_running_program_is_waited_for(world, monkeypatch):
 
     monkeypatch.setattr(_edit, "LOCK_SECONDS", 0.3)
     lock = world.folder / ".vouch-revoked.lock"
-    lock.write_text(f"{os.getppid()}@{_place()}\n")  # running, and young
+    lock.write_text(_edit.lock_text())  # running, however old the file is
+    _aged(lock, 3600)
     guard = world.guard()
     with pytest.raises(PolicyError, match="another program keeps the folder .* locked"):
         guard.revoke(world.agent)
@@ -620,19 +734,20 @@ def test_a_lock_held_by_a_running_program_is_waited_for(world, monkeypatch):
 
 
 @posix
-def test_a_young_temporary_file_of_another_change_stays(world):
+def test_every_new_file_of_another_change_goes_and_nothing_else(world):
     guard = world.guard()
     guard.revoke(world.agent)
-    young = world.folder / f"{LIST}.0123456789abcdef.tmp"
-    old = world.folder / f"{LIST}.fedcba9876543210.tmp"
+    left = world.folder / f"{LIST}.0123456789abcdef.tmp"
     other = world.folder / f"{LIST}.notours.tmp"
-    for left in (young, old, other):
-        left.write_text("{}")
-    then = time.time() - 120
-    os.utime(old, (then, then))
-    os.utime(other, (then, then))
+    link = world.folder / f"{LIST}.fedcba9876543210.tmp"
+    inside = world.folder / f"{LIST}.fedcba9876543211.tmp"
+    left.write_text("{}")
+    other.write_text("{}")
+    link.symlink_to(other)
+    inside.mkdir()
     guard.unrevoke(world.agent)
-    assert young.exists() and other.exists() and not old.exists()
+    assert not left.exists()
+    assert other.read_text() == "{}" and link.is_symlink() and inside.is_dir()
 
 
 def test_a_list_named_from_the_working_folder_stays_the_guards(world, monkeypatch, tmp_path):

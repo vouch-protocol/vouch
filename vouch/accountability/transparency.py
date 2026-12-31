@@ -41,7 +41,7 @@ from vouch.accountability._owner import (
     type_list,
     unkeyed_problem,
 )
-from vouch.crypto.record_proofs import sign_record
+from vouch.crypto.record_proofs import second_signature, sign_record, signer_keys
 from vouch._limits import is_whole
 from vouch.crypto.merkle import MerkleError, _decode_multibase, hash_leaf, hash_node
 
@@ -323,7 +323,7 @@ def sign_tree_head(
     log_id: str,
     timestamp: Optional[datetime] = None,
     credential_id: Optional[str] = None,
-    post_quantum: bool = False,
+    post_quantum: bool = True,
 ) -> Dict[str, Any]:
     """
     Issue a ``SignedTreeHead`` committing to the log's current size and root.
@@ -333,7 +333,7 @@ def sign_tree_head(
     them apart only by this name, so each log needs its own. Pass the signer's
     DID when the key signs for exactly one log.
 
-    ``post_quantum=True`` adds an ML-DSA proof beside the Ed25519 one.
+    ``post_quantum=False`` signs with the Ed25519 key alone.
 
     Raises:
         TransparencyError: When ``log_id`` is not a non-empty string, or the
@@ -376,7 +376,7 @@ def verify_tree_head(
     log_public_key: Any,
     *,
     log_mldsa_public_key: Any = None,
-    require_post_quantum: Optional[bool] = None,
+    require_post_quantum: bool = True,
 ) -> Tuple[bool, Optional[Dict[str, Any]]]:
     """
     Verify a Signed Tree Head's proof and structure. Returns (ok, subject).
@@ -385,43 +385,48 @@ def verify_tree_head(
     ``log_public_key``; for a did:key issuer that must be the key the DID
     holds. With ``log_mldsa_public_key``, the log's ML-DSA key (raw bytes or a
     "u" Multikey), the head must carry both proofs.
-    ``require_post_quantum=True`` always asks for both, and False checks the
-    Ed25519 proof alone. Anything malformed is ``(False, None)``, never an
+    ``require_post_quantum=False`` checks the Ed25519 proof alone, for a head
+    made with an older version. Anything malformed is ``(False, None)``, never an
     exception.
     """
+    trust = (log_public_key, log_mldsa_public_key, require_post_quantum)
+    subject = _signed_head(sth, *trust)[0]
+    return subject is not None, subject
+
+
+def _signed_head(
+    sth: Any, log_public_key: Any, log_mldsa_public_key: Any, require_post_quantum: bool
+) -> Tuple[Optional[Dict[str, Any]], Optional[str]]:
+    """The subject of a tree head the log signed, or None and the reason."""
     from vouch.verifier import _coerce_ed25519_public_key
 
     subject = _head_subject(sth)
     if subject is None:
-        return False, None
-    resolved = _coerce_ed25519_public_key(log_public_key) if log_public_key is not None else None
+        return None, REASON_INVALID_STH
+    key, mldsa = signer_keys(log_public_key, log_mldsa_public_key, issuer_of(sth))
     problem = proof_problem(
         sth,
         issuer_of(sth),
-        resolved,
-        mldsa_public_key=log_mldsa_public_key,
+        _coerce_ed25519_public_key(key) if key is not None else None,
+        mldsa_public_key=mldsa,
         require_post_quantum=require_post_quantum,
     )
     if problem is not None:
-        return False, None
-    return True, subject
+        return None, second_signature(problem, REASON_INVALID_STH)
+    return subject, None
 
 
 def _checked_head(
     sth: Any, log_public_key: Any, log_mldsa_public_key: Any, require_post_quantum: bool
 ) -> Tuple[Optional[Dict[str, Any]], Optional[str]]:
     """The subject of a tree head, and why it may not be used yet: None when
-    it may, :data:`REASON_INVALID_STH`, or :data:`REASON_LOG_KEY_REQUIRED`
+    it may, :data:`REASON_INVALID_STH`, what the head's second signature lacks
+    (``post_quantum_required``, ``mldsa_key_missing``), or
+    :data:`REASON_LOG_KEY_REQUIRED`
     when no key was given and the log is not a did:key (the head is well
     formed, but its signature is unchecked)."""
     if log_public_key is not None:
-        subject = verify_tree_head(
-            sth,
-            log_public_key,
-            log_mldsa_public_key=log_mldsa_public_key,
-            require_post_quantum=require_post_quantum,
-        )[1]
-        return subject, None if subject is not None else REASON_INVALID_STH
+        return _signed_head(sth, log_public_key, log_mldsa_public_key, require_post_quantum)
     subject = _head_subject(sth)
     if subject is None:
         return None, REASON_INVALID_STH
@@ -435,7 +440,7 @@ def _checked_head(
         return subject, None
     if problem == KEY_REQUIRED:
         return subject, REASON_LOG_KEY_REQUIRED
-    return None, REASON_INVALID_STH
+    return None, second_signature(problem, REASON_INVALID_STH)
 
 
 def check_inclusion(
@@ -446,7 +451,7 @@ def check_inclusion(
     *,
     log_public_key: Any = None,
     log_mldsa_public_key: Any = None,
-    require_post_quantum: Optional[bool] = None,
+    require_post_quantum: bool = True,
 ) -> Optional[str]:
     """
     Confirm an action is in the log a Signed Tree Head commits to. Returns None on
@@ -466,7 +471,7 @@ def check_inclusion(
         sth, log_public_key, log_mldsa_public_key, require_post_quantum
     )
     if subject is None:
-        return REASON_INVALID_STH
+        return unchecked
     if not isinstance(proof, (list, tuple)):
         return REASON_INCLUSION_FAILED
     try:
@@ -493,7 +498,7 @@ def check_consistency(
     *,
     log_public_key: Any = None,
     log_mldsa_public_key: Any = None,
-    require_post_quantum: Optional[bool] = None,
+    require_post_quantum: bool = True,
 ) -> Optional[str]:
     """
     Confirm an older Signed Tree Head is a strict prefix of a newer one, so the log
@@ -510,7 +515,7 @@ def check_consistency(
     old, old_unchecked = _checked_head(old_sth, *trust)
     new, new_unchecked = _checked_head(new_sth, *trust)
     if old is None or new is None:
-        return REASON_INVALID_STH
+        return old_unchecked if old is None else new_unchecked
     if issuer_of(old_sth) != issuer_of(new_sth) or old.get("logId") != new.get("logId"):
         return REASON_STH_MISMATCH
     if new["treeSize"] < old["treeSize"]:

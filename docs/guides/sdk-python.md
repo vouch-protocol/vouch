@@ -109,7 +109,8 @@ agent = AgentIdentity(persist=False)
 authority = AgentIdentity(persist=False)
 
 registry = RevocationRegistry(check_remote=False)
-epochs = AuthorityEpochs({authority.did: authority.public_key_jwk})
+both_keys = {"ed25519": authority.public_key_jwk, "mldsa": authority.signer.public_key_mldsa_multikey()}
+epochs = AuthorityEpochs({authority.did: both_keys})
 workloads = SpiffeBindings(trust_domains=["example.org"])
 rules = Rules(target="crm", issuers=[agent.did]).allow("read", resource="customers/**")
 gate = Guard(rules, revocation_registry=registry, authority_source=epochs, spiffe=workloads)
@@ -252,7 +253,9 @@ state = sign_authority_state(
     authority_epoch=2,
     credential_id="urn:uuid:state-1",
 )
-ok, passport = verify_authority_state(state, authority.public_key_jwk)
+ok, passport = verify_authority_state(
+    state, authority.public_key_jwk, mldsa_public_key=authority.signer.public_key_mldsa_multikey()
+)
 print(ok, passport.authority_epoch)                   # True 2
 
 ok, reason = verify_live_pass({}, authority.public_key_jwk)
@@ -336,7 +339,7 @@ signature = slhdsa128_sign(slh_secret, b"hello")
 print(slhdsa128_verify(slh_public, b"hello", signature))          # True
 ```
 
-Audit exports, budgets, receipts and the other records carry one Ed25519 signature. Pass `post_quantum=True` for a second one, and give the check both keys.
+Audit exports, budgets, receipts and the other records carry two signatures as well, and a check needs both. Give it the signer, its identity or its DID document, and it finds both keys there. Or give it the two public keys.
 
 ```python
 from vouch import Signer, generate_identity
@@ -345,14 +348,16 @@ from vouch.accountability.audit_trail import AuditTrail, signed_export, verify_e
 signer = Signer.from_keypair(generate_identity(domain="agent.example.com"))
 trail = AuditTrail()
 trail.append("read", actor=signer.get_did(), resource="customers/7", decision="allow")
-ed_key, ml_key = signer.get_public_key_multikey(), signer.public_key_mldsa_multikey()
 
-one = signed_export(trail, signer)
-print(verify_export(one, ed_key)[0])                                # True
-both = signed_export(trail, signer, post_quantum=True)
-print(verify_export(both, ed_key, mldsa_public_key=ml_key)[0])      # True
-print(verify_export(one, ed_key, mldsa_public_key=ml_key))          # (False, ['post_quantum_required'])
-print(verify_export(one, ed_key, mldsa_public_key=ml_key, require_post_quantum=False)[0])   # True
+export = signed_export(trail, signer)
+print(verify_export(export, signer)[0])                                 # True
+ed_key, ml_key = signer.get_public_key_multikey(), signer.public_key_mldsa_multikey()
+print(verify_export(export, ed_key, mldsa_public_key=ml_key)[0])        # True
+
+# A record made with an older version has one signature. Say that you accept that.
+older = signed_export(trail, signer, post_quantum=False)
+print(verify_export(older, signer))                                     # (False, ['post_quantum_required'])
+print(verify_export(older, signer, require_post_quantum=False)[0])      # True
 ```
 
 ## Where an identity comes from
@@ -454,7 +459,12 @@ asyncio.run(main())
 owner = AgentIdentity(persist=False)
 agent = AgentIdentity(persist=False)
 budget = build_budget_credential(owner.signer, subject_did=agent.did, currency="USD", per_transaction=100)
-spending = BudgetVerifier(budget, public_key=owner.public_key_jwk, agent_did=agent.did)
+spending = BudgetVerifier(
+    budget,
+    public_key=owner.public_key_jwk,
+    mldsa_public_key=owner.signer.public_key_mldsa_multikey(),
+    agent_did=agent.did,
+)
 print(type(spending).__name__)
 ```
 

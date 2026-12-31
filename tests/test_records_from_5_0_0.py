@@ -1,9 +1,13 @@
-"""Records made by the published 5.0.0 keep the answers 5.0.0 gave them.
+"""Records made by the published 5.0.0 are still good, for a caller who says so.
 
 test-vectors/records-5.0.0/vector.json holds one record of each of the 23
 kinds, made by the published package with its defaults. Its generator is a
-5.0.0 user: it signs and checks with 5.0.0's arguments and no others. The
-records this version makes by default are held to 5.0.0's rules as well.
+5.0.0 user: it signs and checks with 5.0.0's arguments and no others. Those
+records have one signature, so each is read with ``require_post_quantum=False``
+and refused without it. What this version signs with ``post_quantum=False`` is
+held to 5.0.0's rules as well.
+
+:func:`one_signature` gives every call of the 5.0.0 user those two arguments.
 """
 
 from __future__ import annotations
@@ -24,6 +28,8 @@ from vouch.crypto import data_integrity, multikey
 from vouch.profiles.reputation.ledger import LedgerError
 from vouch.verifier import _coerce_ed25519_public_key
 
+from tests import _classical
+
 pytestmark = pytest.mark.post_quantum_default
 
 HERE = Path(__file__).resolve().parents[1] / "test-vectors" / "records-5.0.0"
@@ -37,11 +43,19 @@ user = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(user)
 
 
+@pytest.fixture()
+def one_signature(monkeypatch) -> None:
+    """Every call signs with ``post_quantum=False`` and checks with
+    ``require_post_quantum=False``."""
+    _classical.apply(monkeypatch)
+
+
 @pytest.fixture(scope="module")
 def made(tmp_path_factory) -> Tuple[Dict[str, Any], Dict[str, Any]]:
-    """The records a 5.0.0 user's calls make on this version, and the keys."""
+    """The records this version makes with ``post_quantum=False``, and the keys."""
     signers = user.parties()
     with pytest.MonkeyPatch.context() as here:
+        _classical.apply(here)
         here.setenv("VOUCH_DIR", str(tmp_path_factory.mktemp("vouch-dir")))
         records = user.make(signers, tmp_path_factory.mktemp("session"))
     return records, user.public_keys(signers)
@@ -72,12 +86,27 @@ def test_every_kind_is_here() -> None:
 
 
 @pytest.mark.parametrize("kind", KINDS)
-def test_a_record_from_5_0_0_holds(kind: str) -> None:
+def test_a_record_from_5_0_0_is_read_with_the_opt_out(kind: str, one_signature) -> None:
     assert user.CHECKS[kind](copy.deepcopy(VECTOR["records"][kind]), KEYS) is True
 
 
+#: Its check here reads the one proof itself: Amnesia attestations have no check
+#: of their own.
+NO_CHECK = {"amnesiaAttestation"}
+
+
+@pytest.mark.parametrize("kind", sorted(set(KINDS) - NO_CHECK))
+def test_a_record_from_5_0_0_is_refused_by_default(kind: str) -> None:
+    try:
+        answer = user.CHECKS[kind](copy.deepcopy(VECTOR["records"][kind]), KEYS)
+    except LedgerError as refused:
+        assert "post_quantum_required" in str(refused)
+        return
+    assert answer is not True
+
+
 @pytest.mark.parametrize("kind", KINDS)
-def test_a_changed_record_from_5_0_0_is_refused(kind: str) -> None:
+def test_a_changed_record_from_5_0_0_is_refused(kind: str, one_signature) -> None:
     kept = VECTOR["records"][kind]
     parts = list(signed_parts(kept))
     assert parts
@@ -94,7 +123,7 @@ def test_a_changed_record_from_5_0_0_is_refused(kind: str) -> None:
 
 
 @pytest.mark.parametrize("kind", KINDS)
-def test_a_record_made_now_is_one_5_0_0_reads(kind: str, made) -> None:
+def test_a_record_with_one_signature_is_one_5_0_0_reads(kind: str, made, one_signature) -> None:
     records, keys = made
     assert user.CHECKS[kind](copy.deepcopy(records[kind]), keys) is True
     old, new = VECTOR["records"][kind], records[kind]
@@ -212,7 +241,11 @@ def _old_request(value: Any, names: Dict[str, Any], swaps: Dict[str, str]) -> An
 
 
 @pytest.mark.parametrize("kind, request_, yes", _requests(), ids=lambda v: str(v)[:24])
-def test_a_5_0_0_request_to_the_core_gets_its_answer(kind, request_, yes) -> None:
+def test_a_5_0_0_request_to_the_core_says_what_it_needs(kind, request_, yes) -> None:
     request = dict(request_)
-    answer = _call(request.pop("_door"), request)
+    door = request.pop("_door")
+    answer = _call(door, request)
+    assert {name: answer.get(name) for name in yes} != yes
+    assert "post_quantum_required" in json.dumps(answer)
+    answer = _call(door, dict(request, requirePostQuantum=False))
     assert {name: answer.get(name) for name in yes} == yes, answer

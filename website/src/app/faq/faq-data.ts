@@ -1185,7 +1185,9 @@ The credential arrives in the \`Vouch-Credential\` header.
 
 The policy says who may sign (\`trust.issuers\`, \`trust.keys\` or \`trust.roots\`). With none of them set, the guard refuses to start, and the error tells you what to add.
 
-TypeScript has the same guard, and the Hasura webhook takes the same policy.`,
+TypeScript has the same guard, and the Hasura webhook takes the same policy.
+
+Go, Rust, C++, .NET, Java and Swift have it too (new in 5.1.0): \`HttpGuard\` (\`HTTPGuard\` in Go) checks a request before your handler runs, with the same answers.`,
         helpLinks: [{ label: 'A protected web endpoint', href: '/help/#protect-an-endpoint' }],
       },
       {
@@ -1194,7 +1196,7 @@ TypeScript has the same guard, and the Hasura webhook takes the same policy.`,
 
 **One call**: a grant can say how much a single call may spend: \`vouch delegate --to AGENT_DID --action pay --resource pay --max-spend 100\`. On the server, name the argument that holds the amount, with \`@mcp.tool(resource="pay/{to}", amount="amount")\`. The agent signs the amount, and the server refuses a call that spends another one.
 
-**Per day**: give the agent a signed budget credential, with limits per payment and per day. Check every payment with a \`BudgetVerifier\`. It checks and records in one step, so two payments at the same moment can't both use the same headroom. The day's and the month's total carry on when you renew the budget. To keep them over a restart too, add \`store=FileLimitStore("/var/lib/myapp/limits.db")\` (new in 5.0.0; not in 4.4.1), with the file's full path.
+**Per day**: give the agent a signed budget credential, with limits per payment and per day. Check every payment with a \`BudgetVerifier\`. It checks and records in one step, so two payments at the same moment can't both use the same headroom. The day's and the month's total carry on when you renew the budget. To keep them over a restart too, add \`store=FileLimitStore("/var/lib/myapp/limits.json")\` (new in 5.0.0; not in 4.4.1), with the file's full path.
 
 **Call rate**: a rate limiter caps how many calls one DID can make in a window. \`MemoryRateLimiter\` serves one process. \`RedisRateLimiter\` serves many, and says no when Redis can't be reached.`,
         helpLinks: [{ label: 'Budgets and rate limits', href: '/help/#budgets' }],
@@ -1932,8 +1934,8 @@ This goes for the lead agent too. Under a job card, the agents' own calls carry 
         helpLinks: [{ label: 'Job cards and post-quantum', href: '/help/#hybrid-pq' }],
       },
       {
-        q: 'Can audit exports, budgets and receipts carry two signatures?',
-        a: `Yes, when you ask. A record is signed with Ed25519 alone by default. In Python, add \`post_quantum=True\` for the second, ML-DSA signature:
+        q: 'Do audit exports, budgets and receipts carry two signatures?',
+        a: `Yes, by default, in Python and in the Rust core. Each record carries an Ed25519 signature and an ML-DSA one, and a check needs both:
 
 \`\`\`python
 from vouch import Signer, generate_identity
@@ -1943,25 +1945,24 @@ signer = Signer.from_keypair(generate_identity(domain="agent.example.com"))
 trail = AuditTrail()
 trail.append("read", actor=signer.get_did(), resource="customers/7", decision="allow")
 
-export = signed_export(trail, signer, post_quantum=True)
-signer_key, signer_mldsa_key = signer.get_public_key_multikey(), signer.public_key_mldsa_multikey()
-ok, reasons = verify_export(export, signer_key, mldsa_public_key=signer_mldsa_key)
+export = signed_export(trail, signer)
+ok, reasons = verify_export(export, signer)
 print(ok)  # True
 \`\`\`
 
-Once you give a check the signer's ML-DSA key, both signatures must be good. Without that key, a record with one signature is checked as before, and the log says that only one was checked. A record with two signatures is refused until you give the key.`,
+To check someone else's record, give their two public keys, for example \`verify_export(export, their_key, mldsa_public_key=their_mldsa_key)\`. They print both with \`vouch whoami\`. If signing says that your signer has no ML-DSA key, run \`vouch init --add-post-quantum-key\`, or sign with \`post_quantum=False\`.`,
         helpLinks: [{ label: 'Post-quantum signing', href: '/help/#hybrid-pq' }],
       },
       {
-        q: 'Can I still read a record that 5.0.0 signed?',
-        a: `Yes, with the same call you use today, for example \`verify_export(old_export, their_key)\`. If you also pass the signer's ML-DSA key, the check asks for both signatures, so add \`require_post_quantum=False\` for an older record. And 5.0.0 can read what later versions sign by default.`,
+        q: 'Can I still read a record made with an older version?',
+        a: `Yes. Most of them have one signature, so say that you accept that: \`verify_export(old_export, their_key, require_post_quantum=False)\`. On the command line, use \`vouch history --no-require-post-quantum\` or \`vouch attribute verify --no-require-post-quantum\`. For a signed picture, use \`vouch media verify photo.jpg --no-require-post-quantum\`. For the job logs of your own vitals service, start it once with \`vouch vitals --no-require-post-quantum-logs\`, and it signs them again with both. A service that signs new records can keep the default for those.`,
         helpLinks: [{ label: 'Post-quantum signing', href: '/help/#hybrid-pq' }],
       },
       {
         q: 'Which messages stay Ed25519?',
-        a: `Count answers, freezes, live passes, vitals answers and sidecar heartbeats.
+        a: `Count answers, live passes, vitals answers and sidecar heartbeats. They last seconds and are checked within seconds. Post-quantum signatures protect records that must stay trustworthy for years.
 
-They last seconds and are checked within seconds. Post-quantum signatures protect records that must stay trustworthy for years.`,
+The entries of a did:webvh log stay Ed25519 too, because the did:webvh standard allows only that there. The DID document inside the log can list your ML-DSA key, so your credentials still carry both signatures.`,
         helpLinks: [{ label: 'Post-quantum signing', href: '/help/#hybrid-pq' }],
       },
       {
@@ -2279,7 +2280,7 @@ An identity like this can sign and delegate. It cannot sign post-quantum or save
       },
       {
         q: 'Do spending totals survive a restart?',
-        a: `They do when you give the \`BudgetVerifier\` a file: \`store=FileLimitStore("/var/lib/myapp/limits.db")\`, from \`vouch.limit_store\`. Several processes on one computer can share that file. Use the full path. The file and its folder must belong to the user that runs the program. On Windows, Python users pick \`MemoryLimitStore\` or a store of their own. TypeScript, Go, Rust, C++, .NET, Java and Swift have \`FileLimitStore\` too, with its own file format, so give them a different file from Python's. On Windows it opens in Go, Rust, C++, .NET and Java, and makes a new file for your user only. In TypeScript it does not open on Windows. New in 5.0.0.`,
+        a: `They do when you give the \`BudgetVerifier\` a file: \`store=FileLimitStore("/var/lib/myapp/limits.json")\`, from \`vouch.limit_store\`. Several processes on one computer can share that file. Use the full path. The file and its folder must belong to the user that runs the program. TypeScript, Go, Rust, C++, .NET, Java and Swift have \`FileLimitStore\` too, and every language uses that same file, so programs in different languages on one computer count against the same limits. A new file is made for your user only. \`FileLimitStore\` is new in 5.0.0. One file for every language, and the file store on Windows in Python and TypeScript, are new in 5.1.0. The move from 5.0.0 needs a new file too: Python kept a database there, such as \`limits.db\`. This version refuses that file and does not read its totals, so every total starts again at zero in \`limits.json\`.`,
         helpLinks: [{ label: 'Limits that survive a restart', href: '/help/#limits-survive-restart' }],
       },
       {
@@ -2714,7 +2715,7 @@ It prints the grade and how to raise it. The [Agent Trust Index](/help/#agent-tr
       },
       {
         q: 'Can I sign a photo or a sound and see if it changed?',
-        a: `Yes. After \`pip install "vouch-protocol[media]"\`, \`vouch media sign\` signs a picture and \`vouch media verify\` checks it, so a changed picture fails. The signature goes in a small file next to the picture, so keep the two together. Python can also write C2PA Content Credentials, the industry label for where a picture came from. For sound, a watermark shows that it was marked, and a signed record says who made it.`,
+        a: `Yes. After \`pip install "vouch-protocol[media]"\`, \`vouch media sign\` signs a picture and \`vouch media verify\` checks it, so a changed picture fails. The signature goes in a small file next to the picture, so keep the two together. The file has two signatures, so send people your second key as well: \`vouch whoami --mldsa-key\` prints it, and \`vouch media sign\` shows the command they run. Python can also write C2PA Content Credentials, the industry label for where a picture came from. For sound, a watermark shows that it was marked, and a signed record says who made it.`,
         helpLinks: [{ label: 'Signed media', href: '/help/#signed-media' }],
       },
       {

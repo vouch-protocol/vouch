@@ -379,8 +379,8 @@ pub(crate) fn attribution_observe_json(request: &Value) -> Result<Value> {
 /// The AI's signed note of an edit: which lines of the new text it wrote,
 /// with the SHA-256 of each, so a list made later without the AI's key can
 /// only give the AI lines it wrote. The note carries an Ed25519 proof made
-/// with the session's seed. With its `mldsaSecretKey` and `mldsaPublicKey` it
-/// carries an ML-DSA proof too.
+/// with the session's seed, and an ML-DSA proof made with its `mldsaSecretKey`
+/// and `mldsaPublicKey`. With `postQuantum` false it carries the first alone.
 pub(crate) fn attribution_record_json(request: &Value) -> Result<Value> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); request);
     let given = request;
@@ -400,7 +400,7 @@ pub(crate) fn attribution_record_json(request: &Value) -> Result<Value> {
             "now",
         ],
     )?;
-    let mldsa = crate::hybrid::optional_record_signer(given, true)?;
+    let mldsa = crate::hybrid::record_signer(given, true)?;
     let now = whole_second(request, "now")?;
     let path = file_path(request, "path")?;
     let after = text_member(request, "after")?;
@@ -525,9 +525,9 @@ fn span(value: &Value) -> Option<(u64, u64)> {
 /// session's private key is never asked for: the list carries the
 /// attestations the hook signed.
 ///
-/// It carries an Ed25519 proof made with `humanSeedB64`. With
-/// `humanMldsaSecretKey` and `humanMldsaPublicKey` it carries an ML-DSA proof
-/// too. `aiMldsaKey` is the AI session's ML-DSA key, which the list then names
+/// It carries an Ed25519 proof made with `humanSeedB64`, and an ML-DSA proof
+/// made with `humanMldsaSecretKey` and `humanMldsaPublicKey`. With
+/// `postQuantum` false it carries the first alone. `aiMldsaKey` is the AI session's ML-DSA key, which the list then names
 /// beside its Ed25519 key.
 pub(crate) fn attribution_finalize_json(request: &Value) -> Result<Value> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); request);
@@ -554,11 +554,8 @@ pub(crate) fn attribution_finalize_json(request: &Value) -> Result<Value> {
     let commit = optional_text(request, "commit")?.unwrap_or("working-tree");
     let session_model = optional_text(request, "model")?;
     let human = key_pair(request, "humanSeedB64")?;
-    let human_mldsa = crate::hybrid::optional_signer_keys(
-        given,
-        ["humanMldsaSecretKey", "humanMldsaPublicKey"],
-        true,
-    )?;
+    let human_mldsa =
+        crate::hybrid::signer_keys(given, ["humanMldsaSecretKey", "humanMldsaPublicKey"], true)?;
     crate::hybrid::mldsa_public_member(request.get("aiMldsaKey"), "aiMldsaKey")?;
     let human_did = match optional_text(request, "humanDid")? {
         None => human.did_key(),
@@ -1463,12 +1460,9 @@ fn manifest_reasons(manifest: &Value, check: &Check) -> Vec<String> {
                 .and_then(crate::decision::mldsa_key_from_json),
             false => None,
         };
-        // A key the manifest names checks an attestation that has an ML-DSA
-        // proof, and asks for none.
-        let rule = match (&check.ai_mldsa, check.second) {
-            (None, SecondProof::ByKey) => SecondProof::WhenPresent.with_key(named.as_deref()),
-            (None, second) => second.with_key(named.as_deref()),
-            (given, _) => check.rule(given),
+        let rule = match &check.ai_mldsa {
+            None => check.second.with_key(named.as_deref()),
+            given => check.rule(given),
         };
         for att in attestations {
             let path = py_str(att.get("path"));

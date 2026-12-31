@@ -172,3 +172,8 @@ jobs:
 
       - name: Property tests
         run: bash .github/scripts/pytest-counts.sh tests/test_hypothesis_properties.py tests/test_recheck_sidecar_release.py
+
+      # Python, the Rust core and TypeScript read and write one limit file.
+      # VOUCH_XLANG_REQUIRE names ts, so a TypeScript that cannot run fails.
+      - name: Shared limit file
+        run: bash .github/scripts/pytest-counts.sh tests/test_limit_file_shared.py

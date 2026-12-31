@@ -399,7 +399,7 @@ def _w2_ident(domain):
 
 def _resign(cred, signer):
     del cred["proof"]
-    cred.update(sign_record(signer, cred))
+    cred["proof"] = sign_record(signer, cred, post_quantum=False)["proof"]
 
 
 def test_m1_public_claim_with_salted_digest_refused():

@@ -163,7 +163,7 @@ The tool runs `TaskGrantGuard` over the Vouch Protocol guard. `gv.tool_policy` w
 policy = gv.tool_policy(owner_did=owner_did, target="tools", vitals_dids=[vitals_did],
                         tools={"send_email": "routine", "search": "sensitive",
                                "delete_file": "critical", "transfer": "critical"})
-epochs = gv.AuthorityEpochs({governor_did: governor_key})
+epochs = gv.AuthorityEpochs({governor_did: {"ed25519": governor_key, "mldsa": governor_mldsa_key}})
 guard = Guard(policy, replay_store=store, escrow_key=escrow_key, authority_source=epochs)
 tool_guard = gv.TaskGrantGuard(guard, governor_did=governor_did, amounts={"transfer": "amount"})
 decision = tool_guard.check(call.credential, "send_email", arguments, live_pass=live_pass)
@@ -224,7 +224,7 @@ from vouch.limit_store import FileLimitStore
 
 publish = gv.publish_to(every_tool, vitals)     # every tool first, then the vitals
 
-issuing = gv.IssuingEpochs(governor, publish, store=FileLimitStore("/var/lib/governor/epochs.db"))
+issuing = gv.IssuingEpochs(governor, publish, store=FileLimitStore("/var/lib/governor/epochs.json"))
 issuing.start(worker_did)               # epoch 0, at setup
 
 plan = gv.compile_task(..., worker_epoch=issuing.epoch(worker_did))   # each task
@@ -238,7 +238,7 @@ For tools on other computers, give `gv.publish_to` objects with the same `publis
 
 Each epoch is stored before it is published. With the file store above, a governor that restarts carries on from the stored epoch: `issuing.start` publishes it again and returns it, and `issuing.cancel` works at once. An epoch that is in use stays in use while `start` publishes it again, and a `start` that failed can be called again. Give the file's full path, so the governor finds the same file from whatever folder it starts in. A new file is logged once, with its path.
 
-Without `store=`, the epochs are kept in memory and end with the process. That store is for one process. Where several processes run the governor, give each the same file. If the tools are ahead of the governor after a restart, `issuing.start` goes on one epoch after theirs and logs a warning with both numbers. That ends the worker's earlier tasks. A new governor's first `issuing.cancel` does the same: it sends the tools the epoch they hold once more, reads their answers, and goes past the highest. So a store put back from a backup needs no other step.
+Without `store=`, the epochs are kept in memory and end with the process. That store is for one process. Where several processes run the governor, give each the same file. If the tools are ahead of the governor after a restart, `issuing.start` goes on one epoch after theirs and logs a warning with both numbers. That ends the worker's earlier tasks. A new governor's first `issuing.cancel` does the same: it sends the tools the epoch they hold once more, reads their answers, and goes past the highest. So after you put the store back from a backup, start the governor again and it needs no other step. A governor that is running refuses a file that went back.
 
 A worker belongs to one governor: one key and one store. A tool answers with the highest epoch any governor it trusts gave the worker, so give each worker to one governor key. Governors that sign with one key need the same store. In one program they share each worker's epoch, so the `publish` of each has to reach every tool.
 
@@ -276,7 +276,9 @@ record = gv.build_decision_record(assignment, request_id="req-1", governor_did=g
                                   argument_sources=plan.sources, grants=plan.grants,
                                   weights_digest=weights_digest, checks={"risk": 0.12})
 signed = gv.sign_decision_record(record, governor)
-ok, reason = gv.verify_decision_record(signed, governor_did=governor_did)
+ok, reason = gv.verify_decision_record(signed, governor_did=governor_did,
+                                       public_key=governor_key,
+                                       mldsa_public_key=governor_mldsa_key)
 gv.append_decision_record(trail, signed)    # a vouch.accountability AuditTrail
 ```
 

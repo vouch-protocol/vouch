@@ -3,8 +3,8 @@
 //!
 //! The rules read no store, clock or network. A rule that keeps a total says
 //! what to read and what to write, and the host's store does it in one step.
-//! The one exception is `limits.fileRead` and `limits.fileSwap`, the file
-//! store the SDKs share (see `limit_file`).
+//! The one exception is `limits.fileRead`, `limits.fileSwap` and
+//! `limits.fileCreate`, the file store the SDKs share (see `limit_file`).
 
 use serde_json::{json, Value};
 
@@ -29,6 +29,8 @@ const RULES: &[&str] = &[
     "budget.reset",
     "limits.fileRead",
     "limits.fileSwap",
+    "limits.fileCreate",
+    "limits.windowsCheck",
     "governor.request",
     "governor.levels",
     "governor.compile",
@@ -69,7 +71,7 @@ const RULES: &[&str] = &[
 /// Every rule as one JSON request, with the rule's name in `fn`. The names of
 /// `pacing` have three parts, such as `pacing.pace.accept`.
 pub fn rules_json(request: &Value) -> Result<Value> {
-    match rule_name(request)? {
+    let answer = match rule_name(request)? {
         "limits.reasons" => reasons_json(request),
         "budget.build" => budget::build_json(request),
         "budget.mandate" => budget::mandate_json(request),
@@ -83,6 +85,9 @@ pub fn rules_json(request: &Value) -> Result<Value> {
         "limits.fileRead" => crate::limit_file::read_json(request),
         #[cfg(feature = "revoked-file")]
         "limits.fileSwap" => crate::limit_file::swap_json(request),
+        #[cfg(feature = "revoked-file")]
+        "limits.fileCreate" => crate::limit_file::create_json(request),
+        "limits.windowsCheck" => crate::windows_acl::limit_places_json(request),
         "governor.request" => trust_levels::request_json(request),
         "governor.levels" => trust_levels::levels_json(request),
         "governor.compile" => task_policy::compile_json(request),
@@ -105,7 +110,8 @@ pub fn rules_json(request: &Value) -> Result<Value> {
         "grade.step" => grade::step_json(request),
         "grade.badge" => grade::badge_json(request),
         name => pacing_rule(name, request).unwrap_or_else(|| unknown_rule(RULES)),
-    }
+    }?;
+    Ok(crate::record_proof::say_one_signature(request, answer))
 }
 
 /// [`rules_json`] on a request text that may hold a secret. The text and the

@@ -101,20 +101,22 @@ pub fn unsigned_tree_head(
     })
 }
 
-/// Sign a tree head made by [`unsigned_tree_head`] with an Ed25519 seed. The
-/// proof is dated `created`. The signer rules are the shared ones
-/// ([`crate::signed_record::Signer::new`]): `verification_method` must name a
-/// key of the head's issuer, and a did:key issuer must be the seed's own key.
+/// An error: this function of 5.0.0 takes no ML-DSA key, and a record is signed
+/// with both keys. Call [`sign_tree_head_with`].
 pub fn sign_tree_head(
-    head: &Value,
-    seed: &[u8],
-    verification_method: &str,
-    created: &str,
+    _head: &Value,
+    _seed: &[u8],
+    _verification_method: &str,
+    _created: &str,
 ) -> Result<Value> {
-    sign_tree_head_with(head, seed, verification_method, None, created)
+    Err(crate::hybrid::needs_both_keys("sign_tree_head"))
 }
 
-/// [`sign_tree_head`], with `mldsa` the ML-DSA proof beside the Ed25519 one.
+/// Sign a tree head made by [`unsigned_tree_head`] with an Ed25519 seed and an
+/// ML-DSA key pair, or with `mldsa` None with the seed alone. The proofs are
+/// dated `created`. The signer rules are the shared ones
+/// ([`crate::signed_record::Signer::new`]): `verification_method` must name a
+/// key of the head's issuer, and a did:key issuer must be the seed's own key.
 pub fn sign_tree_head_with(
     head: &Value,
     seed: &[u8],
@@ -176,7 +178,9 @@ pub fn verify_tree_head_text_with(
 /// the issuer's own), a size from 0 to 2^53 and an exact root.
 /// A head of size 0 must have the root of no entries. With `log_id`, the head
 /// must name that log, else [`REASON_STH_MISMATCH`]. Any other fault is
-/// [`REASON_INVALID_STH`].
+/// [`REASON_INVALID_STH`]. A head with one signature, or two and no ML-DSA
+/// key to check the second, says so instead (`post_quantum_required`,
+/// `mldsa_key_missing`).
 ///
 /// Read a head from outside with [`verify_tree_head_text`], or with
 /// [`crate::authority_state::parse_json_no_duplicates`], so that every reader
@@ -208,9 +212,7 @@ pub fn verify_tree_head_with(
         return invalid;
     };
     let key = <&[u8; 32]>::try_from(log_public_key).ok();
-    if record_problem(head, Some(issuer), key, rule).is_some() {
-        return invalid;
-    }
+    let unsigned = record_problem(head, Some(issuer), key, rule);
     let Some(subject) = members.get("credentialSubject").and_then(Value::as_object) else {
         return invalid;
     };
@@ -232,6 +234,9 @@ pub fn verify_tree_head_with(
         Some(Value::String(name)) if !name.is_empty() => Some(name.clone()),
         Some(_) => return invalid,
     };
+    if let Some(problem) = unsigned {
+        return Err(problem.reason(REASON_INVALID_STH));
+    }
     if log_id.is_some_and(|wanted| head_log.as_deref() != Some(wanted)) {
         return Err(REASON_STH_MISMATCH);
     }

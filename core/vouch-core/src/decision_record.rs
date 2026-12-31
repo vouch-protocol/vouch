@@ -48,6 +48,8 @@ pub(crate) const REASONS: &[&str] = &[
     MISSING_PROOF,
     BAD_PROOF,
     BAD_SIGNATURE,
+    crate::record_proof::POST_QUANTUM_REQUIRED,
+    crate::record_proof::MLDSA_KEY_MISSING,
 ];
 
 fn text(value: &Value, limit: usize) -> bool {
@@ -402,8 +404,8 @@ fn refusal_of(
         None => crate::authority_state::did_key_ed25519(governor).and_then(|k| k.try_into().ok()),
     };
     let problem = crate::signed_record::record_problem(record, Some(governor), key.as_ref(), rule);
-    if problem.is_some() {
-        return Some(BAD_SIGNATURE.into());
+    if let Some(problem) = problem {
+        return Some(problem.reason(BAD_SIGNATURE).into());
     }
     let mut unsecured = members.clone();
     unsecured.remove("proof");
@@ -414,8 +416,7 @@ fn refusal_of(
 /// "publicKey"?, "mldsaPublicKey"?, "requirePostQuantum"?}` to `{"ok",
 /// "reason"}`. The key is `publicKey`, or the one a did:key governor names.
 /// Proofs that are not the governor's are `bad_signature`, and so is a record
-/// with the Ed25519 proof alone when `mldsaPublicKey` is given or
-/// `requirePostQuantum` is true.
+/// with the Ed25519 proof alone, unless `requirePostQuantum` is false.
 pub(crate) fn verify_record_json(request: &Value) -> Result<Value> {
     let m = object(
         request,

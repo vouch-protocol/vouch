@@ -370,7 +370,11 @@ def main(argv: Optional[List[str]] = None) -> int:
     record_path = os.path.join(out, "signed-record.json")
     with open(record_path, "w", encoding="utf-8") as f:
         json.dump(record, f, indent=2)
-    ok, reasons = verify_export(record, robot.signer.get_public_key_jwk())
+    ok, reasons = verify_export(
+        record,
+        robot.signer.get_public_key_jwk(),
+        mldsa_public_key=robot.signer.public_key_mldsa_multikey(),
+    )
     counts: Dict[str, int] = {}
     for e in record["entries"]:
         counts[e["decision"]] = counts.get(e["decision"], 0) + 1

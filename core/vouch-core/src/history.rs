@@ -283,12 +283,7 @@ impl Keys {
                 .ok_or_else(|| key_error(did, "an ML-DSA Multikey"))?;
             mldsa.insert(did.clone(), raw.raw_key);
         }
-        // The keys are for every document here. A head with one proof stays
-        // good beside them, unless the caller asks for both.
-        let second = match SecondProof::from_json(request.get("requirePostQuantum"))? {
-            SecondProof::ByKey => SecondProof::WhenPresent,
-            asked => asked,
-        };
+        let second = SecondProof::from_json(request.get("requirePostQuantum"))?;
         Ok(Keys {
             ed25519,
             mldsa,
@@ -296,8 +291,8 @@ impl Keys {
         })
     }
 
-    /// How a signed head of `did` is checked: its ML-DSA proof, when it has
-    /// one, with the key given for `did`.
+    /// How a signed head of `did` is checked: its ML-DSA proof with the key
+    /// given for `did`.
     fn rule(&self, did: Option<&str>) -> ProofRule<'_> {
         self.second
             .with_key(did.and_then(|d| self.mldsa.get(d)).map(Vec::as_slice))
@@ -1231,8 +1226,8 @@ pub(crate) const HISTORY_OPTIONS: [&str; 7] = [
 ///
 /// `mldsaKeys` gives each signer's ML-DSA key by its DID. It checks the ML-DSA
 /// proof of a signed head of an audit trail, and of a log's tree head, that
-/// has one. With `requirePostQuantum` true, a head with the Ed25519 proof
-/// alone is not verified.
+/// has one. A head with the Ed25519 proof alone is not verified, unless
+/// `requirePostQuantum` is false.
 ///
 /// Each source is `{"kind", "ref", "text" | "unreadable"}`; an audit trail
 /// may carry its signed `head`, `{"text"}` or `{"unreadable"}`. A grant or a

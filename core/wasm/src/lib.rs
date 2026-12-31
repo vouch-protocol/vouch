@@ -888,7 +888,7 @@ pub fn build_authority_state(
 /// false, or nothing. Any other value is refused.
 fn second_proof(both: Option<JsValue>) -> Result<SecondProof, JsError> {
     Ok(match both {
-        None => SecondProof::ByKey,
+        None => SecondProof::Required,
         Some(both) if bool_arg(&both, "requirePostQuantum")? => SecondProof::Required,
         Some(_) => SecondProof::Skipped,
     })
@@ -900,8 +900,9 @@ fn mldsa_arg(key: Option<String>) -> Result<Option<Vec<u8>>, JsError> {
     vouch_core::hybrid::mldsa_public_of(&request, "mldsaPublicKey").map_err(jerr)
 }
 
-/// Build and sign an AuthorityState credential in one step (eddsa-jcs-2022).
-/// With an ML-DSA key pair (base64) it carries an ML-DSA proof too.
+/// Build and sign an AuthorityState credential in one step, with the Ed25519
+/// seed and the ML-DSA key pair (base64). `postQuantum` false signs with the
+/// Ed25519 key alone.
 #[wasm_bindgen(js_name = signAuthorityState)]
 pub fn sign_authority_state(
     issuer_did: &str,
@@ -916,6 +917,7 @@ pub fn sign_authority_state(
     created: &str,
     mldsa_secret_b64: Option<String>,
     mldsa_public_b64: Option<String>,
+    post_quantum: Option<bool>,
 ) -> Result<String, JsError> {
     let opts = authority_state::BuildAuthorityStateOptions {
         issuer_did: issuer_did.to_string(),
@@ -929,21 +931,17 @@ pub fn sign_authority_state(
     let keys = json!({
         "mldsaSecretKey": mldsa_secret_b64,
         "mldsaPublicKey": mldsa_public_b64,
+        "postQuantum": post_quantum,
     });
     let seed = b64d(seed_b64)?;
-    let state = match vouch_core::hybrid::optional_record_signer(&keys, true).map_err(jerr)? {
-        Some(pair) => authority_state::sign_authority_state_with(
-            &opts,
-            &seed,
-            verification_method,
-            &pair,
-            created,
-        ),
-        None => {
-            let proof_opts = data_integrity::BuildProofOptions::new(verification_method, created);
-            authority_state::sign_authority_state(&opts, &seed, &proof_opts)
-        }
-    };
+    let mldsa = vouch_core::hybrid::record_signer(&keys, true).map_err(jerr)?;
+    let state = authority_state::sign_authority_state_with(
+        &opts,
+        &seed,
+        verification_method,
+        mldsa.as_ref(),
+        created,
+    );
     Ok(state.map_err(jerr)?.to_string())
 }
 
@@ -1055,21 +1053,18 @@ pub fn verify_authority_state_bound(
         None => None,
     };
     let key = public_b64.as_deref().map(b64d).transpose()?;
+    let second = second_proof(require_post_quantum)?;
     let passport = authority_state::verify_authority_state_bound_text_with(
         credential_json,
         key.as_deref(),
         trusted.as_ref(),
         issuer_did.as_deref(),
-        second_proof(require_post_quantum)?.with_key(mldsa.as_deref()),
+        second.with_key(mldsa.as_deref()),
         now_iso,
         skew,
     )
     .map_err(jerr)?;
-    Ok(json!({
-        "valid": passport.is_some(),
-        "passport": passport.map(|p| p.to_json()),
-    })
-    .to_string())
+    Ok(authority_state::bound_answer(passport.as_ref(), second).to_string())
 }
 
 /// The content digest of an AuthorityState ("u" + base64url_nopad(0x12 0x20 ||
@@ -1117,21 +1112,18 @@ pub fn check_attached_authority_state(
     let trusted =
         authority_state::trusted_authority_pins_from_json(&parse(trusted_json)?).map_err(jerr)?;
     let live_pass = live_pass_json.as_deref().map(parse).transpose()?;
+    let second = second_proof(require_post_quantum)?;
     let verdict = authority_state::check_attached_authority_state_text_with(
         state_json.as_deref(),
         &trusted,
         live_pass.as_ref(),
         caller.as_deref(),
-        second_proof(require_post_quantum)?,
+        second,
         now_iso,
         skew,
     )
     .map_err(jerr)?;
-    Ok(match verdict {
-        Ok(p) => json!({"ok": true, "reason": null, "passport": p.to_json()}),
-        Err(reason) => json!({"ok": false, "reason": reason, "passport": null}),
-    }
-    .to_string())
+    Ok(authority_state::attached_answer(verdict.as_ref().map_err(|e| *e), second).to_string())
 }
 
 /// Check a heartbeat equivocation proof against the agent's key (a did:key

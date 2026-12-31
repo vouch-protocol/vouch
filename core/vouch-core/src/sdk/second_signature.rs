@@ -1,27 +1,25 @@
 //! What a check asks of a record's second signature, and the log line that
-//! says when only one was checked.
-
-use std::collections::VecDeque;
-use std::sync::{Mutex, PoisonError};
+//! says what to do about a record refused for it.
 
 use serde_json::{json, Value};
 
 use crate::error::Result;
-use crate::record_proof::{note_mldsa_key_missing, note_one_signature};
+use crate::record_proof::{
+    note_mldsa_key_missing, note_post_quantum_required, signer_of, MLDSA_KEY_MISSING,
+    POST_QUANTUM_REQUIRED,
+};
 
-/// How the ML-DSA signature of a record is checked. A record can carry two
-/// signatures, Ed25519 and ML-DSA.
-///
-/// The default knows the signer's Ed25519 key alone: a record with one
-/// signature is checked with that, and one with two is refused, since nothing
-/// can check the second. With the signer's ML-DSA key both must be good.
+/// How the ML-DSA signature of a record is checked. A record carries two
+/// signatures, Ed25519 and ML-DSA, and both must be good, so a check needs the
+/// signer's ML-DSA key: [`SecondSignature::with_key`]. A record made with an older version
+/// has one signature: [`SecondSignature::ed25519_alone`] reads it.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct SecondSignature<'a> {
     /// The signer's ML-DSA key as a "u" Multikey, pinned or read from its DID
     /// document.
     pub mldsa_public_key: Option<&'a str>,
-    /// `Some(true)` refuses a record with one signature. `Some(false)` checks
-    /// the Ed25519 signature alone. `None` goes by the key.
+    /// `Some(false)` checks the Ed25519 signature alone. `None` and
+    /// `Some(true)` ask for both.
     pub require_post_quantum: Option<bool>,
 }
 
@@ -34,6 +32,14 @@ impl<'a> SecondSignature<'a> {
         }
     }
 
+    /// The Ed25519 signature alone, for a record made with an older version.
+    pub fn ed25519_alone() -> Self {
+        SecondSignature {
+            mldsa_public_key: None,
+            require_post_quantum: Some(false),
+        }
+    }
+
     /// This as the members a rule reads.
     pub(super) fn put_in(&self, request: &mut Value) {
         request["mldsaPublicKey"] = json!(self.mldsa_public_key);
@@ -41,31 +47,32 @@ impl<'a> SecondSignature<'a> {
     }
 }
 
-/// How many signers the one-signature line is remembered for.
-const MAX_NOTED: usize = 1000;
+/// How a caller reads a record with one signature, as the log tells it.
+const ED25519_ALONE: &str = "SecondSignature::ed25519_alone()";
+/// The same, for a check that takes JSON members.
+const NOT_REQUIRED: &str = "\"requirePostQuantum\": false";
 
-static NOTED: Mutex<VecDeque<String>> = Mutex::new(VecDeque::new());
-
-/// Say what the check of `record` left open: that only one signature was
-/// checked, once for each signer, or that it was refused for want of an
-/// ML-DSA key. Nothing when the caller asked for the Ed25519 signature alone.
-/// `reasons` is why the record was refused, or None when it holds.
-pub(super) fn note(record: &Value, require_post_quantum: Option<bool>, reasons: Option<&str>) {
-    if let Some(line) = line(record, require_post_quantum, reasons) {
+/// Say in the log what to do about a record that was refused for its second
+/// signature. `reasons` is why it was refused, or None when it holds.
+pub(super) fn note(record: &Value, reasons: Option<&str>) {
+    if let Some(line) = reasons.and_then(|why| line(record, why, ED25519_ALONE)) {
         eprintln!("{line}");
     }
 }
 
-/// [`note`] for a record whose refusal does not say why: one with two
-/// signatures and no ML-DSA key is always refused for that.
+/// [`note`] for a check whose refusal does not say why. `asked` is its
+/// `requirePostQuantum`: with false nothing is refused for a second signature.
 pub(super) fn note_checked(record: &Value, ok: bool, key_given: bool, asked: Option<bool>) {
-    let two = record.get("proof").is_some_and(Value::is_array);
-    match ok {
-        true => note(record, asked, None),
-        false if two && !key_given => {
-            note(record, asked, Some(crate::record_proof::MLDSA_KEY_MISSING))
-        }
-        false => {}
+    if ok || asked == Some(false) {
+        return;
+    }
+    let why = match record.get("proof") {
+        Some(Value::Object(_)) => POST_QUANTUM_REQUIRED,
+        Some(Value::Array(_)) if !key_given => MLDSA_KEY_MISSING,
+        _ => return,
+    };
+    if let Some(line) = line(record, why, NOT_REQUIRED) {
+        eprintln!("{line}");
     }
 }
 
@@ -95,54 +102,30 @@ pub(super) fn noted(
     answer
 }
 
-fn line(
-    record: &Value,
-    require_post_quantum: Option<bool>,
-    reasons: Option<&str>,
-) -> Option<String> {
-    let signer = signer_of(record);
-    let shown = signer.unwrap_or("an unnamed signer");
-    match (require_post_quantum, reasons) {
-        (Some(false), _) => None,
-        (_, Some(why)) => why
-            .contains(crate::record_proof::MLDSA_KEY_MISSING)
-            .then(|| note_mldsa_key_missing(shown)),
-        (None, None) if record.get("proof").is_some_and(Value::is_object) => {
-            first_time(signer?).then(|| note_one_signature(shown))
-        }
-        _ => None,
+/// [`note`] for a record that is no credential and names its signer itself.
+/// `why` is the reason its check gave.
+pub(super) fn note_signed_by(did: &str, why: &str) {
+    if let Some(line) = line_for(did, why, NOT_REQUIRED) {
+        eprintln!("{line}");
     }
 }
 
-/// The DID a record names as its signer. The records name it in different
-/// members.
-fn signer_of(record: &Value) -> Option<&str> {
-    [
-        "issuer",
-        "governor",
-        "signedBy",
-        "exportedBy",
-        "publisher",
-        "createdBy",
-    ]
-    .iter()
-    .find_map(|name| {
-        let value = record.get(name)?;
-        value.as_str().or_else(|| value.get("id")?.as_str())
-    })
-    .filter(|did| !did.is_empty())
+fn line(record: &Value, why: &str, option: &str) -> Option<String> {
+    line_for(
+        signer_of(record).unwrap_or("an unnamed signer"),
+        why,
+        option,
+    )
 }
 
-fn first_time(did: &str) -> bool {
-    let mut noted = NOTED.lock().unwrap_or_else(PoisonError::into_inner);
-    if noted.iter().any(|known| known == did) {
-        return false;
+fn line_for(shown: &str, why: &str, option: &str) -> Option<String> {
+    if why.contains(MLDSA_KEY_MISSING) {
+        Some(note_mldsa_key_missing(shown))
+    } else if why.contains(POST_QUANTUM_REQUIRED) {
+        Some(note_post_quantum_required(shown, option))
+    } else {
+        None
     }
-    if noted.len() == MAX_NOTED {
-        noted.pop_front();
-    }
-    noted.push_back(did.to_owned());
-    true
 }
 
 #[cfg(test)]
@@ -150,40 +133,24 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_signer_is_noted_once_and_a_refusal_each_time() {
-        let record = |did: &str| json!({"issuer": did, "proof": {"type": "x"}});
-        let one = record("did:web:once.example");
+    fn a_refusal_says_what_to_do() {
+        let record = json!({"issuer": "did:web:once.example", "proof": {"type": "x"}});
         assert_eq!(
-            line(&one, None, None).as_deref(),
+            line(&record, "reputation_mldsa_key_missing", ED25519_ALONE).as_deref(),
             Some(
-                "Vouch Protocol: only the Ed25519 signature of a record from \
-                 did:web:once.example was checked. Give the ML-DSA key of that DID to check \
-                 both signatures."
+                "Vouch Protocol: a record from did:web:once.example has two signatures, and no \
+                 ML-DSA key was given for that DID, so the record is refused. Give its ML-DSA \
+                 key to check both signatures: the signer prints it with vouch whoami --mldsa-key"
             )
         );
-        assert_eq!(line(&one, None, None), None);
-        let refused = Some("reputation_mldsa_key_missing");
-        for _ in 0..2 {
-            assert_eq!(
-                line(&one, None, refused).as_deref(),
-                Some(
-                    "Vouch Protocol: a record from did:web:once.example has two signatures, and \
-                     no ML-DSA key was given for that DID, so the record is refused. Give its \
-                     ML-DSA key to check both signatures."
-                )
-            );
-        }
-        // An opt-out says nothing, and so does a check of both.
-        let other = record("did:web:quiet.example");
-        assert_eq!(line(&other, Some(false), None), None);
-        assert_eq!(line(&other, Some(false), refused), None);
-        assert_eq!(line(&other, Some(true), None), None);
-        assert_eq!(line(&other, None, Some("proof_invalid")), None);
-        // The oldest goes when the memory is full.
-        for n in 0..MAX_NOTED {
-            assert!(first_time(&format!("did:web:n{n}.example")));
-        }
-        assert!(first_time("did:web:once.example"));
-        assert!(NOTED.lock().unwrap().len() <= MAX_NOTED);
+        assert_eq!(
+            line(&record, "post_quantum_required", ED25519_ALONE).as_deref(),
+            Some(
+                "Vouch Protocol: a record from did:web:once.example has one signature and needs \
+                 two, so the record is refused. Records made with an older version have one. To read them, \
+                 use: SecondSignature::ed25519_alone()"
+            )
+        );
+        assert_eq!(line(&record, "proof_invalid", ED25519_ALONE), None);
     }
 }

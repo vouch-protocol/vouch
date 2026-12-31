@@ -127,6 +127,24 @@ class LimitBudgetsTest {
         assertThrows(IllegalArgumentException.class, () -> new FileLimitStore(Paths.get("limits.json")));
     }
 
+    // Another program holds the folder: a change waits as long as it was
+    // told, then fails and writes nothing.
+    @Test
+    void aFileStoreWaitsAsLongAsItIsTold(@TempDir Path dir) throws Exception {
+        Path file = dir.resolve("limits.json");
+        assertThrows(IllegalArgumentException.class, () -> new FileLimitStore(file, -1));
+        assertThrows(IllegalArgumentException.class, () -> new FileLimitStore(file, 86401));
+        FileLimitStore quick = new FileLimitStore(file, 0.2);
+        assertTrue(quick.swap("k", null, "one", null));
+        Path held = dir.resolve(".vouch-revoked.lock");
+        Files.writeString(held, "held");
+        long started = System.nanoTime();
+        assertThrows(RuntimeException.class, () -> quick.swap("k", "one", "two", null));
+        assertTrue(System.nanoTime() - started < 5_000_000_000L);
+        Files.delete(held);
+        assertTrue(quick.swap("k", "one", "two", null));
+    }
+
     @Test
     void aLimitFileThatWentAwayRefuses(@TempDir Path dir) throws Exception {
         Path file = dir.resolve("limits.json");

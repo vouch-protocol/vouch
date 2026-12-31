@@ -54,6 +54,8 @@ keys = {
     assistant.did: car_kp.public_key_jwk,
     parking_agent.did: park_kp.public_key_jwk,
 }
+# Each of them signs with two keys. This is the second one, ML-DSA.
+mldsa_keys = {s.did: s.public_key_mldsa_multikey() for s in (owner, assistant, parking_agent)}
 
 # 1. A budget for the AI assistant: 60 per payment, 120 a day, three uses only.
 budget = budgets.build_budget_credential(
@@ -65,7 +67,10 @@ budget = budgets.build_budget_credential(
     scope=["charging", "parking", "tolls"],
 )
 wallet = budgets.BudgetVerifier(
-    budget, public_key=owner_kp.public_key_jwk, agent_did=assistant.did
+    budget,
+    public_key=owner_kp.public_key_jwk,
+    mldsa_public_key=mldsa_keys[owner.did],
+    agent_did=assistant.did,
 )
 charger = "did:web:charging-network.example"
 for label, amount, scope in (
@@ -101,7 +106,13 @@ chain = [link1, link2]
 scope = {"action": "book-parking", "target": "city-centre", "resource": "garage-north"}
 
 def check(label, ctx, used_chain=chain):
-    r = verify_capability(used_chain, keys.get, {**scope, **ctx}, root_issuer=owner.did)
+    r = verify_capability(
+        used_chain,
+        keys.get,
+        {**scope, **ctx},
+        root_issuer=owner.did,
+        mldsa_key_resolver=mldsa_keys.get,
+    )
     print(f"2. {label}:", "allowed" if r is None else f"refused ({r})")
 
 check("book 18 EUR at 10:00", {"amount": 18, "hour": 10})
@@ -165,7 +176,7 @@ python examples/autonomous_vehicles/12_in_car_assistant.py
 ## Good to know
 
 - Run the budget verifier where every payment passes, so daily and monthly totals cover all payees.
-- A limit for one payee limits that payee only, so set a daily limit too. To keep the totals over a restart, give the verifier `store=FileLimitStore("/var/lib/assistant/limits.db")` (from `vouch.limit_store`), with the file's full path.
+- A limit for one payee limits that payee only, so set a daily limit too. To keep the totals over a restart, give the verifier `store=FileLimitStore("/var/lib/assistant/limits.json")` (from `vouch.limit_store`), with the file's full path.
 - The verifier supplies context values such as `hour` from its own clock and its own records, never from the request.
 - `vouch.delegate` and `vouch.sign_intent` give the same narrowing for agent tool calls, and `vouch.AuditTrail` keeps a hash-chained record of what the AI assistant did, checked against a signed head.
 - The AI assistant has its own DID, separate from the car's driving identity, so a verifier can always tell a request from the AI assistant apart from a driving decision.

@@ -1638,6 +1638,146 @@
           "file": "sdks/dotnet/VouchCore/Heartbeat.cs"
         },
         {
+          "name": "HttpCall",
+          "kind": "class",
+          "summary": "One HTTP request, as your server received it (new in 5.1.0).",
+          "members": [
+            {
+              "signature": "public required string Method",
+              "summary": "\"GET\", \"POST\" and so on."
+            },
+            {
+              "signature": "public required string Scheme",
+              "summary": "\"http\" or \"https\"."
+            },
+            {
+              "signature": "public required string Target",
+              "summary": "The path and query as the client sent them, such as \"/items?page=2\". In ASP.NET Core, that is context.Features.Get&lt;IHttpRequestFeature&gt;()!.RawTarget. Do not build it from PathBase and Path: those are decoded, so a \"?\" that the client wrote as \"%3F\" would start the query in another place."
+            },
+            {
+              "signature": "public string? RoutePath",
+              "summary": "The path your router matched, decoded: context.Request.Path.Value in ASP.NET Core. It must be the end of the path in `Target`, or the request is refused. Give it, so that a target that names another path than the one your router took is found."
+            },
+            {
+              "signature": "public IReadOnlyList<KeyValuePair<string, string>> Headers",
+              "summary": "Every header line, in order."
+            },
+            {
+              "signature": "public (string Host, int Port)? Server",
+              "summary": "Your server's own host and port, for a request with no Host header."
+            },
+            {
+              "signature": "public Func<int, byte[]?>? ReadBody",
+              "summary": "Reads the request body: give it at most the number of bytes asked for, plus one more when there is more, and an empty array when the request has no body. Return null, or throw, when the body cannot be read, or something read it before the guard: the request is then refused. Without it, a request that needs its body or says it has one is refused. Give it for every method: over HTTP/2 a GET can have a body that its headers do not mention, and the guard cannot see it."
+            },
+            {
+              "signature": "public IReadOnlyList<byte[]>? PeerCertificate",
+              "summary": "The client certificate your TLS layer verified, in DER, leaf first. A guard with `GuardOptions.PeerCertificate` reads the caller's workload from it, and from nothing else."
+            }
+          ],
+          "file": "sdks/dotnet/VouchCore/HttpGuard.cs",
+          "newIn": "5.1.0"
+        },
+        {
+          "name": "HttpRoute",
+          "kind": "class",
+          "summary": "What one route asks of a request (new in 5.1.0).",
+          "members": [
+            {
+              "signature": "public HttpRoute(string action)",
+              "summary": "A route whose requests need a credential for action."
+            },
+            {
+              "signature": "public string Action",
+              "summary": "What a credential must name."
+            },
+            {
+              "signature": "public string? Resource",
+              "summary": "What the route acts on, such as \"reports\" or \"reports/{name}\". Leave it out to bind the method, the URL and, for a method that carries one, the body."
+            },
+            {
+              "signature": "public IReadOnlyDictionary<string, string> Parameters",
+              "summary": "The route's path parameters."
+            },
+            {
+              "signature": "public bool BindBody",
+              "summary": "Whether the default resource binds the body."
+            },
+            {
+              "signature": "public string? Amount",
+              "summary": "What the request spends. \"total\" is the path parameter of that name in `Parameters`, or else a member of the JSON body, or a query parameter on a GET. To say the place yourself, write \"path:total\", \"body:total\" or \"query:total\". Take it in the handler with [FromRoute], [FromBody] or [FromQuery], so that no other place can say another one."
+            },
+            {
+              "signature": "public bool BodyHasNoAmount",
+              "summary": "Whether the handler never takes the amount from the body. Set it on a route with its amount in the URL that takes a body the guard cannot look into, such as an upload. Such a body is refused otherwise. A plain name is then a path parameter only. With \"body:total\" it changes nothing."
+            },
+            {
+              "signature": "public bool PathOnly",
+              "summary": "Whether the handler takes its path parameters from the path alone, with [FromRoute]. An MVC action without it takes a form field of the same name first. So the guard reads the fields of a form or an upload, and refuses one where a field named in `Resource` has another value than the path, or where it cannot read a field's name. A photo or another file is fine. The whole upload has to fit in the policy's credential.maxBytes. Set this when every path parameter has [FromRoute]: the guard then does not look into the form for this."
+            },
+            {
+              "signature": "public string Header",
+              "summary": "The header that carries the credential."
+            },
+            {
+              "signature": "public string LivePassHeader",
+              "summary": "The header that carries a LivePass."
+            }
+          ],
+          "file": "sdks/dotnet/VouchCore/HttpGuard.cs",
+          "newIn": "5.1.0"
+        },
+        {
+          "name": "HttpDecision",
+          "kind": "class",
+          "summary": "The answer on one request (new in 5.1.0).",
+          "members": [
+            {
+              "signature": "public Decision Decision",
+              "summary": "The guard's answer."
+            },
+            {
+              "signature": "public bool Allowed",
+              "summary": "Whether the handler may run."
+            },
+            {
+              "signature": "public int Status",
+              "summary": "200 when allowed, else 401, 403, 413 or 503."
+            },
+            {
+              "signature": "public string ContentType",
+              "summary": "The type of `Body`. Empty when allowed."
+            },
+            {
+              "signature": "public string Body",
+              "summary": "The refusal to send back, as JSON text. Empty when allowed."
+            },
+            {
+              "signature": "public byte[]? RequestBody",
+              "summary": "The bytes that were checked, when the guard read the body. Give these to the handler."
+            }
+          ],
+          "file": "sdks/dotnet/VouchCore/HttpGuard.cs",
+          "newIn": "5.1.0"
+        },
+        {
+          "name": "HttpGuard",
+          "kind": "class",
+          "summary": "Checks an HTTP request before its handler runs (new in 5.1.0).\n\nvar http = new HttpGuard(gate); HttpDecision d = http.Check(new HttpCall { Method = ..., Scheme = ..., Target = rawTarget, Headers = lines, ReadBody = max => ... }, new HttpRoute(\"charge\") { Amount = \"body:total\" }); if (!d.Allowed) return Results.Text(d.Body, d.ContentType, statusCode: d.Status);",
+          "members": [
+            {
+              "signature": "public HttpGuard(Guard guard)",
+              "summary": "A checker over guard."
+            },
+            {
+              "signature": "public HttpDecision Check(HttpCall call, HttpRoute route)",
+              "summary": "Whether call may run. It never throws for what a request holds: that is a refusal."
+            }
+          ],
+          "file": "sdks/dotnet/VouchCore/HttpGuard.cs",
+          "newIn": "5.1.0"
+        },
+        {
           "name": "Job",
           "kind": "class",
           "summary": "Job cards: one owner-signed grant for a whole job.\n\nYou give your agent one prompt. A job card says what the agent, and every helper it makes, is free to do, may do only so many times, and must ask you about first. You sign it once, with `AgentIdentity.JobCard`. Every call goes through a guard (`GuardOptions.JobStore`), which checks it against the card and counts it in one place (`IJobStore`), so the whole family shares one set of limits. Every rule is the core's, so .NET decides exactly as Python, TypeScript and the other SDKs do. This class only hands JSON text to the core.\n\n<example>\n\nvar store = new MemoryJobStore(); string card = owner.JobCard(\"Look up 20 customers\", new JobCardOptions { To = agent.Did, Tools = \"\"\"[{\"name\":\"crm_lookup\",\"arguments\":[\"customer_id\"]}]\"\"\", Target = \"acme-dev\", Store = store, Approve = (screen, body) => ShowAndAsk(screen), }); string resource = Job.CallResource(cardId, \"\"\"{\"customer_id\":\"C1\"}\"\"\");\n\n</example>",
@@ -2033,11 +2173,12 @@
         {
           "name": "FileLimitStore",
           "kind": "class",
-          "summary": "An `ILimitStore` in one file, so the records survive a restart (new in 5.0.0). Several programs on one computer can share the file: this SDK and the others that use the Vouch Protocol core's file store (Python keeps its own database file, so give it another one). A file that is not there is made on the first write, for its owner alone. A file that other users may change, or that cannot be read, is an error, which a limit answers with a refusal. It keeps every record. A program keeps to the file it used: one that went away, or a folder put in its folder's place, is refused. On Windows the owner and access list are checked, and a new file is for your user alone.",
+          "summary": "An `ILimitStore` in one file, so the records survive a restart (new in 5.0.0). Several programs on one computer can share the file: this SDK and every other Vouch Protocol SDK, Python and TypeScript too (new in 5.1.0), keep it the same way. A file that is not there is made on the first write, for its owner alone. A file that other users may change, or that cannot be read, is an error, which a limit answers with a refusal. It keeps every record. A program keeps to the file it used: one that went away, another file or folder put in its place, or one in which a count is missing or went back, is refused. On Windows the owner and access list are checked, and a new file is for your user alone. A change waits up to waitSeconds for another program that is changing the file, and then fails, writing nothing, which a limit answers with a refusal.",
           "members": [
             {
-              "signature": "public FileLimitStore(string path)",
-              "summary": "The records in this file."
+              "signature": "public FileLimitStore(string path, double waitSeconds = 10)",
+              "summary": "The records in this file.",
+              "newIn": "5.1.0"
             },
             {
               "signature": "public string? Read(string key)",
@@ -5981,7 +6122,7 @@
           "file": "sdks/dotnet/VouchCore/VouchRobotics.cs"
         }
       ],
-      "memberCount": 1182,
+      "memberCount": 1208,
       "undocumented": 203
     },
     {
@@ -6851,11 +6992,16 @@
         {
           "name": "FileLimitStore",
           "kind": "class",
-          "summary": "A `LimitStore` in one file, so the records survive a restart (new in 5.0.0). Several programs on one computer can share the file: this SDK and the others that use the Vouch Protocol core's file store (Python keeps its own database file, so give it another one). Give the file's full path. A file that is not there is made on the first write, for its owner alone. A file that other users may change, or that cannot be read, is an error, which a limit answers with a refusal. It keeps every record. A program keeps to the file it used: one that went away, or a folder put in its folder's place, is refused. On Windows the owner and access list are checked, and a new file is for your user alone.",
+          "summary": "A `LimitStore` in one file, so the records survive a restart (new in 5.0.0). Several programs on one computer can share the file: this SDK and every other Vouch Protocol SDK, Python and TypeScript too (new in 5.1.0), keep it the same way. Give the file's full path. A file that is not there is made on the first write, for its owner alone. A file that other users may change, or that cannot be read, is an error, which a limit answers with a refusal. It keeps every record. A program keeps to the file it used: one that went away, another file or folder put in its place, or one in which a count is missing or went back, is refused. On Windows the owner and access list are checked, and a new file is for your user alone. A change waits up to `waitSeconds` (ten when not given) for another program that is changing the file, and then fails, writing nothing, which a limit answers with a refusal.",
           "members": [
             {
               "signature": "public FileLimitStore(Path path)",
               "summary": "The records in this file."
+            },
+            {
+              "signature": "public FileLimitStore(Path path, double waitSeconds)",
+              "summary": "The records in this file, with changes that wait up to `waitSeconds` (new in 5.1.0).",
+              "newIn": "5.1.0"
             },
             {
               "signature": "public String read(String key)",
@@ -7315,6 +7461,138 @@
             }
           ],
           "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/HeartbeatSession.java"
+        },
+        {
+          "name": "HttpCall",
+          "kind": "class",
+          "summary": "One HTTP request, as your server received it (new in 5.1.0).",
+          "members": [
+            {
+              "signature": "public interface Body",
+              "summary": "Reads the request body."
+            },
+            {
+              "signature": "public HttpCall(String method, String scheme, String target)",
+              "summary": "path from `getRequestURI()`, which holds the context path, and never from `getPathInfo()`"
+            },
+            {
+              "signature": "public HttpCall header(String name, String value)",
+              "summary": "Adds one header line. Call it once for each line, in order."
+            },
+            {
+              "signature": "public HttpCall routePath(String path)",
+              "summary": "The path your router matched, decoded, when it may differ from the target. It must be the end of the target's path, or the request is refused."
+            },
+            {
+              "signature": "public HttpCall server(String host, int port)",
+              "summary": "Your server's own host and port, for a request with no Host header."
+            },
+            {
+              "signature": "public HttpCall body(Body reader)",
+              "summary": "How to read the body. Give an empty array when the request has none. Without a reader, a request that needs its body or says it has one is refused. Give a reader for every method: over HTTP/2 a GET can have a body that its headers do not mention, and the guard cannot see it."
+            },
+            {
+              "signature": "public HttpCall peerCertificate(List<byte[]> chain)",
+              "summary": "The client certificate your TLS layer verified, in DER, leaf first. A guard with `Guard.Options#peerCertificate` reads the caller's workload from it, and from nothing else."
+            }
+          ],
+          "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/HttpCall.java",
+          "newIn": "5.1.0"
+        },
+        {
+          "name": "HttpDecision",
+          "kind": "class",
+          "summary": "The answer on one request (new in 5.1.0).",
+          "members": [
+            {
+              "signature": "public boolean allowed()",
+              "summary": "Whether the handler may run."
+            },
+            {
+              "signature": "public Decision decision()",
+              "summary": "The guard's answer."
+            },
+            {
+              "signature": "public int status()",
+              "summary": "200 when allowed, else 401, 403, 413 or 503."
+            },
+            {
+              "signature": "public String contentType()",
+              "summary": "The type of `#body()`. Empty when allowed."
+            },
+            {
+              "signature": "public String body()",
+              "summary": "The refusal to send back, as JSON text. Empty when allowed."
+            },
+            {
+              "signature": "public byte[] requestBody()",
+              "summary": "The bytes that were checked, when the guard read the body, else null. Give these to the handler."
+            }
+          ],
+          "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/HttpDecision.java",
+          "newIn": "5.1.0"
+        },
+        {
+          "name": "HttpGuard",
+          "kind": "class",
+          "summary": "Checks an HTTP request before its handler runs (new in 5.1.0).\n\nThe request is read by the core, the same way in every language: the host, the path, the query and the body are checked, and what your router could read another way is refused.",
+          "members": [
+            {
+              "signature": "public HttpGuard(Guard guard)",
+              "summary": ""
+            },
+            {
+              "signature": "public HttpDecision check(HttpCall call, HttpRoute route)",
+              "summary": "Whether `call` may run on `route`. What goes wrong is a refusal."
+            }
+          ],
+          "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/HttpGuard.java",
+          "newIn": "5.1.0"
+        },
+        {
+          "name": "HttpRoute",
+          "kind": "class",
+          "summary": "What one route asks of a request (new in 5.1.0).",
+          "members": [
+            {
+              "signature": "public HttpRoute(String action)",
+              "summary": ""
+            },
+            {
+              "signature": "public HttpRoute resource(String template)",
+              "summary": "What the route acts on, such as `reports` or `reports/{name`}. Leave it out to bind the method, the URL and, for a method that carries one, the body."
+            },
+            {
+              "signature": "public HttpRoute param(String name, String value)",
+              "summary": "One of the route's path parameters."
+            },
+            {
+              "signature": "public HttpRoute bindBody(boolean bind)",
+              "summary": "Whether the default resource binds the body."
+            },
+            {
+              "signature": "public HttpRoute amount(String name)",
+              "summary": "What the request spends. `total` is the path parameter you gave with `#param`, or else a member of the JSON body, or a query parameter on a GET. To say the place yourself, write `path:total`, `body:total` or `query:total`. For the query, the handler reads the query itself, and not `getParameter`, which looks into a form too."
+            },
+            {
+              "signature": "public HttpRoute bodyHasNoAmount(boolean none)",
+              "summary": "Whether the handler never takes the amount from the body. Set it on a route with its amount in the URL that takes a body the guard cannot look into, such as an upload. Such a body is refused otherwise. A plain name is then a path parameter only. With `body:total` it changes nothing."
+            },
+            {
+              "signature": "public HttpRoute pathOnly(boolean only)",
+              "summary": "Whether the handler takes its path parameters from the path alone, with `@PathVariable` in Spring. When Spring fills an object from a request, a query or form field comes before the path parameter of the same name. So the guard reads the fields of a query, a form or an upload, and refuses one where a field named in `#resource` has another value than the path, or where it cannot read a field's name. A photo or another file is fine. The whole upload has to fit in the policy's `credential.maxBytes`. Set this when the handler reads only the path: the guard then does not look into them for this."
+            },
+            {
+              "signature": "public HttpRoute header(String name)",
+              "summary": "The header that carries the credential."
+            },
+            {
+              "signature": "public HttpRoute livePassHeader(String name)",
+              "summary": "The header that carries a LivePass."
+            }
+          ],
+          "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/HttpRoute.java",
+          "newIn": "5.1.0"
         },
         {
           "name": "InputLevels",
@@ -12275,8 +12553,8 @@
           "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/VouchTransport.java"
         }
       ],
-      "memberCount": 1356,
-      "undocumented": 123
+      "memberCount": 1381,
+      "undocumented": 125
     },
     {
       "id": "swift",
@@ -13666,6 +13944,146 @@
           "file": "sdks/swift/Sources/VouchCore/Heartbeat.swift"
         },
         {
+          "name": "HttpCall",
+          "kind": "struct",
+          "summary": "One HTTP request, as your server received it (new in 5.1.0).",
+          "members": [
+            {
+              "signature": "public var method: String",
+              "summary": "`\"GET\"`, `\"POST\"` and so on."
+            },
+            {
+              "signature": "public var scheme: String",
+              "summary": "`\"http\"` or `\"https\"`."
+            },
+            {
+              "signature": "public var target: String",
+              "summary": "The path and query as the client sent them, such as `\"/items?page=2\"`. Behind a router that takes a prefix off, still the whole path."
+            },
+            {
+              "signature": "public var routePath: String?",
+              "summary": "The path your router matched, decoded, when it may differ from `target`. It must be the end of the target's path, or the request is refused."
+            },
+            {
+              "signature": "public var headers: [(name: String, value: String)]",
+              "summary": "Every header line, in order."
+            },
+            {
+              "signature": "public var server: (host: String, port: Int)?",
+              "summary": "Your server's own host and port, for a request with no `Host` header."
+            },
+            {
+              "signature": "public var readBody: ((Int) throws -> Data?)?",
+              "summary": "Reads the body: give at most `max` bytes, plus one more when there is more, and empty data when the request has no body. Give nil, or throw, when the body cannot be read, or something read it before the guard: the request is then refused. Without it, a request that needs its body or says it has one is refused. Give it for every method: over HTTP/2 a GET can have a body that its headers do not mention, and the guard cannot see it."
+            },
+            {
+              "signature": "public var peerCertificate: [Data]?",
+              "summary": "The client certificate your TLS layer verified, in DER, leaf first. A guard with a `peerCertificate` reader reads the caller's workload from it, and from nothing else."
+            },
+            {
+              "signature": "public init(method: String, scheme: String, target: String, routePath: String? = nil, headers: [(name: String, value: String)] = [], server: (host: String, port: Int)? = nil, readBody: ((Int) throws -> Data?)? = nil, peerCertificate: [Data]? = nil)",
+              "summary": ""
+            }
+          ],
+          "file": "sdks/swift/Sources/VouchCore/HttpGuard.swift",
+          "newIn": "5.1.0"
+        },
+        {
+          "name": "HttpRoute",
+          "kind": "struct",
+          "summary": "What one route asks of a request (new in 5.1.0).",
+          "members": [
+            {
+              "signature": "public var action: String",
+              "summary": "What a credential must name."
+            },
+            {
+              "signature": "public let resource: String?",
+              "summary": "What the route acts on, such as `\"reports\"` or `\"reports/{name}\"`. Nil binds the method, the URL and, for a method that carries one, the body."
+            },
+            {
+              "signature": "public var params: [String: String]",
+              "summary": "The route's path parameters."
+            },
+            {
+              "signature": "public var bindBody: Bool",
+              "summary": "Whether the default resource binds the body."
+            },
+            {
+              "signature": "public let amount: String?",
+              "summary": "What the request spends. `\"total\"` is the path parameter of that name in `params`, or else a member of the JSON body, or a query parameter on a GET. To say the place yourself, write `\"path:total\"`, `\"body:total\"` or `\"query:total\"`. Read it there and nowhere else in the handler."
+            },
+            {
+              "signature": "public var bodyHasNoAmount: Bool",
+              "summary": "Whether the handler never takes the amount from the body. Set it on a route with its amount in the URL that takes a body the guard cannot look into, such as an upload. Such a body is refused otherwise. A plain name is then a path parameter only. With `\"body:total\"` it changes nothing."
+            },
+            {
+              "signature": "public var header: String",
+              "summary": "The header that carries the credential."
+            },
+            {
+              "signature": "public var livePassHeader: String",
+              "summary": "The header that carries a LivePass."
+            },
+            {
+              "signature": "public init(action: String, resource: String? = nil, params: [String: String] = [:], bindBody: Bool = true, amount: String? = nil, bodyHasNoAmount: Bool = false, header: String = \"Vouch-Credential\", livePassHeader: String = \"Vouch-Live-Pass\") throws",
+              "summary": "Throws when the route could not work, such as with the resource `\"files/{path...}\"`."
+            }
+          ],
+          "file": "sdks/swift/Sources/VouchCore/HttpGuard.swift",
+          "newIn": "5.1.0"
+        },
+        {
+          "name": "HttpDecision",
+          "kind": "struct",
+          "summary": "The answer on one request (new in 5.1.0).",
+          "members": [
+            {
+              "signature": "public let decision: Decision",
+              "summary": "The guard's answer."
+            },
+            {
+              "signature": "public let status: Int",
+              "summary": "200 when allowed, else 401, 403, 413 or 503."
+            },
+            {
+              "signature": "public let contentType: String",
+              "summary": "The type of `body`. Empty when allowed."
+            },
+            {
+              "signature": "public let body: String",
+              "summary": "The refusal to send back, as JSON text. Empty when allowed."
+            },
+            {
+              "signature": "public let requestBody: Data?",
+              "summary": "The bytes that were checked, when the guard read the body. Give these to the handler."
+            },
+            {
+              "signature": "public var allowed: Bool",
+              "summary": "Whether the handler may run."
+            }
+          ],
+          "file": "sdks/swift/Sources/VouchCore/HttpGuard.swift",
+          "newIn": "5.1.0"
+        },
+        {
+          "name": "HttpGuard",
+          "kind": "struct",
+          "summary": "Checks an HTTP request before its handler runs (new in 5.1.0).\n\nlet http = HttpGuard(gate) let d = http.check(call, try HttpRoute(action: \"charge\", amount: \"body:total\")) guard d.allowed else { return respond(d.status, d.contentType, d.body) }\n\nThe request is read by the core, the same way in every language: the host, the path, the query and the body are checked, and what your router could read another way is refused.",
+          "members": [
+            {
+              "signature": "public init(_ gate: Guard)",
+              "summary": ""
+            },
+            {
+              "signature": "public func check(_ call: HttpCall, _ route: HttpRoute) -> HttpDecision",
+              "summary": "Whether `call` may run on `route`. It never throws: what goes wrong is a refusal."
+            }
+          ],
+          "file": "sdks/swift/Sources/VouchCore/HttpGuard.swift",
+          "newIn": "5.1.0"
+        },
+        {
           "name": "Job",
           "kind": "enum",
           "summary": "The job card rules of the Rust core, and the resource a call under a card signs.",
@@ -14021,15 +14439,21 @@
         {
           "name": "FileLimitStore",
           "kind": "struct",
-          "summary": "The records in one file, so they survive a restart. Several programs on one computer can share it. Give its full path. It keeps every record. A program keeps to the file it used: one that went away, or a folder put in its folder's place, is refused.",
+          "summary": "The records in one file, so they survive a restart. Several programs on one computer can share it. Give its full path. It keeps every record. A program keeps to the file it used: one that went away, another file or folder put in its place, or one in which a count is missing or went back, is refused.",
           "members": [
             {
               "signature": "public let path: String",
               "summary": ""
             },
             {
-              "signature": "public init(_ path: String)",
-              "summary": ""
+              "signature": "public let waitSeconds: Double",
+              "summary": "How long a change waits for another program that is changing the file, from 0 to 86400 seconds. A change still waiting then fails, writing nothing. A wait outside that makes every change fail. New in 5.1.0.",
+              "newIn": "5.1.0"
+            },
+            {
+              "signature": "public init(_ path: String, waitSeconds: Double = 10)",
+              "summary": "",
+              "newIn": "5.1.0"
             },
             {
               "signature": "public func read(_ key: String) throws -> String?",
@@ -17863,8 +18287,8 @@
           "file": "sdks/swift/Sources/VouchCore/VouchRobotics.swift"
         }
       ],
-      "memberCount": 1090,
-      "undocumented": 289
+      "memberCount": 1117,
+      "undocumented": 291
     }
   ],
   "released": {

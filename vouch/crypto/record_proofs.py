@@ -1,32 +1,23 @@
 """How every signed record is signed, and the one check of whose record it is.
 
-A record carries an Ed25519 proof (``eddsa-jcs-2022``). With
-``post_quantum=True`` it carries a second, separate ML-DSA proof over the same
-content. Each proof names a key of the party that signed it. The ML-DSA key a
-check uses is one you pin, or one from the party's DID document. A key that
-only the record names is no key.
+A record carries two separate proofs over the same content: Ed25519
+(``eddsa-jcs-2022``) and ML-DSA. Each proof names a key of the party that signed
+it, and a check needs that party's key for each. The ML-DSA key a check uses is
+one you pin, one of an identity you give, or one from the party's DID document.
+A key that only the record names is no key.
 
-What a check asks of the second proof is ``require_post_quantum``:
-
-* None (the default): with the signer's ML-DSA key given, both proofs must be
-  good, and a missing one is refused. With no key, a record with one proof is
-  checked with that, and the log says so. A record with two proofs is refused
-  (:data:`MLDSA_KEY_MISSING`): nothing could check the second.
-* True: both proofs, always.
-* False: the Ed25519 proof alone.
-
-A key that was found and not given (in a saved identity, a DID document or a
-status list) checks a second proof that is there, and none is asked for. A
-lookup that fails is a refusal (:data:`MLDSA_KEY_LOOKUP_FAILED`).
+A record made with an older version carries the Ed25519 proof alone. Such a record is made
+with ``post_quantum=False``, and read with ``require_post_quantum=False``: then
+the Ed25519 proof alone is checked, and a second one is not looked at.
 """
 
 from __future__ import annotations
 
 import logging
-import threading
-from collections import OrderedDict
 from datetime import datetime
-from typing import Any, Callable, Dict, List, Optional, Tuple, Type, Union
+from typing import Any, Callable, Dict, List, Optional, Tuple, Type
+
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
 from vouch.crypto import data_integrity, data_integrity_hybrid, multikey
 from vouch.crypto._proofcore import b64, proof_rules
@@ -45,37 +36,36 @@ MLDSA_KEY_LOOKUP_FAILED = "mldsa_key_lookup_failed"
 
 POST_QUANTUM_REASONS = (POST_QUANTUM_REQUIRED, MLDSA_KEY_MISSING, MLDSA_KEY_LOOKUP_FAILED)
 
-NOTE_ONE_SIGNATURE = (
-    "Vouch Protocol: only the Ed25519 signature of a record from {did} was checked. "
-    "Give the ML-DSA key of that DID to check both signatures."
+NOTE_POST_QUANTUM_REQUIRED = (
+    "Vouch Protocol: a record from {did} has one signature and needs two, so the record is "
+    "refused. Records made with an older version have one. To read them, use: {option}"
 )
-"""What the log says of a record that was taken on one signature. The core and
-the other languages use the same words."""
+"""What the log says of a refusal with :data:`POST_QUANTUM_REQUIRED`. ``option``
+is what the caller writes to read the record. The core and the other languages
+use the same words."""
 
 NOTE_MLDSA_KEY_MISSING = (
     "Vouch Protocol: a record from {did} has two signatures, and no ML-DSA key was given "
-    "for that DID, so the record is refused. Give its ML-DSA key to check both signatures."
+    "for that DID, so the record is refused. Give its ML-DSA key to check both signatures: the "
+    "signer prints it with vouch whoami --mldsa-key"
 )
 """What the log says of a refusal with :data:`MLDSA_KEY_MISSING`."""
 
-MAX_NOTED_DIDS = 1000
-"""How many signers :data:`NOTE_ONE_SIGNATURE` is remembered for. Past that the
-one noted longest ago is forgotten, and noted again when it is next seen."""
-
-_noted: "OrderedDict[str, None]" = OrderedDict()
-_noted_lock = threading.Lock()
+READ_ONE_SIGNATURE = "require_post_quantum=False"
+"""How a caller of the Python functions reads a record with one signature."""
 
 
 def sign_record(
     signer: Any,
     record: Dict[str, Any],
     *,
-    post_quantum: bool = False,
+    post_quantum: bool = True,
     created: Optional[datetime] = None,
     error: Type[Exception] = ValueError,
 ) -> Dict[str, Any]:
-    """A copy of ``record`` signed by ``signer`` with its Ed25519 key
-    (eddsa-jcs-2022), and with ``post_quantum=True`` with its ML-DSA key too.
+    """A copy of ``record`` signed by ``signer`` with both its keys, Ed25519
+    (eddsa-jcs-2022) and ML-DSA, or with ``post_quantum=False`` with the Ed25519
+    key alone.
 
     The Ed25519 proof works with in-process signers (raw Ed25519 key) and
     backend signers (a sign-callback whose key lives outside the process). The
@@ -122,6 +112,18 @@ def sign_record(
     )
 
 
+def need_keypair(did: str, post_quantum: Any, mldsa_keypair: Any, error: Type[Exception]) -> None:
+    """Refuse a signing call that takes its keys apart and got the Ed25519 one
+    alone, unless it was asked to sign with that one."""
+    if post_quantum is True and mldsa_keypair is None:
+        from vouch.signer import no_post_quantum_key
+
+        raise error(
+            f"{no_post_quantum_key(did)} This call takes the key as "
+            "mldsa_keypair=keys.mldsa_keypair()."
+        )
+
+
 def mldsa_raw(key: Any, name: str = "mldsa_public_key") -> Optional[bytes]:
     """An ML-DSA public key (raw bytes or a "u" Multikey) as raw bytes. None
     stays None.
@@ -135,7 +137,10 @@ def mldsa_raw(key: Any, name: str = "mldsa_public_key") -> Optional[bytes]:
         return None
     raw = _coerce_mldsa_public_key(key)
     if raw is None:
-        raise ValueError(f"{name} is not an ML-DSA public key (raw bytes or a 'u' Multikey)")
+        raise ValueError(
+            f"{name} must be an ML-DSA public key (raw bytes or a 'u' Multikey): this is "
+            "not a usable ML-DSA key"
+        )
     return raw
 
 
@@ -168,10 +173,62 @@ def pin_keys(pin: Any, name: str = "key") -> Tuple[Any, Optional[str]]:
     return pin.get("ed25519"), mldsa_multikey(pin.get("mldsa"), f"{name}: mldsa")
 
 
+def signer_keys(
+    given: Any, mldsa: Any = None, party: Any = None, *, name: str = "public_key"
+) -> Tuple[Any, Optional[str]]:
+    """The two keys to check a record with: the Ed25519 key, and the ML-DSA key
+    as a "u" Multikey or None. ``given`` is the signer's Ed25519 key in any form a
+    check takes, a pin (:func:`pin_keys`), or what names both keys: the signer
+    itself (a :class:`vouch.Signer` or a :class:`vouch.AgentIdentity`) or its DID
+    document (the keys it lists for assertions). ``mldsa`` is the ML-DSA key when
+    it is given on its own.
+
+    A signer or a document checks the records of its own DID only: with
+    ``party`` (the DID the record names) another DID, there is no key.
+
+    Raises:
+      ValueError: the pin has another member, or an ML-DSA key is not one.
+    """
+    from vouch.did.web import DIDDocument
+
+    own = mldsa_multikey(mldsa)
+    signer = getattr(given, "signer", given)
+    if callable(getattr(signer, "public_key_mldsa_multikey", None)):
+        if party is not None and signer.get_did() != party:
+            return None, None
+        if own is None:
+            try:
+                own = signer.public_key_mldsa_multikey()
+            except ValueError:  # it holds the Ed25519 key alone
+                own = None
+        return signer.get_public_key_jwk(), own
+    if isinstance(given, dict) and "verificationMethod" in given:
+        given = DIDDocument.from_json(given)
+    if isinstance(given, DIDDocument):
+        if party is not None and given.id != party:
+            return None, None
+        return _document_key(given, "Ed25519"), own or mldsa_multikey(
+            _document_key(given, "ML-DSA")
+        )
+    key, pinned = pin_keys(given, name)
+    return key, own or pinned
+
+
+def _document_key(document: Any, algorithm: str) -> Any:
+    """The first key of ``algorithm`` the DID document lists for assertions."""
+    for method in document.assertion_methods():
+        try:
+            raw = document.assertion_key(document.id, method, algorithm)
+        except ValueError:  # another kind of key, or one that may not sign
+            continue
+        return Ed25519PublicKey.from_public_bytes(raw) if algorithm == "Ed25519" else raw
+    return None
+
+
 def look_up_mldsa(
     resolver: Optional[Callable[[str], Any]],
     did: Any,
-    require_post_quantum: Optional[bool] = None,
+    require_post_quantum: bool,
 ) -> Tuple[Optional[str], Optional[str]]:
     """``(key, problem)``: the ML-DSA key ``resolver`` gives for ``did``, as a
     "u" Multikey, or None when it knows none. A resolver that raises, or
@@ -187,49 +244,21 @@ def look_up_mldsa(
         return None, MLDSA_KEY_LOOKUP_FAILED
 
 
-def check_rule(require_post_quantum: Any) -> Optional[bool]:
-    """``require_post_quantum``, which is None, True or False and nothing else."""
-    if (
-        require_post_quantum is None
-        or require_post_quantum is True
-        or require_post_quantum is False
-    ):
-        return require_post_quantum
-    raise ValueError("require_post_quantum is True, False or None")
+def check_rule(require_post_quantum: Any, name: str = "require_post_quantum") -> bool:
+    """``require_post_quantum`` (or ``name``), which is True or False and nothing else."""
+    if require_post_quantum is not True and require_post_quantum is not False:
+        raise ValueError(f"{name} is True or False")
+    return require_post_quantum
 
 
-def core_rule(require_post_quantum: Any, *, found: bool = False) -> Union[bool, str, None]:
-    """:func:`check_rule` as the core's ``requirePostQuantum``. ``found`` says
-    that the ML-DSA key was not given by the caller, so the second proof is
-    checked when it is there, and none is asked for."""
-    rule = check_rule(require_post_quantum)
-    return "whenPresent" if found and rule is None else rule
-
-
-def note(
-    problem: Optional[str],
-    record: Any,
-    party: Any,
-    *,
-    require_post_quantum: Optional[bool] = None,
-) -> Optional[str]:
-    """Say in the log what the check of ``record`` left open, and give its
-    ``problem`` back: :data:`NOTE_ONE_SIGNATURE` once for each signer, and
-    :data:`NOTE_MLDSA_KEY_MISSING` for each refusal. Nothing for a caller that
-    asked for the Ed25519 proof alone."""
-    if require_post_quantum is False:
-        return problem
+def note(problem: Optional[str], party: Any, *, option: str = READ_ONE_SIGNATURE) -> Optional[str]:
+    """Say in the log what to do about a record refused for its second
+    signature, and give its ``problem`` back. ``option`` is how this caller
+    reads a record with one signature."""
     if problem == MLDSA_KEY_MISSING:
         logger.warning(NOTE_MLDSA_KEY_MISSING.format(did=_shown(party)))
-    elif (
-        problem is None
-        and require_post_quantum is None
-        and isinstance(party, str)
-        and isinstance(record, dict)
-        and not isinstance(record.get("proof"), list)
-        and _first_time(party)
-    ):
-        logger.warning(NOTE_ONE_SIGNATURE.format(did=_shown(party)))
+    elif problem == POST_QUANTUM_REQUIRED:
+        logger.warning(NOTE_POST_QUANTUM_REQUIRED.format(did=_shown(party), option=option))
     return problem
 
 
@@ -239,30 +268,14 @@ def _shown(did: Any) -> str:
     return "".join(c if c.isprintable() else "?" for c in text[:256])
 
 
-def _first_time(did: str) -> bool:
-    with _noted_lock:
-        if did in _noted:
-            return False
-        _noted[did] = None
-        if len(_noted) > MAX_NOTED_DIDS:
-            _noted.popitem(last=False)
-        return True
-
-
-def one_proof_is_enough(
-    record: Any,
-    mldsa: Optional[str],
-    require_post_quantum: Optional[bool],
-    *,
-    found: bool = False,
-) -> bool:
-    """True when ``record`` carries one proof and nothing asks for a second:
-    no ML-DSA key was given for its signer, or the caller asked for the Ed25519
-    proof alone. For a check with rules of its own on who the proof names."""
-    if not isinstance(record, dict) or not isinstance(record.get("proof"), dict):
-        return False
-    return require_post_quantum is False or (
-        require_post_quantum is None and (mldsa is None or found)
+def one_proof_is_enough(record: Any, require_post_quantum: bool) -> bool:
+    """True when ``record`` carries one proof and the caller asked for the
+    Ed25519 proof alone. For a check with rules of its own on who the proof
+    names."""
+    return (
+        not require_post_quantum
+        and isinstance(record, dict)
+        and isinstance(record.get("proof"), dict)
     )
 
 
@@ -272,15 +285,15 @@ def record_problem(
     public_key: Any,
     *,
     mldsa_public_key: Any = None,
-    require_post_quantum: Optional[bool] = None,
-    found: bool = False,
+    require_post_quantum: bool = True,
     lone_names_party: bool = True,
+    option: str = READ_ONE_SIGNATURE,
 ) -> Optional[str]:
     """Why ``record`` is not one ``party`` (a DID) signed, or None when it is.
 
     ``public_key`` is the party's Ed25519 key object, and ``mldsa_public_key``
-    its ML-DSA key (raw bytes or a "u" Multikey). ``found`` says the ML-DSA key
-    was found and not given by the caller. ``lone_names_party=False`` is for the
+    its ML-DSA key (raw bytes or a "u" Multikey). ``option`` is how the caller
+    reads a record with one signature. ``lone_names_party=False`` is for the
     record types whose lone Ed25519 proof is checked with ``public_key``
     whatever key name it gives, as they always were. Two proofs always name the
     party. The answers are the core's:
@@ -289,23 +302,28 @@ def record_problem(
     :data:`MLDSA_KEY_MISSING`.
 
     Raises:
-      ValueError: ``require_post_quantum`` is not None, True or False, or
+      ValueError: ``require_post_quantum`` is not True or False, or
         ``mldsa_public_key`` is not an ML-DSA public key. What the record holds
         never raises.
     """
-    rule = core_rule(require_post_quantum, found=found)
-    mldsa = mldsa_multikey(mldsa_public_key)
-    lone = one_proof_is_enough(record, mldsa, require_post_quantum, found=found)
+    both, mldsa = check_rule(require_post_quantum), mldsa_multikey(mldsa_public_key)
+    lone = one_proof_is_enough(record, both)
     try:
         if lone and not lone_names_party and public_key is not None:
             good = data_integrity.verify_proof(record, public_key)
             problem = None if good else "proof_invalid"
         else:
-            problem = _problem("recordProblem", record, party, public_key, mldsa, rule)
+            problem = _problem("recordProblem", record, party, public_key, mldsa, both)
     except (ValueError, TypeError, RecursionError):
         # The record has no canonical form, so nothing can have signed it.
         problem = "proof_malformed"
-    return note(problem, record, party, require_post_quantum=require_post_quantum)
+    return note(problem, party, option=option)
+
+
+def second_signature(problem: Optional[str], general: str) -> str:
+    """The reason a check gives for ``problem``: what the second signature lacks,
+    or the check's own ``general`` reason."""
+    return problem if problem is not None and problem in POST_QUANTUM_REASONS else general
 
 
 def issuer_problem(
@@ -313,23 +331,25 @@ def issuer_problem(
     public_key: Any,
     *,
     mldsa_public_key: Any = None,
-    require_post_quantum: Optional[bool] = None,
-    found: bool = False,
+    require_post_quantum: bool = True,
     lone_names_party: bool = True,
 ) -> Optional[str]:
     """:func:`record_problem` for a credential its ``issuer`` signed.
-    ``public_key`` is an Ed25519 key object, Multikey or JWK; one that is not
-    an Ed25519 public key gives ``proof_missing``: nothing checks the record."""
+    ``public_key`` is what :func:`signer_keys` reads: an Ed25519 key object,
+    Multikey or JWK, both keys as a pin, or the issuer's own identity. One that
+    holds no Ed25519 public key gives ``proof_missing``: nothing checks the
+    record."""
     from vouch.verifier import _coerce_ed25519_public_key
 
     issuer = credential.get("issuer") if isinstance(credential, dict) else None
+    issuer = issuer.get("id") if isinstance(issuer, dict) else issuer
+    key, mldsa = signer_keys(public_key, mldsa_public_key, issuer)
     return record_problem(
         credential,
-        issuer.get("id") if isinstance(issuer, dict) else issuer,
-        None if public_key is None else _coerce_ed25519_public_key(public_key),
-        mldsa_public_key=mldsa_public_key,
+        issuer,
+        None if key is None else _coerce_ed25519_public_key(key),
+        mldsa_public_key=mldsa,
         require_post_quantum=require_post_quantum,
-        found=found,
         lone_names_party=lone_names_party,
     )
 
@@ -340,8 +360,8 @@ def signature_problem(
     public_key: Any,
     *,
     mldsa_public_key: Any = None,
-    require_post_quantum: Optional[bool] = None,
-    found: bool = False,
+    require_post_quantum: bool = True,
+    option: str = READ_ONE_SIGNATURE,
 ) -> Optional[str]:
     """:func:`record_problem` for a caller that asks on its own whether the
     Ed25519 proof names a key of ``party``.
@@ -349,10 +369,9 @@ def signature_problem(
     Raises:
       ValueError: as :func:`record_problem`, or the record has no canonical
         form."""
-    rule = core_rule(require_post_quantum, found=found)
-    mldsa = mldsa_multikey(mldsa_public_key)
-    problem = _problem("signatureProblem", record, party, public_key, mldsa, rule)
-    return note(problem, record, party, require_post_quantum=require_post_quantum)
+    both, mldsa = check_rule(require_post_quantum), mldsa_multikey(mldsa_public_key)
+    problem = _problem("signatureProblem", record, party, public_key, mldsa, both)
+    return note(problem, party, option=option)
 
 
 def _problem(
@@ -361,7 +380,7 @@ def _problem(
     party: Any,
     public_key: Any,
     mldsa: Optional[str],
-    rule: Union[bool, str, None],
+    both: bool,
 ) -> Optional[str]:
     if public_key is None or not isinstance(record, dict):
         return "proof_missing"
@@ -371,5 +390,5 @@ def _problem(
         party=party if isinstance(party, str) else None,
         publicKey=b64(raw_public_key(public_key)),
         mldsaPublicKey=mldsa,
-        requirePostQuantum=rule,
+        requirePostQuantum=both,
     )["problem"]

@@ -79,7 +79,7 @@ def _coerce(
     subject: str,
     allow_unsigned: bool,
     mldsa_public_key: Any,
-    require_post_quantum: Optional[bool],
+    require_post_quantum: bool,
 ) -> "tuple[Optional[float], Dict[str, float], List[str]]":
     """Return (composite, dimensions, failures-from-snapshot-checks)."""
     if isinstance(value, ReputationScore):
@@ -147,7 +147,7 @@ def evaluate_reputation(
     at: Optional[datetime] = None,
     allow_unsigned: bool = False,
     mldsa_public_key: Any = None,
-    require_post_quantum: Optional[bool] = None,
+    require_post_quantum: bool = True,
 ) -> ReputationDecision:
     """Decide whether a reputation meets a policy for one subject.
 
@@ -167,10 +167,10 @@ def evaluate_reputation(
         allow_unsigned: Accept a plain ``{"composite": ..., "dimensions": ...}``
             dict. Off by default because nothing signs such a dict.
         mldsa_public_key: The snapshot issuer's ML-DSA key (raw bytes or a "u"
-            Multikey), pinned or from its DID document. The snapshot must then
+            Multikey), pinned or from its DID document. The snapshot must
             carry both proofs.
-        require_post_quantum: True always asks for both proofs, and False
-            checks the Ed25519 proof alone.
+        require_post_quantum: Both proofs are needed. False checks the
+            Ed25519 one alone, for a record made with an older version.
 
     Raises:
         vouch.timefmt.ProtocolTimeError: ``at`` is a naive datetime.

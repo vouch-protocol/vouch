@@ -39,7 +39,7 @@ LATER = time.time() + 3600
 
 @pytest.fixture(params=["memory", "file"])
 def store(request, tmp_path):
-    return MemoryLimitStore() if request.param == "memory" else FileLimitStore(tmp_path / "l.db")
+    return MemoryLimitStore() if request.param == "memory" else FileLimitStore(tmp_path / "l.json")
 
 
 # ---------------------------------------------------------------------------
@@ -117,8 +117,9 @@ def test_a_forked_child_does_not_wait_on_a_lock_the_parent_held():
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.skipif(os.name == "nt", reason="tests/test_limit_file_shared.py checks Windows")
 def test_the_file_is_private_and_its_folder_is_made(tmp_path):
-    path = tmp_path / "made here" / "a?b#c%20d.db"
+    path = tmp_path / "made here" / "a?b#c%20d.json"
     store = FileLimitStore(path)
     assert store.swap("k", None, "a", None) and path.exists()
     assert FileLimitStore(str(path)).read("k") == "a"
@@ -129,13 +130,13 @@ def test_the_file_is_private_and_its_folder_is_made(tmp_path):
 @pytest.mark.skipif(os.name != "posix", reason="POSIX permissions")
 @pytest.mark.parametrize("mode", [0o666, 0o664, 0o660, 0o620, 0o602, 0o777])
 def test_a_file_another_user_can_change_is_refused(tmp_path, mode):
-    path = tmp_path / "l with a space.db"
+    path = tmp_path / "l with a space.json"
     assert FileLimitStore(path).swap("k", None, "a", None)
     path.chmod(mode)
-    with pytest.raises(LimitStoreError, match="chmod 600 '.*l with a space.db'"):
+    with pytest.raises(LimitStoreError, match="chmod 600 '.*l with a space.json'"):
         FileLimitStore(path)
     # A link to it is the same file.
-    link = tmp_path / "link.db"
+    link = tmp_path / "link.json"
     link.symlink_to(path)
     with pytest.raises(LimitStoreError, match="chmod 600"):
         FileLimitStore(link)
@@ -143,19 +144,17 @@ def test_a_file_another_user_can_change_is_refused(tmp_path, mode):
     assert FileLimitStore(path).read("k") == "a" == FileLimitStore(link).read("k")
 
 
-@pytest.mark.skipif(os.name != "posix", reason="POSIX permissions")
-def test_a_file_of_another_user_is_refused(tmp_path, monkeypatch):
-    path = tmp_path / "l.db"
-    FileLimitStore(path)
-    monkeypatch.setattr(os, "geteuid", lambda: os.stat(path).st_uid + 1)
-    with pytest.raises(LimitStoreError, match="folder .* belongs to another user"):
-        FileLimitStore(path)
-    monkeypatch.setattr(limit_store, "_check_folder", lambda folder: None)
-    monkeypatch.setattr(limit_store, "_check_above", lambda folder: None)
-    with pytest.raises(LimitStoreError, match="another user.*chown"):
-        FileLimitStore(path)
-    with pytest.raises(LimitStoreError, match="another user"):
-        FileLimitStore(path, create=False)
+@pytest.mark.skipif(
+    os.name != "posix" or os.geteuid() == 0 or not os.path.isfile("/etc/passwd"),
+    reason="needs a file of root's",
+)
+def test_a_file_of_another_user_is_refused(tmp_path):
+    # A link in a folder of this user's to a file root owns.
+    link = tmp_path / "l.json"
+    link.symlink_to("/etc/passwd")
+    for create in (True, False):
+        with pytest.raises(LimitStoreError, match="belongs to another user.*sudo chown"):
+            FileLimitStore(link, create=create)
 
 
 @pytest.mark.skipif(os.name != "posix", reason="POSIX permissions")
@@ -163,7 +162,7 @@ def test_a_file_of_another_user_is_refused(tmp_path, monkeypatch):
 def test_a_folder_others_can_add_files_to_is_refused(tmp_path, mode):
     folder = tmp_path / "shared"
     folder.mkdir(mode=0o700)
-    path = folder / "l.db"
+    path = folder / "l.json"
     credential = _budget(daily=100)
     assert _pay(_verifier(credential, FileLimitStore(path)), 100).allowed
     # A folder other users can write is refused, so the totals stay as they
@@ -172,7 +171,7 @@ def test_a_folder_others_can_add_files_to_is_refused(tmp_path, mode):
     # A shared folder (the sticky bit, like /tmp) is never to be closed.
     advice = "mkdir -m 700" if mode & 0o1000 else "chmod go-w"
     for create in (True, False):
-        with pytest.raises(LimitStoreError, match=f"add files to the folder.*{advice}"):
+        with pytest.raises(LimitStoreError, match=f"may change the folder of the limit.*{advice}"):
             FileLimitStore(path, create=create)
     # Put right, the total is still there.
     folder.chmod(0o700)
@@ -186,21 +185,21 @@ def test_a_new_file_in_an_open_folder_is_never_made(tmp_path):
     folder.mkdir()
     folder.chmod(0o777)
     with pytest.raises(LimitStoreError, match="chmod go-w"):
-        FileLimitStore(folder / "l.db")
-    assert not (folder / "l.db").exists()
+        FileLimitStore(folder / "l.json")
+    assert not (folder / "l.json").exists()
 
 
 @pytest.mark.skipif(os.name != "posix", reason="POSIX permissions")
 def test_a_link_into_an_open_folder_is_refused(tmp_path):
     open_folder = tmp_path / "open"
     open_folder.mkdir()
-    target = open_folder / "l.db"
+    target = open_folder / "l.json"
     FileLimitStore(target)
     open_folder.chmod(0o777)
-    link = tmp_path / "mine" / "link.db"
+    link = tmp_path / "mine" / "link.json"
     link.parent.mkdir(mode=0o700)
     link.symlink_to(target)
-    with pytest.raises(LimitStoreError, match=f"folder {open_folder} .*chmod go-w"):
+    with pytest.raises(LimitStoreError, match=rf"\({open_folder}\)\. Run: chmod go-w"):
         FileLimitStore(link)
 
 
@@ -214,15 +213,15 @@ def test_a_link_in_an_open_folder_is_refused(tmp_path, mode):
     (shared / "limits").symlink_to(mine)
     shared.chmod(mode)
     advice = "mkdir -m 700" if mode & 0o1000 else "chmod go-w"
-    with pytest.raises(LimitStoreError, match=f"folder {shared} .*{advice}"):
-        FileLimitStore(shared / "limits" / "l.db")
-    assert not (mine / "l.db").exists()
+    with pytest.raises(LimitStoreError, match=rf"\({shared}\)\. .*{advice}"):
+        FileLimitStore(shared / "limits" / "l.json")
+    assert not (mine / "l.json").exists()
     # Folders that are not there yet are not made through the link either.
-    with pytest.raises(LimitStoreError, match=f"folder {shared} "):
-        FileLimitStore(shared / "limits" / "deep" / "er" / "l.db")
+    with pytest.raises(LimitStoreError, match=rf"\({shared}\)"):
+        FileLimitStore(shared / "limits" / "deep" / "er" / "l.json")
     assert sorted(os.listdir(mine)) == []
     shared.chmod(0o700)
-    assert FileLimitStore(shared / "limits" / "l.db").swap("k", None, "a", None)
+    assert FileLimitStore(shared / "limits" / "l.json").swap("k", None, "a", None)
 
 
 @pytest.mark.skipif(os.name != "posix", reason="POSIX permissions")
@@ -231,27 +230,27 @@ def test_a_link_that_leads_to_a_link_in_an_open_folder_is_refused(tmp_path, mode
     mine, mine2, shared = tmp_path / "mine", tmp_path / "mine2", tmp_path / "shared"
     for folder in (mine, mine2, shared):
         folder.mkdir(mode=0o700)
-    FileLimitStore(mine2 / "real.db")
+    FileLimitStore(mine2 / "real.json")
     # mine/chain -> shared/l2 -> mine2: the second link is the one others can
     # change, so the store is refused, whichever way the links are written.
     (shared / "l2").symlink_to(mine2)
     (mine / "chain").symlink_to(shared / "l2")
     (mine / "relative").symlink_to(os.path.join("..", "shared", "l2"))
     # A link to a folder, then a link to the file.
-    (shared / "file").symlink_to(mine2 / "real.db")
+    (shared / "file").symlink_to(mine2 / "real.json")
     (mine / "to-file").symlink_to(shared / "file")
     shared.chmod(mode)
     for path in (
-        mine / "chain" / "real.db",
-        mine / "relative" / "real.db",
+        mine / "chain" / "real.json",
+        mine / "relative" / "real.json",
         mine / "to-file",
-        mine / "chain" / "new" / "l.db",
+        mine / "chain" / "new" / "l.json",
     ):
-        with pytest.raises(LimitStoreError, match=f"folder {shared} "):
+        with pytest.raises(LimitStoreError, match=rf"\({shared}\)"):
             FileLimitStore(path)
-    assert sorted(os.listdir(mine2)) == ["real.db"]
+    assert sorted(os.listdir(mine2)) == ["real.json"]
     shared.chmod(0o700)
-    assert FileLimitStore(mine / "chain" / "real.db").swap("k", None, "a", None)
+    assert FileLimitStore(mine / "chain" / "real.json").swap("k", None, "a", None)
     assert FileLimitStore(mine / "to-file").read("k") == "a"
 
 
@@ -262,18 +261,18 @@ def test_a_link_under_a_folder_others_can_rename_in_is_refused(tmp_path, mode):
     # this user's in its place, with a link to another file.
     safe, open_folder = tmp_path / "safe", tmp_path / "open"
     safe.mkdir(mode=0o700)
-    FileLimitStore(safe / "l.db")
+    FileLimitStore(safe / "l.json")
     open_folder.mkdir(mode=0o700)
     mine = open_folder / "mine"
     mine.mkdir(mode=0o700)
-    (mine / "l.db").symlink_to(safe / "l.db")
-    assert FileLimitStore(mine / "l.db").swap("k", None, "a", None)
+    (mine / "l.json").symlink_to(safe / "l.json")
+    assert FileLimitStore(mine / "l.json").swap("k", None, "a", None)
     open_folder.chmod(mode)
-    with pytest.raises(LimitStoreError, match=f"rename folders in the folder {open_folder} "):
-        FileLimitStore(mine / "l.db")
+    with pytest.raises(LimitStoreError, match=f"rename folders in {open_folder}, above"):
+        FileLimitStore(mine / "l.json")
     # A shared folder with the sticky bit, like /tmp, is fine.
     open_folder.chmod(0o1777)
-    assert FileLimitStore(mine / "l.db").read("k") == "a"
+    assert FileLimitStore(mine / "l.json").read("k") == "a"
     open_folder.chmod(0o700)
 
 
@@ -282,7 +281,7 @@ def test_a_loop_of_links_is_refused(tmp_path):
     (tmp_path / "a").symlink_to(tmp_path / "b")
     (tmp_path / "b").symlink_to(tmp_path / "a")
     with pytest.raises(LimitStoreError):
-        FileLimitStore(tmp_path / "a" / "l.db")
+        FileLimitStore(tmp_path / "a" / "l.json")
 
 
 @pytest.mark.skipif(os.name != "posix", reason="POSIX permissions")
@@ -295,211 +294,29 @@ def test_a_folder_above_that_others_can_rename_in_is_refused(tmp_path, mode):
     real = above / "real"
     real.mkdir(mode=0o700)
     credential = _budget(daily=100)
-    store = FileLimitStore(real / "l.db")
+    store = FileLimitStore(real / "l.json")
     assert _pay(_verifier(credential, store), 100).allowed
     above.chmod(mode)
     for create in (True, False):
-        with pytest.raises(
-            LimitStoreError, match=f"rename folders in the folder {above} .*chmod go-w"
-        ):
-            FileLimitStore(real / "l.db", create=create)
+        with pytest.raises(LimitStoreError, match=f"rename folders in {above}, .*chmod go-w"):
+            FileLimitStore(real / "l.json", create=create)
     # A store made before says no too.
     assert _pay(_verifier(credential, store), 1).reasons == ["limit_store_unavailable"]
     # A shared folder with the sticky bit, like /tmp, is fine.
     above.chmod(0o1777)
     assert _pay(_verifier(credential, store), 1).reasons == ["over_daily:100+1>100"]
-    assert FileLimitStore(real / "l.db", create=False).read("k") is None
-
-
-@pytest.mark.skipif(os.name != "posix", reason="POSIX permissions")
-def test_a_folder_above_of_another_user_is_refused(tmp_path, monkeypatch):
-    real = tmp_path / "mine"
-    real.mkdir(mode=0o700)
-    real_stat, me = os.stat, os.geteuid()
-
-    def stat_as(path, *args, **kwargs):
-        found = real_stat(path, *args, **kwargs)
-        if os.fspath(path) == str(tmp_path):
-            fields = list(found)
-            fields[4] = me + 1
-            return os.stat_result(fields)
-        return found
-
-    monkeypatch.setattr(limit_store.os, "stat", stat_as)
-    with pytest.raises(LimitStoreError, match=f"folder {tmp_path} above .*another user.*mkdir"):
-        FileLimitStore(real / "l.db")
+    assert FileLimitStore(real / "l.json", create=False).read("k") is None
 
 
 @pytest.mark.skipif(os.name != "posix", reason="POSIX permissions")
 def test_every_folder_the_store_makes_is_private(tmp_path):
     old = os.umask(0o002)
     try:
-        FileLimitStore(tmp_path / "a" / "b" / "c" / "l.db")
+        FileLimitStore(tmp_path / "a" / "b" / "c" / "l.json")
     finally:
         os.umask(old)
     for folder in ("a", "a/b", "a/b/c"):
         assert stat.S_IMODE(os.stat(tmp_path / folder).st_mode) == 0o700
-
-
-@pytest.mark.skipif(os.name != "posix", reason="POSIX permissions")
-@pytest.mark.parametrize("ending", ["-journal", "-wal", "-shm"])
-def test_a_file_next_to_the_limit_file_that_others_could_write_is_refused(tmp_path, ending):
-    folder = tmp_path / "lim"
-    folder.mkdir(mode=0o700)
-    path = folder / "l.db"
-    credential = _budget(daily=100)
-    store = FileLimitStore(path)
-    assert _pay(_verifier(credential, store), 100).allowed
-    # While the folder was open, a file was put next to the limit file.
-    planted = folder / ("l.db" + ending)
-    planted.write_bytes(b"")
-    planted.chmod(0o666)
-    advice = f"rm {planted}"
-    with pytest.raises(LimitStoreError, match=advice):
-        store.read("k")
-    assert _pay(_verifier(credential, store), 100).reasons == ["limit_store_unavailable"]
-    with pytest.raises(LimitStoreError, match=advice):
-        FileLimitStore(path, create=False)
-    # A link, or a second name for another file, is refused too.
-    planted.unlink()
-    (tmp_path / "elsewhere").write_bytes(b"")
-    (tmp_path / "elsewhere").chmod(0o600)
-    os.link(tmp_path / "elsewhere", planted)
-    with pytest.raises(LimitStoreError, match=advice):
-        store.read("k")
-    planted.unlink()
-    planted.symlink_to(tmp_path / "elsewhere")
-    with pytest.raises(LimitStoreError, match=advice):
-        store.read("k")
-    # Once it is gone, the total is the one it was.
-    planted.unlink()
-    assert _pay(_verifier(credential, store), 1).reasons == ["over_daily:100+1>100"]
-
-
-def _journal_of_an_empty_file(folder):
-    """A rollback journal that, replayed by SQLite, puts back a limit file with
-    an empty table."""
-    import sqlite3
-    import struct
-
-    blank = folder / "blank.db"
-    with contextlib.closing(sqlite3.connect(str(blank))) as db:
-        db.execute(
-            "CREATE TABLE limits (key TEXT PRIMARY KEY, record TEXT NOT NULL, keep_until REAL)"
-        )
-    raw = blank.read_bytes()
-    blank.unlink()
-    size = struct.unpack(">H", raw[16:18])[0]
-    pages = [raw[i : i + size] for i in range(0, len(raw), size)]
-    nonce = 7
-
-    def checksum(page):
-        total, i = nonce, size - 200
-        while i > 0:
-            total, i = (total + page[i]) & 0xFFFFFFFF, i - 200
-        return total
-
-    head = bytes.fromhex("d9d505f920a163d7") + struct.pack(
-        ">IIIII", len(pages), nonce, len(pages), 512, size
-    )
-    body = b"".join(
-        struct.pack(">I", n + 1) + page + struct.pack(">I", checksum(page))
-        for n, page in enumerate(pages)
-    )
-    return head + b"\0" * (512 - len(head)) + body
-
-
-@pytest.mark.skipif(os.name != "posix", reason="POSIX permissions")
-@pytest.mark.parametrize("planted_by", ["open mode", "another user"])
-def test_a_journal_put_in_while_the_folder_was_open_is_never_read(
-    tmp_path, monkeypatch, planted_by
-):
-    folder = tmp_path / "lim"
-    folder.mkdir(mode=0o700)
-    path = folder / "l.db"
-    credential = _budget(daily=100)
-    store = FileLimitStore(path)
-    assert _pay(_verifier(credential, store), 100).allowed
-    folder.chmod(0o777)
-    assert _pay(_verifier(credential, store), 1).reasons == ["limit_store_unavailable"]
-    journal = folder / "l.db-journal"
-    journal.write_bytes(_journal_of_an_empty_file(tmp_path))
-    if planted_by == "open mode":
-        journal.chmod(0o666)
-    else:
-        journal.chmod(0o644)
-        real_lstat, me = os.lstat, os.geteuid()
-
-        def lstat_as(where, *args, **kwargs):
-            found = real_lstat(where, *args, **kwargs)
-            if os.fspath(where) == str(journal):
-                fields = list(found)
-                fields[4] = me + 1
-                return os.stat_result(fields)
-            return found
-
-        monkeypatch.setattr(limit_store.os, "lstat", lstat_as)
-    folder.chmod(0o755)  # what the advice said
-    for verifier in (_verifier(credential, store), None):
-        if verifier is None:
-            with pytest.raises(LimitStoreError, match="rm "):
-                FileLimitStore(path, create=False)
-            continue
-        assert _pay(verifier, 100).reasons == ["limit_store_unavailable"]
-    monkeypatch.undo()
-    journal.unlink()
-    assert _pay(_verifier(credential, store), 1).reasons == ["over_daily:100+1>100"]
-
-
-@pytest.mark.skipif(os.name != "posix", reason="POSIX permissions")
-def test_sqlites_own_journal_after_a_stop_is_still_read(tmp_path):
-    folder = tmp_path / "lim"
-    folder.mkdir(mode=0o700)
-    path = folder / "l.db"
-    store = FileLimitStore(path)
-    assert store.swap("k", None, "a", None)
-    journal = folder / "l.db-journal"
-    journal.write_bytes(b"")
-    journal.chmod(0o600)
-    assert store.read("k") == "a"
-
-
-@pytest.mark.skipif(os.name != "posix", reason="POSIX permissions")
-def test_a_journal_sqlite_took_away_while_it_was_looked_at_is_no_refusal(tmp_path, monkeypatch):
-    folder = tmp_path / "lim"
-    folder.mkdir(mode=0o700)
-    path = folder / "l.db"
-    credential = _budget(daily=100)
-    store = FileLimitStore(path)
-    assert _pay(_verifier(credential, store), 60).allowed
-    # Another process finished its write, and SQLite took its journal away
-    # between finding the name and reading the file: no name is left on it.
-    journal = folder / "l.db-journal"
-    journal.write_bytes(b"")
-    journal.chmod(0o600)
-    real_lstat = os.lstat
-
-    def lstat_gone(where, *args, **kwargs):
-        found = real_lstat(where, *args, **kwargs)
-        if os.fspath(where) == str(journal):
-            fields = list(found)
-            fields[3] = 0
-            return os.stat_result(fields)
-        return found
-
-    monkeypatch.setattr(limit_store.os, "lstat", lstat_gone)
-    assert store.swap("k", None, "a", None) and store.read("k") == "a"
-    assert FileLimitStore(path, create=False).read("k") == "a"
-    assert _pay(_verifier(credential, store), 40).allowed
-    assert _pay(_verifier(credential, store), 1).reasons == ["over_daily:100+1>100"]
-    # A second name on another file is still refused.
-    monkeypatch.undo()
-    journal.unlink(missing_ok=True)  # SQLite may have taken it away by now
-    (tmp_path / "elsewhere").write_bytes(b"")
-    (tmp_path / "elsewhere").chmod(0o600)
-    os.link(tmp_path / "elsewhere", journal)
-    with pytest.raises(LimitStoreError, match="rm "):
-        store.read("k")
 
 
 THREADED_SPENDER = """
@@ -512,7 +329,7 @@ answers = []
 
 def spend():
     for _ in range(count):
-        budget = BudgetVerifier(credential, public_key=key,
+        budget = BudgetVerifier(credential, public_key=key, require_post_quantum=False,
                                 agent_did=credential["credentialSubject"]["id"],
                                 store=FileLimitStore(path, wait_seconds=60, create=False))
         answers.append(budget.check_and_record(1, currency="USD").reasons)
@@ -528,7 +345,7 @@ print(json.dumps(answers))
 
 def test_two_processes_with_many_threads_on_one_file_are_never_refused_for_the_file(tmp_path):
     credential = _budget(daily=100)
-    path = tmp_path / "l.db"
+    path = tmp_path / "l.json"
     FileLimitStore(path)
     key = json.dumps(json.loads(OWNER.public_key_jwk))
     both = [
@@ -582,10 +399,10 @@ print(json.dumps(refused))
 
 @pytest.mark.skipif(os.name != "posix", reason="POSIX permissions")
 def test_two_processes_writing_many_times_to_one_file_are_never_refused(tmp_path):
-    # SQLite makes and removes its journal on every write. The other process
-    # keeps looking at it while that happens, and must never take it for a
-    # file someone else put there.
-    path = tmp_path / "l.db"
+    # Each write puts a new file in place. The other process keeps reading and
+    # checking it while that happens, and must never take it for a file
+    # someone else put there.
+    path = tmp_path / "l.json"
     FileLimitStore(path)
     threads, count = 4, 75
     both = [
@@ -609,8 +426,10 @@ def test_two_processes_writing_many_times_to_one_file_are_never_refused(tmp_path
 
 
 def test_off_posix_the_file_store_refuses_to_open_and_makes_no_file(tmp_path, monkeypatch):
+    # A system that is neither POSIX nor Windows.
     monkeypatch.setattr(limit_store, "_posix", lambda: False)
-    path = tmp_path / "made" / "l.db"
+    monkeypatch.setattr(limit_store, "_windows", lambda: False)
+    path = tmp_path / "made" / "l.json"
     with pytest.raises(LimitStoreError) as refused:
         FileLimitStore(path)
     said = str(refused.value)
@@ -620,6 +439,7 @@ def test_off_posix_the_file_store_refuses_to_open_and_makes_no_file(tmp_path, mo
     monkeypatch.undo()
     FileLimitStore(tmp_path / "old.db").swap("k", None, "a", None)
     monkeypatch.setattr(limit_store, "_posix", lambda: False)
+    monkeypatch.setattr(limit_store, "_windows", lambda: False)
     with pytest.raises(LimitStoreError, match="MemoryLimitStore"):
         FileLimitStore(tmp_path / "old.db", create=False)
 
@@ -632,12 +452,12 @@ def test_a_folder_this_user_may_not_write_shows_what_to_run(tmp_path):
     folder.mkdir(mode=0o500)
     try:
         with pytest.raises(LimitStoreError) as refused:
-            FileLimitStore(folder / "l.db")
+            FileLimitStore(folder / "l.json")
     finally:
         folder.chmod(0o700)
     said = str(refused.value)
-    assert "Permission denied" in said
-    assert "Run: mkdir -m 700 ~/limits, and use ~/limits/limits.db" in said
+    assert "permission denied" in said.lower()
+    assert "Run: mkdir -m 700 ~/limits, and use ~/limits/limits.json" in said
     assert f"sudo install -d -m 700 -o {os.geteuid()} {folder}" in said
 
 
@@ -675,7 +495,7 @@ def test_budgets_with_no_end_cannot_lock_others_out_of_their_own_store(monkeypat
         credential["validUntil"] = "9999-12-31T23:59:59Z"
         del credential["proof"]
         credential["proof"] = data_integrity.build_proof(
-            credential, bud._raw_priv(stranger), stranger.verification_method_id()
+            credential, stranger._raw_priv, stranger.verification_method_id()
         )
         return credential
 
@@ -732,31 +552,37 @@ def test_a_clock_set_ahead_never_makes_the_memory_store_drop_a_live_record(monke
     assert store.read("a") is None and store.read("b") is None
 
 
-def test_root_gets_the_chmod_advice_for_its_own_folder_and_never_for_a_shared_one(monkeypatch):
-    monkeypatch.setattr(limit_store.os, "geteuid", lambda: 0)
-    fields = [0o41777, 1, 1, 1, 0, 0, 0, 0, 0, 0]
+@pytest.mark.skipif(
+    os.name != "posix" or os.stat("/tmp").st_uid != 0 or os.stat("/tmp").st_mode & 0o1777 != 0o1777,
+    reason="needs /tmp shared by root",
+)
+def test_a_folder_root_shares_gets_no_chmod_advice():
+    path = f"/tmp/vouch-limits-{os.getpid()}-{time.monotonic_ns()}.json"
     with pytest.raises(LimitStoreError) as refused:
-        limit_store._check_owned("/tmp", os.stat_result(fields), folder=True)
-    assert "mkdir -m 700" in str(refused.value) and "chmod" not in str(refused.value)
-    fields[0] = 0o40775  # root's own folder, open to its group, no sticky bit
-    with pytest.raises(LimitStoreError, match="chmod go-w /var/lib/myapp"):
-        limit_store._check_owned("/var/lib/myapp", os.stat_result(fields), folder=True)
+        FileLimitStore(path)
+    assert "mkdir -m 700 ~/limits" in str(refused.value)
+    assert "chmod" not in str(refused.value)
+    assert not os.path.lexists(path)
 
 
 @pytest.mark.skipif(os.name != "posix", reason="POSIX permissions")
 def test_a_file_put_in_place_of_the_store_is_never_a_new_start(tmp_path):
-    path = tmp_path / "l.db"
+    path = tmp_path / "l.json"
     credential = _budget(daily=100)
     store = FileLimitStore(path)
     verifier = _verifier(credential, store)
     assert _pay(verifier, 100).allowed
     assert _pay(verifier, 1).reasons == ["over_daily:100+1>100"]
-    # The file is moved away and a new one is made in its place.
+    # The file is moved away: no new one is made in its place.
     path.rename(tmp_path / "moved.db")
-    FileLimitStore(path)
-    for call in (lambda: store.read("k"), lambda: store.swap("k", None, "a", None)):
+    for call in (
+        lambda: store.read("k"),
+        lambda: store.swap("k", None, "a", None),
+        lambda: FileLimitStore(path),
+    ):
         with pytest.raises(LimitStoreError, match="replaced"):
             call()
+    assert not path.exists()
     assert _pay(verifier, 100).reasons == ["limit_store_unavailable"]
     # The file it checked, put back, is used again.
     (tmp_path / "moved.db").replace(path)
@@ -768,14 +594,16 @@ def test_a_folder_put_in_place_of_the_stores_folder_is_never_a_new_start(tmp_pat
     folder = tmp_path / "limits"
     folder.mkdir(mode=0o700)
     credential = _budget(daily=100)
-    verifier = _verifier(credential, FileLimitStore(folder / "l.db"))
+    verifier = _verifier(credential, FileLimitStore(folder / "l.json"))
     assert _pay(verifier, 100).allowed
     folder.rename(tmp_path / "old")
     folder.mkdir(mode=0o700)
-    FileLimitStore(folder / "l.db")  # a new file, every total at zero
+    with pytest.raises(LimitStoreError, match="replaced"):
+        FileLimitStore(folder / "l.json")  # never a new file, every total at zero
+    assert not (folder / "l.json").exists()
     assert _pay(verifier, 100).reasons == ["limit_store_unavailable"]
     # The same file moved into a new folder is refused too.
-    (tmp_path / "old" / "l.db").replace(folder / "l.db")
+    (tmp_path / "old" / "l.json").replace(folder / "l.json")
     assert _pay(verifier, 100).reasons == ["limit_store_unavailable"]
 
 
@@ -783,7 +611,7 @@ def test_a_folder_put_in_place_of_the_stores_folder_is_never_a_new_start(tmp_pat
 def test_a_file_or_folder_opened_to_others_later_is_refused(tmp_path):
     folder = tmp_path / "limits"
     folder.mkdir(mode=0o700)
-    path = folder / "l.db"
+    path = folder / "l.json"
     store = FileLimitStore(path)
     assert store.swap("k", None, "a", None)
     path.chmod(0o666)
@@ -802,46 +630,30 @@ def test_the_store_keeps_to_the_file_it_checked(tmp_path):
     first, second = tmp_path / "first", tmp_path / "second"
     for folder in (first, second):
         folder.mkdir(mode=0o700)
-        FileLimitStore(folder / "l.db")
+        FileLimitStore(folder / "l.json")
     link = tmp_path / "limits"
     link.symlink_to(first)
-    store = FileLimitStore(link / "l.db")
+    store = FileLimitStore(link / "l.json")
     assert store.swap("k", None, "a", None)
     link.unlink()
     link.symlink_to(second)
-    assert store.read("k") == "a" and FileLimitStore(second / "l.db").read("k") is None
-
-
-@pytest.mark.skipif(os.name != "posix", reason="POSIX permissions")
-@pytest.mark.parametrize("owner, mode", [("other", 0o700), ("root", 0o777)])
-def test_a_folder_that_is_not_yours_shows_a_command(tmp_path, monkeypatch, owner, mode):
-    folder = tmp_path / "theirs"
-    folder.mkdir(mode=mode)
-    folder.chmod(mode)
-    real_stat, me = os.stat, os.geteuid()
-    uid = 0 if owner == "root" else me + 1
-
-    def stat_as(path, *args, **kwargs):
-        found = real_stat(path, *args, **kwargs)
-        if os.fspath(path) == str(folder):
-            fields = list(found)
-            fields[4] = uid
-            return os.stat_result(fields)
-        return found
-
-    monkeypatch.setattr(limit_store.os, "stat", stat_as)
-    with pytest.raises(LimitStoreError, match="Run: mkdir -m 700 ~/limits"):
-        FileLimitStore(folder / "l.db")
+    # The link now leads to another file: refused, never read as that one.
+    with pytest.raises(LimitStoreError, match="replaced"):
+        store.read("k")
+    assert FileLimitStore(second / "l.json").read("k") is None
+    link.unlink()
+    link.symlink_to(first)
+    assert store.read("k") == "a"
 
 
 def test_a_new_file_is_said_once_with_its_full_path(tmp_path, monkeypatch, caplog):
     monkeypatch.chdir(tmp_path)
     with caplog.at_level(logging.WARNING, logger=limit_store.__name__):
-        store = FileLimitStore("limits.db")
+        store = FileLimitStore("limits.json")
         assert store.swap("k", None, "a", None)
-        FileLimitStore("limits.db")
-        FileLimitStore(tmp_path / "limits.db")
-    full = str(tmp_path / "limits.db")
+        FileLimitStore("limits.json")
+        FileLimitStore(tmp_path / "limits.json")
+    full = str(tmp_path / "limits.json")
     assert store.path == full
     assert [record.getMessage() for record in caplog.records] == [
         f"started a new limit file at {full}. Every limit in it starts at zero"
@@ -852,12 +664,12 @@ def test_a_new_file_is_said_once_with_its_full_path(tmp_path, monkeypatch, caplo
     monkeypatch.chdir(other)
     caplog.clear()
     with caplog.at_level(logging.WARNING, logger=limit_store.__name__):
-        assert FileLimitStore("limits.db").read("k") is None
-    assert str(other / "limits.db") in caplog.text
+        assert FileLimitStore("limits.json").read("k") is None
+    assert str(other / "limits.json") in caplog.text
 
 
-def test_a_file_that_was_emptied_is_said_and_never_taken_without_a_word(tmp_path, caplog):
-    path = tmp_path / "l.db"
+def test_a_file_that_was_emptied_is_refused_and_never_a_new_start(tmp_path, caplog):
+    path = tmp_path / "l.json"
     credential = _budget(daily=10)
     assert _pay(_verifier(credential, FileLimitStore(path)), 10).allowed
     caplog.clear()
@@ -865,15 +677,15 @@ def test_a_file_that_was_emptied_is_said_and_never_taken_without_a_word(tmp_path
         again = _verifier(credential, FileLimitStore(path))
     assert not caplog.records and _pay(again, 1).reasons == ["over_daily:10+1>10"]
     path.write_bytes(b"")
-    with pytest.raises(LimitStoreError, match="holds no limits.*create=False"):
-        FileLimitStore(path, create=False)
     with caplog.at_level(logging.WARNING, logger=limit_store.__name__):
-        FileLimitStore(path)
-    assert "started a new limit file" in caplog.text and str(path) in caplog.text
+        for create in (True, False):
+            with pytest.raises(LimitStoreError, match="not one of ours"):
+                FileLimitStore(path, create=create)
+    assert not caplog.records and path.read_bytes() == b""
 
 
 def test_create_false_never_starts_a_new_file(tmp_path):
-    path = tmp_path / "below" / "l.db"
+    path = tmp_path / "below" / "l.json"
     with pytest.raises(LimitStoreError, match="is not there.*create=False"):
         FileLimitStore(path, create=False)
     assert not path.parent.exists()
@@ -899,8 +711,53 @@ def test_a_path_that_is_no_usable_file_is_refused(tmp_path):
         FileLimitStore(tmp_path / "text" / "below.db")
 
 
+def test_a_database_file_is_not_one_of_ours_and_is_never_read(tmp_path):
+    import sqlite3
+
+    path = tmp_path / "limits.db"
+    with contextlib.closing(sqlite3.connect(str(path))) as db:
+        db.execute("CREATE TABLE limits (key TEXT PRIMARY KEY, record TEXT, keep_until REAL)")
+        db.execute("INSERT INTO limits VALUES ('k', 'a', NULL)")
+        db.commit()
+    path.chmod(0o600)
+    before = path.read_bytes()
+    for create in (True, False):
+        with pytest.raises(LimitStoreError, match="SQLite database.*starts again at zero"):
+            FileLimitStore(path, create=create)
+    assert path.read_bytes() == before
+
+
+@pytest.mark.skipif(os.name != "posix", reason="links need no rights on POSIX only")
+def test_no_folder_is_made_through_a_link_others_can_change(tmp_path):
+    safe, shared = tmp_path / "safe", tmp_path / "shared"
+    safe.mkdir(mode=0o700)
+    shared.mkdir()
+    shared.chmod(0o777)
+    (shared / "link").symlink_to(safe)
+    os.utime(safe, (1, 1))
+    with pytest.raises(LimitStoreError, match="other users may change the folder"):
+        FileLimitStore(shared / "link" / "new" / "l.json")
+    assert not (safe / "new").exists()
+    # Not made and taken away again either.
+    assert safe.stat().st_mtime == 1
+
+
+@pytest.mark.skipif(os.name != "posix", reason="links need no rights on POSIX only")
+def test_a_link_to_a_file_not_made_yet_is_made_as_every_language_makes_it(tmp_path):
+    # The same path gives the same answer in every language: the core makes
+    # the file the link leads to on the first write, and so does Python.
+    real, mine = tmp_path / "real", tmp_path / "mine"
+    for folder in (real, mine):
+        folder.mkdir(mode=0o700)
+    (mine / "l.json").symlink_to(real / "l.json")
+    store = FileLimitStore(mine / "l.json")
+    assert list(json.loads((real / "l.json").read_text())) == ["vouch:file"]
+    assert store.swap("k", None, "a", None) is True
+    assert FileLimitStore(real / "l.json", create=False).read("k") == "a"
+
+
 def test_a_file_that_goes_away_is_an_error_and_never_an_empty_store(tmp_path):
-    path = tmp_path / "l.db"
+    path = tmp_path / "l.json"
     store = FileLimitStore(path)
     assert store.swap("k", None, "a", None)
     path.unlink()
@@ -911,137 +768,69 @@ def test_a_file_that_goes_away_is_an_error_and_never_an_empty_store(tmp_path):
     assert not path.exists()
 
 
-def test_a_file_someone_else_keeps_locked_is_an_error(tmp_path):
-    import sqlite3
+@contextlib.contextmanager
+def _held(folder):
+    """Hold the folder the way another program changing the file would: the
+    lock file every language takes."""
+    from vouch.policy._edit import lock_text
 
-    store = FileLimitStore(tmp_path / "l.db", wait_seconds=0.05)
-    other = sqlite3.connect(str(tmp_path / "l.db"), isolation_level=None)
-    other.execute("BEGIN EXCLUSIVE")
+    lock = folder / ".vouch-revoked.lock"
+    lock.write_text(lock_text())
     try:
-        with pytest.raises(LimitStoreError):
-            store.swap("k", None, "a", None)
-        with pytest.raises(LimitStoreError):
-            store.read("k")
+        yield lock
     finally:
-        other.execute("ROLLBACK")
-        other.close()
-    assert store.swap("k", None, "a", None)
+        with contextlib.suppress(FileNotFoundError):
+            lock.unlink()
 
 
-@pytest.mark.parametrize("hold", ["BEGIN EXCLUSIVE", "BEGIN IMMEDIATE"])
-def test_a_lock_that_outlasts_the_wait_is_busy_and_writes_nothing(tmp_path, hold):
-    import sqlite3
-
-    store = FileLimitStore(tmp_path / "l.db", wait_seconds=0.3)
-    other = sqlite3.connect(str(tmp_path / "l.db"), isolation_level=None)
-    other.execute(hold)
-    try:
-        started = time.monotonic()
-        with pytest.raises(LimitStoreBusyError) as busy:
-            store.swap("k", None, "a", None)
-        assert time.monotonic() - started >= 0.3
-        assert busy.value.reason == "limit_store_busy"
-        assert str(tmp_path / "l.db") in str(busy.value)
-        if hold == "BEGIN EXCLUSIVE":
-            with pytest.raises(LimitStoreBusyError):
-                store.read("k")
-        else:  # a writer that has not started to write yet lets readers in
-            assert store.read("k") is None
-    finally:
-        other.execute("ROLLBACK")
-        other.close()
-    assert store.read("k") is None
+def test_a_lock_that_outlasts_the_wait_writes_nothing_and_says_so(tmp_path):
+    store = FileLimitStore(tmp_path / "l.json", wait_seconds=0.3)
     assert store.swap("k", None, "a", None) is True
-
-
-def test_a_reader_that_stays_past_the_wait_leaves_the_record_as_it_was(tmp_path):
-    # The write is ready, but a reader keeps the file. When the wait ends the
-    # write is dropped whole: the record is the old one, never half of it.
-    import sqlite3
-
-    store = FileLimitStore(tmp_path / "l.db", wait_seconds=0.3)
-    assert store.swap("k", None, "a", None) is True
-    other = sqlite3.connect(str(tmp_path / "l.db"), isolation_level=None)
-    other.execute("BEGIN")
-    assert other.execute("SELECT record FROM limits").fetchone() == ("a",)
-    try:
-        with pytest.raises(LimitStoreBusyError):
+    with _held(tmp_path):
+        started = time.perf_counter()  # monotonic() moves in 16 ms steps on Windows
+        with pytest.raises(LimitStoreError) as busy:
             store.swap("k", "a", "b", None)
-    finally:
-        other.execute("ROLLBACK")
-        other.close()
+        assert 0.3 <= time.perf_counter() - started < 10
+        # The refusal every language gives for it.
+        assert busy.value.reason == "limit_store_unavailable"
+        assert str(tmp_path / "l.json") in str(busy.value)
+        assert "locked. Nothing was changed" in str(busy.value)
+        # A read never waits: a write puts the whole new file in place at once.
+        assert store.read("k") == "a"
     assert store.read("k") == "a"
     assert store.swap("k", "a", "b", None) is True
 
 
-def test_a_write_waits_for_a_reader_that_leaves_in_time(tmp_path):
-    import sqlite3
-
-    store = FileLimitStore(tmp_path / "l.db", wait_seconds=30)
+def test_no_wait_refuses_at_once(tmp_path):
+    store = FileLimitStore(tmp_path / "l.json", wait_seconds=0)
+    with _held(tmp_path):
+        started = time.monotonic()
+        with pytest.raises(LimitStoreError, match="locked"):
+            store.swap("k", None, "a", None)
+        assert time.monotonic() - started < 5
     assert store.swap("k", None, "a", None) is True
-    other = sqlite3.connect(str(tmp_path / "l.db"), isolation_level=None, check_same_thread=False)
-    other.execute("BEGIN")
-    other.execute("SELECT record FROM limits").fetchone()
-    leave = threading.Timer(0.3, lambda: other.execute("ROLLBACK"))
-    leave.start()
-    started = time.monotonic()
-    try:
-        assert store.swap("k", "a", "b", None) is True
-        assert time.monotonic() - started >= 0.25
-    finally:
-        leave.join()
-        other.close()
+
+
+def test_a_write_waits_for_a_lock_let_go_in_time(tmp_path):
+    store = FileLimitStore(tmp_path / "l.json", wait_seconds=30)
+    assert store.swap("k", None, "a", None) is True
+    with _held(tmp_path) as lock:
+        leave = threading.Timer(0.3, lock.unlink)
+        leave.start()
+        started = time.monotonic()
+        try:
+            assert store.swap("k", "a", "b", None) is True
+            assert time.monotonic() - started >= 0.25
+        finally:
+            leave.join()
     assert store.read("k") == "b"
 
 
-@pytest.mark.parametrize("wait", [-1, float("nan"), float("inf")])
+@pytest.mark.parametrize("wait", [-1, float("nan"), float("inf"), 86_401, "10", True, None])
 def test_a_wait_that_is_not_a_number_of_seconds_is_refused(tmp_path, wait):
     with pytest.raises(ValueError, match="wait_seconds"):
-        FileLimitStore(tmp_path / "l.db", wait_seconds=wait)
-    assert not (tmp_path / "l.db").exists()
-
-
-def _waiting(store, threads, seconds=60):
-    """Wait until ``threads`` threads have come for their turn on the file."""
-    turns = limit_store._turns(store._identity)
-    until = time.monotonic() + seconds
-    while turns._next - turns._now < threads:
-        assert time.monotonic() < until, "the threads did not come in time"
-        time.sleep(0.01)
-
-
-def test_a_writer_that_waits_is_not_overtaken_by_ones_that_came_later(tmp_path):
-    # SQLite on its own checks less and less often while it waits, so a writer
-    # that came first kept losing to the ones after it and ran out of time.
-    import sqlite3
-
-    path = tmp_path / "l.db"
-    store = FileLimitStore(path, wait_seconds=120)
-    other = sqlite3.connect(str(path), isolation_level=None, check_same_thread=False)
-    other.execute("BEGIN IMMEDIATE")
-    done = []
-
-    def write(name):
-        assert store.swap(name, None, "a", None) is True
-        done.append(name)
-
-    first = threading.Thread(target=write, args=("first",))
-    first.start()
-    _waiting(store, 1)
-    time.sleep(0.5)  # long enough for SQLite's own wait to slow down
-    later = [threading.Thread(target=write, args=(f"later-{n}",)) for n in range(6)]
-    for thread in later:
-        thread.start()
-    _waiting(store, 7)
-    other.execute("ROLLBACK")
-    other.close()
-    for thread in [first, *later]:
-        thread.join()
-    assert len(done) == 7
-    # The order the writes reached the file in.
-    with contextlib.closing(sqlite3.connect(str(path))) as db:
-        written = [key for (key,) in db.execute("SELECT key FROM limits ORDER BY rowid")]
-    assert written[0] == "first"
+        FileLimitStore(tmp_path / "l.json", wait_seconds=wait)
+    assert not (tmp_path / "l.json").exists()
 
 
 # ---------------------------------------------------------------------------
@@ -1057,7 +846,12 @@ def _budget(**limits):
 
 def _verifier(credential, store):
     return bud.BudgetVerifier(
-        credential, public_key=OWNER.public_key_jwk, agent_did=AGENT, store=store
+        credential,
+        public_key=OWNER.public_key_jwk,
+        agent_did=AGENT,
+        store=store,
+        # Said here too: a test may undo the monkeypatch that sets it.
+        require_post_quantum=False,
     )
 
 
@@ -1067,7 +861,7 @@ def _pay(verifier, amount, **options):
 
 def test_a_file_store_carries_the_total_over_a_restart(tmp_path):
     credential = _budget(daily=100, per_counterparty={"vendor-a": 50})
-    path = tmp_path / "l.db"
+    path = tmp_path / "l.json"
     assert _pay(_verifier(credential, FileLimitStore(path)), 40, counterparty="vendor-a").allowed
     # A restart starts with an empty process store, and the file is still there.
     after = _verifier(credential, FileLimitStore(path))
@@ -1083,7 +877,7 @@ import json, sys
 from vouch.limit_store import FileLimitStore
 from vouch.profiles.budgets import BudgetVerifier
 path, count, credential, key = sys.argv[1], int(sys.argv[2]), *map(json.loads, sys.argv[3:])
-budget = BudgetVerifier(credential, public_key=key, agent_did=credential["credentialSubject"]["id"],
+budget = BudgetVerifier(credential, public_key=key, require_post_quantum=False, agent_did=credential["credentialSubject"]["id"],
                         store=FileLimitStore(path, wait_seconds=60))
 print("ready", flush=True)
 sys.stdin.readline()
@@ -1108,7 +902,7 @@ def _spender(path, count, credential):
 
 def test_two_processes_share_one_limit(tmp_path):
     credential = _budget(daily=30)
-    both = [_spender(tmp_path / "l.db", 20, credential) for _ in range(2)]
+    both = [_spender(tmp_path / "l.json", 20, credential) for _ in range(2)]
     for process in both:
         process.stdin.write("go\n")
         process.stdin.flush()
@@ -1119,7 +913,7 @@ def test_two_processes_share_one_limit(tmp_path):
 @pytest.mark.skipif(not hasattr(signal, "SIGKILL"), reason="needs SIGKILL")
 def test_a_killed_process_leaves_every_yes_counted(tmp_path):
     credential = _budget(daily=10_000)
-    path = tmp_path / "l.db"
+    path = tmp_path / "l.json"
     seen = 0
     for wait in (0.05, 0.12, 0.2):
         process = _spender(path, 10_000, credential)
@@ -1307,7 +1101,7 @@ def _window(credential, start, end):
     credential = {**credential, "validFrom": start, "validUntil": end}
     del credential["proof"]
     credential["proof"] = data_integrity.build_proof(
-        credential, bud._raw_priv(OWNER_SIGNER), OWNER_SIGNER.verification_method_id()
+        credential, OWNER_SIGNER._raw_priv, OWNER_SIGNER.verification_method_id()
     )
     return credential
 
@@ -1372,6 +1166,24 @@ def test_a_budget_ends_by_the_later_of_the_clock_and_the_last_payment():
     # And it starts by this computer's own clock.
     early = _pay(_verifier(longer, store), 1, now=day - timedelta(days=5))
     assert "budget_credential_not_yet_valid" in early.reasons
+
+
+def test_a_budget_reset_over_a_broken_record_counts_on():
+    credential = _budget(daily=100)
+    held = {}
+    store = Broken(
+        read=lambda store, key: held.get(key),
+        swap=lambda store, key, old, new, until: held.update({key: new}) is None,
+    )
+    verifier = _verifier(credential, store)
+    assert _pay(verifier, 100).allowed
+    (key,) = held
+    held[key] = "broken"
+    assert _pay(verifier, 1).reasons == ["limit_record_unreadable"]
+    verifier.reset_totals()
+    # Its number still goes up, so other running programs follow.
+    assert json.loads(held[key])["n"] > 1_000_000_000
+    assert _pay(verifier, 100).allowed
 
 
 def test_which_budgets_share_a_total():

@@ -13,14 +13,14 @@
 //!   must be the key the DID holds. With no seed the record comes back
 //!   unsigned, for the host to sign, and `signed` is false.
 //! - `mldsaSecretKey` and `mldsaPublicKey` (standard base64) are the ML-DSA
-//!   key pair. With them, or with `postQuantum` true, the record carries two
-//!   proofs, one made with each key. With neither it carries the Ed25519
-//!   proof alone. `postQuantum` true with no key pair is refused.
+//!   key pair. A signed record carries two proofs, one made with each key, so
+//!   a `seed` with no key pair is refused. With `postQuantum` false the record
+//!   carries the Ed25519 proof alone.
 //!
 //! A check takes the signer's Ed25519 key, and its ML-DSA key
 //! (`mldsaPublicKey`, a "u" Multikey) when the caller pins it or reads it from
 //! the signer's DID document. A key that only the record names is no key.
-//! `requirePostQuantum` says what is asked of the ML-DSA proof
+//! Both proofs are asked for, unless `requirePostQuantum` is false
 //! ([`crate::record_proof::SecondProof`]). [`record_problem`] is the one check.
 //!
 //! A signed record is checked again before it is handed back, and comes back
@@ -140,9 +140,9 @@ impl SignerKeys {
         Ok(None)
     }
 
-    /// Whether `record` is signed by `party` with these keys.
-    pub(crate) fn hold(&self, record: &Value, party: Option<&str>) -> bool {
-        record_problem(record, party, self.ed25519.as_ref(), self.rule()).is_none()
+    /// Why `record` is not signed by `party` with these keys.
+    pub(crate) fn problem(&self, record: &Value, party: Option<&str>) -> Option<ProofProblem> {
+        record_problem(record, party, self.ed25519.as_ref(), self.rule())
     }
 
     /// The raw Ed25519 key, or no bytes for one that cannot be used, for a
@@ -230,7 +230,7 @@ pub(crate) fn signer_member(request: &Map<String, Value>, created: Created) -> R
         }
         Some(_) => return Err(refused("signer.seed must be standard base64 or null")),
     };
-    let mldsa = crate::hybrid::optional_record_signer(given, seed.is_some())?;
+    let mldsa = crate::hybrid::record_signer(given, seed.is_some())?;
     Signer::new(did, verification_method, created, seed, mldsa)
 }
 
@@ -326,7 +326,7 @@ impl Signer {
         let back = reads_back(&record)?;
         let pair = crate::keys::Ed25519KeyPair::from_seed_slice(seed)?;
         let mldsa = self.mldsa.as_ref().map(MlDsaKeyPair::public_key);
-        let rule = SecondProof::ByKey.with_key(mldsa.as_deref());
+        let rule = ProofRule::as_signed(mldsa.as_deref());
         if signature_problem(&back, &self.did, &pair.public_key(), rule).is_some() {
             return Err(refused("the record's proof does not verify"));
         }
@@ -384,7 +384,7 @@ mod tests {
         let with_seed = |n: u8| {
             request(json!({"did": b, "verificationMethod": vm,
                            "created": "2026-12-24T10:00:00Z",
-                           "seed": STANDARD.encode([n; 32])}))
+                           "seed": STANDARD.encode([n; 32]), "postQuantum": false}))
         };
         assert!(signer_member(&with_seed(2), Created::Required).is_ok());
         let wrong = signer_member(&with_seed(1), Created::Required)
@@ -396,7 +396,7 @@ mod tests {
         assert!(signer_member(&other_did, Created::Optional).is_err());
         let short = request(json!({"did": "did:web:a.example",
                                    "verificationMethod": "did:web:a.example#k",
-                                   "seed": STANDARD.encode([1u8; 31])}));
+                                   "seed": STANDARD.encode([1u8; 31]), "postQuantum": false}));
         assert!(signer_member(&short, Created::Optional).is_err());
         let no_time = request(json!({"did": "did:web:a.example",
                                      "verificationMethod": "did:web:a.example#k"}));
@@ -416,7 +416,7 @@ mod tests {
         let signer = signer_member(
             &request(json!({"did": b, "verificationMethod": vm,
                             "created": "2026-12-24T10:00:00Z",
-                            "seed": STANDARD.encode([2u8; 32])})),
+                            "seed": STANDARD.encode([2u8; 32]), "postQuantum": false})),
             Created::Required,
         )
         .unwrap();

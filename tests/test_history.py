@@ -686,6 +686,11 @@ def test_the_command_prints_a_table_and_json(tmp_path, capsys):
         "--log-key",
         sources["log_public_key"],
     ]
+    # The two heads are signed with Ed25519 alone, as 5.0.0 signs them. They
+    # verify only when you say so.
+    code, out = run_cli(argv + ["--json"], capsys)
+    assert code == 0 and json.loads(out.out)["counts"]["verified"] < 8
+    argv.append("--no-require-post-quantum")
     code, out = run_cli(argv, capsys)
     assert code == 0, out.err
     assert f"History of {w.did}" in out.out and "equivocation proven" in out.out
@@ -727,7 +732,10 @@ def test_the_command_takes_audit_head_signers(tmp_path, capsys):
     boss_key = f"{w.boss_did}={w.boss.get_public_key_multikey()}"
     code, out = run_cli(base + ["--key", boss_key], capsys)
     assert json.loads(out.out)["counts"]["verified"] == 0
-    code, out = run_cli(base + ["--key", boss_key, "--audit-head-signer", w.boss_did], capsys)
+    named = base + ["--key", boss_key, "--audit-head-signer", w.boss_did]
+    code, out = run_cli(named, capsys)
+    assert json.loads(out.out)["counts"]["verified"] == 0
+    code, out = run_cli(named + ["--no-require-post-quantum"], capsys)
     assert code == 0 and json.loads(out.out)["counts"]["verified"] == 2
 
 

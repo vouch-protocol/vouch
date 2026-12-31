@@ -46,9 +46,7 @@ fn authority_request(
 )> {
     let trusted = match request.get("trustedAuthorities") {
         None | Some(Value::Null) => None,
-        Some(t) => Some(vouch_core::authority_state::trusted_authority_pins_from_json(
-            t,
-        )?),
+        Some(t) => Some(vouch_core::authority_state::trusted_authority_pins_from_json(t)?),
     };
     let now = request
         .get("nowIso")
@@ -93,19 +91,20 @@ fn verify_authority_state_bound(request: &Value) -> Result<Value> {
         None => None,
     };
     let mldsa = vouch_core::hybrid::mldsa_public_of(request, "mldsaPublicKey")?;
+    let second = SecondProof::from_json(request.get("requirePostQuantum"))?;
     let passport = vouch_core::authority_state::verify_authority_state_bound_text_with(
         text_field(request, "credential")?,
         key.as_deref(),
         trusted.as_ref(),
         request.get("issuerDid").and_then(Value::as_str),
-        SecondProof::from_json(request.get("requirePostQuantum"))?.with_key(mldsa.as_deref()),
+        second.with_key(mldsa.as_deref()),
         &now,
         skew,
     )?;
-    Ok(json!({
-        "valid": passport.is_some(),
-        "passport": passport.map(|p| p.to_json()),
-    }))
+    Ok(vouch_core::authority_state::bound_answer(
+        passport.as_ref(),
+        second,
+    ))
 }
 
 /// {"livePass"} to {"authority", "problem"}.
@@ -127,19 +126,20 @@ fn check_attached_authority_state(request: &Value) -> Result<Value> {
     let (trusted, now, skew) = authority_request(request)?;
     let trusted =
         trusted.ok_or_else(|| RustError::Json("trustedAuthorities is required".into()))?;
+    let second = SecondProof::from_json(request.get("requirePostQuantum"))?;
     let verdict = vouch_core::authority_state::check_attached_authority_state_text_with(
         request.get("state").and_then(Value::as_str),
         &trusted,
         request.get("livePass").filter(|v| !v.is_null()),
         request.get("caller").and_then(Value::as_str),
-        SecondProof::from_json(request.get("requirePostQuantum"))?,
+        second,
         &now,
         skew,
     )?;
-    Ok(match verdict {
-        Ok(p) => json!({"ok": true, "reason": null, "passport": p.to_json()}),
-        Err(reason) => json!({"ok": false, "reason": reason, "passport": null}),
-    })
+    Ok(vouch_core::authority_state::attached_answer(
+        verdict.as_ref().map_err(|e| *e),
+        second,
+    ))
 }
 
 /// An issuance request that carries no key, so nothing secret passes
@@ -525,8 +525,10 @@ fn mldsa_sign_proof<'py>(
     let message = signing_input.to_vec();
     let signature = py
         .detach(|| {
-            let public = vouch_core::mldsa_check::mldsa_public_from_secret(&secret)
-                .ok_or_else(|| "the ML-DSA secret key is not one key generation makes".to_string())?;
+            let public =
+                vouch_core::mldsa_check::mldsa_public_from_secret(&secret).ok_or_else(|| {
+                    "the ML-DSA secret key is not one key generation makes".to_string()
+                })?;
             vouch_core::pq::MlDsaKeyPair::from_bytes(&secret, &public)
                 .and_then(|pair| pair.sign(&message))
                 .map_err(|e| e.to_string())

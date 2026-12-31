@@ -278,7 +278,7 @@ The approval must come from a listed approver (`approvers=`, with `threshold=` f
 record = robot_tools.signed_record()   # the whole trail, signed by the robot
 ```
 
-Check it with `vouch.accountability.audit_trail.verify_export(record, robot_public_key)`. For two signatures, call `signed_record(post_quantum=True)` and give the check the robot's ML-DSA key too: `mldsa_public_key=robot_mldsa_key`.
+It carries two signatures, Ed25519 and ML-DSA. Check both with `vouch.accountability.audit_trail.verify_export(record, robot_public_key, mldsa_public_key=robot_mldsa_key)`.
 
 ## TypeScript
 

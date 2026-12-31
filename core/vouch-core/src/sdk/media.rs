@@ -8,18 +8,16 @@
 //!
 //! ```
 //! use serde_json::json;
-//! use vouch_core::sdk::media::{sign_image_native, verify_image_native, MediaHost};
+//! use vouch_core::sdk::media::{sign_image_native_with, verify_image_native, MediaHost};
 //! use vouch_core::sdk::AgentIdentity;
 //!
 //! # fn main() -> Result<(), Box<dyn std::error::Error>> {
 //! let agent = AgentIdentity::create()?;
-//! let signed = sign_image_native(
-//!     b"picture bytes",
-//!     &agent.seed()?,
-//!     json!({"did": agent.did(), "displayName": "Ana"}),
-//! )?;
+//! let signed = sign_image_native_with(b"picture bytes", &agent, json!({"displayName": "Ana"}))?;
 //! let record = signed["record"].as_str().unwrap();
-//! let checked = verify_image_native(b"picture bytes", record, json!({}), &MediaHost::default())?;
+//! // A did:key names the Ed25519 key alone, so the reader pins the ML-DSA key.
+//! let keys = json!({"mldsaPublicKey": agent.public_key_mldsa_multikey()});
+//! let checked = verify_image_native(b"picture bytes", record, keys, &MediaHost::default())?;
 //! assert_eq!(checked["valid"], true);
 //! # Ok(())
 //! # }
@@ -30,8 +28,9 @@ use std::time::SystemTime;
 use base64::{engine::general_purpose::STANDARD, Engine};
 use serde_json::{json, Value};
 
+use super::limits::{second_key, signature, RecordSigner};
 use super::protocol_time;
-use super::second_signature::noted;
+use super::second_signature::{note_signed_by, noted};
 use crate::error::{CoreError, Result};
 use crate::media_rules::{bytes_json, rules_json};
 
@@ -69,6 +68,12 @@ fn text(answer: &Value, name: &str) -> Result<String> {
 /// `displayName` and, as you like, `email`, `claim` (`captured`, `signed` or
 /// `shared`), `exif`, `parent` (the record text, for `shared`),
 /// `credentialType` and `credentials`.
+///
+/// A record has two signatures. Give the signer's ML-DSA key as
+/// `mldsaSecretKey` and `mldsaPublicKey` (standard base64), or `postQuantum`
+/// false to sign with the Ed25519 key alone. With an
+/// [`AgentIdentity`](super::AgentIdentity), [`sign_image_native_with`] does it
+/// for you.
 pub fn sign_image_native(data: &[u8], seed: &[u8], members: Value) -> Result<Value> {
     let mut members = members;
     let object = members
@@ -79,8 +84,63 @@ pub fn sign_image_native(data: &[u8], seed: &[u8], members: Value) -> Result<Val
     run("recordSign", members, true)
 }
 
-/// Add a signature made elsewhere to the record `recordSign` gave for a
-/// public key (`unsigned`, `signatureB64`).
+/// [`sign_image_native`] as `signer`, with both its keys. `members` takes no
+/// key and no `did`: they are the signer's. A signer with no ML-DSA key here is
+/// refused; `OneSignature(&signer)` signs with the Ed25519 key alone.
+pub fn sign_image_native_with(
+    data: &[u8],
+    signer: &dyn RecordSigner,
+    members: Value,
+) -> Result<Value> {
+    let second = second_key(signer)?;
+    let mut members = members;
+    let object = members
+        .as_object_mut()
+        .ok_or_else(|| CoreError::Json("the members must be a JSON object".into()))?;
+    let own = [
+        "did",
+        "seedB64",
+        "mldsaSecretKey",
+        "mldsaPublicKey",
+        "postQuantum",
+    ];
+    if let Some(name) = own.iter().find(|name| object.contains_key(**name)) {
+        return Err(CoreError::Json(format!(
+            "{name} comes from the signer, so leave it out"
+        )));
+    }
+    object.insert("did".into(), json!(signer.did()));
+    object.insert(
+        "publicKeyB64".into(),
+        json!(STANDARD.encode(signer.public_key())),
+    );
+    object.insert("fileDigest".into(), json!(compute_file_digest(data)?));
+    let mut prepared = run("recordSign", members, true)?;
+    let mut finish = json!({
+        "unsigned": prepared["unsigned"],
+        "signatureB64": signature(signer, &prepared["signingInput"])?,
+        "postQuantum": second.is_some(),
+    });
+    if let Some(pair) = second {
+        let input = crate::identity::decode_b64(
+            prepared["signingInput"].as_str().unwrap_or_default(),
+            "signingInput",
+        )?;
+        finish["mldsaSignatureB64"] = json!(STANDARD.encode(pair.sign(&input)?));
+        finish["mldsaPublicKey"] = json!(crate::multikey::encode_mldsa_public(&pair.public_key())?);
+    }
+    let finished = run("recordFinish", finish, false)?;
+    Ok(json!({
+        "record": finished["record"],
+        "claim": prepared["claim"].take(),
+        "warning": prepared["warning"].take(),
+    }))
+}
+
+/// Add the signatures made elsewhere to the record `recordSign` gave for a
+/// public key (`unsigned`, `signatureB64`, `mldsaSignatureB64` and the
+/// `mldsaPublicKey` it is checked with, or `postQuantum` false for the
+/// Ed25519 signature alone).
 pub fn finish_image_native(members: Value) -> Result<Value> {
     run("recordFinish", members, false)
 }
@@ -103,8 +163,13 @@ pub struct MediaHost<'a> {
 }
 
 /// Check the record that goes beside `data`. `members` takes `publicKey` to
-/// pin the signer's key and `minVersion`. The answer has `valid`, `reason`,
-/// `did`, `claimed`, `keySource` and `warning`.
+/// pin the signer's key, `mldsaPublicKey` and `minVersion`. The answer has
+/// `valid`, `reason`, `did`, `claimed`, `keySource` and `warning`.
+///
+/// Both signatures are checked. A `did:key` names the Ed25519 key alone, so
+/// give the signer's ML-DSA key (a "u" Multikey) as `mldsaPublicKey`; a
+/// `did:web` lists its own in the document you fetch. `requirePostQuantum`
+/// false reads a record made with an older version, which has one signature.
 pub fn verify_image_native(
     data: &[u8],
     record: &str,
@@ -119,6 +184,12 @@ pub fn verify_image_native(
         first["answers"] = answers.clone();
         let answer = rules_json(&first)?;
         if answer["next"] != "need" {
+            note_signed_by(
+                answer["claimed"]["did"]
+                    .as_str()
+                    .unwrap_or("an unnamed signer"),
+                answer["reason"].as_str().unwrap_or_default(),
+            );
             return Ok(answer);
         }
         if let Some(version) = answer["digest"].as_i64() {

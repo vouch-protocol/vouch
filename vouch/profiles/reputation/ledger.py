@@ -110,11 +110,10 @@ class ReputationLedger:
     False instead of raising, so sending a receipt twice is harmless.
 
     ``resolver`` gives an issuer's Ed25519 key, and ``mldsa_key_resolver`` its
-    ML-DSA key, or None when it has none. A receipt from an issuer with an
-    ML-DSA key must carry both proofs. From any other issuer one proof is
-    checked, and the log says so, and a receipt with two is refused.
-    ``require_post_quantum=True`` asks every issuer for both, and False checks
-    the Ed25519 proof alone. A lookup that fails refuses the receipt.
+    ML-DSA key, or None when it has none. ``resolver`` may also give an
+    issuer's own identity, which holds both. Every receipt must carry both
+    proofs. ``require_post_quantum=False`` checks the Ed25519 proof alone, for
+    receipts made with an older version. A lookup that fails refuses the receipt.
     """
 
     def __init__(
@@ -122,7 +121,7 @@ class ReputationLedger:
         *,
         resolver: KeyResolver,
         mldsa_key_resolver: Optional[KeyResolver] = None,
-        require_post_quantum: Optional[bool] = None,
+        require_post_quantum: bool = True,
         **agg_kwargs: Any,
     ) -> None:
         self._resolver = resolver
@@ -255,9 +254,10 @@ class ReputationLedger:
         also excludes a copy signed again under a new id or date, even when the
         ledger never sees the disputed receipt itself.
 
-        With the arbiter's ML-DSA key in ``arbiter_mldsa_public_key`` the
-        resolution must carry both proofs. This ledger's
-        ``require_post_quantum`` applies here too.
+        The resolution must carry both proofs, so give the arbiter's ML-DSA key
+        in ``arbiter_mldsa_public_key``, or their own identity as
+        ``arbiter_public_key``. This ledger's ``require_post_quantum`` applies
+        here too.
         """
         problem = issuer_problem(
             resolution,
@@ -299,7 +299,7 @@ class ReputationLedger:
         *,
         at: Optional[datetime] = None,
         valid_seconds: Optional[int] = None,
-        post_quantum: bool = False,
+        post_quantum: bool = True,
     ) -> Dict[str, Any]:
         """Issue a signed ReputationCredential for the agent's current standing."""
         check_valid_seconds(valid_seconds)
@@ -325,12 +325,12 @@ def build_reputation_credential(
     receipt_count: Optional[int] = None,
     valid_from: Optional[datetime] = None,
     valid_seconds: Optional[int] = None,
-    post_quantum: bool = False,
+    post_quantum: bool = True,
 ) -> Dict[str, Any]:
     """
     Issue a signed snapshot of an agent's reputation score.
 
-    ``post_quantum=True`` adds a second, ML-DSA proof.
+    ``post_quantum=False`` signs with the Ed25519 key alone.
     """
     check_valid_seconds(valid_seconds)
     issued = (valid_from or datetime.now(timezone.utc)).astimezone(timezone.utc)
@@ -367,7 +367,7 @@ def verify_reputation_credential(
     at: Optional[datetime] = None,
     clock_skew_seconds: Union[int, float] = 30,
     mldsa_public_key: Any = None,
-    require_post_quantum: Optional[bool] = None,
+    require_post_quantum: bool = True,
 ):
     """
     Verify a ReputationCredential snapshot. Returns (ok, subject).
@@ -384,10 +384,10 @@ def verify_reputation_credential(
             a whole number from 0 to 120. The default is 30, as elsewhere in
             the SDK, so a fresh snapshot from another machine verifies at once.
         mldsa_public_key: The issuer's ML-DSA key (raw bytes or a "u"
-            Multikey), pinned or from its DID document. The snapshot must then
+            Multikey), pinned or from its DID document. The snapshot must
             carry both proofs.
-        require_post_quantum: True always asks for both proofs, and False
-            checks the Ed25519 proof alone.
+        require_post_quantum: Both proofs are needed. False checks the
+            Ed25519 one alone, for a record made with an older version.
 
     Raises:
         vouch.timefmt.ProtocolTimeError: ``at`` is a naive datetime, or the
@@ -402,7 +402,7 @@ def verify_reputation_credential(
 
 
 def _signed_snapshot(
-    credential: Any, public_key: Any, mldsa_public_key: Any, require_post_quantum: Optional[bool]
+    credential: Any, public_key: Any, mldsa_public_key: Any, require_post_quantum: bool
 ):
     """Check a snapshot's type and signatures, and not its dates. Returns (ok, subject)."""
     if not isinstance(credential, dict):

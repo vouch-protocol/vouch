@@ -24,12 +24,16 @@
  * https). The guard signs it as it was sent. A framework that writes another
  * host into the URL than the Host header names needs a `resource` instead. On
  * every route, a Host header that holds more than a host and a port is
- * refused, and so is a URL that holds a `#`, a path with an empty piece, or
+ * refused, and so is a URL that holds a `#`, a `%` with no two hex digits after
+ * it, a path with an empty piece or one that starts with a `;`, or
  * a path or query with a piece that reads as `.` or `..` (also escaped, with
- * a space or control character around it, or cut at a `;`). Each is refused
+ * a space or control character around it, or cut at a `;`). So is a request with
+ * a header such as `X-HTTP-Method-Override` that names another method. Each is refused
  * as `invalid resource`. A path that escapes a letter, digit, `-`, `.`, `_` or
  * `~` (such as `%61` for `a`) is signed in its one form, with the character
- * itself, as the rules read it.
+ * itself, as the rules read it. Hono's `app.mount('/admin', handler)` takes the
+ * prefix off the URL, so a guard inside it cannot see it: check the request
+ * outside, or mount with `{ replaceRequest: false }`. `app.route` keeps it.
  *
  * On a route that signs the body for POST, PUT, PATCH and DELETE (the
  * default), a request with another method, such as GET, HEAD or OPTIONS, is
@@ -56,11 +60,14 @@
  *
  *   const target = new URL(req.originalUrl, 'http://localhost');
  *   if (target.pathname + target.search !== req.originalUrl) return res.status(400).end();
+ *   // A `Request` cannot hold the body of a GET or a HEAD, so refuse one that has it.
+ *   const bare = ['GET', 'HEAD'].includes(req.method);
+ *   if (bare && Buffer.isBuffer(req.body) && req.body.length > 0) return res.status(400).end();
  *   const request = new Request(`${req.protocol}://${req.headers.host}${req.originalUrl}`, {
  *     method: req.method,
  *     headers: req.headers as Record<string, string>,
  *     // Express 4 leaves `{}` in req.body when there is no body, so pass only bytes.
- *     body: Buffer.isBuffer(req.body) && !['GET', 'HEAD'].includes(req.method) ? req.body : undefined,
+ *     body: Buffer.isBuffer(req.body) && !bare ? req.body : undefined,
  *   });
  */
 
@@ -84,9 +91,18 @@ import {
   type Guard,
 } from './engine';
 import { REASON_INVALID_RESOURCE, hasADotPart, tailHasADotPart } from '../policy/rules';
-import { parseStrictJson } from '../policy/strict-json';
+import { hasLoneSurrogate, parseStrictJson } from '../policy/strict-json';
 import { PeerSpiffe, type TlsSocketLike } from '../spiffe';
-import { TemplateError, checkResource, fillTemplate, namesNoArgument, resourceProblem } from '../template';
+import {
+  TemplateError,
+  checkResource,
+  fieldNames,
+  fillTemplate,
+  foldedName,
+  namesNoArgument,
+  otherSpelling,
+  resourceProblem,
+} from '../template';
 import { callSpend, checkAmount } from './amount';
 
 /** The HTTP header that carries the session proof of a call under a card counted at a vitals service, as JSON. */
@@ -122,14 +138,24 @@ export interface CheckRequestOptions {
   bindBody?: boolean;
   /**
    * What the request spends, so that a spending cap (`maxSpend`) in the
-   * caller's grant holds for it: the name of a route parameter in `params`, or
-   * else of the JSON body's member (of the query parameter, for a GET). Write
-   * `query:total` when the handler of a POST reads it from the query. A request
-   * that does not say it there once, as a number, or that says it in another of
-   * these places too, is refused. So call this before anything else reads the
-   * body: the guard cannot look into a body that is gone, and says so in its log.
+   * caller's grant holds for it. `total` is the route parameter of that name in
+   * `params`, or else a member of the JSON body, or a query parameter on a GET.
+   * To say the place yourself, write `path:total`, `body:total` or
+   * `query:total`. A request that does not say it there once, as a number,
+   * or that says it in another of these places too, is refused. A name that
+   * differs only in letter case counts as said too, and so does one such as
+   * `order[total]` or `order.total`. So call this before anything else reads the
+   * body: the guard refuses a body that is gone, and one of a type it cannot
+   * look into, such as an upload. See `bodyHasNoAmount`.
    */
   amount?: string;
+  /**
+   * Whether the handler never takes the amount from the body. Set it on a route
+   * with its amount in the URL that takes an upload, or whose body something
+   * reads before the guard, such as a validator. A plain `total` is then a route
+   * parameter only. With `body:total` it changes nothing.
+   */
+  bodyHasNoAmount?: boolean;
   header?: string;
   livePassHeader?: string;
   /** Read the SPIFFE ID of the mTLS peer for a guard built with `spiffe`. Off unless given. */
@@ -183,6 +209,15 @@ const DETAIL_PORT_ZEROS = "the request's Host header must write its port without
 const DETAIL_DEFAULT_PORT = "the request's Host header must leave out the default port, 80 for http and 443 for https";
 const DETAIL_UNSIGNED_BODY = 'a request with this method must be sent without a body';
 const DETAIL_BODY_MISSING = "the request's body did not reach the guard";
+const DETAIL_BODY_TYPE = 'the guard cannot look for the amount in a body of this type';
+const DETAIL_TOO_MANY = "the request's query or form has more than 500 parts";
+const DETAIL_METHOD_HEADER = 'a header of the request names another method than its own';
+/** Headers that some servers take the method from, in place of the request's own. */
+const METHOD_HEADERS = ['X-HTTP-Method-Override', 'X-HTTP-Method', 'X-Method-Override'];
+/** The most parts a query or a form may have beside an amount: servers stop reading after a number of them, Express at 1000. */
+const MOST_PARTS = 500;
+/** The deepest a JSON body may nest. Not every reader takes more. */
+const DEEPEST = 256;
 /** The port each scheme leaves out of a URL. */
 const DEFAULT_PORTS: Record<string, string> = { 'http:': '80', 'https:': '443' };
 
@@ -313,7 +348,8 @@ function decodedOnce(text: string): string | undefined {
 
 /**
  * Whether a URL's path, decoded once as the app reads it, is one every reader splits and reads the same way: it
- * starts with `/`, has no empty piece except one at the end for a trailing slash, and no `.` or `..` piece as the
+ * starts with `/`, has no empty piece except one at the end for a trailing slash, no piece that starts with `;`
+ * (some servers drop a `;` and what follows it, which leaves nothing of that piece), and no `.` or `..` piece as the
  * rules read one (they decode its escapes once more, as some apps do, and read the look-alike dots and slashes as
  * dots and slashes). The URL parser has resolved plain dot pieces already; what it keeps, such as `//` or
  * `%2F..%2F`, a router reads as text and the rules would resolve. Mirrors `plain_path` in
@@ -321,19 +357,26 @@ function decodedOnce(text: string): string | undefined {
  */
 function plainPath(path: string): boolean {
   if (!path.startsWith('/')) return false;
-  if (path.slice(1).split('/').slice(0, -1).includes('')) return false;
+  const pieces = path.slice(1).split('/');
+  if (pieces.slice(0, -1).includes('') || pieces.some((piece) => piece.startsWith(';'))) return false;
   return !hasADotPart(path);
+}
+
+/** Whether a `%` in `text` has no two hex digits after it. Readers differ about one, such as `%u0074`. */
+function brokenEscape(text: string): boolean {
+  return /%(?![0-9A-Fa-f]{2})/.test(text);
 }
 
 /**
  * Why the request's path or query cannot be read as the router reads it, or undefined: its escapes are not UTF-8
- * text, its path is not plain (see plainPath), or its query holds a `.` or `..` piece next to a `/` as the rules
- * read one. Mirrors `request_url` in vouch/guard/_resource.py.
+ * text, its path has a broken escape or is not plain (see plainPath), or its query holds a `.` or `..` piece next to
+ * a `/` as the rules read one. Mirrors `request_url` in vouch/guard/_resource.py.
  */
 function targetProblem(url: URL): string | undefined {
   const path = decodedOnce(url.pathname);
   const query = decodedOnce(url.search.slice(1));
   if (path === undefined || query === undefined) return DETAIL_TARGET;
+  if (brokenEscape(url.pathname)) return DETAIL_TARGET;
   return plainPath(path) && !tailHasADotPart(`?${query}`) ? undefined : DETAIL_TARGET;
 }
 
@@ -478,84 +521,259 @@ function plainNumber(sent: unknown): unknown {
 
 /** `amount: 'query:total'`: the handler reads `total` from the query. */
 const QUERY = 'query:';
+/** `amount: 'body:total'`: the handler reads `total` from the JSON body. */
+const IN_BODY = 'body:';
+/** `amount: 'path:total'`: the handler reads the path parameter `total`. */
+const IN_PATH = 'path:';
 
-/** The actions whose amount was looked for in the body and said in the query, said once each. */
+/**
+ * The parts of a name, without letter case: `order[total]` and `order.total` are both `order` and `total`. Many
+ * programs read such a name as a member inside another, and some end a name at a zero character. Many also drop the
+ * spaces, control characters and byte order marks around one, and some the `?` that a second one leaves at the start of
+ * a query.
+ */
+function nameParts(name: string): string[] {
+  return (
+    foldedName(name)
+      .split(/[[\].\0]/)
+      .map((part) => part.replace(/^[\0-\x20\x85\s?]+|[\0-\x20\x85\s?]+$/g, ''))
+      .filter((part) => part !== '')
+  );
+}
+
+/** Whether some reader may take `said` for `name`. Mirrors `reads_as` in core/vouch-core/src/http_call.rs. */
+function readsAs(name: string, said: string): boolean {
+  if (foldedName(name) === foldedName(said)) return true;
+  const want = nameParts(name);
+  const parts = nameParts(said);
+  return want.length > 0 && parts.some((_, at) => want.every((part, i) => parts[at + i] === part));
+}
+
+/** Whether `held` has a name that some reader may take for `name`, and that is not `name` itself. */
+function otherName(name: string, held: Record<string, unknown>): boolean {
+  return Object.keys(held).some((said) => said !== name && readsAs(name, said));
+}
+
+/**
+ * Each name in a query or a form that some reader may take for `name`. Some split the pairs at `;` too. A name that
+ * is no text, or still holds a `%` once decoded, counts: a second decoding could give any name.
+ */
+function saidInPairs(name: string, text: string): string[] {
+  return text
+    .split(/[&;]/)
+    .filter((pair) => pair !== '')
+    .map((pair) => decodedOnce(pair.split('=')[0].replace(/\+/g, ' ')) ?? '\ufffd')
+    .filter((said) => /[%\ufffd]/.test(said) || readsAs(name, said));
+}
+
+/** Whether a path says `name` beside a part, as in `/pay/5;total=6`. */
+function saidInPath(name: string, path: string): boolean {
+  return path.split('/').some((part) => part.includes(';') && saidInPairs(name, part.slice(part.indexOf(';') + 1)).length > 0);
+}
+
+/** Whether a text is in more than 500 parts, empty ones too. */
+function tooManyParts(text: string): boolean {
+  return text.split('&').length > MOST_PARTS;
+}
+
+/** Whether a header names another method than the request's own. It may say its own more than once. */
+function namesAnotherMethod(request: Request): boolean {
+  return METHOD_HEADERS.some((header) => {
+    const said = request.headers.get(header);
+    return said !== null && said.split(',').some((one) => one.trim().toUpperCase() !== request.method.toUpperCase());
+  });
+}
+
+/** What an owner was told about where an amount is looked for, said once for each action. */
 const ELSEWHERE = new Set<string>();
 
 /**
  * What the request spends, for `Call.amount`. It is read from one place only: an
  * amount counted anywhere else would let a caller state one there and leave the
  * handler to its own default. NaN, which the guard refuses, when the request does
- * not say it there once, as a number, or says it in another place too, and
- * undefined when its body is too large.
+ * not say it there once, as a number, or says it in another place too. Or a
+ * refusal, when the guard cannot look into its body.
  */
 async function requestSpend(
   request: Request,
   options: CheckRequestOptions & { amount: string },
   limit: number,
-): Promise<number | undefined> {
-  const asks = options.amount.startsWith(QUERY);
-  const name = asks ? options.amount.slice(QUERY.length) : options.amount;
-  const counted = (said: unknown): number => callSpend({ [name]: plainNumber(said) }, name) ?? Number.NaN;
-  // total[]=5 counts too: some programs read it as total.
-  const asked = [...new URL(request.url).searchParams].filter(([key]) => key.split('[')[0] === name);
-  const inPath = !asks && Object.prototype.hasOwnProperty.call(options.params ?? {}, name);
-  const inBody = !asks && !inPath && BODY_BOUND_METHODS.includes(request.method.toUpperCase());
-  if (inBody) unread(request, options.action);
-  let sent: Record<string, unknown> | undefined = {};
-  // An amount in the route or the query is found there, also after a validator read the body.
-  if (mayBeJson(request) && request.bodyUsed) {
-    sayElsewhere(options.action, `had its body read before the guard, which cannot see whether it says ${name} as well`, 'Call checkRequest first');
-  } else if (mayBeJson(request)) {
-    if (Number(request.headers.get('content-length') ?? '0') > limit) return undefined;
-    const body = await bodyUpTo(request, limit);
-    if (body === undefined) return undefined;
-    sent = members(body);
-  }
-  const there = sent !== undefined && Object.prototype.hasOwnProperty.call(sent, name);
+): Promise<number | Decision> {
+  const prefix = [QUERY, IN_BODY, IN_PATH].find((place) => options.amount.startsWith(place)) ?? '';
+  const name = options.amount.slice(prefix.length);
+  const params = options.params ?? {};
+  const inParams = Object.prototype.hasOwnProperty.call(params, name);
+  const bodyBound = BODY_BOUND_METHODS.includes(request.method.toUpperCase());
+  // A plain name is the path parameter of that name, or else a member of the JSON body, or of the query when the
+  // method, such as GET, carries no body.
+  const inQuery = prefix === QUERY || (prefix === '' && !inParams && !bodyBound);
+  const inBody = prefix === IN_BODY || (prefix === '' && !inParams && bodyBound && !options.bodyHasNoAmount);
+  const notFound = (): number => {
+    if (prefix === '' && !inParams) {
+      sayNotFound(options.action, name, Object.keys(params), inQuery ? 'the query' : inBody ? 'the JSON body' : undefined);
+    }
+    return Number.NaN;
+  };
+  const found = (spends: number): number => {
+    if (prefix === '' && !Number.isNaN(spends)) sayFound(options.action, name, inQuery);
+    return Number.isNaN(spends) ? notFound() : spends;
+  };
+  if ((!inQuery && !inBody && !inParams) || (inBody && !bodyBound)) return notFound();
+  const url = new URL(request.url);
+  const asked = saidInPairs(name, url.search.slice(1));
   if (inBody) {
-    if (asked.length > 0) {
-      sayElsewhere(options.action, `says ${name} in its query, and the guard reads it from the JSON body`, `If the handler reads the query, write amount: 'query:${name}'`);
+    unread(request, options.action);
+    if (asked.length > 0 && prefix === IN_BODY) {
+      sayElsewhere(options.action, `says ${name} in its query, and the guard does not read it there`, `If the handler reads the query, write amount: 'query:${name}'`);
     } else if (/^(multipart\/form-data|application\/x-www-form-urlencoded)/i.test(request.headers.get('content-type') ?? '')) {
       sayElsewhere(options.action, `is a form, and the guard reads ${name} from a JSON body`, 'Put the amount in the URL');
     }
-    return there && asked.length === 0 ? callSpend(sent ?? {}, name) : Number.NaN;
   }
-  if (sent === undefined || there) return Number.NaN;
-  if (inPath) return asked.length > 0 ? Number.NaN : counted((options.params ?? {})[name]);
-  return asked.length === 1 && asked[0][0] === name ? counted(asked[0][1]) : Number.NaN;
+  let sent: Record<string, unknown> | undefined = {};
+  if (inBody || !options.bodyHasNoAmount) {
+    const kind = kindOf(request);
+    if (kind === 'two') return notFound();
+    if (request.bodyUsed) {
+      sayElsewhere(
+        options.action,
+        `had its body read before the guard, which cannot see whether it says ${name} as well, so it is refused`,
+        'Call checkRequest first, or set bodyHasNoAmount: true when the handler never takes the amount from the body',
+      );
+      return Number.NaN;
+    }
+    if (kind !== 'form' || !inBody) {
+      const length = request.headers.get('content-length') ?? '0';
+      if (kind === 'other' && !/^[ \t]*0+[ \t]*$/.test(length)) return UNREADABLE;
+      if (Number(length) > limit) return BODY_TOO_LARGE;
+      let body: Uint8Array | undefined;
+      try {
+        body = await bodyUpTo(request, limit);
+      } catch {
+        return Number.NaN; // it broke off, so nobody can tell what it says
+      }
+      if (kind === 'other' && body?.length !== 0) return UNREADABLE;
+      if (body === undefined) return BODY_TOO_LARGE;
+      // The headers say that a body comes, and none did, so the handler may read one that the guard never saw.
+      if (body.length === 0 && announcesBody(request)) return BODY_MISSING;
+      if (kind === 'json') {
+        sent = members(body, packed(request));
+      } else if (kind === 'form') {
+        const form = utf8(body);
+        if (form !== undefined && tooManyParts(form)) return TOO_MANY;
+        // Some readers go by what the body looks like.
+        const json = form !== undefined && (mayBeAnObject(form) || form.replace(AROUND, '').startsWith('['));
+        if (form === undefined || json || saidInPairs(name, form).length > 0) return Number.NaN;
+      }
+    }
+  }
+  // Many readers take two names that differ only in letter case, or one inside another, for one.
+  if (sent === undefined || otherName(name, sent) || otherName(name, params)) return notFound();
+  if (saidInPath(name, decodedOnce(url.pathname) ?? '')) return notFound();
+  const inSent = Object.prototype.hasOwnProperty.call(sent, name);
+  const counted = (said: unknown): number => callSpend({ [name]: plainNumber(said) }, name) ?? Number.NaN;
+  if (inBody) {
+    return found(inSent && !inParams && asked.length === 0 ? callSpend(sent, name) ?? Number.NaN : Number.NaN);
+  }
+  if (inSent) return notFound();
+  if (inQuery) {
+    const once = asked.length === 1 && asked[0] === name && !inParams;
+    return found(once ? counted(url.searchParams.get(name)) : Number.NaN);
+  }
+  return asked.length > 0 ? Number.NaN : counted(params[name]);
+}
+
+const BODY_TOO_LARGE: Decision = { allowed: false, reason: REASON_BODY_TOO_LARGE };
+const BODY_MISSING: Decision = { allowed: false, reason: REASON_INVALID_RESOURCE, detail: DETAIL_BODY_MISSING };
+const TOO_MANY: Decision = { allowed: false, reason: REASON_INVALID_RESOURCE, detail: DETAIL_TOO_MANY };
+const UNREADABLE: Decision = { allowed: false, reason: REASON_INVALID_RESOURCE, detail: DETAIL_BODY_TYPE };
+
+/** Tell the owner where the guard read a plain name, and how to say the place. */
+function sayFound(action: string, name: string, inQuery: boolean): void {
+  const [found, here, other] = inQuery ? ['the query', 'query', 'body'] : ['the JSON body', 'body', 'query'];
+  sayOnce(
+    `the guard reads ${name} for ${action} from ${found}, because a plain name does not say where it is`,
+    `If the handler reads it there, write amount: '${here}:${name}'. If not, write amount: '${other}:${name}' or ` +
+      `amount: 'path:${name}', with the route's params`,
+  );
+}
+
+/** Tell the owner where the guard looked for a plain name, and how to say the place. */
+function sayNotFound(action: string, name: string, params: string[], then?: string): void {
+  sayElsewhere(
+    action,
+    `does not say ${name} once, as a number, where the guard looks, so it is refused. It looked in params ` +
+      `(${params.join(', ') || 'none came'})${then === undefined ? '' : `, then in ${then}`}`,
+    `Say where it is: write amount: 'path:${name}' and pass the route's parameters (params: c.req.param() in Hono, ` +
+      `params: req.params in Express), or write amount: 'query:${name}' or amount: 'body:${name}'`,
+  );
 }
 
 /**
- * JSON, or a body whose sender did not say what it is. Nothing else names an
- * amount, so an upload is left alone, whatever its size.
+ * What the sender says a body is: `json` for JSON, or when the sender did not
+ * say, `form` for `total=5&note=x`, `two` for two types at once, of which the
+ * next reader may pick the other, and `other` for one the guard does not look
+ * into, such as an upload, or text in letters other than UTF-8.
  */
-function mayBeJson(request: Request): boolean {
-  const kind = (request.headers.get('content-type') ?? '').split(';')[0].trim().toLowerCase();
-  return /^$|^text\/plain$|^application\/json$|\+json$/.test(kind);
+function kindOf(request: Request): 'json' | 'form' | 'two' | 'other' {
+  const header = (request.headers.get('content-type') ?? '').toLowerCase();
+  if (header.includes(',')) return 'two';
+  const [kind, ...parts] = header.split(';').map((part) => part.trim());
+  for (const part of parts) {
+    if (part.startsWith('charset') && !/^[^=]*=\s*"*(utf-?8|us-ascii|iso-8859-1|latin1|windows-1252)"*$/.test(part)) return 'other';
+  }
+  if (kind === 'application/x-www-form-urlencoded') return packed(request) ? 'other' : 'form';
+  return /^$|^text\/plain$|^(application|text)\/json$|\+json$/.test(kind) ? 'json' : 'other';
+}
+
+/** Whether the body is packed, with gzip say. */
+function packed(request: Request): boolean {
+  return !['', 'identity'].includes((request.headers.get('content-encoding') ?? '').trim().toLowerCase());
+}
+
+/** `body` as text, or undefined when it is not UTF-8. A byte order mark at the start is left out. */
+function utf8(body: Uint8Array): string | undefined {
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(body);
+  } catch {
+    return undefined;
+  }
+}
+
+/** White space at the start, and what some readers drop as if it were. */
+const AROUND = /^[\0-\x20\x85\s]+/;
+
+/** Whether a reader that takes comments or odd white space may find JSON in a text that is not declared an object. */
+function mayBeAnObject(text: string): boolean {
+  return /^(?:\{|\/\/|\/\*)/.test(text.replace(AROUND, ''));
 }
 
 /**
  * The members of the JSON object a body holds: none when it holds no JSON
  * object, undefined when the next reader may read it another way.
  */
-function members(body: Uint8Array): Record<string, unknown> | undefined {
+function members(body: Uint8Array, isPacked: boolean): Record<string, unknown> | undefined {
+  const text = utf8(body);
+  if (text === undefined) return undefined;
+  // A packed body holds what the next reader unpacks.
+  if (!text.includes('\0') && !mayBeAnObject(text)) return isPacked && text !== '' ? undefined : {};
   try {
-    const text = new TextDecoder('utf-8', { fatal: true }).decode(body);
-    if (!text.includes('\0') && !/^[\ufeff \t\r\n]*\{/.test(text)) return {};
     // Strict: a member named twice reads differently to the next reader.
-    const { document, problems } = parseStrictJson(text);
-    return problems.length === 0 ? (document as Record<string, unknown>) : undefined;
+    const { document, problems } = parseStrictJson(text, { asServers: true, depth: DEEPEST });
+    const held = document as Record<string, unknown>;
+    return problems.length === 0 && !Object.keys(held).some(hasLoneSurrogate) ? held : undefined;
   } catch {
     return undefined;
   }
 }
 
 function sayElsewhere(action: string, found: string, change: string): void {
-  const key = `${action} ${found}`;
-  if (ELSEWHERE.has(key) || ELSEWHERE.size >= 1000) return;
-  ELSEWHERE.add(key);
-  console.error(`Vouch Protocol: a request for ${action} ${found}. ${change}`);
+  sayOnce(`a request for ${action} ${found}`, change);
+}
+
+function sayOnce(said: string, change: string): void {
+  if (ELSEWHERE.has(said) || ELSEWHERE.size >= 1000) return;
+  ELSEWHERE.add(said);
+  console.error(`Vouch Protocol: ${said}. ${change}`);
 }
 
 /** The actions whose `resource` leaves a body out, said once each. */
@@ -587,6 +805,12 @@ function sayFixed(action: string, resource: string, params: string[]): void {
 
 /** The text of `resource`, with its `{name}` fields filled from the route's `params`. */
 function routeResource(resource: string, params: Record<string, unknown> | undefined): string {
+  for (const field of fieldNames(resource)) {
+    const other = otherSpelling(field, params ?? {});
+    if (other !== undefined) {
+      throw new TemplateError(`the argument '${other}' differs from {${field}} only in letter case`);
+    }
+  }
   return resource.includes('{') ? fillTemplate(resource, params ?? {}) : resource;
 }
 
@@ -626,7 +850,7 @@ export async function checkRequest(guard: Guard, request: Request, options: Chec
       transport: 'http',
       logResource: `${request.method} ${requestPath(request)}`,
     });
-  if (typeof options.amount === 'function' || (options.amount as unknown) === QUERY) {
+  if (typeof options.amount === 'function' || [QUERY, IN_BODY, IN_PATH].includes(options.amount as string)) {
     throw new TypeError(`'${options.action}': amount takes a name here`);
   }
   const inBody = BODY_BOUND_METHODS.includes(request.method.toUpperCase());
@@ -635,8 +859,21 @@ export async function checkRequest(guard: Guard, request: Request, options: Chec
   // resource: by default, or for a function of the request, which may read it.
   const address: { url?: URL; problem?: string } =
     typeof options.resource === 'string' ? { problem: routeProblem(request) } : requestAddress(request);
+  if (address.problem === undefined && options.amount !== undefined && brokenEscape(new URL(request.url).search)) {
+    address.problem = DETAIL_TARGET; // the amount may be in the query, and readers differ about it
+  }
   if (address.problem !== undefined) {
     return early({ allowed: false, reason: REASON_INVALID_RESOURCE, detail: address.problem });
+  }
+  if (namesAnotherMethod(request)) {
+    return early({ allowed: false, reason: REASON_INVALID_RESOURCE, detail: DETAIL_METHOD_HEADER });
+  }
+  if (options.amount !== undefined) {
+    if (tooManyParts(new URL(request.url).search)) return early({ ...TOO_MANY });
+    // Many servers and libraries drop such a body, so nobody can tell what it says.
+    if (!inBody && !options.bodyHasNoAmount && (announcesBody(request) || (await bodyArrives(request)))) {
+      return early({ allowed: false, reason: REASON_INVALID_RESOURCE, detail: DETAIL_UNSIGNED_BODY });
+    }
   }
   const limit = guard.policy.credential.maxBytes;
   const credential = request.headers.get(options.header ?? 'Vouch-Credential') ?? undefined;
@@ -675,13 +912,12 @@ export async function checkRequest(guard: Guard, request: Request, options: Chec
         resource = `${request.method.toUpperCase()} ${base}`;
       } else {
         // Code in front of the guard that read the body and passed none on, such as another body parser.
-        if (request.body === null && announcesBody(request)) {
-          return early({ allowed: false, reason: REASON_INVALID_RESOURCE, detail: DETAIL_BODY_MISSING });
-        }
+        if (request.body === null && announcesBody(request)) return early({ ...BODY_MISSING });
         const declared = Number(request.headers.get('content-length') ?? '0');
         if (declared > limit) return early({ allowed: false, reason: REASON_BODY_TOO_LARGE });
         const body = await bodyUpTo(request, limit);
         if (body === undefined) return early({ allowed: false, reason: REASON_BODY_TOO_LARGE });
+        if (body.length === 0 && announcesBody(request)) return early({ ...BODY_MISSING });
         resource = httpResource(request.method, base, body);
       }
     }
@@ -691,7 +927,7 @@ export async function checkRequest(guard: Guard, request: Request, options: Chec
   let amount: number | undefined;
   if (options.amount !== undefined) {
     const spends = await requestSpend(request, { ...options, amount: options.amount }, limit);
-    if (spends === undefined) return early({ allowed: false, reason: REASON_BODY_TOO_LARGE });
+    if (typeof spends !== 'number') return early({ ...spends });
     amount = spends;
   }
   if (options.resource !== undefined && options.bindBody !== false && inBody) {

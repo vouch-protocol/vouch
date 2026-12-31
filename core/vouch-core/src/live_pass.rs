@@ -1177,7 +1177,7 @@ pub fn authority_refusal(
         issuer_key,
         chain,
         facts,
-        SecondProof::ByKey,
+        SecondProof::Required,
         revoked,
         now,
         clock_skew_seconds,

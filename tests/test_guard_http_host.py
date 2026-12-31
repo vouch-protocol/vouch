@@ -753,8 +753,8 @@ def test_request_url_keeps_plain_paths_and_queries(path, query, expected):
         (b"/a%3Bb", "/a;b", "http://h/a%3Bb"),
         (b"/%61/x", "/a/x", "http://h/a/x"),
         (b"/a/100%25", "/a/100%", "http://h/a/100%25"),
-        # A path that a middleware wrote again is signed as the router reads it.
-        (b"/v2/a/x", "/a/x", "http://h/a/x"),
+        # Behind a middleware that takes a prefix off, the whole path is signed.
+        (b"/v2/a/x", "/a/x", "http://h/v2/a/x"),
     ],
 )
 def test_request_url_signs_the_path_as_sent_in_one_form(raw_path, path, expected):
@@ -1587,3 +1587,26 @@ def test_an_except_that_names_only_a_host_refuses_every_request_of_its_entry(fen
             assert ran == []
         else:
             assert status == 200 and ran == ["a:public/x"]
+
+
+@pytest.mark.parametrize(
+    "raw_path, path, root_path, expected",
+    [
+        (b"/v2/a/x", "/v2/a/x", "/v2", "http://h/v2/a/x"),
+        # A server started with a root path puts it in front of what it got.
+        (b"/a/x", "/v2/a/x", "/v2", "http://h/v2/a/x"),
+        (b"/public/x", "/admin/x", "", None),
+        (b"/v2/../a/x", "/a/x", "", None),
+    ],
+)
+def test_request_url_names_the_path_the_client_asked_for(raw_path, path, root_path, expected):
+    scope = {
+        "scheme": "http",
+        "path": path,
+        "raw_path": raw_path,
+        "root_path": root_path,
+        "query_string": b"",
+        "headers": [(b"host", b"h")],
+    }
+    why = None if expected else "the request target is not a plain path and query"
+    assert request_url(scope) == (expected, why)

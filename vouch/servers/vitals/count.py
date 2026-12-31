@@ -156,6 +156,8 @@ class _Taken(JobStore):
         families_file: Optional[str] = None,
         signer: Any = None,
         pauses: Any = None,
+        post_quantum: bool = True,
+        require_post_quantum: bool = True,
     ) -> None:
         self._store = store
         self.store_id = store.store_id
@@ -182,7 +184,14 @@ class _Taken(JobStore):
             folder = getattr(store, "folder", None)
             if not isinstance(folder, str):
                 raise ValueError("a job family file needs a job store kept in a folder")
-            self._families_log = SignedLog(families_file, signer, folder, name="families")
+            self._families_log = SignedLog(
+                families_file,
+                signer,
+                folder,
+                name="families",
+                post_quantum=post_quantum,
+                require_post_quantum=require_post_quantum,
+            )
             self._load_families(families_file, self._families_log.entries)
 
     def _load_families(self, path: str, entries: List[Dict[str, Any]]) -> None:
@@ -404,6 +413,11 @@ class VitalsCounter:
     card of an owner with no ML-DSA pin is refused: pin it with
     ``vouch vitals --mldsa-key DID=KEY``. An agent that signs with both
     keys is still refused here, because its ML-DSA key is not known.
+
+    The logs in ``families_file`` and ``pauses_file`` are signed with both of
+    ``signer``'s keys. ``post_quantum_logs=False`` uses the Ed25519 key alone.
+    ``require_post_quantum_logs=False`` reads logs made with an older version, which have
+    one signature, and signs them again with both.
     """
 
     def __init__(
@@ -420,6 +434,8 @@ class VitalsCounter:
         pauses_file: Optional[str] = None,
         pause_after: Optional[int] = PAUSE_AFTER,
         owner_keys: Optional[Mapping[str, Mapping[str, str]]] = None,
+        post_quantum_logs: bool = True,
+        require_post_quantum_logs: bool = True,
     ) -> None:
         from vouch.replay import MemoryReplayStore
         from vouch.servers.vitals.pauses import JobPauses
@@ -435,10 +451,20 @@ class VitalsCounter:
         self._owner_keys = _owner_pins(owner_keys, self._owners)
         # Set by the vitals app: whether an agent's job passes are frozen.
         self.job_frozen: Optional[Callable[[str], bool]] = None
+        #: How the logs kept here, and each card's family record, are signed and read.
+        self.log_rule = {
+            "post_quantum": post_quantum_logs,
+            "require_post_quantum": require_post_quantum_logs,
+        }
+        self._signer = signer
         self.pauses = JobPauses(
-            store.store_id, pauses_file, signer, anchor_folder=getattr(store, "folder", None)
+            store.store_id,
+            pauses_file,
+            signer,
+            anchor_folder=getattr(store, "folder", None),
+            **self.log_rule,
         )
-        self._store = _Taken(store, families_file, signer, self.pauses)
+        self._store = _Taken(store, families_file, signer, self.pauses, **self.log_rule)
         if pause_after is not None and (isinstance(pause_after, bool) or pause_after < 1):
             raise ValueError("pause_after must be a whole number from 1, or None")
         self._pause_after = pause_after

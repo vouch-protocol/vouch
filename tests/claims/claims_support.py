@@ -837,6 +837,8 @@ def _authority_state_cases(add, live_pass: Dict[str, Any]) -> None:
                 "input": {
                     "state": None if st is None else json.dumps(st),
                     "trustedAuthorities": trusted,
+                    # The states here have the Ed25519 signature alone.
+                    "requirePostQuantum": False,
                     "livePass": v,
                     "caller": AGENT.did,
                     "nowIso": b.NOW,

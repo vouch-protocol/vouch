@@ -201,17 +201,33 @@ pub fn default_limit_store() -> Arc<MemoryLimitStore> {
 
 /// The records in one file, so they survive a restart. Several programs on one
 /// computer can share it. Give its full path. It keeps every record.
-/// A program keeps to the file it used: one that went away, or a folder put
-/// in its folder's place, is refused. On Windows the owner and
+/// A program keeps to the file it used: one that went away, another file or
+/// folder put in its place, or one in which a count is missing or went back,
+/// is refused. On Windows the owner and
 /// access list are checked, and a new file is for your user alone.
+/// A change waits up to ten seconds for another program that is changing the
+/// file (see [`FileLimitStore::with_wait_seconds`]), and then fails, writing
+/// nothing, which a limit answers with a refusal.
 #[derive(Debug, Clone)]
 pub struct FileLimitStore {
     path: PathBuf,
+    wait_seconds: Option<f64>,
 }
 
 impl FileLimitStore {
     pub fn new(path: impl Into<PathBuf>) -> Self {
-        FileLimitStore { path: path.into() }
+        FileLimitStore {
+            path: path.into(),
+            wait_seconds: None,
+        }
+    }
+
+    /// The same store, with changes that wait up to `seconds` (from 0 to
+    /// 86400) for another program. A wait outside that makes every change
+    /// fail. New in 5.1.0.
+    pub fn with_wait_seconds(mut self, seconds: f64) -> Self {
+        self.wait_seconds = Some(seconds);
+        self
     }
 
     fn path(&self) -> std::result::Result<&str, BoxError> {
@@ -238,9 +254,13 @@ impl LimitStore for FileLimitStore {
         new: &str,
         _keep_until: Option<f64>,
     ) -> std::result::Result<bool, BoxError> {
-        let answer = rule(&json!({
+        let mut request = json!({
             "fn": "limits.fileSwap", "path": self.path()?, "key": key, "old": old, "new": new,
-        }))?;
+        });
+        if let Some(seconds) = self.wait_seconds {
+            request["waitSeconds"] = json!(seconds);
+        }
+        let answer = rule(&request)?;
         answer["swapped"]
             .as_bool()
             .ok_or_else(|| "the limit file gave no answer".into())
@@ -402,26 +422,27 @@ pub trait RecordSigner {
     /// The signer's ML-DSA key pair as standard base64 `(secret, public)`,
     /// when it holds one in this process. The records a governor makes and
     /// checks carry the ML-DSA proof beside the Ed25519 one when it does.
-    /// None (the default) signs with Ed25519 alone.
+    /// None is the default.
     fn mldsa_keys(&self) -> Option<(String, String)> {
         None
     }
     /// Whether every record this signs carries both proofs, Ed25519 and
-    /// ML-DSA. False unless you say otherwise. [`BothSignatures`] turns it on
-    /// for one record.
+    /// ML-DSA. True unless you say otherwise. A signer that then gives no
+    /// [`mldsa_keys`](Self::mldsa_keys) is refused. [`OneSignature`] turns it
+    /// off for one record.
     fn post_quantum(&self) -> bool {
-        false
+        true
     }
 }
 
-/// A signer whose records carry both proofs, Ed25519 and ML-DSA. A checker
-/// needs the signer's ML-DSA key for such a record ([`SecondSignature`]). A
-/// signer that holds no ML-DSA key is refused.
+/// A signer whose records carry the Ed25519 proof alone, for a key held
+/// elsewhere or a reader on 5.0.0. A checker then has to ask for the one
+/// proof ([`SecondSignature::ed25519_alone`]).
 ///
-/// [`SecondSignature`]: super::SecondSignature
-pub struct BothSignatures<'a>(pub &'a dyn RecordSigner);
+/// [`SecondSignature::ed25519_alone`]: super::SecondSignature::ed25519_alone
+pub struct OneSignature<'a>(pub &'a dyn RecordSigner);
 
-impl RecordSigner for BothSignatures<'_> {
+impl RecordSigner for OneSignature<'_> {
     fn did(&self) -> &str {
         self.0.did()
     }
@@ -439,7 +460,7 @@ impl RecordSigner for BothSignatures<'_> {
     }
 
     fn post_quantum(&self) -> bool {
-        true
+        false
     }
 }
 
@@ -464,7 +485,7 @@ impl RecordSigner for AgentIdentity {
     }
 }
 
-fn signature(signer: &dyn RecordSigner, signing_input: &Value) -> Result<String> {
+pub(super) fn signature(signer: &dyn RecordSigner, signing_input: &Value) -> Result<String> {
     let input = crate::identity::decode_b64(
         signing_input.as_str().ok_or_else(|| refused(NO_STEP))?,
         "signingInput",
@@ -502,15 +523,20 @@ pub(super) fn with_proof(
 
 /// The ML-DSA key pair of a signer whose records carry both proofs, or None
 /// for one that signs with the Ed25519 key alone.
-fn second_key(signer: &dyn RecordSigner) -> Result<Option<MlDsaKeyPair>> {
+pub(super) fn second_key(signer: &dyn RecordSigner) -> Result<Option<MlDsaKeyPair>> {
     if !signer.post_quantum() {
         return Ok(None);
     }
-    let request = match signer.mldsa_keys() {
-        Some((secret, public)) => json!({"mldsaSecretKey": secret, "mldsaPublicKey": public}),
-        None => json!({"postQuantum": true}),
-    };
-    crate::hybrid::optional_record_signer(&request, true)
+    let (secret, public) = signer.mldsa_keys().ok_or_else(|| {
+        refused(format!(
+            "{} holds no ML-DSA key here, and a record is signed with both keys. Add one with \
+             vouch init --add-post-quantum-key, or sign with OneSignature(&signer) for the \
+             Ed25519 key alone",
+            signer.did()
+        ))
+    })?;
+    let request = json!({"mldsaSecretKey": secret, "mldsaPublicKey": public});
+    crate::hybrid::record_signer(&request, true)
 }
 
 /// `document` signed by `signer`: with the Ed25519 proof, and with the ML-DSA

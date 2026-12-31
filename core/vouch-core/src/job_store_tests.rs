@@ -804,3 +804,106 @@ fn a_moving_queue_is_waited_out_and_a_stuck_holder_is_reported() {
     drop(kept);
     assert!(lock_line(&line, wait).is_ok());
 }
+
+/// A child forked while a line is counted has its folder open too, as a
+/// second handle on it does, and holds no later take up.
+#[cfg(unix)]
+#[test]
+fn a_line_that_is_let_go_is_free_whoever_has_its_folder_open() {
+    let line = folder("forked").join("line");
+    fs::create_dir_all(&line).unwrap();
+    let wait = Duration::from_millis(100);
+    let held = lock_line(&line, wait).unwrap();
+    let child = held._folder.as_ref().unwrap().0.try_clone().unwrap();
+    assert!(lock_line(&line, wait).is_err());
+    drop(held);
+    assert!(lock_line(&line, wait).is_ok());
+    drop(child);
+}
+
+/// `write` in one turn, with the line locked.
+fn in_one_turn(
+    line: &Path,
+    write: impl Fn(&Turn, &[LineLock]) -> core::result::Result<(), String>,
+) -> core::result::Result<(), String> {
+    in_turns(Duration::ZERO, |turn| {
+        write(turn, &[lock_line(line, Duration::from_millis(100))?])
+    })
+}
+
+/// A take that stood still for so long that its lock went to another one
+/// writes no count.
+#[test]
+fn a_count_is_not_written_once_its_lock_is_another_one() {
+    let line = folder("late").join("line");
+    fs::create_dir_all(&line).unwrap();
+    let count = line.join("count");
+    in_one_turn(&line, |turn, held| {
+        replace_under(turn, &count, &count, b"1", held)
+    })
+    .unwrap();
+    let why = in_one_turn(&line, |turn, held| {
+        fs::write(line.join(LOCK_NAME), "another@take\n").unwrap();
+        replace_under(turn, &count, &count, b"2", held)
+    })
+    .unwrap_err();
+    assert!(why.contains("so it was not changed. Try again"), "{why}");
+    assert_eq!(fs::read(&count).unwrap(), b"1");
+    let mut left: Vec<_> = fs::read_dir(&line).unwrap().flatten().collect();
+    left.sort_by_key(|e| e.file_name());
+    assert_eq!(left.len(), 2, "{left:?}");
+}
+
+/// What an earlier take was writing in a line's folder is gone once the line
+/// is locked, as this version and 5.0.0 name it, and nothing else is.
+#[test]
+fn a_locked_line_holds_no_new_file_of_an_earlier_take() {
+    let line = folder("earlier").join("line");
+    fs::create_dir_all(&line).unwrap();
+    let hex = "0123456789abcdef";
+    let gone = [
+        format!("count.{hex}.tmp"),
+        format!("call.{hex}.tmp"),
+        "count.4711.tmp".into(),
+    ];
+    let kept = [
+        "count".to_owned(),
+        "count.tmp".into(),
+        "count.x.tmp".into(),
+        "count.12345678901.tmp".into(),
+        format!("count.{hex}.tmp.txt"),
+        format!("call.{}.tmp", hex.to_uppercase()),
+        format!("mine.{hex}.tmp"),
+    ];
+    for name in gone.iter().chain(&kept) {
+        fs::write(line.join(name), "").unwrap();
+    }
+    let held = lock_line(&line, Duration::from_millis(100)).unwrap();
+    for name in &gone {
+        assert!(!line.join(name).exists(), "{name}");
+    }
+    for name in &kept {
+        assert!(line.join(name).exists(), "{name}");
+    }
+    drop(held);
+}
+
+/// A take that loses its turn before it wrote anything takes a new one.
+#[test]
+fn a_take_that_loses_its_turn_starts_again() {
+    let line = folder("again").join("line");
+    fs::create_dir_all(&line).unwrap();
+    let count = line.join("count");
+    let tries = std::cell::Cell::new(0);
+    in_turns(Duration::from_secs(30), |turn| {
+        let held = [lock_line(&line, Duration::from_secs(10))?];
+        tries.set(tries.get() + 1);
+        if tries.get() < 3 {
+            fs::remove_file(line.join(LOCK_NAME)).unwrap();
+        }
+        replace_under(turn, &count, &count, b"1", &held)
+    })
+    .unwrap();
+    assert_eq!(tries.get(), 3);
+    assert_eq!(fs::read(&count).unwrap(), b"1");
+}

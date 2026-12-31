@@ -139,33 +139,61 @@ pub fn build_authority_state(opts: &BuildAuthorityStateOptions) -> Result<Value>
     Ok(Value::Object(vc))
 }
 
-/// Build and sign an AuthorityState credential in one step (eddsa-jcs-2022).
+/// An error: this function of 5.0.0 takes no ML-DSA key, and a record is signed
+/// with both keys. Call [`sign_authority_state_with`].
 pub fn sign_authority_state(
-    opts: &BuildAuthorityStateOptions,
-    raw_private_seed: &[u8],
-    proof_opts: &BuildProofOptions,
+    _opts: &BuildAuthorityStateOptions,
+    _raw_private_seed: &[u8],
+    _proof_opts: &BuildProofOptions,
 ) -> Result<Value> {
-    let cred = build_authority_state(opts)?;
-    data_integrity::sign(&cred, raw_private_seed, proof_opts)
+    Err(crate::hybrid::needs_both_keys("sign_authority_state"))
 }
 
-/// [`sign_authority_state`] with the ML-DSA proof beside the Ed25519 one. A
-/// verifier needs the issuer's ML-DSA key to check it.
+/// Build and sign a state with both proofs, or with `mldsa` None with the
+/// Ed25519 one alone. A verifier needs the issuer's ML-DSA key too.
 pub fn sign_authority_state_with(
     opts: &BuildAuthorityStateOptions,
     raw_private_seed: &[u8],
     verification_method: &str,
-    mldsa: &crate::pq::MlDsaKeyPair,
+    mldsa: Option<&crate::pq::MlDsaKeyPair>,
     created: &str,
 ) -> Result<Value> {
     let cred = build_authority_state(opts)?;
-    crate::hybrid::sign_record(
-        &cred,
-        raw_private_seed,
-        verification_method,
-        Some(mldsa),
-        created,
-    )
+    crate::hybrid::sign_record(&cred, raw_private_seed, verification_method, mldsa, created)
+}
+
+/// The JSON answer of [`verify_authority_state_bound_text_with`]: `{"valid",
+/// "passport"}`, and [`crate::record_proof::ONE_SIGNATURE`] when a state holds
+/// and `second` asked for its Ed25519 proof alone.
+pub fn bound_answer(passport: Option<&AuthorityStatePassport>, second: SecondProof) -> Value {
+    let answer = json!({"valid": passport.is_some(), "passport": passport.map(|p| p.to_json())});
+    with_one_signature(answer, passport, second)
+}
+
+/// The JSON answer of [`check_attached_authority_state_text_with`]: `{"ok",
+/// "reason", "passport"}`, with `oneSignature` as [`bound_answer`] has it.
+pub fn attached_answer(
+    verdict: core::result::Result<&AuthorityStatePassport, &str>,
+    second: SecondProof,
+) -> Value {
+    let passport = verdict.ok();
+    let answer = json!({
+        "ok": passport.is_some(),
+        "reason": verdict.err(),
+        "passport": passport.map(|p| p.to_json()),
+    });
+    with_one_signature(answer, passport, second)
+}
+
+fn with_one_signature(
+    mut answer: Value,
+    passport: Option<&AuthorityStatePassport>,
+    second: SecondProof,
+) -> Value {
+    if let (Some(passport), SecondProof::Skipped) = (passport, second) {
+        answer[crate::record_proof::ONE_SIGNATURE] = json!([passport.issuer_did]);
+    }
+    answer
 }
 
 /// The largest epoch every language binding can hold exactly (2^53 - 1).
@@ -1042,7 +1070,7 @@ pub fn check_attached_authority_state(
         &without_mldsa(trusted_authorities),
         live_pass,
         caller,
-        SecondProof::ByKey,
+        SecondProof::Required,
         now_iso,
         clock_skew_seconds,
     )
@@ -1110,7 +1138,7 @@ pub fn check_attached_authority_state_text(
         &without_mldsa(trusted_authorities),
         live_pass,
         caller,
-        SecondProof::ByKey,
+        SecondProof::Required,
         now_iso,
         clock_skew_seconds,
     )
@@ -1462,9 +1490,8 @@ pub fn rules_json(req: &Value) -> Result<Value> {
             let rule =
                 SecondProof::from_json(req.get("requirePostQuantum"))?.with_key(mldsa.as_deref());
             let r = verify_with(&parse(&cred_text)?, &key, rule, &text("now"), skew)?;
-            Ok(
-                json!({"proofValid": r.proof_valid, "timeValid": r.time_valid, "valid": r.is_valid()}),
-            )
+            let answer = json!({"proofValid": r.proof_valid, "timeValid": r.time_valid, "valid": r.is_valid()});
+            Ok(crate::record_proof::say_one_signature(req, answer))
         }
         "readEpoch" => {
             let cred_text = text("credential");
@@ -1821,12 +1848,29 @@ mod tests {
     #[test]
     fn sign_and_verify_within_window() {
         let seed = [7u8; 32];
-        let proof_opts =
-            BuildProofOptions::new("did:web:treasury.example.com#key-1", "2026-07-26T10:00:00Z");
-        let signed = sign_authority_state(&opts(), &seed, &proof_opts).unwrap();
+        let (method, at) = ("did:web:treasury.example.com#key-1", "2026-07-26T10:00:00Z");
+        let mldsa = crate::pq::MlDsaKeyPair::generate(crate::pq::MlDsaLevel::L44).unwrap();
+        let signed = sign_authority_state_with(&opts(), &seed, method, Some(&mldsa), at).unwrap();
         let pk = crate::keys::Ed25519KeyPair::from_seed(&seed).public_key();
-        let r = verify(&signed, &pk, "2026-07-26T10:02:00Z", 30).unwrap();
-        assert!(r.is_valid());
+        let key = mldsa.public_key();
+        let checked = |state: &Value, rule: ProofRule<'_>| {
+            verify_with(state, &pk, rule, "2026-07-26T10:02:00Z", 30)
+                .unwrap()
+                .is_valid()
+        };
+        assert!(checked(&signed, ProofRule::both(&key)));
+        // The old form takes no ML-DSA key, so it signs nothing and says what does.
+        let proof_opts = BuildProofOptions::new(method, at);
+        let refused = sign_authority_state(&opts(), &seed, &proof_opts).unwrap_err();
+        assert!(
+            refused.to_string().contains("sign_authority_state_with"),
+            "{refused}"
+        );
+        // One signature is refused, and read when the caller says so.
+        let one = sign_authority_state_with(&opts(), &seed, method, None, at).unwrap();
+        assert!(!checked(&one, ProofRule::default()));
+        assert!(!checked(&one, ProofRule::both(&key)));
+        assert!(checked(&one, SecondProof::Skipped.with_key(None)));
         assert_eq!(read_authority_epoch(&signed).unwrap(), 7);
         assert_eq!(read_authority_status(&signed).unwrap(), "active");
     }
@@ -1881,11 +1925,14 @@ mod tests {
         let now = "2026-07-26T10:02:00Z";
         let ok = |m: &dyn Fn(&mut Value)| {
             let (c, pk) = signed_with(|v| m(v));
-            verify(&c, &pk, now, 30)
+            verify_with(&c, &pk, SecondProof::Skipped.with_key(None), now, 30)
                 .map(|r| r.is_valid())
                 .unwrap_or(false)
         };
         assert!(ok(&|_| {}));
+        // Asked for both signatures, the same good state is refused.
+        let (one, pk) = signed_with(|_| {});
+        assert!(!verify(&one, &pk, now, 30).is_ok_and(|r| r.is_valid()));
         assert!(ok(&|v| v["type"] = json!("AuthorityState")));
         assert!(!ok(
             &|v| v["issuer"] = json!({"id": "did:web:treasury.example.com"})

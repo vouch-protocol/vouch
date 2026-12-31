@@ -57,14 +57,14 @@ def build_dispute(
     receipt: Dict[str, Any],
     reason: str,
     valid_from: Optional[datetime] = None,
-    post_quantum: bool = False,
+    post_quantum: bool = True,
 ) -> Dict[str, Any]:
     """
     Challenge a specific receipt, binding to its id, content digest and claim:
     what it says, the same for a copy its issuer signs again under a new id or
     date.
 
-    ``post_quantum=True`` adds a second, ML-DSA proof.
+    ``post_quantum=False`` signs with the Ed25519 key alone.
     """
     if not receipt.get("id"):
         raise DisputeError("the disputed receipt needs an id")
@@ -96,12 +96,12 @@ def build_dispute_resolution(
     upheld: bool,
     rationale: Optional[str] = None,
     valid_from: Optional[datetime] = None,
-    post_quantum: bool = False,
+    post_quantum: bool = True,
 ) -> Dict[str, Any]:
     """
     Uphold or dismiss a dispute, signed by an arbiter.
 
-    ``post_quantum=True`` adds a second, ML-DSA proof.
+    ``post_quantum=False`` signs with the Ed25519 key alone.
     """
     dsub = dispute.get("credentialSubject") or {}
     issued = (valid_from or datetime.now(timezone.utc)).astimezone(timezone.utc)
@@ -129,15 +129,14 @@ def verify_dispute(
     public_key: Any,
     *,
     mldsa_public_key: Any = None,
-    require_post_quantum: Optional[bool] = None,
+    require_post_quantum: bool = True,
 ):
     """Check a DisputeCredential. Returns (ok, subject).
 
     ``public_key`` is the issuer's Ed25519 key. With its ML-DSA key in
     ``mldsa_public_key`` (raw bytes or a "u" Multikey) both proofs must be good.
-    With no such key, one proof is checked, and the log says so, and a record
-    with two is refused. ``require_post_quantum=True`` always asks for both, and
-    False checks the Ed25519 proof alone."""
+    ``require_post_quantum=False`` checks the Ed25519 proof alone, for a record
+    made with an older version."""
     if DISPUTE_TYPE not in _type_list(dispute):
         return False, None
     problem = issuer_problem(
@@ -157,15 +156,14 @@ def verify_dispute_resolution(
     public_key: Any,
     *,
     mldsa_public_key: Any = None,
-    require_post_quantum: Optional[bool] = None,
+    require_post_quantum: bool = True,
 ):
     """Check a DisputeResolution. Returns (ok, subject).
 
     ``public_key`` is the issuer's Ed25519 key. With its ML-DSA key in
     ``mldsa_public_key`` (raw bytes or a "u" Multikey) both proofs must be good.
-    With no such key, one proof is checked, and the log says so, and a record
-    with two is refused. ``require_post_quantum=True`` always asks for both, and
-    False checks the Ed25519 proof alone."""
+    ``require_post_quantum=False`` checks the Ed25519 proof alone, for a record
+    made with an older version."""
     if DISPUTE_RESOLUTION_TYPE not in _type_list(resolution):
         return False, None
     problem = issuer_problem(

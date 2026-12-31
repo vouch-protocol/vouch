@@ -36,11 +36,16 @@ const TRUSTED_INSTALLER: &str = "S-1-5-80-956008885-3418522649-1831038044-185329
 
 const ACCESS_ALLOWED: u8 = 0;
 const ACCESS_DENIED: [u8; 4] = [1, 6, 10, 12];
+/// The entry is handed down to files, or to folders, made inside a folder.
+const OBJECT_INHERIT: u8 = 0x01;
+const CONTAINER_INHERIT: u8 = 0x02;
 /// The entry applies only to what is made inside a folder, not to it.
 const INHERIT_ONLY: u8 = 0x08;
+/// In an entry handed down, it stands for whoever makes the new file.
+const CREATOR_OWNER: &str = "S-1-3-0";
 
 const FILE_WRITE_DATA: u32 = 0x0002; // on a folder: add a file
-const FILE_APPEND_DATA: u32 = 0x0004;
+const FILE_APPEND_DATA: u32 = 0x0004; // on a folder: add a folder
 const FILE_WRITE_EA: u32 = 0x0010;
 const FILE_DELETE_CHILD: u32 = 0x0040;
 const FILE_WRITE_ATTRIBUTES: u32 = 0x0100;
@@ -72,7 +77,9 @@ pub(crate) enum Rights {
     Key,
     /// Change, replace, delete or re-permission a file.
     File,
-    /// Add or delete files in the limit file's folder, or delete the folder.
+    /// Add or delete files or folders in the limit file's folder, or delete
+    /// the folder. What the folder hands down to the files made in it, the
+    /// lock file among them, counts as [`Rights::File`].
     Folder,
     /// Rename a folder above it, or what is in one. Adding to it is allowed.
     Above,
@@ -101,7 +108,12 @@ impl Rights {
                     | GENERIC_WRITE
             }
             Rights::Folder => {
-                FILE_WRITE_DATA | FILE_DELETE_CHILD | DELETE | TAKE_OVER | GENERIC_WRITE
+                FILE_WRITE_DATA
+                    | FILE_APPEND_DATA
+                    | FILE_DELETE_CHILD
+                    | DELETE
+                    | TAKE_OVER
+                    | GENERIC_WRITE
             }
             Rights::Above => FILE_DELETE_CHILD | DELETE | TAKE_OVER,
             Rights::Root => FILE_DELETE_CHILD | TAKE_OVER,
@@ -190,12 +202,30 @@ fn entries(list: &[u8]) -> Option<Vec<Entry>> {
     Some(entries)
 }
 
+/// Whether a folder's entry is handed down to what is made in it. Only the
+/// limit file's folder is judged for that: a file made there, such as the
+/// lock file, gets those entries.
+fn handed_down(entry: &Entry, rights: Rights) -> bool {
+    rights == Rights::Folder && entry.flags & (OBJECT_INHERIT | CONTAINER_INHERIT) != 0
+}
+
+/// Whether the entry gives any of `rights`, to the folder or file itself or
+/// to what the folder hands it down to.
+fn gives(entry: &Entry, rights: Rights) -> bool {
+    let here = rights.counts(entry.flags) && entry.rights & rights.mask() != 0;
+    // Whoever makes a file there gets the creator's entries, and only the
+    // trusted may make one.
+    let made = handed_down(entry, rights)
+        && entry.sid != CREATOR_OWNER
+        && entry.rights & Rights::File.mask() != 0;
+    here || made
+}
+
 /// Who besides the trusted the list gives any of `rights`.
 fn others(entries: &[Entry], user: &str, rights: Rights) -> Vec<String> {
     let mut others: Vec<String> = entries
         .iter()
-        .filter(|e| e.kind == ACCESS_ALLOWED && rights.counts(e.flags))
-        .filter(|e| e.rights & rights.mask() != 0)
+        .filter(|e| e.kind == ACCESS_ALLOWED && gives(e, rights))
         .filter(|e| e.sid != OWNER_RIGHTS && !rights.trusts(&e.sid, user))
         .map(|e| e.sid.clone())
         .collect();
@@ -228,7 +258,8 @@ pub(crate) fn judge(
         return Some("its access list cannot be read".into());
     };
     let unknown = entries.iter().find(|e| {
-        e.kind != ACCESS_ALLOWED && !ACCESS_DENIED.contains(&e.kind) && rights.counts(e.flags)
+        let applies = rights.counts(e.flags) || handed_down(e, rights);
+        e.kind != ACCESS_ALLOWED && !ACCESS_DENIED.contains(&e.kind) && applies
     });
     if let Some(entry) = unknown {
         return Some(format!(
@@ -335,7 +366,7 @@ pub(crate) fn descriptor_parts(bytes: &[u8]) -> Option<(String, Option<Vec<u8>>)
     Some((owner, Some(list.get(..size)?.to_vec())))
 }
 
-/// One folder of a job counter's path, as Windows describes it.
+/// A file, or a folder on the way to one, as Windows describes it.
 pub(crate) struct Described {
     pub(crate) path: String,
     pub(crate) owner: String,
@@ -379,6 +410,107 @@ pub(crate) fn jobs_folder_problem(user: &str, folders: &[Described]) -> Option<S
     None
 }
 
+/// A folder of this user's own, for a limit file that is in a shared one.
+const ELSEWHERE: &str = "In Command Prompt run: mkdir \"%LOCALAPPDATA%\\limits\", and keep the \
+                         limit file in that folder";
+
+/// Why the limit file cannot be trusted because of who may use `rights` on
+/// `path`, the file itself ([`Rights::File`]) or a folder on the way to it,
+/// and what puts it right. None when nobody else may.
+pub(crate) fn limit_problem(
+    path: &str,
+    user: &str,
+    owner: &str,
+    list: Option<&[u8]>,
+    rights: Rights,
+) -> Option<String> {
+    let why = judge(owner, list, user, rights)?;
+    let fix = fix(path, user, owner, list, rights);
+    let why = format!("{why}. To fix it, run: {fix}");
+    Some(match rights {
+        Rights::Above | Rights::Root => format!(
+            "other users may rename folders in {path}, above the limit file: {why}. Or: {ELSEWHERE}"
+        ),
+        Rights::Folder => format!(
+            "other users may change the folder of the limit file ({path}): {why}. Or: {ELSEWHERE}"
+        ),
+        _ => format!("other users may change the limit file ({path}): {why}"),
+    })
+}
+
+/// `{"fn": "limits.windowsCheck", "user": SID, "places": [{"path", "is":
+/// "file" | "folder" | "above" | "root", "descriptor"}]}` to `{"problem":
+/// text | null}`: [`limit_problem`] of the first place that has one, for a
+/// package that cannot call Windows itself (the core in WebAssembly, under
+/// Node). `folder` holds the limit file or a link to it, `above` is a folder
+/// above one of those, and `root` the root of a drive. Each `descriptor` is
+/// in standard base64.
+#[cfg(feature = "std")]
+pub(crate) fn limit_places_json(request: &serde_json::Value) -> crate::Result<serde_json::Value> {
+    use serde_json::{json, Value};
+    let bad = |m: &str| crate::CoreError::Json(m.into());
+    let user = user_of(request)?;
+    let places = request
+        .get("places")
+        .and_then(Value::as_array)
+        .filter(|places| !places.is_empty())
+        .ok_or_else(|| bad("\"places\" must list the limit file and the folders on the way"))?;
+    let mut problem = None;
+    for place in places {
+        let rights = match place.get("is").and_then(Value::as_str) {
+            Some("file") => Rights::File,
+            Some("folder") => Rights::Folder,
+            Some("above") => Rights::Above,
+            Some("root") => Rights::Root,
+            _ => return Err(bad("\"is\" must be file, folder, above or root")),
+        };
+        let at = described_of(place)?;
+        if problem.is_none() {
+            problem = limit_problem(&at.path, user, &at.owner, at.list.as_deref(), rights);
+        }
+    }
+    Ok(json!({ "problem": problem }))
+}
+
+/// The `user` of a request, a SID.
+#[cfg(feature = "std")]
+fn user_of(request: &serde_json::Value) -> crate::Result<&str> {
+    request
+        .get("user")
+        .and_then(serde_json::Value::as_str)
+        .filter(|u| {
+            u.starts_with("S-1-") && u[4..].bytes().all(|b| b.is_ascii_digit() || b == b'-')
+        })
+        .ok_or_else(|| {
+            crate::CoreError::Json("\"user\" must be the SID of the user, as S-1-...".into())
+        })
+}
+
+/// A place in a request: its `path`, and its `descriptor` in standard base64.
+#[cfg(feature = "std")]
+fn described_of(place: &serde_json::Value) -> crate::Result<Described> {
+    use base64::{engine::general_purpose::STANDARD, Engine};
+    use serde_json::Value;
+    let bad = |m: &str| crate::CoreError::Json(m.into());
+    let path = place
+        .get("path")
+        .and_then(Value::as_str)
+        .ok_or_else(|| bad("each folder needs its \"path\""))?;
+    let bytes = place
+        .get("descriptor")
+        .and_then(Value::as_str)
+        .and_then(|d| STANDARD.decode(d).ok())
+        .ok_or_else(|| bad("each folder needs its \"descriptor\", in standard base64"))?;
+    let (owner, list) = descriptor_parts(&bytes).ok_or_else(|| {
+        crate::CoreError::Json(format!("the security descriptor of {path} cannot be read"))
+    })?;
+    Ok(Described {
+        path: path.to_owned(),
+        owner,
+        list,
+    })
+}
+
 /// The job counter's Windows rules as JSON, for a package that cannot call
 /// Windows itself (the core in WebAssembly, under Node): `job.windowsFolderRule`
 /// `{user}` answers `{rule}`, the text form of the descriptor to make the
@@ -388,44 +520,21 @@ pub(crate) fn jobs_folder_problem(user: &str, folders: &[Described]) -> Option<S
 /// the reason the counter cannot be trusted or null.
 #[cfg(feature = "std")]
 pub(crate) fn jobs_folder_json(request: &serde_json::Value) -> crate::Result<serde_json::Value> {
-    use base64::{engine::general_purpose::STANDARD, Engine};
     use serde_json::{json, Value};
-    let bad = |m: &str| crate::CoreError::Json(m.into());
-    let user = request
-        .get("user")
-        .and_then(Value::as_str)
-        .filter(|u| {
-            u.starts_with("S-1-") && u[4..].bytes().all(|b| b.is_ascii_digit() || b == b'-')
-        })
-        .ok_or_else(|| bad("\"user\" must be the SID of the user, as S-1-..."))?;
+    let user = user_of(request)?;
     if request.get("fn").and_then(Value::as_str) == Some("job.windowsFolderRule") {
         return Ok(json!({ "rule": jobs_folder_rule(user) }));
     }
-    let given = request
+    let folders = request
         .get("folders")
         .and_then(Value::as_array)
         .filter(|f| !f.is_empty())
-        .ok_or_else(|| bad("\"folders\" must list the store's folder and every folder above it"))?;
-    let mut folders = Vec::with_capacity(given.len());
-    for folder in given {
-        let path = folder
-            .get("path")
-            .and_then(Value::as_str)
-            .ok_or_else(|| bad("each folder needs its \"path\""))?;
-        let bytes = folder
-            .get("descriptor")
-            .and_then(Value::as_str)
-            .and_then(|d| STANDARD.decode(d).ok())
-            .ok_or_else(|| bad("each folder needs its \"descriptor\", in standard base64"))?;
-        let (owner, list) = descriptor_parts(&bytes).ok_or_else(|| {
-            crate::CoreError::Json(format!("the security descriptor of {path} cannot be read"))
+        .ok_or_else(|| {
+            crate::CoreError::Json(
+                "\"folders\" must list the store's folder and every folder above it".into(),
+            )
         })?;
-        folders.push(Described {
-            path: path.to_owned(),
-            owner,
-            list,
-        });
-    }
+    let folders: Vec<Described> = folders.iter().map(described_of).collect::<Result<_, _>>()?;
     Ok(json!({ "problem": jobs_folder_problem(user, &folders) }))
 }
 
@@ -443,7 +552,7 @@ pub(crate) fn allowed(list: &[u8]) -> Vec<String> {
 #[cfg(all(windows, any(feature = "identity-store", feature = "revoked-file")))]
 pub(crate) use calls::{
     create_folder_owner_only, create_owner_only, current_user, identity, open_folder,
-    owner_and_list, replace,
+    owner_and_list, process_started, replace,
 };
 
 /// The calls into Windows itself.
@@ -459,7 +568,7 @@ mod calls {
     use std::ptr::null_mut;
 
     use windows_sys::Win32::Foundation::{
-        CloseHandle, LocalFree, GENERIC_READ, GENERIC_WRITE, HANDLE, INVALID_HANDLE_VALUE,
+        CloseHandle, LocalFree, FILETIME, GENERIC_READ, GENERIC_WRITE, HANDLE, INVALID_HANDLE_VALUE,
     };
     use windows_sys::Win32::Security::Authorization::{
         ConvertStringSecurityDescriptorToSecurityDescriptorW, GetSecurityInfo, SDDL_REVISION_1,
@@ -475,7 +584,10 @@ mod calls {
         FILE_SHARE_READ, FILE_SHARE_WRITE, MOVEFILE_REPLACE_EXISTING, MOVEFILE_WRITE_THROUGH,
         READ_CONTROL,
     };
-    use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
+    use windows_sys::Win32::System::Threading::{
+        GetCurrentProcess, GetProcessTimes, OpenProcess, OpenProcessToken,
+        PROCESS_QUERY_LIMITED_INFORMATION,
+    };
 
     /// The path as Windows takes it: UTF-16, ending in a zero.
     fn wide(path: &Path) -> Result<Vec<u16>> {
@@ -529,6 +641,31 @@ mod calls {
         }
         // SAFETY: the call filled a TOKEN_USER, whose SID is in the buffer.
         unsafe { sid_at((*buffer.as_ptr().cast::<TOKEN_USER>()).User.Sid) }
+    }
+
+    /// When the program with this number was started: 100 ns steps since
+    /// 1601, as PowerShell's `ToFileTimeUtc` gives them.
+    pub(crate) fn process_started(pid: u32) -> Result<u64> {
+        // SAFETY: it only asks for a handle, which is closed below.
+        let process = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
+        if process.is_null() {
+            return Err(Error::last_os_error());
+        }
+        let zero = FILETIME {
+            dwLowDateTime: 0,
+            dwHighDateTime: 0,
+        };
+        let (mut made, mut ended, mut kernel, mut user) = (zero, zero, zero, zero);
+        // SAFETY: the handle is open and every out pointer is a local.
+        let got =
+            unsafe { GetProcessTimes(process, &mut made, &mut ended, &mut kernel, &mut user) };
+        let failed = Error::last_os_error();
+        // SAFETY: opened above and not used again.
+        unsafe { CloseHandle(process) };
+        match got {
+            0 => Err(failed),
+            _ => Ok(u64::from(made.dwHighDateTime) << 32 | u64::from(made.dwLowDateTime)),
+        }
     }
 
     /// The owner's SID and the access list of an open file or folder.
@@ -767,6 +904,36 @@ mod tests {
         assert_eq!(judged(USER, &nothing, Rights::File), None);
     }
 
+    /// Adding a folder is adding to the folder, and what the folder hands
+    /// down to new files, such as the lock file, counts too.
+    #[test]
+    fn a_folder_others_may_add_to_or_hand_rights_down_from_is_refused() {
+        const OI_IO: u8 = OBJECT_INHERIT | INHERIT_ONLY;
+        let why = judged(USER, &[(0, 0, FILE_APPEND_DATA, EVERYONE)], Rights::Folder);
+        assert!(why.unwrap().contains("Everyone (S-1-1-0)"));
+        let handed = [(0, OI_IO, 0x0013_01BF, "S-1-5-32-545")];
+        assert!(judged(USER, &handed, Rights::Folder)
+            .unwrap()
+            .contains("Users (S-1-5-32-545)"));
+        // Handed down to folders only, as to new files.
+        let folders = [(0, CONTAINER_INHERIT | INHERIT_ONLY, FULL, EVERYONE)];
+        assert!(judged(USER, &folders, Rights::Folder).is_some());
+        // Read only, the creator, or the trusted: nothing to fear.
+        let fine = [
+            (0, OI_IO, 0x0012_0089, EVERYONE),
+            (0, OI_IO, FULL, CREATOR_OWNER),
+            (0, OBJECT_INHERIT | CONTAINER_INHERIT, FULL, USER),
+            (0, OI_IO, FULL, SYSTEM),
+        ];
+        assert_eq!(judged(USER, &fine, Rights::Folder), None);
+        // Above the folder, what is handed down is judged where it lands.
+        assert_eq!(judged(USER, &handed, Rights::Above), None);
+        // An entry of a kind this check does not read, handed down.
+        assert!(judged(USER, &[(9, OI_IO, FULL, EVERYONE)], Rights::Folder).is_some());
+        let fix = fix("C:\\l", USER, USER, Some(&list(&handed)), Rights::Folder);
+        assert!(fix.contains("/remove:g \"*S-1-5-32-545\""), "{fix}");
+    }
+
     /// The root of the system drive lets users add folders, and Windows' own
     /// folders belong to TrustedInstaller.
     #[test]
@@ -911,10 +1078,13 @@ mod tests {
             judged(USER, &[(0, 0, FILE_DELETE_CHILD, EVERYONE)], Rights::Key),
             None
         );
-        // Handed down to the counts: refused for the folder only.
+        // Handed down to the counts: refused for the jobs folder, and for the
+        // limit file's folder, whose new files (the lock file among them)
+        // take it on. A file, a key and a folder above do not.
         let handed = [(0, INHERIT_ONLY | 0x3, FULL, EVERYONE)];
         assert!(judged(USER, &handed, Rights::Jobs).is_some());
-        for rights in [Rights::Key, Rights::File, Rights::Folder, Rights::Above] {
+        assert!(judged(USER, &handed, Rights::Folder).is_some());
+        for rights in [Rights::Key, Rights::File, Rights::Above] {
             assert_eq!(judged(USER, &handed, rights), None, "{rights:?}");
         }
         let unknown = [(9, INHERIT_ONLY, FULL, EVERYONE)];
@@ -1093,6 +1263,67 @@ mod tests {
         assert!(jobs_folder_json(&json!({"fn": "job.windowsFolderRule", "user": "me"})).is_err());
         assert!(jobs_folder_json(
             &json!({"fn": "job.windowsFolderRule", "user": "S-1-5;D:(A;;FA;;;WD)"})
+        )
+        .is_err());
+    }
+
+    /// The check a package without Windows calls uses for the limit file.
+    #[cfg(feature = "std")]
+    #[test]
+    fn the_json_rule_checks_a_limit_file_and_its_folders() {
+        use base64::{engine::general_purpose::STANDARD, Engine};
+        use serde_json::{json, Value};
+        let ours = [(0, 0x03, FULL, USER)];
+        let add = [(0, 0x03, FULL, USER), (0, 0, 0x0004, EVERYONE)];
+        let place = |is: &str, list: Option<&[(u8, u8, u32, &str)]>| {
+            let descriptor = STANDARD.encode(descriptor(USER, list));
+            json!({"path": "C:\\l", "is": is, "descriptor": descriptor})
+        };
+        let check = |places: Vec<Value>| {
+            crate::limits::rules_json(
+                &json!({"fn": "limits.windowsCheck", "user": USER, "places": places}),
+            )
+        };
+        let problem = |is: &str, list| check(vec![place(is, list)]).unwrap()["problem"].take();
+        for is in ["file", "folder", "above", "root"] {
+            assert_eq!(problem(is, Some(&ours)), Value::Null, "{is}");
+            let none = problem(is, None);
+            assert!(none.as_str().unwrap().contains("no access list"), "{none}");
+        }
+        // Adding a folder is refused in the file's own folder, not above it.
+        assert_eq!(problem("above", Some(&add)), Value::Null);
+        assert_eq!(problem("root", Some(&add)), Value::Null);
+        let folder = problem("folder", Some(&add));
+        let folder = folder.as_str().unwrap();
+        assert!(
+            folder.starts_with("other users may change the folder of the limit file (C:\\l): "),
+            "{folder}"
+        );
+        assert!(
+            folder.contains("Everyone (S-1-1-0). To fix it, run: icacls \"C:\\l\""),
+            "{folder}"
+        );
+        // The first problem is the one that is told.
+        let both = check(vec![
+            place("above", Some(&add)),
+            place("file", Some(&add)),
+            place("folder", Some(&add)),
+        ]);
+        let both = both.unwrap();
+        assert!(
+            both["problem"]
+                .as_str()
+                .unwrap()
+                .starts_with("other users may change the limit file (C:\\l): "),
+            "{both}"
+        );
+        // What cannot be read is an error, never "no problem".
+        assert!(check(vec![]).is_err());
+        assert!(check(vec![place("key", Some(&ours))]).is_err());
+        let broken = json!({"path": "C:\\l", "is": "file", "descriptor": "AQID"});
+        assert!(check(vec![broken]).is_err());
+        assert!(crate::limits::rules_json(
+            &json!({"fn": "limits.windowsCheck", "user": "me", "places": [place("file", Some(&ours))]})
         )
         .is_err());
     }

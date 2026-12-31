@@ -29,6 +29,7 @@ use vouch_core::reasoning::sign_reasoned_action as _;
 use vouch_core::recovery::split_identity as _;
 use vouch_core::robotics::mint_robot_identity as _;
 use vouch_core::root_of_trust::verify_identity_chain as _;
+use vouch_core::rules::RuleSet as _;
 #[cfg(feature = "sdk")]
 use vouch_core::sdk::admit_workload as _;
 #[cfg(feature = "sdk")]
@@ -90,6 +91,8 @@ use vouch_core::sdk::Guard as _;
 #[cfg(feature = "sdk")]
 use vouch_core::sdk::Guard as _;
 #[cfg(feature = "sdk")]
+use vouch_core::sdk::Guard as _;
+#[cfg(feature = "sdk")]
 use vouch_core::sdk::GuardOptions as _;
 #[cfg(feature = "sdk")]
 use vouch_core::sdk::GuardOptions as _;
@@ -101,6 +104,8 @@ use vouch_core::sdk::GuardReason as _;
 use vouch_core::sdk::HasuraWebhook as _;
 #[cfg(feature = "sdk")]
 use vouch_core::sdk::HeartbeatSession as _;
+#[cfg(feature = "sdk")]
+use vouch_core::sdk::HttpGuard as _;
 #[cfg(feature = "sdk")]
 use vouch_core::sdk::MemoryReplayStore as _;
 #[cfg(feature = "sdk")]
@@ -123,7 +128,6 @@ use vouch_core::time::parse_protocol_time_ns as _;
 
 #[test]
 fn every_name_in_the_feature_list_exists() {
-    let _ = vouch_core::rules::RuleSet::check;
     #[cfg(feature = "sdk")]
     let _ = vouch_core::sdk::AgentIdentity::call;
     #[cfg(feature = "sdk")]
@@ -136,8 +140,6 @@ fn every_name_in_the_feature_list_exists() {
     let _ = vouch_core::sdk::AgentIdentity::save;
     #[cfg(feature = "sdk")]
     let _ = vouch_core::sdk::AgentIdentity::verify;
-    #[cfg(feature = "sdk")]
-    let _ = vouch_core::sdk::Guard::check;
     #[cfg(feature = "sdk")]
     let _ = vouch_core::sdk::Guard::check_agent_card;
     #[cfg(feature = "sdk")]

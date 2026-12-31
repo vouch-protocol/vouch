@@ -360,7 +360,7 @@ def test_an_export_holds_only_what_its_entry_hashes_cover(owner, other, index, e
     del changed["proof"]
     edit(changed["entries"][index])
     changed["proof"] = data_integrity.build_proof(
-        changed, at._raw_priv(signer), signer.verification_method_id()
+        changed, signer._raw_priv, signer.verification_method_id()
     )
     assert at.verify_export(changed, keys.public_key_jwk) == (False, [f"entry_malformed:{index}"])
     # The honest export still matches the auditor's head.
@@ -693,7 +693,20 @@ def _records(signer):
     }
 
 
-NAMES = list(_records(identity()[1]))
+NAMES = [
+    "head",
+    "export",
+    "oversight",
+    "commitment",
+    "attestation",
+    "tree head",
+    "inclusion",
+    "consistency",
+]
+
+
+def test_every_record_is_in_the_list(owner):
+    assert list(_records(owner[1])) == NAMES
 
 
 @pytest.mark.parametrize("name", NAMES)

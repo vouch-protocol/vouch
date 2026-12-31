@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 use std::fs;
 
 use vouch_core::credentials;
-use vouch_core::delegation::{verify_delegation_chain, REASON_TRUSTED_ROOTS_REQUIRED};
+use vouch_core::delegation::REASON_TRUSTED_ROOTS_REQUIRED;
 use vouch_core::multikey;
 
 // The checks in this file are about the classical (Ed25519) rules, so they

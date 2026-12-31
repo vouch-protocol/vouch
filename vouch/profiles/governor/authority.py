@@ -69,13 +69,13 @@ def end_worker_authority(
     *,
     after_epoch: int,
     valid_seconds: int = 300,
-    post_quantum: bool = False,
+    post_quantum: bool = True,
 ) -> Dict[str, Any]:
     """The worker's next AuthorityState, at epoch ``after_epoch + 1``,
     signed by the governor. Publish it to every tool's
     :class:`AuthorityEpochs`; a live pass the worker holds from an earlier epoch
-    is then refused on every tier that checks the epoch. ``post_quantum=True``
-    adds a second, ML-DSA proof to the state.
+    is then refused on every tier that checks the epoch. ``post_quantum=False``
+    signs the state with the Ed25519 key alone.
 
     Raises:
       ValueError: ``after_epoch`` is not a whole number of zero or more, or
@@ -219,8 +219,9 @@ class IssuingEpochs:
     epoch after theirs and logs a warning with both numbers. That ends the
     worker's earlier tasks. So does the first :meth:`cancel` of a governor
     object, before it has heard the tools: it sends again the epoch they hold,
-    reads their answers, and goes past the highest. A store put back from an
-    older copy then needs no other step.
+    reads their answers, and goes past the highest. After a store
+    is put back from an older copy, start the governor again and it needs no
+    other step. One that is running refuses a file that went back.
 
     A worker belongs to one governor: one key and one store. A tool answers
     with the highest epoch any governor it trusts gave the worker, so a second
@@ -239,7 +240,7 @@ class IssuingEpochs:
     Example::
 
         issuing = IssuingEpochs(governor, publish_to(every_tool, vitals),
-                                store=FileLimitStore("/var/lib/governor/epochs.db"))
+                                store=FileLimitStore("/var/lib/governor/epochs.json"))
         issuing.start(worker_did)                     # epoch 0, once published
         plan = compile_task(..., worker_epoch=issuing.epoch(worker_did))
         issuing.cancel(worker_did)                    # epoch 1, once published
@@ -248,8 +249,8 @@ class IssuingEpochs:
       store: where each worker's epoch is kept
         (:class:`vouch.limit_store.LimitStore`). Default: one memory store for
         the whole process.
-      post_quantum: True adds a second, ML-DSA proof to each state. Every tool
-        then needs the governor's ML-DSA key.
+      post_quantum: False signs each state with the Ed25519 key alone. With
+        both, every tool needs the governor's ML-DSA key.
 
     Raises:
       ValueError: ``publish`` is not callable, or ``valid_seconds`` is not a
@@ -264,7 +265,7 @@ class IssuingEpochs:
         *,
         valid_seconds: int = 300,
         store: Optional[limit_store.LimitStore] = None,
-        post_quantum: bool = False,
+        post_quantum: bool = True,
     ) -> None:
         if not callable(publish):
             raise ValueError("publish delivers a state to every tool and raises on a failure")

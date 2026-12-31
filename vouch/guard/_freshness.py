@@ -64,9 +64,8 @@ class AuthorityFacts:
         in its delegation chain, refuses the call on every tier.
       equivocation_keys: ``{DID: key}`` for chain members whose key is not in
         their DID.
-      require_post_quantum: True takes only a ``state`` with both proofs, and
-        False checks the Ed25519 proof alone. None goes by whether the
-        authority's ML-DSA key is given.
+      require_post_quantum: A ``state`` needs both proofs. False checks the
+        Ed25519 proof alone, for an authority on an older version.
     """
 
     last_seen_epoch: Optional[int] = None
@@ -77,7 +76,7 @@ class AuthorityFacts:
     live_pass_epoch: Optional[Any] = None
     equivocations: Optional[Any] = None
     equivocation_keys: Optional[Dict[str, Any]] = None
-    require_post_quantum: Optional[bool] = None
+    require_post_quantum: bool = True
 
 
 #: ``(verified issuer, live pass or None) -> AuthorityFacts``.

@@ -444,12 +444,17 @@ fails. It needs the media extra, `pip install "vouch-protocol[media]"`:
 ```python
 from vouch.profiles.media.native import sign_image_native, verify_image_native
 
-signed = sign_image_native("photo.jpg", private_key, did, "Ana")   # private_key: Ed25519PrivateKey
-print(verify_image_native(signed.output_path).is_valid)
+signed = sign_image_native("photo.jpg", signer, signer.get_did(), "Ana")   # signer: a vouch.Signer
+print(verify_image_native(signed.output_path, public_key=signer).is_valid)
+
+# Someone else has your DID and your ML-DSA key ("vouch whoami --mldsa-key" prints it).
+ml_key = signer.public_key_mldsa_multikey()
+print(verify_image_native(signed.output_path, mldsa_public_key=ml_key).is_valid)
 ```
 
-This record carries one signature (Ed25519). Every SDK has it, and C2PA Content
-Credentials and audio watermarks too. See `reference/media.md`.
+This record carries two signatures (Ed25519 and ML-DSA). Read one made with an
+older version with `require_post_quantum=False`. Every SDK signs pictures, and C2PA
+Content Credentials and audio watermarks too. See `reference/media.md`.
 
 ### "How do I revoke a specific credential?"
 
@@ -510,7 +515,12 @@ authority = Signer.from_keypair(generate_identity())
 
 # The agent's heartbeat carries the authority's state at epoch 5; the live pass records it.
 state5 = sign_authority_state(authority, authority_epoch=5, subject_did=agent.did)
-vitals = HeartbeatVitals(vitals_did=vitals_key.did, trusted_authorities=[authority.did])
+# Pin both keys of the authority you trust.
+authorities = {authority.did: {
+    "ed25519": authority.get_public_key_multikey(),
+    "mldsa": authority.public_key_mldsa_multikey(),
+}}
+vitals = HeartbeatVitals(vitals_did=vitals_key.did, trusted_authorities=authorities)
 session = HeartbeatSession(
     subject_did=agent.did, signer=agent.signer, audience=vitals_key.did, authority_state=state5
 )
@@ -519,7 +529,7 @@ live_pass = sign_live_pass(result.live_pass, vitals_key)
 
 # The authority has since moved to epoch 6, and the verifier has checked that state.
 state6 = sign_authority_state(authority, authority_epoch=6, subject_did=agent.did)
-ok, passport = verify_authority_state(state6, trusted_authorities=[authority.did])
+ok, passport = verify_authority_state(state6, trusted_authorities=authorities)
 
 RESOURCE = "https://pay.example.com/transfer"
 policy = {
@@ -903,7 +913,8 @@ like any other Vouch credential. See `reference/verified-contributor.md`.
 - **User has a grant and wants the agent to work under it** -> `VOUCH_GRANT=grant.json` in the agent's environment. Tools that say what they act on (`resource="orders/{order_id}"`) need no code changes: every call the agent signs is signed under that grant, and a call outside it does not run. The CLI, the MCP signer, the sidecar and the TypeScript wrappers read it too. `parent_credential=` in code comes first; `--no-parent` signs without it. See `reference/delegation.md`.
 - **User wants Codex, Claude Code or another MCP client to use a protected MCP server (such as one for your files or GitHub)** -> one command, `VOUCH_GRANT=grant.json vouch connect https://tools.example.org/mcp` (extra `mcp`; `vouch connect -- python3 server.py` for a server that is a program). It shows what each tool's calls are signed for, saves it, and prints the `codex mcp add` and `claude mcp add` lines. Each call is then signed on the way, and the model sees no credential. Run it with `--save` when there is no terminal, as when you run it for the user. See `reference/ai-assistants.md`.
 - **User wants Codex or Claude Code to sign other things, on request** -> `pip install "vouch-protocol[mcp-signer]"`, `vouch init -y`, `vouch policy init --signer --action ACTION`. The last one prints the `codex mcp add` line and the `claude mcp add` line. See `reference/ai-assistants.md`.
-- **Reading the caller's workload from its certificate in Rust, C++, .NET, Java or Swift** (new in 5.0.0) -> give the guard a `PeerCertificate` and each call its certificate chain; see `reference/language-sdks.md`.
+- **User wants to check HTTP requests before the handler runs in Go, Rust, C++, .NET, Java or Swift** (new in 5.1.0) -> `signer.NewHTTPGuard(gate).Protect(handler, route)` in Go, `HttpGuard` with an `HttpCall` and an `HttpRoute` in the others; the request needs a `Vouch-Credential` header for this action and this exact request. See `reference/language-sdks.md`.
+- **Reading the caller's workload from its certificate in Rust, C++, .NET, Java or Swift** (new in 5.0.0) -> give the guard a `PeerCertificate` and each call its certificate chain (`peer_certificate` / `PeerCertificate` / `peerCertificate` on the `Call` for a tool call, and, new in 5.1.0, on the `HttpCall` for an HTTP request; in Go, set `PeerCertificate` on the `HTTPGuard` and build the guard with `signer.WithGuardPeerCheck`); see `reference/language-sdks.md`.
 - **User already runs SPIFFE or SPIRE** -> the SPIFFE bridge: the agent signs a `VouchSpiffeBinding` from its checked SVID (`vouch.identity.spiffe.issue_binding`, Go `spiffe.IssueBinding`), and `Guard(policy, spiffe=SpiffeBindings(...))` refuses a call whose mTLS peer is not the bound workload (extra `spiffe`). From the command line, `vouch bind alice.pem` writes that binding to `bindings.json`, and `SpiffeBindings("bindings.json")` reads it again at every call. The MCP and HTTP guards can read the peer from the verified TLS client certificate on request (`peer_certificate=PeerCertificate({domain: "workspaces-ca.pem"})` on `FastMCP` (with `hostname=`), `guard_server` and `RouteGuard`, always together with `spiffe=` on the guard, served by uvicorn with `--http vouch.integrations.uvicorn_tls:HTTPProtocol`; TypeScript `new McpServer(info, { guard, peerCertificate: new PeerSpiffe({ bundles }) })` and `checkRequest(..., { peerCertificate: { socket, peer } })`, Go `spiffe.NewPeerReader`), checked against the trust bundle of the domain the ID names, never from a header. TypeScript has the bridge too. See `reference/python-sdk.md`, `reference/typescript-sdk.md` and `reference/go-sidecar.md`.
 - **User wants decisions in traces, or what one agent did** -> `vouch.telemetry.enable()` / `enableTelemetry(tracer)` for OpenTelemetry spans (no arguments, keys or refused issuers on a span unless named with `record_refused_issuers`; a refused call shows `<action>` on its span and digests of the tool name and resource in the guard log), and `vouch history <did>` for one checked timeline from local records. See `reference/python-sdk.md`.
 - **User wants to test, certify, or prove that an implementation, SDK, or port is conformant** -> the conformance levels L1 to L3 and the self-test runner (`python -m vouch.tools.conformance`), with a hosted verifier that mints a re-checkable badge coming. See `reference/conformance.md`.

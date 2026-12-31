@@ -701,9 +701,8 @@ class HeartbeatVitals:
         same trusted authorities too.
       trusted_authorities: The authorities whose AuthorityState this
         vitals service takes, as {authority DID: key} (or a list of did:key
-        DIDs). For an authority that signs with two keys, give {"ed25519":
-        key, "mldsa": "u..."} as its key, and its states must then carry both
-        proofs. A heartbeat's state counts only when it verifies under the key
+        DIDs). An authority signs its states with two keys, so give {"ed25519":
+        key, "mldsa": "u..."} as its key, or its own identity. A heartbeat's state counts only when it verifies under the key
         of the DID it names as its issuer. Its digest, epoch, status and
         issuer then go into the live pass, whose validUntil is capped by the
         state's. Records of the highest epoch per (issuer, subject) are kept
@@ -713,9 +712,8 @@ class HeartbeatVitals:
         refuses every live pass (`authority_status_not_active`).
       max_authority_state_seconds: The longest lifetime (validUntil minus
         validFrom) of a state this vitals service takes.
-      require_post_quantum_authority_states: True takes only a state with
-        both proofs, and False checks the Ed25519 proof alone. None goes by
-        whether the authority's ML-DSA key is given.
+      require_post_quantum_authority_states: A state needs both proofs. False
+        checks the Ed25519 proof alone, for an authority on an older version.
       is_revoked: Tells whether this server revoked a DID itself. What an
         authority it names signed is refused (`authority_revoked`), and what
         that authority said earlier does not count. It may raise
@@ -787,10 +785,6 @@ class HeartbeatVitals:
     # (the raw Ed25519 public key of the identity that signs the passes).
     _refuse_own: bool = field(default=False, init=False, repr=False)
     _own_key: Optional[bytes] = field(default=None, init=False, repr=False)
-    # Set by vouch.servers.vitals.build_vitals: an authority's ML-DSA key given
-    # there checks the second proof of a state that carries one. It is the key
-    # of a job card owner too, whose states may carry the Ed25519 proof alone.
-    _second_proof_optional: bool = field(default=False, init=False, repr=False)
     # The lineage registry this vitals service last asked to keep its heads.
     _kept_in: Any = field(default=None, init=False, repr=False)
     # When this vitals service started: a session it holds nothing for is given a
@@ -803,7 +797,7 @@ class HeartbeatVitals:
     # after the session that followed it showed its secret). Give a
     # JobFreezes with a file to keep them across restarts.
     job_freezes: Optional[JobFreezes] = field(default=None, repr=False)
-    require_post_quantum_authority_states: Optional[bool] = None
+    require_post_quantum_authority_states: bool = True
     _job_sessions: Optional[Dict[str, List[str]]] = field(default=None, init=False, repr=False)
 
     def __post_init__(self) -> None:
@@ -1084,8 +1078,8 @@ class HeartbeatVitals:
             AUTHORITY_ISSUER_UNTRUSTED,
             AUTHORITY_STATE_MISSING,
             AuthorityStateError,
+            _checked_state,
             authority_state_digest,
-            verify_authority_state,
         )
 
         if not isinstance(state, dict) or not _fits(state, 2 * MAX_AUTHORITY_STATE_BYTES):
@@ -1103,14 +1097,14 @@ class HeartbeatVitals:
         if self.is_revoked is not None and self.is_revoked(issuer):
             return "authority_revoked", None
         keys = self._trusted[issuer]
-        if self._second_proof_optional and not isinstance(state.get("proof"), list):
-            keys = keys._replace(mldsa=None)
-        ok, passport = verify_authority_state(
+        ok, passport = _checked_state(
             state,
             trusted_authorities={issuer: keys},
             require_post_quantum=self.require_post_quantum_authority_states,
             at_time=now,
             clock_skew_seconds=min(self.max_clock_skew_seconds, 120),
+            option="require_post_quantum_authority_states=False "
+            "(vouch vitals --no-require-post-quantum-states)",
         )
         if not ok or passport is None:
             valid_until = state.get("validUntil")

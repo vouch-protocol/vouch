@@ -930,6 +930,14 @@ pub fn sign_record(
 }
 
 /// Why a signer with no ML-DSA key is refused when it signs by default.
+/// The refusal of a function of 5.0.0 that has no place for an ML-DSA key.
+pub(crate) fn needs_both_keys(name: &str) -> CoreError {
+    CoreError::Json(format!(
+        "{name} takes no ML-DSA key, and a record is signed with both: call {name}_with and give \
+         it the ML-DSA key pair, or None to sign with the Ed25519 key alone"
+    ))
+}
+
 pub const NO_POST_QUANTUM_KEY: &str = "this signer holds no post-quantum key: give its \
      mldsaSecretKey and mldsaPublicKey, or postQuantum false to sign with the Ed25519 key alone";
 
@@ -945,29 +953,9 @@ pub fn record_signer(request: &Value, signs: bool) -> Result<Option<MlDsaKeyPair
     signer_keys(request, ["mldsaSecretKey", "mldsaPublicKey"], signs)
 }
 
-/// [`record_signer`] for a record that 5.0 signs with the Ed25519 key alone:
-/// with no `postQuantum` and no ML-DSA key it still does. The ML-DSA proof
-/// goes beside it with `postQuantum` true, or when the key pair is given.
-pub fn optional_record_signer(request: &Value, signs: bool) -> Result<Option<MlDsaKeyPair>> {
-    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); request);
-    optional_signer_keys(request, ["mldsaSecretKey", "mldsaPublicKey"], signs)
-}
-
-/// [`optional_record_signer`] for a request that names the key pair's two
-/// members itself (a request with the keys of two signers).
-pub(crate) fn optional_signer_keys(
-    request: &Value,
-    names: [&str; 2],
-    signs: bool,
-) -> Result<Option<MlDsaKeyPair>> {
-    let absent = |name: &str| matches!(request.get(name), None | Some(Value::Null));
-    if absent("postQuantum") && names.into_iter().all(absent) {
-        return Ok(None);
-    }
-    signer_keys(request, names, signs)
-}
-
-fn signer_keys(
+/// [`record_signer`] for a request that names the key pair's two members
+/// itself (a request with the keys of two signers).
+pub(crate) fn signer_keys(
     request: &Value,
     [secret_name, public_name]: [&str; 2],
     signs: bool,
@@ -1017,7 +1005,11 @@ fn signer_keys(
     match (post_quantum, pair) {
         (false, _) => Ok(None),
         (true, Some(pair)) => Ok(Some(pair)),
-        (true, None) => Err(CoreError::Json(NO_POST_QUANTUM_KEY.into())),
+        (true, None) => Err(CoreError::Json(
+            NO_POST_QUANTUM_KEY
+                .replace("mldsaSecretKey", secret_name)
+                .replace("mldsaPublicKey", public_name),
+        )),
     }
 }
 

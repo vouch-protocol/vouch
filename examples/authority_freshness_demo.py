@@ -114,7 +114,11 @@ def main() -> None:
     # bumps the counter to 6, and signs it with its own key.
     treasury_signer = Signer.from_keypair(treasury)
     suspended = sign_authority_state(treasury_signer, 6, status=STATUS_SUSPENDED)
-    ok, passport = verify_authority_state(suspended, treasury.public_key_jwk)
+    ok, passport = verify_authority_state(
+        suspended,
+        treasury.public_key_jwk,
+        mldsa_public_key=treasury_signer.public_key_mldsa_multikey(),
+    )
     print(
         f"\nauthority publishes epoch {passport.authority_epoch} · {passport.status} (verified: {ok})"
     )

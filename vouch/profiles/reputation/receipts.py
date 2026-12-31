@@ -171,14 +171,14 @@ def build_state_receipt(
     result: str,
     sla_met: Optional[bool] = None,
     valid_from: Optional[datetime] = None,
-    post_quantum: bool = False,
+    post_quantum: bool = True,
 ) -> Dict[str, Any]:
     """
     Issue a StateReceipt signed by the relying party the agent acted on. `result`
     is "success" or "failure". The agent cannot mint this, so it is an admissible
     objective signal.
 
-    ``post_quantum=True`` adds a second, ML-DSA proof.
+    ``post_quantum=False`` signs with the Ed25519 key alone.
     """
     if result not in ("success", "failure"):
         raise ReceiptError("result must be 'success' or 'failure'")
@@ -200,15 +200,14 @@ def verify_state_receipt(
     public_key: Any,
     *,
     mldsa_public_key: Any = None,
-    require_post_quantum: Optional[bool] = None,
+    require_post_quantum: bool = True,
 ):
     """Check a StateReceipt. Returns (ok, subject).
 
     ``public_key`` is the issuer's Ed25519 key. With its ML-DSA key in
     ``mldsa_public_key`` (raw bytes or a "u" Multikey) both proofs must be good.
-    With no such key, one proof is checked, and the log says so, and a record
-    with two is refused. ``require_post_quantum=True`` always asks for both, and
-    False checks the Ed25519 proof alone."""
+    ``require_post_quantum=False`` checks the Ed25519 proof alone, for a record
+    made with an older version."""
     if STATE_RECEIPT_TYPE not in _type_list(receipt):
         return False, None
     problem = issuer_problem(
@@ -237,14 +236,14 @@ def build_penalty_receipt(
     severity: float = 1.0,
     dimension: str = COMPLIANCE,
     valid_from: Optional[datetime] = None,
-    post_quantum: bool = False,
+    post_quantum: bool = True,
 ) -> Dict[str, Any]:
     """
     Issue a PenaltyReceipt signed by a vitals service or authority. `kind` is a label
     (revocation, slash, heartbeat-lapse, kill-switch, policy-violation);
     `severity` in [0, 1] sets the magnitude of the negative signal.
 
-    ``post_quantum=True`` adds a second, ML-DSA proof.
+    ``post_quantum=False`` signs with the Ed25519 key alone.
     """
     cred = _base(authority_signer.get_did(), PENALTY_RECEIPT_TYPE, valid_from)
     cred["credentialSubject"] = {
@@ -262,15 +261,14 @@ def verify_penalty_receipt(
     public_key: Any,
     *,
     mldsa_public_key: Any = None,
-    require_post_quantum: Optional[bool] = None,
+    require_post_quantum: bool = True,
 ):
     """Check a PenaltyReceipt. Returns (ok, subject).
 
     ``public_key`` is the issuer's Ed25519 key. With its ML-DSA key in
     ``mldsa_public_key`` (raw bytes or a "u" Multikey) both proofs must be good.
-    With no such key, one proof is checked, and the log says so, and a record
-    with two is refused. ``require_post_quantum=True`` always asks for both, and
-    False checks the Ed25519 proof alone."""
+    ``require_post_quantum=False`` checks the Ed25519 proof alone, for a record
+    made with an older version."""
     if PENALTY_RECEIPT_TYPE not in _type_list(receipt):
         return False, None
     problem = issuer_problem(

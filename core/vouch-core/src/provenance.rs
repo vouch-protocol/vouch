@@ -334,7 +334,7 @@ pub(crate) fn provenance_sign_json(request: &Value) -> Result<Value> {
     credential.insert("credentialSubject".into(), Value::Object(subject));
     let credential = Value::Object(credential);
 
-    let mldsa = crate::hybrid::optional_record_signer(given, true)?;
+    let mldsa = crate::hybrid::record_signer(given, true)?;
     let seed = Zeroizing::new(pair.seed());
     let signed = crate::hybrid::sign_record(
         &credential,
@@ -403,8 +403,10 @@ fn verified_subject(credential: &Value, keys: &SignerKeys) -> Option<Map<String,
 }
 
 /// The statement and the keys of a check request, and the subject when the
-/// statement verifies.
-fn checked(request: &Map<String, Value>) -> Result<Option<Map<String, Value>>> {
+/// statement verifies, else why not.
+fn checked(
+    request: &Map<String, Value>,
+) -> Result<core::result::Result<Map<String, Value>, &'static str>> {
     let credential = text_member(request, "credential")?;
     let keys = SignerKeys {
         ed25519: crate::rule_text::public_key_member(request, "publicKey")?,
@@ -412,20 +414,25 @@ fn checked(request: &Map<String, Value>) -> Result<Option<Map<String, Value>>> {
         second: SecondProof::from_json(request.get("requirePostQuantum"))?,
     };
     let Ok(credential) = document(credential) else {
-        return Ok(None);
+        return Ok(Err(REASON_INVALID_PROOF));
     };
-    Ok(verified_subject(&credential, &keys))
+    Ok(verified_subject(&credential, &keys).ok_or_else(|| {
+        keys.problem(&credential, crate::credentials::issuer_did(&credential))
+            .map_or(REASON_INVALID_PROOF, |p| p.reason(REASON_INVALID_PROOF))
+    }))
 }
 
-fn answer(subject: Option<Map<String, Value>>, reason: Option<&str>) -> Value {
-    match subject {
-        None => json!({"valid": false, "reason": REASON_INVALID_PROOF, "subject": null}),
-        Some(s) => json!({"valid": reason.is_none(), "reason": reason, "subject": s}),
-    }
+fn refused(reason: &str) -> Value {
+    json!({"valid": false, "reason": reason, "subject": null})
 }
 
-/// Whether a statement is signed with `publicKey`, and with `mldsaPublicKey`
-/// when that is given, and, when context is given, whether it hashes to the root the statement holds.
+fn answer(subject: Map<String, Value>, reason: Option<&str>) -> Value {
+    json!({"valid": reason.is_none(), "reason": reason, "subject": subject})
+}
+
+/// Whether a statement is signed with `publicKey` and `mldsaPublicKey` (with
+/// the first alone when `requirePostQuantum` is false), and, when context is
+/// given, whether it hashes to the root the statement holds.
 pub(crate) fn provenance_verify_json(request: &Value) -> Result<Value> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); request);
     let request = object(
@@ -441,8 +448,9 @@ pub(crate) fn provenance_verify_json(request: &Value) -> Result<Value> {
         ],
     )?;
     let chunks = chunk_bytes(request)?;
-    let Some(subject) = checked(request)? else {
-        return Ok(answer(None, None));
+    let subject = match checked(request)? {
+        Ok(subject) => subject,
+        Err(reason) => return Ok(refused(reason)),
     };
     let mut reason = None;
     if let Some(chunks) = chunks {
@@ -462,7 +470,7 @@ pub(crate) fn provenance_verify_json(request: &Value) -> Result<Value> {
             Some(_) => None,
         };
     }
-    Ok(answer(Some(subject), reason))
+    Ok(answer(subject, reason))
 }
 
 /// Whether a run made again fits a signed statement: the output it gave, the
@@ -487,8 +495,9 @@ pub(crate) fn replay_check_json(request: &Value) -> Result<Value> {
     if output.is_none() && weights.is_none() {
         return refuse("give the output made again, \"modelWeightsHash\", or both");
     }
-    let Some(subject) = checked(request)? else {
-        return Ok(answer(None, None));
+    let subject = match checked(request)? {
+        Ok(subject) => subject,
+        Err(reason) => return Ok(refused(reason)),
     };
     let mut reason = None;
     if let Some((bytes, _)) = output {
@@ -507,5 +516,5 @@ pub(crate) fn replay_check_json(request: &Value) -> Result<Value> {
             }
         }
     }
-    Ok(answer(Some(subject), reason))
+    Ok(answer(subject, reason))
 }

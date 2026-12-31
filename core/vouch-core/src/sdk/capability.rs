@@ -102,7 +102,8 @@ mod tests {
         json!({"did": "did:web:agent.example",
                "verificationMethod": "did:web:agent.example#key-1",
                "created": "2026-01-01T00:00:00Z",
-               "seed": "FRUVFRUVFRUVFRUVFRUVFRUVFRUVFRUVFRUVFRUVFRU="})
+               "seed": "FRUVFRUVFRUVFRUVFRUVFRUVFRUVFRUVFRUVFRUVFRU=",
+               "postQuantum": false})
     }
 
     fn text(answer: &Value) -> String {
@@ -124,7 +125,8 @@ mod tests {
         );
         let ask = |link: &str, amount: u32| {
             json!({"chain": [link], "context": {"action": "pay", "amount": amount},
-                   "rootIssuer": "did:web:agent.example", "now": "2026-01-01T00:10:00Z"})
+                   "rootIssuer": "did:web:agent.example", "now": "2026-01-01T00:10:00Z",
+                   "requirePostQuantum": false})
         };
         let key = |_: &str| Ok(Some(MULTIKEY.to_string()));
         let live = |_: &str| Ok(false);

@@ -371,7 +371,7 @@ public sealed class GuardOptions
 /// if (!d.Allowed) return d.Help;
 /// </code>
 /// </example>
-public sealed class Guard : IDisposable
+public sealed partial class Guard : IDisposable
 {
     /// <summary>The most questions to the core one call may take. The core needs one for each key in a chain of grants, and three for a call under a job card.</summary>
     private const int MaxRounds = 64;

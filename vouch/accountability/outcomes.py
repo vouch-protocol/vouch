@@ -56,7 +56,7 @@ from vouch import timefmt
 from vouch._corecall import check_whole_numbers, exact_canonical_text
 from vouch.accountability._owner import KEY_REQUIRED, issuer_of, proof_problem, unkeyed_problem
 from vouch.accountability._owner import type_list as _type_list
-from vouch.crypto.record_proofs import sign_record
+from vouch.crypto.record_proofs import sign_record, signer_keys
 
 VC_CONTEXT_V2 = "https://www.w3.org/ns/credentials/v2"
 VOUCH_CONTEXT_V1 = "https://vouch-protocol.com/contexts/v1"
@@ -253,7 +253,7 @@ def commit_outcome(
     anchor: Any = None,
     valid_from: Optional[datetime] = None,
     credential_id: Optional[str] = None,
-    post_quantum: bool = False,
+    post_quantum: bool = True,
 ) -> Tuple[Dict[str, Any], Dict[str, Any]]:
     """
     Issue an OutcomeCommitmentCredential: a claim committed and signed before its
@@ -286,7 +286,7 @@ def commit_outcome(
             self-asserted by the signed ``validFrom``.
         valid_from: Commitment time (defaults to now, UTC).
         credential_id: Optional credential id (defaults to a ``urn:uuid``).
-        post_quantum: True adds an ML-DSA proof beside the Ed25519 one.
+        post_quantum: False signs with the Ed25519 key alone.
 
     Returns:
         ``(credential, secret)`` where ``secret`` is ``{"claim": ..., "salt": ...}``
@@ -298,14 +298,14 @@ def commit_outcome(
       from vouch import Signer, commit_outcome, generate_identity, verify_commitment
 
       keys = generate_identity(domain="forecaster.example.com")
-      signer = Signer(private_key=keys.private_key_jwk, did=keys.did)
+      signer = Signer.from_keypair(keys)
       commitment, secret = commit_outcome(
           signer,
           claim={"asset": "XYZ", "direction": "up"},
           settlement={"method": "market-settlement", "locator": "https://example.com/markets/42",
                       "resolutionCriteria": "price at expiry", "resolveBy": "2026-07-01T00:00:00Z"},
       )
-      ok, subject = verify_commitment(commitment, keys.public_key_jwk)
+      ok, subject = verify_commitment(commitment, signer)  # the signer holds both of its public keys
       print(ok)  # True
       ```
     """
@@ -370,7 +370,7 @@ def verify_commitment_reasons(
     public_key: Any,
     *,
     mldsa_public_key: Any = None,
-    require_post_quantum: Optional[bool] = None,
+    require_post_quantum: bool = True,
 ) -> "Tuple[bool, Optional[Dict[str, Any]], List[str]]":
     """Like :func:`verify_commitment`, plus a list of reasons when it fails.
 
@@ -386,10 +386,11 @@ def verify_commitment_reasons(
     problem = _kind_problem(credential)
     if problem is not None:
         return False, None, [problem]
-    resolved = _coerce_ed25519_public_key(public_key) if public_key is not None else None
+    key, mldsa = signer_keys(public_key, mldsa_public_key, issuer_of(credential))
+    resolved = _coerce_ed25519_public_key(key) if key is not None else None
     if resolved is None:
         return False, None, ["public_key_unusable"]
-    problem = _proof_problem(credential, resolved, mldsa_public_key, require_post_quantum)
+    problem = _proof_problem(credential, resolved, mldsa, require_post_quantum)
     if problem is not None:
         return False, None, [problem]
     return _commitment_subject(credential)
@@ -472,7 +473,7 @@ def verify_commitment(
     public_key: Any,
     *,
     mldsa_public_key: Any = None,
-    require_post_quantum: Optional[bool] = None,
+    require_post_quantum: bool = True,
 ) -> "Tuple[bool, Optional[Dict[str, Any]]]":
     """
     Verify an OutcomeCommitmentCredential's Data Integrity proof and structure.
@@ -483,9 +484,9 @@ def verify_commitment(
     ``issuer``, and ``public_key`` is that issuer's key as you know it. With
     ``mldsa_public_key``, the issuer's ML-DSA key (raw bytes or a "u"
     Multikey), the commitment must carry both proofs.
-    ``require_post_quantum=True`` always asks for both, and False checks the
-    Ed25519 proof alone. Malformed
-    input returns ``(False, None)``. Returns
+    ``public_key`` may also be the issuer's own identity, which holds both keys.
+    ``require_post_quantum=False`` checks the Ed25519 proof alone, for a record
+    made with an older version. Malformed input returns ``(False, None)``. Returns
     ``(ok, credentialSubject)``; use :func:`verify_commitment_reasons` for the
     reasons.
 
@@ -494,14 +495,14 @@ def verify_commitment(
       from vouch import Signer, commit_outcome, generate_identity, verify_commitment
 
       keys = generate_identity(domain="forecaster.example.com")
-      signer = Signer(private_key=keys.private_key_jwk, did=keys.did)
+      signer = Signer.from_keypair(keys)
       commitment, secret = commit_outcome(
           signer,
           claim={"asset": "XYZ", "direction": "up"},
           settlement={"method": "market-settlement", "locator": "https://example.com/markets/42",
                       "resolutionCriteria": "price at expiry", "resolveBy": "2026-07-01T00:00:00Z"},
       )
-      ok, subject = verify_commitment(commitment, keys.public_key_jwk)
+      ok, subject = verify_commitment(commitment, signer)  # the signer holds both of its public keys
       print(ok)  # True
       ```
     """
@@ -532,7 +533,7 @@ def attest_outcome(
     settlement_ref: Optional[str] = None,
     valid_from: Optional[datetime] = None,
     credential_id: Optional[str] = None,
-    post_quantum: bool = False,
+    post_quantum: bool = True,
 ) -> Dict[str, Any]:
     """
     Issue an OutcomeAttestationCredential settling a prior commitment.
@@ -561,7 +562,7 @@ def attest_outcome(
         settlement_ref: Optional locator of the settlement at that venue.
         valid_from: Settlement time (defaults to now, UTC).
         credential_id: Optional credential id (defaults to a ``urn:uuid``).
-        post_quantum: True adds an ML-DSA proof beside the Ed25519 one.
+        post_quantum: False signs with the Ed25519 key alone.
 
     Returns:
         The signed OutcomeAttestationCredential.
@@ -571,7 +572,7 @@ def attest_outcome(
       from vouch import Signer, attest_outcome, commit_outcome, generate_identity, verify_attestation
 
       keys = generate_identity(domain="forecaster.example.com")
-      signer = Signer(private_key=keys.private_key_jwk, did=keys.did)
+      signer = Signer.from_keypair(keys)
       commitment, secret = commit_outcome(
           signer,
           claim={"asset": "XYZ", "direction": "up"},
@@ -580,8 +581,8 @@ def attest_outcome(
       )
       attestation = attest_outcome(signer, commitment=commitment, outcome={"result": "up"}, secret=secret)
       ok, subject = verify_attestation(
-          attestation, keys.public_key_jwk,
-          commitment=commitment, committer_public_key=keys.public_key_jwk,
+          attestation, signer,  # the signer holds both of its public keys
+          commitment=commitment, committer_public_key=signer,
       )
       print(ok)  # True
       ```
@@ -660,7 +661,7 @@ def verify_attestation_reasons(
     committer_public_key: Any = None,
     mldsa_public_key: Any = None,
     committer_mldsa_public_key: Any = None,
-    require_post_quantum: Optional[bool] = None,
+    require_post_quantum: bool = True,
 ) -> "Tuple[bool, Optional[Dict[str, Any]], List[str]]":
     """Like :func:`verify_attestation`, plus a list of reasons when it fails.
 
@@ -678,10 +679,11 @@ def verify_attestation_reasons(
     if OUTCOME_ATTESTATION_TYPE not in _type_list(attestation):
         return False, None, ["not_an_attestation"]
 
-    resolved = _coerce_ed25519_public_key(public_key) if public_key is not None else None
+    key, mldsa = signer_keys(public_key, mldsa_public_key, issuer_of(attestation))
+    resolved = _coerce_ed25519_public_key(key) if key is not None else None
     if resolved is None:
         return False, None, ["public_key_unusable"]
-    problem = _proof_problem(attestation, resolved, mldsa_public_key, require_post_quantum)
+    problem = _proof_problem(attestation, resolved, mldsa, require_post_quantum)
     if problem is not None:
         return False, None, [problem]
 
@@ -769,7 +771,7 @@ def verify_attestation(
     committer_public_key: Any = None,
     mldsa_public_key: Any = None,
     committer_mldsa_public_key: Any = None,
-    require_post_quantum: Optional[bool] = None,
+    require_post_quantum: bool = True,
 ) -> "Tuple[bool, Optional[Dict[str, Any]]]":
     """
     Verify an OutcomeAttestationCredential.
@@ -798,7 +800,7 @@ def verify_attestation(
       from vouch import Signer, attest_outcome, commit_outcome, generate_identity, verify_attestation
 
       keys = generate_identity(domain="forecaster.example.com")
-      signer = Signer(private_key=keys.private_key_jwk, did=keys.did)
+      signer = Signer.from_keypair(keys)
       commitment, secret = commit_outcome(
           signer,
           claim={"asset": "XYZ", "direction": "up"},
@@ -807,8 +809,8 @@ def verify_attestation(
       )
       attestation = attest_outcome(signer, commitment=commitment, outcome={"result": "up"}, secret=secret)
       ok, subject = verify_attestation(
-          attestation, keys.public_key_jwk,
-          commitment=commitment, committer_public_key=keys.public_key_jwk,
+          attestation, signer,  # the signer holds both of its public keys
+          commitment=commitment, committer_public_key=signer,
       )
       print(ok)  # True
       ```

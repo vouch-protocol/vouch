@@ -690,7 +690,7 @@ fn refuse_or_ask(open: Vec<String>, reason: impl Into<String>) -> Result<Verdict
 /// An error for an empty chain, a clock or skew that cannot be read, and a
 /// revocation answer that is not true or false once the check reaches it.
 pub fn verify_capability(check: &CapabilityCheck, answers: Answers) -> Result<Verdict> {
-    verify_capability_with(check, SecondProof::ByKey, answers)
+    verify_capability_with(check, SecondProof::Required, answers)
 }
 
 /// [`verify_capability`] with what is asked of each link's ML-DSA proof.
@@ -751,8 +751,8 @@ pub fn verify_capability_with(
         let Some(keys) = link_keys(answer, issuer, second) else {
             return refuse_or_ask(open, REASON_INVALID_LINK_PROOF);
         };
-        if !keys.hold(link, Some(issuer)) {
-            return refuse_or_ask(open, REASON_INVALID_LINK_PROOF);
+        if let Some(problem) = keys.problem(link, Some(issuer)) {
+            return refuse_or_ask(open, problem.reason(REASON_INVALID_LINK_PROOF));
         }
 
         let (Some(view), Some(_)) = (link_view(link), link_caveats(link)) else {

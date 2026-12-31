@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import argparse
 import json
 import os
 import subprocess
@@ -45,7 +46,7 @@ def _open_session(
     model: Optional[str] = None,
     *,
     signing: bool = True,
-    post_quantum: bool = False,
+    post_quantum: bool = True,
 ) -> attr.AttributionSession:
     return attr.AttributionSession(
         _session_dir(session), model=model, signing=signing, post_quantum=post_quantum
@@ -369,8 +370,6 @@ def cmd_attr_verify(args) -> int:
     if args.check_files:
         files = {f["path"]: _read(str(_repo_root() / f["path"])) for f in manifest["files"]}
     try:
-        # A key found on this machine checks a second signature that is there.
-        # One given on the command line asks for it.
         res = attr._verify_manifest(
             manifest,
             human_pub,
@@ -378,9 +377,8 @@ def cmd_attr_verify(args) -> int:
             files,
             human_mldsa=mldsa_multikey(human_mldsa, "--human-mldsa-key"),
             ai_mldsa=mldsa_multikey(ai_mldsa, "--ai-mldsa-key"),
-            require_post_quantum=True if args.require_post_quantum else None,
-            human_found=args.human_mldsa_key is None,
-            ai_found=args.ai_mldsa_key is None,
+            require_post_quantum=args.require_post_quantum,
+            option="vouch attribute verify --no-require-post-quantum",
         )
     except ValueError as e:
         raise SystemExit(f"{_BAD}Cannot verify:{_END} {e}")
@@ -437,8 +435,10 @@ def register(subparsers) -> None:
     pr.add_argument("--model", help="The AI model that made the edit, for the record")
     pr.add_argument(
         "--post-quantum",
-        action="store_true",
-        help="Sign the AI edit with an ML-DSA key too",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="Sign the AI edit with both keys, Ed25519 and ML-DSA (on by default); "
+        "--no-post-quantum signs with Ed25519 alone",
     )
     pr.add_argument(
         "--session",
@@ -452,8 +452,10 @@ def register(subparsers) -> None:
     )
     ph.add_argument(
         "--post-quantum",
-        action="store_true",
-        help="Sign each AI edit with an ML-DSA key too",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="Sign each AI edit with both keys, Ed25519 and ML-DSA (on by default); "
+        "--no-post-quantum signs with Ed25519 alone",
     )
     ph.add_argument("--pre", action="store_true", help="The event is a PreToolUse event")
 
@@ -468,8 +470,10 @@ def register(subparsers) -> None:
     )
     pf.add_argument(
         "--post-quantum",
-        action="store_true",
-        help="Sign the manifest with your ML-DSA key too",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="Sign the manifest with both your keys, Ed25519 and ML-DSA (on by default); "
+        "--no-post-quantum signs with Ed25519 alone",
     )
     pf.add_argument(
         "--session",
@@ -499,19 +503,20 @@ def register(subparsers) -> None:
     pv.add_argument(
         "--human-mldsa-key",
         help='The person\'s ML-DSA public key, a "u" Multikey, as `vouch whoami --mldsa-key` '
-        "prints it. The manifest must then carry both signatures (default: the key saved on "
-        "this machine, which checks the second signature when there is one)",
+        "prints it. It checks the second signature (default: the key saved on this machine)",
     )
     pv.add_argument(
         "--ai-mldsa-key",
         help="The AI session's ML-DSA public key, as `vouch attribute finalize` prints "
-        "it. Each AI edit must then carry both signatures (default: the key this machine kept "
-        "for the session, which checks the second signature when there is one)",
+        "it. It checks the second signature of each AI edit (default: the key this machine kept "
+        "for the session)",
     )
     pv.add_argument(
         "--require-post-quantum",
-        action="store_true",
-        help="Refuse a manifest that does not carry both signatures",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="Refuse a manifest that does not carry both signatures (on by default); use "
+        "--no-require-post-quantum for one made with an older version, which has one",
     )
     pv.add_argument("--check-files", action="store_true", help="Compare hashes to files on disk")
     pv.add_argument(

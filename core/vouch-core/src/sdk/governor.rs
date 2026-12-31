@@ -931,7 +931,7 @@ pub fn verify_decision_record_with(
     let ok = answer["ok"].as_bool().ok_or_else(|| refused(NO_ANSWER))?;
     let reason = answer["reason"].as_str();
     let why = (!ok).then_some(reason.unwrap_or_default());
-    note(record, second.require_post_quantum, why);
+    note(record, why);
     Ok((ok, reason.map(str::to_owned)))
 }
 
@@ -1209,6 +1209,11 @@ mod tests {
         }
     }
 
+    /// `person` as a trusted authority: a did:key and its ML-DSA key.
+    fn both_keys(person: &AgentIdentity) -> Value {
+        json!({ person.did(): {"ed25519": null, "mldsa": person.public_key_mldsa_multikey()} })
+    }
+
     #[test]
     fn a_cancel_after_a_restart_reaches_the_tools_and_a_wrong_key_does_not() {
         let (governor, other) = (
@@ -1216,7 +1221,7 @@ mod tests {
             AgentIdentity::create().unwrap(),
         );
         let worker = "did:web:worker.example";
-        let trusted = json!([governor.did()]);
+        let trusted = both_keys(&governor);
         let tool = Arc::new(AuthorityEpochs::new(&trusted).unwrap());
         let store = Arc::new(MemoryLimitStore::new());
         let open = |signer| {
@@ -1244,7 +1249,7 @@ mod tests {
     fn a_wild_answer_is_refused_and_not_remembered() {
         let governor = AgentIdentity::create().unwrap();
         let worker = "did:web:worker.example";
-        let tool = Arc::new(AuthorityEpochs::new(&json!([governor.did()])).unwrap());
+        let tool = Arc::new(AuthorityEpochs::new(&both_keys(&governor)).unwrap());
         let wild = Arc::new(Mutex::new(false));
         let honest = publish_to(vec![tool.clone()]);
         let w = wild.clone();
@@ -1275,15 +1280,17 @@ mod tests {
         let governor = person(&v, "governor");
         assert!(sign_decision_record(&c["record"], &person(&v, "mallory")).is_err());
         let signed = sign_decision_record(&c["record"], &governor).unwrap();
-        let checked = verify_decision_record(&signed, governor.did(), None).unwrap();
-        assert_eq!(checked, (true, None));
+        let mldsa = governor.public_key_mldsa_multikey().unwrap();
+        let check = |record: &Value| {
+            let second = SecondSignature::with_key(&mldsa);
+            verify_decision_record_with(record, governor.did(), None, second).unwrap()
+        };
+        assert_eq!(check(&signed), (true, None));
+        let no_key = verify_decision_record(&signed, governor.did(), None).unwrap();
+        assert_eq!(no_key, (false, Some("mldsa_key_missing".into())));
         let mut changed = signed.clone();
         changed["verdict"] = json!("deny");
-        assert!(
-            !verify_decision_record(&changed, governor.did(), None)
-                .unwrap()
-                .0
-        );
+        assert!(!check(&changed).0);
     }
 
     #[test]

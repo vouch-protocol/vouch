@@ -470,6 +470,7 @@ def test_the_family_view_shows_a_helper_made_after_a_rules_pause_as_paused():
     counter = SimpleNamespace(
         pauses=pauses,
         _seed="11" * 32,
+        _signer=None,
         _store=SimpleNamespace(seen_at=lambda card, did: seen.get(did)),
     )
     fam = _Family(digest, card)

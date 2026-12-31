@@ -93,22 +93,24 @@ pub fn build_challenge(surface: &str, capability: &str, nonce: Option<&str>) -> 
     Ok(json!({"nonce": nonce, "surface": surface, "capability": capability}))
 }
 
+/// An error: this function of 5.0.0 takes no ML-DSA key, and a record is signed
+/// with both keys. Call [`answer_challenge_with`].
+pub fn answer_challenge(
+    _challenge: &Map<String, Value>,
+    _seed: &[u8],
+    _did: &str,
+    _artifact: Option<&Map<String, Value>>,
+    _now: &str,
+) -> Result<Value> {
+    Err(crate::hybrid::needs_both_keys("answer_challenge"))
+}
+
 /// The answer to a question: an IntegrationResponseCredential issued and
 /// signed by `did`, dated `now` (a protocol time, written to the second),
 /// whose subject holds the question's nonce, surface and capability and the
 /// artifact's digest. The question's nonce must be text that is not empty.
-/// For a did:key, the seed must be the key of that DID.
-pub fn answer_challenge(
-    challenge: &Map<String, Value>,
-    seed: &[u8],
-    did: &str,
-    artifact: Option<&Map<String, Value>>,
-    now: &str,
-) -> Result<Value> {
-    answer_challenge_with(challenge, seed, did, None, artifact, now)
-}
-
-/// [`answer_challenge`], with `mldsa` the ML-DSA proof beside the Ed25519 one.
+/// For a did:key, the seed must be the key of that DID. With `mldsa` None it is
+/// signed with the Ed25519 key alone.
 pub fn answer_challenge_with(
     challenge: &Map<String, Value>,
     seed: &[u8],
@@ -149,7 +151,7 @@ pub fn answer_challenge_with(
     let signed = crate::hybrid::sign_record(&credential, seed, &method, mldsa, &now)?;
     // Check the new signatures once before the answer leaves.
     let mldsa = mldsa.map(MlDsaKeyPair::public_key);
-    let rule = SecondProof::ByKey.with_key(mldsa.as_deref());
+    let rule = ProofRule::as_signed(mldsa.as_deref());
     if signature_problem(&signed, did, &pair.public_key(), rule).is_some() {
         return Err(CoreError::Crypto(
             "the new answer's signature does not verify".into(),
@@ -435,7 +437,7 @@ pub(crate) fn integration_answer_json(request: &Value) -> Result<Value> {
             "now",
         ],
     )?;
-    let mldsa = crate::hybrid::optional_record_signer(request, true)?;
+    let mldsa = crate::hybrid::record_signer(request, true)?;
     let challenge = challenge_member(obj)?;
     let seed = seed_member(obj, "seedB64")?;
     let did = text_member(obj, "did")?;
@@ -529,12 +531,16 @@ mod tests {
         let challenge = build_challenge("https://svc.example", "sign", Some("n1")).unwrap();
         let challenge = challenge.as_object().unwrap();
         let answer =
-            answer_challenge(challenge, &SEED, &did, None, "2026-12-24T10:00:00Z").unwrap();
-        let check = verify_response(&answer, challenge, &key, None);
+            answer_challenge_with(challenge, &SEED, &did, None, None, "2026-12-24T10:00:00Z")
+                .unwrap();
+        let once = SecondProof::Skipped.with_key(None);
+        let check = verify_response_with(&answer, challenge, &key, once, None);
         assert!(check.valid, "{check:?}");
+        // Asked for both signatures, an answer with one is refused.
+        assert!(!verify_response(&answer, challenge, &key, None).valid);
 
         let other = build_challenge("https://svc.example", "sign", Some("n2")).unwrap();
-        let check = verify_response(&answer, other.as_object().unwrap(), &key, None);
+        let check = verify_response_with(&answer, other.as_object().unwrap(), &key, once, None);
         assert!(!check.valid);
     }
 

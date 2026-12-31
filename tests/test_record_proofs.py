@@ -12,18 +12,19 @@ from __future__ import annotations
 import copy
 import json
 import logging
-from collections import OrderedDict
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Dict, Optional, Tuple
 
 import pytest
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from vouch import Signer, _core, generate_identity
 from vouch.accountability import audit_trail as at
 from vouch.accountability import outcomes as oc
 from vouch.accountability import transparency as tl
 from vouch.crypto import record_proofs
+from vouch.did.web import DIDDocument
 from vouch.heartbeat import conformance as cr
 from vouch.profiles import budgets
 from vouch.profiles.governor.records import verify_decision_record
@@ -62,13 +63,13 @@ def mldsa_of(case: Dict[str, Any]) -> Optional[str]:
 # --- the public check of each kind: whether it says yes, and why not ---------
 
 Answer = Tuple[bool, str]
-Check = Callable[[Dict[str, Any], Optional[str], Optional[bool]], Answer]
+Check = Callable[[Dict[str, Any], Optional[str], bool], Answer]
 
 
 def _pair(function: Callable[..., Any], **more: Any) -> Check:
     """A check that answers (ok, ...) and takes the three key options."""
 
-    def check(document: Dict[str, Any], mldsa: Optional[str], both: Optional[bool]) -> Answer:
+    def check(document: Dict[str, Any], mldsa: Optional[str], both: bool) -> Answer:
         out = function(
             document,
             public_key=SIGNER["ed25519"],
@@ -84,7 +85,7 @@ def _pair(function: Callable[..., Any], **more: Any) -> Check:
 def _plain(function: Callable[..., Any], **more: Any) -> Check:
     """The same for a check whose key has no name of its own."""
 
-    def check(document: Dict[str, Any], mldsa: Optional[str], both: Optional[bool]) -> Answer:
+    def check(document: Dict[str, Any], mldsa: Optional[str], both: bool) -> Answer:
         out = function(
             document,
             SIGNER["ed25519"],
@@ -97,7 +98,7 @@ def _plain(function: Callable[..., Any], **more: Any) -> Check:
     return check
 
 
-def _audit_head(document: Dict[str, Any], mldsa: Optional[str], both: Optional[bool]) -> Answer:
+def _audit_head(document: Dict[str, Any], mldsa: Optional[str], both: bool) -> Answer:
     text = VECTOR["records"]["auditHead"]["check"]["request"]["text"]
     entries = [at.AuditEntry(**_entry(json.loads(line))) for line in text.splitlines()]
     ok, reasons = at.verify_against_head(
@@ -114,14 +115,14 @@ def _entry(row: Dict[str, Any]) -> Dict[str, Any]:
     return dict(at.AuditEntry.from_dict(row).__dict__)
 
 
-def _tree_head(document: Dict[str, Any], mldsa: Optional[str], both: Optional[bool]) -> Answer:
+def _tree_head(document: Dict[str, Any], mldsa: Optional[str], both: bool) -> Answer:
     out = tl.verify_tree_head(
         document, SIGNER["ed25519"], log_mldsa_public_key=mldsa, require_post_quantum=both
     )
     return out[0], str(out[1:])
 
 
-def _budget(document: Dict[str, Any], mldsa: Optional[str], both: Optional[bool]) -> Answer:
+def _budget(document: Dict[str, Any], mldsa: Optional[str], both: bool) -> Answer:
     verdict = budgets.BudgetVerifier(
         document,
         public_key=SIGNER["ed25519"],
@@ -142,7 +143,7 @@ def _budget(document: Dict[str, Any], mldsa: Optional[str], both: Optional[bool]
     return verdict.allowed, str(verdict.reasons)
 
 
-def _capability(document: Dict[str, Any], mldsa: Optional[str], both: Optional[bool]) -> Answer:
+def _capability(document: Dict[str, Any], mldsa: Optional[str], both: bool) -> Answer:
     why = caveats.verify_capability(
         [document],
         {SIGNER["did"]: SIGNER["ed25519"]}.get,
@@ -155,7 +156,7 @@ def _capability(document: Dict[str, Any], mldsa: Optional[str], both: Optional[b
     return why is None, str(why)
 
 
-def _manifest(document: Dict[str, Any], mldsa: Optional[str], both: Optional[bool]) -> Answer:
+def _manifest(document: Dict[str, Any], mldsa: Optional[str], both: bool) -> Answer:
     out = attribution.verify_manifest(
         document,
         attribution.public_jwk_from("did:key:" + SIGNER["ed25519"]),
@@ -165,7 +166,7 @@ def _manifest(document: Dict[str, Any], mldsa: Optional[str], both: Optional[boo
     return out.ok, str(out.reasons)
 
 
-def _tool(document: Dict[str, Any], mldsa: Optional[str], both: Optional[bool]) -> Answer:
+def _tool(document: Dict[str, Any], mldsa: Optional[str], both: bool) -> Answer:
     options = {"mldsa_public_key": mldsa, "require_post_quantum": both}
     ok = tool_registry.verify_tool(document, SIGNER["ed25519"], **options)
     gate = tool_registry.ToolGate(require_post_quantum=both)
@@ -221,16 +222,13 @@ def test_the_vector_has_every_kind_of_record() -> None:
     assert set(CHECKS) == set(VECTOR["records"])
 
 
-#: "whenPresent" is the core's word for a key that was found and not given. A
-#: caller of the Python checks gives keys, so it has no such word.
-GIVEN = [case for case in VECTOR["cases"] if case["requirePostQuantum"] != "whenPresent"]
-
-
-@pytest.mark.parametrize("case", GIVEN, ids=lambda c: c["name"])
+@pytest.mark.parametrize("case", VECTOR["cases"], ids=lambda c: c["name"])
 @pytest.mark.parametrize("kind", sorted(CHECKS))
 def test_the_check_of_each_record(kind: str, case: Dict[str, Any]) -> None:
     document = document_of(VECTOR["records"][kind], case)
-    ok, why = CHECKS[kind](document, mldsa_of(case), case["requirePostQuantum"])
+    # Null is a request that says nothing: the default.
+    both = case["requirePostQuantum"] is not False
+    ok, why = CHECKS[kind](document, mldsa_of(case), both)
     assert ok is case["ok"], why
     if kind in NAMED and case["reason"]:
         assert case["reason"] in why
@@ -273,6 +271,11 @@ def test_the_core_rule_of_each_record(kind: str, case: Dict[str, Any]) -> None:
     assert yes is case["ok"], answer
     if check["reasons"] and case["reason"]:
         assert case["reason"] in json.dumps(answer)
+    # A yes on the Ed25519 signature alone says so, and names the signer.
+    # A budget's first answer asks for what was spent, and says neither yet.
+    alone = yes and case["requirePostQuantum"] is False and "next" not in answer
+    signer = "did:web:signer.example.com"
+    assert answer.get("oneSignature") == ([signer] if alone else None)
 
 
 # --- signing ----------------------------------------------------------------
@@ -312,19 +315,31 @@ BUILDERS: Dict[str, Callable[..., Dict[str, Any]]] = {
 
 
 @pytest.mark.parametrize("name", sorted(BUILDERS))
-def test_a_record_is_signed_with_one_key_and_with_both_when_asked(name: str) -> None:
+def test_a_record_is_signed_with_both_keys(name: str) -> None:
     build = BUILDERS[name]
     signer, alone = _signers()
+    for more in ({}, {"post_quantum": True}):
+        suites = [proof["cryptosuite"] for proof in build(signer, **more)["proof"]]
+        assert suites == ["eddsa-jcs-2022", "mldsa44-jcs-2024"]
+        # A signer with one key never signs with one quietly.
+        with pytest.raises(Exception, match="--add-post-quantum-key.*post_quantum=False"):
+            build(alone, **more)
     for signs in (signer, alone):
-        assert build(signs)["proof"]["cryptosuite"] == "eddsa-jcs-2022"
         assert build(signs, post_quantum=False)["proof"]["cryptosuite"] == "eddsa-jcs-2022"
-    suites = [proof["cryptosuite"] for proof in build(signer, post_quantum=True)["proof"]]
-    assert suites == ["eddsa-jcs-2022", "mldsa44-jcs-2024"]
-    with pytest.raises(Exception, match="holds no post-quantum key"):
-        build(alone, post_quantum=True)
     for guess in ("no", None, 1):
         with pytest.raises(Exception, match="post_quantum is True or False"):
             build(signer, post_quantum=guess)
+
+
+@pytest.mark.parametrize("name", sorted(BUILDERS))
+def test_a_key_held_elsewhere_says_how_to_sign(name: str) -> None:
+    keys = Ed25519PrivateKey.generate()
+    outside = Signer.from_backend(
+        "did:web:kms.example.com", keys.public_key().public_bytes_raw(), keys.sign
+    )
+    with pytest.raises(Exception, match="held elsewhere.*post_quantum=False"):
+        BUILDERS[name](outside)
+    assert BUILDERS[name](outside, post_quantum=False)["proof"]["cryptosuite"] == "eddsa-jcs-2022"
 
 
 def test_a_key_that_is_not_an_mldsa_key_is_the_callers_mistake() -> None:
@@ -333,7 +348,7 @@ def test_a_key_that_is_not_an_mldsa_key_is_the_callers_mistake() -> None:
     for bad in ("nonsense", SIGNER["ed25519"], b"short", 5):
         with pytest.raises(ValueError):
             at.verify_export(document, SIGNER["ed25519"], mldsa_public_key=bad)
-    for guess in ("false", "whenPresent", 0):
+    for guess in ("false", "whenPresent", 0, None):
         with pytest.raises(ValueError):
             at.verify_export(
                 document,
@@ -355,62 +370,123 @@ def test_a_pin_is_an_ed25519_key_with_an_mldsa_key_beside_it() -> None:
         record_proofs.pin_keys(dict(pin, mldsa=SIGNER["ed25519"]))
 
 
+# --- the signer's own identity or DID document as the key ----------------------
+
+
+def _document(signer: Signer) -> Dict[str, Any]:
+    did = signer.get_did()
+    keys = (signer.get_public_key_multikey(), signer.public_key_mldsa_multikey())
+    methods = [
+        {"id": f"{did}#key-{n}", "type": "Multikey", "controller": did, "publicKeyMultibase": key}
+        for n, key in enumerate(keys, 1)
+    ]
+    return {"id": did, "verificationMethod": methods, "assertionMethod": [m["id"] for m in methods]}
+
+
+def test_a_signers_identity_or_document_brings_both_keys() -> None:
+    signer, alone = _signers()
+    stranger = Signer.from_keypair(generate_identity(domain="stranger.example.com"))
+    record = at.signed_export(at.AuditTrail(), signer)
+    document = _document(signer)
+    pin = {
+        "ed25519": signer.get_public_key_multikey(),
+        "mldsa": signer.public_key_mldsa_multikey(),
+    }
+    for known in (signer, document, DIDDocument.from_json(document), pin):
+        assert at.verify_export(record, known)[0]
+    # The key is asked of whoever signed: nobody else's identity checks it.
+    for wrong in (stranger, _document(stranger)):
+        assert not at.verify_export(record, wrong)[0]
+    # An identity with one key, or a document with one, brings one.
+    assert "mldsa_key_missing" in str(at.verify_export(record, alone)[1])
+    only = dict(document, assertionMethod=document["assertionMethod"][:1])
+    assert "mldsa_key_missing" in str(at.verify_export(record, only)[1])
+    # A method of another controller is no key of this DID.
+    lent = copy.deepcopy(document)
+    lent["verificationMethod"][1]["controller"] = stranger.get_did()
+    assert not at.verify_export(record, lent)[0]
+    # A key given on its own is the one that is used.
+    other = stranger.public_key_mldsa_multikey()
+    assert not at.verify_export(record, signer, mldsa_public_key=other)[0]
+
+
+def test_every_check_takes_the_signers_identity() -> None:
+    signer, agent = _signers()[0], "did:web:agent.example.com"
+    did = signer.get_did()
+    trail = at.AuditTrail()
+    trail.append("read", actor=agent, resource="r", decision="allow")
+    made = {name: build(signer) for name, build in BUILDERS.items()}
+    assert at.verify_against_head(trail.entries, at.signed_head(trail, signer), signer)[0]
+    assert at.verify_human_oversight_attestation(made["oversight"], signer)
+    assert tl.verify_tree_head(made["tree head"], signer)[0]
+    paid = budgets.BudgetVerifier(made["budget"], public_key=signer, agent_did=AGENT)
+    assert paid.check_payment("1", currency="USD").allowed
+    assert receipts.verify_state_receipt(made["state receipt"], signer)[0]
+    assert receipts.verify_penalty_receipt(made["penalty receipt"], signer)[0]
+    book = ledger.ReputationLedger(resolver={did: signer}.get)
+    assert book.append(made["state receipt"])
+    assert ledger.verify_reputation_credential(book.snapshot(signer, agent), signer)[0]
+    context = {"action": "a"}
+    chain = [made["capability"]]
+    assert caveats.verify_capability(chain, {did: signer}.get, context, root_issuer=did) is None
+    assert authority.verify_authority_state(made["authority state"], signer, issuer_did=did)[0]
+    trusted = {did: signer}
+    assert authority.verify_authority_state(made["authority state"], trusted_authorities=trusted)[0]
+    assert provenance.verify_inference_provenance(made["provenance"], signer)[0]
+    assert tool_registry.verify_tool(made["tool"], signer)
+    gate = tool_registry.ToolGate({did: signer})
+    assert gate.check(made["tool"]).allowed
+    commitment, secret = oc.commit_outcome(
+        signer,
+        claim={"dir": "up"},
+        settlement={"method": "market", "resolutionCriteria": "price"},
+        private=True,
+    )
+    assert oc.verify_commitment(commitment, signer)[0]
+    settled = oc.attest_outcome(
+        signer, commitment=commitment, outcome={"result": "up"}, secret=secret, matches=True
+    )
+    assert oc.verify_attestation(
+        settled, signer, commitment=commitment, committer_public_key=signer
+    )[0]
+
+
 # --- what the log says ---------------------------------------------------------
 
 ONE = (
-    "Vouch Protocol: only the Ed25519 signature of a record from {did} was checked. "
-    "Give the ML-DSA key of that DID to check both signatures."
+    "Vouch Protocol: a record from {did} has one signature and needs two, so the record is "
+    "refused. Records made with an older version have one. To read them, use: require_post_quantum=False"
 )
 TWO = (
     "Vouch Protocol: a record from {did} has two signatures, and no ML-DSA key was given "
-    "for that DID, so the record is refused. Give its ML-DSA key to check both signatures."
+    "for that DID, so the record is refused. Give its ML-DSA key to check both signatures: the "
+    "signer prints it with vouch whoami --mldsa-key"
 )
 
 
 @pytest.fixture()
-def said(caplog, monkeypatch):
-    monkeypatch.setattr(record_proofs, "_noted", OrderedDict())
+def said(caplog):
     caplog.set_level(logging.DEBUG)
     return lambda: [m for m in caplog.messages if m.startswith("Vouch Protocol: ")]
 
 
-def test_one_signature_checked_is_said_once_for_each_signer(said) -> None:
-    signer, other = _signers()[0], _signers()[0]
+def test_a_refusal_for_the_second_signature_says_what_to_do(said) -> None:
+    signer, _ = _signers()
     key = signer.get_public_key_multikey()
-    record = at.signed_export(at.AuditTrail(), signer)
-    for _ in range(3):
-        assert at.verify_export(record, key)[0]
-    line = ONE.format(did=signer.get_did())
-    assert said() == [line]
-    assert other.get_did() == signer.get_did()  # one name, said once
-    assert at.verify_export(record, key, require_post_quantum=False)[0]
-    assert at.verify_export(
-        at.signed_export(at.AuditTrail(), signer, post_quantum=True),
-        key,
-        mldsa_public_key=signer.public_key_mldsa_multikey(),
-    )[0]
-    assert said() == [line]
+    older = at.signed_export(at.AuditTrail(), signer, post_quantum=False)
+    assert not at.verify_export(older, key)[0]
+    assert said() == [ONE.format(did=signer.get_did())]
+    assert not at.verify_export(at.signed_export(at.AuditTrail(), signer), key)[0]
+    assert said()[1:] == [TWO.format(did=signer.get_did())]
 
 
-def test_an_explicit_false_logs_nothing(said) -> None:
+def test_a_record_that_holds_or_is_wrong_says_nothing(said) -> None:
     signer, _ = _signers()
     key = signer.get_public_key_multikey()
     for post_quantum in (False, True):
         record = at.signed_export(at.AuditTrail(), signer, post_quantum=post_quantum)
         assert at.verify_export(record, key, require_post_quantum=False)[0]
-    assert said() == []
-
-
-def test_two_signatures_with_no_ml_dsa_key_is_said_for_each_refusal(said) -> None:
-    signer, _ = _signers()
-    record = at.signed_export(at.AuditTrail(), signer, post_quantum=True)
-    for _ in range(2):
-        assert not at.verify_export(record, signer.get_public_key_multikey())[0]
-    assert said() == [TWO.format(did=signer.get_did())] * 2
-
-
-def test_a_record_that_fails_says_nothing_of_one_good_signature(said) -> None:
-    signer, _ = _signers()
-    record = at.signed_export(at.AuditTrail(), signer)
-    assert not at.verify_export(dict(record, id="other"), signer.get_public_key_multikey())[0]
+        changed = dict(record, id="other")
+        assert not at.verify_export(changed, key, require_post_quantum=False)[0]
+    assert at.verify_export(record, signer)[0]
     assert said() == []

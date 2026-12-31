@@ -39,7 +39,7 @@ from typing import Any, Dict, Iterable, Iterator, List, Optional, Tuple
 from vouch._corecall import check_whole_numbers, exact_canonical_text
 from vouch._limits import too_deep
 from vouch.accountability._owner import issuer_of, proof_problem, type_list
-from vouch.crypto.record_proofs import POST_QUANTUM_REASONS, sign_record
+from vouch.crypto.record_proofs import POST_QUANTUM_REASONS, sign_record, signer_keys
 from vouch._limits import is_count
 
 GENESIS_HASH = "0" * 64
@@ -717,7 +717,7 @@ class AuditTrail:
         head: Optional[Dict[str, Any]] = None,
         head_public_key: Any = None,
         head_mldsa_public_key: Any = None,
-        require_post_quantum: Optional[bool] = None,
+        require_post_quantum: bool = True,
     ) -> None:
         self._entries: List[AuditEntry] = []
         self._path = path
@@ -1134,7 +1134,7 @@ def load_trail(
     head: Optional[Dict[str, Any]] = None,
     head_public_key: Any = None,
     head_mldsa_public_key: Any = None,
-    require_post_quantum: Optional[bool] = None,
+    require_post_quantum: bool = True,
 ) -> AuditTrail:
     """Load a trail from a JSONL file without re-hashing (call ``verify`` on it).
 
@@ -1212,15 +1212,15 @@ def _proof_reasons(
     public_key: Any,
     prefix: str,
     mldsa_public_key: Any,
-    require_post_quantum: Optional[bool],
+    require_post_quantum: bool,
 ) -> List[str]:
     """Why ``document`` is not one ``party`` signed with its keys."""
-    key = _pubkey(public_key) if public_key is not None else None
+    key, mldsa = signer_keys(public_key, mldsa_public_key, party)
     problem = proof_problem(
         document,
         party,
-        key,
-        mldsa_public_key=mldsa_public_key,
+        _pubkey(key) if key is not None else None,
+        mldsa_public_key=mldsa,
         require_post_quantum=require_post_quantum,
     )
     if problem is None:
@@ -1232,14 +1232,14 @@ def _proof_reasons(
     ]
 
 
-def signed_export(trail: AuditTrail, signer: Any, *, post_quantum: bool = False) -> Dict[str, Any]:
+def signed_export(trail: AuditTrail, signer: Any, *, post_quantum: bool = True) -> Dict[str, Any]:
     """
     Produce a signed export that commits to the whole trail. The export binds
     the entry count, the genesis prev_hash, and the chain head; signing it makes
     the entire chain non-repudiable. Verifiers recompute the chain and check the
     head matches before trusting the proof.
 
-    ``post_quantum=True`` adds an ML-DSA proof beside the Ed25519 one.
+    ``post_quantum=False`` signs with the Ed25519 key alone.
     """
     entries = trail.entries
     manifest = {
@@ -1259,7 +1259,7 @@ def verify_export(
     public_key,
     *,
     mldsa_public_key: Any = None,
-    require_post_quantum: Optional[bool] = None,
+    require_post_quantum: bool = True,
 ) -> Tuple[bool, List[str]]:
     """
     Verify a signed audit-trail export: that it is one, the Data Integrity proof,
@@ -1268,9 +1268,9 @@ def verify_export(
     is that party's key: an Ed25519 key object, a Multikey string or a JWK.
     With ``mldsa_public_key``, the party's ML-DSA key (raw bytes or a "u"
     Multikey), the export must carry both proofs, and one with the Ed25519
-    proof alone is ``post_quantum_required``. ``require_post_quantum=True``
-    always asks for both, and False checks the Ed25519 proof alone. A
-    malformed manifest or entry gives a reason (``manifest_malformed``,
+    proof alone is ``post_quantum_required``. ``public_key`` may also be the
+    party's own identity, which holds both keys. ``require_post_quantum=False``
+    checks the Ed25519 proof alone, for a record made with an older version. A malformed manifest or entry gives a reason (``manifest_malformed``,
     ``entry_malformed:<i>``), never an exception.
     """
     if not isinstance(manifest, dict) or not isinstance(manifest.get("entries", []), list):
@@ -1314,14 +1314,14 @@ def verify_export(
     return (not reasons), reasons
 
 
-def signed_head(trail: AuditTrail, signer: Any, *, post_quantum: bool = False) -> Dict[str, Any]:
+def signed_head(trail: AuditTrail, signer: Any, *, post_quantum: bool = True) -> Dict[str, Any]:
     """
     Sign the trail's current length and head hash. Store the result somewhere
     the trail's writer cannot rewrite (another system, a transparency log, a
     printed page). A trail that later loses entries from its end no longer
     matches it, which is the only way tail truncation shows up.
 
-    ``post_quantum=True`` adds an ML-DSA proof beside the Ed25519 one.
+    ``post_quantum=False`` signs with the Ed25519 key alone.
     """
     doc = {
         "@context": CONTEXT,
@@ -1340,7 +1340,7 @@ def verify_against_head(
     public_key: Any,
     *,
     mldsa_public_key: Any = None,
-    require_post_quantum: Optional[bool] = None,
+    require_post_quantum: bool = True,
 ) -> Tuple[bool, List[str]]:
     """
     Check a trail against a signed head: the head's proof, the chain itself, that
@@ -1395,7 +1395,7 @@ def build_human_oversight_attestation(
     decision: str,
     note: Optional[str] = None,
     reviewed_at: Optional[str] = None,
-    post_quantum: bool = False,
+    post_quantum: bool = True,
 ) -> Dict[str, Any]:
     """
     A signed credential in which the signer states that a named reviewer reached
@@ -1413,7 +1413,7 @@ def build_human_oversight_attestation(
         URL identifying the action.
       decision: the reviewer's decision, e.g. "approved" or "rejected".
       note: optional free-text rationale.
-      post_quantum: True adds an ML-DSA proof beside the Ed25519 one.
+      post_quantum: False signs with the Ed25519 key alone.
     """
     credential = {
         "@context": [
@@ -1439,7 +1439,7 @@ def verify_human_oversight_attestation(
     public_key,
     *,
     mldsa_public_key: Any = None,
-    require_post_quantum: Optional[bool] = None,
+    require_post_quantum: bool = True,
 ) -> bool:
     """Verify a human-oversight attestation: that it is one, and its Data
     Integrity proof, which must name a key of its ``issuer``.

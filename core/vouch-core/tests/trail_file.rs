@@ -7,6 +7,8 @@
 
 #![cfg(all(feature = "trail-file", unix))]
 
+mod common;
+use common::ed25519_only;
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -97,7 +99,7 @@ fn text(path: &Path) -> String {
 }
 
 fn call(request: Value) -> Result<Value, String> {
-    rules_json(&request).map_err(|e| e.to_string())
+    rules_json(&ed25519_only(&request)).map_err(|e| e.to_string())
 }
 
 fn open(path: &Path) -> Result<Value, String> {

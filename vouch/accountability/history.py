@@ -45,7 +45,13 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 
-from vouch.crypto.record_proofs import MLDSA_KEY_MISSING, POST_QUANTUM_REQUIRED, check_rule
+from vouch.crypto.record_proofs import (
+    MLDSA_KEY_MISSING,
+    POST_QUANTUM_REQUIRED,
+    READ_ONE_SIGNATURE,
+    check_rule,
+    signer_keys,
+)
 
 __all__ = [
     "HistoryRecord",
@@ -57,6 +63,9 @@ __all__ = [
     "UNVERIFIABLE",
     "UNSIGNED",
 ]
+
+#: How to read a head with one signature, for the log.
+READ_OLDER_HEADS = f"{READ_ONE_SIGNATURE} (vouch history --no-require-post-quantum)"
 
 VERIFIED = "verified"
 FAILED = "failed"
@@ -235,40 +244,39 @@ def _issuer(credential: Mapping[str, Any]) -> Optional[str]:
 
 
 class _Keys:
-    """Ed25519 keys by DID: those passed in, then did:key's own. ML-DSA-44
-    keys only as passed in."""
+    """Ed25519 keys by DID: those passed in, then did:key's own. ML-DSA keys
+    only as passed in, on their own or with the Ed25519 key."""
 
     def __init__(
         self,
         keys: Optional[Mapping[str, Any]],
         resolver: Optional[Callable],
         mldsa_keys: Optional[Mapping[str, Any]] = None,
-        require_post_quantum: Optional[bool] = None,
+        require_post_quantum: bool = True,
     ) -> None:
         from vouch.verifier import _coerce_any_public_key
 
         self._keys: Dict[str, Any] = {}
-        for did, key in (keys or {}).items():
+        self._mldsa: Dict[str, bytes] = {}
+        for did, given in (keys or {}).items():
+            key, own = signer_keys(given, None, did)
+            if own is not None:
+                self._mldsa[did] = _mldsa_key(did, own)
             coerced = _coerce_any_public_key(key)
             if coerced is None:
                 raise ValueError(f"the key given for {_short(did)} is not an Ed25519 public key")
             self._keys[did] = coerced
         self._resolver = resolver
         self.require_post_quantum = check_rule(require_post_quantum)
-        self._mldsa: Dict[str, bytes] = {}
+        # The ML-DSA keys that came with audit_head_key and log_public_key.
+        self.head_mldsa: Any = None
+        self.log_mldsa: Any = None
         for did, key in (mldsa_keys or {}).items():
             self._mldsa[did] = _mldsa_key(did, key)
 
     def mldsa(self, did: Optional[str]) -> Optional[bytes]:
         """The ML-DSA-44 key the caller gave for ``did``, if any."""
         return self._mldsa.get(did) if isinstance(did, str) else None
-
-    def mldsa_for(self, record: Any, did: Optional[str]) -> Optional[bytes]:
-        """The ML-DSA-44 key for a head that ``did`` signed: it checks a second
-        proof that is there, and one is asked for only with
-        ``require_post_quantum``."""
-        paired = isinstance(record, dict) and isinstance(record.get("proof"), list)
-        return self.mldsa(did) if paired or self.require_post_quantum else None
 
     def given(self, did: Optional[str]) -> Any:
         """The key the caller gave for ``did`` (in ``keys`` or through the
@@ -427,11 +435,11 @@ def _raw_key(key: Any) -> Optional[bytes]:
 
 
 def _post_quantum_verdict(
-    problem: Optional[str], mldsa_key: Optional[bytes]
+    problem: Optional[str], mldsa_key: Any
 ) -> Optional[Tuple[str, Optional[str]]]:
     """(status, reason) for a signed head, or a log's tree head, when all that
-    is wrong is its post-quantum proof. With both proofs asked for, a head with
-    the Ed25519 proof alone failed when its signer's ML-DSA key is known, and
+    is wrong is its post-quantum proof. A head with the Ed25519 proof alone
+    failed when its signer's ML-DSA key is known, and
     is not verified when it is not. A head with both proofs and no ML-DSA key
     to check the second is not verified either. None for any other problem."""
     if problem == POST_QUANTUM_REQUIRED:
@@ -495,15 +503,17 @@ def _head_verdict(
     agent_key = _raw_key(keys.get(did))
     if agent_key is not None and agent_key == _raw_key(key):
         return UNVERIFIABLE, "head_signed_by_agent", 0
+    mldsa = keys.mldsa(signer) or (keys.head_mldsa if head_key is not None else None)
     problem = proof_problem(
         doc,
         signer,
         key,
-        mldsa_public_key=keys.mldsa_for(doc, signer),
+        mldsa_public_key=mldsa,
         require_post_quantum=keys.require_post_quantum,
+        option=READ_OLDER_HEADS,
     )
     if problem is not None:
-        found = _post_quantum_verdict(problem, keys.mldsa(signer))
+        found = _post_quantum_verdict(problem, mldsa)
         return (*(found or (FAILED, "signed_head_invalid")), 0)
     if len(entries) < count:
         return FAILED, "truncated", 0
@@ -691,27 +701,28 @@ def _transparency(did: str, path: str, keys: _Keys, log_key: Any) -> List[Histor
             status, reason = FAILED, "receipt_malformed"
         else:
             log = _issuer(sth)
-            log_mldsa = keys.mldsa_for(sth, log)
-            problem = tl.check_inclusion(
-                entry,
-                index,
-                sth,
-                proof,
-                log_public_key=log_key,
-                log_mldsa_public_key=log_mldsa,
-                require_post_quantum=keys.require_post_quantum,
+            log_mldsa = keys.mldsa(log) or keys.log_mldsa
+            rule = {
+                "mldsa_public_key": log_mldsa,
+                "require_post_quantum": keys.require_post_quantum,
+                "option": READ_OLDER_HEADS,
+            }
+            unproved = _post_quantum_verdict(
+                proof_problem(sth, log, log_key, **rule)
+                if log_key is not None
+                else unkeyed_problem(sth, log, **rule),
+                log_mldsa,
             )
-            unproved = None
-            if problem == tl.REASON_INVALID_STH:
-                rule = {
-                    "mldsa_public_key": log_mldsa,
-                    "require_post_quantum": keys.require_post_quantum,
-                }
-                unproved = _post_quantum_verdict(
-                    proof_problem(sth, log, log_key, **rule)
-                    if log_key is not None
-                    else unkeyed_problem(sth, log, **rule),
-                    log_mldsa,
+            problem = None
+            if unproved is None:
+                problem = tl.check_inclusion(
+                    entry,
+                    index,
+                    sth,
+                    proof,
+                    log_public_key=log_key,
+                    log_mldsa_public_key=log_mldsa,
+                    require_post_quantum=keys.require_post_quantum,
                 )
             if unproved is not None:
                 status, reason = unproved
@@ -1076,7 +1087,7 @@ def build_history(
     key_resolver: Optional[Callable[[str], Any]] = None,
     log_public_key: Any = None,
     mldsa_keys: Optional[Mapping[str, Any]] = None,
-    require_post_quantum: Optional[bool] = None,
+    require_post_quantum: bool = True,
 ) -> List[HistoryRecord]:
     """Every record about ``did`` from the given sources, checked and
     ordered by time (records whose source gives no time come last, in the
@@ -1114,12 +1125,13 @@ def build_history(
         a post-quantum proof was expected without it. With a key here, that
         signer's Ed25519 and ML-DSA-44 proof sets are checked whole, and a
         record from it without a post-quantum proof fails
-        (``post_quantum_proof_missing``). For a signed head of an audit trail,
-        or a log's tree head, the key checks a post-quantum proof that is
-        there. One without it stays good.
-      require_post_quantum: True does not take a signed head or a tree head
-        with the Ed25519 proof alone. False checks the Ed25519 proof of each
-        alone.
+        (``post_quantum_proof_missing``). The signer of an audit head, and a
+        transparency log, sign with both keys, so give their ML-DSA keys here
+        too. A signer given as its identity in ``keys``, ``audit_head_key`` or
+        ``log_public_key`` brings its own.
+      require_post_quantum: A signed head and a tree head need both signatures.
+        False checks the Ed25519 signature of each alone, for heads made with
+        an older version.
 
     A source that cannot be read at all becomes one ``failed`` record; the
     other sources are still read.
@@ -1138,14 +1150,16 @@ def build_history(
     if audit_head_key is not None:
         from vouch.verifier import _coerce_any_public_key
 
-        head_key = _coerce_any_public_key(audit_head_key)
+        given, resolved.head_mldsa = signer_keys(audit_head_key)
+        head_key = _coerce_any_public_key(given)
         if head_key is None:
             raise ValueError("the audit head key is not an Ed25519 public key")
     log_key = None
     if log_public_key is not None:
         from vouch.verifier import _coerce_any_public_key
 
-        log_key = _coerce_any_public_key(log_public_key)
+        given, resolved.log_mldsa = signer_keys(log_public_key)
+        log_key = _coerce_any_public_key(given)
         if log_key is None:
             raise ValueError("the transparency log key is not an Ed25519 public key")
 

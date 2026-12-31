@@ -20,7 +20,12 @@ from __future__ import annotations
 from typing import Any, Dict, List, Optional
 
 from vouch.crypto import data_integrity
-from vouch.crypto.record_proofs import POST_QUANTUM_REASONS, proofs_of, record_problem
+from vouch.crypto.record_proofs import (
+    POST_QUANTUM_REASONS,
+    READ_ONE_SIGNATURE,
+    proofs_of,
+    record_problem,
+)
 
 
 def type_list(record: Any) -> List[Any]:
@@ -66,7 +71,8 @@ def proof_problem(
     key: Any,
     *,
     mldsa_public_key: Any = None,
-    require_post_quantum: Optional[bool] = None,
+    require_post_quantum: bool = True,
+    option: str = READ_ONE_SIGNATURE,
 ) -> Optional[str]:
     """Why ``record`` is not one ``party`` signed with ``key`` (Ed25519) and
     ``mldsa_public_key``: None when it is, else ``proof_malformed`` (no proof,
@@ -76,7 +82,8 @@ def proof_problem(
     ``mldsa_key_missing``.
 
     For a party that is not a did:key, the keys are the caller's to know: check
-    each record with the keys of the party it names."""
+    each record with the keys of the party it names. ``option`` is how the
+    caller reads a record with one signature, for the log."""
     if not all(isinstance(p, dict) for p in proofs_of(record) or [None]):
         return "proof_malformed"
     if key is None:
@@ -87,6 +94,7 @@ def proof_problem(
         key,
         mldsa_public_key=mldsa_public_key,
         require_post_quantum=require_post_quantum,
+        option=option,
     )
     if problem is None or problem == "proof_invalid" or problem in POST_QUANTUM_REASONS:
         return problem
@@ -134,7 +142,8 @@ def unkeyed_problem(
     party: Any,
     *,
     mldsa_public_key: Any = None,
-    require_post_quantum: Optional[bool] = None,
+    require_post_quantum: bool = True,
+    option: str = READ_ONE_SIGNATURE,
 ) -> Optional[str]:
     """:func:`proof_problem` when the caller gives no Ed25519 key. A did:key
     holds its key, so the proof is checked with it, and the ML-DSA proof beside
@@ -149,6 +158,7 @@ def unkeyed_problem(
             _resolved(party),
             mldsa_public_key=mldsa_public_key,
             require_post_quantum=require_post_quantum,
+            option=option,
         )
     if not all(isinstance(p, dict) for p in proofs_of(record) or [None]):
         return "proof_malformed"

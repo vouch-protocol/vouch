@@ -307,11 +307,7 @@ fn verify(
     let held = |name: &str| Some(answer[name].clone()).filter(|v| !v.is_null());
     let (allowed, reasons) = (allowed(&answer), reasons_of(&answer)?);
     let why = reasons.join(", ");
-    note(
-        record,
-        second.require_post_quantum,
-        (!allowed).then_some(&why),
-    );
+    note(record, (!allowed).then_some(&why));
     Ok(RecordCheck {
         allowed,
         reasons,
@@ -525,7 +521,7 @@ pub fn evaluate_reputation_with(
     if let ReputationValue::Snapshot { credential, .. } = value {
         let why = reasons.join(", ");
         let why = (!allowed).then_some(why.as_str());
-        note(credential, second.require_post_quantum, why);
+        note(credential, why);
     }
     Ok(ReputationDecision {
         allowed,
@@ -601,7 +597,7 @@ impl ReputationLedger {
         if let Some(read) = &read {
             let why = reasons_of(&admitted)?.join(", ");
             let why = (!allowed(&admitted)).then_some(why.as_str());
-            note(read, self.require_post_quantum, why);
+            note(read, why);
         }
         must_allow(&admitted)?;
         let text = |name: &str| admitted[name].as_str().map(str::to_owned);
@@ -785,7 +781,13 @@ mod tests {
         .unwrap();
         let mut stores: HashMap<String, MemoryLimitStore> = HashMap::new();
         for case in vector["cases"].as_array().unwrap() {
-            let request = case["request"].clone();
+            let mut request = case["request"].clone();
+            // The records of the vector carry the Ed25519 signature alone.
+            let checks = ["admit", "evaluate", "score", "verify"];
+            let name = request["fn"].as_str().unwrap_or_default();
+            if checks.iter().any(|n| name == format!("reputation.{n}")) {
+                request["requirePostQuantum"] = json!(false);
+            }
             let got = match case["store"].as_str() {
                 Some(name) => run(stores.entry(name.into()).or_default(), request),
                 None => rule(&request),
@@ -797,6 +799,15 @@ mod tests {
 
     fn key(agent: &AgentIdentity) -> String {
         crate::multikey::encode_ed25519_public(&agent.public_key()).unwrap()
+    }
+
+    fn mldsa(agent: &AgentIdentity) -> String {
+        agent.public_key_mldsa_multikey().unwrap()
+    }
+
+    /// Both keys, as a ledger's lookup gives them.
+    fn both(agent: &AgentIdentity) -> String {
+        json!({"ed25519": key(agent), "mldsa": mldsa(agent)}).to_string()
     }
 
     #[test]
@@ -834,7 +845,10 @@ mod tests {
     fn a_ledger_counts_once_and_an_upheld_dispute_leaves_a_receipt_out() {
         let bank = AgentIdentity::create().unwrap();
         let arbiter = AgentIdentity::create().unwrap();
-        let (bank_did, bank_key) = (bank.did().to_string(), key(&bank));
+        let (bank_did, bank_key) = (bank.did().to_string(), both(&bank));
+        let (bank_pq, arbiter_pq) = (mldsa(&bank), mldsa(&arbiter));
+        let by_bank = SecondSignature::with_key(&bank_pq);
+        let by_arbiter = SecondSignature::with_key(&arbiter_pq);
         let mut ledger =
             ReputationLedger::new(move |did| (did == bank_did).then(|| bank_key.clone()));
         let agent = "did:web:agent.example";
@@ -845,12 +859,15 @@ mod tests {
             None,
         )
         .unwrap();
-        assert!(verify_state_receipt(&receipt, &key(&bank)).unwrap().allowed);
-        assert!(
-            !verify_state_receipt(&receipt, &key(&arbiter))
+        let holds = |key: &str, second| {
+            verify_state_receipt_with(&receipt, key, second)
                 .unwrap()
                 .allowed
-        );
+        };
+        assert!(holds(&key(&bank), by_bank));
+        assert!(!holds(&key(&arbiter), by_arbiter));
+        assert!(!holds(&key(&bank), by_arbiter));
+        assert!(!verify_state_receipt(&receipt, &key(&bank)).unwrap().allowed);
         assert!(ledger.append(&receipt.to_string()).unwrap());
         assert!(!ledger.append(&receipt.to_string()).unwrap());
         let mut changed = receipt.clone();
@@ -860,10 +877,16 @@ mod tests {
         assert!(ledger.root(agent).unwrap().is_some());
 
         let snapshot = ledger.snapshot(&arbiter, agent, None, Some(60)).unwrap();
-        let checked =
-            verify_reputation_credential(&snapshot, &key(&arbiter), Some(agent), None).unwrap();
+        let checked = verify_reputation_credential_with(
+            &snapshot,
+            &key(&arbiter),
+            Some(agent),
+            None,
+            by_arbiter,
+        )
+        .unwrap();
         assert!(checked.allowed, "{checked:?}");
-        let judged = evaluate_reputation(
+        let judged = evaluate_reputation_with(
             ReputationValue::Snapshot {
                 credential: &snapshot,
                 public_key: &key(&arbiter),
@@ -871,14 +894,16 @@ mod tests {
             &policy_for_stakes("high"),
             agent,
             None,
+            by_arbiter,
         )
         .unwrap();
         assert!(!judged.allowed);
 
         let dispute = build_dispute(&arbiter, &receipt, "not so", None).unwrap();
         let ruled = build_dispute_resolution(&arbiter, &dispute, true, None, None).unwrap();
-        assert!(ledger.apply_resolution(&ruled, &key(&bank)).is_err());
-        assert!(ledger.apply_resolution(&ruled, &key(&arbiter)).unwrap());
+        let mut apply = |key: &str, second| ledger.apply_resolution_with(&ruled, key, second);
+        assert!(apply(&key(&bank), by_bank).is_err());
+        assert!(apply(&key(&arbiter), by_arbiter).unwrap());
         assert_eq!(ledger.count(agent).unwrap(), 0);
         assert_eq!(ledger.root(agent).unwrap(), None);
     }
@@ -890,7 +915,7 @@ mod tests {
         let arbiter = AgentIdentity::create().unwrap();
         let keys: HashMap<String, String> = [&bank, &shop]
             .into_iter()
-            .map(|p| (p.did().to_string(), key(p)))
+            .map(|p| (p.did().to_string(), both(p)))
             .collect();
         let mut ledger = ReputationLedger::new(move |did| keys.get(did).cloned());
         let agent = "did:web:agent.example";
@@ -911,7 +936,11 @@ mod tests {
         for one in [again, receipt(&bank, "i-2"), receipt(&shop, "i-1")] {
             assert!(ledger.append(&one.to_string()).unwrap());
         }
-        assert!(!ledger.apply_resolution(&ruled, &key(&arbiter)).unwrap());
+        let arbiter_pq = mldsa(&arbiter);
+        let second = SecondSignature::with_key(&arbiter_pq);
+        assert!(!ledger
+            .apply_resolution_with(&ruled, &key(&arbiter), second)
+            .unwrap());
         // Another receipt from the same issuer, and the other issuer's about
         // the same interaction, still count.
         assert_eq!(ledger.count(agent).unwrap(), 2);

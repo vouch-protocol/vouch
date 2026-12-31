@@ -71,7 +71,7 @@ class JobFreezes:
     Args:
       path: the log each freeze and unfreeze is written to
         (``vouch.job.signed_log``), or None to keep them in memory only.
-      signer: the vitals service's Signer (Ed25519), which signs the log.
+      signer: the vitals service's Signer, which signs the log with both keys.
         Needed with a file.
       owner_key: ``did -> Ed25519PublicKey`` for owners that are not
         did:key and not pinned, to check each unfreeze word again at start.
@@ -80,6 +80,10 @@ class JobFreezes:
       owner_keys: the owners' pinned keys, as the job counter takes them:
         ``{did: {"ed25519": "z...", "mldsa": "u..."}}``. A pinned ML-DSA key
         always needs its proof.
+      post_quantum: sign the log with both keys, Ed25519 and ML-DSA. False uses
+        the Ed25519 key alone.
+      require_post_quantum: False reads a log made with an older version, which has one
+        signature, and signs it again with both.
 
     Raises:
       ValueError: the log, its head or its anchor is not as this vitals
@@ -93,6 +97,9 @@ class JobFreezes:
         owner_key: Optional[Callable[[str], Any]] = None,
         anchor_folder: Optional[str] = None,
         owner_keys: Optional[Mapping[str, Mapping[str, str]]] = None,
+        *,
+        post_quantum: bool = True,
+        require_post_quantum: bool = True,
     ) -> None:
         self._lock = threading.Lock()
         self._frozen: Dict[str, Any] = {}
@@ -107,7 +114,14 @@ class JobFreezes:
                 raise ValueError("a job pass freeze file needs the vitals service's Ed25519 key")
             if not anchor_folder:
                 raise ValueError("a job pass freeze file needs the job counter's folder")
-            self._log = SignedLog(path, signer, anchor_folder, name="job-freezes")
+            self._log = SignedLog(
+                path,
+                signer,
+                anchor_folder,
+                name="job-freezes",
+                post_quantum=post_quantum,
+                require_post_quantum=require_post_quantum,
+            )
             for n, entry in enumerate(self._log.entries, 1):
                 self._apply(path, n, entry)
 

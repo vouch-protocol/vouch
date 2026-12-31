@@ -86,14 +86,14 @@ def build_reputation_proof(
     evidence_root: Optional[str] = None,
     valid_from: Optional[datetime] = None,
     valid_seconds: Optional[int] = None,
-    post_quantum: bool = False,
+    post_quantum: bool = True,
 ) -> Dict[str, Any]:
     """
     Issue a ReputationThresholdProof. Each predicate is `{path, op, value}` where
     `path` is "composite" or "dimensions.<name>". The proof carries only the
     predicate and whether it is satisfied, never the score itself.
 
-    ``post_quantum=True`` adds a second, ML-DSA proof.
+    ``post_quantum=False`` signs with the Ed25519 key alone.
     """
     check_valid_seconds(valid_seconds)
     if not predicates:
@@ -136,7 +136,7 @@ def verify_reputation_proof(
     at: Optional[datetime] = None,
     clock_skew_seconds: Union[int, float] = 30,
     mldsa_public_key: Any = None,
-    require_post_quantum: Optional[bool] = None,
+    require_post_quantum: bool = True,
 ):
     """
     Verify the issuer's signature and the proof's dates and, optionally, that the
@@ -157,10 +157,10 @@ def verify_reputation_proof(
             a whole number from 0 to 120. The default is 30, as elsewhere in
             the SDK, so a fresh proof from another machine verifies at once.
         mldsa_public_key: The issuer's ML-DSA key (raw bytes or a "u"
-            Multikey), pinned or from its DID document. The proof must then carry
+            Multikey), pinned or from its DID document. The proof must carry
             both signatures.
-        require_post_quantum: True always asks for both signatures, and False
-            checks the Ed25519 one alone.
+        require_post_quantum: Both signatures are needed. False checks the
+            Ed25519 one alone, for a record made with an older version.
 
     Raises:
         vouch.timefmt.ProtocolTimeError: ``at`` is a naive datetime, or the

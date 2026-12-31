@@ -7,8 +7,8 @@
 //!
 //! A record counts only when its proof verifies under the key given, the
 //! proof names a key of the record's issuer, and a `did:key` issuer is that
-//! very key. With the issuer's ML-DSA key, the record carries an ML-DSA proof
-//! too, and that must verify as well.
+//! very key. The record carries an ML-DSA proof too, and that must verify under
+//! the issuer's ML-DSA key as well.
 
 #[allow(unused_imports)]
 use crate::prelude::*;
@@ -517,8 +517,8 @@ pub(crate) fn pointer_json(request: &Value) -> Result<Value> {
 /// `"require"?: [predicate]` and `"audience"?`, and its answer also holds
 /// `"assertions"`.
 ///
-/// A record with the Ed25519 proof alone is `reputation_post_quantum_required`
-/// when `mldsaPublicKey` is given or `requirePostQuantum` is true.
+/// A record with the Ed25519 proof alone is
+/// `reputation_post_quantum_required`, unless `requirePostQuantum` is false.
 pub(crate) fn verify_json(request: &Value) -> Result<Value> {
     let (kind, dated) = match request.get("type").and_then(Value::as_str) {
         Some("state") => (STATE_RECEIPT, false),

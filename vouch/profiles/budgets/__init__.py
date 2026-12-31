@@ -34,9 +34,9 @@ from vouch.crypto import data_integrity, jcs
 from vouch.crypto.record_proofs import (
     POST_QUANTUM_REASONS,
     check_rule,
-    mldsa_multikey,
     sign_record,
     signature_problem,
+    signer_keys,
 )
 from vouch._lifetime import check_valid_seconds
 
@@ -65,7 +65,7 @@ def build_budget_credential(
     per_counterparty: Optional[Dict[str, float]] = None,
     scope: Optional[List[str]] = None,
     valid_seconds: int = 86400,
-    post_quantum: bool = False,
+    post_quantum: bool = True,
 ) -> Dict[str, Any]:
     """
     Build a signed budget credential delegating spending limits to an agent.
@@ -86,7 +86,7 @@ def build_budget_credential(
     Every payment check names the scope it needs, and a scope the credential
     does not list is refused.
 
-    ``post_quantum=True`` adds a second, ML-DSA proof to the Ed25519 one.
+    ``post_quantum=False`` signs with the Ed25519 key alone.
     """
     check_valid_seconds(valid_seconds)
     if not isinstance(currency, str) or not currency:
@@ -775,9 +775,9 @@ class BudgetVerifier:
 
     With the issuer's ML-DSA key in ``mldsa_public_key``, the budget must carry
     both proofs, or it is refused with
-    ``budget_credential_post_quantum_required``. With no such key, one proof is
-    checked, and the log says so, and a budget with two is refused with
-    ``budget_credential_mldsa_key_missing``.
+    ``budget_credential_post_quantum_required``. With no such key it is refused
+    with ``budget_credential_mldsa_key_missing``. ``public_key`` may also be the
+    issuer's own identity, which holds both keys.
 
     Args:
         credential: The signed budget credential.
@@ -785,8 +785,8 @@ class BudgetVerifier:
             Multikey string or JWK).
         mldsa_public_key: The issuer's ML-DSA key (raw bytes or a "u"
             Multikey), pinned or from its DID document.
-        require_post_quantum: True always asks for both proofs, and False
-            checks the Ed25519 proof alone.
+        require_post_quantum: Both proofs are needed. False checks the
+            Ed25519 one alone, for a record made with an older version.
         agent_did: The DID of the agent making the payments.
         store: Where the totals are kept (see :class:`vouch.limit_store.LimitStore`).
             Default: one memory store for the whole process.
@@ -804,13 +804,15 @@ class BudgetVerifier:
         store: Optional[limit_store.LimitStore] = None,
         issuer_did: Optional[str] = None,
         mldsa_public_key: Any = None,
-        require_post_quantum: Optional[bool] = None,
+        require_post_quantum: bool = True,
     ) -> None:
         if issuer_did is not None and (not isinstance(issuer_did, str) or not issuer_did):
             raise ValueError("issuer_did must be a DID, or left out")
         self._issuer_did = issuer_did
         self._require_post_quantum = check_rule(require_post_quantum)
-        self._mldsa = mldsa_multikey(mldsa_public_key)
+        issuer = credential.get("issuer") if isinstance(credential, dict) else None
+        issuer = issuer.get("id") if isinstance(issuer, dict) else issuer
+        public_key, self._mldsa = signer_keys(public_key, mldsa_public_key, issuer)
         self._store = limit_store._store_or_default(store)
         self._key = ""
         self._digest = ""
@@ -1147,7 +1149,11 @@ class BudgetVerifier:
                 held = _Totals(self._key, text, moment)
                 fresh.count, fresh.keep_until = held.count, held.keep_until
             except limit_store.LimitRecordError:
-                pass  # a record that cannot be read is replaced as well
+                # A record that cannot be read is replaced as well. Its number
+                # is not known, so the new one counts on from the time in
+                # seconds: more than any number a record gets one change at a
+                # time.
+                fresh.count = max(0, int(fresh.at.timestamp()))
             written, keep = fresh.written(self._ends)
             return written, keep, None
 
@@ -1223,7 +1229,7 @@ def verify_mandate_within_budget(
     now: Optional[datetime] = None,
     scope: str = DEFAULT_SCOPE,
     budget_mldsa_public_key: Any = None,
-    require_post_quantum: Optional[bool] = None,
+    require_post_quantum: bool = True,
 ) -> BudgetVerdict:
     """
     Check that an external signed payment mandate fits inside the agent's budget.

@@ -135,7 +135,8 @@ mod tests {
         json!({"did": "did:web:agent.example",
                "verificationMethod": "did:web:agent.example#key-1",
                "created": "2026-01-01T00:00:00Z",
-               "seed": "FRUVFRUVFRUVFRUVFRUVFRUVFRUVFRUVFRUVFRUVFRU="})
+               "seed": "FRUVFRUVFRUVFRUVFRUVFRUVFRUVFRUVFRUVFRUVFRU=",
+               "postQuantum": false})
     }
 
     fn text(answer: &Value) -> String {
@@ -152,7 +153,11 @@ mod tests {
         .unwrap();
         let commitment = text(&commit);
         let holds = |text: &str| {
-            verify_commitment(&json!({"commitment": text, "publicKey": KEY})).unwrap()["ok"] == true
+            verify_commitment(
+                &json!({"commitment": text, "publicKey": KEY, "requirePostQuantum": false}),
+            )
+            .unwrap()["ok"]
+                == true
         };
         assert!(holds(&commitment));
         assert!(!holds(&commitment.replace("oracle", "friend")));
@@ -168,7 +173,8 @@ mod tests {
         let attestation = text(&attest(json!({})).unwrap());
         let check = |text: &str| {
             verify_attestation(&json!({"attestation": text, "publicKey": KEY,
-                "commitment": commitment, "committerPublicKey": KEY}))
+                "commitment": commitment, "committerPublicKey": KEY,
+                "requirePostQuantum": false}))
             .unwrap()["ok"]
                 == true
         };

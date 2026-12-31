@@ -43,7 +43,7 @@ def main() -> None:
 
     # The human's identity, and a session that holds the AI's separate key.
     human = generate_identity(domain="dev.acme.com")
-    human_signer = Signer(private_key=human.private_key_jwk, did=human.did)
+    human_signer = Signer.from_keypair(human)
     session = attr.AttributionSession(tmp, model="claude-opus-4-8")
     print(f"{HU}human{END} : {human.did}")
     print(f"{AI}AI   {END} : {session.ai_did}")
@@ -102,8 +102,9 @@ def main() -> None:
     # Verify the honest manifest.
     ok = attr.verify_manifest(
         manifest,
-        human.public_key_jwk,
+        human_signer,
         session.ai_public_key_jwk,
+        ai_mldsa_public_key=session.ai_mldsa_public_key,
         files_on_disk={"app.py": v3},
     )
     print(f"{BOLD}Verify the real manifest:{END} ", end="")
@@ -116,7 +117,12 @@ def main() -> None:
             if r["source"] == attr.SOURCE_HUMAN:
                 r["source"] = attr.SOURCE_AI
                 r["author"] = session.ai_did
-    forged_ok = attr.verify_manifest(forged, human.public_key_jwk, session.ai_public_key_jwk)
+    forged_ok = attr.verify_manifest(
+        forged,
+        human_signer,
+        session.ai_public_key_jwk,
+        ai_mldsa_public_key=session.ai_mldsa_public_key,
+    )
     print(f"{BOLD}Blame the AI for a human line:{END} ", end="")
     print(f"{R}{BOLD}REJECTED{END}" if not forged_ok.ok else f"{G}ACCEPTED{END}")
 
@@ -124,8 +130,9 @@ def main() -> None:
     tampered_bytes = v3.replace("order_id", "evil_id")
     tampered_ok = attr.verify_manifest(
         manifest,
-        human.public_key_jwk,
+        human_signer,
         session.ai_public_key_jwk,
+        ai_mldsa_public_key=session.ai_mldsa_public_key,
         files_on_disk={"app.py": tampered_bytes},
     )
     print(f"{BOLD}Alter one byte after signing:{END} ", end="")

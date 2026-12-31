@@ -36,7 +36,13 @@ import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Tuple, Union
 
-from vouch.crypto.record_proofs import check_rule, issuer_problem, mldsa_multikey, sign_record
+from vouch.crypto.record_proofs import (
+    check_rule,
+    issuer_problem,
+    mldsa_multikey,
+    need_keypair,
+    sign_record,
+)
 from vouch.status import list as status_list
 from vouch import _steady_math, timefmt
 from vouch.signer import Signer
@@ -104,7 +110,7 @@ def build_conformance_receipt(
     did: str,
     observed_at: Optional[datetime] = None,
     mldsa_keypair: Optional[Tuple[bytes, bytes]] = None,
-    post_quantum: bool = False,
+    post_quantum: bool = True,
 ) -> Dict[str, Any]:
     """
     Issue a signed ``ConformanceReceipt`` for one liveness-conformance observation.
@@ -126,7 +132,7 @@ def build_conformance_receipt(
         observed_at: Observation time (defaults to now, UTC).
         mldsa_keypair: The prober's ML-DSA key as raw (public, secret) bytes,
             as ``KeyPair.mldsa_keypair()`` gives it.
-        post_quantum: True adds an ML-DSA proof beside the Ed25519 one.
+        post_quantum: False signs with the Ed25519 key alone.
 
     Returns:
         The signed ConformanceReceipt as a credential dict.
@@ -146,6 +152,7 @@ def build_conformance_receipt(
         raise LivenessError(f"result must be one of {_VALID_RESULTS}, got {result!r}")
 
     observed = _at_utc(observed_at) if observed_at is not None else timefmt.utc_now()
+    need_keypair(did, post_quantum, mldsa_keypair, LivenessError)
     signer = Signer(private_key=private_key, did=did, mldsa_keypair=mldsa_keypair)
 
     credential: Dict[str, Any] = {
@@ -170,7 +177,7 @@ def verify_conformance_receipt(
     *,
     public_key: str,
     mldsa_public_key: Any = None,
-    require_post_quantum: Optional[bool] = None,
+    require_post_quantum: bool = True,
 ) -> Tuple[bool, Dict[str, Any]]:
     """
     Verify a ConformanceReceipt's Data Integrity proof and structure.
@@ -187,10 +194,10 @@ def verify_conformance_receipt(
         public_key: The prober's public key as a Multikey, JWK string, JWK dict,
             or ``Ed25519PublicKey``.
         mldsa_public_key: The prober's ML-DSA key (raw bytes or a "u" Multikey),
-            pinned or from its DID document. The receipt must then carry both
+            pinned or from its DID document. The receipt must carry both
             proofs.
-        require_post_quantum: True always asks for both proofs, and False
-            checks the Ed25519 proof alone.
+        require_post_quantum: Both proofs are needed. False checks the
+            Ed25519 one alone, for a record made with an older version.
 
     Returns:
         ``(ok, credentialSubject)``.
@@ -264,7 +271,7 @@ def _accepted(
     at_time: Optional[datetime],
     clock_skew_seconds: Union[int, float],
     prober_mldsa_public_key: Any,
-    require_post_quantum: Optional[bool],
+    require_post_quantum: bool,
 ) -> List[Tuple[int, str]]:
     """The (observedAt in nanoseconds, result) pairs that count: receipts that
     verify with the prober's key, name ``holder``, and were observed no later
@@ -302,7 +309,7 @@ def _last_pass_ns(
     at_time: Optional[datetime],
     clock_skew_seconds: Union[int, float],
     prober_mldsa_public_key: Any,
-    require_post_quantum: Optional[bool],
+    require_post_quantum: bool,
 ) -> Optional[int]:
     passes = [
         observed
@@ -335,7 +342,7 @@ def last_conformant(
     at_time: Optional[datetime] = None,
     clock_skew_seconds: Union[int, float] = 30,
     prober_mldsa_public_key: Any = None,
-    require_post_quantum: Optional[bool] = None,
+    require_post_quantum: bool = True,
 ) -> Optional[datetime]:
     """
     Return the latest ``observedAt`` among the holder's passing receipts.
@@ -372,7 +379,7 @@ def consumable_trust(
     baseline: float = 100.0,
     clock_skew_seconds: Union[int, float] = 30,
     prober_mldsa_public_key: Any = None,
-    require_post_quantum: Optional[bool] = None,
+    require_post_quantum: bool = True,
 ) -> float:
     """
     Compute the consumable trust of a recognition credential at ``at_time``.
@@ -451,7 +458,7 @@ def should_revoke(
     holder: str,
     clock_skew_seconds: Union[int, float] = 30,
     prober_mldsa_public_key: Any = None,
-    require_post_quantum: Optional[bool] = None,
+    require_post_quantum: bool = True,
 ) -> bool:
     """
     Decide whether a lapsed recognition credential should be auto-revoked.

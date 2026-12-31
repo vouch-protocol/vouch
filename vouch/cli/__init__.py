@@ -28,6 +28,7 @@ import hashlib
 import importlib.util
 import base64
 from datetime import datetime, timedelta
+from functools import partial
 from pathlib import Path
 from typing import (
     Any,
@@ -2067,53 +2068,58 @@ def _grant_with_a_slot(
     """`vouch delegate --status-list URL`: the grant, with a slot of its own in
     the list this computer keeps for that address, and what to tell the user."""
     from vouch.delegation.grants import _rule
-    from vouch.policy._edit import one_at_a_time
+    from vouch.policy._edit import in_turns
     from vouch.status._issued import IssuedList, IssuedListError, published
     from vouch.timefmt import parse_protocol_time
 
-    held, new = IssuedList.at(args.status_list, signer.get_did())
+    first, new = IssuedList.at(args.status_list, signer.get_did())
     if new:
-        seen = published(held.url)
+        seen = published(first.url)
         if seen.there:
-            stem, dot, ending = held.url.rpartition(".")
-            other = f"{stem}-2.{ending}" if dot and "/" not in ending else f"{held.url}-2"
+            stem, dot, ending = first.url.rpartition(".")
+            other = f"{stem}-2.{ending}" if dot and "/" not in ending else f"{first.url}-2"
             raise IssuedListError(
-                f"there is a list at {held.url} already, and this computer has no record of it. "
+                f"there is a list at {first.url} already, and this computer has no record of it. "
                 "A new one in its place would let in again whoever it stops. Run this on the "
                 f"computer that keeps it, or use another address: --status-list {other}"
             )
         if seen.moved and not args.new_list:
             raise IssuedListError(
-                f"your website sends {held.url} on to another address, and servers do not follow "
+                f"your website sends {first.url} on to another address, and servers do not follow "
                 "that. Use the address it ends at. If your website does that only while the file "
                 "is not there yet, add --new-list"
             )
         if seen.there is None and not args.new_list:
             raise IssuedListError(
-                f"your website did not say whether there is a list at {held.url} already. A new "
+                f"your website did not say whether there is a list at {first.url} already. A new "
                 "one in its place would let in again whoever it stops. Try again when the "
                 "website answers. If you never put a list there, add --new-list"
             )
-    os.makedirs(os.path.dirname(held.path), mode=0o700, exist_ok=True)
-    seen = published(held.url) if not new and _to_sign_again(held) else None
-    with one_at_a_time(held.path):
-        held, _ = IssuedList.at(held.url, held.issuer)
-        slot = held.take_slot()
-        grant = signer.sign(**terms, credential_status=held.entry(slot))
-        ends = parse_protocol_time(grant["validUntil"])
-        held.open[slot] = {
-            "to": args.to,
-            "until": grant["validUntil"],
-            "grant": _rule("contentDigest", grant=grant),
-        }
-        # Signed again in good time, so that most grants need no new copy on
-        # the web server.
-        sign = _to_sign_again(held)
-        if sign:
-            held.save()  # first, so the list is never there without its record
-            _add_what_is_published(held, seen, signer)
-            held.sign(signer)
-        held.save()
+    os.makedirs(os.path.dirname(first.path), mode=0o700, exist_ok=True)
+    seen = published(first.url) if not new and _to_sign_again(first) else None
+
+    def give() -> Tuple[Any, Dict[str, Any], datetime, bool]:
+        with first.one_at_a_time():
+            held, _ = IssuedList.at(first.url, first.issuer)
+            slot = held.take_slot()
+            grant = signer.sign(**terms, credential_status=held.entry(slot))
+            ends = parse_protocol_time(grant["validUntil"])
+            held.open[slot] = {
+                "to": args.to,
+                "until": grant["validUntil"],
+                "grant": _rule("contentDigest", grant=grant),
+            }
+            # Signed again in good time, so that most grants need no new copy on
+            # the web server.
+            sign = _to_sign_again(held)
+            if sign:
+                held.save()  # first, so the list is never there without its record
+                _add_what_is_published(held, seen, signer)
+                held.sign(signer)
+            held.save()
+        return held, grant, ends, sign
+
+    held, grant, ends, sign = in_turns(give)
     lines = _publish_lines(held, "Before the agent uses it, put") if sign else []
     if held.good_until is not None and ends > held.good_until:
         lines.append(
@@ -2181,7 +2187,7 @@ def cmd_bind(args: argparse.Namespace) -> int:
     """`vouch bind CERTIFICATE`: say which workspace this agent runs in, signed
     by the agent, in the file a server reads (``SpiffeBindings``)."""
     from vouch.identity import spiffe
-    from vouch.policy._edit import one_at_a_time
+    from vouch.policy._edit import one_at_a_time, still_held
     from vouch.servers.common import parse_duration
 
     given = args.certificate
@@ -2246,6 +2252,8 @@ def cmd_bind(args: argparse.Namespace) -> int:
                 )
 
             kept = [one for one in held if not said_before(one)]
+            if in_a_file:
+                still_held(out)
             if not _write_json_file([*kept, binding], out, anew=True):
                 return 1
     except (json.JSONDecodeError, UnicodeDecodeError, RecursionError):
@@ -3536,13 +3544,17 @@ def cmd_trust(args: argparse.Namespace) -> int:
 
 def _pin_in_policy(path: str, pins: Dict[str, str]) -> int:
     """Pin the ML-DSA keys in ``pins`` in the policy at ``path``, and say so."""
-    from vouch.policy._edit import is_personal, one_at_a_time, pin_mldsa_keys
+    from vouch.policy._edit import in_turns, is_personal, one_at_a_time, pin_mldsa_keys
 
     try:
         if is_personal(path):
             os.makedirs(os.path.dirname(os.path.realpath(path)), mode=0o700, exist_ok=True)
-        with one_at_a_time(path):
-            changed = pin_mldsa_keys(path, pins)
+
+        def pin() -> List[str]:
+            with one_at_a_time(path):
+                return pin_mldsa_keys(path, pins)
+
+        changed = in_turns(pin)
     except PolicyError as e:
         print(f"Error: {e}", file=sys.stderr)
         return 1
@@ -3990,28 +4002,14 @@ def _turn_on(slots: List[Any], name: str, grant: bool, here_too: bool) -> int:
     A list that fails does not keep the others from being done. The website is
     asked each time: what it has comes into the file to publish, and it may
     not have what was turned on before."""
-    from vouch.policy._edit import one_at_a_time
+    from vouch.policy._edit import in_turns
     from vouch.status._issued import IssuedList, IssuedListError, published
 
     failed = 0
     for found, numbers in slots:
         try:
             seen = published(found.url)
-            with one_at_a_time(found.path):
-                held = IssuedList.at(found.url, found.issuer)[0]
-                fresh = [n for n in numbers if not held.is_revoked(n)]
-                for n in numbers:
-                    held.revoked.revoke(n)
-                    held.used.set_status(n)
-                    held.open[n] = found.open[n]
-                if fresh:
-                    held.signed_at = None  # the file to publish does not say so yet
-                held.save()
-                known = seen.there is not None
-                done = not fresh and known and held.shows(seen.listed, numbers)
-                sign = held.signed_at is None or (known and not done)
-                if sign and not _sign_list(held, seen):
-                    raise IssuedListError("the list could not be signed")
+            held, fresh, sign, done = in_turns(partial(_turn_on_here, found, numbers, seen))
         except (IssuedListError, PolicyError, OSError) as e:
             print(
                 f"Error: {e}. The list at {found.url} does not revoke {name} yet. Run this "
@@ -4043,6 +4041,30 @@ def _turn_on(slots: List[Any], name: str, grant: bool, here_too: bool) -> int:
     return failed
 
 
+def _turn_on_here(found: Any, numbers: List[int], seen: Any) -> Tuple[Any, List[int], bool, bool]:
+    """Turn on the slots ``numbers`` in one list this computer keeps. Gives the
+    list, the slots that were not on yet, whether it was signed again, and
+    whether the website shows them already."""
+    from vouch.status._issued import IssuedList, IssuedListError
+
+    with found.one_at_a_time():
+        held = IssuedList.at(found.url, found.issuer)[0]
+        fresh = [n for n in numbers if not held.is_revoked(n)]
+        for n in numbers:
+            held.revoked.revoke(n)
+            held.used.set_status(n)
+            held.open[n] = found.open[n]
+        if fresh:
+            held.signed_at = None  # the file to publish does not say so yet
+        held.save()
+        known = seen.there is not None
+        done = not fresh and known and held.shows(seen.listed, numbers)
+        sign = held.signed_at is None or (known and not done)
+        if sign and not _sign_list(held, seen):
+            raise IssuedListError("the list could not be signed")
+    return held, fresh, sign, done
+
+
 def _sign_list(held: Any, seen: Optional[Any]) -> bool:
     """Sign the list with its issuer's key and record that. ``seen`` is what
     the website has now. False when there is no such key here (the error is
@@ -4060,7 +4082,7 @@ def _sign_list(held: Any, seen: Optional[Any]) -> bool:
 
 def _sign_lists_again(args: argparse.Namespace) -> int:
     """`vouch revoke --refresh`: a fresh signature for every published list."""
-    from vouch.policy._edit import one_at_a_time
+    from vouch.policy._edit import in_turns
     from vouch.status._issued import (
         VALID_SECONDS,
         IssuedList,
@@ -4081,10 +4103,7 @@ def _sign_lists_again(args: argparse.Namespace) -> int:
     for held in lists:
         try:
             seen = published(held.url)
-            with one_at_a_time(held.path):
-                held = IssuedList.at(held.url, held.issuer)[0]
-                if not _sign_list(held, seen):
-                    raise IssuedListError("there is no key for it here")
+            held = in_turns(partial(_sign_again, held, seen))
         except (IssuedListError, PolicyError, OSError) as e:
             print(f"Error: {e}. Not signed again: {held.url}", file=sys.stderr)
             failed = 1
@@ -4093,6 +4112,16 @@ def _sign_lists_again(args: argparse.Namespace) -> int:
         for line in _publish_lines(held, "Put"):
             print(f"   {line}")
     return failed
+
+
+def _sign_again(kept: Any, seen: Any) -> Any:
+    from vouch.status._issued import IssuedList, IssuedListError
+
+    with kept.one_at_a_time():
+        held = IssuedList.at(kept.url, kept.issuer)[0]
+        if not _sign_list(held, seen):
+            raise IssuedListError("there is no key for it here")
+    return held
 
 
 def _print_lists(lists: List[Any]) -> None:
@@ -4613,12 +4642,12 @@ def _policy_init(args: argparse.Namespace) -> int:
             parse_policy_text(text.encode(), path, yaml=is_yaml)[0], source=path, env={}
         )
         os.makedirs(os.path.dirname(os.path.realpath(path)), exist_ok=True)
-        with one_at_a_time(path):
-            # Any policy this folder already uses counts: only one is read.
-            folder, name = os.path.split(path)
-            names = [path]
-            if name in DEFAULT_POLICY_FILES:
-                names += [os.path.join(folder, n) for n in DEFAULT_POLICY_FILES if n != name]
+        # Any policy this folder already uses counts: only one is read.
+        folder, name = os.path.split(path)
+        names = [path]
+        if name in DEFAULT_POLICY_FILES:
+            names += [os.path.join(folder, n) for n in DEFAULT_POLICY_FILES if n != name]
+        with one_at_a_time(*names):
             there = next((name for name in names if os.path.lexists(name)), None)
             added = kept = None
             goes_to = there if there and own is not None and not args.force else path
@@ -4957,7 +4986,7 @@ def cmd_history(args: argparse.Namespace) -> int:
             keys=keys,
             log_public_key=args.log_key,
             mldsa_keys=mldsa_keys,
-            require_post_quantum=True if args.require_post_quantum else None,
+            require_post_quantum=args.require_post_quantum,
         )
     except ValueError as e:
         print(f"Error: {e}", file=sys.stderr)
@@ -5031,6 +5060,18 @@ def _own_mldsa_key(did: str) -> Optional[str]:
             file=sys.stderr,
         )
     return key
+
+
+def _saved_mldsa_key(did: str) -> Optional[str]:
+    """The ML-DSA public Multikey of ``did`` when it is an identity saved here,
+    else None. For one's own records, which need no key given."""
+    try:
+        km = KeyManager()
+        if km.get_public_key(did) is None:
+            return None
+        return km.post_quantum_public_key(did, passphrase_from_env() if km.is_locked(did) else None)
+    except (OSError, ValueError):
+        return None
 
 
 def _mldsa_pins(given: Optional[Sequence[str]], flag: str = "--mldsa-key") -> Dict[str, str]:
@@ -6299,10 +6340,7 @@ def _cmd_media_sign_native(args: argparse.Namespace) -> int:
         if identity is None:
             return 1
         private_key_json, did = identity
-        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-
-        key = jwk.JWK.from_json(private_key_json)
-        private_key = Ed25519PrivateKey.from_private_bytes(base64.urlsafe_b64decode(key.d + "=="))
+        signer = _cli_signer(private_key_json, did)
 
         # Sign the image
         output_path = (
@@ -6311,12 +6349,13 @@ def _cmd_media_sign_native(args: argparse.Namespace) -> int:
 
         result = sign_image_native(
             source_path=source_path,
-            private_key=private_key,
+            private_key=signer,
             did=did,
             display_name=display_name,
             email=email,
             credential_type="PRO" if args.pro else "FREE",
             output_path=output_path,
+            **_post_quantum_choice(args),
         )
 
         if result.success:
@@ -6340,6 +6379,19 @@ def _cmd_media_sign_native(args: argparse.Namespace) -> int:
             print(f"   Depth:  {result.signature.chain_depth}")
             print(f"   Trust:  {result.signature.chain_strength:.0%}")
             print(f"\n🔗 Verify: {generate_verify_shortlink(result.signature)}")
+            if result.signature.mldsa_signature and did.startswith("did:key:"):
+                # A did:key names the Ed25519 key alone. A throwaway key is
+                # printed whole here, or nobody could check the record later.
+                key = "KEY"
+                print("\n🔑 To check it, others need your second key too.")
+                if _saved_mldsa_key(did) is None:
+                    key = signer.public_key_mldsa_multikey()
+                else:
+                    print("   Send them KEY, which this prints: vouch whoami --mldsa-key")
+                print(
+                    f"   They run: vouch media verify {shlex.quote(Path(result.output_path).name)} "
+                    f"--mldsa-key {did}={key}"
+                )
             return 0
         else:
             print(f"❌ Error signing image: {result.error}", file=sys.stderr)
@@ -6425,6 +6477,7 @@ def _cmd_media_sign_c2pa(args: argparse.Namespace) -> int:
             identity,
             vouch_signer=_cli_signer(private_key_json, did),
             tsa_url=None,
+            **_post_quantum_choice(args),
         )
         result = signer.sign_image(source_path, output_path, title=args.title)
         if not result.success:
@@ -6490,16 +6543,33 @@ def cmd_media_verify(args: argparse.Namespace) -> int:
 def _cmd_media_verify_native(args: argparse.Namespace) -> int:
     """Verify an image's native Vouch signature."""
     try:
-        from vouch.profiles.media.native import verify_image_native, truncate_did
+        from vouch.profiles.media.native import _verify_image, truncate_did
+        from vouch.crypto.record_proofs import mldsa_raw
 
         image_path = Path(args.image)
         if not image_path.exists():
             print(f"❌ Error: File not found: {image_path}", file=sys.stderr)
             return 1
 
+        try:
+            pins = _mldsa_pins(args.mldsa_key)
+        except ValueError as e:
+            print(f"Error: {e}", file=sys.stderr)
+            return 1
+
         # --min-version refuses records in an older format (for example 3.2:
         # only records that cover the whole file).
-        result = verify_image_native(image_path, min_version=getattr(args, "min_version", None))
+        result = _verify_image(
+            image_path,
+            None,
+            public_key=None,
+            allow_did_resolution=True,
+            timeout=10.0,
+            min_version=getattr(args, "min_version", None),
+            mldsa_key_of=lambda did: mldsa_raw(pins.get(did) or _saved_mldsa_key(did)),
+            require_post_quantum=args.require_post_quantum,
+            option=f"vouch media verify {shlex.quote(str(args.image))} --no-require-post-quantum",
+        )
 
         # Only a valid record is shown: the DID's key signed every field of
         # it. Everything but the DID is the signer's own claim.
@@ -7645,13 +7715,16 @@ def _run_command(argv: "list[str] | None") -> int:
     p_history.add_argument(
         "--audit-head-key",
         metavar="KEY",
-        help="The public key (Multikey or JWK) the audit heads are checked with. For a "
-        "head with two signatures, give the signer's ML-DSA key too: --key DID=mldsa:MULTIKEY",
+        help="The public key (Multikey or JWK) the audit heads are checked with. A "
+        "head has two signatures, so give the signer's ML-DSA key too: "
+        "--key DID=mldsa:MULTIKEY",
     )
     p_history.add_argument(
         "--require-post-quantum",
-        action="store_true",
-        help="Count an audit head or a log head only when it carries both signatures",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="Count an audit head or a log head only when it carries both signatures (on by "
+        "default); use --no-require-post-quantum for heads made with an older version, which have one",
     )
     p_history.add_argument(
         "--audit-head-signer",
@@ -7898,6 +7971,7 @@ def _run_command(argv: "list[str] | None") -> int:
         action="store_true",
         help="Set the credential's type label to PRO (FREE otherwise); a plain marker",
     )
+    _add_post_quantum_option(p_media_sign, "record")
     p_media_sign.add_argument(
         "--c2pa", action="store_true", help="Use C2PA industry standard (requires certificates)"
     )
@@ -7938,10 +8012,17 @@ def _run_command(argv: "list[str] | None") -> int:
         action="append",
         metavar="DID=KEY",
         help=(
-            "With --c2pa: the signer's ML-DSA public key, to check the post-quantum proof of its "
-            "identity with (repeatable). A did:key names its Ed25519 key alone: the signer "
-            "prints the other one with vouch whoami --mldsa-key"
+            "The signer's ML-DSA public key, to check the second signature with (repeatable). A "
+            "did:key names its Ed25519 key alone: the signer prints the other one with vouch "
+            "whoami --mldsa-key. An identity saved here needs no key given"
         ),
+    )
+    p_media_verify.add_argument(
+        "--require-post-quantum",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="Native records only: ask for both signatures (on by default). Use "
+        "--no-require-post-quantum for a record made with an older version, which has one",
     )
     p_media_verify.add_argument(
         "--min-version",

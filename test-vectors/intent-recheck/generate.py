@@ -98,7 +98,7 @@ def _anchor():
 def _resign(doc, signer):
     """Sign `doc` again, with both proofs, after a field was written by hand."""
     unsigned = {k: v for k, v in doc.items() if k != "proof"}
-    return sign_record(signer, unsigned, post_quantum=True)
+    return sign_record(signer, unsigned)
 
 
 AGENT, AGENT_PUB = _signer(SEED, DID)

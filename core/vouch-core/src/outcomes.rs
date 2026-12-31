@@ -485,8 +485,8 @@ fn subject_text(subject: &Map<String, Value>) -> Result<Value> {
 /// `publicKey` is the committer's Ed25519 key (standard base64) and
 /// `mldsaPublicKey` its ML-DSA key (a "u" Multikey), as you know them. Each
 /// proof must name a key of the commitment's issuer. A commitment with the
-/// Ed25519 proof alone is `post_quantum_required` when the ML-DSA key is given
-/// or `requirePostQuantum` is true. One with both proofs and no ML-DSA key to
+/// Ed25519 proof alone is `post_quantum_required`, unless
+/// `requirePostQuantum` is false. One with both proofs and no ML-DSA key to
 /// check the second is `mldsa_key_missing`. `subject` is the
 /// credential subject's JSON text when the commitment holds.
 /// `claimsPrecedence` is true only for a commitment that holds and carries an

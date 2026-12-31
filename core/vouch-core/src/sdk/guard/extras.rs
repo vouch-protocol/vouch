@@ -312,8 +312,8 @@ pub struct AuthorityEpochs {
 
 impl AuthorityEpochs {
     /// `trusted` is `{authority DID: base64 Ed25519 key, or null for a
-    /// did:key}`, or a list of did:key DIDs. For an authority that signs with
-    /// two keys, give both: `{"ed25519": base64 key or null, "mldsa": "u"
+    /// did:key}`, or a list of did:key DIDs. An authority signs with two
+    /// keys, so give both: `{"ed25519": base64 key or null, "mldsa": "u"
     /// Multikey}`. Each is then checked.
     pub fn new(trusted: &Value) -> Result<Self, BoxError> {
         let trusted = trusted_authority_pins_from_json(trusted)?;
@@ -327,9 +327,9 @@ impl AuthorityEpochs {
         })
     }
 
-    /// What to ask of a state's second signature: `Some(true)` refuses a
-    /// state with one, and `Some(false)` checks the Ed25519 one alone. `None`,
-    /// the default, goes by whether the authority's ML-DSA key is given.
+    /// What to ask of a state's second signature. `None`, the default, and
+    /// `Some(true)` refuse a state with one. `Some(false)` checks the Ed25519 one
+    /// alone, for an authority on an older version.
     pub fn require_post_quantum(mut self, both: Option<bool>) -> Self {
         self.require_post_quantum = both;
         self
@@ -343,8 +343,7 @@ impl AuthorityEpochs {
         let state = parse_json_no_duplicates(state).map_err(|_| REFUSED)?;
         let now = protocol_time(std::time::SystemTime::now());
         let second = match self.require_post_quantum {
-            None => SecondProof::ByKey,
-            Some(true) => SecondProof::Required,
+            None | Some(true) => SecondProof::Required,
             Some(false) => SecondProof::Skipped,
         };
         let rule = second.with_key(None);

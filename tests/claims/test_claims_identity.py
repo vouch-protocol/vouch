@@ -53,7 +53,7 @@ def chain():
 def _with_types(signer, credential, extra):
     unsigned = copy.deepcopy({k: v for k, v in credential.items() if k != "proof"})
     unsigned["type"] = list(unsigned["type"]) + [extra]
-    return sign_record(signer, unsigned)
+    return sign_record(signer, unsigned, post_quantum=False)
 
 
 def test_the_chain_verifies(chain):

@@ -485,7 +485,7 @@ The `did:webvh` method, version 1.0, is specified by the Decentralized Identity 
 
 A verifier that supports `did:webvh` MUST support:
 
-- Logs whose `parameters.method` is exactly `did:webvh:1.0`, with SHA-256 multihashes and log proofs of cryptosuite `eddsa-jcs-2022`.
+- Logs whose `parameters.method` is exactly `did:webvh:1.0`, with SHA-256 multihashes and log proofs of cryptosuite `eddsa-jcs-2022`. The did:webvh specification permits exactly this cryptosuite for log entries and requires a resolver to reject any other, so a log entry carries no ML-DSA proof. The DID document in the entry can list an ML-DSA key.
 - The full DID syntax above.
 - Verification of every entry: SCID, entry hash, version numbering, `versionTime` order, parameters, the keys allowed to sign each entry, pre-rotation (`nextKeyHashes`), and each `state.id`.
 - The latest entry's `state` as the DID document, with the log's metadata (`versionId`, `versionTime`, `created`, `updated`, `scid`, `portable`, `deactivated`, `ttl`, `witness`, `watchers`).

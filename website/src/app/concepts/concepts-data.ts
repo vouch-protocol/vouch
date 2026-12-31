@@ -1812,7 +1812,7 @@ The same guard, and the same policy file, checks other kinds of calls too:
 - **An A2A agent card,** before you talk to that agent. Every address the card tells you to call must be a plain https address on the signer's own host. A card that sends calls to someone else's host is refused, unless your policy trusts its signer.
 - **An OpenAI tool call,** in the shape the OpenAI API gives it. A call that names an argument twice, such as \`{"amount": 1, "amount": 1000}\`, is refused.
 - **A Hasura request,** which gets a Hasura role only when its credential passes.
-- **A web route,** in FastAPI or with \`checkRequest\` in TypeScript.
+- **A web route,** in FastAPI, with \`checkRequest\` in TypeScript, or with the HTTP guard in Go, Rust, C++, .NET, Java and Swift (new in 5.1.0). Its request needs a credential for that action and that exact request.
 
 ## In every language
 
@@ -2496,7 +2496,6 @@ from vouch.accountability.audit_trail import AuditTrail, load_trail, signed_head
 from vouch.identity.root_of_trust import generate_did_key_identity
 
 keeper = Signer.from_keypair(generate_did_key_identity())  # the service that keeps the log
-key = keeper.get_public_key_multikey()
 
 trail = AuditTrail("audit.jsonl")
 for invoice in ["42", "43", "44"]:
@@ -2512,7 +2511,7 @@ print("edited in the middle:", load_trail("audit.jsonl").verify())
 
 open("audit.jsonl", "w").write("\\n".join(lines[:2]) + "\\n")  # someone cuts the last entry
 print("cut at the end, alone:", load_trail("audit.jsonl").verify())
-print("cut at the end, against the head:", verify_against_head(load_trail("audit.jsonl").entries, head, key))
+print("cut at the end, against the head:", verify_against_head(load_trail("audit.jsonl").entries, head, keeper))
 \`\`\`
 
 It prints this:
@@ -2776,7 +2775,7 @@ The guard takes the amount from the call, and compares it with what was signed a
 
 A per-action limit does not stop a hundred small payments. For that, give the agent a budget: a signed credential with a daily, a monthly or a per-payee limit. In Python, \`BudgetVerifier\` counts each payment against it.
 
-The totals live in a store, not in your program. Give it \`FileLimitStore("/var/lib/myapp/limits.db")\`, and the totals are still there after a restart. Several programs on one computer can share the file.
+The totals live in a store, not in your program. Give it \`FileLimitStore("/var/lib/myapp/limits.json")\`, and the totals are still there after a restart. Several programs on one computer can share the file.
 
 ## Exact numbers
 

@@ -1,4 +1,4 @@
-//! How each kind of signed record has its proofs checked:
+//! Every signed record carries two proofs, and its check needs both:
 //! `test-vectors/record-proofs/vector.json`, one record of each kind through
 //! one list of cases.
 #![cfg(feature = "std")]
@@ -40,7 +40,7 @@ fn filled(value: &Value, given: &Map<String, Value>) -> Value {
 }
 
 #[test]
-fn every_record_has_its_proofs_checked_by_one_rule() {
+fn every_record_needs_both_proofs() {
     let vector: Value = serde_json::from_str(VECTOR).unwrap();
     let (signer, stranger) = (&vector["keys"]["signer"], &vector["keys"]["stranger"]);
     let mut checked = 0;
@@ -85,7 +85,14 @@ fn every_record_has_its_proofs_checked_by_one_rule() {
                 }
                 _ => true,
             };
-            if json!(yes) != case["ok"] || !named {
+            // A yes on the Ed25519 signature alone says so, and names the
+            // signer. A budget's first answer asks for what was spent, and
+            // says neither yet.
+            let alone =
+                yes && case["requirePostQuantum"] == json!(false) && answer.get("next").is_none();
+            let signer = json!(["did:web:signer.example.com"]);
+            let said = answer.get("oneSignature") == alone.then_some(&signer);
+            if json!(yes) != case["ok"] || !named || !said {
                 wrong.push(format!("{kind}: {}: {answer}", case["name"]));
             }
             checked += 1;

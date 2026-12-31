@@ -6,7 +6,7 @@ came from (``owner``, ``vouched`` or ``data``, with the spans a pinned value
 was found in), the task grants issued (each one's id and digest), the governor's
 optional weights digest, config hash and check results, and the verdict
 with its reasons. It is signed as a Data
-Integrity document (``eddsa-jcs-2022``) and can be appended to a
+Integrity document with two proofs, Ed25519 and ML-DSA, and can be appended to a
 hash-chained :class:`vouch.AuditTrail`. Each call made under the grants has
 its own Reasoned Action Proof (:func:`vouch.profiles.governor.sign_governed_call`).
 """
@@ -22,7 +22,13 @@ from typing import Any, Dict, Mapping, Optional, Sequence, Tuple
 from vouch import timefmt
 from vouch.accountability.audit_trail import AuditEntry, AuditTrail
 from vouch.crypto import data_integrity, data_integrity_hybrid, jcs
-from vouch.crypto.record_proofs import check_rule, mldsa_multikey, record_problem, sign_record
+from vouch.crypto.record_proofs import (
+    check_rule,
+    record_problem,
+    second_signature,
+    sign_record,
+    signer_keys,
+)
 from vouch.delegation.grants import grant_digest
 from vouch.delegation.attenuation import _is_number
 from vouch.verifier import _coerce_ed25519_public_key, _resolve_did_key
@@ -131,10 +137,10 @@ def _row(span: Any) -> Dict[str, Any]:
 
 
 def sign_decision_record(
-    record: Dict[str, Any], signer: Any, *, post_quantum: bool = False
+    record: Dict[str, Any], signer: Any, *, post_quantum: bool = True
 ) -> Dict[str, Any]:
     """The record with the governor's ``eddsa-jcs-2022`` proof, and with
-    ``post_quantum=True`` a second, ML-DSA proof.
+    ``post_quantum=False`` the Ed25519 proof alone.
 
     Raises:
       ValueError: the record is malformed or signed already, the signer is
@@ -153,7 +159,7 @@ def verify_decision_record(
     governor_did: str,
     public_key: Any = None,
     mldsa_public_key: Any = None,
-    require_post_quantum: Optional[bool] = None,
+    require_post_quantum: bool = True,
 ) -> Tuple[bool, Optional[str]]:
     """``(True, None)`` when ``record`` is a well-formed decision record by
     ``governor_did`` with a valid ``eddsa-jcs-2022`` proof, else
@@ -161,17 +167,16 @@ def verify_decision_record(
     governor names. Whatever the record holds never raises.
 
     With the governor's ML-DSA key in ``mldsa_public_key`` (raw bytes or a "u"
-    Multikey), both proofs must be good. With no key, one proof is checked, and
-    the log says so, and a record with two is ``bad_signature``.
-    ``require_post_quantum=True`` always asks for both, and False checks the
-    Ed25519 proof alone.
+    Multikey), both proofs must be good. ``public_key`` may also be the governor's
+    own identity, which holds both keys. ``require_post_quantum=False`` checks the
+    Ed25519 proof alone, for a record made with an older version.
 
     Raises:
       ValueError: ``mldsa_public_key`` is not an ML-DSA public key, or
-        ``require_post_quantum`` is not None, True or False.
+        ``require_post_quantum`` is not True or False.
     """
     check_rule(require_post_quantum)
-    mldsa = mldsa_multikey(mldsa_public_key)
+    key, mldsa = signer_keys(public_key, mldsa_public_key, governor_did)
     if not isinstance(record, dict) or _size(record) > MAX_RECORD_BYTES:
         return False, "malformed"
     if record.get("governor") != governor_did:
@@ -192,9 +197,9 @@ def verify_decision_record(
         ):
             return False, "bad_proof"
         key = (
-            _coerce_ed25519_public_key(public_key)
-            if public_key is not None
-            else _resolve_did_key(governor_did)
+            _resolve_did_key(governor_did)
+            if public_key is None
+            else _coerce_ed25519_public_key(key)
         )
         problem = record_problem(
             record,
@@ -204,7 +209,7 @@ def verify_decision_record(
             require_post_quantum=require_post_quantum,
         )
         if problem is not None:
-            return False, "bad_signature"
+            return False, second_signature(problem, "bad_signature")
     except Exception:  # noqa: BLE001 - a proof that cannot be checked does not verify
         return False, "bad_signature"
     problem = _record_problem(data_integrity.unsecured_document(record))

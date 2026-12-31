@@ -1526,8 +1526,14 @@ pub extern "C" fn vouch_robotics_verify_passport(
         let now = cstr_in(now_iso)?;
         let did = cstr_in_opt(issuer_did)?;
         let post_quantum_json = cstr_in_opt(post_quantum_json)?;
-        vouch_core::robotics_json::verify_passport_uri(&uri, &pk, &now, did.as_deref(), post_quantum_json.as_deref())
-            .map_err(|e| e.to_string())
+        vouch_core::robotics_json::verify_passport_uri(
+            &uri,
+            &pk,
+            &now,
+            did.as_deref(),
+            post_quantum_json.as_deref(),
+        )
+        .map_err(|e| e.to_string())
     })
 }
 
@@ -1667,8 +1673,14 @@ pub extern "C" fn vouch_robotics_authorize_access(
         let op = unb64(&cstr_in(operator_public_b64)?)?;
         let robot = unb64(&cstr_in(robot_public_b64)?)?;
         let post_quantum_json = cstr_in_opt(post_quantum_json)?;
-        vouch_core::robotics_json::authorize_access(&params, &op, &robot, &crate::host_now_iso(), post_quantum_json.as_deref())
-            .map_err(|e| e.to_string())
+        vouch_core::robotics_json::authorize_access(
+            &params,
+            &op,
+            &robot,
+            &crate::host_now_iso(),
+            post_quantum_json.as_deref(),
+        )
+        .map_err(|e| e.to_string())
     })
 }
 
@@ -1759,8 +1771,13 @@ pub extern "C" fn vouch_robotics_verify_consent_evidence(
         let params = cstr_in(params_json)?;
         let robot = unb64(&cstr_in(robot_public_b64)?)?;
         let post_quantum_json = cstr_in_opt(post_quantum_json)?;
-        vouch_core::robotics_json::verify_consent_evidence(&params, &robot, &crate::host_now_iso(), post_quantum_json.as_deref())
-            .map_err(|e| e.to_string())
+        vouch_core::robotics_json::verify_consent_evidence(
+            &params,
+            &robot,
+            &crate::host_now_iso(),
+            post_quantum_json.as_deref(),
+        )
+        .map_err(|e| e.to_string())
     })
 }
 
@@ -1777,8 +1794,13 @@ pub extern "C" fn vouch_robotics_verify_continuity_chain(
         let params = cstr_in(params_json)?;
         let agent = unb64(&cstr_in(agent_public_b64)?)?;
         let post_quantum_json = cstr_in_opt(post_quantum_json)?;
-        vouch_core::robotics_json::verify_continuity_chain(&params, &agent, &crate::host_now_iso(), post_quantum_json.as_deref())
-            .map_err(|e| e.to_string())
+        vouch_core::robotics_json::verify_continuity_chain(
+            &params,
+            &agent,
+            &crate::host_now_iso(),
+            post_quantum_json.as_deref(),
+        )
+        .map_err(|e| e.to_string())
     })
 }
 
@@ -1793,8 +1815,12 @@ pub extern "C" fn vouch_robotics_verify_handoff_chain(
     guard(err_out, move || {
         let params = cstr_in(params_json)?;
         let post_quantum_json = cstr_in_opt(post_quantum_json)?;
-        vouch_core::robotics_json::verify_handoff_chain(&params, &crate::host_now_iso(), post_quantum_json.as_deref())
-            .map_err(|e| e.to_string())
+        vouch_core::robotics_json::verify_handoff_chain(
+            &params,
+            &crate::host_now_iso(),
+            post_quantum_json.as_deref(),
+        )
+        .map_err(|e| e.to_string())
     })
 }
 
@@ -1961,8 +1987,12 @@ pub extern "C" fn vouch_robotics_verify_lease_chain(
     guard(err_out, move || {
         let params = cstr_in(params_json)?;
         let post_quantum_json = cstr_in_opt(post_quantum_json)?;
-        vouch_core::robotics_json::verify_lease_chain(&params, &crate::host_now_iso(), post_quantum_json.as_deref())
-            .map_err(|e| e.to_string())
+        vouch_core::robotics_json::verify_lease_chain(
+            &params,
+            &crate::host_now_iso(),
+            post_quantum_json.as_deref(),
+        )
+        .map_err(|e| e.to_string())
     })
 }
 
@@ -1976,8 +2006,12 @@ pub extern "C" fn vouch_robotics_verify_odd_credential(
     guard(err_out, move || {
         let params = cstr_in(params_json)?;
         let post_quantum_json = cstr_in_opt(post_quantum_json)?;
-        vouch_core::robotics_json::verify_odd_credential(&params, &crate::host_now_iso(), post_quantum_json.as_deref())
-            .map_err(|e| e.to_string())
+        vouch_core::robotics_json::verify_odd_credential(
+            &params,
+            &crate::host_now_iso(),
+            post_quantum_json.as_deref(),
+        )
+        .map_err(|e| e.to_string())
     })
 }
 
@@ -1991,8 +2025,12 @@ pub extern "C" fn vouch_robotics_verify_odd_conformance(
     guard(err_out, move || {
         let params = cstr_in(params_json)?;
         let post_quantum_json = cstr_in_opt(post_quantum_json)?;
-        vouch_core::robotics_json::verify_odd_conformance(&params, &crate::host_now_iso(), post_quantum_json.as_deref())
-            .map_err(|e| e.to_string())
+        vouch_core::robotics_json::verify_odd_conformance(
+            &params,
+            &crate::host_now_iso(),
+            post_quantum_json.as_deref(),
+        )
+        .map_err(|e| e.to_string())
     })
 }
 
@@ -2006,8 +2044,12 @@ pub extern "C" fn vouch_robotics_verify_human_handover(
     guard(err_out, move || {
         let params = cstr_in(params_json)?;
         let post_quantum_json = cstr_in_opt(post_quantum_json)?;
-        vouch_core::robotics_json::verify_human_handover(&params, &crate::host_now_iso(), post_quantum_json.as_deref())
-            .map_err(|e| e.to_string())
+        vouch_core::robotics_json::verify_human_handover(
+            &params,
+            &crate::host_now_iso(),
+            post_quantum_json.as_deref(),
+        )
+        .map_err(|e| e.to_string())
     })
 }
 
@@ -2021,8 +2063,12 @@ pub extern "C" fn vouch_robotics_verify_handover_ack(
     guard(err_out, move || {
         let params = cstr_in(params_json)?;
         let post_quantum_json = cstr_in_opt(post_quantum_json)?;
-        vouch_core::robotics_json::verify_handover_ack(&params, &crate::host_now_iso(), post_quantum_json.as_deref())
-            .map_err(|e| e.to_string())
+        vouch_core::robotics_json::verify_handover_ack(
+            &params,
+            &crate::host_now_iso(),
+            post_quantum_json.as_deref(),
+        )
+        .map_err(|e| e.to_string())
     })
 }
 
@@ -2036,8 +2082,12 @@ pub extern "C" fn vouch_robotics_verify_validity_witness(
     guard(err_out, move || {
         let params = cstr_in(params_json)?;
         let post_quantum_json = cstr_in_opt(post_quantum_json)?;
-        vouch_core::robotics_json::verify_validity_witness(&params, &crate::host_now_iso(), post_quantum_json.as_deref())
-            .map_err(|e| e.to_string())
+        vouch_core::robotics_json::verify_validity_witness(
+            &params,
+            &crate::host_now_iso(),
+            post_quantum_json.as_deref(),
+        )
+        .map_err(|e| e.to_string())
     })
 }
 
@@ -2051,8 +2101,12 @@ pub extern "C" fn vouch_robotics_evaluate_snapshot_freshness(
     guard(err_out, move || {
         let params = cstr_in(params_json)?;
         let post_quantum_json = cstr_in_opt(post_quantum_json)?;
-        vouch_core::robotics_json::evaluate_snapshot_freshness(&params, &crate::host_now_iso(), post_quantum_json.as_deref())
-            .map_err(|e| e.to_string())
+        vouch_core::robotics_json::evaluate_snapshot_freshness(
+            &params,
+            &crate::host_now_iso(),
+            post_quantum_json.as_deref(),
+        )
+        .map_err(|e| e.to_string())
     })
 }
 
@@ -2066,8 +2120,12 @@ pub extern "C" fn vouch_robotics_check_credential_status_signed(
     guard(err_out, move || {
         let params = cstr_in(params_json)?;
         let post_quantum_json = cstr_in_opt(post_quantum_json)?;
-        vouch_core::robotics_json::check_credential_status_signed(&params, &crate::host_now_iso(), post_quantum_json.as_deref())
-            .map_err(|e| e.to_string())
+        vouch_core::robotics_json::check_credential_status_signed(
+            &params,
+            &crate::host_now_iso(),
+            post_quantum_json.as_deref(),
+        )
+        .map_err(|e| e.to_string())
     })
 }
 
@@ -2081,8 +2139,12 @@ pub extern "C" fn vouch_robotics_verify_passport_summary(
     guard(err_out, move || {
         let params = cstr_in(params_json)?;
         let post_quantum_json = cstr_in_opt(post_quantum_json)?;
-        vouch_core::robotics_json::verify_passport_summary(&params, &crate::host_now_iso(), post_quantum_json.as_deref())
-            .map_err(|e| e.to_string())
+        vouch_core::robotics_json::verify_passport_summary(
+            &params,
+            &crate::host_now_iso(),
+            post_quantum_json.as_deref(),
+        )
+        .map_err(|e| e.to_string())
     })
 }
 
@@ -2218,8 +2280,14 @@ pub extern "C" fn vouch_robotics_verify_blackbox_head(
         let did = cstr_in_opt(issuer_did)?;
         let now = cstr_in_opt(now_iso)?.unwrap_or_else(crate::host_now_iso);
         let post_quantum_json = cstr_in_opt(post_quantum_json)?;
-        vouch_core::robotics_json::verify_blackbox_head(&params, &pk, did.as_deref(), &now, post_quantum_json.as_deref())
-            .map_err(|e| e.to_string())
+        vouch_core::robotics_json::verify_blackbox_head(
+            &params,
+            &pk,
+            did.as_deref(),
+            &now,
+            post_quantum_json.as_deref(),
+        )
+        .map_err(|e| e.to_string())
     })
 }
 
@@ -2242,8 +2310,14 @@ pub extern "C" fn vouch_robotics_verify_perception_segment(
         let did = cstr_in_opt(issuer_did)?;
         let now = cstr_in_opt(now_iso)?.unwrap_or_else(crate::host_now_iso);
         let post_quantum_json = cstr_in_opt(post_quantum_json)?;
-        vouch_core::robotics_json::verify_perception_segment(&params, &pk, did.as_deref(), &now, post_quantum_json.as_deref())
-            .map_err(|e| e.to_string())
+        vouch_core::robotics_json::verify_perception_segment(
+            &params,
+            &pk,
+            did.as_deref(),
+            &now,
+            post_quantum_json.as_deref(),
+        )
+        .map_err(|e| e.to_string())
     })
 }
 
@@ -2271,8 +2345,12 @@ pub extern "C" fn vouch_robotics_verify_swarm_membership(
     guard(err_out, move || {
         let params = cstr_in(params_json)?;
         let post_quantum_json = cstr_in_opt(post_quantum_json)?;
-        vouch_core::robotics_json::verify_swarm_membership(&params, &crate::host_now_iso(), post_quantum_json.as_deref())
-            .map_err(|e| e.to_string())
+        vouch_core::robotics_json::verify_swarm_membership(
+            &params,
+            &crate::host_now_iso(),
+            post_quantum_json.as_deref(),
+        )
+        .map_err(|e| e.to_string())
     })
 }
 
@@ -2301,8 +2379,12 @@ pub extern "C" fn vouch_robotics_verify_collective_action(
     guard(err_out, move || {
         let params = cstr_in(params_json)?;
         let post_quantum_json = cstr_in_opt(post_quantum_json)?;
-        vouch_core::robotics_json::verify_collective_action(&params, &crate::host_now_iso(), post_quantum_json.as_deref())
-            .map_err(|e| e.to_string())
+        vouch_core::robotics_json::verify_collective_action(
+            &params,
+            &crate::host_now_iso(),
+            post_quantum_json.as_deref(),
+        )
+        .map_err(|e| e.to_string())
     })
 }
 
@@ -2330,8 +2412,12 @@ pub extern "C" fn vouch_robotics_verify_control_handoff(
     guard(err_out, move || {
         let params = cstr_in(params_json)?;
         let post_quantum_json = cstr_in_opt(post_quantum_json)?;
-        vouch_core::robotics_json::verify_control_handoff(&params, &crate::host_now_iso(), post_quantum_json.as_deref())
-            .map_err(|e| e.to_string())
+        vouch_core::robotics_json::verify_control_handoff(
+            &params,
+            &crate::host_now_iso(),
+            post_quantum_json.as_deref(),
+        )
+        .map_err(|e| e.to_string())
     })
 }
 
@@ -2345,8 +2431,12 @@ pub extern "C" fn vouch_robotics_verify_control_chain(
     guard(err_out, move || {
         let params = cstr_in(params_json)?;
         let post_quantum_json = cstr_in_opt(post_quantum_json)?;
-        vouch_core::robotics_json::verify_control_chain(&params, &crate::host_now_iso(), post_quantum_json.as_deref())
-            .map_err(|e| e.to_string())
+        vouch_core::robotics_json::verify_control_chain(
+            &params,
+            &crate::host_now_iso(),
+            post_quantum_json.as_deref(),
+        )
+        .map_err(|e| e.to_string())
     })
 }
 
@@ -2804,8 +2894,14 @@ pub extern "C" fn vouch_robotics_verify_heartbeat(
         let issuer_did = cstr_in_opt(issuer_did)?;
         let now_iso = cstr_in_opt(now_iso)?;
         let post_quantum_json = cstr_in_opt(post_quantum_json)?;
-        crate::robotics_verify_heartbeat(credential_json, robot_public_key, issuer_did, now_iso, post_quantum_json)
-            .map_err(|e| e.to_string())
+        crate::robotics_verify_heartbeat(
+            credential_json,
+            robot_public_key,
+            issuer_did,
+            now_iso,
+            post_quantum_json,
+        )
+        .map_err(|e| e.to_string())
     })
 }
 
@@ -3152,7 +3248,8 @@ pub extern "C" fn vouch_robotics_verify_action_authorization(
     guard(err_out, move || {
         let params_json = cstr_in(params_json)?;
         let post_quantum_json = cstr_in_opt(post_quantum_json)?;
-        crate::robotics_verify_action_authorization(params_json, post_quantum_json).map_err(|e| e.to_string())
+        crate::robotics_verify_action_authorization(params_json, post_quantum_json)
+            .map_err(|e| e.to_string())
     })
 }
 
@@ -3214,7 +3311,8 @@ pub extern "C" fn vouch_robotics_verify_custody_chain(
     guard(err_out, move || {
         let params_json = cstr_in(params_json)?;
         let post_quantum_json = cstr_in_opt(post_quantum_json)?;
-        crate::robotics_verify_custody_chain(params_json, post_quantum_json).map_err(|e| e.to_string())
+        crate::robotics_verify_custody_chain(params_json, post_quantum_json)
+            .map_err(|e| e.to_string())
     })
 }
 
@@ -3249,8 +3347,14 @@ pub extern "C" fn vouch_robotics_verify_key_rotation(
         let robot_did = cstr_in_opt(robot_did)?;
         let now_iso = cstr_in_opt(now_iso)?;
         let post_quantum_json = cstr_in_opt(post_quantum_json)?;
-        crate::robotics_verify_key_rotation(credential_json, old_public_key, robot_did, now_iso, post_quantum_json)
-            .map_err(|e| e.to_string())
+        crate::robotics_verify_key_rotation(
+            credential_json,
+            old_public_key,
+            robot_did,
+            now_iso,
+            post_quantum_json,
+        )
+        .map_err(|e| e.to_string())
     })
 }
 
@@ -3264,7 +3368,8 @@ pub extern "C" fn vouch_robotics_verify_key_history(
     guard(err_out, move || {
         let params_json = cstr_in(params_json)?;
         let post_quantum_json = cstr_in_opt(post_quantum_json)?;
-        crate::robotics_verify_key_history(params_json, post_quantum_json).map_err(|e| e.to_string())
+        crate::robotics_verify_key_history(params_json, post_quantum_json)
+            .map_err(|e| e.to_string())
     })
 }
 
@@ -3415,8 +3520,14 @@ pub extern "C" fn vouch_robotics_verify_embodiment(
         let issuer_did = cstr_in_opt(issuer_did)?;
         let now_iso = cstr_in_opt(now_iso)?;
         let post_quantum_json = cstr_in_opt(post_quantum_json)?;
-        crate::robotics_verify_embodiment(credential_json, agent_public_key, issuer_did, now_iso, post_quantum_json)
-            .map_err(|e| e.to_string())
+        crate::robotics_verify_embodiment(
+            credential_json,
+            agent_public_key,
+            issuer_did,
+            now_iso,
+            post_quantum_json,
+        )
+        .map_err(|e| e.to_string())
     })
 }
 
@@ -3463,8 +3574,14 @@ pub extern "C" fn vouch_robotics_verify_handoff(
         let issuer_did = cstr_in_opt(issuer_did)?;
         let now_iso = cstr_in_opt(now_iso)?;
         let post_quantum_json = cstr_in_opt(post_quantum_json)?;
-        crate::robotics_verify_handoff(credential_json, receiver_public_key, issuer_did, now_iso, post_quantum_json)
-            .map_err(|e| e.to_string())
+        crate::robotics_verify_handoff(
+            credential_json,
+            receiver_public_key,
+            issuer_did,
+            now_iso,
+            post_quantum_json,
+        )
+        .map_err(|e| e.to_string())
     })
 }
 
@@ -3629,7 +3746,8 @@ pub extern "C" fn vouch_robotics_verify_wear_chain(
         let params_json = cstr_in(params_json)?;
         let public_key = unb64(&cstr_in(public_key_b64)?)?;
         let post_quantum_json = cstr_in_opt(post_quantum_json)?;
-        crate::robotics_verify_wear_chain(params_json, public_key, post_quantum_json).map_err(|e| e.to_string())
+        crate::robotics_verify_wear_chain(params_json, public_key, post_quantum_json)
+            .map_err(|e| e.to_string())
     })
 }
 
@@ -3710,8 +3828,14 @@ pub extern "C" fn vouch_robotics_verify_passport_json(
         let now_iso = cstr_in(now_iso)?;
         let issuer_did = cstr_in_opt(issuer_did)?;
         let post_quantum_json = cstr_in_opt(post_quantum_json)?;
-        crate::robotics_verify_passport(passport_json, public_key, now_iso, issuer_did, post_quantum_json)
-            .map_err(|e| e.to_string())
+        crate::robotics_verify_passport(
+            passport_json,
+            public_key,
+            now_iso,
+            issuer_did,
+            post_quantum_json,
+        )
+        .map_err(|e| e.to_string())
     })
 }
 
@@ -4076,7 +4200,8 @@ pub extern "C" fn vouch_robotics_verify_conditional_revocation(
     guard(err_out, move || {
         let params_json = cstr_in(params_json)?;
         let post_quantum_json = cstr_in_opt(post_quantum_json)?;
-        crate::robotics_verify_conditional_revocation(params_json, post_quantum_json).map_err(|e| e.to_string())
+        crate::robotics_verify_conditional_revocation(params_json, post_quantum_json)
+            .map_err(|e| e.to_string())
     })
 }
 
@@ -4090,7 +4215,8 @@ pub extern "C" fn vouch_robotics_conditional_revocation_active(
     guard(err_out, move || {
         let params_json = cstr_in(params_json)?;
         let post_quantum_json = cstr_in_opt(post_quantum_json)?;
-        crate::robotics_conditional_revocation_active(params_json, post_quantum_json).map_err(|e| e.to_string())
+        crate::robotics_conditional_revocation_active(params_json, post_quantum_json)
+            .map_err(|e| e.to_string())
     })
 }
 
@@ -4104,7 +4230,8 @@ pub extern "C" fn vouch_robotics_verify_non_revocation(
     guard(err_out, move || {
         let params_json = cstr_in(params_json)?;
         let post_quantum_json = cstr_in_opt(post_quantum_json)?;
-        crate::robotics_verify_non_revocation(params_json, post_quantum_json).map_err(|e| e.to_string())
+        crate::robotics_verify_non_revocation(params_json, post_quantum_json)
+            .map_err(|e| e.to_string())
     })
 }
 
@@ -4118,7 +4245,8 @@ pub extern "C" fn vouch_robotics_verify_bundle_trust(
     guard(err_out, move || {
         let params_json = cstr_in(params_json)?;
         let post_quantum_json = cstr_in_opt(post_quantum_json)?;
-        crate::robotics_verify_bundle_trust(params_json, post_quantum_json).map_err(|e| e.to_string())
+        crate::robotics_verify_bundle_trust(params_json, post_quantum_json)
+            .map_err(|e| e.to_string())
     })
 }
 
@@ -4132,7 +4260,8 @@ pub extern "C" fn vouch_robotics_verify_custody_transfer(
     guard(err_out, move || {
         let params_json = cstr_in(params_json)?;
         let post_quantum_json = cstr_in_opt(post_quantum_json)?;
-        crate::robotics_verify_custody_transfer(params_json, post_quantum_json).map_err(|e| e.to_string())
+        crate::robotics_verify_custody_transfer(params_json, post_quantum_json)
+            .map_err(|e| e.to_string())
     })
 }
 
@@ -4160,7 +4289,8 @@ pub extern "C" fn vouch_robotics_verify_time_quality_attestation(
     guard(err_out, move || {
         let params_json = cstr_in(params_json)?;
         let post_quantum_json = cstr_in_opt(post_quantum_json)?;
-        crate::robotics_verify_time_quality_attestation(params_json, post_quantum_json).map_err(|e| e.to_string())
+        crate::robotics_verify_time_quality_attestation(params_json, post_quantum_json)
+            .map_err(|e| e.to_string())
     })
 }
 
@@ -4198,7 +4328,8 @@ pub extern "C" fn vouch_robotics_verify_autonomy_schedule(
     guard(err_out, move || {
         let params_json = cstr_in(params_json)?;
         let post_quantum_json = cstr_in_opt(post_quantum_json)?;
-        crate::robotics_verify_autonomy_schedule(params_json, post_quantum_json).map_err(|e| e.to_string())
+        crate::robotics_verify_autonomy_schedule(params_json, post_quantum_json)
+            .map_err(|e| e.to_string())
     })
 }
 
@@ -4248,7 +4379,8 @@ pub extern "C" fn vouch_robotics_verify_integrity_risk_attestation(
     guard(err_out, move || {
         let params_json = cstr_in(params_json)?;
         let post_quantum_json = cstr_in_opt(post_quantum_json)?;
-        crate::robotics_verify_integrity_risk_attestation(params_json, post_quantum_json).map_err(|e| e.to_string())
+        crate::robotics_verify_integrity_risk_attestation(params_json, post_quantum_json)
+            .map_err(|e| e.to_string())
     })
 }
 
@@ -4262,7 +4394,8 @@ pub extern "C" fn vouch_robotics_verify_integrity_chain(
     guard(err_out, move || {
         let params_json = cstr_in(params_json)?;
         let post_quantum_json = cstr_in_opt(post_quantum_json)?;
-        crate::robotics_verify_integrity_chain(params_json, post_quantum_json).map_err(|e| e.to_string())
+        crate::robotics_verify_integrity_chain(params_json, post_quantum_json)
+            .map_err(|e| e.to_string())
     })
 }
 
@@ -4288,7 +4421,8 @@ pub extern "C" fn vouch_robotics_verify_freshness_token(
     guard(err_out, move || {
         let params_json = cstr_in(params_json)?;
         let post_quantum_json = cstr_in_opt(post_quantum_json)?;
-        crate::robotics_verify_freshness_token(params_json, post_quantum_json).map_err(|e| e.to_string())
+        crate::robotics_verify_freshness_token(params_json, post_quantum_json)
+            .map_err(|e| e.to_string())
     })
 }
 
@@ -4386,7 +4520,8 @@ pub extern "C" fn vouch_robotics_verify_geoscoped_grant(
     guard(err_out, move || {
         let params_json = cstr_in(params_json)?;
         let post_quantum_json = cstr_in_opt(post_quantum_json)?;
-        crate::robotics_verify_geoscoped_grant(params_json, post_quantum_json).map_err(|e| e.to_string())
+        crate::robotics_verify_geoscoped_grant(params_json, post_quantum_json)
+            .map_err(|e| e.to_string())
     })
 }
 
@@ -4412,7 +4547,8 @@ pub extern "C" fn vouch_robotics_verify_range_observation(
     guard(err_out, move || {
         let params_json = cstr_in(params_json)?;
         let post_quantum_json = cstr_in_opt(post_quantum_json)?;
-        crate::robotics_verify_range_observation(params_json, post_quantum_json).map_err(|e| e.to_string())
+        crate::robotics_verify_range_observation(params_json, post_quantum_json)
+            .map_err(|e| e.to_string())
     })
 }
 
@@ -4440,7 +4576,8 @@ pub extern "C" fn vouch_robotics_location_confirmed(
     guard(err_out, move || {
         let params_json = cstr_in(params_json)?;
         let post_quantum_json = cstr_in_opt(post_quantum_json)?;
-        crate::robotics_location_confirmed(params_json, post_quantum_json).map_err(|e| e.to_string())
+        crate::robotics_location_confirmed(params_json, post_quantum_json)
+            .map_err(|e| e.to_string())
     })
 }
 
@@ -4478,7 +4615,8 @@ pub extern "C" fn vouch_robotics_verify_beam_presence(
     guard(err_out, move || {
         let params_json = cstr_in(params_json)?;
         let post_quantum_json = cstr_in_opt(post_quantum_json)?;
-        crate::robotics_verify_beam_presence(params_json, post_quantum_json).map_err(|e| e.to_string())
+        crate::robotics_verify_beam_presence(params_json, post_quantum_json)
+            .map_err(|e| e.to_string())
     })
 }
 
@@ -4516,7 +4654,8 @@ pub extern "C" fn vouch_robotics_verify_perception_claim(
     guard(err_out, move || {
         let params_json = cstr_in(params_json)?;
         let post_quantum_json = cstr_in_opt(post_quantum_json)?;
-        crate::robotics_verify_perception_claim(params_json, post_quantum_json).map_err(|e| e.to_string())
+        crate::robotics_verify_perception_claim(params_json, post_quantum_json)
+            .map_err(|e| e.to_string())
     })
 }
 
@@ -4530,7 +4669,8 @@ pub extern "C" fn vouch_robotics_cross_check_perception(
     guard(err_out, move || {
         let params_json = cstr_in(params_json)?;
         let post_quantum_json = cstr_in_opt(post_quantum_json)?;
-        crate::robotics_cross_check_perception(params_json, post_quantum_json).map_err(|e| e.to_string())
+        crate::robotics_cross_check_perception(params_json, post_quantum_json)
+            .map_err(|e| e.to_string())
     })
 }
 
@@ -4544,7 +4684,8 @@ pub extern "C" fn vouch_robotics_verify_interaction_attestation(
     guard(err_out, move || {
         let params_json = cstr_in(params_json)?;
         let post_quantum_json = cstr_in_opt(post_quantum_json)?;
-        crate::robotics_verify_interaction_attestation(params_json, post_quantum_json).map_err(|e| e.to_string())
+        crate::robotics_verify_interaction_attestation(params_json, post_quantum_json)
+            .map_err(|e| e.to_string())
     })
 }
 
@@ -4620,7 +4761,8 @@ pub extern "C" fn vouch_robotics_verify_presence_attestation(
     guard(err_out, move || {
         let params_json = cstr_in(params_json)?;
         let post_quantum_json = cstr_in_opt(post_quantum_json)?;
-        crate::robotics_verify_presence_attestation(params_json, post_quantum_json).map_err(|e| e.to_string())
+        crate::robotics_verify_presence_attestation(params_json, post_quantum_json)
+            .map_err(|e| e.to_string())
     })
 }
 
@@ -4646,7 +4788,8 @@ pub extern "C" fn vouch_robotics_verify_provenance_chain(
     guard(err_out, move || {
         let params_json = cstr_in(params_json)?;
         let post_quantum_json = cstr_in_opt(post_quantum_json)?;
-        crate::robotics_verify_provenance_chain(params_json, post_quantum_json).map_err(|e| e.to_string())
+        crate::robotics_verify_provenance_chain(params_json, post_quantum_json)
+            .map_err(|e| e.to_string())
     })
 }
 
@@ -4660,7 +4803,8 @@ pub extern "C" fn vouch_robotics_verify_distress_attestation(
     guard(err_out, move || {
         let params_json = cstr_in(params_json)?;
         let post_quantum_json = cstr_in_opt(post_quantum_json)?;
-        crate::robotics_verify_distress_attestation(params_json, post_quantum_json).map_err(|e| e.to_string())
+        crate::robotics_verify_distress_attestation(params_json, post_quantum_json)
+            .map_err(|e| e.to_string())
     })
 }
 
@@ -4688,7 +4832,8 @@ pub extern "C" fn vouch_robotics_verify_trust_state_update(
     guard(err_out, move || {
         let params_json = cstr_in(params_json)?;
         let post_quantum_json = cstr_in_opt(post_quantum_json)?;
-        crate::robotics_verify_trust_state_update(params_json, post_quantum_json).map_err(|e| e.to_string())
+        crate::robotics_verify_trust_state_update(params_json, post_quantum_json)
+            .map_err(|e| e.to_string())
     })
 }
 
@@ -4702,7 +4847,8 @@ pub extern "C" fn vouch_robotics_accept_trust_state_update(
     guard(err_out, move || {
         let params_json = cstr_in(params_json)?;
         let post_quantum_json = cstr_in_opt(post_quantum_json)?;
-        crate::robotics_accept_trust_state_update(params_json, post_quantum_json).map_err(|e| e.to_string())
+        crate::robotics_accept_trust_state_update(params_json, post_quantum_json)
+            .map_err(|e| e.to_string())
     })
 }
 
@@ -4716,7 +4862,8 @@ pub extern "C" fn vouch_robotics_verify_key_continuity(
     guard(err_out, move || {
         let params_json = cstr_in(params_json)?;
         let post_quantum_json = cstr_in_opt(post_quantum_json)?;
-        crate::robotics_verify_key_continuity(params_json, post_quantum_json).map_err(|e| e.to_string())
+        crate::robotics_verify_key_continuity(params_json, post_quantum_json)
+            .map_err(|e| e.to_string())
     })
 }
 
@@ -6505,18 +6652,14 @@ pub(crate) fn sign_authority_state_json(request: &serde_json::Value) -> Result<S
     let seed = unb64_secret(&zeroize::Zeroizing::new(req_str(request, "seed")?))?;
     let method = req_str(request, "verificationMethod")?;
     let created = req_str(request, "created")?;
-    let mldsa =
-        vouch_core::hybrid::optional_record_signer(request, true).map_err(|e| e.to_string())?;
-    match mldsa {
-        Some(pair) => vouch_core::authority_state::sign_authority_state_with(
-            &opts, &seed, &method, &pair, &created,
-        ),
-        None => {
-            let proof_opts =
-                vouch_core::data_integrity::BuildProofOptions::new(&method, &created);
-            vouch_core::authority_state::sign_authority_state(&opts, &seed, &proof_opts)
-        }
-    }
+    let mldsa = vouch_core::hybrid::record_signer(request, true).map_err(|e| e.to_string())?;
+    vouch_core::authority_state::sign_authority_state_with(
+        &opts,
+        &seed,
+        &method,
+        mldsa.as_ref(),
+        &created,
+    )
     .map(|v| v.to_string())
     .map_err(|e| e.to_string())
 }
@@ -6955,7 +7098,9 @@ pub extern "C" fn vouch_identity_store(
 /// - budgets: "budget.build", "budget.mandate", "budget.payeeKey",
 /// "budget.spend", "budget.check", "budget.record", "budget.reset";
 /// - the call rate of a grant: "rate.take";
-/// - the file store of the limits: "limits.fileRead", "limits.fileSwap";
+/// - the file store of the limits: "limits.fileRead", "limits.fileSwap",
+/// "limits.fileCreate", and "limits.windowsCheck" for a package that cannot
+/// ask Windows itself;
 /// - the governor of a task: "governor.request", "governor.levels",
 /// "governor.compile", "governor.prepareCall", "governor.task",
 /// "governor.epoch", "governor.record", "governor.verifyRecord";

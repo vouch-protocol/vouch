@@ -72,8 +72,10 @@ The ledger stores receipts and can hand out a signed snapshot of the score.
 ```python
 from vouch.profiles.reputation.ledger import ReputationLedger, verify_reputation_credential
 
-ledger = ReputationLedger(resolver=lambda did: public_key_for(did))
-ledger.append(state_receipt)   # verifies the signature; False for a receipt it already holds
+# identities: DID -> what holds both keys of each issuer: its signer, its
+# identity or its DID document
+ledger = ReputationLedger(resolver=identities.get)
+ledger.append(state_receipt)   # verifies both signatures; False for a receipt it already holds
 snapshot = ledger.snapshot(registry_signer, agent_did)   # a signed ReputationCredential
 ```
 
@@ -93,7 +95,7 @@ Three things you can do with a score:
 ```python
 from vouch.profiles.reputation.policy import evaluate_reputation, policy_for_stakes
 decision = evaluate_reputation(
-    snapshot, policy_for_stakes("high"), subject=agent_did, public_key=registry_pub
+    snapshot, policy_for_stakes("high"), subject=agent_did, public_key=registry_signer
 )
 # subject is required: a snapshot about any other DID is refused
 
@@ -103,7 +105,7 @@ proof = build_reputation_proof(registry_signer, agent_did, score,
 # proves the threshold without revealing the score
 
 from vouch.profiles.reputation.disputes import build_dispute, build_dispute_resolution
-ledger.apply_resolution(resolution, arbiter_pub)   # an upheld dispute drops the receipt it names
+ledger.apply_resolution(resolution, arbiter_signer)   # an upheld dispute drops the receipt it names
 ```
 
 An upheld dispute that names a receipt's digest is remembered. So the receipt
@@ -133,13 +135,16 @@ Both checks take two new options:
 `evaluate_reputation` gives a snapshot the same 30 seconds, so the two checks
 agree.
 
+`registry_signer` stands for both keys of the registry. To check from outside,
+give its two public keys: `registry_pub, mldsa_public_key=registry_mldsa`.
+
 ```python
 from vouch.profiles.reputation.ledger import verify_reputation_credential
 from vouch.profiles.reputation.portability import verify_reputation_proof
 
-ok, assertions = verify_reputation_proof(proof, registry_pub, audience=verifier_did)
-ok, subject = verify_reputation_credential(snapshot, registry_pub)
-ok, subject = verify_reputation_credential(snapshot, registry_pub, at=received_at)
+ok, assertions = verify_reputation_proof(proof, registry_signer, audience=verifier_did)
+ok, subject = verify_reputation_credential(snapshot, registry_signer)
+ok, subject = verify_reputation_credential(snapshot, registry_signer, at=received_at)
 ```
 
 ## Where it sits

@@ -261,7 +261,7 @@ class TestLinkSecurity:
         store, mgr, stranger, agent, keys = self._parties()
         root = self._root(store, mgr)
         undated = {k: v for k, v in root.items() if k not in ("proof", "validUntil")}
-        undated = sign_record(store, undated)
+        undated = sign_record(store, undated, post_quantum=False)
         r = verify_capability([undated], keys.get, {"amount": 10}, root_issuer=store.get_did())
         assert r == REASON_MALFORMED_LINK
 

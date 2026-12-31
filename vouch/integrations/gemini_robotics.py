@@ -1868,9 +1868,9 @@ class RobotTools:
             metadata=meta,
         )
 
-    def signed_record(self, *, post_quantum: bool = False) -> Dict[str, Any]:
-        """The whole audit trail, signed by the robot (a ``VouchAuditTrailExport``).
-        ``post_quantum=True`` adds a signature with its ML-DSA key."""
+    def signed_record(self, *, post_quantum: bool = True) -> Dict[str, Any]:
+        """The whole audit trail, signed by the robot (a ``VouchAuditTrailExport``)
+        with its two keys. ``post_quantum=False`` signs with the Ed25519 key alone."""
         return signed_export(self.trail, self._signer, post_quantum=post_quantum)
 
     # -- Gemini API messages -------------------------------------------------

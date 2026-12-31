@@ -165,6 +165,29 @@ export function fillTemplate(template: string, args: Record<string, unknown>): s
   return out;
 }
 
+/** The names a template fills, in order. */
+export function fieldNames(template: string): string[] {
+  return [...template.matchAll(FIELD)].map((match) => match[1]);
+}
+
+/**
+ * A name without its letter case. It goes through small, capital and small letters, as some letters have more than
+ * one form of each: the long s (U+017F) is an s, and the Kelvin sign (U+212A) is a k. An i is an i with a dot or
+ * without one, as some readers take them.
+ */
+export function foldedName(name: string): string {
+  return name.replace(/[\u0130\u0131]/g, 'i').toLowerCase().toUpperCase().toLowerCase();
+}
+
+/**
+ * A member of `held` whose name differs from `name` only in letter case, or undefined. Many readers take the two for
+ * one, so what is checked and what a handler reads could be two different values.
+ */
+export function otherSpelling(name: string, held: Record<string, unknown>): string | undefined {
+  const folded = foldedName(name);
+  return Object.keys(held).find((other) => other !== name && foldedName(other) === folded);
+}
+
 /** Why a call to a tool whose template names none of its arguments is refused. */
 export const NAMES_NO_ARGUMENT = "the resource template names none of the tool's arguments";
 
