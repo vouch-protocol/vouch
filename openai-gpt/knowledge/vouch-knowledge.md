@@ -3548,9 +3548,9 @@ Before deploying a sidecar to production:
 
 ## Post-Quantum Reference
 
-Every credential is signed twice by default (new in 5.0.0): once with today's
-signature (Ed25519) and once with a signature built to survive quantum
-computers (ML-DSA-44). `sign` and `delegate` add both, and verifiers expect
+Tool calls, grants, job cards and robot credentials are signed twice by default
+(new in 5.0.0): once with today's signature (Ed25519) and once with a signature
+built to survive quantum computers (ML-DSA-44). `sign` and `delegate` add both, and verifiers expect
 both. Pass `post_quantum=False` to sign with Ed25519 alone, and
 `require_post_quantum=False` to accept that.
 
@@ -16212,9 +16212,10 @@ TypeScript SDK 5.4.0 and sidecar 0.8.0.
 What 5.0.0 changed: post-quantum signatures are now the default. Every new
 identity has two keys, Ed25519 and ML-DSA. So tool calls, grants, job cards,
 reasoned actions and robot credentials carry two signatures by default, and the
-checks ask for both. Budgets, pacing and reputation records, audit exports,
-outcome records, capabilities, media provenance and authority states still carry
-one Ed25519 signature. It also added job cards, an
+checks ask for both. These still carry one Ed25519 signature: calls made under a
+job card, budgets, pacing and reputation records, audit exports, outcome records,
+capabilities, authority states, and media records outside C2PA. The credential
+inside a C2PA file carries two. It also added job cards, an
 audit trail by default and every feature in every language. Each thing now has
 one name.
 

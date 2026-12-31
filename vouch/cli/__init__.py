@@ -774,8 +774,9 @@ def _locked_save(args: argparse.Namespace, did: str, save: Any, out=None) -> Opt
         if not _asks_for_passphrase(args):
             print(f"❌ Error: {no_vault_refusal(rerun, e.reason)}", file=sys.stderr)
             return None
+        said = f" that it can use ({e.reason})" if e.reason else ""
     print(
-        "\nThis computer has no OS vault to keep the identity's lock in, so it is locked "
+        f"\nThis computer has no OS vault to keep the identity's lock in{said}, so it is locked "
         "with a passphrase.",
         file=out,
     )

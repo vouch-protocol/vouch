@@ -12,7 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [5.0.0] - 2026-12-31
 
-Post-quantum signatures are now the default. Every new identity has two keys. One is Ed25519, the signature you know today. The other is ML-DSA, which is built to hold up against quantum computers. So tool calls, grants, job cards, reasoned actions and robot credentials now carry two signatures by default, and the checks ask for both. These records still carry one Ed25519 signature: budgets, pacing and reputation records, audit exports, outcome records, capabilities, media provenance and authority states.
+Post-quantum signatures are now the default. Every new identity has two keys. One is Ed25519, the signature you know today. The other is ML-DSA, which is built to hold up against quantum computers. So tool calls, grants, job cards, reasoned actions and robot credentials now carry two signatures by default, and the checks ask for both. These records still carry one Ed25519 signature: calls made under a job card, budgets, pacing and reputation records, audit exports, outcome records, capabilities, authority states, and media records outside C2PA. The credential inside a C2PA file carries two.
 
 Also new in 5.0.0:
 
