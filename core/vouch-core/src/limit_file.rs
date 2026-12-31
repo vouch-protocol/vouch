@@ -1222,7 +1222,7 @@ mod tests {
         let path = folder.join("limits.json");
         assert_eq!(swapped(&path).unwrap(), json!({"swapped": true}));
         let lock = folder.join(crate::revoked_file::LOCK_NAME);
-        fs::write(&lock, crate::lock_owner::lock_text()).unwrap();
+        fs::write(&lock, crate::lock_owner::lock_text(false)).unwrap();
         let swap = |wait: Value| {
             call(
                 "limits.fileSwap",

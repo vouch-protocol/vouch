@@ -1,8 +1,8 @@
 # Post-Quantum Reference
 
-Every credential is signed twice by default (new in 5.0.0): once with today's
-signature (Ed25519) and once with a signature built to survive quantum
-computers (ML-DSA-44). `sign` and `delegate` add both, and verifiers expect
+Tool calls, grants, job cards and robot credentials are signed twice by default
+(new in 5.0.0): once with today's signature (Ed25519) and once with a signature
+built to survive quantum computers (ML-DSA-44). `sign` and `delegate` add both, and verifiers expect
 both. Pass `post_quantum=False` to sign with Ed25519 alone, and
 `require_post_quantum=False` to accept that.
 

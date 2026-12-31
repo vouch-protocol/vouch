@@ -50,6 +50,7 @@ use serde_json::{json, Map, Value};
 
 use crate::error::{CoreError, Result};
 use crate::job::{self, key_hex};
+use crate::revoked_file::Flock;
 use crate::rule_request::object;
 
 /// The format of `store.json` this build reads.
@@ -217,12 +218,22 @@ fn make_new(path: &Path, text: &[u8]) -> core::result::Result<bool, String> {
 
 /// Replace a file whole: write a file beside it, then rename it over.
 fn replace(path: &Path, text: &[u8]) -> core::result::Result<(), String> {
+    replace_under(path, text, &[])
+}
+
+/// [`replace`], refused when one of `locks` is not this take's any more,
+/// asked just before the rename.
+fn replace_under(path: &Path, text: &[u8], locks: &[LineLock]) -> core::result::Result<(), String> {
     let mut beside = path.as_os_str().to_owned();
     beside.push(format!(".{}.tmp", std::process::id()));
     let beside = PathBuf::from(beside);
     let _ = fs::remove_file(&beside);
     if !make_new(&beside, text)? {
         return Err(format!("cannot write {}", beside.display()));
+    }
+    if let Err(why) = still_held(locks) {
+        let _ = fs::remove_file(&beside);
+        return Err(why);
     }
     fs::rename(&beside, path).map_err(|e| io("write", path, &e))
 }
@@ -245,10 +256,10 @@ fn read_json_file(path: &Path) -> core::result::Result<Option<Value>, String> {
     }
 }
 
-/// The locks on one line's folder, let go when dropped.
+/// The locks on one line's folder, let go when dropped: first the lock file,
+/// then the folder's.
 struct LineLock {
-    #[allow(dead_code)]
-    folder: Option<File>,
+    folder: Option<Flock>,
     file: PathBuf,
     ours: String,
 }
@@ -256,7 +267,16 @@ struct LineLock {
 impl Drop for LineLock {
     fn drop(&mut self) {
         crate::revoked_file::let_go(&self.file, &self.ours);
+        drop(self.folder.take());
     }
+}
+
+/// Refuses when one of `locks` was taken away, as from a program that stood
+/// still for a long time ([`crate::lock_owner`]).
+fn still_held(locks: &[LineLock]) -> core::result::Result<(), String> {
+    locks
+        .iter()
+        .try_for_each(|lock| crate::revoked_file::still_ours(&lock.file, &lock.ours))
 }
 
 /// Which holder has the lock file now: its inode (Unix) and when it was
@@ -285,7 +305,9 @@ struct LockWait<'a> {
 }
 
 impl LockWait<'_> {
-    fn again(&mut self, folder: &Path) -> core::result::Result<(), String> {
+    /// `flock` when the system's lock on the folder is held already, and it is
+    /// the lock file that is waited for.
+    fn again(&mut self, folder: &Path, flock: bool) -> core::result::Result<(), String> {
         let now = holder_of(self.file);
         if now != self.seen {
             // Another holder, or none: the line is moving.
@@ -297,7 +319,10 @@ impl LockWait<'_> {
                 "the job counter at {} stayed locked by one holder for {} s{}",
                 folder.display(),
                 self.wait.as_secs(),
-                crate::lock_owner::left_hint(self.file)
+                match flock || cfg!(not(unix)) {
+                    true => crate::lock_owner::left_hint(self.file, flock),
+                    false => String::new(), // its program runs
+                }
             ));
         }
         std::thread::sleep(self.pause);
@@ -323,13 +348,14 @@ fn lock_line(folder: &Path, wait: Duration) -> core::result::Result<LineLock, St
         loop {
             match handle.try_lock() {
                 Ok(()) => break,
-                Err(std::fs::TryLockError::WouldBlock) => waiting.again(folder)?,
+                Err(std::fs::TryLockError::WouldBlock) => waiting.again(folder, false)?,
                 Err(std::fs::TryLockError::Error(e)) => return Err(io("lock", folder, &e)),
             }
         }
-        opened = Some(handle);
+        opened = Some(Flock(handle));
     }
-    let ours = crate::lock_owner::lock_text();
+    let flock = opened.is_some();
+    let ours = crate::lock_owner::lock_text(flock);
     loop {
         if make_new(&file, ours.as_bytes())? {
             return Ok(LineLock {
@@ -338,8 +364,8 @@ fn lock_line(folder: &Path, wait: Duration) -> core::result::Result<LineLock, St
                 ours,
             });
         }
-        if !crate::revoked_file::clear_if_left_behind(&file) {
-            waiting.again(folder)?;
+        if !crate::revoked_file::clear_if_left_behind(&file, flock) {
+            waiting.again(folder, flock)?;
         }
     }
 }
@@ -631,6 +657,7 @@ impl Store {
             out["full"] = full.clone();
         }
         if answer == "allowed" {
+            still_held(&held)?;
             // The approval first: used once, whoever comes first.
             if let Some(id) = step.get("useApproval").and_then(Value::as_str) {
                 if !make_new(&self.root.join("used").join(id), b"")? {
@@ -643,7 +670,7 @@ impl Store {
                 let key = write["keyHex"].as_str().unwrap_or_default();
                 let folder = self.root.join("lines").join(key);
                 let count = json!({"n": write["n"], "total": write["total"]});
-                replace(&folder.join("count"), count.to_string().as_bytes())?;
+                replace_under(&folder.join("count"), count.to_string().as_bytes(), &held)?;
                 if let Some(value) = write.get("value").and_then(Value::as_str) {
                     make_new(&folder.join("v").join(value), b"")?;
                 }

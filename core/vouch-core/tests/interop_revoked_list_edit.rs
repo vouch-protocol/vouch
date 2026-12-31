@@ -263,6 +263,16 @@ fn a_list_this_user_may_not_change() {
     fs::remove_dir_all(&dir).unwrap();
 }
 
+/// This program's host, boot id, namespace and start time, as a lock file
+/// holds them.
+fn place() -> [String; 4] {
+    let asked = rules_json(&json!({"fn": "lockText", "flock": true})).unwrap();
+    let text = asked["text"].as_str().unwrap();
+    let parts: Vec<&str> = text.split_once('@').unwrap().1.split('/').collect();
+    assert_eq!(parts[4], "flock");
+    [0, 1, 2, 3].map(|n| parts[n].to_string())
+}
+
 #[test]
 fn a_lock_its_program_left_behind_is_taken_away() {
     let v = vector();
@@ -272,18 +282,12 @@ fn a_lock_its_program_left_behind_is_taken_away() {
     let lock = dir.join(".vouch-revoked.lock");
     // A program on this computer, in this namespace, that has ended (no
     // process has this id), and more than two seconds ago.
-    let host = std::process::Command::new("hostname")
-        .output()
-        .unwrap()
-        .stdout;
-    let host = String::from_utf8(host).unwrap();
-    let space = {
-        use std::os::unix::fs::MetadataExt;
-        fs::metadata("/proc/self/ns/pid")
-            .map(|info| info.ino().to_string())
-            .unwrap_or_default()
-    };
-    fs::write(&lock, format!("2147483646@{}/{space}\n", host.trim())).unwrap();
+    let [host, boot, space, _] = place();
+    fs::write(
+        &lock,
+        format!("2147483646@{host}/{boot}/{space}/1/none/0\n"),
+    )
+    .unwrap();
     let then = std::time::SystemTime::now() - std::time::Duration::from_secs(5);
     fs::File::options()
         .write(true)
@@ -313,44 +317,68 @@ fn a_lock_its_program_left_behind_is_taken_away() {
 #[cfg(target_os = "linux")]
 #[test]
 fn a_lock_whose_program_may_still_run_is_never_taken_away() {
-    use std::os::unix::fs::MetadataExt;
     let v = vector();
     let (policy, list) = set_up(&v["cases"][1]);
     let dir = policy.parent().unwrap().to_path_buf();
     let lock = dir.join(".vouch-revoked.lock");
     let before = fs::read_to_string(&list).unwrap();
-    let host = std::process::Command::new("hostname").output().unwrap();
-    let host = String::from_utf8(host.stdout).unwrap();
-    let host = host.trim();
-    let space = fs::metadata("/proc/self/ns/pid").unwrap().ino();
+    let [host, boot, space, started] = place();
     let me = std::process::id();
-    let stat = fs::read_to_string("/proc/self/stat").unwrap();
-    let started = stat
-        .rsplit_once(") ")
-        .unwrap()
-        .1
-        .split(' ')
-        .nth(19)
-        .unwrap();
-    // This program; the same with no start time; another computer; another
-    // container. The last three may be left behind, so the file is named.
-    for (text, named) in [
-        (format!("{me}@{host}/{space}/{started}/0\n"), false),
-        (format!("{me}@{host}/{space}\n"), true),
-        (format!("2147483646@another-computer/{space}/1/0\n"), true),
-        (format!("2147483646@{host}/1/1/0\n"), true),
-    ] {
-        fs::write(&lock, &text).unwrap();
-        let hour = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
+    let made = |text: &str, seconds: u64| {
+        fs::write(&lock, text).unwrap();
+        let then = std::time::SystemTime::now() - std::time::Duration::from_secs(seconds);
         let file = fs::File::options().write(true).open(&lock).unwrap();
-        file.set_modified(hour).unwrap();
-        let asked = json!({"fn": "lockClear", "path": lock.display().to_string()});
-        let answer = rules_json(&asked).unwrap();
-        assert_eq!(answer["cleared"], json!(false), "{text}");
-        let hint = answer["hint"].as_str().unwrap();
-        assert_eq!(hint.contains(&lock.display().to_string()), named, "{hint}");
-        assert_eq!(fs::read_to_string(&lock).unwrap(), text);
+        file.set_modified(then).unwrap();
+    };
+    let asked = |flock: bool| {
+        let path = lock.display().to_string();
+        rules_json(&json!({"fn": "lockClear", "path": path, "flock": flock})).unwrap()
+    };
+    let delete = "delete that file";
+    let ten = "by itself 10 minutes after";
+    let elsewhere = format!("{host}/{boot}/1/1");
+    // This program; the same with no start time; another computer; another container, with no flock or with one nobody here can ask
+    // about; and one Node made there, nine minutes ago.
+    for (text, seconds, hinted) in [
+        (
+            format!("{me}@{host}/{boot}/{space}/{started}/none/0\n"),
+            3600,
+            "",
+        ),
+        (
+            format!("{me}@{host}/{boot}/{space}//none/0\n"),
+            3600,
+            delete,
+        ),
+        (
+            format!("7@another-computer/another-boot/{space}/1/flock/0\n"),
+            3600,
+            delete,
+        ),
+        (format!("7@{elsewhere}/none/0\n"), 3600, delete),
+        (format!("7@{elsewhere}/node/0\n"), 540, ten),
+        ("7@another-computer\n".into(), 540, ten),
+        (String::new(), 30, "by itself a minute after"),
+    ] {
+        for flock in [false, true] {
+            made(&text, seconds);
+            let answer = asked(flock);
+            assert_eq!(answer["cleared"], json!(false), "{text}");
+            let hint = answer["hint"].as_str().unwrap();
+            assert!(hint.contains(hinted), "{text}: {hint}");
+            let named = hint.contains(&lock.display().to_string());
+            assert_eq!(named, !hinted.is_empty(), "{hint}");
+            assert_eq!(fs::read_to_string(&lock).unwrap(), text);
+        }
     }
+    // One whose program held the flock: only who holds it now can tell.
+    made(&format!("7@{elsewhere}/flock/0\n"), 3);
+    assert_eq!(asked(false)["cleared"], json!(false));
+    assert_eq!(asked(true), json!({"cleared": true, "hint": ""}));
+    // One Node made, more than ten minutes ago.
+    made(&format!("7@{elsewhere}/node/0\n"), 660);
+    assert_eq!(asked(true), json!({"cleared": true, "hint": ""}));
+    made(&format!("7@{elsewhere}/none/0\n"), 3600);
     let answer = rules_json(&json!({
         "fn": "revoke", "policy": policy.display().to_string(), "what": "did:web:held.example",
     }))
@@ -360,16 +388,11 @@ fn a_lock_whose_program_may_still_run_is_never_taken_away() {
     assert!(said.contains("delete that file"), "{said}");
     assert_eq!(fs::read_to_string(&list).unwrap(), before);
     // The number of this program, given to it after another one ended.
-    fs::write(&lock, format!("{me}@{host}/{space}/1/0\n")).unwrap();
-    let past = std::time::SystemTime::now() - std::time::Duration::from_secs(5);
-    let file = fs::File::options().write(true).open(&lock).unwrap();
-    file.set_modified(past).unwrap();
-    let asked = json!({"fn": "lockClear", "path": lock.display().to_string()});
-    let answer = rules_json(&asked).unwrap();
-    assert_eq!(answer, json!({"cleared": true, "hint": ""}));
+    made(&format!("{me}@{host}/{boot}/{space}/1/none/0\n"), 5);
+    assert_eq!(asked(false), json!({"cleared": true, "hint": ""}));
     assert!(!lock.exists());
     // Only a lock file is ever taken away.
-    let asked = json!({"fn": "lockClear", "path": list.display().to_string()});
+    let asked = json!({"fn": "lockClear", "path": list.display().to_string(), "flock": true});
     assert!(rules_json(&asked).is_err());
     fs::remove_dir_all(&dir).unwrap();
 }

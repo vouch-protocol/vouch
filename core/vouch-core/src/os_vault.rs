@@ -510,6 +510,7 @@ fn run(tool: &Path, args: &[&str], input: &[u8], setting: &Setting) -> Said<Zero
         .unwrap_or("")
         .trim()
         .chars()
+        .filter(|c| !c.is_control())
         .take(200)
         .collect();
     Err(if said.is_empty() {
@@ -823,6 +824,26 @@ mod tests {
         let said = run(&tool, &["lookup"], b"", &quick).err().unwrap();
         assert!(said.contains("did not answer"), "{said}");
         assert!(started.elapsed() < Duration::from_secs(10));
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn what_a_tool_says_is_shown_as_plain_text() {
+        let folder = std::env::temp_dir().join(format!("vouch-vault-says-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let tool = folder.join("secret-tool");
+        std::fs::write(
+            &tool,
+            "#!/bin/sh\nprintf 'it is \\033[31mlocked\\007\\n' >&2\nexit 1\n",
+        )
+        .unwrap();
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let said = run(&tool, &["lookup"], b"", &setting("auto"))
+            .err()
+            .unwrap();
+        assert_eq!(said, "secret-tool said no: it is [31mlocked");
         std::fs::remove_dir_all(&folder).unwrap();
     }
 

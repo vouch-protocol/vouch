@@ -6,11 +6,15 @@
 //   2. sitemap.xml, built from the pages that were actually exported.
 //   3. robots.txt, pointing at that sitemap.
 //
+// It also marks the pages whose only addresses are made-up examples, so that
+// Cloudflare does not hide them (see email-off.mjs).
+//
 // Everything is derived from the export and from site.config.json, so there is
 // no hand-kept copy of any of these files to fall out of date.
 import { access, mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import { dirname, join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { emailOff } from './email-off.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const out = join(here, '..', 'out');
@@ -122,6 +126,18 @@ Sitemap: ${siteUrl}/sitemap.xml
 Crawl-delay: 1
 `;
 await writeFile(join(out, 'robots.txt'), robots);
+
+// 4. Example addresses.
+let unhidden = 0;
+for (const file of (await walk(out)).filter((name) => name.endsWith('.html'))) {
+    const html = await readFile(file, 'utf8');
+    const marked = emailOff(html);
+    if (marked !== html) {
+        await writeFile(file, marked);
+        unhidden += 1;
+    }
+}
+console.log(`Left example addresses readable on ${unhidden} pages`);
 
 console.log(
     `Wrote ${redirects.length} redirect pages, a sitemap with ${pages.length} pages, and robots.txt for ${siteUrl}`,

@@ -22,7 +22,8 @@ random one.
 
 - A built receipt: every member, including the proof value.
 - `lastConformant`: the time, to the microsecond.
-- `trust`: a number. Compare it with a relative tolerance of `1e-12`, since
-  other languages may round the last bit of a power differently.
+- `trust`: a number, to the last bit. Python works the power out exactly, so
+  it does not change from machine to machine. A language without an exact
+  power may compare it with a relative tolerance of `1e-12`.
 - `revoke` and `ok`: exactly.
 - An error: that there is one. The text is Python's own.

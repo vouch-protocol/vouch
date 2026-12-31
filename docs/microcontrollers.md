@@ -27,6 +27,8 @@ ML-DSA-44 and SLH-DSA proofs verify too, if you have the flash for them.
 
 The answers are the same as on a laptop. Same canonical bytes, same signatures, same verdicts. CI runs the shared test vectors (JCS, the hybrid proofs and the grant chains among them) against both builds on every pull request.
 
+That holds for the maths too. A robot's fading trust, a node's standing, a predicted orbit position and the narrow-beam check use `exp`, `pow`, `sin`, `cos`, `sinh`, `cosh` and `acos`. The core works each of them out with plain arithmetic and rounds once at the end, so a microcontroller gets the same bits as a server, and the same yes or no at a threshold.
+
 ## You pass in the time
 
 The core never reads a clock. Every check that cares about time takes `now` from you, as an ISO 8601 string such as `2026-05-01T12:01:00Z`. On a chip that usually comes from an RTC, GPS or a time value your gateway signed.
@@ -81,7 +83,6 @@ Some things need an operating system, so they are only in the default `std` buil
 - **Fresh randomness.** Making a new key, a random credential id or a hedged post-quantum signature needs an OS random source. In the no_std build these return an error. Pass in what you have instead: a seed for `Ed25519KeyPair::from_seed`, a host nonce, a `stateKey` for log segments.
 - **The system clock.** `LogClock::System` returns an error. Pass the time in.
 - **Reading gzip.** Bitstring status lists are gzip-compressed, so reading one returns an error, and a check that needs one fails closed. Writing one works in both builds: the compressor is plain Rust, and it gives the same bytes as the std build.
-- **Transcendental math.** Exponential trust decay, two-body orbit propagation and the narrow-beam check use `powf`, `sin` and `acos`. There is no exact version of those without the standard library, so they return an error instead of a value that might differ.
 - **Threshold signing and identity recovery** (FROST and Shamir shares) are left out of the no_std build.
 
 Each of those errors says what is missing, so nothing fails silently.

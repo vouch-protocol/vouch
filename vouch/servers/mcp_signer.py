@@ -3250,7 +3250,12 @@ def _epochs_locked(folder: Optional[str]) -> Iterator[None]:
                 fcntl = None
             if fcntl is not None:
                 fcntl.flock(fd, fcntl.LOCK_EX)
-            yield
+            try:
+                yield
+            finally:
+                if fcntl is not None:
+                    # A child forked meanwhile has the file open too.
+                    fcntl.flock(fd, fcntl.LOCK_UN)
         finally:
             os.close(fd)
 

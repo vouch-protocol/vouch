@@ -1549,6 +1549,10 @@ fn amount(spec: &Value, args: &Value) -> Value {
                     _ => return Value::String("NaN".into()),
                 }
             }
+            if !sum.is_finite() {
+                // Too large to square: there is a value, and no limit fits it.
+                return Value::String("NaN".into());
+            }
             f64_value(sum.sqrt())
         }
         other => other.clone(),

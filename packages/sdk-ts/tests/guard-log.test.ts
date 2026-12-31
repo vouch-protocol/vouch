@@ -22,7 +22,7 @@ async function setup(log?: GuardOptions['log']) {
     { version: 1, target: 'files', trust: { issuers: [agent.did] }, checks: { revocation: false }, rules: ALL },
     { env: {} },
   );
-  const options: GuardOptions = { replayStore: new MemoryReplayStore() };
+  const options: GuardOptions = { replayStore: new MemoryReplayStore(), audit: false };
   if (log !== undefined) options.log = log;
   const guard = new Guard(policy, options);
   const credential = await agent.sign({ action: 'read', target: 'files', resource: 'a' });

@@ -391,10 +391,11 @@ LEFT_OVER_SECONDS = 60.0
 
 
 class _Held(threading.local):
-    """The lock files this thread holds, with what it wrote in each."""
+    """The lock files this thread holds, with what it wrote in each and the
+    number of the process: a child forked meanwhile holds none of them."""
 
     def __init__(self) -> None:
-        self.locks: Dict[str, str] = {}
+        self.locks: Dict[str, Tuple[str, int]] = {}
 
 
 _held = _Held()
@@ -407,7 +408,9 @@ def one_at_a_time(file: str) -> Iterator[None]:
     operating system's (``flock`` on the folder, where there is one), which
     goes when the command ends however it ends, and the lock file
     :data:`LOCK_NAME` in the folder, which the Rust core and the TypeScript
-    SDK in Node take too.
+    SDK in Node take too. The first is held for as long as the second is
+    there, and the file says so: whoever holds the first later knows that a
+    file still there was left behind.
 
     Raises:
       PolicyError: something else kept the folder locked for
@@ -415,7 +418,7 @@ def one_at_a_time(file: str) -> Iterator[None]:
     """
     folder = os.path.dirname(os.path.realpath(file)) or "."
     until = time.monotonic() + LOCK_SECONDS
-    with _folder_locked(folder, until), _lock_file(folder, until):
+    with _folder_locked(folder, until) as flock, _lock_file(folder, until, flock):
         yield
 
 
@@ -427,22 +430,26 @@ def _busy(folder: str, hint: str = "") -> PolicyError:
 
 
 @contextlib.contextmanager
-def _folder_locked(folder: str, until: float) -> Iterator[None]:
-    """``flock`` on the folder, where there is one."""
+def _folder_locked(folder: str, until: float) -> Iterator[bool]:
+    """``flock`` on the folder, where there is one. Gives whether it is held."""
     if os.name != "posix":  # pragma: no cover - a folder cannot be locked there
-        yield
+        yield False
         return
     import fcntl
+
+    me = os.getpid()
 
     try:
         fd = os.open(folder, os.O_RDONLY | getattr(os, "O_CLOEXEC", 0))
     except OSError:
-        yield  # no such folder, or not readable: what follows says so
+        yield False  # no such folder, or not readable: what follows says so
         return
+    held = False
     try:
         while True:
             try:
                 fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                held = True
             except BlockingIOError:
                 if time.monotonic() >= until:
                     raise _busy(folder) from None
@@ -451,8 +458,12 @@ def _folder_locked(folder: str, until: float) -> Iterator[None]:
             except OSError:  # a file system without locks
                 pass
             break
-        yield
+        yield held
     finally:
+        # Closing it is not enough: a child forked meanwhile has it open too,
+        # and would keep the lock. That child must not let it go either.
+        if held and os.getpid() == me:
+            fcntl.flock(fd, fcntl.LOCK_UN)
         os.close(fd)
 
 
@@ -464,16 +475,18 @@ def _lock_rule(rule: str, **members: Any) -> Dict[str, Any]:
     return answer
 
 
-def lock_text() -> str:
+def lock_text(flock: bool = False) -> str:
     """What this program writes in a lock file. It names the program, when it
-    started, and this computer, and is new for every lock."""
-    return str(_lock_rule("lockText")["text"])
+    started, and this computer, says whether it holds ``flock`` on the folder,
+    and is new for every lock."""
+    return str(_lock_rule("lockText", flock=flock)["text"])
 
 
 @contextlib.contextmanager
-def _lock_file(folder: str, until: float) -> Iterator[None]:
+def _lock_file(folder: str, until: float, flock: bool) -> Iterator[None]:
     """The lock file in ``folder``, made only when it is not there, holding
-    :func:`lock_text`. Taken away afterwards, when it is still ours.
+    :func:`lock_text`. Taken away afterwards, when it is still ours. ``flock``:
+    the folder is held that way too.
 
     It goes on with no lock file only when the folder is not there, or (with
     ``flock`` held) when this user may not write it, so can change nothing in
@@ -483,13 +496,13 @@ def _lock_file(folder: str, until: float) -> Iterator[None]:
     import errno
 
     lock = os.path.join(folder, LOCK_NAME)
-    ours = lock_text()
+    ours = lock_text(flock)
     while True:
         try:
             fd = os.open(lock, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
         except FileExistsError:
-            # Taken away when its program has ended, and never while it runs.
-            looked = _lock_rule("lockClear", path=os.path.abspath(lock))
+            # Taken away when its program has ended (core/vouch-core/src/lock_owner.rs).
+            looked = _lock_rule("lockClear", path=os.path.abspath(lock), flock=flock)
             if not looked["cleared"] and time.monotonic() >= until:
                 raise _busy(folder, looked["hint"]) from None
             time.sleep(0.05)
@@ -518,12 +531,14 @@ def _lock_file(folder: str, until: float) -> Iterator[None]:
             if ours.startswith(_read_lock(lock)):
                 os.unlink(lock)
         raise OSError(e.errno, e.strerror, folder) from None
-    _held.locks[lock] = ours
+    me = os.getpid()
+    _held.locks[lock] = (ours, me)
     try:
         yield
     finally:
         del _held.locks[lock]
-        _let_go(lock, ours)
+        if os.getpid() == me:  # and no child forked meanwhile
+            _let_go(lock, ours)
 
 
 def _let_go(lock: str, ours: str) -> None:
@@ -549,11 +564,12 @@ def _still_held() -> None:
     just before a new file takes the old one's place.
 
     Raises:
-      PolicyError: one is gone, or another program's.
+      PolicyError: one is gone, or another program's, such as the one this
+        process was forked from.
     """
-    for lock, ours in _held.locks.items():
+    for lock, (ours, pid) in _held.locks.items():
         try:
-            same = _read_lock(lock) == ours
+            same = pid == os.getpid() and _read_lock(lock) == ours
         except OSError:
             same = False
         if not same:

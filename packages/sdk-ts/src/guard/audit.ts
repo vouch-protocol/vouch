@@ -255,7 +255,8 @@ function cannotWrite(recording: Recording, reason: string): string {
   return `${words.slice(0, at)}${reason}${words.slice(at + '{reason}'.length)}`;
 }
 
-const info = (text: string): void => console.info(text);
+// Never to standard output: a stdio MCP server speaks its protocol there.
+const info = (text: string): void => console.error(text);
 const warn = (text: string): void => console.warn(text);
 
 /** A decision, as the trail reads it. */

@@ -39,32 +39,6 @@ Run `build-native.sh` on each platform you target (Linux, macOS, Windows) so all
 runtime identifiers are populated. The native library is bundled in the NuGet
 package under `runtimes/<rid>/native`, so consumers need no extra setup.
 
-## Use
-
-```csharp
-using System;
-using System.Text.Json;
-using VouchProtocol.Core;
-
-using var kp = JsonDocument.Parse(Vouch.GenerateEd25519());
-var seed = kp.RootElement.GetProperty("seed_b64").GetString()!;
-var pub  = kp.RootElement.GetProperty("public_b64").GetString()!;
-var did  = kp.RootElement.GetProperty("did_key").GetString()!;
-
-var credentialJson = "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"type\":[\"VerifiableCredential\",\"VouchCredential\"],"
-    + "\"issuer\":\"" + did + "\",\"validFrom\":\"2026-04-26T09:00:00Z\",\"validUntil\":\"2026-04-26T12:00:00Z\","
-    + "\"credentialSubject\":{\"vouchVersion\":\"1.0\",\"id\":\"" + did + "\","
-    + "\"intent\":{\"action\":\"read\",\"target\":\"crm\",\"resource\":\"customers/7\"}}}";
-// AttachProof is new in 5.0.0; in 4.4.0 it is Vouch.Sign
-var signed = Vouch.AttachProof(credentialJson, seed, did + "#key-1", "2026-04-26T10:00:00Z");
-bool ok = Vouch.VerifyProof(signed, pub);
-var result = Vouch.Verify(signed, pub, "2026-04-26T10:00:00Z");  // JSON {proofValid, timeValid, valid}
-Console.WriteLine($"{ok} {result}");
-```
-
-Binary values are base64 strings; credentials and proofs are JSON strings.
-Methods throw `VouchException` on error.
-
 ## Sign, verify and delegate (new in 5.0.0)
 
 ```csharp
@@ -89,6 +63,33 @@ VerifyOutcome outcome = boss.VerifyWithOptions(underGrant,
     new AgentVerifyOptions { TrustedRoot = new[] { boss.Did }, ExpectedResource = "customers/7" });
 Console.WriteLine(outcome.Valid ? "yes" : outcome.Reason);
 ```
+
+## Sign with your own Ed25519 key
+
+This is the low-level call, with one signature. `AgentIdentity` above signs with
+both keys, which is what a guard asks for.
+
+```csharp
+using System;
+using System.Text.Json;
+using VouchProtocol.Core;
+
+using var kp = JsonDocument.Parse(Vouch.GenerateEd25519());
+var seed = kp.RootElement.GetProperty("seed_b64").GetString()!;
+var pub  = kp.RootElement.GetProperty("public_b64").GetString()!;
+var did  = kp.RootElement.GetProperty("did_key").GetString()!;
+
+var credentialJson = "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"type\":[\"VerifiableCredential\",\"VouchCredential\"],"
+    + "\"issuer\":\"" + did + "\",\"validFrom\":\"2026-04-26T09:00:00Z\",\"validUntil\":\"2026-04-26T12:00:00Z\","
+    + "\"credentialSubject\":{\"vouchVersion\":\"1.0\",\"id\":\"" + did + "\","
+    + "\"intent\":{\"action\":\"read\",\"target\":\"crm\",\"resource\":\"customers/7\"}}}";
+var signed = Vouch.AttachProof(credentialJson, seed, did + "#key-1", "2026-04-26T10:00:00Z");
+bool ok = Vouch.VerifyProof(signed, pub);
+Console.WriteLine(ok);   // True
+```
+
+Binary values are base64 strings; credentials and proofs are JSON strings.
+Methods throw `VouchException` on error.
 
 ## Guard a call (new in 5.0.0)
 

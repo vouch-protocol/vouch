@@ -611,17 +611,94 @@ const LOCK_STALE_MS = 60_000;
 const LOCK_MIN_AGE_MS = 2_000;
 
 /**
+ * How old a lock file must be before it is taken away when nobody here can
+ * ask about its program, and that program had no `flock` to show that it
+ * still runs, in milliseconds.
+ */
+const LOCK_PASSES_MS = 600_000;
+
+/**
  * What this program writes in a lock file, new for every lock:
- * `pid@host/namespace/started/tag` and a line end, as the core writes it
- * (core/vouch-core/src/lock_owner.rs). `namespace` is the inode of
- * `/proc/self/ns/pid` (empty where there is none): a program id means
- * something only in its own. `started` tells this program from a later one
- * given the same number. `tag` is random.
+ * `pid@host/boot/namespace/started/node/tag` and a line end, as the core
+ * writes it. What each part means, and how Node, Rust and Python treat each
+ * other's locks, is in core/vouch-core/src/lock_owner.rs. In short: Node has
+ * no `flock`, and its lock says so (`node`). So when a Node program in
+ * another container ends in the middle of a change, its lock goes after ten
+ * minutes. A lock Rust or Python made there says `flock`, and the system's
+ * `flock` command settles whether its program still runs. Where there is no
+ * such command, that lock goes after ten minutes too. A program that stood
+ * still for that long looks at its lock again just before its new file takes
+ * the old one's place, and then changes nothing.
  */
 export function lockText(fs: Fs): string {
   const crypto = nodeBuiltin('node:crypto') as typeof import('node:crypto');
   myStart ??= started(fs, process.pid);
-  return `${process.pid}@${hostName()}/${namespace(fs)}/${myStart}/${crypto.randomBytes(8).toString('hex')}\n`;
+  const place = `${hostName()}/${bootId(fs)}/${namespace(fs)}`;
+  return `${process.pid}@${place}/${myStart}/node/${crypto.randomBytes(8).toString('hex')}\n`;
+}
+
+/** The id this computer got when it started, or ''. The same in every container on it. */
+function bootId(fs: Fs): string {
+  if (myBoot === undefined) {
+    myBoot = '';
+    try {
+      if (process.platform === 'darwin') {
+        const childProcess = nodeBuiltin('node:child_process') as typeof import('node:child_process');
+        const ran = childProcess.spawnSync('/usr/sbin/sysctl', ['-n', 'kern.bootsessionuuid'], {
+          encoding: 'utf8',
+          timeout: 10_000,
+        });
+        myBoot = String(ran.stdout ?? '').trim();
+      } else {
+        myBoot = String(fs.readFileSync('/proc/sys/kernel/random/boot_id', 'utf8')).trim();
+      }
+    } catch {
+      // none here
+    }
+  }
+  return myBoot;
+}
+
+let myBoot: string | undefined;
+
+/**
+ * Whether the folder `lock` is in is on a disk of this computer, so that no
+ * other computer changes files in it. Linux gives a file system that is not on
+ * a disk, as every network folder, the device number 0:n. Not known elsewhere.
+ */
+function ownDisk(fs: Fs, lock: string): boolean {
+  if (process.platform !== 'linux' && process.platform !== 'android') return false;
+  try {
+    return ((fs.statSync(parentOf(lock), { bigint: true }).dev >> 8n) & 0xfffn) !== 0n;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Whether no program holds the system's lock (`flock`) on `folder`, asked with
+ * the system's own command. Undefined when there is none.
+ */
+function flockIsFree(fs: Fs, folder: string): boolean | undefined {
+  const command = ['/usr/bin/flock', '/bin/flock'].find((file) => fs.existsSync(file));
+  if (command === undefined) return undefined;
+  const childProcess = nodeBuiltin('node:child_process') as typeof import('node:child_process');
+  let fd: number;
+  try {
+    fd = fs.openSync(folder, 'r');
+  } catch {
+    return undefined;
+  }
+  try {
+    // It takes the lock on the open folder it is given, as number 3, and does not wait.
+    const ran = childProcess.spawnSync(command, ['-n', '3'], {
+      stdio: ['ignore', 'ignore', 'ignore', fd],
+      timeout: 10_000,
+    });
+    return ran.status === 0 ? true : ran.status === 1 ? false : undefined;
+  } finally {
+    fs.closeSync(fd); // and lets go of it
+  }
 }
 
 /** When this program started. It never changes, and on Windows it takes a moment to ask. */
@@ -674,20 +751,37 @@ function started(fs: Fs, pid: number): string {
 }
 
 /**
- * What is known of the program a lock file's text names: it ran on this
- * computer and has ended ('gone'), it runs here now ('running'), it cannot be
- * told ('unknown': another computer, another container, or a system that does
- * not say when a program started), or the text names none ('unnamed').
+ * What is known of the program that the text of the lock file `lock` names: it
+ * ran on this computer and has ended ('gone'), it runs here now ('running'),
+ * or it cannot be told: another computer, another container, or a system that
+ * does not say when a program started. Then its lock goes once it is
+ * {@link LOCK_PASSES_MS} old ('passes'), or never ('unknown'). 'unnamed': the
+ * text names none.
  */
-function ownerOf(fs: Fs, text: string): 'gone' | 'running' | 'unknown' | 'unnamed' {
+function ownerOf(fs: Fs, lock: string, text: string): 'gone' | 'running' | 'passes' | 'unknown' | 'unnamed' {
   const found = /^([0-9]+)@([^\n]*)\n$/.exec(text);
   const pid = Number(found?.[1]);
   if (found === null || pid <= 0 || pid > 0xffff_ffff) return 'unnamed';
-  const [host, space, at = ''] = found[2].split('/');
+  const parts = found[2].split('/');
+  // Version 5.0.0 wrote the host alone, and took any lock after a minute.
+  if (parts.length === 1) return 'passes';
+  if (parts.length !== 6) return 'unknown';
+  const [host, boot, space, at, kind] = parts;
+  const here = boot === bootId(fs);
+  const sameName = host.toLowerCase() === hostName().toLowerCase();
+  // This computer before it was started again, or another one with its name.
+  const before = sameName && !here && boot !== '' && bootId(fs) !== '';
+  if (before && ownDisk(fs, lock)) return 'gone';
+  /** What nothing here says about the program itself. */
+  const otherwise = (): 'gone' | 'running' | 'passes' | 'unknown' => {
+    if (kind === 'node' || (kind === 'flock' && before)) return 'passes';
+    if (kind !== 'flock' || !here || boot === '') return 'unknown';
+    const free = flockIsFree(fs, parentOf(lock));
+    return free === undefined ? 'passes' : free ? 'gone' : 'running';
+  };
   // On Linux a program with no namespace to name may be in a container.
   const nowhere = space === '' && (process.platform === 'linux' || process.platform === 'android');
-  if (space === undefined || nowhere || space !== namespace(fs)) return 'unknown';
-  if (host.toLowerCase() !== hostName().toLowerCase()) return 'unknown';
+  if (nowhere || space !== namespace(fs) || !here || (boot === '' && !sameName)) return otherwise();
   try {
     process.kill(pid, 0); // asks only whether it is there
   } catch (error) {
@@ -695,7 +789,7 @@ function ownerOf(fs: Fs, text: string): 'gone' | 'running' | 'unknown' | 'unname
   }
   const now = started(fs, pid);
   if (now === ENDED) return 'gone';
-  if (now === '' || at === '') return 'unknown';
+  if (now === '' || at === '') return otherwise();
   return now === at ? 'running' : 'gone';
 }
 
@@ -706,11 +800,15 @@ function ownerOf(fs: Fs, text: string): 'gone' | 'running' | 'unknown' | 'unname
 export function leftHint(fs: Fs, lock: string): string {
   let owner: string;
   try {
-    owner = ownerOf(fs, String(fs.readFileSync(lock, 'utf8')));
+    owner = ownerOf(fs, lock, String(fs.readFileSync(lock, 'utf8')));
   } catch {
     return '';
   }
-  if (owner !== 'unknown' && owner !== 'unnamed') return '';
+  if (owner === 'passes' || owner === 'unnamed') {
+    const after = owner === 'passes' ? '10 minutes' : 'a minute';
+    return `. If the program that made ${lock} has ended, that file goes away by itself ${after} after it was made`;
+  }
+  if (owner !== 'unknown') return '';
   return (
     `. If the program that made ${lock} has ended (it may have run on another computer or in another container), ` +
     'delete that file'
@@ -727,6 +825,24 @@ export interface HeldFolder {
 
 /** There is no folder, or nothing in it can be changed, so there is no lock file. */
 const NOT_HELD: HeldFolder = { stillOurs: () => undefined, release: () => undefined };
+
+/** What this change holds: the lock file `lock`, with `ours` in it. */
+export function heldBy(fs: Fs, lock: string, ours: string): HeldFolder {
+  return {
+    stillOurs: () => {
+      let text: string | undefined;
+      try {
+        text = String(fs.readFileSync(lock, 'utf8'));
+      } catch {
+        // gone, or cannot be read
+      }
+      if (text !== ours) {
+        throw new Refusal(`the lock ${lock} was taken away while this change was made. Nothing was changed. Try again`);
+      }
+    },
+    release: () => letGo(fs, lock, (text) => text === ours),
+  };
+}
 
 /** Whether this user may write in `folder`. Only POSIX asks; Windows says yes. */
 function writable(fs: Fs, folder: string): boolean {
@@ -780,22 +896,7 @@ export function oneAtATime(fs: Fs, folder: string, waitMs: number = LOCK_WAIT_MS
         throw new Refusal(cannotChange(folder, error));
       }
       fs.closeSync(fd);
-      return {
-        stillOurs: () => {
-          let text: string | undefined;
-          try {
-            text = String(fs.readFileSync(lock, 'utf8'));
-          } catch {
-            // gone, or cannot be read
-          }
-          if (text !== ours) {
-            throw new Refusal(
-              `the lock ${lock} was taken away while this change was made. Nothing was changed. Try again`,
-            );
-          }
-        },
-        release: () => letGo(fs, lock, (text) => text === ours),
-      };
+      return heldBy(fs, lock, ours);
     }
     if (held && clearIfLeftBehind(fs, lock)) continue;
     if (Date.now() >= until) {
@@ -813,7 +914,7 @@ export function oneAtATime(fs: Fs, folder: string, waitMs: number = LOCK_WAIT_MS
  * change's. On Windows a program that looks at it can keep it for a moment,
  * so it is tried again for up to two seconds.
  */
-export function letGo(fs: Fs, lock: string, ours: (text: string) => boolean): void {
+function letGo(fs: Fs, lock: string, ours: (text: string) => boolean): void {
   const until = Date.now() + 2_000;
   for (;;) {
     try {
@@ -828,14 +929,13 @@ export function letGo(fs: Fs, lock: string, ours: (text: string) => boolean): vo
 }
 
 /**
- * Take away a lock file whose change ended without letting go: its program,
- * on this computer and in this program namespace, has ended, or it names no
- * program and is older than a minute. Never one whose program runs, or may
- * run on another computer or in another container, however old it is: that one
- * is waited for, and then refused with the name of the file. Never one younger
- * than two seconds. It is renamed first; when what was renamed is not what was
- * judged, it is put back and this waits. Whether the lock may be tried again
- * at once.
+ * Take away a lock file whose change ended without letting go. Its program has
+ * ended, as far as {@link ownerOf} can tell; or it names no program and is
+ * older than a minute; or nobody here can ask about its program, and it is
+ * older than {@link LOCK_PASSES_MS}. Never one whose program is known to run,
+ * however old the file is, and never one younger than two seconds. It is
+ * renamed first; when what was renamed is not what was judged, it is put back
+ * and this waits. Whether the lock may be tried again at once.
  */
 export function clearIfLeftBehind(fs: Fs, lock: string): boolean {
   let text: string;
@@ -848,8 +948,9 @@ export function clearIfLeftBehind(fs: Fs, lock: string): boolean {
   }
   // Below zero when the clock was set back since it was made.
   if (age >= 0 && age < LOCK_MIN_AGE_MS) return false;
-  const owner = ownerOf(fs, text);
-  if (owner !== 'gone' && !(owner === 'unnamed' && age > LOCK_STALE_MS)) return false;
+  const owner = ownerOf(fs, lock, text);
+  const old = (owner === 'unnamed' && age > LOCK_STALE_MS) || (owner === 'passes' && age > LOCK_PASSES_MS);
+  if (owner !== 'gone' && !old) return false;
   const crypto = nodeBuiltin('node:crypto') as typeof import('node:crypto');
   const aside = `${lock}.${crypto.randomBytes(8).toString('hex')}.stale`;
   try {

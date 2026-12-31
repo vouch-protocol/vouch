@@ -804,3 +804,38 @@ fn a_moving_queue_is_waited_out_and_a_stuck_holder_is_reported() {
     drop(kept);
     assert!(lock_line(&line, wait).is_ok());
 }
+
+/// A child forked while a line is counted has its folder open too, as a
+/// second handle on it does, and holds no later take up.
+#[cfg(unix)]
+#[test]
+fn a_line_that_is_let_go_is_free_whoever_has_its_folder_open() {
+    let line = folder("forked").join("line");
+    fs::create_dir_all(&line).unwrap();
+    let wait = Duration::from_millis(100);
+    let held = lock_line(&line, wait).unwrap();
+    let child = held.folder.as_ref().unwrap().0.try_clone().unwrap();
+    assert!(lock_line(&line, wait).is_err());
+    drop(held);
+    assert!(lock_line(&line, wait).is_ok());
+    drop(child);
+}
+
+/// A take that stood still for so long that its lock went to another one
+/// writes no count.
+#[test]
+fn a_count_is_not_written_once_its_lock_is_another_one() {
+    let line = folder("late").join("line");
+    fs::create_dir_all(&line).unwrap();
+    let count = line.join("count");
+    let held = [lock_line(&line, Duration::from_millis(100)).unwrap()];
+    replace_under(&count, b"1", &held).unwrap();
+    fs::write(line.join(LOCK_NAME), "another@take\n").unwrap();
+    let why = replace_under(&count, b"2", &held).unwrap_err();
+    assert!(why.contains("Nothing was changed"), "{why}");
+    drop(held);
+    assert_eq!(fs::read(&count).unwrap(), b"1");
+    let mut left: Vec<_> = fs::read_dir(&line).unwrap().flatten().collect();
+    left.sort_by_key(|e| e.file_name());
+    assert_eq!(left.len(), 2, "{left:?}");
+}

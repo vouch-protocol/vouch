@@ -12,7 +12,8 @@ Each case is one rule: {"name", "rules", "request", "expect"}. A case with
 (JSON in, JSON out) or "bytes" (a request and the bytes beside it, given as
 "dataB64" or as "sound": the number of samples of `test_sound`). With
 "markFound", the bytes the rule gives back must hold the mark: watermarkDetect
-on them gives the same "payloadHash".
+on them gives the same "payloadHash". With "markedDigest", fileDigest of those
+bytes must give that digest, so every platform marks a sound the same way.
 """
 
 from __future__ import annotations
@@ -443,9 +444,14 @@ def add_bytes(name, request, data=None, sound=None, error=False, keep=None):
     answer, out = result if isinstance(result, tuple) else (result, None)
     case["expect"] = json.loads(answer)
     if out is not None:
-        # The marked samples can differ in the last bit between platforms, so
-        # the vector asks that the mark be found in them, not for their bytes.
+        # The mark must be found in the bytes the rule gives back, and they
+        # must be these very bytes: the core works the tones out with exact
+        # sin, cos and powers, so every platform gives the same samples.
+        # "markedDigest" is the fileDigest of the marked bytes.
         case["markFound"] = True
+        digest = _core.media_bytes(json.dumps({"fn": "fileDigest"}), out)
+        digest = digest[0] if isinstance(digest, tuple) else digest
+        case["markedDigest"] = json.loads(digest)["digest"]
     files["media"].append(case)
     return case
 

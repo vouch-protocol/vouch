@@ -53,7 +53,7 @@ rustup target add aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios
 ## Use (Swift Package Manager)
 
 ```swift
-.package(path: "../vouch-protocol/sdks/swift")   // or a tagged URL once published
+.package(url: "https://github.com/vouch-protocol/vouch-swift.git", from: "5.0.0")
 ```
 
 ```swift
@@ -76,8 +76,7 @@ exported directly if you prefer them over the `Vouch` namespace.
 
 ## Start here (new in 5.0.0)
 
-Build the package as shown above, add it to your app, and put this in
-`main.swift`. It signs an action, checks it, gives a helper a permission, and
+Add the package to your app as shown above, and put this in `main.swift`. It signs an action, checks it, gives a helper a permission, and
 guards a call.
 
 ```swift

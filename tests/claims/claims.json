@@ -484,6 +484,17 @@
       ]
     },
     {
+      "id": "cl-an-orbit-with-no-answer-is-refused",
+      "source": "CHANGELOG.md",
+      "text": "**An orbit that cannot be worked out is always refused with `RoboticsError` in Python.** For a very fast escape path, `propagate_two_body` could raise `OverflowError` or `ValueError` instead.",
+      "tests": [
+        "tests/test_steady_math.py::test_an_orbit_with_no_answer_is_refused"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
       "id": "cl-174-c-net-and-java-text-that-holds-a-zero-character",
       "source": "CHANGELOG.md",
       "text": "**C++, .NET and Java: text that holds a zero character is refused.** Every call that sends text to the core stops with a clear error when the text holds a zero character, so the core always reads the whole text you pass.",
@@ -758,6 +769,18 @@
       ]
     },
     {
+      "id": "cl-aat-bridge-two-signatures",
+      "source": "CHANGELOG.md",
+      "text": "**The AAT bridge works with two signatures.** With 5.0.0, its example in `integrations/aat` refused every call, because it named only one of the owner's two keys.",
+      "tests": [
+        "integrations/aat/tests/test_aat02_jws.py::test_readme_quickstart_code_executes_cleanly",
+        "integrations/aat/tests/test_aat02_jws.py::test_aat02_bridge_20_workers_share_one_pool_and_instant_stop"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
       "id": "cl-web-host-header-lower-case",
       "source": "CHANGELOG.md",
       "text": "**The Host header must be in lower case.** Both web guards sign the Host header exactly as it was sent, and refuse one with an upper-case letter, such as `API.example.com`, as `invalid resource`.",
@@ -922,6 +945,18 @@
       "tests": [
         "tests/test_status_list_signing.py::test_a_list_signed_with_a_key_nobody_published_has_to_be_signed_again",
         "tests/test_status_list_signing.py::test_the_default_list_works_for_a_did_key_issuer"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
+      "id": "cl-vouch-init-says-why-the-key-vault-said-no",
+      "source": "CHANGELOG.md",
+      "text": "**`vouch init` says why your computer's key vault said no.** If the Mac Keychain or another vault refuses to keep a new identity's lock, the message now gives the reason it got.",
+      "tests": [
+        "tests/test_os_vault.py::test_init_says_what_the_vault_answered",
+        "tests/test_os_vault.py::test_the_core_gives_the_reason_on_its_own"
       ],
       "languages": [
         "python"
@@ -4806,6 +4841,18 @@
       ]
     },
     {
+      "id": "cl-a-robot-speed-gets-one-answer-on-every-python",
+      "source": "CHANGELOG.md",
+      "text": "For example, a robot moving at 1.36, 1.83 and 0.48 m/s in three directions, with a limit of 2.33 m/s, was allowed on Python 3.12 and refused on 3.11.",
+      "tests": [
+        "tests/test_steady_math.py::test_a_velocity_is_added_part_by_part",
+        "tests/test_gemini_robotics_vectors.py::test_the_guard_plays_the_shared_vector"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
       "id": "cl-weak-key-refused-in-plain-words",
       "source": "CHANGELOG.md",
       "text": "For example, a weak key is now refused as \"Ed25519 public key is a small-order point\" everywhere.",
@@ -5198,9 +5245,11 @@
       "text": "If the program may still be running, the change is refused and nothing is written.",
       "tests": [
         "core/vouch-core/tests/interop_revoked_list_edit.rs::a_lock_whose_program_may_still_run_is_never_taken_away",
-        "packages/sdk-ts/tests/guard-revoke.test.ts::a lock from another computer or container is never taken over, and its file is named",
-        "tests/test_guard_revoke.py::test_a_lock_from_another_computer_or_container_is_never_taken_away",
-        "tests/test_limit_file_shared.py::test_a_writer_that_stands_still_keeps_its_turn"
+        "packages/sdk-ts/tests/guard-revoke.test.ts::a lock made with flock in another container stays while its program runs, and no longer",
+        "packages/sdk-ts/tests/guard-revoke.test.ts::a lock nobody here can ask about stays, and its file is named",
+        "tests/test_guard_revoke.py::test_a_lock_nobody_here_can_ask_about_stays_and_its_file_is_named",
+        "tests/test_limit_file_shared.py::test_a_writer_that_stands_still_keeps_its_turn",
+        "tests/test_lock_after_a_crash.py::test_a_live_writer_in_another_container_keeps_its_turn"
       ],
       "languages": [
         "python",

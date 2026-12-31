@@ -53,15 +53,17 @@ function signerFor(seedByte: number, did: string): Signer {
   return new Signer({ privateKey: JSON.stringify(jwk), did });
 }
 
-function same(a: unknown, b: unknown): boolean {
+// `tol` is 0 for a case marked `exact`: its number decides something, so it
+// must match to the last bit.
+function same(a: unknown, b: unknown, tol: number = TOL): boolean {
   if (typeof a === 'number' && typeof b === 'number') {
-    return Math.abs(a - b) <= TOL * Math.max(Math.abs(a), Math.abs(b), 1);
+    return Math.abs(a - b) <= tol * Math.max(Math.abs(a), Math.abs(b), 1);
   }
-  if (Array.isArray(a) && Array.isArray(b)) return a.length === b.length && a.every((x, i) => same(x, b[i]));
+  if (Array.isArray(a) && Array.isArray(b)) return a.length === b.length && a.every((x, i) => same(x, b[i], tol));
   if (a && b && typeof a === 'object' && typeof b === 'object') {
     const ka = Object.keys(a as Obj);
     const kb = Object.keys(b as Obj);
-    return ka.length === kb.length && ka.every((k) => k in (b as Obj) && same((a as Obj)[k], (b as Obj)[k]));
+    return ka.length === kb.length && ka.every((k) => k in (b as Obj) && same((a as Obj)[k], (b as Obj)[k], tol));
   }
   return a === b;
 }
@@ -202,7 +204,7 @@ async function check(fn: string, p: Obj): Promise<unknown> {
     case 'decay_weight':
       return dtn.decayWeight(p.elapsedEpochs, p.halfLifeEpochs, p.form);
     case 'decay_permits':
-      return dtn.decayPermits(p.elapsedEpochs, p.halfLifeEpochs, p.tier, p.form);
+      return dtn.decayPermits(p.elapsedEpochs, p.halfLifeEpochs, p.tier, p.form, p.thresholdOverride);
     case 'expected_range_m':
       return dtn.expectedRangeM(p.a, p.b);
     case 'radial_velocity_mps':
@@ -415,7 +417,7 @@ describe('robotics edge vector (Python reference) through the TS SDK', () => {
       }
       const got = await check(c.fn, c.params);
       const want = project(c.fn, c.expect);
-      if (!same(got, want)) {
+      if (!same(got, want, c.exact ? 0 : TOL)) {
         throw new Error(`got ${JSON.stringify(got)} want ${JSON.stringify(want)}`);
       }
     });

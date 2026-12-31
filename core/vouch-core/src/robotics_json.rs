@@ -5486,14 +5486,6 @@ pub fn within_beam(params_json: &str, _host_now: &str) -> Result<String> {
         "within_beam",
         &["beamwidthRad", "peerDirection", "pointing", "now"],
     )?;
-    #[cfg(not(feature = "std"))]
-    {
-        let _ = p;
-        Err(CoreError::Json(
-            "within_beam needs the std feature of vouch-core (transcendental math)".into(),
-        ))
-    }
-    #[cfg(feature = "std")]
     Ok(b(dtn::within_beam(
         rv3(&p, "pointing")?,
         rv3(&p, "peerDirection")?,
@@ -5802,23 +5794,6 @@ pub fn node_standing(
             "now",
         ],
     )?;
-    #[cfg(not(feature = "std"))]
-    {
-        let _ = (p, host_now, rule);
-        Err(CoreError::Json(
-            "node_standing needs the std feature of vouch-core (transcendental math)".into(),
-        ))
-    }
-    #[cfg(feature = "std")]
-    node_standing_std(p, host_now, &rule)
-}
-
-#[cfg(feature = "std")]
-fn node_standing_std(
-    p: Value,
-    host_now: &str,
-    rule: &crate::root_of_trust::TrustPostQuantum,
-) -> Result<String> {
     let k = KeyIn::from(&p, "publicKeys")?;
     let now = now_or(&p, host_now)?;
     // Only a trustedIssuers set names issuers that verify without a key in
@@ -5833,7 +5808,7 @@ fn node_standing_std(
         None,
         &now,
         trusted.as_ref(),
-        rule,
+        &rule,
     )?;
     let outcomes = gostrs(&p, "positiveOutcomes")?
         .unwrap_or_else(|| vec!["ok".into(), "success".into(), "authenticated".into()]);

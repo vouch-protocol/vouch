@@ -513,18 +513,13 @@ def test_the_mcp_signer_offers_no_tool_that_revokes():
 # -- the lock every language takes ---------------------------------------------------
 
 
-def _host() -> str:
-    import socket
-
-    return socket.gethostname()
-
-
 def _place() -> str:
-    """This computer and this namespace, as a lock file holds them."""
+    """This computer, as it started last, and this namespace, as a lock file
+    holds them."""
     from vouch.policy._edit import lock_text
 
-    host, space, _started, _tag = lock_text().rstrip("\n").partition("@")[2].split("/")
-    return f"{host}/{space}"
+    host, boot, space, *_ = lock_text().rstrip("\n").partition("@")[2].split("/")
+    return f"{host}/{boot}/{space}"
 
 
 def _aged(file, seconds: float) -> None:
@@ -535,7 +530,7 @@ def _aged(file, seconds: float) -> None:
 @posix
 def test_a_lock_its_program_left_behind_is_taken_away(world):
     lock = world.folder / ".vouch-revoked.lock"
-    lock.write_text(f"2147483646@{_place()}\n")  # a program here that has ended
+    lock.write_text(f"2147483646@{_place()}/1/none/0\n")  # a program here that ended
     _aged(lock, 5)
     assert world.guard().revoke(world.agent).changed
     assert not lock.exists()
@@ -551,32 +546,49 @@ def test_a_lock_its_program_left_behind_is_taken_away(world):
 @posix
 def test_a_lock_is_never_taken_away_in_its_first_two_seconds(world):
     lock = world.folder / ".vouch-revoked.lock"
-    lock.write_text(f"2147483646@{_place()}\n")
+    lock.write_text(f"2147483646@{_place()}/1/none/0\n")
     started = time.monotonic()
     assert world.guard().revoke(world.agent).changed
     assert time.monotonic() - started >= 1.5
 
 
 @posix
-def test_a_lock_from_another_computer_or_container_is_never_taken_away(world, monkeypatch):
+def test_a_lock_nobody_here_can_ask_about_stays_and_its_file_is_named(world, monkeypatch):
     from vouch.policy import _edit
 
     monkeypatch.setattr(_edit, "LOCK_SECONDS", 0.3)
     lock = world.folder / ".vouch-revoked.lock"
-    host = _host()
+    host, boot, space = _place().split("/")
     for text in (
-        f"2147483646@{host}/1/1/0\n",
-        f"2147483646@{host}\n",
-        f"2147483646@another-computer/{_place().partition('/')[2]}/1/0\n",
+        f"7@another-computer/another-boot/{space}/1/flock/0\n",
+        f"7@another-computer/another-boot/{space}/1/none/0\n",
+        f"7@{host}/{boot}/1/1/none/0\n",  # a container on a file system without flock
     ):
         lock.write_text(text)
-        _aged(lock, 3600)
+        _aged(lock, 3 * 86_400)
         with pytest.raises(PolicyError, match="another program keeps the folder .* locked") as no:
             world.guard().revoke(world.agent)
         assert f"If the program that made {lock} has ended" in str(no.value)
+        assert str(no.value).endswith("delete that file")
         assert lock.read_text() == text
     lock.unlink()
     assert world.guard().revoke(world.agent).changed
+
+
+@posix
+def test_a_lock_node_made_elsewhere_goes_after_ten_minutes(world, monkeypatch):
+    from vouch.policy import _edit
+
+    monkeypatch.setattr(_edit, "LOCK_SECONDS", 0.3)
+    lock = world.folder / ".vouch-revoked.lock"
+    lock.write_text("7@another-name/another-boot/1/1/node/0\n")
+    _aged(lock, 540)
+    with pytest.raises(PolicyError, match="goes away by itself 10 minutes after it was made"):
+        world.guard().revoke(world.agent)
+    assert lock.exists()
+    _aged(lock, 660)
+    assert world.guard().revoke(world.agent).changed
+    assert not lock.exists()
 
 
 @posix

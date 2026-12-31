@@ -84,28 +84,39 @@ const RULES: &[(&str, Rule)] = &[
     ("lockClear", lock_clear_json),
 ];
 
-/// `{"fn": "lockText"}` to `{"text"}`: what this program writes in the lock
-/// file it makes ([`LOCK_NAME`]). Python makes the file itself.
+/// `{"fn": "lockText", "flock": bool}` to `{"text"}`: what this program
+/// writes in the lock file it makes ([`LOCK_NAME`]). Python makes the file
+/// itself. `flock`: it holds the system's lock on the folder.
 fn lock_text_json(request: &Value) -> Result<Value> {
-    object(request, &["fn"])?;
-    Ok(json!({ "text": lock_owner::lock_text() }))
+    let members = object(request, &["fn", "flock"])?;
+    Ok(json!({ "text": lock_owner::lock_text(flock_of(members)?) }))
 }
 
-/// `{"fn": "lockClear", "path"}` to `{"cleared": bool, "hint": text}`: take
-/// the lock file at `path` away when its program has ended. When it has not,
-/// `hint` is what a refusal says about it, empty when there is nothing to add.
+/// Whether the caller holds the system's lock on the folder.
+fn flock_of(members: &serde_json::Map<String, Value>) -> Result<bool> {
+    members
+        .get("flock")
+        .and_then(Value::as_bool)
+        .ok_or_else(|| CoreError::Json("\"flock\" must be true or false".into()))
+}
+
+/// `{"fn": "lockClear", "path", "flock": bool}` to `{"cleared": bool, "hint":
+/// text}`: take the lock file at `path` away when its program has ended. When
+/// it has not, `hint` is what a refusal says about it, empty when there is
+/// nothing to add.
 fn lock_clear_json(request: &Value) -> Result<Value> {
-    let members = object(request, &["fn", "path"])?;
+    let members = object(request, &["fn", "path", "flock"])?;
+    let flock = flock_of(members)?;
     let path = Path::new(members.get("path").and_then(Value::as_str).unwrap_or(""));
     if path.file_name() != Some(LOCK_NAME.as_ref()) {
         return Err(CoreError::Json(format!(
             "\"path\" must be a lock file, named {LOCK_NAME}"
         )));
     }
-    let cleared = clear_if_left_behind(path);
+    let cleared = clear_if_left_behind(path, flock);
     let hint = match cleared {
         true => String::new(),
-        false => lock_owner::left_hint(path),
+        false => lock_owner::left_hint(path, flock),
     };
     Ok(json!({ "cleared": cleared, "hint": hint }))
 }
@@ -477,11 +488,22 @@ const LOCK_STALE: Duration = Duration::from_secs(60);
 /// has ended.
 const LOCK_MIN_AGE: Duration = Duration::from_secs(2);
 
-/// The locks on a folder, let go when this is dropped: the operating
-/// system's (`flock`, where there is one) and the lock file.
+/// The system's lock (`flock`) on a folder, let go when this is dropped.
+/// Closing the folder is not enough: a child forked meanwhile has it open
+/// too, and would keep the lock for as long as it runs.
+pub(crate) struct Flock(pub(crate) File);
+
+impl Drop for Flock {
+    fn drop(&mut self) {
+        let _ = self.0.unlock();
+    }
+}
+
+/// The locks on a folder, let go when this is dropped: first the lock file,
+/// then the operating system's (`flock`, where there is one). In that order,
+/// because the file says that its program holds the other.
 pub(crate) struct Locked {
-    #[allow(dead_code)]
-    folder: Option<File>,
+    folder: Option<Flock>,
     file: Option<(PathBuf, String)>,
 }
 
@@ -492,14 +514,19 @@ impl Locked {
         let Some((file, ours)) = &self.file else {
             return Ok(());
         };
-        match fs::read_to_string(file) {
-            Ok(text) if &text == ours => Ok(()),
-            _ => Err(format!(
-                "the lock {} was taken away while this change was made. Nothing was changed. \
-                 Try again",
-                file.display()
-            )),
-        }
+        still_ours(file, ours)
+    }
+}
+
+/// Refuses when the lock file at `file` does not hold `ours` any more.
+pub(crate) fn still_ours(file: &Path, ours: &str) -> core::result::Result<(), String> {
+    match fs::read_to_string(file) {
+        Ok(text) if text == ours => Ok(()),
+        _ => Err(format!(
+            "the lock {} was taken away while this change was made. Nothing was changed. \
+             Try again",
+            file.display()
+        )),
     }
 }
 
@@ -512,6 +539,7 @@ impl Drop for Locked {
         if let Some((file, ours)) = &self.file {
             let_go(file, ours);
         }
+        drop(self.folder.take());
     }
 }
 
@@ -552,12 +580,11 @@ pub(crate) fn one_at_a_time_within(
     let folder = folder_of(file);
     let until = Instant::now() + wait;
     let lock = folder.join(LOCK_NAME);
-    let busy = || {
+    let busy = |hint: String| {
         format!(
             "another program keeps the folder {} locked. Nothing was changed. Try again \
-             when it is done{}",
-            folder.display(),
-            lock_owner::left_hint(&lock)
+             when it is done{hint}",
+            folder.display()
         )
     };
     let mut held = Locked {
@@ -566,19 +593,20 @@ pub(crate) fn one_at_a_time_within(
     };
     // No such folder, or not readable: what follows says so.
     if let (true, Ok(opened)) = (cfg!(unix), File::open(&folder)) {
-        loop {
+        held.folder = loop {
             match opened.try_lock() {
-                Ok(()) | Err(std::fs::TryLockError::Error(_)) => break, // or no locks there
+                Ok(()) => break Some(Flock(opened)),
+                Err(std::fs::TryLockError::Error(_)) => break None, // no locks there
                 Err(std::fs::TryLockError::WouldBlock) => {}
             }
             if Instant::now() >= until {
-                return Err(busy());
+                return Err(busy(String::new())); // its program runs
             }
             std::thread::sleep(Duration::from_millis(50));
-        }
-        held.folder = Some(opened);
+        };
     }
-    let ours = lock_owner::lock_text();
+    let flock = held.folder.is_some();
+    let ours = lock_owner::lock_text(flock);
     loop {
         let mut options = OpenOptions::new();
         options.write(true).create_new(true);
@@ -605,7 +633,7 @@ pub(crate) fn one_at_a_time_within(
                 Next::GoOn => return Ok(held),
                 Next::Wait => {
                     if Instant::now() >= until {
-                        return Err(busy());
+                        return Err(busy(lock_owner::left_hint(&lock, flock)));
                     }
                     std::thread::sleep(Duration::from_millis(50));
                     continue;
@@ -613,9 +641,9 @@ pub(crate) fn one_at_a_time_within(
                 Next::Refuse => return Err(cannot_change(&folder, &e)),
             },
         }
-        if !clear_if_left_behind(&lock) {
+        if !clear_if_left_behind(&lock, flock) {
             if Instant::now() >= until {
-                return Err(busy());
+                return Err(busy(lock_owner::left_hint(&lock, flock)));
             }
             std::thread::sleep(Duration::from_millis(50));
         }
@@ -678,16 +706,16 @@ fn writable(folder: &Path) -> bool {
     }
 }
 
-/// Take away a lock file whose change ended without letting go: its
-/// program, on this computer and in this program namespace, has ended (see
-/// [`crate::lock_owner`]), or it names no program and is older than
-/// [`LOCK_STALE`]. Never one whose program runs, or may run on another
-/// computer or in another container, however old it is: that one is waited
-/// for, and then refused with the name of the file. Never one younger than
-/// [`LOCK_MIN_AGE`]. It is renamed first; when what was renamed is not what
-/// was judged, it is put back and this waits. Whether the lock may be tried
-/// again at once.
-pub(crate) fn clear_if_left_behind(lock: &Path) -> bool {
+/// Take away a lock file whose change ended without letting go. Its program
+/// has ended, as far as [`crate::lock_owner`] can tell; or it names no
+/// program and is older than [`LOCK_STALE`]; or it had no `flock`, nobody
+/// here can ask about it, and the file is older than
+/// [`lock_owner::LOCK_PASSES`]. Never one whose program runs, however old the
+/// file is, and never one younger than [`LOCK_MIN_AGE`]. `flock`: the caller
+/// holds the system's lock on the folder. The file is renamed first; when
+/// what was renamed is not what was judged, it is put back and this waits.
+/// Whether the lock may be tried again at once.
+pub(crate) fn clear_if_left_behind(lock: &Path, flock: bool) -> bool {
     let info = match fs::symlink_metadata(lock) {
         Ok(info) => info,
         Err(e) if e.kind() == ErrorKind::NotFound => return true, // gone already
@@ -703,10 +731,11 @@ pub(crate) fn clear_if_left_behind(lock: &Path) -> bool {
     if age.is_some_and(|age| age < LOCK_MIN_AGE) {
         return false;
     }
-    let left_behind = match lock_owner::owner_of(&text) {
+    let left_behind = match lock_owner::owner_of(lock, &text, flock) {
         Owner::Gone => true,
         Owner::Unnamed => age.is_some_and(|age| age > LOCK_STALE),
-        Owner::Running | Owner::Unknown => false,
+        Owner::Unknown { passes: true } => age.is_some_and(|age| age > lock_owner::LOCK_PASSES),
+        Owner::Running | Owner::Unknown { passes: false } => false,
     };
     if !left_behind {
         return false;
@@ -1052,6 +1081,22 @@ fn system_now_ns() -> i128 {
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
+
+    /// A forked child has the folder open too, as a second handle on it does.
+    #[cfg(unix)]
+    #[test]
+    fn a_lock_that_is_let_go_is_free_whoever_has_the_folder_open() {
+        let folder = std::env::temp_dir().join(format!("vouch-forked-{}", std::process::id()));
+        fs::create_dir_all(&folder).unwrap();
+        let file = folder.join("vouch-revoked.json");
+        let held = one_at_a_time_within(&file, Duration::ZERO).unwrap();
+        let child = held.folder.as_ref().unwrap().0.try_clone().unwrap();
+        assert!(one_at_a_time_within(&file, Duration::ZERO).is_err());
+        drop(held);
+        assert!(one_at_a_time_within(&file, Duration::ZERO).is_ok());
+        drop(child);
+        fs::remove_dir_all(&folder).unwrap();
+    }
 
     #[test]
     fn only_a_missing_or_unwritable_folder_goes_on_without_the_lock_file() {

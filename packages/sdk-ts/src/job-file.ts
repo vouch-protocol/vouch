@@ -29,7 +29,7 @@
 
 import { b58decode } from './multikey';
 import { jobRule, jobTime, newJobIds, type JobCheck, type JobRequest, type JobStore, type JobStoreState, type JobTaken } from './job';
-import { clearIfLeftBehind, leftHint, letGo, lockText } from './guard/revoking';
+import { type HeldFolder, clearIfLeftBehind, heldBy, leftHint, lockText } from './guard/revoking';
 import { nodeBuiltin } from './node-builtin';
 import { vouchDir } from './readfile';
 import type { VouchCredential } from './vc';
@@ -251,8 +251,11 @@ function makeNew(fs: Fs, path: string, text: string): boolean {
   return true;
 }
 
-/** Replace a file whole: write a file beside it, then rename it over. */
-function replace(fs: Fs, path: string, text: string): void {
+/**
+ * Replace a file whole: write a file beside it, then rename it over. Refused
+ * when one of `locks` is not this take's any more, asked just before the rename.
+ */
+function replace(fs: Fs, path: string, text: string, locks: HeldFolder[] = []): void {
   const beside = `${path}.${process.pid}.tmp`;
   try {
     fs.unlinkSync(beside);
@@ -260,6 +263,12 @@ function replace(fs: Fs, path: string, text: string): void {
     // not there
   }
   if (!makeNew(fs, beside, text)) throw new Error(`cannot write ${beside}`);
+  try {
+    for (const lock of locks) lock.stillOurs();
+  } catch (error) {
+    fs.unlinkSync(beside);
+    throw error;
+  }
   fs.renameSync(beside, path);
 }
 
@@ -345,19 +354,19 @@ function holderOf(fs: Fs, lock: string): string {
 }
 
 /**
- * Hold one line's lock file until the returned function lets it go. It waits
+ * Hold one line's lock file until it is released. It waits
  * while the lock changes hands, and gives up only when one holder has kept it
  * for `waitMs`, as the core does: a queue that moves, however long, is
  * waited out.
  */
-function lockLine(fs: Fs, folder: string, waitMs: number): () => void {
+function lockLine(fs: Fs, folder: string, waitMs: number): HeldFolder {
   const lock = pathOf().join(folder, LOCK_NAME);
   const ours = lockText(fs);
   let pause = 1;
   let seen = holderOf(fs, lock);
   let until = Date.now() + waitMs;
   for (;;) {
-    if (makeNew(fs, lock, ours)) return () => letGo(fs, lock, (text) => text === ours);
+    if (makeNew(fs, lock, ours)) return heldBy(fs, lock, ours);
     if (clearIfLeftBehind(fs, lock)) continue;
     const now = holderOf(fs, lock);
     if (now !== seen) {
@@ -527,7 +536,7 @@ export class FileJobStore implements JobStore {
     if (!Array.isArray(takes) || takes.length === 0) throw new Error('the check has nothing for the counter to take');
     const keys = takes.map((t) => (typeof t.keyHex === 'string' ? t.keyHex : ''));
     if (keys.some((k) => !HEX64.test(k))) throw new Error("a take's key is not 64 hex digits");
-    const held: Array<() => void> = [];
+    const held: HeldFolder[] = [];
     let out: JobTaken;
     try {
       for (const key of [...new Set(keys)].sort()) {
@@ -574,6 +583,7 @@ export class FileJobStore implements JobStore {
       out = { answer: step.answer };
       if (step.full !== undefined) out.full = step.full;
       if (step.answer === 'allowed') {
+        for (const lock of held) lock.stillOurs();
         // The approval first: used once, whoever comes first.
         if (typeof step.useApproval === 'string') {
           if (!makeNew(fs, this.at('used', step.useApproval), '')) return { answer: 'need_approval' };
@@ -586,7 +596,7 @@ export class FileJobStore implements JobStore {
         }
         for (const write of step.writes ?? []) {
           const folder = this.at('lines', write.keyHex);
-          replace(fs, pathOf().join(folder, 'count'), JSON.stringify({ n: write.n, total: write.total }));
+          replace(fs, pathOf().join(folder, 'count'), JSON.stringify({ n: write.n, total: write.total }), held);
           if (typeof write.value === 'string') makeNew(fs, pathOf().join(folder, 'v', write.value), '');
         }
         // Cannot happen under the locks; counted already, so refuse.
@@ -597,7 +607,7 @@ export class FileJobStore implements JobStore {
         out.request = step.request;
       }
     } finally {
-      for (const release of held.reverse()) release();
+      for (const lock of held.reverse()) lock.release();
     }
     this.recordMembers(fs, check);
     return out;

@@ -152,6 +152,12 @@ What to know:
   or a count in it goes missing or goes back to an older one while the program runs,
   each payment is refused (`limit_store_unavailable`) until the same file is
   back in place, or the program is started again with the right file.
+- **Do not put an old copy back while programs use the file.** Each program
+  remembers the last count it saw, and refuses a lower one. But when other
+  programs go on spending in the old copy, its count can pass the one a program
+  remembers. That program then goes on from the old copy's total, which is
+  lower than what was really spent. Only someone who can write your file, such
+  as you, can put an old copy back.
 - **One file for every language (new in 5.1.0).** Python keeps its totals in
   the same file as Go, Rust, C++, .NET, Java, Swift and TypeScript, so programs
   in different languages on one computer count against the same limits. The
@@ -162,12 +168,15 @@ What to know:
   to `wait_seconds` (10 by default, at most a day), then is refused with
   `limit_store_unavailable`, as in every language, and changes nothing. A read
   never waits. A program that ended in the middle of a write holds no one up:
-  its lock is cleared by itself. When the lock was made on another computer or
-  in another container, the refusal names the lock file, and you delete it once
-  that program has ended. Every language takes the same wait: `waitSeconds` in
-  TypeScript, Java and Swift, `waitSeconds` as a parameter in .NET,
-  `wait_seconds` in C++, `with_wait_seconds` in Rust and `WithWaitSeconds` in
-  Go.
+  its lock is cleared by itself, also when it ran in another container on the
+  same computer. A lock that a TypeScript program left in another container
+  goes away by itself after 10 minutes, and until then a write is refused. Only
+  when the lock was made on another computer, or in another container on a
+  network folder without file locks, does the refusal ask you to delete the
+  lock file it names, once that program has ended. Every language takes the
+  same wait: `waitSeconds` in TypeScript, Java and Swift, `waitSeconds` as a
+  parameter in .NET, `wait_seconds` in C++, `with_wait_seconds` in Rust and
+  `WithWaitSeconds` in Go.
 - **Budgets from principals you do not know.** The store in memory holds up
   to 100,000 records and 256 MiB. When it is full, a payment is refused with
   `limit_record_full`. It makes room only by dropping the totals of budgets
