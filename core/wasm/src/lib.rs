@@ -3215,15 +3215,21 @@ pub fn issue_credential(request_json: &str) -> Result<String, JsError> {
 /// seed, base64), "replica" (the copy's DID), "action", "target",
 /// "resource", "validSeconds" (default 86400, one day), "credentialStatus"
 /// (a status list entry, so the parent can revoke the grant), "now"
-/// (default: the JavaScript clock)}. Returns the signed grant as a JSON
-/// string; throws on any other member, a missing field, or a copy that has
-/// the parent's own DID. The grant is signed by the parent alone, never
+/// (default: the JavaScript clock), "mldsaSecretKey" and "mldsaPublicKey"
+/// (the parent's ML-DSA key, base64, from generateMldsa), "postQuantum"
+/// (default true: the grant carries both signatures, as every check asks for
+/// by default; false signs with Ed25519 alone)}. Returns the signed grant as
+/// a JSON string; throws on any other member, a missing field or key, or a
+/// copy that has the parent's own DID. The grant is signed by the parent alone, never
 /// under a grant of its own.
 #[wasm_bindgen(js_name = issueReplicaGrant)]
 pub fn issue_replica_grant(request_json: &str) -> Result<String, JsError> {
-    const MEMBERS: [&str; 9] = [
+    const MEMBERS: [&str; 12] = [
         "issuer",
         "ed25519Seed",
+        "mldsaSecretKey",
+        "mldsaPublicKey",
+        "postQuantum",
         "replica",
         "action",
         "target",
@@ -3267,6 +3273,23 @@ fn replica_grant(request: &mut Value, members: &[&str]) -> Result<String, JsErro
     };
     if replica.as_str() == Some(parent.as_str()) {
         return Err(JsError::new("a replica needs a DID of its own"));
+    }
+    match obj.get("postQuantum") {
+        None => {
+            obj.insert("postQuantum".into(), Value::Bool(true));
+        }
+        Some(Value::Bool(_)) => {}
+        Some(_) => return Err(JsError::new("postQuantum must be true or false")),
+    }
+    if obj["postQuantum"] == Value::Bool(true)
+        && ["mldsaSecretKey", "mldsaPublicKey"]
+            .iter()
+            .any(|name| !matches!(obj.get(*name), Some(Value::String(s)) if !s.is_empty()))
+    {
+        return Err(JsError::new(
+            "a replica grant is signed with both keys: give the parent's mldsaSecretKey and \
+             mldsaPublicKey (from generateMldsa), or postQuantum: false to sign with Ed25519 alone",
+        ));
     }
     let mut intent = serde_json::Map::new();
     intent.insert("action".into(), action);

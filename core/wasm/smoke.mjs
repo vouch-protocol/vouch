@@ -1028,7 +1028,7 @@ ok('WASM refuses limits above its ceiling and says why', wasmCeiling.includes('W
   const now = '2026-12-27T10:00:00Z';
   const grantFor = (copy, extra = {}) => JSON.parse(core.issueReplicaGrant(JSON.stringify({
     issuer: parent.did, ed25519Seed: parent.seed, replica: copy.did_key,
-    action: 'read', target: 'crm', resource: 'customers', now, ...extra })));
+    action: 'read', target: 'crm', resource: 'customers', now, postQuantum: false, ...extra })));
   const grants = copies.map((c) => grantFor(c));
   const intent = grants[0].credentialSubject?.intent ?? grants[0].credentialSubject;
   ok('a replica grant names the copy and its parent',
@@ -1060,6 +1060,28 @@ ok('WASM refuses limits above its ceiling and says why', wasmCeiling.includes('W
   ok('a copy needs a DID of its own',
     /own/.test(refusal(() => core.issueReplicaGrant(JSON.stringify({ issuer: parent.did,
       ed25519Seed: parent.seed, replica: parent.did, action: 'read', target: 'crm', resource: 'customers', now }))) ?? ''));
+  // By default both signatures, so the default check allows the copy.
+  const keep = (kp) => ({ postQuantum: true, mldsaSecretKey: kp.secret_b64, mldsaPublicKey: kp.public_b64 });
+  const parentPq = JSON.parse(core.generateMldsa()), copyPq = JSON.parse(core.generateMldsa());
+  const both = JSON.parse(core.issueReplicaGrant(JSON.stringify({ issuer: parent.did, ed25519Seed: parent.seed,
+    mldsaSecretKey: parentPq.secret_b64, mldsaPublicKey: parentPq.public_b64,
+    replica: copies[0].did_key, action: 'read', target: 'crm', resource: 'customers', now })));
+  const mldsaKeys = { [parent.did]: core.encodeMldsaMultikey(parentPq.public_b64),
+    [copies[0].did_key]: core.encodeMldsaMultikey(copyPq.public_b64) };
+  const callUnder = (grant) => JSON.parse(core.issueCredential(JSON.stringify({ issuer: copies[0].did_key,
+    ed25519Seed: copies[0].seed_b64, ...keep(copyPq), intent: read42, now, parentCredential: grant, mldsaKeys })));
+  const byDefault = (cred) => JSON.parse(core.verifyDecision(JSON.stringify({ credential: cred, now,
+    clockSkewSeconds: 30, checkStatus: false, trustedRoot: [parent.did], mldsaKeys })));
+  ok('a replica grant carries both signatures by default', Array.isArray(both.proof) && both.proof.length === 2);
+  ok('the default check allows a copy under it', byDefault(callUnder(both)).valid === true);
+  ok('a grant with one signature is refused when the parent has an ML-DSA key',
+    /delegation_signature_invalid/.test(refusal(() => callUnder(grants[0])) ?? ''));
+  ok('the default check refuses a grant with one signature',
+    byDefault(signAs(copies[0], grants[0], read42)).valid === false);
+  ok('a replica grant asks for the ML-DSA key',
+    /both keys/.test(refusal(() => grantFor(copies[0], { postQuantum: true })) ?? '') &&
+    /both keys/.test(refusal(() => grantFor(copies[0], { postQuantum: undefined })) ?? '') &&
+    /true or false/.test(refusal(() => grantFor(copies[0], { postQuantum: 'no' })) ?? ''));
   ok('a replica grant takes no other member',
     refusal(() => grantFor(copies[0], { parentCredential: grants[1] })) !== null &&
     refusal(() => grantFor(copies[0], { intent: { action: 'everything' } })) !== null);
