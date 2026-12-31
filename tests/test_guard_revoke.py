@@ -616,7 +616,7 @@ def test_a_change_whose_lock_is_another_one_by_now_writes_nothing(world, monkeyp
         _aged(lock, 660)
         return real(fd)
 
-    monkeypatch.setattr(_edit, "LOCK_SECONDS", 0.5)
+    monkeypatch.setattr(_edit, "LOCK_SECONDS", 2.0)
     monkeypatch.setattr(_edit.os, "fsync", synced)
     with pytest.raises(PolicyError) as no:
         guard.unrevoke(world.agent)

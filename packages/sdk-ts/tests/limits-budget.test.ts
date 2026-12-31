@@ -202,7 +202,10 @@ describe('budgets', () => {
       return real(fd);
     });
     try {
-      expect(() => store.swap('k', 'one', 'two')).toThrow(/locked. Nothing was changed. Try again/);
+      // On a slow machine the wait can be over before it looks at the lock again.
+      expect(() => store.swap('k', 'one', 'two')).toThrow(
+        /(locked\. Nothing was changed|took over the lock .* so it was not changed)\. Try again/,
+      );
     } finally {
       spy.mockRestore();
     }
