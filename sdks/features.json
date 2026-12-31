@@ -587,7 +587,7 @@
       },
       "also": [
         "guard_authority_refusal", "AuthorityEpochs.Facts", "AuthorityEpochs.WithoutRevoked",
-        "AuthoritySourceFunc", "AuthoritySourceFunc.Facts"
+        "AuthoritySourceFunc", "AuthoritySourceFunc.Facts", "AuthorityEpochs.require_post_quantum"
       ]
     },
     {
@@ -1479,7 +1479,17 @@
         "mldsaSuiteOfPublic", "ReplicaOptions.postQuantum", "Bool", "GenerateMLDSAKey",
         "MLDSACryptosuite", "ParseMLDSAPrivateKey", "ParseMLDSAPublicKey",
         "AgentIdentity.sign_post_quantum", "AgentIdentity.add_post_quantum_key",
-        "Signer.sign_post_quantum"
+        "Signer.sign_post_quantum", "SecondSignature", "SecondSignature.with_key",
+        "record_proof::ProofRule", "record_proof::ProofRule::both", "record_proof::SecondProof",
+        "record_proof::SecondProof::from_json", "record_proof::SecondProof::to_json",
+        "record_proof::SecondProof::with_key", "record_proof::note_mldsa_key_missing",
+        "record_proof::note_one_signature", "BudgetVerifier.second_signature",
+        "AuditTrail.open_with", "AuditTrail.read_with", "AuditTrail.verify_with",
+        "ReputationLedger.apply_resolution_with", "evaluate_reputation_with",
+        "verify_decision_record_with", "verify_dispute_with", "verify_dispute_resolution_with",
+        "verify_mandate_within_budget_with", "verify_penalty_receipt_with",
+        "verify_reputation_credential_with", "verify_reputation_proof_with",
+        "verify_state_receipt_with", "vouch.crypto.record_proofs.*"
       ]
     },
     {
@@ -1797,7 +1807,8 @@
         "RecordCheck.subject", "ReputationScore", "ReputationScore.decayApplied",
         "ReputationScore.did", "ReputationScore.lastActionAt", "ReputationScore.score",
         "ReputationScore.successRate", "ReputationScore.tier", "ReputationScore.totalActions",
-        "ReputationConfig", "ReputationLedger.receipts(_:)", "ReputationPredicate"
+        "ReputationConfig", "ReputationLedger.receipts(_:)", "ReputationPredicate",
+        "ReputationLedger.require_post_quantum"
       ]
     },
     {

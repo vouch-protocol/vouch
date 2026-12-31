@@ -34,6 +34,7 @@ from collections import OrderedDict
 from datetime import datetime, timedelta, timezone
 from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 
+from vouch.job._owner_proofs import owner_pin, proofs_hold
 from vouch.job._rules import now_text, rule
 from vouch.timefmt import parse_protocol_time
 from vouch.job.store import JobStore
@@ -504,7 +505,7 @@ class VitalsCounter:
             rules = rules.trust_key(did, pin["ed25519"], pin.get("mldsa"))
         return rules.allow("*", resource="job:*/*")
 
-    def owner_rules(self, card: Any, target: str) -> Optional[Any]:
+    def owner_rules(self, card: Any, target: str, *, card_key: bool = True) -> Optional[Any]:
         """The rules that take the card owner's own signed word at
         ``target`` (a read of the card's requests or family, an unfreeze),
         or None when the card is not one whose owner can be checked here.
@@ -514,7 +515,9 @@ class VitalsCounter:
         hold under that key. The post-quantum default stays on, so the word
         of an owner with no ML-DSA key known either way, which carries the
         Ed25519 proof alone, is refused. A known ML-DSA key always needs its
-        proof."""
+        proof. ``card_key=False`` leaves out the key that only the card names:
+        a freeze is lifted under the owner's pinned keys, or the ones in its
+        DID document."""
         from vouch.exceptions import PolicyError
         from vouch.policy import Rules
 
@@ -523,15 +526,13 @@ class VitalsCounter:
         owner = _issuer(card)
         if not isinstance(owner, str) or owner not in self._owners:
             return None
-        pin = self._owner_keys.get(owner)
-        named = (_job_of(card) or {}).get("mldsaPublicKey")
-        if pin is None and isinstance(named, str) and owner.startswith("did:key:"):
-            pin = {"ed25519": owner[len("did:key:") :], "mldsa": named}
+        pin = owner_pin(owner, self._owner_keys, card if card_key else None)
         try:
             rules = Rules(target=target, issuers=[owner])
             if pin is not None:
                 rules = rules.trust_key(owner, pin["ed25519"], pin.get("mldsa"))
-            if not _card_holds(card, rules.policy()):
+            strict = rules.policy().credential.require_post_quantum
+            if not proofs_hold(card, owner, pin, strict):
                 return None
         except (PolicyError, ValueError, TypeError):
             return None
@@ -1201,37 +1202,6 @@ def _one_per_line(waiting: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
         else:
             mine["count"] += 1
     return out
-
-
-def _card_holds(card: Mapping[str, Any], policy: Any) -> bool:
-    """True when the card's own proofs hold under the keys ``policy`` pins
-    (the owner's), and under its post-quantum rule. Its dates do not matter
-    here: it is checked at the time it starts."""
-    from vouch.verifier import Verifier
-
-    try:
-        moment = parse_protocol_time(card.get("validFrom"))  # type: ignore[arg-type]
-    except (TypeError, ValueError):
-        return False
-    pins = policy.trust.keys
-
-    def finder(suite: str) -> Callable[[str], Any]:
-        return lambda did: getattr(pins[did], suite) if did in pins else None
-
-    outcome = Verifier.verify(
-        dict(card),
-        as_grant=True,
-        check_status=False,
-        allow_did_resolution=True,
-        key_resolver=finder("ed25519"),
-        mldsa_key_resolver=finder("mldsa"),
-        slhdsa128_key_resolver=finder("slhdsa128"),
-        require_pinned_did_key=False,
-        replay_store=False,
-        now=moment,
-        require_post_quantum=policy.credential.require_post_quantum,
-    )
-    return bool(outcome.valid)
 
 
 def _owner_pins(

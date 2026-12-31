@@ -1,7 +1,8 @@
 //! What every signed record of the accountability rules shares: who signs it,
 //! how a key is given, and how a signed record is handed back.
 //!
-//! A signer is `{"did", "verificationMethod", "created", "seed"}`:
+//! A signer is `{"did", "verificationMethod", "created", "seed",
+//! "mldsaSecretKey", "mldsaPublicKey", "postQuantum"}`:
 //!
 //! - `verificationMethod` must name a key of `did`. Left out, it is the name
 //!   the DID's Ed25519 key goes by: `<did>#key-1`, or for a did:key the key
@@ -11,6 +12,16 @@
 //! - `seed` is the 32-byte Ed25519 seed in standard base64. For a did:key it
 //!   must be the key the DID holds. With no seed the record comes back
 //!   unsigned, for the host to sign, and `signed` is false.
+//! - `mldsaSecretKey` and `mldsaPublicKey` (standard base64) are the ML-DSA
+//!   key pair. With them, or with `postQuantum` true, the record carries two
+//!   proofs, one made with each key. With neither it carries the Ed25519
+//!   proof alone. `postQuantum` true with no key pair is refused.
+//!
+//! A check takes the signer's Ed25519 key, and its ML-DSA key
+//! (`mldsaPublicKey`, a "u" Multikey) when the caller pins it or reads it from
+//! the signer's DID document. A key that only the record names is no key.
+//! `requirePostQuantum` says what is asked of the ML-DSA proof
+//! ([`crate::record_proof::SecondProof`]). [`record_problem`] is the one check.
 //!
 //! A signed record is checked again before it is handed back, and comes back
 //! as `{"document": text, "signed"}`. The text is the record's JSON, so no
@@ -27,6 +38,12 @@ use serde_json::{json, Map, Value};
 use zeroize::Zeroizing;
 
 use crate::error::Result;
+use crate::pq::MlDsaKeyPair;
+pub(crate) use crate::record_proof::{
+    did_key_allows, method_names_party, names_party, pin_keys, proofs, record_problem,
+    signature_problem, ProofProblem, ProofRule, SecondProof, MLDSA_KEY_MISSING,
+    POST_QUANTUM_REQUIRED,
+};
 use crate::rule_request::{object, present, refused};
 
 /// An Ed25519 public key under the strict rules, from any of the forms the
@@ -68,12 +85,6 @@ impl Key {
             Key::Unusable => None,
         }
     }
-
-    /// The raw bytes, or none at all for a key that cannot be used, for a
-    /// check that takes a slice: nothing verifies under an empty key.
-    pub(crate) fn bytes(&self) -> &[u8] {
-        self.raw().map_or(&[], |raw| raw.as_slice())
-    }
 }
 
 /// A key member that may be left out (absent or null is None).
@@ -90,15 +101,60 @@ pub(crate) fn required_key(request: &Map<String, Value>, name: &str) -> Result<K
     })
 }
 
-/// True unless `did` is a did:key whose own key is not `key`. A did:key holds
-/// its one key, so no other key signs for it.
-pub(crate) fn did_key_allows(did: &str, key: &[u8]) -> bool {
-    if !did.starts_with("did:key:") {
-        return true;
+/// The keys a checking request gives for one signer: the Ed25519 key, the
+/// ML-DSA key beside it, and what is asked of the second proof.
+pub(crate) struct SignerKeys {
+    pub(crate) ed25519: Option<[u8; 32]>,
+    pub(crate) mldsa: Option<Vec<u8>>,
+    pub(crate) second: SecondProof,
+}
+
+impl SignerKeys {
+    /// The members `key` (an Ed25519 key a check needs), `mldsa` (an ML-DSA
+    /// Multikey, or left out) and `requirePostQuantum`.
+    pub(crate) fn required(
+        request: &Map<String, Value>,
+        key: &str,
+        mldsa: &str,
+    ) -> Result<SignerKeys> {
+        Ok(SignerKeys {
+            ed25519: required_raw_key(request, key)?,
+            mldsa: crate::hybrid::mldsa_public_member(request.get(mldsa), mldsa)?,
+            second: SecondProof::from_json(request.get("requirePostQuantum"))?,
+        })
     }
-    crate::authority_state::did_key_ed25519(did)
-        .filter(|raw| crate::keys::strict_verifying_key(raw).is_ok())
-        .is_some_and(|raw| raw.as_slice() == key)
+
+    /// [`SignerKeys::required`] for a signer that may be left out. An ML-DSA
+    /// key with no Ed25519 key beside it is an error: it would check nothing.
+    pub(crate) fn optional(
+        request: &Map<String, Value>,
+        key: &str,
+        mldsa: &str,
+    ) -> Result<Option<SignerKeys>> {
+        if present(request, key).is_some() {
+            return SignerKeys::required(request, key, mldsa).map(Some);
+        }
+        if present(request, mldsa).is_some() {
+            return Err(refused(format!("{mldsa} needs {key} beside it")));
+        }
+        Ok(None)
+    }
+
+    /// Whether `record` is signed by `party` with these keys.
+    pub(crate) fn hold(&self, record: &Value, party: Option<&str>) -> bool {
+        record_problem(record, party, self.ed25519.as_ref(), self.rule()).is_none()
+    }
+
+    /// The raw Ed25519 key, or no bytes for one that cannot be used, for a
+    /// check that takes a slice: nothing verifies under an empty key.
+    pub(crate) fn bytes(&self) -> &[u8] {
+        self.ed25519.as_ref().map_or(&[], |raw| raw.as_slice())
+    }
+
+    /// The post-quantum side of the check.
+    pub(crate) fn rule(&self) -> ProofRule<'_> {
+        self.second.with_key(self.mldsa.as_deref())
+    }
 }
 
 /// Whether `created` must be given.
@@ -115,6 +171,9 @@ pub(crate) struct Signer {
     pub(crate) verification_method: String,
     pub(crate) created: Option<String>,
     pub(crate) seed: Option<Zeroizing<Vec<u8>>>,
+    /// The ML-DSA key pair of the second proof. None signs with the Ed25519
+    /// key alone.
+    pub(crate) mldsa: Option<MlDsaKeyPair>,
 }
 
 fn signer_text(signer: &Map<String, Value>, name: &str) -> Result<String> {
@@ -127,15 +186,29 @@ fn signer_text(signer: &Map<String, Value>, name: &str) -> Result<String> {
 /// The `signer` member of a request, checked by [`Signer::new`].
 pub(crate) fn signer_member(request: &Map<String, Value>, created: Created) -> Result<Signer> {
     let given = present(request, "signer").ok_or_else(|| {
-        refused("signer is required: {\"did\", \"verificationMethod\", \"created\", \"seed\"}")
+        refused(
+            "signer is required: {\"did\", \"verificationMethod\", \"created\", \"seed\", \
+             \"mldsaSecretKey\", \"mldsaPublicKey\", \"postQuantum\"}",
+        )
     })?;
-    let signer =
-        object(given, &["did", "verificationMethod", "created", "seed"]).map_err(|_| {
-            refused(
-                "signer must be an object with did, verificationMethod, created and seed, and \
-             nothing else",
-            )
-        })?;
+    let signer = object(
+        given,
+        &[
+            "did",
+            "verificationMethod",
+            "created",
+            "seed",
+            "mldsaSecretKey",
+            "mldsaPublicKey",
+            "postQuantum",
+        ],
+    )
+    .map_err(|_| {
+        refused(
+            "signer must be an object with did, verificationMethod, created, seed, \
+             mldsaSecretKey, mldsaPublicKey and postQuantum, and nothing else",
+        )
+    })?;
     let did = signer_text(signer, "did")?;
     let verification_method = match present(signer, "verificationMethod") {
         None => None,
@@ -157,7 +230,8 @@ pub(crate) fn signer_member(request: &Map<String, Value>, created: Created) -> R
         }
         Some(_) => return Err(refused("signer.seed must be standard base64 or null")),
     };
-    Signer::new(did, verification_method, created, seed)
+    let mldsa = crate::hybrid::optional_record_signer(given, seed.is_some())?;
+    Signer::new(did, verification_method, created, seed, mldsa)
 }
 
 impl Signer {
@@ -170,6 +244,7 @@ impl Signer {
         verification_method: Option<String>,
         created: Option<String>,
         seed: Option<Zeroizing<Vec<u8>>>,
+        mldsa: Option<MlDsaKeyPair>,
     ) -> Result<Signer> {
         if did.is_empty() {
             return Err(refused("signer.did must not be empty"));
@@ -200,6 +275,7 @@ impl Signer {
             verification_method,
             created,
             seed,
+            mldsa,
         })
     }
 
@@ -216,11 +292,12 @@ impl Signer {
         }
     }
 
-    /// The record with its proof when there is a seed, and whether it is
-    /// signed. The record is checked again before it is handed back: it
+    /// The record with its proofs when there is a seed, and whether it is
+    /// signed: the Ed25519 proof, and the ML-DSA proof beside it when there
+    /// is an ML-DSA key. The record is checked again before it is handed back: it
     /// nests no deeper than the strict reader takes
     /// ([`crate::rule_request::MAX_NESTING`]), its text reads back strictly
-    /// as the same record, and the proof on what was read back verifies.
+    /// as the same record, and each proof on what was read back verifies.
     /// Anything else is refused.
     pub(crate) fn sign(&self, record: Value) -> Result<(Value, bool)> {
         if !record.is_object() {
@@ -239,16 +316,18 @@ impl Signer {
             .created
             .as_deref()
             .ok_or_else(|| refused("signer.created is required"))?;
-        let options =
-            crate::data_integrity::BuildProofOptions::new(&self.verification_method, created);
-        let proof = crate::data_integrity::build_proof(&record, seed, &options)?;
-        let mut record = record;
-        if let Value::Object(fields) = &mut record {
-            fields.insert("proof".into(), proof);
-        }
+        let record = crate::hybrid::sign_record(
+            &record,
+            seed,
+            &self.verification_method,
+            self.mldsa.as_ref(),
+            created,
+        )?;
         let back = reads_back(&record)?;
         let pair = crate::keys::Ed25519KeyPair::from_seed_slice(seed)?;
-        if !crate::proof_json::verify_eddsa(&back, &pair.public_key())? {
+        let mldsa = self.mldsa.as_ref().map(MlDsaKeyPair::public_key);
+        let rule = SecondProof::ByKey.with_key(mldsa.as_deref());
+        if signature_problem(&back, &self.did, &pair.public_key(), rule).is_some() {
             return Err(refused("the record's proof does not verify"));
         }
         Ok((record, true))

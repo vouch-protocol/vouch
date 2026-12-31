@@ -21,11 +21,10 @@ use alloc::collections::BTreeMap;
 
 use serde_json::{json, Map, Value};
 
-use crate::credentials::{
-    proof_bound_to_issuer, verify_temporal, VerifyResult, VC_CONTEXT_V2, VC_TYPE, VOUCH_CONTEXT_V1,
-};
+use crate::credentials::{verify_temporal, VerifyResult, VC_CONTEXT_V2, VC_TYPE, VOUCH_CONTEXT_V1};
 use crate::data_integrity::{self, BuildProofOptions};
 use crate::error::{CoreError, Result};
+use crate::record_proof::{pin_keys, record_problem, ProofProblem, ProofRule, SecondProof};
 
 mod live_cosign;
 pub use live_cosign::{
@@ -148,6 +147,25 @@ pub fn sign_authority_state(
 ) -> Result<Value> {
     let cred = build_authority_state(opts)?;
     data_integrity::sign(&cred, raw_private_seed, proof_opts)
+}
+
+/// [`sign_authority_state`] with the ML-DSA proof beside the Ed25519 one. A
+/// verifier needs the issuer's ML-DSA key to check it.
+pub fn sign_authority_state_with(
+    opts: &BuildAuthorityStateOptions,
+    raw_private_seed: &[u8],
+    verification_method: &str,
+    mldsa: &crate::pq::MlDsaKeyPair,
+    created: &str,
+) -> Result<Value> {
+    let cred = build_authority_state(opts)?;
+    crate::hybrid::sign_record(
+        &cred,
+        raw_private_seed,
+        verification_method,
+        Some(mldsa),
+        created,
+    )
 }
 
 /// The largest epoch every language binding can hold exactly (2^53 - 1).
@@ -315,14 +333,33 @@ pub(crate) fn authority_issuer(credential: &Value) -> Option<&str> {
 /// window. Same shape as `credentials::verify`: proof and time are reported
 /// separately so "bad signature" is distinguished from "expired".
 ///
-/// `proof_valid` also requires the proof to be bound to the issuer: a single
-/// proof object with proofPurpose "assertionMethod" and a verificationMethod
+/// `proof_valid` also requires each proof to be bound to the issuer:
+/// proofPurpose "assertionMethod" and a verificationMethod
 /// of the issuer's DID, the issuer being a string. A credential whose
 /// validFrom or validUntil is not a string, whose subject is not an object,
 /// or whose epoch or status is malformed is refused with an error.
 pub fn verify(
     credential: &Value,
     raw_public_key: &[u8],
+    now_iso: &str,
+    clock_skew_seconds: i64,
+) -> Result<VerifyResult> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential);
+    let rule = ProofRule::default();
+    verify_with(
+        credential,
+        raw_public_key,
+        rule,
+        now_iso,
+        clock_skew_seconds,
+    )
+}
+
+/// [`verify`] with what is asked of the credential's ML-DSA proof.
+pub fn verify_with(
+    credential: &Value,
+    raw_public_key: &[u8],
+    rule: ProofRule<'_>,
     now_iso: &str,
     clock_skew_seconds: i64,
 ) -> Result<VerifyResult> {
@@ -341,18 +378,29 @@ pub fn verify(
             "credential is not an AuthorityState".into(),
         ));
     }
-    let signature_valid = data_integrity::verify_proof(credential, raw_public_key)?;
-    let bound = match (authority_issuer(credential), credential.get("proof")) {
-        (Some(issuer), Some(proof)) => proof_bound_to_issuer(proof, issuer),
-        _ => false,
-    };
     // A did:key names its own key: nothing else can sign for it, whatever key
     // the caller passed.
-    let own_key = match authority_issuer(credential) {
-        Some(issuer) if issuer.starts_with("did:key:") => {
-            did_key_ed25519(issuer).as_deref() == Some(raw_public_key)
+    let key = <&[u8; 32]>::try_from(raw_public_key).ok();
+    let issuer = authority_issuer(credential);
+    let proof_valid = match record_problem(credential, issuer, key, rule) {
+        None => true,
+        // One proof, and nothing asks for a second: the proof's own check
+        // says what is wrong with it.
+        Some(_) if !rule.needs_both() && !credential.get("proof").is_some_and(Value::is_array) => {
+            data_integrity::verify_proof(credential, raw_public_key)?;
+            false
         }
-        _ => true,
+        Some(ProofProblem::MldsaKeyMissing) => {
+            return Err(CoreError::Json(
+                crate::record_proof::note_mldsa_key_missing(issuer.unwrap_or_default()),
+            ))
+        }
+        Some(ProofProblem::Missing | ProofProblem::Malformed | ProofProblem::WeakKey) => {
+            return Err(CoreError::Json(
+                "the credential has no proof that can be checked with this key".into(),
+            ))
+        }
+        Some(_) => false,
     };
     // The shape the reference enforces at verify time.
     if !credential
@@ -372,7 +420,7 @@ pub fn verify(
     crate::time::parse_protocol_time_ns(now_iso)?;
     let time_valid = verify_temporal(credential, now_iso, clock_skew_seconds).unwrap_or(false);
     Ok(VerifyResult {
-        proof_valid: signature_valid && bound && own_key,
+        proof_valid,
         time_valid,
         // An AuthorityState credential carries no delegation chain.
         chain_valid: true,
@@ -528,6 +576,20 @@ fn empty_trusted_authorities() -> CoreError {
     CoreError::Json(EMPTY_TRUSTED_AUTHORITIES.into())
 }
 
+/// The keys one trusted authority signs with.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AuthorityKeys {
+    /// The raw Ed25519 key.
+    pub ed25519: Vec<u8>,
+    /// The raw ML-DSA key, when the verifier knows it. A state with both
+    /// proofs is refused without it.
+    pub mldsa: Option<Vec<u8>>,
+}
+
+/// One trusted authority as a caller names it: its DID, its raw Ed25519 key
+/// (None for a did:key), and its raw ML-DSA key when it is known.
+pub type AuthorityEntry = (String, Option<Vec<u8>>, Option<Vec<u8>>);
+
 /// Normalise trusted authorities to {authority DID: Ed25519 key}.
 ///
 /// Each entry is a DID and an optional raw key. A did:key entry with no key
@@ -538,11 +600,40 @@ fn empty_trusted_authorities() -> CoreError {
 pub fn trusted_authority_keys(
     entries: &[(String, Option<Vec<u8>>)],
 ) -> Result<BTreeMap<String, Vec<u8>>> {
+    let entries: Vec<AuthorityEntry> = entries
+        .iter()
+        .map(|(did, key)| (did.clone(), key.clone(), None))
+        .collect();
+    Ok(ed25519_keys(trusted_authority_pins(&entries)?))
+}
+
+fn ed25519_keys(pins: BTreeMap<String, AuthorityKeys>) -> BTreeMap<String, Vec<u8>> {
+    pins.into_iter().map(|(did, k)| (did, k.ed25519)).collect()
+}
+
+/// Trusted authorities whose Ed25519 keys alone are known, as pins.
+fn without_mldsa(keys: &BTreeMap<String, Vec<u8>>) -> BTreeMap<String, AuthorityKeys> {
+    keys.iter()
+        .map(|(did, key)| {
+            let keys = AuthorityKeys {
+                ed25519: key.clone(),
+                mldsa: None,
+            };
+            (did.clone(), keys)
+        })
+        .collect()
+}
+
+/// [`trusted_authority_keys`] with each authority's ML-DSA key beside its
+/// Ed25519 key ([`AuthorityEntry`]).
+pub fn trusted_authority_pins(
+    entries: &[AuthorityEntry],
+) -> Result<BTreeMap<String, AuthorityKeys>> {
     if entries.is_empty() {
         return Err(empty_trusted_authorities());
     }
     let mut out = BTreeMap::new();
-    for (did, key) in entries {
+    for (did, key, mldsa) in entries {
         if !did.starts_with("did:") {
             return Err(CoreError::Json(format!(
                 "trusted authority {did:?} is not a DID"
@@ -572,7 +663,20 @@ pub fn trusted_authority_keys(
                 )));
             }
         }
-        out.insert(did.clone(), resolved);
+        if let Some(mldsa) = mldsa {
+            if crate::pq::MlDsaLevel::of_public_len(mldsa.len()).is_none() {
+                return Err(CoreError::Json(format!(
+                    "trusted authority {did}: no usable ML-DSA key"
+                )));
+            }
+        }
+        out.insert(
+            did.clone(),
+            AuthorityKeys {
+                ed25519: resolved,
+                mldsa: mldsa.clone(),
+            },
+        );
     }
     Ok(out)
 }
@@ -612,11 +716,22 @@ impl AuthorityStatePassport {
 /// [`trusted_authority_keys`].
 pub fn trusted_authorities_from_json(value: &Value) -> Result<BTreeMap<String, Vec<u8>>> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); value);
+    Ok(ed25519_keys(trusted_authority_pins_from_json(value)?))
+}
+
+/// [`trusted_authorities_from_json`] where a value may also name both keys of
+/// an authority: `{"ed25519": base64 raw key, or null for a did:key, "mldsa":
+/// "u" Multikey}`.
+pub fn trusted_authority_pins_from_json(value: &Value) -> Result<BTreeMap<String, AuthorityKeys>> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); value);
     use base64::{engine::general_purpose::STANDARD, Engine};
-    let mut entries: Vec<(String, Option<Vec<u8>>)> = Vec::new();
+    let mut entries: Vec<AuthorityEntry> = Vec::new();
     match value {
         Value::Object(map) => {
-            for (did, key) in map {
+            for (did, given) in map {
+                let (key, mldsa) = pin_keys(given).ok_or_else(|| {
+                    CoreError::Json(format!("trusted authority {did}: no usable ML-DSA key"))
+                })?;
                 let key = match key {
                     Value::Null => None,
                     Value::String(k) => Some(STANDARD.decode(k).map_err(|_| {
@@ -628,7 +743,7 @@ pub fn trusted_authorities_from_json(value: &Value) -> Result<BTreeMap<String, V
                         )))
                     }
                 };
-                entries.push((did.clone(), key));
+                entries.push((did.clone(), key, mldsa));
             }
         }
         Value::Array(list) => {
@@ -636,7 +751,7 @@ pub fn trusted_authorities_from_json(value: &Value) -> Result<BTreeMap<String, V
                 let Some(did) = did.as_str() else {
                     return Err(CoreError::Json("trusted authorities must be DIDs".into()));
                 };
-                entries.push((did.to_string(), None));
+                entries.push((did.to_string(), None, None));
             }
         }
         _ => {
@@ -645,7 +760,7 @@ pub fn trusted_authorities_from_json(value: &Value) -> Result<BTreeMap<String, V
             ))
         }
     }
-    trusted_authority_keys(&entries)
+    trusted_authority_pins(&entries)
 }
 
 /// A live pass's authority record as JSON ({digest, epoch, status, issuer}), or
@@ -676,7 +791,9 @@ pub fn live_pass_authority_json(live_pass: &Value) -> Value {
 ///   names.
 ///
 /// A did:key issuer's state verifies only under its own key, whatever key is
-/// passed. Returns the passport, or None for any refusal (however malformed
+/// passed.
+///
+/// Returns the passport, or None for any refusal (however malformed
 /// the credential). Errors when `clock_skew_seconds` is not 0 to 120, and
 /// when `trusted_authorities` is an empty map (a configuration error).
 pub fn verify_authority_state_bound(
@@ -684,6 +801,30 @@ pub fn verify_authority_state_bound(
     public_key: Option<&[u8]>,
     trusted_authorities: Option<&BTreeMap<String, Vec<u8>>>,
     issuer_did: Option<&str>,
+    now_iso: &str,
+    clock_skew_seconds: i64,
+) -> Result<Option<AuthorityStatePassport>> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential);
+    verify_authority_state_bound_with(
+        credential,
+        public_key,
+        trusted_authorities.map(without_mldsa).as_ref(),
+        issuer_did,
+        ProofRule::default(),
+        now_iso,
+        clock_skew_seconds,
+    )
+}
+
+/// [`verify_authority_state_bound`] with what is asked of the state's ML-DSA
+/// proof. With trusted authorities, the ML-DSA key is the authority's own
+/// ([`AuthorityKeys`]), never `rule`'s.
+pub fn verify_authority_state_bound_with(
+    credential: &Value,
+    public_key: Option<&[u8]>,
+    trusted_authorities: Option<&BTreeMap<String, AuthorityKeys>>,
+    issuer_did: Option<&str>,
+    rule: ProofRule<'_>,
     now_iso: &str,
     clock_skew_seconds: i64,
 ) -> Result<Option<AuthorityStatePassport>> {
@@ -701,11 +842,13 @@ pub fn verify_authority_state_bound(
     if issuer_did.is_some_and(|expected| expected != claimed) {
         return Ok(None);
     }
+    let mut rule = rule;
     let key: Vec<u8> = if let Some(trusted) = trusted_authorities {
-        match trusted.get(claimed) {
-            Some(k) => k.clone(),
-            None => return Ok(None),
-        }
+        let Some(keys) = trusted.get(claimed) else {
+            return Ok(None);
+        };
+        rule.mldsa_public = keys.mldsa.as_deref();
+        keys.ed25519.clone()
     } else if let Some(k) = public_key {
         k.to_vec()
     } else {
@@ -714,7 +857,7 @@ pub fn verify_authority_state_bound(
             None => return Ok(None),
         }
     };
-    let Ok(result) = verify(credential, &key, now_iso, clock_skew_seconds) else {
+    let Ok(result) = verify_with(credential, &key, rule, now_iso, clock_skew_seconds) else {
         return Ok(None);
     };
     if !result.is_valid() {
@@ -758,6 +901,28 @@ pub fn verify_authority_state_bound_text(
     now_iso: &str,
     clock_skew_seconds: i64,
 ) -> Result<Option<AuthorityStatePassport>> {
+    verify_authority_state_bound_text_with(
+        credential_text,
+        public_key,
+        trusted_authorities.map(without_mldsa).as_ref(),
+        issuer_did,
+        ProofRule::default(),
+        now_iso,
+        clock_skew_seconds,
+    )
+}
+
+/// [`verify_authority_state_bound_with`] on JSON text, as
+/// [`verify_authority_state_bound_text`] reads it.
+pub fn verify_authority_state_bound_text_with(
+    credential_text: &str,
+    public_key: Option<&[u8]>,
+    trusted_authorities: Option<&BTreeMap<String, AuthorityKeys>>,
+    issuer_did: Option<&str>,
+    rule: ProofRule<'_>,
+    now_iso: &str,
+    clock_skew_seconds: i64,
+) -> Result<Option<AuthorityStatePassport>> {
     crate::time::check_clock_skew(clock_skew_seconds)?;
     if trusted_authorities.is_some_and(BTreeMap::is_empty) {
         return Err(empty_trusted_authorities());
@@ -765,11 +930,12 @@ pub fn verify_authority_state_bound_text(
     let Ok(credential) = parse_authority_state_text(credential_text) else {
         return Ok(None);
     };
-    verify_authority_state_bound(
+    verify_authority_state_bound_with(
         &credential,
         public_key,
         trusted_authorities,
         issuer_did,
+        rule,
         now_iso,
         clock_skew_seconds,
     )
@@ -871,6 +1037,29 @@ pub fn check_attached_authority_state(
     clock_skew_seconds: i64,
 ) -> Result<core::result::Result<AuthorityStatePassport, &'static str>> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); state, live_pass);
+    check_attached_authority_state_with(
+        state,
+        &without_mldsa(trusted_authorities),
+        live_pass,
+        caller,
+        SecondProof::ByKey,
+        now_iso,
+        clock_skew_seconds,
+    )
+}
+
+/// [`check_attached_authority_state`] with what is asked of the state's
+/// ML-DSA proof, which the authority's own ML-DSA key checks.
+pub fn check_attached_authority_state_with(
+    state: Option<&Value>,
+    trusted_authorities: &BTreeMap<String, AuthorityKeys>,
+    live_pass: Option<&Value>,
+    caller: Option<&str>,
+    second: SecondProof,
+    now_iso: &str,
+    clock_skew_seconds: i64,
+) -> Result<core::result::Result<AuthorityStatePassport, &'static str>> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); state, live_pass);
     crate::time::check_clock_skew(clock_skew_seconds)?;
     if trusted_authorities.is_empty() {
         return Err(empty_trusted_authorities());
@@ -882,11 +1071,12 @@ pub fn check_attached_authority_state(
     else {
         return Ok(Err(AUTHORITY_ISSUER_UNTRUSTED));
     };
-    let passport = verify_authority_state_bound(
+    let passport = verify_authority_state_bound_with(
         state,
         None,
         Some(trusted_authorities),
         None,
+        second.with_key(None),
         now_iso,
         clock_skew_seconds,
     )?;
@@ -915,6 +1105,28 @@ pub fn check_attached_authority_state_text(
     clock_skew_seconds: i64,
 ) -> Result<core::result::Result<AuthorityStatePassport, &'static str>> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); live_pass);
+    check_attached_authority_state_text_with(
+        state_text,
+        &without_mldsa(trusted_authorities),
+        live_pass,
+        caller,
+        SecondProof::ByKey,
+        now_iso,
+        clock_skew_seconds,
+    )
+}
+
+/// [`check_attached_authority_state_with`] with the state as JSON text.
+pub fn check_attached_authority_state_text_with(
+    state_text: Option<&str>,
+    trusted_authorities: &BTreeMap<String, AuthorityKeys>,
+    live_pass: Option<&Value>,
+    caller: Option<&str>,
+    second: SecondProof,
+    now_iso: &str,
+    clock_skew_seconds: i64,
+) -> Result<core::result::Result<AuthorityStatePassport, &'static str>> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); live_pass);
     crate::time::check_clock_skew(clock_skew_seconds)?;
     if trusted_authorities.is_empty() {
         return Err(empty_trusted_authorities());
@@ -926,11 +1138,12 @@ pub fn check_attached_authority_state_text(
             Err(_) => return Ok(Err(AUTHORITY_STATE_MISSING)),
         },
     };
-    check_attached_authority_state(
+    check_attached_authority_state_with(
         parsed.as_ref(),
         trusted_authorities,
         live_pass,
         caller,
+        second,
         now_iso,
         clock_skew_seconds,
     )
@@ -1245,7 +1458,10 @@ pub fn rules_json(req: &Value) -> Result<Value> {
                 None | Some(Value::Null) => 30,
                 Some(v) => crate::time::clock_skew_from_json(v)?,
             };
-            let r = verify(&parse(&cred_text)?, &key, &text("now"), skew)?;
+            let mldsa = crate::hybrid::mldsa_public_of(req, "mldsaPublicKey")?;
+            let rule =
+                SecondProof::from_json(req.get("requirePostQuantum"))?.with_key(mldsa.as_deref());
+            let r = verify_with(&parse(&cred_text)?, &key, rule, &text("now"), skew)?;
             Ok(
                 json!({"proofValid": r.proof_valid, "timeValid": r.time_valid, "valid": r.is_valid()}),
             )

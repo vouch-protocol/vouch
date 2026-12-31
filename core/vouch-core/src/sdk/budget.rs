@@ -40,9 +40,10 @@ use std::time::SystemTime;
 use serde_json::{json, Map, Value};
 
 use super::limits::{
-    allowed, default_limit_store, must_allow, reasons_of, rule, run, taken, time_text, with_proof,
+    allowed, default_limit_store, must_allow, reasons_of, rule, run, taken, time_text, with_proofs,
     LimitStore, RecordSigner,
 };
+use super::second_signature::{note, SecondSignature};
 use crate::error::Result;
 
 /// The limits of a new budget. Each limit is decimal text, and only the ones
@@ -75,6 +76,7 @@ impl<'a> NewBudget<'a> {
 }
 
 /// A budget credential signed by `issuer`, as JSON text.
+/// [`BothSignatures`](super::limits::BothSignatures) signs it with both keys.
 pub fn build_budget_credential(
     issuer: &dyn RecordSigner,
     budget: &NewBudget,
@@ -106,7 +108,7 @@ pub fn build_budget_credential(
         request["validSeconds"] = json!(seconds);
     }
     let unsigned = taken(rule(&request)?, "credential")?;
-    Ok(with_proof(issuer, unsigned, now)?.to_string())
+    Ok(with_proofs(issuer, unsigned, now)?.to_string())
 }
 
 /// One payment.
@@ -159,6 +161,15 @@ pub struct BudgetVerdict {
 }
 
 impl BudgetVerdict {
+    /// Say in the log what the check of the budget's signatures left open.
+    fn noted(&self, credential: &str, require_post_quantum: Option<bool>) {
+        if let Ok(credential) = crate::authority_state::parse_json_no_duplicates(credential) {
+            let why = self.reasons.join(", ");
+            let why = (!self.allowed).then_some(why.as_str());
+            note(&credential, require_post_quantum, why);
+        }
+    }
+
     fn read(answer: Value) -> Result<Self> {
         Ok(BudgetVerdict {
             allowed: allowed(&answer),
@@ -173,6 +184,8 @@ impl BudgetVerdict {
 pub struct BudgetVerifier {
     credential: String,
     public_key: String,
+    mldsa_public_key: Option<String>,
+    require_post_quantum: Option<bool>,
     agent_did: String,
     issuer_did: Option<String>,
     store: Arc<dyn LimitStore>,
@@ -186,6 +199,8 @@ impl BudgetVerifier {
         BudgetVerifier {
             credential: credential.into(),
             public_key: public_key.into(),
+            mldsa_public_key: None,
+            require_post_quantum: None,
             agent_did: agent_did.into(),
             issuer_did: None,
             store: default_limit_store(),
@@ -205,11 +220,21 @@ impl BudgetVerifier {
         self
     }
 
+    /// The issuer's ML-DSA key, or what else to ask of the budget's second
+    /// signature.
+    pub fn second_signature(mut self, second: SecondSignature) -> Self {
+        self.mldsa_public_key = second.mldsa_public_key.map(str::to_owned);
+        self.require_post_quantum = second.require_post_quantum;
+        self
+    }
+
     fn request(&self, name: &str, now: Option<SystemTime>) -> Result<Value> {
         let mut request = json!({
             "fn": name,
             "credential": self.credential,
             "publicKey": self.public_key,
+            "mldsaPublicKey": self.mldsa_public_key,
+            "requirePostQuantum": self.require_post_quantum,
             "agentDid": self.agent_did,
             "now": time_text(now)?,
         });
@@ -226,7 +251,9 @@ impl BudgetVerifier {
             ("currency", payment.currency),
             ("scope", payment.scope),
         ]);
-        BudgetVerdict::read(run(&*self.store, request)?)
+        let verdict = BudgetVerdict::read(run(&*self.store, request)?)?;
+        verdict.noted(&self.credential, self.require_post_quantum);
+        Ok(verdict)
     }
 
     /// Whether a payment would be allowed. Nothing is counted: use
@@ -267,6 +294,29 @@ pub fn verify_mandate_within_budget(
     now: Option<SystemTime>,
     scope: Option<&str>,
 ) -> Result<BudgetVerdict> {
+    let second = SecondSignature::default();
+    verify_mandate_within_budget_with(
+        credential,
+        mandate,
+        budget_public_key,
+        agent_did,
+        now,
+        scope,
+        second,
+    )
+}
+
+/// [`verify_mandate_within_budget`] with what is asked of the budget's second
+/// signature.
+pub fn verify_mandate_within_budget_with(
+    credential: &str,
+    mandate: &Value,
+    budget_public_key: &str,
+    agent_did: &str,
+    now: Option<SystemTime>,
+    scope: Option<&str>,
+    second: SecondSignature,
+) -> Result<BudgetVerdict> {
     let mut request = json!({
         "fn": "budget.mandate",
         "credential": credential,
@@ -275,10 +325,13 @@ pub fn verify_mandate_within_budget(
         "agentDid": agent_did,
         "now": time_text(now)?,
     });
+    second.put_in(&mut request);
     if let Some(scope) = scope {
         request["scope"] = json!(scope);
     }
-    BudgetVerdict::read(rule(&request)?)
+    let verdict = BudgetVerdict::read(rule(&request)?)?;
+    verdict.noted(credential, second.require_post_quantum);
+    Ok(verdict)
 }
 
 #[cfg(test)]

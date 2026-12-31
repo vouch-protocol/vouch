@@ -701,7 +701,9 @@ class HeartbeatVitals:
         same trusted authorities too.
       trusted_authorities: The authorities whose AuthorityState this
         vitals service takes, as {authority DID: key} (or a list of did:key
-        DIDs). A heartbeat's state counts only when it verifies under the key
+        DIDs). For an authority that signs with two keys, give {"ed25519":
+        key, "mldsa": "u..."} as its key, and its states must then carry both
+        proofs. A heartbeat's state counts only when it verifies under the key
         of the DID it names as its issuer. Its digest, epoch, status and
         issuer then go into the live pass, whose validUntil is capped by the
         state's. Records of the highest epoch per (issuer, subject) are kept
@@ -711,6 +713,9 @@ class HeartbeatVitals:
         refuses every live pass (`authority_status_not_active`).
       max_authority_state_seconds: The longest lifetime (validUntil minus
         validFrom) of a state this vitals service takes.
+      require_post_quantum_authority_states: True takes only a state with
+        both proofs, and False checks the Ed25519 proof alone. None goes by
+        whether the authority's ML-DSA key is given.
       is_revoked: Tells whether this server revoked a DID itself. What an
         authority it names signed is refused (`authority_revoked`), and what
         that authority said earlier does not count. It may raise
@@ -782,6 +787,10 @@ class HeartbeatVitals:
     # (the raw Ed25519 public key of the identity that signs the passes).
     _refuse_own: bool = field(default=False, init=False, repr=False)
     _own_key: Optional[bytes] = field(default=None, init=False, repr=False)
+    # Set by vouch.servers.vitals.build_vitals: an authority's ML-DSA key given
+    # there checks the second proof of a state that carries one. It is the key
+    # of a job card owner too, whose states may carry the Ed25519 proof alone.
+    _second_proof_optional: bool = field(default=False, init=False, repr=False)
     # The lineage registry this vitals service last asked to keep its heads.
     _kept_in: Any = field(default=None, init=False, repr=False)
     # When this vitals service started: a session it holds nothing for is given a
@@ -794,13 +803,16 @@ class HeartbeatVitals:
     # after the session that followed it showed its secret). Give a
     # JobFreezes with a file to keep them across restarts.
     job_freezes: Optional[JobFreezes] = field(default=None, repr=False)
+    require_post_quantum_authority_states: Optional[bool] = None
     _job_sessions: Optional[Dict[str, List[str]]] = field(default=None, init=False, repr=False)
 
     def __post_init__(self) -> None:
-        from vouch.status.authority import trusted_authority_keys
+        from vouch.crypto.record_proofs import check_rule
+        from vouch.status.authority import trusted_authority_pins
 
         try:
-            self._trusted = trusted_authority_keys(self.trusted_authorities)
+            self._trusted = trusted_authority_pins(self.trusted_authorities)
+            check_rule(self.require_post_quantum_authority_states)
         except ValueError as e:
             raise HeartbeatError(str(e)) from None
         if self.session_lineage not in LINEAGE_MODES:
@@ -1090,9 +1102,13 @@ class HeartbeatVitals:
             return AUTHORITY_ISSUER_UNTRUSTED, None
         if self.is_revoked is not None and self.is_revoked(issuer):
             return "authority_revoked", None
+        keys = self._trusted[issuer]
+        if self._second_proof_optional and not isinstance(state.get("proof"), list):
+            keys = keys._replace(mldsa=None)
         ok, passport = verify_authority_state(
             state,
-            trusted_authorities=self._trusted,
+            trusted_authorities={issuer: keys},
+            require_post_quantum=self.require_post_quantum_authority_states,
             at_time=now,
             clock_skew_seconds=min(self.max_clock_skew_seconds, 120),
         )

@@ -42,6 +42,17 @@ const FILE_TEXT_VERSION: u64 = 2;
 /// How much of the end of a file is read at a time, to find its last line.
 const TAIL_BLOCK: u64 = 64 * 1024;
 
+/// What `open` and `read` take: the file, and a signed head with the keys of
+/// whoever signed it.
+const HEAD_MEMBERS: [&str; 6] = [
+    "fn",
+    "path",
+    "signedHead",
+    "publicKey",
+    "mldsaPublicKey",
+    "requirePostQuantum",
+];
+
 /// The largest trail file whose text `read` hands back, and the longest
 /// line, its newline included, that any rule here reads or writes: 64 MiB.
 /// A longer line is refused before all of it is read into memory. A larger
@@ -71,7 +82,8 @@ pub fn rules_json(request: &Value) -> Result<Value> {
 // The four rules
 // ---------------------------------------------------------------------------
 
-/// `{"path", "signedHead"?, "publicKey"?}` to `{"file", "state",
+/// `{"path", "signedHead"?, "publicKey"?, "mldsaPublicKey"?,
+/// "requirePostQuantum"?}` to `{"file", "state",
 /// "provenCount"}`.
 ///
 /// It reads the whole file and checks every line. A file that is not there is
@@ -79,7 +91,7 @@ pub fn rules_json(request: &Value) -> Result<Value> {
 /// must hold at least the head's entries, ending in the head's hash, and
 /// `provenCount` is how many entries the head covers. Without one it is 0.
 fn open_json(request: &Value) -> Result<Value> {
-    let members = object(request, &["fn", "path", "signedHead", "publicKey"])?;
+    let members = object(request, &HEAD_MEMBERS)?;
     let path = path_member(members)?;
     let head = match audit_trail::head_member(members)? {
         Some(head) => Some(checked_head(&head)?),
@@ -215,7 +227,8 @@ fn append_json(request: &Value) -> Result<Value> {
     }))
 }
 
-/// `{"path", "signedHead"?, "publicKey"?}` to the answer of `trailRead`,
+/// `{"path", "signedHead"?, "publicKey"?, "mldsaPublicKey"?,
+/// "requirePostQuantum"?}` to the answer of `trailRead`,
 /// the text and `textLeftOut`. The path is the caller's own, never text from
 /// outside.
 ///
@@ -227,7 +240,7 @@ fn append_json(request: &Value) -> Result<Value> {
 /// [`MAX_TRAIL_BYTES`]; else it is null, and for a larger file `textLeftOut`
 /// is true.
 fn read_json(request: &Value) -> Result<Value> {
-    let members = object(request, &["fn", "path", "signedHead", "publicKey"])?;
+    let members = object(request, &HEAD_MEMBERS)?;
     let path = path_member(members)?;
     let head = audit_trail::head_member(members)?;
     let file = open_existing(&path, false)?.ok_or_else(|| {
@@ -263,12 +276,17 @@ enum Kept {
 /// error, as a file that is not UTF-8 text is.
 fn read_trail(
     file: &File,
-    head: Option<&audit_trail::HeadToCheck<'_>>,
+    head: Option<&audit_trail::HeadMember<'_>>,
     keep: u64,
 ) -> Result<(audit_trail::TrailCheck, Kept)> {
     let unreadable =
         |e: io::Error| refused(format!("could not read the trail file ({})", e.kind()));
-    let mut checker = audit_trail::TextCheck::new(None, &[], head)?;
+    let mut checker = audit_trail::TextCheck::new(
+        None,
+        &[],
+        head.map(|h| &h.head),
+        head.map(|h| h.rule()).unwrap_or_default(),
+    )?;
     let mut start = file;
     start.seek(SeekFrom::Start(0)).map_err(unreadable)?;
     let mut reader = BufReader::new(start);
@@ -587,14 +605,16 @@ fn path_member(members: &Map<String, Value>) -> Result<String> {
 
 /// Where a signed head says the chain stood, once its signature holds. A key
 /// that cannot be used verifies nothing.
-fn checked_head(head: &audit_trail::HeadToCheck) -> Result<ChainState> {
+fn checked_head(given: &audit_trail::HeadMember<'_>) -> Result<ChainState> {
+    let head = &given.head;
     let key = head.key.as_ref().map_or(&[][..], |k| &k[..]);
-    let head = audit_trail::check_head(head.document, key).map_err(|reasons| {
-        refused(format!(
-            "the audit trail does not match its signed head: {}",
-            reasons.join(", ")
-        ))
-    })?;
+    let head =
+        audit_trail::check_head_with(head.document, key, given.rule()).map_err(|reasons| {
+            refused(format!(
+                "the audit trail does not match its signed head: {}",
+                reasons.join(", ")
+            ))
+        })?;
     if !audit_trail::is_hash(&head.head) {
         return refuse("the audit trail does not match its signed head: head_malformed");
     }

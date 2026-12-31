@@ -3466,7 +3466,15 @@ def verify_authority_state(
     if refusal is not None:
         return f"REJECTED: {refusal}"
     try:
-        is_valid, passport = _verify_authority_state(signed, public_key, issuer_did=issuer_did)
+        # A post-quantum proof the policy or its pins ask for was checked above,
+        # and only the Ed25519 one is left then.
+        checked = isinstance(credential.get("proof"), list) and signed is not credential
+        is_valid, passport = _verify_authority_state(
+            signed,
+            public_key,
+            issuer_did=issuer_did,
+            require_post_quantum=False if checked else None,
+        )
     except Exception as e:
         return f"REJECTED: verification error ({e})"
 

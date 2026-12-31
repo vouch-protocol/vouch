@@ -1175,8 +1175,7 @@ def create_vitals_app(
                 return _refused("not_frozen", 409), "", ""
             named = proof_digest(proof)
             resource = f"agents/{did}/{named}"
-            # The owner's keys: pinned, or the ML-DSA key its card names.
-            owner_rules = counter.owner_rules(card, signer.did)
+            owner_rules = counter.owner_rules(card, signer.did, card_key=False)
             if owner_rules is None:
                 return _refused("not_the_owners_word", 403), "", ""
             rules = owner_rules.allow(UNFREEZE_ACTION, resource=resource)
@@ -2497,6 +2496,7 @@ def build_vitals(args: Any) -> Tuple[FastAPI, str]:
     revocation, revocation_file = _revocation_registry(data_dir)
     agent_keys = _AgentKeys(agents)
     trusted = _trusted_authorities(getattr(args, "trusted_authorities", None) or [])
+    pinned = _owner_keys(getattr(args, "mldsa_keys", None) or [], trusted)
     try:
         lineage = LineageRegistry(
             path=os.path.join(data_dir, LINEAGE_FILE_NAME), exempt=list(agents)
@@ -2519,7 +2519,10 @@ def build_vitals(args: Any) -> Tuple[FastAPI, str]:
             max_request_age_seconds=int(settings.max_request_age),
             max_clock_skew_seconds=int(policy.credential.clock_skew),
             require_action_leaf_hashes=settings.require_action_leaf_hashes,
-            trusted_authorities=trusted or None,
+            trusted_authorities={**trusted, **pinned} or None,
+            require_post_quantum_authority_states=True
+            if getattr(args, "require_post_quantum_states", False)
+            else None,
             max_authority_state_seconds=int(getattr(args, "max_authority_state_seconds", 3600)),
             session_lineage=getattr(args, "session_lineage", None) or "report",
             lapse_requires_reset=bool(getattr(args, "lapse_requires_reset", False)),
@@ -2527,6 +2530,7 @@ def build_vitals(args: Any) -> Tuple[FastAPI, str]:
         )
     except HeartbeatError as e:
         raise VitalsSetupError(str(e)) from None
+    vitals._second_proof_optional = True
     vitals.accepted = tuple(agents)
     vitals.accept_any_did_key = any_did_key
     if vitals.lapse_requires_reset and vitals.session_lineage == "enforce" and any_did_key:
@@ -2603,10 +2607,6 @@ def _counter(
         )
     pinned = list(getattr(args, "mldsa_keys", None) or [])
     if not getattr(args, "counter", False):
-        if pinned:
-            raise VitalsSetupError(
-                "--mldsa-key pins the ML-DSA key of a job card owner counted here: give --counter"
-            )
         return None, count_token
     if not trusted:
         raise VitalsSetupError(
@@ -2688,6 +2688,7 @@ def _counter(
             signer=signer,
             owner_key=getattr(members[0], "key_resolver", None) if members else None,
             anchor_folder=folder,
+            owner_keys=owner_keys,
         )
         for one in members:
             one.job_freezes = freezes

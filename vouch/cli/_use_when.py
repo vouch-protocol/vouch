@@ -278,6 +278,10 @@ USE_WHEN: Dict[str, Dict[str, str]] = {
         ),
     },
     "history": {
+        "--require-post-quantum": (
+            "Use it when every signed head must carry two signatures. A head with one then does "
+            "not count."
+        ),
         "--audit-trail FILE": (
             "Use it when you want an agent's story from its audit log. Give the JSONL trail and "
             "its entries join the timeline. Repeat it for several logs."
@@ -854,6 +858,10 @@ USE_WHEN: Dict[str, Dict[str, str]] = {
         ),
     },
     "attribute finalize": {
+        "--post-quantum": (
+            "Use it when the manifest must stay safe against quantum computers. It then carries a "
+            "second signature, and whoever checks it needs your key from vouch whoami --mldsa-key."
+        ),
         "--commit COMMIT": (
             "Use it when you finalize after committing, to tie the manifest to that commit. "
             "Without it the manifest describes the working tree."
@@ -878,6 +886,18 @@ USE_WHEN: Dict[str, Dict[str, str]] = {
         ),
     },
     "attribute verify": {
+        "--human-mldsa-key HUMAN_MLDSA_KEY": (
+            "Use it when the manifest was signed on another machine. Give the person's "
+            "post-quantum key, as vouch whoami --mldsa-key prints it, next to --human-key. The "
+            "manifest must then carry both signatures."
+        ),
+        "--ai-mldsa-key AI_MLDSA_KEY": (
+            "Use it when the AI session ran on another machine. Give the key that vouch attribute "
+            "finalize printed there, next to --ai-key."
+        ),
+        "--require-post-quantum": (
+            "Use it when a manifest with one signature is not enough for you. It is then refused."
+        ),
         "--manifest MANIFEST": (
             "Use it when the manifest you want checked is a file from someone else, such as one "
             "attached to a pull request."
@@ -1104,6 +1124,10 @@ USE_WHEN: Dict[str, Dict[str, str]] = {
         ),
     },
     "vitals": {
+        "--require-post-quantum-states": (
+            "Use it when every authority signs its states with two signatures. A state with one is "
+            "then refused."
+        ),
         "--did DID": (
             "Use it when the key store holds several identities and the vitals service must run as one"
             " of them. With one identity you can leave it off."

@@ -28,11 +28,12 @@ use sha2::{Digest, Sha256};
 use crate::attenuation::{self, compare_numbers, json_equal, MAX_JSON_NESTING};
 use crate::error::Result;
 use crate::grant_chain::truthy;
+use crate::pq::MlDsaKeyPair;
 use crate::rule_request::{
     credential_id, id_or_new, object, protocol_time, record_text_list, record_texts, refused,
     required, required_record, text_member,
 };
-use crate::signed_record::Signer;
+use crate::signed_record::{SecondProof, Signer, SignerKeys};
 use crate::time::{self, WindowState};
 use zeroize::Zeroizing;
 
@@ -446,17 +447,36 @@ fn link_view(link: &Value) -> Option<Value> {
     Some(Value::Object(view))
 }
 
-/// Whether a link's proof is one eddsa-jcs-2022 proof, made for
-/// assertionMethod by a key of its issuer, whose `created` (when there) is a
-/// protocol time and whose `expires` (when there and not null) has not
-/// passed.
+/// Whether each proof of a link was made for assertionMethod by a key of its
+/// issuer, with a `created` (when there) that is a protocol time and an
+/// `expires` (when there and not null) that has not passed. A proof on its
+/// own is an eddsa-jcs-2022 one. The signatures are checked apart
+/// ([`crate::signed_record::record_problem`]), with the kinds of proof a set
+/// may hold.
 fn proof_acceptable(link: &Value, issuer: &str, now_ns: i128, skew_ns: i128) -> bool {
-    let Some(proof) = link.get("proof").and_then(Value::as_object) else {
+    let Some(proofs) = crate::signed_record::proofs(link) else {
+        return false;
+    };
+    let alone = proofs.len() == 1;
+    proofs
+        .iter()
+        .all(|proof| one_proof_acceptable(proof, alone, issuer, now_ns, skew_ns))
+}
+
+fn one_proof_acceptable(
+    proof: &Value,
+    alone: bool,
+    issuer: &str,
+    now_ns: i128,
+    skew_ns: i128,
+) -> bool {
+    let Some(proof) = proof.as_object() else {
         return false;
     };
     let text = |name: &str| proof.get(name).and_then(Value::as_str);
     if text("type") != Some(crate::data_integrity::PROOF_TYPE)
-        || text("cryptosuite") != Some(crate::data_integrity::CRYPTOSUITE_ID)
+        || text("cryptosuite").is_none()
+        || (alone && text("cryptosuite") != Some(crate::data_integrity::CRYPTOSUITE_ID))
         || text("proofPurpose") != Some("assertionMethod")
         || text("verificationMethod").is_none()
         || text("proofValue").is_none()
@@ -507,9 +527,22 @@ fn did_key_own(issuer: &str) -> Option<Vec<u8>> {
 /// issuer. None refuses the link.
 ///
 /// The answer is a Multikey, a JWK (an object or its text), or null when the
-/// host has no key. Anything else, `false` included, is a lookup that
-/// failed. For a did:key issuer the key is the one the DID holds: null means
-/// "use it", and any other key must equal it.
+/// host has no key. With the issuer's ML-DSA key, which a link with both
+/// proofs needs, it is `{"ed25519": such a key, "mldsa": "u" Multikey}`.
+/// Anything else, `false` included, is a lookup that failed. For a did:key
+/// issuer the Ed25519 key is the one the DID holds: null or no `ed25519`
+/// means "use it", and any other key must equal it.
+fn link_keys(answer: &Value, issuer: &str, second: SecondProof) -> Option<SignerKeys> {
+    let (ed25519, mldsa) = crate::signed_record::pin_keys(answer)?;
+    let key = link_key(&ed25519, issuer)?;
+    Some(SignerKeys {
+        ed25519: Some(key.try_into().ok()?),
+        mldsa,
+        second,
+    })
+}
+
+/// The Ed25519 key of [`link_keys`].
 fn link_key(answer: &Value, issuer: &str) -> Option<Vec<u8>> {
     let given = match answer {
         Value::Null => None,
@@ -557,8 +590,8 @@ pub enum Verdict {
 /// What the host has answered so far.
 #[derive(Debug, Clone, Copy)]
 pub struct Answers<'a> {
-    /// Each issuer's key: a Multikey, a JWK, null (no key), or anything else
-    /// for a lookup that failed.
+    /// Each issuer's key: a Multikey, a JWK, `{"ed25519", "mldsa"}` for both
+    /// of its keys, null (no key), or anything else for a lookup that failed.
     pub keys: &'a Map<String, Value>,
     /// Whether each id is revoked: true or false. Any other answer is an
     /// error once the check needs it.
@@ -657,6 +690,15 @@ fn refuse_or_ask(open: Vec<String>, reason: impl Into<String>) -> Result<Verdict
 /// An error for an empty chain, a clock or skew that cannot be read, and a
 /// revocation answer that is not true or false once the check reaches it.
 pub fn verify_capability(check: &CapabilityCheck, answers: Answers) -> Result<Verdict> {
+    verify_capability_with(check, SecondProof::ByKey, answers)
+}
+
+/// [`verify_capability`] with what is asked of each link's ML-DSA proof.
+pub fn verify_capability_with(
+    check: &CapabilityCheck,
+    second: SecondProof,
+    answers: Answers,
+) -> Result<Verdict> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); check.chain);
     let chain = check.chain;
     if chain.is_empty() {
@@ -706,10 +748,10 @@ pub fn verify_capability(check: &CapabilityCheck, answers: Answers) -> Result<Ve
                 revoked: open,
             }));
         };
-        let Some(key) = link_key(answer, issuer) else {
+        let Some(keys) = link_keys(answer, issuer, second) else {
             return refuse_or_ask(open, REASON_INVALID_LINK_PROOF);
         };
-        if !matches!(crate::proof_json::verify_eddsa(link, &key), Ok(true)) {
+        if !keys.hold(link, Some(issuer)) {
             return refuse_or_ask(open, REASON_INVALID_LINK_PROOF);
         }
 
@@ -872,6 +914,16 @@ fn whole_second_text(ns: i128) -> String {
 /// one the shared signer rules take ([`crate::signed_record::Signer::new`]),
 /// or the link would nest too deeply to be read back.
 pub fn build_capability(signer: &LinkSigner, link: &NewLink) -> Result<Value> {
+    build_capability_with(signer, link, None)
+}
+
+/// [`build_capability`], with `mldsa` the key pair of an ML-DSA proof beside
+/// the Ed25519 one.
+pub fn build_capability_with(
+    signer: &LinkSigner,
+    link: &NewLink,
+    mldsa: Option<&MlDsaKeyPair>,
+) -> Result<Value> {
     let credential = unsigned_link(signer.did, link)?;
     let created = whole_second_text(time::parse_protocol_time_ns(&link.now)?);
     let seed = signer.seed.map(|seed| Zeroizing::new(seed.to_vec()));
@@ -880,6 +932,7 @@ pub fn build_capability(signer: &LinkSigner, link: &NewLink) -> Result<Value> {
         Some(signer.verification_method.clone()),
         Some(created),
         seed,
+        mldsa.cloned(),
     )?;
     Ok(signer.sign(credential)?.0)
 }
@@ -1056,15 +1109,17 @@ pub(crate) fn build_capability_json(request: &Value) -> Result<Value> {
 }
 
 /// `{"chain": [text], "context": text, "now", "clockSkewSeconds"?,
-/// "rootIssuer"?, "trustedRoot"?, "maxCaveats"?,
+/// "rootIssuer"?, "trustedRoot"?, "maxCaveats"?, "requirePostQuantum"?,
 /// "answers"?: {"keys"?: {did: key}, "revoked"?: {id: bool}}}` to
 /// `{"ok", "reason"}`, or to `{"ask": {"keys": [did], "revoked": [id]}}`
 /// when the host must look something up first. The host adds what it found to
 /// `answers` and calls again with the same request.
 ///
 /// A key answer is a Multikey, a JWK, or null when the host has none (a
-/// did:key then uses the key it holds). `false` says the lookup failed, and
-/// refuses that link. A revocation answer is true or false.
+/// did:key then uses the key it holds). It may name both keys, `{"ed25519":
+/// key, "mldsa": "u" Multikey}`, and that issuer's links then carry an ML-DSA
+/// proof too. `false` says the lookup failed, and refuses that link. A
+/// revocation answer is true or false.
 pub(crate) fn verify_capability_json(request: &Value) -> Result<Value> {
     let r = object(
         request,
@@ -1077,6 +1132,7 @@ pub(crate) fn verify_capability_json(request: &Value) -> Result<Value> {
             "rootIssuer",
             "trustedRoot",
             "maxCaveats",
+            "requirePostQuantum",
             "answers",
         ],
     )?;
@@ -1128,7 +1184,8 @@ pub(crate) fn verify_capability_json(request: &Value) -> Result<Value> {
         now: &now,
         clock_skew_seconds,
     };
-    verify_capability(&check, Answers { keys, revoked }).map(verdict_json)
+    let second = SecondProof::from_json(r.get("requirePostQuantum"))?;
+    verify_capability_with(&check, second, Answers { keys, revoked }).map(verdict_json)
 }
 
 /// `{"caveat": text, "context": text}` to `{"ok", "reason"}`.

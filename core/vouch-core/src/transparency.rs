@@ -9,8 +9,9 @@
 //! - a consistency proof, that an older head's tree is the start of a newer
 //!   head's tree, so nothing was taken out or changed.
 //!
-//! Every check takes the log's key and checks the head's signature first. The
-//! proof must name a key of the head's issuer. When the reader names the log
+//! Every check takes the log's keys and checks the head's signatures first: an
+//! Ed25519 proof, and an ML-DSA proof when there is one
+//! ([`crate::record_proof::ProofRule`]). Each proof must name a key of the head's issuer. When the reader names the log
 //! it expects, the head must name the same log.
 //!
 //! To see that a log shows everyone the same tree, readers compare heads. Two
@@ -26,9 +27,11 @@ use sha2::{Digest, Sha256};
 use crate::credentials::{VC_CONTEXT_V2, VOUCH_CONTEXT_V1};
 use crate::error::{CoreError, Result};
 use crate::merkle::{self, Hash};
+use crate::pq::MlDsaKeyPair;
+use crate::record_proof::ProofRule;
 use crate::rule_request::{credential_id, protocol_time};
 use crate::rule_request::{object, refused};
-use crate::signed_record::{required_key, Created};
+use crate::signed_record::{record_problem, Created, ProofProblem, SignerKeys};
 
 /// The credential type of a signed tree head.
 pub const SIGNED_TREE_HEAD_TYPE: &str = "SignedTreeHead";
@@ -108,6 +111,17 @@ pub fn sign_tree_head(
     verification_method: &str,
     created: &str,
 ) -> Result<Value> {
+    sign_tree_head_with(head, seed, verification_method, None, created)
+}
+
+/// [`sign_tree_head`], with `mldsa` the ML-DSA proof beside the Ed25519 one.
+pub fn sign_tree_head_with(
+    head: &Value,
+    seed: &[u8],
+    verification_method: &str,
+    mldsa: Option<&MlDsaKeyPair>,
+    created: &str,
+) -> Result<Value> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); head);
     let issuer = crate::credentials::issuer_did(head)
         .ok_or_else(|| CoreError::Json("the tree head names no issuer".into()))?;
@@ -116,6 +130,7 @@ pub fn sign_tree_head(
         Some(verification_method.to_string()),
         Some(created.to_string()),
         Some(zeroize::Zeroizing::new(seed.to_vec())),
+        mldsa.cloned(),
     )?;
     Ok(signer.sign(head.clone())?.0)
 }
@@ -140,10 +155,20 @@ pub fn verify_tree_head_text(
     log_public_key: &[u8],
     log_id: Option<&str>,
 ) -> core::result::Result<TreeHead, &'static str> {
+    verify_tree_head_text_with(text, log_public_key, ProofRule::default(), log_id)
+}
+
+/// [`verify_tree_head_text`] with what is asked of the head's ML-DSA proof.
+pub fn verify_tree_head_text_with(
+    text: &str,
+    log_public_key: &[u8],
+    rule: ProofRule<'_>,
+    log_id: Option<&str>,
+) -> core::result::Result<TreeHead, &'static str> {
     let Ok(head) = crate::authority_state::parse_json_no_duplicates(text) else {
         return Err(REASON_INVALID_STH);
     };
-    verify_tree_head(&head, log_public_key, log_id)
+    verify_tree_head_with(&head, log_public_key, rule, log_id)
 }
 
 /// Check a signed tree head: its type, a proof bound to its issuer, the
@@ -161,6 +186,16 @@ pub fn verify_tree_head(
     log_public_key: &[u8],
     log_id: Option<&str>,
 ) -> core::result::Result<TreeHead, &'static str> {
+    verify_tree_head_with(head, log_public_key, ProofRule::default(), log_id)
+}
+
+/// [`verify_tree_head`] with what is asked of the head's ML-DSA proof.
+pub fn verify_tree_head_with(
+    head: &Value,
+    log_public_key: &[u8],
+    rule: ProofRule<'_>,
+    log_id: Option<&str>,
+) -> core::result::Result<TreeHead, &'static str> {
     crate::nesting::deep_guard!(Err(REASON_INVALID_STH); head);
     let invalid = Err(REASON_INVALID_STH);
     let Some(members) = head.as_object() else {
@@ -172,20 +207,8 @@ pub fn verify_tree_head(
     let Some(issuer) = crate::credentials::issuer_did(head) else {
         return invalid;
     };
-    let bound = members
-        .get("proof")
-        .is_some_and(|proof| crate::credentials::proof_bound_to_issuer(proof, issuer));
-    if !bound
-        || !matches!(
-            crate::proof_json::verify_eddsa(head, log_public_key),
-            Ok(true)
-        )
-    {
-        return invalid;
-    }
-    // A did:key issuer is its own key: a head signed by any other key is not
-    // that issuer's head.
-    if !crate::signed_record::did_key_allows(issuer, log_public_key) {
+    let key = <&[u8; 32]>::try_from(log_public_key).ok();
+    if record_problem(head, Some(issuer), key, rule).is_some() {
         return invalid;
     }
     let Some(subject) = members.get("credentialSubject").and_then(Value::as_object) else {
@@ -220,6 +243,16 @@ pub fn verify_tree_head(
     })
 }
 
+/// What [`receipt_problem`] finds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ReceiptProblem {
+    /// The receipt does not hold.
+    Reason(&'static str),
+    /// The head carries the Ed25519 proof alone, or its second proof cannot
+    /// be checked, so the caller says which.
+    PostQuantum(ProofProblem),
+}
+
 /// Why a receipt's inclusion proof does not hold, or None. With no log key,
 /// a did:key log is checked with the key its DID holds; for any other log
 /// the head's form and the proof are checked, and its signature is not: the
@@ -230,8 +263,10 @@ pub(crate) fn receipt_problem(
     head: &Value,
     proof: &Value,
     log_public_key: Option<[u8; 32]>,
-) -> Option<&'static str> {
-    crate::nesting::deep_guard!(Some(REASON_INVALID_STH); entry, head, proof);
+    rule: ProofRule<'_>,
+) -> Option<ReceiptProblem> {
+    crate::nesting::deep_guard!(Some(ReceiptProblem::Reason(REASON_INVALID_STH)); entry, head, proof);
+    let fails = |reason| Some(ReceiptProblem::Reason(reason));
     let subject = head.get("credentialSubject");
     let tree_size = subject
         .and_then(|s| s.get("treeSize"))
@@ -242,26 +277,42 @@ pub(crate) fn receipt_problem(
     let issuer = crate::credentials::issuer_did(head);
     let held = issuer
         .filter(|i| i.starts_with("did:key:"))
-        .and_then(crate::authority_state::did_key_ed25519);
-    match log_public_key.map(|k| k.to_vec()).or(held) {
+        .and_then(crate::authority_state::did_key_ed25519)
+        .and_then(|raw| raw.try_into().ok());
+    match log_public_key.or(held) {
         Some(key) => {
-            if let Err(reason) = verify_tree_head(head, &key, None) {
-                return Some(reason);
+            if let Some(
+                problem @ (ProofProblem::PostQuantumRequired | ProofProblem::MldsaKeyMissing),
+            ) = record_problem(head, issuer, Some(&key), rule)
+            {
+                return Some(ReceiptProblem::PostQuantum(problem));
+            }
+            if let Err(reason) = verify_tree_head_with(head, &key, rule, None) {
+                return fails(reason);
             }
         }
         None => {
-            let bound = head.get("proof").is_some_and(|p| {
-                p.get("cryptosuite").and_then(Value::as_str) == Some("eddsa-jcs-2022")
-                    && p.get("proofValue").is_some_and(Value::is_string)
-                    && issuer.is_some_and(|i| crate::credentials::proof_bound_to_issuer(p, i))
+            let bound = head.get("proof").is_some_and(|given| {
+                let proofs = match given {
+                    Value::Array(set) => set.as_slice(),
+                    one => core::slice::from_ref(one),
+                };
+                proofs
+                    .iter()
+                    .any(|p| p.get("cryptosuite").and_then(Value::as_str) == Some("eddsa-jcs-2022"))
+                    && proofs.iter().all(|p| {
+                        p.get("proofValue").is_some_and(Value::is_string)
+                            && issuer
+                                .is_some_and(|i| crate::credentials::proof_bound_to_issuer(p, i))
+                    })
             });
             if !bound || !is_tree_head_type(head.get("type")) || tree_size.is_none() {
-                return Some(REASON_INVALID_STH);
+                return fails(REASON_INVALID_STH);
             }
         }
     }
     let (Some(tree_size), Some(root)) = (tree_size, root.and_then(merkle::decode_hash)) else {
-        return Some(REASON_INCLUSION_FAILED);
+        return fails(REASON_INCLUSION_FAILED);
     };
     let holds = u64::try_from(index).ok().is_some_and(|index| {
         let Ok(digest) = record_digest(entry) else {
@@ -270,7 +321,7 @@ pub(crate) fn receipt_problem(
         proof_hashes(proof)
             .is_some_and(|path| merkle::verify_audit_path(&digest, index, tree_size, &path, &root))
     });
-    (!holds).then_some(REASON_INCLUSION_FAILED)
+    (!holds).then_some(ReceiptProblem::Reason(REASON_INCLUSION_FAILED))
 }
 
 /// A proof given as a JSON list of multibase hashes, read strictly. None when
@@ -303,8 +354,22 @@ pub fn check_inclusion(
     log_public_key: &[u8],
     log_id: Option<&str>,
 ) -> Option<&'static str> {
+    let rule = ProofRule::default();
+    check_inclusion_with(digest, index, head, proof, log_public_key, rule, log_id)
+}
+
+/// [`check_inclusion`] with what is asked of the head's ML-DSA proof.
+pub fn check_inclusion_with(
+    digest: &Hash,
+    index: u64,
+    head: &Value,
+    proof: &Value,
+    log_public_key: &[u8],
+    rule: ProofRule<'_>,
+    log_id: Option<&str>,
+) -> Option<&'static str> {
     crate::nesting::deep_guard!(Some(REASON_INVALID_STH); head, proof);
-    match verify_tree_head(head, log_public_key, log_id) {
+    match verify_tree_head_with(head, log_public_key, rule, log_id) {
         Err(reason) => Some(reason),
         Ok(head) => {
             (!inclusion_holds(&head, digest, index, proof)).then_some(REASON_INCLUSION_FAILED)
@@ -339,12 +404,25 @@ pub fn check_consistency(
     log_public_key: &[u8],
     log_id: Option<&str>,
 ) -> Option<&'static str> {
+    let rule = ProofRule::default();
+    check_consistency_with(old_head, new_head, proof, log_public_key, rule, log_id)
+}
+
+/// [`check_consistency`] with what is asked of each head's ML-DSA proof.
+pub fn check_consistency_with(
+    old_head: &Value,
+    new_head: &Value,
+    proof: &Value,
+    log_public_key: &[u8],
+    rule: ProofRule<'_>,
+    log_id: Option<&str>,
+) -> Option<&'static str> {
     crate::nesting::deep_guard!(Some(REASON_INVALID_STH); old_head, new_head, proof);
-    let old = match verify_tree_head(old_head, log_public_key, log_id) {
+    let old = match verify_tree_head_with(old_head, log_public_key, rule, log_id) {
         Ok(head) => head,
         Err(reason) => return Some(reason),
     };
-    let new = match verify_tree_head(new_head, log_public_key, log_id) {
+    let new = match verify_tree_head_with(new_head, log_public_key, rule, log_id) {
         Ok(head) => head,
         Err(reason) => return Some(reason),
     };
@@ -545,30 +623,44 @@ pub(crate) fn sign_tree_head_json(request: &Value) -> Result<Value> {
     signer.answer(head)
 }
 
-/// `{"treeHead": text, "logPublicKey", "logId"?}` to `{"ok", "reason",
+/// `{"treeHead": text, "logPublicKey", "logMldsaPublicKey"?,
+/// "requirePostQuantum"?, "logId"?}` to `{"ok", "reason",
 /// "issuer", "logId", "treeSize", "rootHash"}`. A head that fails is `{"ok":
 /// false, "reason"}`.
 pub(crate) fn verify_tree_head_json(request: &Value) -> Result<Value> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); request);
-    let members = object(request, &["fn", "treeHead", "logPublicKey", "logId"])?;
+    let members = object(
+        request,
+        &[
+            "fn",
+            "treeHead",
+            "logPublicKey",
+            "logMldsaPublicKey",
+            "requirePostQuantum",
+            "logId",
+        ],
+    )?;
     let text = head_text_member(members, "treeHead")?;
-    let key = required_key(members, "logPublicKey")?;
+    let keys = SignerKeys::required(members, "logPublicKey", "logMldsaPublicKey")?;
     let log_id = optional_filled_text(members, "logId")?;
-    Ok(match verify_tree_head_text(text, key.bytes(), log_id) {
-        Ok(head) => json!({
-            "ok": true,
-            "reason": null,
-            "issuer": head.issuer,
-            "logId": head.log_id,
-            "treeSize": head.tree_size,
-            "rootHash": merkle::encode_multibase(&head.root),
-        }),
-        Err(reason) => json!({"ok": false, "reason": reason}),
-    })
+    Ok(
+        match verify_tree_head_text_with(text, keys.bytes(), keys.rule(), log_id) {
+            Ok(head) => json!({
+                "ok": true,
+                "reason": null,
+                "issuer": head.issuer,
+                "logId": head.log_id,
+                "treeSize": head.tree_size,
+                "rootHash": merkle::encode_multibase(&head.root),
+            }),
+            Err(reason) => json!({"ok": false, "reason": reason}),
+        },
+    )
 }
 
 /// `{"entry": text | "entryText" | "entryBytes" | "digest": "u...", "index",
-/// "treeHead": text, "proof": ["u..."], "logPublicKey", "logId"?}` to
+/// "treeHead": text, "proof": ["u..."], "logPublicKey",
+/// "logMldsaPublicKey"?, "requirePostQuantum"?, "logId"?}` to
 /// `{"ok", "reason"}`. The reason is null only when the head is the log's, and the
 /// entry is at `index` in the tree it signs. The head's signature is checked
 /// first.
@@ -586,6 +678,8 @@ pub(crate) fn check_inclusion_json(request: &Value) -> Result<Value> {
             "treeHead",
             "proof",
             "logPublicKey",
+            "logMldsaPublicKey",
+            "requirePostQuantum",
             "logId",
         ],
     )?;
@@ -593,9 +687,9 @@ pub(crate) fn check_inclusion_json(request: &Value) -> Result<Value> {
     let index = requested_index(members)?;
     let text = head_text_member(members, "treeHead")?;
     let proof = list_member(members, "proof")?;
-    let key = required_key(members, "logPublicKey")?;
+    let keys = SignerKeys::required(members, "logPublicKey", "logMldsaPublicKey")?;
     let log_id = optional_filled_text(members, "logId")?;
-    let reason = match verify_tree_head_text(text, key.bytes(), log_id) {
+    let reason = match verify_tree_head_text_with(text, keys.bytes(), keys.rule(), log_id) {
         Err(reason) => Some(reason),
         Ok(head) => match index {
             Some(index) if inclusion_holds(&head, &digest, index, proof) => None,
@@ -606,23 +700,32 @@ pub(crate) fn check_inclusion_json(request: &Value) -> Result<Value> {
 }
 
 /// `{"oldHead": text, "newHead": text, "proof": ["u..."], "logPublicKey",
-/// "logId"?}` to `{"ok", "reason"}`. The reason is null only when both heads are
+/// "logMldsaPublicKey"?, "requirePostQuantum"?, "logId"?}` to `{"ok", "reason"}`. The reason is null only when both heads are
 /// the log's and the older tree is the start of the newer one. Both heads'
 /// signatures are checked first.
 pub(crate) fn check_consistency_json(request: &Value) -> Result<Value> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); request);
     let members = object(
         request,
-        &["fn", "oldHead", "newHead", "proof", "logPublicKey", "logId"],
+        &[
+            "fn",
+            "oldHead",
+            "newHead",
+            "proof",
+            "logPublicKey",
+            "logMldsaPublicKey",
+            "requirePostQuantum",
+            "logId",
+        ],
     )?;
     let old_text = head_text_member(members, "oldHead")?;
     let new_text = head_text_member(members, "newHead")?;
     let proof = list_member(members, "proof")?;
-    let key = required_key(members, "logPublicKey")?;
+    let keys = SignerKeys::required(members, "logPublicKey", "logMldsaPublicKey")?;
     let log_id = optional_filled_text(members, "logId")?;
     let reason = match (
-        verify_tree_head_text(old_text, key.bytes(), log_id),
-        verify_tree_head_text(new_text, key.bytes(), log_id),
+        verify_tree_head_text_with(old_text, keys.bytes(), keys.rule(), log_id),
+        verify_tree_head_text_with(new_text, keys.bytes(), keys.rule(), log_id),
     ) {
         (Err(reason), _) | (_, Err(reason)) => Some(reason),
         (Ok(old), Ok(new)) => consistency_between(&old, &new, proof),

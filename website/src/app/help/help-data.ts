@@ -1853,6 +1853,35 @@ This goes for the lead agent too. Under a job card, the agents' own calls carry 
 
 A call can also fail because the policy has no ML-DSA key for a \`did:key\` it trusts. The guard's log line then says so and shows the \`trust.keys\` entry to add. The caller is not told.
 
+### Records: one signature, or both when you ask
+
+Audit exports, heads and human oversight records, outcome records, log tree
+heads, budgets, reputation records, capability grants, announced intents,
+executions and vetoes, decision records, inference provenance, code
+attribution, authority states, tool descriptors, conformance receipts,
+integration answers and Amnesia attestations carry one Ed25519 signature by
+default. In Python and in the Rust core they can carry a second, separate
+ML-DSA signature:
+
+\`\`\`python
+export = signed_export(trail, signer, post_quantum=True)
+verify_export(export, signer_key, mldsa_public_key=signer_mldsa_key)
+\`\`\`
+
+\`require_post_quantum\` says what a check asks for:
+
+- Left out: with the signer's ML-DSA key given, both signatures must be good,
+  and a record with one is refused (\`post_quantum_required\`). With no ML-DSA
+  key, a record with one signature is checked with that, and the log says so
+  once for each signer. A record with two is then refused
+  (\`mldsa_key_missing\`), because nothing could check the second.
+- \`True\`: both signatures, always.
+- \`False\`: the Ed25519 signature alone.
+
+An ML-DSA key that only the record names never counts. A key found in a DID
+document checks a second signature that is there, and asks for none. If a key
+lookup fails, the record is refused.
+
 ### What stays Ed25519
 
 Count answers, freezes, live passes, vitals answers and sidecar heartbeats stay Ed25519. They last seconds and are checked within seconds. Post-quantum signatures protect records that must stay trustworthy for years.

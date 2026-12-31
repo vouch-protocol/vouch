@@ -25,6 +25,14 @@ from typing import Any, Callable, Dict, List, Optional, Set, Tuple, Union
 from vouch.crypto import data_integrity
 from vouch.crypto.jcs import canonicalize
 from vouch.crypto.merkle import MerkleTree
+from vouch.crypto.record_proofs import (
+    MLDSA_KEY_MISSING,
+    POST_QUANTUM_REQUIRED,
+    check_rule,
+    issuer_problem,
+    look_up_mldsa,
+    sign_record,
+)
 from vouch.profiles.reputation.receipts import (
     ReceiptError,
     _in_force,
@@ -53,32 +61,10 @@ def _iso(dt: datetime) -> str:
     return "%04d-%02d-%02dT%02d:%02d:%02dZ" % dt.astimezone(timezone.utc).timetuple()[:6]
 
 
-def _verify(credential: Dict[str, Any], public_key: Any) -> bool:
-    from vouch.verifier import _coerce_ed25519_public_key
-
-    pub = _coerce_ed25519_public_key(public_key) if public_key is not None else None
-    if pub is None:
-        return False
-    try:
-        return data_integrity.verify_proof(credential, pub)
-    except (ValueError, TypeError, KeyError, AttributeError, RecursionError):
-        return False
-
-
 def _whole_digest(receipt: Dict[str, Any]) -> str:
     """The older dispute digest: SHA-256 of the whole canonical receipt, proof included."""
     raw = hashlib.sha256(canonicalize(receipt)).digest()
     return "u" + base64.urlsafe_b64encode(raw).rstrip(b"=").decode("ascii")
-
-
-def _attach_proof(credential: Dict[str, Any], signer: Any) -> Dict[str, Any]:
-    raw = getattr(signer, "_raw_priv", None)
-    if raw is None:
-        raise LedgerError("signing requires a Signer with an Ed25519 key")
-    credential["proof"] = data_integrity.build_proof(
-        credential, raw, signer.verification_method_id()
-    )
-    return credential
 
 
 def receipt_digest(receipt: Dict[str, Any]) -> str:
@@ -99,6 +85,21 @@ def receipt_digest(receipt: Dict[str, Any]) -> str:
     return "u" + base64.urlsafe_b64encode(raw).rstrip(b"=").decode("ascii")
 
 
+def _not_verified(what: str, problem: str) -> str:
+    """Why a record was not taken, in words a person can act on."""
+    if problem == POST_QUANTUM_REQUIRED:
+        return (
+            f"{what} did not verify: it has the Ed25519 proof alone, and its signer's "
+            f"ML-DSA key asks for both ({problem})"
+        )
+    if problem == MLDSA_KEY_MISSING:
+        return (
+            f"{what} did not verify: it has two proofs, and its signer's ML-DSA key was not "
+            f"given ({problem})"
+        )
+    return f"{what} did not verify"
+
+
 class ReputationLedger:
     """
     Append-only, Merkle-backed store of verified receipts, with scoring.
@@ -107,10 +108,26 @@ class ReputationLedger:
     already in the ledger, or whose content digest (:func:`receipt_digest`) is,
     is a resend of one already admitted: ``append`` ignores it and returns
     False instead of raising, so sending a receipt twice is harmless.
+
+    ``resolver`` gives an issuer's Ed25519 key, and ``mldsa_key_resolver`` its
+    ML-DSA key, or None when it has none. A receipt from an issuer with an
+    ML-DSA key must carry both proofs. From any other issuer one proof is
+    checked, and the log says so, and a receipt with two is refused.
+    ``require_post_quantum=True`` asks every issuer for both, and False checks
+    the Ed25519 proof alone. A lookup that fails refuses the receipt.
     """
 
-    def __init__(self, *, resolver: KeyResolver, **agg_kwargs: Any) -> None:
+    def __init__(
+        self,
+        *,
+        resolver: KeyResolver,
+        mldsa_key_resolver: Optional[KeyResolver] = None,
+        require_post_quantum: Optional[bool] = None,
+        **agg_kwargs: Any,
+    ) -> None:
         self._resolver = resolver
+        self._mldsa_key_resolver = mldsa_key_resolver
+        self._require_post_quantum = check_rule(require_post_quantum)
         self._agg = agg_kwargs
         self._receipts: Dict[str, List[Dict[str, Any]]] = {}
         self._excluded: Set[str] = set()
@@ -139,8 +156,20 @@ class ReputationLedger:
         key = self._resolver(issuer)
         if key is None:
             raise LedgerError(f"no key resolved for issuer {issuer}")
-        if not _verify(receipt, key):
-            raise LedgerError("receipt signature did not verify")
+        mldsa, failed = look_up_mldsa(self._mldsa_key_resolver, issuer, self._require_post_quantum)
+        if failed is not None:
+            raise LedgerError(
+                f"the ML-DSA key of issuer {issuer} could not be looked up ({failed})"
+            )
+        problem = issuer_problem(
+            receipt,
+            key,
+            mldsa_public_key=mldsa,
+            require_post_quantum=self._require_post_quantum,
+            lone_names_party=False,
+        )
+        if problem is not None:
+            raise LedgerError(_not_verified("receipt signature", problem))
         try:
             digest = receipt_digest(receipt)
         except ValueError as exc:
@@ -205,7 +234,13 @@ class ReputationLedger:
         """Drop the receipt with this content digest (:func:`receipt_digest`)."""
         self._excluded_digests.add(digest)
 
-    def apply_resolution(self, resolution: Dict[str, Any], arbiter_public_key: Any) -> bool:
+    def apply_resolution(
+        self,
+        resolution: Dict[str, Any],
+        arbiter_public_key: Any,
+        *,
+        arbiter_mldsa_public_key: Any = None,
+    ) -> bool:
         """
         Verify an arbiter's DisputeResolution; if it is upheld, exclude the disputed
         receipt. Returns True when a receipt the ledger holds now was excluded.
@@ -219,9 +254,20 @@ class ReputationLedger:
         names only an id excludes by id. One that names the receipt's claim
         also excludes a copy signed again under a new id or date, even when the
         ledger never sees the disputed receipt itself.
+
+        With the arbiter's ML-DSA key in ``arbiter_mldsa_public_key`` the
+        resolution must carry both proofs. This ledger's
+        ``require_post_quantum`` applies here too.
         """
-        if not _verify(resolution, arbiter_public_key):
-            raise LedgerError("dispute resolution did not verify")
+        problem = issuer_problem(
+            resolution,
+            arbiter_public_key,
+            mldsa_public_key=arbiter_mldsa_public_key,
+            require_post_quantum=self._require_post_quantum,
+            lone_names_party=False,
+        )
+        if problem is not None:
+            raise LedgerError(_not_verified("dispute resolution", problem))
         subject = resolution.get("credentialSubject") or {}
         if not subject.get("upheld"):
             return False
@@ -253,6 +299,7 @@ class ReputationLedger:
         *,
         at: Optional[datetime] = None,
         valid_seconds: Optional[int] = None,
+        post_quantum: bool = False,
     ) -> Dict[str, Any]:
         """Issue a signed ReputationCredential for the agent's current standing."""
         check_valid_seconds(valid_seconds)
@@ -265,6 +312,7 @@ class ReputationLedger:
             receipt_count=self.count(agent),
             valid_from=at,
             valid_seconds=valid_seconds,
+            post_quantum=post_quantum,
         )
 
 
@@ -277,8 +325,13 @@ def build_reputation_credential(
     receipt_count: Optional[int] = None,
     valid_from: Optional[datetime] = None,
     valid_seconds: Optional[int] = None,
+    post_quantum: bool = False,
 ) -> Dict[str, Any]:
-    """Issue a signed snapshot of an agent's reputation score."""
+    """
+    Issue a signed snapshot of an agent's reputation score.
+
+    ``post_quantum=True`` adds a second, ML-DSA proof.
+    """
     check_valid_seconds(valid_seconds)
     issued = (valid_from or datetime.now(timezone.utc)).astimezone(timezone.utc)
     subject: Dict[str, Any] = {
@@ -304,7 +357,7 @@ def build_reputation_credential(
     }
     if valid_seconds is not None:
         credential["validUntil"] = _iso(issued + timedelta(seconds=valid_seconds))
-    return _attach_proof(credential, signer)
+    return sign_record(signer, credential, post_quantum=post_quantum, error=LedgerError)
 
 
 def verify_reputation_credential(
@@ -313,6 +366,8 @@ def verify_reputation_credential(
     *,
     at: Optional[datetime] = None,
     clock_skew_seconds: Union[int, float] = 30,
+    mldsa_public_key: Any = None,
+    require_post_quantum: Optional[bool] = None,
 ):
     """
     Verify a ReputationCredential snapshot. Returns (ok, subject).
@@ -328,6 +383,11 @@ def verify_reputation_credential(
         clock_skew_seconds: How far the issuer's clock may differ from yours,
             a whole number from 0 to 120. The default is 30, as elsewhere in
             the SDK, so a fresh snapshot from another machine verifies at once.
+        mldsa_public_key: The issuer's ML-DSA key (raw bytes or a "u"
+            Multikey), pinned or from its DID document. The snapshot must then
+            carry both proofs.
+        require_post_quantum: True always asks for both proofs, and False
+            checks the Ed25519 proof alone.
 
     Raises:
         vouch.timefmt.ProtocolTimeError: ``at`` is a naive datetime, or the
@@ -335,19 +395,28 @@ def verify_reputation_credential(
     """
     at = timefmt.resolve_now(at, "at")
     skew = timefmt.check_clock_skew(clock_skew_seconds)
-    ok, subject = _signed_snapshot(credential, public_key)
+    ok, subject = _signed_snapshot(credential, public_key, mldsa_public_key, require_post_quantum)
     if not ok or not _in_force(credential, at, skew):
         return False, None
     return True, subject
 
 
-def _signed_snapshot(credential: Any, public_key: Any):
-    """Check a snapshot's type and signature, and not its dates. Returns (ok, subject)."""
+def _signed_snapshot(
+    credential: Any, public_key: Any, mldsa_public_key: Any, require_post_quantum: Optional[bool]
+):
+    """Check a snapshot's type and signatures, and not its dates. Returns (ok, subject)."""
     if not isinstance(credential, dict):
         return False, None
     if REPUTATION_CREDENTIAL_TYPE not in _type_list(credential):
         return False, None
-    if not _verify(credential, public_key):
+    problem = issuer_problem(
+        credential,
+        public_key,
+        mldsa_public_key=mldsa_public_key,
+        require_post_quantum=require_post_quantum,
+        lone_names_party=False,
+    )
+    if problem is not None:
         return False, None
     subject = credential.get("credentialSubject") or {}
     if not isinstance(subject, dict):

@@ -39,6 +39,8 @@
 //! Nothing here reads a file, the clock or the network. The host gives every
 //! time.
 
+use std::collections::BTreeMap;
+
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 
@@ -49,7 +51,7 @@ use crate::rule_request::{
     credential_id, get, has_type, obj, object, present, protocol_time, protocol_time_ns,
     record_text, record_texts, refused, required, required_record, too_deep,
 };
-use crate::signed_record::{key_member, required_key, signer_member, Created, Key};
+use crate::signed_record::{signer_member, Created, SecondProof, SignerKeys};
 
 /// The type of an announcement.
 pub const INTENT_TYPE: &str = "VouchIntentCredential";
@@ -147,8 +149,8 @@ fn issuer(credential: &Value) -> Option<&str> {
 }
 
 /// A good `eddsa-jcs-2022` proof made with `key`.
-fn signed_by(credential: &Value, key: Option<&Key>) -> bool {
-    let Some(raw) = key.and_then(Key::raw) else {
+fn signed_by(credential: &Value, key: Option<&[u8; 32]>) -> bool {
+    let Some(raw) = key else {
         return false;
     };
     credential.is_object()
@@ -156,22 +158,12 @@ fn signed_by(credential: &Value, key: Option<&Key>) -> bool {
         && matches!(crate::proof_json::verify_eddsa(credential, raw), Ok(true))
 }
 
-/// [`signed_by`], and the proof names a key of the record's own issuer
-/// (`assertionMethod`), so the key and the name on the record agree. A
-/// did:key issuer holds one key, so only that key signs for it.
-pub(crate) fn signed_as_issuer(credential: &Value, key: Option<&Key>) -> bool {
-    let named = match (
-        issuer(credential),
-        credential.get("proof"),
-        key.and_then(Key::raw),
-    ) {
-        (Some(did), Some(proof), Some(raw)) => {
-            crate::credentials::proof_bound_to_issuer(proof, did)
-                && crate::signed_record::did_key_allows(did, raw)
-        }
-        _ => false,
-    };
-    named && signed_by(credential, key)
+/// The record holds under the signer's keys, and each proof names a key of
+/// the record's own issuer (`assertionMethod`), so the keys and the name on
+/// the record agree. A did:key issuer holds one Ed25519 key, so only that key
+/// signs for it.
+fn signed_as_issuer(credential: &Value, keys: &SignerKeys) -> bool {
+    credential.is_object() && !too_deep(credential) && keys.hold(credential, issuer(credential))
 }
 
 /// A wait in whole seconds. A number of 2^64 or more is `Rounded`: the JSON
@@ -455,22 +447,31 @@ pub(crate) fn commit_intent_json(request: &Value) -> Result<Value> {
     signer.answer(Value::Object(credential))
 }
 
-/// `{"credential": text, "publicKey"}` to `{"ok", "reason", "subject"}`: the
-/// announcement is signed under the key by the agent it names, and the action
-/// shown is the one its digest fixes. `subject` is the credential subject's
+/// `{"credential": text, "publicKey", "mldsaPublicKey"?,
+/// "requirePostQuantum"?}` to `{"ok", "reason", "subject"}`: the announcement
+/// is signed under the keys by the agent it names, and the action shown is the one its digest fixes. `subject` is the credential subject's
 /// JSON text when it holds, so no number in it changes on the way, else null.
 /// The reason is `not_intent_credential`, `invalid_proof` or
 /// `intent_mismatch` (the action shown is not the one its digest fixes), or
 /// null when it holds.
 pub(crate) fn verify_intent_json(request: &Value) -> Result<Value> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); request);
-    let r = object(request, &["fn", "credential", "publicKey"])?;
+    let r = object(
+        request,
+        &[
+            "fn",
+            "credential",
+            "publicKey",
+            "mldsaPublicKey",
+            "requirePostQuantum",
+        ],
+    )?;
     let credential = required_record(r, "credential")?;
-    let key = required_key(r, "publicKey")?;
+    let keys = SignerKeys::required(r, "publicKey", "mldsaPublicKey")?;
     let subject = obj(&credential, &["credentialSubject"]);
     let reason = if !has_type(&credential, INTENT_TYPE) {
         Some(REASON_NOT_INTENT)
-    } else if !signed_as_issuer(&credential, Some(&key)) {
+    } else if !signed_as_issuer(&credential, &keys) {
         Some(REASON_INVALID_PROOF)
     } else if announced_digest(subject).is_none() {
         Some(REASON_INTENT_MISMATCH)
@@ -496,12 +497,12 @@ fn intent_member(r: &Map<String, Value>) -> Result<Value> {
 /// The action digest an announcement fixes. A builder refuses a record that
 /// has none, or that shows another action than the one its digest fixes, so
 /// nobody signs for a digest that does not stand for the action they saw.
-/// With `intentPublicKey`, the announcement must also be signed under that
-/// key by the agent it names. Check an announcement with `verifyIntent`
-/// before you act on it.
+/// With `intentPublicKey` (and `intentMldsaPublicKey` beside it), the
+/// announcement must also be signed under those keys by the agent it names.
+/// Check an announcement with `verifyIntent` before you act on it.
 fn digest_to_act_on(r: &Map<String, Value>, intent: &Value, what: &str) -> Result<Value> {
-    if let Some(key) = key_member(r, "intentPublicKey")? {
-        if !has_type(intent, INTENT_TYPE) || !signed_as_issuer(intent, Some(&key)) {
+    if let Some(keys) = SignerKeys::optional(r, "intentPublicKey", "intentMldsaPublicKey")? {
+        if !has_type(intent, INTENT_TYPE) || !signed_as_issuer(intent, &keys) {
             return Err(refused(
                 "the announcement does not verify under intentPublicKey",
             ));
@@ -522,13 +523,21 @@ fn digest_to_act_on(r: &Map<String, Value>, intent: &Value, what: &str) -> Resul
     })
 }
 
-/// `{"signer", "intentCredential": text, "intentPublicKey"?, "reason"? (""),
+/// `{"signer", "intentCredential": text, "intentPublicKey"?,
+/// "intentMldsaPublicKey"?, "requirePostQuantum"?, "reason"? (""),
 /// "validFrom", "credentialId"?}` to `{"document", "signed"}`, the veto.
 pub(crate) fn veto_intent_json(request: &Value) -> Result<Value> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); request);
     let (r, mut signer) = builder(
         request,
-        &["intentCredential", "intentPublicKey", "reason", "validFrom"],
+        &[
+            "intentCredential",
+            "intentPublicKey",
+            "intentMldsaPublicKey",
+            "requirePostQuantum",
+            "reason",
+            "validFrom",
+        ],
     )?;
     let digest = digest_to_act_on(r, &intent_member(r)?, " to veto")?;
     let reason = match r.get("reason") {
@@ -550,14 +559,21 @@ pub(crate) fn veto_intent_json(request: &Value) -> Result<Value> {
     signer.answer(Value::Object(credential))
 }
 
-/// `{"signer", "intentCredential": text, "intentPublicKey"?, "closedAt",
+/// `{"signer", "intentCredential": text, "intentPublicKey"?,
+/// "intentMldsaPublicKey"?, "requirePostQuantum"?, "closedAt",
 /// "credentialId"?}` to `{"document", "signed"}`, the execution. It names the
 /// announcement and repeats its action and digest.
 pub(crate) fn execute_json(request: &Value) -> Result<Value> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); request);
     let (r, mut signer) = builder(
         request,
-        &["intentCredential", "intentPublicKey", "closedAt"],
+        &[
+            "intentCredential",
+            "intentPublicKey",
+            "intentMldsaPublicKey",
+            "requirePostQuantum",
+            "closedAt",
+        ],
     )?;
     let intent = intent_member(r)?;
     let digest = digest_to_act_on(r, &intent, "")?;
@@ -591,19 +607,18 @@ fn no(reason: &str) -> Witness {
 }
 
 /// When an escrow took in the announcement's digest. The receipt is checked
-/// under `rule`: both proofs when the escrow's ML-DSA key is known, and by
+/// under the escrow's keys: both proofs when its ML-DSA key is known, and by
 /// default a receipt with the Ed25519 proof alone is refused.
-fn escrow_time(
-    receipt: &Value,
-    key: Option<&Key>,
-    intent: &Value,
-    rule: crate::hybrid::RecordRule<'_>,
-) -> Witness {
+fn escrow_time(receipt: &Value, keys: Option<&SignerKeys>, both: bool, intent: &Value) -> Witness {
     use crate::reasoning::{
         REASON_ESCROW_AGENT_MISMATCH, REASON_ESCROW_DIGEST_MISMATCH, REASON_ESCROW_INVALID,
     };
-    let Some(raw) = key.and_then(Key::raw) else {
+    let Some((raw, keys)) = keys.and_then(|k| Some((k.ed25519.as_ref()?, k))) else {
         return no(REASON_ESCROW_INVALID);
+    };
+    let rule = crate::hybrid::RecordRule {
+        require_post_quantum: both,
+        mldsa_public: keys.mldsa.as_deref(),
     };
     if !receipt.is_object() || too_deep(receipt) {
         return no(REASON_ESCROW_INVALID);
@@ -635,16 +650,22 @@ fn log_inclusion(
     digest: &str,
     index: &Value,
     proof: &Value,
-    key: &[u8; 32],
+    keys: &SignerKeys,
 ) -> core::result::Result<Option<String>, ()> {
     use base64::{engine::general_purpose::STANDARD, Engine};
+    let mldsa = match &keys.mldsa {
+        None => None,
+        Some(raw) => Some(crate::multikey::encode_mldsa_public(raw).map_err(|_| ())?),
+    };
     let answer = crate::transparency::check_inclusion_json(&json!({
         "fn": "checkInclusion",
         "digest": digest,
         "index": index,
         "treeHead": head_text,
         "proof": proof,
-        "logPublicKey": STANDARD.encode(key),
+        "logPublicKey": STANDARD.encode(keys.bytes()),
+        "logMldsaPublicKey": mldsa,
+        "requirePostQuantum": keys.second.to_json(),
     }))
     .map_err(|_| ())?;
     match answer.get("reason") {
@@ -658,13 +679,13 @@ fn log_inclusion(
 /// receipt is `{"index", "proof", "sth"}`; the log's entry is the whole
 /// announcement, proof included. The receipt was read strictly, so the head
 /// written out again here is the same JSON the log signed.
-fn log_time(receipt: &Value, key: Option<&Key>, intent: &Value) -> Witness {
+fn log_time(receipt: &Value, keys: Option<&SignerKeys>, intent: &Value) -> Witness {
     let empty = Value::Object(Map::new());
     let head = receipt
         .get("sth")
         .filter(|h| h.is_object())
         .unwrap_or(&empty);
-    let Some(raw) = key.and_then(Key::raw) else {
+    let Some(keys) = keys.filter(|k| k.ed25519.is_some()) else {
         return no(REASON_INVALID_STH);
     };
     if too_deep(head) {
@@ -686,7 +707,7 @@ fn log_time(receipt: &Value, key: Option<&Key>, intent: &Value) -> Witness {
     let digest = encode_multibase(&Sha256::digest(crate::jcs::canonicalize(intent)));
     // The head's own signature comes first. Ask about place 0 with no steps:
     // the answer speaks for the head whatever the receipt holds.
-    match log_inclusion(&head_text, &digest, &json!(0), &json!([]), raw) {
+    match log_inclusion(&head_text, &digest, &json!(0), &json!([]), keys) {
         Ok(Some(reason)) if reason == REASON_INVALID_STH => return no(REASON_INVALID_STH),
         Err(()) => return no(REASON_INVALID_STH),
         _ => {}
@@ -696,22 +717,22 @@ fn log_time(receipt: &Value, key: Option<&Key>, intent: &Value) -> Witness {
     let (Some(index), Some(steps)) = (index, steps) else {
         return no(REASON_INCLUSION_FAILED);
     };
-    match log_inclusion(&head_text, &digest, index, steps, raw) {
+    match log_inclusion(&head_text, &digest, index, steps, keys) {
         Ok(None) => Ok(signed_at),
         Ok(Some(reason)) => Err(reason),
         Err(()) => no(REASON_INCLUSION_FAILED),
     }
 }
 
-/// A receipt and the key of whoever signed it, each when given.
-type Receipt<'a> = (Option<&'a Value>, Option<&'a Key>);
+/// A receipt and the keys of whoever signed it, each when given.
+type Receipt<'a> = (Option<&'a Value>, Option<&'a SignerKeys>);
 
 /// The checker's witnesses for an execution.
 struct Witnesses<'a> {
     seen_at: Option<&'a Value>,
     escrow: Receipt<'a>,
-    /// How the escrow's receipt is checked: its post-quantum rule.
-    escrow_rule: crate::hybrid::RecordRule<'a>,
+    /// Whether an escrow receipt with the Ed25519 proof alone is refused.
+    escrow_both: bool,
     log: Receipt<'a>,
 }
 
@@ -720,7 +741,7 @@ struct Witnesses<'a> {
 /// witness. A `seenAt` that is not a protocol time is an error.
 fn witnessed(
     intent: &Value,
-    agent_keys: [Option<&Key>; 2],
+    agent_keys: [Option<&SignerKeys>; 2],
     w: &Witnesses,
 ) -> Result<core::result::Result<Option<i128>, String>> {
     let mut times = Vec::new();
@@ -731,13 +752,13 @@ fn witnessed(
         times.push(protocol_time_ns(seen, "seenAt")?);
     }
     let agent = issuer(intent);
-    for ((receipt, key), is_escrow) in [(w.escrow, true), (w.log, false)] {
+    for ((receipt, keys), is_escrow) in [(w.escrow, true), (w.log, false)] {
         let Some(receipt) = receipt else {
             continue;
         };
         let read = match is_escrow {
-            true => escrow_time(receipt, key, intent, w.escrow_rule),
-            false => log_time(receipt, key, intent),
+            true => escrow_time(receipt, keys, w.escrow_both, intent),
+            false => log_time(receipt, keys, intent),
         };
         let when = match read {
             Ok(when) => when,
@@ -748,8 +769,8 @@ fn witnessed(
         } else {
             receipt.get("sth").and_then(issuer)
         };
-        let theirs = key.and_then(Key::raw);
-        let same_key = theirs.is_some() && agent_keys.iter().flatten().any(|k| k.raw() == theirs);
+        let theirs = keys.and_then(|k| k.ed25519);
+        let same_key = theirs.is_some() && agent_keys.iter().flatten().any(|k| k.ed25519 == theirs);
         if (signer.is_some() && signer == agent) || same_key {
             return Ok(Err(REASON_WINDOW_NOT_WITNESSED.into()));
         }
@@ -758,11 +779,16 @@ fn witnessed(
     Ok(Ok(times.into_iter().max()))
 }
 
-/// [`signed_by`], where the proof may also be a proof set: a list of proofs,
-/// such as an Ed25519 proof next to an ML-DSA-44 one. Each proof of a set is
-/// made over the same document, so each `eddsa-jcs-2022` proof among the
-/// first [`MAX_PROOFS`] is checked on a copy that carries only that proof.
-fn signed_by_any(credential: &Value, key: Option<&Key>) -> bool {
+/// Whether a record that speaks against the action (a veto, or another
+/// announcement with more care) is signed by whom it names. Where both proofs
+/// are asked for, it must hold under both keys. Else one good
+/// `eddsa-jcs-2022` proof is enough, alone or among the first [`MAX_PROOFS`]
+/// of a proof set: counting such a record can only refuse the action.
+fn speaks_against(credential: &Value, keys: &SignerKeys) -> bool {
+    if keys.rule().needs_both() {
+        return signed_as_issuer(credential, keys);
+    }
+    let key = keys.ed25519.as_ref();
     let Some(Value::Array(proofs)) = credential.get("proof") else {
         return signed_by(credential, key);
     };
@@ -803,17 +829,17 @@ fn named_digest(subject: &Map<String, Value>) -> Option<&str> {
 /// without that person.
 ///
 /// A veto is picked by its issuer and the digest it names, and only then is
-/// its signature checked. When the key given for that person does not verify
+/// its signature checked. When the keys given for that person do not verify
 /// it (no key, another key of theirs, a proof that names another key, or any
 /// change after signing, to its type or its decision too), nobody here can
-/// tell whether it is theirs, so that refuses too. A proof set counts when
-/// one of its `eddsa-jcs-2022` proofs verifies. A veto that verifies blocks
+/// tell whether it is theirs, so that refuses too ([`speaks_against`]). A
+/// veto that verifies blocks
 /// when it is a `VouchVetoCredential` that says `block`.
 fn veto_problem(
     vetoes: &[Value],
     intent_digest: &str,
     authorities: &[&str],
-    keys: &Map<String, Value>,
+    keys: &BTreeMap<String, SignerKeys>,
 ) -> Option<String> {
     let mut unchecked: Option<&str> = None;
     for veto in vetoes {
@@ -830,11 +856,7 @@ fn veto_problem(
             continue;
         }
         // A key that is missing, null or cannot be used checks nothing.
-        let key = keys
-            .get(by)
-            .and_then(crate::signed_record::public_key)
-            .map_or(Key::Unusable, Key::Usable);
-        if !signed_by_any(veto, Some(&key)) {
+        if !keys.get(by).is_some_and(|keys| speaks_against(veto, keys)) {
             unchecked = unchecked.or(Some(by));
             continue;
         }
@@ -872,10 +894,15 @@ fn care(subject: Option<&Map<String, Value>>) -> Option<(u8, Wait, Vec<&str>)> {
 ///
 /// A kept announcement is picked by its issuer and the action it names. One
 /// whose wait or people cannot be read counts as taking more care. Its
-/// signature is checked next: one the key given does not verify is
+/// signature is checked next: one the keys given do not verify is
 /// `other_intent_not_checked`, whatever its proof names, and one that
 /// verifies counts when it is a `VouchIntentCredential`.
-fn weakened(intent: &Value, intent_digest: &str, others: &[Value], key: &Key) -> Option<String> {
+fn weakened(
+    intent: &Value,
+    intent_digest: &str,
+    others: &[Value],
+    keys: &SignerKeys,
+) -> Option<String> {
     let Some((rank, wait, people)) = care(obj(intent, &["credentialSubject"])) else {
         return Some(REASON_WINDOW_MISSING.into());
     };
@@ -897,7 +924,7 @@ fn weakened(intent: &Value, intent_digest: &str, others: &[Value], key: &Key) ->
                 continue;
             }
         }
-        if !signed_by_any(other, Some(key)) {
+        if !speaks_against(other, keys) {
             // Another key of the agent, the same key id after a key change,
             // or a changed copy: nobody checked it here.
             return Some(REASON_OTHER_INTENT_NOT_CHECKED.into());
@@ -909,14 +936,17 @@ fn weakened(intent: &Value, intent_digest: &str, others: &[Value], key: &Key) ->
     None
 }
 
-const CHECK_MEMBERS: [&str; 20] = [
+const CHECK_MEMBERS: [&str; 24] = [
     "fn",
     "executeCredential",
     "intentCredential",
     "executorPublicKey",
+    "executorMldsaPublicKey",
     "intentPublicKey",
+    "intentMldsaPublicKey",
     "vetoes",
     "vetoPublicKeys",
+    "vetoMldsaPublicKeys",
     "now",
     "clockSkewSeconds",
     "seenAt",
@@ -926,6 +956,7 @@ const CHECK_MEMBERS: [&str; 20] = [
     "requirePostQuantum",
     "logReceipt",
     "logPublicKey",
+    "logMldsaPublicKey",
     "otherIntents",
     "requireWitness",
     "minClass",
@@ -941,6 +972,35 @@ fn object_records(request: &Map<String, Value>, name: &str, what: &str) -> Resul
         )));
     }
     Ok(records)
+}
+
+/// The keys of each person who may object, by DID: `vetoPublicKeys`, and
+/// `vetoMldsaPublicKeys` beside it.
+fn veto_keys(r: &Map<String, Value>, second: SecondProof) -> Result<BTreeMap<String, SignerKeys>> {
+    let empty = Map::new();
+    let map = |name: &str| match present(r, name) {
+        None => Ok(&empty),
+        Some(Value::Object(keys)) => Ok(keys),
+        Some(_) => Err(refused(format!("{name} must map each DID to its key"))),
+    };
+    let (ed25519, mldsa) = (map("vetoPublicKeys")?, map("vetoMldsaPublicKeys")?);
+    if let Some(did) = mldsa.keys().find(|did| !ed25519.contains_key(*did)) {
+        return Err(refused(format!(
+            "vetoMldsaPublicKeys names {}, which vetoPublicKeys does not",
+            if is_plain_did(did) { did } else { "a DID" }
+        )));
+    }
+    ed25519
+        .iter()
+        .map(|(did, key)| {
+            let keys = SignerKeys {
+                ed25519: crate::signed_record::public_key(key),
+                mldsa: crate::hybrid::mldsa_public_member(mldsa.get(did), "vetoMldsaPublicKeys")?,
+                second,
+            };
+            Ok((did.clone(), keys))
+        })
+        .collect()
 }
 
 /// The checks of `checkExecution`, in this order:
@@ -962,11 +1022,7 @@ fn object_records(request: &Map<String, Value>, name: &str, what: &str) -> Resul
 ///    (`malformed_time`).
 /// 7. The closing time is no later than `now` plus the skew
 ///    (`closed_in_future`).
-/// 8. Each witness given holds up (the escrow and log reasons), and the
-///    escrow's receipt carries both proofs, the ML-DSA one under
-///    `escrowMldsaPublicKey`. With `requirePostQuantum` false, a receipt with
-///    the Ed25519 proof alone is taken from an escrow whose ML-DSA key is not
-///    given. The agent is not its own witness (`window_not_witnessed`). An action that
+/// 8. Each witness given holds up (the escrow and log reasons). The agent is not its own witness (`window_not_witnessed`). An action that
 ///    is risky or sets a wait, with no witness, is `window_not_witnessed`
 ///    while witnesses are required.
 /// 9. The wait is over (`challenge_window_not_elapsed`). It starts at the
@@ -978,8 +1034,15 @@ fn object_records(request: &Map<String, Value>, name: &str, what: &str) -> Resul
 ///     such a person and this action and that the key given does not verify
 ///     (`veto_not_checked`, with `:issuer=<did>` for a plain DID).
 /// 11. No other announcement of the same action by the same agent with more
-///     care (`intent_weakened`), and none of those that the agent's key does
+///     care (`intent_weakened`), and none of those that the agent's keys do
 ///     not verify (`other_intent_not_checked`).
+///
+/// An ML-DSA proof is checked with the key given for its signer:
+/// `executorMldsaPublicKey`, `intentMldsaPublicKey`, `vetoMldsaPublicKeys` (by
+/// DID), `escrowMldsaPublicKey` and `logMldsaPublicKey`. A record of a signer
+/// whose ML-DSA key is given must carry both proofs. `requirePostQuantum` is
+/// about the escrow receipt, which carries both unless it is false. False
+/// also checks every other record with its Ed25519 proof alone.
 fn check_execution(r: &Map<String, Value>) -> Result<Option<String>> {
     // Caller errors first, before any check, as the reference raises them.
     let now = protocol_time(r, "now")?.1;
@@ -1019,27 +1082,35 @@ fn check_execution(r: &Map<String, Value>) -> Result<Option<String>> {
                 )),
             },
         };
-    let executor_key = required_key(r, "executorPublicKey")?;
-    let intent_key = key_member(r, "intentPublicKey")?;
-    let escrow_key = key_member(r, "escrowPublicKey")?;
-    let escrow_mldsa = match present(r, "escrowMldsaPublicKey") {
-        None => None,
-        Some(v) => Some(crate::decision::mldsa_key_from_json(v).ok_or_else(|| {
-            refused("escrowMldsaPublicKey must be an ML-DSA Multikey (\"u\", base64url)")
-        })?),
+    let asked = SecondProof::from_json(r.get("requirePostQuantum"))?;
+    // True is the answer this check has always taken for the escrow receipt
+    // alone, so it asks no more of the other records than their keys do.
+    let second = match asked {
+        SecondProof::Required => SecondProof::ByKey,
+        other => other,
     };
-    let require_post_quantum = match present(r, "requirePostQuantum") {
-        None => true,
-        Some(Value::Bool(b)) => *b,
-        Some(_) => return Err(refused("requirePostQuantum must be true, false or null")),
+    let keys = |key: &str, mldsa: &str| -> Result<Option<SignerKeys>> {
+        let keys = SignerKeys::optional(r, key, mldsa)?;
+        Ok(keys.map(|keys| SignerKeys { second, ..keys }))
     };
-    let log_key = key_member(r, "logPublicKey")?;
-    let empty = Map::new();
-    let veto_keys = match present(r, "vetoPublicKeys") {
-        None => &empty,
-        Some(Value::Object(keys)) => keys,
-        Some(_) => return Err(refused("vetoPublicKeys must map each DID to its key")),
+    let executor_key = SignerKeys {
+        second,
+        ..SignerKeys::required(r, "executorPublicKey", "executorMldsaPublicKey")?
     };
+    let intent_key = keys("intentPublicKey", "intentMldsaPublicKey")?;
+    // An escrow's ML-DSA key alone checks nothing, and was never an error.
+    let escrow_key = match present(r, "escrowPublicKey") {
+        Some(_) => keys("escrowPublicKey", "escrowMldsaPublicKey")?,
+        None => {
+            crate::hybrid::mldsa_public_member(
+                r.get("escrowMldsaPublicKey"),
+                "escrowMldsaPublicKey",
+            )?;
+            None
+        }
+    };
+    let log_key = keys("logPublicKey", "logMldsaPublicKey")?;
+    let veto_keys = veto_keys(r, second)?;
     let execution = required_record(r, "executeCredential")?;
     let intent = required_record(r, "intentCredential")?;
     let escrow_receipt = record_text(r, "escrowReceipt")?;
@@ -1048,7 +1119,7 @@ fn check_execution(r: &Map<String, Value>) -> Result<Option<String>> {
     if !has_type(&execution, EXECUTE_TYPE) {
         return Ok(Some(REASON_NOT_EXECUTE.into()));
     }
-    if !signed_as_issuer(&execution, Some(&executor_key)) {
+    if !signed_as_issuer(&execution, &executor_key) {
         return Ok(Some(REASON_INVALID_PROOF.into()));
     }
 
@@ -1059,7 +1130,7 @@ fn check_execution(r: &Map<String, Value>) -> Result<Option<String>> {
     }
 
     let announcer_key = intent_key.as_ref().unwrap_or(&executor_key);
-    if !has_type(&intent, INTENT_TYPE) || !signed_as_issuer(&intent, Some(announcer_key)) {
+    if !has_type(&intent, INTENT_TYPE) || !signed_as_issuer(&intent, announcer_key) {
         let reason = if intent_key.is_none() {
             REASON_INTENT_NOT_CHECKED
         } else {
@@ -1128,10 +1199,7 @@ fn check_execution(r: &Map<String, Value>) -> Result<Option<String>> {
     let witnesses = Witnesses {
         seen_at: present(r, "seenAt"),
         escrow: (escrow_receipt.as_ref(), escrow_key.as_ref()),
-        escrow_rule: crate::hybrid::RecordRule {
-            require_post_quantum,
-            mldsa_public: escrow_mldsa.as_deref(),
-        },
+        escrow_both: asked != SecondProof::Skipped,
         log: (log_receipt.as_ref(), log_key.as_ref()),
     };
     match witnessed(
@@ -1164,18 +1232,19 @@ fn check_execution(r: &Map<String, Value>) -> Result<Option<String>> {
         return Ok(Some(REASON_WINDOW_NOT_ELAPSED.into()));
     }
 
-    if let Some(reason) = veto_problem(&vetoes, &intent_digest, &authorities, veto_keys) {
+    if let Some(reason) = veto_problem(&vetoes, &intent_digest, &authorities, &veto_keys) {
         return Ok(Some(reason));
     }
     Ok(weakened(&intent, &intent_digest, &others, announcer_key))
 }
 
 /// `{"executeCredential": text, "intentCredential": text,
-/// "executorPublicKey", "intentPublicKey"?, "vetoes"? [text],
-/// "vetoPublicKeys"? {did: key}, "now", "clockSkewSeconds"? (30), "seenAt"?,
+/// "executorPublicKey", "executorMldsaPublicKey"?, "intentPublicKey"?,
+/// "intentMldsaPublicKey"?, "vetoes"? [text], "vetoPublicKeys"? {did: key},
+/// "vetoMldsaPublicKeys"? {did: key}, "now", "clockSkewSeconds"? (30), "seenAt"?,
 /// "escrowReceipt"? text, "escrowPublicKey"?, "escrowMldsaPublicKey"?,
 /// "requirePostQuantum"? (true), "logReceipt"? text of {index,
-/// proof, sth}, "logPublicKey"?, "otherIntents"? [text], "requireWitness"?
+/// proof, sth}, "logPublicKey"?, "logMldsaPublicKey"?, "otherIntents"? [text], "requireWitness"?
 /// (true), "minClass"?, "minWaitSeconds"?}` to `{"ok", "reason"}`. `ok` is
 /// true only when there is no reason. A request that cannot be used is an error.
 pub(crate) fn check_execution_json(request: &Value) -> Result<Value> {

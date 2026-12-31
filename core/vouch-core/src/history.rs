@@ -20,7 +20,10 @@ use serde_json::{json, Map, Value};
 
 use crate::audit_trail::{self, GENESIS_HASH, TRAIL_HEAD_TYPE};
 use crate::error::{CoreError, Result};
+use crate::record_proof::{ProofRule, SecondProof};
 use crate::rule_request::{object, refused, strict_json};
+use crate::signed_record::{record_problem, ProofProblem};
+use crate::transparency::{receipt_problem, ReceiptProblem, REASON_INVALID_STH};
 
 const VERIFIED: &str = "verified";
 const FAILED: &str = "failed";
@@ -241,6 +244,8 @@ fn text_of<'a>(value: &'a Value, name: &str) -> Option<&'a str> {
 struct Keys {
     ed25519: BTreeMap<String, [u8; 32]>,
     mldsa: BTreeMap<String, Vec<u8>>,
+    /// What is asked of a signed head's ML-DSA proof.
+    second: SecondProof,
 }
 
 fn optional_map<'a>(
@@ -278,7 +283,24 @@ impl Keys {
                 .ok_or_else(|| key_error(did, "an ML-DSA Multikey"))?;
             mldsa.insert(did.clone(), raw.raw_key);
         }
-        Ok(Keys { ed25519, mldsa })
+        // The keys are for every document here. A head with one proof stays
+        // good beside them, unless the caller asks for both.
+        let second = match SecondProof::from_json(request.get("requirePostQuantum"))? {
+            SecondProof::ByKey => SecondProof::WhenPresent,
+            asked => asked,
+        };
+        Ok(Keys {
+            ed25519,
+            mldsa,
+            second,
+        })
+    }
+
+    /// How a signed head of `did` is checked: its ML-DSA proof, when it has
+    /// one, with the key given for `did`.
+    fn rule(&self, did: Option<&str>) -> ProofRule<'_> {
+        self.second
+            .with_key(did.and_then(|d| self.mldsa.get(d)).map(Vec::as_slice))
     }
 
     /// The key the caller gave, never one read from a did:key.
@@ -294,6 +316,27 @@ impl Keys {
         let raw = crate::authority_state::did_key_ed25519(did)?;
         crate::keys::strict_verifying_key(&raw).ok()?;
         raw.try_into().ok()
+    }
+}
+
+/// The verdict for a signed head, or a log's tree head, when all that is
+/// wrong is its post-quantum proof. With both proofs asked for, a head with
+/// the Ed25519 proof alone failed when its signer's ML-DSA key is known, and
+/// is not verified when it is not. A head with both proofs and no ML-DSA key to
+/// check the second is not verified either. None for any other problem.
+fn post_quantum_verdict(problem: ProofProblem, rule: ProofRule<'_>) -> Option<Verdict> {
+    match problem {
+        ProofProblem::PostQuantumRequired => Some(verdict(
+            match rule.mldsa_public {
+                Some(_) => FAILED,
+                None => UNVERIFIABLE,
+            },
+            "post_quantum_proof_missing",
+        )),
+        ProofProblem::MldsaKeyMissing => {
+            Some(verdict(UNVERIFIABLE, "post_quantum_proof_not_checked"))
+        }
+        _ => None,
     }
 }
 
@@ -441,8 +484,13 @@ fn head_verdict(
     if keys.get(Some(did)) == Some(key) {
         return none(UNVERIFIABLE, "head_signed_by_agent");
     }
-    if !audit_trail::proof_holds_for(&doc, doc.get("signedBy"), &key) {
-        return none(FAILED, "signed_head_invalid");
+    let rule = keys.rule(signer);
+    if let Some(problem) = record_problem(&doc, signer, Some(&key), rule) {
+        let (status, reason) = match post_quantum_verdict(problem, rule) {
+            Some(found) => found,
+            None => verdict(FAILED, "signed_head_invalid"),
+        };
+        return ((status, reason), 0);
     }
     let Some(count) = usize::try_from(count).ok().filter(|c| *c <= entries.len()) else {
         return none(FAILED, "truncated");
@@ -622,9 +670,13 @@ fn transparency_records(did: &str, at: &str, text: &str, trust: &Trust) -> Vec<R
         let proof = item.get("proof").filter(|p| p.is_array());
         let (mut status, mut reason): Verdict = match (sth, index, proof) {
             (Some(sth), Some(index), Some(proof)) => {
-                match crate::transparency::receipt_problem(entry, index, sth, proof, trust.log_key)
-                {
-                    Some(problem) => verdict(FAILED, problem),
+                let rule = trust.keys.rule(issuer_of(sth));
+                match receipt_problem(entry, index, sth, proof, trust.log_key, rule) {
+                    Some(ReceiptProblem::Reason(problem)) => verdict(FAILED, problem),
+                    Some(ReceiptProblem::PostQuantum(problem)) => {
+                        post_quantum_verdict(problem, rule)
+                            .unwrap_or_else(|| verdict(FAILED, REASON_INVALID_STH))
+                    }
                     None if trust.log_key.is_none() => verdict(UNVERIFIABLE, "no_log_key"),
                     None => (VERIFIED, None),
                 }
@@ -1163,17 +1215,24 @@ fn trust(request: &Map<String, Value>) -> Result<Trust> {
 }
 
 /// The members a history request takes, apart from its sources.
-pub(crate) const HISTORY_OPTIONS: [&str; 6] = [
+pub(crate) const HISTORY_OPTIONS: [&str; 7] = [
     "did",
     "keys",
     "auditHeadKey",
     "auditHeadSigners",
     "logPublicKey",
     "mldsaKeys",
+    "requirePostQuantum",
 ];
 
 /// `{"did", "sources", "keys"?, "auditHeadKey"?, "auditHeadSigners"?,
-/// "logPublicKey"?, "mldsaKeys"?}` to `{"did", "counts", "records"}`.
+/// "logPublicKey"?, "mldsaKeys"?, "requirePostQuantum"?}` to `{"did",
+/// "counts", "records"}`.
+///
+/// `mldsaKeys` gives each signer's ML-DSA key by its DID. It checks the ML-DSA
+/// proof of a signed head of an audit trail, and of a log's tree head, that
+/// has one. With `requirePostQuantum` true, a head with the Ed25519 proof
+/// alone is not verified.
 ///
 /// Each source is `{"kind", "ref", "text" | "unreadable"}`; an audit trail
 /// may carry its signed `head`, `{"text"}` or `{"unreadable"}`. A grant or a

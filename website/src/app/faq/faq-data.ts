@@ -1932,6 +1932,23 @@ This goes for the lead agent too. Under a job card, the agents' own calls carry 
         helpLinks: [{ label: 'Job cards and post-quantum', href: '/help/#hybrid-pq' }],
       },
       {
+        q: 'Can audit exports, budgets and receipts carry two signatures?',
+        a: `Yes, when you ask. A record is signed with Ed25519 alone by default. In Python, add \`post_quantum=True\` for the second, ML-DSA signature:
+
+\`\`\`python
+export = signed_export(trail, signer, post_quantum=True)
+verify_export(export, signer_key, mldsa_public_key=signer_mldsa_key)
+\`\`\`
+
+Once you give a check the signer's ML-DSA key, both signatures must be good. Without that key, a record with one signature is checked as before, and the log says that only one was checked. A record with two signatures is refused until you give the key.`,
+        helpLinks: [{ label: 'Post-quantum signing', href: '/help/#hybrid-pq' }],
+      },
+      {
+        q: 'Can I still read a record that 5.0.0 signed?',
+        a: `Yes, with the same call you use today, for example \`verify_export(old_export, their_key)\`. If you also pass the signer's ML-DSA key, the check asks for both signatures, so add \`require_post_quantum=False\` for an older record. And 5.0.0 can read what later versions sign by default.`,
+        helpLinks: [{ label: 'Post-quantum signing', href: '/help/#hybrid-pq' }],
+      },
+      {
         q: 'Which messages stay Ed25519?',
         a: `Count answers, freezes, live passes, vitals answers and sidecar heartbeats.
 

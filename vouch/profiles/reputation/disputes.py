@@ -16,6 +16,7 @@ from datetime import datetime, timezone
 from typing import Any, Dict, Optional
 
 from vouch.crypto import data_integrity
+from vouch.crypto.record_proofs import issuer_problem, sign_record
 from vouch.profiles.reputation.receipts import _claim_digest, receipt_subject
 
 VC_CONTEXT_V2 = "https://www.w3.org/ns/credentials/v2"
@@ -50,39 +51,20 @@ def _type_list(credential: Dict[str, Any]) -> list:
     return [t] if isinstance(t, str) else list(t)
 
 
-def _attach_proof(credential: Dict[str, Any], signer: Any) -> Dict[str, Any]:
-    raw = getattr(signer, "_raw_priv", None)
-    if raw is None:
-        raise DisputeError("signing requires a Signer with an Ed25519 key")
-    credential["proof"] = data_integrity.build_proof(
-        credential, raw, signer.verification_method_id()
-    )
-    return credential
-
-
-def _verify(credential: Dict[str, Any], public_key: Any) -> bool:
-    from vouch.verifier import _coerce_ed25519_public_key
-
-    pub = _coerce_ed25519_public_key(public_key) if public_key is not None else None
-    if pub is None:
-        return False
-    try:
-        return data_integrity.verify_proof(credential, pub)
-    except ValueError:
-        return False
-
-
 def build_dispute(
     challenger_signer: Any,
     *,
     receipt: Dict[str, Any],
     reason: str,
     valid_from: Optional[datetime] = None,
+    post_quantum: bool = False,
 ) -> Dict[str, Any]:
     """
     Challenge a specific receipt, binding to its id, content digest and claim:
     what it says, the same for a copy its issuer signs again under a new id or
     date.
+
+    ``post_quantum=True`` adds a second, ML-DSA proof.
     """
     if not receipt.get("id"):
         raise DisputeError("the disputed receipt needs an id")
@@ -104,7 +86,7 @@ def build_dispute(
             "reason": reason,
         },
     }
-    return _attach_proof(credential, challenger_signer)
+    return sign_record(challenger_signer, credential, post_quantum=post_quantum, error=DisputeError)
 
 
 def build_dispute_resolution(
@@ -114,8 +96,13 @@ def build_dispute_resolution(
     upheld: bool,
     rationale: Optional[str] = None,
     valid_from: Optional[datetime] = None,
+    post_quantum: bool = False,
 ) -> Dict[str, Any]:
-    """Uphold or dismiss a dispute, signed by an arbiter."""
+    """
+    Uphold or dismiss a dispute, signed by an arbiter.
+
+    ``post_quantum=True`` adds a second, ML-DSA proof.
+    """
     dsub = dispute.get("credentialSubject") or {}
     issued = (valid_from or datetime.now(timezone.utc)).astimezone(timezone.utc)
     subject: Dict[str, Any] = {
@@ -134,21 +121,61 @@ def build_dispute_resolution(
         "validFrom": _iso(issued),
         "credentialSubject": subject,
     }
-    return _attach_proof(credential, arbiter_signer)
+    return sign_record(arbiter_signer, credential, post_quantum=post_quantum, error=DisputeError)
 
 
-def verify_dispute(dispute: Dict[str, Any], public_key: Any):
+def verify_dispute(
+    dispute: Dict[str, Any],
+    public_key: Any,
+    *,
+    mldsa_public_key: Any = None,
+    require_post_quantum: Optional[bool] = None,
+):
+    """Check a DisputeCredential. Returns (ok, subject).
+
+    ``public_key`` is the issuer's Ed25519 key. With its ML-DSA key in
+    ``mldsa_public_key`` (raw bytes or a "u" Multikey) both proofs must be good.
+    With no such key, one proof is checked, and the log says so, and a record
+    with two is refused. ``require_post_quantum=True`` always asks for both, and
+    False checks the Ed25519 proof alone."""
     if DISPUTE_TYPE not in _type_list(dispute):
         return False, None
-    if not _verify(dispute, public_key):
+    problem = issuer_problem(
+        dispute,
+        public_key,
+        mldsa_public_key=mldsa_public_key,
+        require_post_quantum=require_post_quantum,
+        lone_names_party=False,
+    )
+    if problem is not None:
         return False, None
     return True, dispute.get("credentialSubject") or {}
 
 
-def verify_dispute_resolution(resolution: Dict[str, Any], public_key: Any):
+def verify_dispute_resolution(
+    resolution: Dict[str, Any],
+    public_key: Any,
+    *,
+    mldsa_public_key: Any = None,
+    require_post_quantum: Optional[bool] = None,
+):
+    """Check a DisputeResolution. Returns (ok, subject).
+
+    ``public_key`` is the issuer's Ed25519 key. With its ML-DSA key in
+    ``mldsa_public_key`` (raw bytes or a "u" Multikey) both proofs must be good.
+    With no such key, one proof is checked, and the log says so, and a record
+    with two is refused. ``require_post_quantum=True`` always asks for both, and
+    False checks the Ed25519 proof alone."""
     if DISPUTE_RESOLUTION_TYPE not in _type_list(resolution):
         return False, None
-    if not _verify(resolution, public_key):
+    problem = issuer_problem(
+        resolution,
+        public_key,
+        mldsa_public_key=mldsa_public_key,
+        require_post_quantum=require_post_quantum,
+        lone_names_party=False,
+    )
+    if problem is not None:
         return False, None
     return True, resolution.get("credentialSubject") or {}
 

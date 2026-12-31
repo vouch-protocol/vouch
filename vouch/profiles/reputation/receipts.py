@@ -26,8 +26,8 @@ from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Union
 from urllib.parse import unquote
 
-from vouch.crypto import data_integrity
 from vouch.crypto.jcs import canonicalize
+from vouch.crypto.record_proofs import issuer_problem, sign_record
 from vouch import timefmt
 
 VC_CONTEXT_V2 = "https://www.w3.org/ns/credentials/v2"
@@ -77,20 +77,6 @@ def _parse_iso(s: str) -> datetime:
 
 def _clamp(x: float, lo: float = -1.0, hi: float = 1.0) -> float:
     return max(lo, min(hi, x))
-
-
-def _raw_priv(signer: Any):
-    raw = getattr(signer, "_raw_priv", None)
-    if raw is None:
-        raise ReceiptError("signing requires a Signer with an Ed25519 key")
-    return raw
-
-
-def _attach_proof(credential: Dict[str, Any], signer: Any) -> Dict[str, Any]:
-    credential["proof"] = data_integrity.build_proof(
-        credential, _raw_priv(signer), signer.verification_method_id()
-    )
-    return credential
 
 
 def _type_list(credential: Any) -> List[str]:
@@ -160,18 +146,6 @@ def _window(credential: Any, at: datetime, clock_skew_seconds: int = 0) -> Optio
         return None
 
 
-def _verify(credential: Dict[str, Any], public_key: Any) -> bool:
-    from vouch.verifier import _coerce_ed25519_public_key
-
-    pub = _coerce_ed25519_public_key(public_key) if public_key is not None else None
-    if pub is None:
-        return False
-    try:
-        return data_integrity.verify_proof(credential, pub)
-    except ValueError:
-        return False
-
-
 def _base(issuer: str, type_name: str, valid_from: Optional[datetime]) -> Dict[str, Any]:
     issued = timefmt.resolve_now(valid_from, "valid_from")
     return {
@@ -197,11 +171,14 @@ def build_state_receipt(
     result: str,
     sla_met: Optional[bool] = None,
     valid_from: Optional[datetime] = None,
+    post_quantum: bool = False,
 ) -> Dict[str, Any]:
     """
     Issue a StateReceipt signed by the relying party the agent acted on. `result`
     is "success" or "failure". The agent cannot mint this, so it is an admissible
     objective signal.
+
+    ``post_quantum=True`` adds a second, ML-DSA proof.
     """
     if result not in ("success", "failure"):
         raise ReceiptError("result must be 'success' or 'failure'")
@@ -215,13 +192,33 @@ def build_state_receipt(
     if sla_met is not None:
         subject["slaMet"] = sla_met
     cred["credentialSubject"] = subject
-    return _attach_proof(cred, relying_party_signer)
+    return sign_record(relying_party_signer, cred, post_quantum=post_quantum, error=ReceiptError)
 
 
-def verify_state_receipt(receipt: Dict[str, Any], public_key: Any):
+def verify_state_receipt(
+    receipt: Dict[str, Any],
+    public_key: Any,
+    *,
+    mldsa_public_key: Any = None,
+    require_post_quantum: Optional[bool] = None,
+):
+    """Check a StateReceipt. Returns (ok, subject).
+
+    ``public_key`` is the issuer's Ed25519 key. With its ML-DSA key in
+    ``mldsa_public_key`` (raw bytes or a "u" Multikey) both proofs must be good.
+    With no such key, one proof is checked, and the log says so, and a record
+    with two is refused. ``require_post_quantum=True`` always asks for both, and
+    False checks the Ed25519 proof alone."""
     if STATE_RECEIPT_TYPE not in _type_list(receipt):
         return False, None
-    if not _verify(receipt, public_key):
+    problem = issuer_problem(
+        receipt,
+        public_key,
+        mldsa_public_key=mldsa_public_key,
+        require_post_quantum=require_post_quantum,
+        lone_names_party=False,
+    )
+    if problem is not None:
         return False, None
     return True, receipt.get("credentialSubject") or {}
 
@@ -240,11 +237,14 @@ def build_penalty_receipt(
     severity: float = 1.0,
     dimension: str = COMPLIANCE,
     valid_from: Optional[datetime] = None,
+    post_quantum: bool = False,
 ) -> Dict[str, Any]:
     """
     Issue a PenaltyReceipt signed by a vitals service or authority. `kind` is a label
     (revocation, slash, heartbeat-lapse, kill-switch, policy-violation);
     `severity` in [0, 1] sets the magnitude of the negative signal.
+
+    ``post_quantum=True`` adds a second, ML-DSA proof.
     """
     cred = _base(authority_signer.get_did(), PENALTY_RECEIPT_TYPE, valid_from)
     cred["credentialSubject"] = {
@@ -254,13 +254,33 @@ def build_penalty_receipt(
         "severity": float(severity),
         "dimension": dimension,
     }
-    return _attach_proof(cred, authority_signer)
+    return sign_record(authority_signer, cred, post_quantum=post_quantum, error=ReceiptError)
 
 
-def verify_penalty_receipt(receipt: Dict[str, Any], public_key: Any):
+def verify_penalty_receipt(
+    receipt: Dict[str, Any],
+    public_key: Any,
+    *,
+    mldsa_public_key: Any = None,
+    require_post_quantum: Optional[bool] = None,
+):
+    """Check a PenaltyReceipt. Returns (ok, subject).
+
+    ``public_key`` is the issuer's Ed25519 key. With its ML-DSA key in
+    ``mldsa_public_key`` (raw bytes or a "u" Multikey) both proofs must be good.
+    With no such key, one proof is checked, and the log says so, and a record
+    with two is refused. ``require_post_quantum=True`` always asks for both, and
+    False checks the Ed25519 proof alone."""
     if PENALTY_RECEIPT_TYPE not in _type_list(receipt):
         return False, None
-    if not _verify(receipt, public_key):
+    problem = issuer_problem(
+        receipt,
+        public_key,
+        mldsa_public_key=mldsa_public_key,
+        require_post_quantum=require_post_quantum,
+        lone_names_party=False,
+    )
+    if problem is not None:
         return False, None
     return True, receipt.get("credentialSubject") or {}
 

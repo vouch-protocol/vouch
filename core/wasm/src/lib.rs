@@ -9,6 +9,7 @@ use base64::{engine::general_purpose::STANDARD, Engine};
 use serde_json::{json, Value};
 use wasm_bindgen::prelude::*;
 
+use vouch_core::record_proof::SecondProof;
 use vouch_core::{
     authority_state, credentials, data_integrity, delegation, hybrid, keys, lineage, multikey, pq,
     reasoning, robotics_json as rjson, status_list, threshold_json,
@@ -883,7 +884,24 @@ pub fn build_authority_state(
         .to_string())
 }
 
+/// What a check asks of the ML-DSA proof, from `requirePostQuantum`: true,
+/// false, or nothing. Any other value is refused.
+fn second_proof(both: Option<JsValue>) -> Result<SecondProof, JsError> {
+    Ok(match both {
+        None => SecondProof::ByKey,
+        Some(both) if bool_arg(&both, "requirePostQuantum")? => SecondProof::Required,
+        Some(_) => SecondProof::Skipped,
+    })
+}
+
+/// An issuer's ML-DSA key, a "u" Multikey, as its raw bytes.
+fn mldsa_arg(key: Option<String>) -> Result<Option<Vec<u8>>, JsError> {
+    let request = json!({ "mldsaPublicKey": key });
+    vouch_core::hybrid::mldsa_public_of(&request, "mldsaPublicKey").map_err(jerr)
+}
+
 /// Build and sign an AuthorityState credential in one step (eddsa-jcs-2022).
+/// With an ML-DSA key pair (base64) it carries an ML-DSA proof too.
 #[wasm_bindgen(js_name = signAuthorityState)]
 pub fn sign_authority_state(
     issuer_did: &str,
@@ -896,6 +914,8 @@ pub fn sign_authority_state(
     seed_b64: &str,
     verification_method: &str,
     created: &str,
+    mldsa_secret_b64: Option<String>,
+    mldsa_public_b64: Option<String>,
 ) -> Result<String, JsError> {
     let opts = authority_state::BuildAuthorityStateOptions {
         issuer_did: issuer_did.to_string(),
@@ -906,15 +926,31 @@ pub fn sign_authority_state(
         valid_until: valid_until.to_string(),
         subject_did,
     };
-    let proof_opts = data_integrity::BuildProofOptions::new(verification_method, created);
-    Ok(
-        authority_state::sign_authority_state(&opts, &b64d(seed_b64)?, &proof_opts)
-            .map_err(jerr)?
-            .to_string(),
-    )
+    let keys = json!({
+        "mldsaSecretKey": mldsa_secret_b64,
+        "mldsaPublicKey": mldsa_public_b64,
+    });
+    let seed = b64d(seed_b64)?;
+    let state = match vouch_core::hybrid::optional_record_signer(&keys, true).map_err(jerr)? {
+        Some(pair) => authority_state::sign_authority_state_with(
+            &opts,
+            &seed,
+            verification_method,
+            &pair,
+            created,
+        ),
+        None => {
+            let proof_opts = data_integrity::BuildProofOptions::new(verification_method, created);
+            authority_state::sign_authority_state(&opts, &seed, &proof_opts)
+        }
+    };
+    Ok(state.map_err(jerr)?.to_string())
 }
 
-/// Verify an AuthorityState credential's proof and validity window.
+/// Verify an AuthorityState credential's proof and validity window. With
+/// `mldsaPublicKey`, the issuer's ML-DSA key as a "u" Multikey, it must carry
+/// both proofs. `requirePostQuantum` true always asks for both, and false
+/// checks the Ed25519 proof alone.
 /// Returns {proofValid, timeValid, valid}.
 #[wasm_bindgen(js_name = verifyAuthorityState)]
 pub fn verify_authority_state(
@@ -922,11 +958,15 @@ pub fn verify_authority_state(
     public_b64: &str,
     now_iso: &str,
     clock_skew_seconds: JsValue,
+    mldsa_public_key: Option<String>,
+    require_post_quantum: Option<JsValue>,
 ) -> Result<String, JsError> {
     authority_state::check_epoch_literal(credential_json).map_err(jerr)?;
-    let r = authority_state::verify(
+    let mldsa = mldsa_arg(mldsa_public_key)?;
+    let r = authority_state::verify_with(
         &parse_credential(credential_json)?,
         &b64d(public_b64)?,
+        second_proof(require_post_quantum)?.with_key(mldsa.as_deref()),
         now_iso,
         skew_arg(&clock_skew_seconds)?,
     )
@@ -988,7 +1028,9 @@ pub fn evaluate_authority_freshness(
 
 /// Verify an AuthorityState under its own issuer's key. `trustedJson` is
 /// {DID: base64 key, or null for a did:key} or a list of did:key DIDs, or
-/// null; `publicB64` (or null) is a key taken on the caller's word, for which
+/// null. For an authority that signs with two keys, give {"ed25519": base64
+/// key or null, "mldsa": "u" Multikey} as its key, and both proofs are
+/// checked. `publicB64` (or null) is a key taken on the caller's word, for which
 /// `issuerDid` names the issuer the state must name. With neither, only a
 /// did:key issuer verifies, under its own key. Text with a key named twice is
 /// refused. Returns {valid, passport} where passport is {issuerDid,
@@ -1001,18 +1043,24 @@ pub fn verify_authority_state_bound(
     issuer_did: Option<String>,
     now_iso: &str,
     clock_skew_seconds: JsValue,
+    mldsa_public_key: Option<String>,
+    require_post_quantum: Option<JsValue>,
 ) -> Result<String, JsError> {
     let skew = skew_arg(&clock_skew_seconds)?;
+    let mldsa = mldsa_arg(mldsa_public_key)?;
     let trusted = match trusted_json {
-        Some(t) => Some(authority_state::trusted_authorities_from_json(&parse(&t)?).map_err(jerr)?),
+        Some(t) => {
+            Some(authority_state::trusted_authority_pins_from_json(&parse(&t)?).map_err(jerr)?)
+        }
         None => None,
     };
     let key = public_b64.as_deref().map(b64d).transpose()?;
-    let passport = authority_state::verify_authority_state_bound_text(
+    let passport = authority_state::verify_authority_state_bound_text_with(
         credential_json,
         key.as_deref(),
         trusted.as_ref(),
         issuer_did.as_deref(),
+        second_proof(require_post_quantum)?.with_key(mldsa.as_deref()),
         now_iso,
         skew,
     )
@@ -1063,16 +1111,18 @@ pub fn check_attached_authority_state(
     caller: Option<String>,
     now_iso: &str,
     clock_skew_seconds: JsValue,
+    require_post_quantum: Option<JsValue>,
 ) -> Result<String, JsError> {
     let skew = skew_arg(&clock_skew_seconds)?;
     let trusted =
-        authority_state::trusted_authorities_from_json(&parse(trusted_json)?).map_err(jerr)?;
+        authority_state::trusted_authority_pins_from_json(&parse(trusted_json)?).map_err(jerr)?;
     let live_pass = live_pass_json.as_deref().map(parse).transpose()?;
-    let verdict = authority_state::check_attached_authority_state_text(
+    let verdict = authority_state::check_attached_authority_state_text_with(
         state_json.as_deref(),
         &trusted,
         live_pass.as_ref(),
         caller.as_deref(),
+        second_proof(require_post_quantum)?,
         now_iso,
         skew,
     )

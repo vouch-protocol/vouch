@@ -22,6 +22,7 @@ use crate::authority_state::{self, FreshnessRule, MAX_AUTHORITY_EPOCH};
 use crate::data_integrity;
 use crate::error::{CoreError, Result};
 use crate::grant_chain::{py_repr, py_repr_float};
+use crate::record_proof::SecondProof;
 use crate::revoked_list::RevokedList;
 use crate::time::{check_clock_skew, parse_protocol_time_ns, window_state_ns, WindowState};
 
@@ -1121,11 +1122,12 @@ fn attached_authority(
     trusted: Option<&Value>,
     live_pass: Option<&Value>,
     caller: &str,
+    second: SecondProof,
     now: &str,
     skew: i64,
 ) -> Result<core::result::Result<(i64, String), &'static str>> {
     let keys = match trusted {
-        Some(t) if !t.is_null() => authority_state::trusted_authorities_from_json(t)?,
+        Some(t) if !t.is_null() => authority_state::trusted_authority_pins_from_json(t)?,
         _ => BTreeMap::new(),
     };
     let Some(parsed) = state.and_then(state_object) else {
@@ -1134,11 +1136,12 @@ fn attached_authority(
     if keys.is_empty() {
         return Ok(Err(authority_state::AUTHORITY_ISSUER_UNTRUSTED));
     }
-    Ok(authority_state::check_attached_authority_state(
+    Ok(authority_state::check_attached_authority_state_with(
         Some(&parsed),
         &keys,
         live_pass,
         Some(caller),
+        second,
         now,
         skew,
     )?
@@ -1161,6 +1164,37 @@ pub fn authority_refusal(
     issuer_key: Option<&[u8]>,
     chain: &[(String, String)],
     facts: &AuthorityFacts,
+    revoked: Option<&RevokedList>,
+    now: &str,
+    clock_skew_seconds: i64,
+) -> Result<Refusal> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); live_pass, facts);
+    authority_refusal_with(
+        tier,
+        rule,
+        live_pass,
+        issuer,
+        issuer_key,
+        chain,
+        facts,
+        SecondProof::ByKey,
+        revoked,
+        now,
+        clock_skew_seconds,
+    )
+}
+
+/// [`authority_refusal`] with what is asked of the state's ML-DSA proof.
+#[allow(clippy::too_many_arguments)]
+pub fn authority_refusal_with(
+    tier: &str,
+    rule: FreshnessRule,
+    live_pass: Option<&Value>,
+    issuer: &str,
+    issuer_key: Option<&[u8]>,
+    chain: &[(String, String)],
+    facts: &AuthorityFacts,
+    second: SecondProof,
     revoked: Option<&RevokedList>,
     now: &str,
     clock_skew_seconds: i64,
@@ -1205,7 +1239,15 @@ pub fn authority_refusal(
     let live_pass_epoch: Option<i64>;
     let trusted = facts.trusted_authorities.as_ref().filter(|t| !t.is_null());
     if trusted.is_some() || state.is_some() {
-        match attached_authority(state, trusted, live_pass, issuer, now, clock_skew_seconds)? {
+        match attached_authority(
+            state,
+            trusted,
+            live_pass,
+            issuer,
+            second,
+            now,
+            clock_skew_seconds,
+        )? {
             Err(problem) => {
                 if tier != authority_state::CONSEQUENCE_ROUTINE || state.is_some() {
                     return Ok(refuse(REASON_AUTHORITY, problem));
@@ -1550,7 +1592,7 @@ pub fn authority_refusal_json(request: &Value) -> Result<Value> {
     let tier = obj.get("tier").and_then(Value::as_str).unwrap_or("");
     let issuer = obj.get("issuer").and_then(Value::as_str).unwrap_or("");
     let revoked = RevokedList::of_request(obj.get("revokedList")).map_err(bad)?;
-    Ok(refusal_json(authority_refusal(
+    Ok(refusal_json(authority_refusal_with(
         tier,
         rule,
         live_pass,
@@ -1558,6 +1600,7 @@ pub fn authority_refusal_json(request: &Value) -> Result<Value> {
         opt_key(obj, "issuerKey")?.as_deref(),
         &chain,
         &facts,
+        SecondProof::from_json(f.and_then(|m| m.get("requirePostQuantum")))?,
         revoked.as_ref(),
         &now,
         skew,

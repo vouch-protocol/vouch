@@ -56,7 +56,7 @@ from vouch import timefmt
 from vouch._corecall import check_whole_numbers, exact_canonical_text
 from vouch.accountability._owner import KEY_REQUIRED, issuer_of, proof_problem, unkeyed_problem
 from vouch.accountability._owner import type_list as _type_list
-from vouch.crypto import data_integrity
+from vouch.crypto.record_proofs import sign_record
 
 VC_CONTEXT_V2 = "https://www.w3.org/ns/credentials/v2"
 VOUCH_CONTEXT_V1 = "https://vouch-protocol.com/contexts/v1"
@@ -116,21 +116,6 @@ def _obj(x: Any) -> Optional[Dict[str, Any]]:
     return x if isinstance(x, dict) else None
 
 
-def _raw_priv(signer: Any):
-    raw = getattr(signer, "_raw_priv", None)
-    if raw is None:
-        raise AccountabilityError("signing requires a Signer with an Ed25519 key")
-    return raw
-
-
-def _attach_proof(credential: Dict[str, Any], signer: Any) -> Dict[str, Any]:
-    """Attach an eddsa-jcs-2022 Data Integrity proof to a pre-built credential."""
-    credential["proof"] = data_integrity.build_proof(
-        credential, _raw_priv(signer), signer.verification_method_id()
-    )
-    return credential
-
-
 def commitment_digest(claim: Dict[str, Any], salt: Optional[bytes] = None) -> bytes:
     """
     The binding digest for a claim: SHA-256 over the JCS-canonical claim, with an
@@ -158,10 +143,18 @@ def _digest_of(claim: Any, salt: Optional[bytes]) -> Optional[str]:
         return None
 
 
-def _proof_problem(credential: Dict[str, Any], key: Any) -> Optional[str]:
+def _proof_problem(
+    credential: Dict[str, Any], key: Any, mldsa_public_key: Any, require_post_quantum: bool
+) -> Optional[str]:
     """Why the credential is not one its ``issuer`` signed with ``key``, or
     None when it is."""
-    problem = proof_problem(credential, issuer_of(credential), key)
+    problem = proof_problem(
+        credential,
+        issuer_of(credential),
+        key,
+        mldsa_public_key=mldsa_public_key,
+        require_post_quantum=require_post_quantum,
+    )
     return None if problem is None else _issuer_reason(problem)
 
 
@@ -260,6 +253,7 @@ def commit_outcome(
     anchor: Any = None,
     valid_from: Optional[datetime] = None,
     credential_id: Optional[str] = None,
+    post_quantum: bool = False,
 ) -> Tuple[Dict[str, Any], Dict[str, Any]]:
     """
     Issue an OutcomeCommitmentCredential: a claim committed and signed before its
@@ -292,6 +286,7 @@ def commit_outcome(
             self-asserted by the signed ``validFrom``.
         valid_from: Commitment time (defaults to now, UTC).
         credential_id: Optional credential id (defaults to a ``urn:uuid``).
+        post_quantum: True adds an ML-DSA proof beside the Ed25519 one.
 
     Returns:
         ``(credential, secret)`` where ``secret`` is ``{"claim": ..., "salt": ...}``
@@ -362,21 +357,29 @@ def commit_outcome(
         "validFrom": _iso(issued),
         "credentialSubject": subject_block,
     }
-    _attach_proof(credential, signer)
+    credential = sign_record(
+        signer, credential, post_quantum=post_quantum, error=AccountabilityError
+    )
 
     secret = {"claim": claim, "salt": _mb64(salt) if salt is not None else None}
     return credential, secret
 
 
 def verify_commitment_reasons(
-    credential: Dict[str, Any], public_key: Any
+    credential: Dict[str, Any],
+    public_key: Any,
+    *,
+    mldsa_public_key: Any = None,
+    require_post_quantum: Optional[bool] = None,
 ) -> "Tuple[bool, Optional[Dict[str, Any]], List[str]]":
     """Like :func:`verify_commitment`, plus a list of reasons when it fails.
 
     Never raises on malformed signed input. A credential nested deeper than
     ``vouch._limits.MAX_NESTING`` is refused with ``nesting_too_deep``, and one
     whose proof does not name a key of its ``issuer`` with
-    ``proof_not_by_issuer``.
+    ``proof_not_by_issuer``. One with the Ed25519 proof alone is
+    ``post_quantum_required`` when both are asked for, and one with both proofs
+    and no ``mldsa_public_key`` to check the second is ``mldsa_key_missing``.
     """
     from vouch.verifier import _coerce_ed25519_public_key
 
@@ -386,7 +389,7 @@ def verify_commitment_reasons(
     resolved = _coerce_ed25519_public_key(public_key) if public_key is not None else None
     if resolved is None:
         return False, None, ["public_key_unusable"]
-    problem = _proof_problem(credential, resolved)
+    problem = _proof_problem(credential, resolved, mldsa_public_key, require_post_quantum)
     if problem is not None:
         return False, None, [problem]
     return _commitment_subject(credential)
@@ -409,7 +412,9 @@ def _kind_problem(credential: Any) -> Optional[str]:
 REASON_COMMITTER_KEY_REQUIRED = "committer_public_key_required"
 
 
-def _commitment_without_key(credential: Any) -> "Tuple[bool, Optional[Dict[str, Any]], List[str]]":
+def _commitment_without_key(
+    credential: Any, mldsa_public_key: Any, require_post_quantum: bool
+) -> "Tuple[bool, Optional[Dict[str, Any]], List[str]]":
     """:func:`verify_commitment_reasons` when the caller gives no key for the
     committer: a did:key committer's proof is checked with the key its DID
     holds. For any other committer the signature cannot be checked, so the
@@ -418,7 +423,12 @@ def _commitment_without_key(credential: Any) -> "Tuple[bool, Optional[Dict[str, 
     problem = _kind_problem(credential)
     if problem is not None:
         return False, None, [problem]
-    problem = unkeyed_problem(credential, issuer_of(credential))
+    problem = unkeyed_problem(
+        credential,
+        issuer_of(credential),
+        mldsa_public_key=mldsa_public_key,
+        require_post_quantum=require_post_quantum,
+    )
     if problem == KEY_REQUIRED:
         ok, _, why = _commitment_subject(credential)
         return False, None, why if not ok else [REASON_COMMITTER_KEY_REQUIRED]
@@ -460,6 +470,9 @@ def _commitment_subject(
 def verify_commitment(
     credential: Dict[str, Any],
     public_key: Any,
+    *,
+    mldsa_public_key: Any = None,
+    require_post_quantum: Optional[bool] = None,
 ) -> "Tuple[bool, Optional[Dict[str, Any]]]":
     """
     Verify an OutcomeCommitmentCredential's Data Integrity proof and structure.
@@ -467,7 +480,11 @@ def verify_commitment(
     When the cleartext claim is present, the published digest is recomputed and
     checked against it; a public claim next to a salted digest is refused, since
     it cannot be checked. The proof must name a key of the credential's
-    ``issuer``, and ``public_key`` is that issuer's key as you know it. Malformed
+    ``issuer``, and ``public_key`` is that issuer's key as you know it. With
+    ``mldsa_public_key``, the issuer's ML-DSA key (raw bytes or a "u"
+    Multikey), the commitment must carry both proofs.
+    ``require_post_quantum=True`` always asks for both, and False checks the
+    Ed25519 proof alone. Malformed
     input returns ``(False, None)``. Returns
     ``(ok, credentialSubject)``; use :func:`verify_commitment_reasons` for the
     reasons.
@@ -488,7 +505,12 @@ def verify_commitment(
       print(ok)  # True
       ```
     """
-    ok, subject, _ = verify_commitment_reasons(credential, public_key)
+    ok, subject, _ = verify_commitment_reasons(
+        credential,
+        public_key,
+        mldsa_public_key=mldsa_public_key,
+        require_post_quantum=require_post_quantum,
+    )
     return ok, subject
 
 
@@ -510,6 +532,7 @@ def attest_outcome(
     settlement_ref: Optional[str] = None,
     valid_from: Optional[datetime] = None,
     credential_id: Optional[str] = None,
+    post_quantum: bool = False,
 ) -> Dict[str, Any]:
     """
     Issue an OutcomeAttestationCredential settling a prior commitment.
@@ -538,6 +561,7 @@ def attest_outcome(
         settlement_ref: Optional locator of the settlement at that venue.
         valid_from: Settlement time (defaults to now, UTC).
         credential_id: Optional credential id (defaults to a ``urn:uuid``).
+        post_quantum: True adds an ML-DSA proof beside the Ed25519 one.
 
     Returns:
         The signed OutcomeAttestationCredential.
@@ -625,7 +649,7 @@ def attest_outcome(
         "validFrom": _iso(settled),
         "credentialSubject": subject_block,
     }
-    return _attach_proof(credential, signer)
+    return sign_record(signer, credential, post_quantum=post_quantum, error=AccountabilityError)
 
 
 def verify_attestation_reasons(
@@ -634,6 +658,9 @@ def verify_attestation_reasons(
     *,
     commitment: Optional[Dict[str, Any]] = None,
     committer_public_key: Any = None,
+    mldsa_public_key: Any = None,
+    committer_mldsa_public_key: Any = None,
+    require_post_quantum: Optional[bool] = None,
 ) -> "Tuple[bool, Optional[Dict[str, Any]], List[str]]":
     """Like :func:`verify_attestation`, plus a list of reasons when it fails.
 
@@ -654,7 +681,7 @@ def verify_attestation_reasons(
     resolved = _coerce_ed25519_public_key(public_key) if public_key is not None else None
     if resolved is None:
         return False, None, ["public_key_unusable"]
-    problem = _proof_problem(attestation, resolved)
+    problem = _proof_problem(attestation, resolved, mldsa_public_key, require_post_quantum)
     if problem is not None:
         return False, None, [problem]
 
@@ -690,9 +717,16 @@ def verify_attestation_reasons(
             return False, None, ["commitment_malformed"]
         unchecked = False
         if committer_public_key is not None:
-            ok, _, why = verify_commitment_reasons(commitment, committer_public_key)
+            ok, _, why = verify_commitment_reasons(
+                commitment,
+                committer_public_key,
+                mldsa_public_key=committer_mldsa_public_key,
+                require_post_quantum=require_post_quantum,
+            )
         else:
-            ok, _, why = _commitment_without_key(commitment)
+            ok, _, why = _commitment_without_key(
+                commitment, committer_mldsa_public_key, require_post_quantum
+            )
             unchecked = why == [REASON_COMMITTER_KEY_REQUIRED]
         if not ok and not unchecked:
             return False, None, [f"commitment_invalid:{w}" for w in why]
@@ -733,6 +767,9 @@ def verify_attestation(
     *,
     commitment: Optional[Dict[str, Any]] = None,
     committer_public_key: Any = None,
+    mldsa_public_key: Any = None,
+    committer_mldsa_public_key: Any = None,
+    require_post_quantum: Optional[bool] = None,
 ) -> "Tuple[bool, Optional[Dict[str, Any]]]":
     """
     Verify an OutcomeAttestationCredential.
@@ -749,6 +786,9 @@ def verify_attestation(
     did:key committer is checked with the key its DID holds. For any other
     committer nothing here can check the proof, so the answer is not ok, with
     the reason ``committer_public_key_required`` once everything else holds.
+    With ``mldsa_public_key`` the attestation must carry both proofs, and with
+    ``committer_mldsa_public_key`` so must the commitment.
+    ``require_post_quantum`` is that of :func:`verify_commitment`.
     Malformed signed input returns ``(False, None)`` and never raises. Returns
     ``(ok, credentialSubject)``; use :func:`verify_attestation_reasons` to get
     the reasons.
@@ -774,7 +814,13 @@ def verify_attestation(
       ```
     """
     ok, subject, _ = verify_attestation_reasons(
-        attestation, public_key, commitment=commitment, committer_public_key=committer_public_key
+        attestation,
+        public_key,
+        commitment=commitment,
+        committer_public_key=committer_public_key,
+        mldsa_public_key=mldsa_public_key,
+        committer_mldsa_public_key=committer_mldsa_public_key,
+        require_post_quantum=require_post_quantum,
     )
     return ok, subject
 

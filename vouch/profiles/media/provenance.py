@@ -23,7 +23,8 @@ the model, context, and seed, re-execute and byte-compare the output
 provenance of a decision reproducible and its inputs non-repudiable. It is the
 on-protocol form of the methods disclosed in PAD-043 and PAD-045, and the anchor
 point for zero-knowledge proofs of inference later. Everything here is an ordinary
-``eddsa-jcs-2022`` Verifiable Credential and verifies across the language SDKs.
+``eddsa-jcs-2022`` Verifiable Credential (with a second, ML-DSA proof on
+request) and verifies across the language SDKs.
 """
 
 from __future__ import annotations
@@ -35,9 +36,9 @@ import uuid
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
-from vouch.crypto import data_integrity
 from vouch.crypto.jcs import canonicalize
 from vouch.crypto.merkle import compute_action_merkle_root
+from vouch.crypto.record_proofs import issuer_problem, sign_record
 
 VC_CONTEXT_V2 = "https://www.w3.org/ns/credentials/v2"
 VOUCH_CONTEXT_V1 = "https://vouch-protocol.com/contexts/v1"
@@ -71,20 +72,6 @@ def _iso(dt: datetime) -> str:
 
 def _mb64(b: bytes) -> str:
     return "u" + base64.urlsafe_b64encode(b).rstrip(b"=").decode("ascii")
-
-
-def _raw_priv(signer: Any):
-    raw = getattr(signer, "_raw_priv", None)
-    if raw is None:
-        raise ProvenanceError("signing requires a Signer with an Ed25519 key")
-    return raw
-
-
-def _attach_proof(credential: Dict[str, Any], signer: Any) -> Dict[str, Any]:
-    credential["proof"] = data_integrity.build_proof(
-        credential, _raw_priv(signer), signer.verification_method_id()
-    )
-    return credential
 
 
 def _type_list(credential: Dict[str, Any]) -> list:
@@ -142,6 +129,7 @@ def sign_inference_provenance(
     include_output: bool = True,
     valid_from: Optional[datetime] = None,
     credential_id: Optional[str] = None,
+    post_quantum: bool = False,
 ) -> Dict[str, Any]:
     """
     Issue an ``InferenceProvenanceCredential`` binding an output to its model and
@@ -163,6 +151,8 @@ def sign_inference_provenance(
         include_output: If False, publish only the output digest.
         valid_from: Issuance time (defaults to now, UTC).
         credential_id: Optional credential id (defaults to a ``urn:uuid``).
+        post_quantum: True adds a second, ML-DSA proof. The signer needs an
+            ML-DSA key.
 
     At least one binding (model weights hash or context root) is required.
     """
@@ -200,28 +190,36 @@ def sign_inference_provenance(
         "validFrom": _iso(issued),
         "credentialSubject": subject,
     }
-    return _attach_proof(credential, signer)
+    return sign_record(signer, credential, post_quantum=post_quantum, error=ProvenanceError)
 
 
 def verify_inference_provenance(
-    credential: Dict[str, Any], public_key: Any
+    credential: Dict[str, Any],
+    public_key: Any,
+    *,
+    mldsa_public_key: Any = None,
+    require_post_quantum: Optional[bool] = None,
 ) -> Tuple[bool, Optional[Dict[str, Any]]]:
     """
     Verify an inference-provenance credential's proof and structure. Returns
     ``(ok, credentialSubject)``. Structural validity requires an output digest and
     at least one binding (model weights hash or context root).
-    """
-    from vouch.verifier import _coerce_ed25519_public_key
 
+    With the issuer's ML-DSA key in ``mldsa_public_key``, both proofs must be
+    good. With no key, one proof is checked, and the log says so, and a
+    credential with two is refused. ``require_post_quantum=True`` always asks
+    for both, and False checks the Ed25519 proof alone.
+    """
     if PROVENANCE_TYPE not in _type_list(credential):
         return False, None
-    resolved = _coerce_ed25519_public_key(public_key) if public_key is not None else None
-    if resolved is None:
-        return False, None
-    try:
-        if not data_integrity.verify_proof(credential, resolved):
-            return False, None
-    except ValueError:
+    problem = issuer_problem(
+        credential,
+        public_key,
+        mldsa_public_key=mldsa_public_key,
+        require_post_quantum=require_post_quantum,
+        lone_names_party=False,
+    )
+    if problem is not None:
         return False, None
 
     subject = credential.get("credentialSubject") or {}

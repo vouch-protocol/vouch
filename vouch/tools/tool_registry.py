@@ -18,7 +18,16 @@ import hashlib
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional
 
-from vouch.crypto import data_integrity, jcs
+from vouch.crypto import jcs
+from vouch.crypto.record_proofs import (
+    MLDSA_KEY_MISSING,
+    POST_QUANTUM_REQUIRED,
+    check_rule,
+    mldsa_multikey,
+    pin_keys,
+    record_problem,
+    sign_record,
+)
 
 # The fields a signature commits to. Volatile transport fields (annotations,
 # server-assigned ids) are deliberately excluded so a re-publish with the same
@@ -39,25 +48,17 @@ def tool_digest(tool: Dict[str, Any]) -> str:
     return hashlib.sha256(jcs.canonicalize(signable_view(tool))).hexdigest()
 
 
-def _raw_priv(signer: Any):
-    raw = getattr(signer, "_raw_priv", None)
-    if raw is None:
-        raise ValueError("signing a tool requires a Signer with an Ed25519 key")
-    return raw
-
-
-def sign_tool(signer: Any, tool: Dict[str, Any]) -> Dict[str, Any]:
+def sign_tool(signer: Any, tool: Dict[str, Any], *, post_quantum: bool = False) -> Dict[str, Any]:
     """
     Return a copy of the tool descriptor with the publisher DID and a Data
-    Integrity proof over its signable view attached.
+    Integrity proof over its signable view attached. ``post_quantum=True`` adds
+    a second, ML-DSA proof.
     """
     signed = dict(tool)
     signed["publisher"] = signer.get_did()
     # Build the proof over the signable view so verification is independent of
     # any extra transport fields the descriptor may carry.
-    view = signable_view(signed)
-    proof = data_integrity.build_proof(view, _raw_priv(signer), signer.verification_method_id())
-    signed["proof"] = proof
+    signed["proof"] = sign_record(signer, signable_view(signed), post_quantum=post_quantum)["proof"]
     return signed
 
 
@@ -72,24 +73,50 @@ def _publisher_key(key: Any) -> Any:
     return _coerce_any_public_key(key)
 
 
-def verify_tool(signed_tool: Dict[str, Any], public_key) -> bool:
+def _tool_problem(
+    tool: Dict[str, Any],
+    public_key: Any,
+    mldsa: Optional[str],
+    require_post_quantum: Optional[bool],
+) -> Optional[str]:
+    """Why a tool's proofs, over its signable view, are not its publisher's."""
+    view = signable_view(tool)
+    view["proof"] = tool.get("proof")
+    return record_problem(
+        view,
+        tool.get("publisher"),
+        _publisher_key(public_key),
+        mldsa_public_key=mldsa,
+        require_post_quantum=require_post_quantum,
+        lone_names_party=False,
+    )
+
+
+def verify_tool(
+    signed_tool: Dict[str, Any],
+    public_key: Any,
+    *,
+    mldsa_public_key: Any = None,
+    require_post_quantum: Optional[bool] = None,
+) -> bool:
     """Verify a signed tool's publisher signature over its signable view.
 
     ``public_key`` is an ``Ed25519PublicKey``, a JWK (text or object), a
     Multikey or a ``did:key``. Any other key answers False.
+
+    With the publisher's ML-DSA key in ``mldsa_public_key`` (raw bytes or a "u"
+    Multikey), both signatures must be good. With no key, one signature is
+    checked, and the log says so, and a tool with two answers False.
+    ``require_post_quantum=True`` always asks for both, and False checks the
+    Ed25519 signature alone.
+
+    Raises:
+      ValueError: ``mldsa_public_key`` is not an ML-DSA public key, or
+        ``require_post_quantum`` is not None, True or False.
     """
-    proof = signed_tool.get("proof")
-    if not isinstance(proof, dict):
-        return False
-    public_key = _publisher_key(public_key)
-    if public_key is None:
-        return False
-    view = signable_view(signed_tool)
-    view["proof"] = proof
-    try:
-        return data_integrity.verify_proof(view, public_key)
-    except Exception:
-        return False
+    check_rule(require_post_quantum)
+    mldsa = mldsa_multikey(mldsa_public_key)
+    return _tool_problem(signed_tool, public_key, mldsa, require_post_quantum) is None
 
 
 @dataclass
@@ -117,38 +144,61 @@ class ToolGate:
     A publisher's key can be a JWK (text or object), a Multikey, a `did:key` or
     an `Ed25519PublicKey`. A key that is none of these refuses the tool with the
     reason `unusable_publisher_key:<did>`.
+
+    For a publisher that signs with two keys, write them as in a policy's
+    `trust.keys`: `{"ed25519": key, "mldsa": "u..."}`. Its tools must then carry
+    both signatures, or they are refused as `post_quantum_required`. A tool with
+    two signatures from a publisher with no ML-DSA key here is refused as
+    `mldsa_key_missing`. `require_post_quantum=True` asks every publisher for
+    both, and False checks the Ed25519 signature alone.
     """
 
     def __init__(
         self,
         trusted_publishers: Optional[Dict[str, Any]] = None,
         require_signed: bool = True,
+        require_post_quantum: Optional[bool] = None,
     ) -> None:
         self._publishers: Dict[str, Any] = dict(trusted_publishers or {})
         self.require_signed = require_signed
+        self.require_post_quantum = check_rule(require_post_quantum)
         self._approved: Dict[str, str] = {}  # tool name -> approved digest
 
-    def trust_publisher(self, did: str, public_key) -> None:
-        self._publishers[did] = public_key
+    def trust_publisher(self, did: str, public_key: Any, mldsa_public_key: Any = None) -> None:
+        """Trust ``did`` under its Ed25519 key, and its ML-DSA key if given.
+
+        Raises:
+          ValueError: ``mldsa_public_key`` is not an ML-DSA public key.
+        """
+        mldsa = mldsa_multikey(mldsa_public_key)
+        self._publishers[did] = (
+            public_key if mldsa is None else {"ed25519": public_key, "mldsa": mldsa}
+        )
 
     def _verify_signature(self, signed_tool: Dict[str, Any], reasons: List[str]) -> bool:
         proof = signed_tool.get("proof")
-        if not isinstance(proof, dict):
+        if not proof or not isinstance(proof, (dict, list)):
             if self.require_signed:
                 reasons.append("unsigned")
             return not self.require_signed
         publisher = signed_tool.get("publisher")
-        key = self._publishers.get(publisher) if isinstance(publisher, str) else None
-        if key is None:
+        pinned = self._publishers.get(publisher) if isinstance(publisher, str) else None
+        if pinned is None:
             reasons.append(f"untrusted_publisher:{publisher}")
             return False
+        try:
+            key, mldsa = pin_keys(pinned)
+        except ValueError:
+            key, mldsa = None, None
         if _publisher_key(key) is None:
             reasons.append(f"unusable_publisher_key:{publisher}")
             return False
-        if not verify_tool(signed_tool, key):
-            reasons.append("invalid_signature")
-            return False
-        return True
+        problem = _tool_problem(signed_tool, key, mldsa, self.require_post_quantum)
+        if problem is None:
+            return True
+        named = problem in (POST_QUANTUM_REQUIRED, MLDSA_KEY_MISSING)
+        reasons.append(problem if named else "invalid_signature")
+        return False
 
     def approve(self, signed_tool: Dict[str, Any]) -> ToolVerdict:
         """Verify a tool and record its digest as the approved baseline."""

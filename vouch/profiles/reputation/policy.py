@@ -20,6 +20,7 @@ from datetime import datetime
 from typing import Any, Dict, List, Optional, Union
 
 from vouch import timefmt
+from vouch.crypto.record_proofs import check_rule, mldsa_multikey
 from vouch.profiles.reputation.aggregate import ReputationScore
 from vouch.profiles.reputation.ledger import (
     REPUTATION_CREDENTIAL_TYPE,
@@ -77,6 +78,8 @@ def _coerce(
     at: datetime,
     subject: str,
     allow_unsigned: bool,
+    mldsa_public_key: Any,
+    require_post_quantum: Optional[bool],
 ) -> "tuple[Optional[float], Dict[str, float], List[str]]":
     """Return (composite, dimensions, failures-from-snapshot-checks)."""
     if isinstance(value, ReputationScore):
@@ -92,7 +95,7 @@ def _coerce(
             return None, {}, ["snapshot needs the issuer public_key to be trusted"]
         try:
             # The signature only: the dates are checked below, to say which one failed.
-            ok, _ = _signed_snapshot(value, public_key)
+            ok, _ = _signed_snapshot(value, public_key, mldsa_public_key, require_post_quantum)
         except Exception as exc:
             return None, {}, [f"snapshot signature check failed: {type(exc).__name__}"]
         if not ok:
@@ -143,6 +146,8 @@ def evaluate_reputation(
     public_key: Any = None,
     at: Optional[datetime] = None,
     allow_unsigned: bool = False,
+    mldsa_public_key: Any = None,
+    require_post_quantum: Optional[bool] = None,
 ) -> ReputationDecision:
     """Decide whether a reputation meets a policy for one subject.
 
@@ -161,6 +166,11 @@ def evaluate_reputation(
             ``verify_reputation_credential``.
         allow_unsigned: Accept a plain ``{"composite": ..., "dimensions": ...}``
             dict. Off by default because nothing signs such a dict.
+        mldsa_public_key: The snapshot issuer's ML-DSA key (raw bytes or a "u"
+            Multikey), pinned or from its DID document. The snapshot must then
+            carry both proofs.
+        require_post_quantum: True always asks for both proofs, and False
+            checks the Ed25519 proof alone.
 
     Raises:
         vouch.timefmt.ProtocolTimeError: ``at`` is a naive datetime.
@@ -169,7 +179,14 @@ def evaluate_reputation(
         raise ValueError("subject is required")
     at = timefmt.resolve_now(at, "at")
     composite, dimensions, failures = _coerce(
-        value, public_key, policy, at, subject, allow_unsigned
+        value,
+        public_key,
+        policy,
+        at,
+        subject,
+        allow_unsigned,
+        mldsa_multikey(mldsa_public_key),
+        check_rule(require_post_quantum),
     )
     failures = list(failures)
 

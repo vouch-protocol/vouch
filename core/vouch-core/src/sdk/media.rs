@@ -31,6 +31,7 @@ use base64::{engine::general_purpose::STANDARD, Engine};
 use serde_json::{json, Value};
 
 use super::protocol_time;
+use super::second_signature::noted;
 use crate::error::{CoreError, Result};
 use crate::media_rules::{bytes_json, rules_json};
 
@@ -158,7 +159,8 @@ pub fn sign_inference_provenance(members: Value) -> Result<Value> {
 
 /// Check a statement's signature (`credential`, `publicKey`, `chunks`).
 pub fn verify_inference_provenance(members: Value) -> Result<Value> {
-    run("provenanceVerify", members, false)
+    let answer = run("provenanceVerify", members.clone(), false);
+    noted(&members, answer, &[("credential", "mldsaPublicKey")])
 }
 
 /// Whether an output made again fits a signed statement.
@@ -193,12 +195,14 @@ pub fn finalize_attribution(members: Value) -> Result<Value> {
 
 /// Check that list against the files.
 pub fn verify_attribution_manifest(members: Value) -> Result<Value> {
-    run("attributionVerify", members, false)
+    let answer = run("attributionVerify", members.clone(), false);
+    noted(&members, answer, &[("manifest", "humanMldsaKey")])
 }
 
 /// Who wrote each line.
 pub fn blame_attribution(members: Value) -> Result<Value> {
-    run("attributionBlame", members, false)
+    let answer = run("attributionBlame", members.clone(), false);
+    noted(&members, answer, &[("manifest", "humanMldsaKey")])
 }
 
 /// A covenant from a `preset` (`default`, `noAiTraining`, `noDerivatives` or

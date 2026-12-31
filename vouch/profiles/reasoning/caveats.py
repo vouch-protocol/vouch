@@ -44,8 +44,6 @@ import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple, Union
 
-from cryptography.exceptions import InvalidSignature
-
 from vouch._renamed import renamed
 from vouch.crypto import data_integrity
 from vouch.delegation.attenuation import (
@@ -61,6 +59,7 @@ from vouch.delegation.attenuation import (
     resource_within,
 )
 from vouch.crypto.jcs import canonicalize
+from vouch.crypto.record_proofs import check_rule, issuer_problem, look_up_mldsa, sign_record
 from vouch.timefmt import (
     ProtocolTimeError,
     check_clock_skew,
@@ -125,20 +124,6 @@ def _digest(obj: Any) -> str:
     return _mb64(hashlib.sha256(canonicalize(obj)).digest())
 
 
-def _raw_priv(signer: Any):
-    raw = getattr(signer, "_raw_priv", None)
-    if raw is None:
-        raise CaveatError("signing requires a Signer with an Ed25519 key")
-    return raw
-
-
-def _attach_proof(credential: Dict[str, Any], signer: Any) -> Dict[str, Any]:
-    credential["proof"] = data_integrity.build_proof(
-        credential, _raw_priv(signer), signer.verification_method_id()
-    )
-    return credential
-
-
 def _parse_time(value: Any) -> Optional[datetime]:
     """A protocol time (the strict grammar in `vouch.timefmt`), else None."""
     try:
@@ -187,17 +172,25 @@ def _type_list(credential: Dict[str, Any]) -> list:
 
 
 def _proof_acceptable(link: Dict[str, Any], moment: datetime, skew: Union[int, float]) -> bool:
-    """The link's proof is one eddsa-jcs-2022 Data Integrity proof, made for
+    """Each of the link's proofs is a Data Integrity proof made for
     assertionMethod by a key of its issuer, whose ``created`` (when present) is
     a protocol time and whose ``expires`` (when present, null included) has not
-    passed."""
-    proof = link.get("proof")
+    passed. Which proofs it needs is :func:`issuer_problem`'s to say."""
+    given = link.get("proof")
     issuer = link.get("issuer")
-    if not isinstance(proof, dict) or not isinstance(issuer, str):
+    proofs = given if isinstance(given, list) else [given]
+    return (
+        isinstance(issuer, str)
+        and bool(proofs)
+        and all(_one_acceptable(proof, issuer, moment, skew) for proof in proofs)
+    )
+
+
+def _one_acceptable(proof: Any, issuer: str, moment: datetime, skew: Union[int, float]) -> bool:
+    if not isinstance(proof, dict):
         return False
     if (
         proof.get("type") != data_integrity.PROOF_TYPE
-        or proof.get("cryptosuite") != data_integrity.CRYPTOSUITE_ID
         or not data_integrity._proof_bound_to_issuer(proof, issuer)
         or not isinstance(proof.get("proofValue"), str)
     ):
@@ -395,6 +388,7 @@ def build_capability(
     credential_id: Optional[str] = None,
     valid_seconds: int = DEFAULT_CAPABILITY_VALID_SECONDS,
     valid_from: Optional[datetime] = None,
+    post_quantum: bool = False,
 ) -> Dict[str, Any]:
     """
     Issue a signed capability-delegation link, optionally carrying caveats and
@@ -402,6 +396,8 @@ def build_capability(
 
     The link is valid for `valid_seconds` from `valid_from` (default now). A
     child link is clamped inside its parent's window.
+
+    ``post_quantum=True`` adds a second, ML-DSA proof.
     """
     if isinstance(valid_seconds, bool) or not isinstance(valid_seconds, int) or valid_seconds <= 0:
         raise CaveatError("valid_seconds must be a positive integer")
@@ -439,7 +435,7 @@ def build_capability(
         "validUntil": _iso(until),
         "credentialSubject": subject,
     }
-    return _attach_proof(credential, signer)
+    return sign_record(signer, credential, post_quantum=post_quantum, error=CaveatError)
 
 
 def chain_caveats(chain: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
@@ -536,6 +532,8 @@ def verify_capability(
     revoked: Optional[Union[Iterable[str], Callable[[str], bool]]] = None,
     clock_skew_seconds: int = 30,
     trusted_root: Optional[Iterable[str]] = None,
+    mldsa_key_resolver: Optional[Callable[[str], Any]] = None,
+    require_post_quantum: Optional[bool] = None,
 ) -> Optional[str]:
     """
     Verify a capability chain and evaluate its accumulated caveats.
@@ -544,7 +542,7 @@ def verify_capability(
     from the link fields alone and before any key is resolved: a trusted
     starting point is named (``root_issuer`` or ``trusted_root``), the first
     link's issuer is one of them, and each link's issuer is the delegatee its
-    parent names. Then, per link: its shape, signature (one eddsa-jcs-2022
+    parent names. Then, per link: its shape, signature (an eddsa-jcs-2022
     proof made for assertionMethod by a key of its issuer, with a valid
     ``created`` and an ``expires`` that has not passed), validity window, and
     revocation status; its parent-digest linkage; that its attenuation is not
@@ -570,6 +568,12 @@ def verify_capability(
         trusted_root: Trusted starting points (DIDs, or bare domains for
             did:web), when there is more than one. With neither this nor
             ``root_issuer`` every chain is refused.
+        mldsa_key_resolver: Maps an issuer DID to its ML-DSA key (raw bytes or
+            a "u" Multikey), pinned or from its DID document, or to None when it
+            has none. A link from an issuer with one must carry both proofs. A
+            lookup that raises refuses the chain.
+        require_post_quantum: True asks every link for both proofs, and False
+            checks the Ed25519 proofs alone.
         max_caveats: Optional ceiling on the accumulated caveat count.
         now: Evaluation time for the validity windows (default: now, UTC). A
             datetime without a timezone is refused.
@@ -595,6 +599,7 @@ def verify_capability(
         raise CaveatError(str(e)) from e
     roots = _trusted_starts(root_issuer, trusted_root)
     is_revoked = _revocation_oracle(revoked)
+    check_rule(require_post_quantum)
 
     try:
         if chain_budget_exceeded(chain) is not None:
@@ -623,10 +628,16 @@ def verify_capability(
         resolved = _link_key(key_resolver, link["issuer"])
         if resolved is None or not _proof_acceptable(link, moment, clock_skew_seconds):
             return REASON_INVALID_LINK_PROOF
-        try:
-            if not data_integrity.verify_proof(link, resolved):
-                return REASON_INVALID_LINK_PROOF
-        except (ValueError, InvalidSignature):
+        mldsa, failed = look_up_mldsa(mldsa_key_resolver, link["issuer"], require_post_quantum)
+        if failed is not None:
+            return REASON_INVALID_LINK_PROOF
+        problem = issuer_problem(
+            link,
+            resolved,
+            mldsa_public_key=mldsa,
+            require_post_quantum=require_post_quantum,
+        )
+        if problem is not None:
             return REASON_INVALID_LINK_PROOF
 
         view = _link_view(link)

@@ -39,11 +39,13 @@ use std::collections::HashMap;
 use crate::error::{CoreError, Result};
 use crate::keys::Ed25519KeyPair;
 use crate::line_diff::{opcodes, Op};
+use crate::pq::MlDsaKeyPair;
 use crate::provenance::{
     document, document_text, key_pair, optional_bool, optional_text, refuse, whole_second,
 };
 use crate::rule_request::object;
 use crate::rule_text::{public_key, public_key_member, text_member};
+use crate::signed_record::{signature_problem, ProofProblem, ProofRule, SecondProof};
 
 const CONTEXT: &str = "https://vouch-protocol.com/attribution/v1";
 const MANIFEST_TYPE: &str = "VouchAttributionManifest";
@@ -292,19 +294,33 @@ fn write_state(files: &Files, pair: &Ed25519KeyPair, session: &str, now: &str) -
         "session": session,
         "files": files,
     });
+    // The state is this machine's own notes, read back with the same key, so
+    // it carries one signature.
     document_text(&sign_as(
         &state,
         pair,
+        None,
         &format!("{session}#attribution"),
         now,
     )?)
 }
 
-fn sign_as(document: &Value, pair: &Ed25519KeyPair, method: &str, now: &str) -> Result<Value> {
-    let options = crate::data_integrity::BuildProofOptions::new(method, now);
+/// `document` signed with the pair's key, and with `mldsa` beside it. A
+/// document with both proofs names the signer's keys as every record with
+/// two proofs does. One with the Ed25519 proof alone names `method`.
+fn sign_as(
+    document: &Value,
+    pair: &Ed25519KeyPair,
+    mldsa: Option<&MlDsaKeyPair>,
+    method: &str,
+    now: &str,
+) -> Result<Value> {
     // The copy of the seed is wiped when it goes.
     let seed = zeroize::Zeroizing::new(pair.seed());
-    crate::data_integrity::sign(document, &seed[..], &options)
+    let both =
+        crate::verification_method::ed25519_method(crate::verification_method::method_did(method));
+    let method = if mldsa.is_some() { &both } else { method };
+    crate::hybrid::sign_record(document, &seed[..], method, mldsa, now)
 }
 
 /// The AI session's key, its DID, and its state, from a request that holds
@@ -362,15 +378,29 @@ pub(crate) fn attribution_observe_json(request: &Value) -> Result<Value> {
 
 /// The AI's signed note of an edit: which lines of the new text it wrote,
 /// with the SHA-256 of each, so a list made later without the AI's key can
-/// only give the AI lines it wrote.
+/// only give the AI lines it wrote. The note carries an Ed25519 proof made
+/// with the session's seed. With its `mldsaSecretKey` and `mldsaPublicKey` it
+/// carries an ML-DSA proof too.
 pub(crate) fn attribution_record_json(request: &Value) -> Result<Value> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); request);
+    let given = request;
     let request = object(
         request,
         &[
-            "fn", "seedB64", "state", "path", "before", "after", "model", "now",
+            "fn",
+            "seedB64",
+            "mldsaSecretKey",
+            "mldsaPublicKey",
+            "postQuantum",
+            "state",
+            "path",
+            "before",
+            "after",
+            "model",
+            "now",
         ],
     )?;
+    let mldsa = crate::hybrid::optional_record_signer(given, true)?;
     let now = whole_second(request, "now")?;
     let path = file_path(request, "path")?;
     let after = text_member(request, "after")?;
@@ -417,7 +447,13 @@ pub(crate) fn attribution_record_json(request: &Value) -> Result<Value> {
         "aiLineDigests": line_digests(&ai_lines),
         "recordedAt": now,
     });
-    let attestation = sign_as(&attestation, &pair, &format!("{session}#attribution"), &now)?;
+    let attestation = sign_as(
+        &attestation,
+        &pair,
+        mldsa.as_ref(),
+        &format!("{session}#attribution"),
+        &now,
+    )?;
     let file = FileState {
         snapshot: after.to_string(),
         authorship,
@@ -488,18 +524,28 @@ fn span(value: &Value) -> Option<(u64, u64)> {
 /// The person's signed list of who wrote which lines, for a commit. The AI
 /// session's private key is never asked for: the list carries the
 /// attestations the hook signed.
+///
+/// It carries an Ed25519 proof made with `humanSeedB64`. With
+/// `humanMldsaSecretKey` and `humanMldsaPublicKey` it carries an ML-DSA proof
+/// too. `aiMldsaKey` is the AI session's ML-DSA key, which the list then names
+/// beside its Ed25519 key.
 pub(crate) fn attribution_finalize_json(request: &Value) -> Result<Value> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); request);
+    let given = request;
     let request = object(
         request,
         &[
             "fn",
             "state",
             "aiKey",
+            "aiMldsaKey",
             "files",
             "commit",
             "humanDid",
             "humanSeedB64",
+            "humanMldsaSecretKey",
+            "humanMldsaPublicKey",
+            "postQuantum",
             "model",
             "now",
         ],
@@ -508,6 +554,12 @@ pub(crate) fn attribution_finalize_json(request: &Value) -> Result<Value> {
     let commit = optional_text(request, "commit")?.unwrap_or("working-tree");
     let session_model = optional_text(request, "model")?;
     let human = key_pair(request, "humanSeedB64")?;
+    let human_mldsa = crate::hybrid::optional_signer_keys(
+        given,
+        ["humanMldsaSecretKey", "humanMldsaPublicKey"],
+        true,
+    )?;
+    crate::hybrid::mldsa_public_member(request.get("aiMldsaKey"), "aiMldsaKey")?;
     let human_did = match optional_text(request, "humanDid")? {
         None => human.did_key(),
         Some(d) if d.starts_with("did:key:") && d != human.did_key() => {
@@ -626,7 +678,7 @@ pub(crate) fn attribution_finalize_json(request: &Value) -> Result<Value> {
         }));
     }
 
-    let manifest = json!({
+    let mut manifest = json!({
         "@context": CONTEXT,
         "type": MANIFEST_TYPE,
         "commit": commit,
@@ -640,7 +692,16 @@ pub(crate) fn attribution_finalize_json(request: &Value) -> Result<Value> {
         "aiAttestations": attestations,
         "createdAt": now,
     });
-    let signed = sign_as(&manifest, &human, &format!("{human_did}#vouch"), &now)?;
+    if let Some(key) = request.get("aiMldsaKey").filter(|k| !k.is_null()) {
+        manifest["aiSession"][AI_MLDSA_MEMBER] = key.clone();
+    }
+    let signed = sign_as(
+        &manifest,
+        &human,
+        human_mldsa.as_ref(),
+        &format!("{human_did}#vouch"),
+        &now,
+    )?;
     Ok(json!({ "manifest": document_text(&signed)? }))
 }
 
@@ -1199,13 +1260,26 @@ fn normpath(path: &str) -> String {
     }
 }
 
+/// The member of `aiSession` that names the session's ML-DSA key.
+const AI_MLDSA_MEMBER: &str = "mldsaPublicKey";
+
 /// What a verify request asks: the keys, the files on disk, and whether the
 /// manifest's own AI key may be used.
 struct Check<'r> {
     human_key: Option<[u8; 32]>,
+    human_mldsa: Option<Vec<u8>>,
     ai_key: Option<&'r Value>,
+    ai_mldsa: Option<Vec<u8>>,
+    second: SecondProof,
     trust_manifest_ai_key: bool,
     files: Option<&'r Map<String, Value>>,
+}
+
+impl Check<'_> {
+    /// The post-quantum side of the check of one signer.
+    fn rule<'k>(&self, mldsa: &'k Option<Vec<u8>>) -> ProofRule<'k> {
+        self.second.with_key(mldsa.as_deref())
+    }
 }
 
 fn check_request<'r>(request: &'r Map<String, Value>) -> Result<Check<'r>> {
@@ -1223,10 +1297,45 @@ fn check_request<'r>(request: &'r Map<String, Value>) -> Result<Check<'r>> {
     };
     Ok(Check {
         human_key,
+        human_mldsa: crate::hybrid::mldsa_public_member(
+            request.get("humanMldsaKey"),
+            "humanMldsaKey",
+        )?,
         ai_key: request.get("aiKey").filter(|v| !v.is_null()),
+        ai_mldsa: crate::hybrid::mldsa_public_member(request.get("aiMldsaKey"), "aiMldsaKey")?,
+        second: SecondProof::from_json(request.get("requirePostQuantum"))?,
         trust_manifest_ai_key: optional_bool(request, "trustManifestAiKey")?.unwrap_or(false),
         files,
     })
+}
+
+fn not_the_signer(human_did: &str) -> String {
+    format!("createdBy names {human_did}, which is not the DID that signed")
+}
+
+/// What a document's proofs say, for a document that names its signer apart
+/// from its proof.
+enum Signed {
+    /// The document carries one Ed25519 proof, which the checker takes. This
+    /// is what the check of it said.
+    One(Result<bool>),
+    /// The document carries both proofs, and both hold.
+    Both,
+    /// The document is refused, for this problem.
+    No(ProofProblem),
+}
+
+fn signed_by(document: &Value, party: &str, key: &[u8; 32], rule: ProofRule<'_>) -> Signed {
+    if document.get("proof").is_some_and(Value::is_array) {
+        return match signature_problem(document, party, key, rule) {
+            None => Signed::Both,
+            Some(problem) => Signed::No(problem),
+        };
+    }
+    if rule.needs_both() {
+        return Signed::No(ProofProblem::PostQuantumRequired);
+    }
+    Signed::One(crate::proof_json::verify_eddsa(document, key))
 }
 
 /// Every reason a manifest does not hold, in the reference's order and words.
@@ -1243,9 +1352,24 @@ fn manifest_reasons(manifest: &Value, check: &Check) -> Vec<String> {
         None => {
             reasons.push("human proof error: the human key is not an Ed25519 public key".into())
         }
-        Some(key) => match crate::proof_json::verify_eddsa(manifest, &key) {
-            Err(e) => reasons.push(format!("human proof error: {}", py_message(&e))),
-            Ok(signed) => {
+        Some(key) => match signed_by(manifest, human_did, &key, check.rule(&check.human_mldsa)) {
+            Signed::Both => {
+                if !crate::signed_record::did_key_allows(human_did, &key) {
+                    reasons.push(not_the_signer(human_did));
+                }
+            }
+            Signed::No(ProofProblem::PostQuantumRequired) => reasons.push(
+                "human proof post_quantum_required: the manifest carries the Ed25519 proof alone"
+                    .into(),
+            ),
+            Signed::No(ProofProblem::MldsaKeyMissing) => reasons.push(
+                "human proof mldsa_key_missing: give the signer's ML-DSA key to check the manifest"
+                    .into(),
+            ),
+            Signed::No(ProofProblem::NotByParty) => reasons.push(not_the_signer(human_did)),
+            Signed::No(_) => reasons.push("human proof signature invalid".into()),
+            Signed::One(Err(e)) => reasons.push(format!("human proof error: {}", py_message(&e))),
+            Signed::One(Ok(signed)) => {
                 if !signed {
                     reasons.push("human proof signature invalid".into());
                 }
@@ -1257,9 +1381,7 @@ fn manifest_reasons(manifest: &Value, check: &Check) -> Vec<String> {
                         if signed_as != human_did
                             || (human_did.starts_with("did:key:") && human_did != own)
                         {
-                            reasons.push(format!(
-                                "createdBy names {human_did}, which is not the DID that signed"
-                            ));
+                            reasons.push(not_the_signer(human_did));
                         }
                     }
                     Some(other) => reasons.push(format!(
@@ -1332,15 +1454,45 @@ fn manifest_reasons(manifest: &Value, check: &Check) -> Vec<String> {
     // The AI's attestations.
     let mut attested: Vec<(&str, Attested)> = Vec::new();
     if let (Some(key), Some(ai_did)) = (ai_key, &ai_did) {
+        // The session's ML-DSA key: the one the caller pins, or, when the
+        // caller takes the manifest's word for the session's keys, the one
+        // the person's signed manifest names. Never one an attestation names.
+        let named = match check.trust_manifest_ai_key && check.ai_key.is_none() {
+            true => session
+                .and_then(|s| s.get(AI_MLDSA_MEMBER))
+                .and_then(crate::decision::mldsa_key_from_json),
+            false => None,
+        };
+        // A key the manifest names checks an attestation that has an ML-DSA
+        // proof, and asks for none.
+        let rule = match (&check.ai_mldsa, check.second) {
+            (None, SecondProof::ByKey) => SecondProof::WhenPresent.with_key(named.as_deref()),
+            (None, second) => second.with_key(named.as_deref()),
+            (given, _) => check.rule(given),
+        };
         for att in attestations {
             let path = py_str(att.get("path"));
-            match crate::proof_json::verify_eddsa(att, &key) {
-                Ok(true) => {}
-                Ok(false) => {
+            match signed_by(att, ai_did, &key, rule) {
+                Signed::Both | Signed::One(Ok(true)) => {}
+                Signed::No(ProofProblem::PostQuantumRequired) => {
+                    reasons.push(format!(
+                        "AI attestation post_quantum_required for {path}: it carries the Ed25519 \
+                         proof alone"
+                    ));
+                    continue;
+                }
+                Signed::No(ProofProblem::MldsaKeyMissing) => {
+                    reasons.push(format!(
+                        "AI attestation mldsa_key_missing for {path}: give the AI session's \
+                         ML-DSA key"
+                    ));
+                    continue;
+                }
+                Signed::No(_) | Signed::One(Ok(false)) => {
                     reasons.push(format!("AI attestation proof invalid for {path}"));
                     continue;
                 }
-                Err(e) => {
+                Signed::One(Err(e)) => {
                     reasons.push(format!(
                         "AI attestation error for {path}: {}",
                         py_message(&e)
@@ -1488,7 +1640,10 @@ const CHECK_MEMBERS: &[&str] = &[
     "fn",
     "manifest",
     "humanKey",
+    "humanMldsaKey",
     "aiKey",
+    "aiMldsaKey",
+    "requirePostQuantum",
     "files",
     "trustManifestAiKey",
 ];

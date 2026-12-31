@@ -4957,6 +4957,7 @@ def cmd_history(args: argparse.Namespace) -> int:
             keys=keys,
             log_public_key=args.log_key,
             mldsa_keys=mldsa_keys,
+            require_post_quantum=True if args.require_post_quantum else None,
         )
     except ValueError as e:
         print(f"Error: {e}", file=sys.stderr)
@@ -7644,7 +7645,13 @@ def _run_command(argv: "list[str] | None") -> int:
     p_history.add_argument(
         "--audit-head-key",
         metavar="KEY",
-        help="The public key (Multikey or JWK) the audit heads are checked with",
+        help="The public key (Multikey or JWK) the audit heads are checked with. For a "
+        "head with two signatures, give the signer's ML-DSA key too: --key DID=mldsa:MULTIKEY",
+    )
+    p_history.add_argument(
+        "--require-post-quantum",
+        action="store_true",
+        help="Count an audit head or a log head only when it carries both signatures",
     )
     p_history.add_argument(
         "--audit-head-signer",

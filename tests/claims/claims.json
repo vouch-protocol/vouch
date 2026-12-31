@@ -195,6 +195,20 @@
       ]
     },
     {
+      "id": "changelog-records-two-signatures-need-mldsa-key",
+      "source": "CHANGELOG.md",
+      "text": "**A record with two signatures needs the ML-DSA key.** Without it the check refuses with `mldsa_key_missing` and the log says which key to give.",
+      "tests": [
+        "tests/test_record_proofs.py::test_the_check_of_each_record",
+        "tests/test_record_proofs.py::test_the_core_rule_of_each_record",
+        "tests/test_record_proofs.py::test_two_signatures_with_no_ml_dsa_key_is_said_for_each_refusal"
+      ],
+      "languages": [
+        "python",
+        "rust"
+      ]
+    },
+    {
       "id": "cl-refusals-same-in-every-binding",
       "source": "CHANGELOG.md",
       "text": "**A refusal now reads the same in Python, TypeScript and the native SDKs.** The core takes `json error: ` off before any language sees the text.",
@@ -5168,6 +5182,17 @@
       ]
     },
     {
+      "id": "changelog-records-failed-mldsa-lookup-refused",
+      "source": "CHANGELOG.md",
+      "text": "If the lookup fails, the record is refused.",
+      "tests": [
+        "tests/test_record_proofs_more.py::test_a_policy_reads_a_snapshot_with_both_keys"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
       "id": "cl-173-an-answer-never-counts-for-another-question",
       "source": "CHANGELOG.md",
       "text": "If the server had just asked you something, that question is closed, and your answer to it never counts for another one.",
@@ -8621,6 +8646,19 @@
       ],
       "languages": [
         "go"
+      ]
+    },
+    {
+      "id": "changelog-records-both-keys-both-signatures",
+      "source": "CHANGELOG.md",
+      "text": "Then both signatures must be good, and a record with one is refused with `post_quantum_required`.",
+      "tests": [
+        "tests/test_record_proofs.py::test_the_check_of_each_record",
+        "tests/test_record_proofs.py::test_the_core_rule_of_each_record"
+      ],
+      "languages": [
+        "python",
+        "rust"
       ]
     },
     {

@@ -7,7 +7,8 @@
 //!
 //! A record counts only when its proof verifies under the key given, the
 //! proof names a key of the record's issuer, and a `did:key` issuer is that
-//! very key.
+//! very key. With the issuer's ML-DSA key, the record carries an ML-DSA proof
+//! too, and that must verify as well.
 
 #[allow(unused_imports)]
 use crate::prelude::*;
@@ -19,7 +20,9 @@ use crate::rule_request::{
     credential_id, has_type, object, optional_text, present, protocol_time, record_text, refuse,
     refused, required, required_record, text_member,
 };
-use crate::signed_record::{did_key_allows, Key};
+use crate::signed_record::{
+    method_names_party, pin_keys, signature_problem, Key, ProofProblem, SecondProof,
+};
 use crate::time::{epoch_seconds_to_iso, parse_protocol_time_ns, window_state_ns, WindowState};
 
 pub(crate) const STATE_RECEIPT: &str = "StateReceipt";
@@ -43,6 +46,10 @@ pub(crate) const MALFORMED: &str = "reputation_record_malformed";
 pub(crate) const KEY_MISSING: &str = "reputation_key_missing";
 pub(crate) const KEY_UNUSABLE: &str = "reputation_key_unusable";
 pub(crate) const PROOF_INVALID: &str = "reputation_proof_invalid";
+/// The record carries the Ed25519 proof alone, and both are asked for.
+pub(crate) const POST_QUANTUM_REQUIRED: &str = "reputation_post_quantum_required";
+/// The record carries both proofs, and no ML-DSA key was given to check one.
+pub(crate) const MLDSA_KEY_MISSING: &str = "reputation_mldsa_key_missing";
 pub(crate) const ISSUER_MISMATCH: &str = "reputation_issuer_mismatch";
 pub(crate) const WINDOW_UNREADABLE: &str = "reputation_window_unreadable";
 pub(crate) const NOT_YET_VALID: &str = "reputation_not_yet_valid";
@@ -57,6 +64,8 @@ pub(crate) const REASONS: &[&str] = &[
     KEY_MISSING,
     KEY_UNUSABLE,
     PROOF_INVALID,
+    POST_QUANTUM_REQUIRED,
+    MLDSA_KEY_MISSING,
     ISSUER_MISMATCH,
     WINDOW_UNREADABLE,
     NOT_YET_VALID,
@@ -88,23 +97,53 @@ pub(crate) fn subject_id(record: &Value) -> Option<&str> {
         .filter(|s| !s.is_empty())
 }
 
-/// Check the proof of a record against the key given for its issuer. Returns
-/// the raw key that checked it, or the reason it does not count.
+/// The keys given for one issuer, as a request holds them: its Ed25519 key,
+/// its ML-DSA key beside it (or both in one, as [`pin_keys`] reads them), and
+/// what is asked of the ML-DSA proof.
+#[derive(Clone, Copy)]
+pub(crate) struct IssuerKeys<'a> {
+    pub(crate) key: Option<&'a Value>,
+    pub(crate) mldsa: Option<&'a Value>,
+    pub(crate) second: SecondProof,
+}
+
+impl<'a> IssuerKeys<'a> {
+    /// The members `publicKey`, `mldsaPublicKey` and `requirePostQuantum`.
+    pub(crate) fn read(members: &'a Map<String, Value>) -> Result<IssuerKeys<'a>> {
+        // A key that is not an ML-DSA key is the caller's mistake.
+        crate::hybrid::mldsa_public_member(members.get("mldsaPublicKey"), "mldsaPublicKey")?;
+        Ok(IssuerKeys {
+            key: members.get("publicKey"),
+            mldsa: members.get("mldsaPublicKey"),
+            second: SecondProof::from_json(members.get("requirePostQuantum"))?,
+        })
+    }
+}
+
+/// Check the proofs of a record against the keys given for its issuer.
+/// Returns the raw Ed25519 key that checked it, or the reason it does not
+/// count.
 pub(crate) fn signed_by_issuer(
     record: &Value,
-    key: Option<&Value>,
+    keys: IssuerKeys<'_>,
 ) -> core::result::Result<[u8; 32], &'static str> {
-    let key = key.filter(|k| !k.is_null()).ok_or(KEY_MISSING)?;
-    let key = *Key::read(key).raw().ok_or(KEY_UNUSABLE)?;
-    if !matches!(crate::proof_json::verify_eddsa(record, &key), Ok(true)) {
-        return Err(PROOF_INVALID);
+    let key = keys.key.filter(|k| !k.is_null()).ok_or(KEY_MISSING)?;
+    let (key, pinned) = pin_keys(key).ok_or(KEY_UNUSABLE)?;
+    let key = *Key::read(&key).raw().ok_or(KEY_UNUSABLE)?;
+    let mldsa = crate::hybrid::mldsa_public_member(keys.mldsa, "mldsaPublicKey")
+        .map_err(|_| KEY_UNUSABLE)?
+        .or(pinned);
+    let rule = keys.second.with_key(mldsa.as_deref());
+    let issuer = named(record.get("issuer"));
+    match signature_problem(record, issuer.unwrap_or_default(), &key, rule) {
+        None => {}
+        Some(ProofProblem::PostQuantumRequired) => return Err(POST_QUANTUM_REQUIRED),
+        Some(ProofProblem::MldsaKeyMissing) => return Err(MLDSA_KEY_MISSING),
+        Some(ProofProblem::NotByParty) => return Err(ISSUER_MISMATCH),
+        Some(_) => return Err(PROOF_INVALID),
     }
-    let issuer = named(record.get("issuer")).ok_or(ISSUER_MISMATCH)?;
-    let named_by_proof = record
-        .get("proof")
-        .and_then(Value::as_object)
-        .is_some_and(|p| crate::verification_method::proof_method_names(p, issuer));
-    if !named_by_proof || !did_key_allows(issuer, &key) {
+    let issuer = issuer.ok_or(ISSUER_MISMATCH)?;
+    if !method_names_party(record, issuer, &key) {
         return Err(ISSUER_MISMATCH);
     }
     Ok(key)
@@ -472,11 +511,14 @@ pub(crate) fn pointer_json(request: &Value) -> Result<Value> {
 ///
 /// `{"fn": "reputation.verify", "type": "state" | "penalty" | "dispute" |
 /// "resolution" | "snapshot" | "proof", "record": text, "publicKey",
-/// "subject"?: did}` to `{"allowed", "reasons", "numbers": null, "subject":
-/// object | null}`. A `snapshot` or `proof` also needs `"at"` and takes
+/// "mldsaPublicKey"?, "requirePostQuantum"?, "subject"?: did}` to
+/// `{"allowed", "reasons", "numbers": null, "subject": object | null}`. A `snapshot` or `proof` also needs `"at"` and takes
 /// `"clockSkewSeconds"?` (0 to 120, default 30). A `proof` takes
 /// `"require"?: [predicate]` and `"audience"?`, and its answer also holds
 /// `"assertions"`.
+///
+/// A record with the Ed25519 proof alone is `reputation_post_quantum_required`
+/// when `mldsaPublicKey` is given or `requirePostQuantum` is true.
 pub(crate) fn verify_json(request: &Value) -> Result<Value> {
     let (kind, dated) = match request.get("type").and_then(Value::as_str) {
         Some("state") => (STATE_RECEIPT, false),
@@ -488,7 +530,15 @@ pub(crate) fn verify_json(request: &Value) -> Result<Value> {
         _ => return refuse("type must be state, penalty, dispute, resolution, snapshot or proof"),
     };
     let proof = kind == THRESHOLD_PROOF;
-    let mut names = vec!["fn", "type", "record", "publicKey", "subject"];
+    let mut names = vec![
+        "fn",
+        "type",
+        "record",
+        "publicKey",
+        "mldsaPublicKey",
+        "requirePostQuantum",
+        "subject",
+    ];
     if dated {
         names.extend(["at", "clockSkewSeconds"]);
     }
@@ -506,6 +556,7 @@ pub(crate) fn verify_json(request: &Value) -> Result<Value> {
     } else {
         None
     };
+    let keys = IssuerKeys::read(members)?;
     let wanted = optional_text(members, "subject")?;
     let audience = optional_text(members, "audience")?;
     let require = match present(members, "require") {
@@ -536,7 +587,7 @@ pub(crate) fn verify_json(request: &Value) -> Result<Value> {
     if !has_type(&record, kind) {
         return no(MALFORMED);
     }
-    if let Err(reason) = signed_by_issuer(&record, members.get("publicKey")) {
+    if let Err(reason) = signed_by_issuer(&record, keys) {
         return no(reason);
     }
     if let Some((at, skew)) = times {

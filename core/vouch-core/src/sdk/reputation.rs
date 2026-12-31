@@ -20,8 +20,9 @@ use serde_json::{json, Map, Value};
 
 use super::limits::{
     allowed, default_limit_store, must_allow, named, reasons_of, refused, rule, run, taken,
-    time_text, with_proof, LimitStore, RecordSigner,
+    time_text, with_proofs, LimitStore, RecordSigner,
 };
+use super::second_signature::{note, SecondSignature};
 use crate::error::Result;
 
 const NO_ANSWER: &str = "the core gave no answer";
@@ -173,7 +174,7 @@ fn signed(
     request.insert("issuer".into(), json!(issuer.did()));
     request.insert("now".into(), json!(time_text(now)?));
     let unsigned = taken(rule(&Value::Object(request))?, "credential")?;
-    with_proof(issuer, unsigned, now)
+    with_proofs(issuer, unsigned, now)
 }
 
 fn receipt(
@@ -288,37 +289,87 @@ pub struct RecordCheck {
     pub assertions: Option<Value>,
 }
 
-fn verify(kind: &str, record: &Value, public_key: &str, more: Value) -> Result<RecordCheck> {
+fn verify(
+    kind: &str,
+    record: &Value,
+    public_key: &str,
+    second: SecondSignature,
+    more: Value,
+) -> Result<RecordCheck> {
     let mut params = json!({
         "type": kind, "record": record.to_string(), "publicKey": public_key,
     });
+    second.put_in(&mut params);
     if let (Some(params), Some(more)) = (params.as_object_mut(), more.as_object()) {
         params.extend(more.clone());
     }
     let answer = ask("reputation.verify", params)?;
     let held = |name: &str| Some(answer[name].clone()).filter(|v| !v.is_null());
+    let (allowed, reasons) = (allowed(&answer), reasons_of(&answer)?);
+    let why = reasons.join(", ");
+    note(
+        record,
+        second.require_post_quantum,
+        (!allowed).then_some(&why),
+    );
     Ok(RecordCheck {
-        allowed: allowed(&answer),
-        reasons: reasons_of(&answer)?,
+        allowed,
+        reasons,
         subject: held("subject"),
         assertions: held("assertions"),
     })
 }
 
 pub fn verify_state_receipt(receipt: &Value, public_key: &str) -> Result<RecordCheck> {
-    verify("state", receipt, public_key, Value::Null)
+    verify_state_receipt_with(receipt, public_key, SecondSignature::default())
+}
+
+/// [`verify_state_receipt`] with what is asked of the second signature.
+pub fn verify_state_receipt_with(
+    receipt: &Value,
+    public_key: &str,
+    second: SecondSignature,
+) -> Result<RecordCheck> {
+    verify("state", receipt, public_key, second, Value::Null)
 }
 
 pub fn verify_penalty_receipt(receipt: &Value, public_key: &str) -> Result<RecordCheck> {
-    verify("penalty", receipt, public_key, Value::Null)
+    verify_penalty_receipt_with(receipt, public_key, SecondSignature::default())
+}
+
+/// [`verify_penalty_receipt`] with what is asked of the second signature.
+pub fn verify_penalty_receipt_with(
+    receipt: &Value,
+    public_key: &str,
+    second: SecondSignature,
+) -> Result<RecordCheck> {
+    verify("penalty", receipt, public_key, second, Value::Null)
 }
 
 pub fn verify_dispute(dispute: &Value, public_key: &str) -> Result<RecordCheck> {
-    verify("dispute", dispute, public_key, Value::Null)
+    verify_dispute_with(dispute, public_key, SecondSignature::default())
+}
+
+/// [`verify_dispute`] with what is asked of the second signature.
+pub fn verify_dispute_with(
+    dispute: &Value,
+    public_key: &str,
+    second: SecondSignature,
+) -> Result<RecordCheck> {
+    verify("dispute", dispute, public_key, second, Value::Null)
 }
 
 pub fn verify_dispute_resolution(resolution: &Value, public_key: &str) -> Result<RecordCheck> {
-    verify("resolution", resolution, public_key, Value::Null)
+    verify_dispute_resolution_with(resolution, public_key, SecondSignature::default())
+}
+
+/// [`verify_dispute_resolution`] with what is asked of the second signature.
+pub fn verify_dispute_resolution_with(
+    resolution: &Value,
+    public_key: &str,
+    second: SecondSignature,
+) -> Result<RecordCheck> {
+    verify("resolution", resolution, public_key, second, Value::Null)
 }
 
 /// Check a signed score and its dates. `subject`, when given, must be the
@@ -329,8 +380,21 @@ pub fn verify_reputation_credential(
     subject: Option<&str>,
     at: Option<SystemTime>,
 ) -> Result<RecordCheck> {
+    let second = SecondSignature::default();
+    verify_reputation_credential_with(credential, public_key, subject, at, second)
+}
+
+/// [`verify_reputation_credential`] with what is asked of the second
+/// signature.
+pub fn verify_reputation_credential_with(
+    credential: &Value,
+    public_key: &str,
+    subject: Option<&str>,
+    at: Option<SystemTime>,
+    second: SecondSignature,
+) -> Result<RecordCheck> {
     let more = json!({"subject": subject, "at": time_text(at)?});
-    verify("snapshot", credential, public_key, more)
+    verify("snapshot", credential, public_key, second, more)
 }
 
 /// Check a proof of a score. `require` is a list of predicates it must show.
@@ -342,10 +406,24 @@ pub fn verify_reputation_proof(
     audience: Option<&str>,
     at: Option<SystemTime>,
 ) -> Result<RecordCheck> {
+    let second = SecondSignature::default();
+    verify_reputation_proof_with(proof, public_key, subject, require, audience, at, second)
+}
+
+/// [`verify_reputation_proof`] with what is asked of the second signature.
+pub fn verify_reputation_proof_with(
+    proof: &Value,
+    public_key: &str,
+    subject: Option<&str>,
+    require: Option<&Value>,
+    audience: Option<&str>,
+    at: Option<SystemTime>,
+    second: SecondSignature,
+) -> Result<RecordCheck> {
     let more = json!({
         "subject": subject, "require": require, "audience": audience, "at": time_text(at)?,
     });
-    verify("proof", proof, public_key, more)
+    verify("proof", proof, public_key, second, more)
 }
 
 // ---------------------------------------------------------------------------
@@ -400,6 +478,18 @@ pub fn evaluate_reputation(
     subject: &str,
     at: Option<SystemTime>,
 ) -> Result<ReputationDecision> {
+    evaluate_reputation_with(value, policy, subject, at, SecondSignature::default())
+}
+
+/// [`evaluate_reputation`] with what is asked of a snapshot's second
+/// signature.
+pub fn evaluate_reputation_with(
+    value: ReputationValue,
+    policy: &ReputationPolicy,
+    subject: &str,
+    at: Option<SystemTime>,
+    second: SecondSignature,
+) -> Result<ReputationDecision> {
     let mut params = json!({"subject": subject, "at": time_text(at)?});
     match policy {
         ReputationPolicy::Stakes(level) => params["stakes"] = json!(level),
@@ -425,14 +515,21 @@ pub fn evaluate_reputation(
         } => {
             params["snapshot"] = json!(credential.to_string());
             params["publicKey"] = json!(public_key);
+            second.put_in(&mut params);
         }
         ReputationValue::Computed(score) => params["computedScore"] = score.clone(),
     }
     let request = Value::Object(named("reputation.evaluate", &params)?);
     let answer = rule(&request)?;
+    let (allowed, reasons) = (allowed(&answer), reasons_of(&answer)?);
+    if let ReputationValue::Snapshot { credential, .. } = value {
+        let why = reasons.join(", ");
+        let why = (!allowed).then_some(why.as_str());
+        note(credential, second.require_post_quantum, why);
+    }
     Ok(ReputationDecision {
-        allowed: allowed(&answer),
-        reasons: reasons_of(&answer)?,
+        allowed,
+        reasons,
         composite: answer["numbers"]["composite"].as_f64(),
         below: answer["numbers"]["below"]
             .as_array()
@@ -457,6 +554,7 @@ struct Held {
 /// Verified receipts in memory, each counted once.
 pub struct ReputationLedger {
     key_of: KeyOf,
+    require_post_quantum: Option<bool>,
     receipts: BTreeMap<String, Vec<Held>>,
     seen: BTreeSet<String>,
     excluded_ids: BTreeSet<String>,
@@ -465,10 +563,13 @@ pub struct ReputationLedger {
 }
 
 impl ReputationLedger {
-    /// `key_of` gives an issuer's key, or `None` when you do not know it.
+    /// `key_of` gives an issuer's key, or `None` when you do not know it. For
+    /// an issuer that signs with two keys, give both as JSON text:
+    /// `{"ed25519": key, "mldsa": "u" Multikey}`.
     pub fn new(key_of: impl Fn(&str) -> Option<String> + Send + Sync + 'static) -> Self {
         ReputationLedger {
             key_of: Box::new(key_of),
+            require_post_quantum: None,
             receipts: BTreeMap::new(),
             seen: BTreeSet::new(),
             excluded_ids: BTreeSet::new(),
@@ -477,15 +578,31 @@ impl ReputationLedger {
         }
     }
 
+    /// What to ask of each receipt's second signature, as
+    /// [`SecondSignature::require_post_quantum`] has it.
+    pub fn require_post_quantum(mut self, both: Option<bool>) -> Self {
+        self.require_post_quantum = both;
+        self
+    }
+
     /// Verify and admit a receipt. `false` when the ledger already holds it.
     /// An error holds why it cannot be admitted.
     pub fn append(&mut self, receipt: &str) -> Result<bool> {
-        let issuer = crate::authority_state::parse_json_no_duplicates(receipt)
-            .ok()
+        let read = crate::authority_state::parse_json_no_duplicates(receipt).ok();
+        let issuer = read
+            .as_ref()
             .and_then(|r| crate::reputation_records::named(r.get("issuer")).map(str::to_owned));
         let key = issuer.and_then(|did| super::guarded(|| (self.key_of)(&did)).flatten());
-        let request = json!({"fn": "reputation.admit", "receipt": receipt, "publicKey": key});
+        let request = json!({
+            "fn": "reputation.admit", "receipt": receipt, "publicKey": key,
+            "requirePostQuantum": self.require_post_quantum,
+        });
         let admitted = rule(&request)?;
+        if let Some(read) = &read {
+            let why = reasons_of(&admitted)?.join(", ");
+            let why = (!allowed(&admitted)).then_some(why.as_str());
+            note(read, self.require_post_quantum, why);
+        }
         must_allow(&admitted)?;
         let text = |name: &str| admitted[name].as_str().map(str::to_owned);
         let (Some(agent), Some(issuer), Some(digest), Some(whole_digest)) = (
@@ -529,6 +646,7 @@ impl ReputationLedger {
             "agent": agent,
             "receipts": texts,
             "publicKeys": keys,
+            "requirePostQuantum": self.require_post_quantum,
             "at": time_text(at)?,
             "excludedIds": self.excluded_ids,
             "excludedDigests": self.excluded_digests,
@@ -570,7 +688,18 @@ impl ReputationLedger {
         resolution: &Value,
         arbiter_public_key: &str,
     ) -> Result<bool> {
-        let check = verify_dispute_resolution(resolution, arbiter_public_key)?;
+        self.apply_resolution_with(resolution, arbiter_public_key, SecondSignature::default())
+    }
+
+    /// [`Self::apply_resolution`] with what is asked of the resolution's
+    /// second signature.
+    pub fn apply_resolution_with(
+        &mut self,
+        resolution: &Value,
+        arbiter_public_key: &str,
+        second: SecondSignature,
+    ) -> Result<bool> {
+        let check = verify_dispute_resolution_with(resolution, arbiter_public_key, second)?;
         let Some(subject) = check.subject.filter(|_| check.allowed) else {
             return Err(refused(check.reasons.join(", ")));
         };

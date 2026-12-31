@@ -13,6 +13,7 @@ use vouch_core::{
     credentials, data_integrity, delegation, hybrid, keys, multikey, pq, recovery_json,
     robotics_json as rjson, status_list, threshold_json,
 };
+use vouch_core::record_proof::SecondProof;
 
 // Clean C ABI (cbindgen generates vouch_core.h) for .NET and C/C++ consumers.
 pub mod c_api;
@@ -398,16 +399,16 @@ fn authority_request(
     request: &Value,
 ) -> Result<
     (
-        Option<std::collections::BTreeMap<String, Vec<u8>>>,
+        Option<std::collections::BTreeMap<String, vouch_core::authority_state::AuthorityKeys>>,
         String,
         i64,
     ),
     VouchError,
 > {
-    use vouch_core::authority_state::trusted_authorities_from_json;
+    use vouch_core::authority_state::trusted_authority_pins_from_json;
     let trusted = match request.get("trustedAuthorities") {
         None | Some(Value::Null) => None,
-        Some(t) => Some(trusted_authorities_from_json(t)?),
+        Some(t) => Some(trusted_authority_pins_from_json(t)?),
     };
     let now = request
         .get("nowIso")
@@ -431,8 +432,11 @@ pub fn authority_state_digest(credential_json: String) -> Result<String, VouchEr
 }
 
 /// Verify an AuthorityState (JSON text) under its own issuer's key. The
-/// request is JSON {trustedAuthorities?, publicKeyB64?, issuerDid?, nowIso,
-/// clockSkewSeconds?}. Returns JSON {valid, passport}.
+/// request is JSON {trustedAuthorities?, publicKeyB64?, mldsaPublicKey?,
+/// requirePostQuantum?, issuerDid?, nowIso, clockSkewSeconds?}. For an
+/// authority that signs with two keys, trustedAuthorities is {DID:
+/// {"ed25519": base64 key, "mldsa": Multikey}}, and both proofs are then
+/// checked. Returns JSON {valid, passport}.
 pub fn verify_authority_state_bound(
     credential_json: String,
     request_json: String,
@@ -449,11 +453,15 @@ pub fn verify_authority_state_bound(
         None => None,
     };
     let issuer = request.get("issuerDid").and_then(Value::as_str);
-    let passport = vouch_core::authority_state::verify_authority_state_bound_text(
+    let mldsa = vouch_core::hybrid::mldsa_public_of(&request, "mldsaPublicKey")?;
+    let rule = SecondProof::from_json(request.get("requirePostQuantum"))?
+        .with_key(mldsa.as_deref());
+    let passport = vouch_core::authority_state::verify_authority_state_bound_text_with(
         &credential_json,
         key.as_deref(),
         trusted.as_ref(),
         issuer,
+        rule,
         &now,
         skew,
     )?;
@@ -478,8 +486,8 @@ pub fn live_pass_authority(live_pass_json: String) -> Result<String, VouchError>
 }
 
 /// Check the AuthorityState attached to a call (JSON text, or none) against
-/// the request {trustedAuthorities, live_pass?, caller?, nowIso,
-/// clockSkewSeconds?}. Returns JSON {ok, reason, passport}.
+/// the request {trustedAuthorities, livePass?, caller?, requirePostQuantum?,
+/// nowIso, clockSkewSeconds?}. Returns JSON {ok, reason, passport}.
 pub fn check_attached_authority_state(
     state_json: Option<String>,
     request_json: String,
@@ -490,11 +498,12 @@ pub fn check_attached_authority_state(
         trusted.ok_or_else(|| VouchError::Core("trustedAuthorities is required".into()))?;
     let live_pass = request.get("livePass").filter(|v| !v.is_null());
     let caller = request.get("caller").and_then(Value::as_str);
-    let verdict = vouch_core::authority_state::check_attached_authority_state_text(
+    let verdict = vouch_core::authority_state::check_attached_authority_state_text_with(
         state_json.as_deref(),
         &trusted,
         live_pass,
         caller,
+        SecondProof::from_json(request.get("requirePostQuantum"))?,
         &now,
         skew,
     )?;

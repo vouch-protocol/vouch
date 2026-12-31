@@ -22,7 +22,7 @@ import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Union
 
-from vouch.crypto import data_integrity
+from vouch.crypto.record_proofs import issuer_problem, sign_record
 from vouch import timefmt
 from vouch.profiles.reputation.aggregate import ReputationScore
 from vouch.profiles.reputation.receipts import _in_force, _subject, _type_list
@@ -76,16 +76,6 @@ def _eval(score: ScoreLike, predicate: Dict[str, Any]) -> bool:
     return bool(op(float(val), float(predicate["value"])))
 
 
-def _attach_proof(credential: Dict[str, Any], signer: Any) -> Dict[str, Any]:
-    raw = getattr(signer, "_raw_priv", None)
-    if raw is None:
-        raise PortabilityError("signing requires a Signer with an Ed25519 key")
-    credential["proof"] = data_integrity.build_proof(
-        credential, raw, signer.verification_method_id()
-    )
-    return credential
-
-
 def build_reputation_proof(
     signer: Any,
     agent: str,
@@ -96,11 +86,14 @@ def build_reputation_proof(
     evidence_root: Optional[str] = None,
     valid_from: Optional[datetime] = None,
     valid_seconds: Optional[int] = None,
+    post_quantum: bool = False,
 ) -> Dict[str, Any]:
     """
     Issue a ReputationThresholdProof. Each predicate is `{path, op, value}` where
     `path` is "composite" or "dimensions.<name>". The proof carries only the
     predicate and whether it is satisfied, never the score itself.
+
+    ``post_quantum=True`` adds a second, ML-DSA proof.
     """
     check_valid_seconds(valid_seconds)
     if not predicates:
@@ -131,7 +124,7 @@ def build_reputation_proof(
     }
     if valid_seconds is not None:
         credential["validUntil"] = _iso(issued + timedelta(seconds=valid_seconds))
-    return _attach_proof(credential, signer)
+    return sign_record(signer, credential, post_quantum=post_quantum, error=PortabilityError)
 
 
 def verify_reputation_proof(
@@ -142,6 +135,8 @@ def verify_reputation_proof(
     audience: Optional[str] = None,
     at: Optional[datetime] = None,
     clock_skew_seconds: Union[int, float] = 30,
+    mldsa_public_key: Any = None,
+    require_post_quantum: Optional[bool] = None,
 ):
     """
     Verify the issuer's signature and the proof's dates and, optionally, that the
@@ -161,25 +156,29 @@ def verify_reputation_proof(
         clock_skew_seconds: How far the issuer's clock may differ from yours,
             a whole number from 0 to 120. The default is 30, as elsewhere in
             the SDK, so a fresh proof from another machine verifies at once.
+        mldsa_public_key: The issuer's ML-DSA key (raw bytes or a "u"
+            Multikey), pinned or from its DID document. The proof must then carry
+            both signatures.
+        require_post_quantum: True always asks for both signatures, and False
+            checks the Ed25519 one alone.
 
     Raises:
         vouch.timefmt.ProtocolTimeError: ``at`` is a naive datetime, or the
             clock skew is not allowed.
     """
-    from vouch.verifier import _coerce_ed25519_public_key
-
     at = timefmt.resolve_now(at, "at")
     skew = timefmt.check_clock_skew(clock_skew_seconds)
     if not isinstance(proof, dict) or REPUTATION_PROOF_TYPE not in _type_list(proof):
         return False, None
 
-    pub = _coerce_ed25519_public_key(public_key) if public_key is not None else None
-    if pub is None:
-        return False, None
-    try:
-        if not data_integrity.verify_proof(proof, pub):
-            return False, None
-    except ValueError:
+    problem = issuer_problem(
+        proof,
+        public_key,
+        mldsa_public_key=mldsa_public_key,
+        require_post_quantum=require_post_quantum,
+        lone_names_party=False,
+    )
+    if problem is not None:
         return False, None
 
     if not _in_force(proof, at, skew):

@@ -9,6 +9,7 @@
 
 use serde_json::{json, Map, Value};
 
+use super::second_signature::noted;
 use crate::error::{CoreError, Result};
 
 /// The members that hold a record's JSON text, and the lists of them.
@@ -78,7 +79,8 @@ pub fn commit_outcome(params: &Value) -> Result<Value> {
 
 /// Whether a commitment is whole and signed by `publicKey`.
 pub fn verify_commitment(params: &Value) -> Result<Value> {
-    accountability("verifyCommitment", params)
+    let answer = accountability("verifyCommitment", params);
+    noted(params, answer, &[("commitment", "mldsaPublicKey")])
 }
 
 /// Signs what came of a commitment.
@@ -88,7 +90,12 @@ pub fn attest_outcome(params: &Value) -> Result<Value> {
 
 /// Whether an attestation holds for its commitment.
 pub fn verify_attestation(params: &Value) -> Result<Value> {
-    accountability("verifyAttestation", params)
+    let answer = accountability("verifyAttestation", params);
+    let records = [
+        ("attestation", "mldsaPublicKey"),
+        ("commitment", "committerMldsaPublicKey"),
+    ];
+    noted(params, answer, &records)
 }
 
 /// An anchor that says when something existed.
@@ -103,7 +110,8 @@ pub fn accountability_pointer(params: &Value) -> Result<Value> {
 
 /// Whether a signed export of a trail is whole and signed by `publicKey`.
 pub fn verify_export(params: &Value) -> Result<Value> {
-    accountability("verifyExport", params)
+    let answer = accountability("verifyExport", params);
+    noted(params, answer, &[("document", "mldsaPublicKey")])
 }
 
 /// Signs a person's oversight of a trail.
@@ -113,7 +121,8 @@ pub fn build_oversight(params: &Value) -> Result<Value> {
 
 /// Whether an oversight record holds.
 pub fn verify_oversight(params: &Value) -> Result<Value> {
-    accountability("verifyOversight", params)
+    let answer = accountability("verifyOversight", params);
+    noted(params, answer, &[("document", "mldsaPublicKey")])
 }
 
 #[cfg(test)]

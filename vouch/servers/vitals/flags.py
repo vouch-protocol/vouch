@@ -93,6 +93,13 @@ def add_arguments(parser: Any) -> None:
         "list",
     )
     parser.add_argument(
+        "--require-post-quantum-states",
+        dest="require_post_quantum_states",
+        action="store_true",
+        help="Take an AuthorityState only when it carries both signatures, Ed25519 and ML-DSA. "
+        "Give each authority's ML-DSA key with --mldsa-key",
+    )
+    parser.add_argument(
         "--max-authority-state-seconds",
         dest="max_authority_state_seconds",
         type=int,
@@ -138,8 +145,9 @@ def add_arguments(parser: Any) -> None:
         action="append",
         default=[],
         metavar="DID=KEY",
-        help="With --counter: the ML-DSA public key of a --trusted-authority that owns job "
-        "cards counted here (repeat for several). A did:key names its Ed25519 key alone; with "
+        help="The ML-DSA public key of a --trusted-authority (repeat for several). It checks "
+        "the second signature of an AuthorityState that carries two. With --counter it is also "
+        "the key of a job card owner counted here: a did:key names its Ed25519 key alone; with "
         "this pin, that owner's cards, yeses, stops and reads must carry an ML-DSA proof under "
         "this key. The owner prints it with vouch whoami --mldsa-key. Calls under a card are "
         "counted only for an owner pinned this way, since helpers sign with Ed25519 alone",

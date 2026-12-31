@@ -31,6 +31,13 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from vouch import limit_store, timefmt
 from vouch.crypto import data_integrity, jcs
+from vouch.crypto.record_proofs import (
+    POST_QUANTUM_REASONS,
+    check_rule,
+    mldsa_multikey,
+    sign_record,
+    signature_problem,
+)
 from vouch._lifetime import check_valid_seconds
 
 CONTEXT = "https://vouch-protocol.com/budget/v1"
@@ -47,13 +54,6 @@ def _iso(dt: datetime) -> str:
     return "%04d-%02d-%02dT%02d:%02d:%02dZ" % dt.astimezone(timezone.utc).timetuple()[:6]
 
 
-def _raw_priv(signer: Any):
-    raw = getattr(signer, "_raw_priv", None)
-    if raw is None:
-        raise ValueError("budget credential signing requires a Signer with an Ed25519 key")
-    return raw
-
-
 def build_budget_credential(
     signer: Any,
     *,
@@ -65,6 +65,7 @@ def build_budget_credential(
     per_counterparty: Optional[Dict[str, float]] = None,
     scope: Optional[List[str]] = None,
     valid_seconds: int = 86400,
+    post_quantum: bool = False,
 ) -> Dict[str, Any]:
     """
     Build a signed budget credential delegating spending limits to an agent.
@@ -84,6 +85,8 @@ def build_budget_credential(
     ``scope`` lists what the budget may be spent on (default ``["payments"]``).
     Every payment check names the scope it needs, and a scope the credential
     does not list is refused.
+
+    ``post_quantum=True`` adds a second, ML-DSA proof to the Ed25519 one.
     """
     check_valid_seconds(valid_seconds)
     if not isinstance(currency, str) or not currency:
@@ -127,10 +130,7 @@ def build_budget_credential(
             "scope": granted,
         },
     }
-    credential["proof"] = data_integrity.build_proof(
-        credential, _raw_priv(signer), signer.verification_method_id()
-    )
-    return credential
+    return sign_record(signer, credential, post_quantum=post_quantum)
 
 
 _MAX_AMOUNT = Decimal(10) ** 30
@@ -562,13 +562,14 @@ def _public_key(key: Any) -> Any:
 
 
 def _proof_is_the_issuers(proof: Any, issuer: str, key: Any) -> bool:
-    """True when ``proof`` names a key of ``issuer`` and, for a did:key issuer,
+    """True when each ``proof`` names a key of ``issuer`` and, for a did:key issuer,
     ``key`` (the key that checked the proof) is the key that DID names."""
     from vouch.crypto import multikey
     from vouch.crypto.ed25519_check import raw_public_key
     from vouch.signer import did_key_mismatch
 
-    if not data_integrity.proof_names_issuer(proof, issuer):
+    proofs = proof if isinstance(proof, list) else [proof]
+    if not all(data_integrity.proof_names_issuer(p, issuer) for p in proofs):
         return False
     try:
         own = multikey.encode_ed25519_public(raw_public_key(key))
@@ -772,10 +773,20 @@ class BudgetVerifier:
     as ``public_key`` the key you looked up for the credential's own issuer,
     and name that issuer in ``issuer_did``.
 
+    With the issuer's ML-DSA key in ``mldsa_public_key``, the budget must carry
+    both proofs, or it is refused with
+    ``budget_credential_post_quantum_required``. With no such key, one proof is
+    checked, and the log says so, and a budget with two is refused with
+    ``budget_credential_mldsa_key_missing``.
+
     Args:
         credential: The signed budget credential.
         public_key: The key of the credential's issuer (Ed25519 key object,
             Multikey string or JWK).
+        mldsa_public_key: The issuer's ML-DSA key (raw bytes or a "u"
+            Multikey), pinned or from its DID document.
+        require_post_quantum: True always asks for both proofs, and False
+            checks the Ed25519 proof alone.
         agent_did: The DID of the agent making the payments.
         store: Where the totals are kept (see :class:`vouch.limit_store.LimitStore`).
             Default: one memory store for the whole process.
@@ -792,10 +803,14 @@ class BudgetVerifier:
         agent_did: str,
         store: Optional[limit_store.LimitStore] = None,
         issuer_did: Optional[str] = None,
+        mldsa_public_key: Any = None,
+        require_post_quantum: Optional[bool] = None,
     ) -> None:
         if issuer_did is not None and (not isinstance(issuer_did, str) or not issuer_did):
             raise ValueError("issuer_did must be a DID, or left out")
         self._issuer_did = issuer_did
+        self._require_post_quantum = check_rule(require_post_quantum)
+        self._mldsa = mldsa_multikey(mldsa_public_key)
         self._store = limit_store._store_or_default(store)
         self._key = ""
         self._digest = ""
@@ -854,26 +869,37 @@ class BudgetVerifier:
 
         # proof, with a mandatory key
         key = _public_key(public_key) if public_key is not None else None
-        verified = False
+        issuer = credential.get("issuer")
+        issuer = issuer.get("id") if isinstance(issuer, dict) else issuer
+        problem = None
         if key is None:
             f.append("budget_public_key_missing_or_unusable")
         else:
             try:
-                verified = bool(data_integrity.verify_proof(credential, key))
-                if not verified:
-                    f.append("budget_credential_proof_invalid")
-            except Exception as exc:
-                f.append(f"budget_credential_proof_error:{type(exc).__name__}")
+                problem = signature_problem(
+                    credential,
+                    issuer,
+                    key,
+                    mldsa_public_key=self._mldsa,
+                    require_post_quantum=self._require_post_quantum,
+                )
+            except (ValueError, TypeError, RecursionError) as exc:
+                problem = f"proof_error:{type(exc).__name__}"
+            if problem not in (None, "proof_not_by_party"):
+                known = problem in POST_QUANTUM_REASONS or problem.startswith("proof_error:")
+                known = known or problem == "proof_invalid"
+                f.append(f"budget_credential_{problem if known else 'proof_error:ValueError'}")
+        verified = key is not None and problem is None
 
         # The totals are found by the issuer's name, so the proof has to be the
         # issuer's own.
-        issuer = credential.get("issuer")
-        issuer = issuer.get("id") if isinstance(issuer, dict) else issuer
         if not isinstance(issuer, str) or not issuer:
             f.append("budget_issuer_missing")
         elif self._issuer_did is not None and issuer != self._issuer_did:
             f.append("budget_issuer_mismatch")
-        elif verified and not _proof_is_the_issuers(credential.get("proof"), issuer, key):
+        elif problem == "proof_not_by_party" or (
+            verified and not _proof_is_the_issuers(credential.get("proof"), issuer, key)
+        ):
             f.append("budget_issuer_mismatch")
 
         # subject bound to the paying agent
@@ -1196,6 +1222,8 @@ def verify_mandate_within_budget(
     agent_did: str,
     now: Optional[datetime] = None,
     scope: str = DEFAULT_SCOPE,
+    budget_mldsa_public_key: Any = None,
+    require_post_quantum: Optional[bool] = None,
 ) -> BudgetVerdict:
     """
     Check that an external signed payment mandate fits inside the agent's budget.
@@ -1203,7 +1231,9 @@ def verify_mandate_within_budget(
     The mandate is a transport-neutral dict carrying `amount` and `currency`,
     and optionally `payee`. It maps onto an AP2-style payment mandate or an x402
     payment requirement. The budget credential's proof is always verified
-    (`budget_public_key` is required: Ed25519 key object, Multikey or JWK), its
+    (`budget_public_key` is required: Ed25519 key object, Multikey or JWK; for
+    `budget_mldsa_public_key` and `require_post_quantum` see
+    :class:`BudgetVerifier`), its
     validity window is checked against now, and its subject must be the paying
     agent.
 
@@ -1227,6 +1257,8 @@ def verify_mandate_within_budget(
     verifier = BudgetVerifier(
         budget_credential,
         public_key=budget_public_key,
+        mldsa_public_key=budget_mldsa_public_key,
+        require_post_quantum=require_post_quantum,
         agent_did=agent_did,
         store=limit_store.MemoryLimitStore(),  # one payment, on its own
     )

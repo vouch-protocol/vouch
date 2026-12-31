@@ -23,6 +23,7 @@ use serde_json::{json, Map, Value};
 use super::{guarded, seconds, AgentIdentity, BoxError};
 use crate::error::{CoreError, Result};
 use crate::keys::Ed25519KeyPair;
+use crate::pq::MlDsaKeyPair;
 
 /// How many records a [`MemoryLimitStore`] holds at once.
 pub const DEFAULT_LIMIT_CAPACITY: usize = 100_000;
@@ -405,6 +406,41 @@ pub trait RecordSigner {
     fn mldsa_keys(&self) -> Option<(String, String)> {
         None
     }
+    /// Whether every record this signs carries both proofs, Ed25519 and
+    /// ML-DSA. False unless you say otherwise. [`BothSignatures`] turns it on
+    /// for one record.
+    fn post_quantum(&self) -> bool {
+        false
+    }
+}
+
+/// A signer whose records carry both proofs, Ed25519 and ML-DSA. A checker
+/// needs the signer's ML-DSA key for such a record ([`SecondSignature`]). A
+/// signer that holds no ML-DSA key is refused.
+///
+/// [`SecondSignature`]: super::SecondSignature
+pub struct BothSignatures<'a>(pub &'a dyn RecordSigner);
+
+impl RecordSigner for BothSignatures<'_> {
+    fn did(&self) -> &str {
+        self.0.did()
+    }
+
+    fn public_key(&self) -> [u8; 32] {
+        self.0.public_key()
+    }
+
+    fn sign_bytes(&self, input: &[u8]) -> std::result::Result<Vec<u8>, BoxError> {
+        self.0.sign_bytes(input)
+    }
+
+    fn mldsa_keys(&self) -> Option<(String, String)> {
+        self.0.mldsa_keys()
+    }
+
+    fn post_quantum(&self) -> bool {
+        true
+    }
 }
 
 impl RecordSigner for AgentIdentity {
@@ -464,6 +500,65 @@ pub(super) fn with_proof(
     Ok(document)
 }
 
+/// The ML-DSA key pair of a signer whose records carry both proofs, or None
+/// for one that signs with the Ed25519 key alone.
+fn second_key(signer: &dyn RecordSigner) -> Result<Option<MlDsaKeyPair>> {
+    if !signer.post_quantum() {
+        return Ok(None);
+    }
+    let request = match signer.mldsa_keys() {
+        Some((secret, public)) => json!({"mldsaSecretKey": secret, "mldsaPublicKey": public}),
+        None => json!({"postQuantum": true}),
+    };
+    crate::hybrid::optional_record_signer(&request, true)
+}
+
+/// `document` signed by `signer`: with the Ed25519 proof, and with the ML-DSA
+/// one beside it when the signer asks for both.
+pub(super) fn with_proofs(
+    signer: &dyn RecordSigner,
+    document: Value,
+    now: Option<SystemTime>,
+) -> Result<Value> {
+    let Some(key) = second_key(signer)? else {
+        return with_proof(signer, document, now);
+    };
+    let now = now.unwrap_or_else(SystemTime::now);
+    let mut signed = with_proof(signer, document, Some(now))?;
+    let first = signed.as_object_mut().and_then(|s| s.remove("proof"));
+    let (method, _) = crate::proof_json::paired_methods(
+        &crate::verification_method::ed25519_method(signer.did()),
+    );
+    let prepared = crate::proof_json::rules_json(&json!({
+        "op": "prepare",
+        "document": signed,
+        "verificationMethod": method,
+        "created": super::protocol_time(now),
+        "cryptosuite": crate::hybrid::Suite::of_mldsa_level(key.level()).id(),
+    }))?;
+    let input = crate::identity::decode_b64(
+        prepared["signingInput"]
+            .as_str()
+            .ok_or_else(|| refused(NO_STEP))?,
+        "signingInput",
+    )?;
+    let attached = crate::proof_json::rules_json(&json!({
+        "op": "attach",
+        "proof": prepared["proof"],
+        "signature": crate::identity::b64(&key.sign(&input)?),
+    }))?;
+    signed["proof"] = json!([first, taken(attached, "proof")?]);
+    Ok(signed)
+}
+
+/// The credential of a step, with the proofs the signer's records carry.
+pub(super) fn attach_proofs(signer: &dyn RecordSigner, step: &Value) -> Result<Value> {
+    match second_key(signer)? {
+        Some(_) => attach_both(signer, step),
+        None => attach(signer, step),
+    }
+}
+
 /// [`attach`] with the signer's ML-DSA proof beside the Ed25519 one when the
 /// signer holds an ML-DSA key: the governor's records, checked under the
 /// default rule that both proofs are there.
@@ -482,7 +577,7 @@ pub(super) fn attach_both(signer: &dyn RecordSigner, step: &Value) -> Result<Val
 }
 
 /// The credential of a step that answered `prepared` and `signingInput`.
-pub(super) fn attach(signer: &dyn RecordSigner, step: &Value) -> Result<Value> {
+fn attach(signer: &dyn RecordSigner, step: &Value) -> Result<Value> {
     let answer = crate::identity::rules_json(&json!({
         "fn": "attach",
         "prepared": step["prepared"],

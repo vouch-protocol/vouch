@@ -336,6 +336,25 @@ signature = slhdsa128_sign(slh_secret, b"hello")
 print(slhdsa128_verify(slh_public, b"hello", signature))          # True
 ```
 
+Audit exports, budgets, receipts and the other records carry one Ed25519 signature. Pass `post_quantum=True` for a second one, and give the check both keys.
+
+```python
+from vouch import Signer, generate_identity
+from vouch.accountability.audit_trail import AuditTrail, signed_export, verify_export
+
+signer = Signer.from_keypair(generate_identity(domain="agent.example.com"))
+trail = AuditTrail()
+trail.append("read", actor=signer.get_did(), resource="customers/7", decision="allow")
+ed_key, ml_key = signer.get_public_key_multikey(), signer.public_key_mldsa_multikey()
+
+one = signed_export(trail, signer)
+print(verify_export(one, ed_key)[0])                                # True
+both = signed_export(trail, signer, post_quantum=True)
+print(verify_export(both, ed_key, mldsa_public_key=ml_key)[0])      # True
+print(verify_export(one, ed_key, mldsa_public_key=ml_key))          # (False, ['post_quantum_required'])
+print(verify_export(one, ed_key, mldsa_public_key=ml_key, require_post_quantum=False)[0])   # True
+```
+
 ## Where an identity comes from
 
 `verify_identity_chain` follows an identity back to the organization behind it. It needs the identity credential, the issuer's credential and the root you trust. `verify_did_webvh_log` checks every entry of a did:webvh history.

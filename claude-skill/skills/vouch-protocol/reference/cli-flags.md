@@ -91,6 +91,7 @@ Every flag of the `vouch` command-line tool, with a short note on when you would
 - `--audit-trail FILE`: Use it when you want an agent's story from its audit log. Give the JSONL trail and its entries join the timeline. Repeat it for several logs.
 - `--audit-head FILE`: Use it when you want audit entries shown as verified. A signed head says who wrote the trail; a hash chain alone does not. The n-th head goes with the n-th --audit-trail.
 - `--audit-head-key KEY`: Use it when you have the public key of whoever signed the audit heads, and want the heads checked against exactly that key.
+- `--require-post-quantum`: Use it when every signed head must carry two signatures. A head with one then does not count.
 - `--audit-head-signer DID`: Use it when a person or service you trust signs the heads of the audit trail. Name its DID, and give its key with --key. A head the agent signed itself never counts.
 - `--flight-recorder FILE`: Use it when the agent kept a flight recorder log, for example a robot that records what it did. Add the file to the timeline. Repeat for several.
 - `--transparency FILE`: Use it when you hold transparency log receipts and want each event shown with its proof that it was logged. Repeat for several files.
@@ -251,6 +252,7 @@ Every flag of the `vouch` command-line tool, with a short note on when you would
 
 - `--commit COMMIT`: Use it when you finalize after committing, to tie the manifest to that commit. Without it the manifest describes the working tree.
 - `--out OUT`: Use it when the manifest should land where your build or review tool looks for it. By default it is written to the session's own folder.
+- `--post-quantum`: Use it when the manifest must stay safe against quantum computers. It then carries a second signature, and whoever checks it needs your key from vouch whoami --mldsa-key.
 - `--session SESSION`: Use it when you worked in a named session. Without it the session is VOUCH_ATTRIBUTION_SESSION, else current.
 
 ## vouch attribute blame
@@ -263,6 +265,9 @@ Every flag of the `vouch` command-line tool, with a short note on when you would
 - `--manifest MANIFEST`: Use it when the manifest you want checked is a file from someone else, such as one attached to a pull request.
 - `--human-key HUMAN_KEY`: Use it when you have the human's public key file and want the human signature checked against exactly that key.
 - `--ai-key AI_KEY`: Use it when you got the AI session's did:key, or its public key file, from outside the manifest. That is how you check the AI part on a machine that did not make the edits.
+- `--human-mldsa-key HUMAN_MLDSA_KEY`: Use it when the manifest was signed on another machine. Give the person's post-quantum key, as vouch whoami --mldsa-key prints it, next to --human-key. The manifest must then carry both signatures.
+- `--ai-mldsa-key AI_MLDSA_KEY`: Use it when the AI session ran on another machine. Give the key that vouch attribute finalize printed there, next to --ai-key.
+- `--require-post-quantum`: Use it when a manifest with one signature is not enough for you. It is then refused.
 - `--check-files`: Use it when you hold the files too, for example the checkout of a pull request. It compares their hashes to the manifest, so a file changed after signing is caught.
 - `--session SESSION`: Use it to check a named session. Without it the session is VOUCH_ATTRIBUTION_SESSION, else current.
 
@@ -371,6 +376,7 @@ Every flag of the `vouch` command-line tool, with a short note on when you would
 - `--host HOST`: Use it when agents on other machines must reach the vitals service: set 0.0.0.0. It speaks plain HTTP, so put a TLS proxy in front of it for any network use.
 - `--port PORT`: Use it when the default port is taken, or when you run several vitals services on one machine.
 - `--trusted-authority TRUSTED_AUTHORITIES`: Use it when an authority publishes the state of your agents and the vitals service should follow it. Give DID=KEY, or a did:key DID alone. Repeat for several, and give every member of a quorum the same list.
+- `--require-post-quantum-states`: Use it when every authority signs its states with two signatures. A state with one is then refused.
 - `--max-authority-state-seconds MAX_AUTHORITY_STATE_SECONDS`: Use it to cap how long an authority state can be valid. Lower it when you want stale states refused sooner.
 - `--session-lineage {off,report,enforce}`: Use it to catch a copied agent. With report, problems are recorded and reported. With enforce, a session that does not follow the agent's last one is refused. Start with report, and move to enforce once the output is quiet.
 - `--lapse-requires-reset`: Use it when a lapsed session should stay closed until POST /reset clears it, also after a restart. Off by default: a lapse is no sign of a copy. When lapsed sessions fill the room for agents you did not list, new ones are turned away: send POST /reset {"unlisted_lapsed": true}, or list your agents in heartbeat.vitalsService.agents.

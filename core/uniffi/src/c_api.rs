@@ -2141,7 +2141,8 @@ pub extern "C" fn vouch_live_pass_authority(
 
 /// Check the AuthorityState attached to a call (JSON text, or NULL) against the
 /// trusted authorities and the call's live pass. request_json is
-/// {trustedAuthorities, live_pass?, caller?, nowIso, clockSkewSeconds?}. Returns
+/// {trustedAuthorities, livePass?, caller?, requirePostQuantum?, nowIso,
+/// clockSkewSeconds?}. Returns
 /// JSON {ok, reason, passport}; reasons: authority_state_missing,
 /// authority_issuer_untrusted, authority_state_digest_mismatch.
 #[no_mangle]
@@ -6241,8 +6242,9 @@ pub extern "C" fn vouch_evaluate_authority_freshness(
 ///
 /// - "build" {issuerDid, credentialId, authorityEpoch, status, validFrom,
 ///   validUntil, subjectDid?} to the unsigned credential;
-/// - "verify" {credential (JSON text), publicKey (base64), now,
-///   clockSkewSeconds} to {proofValid, timeValid, valid};
+/// - "verify" {credential (JSON text), publicKey (base64), mldsaPublicKey?
+///   ("u" Multikey), requirePostQuantum?, now, clockSkewSeconds} to
+///   {proofValid, timeValid, valid};
 /// - "readEpoch" / "readStatus" {credential (JSON text)} to the value;
 /// - "freshnessRule" {tier} to {enforceEpoch, requireLiveCosign}.
 ///
@@ -6472,7 +6474,8 @@ pub extern "C" fn vouch_sign_dual(
 /// Build and sign an AuthorityState credential (eddsa-jcs-2022):
 /// {"issuerDid", "credentialId", "authorityEpoch", "status", "validFrom",
 /// "validUntil", "subjectDid"?, "seed" (base64), "verificationMethod",
-/// "created"} to the signed credential.
+/// "created"} to the signed credential. With "mldsaSecretKey" and
+/// "mldsaPublicKey" (base64) it carries an ML-DSA proof too.
 #[no_mangle]
 pub extern "C" fn vouch_sign_authority_state(
     request_json: *const c_char,
@@ -6500,13 +6503,22 @@ pub(crate) fn sign_authority_state_json(request: &serde_json::Value) -> Result<S
         subject_did: opt_str(request, "subjectDid")?,
     };
     let seed = unb64_secret(&zeroize::Zeroizing::new(req_str(request, "seed")?))?;
-    let proof_opts = vouch_core::data_integrity::BuildProofOptions::new(
-        &req_str(request, "verificationMethod")?,
-        &req_str(request, "created")?,
-    );
-    vouch_core::authority_state::sign_authority_state(&opts, &seed, &proof_opts)
-        .map(|v| v.to_string())
-        .map_err(|e| e.to_string())
+    let method = req_str(request, "verificationMethod")?;
+    let created = req_str(request, "created")?;
+    let mldsa =
+        vouch_core::hybrid::optional_record_signer(request, true).map_err(|e| e.to_string())?;
+    match mldsa {
+        Some(pair) => vouch_core::authority_state::sign_authority_state_with(
+            &opts, &seed, &method, &pair, &created,
+        ),
+        None => {
+            let proof_opts =
+                vouch_core::data_integrity::BuildProofOptions::new(&method, &created);
+            vouch_core::authority_state::sign_authority_state(&opts, &seed, &proof_opts)
+        }
+    }
+    .map(|v| v.to_string())
+    .map_err(|e| e.to_string())
 }
 
 /// Why a live pass's authority fields (all four or none) are not well formed,

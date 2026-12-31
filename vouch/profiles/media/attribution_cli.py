@@ -7,8 +7,9 @@ import os
 import subprocess
 import sys
 from pathlib import Path
-from typing import Dict, List, Optional, Set
+from typing import Dict, List, Optional, Set, Tuple
 
+from vouch.crypto.record_proofs import mldsa_multikey
 from vouch.profiles.media import attribution as attr
 
 
@@ -40,9 +41,15 @@ def _session_dir(session: Optional[str] = None) -> Path:
 
 
 def _open_session(
-    session: Optional[str] = None, model: Optional[str] = None, *, signing: bool = True
+    session: Optional[str] = None,
+    model: Optional[str] = None,
+    *,
+    signing: bool = True,
+    post_quantum: bool = False,
 ) -> attr.AttributionSession:
-    return attr.AttributionSession(_session_dir(session), model=model, signing=signing)
+    return attr.AttributionSession(
+        _session_dir(session), model=model, signing=signing, post_quantum=post_quantum
+    )
 
 
 def _read(path: str) -> str:
@@ -70,7 +77,7 @@ def cmd_attr_record(args) -> int:
         before = args.before
     elif args.before_file:
         before = _read(args.before_file)
-    session = _open_session(args.session, args.model)
+    session = _open_session(args.session, args.model, post_quantum=args.post_quantum)
     session.record_edit(_rel(args.path), after, before, model=args.model)
     print(f"recorded AI edit: {_rel(args.path)}")
     return 0
@@ -185,7 +192,7 @@ def cmd_attr_hook(args) -> int:
         phase = "pre" if getattr(args, "pre", False) else event.get("hook_event_name", "")
         model = event.get("model") or os.environ.get("VOUCH_AI_MODEL")
         if tool == "Bash":
-            session = _open_session(args.session, model)
+            session = _open_session(args.session, model, post_quantum=args.post_quantum)
             if phase in ("pre", "PreToolUse"):
                 _observe_before_command(session)
             else:
@@ -194,7 +201,7 @@ def cmd_attr_hook(args) -> int:
         if tool == "NotebookEdit":
             path = tin.get("notebook_path")
             if path and phase not in ("pre", "PreToolUse"):
-                session = _open_session(args.session, model)
+                session = _open_session(args.session, model, post_quantum=args.post_quantum)
                 _record_after_command(session, model, only=_rel(path))
             return 0
         path = tin.get("file_path")
@@ -214,7 +221,7 @@ def cmd_attr_hook(args) -> int:
                 before = after.replace(new, old, 1) if new else after
         elif tool == "Write":
             before = None  # session falls back to last snapshot or empty
-        session = _open_session(args.session, model)
+        session = _open_session(args.session, model, post_quantum=args.post_quantum)
         session.record_edit(rel, after, before, model=model)
     except Exception as e:
         # Never break the AI assistant, but never fail silently either.
@@ -247,7 +254,9 @@ def _load_human_signer():
             "Run `vouch git init` first, or set git config vouch.did."
         )
     ident = KeyManager().load_identity(did)
-    return Signer(private_key=ident.private_key_jwk, did=ident.did)
+    return Signer(
+        private_key=ident.private_key_jwk, did=ident.did, mldsa_keypair=ident.mldsa_keypair()
+    )
 
 
 def cmd_attr_finalize(args) -> int:
@@ -272,7 +281,13 @@ def cmd_attr_finalize(args) -> int:
     files: Dict[str, str] = {}
     for rel in session._files:
         files[rel] = _read(str(_repo_root() / rel))
-    manifest = session.finalize(files, signer, commit=args.commit)
+    try:
+        manifest = session.finalize(
+            files, signer, commit=args.commit, post_quantum=args.post_quantum
+        )
+    except ValueError as e:
+        print(f"{_BAD}Cannot finalize:{_END} {e}")
+        return 1
 
     out = Path(args.out) if args.out else _session_dir(args.session) / "manifest.json"
     out.write_text(json.dumps(manifest, indent=2))
@@ -283,6 +298,8 @@ def cmd_attr_finalize(args) -> int:
     print(f"  {_HU}human lines{_END}: {s['lines'][attr.SOURCE_HUMAN]} ({s['humanPercent']}%)")
     print(f"  signed by  : {manifest['createdBy']}  +  {manifest['aiSession']['did']}")
     print("  A verifier pins the AI key with: vouch attribute verify --ai-key <AI session DID>")
+    if session.ai_mldsa_public_key:
+        print(f"    and --ai-mldsa-key {session.ai_mldsa_public_key}")
     return 0
 
 
@@ -329,6 +346,7 @@ def cmd_attr_blame(args) -> int:
 def cmd_attr_verify(args) -> int:
     manifest = _load_manifest(args)
     human_pub = None
+    human_mldsa = args.human_mldsa_key
     # Human public key: from --human-key, else resolve from git DID document is
     # out of scope here; require the key or read from the local identity.
     if args.human_key:
@@ -339,15 +357,33 @@ def cmd_attr_verify(args) -> int:
         try:
             ident = KeyManager().load_identity(manifest["createdBy"])
             human_pub = ident.public_key_jwk
+            saved = ident.key_for("ML-DSA")
+            if human_mldsa is None and saved is not None:
+                human_mldsa = saved.public_key
         except Exception:
             raise SystemExit(
                 f"{_BAD}Need the human public key to verify.{_END} Pass --human-key <file.jwk>."
             )
-    ai_key = _pinned_ai_key(args)
+    ai_key, ai_mldsa = _pinned_ai_key(args)
     files = None
     if args.check_files:
         files = {f["path"]: _read(str(_repo_root() / f["path"])) for f in manifest["files"]}
-    res = attr.verify_manifest(manifest, human_pub, ai_key, files_on_disk=files)
+    try:
+        # A key found on this machine checks a second signature that is there.
+        # One given on the command line asks for it.
+        res = attr._verify_manifest(
+            manifest,
+            human_pub,
+            ai_key,
+            files,
+            human_mldsa=mldsa_multikey(human_mldsa, "--human-mldsa-key"),
+            ai_mldsa=mldsa_multikey(ai_mldsa, "--ai-mldsa-key"),
+            require_post_quantum=True if args.require_post_quantum else None,
+            human_found=args.human_mldsa_key is None,
+            ai_found=args.ai_mldsa_key is None,
+        )
+    except ValueError as e:
+        raise SystemExit(f"{_BAD}Cannot verify:{_END} {e}")
     if res.ok:
         s = attr.summarize(manifest)
         print(f"{_OK}VERIFIED{_END}  human + AI signatures valid, regions complete.")
@@ -359,21 +395,25 @@ def cmd_attr_verify(args) -> int:
     return 1
 
 
-def _pinned_ai_key(args) -> Optional[str]:
-    """The AI-session key to check AI attestations with, from outside the
-    manifest: --ai-key (a did:key, or a JWK file), else the key this machine
-    kept for the session when the hook made it."""
+def _pinned_ai_key(args) -> Tuple[Optional[str], Optional[str]]:
+    """The AI-session keys to check AI attestations with, Ed25519 and ML-DSA,
+    from outside the manifest: --ai-key (a did:key, or a JWK file) with
+    --ai-mldsa-key, else the keys this machine kept for the session when the
+    hook made them."""
     value = getattr(args, "ai_key", None)
+    mldsa = getattr(args, "ai_mldsa_key", None)
     if value:
-        return value if value.startswith("did:key:") else _read(value)
+        return (value if value.startswith("did:key:") else _read(value)), mldsa
     key_file = attr.ai_key_path(_session_dir(getattr(args, "session", None)))
     if key_file.exists():
         try:
-            public = json.loads(key_file.read_text())["publicKeyJwk"]
+            kept = json.loads(key_file.read_text())
+            public = kept["publicKeyJwk"]
+            mldsa = mldsa or kept.get("mldsaPublicKey")
         except (ValueError, KeyError, TypeError):
-            return None
-        return public if isinstance(public, str) else json.dumps(public)
-    return None
+            return None, mldsa
+        return (public if isinstance(public, str) else json.dumps(public)), mldsa
+    return None, mldsa
 
 
 # ---------------------------------------------------------------------------
@@ -396,6 +436,11 @@ def register(subparsers) -> None:
     pr.add_argument("--before-file", help="Read the text before the edit from this file")
     pr.add_argument("--model", help="The AI model that made the edit, for the record")
     pr.add_argument(
+        "--post-quantum",
+        action="store_true",
+        help="Sign the AI edit with an ML-DSA key too",
+    )
+    pr.add_argument(
         "--session",
         help="The attribution session name (default: VOUCH_ATTRIBUTION_SESSION, else current)",
     )
@@ -404,6 +449,11 @@ def register(subparsers) -> None:
     ph.add_argument(
         "--session",
         help="The attribution session name (default: VOUCH_ATTRIBUTION_SESSION, else current)",
+    )
+    ph.add_argument(
+        "--post-quantum",
+        action="store_true",
+        help="Sign each AI edit with an ML-DSA key too",
     )
     ph.add_argument("--pre", action="store_true", help="The event is a PreToolUse event")
 
@@ -415,6 +465,11 @@ def register(subparsers) -> None:
     )
     pf.add_argument(
         "--out", help="Where to write the manifest (default: the session's manifest.json)"
+    )
+    pf.add_argument(
+        "--post-quantum",
+        action="store_true",
+        help="Sign the manifest with your ML-DSA key too",
     )
     pf.add_argument(
         "--session",
@@ -440,6 +495,23 @@ def register(subparsers) -> None:
         "--ai-key",
         help="The AI session's key: its did:key, or a public key JWK file "
         "(default: the key this machine kept for the session)",
+    )
+    pv.add_argument(
+        "--human-mldsa-key",
+        help='The person\'s ML-DSA public key, a "u" Multikey, as `vouch whoami --mldsa-key` '
+        "prints it. The manifest must then carry both signatures (default: the key saved on "
+        "this machine, which checks the second signature when there is one)",
+    )
+    pv.add_argument(
+        "--ai-mldsa-key",
+        help="The AI session's ML-DSA public key, as `vouch attribute finalize` prints "
+        "it. Each AI edit must then carry both signatures (default: the key this machine kept "
+        "for the session, which checks the second signature when there is one)",
+    )
+    pv.add_argument(
+        "--require-post-quantum",
+        action="store_true",
+        help="Refuse a manifest that does not carry both signatures",
     )
     pv.add_argument("--check-files", action="store_true", help="Compare hashes to files on disk")
     pv.add_argument(

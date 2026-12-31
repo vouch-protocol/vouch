@@ -60,6 +60,7 @@ def attest_decision(
     cryptosuite: str = "eddsa-jcs-2022",
     contexts: Optional[List[str]] = None,
     valid_seconds: Optional[int] = None,
+    post_quantum: bool = False,
 ) -> AmnesiaEgressAttestation:
     """Wrap an Amnesia EgressDecision in a signed VC 2.0.
 
@@ -77,6 +78,8 @@ def attest_decision(
       valid_seconds: How long the attestation stays valid, in whole seconds
         (``validUntil``). None (the default) sets no end: an audit record
         stays checkable. The start (``validFrom``) is the signing time.
+      post_quantum: True signs with both proofs, as
+        ``cryptosuite="mldsa44-jcs-2024"`` does.
 
     Returns:
       An ``AmnesiaEgressAttestation`` containing the signed credential and
@@ -87,6 +90,10 @@ def attest_decision(
         is not one of the above (the earlier composite identifier is not a
         choice), or ``valid_seconds`` is not a whole number above zero.
     """
+    if post_quantum is not True and post_quantum is not False:
+        raise ValueError("post_quantum is True or False")
+    if post_quantum:
+        cryptosuite = "mldsa44-jcs-2024"
     _validate_decision(decision)
     if valid_seconds is not None and (
         isinstance(valid_seconds, bool) or not isinstance(valid_seconds, int) or valid_seconds <= 0
