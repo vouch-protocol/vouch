@@ -9,12 +9,12 @@ import copy
 
 import pytest
 
+from vouch.crypto.record_proofs import sign_record
 from vouch.identity.root_of_trust import (
     ACTION_ISSUE_AGENT_IDENTITY,
     AGENT_IDENTITY_TYPE,
     RECOGNIZED_ISSUER_TYPE,
     ROOT_OF_TRUST_TYPE,
-    _sign,
     build_agent_identity_credential,
     build_recognized_issuer,
     build_root_of_trust,
@@ -53,7 +53,7 @@ def chain():
 def _with_types(signer, credential, extra):
     unsigned = copy.deepcopy({k: v for k, v in credential.items() if k != "proof"})
     unsigned["type"] = list(unsigned["type"]) + [extra]
-    return _sign(signer, unsigned)
+    return sign_record(signer, unsigned)
 
 
 def test_the_chain_verifies(chain):

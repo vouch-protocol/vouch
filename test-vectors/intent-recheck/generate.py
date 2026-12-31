@@ -32,7 +32,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from vouch import Signer
 from vouch.crypto.data_integrity_hybrid import generate_mldsa_keypair
-from vouch.identity.root_of_trust import _sign
+from vouch.crypto.record_proofs import sign_record
 from vouch.heartbeat.intent import (
     TIER_CRITICAL,
     TIER_HIGH,
@@ -98,7 +98,7 @@ def _anchor():
 def _resign(doc, signer):
     """Sign `doc` again, with both proofs, after a field was written by hand."""
     unsigned = {k: v for k, v in doc.items() if k != "proof"}
-    return _sign(signer, unsigned)
+    return sign_record(signer, unsigned, post_quantum=True)
 
 
 AGENT, AGENT_PUB = _signer(SEED, DID)

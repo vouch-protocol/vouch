@@ -1936,8 +1936,17 @@ This goes for the lead agent too. Under a job card, the agents' own calls carry 
         a: `Yes, when you ask. A record is signed with Ed25519 alone by default. In Python, add \`post_quantum=True\` for the second, ML-DSA signature:
 
 \`\`\`python
+from vouch import Signer, generate_identity
+from vouch.accountability.audit_trail import AuditTrail, signed_export, verify_export
+
+signer = Signer.from_keypair(generate_identity(domain="agent.example.com"))
+trail = AuditTrail()
+trail.append("read", actor=signer.get_did(), resource="customers/7", decision="allow")
+
 export = signed_export(trail, signer, post_quantum=True)
-verify_export(export, signer_key, mldsa_public_key=signer_mldsa_key)
+signer_key, signer_mldsa_key = signer.get_public_key_multikey(), signer.public_key_mldsa_multikey()
+ok, reasons = verify_export(export, signer_key, mldsa_public_key=signer_mldsa_key)
+print(ok)  # True
 \`\`\`
 
 Once you give a check the signer's ML-DSA key, both signatures must be good. Without that key, a record with one signature is checked as before, and the log says that only one was checked. A record with two signatures is refused until you give the key.`,

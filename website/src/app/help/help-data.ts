@@ -1864,8 +1864,17 @@ default. In Python and in the Rust core they can carry a second, separate
 ML-DSA signature:
 
 \`\`\`python
+from vouch import Signer, generate_identity
+from vouch.accountability.audit_trail import AuditTrail, signed_export, verify_export
+
+signer = Signer.from_keypair(generate_identity(domain="agent.example.com"))
+trail = AuditTrail()
+trail.append("read", actor=signer.get_did(), resource="customers/7", decision="allow")
+
 export = signed_export(trail, signer, post_quantum=True)
-verify_export(export, signer_key, mldsa_public_key=signer_mldsa_key)
+signer_key, signer_mldsa_key = signer.get_public_key_multikey(), signer.public_key_mldsa_multikey()
+ok, reasons = verify_export(export, signer_key, mldsa_public_key=signer_mldsa_key)
+print(ok)  # True
 \`\`\`
 
 \`require_post_quantum\` says what a check asks for:
