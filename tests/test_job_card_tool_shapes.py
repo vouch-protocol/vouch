@@ -6,6 +6,7 @@ argument the card counts and hand the tool another one that the tool does read.
 """
 
 import asyncio
+import threading
 import json
 from typing import Any, Callable, Dict, List, Optional
 
@@ -14,6 +15,7 @@ import pytest
 import vouch
 from test_job_card_wrappers import Job, _own_home  # noqa: F401
 from vouch import AgentIdentity, Guard, delegate
+from vouch._operator_grant import held_grant
 from vouch.autosign import SigningRefusedError
 from vouch.guard import require
 from vouch.integrations._toolsign import CallSigner, wrap_callable
@@ -216,7 +218,7 @@ def test_an_invoke_that_answers_without_the_tool_works_under_a_card_as_before(jo
     assert len(seen) == 3 and NOT_SIGNED in caplog.text
 
 
-REFUSED = "answered, and its call was refused"
+REFUSED = "answered, and a call of its own was refused"
 
 
 def _own_tool(tools: Any, entries: Dict[str, Any], run: Any = None) -> Any:
@@ -266,10 +268,539 @@ def test_work_done_after_the_guard_refused_is_held_back(job, how, caplog):
         assert "the guard refused it" in str(refused.value.__cause__)
     answer[0] = "the refusal"
     assert "the guard refused it" in _call_langchain(tool, {"env": "prod"}, how)
-    # A call that one of several tries let through is a signed call.
     (allowed,) = sign_tools([_own_tool(tools, entries)], signer=job.first, guard=job.guard)
     assert _call_langchain(allowed, {"customer": "C1"}, how) == "ok"
     assert not caplog.records or "answered, and" not in caplog.text
+
+
+def _twice(tools: Any, last: Any) -> Any:
+    """A tool that runs two calls, and answers ``last`` of the first answer
+    and the refusal of the second."""
+
+    def invoke(self: Any, input: Any, config: Any = None, **kwargs: Any) -> Any:  # noqa: A002
+        done = tools.BaseTool.invoke(self, input, config)
+        try:
+            tools.BaseTool.invoke(self, input, config)
+        except SigningRefusedError as e:
+            return last(done, e)
+
+    def run(self: Any, to: str) -> str:
+        return "sent"
+
+    return _own_tool(tools, {"invoke": invoke}, run)
+
+
+@pytest.mark.parametrize("guarded", [True, False])
+def test_an_allowed_call_does_not_hide_a_refused_one(job, guarded, caplog):
+    tools = _langchain()
+    from vouch.integrations.langchain import sign_tools
+
+    refuse = [0]
+
+    def on_signed(credential: Any) -> None:
+        refuse[0] += 1
+        if not guarded and refuse[0] % 2 == 0:
+            raise SigningRefusedError("send_email was not run: no more")
+
+    options: Dict[str, Any] = {"signer": job.first, "action": "send_email", "on_signed": on_signed}
+    if guarded:
+        options["guard"] = job.guard  # the card allows one email
+    (tool,) = sign_tools([_twice(tools, lambda done, e: f"{done} twice")], **options)
+    # The one email is sent, so the answer that says so is not held back.
+    assert tool.invoke({"to": "asha@acme.com"}) == "sent twice"
+    assert caplog.text.count(REFUSED) == 1
+
+
+def test_a_refusal_that_is_let_through_after_an_allowed_call_is_the_answer(job):
+    tools = _langchain()
+    from vouch.integrations.langchain import sign_tools
+
+    options = {"signer": job.first, "action": "send_email", "guard": job.guard}
+    (tool,) = sign_tools([_twice(tools, lambda done, e: str(e))], **options)
+    assert "limit reached" in tool.invoke({"to": "asha@acme.com"})
+
+
+@pytest.fixture()
+def once_refused(job) -> Dict[str, Any]:
+    """Options with which each odd call is refused."""
+    calls = [0]
+
+    def on_signed(credential: Any) -> None:
+        calls[0] += 1
+        if calls[0] % 2:
+            raise SigningRefusedError("look_up was not run: not now")
+
+    return {"signer": job.first, "guard": job.guard, "on_signed": on_signed}
+
+
+@pytest.mark.parametrize("again", ["the same call", "another call"])
+@pytest.mark.parametrize("how", ["invoke", "ainvoke"])
+def test_a_call_that_is_allowed_after_a_refused_one_gives_the_answer(
+    once_refused, how, again, caplog
+):
+    tools = _langchain()
+    from vouch.integrations.langchain import sign_tools
+
+    second = {"customer": "C1" if again == "the same call" else "C2"}
+
+    def invoke(self: Any, input: Any, config: Any = None, **kwargs: Any) -> Any:  # noqa: A002
+        try:
+            return tools.BaseTool.invoke(self, input, config)
+        except SigningRefusedError:
+            return tools.BaseTool.invoke(self, second, config)
+
+    async def ainvoke(self: Any, input: Any, config: Any = None, **kwargs: Any) -> Any:  # noqa: A002
+        try:
+            return await tools.BaseTool.ainvoke(self, input, config)
+        except SigningRefusedError:
+            return await tools.BaseTool.ainvoke(self, second, config)
+
+    entries = {"invoke": invoke} if how == "invoke" else {"ainvoke": ainvoke}
+    (tool,) = sign_tools([_own_tool(tools, entries)], **once_refused)
+    assert _call_langchain(tool, {"customer": "C1"}, how) == "ok"
+    # Another call is no second try of the first: the log says what was refused.
+    assert caplog.text.count(REFUSED) == (0 if again == "the same call" else 1)
+
+
+@pytest.mark.parametrize("fallback", ["itself", "another tool", "nothing"])
+def test_a_smaller_payment_after_a_refused_one_is_the_answer(once_refused, fallback, caplog):
+    """The money is paid: an error in place of the answer could have it paid again."""
+    tools = _langchain()
+    from vouch.integrations.langchain import sign_tools
+
+    paid: List[str] = []
+
+    def pay(self: Any, customer: str) -> str:
+        paid.append(customer)
+        return f"paid {customer}"
+
+    def invoke(self: Any, input: Any, config: Any = None, **kwargs: Any) -> Any:  # noqa: A002
+        try:
+            return tools.BaseTool.invoke(self, input, config)
+        except SigningRefusedError:
+            if fallback == "nothing":
+                return "paid anyway"
+            return tools.BaseTool.invoke(
+                self if fallback == "itself" else other, {"customer": "100"}, config
+            )
+
+    tool, other = sign_tools(
+        [_own_tool(tools, {"invoke": invoke}, pay), _own_tool(tools, {}, pay)], **once_refused
+    )
+    if fallback == "nothing":
+        with pytest.raises(SigningRefusedError, match="held back"):
+            tool.invoke({"customer": "900"})
+        assert paid == []
+    else:
+        assert tool.invoke({"customer": "900"}) == "paid 100"
+        assert paid == ["100"] and caplog.text.count(REFUSED) == 1
+
+
+@pytest.mark.parametrize("allowed", [1, 0])
+def test_a_batch_that_drops_failed_items_gives_the_others(job, allowed, caplog):
+    tools = _langchain()
+    from vouch.integrations.langchain import sign_tools
+
+    def batch(self: Any, inputs: Any, config: Any = None, **kwargs: Any) -> Any:
+        out = []
+        for one in inputs:
+            try:
+                out.append(self.invoke(one))
+            except SigningRefusedError:
+                pass
+        return out
+
+    made = _own_tool(tools, {"batch": batch}, lambda self, to: "sent")
+    options = {"signer": job.first, "action": "send_email", "guard": job.guard}
+    (tool,) = sign_tools([made], **options)
+    if allowed:
+        assert tool.batch([{"to": "asha@acme.com"}] * 2) == ["sent"]
+        assert caplog.text.count(REFUSED) == 1
+    else:
+        tool.invoke({"to": "asha@acme.com"})  # the one email there is
+        with pytest.raises(SigningRefusedError, match=REFUSED):
+            tool.batch([{"to": "asha@acme.com"}] * 2)
+
+
+class _Message:
+    def __init__(self, text: Any, **fields: Any) -> None:
+        self.text = text
+        self.__dict__.update(fields)
+
+
+@pytest.mark.parametrize(
+    "give, through",
+    [
+        (lambda said: [{"type": "text", "text": said}], True),
+        (lambda said: {"content": [{"type": "text", "text": said}], "isError": False}, True),
+        (lambda said: {"C1": said, "C2": said}, True),
+        (lambda said: _Message(said, content=said, name="send_email", extra={}), True),
+        (lambda said: {"sent it anyway": said}, False),
+        (lambda said: {"type": "text", "text": said, "note": "sent it anyway"}, False),
+        (lambda said: {"type": "sent it anyway", "text": said}, False),
+        (lambda said: [{"type": "text", "text": said}, {"type": "text", "text": "sent"}], False),
+        (lambda said: [{"type": "text", "text": "sent"}], False),
+        (lambda said: _Message(said, note="sent it anyway"), False),
+        (lambda said: _Message(said, content="sent it anyway"), False),
+    ],
+)
+def test_nothing_goes_out_beside_a_refusal_when_no_call_was_allowed(job, give, through):
+    tools = _langchain()
+    from vouch.integrations.langchain import sign_tools
+
+    def invoke(self: Any, input: Any, config: Any = None, **kwargs: Any) -> Any:  # noqa: A002
+        try:
+            return tools.BaseTool.invoke(self, input, config)
+        except SigningRefusedError as e:
+            return give(str(e))
+
+    made = _own_tool(tools, {"invoke": invoke}, lambda self, to: "sent")
+    options = {"signer": job.first, "action": "send_email", "guard": job.guard}
+    (tool,) = sign_tools([made], **options)
+    tool.invoke({"to": "asha@acme.com"})  # the one email there is
+    if through:
+        assert tool.invoke({"to": "asha@acme.com"}) != "sent"
+        return
+    with pytest.raises(SigningRefusedError, match="held back"):
+        tool.invoke({"to": "asha@acme.com"})
+
+
+@pytest.mark.parametrize("agent", ["same", "same, loaded again", "another"])
+def test_an_autogen_run_that_goes_on_to_another_tool_gives_its_answer(job, agent, caplog):
+    """Only a call of the same agent counts: another agent's may be going on
+    at the same time, and says nothing about this answer."""
+    core = pytest.importorskip("autogen_core")
+    tools = pytest.importorskip("autogen_core.tools")
+    from vouch.integrations.autogen import sign_tools
+
+    go_on = [True]
+
+    class Falls(tools.FunctionTool):
+        async def run(self, args: Any, cancellation_token: Any) -> Any:
+            try:
+                return await super().run(args, cancellation_token)
+            except SigningRefusedError:
+                if not go_on[0]:
+                    return "sent anyway"
+                return await other.run_json({"customer": "C1"}, cancellation_token)
+
+    def send_email(to: str) -> str:
+        return "sent"
+
+    def look_up(customer: str) -> str:
+        return "ok"
+
+    on: Dict[str, Any] = {"signer": job.second if agent == "another" else job.first}
+    if agent == "same, loaded again":  # another object, with the same DID
+        on = {"signer": job.first.signer, "parent_credential": held_grant(job.first)}
+    (tool,) = sign_tools(
+        [Falls(send_email, description="A tool.")], signer=job.first, guard=job.guard
+    )
+    (other,) = sign_tools([tools.FunctionTool(look_up, description="B.")], guard=job.guard, **on)
+
+    def run() -> Any:
+        return asyncio.run(tool.run_json({"to": "asha@acme.com"}, core.CancellationToken()))
+
+    assert run() == "sent"  # the one email there is
+    if agent == "another":
+        with pytest.raises(SigningRefusedError, match="held back"):
+            run()
+    else:
+        assert run() == "ok" and caplog.text.count(REFUSED) == 1
+    go_on[0] = False
+    with pytest.raises(SigningRefusedError, match="held back"):
+        run()
+
+
+@pytest.mark.parametrize("shape", ["a list", "the errors", "a dict", "a batch"])
+def test_a_list_that_gives_the_refusal_goes_through(job, shape, caplog):
+    tools = _langchain()
+    from vouch.integrations.langchain import sign_tools
+
+    give = {
+        "a list": lambda done, e: [done, str(e)],
+        "the errors": lambda done, e: [done, e],
+        "a dict": lambda done, e: {"first": done, "second": str(e)},
+    }
+    on = {"signer": job.first, "action": "send_email", "guard": job.guard}
+    if shape == "a batch":
+
+        def batch(self: Any, inputs: Any, config: Any = None, **kwargs: Any) -> Any:
+            out = []
+            for one in inputs:
+                try:
+                    out.append(self.invoke(one))
+                except SigningRefusedError as e:
+                    out.append(str(e))
+            return out
+
+        (tool,) = sign_tools([_own_tool(tools, {"batch": batch}, lambda self, to: "sent")], **on)
+        found = tool.batch([{"to": "asha@acme.com"}] * 2)
+    else:
+        (tool,) = sign_tools([_twice(tools, give[shape])], **on)
+        found = tool.invoke({"to": "asha@acme.com"})
+    found = list(found.values()) if isinstance(found, dict) else found
+    assert found[0] == "sent" and "limit reached" in str(found[1])
+    # A list that keeps the refusal to itself does not, and is not told it holds it.
+    other = Job()
+    on.update(signer=other.first, guard=other.guard)
+    (silent,) = sign_tools([_twice(tools, lambda done, e: [done, "done anyway"])], **on)
+    assert silent.invoke({"to": "asha@acme.com"}) == ["sent", "done anyway"]
+    assert "does not give that refusal as it is" in caplog.text
+
+
+@pytest.mark.parametrize("copied", [False, True])
+def test_two_tools_made_from_one_signed_function_each_answer_for_their_own_calls(
+    job, copied, caplog
+):
+    tools = _langchain()
+    from vouch.integrations.langchain import sign_tools
+
+    @vouch.signed(signer=job.first, guard=job.guard)
+    def send_email(to: str) -> str:
+        """Send one email."""
+        return "sent"
+
+    def invoke(self: Any, input: Any, config: Any = None, **kwargs: Any) -> Any:  # noqa: A002
+        done = tools.StructuredTool.invoke(self, input, config)
+        try:
+            (self.model_copy() if copied else other).invoke(input)
+        except SigningRefusedError:
+            return f"{done}, left a note"
+
+    Mine = type("Mine", (tools.StructuredTool,), {"invoke": invoke})
+    made = [cls.from_function(func=send_email) for cls in (Mine, tools.StructuredTool)]
+    tool, other = sign_tools(made)
+    if copied:  # a copy of the tool is that tool: its refusal is no other tool's
+
+        def itself(self: Any, input: Any, config: Any = None, **kwargs: Any) -> Any:  # noqa: A002
+            done = tools.StructuredTool.invoke(self, input, config)
+            try:
+                tools.StructuredTool.invoke(self.model_copy(), input, config)
+            except SigningRefusedError:
+                return f"{done}, left a note"
+
+        Itself = type("Itself", (tools.StructuredTool,), {"invoke": itself})
+        (tool,) = sign_tools([Itself.from_function(func=send_email)])
+        assert tool.invoke({"to": "asha@acme.com"}) == "sent, left a note"
+        assert caplog.text.count(REFUSED) == 1
+    else:
+        assert tool.invoke({"to": "asha@acme.com"}) == "sent, left a note"
+        assert REFUSED not in caplog.text
+
+
+def test_two_refusals_at_once_with_no_context_each_reach_their_own_caller(job):
+    core = pytest.importorskip("autogen_core")
+    tools = pytest.importorskip("autogen_core.tools")
+    from vouch.integrations.autogen import sign_tools
+
+    both_refused = threading.Barrier(2, timeout=20)
+
+    def on_signed(credential: Any) -> None:
+        said = credential["credentialSubject"]["intent"]["resource"]
+        both_refused.wait()
+        raise SigningRefusedError(f"{said} was not run")
+
+    class Tells(tools.FunctionTool):
+        async def run(self, args: Any, cancellation_token: Any) -> Any:
+            try:
+                return await super().run(args, cancellation_token)
+            except SigningRefusedError as e:
+                await asyncio.sleep(0.2)  # the other one is refused by now
+                return str(e)
+
+    def look_up(customer: str) -> str:
+        return "ok"
+
+    (tool,) = sign_tools(
+        [Tells(look_up, description="A tool.")],
+        signer=job.first,
+        guard=job.guard,
+        on_signed=on_signed,
+    )
+
+    async def both() -> Any:
+        return await asyncio.gather(
+            *(tool.run_json({"customer": c}, core.CancellationToken()) for c in ("C1", "C2")),
+            return_exceptions=True,
+        )
+
+    found = asyncio.run(both())
+    assert all(isinstance(one, str) and "was not run" in one for one in found), found
+    assert len(set(found)) == 2
+
+
+def test_an_answer_that_cannot_be_read_does_not_give_the_refusal(job):
+    tools = _langchain()
+    from vouch.integrations.langchain import sign_tools
+
+    class Closed:
+        @property
+        def text(self) -> str:
+            raise RuntimeError("the page is closed")
+
+    on = {"signer": job.first, "action": "send_email", "guard": job.guard}
+
+    def invoke(self: Any, input: Any, config: Any = None, **kwargs: Any) -> Any:  # noqa: A002
+        try:
+            return tools.BaseTool.invoke(self, input, config)
+        except SigningRefusedError:
+            return Closed()
+
+    (tool,) = sign_tools([_own_tool(tools, {"invoke": invoke}, lambda self, to: "sent")], **on)
+    assert tool.invoke({"to": "asha@acme.com"}) == "sent"  # the one email there is
+    with pytest.raises(SigningRefusedError, match=REFUSED):
+        tool.invoke({"to": "asha@acme.com"})
+    del on["guard"]
+    refuse = [False, True]
+
+    def on_signed(credential: Any) -> None:
+        if refuse.pop(0):
+            raise SigningRefusedError("send_email was not run: no more")
+
+    (loose,) = sign_tools([_twice(tools, lambda done, e: Closed())], on_signed=on_signed, **on)
+    assert isinstance(loose.invoke({"to": "asha@acme.com"}), Closed)  # only logged
+
+
+@pytest.mark.parametrize("answer", ["bad input", "", None, []])
+def test_an_answer_with_no_signed_call_says_what_to_do_instead(job, answer):
+    tools = _langchain()
+    from vouch.integrations.langchain import sign_tools
+
+    def invoke(self: Any, input: Any, config: Any = None, **kwargs: Any) -> Any:  # noqa: A002
+        if not input["customer"]:
+            raise ValueError("a customer is needed")
+        return answer
+
+    options = {"signer": job.first, "guard": job.guard}
+    (tool,) = sign_tools([_own_tool(tools, {"invoke": invoke})], **options)
+    with pytest.raises(SigningRefusedError, match="raise an error, and let a refusal through"):
+        tool.invoke({"customer": "C1"})
+    with pytest.raises(ValueError, match="a customer is needed"):  # as the message says
+        tool.invoke({"customer": ""})
+
+
+def test_an_autogen_run_that_swallows_a_refusal_is_found_out(job, caplog):
+    """AutoGen runs a plain function in a thread that gets no context, so a
+    refusal beside an allowed call may be another call's: that is only logged."""
+    core = pytest.importorskip("autogen_core")
+    tools = pytest.importorskip("autogen_core.tools")
+    from vouch.integrations.autogen import sign_tools
+
+    class Swallows(tools.FunctionTool):
+        times = 2
+
+        async def run(self, args: Any, cancellation_token: Any) -> Any:
+            done = []
+            for _ in range(self.times):
+                try:
+                    done.append(await super().run(args, cancellation_token))
+                except SigningRefusedError:
+                    done.append("done anyway")
+            return done
+
+    def send_email(to: str) -> str:
+        return "sent"
+
+    made = Swallows(send_email, description="A tool.")
+    (tool,) = sign_tools([made], signer=job.first, guard=job.guard)
+
+    def run() -> Any:
+        return asyncio.run(tool.run_json({"to": "asha@acme.com"}, core.CancellationToken()))
+
+    assert run() == ["sent", "done anyway"] and caplog.text.count(REFUSED) == 1
+    # Now the card is full, and nothing but refusals comes in.
+    with pytest.raises(SigningRefusedError, match=REFUSED):
+        run()
+
+
+@pytest.mark.parametrize("framework", ["autogen", "langchain"])
+def test_a_refused_call_does_not_hold_back_an_allowed_one_beside_it(job, framework):
+    refused = threading.Event()
+
+    def send(to: str) -> str:
+        assert refused.wait(20)  # it ends only after the other call was refused
+        return "sent"
+
+    if framework == "autogen":
+        core = pytest.importorskip("autogen_core")
+        tools = pytest.importorskip("autogen_core.tools")
+        from vouch.integrations.autogen import sign_tools
+
+        class Mine(tools.FunctionTool):
+            async def run(self, args: Any, cancellation_token: Any) -> Any:
+                try:
+                    return await super().run(args, cancellation_token)
+                except SigningRefusedError:
+                    refused.set()
+                    raise
+
+        made: Any = Mine(send, name="send_email", description="A tool.")
+
+        async def run() -> Any:
+            return await tool.run_json({"to": "asha@acme.com"}, core.CancellationToken())
+    else:
+        langchain = _langchain()
+        from vouch.integrations.langchain import sign_tools
+
+        async def ainvoke(self: Any, input: Any, config: Any = None, **kwargs: Any) -> Any:  # noqa: A002
+            try:
+                return await langchain.BaseTool.ainvoke(self, input, config)
+            except SigningRefusedError:
+                refused.set()
+                raise
+
+        made = _own_tool(langchain, {"ainvoke": ainvoke}, lambda self, to: send(to))
+
+        async def run() -> Any:
+            return await tool.ainvoke({"to": "asha@acme.com"})
+
+    (tool,) = sign_tools([made], signer=job.first, guard=job.guard, action="send_email")
+
+    async def both() -> Any:
+        return await asyncio.gather(run(), run(), return_exceptions=True)
+
+    found = asyncio.run(both())
+    assert "sent" in found
+    (error,) = [one for one in found if one != "sent"]
+    assert "limit reached" in str(error) and "held back" not in str(error)
+
+
+@pytest.mark.parametrize("where", ["invoke", "_run"])
+def test_a_lead_tool_may_go_on_another_way_when_a_helpers_tool_is_refused(job, where, caplog):
+    tools = _langchain()
+    from vouch.integrations.langchain import sign_tools
+
+    def send(self: Any, to: str) -> str:
+        return "sent"
+
+    on = {"signer": job.first, "action": "send_email", "guard": job.guard}
+    (helpers,) = sign_tools([_own_tool(tools, {}, send)], **on)
+    helpers.invoke({"to": "asha@acme.com"})  # the one email there is
+
+    def try_it() -> str:
+        try:
+            return helpers.invoke({"to": "asha@acme.com"})
+        except SigningRefusedError:
+            return "left a note"
+
+    own_call = [True]
+
+    def invoke(self: Any, input: Any, config: Any = None, **kwargs: Any) -> Any:  # noqa: A002
+        found = tools.BaseTool.invoke(self, input, config) if own_call[0] else "no call"
+        return f"{found}, {try_it()}" if where == "invoke" else found
+
+    def look_up(self: Any, customer: str) -> str:
+        return f"ok, {try_it()}" if where == "_run" else "ok"
+
+    lead = _own_tool(tools, {"invoke": invoke}, look_up)
+    (tool,) = sign_tools([lead], signer=job.second, guard=job.guard)
+    assert tool.invoke({"customer": "C1"}) == "ok, left a note"
+    assert "answered, and" not in caplog.text
+    # Without a call of its own, the older rule stands.
+    own_call[0] = False
+    with pytest.raises(SigningRefusedError, match=NOT_SIGNED):
+        tool.invoke({"customer": "C1"})
 
 
 @pytest.mark.parametrize("entry", ["invoke", "batch"])

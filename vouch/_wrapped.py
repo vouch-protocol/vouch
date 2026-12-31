@@ -12,10 +12,12 @@ of our own is ever taken off, and only to put a new one of the same kind in
 its place. One of ours with something around it is refused with ``ValueError``.
 """
 
+import collections
 import contextlib
 import copy
 import functools
 import inspect
+import itertools
 import threading
 import weakref
 from contextvars import ContextVar
@@ -24,6 +26,7 @@ from typing import (
     AsyncIterator,
     Callable,
     ContextManager,
+    Deque,
     Dict,
     Iterable,
     Iterator,
@@ -296,6 +299,14 @@ def other_agent(before: Mapping[str, Any], given: Mapping[str, Any]) -> bool:
     return was is not None and was != _did_of(now)
 
 
+def known_other_agent(before: Mapping[str, Any], given: Mapping[str, Any]) -> bool:
+    """:func:`other_agent`, only when both DIDs are known. A signer that gives
+    no DID may be the same agent, so a guard is never dropped for it."""
+    return other_agent(before, given) and all(
+        _did_of(settings.get("signer")) for settings in (before, given)
+    )
+
+
 def _did_of(signer: Any) -> Optional[str]:
     """The DID ``signer`` signs as (None: the process's own identity), or None
     when there is no such identity."""
@@ -566,17 +577,95 @@ def watching(notes: List[Any]) -> Iterator[None]:
         _watching.reset(token)
 
 
-def note(came_to: Any, refusal: Optional[Exception] = None) -> None:
+class Came(NamedTuple):
+    """What a call came to: the tool or signing wrapper it reached (``to``),
+    the ``refusal`` (None: let through), a text that is the same for the same
+    ``call`` (None: nobody can say), the tool that was running (``whose``), and
+    a number that grows (``at``)."""
+
+    to: Any
+    refusal: Optional[Exception]
+    call: Optional[str]
+    whose: Any
+    at: int
+
+
+#: How many calls made with no context a signing wrapper remembers.
+MOST_APART = 256
+
+_numbers = itertools.count()
+#: The tool that is running, for the calls it makes.
+_running: "ContextVar[Any]" = ContextVar("vouch_running", default=None)
+
+
+#: The last calls made with no context that were let through: when, and the
+#: ``signer`` of each.
+_allowed_apart: "Deque[Tuple[int, Any]]" = collections.deque(maxlen=MOST_APART)
+
+
+def allowed_apart(since: int, signer: Any) -> bool:
+    """Whether a call of the agent ``signer`` signs as, made with no context,
+    was let through after ``since``."""
+    others = [one for at, one in list(_allowed_apart) if at > since]
+    if any(one is signer for one in others):
+        return True
+    did = _did_of(signer) if others else None
+    return did is not None and any(_did_of(one) == did for one in others)
+
+
+def now() -> int:
+    """A number between the calls noted before and those noted later."""
+    return next(_numbers)
+
+
+@contextlib.contextmanager
+def running(tool: Any) -> Iterator[None]:
+    """While ``tool`` runs, the calls that :func:`note` hears of are its own."""
+    token = _running.set(tool)
+    try:
+        yield
+    finally:
+        _running.reset(token)
+
+
+def note(
+    came_to: Any,
+    refusal: Optional[Exception] = None,
+    named: Optional[Callable[[], Mapping[str, Any]]] = None,
+) -> None:
     """Tell the calls this one is inside that they came to ``came_to``: a tool,
-    or a signing wrapper, which let its call through or gave a ``refusal``."""
+    or a signing wrapper, which let its call through or gave a ``refusal``.
+    ``named`` gives the arguments of the call."""
     inside = _watching.get()
-    for notes in inside:
-        notes.append((came_to, refusal))
     own = own_mark(came_to, SIGNED)
-    if own is not None and not inside and refusal is None:
-        # In a thread that got no context, as AutoGen starts for a plain
-        # function, nobody can say which call this is. It is counted here.
-        own.facts["apart"] = own.facts.get("apart", 0) + 1
+    # In a thread that got no context, as AutoGen starts for a plain function,
+    # nobody can say which call this is. A wrapper in a watched tool keeps it.
+    apart = None if inside or own is None else own.facts.get("apart")
+    if not inside and own is not None and refusal is None:
+        _allowed_apart.append((now(), (own.facts.get("settings") or {}).get("signer")))
+    if not inside and apart is None:
+        return
+    call = None
+    if named is not None:
+        from vouch._passed import text_of
+
+        try:
+            call = text_of(dict(named()))
+        except Exception:  # noqa: BLE001 - a call that cannot be named is like no other
+            call = None
+    came = Came(came_to, refusal, call, _running.get(), now())
+    for notes in inside:
+        notes.append(came)
+    if apart is not None:
+        # A copy, which holds none of the frames the error came through.
+        apart.append(came if refusal is None else came._replace(refusal=_without_frames(refusal)))
+
+
+def _without_frames(refusal: Exception) -> Exception:
+    try:
+        return copy.copy(refusal)
+    except Exception:  # noqa: BLE001 - an error of yours that cannot be copied
+        return Exception(str(refusal))
 
 
 def handed_over(wrapper: Any, given: Optional[Callable[[], Given]] = None) -> bool:
