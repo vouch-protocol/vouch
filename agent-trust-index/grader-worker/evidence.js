@@ -850,8 +850,13 @@ function isReadable(value, levels = 127) {
 /** Whether a card holds a number above 2^53 - 1, or below its negative.
  * JSON.parse may have rounded it, so nothing is graded on it. */
 function tooLarge(value) {
-  if (typeof value === "number") return !(Math.abs(value) <= Number.MAX_SAFE_INTEGER);
-  return value !== null && typeof value === "object" && Object.values(value).some(tooLarge);
+  const left = [value]; // no recursion, so a card may nest as deep as it likes
+  while (left.length) {
+    const one = left.pop();
+    if (typeof one === "number" && !(Math.abs(one) <= Number.MAX_SAFE_INTEGER)) return true;
+    if (one !== null && typeof one === "object") for (const inner of Object.values(one)) left.push(inner);
+  }
+  return false;
 }
 
 /** The entries of a card that declare the extension. */

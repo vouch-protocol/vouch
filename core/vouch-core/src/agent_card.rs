@@ -1191,12 +1191,16 @@ fn owns(did: &str, url: &Plain) -> bool {
         return false;
     };
     let (host, path) = url.as_did_web();
+    let pieces = |encoded: &[&str]| -> Option<Vec<String>> {
+        encoded.iter().map(|piece| plain_name(piece)).collect()
+    };
     let under: Vec<&str> = owner.segments.iter().map(String::as_str).collect();
     // The host as the DID writes it, with its port.
     url.can_be_owned
         && did.split(':').nth(2) == Some(host.as_str())
         && (under.is_empty()
-            || (path.starts_with(&under) && path.iter().all(|piece| is_plain_name(piece))))
+            || pieces(&under)
+                .is_some_and(|under| pieces(&path).is_some_and(|path| path.starts_with(&under))))
 }
 
 /// Whether a grant's target takes in `url`: it is that address, or a list that
@@ -1303,11 +1307,29 @@ fn host_kind(host: &str) -> Option<bool> {
     Some(host.eq_ignore_ascii_case("localhost"))
 }
 
-/// Whether one piece of a path is a plain name as it is written: ASCII letters,
-/// digits, `.`, `_`, `~` and `-`, and not dots alone. A `%` is none of them.
-fn is_plain_name(piece: &str) -> bool {
+/// One piece of a path, decoded, when it is a plain name: ASCII letters,
+/// digits, `.`, `_`, `~` and `-`, and not dots alone. RFC 3986 reads an escape of
+/// one of these as the character, and no other escape passes.
+fn plain_name(piece: &str) -> Option<String> {
+    let name = String::from_utf8(decoded(piece.as_bytes())).ok()?;
     let allowed = |b: u8| b.is_ascii_alphanumeric() || b"._~-".contains(&b);
-    piece.bytes().all(allowed) && !is_dots(piece)
+    (name.bytes().all(allowed) && !is_dots(&name)).then_some(name)
+}
+
+/// `text` with each `%XX` read as the byte it stands for. A `%` that starts no
+/// escape stays.
+fn decoded(text: &[u8]) -> Vec<u8> {
+    let hex = |at: usize| {
+        let digit = char::from(*text.get(at)?).to_digit(16)?;
+        u8::try_from(digit).ok()
+    };
+    let (mut out, mut at) = (Vec::with_capacity(text.len()), 0);
+    while at < text.len() {
+        let escape = (text[at] == b'%').then(|| Some(hex(at + 1)? * 16 + hex(at + 2)?));
+        out.push(escape.flatten().unwrap_or(text[at]));
+        at += if escape.flatten().is_some() { 3 } else { 1 };
+    }
+    out
 }
 
 #[cfg(test)]
@@ -1636,13 +1658,15 @@ mod tests {
             ("did:web:a.example:x", "https://a.example/x//y", false),
             ("did:web:a.example:x", "https://a.example/x//", false),
             ("did:web:a.example:x", "https://a.example/x/y%00", false),
-            ("did:web:a.example:x", "https://a.example/%78/y", false),
-            ("did:web:a.example:%78", "https://a.example/%78/y", false),
-            (
-                "did:web:a.example:x",
-                "https://a.example/x/b%6clling",
-                false,
-            ),
+            // An escape of a letter, digit, `-`, `.`, `_` or `~` is that
+            // character (RFC 3986, 2.3). Any other escape is refused.
+            ("did:web:a.example:x", "https://a.example/%78/y", true),
+            ("did:web:a.example:x", "https://a.example/x/%7Ey", true),
+            ("did:web:a.example:x", "https://a.example/x/b%6Clling", true),
+            ("did:web:a.example:x", "https://a.example/x/y%2Fz", false),
+            ("did:web:a.example:x", "https://a.example/x/y%3Az", false),
+            ("did:web:a.example:x", "https://a.example/x/y%25z", false),
+            ("did:web:a.example:x", "https://a.example/x/y%zz", false),
             ("did:web:a.example", "http://a.example/", false),
             ("did:key:z6Mk", "https://a.example/", false),
             ("did:webvh:x:a.example", "https://a.example/", false),

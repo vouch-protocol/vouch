@@ -963,11 +963,16 @@ def revocation_signal(doc: Any, did: str, fetch: Fetcher, now: datetime) -> Tupl
 def _too_large(value: Any) -> bool:
     """Whether ``value`` holds a number above 2^53 - 1, or below its negative. Not
     every program reads such a number the same, so nothing is graded on it."""
-    if isinstance(value, dict):
-        return any(_too_large(inner) for inner in value.values())
-    if isinstance(value, list):
-        return any(_too_large(inner) for inner in value)
-    return isinstance(value, (int, float)) and not abs(value) <= 2**53 - 1
+    left = [value]  # no recursion, so a card may nest as deep as it likes
+    while left:
+        one = left.pop()
+        if isinstance(one, dict):
+            left.extend(one.values())
+        elif isinstance(one, list):
+            left.extend(one)
+        elif isinstance(one, (int, float)) and not abs(one) <= 2**53 - 1:
+            return True
+    return False
 
 
 def _read_card(card: Dict[str, Any]) -> Dict[str, Any]:

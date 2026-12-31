@@ -51,7 +51,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Vouch Protocol 5.0.0 does not know the extension, so it finds no credential on a card that lists it. Update the side that checks before you add the extension to your card.
 - A card that you signed with 5.0.0, and that already lists the extension, has its credential at the top. Such a card is now refused, and the message says where the credential goes. Sign the card again: `sign_agent_card` puts the credential in the right place.
 - In the extension the credential has to be a JSON object. The credential written as text is refused there.
-- A `did:web` with a path, such as `did:web:acme.com:billing`, no longer speaks for an address with a `%` in its path. Write the letter itself, such as `l` and not `%6c`.
 - An agent that signs its card under your grant signs with two keys, so whoever checks the card needs both. A `did:web` agent lists them in its DID document. For a `did:key` agent, pin both keys in `trust.keys`.
 - `vouch grade` and the Agent Trust Index read the credential in the extension too. They do not accept a card with a number above 2^53 - 1, and say so. They also accept a signed A2A 1.0 card, which has its address in `supportedInterfaces` and no `url` of its own.
 

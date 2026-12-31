@@ -867,6 +867,10 @@ def test_other_plain_hosts_work_for_a_listed_signer(address: str) -> None:
         "a//b",
         "a@b",
         "a%40b",
+        "a%2Fb",
+        "a%3Ab",
+        "a%25b",
+        "a%00b",
         "a:b",
         "a,b",
         "caf%C3%A9",
@@ -893,7 +897,16 @@ def test_a_path_that_may_leave_the_did_webs_own_is_not_covered(path: str) -> Non
 
 @pytest.mark.parametrize(
     "path",
-    ["", "/", "/v1", "/v1.2/a_b~c-d", "/%7Eteam/a2a", "/a2a?next=../alice", "/A2A/Json"],
+    [
+        "",
+        "/",
+        "/v1",
+        "/v1.2/a_b~c-d",
+        "/%7Eteam/a2a",
+        "/bi%6c%6Cing",
+        "/a2a?next=../alice",
+        "/A2A/Json",
+    ],
 )
 def test_a_did_web_with_a_path_covers_plain_names_under_it(path: str) -> None:
     from vouch.integrations.a2a import sign_agent_card

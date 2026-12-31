@@ -4518,16 +4518,31 @@
    },
    "store": "first",
    "expect": {
-    "allowed": false,
-    "reason": "untrusted issuer",
-    "detail": "did:web:agents.acme.example:team",
+    "allowed": true,
+    "reason": null,
+    "detail": null,
     "issuer": "did:web:agents.acme.example:team",
-    "ruleId": null,
+    "ruleId": "*#0",
     "tier": "routine",
-    "note": "url",
-    "log": "DENY   sha256:a7dae74632c15264  sha256:2c29d39181de8f85  sha256:ea1b69bfe15c6c8c  untrusted issuer [url]",
+    "note": null,
+    "log": "ALLOW  did:web:agents.acme.example:team  operate  a2a:agent-card",
     "code": null,
-    "passport": null
+    "passport": {
+     "sub": "did:web:agents.acme.example:team",
+     "issuer": "did:web:agents.acme.example:team",
+     "validFrom": "2026-12-01T10:00:00Z",
+     "validUntil": "2026-12-02T10:00:00Z",
+     "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000059",
+     "intent": {
+      "action": "operate",
+      "target": "https://agents.acme.example/%74eam",
+      "resource": "a2a:agent-card",
+      "cardDigest": "sha256:262dc8ce85295804a4aa25fd272fdc73216076c7fc9e38e022388cdb0fe4170c"
+     },
+     "reputationScore": null,
+     "delegationChain": [],
+     "parentGrantDigest": null
+    }
    },
    "replay": null,
    "seen": {},
