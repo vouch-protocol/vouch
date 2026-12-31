@@ -493,13 +493,13 @@ describe('two processes at once', () => {
     }
   }, 60_000);
 
-  test('a lock Node made in another container goes after ten minutes', () => {
+  test('a lock Node made in another container goes after a minute', () => {
     writePolicy({ revokedList: 'vouch-revoked.json' });
     write(path.join(dir, 'vouch-revoked.json'), emptyList);
     const lock = path.join(dir, '.vouch-revoked.lock');
     const text = '7@another-name/another-boot/1/1/node/0\n';
-    expect(refusedBy(lock, text, 540_000)).toMatch(/goes away by itself 10 minutes after it was made$/);
-    aged(lock, 660_000);
+    expect(refusedBy(lock, text, 20_000)).toMatch(/goes away by itself a minute after it was made$/);
+    aged(lock, 61_000);
     expect(revoke('did:web:agent.example', { policy: policyFile }).changed).toBe(true);
     expect(fs.existsSync(lock)).toBe(false);
   }, 60_000);
@@ -512,7 +512,7 @@ describe('two processes at once', () => {
     // with this name may share it, so it waits as for a lock Node made.
     const onDisk = ((fs.statSync(dir, { bigint: true }).dev >> 8n) & 0xfffn) !== 0n;
     write(lock, `7@${os.hostname()}/another-boot/1/1/flock/0\n`);
-    aged(lock, onDisk ? 5_000 : 660_000);
+    aged(lock, onDisk ? 5_000 : 61_000);
     const started = Date.now();
     expect(revoke('did:web:agent.example', { policy: policyFile }).changed).toBe(true);
     expect(Date.now() - started).toBeLessThan(1_000);
@@ -544,7 +544,7 @@ describe('two processes at once', () => {
     60_000,
   );
 
-  test.skipIf(process.platform !== 'linux')('without the flock command, such a lock goes after ten minutes', () => {
+  test.skipIf(process.platform !== 'linux')('without the flock command, such a lock goes after a minute', () => {
     writePolicy({ revokedList: 'vouch-revoked.json' });
     write(path.join(dir, 'vouch-revoked.json'), emptyList);
     const lock = path.join(dir, '.vouch-revoked.lock');
@@ -554,8 +554,8 @@ describe('two processes at once', () => {
       .spyOn(nodeFs, 'existsSync')
       .mockImplementation((file) => !String(file).endsWith('/flock') && real(file));
     try {
-      expect(refusedBy(lock, text, 540_000)).toMatch(/goes away by itself 10 minutes after it was made$/);
-      aged(lock, 660_000);
+      expect(refusedBy(lock, text, 20_000)).toMatch(/goes away by itself a minute after it was made$/);
+      aged(lock, 61_000);
       expect(revoke('did:web:agent.example', { policy: policyFile }).changed).toBe(true);
     } finally {
       spy.mockRestore();
@@ -744,7 +744,7 @@ describe('the list and the folder around it', () => {
     const names = {
       left: 'vouch-revoked.json.0123456789abcdef.tmp',
       link: 'vouch-revoked.json.0123456789abcde0.tmp',
-      upper: 'vouch-revoked.json.0123456789ABCDEF.tmp',
+      upper: 'vouch-revoked.json.FEDCBA9876543211.tmp',
       short: 'vouch-revoked.json.0123.tmp',
       other: 'notes.json.0123456789abcdef.tmp',
     };

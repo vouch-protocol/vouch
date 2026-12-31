@@ -110,6 +110,20 @@ def test_the_list_and_the_code_agree():
     assert result.returncode == 0, result.stdout + result.stderr
 
 
+def test_the_made_files_read_each_folder_once(monkeypatch):
+    """However many names the list has. A folder read again for each name
+    made the check take longer with every feature."""
+    real, read = check.source_files, []
+
+    def source_files(folder, ending, *more):
+        read.append((folder, ending))
+        return real(folder, ending, *more)
+
+    monkeypatch.setattr(check, "source_files", source_files)
+    assert check.made_tests(LISTED, FOUND)
+    assert read and len(read) == len(set(read)), read
+
+
 def test_the_file_is_as_the_script_writes_it():
     assert check.LIST.read_text(encoding="utf-8") == check.render(LISTED)
 

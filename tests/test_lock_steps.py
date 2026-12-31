@@ -1,6 +1,6 @@
 """One change at a time to a file that several programs share: the limit file,
-the revoked list, the job counter and the MCP signer's record of epochs, in
-Python, in the Rust core and in TypeScript.
+the revoked list, the job counter, the MCP signer's record of epochs and the
+audit trail, in Python, in the Rust core and in TypeScript.
 
 A program is ended, or stopped for a while, at each step of its change: before
 every call to the file system that names something in the folder. Then another
@@ -25,6 +25,8 @@ from pathlib import Path
 
 import pytest
 
+from vouch.accountability.audit_trail import load_trail
+
 from test_limit_file_shared import SDK_TS, _ts_command
 from test_lock_after_a_crash import _UNSHARE, _child, _container
 
@@ -32,6 +34,7 @@ ROOT = Path(__file__).resolve().parents[1]
 XLANG = ROOT / "tests" / "xlang"
 KEY = "fc2057e8169748ddd8272455189b7783948bfd6724e430d3379ed74b6919204c"
 STORE = "st_BuPEdV5hhjcrq5ANjSgY8a"
+TRAIL = "audit.jsonl"
 MISSING = "tests/test_lock_steps.py needs Linux and a C compiler"
 
 pytestmark = pytest.mark.skipif(
@@ -182,6 +185,10 @@ def _names(kind, folder):
         if kind == "epochs":
             held = json.loads((folder / "authority-epochs.json").read_text())["epochs"]
             return {each["subject"][len("did:web:") : -len(".example")] for each in held}
+        if kind == "trail":
+            found = [entry.action for entry in load_trail(str(folder / TRAIL)).entries]
+            assert len(found) == len(set(found))
+            return set(found)
         held = json.loads((folder / "vouch-revoked.json").read_text())["revoked"]
         return {each["did"][len("did:web:") : -len(".example")] for each in held}
     return 0 if kind == "job" else set()
@@ -203,6 +210,12 @@ def _aged(folder, seconds):
     for lock in _locks(folder):
         with contextlib.suppress(FileNotFoundError):
             os.utime(lock, (time.time() - seconds,) * 2)
+    if seconds > 60:
+        # The lock of the trail does not go by its age: a person deletes it.
+        (folder / f"{TRAIL}.lock").unlink(missing_ok=True)
+    for part in folder.glob(f"{TRAIL}.lock.*"):
+        if ".turn." not in part.name:
+            os.utime(part, (time.time() - 61,) * 2)
 
 
 def _aged_without_a_name(folder):
@@ -214,6 +227,7 @@ def _aged_without_a_name(folder):
 
 def _nothing_left(folder):
     left = [*_locks(folder), *folder.rglob("*.new"), *folder.rglob("*.tmp")]
+    left += folder.glob(f"{TRAIL}.*")
     assert left == []
 
 
@@ -233,12 +247,22 @@ PAIRS = [
     ("revoked", "core", "python"),
     ("revoked", "python", "core"),
     ("epochs", "python", "python"),
+    ("trail", "python", "node"),
+    ("trail", "node", "python"),
+    ("trail", "node", "node"),
+    ("trail", "python", "python"),
+    ("trail", "core", "node"),
+    ("trail", "node", "core"),
+    ("trail", "core", "python"),
+    ("trail", "python", "core"),
 ]
+#: The files whose lock says in which container its program ran.
+IN_CONTAINERS = ("limits", "job", "revoked")
 
 
 def _start(program, language, kind, **how):
     if language == "core":
-        language, kind = "python", "core"
+        language, kind = "python", "trail-core" if kind == "trail" else "core"
     return program(language, kind, **how)
 
 
@@ -274,15 +298,15 @@ def _each_step(first, second, kind, folder, seconds):
 def test_a_program_stopped_at_any_step_loses_no_change(program, folder, kind, one, other):
     if kind == "epochs" and sys.version_info < (3, 10):
         pytest.skip("the epochs file is kept by the MCP signer server, which needs Python 3.10")
-    if one != "node" and other == "node":
+    if one != "node" and other == "node" and kind != "trail":
         pytest.skip("Node sees that the program runs, and waits: the next test has it")
     first = _start(program, one, kind, no_flock=True)
     second = _start(program, other, kind)
-    _each_step(first, second, kind, folder, 660)
+    _each_step(first, second, kind, folder, 61)
 
 
 @own_boot
-@pytest.mark.parametrize("kind, one, other", [p for p in PAIRS if p[0] != "epochs"])
+@pytest.mark.parametrize("kind, one, other", [p for p in PAIRS if p[0] in IN_CONTAINERS])
 def test_the_same_with_a_boot_id_for_each_container(program, folder, kind, one, other):
     first = _start(program, one, kind, no_flock=True, own_boot=True)
     second = _start(program, other, kind, own_boot=True)
@@ -318,6 +342,9 @@ def _dead_lock(folder, kind):
     space = os.stat("/proc/self/ns/pid").st_ino
     line = folder / STORE / "lines" / KEY
     lock = line / ".vouch-job.lock" if kind == "job" else folder / ".vouch-revoked.lock"
+    if kind == "trail":
+        (folder / f"{TRAIL}.lock").write_text(f"{gone.pid}@{socket.gethostname()}")
+        return
     if lock.parent.is_dir():
         lock.write_text(f"{gone.pid}@{socket.gethostname()}/{boot}/{space}/1/node/0\n")
         os.utime(lock, (time.time() - 3600,) * 2)
@@ -330,8 +357,8 @@ def _dead_lock(folder, kind):
 def test_two_programs_that_meet_a_lock_left_behind(program, folder, kind, one, other):
     """Both are stopped at one step after another, the second while the first
     stands still. The first goes on and ends its change before the second."""
-    how = {}
-    if one != other:
+    how = {"no_flock": True} if kind == "trail" else {}
+    if one != other and kind != "trail":
         # In one container Node sees that a program in Python runs, and waits.
         if not _own_boot_ids():
             pytest.skip("cannot make a namespace here")
@@ -348,10 +375,10 @@ def test_two_programs_that_meet_a_lock_left_behind(program, folder, kind, one, o
             _dead_lock(folder, kind)
             first.ask(f"a{at}x{then}", after=at)
             said = first.answer()
-            _aged(folder, 660)
+            _aged(folder, 61)
             second.ask(f"b{at}x{then}", after=then)
             also = second.answer()
-            _aged(folder, 660)
+            _aged(folder, 61)
             if said is None:
                 first.go_on()
                 said = first.answer()
@@ -389,11 +416,11 @@ def test_a_worker_thread_that_was_ended_holds_no_one_up_for_long(program, folder
         text = lock.read_text()
         for n, other in enumerate(others):
             lock.write_text(text)
-            _aged(folder, 540)
+            _aged(folder, 20)
             other.ask(f"early{n}")
             said = other.answer()
-            assert str(lock) in said and "by itself 10 minutes after it was made" in said
-            _aged(folder, 660)
+            assert str(lock) in said and "by itself a minute after it was made" in said
+            _aged(folder, 61)
             other.ask(f"late{n}")
             assert other.answer() == "ok"
             _nothing_left(folder)
@@ -405,7 +432,7 @@ def test_a_worker_thread_that_was_ended_holds_no_one_up_for_long(program, folder
 
 
 @pytest.mark.skipif(not hasattr(os, "geteuid") or os.geteuid() == 0, reason="root reads any file")
-@pytest.mark.parametrize("kind, language", [(p[0], p[1]) for p in PAIRS[::2]])
+@pytest.mark.parametrize("kind, language", [(p[0], p[1]) for p in PAIRS[:14:2]])
 def test_a_lock_that_cannot_be_read_is_named_and_goes_in_the_end(program, folder, kind, language):
     other = _start(program, language, kind)
     other.ask("first")
@@ -413,11 +440,11 @@ def test_a_lock_that_cannot_be_read_is_named_and_goes_in_the_end(program, folder
     _dead_lock(folder, kind)
     (lock,) = _locks(folder)
     lock.chmod(0)
-    _aged(folder, 540)
+    _aged(folder, 20)
     other.ask("early")
     said = other.answer()
     assert said.startswith("error") and str(lock) in said
-    _aged(folder, 660)
+    _aged(folder, 61)
     other.ask("late")
     assert other.answer() == "ok"
     _all_there(kind, folder, ["first", "late"])
@@ -434,16 +461,16 @@ def test_a_lock_with_no_boot_id_is_not_judged_by_its_number(program, folder, lan
     space = os.stat(f"/proc/{other.pid}/ns/pid").st_ino
     lock = folder / ".vouch-revoked.lock"
     lock.write_text(f"4194000@{socket.gethostname()}//{space}/1/node/0\n")
-    _aged(folder, 540)
+    _aged(folder, 20)
     other.ask("early")
-    assert "by itself 10 minutes after it was made" in other.answer()
-    _aged(folder, 660)
+    assert "by itself a minute after it was made" in other.answer()
+    _aged(folder, 61)
     other.ask("late")
     assert other.answer() == "ok"
     _all_there("limits", folder, ["first", "late"])
 
 
-@pytest.mark.parametrize("kind", ["limits", "job", "revoked"])
+@pytest.mark.parametrize("kind", ["limits", "job", "revoked", "trail"])
 def test_many_programs_meet_one_lock_left_behind(program, folder, kind):
     """None of them is turned away, and every change is in the file."""
     everyone = [program(("node", "python")[n % 2], kind) for n in range(8)]

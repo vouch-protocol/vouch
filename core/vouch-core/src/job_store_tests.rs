@@ -872,7 +872,7 @@ fn a_locked_line_holds_no_new_file_of_an_earlier_take() {
         "count.x.tmp".into(),
         "count.12345678901.tmp".into(),
         format!("count.{hex}.tmp.txt"),
-        format!("call.{}.tmp", hex.to_uppercase()),
+        "call.FEDCBA9876543211.tmp".to_owned(),
         format!("mine.{hex}.tmp"),
     ];
     for name in gone.iter().chain(&kept) {

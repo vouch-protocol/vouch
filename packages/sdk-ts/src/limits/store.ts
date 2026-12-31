@@ -12,7 +12,7 @@
 
 import { ruleCall } from '../core';
 import { ownedByAnother } from '../file-mode';
-import { realPath } from '../paths';
+import { nameAfter, realPath } from '../paths';
 import { nodeBuiltin } from '../node-builtin';
 import { type HeldFolder, type Turn, inTurns, oneAtATime } from '../guard/revoking';
 import { hasLoneSurrogate, parseStrictJson } from '../policy/strict-json';
@@ -799,8 +799,8 @@ function clearLeftOver(path: string): void {
     return; // the write says why
   }
   for (const entry of entries) {
-    if (!entry.isFile() || !entry.name.startsWith(`${name}.`)) continue;
-    const pid = Number(/^([0-9]{1,10})\.[0-9a-f]{16}\.wait$/.exec(entry.name.slice(name.length + 1))?.[1] ?? 0);
+    if (!entry.isFile()) continue;
+    const pid = Number(/^\.([0-9]{1,10})\.[0-9a-f]{16}\.wait$/.exec(nameAfter(entry.name, name) ?? '')?.[1] ?? 0);
     if (pid <= 0) continue;
     try {
       process.kill(pid, 0); // asks only whether it is there

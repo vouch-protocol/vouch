@@ -590,11 +590,11 @@ def test_a_lock_node_made_elsewhere_goes_after_ten_minutes(world, monkeypatch):
     monkeypatch.setattr(_edit, "LOCK_SECONDS", 0.3)
     lock = world.folder / ".vouch-revoked.lock"
     lock.write_text("7@another-name/another-boot/1/1/node/0\n")
-    _aged(lock, 540)
-    with pytest.raises(PolicyError, match="goes away by itself 10 minutes after it was made"):
+    _aged(lock, 20)
+    with pytest.raises(PolicyError, match="goes away by itself a minute after it was made"):
         world.guard().revoke(world.agent)
     assert lock.exists()
-    _aged(lock, 660)
+    _aged(lock, 61)
     assert world.guard().revoke(world.agent).changed
     assert not lock.exists()
 
@@ -613,7 +613,7 @@ def test_a_change_whose_lock_is_another_one_by_now_writes_nothing(world, monkeyp
     def synced(fd):
         turns.append(fd)
         lock.write_text("another@change\n")
-        _aged(lock, 660)
+        _aged(lock, 61)
         return real(fd)
 
     monkeypatch.setattr(_edit, "LOCK_SECONDS", 2.0)
