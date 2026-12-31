@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- **Two guides with examples you can run.** One shows how to use Vouch Protocol with A2A agents (`docs/interop/a2a-extension-v1.md`). The other is for LangChain and LangGraph (`docs/interop/langchain-middleware.md`).
+- **A guide for LangChain and LangGraph, with examples you can run.** It shows how to sign tool calls, ask a person before one exact call, and share one limit between helpers (`docs/interop/langchain-middleware.md`).
 
 ### Fixed
 

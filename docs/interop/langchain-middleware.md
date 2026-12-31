@@ -15,7 +15,7 @@ pip install vouch-protocol
 3. **LangGraph node signing (`vouch.integrations.langgraph`):** decorate graph nodes with `@sign_node` so each node transition produces a verifiable signed credential.
 4. **Exact-call human approvals and durable limits (`vouch.job` + `vouch.Guard`):**
    - Bind human approvals to the canonical digest (`job.callDigest`) of the exact tool name and arguments the human reviewed. If the agent swaps an argument (such as recipient or amount) after approval, the guard rejects the call.
-   - Keep call, distinct-item, and spend counters in an external `FileJobStore` (or `MemoryJobStore`) so limits do not reset across LangGraph interrupt/resume cycles and are shared across parallel sub-agents.
+   - Keep call, distinct-item, and spend counters in a `FileJobStore`, a file on disk, so limits do not reset when a LangGraph run stops and starts again, and parallel sub-agents share them. (`MemoryJobStore` shares them too, but only while one process runs.)
    - Stop a lead agent and every spawned sub-agent immediately with one owner-signed `sign_stop`.
 
 ## 1. Sign LangChain Tools Before Execution
@@ -56,7 +56,7 @@ assert passport.intent["action"] == "lookup_order"
 
 ## 2. Sign MCP Tool Calls (`langchain-mcp-adapters`)
 
-For LangChain agents calling MCP servers via `langchain-mcp-adapters`, pass `SignEachCall` as a tool interceptor. The credential travels out-of-band in `_meta["com.vouch-protocol/credential"]` so it never appears in the tool schema shown to the model:
+For LangChain agents calling MCP servers, install the adapter (`pip install langchain-mcp-adapters`) and pass `SignEachCall` as a tool interceptor. It signs with the identity that `vouch init` saved, or with the one you pass as `signer=`. Run this inside an async function. The credential travels out-of-band in `_meta["com.vouch-protocol/credential"]` so it never appears in the tool schema shown to the model:
 
 ```python
 from langchain_mcp_adapters.client import MultiServerMCPClient
@@ -107,7 +107,7 @@ Two common failure modes in LangChain and LangGraph production workflows are:
 1. **Argument drift after human approval:** a reviewer approves `send_email(to="asha@acme.com", ...)`, and the agent later invokes `send_email` with a different recipient or payload.
 2. **Counter resets and fan-out overruns:** in-graph call counters reset across human-in-the-loop interrupt/resume cycles, or parallel sub-agents each get their own counter instead of sharing one budget.
 
-Vouch Protocol job cards solve both at the tool boundary using `Guard`, `FileJobStore` (or `MemoryJobStore`), and `approve_request`:
+Vouch Protocol job cards solve both, using `Guard`, `FileJobStore`, and `approve_request`. This example shows the two sides on their own, with no graph around them: a sub-agent signs each call with `sign_call`, and the guard checks it where the tool runs.
 
 ```python
 from vouch import AgentIdentity, Guard
@@ -151,7 +151,7 @@ rules = (
 )
 guard = Guard(rules, job_store=store)
 
-# Spawn two LangGraph sub-agents under the same job card.
+# Make two sub-agents under the same job card.
 sub_a = lead.helper(actions=["look_up_customer", "send_email"], parent_credential=card)
 sub_b = lead.helper(actions=["look_up_customer"], parent_credential=card)
 
