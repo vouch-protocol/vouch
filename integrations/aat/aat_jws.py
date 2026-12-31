@@ -25,6 +25,7 @@ import base64
 import dataclasses
 import decimal
 import hashlib
+import heapq
 import json
 import math
 import re
@@ -36,6 +37,7 @@ from typing import (
     Any,
     Dict,
     Iterable,
+    Iterator,
     List,
     Mapping,
     MutableSet,
@@ -69,7 +71,11 @@ __all__ = [
     "DEFAULT_MAX_TOKEN_SIZE",
     "DEFAULT_MAX_CHAIN_SIZE",
     "DEFAULT_POP_WINDOW",
+    "DEFAULT_MAX_POP_JTIS",
+    "DEFAULT_MAX_POP_JTIS_PER_HOLDER",
+    "DEFAULT_MAX_POP_JTIS_PER_TREE",
     "MAX_JSON_DEPTH",
+    "PopReplayStore",
     "JsonNumber",
     "TrustAnchor",
     "VerificationParams",
@@ -102,6 +108,10 @@ DEFAULT_MAX_CONSTRAINT_DEPTH = 32
 DEFAULT_MAX_TOKEN_SIZE = 65536
 DEFAULT_MAX_CHAIN_SIZE = 262144
 DEFAULT_POP_WINDOW = 30
+DEFAULT_MAX_POP_JTIS = 100_000
+DEFAULT_MAX_POP_JTIS_PER_HOLDER = 1_000
+DEFAULT_MAX_POP_JTIS_PER_TREE = 10_000
+SHARE_FULL_PREFIX = "PoP share full"
 MAX_JSON_DEPTH = 128
 
 # Any exact finite IEEE-754 double decimal expansion has at most ~1075 digits
@@ -127,6 +137,171 @@ _CORE_CONSTRAINT_TYPES = frozenset(
     }
 )
 _DEFAULT_REPLAY_LOCK = threading.Lock()
+
+
+class PopReplayStore(MutableSet[str]):
+    """The PoP ``jti`` values seen, each kept only while its PoP could still
+    be accepted. At most ``max_entries`` are kept at once, at most
+    ``max_per_tree`` for one delegation tree (all tokens derived from one
+    root token: its ``iss`` and ``jti``), and at most ``max_per_holder`` for
+    one holder (the key a leaf token names in ``cnf.jwk``).
+
+    A PoP is accepted only while its ``iat`` is within the PoP window of the
+    current time, so a ``jti`` is forgotten once that window has passed. A
+    PoP dated at or before the newest ``iat`` forgotten so far is refused,
+    because its ``jti`` may have been forgotten. When the store, a tree's
+    share or a holder's share is full of PoPs that could still be accepted,
+    a new one there is refused: nothing still needed is ever forgotten to
+    make room. Making fresh keys and delegating to them never gets past the
+    tree's share, so PoPs under other root tokens go on.
+
+    The store is kept in memory: a restart, or a second worker process,
+    starts with an empty one. Give every worker the same object (one
+    process), or put the bridge behind one process that keeps it.
+
+    It works as a plain set too (``in``, ``add``, ``discard``, ``len``); a
+    ``jti`` added that way is kept until it is discarded.
+    """
+
+    def __init__(
+        self,
+        max_entries: int = DEFAULT_MAX_POP_JTIS,
+        max_per_holder: int = DEFAULT_MAX_POP_JTIS_PER_HOLDER,
+        max_per_tree: int = DEFAULT_MAX_POP_JTIS_PER_TREE,
+    ) -> None:
+        for name, value in (
+            ("max_entries", max_entries),
+            ("max_per_holder", max_per_holder),
+            ("max_per_tree", max_per_tree),
+        ):
+            if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+                raise ValueError(f"{name} must be a positive whole number")
+        self.max_entries = max_entries
+        self.max_per_holder = max_per_holder
+        self.max_per_tree = max_per_tree
+        # jti -> the iat of its PoP (None: added as a plain set member).
+        self._iat: Dict[str, Optional[int]] = {}
+        # jti -> the shares it counts against, and how many each share has.
+        self._shares_of: Dict[str, Tuple[Tuple[str, str], ...]] = {}
+        self._count: Dict[Tuple[str, str], int] = {}
+        # (iat, jti), oldest first, for the jti values that expire.
+        self._order: List[Tuple[int, str]] = []
+        self._forgotten_upto: Optional[int] = None
+        self._lock = threading.Lock()
+
+    def __contains__(self, jti: object) -> bool:
+        with self._lock:
+            return jti in self._iat
+
+    def __iter__(self) -> Iterator[str]:
+        with self._lock:
+            return iter(list(self._iat))
+
+    def __len__(self) -> int:
+        with self._lock:
+            return len(self._iat)
+
+    def add(self, jti: str) -> None:
+        with self._lock:
+            self._iat[jti] = None
+
+    def discard(self, jti: str) -> None:
+        with self._lock:
+            self._drop(jti)
+
+    def held_by(self, holder: str) -> int:
+        """How many PoPs of ``holder`` are kept."""
+        with self._lock:
+            return self._count.get(("holder", holder), 0)
+
+    def held_in_tree(self, tree: str) -> int:
+        """How many PoPs under the root token ``tree`` (``tree_of``) are kept."""
+        with self._lock:
+            return self._count.get(("tree", tree), 0)
+
+    @staticmethod
+    def tree_of(root_iss: str, root_jti: str) -> str:
+        """The name of the delegation tree under one root token."""
+        return json.dumps([root_iss, root_jti], separators=(",", ":"))
+
+    def _drop(self, jti: str) -> None:
+        self._iat.pop(jti, None)
+        for share in self._shares_of.pop(jti, ()):
+            left = self._count[share] - 1
+            if left:
+                self._count[share] = left
+            else:
+                del self._count[share]
+
+    def _forget_expired(self, moment: int, window: int) -> None:
+        while self._order and self._order[0][0] + window < moment:
+            iat, jti = heapq.heappop(self._order)
+            if self._iat.get(jti, -1) == iat:
+                self._drop(jti)
+            if self._forgotten_upto is None or iat > self._forgotten_upto:
+                self._forgotten_upto = iat
+
+    def check(
+        self, jti: str, iat: int, moment: int, window: int, holder: str = "", tree: str = ""
+    ) -> Optional[str]:
+        """Why a PoP with this ``jti`` and ``iat``, of ``holder`` under the
+        root token ``tree``, must be refused at ``moment`` (unix seconds), or
+        None when it may be accepted. Nothing is recorded."""
+        with self._lock:
+            return self._check_locked(jti, iat, moment, window, holder, tree)
+
+    def _check_locked(
+        self, jti: str, iat: int, moment: int, window: int, holder: str, tree: str
+    ) -> Optional[str]:
+        self._forget_expired(moment, window)
+        if jti in self._iat:
+            return f"replayed PoP jti: {jti!r}"
+        if self._forgotten_upto is not None and iat <= self._forgotten_upto:
+            return "PoP is too old to be checked for replay"
+        if self._count.get(("holder", holder), 0) >= self.max_per_holder:
+            return self._full(
+                f"this holder's share ({self.max_per_holder} PoPs)", "max_per_holder", window
+            )
+        if self._count.get(("tree", tree), 0) >= self.max_per_tree:
+            return self._full(
+                f"the share of the tokens under this root token ({self.max_per_tree} PoPs)",
+                "max_per_tree",
+                window,
+            )
+        if len(self._iat) >= self.max_entries:
+            return self._full(f"the replay store ({self.max_entries} PoPs)", "max_entries", window)
+        return None
+
+    @staticmethod
+    def _full(what: str, setting: str, window: int) -> str:
+        return (
+            f"{SHARE_FULL_PREFIX}: {what} is full of PoPs still in their window. This is "
+            f"no replay: send a new PoP again within about {window * 2} seconds, as the "
+            f"older ones expire. To allow more, raise PopReplayStore({setting}=...)."
+        )
+
+    @staticmethod
+    def is_full(reason: Optional[str]) -> bool:
+        """Whether a refusal from ``check`` or ``remember`` says a share is
+        full (try again soon), not that the PoP was replayed or too old."""
+        return isinstance(reason, str) and reason.startswith(SHARE_FULL_PREFIX)
+
+    def remember(
+        self, jti: str, iat: int, moment: int, window: int, holder: str = "", tree: str = ""
+    ) -> Optional[str]:
+        """Check the PoP as ``check`` does and, when it may be accepted,
+        record its ``jti`` against ``holder`` and ``tree`` until its PoP
+        window has passed. Returns the reason for a refusal, or None."""
+        with self._lock:
+            reason = self._check_locked(jti, iat, moment, window, holder, tree)
+            if reason is None:
+                shares = (("holder", holder), ("tree", tree))
+                self._iat[jti] = iat
+                self._shares_of[jti] = shares
+                for share in shares:
+                    self._count[share] = self._count.get(share, 0) + 1
+                heapq.heappush(self._order, (iat, jti))
+            return reason
 
 
 # ---------------------------------------------------------------------------
@@ -1093,13 +1268,20 @@ class VerificationParams:
 
 @dataclasses.dataclass(frozen=True)
 class VerificationPolicy:
-    """Per-invocation enforcement policy options (Section 7.2, 7.3, 9.5)."""
+    """Per-invocation enforcement policy options (Section 7.2, 7.3, 9.5).
+
+    ``track_pop_jti`` is on by default: a PoP whose ``jti`` was accepted
+    before is refused (step 7i). :func:`verify_presentation` then needs a
+    ``replay_store`` (a :class:`PopReplayStore` keeps each ``jti`` only
+    while its PoP could still be accepted). Turn it off only for a one-off
+    check that keeps no state.
+    """
 
     require_chain_aud: bool = False
     require_pop_aud: bool = False
     nonce: Optional[str] = None
     accepted_nonces: Optional[frozenset[str]] = None
-    track_pop_jti: bool = False
+    track_pop_jti: bool = True
 
 
 @dataclasses.dataclass(frozen=True)
@@ -2161,13 +2343,30 @@ def verify_presentation(
     # Step 7i: Atomic PoP jti replay tracking (only after every earlier check passes!)
     if pol.track_pop_jti:
         if replay_store is None:
-            return deny("7i", "replay tracking required but no replay_store configured")
+            return deny(
+                "7i",
+                "replay tracking required but no replay_store configured "
+                "(pass a PopReplayStore, or a policy with track_pop_jti=False)",
+            )
 
         lock = replay_lock if replay_lock is not None else _DEFAULT_REPLAY_LOCK
         with lock:
-            if pop_jti in replay_store:
-                return deny("7i", f"replayed PoP jti: {pop_jti!r}")
-            replay_store.add(pop_jti)
+            if isinstance(replay_store, PopReplayStore):
+                root_token = verified_tokens[0]
+                refused = replay_store.remember(
+                    pop_jti,
+                    pop_iat,
+                    moment,
+                    cfg.pop_window,
+                    jwk_thumbprint(leaf_holder_jwk),
+                    PopReplayStore.tree_of(root_token.iss, root_token.jti),
+                )
+                if refused is not None:
+                    return deny("7i", refused)
+            else:
+                if pop_jti in replay_store:
+                    return deny("7i", f"replayed PoP jti: {pop_jti!r}")
+                replay_store.add(pop_jti)
 
     # ------------------------------------------------------------------
     # Step 8: PERMIT

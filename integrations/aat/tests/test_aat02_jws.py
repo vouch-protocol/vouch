@@ -16,8 +16,8 @@ Runs with zero dependency on ``tenuo``. Covers:
    call_resource error handling, FileJobStore persistence + stop, shared Total
    spend cap + where/within path traversal refusal, from_root_token verification,
    sign_with_aat_link clock clamping + naive/bool rejection, and README example.
-4. Official 229-vector AAT -02 JWS conformance suite (when ``AAT_JWS_VECTORS_PATH``
-   or ``/tmp/aat-jws-vectors.json`` is present).
+4. Official 229-vector AAT -02 JWS conformance suite, from the copy committed
+   in ``integrations/aat/vectors`` (Apache-2.0, see its NOTICE.md).
 """
 
 from __future__ import annotations
@@ -25,7 +25,6 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
-import os
 import re
 import threading
 import time
@@ -45,6 +44,7 @@ from integrations.aat import (
     AAT_POP_TYP,
     AAT_TYP,
     AatVouchBridge,
+    PopReplayStore,
     TrustAnchor,
     VerificationParams,
     VerificationPolicy,
@@ -358,6 +358,7 @@ def test_aat02_number_admissibility_and_dos_hardening():
         args_json='{"x": 0e99999999999999999999}',
         now=fx["now"],
         params=fx["params"],
+        replay_store=PopReplayStore(),
     )
     assert res_zero.allowed
 
@@ -393,7 +394,13 @@ def test_aat02_range_exclusive_boundaries_multi_anchor_and_kid():
     )
     pop_in = sign_pop_jwt(root_b, leaf_priv, tool="rate", args={"v": 5}, iat=now)
     assert verify_presentation(
-        [root_b], pop_in, trust_anchors=anchors, tool="rate", args_json='{"v": 5}', now=now
+        [root_b],
+        pop_in,
+        trust_anchors=anchors,
+        tool="rate",
+        args_json='{"v": 5}',
+        now=now,
+        replay_store=PopReplayStore(),
     ).allowed
 
     # Exclusive boundaries 0 and 10 must be denied at step 6b.
@@ -516,6 +523,7 @@ def test_credential_link_clock_clamping_and_validation():
         args_json=json.dumps(args),
         now=now_epoch,
         params=fx["params"],
+        replay_store=PopReplayStore(),
     )
     assert res.allowed
 
@@ -1123,18 +1131,17 @@ def test_readme_quickstart_code_executes_cleanly():
 
 
 # ---------------------------------------------------------------------------
-# 3. Official 229-vector AAT -02 conformance suite (when available locally)
+# 3. Official 229-vector AAT -02 conformance suite (committed, gzipped)
 # ---------------------------------------------------------------------------
 
+_VECTORS_GZ = Path(__file__).resolve().parents[1] / "vectors" / "aat-jws-vectors.json.gz"
 
-def test_official_aat02_jws_229_vectors():
-    candidates = [
-        os.environ.get("AAT_JWS_VECTORS_PATH", ""),
-        "/tmp/aat-jws-vectors.json",
-    ]
-    suite_path = next((Path(p) for p in candidates if p and Path(p).is_file()), None)
-    if suite_path is None:
-        pytest.skip("Set AAT_JWS_VECTORS_PATH to run the full 229-vector AAT -02 suite")
+
+def test_official_aat02_jws_229_vectors(tmp_path):
+    import gzip
+
+    suite_path = tmp_path / "aat-jws-vectors.json"
+    suite_path.write_bytes(gzip.decompress(_VECTORS_GZ.read_bytes()))
 
     summary = run_suite(suite_path)
     assert summary["suite_sha256"] == EXPECTED_SUITE_SHA256

@@ -8,6 +8,7 @@ package signer_test
 
 import (
 	"bufio"
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -508,6 +509,84 @@ func TestAfterAStopACallWithNoJobPassSaysTheJobWasStopped(t *testing.T) {
 		t.Fatalf("the stop was not taken: %v", said)
 	}
 	expectCode(t, stopped.call(t, guard, "run_tests", nil), "job_stopped")
+}
+
+// A call under a card that a vitals service counts carries the job pass and
+// session proof of the agent's heartbeats: an MCP call, and a wrapped tool with
+// a guard. Without them the guard refuses it.
+func TestACallUnderAVitalsCardCarriesItsJobPassAndSessionProof(t *testing.T) {
+	f := newVitalsFamily(t)
+	made := f.vitals.send(t, map[string]any{"op": "vitalsCard", "agent": f.agent.DID()})
+	card, _ := made["card"].(map[string]any)
+	if card == nil {
+		t.Fatalf("no vitals card: %v", made)
+	}
+	url, _ := made["url"].(string)
+	vitals, _ := made["vitals"].(string)
+	guard, err := loadPolicy(t, map[string]any{
+		"target": vitalsTarget, "rules": allowAll, "checks": map[string]any{"revocation": false}, "audit": false,
+		"trust": map[string]any{"roots": []any{made["owner"]}},
+	}).Guard(
+		signer.WithGuardReplayStore(signer.NewMemoryReplayStore(0)), signer.WithGuardClock(time.Now),
+		signer.WithGuardLog(nil), signer.WithGuardJobStore(vitalsStore(t, url, vitals, vitals)),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	helper, err := f.agent.Helper([]string{"run_tests"}, signer.HelperOptions{ParentChain: []map[string]any{card}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var code string
+	session := &signer.McpSession{
+		ListTools: func(context.Context, string) (json.RawMessage, error) {
+			return json.RawMessage(`{"tools":[{"name":"run_tests","inputSchema":{"type":"object"},` +
+				`"_meta":{"com.vouch-protocol/intent":{"arguments":"all"}}}]}`), nil
+		},
+		CallTool: func(_ context.Context, r signer.ToolRequest) (json.RawMessage, error) {
+			params := map[string]any{"name": r.Name, "arguments": r.Arguments, "_meta": r.Meta}
+			code = decisionCode(guard.CheckToolCall(params, signer.ToolCallOptions{InputSchema: schemaOf()}).GuardDecision)
+			return json.RawMessage(`{}`), nil
+		},
+	}
+	call := func() string {
+		t.Helper()
+		if _, err := helper.Call(context.Background(), session, "run_tests", nil); err != nil {
+			t.Fatal(err)
+		}
+		return code
+	}
+	expectCode(t, call(), "no job pass")
+	if helper.JobPass() != nil {
+		t.Fatal("a job pass before any heartbeat")
+	}
+	var problems []string
+	at := signer.HeartbeatsAtOptions{Every: time.Hour, OnProblem: func(why string) { problems = append(problems, why) }}
+	if err := helper.StartHeartbeatsAt(url, at); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(helper.StopHeartbeats)
+	expectCode(t, call(), "allowed")
+	pass := helper.JobPass()
+	if pass == nil || pass["id"] != helper.JobPass()["id"] {
+		t.Fatalf("the job pass is not kept: %v", pass)
+	}
+	options := signer.SignToolsOptions{Guard: guard}
+	if _, err := runTool(t, helper, options, "run_tests", nil); err != nil {
+		t.Fatalf("a wrapped tool with a guard: %v", err)
+	}
+	// The next session goes on at once: it shows it follows the last one.
+	helper.StopHeartbeats()
+	if err := helper.StartHeartbeatsAt(url, at); err != nil {
+		t.Fatal(err)
+	}
+	expectCode(t, call(), "allowed")
+	if len(problems) != 0 {
+		t.Fatalf("problems: %v", problems)
+	}
+	if err := f.owner.StartHeartbeatsAt(url, signer.HeartbeatsAtOptions{Card: f.card}); err == nil {
+		t.Fatal("heartbeats under a card that no vitals service counts")
+	}
 }
 
 // A guard the card names in watchedBy reports each try outside the card to

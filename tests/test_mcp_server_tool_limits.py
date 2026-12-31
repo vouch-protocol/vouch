@@ -657,6 +657,27 @@ def test_authority_epoch_survives_a_restart_with_a_state_folder(state):
     }
 
 
+def test_the_record_of_epochs_is_not_waited_for_without_end(state, monkeypatch):
+    from vouch.policy import _edit
+
+    fcntl = pytest.importorskip("fcntl")
+    folder = state[1]
+    assert _epoch(notary.create_authority_state(1)) == 1
+    whole = _edit.LOCK_SECONDS
+    monkeypatch.setattr(_edit, "LOCK_SECONDS", 0.2)
+    busy = (
+        f"Error: another program keeps the folder {folder} locked. Nothing was changed. "
+        "Try again when it is done; nothing was published."
+    )
+    with (folder / "authority-epochs.lock").open("rb") as other:
+        fcntl.flock(other, fcntl.LOCK_EX)
+        assert notary.create_authority_state(2) == busy
+    with notary._authority_epochs_lock:
+        assert notary.create_authority_state(2) == busy
+    monkeypatch.setattr(_edit, "LOCK_SECONDS", whole)
+    assert _epoch(notary.create_authority_state(2)) == 2
+
+
 @posix_only
 def test_state_folder_and_record_are_owner_only(state):
     _, folder = state

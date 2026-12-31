@@ -1100,3 +1100,58 @@ fn a_call_under_a_job_card_signs_the_hash_of_its_own_arguments() {
     .unwrap();
     assert_eq!(made["sign"]["resource"], job(json!({"customer_id": "C9"})));
 }
+
+/// test-vectors/sign-tools/job-card.json, made from the Python reference: what
+/// a wrapped tool and an MCP call sign under a job card, and with which proofs.
+#[test]
+fn a_call_under_a_job_card_matches_the_shared_vector() {
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../test-vectors/sign-tools/job-card.json"
+    );
+    let vector: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    for case in vector["cases"].as_array().unwrap() {
+        let (tool, expect) = (&case["tool"], &case["expect"]);
+        let request = |fields: Value| {
+            let mut request = json!({
+                "arguments": case["arguments"], "target": vector["target"],
+                "postQuantum": case["postQuantum"],
+                "helper": case["helper"],
+                "parentCredential": vector["grants"][case["grant"].as_str().unwrap()],
+            });
+            for (name, value) in fields.as_object().unwrap() {
+                request[name] = value.clone();
+            }
+            ask(request).unwrap()
+        };
+        let listing = request_listing(tool.as_str().unwrap());
+        let function = json!({"fn": "functionCall", "name": tool, "resource": "templated"});
+        let mcp = json!({"fn": "toolCall", "tool": tool, "seen": listing, "listed": true});
+        for (what, answer) in [("a function", request(function)), ("a tool", request(mcp))] {
+            let name = format!("{}, {what}", case["name"]);
+            if let Some(why) = expect["refused"].as_str() {
+                let said = answer["refusal"].as_str().unwrap_or_default();
+                assert!(said.contains(why), "{name}: {answer}");
+                continue;
+            }
+            assert_eq!(answer["postQuantum"], expect["postQuantum"], "{name}");
+            let resource = &answer["sign"]["resource"];
+            match expect["resource"].as_str() {
+                Some(card) => assert_eq!(resource, card, "{name}"),
+                None => assert!(!resource.as_str().unwrap().starts_with("job:"), "{name}"),
+            }
+        }
+    }
+}
+
+/// What a host keeps of a server that lists `tool` and signs every argument.
+fn request_listing(tool_name: &str) -> Value {
+    let listed = tool(
+        tool_name,
+        json!({"arguments": "all"}),
+        &["customer_id", "to", "path", "a", "b"],
+    );
+    ask(json!({"fn": "readListing", "tools": [listed], "last": true, "tool": tool_name})).unwrap()
+        ["seen"]
+        .clone()
+}

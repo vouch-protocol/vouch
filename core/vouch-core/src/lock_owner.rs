@@ -82,9 +82,11 @@ pub(crate) enum Owner {
 /// until the program that started it asks how it went.
 const ENDED: &str = "ended";
 
-/// How old the lock of a program nobody can ask about must be before it is
-/// taken away, when that program had no `flock` to show that it still runs.
-pub(crate) const LOCK_PASSES: Duration = Duration::from_secs(600);
+/// How old a lock must be before it is taken away when nobody can ask about its
+/// program, and that program had no `flock` to show that it still runs, or when
+/// the lock names no program. A program that only stood still loses its turn
+/// and nothing else, so this need not be long.
+pub(crate) const LOCK_PASSES: Duration = Duration::from_secs(60);
 
 /// What this program writes in a lock file, new for every lock. `flock`: it
 /// holds the system's lock on the folder, and keeps it until the file is gone.
@@ -167,16 +169,12 @@ pub(crate) fn left_hint(lock: &Path, flock: bool) -> String {
         LockText::Unreadable => Ok(Owner::Unknown { passes: true }),
         LockText::Gone => Err(()),
     };
-    let by_itself = |after: &str| {
-        format!(
-            ". If the program that made {} has ended, that file goes away by itself {after} \
+    match owner {
+        Ok(Owner::Unknown { passes: true } | Owner::Unnamed) => format!(
+            ". If the program that made {} has ended, that file goes away by itself a minute \
              after it was made",
             lock.display()
-        )
-    };
-    match owner {
-        Ok(Owner::Unknown { passes: true }) => by_itself("10 minutes"),
-        Ok(Owner::Unnamed) => by_itself("a minute"),
+        ),
         Ok(Owner::Unknown { passes: false }) => format!(
             ". If the program that made {} has ended (it may have run on another computer or \
              in another container), delete that file",

@@ -826,7 +826,7 @@ def test_an_audit_trail_path_that_is_a_symbolic_link_is_refused(tmp_path):
 
 
 @posix_only
-def test_a_link_or_another_file_swapped_in_after_open_is_refused(tmp_path):
+def test_a_link_or_another_trail_swapped_in_after_open_is_refused(tmp_path):
     path = tmp_path / "trail.jsonl"
     trail = at.AuditTrail(str(path))
     for i in range(3):
@@ -840,10 +840,16 @@ def test_a_link_or_another_file_swapped_in_after_open_is_refused(tmp_path):
         trail.append("act-3")
     assert len(at.load_trail(str(copy))) == 3
     os.unlink(str(path))
-    shutil.copy(str(copy), str(path))  # a regular file with the same bytes, another inode
-    with pytest.raises(ValueError, match="replaced"):
-        trail.append("act-3")
-    assert len(at.load_trail(str(path))) == 3
+    shutil.copy(str(copy), str(path))  # a copy that holds every entry
+    trail.append("act-3")
+    assert len(at.load_trail(str(path))) == 4
+    os.unlink(str(path))
+    other = at.AuditTrail(str(path))
+    for i in range(5):
+        other.append("other-%d" % i)
+    with pytest.raises(ValueError, match="rewritten or forked"):
+        trail.append("act-4")
+    assert len(at.load_trail(str(path))) == 5
 
 
 def test_an_audit_trail_path_that_is_not_a_regular_file_is_refused(tmp_path):

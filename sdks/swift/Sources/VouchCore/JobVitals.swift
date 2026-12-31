@@ -246,7 +246,7 @@ public final class VitalsJobStore: JobStore, SignedCallCounter {
         }
     }
 
-    private func post(_ path: String, _ body: Json) throws -> Json {
+    func post(_ path: String, _ body: Json) throws -> Json {
         let at = try request(path, body)
         if let why = at["refusal"]?.string { throw VouchError.Core(message: why) }
         guard let host = at["host"]?.string, case .number(let port)? = at["port"], let portNumber = Int(port),

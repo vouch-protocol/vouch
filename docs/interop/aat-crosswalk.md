@@ -9,7 +9,9 @@ OAuth Working Group, and its official 229-vector JWS conformance suite
 counters, PR `#659` strict delegated limit comparison and currency binding,
 PR `#635` cross-SDK SPIRE workload certificate checks, and
 [`integrations/aat/aat_jws.py`](../../integrations/aat/aat_jws.py), which passes
-**229 / 229** AAT `-02` vectors with **175 / 175** exact Section 8 steps).
+**229 / 229** AAT `-02` vectors with **175 / 175** exact Section 8 steps; the
+tests run every vector from the copy in
+[`integrations/aat/vectors`](../../integrations/aat/vectors/NOTICE.md)).
 
 ## Summary
 
