@@ -45,37 +45,6 @@ per-ABI Android `.so` files into `src/main/jniLibs/`.
 The host native library is bundled under `src/main/resources/<jna-platform>/`
 (e.g. `linux-x86-64/`), so JNA loads it from the jar with no extra setup.
 
-## Use (Java)
-
-```java
-import com.vouchprotocol.core.Vouch;
-
-public class SignAndVerify {
-    // reads one text value; use your JSON library in real code
-    static String field(String json, String name) {
-        return json.replaceAll(".*\"" + name + "\":\"([^\"]*)\".*", "$1");
-    }
-
-    public static void main(String[] args) {
-        String kp = Vouch.generateEd25519();   // JSON {seed_b64, public_b64, multikey, did_key}
-        String did = field(kp, "did_key");
-        String publicB64 = field(kp, "public_b64");
-
-        String credentialJson = "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"type\":[\"VerifiableCredential\",\"VouchCredential\"],"
-            + "\"issuer\":\"" + did + "\",\"validFrom\":\"2026-04-26T09:00:00Z\",\"validUntil\":\"2026-04-26T12:00:00Z\","
-            + "\"credentialSubject\":{\"vouchVersion\":\"1.0\",\"id\":\"" + did + "\","
-            + "\"intent\":{\"action\":\"read\",\"target\":\"crm\",\"resource\":\"customers/7\"}}}";
-        // attachProof is new in 5.0.0; in 4.4.0 it is Vouch.sign
-        String signed = Vouch.attachProof(credentialJson, field(kp, "seed_b64"), did + "#key-1", "2026-04-26T10:00:00Z");
-        boolean ok = Vouch.verifyProof(signed, publicB64);
-        String result = Vouch.verify(signed, publicB64, "2026-04-26T10:00:00Z", 30);  // JSON {proofValid, timeValid, valid}
-        System.out.println(ok + " " + result);
-    }
-}
-```
-
-Binary values are base64 strings; credentials and proofs are JSON strings.
-
 ## Sign, verify and delegate (new in 5.0.0)
 
 ```java
@@ -103,6 +72,38 @@ public class Delegate {
     }
 }
 ```
+
+## Sign with your own Ed25519 key
+
+This is the low-level call, with one signature. `AgentIdentity` above signs with
+both keys, which is what a guard asks for.
+
+```java
+import com.vouchprotocol.core.Vouch;
+
+public class SignAndVerify {
+    // reads one text value; use your JSON library in real code
+    static String field(String json, String name) {
+        return json.replaceAll(".*\"" + name + "\":\"([^\"]*)\".*", "$1");
+    }
+
+    public static void main(String[] args) {
+        String kp = Vouch.generateEd25519();   // JSON {seed_b64, public_b64, multikey, did_key}
+        String did = field(kp, "did_key");
+        String publicB64 = field(kp, "public_b64");
+
+        String credentialJson = "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"type\":[\"VerifiableCredential\",\"VouchCredential\"],"
+            + "\"issuer\":\"" + did + "\",\"validFrom\":\"2026-04-26T09:00:00Z\",\"validUntil\":\"2026-04-26T12:00:00Z\","
+            + "\"credentialSubject\":{\"vouchVersion\":\"1.0\",\"id\":\"" + did + "\","
+            + "\"intent\":{\"action\":\"read\",\"target\":\"crm\",\"resource\":\"customers/7\"}}}";
+        String signed = Vouch.attachProof(credentialJson, field(kp, "seed_b64"), did + "#key-1", "2026-04-26T10:00:00Z");
+        boolean ok = Vouch.verifyProof(signed, publicB64);
+        System.out.println(ok);   // true
+    }
+}
+```
+
+Binary values are base64 strings; credentials and proofs are JSON strings.
 
 ## Guard a call (Java, new in 5.0.0)
 

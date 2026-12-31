@@ -924,6 +924,18 @@
       ]
     },
     {
+      "id": "cl-vouch-init-says-why-the-key-vault-said-no",
+      "source": "CHANGELOG.md",
+      "text": "**`vouch init` says why your computer's key vault said no.** If the Mac Keychain or another vault refuses to keep a new identity's lock, the message now gives the reason it got.",
+      "tests": [
+        "tests/test_os_vault.py::test_init_says_what_the_vault_answered",
+        "tests/test_os_vault.py::test_the_core_gives_the_reason_on_its_own"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
       "id": "cl-167-a-c2pa-manifest-is-valid-only-when-the-reader-sa",
       "source": "CHANGELOG.md",
       "text": "A C2PA manifest is valid only when the reader says Valid or Trusted with no failures, and only certificate authorities you give it are trusted.",

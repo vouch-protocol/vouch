@@ -527,11 +527,12 @@ def _create_locked(km: KeyManager, kp: Any, io: WizardIO) -> None:
     try:
         km.create_identity(kp, password=None, plain=io.no_passphrase)
         return
-    except NoVaultError:
+    except NoVaultError as e:
         if not (io.interactive and sys.stdin.isatty()):
-            raise ValueError(no_vault_refusal(rerun)) from None
+            raise ValueError(no_vault_refusal(rerun, e.reason)) from None
+        said = f" that it can use ({e.reason})" if e.reason else ""
     io.out(
-        "  This computer has no OS vault to keep the key's lock in, so it is locked with a "
+        f"  This computer has no OS vault to keep the key's lock in{said}, so it is locked with a "
         "passphrase. You will need it each time the key signs (set VOUCH_KEY_PASSPHRASE)."
     )
     answered, passphrase = ask_new_passphrase(kp.did, sys.stdout)
