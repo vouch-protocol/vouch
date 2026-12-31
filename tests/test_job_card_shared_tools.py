@@ -30,6 +30,8 @@ from vouch.autosign import SigningRefusedError, _current_credential
 from vouch.delegation.replica import issue_replica_identity
 from vouch.guard import Decision
 from vouch.integrations._toolsign import CallSigner, wrap_callable
+from vouch.policy import Rules
+from vouch.replay import MemoryReplayStore
 
 pytestmark = pytest.mark.post_quantum_default
 
@@ -368,6 +370,150 @@ def test_a_tool_signed_with_a_guard_is_counted_once_in_a_middleware(job, name, b
         options = {"signer": AgentIdentity(persist=False)}  # it signs one more call of its own
     (tool,) = MIDDLEWARE[name](kind, [tool], **options)
     _counted_once(kind, tool, ran)
+
+
+def _strict_guard(job: Job) -> Guard:
+    """A guard of the same card whose own policy allows no email."""
+    rules = Rules(target=TARGET, roots=[job.owner.did]).trust_key(job.owner)
+    return Guard(rules.allow("look_up", resource="job:*/*"), job_store=job.store, audit=False)
+
+
+def _around(job: Job, kind: Kind, how: str, tool: Any, guard: Guard) -> Any:
+    """``tool`` inside something that has ``guard``."""
+    options = {"signer": job.first, "guard": guard}
+    if how == "signed again":
+        return kind.sign([tool], **options)[0]
+    return MIDDLEWARE[how](kind, [tool], **options)[0]
+
+
+AROUND = [*((name, "signed again") for name in KINDS), *((name, name) for name in MIDDLEWARE)]
+around_each_kind = pytest.mark.parametrize(
+    "name, how", AROUND, ids=lambda value: value.replace(" ", "-")
+)
+
+
+def _emails_counted(job: Job) -> int:
+    return sum(line["n"] for line in job.store.read()["lines"])
+
+
+@around_each_kind
+def test_two_guards_on_one_tool_both_check_a_call_that_counts_once(job, name, how):
+    kind = KINDS[name]()
+    ran: List[Any] = []
+    inner = GUARDED["by its wrapper"](kind, _send_email(ran), signer=job.first, guard=job.guard)
+    seen: List[Any] = []
+    second = job.new_guard()
+    asked = second.check_call
+    second.check_call = lambda *a, **k: seen.append(1) or asked(*a, **k)  # type: ignore[method-assign]
+    tool = _around(job, kind, how, inner, second)
+    kind.run(tool, {"to": "asha@acme.com"})
+    assert len(ran) == len(seen) == 1 and _emails_counted(job) == 1
+    assert "limit reached" in _said(kind, tool) and len(ran) == 1
+
+
+@around_each_kind
+@pytest.mark.parametrize("strict", ["the tool's", "the outer"])
+def test_either_guard_of_a_tool_can_refuse(job, name, how, strict):
+    kind = KINDS[name]()
+    ran: List[Any] = []
+    own, outer = _strict_guard(job), job.guard
+    if strict == "the outer":
+        own, outer = outer, own
+    tool = kind.sign([kind.make(_send_email(ran))], signer=job.first, guard=own)[0]
+    said = _said(kind, _around(job, kind, how, tool, outer))
+    assert "was not run: the guard refused it" in said and ran == []
+    # The tool's own guard is asked first. What it let through is counted.
+    assert ("so the call still counts" in said) is (strict == "the outer")
+    assert _emails_counted(job) == (1 if strict == "the outer" else 0)
+
+
+@pytest.mark.parametrize("name", list(MIDDLEWARE), ids=lambda name: name.replace(" ", "-"))
+def test_the_guard_of_the_tool_you_passed_checks_in_a_middleware_too(job, name):
+    kind = KINDS[name]()
+    ran: List[Any] = []
+    tool = kind.make(_send_email(ran))
+    kind.sign([tool], signer=job.first, guard=_strict_guard(job))
+    assert "the guard refused it" in _said(kind, _around(job, kind, name, tool, job.guard))
+    assert ran == [] and _emails_counted(job) == 0
+
+
+def test_two_guards_with_one_replay_store_each_know_a_credential_that_was_used(job):
+    """Only the second guard of one call lets a used credential pass."""
+    ran: List[Any] = []
+    seen: List[Any] = []
+    on = {"signer": job.first, "on_signed": seen.append}
+    fn = vouch.signed(guard=job.guard, **on)(_send_email(ran))
+    second = job.new_guard()
+    vouch.signed(guard=second)(fn)(to="asha@acme.com")
+    request = {"action": "send_email", "arguments": {"to": "asha@acme.com"}, "credential": seen[0]}
+    for guard in (job.guard, second):
+        assert not guard.check_call(request).allowed
+    own_replay = Guard(second.policy, job_store=job.store, replay_store=MemoryReplayStore())
+    assert own_replay.check_call(request).code == "job_already_used"
+    assert len(ran) == 1
+
+
+def test_two_guards_with_replay_stores_of_their_own_count_one_call(job):
+    ran: List[Any] = []
+    second = Guard(job.guard.policy, job_store=job.store, replay_store=MemoryReplayStore())
+    fn = vouch.signed(signer=job.first, guard=job.guard)(_send_email(ran))
+    vouch.signed(guard=second)(fn)(to="asha@acme.com")
+    assert len(ran) == 1 and _emails_counted(job) == 1
+
+
+def test_a_tool_of_your_own_signed_for_each_agent_has_that_agents_guard_alone(job, kind):
+    """Each agent may work for another owner, whose card only its guard knows."""
+    other = Job()
+    ran: List[Any] = []
+    tool = kind.make(_send_email(ran))
+    kind.sign([tool], signer=job.first, guard=job.guard)
+    (second,) = kind.sign([tool], signer=other.first, guard=other.guard)
+    kind.run(second, {"to": "asha@acme.com"})
+    assert len(ran) == 1 and _emails_counted(other) == 1 and _emails_counted(job) == 0
+
+
+@pytest.mark.parametrize("strict", ["the toolset's", "the outer", "neither"])
+def test_both_guards_of_nested_toolsets_check(job, strict):
+    pytest.importorskip("pydantic_ai")
+    toolsets = pytest.importorskip("pydantic_ai.toolsets")
+    from vouch.integrations.pydantic_ai import VouchToolset, sign_toolset
+
+    own = _strict_guard(job) if strict == "the toolset's" else job.guard
+    outer = _strict_guard(job) if strict == "the outer" else job.new_guard()
+    for direct in (True, False):  # by sign_toolset, or put together by hand
+        ran: List[Any] = []
+        inner = sign_toolset(
+            toolsets.FunctionToolset([_send_email(ran)]), signer=job.first, guard=own
+        )
+        if direct:
+            both = sign_toolset(inner, signer=job.first, guard=outer)
+            said = _ask_pydantic(both, {"to": "asha@acme.com"})
+            if strict == "neither":
+                assert len(ran) == 1 and _emails_counted(job) == 1
+            else:
+                assert "the guard refused it" in said and ran == []
+        elif strict != "neither":
+            by_hand = VouchToolset(
+                wrapped=inner, signing=CallSigner("pydantic-ai", signer=job.first, guard=outer)
+            )
+            assert "the guard refused it" in _ask_pydantic(by_hand, {"to": "asha@acme.com"})
+            assert ran == []
+
+
+def _ask_pydantic(toolset: Any, arguments: Dict[str, Any]) -> str:
+    """What an agent's model is told about one ``send_email`` call."""
+    ai = pytest.importorskip("pydantic_ai")
+    models = pytest.importorskip("pydantic_ai.models.function")
+    from pydantic_ai.messages import ModelResponse, TextPart, ToolCallPart
+
+    def model(messages: Any, info: Any) -> Any:
+        last = messages[-1].parts[-1]
+        if last.part_kind == "user-prompt":
+            return ModelResponse(parts=[ToolCallPart("send_email", arguments)])
+        return ModelResponse(parts=[TextPart(str(last.content))])
+
+    agent = ai.Agent(models.FunctionModel(model), toolsets=[toolset])
+    return str(asyncio.run(agent.run("go")).output)
 
 
 @pytest.mark.parametrize("name", list(MIDDLEWARE), ids=lambda name: name.replace(" ", "-"))

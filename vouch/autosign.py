@@ -573,11 +573,11 @@ def guard_setting(guard: Any) -> Optional["Guard"]:
     Raises:
       TypeError: it is not a :class:`vouch.Guard`.
     """
-    if guard is not None:
+    for one in _wrapped.guards_in(guard):
         from vouch.guard import Guard
 
-        if not isinstance(guard, Guard):
-            raise TypeError(f"guard= takes a vouch.Guard, not a {type(guard).__name__}")
+        if not isinstance(one, Guard):
+            raise TypeError(f"guard= takes a vouch.Guard, not a {type(one).__name__}")
     return guard
 
 
@@ -585,7 +585,8 @@ class GuardCheck(NamedTuple):
     """A signed call on its way to its tool. :meth:`run` (or :meth:`arun`,
     which leaves the event loop free) comes after the call is signed and kept
     by ``on_signed``, right before the tool: the wrapper's own ``guard=``, when
-    there is one, has to allow the call, and under a job card the arguments
+    there is one, has to allow the call (each of them, for a tool that was given
+    several: the job card still counts one call), and under a job card the arguments
     must still be the ones that were signed. ``now`` gives the arguments as
     the tool would get them at that moment, and ``takes`` says which arguments
     the tool takes (:func:`vouch.guard._resource.what_it_takes`), for one that
@@ -610,8 +611,8 @@ class GuardCheck(NamedTuple):
             and ``help`` are the guard's.
         """
         with _none_current_on_failure():
-            if self.guard is not None:
-                self._settle(self._decide())
+            for guard, counted in self._guards():
+                self._settle(self._decide(guard, counted), counted)
             self._still_signed()
 
     async def arun(self) -> None:
@@ -619,8 +620,8 @@ class GuardCheck(NamedTuple):
         ask a server, checks it on a worker thread. A call that is cancelled
         meanwhile leaves no credential current."""
         with _none_current_on_failure():
-            if self.guard is not None:
-                self._settle(await in_thread(self._decide))
+            for guard, counted in self._guards():
+                self._settle(await in_thread(self._decide, guard, counted), counted)
             self._still_signed()
 
     @contextlib.contextmanager
@@ -634,23 +635,29 @@ class GuardCheck(NamedTuple):
                 _say_it_counted(self.name, e)
             raise
 
-    def _decide(self) -> Union["Decision", str]:
-        """The guard's decision, or why there is none."""
+    def _guards(self) -> List[Tuple["Guard", bool]]:
+        """Each guard, and whether one before it counted the call."""
+        return [(guard, at > 0) for at, guard in enumerate(_wrapped.guards_in(self.guard))]
+
+    def _decide(self, guard: "Guard", counted: bool) -> Union["Decision", str]:
+        """What ``guard`` decides, or why there is no decision."""
         from vouch.guard import Decision
+        from vouch.guard._engine import counted_already
         from vouch.guard._resource import json_ready
 
-        if self.guard is None or self.credential is None or _job_card_id(self.parent) is None:
+        if self.credential is None or _job_card_id(self.parent) is None:
             return "guard= checks calls under a job card, and this call is under none"
         try:
-            decision = self.guard.check_call(
-                {
-                    "action": self.action,
-                    "arguments": json_ready(dict(self.now())),
-                    "credential": self.credential,
-                },
-                **self.takes,
-                **session_passes(self.signer, self.credential),
-            )
+            with counted_already(self.credential if counted else None):
+                decision = guard.check_call(
+                    {
+                        "action": self.action,
+                        "arguments": json_ready(dict(self.now())),
+                        "credential": self.credential,
+                    },
+                    **self.takes,
+                    **session_passes(self.signer, self.credential),
+                )
         except Exception as e:  # noqa: BLE001 - a check that fails refuses the call
             logger.warning("The guard could not check %s: %s", self.name, type(e).__name__)
             return "the guard could not check it"
@@ -658,14 +665,15 @@ class GuardCheck(NamedTuple):
             return "the guard gave no decision"
         return decision
 
-    def _settle(self, decision: Union["Decision", str]) -> None:
+    def _settle(self, decision: Union["Decision", str], counted: bool) -> None:
+        still = ". Another guard let it through first, so the call still counts" if counted else ""
         if isinstance(decision, str):
-            raise SigningRefusedError(f"{self.name} was not run: {decision}")
+            raise SigningRefusedError(f"{self.name} was not run: {decision}{still}")
         if decision.allowed is True:
             return
         why = f"{decision.reason} ({decision.detail})" if decision.detail else decision.reason
         raise SigningRefusedError(
-            f"{self.name} was not run: the guard refused it: {why}", decision=decision
+            f"{self.name} was not run: the guard refused it: {why}{still}", decision=decision
         )
 
     def _still_signed(self) -> None:
@@ -2234,11 +2242,21 @@ _SETTINGS = (
 )
 
 
-def with_earlier(given: Mapping[str, Any], earlier: Mapping[str, Any]) -> Dict[str, Any]:
+def with_earlier(
+    given: Mapping[str, Any], earlier: Mapping[str, Any], around: bool = False
+) -> Dict[str, Any]:
     """The settings to sign a tool with: the ones ``given`` now and, for every
     other one, what it was signed with before. A grant, a signer or a spending
-    cap that is already on a tool is never dropped by giving another setting."""
-    return {**earlier, **{name: v for name, v in given.items() if has_options(v)}}
+    cap that is already on a tool is never dropped by giving another setting.
+
+    A guard that is on the tool stays beside another one given now, so both
+    check each call. Only for the tool you gave ``sign_tools()`` yourself is a
+    guard given anew the only one, as each agent may have its own: not in what
+    goes ``around`` that tool and runs it."""
+    out = {**earlier, **{name: v for name, v in given.items() if has_options(v)}}
+    if around or earlier.get("original") is None:
+        out["guard"] = _wrapped.all_guards(earlier.get("guard"), given.get("guard"))
+    return out
 
 
 def settings_action(settings: Mapping[str, Any], tool_name: str) -> str:

@@ -42,6 +42,7 @@ for a refused chain of grants or a credential used again.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import contextvars
 import ipaddress
 import json
@@ -63,6 +64,7 @@ from typing import (
     Dict,
     Iterable,
     List,
+    Iterator,
     Mapping,
     Optional,
     Set,
@@ -1494,7 +1496,10 @@ class Guard:
                     if done.get("marked"):
                         self._unmark(credential)
                     return _deny(REASON_AUDIT_NOT_WRITTEN, note="audit_not_written")
-                done["taken"] = self._job_take(step, call, credential)
+                taken = self._job_take(step, call, credential)
+                if taken.get("answer") == "already_used" and _counted.get() == credential:
+                    taken = {"answer": "allowed"}
+                done["taken"] = taken
                 counted = step.get("check") or {}
             else:
                 break
@@ -1902,6 +1907,8 @@ class Guard:
         except Exception as exc:  # noqa: BLE001 - a store that cannot answer refuses
             return _deny(REASON_DID_NOT_VERIFY, DETAIL_STORE_UNAVAILABLE, note=type(exc).__name__)
         if first_use is True:
+            return None
+        if first_use is False and _counted.get() == credential:
             return None
         if first_use is False or first_use is None:
             return _deny(REASON_ALREADY_USED)
@@ -2898,6 +2905,24 @@ _NOT_LISTED = Decision(
     "this tool takes any argument, and the call has one that the tool does not list",
     code="job_outside",
 )
+
+
+#: The credential of a call that another guard of the same tool just let through.
+_counted: "contextvars.ContextVar[Optional[Mapping[str, Any]]]" = contextvars.ContextVar(
+    "vouch_counted", default=None
+)
+
+
+@contextlib.contextmanager
+def counted_already(credential: Optional[Mapping[str, Any]]) -> Iterator[None]:
+    """While a tool's second guard checks a call: its first guard marked and
+    counted ``credential`` a moment ago, for this very call. That is no second
+    use, and every other check is made as always. None: nothing was counted."""
+    token = _counted.set(credential)
+    try:
+        yield
+    finally:
+        _counted.reset(token)
 
 
 def _not_taken(credential: Mapping[str, Any], call: Call) -> Optional[Decision]:

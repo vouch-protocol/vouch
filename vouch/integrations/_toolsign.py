@@ -41,7 +41,9 @@ from vouch._wrapped import (
     SIGNED,
     Original,
     SignsItself,
+    all_guards,
     find_inside,
+    guards_in,
     note,
     post_quantum_setting,
     settings_of,
@@ -266,18 +268,20 @@ class CallSigner:
             "original": self._original,
         }
 
-    def over(self, earlier: Any) -> "CallSigner":
+    def over(self, earlier: Any, around: bool = False) -> "CallSigner":
         """These settings for a tool that may be signed already: every
         setting that was not given is the one the tool is signed with now, so
         giving one setting never drops another. ``earlier`` is what signs the
-        tool now: a ``CallSigner``, or the function inside the tool."""
+        tool now: a ``CallSigner``, or the function inside the tool. What a
+        guard given here and one on the tool come to, ``around`` it or not, is
+        in :func:`vouch.autosign.with_earlier`."""
         if isinstance(earlier, CallSigner):
             before = {**earlier.settings(""), "action": earlier.action}
         else:
             before = settings_of(earlier)
         if not before:
             return self
-        now = with_earlier(self._given(), before)
+        now = with_earlier(self._given(), before, around)
         out = CallSigner(
             self.framework,
             on_refused=self.on_refused,
@@ -295,10 +299,10 @@ class CallSigner:
         tool. The middleware signs the call and hands it over, so what the tool
         was signed with, such as its own ``guard``, has to hold here."""
         if isinstance(inside, SignsItself):
-            return self.over(inside._signing)
+            return self.over(inside._signing, around=True)
         own = settings_of(inside)
         if own:
-            out = self.over(inside)
+            out = self.over(inside, around=True)
             # A tool signed for two agents, and nobody said here whose call it is.
             return out if self.signer is not None else out.for_original(own.get("original"))
         # A signed function inside another decorator cannot be handed the call.
@@ -306,12 +310,15 @@ class CallSigner:
 
     def beside(self, guard: Optional["Guard"]) -> "CallSigner":
         """These settings when something further in signs the call again, and
-        has ``guard`` check it: when that is the guard given here too, it
-        counts the call there, and not twice."""
-        if guard is None or guard is not self.guard:
+        has ``guard`` check it: a guard that is given here too counts the
+        call there, and not twice."""
+        further_in = guards_in(guard)
+        mine = guards_in(self.guard)
+        left = [one for one in mine if not any(one is other for other in further_in)]
+        if len(left) == len(mine):
             return self
         out = copy.copy(self)
-        out.guard = None
+        out.guard = all_guards(*left)
         return out
 
     def _target_by_default(self, arguments: Dict[str, Any]) -> str:

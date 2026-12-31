@@ -13,8 +13,7 @@ import inspect
 from typing import Any, Callable, Dict, Iterable, List, Mapping, Tuple
 
 from vouch import _wrapped
-from vouch._operator_grant import held_grant
-from vouch.autosign import SigningRefusedError, _job_card_id, logger, to_wrap
+from vouch.autosign import SigningRefusedError, logger, to_wrap
 
 _BASE = "__vouch_signed_class_of__"
 _METHODS = ("_run", "_arun")
@@ -76,8 +75,7 @@ def watch(tool: Any, entries: Iterable[str], package: str) -> Dict[str, Callable
     of its own to run it: one that replaces one of ``entries``, what the
     framework calls. Such a method usually goes on to the signed ``_run``. One
     that did the work itself is found out when it answers: no signed call was
-    made. The log says so, and under a job card or a ``guard=`` the answer is
-    held back. Empty for a tool that runs the framework's way."""
+    made. The log says so, and with a ``guard=`` the answer is held back. Empty for a tool that runs the framework's way."""
     names = [name for name in entries if hasattr(tool, name)]
     yours = [name for name in names if not is_frameworks(tool, name, package)]
     if not yours:
@@ -175,8 +173,7 @@ def _check_signed(tool: Any, name: str, notes: List[Any], apart: int) -> None:
     """Say so when a tool answered and came to none of what is signed in it.
 
     Raises:
-      SigningRefusedError: it did, and its calls are counted on a job card or
-        checked by a guard.
+      SigningRefusedError: it did, and a ``guard=`` was given to check its calls.
     """
     signing = _signers_in(tool)
     signers = [own.wrapper() for own in signing]
@@ -189,12 +186,7 @@ def _check_signed(tool: Any, name: str, notes: List[Any], apart: int) -> None:
         f"{unsigned_class(tool).__name__} answered, and no call was signed for it. To have every "
         "call signed, do the work in the function or the _run that sign_tools() signs"
     )
-    settings = [own.facts.get("settings") or {} for own in signing]
-    if any(
-        given.get("guard") is not None
-        or _job_card_id(given.get("parent_credential") or held_grant(given.get("signer")))
-        for given in settings
-    ):
+    if any((own.facts.get("settings") or {}).get("guard") is not None for own in signing):
         raise SigningRefusedError(f"{said}. The answer is held back")
     logger.warning("%s", said)
 

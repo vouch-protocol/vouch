@@ -165,7 +165,7 @@ def _given(value: Any) -> bool:
 
 
 def _same(before: Any, now: Any) -> bool:
-    if before is now:
+    if before is now or (isinstance(before, Guards) and any(now is one for one in before)):
         return True
     try:
         return type(before) is type(now) and bool(before == now)
@@ -183,6 +183,27 @@ def post_quantum_setting(value: Any) -> Optional[bool]:
     if value is not None and value is not True and value is not False:
         raise ValueError("post_quantum is True or False")
     return value
+
+
+class Guards(Tuple[Any, ...]):
+    """The guards of a tool that was given more than one, in the order they
+    check a call: it runs only when each of them lets it through."""
+
+
+def guards_in(setting: Any) -> Tuple[Any, ...]:
+    """The guards of a ``guard`` setting: none, one, or several."""
+    if setting is None:
+        return ()
+    return tuple(setting) if isinstance(setting, Guards) else (setting,)
+
+
+def all_guards(*settings: Any) -> Any:
+    """One ``guard`` setting with every guard of ``settings``, each once."""
+    found: List[Any] = []
+    for guard in (guard for setting in settings for guard in guards_in(setting)):
+        if not any(guard is one for one in found):
+            found.append(guard)
+    return Guards(found) if len(found) > 1 else next(iter(found), None)
 
 
 def new_options(fn: Any, given: Mapping[str, Any]) -> bool:

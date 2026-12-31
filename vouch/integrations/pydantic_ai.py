@@ -84,7 +84,9 @@ class VouchToolset(WrapperToolset[Any]):
             check = None
             if not signed_already:
                 inside = _signed_inside(self.wrapped, tool)
-                signing = self.signing.over(function).beside(inside and inside.signing.guard)
+                signing = self.signing.over(function, around=True).beside(
+                    inside and inside.signing.guard
+                )
                 check = await signing.acheck(name, lambda: tool_args, _takes(tool))
         except SigningRefusedError as e:
             # The tool does not run. The refusal is the tool's answer, so the

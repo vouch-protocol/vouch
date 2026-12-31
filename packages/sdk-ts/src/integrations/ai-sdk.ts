@@ -25,7 +25,7 @@
  */
 
 import { REFUSAL_CODES, codeFor, helpFor, isTableText, type RefusalCode } from '../help';
-import { callResource } from '../guard/engine';
+import { COUNTED, callResource } from '../guard/engine';
 import { Under, cardIdOf, deepFreeze, grantFor, grantedIntent, signChecked } from '../operator-grant';
 import { fillTemplate } from '../template';
 import type { SignOptions, VouchCredential } from '../types';
@@ -362,12 +362,19 @@ export function signToolRecord<T extends Record<string, unknown>>(
         return aiSdkRefusalText(refused);
       }
       options.onSigned?.(credential, name);
+      const outside = countedCalls.get(callOptions?.vouchCredential as object);
+      const { action: signedFor, resource } = credential.credentialSubject.intent as { action: string; resource: string };
+      // What is around this tool signed the same call, and its guard counted it:
+      // the job card counts it once.
+      const counted = outside !== undefined && outside.action === signedFor && outside.resource === resource;
+      if (counted) countedCalls.delete(callOptions?.vouchCredential as object);
       if (options.guard !== undefined) {
-        const refused = await guardRefusal(options.guard, options.signer, name, credential, input, entry);
+        const refused = await guardRefusal(options.guard, options.signer, name, credential, input, entry, counted);
         if (refused !== undefined) {
           if (options.onRefused === 'throw') throw refused;
           return aiSdkRefusalText(refused);
         }
+        countedCalls.set(credential, { action: signedFor, resource });
       }
       try {
         return await (original as (i: unknown, o: unknown) => unknown).call(entry, input, {
@@ -377,6 +384,8 @@ export function signToolRecord<T extends Record<string, unknown>>(
       } catch (error) {
         if (options.guard !== undefined) sayItCounted(name, error);
         throw error;
+      } finally {
+        countedCalls.delete(credential);
       }
     };
     Object.defineProperty(execute, SIGNED, { value: true });
@@ -385,7 +394,17 @@ export function signToolRecord<T extends Record<string, unknown>>(
   return out as T;
 }
 
-/** Why `guard` does not let a signed call run, or undefined when it does. */
+/**
+ * The calls a guard counted, by their credential, while their tool runs. A
+ * tool that is signed inside gets that very object as `vouchCredential`.
+ */
+const countedCalls = new WeakMap<object, { action: string; resource: string }>();
+
+/**
+ * Why `guard` does not let a signed call run, or undefined when it does.
+ * `counted`: a guard around this tool counted the call, so this one makes
+ * every other check, and takes nothing from the card.
+ */
 async function guardRefusal(
   guard: Guard,
   signer: IntentSigner,
@@ -393,7 +412,9 @@ async function guardRefusal(
   credential: VouchCredential,
   input: unknown,
   tool: object,
+  counted: boolean,
 ): Promise<AiSdkSigningRefused | undefined> {
+  const still = counted ? '. Another guard let it through first, so the call still counts' : '';
   const { action, resource } = credential.credentialSubject.intent as { action: string; resource: string };
   if (!/^job:[^/]+\//.test(resource)) {
     return new AiSdkSigningRefused(
@@ -406,19 +427,19 @@ async function guardRefusal(
   try {
     decision = await guard.checkCall(
       { action, arguments: plainInput(input), credential },
-      { ...(await whatItTakes(tool)), ...(await sessionPasses(signer, credential)) },
+      { ...(await whatItTakes(tool)), ...(await sessionPasses(signer, credential)), ...(counted ? { [COUNTED]: true } : {}) },
     );
   } catch {
-    return new AiSdkSigningRefused(name, `${name} was not run: the guard could not check it`, null);
+    return new AiSdkSigningRefused(name, `${name} was not run: the guard could not check it${still}`, null);
   }
   if (typeof decision?.allowed !== 'boolean') {
-    return new AiSdkSigningRefused(name, `${name} was not run: the guard gave no decision`, null);
+    return new AiSdkSigningRefused(name, `${name} was not run: the guard gave no decision${still}`, null);
   }
   if (decision.allowed) return undefined;
   const why = decision.detail ? `${decision.reason} (${decision.detail})` : `${decision.reason}`;
   return new AiSdkSigningRefused(
     name,
-    `${name} was not run: the guard refused it: ${why}`,
+    `${name} was not run: the guard refused it: ${why}${still}`,
     (decision.code as RefusalCode | undefined) ?? null,
     decision.help,
   );

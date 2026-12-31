@@ -72,18 +72,18 @@ async function job(body: Obj = BODY) {
   const card = await issueJobCard(owner, lead.did, body as never, { storeId: store.storeId, target: TARGET });
   // The default policy, with only the owner's two keys pinned.
   const pin = { ed25519: await owner.signer.getPublicKeyMultikey(), mldsa: owner.signer.publicKeyMLDSAMultikey() };
-  const policy = policyFromObject(
+  const policy = (action: string) => policyFromObject(
     {
       version: 1,
       target: TARGET,
       trust: { roots: [owner.did], keys: { [owner.did]: pin } },
       checks: { revocation: false },
-      rules: [{ did: '*', allow: [{ action: '*', resource: '**' }] }],
+      rules: [{ did: '*', allow: [{ action, resource: '**' }] }],
       audit: false,
     },
     { env: {} },
   );
-  const newGuard = () => new Guard(policy, { jobStore: store, replayStore: new MemoryReplayStore(), log: () => undefined });
+  const newGuard = (action = '*') => new Guard(policy(action), { jobStore: store, replayStore: new MemoryReplayStore(), log: () => undefined });
   const helper = (actions: string[] = ['crm_lookup']) => lead.helper({ actions, parentCredential: card });
   const cardId = String(intentOf(card).resource).slice(4);
   return { owner, lead, store, card, guard: newGuard(), newGuard, helper, cardId };
@@ -119,6 +119,17 @@ const WRAPPERS: Record<string, Wrap> = {
     return (name, args) => (tools[name].execute as (a: Obj, o: Obj) => Promise<unknown>)(args, {});
   },
 };
+
+/** `execute` as a tool signed again, by one of the three wrappers. */
+function around(name: string, execute: (args: Obj, context?: Obj) => Promise<unknown>, options: AiSdkSignOptions) {
+  const throwing = { ...options, onRefused: 'throw' as const };
+  const tools: Record<string, (args: Obj, context?: Obj) => Promise<unknown>> = {
+    signTools: signTools({ send_email: execute as never }, options).send_email as never,
+    signAiSdkTools: signAiSdkTools({ send_email: { execute } }, throwing).send_email.execute,
+    signMastraTools: signMastraTools({ send_email: { id: 'send_email', execute } }, throwing).send_email.execute,
+  };
+  return (args: Obj) => tools[name](args, {});
+}
 
 /** What a call ended as: `ran`, or the code of the refusal (or its message, with no code). */
 async function outcome(call: Promise<unknown>): Promise<string> {
@@ -325,6 +336,59 @@ describe.each(Object.entries(WRAPPERS))('%s under a job card', (_name, wrap) => 
     expect(await outcome(tools[_name](args))).toBe('job_full');
     expect(await outcome(tools[_name](args))).toBe('job_full');
     expect(ran).toHaveLength(1);
+  });
+
+  it.each(['the same guard', 'another guard'])('checks a tool signed inside with both guards, and counts one call: %s', async (which) => {
+    const { helper, guard, newGuard, store } = await job();
+    const signer = await helper(['send_email']);
+    const inside = signTools({ send_email: body('send_email') }, { signer, guard });
+    const outer = which === 'the same guard' ? guard : newGuard();
+    const call = around(_name, inside.send_email, { signer, guard: outer });
+    const args = { to: 'asha@acme.com' };
+    expect(await outcome(call(args))).toBe('ran');
+    expect(store.read().lines[0].n).toBe(1);
+    expect(await outcome(call(args))).toBe('job_full');
+    expect(ran).toHaveLength(1);
+  });
+
+  it.each(['the inner', 'the outer'])('runs nothing when %s guard refuses', async (which) => {
+    const { helper, guard, newGuard, store } = await job();
+    const signer = await helper(['send_email']);
+    const no = newGuard('something_else');
+    const inside = signTools({ send_email: body('send_email') }, { signer, guard: which === 'the inner' ? no : guard });
+    const call = around(_name, inside.send_email, { signer, guard: which === 'the inner' ? newGuard() : no });
+    const refused = await call({ to: 'asha@acme.com' }).catch((e: Error) => e);
+    expect(refused).toBeInstanceOf(AiSdkSigningRefused);
+    expect(ran).toEqual([]);
+    expect((refused as Error).message.includes('the call still counts')).toBe(which === 'the inner');
+    expect(store.read().lines[0]?.n ?? 0).toBe(which === 'the inner' ? 1 : 0);
+  });
+
+  it('counts again what the tool around it passes on more than once, or changed', async () => {
+    const { helper, guard, newGuard, store } = await job();
+    const signer = await helper(['crm_lookup']);
+    const inside = signTools({ crm_lookup: body('crm_lookup') }, { signer, guard });
+    const twice = async (args: Obj, context: Obj) => {
+      await inside.crm_lookup(args, context);
+      return inside.crm_lookup({ customer_id: 'C2' }, context);
+    };
+    const { crm_lookup: call } = signTools({ crm_lookup: twice }, { signer, guard: newGuard() });
+    expect(await outcome(call({ customer_id: 'C1' }, {}))).toBe('ran');
+    expect(store.read().lines[0].n).toBe(2);
+    expect(await outcome(call({ customer_id: 'C3' }, {}))).toBe('job_full');
+  });
+
+  it('refuses a call counted outside when the job is stopped before the tool inside runs', async () => {
+    const { helper, guard, newGuard, store } = await job();
+    const signer = await helper(['send_email']);
+    const inside = signTools({ send_email: body('send_email') }, { signer, guard });
+    const later = async (args: Obj, context: Obj) => {
+      store.stop();
+      return inside.send_email(args, context);
+    };
+    const { send_email: call } = signTools({ send_email: later }, { signer, guard: newGuard() });
+    expect(await outcome(call({ to: 'asha@acme.com' }, {}))).toBe('job_stopped');
+    expect(ran).toEqual([]);
   });
 
   it('refuses when the guard gives no clear answer', async () => {

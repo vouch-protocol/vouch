@@ -351,6 +351,15 @@ const REVOKED_HERE: Record<string, string> = {
 
 const MAX_NESTING = 64;
 
+/**
+ * On a {@link Call}: another guard around the same tool counted this very call
+ * a moment ago, so its job card is not counted again. Not in the package's
+ * exports, so nothing that comes with a request can say it.
+ *
+ * @internal
+ */
+export const COUNTED: unique symbol = Symbol('counted');
+
 /** One call, as the guard sees it. */
 export interface Call {
   /** The tool name, the route's action, `operate` for a card. */
@@ -394,6 +403,8 @@ export interface Call {
    * call may send the arguments the card's lines name.
    */
   takesAny?: boolean;
+  /** Set by our own tool wrappers alone (see {@link COUNTED}). */
+  [COUNTED]?: true;
   tier?: string;
   livePass?: unknown;
   /**
@@ -1856,7 +1867,8 @@ export class Guard {
    * folder store the card names on this computer (`$VOUCH_DIR/jobs/<store
    * id>`, the one `vouch job` makes), as every other language does. Where
    * there is none (a browser, or no such folder) the call is refused, with
-   * nothing counted. The guard keeps one folder store per store id, so on
+   * nothing counted. A call that is counted already is only asked about a
+   * stop. The guard keeps one folder store per store id, so on
    * Windows its folder's access list is asked about once.
    */
   private async jobTake(step: JobGuardStep, call: Call, credential: Record<string, unknown>): Promise<JobTaken> {
@@ -1864,7 +1876,9 @@ export class Guard {
     let store = this.options.jobStore;
     if (countsSignedCalls(store)) {
       // A store on another server (a vitals counter) is handed the signed
-      // call, which it checks again before it counts.
+      // call, which it checks again before it counts. Its last look says
+      // whether the job was stopped.
+      if (call[COUNTED]) return { answer: 'allowed' };
       try {
         return await store.count(check, call.arguments ?? {}, jobTime(this.now()), {
           credential,
@@ -1886,7 +1900,7 @@ export class Guard {
       this.folderStores.set(id, store as FileJobStore);
     }
     try {
-      if (step.store === 'free') return store.free(check);
+      if (step.store === 'free' || call[COUNTED]) return store.free(check);
       return store.take(check, call.arguments ?? {}, jobTime(this.now()));
     } catch {
       return { answer: 'unavailable' };

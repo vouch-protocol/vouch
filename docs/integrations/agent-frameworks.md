@@ -104,7 +104,7 @@ tools = sign_tools([look_up_customer], signer=helper, guard=guard)
 - **The card comes by itself.** The helper holds its grant, so you pass no `parent_credential`. If you do pass one, that one is used. `VOUCH_GRANT` comes last.
 - **Pass the helper itself, not `helper.signer`.** The bare signer holds no grant.
 - **Give each agent its own list.** `sign_tools` returns signed copies, so the same tools can be signed for the lead and for each helper: `a = sign_tools(tools, signer=first)`, then `b = sign_tools(tools, signer=second)`. The tool you passed is signed too, for the first agent. Sign it for a second agent, and that one refuses to run, so use the lists. Two kinds of tool cannot be signed where they are: a LlamaIndex tool that is no `FunctionTool`, and a Strands tool not made with `@tool`. There, only the tool in the list signs, and the one you passed runs unsigned.
-- **Do the work in the function or in `_run`.** That is what `sign_tools` signs, in a tool class of your own too. Your class may also have its own `invoke` or `run`, as long as it goes on to `_run`. If it answers without that, no call was signed. Under a job card or with `guard=`, the answer is then held back with an error, though the work in that method is done by then. Otherwise the answer goes through, and the log has a warning.
+- **Do the work in the function or in `_run`.** That is what `sign_tools` signs, in a tool class of your own too. Your class may also have its own `invoke` or `run`, as long as it goes on to `_run`. If it answers without that, no call was signed. The answer still goes through, and the log has a warning. With `guard=`, the answer is held back with an error, though the work in that method is done by then.
 - **An agent is its DID.** Load the same agent again, or give it a new grant, and it is no second agent: the new grant takes the place of the old one.
 - **Each call signs its own arguments.** The target comes from the card, and `resource=` is not used. Change an argument after signing, even while the guard is checking, and the tool does not run. Only objects the framework passes in, such as LangChain's callbacks or AutoGen's cancellation token, are left out.
 - **A tool gets only the arguments it takes.** The guard refuses a call with an argument the tool's schema does not list. A card may count by that argument, and the tool would never read it. A schema that names no arguments takes none.
@@ -254,7 +254,9 @@ const agent = new Agent({
 
 Each framework with two entry points (a tool wrapper and a middleware or hook) signs at either place. Use one of them for a given tool, so each call is signed once.
 
-If a tool signed with `guard=` also runs inside a Python middleware or a signed toolset, its guard still checks and counts each call once. The Claude hook is a separate step, so give the guard to the hook or to `sign_tools`, never to both: the second check would count the call again.
+If a tool signed with `guard=` also runs inside a middleware or a signed toolset, its guard still checks each call, and the job card counts it once. Give the outer one another `guard=`, and both check: the tool runs only when both say yes. If the second guard refuses, the call still counts, and the error says so. `sign_tools` with another guard, on a tool it returned, works the same way. So does a signed TypeScript tool that another signed tool calls, when it gets the same arguments and the second argument (the context) of that call.
+
+Two signed calls count twice. That happens in Python when the signed function is inside a decorator of your own, or the signed toolset is inside a combined or prefixed one, and the outer guard is another one. Sign such a tool in one place. The Claude hook is a separate step, so give the guard to the hook or to `sign_tools`, never to both: the second check would count the call again.
 
 ## Examples
 

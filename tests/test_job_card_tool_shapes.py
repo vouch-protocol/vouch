@@ -164,7 +164,7 @@ def test_an_entry_of_your_own_may_come_to_the_signed_run_in_any_way(job, how, on
             object.__setattr__(tool, name, fn.__get__(tool))
         return tool
 
-    # Under a job card, or with a guard, such an answer is held back.
+    # With a guard, such an answer is held back.
     seen: List[Any] = []
     (tool,) = sign_tools([make()], signer=job.first, guard=job.guard, on_signed=seen.append)
     assert _call_langchain(tool, {"customer": "C1"}, how) == "ok"
@@ -172,16 +172,48 @@ def test_an_entry_of_your_own_may_come_to_the_signed_run_in_any_way(job, how, on
     with pytest.raises(SigningRefusedError, match=NOT_SIGNED):
         _call_langchain(tool, {"customer": "direct"}, how)
     (carded,) = sign_tools([make()], signer=job.second)
-    with pytest.raises(SigningRefusedError, match="held back"):
-        _call_langchain(carded, {"customer": "direct"}, how)
-    assert not caplog.records or NOT_SIGNED not in caplog.text
-    # With neither, it answers as it did, and the log says so.
+    assert NOT_SIGNED not in caplog.text
+    # Without one it answers as it did, and the log says so. Under a card:
+    assert _call_langchain(carded, {"customer": "direct"}, how) == "ran on its own"
+    assert caplog.text.count(NOT_SIGNED) == 1
+    caplog.clear()
+    # And under none:
     (plain,) = sign_tools([make()], signer=AgentIdentity(persist=False), on_signed=seen.append)
     (plain,) = sign_tools([plain], on_signed=seen.append)
     assert _call_langchain(plain, {"customer": "C2"}, how) == "ok"
     assert NOT_SIGNED not in caplog.text and len(seen) == 2
     assert _call_langchain(plain, {"customer": "direct"}, how) == "ran on its own"
     assert caplog.text.count(NOT_SIGNED) == 1 and len(seen) == 2
+
+
+def test_an_invoke_that_answers_without_the_tool_works_under_a_card_as_before(job, caplog):
+    """A cached answer, a question back, a generator: no work, so no call."""
+    tools = _langchain()
+    from vouch.integrations.langchain import sign_tools
+
+    class Mine(tools.BaseTool):
+        name: str = "look_up"
+        description: str = "Look one customer up."
+        cached: Dict[str, Any] = {}
+
+        def _run(self, customer: str) -> str:
+            return f"found {customer}"
+
+        def invoke(self, input: Any, config: Any = None, **kwargs: Any) -> Any:  # noqa: A002
+            if not input:
+                return "customer is needed"
+            if input["customer"] == "all":
+                return (super(Mine, self).invoke({"customer": c}) for c in ("C1", "C2"))
+            if input["customer"] not in self.cached:
+                self.cached[input["customer"]] = super().invoke(input, config, **kwargs)
+            return self.cached[input["customer"]]
+
+    seen: List[Any] = []
+    (tool,) = sign_tools([Mine()], signer=job.first, on_signed=seen.append)
+    assert [tool.invoke({"customer": "C9"}) for _ in range(2)] == ["found C9"] * 2
+    assert tool.invoke({}) == "customer is needed"
+    assert list(tool.invoke({"customer": "all"})) == ["found C1", "found C2"]
+    assert len(seen) == 3 and NOT_SIGNED in caplog.text
 
 
 def test_input_that_does_not_fit_is_answered_as_before(job):
@@ -234,7 +266,7 @@ def test_a_crewai_shaped_tool_with_a_run_of_its_own(job):
     (tool,) = sign_tools([Mine()], signer=job.first, guard=job.guard, on_signed=seen.append)
     tool.run(customer="C1")
     assert ran == [("_run", "C1")] and len(seen) == 1
-    (around,) = sign_tools([Around()], signer=job.first)
+    (around,) = sign_tools([Around()], signer=job.first, guard=job.guard)
     with pytest.raises(SigningRefusedError, match=NOT_SIGNED):
         around.run(customer="C1")
 
