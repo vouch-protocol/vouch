@@ -4,12 +4,25 @@ import React, { useEffect, useState } from 'react';
 
 import CoreStatus from '../_shared/CoreStatus';
 import styles from '../_shared/demo.module.css';
-import { iso, issue, newIdentity, short, useCore, type Core, type Identity, type Json } from '../_shared/wasm';
+import {
+  KEY_CALLS,
+  iso,
+  issue,
+  mldsaKeysOf,
+  newIdentity,
+  short,
+  signBoth,
+  useCore,
+  type Core,
+  type Identity,
+  type Json,
+} from '../_shared/wasm';
 
 /**
  * A root gives a phone a grant, the phone acts under it, and the core's
  * verifier decides each case. Keys, DIDs and signatures are all made in the
- * browser.
+ * browser. Each signer signs with Ed25519 and ML-DSA, and the verifier, which
+ * knows each one's ML-DSA key, checks both.
  */
 
 const INVOICE = 'https://api.bank/invoices/42';
@@ -54,14 +67,13 @@ function resign(core: Core, action: Json, by: Identity, change: (body: Json) => 
   const body = structuredClone(action);
   delete body.proof;
   change(body);
-  const keyName = `${by.did_key}#${by.did_key.slice('did:key:'.length)}`;
-  return JSON.parse(core.attachProof(JSON.stringify(body), by.seed_b64, keyName, iso(new Date())));
+  return signBoth(core, body, by, iso(new Date()));
 }
 
 type Shown = { id: CaseId; sender: string; resource: string; valid: boolean; reason: string | null };
 
 export default function Enrollment() {
-  const state = useCore(['issueCredential', 'attachProof', 'verifyDecision']);
+  const state = useCore([...KEY_CALLS, 'issueCredential', 'signDual', 'verifyDecision']);
   const { core } = state;
   const [world, setWorld] = useState<World | null>(null);
   const [shown, setShown] = useState<Shown | null>(null);
@@ -91,6 +103,7 @@ export default function Enrollment() {
           clockSkewSeconds: 30,
           checkStatus: false,
           trustedRoot: [world.root.did_key],
+          mldsaKeys: mldsaKeysOf(world.root, world.phone, world.tablet),
           ...(id === 'revoked' && { revokedList: JSON.stringify(revoked) }),
         }),
       ),
@@ -147,7 +160,7 @@ export default function Enrollment() {
               {shown.reason ? `\nreason: ${shown.reason}` : ''}
             </div>
           </div>
-          <p className={styles.proved}>{PROVED[shown.id]}</p>
+          {shown.valid === (shown.id === 'ok') && <p className={styles.proved}>{PROVED[shown.id]}</p>}
         </>
       )}
     </div>
