@@ -2,8 +2,8 @@
   "$schema": "https://json.schemastore.org/claude-code-plugin-manifest.json",
   "name": "vouch-protocol",
   "displayName": "Vouch Protocol",
-  "version": "0.1.0",
-  "description": "Integrate the Vouch Protocol: cryptographic identity and accountability for autonomous AI agents. Signing and verifying agent actions, did:web and did:key, Data Integrity proofs, the post-quantum proof set, delegation chains, and revocation, across SDKs on every major platform.",
+  "version": "0.1.1",
+  "description": "Add identity, signed actions and permission checks to AI agents and robots with Vouch Protocol: tool-call signing, guards for MCP servers and web APIs, delegation, job cards for swarms, spending limits and payment checks, revocation, post-quantum signatures and robotics, in eight languages.",
   "author": {
     "name": "Ramprasad Anandam Gaddam",
     "url": "https://vouch-protocol.org"

@@ -149,7 +149,7 @@ USE_WHEN: Dict[str, Dict[str, str]] = {
             "as a statement you make for yourself."
         ),
         "--post-quantum, --no-post-quantum": (
-            "Every credential carries both proofs by default. Use --no-post-quantum only when the "
+            "A signed call carries both proofs by default. Use --no-post-quantum only when the "
             "key you sign with has no post-quantum key, and the verifier sets requirePostQuantum "
             "to false."
         ),
@@ -1042,7 +1042,7 @@ USE_WHEN: Dict[str, Dict[str, str]] = {
     },
     "sidecar": {
         "-hybrid": (
-            "Leave it on: every credential carries both proofs, Ed25519 and ML-DSA. Use "
+            "Leave it on: the credentials it signs carry both proofs, Ed25519 and ML-DSA. Use "
             "-hybrid=false only when the verifiers you call accept Ed25519 alone; it wins over "
             "signing.hybrid in the policy."
         ),

@@ -77,57 +77,97 @@ do not need the bridge.
 ## Python usage
 
 ```python
-from vouch.integrations.amnesia import attest_decision, attest_decision_from_log
-from vouch.signer import Signer
+from vouch import AgentIdentity
+from vouch.integrations.amnesia import attest_decision
 
-# Approach 1: programmatic (Amnesia invoked from Python)
-signer = Signer.from_did_web('did:web:agent.example.com')
+signer = AgentIdentity.load().signer  # the identity `vouch init` saved
 decision = {
-  "workspace": "/home/user/project",
-  "decided_at": "2026-04-30T08:34:12Z",
-  "diff_hash": "sha256-...",
-  "policy_hash": "sha256-...",
-  "rule_decisions": [...],
-  "overall": "block",
-  "block_reason": "rule rule_xyz matched"
+    "workspace": "/home/user/project",
+    "decided_at": "2026-04-30T08:34:12Z",
+    "diff_hash": "sha256-...",
+    "policy_hash": "sha256-...",
+    "rule_decisions": [],
+    "overall": "block",
+    "block_reason": "rule rule_xyz matched",
 }
 attestation = attest_decision(decision, signer)
-# attestation.credential is the signed VC ready to POST or store.
-
-# Approach 2: read all decisions from Amnesia's blocks log
-attestations = attest_decision_from_log(
-  '/home/user/project/.vouch/blocks.log',
-  signer,
-)
-for a in attestations:
-  print(a.decision_overall, a.rule_count)
+# attestation.credential is the signed record, ready to send or store.
+print(attestation.decision_overall)  # block
 ```
 
-For the post-quantum profile:
+For two signatures (Ed25519 and ML-DSA), add `cryptosuite="mldsa44-jcs-2024"`:
 
 ```python
-attestation = attest_decision(
-  decision,
-  signer,
-  cryptosuite='mldsa44-jcs-2024',
-)
+attestation = attest_decision(decision, signer, cryptosuite="mldsa44-jcs-2024")
+```
+
+To sign every decision in Amnesia's blocks log at once:
+
+```python
+from vouch.integrations.amnesia import attest_decision_from_log
+
+for item in attest_decision_from_log("/home/user/project/.vouch/blocks.log", signer):
+    print(item.decision_overall, item.rule_count)
 ```
 
 ## TypeScript usage
 
+This needs SDK 6.1.0 or later.
+
+```bash
+npm install @vouch-protocol-official/sdk
+```
+
+Save this as an ES module (`.mts`, or `.mjs` without the types):
+
 ```typescript
-import { attestDecision, attestDecisionsFromLog } from '@vouch-protocol/sdk/integrations/amnesia';
-import { Signer } from '@vouch-protocol/sdk';
+import * as crypto from 'node:crypto';
+import { AgentIdentity, verifyProof } from '@vouch-protocol-official/sdk';
+import { attestDecision, type AmnesiaEgressDecision } from '@vouch-protocol-official/sdk/integrations/amnesia';
 
-const signer = await Signer.fromDidWeb('did:web:agent.example.com');
+// Loads the saved identity for this name, or makes one.
+// The passphrase locks the saved key, so the next run signs with the same one.
+const agent = await AgentIdentity.create('agent.example.com', {
+  password: process.env.VOUCH_KEY_PASSPHRASE,
+});
 
-const attestation = await attestDecision(decision, signer);
-// attestation.credential is the signed VC.
+const decision: AmnesiaEgressDecision = {
+  workspace: '/home/user/project',
+  decided_at: '2026-04-30T08:34:12Z',
+  diff_hash: 'sha256-...',
+  policy_hash: 'sha256-...',
+  rule_decisions: [],
+  overall: 'block',
+  block_reason: 'rule rule_xyz matched',
+};
 
-const all = await attestDecisionsFromLog(
-  '/home/user/project/.vouch/blocks.log',
-  signer,
-);
+const attestation = await attestDecision(decision, agent.signer);
+console.log(attestation.decisionOverall); // block
+
+// Check the signature with the signer's public key
+const publicKey = crypto.createPublicKey({ key: JSON.parse(agent.publicKeyJwk), format: 'jwk' });
+console.log(verifyProof(attestation.credential, publicKey)); // true
+```
+
+For two signatures (Ed25519 and ML-DSA), add the option:
+
+```typescript
+const two = await attestDecision(decision, agent.signer, { cryptosuite: 'mldsa44-jcs-2024' });
+```
+
+To sign every decision in Amnesia's blocks log at once:
+
+```typescript
+import { AgentIdentity } from '@vouch-protocol-official/sdk';
+import { attestDecision, attestDecisionsFromLog } from '@vouch-protocol-official/sdk/integrations/amnesia';
+
+const agent = await AgentIdentity.create('agent.example.com', {
+  password: process.env.VOUCH_KEY_PASSPHRASE,
+});
+
+for (const item of await attestDecisionsFromLog('/home/user/project/.vouch/blocks.log', agent.signer)) {
+  console.log(item.decisionOverall, item.matchedRuleCount);
+}
 ```
 
 ## Wiring it into Amnesia.Cortex (optional)

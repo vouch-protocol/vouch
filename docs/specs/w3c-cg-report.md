@@ -1082,7 +1082,7 @@ The sidecar holds one signing key and signs as one DID. It will not start withou
 - `GET  /.well-known/did.json`: the DID Document for the signing key
 - `POST /sign`: sign a Vouch Credential for an intent, with an `eddsa-jcs-2022` proof
 - `POST /sign/hybrid`: the same, with the post-quantum proof set
-- `POST /sign/content`: sign page content for the browser extension (only with `signing.consent` on)
+- `POST /sign/content`: sign page content for a browser client (only with `signing.consent` on)
 
 A signing request carries `intent` and may add `validSeconds`, `reputationScore`, `credentialStatus` and `parentCredential`. A field the sidecar does not know is a 400 that names it. To sign under a grant, the caller sends the grant, or the grant chain (root first), as `parentCredential`. The sidecar checks the intent against it with the rules of Section 9, builds the delegation links itself and never signs links sent to it. An operator can also name one grant for everything the sidecar signs (`VOUCH_GRANT`, a file). A request that then brings a grant of its own is refused, and the answer to an intent that names a delegatee is the whole grant chain, root first.
 

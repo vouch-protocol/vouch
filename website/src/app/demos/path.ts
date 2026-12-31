@@ -36,6 +36,16 @@ export const PATH: Part[] = [
         href: '/demos/delegation/',
       },
       {
+        title: 'Stop at a spending limit',
+        line: 'Pay 40, pay 50, and watch the next payment get refused at the daily limit.',
+        href: '/demos/spending-limits/',
+      },
+      {
+        title: 'Keep part of a folder closed',
+        line: 'An agent may read your reports, but not the salary file, and not on a grant that lasts too long.',
+        href: '/demos/except-rules/',
+      },
+      {
         title: 'Stop an agent with one command',
         line: 'An agent goes wrong. One command stops it at your server from the next call on, and every agent it passed its permission on to.',
         href: '/demos/stop-an-agent/',
@@ -49,6 +59,16 @@ export const PATH: Part[] = [
         title: 'Keep an identity safe across devices',
         line: 'Revoke a lost device, rebuild an identity from shares, and sign without the full key ever existing in one place.',
         href: '/demos/identity/',
+      },
+      {
+        title: 'Check an identity’s history',
+        line: 'A did:webvh name carries its signed history. Swap in another key and it is refused.',
+        href: '/demos/identity-history/',
+      },
+      {
+        title: 'Reach an agent by its name',
+        line: 'An agent signs where it is. A fake address, an old one and a damaged envelope are refused.',
+        href: '/demos/reach-by-did/',
       },
     ],
   },
@@ -75,6 +95,26 @@ export const PATH: Part[] = [
         title: 'One prompt, 20 helpers, one limit',
         line: 'Twenty helpers try 100 lookups at a limit of 20. One that keeps trying is paused alone, a second pauses the whole job until your signed go-on, and one stop reaches every agent.',
         href: '/demos/swarm/',
+      },
+      {
+        title: 'Check the tools before you hand them out',
+        line: 'Private data, text from strangers and a way out should not sit in one agent.',
+        href: '/demos/trifecta/',
+      },
+      {
+        title: 'Keep a web page from giving orders',
+        line: 'The page says to email someone else. The tool governor keeps the address yours.',
+        href: '/demos/tool-governor/',
+      },
+      {
+        title: 'Hold a payment to the budget',
+        line: 'Check AP2 and x402 style payment requests before any money moves.',
+        href: '/demos/payment-checks/',
+      },
+      {
+        title: 'Catch a copied key',
+        line: 'Two copies of an agent check in, and their messages prove there are two.',
+        href: '/demos/copied-key/',
       },
       {
         title: 'Make every action say why',
@@ -108,6 +148,21 @@ export const PATH: Part[] = [
         href: '/demos/transparency-log/',
       },
       {
+        title: 'Say it first, prove it later',
+        line: 'Seal a forecast before the result is known, and settle it afterwards.',
+        href: '/demos/outcome-evidence/',
+      },
+      {
+        title: 'Earn a score from receipts',
+        line: 'The score comes from receipts others signed. Forged and repeated ones do not count.',
+        href: '/demos/reputation/',
+      },
+      {
+        title: 'Sign a picture',
+        line: 'Sign it, paint one dot, and watch the check fail.',
+        href: '/demos/signed-media/',
+      },
+      {
         title: 'Prove where an output came from',
         line: 'Show that an output came from this model, on this input.',
         href: '/demos/provenance/',
@@ -132,6 +187,26 @@ export const PATH: Part[] = [
         title: 'Robots that check before they act',
         line: 'A door that checks a robot’s grant offline, a worn robot that slows itself down, consent from bystanders, and more.',
         href: '/demos/robotics/',
+      },
+      {
+        title: 'Tie a robot to its body',
+        line: 'Copy a robot’s identity to another chip and it is refused.',
+        href: '/demos/robot-identity/',
+      },
+      {
+        title: 'Two robots shake hands',
+        line: 'Three signed messages, and only the tasks both offered.',
+        href: '/demos/robot-handshake/',
+      },
+      {
+        title: 'Stop a robot, if you may',
+        line: 'The robot obeys a stop order only from someone on its list.',
+        href: '/demos/stop-order/',
+      },
+      {
+        title: 'Check where a robot says it is',
+        line: 'Neighbours’ signed measurements confirm a position or refuse it.',
+        href: '/demos/position-check/',
       },
       {
         title: 'A robot’s safety black box',

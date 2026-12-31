@@ -467,7 +467,9 @@ import java.time.Instant;
 import java.util.*;
 
 AgentIdentity boss = AgentIdentity.create((String) null);   // the caller
-Rules rules = new Rules().target("crm").issuers(boss.did()).allow("read_customer", "customers/**");
+Rules rules = new Rules().target("crm").issuers(boss.did())
+    .trustKey(boss)                                        // both public keys of the caller
+    .allow("read_customer", "customers/**");
 RevocationRegistry registry = new RevocationRegistry();    // DIDs you revoked
 registry.revoke("did:web:gone.example");
 
@@ -497,7 +499,7 @@ System.out.println(policy.checkRules(boss.did(), "read_customer", "crm", "custom
 System.out.println(Vouch.helpFor(GuardReason.ALREADY_USED, null));
 
 // only accept a call that comes from the workload the agent is bound to (`vouch bind` writes the file)
-Guard meshGate = new Guard(new Rules().target("crm").issuers(bound.did()).allow("read_customer", "customers/**"),
+Guard meshGate = new Guard(new Rules().target("crm").issuers(bound.did()).trustKey(bound).allow("read_customer", "customers/**"),
     new Guard.Options().spiffe(SpiffeBindings.fromFile(bindingsFile).trustDomains("example.org")));
 Decision fromMesh = meshGate.check(boundCredential, new Call("read_customer", "customers/7")
     .peerSpiffeId("spiffe://example.org/ns/prod/sa/agent"));     // from your mTLS connection
@@ -765,6 +767,7 @@ AgentIdentity helper = AgentIdentity.create((String) null);
 
 Rules limited = new Rules().target("crm").trustedRoot(boss.did())
     .section("credential", Map.of("maxGrantLifetime", "1h"))
+    .trustKey(boss).trustKey(helper)
     .allow("read", "customers/**", new Rules.Allow().except("customers/vip/**"));
 Guard door = new Guard(limited);
 

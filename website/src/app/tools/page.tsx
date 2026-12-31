@@ -5,7 +5,7 @@ import CodeBlock from '@/components/CodeBlock';
 export const metadata: Metadata = {
     title: 'Tools',
     description:
-        'Everything Vouch gives you: a command line, a standalone MCP server, SDKs in every major language, packages for your AI tools, trust primitives for robots and embodied agents, media provenance, a GitHub gatekeeper, and the Agent Trust Index.',
+        'Everything Vouch Protocol gives you: a command line, a standalone MCP server, SDKs in every major language, packages for your AI tools, trust primitives for robots and embodied agents, media provenance, a GitHub gatekeeper, and the Agent Trust Index.',
 };
 
 type Tool = {
@@ -30,6 +30,13 @@ const GROUPS: Group[] = [
         title: 'Things you can run today',
         intro: 'Install once with pip install vouch-protocol, then use any of these.',
         tools: [
+            {
+                name: 'vouch onboard',
+                blurb: 'Six guided steps that set up an identity, a list of what the agent may do, a check for your server and a heartbeat. With --quick it asks nothing and takes every recommended answer.',
+                start: 'vouch onboard --quick',
+                href: '/onboard/',
+                hrefLabel: 'Getting started →',
+            },
             {
                 name: 'vouch git',
                 blurb: 'Sign every git commit cryptographically. One command sets it up, then it is automatic, and your repo gets a verified badge.',
@@ -88,7 +95,7 @@ const GROUPS: Group[] = [
             },
             {
                 name: 'Post-quantum proof sets',
-                blurb: 'Each credential carries an Ed25519 proof and an ML-DSA-44 proof over the same bytes by default. --slh-dsa adds a hash-based SLH-DSA key (FIPS 205) for an optional third proof. A verifier names the proofs it requires with requireSuites in the policy file.',
+                blurb: 'Signed calls, grants, job cards and robot credentials carry two signatures by default, Ed25519 and ML-DSA. Helper calls under a job card carry one. --slh-dsa adds a hash-based SLH-DSA key (FIPS 205) for an optional third proof. A verifier names the proofs it requires with requireSuites in the policy file.',
                 start: 'vouch init --add-post-quantum-key --slh-dsa',
                 href: '/help/#hybrid-pq',
                 hrefLabel: 'The guide →',
@@ -114,9 +121,30 @@ const GROUPS: Group[] = [
                 start: 'jupyter notebook examples/notebooks/01-first-guarded-server.ipynb',
             },
             {
-                name: 'The Rogue Agent demo',
-                blurb: 'A sixty-second demo: a real agent is accepted, an impersonator is rejected, a tampered credential is rejected. All local, no setup.',
-                start: 'python examples/00_the_rogue_agent.py',
+                name: 'Five-minute quickstart',
+                blurb: 'Sign an action, check it, and see a tampered one refused, on your own machine in a few minutes.',
+                start: "vouch init\npython examples/quickstart_5min.py",
+                href: '/help/#quickstart-5-minutes',
+                hrefLabel: 'The guide →',
+            },
+            {
+                name: 'vouch job',
+                blurb: 'Give an agent one job card: what it may do freely, so many times, or only after asking you. You read it and say yes, and the agent and every helper it makes share those limits.',
+                start: 'vouch job "Look up 20 customers" --tools tools.json -- python agent.py',
+                href: '/help/#job-cards',
+                hrefLabel: 'The guide →',
+            },
+            {
+                name: 'vouch trifecta',
+                blurb: 'Check a set of abilities before you give it to an agent. It fails when one agent could read private data, read text from strangers and send data out.',
+                start: 'vouch trifecta --scopes read_email,browse_web,send_email',
+                href: '/demos/trifecta/',
+                hrefLabel: 'Try it in your browser →',
+            },
+            {
+                name: 'vouch grade',
+                blurb: 'Grade how a domain publishes its agent identity, with an optional badge for your site.',
+                start: 'vouch grade agent.example.com',
             },
         ],
     },
@@ -173,6 +201,52 @@ const GROUPS: Group[] = [
                 blurb: "Reputation built from signed receipts, a relying party attesting an action, a settled outcome, an authority recording a penalty, scored by a public deterministic function. A consumer recomputes the score from the receipts rather than trusting a server. Includes multi-dimensional scores, threshold proofs that reveal nothing but the threshold, and disputes that drop bad receipts.",
                 start: 'python examples/reputation_demo.py',
             },
+            {
+                name: 'Job cards and swarms',
+                blurb: 'One card the owner signs holds the limits for a whole family of agents. Hit a limit and that kind of action stops, while the rest carries on. Watch the family live, pause one, or stop them all.',
+                start: 'pip install "vouch-protocol[vitals]"',
+                href: '/concepts/swarms/',
+                hrefLabel: 'How swarms work →',
+            },
+            {
+                name: 'Spending limits',
+                blurb: 'A signed budget with limits per payment, per day, per month and per payee. Each payment is checked and counted before money moves.',
+                start: 'python examples/budget_payment_demo.py',
+                href: '/demos/spending-limits/',
+                hrefLabel: 'Try it in your browser →',
+            },
+            {
+                name: 'Payment checks for AP2 and x402',
+                blurb: 'Hold an AP2 style payment mandate or an x402 payment requirement to the budget: amount, currency, payee and payer all have to fit.',
+                start: 'python examples/budget_payment_demo.py',
+                href: '/demos/payment-checks/',
+                hrefLabel: 'Try it in your browser →',
+            },
+            {
+                name: 'Tool governor',
+                blurb: 'Sits between an agent and its tools. It takes orders only from the owner’s signed words, gives short permissions for one task, and each tool checks every call.',
+                start: 'pip install "vouch-protocol[governor]"',
+                href: '/demos/tool-governor/',
+                hrefLabel: 'Try it in your browser →',
+            },
+            {
+                name: 'Rules in code',
+                blurb: 'Write the same rules as vouch-policy.json in your own program, in any of the eight languages.',
+                start: 'pip install vouch-protocol',
+                href: '/help/#rules-in-code',
+                hrefLabel: 'The guide →',
+            },
+            {
+                name: 'AAT tokens',
+                blurb: 'Work with Attenuating Authorization Tokens, an IETF draft for passing on narrower permissions. Verify them and count them under a job card.',
+                href: 'https://github.com/vouch-protocol/vouch/tree/main/integrations/aat',
+                hrefLabel: 'On GitHub →',
+            },
+            {
+                name: 'Amnesia egress records',
+                blurb: 'Turn a decision made by Amnesia, about what may leave your machine, into a signed record you can check later.',
+                start: 'pip install vouch-protocol',
+            },
         ],
     },
     {
@@ -211,15 +285,15 @@ const GROUPS: Group[] = [
     },
     {
         eyebrow: 'Framework integrations',
-        title: 'Drop Vouch into the framework you already use',
+        title: 'Drop Vouch Protocol into the framework you already use',
         intro: 'One install extra per framework. Each signs the tool calls your agent makes, with optional delegation back to a human principal.',
         tools: [
             { name: 'LangChain', blurb: 'A LangChain tool that signs each tool call before it leaves the agent.', start: 'pip install "vouch-protocol[langchain]"' },
             { name: 'LangGraph', blurb: 'Signs LangGraph tool calls and graph nodes, so a signed trail runs across the whole graph.', start: 'pip install "vouch-protocol[langgraph]"' },
             { name: 'CrewAI', blurb: 'A CrewAI tool, with supervisor-to-worker delegation that can only narrow authority, never widen it.', start: 'pip install "vouch-protocol[crewai]"' },
-            { name: 'Gemini Robotics-ER 2', blurb: "Checks every robot tool call against the robot's signed grant before it moves, with a person's approval for risky steps and a record of each decision. Python and TypeScript.", start: 'pip install "vouch-protocol[gemini-robotics]"' },
-            { name: 'A2A', blurb: 'Binds an A2A (Agent2Agent) Agent Card to a Vouch identity, so two agents can verify each other before they collaborate.', start: 'pip install "vouch-protocol[a2a]"' },
-            { name: 'Goose', blurb: "Registers the Vouch MCP signer as an extension for Block's Goose agent, so a Goose session can sign and verify out of the box.", start: 'pip install "vouch-protocol[goose]"' },
+            { name: 'Gemini Robotics-ER 2', blurb: "Checks every robot tool call against the robot's signed grant before it moves, with a person's approval for risky steps and a record of each decision. In all eight SDKs.", start: 'pip install "vouch-protocol[gemini-robotics]"' },
+            { name: 'A2A', blurb: 'Binds an A2A (Agent2Agent) Agent Card to a Vouch Protocol identity, so two agents can verify each other before they collaborate.', start: 'pip install "vouch-protocol[a2a]"' },
+            { name: 'Goose', blurb: "Registers the Vouch Protocol MCP signer as an extension for Block's Goose agent, so a Goose session can sign and verify out of the box.", start: 'pip install "vouch-protocol[goose]"' },
             { name: 'OpenAI', blurb: 'Signs the tool calls an OpenAI agent makes, so each function call carries a verifiable identity. Works with the OpenAI SDK function calling (Chat Completions and the Responses API) and the OpenAI Agents SDK.', start: 'pip install "vouch-protocol[openai]"' },
             { name: 'Microsoft Agent Framework', blurb: 'Signs each tool call before it runs, with a middleware that also covers the tools of MCP servers. A call that cannot be signed does not run.', start: 'pip install "vouch-protocol[agent-framework]"' },
             { name: 'Pydantic AI', blurb: 'A signed toolset for your functions, or a wrapper around any toolset, an MCP server included.', start: 'pip install "vouch-protocol[pydantic-ai]"' },
@@ -230,6 +304,36 @@ const GROUPS: Group[] = [
             { name: 'MLflow', blurb: 'Signs an MLflow model artifact at registration time, bound to a content digest so any change to the weights breaks the signature.', start: 'pip install "vouch-protocol[mlflow]"' },
             { name: 'safetensors', blurb: 'Embeds a credential in a .safetensors header, complementary to OpenSSF Model Signing, so a model carries who produced it.', start: 'pip install "vouch-protocol[safetensors]"' },
             { name: 'MCP server guard', blurb: 'Change one import and every tool on your MCP server checks a credential before it runs. In Python it is vouch.guard.mcp; in TypeScript it is the mcp-guard package. It works with MCP 1.x and with the newest MCP, 2.x.', start: 'npm install @vouch-protocol-official/mcp-guard' },
+            {
+                name: 'AutoGen',
+                blurb: 'Signs every tool you register with AutoGen before it runs.',
+                start: 'pip install "vouch-protocol[autogen]"',
+            },
+            {
+                name: 'AutoGPT',
+                blurb: 'Signs your AutoGPT commands before they run.',
+                start: 'pip install vouch-protocol',
+            },
+            {
+                name: 'Google ADK',
+                blurb: 'Signs each tool call of a Google Agent Development Kit agent, and refuses a call it cannot sign.',
+                start: 'pip install "vouch-protocol[adk]"',
+            },
+            {
+                name: 'Vertex AI',
+                blurb: 'Signs the function tools you give to Vertex AI.',
+                start: 'pip install "vouch-protocol[vertex]"',
+            },
+            {
+                name: 'n8n',
+                blurb: 'Signs each item in an n8n Python Code node.',
+                start: 'pip install "vouch-protocol[n8n]"',
+            },
+            {
+                name: 'Streamlit',
+                blurb: 'Shows a signed seal and a verification card inside a Streamlit app.',
+                start: 'pip install "vouch-protocol[streamlit]"',
+            },
         ],
     },
     {
@@ -263,25 +367,25 @@ const GROUPS: Group[] = [
     },
     {
         eyebrow: 'Inside your AI tools',
-        title: 'Add Vouch from where you already work',
-        intro: 'Packages that teach your AI assistant how to wire Vouch into your code, running on your own subscription.',
+        title: 'Add Vouch Protocol from where you already work',
+        intro: 'Packages that teach your AI assistant how to wire Vouch Protocol into your code, running on your own subscription.',
         tools: [
             {
                 name: 'Claude Skill',
-                blurb: 'Install it as a Claude Code plugin from the Vouch marketplace, then Claude knows how to add Vouch to your repo. It loads automatically when you mention Vouch.',
+                blurb: 'Install it as a Claude Code plugin from the Vouch Protocol marketplace, then Claude knows how to add Vouch Protocol to your repo. It loads automatically when you mention Vouch Protocol.',
                 start: '/plugin marketplace add vouch-protocol/vouch\n/plugin install vouch-protocol@vouch',
                 href: '/help/#claude-skill-install',
                 hrefLabel: 'Install guide →',
             },
             {
                 name: 'OpenAI Custom GPT',
-                blurb: 'The same knowledge inside ChatGPT. Open the shared GPT and ask it to wire Vouch into your code.',
+                blurb: 'The same knowledge inside ChatGPT. Open the shared GPT and ask it to wire Vouch Protocol into your code.',
                 href: '/help/#openai-gpt-build',
                 hrefLabel: 'How to use →',
             },
             {
                 name: 'Gemini Gem',
-                blurb: 'The same knowledge inside Gemini. Open the shared Gem and ask it to wire Vouch into your code.',
+                blurb: 'The same knowledge inside Gemini. Open the shared Gem and ask it to wire Vouch Protocol into your code.',
                 href: '/help/#gemini-gem-create',
                 hrefLabel: 'How to use →',
             },
@@ -311,8 +415,15 @@ const GROUPS: Group[] = [
         tools: [
             {
                 name: 'Gatekeeper GitHub App',
-                blurb: 'Verifies commit signatures on every pull request and blocks leaked Vouch keys before they land.',
+                blurb: 'Verifies commit signatures on every pull request and blocks leaked Vouch Protocol keys before they land.',
                 href: 'https://github.com/vouch-protocol/vouch/tree/main/github-app',
+                hrefLabel: 'On GitHub →',
+            },
+            {
+                name: 'GitHub Action: vouch-scan',
+                blurb: 'Fails a build when a Vouch Protocol key is found in the repository. Add one step to your workflow.',
+                start: '- uses: vouch-protocol/vouch/actions/vouch-scan@main',
+                href: 'https://github.com/vouch-protocol/vouch/tree/main/actions/vouch-scan',
                 hrefLabel: 'On GitHub →',
             },
         ],

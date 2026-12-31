@@ -1,7 +1,10 @@
 {
   "Vouch: sidecar sign request (localhost)": {
-    "prefix": ["vouch-sidecar-sign", "vouch-quickstart"],
-    "description": "POST a sign request to a local vouch-sidecar (no hosting required).",
+    "prefix": [
+      "vouch-sidecar-sign",
+      "vouch-quickstart"
+    ],
+    "description": "Ask a local signing sidecar to sign one action (nothing is hosted). Start it first: vouch init, vouch policy init --signer --action submit_claim, vouch sidecar.",
     "body": [
       "package main",
       "",
@@ -14,7 +17,6 @@
       "",
       "func main() {",
       "\tbody := []byte(`{",
-      "\t\t\"subjectDid\": \"did:web:${1:localhost}\",",
       "\t\t\"intent\": {",
       "\t\t\t\"action\": \"${2:submit_claim}\",",
       "\t\t\t\"target\": \"${3:claim:HC-001}\",",
@@ -24,7 +26,7 @@
       "\t}`)",
       "",
       "\tresp, err := http.Post(",
-      "\t\t\"http://localhost:8877/sign\",",
+      "\t\t\"http://127.0.0.1:8877/sign\",",
       "\t\t\"application/json\",",
       "\t\tbytes.NewReader(body),",
       "\t)",
@@ -34,7 +36,7 @@
       "\tdefer resp.Body.Close()",
       "",
       "\tout, _ := io.ReadAll(resp.Body)",
-      "\tfmt.Println(string(out))$0",
+      "\tfmt.Println(resp.Status, string(out))$0",
       "}"
     ]
   }

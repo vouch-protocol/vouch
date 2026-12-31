@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Vouch Protocol - Sign & Verify Text",
-  "version": "1.0.5",
-  "description": "Vouch Protocol: sign and verify text on any web page with cryptographic proof of who wrote it. Trust-on-first-use identity.",
+  "version": "1.0.6",
+  "description": "Vouch Protocol: sign text on any web page and check signed text. You choose which keys to trust.",
   "permissions": [
     "identity",
     "identity.email",

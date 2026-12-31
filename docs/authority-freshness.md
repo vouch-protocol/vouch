@@ -183,7 +183,11 @@ live_pass = sign_live_pass(vitals.validate(beat.to_dict()).live_pass, vitals_sig
 policy = Policy.from_dict({
     "version": 1,
     "target": "treasury",
-    "trust": {"issuers": [agent.did]},
+    # A did:key holds only the Ed25519 key, so pin both of the agent's keys.
+    "trust": {"issuers": [agent.did], "keys": {agent.did: {
+        "ed25519": agent.did[len("did:key:"):],
+        "mldsa": agent.public_key_mldsa_multikey(),
+    }}},
     "heartbeat": {"vitals": [vitals_signer.did]},
     "freshness": {"tiers": {"sensitive": {"requireSession": True, "trustThreshold": 0.9}}},
     "rules": [{"did": "*", "allow": [{"action": "*", "resource": "**"}]}],
@@ -305,5 +309,8 @@ still bounded by its own validity window and single use.
 
 The TypeScript guard has the same rule (`GuardOptions.epochs`, and
 `AuthorityEpochs`). The Go guard checks grant epochs when given
-`WithGuardEpochs`, with `NewAuthorityEpochs` as its reference source. Every
-implementation runs the shared vector in `test-vectors/grant-epoch/`.
+`WithGuardEpochs`, with `NewAuthorityEpochs` as its reference source. The Rust,
+C++, .NET, Java and Swift guards have it too, each with `AuthorityEpochs`.
+Python, TypeScript, Go and the Rust core run the shared vector in
+`test-vectors/grant-epoch/`. The C++, .NET, Java and Swift guards use the Rust
+core.

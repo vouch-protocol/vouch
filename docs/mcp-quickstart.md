@@ -46,7 +46,10 @@ It prints the line that adds the server to Codex, the line for Claude Code, and 
 ```json
 {
   "version": 1,
-  "trust": { "issuers": ["did:key:z6Mk..."] },
+  "trust": {
+    "issuers": ["did:key:z6Mk..."],
+    "keys": { "did:key:z6Mk...": { "ed25519": "z6Mk...", "mldsa": "u..." } }
+  },
   "rules": [
     {
       "did": "did:key:z6Mk...",
@@ -55,6 +58,8 @@ It prints the line that adds the server to Codex, the line for Claude Code, and 
   ]
 }
 ```
+
+A did:key names only one of the signer's two public keys, so `trust.keys` pins both. The `ed25519` value is the text after `did:key:`, and the signer prints the other with `vouch whoami --mldsa-key`.
 
 Two more settings are worth knowing. An `except` list on a rule keeps part of what it allows closed, such as `{"action": "read", "resource": "reports/**", "except": ["reports/private/**"]}`. And `"credential": {"maxGrantLifetime": "30d"}` caps how long a grant may last. A refusal says why in its `reason`, and often what to do next in `help`.
 

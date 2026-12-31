@@ -7,8 +7,9 @@
  *
  *   1. Insert language-aware local-first quickstart snippets at the cursor
  *      (Python, TypeScript, Go). Same code as the vouch-protocol.org Guides,
- *      so a developer can ctrl-shift-P -> "Vouch: Insert" and have a working
- *      sign+verify loop without leaving VS Code.
+ *      so a developer can ctrl-shift-P -> "Vouch: Insert" and have working
+ *      code without leaving VS Code. Python and TypeScript sign and check.
+ *      Go asks a local sidecar to sign.
  *
  *   2. Open an integrated terminal and run `vouch init` for the user, after
  *      asking for a domain (default "localhost" for dev work). Friendly nudge
@@ -23,34 +24,28 @@
 
 import * as vscode from 'vscode';
 
-const QUICKSTART_PYTHON = `from vouch import Signer, generate_identity
+const QUICKSTART_PYTHON = `from vouch import AgentIdentity
 from vouch.guard import Call, Guard
-from vouch.policy import Policy
+from vouch.policy import Rules
 
-# An identity that lasts for this run. "localhost" is a label inside the
-# DID; nothing is published. Run \`vouch init\` for one that is saved.
-identity = generate_identity(domain="localhost")
-signer = Signer.from_keypair(identity)
+# An identity kept in memory for this run. Run \`vouch init\` for a saved one.
+agent = AgentIdentity(persist=False)
 
-# The agent signs one action.
-credential = signer.sign({
-    "action": "submit_claim",
-    "target": "claims-api",
-    "resource": "https://insurance.example.com/claims/HC-001",
-})
+# The agent signs one action. The credential carries two signatures.
+credential = agent.sign(
+    action="submit_claim",
+    target="claims-api",
+    resource="https://insurance.example.com/claims/HC-001",
+)
 
-# The receiving side: a guard reads a policy (normally vouch-policy.json).
-# Here it pins the agent's key, so nothing is fetched.
-guard = Guard(Policy.from_dict({
-    "version": 1,
-    "target": "claims-api",
-    "trust": {"keys": {identity.did: signer.get_public_key_multikey()}},
-    "network": {"didResolution": False},
-    "checks": {"revocation": False},
-    "rules": [{"did": identity.did, "allow": [
-        {"action": "submit_claim", "resource": "https://insurance.example.com/claims/**"},
-    ]}],
-}))
+# The receiving side: a guard with its rules (normally vouch-policy.json).
+# trust_key gives it both of the agent's public keys.
+rules = (
+    Rules(target="claims-api", issuers=[agent.did])
+    .trust_key(agent)
+    .allow("submit_claim", resource="https://insurance.example.com/claims/**")
+)
+guard = Guard(rules, audit=False)
 decision = guard.check(credential, Call("submit_claim", "https://insurance.example.com/claims/HC-001"))
 print("allowed:", decision.allowed, decision.reason or "")
 `;
@@ -58,11 +53,10 @@ print("allowed:", decision.allowed, decision.reason or "")
 const QUICKSTART_TYPESCRIPT = `import { AgentIdentity, Guard, policyFromObject } from '@vouch-protocol-official/sdk';
 
 async function main() {
-  // An identity that lasts for this run (persist: false). Run \`vouch init\`
-  // for one that is saved.
+  // An identity kept in memory for this run. Run \`vouch init\` for a saved one.
   const agent = await AgentIdentity.create(undefined, { persist: false });
 
-  // The agent signs one action.
+  // The agent signs one action. The credential carries two signatures.
   const credential = await agent.sign({
     action: 'submit_claim',
     target: 'claims-api',
@@ -70,14 +64,17 @@ async function main() {
   });
 
   // The receiving side: a guard reads a policy (normally vouch-policy.json,
-  // with loadPolicy()). Here it trusts this agent's DID.
+  // with loadPolicy()). Here it is given both of the agent's public keys.
+  const keys = {
+    ed25519: await agent.signer.getPublicKeyMultikey(),
+    mldsa: agent.signer.publicKeyMLDSAMultikey(),
+  };
   const guard = new Guard(
     policyFromObject(
       {
         version: 1,
         target: 'claims-api',
-        trust: { issuers: [agent.did] },
-        checks: { revocation: false },
+        trust: { issuers: [agent.did], keys: { [agent.did]: keys } },
         rules: [
           {
             did: agent.did,
@@ -87,6 +84,7 @@ async function main() {
       },
       { env: {} },
     ),
+    { audit: false },
   );
   const decision = await guard.check(credential, {
     action: 'submit_claim',
@@ -98,10 +96,12 @@ async function main() {
 main().catch(console.error);
 `;
 
-const QUICKSTART_GO = `// Run the Vouch sidecar locally:
-//   ./vouch-sidecar --did did:web:localhost --port 8877 --key ephemeral
-//
-// Then sign a credential by POSTing to localhost. Any language can call it.
+const QUICKSTART_GO = `// Ask a local Vouch Protocol signing sidecar to sign one action.
+// First, in a terminal in this folder:
+//   pip install vouch-protocol
+//   vouch init
+//   vouch policy init --signer --action submit_claim
+//   vouch sidecar
 package main
 
 import (
@@ -113,7 +113,6 @@ import (
 
 func main() {
 	body := []byte(\`{
-		"subjectDid": "did:web:localhost",
 		"intent": {
 			"action": "submit_claim",
 			"target": "claim:HC-001",
@@ -123,7 +122,7 @@ func main() {
 	}\`)
 
 	resp, err := http.Post(
-		"http://localhost:8877/sign",
+		"http://127.0.0.1:8877/sign",
 		"application/json",
 		bytes.NewReader(body),
 	)
@@ -133,7 +132,7 @@ func main() {
 	defer resp.Body.Close()
 
 	out, _ := io.ReadAll(resp.Body)
-	fmt.Println(string(out))
+	fmt.Println(resp.Status, string(out))
 }
 `;
 
@@ -167,7 +166,7 @@ async function insertLocalQuickstart(): Promise<void> {
       { label: 'Go', value: 'go' as QuickstartLang, description: detected === 'go' ? '(matches current file)' : undefined },
     ],
     {
-      placeHolder: 'Pick a language for the local-first sign + verify quickstart',
+      placeHolder: 'Pick a language for the local-first quickstart',
     },
   );
   if (!choice) return;

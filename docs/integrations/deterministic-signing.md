@@ -384,12 +384,19 @@ policy check` lists its problems):
 {
   "version": 1,
   "target": "api.example.com",
-  "trust": { "issuers": ["did:key:z6Mk..."] },
+  "trust": {
+    "issuers": ["did:key:z6Mk..."],
+    "keys": { "did:key:z6Mk...": { "ed25519": "z6Mk...", "mldsa": "u..." } }
+  },
   "rules": [
     { "did": "did:key:z6Mk...", "allow": [{ "action": "charge", "resource": "invoices/*" }] }
   ]
 }
 ```
+
+A did:key names only one of the caller's two public keys, so `trust.keys` pins both.
+The `ed25519` value is the text after `did:key:`, and the caller prints the other with
+`vouch whoami --mldsa-key`.
 
 Then, in FastAPI (`pip install "vouch-protocol[fastapi]"`):
 

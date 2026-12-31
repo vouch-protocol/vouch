@@ -40,10 +40,7 @@ from vouch.verifier import Verifier
 # inside the DID; nothing is published anywhere yet.
 identity = generate_identity(domain="localhost")
 
-signer = Signer(
-    private_key=identity.private_key_jwk,
-    did=identity.did,
-)
+signer = Signer.from_keypair(identity)
 
 # sign takes the intent directly (action, target, resource required).
 signed = signer.sign(
@@ -57,7 +54,11 @@ signed = signer.sign(
 
 # Pass the public key for this local check. In production the verifier
 # finds the key in the issuer's DID document instead.
-ok, passport = Verifier.verify(signed, public_key=identity.public_key_jwk)
+ok, passport = Verifier.verify(
+    signed,
+    public_key=identity.public_key_jwk,
+    mldsa_public_key=signer.public_key_mldsa(),
+)
 assert ok
 print("verified intent:", passport.intent)
 ```
@@ -125,7 +126,7 @@ ok, passport = Verifier.verify(signed)
 
 अगर आपने एक से ज़्यादा पहचानें सहेजी हैं, तो जिससे साइन करना है उसे `VOUCH_DID` में सेट करें।
 
-`--domain` के बिना `vouch init` उसकी जगह एक `did:key` बनाता है। did:key अपनी public key खुद अपने भीतर रखता है, इसलिए आपको कुछ भी होस्ट नहीं करना पड़ता, और कोई भी उसके हस्ताक्षर जाँच सकता है — बिना नेटवर्क के भी।
+`--domain` के बिना `vouch init` उसकी जगह एक `did:key` बनाता है। did:key अपनी public key खुद अपने भीतर रखता है, इसलिए आपको कुछ भी होस्ट नहीं करना पड़ता। उसमें सिर्फ़ पहली कुंजी (Ed25519) होती है। जाँचने वाले को आपकी दूसरी कुंजी (ML-DSA) भी चाहिए, जिसे `vouch whoami --mldsa-key` दिखाता है। दोनों कुंजियाँ मिलने पर वह बिना नेटवर्क के भी जाँच कर सकता है।
 
 ## अब आपके पास क्या है
 
