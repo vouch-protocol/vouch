@@ -5,7 +5,7 @@ import java.util.Map;
 import java.util.Objects;
 
 /**
- * Where a {@link Guard} records each decision, set in code (new in 4.5.0).
+ * Where a {@link Guard} records each decision, set in code (new in 5.0.0).
  * It wins over the policy's {@code "audit"}.
  *
  * <p>By default a guard writes one entry for each decision, allowed or

@@ -110,7 +110,7 @@
           "takesValue": true,
           "default": "mldsa44-jcs-2024",
           "useWhen": "Use it when a rule you follow asks for the stronger ML-DSA-65 key. Most people keep the default, ML-DSA-44, which is smaller and faster to check.",
-          "newIn": "4.5.0"
+          "newIn": "5.0.0"
         },
         {
           "name": "--did DID",
@@ -135,7 +135,7 @@
           "repeatable": false,
           "takesValue": false,
           "useWhen": "Use it when vouch init says your identity was made before Vouch Protocol 5.0. It keeps the old file with .before-5.0 added to its name and makes the identity again with both keys.",
-          "newIn": "4.5.0"
+          "newIn": "5.0.0"
         },
         {
           "name": "--yes, -y",
@@ -212,7 +212,7 @@
           "repeatable": false,
           "takesValue": false,
           "useWhen": "Use it when someone checks what you sign and needs your post-quantum key: a did:key names the Ed25519 key alone. Send them what it prints, for --mldsa-key DID=KEY.",
-          "newIn": "4.5.0"
+          "newIn": "5.0.0"
         }
       ],
       "examples": [
@@ -295,7 +295,7 @@
           "repeatable": false,
           "takesValue": false,
           "useWhen": "The key is listed by default, and verifiers then require both proofs on everything this DID signs. Use --no-post-quantum only for a DID that signs with Ed25519 alone, such as one whose key sits in a cloud key service.",
-          "newIn": "4.5.0"
+          "newIn": "5.0.0"
         },
         {
           "name": "--out FILE",
@@ -453,7 +453,7 @@
           "repeatable": false,
           "takesValue": false,
           "useWhen": "Every credential carries both proofs by default. Use --no-post-quantum only when the key you sign with has no post-quantum key, and the verifier sets requirePostQuantum to false.",
-          "newIn": "4.5.0"
+          "newIn": "5.0.0"
         },
         {
           "name": "--parent FILE",
@@ -650,7 +650,7 @@
           "repeatable": false,
           "takesValue": false,
           "useWhen": "Every grant carries both proofs by default. Use --no-post-quantum only when your key has no post-quantum key, and whoever checks the grant sets requirePostQuantum to false.",
-          "newIn": "4.5.0"
+          "newIn": "5.0.0"
         },
         {
           "name": "--key KEY",
@@ -768,7 +768,7 @@
           "repeatable": false,
           "takesValue": false,
           "useWhen": "Every binding carries both proofs by default. Use --no-post-quantum only when your key has no post-quantum key, and the server that checks it sets requirePostQuantum to false.",
-          "newIn": "4.5.0"
+          "newIn": "5.0.0"
         }
       ],
       "examples": [
@@ -855,7 +855,7 @@
           "repeatable": true,
           "takesValue": true,
           "useWhen": "Use it when a did:key signer's credential carries the post-quantum proof: its DID names the Ed25519 key alone. Repeat it for each signer in a chain. The signer prints KEY with vouch whoami --mldsa-key.",
-          "newIn": "4.5.0"
+          "newIn": "5.0.0"
         },
         {
           "name": "--json",
@@ -897,7 +897,7 @@
       "source": "python",
       "options": [],
       "examples": [],
-      "newIn": "4.5.0"
+      "newIn": "5.0.0"
     },
     {
       "path": "audit export",
@@ -952,7 +952,7 @@
           "runs": false
         }
       ],
-      "newIn": "4.5.0"
+      "newIn": "5.0.0"
     },
     {
       "path": "history",
@@ -1066,7 +1066,7 @@
           "repeatable": true,
           "takesValue": true,
           "useWhen": "Use it when you run a heartbeat vitals service and want its record in the story. Point at its data directory. Repeat for several vitals services.",
-          "newIn": "4.5.0"
+          "newIn": "5.0.0"
         },
         {
           "name": "--live-passes PATH",
@@ -1079,7 +1079,7 @@
           "repeatable": true,
           "takesValue": true,
           "useWhen": "Use it when you want to see which sessions a vitals service vouched for. Point at a live pass file, or a folder of them. Repeat for more.",
-          "newIn": "4.5.0"
+          "newIn": "5.0.0"
         },
         {
           "name": "--key DID=KEY",
@@ -1164,7 +1164,7 @@
           "repeatable": true,
           "takesValue": true,
           "useWhen": "Use it when your server checks did:key callers: each one's post-quantum key is pinned in the policy, so their second proof can be checked. Pin the root and everyone under it; the policy must trust a root first.",
-          "newIn": "4.5.0"
+          "newIn": "5.0.0"
         },
         {
           "name": "--policy FILE",
@@ -1282,7 +1282,7 @@
           "repeatable": false,
           "takesValue": true,
           "useWhen": "Use it with a job card file when the job's guards run on several servers and count at one vitals service. The stop is signed with your key and sent there, and every server refuses the job's calls from the next one on.",
-          "newIn": "4.5.0"
+          "newIn": "5.0.0"
         },
         {
           "name": "--vitals-did DID",
@@ -1295,7 +1295,7 @@
           "repeatable": false,
           "takesValue": true,
           "useWhen": "Use it with --vitals when the card does not name its vitals service. Give the did:key that vouch vitals prints when it starts. Only answers signed by that DID are believed, so a program in between cannot answer for it.",
-          "newIn": "4.5.0"
+          "newIn": "5.0.0"
         },
         {
           "name": "--undo",
@@ -1503,7 +1503,7 @@
           "repeatable": true,
           "takesValue": true,
           "useWhen": "Use it with --resource to keep one part of it closed, for example reports/private. No other rule and no grant can open that part again for the actions --action names, or for any action when you leave --action out. Give it more than once to keep more parts closed.",
-          "newIn": "4.5.0"
+          "newIn": "5.0.0"
         },
         {
           "name": "--signer",
@@ -1989,7 +1989,7 @@
           "repeatable": true,
           "takesValue": true,
           "useWhen": "Use it with --c2pa when the image's identity is a did:key: its DID names the Ed25519 key alone, and the identity carries a post-quantum proof. The signer prints KEY with vouch whoami --mldsa-key.",
-          "newIn": "4.5.0"
+          "newIn": "5.0.0"
         },
         {
           "name": "--min-version {3.0,3.1,3.2}",
@@ -2357,7 +2357,7 @@
           "repeatable": true,
           "takesValue": true,
           "useWhen": "Use it for each did:key in the chain (the root, the issuer and the agent): its DID names the Ed25519 key alone, and the chain carries post-quantum proofs. Each signer prints KEY with vouch whoami --mldsa-key.",
-          "newIn": "4.5.0"
+          "newIn": "5.0.0"
         }
       ],
       "examples": [
@@ -2560,7 +2560,7 @@
           "repeatable": true,
           "takesValue": true,
           "useWhen": "Use it for each did:key in the bundle whose post-quantum key your policy does not pin already: its DID names the Ed25519 key alone. Each signer prints KEY with vouch whoami --mldsa-key.",
-          "newIn": "4.5.0"
+          "newIn": "5.0.0"
         }
       ],
       "examples": [
@@ -3332,7 +3332,7 @@
           "runs": false
         }
       ],
-      "newIn": "4.5.0"
+      "newIn": "5.0.0"
     },
     {
       "path": "connect",
@@ -3934,7 +3934,7 @@
           "takesValue": false,
           "default": "true",
           "useWhen": "Leave it on: every credential carries both proofs, Ed25519 and ML-DSA. Use -hybrid=false only when the verifiers you call accept Ed25519 alone; it wins over signing.hybrid in the policy.",
-          "newIn": "4.5.0"
+          "newIn": "5.0.0"
         },
         {
           "name": "-policy file",
@@ -4268,7 +4268,7 @@
           "runs": false
         }
       ],
-      "newIn": "4.5.0"
+      "newIn": "5.0.0"
     },
     {
       "path": "onboard",
@@ -4403,7 +4403,7 @@
           "repeatable": false,
           "takesValue": false,
           "useWhen": "Use it in a script on a machine with no OS vault, such as a container or CI, when the new key may sit in a file with no lock. Otherwise the wizard keeps the lock in the OS vault, or asks for a passphrase at a terminal.",
-          "newIn": "4.5.0"
+          "newIn": "5.0.0"
         },
         {
           "name": "--post-quantum, --no-post-quantum",
@@ -4417,7 +4417,7 @@
           "repeatable": false,
           "takesValue": false,
           "useWhen": "Both proofs are the default: did.json lists the post-quantum key and the sidecar signs with both. Use --no-post-quantum only when every verifier you serve still checks Ed25519 alone.",
-          "newIn": "4.5.0"
+          "newIn": "5.0.0"
         }
       ],
       "examples": [
@@ -4436,7 +4436,7 @@
   ],
   "released": {
     "version": "4.4.1",
-    "next": "4.5.0",
+    "next": "5.0.0",
     "packages": {
       "python": "4.4.1",
       "typescript": "5.4.1",

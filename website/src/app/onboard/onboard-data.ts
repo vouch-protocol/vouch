@@ -443,7 +443,7 @@ agent = create_agent(model, tools=tools)`,
     artifact: 'delegate.py',
     previewLanguage: 'python',
     preview: `import vouch
-# AgentIdentity is new in 4.5.0; on 4.4.1 use Agent.
+# AgentIdentity is new in 5.0.0; on 4.4.1 use Agent.
 from vouch import AgentIdentity
 
 company, agent, worker = AgentIdentity(persist=False), AgentIdentity(persist=False), AgentIdentity(persist=False)

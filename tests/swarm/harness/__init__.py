@@ -122,28 +122,64 @@ class FakeClock:
             self._now += timedelta(seconds=seconds)
 
 
+# The test clocks in use now, newest last, and the real functions they stand
+# in for. Threads share them, so every change happens under the lock.
+_clocks: List[FakeClock] = []
+_clocks_lock = threading.Lock()
+_real_time: Dict[str, Callable[..., Any]] = {}
+
+
+def _put_on_test_clock() -> None:
+    import vouch.job as job
+    import vouch.timefmt as timefmt
+
+    real = _real_time["resolve_now"] = timefmt.resolve_now
+    real_text = _real_time["now_text"] = job._now_text
+
+    def test_now() -> Optional[datetime]:
+        with _clocks_lock:
+            clock = _clocks[-1] if _clocks else None
+        return None if clock is None else clock()
+
+    def resolve_now(now: Optional[datetime] = None, name: str = "now") -> datetime:
+        return real(test_now() if now is None else now, name)
+
+    timefmt.resolve_now = resolve_now
+    # The owner's yes is signed at "now" too.
+    job._now_text = lambda moment=None: real_text(test_now() if moment is None else moment)
+
+
+def _put_back_real_clock() -> None:
+    import vouch.job as job
+    import vouch.timefmt as timefmt
+
+    timefmt.resolve_now = _real_time.pop("resolve_now")
+    job._now_text = _real_time.pop("now_text")
+
+
 @contextlib.contextmanager
 def signers_on(clock: FakeClock) -> Iterator[None]:
     """Signers read the time through ``vouch.timefmt.resolve_now``: point it
     at the test clock for the run, so credentials and grants are made in
-    simulated time."""
-    import vouch.job as job
-    import vouch.timefmt as timefmt
+    simulated time.
 
-    real = timefmt.resolve_now
-    real_text = job._now_text
-
-    def resolve_now(now: Optional[datetime] = None, name: str = "now") -> datetime:
-        return clock() if now is None else real(now, name)
-
-    timefmt.resolve_now = resolve_now
-    # The owner's yes is signed at "now" too.
-    job._now_text = lambda moment=None: real_text(clock() if moment is None else moment)
+    Threads may use it at the same time and leave in any order: the real
+    clock comes back when the last one leaves."""
+    with _clocks_lock:
+        if not _clocks:
+            _put_on_test_clock()
+        _clocks.append(clock)
     try:
         yield
     finally:
-        timefmt.resolve_now = real
-        job._now_text = real_text
+        with _clocks_lock:
+            # By identity, newest first: the same clock may be in use twice.
+            for n in range(len(_clocks) - 1, -1, -1):
+                if _clocks[n] is clock:
+                    del _clocks[n]
+                    break
+            if not _clocks:
+                _put_back_real_clock()
 
 
 @dataclass

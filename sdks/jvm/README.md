@@ -189,7 +189,7 @@ Decision d = gate.checkCall(request);                                  // run th
 - `signCall` refuses a tool that is not on the card or not in the helper's grant, before anything is signed. `checkCall` refuses a request whose arguments were changed after signing, and never throws.
 - `issueReplica` gives back the copy as an `AgentIdentity` (the entry's key) with its grant (the value). The copy remembers its grant, so it signs with no parent credential.
 
-## Stop an agent from code (new in 4.5.0)
+## Stop an agent from code (new in 5.0.0)
 
 Something went wrong with an agent, and you want it out now. A guard can stop it for you, and let it in again later.
 
@@ -209,7 +209,7 @@ gate.unrevoke(bad);                     // let it in again
 - The guard needs its policy in a file, or a list named in `checks.revokedList`. A policy written only in code has no list, so it throws `PolicyException`.
 - Status-list slots, on the computer that gave a grant, stay with the terminal command `vouch revoke` there.
 
-## Every decision is recorded (new in 4.5.0)
+## Every decision is recorded (new in 5.0.0)
 
 A guard writes one line for each decision, allowed or refused, before its answer goes back. The file is `vouch-audit.jsonl` next to your policy file, or in the working directory when the rules are written in code. Each line holds the time, the agent's DID, the tool or action, what it acts on, the decision, the reason for a refusal, the credential's id and the policy's id. It never holds the call's arguments or the credential. Read it with `vouch history <DID>`.
 

@@ -355,7 +355,7 @@ await callMcpTool(agent, client, 'crm_lookup', { customer_id: 'C1' }, { parentCr
 - `agent.helper(...)` and `agent.signCall(...)` sign with the Ed25519 key alone by default. A helper is made while the job runs, so no guard can pin its ML-DSA key. A guard lets such a call through, with the post-quantum default left on, only under a card whose owner it pins with both keys in `trust.keys`: `"<owner DID>": {"ed25519": "z6Mk...", "mldsa": "u..."}`. Give `postQuantum: true` for an agent whose ML-DSA key the guard pins, since a pinned key always needs its proof.
 - When a guard refuses a credential because it trusts a did:key with no ML-DSA key pinned, its log line says so and shows the pin to add. The caller is told no more than before.
 
-### Stop an agent from code (new in 4.5.0)
+### Stop an agent from code (new in SDK 6.0.0)
 
 Sometimes you need to stop one agent right away. Or one grant it was given. You can do it from your own code, the same way `vouch revoke` does it in the terminal:
 
@@ -379,7 +379,7 @@ This works in Node only, because it changes a file. A guard whose policy was wri
 
 Status-list slots, which the computer that gave a grant publishes, stay with the terminal command `vouch revoke` on that computer.
 
-### Every decision is recorded (new in 4.5.0)
+### Every decision is recorded (new in SDK 6.0.0)
 
 A guard writes one line for each decision, allowed or refused, before the answer goes back. The file is `vouch-audit.jsonl`, next to your policy file. With rules written in code and no policy file, it is in the current folder. When the guard starts, it says where, once:
 

@@ -70,7 +70,7 @@ vouch revoke --undo did:key:z6Mk...   # let it in again
 - A call the server already let through runs to its end. The next one is
   refused.
 
-**From code (new in 4.5.0).** The server's owner can do the same from Python:
+**From code (new in 5.0.0).** The server's owner can do the same from Python:
 
 ```python
 from pathlib import Path

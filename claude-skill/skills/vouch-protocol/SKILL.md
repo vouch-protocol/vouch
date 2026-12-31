@@ -103,10 +103,10 @@ deterministic path, then show lower-level APIs only if they ask:
   do next. When a chain of grants is the problem, or a credential was already
   used, it also has a fixed `code`, such as `scope_exceeds_parent` or
   `nonce_replay`. The code is spelled the same in every language. In a program,
-  match on the `code` when there is one, else on the `reason` (`code` and `help` are new in 4.5.0; not in 4.4.1), and show the
+  match on the `code` when there is one, else on the `reason` (`code` and `help` are new in 5.0.0; not in 4.4.1), and show the
   `help` to the user. The 12 codes are in `reference/troubleshooting.md`.
 - A server can cap how long a grant may last with `credential.maxGrantLifetime`
-  (such as `30d`), and keep part of a rule closed with `except` (both are new in 4.5.0; not in 4.4.1). A credential that
+  (such as `30d`), and keep part of a rule closed with `except` (both are new in 5.0.0; not in 4.4.1). A credential that
   ends while it is being checked is refused. `vouch scan` never prints a key.
 - Delegate with `vouch.delegate(..., to=agent_did)` plus `vouch.sign_tools([...], parent_credential=grant)`. To pass a grant on, give it as `parent_credential=`; the new grant names its parent by a digest, and the delegatee is handed the grant chain from `vouch.grant_chain(parent, sub_grant)`, a list of grants with the root first. A sub-grant handed on alone is refused. `vouch.verify` checks every grant in the chain: signature, delegatee, currency, that the chain starts at a trusted root, and that no step is broader than the one before it.
 - `import vouch` gives a small set of names (`AgentIdentity`, `Signer`, `Verifier`, `Guard`, `sign_tools`, `delegate`, `grant_chain`, `verify`, `resolve_did`, and a few more). Everything else is imported from its module, for example `from vouch.crypto import jcs`, `from vouch.did import webvh`, `from vouch.identity import threshold` or `from vouch.profiles.robotics import ...`.
@@ -143,6 +143,15 @@ versa.
 
 ## Tasks and quickstarts
 
+### "Can I see it all work in 5 minutes?"
+
+Yes: the "5-minute quickstart" section of `reference/quickstart.md`. It goes from
+`pip install vouch-protocol` (or `npm i @vouch-protocol-official/sdk`) and
+`vouch init` to a credential with two signatures, a check, a job card from one
+prompt, and a guard refusing a call outside the card. Each step shows its exact
+output. The Python steps are one file: `examples/quickstart_5min.py`. It needs
+Vouch Protocol 5.0.0 or newer.
+
 ### "What is the fastest way to get started, with no code?"
 
 Install the CLI in one line on Linux or macOS (on Windows, `pip install vouch-protocol`):
@@ -153,7 +162,7 @@ curl -fsSL https://vouch-protocol.org/install.sh | sh
 
 Then run `vouch` with no arguments for a short menu (sign git commits, or create an agent identity). For a full agent setup with recommended defaults and no prompts, `vouch onboard --quick` writes a working identity, a `vouch-policy.json`, a verifier, and heartbeat config in one command. Point non-programmers here first, then move to the SDK snippets below when they want to write code.
 
-For someone new who wants to learn by doing, and has Vouch Protocol 4.5.0 or newer, point them to the notebook lesson: `examples/notebooks/01-first-guarded-server.ipynb` (https://github.com/vouch-protocol/vouch/blob/main/examples/notebooks/01-first-guarded-server.ipynb). It starts a guarded server, signs a call and shares a smaller permission with a second agent.
+For someone new who wants to learn by doing, and has Vouch Protocol 5.0.0 or newer, point them to the notebook lesson: `examples/notebooks/01-first-guarded-server.ipynb` (https://github.com/vouch-protocol/vouch/blob/main/examples/notebooks/01-first-guarded-server.ipynb). It starts a guarded server, signs a call and shares a smaller permission with a second agent.
 
 ### "How do I sign my agent's action?"
 
@@ -384,11 +393,11 @@ server at once, give it with `vouch delegate --status-list URL`: then
 `vouch revoke grant.json`, and put the file it names on your web server. See
 `reference/revocation.md`.
 
-From code (new in 4.5.0): `guard.revoke(did_or_grant)`, `guard.unrevoke(...)`, `guard.revoked()` (same names in every SDK).
+From code (new in 5.0.0): `guard.revoke(did_or_grant)`, `guard.unrevoke(...)`, `guard.revoked()` (same names in every SDK).
 
 ### "Where is the audit trail? Is it automatic?"
 
-Yes (new in 4.5.0). Each guard writes `vouch-audit.jsonl` next to the policy
+Yes (new in 5.0.0). Each guard writes `vouch-audit.jsonl` next to the policy
 file, one line for each decision. Read it with `vouch history <DID>`. In the
 policy, `"audit": false` turns it off, and `{"file": ..., "required": true}`
 picks the file and refuses a call that cannot be recorded. See

@@ -1,5 +1,5 @@
 /**
- * Audit by default (new in 4.5.0): every guard records each decision, allowed
+ * Audit by default (new in SDK 6.0.0): every guard records each decision, allowed
  * or refused, in `vouch-audit.jsonl` next to its policy file, before the
  * answer goes back. The entries and places are in test-vectors/guard-audit,
  * the same in every SDK.

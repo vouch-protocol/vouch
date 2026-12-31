@@ -65,8 +65,8 @@ def test_secret_settings_are_sensitive():
 def test_version_is_the_release():
     import vouch
 
-    assert _manifest()["version"] == "4.4.0"
-    assert vouch.__version__.split(".")[0] == "4"
+    assert _manifest()["version"] == "5.0.0"
+    assert vouch.__version__.split(".")[0] == "5"
 
 
 def test_readme_tool_table_matches_the_server():
