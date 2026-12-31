@@ -10844,6 +10844,8 @@ No ML-DSA keys yet? Pass \`post_quantum=False\` to \`guard_robot_tools\`, \`chec
 
 For a risky tool, add \`@robot_tool(needs_approval=True)\`, and give the guard \`approve=\` (asks a person) and \`approvers=\` (who may say yes). The approval holds for that one call.
 
+New in the next release: the operator can also list the risky tools in the grant itself: \`issue_robot_grant(..., needs_approval=["grip"])\` (\`needsApproval: ['grip']\` in TypeScript). Then every guard under that grant asks a person before a grip, even when the guard's own code does not mark it as risky. We recommend it.
+
 ## Give the tools to the model {#robotics-gemini-calls}
 
 ER 2 is a preview model, so make the client on Gemini's preview API (\`v1beta\`). The stable API answers "404 NOT_FOUND" for it:
@@ -10886,7 +10888,7 @@ The waiting call is refused, and an approval that arrives later does not move th
 
 - **Stops and revocation.** Give \`stops=\` with \`stop_authorities=\`, and \`status_lists=\` for grants you may revoke.
 - **Image points.** For a tool marked \`image_points=True\`, give a \`resolve=\` function that turns the points into meters. Only its answer is checked.
-- **Robot's own controller.** A tool marked \`instruction=\` gets a signed order. The controller checks each motor command with \`check_motor_command\`. For a robot with a did:web identity, give it the robot's public key from the controller's own settings with \`robot_key=\`.
+- **Robot's own controller.** A tool marked \`instruction=\` gets a signed order. The controller checks each motor command with \`check_motor_command\`. Give it the robot's pin, both public keys, from the controller's own settings with \`robot_key=\`, for did:key and did:web robots alike. New in the next release: a hand-off step can only do what the tools that run without a person may do, so a grip that needs a person's approval is refused when asked for through the hand-off. When the limits cannot tell a tool that needs approval apart from a hand-off step, setup asks you to mark the hand-off tool \`needs_approval=True\`. Each motor command must say the force and speed these limits name. Under a grant that lists tools needing a person, the controller refuses a hand-off order that does not carry these limits, unless the hand-off tool is on the list itself.
 
 ## Send the record to BigQuery {#robotics-gemini-bigquery}
 

@@ -58,7 +58,8 @@ function party(seedB64: string, did: string, mldsa?: { mldsaPublicKey: string; m
 
 const tmpTrail = () => path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'er2-')), 'robot-audit.jsonl');
 
-function toolsFrom(specs: any[], ran: Array<[string, Record<string, unknown>]>): RobotToolDefinition[] {
+/** The vector's tools as guarded tools. Each run is kept in `ran`, and the order it ran under (if any) in `orders`. */
+function toolsFrom(specs: any[], ran: Array<[string, Record<string, unknown>]>, orders: unknown[] = []): RobotToolDefinition[] {
   return specs.map((spec) => {
     const defaults = spec.defaults ?? {};
     const properties: Record<string, any> = {};
@@ -77,6 +78,7 @@ function toolsFrom(specs: any[], ran: Array<[string, Record<string, unknown>]>):
       },
       run: (args: Record<string, unknown>) => {
         ran.push([spec.name, args]);
+        orders.push(currentRobotOrder());
         return `${spec.name} ran`;
       },
       robotTool: {
@@ -98,6 +100,7 @@ async function play(c: any) {
   const person = party(p.person.seed, p.person.did, p.person);
   const stranger = party(p.stranger.seed, p.stranger.did, p.stranger);
   const ran: Array<[string, Record<string, unknown>]> = [];
+  const orders: unknown[] = [];
   let mode = '';
   let kept: unknown[] = [];
   const approve = async (request: RobotApprovalRequest) => {
@@ -134,7 +137,7 @@ async function play(c: any) {
         : said;
   }
   if ('repeatWindow' in c) options.repeatWindowSeconds = c.repeatWindow;
-  const rt = guardRobotTools(toolsFrom(VECTOR.tools, ran), {
+  const rt = guardRobotTools(toolsFrom(VECTOR.tools, ran, orders), {
     robot: robot.signer,
     grant: VECTOR.grants[c.grant ?? 'main'],
     trust,
@@ -157,12 +160,91 @@ async function play(c: any) {
       // The time of the first run is the only part that changes from run to run.
       response.output.repeat = response.output.repeat.replace(/\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ/, '<time>');
     }
-    out.push({
+    const answer: Record<string, unknown> = {
       decision: entry.decision,
       reasons: entry.metadata.reasons,
       response,
       hardwareCalled: ran.length > before,
+    };
+    if ('motor' in s) {
+      // The robot's controller checks each motor command against the order.
+      const order = ran.length > before ? orders[orders.length - 1] : null;
+      const motor = [];
+      for (const m of s.motor) {
+        const checked = await checkMotorCommand(order, {
+          robot: robot.did,
+          trust,
+          robotKey: robot.pin(),
+          point: m.point,
+          forceN: m.forceN,
+          speedMps: m.speedMps,
+          nearHumans: m.nearHumans,
+        });
+        motor.push({ ok: checked.ok, reasons: checked.reasons });
+      }
+      const intent = (orders[orders.length - 1] as any)?.credentialSubject?.intent ?? {};
+      answer.handOffLimits = intent.handOffLimits ?? null;
+      answer.motor = motor;
+    }
+    out.push(answer);
+  }
+  return out;
+}
+
+/**
+ * Whether the guard builds with the setup's tools, the hand-off tools the
+ * refusal names (it says to mark them as needing approval), and the limits a
+ * hand-off tool that needs no approval signs into its orders (null when
+ * refused or not narrowed).
+ */
+function playSetup(setup: any) {
+  const p = VECTOR.parties;
+  const operator = party(p.operator.seed, p.operator.did, p.operator);
+  const robot = party(p.robot.seed, p.robot.did, p.robot);
+  const person = party(p.person.seed, p.person.did, p.person);
+  const every = new Map<string, any>([...VECTOR.tools, ...VECTOR.setupTools].map((t: any) => [t.name, t]));
+  let rt: ReturnType<typeof guardRobotTools>;
+  try {
+    rt = guardRobotTools(
+      toolsFrom(
+        setup.tools.map((n: string) => every.get(n)),
+        [],
+      ),
+      {
+        robot: robot.signer,
+        grant: VECTOR.grants[setup.grant ?? 'main'],
+        trust: { [operator.did]: operator.pin() },
+        where: () => [0.5, 0.5, 0.5],
+        approve: () => undefined,
+        approvers: { [person.did]: person.pin() },
+        trail: tmpTrail(),
+      },
+    );
+  } catch (e) {
+    const named = /so mark (.+?) needsApproval: true/.exec(e instanceof Error ? e.message : String(e));
+    if (!named) throw e;
+    return { refused: true, mark: named[1].split(', '), handOffLimits: null };
+  }
+  return { refused: false, mark: [], handOffLimits: (rt as any).handOffLimits ?? null };
+}
+
+/** What the robot's controller answers for each of a shared order's commands. */
+async function playOrder(played: any) {
+  const p = VECTOR.parties;
+  const operator = party(p.operator.seed, p.operator.did, p.operator);
+  const robot = party(p.robot.seed, p.robot.did, p.robot);
+  const out = [];
+  for (const c of played.commands) {
+    const checked = await checkMotorCommand(played.order, {
+      robot: p.robot.did,
+      trust: { [operator.did]: operator.pin() },
+      robotKey: robot.pin(),
+      point: c.point,
+      forceN: c.forceN,
+      speedMps: c.speedMps,
+      nearHumans: c.nearHumans,
     });
+    out.push({ ok: checked.ok, reasons: checked.reasons });
   }
   return out;
 }
@@ -175,6 +257,24 @@ describe('Gemini Robotics shared vectors', () => {
       expect(got).toEqual(c.steps.map((s: any) => s.expect));
     });
   }
+  for (const setup of VECTOR.setups) {
+    it(`builds or refuses: ${setup.name}`, () => {
+      expect(playSetup(setup)).toEqual(setup.expect);
+    });
+  }
+  for (const played of VECTOR.orders) {
+    it(`checks the order: ${played.name}`, async () => {
+      expect(await playOrder(played)).toEqual(played.expect);
+    });
+  }
+
+  it('the vector has motor commands and setups to play', () => {
+    expect(VECTOR.version).toBe('3.1');
+    expect(VECTOR.orders.length).toBeGreaterThan(0);
+    expect(VECTOR.setups.length).toBeGreaterThan(0);
+    expect(VECTOR.setups.some((s: any) => s.expect.refused)).toBe(true);
+    expect(VECTOR.cases.some((c: any) => c.steps.some((s: any) => 'motor' in s))).toBe(true);
+  });
 });
 
 describe('Gemini Robotics guard', () => {
@@ -570,7 +670,8 @@ describe('Gemini Robotics guard: Live sessions, image points, hand-offs, peers',
     const rt = await guard(w as never, ran, {}, orders);
     expect(await rt.call('move_arm', { x: 0.5, y: 0.5, z: 0.5, speed_mps: 0.2 })).toEqual({ output: 'moved to 0.5' });
     expect(await rt.call('run_instruction', { instruction: 'wipe the table' })).toEqual({ output: 'started' });
-    const base = { robot: robot.did, trust: w.trust, point: [0.4, 0.5, 0.2], forceN: 5, speedMps: 0.3, nearHumans: false };
+    // grip needs a person, so the order holds a hand-off step at no force.
+    const base = { robot: robot.did, trust: w.trust, point: [0.4, 0.5, 0.2], forceN: 0, speedMps: 0.3, nearHumans: false };
     expect((await checkMotorCommand(orders[0], { ...base, robotKey })).ok).toBe(true);
     expect((await checkMotorCommand(orders[0], base)).reasons).toEqual(['robot_key_needed']);
     for (const wrong of [await stranger.signer.getPublicKeyMultikey(), await operator.signer.getPublicKeyMultikey()]) {
@@ -591,7 +692,8 @@ describe('Gemini Robotics guard: Live sessions, image points, hand-offs, peers',
     const rt = await guard(w, ran, {}, orders);
     expect(await rt.call('run_instruction', { instruction: 'pick up the red cup' })).toEqual({ output: 'started' });
     const order = orders[0] as Record<string, any>;
-    const base = { robot: w.robot.did, trust: w.trust, forceN: 5, speedMps: 0.3, nearHumans: false };
+    // grip needs a person, so the order holds a hand-off step at no force.
+    const base = { robot: w.robot.did, trust: w.trust, forceN: 0, speedMps: 0.3, nearHumans: false };
     const ok = await checkMotorCommand(order, { ...base, point: [0.4, 0.5, 0.2] });
     expect(ok).toEqual({ ok: true, reasons: [], instruction: 'pick up the red cup' });
     expect((await checkMotorCommand(order, { ...base, point: [0.4, 0.5, 1.5] })).reasons).toEqual(['outside_area']);
