@@ -770,9 +770,9 @@ def _locked_save(args: argparse.Namespace, did: str, save: Any, out=None) -> Opt
     rerun = rerun_command(list(getattr(args, "argv_given", None) or sys.argv[1:]))
     try:
         return save(None, bool(getattr(args, "no_passphrase", False)))
-    except NoVaultError:
+    except NoVaultError as e:
         if not _asks_for_passphrase(args):
-            print(f"❌ Error: {no_vault_refusal(rerun)}", file=sys.stderr)
+            print(f"❌ Error: {no_vault_refusal(rerun, e.reason)}", file=sys.stderr)
             return None
     print(
         "\nThis computer has no OS vault to keep the identity's lock in, so it is locked "

@@ -2247,13 +2247,16 @@ def _create_if_empty(km: Any, passphrase: Optional[str], plain: bool = False) ->
         identity = _new_did_key_identity()
         try:
             km.create_identity(identity, passphrase, plain=plain and not passphrase)
-        except NoVaultError:
-            raise VitalsSetupError(_NO_VAULT_MESSAGE.format(key_dir=km.key_dir)) from None
+        except NoVaultError as e:
+            said = f" that it can use ({e.reason})" if e.reason else ""
+            raise VitalsSetupError(
+                _NO_VAULT_MESSAGE.format(key_dir=km.key_dir, said=said)
+            ) from None
         return identity.did
 
 
 _NO_VAULT_MESSAGE = (
-    "no identity was made: this computer has no OS vault for the key's lock, and "
+    "no identity was made: this computer has no OS vault for the key's lock{said}, and "
     "VOUCH_KEY_PASSPHRASE is not set. Start it with --create-identity --no-passphrase to keep "
     "the key in {key_dir} with no lock (keep that folder on a volume only this service can "
     "read), set VOUCH_KEY_PASSPHRASE to lock it with a passphrase, or pass --key <file>"

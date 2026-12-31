@@ -23,7 +23,7 @@ Invoke when the user:
 - Mentions Vouch by name or package (`vouch-protocol`, `@vouch-protocol-official/core-wasm`, `vouch-sidecar`)
 - Wants to add agent identity to their LangChain / LangGraph / CrewAI / MCP / AutoGen / Goose / Vertex AI flow
 - Asks about Verifiable Credentials, Data Integrity proofs, or DIDs in the context of AI agents
-- Asks about post-quantum signatures (from 5.0.0 every credential carries an `eddsa-jcs-2022` proof plus an `mldsa44-jcs-2024` proof by default)
+- Asks about post-quantum signatures (from 5.0.0 tool calls, grants, job cards and robot credentials carry an `eddsa-jcs-2022` proof plus an `mldsa44-jcs-2024` proof by default)
 - Is building a multi-agent system and needs delegation chains
 - Asks how to revoke compromised agent credentials
 - Is debugging cross-language credential verification

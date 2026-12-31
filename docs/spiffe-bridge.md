@@ -53,7 +53,7 @@ The agent signs a small credential with its own key. I call it a binding. It say
 }
 ```
 
-It carries two signatures, Ed25519 and ML-DSA, like every other record. Sign it with `post_quantum=False` (`vouch bind --no-post-quantum`) for the Ed25519 signature alone. Anyone with the agent's public keys can verify it. It holds no secret and no SVID, so it is safe to publish.
+It carries two signatures, Ed25519 and ML-DSA, as tool calls and grants do. Sign it with `post_quantum=False` (`vouch bind --no-post-quantum`) for the Ed25519 signature alone. Anyone with the agent's public keys can verify it. It holds no secret and no SVID, so it is safe to publish.
 
 The binding lasts one day by default and at most 30 days. That is on purpose. SVIDs rotate every hour or so, but the workload they name stays the same, so the binding names the workload and lives longer than any one SVID.
 

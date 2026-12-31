@@ -124,6 +124,29 @@ def test_init_with_no_vault_refuses_unless_told(monkeypatch, capsys):
     assert only["encrypted"] is False
 
 
+def test_init_says_what_the_vault_answered(monkeypatch, capsys):
+    from vouch.keys import vault
+
+    def refuse(did):
+        raise vault.NoVaultError("not saved", "the macOS Keychain: the Keychain said no (locked)")
+
+    monkeypatch.setattr(vault, "put", refuse)
+    monkeypatch.delenv("VOUCH_KEY_PASSPHRASE", raising=False)
+    assert cli.main(["init", "--yes"]) == 1
+    err = capsys.readouterr().err
+    assert "no OS vault for the key's lock that it can use (the macOS Keychain: " in err
+    assert "What to do:" in err
+
+
+def test_the_core_gives_the_reason_on_its_own(monkeypatch):
+    from vouch.keys import vault
+
+    monkeypatch.setenv("VOUCH_VAULT", "none")
+    with pytest.raises(vault.NoVaultError) as e:
+        vault.put("did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK")
+    assert e.value.reason == "VOUCH_VAULT is none"
+
+
 def test_a_vault_that_refuses_is_said_plainly():
     km = KeyManager()
     pair = generate_identity()

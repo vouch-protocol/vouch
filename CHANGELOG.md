@@ -5,9 +5,14 @@ All notable changes to Vouch Protocol will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+- **`vouch init` says why your computer's key vault said no.** If the Mac Keychain or another vault refuses to keep a new identity's lock, the message now gives the reason it got. Before, it only said there was no vault.
+- **Your TypeScript MCP server's output stays clean.** The SDK used to print a short note about where it records decisions. On a server that talks over standard output, that note landed in the middle of the conversation, and some apps showed an error. The note now goes to standard error.
+
 ## [5.0.0] - 2026-12-31
 
-Post-quantum signatures are now the default. Every new identity has two keys. One is Ed25519, the signature you know today. The other is ML-DSA, which is built to hold up against quantum computers. So every credential and every grant now carries two signatures, and the checks ask for both.
+Post-quantum signatures are now the default. Every new identity has two keys. One is Ed25519, the signature you know today. The other is ML-DSA, which is built to hold up against quantum computers. So tool calls, grants, job cards, reasoned actions and robot credentials now carry two signatures by default, and the checks ask for both. These records still carry one Ed25519 signature: budgets, pacing and reputation records, audit exports, outcome records, capabilities, media provenance and authority states.
 
 Also new in 5.0.0:
 

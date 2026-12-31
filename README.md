@@ -411,7 +411,7 @@ AI agents are making real-world API calls with **ZERO cryptographic proof** of:
 - **Data Integrity proofs** (`eddsa-jcs-2022` cryptosuite, no JOSE/JWS dependency)
 - **Decentralized Identifiers** (`did:web`, `did:webvh`, `did:key`)
 - **Multikey verification methods** (algorithm-agnostic, post-quantum ready)
-- **Post-quantum by default** (two proofs on every credential an agent signs: `eddsa-jcs-2022` + `mldsa44-jcs-2024`, with `slhdsa128-jcs-2024` as an optional third)
+- **Post-quantum by default** (two proofs on every tool call and grant an agent signs: `eddsa-jcs-2022` + `mldsa44-jcs-2024`, with `slhdsa128-jcs-2024` as an optional third)
 - **Human-readable JSON** (proof attaches as a sibling object, no Base64-wrapped opaque payload)
 - **Framework-agnostic** (works with MCP, LangChain, CrewAI, AutoGPT, AutoGen, Vertex AI)
 - **Cross-language interop** (Python, TypeScript, Go, byte-identical canonical form)
@@ -1069,7 +1069,7 @@ Works with all major AI frameworks out-of-the-box:
 - **Reputation Scoring**: track agent behavior over time
 - **Revocation Registry**: revoke a single credential with a status list, or a whole DID with the registry
 - **Redis Caching**: production-scale verification, and one replay store shared by every replica (`VOUCH_REPLAY_STORE=redis://...`)
-- **Post-quantum by default**: every credential an agent signs or delegates carries an `eddsa-jcs-2022` proof and an `mldsa44-jcs-2024` proof, in line with NIST CNSA 2.0 / NSM-10 migration timelines. An SLH-DSA proof (`slhdsa128-jcs-2024`, FIPS 205) can join the set, ML-DSA-65 is an option, and a verifier can name the suites it requires with `credential.requireSuites` in its policy file
+- **Post-quantum by default**: every tool call an agent signs and every grant it gives carries an `eddsa-jcs-2022` proof and an `mldsa44-jcs-2024` proof, in line with NIST CNSA 2.0 / NSM-10 migration timelines. An SLH-DSA proof (`slhdsa128-jcs-2024`, FIPS 205) can join the set, ML-DSA-65 is an option, and a verifier can name the suites it requires with `credential.requireSuites` in its policy file
 
 ### Post-Quantum Example
 
