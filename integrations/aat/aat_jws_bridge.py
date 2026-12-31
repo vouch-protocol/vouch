@@ -276,12 +276,12 @@ class AatVouchBridge:
         return _require_aware_utc(self._base_clock(), "clock()").replace(microsecond=0)
 
     def _replay_refusal(
-        self, pop_jti: str, pop_iat: int, moment: int, holder: str
+        self, pop_jti: str, pop_iat: int, moment: int, holder: str, tree: str
     ) -> Optional[str]:
         """Why this PoP must be refused as a replay (step 7i), or None."""
         store = self._replay_store
         if isinstance(store, PopReplayStore):
-            return store.check(pop_jti, pop_iat, moment, self.params.pop_window, holder)
+            return store.check(pop_jti, pop_iat, moment, self.params.pop_window, holder, tree)
         if pop_jti in store:
             return f"replayed PoP jti: {pop_jti!r}"
         return None
@@ -471,6 +471,7 @@ class AatVouchBridge:
             aat_res.pop_claims.get("iat") if isinstance(aat_res.pop_claims, Mapping) else None
         )
         holder = jwk_thumbprint(aat_res.leaf.cnf_jwk)
+        tree = PopReplayStore.tree_of(aat_res.root.iss, aat_res.root.jti)
         pop_iat = (
             pop_iat_value
             if isinstance(pop_iat_value, int) and not isinstance(pop_iat_value, bool)
@@ -489,7 +490,7 @@ class AatVouchBridge:
             try:
                 # Step 7i replay check BEFORE spending a Vouch Protocol job slot.
                 refused = (
-                    self._replay_refusal(pop_jti, pop_iat, moment, holder)
+                    self._replay_refusal(pop_jti, pop_iat, moment, holder, tree)
                     if self.policy.track_pop_jti
                     else None
                 )
@@ -585,7 +586,7 @@ class AatVouchBridge:
                     store = self._replay_store
                     if isinstance(store, PopReplayStore):
                         late = store.remember(
-                            pop_jti, pop_iat, moment, self.params.pop_window, holder
+                            pop_jti, pop_iat, moment, self.params.pop_window, holder, tree
                         )
                         if late is not None:
                             # Another bridge sharing the store took it first.

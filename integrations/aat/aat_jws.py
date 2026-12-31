@@ -73,6 +73,7 @@ __all__ = [
     "DEFAULT_POP_WINDOW",
     "DEFAULT_MAX_POP_JTIS",
     "DEFAULT_MAX_POP_JTIS_PER_HOLDER",
+    "DEFAULT_MAX_POP_JTIS_PER_TREE",
     "MAX_JSON_DEPTH",
     "PopReplayStore",
     "JsonNumber",
@@ -109,6 +110,7 @@ DEFAULT_MAX_CHAIN_SIZE = 262144
 DEFAULT_POP_WINDOW = 30
 DEFAULT_MAX_POP_JTIS = 100_000
 DEFAULT_MAX_POP_JTIS_PER_HOLDER = 1_000
+DEFAULT_MAX_POP_JTIS_PER_TREE = 10_000
 MAX_JSON_DEPTH = 128
 
 # Any exact finite IEEE-754 double decimal expansion has at most ~1075 digits
@@ -138,18 +140,19 @@ _DEFAULT_REPLAY_LOCK = threading.Lock()
 
 class PopReplayStore(MutableSet[str]):
     """The PoP ``jti`` values seen, each kept only while its PoP could still
-    be accepted, never more than ``max_entries`` at once and never more than
-    ``max_per_holder`` for one holder (the key a leaf token names in
-    ``cnf.jwk``).
+    be accepted. At most ``max_entries`` are kept at once, at most
+    ``max_per_tree`` for one delegation tree (all tokens derived from one
+    root token: its ``iss`` and ``jti``), and at most ``max_per_holder`` for
+    one holder (the key a leaf token names in ``cnf.jwk``).
 
     A PoP is accepted only while its ``iat`` is within the PoP window of the
     current time, so a ``jti`` is forgotten once that window has passed. A
     PoP dated at or before the newest ``iat`` forgotten so far is refused,
-    because its ``jti`` may have been forgotten. When the store, or one
-    holder's share of it, is full of PoPs that could still be accepted, a
-    new one (of that holder) is refused: nothing still needed is ever
-    forgotten to make room. So a holder that sends PoPs as fast as it can
-    is refused on its own, and other holders go on.
+    because its ``jti`` may have been forgotten. When the store, a tree's
+    share or a holder's share is full of PoPs that could still be accepted,
+    a new one there is refused: nothing still needed is ever forgotten to
+    make room. Making fresh keys and delegating to them never gets past the
+    tree's share, so PoPs under other root tokens go on.
 
     The store is kept in memory: a restart, or a second worker process,
     starts with an empty one. Give every worker the same object (one
@@ -163,17 +166,23 @@ class PopReplayStore(MutableSet[str]):
         self,
         max_entries: int = DEFAULT_MAX_POP_JTIS,
         max_per_holder: int = DEFAULT_MAX_POP_JTIS_PER_HOLDER,
+        max_per_tree: int = DEFAULT_MAX_POP_JTIS_PER_TREE,
     ) -> None:
-        for name, value in (("max_entries", max_entries), ("max_per_holder", max_per_holder)):
+        for name, value in (
+            ("max_entries", max_entries),
+            ("max_per_holder", max_per_holder),
+            ("max_per_tree", max_per_tree),
+        ):
             if isinstance(value, bool) or not isinstance(value, int) or value < 1:
                 raise ValueError(f"{name} must be a positive whole number")
         self.max_entries = max_entries
         self.max_per_holder = max_per_holder
+        self.max_per_tree = max_per_tree
         # jti -> the iat of its PoP (None: added as a plain set member).
         self._iat: Dict[str, Optional[int]] = {}
-        # jti -> the holder it counts against, and how many each holder has.
-        self._holder_of: Dict[str, str] = {}
-        self._per_holder: Dict[str, int] = {}
+        # jti -> the shares it counts against, and how many each share has.
+        self._shares_of: Dict[str, Tuple[Tuple[str, str], ...]] = {}
+        self._count: Dict[Tuple[str, str], int] = {}
         # (iat, jti), oldest first, for the jti values that expire.
         self._order: List[Tuple[int, str]] = []
         self._forgotten_upto: Optional[int] = None
@@ -202,17 +211,26 @@ class PopReplayStore(MutableSet[str]):
     def held_by(self, holder: str) -> int:
         """How many PoPs of ``holder`` are kept."""
         with self._lock:
-            return self._per_holder.get(holder, 0)
+            return self._count.get(("holder", holder), 0)
+
+    def held_in_tree(self, tree: str) -> int:
+        """How many PoPs under the root token ``tree`` (``tree_of``) are kept."""
+        with self._lock:
+            return self._count.get(("tree", tree), 0)
+
+    @staticmethod
+    def tree_of(root_iss: str, root_jti: str) -> str:
+        """The name of the delegation tree under one root token."""
+        return json.dumps([root_iss, root_jti], separators=(",", ":"))
 
     def _drop(self, jti: str) -> None:
         self._iat.pop(jti, None)
-        holder = self._holder_of.pop(jti, None)
-        if holder is not None:
-            left = self._per_holder[holder] - 1
+        for share in self._shares_of.pop(jti, ()):
+            left = self._count[share] - 1
             if left:
-                self._per_holder[holder] = left
+                self._count[share] = left
             else:
-                del self._per_holder[holder]
+                del self._count[share]
 
     def _forget_expired(self, moment: int, window: int) -> None:
         while self._order and self._order[0][0] + window < moment:
@@ -223,43 +241,50 @@ class PopReplayStore(MutableSet[str]):
                 self._forgotten_upto = iat
 
     def check(
-        self, jti: str, iat: int, moment: int, window: int, holder: str = ""
+        self, jti: str, iat: int, moment: int, window: int, holder: str = "", tree: str = ""
     ) -> Optional[str]:
-        """Why a PoP with this ``jti`` and ``iat``, of ``holder``, must be
-        refused at ``moment`` (unix seconds), or None when it may be
-        accepted. Nothing is recorded."""
+        """Why a PoP with this ``jti`` and ``iat``, of ``holder`` under the
+        root token ``tree``, must be refused at ``moment`` (unix seconds), or
+        None when it may be accepted. Nothing is recorded."""
         with self._lock:
-            return self._check_locked(jti, iat, moment, window, holder)
+            return self._check_locked(jti, iat, moment, window, holder, tree)
 
     def _check_locked(
-        self, jti: str, iat: int, moment: int, window: int, holder: str
+        self, jti: str, iat: int, moment: int, window: int, holder: str, tree: str
     ) -> Optional[str]:
         self._forget_expired(moment, window)
         if jti in self._iat:
             return f"replayed PoP jti: {jti!r}"
         if self._forgotten_upto is not None and iat <= self._forgotten_upto:
             return "PoP is too old to be checked for replay"
-        if self._per_holder.get(holder, 0) >= self.max_per_holder:
+        if self._count.get(("holder", holder), 0) >= self.max_per_holder:
             return (
                 "this holder has too many PoPs still in their window; "
                 "try again once older ones have expired"
+            )
+        if self._count.get(("tree", tree), 0) >= self.max_per_tree:
+            return (
+                "the tokens under this root token have too many PoPs still in their "
+                "window; try again once older ones have expired"
             )
         if len(self._iat) >= self.max_entries:
             return "PoP replay store is full; try again once older PoPs have expired"
         return None
 
     def remember(
-        self, jti: str, iat: int, moment: int, window: int, holder: str = ""
+        self, jti: str, iat: int, moment: int, window: int, holder: str = "", tree: str = ""
     ) -> Optional[str]:
         """Check the PoP as ``check`` does and, when it may be accepted,
-        record its ``jti`` against ``holder`` until its PoP window has
-        passed. Returns the reason for a refusal, or None."""
+        record its ``jti`` against ``holder`` and ``tree`` until its PoP
+        window has passed. Returns the reason for a refusal, or None."""
         with self._lock:
-            reason = self._check_locked(jti, iat, moment, window, holder)
+            reason = self._check_locked(jti, iat, moment, window, holder, tree)
             if reason is None:
+                shares = (("holder", holder), ("tree", tree))
                 self._iat[jti] = iat
-                self._holder_of[jti] = holder
-                self._per_holder[holder] = self._per_holder.get(holder, 0) + 1
+                self._shares_of[jti] = shares
+                for share in shares:
+                    self._count[share] = self._count.get(share, 0) + 1
                 heapq.heappush(self._order, (iat, jti))
             return reason
 
@@ -2312,8 +2337,14 @@ def verify_presentation(
         lock = replay_lock if replay_lock is not None else _DEFAULT_REPLAY_LOCK
         with lock:
             if isinstance(replay_store, PopReplayStore):
+                root_token = verified_tokens[0]
                 refused = replay_store.remember(
-                    pop_jti, pop_iat, moment, cfg.pop_window, jwk_thumbprint(leaf_holder_jwk)
+                    pop_jti,
+                    pop_iat,
+                    moment,
+                    cfg.pop_window,
+                    jwk_thumbprint(leaf_holder_jwk),
+                    PopReplayStore.tree_of(root_token.iss, root_token.jti),
                 )
                 if refused is not None:
                     return deny("7i", refused)

@@ -337,3 +337,79 @@ def test_verify_presentation_counts_each_holder_on_its_own():
         **kw,
     )
     assert not res.allowed and res.step == "7i"
+
+
+# ---------------------------------------------------------------------------
+# A whole delegation tree shares one share
+# ---------------------------------------------------------------------------
+
+
+def test_fresh_delegated_keys_never_get_past_the_trees_share():
+    root_priv = Ed25519PrivateKey.generate()
+    iss = "https://auth.example.com"
+    anchor = TrustAnchor(iss=iss, jwk=ed25519_public_jwk(root_priv))
+    tools = {"crm_lookup": {"customer_id": {"constraint_type": "wildcard"}}}
+
+    def root_for(holder: Ed25519PrivateKey) -> str:
+        return mint_root_token(
+            root_priv,
+            iss=iss,
+            holder_jwk=ed25519_public_jwk(holder),
+            tools=tools,
+            iat=NOW - 60,
+            exp=NOW + 7200,
+            del_max_depth=2,
+        )
+
+    store = PopReplayStore(max_entries=1_000, max_per_holder=5, max_per_tree=20)
+    kw: Dict[str, Any] = {"trust_anchors": [anchor], "tool": "crm_lookup", "now": NOW}
+
+    def present(chain: list, priv: Ed25519PrivateKey, customer: str):
+        pop = sign_pop_jwt(
+            chain[-1], priv, tool="crm_lookup", args={"customer_id": customer}, iat=NOW
+        )
+        args = json.dumps({"customer_id": customer})
+        return verify_presentation(chain, pop, args_json=args, replay_store=store, **kw)
+
+    # A delegator makes ten fresh keys offline and delegates to each.
+    delegator = Ed25519PrivateKey.generate()
+    tree_root = root_for(delegator)
+    accepted = 0
+    for k in range(10):
+        fresh = Ed25519PrivateKey.generate()
+        leaf = derive_token(
+            tree_root,
+            delegator,
+            holder_jwk=ed25519_public_jwk(fresh),
+            tools=tools,
+            iat=NOW - 30,
+            exp=NOW + 7000,
+            del_max_depth=1,
+        )
+        for n in range(5):
+            res = present([tree_root, leaf], fresh, f"d{k}-{n}")
+            if res.allowed:
+                accepted += 1
+            else:
+                assert res.step == "7i"
+    assert accepted == 20
+    tree = PopReplayStore.tree_of(iss, json.loads(_payload(tree_root))["jti"])
+    assert store.held_in_tree(tree) == 20
+
+    # An unrelated holder, under a root token of its own, still passes.
+    honest = Ed25519PrivateKey.generate()
+    honest_root = root_for(honest)
+    for n in range(5):
+        assert present([honest_root], honest, f"h{n}").allowed
+
+
+def _payload(compact: str) -> str:
+    import base64
+
+    part = compact.split(".")[1]
+    return base64.urlsafe_b64decode(part + "=" * (-len(part) % 4)).decode("utf-8")
+
+
+def test_the_tree_share_must_be_a_positive_whole_number():
+    with pytest.raises(ValueError):
+        PopReplayStore(max_per_tree=0)
