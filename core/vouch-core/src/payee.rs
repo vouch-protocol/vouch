@@ -140,7 +140,7 @@ fn is_space(c: char) -> bool {
     in_set(letters::SPACES, c)
 }
 
-fn is_mark(c: char) -> bool {
+pub(crate) fn is_mark(c: char) -> bool {
     in_set(letters::MARKS, c)
 }
 
@@ -869,7 +869,7 @@ fn adapt(delta: i128, first: bool, count: i128) -> i128 {
 
 /// Punycode of a label with at least one non-ASCII character. `None` only if
 /// a step would go below zero, which Python never meets either.
-fn punycode_encode(text: &[char]) -> Option<String> {
+pub(crate) fn punycode_encode(text: &[char]) -> Option<String> {
     let base: String = text.iter().filter(|c| c.is_ascii()).collect();
     let mut extended: Vec<char> = text.iter().copied().filter(|c| !c.is_ascii()).collect();
     extended.sort_unstable();
@@ -929,7 +929,7 @@ fn punycode_encode(text: &[char]) -> Option<String> {
 
 /// Code points of a Punycode text, or `None` where Python raises. They may
 /// hold a surrogate, which the caller refuses.
-fn punycode_decode(text: &str) -> Option<Vec<u32>> {
+pub(crate) fn punycode_decode(text: &str) -> Option<Vec<u32>> {
     let (base, extended) = match text.rfind('-') {
         Some(p) => (&text[..p], &text[p + 1..]),
         None => ("", text),

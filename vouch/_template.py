@@ -166,6 +166,23 @@ def _placed(value: str, name: str, template: str, before: str, after: str, last:
     return value
 
 
+def folded_name(name: str) -> str:
+    """A name without its letter case. It goes through small, capital and
+    small letters, as some letters have more than one form of each: the long s
+    (U+017F) is an s, and the Kelvin sign (U+212A) is a k. An i is an i with a
+    dot or without one, as some readers take them."""
+    name = name.replace("\u0130", "i").replace("\u0131", "i")
+    return name.lower().upper().lower()
+
+
+def other_spelling(name: str, held: Iterable[str]) -> Optional[str]:
+    """A name in ``held`` that differs from ``name`` only in letter case, or
+    None. Many readers take the two for one, so what is checked and what a
+    route reads could be two different values."""
+    folded = folded_name(name)
+    return next((other for other in held if other != name and folded_name(other) == folded), None)
+
+
 #: Why a call to a tool whose template names none of its arguments is refused.
 NAMES_NO_ARGUMENT = "the resource template names none of the tool's arguments"
 
@@ -275,7 +292,9 @@ __all__ = [
     "field_names",
     "field_text",
     "fill_template",
+    "folded_name",
     "fixed_resource_problem",
     "names_no_argument",
+    "other_spelling",
     "plain_number",
 ]

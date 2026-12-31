@@ -69,8 +69,23 @@ def row(listed, name):
     return next(r for r in listed["features"] if r["id"] == name)
 
 
-# A row whose Go name is still to come, for the tests that change such a cell.
-GO_MISSING = next(r["id"] for r in LISTED["features"] if "missing" in r["names"]["go"])
+# A cell whose name is still to come, in any language, for the tests that change
+# such a cell. When every language has every feature there is none, and those
+# tests have nothing to change.
+_STILL_TO_COME = next(
+    (
+        (r["id"], lang)
+        for r in LISTED["features"]
+        for lang in check.LANGUAGES
+        if isinstance(r["names"].get(lang), dict) and "missing" in r["names"][lang]
+    ),
+    None,
+)
+needs_a_cell_to_come = pytest.mark.skipif(
+    _STILL_TO_COME is None, reason="every language has every feature"
+)
+MISSING_ROW, MISSING_LANG = _STILL_TO_COME or ("", "go")
+MISSING_LABEL = check.LANGUAGES[MISSING_LANG]
 
 
 def only(found, *words):
@@ -293,10 +308,11 @@ def test_a_reason_must_be_a_real_one(listed, reason):
     only(problems(listed), '"replay.redis" for C++ gives', "reason")
 
 
+@needs_a_cell_to_come
 @pytest.mark.parametrize("word", ["", "planned for March", "wave 3", None])
 def test_missing_takes_two_words_and_no_date(listed, word):
-    row(listed, GO_MISSING)["names"]["go"] = {"missing": word}
-    only(problems(listed), '"planned" or "being built" for Go', "no date")
+    row(listed, MISSING_ROW)["names"][MISSING_LANG] = {"missing": word}
+    only(problems(listed), f'"planned" or "being built" for {MISSING_LABEL}', "no date")
 
 
 @pytest.mark.parametrize("cell", [{"name": None}, {"name": ""}, {}, [], "", {"today": "guard"}])
@@ -305,12 +321,13 @@ def test_an_empty_answer_is_no_answer(listed, cell):
     assert len(problems(listed)) == 1
 
 
+@needs_a_cell_to_come
 def test_a_cell_says_one_thing(listed):
-    row(listed, GO_MISSING)["names"]["go"] = {
+    row(listed, MISSING_ROW)["names"][MISSING_LANG] = {
         "missing": "planned",
         "cannot": "A real reason, for now.",
     }
-    only(problems(listed), "must give Go one thing")
+    only(problems(listed), f"must give {MISSING_LABEL} one thing")
 
 
 def test_ids_are_unique_and_every_row_says_what_it_is(listed):
@@ -387,8 +404,11 @@ def test_the_number_on_main_is_read_from_git(tmp_path, monkeypatch):
     assert check.missing_on_main() == 5
 
 
+@needs_a_cell_to_come
 def test_one_less_missing_lowers_the_number(listed):
-    row(listed, GO_MISSING)["names"]["go"] = {"cannot": "This is a real reason, for this test."}
+    row(listed, MISSING_ROW)["names"][MISSING_LANG] = {
+        "cannot": "This is a real reason, for this test."
+    }
     only(problems(listed), "--write")
     check.tidy(listed, FOUND, UNIFFI)
     assert listed["mayBeMissing"] == LISTED["mayBeMissing"] - 1
@@ -396,9 +416,14 @@ def test_one_less_missing_lowers_the_number(listed):
 
 
 def test_a_name_that_was_waited_for_is_filled_in(add_to, listed):
-    until_then = "Vouch.reasoningRules(_:)"
+    # The name Swift has for it today, if it has one, is what it uses until then.
+    today = row(listed, "policy.call_resource")["names"]["swift"]
+    until_then = today if isinstance(today, str) else "Vouch.reasoningRules(_:)"
     waiting = {"missing": "being built", "as": "Vouch.twice", "today": until_then}
-    row(listed, "guard.http")["names"]["swift"] = waiting
+    row(listed, "policy.call_resource")["names"]["swift"] = waiting
+    if isinstance(today, str):
+        # The cell was filled, so waiting for it is one more missing entry.
+        listed["mayBeMissing"] += 1
     assert problems(listed) == []
     add_to(
         "sdks/swift/Sources/VouchCore/Vouch.swift",
@@ -411,8 +436,11 @@ def test_a_name_that_was_waited_for_is_filled_in(add_to, listed):
         "--write",
     )
     check.tidy(listed, {**FOUND, "swift": names.read("swift")}, UNIFFI)
-    assert row(listed, "guard.http")["names"]["swift"] == "Vouch.twice(_:)"
-    assert row(listed, "guard.http")["also"][-1] == "reasoningRules"
+    assert row(listed, "policy.call_resource")["names"]["swift"] == "Vouch.twice(_:)"
+    # The name used until then stays findable, under "also".
+    assert row(listed, "policy.call_resource")["also"][-1] == (
+        "Guard.callResource" if isinstance(today, str) else "reasoningRules"
+    )
     assert found_now(listed, "swift") == []
 
 

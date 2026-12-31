@@ -105,6 +105,8 @@ use vouch_core::sdk::HasuraWebhook as _;
 #[cfg(feature = "sdk")]
 use vouch_core::sdk::HeartbeatSession as _;
 #[cfg(feature = "sdk")]
+use vouch_core::sdk::HttpGuard as _;
+#[cfg(feature = "sdk")]
 use vouch_core::sdk::MemoryReplayStore as _;
 #[cfg(feature = "sdk")]
 use vouch_core::sdk::ReputationEngine as _;

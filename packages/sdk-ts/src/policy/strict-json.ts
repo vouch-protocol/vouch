@@ -85,13 +85,20 @@ export function hasLoneSurrogate(text: string): boolean {
 /**
  * Parse `text` as strict JSON.
  *
+ * `asServers` is for a request's body, where only the amount matters: it takes
+ * what the servers' own readers take elsewhere in it, a number too large to be
+ * finite (as Infinity) and half of a surrogate pair, and it nests to `depth`.
+ *
  * @returns the document and the problems found inside it (duplicate keys,
  *   numbers too large to be finite).
  * @throws JsonSyntaxError the text is not JSON (or holds a lone surrogate or
  *   an integer longer than 4,300 digits).
  * @throws JsonTooDeepError it nests more than 64 levels.
  */
-export function parseStrictJson(text: string): { document: unknown; problems: Problem[] } {
+export function parseStrictJson(
+  text: string,
+  { asServers = false, depth: most = MAX_DEPTH }: { asServers?: boolean; depth?: number } = {},
+): { document: unknown; problems: Problem[] } {
   let i = 0;
   const problems: Problem[] = [];
   let lastDecimal = false;
@@ -133,7 +140,7 @@ export function parseStrictJson(text: string): { document: unknown; problems: Pr
       out += ch;
       i++;
     }
-    if (hasLoneSurrogate(out)) fail('lone surrogate');
+    if (!asServers && hasLoneSurrogate(out)) fail('lone surrogate');
     return out;
   };
 
@@ -145,7 +152,7 @@ export function parseStrictJson(text: string): { document: unknown; problems: Pr
     lastDecimal = Boolean(m![2] || m![3]);
     if (!m![2] && !m![3] && m![1].length > MAX_INT_DIGITS) fail('integer too long');
     const value = Number(raw);
-    if (!Number.isFinite(value)) {
+    if (!asServers && !Number.isFinite(value)) {
       problems.push([pointer || '/', 'NaN and Infinity are not allowed']);
       return Number.NaN;
     }
@@ -156,7 +163,7 @@ export function parseStrictJson(text: string): { document: unknown; problems: Pr
     ws();
     const ch = text[i];
     if (ch === '{' || ch === '[') {
-      if (depth + 1 > MAX_DEPTH) throw new JsonTooDeepError();
+      if (depth + 1 > most) throw new JsonTooDeepError();
     }
     if (ch === '{') {
       i++;

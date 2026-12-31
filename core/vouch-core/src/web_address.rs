@@ -191,7 +191,7 @@ pub(crate) fn shown(text: &str) -> Option<String> {
 /// digit, `-`, `.`, `_` or `~` is written plain. A `%` that starts no escape
 /// becomes `%25`. Any other character than those and `!$&()*+,;=:@/` (and `?`
 /// in a query) is written as the escapes of its UTF-8 bytes.
-fn url_text(text: &str, query: bool) -> String {
+pub(crate) fn url_text(text: &str, query: bool) -> String {
     let raw = text.as_bytes();
     let mut out = String::with_capacity(text.len());
     let mut at = 0;
