@@ -66,7 +66,7 @@
   font-size: 0.8rem;
   line-height: 1.5;
   color: rgb(var(--color-ink));
-  word-break: break-all;
+  overflow-wrap: anywhere;
   display: flex;
   flex-direction: column;
 }
@@ -152,7 +152,7 @@
   font-family: var(--font-mono, ui-monospace, monospace);
   font-size: 0.8rem;
   color: rgb(var(--color-ink-soft));
-  word-break: break-all;
+  overflow-wrap: anywhere;
   line-height: 1.55;
 }
 

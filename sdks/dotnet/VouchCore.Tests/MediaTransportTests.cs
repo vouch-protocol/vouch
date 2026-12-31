@@ -68,7 +68,7 @@ public class MediaTransportTests
                 Assert.Equal((string)c["markedDigest"]!, VouchMedia.ComputeFileDigest(data));
             }
         }
-        Assert.Equal(81, count);
+        Assert.Equal(100, count);
     }
 
     private static (byte[] Seed, string SeedB64, string Did) Agent()

@@ -342,6 +342,10 @@ public enum VouchTools {
     }
 
     public static func toolDigest(_ m: Members) throws -> Members { try run("toolDigest", m, false) }
+
+    /// Whether a set of tools can read private data, take in strange text and send things out
+    /// ("capabilities", or a "credential": the JSON text of a credential, a grant or a grant chain).
+    /// Throws when the credential cannot be read in full, or names nothing.
     public static func analyzeTrifecta(_ m: Members) throws -> Members { try run("trifecta", m, false) }
 
     /// Find private keys in a text. The answer never holds a letter of a key.
