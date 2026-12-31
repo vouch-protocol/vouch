@@ -1121,7 +1121,11 @@ class BudgetVerifier:
                 held = _Totals(self._key, text, moment)
                 fresh.count, fresh.keep_until = held.count, held.keep_until
             except limit_store.LimitRecordError:
-                pass  # a record that cannot be read is replaced as well
+                # A record that cannot be read is replaced as well. Its number
+                # is not known, so the new one counts on from the time in
+                # seconds: more than any number a record gets one change at a
+                # time.
+                fresh.count = max(0, int(fresh.at.timestamp()))
             written, keep = fresh.written(self._ends)
             return written, keep, None
 

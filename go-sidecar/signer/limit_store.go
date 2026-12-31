@@ -5,6 +5,7 @@ import (
 	"errors"
 	"math/rand/v2"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -146,14 +147,21 @@ func (s *MemoryLimitStore) Swap(key string, oldText *string, newText string, kee
 }
 
 // FileLimitStore keeps the records in one file, so they survive a restart.
-// Several programs on one computer can share the file (Python keeps its own
-// database file, so give it another one). The reading, the locking and the
+// Several programs on one computer can share the file, in every language,
+// Python too. The reading, the locking and the
 // writing are the core's. A file that cannot be read is an error, which a
 // limit answers with a refusal.
-// A program keeps to the file it used: one that went away, or a folder put in
-// its folder's place, is refused. On Windows the owner and
+// A program keeps to the file it used: one that went away, another file or
+// folder put in its place, or one in which a count is missing or went back,
+// is refused. On Windows the owner and
 // access list are checked, and a new file is for your user alone.
-type FileLimitStore struct{ path string }
+// A change waits up to ten seconds for another program that is changing the
+// file (see WithWaitSeconds), and then fails, writing nothing, which a limit
+// answers with a refusal.
+type FileLimitStore struct {
+	path string
+	wait *float64
+}
 
 // NewFileLimitStore keeps the records in the file at path. Give the full path:
 // a short name would start at zero in another folder.
@@ -166,6 +174,15 @@ func NewFileLimitStore(path string) (*FileLimitStore, error) {
 
 // Path is the file.
 func (s *FileLimitStore) Path() string { return s.path }
+
+// WithWaitSeconds gives a store on the same file whose changes wait up to
+// seconds (from 0 to 86400) for another program. New in 5.1.0.
+func (s *FileLimitStore) WithWaitSeconds(seconds float64) (*FileLimitStore, error) {
+	if !(seconds >= 0 && seconds <= 86400) {
+		return nil, errors.New(`vouch: "waitSeconds" must be a number of seconds, from 0 to 86400`)
+	}
+	return &FileLimitStore{path: s.path, wait: &seconds}, nil
+}
 
 // Read implements LimitStore.
 func (s *FileLimitStore) Read(key string) (*string, error) {
@@ -181,7 +198,12 @@ func (s *FileLimitStore) Swap(key string, oldText *string, newText string, _ tim
 	var out struct {
 		Swapped bool `json:"swapped"`
 	}
-	err := limitsCall(map[string]any{"fn": "limits.fileSwap", "path": s.path, "key": key, "old": oldText, "new": newText}, &out)
+	request := map[string]any{"fn": "limits.fileSwap", "path": s.path, "key": key, "old": oldText, "new": newText}
+	if s.wait != nil {
+		// As a number written out, since a request holds no fractions otherwise.
+		request["waitSeconds"] = json.Number(strconv.FormatFloat(*s.wait, 'g', -1, 64))
+	}
+	err := limitsCall(request, &out)
 	return out.Swapped && err == nil, err
 }
 

@@ -192,26 +192,37 @@ def save(connection: Mapping[str, Any], name: Optional[str] = None) -> str:
     Raises:
       ConnectError: another server has that name, or the file cannot be written.
     """
-    from vouch.policy._edit import one_at_a_time, replace_text
+    from vouch.policy._edit import in_turns
 
     try:
-        os.makedirs(folder(), mode=0o700, exist_ok=True)
-        with one_at_a_time(file_of("any")):
-            if name is None:
-                name = name_of(connection) or _free_name(connection["target"])
-            elif not is_name(name):
-                raise ConnectError("a name has letters, digits, - and _ only, 64 at the most")
-            elif os.path.lexists(file_of(name)) and where(_held(name)) != where(connection):
-                raise ConnectError(
-                    f"{name} is another server already. Give this one another --name, or delete "
-                    f"{file_of(name)} first"
-                )
-            text = json.dumps({"version": 1, **connection}, indent=2, ensure_ascii=False) + "\n"
-            replace_text(file_of(name), text, private=True)
+        return in_turns(lambda: _save(connection, name))
     except PolicyError as e:
         raise ConnectError(str(e)) from None
     except OSError as e:
         raise ConnectError(f"cannot write in {folder()}: {e.strerror or e}") from None
+
+
+def _save(connection: Mapping[str, Any], name: Optional[str]) -> str:
+    from vouch.policy._edit import clear_new_files, one_at_a_time, replace_text
+
+    os.makedirs(folder(), mode=0o700, exist_ok=True)
+    with one_at_a_time(file_of("any")):
+        # Any of them may be read, to find the server or a free name.
+        for entry in os.listdir(folder()):
+            other, ending, _ = entry.partition(".json.")
+            if ending and is_name(other):
+                clear_new_files(file_of(other))
+        if name is None:
+            name = name_of(connection) or _free_name(connection["target"])
+        elif not is_name(name):
+            raise ConnectError("a name has letters, digits, - and _ only, 64 at the most")
+        elif os.path.lexists(file_of(name)) and where(_held(name)) != where(connection):
+            raise ConnectError(
+                f"{name} is another server already. Give this one another --name, or delete "
+                f"{file_of(name)} first"
+            )
+        text = json.dumps({"version": 1, **connection}, indent=2, ensure_ascii=False) + "\n"
+        replace_text(file_of(name), text, private=True)
     return name
 
 

@@ -1541,7 +1541,7 @@ const ESRCH: i32 = 3;
 
 /// This computer's name, as Node's `os.hostname()` and Python's
 /// `socket.gethostname()` give it.
-fn host_name() -> String {
+pub(crate) fn host_name() -> String {
     #[cfg(unix)]
     {
         let mut buf = [0u8; 256];
@@ -1579,7 +1579,7 @@ fn host_name() -> String {
 /// Whether no program on this computer has the number `pid`: signal 0 on
 /// Unix, OpenProcess on Windows. Where this cannot be asked, the answer is
 /// no, so the lock waits.
-fn process_ended(pid: u32) -> bool {
+pub(crate) fn process_ended(pid: u32) -> bool {
     #[cfg(unix)]
     {
         let Ok(pid) = i32::try_from(pid) else {

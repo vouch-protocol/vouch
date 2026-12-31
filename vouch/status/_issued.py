@@ -18,7 +18,7 @@ import re
 import secrets
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
-from typing import Any, Dict, Iterator, List, Optional, Tuple
+from typing import Any, ContextManager, Dict, Iterator, List, Optional, Tuple
 from urllib.parse import urlsplit
 
 from vouch import timefmt
@@ -163,8 +163,14 @@ class IssuedList:
         except (KeyError, TypeError, ValueError, StatusListError):
             return False
 
+    def one_at_a_time(self) -> ContextManager[None]:
+        """Hold the list and its record while they are read and written."""
+        from vouch.policy._edit import one_at_a_time
+
+        return one_at_a_time(self.path, self.path + RECORD)
+
     def save(self) -> None:
-        """Write the record. Call it inside ``one_at_a_time(self.path)``."""
+        """Write the record. Call it inside :meth:`one_at_a_time`."""
         from vouch.policy._edit import replace_text
 
         now = datetime.now(timezone.utc) - timedelta(days=1)

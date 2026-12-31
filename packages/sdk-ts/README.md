@@ -906,7 +906,7 @@ New in 6.0.0. Give an agent a spending budget, keep its total across a restart, 
 
 Start with `BudgetVerifier`, `FileLimitStore`, `PaceKeeper`, `ReputationEngine`, `compileTask`, `TaskGrantGuard`, `IssuingEpochs`. The guide is at https://vouch-protocol.org/help/#limits-every-language
 
-`FileLimitStore` keeps totals over a restart on Linux and macOS. It does not open on Windows, because there it cannot check who else may change the file. Use `MemoryLimitStore` there, or keep the file on Linux or macOS.
+`FileLimitStore` keeps totals over a restart on Linux, macOS and Windows (Windows is new in SDK 6.1.0). The file and its folder have to be yours alone. On Windows it reads who owns them and who may change them, through Windows PowerShell, and it makes a new file for your user only. If other users could change them, it refuses and shows the command that fixes it.
 
 Also new in 6.0.0: a signed list of an operator's devices. Start with `enrollCensusDevice` and `buildCensus`.
 

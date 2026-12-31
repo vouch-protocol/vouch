@@ -6943,7 +6943,9 @@ pub extern "C" fn vouch_identity_store(
 /// - budgets: "budget.build", "budget.mandate", "budget.payeeKey",
 /// "budget.spend", "budget.check", "budget.record", "budget.reset";
 /// - the call rate of a grant: "rate.take";
-/// - the file store of the limits: "limits.fileRead", "limits.fileSwap";
+/// - the file store of the limits: "limits.fileRead", "limits.fileSwap",
+/// "limits.fileCreate", and "limits.windowsCheck" for a package that cannot
+/// ask Windows itself;
 /// - the governor of a task: "governor.request", "governor.levels",
 /// "governor.compile", "governor.prepareCall", "governor.task",
 /// "governor.epoch", "governor.record", "governor.verifyRecord";
