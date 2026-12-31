@@ -116,8 +116,9 @@ public final class MemoryLimitStore: LimitStore, @unchecked Sendable {
 
 /// The records in one file, so they survive a restart. Several programs on one
 /// computer can share it. Give its full path. It keeps every record.
-/// A program keeps to the file it used: one that went away, or a folder put
-/// in its folder's place, is refused.
+/// A program keeps to the file it used: one that went away, another file or
+/// folder put in its place, or one in which a count is missing or went back,
+/// is refused.
 public struct FileLimitStore: LimitStore, Sendable {
     public let path: String
     /// How long a change waits for another program that is changing the file,

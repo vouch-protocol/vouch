@@ -11,13 +11,13 @@
 <li><a href="" aria-current="page">Signer</a></li></ul>
 <h1>Class Signer</h1></div>
 <section class="tsd-panel tsd-comment">
-<div class="tsd-comment tsd-typography"><p>Signs credentials with one identity's Ed25519 key, and with its ML-DSA-44
-key too for the post-quantum form. Most code uses <a href="Agent.html" class="tsd-kind-class">Agent</a> or
+<div class="tsd-comment tsd-typography"><p>Signs credentials with one identity's Ed25519 key and, by default, its
+ML-DSA key too. Most code uses <a href="AgentIdentity.html" class="tsd-kind-class">AgentIdentity</a> or
 <a href="../functions/sign.html" class="tsd-kind-function">sign</a> instead, which build a Signer for you.</p>
 </div>
 <div class="tsd-comment tsd-typography">
 <div class="tsd-tag-example">
-<h4 class="tsd-anchor-link" id="example">Example<a href="#example" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h4><pre><code class="ts"><span class="hl-3">import</span><span class="hl-1"> { </span><span class="hl-4">Signer</span><span class="hl-1">, </span><span class="hl-4">generateIdentity</span><span class="hl-1"> } </span><span class="hl-3">from</span><span class="hl-1"> </span><span class="hl-2">&#39;@vouch-protocol-official/sdk&#39;</span><span class="hl-1">;</span><br/><br/><span class="hl-5">const</span><span class="hl-1"> </span><span class="hl-6">keys</span><span class="hl-1"> = </span><span class="hl-3">await</span><span class="hl-1"> </span><span class="hl-0">generateIdentity</span><span class="hl-1">(</span><span class="hl-2">&#39;agent.example.com&#39;</span><span class="hl-1">);</span><br/><span class="hl-5">const</span><span class="hl-1"> </span><span class="hl-6">signer</span><span class="hl-1"> = </span><span class="hl-5">new</span><span class="hl-1"> </span><span class="hl-0">Signer</span><span class="hl-1">({ </span><span class="hl-4">privateKey:</span><span class="hl-1"> </span><span class="hl-4">keys</span><span class="hl-1">.</span><span class="hl-4">privateKeyJwk</span><span class="hl-1">, </span><span class="hl-4">did:</span><span class="hl-1"> </span><span class="hl-4">keys</span><span class="hl-1">.</span><span class="hl-4">did</span><span class="hl-1">! });</span><br/><span class="hl-5">const</span><span class="hl-1"> </span><span class="hl-6">credential</span><span class="hl-1"> = </span><span class="hl-3">await</span><span class="hl-1"> </span><span class="hl-4">signer</span><span class="hl-1">.</span><span class="hl-0">sign</span><span class="hl-1">({</span><br/><span class="hl-1">  </span><span class="hl-4">intent:</span><span class="hl-1"> { </span><span class="hl-4">action:</span><span class="hl-1"> </span><span class="hl-2">&#39;read&#39;</span><span class="hl-1">, </span><span class="hl-4">target:</span><span class="hl-1"> </span><span class="hl-2">&#39;inbox&#39;</span><span class="hl-1">, </span><span class="hl-4">resource:</span><span class="hl-1"> </span><span class="hl-2">&#39;mail/inbox&#39;</span><span class="hl-1"> },</span><br/><span class="hl-1">});</span><br/><span class="hl-4">console</span><span class="hl-1">.</span><span class="hl-0">log</span><span class="hl-1">(</span><span class="hl-4">credential</span><span class="hl-1">.</span><span class="hl-4">issuer</span><span class="hl-1">); </span><span class="hl-7">// did:web:agent.example.com</span>
+<h4 class="tsd-anchor-link" id="example">Example<a href="#example" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h4><pre><code class="ts"><span class="hl-3">import</span><span class="hl-1"> { </span><span class="hl-4">Signer</span><span class="hl-1">, </span><span class="hl-4">generateIdentity</span><span class="hl-1"> } </span><span class="hl-3">from</span><span class="hl-1"> </span><span class="hl-2">&#39;@vouch-protocol-official/sdk&#39;</span><span class="hl-1">;</span><br/><br/><span class="hl-5">const</span><span class="hl-1"> </span><span class="hl-6">keys</span><span class="hl-1"> = </span><span class="hl-3">await</span><span class="hl-1"> </span><span class="hl-0">generateIdentity</span><span class="hl-1">(</span><span class="hl-2">&#39;agent.example.com&#39;</span><span class="hl-1">);</span><br/><span class="hl-5">const</span><span class="hl-1"> </span><span class="hl-6">signer</span><span class="hl-1"> = </span><span class="hl-4">Signer</span><span class="hl-1">.</span><span class="hl-0">fromKeypair</span><span class="hl-1">(</span><span class="hl-4">keys</span><span class="hl-1">);</span><br/><span class="hl-5">const</span><span class="hl-1"> </span><span class="hl-6">credential</span><span class="hl-1"> = </span><span class="hl-3">await</span><span class="hl-1"> </span><span class="hl-4">signer</span><span class="hl-1">.</span><span class="hl-0">sign</span><span class="hl-1">({</span><br/><span class="hl-1">  </span><span class="hl-4">intent:</span><span class="hl-1"> { </span><span class="hl-4">action:</span><span class="hl-1"> </span><span class="hl-2">&#39;read&#39;</span><span class="hl-1">, </span><span class="hl-4">target:</span><span class="hl-1"> </span><span class="hl-2">&#39;inbox&#39;</span><span class="hl-1">, </span><span class="hl-4">resource:</span><span class="hl-1"> </span><span class="hl-2">&#39;mail/inbox&#39;</span><span class="hl-1"> },</span><br/><span class="hl-1">});</span><br/><span class="hl-4">console</span><span class="hl-1">.</span><span class="hl-0">log</span><span class="hl-1">(</span><span class="hl-4">credential</span><span class="hl-1">.</span><span class="hl-4">issuer</span><span class="hl-1">); </span><span class="hl-7">// did:web:agent.example.com</span>
 </code><button type="button">Copy</button></pre>
 
 </div></div></section>
@@ -33,20 +33,18 @@ key too for the post-quantum form. Most code uses <a href="Agent.html" class="ts
 <section class="tsd-index-section">
 <h3 class="tsd-index-heading tsd-anchor-link" id="methods">Methods<a href="#methods" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <div class="tsd-index-list"><a href="#attachproof" class="tsd-index-link"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>attach<wbr/>Proof</span></a>
-<a href="#attachproofhybrid" class="tsd-index-link"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>attach<wbr/>Proof<wbr/>Hybrid</span></a>
 <a href="#attachproofset" class="tsd-index-link"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>attach<wbr/>Proof<wbr/>Set</span></a>
 <a href="#getdid" class="tsd-index-link"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>get<wbr/>Did</span></a>
 <a href="#getpublickeyjwk" class="tsd-index-link"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>get<wbr/>Public<wbr/>Key<wbr/>Jwk</span></a>
 <a href="#getpublickeymultikey" class="tsd-index-link"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>get<wbr/>Public<wbr/>Key<wbr/>Multikey</span></a>
-<a href="#hasmldsa44key" class="tsd-index-link"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>has<wbr/>MLDSA44<wbr/>Key</span></a>
+<a href="#hasmldsakey" class="tsd-index-link"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>has<wbr/>MLDSA<wbr/>Key</span></a>
 <a href="#hasslhdsa128key" class="tsd-index-link"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>has<wbr/>SLHDSA128<wbr/>Key</span></a>
-<a href="#publickeymldsa44" class="tsd-index-link"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>public<wbr/>Key<wbr/>MLDSA44</span></a>
-<a href="#publickeymldsa44multikey" class="tsd-index-link"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>public<wbr/>Key<wbr/>MLDSA44<wbr/>Multikey</span></a>
+<a href="#publickeymldsa" class="tsd-index-link"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>public<wbr/>Key<wbr/>MLDSA</span></a>
+<a href="#publickeymldsamultikey" class="tsd-index-link"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>public<wbr/>Key<wbr/>MLDSA<wbr/>Multikey</span></a>
 <a href="#publickeyslhdsa128" class="tsd-index-link"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>public<wbr/>Key<wbr/>SLHDSA128</span></a>
 <a href="#publickeyslhdsa128multikey" class="tsd-index-link"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>public<wbr/>Key<wbr/>SLHDSA128<wbr/>Multikey</span></a>
 <a href="#sign" class="tsd-index-link"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>sign</span></a>
 <a href="#signbytes" class="tsd-index-link"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>sign<wbr/>Bytes</span></a>
-<a href="#signhybrid" class="tsd-index-link"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>sign<wbr/>Hybrid</span></a>
 <a href="#signjson" class="tsd-index-link"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>sign<wbr/>Json</span></a>
 <a href="#signpostquantum" class="tsd-index-link"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>sign<wbr/>Post<wbr/>Quantum</span></a>
 <a href="#verificationmethodid" class="tsd-index-link"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>verification<wbr/>Method<wbr/>Id</span></a>
@@ -88,50 +86,29 @@ step of <code>sign</code>. Returns the credential with its <code>proof</code> se
 <li><span><code class="tsd-tag">Optional</code><span class="tsd-kind-parameter">opts</span>: <span class="tsd-signature-symbol">{</span> <span class="tsd-kind-property">created</span><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">Date</span> <span class="tsd-signature-symbol">}</span></span></li></ul></div>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">Record</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">,</span> <span class="tsd-signature-type">unknown</span><span class="tsd-signature-symbol">&gt;</span><span class="tsd-signature-symbol">&gt;</span></h4></div></li></ul></section>
 <section class="tsd-panel tsd-member">
-<h3 class="tsd-anchor-link" id="attachproofhybrid"><span>attach<wbr/>Proof<wbr/>Hybrid</span><a href="#attachproofhybrid" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
-<ul class="tsd-signatures">
-<li class="">
-<div class="tsd-signature tsd-anchor-link" id="attachproofhybrid-1"><span class="tsd-kind-call-signature">attachProofHybrid</span><span class="tsd-signature-symbol">(</span><br/>    <span class="tsd-kind-parameter">credential</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">Record</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">,</span> <span class="tsd-signature-type">unknown</span><span class="tsd-signature-symbol">&gt;</span><span class="tsd-signature-symbol">,</span><br/>    <span class="tsd-kind-parameter">opts</span><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-symbol">{</span><br/>        <span class="tsd-kind-property">created</span><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">Date</span><span class="tsd-signature-symbol">;</span><br/>        <span class="tsd-kind-property">ed25519VerificationMethod</span><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">;</span><br/>        <span class="tsd-kind-property">mldsa44VerificationMethod</span><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">;</span><br/>        <span class="tsd-kind-property">slhdsa128VerificationMethod</span><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">;</span><br/>        <span class="tsd-kind-property">suites</span><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">[]</span><span class="tsd-signature-symbol">;</span><br/>    <span class="tsd-signature-symbol">}</span><span class="tsd-signature-symbol">,</span><br/><span class="tsd-signature-symbol">)</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">Record</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">,</span> <span class="tsd-signature-type">unknown</span><span class="tsd-signature-symbol">&gt;</span><span class="tsd-signature-symbol">&gt;</span><a href="#attachproofhybrid-1" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></div>
-<div class="tsd-description">
-<div class="tsd-comment tsd-typography"><p>Attach a post-quantum proof SET to a pre-built credential: an
-<code>eddsa-jcs-2022</code> proof (Ed25519) and an <code>mldsa44-jcs-2024</code> proof
-(ML-DSA-44), and an <code>slhdsa128-jcs-2024</code> proof (SLH-DSA) when this
-signer holds an SLH-DSA key, each standing on its own. The post-quantum
-counterpart to <code>attachProof</code>, for custom credential types the caller
-assembles by hand. Any existing proof is replaced. Lazily generates the
-ML-DSA-44 keypair. <code>suites</code> chooses the post-quantum proofs by name, as
-<code>postQuantumSuites</code> does for signPostQuantum.</p>
-<p>The verification methods default to the signer's Ed25519 method and the
-parallel #key-2 slot (ML-DSA-44); pass them explicitly to bind the proofs
-to a different subject, for example a robot credential whose issuer is not
-the signer's DID.</p>
-<p><a href="#attachproofset" class="tsd-kind-method">Signer.attachProofSet</a> is the shared name of this call.</p>
-</div>
-<div class="tsd-parameters">
-<h4 class="tsd-parameters-title">Parameters</h4>
-<ul class="tsd-parameter-list">
-<li><span><span class="tsd-kind-parameter">credential</span>: <span class="tsd-signature-type">Record</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">,</span> <span class="tsd-signature-type">unknown</span><span class="tsd-signature-symbol">&gt;</span></span></li>
-<li><span><code class="tsd-tag">Optional</code><span class="tsd-kind-parameter">opts</span>: <span class="tsd-signature-symbol">{</span><br/>    <span class="tsd-kind-property">created</span><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">Date</span><span class="tsd-signature-symbol">;</span><br/>    <span class="tsd-kind-property">ed25519VerificationMethod</span><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">;</span><br/>    <span class="tsd-kind-property">mldsa44VerificationMethod</span><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">;</span><br/>    <span class="tsd-kind-property">slhdsa128VerificationMethod</span><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">;</span><br/>    <span class="tsd-kind-property">suites</span><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">[]</span><span class="tsd-signature-symbol">;</span><br/><span class="tsd-signature-symbol">}</span></span></li></ul></div>
-<h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">Record</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">,</span> <span class="tsd-signature-type">unknown</span><span class="tsd-signature-symbol">&gt;</span><span class="tsd-signature-symbol">&gt;</span></h4></div></li></ul></section>
-<section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="attachproofset"><span>attach<wbr/>Proof<wbr/>Set</span><a href="#attachproofset" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
 <li class="">
-<div class="tsd-signature tsd-anchor-link" id="attachproofset-1"><span class="tsd-kind-call-signature">attachProofSet</span><span class="tsd-signature-symbol">(</span><br/>    <span class="tsd-kind-parameter">credential</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">Record</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">,</span> <span class="tsd-signature-type">unknown</span><span class="tsd-signature-symbol">&gt;</span><span class="tsd-signature-symbol">,</span><br/>    <span class="tsd-kind-parameter">opts</span><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-symbol">{</span><br/>        <span class="tsd-kind-property">created</span><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">Date</span><span class="tsd-signature-symbol">;</span><br/>        <span class="tsd-kind-property">ed25519VerificationMethod</span><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">;</span><br/>        <span class="tsd-kind-property">mldsa44VerificationMethod</span><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">;</span><br/>        <span class="tsd-kind-property">slhdsa128VerificationMethod</span><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">;</span><br/>        <span class="tsd-kind-property">suites</span><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">[]</span><span class="tsd-signature-symbol">;</span><br/>    <span class="tsd-signature-symbol">}</span><span class="tsd-signature-symbol">,</span><br/><span class="tsd-signature-symbol">)</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">Record</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">,</span> <span class="tsd-signature-type">unknown</span><span class="tsd-signature-symbol">&gt;</span><span class="tsd-signature-symbol">&gt;</span><a href="#attachproofset-1" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></div>
+<div class="tsd-signature tsd-anchor-link" id="attachproofset-1"><span class="tsd-kind-call-signature">attachProofSet</span><span class="tsd-signature-symbol">(</span><br/>    <span class="tsd-kind-parameter">credential</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">Record</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">,</span> <span class="tsd-signature-type">unknown</span><span class="tsd-signature-symbol">&gt;</span><span class="tsd-signature-symbol">,</span><br/>    <span class="tsd-kind-parameter">opts</span><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-symbol">{</span><br/>        <span class="tsd-kind-property">created</span><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">Date</span><span class="tsd-signature-symbol">;</span><br/>        <span class="tsd-kind-property">ed25519VerificationMethod</span><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">;</span><br/>        <span class="tsd-kind-property">mldsaVerificationMethod</span><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">;</span><br/>        <span class="tsd-kind-property">slhdsa128VerificationMethod</span><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">;</span><br/>        <span class="tsd-kind-property">suites</span><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">[]</span><span class="tsd-signature-symbol">;</span><br/>    <span class="tsd-signature-symbol">}</span><span class="tsd-signature-symbol">,</span><br/><span class="tsd-signature-symbol">)</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">Record</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">,</span> <span class="tsd-signature-type">unknown</span><span class="tsd-signature-symbol">&gt;</span><span class="tsd-signature-symbol">&gt;</span><a href="#attachproofset-1" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></div>
 <div class="tsd-description">
-<div class="tsd-comment tsd-typography"><p>Add post-quantum signatures to a finished credential. The shared name of
-<a href="#attachproofhybrid" class="tsd-kind-method">Signer.attachProofHybrid</a>, the same in every Vouch Protocol SDK:
-it takes the same options and gives the same credential.</p>
-<p>The credential gets a proof set, one proof for each signature: Ed25519
-and ML-DSA-44, and SLH-DSA too when this signer holds an SLH-DSA key.
-<code>suites</code> picks the post-quantum ones by name, so it can ask for Ed25519
-with SLH-DSA alone. Any proof already there is replaced.</p>
+<div class="tsd-comment tsd-typography"><p>Attach a post-quantum proof SET to a pre-built credential: an
+<code>eddsa-jcs-2022</code> proof (Ed25519) and an ML-DSA proof of the key's level
+(<code>mldsa44-jcs-2024</code> or <code>mldsa65-jcs-2024</code>), and an <code>slhdsa128-jcs-2024</code>
+proof (SLH-DSA) when this signer holds an SLH-DSA key, each standing on
+its own. The post-quantum counterpart to <code>attachProof</code>, for custom
+credential types the caller assembles by hand. Any existing proof is
+replaced. <code>suites</code> chooses the post-quantum proofs by name, as
+<code>postQuantumSuites</code> does for signPostQuantum.</p>
+<p>The verification methods default to the signer's Ed25519 method and the
+parallel #key-2 slot (ML-DSA); pass them explicitly to bind the proofs
+to a different subject, for example a robot credential whose issuer is not
+the signer's DID.</p>
 </div>
 <div class="tsd-parameters">
 <h4 class="tsd-parameters-title">Parameters</h4>
 <ul class="tsd-parameter-list">
 <li><span><span class="tsd-kind-parameter">credential</span>: <span class="tsd-signature-type">Record</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">,</span> <span class="tsd-signature-type">unknown</span><span class="tsd-signature-symbol">&gt;</span></span></li>
-<li><span><code class="tsd-tag">Optional</code><span class="tsd-kind-parameter">opts</span>: <span class="tsd-signature-symbol">{</span><br/>    <span class="tsd-kind-property">created</span><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">Date</span><span class="tsd-signature-symbol">;</span><br/>    <span class="tsd-kind-property">ed25519VerificationMethod</span><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">;</span><br/>    <span class="tsd-kind-property">mldsa44VerificationMethod</span><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">;</span><br/>    <span class="tsd-kind-property">slhdsa128VerificationMethod</span><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">;</span><br/>    <span class="tsd-kind-property">suites</span><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">[]</span><span class="tsd-signature-symbol">;</span><br/><span class="tsd-signature-symbol">}</span></span></li></ul></div>
+<li><span><code class="tsd-tag">Optional</code><span class="tsd-kind-parameter">opts</span>: <span class="tsd-signature-symbol">{</span><br/>    <span class="tsd-kind-property">created</span><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">Date</span><span class="tsd-signature-symbol">;</span><br/>    <span class="tsd-kind-property">ed25519VerificationMethod</span><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">;</span><br/>    <span class="tsd-kind-property">mldsaVerificationMethod</span><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">;</span><br/>    <span class="tsd-kind-property">slhdsa128VerificationMethod</span><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">;</span><br/>    <span class="tsd-kind-property">suites</span><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">[]</span><span class="tsd-signature-symbol">;</span><br/><span class="tsd-signature-symbol">}</span></span></li></ul></div>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">Record</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">,</span> <span class="tsd-signature-type">unknown</span><span class="tsd-signature-symbol">&gt;</span><span class="tsd-signature-symbol">&gt;</span></h4></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="getdid"><span>get<wbr/>Did</span><a href="#getdid" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
@@ -163,14 +140,12 @@ Specification §4.3.</p>
 </div>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">&gt;</span></h4></div></li></ul></section>
 <section class="tsd-panel tsd-member">
-<h3 class="tsd-anchor-link" id="hasmldsa44key"><span>has<wbr/>MLDSA44<wbr/>Key</span><a href="#hasmldsa44key" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
+<h3 class="tsd-anchor-link" id="hasmldsakey"><span>has<wbr/>MLDSA<wbr/>Key</span><a href="#hasmldsakey" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
 <li class="">
-<div class="tsd-signature tsd-anchor-link" id="hasmldsa44key-1"><span class="tsd-kind-call-signature">hasMLDSA44Key</span><span class="tsd-signature-symbol">()</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">boolean</span><a href="#hasmldsa44key-1" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></div>
+<div class="tsd-signature tsd-anchor-link" id="hasmldsakey-1"><span class="tsd-kind-call-signature">hasMLDSAKey</span><span class="tsd-signature-symbol">()</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">boolean</span><a href="#hasmldsakey-1" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></div>
 <div class="tsd-description">
-<div class="tsd-comment tsd-typography"><p>True when this signer was given an ML-DSA-44 key of its own, such as the
-key its identity saves. A key it made up on the spot does not count: it
-is gone when the process ends.</p>
+<div class="tsd-comment tsd-typography"><p>True when this signer holds an ML-DSA key (of any level).</p>
 </div>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">boolean</span></h4></div></li></ul></section>
 <section class="tsd-panel tsd-member">
@@ -183,24 +158,29 @@ is gone when the process ends.</p>
 </div>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">boolean</span></h4></div></li></ul></section>
 <section class="tsd-panel tsd-member">
-<h3 class="tsd-anchor-link" id="publickeymldsa44"><span>public<wbr/>Key<wbr/>MLDSA44</span><a href="#publickeymldsa44" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
+<h3 class="tsd-anchor-link" id="publickeymldsa"><span>public<wbr/>Key<wbr/>MLDSA</span><a href="#publickeymldsa" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
 <li class="">
-<div class="tsd-signature tsd-anchor-link" id="publickeymldsa44-1"><span class="tsd-kind-call-signature">publicKeyMLDSA44</span><span class="tsd-signature-symbol">()</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">Uint8Array</span><a href="#publickeymldsa44-1" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></div>
+<div class="tsd-signature tsd-anchor-link" id="publickeymldsa-1"><span class="tsd-kind-call-signature">publicKeyMLDSA</span><span class="tsd-signature-symbol">()</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">Uint8Array</span><a href="#publickeymldsa-1" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></div>
 <div class="tsd-description">
-<div class="tsd-comment tsd-typography"><p>Return the ML-DSA-44 public key bytes (1312 bytes). Used by callers
-that want to publish a second Multikey verification method in the
-DID Document for hybrid verification.</p>
+<div class="tsd-comment tsd-typography"><p>The ML-DSA public key bytes of this signer (1312 bytes for ML-DSA-44,
+1952 for ML-DSA-65). Publish it as the <code>#key-2</code> verification method of
+the DID document, or hand it to whoever verifies.</p>
 </div>
-<h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">Uint8Array</span></h4></div></li></ul></section>
+<h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">Uint8Array</span></h4>
+<div class="tsd-comment tsd-typography">
+<div class="tsd-tag-throws">
+<h4 class="tsd-anchor-link" id="throws">Throws<a href="#throws" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h4><p>Error this signer holds no ML-DSA key, saying how to add one or
+to sign with <code>postQuantum: false</code>.</p>
+</div></div></div></li></ul></section>
 <section class="tsd-panel tsd-member">
-<h3 class="tsd-anchor-link" id="publickeymldsa44multikey"><span>public<wbr/>Key<wbr/>MLDSA44<wbr/>Multikey</span><a href="#publickeymldsa44multikey" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
+<h3 class="tsd-anchor-link" id="publickeymldsamultikey"><span>public<wbr/>Key<wbr/>MLDSA<wbr/>Multikey</span><a href="#publickeymldsamultikey" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
 <li class="">
-<div class="tsd-signature tsd-anchor-link" id="publickeymldsa44multikey-1"><span class="tsd-kind-call-signature">publicKeyMLDSA44Multikey</span><span class="tsd-signature-symbol">()</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">string</span><a href="#publickeymldsa44multikey-1" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></div>
+<div class="tsd-signature tsd-anchor-link" id="publickeymldsamultikey-1"><span class="tsd-kind-call-signature">publicKeyMLDSAMultikey</span><span class="tsd-signature-symbol">()</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">string</span><a href="#publickeymldsamultikey-1" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></div>
 <div class="tsd-description">
-<div class="tsd-comment tsd-typography"><p>ML-DSA-44 public key encoded as a Multikey string
-(z-prefixed base58btc, with the ML-DSA-44 multicodec prefix).</p>
+<div class="tsd-comment tsd-typography"><p>The ML-DSA public key as a Multikey string (&quot;u&quot;, base64url, as in the
+W3C draft).</p>
 </div>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">string</span></h4></div></li></ul></section>
 <section class="tsd-panel tsd-member">
@@ -227,10 +207,13 @@ DID Document for hybrid verification.</p>
 <li class="">
 <div class="tsd-signature tsd-anchor-link" id="sign-1"><span class="tsd-kind-call-signature">sign</span><span class="tsd-signature-symbol">(</span><span class="tsd-kind-parameter">opts</span><span class="tsd-signature-symbol">:</span> <a href="../interfaces/SignOptions.html" class="tsd-signature-type tsd-kind-interface">SignOptions</a><span class="tsd-signature-symbol">)</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><a href="../interfaces/VouchCredential.html" class="tsd-signature-type tsd-kind-interface">VouchCredential</a><span class="tsd-signature-symbol">&gt;</span><a href="#sign-1" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></div>
 <div class="tsd-description">
-<div class="tsd-comment tsd-typography"><p>Issue a Verifiable Credential with a Data Integrity proof.</p>
-<p>The credential carries one signature, Ed25519, even when this signer
-also holds ML-DSA-44 and SLH-DSA keys. For those signatures too, use
-<a href="#signpostquantum" class="tsd-kind-method">Signer.signPostQuantum</a>.</p>
+<div class="tsd-comment tsd-typography"><p>Issue a Verifiable Credential with Data Integrity proofs.</p>
+<p>By default (<code>postQuantum</code> left out or true) the credential carries a
+proof set: the Ed25519 proof, the ML-DSA proof of the key this signer
+holds, and the SLH-DSA proof when it holds that key too
+(<a href="#signpostquantum" class="tsd-kind-method">Signer.signPostQuantum</a>). A signer with no ML-DSA key refuses
+and says how to add one. <code>postQuantum: false</code> signs with the Ed25519
+key alone: one <code>proof</code> object (eddsa-jcs-2022).</p>
 <p>Implements the v1.0 issuance path per Specification §5 and §7.1.
 Returns a credential dict that can be JSON-serialized and transmitted
 in an HTTP body or header.</p>
@@ -239,7 +222,12 @@ in an HTTP body or header.</p>
 <h4 class="tsd-parameters-title">Parameters</h4>
 <ul class="tsd-parameter-list">
 <li><span><span class="tsd-kind-parameter">opts</span>: <a href="../interfaces/SignOptions.html" class="tsd-signature-type tsd-kind-interface">SignOptions</a></span></li></ul></div>
-<h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><a href="../interfaces/VouchCredential.html" class="tsd-signature-type tsd-kind-interface">VouchCredential</a><span class="tsd-signature-symbol">&gt;</span></h4></div></li></ul></section>
+<h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><a href="../interfaces/VouchCredential.html" class="tsd-signature-type tsd-kind-interface">VouchCredential</a><span class="tsd-signature-symbol">&gt;</span></h4>
+<div class="tsd-comment tsd-typography">
+<div class="tsd-tag-throws">
+<h4 class="tsd-anchor-link" id="throws-1">Throws<a href="#throws-1" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h4><p>Error the post-quantum proof is asked for and this signer holds
+no ML-DSA key, or its key is held elsewhere (<code>fromBackend</code>).</p>
+</div></div></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="signbytes"><span>sign<wbr/>Bytes</span><a href="#signbytes" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -254,36 +242,6 @@ back to sign, such as a heartbeat's or a live pass's.</p>
 <ul class="tsd-parameter-list">
 <li><span><span class="tsd-kind-parameter">input</span>: <span class="tsd-signature-type">Uint8Array</span></span></li></ul></div>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">Uint8Array</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">ArrayBufferLike</span><span class="tsd-signature-symbol">&gt;</span><span class="tsd-signature-symbol">&gt;</span></h4></div></li></ul></section>
-<section class="tsd-panel tsd-member">
-<h3 class="tsd-anchor-link" id="signhybrid"><span>sign<wbr/>Hybrid</span><a href="#signhybrid" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
-<ul class="tsd-signatures">
-<li class="">
-<div class="tsd-signature tsd-anchor-link" id="signhybrid-1"><span class="tsd-kind-call-signature">signHybrid</span><span class="tsd-signature-symbol">(</span><span class="tsd-kind-parameter">opts</span><span class="tsd-signature-symbol">:</span> <a href="../interfaces/SignOptions.html" class="tsd-signature-type tsd-kind-interface">SignOptions</a><span class="tsd-signature-symbol">)</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><a href="../interfaces/VouchCredential.html" class="tsd-signature-type tsd-kind-interface">VouchCredential</a><span class="tsd-signature-symbol">&gt;</span><a href="#signhybrid-1" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></div>
-<div class="tsd-description">
-<div class="tsd-comment tsd-typography"><p>Issue a Vouch Credential under the post-quantum profile
-(Specification §13.2). The credential carries a <code>proof</code> SET: one
-<code>eddsa-jcs-2022</code> proof (Ed25519) and one <code>mldsa44-jcs-2024</code> proof
-(ML-DSA-44), each computed over the same unsecured document with its own
-proof configuration.
-Verification REQUIRES every proof to validate, and a verifier that
-understands only one of the cryptosuites can still check that proof.</p>
-<p>A signer that holds an SLH-DSA-SHA2-128s key adds an
-<code>slhdsa128-jcs-2024</code> proof (SLH-DSA) as a third member;
-<code>opts.postQuantumSuites</code> chooses the post-quantum proofs by name instead.</p>
-<p>A signer built on its own with no ML-DSA-44 key makes one on the first
-call, which lasts as long as the signer: hand it to whoever verifies
-(<code>publicKeyMLDSA44</code>). The signer of an <code>Agent</code> signs with the key its
-identity holds.</p>
-<p>Note: this profile produces credentials roughly 2.5 KB larger than
-the eddsa-jcs-2022 default. Callers using this profile SHOULD
-transmit credentials in the HTTP request body.</p>
-<p><a href="#signpostquantum" class="tsd-kind-method">Signer.signPostQuantum</a> is the shared name of this call.</p>
-</div>
-<div class="tsd-parameters">
-<h4 class="tsd-parameters-title">Parameters</h4>
-<ul class="tsd-parameter-list">
-<li><span><span class="tsd-kind-parameter">opts</span>: <a href="../interfaces/SignOptions.html" class="tsd-signature-type tsd-kind-interface">SignOptions</a></span></li></ul></div>
-<h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><a href="../interfaces/VouchCredential.html" class="tsd-signature-type tsd-kind-interface">VouchCredential</a><span class="tsd-signature-symbol">&gt;</span></h4></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="signjson"><span>sign<wbr/>Json</span><a href="#signjson" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -303,14 +261,24 @@ transmit credentials in the HTTP request body.</p>
 <li class="">
 <div class="tsd-signature tsd-anchor-link" id="signpostquantum-1"><span class="tsd-kind-call-signature">signPostQuantum</span><span class="tsd-signature-symbol">(</span><span class="tsd-kind-parameter">opts</span><span class="tsd-signature-symbol">:</span> <a href="../interfaces/SignOptions.html" class="tsd-signature-type tsd-kind-interface">SignOptions</a><span class="tsd-signature-symbol">)</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><a href="../interfaces/VouchCredential.html" class="tsd-signature-type tsd-kind-interface">VouchCredential</a><span class="tsd-signature-symbol">&gt;</span><a href="#signpostquantum-1" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></div>
 <div class="tsd-description">
-<div class="tsd-comment tsd-typography"><p>Sign an intent with post-quantum signatures too. The shared name of
-<a href="#signhybrid" class="tsd-kind-method">Signer.signHybrid</a>, the same in every Vouch Protocol SDK: it takes
-the same options and gives the same credential.</p>
-<p>The credential carries a proof set, one proof for each signature:
-Ed25519 and ML-DSA-44, and SLH-DSA too when this signer holds an SLH-DSA
-key. <code>opts.postQuantumSuites</code> picks the post-quantum ones by name, so it
-can ask for Ed25519 with SLH-DSA alone. A verifier needs every proof in
-the set to check out.</p>
+<div class="tsd-comment tsd-typography"><p>Issue a Vouch Credential under the post-quantum profile
+(Specification §13.2), with the post-quantum proofs chosen by name. The
+credential carries a <code>proof</code> SET: one <code>eddsa-jcs-2022</code> proof (Ed25519)
+and one ML-DSA proof of the key's level (<code>mldsa44-jcs-2024</code>, or
+<code>mldsa65-jcs-2024</code> for an ML-DSA-65 key), each computed over the same
+unsecured document with its own proof configuration. Verification
+REQUIRES every proof to validate, and a verifier that understands only
+one of the cryptosuites can still check that proof. This is what
+<a href="#sign" class="tsd-kind-method">Signer.sign</a> makes by default.</p>
+<p>A signer that holds an SLH-DSA-SHA2-128s key adds an
+<code>slhdsa128-jcs-2024</code> proof (SLH-DSA) as a third member;
+<code>opts.postQuantumSuites</code> chooses the post-quantum proofs by name instead.</p>
+<p>It signs only with keys this signer holds, never with one made up on
+the spot: no verifier could know it. Hand the public key to whoever
+verifies (<code>publicKeyMLDSA</code>), or publish it in the DID document.</p>
+<p>Note: this profile produces credentials roughly 3.5 KB larger than one
+eddsa-jcs-2022 proof alone. Callers SHOULD transmit credentials in the
+HTTP request body.</p>
 </div>
 <div class="tsd-parameters">
 <h4 class="tsd-parameters-title">Parameters</h4>
@@ -339,8 +307,7 @@ value as the fragment; <code>&lt;did&gt;#key-1</code> for any other DID.</p>
 <code>sign(signingInput) -&gt; signature</code> that produces the Ed25519 signature over
 the signing input. The raw key never enters this process, so it can live in an OS
 secure element, a sidecar, a cloud KMS/HSM, or an MPC quorum. This Signer
-issues Data Integrity credentials; the legacy JWS sign() and the hybrid
-profile, which need the raw key, are not available.</p>
+signs with the Ed25519 key alone, so it signs only with <code>postQuantum: false</code>.</p>
 </div>
 <div class="tsd-parameters">
 <h4 class="tsd-parameters-title">Parameters</h4>
@@ -392,7 +359,7 @@ key store loaded brings its saved post-quantum keys along.</p>
 <details open class="tsd-accordion tsd-page-navigation-section"><summary class="tsd-accordion-summary" data-key="section-Constructors"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true"><use href="../assets/icons.svg#icon-chevronDown"></use></svg>Constructors</summary>
 <div><a href="#constructor"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Constructor"><use href="../assets/icons.svg#icon-512"></use></svg><span>constructor</span></a></div></details>
 <details open class="tsd-accordion tsd-page-navigation-section"><summary class="tsd-accordion-summary" data-key="section-Methods"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true"><use href="../assets/icons.svg#icon-chevronDown"></use></svg>Methods</summary>
-<div><a href="#attachproof"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>attach<wbr/>Proof</span></a><a href="#attachproofhybrid"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>attach<wbr/>Proof<wbr/>Hybrid</span></a><a href="#attachproofset"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>attach<wbr/>Proof<wbr/>Set</span></a><a href="#getdid"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>get<wbr/>Did</span></a><a href="#getpublickeyjwk"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>get<wbr/>Public<wbr/>Key<wbr/>Jwk</span></a><a href="#getpublickeymultikey"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>get<wbr/>Public<wbr/>Key<wbr/>Multikey</span></a><a href="#hasmldsa44key"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>has<wbr/>MLDSA44<wbr/>Key</span></a><a href="#hasslhdsa128key"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>has<wbr/>SLHDSA128<wbr/>Key</span></a><a href="#publickeymldsa44"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>public<wbr/>Key<wbr/>MLDSA44</span></a><a href="#publickeymldsa44multikey"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>public<wbr/>Key<wbr/>MLDSA44<wbr/>Multikey</span></a><a href="#publickeyslhdsa128"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>public<wbr/>Key<wbr/>SLHDSA128</span></a><a href="#publickeyslhdsa128multikey"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>public<wbr/>Key<wbr/>SLHDSA128<wbr/>Multikey</span></a><a href="#sign"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>sign</span></a><a href="#signbytes"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>sign<wbr/>Bytes</span></a><a href="#signhybrid"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>sign<wbr/>Hybrid</span></a><a href="#signjson"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>sign<wbr/>Json</span></a><a href="#signpostquantum"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>sign<wbr/>Post<wbr/>Quantum</span></a><a href="#verificationmethodid"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>verification<wbr/>Method<wbr/>Id</span></a><a href="#frombackend"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>from<wbr/>Backend</span></a><a href="#fromkeypair"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>from<wbr/>Keypair</span></a></div></details></div></details></div>
+<div><a href="#attachproof"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>attach<wbr/>Proof</span></a><a href="#attachproofset"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>attach<wbr/>Proof<wbr/>Set</span></a><a href="#getdid"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>get<wbr/>Did</span></a><a href="#getpublickeyjwk"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>get<wbr/>Public<wbr/>Key<wbr/>Jwk</span></a><a href="#getpublickeymultikey"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>get<wbr/>Public<wbr/>Key<wbr/>Multikey</span></a><a href="#hasmldsakey"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>has<wbr/>MLDSA<wbr/>Key</span></a><a href="#hasslhdsa128key"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>has<wbr/>SLHDSA128<wbr/>Key</span></a><a href="#publickeymldsa"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>public<wbr/>Key<wbr/>MLDSA</span></a><a href="#publickeymldsamultikey"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>public<wbr/>Key<wbr/>MLDSA<wbr/>Multikey</span></a><a href="#publickeyslhdsa128"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>public<wbr/>Key<wbr/>SLHDSA128</span></a><a href="#publickeyslhdsa128multikey"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>public<wbr/>Key<wbr/>SLHDSA128<wbr/>Multikey</span></a><a href="#sign"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>sign</span></a><a href="#signbytes"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>sign<wbr/>Bytes</span></a><a href="#signjson"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>sign<wbr/>Json</span></a><a href="#signpostquantum"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>sign<wbr/>Post<wbr/>Quantum</span></a><a href="#verificationmethodid"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>verification<wbr/>Method<wbr/>Id</span></a><a href="#frombackend"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>from<wbr/>Backend</span></a><a href="#fromkeypair"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>from<wbr/>Keypair</span></a></div></details></div></details></div>
 <div class="site-menu">
 <nav id="tsd-sidebar-links" class="tsd-navigation"><a href="/reference/" class="tsd-nav-link">Developer reference</a></nav>
 <nav class="tsd-navigation"><a href="../modules.html">Vouch Protocol TypeScript SDK</a>

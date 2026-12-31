@@ -15,8 +15,9 @@ import java.util.Objects;
  * that is not there is made on the first write, for its owner alone. A file that
  * other users may change, or that cannot be read, is an error, which a limit
  * answers with a refusal. It keeps every record.
- * A program keeps to the file it used: one that went away, or a folder put in
- * its folder's place, is refused. On Windows the owner and
+ * A program keeps to the file it used: one that went away, another file or
+ * folder put in its place, or one in which a count is missing or went back,
+ * is refused. On Windows the owner and
  * access list are checked, and a new file is for your user alone.
  * A change waits up to {@code waitSeconds} (ten when not given) for another
  * program that is changing the file, and then fails, writing nothing, which a

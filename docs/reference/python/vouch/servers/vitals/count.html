@@ -56,6 +56,12 @@
                                 <a class="variable" href="#VitalsCounter.store_id">store_id</a>
                         </li>
                         <li>
+                                <a class="function" href="#VitalsCounter.count_rules">count_rules</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#VitalsCounter.owner_rules">owner_rules</a>
+                        </li>
+                        <li>
                                 <a class="function" href="#VitalsCounter.answer">answer</a>
                         </li>
                         <li>
@@ -166,14 +172,29 @@ restart. None keeps it in memory.</li>
 restart never lifts a pause. None keeps them in memory.</li>
 <li><strong>pause_after:</strong>  the tries (<code>job.isTry</code>) from one agent under one card
 after which it is paused. None never pauses on tries.</li>
+<li><strong>owner_keys:</strong>  the owners' pinned keys, as a policy's <code>trust.keys</code>
+holds them: <code>{did: {"ed25519": "z...", "mldsa": "u..."}}</code>. An
+owner pinned with an ML-DSA key must sign its cards, yeses, stops
+and reads with that key too. Calls are counted only under the cards
+of an owner pinned this way: see below. An owner with no pin has its
+reads, yeses and stops checked under the ML-DSA key its card names.</li>
 </ul>
+
+<p>The agents' own calls and grants are counted with their Ed25519 proof
+alone, since helpers made at run time have no ML-DSA key anyone could
+pin. The counter's guard keeps the post-quantum default and lets such a
+call through only under a card whose owner is pinned with both keys,
+and only when the card names that same ML-DSA key. A call under the
+card of an owner with no ML-DSA pin is refused: pin it with
+<code>vouch vitals --mldsa-key DID=KEY</code>. An agent that signs with both
+keys is still refused here, because its ML-DSA key is not known.</p>
 </div>
 
 
                             <div id="VitalsCounter.__init__" class="classattr">
                                 <div class="attr function">
             
-        <span class="name">VitalsCounter</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">store</span><span class="p">:</span> <span class="n"><a href="../../job.html#JobStore">vouch.job.JobStore</a></span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">signer</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="n">owners</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>,</span><span class="param">	<span class="n">clock</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[],</span> <span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">held</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[],</span> <span class="nb">bool</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">replay_store</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">revocation</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">families_file</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">pauses_file</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">pause_after</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="mi">3</span></span>)</span>
+        <span class="name">VitalsCounter</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">store</span><span class="p">:</span> <span class="n"><a href="../../job.html#JobStore">vouch.job.JobStore</a></span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">signer</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="n">owners</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>,</span><span class="param">	<span class="n">clock</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[],</span> <span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">held</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[],</span> <span class="nb">bool</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">replay_store</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">revocation</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">families_file</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">pauses_file</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">pause_after</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="mi">3</span>,</span><span class="param">	<span class="n">owner_keys</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]]]</span> <span class="o">=</span> <span class="kc">None</span></span>)</span>
 
         
     </div>
@@ -235,6 +256,53 @@ after which it is paused. None never pauses on tries.</li>
     <a class="headerlink" href="#VitalsCounter.store_id"></a>
     
     
+
+                            </div>
+                            <div id="VitalsCounter.count_rules" class="classattr">
+                                <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">count_rules</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span>, </span><span class="param"><span class="n">target</span><span class="p">:</span> <span class="nb">str</span></span><span class="return-annotation">) -> <span class="n">Any</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#VitalsCounter.count_rules"></a>
+    
+            <div class="docstring"><p>The rules a call under a card is counted under at <code>target</code>:
+every action, under a card from a trusted owner.</p>
+
+<p>The post-quantum default stays on. The card carries both proofs,
+checked under the owner's pinned keys. The agent's own call and
+grants are taken with Ed25519 alone only because the guard lets
+such a call through under a card whose owner is pinned with both
+keys, when the card names that same ML-DSA key. A card from an
+owner with no ML-DSA pin counts nothing.</p>
+</div>
+
+
+                            </div>
+                            <div id="VitalsCounter.owner_rules" class="classattr">
+                                <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">owner_rules</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span>, </span><span class="param"><span class="n">card</span><span class="p">:</span> <span class="n">Any</span>, </span><span class="param"><span class="n">target</span><span class="p">:</span> <span class="nb">str</span></span><span class="return-annotation">) -> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#VitalsCounter.owner_rules"></a>
+    
+            <div class="docstring"><p>The rules that take the card owner's own signed word at
+<code>target</code> (a read of the card's requests or family, an unfreeze),
+or None when the card is not one whose owner can be checked here.</p>
+
+<p>The owner's ML-DSA proof is checked under the owner's pinned keys,
+else under the ML-DSA key the card names, once the card's own proofs
+hold under that key. The post-quantum default stays on, so the word
+of an owner with no ML-DSA key known either way, which carries the
+Ed25519 proof alone, is refused. A known ML-DSA key always needs its
+proof.</p>
+</div>
+
 
                             </div>
                             <div id="VitalsCounter.answer" class="classattr">

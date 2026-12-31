@@ -171,7 +171,8 @@ describe('the folder is the one every language counts in', { timeout: SLOW }, ()
     fs.mkdirSync(path.join(line, 'v'), { recursive: true, mode: 0o700 });
     const lock = path.join(line, '.vouch-job.lock');
     // A program number that is not running, on this computer: left behind.
-    fs.writeFileSync(lock, `999999999@${os.hostname()}/\n`);
+    const space = fs.existsSync('/proc/self/ns/pid') ? fs.statSync('/proc/self/ns/pid', { bigint: true }).ino : '';
+    fs.writeFileSync(lock, `999999999@${os.hostname()}/${space}\n`);
     const old = new Date(Date.now() - 120_000);
     fs.utimesSync(lock, old, old);
     expect(store.take(step.check, step.arguments, step.now).answer).toBe('allowed');

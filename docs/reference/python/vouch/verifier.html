@@ -80,7 +80,7 @@
                     <a class="function" href="#untrusted_root_reason">untrusted_root_reason</a>
             </li>
             <li>
-                    <a class="class" href="#MissingMLDSA44KeyError">MissingMLDSA44KeyError</a>
+                    <a class="class" href="#MissingMLDSAKeyError">MissingMLDSAKeyError</a>
                             <ul class="memberlist">
                 </ul>
 
@@ -158,7 +158,7 @@
                                 <a class="variable" href="#Passport.sub">sub</a>
                         </li>
                         <li>
-                                <a class="variable" href="#Passport.iss">iss</a>
+                                <a class="variable" href="#Passport.issuer">issuer</a>
                         </li>
                         <li>
                                 <a class="variable" href="#Passport.iat">iat</a>
@@ -227,7 +227,7 @@
                                 <a class="variable" href="#CredentialPassport.sub">sub</a>
                         </li>
                         <li>
-                                <a class="variable" href="#CredentialPassport.iss">iss</a>
+                                <a class="variable" href="#CredentialPassport.issuer">issuer</a>
                         </li>
                         <li>
                                 <a class="variable" href="#CredentialPassport.valid_from">valid_from</a>
@@ -261,9 +261,6 @@
                         </li>
                         <li>
                                 <a class="variable" href="#CredentialPassport.resource">resource</a>
-                        </li>
-                        <li>
-                                <a class="variable" href="#CredentialPassport.issuer">issuer</a>
                         </li>
                         <li>
                                 <a class="variable" href="#CredentialPassport.is_expired">is_expired</a>
@@ -418,7 +415,7 @@ grant before it, before any signature is checked;</li>
 <li>the delegation chain's grants, from the trusted root down: each DID in
 the chain is resolved only after the grant that names it has verified;</li>
 <li>the issuer's keys, then the proof (or every proof of a proof set:
-Ed25519 with ML-DSA-44, SLH-DSA, or both);</li>
+Ed25519 with ML-DSA, SLH-DSA, or both);</li>
 <li>the credential's status (credentialStatus), on by default;</li>
 <li>replay, when a replay store is given.</li>
 </ol>
@@ -644,20 +641,20 @@ characters; otherwise it says <code>&lt;root DID&gt;</code>.</p>
 
 
                 </section>
-                <section id="MissingMLDSA44KeyError">
+                <section id="MissingMLDSAKeyError">
                     <div class="attr class">
             
     <span class="def">class</span>
-    <span class="name">MissingMLDSA44KeyError</span><wbr>(<span class="base">builtins.ValueError</span>):
+    <span class="name">MissingMLDSAKeyError</span><wbr>(<span class="base">builtins.ValueError</span>):
 
         
     </div>
-    <a class="headerlink" href="#MissingMLDSA44KeyError"></a>
+    <a class="headerlink" href="#MissingMLDSAKeyError"></a>
     
             <div class="docstring"><p>A credential carries a post-quantum proof (a proof set of eddsa-jcs-2022
-plus mldsa44-jcs-2024) but no ML-DSA-44
-public key was available to check the post-quantum half. Pass
-<code>mldsa44_public_key=</code>, or publish the key in the issuer's DID document. A
+plus an ML-DSA proof) but no ML-DSA public key was available to check the
+post-quantum half. Pass
+<code>mldsa_public_key=</code>, or publish the key in the issuer's DID document. A
 did:key identifier encodes only the Ed25519 key.</p>
 </div>
 
@@ -705,10 +702,11 @@ Otherwise the document may not have been read, and may be there later.</p>
 
 <span class="n">agent</span> <span class="o">=</span> <span class="n">AgentIdentity</span><span class="p">(</span><span class="n">persist</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
 <span class="n">credential</span> <span class="o">=</span> <span class="n">agent</span><span class="o">.</span><span class="n">sign</span><span class="p">(</span><span class="n">action</span><span class="o">=</span><span class="s2">"read"</span><span class="p">,</span> <span class="n">target</span><span class="o">=</span><span class="s2">"reports-api"</span><span class="p">,</span> <span class="n">resource</span><span class="o">=</span><span class="s2">"reports/q3"</span><span class="p">)</span>
-<span class="n">outcome</span> <span class="o">=</span> <span class="n"><a href="#verify">vouch.verify</a></span><span class="p">(</span><span class="n">credential</span><span class="p">,</span> <span class="n">agent</span><span class="o">.</span><span class="n">public_key_jwk</span><span class="p">)</span>
+<span class="n">mldsa</span> <span class="o">=</span> <span class="n">agent</span><span class="o">.</span><span class="n">signer</span><span class="o">.</span><span class="n">public_key_mldsa_multikey</span><span class="p">()</span>  <span class="c1"># checks the post-quantum proof</span>
+<span class="n">outcome</span> <span class="o">=</span> <span class="n"><a href="#verify">vouch.verify</a></span><span class="p">(</span><span class="n">credential</span><span class="p">,</span> <span class="n">agent</span><span class="o">.</span><span class="n">public_key_jwk</span><span class="p">,</span> <span class="n">mldsa_public_key</span><span class="o">=</span><span class="n">mldsa</span><span class="p">)</span>
 <span class="nb">print</span><span class="p">(</span><span class="n">outcome</span><span class="o">.</span><span class="n">valid</span><span class="p">,</span> <span class="n">outcome</span><span class="o">.</span><span class="n">reason</span><span class="p">)</span>  <span class="c1"># True None</span>
 <span class="n">ok</span><span class="p">,</span> <span class="n">passport</span> <span class="o">=</span> <span class="n">outcome</span>  <span class="c1"># it also unpacks as a pair</span>
-<span class="n">again</span> <span class="o">=</span> <span class="n"><a href="#verify">vouch.verify</a></span><span class="p">(</span><span class="n">credential</span><span class="p">,</span> <span class="n">agent</span><span class="o">.</span><span class="n">public_key_jwk</span><span class="p">)</span>
+<span class="n">again</span> <span class="o">=</span> <span class="n"><a href="#verify">vouch.verify</a></span><span class="p">(</span><span class="n">credential</span><span class="p">,</span> <span class="n">agent</span><span class="o">.</span><span class="n">public_key_jwk</span><span class="p">,</span> <span class="n">mldsa_public_key</span><span class="o">=</span><span class="n">mldsa</span><span class="p">)</span>
 <span class="nb">print</span><span class="p">(</span><span class="n">again</span><span class="o">.</span><span class="n">reason</span><span class="p">)</span>  <span class="c1"># this credential was already used</span>
 <span class="nb">print</span><span class="p">(</span><span class="n">again</span><span class="o">.</span><span class="n">help</span><span class="p">)</span>  <span class="c1"># This credential was already accepted once, ...</span>
 <span class="nb">print</span><span class="p">(</span><span class="n">again</span><span class="o">.</span><span class="n">code</span><span class="p">)</span>  <span class="c1"># nonce_replay</span>
@@ -984,7 +982,7 @@ print(outcome.valid, outcome.code)  # False, and the code when there is one
 
 <ul>
 <li><strong>sub:</strong>  Subject (the agent's DID)</li>
-<li><strong>iss:</strong>  Issuer (who signed the token)</li>
+<li><strong>issuer:</strong>  Issuer (who signed the token)</li>
 <li><strong>iat:</strong>  Issued-at timestamp</li>
 <li><strong>exp:</strong>  Expiration timestamp</li>
 <li><strong>jti:</strong>  JWT ID (unique nonce)</li>
@@ -1003,7 +1001,7 @@ print(outcome.valid, outcome.code)  # False, and the code when there is one
 <span class="n">agent</span> <span class="o">=</span> <span class="n">AgentIdentity</span><span class="p">(</span><span class="n">persist</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
 <span class="n">credential</span> <span class="o">=</span> <span class="n">agent</span><span class="o">.</span><span class="n">sign</span><span class="p">(</span><span class="n">action</span><span class="o">=</span><span class="s2">"read"</span><span class="p">,</span> <span class="n">target</span><span class="o">=</span><span class="s2">"reports-api"</span><span class="p">,</span> <span class="n">resource</span><span class="o">=</span><span class="s2">"reports/q3"</span><span class="p">)</span>
 <span class="n">ok</span><span class="p">,</span> <span class="n">passport</span> <span class="o">=</span> <span class="n">agent</span><span class="o">.</span><span class="n">verify</span><span class="p">(</span><span class="n">credential</span><span class="p">)</span>
-<span class="nb">print</span><span class="p">(</span><span class="n">passport</span><span class="o">.</span><span class="n">iss</span> <span class="o">==</span> <span class="n">agent</span><span class="o">.</span><span class="n">did</span><span class="p">,</span> <span class="n">passport</span><span class="o">.</span><span class="n">intent</span><span class="p">[</span><span class="s2">"action"</span><span class="p">])</span>  <span class="c1"># True read</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">passport</span><span class="o">.</span><span class="n">issuer</span> <span class="o">==</span> <span class="n">agent</span><span class="o">.</span><span class="n">did</span><span class="p">,</span> <span class="n">passport</span><span class="o">.</span><span class="n">intent</span><span class="p">[</span><span class="s2">"action"</span><span class="p">])</span>  <span class="c1"># True read</span>
 </code></pre>
   </div>
 </blockquote>
@@ -1013,7 +1011,7 @@ print(outcome.valid, outcome.code)  # False, and the code when there is one
                             <div id="Passport.__init__" class="classattr">
                                 <div class="attr function">
             
-        <span class="name">Passport</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">sub</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">iss</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">iat</span><span class="p">:</span> <span class="nb">int</span>,</span><span class="param">	<span class="n">exp</span><span class="p">:</span> <span class="nb">int</span>,</span><span class="param">	<span class="n">jti</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">payload</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="n">raw_claims</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="n">reputation_score</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">delegation_chain</span><span class="p">:</span> <span class="n">List</span><span class="p">[</span><span class="n"><a href="#DelegationLink">DelegationLink</a></span><span class="p">]</span> <span class="o">=</span> <span class="o">&lt;</span><span class="n">factory</span><span class="o">&gt;</span></span>)</span>
+        <span class="name">Passport</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">sub</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">issuer</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">iat</span><span class="p">:</span> <span class="nb">int</span>,</span><span class="param">	<span class="n">exp</span><span class="p">:</span> <span class="nb">int</span>,</span><span class="param">	<span class="n">jti</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">payload</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="n">raw_claims</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="n">reputation_score</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">delegation_chain</span><span class="p">:</span> <span class="n">List</span><span class="p">[</span><span class="n"><a href="#DelegationLink">DelegationLink</a></span><span class="p">]</span> <span class="o">=</span> <span class="o">&lt;</span><span class="n">factory</span><span class="o">&gt;</span></span>)</span>
 
         
     </div>
@@ -1033,13 +1031,13 @@ print(outcome.valid, outcome.code)  # False, and the code when there is one
     
 
                             </div>
-                            <div id="Passport.iss" class="classattr">
+                            <div id="Passport.issuer" class="classattr">
                                 <div class="attr variable">
-            <span class="name">iss</span><span class="annotation">: str</span>
+            <span class="name">issuer</span><span class="annotation">: str</span>
 
         
     </div>
-    <a class="headerlink" href="#Passport.iss"></a>
+    <a class="headerlink" href="#Passport.issuer"></a>
     
     
 
@@ -1279,7 +1277,7 @@ this is the type every verify call returns.</p>
 
 <ul>
 <li><strong>sub:</strong>  credentialSubject.id (the agent's DID)</li>
-<li><strong>iss:</strong>  issuer (DID that signed the credential)</li>
+<li><strong>issuer:</strong>  DID that signed the credential</li>
 <li><strong>valid_from:</strong>  ISO 8601 timestamp string</li>
 <li><strong>valid_until:</strong>  ISO 8601 timestamp string</li>
 <li><strong>credential_id:</strong>  The credential's <code>id</code> field (e.g. urn:uuid:...)</li>
@@ -1306,9 +1304,10 @@ fleet chain (<code><a href="identity/fleet.html#verify_delegated_chain">vouch.id
 
 <span class="n">agent</span> <span class="o">=</span> <span class="n">AgentIdentity</span><span class="p">(</span><span class="n">persist</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
 <span class="n">credential</span> <span class="o">=</span> <span class="n">agent</span><span class="o">.</span><span class="n">sign</span><span class="p">(</span><span class="n">action</span><span class="o">=</span><span class="s2">"read"</span><span class="p">,</span> <span class="n">target</span><span class="o">=</span><span class="s2">"reports-api"</span><span class="p">,</span> <span class="n">resource</span><span class="o">=</span><span class="s2">"reports/q3"</span><span class="p">)</span>
-<span class="n">ok</span><span class="p">,</span> <span class="n">passport</span> <span class="o">=</span> <span class="n"><a href="#verify">vouch.verify</a></span><span class="p">(</span><span class="n">credential</span><span class="p">,</span> <span class="n">agent</span><span class="o">.</span><span class="n">public_key_jwk</span><span class="p">)</span>
+<span class="n">mldsa</span> <span class="o">=</span> <span class="n">agent</span><span class="o">.</span><span class="n">signer</span><span class="o">.</span><span class="n">public_key_mldsa_multikey</span><span class="p">()</span>  <span class="c1"># checks the post-quantum proof</span>
+<span class="n">ok</span><span class="p">,</span> <span class="n">passport</span> <span class="o">=</span> <span class="n"><a href="#verify">vouch.verify</a></span><span class="p">(</span><span class="n">credential</span><span class="p">,</span> <span class="n">agent</span><span class="o">.</span><span class="n">public_key_jwk</span><span class="p">,</span> <span class="n">mldsa_public_key</span><span class="o">=</span><span class="n">mldsa</span><span class="p">)</span>
 <span class="nb">print</span><span class="p">(</span><span class="nb">isinstance</span><span class="p">(</span><span class="n">passport</span><span class="p">,</span> <span class="n">CredentialPassport</span><span class="p">))</span>  <span class="c1"># True</span>
-<span class="nb">print</span><span class="p">(</span><span class="n">passport</span><span class="o">.</span><span class="n">iss</span> <span class="o">==</span> <span class="n">agent</span><span class="o">.</span><span class="n">did</span><span class="p">,</span> <span class="n">passport</span><span class="o">.</span><span class="n">action</span><span class="p">,</span> <span class="n">passport</span><span class="o">.</span><span class="n">resource</span><span class="p">)</span>  <span class="c1"># True read reports/q3</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">passport</span><span class="o">.</span><span class="n">issuer</span> <span class="o">==</span> <span class="n">agent</span><span class="o">.</span><span class="n">did</span><span class="p">,</span> <span class="n">passport</span><span class="o">.</span><span class="n">action</span><span class="p">,</span> <span class="n">passport</span><span class="o">.</span><span class="n">resource</span><span class="p">)</span>  <span class="c1"># True read reports/q3</span>
 </code></pre>
   </div>
 </blockquote>
@@ -1318,7 +1317,7 @@ fleet chain (<code><a href="identity/fleet.html#verify_delegated_chain">vouch.id
                             <div id="CredentialPassport.__init__" class="classattr">
                                 <div class="attr function">
             
-        <span class="name">CredentialPassport</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">sub</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">iss</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">valid_from</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">valid_until</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">credential_id</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">intent</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="n">raw_credential</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="n">reputation_score</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">delegation_chain</span><span class="p">:</span> <span class="n">List</span><span class="p">[</span><span class="n"><a href="#CredentialDelegationLink">CredentialDelegationLink</a></span><span class="p">]</span> <span class="o">=</span> <span class="o">&lt;</span><span class="n">factory</span><span class="o">&gt;</span>,</span><span class="param">	<span class="n">parent_grant_digest</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span>)</span>
+        <span class="name">CredentialPassport</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">sub</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">issuer</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">valid_from</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">valid_until</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">credential_id</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">intent</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="n">raw_credential</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="n">reputation_score</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">delegation_chain</span><span class="p">:</span> <span class="n">List</span><span class="p">[</span><span class="n"><a href="#CredentialDelegationLink">CredentialDelegationLink</a></span><span class="p">]</span> <span class="o">=</span> <span class="o">&lt;</span><span class="n">factory</span><span class="o">&gt;</span>,</span><span class="param">	<span class="n">parent_grant_digest</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span>)</span>
 
         
     </div>
@@ -1338,13 +1337,13 @@ fleet chain (<code><a href="identity/fleet.html#verify_delegated_chain">vouch.id
     
 
                             </div>
-                            <div id="CredentialPassport.iss" class="classattr">
+                            <div id="CredentialPassport.issuer" class="classattr">
                                 <div class="attr variable">
-            <span class="name">iss</span><span class="annotation">: str</span>
+            <span class="name">issuer</span><span class="annotation">: str</span>
 
         
     </div>
-    <a class="headerlink" href="#CredentialPassport.iss"></a>
+    <a class="headerlink" href="#CredentialPassport.issuer"></a>
     
     
 
@@ -1474,19 +1473,6 @@ fleet chain (<code><a href="identity/fleet.html#verify_delegated_chain">vouch.id
     <a class="headerlink" href="#CredentialPassport.resource"></a>
     
             <div class="docstring"><p>The intent resource that was signed, if present.</p>
-</div>
-
-
-                            </div>
-                            <div id="CredentialPassport.issuer" class="classattr">
-                                <div class="attr variable">
-            <span class="name">issuer</span><span class="annotation">: str</span>
-
-        
-    </div>
-    <a class="headerlink" href="#CredentialPassport.issuer"></a>
-    
-            <div class="docstring"><p>The issuer DID. Alias for <code><a href="#CredentialPassport.iss">iss</a></code>.</p>
 </div>
 
 
@@ -1655,7 +1641,7 @@ A <code><a href="#Verifier">Verifier</a></code> object keeps its own.</p>
     <a class="headerlink" href="#Verifier"></a>
     
             <div class="docstring"><p>Verifies Vouch Credentials: the Ed25519 signature always, and the
-ML-DSA-44 and SLH-DSA signatures of a proof set.</p>
+ML-DSA and SLH-DSA signatures of a proof set.</p>
 
 <p>Validates the Data Integrity proof, the validity window, the intent, any
 delegation chain, and the credential's status, and finds the issuer's key
@@ -1679,10 +1665,11 @@ from trusted roots, <code>did:key</code> or the issuer's did:web or did:webvh do
 
 <span class="n">agent</span> <span class="o">=</span> <span class="n">AgentIdentity</span><span class="p">(</span><span class="n">persist</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
 <span class="n">credential</span> <span class="o">=</span> <span class="n">agent</span><span class="o">.</span><span class="n">sign</span><span class="p">(</span><span class="n">action</span><span class="o">=</span><span class="s2">"read"</span><span class="p">,</span> <span class="n">target</span><span class="o">=</span><span class="s2">"reports-api"</span><span class="p">,</span> <span class="n">resource</span><span class="o">=</span><span class="s2">"reports/q3"</span><span class="p">)</span>
+<span class="n">mldsa</span> <span class="o">=</span> <span class="n">agent</span><span class="o">.</span><span class="n">signer</span><span class="o">.</span><span class="n">public_key_mldsa_multikey</span><span class="p">()</span>  <span class="c1"># checks the post-quantum proof</span>
 <span class="n">verifier</span> <span class="o">=</span> <span class="n">Verifier</span><span class="p">()</span>  <span class="c1"># keep one verifier: it remembers used credentials</span>
-<span class="n">ok</span><span class="p">,</span> <span class="n">passport</span> <span class="o">=</span> <span class="n">verifier</span><span class="o">.</span><span class="n">verify</span><span class="p">(</span><span class="n">credential</span><span class="p">,</span> <span class="n">agent</span><span class="o">.</span><span class="n">public_key_jwk</span><span class="p">)</span>
-<span class="nb">print</span><span class="p">(</span><span class="n">ok</span><span class="p">,</span> <span class="n">passport</span><span class="o">.</span><span class="n">iss</span> <span class="o">==</span> <span class="n">agent</span><span class="o">.</span><span class="n">did</span><span class="p">)</span>  <span class="c1"># True True</span>
-<span class="nb">print</span><span class="p">(</span><span class="n">verifier</span><span class="o">.</span><span class="n">verify</span><span class="p">(</span><span class="n">credential</span><span class="p">,</span> <span class="n">agent</span><span class="o">.</span><span class="n">public_key_jwk</span><span class="p">)</span><span class="o">.</span><span class="n">reason</span><span class="p">)</span>  <span class="c1"># this credential was already used</span>
+<span class="n">ok</span><span class="p">,</span> <span class="n">passport</span> <span class="o">=</span> <span class="n">verifier</span><span class="o">.</span><span class="n">verify</span><span class="p">(</span><span class="n">credential</span><span class="p">,</span> <span class="n">agent</span><span class="o">.</span><span class="n">public_key_jwk</span><span class="p">,</span> <span class="n">mldsa_public_key</span><span class="o">=</span><span class="n">mldsa</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">ok</span><span class="p">,</span> <span class="n">passport</span><span class="o">.</span><span class="n">issuer</span> <span class="o">==</span> <span class="n">agent</span><span class="o">.</span><span class="n">did</span><span class="p">)</span>  <span class="c1"># True True</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">verifier</span><span class="o">.</span><span class="n">verify</span><span class="p">(</span><span class="n">credential</span><span class="p">,</span> <span class="n">agent</span><span class="o">.</span><span class="n">public_key_jwk</span><span class="p">,</span> <span class="n">mldsa_public_key</span><span class="o">=</span><span class="n">mldsa</span><span class="p">)</span><span class="o">.</span><span class="n">reason</span><span class="p">)</span>  <span class="c1"># this credential was already used</span>
 </code></pre>
   </div>
 </blockquote>
@@ -1691,8 +1678,9 @@ from trusted roots, <code>did:key</code> or the issuer's did:web or did:webvh do
 
                             <div id="Verifier.__init__" class="classattr">
                                 <div class="attr function">
-            
-        <span class="name">Verifier</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">trusted_roots</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">allow_did_resolution</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>,</span><span class="param">	<span class="n">clock_skew_seconds</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">30</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">replay_store</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">check_status</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>,</span><span class="param">	<span class="n">status_fetch</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[</span><span class="nb">str</span><span class="p">],</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">require_post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>,</span><span class="param">	<span class="n">max_replay_window</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="mi">43200</span>,</span><span class="param">	<span class="n">fetch_budget_seconds</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">20.0</span>,</span><span class="param">	<span class="n">require_trusted_issuer</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>,</span><span class="param">	<span class="n">did_webvh_record</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">did_log_fetcher</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[</span><span class="nb">str</span><span class="p">],</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">require_suites</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Iterable</span><span class="p">[</span><span class="nb">str</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">trusted_root</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="n">NoneType</span><span class="p">,</span> <span class="nb">str</span><span class="p">,</span> <span class="n">Iterable</span><span class="p">[</span><span class="nb">str</span><span class="p">],</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span></span>)</span>
+                    <div class="decorator decorator-renamed">@renamed(trusted_roots=&#39;trusted_root&#39;)</div>
+
+        <span class="name">Verifier</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">trusted_root</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="n">NoneType</span><span class="p">,</span> <span class="nb">str</span><span class="p">,</span> <span class="n">Iterable</span><span class="p">[</span><span class="nb">str</span><span class="p">],</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">allow_did_resolution</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>,</span><span class="param">	<span class="n">clock_skew_seconds</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">30</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">replay_store</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">check_status</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>,</span><span class="param">	<span class="n">status_fetch</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[</span><span class="nb">str</span><span class="p">],</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">require_post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>,</span><span class="param">	<span class="n">max_replay_window</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="mi">43200</span>,</span><span class="param">	<span class="n">fetch_budget_seconds</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">20.0</span>,</span><span class="param">	<span class="n">require_trusted_issuer</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>,</span><span class="param">	<span class="n">did_webvh_record</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">did_log_fetcher</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[</span><span class="nb">str</span><span class="p">],</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">require_suites</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Iterable</span><span class="p">[</span><span class="nb">str</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span></span>)</span>
 
         
     </div>
@@ -1708,11 +1696,7 @@ a list of DIDs, or a map from DID to its public key (a bare
 domain is short for its did:web). With a map, the keys are also
 used for those issuers. A DID given without a key may start a
 chain, and its key is found as for any other issuer. An empty
-list or map trusts nobody. This is the name every Vouch Protocol
-SDK uses.</li>
-<li><strong>trusted_roots:</strong>  The earlier name of <code>trusted_root</code>, for a map
-from DID to public key. It means the same and keeps working.
-Give one of the two.</li>
+list or map trusts nobody.</li>
 <li><strong>allow_did_resolution:</strong>  If True, fetch did:web documents and did:webvh
 logs for keys.</li>
 <li><strong>clock_skew_seconds:</strong>  Allowed clock drift for timestamp validation,
@@ -1726,7 +1710,10 @@ several servers verify, or False to turn replay protection off.</li>
 <li><strong>check_status:</strong>  Check a credential's credentialStatus (default on).</li>
 <li><strong>status_fetch:</strong>  Optional <code>url -&gt; status list credential</code> fetcher.</li>
 <li><strong>require_post_quantum:</strong>  Require the post-quantum proof on every
-credential and grant.</li>
+credential and grant (default True). False accepts a credential
+with the Ed25519 proof alone, unless the issuer's ML-DSA key is
+known (handed over, pinned, looked up or published): a known key
+always requires its proof.</li>
 <li><strong>require_suites:</strong>  Cryptosuite names every credential's proofs must
 include (from <code>eddsa-jcs-2022</code>, <code>mldsa44-jcs-2024</code> and
 <code>slhdsa128-jcs-2024</code>); a credential without one is refused.</li>
@@ -1735,7 +1722,7 @@ long or less (default 12 hours) are single use; a longer-lived
 credential is accepted without being remembered.</li>
 <li><strong>fetch_budget_seconds:</strong>  The most time one verification spends
 fetching DID documents and status lists.</li>
-<li><strong>require_trusted_issuer:</strong>  Accept only issuers in <code>trusted_roots</code>
+<li><strong>require_trusted_issuer:</strong>  Accept only issuers in <code>trusted_root</code>
 (an offline allowlist); any other issuer is refused, even a
 did:key whose signature verifies.</li>
 <li><strong>did_webvh_record:</strong>  The record of the highest version seen of each
@@ -1753,10 +1740,9 @@ cache). The log is checked in full either way.</li>
 
 <ul>
 <li><strong>ValueError:</strong>  the clock skew is outside 0 to 120 seconds, or a
-<code>trusted_roots</code> entry names no DID or carries a key that is
+<code>trusted_root</code> entry names no DID or carries a key that is
 not a JWK.</li>
-<li><strong>TypeError:</strong>  <code>did_webvh_record</code> or <code>did_log_fetcher</code> is not usable,
-or <code>trusted_root</code> and <code>trusted_roots</code> are both given.</li>
+<li><strong>TypeError:</strong>  <code>did_webvh_record</code> or <code>did_log_fetcher</code> is not usable.</li>
 </ul>
 </div>
 
@@ -1821,9 +1807,10 @@ trust one. It returns no passport.</p>
                             <div id="Verifier.verify" class="classattr">
                                 <div class="attr function">
                     <div class="decorator decorator-staticmethod">@staticmethod</div>
+        <div class="decorator decorator-renamed">@renamed(trusted_roots=&#39;trusted_root&#39;)</div>
 
         <span class="def">def</span>
-        <span class="name">verify</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">credential</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">],</span> <span class="nb">str</span><span class="p">]</span>,</span><span class="param">	<span class="n">public_key</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="n">cryptography</span><span class="o">.</span><span class="n">hazmat</span><span class="o">.</span><span class="n">primitives</span><span class="o">.</span><span class="n">asymmetric</span><span class="o">.</span><span class="n">ed25519</span><span class="o">.</span><span class="n">Ed25519PublicKey</span><span class="p">,</span> <span class="nb">str</span><span class="p">,</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">clock_skew_seconds</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">30</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">key_resolver</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[</span><span class="nb">str</span><span class="p">],</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">trusted_roots</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">now</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">mldsa44_public_key</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">bytes</span><span class="p">,</span> <span class="nb">str</span><span class="p">,</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">allow_did_resolution</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>,</span><span class="param">	<span class="n">require_post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>,</span><span class="param">	<span class="n">expected_resource</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">check_status</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>,</span><span class="param">	<span class="n">status_fetch</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[</span><span class="nb">str</span><span class="p">],</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">replay_store</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">max_depth</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">mldsa44_key_resolver</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[</span><span class="nb">str</span><span class="p">],</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">max_replay_window</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="mi">43200</span>,</span><span class="param">	<span class="n">fetch_budget_seconds</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">20.0</span>,</span><span class="param">	<span class="n">did_webvh_record</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">did_log_fetcher</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[</span><span class="nb">str</span><span class="p">],</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">require_pinned_did_key</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>,</span><span class="param">	<span class="n">slhdsa128_public_key</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">bytes</span><span class="p">,</span> <span class="nb">str</span><span class="p">,</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">require_suites</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Iterable</span><span class="p">[</span><span class="nb">str</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">slhdsa128_key_resolver</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[</span><span class="nb">str</span><span class="p">],</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">as_grant</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>,</span><span class="param">	<span class="n">revoked_list</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">fetch_hosts</span><span class="p">:</span> <span class="n">Collection</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="p">()</span>,</span><span class="param">	<span class="n">_list_ends</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">int</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">trusted_root</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="n">NoneType</span><span class="p">,</span> <span class="nb">str</span><span class="p">,</span> <span class="n">Iterable</span><span class="p">[</span><span class="nb">str</span><span class="p">],</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n"><a href="#VerifyOutcome">VerifyOutcome</a></span>:</span></span>
+        <span class="name">verify</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">credential</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">],</span> <span class="nb">str</span><span class="p">]</span>,</span><span class="param">	<span class="n">public_key</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="n">cryptography</span><span class="o">.</span><span class="n">hazmat</span><span class="o">.</span><span class="n">primitives</span><span class="o">.</span><span class="n">asymmetric</span><span class="o">.</span><span class="n">ed25519</span><span class="o">.</span><span class="n">Ed25519PublicKey</span><span class="p">,</span> <span class="nb">str</span><span class="p">,</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">clock_skew_seconds</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">30</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">key_resolver</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[</span><span class="nb">str</span><span class="p">],</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">trusted_root</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="n">NoneType</span><span class="p">,</span> <span class="nb">str</span><span class="p">,</span> <span class="n">Iterable</span><span class="p">[</span><span class="nb">str</span><span class="p">],</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">now</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">mldsa_public_key</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">bytes</span><span class="p">,</span> <span class="nb">str</span><span class="p">,</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">allow_did_resolution</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>,</span><span class="param">	<span class="n">require_post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>,</span><span class="param">	<span class="n">expected_resource</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">check_status</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>,</span><span class="param">	<span class="n">status_fetch</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[</span><span class="nb">str</span><span class="p">],</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">replay_store</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">max_depth</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">mldsa_key_resolver</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[</span><span class="nb">str</span><span class="p">],</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">max_replay_window</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="mi">43200</span>,</span><span class="param">	<span class="n">fetch_budget_seconds</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">20.0</span>,</span><span class="param">	<span class="n">did_webvh_record</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">did_log_fetcher</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[</span><span class="nb">str</span><span class="p">],</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">require_pinned_did_key</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>,</span><span class="param">	<span class="n">slhdsa128_public_key</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">bytes</span><span class="p">,</span> <span class="nb">str</span><span class="p">,</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">require_suites</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Iterable</span><span class="p">[</span><span class="nb">str</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">slhdsa128_key_resolver</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[</span><span class="nb">str</span><span class="p">],</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">as_grant</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>,</span><span class="param">	<span class="n">revoked_list</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">fetch_hosts</span><span class="p">:</span> <span class="n">Collection</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="p">()</span>,</span><span class="param">	<span class="n">_list_ends</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">int</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n"><a href="#VerifyOutcome">VerifyOutcome</a></span>:</span></span>
 
         
     </div>
@@ -1852,14 +1839,16 @@ verificationMethod the proof names. No key means "not valid".
 For a chained credential this happens only after the whole
 chain has verified.</li>
 <li>Verify the proof. A proof set (one eddsa-jcs-2022 proof plus an
-mldsa44-jcs-2024 proof, an slhdsa128-jcs-2024 proof, or both)
-needs every proof in it to verify. The earlier composite
-<code>hybrid-eddsa-mldsa44-jcs-2026</code> proof is refused like any
-unsupported cryptosuite. When the caller
-supplies a post-quantum key or sets <code>require_post_quantum</code>, or
-the issuer's DID document publishes a post-quantum key, a
-classical proof alone is refused, and a proof set must carry
-the proof of each suite whose key was supplied or published.</li>
+ML-DSA proof, mldsa44-jcs-2024 or mldsa65-jcs-2024, an
+slhdsa128-jcs-2024 proof, or both) needs every proof in it to
+verify. The earlier composite <code>hybrid-eddsa-mldsa44-jcs-2026</code>
+proof is refused like any unsupported cryptosuite, and so is
+mldsa87-jcs-2024 while the W3C draft does not define it. By
+default (<code>require_post_quantum</code>) a classical proof alone is
+refused. When the caller supplies a post-quantum key, or the
+issuer's DID document publishes one, a proof set must carry the
+proof of each suite whose key was supplied or published, even
+with <code>require_post_quantum=False</code>.</li>
 <li>Check credentialStatus, when present (unless <code>check_status=False</code>).</li>
 <li>Accept the credential only once: Vouch Protocol remembers every
 short-lived credential (valid 12 hours or less) it accepts until it
@@ -1885,14 +1874,12 @@ question on to did:key, did:web and did:webvh resolution.</li>
 a list of DIDs (a bare domain means its did:web), or a
 <code>{did: key}</code> map (its keys are also used for those issuers). When
 None, there are none, and a chained credential is refused. An
-empty list trusts nobody. This is the name every Vouch Protocol
-SDK uses.</li>
-<li><strong>trusted_roots:</strong>  The earlier name of <code>trusted_root</code>. It means the
-same and keeps working. Give one of the two.</li>
+empty list trusts nobody.</li>
 <li><strong>now:</strong>  Evaluation time, timezone-aware (default: now, UTC). A naive
 datetime is refused.</li>
-<li><strong>mldsa44_public_key:</strong>  The issuer's ML-DSA-44 public key (1312 raw bytes
-or a Multikey string). Supplying it requires the ML-DSA-44 proof.</li>
+<li><strong>mldsa_public_key:</strong>  The issuer's ML-DSA public key (raw bytes or a
+"u" Multikey string; ML-DSA-44 or ML-DSA-65). Supplying it
+requires the ML-DSA proof, of that key's level.</li>
 <li><strong>slhdsa128_public_key:</strong>  The issuer's SLH-DSA-SHA2-128s public key (32
 raw bytes or a Multikey string). Supplying it requires the SLH-DSA
 proof.</li>
@@ -1904,7 +1891,9 @@ refused. The Ed25519 proof is always required.</li>
 keys (default True). With False only <code>public_key</code>, <code>trusted_root</code> keys,
 <code>key_resolver</code> and did:key are used.</li>
 <li><strong>require_post_quantum:</strong>  Require the post-quantum proof on the
-credential and on every delegation grant.</li>
+credential and on every delegation grant (default True). False
+accepts the Ed25519 proof alone from an issuer whose ML-DSA key is
+not known; a known key always requires its proof.</li>
 <li><strong>expected_resource:</strong>  When given, intent.resource must equal it.</li>
 <li><strong>check_status:</strong>  Check credentialStatus (default True). Turning it off
 means a revoked credential still verifies.</li>
@@ -1915,12 +1904,12 @@ in this process; pass a shared store (Redis) when several servers
 verify, or False to turn replay protection off.</li>
 <li><strong>max_depth:</strong>  Optional most links a delegation chain may have. There is
 no fixed depth limit.</li>
-<li><strong>mldsa44_key_resolver:</strong>  Optional <code>did -&gt; ML-DSA-44 key</code> callable for
-delegation grant issuers.</li>
+<li><strong>mldsa_key_resolver:</strong>  Optional <code>did -&gt; ML-DSA key</code> callable for
+the issuer and for delegation grant issuers.</li>
 <li><strong>slhdsa128_key_resolver:</strong>  Optional <code>did -&gt; SLH-DSA-SHA2-128s key</code>
 callable (32 raw bytes or a Multikey), for the issuer and for
-delegation grant issuers, as <code>mldsa44_key_resolver</code> is for
-ML-DSA-44. Its key checks an <code>slhdsa128-jcs-2024</code> proof the
+delegation grant issuers, as <code>mldsa_key_resolver</code> is for
+ML-DSA. Its key checks an <code>slhdsa128-jcs-2024</code> proof the
 credential carries. To require that proof of the issuer, pass
 <code>slhdsa128_public_key</code> or name the suite in <code>require_suites</code>.</li>
 <li><strong>max_replay_window:</strong>  With replay protection on, credentials valid this
@@ -1963,12 +1952,11 @@ list used still counts, so the caller can judge them again later.</li>
 <h6 id="raises">Raises:</h6>
 
 <ul>
-<li><strong>MissingMLDSA44KeyError:</strong>  <code>public_key</code> was given, the credential
-carries a post-quantum proof, and no ML-DSA-44 key was given.</li>
+<li><strong>MissingMLDSAKeyError:</strong>  <code>public_key</code> was given, the credential
+carries a post-quantum proof, and no ML-DSA key was given.</li>
 <li><strong><a href="timefmt.html#ProtocolTimeError">vouch.timefmt.ProtocolTimeError</a>:</strong>  <code>now</code> is naive or the skew is out
 of range.</li>
-<li><strong>TypeError:</strong>  <code>trusted_root</code> is not a DID, a list of DIDs or a map,
-<code>trusted_root</code> and <code>trusted_roots</code> are both given, or
+<li><strong>TypeError:</strong>  <code>trusted_root</code> is not a DID, a list of DIDs or a map, or
 <code>did_webvh_record</code> or <code>did_log_fetcher</code> is not usable.</li>
 </ul>
 </div>
@@ -2025,9 +2013,10 @@ loop.</p>
                             </div>
                             <div id="Verifier.check_vouch_credential" class="classattr">
                                 <div class="attr function">
-            
+                    <div class="decorator decorator-renamed">@renamed(trusted_roots=&#39;trusted_root&#39;)</div>
+
         <span class="def">def</span>
-        <span class="name">check_vouch_credential</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="bp">self</span>,</span><span class="param">	<span class="n">credential</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">],</span> <span class="nb">str</span><span class="p">]</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">key_resolver</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[</span><span class="nb">str</span><span class="p">],</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">trusted_roots</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">mldsa44_public_key</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">bytes</span><span class="p">,</span> <span class="nb">str</span><span class="p">,</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">now</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">expected_resource</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">check_status</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">bool</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">replay_store</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">require_post_quantum</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">bool</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">max_depth</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">did_webvh_record</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">require_pinned_did_key</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>,</span><span class="param">	<span class="n">slhdsa128_public_key</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">bytes</span><span class="p">,</span> <span class="nb">str</span><span class="p">,</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">trusted_root</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="n">NoneType</span><span class="p">,</span> <span class="nb">str</span><span class="p">,</span> <span class="n">Iterable</span><span class="p">[</span><span class="nb">str</span><span class="p">],</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n"><a href="#VerifyOutcome">VerifyOutcome</a></span>:</span></span>
+        <span class="name">check_vouch_credential</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="bp">self</span>,</span><span class="param">	<span class="n">credential</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">],</span> <span class="nb">str</span><span class="p">]</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">key_resolver</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[</span><span class="nb">str</span><span class="p">],</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">trusted_root</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="n">NoneType</span><span class="p">,</span> <span class="nb">str</span><span class="p">,</span> <span class="n">Iterable</span><span class="p">[</span><span class="nb">str</span><span class="p">],</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">mldsa_public_key</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">bytes</span><span class="p">,</span> <span class="nb">str</span><span class="p">,</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">now</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">expected_resource</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">check_status</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">bool</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">replay_store</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">require_post_quantum</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">bool</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">max_depth</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">did_webvh_record</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">require_pinned_did_key</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>,</span><span class="param">	<span class="n">slhdsa128_public_key</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">bytes</span><span class="p">,</span> <span class="nb">str</span><span class="p">,</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n"><a href="#VerifyOutcome">VerifyOutcome</a></span>:</span></span>
 
         
     </div>
@@ -2038,10 +2027,10 @@ verifier's trusted roots, did:key, or (when allowed) the issuer's
 did:web document or the latest state of its did:webvh log, using the
 verificationMethod each proof names.</p>
 
-<p>For a post-quantum proof the ML-DSA-44 key comes from
-<code>mldsa44_public_key</code> or the issuer's DID document; a did:key issuer
+<p>For a post-quantum proof the ML-DSA key comes from
+<code>mldsa_public_key</code> or the issuer's DID document; a did:key issuer
 has none, so its post-quantum credential is refused. When the issuer's
-DID document publishes an ML-DSA-44 key, its credentials must carry
+DID document publishes an ML-DSA key, its credentials must carry
 the post-quantum proof. The SLH-DSA key comes from
 <code>slhdsa128_public_key</code> or the issuer's DID document in the same way.
 The Ed25519 signature is always needed.</p>
@@ -2049,8 +2038,7 @@ The Ed25519 signature is always needed.</p>
 <p>Delegation-chain grant issuers resolve through <code>key_resolver</code> when
 given, otherwise through this verifier's trusted roots and DID
 resolution. The chain's trusted starting points are <code>trusted_root</code>
-(one DID, a list of DIDs, or a <code>{did: key}</code> map; <code>trusted_roots</code> is
-its earlier name, so give one of the two), else this verifier's
+(one DID, a list of DIDs, or a <code>{did: key}</code> map), else this verifier's
 trusted roots.</p>
 
 <p>Other options default to this verifier's settings; see
@@ -2077,9 +2065,10 @@ keeps none).</p>
                 </section>
                 <section id="verify">
                     <div class="attr function">
-            
+                    <div class="decorator decorator-renamed">@renamed(trusted_roots=&#39;trusted_root&#39;)</div>
+
         <span class="def">def</span>
-        <span class="name">verify</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">credential</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">],</span> <span class="nb">str</span><span class="p">,</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">public_key</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="n">cryptography</span><span class="o">.</span><span class="n">hazmat</span><span class="o">.</span><span class="n">primitives</span><span class="o">.</span><span class="n">asymmetric</span><span class="o">.</span><span class="n">ed25519</span><span class="o">.</span><span class="n">Ed25519PublicKey</span><span class="p">,</span> <span class="nb">str</span><span class="p">,</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">allow_did_resolution</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>,</span><span class="param">	<span class="n">key_resolver</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[</span><span class="nb">str</span><span class="p">],</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">trusted_roots</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">mldsa44_public_key</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">bytes</span><span class="p">,</span> <span class="nb">str</span><span class="p">,</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">now</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">expected_resource</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">check_status</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>,</span><span class="param">	<span class="n">replay_store</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">require_post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>,</span><span class="param">	<span class="n">status_fetch</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[</span><span class="nb">str</span><span class="p">],</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">max_depth</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">clock_skew_seconds</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">30</span>,</span><span class="param">	<span class="n">mldsa44_key_resolver</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[</span><span class="nb">str</span><span class="p">],</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">max_replay_window</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="mi">43200</span>,</span><span class="param">	<span class="n">fetch_budget_seconds</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">20.0</span>,</span><span class="param">	<span class="n">did_webvh_record</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">did_log_fetcher</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[</span><span class="nb">str</span><span class="p">],</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">policy</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">require_pinned_did_key</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>,</span><span class="param">	<span class="n">slhdsa128_public_key</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">bytes</span><span class="p">,</span> <span class="nb">str</span><span class="p">,</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">require_suites</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Iterable</span><span class="p">[</span><span class="nb">str</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">slhdsa128_key_resolver</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[</span><span class="nb">str</span><span class="p">],</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">as_grant</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>,</span><span class="param">	<span class="n">revoked_list</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">fetch_hosts</span><span class="p">:</span> <span class="n">Collection</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="p">()</span>,</span><span class="param">	<span class="n">_list_ends</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">int</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">trusted_root</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="n">NoneType</span><span class="p">,</span> <span class="nb">str</span><span class="p">,</span> <span class="n">Iterable</span><span class="p">[</span><span class="nb">str</span><span class="p">],</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n"><a href="#VerifyOutcome">VerifyOutcome</a></span>:</span></span>
+        <span class="name">verify</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">credential</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">],</span> <span class="nb">str</span><span class="p">,</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">public_key</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="n">cryptography</span><span class="o">.</span><span class="n">hazmat</span><span class="o">.</span><span class="n">primitives</span><span class="o">.</span><span class="n">asymmetric</span><span class="o">.</span><span class="n">ed25519</span><span class="o">.</span><span class="n">Ed25519PublicKey</span><span class="p">,</span> <span class="nb">str</span><span class="p">,</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">allow_did_resolution</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>,</span><span class="param">	<span class="n">key_resolver</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[</span><span class="nb">str</span><span class="p">],</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">trusted_root</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="n">NoneType</span><span class="p">,</span> <span class="nb">str</span><span class="p">,</span> <span class="n">Iterable</span><span class="p">[</span><span class="nb">str</span><span class="p">],</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">mldsa_public_key</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">bytes</span><span class="p">,</span> <span class="nb">str</span><span class="p">,</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">now</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">expected_resource</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">check_status</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>,</span><span class="param">	<span class="n">replay_store</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">require_post_quantum</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">bool</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">status_fetch</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[</span><span class="nb">str</span><span class="p">],</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">max_depth</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">clock_skew_seconds</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">30</span>,</span><span class="param">	<span class="n">mldsa_key_resolver</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[</span><span class="nb">str</span><span class="p">],</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">max_replay_window</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="mi">43200</span>,</span><span class="param">	<span class="n">fetch_budget_seconds</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">20.0</span>,</span><span class="param">	<span class="n">did_webvh_record</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">did_log_fetcher</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[</span><span class="nb">str</span><span class="p">],</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">policy</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">require_pinned_did_key</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>,</span><span class="param">	<span class="n">slhdsa128_public_key</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">bytes</span><span class="p">,</span> <span class="nb">str</span><span class="p">,</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">require_suites</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Iterable</span><span class="p">[</span><span class="nb">str</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">slhdsa128_key_resolver</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[</span><span class="nb">str</span><span class="p">],</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">as_grant</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>,</span><span class="param">	<span class="n">revoked_list</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">fetch_hosts</span><span class="p">:</span> <span class="n">Collection</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="p">()</span>,</span><span class="param">	<span class="n">_list_ends</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">int</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">_mldsa_key_error</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span></span><span class="return-annotation">) -> <span class="n"><a href="#VerifyOutcome">VerifyOutcome</a></span>:</span></span>
 
         
     </div>
@@ -2116,11 +2105,8 @@ encodes.</li>
 <li><strong>trusted_root:</strong>  who you trust to start a delegation chain: one DID, a
 list of DIDs, or a <code>{did: key}</code> map (a bare domain means its
 did:web). When omitted there are none, and a chained credential is
-refused. An empty list trusts nobody. This is the name every Vouch
-Protocol SDK uses.</li>
-<li><strong>trusted_roots:</strong>  the earlier name of <code>trusted_root</code>. It means the same
-and keeps working. Give one of the two.</li>
-<li><strong>mldsa44_public_key:</strong>  the issuer's ML-DSA-44 key for a post-quantum proof
+refused. An empty list trusts nobody.</li>
+<li><strong>mldsa_public_key:</strong>  the issuer's ML-DSA key for a post-quantum proof
 (raw bytes or Multikey). Without it, a did:web issuer's DID document
 (or a did:webvh issuer's latest state) is consulted.</li>
 <li><strong>did_webvh_record:</strong>  the record of the highest version seen of each
@@ -2137,7 +2123,7 @@ the store is in memory, shared with <code><a href="#Verifier.verify">Verifier.ve
 if you run more than one server, give them one shared store (for
 example <code><a href="replay.html#RedisReplayStore">vouch.replay.RedisReplayStore</a></code>). False turns it off.</li>
 <li>now, expected_resource, check_status, require_post_quantum,</li>
-<li>status_fetch, max_depth, clock_skew_seconds, mldsa44_key_resolver,</li>
+<li>status_fetch, max_depth, clock_skew_seconds, mldsa_key_resolver,</li>
 <li><strong>max_replay_window, fetch_budget_seconds:</strong>  see <code><a href="#Verifier.verify">Verifier.verify()</a></code>;</li>
 <li>every one is passed through.</li>
 <li><strong>policy:</strong>  a <code><a href="../vouch.html#Policy">vouch.policy.Policy</a></code>, <code><a href="policy.html#Rules">vouch.policy.Rules</a></code>, a
@@ -2184,14 +2170,28 @@ is not such a list. It counts beside the policy's own.</li>
 from. With a policy that names some too, a host must be in both.</li>
 <li><strong>_list_ends:</strong>  private, for the chain checks in this package only (not a
 supported option); see <code><a href="#Verifier.verify">Verifier.verify()</a></code>.</li>
+<li><strong>_mldsa_key_error:</strong>  private, for the callers in this package that say
+themselves which ML-DSA key is missing (not a supported option): the
+Ed25519 key was given and no ML-DSA key, so raise
+<code><a href="#MissingMLDSAKeyError">MissingMLDSAKeyError</a></code> as <code><a href="#Verifier.verify">Verifier.verify()</a></code> does.</li>
 </ul>
 
 <p>Which signatures: the Ed25519 signature is always needed, and every other
-signature the credential carries (ML-DSA-44, SLH-DSA) must check out too.
-Giving <code>mldsa44_public_key</code> or <code>slhdsa128_public_key</code> makes that
-signature required, and so does a DID document that publishes the key.
-<code>require_post_quantum</code> needs one of the two, and <code>require_suites</code>
-names the ones needed.</p>
+signature the credential carries (ML-DSA, SLH-DSA) must check out too.
+Giving <code>mldsa_public_key</code> or <code>slhdsa128_public_key</code> makes that
+signature required, and so does a DID document that publishes the key,
+or a key pinned in the policy, whatever <code>require_post_quantum</code> says.
+<code>require_post_quantum</code> (on by default) needs one of the two: a
+credential signed with the Ed25519 key alone is refused. Left out, it is
+True, or with <code>policy</code> the policy's <code>credential.requirePostQuantum</code>
+(true unless the file says false). Pass <code>require_post_quantum=False</code>
+to accept a credential with the Ed25519 proof alone from an issuer whose
+post-quantum key is not known. <code>require_suites</code> names the proofs
+needed. A credential that carries an ML-DSA proof is checked with its
+key, also with the opt-out: when no ML-DSA key for its issuer is given
+or published, it is refused with "no ML-DSA key to check the
+post-quantum proof with" (<code><a href="#Verifier">Verifier</a></code> raises
+<code><a href="#MissingMLDSAKeyError">MissingMLDSAKeyError</a></code> there instead).</p>
 
 <h6 id="returns">Returns:</h6>
 
@@ -2205,7 +2205,6 @@ names the ones needed.</p>
 <ul>
 <li><strong><a href="../vouch.html#PolicyError">vouch.exceptions.PolicyError</a>:</strong>  <code>policy</code> is a path or dict that does
 not load.</li>
-<li><strong>TypeError:</strong>  <code>trusted_root</code> and <code>trusted_roots</code> are both given.</li>
 </ul>
 
 <h6 id="example">Example:</h6>
@@ -2217,8 +2216,9 @@ not load.</li>
 
 <span class="n">agent</span> <span class="o">=</span> <span class="n">AgentIdentity</span><span class="p">(</span><span class="n">persist</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
 <span class="n">credential</span> <span class="o">=</span> <span class="n">agent</span><span class="o">.</span><span class="n">sign</span><span class="p">(</span><span class="n">action</span><span class="o">=</span><span class="s2">"read"</span><span class="p">,</span> <span class="n">target</span><span class="o">=</span><span class="s2">"reports-api"</span><span class="p">,</span> <span class="n">resource</span><span class="o">=</span><span class="s2">"reports/q3"</span><span class="p">)</span>
-<span class="n">ok</span><span class="p">,</span> <span class="n">passport</span> <span class="o">=</span> <span class="n"><a href="#verify">vouch.verify</a></span><span class="p">(</span><span class="n">credential</span><span class="p">,</span> <span class="n">agent</span><span class="o">.</span><span class="n">public_key_jwk</span><span class="p">)</span>
-<span class="nb">print</span><span class="p">(</span><span class="n">ok</span><span class="p">,</span> <span class="n">passport</span><span class="o">.</span><span class="n">iss</span> <span class="o">==</span> <span class="n">agent</span><span class="o">.</span><span class="n">did</span><span class="p">)</span>  <span class="c1"># True True</span>
+<span class="n">mldsa</span> <span class="o">=</span> <span class="n">agent</span><span class="o">.</span><span class="n">signer</span><span class="o">.</span><span class="n">public_key_mldsa_multikey</span><span class="p">()</span>  <span class="c1"># checks the post-quantum proof</span>
+<span class="n">ok</span><span class="p">,</span> <span class="n">passport</span> <span class="o">=</span> <span class="n"><a href="#verify">vouch.verify</a></span><span class="p">(</span><span class="n">credential</span><span class="p">,</span> <span class="n">agent</span><span class="o">.</span><span class="n">public_key_jwk</span><span class="p">,</span> <span class="n">mldsa_public_key</span><span class="o">=</span><span class="n">mldsa</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">ok</span><span class="p">,</span> <span class="n">passport</span><span class="o">.</span><span class="n">issuer</span> <span class="o">==</span> <span class="n">agent</span><span class="o">.</span><span class="n">did</span><span class="p">)</span>  <span class="c1"># True True</span>
 </code></pre>
   </div>
 </blockquote>
@@ -2399,9 +2399,10 @@ not load.</li>
                 </section>
                 <section id="verify_delegation_chain">
                     <div class="attr function">
-            
+                    <div class="decorator decorator-renamed">@renamed(trusted_roots=&#39;trusted_root&#39;)</div>
+
         <span class="def">def</span>
-        <span class="name">verify_delegation_chain</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">credential</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">],</span> <span class="nb">str</span><span class="p">]</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">key_resolver</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[</span><span class="nb">str</span><span class="p">],</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">trusted_roots</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">clock_skew_seconds</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">30</span>,</span><span class="param">	<span class="n">now</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">require_post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>,</span><span class="param">	<span class="n">mldsa44_key_resolver</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[</span><span class="nb">str</span><span class="p">],</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">allow_did_resolution</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>,</span><span class="param">	<span class="n">max_depth</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">did_webvh_record</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">did_log_fetcher</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[</span><span class="nb">str</span><span class="p">],</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">slhdsa128_key_resolver</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[</span><span class="nb">str</span><span class="p">],</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">trusted_root</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="n">NoneType</span><span class="p">,</span> <span class="nb">str</span><span class="p">,</span> <span class="n">Iterable</span><span class="p">[</span><span class="nb">str</span><span class="p">],</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>:</span></span>
+        <span class="name">verify_delegation_chain</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">credential</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">],</span> <span class="nb">str</span><span class="p">]</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">key_resolver</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[</span><span class="nb">str</span><span class="p">],</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">trusted_root</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="n">NoneType</span><span class="p">,</span> <span class="nb">str</span><span class="p">,</span> <span class="n">Iterable</span><span class="p">[</span><span class="nb">str</span><span class="p">],</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">clock_skew_seconds</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">30</span>,</span><span class="param">	<span class="n">now</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">require_post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>,</span><span class="param">	<span class="n">mldsa_key_resolver</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[</span><span class="nb">str</span><span class="p">],</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">allow_did_resolution</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>,</span><span class="param">	<span class="n">max_depth</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">did_webvh_record</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">did_log_fetcher</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[</span><span class="nb">str</span><span class="p">],</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">slhdsa128_key_resolver</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[</span><span class="nb">str</span><span class="p">],</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>:</span></span>
 
         
     </div>
@@ -2411,13 +2412,12 @@ not load.</li>
 chain is valid (or absent), otherwise a stable reason code.</p>
 
 <p><code>trusted_root</code> says who you trust to start the chain: one DID, a list of
-DIDs, or a <code>{did: key}</code> map. <code>trusted_roots</code> is its earlier name and means
-the same, so give one of the two (both is a TypeError). With neither, or
-with an empty list, nobody is trusted and a chain is refused.</p>
+DIDs, or a <code>{did: key}</code> map. Without it, or with an empty list, nobody is
+trusted and a chain is refused.</p>
 
 <p>Which signatures: each grant's Ed25519 signature is always checked. With
-<code>require_post_quantum</code>, each grant needs a post-quantum signature too
-(ML-DSA-44 or SLH-DSA).</p>
+<code>require_post_quantum</code> (the default), each grant needs a post-quantum
+signature too (ML-DSA or SLH-DSA).</p>
 
 <p>First, before any signature is checked:</p>
 
@@ -2459,7 +2459,7 @@ For every link, in order (first failure wins):</p>
 assertionMethod, and its eddsa-jcs-2022 proof
 verifies; with <code>require_post_quantum</code> (or
 when the grant issuer's DID document publishes
-an ML-DSA-44 key) its post-quantum proof too  -> delegation_signature_invalid</li>
+an ML-DSA key) its post-quantum proof too     -> delegation_signature_invalid</li>
 <li><code>parentProofValue</code> is required and binds to it -> delegation_link_tampered (missing: malformed_delegation)</li>
 <li>the grant names a delegatee ...              -> delegation_no_delegatee
 ... who is the link's subject                -> delegation_subject_mismatch</li>

@@ -7,7 +7,10 @@ the Rust core and TypeScript each read what the others wrote in one file.
 import json
 import os
 import shutil
+import signal
 import subprocess
+import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -32,6 +35,19 @@ def folder(tmp_path):
 def _core(rule, path, **members):
     """The Rust core's own answer, as Go, .NET, Java, C++ and Swift get it."""
     return _corecall.call_secret("limits_rules", {"fn": rule, "path": str(path), **members})
+
+
+def _records(path):
+    """The limits' records in the file, without the one that says which file it is."""
+    held = json.loads(path.read_text(encoding="utf-8"))
+    record = json.loads(held.pop("vouch:file"))
+    assert set(record) == {"format", "id", "key", "n"}
+    return held
+
+
+def _record(n, spent):
+    fields = {"format": 1, "key": "k", "n": n, "spent": spent}
+    return json.dumps(fields, separators=(",", ":"), sort_keys=True)
 
 
 def _icacls(path, *args):
@@ -72,14 +88,15 @@ def test_a_record_is_kept_in_the_core_file(folder):
     path = folder / "limits.json"
     store = FileLimitStore(path)
     # Made as the store is made, with no records yet, as Python makes its file.
-    assert json.loads(path.read_text(encoding="utf-8")) == {}
+    # Only the one that says which file it is.
+    assert _records(path) == {}
     assert store.read("k") is None
     assert store.swap("k", None, "one", None)
     # A second writer that saw nothing loses, and so does one that saw another text.
     assert not store.swap("k", None, "two", None)
     assert not store.swap("k", "zero", "two", None)
     assert FileLimitStore(path, create=False).read("k") == "one"
-    assert json.loads(path.read_text(encoding="utf-8")) == {"k": "one"}
+    assert _records(path) == {"k": "one"}
     assert _core("limits.fileRead", path, key="k") == {"stored": "one"}
     assert _core("limits.fileSwap", path, key="k", old="one", new="two") == {"swapped": True}
     assert store.read("k") == "two"
@@ -200,3 +217,85 @@ def test_python_the_core_and_typescript_share_one_file(folder, tmp_path):
         "swapped": True
     }
     assert _ts([{"op": "read", "path": path, "key": "spent"}], tmp_path) == [{"stored": "core"}]
+
+
+@pytest.mark.skipif(WINDOWS, reason="a file in use cannot be moved on Windows")
+def test_a_running_program_keeps_to_the_counts_it_saw(folder, tmp_path):
+    path = folder / "limits.json"
+    store = FileLimitStore(path)
+    assert store.swap("k", None, _record(1, "100"), None)
+    # The file goes away, and another program makes a new one there.
+    path.rename(folder / "aside")
+    made = _ts(
+        [{"op": "swap", "path": str(path), "key": "other", "old": None, "new": "x"}], tmp_path
+    )
+    assert made == [{"swapped": True}]
+    for call in (
+        lambda: store.read("k"),
+        lambda: store.swap("k", None, _record(1, "0"), None),
+        lambda: FileLimitStore(path),
+    ):
+        with pytest.raises(LimitStoreError, match="replaced"):
+            call()
+    (folder / "aside").replace(path)
+    assert store.read("k") == _record(1, "100")
+    # Emptied by hand.
+    right = path.read_bytes()
+    path.write_text("{}", encoding="utf-8")
+    with pytest.raises(LimitStoreError, match="replaced"):
+        store.read("k")
+    path.write_bytes(right)
+    # Another program goes on from there, and this one follows.
+    moved = {"op": "swap", "path": str(path), "key": "k"}
+    assert _ts([{**moved, "old": _record(1, "100"), "new": _record(2, "0")}], tmp_path) == [
+        {"swapped": True}
+    ]
+    assert store.read("k") == _record(2, "0")
+    path.write_bytes(right)
+    with pytest.raises(LimitStoreError, match="went back"):
+        store.read("k")
+
+
+_WRITER = """
+import sys
+from vouch.limit_store import FileLimitStore
+
+store = FileLimitStore(sys.argv[1])
+n = 0
+while store.swap("mine", None if n == 0 else str(n - 1), str(n), None):
+    n += 1
+"""
+
+
+@pytest.mark.skipif(not os.path.isdir("/proc/self"), reason="stops a program in the middle")
+def test_a_writer_that_stands_still_keeps_its_turn(folder, tmp_path):
+    path = folder / "limits.json"
+    assert FileLimitStore(path).swap("count", None, "0", None)
+    lock = folder / ".vouch-revoked.lock"
+    env = {**os.environ, "PYTHONPATH": str(ROOT)}
+    writer = subprocess.Popen([sys.executable, "-B", "-c", _WRITER, str(path)], env=env)
+    try:
+        until = time.monotonic() + 60
+        while True:
+            assert writer.poll() is None and time.monotonic() < until
+            os.kill(writer.pid, signal.SIGSTOP)
+            time.sleep(0.01)
+            if lock.exists() and list(folder.glob("*.new")):
+                break
+            os.kill(writer.pid, signal.SIGCONT)
+            time.sleep(0.002)
+        old = time.time() - 3600
+        os.utime(lock, (old, old))
+        answers = _ts(
+            [{"op": "swap", "path": str(path), "key": "count", "old": "0", "new": "3"}], tmp_path
+        )
+        assert "locked. Nothing was changed" in answers[0]["error"]
+        with pytest.raises(LimitStoreError, match="locked. Nothing was changed"):
+            FileLimitStore(path, wait_seconds=0).swap("count", "0", "3", None)
+    finally:
+        # Ended in the middle: its lock and its new file go at the next change.
+        writer.kill()
+        writer.wait()
+    assert FileLimitStore(path).swap("count", "0", "3", None)
+    assert _ts([{"op": "read", "path": str(path), "key": "count"}], tmp_path) == [{"stored": "3"}]
+    assert [p.name for p in folder.iterdir()] == ["limits.json"]

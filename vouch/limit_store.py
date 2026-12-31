@@ -26,7 +26,9 @@ Example::
 
 Give the file's full path. A short name such as ``limits.json`` is looked up in
 the folder the program was started from, so a start from another folder would
-begin a new file.
+begin a new file. Every limit in a new file starts at zero. That goes for the
+move from 5.0.0 too, where Python kept a database, such as ``limits.db``: this
+version needs a new file, and does not read the old totals.
 
 For several computers, write your own store over the database you have. In SQL
 the swap is ``UPDATE limits SET record = :new WHERE key = :key AND record =
@@ -48,7 +50,7 @@ import threading
 import time
 import weakref
 from abc import ABC, abstractmethod
-from typing import Any, Callable, Dict, Iterator, List, Optional, Tuple, TypeVar
+from typing import Any, Callable, Dict, Iterator, Optional, Tuple, TypeVar
 
 from vouch import _forksafe
 from vouch.crypto import jcs
@@ -85,8 +87,9 @@ class LimitStoreError(VouchError):
 
 
 class LimitStoreBusyError(LimitStoreError):
-    """Others kept changing the record, or kept the file locked, so this
-    change was not written."""
+    """Others kept changing the record, so this change was not written. A limit
+    file another process keeps locked is a :class:`LimitStoreError`
+    (``limit_store_unavailable``), as in every language."""
 
     reason = "limit_store_busy"
 
@@ -274,27 +277,6 @@ class MemoryLimitStore(LimitStore):
 _making_file = threading.Lock()
 
 
-def _make_folders(folder: str) -> List[str]:
-    """Make ``folder`` and each folder above it that is not there yet, each
-    one for this user alone on POSIX. On Windows a new folder takes its access
-    list from the folder above it. Returns the folders it made, the deepest
-    last."""
-    missing = []
-    at = folder
-    while not os.path.exists(at):
-        missing.append(at)
-        above = os.path.dirname(at)
-        if above == at:
-            break
-        at = above
-    made = []
-    for part in reversed(missing):
-        with contextlib.suppress(FileExistsError):
-            os.mkdir(part, 0o700)
-            made.append(part)
-    return made
-
-
 def _permission_advice(path: str) -> str:
     """What to run when this user may not make or open the limit file."""
     if os.name == "nt":
@@ -348,9 +330,12 @@ class FileLimitStore(LimitStore):
     same is read from the owner and the access list of each, where this user,
     the system and the Administrators are the ones trusted, and the error
     names the ``icacls`` command that fixes it. The store keeps to the file it
-    used: a file that went away, or a folder put in its folder's place, is
-    refused and never a new start at zero. So is a file that is not one of
-    ours, an empty one too.
+    used: a file that went away, another file or folder put in its place, or
+    a file in which a count is missing or went back, is refused and never a
+    new start at zero. So is a file that is not one of ours, an empty one too.
+    Before 5.1.0 the file was an SQLite database. Such a file is refused with
+    a message that says so: give a new file, in which every limit starts at
+    zero.
 
     On other systems the store cannot check who owns the file and its
     folders, so it does not open: use :class:`MemoryLimitStore` or a store of
@@ -395,50 +380,29 @@ class FileLimitStore(LimitStore):
         """Check the file the core's way as the store is made, so a file or a
         folder others may change is refused now and not at the first payment.
         Make it, and its folders, when it is not there."""
-        made: List[str] = []
-        try:
-            try:
-                if create:
-                    made = _make_folders(os.path.dirname(self.path))
-                # A link to a file not made yet counts as no file: the core
-                # makes the file it leads to, as on a write.
-                there = os.path.exists(self.path)
-            except OSError as e:
-                raise self._cannot(e) from None
-            if not there and not create:
-                raise LimitStoreError(
-                    f"the limit file {self.path} is not there. To start a new one, with "
-                    "every limit at zero, leave out create=False"
-                )
-            # Reading checks every folder on the way, and the file when it is
-            # there, so nothing is made in a folder that fails.
+        # A link to a file not made yet counts as no file: the core makes the
+        # file it leads to, as on a write.
+        if os.path.exists(self.path):
             self._in_file("limits.fileRead", key=_CHECK_KEY)
-            if there:
-                return
-            # The core makes it, for this user alone, and never over a file
-            # another program made first.
-            try:
-                new = self._in_file("limits.fileCreate", waitSeconds=self._wait).get("made")
-            except LimitStoreError as e:
-                if "permission denied" not in str(e):
-                    raise
-                raise LimitStoreError(f"{e}{_permission_advice(self.path)}") from None
-        except LimitStoreError:
-            # The folders made for a file that cannot be used go again.
-            for folder in reversed(made):
-                with contextlib.suppress(OSError):
-                    os.rmdir(folder)
-            raise
-        if new is True:
+            return
+        if not create:
+            raise LimitStoreError(
+                f"the limit file {self.path} is not there. To start a new one, with "
+                "every limit at zero, leave out create=False"
+            )
+        # The core checks the way there first, then makes the folders and the
+        # file, for this user alone, and never over a file another program
+        # made first.
+        try:
+            made = self._in_file("limits.fileCreate", folders=True, waitSeconds=self._wait)
+        except LimitStoreError as e:
+            if "permission denied" not in str(e):
+                raise
+            raise LimitStoreError(f"{e}{_permission_advice(self.path)}") from None
+        if made.get("made") is True:
             logger.warning(
                 "started a new limit file at %s. Every limit in it starts at zero", self.path
             )
-
-    def _cannot(self, e: OSError) -> LimitStoreError:
-        advice = _permission_advice(self.path) if isinstance(e, PermissionError) else ""
-        return LimitStoreError(
-            f"cannot use the limit file {self.path}: {e.strerror or type(e).__name__}{advice}"
-        )
 
     def _in_file(self, rule: str, **members: Any) -> Dict[str, Any]:
         """One call of the core's file store on this file.

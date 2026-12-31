@@ -636,7 +636,7 @@ signature is checked when that agent calls.</p>
                                 <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">refusal</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="bp">self</span>,</span><span class="param">	<span class="n">did</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">peer_spiffe_id</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">now</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">presented</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>,</span><span class="param">	<span class="n">issuer_key</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>:</span></span>
+        <span class="name">refusal</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="bp">self</span>,</span><span class="param">	<span class="n">did</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">peer_spiffe_id</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">now</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">presented</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>,</span><span class="param">	<span class="n">issuer_key</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">issuer_mldsa_key</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>:</span></span>
 
         
     </div>
@@ -648,11 +648,12 @@ detail of the refusal.</p>
 <p><code>issuer_key</code>: the key <code>did</code>'s call was checked with. The binding of
 an agent that is not a did:key must be signed with it.</p>
 
-<p><code>post_quantum</code>: the issuer signs with a post-quantum key too (its
-call carried such a proof, that key is pinned, or the policy requires
-one). A binding carries the Ed25519 proof alone, so for such an issuer
-only a binding configured here counts; one that came with the call
-does not.</p>
+<p><code>post_quantum</code>: post-quantum is asked of the issuer (its call
+carried such a proof, that key is pinned, or the policy requires
+one). <code>issuer_mldsa_key</code>: the ML-DSA key its call was checked with
+(raw bytes or a "u" Multikey). A binding then counts with both
+proofs, the ML-DSA one under that key, and one with the Ed25519 proof
+alone does not.</p>
 </div>
 
 
@@ -952,13 +953,15 @@ usable, or as <code><a href="#x509_svid_facts">x509_svid_facts()</a></code> / <c
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">issue_binding</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">signer</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="n">svid</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="n"><a href="#SvidFacts">SvidFacts</a></span><span class="p">,</span> <span class="nb">str</span><span class="p">]</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">valid_seconds</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">86400</span>,</span><span class="param">	<span class="n">now</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">credential_id</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
+        <span class="name">issue_binding</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">signer</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="n">svid</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="n"><a href="#SvidFacts">SvidFacts</a></span><span class="p">,</span> <span class="nb">str</span><span class="p">]</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">valid_seconds</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">86400</span>,</span><span class="param">	<span class="n">now</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">credential_id</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
 
         
     </div>
     <a class="headerlink" href="#issue_binding"></a>
     
-            <div class="docstring"><p>Sign a binding between the signer's DID and a SPIFFE ID.</p>
+            <div class="docstring"><p>Sign a binding between the signer's DID and a SPIFFE ID, with two
+proofs, Ed25519 and ML-DSA, or with <code>post_quantum=False</code> the Ed25519
+proof alone.</p>
 
 <h6 id="arguments">Arguments:</h6>
 
@@ -973,6 +976,8 @@ string when the caller has checked it some other way.</li>
 one day). It is independent of the SVID's: SVIDs rotate every hour or
 so, and the binding names the workload, which stays the same.</li>
 <li><strong>now:</strong>  the issue time (default now).</li>
+<li><strong>post_quantum:</strong>  sign with the ML-DSA key too (the default). The signer
+must hold one in this process.</li>
 </ul>
 
 <h6 id="returns">Returns:</h6>
@@ -986,7 +991,9 @@ so, and the binding names the workload, which stays the same.</li>
 <ul>
 <li><strong>SpiffeError:</strong>  the SVID has expired or is not valid yet, or the SPIFFE
 ID is malformed.</li>
-<li><strong>ValueError:</strong>  <code>valid_seconds</code> is out of range or the signer cannot sign.</li>
+<li><strong>ValueError:</strong>  <code>valid_seconds</code> is out of range, or the signer cannot
+sign (it holds no ML-DSA key, or its key is held elsewhere: the
+message says to add one or to sign with <code>post_quantum=False</code>).</li>
 </ul>
 </div>
 
@@ -996,7 +1003,7 @@ ID is malformed.</li>
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">verify_binding</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">binding</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">public_key</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">key_resolver</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[</span><span class="nb">str</span><span class="p">],</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">trust_domains</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Iterable</span><span class="p">[</span><span class="nb">str</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">now</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">clock_skew_seconds</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">30</span>,</span><span class="param">	<span class="n">max_lifetime_seconds</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">2592000</span>,</span><span class="param">	<span class="n">check_window</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span></span><span class="return-annotation">) -> <span class="n"><a href="#BindingCheck">BindingCheck</a></span>:</span></span>
+        <span class="name">verify_binding</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">binding</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">public_key</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">key_resolver</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[</span><span class="nb">str</span><span class="p">],</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">trust_domains</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Iterable</span><span class="p">[</span><span class="nb">str</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">now</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">clock_skew_seconds</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">30</span>,</span><span class="param">	<span class="n">max_lifetime_seconds</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">2592000</span>,</span><span class="param">	<span class="n">check_window</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>,</span><span class="param">	<span class="n">mldsa_public_key</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">require_post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span></span><span class="return-annotation">) -> <span class="n"><a href="#BindingCheck">BindingCheck</a></span>:</span></span>
 
         
     </div>
@@ -1005,12 +1012,19 @@ ID is malformed.</li>
             <div class="docstring"><p>Verify a <code>VouchSpiffeBinding</code> credential.</p>
 
 <p>Checks, in order (the first failure wins): its shape (types, issuer is
-the subject, a workload SPIFFE ID with its trust domain, the window, one
-eddsa-jcs-2022 proof by the issuer's DID); the issuer's key (<code>public_key</code>,
-then <code>key_resolver(did)</code>, then a did:key's own key; a did:key binding
-must be signed by the key its DID carries); the signature; the lifetime
-cap; the window (unless <code>check_window</code> is False); the accepted trust
+the subject, a workload SPIFFE ID with its trust domain, the window, an
+eddsa-jcs-2022 proof by the issuer's DID, alone or in a set with an
+ML-DSA proof); the issuer's key (<code>public_key</code>, then
+<code>key_resolver(did)</code>, then a did:key's own key; a did:key binding must
+be signed by the key its DID carries); the signatures; the lifetime cap;
+the window (unless <code>check_window</code> is False); the accepted trust
 domains.</p>
+
+<p>Both proofs must hold, the ML-DSA one under <code>mldsa_public_key</code> (raw
+bytes or a "u" Multikey: the agent's ML-DSA key, as you pin it, since a
+did:key does not carry it). The Ed25519 proof alone is refused unless
+<code>require_post_quantum=False</code> and no ML-DSA key is given. With both of
+those, a set counts on its Ed25519 proof.</p>
 
 <h6 id="returns">Returns:</h6>
 

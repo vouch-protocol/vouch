@@ -201,10 +201,15 @@ fn make_new(path: &Path, text: &[u8]) -> core::result::Result<bool, String> {
         options.mode(0o600);
     }
     match options.open(path) {
-        Ok(mut file) => {
-            file.write_all(text).map_err(|e| io("write", path, &e))?;
-            Ok(true)
-        }
+        Ok(mut file) => match file.write_all(text) {
+            Ok(()) => Ok(true),
+            Err(e) => {
+                drop(file);
+                // A full disk: take away what was written of it.
+                let _ = fs::remove_file(path);
+                Err(io("write", path, &e))
+            }
+        },
         Err(e) if e.kind() == ErrorKind::AlreadyExists => Ok(false),
         Err(e) => Err(io("make", path, &e)),
     }
@@ -250,9 +255,7 @@ struct LineLock {
 
 impl Drop for LineLock {
     fn drop(&mut self) {
-        if fs::read_to_string(&self.file).is_ok_and(|text| text == self.ours) {
-            let _ = fs::remove_file(&self.file);
-        }
+        crate::revoked_file::let_go(&self.file, &self.ours);
     }
 }
 
@@ -291,9 +294,10 @@ impl LockWait<'_> {
         }
         if Instant::now() >= self.until {
             return Err(format!(
-                "the job counter at {} stayed locked by one holder for {} s",
+                "the job counter at {} stayed locked by one holder for {} s{}",
                 folder.display(),
-                self.wait.as_secs()
+                self.wait.as_secs(),
+                crate::lock_owner::left_hint(self.file)
             ));
         }
         std::thread::sleep(self.pause);
@@ -325,7 +329,7 @@ fn lock_line(folder: &Path, wait: Duration) -> core::result::Result<LineLock, St
         }
         opened = Some(handle);
     }
-    let ours = crate::revoked_file::lock_text();
+    let ours = crate::lock_owner::lock_text();
     loop {
         if make_new(&file, ours.as_bytes())? {
             return Ok(LineLock {

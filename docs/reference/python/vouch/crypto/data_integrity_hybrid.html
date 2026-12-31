@@ -38,7 +38,16 @@
                     <a class="variable" href="#CRYPTOSUITE_MLDSA44">CRYPTOSUITE_MLDSA44</a>
             </li>
             <li>
-                    <a class="variable" href="#CRYPTOSUITE_MLDSA44_LEGACY">CRYPTOSUITE_MLDSA44_LEGACY</a>
+                    <a class="variable" href="#CRYPTOSUITE_MLDSA65">CRYPTOSUITE_MLDSA65</a>
+            </li>
+            <li>
+                    <a class="variable" href="#CRYPTOSUITE_MLDSA87">CRYPTOSUITE_MLDSA87</a>
+            </li>
+            <li>
+                    <a class="variable" href="#MLDSA_SUITE_OF_LEVEL">MLDSA_SUITE_OF_LEVEL</a>
+            </li>
+            <li>
+                    <a class="variable" href="#MLDSA_LEVEL_OF_SUITE">MLDSA_LEVEL_OF_SUITE</a>
             </li>
             <li>
                     <a class="variable" href="#CRYPTOSUITE_SLHDSA128">CRYPTOSUITE_SLHDSA128</a>
@@ -53,6 +62,9 @@
                     <a class="variable" href="#REASON_REQUIRED_SUITE_MISSING">REASON_REQUIRED_SUITE_MISSING</a>
             </li>
             <li>
+                    <a class="variable" href="#REASON_SUITE_NOT_DEFINED">REASON_SUITE_NOT_DEFINED</a>
+            </li>
+            <li>
                     <a class="variable" href="#PROOF_SET_SUITES">PROOF_SET_SUITES</a>
             </li>
             <li>
@@ -65,6 +77,9 @@
                     <a class="variable" href="#MLDSA44_PUBLIC_KEY_SIZE">MLDSA44_PUBLIC_KEY_SIZE</a>
             </li>
             <li>
+                    <a class="variable" href="#MLDSA_SIZES">MLDSA_SIZES</a>
+            </li>
+            <li>
                     <a class="variable" href="#SLHDSA128_SIGNATURE_SIZE">SLHDSA128_SIGNATURE_SIZE</a>
             </li>
             <li>
@@ -74,7 +89,19 @@
                     <a class="variable" href="#SLHDSA128_SECRET_KEY_SIZE">SLHDSA128_SECRET_KEY_SIZE</a>
             </li>
             <li>
-                    <a class="function" href="#generate_mldsa44_keypair">generate_mldsa44_keypair</a>
+                    <a class="function" href="#mldsa87_on">mldsa87_on</a>
+            </li>
+            <li>
+                    <a class="function" href="#mldsa_level_of_suite">mldsa_level_of_suite</a>
+            </li>
+            <li>
+                    <a class="function" href="#mldsa_level_of_secret">mldsa_level_of_secret</a>
+            </li>
+            <li>
+                    <a class="function" href="#mldsa_suite_of_public">mldsa_suite_of_public</a>
+            </li>
+            <li>
+                    <a class="function" href="#generate_mldsa_keypair">generate_mldsa_keypair</a>
             </li>
             <li>
                     <a class="function" href="#generate_slhdsa128_keypair">generate_slhdsa128_keypair</a>
@@ -119,7 +146,7 @@
                     <a class="function" href="#decode_slhdsa128_proof_value">decode_slhdsa128_proof_value</a>
             </li>
             <li>
-                    <a class="function" href="#decode_mldsa44_proof_value">decode_mldsa44_proof_value</a>
+                    <a class="function" href="#decode_mldsa_proof_value">decode_mldsa_proof_value</a>
             </li>
     </ul>
 
@@ -144,8 +171,10 @@
 Sporny's review of the W3C CG Report, entries 9-10 of the Editor Review Queue
 at the top of docs/specs/w3c-cg-report.md): exactly one <code>eddsa-jcs-2022</code>
 proof, and one proof for each post-quantum suite the issuer signs with,
-<code>mldsa44-jcs-2024</code> (ML-DSA-44, FIPS 204) and/or <code>slhdsa128-jcs-2024</code>
-(SLH-DSA-SHA2-128s, FIPS 205). Each proof is computed over the same unsecured
+<code>mldsa44-jcs-2024</code> (ML-DSA-44, FIPS 204, the default) or <code>mldsa65-jcs-2024</code>
+(ML-DSA-65), and/or <code>slhdsa128-jcs-2024</code> (SLH-DSA-SHA2-128s, FIPS 205).
+<code>mldsa87-jcs-2024</code> (ML-DSA-87) is switched off: the W3C draft does not define
+it yet, so it is refused with REASON_SUITE_NOT_DEFINED. Each proof is computed over the same unsecured
 document with only its own proof configuration, and each verifies on its own,
 so a verifier that understands only some of the cryptosuites can still check
 those proofs. The Ed25519 proof is always required. See PAD-040 §3.3a for the
@@ -155,27 +184,29 @@ proof-set carrier embodiment.</p>
 proofValue held both signatures) is refused by every verifier as of 4.0, and
 nothing here builds or reads it. Issue such credentials again as a proof set.</p>
 
-<p>Signing input: the 64-byte W3C Data Integrity hashData,
-SHA-256(canonical proof configuration) || SHA-256(canonical document). See
-<code><a href="data_integrity.html#hash_data">vouch.crypto.data_integrity.hash_data()</a></code>.</p>
+<p>Signing input: the W3C Data Integrity hashData,
+H(canonical proof configuration) || H(canonical document), where H is the
+suite's hash: SHA-256 for eddsa-jcs-2022, mldsa44-jcs-2024 and
+slhdsa128-jcs-2024, SHA-384 for mldsa65-jcs-2024, SHA-512 for
+mldsa87-jcs-2024. The Rust core picks the hash, in one place
+(<code>hybrid::Suite::hash</code>).</p>
 
 <h6 id="encodings">Encodings:</h6>
 
 <blockquote>
   <ul>
   <li><code>eddsa-jcs-2022</code> proofValue is "z" + base58btc(signature).</li>
-  <li><code>mldsa44-jcs-2024</code> and <code>slhdsa128-jcs-2024</code> proofValues are
+  <li>the ML-DSA and <code>slhdsa128-jcs-2024</code> proofValues are
   "u" + base64url-nopad(signature), the Multibase encoding the
   Quantum-Resistant Cryptosuites specification uses, and nothing else.
-  Verification also accepts the pre-alignment <code>mldsa44-jcs-2026</code>
-  identifier.</li>
+  The pre-alignment <code>mldsa44-jcs-2026</code> identifier is refused since 5.0.</li>
   </ul>
 </blockquote>
 
 <p>The proof shapes, the encodings and every verification run in the Rust core
 (<code>proof_rules</code>). Signing stays with the key: SLH-DSA on the Rust core
-(<code>vouch._core</code>), ML-DSA-44 with <code>pqcrypto</code>, Ed25519 in process or through a
-callable.</p>
+(<code>vouch._core</code>), ML-DSA on the Rust core too at the key's level, Ed25519 in
+process or through a callable.</p>
 
 <h6 id="did-document-layout">DID Document layout:</h6>
 
@@ -184,7 +215,7 @@ callable.</p>
   
   <ul>
   <li>id: did:..#key-1, type: Multikey, publicKeyMultibase: z<Ed25519></li>
-  <li>id: did:..#key-2, type: Multikey, publicKeyMultibase: z<ML-DSA-44></li>
+  <li>id: did:..#key-2, type: Multikey, publicKeyMultibase: u<ML-DSA, any level></li>
   <li>id: did:..#key-3, type: Multikey, publicKeyMultibase: u<SLH-DSA-SHA2-128s></li>
   </ul>
 </blockquote>
@@ -218,14 +249,50 @@ callable.</p>
     
 
                 </section>
-                <section id="CRYPTOSUITE_MLDSA44_LEGACY">
+                <section id="CRYPTOSUITE_MLDSA65">
                     <div class="attr variable">
-            <span class="name">CRYPTOSUITE_MLDSA44_LEGACY</span>        =
-<span class="default_value">&#39;mldsa44-jcs-2026&#39;</span>
+            <span class="name">CRYPTOSUITE_MLDSA65</span>        =
+<span class="default_value">&#39;mldsa65-jcs-2024&#39;</span>
 
         
     </div>
-    <a class="headerlink" href="#CRYPTOSUITE_MLDSA44_LEGACY"></a>
+    <a class="headerlink" href="#CRYPTOSUITE_MLDSA65"></a>
+    
+    
+
+                </section>
+                <section id="CRYPTOSUITE_MLDSA87">
+                    <div class="attr variable">
+            <span class="name">CRYPTOSUITE_MLDSA87</span>        =
+<span class="default_value">&#39;mldsa87-jcs-2024&#39;</span>
+
+        
+    </div>
+    <a class="headerlink" href="#CRYPTOSUITE_MLDSA87"></a>
+    
+    
+
+                </section>
+                <section id="MLDSA_SUITE_OF_LEVEL">
+                    <div class="attr variable">
+            <span class="name">MLDSA_SUITE_OF_LEVEL</span>        =
+<span class="default_value">{44: &#39;mldsa44-jcs-2024&#39;, 65: &#39;mldsa65-jcs-2024&#39;, 87: &#39;mldsa87-jcs-2024&#39;}</span>
+
+        
+    </div>
+    <a class="headerlink" href="#MLDSA_SUITE_OF_LEVEL"></a>
+    
+    
+
+                </section>
+                <section id="MLDSA_LEVEL_OF_SUITE">
+                    <div class="attr variable">
+            <span class="name">MLDSA_LEVEL_OF_SUITE</span>        =
+<span class="default_value">{&#39;mldsa44-jcs-2024&#39;: 44, &#39;mldsa65-jcs-2024&#39;: 65, &#39;mldsa87-jcs-2024&#39;: 87}</span>
+
+        
+    </div>
+    <a class="headerlink" href="#MLDSA_LEVEL_OF_SUITE"></a>
     
     
 
@@ -278,10 +345,22 @@ callable.</p>
     
 
                 </section>
+                <section id="REASON_SUITE_NOT_DEFINED">
+                    <div class="attr variable">
+            <span class="name">REASON_SUITE_NOT_DEFINED</span>        =
+<span class="default_value">&#39;a proof uses mldsa87-jcs-2024, which the W3C draft does not define yet&#39;</span>
+
+        
+    </div>
+    <a class="headerlink" href="#REASON_SUITE_NOT_DEFINED"></a>
+    
+    
+
+                </section>
                 <section id="PROOF_SET_SUITES">
                     <div class="attr variable">
             <span class="name">PROOF_SET_SUITES</span>        =
-<span class="default_value">(&#39;eddsa-jcs-2022&#39;, &#39;mldsa44-jcs-2024&#39;, &#39;slhdsa128-jcs-2024&#39;)</span>
+<span class="default_value">(&#39;eddsa-jcs-2022&#39;, &#39;mldsa44-jcs-2024&#39;, &#39;mldsa65-jcs-2024&#39;, &#39;mldsa87-jcs-2024&#39;, &#39;slhdsa128-jcs-2024&#39;)</span>
 
         
     </div>
@@ -326,6 +405,18 @@ callable.</p>
     
 
                 </section>
+                <section id="MLDSA_SIZES">
+                    <div class="attr variable">
+            <span class="name">MLDSA_SIZES</span>        =
+<span class="default_value">{44: (1312, 2560, 2420), 65: (1952, 4032, 3309), 87: (2592, 4896, 4627)}</span>
+
+        
+    </div>
+    <a class="headerlink" href="#MLDSA_SIZES"></a>
+    
+    
+
+                </section>
                 <section id="SLHDSA128_SIGNATURE_SIZE">
                     <div class="attr variable">
             <span class="name">SLHDSA128_SIGNATURE_SIZE</span>        =
@@ -362,17 +453,107 @@ callable.</p>
     
 
                 </section>
-                <section id="generate_mldsa44_keypair">
+                <section id="mldsa87_on">
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">generate_mldsa44_keypair</span><span class="signature pdoc-code condensed">(<span class="return-annotation">) -> <span class="n">Tuple</span><span class="p">[</span><span class="nb">bytes</span><span class="p">,</span> <span class="nb">bytes</span><span class="p">]</span>:</span></span>
+        <span class="name">mldsa87_on</span><span class="signature pdoc-code condensed">(<span class="return-annotation">) -> <span class="nb">bool</span>:</span></span>
 
         
     </div>
-    <a class="headerlink" href="#generate_mldsa44_keypair"></a>
+    <a class="headerlink" href="#mldsa87_on"></a>
     
-            <div class="docstring"><p>Generate a fresh ML-DSA-44 keypair. Returns (public_key, secret_key).</p>
+            <div class="docstring"><p>Whether this build of the Rust core makes and checks ML-DSA-87
+proofs. A release build does not: the W3C draft does not define
+mldsa87-jcs-2024 yet. The core decides.</p>
+</div>
+
+
+                </section>
+                <section id="mldsa_level_of_suite">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">mldsa_level_of_suite</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">suite</span><span class="p">:</span> <span class="nb">str</span></span><span class="return-annotation">) -> <span class="nb">int</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#mldsa_level_of_suite"></a>
+    
+            <div class="docstring"><p>The ML-DSA level a suite names: 44 (mldsa44-jcs-2024), 65
+(mldsa65-jcs-2024) or 87 (mldsa87-jcs-2024, while it is switched on).</p>
+
+<h6 id="raises">Raises:</h6>
+
+<ul>
+<li><strong>ValueError:</strong>  <code>suite</code> is not an ML-DSA suite, or it is mldsa87-jcs-2024
+while switched off (REASON_SUITE_NOT_DEFINED).</li>
+</ul>
+</div>
+
+
+                </section>
+                <section id="mldsa_level_of_secret">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">mldsa_level_of_secret</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">secret_key</span><span class="p">:</span> <span class="nb">bytes</span></span><span class="return-annotation">) -> <span class="nb">int</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#mldsa_level_of_secret"></a>
+    
+            <div class="docstring"><p>The ML-DSA level of a raw secret key, by its length.</p>
+
+<h6 id="raises">Raises:</h6>
+
+<ul>
+<li><strong>ValueError:</strong>  the length is no level's.</li>
+</ul>
+</div>
+
+
+                </section>
+                <section id="mldsa_suite_of_public">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">mldsa_suite_of_public</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">public_key</span><span class="p">:</span> <span class="nb">bytes</span></span><span class="return-annotation">) -> <span class="nb">str</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#mldsa_suite_of_public"></a>
+    
+            <div class="docstring"><p>The ML-DSA suite a raw public key signs with, by its length.</p>
+
+<h6 id="raises">Raises:</h6>
+
+<ul>
+<li><strong>ValueError:</strong>  the length is no level's.</li>
+</ul>
+</div>
+
+
+                </section>
+                <section id="generate_mldsa_keypair">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">generate_mldsa_keypair</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">level</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">44</span></span><span class="return-annotation">) -> <span class="n">Tuple</span><span class="p">[</span><span class="nb">bytes</span><span class="p">,</span> <span class="nb">bytes</span><span class="p">]</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#generate_mldsa_keypair"></a>
+    
+            <div class="docstring"><p>Generate a fresh ML-DSA keypair of <code>level</code> (44, the default, or 65).
+Returns (public_key, secret_key).</p>
+
+<h6 id="raises">Raises:</h6>
+
+<ul>
+<li><strong>ValueError:</strong>  <code>level</code> is not 44 or 65 (87 is refused while it is
+switched off, with REASON_SUITE_NOT_DEFINED).</li>
+</ul>
 </div>
 
 
@@ -453,20 +634,21 @@ is False.</p>
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">build_proof_set</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">credential</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">ed25519_private_key</span><span class="p">:</span> <span class="n">cryptography</span><span class="o">.</span><span class="n">hazmat</span><span class="o">.</span><span class="n">primitives</span><span class="o">.</span><span class="n">asymmetric</span><span class="o">.</span><span class="n">ed25519</span><span class="o">.</span><span class="n">Ed25519PrivateKey</span>,</span><span class="param">	<span class="n">ed25519_verification_method</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">mldsa44_secret_key</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">bytes</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">slhdsa128_secret_key</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">bytes</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">mldsa44_verification_method</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">slhdsa128_verification_method</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">proof_purpose</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">'assertionMethod'</span>,</span><span class="param">	<span class="n">created</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n">List</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span>:</span></span>
+        <span class="name">build_proof_set</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">credential</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">ed25519_private_key</span><span class="p">:</span> <span class="n">cryptography</span><span class="o">.</span><span class="n">hazmat</span><span class="o">.</span><span class="n">primitives</span><span class="o">.</span><span class="n">asymmetric</span><span class="o">.</span><span class="n">ed25519</span><span class="o">.</span><span class="n">Ed25519PrivateKey</span>,</span><span class="param">	<span class="n">ed25519_verification_method</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">mldsa_secret_key</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">bytes</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">slhdsa128_secret_key</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">bytes</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">mldsa_verification_method</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">slhdsa128_verification_method</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">proof_purpose</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">'assertionMethod'</span>,</span><span class="param">	<span class="n">created</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n">List</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span>:</span></span>
 
         
     </div>
     <a class="headerlink" href="#build_proof_set"></a>
     
             <div class="docstring"><p>Build a proof set for <code>credential</code>: the <code>eddsa-jcs-2022</code> proof first,
-then an <code>mldsa44-jcs-2024</code> proof and an <code>slhdsa128-jcs-2024</code> proof for
-each post-quantum key given.</p>
+then an ML-DSA proof (of the key's level: <code>mldsa44-jcs-2024</code> or
+<code>mldsa65-jcs-2024</code>) and an <code>slhdsa128-jcs-2024</code> proof for each
+post-quantum key given.</p>
 
 <p>Each proof is computed over the same unsecured document with only its own
 proof configuration, so each can be checked on its own. A post-quantum
 verification method that is omitted is derived from the Ed25519 one: the
-ML-DSA-44 key sits at <code>#key-2</code>, the SLH-DSA key at <code>#key-3</code>.</p>
+ML-DSA key sits at <code>#key-2</code>, the SLH-DSA key at <code>#key-3</code>.</p>
 
 <h6 id="raises">Raises:</h6>
 
@@ -498,18 +680,19 @@ existing proof.</p>
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">build_dual_proof</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">credential</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">ed25519_private_key</span><span class="p">:</span> <span class="n">cryptography</span><span class="o">.</span><span class="n">hazmat</span><span class="o">.</span><span class="n">primitives</span><span class="o">.</span><span class="n">asymmetric</span><span class="o">.</span><span class="n">ed25519</span><span class="o">.</span><span class="n">Ed25519PrivateKey</span>,</span><span class="param">	<span class="n">mldsa44_secret_key</span><span class="p">:</span> <span class="nb">bytes</span>,</span><span class="param">	<span class="n">ed25519_verification_method</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">mldsa44_verification_method</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">proof_purpose</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">'assertionMethod'</span>,</span><span class="param">	<span class="n">created</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n">List</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span>:</span></span>
+        <span class="name">build_dual_proof</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">credential</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">ed25519_private_key</span><span class="p">:</span> <span class="n">cryptography</span><span class="o">.</span><span class="n">hazmat</span><span class="o">.</span><span class="n">primitives</span><span class="o">.</span><span class="n">asymmetric</span><span class="o">.</span><span class="n">ed25519</span><span class="o">.</span><span class="n">Ed25519PrivateKey</span>,</span><span class="param">	<span class="n">mldsa_secret_key</span><span class="p">:</span> <span class="nb">bytes</span>,</span><span class="param">	<span class="n">ed25519_verification_method</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">mldsa_verification_method</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">proof_purpose</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">'assertionMethod'</span>,</span><span class="param">	<span class="n">created</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n">List</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span>:</span></span>
 
         
     </div>
     <a class="headerlink" href="#build_dual_proof"></a>
     
             <div class="docstring"><p>Build a proof set for <code>credential</code>: a list of two independent Data
-Integrity proofs, one <code>eddsa-jcs-2022</code> and one <code>mldsa44-jcs-2024</code>.</p>
+Integrity proofs, one <code>eddsa-jcs-2022</code> and one ML-DSA proof of the key's
+level (<code>mldsa44-jcs-2024</code> or <code>mldsa65-jcs-2024</code>).</p>
 
 <p>Each proof is computed over the same unsecured document with only its own
 proof configuration, so either can be checked on its own. When
-<code>mldsa44_verification_method</code> is omitted it is derived from the Ed25519
+<code>mldsa_verification_method</code> is omitted it is derived from the Ed25519
 identifier by <code><a href="#hybrid_verification_method_pair">hybrid_verification_method_pair()</a></code>.</p>
 </div>
 
@@ -519,7 +702,7 @@ identifier by <code><a href="#hybrid_verification_method_pair">hybrid_verificati
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">sign_dual</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">credential</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">ed25519_private_key</span><span class="p">:</span> <span class="n">cryptography</span><span class="o">.</span><span class="n">hazmat</span><span class="o">.</span><span class="n">primitives</span><span class="o">.</span><span class="n">asymmetric</span><span class="o">.</span><span class="n">ed25519</span><span class="o">.</span><span class="n">Ed25519PrivateKey</span>,</span><span class="param">	<span class="n">mldsa44_secret_key</span><span class="p">:</span> <span class="nb">bytes</span>,</span><span class="param">	<span class="n">ed25519_verification_method</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">mldsa44_verification_method</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">proof_purpose</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">'assertionMethod'</span>,</span><span class="param">	<span class="n">created</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
+        <span class="name">sign_dual</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">credential</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">ed25519_private_key</span><span class="p">:</span> <span class="n">cryptography</span><span class="o">.</span><span class="n">hazmat</span><span class="o">.</span><span class="n">primitives</span><span class="o">.</span><span class="n">asymmetric</span><span class="o">.</span><span class="n">ed25519</span><span class="o">.</span><span class="n">Ed25519PrivateKey</span>,</span><span class="param">	<span class="n">mldsa_secret_key</span><span class="p">:</span> <span class="nb">bytes</span>,</span><span class="param">	<span class="n">ed25519_verification_method</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">mldsa_verification_method</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">proof_purpose</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">'assertionMethod'</span>,</span><span class="param">	<span class="n">created</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
 
         
     </div>
@@ -535,7 +718,7 @@ identifier by <code><a href="#hybrid_verification_method_pair">hybrid_verificati
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">verify_proof_set</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">credential</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">ed25519_public_key</span><span class="p">:</span> <span class="n">cryptography</span><span class="o">.</span><span class="n">hazmat</span><span class="o">.</span><span class="n">primitives</span><span class="o">.</span><span class="n">asymmetric</span><span class="o">.</span><span class="n">ed25519</span><span class="o">.</span><span class="n">Ed25519PublicKey</span>,</span><span class="param">	<span class="n">mldsa44_public_key</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">bytes</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">slhdsa128_public_key</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">bytes</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="nb">bool</span>:</span></span>
+        <span class="name">verify_proof_set</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">credential</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">ed25519_public_key</span><span class="p">:</span> <span class="n">cryptography</span><span class="o">.</span><span class="n">hazmat</span><span class="o">.</span><span class="n">primitives</span><span class="o">.</span><span class="n">asymmetric</span><span class="o">.</span><span class="n">ed25519</span><span class="o">.</span><span class="n">Ed25519PublicKey</span>,</span><span class="param">	<span class="n">mldsa_public_key</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">bytes</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">slhdsa128_public_key</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">bytes</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="nb">bool</span>:</span></span>
 
         
     </div>
@@ -562,7 +745,8 @@ proof with <code><a href="data_integrity.html#verify_proof">vouch.crypto.data_in
 
 <p>Each member is checked exactly: type <code>DataIntegrityProof</code>, its
 cryptosuite, and a strict proofValue (64 bytes for Ed25519, 2420 for
-ML-DSA-44, 7856 for SLH-DSA-SHA2-128s).</p>
+ML-DSA-44, 3309 for ML-DSA-65, 7856 for SLH-DSA-SHA2-128s). An ML-DSA
+proof is checked only with a key of its own level.</p>
 
 <p>Raises ValueError on a malformed proof structure.</p>
 </div>
@@ -573,13 +757,13 @@ ML-DSA-44, 7856 for SLH-DSA-SHA2-128s).</p>
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">verify_dual</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">credential</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">ed25519_public_key</span><span class="p">:</span> <span class="n">cryptography</span><span class="o">.</span><span class="n">hazmat</span><span class="o">.</span><span class="n">primitives</span><span class="o">.</span><span class="n">asymmetric</span><span class="o">.</span><span class="n">ed25519</span><span class="o">.</span><span class="n">Ed25519PublicKey</span>,</span><span class="param">	<span class="n">mldsa44_public_key</span><span class="p">:</span> <span class="nb">bytes</span></span><span class="return-annotation">) -> <span class="nb">bool</span>:</span></span>
+        <span class="name">verify_dual</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">credential</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">ed25519_public_key</span><span class="p">:</span> <span class="n">cryptography</span><span class="o">.</span><span class="n">hazmat</span><span class="o">.</span><span class="n">primitives</span><span class="o">.</span><span class="n">asymmetric</span><span class="o">.</span><span class="n">ed25519</span><span class="o">.</span><span class="n">Ed25519PublicKey</span>,</span><span class="param">	<span class="n">mldsa_public_key</span><span class="p">:</span> <span class="nb">bytes</span></span><span class="return-annotation">) -> <span class="nb">bool</span>:</span></span>
 
         
     </div>
     <a class="headerlink" href="#verify_dual"></a>
     
-            <div class="docstring"><p>Verify a proof set: both the Ed25519 and the ML-DSA-44 proof in the
+            <div class="docstring"><p>Verify a proof set: both the Ed25519 and the ML-DSA proof in the
 <code>proof</code> array MUST validate, and both name a key of the credential's
 issuer (see <code><a href="#verify_proof_set">verify_proof_set()</a></code>). Returns True only if the array is a
 proof set of those two proofs and both are valid. A set that also carries
@@ -620,9 +804,9 @@ else is none.</p>
     </div>
     <a class="headerlink" href="#hybrid_verification_method_pair"></a>
     
-            <div class="docstring"><p>Derive the (Ed25519, ML-DSA-44) verificationMethod URL pair from a
+            <div class="docstring"><p>Derive the (Ed25519, ML-DSA) verificationMethod URL pair from a
 single identifier. The convention is that the proof's verificationMethod
-points at the Ed25519 key (#key-1) and the ML-DSA-44 key sits at the
+points at the Ed25519 key (#key-1) and the ML-DSA key sits at the
 parallel slot (#key-2) on the same DID.</p>
 </div>
 
@@ -667,26 +851,29 @@ per signature.</p>
 
 
                 </section>
-                <section id="decode_mldsa44_proof_value">
+                <section id="decode_mldsa_proof_value">
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">decode_mldsa44_proof_value</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">proof_value</span><span class="p">:</span> <span class="n">Any</span></span><span class="return-annotation">) -> <span class="nb">bytes</span>:</span></span>
+        <span class="name">decode_mldsa_proof_value</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">proof_value</span><span class="p">:</span> <span class="n">Any</span>, </span><span class="param"><span class="n">cryptosuite</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">'mldsa44-jcs-2024'</span></span><span class="return-annotation">) -> <span class="nb">bytes</span>:</span></span>
 
         
     </div>
-    <a class="headerlink" href="#decode_mldsa44_proof_value"></a>
+    <a class="headerlink" href="#decode_mldsa_proof_value"></a>
     
-            <div class="docstring"><p>The 2420-byte ML-DSA-44 signature in an mldsa44-jcs-2024 proofValue.</p>
+            <div class="docstring"><p>The ML-DSA signature in a proofValue of an ML-DSA <code>cryptosuite</code>:
+2420 bytes for mldsa44-jcs-2024 (the default), 3309 for
+mldsa65-jcs-2024.</p>
 
 <p>The only form is multibase base64url with no padding ("u"): only the
-base64url alphabet, exactly the length 2420 bytes encode to, and unused
-trailing bits set to zero, so each signature has one spelling.</p>
+base64url alphabet, exactly the length the signature encodes to, and
+unused trailing bits set to zero, so each signature has one spelling.</p>
 
 <h6 id="raises">Raises:</h6>
 
 <ul>
-<li><strong>ValueError:</strong>  for anything else.</li>
+<li><strong>ValueError:</strong>  for anything else, and for mldsa87-jcs-2024 while it is
+switched off.</li>
 </ul>
 </div>
 

@@ -29,7 +29,7 @@
 
 import { b58decode } from './multikey';
 import { jobRule, jobTime, newJobIds, type JobCheck, type JobRequest, type JobStore, type JobStoreState, type JobTaken } from './job';
-import { clearIfLeftBehind, lockText } from './guard/revoking';
+import { clearIfLeftBehind, leftHint, letGo, lockText } from './guard/revoking';
 import { nodeBuiltin } from './node-builtin';
 import { vouchDir } from './readfile';
 import type { VouchCredential } from './vc';
@@ -240,10 +240,14 @@ function makeNew(fs: Fs, path: string, text: string): boolean {
     throw new Error(`cannot make ${path}: ${messageOf(error)}`);
   }
   try {
-    fs.writeSync(fd, text);
-  } finally {
+    fs.writeFileSync(fd, text);
+  } catch (error) {
     fs.closeSync(fd);
+    // A full disk: take away what was written of it.
+    fs.unlinkSync(path);
+    throw error;
   }
+  fs.closeSync(fd);
   return true;
 }
 
@@ -353,16 +357,7 @@ function lockLine(fs: Fs, folder: string, waitMs: number): () => void {
   let seen = holderOf(fs, lock);
   let until = Date.now() + waitMs;
   for (;;) {
-    if (makeNew(fs, lock, ours)) {
-      return () => {
-        try {
-          // Only our own: one taken over as left behind is another's now.
-          if (String(fs.readFileSync(lock, 'utf8')) === ours) fs.unlinkSync(lock);
-        } catch {
-          // gone already
-        }
-      };
-    }
+    if (makeNew(fs, lock, ours)) return () => letGo(fs, lock, (text) => text === ours);
     if (clearIfLeftBehind(fs, lock)) continue;
     const now = holderOf(fs, lock);
     if (now !== seen) {
@@ -370,7 +365,10 @@ function lockLine(fs: Fs, folder: string, waitMs: number): () => void {
       until = Date.now() + waitMs;
     }
     if (Date.now() >= until) {
-      throw new Error(`the job counter at ${folder} stayed locked by one holder for ${Math.round(waitMs / 1000)} s`);
+      throw new Error(
+        `the job counter at ${folder} stayed locked by one holder for ${Math.round(waitMs / 1000)} s` +
+          leftHint(fs, lock),
+      );
     }
     Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, pause);
     pause = Math.min(pause * 2, 8);

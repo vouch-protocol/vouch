@@ -345,8 +345,9 @@ inline Json run(LimitStore& store, const std::string& name, const Json& request)
 
 // The records in one file, so they survive a restart. Several programs on one
 // computer can share it. Give its full path. It keeps every record.
-// A program keeps to the file it used: one that went away, or a folder put in
-// its folder's place, is refused. On Windows the owner and
+// A program keeps to the file it used: one that went away, another file or
+// folder put in its place, or one in which a count is missing or went back,
+// is refused. On Windows the owner and
 // access list are checked, and a new file is for your user alone.
 // A change waits up to wait_seconds (ten when not given, from 0 to 86400) for
 // another program that is changing the file, and then fails, writing nothing,

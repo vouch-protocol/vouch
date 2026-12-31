@@ -151,8 +151,9 @@ func (s *MemoryLimitStore) Swap(key string, oldText *string, newText string, kee
 // Python too. The reading, the locking and the
 // writing are the core's. A file that cannot be read is an error, which a
 // limit answers with a refusal.
-// A program keeps to the file it used: one that went away, or a folder put in
-// its folder's place, is refused. On Windows the owner and
+// A program keeps to the file it used: one that went away, another file or
+// folder put in its place, or one in which a count is missing or went back,
+// is refused. On Windows the owner and
 // access list are checked, and a new file is for your user alone.
 // A change waits up to ten seconds for another program that is changing the
 // file (see WithWaitSeconds), and then fails, writing nothing, which a limit

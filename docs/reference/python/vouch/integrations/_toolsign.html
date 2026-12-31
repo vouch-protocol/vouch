@@ -71,6 +71,9 @@
                                 <a class="variable" href="#CallSigner.on_refused">on_refused</a>
                         </li>
                         <li>
+                                <a class="variable" href="#CallSigner.given_settings">given_settings</a>
+                        </li>
+                        <li>
                                 <a class="variable" href="#CallSigner.has_options">has_options</a>
                         </li>
                         <li>
@@ -147,7 +150,7 @@ about to run:</p>
 <ol>
 <li>Sign the call as a Vouch Credential, with the agent's identity: the tool's
 name is the action, plus a target and the call's resource.</li>
-<li>Under a grant (<code>parent=</code>, or the file <code>VOUCH_GRANT</code> names), sign it as a link of that grant's chain, with
+<li>Under a grant (<code>parent_credential=</code>, or the file <code>VOUCH_GRANT</code> names), sign it as a link of that grant's chain, with
 the call's <code>amount</code> when the grant caps spend (<code>maxSpend</code>).</li>
 <li>When the call cannot be signed (no identity, outside the grant, over the
 cap, an expired grant, a key that fails), the tool does not run. The model
@@ -184,13 +187,13 @@ one place, so every wrapper refuses the same calls with the same words.</p>
 <li><strong>signer:</strong>  Who signs. Without one, the identity <code>vouch init</code> saved (or
 the one <code>VOUCH_KEY</code> names) is used. With no identity at all,
 every call is refused.</li>
-<li><strong>parent:</strong>  The grant, or grant chain (root first), every call is signed
+<li><strong>parent_credential:</strong>  The grant, or grant chain (root first), every call is signed
 under. A call outside it is refused and does not run.</li>
 <li><strong>action:</strong>  The intent's action: a name, or a function of the tool's
 name. Default: the tool's name.</li>
 <li><strong>target:</strong>  A string, a template such as <code>"calendar:{user}"</code> filled
 from the call's arguments, or a function of the arguments.
-Default: the granted target under <code><a href="#CallSigner.parent">parent</a></code>, else
+Default: the granted target under <code>parent_credential</code>, else
 <code>"&lt;framework&gt;:tool"</code>.</li>
 <li><strong>resource:</strong>  Like <code><a href="#CallSigner.target">target</a></code>. Default: the JCS form of the call's
 arguments, which a Vouch Protocol guard compares by default. Under
@@ -201,7 +204,7 @@ of the arguments. Signed as <code>intent.amount</code>. Required under a
 grant that caps spend (<code>maxSpend</code>).</li>
 <li><strong>valid_seconds:</strong>  How long each call's credential stays valid.</li>
 <li><strong>post_quantum:</strong>  Sign each call with the post-quantum proof set
-(Ed25519 and ML-DSA-44, plus SLH-DSA when the signer holds that
+(Ed25519 and ML-DSA, plus SLH-DSA when the signer holds that
 key), for a verifier that pins the agent's post-quantum key or
 requires one. Needs a signer with its keys in this process.</li>
 <li><strong>on_signed:</strong>  Receives each credential (one argument).</li>
@@ -219,7 +222,7 @@ requires one. Needs a signer with its keys in this process.</li>
                             <div id="CallSigner.__init__" class="classattr">
                                 <div class="attr function">
             
-        <span class="name">CallSigner</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">framework</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">signer</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n"><a href="../../vouch.html#Signer">vouch.Signer</a></span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">parent</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">],</span> <span class="n">List</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]],</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">action</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Callable</span><span class="p">[[</span><span class="nb">str</span><span class="p">],</span> <span class="nb">str</span><span class="p">],</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">target</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Callable</span><span class="p">[[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]],</span> <span class="nb">str</span><span class="p">],</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">resource</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Callable</span><span class="p">[[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]],</span> <span class="nb">str</span><span class="p">],</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">amount</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Callable</span><span class="p">[[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]],</span> <span class="n">Any</span><span class="p">],</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">valid_seconds</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">on_signed</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]],</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">on_refused</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">'answer'</span>,</span><span class="param">	<span class="n">post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span></span>)</span>
+        <span class="name">CallSigner</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">framework</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">signer</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n"><a href="../../vouch.html#Signer">vouch.Signer</a></span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">parent_credential</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">],</span> <span class="n">List</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]],</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">action</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Callable</span><span class="p">[[</span><span class="nb">str</span><span class="p">],</span> <span class="nb">str</span><span class="p">],</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">target</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Callable</span><span class="p">[[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]],</span> <span class="nb">str</span><span class="p">],</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">resource</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Callable</span><span class="p">[[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]],</span> <span class="nb">str</span><span class="p">],</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">amount</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Callable</span><span class="p">[[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]],</span> <span class="n">Any</span><span class="p">],</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">valid_seconds</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">on_signed</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]],</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">on_refused</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">'answer'</span>,</span><span class="param">	<span class="n">post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span></span>)</span>
 
         
     </div>
@@ -347,6 +350,20 @@ requires one. Needs a signer with its keys in this process.</li>
     <a class="headerlink" href="#CallSigner.on_refused"></a>
     
     
+
+                            </div>
+                            <div id="CallSigner.given_settings" class="classattr">
+                                <div class="attr variable">
+            <span class="name">given_settings</span><span class="annotation">: Dict[str, Any]</span>
+
+        
+    </div>
+    <a class="headerlink" href="#CallSigner.given_settings"></a>
+    
+            <div class="docstring"><p>The settings given here, for <code>vouch._wrapped.to_sign()</code>: only
+those a signed function lacks count as new.</p>
+</div>
+
 
                             </div>
                             <div id="CallSigner.has_options" class="classattr">

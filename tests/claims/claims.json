@@ -323,6 +323,22 @@
       ]
     },
     {
+      "id": "cl-limits-a-running-program-keeps-to-the-counts-it-saw",
+      "source": "CHANGELOG.md",
+      "text": "**A running program keeps to the counts it saw.** If the limit file is replaced, or a count in it goes missing or goes back to an older one, the program refuses with `limit_store_unavailable` and says which file it is.",
+      "tests": [
+        "core/vouch-core/src/limit_file.rs::a_file_that_lost_a_count_or_went_back_is_refused",
+        "packages/sdk-ts/tests/limits-budget.test.ts::refuses a file that lost a count or went back",
+        "tests/test_limit_file_shared.py::test_a_running_program_keeps_to_the_counts_it_saw",
+        "tests/test_limit_store.py::test_a_file_put_in_place_of_the_store_is_never_a_new_start"
+      ],
+      "languages": [
+        "python",
+        "rust",
+        "typescript"
+      ]
+    },
+    {
       "id": "cl-1822-a-saved-status-list-must-give-its-length-as-a-whole-number",
       "source": "CHANGELOG.md",
       "text": "**A saved status list must give its length as a whole number.** `StatusList.from_state_dict` now refuses a length written as `131072.0`, `true` or text, as every other language already did.",
@@ -862,6 +878,17 @@
       ],
       "languages": [
         "python"
+      ]
+    },
+    {
+      "id": "cl-limits-very-large-numbers-in-typescript",
+      "source": "CHANGELOG.md",
+      "text": "**Very large numbers in TypeScript.** A payment amount such as `-1e30` is now refused with `amount_invalid`.",
+      "tests": [
+        "packages/sdk-ts/tests/limits-budget.test.ts::refuses an amount too large for the core, and never throws"
+      ],
+      "languages": [
+        "typescript"
       ]
     },
     {
@@ -5166,6 +5193,22 @@
       ]
     },
     {
+      "id": "cl-limits-a-lock-stays-while-its-program-may-run",
+      "source": "CHANGELOG.md",
+      "text": "If the program may still be running, the change is refused and nothing is written.",
+      "tests": [
+        "core/vouch-core/tests/interop_revoked_list_edit.rs::a_lock_whose_program_may_still_run_is_never_taken_away",
+        "packages/sdk-ts/tests/guard-revoke.test.ts::a lock from another computer or container is never taken over, and its file is named",
+        "tests/test_guard_revoke.py::test_a_lock_from_another_computer_or_container_is_never_taken_away",
+        "tests/test_limit_file_shared.py::test_a_writer_that_stands_still_keeps_its_turn"
+      ],
+      "languages": [
+        "python",
+        "rust",
+        "typescript"
+      ]
+    },
+    {
       "id": "cl-173-an-answer-never-counts-for-another-question",
       "source": "CHANGELOG.md",
       "text": "If the server had just asked you something, that question is closed, and your answer to it never counts for another one.",
@@ -5259,6 +5302,21 @@
       ],
       "languages": [
         "go",
+        "python",
+        "rust",
+        "typescript"
+      ]
+    },
+    {
+      "id": "cl-limits-an-old-database-file-is-refused",
+      "source": "CHANGELOG.md",
+      "text": "If you point Python at the old database file, it says so and refuses.",
+      "tests": [
+        "tests/test_limit_store.py::test_a_database_file_is_not_one_of_ours_and_is_never_read",
+        "core/vouch-core/src/limit_file.rs::a_database_is_named_with_what_to_do",
+        "packages/sdk-ts/tests/limits-budget.test.ts::names an SQLite database and says what to do"
+      ],
+      "languages": [
         "python",
         "rust",
         "typescript"

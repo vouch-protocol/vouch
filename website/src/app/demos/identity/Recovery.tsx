@@ -4,7 +4,7 @@ import React, { useEffect, useState } from 'react';
 
 import CoreStatus from '../_shared/CoreStatus';
 import styles from '../_shared/demo.module.css';
-import { newIdentity, short, useCore, type Identity } from '../_shared/wasm';
+import { KEY_CALLS, newIdentity, short, useCore, type Identity } from '../_shared/wasm';
 
 /**
  * A fresh identity split into five recovery shares, any three of which bring
@@ -19,7 +19,7 @@ type World = { root: Identity; shares: string[] };
 type Result = { same: boolean; did: string; count: number } | { refused: string };
 
 export default function Recovery() {
-  const state = useCore(['recoverySplitIdentity', 'recoveryRecoverIdentity']);
+  const state = useCore([...KEY_CALLS, 'recoverySplitIdentity', 'recoveryRecoverIdentity']);
   const { core } = state;
   const [world, setWorld] = useState<World | null>(null);
   const [held, setHeld] = useState<number[]>([0, 2]);

@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from 'react';
 
+import { bothKeys, mldsaKeysOf, newIdentity, type Identity, type KeyCore } from '../_shared/wasm';
 import styles from './ReplicaDemo.module.css';
 
 /**
@@ -11,11 +12,10 @@ import styles from './ReplicaDemo.module.css';
  * alone. Last, a critical action asks the agent's owners for a live co-sign.
  *
  * Everything is real. The Vouch Protocol core, compiled to WebAssembly, makes
- * the keys, signs each replica grant (issueReplicaGrant, or issueCredential
- * with the same grant on a core from before it), signs each call and refuses
- * the calls a copy may not sign (issueCredential), and decides every call as
- * a guard does (verifyDecision with `revokedList`). The co-sign is a 2-of-3
- * FROST signature (threshold*) over the bytes the core gives
+ * the keys, signs each replica grant and each call with Ed25519 and ML-DSA,
+ * refuses the calls a copy may not sign (issueCredential), and decides every
+ * call as a guard does (verifyDecision with `revokedList`). The co-sign is a
+ * 2-of-3 FROST signature (threshold*) over the bytes the core gives
  * (authorityStateRules cosignSigningInput), checked by verifyLiveCosign.
  */
 
@@ -26,11 +26,9 @@ const DENY = 'rgb(var(--color-burgundy))';
 /* WASM core loader, same approach as the other live-crypto demos.       */
 /* ------------------------------------------------------------------ */
 
-type Core = {
-  generateEd25519: () => string;
+type Core = KeyCore & {
   didKeyFromEd25519: (publicKeyB64: string) => string;
   issueCredential: (requestJson: string) => string;
-  issueReplicaGrant?: (requestJson: string) => string;
   verifyDecision: (requestJson: string) => string;
   authorityStateRules: (requestJson: string) => string;
   thresholdGenerateKey: (minSigners: number, maxSigners: number) => string;
@@ -39,7 +37,6 @@ type Core = {
   thresholdAggregate: (messageB64: string, commitmentsJson: string, sharesJson: string, groupPublicKeyJson: string) => string;
 };
 
-type Identity = { seed_b64: string; did_key: string };
 type Json = Record<string, unknown>;
 
 let corePromise: Promise<Core> | null = null;
@@ -107,7 +104,7 @@ function issue(core: Core, by: Identity, intent: Json, parent?: Json, validSecon
         issuer: by.did_key,
         intent,
         now: iso(new Date()),
-        ed25519Seed: by.seed_b64,
+        ...bothKeys(by),
         ...(parent && { parentCredential: parent }),
         ...(validSeconds && { validSeconds }),
       }),
@@ -115,22 +112,8 @@ function issue(core: Core, by: Identity, intent: Json, parent?: Json, validSecon
   ) as Json;
 }
 
-/** The agent signs a copy its replica grant. */
+/** The agent signs a copy its replica grant: a grant that names the copy, and whose copy it is, for a day. */
 function replicaGrant(core: Core, agent: Identity, copy: Identity): Json {
-  if (core.issueReplicaGrant) {
-    return JSON.parse(
-      core.issueReplicaGrant(
-        JSON.stringify({
-          issuer: agent.did_key,
-          ed25519Seed: agent.seed_b64,
-          replica: copy.did_key,
-          ...GRANTED,
-          now: iso(new Date()),
-        }),
-      ),
-    ) as Json;
-  }
-  // A core from before issueReplicaGrant: the very same grant, signed the same way.
   return issue(core, agent, { ...GRANTED, delegatee: copy.did_key, replicaOf: agent.did_key }, undefined, 86400);
 }
 
@@ -145,7 +128,7 @@ type World = {
 };
 
 function begin(core: Core): World {
-  const make = () => JSON.parse(core.generateEd25519()) as Identity;
+  const make = () => newIdentity(core);
   const agent = make();
   const copies = [make(), make(), make()];
   const grants = copies.map((copy) => replicaGrant(core, agent, copy));
@@ -167,6 +150,7 @@ function call(core: Core, world: World, n: number, list: string | null): Answer 
         clockSkewSeconds: 30,
         checkStatus: false,
         trustedRoot: [world.agent.did_key],
+        mldsaKeys: mldsaKeysOf(world.agent, ...world.copies),
         ...(list !== null && { revokedList: list }),
       }),
     ),
@@ -386,7 +370,7 @@ function OneAgentManyCopies() {
           {world && (
             <>
               <p className={styles.said}>
-                Your browser made a key for the agent and one for each copy, and the agent signed each copy a grant.
+                Your browser made keys for the agent and for each copy, and the agent signed each copy a grant.
                 Each copy may read <code className={styles.code}>customers</code>, as the agent may. Each has its own
                 DID, like a badge with its own name.
               </p>
@@ -415,9 +399,14 @@ function OneAgentManyCopies() {
           n={2}
           title="All three copies call your server"
           command={
-            <Line note="your server trusts one name: the agent's" prompt="$ ">
-              vouch policy init --root {agent} --target crm --action read --resource customers
-            </Line>
+            <>
+              <Line note="your server trusts one name: the agent's" prompt="$ ">
+                vouch policy init --root {agent} --target crm --action read --resource customers
+              </Line>
+              <Line note="once for the agent and each copy: the ML-DSA key that goes with the DID" prompt="$ ">
+                vouch trust --mldsa-key &quot;$DID=$KEY&quot;
+              </Line>
+            </>
           }
           done={!!state.called}
         >

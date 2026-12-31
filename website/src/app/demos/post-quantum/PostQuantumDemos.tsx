@@ -18,6 +18,7 @@ type Kind = 'ed' | 'ml' | 'slh';
 const NAMES: Record<string, string> = {
   'eddsa-jcs-2022': 'Ed25519',
   'mldsa44-jcs-2024': 'ML-DSA-44',
+  'mldsa65-jcs-2024': 'ML-DSA-65',
   'slhdsa128-jcs-2024': 'SLH-DSA',
 };
 
@@ -138,7 +139,7 @@ function Step({ id, num: n, title, children }: { id: string; num: string; title:
 export default function PostQuantumDemos() {
   const state = useCore([
     'generateEd25519',
-    'generateMldsa44',
+    'generateMldsa',
     'generateSlhdsa128',
     'issueCredential',
     'verifyWithKeys',
@@ -154,7 +155,7 @@ export default function PostQuantumDemos() {
   const sign = (kind: Kind, k: Keys): Signed => {
     const extra =
       kind === 'ml'
-        ? { postQuantum: true, mldsa44SecretKey: k.ml.secret_b64, mldsa44PublicKey: k.ml.public_b64 }
+        ? { postQuantum: true, mldsaSecretKey: k.ml.secret_b64, mldsaPublicKey: k.ml.public_b64 }
         : kind === 'slh'
           ? { postQuantum: true, slhdsa128SecretKey: k.slh.secretKey }
           : {};
@@ -179,7 +180,7 @@ export default function PostQuantumDemos() {
         did: agent.did_key,
         seed: agent.seed_b64,
         ed: agent.public_b64,
-        ml: JSON.parse(core!.generateMldsa44()),
+        ml: JSON.parse(core!.generateMldsa()),
         slh: JSON.parse(core!.generateSlhdsa128()),
         request: {
           issuer: agent.did_key,

@@ -466,7 +466,7 @@ refuses as outside the card, sent to the card's vitals service on a
 thread of its own (<code>job_store</code> must be a <code>VitalsJobStore</code>). The
 vitals service checks each reported call again, and pauses an agent
 after three real tries. A report never holds up or changes an answer.</li>
-<li><strong>audit:</strong>  where the guard records each decision (new in 4.5.0). By
+<li><strong>audit:</strong>  where the guard records each decision (new in 5.0.0). By
 default it writes one entry for each decision, allowed or refused,
 to <code>vouch-audit.jsonl</code> next to the policy file (or in the current
 folder), before the answer goes back, as the policy's <code>audit</code>
@@ -554,7 +554,7 @@ named for the audit trail cannot be written.</li>
     </div>
     <a class="headerlink" href="#Guard.audit_path"></a>
     
-            <div class="docstring"><p>The file this guard records each decision in (new in 4.5.0), or
+            <div class="docstring"><p>The file this guard records each decision in (new in 5.0.0), or
 None when recording is off.</p>
 </div>
 
@@ -599,7 +599,7 @@ None when recording is off.</p>
     <a class="headerlink" href="#Guard.revoke"></a>
     
             <div class="docstring"><p>Stop an agent, or one grant, at this server, from its next call on
-(new in 4.5.0). The terminal does the same: <code>vouch revoke WHAT</code>.</p>
+(new in 5.0.0). The terminal does the same: <code>vouch revoke WHAT</code>.</p>
 
 <p><code>what</code> is the agent's DID (it stops the agent and everything under
 it), or a grant: the object, or its file as a path such as
@@ -657,7 +657,7 @@ guard.unrevoke(stopped)
     <a class="headerlink" href="#Guard.unrevoke"></a>
     
             <div class="docstring"><p>Let an agent or a grant in again at this server, from its next call
-on (new in 4.5.0): what <code><a href="#Guard.revoke">revoke()</a></code> was given, or the grant's
+on (new in 5.0.0): what <code><a href="#Guard.revoke">revoke()</a></code> was given, or the grant's
 digest that <code><a href="#Guard.revoked">revoked()</a></code> shows. The terminal does the same:
 <code>vouch revoke --undo WHAT</code>. Something that is not on the list is no
 error: the result's <code>changed</code> is False.</p>
@@ -682,7 +682,7 @@ error: the result's <code>changed</code> is False.</p>
     <a class="headerlink" href="#Guard.revoked"></a>
     
             <div class="docstring"><p>What this server has revoked, one entry for each agent (<code>did</code>)
-or grant (<code>grant</code>), as <code>vouch revoke</code> lists it (new in 4.5.0).</p>
+or grant (<code>grant</code>), as <code>vouch revoke</code> lists it (new in 5.0.0).</p>
 
 <h6 id="raises">Raises:</h6>
 
@@ -719,7 +719,7 @@ with <a href="telemetry.html">vouch.telemetry</a> on, one <code><a href="">vouch
     </div>
     <a class="headerlink" href="#Guard.check_call"></a>
     
-            <div class="docstring"><p>Decide one call signed with <code>vouch.AgentIdentity.sign_call()</code>:
+            <div class="docstring"><p>Decide one call signed with <code><a href="../vouch.html#AgentIdentity.sign_call">vouch.AgentIdentity.sign_call()</a></code>:
 <code>{"action", "arguments", "credential"}</code>, as an object or as its JSON
 text. The same decision as <code><a href="#Guard.check">check()</a></code>::</p>
 

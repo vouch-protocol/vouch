@@ -520,9 +520,11 @@ def _host() -> str:
 
 
 def _place() -> str:
+    """This computer and this namespace, as a lock file holds them."""
     from vouch.policy._edit import lock_text
 
-    return lock_text().rstrip("\n").partition("@")[2]
+    host, space, _started, _tag = lock_text().rstrip("\n").partition("@")[2].split("/")
+    return f"{host}/{space}"
 
 
 def _aged(file, seconds: float) -> None:
@@ -537,8 +539,8 @@ def test_a_lock_its_program_left_behind_is_taken_away(world):
     _aged(lock, 5)
     assert world.guard().revoke(world.agent).changed
     assert not lock.exists()
-    # One from another computer counts as left behind only when it is old.
-    lock.write_text("1@another-computer/\n")
+    # One that names no program counts as left behind only when it is old.
+    lock.write_text("")
     _aged(lock, 120)
     assert world.guard().unrevoke(world.agent).changed
     # Only the list and the policy are left, beside the guard's own audit trail.
@@ -556,20 +558,78 @@ def test_a_lock_is_never_taken_away_in_its_first_two_seconds(world):
 
 
 @posix
-def test_a_lock_from_another_namespace_counts_as_held_until_it_is_old(world, monkeypatch):
+def test_a_lock_from_another_computer_or_container_is_never_taken_away(world, monkeypatch):
     from vouch.policy import _edit
 
     monkeypatch.setattr(_edit, "LOCK_SECONDS", 0.3)
     lock = world.folder / ".vouch-revoked.lock"
     host = _host()
-    for text in (f"2147483646@{host}/1\n", f"2147483646@{host}\n"):
+    for text in (
+        f"2147483646@{host}/1/1/0\n",
+        f"2147483646@{host}\n",
+        f"2147483646@another-computer/{_place().partition('/')[2]}/1/0\n",
+    ):
         lock.write_text(text)
-        _aged(lock, 5)
-        with pytest.raises(PolicyError, match="another program keeps the folder .* locked"):
+        _aged(lock, 3600)
+        with pytest.raises(PolicyError, match="another program keeps the folder .* locked") as no:
             world.guard().revoke(world.agent)
+        assert f"If the program that made {lock} has ended" in str(no.value)
         assert lock.read_text() == text
-    _aged(lock, 120)
+    lock.unlink()
     assert world.guard().revoke(world.agent).changed
+
+
+@posix
+def test_a_change_whose_lock_is_another_one_by_now_writes_nothing(world, monkeypatch):
+    from vouch.policy import _edit
+
+    guard = world.guard()
+    guard.revoke(world.agent)
+    before = (world.folder / LIST).read_bytes()
+    lock = world.folder / ".vouch-revoked.lock"
+    real = os.fsync
+
+    def synced(fd):
+        lock.write_text("another@change\n")
+        return real(fd)
+
+    monkeypatch.setattr(_edit.os, "fsync", synced)
+    with pytest.raises(PolicyError, match="Nothing was changed. Try again"):
+        guard.unrevoke(world.agent)
+    monkeypatch.setattr(_edit.os, "fsync", real)
+    assert (world.folder / LIST).read_bytes() == before
+    assert lock.read_text() == "another@change\n"
+    assert not list(world.folder.glob("*.tmp"))
+
+
+@posix
+def test_a_lock_that_cannot_be_written_is_not_left_behind(world, monkeypatch):
+    import errno
+
+    from vouch.policy import _edit
+
+    real = os.fdopen
+
+    def full(fd, *args, **kwargs):
+        handle = real(fd, *args, **kwargs)
+
+        class Full:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_):
+                handle.close()
+
+            def write(self, _text):
+                raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC))
+
+        return Full()
+
+    monkeypatch.setattr(_edit.os, "fdopen", full)
+    with pytest.raises(PolicyError, match="No space left on device"):
+        world.guard().revoke(world.agent)
+    monkeypatch.setattr(_edit.os, "fdopen", real)
+    assert not (world.folder / ".vouch-revoked.lock").exists()
 
 
 def test_access_denied_on_the_lock_file_is_waited_out_and_other_errors_refuse(world, monkeypatch):
@@ -612,7 +672,8 @@ def test_a_lock_held_by_a_running_program_is_waited_for(world, monkeypatch):
 
     monkeypatch.setattr(_edit, "LOCK_SECONDS", 0.3)
     lock = world.folder / ".vouch-revoked.lock"
-    lock.write_text(f"{os.getppid()}@{_place()}\n")  # running, and young
+    lock.write_text(_edit.lock_text())  # running, however old the file is
+    _aged(lock, 3600)
     guard = world.guard()
     with pytest.raises(PolicyError, match="another program keeps the folder .* locked"):
         guard.revoke(world.agent)

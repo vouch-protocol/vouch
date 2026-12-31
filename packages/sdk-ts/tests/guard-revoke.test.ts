@@ -442,19 +442,42 @@ describe('two processes at once', () => {
     expect(Date.now() - started).toBeGreaterThanOrEqual(1_500);
   }, 30_000);
 
-  test('a lock from another program namespace, or the old form, counts as held until it is old', () => {
+  /** When this program started, as the lock file holds it. */
+  const start = (): string => fs.readFileSync('/proc/self/stat', 'latin1').split(') ').pop()!.split(' ')[19];
+
+  test.skipIf(process.platform !== 'linux')('a lock of a later program with the same number is taken over', () => {
+    writePolicy({ revokedList: 'vouch-revoked.json' });
+    write(path.join(dir, 'vouch-revoked.json'), emptyList);
+    const lock = path.join(dir, '.vouch-revoked.lock');
+    write(lock, `${process.pid}@${place()}/1/0\n`);
+    aged(lock, 5_000);
+    const started = Date.now();
+    expect(revoke('did:web:agent.example', { policy: policyFile }).changed).toBe(true);
+    expect(Date.now() - started).toBeLessThan(1_000);
+  });
+
+  test('a lock from another computer or container is never taken over, and its file is named', () => {
     writePolicy({ revokedList: 'vouch-revoked.json' });
     write(path.join(dir, 'vouch-revoked.json'), emptyList);
     const gone = spawnSync(process.execPath, ['-e', '']).pid;
     const lock = path.join(dir, '.vouch-revoked.lock');
-    for (const text of [`${gone}@${os.hostname()}/1\n`, `${gone}@${os.hostname()}\n`]) {
+    for (const text of [
+      `${gone}@${os.hostname()}/1/1/0\n`,
+      `${gone}@${os.hostname()}\n`,
+      `${gone}@another-computer/\n`,
+    ]) {
       write(lock, text);
-      aged(lock, 5_000);
-      expect(() => revoke('did:web:agent.example', { policy: policyFile })).toThrow(`folder ${dir} locked`);
+      aged(lock, 3_600_000);
+      let said = '';
+      try {
+        revoke('did:web:agent.example', { policy: policyFile });
+      } catch (error) {
+        said = String(error);
+      }
+      expect(said).toContain(`folder ${dir} locked`);
+      expect(said).toContain(`If the program that made ${lock} has ended`);
       expect(readOrNull(lock)).toBe(text);
     }
-    aged(lock, 61_000);
-    expect(revoke('did:web:agent.example', { policy: policyFile }).changed).toBe(true);
   }, 60_000);
 
   test('access denied on the lock file is waited out, then refused; any other error refuses', () => {
@@ -490,16 +513,28 @@ describe('two processes at once', () => {
     expect(JSON.parse(readOrNull(path.join(dir, 'vouch-revoked.json')) ?? '').revoked).toEqual([]);
   }, 60_000);
 
-  test('a lock more than a minute old is taken over', () => {
+  test('a lock more than a minute old that names no program is taken over', () => {
     writePolicy({ revokedList: 'vouch-revoked.json' });
     write(path.join(dir, 'vouch-revoked.json'), emptyList);
     const lock = path.join(dir, '.vouch-revoked.lock');
-    write(lock, `${process.pid}@another-computer/\n`);
+    write(lock, '');
     const before = new Date(Date.now() - 61_000);
     fs.utimesSync(lock, before, before);
     expect(revoke('did:web:agent.example', { policy: policyFile }).changed).toBe(true);
     expect(fs.existsSync(lock)).toBe(false);
   });
+
+  test.skipIf(process.platform !== 'linux')('a lock whose program runs is waited for, however old it is', () => {
+    writePolicy({ revokedList: 'vouch-revoked.json' });
+    write(path.join(dir, 'vouch-revoked.json'), emptyList);
+    const lock = path.join(dir, '.vouch-revoked.lock');
+    const text = `${process.pid}@${place()}/${start()}/0\n`;
+    write(lock, text);
+    aged(lock, 3_600_000);
+    // It runs, so there is no file to delete.
+    expect(() => revoke('did:web:agent.example', { policy: policyFile })).toThrow(/when it is done$/);
+    expect(readOrNull(lock)).toBe(text);
+  }, 60_000);
 
   test('a young lock held by another program is waited for, then refused', () => {
     writePolicy({ revokedList: 'vouch-revoked.json' });
@@ -530,18 +565,35 @@ describe('two processes at once', () => {
     expect(fs.existsSync(path.join(lists, '.vouch-revoked.lock'))).toBe(false);
   }, 60_000);
 
-  test('a lock that is no longer ours is not taken away', () => {
+  test('a change whose lock is another one by now writes nothing', () => {
+    writePolicy({ revokedList: 'vouch-revoked.json' });
+    const list = path.join(dir, 'vouch-revoked.json');
+    write(list, emptyList);
+    const lock = path.join(dir, '.vouch-revoked.lock');
+    const real = nodeFs.fsyncSync.bind(nodeFs);
+    // While the new list is written, the lock becomes another change's.
+    const spy = vi.spyOn(nodeFs, 'fsyncSync').mockImplementation((fd) => {
+      write(lock, 'another@change\n');
+      return real(fd);
+    });
+    expect(() => revoke('did:web:agent.example', { policy: policyFile })).toThrow(
+      `the lock ${lock} was taken away while this change was made. Nothing was changed. Try again`,
+    );
+    spy.mockRestore();
+    expect(readOrNull(list)).toBe(emptyList);
+    expect(readOrNull(lock)).toBe('another@change\n');
+    expect(fs.readdirSync(dir).filter((name) => name.endsWith('.tmp'))).toEqual([]);
+  });
+
+  test('a lock that cannot be written is not left behind', () => {
     writePolicy({ revokedList: 'vouch-revoked.json' });
     write(path.join(dir, 'vouch-revoked.json'), emptyList);
-    const lock = path.join(dir, '.vouch-revoked.lock');
-    const real = nodeFs.renameSync.bind(nodeFs);
-    // While the list takes its new place, another change takes over our lock.
-    vi.spyOn(nodeFs, 'renameSync').mockImplementation((from, to) => {
-      if (String(to).endsWith('vouch-revoked.json')) write(lock, 'another@change\n');
-      return real(from, to);
+    const spy = vi.spyOn(nodeFs, 'writeSync').mockImplementation(() => {
+      throw Object.assign(new Error('full'), { code: 'ENOSPC' });
     });
-    expect(revoke('did:web:agent.example', { policy: policyFile }).changed).toBe(true);
-    expect(readOrNull(lock)).toBe('another@change\n');
+    expect(() => revoke('did:web:agent.example', { policy: policyFile })).toThrow(`cannot change ${dir}`);
+    spy.mockRestore();
+    expect(fs.existsSync(path.join(dir, '.vouch-revoked.lock'))).toBe(false);
   });
 });
 

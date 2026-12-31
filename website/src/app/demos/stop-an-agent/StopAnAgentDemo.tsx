@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from 'react';
 
+import { bothKeys, mldsaKeysOf, newIdentity, type Identity, type KeyCore } from '../_shared/wasm';
 import styles from './StopAnAgentDemo.module.css';
 
 /**
@@ -11,10 +12,10 @@ import styles from './StopAnAgentDemo.module.css';
  * and last the file that holds all this gets damaged.
  *
  * Everything is real. The Vouch Protocol core, compiled to WebAssembly, makes
- * the keys, signs the grants and each call (issueCredential), and decides
- * every call with the text of the server's own list (verifyDecision with
- * `revokedList`), as a guard does. The list has the form `vouch revoke`
- * writes to vouch-revoked.json.
+ * the keys, signs the grants and each call with Ed25519 and ML-DSA
+ * (issueCredential), and decides every call with the text of the server's own
+ * list (verifyDecision with `revokedList`), as a guard does. The list has the
+ * form `vouch revoke` writes to vouch-revoked.json.
  */
 
 const ALLOW = '#3f7d55';
@@ -24,14 +25,12 @@ const DENY = 'rgb(var(--color-burgundy))';
 /* WASM core loader, same approach as the other live-crypto demos.       */
 /* ------------------------------------------------------------------ */
 
-type Core = {
-  generateEd25519: () => string;
+type Core = KeyCore & {
   issueCredential: (requestJson: string) => string;
   verifyDecision: (requestJson: string) => string;
   grantChainRules: (requestJson: string) => string;
 };
 
-type Identity = { seed_b64: string; did_key: string };
 type Json = Record<string, unknown>;
 
 let corePromise: Promise<Core> | null = null;
@@ -84,7 +83,7 @@ function issue(core: Core, by: Identity, intent: Json, parent?: Json[], validSec
         issuer: by.did_key,
         intent,
         now: iso(new Date()),
-        ed25519Seed: by.seed_b64,
+        ...bothKeys(by),
         ...(parent && { parentCredential: parent.length === 1 ? parent[0] : parent }),
         ...(validSeconds && { validSeconds }),
       }),
@@ -93,7 +92,7 @@ function issue(core: Core, by: Identity, intent: Json, parent?: Json[], validSec
 }
 
 function begin(core: Core): World {
-  const [company, agent, helper] = [0, 1, 2].map(() => JSON.parse(core.generateEd25519()) as Identity);
+  const [company, agent, helper] = [0, 1, 2].map(() => newIdentity(core));
   const grant = issue(core, company, { action: 'read', resource: 'reports', delegatee: agent.did_key }, undefined, 3600);
   const part = issue(core, agent, { action: 'read', resource: 'reports/q3', delegatee: helper.did_key }, [grant], 3600);
   return { company, agent, helper, grant, part };
@@ -109,6 +108,7 @@ function decide(core: Core, world: World, call: Json, list: string | null): Answ
         clockSkewSeconds: 30,
         checkStatus: false,
         trustedRoot: [world.company.did_key],
+        mldsaKeys: mldsaKeysOf(world.company, world.agent, world.helper),
         ...(list !== null && { revokedList: list }),
       }),
     ),
@@ -295,7 +295,7 @@ function StopAnAgent() {
           {world && (
             <>
               <p className={styles.said}>
-                Your browser made three keys and signed two grants. The agent may read <code className={styles.code}>reports</code>.
+                Your browser made keys for all three and signed two grants. The agent may read <code className={styles.code}>reports</code>.
                 The helper may read only <code className={styles.code}>reports/q3</code>.
               </p>
               <div className={styles.card}>
@@ -319,6 +319,9 @@ function StopAnAgent() {
             <>
               <Prompt note="your server lets in whoever the company gave a grant to">
                 vouch policy init --root {world?.company.did_key ?? '<the company’s DID>'}
+              </Prompt>
+              <Prompt note="once for each of the three: the second key its vouch whoami --mldsa-key prints">
+                vouch trust --mldsa-key &quot;$DID=$KEY&quot;
               </Prompt>
               <Prompt note="the agent">VOUCH_GRANT=grant.json python3 agent.py</Prompt>
               <Prompt note="the helper">VOUCH_GRANT=part.json python3 helper.py</Prompt>

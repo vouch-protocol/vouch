@@ -722,9 +722,24 @@ def test_a_database_file_is_not_one_of_ours_and_is_never_read(tmp_path):
     path.chmod(0o600)
     before = path.read_bytes()
     for create in (True, False):
-        with pytest.raises(LimitStoreError, match="not one of ours"):
+        with pytest.raises(LimitStoreError, match="SQLite database.*starts again at zero"):
             FileLimitStore(path, create=create)
     assert path.read_bytes() == before
+
+
+@pytest.mark.skipif(os.name != "posix", reason="links need no rights on POSIX only")
+def test_no_folder_is_made_through_a_link_others_can_change(tmp_path):
+    safe, shared = tmp_path / "safe", tmp_path / "shared"
+    safe.mkdir(mode=0o700)
+    shared.mkdir()
+    shared.chmod(0o777)
+    (shared / "link").symlink_to(safe)
+    os.utime(safe, (1, 1))
+    with pytest.raises(LimitStoreError, match="other users may change the folder"):
+        FileLimitStore(shared / "link" / "new" / "l.json")
+    assert not (safe / "new").exists()
+    # Not made and taken away again either.
+    assert safe.stat().st_mtime == 1
 
 
 @pytest.mark.skipif(os.name != "posix", reason="links need no rights on POSIX only")
@@ -736,7 +751,7 @@ def test_a_link_to_a_file_not_made_yet_is_made_as_every_language_makes_it(tmp_pa
         folder.mkdir(mode=0o700)
     (mine / "l.json").symlink_to(real / "l.json")
     store = FileLimitStore(mine / "l.json")
-    assert (real / "l.json").read_text() == "{}"
+    assert list(json.loads((real / "l.json").read_text())) == ["vouch:file"]
     assert store.swap("k", None, "a", None) is True
     assert FileLimitStore(real / "l.json", create=False).read("k") == "a"
 
@@ -1146,6 +1161,24 @@ def test_a_budget_ends_by_the_later_of_the_clock_and_the_last_payment():
     # And it starts by this computer's own clock.
     early = _pay(_verifier(longer, store), 1, now=day - timedelta(days=5))
     assert "budget_credential_not_yet_valid" in early.reasons
+
+
+def test_a_budget_reset_over_a_broken_record_counts_on():
+    credential = _budget(daily=100)
+    held = {}
+    store = Broken(
+        read=lambda store, key: held.get(key),
+        swap=lambda store, key, old, new, until: held.update({key: new}) is None,
+    )
+    verifier = _verifier(credential, store)
+    assert _pay(verifier, 100).allowed
+    (key,) = held
+    held[key] = "broken"
+    assert _pay(verifier, 1).reasons == ["limit_record_unreadable"]
+    verifier.reset_totals()
+    # Its number still goes up, so other running programs follow.
+    assert json.loads(held[key])["n"] > 1_000_000_000
+    assert _pay(verifier, 100).allowed
 
 
 def test_which_budgets_share_a_total():

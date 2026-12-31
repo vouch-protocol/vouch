@@ -144,21 +144,27 @@ What to know:
   folder. On Linux and macOS, folders the store makes are yours alone. On
   Windows a new folder takes its access list from the folder above it, so keep
   the file under a folder of your own, such as one in `%LOCALAPPDATA%`. On
-  Windows, Windows itself says who may change the file and its folders, and
-  the command is an `icacls` one. A folder that would give other users rights
-  over the files made in it is refused too. An empty file, or one that is not
-  a limit file, is refused, never taken as a new start. The store keeps to the
-  file it checked. If the file goes away or its folder is replaced while the
-  program runs, each payment is refused (`limit_store_unavailable`) until the
-  same file is back in place, or the program is started again with the right
-  file.
-- **One file for every language (new in 5.1.0).** Python keeps its totals in the same file
-  as Go, Rust, C++, .NET, Java, Swift and TypeScript, so programs in different
-  languages on one computer count against the same limits.
-- **When another program is writing (new in 5.1.0).** A write waits for it up to
-  `wait_seconds` (10 by default, at most a day), then is refused with
+  Windows, Windows itself says who may change the file and its folders, and the
+  command is an `icacls` one. A folder that would give other users rights over
+  the files made in it is refused too. An empty file, or one that is not a
+  limit file, is refused, never taken as a new start. The store keeps to the
+  file it checked. If the file goes away, the file or its folder is replaced,
+  or a count in it goes missing or goes back to an older one while the program runs,
+  each payment is refused (`limit_store_unavailable`) until the same file is
+  back in place, or the program is started again with the right file.
+- **One file for every language (new in 5.1.0).** Python keeps its totals in
+  the same file as Go, Rust, C++, .NET, Java, Swift and TypeScript, so programs
+  in different languages on one computer count against the same limits. The
+  move from 5.0.0 needs a new file too: Python kept a database there, such as
+  `limits.db`. This version refuses that file and does not read its totals, so
+  every total starts again at zero in `limits.json`.
+- **When another program is writing (new in 5.1.0).** A write waits for it up
+  to `wait_seconds` (10 by default, at most a day), then is refused with
   `limit_store_unavailable`, as in every language, and changes nothing. A read
-  never waits. Every language takes the same wait: `waitSeconds` in
+  never waits. A program that ended in the middle of a write holds no one up:
+  its lock is cleared by itself. When the lock was made on another computer or
+  in another container, the refusal names the lock file, and you delete it once
+  that program has ended. Every language takes the same wait: `waitSeconds` in
   TypeScript, Java and Swift, `waitSeconds` as a parameter in .NET,
   `wait_seconds` in C++, `with_wait_seconds` in Rust and `WithWaitSeconds` in
   Go.

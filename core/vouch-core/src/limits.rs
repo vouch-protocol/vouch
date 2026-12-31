@@ -30,6 +30,7 @@ const RULES: &[&str] = &[
     "limits.fileRead",
     "limits.fileSwap",
     "limits.fileCreate",
+    "limits.windowsCheck",
     "governor.request",
     "governor.levels",
     "governor.compile",
@@ -86,6 +87,7 @@ pub fn rules_json(request: &Value) -> Result<Value> {
         "limits.fileSwap" => crate::limit_file::swap_json(request),
         #[cfg(feature = "revoked-file")]
         "limits.fileCreate" => crate::limit_file::create_json(request),
+        "limits.windowsCheck" => crate::windows_acl::limit_places_json(request),
         "governor.request" => trust_levels::request_json(request),
         "governor.levels" => trust_levels::levels_json(request),
         "governor.compile" => task_policy::compile_json(request),

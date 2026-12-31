@@ -31,7 +31,8 @@ use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
 
-use crate::error::Result;
+use crate::error::{CoreError, Result};
+use crate::lock_owner::{self, Owner};
 use crate::revoked_list;
 use crate::revoking::{self, DEFAULT_NAME, IN_MEMORY};
 use crate::rule_request::{object, rule_from, Rule};
@@ -61,6 +62,9 @@ pub fn rules_json_text(request: String) -> Result<Value> {
 ///
 /// `{"fn": "revoked", "policy", "list"}` to `{"path", "entries"}`.
 ///
+/// `lockText` and `lockClear` are for Python, which makes the lock file
+/// itself.
+///
 /// `policy` is the server's policy file. Without one, `list` names the list
 /// (from the working folder when it is not a full path); without both, the
 /// policy is in memory and there is no list. `undoCall` and `redoCall` are
@@ -76,7 +80,35 @@ const RULES: &[(&str, Rule)] = &[
     ("revoke", |request| changed_json(request, false)),
     ("unrevoke", |request| changed_json(request, true)),
     ("revoked", listed_json),
+    ("lockText", lock_text_json),
+    ("lockClear", lock_clear_json),
 ];
+
+/// `{"fn": "lockText"}` to `{"text"}`: what this program writes in the lock
+/// file it makes ([`LOCK_NAME`]). Python makes the file itself.
+fn lock_text_json(request: &Value) -> Result<Value> {
+    object(request, &["fn"])?;
+    Ok(json!({ "text": lock_owner::lock_text() }))
+}
+
+/// `{"fn": "lockClear", "path"}` to `{"cleared": bool, "hint": text}`: take
+/// the lock file at `path` away when its program has ended. When it has not,
+/// `hint` is what a refusal says about it, empty when there is nothing to add.
+fn lock_clear_json(request: &Value) -> Result<Value> {
+    let members = object(request, &["fn", "path"])?;
+    let path = Path::new(members.get("path").and_then(Value::as_str).unwrap_or(""));
+    if path.file_name() != Some(LOCK_NAME.as_ref()) {
+        return Err(CoreError::Json(format!(
+            "\"path\" must be a lock file, named {LOCK_NAME}"
+        )));
+    }
+    let cleared = clear_if_left_behind(path);
+    let hint = match cleared {
+        true => String::new(),
+        false => lock_owner::left_hint(path),
+    };
+    Ok(json!({ "cleared": cleared, "hint": hint }))
+}
 
 /// The names a request may hold.
 const MEMBERS: &[&str] = &[
@@ -198,7 +230,7 @@ fn change(place: &Place, request: &Value, undo: bool, now: i128) -> Answer {
         "undoCall": request.get("undoCall"), "redoCall": request.get("redoCall"),
     });
     let mut beside = None;
-    let (path, policy, _locks) = match (&place.policy, &place.named) {
+    let (path, policy, locks) = match (&place.policy, &place.named) {
         (Some(policy), _) => {
             let policy_lock = one_at_a_time(policy)?;
             let (named, text) = policy_document(policy)?;
@@ -245,11 +277,11 @@ fn change(place: &Place, request: &Value, undo: bool, now: i128) -> Answer {
     asked["list"] = json!(list);
     let plan = revoking::change_json(&asked)?;
     if let Some(text) = plan["list"].as_str() {
-        replace_text(&path, text, policy.as_deref())?;
+        replace_text(&path, text, policy.as_deref(), &locks)?;
     }
     let mut by_hand = plan["byHand"].as_str().map(str::to_string);
     if let (Some(text), Some(policy)) = (plan["policy"].as_str(), &policy) {
-        if let Err(why) = replace_text(policy, text, None) {
+        if let Err(why) = replace_text(policy, text, None, &locks) {
             by_hand = Some(why);
         }
     }
@@ -259,7 +291,7 @@ fn change(place: &Place, request: &Value, undo: bool, now: i128) -> Answer {
     );
     if let (true, Some(beside)) = (undo, &beside) {
         // Else the next start would call it one that is let in by mistake.
-        if take_off_too(beside, &ready["entry"], policy.as_deref()) {
+        if take_off_too(beside, &ready["entry"], policy.as_deref(), &locks) {
             message += &match plan["changed"].as_bool().unwrap_or(false) {
                 true => format!(
                     "\n   Taken off {} too, which this server does not read any more.",
@@ -282,7 +314,7 @@ fn change(place: &Place, request: &Value, undo: bool, now: i128) -> Answer {
 /// Take `entry` off the list next to the policy, which the policy no longer
 /// names. Whether it was there and is gone now. A list there that cannot be
 /// read or written is left as it is: the one that counts is done.
-fn take_off_too(beside: &Path, entry: &Value, like: Option<&Path>) -> bool {
+fn take_off_too(beside: &Path, entry: &Value, like: Option<&Path>, locks: &[Locked]) -> bool {
     let Some(entry) = entry.as_object() else {
         return false;
     };
@@ -292,7 +324,7 @@ fn take_off_too(beside: &Path, entry: &Value, like: Option<&Path>) -> bool {
     let Ok(edited) = revoked_list::edit_text(Some(&text), entry, true, system_now_ns()) else {
         return false;
     };
-    edited.changed && replace_text(beside, &edited.text, like).is_ok()
+    edited.changed && replace_text(beside, &edited.text, like, locks).is_ok()
 }
 
 /// Refuse a list in a folder other users may change: they could put a list
@@ -436,35 +468,14 @@ fn is_there(path: &Path) -> core::result::Result<bool, String> {
 /// Windows nobody can.
 pub const LOCK_NAME: &str = ".vouch-revoked.lock";
 
-/// A lock file older than this was left by a change that never ended: a
-/// change takes milliseconds.
+/// A lock file older than this that names no program, or a new file older
+/// than this, was left by a change that never ended: a change takes
+/// milliseconds.
 const LOCK_STALE: Duration = Duration::from_secs(60);
 
 /// A lock file younger than this is never taken away, even when its program
-/// has ended: the number may already belong to a new program.
+/// has ended.
 const LOCK_MIN_AGE: Duration = Duration::from_secs(2);
-
-/// What this program writes in a lock file: `pid@host/namespace`, the
-/// namespace being the inode of `/proc/self/ns/pid` (empty where there is
-/// none). A program id means something only in its own namespace. As
-/// `lock_text` in vouch/policy/_edit.py.
-pub(crate) fn lock_text() -> String {
-    format!("{}@{}\n", std::process::id(), lock_place())
-}
-
-/// `host/namespace` of this program, as [`lock_text`] writes it.
-fn lock_place() -> String {
-    #[cfg(unix)]
-    let space = {
-        use std::os::unix::fs::MetadataExt;
-        fs::metadata("/proc/self/ns/pid")
-            .map(|info| info.ino().to_string())
-            .unwrap_or_default()
-    };
-    #[cfg(not(unix))]
-    let space = String::new();
-    format!("{}/{}", host_name(), space)
-}
 
 /// The locks on a folder, let go when this is dropped: the operating
 /// system's (`flock`, where there is one) and the lock file.
@@ -474,14 +485,54 @@ pub(crate) struct Locked {
     file: Option<(PathBuf, String)>,
 }
 
+impl Locked {
+    /// Refuses when the lock file is not this change's any more. Asked just
+    /// before a new file takes the old one's place.
+    pub(crate) fn still_ours(&self) -> core::result::Result<(), String> {
+        let Some((file, ours)) = &self.file else {
+            return Ok(());
+        };
+        match fs::read_to_string(file) {
+            Ok(text) if &text == ours => Ok(()),
+            _ => Err(format!(
+                "the lock {} was taken away while this change was made. Nothing was changed. \
+                 Try again",
+                file.display()
+            )),
+        }
+    }
+}
+
+/// How long letting go of a lock file is tried again on Windows, where a
+/// program that looks at it can keep it for a moment.
+const RELEASE_WAIT: Duration = Duration::from_secs(2);
+
 impl Drop for Locked {
     fn drop(&mut self) {
         if let Some((file, ours)) = &self.file {
-            // Only our own: one taken over as left behind is another's now.
-            if fs::read_to_string(file).is_ok_and(|text| &text == ours) {
-                let _ = fs::remove_file(file);
-            }
+            let_go(file, ours);
         }
+    }
+}
+
+/// Take away a lock file that still holds `ours`: any other is another
+/// change's.
+pub(crate) fn let_go(lock: &Path, ours: &str) {
+    let until = Instant::now() + RELEASE_WAIT;
+    loop {
+        let done = match fs::read_to_string(lock) {
+            Ok(text) if text != ours => return,
+            Ok(_) => fs::remove_file(lock),
+            Err(e) => Err(e),
+        };
+        match done {
+            Err(e) if cfg!(windows) && e.kind() != ErrorKind::NotFound => {}
+            _ => return,
+        }
+        if Instant::now() >= until {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(20));
     }
 }
 
@@ -500,11 +551,13 @@ pub(crate) fn one_at_a_time_within(
 ) -> core::result::Result<Locked, String> {
     let folder = folder_of(file);
     let until = Instant::now() + wait;
+    let lock = folder.join(LOCK_NAME);
     let busy = || {
         format!(
             "another program keeps the folder {} locked. Nothing was changed. Try again \
-             when it is done",
-            folder.display()
+             when it is done{}",
+            folder.display(),
+            lock_owner::left_hint(&lock)
         )
     };
     let mut held = Locked {
@@ -525,8 +578,7 @@ pub(crate) fn one_at_a_time_within(
         }
         held.folder = Some(opened);
     }
-    let lock = folder.join(LOCK_NAME);
-    let ours = lock_text();
+    let ours = lock_owner::lock_text();
     loop {
         let mut options = OpenOptions::new();
         options.write(true).create_new(true);
@@ -537,9 +589,15 @@ pub(crate) fn one_at_a_time_within(
         }
         match options.open(&lock) {
             Ok(mut made) => {
-                let written = made.write_all(ours.as_bytes());
-                held.file = Some((lock.clone(), ours.clone()));
-                written.map_err(|e| cannot_change(&folder, &e))?;
+                if let Err(e) = made.write_all(ours.as_bytes()) {
+                    drop(made);
+                    // A full disk: take away what was written of it.
+                    if fs::read_to_string(&lock).is_ok_and(|text| ours.starts_with(&text)) {
+                        let _ = fs::remove_file(&lock);
+                    }
+                    return Err(cannot_change(&folder, &e));
+                }
+                held.file = Some((lock, ours));
                 return Ok(held);
             }
             Err(e) => match after_failing(&e, &folder) {
@@ -621,10 +679,14 @@ fn writable(folder: &Path) -> bool {
 }
 
 /// Take away a lock file whose change ended without letting go: its
-/// program, on this computer and in this program namespace, is gone, or it
-/// is older than [`LOCK_STALE`]. Never one younger than [`LOCK_MIN_AGE`].
-/// It is renamed first; when what was renamed is not what was judged, it is
-/// put back and this waits. Whether the lock may be tried again at once.
+/// program, on this computer and in this program namespace, has ended (see
+/// [`crate::lock_owner`]), or it names no program and is older than
+/// [`LOCK_STALE`]. Never one whose program runs, or may run on another
+/// computer or in another container, however old it is: that one is waited
+/// for, and then refused with the name of the file. Never one younger than
+/// [`LOCK_MIN_AGE`]. It is renamed first; when what was renamed is not what
+/// was judged, it is put back and this waits. Whether the lock may be tried
+/// again at once.
 pub(crate) fn clear_if_left_behind(lock: &Path) -> bool {
     let info = match fs::symlink_metadata(lock) {
         Ok(info) => info,
@@ -636,12 +698,17 @@ pub(crate) fn clear_if_left_behind(lock: &Path) -> bool {
         Err(e) if e.kind() == ErrorKind::NotFound => return true,
         Err(_) => return false, // being let go: wait
     };
-    let age = info
-        .modified()
-        .ok()
-        .and_then(|at| at.elapsed().ok())
-        .unwrap_or_default();
-    if age < LOCK_MIN_AGE || (age <= LOCK_STALE && !owner_gone(&text)) {
+    // None when the clock was set back since it was made.
+    let age = info.modified().ok().and_then(|at| at.elapsed().ok());
+    if age.is_some_and(|age| age < LOCK_MIN_AGE) {
+        return false;
+    }
+    let left_behind = match lock_owner::owner_of(&text) {
+        Owner::Gone => true,
+        Owner::Unnamed => age.is_some_and(|age| age > LOCK_STALE),
+        Owner::Running | Owner::Unknown => false,
+    };
+    if !left_behind {
         return false;
     }
     let mut random = [0u8; 8];
@@ -667,62 +734,6 @@ pub(crate) fn clear_if_left_behind(lock: &Path) -> bool {
     }
     let _ = fs::remove_file(&aside);
     true
-}
-
-/// Whether the lock file's text ([`lock_text`]) names a program on this
-/// computer, in this program namespace, that has ended. Only the lock's age
-/// counts for any other.
-fn owner_gone(text: &str) -> bool {
-    let Some((pid, place)) = text.trim_end().split_once('@') else {
-        return false; // still being written, or not ours: only its age counts
-    };
-    let Ok(pid) = pid.parse::<i32>() else {
-        return false;
-    };
-    place == lock_place() && !running(pid)
-}
-
-#[cfg(unix)]
-fn running(pid: i32) -> bool {
-    extern "C" {
-        fn kill(pid: i32, signal: i32) -> i32;
-    }
-    if pid <= 0 {
-        return true;
-    }
-    // SAFETY: signal 0 sends nothing; it only asks whether the process is there.
-    let answer = unsafe { kill(pid, 0) };
-    answer == 0 || std::io::Error::last_os_error().raw_os_error() != Some(3) // ESRCH
-}
-
-/// Windows: whether a program is there cannot be asked here, so only the
-/// lock's age counts.
-#[cfg(not(unix))]
-fn running(_pid: i32) -> bool {
-    true
-}
-
-/// This computer's name, as Python's `socket.gethostname()` and Node's
-/// `os.hostname()` give it.
-fn host_name() -> String {
-    #[cfg(unix)]
-    {
-        extern "C" {
-            fn gethostname(name: *mut core::ffi::c_char, length: usize) -> i32;
-        }
-        let mut buffer = [0u8; 256];
-        // SAFETY: the buffer is as long as the length given, and the call
-        // writes no further.
-        if unsafe { gethostname(buffer.as_mut_ptr().cast(), buffer.len()) } == 0 {
-            let end = buffer.iter().position(|b| *b == 0).unwrap_or(buffer.len());
-            return String::from_utf8_lossy(&buffer[..end]).into_owned();
-        }
-        String::new()
-    }
-    #[cfg(not(unix))]
-    {
-        std::env::var("COMPUTERNAME").unwrap_or_default()
-    }
 }
 
 /// Read a file only this user (or root) can change. None when it is not
@@ -773,8 +784,14 @@ pub(crate) fn read_own_file(
 
 /// Write `text` in place of `file` in one step. A link is followed to the
 /// file it names, and the owner and permissions stay. A new file gets those
-/// of `like`. As `replace_text` in vouch/policy/_edit.py.
-fn replace_text(file: &Path, text: &str, like: Option<&Path>) -> core::result::Result<(), String> {
+/// of `like`. Refuses when one of `locks` is not ours any more. As
+/// `replace_text` in vouch/policy/_edit.py.
+fn replace_text(
+    file: &Path,
+    text: &str,
+    like: Option<&Path>,
+    locks: &[Locked],
+) -> core::result::Result<(), String> {
     let real = real_path(file);
     let folder = parent_of(&real);
     let name = real
@@ -830,6 +847,7 @@ fn replace_text(file: &Path, text: &str, like: Option<&Path>) -> core::result::R
             .write_all(text.as_bytes())
             .map_err(|e| cannot_change(file, &e))?;
         handle.sync_all().map_err(|e| cannot_change(file, &e))?;
+        locks.iter().try_for_each(Locked::still_ours)?;
         fs::rename(&temporary, &real).map_err(|e| cannot_change(file, &e))
     })();
     if written.is_err() {
@@ -1050,19 +1068,5 @@ mod tests {
             // EIO, ENOSPC, EROFS, ENAMETOOLONG
             assert_eq!(after_failing(&error(other), &here), Next::Refuse, "{other}");
         }
-    }
-
-    #[test]
-    fn a_lock_names_its_program_its_computer_and_its_namespace() {
-        let text = lock_text();
-        let (pid, place) = text.trim_end().split_once('@').unwrap();
-        assert_eq!(pid, std::process::id().to_string());
-        assert!(place.starts_with(&format!("{}/", host_name())), "{text}");
-        assert!(!owner_gone(&text));
-        // Another namespace, or the old form with none: only the age counts.
-        let (host, _) = place.rsplit_once('/').unwrap();
-        assert!(!owner_gone(&format!("2147483646@{host}/1\n")));
-        assert!(!owner_gone(&format!("2147483646@{host}\n")));
-        assert!(owner_gone(&format!("2147483646@{place}\n")));
     }
 }

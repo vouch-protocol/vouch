@@ -846,16 +846,23 @@ def test_a_cancel_after_the_store_was_put_back_ends_every_epoch_the_tools_hold(
     assert [issuing.cancel(world.worker) for _ in range(2)] == [1, 2]
     copy = path.read_bytes()
     assert issuing.cancel(world.worker) == 3  # grants are issued under 3
+    right = path.read_bytes()
     path.write_bytes(copy)  # the store goes back to epoch 2, in place
-    again = world.issuing(store=FileLimitStore(path, create=False))
-    assert again.epoch(world.worker) == 2
+    # A running program keeps to the counts it saw, and says so.
+    with pytest.raises(LimitStoreError, match="went back"):
+        issuing.cancel(world.worker)
+    assert world.held() == [3, 3]
+    path.write_bytes(right)
+    # A program that starts with the older copy has seen nothing else. Another
+    # name for the file stands for that program here.
+    old = tmp_path / "started-again.db"
+    old.touch(mode=0o600)
+    old.write_bytes(copy)
+    again = world.issuing(store=FileLimitStore(old, create=False))
     with caplog.at_level(logging.WARNING, logger=authority.__name__):
         assert again.cancel(world.worker) == 4
     assert world.held() == [4, 4] and again.epoch(world.worker) == 4
     assert "a tool holds epoch 3" in caplog.text
-    # The object that had heard the tools goes past them too.
-    path.write_bytes(copy)
-    assert issuing.cancel(world.worker) == 5 and world.held() == [5, 5]
 
 
 def test_a_cancel_after_a_memory_store_went_back_goes_past_what_the_tools_hold(world):

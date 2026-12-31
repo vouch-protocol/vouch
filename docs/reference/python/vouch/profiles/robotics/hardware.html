@@ -1126,13 +1126,17 @@ duck-types the Protocols with drivers for its own radio, IMU, GNSS, TPM, etc.</p
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">capture_presence_attestation</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">signer</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">peer_did</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">nonce</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">claimed_position</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">float</span><span class="p">]</span>,</span><span class="param">	<span class="n">range_sensor</span><span class="p">:</span> <span class="n"><a href="#RangeSensor">RangeSensor</a></span>,</span><span class="param">	<span class="n">tolerance_m</span><span class="p">:</span> <span class="nb">float</span>,</span><span class="param">	<span class="n">claimed_velocity</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Sequence</span><span class="p">[</span><span class="nb">float</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
+        <span class="name">capture_presence_attestation</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">signer</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">peer_did</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">nonce</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">claimed_position</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">float</span><span class="p">]</span>,</span><span class="param">	<span class="n">range_sensor</span><span class="p">:</span> <span class="n"><a href="#RangeSensor">RangeSensor</a></span>,</span><span class="param">	<span class="n">tolerance_m</span><span class="p">:</span> <span class="nb">float</span>,</span><span class="param">	<span class="n">claimed_velocity</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Sequence</span><span class="p">[</span><span class="nb">float</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
 
         
     </div>
     <a class="headerlink" href="#capture_presence_attestation"></a>
     
             <div class="docstring"><p>Read a live range to <code>peer_did</code> and build a PAD-108 presence attestation.</p>
+
+<p><code>post_quantum</code> (True by default) signs the attestation with two proofs, the
+Ed25519 one and an ML-DSA one, so the signer must hold an ML-DSA key.
+<code>post_quantum=False</code> signs with the Ed25519 key alone.</p>
 </div>
 
 
@@ -1141,13 +1145,18 @@ duck-types the Protocols with drivers for its own radio, IMU, GNSS, TPM, etc.</p
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">verify_presence_live</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">attestation</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="n">public_key</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">nav</span><span class="p">:</span> <span class="n"><a href="#NavigationSource">NavigationSource</a></span>,</span><span class="param">	<span class="n">expected_nonce</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">seen_nonces</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Set</span><span class="p">[</span><span class="nb">str</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">max_tolerance_m</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">):</span></span>
+        <span class="name">verify_presence_live</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">attestation</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="n">public_key</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">nav</span><span class="p">:</span> <span class="n"><a href="#NavigationSource">NavigationSource</a></span>,</span><span class="param">	<span class="n">expected_nonce</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">seen_nonces</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Set</span><span class="p">[</span><span class="nb">str</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">max_tolerance_m</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">mldsa_keys</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">require_post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span></span><span class="return-annotation">):</span></span>
 
         
     </div>
     <a class="headerlink" href="#verify_presence_live"></a>
     
             <div class="docstring"><p>Verify a presence attestation using this verifier's own live position.</p>
+
+<p>The attestation must carry two proofs, Ed25519 and ML-DSA, by default:
+<code>mldsa_keys</code> (<code>{DID: ML-DSA public key}</code>) gives the issuer's ML-DSA key.
+<code>require_post_quantum=False</code> accepts the Ed25519 proof alone, unless
+the issuer's ML-DSA key is in <code>mldsa_keys</code>.</p>
 </div>
 
 
@@ -1156,13 +1165,17 @@ duck-types the Protocols with drivers for its own radio, IMU, GNSS, TPM, etc.</p
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">capture_range_observation</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">observer_signer</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">target_did</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">nav</span><span class="p">:</span> <span class="n"><a href="#NavigationSource">NavigationSource</a></span>,</span><span class="param">	<span class="n">range_sensor</span><span class="p">:</span> <span class="n"><a href="#RangeSensor">RangeSensor</a></span>,</span><span class="param">	<span class="n">nonce</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">epoch_source</span><span class="p">:</span> <span class="n"><a href="#EpochSource">EpochSource</a></span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
+        <span class="name">capture_range_observation</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">observer_signer</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">target_did</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">nav</span><span class="p">:</span> <span class="n"><a href="#NavigationSource">NavigationSource</a></span>,</span><span class="param">	<span class="n">range_sensor</span><span class="p">:</span> <span class="n"><a href="#RangeSensor">RangeSensor</a></span>,</span><span class="param">	<span class="n">nonce</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">epoch_source</span><span class="p">:</span> <span class="n"><a href="#EpochSource">EpochSource</a></span>,</span><span class="param">	<span class="n">post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
 
         
     </div>
     <a class="headerlink" href="#capture_range_observation"></a>
     
             <div class="docstring"><p>Read own position, a live range to the target, and the current epoch; build a PAD-113 observation.</p>
+
+<p><code>post_quantum</code> (True by default) signs the observation with two proofs, the
+Ed25519 one and an ML-DSA one, so the signer must hold an ML-DSA key.
+<code>post_quantum=False</code> signs with the Ed25519 key alone.</p>
 </div>
 
 
@@ -1171,13 +1184,17 @@ duck-types the Protocols with drivers for its own radio, IMU, GNSS, TPM, etc.</p
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">capture_beam_presence</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">signer</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">peer_did</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">nonce</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">pointing_source</span><span class="p">:</span> <span class="n"><a href="#PointingSource">PointingSource</a></span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
+        <span class="name">capture_beam_presence</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">signer</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">peer_did</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">nonce</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">pointing_source</span><span class="p">:</span> <span class="n"><a href="#PointingSource">PointingSource</a></span>,</span><span class="param">	<span class="n">post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
 
         
     </div>
     <a class="headerlink" href="#capture_beam_presence"></a>
     
             <div class="docstring"><p>Read the terminal's live pointing/beamwidth and build a PAD-121 beam-presence factor.</p>
+
+<p><code>post_quantum</code> (True by default) signs the attestation with two proofs, the
+Ed25519 one and an ML-DSA one, so the signer must hold an ML-DSA key.
+<code>post_quantum=False</code> signs with the Ed25519 key alone.</p>
 </div>
 
 
@@ -1186,13 +1203,17 @@ duck-types the Protocols with drivers for its own radio, IMU, GNSS, TPM, etc.</p
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">capture_time_quality</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">signer</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">clock</span><span class="p">:</span> <span class="n"><a href="#ClockSource">ClockSource</a></span>,</span><span class="param">	<span class="n">epoch_source</span><span class="p">:</span> <span class="n"><a href="#EpochSource">EpochSource</a></span>,</span><span class="param">	<span class="n">nonce</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
+        <span class="name">capture_time_quality</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">signer</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">clock</span><span class="p">:</span> <span class="n"><a href="#ClockSource">ClockSource</a></span>,</span><span class="param">	<span class="n">epoch_source</span><span class="p">:</span> <span class="n"><a href="#EpochSource">EpochSource</a></span>,</span><span class="param">	<span class="n">nonce</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
 
         
     </div>
     <a class="headerlink" href="#capture_time_quality"></a>
     
             <div class="docstring"><p>Read the clock's live time quality and the current epoch; build a PAD-115 attestation.</p>
+
+<p><code>post_quantum</code> (True by default) signs the attestation with two proofs, the
+Ed25519 one and an ML-DSA one, so the signer must hold an ML-DSA key.
+<code>post_quantum=False</code> signs with the Ed25519 key alone.</p>
 </div>
 
 
@@ -1201,13 +1222,17 @@ duck-types the Protocols with drivers for its own radio, IMU, GNSS, TPM, etc.</p
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">capture_integrity_risk</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">signer</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">monitor</span><span class="p">:</span> <span class="n"><a href="#IntegrityMonitor">IntegrityMonitor</a></span>,</span><span class="param">	<span class="n">epoch_source</span><span class="p">:</span> <span class="n"><a href="#EpochSource">EpochSource</a></span>,</span><span class="param">	<span class="n">prev_hash</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">nonce</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
+        <span class="name">capture_integrity_risk</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">signer</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">monitor</span><span class="p">:</span> <span class="n"><a href="#IntegrityMonitor">IntegrityMonitor</a></span>,</span><span class="param">	<span class="n">epoch_source</span><span class="p">:</span> <span class="n"><a href="#EpochSource">EpochSource</a></span>,</span><span class="param">	<span class="n">prev_hash</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">nonce</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
 
         
     </div>
     <a class="headerlink" href="#capture_integrity_risk"></a>
     
             <div class="docstring"><p>Read the integrity monitor and the current epoch; build a PAD-118 attestation.</p>
+
+<p><code>post_quantum</code> (True by default) signs the attestation with two proofs, the
+Ed25519 one and an ML-DSA one, so the signer must hold an ML-DSA key.
+<code>post_quantum=False</code> signs with the Ed25519 key alone.</p>
 </div>
 
 
@@ -1216,13 +1241,17 @@ duck-types the Protocols with drivers for its own radio, IMU, GNSS, TPM, etc.</p
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">issue_freshness_token</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">relay_signer</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">subject_did</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">epoch_source</span><span class="p">:</span> <span class="n"><a href="#EpochSource">EpochSource</a></span>,</span><span class="param">	<span class="n">nonce</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
+        <span class="name">issue_freshness_token</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">relay_signer</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">subject_did</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">epoch_source</span><span class="p">:</span> <span class="n"><a href="#EpochSource">EpochSource</a></span>,</span><span class="param">	<span class="n">nonce</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
 
         
     </div>
     <a class="headerlink" href="#issue_freshness_token"></a>
     
             <div class="docstring"><p>A relay reads its current epoch and issues a PAD-107 freshness token.</p>
+
+<p><code>post_quantum</code> (True by default) signs the token with two proofs, the
+Ed25519 one and an ML-DSA one, so the signer must hold an ML-DSA key.
+<code>post_quantum=False</code> signs with the Ed25519 key alone.</p>
 </div>
 
 

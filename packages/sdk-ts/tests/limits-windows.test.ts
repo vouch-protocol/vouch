@@ -1,8 +1,8 @@
 /**
- * The limit file on Windows: who may change it is read from Windows, the way
- * the Rust core reads it (core/vouch-core/src/windows_acl.rs). Reading an
- * access list is plain TypeScript, so those cases run everywhere; the rest
- * run on Windows only.
+ * The limit file on Windows: who may change it is read from Windows, and
+ * the core judges it (core/vouch-core/src/windows_acl.rs). The core reads an
+ * access list from its bytes, so those cases run everywhere; the rest run on
+ * Windows only.
  */
 
 import { execFileSync } from 'node:child_process';
@@ -13,7 +13,8 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 import { FileLimitStore } from '../src';
-import { allowed, fix, judge, lookAndMake, parseDescriptor, powershell, sidString } from '../src/limits/windows-acl';
+import { limitsCall } from '../src/limits/store';
+import { lookAndMake, powershell } from '../src/limits/windows-acl';
 
 const USER = 'S-1-5-21-1-2-3-1001';
 const EVERYONE = 'S-1-1-0';
@@ -52,10 +53,6 @@ function list(entries: Ace[]): Uint8Array {
   return new Uint8Array([2, 0, ...u16(8 + body.length), ...u16(entries.length), 0, 0, ...body]);
 }
 
-function judged(owner: string, entries: Ace[], rights: Parameters<typeof judge>[3]): string | null {
-  return judge(owner, list(entries), USER, rights);
-}
-
 /** A security descriptor in its self-relative binary form. */
 function descriptor(owner: string, acl: Uint8Array | null, daclPresent = true): Uint8Array {
   const ownerBytes = sid(owner);
@@ -64,6 +61,14 @@ function descriptor(owner: string, acl: Uint8Array | null, daclPresent = true): 
   const head = [1, 0, ...u16(control), ...u32(20), ...u32(0), ...u32(0), ...u32(listAt)];
   return new Uint8Array([...head, ...ownerBytes, ...(acl ?? [])]);
 }
+
+/** What the core says about one place on the way to the limit file. */
+function problem(is: string, descriptorBytes: Uint8Array): string | null {
+  const places = [{ path: 'C:\\l', is, descriptor: Buffer.from(descriptorBytes).toString('base64') }];
+  return limitsCall<{ problem: string | null }>({ fn: 'limits.windowsCheck', user: USER, places }).problem;
+}
+
+const judged = (owner: string, entries: Ace[], is: string): string | null => problem(is, descriptor(owner, list(entries)));
 
 describe('who may change the limit file on Windows', () => {
   it('runs PowerShell from the Windows folder, never from PATH', () => {
@@ -84,12 +89,13 @@ describe('who may change the limit file on Windows', () => {
       [0, 0, 0x0012_0089, EVERYONE], // read only
     ];
     for (const owner of [USER, SYSTEM, ADMINISTRATORS]) expect(judged(owner, ours, 'file')).toBeNull();
-    expect(judged(EVERYONE, ours, 'file')).toMatch(/owned by S-1-1-0/);
+    expect(judged(EVERYONE, ours, 'file')).toMatch(/owned by Everyone \(S-1-1-0\)/);
     for (const right of [0x2, 0x4, 0x1_0000, 0x4_0000, 0x4000_0000]) {
       expect(judged(USER, [[0, 0, right, EVERYONE]], 'file')).toContain(EVERYONE);
     }
-    expect(judge(USER, null, USER, 'file')).toMatch(/no access list/);
-    expect(judge(USER, new Uint8Array([2, 0, 99, 0, 1, 0, 0, 0]), USER, 'file')).toMatch(/cannot be read/);
+    expect(problem('file', descriptor(USER, null))).toMatch(/no access list/);
+    // A list that says it is longer than it is.
+    expect(() => problem('file', descriptor(USER, new Uint8Array([2, 0, 99, 0, 1, 0, 0, 0])))).toThrow(/cannot be read/);
     expect(judged(USER, [[9, 0, FULL, EVERYONE]], 'file')).toMatch(/kind this check does not read/);
     // Denied, and handed down to new files only: neither gives anything.
     const nothing: Ace[] = [
@@ -132,33 +138,32 @@ describe('who may change the limit file on Windows', () => {
     // Above the folder, what is handed down is judged where it lands.
     expect(judged(USER, handed, 'above')).toBeNull();
     expect(judged(USER, [[9, OI_IO, FULL, EVERYONE]], 'folder')).toMatch(/kind this check does not read/);
-    expect(fix('C:\\l', USER, USER, list(handed), 'folder')).toContain('/remove:g "*S-1-5-32-545"');
+    expect(judged(USER, handed, 'folder')).toContain('/remove:g "*S-1-5-32-545"');
   });
 
   it('names who to remove, and the owner to change, in the fix', () => {
-    const shared = list([[0, 0, FULL, EVERYONE]]);
-    const command = fix('C:\\l\\f', USER, EVERYONE, shared, 'file');
+    const command = judged(EVERYONE, [[0, 0, FULL, EVERYONE]], 'file');
     expect(command).toContain('/setowner');
     expect(command).toContain(`/remove:g "*${EVERYONE}"`);
-    expect(fix('C:\\l', USER, USER, null, 'folder')).toBe(`icacls "C:\\l" /inheritance:r /grant:r "*${USER}:(OI)(CI)F"`);
+    expect(problem('folder', descriptor(USER, null))).toContain(
+      `icacls "C:\\l" /inheritance:r /grant:r "*${USER}:(OI)(CI)F". Or: In Command Prompt run: mkdir "%LOCALAPPDATA%\\limits"`,
+    );
   });
 
-  it('reads the owner and the access list from a security descriptor', () => {
+  it('refuses a security descriptor it cannot read', () => {
     const acl = list([[0, 0, FULL, USER]]);
-    expect(parseDescriptor(descriptor(USER, acl))).toEqual({ owner: USER, list: acl });
+    expect(problem('file', descriptor(USER, acl))).toBeNull();
     // A list that is there but null, and none at all: anyone may do anything.
-    expect(parseDescriptor(descriptor(USER, null))).toEqual({ owner: USER, list: null });
-    expect(parseDescriptor(descriptor(USER, acl, false))).toEqual({ owner: USER, list: null });
+    expect(problem('file', descriptor(USER, null))).toMatch(/no access list/);
+    expect(problem('file', descriptor(USER, acl, false))).toMatch(/no access list/);
     // Not self-relative, cut short, or with no owner: not one to read.
     const absolute = descriptor(USER, acl);
     absolute[3] = 0;
-    expect(parseDescriptor(absolute)).toBeNull();
-    expect(parseDescriptor(descriptor(USER, acl).subarray(0, 30))).toBeNull();
     const noOwner = descriptor(USER, acl);
     noOwner.set(u32(0), 4);
-    expect(parseDescriptor(noOwner)).toBeNull();
-    expect(sidString(new Uint8Array(sid(TRUSTED_INSTALLER)))).toBe(TRUSTED_INSTALLER);
-    expect(sidString(new Uint8Array([1, 5, 0, 0, 0, 0, 0, 5]))).toBeNull();
+    for (const bytes of [absolute, noOwner, descriptor(USER, acl).subarray(0, 30)]) {
+      expect(() => problem('file', bytes)).toThrow(/cannot be read/);
+    }
   });
 });
 
@@ -183,11 +188,13 @@ describe.runIf(onWindows)('the limit file on Windows', () => {
     expect(new FileLimitStore(path).swap('k', null, 'two', null)).toBe(false);
     expect(new FileLimitStore(path).swap('k', 'one', 'two', null)).toBe(true);
     expect(new FileLimitStore(path).read('k')).toBe('two');
-    expect(JSON.parse(readFileSync(path, 'utf8'))).toEqual({ k: 'two' });
-    const looked = lookAndMake([path]);
-    const found = looked.found[0];
-    if ('error' in found) throw new Error(found.error);
-    expect(allowed(found.list!)).toEqual([looked.user]);
+    expect(JSON.parse(readFileSync(path, 'utf8'))).toEqual({ k: 'two', 'vouch:file': expect.any(String) });
+    // One entry, for this user.
+    const script =
+      `(Get-Acl -LiteralPath '${path}').GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier])` +
+      ' | ForEach-Object { "$($_.IdentityReference.Value) $($_.AccessControlType)" }';
+    const said = execFileSync(powershell(), ['-NoProfile', '-NonInteractive', '-Command', script], { encoding: 'utf8' });
+    expect(said.trim()).toBe(`${lookAndMake([]).user} Allow`);
   });
 
   it('refuses a file everyone may write, and names the fix', () => {
@@ -237,10 +244,6 @@ describe.runIf(onWindows)('the limit file on Windows', () => {
   // a file another user made: giving a file away takes rights a test does not have.
   it('refuses a file owned by someone else', () => {
     const path = join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'kernel32.dll');
-    const looked = lookAndMake([path]);
-    const found = looked.found[0];
-    if ('error' in found) throw new Error(found.error);
-    expect(judge(found.owner, found.list, looked.user, 'file')).toMatch(/it is owned by S-1-5-80-/);
     expect(() => new FileLimitStore(path).read('k')).toThrow(/owned by S-1-5-80-/);
   });
 });

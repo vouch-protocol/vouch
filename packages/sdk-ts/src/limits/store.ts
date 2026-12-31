@@ -14,9 +14,9 @@ import { ruleCall } from '../core';
 import { ownedByAnother } from '../file-mode';
 import { realPath } from '../paths';
 import { nodeBuiltin } from '../node-builtin';
-import { oneAtATime } from '../guard/revoking';
+import { HeldFolder, oneAtATime } from '../guard/revoking';
 import { hasLoneSurrogate, parseStrictJson } from '../policy/strict-json';
-import { Rights, fix, judge, lookAndMake } from './windows-acl';
+import { lookAndMake } from './windows-acl';
 
 /**
  * Where a limit keeps its records. Both methods may answer at once or with a
@@ -197,8 +197,75 @@ interface Place {
   judged?: boolean;
 }
 
+/**
+ * What this process remembers of a record it has seen: its number `n`, when it
+ * is a record of a limit, and the digest of its text.
+ */
+interface Mark {
+  n: number | null;
+  text: string;
+}
+
+/** A file this process has read or written, and the records it saw in it, by key. */
+interface Used {
+  place: Place;
+  /** They are all in the file still, so there are never more than one file can hold. */
+  seen: Map<string, Mark>;
+}
+
 /** The files this process has read or written, by the path it was given. */
-const used = new Map<string, Place>();
+const used = new Map<string, Used>();
+
+/** The key of the record that says which file this is: a random `id`, made with the file, as in the core. */
+const FILE_KEY = 'vouch:file';
+
+/** How an SQLite database starts. */
+const SQLITE = 'SQLite format 3\0';
+
+function markOf(key: string, text: string): Mark {
+  const crypto = nodeBuiltin('node:crypto') as typeof import('node:crypto');
+  let n: number | null = null;
+  try {
+    const record = JSON.parse(text) as { format?: unknown; key?: unknown; n?: unknown } | null;
+    if (record?.format === 1 && record.key === key && Number.isSafeInteger(record.n)) n = record.n as number;
+  } catch {
+    // no record of a limit
+  }
+  return { n, text: crypto.createHash('sha256').update(text, 'utf8').digest('base64') };
+}
+
+/**
+ * Remember the records in the file. The file never drops one, and each change
+ * adds one to a record's number `n`, a new day or month in a budget too. So a
+ * record that is missing or went back is refused: it is another file, or an
+ * older one, and never a new start at zero.
+ */
+function remember(path: string, place: Place, records: Map<string, string>): void {
+  const seen = used.get(path)?.seen ?? new Map<string, Mark>();
+  const id = records.get(FILE_KEY);
+  const before = seen.get(FILE_KEY);
+  if (before !== undefined && (id === undefined || markOf(FILE_KEY, id).text !== before.text)) throw replaced(path);
+  const wentBack = (): Error =>
+    new Error(
+      `the limit file ${path} no longer holds what this program saw in it: a count is missing or went back. ` +
+        'Put the right file back, or start the program again to go on with this one'
+    );
+  for (const key of seen.keys()) if (!records.has(key)) throw wentBack();
+  const found: [string, Mark][] = [];
+  for (const [key, text] of records) {
+    const old = seen.get(key);
+    const mark = markOf(key, text);
+    if (old?.text === mark.text) continue;
+    if (typeof old?.n === 'number') {
+      // A text that is no record of a limit: the limit refuses it itself.
+      if (mark.n === null) continue;
+      if (mark.n <= old.n) throw wentBack();
+    }
+    found.push([key, mark]);
+  }
+  for (const [key, mark] of found) seen.set(key, mark);
+  used.set(path, { place, seen });
+}
 
 const MAX_LINKS = 40;
 const ELSEWHERE = 'Run: mkdir -m 700 ~/limits, and keep the limit file in that folder';
@@ -316,7 +383,7 @@ function windows(): boolean {
 
 /** Whether this process used another file or folder under `path` before. */
 function notTheOneUsed(path: string, place: Place): boolean {
-  const before = used.get(path);
+  const before = used.get(path)?.place;
   return before !== undefined && (before.real !== place.real || before.folder !== place.folder);
 }
 
@@ -336,9 +403,6 @@ function posixPlace(path: string): Place {
   return { real, folder: folderId(info) };
 }
 
-const ELSEWHERE_WINDOWS =
-  'In Command Prompt run: mkdir "%LOCALAPPDATA%\\limits", and keep the limit file in that folder';
-
 /** The root a Windows path starts with: a drive such as `C:\`, or a share. */
 function rootOf(path: string): string {
   return nodeBuiltin('node:path').win32.parse(path).root;
@@ -352,8 +416,11 @@ function namesOf(path: string): string[] {
     .filter((name) => name !== '' && name !== '.');
 }
 
-/** What a path on the way to the limit file is, for an error. */
-const WHAT: Record<Rights, string> = {
+/** What a path on the way to the limit file is: the file, a folder that holds it or a link to it, or one above. */
+type PlaceKind = 'file' | 'folder' | 'above' | 'root';
+
+/** The same for an error. */
+const WHAT: Record<PlaceKind, string> = {
   file: 'the limit file',
   folder: "the limit file's folder",
   above: 'a folder above the limit file',
@@ -369,9 +436,8 @@ const WHAT: Record<Rights, string> = {
 function windowsPlace(path: string, makeAside: boolean): Place {
   const fs = nodeBuiltin('node:fs') as typeof import('node:fs');
   const win = (nodeBuiltin('node:path') as typeof import('node:path')).win32;
-  const crypto = nodeBuiltin('node:crypto') as typeof import('node:crypto');
-  /** Each path to judge, and the rights only the trusted may hold on it. */
-  const wanted: [string, Rights][] = [];
+  /** Each path to judge, and what it is. */
+  const wanted: [string, PlaceKind][] = [];
   const withAbove = (folder: string): void => {
     wanted.push([folder, 'folder']);
     for (let at = folder; win.dirname(at) !== at; ) {
@@ -422,21 +488,17 @@ function windowsPlace(path: string, makeAside: boolean): Place {
   const judged = fs.existsSync(real);
   if (judged) wanted.push([real, 'file']);
   const paths = [...new Set(wanted.map(([p]) => p))];
-  const aside = makeAside ? `${real}.${crypto.randomBytes(8).toString('hex')}.new` : undefined;
+  const aside = makeAside ? asideOf(real) : undefined;
   const looked = lookAndMake(paths, aside);
   try {
-    for (const [p, rights] of wanted) {
+    const places = wanted.map(([p, is]) => {
       const found = looked.found[paths.indexOf(p)];
-      if ('error' in found) throw new Error(`cannot look at ${WHAT[rights]} (${p}): ${kindOf(found.error)}`);
-      const why = judge(found.owner, found.list, looked.user, rights);
-      if (why === null) continue;
-      const fixed = `${why}. To fix it, run: ${fix(p, looked.user, found.owner, found.list, rights)}`;
-      if (rights === 'file') throw new Error(`other users may change the limit file (${p}): ${fixed}`);
-      if (rights === 'folder') {
-        throw new Error(`other users may change the folder of the limit file (${p}): ${fixed}. Or: ${ELSEWHERE_WINDOWS}`);
-      }
-      throw new Error(`other users may rename folders in ${p}, above the limit file: ${fixed}. Or: ${ELSEWHERE_WINDOWS}`);
-    }
+      if ('error' in found) throw new Error(`cannot look at ${WHAT[is]} (${p}): ${kindOf(found.error)}`);
+      return { path: p, is, descriptor: found.descriptor };
+    });
+    const asked = { fn: 'limits.windowsCheck', user: looked.user, places };
+    const { problem } = limitsCall<{ problem: string | null }>(asked);
+    if (problem !== null) throw new Error(problem);
   } catch (error) {
     if (aside !== undefined) fs.rmSync(aside, { force: true });
     throw error;
@@ -470,7 +532,8 @@ function stillTheSame(path: string, place: Place): void {
  * other users may change, or a file that cannot be read, is an error, which a
  * limit answers with a refusal. Who may change the file is checked as the core
  * checks it, in every folder above it too. A program keeps to the file it
- * used: one that went away, or a folder put in its folder's place, is refused.
+ * used: one that went away, another file or folder put in its place, or one in
+ * which a count is missing or went back, is refused.
  * On Windows the owner and access list of the file and of each folder are
  * checked, as the core checks them, and the error names the `icacls` command
  * that fixes them. Node cannot read them, so Windows PowerShell does: each
@@ -532,10 +595,10 @@ export class FileLimitStore implements LimitStore {
     }
     // Checked before the lock, so no lock file is made in a folder that fails.
     const place = checkedPlace(this.path, true);
-    let release: () => void;
+    let held: HeldFolder;
     try {
       // The folder of the file its links lead to, as the core locks it.
-      release = oneAtATime(fs, nodePath.dirname(place.real), this.waitSeconds * 1000);
+      held = oneAtATime(fs, nodePath.dirname(place.real), this.waitSeconds * 1000);
     } catch (error) {
       if (place.aside !== undefined) fs.rmSync(place.aside, { force: true });
       throw error;
@@ -544,20 +607,28 @@ export class FileLimitStore implements LimitStore {
       const records = this.load(place);
       if ((records.get(key) ?? null) !== oldText) return false;
       records.set(key, newText);
+      const written = new Map([[key, newText]]);
+      if (!records.has(FILE_KEY)) {
+        const id = (nodeBuiltin('node:crypto') as typeof import('node:crypto')).randomBytes(8).toString('hex');
+        written.set(FILE_KEY, JSON.stringify({ format: 1, id, key: FILE_KEY, n: 0 }));
+        records.set(FILE_KEY, written.get(FILE_KEY) as string);
+      }
       const entries: Record<string, string> = Object.create(null);
       for (const [k, v] of records) entries[k] = v;
       const bytes = Buffer.from(JSON.stringify(entries), 'utf8');
       if (bytes.length > MAX_FILE_BYTES) throw new Error('the limit file is full');
-      this.write(place, bytes);
+      this.write(place, bytes, held);
+      const seen = used.get(this.path)?.seen ?? new Map<string, Mark>();
+      for (const [k, v] of written) seen.set(k, markOf(k, v));
+      used.set(this.path, { place, seen });
       // The folder is still the one that was checked, or the write does not count.
-      used.set(this.path, place);
       if (windows()) stillTheSame(this.path, place);
       else checkedPlace(this.path);
       return true;
     } finally {
       // The new file made for a write that did not happen.
       if (place.aside !== undefined) fs.rmSync(place.aside, { force: true });
-      release();
+      held.release();
     }
   }
 
@@ -608,6 +679,13 @@ export class FileLimitStore implements LimitStore {
       if (!windows() && status.mode & 0o022) {
         throw new Error(`other users may change the limit file. Run: chmod 600 ${quoted(place.real)}`);
       }
+      const start = Buffer.alloc(SQLITE.length);
+      if (fs.readSync(fd, start, 0, start.length, 0) === start.length && start.toString('latin1') === SQLITE) {
+        throw new Error(
+          'the limit file is an SQLite database, which Python kept its limits in before 5.1.0. ' +
+            'Give a new file, such as limits.json. Every limit in it starts again at zero'
+        );
+      }
       if (status.size > MAX_FILE_BYTES) throw new Error('the limit file is too large');
       bytes = fs.readFileSync(fd);
     } finally {
@@ -629,18 +707,18 @@ export class FileLimitStore implements LimitStore {
       if (typeof value !== 'string') throw new Error('the limit file is not one of ours');
       records.set(key, value);
     }
-    used.set(this.path, place);
+    remember(this.path, place, records);
     return records;
   }
 
-  /** The new file in place of the old one, in one step, on the disk. */
-  private write(place: Place, bytes: Buffer): void {
+  /** The new file in place of the old one, in one step, on the disk, while `held` is still held. */
+  private write(place: Place, bytes: Buffer, held: HeldFolder): void {
     const fs = nodeBuiltin('node:fs');
     const nodePath = nodeBuiltin('node:path');
-    const crypto = nodeBuiltin('node:crypto');
     const path = place.real;
+    clearLeftOver(path);
     // On Windows the new file was made for this user alone, as its folders were checked.
-    const aside = place.aside ?? `${path}.${crypto.randomBytes(8).toString('hex')}.new`;
+    const aside = place.aside ?? asideOf(path);
     try {
       const fd = place.aside === undefined ? fs.openSync(aside, 'wx', 0o600) : fs.openSync(aside, 'r+');
       try {
@@ -649,31 +727,83 @@ export class FileLimitStore implements LimitStore {
       } finally {
         fs.closeSync(fd);
       }
-      replaceFile(aside, path);
+      patiently(() => {
+        held.stillOurs();
+        fs.renameSync(aside, path);
+      });
     } catch (error) {
       fs.rmSync(aside, { force: true });
       throw error;
     }
-    // Windows cannot open a folder to flush it.
-    if (windows()) return;
-    const folder = fs.openSync(nodePath.dirname(path), 'r');
+    const folder = nodePath.dirname(path);
+    if (!windows()) {
+      flush(folder, 'r');
+      return;
+    }
+    // Node cannot ask Windows to finish a rename on the disk before it
+    // returns, so the file is flushed under its new name, and its folder
+    // where Windows allows that.
+    patiently(() => flush(path, 'r+'));
     try {
-      fs.fsyncSync(folder);
-    } finally {
-      fs.closeSync(folder);
+      flush(folder, 'r+');
+    } catch {
+      // This disk takes no flush of a folder.
+    }
+  }
+}
+
+/** Put what was written to a file or a folder so far on the disk. */
+function flush(path: string, flags: 'r' | 'r+'): void {
+  const fs = nodeBuiltin('node:fs');
+  const fd = fs.openSync(path, flags);
+  try {
+    fs.fsyncSync(fd);
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
+/** A name for the new file of a write by this program, as the core gives it: `<file>.<pid>.<16 hex>.new`. */
+function asideOf(path: string): string {
+  const crypto = nodeBuiltin('node:crypto') as typeof import('node:crypto');
+  return `${path}.${process.pid}.${crypto.randomBytes(8).toString('hex')}.new`;
+}
+
+/**
+ * Take away the new files of writers that ended before they were done, where
+ * no program has their number now. Called with the folder held, so a writer in
+ * another container is not at work on one.
+ */
+function clearLeftOver(path: string): void {
+  const fs = nodeBuiltin('node:fs');
+  const nodePath = nodeBuiltin('node:path');
+  const [folder, name] = [nodePath.dirname(path), nodePath.basename(path)];
+  let entries: import('node:fs').Dirent[];
+  try {
+    entries = fs.readdirSync(folder, { withFileTypes: true });
+  } catch {
+    return; // the write says why
+  }
+  for (const entry of entries) {
+    if (!entry.isFile() || !entry.name.startsWith(`${name}.`)) continue;
+    const pid = Number(/^([0-9]{1,10})\.[0-9a-f]{16}\.new$/.exec(entry.name.slice(name.length + 1))?.[1] ?? 0);
+    if (pid <= 0) continue;
+    try {
+      process.kill(pid, 0); // asks only whether it is there
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ESRCH') fs.rmSync(nodePath.join(folder, entry.name), { force: true });
     }
   }
 }
 
 /**
- * `from` in place of `to`. Windows refuses for a moment while a reader or a
- * virus scanner has `to` open, so that is waited out, as the core does.
+ * Do `step`. Windows refuses for a moment while a reader or a virus scanner
+ * has the file open, so that is waited out, as the core does.
  */
-function replaceFile(from: string, to: string): void {
-  const fs = nodeBuiltin('node:fs');
+function patiently(step: () => void): void {
   for (let tries = 0; ; tries++) {
     try {
-      fs.renameSync(from, to);
+      step();
       return;
     } catch (error) {
       const code = (error as NodeJS.ErrnoException).code;
