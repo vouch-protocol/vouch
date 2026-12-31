@@ -5,7 +5,8 @@ proof. The counter checks the ML-DSA proof under the owner's pinned keys
 (``owner_keys``, ``vouch vitals --mldsa-key``). The agents' own calls are
 counted with Ed25519 alone, under the post-quantum default, because their
 card's owner is pinned with both keys: a helper made at run time has no
-ML-DSA key anyone could pin, and one that signs with both keys is refused.
+ML-DSA key anyone could pin. A lead that signs with both keys is counted the
+same way, and the counter's log says that its ML-DSA proof was not checked.
 A card from an owner with no ML-DSA pin counts nothing. That owner's reads
 are still checked under the ML-DSA key its card names, once the card's own
 proofs hold under it.
@@ -34,6 +35,7 @@ pytest.importorskip("uvicorn", reason="uvicorn not installed")
 from vouch import AgentIdentity, Guard  # noqa: E402
 from vouch.crypto import data_integrity  # noqa: E402
 from vouch.guard import Call  # noqa: E402
+from vouch.guard._engine import NOTE_ONLY_ED25519_CHECKED  # noqa: E402
 from vouch.heartbeat.vitals import HeartbeatVitals  # noqa: E402
 from vouch.job import MemoryJobStore, approve_request, sign_stop  # noqa: E402
 from vouch.job._rules import call_resource, issue_card, rule  # noqa: E402
@@ -115,15 +117,25 @@ def stripped(doc: Dict[str, Any]) -> Dict[str, Any]:
 class Job:
     """One owner, one lead, one counter, and guards set up as a swarm's."""
 
-    def __init__(self, owner_keys: Any = "owner", owner: Optional[AgentIdentity] = None):
+    def __init__(
+        self,
+        owner_keys: Any = "owner",
+        owner: Optional[AgentIdentity] = None,
+        lead: Optional[AgentIdentity] = None,
+        also_pinned: Optional[AgentIdentity] = None,
+    ):
         self.owner = owner if owner is not None else AgentIdentity(persist=False)
-        self.lead = AgentIdentity(persist=False)
+        self.lead = lead if lead is not None else AgentIdentity(persist=False)
         self.vitals = AgentIdentity(persist=False)
         self.store = MemoryJobStore()
         if owner_keys == "owner":
             owner_keys = {self.owner.did: pin_of(self.owner)}
+        owners = [self.owner.did]
+        if also_pinned is not None:  # an owner of its own cards too
+            owners.append(also_pinned.did)
+            owner_keys = {**owner_keys, also_pinned.did: pin_of(also_pinned)}
         self.counter = VitalsCounter(
-            self.store, signer=self.vitals._signer, owners=[self.owner.did], owner_keys=owner_keys
+            self.store, signer=self.vitals._signer, owners=owners, owner_keys=owner_keys
         )
         self.app = create_vitals_app(
             coordinator=HeartbeatVitals(key_resolver=lambda did: None, vitals_did=self.vitals.did),
@@ -244,12 +256,55 @@ def test_a_card_from_an_owner_with_no_ml_dsa_pin_counts_nothing(caplog):
     assert any(f"pins no ML-DSA key for {job.owner.did}:" in line for line in lines)
 
 
-def test_an_agent_that_signs_both_proofs_unpinned_is_refused_at_the_counter():
+def test_an_agent_with_both_proofs_counts_on_ed25519_and_the_log_says_so(caplog):
+    """Its ML-DSA key is not known, and the card is from a pinned owner."""
     job = Job()
-    with serving(job.app) as url:
+    with serving(job.app) as url, caplog.at_level("INFO", logger="vouch.guard"):
         both = job.sign("crm_lookup", post_quantum=True, customer_id="C1")
-        assert job.count(url, both, customer_id="C1") == 422
-        assert job.count(url, job.sign("crm_lookup", customer_id="C2"), customer_id="C2") == 200
+        assert isinstance(both["proof"], list)
+        assert job.count(url, both, customer_id="C1") == 200
+        # The other proof taken off is the same call, not a second one.
+        assert job.count(url, stripped(both), customer_id="C1") == 200
+        # A proof that is checked must hold.
+        broken = job.sign("crm_lookup", post_quantum=True, customer_id="C3")
+        broken["proof"][0]["proofValue"] = both["proof"][0]["proofValue"]
+        assert job.count(url, broken, customer_id="C3") == 422
+    allowed = [r.getMessage() for r in caplog.records if r.getMessage().startswith("ALLOW")]
+    assert f"[{NOTE_ONLY_ED25519_CHECKED} {job.lead.did}]" in allowed[0], allowed
+    assert sum(line["n"] for line in job.store.read()["lines"]) == 1
+
+
+@pytest.mark.parametrize("why", ["no card", "the owner is not pinned"])
+def test_an_agent_with_both_proofs_outside_a_pinned_owners_card_is_refused(why):
+    job = Job(owner_keys=None) if why == "the owner is not pinned" else Job()
+    made = job.sign("crm_lookup", post_quantum=True, customer_id="C1")
+    if why == "no card":
+        body = rule("job.countRequest", credential=made, arguments={"customer_id": "C1"})
+        body["request"]["credential"] = job.lead.sign(
+            action="crm_lookup",
+            target=TARGET,
+            resource=call_resource(job.card_id, {"customer_id": "C1"}),
+            post_quantum=True,
+        )
+    with serving(job.app) as url:
+        if why == "no card":
+            assert post(url, "/count", body["request"])[0] == 422
+        else:
+            assert job.count(url, made, customer_id="C1") == 422
+    assert sum(line["n"] for line in job.store.read()["lines"]) == 0
+
+
+def test_an_agent_whose_ml_dsa_key_is_pinned_needs_its_ml_dsa_proof():
+    lead = AgentIdentity(persist=False)
+    job = Job(lead=lead, also_pinned=lead)
+    with serving(job.app) as url:
+        one = job.sign("crm_lookup", post_quantum=True, customer_id="C1")
+        other = job.sign("crm_lookup", post_quantum=True, customer_id="C2")
+        tampered = copy.deepcopy(one)
+        tampered["proof"][1]["proofValue"] = other["proof"][1]["proofValue"]
+        for bad in (tampered, stripped(one)):
+            assert job.count(url, bad, customer_id="C1") == 422
+        assert job.count(url, one, customer_id="C1") == 200
     assert sum(line["n"] for line in job.store.read()["lines"]) == 1
 
 

@@ -2786,7 +2786,21 @@ def vitals_server(app: Any, host: str, port: int, log_level: str = "warning") ->
 
         def handle_exit(self, sig: int, frame: Any) -> None:
             self._close_streams()
+            self._signalled = True
             super().handle_exit(sig, frame)
+
+        async def shutdown(self, sockets: Any = None) -> None:
+            await super().shutdown(sockets)
+            if getattr(self, "_signalled", False):
+                # uvicorn hands the signal back to Python next, and the process
+                # ends. Python's last garbage collections at exit walk every
+                # object in the vitals service, which takes a second or more on
+                # a busy machine. Nothing is left to collect that matters at
+                # exit, so those objects are set aside and the process ends at
+                # once. A stop by ``stop()`` keeps the process going: no change.
+                import gc
+
+                gc.freeze()
 
         def stop(self) -> None:
             self._close_streams()

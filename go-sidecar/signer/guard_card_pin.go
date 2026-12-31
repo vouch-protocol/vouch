@@ -14,6 +14,28 @@ import (
 // that carries the Ed25519 proof alone, in the core's words.
 const noteJobCallEd25519Alone = "the call under the job card is signed with Ed25519 alone"
 
+// noteOnlyEd25519Checked starts the note when an ML-DSA proof below the card
+// was not checked, since this guard has no ML-DSA key for who signed it. Their
+// names follow.
+const noteOnlyEd25519Checked = "only the Ed25519 signature was checked for"
+
+// ed25519Note is the note of an allowed call under a job card that was
+// checked, for somebody below the card, on Ed25519 alone. "" when there is
+// nothing to say.
+func ed25519Note(credential map[string]any, notChecked []string) string {
+	if len(notChecked) > 0 {
+		names := make([]string, len(notChecked))
+		for i, did := range notChecked {
+			names[i] = loggable(did)
+		}
+		return noteOnlyEd25519Checked + " " + strings.Join(names, ", ")
+	}
+	if !carriesMLDSAProof(credential) {
+		return noteJobCallEd25519Alone
+	}
+	return ""
+}
+
 // noteNoMLDSAPin starts the log note for a credential that did not verify
 // because the policy pins no ML-DSA key for a did:key it trusts.
 const noteNoMLDSAPin = "post-quantum checks are on, and the policy pins no ML-DSA key for"

@@ -592,8 +592,9 @@ with <code>after</code>, the changes since then when they are still kept), then
 each change as it comes, in order. Each is the vitals service's signed
 answer to <code>asked</code>, the request that opened the stream. It ends when
 <code>still_ok</code> says no (checked every few seconds: the view token ran
-out, the owner was revoked), after <code>MAX_STREAM_SECONDS</code>, and when an
-answer cannot be signed.</p>
+out, the owner was revoked), after <code>MAX_STREAM_SECONDS</code>, when an
+answer cannot be signed, and at once when the vitals service stops, even
+in the middle of a read or a signature.</p>
 </div>
 
 
