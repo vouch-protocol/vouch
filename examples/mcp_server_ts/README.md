@@ -31,7 +31,7 @@ A credential minted by `vouch-mcp-signer` works against this server unchanged, b
 both sides speak the same credential format and the same rules. That is the
 point of running the same scene twice.
 
-## Codex and Claude Code
+## Codex, Claude Code and Claude Desktop
 
 One command stands between the AI assistant and this server, and signs each call.
 Run it in this folder:
@@ -41,23 +41,19 @@ VOUCH_KEY=/tmp/vouch-demo/agent.key.json vouch connect --target files -- env VOU
 ```
 
 It prints one line for Codex and one for Claude Code. Copy yours and run it.
-
-## Claude Desktop
+For Claude Desktop, put this in its settings file, with the full path of `vouch`
+from the last line it prints:
 
 ```json
 {
   "mcpServers": {
-    "files-ts": {
-      "command": "node",
-      "args": ["/path/to/vouch-protocol/examples/mcp_server_ts/dist/server.js"],
-      "env": {
-        "VOUCH_FS_ROOT": "/tmp/vouch-demo",
-        "VOUCH_POLICY": "/tmp/vouch-demo/vouch-policy.json"
-      }
-    }
+    "files": { "command": "/full/path/to/vouch", "args": ["connect", "files"] }
   }
 }
 ```
+
+Ask for `reports/q3.txt` and the AI assistant reads it. Ask for `secrets/keys.txt`
+and the server refuses.
 
 ## Two checks, not one
 

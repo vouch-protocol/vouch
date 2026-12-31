@@ -2,6 +2,7 @@
 
 import React, { useEffect, useLayoutEffect, useMemo, useState } from 'react';
 
+import { newIdentity, signBoth, type Core as SharedCore, type Identity, type KeyCore } from '../_shared/wasm';
 import styles from './ValidityDemos.module.css';
 
 /**
@@ -11,8 +12,9 @@ import styles from './ValidityDemos.module.css';
  * verifier then checks it at a time the visitor chooses.
  *
  * The signing and the checking are real. The Vouch Protocol core, compiled to
- * WebAssembly, makes a throwaway key in the browser, signs each credential with
- * an eddsa-jcs-2022 proof, and verifies it against the chosen time.
+ * WebAssembly, makes throwaway keys in the browser, signs each credential with
+ * two proofs (eddsa-jcs-2022 and mldsa44-jcs-2024), and verifies both against
+ * the chosen time.
  */
 
 const ALLOW = '#3f7d55';
@@ -22,13 +24,7 @@ const DENY = 'rgb(var(--color-burgundy))';
 /* WASM core loader, same approach as the other live-crypto demos.       */
 /* ------------------------------------------------------------------ */
 
-type Core = {
-  generateEd25519: () => string;
-  attachProof: (credentialJson: string, seedB64: string, verificationMethod: string, created: string) => string;
-  verify: (credentialJson: string, publicB64: string, nowIso: string, skewSeconds: number) => string;
-};
-
-type Identity = { seed_b64: string; public_b64: string; multikey: string; did_key: string };
+type Core = KeyCore & Pick<SharedCore, 'signDual' | 'verifyWithKeys'>;
 
 let corePromise: Promise<Core> | null = null;
 
@@ -141,10 +137,9 @@ function decide(
       intent: { action: 'read', target: 'reports', resource: 'https://api.example.com/reports/1' },
     },
   };
-  const signed = core.attachProof(JSON.stringify(unsigned), identity.seed_b64, `${did}#${identity.multikey}`, iso(now));
   return {
     kind: 'signed',
-    credential: JSON.parse(signed) as Record<string, unknown>,
+    credential: signBoth(core, unsigned, identity, iso(now)) as Record<string, unknown>,
     seconds,
     because: asked === null ? 'the agent asked for nothing, so the default applies' : 'this is what the agent asked for',
     signedAt: now.getTime(),
@@ -169,8 +164,8 @@ function Validity() {
     loadCore()
       .then((c) => {
         if (!active) return;
-        // A fresh key for this visit. It never leaves the page.
-        setIdentity(JSON.parse(c.generateEd25519()) as Identity);
+        // Fresh keys for this visit. They never leave the page.
+        setIdentity(newIdentity(c));
         setCore(c);
         setStatus('ready');
       })
@@ -206,7 +201,18 @@ function Validity() {
       : result.credential;
     const at = iso(new Date(result.signedAt + ahead * 1000));
     try {
-      const verdict = JSON.parse(core.verify(JSON.stringify(presented), identity.public_b64, at, SKEW_SECONDS)) as {
+      const verdict = JSON.parse(
+        core.verifyWithKeys(
+          JSON.stringify(presented),
+          identity.public_b64,
+          identity.mldsa.public_b64,
+          at,
+          SKEW_SECONDS,
+          '[]',
+          true,
+          null,
+        ),
+      ) as {
         proofValid: boolean;
         timeValid: boolean;
         valid: boolean;
@@ -220,7 +226,7 @@ function Validity() {
   const reason = !check
     ? ''
     : check.valid
-      ? 'the signature matches and the time is inside the window'
+      ? 'both signatures match and the time is inside the window'
       : !check.proofValid
         ? 'the credential was changed after it was signed'
         : 'its time is up';
@@ -236,9 +242,9 @@ function Validity() {
           sidecar signs for that long. Whoever runs the sidecar sets two limits around that choice: a default, for when
           the agent asks for nothing, and a ceiling the agent cannot go past. This page plays the sidecar&apos;s part, with
           the same rule and the same refusal message as the real one. Every credential below is signed in your
-          browser with a real <code className="font-mono text-[0.85em]">eddsa-jcs-2022</code> proof, and the Vouch
-          Protocol core compiled to WebAssembly checks it. The key is made fresh for this visit and is thrown away when
-          you leave.
+          browser with two real proofs, <code className="font-mono text-[0.85em]">eddsa-jcs-2022</code> and{' '}
+          <code className="font-mono text-[0.85em]">mldsa44-jcs-2024</code>, and the Vouch Protocol core compiled to
+          WebAssembly checks both. The keys are made fresh for this visit and are thrown away when you leave.
         </p>
 
         <div className={styles.group}>
@@ -389,7 +395,12 @@ function Validity() {
                     valid until {stamp(String(check.presented.validUntil), String(check.presented.validFrom))}
                     {edited ? ' (moved out by a day)' : ''}
                     <br />
-                    proof: {String((check.presented.proof as { proofValue?: string })?.proofValue ?? '').slice(0, 28)}…
+                    {(check.presented.proof as { cryptosuite: string; proofValue: string }[]).map((proof, i) => (
+                      <React.Fragment key={proof.cryptosuite}>
+                        {i > 0 && <br />}
+                        {proof.cryptosuite}: {proof.proofValue.slice(0, 28)}…
+                      </React.Fragment>
+                    ))}
                   </div>
                 </div>
 
@@ -403,7 +414,7 @@ function Validity() {
                     <span className={styles.checkMark} style={{ color: check.proofValid ? ALLOW : DENY }}>
                       {check.proofValid ? '✓' : '✕'}
                     </span>
-                    <span>the signature matches the agent&apos;s key</span>
+                    <span>both signatures match the agent&apos;s keys</span>
                   </div>
                   <div className={styles.checkRow}>
                     <span className={styles.checkMark} style={{ color: check.timeValid ? ALLOW : DENY }}>
