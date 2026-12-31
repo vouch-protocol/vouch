@@ -8,7 +8,7 @@ using System.Threading;
 
 namespace VouchProtocol.Core;
 
-/// <summary>What <see cref="Governor.CompileTask"/> is given (new in the next release).</summary>
+/// <summary>What <see cref="Governor.CompileTask"/> is given (new in 5.0.0).</summary>
 public sealed class TaskRequest
 {
     /// <param name="tools">What your policy compiler returned, a JSON object.</param>
@@ -139,7 +139,7 @@ public sealed class NewDecisionRecord
 public sealed record DecisionCheck(bool Ok, string? Reason);
 
 /// <summary>
-/// The governor of one task (new in the next release). A governor decides what a
+/// The governor of one task (new in 5.0.0). A governor decides what a
 /// worker agent may do for one request, and hands it grants that hold only that:
 /// these tools, these arguments, this many calls. The pieces, in order:
 /// <see cref="InputLevels"/> says which parts of a request may be acted on,
@@ -338,7 +338,7 @@ public static class Governor
 }
 
 /// <summary>
-/// Says the level of every part of a request (new in the next release): the
+/// Says the level of every part of a request (new in 5.0.0): the
 /// owner's word, vouched data, or anything else. The guard is built from
 /// <see cref="Governor.InputPolicy"/>.
 /// </summary>
@@ -422,8 +422,8 @@ public sealed class InputLevels
 }
 
 /// <summary>
-/// The check at the tool, for calls made under task grants (new in the next
-/// release). A call refused here is not marked used and takes none of the
+/// The check at the tool, for calls made under task grants (new in
+/// 5.0.0). A call refused here is not marked used and takes none of the
 /// grant's calls.
 /// </summary>
 public sealed class TaskGrantGuard
@@ -607,7 +607,7 @@ public sealed class EpochNotConfirmedException : Exception
 }
 
 /// <summary>
-/// The governor's side of each worker's epoch (new in the next release): stored,
+/// The governor's side of each worker's epoch (new in 5.0.0): stored,
 /// published to every tool, and only then used. A cancel succeeds only when the
 /// tools confirm the new epoch. Give it a store that outlives the program, so a
 /// restart carries on.

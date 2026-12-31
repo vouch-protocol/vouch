@@ -6,7 +6,7 @@ import java.util.Map;
 
 /**
  * Holds payments to a budget credential, a signed limit on what an agent may
- * spend (new in the next release). The totals of the day and of the month belong
+ * spend (new in 5.0.0). The totals of the day and of the month belong
  * to the issuer, the agent, the currency and the scopes, so a renewed budget
  * carries them on. They are kept in the store, not in this object. A total the
  * store cannot give is a refusal.

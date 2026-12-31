@@ -11,7 +11,7 @@
 //! `UPDATE limits SET record = :new WHERE key = :key AND record = :old`, and
 //! one changed row means `true`.
 //!
-//! New in the next release.
+//! New in 5.0.0.
 
 use std::collections::HashMap;
 use std::path::PathBuf;

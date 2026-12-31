@@ -998,7 +998,7 @@ Limits on other tools:
 
 ## Watching a job's family: `vouch job watch`
 
-A job card is one signed permission an owner gives an AI agent for a job. The agent can make helpers (each with its own DID, its identity name) and replicas (copies of itself), and they all share the card's limits. When the calls are counted at one vitals service (`vouch vitals --counter`), the owner can watch the family live. New in the next release.
+A job card is one signed permission an owner gives an AI agent for a job. The agent can make helpers (each with its own DID, its identity name) and replicas (copies of itself), and they all share the card's limits. When the calls are counted at one vitals service (`vouch vitals --counter`), the owner can watch the family live. New in 5.0.0.
 
 ```bash
 vouch job watch card.json --vitals http://127.0.0.1:8088 --vitals-did VITALS_DID
@@ -1119,7 +1119,7 @@ The cost is small: single-digit milliseconds for signing, about 3 ms for the pos
 
 ## Tool-call governor profile
 
-The governor is in every language from the next release (`compileTask`, `TaskGrantGuard`, `IssuingEpochs`). The examples below are Python.
+The governor is in every language since 5.0.0 (`compileTask`, `TaskGrantGuard`, `IssuingEpochs`). The examples below are Python.
 
 A governor sits between an agent and its tools. It reads the owner's request, gives the agent short grants for this one task, and the tools check every call against them.
 
@@ -1145,7 +1145,7 @@ result = await agent.call(session, "read_customer", id=1, target="crm")
 const result = await agent.call(client, 'read_customer', { id: 1 }, { target: 'crm' });
 ```
 
-`call` reads what the server says to sign for the tool, signs just that with a new credential, and sends it. `session` is an MCP `ClientSession`, or on MCP 2.x a `Client`. TypeScript also has `callMcpTool(agent, client, tool, args, options)`. With a grant you can leave out the target. If the server does not say clearly what to sign, or the call does not fit, or the grant does not cover it, nothing is sent and you get `CallNotSent`, which says what to fix. It works with MCP 1.x and 2.x. New in the next release, in every language.
+`call` reads what the server says to sign for the tool, signs just that with a new credential, and sends it. `session` is an MCP `ClientSession`, or on MCP 2.x a `Client`. TypeScript also has `callMcpTool(agent, client, tool, args, options)`. With a grant you can leave out the target. If the server does not say clearly what to sign, or the call does not fit, or the grant does not cover it, nothing is sent and you get `CallNotSent`, which says what to fix. It works with MCP 1.x and 2.x. New in 5.0.0, in every language.
 
 Names: Python and TypeScript `agent.call`, Go `AgentIdentity.Call`, Rust `sdk::AgentIdentity::call`, C++ `vouch::AgentIdentity::call`, .NET `AgentIdentity.CallAsync`, Java and Swift `AgentIdentity.call`.
 
@@ -1166,7 +1166,7 @@ const rules = new Rules({ target: 'crm', trustedRoot: ['did:key:z6Mk...'] })
   .allow('read_customer', { resource: 'customers/**' });
 ```
 
-`Rules` writes the same rules as `vouch-policy.json` and is checked the same way. A mistake gives the same message. `Rules()` on its own allows nothing. Use it wherever a policy goes: `Guard(rules)`, `FastMCP(policy=rules)`, the MCP signer and `vouch.verify(..., policy=rules)`. Names: Go `policy.NewRules()`, Rust `sdk::Rules`, C++ `vouch::Rules`, .NET, Java and Swift `Rules`. New in the next release, in every language.
+`Rules` writes the same rules as `vouch-policy.json` and is checked the same way. A mistake gives the same message. `Rules()` on its own allows nothing. Use it wherever a policy goes: `Guard(rules)`, `FastMCP(policy=rules)`, the MCP signer and `vouch.verify(..., policy=rules)`. Names: Go `policy.NewRules()`, Rust `sdk::Rules`, C++ `vouch::Rules`, .NET, Java and Swift `Rules`. New in 5.0.0, in every language.
 
 ## `vouch trust` and `vouch untrust`
 

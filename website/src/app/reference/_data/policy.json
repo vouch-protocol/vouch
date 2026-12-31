@@ -427,8 +427,7 @@
           "value": "999999999d",
           "message": "must be between 1m and 400d"
         }
-      ],
-      "newIn": "5.0.0"
+      ]
     },
     {
       "key": "credential.clockSkew",
@@ -497,8 +496,7 @@
           "value": "yes",
           "message": "must be a boolean"
         }
-      ],
-      "newIn": "5.0.0"
+      ]
     },
     {
       "key": "credential.requireSuites",
@@ -1189,8 +1187,7 @@
           ],
           "message": "must be a non-empty string"
         }
-      ],
-      "newIn": "5.0.0"
+      ]
     },
     {
       "key": "freshness",
@@ -1776,8 +1773,7 @@
           ],
           "message": "is not a DID"
         }
-      ],
-      "newIn": "5.0.0"
+      ]
     },
     {
       "key": "heartbeat.quorum",
@@ -1842,8 +1838,7 @@
           "value": "ftp://example",
           "message": "must be an http:// or https:// URL"
         }
-      ],
-      "newIn": "5.0.0"
+      ]
     },
     {
       "key": "heartbeat.client.interval",
@@ -1880,8 +1875,7 @@
       "description": "The vitals service side, read by vouch vitals: which agents it serves and how it scores them.",
       "type": "object",
       "allowed": "",
-      "refusals": [],
-      "newIn": "5.0.0"
+      "refusals": []
     },
     {
       "key": "heartbeat.vitalsService.agents",
@@ -1915,8 +1909,7 @@
           ],
           "message": "is not a DID"
         }
-      ],
-      "newIn": "5.0.0"
+      ]
     },
     {
       "key": "heartbeat.vitalsService.acceptAnyDidKey",
@@ -1940,8 +1933,7 @@
           "value": "yes",
           "message": "must be a boolean"
         }
-      ],
-      "newIn": "5.0.0"
+      ]
     },
     {
       "key": "heartbeat.vitalsService.interval",
@@ -1970,8 +1962,7 @@
           "value": "999999999d",
           "message": "must be between 1s and 1d"
         }
-      ],
-      "newIn": "5.0.0"
+      ]
     },
     {
       "key": "heartbeat.vitalsService.maxMissed",
@@ -1999,8 +1990,7 @@
           "value": -1,
           "message": "must be between 0 and 1000"
         }
-      ],
-      "newIn": "5.0.0"
+      ]
     },
     {
       "key": "heartbeat.vitalsService.livePassValidity",
@@ -2033,8 +2023,7 @@
           "value": null,
           "message": "a live pass must last at least one interval"
         }
-      ],
-      "newIn": "5.0.0"
+      ]
     },
     {
       "key": "heartbeat.vitalsService.requireAudience",
@@ -2058,8 +2047,7 @@
           "value": "yes",
           "message": "must be a boolean"
         }
-      ],
-      "newIn": "5.0.0"
+      ]
     },
     {
       "key": "heartbeat.vitalsService.quorumMembers",
@@ -2101,8 +2089,7 @@
           ],
           "message": "must name no vitals services, or 2 to 16"
         }
-      ],
-      "newIn": "5.0.0"
+      ]
     },
     {
       "key": "heartbeat.vitalsService.initialTrust",
@@ -2130,8 +2117,7 @@
           "value": 2,
           "message": "must be between 0 and 1"
         }
-      ],
-      "newIn": "5.0.0"
+      ]
     },
     {
       "key": "heartbeat.vitalsService.decayLambda",
@@ -2159,8 +2145,7 @@
           "value": 11,
           "message": "must be between more than 0 and 10"
         }
-      ],
-      "newIn": "5.0.0"
+      ]
     },
     {
       "key": "heartbeat.vitalsService.maxTtl",
@@ -2188,8 +2173,7 @@
           "value": "999999999d",
           "message": "must be between 1s and 30d"
         }
-      ],
-      "newIn": "5.0.0"
+      ]
     },
     {
       "key": "heartbeat.vitalsService.scope",
@@ -2231,8 +2215,7 @@
           "value": null,
           "message": "must name at least one scope"
         }
-      ],
-      "newIn": "5.0.0"
+      ]
     },
     {
       "key": "heartbeat.vitalsService.maxRequestAge",
@@ -2260,8 +2243,7 @@
           "value": "999999999d",
           "message": "must be between 1s and 1d"
         }
-      ],
-      "newIn": "5.0.0"
+      ]
     },
     {
       "key": "heartbeat.vitalsService.requireActionLeafHashes",
@@ -2285,8 +2267,7 @@
           "value": "yes",
           "message": "must be a boolean"
         }
-      ],
-      "newIn": "5.0.0"
+      ]
     },
     {
       "key": "signing",
@@ -2538,18 +2519,17 @@
           "required": true
         }
       },
-      "refusals": [],
-      "newIn": "5.0.0"
+      "refusals": []
     }
   ],
   "released": {
-    "version": "4.4.1",
-    "next": "5.0.0",
+    "version": "5.0.0",
+    "next": "5.1.0",
     "packages": {
-      "python": "4.4.1",
-      "typescript": "5.4.1",
-      "dotnet": "4.4.0",
-      "swift": "4.4.0"
+      "python": "5.0.0",
+      "typescript": "6.0.0",
+      "dotnet": "5.0.0",
+      "swift": "5.0.0"
     }
   }
 }

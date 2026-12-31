@@ -4,7 +4,7 @@ import java.time.Instant;
 
 /**
  * Where a limit keeps its records, such as what an agent spent this month (new
- * in the next release). A record is one short text under one key. The store
+ * in 5.0.0). A record is one short text under one key. The store
  * never adds numbers and never looks inside the text.
  *
  * <ol>

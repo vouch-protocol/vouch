@@ -7,7 +7,7 @@ import java.util.Map;
 /**
  * Proof that work stayed under a ceiling and a quota.
  * Records and lists of records are JSON text; anything that cannot be decided
- * is thrown, which means refuse. New in the next release.
+ * is thrown, which means refuse. New in 5.0.0.
  */
 public final class PacingRestraint {
     private PacingRestraint() {}

@@ -7,7 +7,7 @@ import java.util.Map;
 /**
  * Steps registered before they begin, with a window in which to object.
  * Records and lists of records are JSON text; anything that cannot be decided
- * is thrown, which means refuse. New in the next release.
+ * is thrown, which means refuse. New in 5.0.0.
  */
 public final class PacingPrereg {
     private PacingPrereg() {}

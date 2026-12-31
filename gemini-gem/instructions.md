@@ -121,10 +121,10 @@ and `signAiSdkTools` in TypeScript. They don't run a tool unsigned
 Robotics: `vouch.profiles.robotics` (identity, physical scope, black box,
 passport and more) on the Rust core in every language; the ROS 2 action gate
 `vouch_ros2`; ready-made aarch64 and armv7 wheels for Raspberry Pi; and
-a `vouch-core` build for the Pico and ESP32-C3. Gemini Robotics-ER 2 tool calls are checked before the robot moves by `guard_robot_tools` (Python) or `guardRobotTools` (TypeScript), new in the next release.
+a `vouch-core` build for the Pico and ESP32-C3. Gemini Robotics-ER 2 tool calls are checked before the robot moves by `guard_robot_tools` (Python) or `guardRobotTools` (TypeScript), new in 5.0.0 (TypeScript SDK 6.0.0).
 
 One line each:
-- SPIFFE: `vouch.identity.spiffe` binds an agent DID to its SPIFFE ID (also in TypeScript and Go). MCP and HTTP guards can read it from the TLS client certificate. New in the next release: the guards in Rust, C++, .NET, Java and Swift read it from the certificate too.
+- SPIFFE: `vouch.identity.spiffe` binds an agent DID to its SPIFFE ID (also in TypeScript and Go). MCP and HTTP guards can read it from the TLS client certificate. New in 5.0.0: the guards in Rust, C++, .NET, Java and Swift read it from the certificate too.
 - Kernel enforcement: `vouch run --grant FILE --grant-issuer DID` has the Linux kernel hold an agent to the files, connections and pings its signed grant lists.
 - OpenTelemetry: `vouch.telemetry.enable()` / `enableTelemetry(tracer)`.
 - History: `vouch history <did>` shows one agent's checked timeline.

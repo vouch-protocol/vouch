@@ -6,7 +6,7 @@ import java.util.List;
 /**
  * Waiting times that can be checked by working them out again.
  * Records and lists of records are JSON text; anything that cannot be decided
- * is thrown, which means refuse. New in the next release.
+ * is thrown, which means refuse. New in 5.0.0.
  */
 public final class PacingFuse {
     private PacingFuse() {}

@@ -7,7 +7,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-/** Make a budget credential, and check an outside mandate against one (new in the next release). */
+/** Make a budget credential, and check an outside mandate against one (new in 5.0.0). */
 public final class Budgets {
     private Budgets() {}
 

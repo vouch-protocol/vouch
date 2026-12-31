@@ -2,7 +2,7 @@ import Foundation
 
 // The store a limit keeps its totals in, the loop that uses it, and the signing
 // the limit records share. The Rust core works out every total and every reason.
-// New in the next release.
+// New in 5.0.0.
 
 /// Keeps one text record under each key.
 ///

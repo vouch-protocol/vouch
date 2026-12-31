@@ -3,7 +3,7 @@ import Foundation
 // Which record came first, shown by a public log. A trusted log is JSON `{"publicKey", "logId", "head"?}`.
 // Records and lists of records are JSON text. The Rust core holds every rule,
 // and anything that cannot be decided is thrown, which means refuse.
-// New in the next release.
+// New in 5.0.0.
 
 /// Which record came first, shown by a public log.
 public enum PacingOrdering {

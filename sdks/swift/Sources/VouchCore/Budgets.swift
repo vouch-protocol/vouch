@@ -3,7 +3,7 @@ import Foundation
 // A budget credential caps what an agent may spend per payment, day, month and
 // payee. The person with the money signs it, and whoever takes the payment
 // checks it and counts what was spent in a LimitStore.
-// New in the next release.
+// New in 5.0.0.
 
 /// An amount of money, as exact decimal text. A binary floating point number
 /// is not one.

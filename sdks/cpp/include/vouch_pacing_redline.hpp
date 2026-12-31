@@ -4,7 +4,7 @@
 // Records and nested values are JSON text, named as in the Python SDK. An option left empty
 // or unset is left out. A thrown VouchError is a refusal.
 //
-// New in the next release.
+// New in 5.0.0.
 
 #ifndef VOUCH_PACING_REDLINE_HPP
 #define VOUCH_PACING_REDLINE_HPP

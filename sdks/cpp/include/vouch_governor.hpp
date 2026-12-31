@@ -16,7 +16,7 @@
 // The rules are those of the Python SDK, under the same names. Records are JSON
 // text. A thrown VouchError is a refusal.
 //
-// New in the next release.
+// New in 5.0.0.
 
 #ifndef VOUCH_GOVERNOR_HPP
 #define VOUCH_GOVERNOR_HPP
