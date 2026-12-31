@@ -97,14 +97,14 @@ async def test_signed_call_is_accepted_and_a_tampered_one_refused():
     assert not check(trusting(agent, "calendar"), tampered(seen[0]), "calendar").allowed
 
 
-async def test_sync_call_path_and_the_original_tool_stays_unsigned():
+async def test_sync_call_path_and_the_original_tool_is_signed_too():
     agent = party()
     ran, seen = [], []
     original = FunctionTool.from_defaults(fn=calendar(ran))
     [signed] = sign_tools([original], signer=agent, on_signed=seen.append)
     assert signed.call(user="alice", day="tue").content == "free on tue"
     original.call(user="alice", day="wed")
-    assert ran == ["alice/tue", "alice/wed"] and len(seen) == 1
+    assert ran == ["alice/tue", "alice/wed"] and len(seen) == 2
 
 
 async def test_a_tool_that_is_not_a_function_tool_is_held_and_signed():

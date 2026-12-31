@@ -9,7 +9,8 @@ signed the same way whichever one sends it:
 
 For one call to tool ``name`` with arguments ``args``, :meth:`CallSigning.meta_for`:
 
-1. finds the grant the call is signed under: ``parent``, else the one
+1. finds the grant the call is signed under: ``parent``, else the one the
+   ``AgentIdentity`` that signs holds (a helper's), else the one
    ``VOUCH_GRANT`` names;
 2. works out the intent: the action (the tool's name, or ``action=``), the
    target (the caller's, never the server's), the resource and the amount
@@ -18,7 +19,12 @@ For one call to tool ``name`` with arguments ``args``, :meth:`CallSigning.meta_f
    call's ``_meta``: ``{"com.vouch-protocol/credential": credential}``
    (:meth:`CallSigning.sign`).
 
-The resource is ``resource=`` (a template, a function of the arguments, or a
+Under a job card the resource is the card's: the hash of the call's arguments,
+as a guard reads it. A helper's credential then carries the Ed25519 proof alone,
+as ``AgentIdentity.sign_call`` signs it, and under a card that a vitals service
+counts, the agent's job pass and session proof go in the ``_meta`` as well.
+
+Otherwise the resource is ``resource=`` (a template, a function of the arguments, or a
 map of them by tool name). Else, with ``use_published_resource=True``, the
 template the server publishes for the tool in its listing
 (``_meta["com.vouch-protocol/intent"]``). Else the JCS form of the arguments,
@@ -63,14 +69,27 @@ from vouch.autosign import (
     IntentField,
     OnSigned,
     _current_credential,
+    _parent_intent,
     call_amount,
     cannot_sign,
+    card_resource,
     find_signer,
     granted_max_spend,
+    in_thread,
+    proofs_for,
+    session_passes,
     signing_grant,
     tell_signed,
 )
-from vouch.guard._resource import CREDENTIAL_ARG, CREDENTIAL_META_KEY, INTENT_META_KEY, args_text
+from vouch._wrapped import post_quantum_setting
+from vouch.guard._resource import (
+    CREDENTIAL_ARG,
+    CREDENTIAL_META_KEY,
+    INTENT_META_KEY,
+    LIVE_PASS_META_KEY,
+    SESSION_PROOF_META_KEY,
+    args_text,
+)
 from vouch.signer import ParentCredential, Signer
 
 logger = logging.getLogger(__name__)
@@ -502,6 +521,23 @@ def resource_value(given: IntentField, args: Dict[str, Any]) -> str:
 # -- one call ----------------------------------------------------------------------
 
 
+def granted_target(name: str, parent: Any) -> str:
+    """The target of a call that was given none: the one its grant is for.
+
+    Raises:
+      NotSent: there is no grant, or it does not name one target.
+    """
+    granted = _parent_intent(parent).get("target")
+    if not isinstance(granted, str) or not granted or "*" in granted:
+        raise NotSent(
+            f"{name} was not sent: say which server this is, with target= (the name its policy "
+            "checks calls against, by default the server's own name). It is never read "
+            "from the server, so that a credential for one server cannot be used at "
+            "another"
+        )
+    return granted
+
+
 class CallSigning:
     """How the calls to one MCP server are signed: the shared core of
     :class:`~vouch.integrations.langchain.mcp.SignEachCall` and
@@ -510,6 +546,7 @@ class CallSigning:
     Args:
       signer: who signs. Default: the identity of this process.
       parent: the grant (or grant chain) to sign under. Default: the one
+        ``signer`` holds when it is an ``AgentIdentity``, else the one
         ``VOUCH_GRANT`` names, when there is one.
       action: the action to sign instead of the tool's name.
       resource: ``resource=`` as SignEachCall takes it.
@@ -523,9 +560,10 @@ class CallSigning:
       session: the session to list the tools on, when they are needed.
       strict: sign only what the server publishes, read with
         :func:`read_listing`, and never send a call unsigned.
-      post_quantum: sign each call with both proofs, Ed25519 and ML-DSA (the
-        default). False signs with the Ed25519 key alone, for a server that
-        takes it (``require_post_quantum=False``).
+      post_quantum: True signs each call with both proofs, Ed25519 and
+        ML-DSA. False signs with the Ed25519 key alone, for a server that
+        takes it (``require_post_quantum=False``). Default: both proofs, or
+        Ed25519 alone for a helper under its job card.
     """
 
     def __init__(
@@ -542,10 +580,8 @@ class CallSigning:
         published: Optional[Dict[str, Any]] = None,
         session: Any = None,
         strict: bool = False,
-        post_quantum: bool = True,
+        post_quantum: Optional[bool] = None,
     ) -> None:
-        if post_quantum is not True and post_quantum is not False:
-            raise ValueError("post_quantum is True or False")
         self.signer = signer
         self.parent = parent
         self.action = action
@@ -557,13 +593,14 @@ class CallSigning:
         self.published: Optional[Dict[str, Any]] = dict(published) if published else None
         self.session = session
         self.strict = strict
-        self.post_quantum = post_quantum
+        self.post_quantum = post_quantum_setting(post_quantum)
 
     async def meta_for(
         self, name: str, args: Dict[str, Any], target: Optional[str]
     ) -> Dict[str, Any]:
         """Sign one call, and give back its ``_meta``: the credential, or
         ``{}`` when the call may be sent unsigned (never with ``strict``).
+        Without a ``target``, it is the one the grant is for.
 
         Raises:
           NotSent: the call is not sent: the resource or the amount does not
@@ -571,7 +608,15 @@ class CallSigning:
           SigningRefusedError: no identity can sign it, or its grant cannot
             be used.
         """
-        grant = signing_grant(name, self.signer, self.parent, "was not sent")
+        grant = signing_grant(
+            name,
+            self.signer,
+            self.parent,
+            "was not sent",
+            action=self.action or name,
+            target=target,
+        )
+        target = granted_target(name, grant.parent) if target is None else target
         spec = await self.published_intent(name)
         try:
             intent = self.intent(name, args, target, spec, grant.parent)
@@ -592,10 +637,12 @@ class CallSigning:
         Raises:
           ValueError: the resource or the amount does not fit the call.
         """
+        action = self.action or name
+        resource = card_resource(parent, action, target or "", args)
         intent = {
-            "action": self.action or name,
+            "action": action,
             "target": target,
-            "resource": self.resource_for(name, args, spec),
+            "resource": self.resource_for(name, args, spec) if resource is None else resource,
         }
         filled = self.filled(args, spec)
         try:
@@ -630,7 +677,7 @@ class CallSigning:
                 copy.deepcopy(intent),
                 parent_credential=parent,
                 valid_seconds=self.valid_seconds,
-                post_quantum=self.post_quantum,
+                **proofs_for(self.post_quantum, parent, self.signer),
             )
         except ValueError as e:
             # Outside the grant: nothing widened is signed, and nothing is sent.
@@ -645,7 +692,19 @@ class CallSigning:
         _current_credential.set(credential)
         if self.on_signed is not None:
             tell_signed(self.on_signed, credential, name, "was not sent")
-        return {CREDENTIAL_META_KEY: credential}
+        meta = {CREDENTIAL_META_KEY: credential}
+        try:  # the job pass may be fetched from the vitals service
+            passes = await in_thread(session_passes, self.signer, credential)
+        except Exception as e:  # noqa: BLE001 - the server refuses a call without them
+            logger.warning("No job pass for %s: %s", name, type(e).__name__)
+            passes = {}
+        for key, what in (
+            (LIVE_PASS_META_KEY, "live_pass"),
+            (SESSION_PROOF_META_KEY, "session_proof"),
+        ):
+            if passes.get(what) is not None:
+                meta[key] = passes[what]
+        return meta
 
     def _unsigned(self, name: str, under: str, parent: Any, error: BaseException) -> Dict[str, Any]:
         """A call that cannot be signed (``error`` says why): refused, unless

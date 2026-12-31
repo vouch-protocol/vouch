@@ -41,6 +41,7 @@ import hmac
 import json
 import logging
 import os
+import queue
 import secrets
 import threading
 import time
@@ -1146,6 +1147,113 @@ def _sse(seq: int, name: str, data: Mapping[str, Any]) -> bytes:
     return f"id: {seq}\nevent: {name}\ndata: {body}\n\n".encode("utf-8")
 
 
+class _Closed(Exception):
+    """The vitals service is stopping: the stream ends now."""
+
+
+#: How often a stream waiting on a reply looks whether the service is stopping.
+_CLOSING_POLL_SECONDS = 0.05
+
+#: The worker threads that do the streams' reads and signatures, for all
+#: streams together.
+STREAM_WORKERS = 4
+
+
+class _StreamPool:
+    """A fixed set of daemon worker threads, shared by every open stream,
+    with a bounded queue. Daemon threads: a worker busy with a slow
+    signature never holds up the end of the process."""
+
+    def __init__(self, size: int, depth: int) -> None:
+        self._size = size
+        self._jobs: "queue.Queue[Callable[[], None]]" = queue.Queue(depth)
+        self._lock = threading.Lock()
+        self._workers: List[threading.Thread] = []
+
+    def _run(self) -> None:
+        while True:
+            self._jobs.get()()
+
+    def offer(self, job: Callable[[], None]) -> bool:
+        """Queue ``job``; False when the queue is full."""
+        with self._lock:
+            while len(self._workers) < self._size:
+                worker = threading.Thread(target=self._run, name="vouch-family-stream", daemon=True)
+                worker.start()
+                self._workers.append(worker)
+        try:
+            self._jobs.put_nowait(job)
+        except queue.Full:
+            return False
+        return True
+
+
+# Each open stream waits on one job at a time; room for twice that, so the
+# jobs of streams that just ended never keep a new one out.
+_POOL = _StreamPool(STREAM_WORKERS, 2 * MAX_STREAMS)
+
+
+async def _unless_closing(watch: FamilyWatch, fn: Callable[..., Any], *args: Any) -> Any:
+    """``fn(*args)`` on the shared stream workers, or `_Closed` as soon as
+    the vitals service starts stopping. Only for calls that change nothing
+    (a read, a signature): a stop leaves them to finish on their own, and a
+    job not started yet is skipped."""
+    loop = asyncio.get_running_loop()
+    done: "asyncio.Future[Any]" = loop.create_future()
+    dropped = threading.Event()
+
+    def settle(result: Any, error: Optional[BaseException]) -> None:
+        if done.done():
+            return
+        if error is not None:
+            done.set_exception(error)
+        else:
+            done.set_result(result)
+
+    def job() -> None:
+        if dropped.is_set():
+            return
+        result: Any = None
+        error: Optional[BaseException] = None
+        try:
+            result = fn(*args)
+        except BaseException as e:  # noqa: BLE001 - handed back to the stream as is
+            error = e
+        try:
+            loop.call_soon_threadsafe(settle, result, error)
+        except RuntimeError:
+            pass  # the event loop is closed: nobody waits for this answer any more
+
+    try:
+        # A full queue: wait for room, never more threads.
+        while not _POOL.offer(job):
+            if watch.closing.is_set():
+                raise _Closed()
+            await asyncio.sleep(_CLOSING_POLL_SECONDS)
+        while True:
+            if watch.closing.is_set():
+                raise _Closed()
+            await asyncio.wait({done}, timeout=_CLOSING_POLL_SECONDS)
+            if done.done():
+                return done.result()
+    finally:
+        # Left early (a stop, or the reader went away): the answer that
+        # comes later is dropped.
+        dropped.set()
+        done.cancel()
+
+
+async def _pause(watch: FamilyWatch, seconds: float) -> None:
+    """Wait ``seconds``, or raise `_Closed` as soon as the service starts stopping."""
+    end = time.monotonic() + seconds
+    while not watch.closing.is_set():
+        left = end - time.monotonic()
+        if left <= 0:
+            return
+        await asyncio.sleep(min(left, _CLOSING_POLL_SECONDS))
+    raise _Closed()
+
+
 async def stream(
     watch: FamilyWatch,
     digest: str,
@@ -1158,8 +1266,9 @@ async def stream(
     each change as it comes, in order. Each is the vitals service's signed
     answer to ``asked``, the request that opened the stream. It ends when
     ``still_ok`` says no (checked every few seconds: the view token ran
-    out, the owner was revoked), after ``MAX_STREAM_SECONDS``, and when an
-    answer cannot be signed."""
+    out, the owner was revoked), after ``MAX_STREAM_SECONDS``, when an
+    answer cannot be signed, and at once when the vitals service stops, even
+    in the middle of a read or a signature."""
     from starlette.concurrency import run_in_threadpool
 
     opened = time.monotonic()
@@ -1167,7 +1276,7 @@ async def stream(
 
     async def signed(events: List[Tuple[int, str, Dict[str, Any]]]) -> Optional[bytes]:
         try:
-            return await run_in_threadpool(watch.signed_events, request, events)
+            return await _unless_closing(watch, watch.signed_events, request, events)
         except ValueError as e:
             logger.warning("vouch vitals: a family change could not be signed (%s)", e)
             return None
@@ -1175,7 +1284,7 @@ async def stream(
     try:
         cursor: Optional[int] = None
         if after is not None:
-            events, last = await run_in_threadpool(watch.since, digest, after)
+            events, last = await _unless_closing(watch, watch.since, digest, after)
             if events is not None:
                 chunk = await signed(list(events))
                 if chunk is None:
@@ -1188,10 +1297,10 @@ async def stream(
         while time.monotonic() - opened < MAX_STREAM_SECONDS and not watch.closing.is_set():
             if still_ok is not None and time.monotonic() - last_check >= CHECK_SECONDS:
                 last_check = time.monotonic()
-                if not await run_in_threadpool(still_ok):
+                if not await _unless_closing(watch, still_ok):
                     return
             if cursor is None:
-                view = await run_in_threadpool(watch.snapshot, digest)
+                view = await _unless_closing(watch, watch.snapshot, digest)
                 if view is None:
                     view = {
                         "members": [],
@@ -1212,7 +1321,7 @@ async def stream(
             if time.monotonic() - last_sweep >= SWEEP_SECONDS:
                 last_sweep = time.monotonic()
                 await run_in_threadpool(watch.sweep, digest)
-            events, last = await run_in_threadpool(watch.since, digest, cursor)
+            events, last = await _unless_closing(watch, watch.since, digest, cursor)
             if events is None:
                 cursor = None
                 continue
@@ -1231,7 +1340,9 @@ async def stream(
                     return
                 yield chunk
                 last_sent = time.monotonic()
-            await asyncio.sleep(0.2)
+            await _pause(watch, 0.2)
+    except _Closed:
+        return
     finally:
         watch.close_stream(digest)
 

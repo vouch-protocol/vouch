@@ -139,7 +139,7 @@ OWN_SETUP = {
     "verify_reputation_proof(proof, registry_signer": _REPUTATION,
     # The page runs `vouch init` alone first, and this program writes the policy itself.
     "you = sys.argv[1]": "import os\nos.remove('vouch-policy.json')\n",
-    # The FAQ's helper sample, with or without post_quantum=False (the default).
+    # The helper samples of the FAQ and the guide, with or without post_quantum=False (the default).
     'lead.helper(actions=["look_up_customer"], parent_credential=card': (
         "from vouch import AgentIdentity, Guard\n"
         "from vouch.job import MemoryJobStore\n"
@@ -152,7 +152,8 @@ OWN_SETUP = {
         "guard = Guard(Rules(target='shop', roots=[owner.did])"
         ".trust_key(owner.did, owner.signer.get_public_key_multikey(), "
         "owner.signer.public_key_mldsa_multikey())"
-        ".allow('look_up_customer', resource='job:*/*'), job_store=store, audit=False)"
+        ".allow('look_up_customer', resource='job:*/*'), job_store=store, audit=False)\n"
+        "def look_up_customer(customer_id):\n    return customer_id"
     ),
     'sign_intent("read_file", target="files"': (
         "from vouch import AgentIdentity\n"

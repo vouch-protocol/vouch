@@ -557,10 +557,12 @@ card itself still needs both signatures. Every other call follows
 An agent whose own ML-DSA key the guard pins passes `post_quantum=True` to
 `sign_call`. A pinned key always needs its signature.
 
-This goes for the lead agent too. Under a job card, the agents' own calls
-carry the Ed25519 signature alone, unless the guard pins that agent with an
-ML-DSA key. The card limits what those calls can do, and the card itself has
-both signatures.
+From 5.1.0 (TypeScript SDK 6.1.0), a lead's tools, `call` and `delegate` sign
+with both keys. When the guard does not know the lead's ML-DSA key, it checks
+the lead's Ed25519 signature, and the log and the answer (`one_signature`,
+`oneSignature` in TypeScript) name the lead. Pin the lead's ML-DSA key too, and
+both are checked. The card limits what those calls can do, and the card itself
+has both signatures.
 
 `requirePostQuantumJobCards` is for a guard that turns
 `requirePostQuantum` off and still wants card owners pinned.
