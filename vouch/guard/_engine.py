@@ -369,6 +369,13 @@ class Decision(_KeepsCode):
     :meth:`refusal` gives the caller the code that fits the text it is sent.
     Read ``allowed`` to decide, never the code.
 
+    For an allowed call under a job card, ``one_signature`` names the agents
+    below the card that were checked on their Ed25519 signature alone: the
+    record carries no other, or this guard has no ML-DSA key for them (``note``
+    then says so, and so does the log). It is empty when every agent was
+    checked on both. Pin an agent's ML-DSA key in ``trust.keys`` to require
+    both from it.
+
     A code given here stays with the reason and detail it was given for.
     ``copy`` and ``pickle`` keep it. Any copy made with ``dataclasses.replace``
     or ``Decision(**vars(d))``, changed or not, reads its code again from its
@@ -399,6 +406,7 @@ class Decision(_KeepsCode):
     rule_id: Optional[str] = None
     issuer: Optional[str] = None
     note: Optional[str] = None
+    one_signature: Tuple[str, ...] = ()
 
     def __init__(
         self,
@@ -410,6 +418,7 @@ class Decision(_KeepsCode):
         issuer: Optional[str] = None,
         note: Optional[str] = None,
         code: Optional[str] = None,
+        one_signature: Tuple[str, ...] = (),
     ) -> None:
         values = {
             "allowed": allowed,
@@ -419,6 +428,7 @@ class Decision(_KeepsCode):
             "rule_id": rule_id,
             "issuer": issuer,
             "note": note,
+            "one_signature": tuple(one_signature),
         }
         for name, value in values.items():
             object.__setattr__(self, name, value)
@@ -1160,7 +1170,8 @@ class Guard:
         refusal, passport, keys = self._verified(
             credential, claimed, tier, text, listed, list_ends, card_pinned
         )
-        verified_key, verified_mldsa = keys if keys is not None else (None, None)
+        verified_key, verified_mldsa, *checked = keys if keys is not None else (None, None, (), ())
+        one_signature, not_checked = checked
         if refusal is not None:
             return _with(refusal, issuer=printable)
         if passport is None:
@@ -1382,8 +1393,17 @@ class Guard:
                 not_taken = _not_taken(credential, call)
                 if not_taken is not None:
                     return _with(not_taken, issuer=printable, passport=passport)
-        allowed = Decision(True, passport=passport, rule_id=rules.rule_id, issuer=printable)
-        if job is not None and not _carries_mldsa(credential):
+        allowed = Decision(
+            True,
+            passport=passport,
+            rule_id=rules.rule_id,
+            issuer=printable,
+            one_signature=one_signature if job is not None else (),
+        )
+        if job is not None and not_checked:
+            names = ", ".join(_loggable(did) for did in not_checked)
+            allowed = _with(allowed, note=f"{NOTE_ONLY_ED25519_CHECKED} {names}")
+        elif job is not None and not _carries_mldsa(credential):
             # Helpers are made while the job runs, so no guard can pin their
             # ML-DSA keys yet: the log line says the call is Ed25519 alone.
             allowed = _with(allowed, note=NOTE_JOB_CALL_ED25519_ALONE)
@@ -1675,8 +1695,9 @@ class Guard:
         list_ends: Optional[Dict[str, int]] = None,
         card_pinned: Optional[bool] = None,
     ) -> Tuple[Optional[Decision], Any, Any]:
-        """(None, passport, (the Ed25519 key it verified under, and the
-        ML-DSA key too or None)) when ``credential`` verifies and names
+        """(None, passport, (the Ed25519 key it verified under, the ML-DSA key
+        too or None, the DIDs checked on Ed25519 alone, and those of them
+        whose ML-DSA proof was not checked)) when ``credential`` verifies and names
         ``claimed`` as its issuer, else (the refusal, None, None).
         ``listed`` is this server's revoked list. Nothing is marked used.
         ``list_ends`` is filled with the last moment each status list used
@@ -1746,6 +1767,7 @@ class Guard:
                 chain_outside_roots=False,
                 revoked_list=listed,
                 status_ends=ends,
+                under_pinned_card=card_pinned,
             )
         except Exception as exc:  # noqa: BLE001 - a verifier failure is a refusal
             note = self._unpinned_note(credential, claimed, post_quantum) or type(exc).__name__
@@ -1805,8 +1827,14 @@ class Guard:
             for url, end in [*ends.items(), *aged.items()]:
                 list_ends[url] = min(list_ends.get(url, end), end)
         # The keys the signatures were checked with, for equivocation proofs
-        # and the workspace check.
-        return None, passport, (outcome.issuer_key, getattr(outcome, "_issuer_mldsa_key", None))
+        # and the workspace check, and who was checked on Ed25519 alone.
+        keys = (
+            outcome.issuer_key,
+            getattr(outcome, "_issuer_mldsa_key", None),
+            getattr(outcome, "_one_signature", ()),
+            getattr(outcome, "_mldsa_not_checked", ()),
+        )
+        return None, passport, keys
 
     def _unpinned_note(
         self, credential: Mapping[str, Any], claimed: str, post_quantum: bool
@@ -1950,8 +1978,8 @@ class Guard:
             parts = [_loggable(_cut(shown, 300), 300)] if shown is not None else []
             if args is not None:
                 parts.append(_loggable(args))
-            if decision.note == NOTE_JOB_CALL_ED25519_ALONE:
-                parts.append(f"[{NOTE_JOB_CALL_ED25519_ALONE}]")
+            if decision.note is not None and decision.note.startswith(_ED25519_NOTES):
+                parts.append(f"[{decision.note}]")
             # What the credential was verified for. A newline in one of these
             # would forge a log line.
             line = (
@@ -2101,6 +2129,12 @@ def _flush_repeated(ref: Any) -> None:
 # The note of an allowed call under a job card that carries the Ed25519
 # proof alone, in the core's words (guard::NOTE_JOB_CALL_ED25519_ALONE).
 NOTE_JOB_CALL_ED25519_ALONE = "the call under the job card is signed with Ed25519 alone"
+
+#: The start of the note when an ML-DSA proof below the card was not checked,
+#: since this guard has no ML-DSA key for who signed it; their names follow.
+NOTE_ONLY_ED25519_CHECKED = "only the Ed25519 signature was checked for"
+
+_ED25519_NOTES = (NOTE_JOB_CALL_ED25519_ALONE, NOTE_ONLY_ED25519_CHECKED)
 
 #: The start of the log note for a credential that did not verify because
 #: this policy pins no ML-DSA key for a did:key it trusts, in the core's
@@ -2812,6 +2846,7 @@ def _with(decision: Decision, **extra: Any) -> Decision:
         "issuer": decision.issuer,
         "note": decision.note,
         "code": decision.code,
+        "one_signature": decision.one_signature,
     }
     for key, value in extra.items():
         if value is not None and values.get(key) is None:

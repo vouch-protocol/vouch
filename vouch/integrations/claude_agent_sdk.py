@@ -117,8 +117,8 @@ def sign_tools(
     unsigned.
 
     The options are those of :class:`vouch.integrations._toolsign.CallSigner`:
-    each call carries both proofs, Ed25519 and ML-DSA (under a job card, the
-    Ed25519 proof alone), and ``post_quantum=False`` signs with the Ed25519 key
+    each call carries both proofs, Ed25519 and ML-DSA (a helper's calls under
+    its job card, the Ed25519 proof alone), and ``post_quantum=False`` signs with the Ed25519 key
     alone.
 
     Raises:

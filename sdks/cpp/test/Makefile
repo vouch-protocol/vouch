@@ -61,6 +61,18 @@ test_names: test_names.cpp ../include/vouch.hpp
 test_agent_verify: test_agent_verify.cpp ../include/vouch.hpp
 	$(CXX) $(CXXFLAGS) -pthread test_agent_verify.cpp -o test_agent_verify $(LDFLAGS)
 
+# Checking an HTTP request, against the real core.
+test_http_guard: test_http_guard.cpp ../include/vouch_http_guard.hpp ../include/vouch_guard.hpp ../include/vouch.hpp ../include/vouch_core.h
+	$(CXX) $(CXXFLAGS) -Werror -pthread test_http_guard.cpp -o test_http_guard $(LDFLAGS)
+
+# The same, under the address and undefined-behaviour sanitizers.
+test_http_guard_memory: test_http_guard.cpp ../include/vouch_http_guard.hpp ../include/vouch_guard.hpp ../include/vouch.hpp ../include/vouch_core.h
+	$(CXX) $(CXXFLAGS) -Werror -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -pthread \
+	  test_http_guard.cpp -o $@ $(LDFLAGS)
+
+http_guard_memory: test_http_guard_memory
+	LD_LIBRARY_PATH=../lib ./test_http_guard_memory
+
 # Guard::revoke and the script functions, against the real core.
 test_revoke: test_revoke.cpp pinned_keys.hpp ../include/vouch_guard.hpp ../include/vouch.hpp ../include/vouch_core.h
 	$(CXX) $(CXXFLAGS) -Werror -pthread test_revoke.cpp -o test_revoke $(LDFLAGS)
@@ -138,7 +150,7 @@ test_robot_tools: test_robot_tools.cpp ../include/vouch_robot_tools.hpp ../inclu
 test_grant_star: test_grant_star.cpp ../include/vouch.hpp
 	$(CXX) $(CXXFLAGS) test_grant_star.cpp -o test_grant_star $(LDFLAGS)
 
-run: test_job test_job_pass test_job_vitals test_grant_star test_fetch test_calls test_audit test_replica_cosign_webvh test_agent test_pq_default test_identity test_agent_verify test_robotics test_help test_names test_robotics_names test_guard test_trust test_media test_revoke test_guard_audit test_limits test_heartbeat test_pacing_rules test_robot_tools test_guard_calls
+run: test_job test_job_pass test_job_vitals test_grant_star test_fetch test_calls test_audit test_replica_cosign_webvh test_agent test_pq_default test_identity test_agent_verify test_robotics test_help test_names test_robotics_names test_guard test_trust test_media test_revoke test_guard_audit test_limits test_heartbeat test_pacing_rules test_robot_tools test_guard_calls test_http_guard
 	LD_LIBRARY_PATH=../lib ./test_job
 	LD_LIBRARY_PATH=../lib ./test_job_pass
 	LD_LIBRARY_PATH=../lib ./test_job_vitals
@@ -161,15 +173,16 @@ run: test_job test_job_pass test_job_vitals test_grant_star test_fetch test_call
 	LD_LIBRARY_PATH=../lib ./test_replica_cosign_webvh
 	LD_LIBRARY_PATH=../lib ./test_guard_audit
 	LD_LIBRARY_PATH=../lib ./test_limits
+	LD_LIBRARY_PATH=../lib ./test_http_guard
 	LD_LIBRARY_PATH=../lib ./test_heartbeat
 	LD_LIBRARY_PATH=../lib ./test_guard_calls
 	LD_LIBRARY_PATH=../lib ./test_pacing_rules
 	LD_LIBRARY_PATH=../lib ./test_robot_tools
 
 clean:
-	rm -f test_job test_job_pass test_job_vitals test_job_memory test_grant_star test_fetch test_calls test_audit test_trust test_agent test_pq_default test_identity test_agent_verify test_robotics test_help test_names test_robotics_names test_guard test_guard_memory test_guard_threads test_media test_revoke test_replica_cosign_webvh test_replica_cosign_webvh_memory test_guard_audit test_limits test_limits_memory test_heartbeat test_pacing_rules test_robot_tools test_guard_calls
+	rm -f test_job test_job_pass test_job_vitals test_job_memory test_grant_star test_fetch test_calls test_audit test_trust test_agent test_pq_default test_identity test_agent_verify test_robotics test_help test_names test_robotics_names test_guard test_guard_memory test_guard_threads test_media test_revoke test_replica_cosign_webvh test_replica_cosign_webvh_memory test_guard_audit test_limits test_limits_memory test_heartbeat test_pacing_rules test_robot_tools test_guard_calls test_http_guard test_http_guard_memory
 
-.PHONY: run guard clean replica_cosign_webvh_memory limits_memory job_memory
+.PHONY: run guard clean replica_cosign_webvh_memory limits_memory job_memory http_guard_memory
 
 test_identity: test_identity.cpp ../include/vouch.hpp
 	$(CXX) $(CXXFLAGS) test_identity.cpp -o test_identity $(LDFLAGS)

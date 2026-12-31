@@ -15,10 +15,11 @@ import {
   DETAIL_FAILED,
   NOTE_JOB_CALL_ED25519_ALONE,
   NOTE_NO_MLDSA_PIN,
+  NOTE_ONLY_ED25519_CHECKED,
   REASON_DID_NOT_VERIFY,
   type Decision,
 } from '../src/guard/engine';
-import { encodeMLDSAPublic, generateMLDSAKeyPair } from '../src/index';
+import { encodeMLDSAPublic, generateMLDSAKeyPair, type SignedCall } from '../src/index';
 import { POST_QUANTUM_DEFAULTS } from '../src/pq-defaults';
 import { useRealPostQuantumDefaults } from './pq-defaults-helper';
 
@@ -187,5 +188,53 @@ describe('no other call is eased', () => {
     );
     const request = await lead.signCall('crm_lookup', { customer_id: 'C1' }, { parentCredential: card });
     expect((await guard.checkCall(request)).allowed).toBe(false);
+  });
+});
+
+describe("a lead's call with both proofs, under the owner's card", () => {
+  const both = (lead: AgentIdentity, card: unknown, id: string) =>
+    lead.signCall('crm_lookup', { customer_id: id }, { parentCredential: card as never, postQuantum: true });
+  const withProofs = (request: SignedCall, change: (proofs: unknown[]) => unknown): SignedCall => {
+    const made = structuredClone(request) as unknown as { credential: { proof: unknown } };
+    made.credential.proof = change(made.credential.proof as unknown[]);
+    return made as unknown as SignedCall;
+  };
+
+  it('is taken on its Ed25519 proof when its ML-DSA key is not known, once, and the answer says so', async () => {
+    const { owner, lead, card, lines, guardWith, ownerPin } = await setUp();
+    const guard = guardWith({ [owner.did]: ownerPin });
+    const request = await both(lead, card, 'C1');
+    const decision = await guard.checkCall(request);
+    expect(decision.allowed, JSON.stringify(decision)).toBe(true);
+    expect(decision.oneSignature).toEqual([lead.did]);
+    expect(decision.note).toBe(`${NOTE_ONLY_ED25519_CHECKED} ${lead.did}`);
+    expect(lines.at(-1)).toContain(`[${decision.note}]`);
+    // Taking the other proof off gives no second run.
+    expect((await guard.checkCall(withProofs(request, (p) => p[0]))).allowed).toBe(false);
+  });
+
+  it('needs both proofs, each its own, when the guard pins its ML-DSA key', async () => {
+    const { owner, lead, card, guardWith, ownerPin } = await setUp();
+    const guard = guardWith({ [owner.did]: ownerPin, [lead.did]: await pinOf(lead) });
+    const [one, two] = [await both(lead, card, 'C1'), await both(lead, card, 'C2')];
+    const other = (two.credential as unknown as { proof: unknown[] }).proof[1];
+    expect((await guard.checkCall(withProofs(one, (p) => p[0]))).allowed).toBe(false);
+    expect((await guard.checkCall(withProofs(one, (p) => [p[0], other]))).allowed).toBe(false);
+    const decision = await guard.checkCall(one);
+    expect(decision.allowed).toBe(true);
+    expect(decision.oneSignature).toBeUndefined();
+    expect(decision.note).toBeUndefined();
+    // Pinned with another ML-DSA key: its proof was made with the wrong one.
+    const mldsa = encodeMLDSAPublic(generateMLDSAKeyPair().publicKey);
+    const wrong = guardWith({ [owner.did]: ownerPin, [lead.did]: { ...(await pinOf(lead)), mldsa } });
+    expect((await wrong.checkCall(two)).allowed).toBe(false);
+  });
+
+  it('is refused when the owner is not pinned with the ML-DSA key the card names', async () => {
+    const { owner, lead, card, guardWith, ownerPin } = await setUp();
+    const mldsa = encodeMLDSAPublic(generateMLDSAKeyPair().publicKey);
+    for (const keys of [{}, { [owner.did]: { ed25519: ownerPin.ed25519 } }, { [owner.did]: { ...ownerPin, mldsa } }]) {
+      expect((await guardWith(keys).checkCall(await both(lead, card, 'C1'))).allowed).toBe(false);
+    }
   });
 });

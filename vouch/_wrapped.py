@@ -413,24 +413,36 @@ class _HandOver:
         return taken
 
 
+class Envelope(NamedTuple):
+    """What a framework gives a function in place of the arguments: its own
+    ``request``, which holds them, and by name what it passes ``beside`` it."""
+
+    request: Any
+    beside: Mapping[str, Any]
+
+
 class Given(NamedTuple):
     """One call of the signing wrapper of ``func``: its arguments by name
     (without the objects a framework passes) and the object a method is called
     on. ``raw`` are the arguments as they were passed, for a function that takes
     ``*args``, and ``named`` gives the names such ``args`` and ``kwargs`` have
-    here."""
+    here. ``unguarded`` says that the wrapper has no guard: signing the call
+    again would count nothing."""
 
     func: Any
     arguments: Mapping[str, Any]
     on: Any = None
     raw: Optional[Tuple[Sequence[Any], Dict[str, Any]]] = None
     named: Optional[Callable[[Sequence[Any], Dict[str, Any]], Mapping[str, Any]]] = None
+    unguarded: bool = False
 
 
-def _from_around(arguments: Mapping[str, Any]) -> Callable[[Given], bool]:
+def _from_around(
+    arguments: Mapping[str, Any], envelope: Optional[Envelope] = None
+) -> Callable[[Given], bool]:
     from vouch._passed import from_around
 
-    return from_around(arguments)
+    return from_around(arguments, envelope)
 
 
 def _from_method(call: Given) -> Callable[[Given], bool]:
@@ -483,6 +495,12 @@ def handing_down(
     return _handing(handed)
 
 
+def was_handed(credential: Any) -> bool:
+    """Whether ``credential`` is the one the method now running was given."""
+    handed = _hand_over.get()
+    return handed is not None and credential is not None and handed.credential is credential
+
+
 def nothing_handed() -> ContextManager[None]:
     """While a signed function runs: a call it makes is a new one."""
     return _handing(None)
@@ -506,13 +524,17 @@ async def each_step_handed_over(
     steps: AsyncIterator[Any],
     credential: Optional[Dict[str, Any]],
     arguments: Mapping[str, Any],
+    envelope: Optional[Envelope] = None,
 ) -> AsyncIterator[Any]:
     """What ``steps`` yields. The call is handed over to ``fn`` with
     ``credential`` (as with :func:`handing_over`) only while a step runs,
     never while one waits at a ``yield``, so code that runs then in the same
-    task signs for itself."""
+    task signs for itself. ``envelope`` is what the framework gives a function
+    that takes no arguments of the model's."""
     wrappers = _taking_over(fn)
-    handed = _HandOver(wrappers, credential, _from_around(arguments)) if wrappers else None
+    handed = (
+        _HandOver(wrappers, credential, _from_around(arguments, envelope)) if wrappers else None
+    )
     try:
         while True:
             token = None if handed is None else _hand_over.set(handed)

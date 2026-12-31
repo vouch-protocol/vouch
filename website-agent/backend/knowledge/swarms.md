@@ -152,9 +152,11 @@ grant = agent.delegate(to=helper.did, action=["crm_lookup"], parent_credential=[
 
 Helpers work under the default policy. `helper` and `sign_call` (TypeScript `helper` and `signCall`) sign with Ed25519 alone by default, because a helper is made while the job runs and no guard can pin its ML-DSA key.
 
-The only setup is your pin. Pin the owner with both keys in `trust.keys`: `{"ed25519": "z6Mk...", "mldsa": "u..."}`. A guard then takes a call with the Ed25519 signature alone only under a card whose owner is pinned this way, and only when the card names that same ML-DSA key. The card itself still needs both signatures, and so does every other call.
+The only setup is your pin. Pin the owner with both keys in `trust.keys`: `{"ed25519": "z6Mk...", "mldsa": "u..."}`. A guard then takes a call with the Ed25519 signature alone only under a card whose owner is pinned this way, and only when the card names that same ML-DSA key. The card itself still needs both signatures, and so does every call outside such a card.
 
-`delegate` signs both by default, so pass `post_quantum=False` (TypeScript `postQuantum: false`) on a grant you write for a helper by hand, as above. An agent whose own ML-DSA key the guard pins passes `post_quantum=True` to `sign_call`, because a pinned key always needs its signature.
+From 5.1.0 (TypeScript SDK 6.1.0): A lead's tools, `call` and `delegate` sign with both keys. When the guard does not know the lead's ML-DSA key, it checks the lead's Ed25519 signature, and the log and the answer (`one_signature`, `oneSignature` in TypeScript) name the lead.
+
+`delegate` signs both by default. If your guards still run 5.0.0, pass `post_quantum=False` (TypeScript `postQuantum: false`) on a grant you write for a helper by hand, as above. An agent whose own ML-DSA key the guard pins passes `post_quantum=True` to `sign_call`, because a pinned key always needs its signature.
 
 If a call fails because your policy has no ML-DSA key for a `did:key` it trusts, the guard's log line says so and shows the `trust.keys` entry to add. The caller is not told.
 

@@ -1265,9 +1265,9 @@ def test_a_replica_of_a_helper_works_under_the_card(job, kind):
 def test_sign_intent_signs_a_helpers_call_as_sign_call_does(job):
     theirs = job.first.sign_call("look_up", customer="C1")["credential"]
     resource = theirs["credentialSubject"]["intent"]["resource"]
-    for who in (job.first, job.lead):
+    for who, proofs in ((job.first, 1), (job.lead, 2)):
         made = sign_intent("look_up", target=TARGET, resource=resource, signer=who)
-        assert _suites(made) == ["eddsa-jcs-2022"]
+        assert _suites(made) == ["eddsa-jcs-2022", "mldsa44-jcs-2024"][:proofs]
         call = {"action": "look_up", "arguments": {"customer": "C1"}, "credential": made}
         assert job.guard.check_call(call).allowed
     both = sign_intent(

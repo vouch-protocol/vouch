@@ -265,6 +265,35 @@ The wrappers also expose the core's JSON entry points: the verifier's decision
 state, lineage, reasoned actions, ML-DSA-44 and SLH-DSA, the proof set and the
 robotics entry point (`Call`, `CallLimited`).
 
+## Check an HTTP request in every language
+
+Check an HTTP request before its handler runs (new in 5.1.0): the guard reads the request on your server and lets it through only with a `Vouch-Credential` header that names this action and this exact request. Use it for requests coming in. To fetch a web address safely, that is a different feature.
+
+| Language | What to call |
+|---|---|
+| Python | `vouch.guard.fastapi.RouteGuard` |
+| TypeScript | `checkRequest` |
+| Go | `signer.NewHTTPGuard(gate).Protect(handler, route)` |
+| Rust | `sdk::HttpGuard::check` |
+| C++ | `vouch::HttpGuard::check` |
+| .NET | `HttpGuard.Check` |
+| Java | `HttpGuard.check` |
+| Swift | `HttpGuard.check(_:_:)` |
+
+Give the guard the whole path the client asked for, also behind a router that takes a prefix off: a credential for `/x` does not open `/admin/x`. The route's `amount` says what a request spends, and where:
+
+- `path:total` is a path parameter. Hand the guard the route's path parameters too.
+- `body:total` is a member at the top of the JSON body.
+- `query:total` is in the query.
+
+Write the place your handler reads. Plain `total` works too: it is the path parameter of that name, or else a member of the JSON body, or a query parameter on a GET. When the guard reads it outside the path, it logs once what to write. When the guard sits outside the router, so that it gets no path parameters, write `path:total` for an amount in the path.
+
+Read it there and nowhere else in the handler. A request that also says the amount somewhere else, or under a name such as `Total`, `[total]` or `order.total`, is refused. So is a request whose body cannot be read. Beside an amount in the URL, a body the guard cannot look into, such as an upload, is refused too. If the handler never takes the amount from its body, say so on the route with `bodyHasNoAmount` (`body_has_no_amount` in Python, Rust and C++).
+
+A route with a resource that could not work, such as `files/{path...}`, fails when it is made. In Go, put `Protect` on each route inside the mux.
+
+To know which workload sends a request, give the guard a `PeerCertificate` (see "Which workload calls" below) and hand the request the client certificate chain your TLS layer checked: `HttpCall::peer_certificate` in Rust and C++, `HttpCall.PeerCertificate` in .NET, `call.peerCertificate(chain)` on an `HttpCall` in Java, and `HttpCall(..., peerCertificate: chain)` in Swift. In Go, set `PeerCertificate` on the `HTTPGuard` to a `*spiffe.PeerReader`, and build the guard with `signer.WithGuardPeerCheck`. The guard reads the caller's SPIFFE ID from that certificate and from nothing else in the request.
+
 ## Mobile and native builds
 
 For mobile, the native core compiles on the build server. As with the audio
@@ -284,13 +313,13 @@ build would fail.
 
 A guard in Rust, C++, .NET, Java and Swift can read the caller's SPIFFE ID from the client certificate of its TLS connection, with the same rules and refusal codes as Python. Give the guard a `PeerCertificate` with the certificate authorities of each trust domain you accept, and pass each call the certificate chain your TLS layer checked.
 
-| Language | Give the guard | Give the call |
-|---|---|---|
-| Rust | `GuardOptions::peer_certificate(PeerCertificate::new(&[("example.org", pem)])?)` | `Call::peer_certificate` |
-| C++ | `GuardOptions::peer_certificate` | `Call::peer_certificate` |
-| .NET | `new GuardOptions { PeerCertificate = new PeerCertificate(bundles) }` | `Call.PeerCertificate` |
-| Java | `new Guard.Options().peerCertificate(new PeerCertificate(bundles))` | `call.peerCertificate(chain)` |
-| Swift | `Guard(policy, peerCertificate: try PeerCertificate(bundles: bundles))` | `Call(..., peerCertificate: chain)` |
+| Language | Give the guard | Give the call | Give an HTTP request |
+|---|---|---|---|
+| Rust | `GuardOptions::peer_certificate(PeerCertificate::new(&[("example.org", pem)])?)` | `Call::peer_certificate` | `HttpCall::peer_certificate` |
+| C++ | `GuardOptions::peer_certificate` | `Call::peer_certificate` | `HttpCall::peer_certificate` |
+| .NET | `new GuardOptions { PeerCertificate = new PeerCertificate(bundles) }` | `Call.PeerCertificate` | `HttpCall.PeerCertificate` |
+| Java | `new Guard.Options().peerCertificate(new PeerCertificate(bundles))` | `call.peerCertificate(chain)` | `httpCall.peerCertificate(chain)` |
+| Swift | `Guard(policy, peerCertificate: try PeerCertificate(bundles: bundles))` | `Call(..., peerCertificate: chain)` | `HttpCall(..., peerCertificate: chain)` |
 
 - The certificate must hold exactly one `spiffe://` URI, chain to the authority of the trust domain that URI names, and be inside its validity window.
 - When a certificate is involved, a SPIFFE ID your code passes in does not count.

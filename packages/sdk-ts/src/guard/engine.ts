@@ -127,6 +127,8 @@ import {
   replayIdentity,
   statusRefusal,
   issuerMldsaKeyOf,
+  onEd25519Of,
+  type OnEd25519,
   verifyWithoutSpan,
 } from '../verifier';
 
@@ -459,6 +461,13 @@ export interface Decision {
   issuer?: string;
   /** For the operator's log line only. */
   note?: string;
+  /**
+   * For an allowed call under a job card: the agents below the card that were
+   * checked on their Ed25519 signature alone. The record carries no other, or
+   * this guard has no ML-DSA key for them (`note` then says so, and so does the
+   * log). Pin an agent's ML-DSA key in `trust.keys` to require both from it.
+   */
+  oneSignature?: string[];
   /** What to do next, in one or two plain sentences: fixed text, set on a refusal that the table has help for. */
   help?: string;
   /**
@@ -994,6 +1003,13 @@ function withExtra(decision: Decision, extra: Partial<Decision>): Decision {
 /** The note of an allowed call under a job card that carries the Ed25519
  * proof alone, in the core's words (guard::NOTE_JOB_CALL_ED25519_ALONE). */
 export const NOTE_JOB_CALL_ED25519_ALONE = 'the call under the job card is signed with Ed25519 alone';
+
+/**
+ * The start of the note when an ML-DSA proof below the card was not checked,
+ * since this guard has no ML-DSA key for who signed it; their names follow
+ * (guard::NOTE_ONLY_ED25519_CHECKED).
+ */
+export const NOTE_ONLY_ED25519_CHECKED = 'only the Ed25519 signature was checked for';
 
 /**
  * The start of the log note for a credential that did not verify because
@@ -1582,7 +1598,7 @@ export class Guard {
     // 6. Verify, without marking. `listEnds` keeps, for each status list used,
     // the last moment it counts, to judge it again below.
     const listEnds = new Map<string, bigint>();
-    const [failed, passport, issuerKey, issuerMldsaKey] = await this.verified(
+    const [failed, passport, issuerKey, issuerMldsaKey, onEd25519] = await this.verified(
       credential,
       claimed,
       tier,
@@ -1736,7 +1752,13 @@ export class Guard {
     const allowed: Decision = { allowed: true, passport, ruleId: rules.ruleId, issuer: shown };
     // Helpers are made while the job runs, so no guard can pin their ML-DSA
     // keys yet: the decision and the log line say the call is Ed25519 alone.
-    if (job !== undefined && !carriesMldsa(credential)) allowed.note = NOTE_JOB_CALL_ED25519_ALONE;
+    if (job !== undefined) {
+      const notChecked = onEd25519?.mldsaNotChecked ?? [];
+      if (onEd25519?.oneSignature.length) allowed.oneSignature = onEd25519.oneSignature;
+      if (notChecked.length > 0) {
+        allowed.note = `${NOTE_ONLY_ED25519_CHECKED} ${notChecked.map((did) => loggable(did)).join(', ')}`;
+      } else if (!carriesMldsa(credential)) allowed.note = NOTE_JOB_CALL_ED25519_ALONE;
+    }
     let other = extras.then?.(allowed);
     // Awaited only when it must be, so a check that answers at once stays one step.
     if (other instanceof Promise) other = await other;
@@ -2034,7 +2056,7 @@ export class Guard {
     listed: string | undefined,
     listEnds: Map<string, bigint>,
     ownerPinned: boolean,
-  ): Promise<[Decision | undefined, Record<string, unknown> | undefined, string | undefined, string?]> {
+  ): Promise<[Decision | undefined, Record<string, unknown> | undefined, string | undefined, string?, OnEd25519?]> {
     const p = this.policy;
     const pinned = p.trust.keys;
     // Why a status list was not used, for the log only.
@@ -2075,7 +2097,7 @@ export class Guard {
         // This engine decides issuer trust itself (step 2).
         requirePinnedDidKey: false,
         revokedList: listed,
-      }, clock, ends);
+      }, clock, ends, ownerPinned);
     } catch (error) {
       const note = this.unpinnedNote(credential, claimed, postQuantum) ?? (error instanceof Error ? error.name : 'Error');
       return [deny(REASON_DID_NOT_VERIFY, DETAIL_FAILED, { note }), undefined, undefined];
@@ -2120,7 +2142,7 @@ export class Guard {
       const kept = listEnds.get(url);
       listEnds.set(url, kept !== undefined && kept < end ? kept : end);
     }
-    return [undefined, passport, result.issuerKey, issuerMldsaKeyOf(result)];
+    return [undefined, passport, result.issuerKey, issuerMldsaKeyOf(result), onEd25519Of(result)];
   }
 
   /**
@@ -2416,7 +2438,9 @@ export class Guard {
       }
       const parts = shown === undefined ? [] : [loggable(cut(shown, 300), 300)];
       if (args !== undefined) parts.push(loggable(args));
-      if (decision.note === NOTE_JOB_CALL_ED25519_ALONE) parts.push(`[${NOTE_JOB_CALL_ED25519_ALONE}]`);
+      if (decision.note === NOTE_JOB_CALL_ED25519_ALONE || decision.note?.startsWith(NOTE_ONLY_ED25519_CHECKED)) {
+        parts.push(`[${decision.note}]`);
+      }
       // What the credential was verified for. A newline in one of these would
       // forge a log line.
       line = `ALLOW  ${decision.issuer ? loggable(decision.issuer) : '-'}  ${loggable(call.action)}  ${parts.join(' ')}`.trimEnd();

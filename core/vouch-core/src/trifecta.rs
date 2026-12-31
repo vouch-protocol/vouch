@@ -19,6 +19,7 @@ use serde_json::{json, Map, Value};
 
 use crate::error::{CoreError, Result};
 use crate::rule_request::object;
+use crate::rule_text::py_str;
 use crate::signed_tool::parse_text;
 
 /// The part for reading private data.
@@ -240,7 +241,7 @@ pub fn analyze(capabilities: &[String], rules: Option<&Rules>) -> TrifectaResult
 /// When part of the credential cannot be read, or when it (or a grant in it)
 /// names nothing: the capabilities are then not known, and there is no answer
 /// to give about them.
-pub fn capabilities_from_credential(credential: &Value) -> Result<Vec<String>> {
+pub fn read_capabilities(credential: &Value) -> Result<Vec<String>> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential);
     let mut out = Vec::new();
     match credential {
@@ -257,6 +258,50 @@ pub fn capabilities_from_credential(credential: &Value) -> Result<Vec<String>> {
         one => read_with_chain(one, "the credential", &mut out)?,
     }
     Ok(out)
+}
+
+/// What [`capabilities_from_credential`] adds for a credential it cannot read
+/// in full. Its words bring all three parts under the default rules, so
+/// [`analyze`] never calls such a credential safe with those rules.
+const UNREAD: &str = "part of this credential could not be read, so it may allow \
+                      secret data, untrusted text and external sending";
+
+/// The capabilities a credential names, for code written for 5.0.0. New code
+/// should call [`read_capabilities`], which gives an error when part of the
+/// credential cannot be read.
+///
+/// Here the list then holds every name 5.0.0 found, the names in lists it did
+/// not read, and one line that says a part could not be read. The words of
+/// that line bring all three parts under the default rules. Your own rules may
+/// not know those words, so with your own rules call [`read_capabilities`].
+pub fn capabilities_from_credential(credential: &Value) -> Vec<String> {
+    if let Ok(all) = read_capabilities(credential) {
+        return all;
+    }
+    let mut out = vec![UNREAD.to_string()];
+    crate::nesting::deep_guard!(out; credential);
+    let mut add = |grant: &Value| {
+        let subject = &grant["credentialSubject"];
+        for name in ["action", "target", "resource"] {
+            let part = &subject["intent"][name];
+            let one = std::slice::from_ref(part);
+            let texts = part.as_array().map_or(one, Vec::as_slice);
+            let texts = texts.iter().filter_map(Value::as_str);
+            out.extend(texts.filter(|t| !t.is_empty()).map(str::to_string));
+        }
+        match &subject["scope"] {
+            // An item that is not a text is kept as text, as 5.0.0 kept it.
+            Value::Array(items) => out.extend(items.iter().map(|s| py_str(Some(s)))),
+            Value::String(one) if !one.is_empty() => out.push(one.clone()),
+            _ => {}
+        }
+    };
+    add(credential);
+    let links = credential["credentialSubject"]["delegationChain"].as_array();
+    for link in links.into_iter().flatten() {
+        add(&link["parentCredential"]);
+    }
+    out
 }
 
 /// The refusal for a grant that has a part this check cannot read.
@@ -347,7 +392,7 @@ fn read_texts(
 /// `{"capabilities": [text]}` or `{"credential": text}`, with `"rules"?:
 /// {part: [keyword]} | null`, to `{"lethal", "present", "missing",
 /// "contributing", "unclassified", "capabilities"}`. An error when the
-/// credential cannot be read in full ([`capabilities_from_credential`]).
+/// credential cannot be read in full ([`read_capabilities`]).
 pub(crate) fn trifecta_json(request: &Value) -> Result<Value> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); request);
     let obj = object(request, &["fn", "capabilities", "credential", "rules"])?;
@@ -363,7 +408,7 @@ pub(crate) fn trifecta_json(request: &Value) -> Result<Value> {
         (None, Some(Value::String(text))) => {
             let credential = parse_text(text)
                 .map_err(|e| CoreError::Json(format!("\"credential\" is not JSON text: {e}")))?;
-            capabilities_from_credential(&credential)?
+            read_capabilities(&credential)?
         }
         _ => {
             return Err(CoreError::Json(
@@ -436,5 +481,44 @@ mod tests {
         let empty: Rules = Vec::new();
         let r = analyze(&caps(&["read"]), Some(&empty));
         assert!(r.present.contains(PRIVATE_DATA));
+    }
+
+    #[test]
+    fn code_written_for_5_0_0_never_gets_a_safe_answer_for_an_unread_grant() {
+        let names: fn(&Value) -> Vec<String> = capabilities_from_credential;
+        let whole = json!({"credentialSubject": {"intent": {"action": ["read_db", "greet"], "target": "crm"}}});
+        assert_eq!(names(&whole), caps(&["read_db", "greet", "crm"]));
+        assert!(!analyze(&names(&whole), None).lethal);
+
+        let chain = |link: Value| json!({"credentialSubject": {"intent": {"action": "greet"}, "delegationChain": [link]}});
+        let grant = json!({"credentialSubject": {"intent": {"action": "send"}, "scope": ["web"]}});
+        let mixed = json!({"credentialSubject": {"intent": {"action": ["greet", 7]},
+            "delegationChain": [{"parentCredential": grant}]}});
+        assert_eq!(names(&mixed)[1..], caps(&["greet", "send", "web"]));
+        for unread in [
+            mixed,
+            chain(json!({})),
+            json!({}),
+            json!([]),
+            json!(null),
+            json!("x"),
+        ] {
+            assert!(read_capabilities(&unread).is_err(), "{unread}");
+            assert!(analyze(&names(&unread), None).lethal, "{unread}");
+        }
+    }
+
+    #[test]
+    fn your_own_rules_still_see_each_scope_item_as_5_0_0_did() {
+        let rule = |part: &str, word: &str| (part.to_string(), BTreeSet::from([word.to_string()]));
+        let rules = vec![
+            rule(PRIVATE_DATA, "crm"),
+            rule(UNTRUSTED_INPUT, "forum"),
+            rule(EXFILTRATION, "wire"),
+        ];
+        let unread = json!({"credentialSubject": {"scope":
+            [{"tool": "crm"}, {"tool": "forum"}, {"tool": "wire"}]}});
+        assert!(read_capabilities(&unread).is_err());
+        assert!(analyze(&capabilities_from_credential(&unread), Some(&rules)).lethal);
     }
 }

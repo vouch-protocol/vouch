@@ -190,6 +190,40 @@ Decision d = gate.checkCall(request);                                  // run th
 - `signCall` refuses a tool that is not on the card or not in the helper's grant, before anything is signed. `checkCall` refuses a request whose arguments were changed after signing, and never throws.
 - `issueReplica` gives back the copy as an `AgentIdentity` (the entry's key) with its grant (the value). The copy remembers its grant, so it signs with no parent credential.
 
+## Check an HTTP request (new in 5.1.0)
+
+This runs on your server, before the handler. The request must bring a credential in the `Vouch-Credential` header that names this action and this exact request. It gives the same answers as the Python and TypeScript guards, and the refusal to send back (401, 403, 413 or 503).
+
+```java
+HttpCall call = new HttpCall("POST", "https", target).header("Host", host)
+        .header("Vouch-Credential", credential).body(max -> in.readNBytes(max + 1));
+HttpDecision d = new HttpGuard(gate).check(call, new HttpRoute("charge"));
+if (!d.allowed()) respond(d.status(), d.contentType(), d.body());
+```
+
+Add every header line the request has. Give the handler `d.requestBody()`, the bytes that were checked.
+
+To hold a spending cap to what a request spends, name the amount and say where it is:
+
+```java
+// POST /pay/5: the path says it.
+new HttpRoute("pay").amount("path:total").param("total", "5");
+// POST /charge with {"total": 5}: the JSON body says it.
+new HttpRoute("charge").amount("body:total");
+```
+
+A few things to know:
+
+- `target` is the whole path the client asked for. In a servlet, take it from `getRequestURI()`. A router that takes a prefix off, such as `/admin`, still counts: a credential for `/x` does not open `/admin/x`.
+- `path:total` is a path parameter you gave with `param`, and `body:total` is a member of the JSON body. Write the place your handler reads. Plain `total` works too, and the guard then looks in the path, then in the JSON body, or in the query on a `GET`. When it reads the amount outside the path, it logs once what to write. For the query, write `query:total`, and read it from `getQueryString()`. `getParameter` looks into a form too. A request that also says the amount somewhere else, or under a name such as `Total`, `[total]` or `order.total`, is refused.
+- Beside an amount in the URL, a body the guard cannot look into, such as an upload, is refused. Call `bodyHasNoAmount(true)` when the handler never takes the amount from the body.
+- On a route with an amount, the query and a form may each have at most 500 parts, and a `GET` has no body. Some servers read no further than that.
+- In Spring, take a path parameter with `@PathVariable`. When Spring fills an object from the request (`@ModelAttribute`), a query or form field called `id` comes before the path. So when `resource` names `{id}`, the guard reads the fields of the query, a form or an upload. It refuses a request whose `id` there differs from the path's, or with a field name it cannot read. A photo or another file in the upload is fine, as long as the whole upload fits in `credential.maxBytes` of your policy. When the handler reads the path only, call `pathOnly(true)`. The guard then does not look into them for this, and a larger upload is fine too.
+- Give `body` for every request, also for a `GET`. A body that cannot be read is refused.
+- A resource such as `files/{path...}` could not work. `resource` throws an `IllegalArgumentException`.
+
+To read the caller's workload from its mTLS client certificate, build the guard with a `PeerCertificate` (below) and call `call.peerCertificate(chain)` with the chain your TLS layer verified.
+
 ## Stop an agent from code (new in 5.0.0)
 
 Something went wrong with an agent, and you want it out now. A guard can stop it for you, and let it in again later.

@@ -44,6 +44,7 @@ from strands.types.events import ToolResultEvent
 from strands.types.tools import AgentTool
 
 from vouch._wrapped import (
+    Envelope,
     Original,
     SignsItself,
     Given,
@@ -153,9 +154,13 @@ class SignedTool(AgentTool, SignsItself):
         function = getattr(self._tool, "_tool_func", None)
         steps = self._tool.stream(tool_use, invocation_state, **kwargs)
         given = _model_input(tool_use.get("input"))
+        # The function of a module tool takes the tool use itself, and the state.
+        envelope = Envelope(tool_use, invocation_state)
         handed = signed_outside(self, lambda: Given(None, given))
         if handed is not None:  # signed by the middleware around this tool
-            async for event in each_step_handed_over(function, steps, handed.credential, given):
+            async for event in each_step_handed_over(
+                function, steps, handed.credential, given, envelope
+            ):
                 yield event
             return
         try:
@@ -168,7 +173,7 @@ class SignedTool(AgentTool, SignsItself):
             return
         with check.counted():
             async for event in each_step_handed_over(
-                function, steps, check.credential, check.now()
+                function, steps, check.credential, check.now(), envelope
             ):
                 yield event
 
@@ -200,8 +205,8 @@ def sign_tools(
     tool is never passed through unsigned.
 
     The options are those of :class:`vouch.integrations._toolsign.CallSigner`:
-    each call carries both proofs, Ed25519 and ML-DSA (under a job card, the
-    Ed25519 proof alone), and ``post_quantum=False`` signs with the Ed25519 key
+    each call carries both proofs, Ed25519 and ML-DSA (a helper's calls under
+    its job card, the Ed25519 proof alone), and ``post_quantum=False`` signs with the Ed25519 key
     alone.
 
     Raises:
@@ -332,7 +337,10 @@ def signing_middleware(
             return
         with check.counted():
             steps = next_fn(context)
-            async for event in each_step_handed_over(inside, steps, check.credential, check.now()):
+            envelope = Envelope(tool_use, getattr(context, "invocation_state", None) or {})
+            async for event in each_step_handed_over(
+                inside, steps, check.credential, check.now(), envelope
+            ):
                 yield event
 
     return vouch_signing

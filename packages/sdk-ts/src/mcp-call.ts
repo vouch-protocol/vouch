@@ -202,7 +202,7 @@ export async function callMcpTool<C extends McpClient>(
     );
   }
   const intent = intentOf(tool, target, listed, JSON.parse(sent) as Obj, under, (why) => refuse(why + under.hint));
-  const postQuantum = callPostQuantum(options?.postQuantum, under.parent);
+  const postQuantum = callPostQuantum(options?.postQuantum, under.parent, agent);
 
   /** One round's params, with a credential of its own. */
   const signed = async (round: number, more: Obj = {}): Promise<Parameters<McpClient['callTool']>[0]> => {

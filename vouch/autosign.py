@@ -1225,8 +1225,9 @@ def sign_intent(
     The credential carries two proofs by default, Ed25519 and ML-DSA (and
     SLH-DSA too when the signer holds that key). ``post_quantum=False`` signs
     with the Ed25519 key alone, for a key held elsewhere or a verifier that
-    accepts that. Under a job card the default is the Ed25519 proof alone, as
-    with :meth:`vouch.AgentIdentity.sign_call`; ``post_quantum=True`` adds the
+    accepts that. For a helper (:meth:`vouch.AgentIdentity.helper`) under its
+    job card the default is the Ed25519 proof alone, as with
+    :meth:`vouch.AgentIdentity.sign_call`; ``post_quantum=True`` adds the
     others.
 
     With ``publish`` on, the current credential is cleared first, so when
@@ -1263,7 +1264,7 @@ def sign_intent(
         extra=extra,
         publish=publish,
         valid_seconds=valid_seconds,
-        **proofs_for(_wrapped.post_quantum_setting(post_quantum), under.parent),
+        **proofs_for(_wrapped.post_quantum_setting(post_quantum), under.parent, signer),
     )
 
 
@@ -1338,16 +1339,21 @@ def card_resource(
     return _job_call(card_id, parent, action, target, arguments)
 
 
-def proofs_for(post_quantum: Optional[bool], parent: Optional[ParentCredential]) -> Dict[str, bool]:
-    """The ``post_quantum`` option a wrapper signs one call with. What was
-    chosen counts. Else a call under a job card carries the Ed25519 proof
-    alone, as :meth:`vouch.AgentIdentity.sign_call` signs it: a guard lets it
-    through under a card whose owner it pins with both keys, and it cannot pin
-    the ML-DSA key of a helper made during the job. Any other call is signed as
-    :func:`sign_intent` signs by default, with both proofs."""
+def proofs_for(
+    post_quantum: Optional[bool],
+    parent: Optional[ParentCredential],
+    signer: Any,
+) -> Dict[str, bool]:
+    """The ``post_quantum`` option a wrapper signs one call with, for the
+    ``signer`` it was given. What was chosen counts. Else a call by a helper
+    (:meth:`vouch.AgentIdentity.helper`) under its job card carries the Ed25519
+    proof alone, as :meth:`vouch.AgentIdentity.sign_call` signs it. Any other
+    call, a lead's under its card included, is signed as :func:`sign_intent`
+    signs by default, with both proofs."""
     if post_quantum is not None:
         return {"post_quantum": post_quantum}
-    return {} if _job_card_id(parent) is None else {"post_quantum": False}
+    helper = getattr(signer, "_is_helper", False) is True and _job_card_id(parent) is not None
+    return {"post_quantum": False} if helper else {}
 
 
 def _job_call(
@@ -1482,9 +1488,7 @@ def delegate(
 
     The grant carries two proofs, Ed25519 and ML-DSA. ``post_quantum=False``
     signs it with the Ed25519 key alone, for a key held elsewhere (a key
-    service holds no ML-DSA key) or a verifier that accepts that. That is the
-    default for a grant made under the one a helper holds, since no guard can
-    pin the ML-DSA key of a helper.
+    service holds no ML-DSA key) or a verifier that accepts that.
 
     ``max_spend`` caps what each action under the grant may spend: it becomes
     ``policy.maxSpend``, and an action signed under the grant then states its
@@ -1532,8 +1536,6 @@ def delegate(
     if grant_policy is not None:
         intent["policy"] = grant_policy
     chosen = _wrapped.post_quantum_setting(post_quantum)
-    if chosen is None and held is not None:
-        chosen = False
     proofs = {} if chosen is None else {"post_quantum": chosen}
     made = _grant_under(
         under,
@@ -2184,9 +2186,9 @@ def signed(
 
     Each credential made here carries two proofs, Ed25519 and ML-DSA.
     ``post_quantum=False`` signs with the Ed25519 key alone, for a verifier
-    that takes it. Under a job card a call carries the Ed25519 proof alone, as
-    with :meth:`vouch.AgentIdentity.sign_call`; ``post_quantum=True`` signs it
-    with both, for an agent whose ML-DSA key the guard pins.
+    that takes it. A helper's calls under its job card carry the Ed25519 proof
+    alone, as with :meth:`vouch.AgentIdentity.sign_call`; ``post_quantum=True``
+    signs them with both, for a helper whose ML-DSA key the guard pins.
 
     ``guard`` (a :class:`vouch.Guard`) checks each call under a job card right
     here, after it is signed and given to ``on_signed`` and before the
@@ -2367,7 +2369,8 @@ def sign_function(
         if inside and _takes_more_by_position(func):
             passed = {n: v for n, v in kwargs.items() if n in arguments}
             raw = (args[1:] if of_method else args, passed)
-        return _wrapped.Given(func, arguments, on, raw, own_arguments)
+        free = not _wrapped.guards_in(settings.get("guard"))
+        return _wrapped.Given(func, arguments, on, raw, own_arguments, free)
 
     def handing_on(
         func: Any, args: tuple, kwargs: Dict[str, Any], credential: Any, chain: tuple = ()
@@ -2391,7 +2394,8 @@ def sign_function(
         return signed_run
 
     def sign_call(args: tuple, kwargs: Dict[str, Any]) -> Ready:
-        if not wants_injection:  # a method with **kwargs passes on the one it was given
+        if not wants_injection and _wrapped.was_handed(kwargs.get(INJECT_CREDENTIAL_KW)):
+            # A method with **kwargs passes on the one it was given.
             kwargs = {k: v for k, v in kwargs.items() if k != INJECT_CREDENTIAL_KW}
         handed = _wrapped.signed_outside(wrapper, lambda: this_call(args, kwargs))
         if handed is not None:  # signed by the tool made from this function
@@ -2460,7 +2464,7 @@ def sign_function(
                     parent_credential=parent,
                     valid_seconds=valid_seconds,
                     extra=None if spend is None else {"amount": spend},
-                    **proofs_for(settings.get("post_quantum"), parent),
+                    **proofs_for(settings.get("post_quantum"), parent, signer),
                 )
         except Exception as e:
             hint = "" if resource is not None else _resource_hint(parent, arguments)
@@ -2798,8 +2802,9 @@ def sign_tools(
 
     Each credential carries two proofs, Ed25519 and ML-DSA (and SLH-DSA too
     when the signer holds that key). Pass ``post_quantum=False`` to sign
-    with the Ed25519 key alone, for a key held elsewhere. Under a job card a
-    call carries the Ed25519 proof alone unless you pass ``post_quantum=True``.
+    with the Ed25519 key alone, for a key held elsewhere. A helper's calls under
+    its job card carry the Ed25519 proof alone unless you pass
+    ``post_quantum=True``.
 
     Pass ``on_signed=`` (a plain function of one argument) to receive each
     credential, for example ``on_signed=seen.append``. It reaches you even

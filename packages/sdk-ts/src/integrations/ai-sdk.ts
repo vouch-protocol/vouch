@@ -75,8 +75,8 @@ export interface AiSdkSignOptions {
   /** How long each call's credential stays valid, in seconds. */
   validSeconds?: number;
   /**
-   * Sign each call with the ML-DSA key too (default true, and false under a
-   * job card, as `signCall` signs): two proofs, Ed25519 and ML-DSA. `false`
+   * Sign each call with the ML-DSA key too (default true, and false for a
+   * helper under its job card, as `signCall` signs): two proofs, Ed25519 and ML-DSA. `false`
    * signs with the Ed25519 key alone. A signer with no ML-DSA key does not run
    * a call that needs it, and the refusal says how to add one.
    */
@@ -276,7 +276,7 @@ function plainInput(input: unknown): Record<string, unknown> {
  *
  * Each call's credential carries two proofs, Ed25519 and ML-DSA, when the
  * signer is an `AgentIdentity` or a `Signer`, and the Ed25519 proof alone
- * under a job card.
+ * for a helper made with `agent.helper()` under its job card.
  *
  * @throws TypeError the record or an entry is not a tool object, no signer
  *   is given, or `parentCredential` and `parent` are both given.
@@ -551,6 +551,6 @@ function callRequest(
   const request: SignOptions = { intent: intent as SignOptions['intent'] };
   if (parent !== undefined) request.parentCredential = parent as SignOptions['parentCredential'];
   if (options.validSeconds !== undefined) request.validSeconds = options.validSeconds;
-  request.postQuantum = callPostQuantum(options.postQuantum, parent);
+  request.postQuantum = callPostQuantum(options.postQuantum, parent, options.signer);
   return request;
 }

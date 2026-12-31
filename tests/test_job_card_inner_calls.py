@@ -7,17 +7,21 @@ counted like any other, whoever makes it and however it is made.
 
 import asyncio
 import copy
+import dataclasses
 import datetime
+import uuid
 from types import SimpleNamespace
 from typing import Any, Callable, Dict, List
 
 import pytest
 
 import vouch
-from test_job_card_shared_tools import KINDS, MIDDLEWARE, Kind
+from test_job_card_shared_tools import KINDS, MIDDLEWARE, Kind, _said
 from test_job_card_tool_shapes import Pay
 from test_job_card_wrappers import _own_home  # noqa: F401
 from vouch.autosign import SigningRefusedError, current_credential
+from vouch.job._rules import issue_card
+from vouch.policy import Rules
 
 pytestmark = pytest.mark.post_quantum_default
 
@@ -303,7 +307,7 @@ def test_what_a_framework_reads_from_the_same_arguments_is_the_same_call():
         nights: int = 1
 
     me = vouch.AgentIdentity(persist=False)
-    context = type("RunContext", (), {"__module__": "pydantic_ai.tools"})()
+    context = type("RunContext", (), {"__module__": "pydantic_ai._run_context"})()
     seen: List[Any] = []
 
     @vouch.signed(signer=me.signer)
@@ -323,7 +327,8 @@ def test_what_a_framework_reads_from_the_same_arguments_is_the_same_call():
         (book, asked, lambda: book(day, 3), False),
         (book, asked, lambda: book(day), False),
         (book, {"day": "2027-01-05"}, lambda: book(day), False),
-        (trip, {"to": "Oslo"}, lambda: trip(Trip(to="Oslo")), False),
+        (trip, {"to": "Oslo"}, lambda: trip(Trip(to="Oslo")), True),
+        (trip, {"to": "Oslo"}, lambda: trip(Trip(to="Oslo", nights=2)), False),
         (trip, {"to": "Oslo", "nights": 1}, lambda: trip(Trip(to="Oslo")), True),
         (trip, {"to": "Oslo", "nights": 1}, lambda: trip(Trip(to="Rome")), False),
     ]:
@@ -359,3 +364,331 @@ def test_a_copy_of_the_arguments_that_was_signed_is_compared():
     to.append("bob")
     for passed in (one, two):
         assert passed(Given(send, {"to": same})) and not passed(Given(send, {"to": to}))
+
+
+def _module_tool(ran: List[Any], is_async: bool, wrap: Callable[..., Any] = lambda fn: fn) -> Any:
+    """A Strands tool from a module: its function takes the tool use itself."""
+    tools = pytest.importorskip("strands.tools.tools")
+
+    def answer(tool_use: Any) -> Dict[str, Any]:
+        ran.append(tool_use["input"]["to"])
+        content = [{"text": f"found {tool_use['input']['to']}"}]
+        return {"toolUseId": tool_use["toolUseId"], "status": "success", "content": content}
+
+    if is_async:
+
+        async def search(tool_use: Any, **state: Any) -> Dict[str, Any]:
+            return answer(tool_use)
+    else:
+
+        def search(tool_use: Any, **state: Any) -> Dict[str, Any]:
+            return answer(tool_use)
+
+    schema = {"type": "object", "properties": {"to": {"type": "string"}}, "required": ["to"]}
+    spec = {"name": "search", "description": "Search once.", "inputSchema": {"json": schema}}
+    return tools.PythonAgentTool("search", spec, wrap(search))
+
+
+@pytest.mark.parametrize("is_async", [False, True])
+@pytest.mark.parametrize("guarded", [False, True])
+@pytest.mark.parametrize("how", ["the tool", "the middleware", "both"])
+def test_a_strands_module_tool_runs_in_a_real_agent_and_counts_once(pay, is_async, guarded, how):
+    pytest.importorskip("strands")
+    from test_integration_strands import run
+    from vouch.integrations.strands import sign_tools, signing_middleware
+
+    ran: List[str] = []
+    seen: List[Any] = []
+    options = dict(pay.options, on_signed=seen.append)
+    if not guarded:
+        options = {"signer": vouch.AgentIdentity(persist=False), "on_signed": seen.append}
+    tools = [_module_tool(ran, is_async)]
+    if how != "the middleware":
+        tools = sign_tools(tools, **options)
+    around = signing_middleware(**options) if how != "the tool" else None
+    if how == "both":  # it keeps the settings of the tool
+        around = signing_middleware(signer=options["signer"])
+    said = [run(tools, "search", {"to": to}, around) for to in ("a", "b", "c")]
+    assert len(seen) == 3
+    assert "found a" in said[0] and "found b" in said[1]
+    if guarded:  # the card allows two searches
+        assert ran == ["a", "b"] and "limit reached" in said[2]
+    else:
+        assert ran == ["a", "b", "c"]
+
+
+@pytest.mark.parametrize("change", ["the input", "the state", "something more"])
+def test_a_strands_module_tool_that_gets_another_request_signs_again(pay, change):
+    pytest.importorskip("strands")
+    from vouch._wrapped import Envelope, each_step_handed_over
+
+    ran: List[str] = []
+    seen: List[Any] = []
+
+    def search(tool_use: Any, **state: Any) -> None:
+        ran.append(tool_use["input"]["to"])
+
+    fn = vouch.signed(signer=vouch.AgentIdentity(persist=False), on_signed=seen.append)(search)
+    use = {"toolUseId": "c1", "name": "search", "input": {"to": "a"}}
+    state = {"account": object()}
+
+    async def steps(request: Any, beside: Dict[str, Any]) -> Any:
+        yield fn(request, **beside)
+
+    async def drive(request: Any, beside: Dict[str, Any]) -> None:
+        moving = steps(request, beside)
+        envelope = Envelope(use, state)
+        async for _ in each_step_handed_over(fn, moving, None, use["input"], envelope):
+            pass
+
+    asyncio.run(drive(use, state))
+    assert seen == [] and ran == ["a"]
+    other = {
+        "the input": ({**use, "input": {"to": "b"}}, state),
+        "the state": (use, {"account": 5}),
+        "something more": (use, {**state, "cents": 1200}),
+    }[change]
+    asyncio.run(drive(*other))
+    assert len(seen) == 1
+
+
+def test_a_class_of_your_own_is_never_taken_for_the_frameworks(pay):
+    from vouch._wrapped import handing_over
+
+    seen: List[Any] = []
+
+    @vouch.signed(signer=vouch.AgentIdentity(persist=False), on_signed=seen.append)
+    def send(x: int, more: Any = None) -> None:
+        """Send."""
+
+    for module in ("agents.models", "workflows", "strands_tools", "pydantic_ai"):
+        payment = type("Payment", (), {"__module__": module, "cents": 99999})()
+        with handing_over(send, None, {"x": 1}):
+            send(1, payment)
+    assert len(seen) == 4
+
+
+def test_a_value_that_json_hides_is_compared_by_itself():
+    from vouch._passed import from_around, from_method
+    from vouch._wrapped import Given
+
+    pydantic = pytest.importorskip("pydantic")
+
+    class Bill(pydantic.BaseModel):
+        to: str
+        cents: int = pydantic.Field(default=1, exclude=True)
+
+    def send(what: Any) -> None:
+        """Send."""
+
+    secret, bill = pydantic.SecretStr("a"), Bill(to="asha", cents=5)
+    for given, same, other in (
+        (secret, pydantic.SecretStr("a"), pydantic.SecretStr("b")),
+        (bill, Bill(to="asha", cents=5), Bill(to="asha", cents=1200)),
+        ([secret], [pydantic.SecretStr("a")], [pydantic.SecretStr("b")]),
+    ):
+        for keep in (lambda a: from_method(Given(send, a)), from_around):
+            passed = keep({"what": given})
+            assert passed(Given(send, {"what": same}))
+            assert not passed(Given(send, {"what": other}))
+    passed = from_method(Given(send, {"what": bill}))
+    bill.cents = 1200  # the very object that was signed
+    assert not passed(Given(send, {"what": bill}))
+
+
+def test_a_credential_nobody_asked_for_is_an_error(pay):
+    @vouch.signed(signer=vouch.AgentIdentity(persist=False))
+    def send(to: str) -> None:
+        """Send."""
+
+    with pytest.raises(TypeError, match="vouch_credential"):
+        send(to="asha", vouch_credential={"mine": True})
+    with pytest.raises(TypeError, match="vouch_credential"):
+        send(to="asha", vouch_credential=None)
+
+
+def _order_model(generated: str) -> Any:
+    """A model of one argument that fills something in by itself each time."""
+    pydantic = pytest.importorskip("pydantic")
+    now = datetime.datetime.now
+
+    class Item(pydantic.BaseModel):
+        name: str
+        key: uuid.UUID = pydantic.Field(default_factory=uuid.uuid4)
+
+    class Order(pydantic.BaseModel):
+        to: str
+        cents: int = 100
+        notes: List[str] = pydantic.Field(default_factory=list)
+        if generated == "an id":
+            id: str = pydantic.Field(default_factory=lambda: uuid.uuid4().hex)
+        elif generated == "the time":
+            at: datetime.datetime = pydantic.Field(default_factory=now)
+        elif generated == "inside a list":
+            items: List[Item] = [Item(name="none")]
+        elif generated == "a private one":
+            _id: str = pydantic.PrivateAttr(default_factory=lambda: uuid.uuid4().hex)
+        elif generated == "by a validator":
+            id: str = ""
+
+            @pydantic.model_validator(mode="after")
+            def fill(self) -> Any:
+                self.id = self.id or uuid.uuid4().hex
+                return self
+
+    @dataclasses.dataclass
+    class Plain:
+        to: str
+        id: str = dataclasses.field(default_factory=lambda: uuid.uuid4().hex)
+
+    return Plain if generated == "in a dataclass" else Order
+
+
+GENERATED = [
+    "an id",
+    "the time",
+    "inside a list",
+    "a private one",
+    "by a validator",
+    "in a dataclass",
+]
+
+
+def _book_once() -> Pay:
+    """A card that allows one ``book``, and the guard that counts it."""
+    made = Pay()
+    owner, lead = (vouch.AgentIdentity(persist=False) for _ in range(2))
+    body = {"title": "Book once", "endsIn": 3600, "lines": [{"action": "book", "max": 1}]}
+    card = issue_card(owner, lead.did, body, store_id=made.store.store_id, target="shop")
+    made.helper = lead.helper(actions=["book"], parent_credential=card)
+    rules = Rules(target="shop", roots=[owner.did]).trust_key(owner)
+    made.guard = vouch.Guard(
+        rules.allow("book", resource="job:*/*"), audit=False, job_store=made.store
+    )
+    return made
+
+
+@pytest.mark.parametrize("generated", GENERATED)
+@pytest.mark.parametrize("signed_inside", [False, True])
+@pytest.mark.parametrize("name", ["strands", "openai agents", "agent framework", "autogen"])
+def test_a_model_that_makes_up_its_own_id_is_one_call(name, signed_inside, generated):
+    kind = KINDS[name]()
+    model = _order_model(generated)
+    if name == "autogen" and generated == "in a dataclass":
+        pytest.skip("AutoGen passes a dataclass as it is")
+    booked = _book_once()
+    ran: List[str] = []
+
+    def book(order: model) -> str:  # type: ignore[valid-type]
+        """Book one order."""
+        ran.append(order["to"] if isinstance(order, dict) else order.to)
+        return "booked"
+
+    fn = vouch.signed(**booked.options)(book) if signed_inside else book
+    order = {"to": "Oslo"}
+    if generated == "inside a list":
+        order["items"] = [{"name": "tea"}]
+    options = {"signer": booked.helper} if signed_inside else booked.options
+    (tool,) = kind.sign([kind.make(fn)], **options)
+    for _ in range(2):
+        said = _said(kind, tool, {"order": order})
+        assert ran == ["Oslo"], said
+    assert "limit reached" in said
+
+
+@pytest.mark.parametrize("name", list(MIDDLEWARE))
+def test_a_model_that_makes_up_its_own_id_is_one_call_in_a_middleware(name):
+    kind, model, booked = KINDS[name](), _order_model("an id"), _book_once()
+    ran: List[str] = []
+
+    @vouch.signed(**booked.options)
+    def book(order: model) -> str:  # type: ignore[valid-type]
+        """Book one order."""
+        ran.append(order["to"] if isinstance(order, dict) else order.to)
+        return "booked"
+
+    (tool,) = MIDDLEWARE[name](kind, [kind.make(book)], signer=booked.helper)
+    said = _said(kind, tool, {"order": {"to": "Oslo"}})
+    assert ran == ["Oslo"], said
+
+
+def test_a_model_with_anything_else_in_it_is_another_call():
+    from vouch._passed import from_around
+    from vouch._wrapped import Given
+
+    for generated in GENERATED[:5]:
+        model = _order_model(generated)
+
+        def book(order: model) -> None:  # type: ignore[valid-type]
+            """Book."""
+
+        def noted(order: Any) -> None:
+            order.notes.append("and one more")  # in place: no field was set
+
+        for given in ({"order": {"to": "Oslo"}}, {"to": "Oslo"}):
+            passed = from_around(given)
+            assert passed(Given(book, {"order": model(to="Oslo")})), generated
+            assert passed(Given(book, {"order": model(to="Oslo", cents=100)}))
+            for order in (model(to="Rome"), model(to="Oslo", cents=99999)):
+                assert not passed(Given(book, {"order": order}))
+                assert not passed(Given(book, {"order": order.model_dump()}))
+                assert not passed(Given(book, {"order": order.model_dump(exclude_unset=True)}))
+            assert passed(Given(book, {"order": model(to="Oslo").model_dump()}))
+            for change in (
+                lambda o: setattr(o, "cents", 99999),
+                noted,
+                lambda o: setattr(o, "to", "Rome"),
+            ):
+                order = model(to="Oslo")
+                change(order)
+                assert not passed(Given(book, {"order": order})), generated
+    # An ID the caller did give is compared.
+    order_of = _order_model("an id")
+
+    def send(order: order_of) -> None:  # type: ignore[valid-type]
+        """Send."""
+
+    passed = from_around({"order": {"to": "Oslo", "id": "1"}})
+    assert passed(Given(send, {"order": order_of(to="Oslo", id="1")}))
+    assert not passed(Given(send, {"order": order_of(to="Oslo", id="2")}))
+    assert not passed(Given(send, {"order": order_of(to="Oslo")}))
+    # And so is one that somebody set afterwards.
+    order = order_of(to="Oslo")
+    passed = from_around({"order": {"to": "Oslo"}})
+    assert passed(Given(send, {"order": order}))
+    order.id = "chosen"
+    assert not passed(Given(send, {"order": order}))
+
+
+@pytest.mark.parametrize("name", list(MIDDLEWARE))
+def test_a_function_of_any_arguments_is_signed_once_in_a_middleware(name):
+    kind = KINDS[name]()
+    seen: List[Any] = []
+    ran: List[Any] = []
+    me = vouch.AgentIdentity(persist=False)
+
+    @vouch.signed(signer=me, on_signed=seen.append)
+    def book(**kwargs: Any) -> str:
+        """Book anything."""
+        ran.append(kwargs)
+        return "booked"
+
+    (tool,) = MIDDLEWARE[name](kind, [kind.make(book)], signer=me, on_signed=seen.append)
+    kind.run(tool, {"kwargs": {"to": "Oslo"}})
+    assert len(ran) == len(seen) == 1
+
+
+def test_arguments_that_were_left_out_are_another_call_when_a_guard_counts():
+    from vouch._passed import from_around
+    from vouch._wrapped import Given
+
+    def book(to: str = "", **kwargs: Any) -> None:
+        """Book."""
+
+    passed = from_around({"to": "Oslo", "dry_run": True})
+    assert passed(Given(book, {"to": "Oslo"}, unguarded=True))
+    assert not passed(Given(book, {"to": "Oslo"}))
+    assert not passed(Given(book, {"to": "Rome"}, unguarded=True))
+    assert not passed(Given(book, {}, unguarded=True))
+    assert not passed(Given(book, {"to": "Oslo", "more": 1}, unguarded=True))
+    assert not passed(Given(lambda to: None, {"to": "Oslo"}, unguarded=True))

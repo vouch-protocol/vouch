@@ -17,13 +17,14 @@ from typing import Any, Dict, List, Tuple
 
 import pytest
 
-from vouch import AgentIdentity, Guard
-from vouch.crypto import data_integrity
+from vouch import AgentIdentity, Guard, delegate, signed
+from vouch.crypto import data_integrity, data_integrity_hybrid
 from vouch.guard import Call
 from vouch.guard._engine import (
     DETAIL_FAILED,
     NOTE_JOB_CALL_ED25519_ALONE,
     NOTE_NO_MLDSA_PIN,
+    NOTE_ONLY_ED25519_CHECKED,
     REASON_DID_NOT_VERIFY,
 )
 from vouch.job import MemoryJobStore
@@ -243,17 +244,117 @@ def test_a_helper_call_under_a_card_whose_owner_is_not_pinned_with_its_key_is_re
     assert fine.check_call(helper.sign_call("look_up_customer", customer_id="C2")).allowed
 
 
-def test_an_unpinned_agent_that_signs_both_proofs_is_refused():
-    """Its ML-DSA key is not known, so its second proof cannot be checked."""
+def test_an_unpinned_lead_that_signs_both_proofs_is_taken_and_the_answer_says_so(caplog):
+    """Its ML-DSA key is not known, so only its Ed25519 proof is checked."""
     owner, lead, card, store = _job()
     guard = _guard(owner, store)
-    helper = lead.helper(actions=["look_up_customer"], parent_credential=card, post_quantum=True)
-    made = helper.sign_call("look_up_customer", customer_id="C1", post_quantum=True)
-    assert not guard.check_call(made).allowed
     both = lead.sign_call(
         "look_up_customer", parent_credential=card, customer_id="C2", post_quantum=True
     )
-    assert not guard.check_call(both).allowed
+    # An ML-DSA proof nobody checks changes nothing, and gives no second run.
+    altered = copy.deepcopy(both)
+    altered["credential"]["proof"][1]["proofValue"] = card["proof"][1]["proofValue"]
+    with caplog.at_level("INFO", logger="vouch.guard"):
+        decision = guard.check_call(both)
+    assert decision.allowed, decision
+    assert decision.one_signature == (lead.did,)
+    assert decision.note == f"{NOTE_ONLY_ED25519_CHECKED} {lead.did}"
+    assert any(f"[{decision.note}]" in r.getMessage() for r in caplog.records)
+    assert not guard.check_call(altered).allowed
+    stripped = copy.deepcopy(both)
+    stripped["credential"]["proof"] = both["credential"]["proof"][0]
+    assert not guard.check_call(stripped).allowed
+    # A helper whose grant and call carry both.
+    helper = lead.helper(actions=["look_up_customer"], post_quantum=True)
+    made = helper.sign_call("look_up_customer", customer_id="C1", post_quantum=True)
+    decision = guard.check_call(made)
+    assert decision.allowed and decision.one_signature == (lead.did, helper.did)
+
+
+@pytest.mark.parametrize("change", ["stripped", "swapped", "wrong key"])
+def test_a_pinned_leads_ml_dsa_proof_is_always_checked(change):
+    owner, lead, card, store = _job()
+    rules = Rules(target=TARGET, roots=[owner.did]).trust_key(owner).trust_key(lead)
+    guard = Guard(rules.allow("look_up_customer", resource="job:*/*"), job_store=store)
+    made = [
+        lead.sign_call(
+            "look_up_customer", parent_credential=card, customer_id=f"C{n}", post_quantum=True
+        )
+        for n in range(2)
+    ]
+    bad = copy.deepcopy(made[0])
+    proof = bad["credential"]["proof"]
+    if change == "stripped":
+        bad["credential"]["proof"] = proof[0]
+    elif change == "swapped":
+        proof[1] = made[1]["credential"]["proof"][1]
+    else:
+        stranger = AgentIdentity(persist=False)
+        stranger.signer._ensure_mldsa_keypair()
+        proof[1] = data_integrity_hybrid.build_dual_proof(
+            bad["credential"],
+            ed25519_private_key=lead.signer._raw_priv,
+            mldsa_secret_key=stranger.signer._mldsa_secret,
+            ed25519_verification_method=lead.signer.verification_method_id(),
+        )[1]
+    decision = guard.check_call(bad)
+    assert not decision.allowed, decision
+    decision = guard.check_call(made[0])
+    assert decision.allowed and decision.one_signature == () and decision.note is None
+
+
+def test_two_signatures_are_not_eased_outside_a_pinned_owners_card():
+    owner, lead, card, store = _job()
+    for pin in (
+        None,
+        {"ed25519": _pin(owner)["ed25519"]},
+        {**_pin(owner), "mldsa": _pin(lead)["mldsa"]},
+    ):
+        both = lead.sign_call(
+            "look_up_customer", parent_credential=card, customer_id="C1", post_quantum=True
+        )
+        assert not _guard(owner, store, pin=pin).check_call(both).allowed
+    root = AgentIdentity(persist=False)
+    plain = root.sign(action="look_up_customer", target=TARGET, resource="customers/C1")
+    guard = _guard(owner, store, roots=(root.did,))
+    assert not guard.check(plain, Call("look_up_customer", "customers/C1")).allowed
+
+
+def test_tools_and_grants_carry_both_proofs_unless_a_helper_signs_the_call():
+    owner, lead, card, store = _job()
+    seen: List[Dict[str, Any]] = []
+
+    def look_up_customer(customer_id: str) -> str:
+        return customer_id
+
+    def run(**how: Any) -> List[str]:
+        signed_tool = signed(
+            look_up_customer,
+            target=TARGET,
+            on_signed=seen.append,
+            guard=_guard(owner, store),
+            **how,
+        )
+        assert signed_tool(customer_id=f"C{len(seen)}")
+        return _suites(seen[-1])
+
+    both = ["eddsa-jcs-2022", "mldsa44-jcs-2024"]
+    assert run(signer=lead, parent_credential=card) == both
+    assert run(signer=lead, parent_credential=card, post_quantum=False) == both[:1]
+    helper = lead.helper(actions=["look_up_customer"], parent_credential=card)
+    assert run(signer=lead) == both
+    assert run(signer=helper) == both[:1]
+    assert run(signer=helper, post_quantum=True) == both
+    # What a grant carries does not depend on who hands it on.
+    worker = AgentIdentity(persist=False)
+    asked = dict(action="look_up_customer", target=TARGET, to=worker.did)
+    job = card["credentialSubject"]["intent"]["resource"]
+    for who in (lead, helper):
+        chain = delegate(signer=who, resource=job, **asked)
+        assert _suites(chain[-1]) == both
+    assert _suites(delegate(signer=lead, resource=job, parent_credential=card, **asked)) == both
+    made = worker.sign_call("look_up_customer", parent_credential=chain, customer_id="W")
+    assert _guard(owner, store).check_call(made).allowed
 
 
 def test_a_card_whose_ml_dsa_proof_was_taken_off_is_refused():

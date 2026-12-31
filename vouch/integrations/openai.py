@@ -65,6 +65,7 @@ from vouch._wrapped import (
     post_quantum_setting,
     function_is_signed,
     handed_over,
+    guards_in,
     handing_over,
     is_signed,
     signed_copy,
@@ -220,7 +221,8 @@ def signed_tool(
 
         def this_call(args: tuple, kwargs: Dict[str, Any]) -> Given:
             arguments = call_arguments(func, args, kwargs)
-            return Given(func, {k: v for k, v in arguments.items() if not _is_context(v)})
+            own = {k: v for k, v in arguments.items() if not _is_context(v)}
+            return Given(func, own, unguarded=not guards_in(settings.get("guard")))
 
         def check_call(args: tuple, kwargs: Dict[str, Any]) -> None:
             """A call that does not fit fails here, before anyone is asked or
@@ -380,7 +382,9 @@ def _sign(
                 parent_credential=parent_credential,
                 valid_seconds=settings.get("valid_seconds"),
                 extra=extra,
-                **proofs_for(settings.get("post_quantum"), parent_credential),
+                **proofs_for(
+                    settings.get("post_quantum"), parent_credential, settings.get("signer")
+                ),
             )
     except Exception as e:  # noqa: BLE001 - a signer that fails refuses the call
         hint = "" if resource is not None else _resource_hint(parent_credential, named)
@@ -572,7 +576,7 @@ def sign_tool_call(
         where a call is signed for the hash of its arguments.
       post_quantum: True signs with both proofs, Ed25519 and ML-DSA, False
         with the Ed25519 key alone. Default: both proofs, or Ed25519 alone
-        under a job card.
+        for a helper under its job card.
 
     Returns None only when the call cannot be signed and the computer's
     admin account let such calls run unsigned (see ``vouch unsigned``); then
@@ -617,7 +621,7 @@ def sign_tool_call(
             signer=found,  # the one this call found: signing does not look again
             parent_credential=parent_credential,
             publish=publish,
-            **proofs_for(post_quantum, parent_credential),
+            **proofs_for(post_quantum, parent_credential, signer),
         )
     except ValueError as e:
         if not isinstance(e, NoCredentialError) and not isinstance(e.__cause__, NoCredentialError):

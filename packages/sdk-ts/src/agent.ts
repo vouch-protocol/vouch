@@ -60,7 +60,7 @@ import {
   stopHeartbeats as stopBeats,
   type HeartbeatTarget,
 } from './heartbeat';
-import { grantFor, grantedIntent, heldChainOf, holdChain, signChecked } from './operator-grant';
+import { grantFor, grantedIntent, heldChainOf, holdChain, markHelper, signChecked } from './operator-grant';
 import { vouchDebug } from './debug';
 import { Signer, generateIdentity, makesNoKeyOfItsOwn } from './signer';
 import type { VerifyOutcome, SignOptions } from './types';
@@ -682,6 +682,7 @@ export class AgentIdentity {
       chain,
     );
     holdChain(made, grantChain(chain, grant));
+    markHelper(made);
     this.keep(chain, opts.parentCredential);
     return made;
   }

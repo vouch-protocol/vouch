@@ -1203,7 +1203,9 @@ The credential arrives in the \`Vouch-Credential\` header.
 
 The policy says who may sign (\`trust.issuers\`, \`trust.keys\` or \`trust.roots\`). With none of them set, the guard refuses to start, and the error tells you what to add.
 
-TypeScript has the same guard, and the Hasura webhook takes the same policy.`,
+TypeScript has the same guard, and the Hasura webhook takes the same policy.
+
+Go, Rust, C++, .NET, Java and Swift have it too (new in 5.1.0): \`HttpGuard\` (\`HTTPGuard\` in Go) checks a request before your handler runs, with the same answers.`,
         helpLinks: [{ label: 'A protected web endpoint', href: '/help/#protect-an-endpoint' }],
       },
       {
@@ -1942,11 +1944,11 @@ They work under the default policy. The only setup is your own pin in the guard'
 "trust": {"keys": {"did:key:z6Mk...": {"ed25519": "z6Mk...", "mldsa": "u..."}}}
 \`\`\`
 
-The guard takes an Ed25519-only call just under a card whose owner is pinned this way, when the card names the same ML-DSA key. Your card is still checked with both signatures. Every other call still needs both.
+The guard takes an Ed25519-only call just under a card whose owner is pinned this way, when the card names the same ML-DSA key. Your card is still checked with both signatures. Every call outside such a card still needs both.
 
 If the guard pins an agent's own ML-DSA key, that agent passes \`post_quantum=True\` to \`sign_call\` (\`postQuantum: true\` in TypeScript).
 
-This goes for the lead agent too. Under a job card, the agents' own calls carry Ed25519 alone, unless the guard pins that agent with an ML-DSA key. The card limits what those calls can do, and the card itself has both signatures.`,
+From 5.1.0 (TypeScript SDK 6.1.0), a lead's tools, \`call\` and \`delegate\` sign with both keys. When the guard does not know the lead's ML-DSA key, it checks the lead's Ed25519 signature, and the log and the answer (\`one_signature\`, \`oneSignature\` in TypeScript) name the lead. Pin the lead's ML-DSA key too, and both are checked. The card limits what those calls can do, and the card itself has both signatures.`,
         helpLinks: [{ label: 'Job cards and post-quantum', href: '/help/#hybrid-pq' }],
       },
       {
