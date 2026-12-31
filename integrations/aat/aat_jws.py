@@ -111,6 +111,7 @@ DEFAULT_POP_WINDOW = 30
 DEFAULT_MAX_POP_JTIS = 100_000
 DEFAULT_MAX_POP_JTIS_PER_HOLDER = 1_000
 DEFAULT_MAX_POP_JTIS_PER_TREE = 10_000
+SHARE_FULL_PREFIX = "PoP share full"
 MAX_JSON_DEPTH = 128
 
 # Any exact finite IEEE-754 double decimal expansion has at most ~1075 digits
@@ -258,18 +259,32 @@ class PopReplayStore(MutableSet[str]):
         if self._forgotten_upto is not None and iat <= self._forgotten_upto:
             return "PoP is too old to be checked for replay"
         if self._count.get(("holder", holder), 0) >= self.max_per_holder:
-            return (
-                "this holder has too many PoPs still in their window; "
-                "try again once older ones have expired"
+            return self._full(
+                f"this holder's share ({self.max_per_holder} PoPs)", "max_per_holder", window
             )
         if self._count.get(("tree", tree), 0) >= self.max_per_tree:
-            return (
-                "the tokens under this root token have too many PoPs still in their "
-                "window; try again once older ones have expired"
+            return self._full(
+                f"the share of the tokens under this root token ({self.max_per_tree} PoPs)",
+                "max_per_tree",
+                window,
             )
         if len(self._iat) >= self.max_entries:
-            return "PoP replay store is full; try again once older PoPs have expired"
+            return self._full(f"the replay store ({self.max_entries} PoPs)", "max_entries", window)
         return None
+
+    @staticmethod
+    def _full(what: str, setting: str, window: int) -> str:
+        return (
+            f"{SHARE_FULL_PREFIX}: {what} is full of PoPs still in their window. This is "
+            f"no replay: send a new PoP again within about {window * 2} seconds, as the "
+            f"older ones expire. To allow more, raise PopReplayStore({setting}=...)."
+        )
+
+    @staticmethod
+    def is_full(reason: Optional[str]) -> bool:
+        """Whether a refusal from ``check`` or ``remember`` says a share is
+        full (try again soon), not that the PoP was replayed or too old."""
+        return isinstance(reason, str) and reason.startswith(SHARE_FULL_PREFIX)
 
     def remember(
         self, jti: str, iat: int, moment: int, window: int, holder: str = "", tree: str = ""

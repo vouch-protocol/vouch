@@ -100,6 +100,18 @@
       ]
     },
     {
+      "id": "cl-aat-pop-share-full-code",
+      "source": "CHANGELOG.md",
+      "text": "**A full share says so.** When a share is full, the bridge refuses with `aat_pop_share_full`, not `aat_step_7i`.",
+      "tests": [
+        "integrations/aat/tests/test_aat_pop_replay.py::test_a_full_share_and_a_replay_are_told_apart",
+        "integrations/aat/tests/test_aat_pop_replay.py::test_each_full_share_names_its_setting"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
       "id": "cl-grant-expired-says-when",
       "source": "CHANGELOG.md",
       "text": "**A grant that has ended now says when, and what to do.** For example: `Delegation refused: the parent grant has expired.",
@@ -2947,6 +2959,18 @@
       "languages": [
         "python",
         "typescript"
+      ]
+    },
+    {
+      "id": "cl-aat-pop-replay-still-7i",
+      "source": "CHANGELOG.md",
+      "text": "A replayed proof is still refused with `aat_step_7i`.",
+      "tests": [
+        "integrations/aat/tests/test_aat_pop_replay.py::test_a_full_share_and_a_replay_are_told_apart",
+        "integrations/aat/tests/test_aat_pop_replay.py::test_the_bridge_refuses_a_replayed_pop_by_default"
+      ],
+      "languages": [
+        "python"
       ]
     },
     {

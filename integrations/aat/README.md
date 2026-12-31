@@ -55,7 +55,15 @@ from one root token (`max_per_tree=...`) and 1,000 for one holder key
 (`max_per_holder=...`); when that many are still live, it refuses a new PoP
 rather than forget one. So one worker that sends PoPs as fast as it can is
 refused on its own, and a delegator that hands tokens to many fresh keys
-never gets past its root token's share. To call `verify_presentation`
+never gets past its root token's share.
+
+A bridge pins one root token, so all its workers share that root's share. With
+the default 30-second PoP window, 10,000 PoPs is about 330 calls a second for
+one root. A busier job raises it: `AatVouchBridge(..., replay_store=PopReplayStore(max_per_tree=50_000))`.
+When a share is full, the call is refused with `aat_pop_share_full`. That is
+no replay: the reason says which share is full and which setting raises it,
+and a new PoP goes through within about two PoP windows (about a minute), as
+the older ones expire. A replayed PoP is refused with `aat_step_7i`. To call `verify_presentation`
 yourself, pass `replay_store=PopReplayStore()`: with no store, every call is
 refused at step 7i.
 

@@ -211,7 +211,7 @@ def test_a_full_bridge_store_refuses_new_pops_until_old_ones_expire():
     assert _call(bridge, fx, _pop(fx, NOW, "c1"), NOW, "c1").allowed
     assert _call(bridge, fx, _pop(fx, NOW, "c2"), NOW, "c2").allowed
     full = _call(bridge, fx, _pop(fx, NOW, "c3"), NOW, "c3")
-    assert not full.allowed and full.code == "aat_step_7i"
+    assert not full.allowed and full.code == "aat_pop_share_full"
     later = NOW + WINDOW + 1
     assert _call(bridge, fx, _pop(fx, later, "c3"), later, "c3").allowed
 
@@ -311,7 +311,7 @@ def test_an_honest_holder_passes_while_another_is_at_its_cap():
     for n in range(20):
         assert _call(bridge, mallory, _pop(mallory, NOW, f"m{n}"), NOW, f"m{n}").allowed
     capped = _call(bridge, mallory, _pop(mallory, NOW, "m-more"), NOW, "m-more")
-    assert not capped.allowed and capped.code == "aat_step_7i"
+    assert not capped.allowed and capped.code == "aat_pop_share_full"
     assert "this holder" in (capped.reason or "")
     for n in range(20):
         assert _call(bridge, honest, _pop(honest, NOW, f"h{n}"), NOW, f"h{n}").allowed
@@ -413,3 +413,42 @@ def _payload(compact: str) -> str:
 def test_the_tree_share_must_be_a_positive_whole_number():
     with pytest.raises(ValueError):
         PopReplayStore(max_per_tree=0)
+
+
+def test_a_full_share_and_a_replay_are_told_apart():
+    fx = _chain()
+    bridge = _bridge(fx, replay_store=PopReplayStore(max_entries=100, max_per_tree=2))
+    first = _pop(fx, NOW, "c1")
+    assert _call(bridge, fx, first, NOW, "c1").allowed
+    assert _call(bridge, fx, _pop(fx, NOW, "c2"), NOW, "c2").allowed
+    # The tree's share is full: busy, try again, with the setting named.
+    full = _call(bridge, fx, _pop(fx, NOW, "c3"), NOW, "c3")
+    assert not full.allowed and full.code == "aat_pop_share_full"
+    reason = full.reason or ""
+    assert "full" in reason and "max_per_tree" in reason and "seconds" in reason
+    assert "no replay" in reason
+    assert full.aat_result is not None and full.aat_result.step == "7i"
+    # A replay is still a replay.
+    replay = _call(bridge, fx, first, NOW + 1, "c1")
+    assert not replay.allowed and replay.code == "aat_step_7i"
+    assert "replayed" in (replay.reason or "")
+    assert not PopReplayStore.is_full(replay.reason)
+    # Once the window passes, a new PoP goes through.
+    later = NOW + WINDOW + 1
+    assert _call(bridge, fx, _pop(fx, later, "c3"), later, "c3").allowed
+
+
+@pytest.mark.parametrize(
+    "limits,setting",
+    [
+        ({"max_entries": 1}, "max_entries"),
+        ({"max_per_holder": 1}, "max_per_holder"),
+        ({"max_per_tree": 1}, "max_per_tree"),
+    ],
+)
+def test_each_full_share_names_its_setting(limits, setting):
+    store = PopReplayStore(**limits)
+    assert store.remember("a", NOW, NOW, WINDOW, "h", "t") is None
+    reason = store.remember("b", NOW, NOW, WINDOW, "h", "t")
+    assert PopReplayStore.is_full(reason) and setting in (reason or "")
+    assert not PopReplayStore.is_full(store.remember("a", NOW, NOW, WINDOW, "h", "t"))

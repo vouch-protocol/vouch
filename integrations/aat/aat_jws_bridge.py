@@ -275,6 +275,22 @@ class AatVouchBridge:
             return self._locked_now
         return _require_aware_utc(self._base_clock(), "clock()").replace(microsecond=0)
 
+    @staticmethod
+    def _replay_decision(tool: str, reason: str) -> BridgeDecision:
+        """The refusal at step 7i: `aat_pop_share_full` when a share of the
+        replay store is full (try again soon), else `aat_step_7i` (replayed,
+        or too old to check)."""
+        result = AatJwsResult(verdict="DENY", step="7i", reason=reason)
+        code = "aat_pop_share_full" if PopReplayStore.is_full(reason) else "aat_step_7i"
+        return BridgeDecision(
+            allowed=False,
+            tool=tool,
+            refused_by="aat",
+            code=code,
+            reason=reason,
+            aat_result=result,
+        )
+
     def _replay_refusal(
         self, pop_jti: str, pop_iat: int, moment: int, holder: str, tree: str
     ) -> Optional[str]:
@@ -495,15 +511,7 @@ class AatVouchBridge:
                     else None
                 )
                 if refused is not None:
-                    replayed = AatJwsResult(verdict="DENY", step="7i", reason=refused)
-                    return BridgeDecision(
-                        allowed=False,
-                        tool=tool,
-                        refused_by="aat",
-                        code="aat_step_7i",
-                        reason=replayed.reason,
-                        aat_result=replayed,
-                    )
+                    return self._replay_decision(tool, refused)
 
                 if tool not in self._card_actions:
                     return BridgeDecision(
@@ -590,15 +598,7 @@ class AatVouchBridge:
                         )
                         if late is not None:
                             # Another bridge sharing the store took it first.
-                            replayed = AatJwsResult(verdict="DENY", step="7i", reason=late)
-                            return BridgeDecision(
-                                allowed=False,
-                                tool=tool,
-                                refused_by="aat",
-                                code="aat_step_7i",
-                                reason=late,
-                                aat_result=replayed,
-                            )
+                            return self._replay_decision(tool, late)
                     else:
                         store.add(pop_jti)
 
