@@ -222,7 +222,7 @@ def test_revoking_the_card_file_stops_every_call_under_the_card(home, monkeypatc
     said = capfd.readouterr().err
     assert "vouch revoke " in said
     # A new identity has an ML-DSA part: the card carries both signatures.
-    assert "the card carries two signatures, Ed25519 and ML-DSA-44" in said
+    assert "the card carries two signatures, Ed25519 and ML-DSA," in said
     folder = next((home / ".vouch" / "jobs").iterdir())
     card = json.loads((folder / "card.json").read_text("utf-8"))
     assert [p["cryptosuite"] for p in card["proof"]] == ["eddsa-jcs-2022", "mldsa44-jcs-2024"]
@@ -311,6 +311,7 @@ def test_approve_takes_its_words_after_an_option_on_every_python(home, monkeypat
     assert started == {"p": "Fix the bug", "c": ["python", "a.py", "--x"]}
 
 
+@pytest.mark.post_quantum_default
 def test_a_card_file_the_agent_swapped_is_not_shown(home, monkeypatch, capfd):
     monkeypatch.setenv("VOUCH_KEY_PASSPHRASE", PASS)
     _init(monkeypatch)
@@ -403,9 +404,10 @@ def test_the_family_view_shows_each_helper_under_the_agent_that_made_it():
     lines = family_lines(family)
     assert lines[0] == "family: the agent and 3 helpers, 2 levels deep"
     assert lines[1].startswith("  agent  did:key:")
-    assert lines[2].startswith("    helper did:key:")
-    assert lines[3].startswith("      helper did:key:")
-    assert lines[4].startswith("    helper did:key:")
+    # Two helpers of the agent, and one below a helper, in the order of their DIDs.
+    depths = [len(line) - len(line.lstrip()) for line in lines[2:5]]
+    assert depths in ([4, 6, 4], [4, 4, 6])
+    assert all(line.strip().startswith("helper did:key:") for line in lines[2:5])
     many = [{"did": f"did:key:z{i:04d}", "parent": "did:key:zlead"} for i in range(60)]
     shown = family_lines(rule("job.family", members=[{"did": "did:key:zlead"}, *many]))
     assert shown[0] == "family: the agent and 60 helpers, 1 level deep"
@@ -434,7 +436,7 @@ def test_revoke_writes_a_signed_stop_file_that_a_device_on_its_own_honours(
         "alone": [spare],
     }
     agent = AgentIdentity(persist=False)
-    card = issue_card(owner, agent.did, body, store_id=rule("job.newIds")["storeId"], target="t")
+    card = issue_card(owner, agent, body, store_id=rule("job.newIds")["storeId"], target="t")
     card_path = home / "robot-card.json"
     card_path.write_text(json.dumps(card), "utf-8")
     for store_id in (device, spare):
@@ -515,7 +517,7 @@ def _device_job(home: Path, monkeypatch) -> Dict[str, Any]:
     }
     agent = AgentIdentity(persist=False)
     hub = rule("job.newIds")["storeId"]
-    card = issue_card(owner, agent.did, body, store_id=hub, target="field")
+    card = issue_card(owner, agent, body, store_id=hub, target="field")
     store = FileJobStore(device, create=True)
     store.keep_card(card)
     card_id = card["credentialSubject"]["intent"]["resource"].split(":", 1)[1]

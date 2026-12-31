@@ -50,6 +50,7 @@ from typing import (
     List,
     Mapping,
     Optional,
+    Sequence,
     Tuple,
     Union,
 )
@@ -488,6 +489,11 @@ class CredentialPassport:
         made under a trusted chain is checked with its grant chain, by
         verifying a credential signed under it or the chain presented as a
         fleet chain (`vouch.identity.fleet.verify_delegated_chain`).
+      key_named_by: The DID whose grant said which post-quantum key is this
+        agent's, when that grant is all this verifier has it from. None when
+        the key was pinned, looked up or published, or none was used. Keep
+        that in mind before you give this DID something of its own: the
+        signer of that grant stands behind the key. New in 5.1.0.
 
     Example:
       ```python
@@ -513,6 +519,7 @@ class CredentialPassport:
     reputation_score: Optional[int] = None
     delegation_chain: List[CredentialDelegationLink] = field(default_factory=list)
     parent_grant_digest: Optional[str] = None
+    key_named_by: Optional[str] = None
 
     # Convenience accessors so callers can read what was authorized without
     # reaching into `intent` or `raw_credential` by hand.
@@ -1638,6 +1645,7 @@ class Verifier:
         revoked_list: Optional[str] = None,
         fetch_hosts: Collection[str] = (),
         _list_ends: Optional[Dict[str, int]] = None,
+        _callers_by_name: Sequence[str] = (),
     ) -> VerifyOutcome:
         """
         Verify a Verifiable Credential issued under Vouch Protocol v1.0.
@@ -1806,6 +1814,7 @@ class Verifier:
             as_grant=as_grant,
             revoked_list=revoked_list,
             status_ends=_list_ends,
+            callers_by_name=_callers_by_name,
         )
 
     @staticmethod
@@ -1988,6 +1997,8 @@ class Verifier:
             trusted_issuers=dict(self._trusted_roots) if self._require_trusted_issuer else None,
             pin_did_key=require_pinned_did_key,
             status_ends=list_ends,
+            # The trusted issuers and roots go to the core as such.
+            callers_by_name=(),
         )
 
     def _webvh_record_for(self, choice: Optional[Any] = None) -> Optional[Any]:
@@ -2131,6 +2142,7 @@ def _status_list_passes(
     require_post_quantum: bool = True,
     require_suites: Optional[List[str]] = None,
     any_window: bool = False,
+    named_keys: Optional[Mapping[str, Mapping[str, str]]] = None,
 ) -> bool:
     """Whether a freshly fetched status list passes the core's checks, so the
     shared fetcher may cache it: the list's issuer is the credential's issuer
@@ -2139,7 +2151,9 @@ def _status_list_passes(
     found for it), the proofs this verification requires (and those of the
     post-quantum keys the issuer's DID document publishes) and its shape
     (type, subject, purpose, size, encodedList) check out. With
-    ``any_window``, only that its issuer signed it: the caller judges its age."""
+    ``any_window``, only that its issuer signed it: the caller judges its age.
+    ``named_keys`` are the post-quantum keys the verified grants of this one
+    chain name, as the core gave them: each is for its own DID's list."""
     from vouch.status.list import _issuer_id, _time_text
 
     if not isinstance(lst, dict):
@@ -2162,6 +2176,13 @@ def _status_list_passes(
             elif suite == data_integrity_hybrid.CRYPTOSUITE_EDDSA:
                 ed_vm = ed_vm or vm
         found = source.keys(issuer, ed_vm, ml_vm, slh_vm)
+        by_grant = (named_keys or {}).get(issuer, {})
+        if found.mldsa is None and "mldsa" in by_grant:
+            found.mldsa = _coerce_mldsa_public_key(by_grant["mldsa"])
+            found.publishes_mldsa = True
+        if found.slhdsa128 is None and "slhdsa128" in by_grant:
+            found.slhdsa128 = _coerce_slhdsa128_public_key(by_grant["slhdsa128"])
+            found.publishes_slhdsa128 = True
         if (
             (ed_vm is not None and found.ed25519 is None)
             or (ml_vm is not None and found.mldsa is None)
@@ -2348,6 +2369,7 @@ def _verify_core(
     max_replay_window: Union[int, float] = DEFAULT_MAX_REPLAY_WINDOW_SECONDS,
     trusted_issuers: Optional[Mapping[str, Any]] = None,
     chain_outside_roots: bool = True,
+    callers_by_name: Sequence[str],
     pin_did_key: bool = False,
     as_grant: bool = False,
     revoked_list: Optional[str] = None,
@@ -2378,6 +2400,10 @@ def _verify_core(
     without a delegation chain is accepted only from a root
     (``delegation_chain_required``) unless ``chain_outside_roots`` is False
     (the guard, which applies its own trust rule).
+
+    ``callers_by_name`` are the callers a policy names one by one
+    (``DecisionInput::callers_by_name`` in the core), or none with no policy.
+    It has no default: the core gives no answer that rests on them unsent.
 
     With ``pin_did_key`` (the public verifiers), a did:key issuer is accepted
     only when the caller pinned or listed it: its key was handed over, a
@@ -2439,6 +2465,7 @@ def _verify_core(
         request["trustedRoot"] = root_dids
         if not chain_outside_roots:
             request["chainRequiredOutsideRoots"] = False
+    request["callersByName"] = list(callers_by_name)
     if expected_resource is not None:
         request["expectedResource"] = expected_resource
     if max_depth is not None:
@@ -2546,6 +2573,7 @@ def _verify_core(
                         skew,
                         require_post_quantum,
                         suites,
+                        named_keys=lists.get("namedKeys"),
                     ),
                 )
                 if status_list_credential is not None:
@@ -2657,6 +2685,7 @@ def _passport(
         reputation_score=found["reputationScore"],
         delegation_chain=chain,
         parent_grant_digest=found["parentGrantDigest"],
+        key_named_by=found.get("keyNamedBy"),
     )
 
 
@@ -2697,6 +2726,7 @@ def verify(
     fetch_hosts: Collection[str] = (),
     _list_ends: Optional[Dict[str, int]] = None,
     _mldsa_key_error: bool = False,
+    _callers_by_name: Sequence[str] = (),
 ) -> VerifyOutcome:
     """Verify a Vouch Credential in one line.
 
@@ -2872,6 +2902,7 @@ def verify(
             # never escapes the policy's rules this way.
             return _refuse(REASON_POLICY_NOT_GRANT)
         rules = options["rules"]
+        _callers_by_name = [*options["callers_by_name"], *_callers_by_name]
         freshness = options["freshness"]
         target = options["target"]
         public_key = options["public_key"]
@@ -2944,6 +2975,7 @@ def verify(
         revoked_list=revoked_list,
         fetch_hosts=fetch_hosts,
         _list_ends=_list_ends,
+        _callers_by_name=_callers_by_name,
     )
 
     def decide() -> VerifyOutcome:
@@ -3034,7 +3066,15 @@ def _verified_under_rules(
     passport = outcome.passport
     if not outcome.valid or passport is None:
         return outcome
-    refusal = _refusal_under(rules, freshness, target, passport.intent, passport.issuer, as_grant)
+    refusal = _refusal_under(
+        rules,
+        freshness,
+        target,
+        passport.intent,
+        passport.issuer,
+        as_grant,
+        chain=_agents_of(passport),
+    )
     if refusal is None:
         refusal = _use_once(
             passport.raw_credential,
@@ -3079,6 +3119,8 @@ def _allowing_tier(
     before it is verified (the rules check the verified intent again after),
     else the policy's ``defaultTier``. A grant is not a call: it takes the
     default tier."""
+    from vouch.guard._engine import _claimed_chain
+
     tier = freshness.default_tier
     cred = _parse_credential(credential)
     subject = cred.get("credentialSubject") if cred is not None else None
@@ -3088,7 +3130,17 @@ def _allowing_tier(
         return tier
     action, claimed_target, resource = said
     decision = rules.check(_issuer_did(cred) or "", action, target or claimed_target, resource)
-    return (decision.tier or tier) if decision.allow else tier
+    if not decision.allow:
+        return tier
+    chain = [did for did in _claimed_chain(cred) if isinstance(did, str)]
+    return rules.strictest_tier(
+        decision.tier, action, target or claimed_target, resource, chain, tier
+    )
+
+
+def _agents_of(passport: CredentialPassport) -> List[str]:
+    """The DIDs of a verified credential's delegation chain, root first."""
+    return [did for link in passport.delegation_chain for did in (link.issuer, link.subject)]
 
 
 def _status_fetch_within(
@@ -3281,7 +3333,13 @@ def _leaves_out_what_rules_check(intent: Any) -> bool:
 
 
 def _rules_refusal(
-    rules: Any, freshness: Any, intent: Any, issuer: str, target: Optional[str] = None
+    rules: Any,
+    freshness: Any,
+    intent: Any,
+    issuer: str,
+    target: Optional[str] = None,
+    *,
+    chain: Sequence[str],
 ) -> Optional[str]:
     """Why ``rules`` do not allow a verified credential's intent for its
     issuer, or None when they do.
@@ -3295,7 +3353,8 @@ def _rules_refusal(
     that allows it names a freshness tier (its own, else the policy's
     ``defaultTier``). A tier that needs a live session, a fresh intent seal
     or a written authority check cannot be checked here, so the credential
-    is refused."""
+    is refused. The strictest tier counts: the caller's, or the one the policy
+    asks of an agent in its ``chain``."""
     if _leaves_out_what_rules_check(intent):
         return REASON_POLICY_NO_INTENT
     action, claimed_target, resource = (intent[key] for key in _RULE_KEYS)
@@ -3312,10 +3371,17 @@ def _rules_refusal(
     # a guard reads it once a vitals service is named: a freshness resolved
     # for a policy (``FreshnessPolicy.resolved``) says it on every tier, and
     # only an explicit False lets verify take the call.
-    if freshness is not None and _guard_only(
-        freshness.tier(decision.tier or freshness.default_tier, True)
-    ):
-        return REASON_POLICY_GUARD_TIER
+    if freshness is not None:
+        tier = rules.strictest_tier(
+            decision.tier,
+            action,
+            target or claimed_target,
+            resource,
+            chain,
+            freshness.default_tier,
+        )
+        if _guard_only(freshness.tier(tier, True)):
+            return REASON_POLICY_GUARD_TIER
     return None
 
 
@@ -3360,6 +3426,8 @@ def _refusal_under(
     intent: Any,
     issuer: str,
     as_grant: bool,
+    *,
+    chain: Sequence[str],
 ) -> Optional[str]:
     """Why a policy refuses a credential that has verified, or None. The one
     sequence ``vouch.verify(policy=)`` and ``vouch verify --policy`` share.
@@ -3377,7 +3445,7 @@ def _refusal_under(
         return refusal
     if as_grant:
         return _grant_refusal(rules)
-    return _rules_refusal(rules, freshness, intent, issuer, target)
+    return _rules_refusal(rules, freshness, intent, issuer, target, chain=chain)
 
 
 def _all_arguments_text(resource: str) -> bool:
@@ -3427,12 +3495,14 @@ def _guard_only(tier: Any) -> bool:
     )
 
 
-def _policy_refusal(policy: Any, intent: Any, issuer: str, as_grant: bool) -> Optional[str]:
+def _policy_refusal(
+    policy: Any, intent: Any, issuer: str, as_grant: bool, *, chain: Sequence[str]
+) -> Optional[str]:
     """:func:`_refusal_under` for a loaded policy, as ``vouch verify
     --policy`` applies it once a credential has verified."""
     rules = policy.rules if policy.rules.present else None
     freshness = policy.freshness.resolved(bool(policy.heartbeat.trusted_vitals))
-    return _refusal_under(rules, freshness, policy.target, intent, issuer, as_grant)
+    return _refusal_under(rules, freshness, policy.target, intent, issuer, as_grant, chain=chain)
 
 
 def _policy_status_fetch(
@@ -3569,6 +3639,7 @@ def _policy_options(
       no target), as in a guard: see :func:`_refusal_under`.
     """
     from vouch.policy import replay_store_for, resolve_policy
+    from vouch.policy._names import callers_by_name, names_document
     from vouch.policy._revoked import RevokedList
 
     policy = resolve_policy(policy)
@@ -3643,6 +3714,8 @@ def _policy_options(
         # The policy names this issuer (or accepts any issuer), which pins
         # a did:key issuer.
         "issuer_listed": bool(trust.allow_any_issuer or listed),
+        # Whom the policy names one by one, which the core has to know.
+        "callers_by_name": callers_by_name(names_document(policy)),
         "rules": policy.rules if policy.rules.present else None,
         "freshness": policy.freshness.resolved(bool(policy.heartbeat.trusted_vitals)),
         "target": policy.target,

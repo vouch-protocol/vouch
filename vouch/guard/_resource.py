@@ -29,6 +29,7 @@ __all__ = [
     "SESSION_PROOF_META_KEY",
     "SESSION_PROOF_HEADER",
     "BODY_BOUND_METHODS",
+    "BODY_MEMBER",
     "call_resource",
     "args_text",
     "call_spend",
@@ -65,6 +66,11 @@ SESSION_PROOF_META_KEY = "com.vouch-protocol/session-proof"
 
 #: The HTTP header that carries the session proof, as JSON.
 SESSION_PROOF_HEADER = "Vouch-Session-Proof"
+
+#: The member of a JSON request body that carries the credential, the live pass
+#: and the session proof in place of the headers: ``{"vouchProtocol":
+#: {"credential": {...}}, ...}``.
+BODY_MEMBER = "vouchProtocol"
 
 #: HTTP methods whose request body is part of the resource by default.
 #: POST, PUT and PATCH are always bound (an empty body binds the digest of
@@ -192,7 +198,7 @@ def call_spend(args: Dict[str, Any], amount: Optional[Amount]) -> Optional[Union
 _URL_PIECES = re.compile(r"([A-Za-z][A-Za-z0-9+.-]*://[^/?#]*)([^?#]*)(?:\?([^#]*))?")
 
 
-def http_resource(method: str, url: str, body: Optional[bytes] = None) -> str:
+def http_resource(method: str, url: str, body: Union[None, bytes, Mapping[str, Any]] = None) -> str:
     """The default resource of an HTTP request.
 
     The upper-case method, a space, and the request URL
@@ -206,7 +212,24 @@ def http_resource(method: str, url: str, body: Optional[bytes] = None) -> str:
     follows the URL. So ``"POST https://api.example/charge#sha256:<hex>"``
     and ``"GET https://api.example/items?page=2"``. A signer computes the
     same string with this function before it sends the request.
+
+    To send the credential in the body instead of a header, give ``body`` as a
+    dict, and send that dict with the credential in it::
+
+        url, body = "https://api.example/charge", {"amount": 5}
+        credential = agent.sign(action="charge", target="shop",
+                                resource=http_resource("POST", url, body))
+        requests.post(url, json={**body, "vouchProtocol": {"credential": credential}})
+
+    The hash is then that of the dict in its one canonical form (RFC 8785),
+    without ``vouchProtocol``.
+
+    Raises:
+      ValueError: the dict holds something with no exact JSON form.
     """
+    if isinstance(body, Mapping):
+        rest = {name: value for name, value in body.items() if name != BODY_MEMBER}
+        body = args_text(json_ready(rest)).encode("utf-8")
     verb = method.upper()
     pieces = _URL_PIECES.match(url)
     if pieces is not None:
@@ -241,6 +264,15 @@ _METHOD_HEADERS = ("x-http-method-override", "x-http-method", "x-method-override
 #: A ``%`` that starts no escape of two hex digits. Readers differ about one,
 #: such as ``%u0074``.
 BROKEN_ESCAPE = re.compile(rb"%(?![0-9A-Fa-f]{2})")
+
+DETAIL_TWO_PLACES = (
+    "the request carries vouchProtocol in its body and a Vouch Protocol header too: "
+    "send one of them"
+)
+DETAIL_BODY_NOT_JSON = (
+    "this route also takes a credential from the body, so the body must be plain JSON in UTF-8"
+)
+DETAIL_BODY_NOT_READ = "the guard does not look for a credential in the body on this route"
 
 #: A host name: labels of lower-case letters, digits, "-" and "_", split by
 #: single dots, with an optional dot at the end. An IPv4 address is one too.

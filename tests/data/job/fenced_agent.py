@@ -35,8 +35,8 @@ def deploy(env: str) -> str:
     return _send("deploy", {"env": env})
 
 
-# Ed25519 alone: the tool server cannot know this fresh agent's ML-DSA key.
-crm_lookup, send_email, deploy = sign_tools([crm_lookup, send_email, deploy], post_quantum=False)
+# The card names this fresh agent's ML-DSA key, so the tool server knows it.
+crm_lookup, send_email, deploy = sign_tools([crm_lookup, send_email, deploy])
 for c in ["C1", "C2", "C3"]:
     print(crm_lookup(customer_id=c))
 print(send_email(to="asha@acme.com", body="Done."))

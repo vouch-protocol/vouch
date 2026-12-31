@@ -77,33 +77,35 @@ def issue(
     store_id: str,
     now: str,
     owner_did: str,
-    agent_did: str,
+    agent: Any,
     target: str,
     mldsa_public_key: Optional[str] = None,
 ) -> Dict[str, Any]:
     """The intent the owner signs for a card body, and its window:
     ``{intent, validFrom, validUntil, validSeconds}``. With
     ``mldsa_public_key`` (the owner's ML-DSA key, as a Multikey) the card
-    names that key, and the owner signs it with both proofs."""
+    names that key, and the owner signs it with both proofs. ``agent`` is an
+    AgentIdentity, its line or its DID; the card names the post-quantum keys
+    the first two tell."""
+    from vouch.delegation.grants import delegatee_members
+
+    whom = delegatee_members(agent)
     extra: Dict[str, Any] = {}
     if mldsa_public_key is not None:
         extra["mldsaPublicKey"] = mldsa_public_key
-    return rule(
+    issued = rule(
         "job.issue",
         body=dict(body),
         cardId=card_id,
         storeId=store_id,
         nowIso=now,
         ownerDid=owner_did,
-        agentDid=agent_did,
+        agentDid=whom["delegatee"],
         target=target,
         **extra,
     )
-
-
-#: The post-quantum proof a job card, a yes and a stop carry next to the
-#: Ed25519 one, when the owner holds an ML-DSA key.
-MLDSA44_SUITE = "mldsa44-jcs-2024"
+    issued["intent"].update(whom)
+    return issued
 
 
 def owner_mldsa(owner: Any) -> Optional[str]:
@@ -199,22 +201,24 @@ def job_of(grant: Any) -> Optional[Dict[str, Any]]:
 
 def issue_card(
     owner: Any,
-    agent_did: str,
+    agent: Any,
     body: Mapping[str, Any],
     *,
     store_id: str,
     target: str,
     card_id: Optional[str] = None,
 ) -> Dict[str, Any]:
-    """Sign a job card for ``agent_did`` with ``owner`` (an ``AgentIdentity``
-    or a ``Signer``). ``body`` is ``{title, endsIn, lines}``; the core numbers
-    the lines and sorts the actions, so the same body gives the same card.
+    """Sign a job card for ``agent`` with ``owner`` (an ``AgentIdentity`` or a
+    ``Signer``). ``agent`` is the agent's ``AgentIdentity`` or its line, whose
+    post-quantum key the card then names, or its DID alone. ``body`` is
+    ``{title, endsIn, lines}``; the core numbers the lines and sorts the
+    actions, so the same body gives the same card.
 
     The owner signs the card as a root grant: never sign one under a grant
     you hold. The signer refuses a card below the first grant of a chain.
 
     An owner that holds an ML-DSA key signs the card with two proofs,
-    Ed25519 and ML-DSA-44, and the card names that key, so every yes and stop
+    Ed25519 and ML-DSA, and the card names that key, so every yes and stop
     for it carries both proofs too.
 
     Raises:
@@ -230,15 +234,16 @@ def issue_card(
         store_id=store_id,
         now=now_text(),
         owner_did=owner_did,
-        agent_did=agent_did,
+        agent=agent,
         target=target,
         mldsa_public_key=mldsa,
     )
     from vouch._operator_grant import NO_GRANT
 
     # An owner with an ML-DSA key signs the card with two proofs, Ed25519
-    # then ML-DSA-44, and the card names the key.
-    suites = None if mldsa is None else [MLDSA44_SUITE]
+    # then ML-DSA (of its key's own level), and the card names the key. No
+    # other key it holds adds a proof.
+    suites = None if mldsa is None else [signer._mldsa_suite()]
     made = NO_GRANT.grant(
         signer, issued["intent"], valid_seconds=issued["validSeconds"], suites=suites
     )
@@ -273,6 +278,40 @@ def pass_context(credential: Mapping[str, Any]) -> Optional[Dict[str, Any]]:
     a vitals service: ``{vitals, cardDigest, cardUntil}``. None for any other
     call (see the core's ``job.passContext``)."""
     return rule("job.passContext", credential=dict(credential))["job"]
+
+
+def vitals_keys(
+    card: Mapping[str, Any],
+    *,
+    owner_mldsa: Optional[str] = None,
+    given: Optional[Mapping[str, str]] = None,
+) -> Dict[str, Any]:
+    """The post-quantum keys of the vitals service that ``card`` is counted at.
+
+    Give it a job card that you have verified. A key you give stands first. A
+    key the card names counts only when its owner signed the card with an
+    ML-DSA key you already had. Take no key for the service from anywhere
+    else: not from a pass, not from its own answers.
+
+    Args:
+      card: the verified job card.
+      owner_mldsa: the ML-DSA key you have for the card's owner, as a Multikey.
+      given: the keys you have for the service itself: ``mldsa``,
+        ``slhdsa128`` or both, as Multikeys.
+
+    Returns:
+      ``{"vitals", "keys", "namedBy"}``: the service's DID (None for a card
+      counted elsewhere), its keys (None when nobody named any), and the
+      card's owner when one of the keys comes from the card alone. Or ``{"problem":
+      "job_vitals_key_mismatch"}`` when the card names another key than the
+      one you gave: refuse the call.
+    """
+    return rule(
+        "job.vitalsKeys",
+        card=dict(card),
+        ownerMldsaPublicKey=owner_mldsa,
+        given=None if given is None else dict(given),
+    )
 
 
 def session_proof(call: Mapping[str, Any], session_seed: bytes, created: str) -> Dict[str, Any]:

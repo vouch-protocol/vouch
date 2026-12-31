@@ -70,6 +70,10 @@ pub struct Call {
     /// credential signs their hash as the resource. [`Guard::check_call`]
     /// fills them in from the signed call.
     pub arguments: Option<Value>,
+    /// The DIDs your own code gives something to, outside the policy (a role
+    /// for one DID, say). The guard checks a call by one of them as it does
+    /// one by a DID its policy names.
+    pub callers_by_name: Vec<String>,
 }
 
 impl Call {
@@ -87,6 +91,7 @@ impl Call {
             spiffe_binding: None,
             peer_certificate: None,
             arguments: None,
+            callers_by_name: Vec::new(),
         }
     }
 
@@ -115,6 +120,9 @@ impl Call {
         }
         if let Some(binding) = &self.spiffe_binding {
             call["spiffeBinding"] = binding.clone();
+        }
+        if !self.callers_by_name.is_empty() {
+            call["callersByName"] = json!(self.callers_by_name);
         }
         call
     }

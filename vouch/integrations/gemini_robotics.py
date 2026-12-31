@@ -874,6 +874,8 @@ def check_motor_command(
             replay_store=False,
             check_status=False,
             now=moment,
+            # You name this robot, so its area grant alone vouches for its key.
+            _callers_by_name=(robot,) if both else (),
         )
     except Exception:  # noqa: BLE001 - an order that cannot be read does not hold
         return MotorCheck(False, ["order_not_verified"])

@@ -583,8 +583,8 @@
         {
           "reason": "credential too large",
           "meaning": "The credential is larger than credential.maxBytes.",
-          "fix": "Send a smaller credential, or raise credential.maxBytes.",
-          "help": "The credential is larger than this server accepts. Sign a smaller one, for example under a shorter grant chain.",
+          "fix": "Send a smaller credential, or raise credential.maxBytes. A web server in front has a limit of its own, often 8 KB or 16 KB for one header, and a call under two grants is larger than that: raise large_client_header_buffers in nginx, or LimitRequestFieldSize in Apache httpd.",
+          "help": "The credential is larger than this server accepts. Sign it under a shorter grant chain, send it in the JSON body as vouchProtocol.credential if a header limit is in the way, or ask the server's owner to raise credential.maxBytes and the web server's header limit (nginx: large_client_header_buffers).",
           "code": null,
           "sources": [
             "vouch/guard/_engine.py"
@@ -1394,6 +1394,28 @@
           "sources": [
             "core/vouch-core/src/delegation.rs"
           ]
+        },
+        {
+          "reason": "delegation_key_mismatch",
+          "meaning": "A grant names a post-quantum key for its agent, and this server was given another key for the same agent.",
+          "fix": "Find out which key the agent signs with (vouch whoami --keys on its side). Correct the key pinned here, or have the grant made again with that line.",
+          "help": "A grant names one post-quantum key for its agent, and the server was given another key for the same agent. Correct the key pinned on the server, or have the grant made again with the line the agent gets from vouch whoami --keys.",
+          "code": "link_signature_invalid",
+          "sources": [
+            "core/vouch-core/src/delegatee_keys.rs"
+          ],
+          "newIn": "5.1.0"
+        },
+        {
+          "reason": "intent.delegateeKeys is for a grant to a did:key",
+          "meaning": "The signer was asked to name the post-quantum keys of an agent that is not a did:key. Such an agent publishes its keys in its DID document.",
+          "fix": "Leave delegateeKeys out of the grant.",
+          "help": "The grant names keys for an agent whose DID document already lists them. Leave delegateeKeys out of this grant and sign it again.",
+          "code": null,
+          "sources": [
+            "core/vouch-core/src/delegatee_keys.rs"
+          ],
+          "newIn": "5.1.0"
         },
         {
           "reason": "delegation_parent_mismatch",

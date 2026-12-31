@@ -71,6 +71,14 @@ export interface CredentialPassport {
    * presented as a fleet chain (`verifyDelegatedChain`).
    */
   parentGrantDigest?: string;
+  /**
+   * The DID whose grant said which post-quantum key is this agent's, when
+   * that grant is all this verifier has it from. Left out when the key was
+   * pinned, looked up or published, or none was used. Read it before you give
+   * this DID something of its own: the signer of that grant stands behind the
+   * key. New in 6.1.0.
+   */
+  keyNamedBy?: string;
 }
 
 /**

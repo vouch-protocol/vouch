@@ -39,7 +39,11 @@ public enum Telemetry {
         guard let to = hook else { return }
         var intent: [String: Any] = [:]
         if let action = action { intent["action"] = credential == nil ? "<action>" : action }
-        if let delegatee = delegatee { intent["delegatee"] = credential == nil ? "<did>" : delegatee }
+        if let delegatee = delegatee {
+            // An agent's line holds its keys after the =: a span shows the DID.
+            let shown = delegatee.split(separator: "=", omittingEmptySubsequences: false).first.map(String.init)
+            intent["delegatee"] = credential == nil ? "<did>" : shown ?? delegatee
+        }
         var request: [String: Any] = ["fn": "span", "kind": "sign", "did": did, "intent": intent]
         if let credential = credential {
             // Under VOUCH_GRANT the answer is the whole chain: the new grant is its last link.

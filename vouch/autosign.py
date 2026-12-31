@@ -44,6 +44,7 @@ import time
 import warnings
 from contextvars import ContextVar
 from typing import (
+    TYPE_CHECKING,
     Any,
     Callable,
     Dict,
@@ -81,6 +82,9 @@ from vouch.keys import (
 )
 from vouch.signer import ParentCredential, Signer
 from vouch._renamed import renamed
+
+if TYPE_CHECKING:
+    from vouch.agent import AgentIdentity
 
 logger = logging.getLogger(__name__)
 
@@ -638,7 +642,7 @@ def _saved_post_quantum_provider(
 def attach_saved_post_quantum_key(signer: Signer, did: str) -> None:
     """Let a signer made from VOUCH_KEY use its identity's saved post-quantum key.
 
-    VOUCH_KEY holds the Ed25519 key only. When the keystore holds the same
+    A bare key in VOUCH_KEY is the Ed25519 key alone. When the keystore holds the same
     identity (the same public key), unlocked, its saved ML-DSA key is used,
     so post-quantum proofs carry the same key on every run. Otherwise nothing
     changes.
@@ -1120,7 +1124,7 @@ def delegate(
     action: str,
     target: str,
     resource: str,
-    to: Optional[str] = None,
+    to: Union[None, str, "AgentIdentity"] = None,
     signer: Optional[Signer] = None,
     valid_seconds: Optional[int] = None,
     reputation_score: Optional[int] = None,
@@ -1141,7 +1145,7 @@ def delegate(
 
         grant = vouch.delegate(action="charge", target="api.bank",
                                resource="https://api.bank/invoices",
-                               to=agent.get_did(), signer=principal)
+                               to=agent.agent_line, signer=principal)
         agent_tools = sign_tools([charge_invoice], parent_credential=grant,
                               action="charge",
                               resource="https://api.bank/invoices/{invoice_id}")
@@ -1150,8 +1154,12 @@ def delegate(
     ``invoice_id`` argument). A call outside the grant is refused with
     :class:`SigningRefusedError` and does not run.
 
-    ``to`` is the delegatee's DID, and an agent can only chain under a grant
-    that names it. The grant records it as ``intent.delegatee``; the agent's
+    ``to`` is the agent the grant is for: its line
+    (:attr:`~vouch.agent.AgentIdentity.agent_line`, what ``vouch whoami
+    --keys`` prints there), the agent itself when it is in this program, or
+    its DID. With the line, the grant names the agent's post-quantum key, and
+    a server that trusts the principal needs no pin for the agent. An agent
+    can only chain under a grant that names it. The grant records it as ``intent.delegatee``; the agent's
     signer refuses a grant that names no delegatee or someone else, and a
     verifier refuses a chain whose link does not match it. A grant issued
     without ``to`` is a plain credential that nobody can delegate under.
@@ -1191,7 +1199,7 @@ def delegate(
       boss = AgentIdentity(persist=False)
       helper = AgentIdentity(persist=False)
       grant = delegate(action="read", target="reports-api", resource="reports",
-                       to=helper.did, signer=boss.signer, valid_seconds=3600)
+                       to=helper, signer=boss.signer, valid_seconds=3600)
       print(grant["credentialSubject"]["intent"]["delegatee"] == helper.did)  # True
       ```
     """
@@ -1211,7 +1219,9 @@ def delegate(
 
     intent: Dict[str, Any] = {"action": action, "target": target, "resource": resource}
     if to:
-        intent["delegatee"] = to
+        from vouch.delegation.grants import delegatee_members
+
+        intent.update(delegatee_members(to))
     if grant_policy is not None:
         intent["policy"] = grant_policy
     return under.grant(

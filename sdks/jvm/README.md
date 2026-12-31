@@ -59,13 +59,13 @@ public class Delegate {
         String signed = boss.sign("read", "crm", "customers/7");
         System.out.println(boss.verify(signed));   // true
 
-        // give the helper part of your permission; the helper signs under it
-        String grant = boss.delegate(helper.did(), "read", "crm", "customers");
+        // give the helper part of your permission; the helper signs under it. Its line
+        // holds its DID and its ML-DSA key, so nobody has to pin that key
+        String grant = boss.delegate(helper.agentLine(), "read", "crm", "customers");
         String underGrant = helper.sign("read", "crm", "customers/7",
             new AgentIdentity.SignOptions().parentCredential(grant));
 
-        // check it, naming who may start the chain; the helper's ML-DSA key is pinned first
-        boss.trust(helper.did(), helper.publicKeyB64(), helper.mldsaPublicKeyB64());
+        // check it, naming who may start the chain
         VerifyOutcome outcome = boss.verifyWithOptions(underGrant,
             new AgentIdentity.AgentVerifyOptions().trustedRoot(boss.did()).expectedResource("customers/7"));
         System.out.println(outcome.valid() ? "yes" : outcome.reason());
@@ -131,7 +131,7 @@ public class GuardACall {
 
 `run` calls your function only when the guard says yes. Otherwise it throws `RefusedException`, and its `help()` says what the caller can do next. Use `check` to get the `Decision` itself. For an MCP server, `checkToolCall(paramsJson, "customers/{id}")` takes the `params` of a `tools/call`, and the tool should run with the `arguments()` of its decision.
 
-`trustKey(did, ed25519Multikey, mldsaMultikey)` pins a DID's keys, or `trustKey(identity)` for an identity you hold. The guard needs a did:key signer's ML-DSA key pinned to check its post-quantum proof. A DID's keys are pinned once. To accept callers who hold a grant from you, name yourself with `trustedRoot(boss.did())` and pin your keys and theirs.
+`trustKey(did, ed25519Multikey, mldsaMultikey)` pins a DID's keys, or `trustKey(identity)` for an identity you hold. The guard needs a did:key signer's ML-DSA key pinned to check its post-quantum proof. A DID's keys are pinned once. To accept callers who hold a grant from you, name yourself with `trustedRoot(boss.did())` and pin your own keys. A grant made with `helper.agentLine()` names the helper's keys, so they need no pin.
 
 A guard remembers used credentials in memory. If you run several servers, give them one store that they share: `new Guard(policy, new Guard.Options().replayStore(...))`. Anything that goes wrong is a no.
 
@@ -155,7 +155,7 @@ AgentIdentity agent = AgentIdentity.create((String) null);
 MemoryJobStore store = new MemoryJobStore();
 
 String card = owner.jobCard("Look up 20 customers", new AgentIdentity.JobCardOptions()
-        .to(agent.did())
+        .to(agent.agentLine())
         .tools("[{\"name\":\"crm_lookup\",\"arguments\":[\"customer_id\"]}]")
         .target("acme-dev")
         .store(store)
@@ -181,7 +181,7 @@ String request = helper.signCall("crm_lookup", "{\"customer_id\":\"C1\"}");
 Decision d = gate.checkCall(request);                                  // run the tool with d.arguments()
 ```
 
-- A helper's grant and its calls carry the Ed25519 proof alone by default. A helper is made while the job runs, so no guard can pin its ML-DSA key. The guard lets these calls through under its default policy when it pins the card's owner with both keys in `trust.keys`, and the card itself still needs both proofs. Use `.postQuantum(true)` on `HelperOptions` or `SignCallOptions` for an agent whose ML-DSA key the guard pins: a pinned key always needs its proof.
+- A helper's grant and its calls carry both signatures, Ed25519 and ML-DSA. A helper gets both keys when it is made, and its grant names them. The job card names the lead's keys when you make it for `agent.agentLine()`. So a guard has to know one thing: the owner's two keys, in `trust.keys`. A card for a DID alone, or a helper made with 5.0.0, names no second key: the guard refuses its calls, and its log says what to make again. To take one signature instead, set `requirePostQuantum` to false in the policy's `credential`, make the card for the DID alone, and use `.postQuantum(false)` on `HelperOptions` and `SignCallOptions`.
 
 - A helper may do only what the agent may, and only the tools named. Its calls count against the card's limits with the whole family's. A helper makes helpers of its own the same way, with no card given.
 - The agent keeps the card you gave it once, so its next `helper` and `signCall` need no card.
@@ -214,6 +214,7 @@ new HttpRoute("charge").amount("body:total");
 
 A few things to know:
 
+- Many servers stop a header at 8 KB, and a credential can be larger. So a request with a JSON body can carry it there, as `{"vouchProtocol": {"credential": {...}}, ...}`, with `livePass` and `sessionProof` beside it (new in 5.1.0). The credential then names the URL and `#sha256:` with the SHA-256 of the other members in canonical form (RFC 8785). A request that uses the body and a header is refused. On a route with its own `resource` or with `bindBody` off, the signature does not cover the body, so the guard does not look in it, and `lookedInBody()` in the answer is false: use nothing from `vouchProtocol` there. Set `.bodyCredential(true)` to take a credential from the body there too. The guard then refuses a body it cannot read whole as JSON.
 - `target` is the whole path the client asked for. In a servlet, take it from `getRequestURI()`. A router that takes a prefix off, such as `/admin`, still counts: a credential for `/x` does not open `/admin/x`.
 - `path:total` is a path parameter you gave with `param`, and `body:total` is a member of the JSON body. Write the place your handler reads. Plain `total` works too, and the guard then looks in the path, then in the JSON body, or in the query on a `GET`. When it reads the amount outside the path, it logs once what to write. For the query, write `query:total`, and read it from `getQueryString()`. `getParameter` looks into a form too. A request that also says the amount somewhere else, or under a name such as `Total`, `[total]` or `order.total`, is refused.
 - Beside an amount in the URL, a body the guard cannot look into, such as an upload, is refused. Call `bodyHasNoAmount(true)` when the handler never takes the amount from the body.
@@ -449,14 +450,14 @@ AgentIdentity helper = AgentIdentity.create((String) null);
 String payment = boss.sign("pay", "billing", "invoices/42",
     new AgentIdentity.SignOptions().amount(25).validSeconds(60));
 
-// give a helper part of your permission; the helper signs under it
-String grant = boss.delegate(helper.did(), "read", "crm", "customers",
+// give a helper part of your permission; the helper signs under it. Its line
+// holds its DID and its ML-DSA key, so nobody has to pin that key
+String grant = boss.delegate(helper.agentLine(), "read", "crm", "customers",
     new AgentIdentity.DelegateOptions().validSeconds(600));
 String underGrant = helper.sign("read", "crm", "customers/7",
     new AgentIdentity.SignOptions().parentCredential(grant));
 
-// check it, naming who may start the chain; the helper's ML-DSA key is pinned first
-boss.trust(helper.did(), helper.publicKeyB64(), helper.mldsaPublicKeyB64());
+// check it, naming who may start the chain
 VerifyOutcome outcome = boss.verifyWithOptions(underGrant,
     new AgentIdentity.AgentVerifyOptions().trustedRoot(boss.did()).expectedResource("customers/7"));
 
@@ -801,11 +802,11 @@ AgentIdentity helper = AgentIdentity.create((String) null);
 
 Rules limited = new Rules().target("crm").trustedRoot(boss.did())
     .section("credential", Map.of("maxGrantLifetime", "1h"))
-    .trustKey(boss).trustKey(helper)
+    .trustKey(boss)
     .allow("read", "customers/**", new Rules.Allow().except("customers/vip/**"));
 Guard door = new Guard(limited);
 
-String shortGrant = boss.delegate(helper.did(), "read", "crm", "customers",
+String shortGrant = boss.delegate(helper.agentLine(), "read", "crm", "customers",
     new AgentIdentity.DelegateOptions().validSeconds(600));
 
 for (String name : List.of("customers/7", "customers/vip/1")) {

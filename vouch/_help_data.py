@@ -125,7 +125,7 @@ REASONS = {
     "there is no credential to verify": "Nothing was given to check. Pass the credential to verify.",
     "validity window is malformed": "The credential's start or end time cannot be read. Sign it again with a current Vouch Protocol SDK.",
     "the policy does not trust this issuer": "The policy does not trust the identity that signed this credential. Get a credential from someone the policy already trusts, or ask the policy's owner to decide whether to trust this issuer.",
-    "credential too large": "The credential is larger than this server accepts. Sign a smaller one, for example under a shorter grant chain.",
+    "credential too large": "The credential is larger than this server accepts. Sign it under a shorter grant chain, send it in the JSON body as vouchProtocol.credential if a header limit is in the way, or ask the server's owner to raise credential.maxBytes and the web server's header limit (nginx: large_client_header_buffers).",
     "the public key given is not the key the policy pins for this issuer": "The key passed in is not the key the policy records for this issuer. Use the key the policy records, or leave the key out.",
     "credential lifetime is longer than the policy's credential.maxLifetime": "The credential stays valid for longer than the policy allows. Sign again with a shorter lifetime.",
     "intent.resource is empty or unspecified (checks.requireResource)": "The policy needs every credential to name its resource, and this one does not. Sign again with the resource the call acts on.",
@@ -254,6 +254,8 @@ REASONS = {
     "delegation_signature_invalid": "A grant's signature does not match the grant. Use each grant exactly as it was issued.",
     "delegation_issuer_key_unresolved": "No key was found for the signer of a grant in the chain, so it cannot be checked. Let the verifier look up that signer's identity document, or pass its key from a source you trust.",
     "delegation_link_tampered": "A step in the chain does not match its grant, so the grant was changed or swapped. Rebuild the chain from the grants exactly as they were issued.",
+    "intent.delegateeKeys is for a grant to a did:key": "The grant names keys for an agent whose DID document already lists them. Leave delegateeKeys out of this grant and sign it again.",
+    "delegation_key_mismatch": "A grant names one post-quantum key for its agent, and the server was given another key for the same agent. Correct the key pinned on the server, or have the grant made again with the line the agent gets from vouch whoami --keys.",
     "delegation_no_delegatee": "A grant in the chain does not say whom it is for, so it hands authority to no one. Ask for a grant that names its holder, such as one made with vouch delegate --to.",
     "delegation_subject_mismatch": "A step in the chain names a different holder from the one its grant names. Rebuild the chain from the grants exactly as they were issued.",
     "delegation_expired": "A grant in the chain has expired. Ask whoever gave it for a new grant, and sign under that.",
@@ -630,12 +632,23 @@ TEMPLATES = (
 )
 
 DETAILS = {
+    "no credential": (
+        {
+            "the guard does not look for a credential in the body on this route": "No credential came in a header, and this route does not take one from the body. Send it in the header, or ask the server's owner to turn on the body credential option for this route.",
+        },
+        (
+        ),
+    ),
     "credential not readable": (
         {
             "not valid JSON": "The credential is not valid JSON. Send it exactly as the signer gave it, with no character changed.",
             "nested too deeply": "The credential nests more levels than any real credential does. Send the credential the signer gave you, unchanged.",
             "credential must be a JSON object": "The credential is JSON, but not one object. Send the whole credential object the signer gave you.",
-            "credential too large": "The credential is larger than this server accepts. Sign a smaller one, for example under a shorter grant chain.",
+            "vouchProtocol in the body holds credential, livePass and sessionProof, each a JSON object": "The body has a vouchProtocol member that this server cannot use. Put the credential in it as an object, not as text, with nothing else beside a live pass and a session proof.",
+            "a body that carries vouchProtocol must be plain JSON, with each name once and each whole number within 64 bits": "The body can be read in more than one way, so its signature proves nothing. Send plain JSON with each name once, and write a very large number as text.",
+            "the request carries vouchProtocol in its body and a Vouch Protocol header too: send one of them": "The request says who is calling in two places. Put the credential, the live pass and the session proof all in the body, or all in headers.",
+            "this route also takes a credential from the body, so the body must be plain JSON in UTF-8": "This route may find the credential in the body, so the server has to read the whole body. Send it as plain JSON in UTF-8, not packed and not as a form or a file.",
+            "credential too large": "The credential is larger than this server accepts. Sign it under a shorter grant chain, send it in the JSON body as vouchProtocol.credential if a header limit is in the way, or ask the server's owner to raise credential.maxBytes and the web server's header limit (nginx: large_client_header_buffers).",
             "an address in the card is not a plain https address": "An address in the agent card is not a plain https address. Ask the agent's owner to write each address as https, a host and a path, and to sign the card again.",
         },
         (
@@ -852,6 +865,8 @@ GROUPS = (
     ("no-post-quantum-key", "This identity has no post-quantum key, so it cannot add the post-quantum signature that every credential carries by default. Add one with vouch init --add-post-quantum-key (add_post_quantum_key() in code), or sign with post_quantum=False to use the standard key alone.", (), ("holds no post-quantum key", ), ()),
     ("key-held-elsewhere", "This identity's key is kept in a key service, which signs with the standard key alone. Sign with post_quantum=False, and have the verifier accept it with require_post_quantum=False.", (), ("is held elsewhere, so this identity signs with the Ed25519 key alone", "a key held elsewhere signs with the Ed25519 key alone", ), ()),
     ("post-quantum-option", "The post_quantum option takes True or False. True signs with the standard and post-quantum keys, and False with the standard key alone.", (), ("post_quantum is True or False", ), ()),
+    ("agent-line", "This needs the line that holds the name and every public key of one identity. Run vouch whoami --keys where that identity is, save what it prints as agent.txt, bring the file here, and give its name in this command.", (), ("does not hold one identity's line", "Make it where that identity is: vouch whoami --keys", "a line from vouch whoami --keys", "a key in the line is not a post-quantum key", ), ()),
+    ("grant-not-confirmed", "This grant was not blocked, because its signature could not be checked. Give the file that holds the whole chain of grants, or block the agent by its name with the command shown above.", (), ("could not be confirmed as its issuer signed it", ), ()),
     ("mldsa-key-pin", "This post-quantum key cannot be pinned as given. Pass the signer's name, an equals sign and the key that vouch whoami --mldsa-key prints, for a signer under a trusted root.", ("Error: --mldsa-key ", ), ("a did:web or did:webvh lists its ML-DSA key in its DID document", "would let it call on its own, because", "pins another Ed25519 key for", ), ()),
     ("bad-arguments", "The command was given an option or argument it does not know, or is missing one. Run it again with --help to see what it takes.", ("usage: ", "error: unrecognized arguments", "error: the following arguments are required", "error: argument ", "flag provided but not defined", ), (), (2, )),
     ("no-identity", "There is no identity on this computer to sign with. Run vouch init to make one, or name a key with --key.", ("No identity found", "no identity is saved", "no signing key found", "no signing key for ", "Error: no Vouch identity configured", ), (), ()),
@@ -944,6 +959,7 @@ CODES = {
     "delegation_signature_invalid": "link_signature_invalid",
     "delegation_issuer_key_unresolved": "link_signature_invalid",
     "delegation_link_tampered": "delegation_parent_mismatch",
+    "delegation_key_mismatch": "link_signature_invalid",
     "delegation_no_delegatee": "malformed_delegation",
     "delegation_subject_mismatch": "subject_issuer_mismatch",
     "delegation_expired": "outside_validity_window",

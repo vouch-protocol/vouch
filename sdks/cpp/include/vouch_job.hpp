@@ -196,6 +196,26 @@ inline std::string job_pass_context(const std::string& credential_json) {
   return found == nullptr || found->is_null() ? std::string() : found->dump();
 }
 
+// The post-quantum keys of the vitals service that `card_json` is counted at, as
+// JSON: {"vitals", "keys", "namedBy"}, or {"problem": "job_vitals_key_mismatch"}
+// when the card names another key than the one you gave. Then refuse the call.
+//
+// Give it a job card that you have verified. A key you give stands first. A key
+// the card names counts only when its owner signed the card with an ML-DSA key
+// you already had: `owner_mldsa_public_key`, as a Multikey (empty: none). Take
+// no key for the service from anywhere else: not from a pass, not from its own
+// answers. `given_json` holds the keys you have for the service itself
+// ({"mldsa", "slhdsa128"}, one or both; empty: none).
+inline std::string job_vitals_keys(const std::string& card_json,
+                                   const std::string& owner_mldsa_public_key = std::string(),
+                                   const std::string& given_json = std::string()) {
+  detail::Json request = detail::Json::object();
+  request.set("card", detail::parsed(card_json, "the card"));
+  if (!owner_mldsa_public_key.empty()) request.set("ownerMldsaPublicKey", detail::Json::text(owner_mldsa_public_key));
+  if (!given_json.empty()) request.set("given", detail::parsed(given_json, "the given keys"));
+  return detail::ask("job.vitalsKeys", std::move(request)).dump();
+}
+
 // The session proof (JSON) of `call_json`, the signed call credential, by the
 // session key with this 32-byte Ed25519 seed, made at `created` (a protocol
 // time; empty: now). Throws VouchError when the seed is not 32 bytes.
@@ -670,7 +690,10 @@ class FileJobStore : public JobStore {
 
 // What AgentIdentity::job_card needs to know.
 struct JobCardOptions {
-  std::string to;          // the agent's DID
+  // The agent's line (agent_line(), or what `vouch whoami --keys` prints). The
+  // card then names its ML-DSA key, so no guard has to pin it. A DID alone
+  // works too: a guard must then have that key.
+  std::string to;
   std::string tools_json;  // the agent's tools, as a JSON list: [{"name", "label"?, "group"?, "arguments"?, "hints"?}]
   std::string target;      // the guard's target
   // The counter. Give the guard the same one (GuardOptions::job_store).

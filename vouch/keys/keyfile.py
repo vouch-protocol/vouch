@@ -555,22 +555,16 @@ def from_pem(pem: str, did: Optional[str] = None) -> KeyFile:
     return KeyFile(did=chosen, ed25519_seed=seed)
 
 
-def to_key_pair(keys: KeyFile) -> Any:
-    """The `vouch.keys.KeyPair` for a key file, the form `vouch.Signer` and the
-    keystore take."""
-    from vouch.keys import (
-        MLDSA_KEY_ID,
-        SLHDSA128,
-        SLHDSA128_KEY_ID,
-        KeyPair,
-        StoredKey,
-        _ed25519_jwk_pair,
-    )
+def further_keys(
+    mldsa: Optional[Tuple[bytes, bytes]], slhdsa128: Optional[Tuple[bytes, bytes]]
+) -> List[Any]:
+    """The `additional_keys` of a `vouch.keys.KeyPair` for the post-quantum
+    keys of a key file, each raw (public, secret) bytes or None."""
+    from vouch.keys import MLDSA_KEY_ID, SLHDSA128, SLHDSA128_KEY_ID, StoredKey
 
-    private_jwk, public_jwk = _ed25519_jwk_pair(keys.ed25519_seed)
     rows = []
-    if keys.mldsa is not None:
-        public, secret = keys.mldsa
+    if mldsa is not None:
+        public, secret = mldsa
         rows.append(
             StoredKey(
                 id=MLDSA_KEY_ID,
@@ -579,8 +573,8 @@ def to_key_pair(keys: KeyFile) -> Any:
                 private_key=secret,
             )
         )
-    if keys.slhdsa128 is not None:
-        public, secret = keys.slhdsa128
+    if slhdsa128 is not None:
+        public, secret = slhdsa128
         rows.append(
             StoredKey(
                 id=SLHDSA128_KEY_ID,
@@ -589,6 +583,18 @@ def to_key_pair(keys: KeyFile) -> Any:
                 private_key=secret,
             )
         )
+    return rows
+
+
+def to_key_pair(keys: KeyFile) -> Any:
+    """The `vouch.keys.KeyPair` for a key file, the form `vouch.Signer` and the
+    keystore take."""
+    from vouch.keys import KeyPair, _ed25519_jwk_pair
+
+    private_jwk, public_jwk = _ed25519_jwk_pair(keys.ed25519_seed)
     return KeyPair(
-        private_key_jwk=private_jwk, public_key_jwk=public_jwk, did=keys.did, additional_keys=rows
+        private_key_jwk=private_jwk,
+        public_key_jwk=public_jwk,
+        did=keys.did,
+        additional_keys=further_keys(keys.mldsa, keys.slhdsa128),
     )

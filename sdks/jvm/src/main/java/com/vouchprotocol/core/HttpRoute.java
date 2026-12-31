@@ -12,6 +12,7 @@ public final class HttpRoute {
     String amount;
     boolean bindBody = true;
     boolean bodyHasNoAmount;
+    boolean bodyCredential;
     boolean pathOnly;
     String header = "Vouch-Credential";
     String livePassHeader = "Vouch-Live-Pass";
@@ -66,6 +67,16 @@ public final class HttpRoute {
      */
     public HttpRoute bodyHasNoAmount(boolean none) {
         bodyHasNoAmount = none;
+        return this;
+    }
+
+    /**
+     * Whether a route with a {@link #resource} of its own, or with {@link #bindBody} off, takes a credential from the
+     * JSON body too, as any other route does. The guard then reads every body to its end, and refuses one that is not
+     * plain JSON or is over the limit, a body sent with a GET, and a request that uses both places (new in 5.1.0).
+     */
+    public HttpRoute bodyCredential(boolean take) {
+        bodyCredential = take;
         return this;
     }
 

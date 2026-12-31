@@ -553,6 +553,12 @@ export class Signer {
     if (opts.parentCredential !== undefined && opts.parentCredential !== null) {
       request.parentCredential = plainParent(opts.parentCredential);
       Object.assign(request, await knownGrantKeys(request.parentCredential, opts));
+      if (this.hasMLDSAKey()) {
+        // A grant that names another key for this signer is no use to it: said
+        // here, before any server has to refuse the call.
+        const known = request.mldsaKeys as Record<string, unknown> | undefined;
+        request.mldsaKeys = { ...known, [this.did]: this.publicKeyMLDSAMultikey() };
+      }
     }
     return request;
   }

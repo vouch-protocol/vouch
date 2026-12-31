@@ -332,6 +332,7 @@ export function record(recording: Recording, decision: Decided, call: Called, no
             [
               ['issuer', text(passport.issuer)],
               ['credentialId', text(passport.credentialId)],
+              ['keyNamedBy', text(passport.keyNamedBy)],
             ].filter(([, value]) => value !== null),
           )
         : null;

@@ -24,11 +24,9 @@ def serve(owner_did: str, owner_mldsa: str, store: Any = None) -> ThreadingHTTPS
     Without one, each call is counted at the store its card names, in
     ``$VOUCH_DIR/jobs`` (the tests and the how-to set VOUCH_DIR to a
     temporary folder first)."""
-    # The agent is a did:key that `vouch job` made just now, and a did:key
-    # names only its Ed25519 key, so no guard can know its ML-DSA key. Its
-    # calls are signed with Ed25519 alone. The guard keeps the post-quantum
-    # default and pins the owner with both keys: under that owner's card,
-    # with both proofs, the agent's Ed25519 calls are then let through.
+    # Only the owner is pinned, with both keys. The agent is a did:key that
+    # `vouch job` made just now: the owner's card names its ML-DSA key, so its
+    # calls carry both signatures and need no pin.
     rules = Rules(target="acme-dev", roots=[owner_did]).trust_key(
         owner_did, owner_did[len("did:key:") :], owner_mldsa
     )

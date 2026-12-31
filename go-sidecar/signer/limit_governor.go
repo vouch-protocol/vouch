@@ -345,7 +345,7 @@ type CompileTaskOptions struct {
 	Tools        any
 	Assignment   map[string]any
 	Standing     any
-	Worker       string
+	Worker       string // its DID, or its line (AgentIdentity.AgentLine), which also names its post-quantum key
 	Target       string
 	ValidSeconds int64  // 0 keeps the default
 	WorkerEpoch  *int64 // nil for none
@@ -566,7 +566,9 @@ func (t *TaskGrantGuard) Check(credential any, tool string, arguments any) TaskD
 	if first["next"] != "call" || !ok {
 		return TaskDecision{GuardDecision: t.guard.refuseBefore(answeredTask(first["answer"]), GuardCall{Action: tool})}
 	}
-	call := GuardCall{Action: tool, Resource: resource}
+	// A task grant counts for who signed it, so the guard checks the governor
+	// with a key it knows, wherever in the chain it stands.
+	call := GuardCall{Action: tool, Resource: resource, CallersByName: []string{t.opts.GovernorDID}}
 	call.logArgs, _ = first["logArgs"].(string)
 	call.then = func(allowed GuardDecision) *GuardDecision {
 		refusal := t.refusal(text, tool, args)

@@ -49,6 +49,11 @@ type CredentialPassport struct {
 	// (VerifyDelegatedChain). A verify command or tool shows SubGrantNote for
 	// it.
 	ParentGrantDigest string `json:"parentGrantDigest,omitempty"`
+
+	// KeyNamedBy is the DID whose grant names the issuer's post-quantum key,
+	// when you have that key from a grant alone, else "". You then have its
+	// word that this key is the issuer's.
+	KeyNamedBy string `json:"keyNamedBy,omitempty"`
 }
 
 // Action returns intent["action"] as a string, or "" if absent.
@@ -226,7 +231,11 @@ type verifyConfig struct {
 	// listEnds, when set, is filled with the last moment each status list
 	// used still counts (statusEnds), for a caller with more steps to run.
 	listEnds map[string]time.Time
-	err      error
+	// callersByName are the signers that whoever asks names itself, so a key
+	// that only a grant further down names does not count for them. nil is
+	// nobody: a check with no policy. The core is always told.
+	callersByName []string
+	err           error
 }
 
 // nameRoots records the DIDs a chain may start from. Naming none still
@@ -1003,6 +1012,7 @@ func verifyCredentialCfg(credential map[string]any, cfg verifyConfig) (bool, *Cr
 		"now":                    formatProtocolTime(now),
 		"clockSkewSeconds":       cfg.skew,
 		"requirePostQuantum":     cfg.requirePQ,
+		"callersByName":          append([]string{}, cfg.callersByName...),
 		"checkStatus":            cfg.statusFetch != nil,
 		"maxReplayWindowSeconds": math.Ceil(maxWindow.Seconds()),
 	}
@@ -1390,6 +1400,7 @@ func passportFrom(raw json.RawMessage, credential map[string]any) (*CredentialPa
 		ReputationScore *int             `json:"reputationScore"`
 		DelegationChain []DelegationLink `json:"delegationChain"`
 		ParentGrant     *string          `json:"parentGrantDigest"`
+		KeyNamedBy      string           `json:"keyNamedBy"`
 	}
 	if err := json.Unmarshal(raw, &p); err != nil {
 		return nil, err
@@ -1409,6 +1420,7 @@ func passportFrom(raw json.RawMessage, credential map[string]any) (*CredentialPa
 		ReputationScore: p.ReputationScore,
 		DelegationChain: p.DelegationChain,
 		RawCredential:   credential,
+		KeyNamedBy:      p.KeyNamedBy,
 	}
 	if len(passport.DelegationChain) == 0 {
 		passport.DelegationChain = nil

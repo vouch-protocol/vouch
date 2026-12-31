@@ -40,6 +40,7 @@ public final class HttpGuard {
         Objects.requireNonNull(call, "call");
         Objects.requireNonNull(route, "route");
         byte[][] read = {null};
+        boolean[] looked = {false};
         GuardNative.Core[] used = {null};
         int query = call.target.indexOf('?');
         String logResource = call.method + " " + (query < 0 ? call.target : call.target.substring(0, query));
@@ -54,6 +55,7 @@ public final class HttpGuard {
                             LOGGER.log(Level.WARNING, "Vouch Protocol: {0}", advice);
                         }
                     }
+                    looked[0] = Boolean.TRUE.equals(asked.get("lookedInBody"));
                     return asked;
                 }
                 int limit = ((Number) asked.get("limit")).intValue();
@@ -70,7 +72,7 @@ public final class HttpGuard {
             throw new IllegalStateException("the core asked for the body twice");
         });
         if (decision.allowed()) {
-            return new HttpDecision(decision, 200, "", "", read[0]);
+            return new HttpDecision(decision, 200, "", "", read[0], looked[0]);
         }
         try {
             Map<String, Object> said = new LinkedHashMap<>();
@@ -82,9 +84,10 @@ public final class HttpGuard {
             request.put("action", route.action);
             Map<String, Object> answer = GuardNative.ask(used[0]::guardRules, request);
             return new HttpDecision(decision, ((Number) answer.get("status")).intValue(),
-                    (String) answer.get("contentType"), (String) answer.get("body"), read[0]);
+                    (String) answer.get("contentType"), (String) answer.get("body"), read[0], looked[0]);
         } catch (Exception e) {
-            return new HttpDecision(decision, 403, "application/json", "{\"error\":\"refused\"}", read[0]);
+            return new HttpDecision(decision, 403, "application/json", "{\"error\":\"refused\"}", read[0],
+                    looked[0]);
         }
     }
 
@@ -109,6 +112,7 @@ public final class HttpGuard {
         asked.put("bindBody", route.bindBody);
         asked.put("amount", route.amount);
         asked.put("bodyHasNoAmount", route.bodyHasNoAmount);
+        asked.put("bodyCredential", route.bodyCredential);
         asked.put("amountLine", ".amount(\"{}\")");
         asked.put("overPath", route.pathOnly ? Collections.emptyList() : Arrays.asList("form", "query"));
         asked.put("header", route.header);

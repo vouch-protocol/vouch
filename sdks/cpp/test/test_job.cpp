@@ -405,14 +405,12 @@ struct Family {
   std::string card, card_id;
   std::unique_ptr<vouch::Guard> guard;
 
-  // With helpers, the guard pins the owner alone, under the default policy: a
-  // helper's key is made while the job runs, so no policy can pin its ML-DSA
-  // key beforehand, and its calls are let through with Ed25519 alone under the
-  // card of a pinned owner. The lead is not pinned, so it signs with Ed25519
-  // alone too, as a helper does by default.
+  // The card names the lead's ML-DSA key, and each helper's grant names the
+  // helper's, so the owner's keys are all a guard has to pin. Without helpers it
+  // pins the lead's too.
   explicit Family(bool with_store = true, const Json& audit = Json::boolean(false), bool helpers = false) {
     vouch::JobCardOptions options;
-    options.to = agent.did();
+    options.to = agent.agent_line();
     options.tools_json = kTools;
     options.target = "files";
     options.store = store;
@@ -863,21 +861,21 @@ static size_t proof_count(const Json& document) {
   return proof.is_list() ? proof.as_list().size() : 1;
 }
 
-static void helper_and_sign_call_sign_with_ed25519_alone_unless_told_otherwise() {
+static void helper_and_sign_call_sign_with_both_keys_unless_told_otherwise() {
   for (const bool post_quantum : {false, true}) {
     Family f;
     vouch::HelperOptions under;
     under.parent_credential = f.card;
     vouch::SignCallOptions call;
-    if (post_quantum) {
-      under.post_quantum = true;
-      call.post_quantum = true;
+    if (!post_quantum) {
+      under.post_quantum = false;
+      call.post_quantum = false;
     }
     const vouch::AgentIdentity helper = f.agent.helper({"crm_lookup"}, under);
     const Json credential =
         Json::parse(helper.sign_call("crm_lookup", R"({"customer_id": "C1"})", call)).at("credential");
     const size_t want = post_quantum ? 2 : 1;
-    const std::string how = post_quantum ? "with post_quantum true" : "by default";
+    const std::string how = post_quantum ? "by default" : "with post_quantum false";
     check(proof_count(credential) == want, "a signed call carries " + std::to_string(want) + " proofs " + how);
     const Json& links = credential.at("credentialSubject").at("delegationChain");
     check(proof_count(links.as_list().back().at("parentCredential")) == want,
@@ -885,53 +883,44 @@ static void helper_and_sign_call_sign_with_ed25519_alone_unless_told_otherwise()
   }
 }
 
-// Under the default policy, with only the owner pinned with both keys, a
-// helper's call under the owner's card runs. An Ed25519-only call under no
-// card, from a trusted did:key root with no ML-DSA pin, is refused, and so is
-// the helper's call when the guard does not pin the owner.
-static void helpers_work_under_the_default_policy_and_nothing_else_is_eased() {
-  Family f;
-  // A root of its own, with both keys, that signs under no card.
-  const vouch::AgentIdentity root = new_agent();
-  const auto guard_with = [&](const std::string& keys) {
-    Json policy = Json::parse(R"({"version": 1, "target": "files", "audit": false, "checks": {"revocation": false},
-      "rules": [{"did": "*", "allow": [{"action": "*", "target": "*", "resource": "**"}]}]})");
-    Json trust = Json::object();
-    Json roots = Json::array();
-    roots.push(Json::text(f.owner.did()));
-    roots.push(Json::text(root.did()));
-    trust.set("roots", roots);
-    trust.set("keys", Json::parse(keys));
-    policy.set("trust", trust);
-    vouch::GuardOptions options;
-    options.replay_store = std::make_shared<vouch::MemoryReplayStore>();
-    options.job_store = f.store;
-    return std::make_unique<vouch::Guard>(vouch::Policy::from_json(policy.dump()), options);
-  };
-  const std::unique_ptr<vouch::Guard> guard = guard_with(pinned_keys({&f.owner}));
+// Under the default policy, with only the owner pinned, the calls of the lead, a
+// helper and a helper's helper run with both signatures. A call or a grant with
+// one is refused, and the log says what to do.
+static void the_default_policy_asks_for_both_signatures() {
+  Family f(true, Json::boolean(false), true);
+  const std::string args = R"({"customer_id": "C1"})";
   vouch::HelperOptions under;
   under.parent_credential = f.card;
+  vouch::SignCallOptions one;
+  one.post_quantum = false;
+  const std::string asks = "this policy asks for two signatures, Ed25519 and ML-DSA, and ";
+  const auto refused = [&](const vouch::Decision& d, const std::string& note, const std::string& what) {
+    check(!d.allowed() && d.note().rfind(note, 0) == 0, what + ": " + d.note());
+  };
   const vouch::AgentIdentity helper = f.agent.helper({"crm_lookup"}, under);
-  const vouch::Decision allowed = guard->check_call(helper.sign_call("crm_lookup", R"({"customer_id": "C1"})"));
-  check(allowed.allowed(), "a helper's call runs under the default policy: " + allowed.reason() + " " + allowed.detail());
-  check(allowed.note() == "the call under the job card is signed with Ed25519 alone",
-        "the log says the call is signed with Ed25519 alone: " + allowed.note());
-  // An Ed25519-only call under no card, from a trusted did:key root with no
-  // ML-DSA pin: refused.
-  vouch::SignOptions alone;
-  alone.post_quantum = false;
-  const std::string plain = root.sign("crm_lookup", "files", "db:customers", alone);
-  check(!guard->check(plain, vouch::Call("crm_lookup", "db:customers")).allowed(),
-        "an Ed25519-only call under no card is refused");
-  // Signed with both keys and the root pinned, the same call runs: the rule
-  // above is what refused it.
-  const std::string dual = root.sign("crm_lookup", "files", "db:customers");
-  const vouch::Decision both =
-      guard_with(pinned_keys({&f.owner, &root}))->check(dual, vouch::Call("crm_lookup", "db:customers"));
-  check(both.allowed(), "a call with both proofs from a pinned root runs: " + both.reason() + " " + both.detail());
-  // The same helper's call, when the guard does not pin the owner.
-  check(!guard_with("{}")->check_call(helper.sign_call("crm_lookup", R"({"customer_id": "C2"})")).allowed(),
-        "a helper's call is refused when the guard does not pin the owner");
+  const vouch::AgentIdentity below = helper.helper({"crm_lookup"});
+  for (const vouch::AgentIdentity* agent : {&f.agent, &helper, &below}) {
+    const vouch::Decision d = f.guard->check_call(agent->sign_call("crm_lookup", args));
+    check(d.allowed() && d.note().empty(), "a call with both signatures runs: " + d.reason() + " " + d.note());
+  }
+  refused(f.guard->check_call(helper.sign_call("crm_lookup", args, one)), asks + "the call", "a call with one signature");
+  under.post_quantum = false;
+  const vouch::AgentIdentity old = f.agent.helper({"crm_lookup"}, under);
+  refused(f.guard->check_call(old.sign_call("crm_lookup", args)), asks + "a grant in its chain",
+          "a helper's grant with one signature");
+
+  // A card for a DID alone names no key.
+  const vouch::AgentIdentity lead = new_agent();
+  vouch::JobCardOptions options;
+  options.to = lead.did();
+  options.tools_json = kTools;
+  options.target = "files";
+  options.store = f.store;
+  options.approve = [](const std::string&, const std::string&) { return true; };
+  vouch::SignCallOptions with;
+  with.parent_credential = f.owner.job_card(kPrompt, options);
+  refused(f.guard->check_call(lead.sign_call("crm_lookup", args, with)),
+          "a grant does not name the ML-DSA key of " + lead.did(), "a card that names no key");
 }
 
 // helper, sign_call and check_call: a lead makes a helper under its card, the
@@ -1051,7 +1040,6 @@ static void helper_signs_calls_the_guard_checks() {
   // make a helper there, and never another copy.
   const std::string resource = "job:" + f.card_id;
   vouch::ReplicaOptions replica;
-  replica.post_quantum = false;
   std::pair<vouch::AgentIdentity, std::string> made =
       helper.issue_replica("crm_lookup", "files", resource, replica);
   const vouch::AgentIdentity& copy = made.first;
@@ -1090,19 +1078,15 @@ static void check_call_takes_the_live_pass() {
   options.replay_store = std::make_shared<vouch::MemoryReplayStore>();
   options.job_store = f.store;
   const vouch::Guard guard(vouch::Policy::from_json(policy.dump()), options);
-  // The lead is pinned with both keys, so it signs with both.
   vouch::SignCallOptions card;
   card.parent_credential = f.card;
-  card.post_quantum = true;
-  vouch::SignCallOptions both;
-  both.post_quantum = true;
   const vouch::Decision none = guard.check_call(f.agent.sign_call("crm_lookup", R"({"customer_id": "C1"})", card));
   check(!none.allowed() && none.reason() == "no live session" && none.detail() == "no live pass came with the call" &&
             !none.help().empty(),
         "with no live pass the call is refused: " + none.detail());
   vouch::CheckCallOptions with;
   with.live_pass = R"({"type": "LivePass"})";
-  const vouch::Decision bad = guard.check_call(f.agent.sign_call("crm_lookup", R"({"customer_id": "C1"})", both), with);
+  const vouch::Decision bad = guard.check_call(f.agent.sign_call("crm_lookup", R"({"customer_id": "C1"})"), with);
   check(!bad.allowed() && bad.reason() == "no live session" && bad.detail() == "the live pass did not verify",
         "the live pass given reaches the check: " + bad.detail());
   check(f.lines().as_list().empty(), "a call with no live session is not counted");
@@ -1160,7 +1144,7 @@ int main(int argc, char** argv) {
   post_quantum_vector();
   guard_counts();
   post_quantum_owner_signs_twice();
-  helpers_work_under_the_default_policy_and_nothing_else_is_eased();
+  the_default_policy_asks_for_both_signatures();
   guard_refuses_what_is_not_on_the_card();
   guard_asks_and_a_yes_is_used_once();
   guard_refuses_a_tampered_card();
@@ -1172,7 +1156,7 @@ int main(int argc, char** argv) {
   job_card_without_a_store_uses_the_folder();
   guard_takes_no_slot_without_the_audit_entry(folder);
   guard_takes_a_tool_call_signed_as_sent();
-  helper_and_sign_call_sign_with_ed25519_alone_unless_told_otherwise();
+  helper_and_sign_call_sign_with_both_keys_unless_told_otherwise();
   helper_signs_calls_the_guard_checks();
   twenty_helpers_and_your_log_gets_every_line();
   check_call_takes_the_live_pass();

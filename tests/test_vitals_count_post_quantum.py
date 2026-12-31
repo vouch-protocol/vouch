@@ -2,10 +2,9 @@
 
 The owner's card, yes, stop and reads carry an Ed25519 proof and an ML-DSA
 proof. The counter checks the ML-DSA proof under the owner's pinned keys
-(``owner_keys``, ``vouch vitals --mldsa-key``). The agents' own calls are
-counted with Ed25519 alone, under the post-quantum default, because their
-card's owner is pinned with both keys: a helper made at run time has no
-ML-DSA key anyone could pin, and one that signs with both keys is refused.
+(``owner_keys``, ``vouch vitals --mldsa-key``). The agents' own calls carry
+both proofs too, checked under the ML-DSA keys that the card and the grants
+below it name. A call with one signature counts nothing.
 A card from an owner with no ML-DSA pin counts nothing. That owner's reads
 are still checked under the ML-DSA key its card names, once the card's own
 proofs hold under it.
@@ -32,7 +31,7 @@ pytest.importorskip("fastapi", reason="fastapi not installed")
 pytest.importorskip("uvicorn", reason="uvicorn not installed")
 
 from vouch import AgentIdentity, Guard  # noqa: E402
-from vouch.crypto import data_integrity  # noqa: E402
+from vouch.crypto.data_integrity_hybrid import build_proof_set  # noqa: E402
 from vouch.guard import Call  # noqa: E402
 from vouch.heartbeat.vitals import HeartbeatVitals  # noqa: E402
 from vouch.job import MemoryJobStore, approve_request, sign_stop  # noqa: E402
@@ -131,7 +130,7 @@ class Job:
             counter=self.counter,
         )
         self.card = issue_card(
-            self.owner, self.lead.did, BODY, store_id=self.store.store_id, target=TARGET
+            self.owner, self.lead, BODY, store_id=self.store.store_id, target=TARGET
         )
         self.card_id = self.card["credentialSubject"]["intent"]["resource"].split(":", 1)[1]
 
@@ -146,7 +145,7 @@ class Job:
             rules, job_store=self.client(url), replay_store=MemoryReplayStore(), audit=False
         )
 
-    def sign(self, action: str, card: Any = None, post_quantum: bool = False, **arguments: Any):
+    def sign(self, action: str, card: Any = None, post_quantum: bool = True, **arguments: Any):
         return self.lead.sign(
             action=action,
             target=TARGET,
@@ -162,8 +161,11 @@ class Job:
         made.pop("proof")
         made["credentialSubject"]["delegationChain"][0]["parentCredential"] = card
         signer = self.lead._signer
-        made["proof"] = data_integrity.build_proof(
-            made, signer._credential_signer(), signer.verification_method_id()
+        made["proof"] = build_proof_set(
+            made,
+            ed25519_private_key=signer._raw_priv,
+            ed25519_verification_method=signer.verification_method_id(),
+            mldsa_secret_key=signer._mldsa_secret,
         )
         return made
 
@@ -211,7 +213,7 @@ def test_owner_keys_are_checked_when_the_counter_is_made():
 # --- counting -----------------------------------------------------------------
 
 
-def test_the_agents_ed25519_calls_count_under_the_owners_two_proofs():
+def test_the_agents_calls_count_with_only_the_owner_pinned():
     job = Job()
     assert job.counter.count_rules(TARGET).policy().credential.require_post_quantum is True
     with serving(job.app) as url:
@@ -232,8 +234,7 @@ def test_the_agents_ed25519_calls_count_under_the_owners_two_proofs():
 
 def test_a_card_from_an_owner_with_no_ml_dsa_pin_counts_nothing(caplog):
     """Its card names the owner's ML-DSA key, but nobody pinned it: the
-    counter keeps the post-quantum default for the agents' Ed25519 calls,
-    and its log says how to pin the owner."""
+    keys that card names for its agents count for nothing, and its log says how to pin the owner."""
     job = Job(owner_keys=None)
     with serving(job.app) as url:
         with caplog.at_level("WARNING", logger="vouch.guard"):
@@ -244,13 +245,30 @@ def test_a_card_from_an_owner_with_no_ml_dsa_pin_counts_nothing(caplog):
     assert any(f"pins no ML-DSA key for {job.owner.did}:" in line for line in lines)
 
 
-def test_an_agent_that_signs_both_proofs_unpinned_is_refused_at_the_counter():
+def test_a_call_with_one_signature_counts_nothing(caplog):
     job = Job()
+    helper = job.lead.helper(actions=["crm_lookup"], parent_credential=job.card)
+    older = job.lead.helper(actions=["crm_lookup"], post_quantum=False)
     with serving(job.app) as url:
-        both = job.sign("crm_lookup", post_quantum=True, customer_id="C1")
-        assert job.count(url, both, customer_id="C1") == 422
-        assert job.count(url, job.sign("crm_lookup", customer_id="C2"), customer_id="C2") == 200
+        with caplog.at_level("WARNING", logger="vouch.guard"):
+            one = job.sign("crm_lookup", post_quantum=False, customer_id="C1")
+            assert job.count(url, one, customer_id="C1") == 422
+            for who, both in ((helper, False), (older, True), (older, False)):
+                made = who.sign_call("crm_lookup", customer_id="C1", post_quantum=both)
+                assert job.count(url, made["credential"], customer_id="C1") == 422
+        made = helper.sign_call("crm_lookup", customer_id="C2")
+        assert job.count(url, made["credential"], customer_id="C2") == 200
     assert sum(line["n"] for line in job.store.read()["lines"]) == 1
+    assert "this policy asks for two signatures" in caplog.text
+
+
+def test_a_card_that_names_no_key_for_its_agent_counts_nothing():
+    job = Job()
+    card = issue_card(job.owner, job.lead.did, BODY, store_id=job.store.store_id, target=TARGET)
+    made = job.lead.sign_call("crm_lookup", parent_credential=card, customer_id="C1")
+    with serving(job.app) as url:
+        assert job.count(url, made["credential"], customer_id="C1") == 422
+    assert sum(line["n"] for line in job.store.read()["lines"]) == 0
 
 
 @pytest.mark.parametrize("pinned", [True, False], ids=["owner pinned", "key the card names"])

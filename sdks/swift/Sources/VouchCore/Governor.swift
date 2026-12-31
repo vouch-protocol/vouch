@@ -376,7 +376,10 @@ public struct TaskGrantGuard {
         guard first["next"]?.string == "call", let resource = first["resource"]?.string else {
             return gate.refuse(Call(tool, "")) { try Decision.refused(try Limits.need(first["answer"]), issuer: nil) }
         }
-        let decision = gate.check(credential, Call(tool, resource, livePass: livePass)) { pending in
+        // A task grant counts for who signed it, so the guard checks the governor with a key it
+        // knows, wherever in the chain it stands.
+        let checked = Call(tool, resource, livePass: livePass, callersByName: [governorDid])
+        let decision = gate.check(credential, checked) { pending in
             try refusal(credential, call).map { try Decision.refused($0, issuer: pending.issuer) }
         }
         return decision.with(arguments: arguments)

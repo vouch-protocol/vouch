@@ -421,6 +421,7 @@ export interface CompileTaskOptions {
   assignment: Json;
   /** The grant (or chain) the governor holds. */
   standing: Json | Json[] | string;
+  /** The worker's DID, or its line (`agentLine`), which also names its post-quantum key, so the tools need no pin for it. */
   worker: string;
   target: string;
   validSeconds?: number;
@@ -707,7 +708,14 @@ export class TaskGrantGuard {
     if (first.next !== 'call' || typeof first.resource !== 'string') {
       return recordRefusal(this.guard, answered(first.answer), { action: tool, resource: '' });
     }
-    const call: Call = { action: tool, resource: first.resource, logArgs: first.logArgs as string | undefined };
+    const call: Call = {
+      action: tool,
+      resource: first.resource,
+      logArgs: first.logArgs as string | undefined,
+      // A task grant counts for who signed it, so the guard checks the governor
+      // with a key it knows, wherever in the chain it stands.
+      callersByName: [this.options.governorDid],
+    };
     const decision: TaskDecision = await this.guard.checked(text, call, {
       then: async (allowed) => {
         const refusal = await this.refusal(text, tool, argumentsText);

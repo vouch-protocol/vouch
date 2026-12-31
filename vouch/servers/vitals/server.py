@@ -177,8 +177,9 @@ def _parse_json(raw: bytes) -> Any:
     return json.loads(raw, parse_constant=_refuse_constant)
 
 
-#: The largest job pass request read, in bytes.
-MAX_JOB_PASS_REQUEST_BYTES = 8 * 1024
+#: The largest job pass request read, in bytes. It carries the whole job card,
+#: which names two or three ML-DSA keys of 1.8 KB each.
+MAX_JOB_PASS_REQUEST_BYTES = 128 * 1024
 #: The largest unfreeze read, in bytes: a job card and the owner's word.
 MAX_UNFREEZE_BYTES = 128 * 1024
 #: The action of the owner's signed word that lifts a job pass freeze.
@@ -2628,8 +2629,8 @@ def _counter(
     owner_keys = _owner_keys(pinned, trusted)
     for owner in trusted:
         if owner not in owner_keys:
-            # Helpers sign with Ed25519 alone, and are counted only under the
-            # cards of an owner pinned with both keys.
+            # A card names its agent's keys on its owner's word, and that word
+            # counts only under a pinned ML-DSA key.
             logger.warning(
                 "vouch vitals: calls under the job cards of %s are refused until its ML-DSA "
                 "key is pinned: add --mldsa-key %s=KEY, with the key that "

@@ -88,9 +88,14 @@ USE_WHEN: Dict[str, Dict[str, str]] = {
             "Use it when you have saved several identities and want to confirm that one of them "
             "is really on this machine. It must be saved here, or the command fails."
         ),
+        "--keys": (
+            "Use it when someone gives you permission or trusts what you sign. A did:key names "
+            "one of your keys alone, and this line names them all. Send it as a file: vouch "
+            "whoami --keys > agent.txt. Nothing in it is secret."
+        ),
         "--mldsa-key": (
-            "Use it when someone checks what you sign and needs your post-quantum key: a did:key "
-            "names the Ed25519 key alone. Send them what it prints, for --mldsa-key DID=KEY."
+            "Use it when a program needs your ML-DSA key alone, with no DID in front. To give "
+            "your keys to a person, use --keys."
         ),
     },
     "did-document": {
@@ -155,9 +160,11 @@ USE_WHEN: Dict[str, Dict[str, str]] = {
         ),
     },
     "delegate": {
-        "--to DID": (
-            "Use it to name who receives the grant: the DID of the sub-agent or the tool you are "
-            "handing a task to."
+        "--to AGENT": (
+            "Use it to name who receives the grant. Give the agent.txt the agent made with vouch "
+            "whoami --keys: the grant then names its post-quantum key, and a server that knows "
+            "your keys needs nothing else. A DID works too. For a did:key that is not saved on "
+            "this computer, each server must then pin the agent's key."
         ),
         "--action ACTION": (
             "Use it to limit what the grant allows. Give one action, such as read, or a comma-"
@@ -342,9 +349,9 @@ USE_WHEN: Dict[str, Dict[str, str]] = {
             "itself. Use it for a policy file that is somewhere else."
         ),
         "--mldsa-key DID=KEY": (
-            "Use it when your server checks did:key callers: each one's post-quantum key is "
-            "pinned in the policy, so their second proof can be checked. Pin the root and "
-            "everyone under it; the policy must trust a root first."
+            "Use it when a did:key agent holds a grant that does not name its post-quantum key, "
+            "or when the policy names the agent itself. Give the line that vouch whoami --keys "
+            "prints for it, or a .txt file with it. The policy must trust a root first."
         ),
         "--yes": (
             "Use it when the command stopped to show you that others named in the policy are "
@@ -516,9 +523,10 @@ USE_WHEN: Dict[str, Dict[str, str]] = {
             "Use it with --signer when the policy is for an identity other than the one "
             "'vouch whoami' prints here: one on another machine, or one of several saved here."
         ),
-        "--root DOMAIN": (
+        "--root ROOT": (
             "Use it to say whose agents may call your server. It is all most servers need: an "
-            "agent with a grant from that company may then do what its grant allows, and no more."
+            "agent with a grant from that company may then do what its grant allows, and no "
+            "more. With no domain, give the root.txt the owner made with vouch whoami --keys."
         ),
         "--action ACTION": (
             "Use it when this server should allow less than a grant might, for example only "

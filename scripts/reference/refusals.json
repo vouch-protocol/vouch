@@ -265,7 +265,7 @@
   },
   "credential too large": {
     "meaning": "The credential is larger than credential.maxBytes.",
-    "fix": "Send a smaller credential, or raise credential.maxBytes."
+    "fix": "Send a smaller credential, or raise credential.maxBytes. A web server in front has a limit of its own, often 8 KB or 16 KB for one header, and a call under two grants is larger than that: raise large_client_header_buffers in nginx, or LimitRequestFieldSize in Apache httpd."
   },
   "no key to check the signature with": {
     "meaning": "The verifier found no key for the issuer: not given, not pinned, not in a DID document it may fetch.",
@@ -474,6 +474,14 @@
   "delegation_link_tampered": {
     "meaning": "A link's binding to its grant does not match the grant: the grant was changed or swapped.",
     "fix": "Rebuild the chain from the grants as issued."
+  },
+  "intent.delegateeKeys is for a grant to a did:key": {
+    "meaning": "The signer was asked to name the post-quantum keys of an agent that is not a did:key. Such an agent publishes its keys in its DID document.",
+    "fix": "Leave delegateeKeys out of the grant."
+  },
+  "delegation_key_mismatch": {
+    "meaning": "A grant names a post-quantum key for its agent, and this server was given another key for the same agent.",
+    "fix": "Find out which key the agent signs with (vouch whoami --keys on its side). Correct the key pinned here, or have the grant made again with that line."
   },
   "job_card_misplaced": {
     "meaning": "A grant after the first in the chain carries a job card, or changes the one the owner signed. A job card may only be the first grant of a chain.",

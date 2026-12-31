@@ -142,7 +142,7 @@ def add_arguments(parser: Any) -> None:
         "cards counted here (repeat for several). A did:key names its Ed25519 key alone; with "
         "this pin, that owner's cards, yeses, stops and reads must carry an ML-DSA proof under "
         "this key. The owner prints it with vouch whoami --mldsa-key. Calls under a card are "
-        "counted only for an owner pinned this way, since helpers sign with Ed25519 alone",
+        "counted only for an owner pinned this way",
     )
     parser.add_argument(
         "--data-dir",

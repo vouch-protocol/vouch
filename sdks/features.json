@@ -203,7 +203,25 @@
         "isGrantIntent", "isReplicaGrant", "knownGrantKeys", "parentGrants", "parentProofBinding",
         "presentedChainProblem", "UncheckedGrant", "UncheckedGrant.String",
         "vouch.delegation.grants.*", "WithGrantRole", "AgentIdentity::delegate_with",
-        "DelegateOptions", "AgentIdentity.DelegateOptions", "AgentIdentity.DelegateOptions.*"
+        "DelegateOptions", "AgentIdentity.DelegateOptions", "AgentIdentity.DelegateOptions.*",
+        "delegatee_keys::*"
+      ]
+    },
+    {
+      "id": "sign.agentLine",
+      "what": "The line an agent hands to whoever gives it a permission: its name and its public keys. The grant then names those keys, so a server pins the company alone.",
+      "names": {
+        "python": "vouch.agent.AgentIdentity.agent_line",
+        "typescript": "agentLine",
+        "go": "signer.AgentIdentity.AgentLine",
+        "rust": "sdk::AgentIdentity::agent_line",
+        "cpp": "vouch::AgentIdentity::agent_line",
+        "dotnet": "AgentIdentity.AgentLine",
+        "java": "AgentIdentity.agentLine",
+        "swift": "AgentIdentity.agentLine()"
+      },
+      "also": [
+        "readAgentLine", "NameDelegatee", "ReadAgentLine", "WriteAgentLine"
       ]
     },
     {
@@ -482,7 +500,8 @@
         "GuardOptions::authority_source", "GuardOptions::clock", "GuardOptions::epochs",
         "GuardOptions::escrow_key", "GuardOptions::fetch_did_log", "GuardOptions::fetch_document",
         "GuardOptions::fetch_status_list", "GuardOptions::last_pulse", "GuardOptions::log",
-        "GuardOptions::new", "GuardOptions::replay_store", "guard_rules", "rules_json"
+        "GuardOptions::new", "GuardOptions::replay_store", "guard_rules", "rules_json",
+        "Call.callersByName"
       ]
     },
     {
@@ -517,11 +536,11 @@
         "swift": "HttpGuard.check(_:_:)"
       },
       "also": [
-        "argsDigest", "http_resource", "refusalResponse", "RouteGuard.check_request",
-        "status_for", "HttpCall*", "HttpRoute*", "HttpDecision*", "HttpGuard", "HttpGuard.new",
-        "HttpGuard.Protect", "HTTPPassport", "NewHTTPGuard", "HttpDecision",
-        "HttpDecision.allowed", "HttpRoute", "HttpRoute.new", "HttpRoute.resource",
-        "HttpResource", "HttpResource*"
+        "argsDigest", "http_body::read", "http_body::read_whole", "http_resource",
+        "refusalResponse", "RouteGuard.check_request", "status_for", "HttpCall*", "HttpRoute*",
+        "HttpDecision*", "HttpGuard", "HttpGuard.new", "HttpGuard.Protect", "HTTPPassport",
+        "NewHTTPGuard", "HttpDecision", "HttpDecision.allowed", "HttpRoute", "HttpRoute.new",
+        "HttpRoute.resource", "HttpResource", "HttpResource*"
       ]
     },
     {
@@ -857,7 +876,8 @@
         "url_text", "RuleSet.fenceHit", "RuleSet.fenceMap", "Decision.FenceNote", "IsURL",
         "LooksLikeURL", "RuleSet.CheckChain", "RuleSet.CoversEverythingUnderChain",
         "RuleSet.FenceHit", "RuleSet.FenceHitChain", "RuleSet.HasExcepts", "URLParts", "URLTail",
-        "RuleSet::fence_hit", "RuleSet::action_tiers"
+        "RuleSet::fence_hit", "RuleSet::action_tiers", "RuleSet::strictest_tier", "RuleSet::dids",
+        "Policy::callers_by_name"
       ]
     },
     {
@@ -1713,7 +1733,9 @@
         "Call.session_proof", "vouch.heartbeat.job_freezes.*", "HeartbeatSession.job_session",
         "HeartbeatSession.restart_secret", "HeartbeatVitals.job_frozen",
         "HeartbeatVitals.job_session", "HeartbeatVitals.unfreeze_job_passes",
-        "Job.passContext(_:)", "Job.sessionKeyOf(_:)", "Job.sessionProof(_:sessionSeed:created:)",
+        "Job.passContext(_:)", "Job.vitalsKeys(_:ownerMldsaPublicKey:given:)", "jobVitalsKeys",
+        "JobVitalsKeys", "Job.VitalsKeys", "Job.vitalsKeys", "job_vitals_keys", "Job.vitals_keys",
+        "Job.sessionKeyOf(_:)", "Job.sessionProof(_:sessionSeed:created:)",
         "Job.sessionProofProblem(_:call:sessionKey:now:)", "AgentIdentity.session_proof",
         "AgentIdentity.job_pass", "jobPassContext", "sessionKeyOf", "sessionProof",
         "sessionProofProblem", "Job.PassContext", "Job.SessionKeyOf", "Job.SessionProof",
@@ -1744,7 +1766,8 @@
         "Guard.CheckCallOptions.consume", "Guard.CheckCallOptions.livePass",
         "Guard.CheckCallOptions.peerSpiffeId", "Guard.CheckCallOptions.sessionProof",
         "Guard.CheckCallOptions.spiffeBinding", "Guard.CheckCallOptions.peerCertificate",
-        "Guard.CheckCallOptions.target", "Guard.CheckCallOptions.tier"
+        "Guard.CheckCallOptions.target", "Guard.CheckCallOptions.tier",
+        "Guard.CheckCallOptions.callersByName"
       ]
     },
     {

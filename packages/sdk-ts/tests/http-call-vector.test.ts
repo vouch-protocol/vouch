@@ -52,10 +52,10 @@ interface VectorCase {
   peer: { chain: string[] | null } | null;
   sign: string;
   allow: string[];
-  route: { resource: string | null; params: Record<string, string>; bindBody: boolean; amount?: string; bodyHasNoAmount?: boolean };
+  route: { resource: string | null; params: Record<string, string>; bindBody: boolean; amount?: string; bodyHasNoAmount?: boolean; bodyCredential?: boolean };
   amount?: number;
   sent?: number;
-  expect: { allowed: boolean; reason?: string; detail?: string | null; status?: number };
+  expect: { allowed: boolean; reason?: string; detail?: string | null; status?: number; lookedInBody?: boolean };
 }
 
 const BODY_LESS = ['GET', 'HEAD'];
@@ -83,7 +83,7 @@ function asRequest(c: VectorCase, credential: string): Request | undefined {
   for (let i = 0; i < copies; i++) headers.append('Vouch-Credential', credential);
   if (c.credential === 'long') headers.append('Vouch-Credential', 'x'.repeat(vector.maxBytes + 1));
   const method = request.method.toUpperCase();
-  const bytes = request.body === null ? undefined : new TextEncoder().encode(request.body);
+  const bytes = request.body === null ? undefined : new TextEncoder().encode(request.body.replace('@credential@', credential));
   const body = request.bodyFails ? breaksOff(bytes) : bytes;
   try {
     if (body !== undefined && BODY_LESS.includes(method)) return undefined; // a `Request` cannot hold it
@@ -200,6 +200,7 @@ describe('http-call vector', () => {
               bindBody: c.route.bindBody,
               amount: c.route.amount,
               bodyHasNoAmount: c.route.bodyHasNoAmount,
+              bodyCredential: c.route.bodyCredential,
               peerCertificate:
                 c.peer === null
                   ? undefined
@@ -213,6 +214,7 @@ describe('http-call vector', () => {
         return;
       }
       expect(decision.allowed, `${decision.reason} ${decision.detail}`).toBe(c.expect.allowed);
+      if (decision.allowed) expect(decision.lookedInBody).toBe(c.expect.lookedInBody);
       if (decision.allowed || c.expect.reason === undefined) return;
       expect([decision.reason, decision.detail ?? null, statusFor(decision)]).toEqual([
         c.expect.reason,

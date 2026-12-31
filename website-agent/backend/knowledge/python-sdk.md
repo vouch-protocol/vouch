@@ -82,7 +82,7 @@ A wrong DID, a locked identity file or a post-quantum key from another identity 
 
 An identity whose lock is in the OS vault, or that is locked with a passphrase, has no key file. Its file is the one `vouch init` printed after `Identity saved to:`, in `~/.vouch/keys`. Open it by its path: `from vouch.keys import load_identity_file`, then `Signer.from_keypair(load_identity_file(path))`, adding the passphrase for one saved with a passphrase. `path` is that file's full path.
 
-Giving `Signer` a key file is Python only for now. In TypeScript, `readKeyFile` reads a key file's text. The other SDKs read key files through `VOUCH_KEY` or the saved identity.
+Giving `Signer` a key file is Python only for now. In TypeScript, `readKeyFile` reads a key file's text. The other SDKs read key files through `VOUCH_KEY`, which takes the file's path or its text, or the saved identity. Every key in the file comes along, so the agent goes on signing with both.
 
 For everyday use, `AgentIdentity` keeps the identity for you:
 
@@ -261,7 +261,7 @@ A job card is the one grant an owner signs for a whole job (`vouch job`, or `own
 The main way is to write the limits yourself, as `limits=` (the card's YAML, or `vouch job --limits card.yaml`):
 
 ```python
-card = owner.job_card("Find out why sales dropped in March", to=agent.did, target="acme",
+card = owner.job_card("Find out why sales dropped in March", to=agent, target="acme",
                       limits="free:\n  - read_sales\nask_first:\n  - deploy\n")
 ```
 
@@ -275,7 +275,7 @@ request = helper.sign_call("look_up_customer", customer_id="C1")
 decision = guard.check_call(request)   # on the tool's server
 ```
 
-- `helper` and `sign_call` sign with Ed25519 alone by default, because a helper is made while the job runs and no guard can pin its ML-DSA key. Pin the owner with both keys in the guard's `trust.keys`. Nothing else to set: such a call is taken only under that owner's card. An agent whose own ML-DSA key the guard pins passes `post_quantum=True` to `sign_call`.
+- `helper` and `sign_call` sign with both keys, Ed25519 and ML-DSA. A helper gets both when it is made, and its grant names them. The card names the lead's keys when it is made for the agent (`to=agent`) or for its line (`vouch whoami --keys`). The only setup is the owner's pin, both keys in the guard's `trust.keys`. A helper or a card that names no second key, such as one made with 5.0.0, is refused, and the guard's log says what to make again. To take one signature, the policy sets `"credential": {"requirePostQuantum": false}`, the card is made for the DID alone, and both calls get `post_quantum=False`.
 - `lead.helper(actions=[...])` makes a new identity and a grant for those actions under the card. A helper is never wider than the agent that made it, and its calls count against the card's limits with the whole family's. Give the card once as `parent_credential=`; a helper remembers its chain, and so does an agent run under `VOUCH_GRANT`.
 - `helper.sign_call(action, **arguments)` finds the card and signs the call for exactly these arguments. It refuses, before signing, an action that is not on the card or not in the helper's grant. `target=` picks the service when the grant names more than one.
 - `guard.check_call(request)` takes the request as a dict or as JSON text, and gives the same decision as `guard.check`. Run the tool with exactly the request's `arguments`: a changed argument is refused.

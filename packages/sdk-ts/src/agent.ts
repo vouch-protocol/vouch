@@ -37,19 +37,16 @@ import {
   IdentityNotFoundError,
   KeyStore,
   isMlDsaAlgorithm,
-  MLDSA_KEY_ID,
   NoVaultError,
   openKeystore,
   SLHDSA128,
   StoredIdentity,
-  type StoredKey,
 } from './keystore';
-import { DID_ENV, PASSPHRASE_ENV, didKeyFor, keySpec, loadPrivateKey } from './keysource';
+import { DID_ENV, PASSPHRASE_ENV, didKeyFor, furtherKeysOf, keySpec, loadPrivateKey } from './keysource';
 import { MLDSA44_CRYPTOSUITE_ID, mldsaLevelOfSuite } from './data-integrity-hybrid';
 import { ed25519KeyFromDidKey } from './did-resolve';
-import { grantChain, grantResourceProblem } from './grant-chain';
-import { encodeMLDSAPublic, mldsaAlgorithmOfLength } from './multikey';
-import { POST_QUANTUM_DEFAULTS, signsPostQuantum, underCardPostQuantum } from './pq-defaults';
+import { agentLine, delegateeMembers, grantChain, grantResourceProblem } from './grant-chain';
+import { POST_QUANTUM_DEFAULTS, signsPostQuantum } from './pq-defaults';
 import { callMcpTool, type McpCallOptions, type McpClient } from './mcp-call';
 import {
   heartbeat as makeHeartbeat,
@@ -105,8 +102,15 @@ export interface AgentDelegateOptions {
   action: string;
   target: string;
   resource: string;
-  /** The DID of the agent the grant is for. */
-  to?: string;
+  /**
+   * The agent the grant is for: its {@link AgentIdentity.agentLine} (what
+   * `vouch whoami --keys` prints there), or the agent itself when it is in this
+   * program. The grant then names its post-quantum key, and a server that
+   * trusts this owner takes the agent's calls with nothing more to set up. A
+   * DID alone works too: a server must then have the agent's ML-DSA key in its
+   * policy.
+   */
+  to?: string | AgentIdentity;
   /** The most one action under the grant may spend. */
   maxSpend?: number;
   validSeconds?: number;
@@ -440,16 +444,9 @@ export class AgentIdentity {
       const key = loadPrivateKey(spec);
       const did = (process.env[DID_ENV] ?? '').trim() || key.did || didKeyFor(key.privateKeyJwk);
       const opened = AgentIdentity.load(key.privateKeyJwk, did, { allowKeyExport: false });
-      if (key.mldsa === undefined) return opened;
-      const alg = mldsaAlgorithmOfLength(key.mldsa.publicKey.length);
-      if (alg === undefined) throw new IdentityError('VOUCH_KEY: the ML-DSA public key has no known length');
-      const extra: StoredKey = {
-        id: MLDSA_KEY_ID,
-        alg,
-        publicKey: encodeMLDSAPublic(key.mldsa.publicKey),
-        privateKey: key.mldsa.secretKey,
-      };
-      return new AgentIdentity({ ...opened.identity, additionalKeys: [extra] }, undefined, false);
+      const additionalKeys = furtherKeysOf(key);
+      if (additionalKeys.length === 0) return opened;
+      return new AgentIdentity({ ...opened.identity, additionalKeys }, undefined, false);
     }
     const store = new EncryptedFileKeyStore({ password: process.env[PASSPHRASE_ENV] || undefined });
     const saved = store.identities();
@@ -492,6 +489,31 @@ export class AgentIdentity {
 
   get did(): string {
     return this.identity.did;
+  }
+
+  /**
+   * What this agent hands to whoever gives it permission: its DID and, for a
+   * `did:key`, every post-quantum key it signs with, as public text
+   * (`did:key:z6Mk...=uZg...`). `vouch whoami --keys` prints the same line.
+   * Whoever gives a grant passes it on as it is. A server that trusts the owner
+   * then needs to be told nothing about this agent. New in 6.1.0.
+   *
+   * @example
+   * ```ts
+   * import { AgentIdentity } from '@vouch-protocol-official/sdk';
+   *
+   * const owner = await AgentIdentity.create(undefined, { persist: false });
+   * const agent = await AgentIdentity.create(undefined, { persist: false });
+   * const grant = await owner.delegate({ to: agent.agentLine, action: 'read', target: 'acme', resource: 'reports' });
+   * console.log((grant as { issuer: string }).issuer === owner.did); // true
+   * ```
+   */
+  get agentLine(): string {
+    const signer = this.signerInstance;
+    return agentLine(this.did, {
+      mldsa: signer.hasMLDSAKey() ? signer.publicKeyMLDSAMultikey() : undefined,
+      slhdsa128: signer.hasSLHDSA128Key() ? signer.publicKeySLHDSA128Multikey() : undefined,
+    });
   }
 
   get publicKeyJwk(): string {
@@ -651,9 +673,9 @@ export class AgentIdentity {
    * const lead = await AgentIdentity.create(undefined, { persist: false });
    * const store = new MemoryJobStore();
    * const tools = [{ name: 'crm_lookup', arguments: ['customer_id'] }];
-   * const card = await owner.jobCard('Look up 20 customers', { to: lead.did, tools, target: 'shop', store, approve: () => true });
-   * // The guard pins both of the owner's keys: calls under the owner's card
-   * // then need the Ed25519 proof alone, as helpers and signCall sign them.
+   * const card = await owner.jobCard('Look up 20 customers', { to: lead, tools, target: 'shop', store, approve: () => true });
+   * // The guard pins the owner's keys and no other: the card names the lead's
+   * // key, and each grant its helper's.
    * const owned = { ed25519: await owner.signer.getPublicKeyMultikey(), mldsa: owner.signer.publicKeyMLDSAMultikey() };
    * const guard = new Guard(policyFromObject({
    *   version: 1, target: 'shop', trust: { roots: [owner.did], keys: { [owner.did]: owned } },
@@ -669,10 +691,11 @@ export class AgentIdentity {
     actions: string[];
     parentCredential?: ParentCredential;
     /**
-     * Sign the helper's grant with both keys, Ed25519 and ML-DSA. Off by
-     * default: a helper is made while the job runs, so no guard knows its
-     * ML-DSA key. Its calls are let through with Ed25519 alone only under a
-     * card whose owner the guard pins with both keys.
+     * Sign the helper's grant with both keys, Ed25519 and ML-DSA (the default).
+     * The grant names the helper's own ML-DSA key, so no guard has to be told
+     * of it. `false` signs the grant with Ed25519 alone and names no key. Such a
+     * helper's calls need `postQuantum: false` too, and a guard whose policy
+     * sets `requirePostQuantum: false`.
      */
     postQuantum?: boolean;
   }): Promise<AgentIdentity> {
@@ -684,8 +707,8 @@ export class AgentIdentity {
     ) {
       throw new Error('actions must be a list of tool names, such as ["crm_lookup"]');
     }
-    const postQuantum = underCardPostQuantum(opts.postQuantum);
     const chain = await this.heldChain(opts.parentCredential);
+    const postQuantum = signsPostQuantum(opts.postQuantum);
     const rootPolicy = (chain[0]?.credentialSubject as { intent?: { policy?: unknown } } | undefined)?.intent
       ?.policy;
     if (typeof rootPolicy !== 'object' || rootPolicy === null || !('job' in rootPolicy)) {
@@ -700,7 +723,7 @@ export class AgentIdentity {
       action: [...new Set(actions as string[])].sort(),
       target: own.target,
       resource: own.resource,
-      delegatee: made.did,
+      ...delegateeMembers(postQuantum ? made : made.did),
     };
     const grant = await signChecked(
       this.signerInstance,
@@ -724,10 +747,9 @@ export class AgentIdentity {
    * credential}`: send it to the tool's server as it is, which checks it with
    * `guard.checkCall(request)` and then runs the tool with exactly these
    * arguments. The card is found as {@link helper} finds it. The call is
-   * signed with the Ed25519 key alone by default, as {@link helper}'s grant
-   * is: a guard lets it through under a card whose owner it pins with both
-   * keys. Give `postQuantum: true` for an agent whose ML-DSA key the guard
-   * pins, since a pinned key always needs its proof.
+   * signed with both keys, Ed25519 and ML-DSA. `postQuantum: false` signs with
+   * the Ed25519 key alone, for a guard whose policy sets
+   * `requirePostQuantum: false` and a card or grant that names no key.
    *
    * @throws Error this agent holds no job card, the action is not on the card
    *   or not in this agent's grant, or an argument has no JSON form.
@@ -740,9 +762,9 @@ export class AgentIdentity {
    * const lead = await AgentIdentity.create(undefined, { persist: false });
    * const store = new MemoryJobStore();
    * const tools = [{ name: 'crm_lookup', arguments: ['customer_id'] }];
-   * const card = await owner.jobCard('Look up 20 customers', { to: lead.did, tools, target: 'shop', store, approve: () => true });
-   * // The guard pins both of the owner's keys: calls under the owner's card
-   * // then need the Ed25519 proof alone, as helpers and signCall sign them.
+   * const card = await owner.jobCard('Look up 20 customers', { to: lead, tools, target: 'shop', store, approve: () => true });
+   * // The guard pins the owner's keys and no other: the card names the lead's
+   * // key, and each grant its helper's.
    * const owned = { ed25519: await owner.signer.getPublicKeyMultikey(), mldsa: owner.signer.publicKeyMLDSAMultikey() };
    * const guard = new Guard(policyFromObject({
    *   version: 1, target: 'shop', trust: { roots: [owner.did], keys: { [owner.did]: owned } },
@@ -772,7 +794,7 @@ export class AgentIdentity {
     const credential = await this.sign({
       intent: intent as never,
       parentCredential: chain,
-      postQuantum: underCardPostQuantum(opts.postQuantum),
+      postQuantum: signsPostQuantum(opts.postQuantum),
     });
     this.keep(chain, opts.parentCredential);
     return { action, arguments: given, credential };
@@ -801,7 +823,7 @@ export class AgentIdentity {
    * const agent = await AgentIdentity.create(undefined, { persist: false });
    * const store = new MemoryJobStore();
    * const card = await owner.jobCard('Look up 20 customers', {
-   *   to: agent.did,
+   *   to: agent,
    *   tools: [{ name: 'crm_lookup', arguments: ['customer_id'] }],
    *   target: 'acme-dev',
    *   store,
@@ -812,7 +834,13 @@ export class AgentIdentity {
   async jobCard(
     prompt: string,
     opts: {
-      to: string;
+      /**
+       * The agent the card is for: the agent itself, or its
+       * {@link AgentIdentity.agentLine} (what `vouch whoami --keys` prints). The
+       * card then names its post-quantum key, so no guard has to pin it. A DID
+       * alone works too: a guard must then have the agent's ML-DSA key.
+       */
+      to: string | AgentIdentity;
       tools: JobTool[];
       target: string;
       store: JobStore;
@@ -836,12 +864,13 @@ export class AgentIdentity {
           'returns true on yes), or run: vouch job'
       );
     }
+    const agentDid = delegateeMembers(opts.to).delegatee;
     const request: JobSuggestRequest = { prompt, tools: opts.tools };
     if (opts.contacts !== undefined) request.contacts = opts.contacts;
     if (opts.workspace !== undefined) request.workspace = opts.workspace;
     if (opts.policy !== undefined) {
       request.policy = opts.policy;
-      request.agentDid = opts.to;
+      request.agentDid = agentDid;
       request.target = opts.target;
     }
     const body =
@@ -851,7 +880,7 @@ export class AgentIdentity {
     if (opts.endsIn !== undefined) body.endsIn = opts.endsIn;
     const labels: Record<string, string> = {};
     for (const tool of opts.tools) if (tool.label) labels[tool.name] = tool.label;
-    const screen = showJobCard({ body, agentDid: opts.to, labels, fence: 'off', keyLocked: opts.keyLocked ?? false });
+    const screen = showJobCard({ body, agentDid, labels, fence: 'off', keyLocked: opts.keyLocked ?? false });
     if ((await opts.approve(screen, body)) !== true) {
       throw new Error('the owner said no, so no job card was signed');
     }
@@ -889,6 +918,10 @@ export class AgentIdentity {
   /**
    * Issue a delegation grant from this agent (the principal side).
    *
+   * Give `to` the agent's own line (`agentLine`), and the grant names the
+   * agent's post-quantum key: the company pins its own keys at a server, and no
+   * agent's.
+   *
    * Hand the returned grant to a delegatee and pass it as `parentCredential`
    * to its `sign` calls; the resource-narrowing rule (Specification §9.3) then
    * constrains what it can sign.
@@ -917,7 +950,7 @@ export class AgentIdentity {
       target: opts.target,
       resource: opts.resource,
     };
-    if (opts.to) intent.delegatee = opts.to;
+    if (opts.to) Object.assign(intent, delegateeMembers(opts.to));
     if (opts.maxSpend !== undefined) {
       if (typeof opts.maxSpend !== 'number' || !Number.isFinite(opts.maxSpend) || opts.maxSpend < 0) {
         throw new TypeError('maxSpend must be a finite number of zero or more');

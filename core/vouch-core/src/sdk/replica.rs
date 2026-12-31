@@ -97,11 +97,17 @@ impl AgentIdentity {
                 }
             },
         };
+        // The grant names the replica's post-quantum keys, so no server has to
+        // be told of a copy made a moment ago.
+        let to = match options.post_quantum {
+            true => replica.agent_line()?,
+            false => replica.did().to_string(),
+        };
         let intent = json!({
             "action": action,
             "target": target,
             "resource": resource,
-            "delegatee": replica.did(),
+            "delegatee": to,
             REPLICA_OF: self.did(),
         });
         // An identity made by `helper` signs the replica grant under the

@@ -500,9 +500,13 @@ impl TaskGrantGuard {
                 refusal
             })
         };
-        let mut decision = self
-            .guard
-            .check_hooked(credential, &Call::new(tool, resource), &last);
+        // A task grant counts for who signed it, so the guard checks the
+        // governor with a key it knows, wherever in the chain it stands.
+        let call = Call {
+            callers_by_name: vec![self.governor_did.clone()],
+            ..Call::new(tool, resource)
+        };
+        let mut decision = self.guard.check_hooked(credential, &call, &last);
         if decision.allowed {
             decision.arguments = crate::authority_state::parse_json_no_duplicates(arguments).ok();
         }

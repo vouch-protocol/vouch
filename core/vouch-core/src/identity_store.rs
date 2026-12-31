@@ -879,7 +879,17 @@ fn key_spec(env: &Env) -> Said<Option<Spec>> {
 struct EnvKey {
     seed: Zeroizing<[u8; 32]>,
     did: Option<String>,
+    /// The post-quantum keys of its key file, as members of `keys`. They
+    /// come with the identity, so that it goes on signing with both.
+    post_quantum: Map<String, Value>,
 }
+
+const POST_QUANTUM: [&str; 4] = [
+    "mldsaSecretKey",
+    "mldsaPublicKey",
+    "slhdsa128SecretKey",
+    "slhdsa128PublicKey",
+];
 
 fn b64url_seed(text: &str) -> Option<Zeroizing<[u8; 32]>> {
     let raw = Zeroizing::new(URL_SAFE_NO_PAD.decode(text.trim_end_matches('=')).ok()?);
@@ -897,6 +907,7 @@ fn from_key_text(text: &str, where_: &str, place: &str) -> Said<EnvKey> {
         return Ok(EnvKey {
             seed: multikey_seed(stripped)?,
             did: None,
+            post_quantum: Map::new(),
         });
     }
     let data: Value =
@@ -917,7 +928,11 @@ fn from_key_text(text: &str, where_: &str, place: &str) -> Said<EnvKey> {
         if x.is_none_or(|x| *x != public) {
             return Err(broken("public half (x)", "missing or broken"));
         }
-        return Ok(EnvKey { seed, did: None });
+        return Ok(EnvKey {
+            seed,
+            did: None,
+            post_quantum: Map::new(),
+        });
     }
     let read = rules_json(&json!({"fn": "readKeyFile", "textB64": STANDARD.encode(stripped)}));
     let answer = read.map_err(|e| {
@@ -936,6 +951,10 @@ fn from_key_text(text: &str, where_: &str, place: &str) -> Said<EnvKey> {
     Ok(EnvKey {
         seed: Zeroizing::new(seed),
         did: keys["did"].as_str().map(String::from),
+        post_quantum: POST_QUANTUM
+            .iter()
+            .filter_map(|name| Some((name.to_string(), keys.get(name)?.clone())))
+            .collect(),
     })
 }
 
@@ -1045,6 +1064,9 @@ fn load(env: &Env, did: Option<&str>) -> Said<Value> {
             };
             if did.is_none_or(|d| d == named) {
                 let mut keys = keys_of(&named, &found.seed);
+                for (name, value) in &found.post_quantum {
+                    keys[name] = value.clone();
+                }
                 rules_json(&json!({"fn": "load", "keys": keys})).map_err(|e| {
                     let both = if env.set("VOUCH_DID").is_some() {
                         "VOUCH_KEY and VOUCH_DID"

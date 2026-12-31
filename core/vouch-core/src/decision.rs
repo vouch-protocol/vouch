@@ -36,6 +36,7 @@ use alloc::collections::BTreeMap;
 use serde_json::{json, Map, Value};
 
 use crate::data_integrity;
+use crate::delegatee_keys::{self, ChainWalk, NamedKeys};
 use crate::delegation::ChainOptions;
 use crate::did_document;
 use crate::error::{CoreError, Result};
@@ -202,6 +203,19 @@ pub struct DecisionInput {
     /// [`REASON_CHAIN_REQUIRED`]; a digest alone proves nothing, since it
     /// is not looked up here.
     pub grant_chain_checked_apart: bool,
+    /// The callers this server names one by one
+    /// ([`crate::policy::Policy::callers_by_name`]). What it says of such a
+    /// DID holds for that one agent, so further down a chain than the agent
+    /// the first grant was given to, its call must carry a post-quantum proof
+    /// checked with a key this server got for that DID itself. That holds
+    /// under a job card too. A server that asks for no post-quantum proof at
+    /// all sends an empty list. JSON: `"callersByName"`.
+    ///
+    /// `None` says that nobody told the core whom the server names. A call
+    /// that then rests on a key only an agent further down the chain vouches
+    /// for is an error, never a yes ([`NAMES_NOT_SENT`]). With no policy, say
+    /// so with an empty list.
+    pub callers_by_name: Option<Vec<String>>,
     /// The role the credential is checked in: the credential presented to
     /// act on ([`crate::credentials::SubjectRole::Leaf`], the default), or a
     /// grant checked on its own (a root grant a host publishes), which may
@@ -244,6 +258,7 @@ impl DecisionInput {
             allowed_issuers: None,
             chain_required_outside_roots: false,
             grant_chain_checked_apart: false,
+            callers_by_name: None,
             credential_role: crate::credentials::SubjectRole::Leaf,
             revoked: None,
             retired_pq_key: false,
@@ -306,6 +321,16 @@ pub struct Decision {
     /// the credential ([`crate::revoked_list`]), or what is wrong with the
     /// list. For the host's log.
     pub revoked_entry: Option<String>,
+    /// The post-quantum keys the grants of the credential's chain name, by
+    /// the DID each is for ([`crate::delegatee_keys`]). They are for this
+    /// credential alone.
+    pub named_keys: NamedKeys,
+    /// The answer rests on a key that a grant further down the chain names,
+    /// and the request did not say whom the server names
+    /// ([`DecisionInput::callers_by_name`]). Such a request gets an answer
+    /// only where no post-quantum proof is asked for. A
+    /// guard always sends the names, so in its tests this is never true.
+    pub names_not_sent: bool,
 }
 
 impl Decision {
@@ -333,6 +358,8 @@ impl Decision {
             cause: None,
             window_time: None,
             revoked_entry: None,
+            named_keys: NamedKeys::new(),
+            names_not_sent: false,
         }
     }
 
@@ -759,10 +786,26 @@ struct KeySource<'a> {
     mldsa: &'a BTreeMap<String, Vec<u8>>,
     slhdsa128: &'a BTreeMap<String, Vec<u8>>,
     documents: &'a BTreeMap<String, Value>,
+    /// What the grants of this one chain name for the agents they are for.
+    named: NamedKeys,
 }
 
 impl KeySource<'_> {
-    /// A signer's keys: the post-quantum key resolvers first; then the
+    /// `keys` without what this server knows of `did` from a grant alone.
+    fn not_from_a_grant(&self, did: &str, mut keys: SignerKeys) -> SignerKeys {
+        if let Some(named) = self.named.get(did) {
+            if named.mldsa.is_some() && !self.mldsa.contains_key(did) {
+                keys.mldsa = None;
+            }
+            if named.slhdsa128.is_some() && !self.slhdsa128.contains_key(did) {
+                keys.slhdsa128 = None;
+            }
+        }
+        keys
+    }
+
+    /// A signer's keys: the post-quantum key resolvers first, else what its
+    /// own grant names; then the
     /// caller's key for the DID (the only one used for it; for a did:key it
     /// must be the key the DID encodes); then the did:key itself; then the
     /// did:web or did:webvh document's assertionMethod keys the proof names.
@@ -778,8 +821,14 @@ impl KeySource<'_> {
         // An unusable answer (an empty key) is no key to check with; the
         // requirement it brings is read from the maps directly.
         let mut found = SignerKeys {
-            mldsa: self.mldsa.get(did).filter(|k| !k.is_empty()).cloned(),
-            slhdsa128: self.slhdsa128.get(did).filter(|k| !k.is_empty()).cloned(),
+            mldsa: delegatee_keys::given_or_named(
+                self.mldsa.get(did),
+                self.named.get(did).and_then(|k| k.mldsa.as_ref()),
+            ),
+            slhdsa128: delegatee_keys::given_or_named(
+                self.slhdsa128.get(did),
+                self.named.get(did).and_then(|k| k.slhdsa128.as_ref()),
+            ),
             ..Default::default()
         };
         let own = if did.starts_with("did:key:") {
@@ -1566,6 +1615,8 @@ fn window_signature_cause(
         mldsa: &input.mldsa_keys,
         slhdsa128: &input.slhdsa128_keys,
         documents: &input.documents,
+        // The chain is not read for this.
+        named: NamedKeys::new(),
     };
     let key = match &input.public_key {
         Some(KeyEntry::Ed25519(k)) => {
@@ -1804,11 +1855,12 @@ pub fn decide(input: &DecisionInput) -> Result<Decision> {
     let cred = &input.credential;
     let issuer = issuer_did(cred).unwrap_or_default().to_string();
 
-    let source = KeySource {
+    let mut source = KeySource {
         keys: effective_keys(input),
         mldsa: &input.mldsa_keys,
         slhdsa128: &input.slhdsa128_keys,
         documents: &input.documents,
+        named: NamedKeys::new(),
     };
 
     // The delegation chain's signed grants, from the trusted root down,
@@ -1848,13 +1900,13 @@ pub fn decide(input: &DecisionInput) -> Result<Decision> {
             max_depth: input.max_depth,
             ..Default::default()
         };
-        let mut cause = None;
-        if let Some(reason) = crate::delegation::verify_delegation_chain_noting(
+        let mut walk = ChainWalk::default();
+        if let Some(reason) = crate::delegation::walk_delegation_chain(
             cred,
             &input.now,
             input.clock_skew_seconds,
             &opts,
-            &mut cause,
+            &mut walk,
         ) {
             if reason == "untrusted_principal" {
                 return Ok(Decision::refuse(untrusted_root_reason(
@@ -1863,10 +1915,11 @@ pub fn decide(input: &DecisionInput) -> Result<Decision> {
                 )));
             }
             return Ok(Decision {
-                cause,
+                cause: walk.cause,
                 ..Decision::refuse(reason)
             });
         }
+        source.named = walk.named;
         grants = chain.iter().map(|l| &l["parentCredential"]).collect();
         for grant in &grants {
             let did = issuer_did(grant).unwrap_or_default();
@@ -1875,6 +1928,16 @@ pub fn decide(input: &DecisionInput) -> Result<Decision> {
                 crate::delegation::grant_ed25519_key(did, grant, &grant_keys, &opts),
             ));
         }
+    }
+
+    // What the last grant names for the caller. A key handed over for the
+    // caller stands first, and one that differs refuses the call.
+    let named = source.named.get(&issuer).cloned().unwrap_or_default();
+    let other = |given: &Option<Option<Vec<u8>>>, named: &Option<Vec<u8>>| matches!((given, named), (Some(Some(given)), Some(named)) if given != named);
+    if other(&input.mldsa_public_key, &named.mldsa)
+        || other(&input.slhdsa128_public_key, &named.slhdsa128)
+    {
+        return Ok(Decision::refuse(delegatee_keys::REASON_KEY_MISMATCH));
     }
 
     // The issuer's keys.
@@ -1971,10 +2034,25 @@ pub fn decide(input: &DecisionInput) -> Result<Decision> {
     let resolved_slh = input.slhdsa128_keys.contains_key(&issuer);
     let required = hybrid::Required {
         post_quantum: input.require_post_quantum,
-        mldsa: input.mldsa_public_key.is_some() || keys.publishes_mldsa || resolved_ml,
+        mldsa: input.mldsa_public_key.is_some()
+            || keys.publishes_mldsa
+            || resolved_ml
+            || named.mldsa.is_some(),
         mldsa_levels: 0,
-        slhdsa128: input.slhdsa128_public_key.is_some() || keys.publishes_slhdsa128 || resolved_slh,
+        slhdsa128: input.slhdsa128_public_key.is_some()
+            || keys.publishes_slhdsa128
+            || resolved_slh
+            || named.slhdsa128.is_some(),
     };
+    // Which of the keys are the server's own knowledge of this caller, and
+    // which it has from a grant alone.
+    let mut own = source.not_from_a_grant(&issuer, keys.clone());
+    if input.mldsa_public_key.is_some() {
+        own.mldsa = keys.mldsa.clone();
+    }
+    if input.slhdsa128_public_key.is_some() {
+        own.slhdsa128 = keys.slhdsa128.clone();
+    }
     match check_proofs(cred, &proofs, &keys, required, explicit) {
         ProofCheck::Ok => {}
         ProofCheck::Refused(reason) => return Ok(Decision::refuse(reason)),
@@ -1985,6 +2063,40 @@ pub fn decide(input: &DecisionInput) -> Result<Decision> {
                  DID document. A did:key identifier encodes only the Ed25519 key."
             )))
         }
+    }
+    // The agent the first grant is for stands on the root's own word. Further
+    // down, nobody but another agent of the chain spoke for a signer, and what
+    // this server says of one DID holds for that one agent alone.
+    let own_word = |did: &str, signed: &Value| {
+        let methods = crate::credentials::proof_methods(signed);
+        let (ml_vm, slh_vm) = (methods.mldsa.as_deref(), methods.slhdsa128.as_deref());
+        let found = source.keys(did, None, ml_vm, slh_vm);
+        own_post_quantum(signed, &source.not_from_a_grant(did, found))
+    };
+    let mut vouched_below: Vec<&str> = grants
+        .iter()
+        .skip(2)
+        .map(|grant| (issuer_did(grant).unwrap_or_default(), *grant))
+        .filter(|(signer, grant)| !own_word(signer, grant))
+        .map(|(signer, _)| signer)
+        .collect();
+    let caller_below = grants.len() > 1 && !own_post_quantum(cred, &own);
+    if caller_below {
+        vouched_below.push(&issuer);
+    }
+    // Handing over the caller's Ed25519 key says who the caller must be.
+    let by_name = caller_below && explicit && input.require_post_quantum;
+    if by_name || vouched_below.iter().any(|did| names_signer(input, did)) {
+        return Ok(Decision {
+            cause: Some(hybrid::CAUSE_KEY_NOT_KNOWN),
+            ..Decision::refuse(MISSING_MLDSA_KEY)
+        });
+    }
+    let asks_post_quantum = input.require_post_quantum
+        || (input.require_suites.iter()).any(|suite| *suite != hybrid::Suite::Eddsa);
+    let names_not_sent = input.callers_by_name.is_none() && !vouched_below.is_empty();
+    if names_not_sent && asks_post_quantum {
+        return Err(bad(NAMES_NOT_SENT));
     }
     principal_keys.push((issuer.clone(), keys.ed25519.clone()));
     if let Some(delegatee) = grant_chain::delegatee_of(cred) {
@@ -2038,10 +2150,13 @@ pub fn decide(input: &DecisionInput) -> Result<Decision> {
             let grant_requires = match pq_published(grant_issuer, input) {
                 Ok(published) => hybrid::Required {
                     post_quantum: false,
-                    mldsa: input.mldsa_keys.contains_key(grant_issuer) || published.mldsa,
+                    mldsa: input.mldsa_keys.contains_key(grant_issuer)
+                        || published.mldsa
+                        || delegatee_keys::required(&source.named, grant_issuer).mldsa,
                     mldsa_levels: 0,
                     slhdsa128: input.slhdsa128_keys.contains_key(grant_issuer)
-                        || published.slhdsa128,
+                        || published.slhdsa128
+                        || delegatee_keys::required(&source.named, grant_issuer).slhdsa128,
                 },
                 Err(()) => {
                     return Ok(Decision::refuse(format!(
@@ -2061,10 +2176,16 @@ pub fn decide(input: &DecisionInput) -> Result<Decision> {
         }
     }
 
+    let mut passport = passport(cred, &grants);
+    if !own_post_quantum(cred, &own) && own_post_quantum(cred, &keys) {
+        // Whoever reads the passport can tell that this server has the
+        // caller's post-quantum key from a grant, and whose grant it was.
+        passport["keyNamedBy"] = json!(named.by);
+    }
     Ok(Decision {
         valid: true,
         reason: None,
-        passport: Some(passport(cred, &grants)),
+        passport: Some(passport),
         replay: Some(identity_from(
             cred,
             &proofs,
@@ -2080,7 +2201,39 @@ pub fn decide(input: &DecisionInput) -> Result<Decision> {
         cause: None,
         window_time: None,
         revoked_entry: None,
+        named_keys: source.named,
+        names_not_sent,
     })
+}
+
+/// The error for a request that does not say whom the server names, when the
+/// answer depends on it.
+pub const NAMES_NOT_SENT: &str = "callersByName must be sent for this chain: the DIDs the policy \
+     names one by one (the policy rule \"callersByName\" lists them), or [] with no policy";
+
+/// Whether the server names the signer `issuer` itself: in its policy
+/// ([`DecisionInput::callers_by_name`]), or, where the post-quantum proof is
+/// required, among the issuers, keys and roots it trusts, or by a key its key
+/// resolver gave.
+fn names_signer(input: &DecisionInput, issuer: &str) -> bool {
+    let listed = |all: &[String]| all.iter().any(|did| did == issuer);
+    input.callers_by_name.as_deref().is_some_and(listed)
+        || input.require_post_quantum
+            && (input.trusted_keys.contains_key(issuer)
+                || input.resolved_keys.contains_key(issuer)
+                || input.allowed_issuers.as_deref().is_some_and(listed)
+                || input.trusted_root.as_ref().is_some_and(|r| listed(&r.dids)))
+}
+
+/// Whether the credential, whose proofs verified, carries a post-quantum
+/// proof with a key in `keys`.
+fn own_post_quantum(cred: &Value, keys: &SignerKeys) -> bool {
+    hybrid::proof_suites(cred)
+        .iter()
+        .any(|suite| match suite.mldsa_level() {
+            Some(_) => keys.mldsa.is_some(),
+            None => *suite == hybrid::Suite::Slhdsa128 && keys.slhdsa128.is_some(),
+        })
 }
 
 /// The most DIDs a fetch plan names (the issuer and the chain's grant
@@ -2123,6 +2276,9 @@ pub struct FetchPlan {
     /// [`MAX_FETCH_DIDS`], [`MAX_FETCH_STATUS_LISTS`]); what is left out is
     /// simply not there, as a failed fetch.
     pub truncated: bool,
+    /// The post-quantum keys the verified grants name, by DID. They are for
+    /// checking that agent's own status list before the host keeps it.
+    pub named_keys: NamedKeys,
 }
 
 fn push_unique(
@@ -2230,6 +2386,7 @@ pub fn fetch_plan(input: &DecisionInput, phase: FetchPhase) -> Result<FetchPlan>
             if !input.check_status {
                 return Ok(plan);
             }
+            plan.named_keys = decision.named_keys;
             let mut seen = alloc::collections::BTreeSet::new();
             let mut held = vec![&input.credential];
             if let Some(chain) = input.credential["credentialSubject"]
@@ -2268,7 +2425,7 @@ pub fn fetch_plan(input: &DecisionInput, phase: FetchPhase) -> Result<FetchPlan>
 // JSON in, JSON out (for the bindings)
 // ---------------------------------------------------------------------------
 
-const REQUEST_MEMBERS: [&str; 29] = [
+const REQUEST_MEMBERS: [&str; 30] = [
     "credential",
     "now",
     "clockSkewSeconds",
@@ -2296,6 +2453,7 @@ const REQUEST_MEMBERS: [&str; 29] = [
     "requireTrustedIssuer",
     "chainRequiredOutsideRoots",
     "grantChainCheckedApart",
+    "callersByName",
     "credentialRole",
     "revokedList",
 ];
@@ -2322,7 +2480,7 @@ fn present<'a>(obj: &'a Map<String, Value>, name: &str) -> Option<&'a Value> {
 /// error, never "not set": a host that serialized an unset or failed setting
 /// as null must not get the permissive default. Leave a member out to mean
 /// the default.
-const TIGHTENING_MEMBERS: [&str; 16] = [
+const TIGHTENING_MEMBERS: [&str; 17] = [
     "trustedRoot",
     "trustedKeys",
     "publicKey",
@@ -2335,6 +2493,7 @@ const TIGHTENING_MEMBERS: [&str; 16] = [
     "checkStatus",
     "chainRequiredOutsideRoots",
     "grantChainCheckedApart",
+    "callersByName",
     "mldsaPublicKey",
     "slhdsa128PublicKey",
     "maxDepth",
@@ -2555,7 +2714,8 @@ pub(crate) fn known_grant_keys(
 /// "singleUse"}, "didLogVersions", "didLogErrors"}`, plus `"limit"` ("size"
 /// or "depth") when the reason is `verifier_budget_exceeded`, and `"cause"`
 /// ([`Decision::cause`]) and `"revokedEntry"` ([`Decision::revoked_entry`])
-/// when there is one. Errors on a
+/// when there is one, and `"namesNotSent": true` ([`Decision::names_not_sent`])
+/// when `callersByName` was left out and matters. Errors on a
 /// malformed request and as [`decide`] does.
 pub fn decide_json_with_clock(request: &Value, clock: crate::did_webvh::LogClock) -> Result<Value> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); request);
@@ -2601,6 +2761,9 @@ pub fn decide_json_with_clock(request: &Value, clock: crate::did_webvh::LogClock
     }
     if let Some(entry) = &decision.revoked_entry {
         out["revokedEntry"] = json!(entry);
+    }
+    if decision.names_not_sent {
+        out["namesNotSent"] = json!(true);
     }
     Ok(out)
 }
@@ -2758,6 +2921,9 @@ fn read_request(
     input.chain_required_outside_roots =
         input.trusted_root.is_some() && bool_member(obj, "chainRequiredOutsideRoots", true)?;
     input.grant_chain_checked_apart = bool_member(obj, "grantChainCheckedApart", false)?;
+    if let Some(v) = present(obj, "callersByName") {
+        input.callers_by_name = Some(string_list(v, "callersByName")?);
+    }
     input.credential_role = role_member(obj)?;
     input.revoked = match present(obj, "revokedList") {
         None => None,
@@ -2809,7 +2975,9 @@ pub fn decide_json(request: &Value) -> Result<Value> {
 /// [`decide_json_with_clock`]) plus `"phase"`: `"documents"` (the default)
 /// or `"statusLists"`. Returns `{"refusal", "dids", "statusLists",
 /// "truncated"}`, plus `"limit"` when the refusal is
-/// `verifier_budget_exceeded`, and `"cause"` as in a decision.
+/// `verifier_budget_exceeded`, `"cause"` as in a decision, and `"namedKeys"`
+/// (a DID to `{"mldsa"?, "slhdsa128"?}`) when the grants name keys: a host
+/// checks that DID's own status list with them before it keeps the list.
 pub fn fetch_plan_json_with_clock(
     request: &Value,
     clock: crate::did_webvh::LogClock,
@@ -2841,6 +3009,9 @@ pub fn fetch_plan_json_with_clock(
     }
     if let Some(time) = &plan.window_time {
         out["windowTime"] = json!(time);
+    }
+    if !plan.named_keys.is_empty() {
+        out["namedKeys"] = delegatee_keys::named_to_json(&plan.named_keys)?;
     }
     Ok(out)
 }
@@ -2999,20 +3170,20 @@ pub fn delegation_chain_json_with_clock(
     };
     // `linksOnly`: only the checks that need no key, so a host asks for no
     // key and fetches nothing for a chain these refuse.
-    let mut cause = None;
+    let mut walk = ChainWalk::default();
     let reason = if links_only {
         crate::delegation::chain_links_problem(cred, &input.now, input.clock_skew_seconds, &opts)
     } else {
-        crate::delegation::verify_delegation_chain_noting(
+        crate::delegation::walk_delegation_chain(
             cred,
             &input.now,
             input.clock_skew_seconds,
             &opts,
-            &mut cause,
+            &mut walk,
         )
     };
     let mut out = json!({ "reason": reason });
-    if let Some(cause) = cause {
+    if let Some(cause) = walk.cause {
         out["cause"] = json!(cause);
     }
     if let Some(limit) = crate::delegation::budget_limit(cred, reason.as_deref(), &opts) {

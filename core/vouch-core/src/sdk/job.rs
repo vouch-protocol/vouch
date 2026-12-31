@@ -11,30 +11,50 @@ use crate::authority_state::parse_json_no_duplicates;
 use crate::error::{CoreError, Result};
 
 /// What [`AgentIdentity::helper`] can also say.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone)]
 pub struct HelperOptions<'a> {
     /// The job card (or the chain down to this agent's grant) to make the
     /// helper under. Left out, it is the chain this identity was made with,
     /// else the grant `VOUCH_GRANT` names.
     pub parent_credential: Option<&'a str>,
-    /// Sign the helper's grant with both keys, Ed25519 and ML-DSA. Off by
-    /// default: a helper is made while the job runs, so no guard knows its
-    /// ML-DSA key. Its calls are let through with Ed25519 alone only under a
-    /// card whose owner the guard pins with both keys.
+    /// Sign the helper's grant with both keys, Ed25519 and ML-DSA (the
+    /// default). The grant names the helper's own ML-DSA key, so no guard has
+    /// to be told of it. False signs the grant with Ed25519 alone and names no
+    /// key. Such a helper's calls need false too, and a guard whose policy sets
+    /// `requirePostQuantum` to false.
     pub post_quantum: bool,
 }
 
+impl Default for HelperOptions<'_> {
+    fn default() -> Self {
+        HelperOptions {
+            parent_credential: None,
+            post_quantum: true,
+        }
+    }
+}
+
 /// What [`AgentIdentity::sign_call`] can also say.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone)]
 pub struct SignCallOptions<'a> {
     /// The guard's target. Left out, it is the card's.
     pub target: Option<&'a str>,
     /// As for [`HelperOptions::parent_credential`].
     pub parent_credential: Option<&'a str>,
-    /// Sign the call with both keys, Ed25519 and ML-DSA. Off by default, as
-    /// for [`HelperOptions::post_quantum`]. Turn it on for an agent whose
-    /// ML-DSA key the guard pins: a pinned key always needs its proof.
+    /// Sign the call with both keys, Ed25519 and ML-DSA (the default). False
+    /// signs with the Ed25519 key alone, for a guard whose policy sets
+    /// `requirePostQuantum` to false and a card or grant that names no key.
     pub post_quantum: bool,
+}
+
+impl Default for SignCallOptions<'_> {
+    fn default() -> Self {
+        SignCallOptions {
+            target: None,
+            parent_credential: None,
+            post_quantum: true,
+        }
+    }
 }
 
 /// What else came with a call that [`Guard::check_call`] decides, as
@@ -61,6 +81,8 @@ pub struct CheckCallOptions {
     /// leaf first, for a guard that reads certificates
     /// ([`super::GuardOptions::peer_certificate`]).
     pub peer_certificate: Option<Vec<Vec<u8>>>,
+    /// As [`Call::callers_by_name`].
+    pub callers_by_name: Vec<String>,
 }
 
 fn refused(message: impl Into<String>) -> CoreError {
@@ -115,11 +137,15 @@ impl AgentIdentity {
         names.sort_unstable();
         names.dedup();
         let made = AgentIdentity::create()?;
+        let to = match options.post_quantum {
+            true => made.agent_line()?,
+            false => made.did().to_string(),
+        };
         let intent = json!({
             "action": names,
             "target": own["target"],
             "resource": own["resource"],
-            "delegatee": made.did(),
+            "delegatee": to,
         });
         let chain = Value::Array(chain);
         let grant = self.issue(intent, None, Some(chain.clone()), options.post_quantum)?;
@@ -148,12 +174,9 @@ impl AgentIdentity {
         let chain = self.held_chain(options.parent_credential)?;
         let made = crate::job::call_intent(&chain, action, arguments, options.target)
             .map_err(|e| refused(format!("cannot sign '{action}': {e}")))?;
-        let credential = self.issue(
-            made["intent"].clone(),
-            None,
-            Some(Value::Array(chain)),
-            options.post_quantum,
-        )?;
+        let chain = Value::Array(chain);
+        let intent = made["intent"].clone();
+        let credential = self.issue(intent, None, Some(chain), options.post_quantum)?;
         let credential: Value = parse_json_no_duplicates(&credential)?;
         if let Some(given) = options.parent_credential {
             if let Ok(chain) = parse_json_no_duplicates(given) {
@@ -193,6 +216,7 @@ impl Guard {
         call.peer_spiffe_id = with.peer_spiffe_id;
         call.spiffe_binding = with.spiffe_binding;
         call.peer_certificate = with.peer_certificate;
+        call.callers_by_name = with.callers_by_name;
         call.arguments = Some(asked["arguments"].clone());
         self.check(&read["credential"].to_string(), &call)
     }
@@ -203,14 +227,20 @@ mod tests {
     use super::super::JobStore;
     use super::*;
 
-    // Most of these tests are about the card and the count, with an owner
-    // who signs with Ed25519 alone, so their guards opt out.
+    // Most of these tests are about the card and the count, with one signature
+    // by choice, so their guards opt out.
     fn call_ed25519() -> SignCallOptions<'static> {
-        SignCallOptions::default()
+        SignCallOptions {
+            post_quantum: false,
+            ..Default::default()
+        }
     }
 
     fn helper_ed25519() -> HelperOptions<'static> {
-        HelperOptions::default()
+        HelperOptions {
+            post_quantum: false,
+            ..Default::default()
+        }
     }
 
     /// The owner's card for `lead`, with both proofs, naming the owner's
@@ -228,7 +258,7 @@ mod tests {
             store,
             &super::super::protocol_time(std::time::SystemTime::now()),
             owner.did(),
-            lead.did(),
+            &lead.agent_line().unwrap(),
             "shop",
             Some(&mldsa),
         )
@@ -289,88 +319,69 @@ mod tests {
             .contains("max_spend must be a finite number"));
     }
 
-    /// With the post-quantum default and only the owner pinned, a helper's
-    /// calls under the owner's card work, and an Ed25519-only call that is
-    /// under no card, or under a card whose owner is not pinned, is refused.
+    /// With no options set and only the owner pinned, the calls of the lead, a
+    /// helper and a helper's helper carry both signatures and work. A call or
+    /// a grant with one is refused, and the log says what to do.
     #[test]
-    fn helpers_work_under_the_default_policy_and_nothing_else_is_eased() {
+    fn both_signatures_by_default_with_only_the_owner_pinned() {
         let owner = AgentIdentity::create().unwrap();
         let lead = AgentIdentity::create().unwrap();
         let store: std::sync::Arc<dyn super::super::JobStore> =
             std::sync::Arc::new(super::super::MemoryJobStore::new().unwrap());
         let (card, pin) = dual_card(&owner, &lead, &store.store_id());
-        let guard_with = |keys: Value| {
-            let policy = super::super::Policy::from_json(
-                &json!({
-                    "version": 1, "target": "shop",
-                    "trust": {"roots": [owner.did(), lead.did()], "keys": keys},
-                    "checks": {"revocation": false},
-                    "rules": [{"did": "*", "allow": [
-                        {"action": "crm_lookup", "resource": "job:*/*"},
-                        {"action": "crm_lookup", "resource": "db:customers"},
-                    ]}],
-                })
-                .to_string(),
-            )
-            .unwrap();
-            let options = super::super::GuardOptions::new()
-                .replay_store(super::super::MemoryReplayStore::new())
-                .job_store(store.clone());
-            Guard::with_options(policy, options).unwrap()
+        let policy = super::super::Policy::from_json(
+            &json!({
+                "version": 1, "target": "shop",
+                "trust": {"roots": [owner.did()], "keys": {owner.did(): pin}},
+                "checks": {"revocation": false},
+                "rules": [{"did": "*", "allow": [
+                    {"action": "crm_lookup", "resource": "job:*/*"},
+                ]}],
+            })
+            .to_string(),
+        )
+        .unwrap();
+        let options = super::super::GuardOptions::new()
+            .replay_store(super::super::MemoryReplayStore::new())
+            .job_store(store.clone());
+        let guard = Guard::with_options(policy, options).unwrap();
+        let call = |agent: &AgentIdentity, options: SignCallOptions| {
+            let request = agent
+                .sign_call("crm_lookup", &json!({"customer_id": "C1"}), options)
+                .unwrap();
+            let read: Value = serde_json::from_str(&request).unwrap();
+            let proofs = read["credential"]["proof"].as_array().map(Vec::len);
+            let decision = guard.check_call(&request, CheckCallOptions::default());
+            (proofs, decision)
         };
-        let guard = guard_with(json!({owner.did(): pin.clone()}));
         let under = HelperOptions {
             parent_credential: Some(&card),
             ..Default::default()
         };
-        let helper = lead.helper(&["crm_lookup"], under).unwrap();
-        let request = helper
-            .sign_call("crm_lookup", &json!({"customer_id": "C1"}), call_ed25519())
+        let helper = lead.helper(&["crm_lookup"], under.clone()).unwrap();
+        let below = helper
+            .helper(&["crm_lookup"], HelperOptions::default())
             .unwrap();
-        let decision = guard.check_call(&request, CheckCallOptions::default());
-        assert!(decision.allowed, "{decision:?}");
-        assert_eq!(
-            decision.note.as_deref(),
-            Some(crate::guard::NOTE_JOB_CALL_ED25519_ALONE)
-        );
-        // The lead's own Ed25519-only call, under no card, from a trusted
-        // did:key root with no ML-DSA pin: refused.
-        let plain = lead
-            .sign_with(
-                "crm_lookup",
-                "shop",
-                "db:customers",
-                super::super::SignOptions {
-                    post_quantum: false,
-                    ..Default::default()
-                },
-            )
-            .unwrap();
-        let refused = guard.check(&plain, &Call::new("crm_lookup", "db:customers"));
-        assert!(!refused.allowed, "{refused:?}");
-        // Signed with both keys and the lead pinned, the same call is fine:
-        // the rule above is what refused it.
-        let pins = json!({
-            owner.did(): pin,
-            lead.did(): {
-                "ed25519": crate::multikey::encode_ed25519_public(&lead.public_key()).unwrap(),
-                "mldsa": crate::multikey::encode_mldsa_public(&lead.mldsa_public_key().unwrap())
-                    .unwrap(),
-            },
-        });
-        let dual = lead.sign("crm_lookup", "shop", "db:customers").unwrap();
-        let allowed = guard_with(pins).check(&dual, &Call::new("crm_lookup", "db:customers"));
-        assert!(allowed.allowed, "{allowed:?}");
-        // The same helper's call, when the guard does not pin the owner.
-        let unpinned = guard_with(json!({}));
-        let request = helper
-            .sign_call("crm_lookup", &json!({"customer_id": "C2"}), call_ed25519())
-            .unwrap();
-        assert!(
-            !unpinned
-                .check_call(&request, CheckCallOptions::default())
-                .allowed
-        );
+        for agent in [&lead, &helper, &below] {
+            let (proofs, decision) = call(agent, SignCallOptions::default());
+            assert_eq!(proofs, Some(2));
+            assert!(decision.allowed, "{decision:?}");
+            assert_eq!(decision.note, None);
+        }
+        let one = crate::guard::NOTE_ONE_SIGNATURE;
+        let (_, refused) = call(&helper, call_ed25519());
+        assert!(!refused.allowed);
+        let note = refused.note.unwrap_or_default();
+        assert!(note.starts_with(&format!("{one} the call")), "{note}");
+        let old = HelperOptions {
+            post_quantum: false,
+            ..under
+        };
+        let old = lead.helper(&["crm_lookup"], old).unwrap();
+        let (_, refused) = call(&old, SignCallOptions::default());
+        assert!(!refused.allowed);
+        let note = refused.note.unwrap_or_default();
+        assert!(note.starts_with(&format!("{one} a grant")), "{note}");
     }
 
     #[test]

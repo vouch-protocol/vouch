@@ -385,6 +385,7 @@ def verify_safetensors(
         _anchor_config_problem,
         _anchor_problem,
         _has_anchor,
+        _named_issuer,
         _os_reason,
     )
 
@@ -425,6 +426,7 @@ def verify_safetensors(
             expected_resource=expected,
             # The signer is checked against the caller's anchor next.
             require_pinned_did_key=False,
+            _callers_by_name=_named_issuer(expected_issuer),
         )
     except MissingMLDSAKeyError:
         return VerifyOutcome(False, None, "the credential needs an ML-DSA key to verify")

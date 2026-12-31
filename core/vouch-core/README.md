@@ -47,8 +47,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     assert!(reader.verify(&credential).valid);
 
     // 3. Hand on a permission: the helper may read customers, nothing else.
+    //    Its line holds its DID and its ML-DSA key, so nobody pins that key.
     let helper = AgentIdentity::create()?;
-    let grant = boss.delegate(helper.did(), "read_customer", "crm", "customers")?;
+    let grant = boss.delegate(&helper.agent_line()?, "read_customer", "crm", "customers")?;
     let helper_credential = helper.sign_with(
         "read_customer",
         "crm",
@@ -57,10 +58,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     )?;
 
     // 4. Guard a call: the server trusts the boss, so it accepts the helper.
-    //    The policy pins the ML-DSA key of each did:key that signs.
+    //    The policy pins the boss's ML-DSA key, and no other.
     let policy = json!({"version": 1, "target": "crm", "trust": {
         "roots": [boss.did()],
-        "keys": {boss.did(): pins(&boss)?, helper.did(): pins(&helper)?},
+        "keys": {boss.did(): pins(&boss)?},
     }});
     let rules = Rules::from_json(&policy.to_string())?;
     let gate = Guard::new(rules.allow("read_customer", "customers/**")?)?;
@@ -103,7 +104,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Grants may last one hour at most here.
     let policy = json!({"version": 1, "target": "crm",
         "trust": {"roots": [boss.did()],
-                  "keys": {boss.did(): pins(&boss)?, helper.did(): pins(&helper)?}},
+                  "keys": {boss.did(): pins(&boss)?}},
         "credential": {"maxGrantLifetime": "1h"}});
     let options = RuleOptions { except: &["customers/vip/**"], ..Default::default() };
     let rules = Rules::from_json(&policy.to_string())?
@@ -112,7 +113,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     // A grant for one day is longer than this server accepts.
     let long = boss.delegate_with(
-        helper.did(),
+        &helper.agent_line()?,
         "read_customer",
         "crm",
         "customers",
@@ -131,7 +132,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("{:?}: {:?}", no.reason, no.detail);
 
     // A short grant passes, except for what the rule leaves out.
-    let short = boss.delegate(helper.did(), "read_customer", "crm", "customers")?;
+    let short = boss.delegate(&helper.agent_line()?, "read_customer", "crm", "customers")?;
     let call = Call::new("read_customer", "customers/7");
     assert!(gate.check(&signed("customers/7", &short)?, &call).allowed);
     let vip = Call::new("read_customer", "customers/vip/1");
@@ -520,6 +521,17 @@ charge.amount = Some("body:total");
 
 A few things to know:
 
+- Many servers stop a header at 8 KB, and a credential can be larger. So a
+  request with a JSON body can carry it there, as `{"vouchProtocol":
+  {"credential": {...}}, ...}`, with `livePass` and `sessionProof` beside it
+  (new in 5.1.0). The credential then names the URL and `#sha256:` with the
+  SHA-256 of the other members in canonical form (RFC 8785). A request that
+  uses the body and a header is refused.
+- On a route with its own `resource` or with `bind_body` off, the signature does
+  not cover the body. So the guard does not look in it, and `looked_in_body` in
+  the answer is false: use nothing from `vouchProtocol` there. Set
+  `body_credential = true` to take a credential from the body there too. The
+  guard then refuses a body it cannot read whole as JSON.
 - `target` is the whole path the client asked for. In a nested axum router, take
   it from `OriginalUri`. A credential for `/x` does not open `/admin/x`.
 - `path:total` is a path parameter in `route.params`, and `body:total` is a

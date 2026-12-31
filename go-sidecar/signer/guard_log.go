@@ -77,6 +77,8 @@ var guardFixedNotes = map[string]bool{
 	// Whether the signature of a credential refused for its time window holds.
 	"the signature holds":         true,
 	"the signature does not hold": true,
+	noteNoSpiffeIDs:               true,
+	noteNoRuleDIDs:                true,
 }
 
 // guardLogReasons are the reasons the rules give, which a note may name.

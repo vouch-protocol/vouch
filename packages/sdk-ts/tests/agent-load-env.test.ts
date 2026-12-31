@@ -11,7 +11,13 @@ import * as path from 'path';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { AgentIdentity } from '../src';
+import {
+  AgentIdentity,
+  encodeMLDSAPublic,
+  encodeSLHDSA128Public,
+  generateMLDSAKeyPair,
+  generateSLHDSA128KeyPair,
+} from '../src';
 import { didKeyFor, keyFileText } from '../src/keysource';
 
 const SET = ['VOUCH_KEY', 'VOUCH_DID', 'VOUCH_KEY_PASSPHRASE', 'VOUCH_DIR'];
@@ -44,6 +50,21 @@ describe('AgentIdentity.load() with no arguments', () => {
     fs.writeFileSync(file, keyFileText({ did, ed25519Seed: seed }), { mode: 0o600 });
     process.env.VOUCH_KEY = file;
     expect((await AgentIdentity.load()).did).toBe(did);
+  });
+
+  it('opens the text of a key file in VOUCH_KEY with every key in it, and signs with both', async () => {
+    const { jwk, seed } = freshKey();
+    const mldsa = generateMLDSAKeyPair();
+    const slhdsa128 = generateSLHDSA128KeyPair();
+    process.env.VOUCH_KEY = keyFileText({ did: didKeyFor(jwk), ed25519Seed: seed, mldsa, slhdsa128 });
+    const agent = await AgentIdentity.load();
+    expect(agent.agentLine).toBe(
+      `${didKeyFor(jwk)}=${encodeMLDSAPublic(mldsa.publicKey)},${encodeSLHDSA128Public(slhdsa128.publicKey)}`,
+    );
+    const signed = await agent.sign({ intent: { action: 'read', target: 't', resource: 'r' }, postQuantum: true });
+    const suites = (signed.proof as Array<{ cryptosuite: string }>).map((proof) => proof.cryptosuite);
+    expect(suites).toContain('eddsa-jcs-2022');
+    expect(suites).toContain('mldsa44-jcs-2024');
   });
 
   it('refuses a VOUCH_DID that is another key, and an ephemeral VOUCH_KEY', async () => {

@@ -5,12 +5,13 @@
 //! What to sign is `S`:
 //!
 //! ```text
-//! {"action", "target", "resource", "amount"?, "delegatee"?, "maxSpend"?,
-//!  "validSeconds"?, "defaultValidSeconds"?, "reputationScore"?,
-//!  "credentialStatus"?, "parentCredential"?, "documents"?, "replicaOf"?}
+//! {"action", "target", "resource", "amount"?, "delegatee"?, "delegateeKeys"?,
+//!  "maxSpend"?, "validSeconds"?, "defaultValidSeconds"?,
+//!  "reputationScore"?, "credentialStatus"?, "parentCredential"?, "documents"?, "replicaOf"?}
 //! ```
 //!
-//! With a `delegatee` it is a grant, else an action. A grant with `replicaOf`
+//! With a `delegatee` it is a grant, else an action. `delegatee` is a DID or an
+//! agent's line, and `delegateeKeys` holds the keys when it is a DID. A grant with `replicaOf`
 //! (the signer's own DID) is a replica grant: the delegatee is a running copy
 //! of the signer, and cannot hand the grant on. A grant made under
 //! another grant comes back as the whole chain, root first, so the agent it is
@@ -21,6 +22,7 @@ use serde_json::{json, Map, Value};
 use crate::authority_state::parse_json_no_duplicates;
 use crate::data_integrity::{self, hash_data};
 use crate::decision::known_grant_keys;
+use crate::delegatee_keys::{shape_problem, split_delegatee, DELEGATEE_KEYS};
 use crate::delegation::KnownGrantKeys;
 use crate::error::Result;
 use crate::grant_chain::{self, py_repr};
@@ -35,12 +37,13 @@ use crate::keys::{self, strict_verifying_key, ED25519_PUBLIC_LEN, ED25519_SIGNAT
 use crate::time::{parse_protocol_time_ns, MAX_CLOCK_SKEW_SECONDS};
 
 /// The members of `S`.
-const SIGN_MEMBERS: [&str; 13] = [
+const SIGN_MEMBERS: [&str; 14] = [
     "action",
     "target",
     "resource",
     "amount",
     "delegatee",
+    DELEGATEE_KEYS,
     "maxSpend",
     "validSeconds",
     "defaultValidSeconds",
@@ -196,7 +199,21 @@ fn read_sign(value: &Value) -> Result<Sign> {
         }
     }
     if let Some(to) = given(m, "delegatee") {
+        // An agent's line (its DID, = and its post-quantum keys) names both.
         intent.insert("delegatee".into(), to.clone());
+        // Or its DID is here and its keys are beside it, as job.issue writes a
+        // card's intent.
+        if let Some(keys) = given(m, DELEGATEE_KEYS) {
+            intent.insert(DELEGATEE_KEYS.into(), keys.clone());
+            if let Some(problem) = shape_problem(&Value::Object(intent.clone())) {
+                return Err(bad(problem));
+            }
+        }
+        split_delegatee(&mut intent)?;
+    } else if given(m, DELEGATEE_KEYS).is_some() {
+        return Err(bad(
+            "delegateeKeys needs delegatee, the did:key of the agent the keys are of",
+        ));
     }
     // A delegation names what it hands on: a * in it would match nothing.
     if grant && !m.contains_key(grant_chain::REPLICA_OF) {
@@ -361,7 +378,13 @@ fn sign_json_with(request: &Value, policy: Option<&Map<String, Value>>) -> Resul
         None => post_quantum_suites(&Value::Bool(true), &keys)?,
         Some(v) => post_quantum_suites(v, &keys)?,
     };
-    let req = issue_request(&keys.did, now, &s);
+    let mut req = issue_request(&keys.did, now, &s);
+    if let (Some(_), Some(own)) = (&req.parent_credential, &keys.mldsa) {
+        // A grant that names another key for this signer is no use to it: said
+        // here, before any server has to refuse the call.
+        let mldsa = &mut req.known_keys.mldsa;
+        mldsa.insert(keys.did.clone(), own.public_key());
+    }
     // Signed with the key pair the identity holds: its seed is never copied
     // out of it here.
     let credential = {
@@ -615,6 +638,31 @@ pub(crate) fn operator_grant_json(request: &Value) -> Result<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_grant_takes_the_keys_of_its_agent_beside_its_did() {
+        let did = "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX";
+        let pair = crate::pq::MlDsaKeyPair::generate(crate::pq::MlDsaLevel::L44).unwrap();
+        let key = crate::multikey::encode_mldsa_public(&pair.public_key()).unwrap();
+        let grant = |to: &str, keys: Value| {
+            read_sign(&json!({"action": "a", "target": "t", "resource": "r",
+                              "delegatee": to, "delegateeKeys": keys}))
+            .map(|sign| sign.intent)
+        };
+        let named = json!({ "mldsa": key });
+        let line = read_sign(&json!({"action": "a", "target": "t", "resource": "r",
+                                     "delegatee": format!("{did}={key}")}));
+        assert_eq!(
+            grant(did, named.clone()).unwrap(),
+            line.ok().unwrap().intent
+        );
+        assert!(grant(did, json!({})).is_err());
+        assert!(grant(did, json!({"mldsa": key, "more": "x"})).is_err());
+        assert!(grant("did:web:a.example", named.clone()).is_err());
+        assert!(grant(&format!("{did}={key}"), named.clone()).is_err());
+        let action = json!({"action": "a", "target": "t", "resource": "r", "delegateeKeys": named});
+        assert!(read_sign(&action).is_err());
+    }
 
     #[test]
     fn amounts_are_checked_as_the_reference_checks_them() {

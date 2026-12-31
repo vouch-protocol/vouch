@@ -31,14 +31,15 @@ print(f"Too late:      {outcome.reason}, it ended at {outcome.window_time}")
 
 # 2. The server takes grants of one day at most, and keeps VIP customers out.
 # A did:key names only its Ed25519 key, so the server pins both keys of the boss
-# and of the helper (trust_key), to check their post-quantum proofs.
+# (trust_key). The boss's grant names the helper's keys, so the server needs
+# nothing for the helper.
 rules = Rules(target="crm", roots=[boss.did], credential={"maxGrantLifetime": "1d"})
-rules = rules.trust_key(boss).trust_key(helper)
+rules = rules.trust_key(boss)
 rules = rules.allow("read", resource="customers/**", **{"except": ["customers/vip/**"]})
 gate = Guard(rules)
 
 week = boss.delegate(
-    to=helper.did, action="read", target="crm", resource="customers", valid_seconds=7 * 86400
+    to=helper, action="read", target="crm", resource="customers", valid_seconds=7 * 86400
 )
 credential = helper.sign(
     action="read", target="crm", resource="customers/7", parent_credential=week
@@ -48,7 +49,7 @@ print(f"Week grant:    {no.reason} ({no.detail})")
 
 # 3. A one-hour grant passes, except for what the rule leaves out.
 hour = boss.delegate(
-    to=helper.did, action="read", target="crm", resource="customers", valid_seconds=3600
+    to=helper, action="read", target="crm", resource="customers", valid_seconds=3600
 )
 credential = helper.sign(
     action="read", target="crm", resource="customers/7", parent_credential=hour

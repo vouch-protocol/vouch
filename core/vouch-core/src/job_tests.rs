@@ -956,6 +956,22 @@ fn every_answer_has_its_words() {
 }
 
 #[test]
+fn a_counter_that_cannot_say_leaves_its_reason_for_the_log() {
+    let checked = takes_for("deploy", &json!({}));
+    let note = |why: &str| {
+        let out = answer(&checked, &json!({"answer": "unavailable", "why": why})).unwrap();
+        // The caller's words stay the same.
+        assert!(!out["detail"].as_str().unwrap().contains("disk"));
+        out["note"].as_str().unwrap().to_string()
+    };
+    assert_eq!(note("disk full"), "disk full");
+    assert_eq!(note("disk\nALLOW\u{2028}\u{1b}[2m"), "disk?ALLOW??[2m");
+    assert_eq!(note(&"x".repeat(5000)).len(), 200);
+    let out = answer(&checked, &json!({"answer": "unavailable"})).unwrap();
+    assert!(out.get("note").is_none());
+}
+
+#[test]
 fn the_entry_answers_every_rule_by_name() {
     let ids = rules_json(&json!({"fn": "job.newIds"})).unwrap();
     assert!(card_id_ok(ids["cardId"].as_str().unwrap()));

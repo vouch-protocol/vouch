@@ -34,11 +34,15 @@ export interface PythonVitals {
   close(): Promise<void>;
 }
 
-/** Start a Python vitals service that trusts `owner` and counts one store in memory. */
-export async function startPythonVitals(owner: string): Promise<PythonVitals> {
+/**
+ * Start a Python vitals service that trusts `owner` and counts one store in
+ * memory. With `bothSignatures` it asks for both on every call, and `owner` is
+ * the owner's agent line.
+ */
+export async function startPythonVitals(owner: string, bothSignatures = false): Promise<PythonVitals> {
   if (pythonVitalsMissing !== undefined) throw new Error(pythonVitalsMissing);
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'vouch-vitals-home-'));
-  const child: ChildProcessWithoutNullStreams = spawn(PYTHON, [SCRIPT, owner], { env: pythonEnv(home) });
+  const child: ChildProcessWithoutNullStreams = spawn(PYTHON, [SCRIPT, owner, ...(bothSignatures ? ['--both-signatures'] : [])], { env: pythonEnv(home) });
   let stderr = '';
   child.stderr.on('data', (chunk) => {
     stderr += String(chunk);

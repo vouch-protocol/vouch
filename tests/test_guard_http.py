@@ -745,6 +745,17 @@ def test_hasura_flask_app(hook):
     client = app.test_client()
     assert client.get("/auth", headers=hasura_cred(signer)).status_code == 200
     assert client.get("/auth").status_code == 401
+    # Hasura's POST mode: the client's headers are in the body, and only there.
+    good = hasura_cred(signer)
+    body = {"headers": {"X-Other": "a", **good}, "request": {"query": "{ a }", "variables": None}}
+    assert client.post("/auth", json=body).status_code == 200
+    assert client.post("/auth", json=body).status_code == 401  # used once
+    assert (
+        client.post("/auth", json={"headers": {}}, headers=hasura_cred(signer)).status_code == 401
+    )
+    for sent in ({}, [], None, "x", {"headers": None}, {"headers": [list(good.items())[0]]}):
+        assert client.post("/auth", json=sent).status_code == 401
+    assert client.post("/auth", data=b"{", content_type="application/json").status_code == 401
     assert client.get("/health").status_code == 200
 
 

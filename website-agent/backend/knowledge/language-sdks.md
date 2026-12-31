@@ -267,7 +267,7 @@ robotics entry point (`Call`, `CallLimited`).
 
 ## Check an HTTP request in every language
 
-Check an HTTP request before its handler runs (new in 5.1.0): the guard reads the request on your server and lets it through only with a `Vouch-Credential` header that names this action and this exact request. Use it for requests coming in. To fetch a web address safely, that is a different feature.
+Check an HTTP request before its handler runs (new in 5.1.0): the guard reads the request on your server and lets it through only with a `Vouch-Credential` header that names this action and this exact request. A request with a JSON body can carry the credential there instead, in `vouchProtocol.credential` (new in 5.1.0): it then signs the URL and the SHA-256 of the other members in canonical form (RFC 8785). On a route with its own resource, or whose signature leaves the body out, the guard does not look in the body, and the answer says so (`LookedInBody`; `lookedInBody` in Java and Swift, `looked_in_body` in Rust and C++). Set `BodyCredential` (`bodyCredential`, `body_credential`) on the route to take a credential there too. Use it for requests coming in. To fetch a web address safely, that is a different feature.
 
 | Language | What to call |
 |---|---|

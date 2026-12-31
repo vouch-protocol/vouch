@@ -1490,6 +1490,8 @@ fn signed_call_holds(
         "resolvedKeys": {robot: robot_mk},
         "mldsaKeys": joined(&trust.mldsa, own),
         "requirePostQuantum": both,
+        // The caller must be this one robot, by a key that is its own.
+        "callersByName": if both { vec![robot] } else { vec![] },
         "checkStatus": false,
     }));
     matches!(answer, Ok(a) if a["valid"] == true)

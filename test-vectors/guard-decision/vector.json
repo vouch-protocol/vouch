@@ -11841,8 +11841,8 @@
     "issuer": "did:web:pq.example",
     "ruleId": null,
     "tier": null,
-    "note": null,
-    "log": "DENY   did:web:pq.example  sha256:3316348dbadfb7b1  sha256:c1871b77cf6f5ef2  credential did not verify (signature, issuer binding, or validity window failed)",
+    "note": "this policy asks for two signatures, Ed25519 and ML-DSA, and the call has Ed25519 alone. Make the grant and sign the call with Vouch Protocol 5.1.0 or later, which signs with both. To take one signature instead, set credential.requirePostQuantum to false in this policy",
+    "log": "DENY   did:web:pq.example  sha256:3316348dbadfb7b1  sha256:c1871b77cf6f5ef2  credential did not verify (signature, issuer binding, or validity window failed) [this policy asks for two signatures, Ed25519 and ML-DSA, and the call has Ed25519 alone. Make the grant and sign the call with Vouch Protocol 5.1.0 or later, which signs with both. To take one signature instead, set credential.requirePostQuantum to false in this policy]",
     "code": null,
     "passport": null
    },
@@ -12001,8 +12001,8 @@
     "issuer": "did:web:pq.example",
     "ruleId": null,
     "tier": null,
-    "note": null,
-    "log": "DENY   did:web:pq.example  sha256:3316348dbadfb7b1  sha256:c1871b77cf6f5ef2  credential did not verify (signature, issuer binding, or validity window failed)",
+    "note": "this policy asks for two signatures, Ed25519 and ML-DSA, and the call has Ed25519 alone. Make the grant and sign the call with Vouch Protocol 5.1.0 or later, which signs with both. To take one signature instead, set credential.requirePostQuantum to false in this policy",
+    "log": "DENY   did:web:pq.example  sha256:3316348dbadfb7b1  sha256:c1871b77cf6f5ef2  credential did not verify (signature, issuer binding, or validity window failed) [this policy asks for two signatures, Ed25519 and ML-DSA, and the call has Ed25519 alone. Make the grant and sign the call with Vouch Protocol 5.1.0 or later, which signs with both. To take one signature instead, set credential.requirePostQuantum to false in this policy]",
     "code": null,
     "passport": null
    },

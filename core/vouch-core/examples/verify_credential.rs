@@ -42,6 +42,8 @@ fn main() {
     let now = epoch_seconds_to_iso(now_secs);
 
     let mut input = DecisionInput::new(credential, now);
+    // No policy here, so nobody is named one by one.
+    input.callers_by_name = Some(Vec::new());
     input.allowed_issuers = Some(vec![issuer.clone()]);
 
     match decide(&input) {

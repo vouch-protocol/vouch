@@ -6,11 +6,14 @@ import (
 	"fmt"
 	"log"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
 	"sync"
 	"unicode/utf8"
+
+	"github.com/vouch-protocol/vouch/go-sidecar/internal/core"
 )
 
 // Any is the rules wildcard: a block for any issuer, or any action or target.
@@ -2268,6 +2271,52 @@ func (rs *RuleSet) Check(did, action, target, resource string) Decision {
 // hold. The other entries of a chain DID's block never allow a call.
 func (rs *RuleSet) CheckChain(did string, chain []string, action, target, resource string) Decision {
 	return rs.decide(append([]string{did, Any}, chain...), did, action, target, resource)
+}
+
+// StrictestTier is the tier of an allowed call: own, the caller's, or a
+// stricter one that the policy asks of an agent in its chain. An agent whose
+// own block names a tier for this call keeps it when it hands the call on. "*"
+// blocks are left out: they say nothing of an agent of the chain that they do
+// not say of the caller. "" stands for defaultTier.
+func (rs *RuleSet) StrictestTier(own, action, target, resource string, chain []string, defaultTier string) string {
+	if own == "" {
+		own = defaultTier
+	}
+	if rs == nil {
+		return own
+	}
+	blocks, dids := []any{}, []string{}
+	for _, did := range chain {
+		rules, there := rs.byDID[did]
+		if did == Any || !there || slices.Contains(dids, did) {
+			continue
+		}
+		dids = append(dids, did)
+		allow := make([]any, 0, len(rules))
+		for _, rule := range rules {
+			entry := map[string]any{"action": rule.Action, "target": rule.Target, "resource": rule.Resource}
+			if rule.Tier != "" {
+				entry["tier"] = rule.Tier
+			}
+			allow = append(allow, entry)
+		}
+		blocks = append(blocks, map[string]any{"did": did, "allow": allow})
+	}
+	if len(blocks) == 0 {
+		return own
+	}
+	answer, err := core.PolicyRules(map[string]any{
+		"fn": "strictestTier", "blocks": blocks, "own": own, "action": action, "target": target,
+		"resource": resource, "chain": dids, "default": defaultTier,
+	})
+	var out struct {
+		Tier string `json:"tier"`
+	}
+	if err != nil || core.Into(answer, &out) != nil || out.Tier == "" {
+		// The rule itself failed, so the strictest tier there is holds.
+		return "critical"
+	}
+	return out.Tier
 }
 
 func (rs *RuleSet) decide(fencedBy []string, did, action, target, resource string) Decision {

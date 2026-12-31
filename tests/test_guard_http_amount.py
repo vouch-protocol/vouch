@@ -405,12 +405,12 @@ def test_an_amount_counts_only_where_the_route_reads_it(caplog):
 
     client = TestClient(api, raise_server_exceptions=False)
 
-    def send(path, sent, stated=5, under=grant, **kind):
+    def signed(stated=5, under=grant):
         call = {"action": "pay", "target": TARGET, "resource": "pay/bob", "amount": stated}
-        headers = {
-            "Vouch-Credential": json.dumps(agent.sign(call, parent_credential=under)),
-            **kind,
-        }
+        return {"Vouch-Credential": json.dumps(agent.sign(call, parent_credential=under))}
+
+    def send(path, sent, stated=5, under=grant, **kind):
+        headers = {**signed(stated, under), **kind}
         body = {"content": sent} if isinstance(sent, (str, bytes)) else {"json": sent}
         return client.post(path, headers=headers, **body).status_code
 
@@ -511,7 +511,7 @@ def test_an_amount_counts_only_where_the_route_reads_it(caplog):
     for path in ("/misnamed", "/loose", "/plain", "/nothing"):
         assert send(path, {"total": 5}) == 500
     with pytest.raises(ValueError, match="its JSON body has total, and no member inside"):
-        TestClient(api).post("/misnamed", json={})
+        TestClient(api).post("/misnamed", json={}, headers=signed())
     unclear = {
         "/twice": "its query and its JSON body",
         "/twice-nested": "its query and its JSON body",
@@ -539,7 +539,7 @@ def test_an_amount_counts_only_where_the_route_reads_it(caplog):
             continue
         assert send(f"{path}?total=1", sent) == 500
         with pytest.raises(ValueError, match=why):
-            TestClient(api).post(path, json=sent)
+            TestClient(api).post(path, json=sent, headers=signed())
     with pytest.raises(ValueError, match='query by hand, write amount="query:total"'):
         TestClient(api).get("/requests")
     assert ran == []

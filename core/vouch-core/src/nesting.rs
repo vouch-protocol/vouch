@@ -378,9 +378,12 @@ mod tests {
         "Counter",
         "Decision",
         "DidWebvhVerifyOutcome",
+        "FetchPlan",
         "IdentityChainResult",
         "Line",
         "LogSet",
+        // Keys as raw bytes, and who named them: no JSON at all.
+        "NamedKeys",
         "Next",
         "PerceptionLog",
         "RobotIdentityChainResult",

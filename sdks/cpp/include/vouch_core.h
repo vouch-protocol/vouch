@@ -2450,7 +2450,9 @@ char *vouch_robotics_call_limited(const char *name,
  *   "replayStoreEnv"?} to {"policy" (defaults filled in), "text", "errors"};
  * - "allow" {"document", "did", "entry"} to {"document"} or {"errors"};
  * - "check" {"policy" (its text), "did", "action", "target", "resource",
- *   "chain"?} to {"allow", "reason", "ruleId", "tier"}.
+ *   "chain"?} to {"allow", "reason", "ruleId", "tier"};
+ * - "bodyProofs" {"body" (a JSON body's text)} to {"proofs", "rest"} or
+ *   {"problem"}.
  *
  * NULL (with *err_out set) on a request it cannot read. A caller treats that
  * as a refusal.
@@ -2527,7 +2529,8 @@ char *vouch_revoked_list_file(const char *request_json, char **err_out);
  * with the rule's name in "fn":
  *
  * - keys and the saved file: "create", "load", "addKey", "publicKey",
- * "fileName", "openFile", "sealFile", "readKeyFile", "writeKeyFile";
+ * "fileName", "openFile", "sealFile", "readKeyFile", "writeKeyFile",
+ * "agentLine";
  * - signing: "sign", "prepare", "attach", "operatorGrant";
  * - verifying: "verifyStep", asked again until its "next" is "done";
  * - calls: "readListing", "toolCall", "functionCall";
@@ -2595,7 +2598,7 @@ char *vouch_limits_rules(const char *request_json, char **err_out);
 /**
  * The job card rules (vouch_core::job::rules_json), one JSON request with
  * the rule's name in "fn": "job.validate", "job.issue", "job.callResource",
- * "job.check", "job.takeStep", "job.answer", the counter on disk
+ * "job.check", "job.takeStep", "job.answer", "job.vitalsKeys", the counter on disk
  * ("job.storeOpen", "job.storeTake", "job.storeFree", "job.storeStop",
  * "job.storeRead", "job.storeApprove") and the owner's approval
  * ("approval.build", "approval.verify"). Returns the answer as JSON text;

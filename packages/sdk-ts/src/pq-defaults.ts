@@ -44,17 +44,3 @@ export function requiresPostQuantum(value: unknown): boolean {
   if (typeof value !== 'boolean') throw new TypeError('requirePostQuantum must be true or false');
   return value;
 }
-
-/**
- * Whether a helper's grant, or a call signed under a job card, adds the
- * post-quantum proof: the value given, else false. A helper is made while
- * the job runs, so no guard can pin its ML-DSA key; a guard lets such a call
- * through with Ed25519 alone only under a card whose owner it pins with both
- * keys.
- *
- * @throws TypeError the value is neither true, false nor left out.
- */
-export function underCardPostQuantum(value: unknown): boolean {
-  if (value === undefined) return false;
-  return signsPostQuantum(value);
-}

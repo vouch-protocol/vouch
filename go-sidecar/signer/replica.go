@@ -2,6 +2,8 @@ package signer
 
 import (
 	"errors"
+
+	"github.com/vouch-protocol/vouch/go-sidecar/internal/pqdefault"
 )
 
 // DefaultReplicaSeconds is how long a replica grant lasts when nothing else
@@ -61,14 +63,23 @@ func (a *AgentIdentity) IssueReplica(action, target, resource string, opts Repli
 		valid = DefaultReplicaSeconds
 	}
 	held := a.heldOwn()
+	// The grant names the replica's post-quantum keys, so no server has to be
+	// told of a copy made a moment ago. With one signature it names none: a
+	// named key would ask for its proof.
+	to := replica.DID()
+	if pqdefault.Resolve(opts.PostQuantum) {
+		line, err := replica.AgentLine()
+		if err != nil {
+			return nil, nil, err
+		}
+		to = line
+	}
+	intent := map[string]any{"action": action, "target": target, "resource": resource, ReplicaOf: a.DID()}
+	if err := NameDelegatee(intent, to); err != nil {
+		return nil, nil, err
+	}
 	grant, err := a.signer.Sign(SignOptions{
-		Intent: map[string]any{
-			"action":    action,
-			"target":    target,
-			"resource":  resource,
-			"delegatee": replica.DID(),
-			ReplicaOf:   a.DID(),
-		},
+		Intent:           intent,
 		ValidSeconds:     valid,
 		CredentialStatus: opts.CredentialStatus,
 		PostQuantum:      opts.PostQuantum,

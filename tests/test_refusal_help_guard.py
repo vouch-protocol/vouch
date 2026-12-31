@@ -140,6 +140,9 @@ def _detail_reasons() -> Dict[str, str]:
         e.DETAIL_TOO_DEEP: e.REASON_NOT_READABLE,
         e.DETAIL_NOT_OBJECT: e.REASON_NOT_READABLE,
         e.DETAIL_TOO_LARGE: e.REASON_NOT_READABLE,
+        _resource.DETAIL_TWO_PLACES: e.REASON_NOT_READABLE,
+        _resource.DETAIL_BODY_NOT_JSON: e.REASON_NOT_READABLE,
+        _resource.DETAIL_BODY_NOT_READ: e.REASON_NO_CREDENTIAL,
         e.DETAIL_NO_ISSUER: e.REASON_DID_NOT_VERIFY,
         e.DETAIL_FAILED: e.REASON_DID_NOT_VERIFY,
         e.DETAIL_CHAIN_REQUIRED: e.REASON_DID_NOT_VERIFY,
@@ -316,10 +319,12 @@ def test_help_is_not_a_field_so_the_decision_keeps_its_shape():
         "rule_id",
         "issuer",
         "note",
+        "looked_in_body",
     ]
     one = Decision(False, engine.REASON_NO_CREDENTIAL)
     assert one == Decision(False, engine.REASON_NO_CREDENTIAL)
     assert "help" not in repr(one) and "code" not in repr(one)
+    assert "looked_in_body" not in repr(one)
     changed = dataclasses.replace(one, detail=engine.DETAIL_NOT_JSON)
     assert changed.help == help_for(engine.REASON_NO_CREDENTIAL, engine.DETAIL_NOT_JSON)
 

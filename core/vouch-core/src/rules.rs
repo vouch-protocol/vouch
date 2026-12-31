@@ -1219,6 +1219,20 @@ impl RuleSet {
         !self.entries(did).is_empty()
     }
 
+    /// The DID of every block, `"*"` included, in the order written.
+    pub fn dids(&self) -> impl Iterator<Item = &str> {
+        self.blocks.iter().map(|(did, _)| did.as_str())
+    }
+
+    /// Add one block. Two blocks for one DID are one.
+    fn add(&mut self, did: &str, entries: Vec<Rule>) {
+        let at = *self.by_did.entry(did.into()).or_insert_with(|| {
+            self.blocks.push((did.into(), Vec::new()));
+            self.blocks.len() - 1
+        });
+        self.blocks[at].1.extend(entries);
+    }
+
     fn entries(&self, did: &str) -> &[Rule] {
         self.by_did
             .get(did)
@@ -1248,6 +1262,46 @@ impl RuleSet {
             })
             .map(|rule| rule.tier.clone())
             .collect()
+    }
+
+    /// The tier of an allowed call: `own`, the caller's, or a stricter one
+    /// that the policy asks of an agent in its `chain`. An agent whose own
+    /// block names a tier for this call keeps it when it hands the call on.
+    /// `*` blocks are left out: they say nothing of an agent of the chain that
+    /// they do not say of the caller. `None` stands for `default`.
+    pub fn strictest_tier(
+        &self,
+        own: Option<&str>,
+        action: &str,
+        target: &str,
+        resource: &str,
+        chain: &[String],
+        default: &str,
+    ) -> String {
+        // A name that is not known is as strict as the strictest.
+        let rank = |tier: &str| {
+            let at = TIERS.iter().position(|known| *known == tier);
+            at.unwrap_or(TIERS.len())
+        };
+        let own = own.unwrap_or(default);
+        let Some(normalised) = normalize_resource(resource) else {
+            return own.into();
+        };
+        let mut strictest = own;
+        for did in chain.iter().filter(|did| *did != ANY) {
+            let first = self
+                .entries(did)
+                .iter()
+                .filter(|rule| rule.matches_act(action, target))
+                .find(|rule| resource_matches(&rule.resource, &normalised));
+            if let Some(rule) = first {
+                let tier = rule.tier.as_deref().unwrap_or(default);
+                if rank(tier) > rank(strictest) {
+                    strictest = tier;
+                }
+            }
+        }
+        strictest.into()
     }
 
     /// The rules as they are written in a policy, with every default filled in.
@@ -1393,6 +1447,58 @@ fn is_did(text: &str) -> bool {
         && name.chars().all(|c| c != ' ' && is_printable(c))
 }
 
+/// `{"fn": "strictestTier", "blocks", "own", "action", "target", "resource",
+/// "chain", "default"}` to `{"tier"}`: [`RuleSet::strictest_tier`] for a host
+/// that holds its rules itself. `blocks` are the blocks of the DIDs in
+/// `chain`, as they were read, with each entry's `action`, `target`,
+/// `resource` and `tier`.
+pub(crate) fn strictest_tier_json(request: &Value) -> Result<Value> {
+    let members = [
+        "fn", "blocks", "own", "action", "target", "resource", "chain", "default",
+    ];
+    object(request, &members)?;
+    let bad = |name: &str| CoreError::Json(format!("\"{name}\" is not what strictestTier takes"));
+    let text = |from: &Value, name: &str| {
+        let value = from.get(name).and_then(Value::as_str);
+        value.map(String::from).ok_or_else(|| bad(name))
+    };
+    let tier = |from: &Value, name: &str| match from.get(name) {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(tier)) => Ok(Some(tier.clone())),
+        Some(_) => Err(bad(name)),
+    };
+    let list = |from: &Value, name: &str| {
+        let value = from.get(name).and_then(Value::as_array);
+        value.cloned().ok_or_else(|| bad(name))
+    };
+    let mut rules = RuleSet::default();
+    for block in list(request, "blocks")? {
+        let read = |entry: &Value| -> Result<Rule> {
+            Ok(Rule {
+                action: text(entry, "action")?,
+                target: text(entry, "target")?,
+                resource: text(entry, "resource")?,
+                tier: tier(entry, "tier")?,
+                id: String::new(),
+                excepts: Vec::new(),
+            })
+        };
+        let entries: Result<Vec<Rule>> = list(&block, "allow")?.iter().map(read).collect();
+        rules.add(&text(&block, "did")?, entries?);
+    }
+    let chain = list(request, "chain")?;
+    let chain: Option<Vec<String>> = (chain.iter().map(|d| d.as_str().map(String::from))).collect();
+    let strictest = rules.strictest_tier(
+        tier(request, "own")?.as_deref(),
+        &text(request, "action")?,
+        &text(request, "target")?,
+        &text(request, "resource")?,
+        &chain.ok_or_else(|| bad("chain"))?,
+        &text(request, "default")?,
+    );
+    Ok(json!({ "tier": strictest }))
+}
+
 /// The `rules` section of a policy: a list of `{"did", "allow"}` blocks. An
 /// entry without a target takes `default_target`. Every problem comes back
 /// with its JSON pointer from the top of the document, such as
@@ -1480,12 +1586,7 @@ fn read_block(
             problems,
         ));
     }
-    // Two blocks for one DID are one.
-    let at = *rules.by_did.entry(did.into()).or_insert_with(|| {
-        rules.blocks.push((did.into(), Vec::new()));
-        rules.blocks.len() - 1
-    });
-    rules.blocks[at].1.extend(entries);
+    rules.add(did, entries);
 }
 
 /// Read one allow entry, naming each problem. `None` when one of them leaves no

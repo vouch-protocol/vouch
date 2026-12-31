@@ -790,6 +790,7 @@ public static class RootOfTrust
             ["clockSkewSeconds"] = options.ClockSkewSeconds,
             ["statusLists"] = new JsonObject(),
             ["checkStatus"] = true,
+            ["callersByName"] = new JsonArray(),
         };
         try
         {

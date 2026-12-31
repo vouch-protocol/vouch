@@ -161,18 +161,18 @@ outcome = vouch.verify(credential, boss.public_key_jwk,
 print(outcome.reason, outcome.window_time)
 
 # Grants may last one day at most here, and the rule leaves the VIP customers out.
+# trust_key pins both of the boss's keys. The boss's grant names the helper's keys.
 rules = Rules(target="crm", roots=[boss.did], credential={"maxGrantLifetime": "1d"})
-rules = rules.allow("read", resource="customers/**", **{"except": ["customers/vip/**"]})
-# A did:key names one of its two public keys, so the guard is given both, for each signer.
-gate = Guard(rules.trust_key(boss).trust_key(helper))
+rules = rules.trust_key(boss).allow("read", resource="customers/**", **{"except": ["customers/vip/**"]})
+gate = Guard(rules)
 
-week = boss.delegate(to=helper.did, action="read", target="crm", resource="customers",
+week = boss.delegate(to=helper, action="read", target="crm", resource="customers",
                      valid_seconds=7 * 86400)
 credential = helper.sign(action="read", target="crm", resource="customers/7", parent_credential=week)
 no = gate.check(credential, Call(action="read", resource="customers/7"))
 print(no.allowed, no.reason, "/", no.detail)
 
-hour = boss.delegate(to=helper.did, action="read", target="crm", resource="customers",
+hour = boss.delegate(to=helper, action="read", target="crm", resource="customers",
                      valid_seconds=3600)
 credential = helper.sign(action="read", target="crm", resource="customers/7", parent_credential=hour)
 print(gate.check(credential, Call(action="read", resource="customers/7")).allowed)
@@ -208,7 +208,7 @@ from vouch.delegation.grants import check_parent_grants
 
 boss = AgentIdentity(persist=False)
 helper = AgentIdentity(persist=False)
-grant = boss.delegate(to=helper.did, action="pay", target="payments", resource="invoice")
+grant = boss.delegate(to=helper, action="pay", target="payments", resource="invoice")
 report = check_parent_grants(grant)
 print(sorted(report))
 ```

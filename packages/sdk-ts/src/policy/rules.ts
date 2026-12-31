@@ -111,6 +111,7 @@
  * match a table name like `public.customers`.
  */
 
+import { ruleCall } from '../core';
 import { HOST_LETTER_BOUNDS, HOST_UPPER_BOUNDS } from './host-letters';
 
 /** Stable, greppable reason strings. Callers branch on these, so they are API. */
@@ -1825,6 +1826,46 @@ export class RuleSet {
 
   get ok(): boolean {
     return this.malformedReason === undefined;
+  }
+
+  /**
+   * The tier of an allowed call: `own`, the caller's, or a stricter one that
+   * the policy asks of an agent in its `chain`. An agent whose own block names
+   * a tier for this call keeps it when it hands the call on. `*` blocks are
+   * left out: they say nothing of an agent of the chain that they do not say of
+   * the caller. Undefined stands for `defaultTier`. New in 6.1.0.
+   */
+  strictestTier(
+    own: string | undefined,
+    action: string,
+    target: string,
+    resource: string,
+    chain: readonly string[],
+    defaultTier: string,
+  ): string {
+    checkChain(chain);
+    const blocks = [...new Set(chain)]
+      .filter((did) => did !== ANY && this.byDid.has(did))
+      .map((did) => ({
+        did,
+        allow: (this.byDid.get(did) as Rule[]).map((rule) => ({
+          action: rule.action,
+          target: rule.target,
+          resource: rule.resource,
+          tier: rule.tier,
+        })),
+      }));
+    if (blocks.length === 0) return own || defaultTier;
+    return ruleCall<{ tier: string }>('policyRules', {
+      fn: 'strictestTier',
+      blocks,
+      own: own || null,
+      action,
+      target,
+      resource,
+      chain: blocks.map((block) => block.did),
+      default: defaultTier,
+    }).tier;
   }
 
   /** Whether any entry has an `except` list. */

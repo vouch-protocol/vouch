@@ -1,20 +1,21 @@
 /**
- * Helpers under the post-quantum default (the core's guard::card_owner_pinned).
+ * Helpers under the post-quantum default.
  *
- * A helper is made while the job runs, so no guard can pin its ML-DSA key.
- * Its calls carry the Ed25519 proof alone, and a guard lets them through only
- * under a card whose owner it pins with both keys: the very ML-DSA key the
- * card names. Every other Ed25519-only call is still refused, and when the
- * policy trusts a did:key with no ML-DSA key pinned, the log line says how to
- * pin it (the caller is told no more than before).
+ * A helper is made while the job runs, so no guard can be told of it before.
+ * The card names the ML-DSA key of the agent it is for, and each helper's
+ * grant names the helper's: the owner's two keys are all a guard has pinned.
+ * A call with one signature, and a card that names no key, are refused, and the
+ * log says what to do (the caller is told no more than before).
  */
 import { describe, expect, it } from 'vitest';
 
 import { AgentIdentity, Guard, MemoryJobStore, policyFromObject, refusalPayload } from '../src/index';
 import {
   DETAIL_FAILED,
+  NOTE_GRANT_NAMES_NO_KEY,
   NOTE_JOB_CALL_ED25519_ALONE,
   NOTE_NO_MLDSA_PIN,
+  NOTE_ONE_SIGNATURE,
   REASON_DID_NOT_VERIFY,
   type Decision,
 } from '../src/guard/engine';
@@ -31,12 +32,12 @@ async function pinOf(agent: AgentIdentity): Promise<{ ed25519: string; mldsa: st
   return { ed25519: await agent.signer.getPublicKeyMultikey(), mldsa: agent.signer.publicKeyMLDSAMultikey() };
 }
 
-async function setUp() {
+async function setUp(names = true) {
   const owner = await AgentIdentity.create(undefined, { persist: false });
   const lead = await AgentIdentity.create(undefined, { persist: false });
   const store = new MemoryJobStore();
   const card = await owner.jobCard('Look up 20 customers', {
-    to: lead.did,
+    to: names ? lead : lead.did,
     tools: TOOLS,
     target: 'shop',
     store,
@@ -44,13 +45,14 @@ async function setUp() {
   });
   const lines: string[] = [];
   // The default policy: requirePostQuantum is left as it is (true).
-  const guardWith = (keys: Record<string, unknown>) =>
+  const guardWith = (keys: Record<string, unknown>, credential: Record<string, unknown> = {}, roots = [owner.did]) =>
     new Guard(
       policyFromObject({
         version: 1,
         target: 'shop',
-        trust: { roots: [owner.did, lead.did], keys },
+        trust: { roots, keys },
         checks: { revocation: false },
+        credential,
         rules: [
           {
             did: '*',
@@ -72,25 +74,78 @@ const proofCount = (document: unknown): number => {
 };
 
 describe('a helper under the default policy, with only the owner pinned', () => {
-  it("allows the helper's Ed25519-only call under the owner's dual card, and says so", async () => {
-    const { owner, lead, card, lines, guardWith, ownerPin } = await setUp();
+  it('allows the lead, a helper and a helper of the helper, with both signatures', async () => {
+    const { owner, lead, card, guardWith, ownerPin } = await setUp();
     const guard = guardWith({ [owner.did]: ownerPin });
     expect(proofCount(card)).toBe(2);
     const helper = await lead.helper({ actions: ['crm_lookup'], parentCredential: card });
-    const request = await helper.signCall('crm_lookup', { customer_id: 'C1' });
+    const grand = await helper.helper({ actions: ['crm_lookup'] });
+    for (const [who, by] of [[lead, owner], [helper, lead], [grand, helper]] as const) {
+      const request = await who.signCall('crm_lookup', { customer_id: who.did });
+      expect(proofCount(request.credential)).toBe(2);
+      const decision = await guard.checkCall(request);
+      expect(decision.allowed, JSON.stringify(decision)).toBe(true);
+      expect(decision.note).toBeUndefined();
+      expect(decision.passport?.keyNamedBy).toBe(by.did);
+    }
+  });
+
+  it('refuses a call or a grant with one signature, and the log says what to do', async () => {
+    const { owner, lead, card, lines, guardWith, ownerPin } = await setUp();
+    const guard = guardWith({ [owner.did]: ownerPin });
+    const helper = await lead.helper({ actions: ['crm_lookup'], parentCredential: card });
+    const older = await lead.helper({ actions: ['crm_lookup'], postQuantum: false });
+    const one = { postQuantum: false };
+    for (const [request, what] of [
+      [await helper.signCall('crm_lookup', { customer_id: 'C1' }, one), 'the call'],
+      [await lead.signCall('crm_lookup', { customer_id: 'C1' }, one), 'the call'],
+      [await older.signCall('crm_lookup', { customer_id: 'C1' }), 'a grant in its chain'],
+    ] as const) {
+      const decision = await guard.checkCall(request);
+      expect(decision.allowed).toBe(false);
+      expect(decision.note?.startsWith(`${NOTE_ONE_SIGNATURE} ${what} has Ed25519 alone`)).toBe(true);
+      expect(lines.at(-1)).toContain(`[${decision.note}]`);
+      expect(JSON.stringify(refusalPayload(decision, 'crm_lookup'))).not.toContain('requirePostQuantum');
+    }
+  });
+
+  it('refuses a card made for a DID alone, and says how to name or pin the key', async () => {
+    const { owner, lead, card, lines, guardWith, ownerPin } = await setUp(false);
+    const guard = guardWith({ [owner.did]: ownerPin });
+    const helper = await lead.helper({ actions: ['crm_lookup'], parentCredential: card });
+    for (const who of [lead, helper]) {
+      const decision = await guard.checkCall(await who.signCall('crm_lookup', { customer_id: 'C1' }));
+      expect(decision.allowed).toBe(false);
+      // Under the helper too, the lead's key is the one nobody knows.
+      expect(decision.note?.startsWith(`${NOTE_GRANT_NAMES_NO_KEY} ${lead.did}.`), decision.note).toBe(true);
+      expect(lines.at(-1)).toContain(`[${decision.note}]`);
+    }
+    const pinned = guardWith({ [owner.did]: ownerPin, [lead.did]: await pinOf(lead) });
+    for (const who of [lead, helper]) {
+      expect((await pinned.checkCall(await who.signCall('crm_lookup', { customer_id: who.did }))).allowed).toBe(true);
+    }
+  });
+
+  it('takes one signature only where the policy says so and no grant names a key', async () => {
+    const { owner, lead, card, guardWith, ownerPin } = await setUp(false);
+    const helper = await lead.helper({ actions: ['crm_lookup'], parentCredential: card, postQuantum: false });
+    const request = await helper.signCall('crm_lookup', { customer_id: 'C1' }, { postQuantum: false });
     expect(proofCount(request.credential)).toBe(1);
-    const decision = await guard.checkCall(request);
-    expect(decision.allowed, JSON.stringify(decision)).toBe(true);
-    expect(decision.note).toBe(NOTE_JOB_CALL_ED25519_ALONE);
-    expect(lines.at(-1)).toContain(`[${NOTE_JOB_CALL_ED25519_ALONE}]`);
-    // The lead's own call under the card, signed the same way.
-    const own = await lead.signCall('crm_lookup', { customer_id: 'C2' }, { parentCredential: card });
-    expect((await guard.checkCall(own)).allowed).toBe(true);
+    expect((await guardWith({ [owner.did]: ownerPin }).checkCall(request)).allowed).toBe(false);
+    const taken = await guardWith({ [owner.did]: ownerPin }, { requirePostQuantum: false }).checkCall(request);
+    expect(taken.allowed, JSON.stringify(taken)).toBe(true);
+    expect(taken.note).toBe(NOTE_JOB_CALL_ED25519_ALONE);
+    // A named key always needs its proof.
+    const named = await setUp();
+    await named.lead.helper({ actions: ['crm_lookup'], parentCredential: named.card });
+    const alone = await named.lead.signCall('crm_lookup', { customer_id: 'C1' }, { postQuantum: false });
+    const lax = named.guardWith({ [named.owner.did]: named.ownerPin }, { requirePostQuantum: false });
+    expect((await lax.checkCall(alone)).allowed).toBe(false);
   });
 
   it('refuses an Ed25519-only call under no card from a trusted did:key with no ML-DSA pin, and the log says how to pin it', async () => {
     const { owner, lead, lines, guardWith, ownerPin } = await setUp();
-    const guard = guardWith({ [owner.did]: ownerPin });
+    const guard = guardWith({ [owner.did]: ownerPin }, {}, [owner.did, lead.did]);
     const plain = await lead.sign({
       intent: { action: 'crm_lookup', target: 'shop', resource: 'db:customers' },
       postQuantum: false,
@@ -116,11 +171,11 @@ describe('a helper under the default policy, with only the owner pinned', () => 
     const { owner, lead, guardWith, ownerPin } = await setUp();
     const dual = await lead.sign({ intent: { action: 'crm_lookup', target: 'shop', resource: 'db:customers' } });
     const call = { action: 'crm_lookup', resource: 'db:customers' };
-    const refused = await guardWith({ [owner.did]: ownerPin }).check(dual, call);
+    const refused = await guardWith({ [owner.did]: ownerPin }, {}, [owner.did, lead.did]).check(dual, call);
     expect(refused.allowed).toBe(false);
     expect(refused.note?.startsWith(`${NOTE_NO_MLDSA_PIN} ${lead.did}:`)).toBe(true);
     const again = await lead.sign({ intent: { action: 'crm_lookup', target: 'shop', resource: 'db:customers' } });
-    const pinned = guardWith({ [owner.did]: ownerPin, [lead.did]: await pinOf(lead) });
+    const pinned = guardWith({ [owner.did]: ownerPin, [lead.did]: await pinOf(lead) }, {}, [owner.did, lead.did]);
     expect((await pinned.check(again, call)).allowed).toBe(true);
   });
 
@@ -172,7 +227,7 @@ describe('no other call is eased', () => {
     // An owner made, and its card signed, under the opt-out: no ML-DSA key.
     Object.assign(POST_QUANTUM_DEFAULTS, { newIdentity: false, sign: false });
     const owner = await AgentIdentity.create(undefined, { persist: false });
-    const card = await owner.jobCard('Look up 20 customers', { to: lead.did, tools: TOOLS, target: 'shop', store, approve: () => true });
+    const card = await owner.jobCard('Look up 20 customers', { to: lead, tools: TOOLS, target: 'shop', store, approve: () => true });
     Object.assign(POST_QUANTUM_DEFAULTS, { newIdentity: true, sign: true });
     expect(proofCount(card)).toBe(1);
     const guard = new Guard(

@@ -1792,6 +1792,8 @@ fn verify_credential(
     input.check_status = req.check_status;
     input.require_post_quantum = req.require_post_quantum;
     input.mldsa_keys = req.mldsa_keys.clone();
+    // The media names this one signer.
+    input.callers_by_name = Some(vec![did.into()]);
 
     let Ok(plan) = decision::fetch_plan(&input, FetchPhase::Documents) else {
         return Ok(Some(NOT_CHECKED.into()));

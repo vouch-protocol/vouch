@@ -79,18 +79,17 @@ int main() {
 
   // Delegate: the helper may read customers for you.
   vouch::AgentIdentity helper = vouch::AgentIdentity::create();
-  std::string grant = boss.delegate(helper.did(), "read_customer", "crm", "customers");
+  std::string grant = boss.delegate(helper.agent_line(), "read_customer", "crm", "customers");
   vouch::SignOptions under;
   under.parent_credential = grant;
   std::string asked = helper.sign("read_customer", "crm", "customers/7", under);
 
   // Guard: the function runs only when the call is allowed. Both credentials
-  // carry two proofs, Ed25519 and ML-DSA. A did:key names only the Ed25519
-  // key, so the guard pins each signer's ML-DSA key with trust_key.
+  // carry two proofs, Ed25519 and ML-DSA. The guard pins only the boss: the
+  // grant names the helper's ML-DSA key, because it was made with its line.
   vouch::Guard gate(vouch::Rules("crm")
                         .trusted_root(boss.did())
                         .trust_key(boss)
-                        .trust_key(helper)
                         .allow("read_customer", "customers/**"));
   std::string row = gate.run(asked, vouch::Call("read_customer", "customers/7"),
                              [] { return std::string("customer 7"); });
@@ -139,7 +138,7 @@ std::string row = gate.run(credential, vouch::Call("read_customer", "customers/7
 ```
 
 - Rules in code: `vouch::Rules("crm").trusted_root(boss_did).allow("read_customer", "customers/**")`. Give it to `vouch::Guard` in place of the policy.
-- Pin each signer's keys with `trust_key(did, ed25519_multikey, mldsa_multikey)`, or `trust_key(identity)` for an identity you hold. A did:key names only the Ed25519 key, so the guard needs the ML-DSA key pinned to check the post-quantum proof. A DID's keys are pinned once.
+- Pin each signer's keys with `trust_key(did, ed25519_multikey, mldsa_multikey)`, or `trust_key(identity)` for an identity you hold. A did:key names only the Ed25519 key, so the guard needs the ML-DSA key pinned to check the post-quantum proof. An agent you gave a grant to needs no pin when the grant names its key: `boss.delegate(helper.agent_line(), ...)`. A DID's keys are pinned once.
 - To get the answer without running anything, call `gate.check(credential, call)`. Read `allowed()`. On a no, `help()` says what the caller can do next.
 - For an MCP server, call `gate.check_tool_call(params_json, "customers/{id}")`. On a yes, run `tool()` with `arguments_json()`. Give it the tool's input schema too, as the last argument, when the tool has one.
 - With more than one server, write a `vouch::ReplayStore` that they share, and give it as `GuardOptions::replay_store`.
@@ -180,6 +179,7 @@ charge.amount = "body:total";
 
 A few things to know:
 
+- Many servers stop a header at 8 KB, and a credential can be larger. So a request with a JSON body can carry it there, as `{"vouchProtocol": {"credential": {...}}, ...}`, with `livePass` and `sessionProof` beside it (new in 5.1.0). The credential then names the URL and `#sha256:` with the SHA-256 of the other members in canonical form (RFC 8785). A request that uses the body and a header is refused. On a route with its own `resource` or with `bind_body` off, the signature does not cover the body, so the guard does not look in it, and `looked_in_body` in the answer is false: use nothing from `vouchProtocol` there. Set `body_credential = true` to take a credential from the body there too. The guard then refuses a body it cannot read whole as JSON.
 - `target` is the whole path the client asked for. A router that takes a prefix off, such as `/admin`, still counts: a credential for `/x` does not open `/admin/x`.
 - `path:total` is a path parameter in `route.params`, and `body:total` is a member of the JSON body. Write the place your handler reads. Plain `total` works too, and the guard then looks in the path, then in the JSON body, or in the query on a `GET`. When it reads the amount outside the path, it logs once what to write. For the query, write `query:total`, and read it from the query and nowhere else. A request that also says the amount somewhere else, or under a name such as `Total`, `[total]` or `order.total`, is refused.
 - Beside an amount in the URL, a body the guard cannot look into, such as an upload, is refused. Set `route.body_has_no_amount = true` when the handler never takes the amount from the body.
@@ -437,7 +437,7 @@ vouch::AgentIdentity helper = vouch::AgentIdentity::create();
 // The helper may pay from this account, at most 50 each time.
 vouch::DelegateOptions cap;
 cap.max_spend = 50;
-std::string grant = boss.delegate(helper.did(), "pay", "bank", "accounts/7", cap);
+std::string grant = boss.delegate(helper.agent_line(), "pay", "bank", "accounts/7", cap);
 
 vouch::SignOptions pay;
 pay.parent_credential = grant;
@@ -447,7 +447,6 @@ std::string credential = helper.sign("pay", "bank", "accounts/7", pay);
 // A third party accepts the helper because its permission starts at the boss.
 vouch::AgentIdentity server = vouch::AgentIdentity::create();
 server.trust(boss.did(), boss.public_key_b64(), boss.mldsa_public_key_b64());
-server.trust(helper.did(), helper.public_key_b64(), helper.mldsa_public_key_b64());
 vouch::AgentVerifyOptions from;
 from.trusted_root = {boss.did()};
 vouch::VerifyOutcome outcome = server.verify(credential, from);
@@ -998,7 +997,6 @@ vouch::Policy policy =
         R"({"version":1,"target":"crm","credential":{"maxGrantLifetime":"30d"},"rules":[]})")
         .trusted_root(boss.did())
         .trust_key(boss)
-        .trust_key(helper)
         .allow("read", "reports/**", not_pay)
         .policy();
 
@@ -1010,7 +1008,7 @@ std::cout << policy.check(boss.did(), "read", "crm", "reports/pay/7").allow << "
 vouch::DelegateOptions long_grant;
 long_grant.valid_seconds = 90 * 86400;
 vouch::SignOptions under;
-under.parent_credential = boss.delegate(helper.did(), "read", "crm", "reports", long_grant);
+under.parent_credential = boss.delegate(helper.agent_line(), "read", "crm", "reports", long_grant);
 std::string asked = helper.sign("read", "crm", "reports/q1", under);
 
 vouch::Guard gate(policy);
@@ -1179,7 +1177,7 @@ vouch::Decision decision = guard.check_call(request);  // never throws
 // On a yes, run the tool with exactly the request's "arguments".
 ```
 
-A helper's grant and its calls carry the Ed25519 proof alone by default. A helper is made while the job runs, so no guard can pin its ML-DSA key. The guard lets these calls through under its default policy when it pins the card's owner with both keys in `trust.keys`, and the card itself still needs both proofs. Set `post_quantum = true` in `HelperOptions` or `SignCallOptions` for an agent whose ML-DSA key the guard pins: a pinned key always needs its proof.
+A helper's grant and its calls carry both signatures, Ed25519 and ML-DSA. A helper gets both keys when it is made, and its grant names them. The job card names the lead's keys when you make it for `agent.agent_line()`. So a guard has to know one thing: the owner's two keys, in `trust.keys`. A card for a DID alone, or a helper made with 5.0.0, names no second key: the guard refuses its calls, and its log says what to make again. To take one signature instead, set `requirePostQuantum` to false in the policy's `credential`, make the card for the DID alone, and set `post_quantum = false` in `HelperOptions` and `SignCallOptions`.
 
 Give the card once: after `helper` or `sign_call` worked with `parent_credential`, the agent keeps the card, and later calls need none. A helper is made only under a job card. When the server needs a live session, pass the live pass with the call: `vouch::CheckCallOptions with; with.live_pass = pass_json; guard.check_call(request, with);`. For a card counted at a vitals service, that is the job pass, with the session proof in `with.session_proof`.
 

@@ -825,6 +825,7 @@ inline bool decide_action(const IdentityChainOptions& options, const detail::Jso
   }
   request.set("statusLists", detail::Json::object());
   request.set("checkStatus", detail::Json::boolean(true));
+  request.set("callersByName", detail::Json::array());
   const detail::Json out = vouch::detail::ask<VouchError>(vouch_verify_decision, request);
   if (!out.at("valid").as_boolean()) return false;
   const detail::Json passport = out.at("passport");

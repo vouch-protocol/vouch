@@ -222,7 +222,11 @@ func (g *Guard) record(r *recording, decision GuardDecision, call auditCall) (wr
 	}()
 	var passport any
 	if p := decision.Passport; p != nil {
-		passport = map[string]any{"issuer": p.Issuer, "credentialId": p.CredentialID}
+		said := map[string]any{"issuer": p.Issuer, "credentialId": p.CredentialID}
+		if p.KeyNamedBy != "" {
+			said["keyNamedBy"] = p.KeyNamedBy
+		}
+		passport = said
 	}
 	raw, err := core.GuardAudit(map[string]any{
 		"fn":       "record",

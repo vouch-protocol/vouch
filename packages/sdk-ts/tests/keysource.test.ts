@@ -12,6 +12,8 @@ import {
   KeySourceError,
   Signer,
   didKeyFor,
+  encodeSLHDSA128Public,
+  generateSLHDSA128KeyPair,
   keyFileText,
   keySpec,
   loadPrivateKey,
@@ -83,6 +85,27 @@ describe('the key file', () => {
   test.each(cases)('refuses %s', (_name, make, why) => {
     expect(() => readKeyFile(JSON.stringify(make()))).toThrow(why);
     expect(() => readKeyFile(JSON.stringify(make()))).toThrow(KeyFileError);
+  });
+
+  test('a key file\'s SLH-DSA key comes along too', () => {
+    const slh = generateSLHDSA128KeyPair();
+    const pq = mldsaPair();
+    const text = keyFileText({ did: DID, ed25519Seed: SEED, mldsa: pq, slhdsa128: slh });
+    expect(keyFileText(readKeyFile(text))).toBe(text);
+    const signer = signerFromVouchKey({ VOUCH_KEY: text })!;
+    expect(Buffer.from(signer.publicKeySLHDSA128())).toEqual(Buffer.from(slh.publicKey));
+    expect(Buffer.from(signer.publicKeyMLDSA())).toEqual(Buffer.from(pq.publicKey));
+
+    const file = () => JSON.parse(text) as { verificationMethod: Array<Record<string, string>> };
+    const wrongSlot = file();
+    wrongSlot.verificationMethod[2].id = `${DID}#key-2`;
+    expect(() => readKeyFile(JSON.stringify(wrongSlot))).toThrow(/must be did:web:agent.example.com#key-3/);
+    const twice = file();
+    twice.verificationMethod.push({ ...twice.verificationMethod[2] });
+    expect(() => readKeyFile(JSON.stringify(twice))).toThrow(/two SLH-DSA keys/);
+    const other = file();
+    other.verificationMethod[2].publicKeyMultibase = encodeSLHDSA128Public(generateSLHDSA128KeyPair().publicKey);
+    expect(() => readKeyFile(JSON.stringify(other))).toThrow(/does not match its secret key/);
   });
 
   test('refuses repeated members and a mismatched ML-DSA-44 key', () => {

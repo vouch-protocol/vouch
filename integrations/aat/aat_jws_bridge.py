@@ -36,10 +36,9 @@ from typing import Any, Callable, Dict, Mapping, MutableSet, Optional, Sequence,
 
 from vouch import AgentIdentity, Call, Guard
 from vouch._operator_grant import NO_GRANT
-from vouch.delegation.grants import grant_chain
+from vouch.delegation.grants import delegatee_members, grant_chain
 from vouch.job import FileJobStore, JobStore, MemoryJobStore, sign_stop
 from vouch.job._rules import (
-    MLDSA44_SUITE,
     call_resource,
     issue,
     new_ids,
@@ -162,11 +161,11 @@ class AatVouchBridge:
             store_id=self.store.store_id,
             now=now_text(start_dt),
             owner_did=owner_signer.get_did(),
-            agent_did=self.lead.did,
+            agent=self.lead,
             target=self.target,
             mldsa_public_key=mldsa,
         )
-        suites = None if mldsa is None else [MLDSA44_SUITE]
+        suites = None if mldsa is None else [owner_signer._mldsa_suite()]
         made = NO_GRANT.grant(
             owner_signer,
             issued["intent"],
@@ -292,16 +291,13 @@ class AatVouchBridge:
             "action": list(self._card_actions),
             "target": self.target,
             "resource": f"job:{self.card_id}",
-            "delegatee": helper.did,
+            # Names the worker's own ML-DSA key too, so nobody has to pin it.
+            **delegatee_members(helper),
         }
         child_grant = self.lead.signer.sign(
             intent=child_intent,
             parent_credential=[self.card],
             valid_seconds=card_lifetime,
-            # A worker is made while the job runs, so nobody can pin its ML-DSA
-            # key: under the owner's card it signs with Ed25519 alone, as
-            # AgentIdentity.helper() and sign_call() do.
-            post_quantum=False,
             valid_from=self._card_valid_from_dt,
         )
         chain = grant_chain([self.card], child_grant)
@@ -520,7 +516,6 @@ class AatVouchBridge:
                         },
                         parent_credential=helper_chain,
                         valid_seconds=min(60, call_remaining),
-                        post_quantum=False,
                         valid_from=moment_dt,
                     )
                 except (TypeError, ValueError) as exc:
@@ -570,7 +565,6 @@ class AatVouchBridge:
                         args=plain_args,
                         now=moment_dt,
                         parent_credential=helper_chain,
-                        post_quantum=False,
                     )
 
                 return BridgeDecision(

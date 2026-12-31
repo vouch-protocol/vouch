@@ -36,11 +36,16 @@ public struct Call: Sendable {
     /// their hash as the resource (``Job/callResource(cardId:arguments:)``). Give
     /// that resource as the call's resource.
     public var arguments: String?
+    /// The DIDs your own code gives something to, outside the policy (a role for
+    /// one DID, say). The guard checks a call by one of them as it does one by a
+    /// DID its policy names.
+    public var callersByName: [String]
 
     public init(
         _ action: String, _ resource: String, target: String? = nil, tier: String? = nil, amount: Double? = nil,
         livePass: String? = nil, consume: Bool = true, peerSpiffeId: String? = nil, spiffeBinding: String? = nil,
-        peerCertificate: [Data]? = nil, arguments: String? = nil, sessionProof: String? = nil
+        peerCertificate: [Data]? = nil, arguments: String? = nil, sessionProof: String? = nil,
+        callersByName: [String] = []
     ) {
         self.action = action
         self.resource = resource
@@ -54,6 +59,7 @@ public struct Call: Sendable {
         self.peerCertificate = peerCertificate
         self.arguments = arguments
         self.sessionProof = sessionProof
+        self.callersByName = callersByName
     }
 }
 
@@ -645,6 +651,9 @@ public final class Guard: @unchecked Sendable {
             ] {
                 if let value = value { members.append(Json.Member(name, try JsonReader.read(value))) }
             }
+            if !call.callersByName.isEmpty {
+                members.append(Json.Member("callersByName", .array(call.callersByName.map(Json.string))))
+            }
             members.append(Json.Member("consume", .bool(call.consume)))
             sent = .object(members)
             let arguments = try call.arguments.map(JsonReader.read)
@@ -743,14 +752,15 @@ public final class Guard: @unchecked Sendable {
     ///
     /// What else came with the call goes beside the request, as in ``Call``:
     /// the guard's target, the freshness tier, what the call really spends,
-    /// the live pass, the caller's mTLS workload and its SPIFFE binding. Under
+    /// the live pass, the caller's mTLS workload and its SPIFFE binding, and the
+    /// DIDs your own code gives something to. Under
     /// a card counted at a vitals service, the live pass is the job pass, and
     /// the session proof comes with it. The action, the resource and the
     /// arguments come only from the request.
     public func checkCall(
         _ request: String, target: String? = nil, tier: String? = nil, amount: Double? = nil,
         livePass: String? = nil, sessionProof: String? = nil, peerSpiffeId: String? = nil,
-        spiffeBinding: String? = nil, peerCertificate: [Data]? = nil
+        spiffeBinding: String? = nil, peerCertificate: [Data]? = nil, callersByName: [String] = []
     ) -> Decision {
         let signed = (try? JsonReader.read(request)) ?? .null
         let read: Json
@@ -792,7 +802,7 @@ public final class Guard: @unchecked Sendable {
             Call(
                 action, resource, target: target, tier: tier, amount: amount, livePass: livePass,
                 peerSpiffeId: peerSpiffeId, spiffeBinding: spiffeBinding, peerCertificate: peerCertificate,
-                arguments: arguments.text, sessionProof: sessionProof))
+                arguments: arguments.text, sessionProof: sessionProof, callersByName: callersByName))
     }
 
     /// Run `body` only when the call may run, and give back what it gives.

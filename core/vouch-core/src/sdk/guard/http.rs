@@ -60,6 +60,12 @@ pub struct HttpRoute<'a> {
     /// plain name is then a path parameter only. With `"body:total"` it changes
     /// nothing.
     pub body_has_no_amount: bool,
+    /// Whether a route with a resource of its own, or with `bind_body` off,
+    /// takes a credential from the JSON body too, as any other route does. The
+    /// guard then reads every body to its end, and refuses one that is not
+    /// plain JSON or is over the limit, a body sent with a `GET`, and a request
+    /// that uses both places. New in 5.1.0.
+    pub body_credential: bool,
     /// The header that carries the credential.
     pub header: &'a str,
     /// The header that carries a LivePass.
@@ -75,6 +81,7 @@ impl<'a> HttpRoute<'a> {
             bind_body: true,
             amount: None,
             body_has_no_amount: false,
+            body_credential: false,
             header: "Vouch-Credential",
             live_pass_header: "Vouch-Live-Pass",
         }
@@ -105,6 +112,10 @@ pub struct HttpDecision {
     pub content_type: String,
     /// The refusal to send back, as JSON text. Empty when allowed.
     pub body: String,
+    /// Whether the guard looked for a credential in the request's body. When it
+    /// is false, nobody checked a `vouchProtocol` member there, so do not use
+    /// one. New in 5.1.0.
+    pub looked_in_body: bool,
 }
 
 impl HttpDecision {
@@ -178,6 +189,7 @@ impl<'g> HttpGuard<'g> {
             "resource": "",
             "logResource": format!("{} {}", call.method, call.target.split('?').next().unwrap_or("")),
         });
+        let mut looked = false;
         let decision = self.guard.spanned_seen("http", &seen, |shown| {
             let asked = self.ask(call, route)?;
             for advice in asked["advice"].as_array().into_iter().flatten() {
@@ -186,6 +198,7 @@ impl<'g> HttpGuard<'g> {
             if asked["next"] == "done" {
                 return Decision::read(asked.get("decision"));
             }
+            looked = asked["lookedInBody"] == true;
             // The workload comes from the client certificate alone: the core
             // never reads one from the request.
             let mut checked = asked["call"].clone();
@@ -194,7 +207,10 @@ impl<'g> HttpGuard<'g> {
             let credential = asked["credential"].as_str().unwrap_or_default();
             self.guard.decide(credential, &checked)
         });
-        self.answer(decision, route.action)
+        HttpDecision {
+            looked_in_body: looked,
+            ..self.answer(decision, route.action)
+        }
     }
 
     /// The core's reading of the request.
@@ -226,6 +242,7 @@ impl<'g> HttpGuard<'g> {
                     "bindBody": route.bind_body,
                     "amount": route.amount,
                     "bodyHasNoAmount": route.body_has_no_amount,
+                    "bodyCredential": route.body_credential,
                     "amountLine": "route.amount = Some(\"{}\");",
                     "header": route.header,
                     "livePassHeader": route.live_pass_header,
@@ -251,6 +268,7 @@ impl<'g> HttpGuard<'g> {
                 status: 200,
                 content_type: "application/json".into(),
                 body: String::new(),
+                looked_in_body: false,
             };
         }
         let answer = (self.guard.core)(&json!({
@@ -266,6 +284,7 @@ impl<'g> HttpGuard<'g> {
                 .unwrap_or("application/json")
                 .into(),
             body: answer["body"].as_str().unwrap_or_default().into(),
+            looked_in_body: false,
             decision,
         }
     }

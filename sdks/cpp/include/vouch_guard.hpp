@@ -863,6 +863,10 @@ struct Call {
   // each DER bytes or PEM. When it is set, or the guard reads certificates,
   // the workload comes from it alone and peer_spiffe_id is ignored.
   std::optional<std::vector<std::string>> peer_certificate;
+  // The DIDs your own code gives something to, outside the policy (a role for
+  // one DID, say). The guard checks a call by one of them as it does one by a
+  // DID its policy names.
+  std::vector<std::string> callers_by_name;
 };
 
 // What else came with a call signed with AgentIdentity::sign_call, for
@@ -878,6 +882,7 @@ struct CheckCallOptions {
   std::optional<std::string> spiffe_binding;  // a VouchSpiffeBinding that came with the call, as JSON
   bool peer_read = false;                     // your server looked which workload calls, whatever it found
   std::optional<std::vector<std::string>> peer_certificate;  // the caller's client certificate, as in Call
+  std::vector<std::string> callers_by_name;   // the DIDs your own code gives something to, as in Call
 };
 
 namespace guard_detail {
@@ -2253,6 +2258,7 @@ class Guard {
     call.spiffe_binding = with.spiffe_binding;
     call.peer_read = with.peer_read;
     call.peer_certificate = with.peer_certificate;
+    call.callers_by_name = with.callers_by_name;
     return call;
   }
 
@@ -2547,6 +2553,11 @@ class Guard {
     if (call.spiffe_binding) out.set("spiffeBinding", parsed(*call.spiffe_binding));
     if (call.peer_read) out.set("peerRead", Json::boolean(true));
     optional("logResource", call.log_resource);
+    if (!call.callers_by_name.empty()) {
+      Json named = Json::array();
+      for (const std::string& did : call.callers_by_name) named.push(Json::text(did));
+      out.set("callersByName", std::move(named));
+    }
     return out;
   }
 
@@ -3028,6 +3039,9 @@ class HasuraWebhook {
     Json request = Json::object();
     request.set("headers", std::move(lines));
     request.set("resource", Json::text(resource_));
+    // The DIDs that have a role here: the guard then takes no key for one of
+    // them that only a grant further down names.
+    request.set("roles", roles_);
     if (!header_.empty()) request.set("header", Json::text(header_));
     const Json read = guard_detail::ask_core(vouch_guard_rules, "hasuraCall", std::move(request));
     const Json& call = read.at("call");

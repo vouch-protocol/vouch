@@ -128,6 +128,7 @@ impl HasuraWebhook {
         let lines: Vec<[&str; 2]> = headers.iter().map(|(n, v)| [*n, *v]).collect();
         let mut request = json!({
             "fn": "hasuraCall", "headers": lines, "resource": self.resource,
+            "roles": self.roles,
         });
         if let Some(header) = &self.header {
             request["header"] = header.as_str().into();

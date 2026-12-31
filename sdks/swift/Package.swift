@@ -57,6 +57,7 @@ let package = Package(
             // revoked-list-edit.json links test-vectors/revoked-list-edit/vector.json,
             // replica-identity.json links test-vectors/replica-identity/vector.json,
             // live-cosign.json links test-vectors/live-cosign/vector.json,
+            // delegatee-keys.json links test-vectors/delegatee-keys/vector.json,
             // did-webvh.json links test-vectors/did-webvh/vector.json,
             // guard-audit.json links test-vectors/guard-audit/vector.json,
             // heartbeat-vitals.json and heartbeat-vitals-random.json link
@@ -93,6 +94,7 @@ let package = Package(
                 .process("Resources/status-list.json"),
                 .process("Resources/replica-identity.json"),
                 .process("Resources/live-cosign.json"),
+                .process("Resources/delegatee-keys.json"),
                 .process("Resources/did-webvh.json"),
                 .process("Resources/mt-vec1.json"),
                 .process("Resources/mt-vec2.json"),

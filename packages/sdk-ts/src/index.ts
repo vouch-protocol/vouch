@@ -69,6 +69,9 @@ export {
   isGrantIntent,
   isReplicaGrant,
   REPLICA_OF,
+  agentLine,
+  readAgentLine,
+  type DelegateeKeys,
 } from './grant-chain';
 
 // Replay protection: give a verifier a store and it accepts each credential once.
@@ -1188,6 +1191,7 @@ export {
   jobAnswer,
   jobCallDigest,
   jobPassContext,
+  jobVitalsKeys,
   sessionProof,
   sessionKeyOf,
   sessionProofProblem,

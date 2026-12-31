@@ -641,6 +641,7 @@ async function verifyActionCredential(
               requirePinnedDidKey: false,
               ...pq,
             },
+            [],
             undefined,
             listEnds
           )

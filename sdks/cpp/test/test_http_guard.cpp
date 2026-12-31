@@ -161,7 +161,10 @@ int main(int argc, char** argv) {
     const bool fails = request.find("bodyFails") != nullptr;
     const Json& server = request.at("server");
     call.server = {server.at("host").as_text(), static_cast<int>(server.at("port").as_number())};
-    const std::string body = text_of(request, "body");
+    std::string body = text_of(request, "body");
+    const std::string marker = "@credential@";
+    const size_t at = body.find(marker);
+    if (at != std::string::npos) body.replace(at, marker.size(), credential);
     call.read_body = [body, fails](size_t max) {
       if (fails) throw std::runtime_error("the client went away");
       return std::optional<std::vector<uint8_t>>(
@@ -187,6 +190,7 @@ int main(int argc, char** argv) {
 
     route.amount = text_of(route_of, "amount");
     if (const Json* none = route_of.find("bodyHasNoAmount")) route.body_has_no_amount = none->as_boolean();
+    if (const Json* looks = route_of.find("bodyCredential")) route.body_credential = looks->as_boolean();
     const vouch::HttpGuard once(gate);
     const Json* sent = c.find("sent");
     for (int i = 1; i < (sent == nullptr ? 1 : static_cast<int>(sent->as_number())); i++) {
@@ -197,6 +201,7 @@ int main(int argc, char** argv) {
     cases++;
     check(got.allowed() == want.at("allowed").as_boolean(),
           name + ": " + got.decision.reason() + " " + got.decision.detail() + " " + got.decision.note());
+    if (got.allowed()) check(got.looked_in_body == want.at("lookedInBody").as_boolean(), name + ": looked in the body");
     if (got.allowed() || want.find("reason") == nullptr) continue;
     check(got.decision.reason() == want.at("reason").as_text(), name + ": " + got.decision.reason());
     check(got.decision.detail() == text_of(want, "detail"), name + ": " + got.decision.detail());

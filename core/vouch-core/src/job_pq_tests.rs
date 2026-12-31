@@ -21,7 +21,11 @@ struct Owner {
 }
 
 fn owner(n: u8) -> Owner {
-    let ml = MlDsaKeyPair::generate(crate::pq::MlDsaLevel::L44).unwrap();
+    owner_at(n, crate::pq::MlDsaLevel::L44)
+}
+
+fn owner_at(n: u8, level: crate::pq::MlDsaLevel) -> Owner {
+    let ml = MlDsaKeyPair::generate(level).unwrap();
     let key = crate::multikey::encode_mldsa_public(&ml.public_key()).unwrap();
     Owner {
         who: who(n),
@@ -234,6 +238,45 @@ fn a_card_names_the_owners_mldsa_key_and_reads_it_back() {
         );
         assert!(made.is_err(), "{bad}");
     }
+}
+
+#[test]
+fn an_owner_with_an_mldsa65_key_signs_the_card_the_yes_and_the_stop() {
+    let (o, agent) = (owner_at(1, crate::pq::MlDsaLevel::L65), who(2));
+    let card = dual_card(&o, &agent, CARD_ID);
+    assert_eq!(card["proof"][1]["cryptosuite"], "mldsa65-jcs-2024");
+    let args = json!({"customer_id": "C1"});
+    let cred = call_cred(&agent, core::slice::from_ref(&card), "crm_lookup", &args);
+    let call = call_of("crm_lookup", &args);
+    let fine = job_check(&cred, &card, &call);
+    assert_eq!(fine["kind"], "limited", "{fine}");
+    assert_eq!(fine["cardMldsaPublicKey"], o.key);
+
+    let stop = owner_signed(
+        &stop_unsigned(&card).unwrap(),
+        &card,
+        &json!(seed_hex(&o.who)),
+        Some(&json!(secret_b64(&o.ml))),
+        NOW,
+    )
+    .unwrap();
+    assert_eq!(stop["proof"][1]["cryptosuite"], "mldsa65-jcs-2024");
+    verify_stop(&stop, &card, NOW).unwrap();
+
+    // A proof of the other level, or one that names the other level, is no
+    // proof for a card that names an ML-DSA-65 key.
+    let lower = owner(1);
+    let of_lower = resigned(&stop, &o.who, &lower.ml);
+    let mut renamed = stop.clone();
+    renamed["proof"][1]["cryptosuite"] = json!("mldsa44-jcs-2024");
+    for bad in [stripped(&stop), of_lower, renamed, swapped_order(&stop)] {
+        assert!(verify_stop(&bad, &card, NOW).is_err(), "{bad}");
+    }
+    let missing = verify_stop(&stripped(&stop), &card, NOW).unwrap_err();
+    assert!(
+        missing.to_string().contains("Ed25519 and ML-DSA-65"),
+        "{missing}"
+    );
 }
 
 #[test]
@@ -1070,12 +1113,10 @@ fn by_default_the_guard_asks_both_pins_and_both_proofs() {
     assert_eq!(answer["decision"]["allowed"], false, "{answer}");
 }
 
-/// With the post-quantum default, a call with the Ed25519 proof alone is let
-/// through only under a card whose owner the guard pins with the ML-DSA key
-/// the card names. The same call under no card, under a card whose owner is
-/// not pinned, or under a card that names another key, is refused.
+/// With the post-quantum default a job card is no exception: a call with the
+/// Ed25519 proof alone is refused, whoever is pinned, and the log says why.
 #[test]
-fn only_a_call_under_a_pinned_owners_card_may_carry_ed25519_alone() {
+fn a_call_with_ed25519_alone_is_refused_under_every_card() {
     let (o, agent) = (owner(1), who(2));
     let card = dual_card(&o, &agent, CARD_ID);
     let args = json!({"customer_id": "C1"});
@@ -1090,24 +1131,39 @@ fn only_a_call_under_a_pinned_owners_card_may_carry_ed25519_alone() {
     };
     let policy = |pins: Value| {
         json!({"version": 1, "target": "acme-dev",
-               "trust": {"roots": [o.who.did, agent.did], "keys": pins},
+               "trust": {"roots": [o.who.did], "keys": pins},
                "rules": [{"did": "*", "allow": [{"action": "*", "resource": "job:*/*"},
                                                 {"action": "*", "resource": "db:customers"}]}]})
     };
-    let took = |answer: &Value| answer["next"] == "mark" || answer["next"] == "take";
     let pinned = json!({o.who.did.clone(): {"ed25519": ed(&o.who), "mldsa": o.key}});
-    let answer = guard_says(&policy(pinned.clone()), &call, &args);
-    assert!(took(&answer), "{answer}");
-    // Not pinned, or pinned under another key: refused.
-    let refused = |pins: Value| {
-        let answer = guard_says(&policy(pins), &call, &args);
+    let refused = |policy: &Value, note: Option<&str>| {
+        let answer = guard_says(policy, &call, &args);
         assert_eq!(answer["decision"]["allowed"], false, "{answer}");
+        let said = answer["decision"]["note"].as_str().unwrap_or_default();
+        assert!(note.is_none_or(|note| said.starts_with(note)), "{answer}");
     };
-    refused(json!({}));
-    refused(json!({o.who.did.clone(): {"ed25519": ed(&o.who)}}));
-    refused(json!({o.who.did.clone(): {"ed25519": ed(&o.who), "mldsa": owner(1).key}}));
+    refused(
+        &policy(pinned.clone()),
+        Some(crate::guard::NOTE_ONE_SIGNATURE),
+    );
+    refused(&policy(json!({})), None);
+    refused(
+        &policy(json!({o.who.did.clone(): {"ed25519": ed(&o.who)}})),
+        None,
+    );
+    // The owner who takes one signature gets the call, for a card that names no
+    // key of the agent.
+    let mut lax = policy(pinned.clone());
+    lax["credential"] = json!({"requirePostQuantum": false});
+    let answer = guard_says(&lax, &call, &args);
+    assert!(
+        answer["next"] == "mark" || answer["next"] == "take",
+        "{answer}"
+    );
+    let mut policy = policy(pinned);
+    policy["trust"]["roots"] = json!([o.who.did, agent.did]);
     // An Ed25519-only call under no card, from a trusted did:key root with no
-    // ML-DSA pin, under the same helper-friendly policy: refused.
+    // ML-DSA pin: refused too.
     let plain = sign(
         &agent,
         json!({"action": "crm_lookup", "target": "acme-dev", "resource": "db:customers"}),
@@ -1115,7 +1171,7 @@ fn only_a_call_under_a_pinned_owners_card_may_carry_ed25519_alone() {
         300,
     );
     let answer = crate::guard::rules_json(&json!({
-        "fn": "step", "policy": policy(pinned).to_string(), "credential": plain.to_string(),
+        "fn": "step", "policy": policy.to_string(), "credential": plain.to_string(),
         "call": {"action": "crm_lookup", "resource": "db:customers", "target": "acme-dev"},
         "now": NOW, "revokedList": null, "can": [], "answers": {},
     }))
