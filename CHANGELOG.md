@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **A guide for LangChain and LangGraph, with examples you can run.** It shows how to sign tool calls, ask a person before one exact call, and share one limit between helpers (`docs/interop/langchain-middleware.md`).
+
 ### Fixed
 
 - **A robot's fading trust gets the same yes or no on every machine.** The weight a robot's trust has left is now worked out exactly, in every language. Before, it came from the computer's maths library, which can be one digit off in the last place, and Windows' can be more. So a weight right at a threshold, such as 0.9, could pass on Linux and fail on Windows. The same goes for the time until a live pass's trust drops to a threshold, and a pace grant's standing. A microcontroller build can now work out fading trust too, and gets the same answer as a server.
@@ -15,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A power that lands exactly halfway between two numbers rounds the same way everywhere.** For example, 94906267 squared sits exactly halfway between two numbers a computer can hold. The Rust core sometimes picked the higher one, while Python and C pick the even one. Now every language picks the even one.
 - **`vouch connect` no longer hangs when it is asked to stop.** Sometimes, under load, it kept waiting for a server program that had already gone. It now ends a few seconds after the stop signal at most.
 - **More checks add up and scale numbers the same way everywhere.** The hashing steps a capability increase needs, a robot's speed worked out from its parts, the weights in a vitals quorum, a reputation score and a conformance trust value could differ in the last digit from one computer or Python version to another. For example, a robot moving at 1.36, 1.83 and 0.48 m/s in three directions, with a limit of 2.33 m/s, was allowed on Python 3.12 and refused on 3.11. Now Python and TypeScript work these out the way the Rust core does. Quorum weights are now added exactly, so ten weights of 0.1 reach a threshold of 1.0 on every Python version.
+- **The AAT bridge works with two signatures.** With 5.0.0, its example in `integrations/aat` refused every call, because it named only one of the owner's two keys. Now it names both.
 - **An orbit that cannot be worked out is always refused with `RoboticsError` in Python.** For a very fast escape path, `propagate_two_body` could raise `OverflowError` or `ValueError` instead. In every language, a state with no finite answer now gives an error.
 - **Python's exact maths is safe to use from many threads at once.** Two threads could sometimes stop with "dictionary changed size during iteration".
 - **A vitals quorum takes only ordinary numbers.** Weights and the threshold must be above zero and finite. Anything else now gives a clear `QuorumError` when you set the quorum up.

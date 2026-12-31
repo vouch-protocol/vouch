@@ -753,6 +753,18 @@
       ]
     },
     {
+      "id": "cl-aat-bridge-two-signatures",
+      "source": "CHANGELOG.md",
+      "text": "**The AAT bridge works with two signatures.** With 5.0.0, its example in `integrations/aat` refused every call, because it named only one of the owner's two keys.",
+      "tests": [
+        "integrations/aat/tests/test_aat02_jws.py::test_readme_quickstart_code_executes_cleanly",
+        "integrations/aat/tests/test_aat02_jws.py::test_aat02_bridge_20_workers_share_one_pool_and_instant_stop"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
       "id": "cl-web-host-header-lower-case",
       "source": "CHANGELOG.md",
       "text": "**The Host header must be in lower case.** Both web guards sign the Host header exactly as it was sent, and refuse one with an upper-case letter, such as `API.example.com`, as `invalid resource`.",
