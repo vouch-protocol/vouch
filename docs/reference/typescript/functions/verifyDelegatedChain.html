@@ -38,11 +38,13 @@ non-empty <code>delegationChain</code>, or a credential with no JCS form.</li>
 <p>Each credential's issuer is read as the <code>issuer</code> string, the first entry of
 an issuer list, or an issuer object's string <code>id</code>; anything else is
 <code>&quot;credential {i} has no issuer&quot;</code>. A credential with a proof set whose issuer
-is in the <code>trustedRoot</code> map (so its key is pinned) and has no ML-DSA-44 key to
-check the post-quantum proof with is <code>&quot;credential {i} needs an ML-DSA-44 key&quot;</code>.</p>
+is in the <code>trustedRoot</code> map (so its key is pinned) and has no ML-DSA key to
+check the post-quantum proof with is <code>&quot;credential {i} needs an ML-DSA key&quot;</code>.</p>
 <p>Each credential's proofs are checked as <code>verify</code> checks them: the Ed25519
-proof always, and the ML-DSA-44 and SLH-DSA proofs too when the credential
-carries them.</p>
+proof always, and the ML-DSA and SLH-DSA proofs too when the credential
+carries them. Post-quantum by default: a credential with the Ed25519 proof
+alone is refused unless <code>requirePostQuantum: false</code>. Each ML-DSA proof is
+checked with the key pinned for its issuer in <code>mldsaKeys</code>.</p>
 </div>
 <div class="tsd-parameters">
 <h4 class="tsd-parameters-title">Parameters</h4>
@@ -52,9 +54,8 @@ carries them.</p>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><a href="../interfaces/FleetResult.html" class="tsd-signature-type tsd-kind-interface">FleetResult</a><span class="tsd-signature-symbol">&gt;</span></h4>
 <div class="tsd-comment tsd-typography">
 <div class="tsd-tag-throws">
-<h4 class="tsd-anchor-link" id="throws">Throws<a href="#throws" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h4><p>TypeError <code>trustedRoot</code> and <code>trustedRoots</code> are both given, or
-<code>trustedRoot</code> is not text, a list of text or a map (a number, true or
-false, or a list with an entry that is not text).</p>
+<h4 class="tsd-anchor-link" id="throws">Throws<a href="#throws" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h4><p>TypeError <code>trustedRoot</code> is not text, a list of text or a map (a
+number, true or false, or a list with an entry that is not text).</p>
 </div></div></div></li></ul></section></div>
 <div class="col-sidebar">
 <div class="page-menu">

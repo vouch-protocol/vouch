@@ -146,7 +146,7 @@
                                 <a class="variable" href="#PinnedKey.ed25519">ed25519</a>
                         </li>
                         <li>
-                                <a class="variable" href="#PinnedKey.mldsa44">mldsa44</a>
+                                <a class="variable" href="#PinnedKey.mldsa">mldsa</a>
                         </li>
                         <li>
                                 <a class="variable" href="#PinnedKey.slhdsa128">slhdsa128</a>
@@ -483,6 +483,9 @@
                         </li>
                         <li>
                                 <a class="function" href="#Rules.allow">allow</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#Rules.trust_key">trust_key</a>
                         </li>
                         <li>
                                 <a class="function" href="#Rules.to_dict">to_dict</a>
@@ -1091,7 +1094,7 @@ when that is empty, the issuers plus the DIDs of the pinned keys.</p>
     <a class="headerlink" href="#PinnedKey"></a>
     
             <div class="docstring"><p>A pinned key: an Ed25519 Multikey and, optionally, an ML-DSA-44 one
-and an SLH-DSA-SHA2-128s one. With <code><a href="#PinnedKey.mldsa44">mldsa44</a></code> or <code><a href="#PinnedKey.slhdsa128">slhdsa128</a></code> the
+and an SLH-DSA-SHA2-128s one. With <code><a href="#PinnedKey.mldsa">mldsa</a></code> or <code><a href="#PinnedKey.slhdsa128">slhdsa128</a></code> the
 issuer's credentials must carry that suite's post-quantum proof too.</p>
 </div>
 
@@ -1099,7 +1102,7 @@ issuer's credentials must carry that suite's post-quantum proof too.</p>
                             <div id="PinnedKey.__init__" class="classattr">
                                 <div class="attr function">
             
-        <span class="name">PinnedKey</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">ed25519</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">mldsa44</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">slhdsa128</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span>)</span>
+        <span class="name">PinnedKey</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">ed25519</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">mldsa</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">slhdsa128</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span>)</span>
 
         
     </div>
@@ -1119,14 +1122,14 @@ issuer's credentials must carry that suite's post-quantum proof too.</p>
     
 
                             </div>
-                            <div id="PinnedKey.mldsa44" class="classattr">
+                            <div id="PinnedKey.mldsa" class="classattr">
                                 <div class="attr variable">
-            <span class="name">mldsa44</span><span class="annotation">: Optional[str]</span>        =
+            <span class="name">mldsa</span><span class="annotation">: Optional[str]</span>        =
 <span class="default_value">None</span>
 
         
     </div>
-    <a class="headerlink" href="#PinnedKey.mldsa44"></a>
+    <a class="headerlink" href="#PinnedKey.mldsa"></a>
     
     
 
@@ -1162,7 +1165,7 @@ issuer's credentials must carry that suite's post-quantum proof too.</p>
                             <div id="CredentialPolicy.__init__" class="classattr">
                                 <div class="attr function">
             
-        <span class="name">CredentialPolicy</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">max_lifetime</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mi">3600</span>,</span><span class="param">	<span class="n">max_presentation_lifetime</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mi">2592000</span>,</span><span class="param">	<span class="n">clock_skew</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">30</span>,</span><span class="param">	<span class="n">require_post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>,</span><span class="param">	<span class="n">require_post_quantum_job_cards</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>,</span><span class="param">	<span class="n">require_suites</span><span class="p">:</span> <span class="n">Tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="o">...</span><span class="p">]</span> <span class="o">=</span> <span class="p">()</span>,</span><span class="param">	<span class="n">max_bytes</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">262144</span>,</span><span class="param">	<span class="n">max_grant_lifetime</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span>)</span>
+        <span class="name">CredentialPolicy</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">max_lifetime</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mi">3600</span>,</span><span class="param">	<span class="n">max_presentation_lifetime</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mi">2592000</span>,</span><span class="param">	<span class="n">clock_skew</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">30</span>,</span><span class="param">	<span class="n">require_post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>,</span><span class="param">	<span class="n">require_post_quantum_job_cards</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>,</span><span class="param">	<span class="n">require_suites</span><span class="p">:</span> <span class="n">Tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="o">...</span><span class="p">]</span> <span class="o">=</span> <span class="p">()</span>,</span><span class="param">	<span class="n">max_bytes</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">262144</span>,</span><span class="param">	<span class="n">max_grant_lifetime</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span>)</span>
 
         
     </div>
@@ -1210,7 +1213,7 @@ issuer's credentials must carry that suite's post-quantum proof too.</p>
                             <div id="CredentialPolicy.require_post_quantum" class="classattr">
                                 <div class="attr variable">
             <span class="name">require_post_quantum</span><span class="annotation">: bool</span>        =
-<span class="default_value">False</span>
+<span class="default_value">True</span>
 
         
     </div>
@@ -2117,7 +2120,7 @@ policy that does (<code>vitals</code>) or does not name a vitals service.</p>
                             <div id="SigningPolicy.__init__" class="classattr">
                                 <div class="attr function">
             
-        <span class="name">SigningPolicy</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">default_validity</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">300.0</span>,</span><span class="param">	<span class="n">max_validity</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">3600.0</span>,</span><span class="param">	<span class="n">hybrid</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>,</span><span class="param">	<span class="n">consent</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">'never'</span>,</span><span class="param">	<span class="n">allow_any_action</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>,</span><span class="param">	<span class="n">allow_grants</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span></span>)</span>
+        <span class="name">SigningPolicy</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">default_validity</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">300.0</span>,</span><span class="param">	<span class="n">max_validity</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">3600.0</span>,</span><span class="param">	<span class="n">hybrid</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>,</span><span class="param">	<span class="n">consent</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">'never'</span>,</span><span class="param">	<span class="n">allow_any_action</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>,</span><span class="param">	<span class="n">allow_grants</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span></span>)</span>
 
         
     </div>
@@ -2153,7 +2156,7 @@ policy that does (<code>vitals</code>) or does not name a vitals service.</p>
                             <div id="SigningPolicy.hybrid" class="classattr">
                                 <div class="attr variable">
             <span class="name">hybrid</span><span class="annotation">: bool</span>        =
-<span class="default_value">False</span>
+<span class="default_value">True</span>
 
         
     </div>
@@ -2264,7 +2267,7 @@ in bytes and the most items in one list. Raise them for long logs, up to
     </div>
     <a class="headerlink" href="#AuditPolicy"></a>
     
-            <div class="docstring"><p>Where a guard records each decision (<code>audit</code>, new in 4.5.0).</p>
+            <div class="docstring"><p>Where a guard records each decision (<code>audit</code>, new in 5.0.0).</p>
 
 <p>Recording is on by default, in <code>vouch-audit.jsonl</code> next to the policy
 file. <code>"audit": false</code> turns it off, <code>{"file": ...}</code> names the file,
@@ -2517,6 +2520,57 @@ rules = rules.allow("read_customer", resource="customers/**")
 
 
                             </div>
+                            <div id="Rules.trust_key" class="classattr">
+                                <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">trust_key</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="bp">self</span>,</span><span class="param">	<span class="n">did</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="n">ed25519</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">mldsa</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n"><a href="#Rules">Rules</a></span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#Rules.trust_key"></a>
+    
+            <div class="docstring"><p>A new <code><a href="#Rules">Rules</a></code> that also pins an issuer's keys (the policy's
+<code>trust.keys</code>): its Ed25519 Multikey (<code>z...</code>), and its ML-DSA
+Multikey (<code>u...</code>) for its post-quantum proof.</p>
+
+<p>A did:key names only its Ed25519 key, so pin its ML-DSA key here:
+without it, its post-quantum credentials and grants are refused. Once
+pinned, its ML-DSA proof is always required. Pinning a key lets nobody
+new call: with trusted roots, the DID still needs a grant from one.</p>
+
+<h6 id="arguments">Arguments:</h6>
+
+<ul>
+<li><strong>did:</strong>  the DID, or an identity you hold (an <code>~<a href="../vouch.html#AgentIdentity">vouch.AgentIdentity</a></code>
+or a <code>~<a href="../vouch.html#Signer">vouch.Signer</a></code>): then its DID, its Ed25519 key and its
+ML-DSA key when it has one are pinned.</li>
+<li><strong>ed25519:</strong>  the Ed25519 Multikey, with a DID.</li>
+<li><strong>mldsa:</strong>  the ML-DSA Multikey, with a DID.</li>
+</ul>
+
+<h6 id="raises">Raises:</h6>
+
+<ul>
+<li><strong>PolicyError:</strong>  the keys of <code>did</code> are pinned already, or a key is not
+one the policy file would load, with the file's message.</li>
+<li><strong>TypeError:</strong>  a DID without its Ed25519 key, or an identity with keys
+given beside it.</li>
+</ul>
+
+<p>Example::</p>
+
+<pre><code>from vouch import AgentIdentity
+from <a href="">vouch.policy</a> import Rules
+
+boss = AgentIdentity(persist=False)
+rules = Rules(target="crm", roots=[boss.did]).trust_key(boss)
+print(rules.policy().trust.keys[boss.did].mldsa.startswith("u"))  # True
+</code></pre>
+</div>
+
+
+                            </div>
                             <div id="Rules.to_dict" class="classattr">
                                 <div class="attr function">
             
@@ -2745,7 +2799,7 @@ language to the same answers.</p>
     <a class="headerlink" href="#revoke"></a>
     
             <div class="docstring"><p>Stop an agent, or one grant, at the server of <code>policy</code>, from its next
-call on (new in 4.5.0). See <code><a href="policy/revoking.html#revoke">vouch.policy.revoking.revoke()</a></code>.</p>
+call on (new in 5.0.0). See <code><a href="policy/revoking.html#revoke">vouch.policy.revoking.revoke()</a></code>.</p>
 </div>
 
 
@@ -2761,7 +2815,7 @@ call on (new in 4.5.0). See <code><a href="policy/revoking.html#revoke">vouch.po
     <a class="headerlink" href="#unrevoke"></a>
     
             <div class="docstring"><p>Let an agent or a grant in again at the server of <code>policy</code> (new in
-4.5.0). See <code><a href="policy/revoking.html#unrevoke">vouch.policy.revoking.unrevoke()</a></code>.</p>
+5.0.0). See <code><a href="policy/revoking.html#unrevoke">vouch.policy.revoking.unrevoke()</a></code>.</p>
 </div>
 
 
@@ -2776,7 +2830,7 @@ call on (new in 4.5.0). See <code><a href="policy/revoking.html#revoke">vouch.po
     </div>
     <a class="headerlink" href="#revoked"></a>
     
-            <div class="docstring"><p>What the server of <code>policy</code> has revoked (new in 4.5.0). See
+            <div class="docstring"><p>What the server of <code>policy</code> has revoked (new in 5.0.0). See
 <code><a href="policy/revoking.html#revoked">vouch.policy.revoking.revoked()</a></code>.</p>
 </div>
 

@@ -64,9 +64,6 @@
                 </ul>
 
             </li>
-            <li>
-                    <a class="variable" href="#WorkerEpochs">WorkerEpochs</a>
-            </li>
     </ul>
 
 
@@ -93,7 +90,7 @@ with a higher <code>authorityEpoch</code> (<code><a href="#end_worker_authority"
 that checks the epoch then refuses a live pass minted under an older
 epoch, so the worker's next call on that tier is refused although its grant
 has not ended. The tool learns the epochs from the states the governor
-publishes, through <code><a href="#WorkerEpochs">WorkerEpochs</a></code>, its guard's authority source.</p>
+publishes, through <code>AuthorityEpochs</code>, its guard's authority source.</p>
 
 <p>Wiring it:</p>
 
@@ -165,7 +162,7 @@ The states are built and verified by <code><a href="../../status/authority.html"
     
             <div class="docstring"><p>The worker's next AuthorityState, at epoch <code>after_epoch + 1</code>,
 signed by the governor. Publish it to every tool's
-<code><a href="#WorkerEpochs">WorkerEpochs</a></code>; a live pass the worker holds from an earlier epoch
+<code>AuthorityEpochs</code>; a live pass the worker holds from an earlier epoch
 is then refused on every tier that checks the epoch.</p>
 
 <h6 id="raises">Raises:</h6>
@@ -218,7 +215,7 @@ tool.</p>
 heartbeat vitals service that this program can call.</p>
 
 <p>It gives the state to every tool first (<code>tool.publish(state)</code>, as
-<code><a href="#WorkerEpochs">WorkerEpochs</a></code> has it) and returns the epoch each one answered, in
+<code>AuthorityEpochs</code> has it) and returns the epoch each one answered, in
 the order of <code>tools</code>. Then it gives the state to the vitals service
 (<code>vitals.push_authority_state(state)</code>). A vitals service that already holds
 this state, or a later one, counts as having it.</p>
@@ -259,9 +256,9 @@ the vitals service, and return what the tools answered.</p>
 task grants under, published before it is used.</p>
 
 <p><code>publish(state)</code> delivers a signed AuthorityState to every tool (its
-<code><a href="#WorkerEpochs">WorkerEpochs</a></code>) and to the heartbeat vitals service, and
+<code>AuthorityEpochs</code>) and to the heartbeat vitals service, and
 <code><a href="#publish_to">publish_to()</a></code> makes one. It asks every tool first and returns what
-each tool's <code><a href="#WorkerEpochs">WorkerEpochs</a></code> answered: one epoch, or a list with one
+each tool's <code>AuthorityEpochs</code> answered: one epoch, or a list with one
 for each tool. It raises when a tool did not take the state. A worker's
 epoch becomes its issuing epoch only after that. While a new epoch is on
 its way, or after storing or publishing it failed, the worker has none, and
@@ -427,18 +424,6 @@ newest state is not yet published everywhere.</li>
 
 
                             </div>
-                </section>
-                <section id="WorkerEpochs">
-                    <div class="attr variable">
-            <span class="name">WorkerEpochs</span>        =
-<span class="default_value">&lt;class &#39;<a href="../../status/authority.html#AuthorityEpochs">vouch.status.authority.AuthorityEpochs</a>&#39;&gt;</span>
-
-        
-    </div>
-    <a class="headerlink" href="#WorkerEpochs"></a>
-    
-    
-
                 </section>
     </main>
 </body>

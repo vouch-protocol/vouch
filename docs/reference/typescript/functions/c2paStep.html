@@ -16,6 +16,12 @@
 <div class="tsd-signature tsd-anchor-link" id="c2pastep"><span class="tsd-kind-call-signature">c2paStep</span><span class="tsd-signature-symbol">(</span><span class="tsd-kind-parameter">members</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">Members</span><span class="tsd-signature-symbol">)</span><span class="tsd-signature-symbol">:</span> <a href="../types/MediaAnswer.html" class="tsd-signature-type tsd-kind-type-alias">MediaAnswer</a><a href="#c2pastep" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></div>
 <div class="tsd-description">
 <div class="tsd-comment tsd-typography"><p>One step of checking a signed file, from your C2PA library's report.</p>
+<p>Post-quantum by default: the identity credential must carry its ML-DSA
+proof, checked with the key pinned for its issuer in <code>mldsaKeys</code>
+(<code>{DID: key}</code>, each key a &quot;u&quot; Multikey or raw bytes; a did:key names
+only its Ed25519 key).
+<code>requirePostQuantum: false</code> takes an identity credential signed with the
+Ed25519 key alone, unless its issuer's ML-DSA key is pinned.</p>
 </div>
 <div class="tsd-parameters">
 <h4 class="tsd-parameters-title">Parameters</h4>

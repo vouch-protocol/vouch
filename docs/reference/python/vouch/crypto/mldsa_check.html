@@ -32,16 +32,19 @@
             <h2>API Documentation</h2>
                 <ul class="memberlist">
             <li>
-                    <a class="function" href="#mldsa44_keys_match">mldsa44_keys_match</a>
+                    <a class="function" href="#mldsa_keys_match">mldsa_keys_match</a>
             </li>
             <li>
-                    <a class="function" href="#mldsa44_public_from_secret">mldsa44_public_from_secret</a>
+                    <a class="function" href="#mldsa_public_from_secret">mldsa_public_from_secret</a>
             </li>
             <li>
-                    <a class="variable" href="#PUBLIC_KEY_BYTES">PUBLIC_KEY_BYTES</a>
+                    <a class="variable" href="#KEY_SIZES">KEY_SIZES</a>
             </li>
             <li>
-                    <a class="variable" href="#SECRET_KEY_BYTES">SECRET_KEY_BYTES</a>
+                    <a class="variable" href="#PUBLIC_KEY_SIZES">PUBLIC_KEY_SIZES</a>
+            </li>
+            <li>
+                    <a class="variable" href="#SECRET_KEY_SIZES">SECRET_KEY_SIZES</a>
             </li>
     </ul>
 
@@ -60,19 +63,20 @@
                     <h1 class="modulename">
 <a href="./../../vouch.html">vouch</a><wbr>.<a href="./../crypto.html">crypto</a><wbr>.mldsa_check    </h1>
 
-                        <div class="docstring"><p>Check that an ML-DSA-44 private key belongs to a public key (FIPS 204).</p>
+                        <div class="docstring"><p>Check that an ML-DSA private key belongs to a public key (FIPS 204).</p>
 
-<p>A saved ML-DSA-44 key pair is two byte strings: a 1312-byte public key and a
-2560-byte private key. This module answers one question about them, the same
-way every time: is this exactly the private key that key generation makes for
-this public key?</p>
+<p>A saved ML-DSA key pair is two byte strings: a public key and a private key,
+of one level (ML-DSA-44: 1312 and 2560 bytes, ML-DSA-65: 1952 and 4032,
+ML-DSA-87: 2592 and 4896). This module answers one question about them, the
+same way every time: is this exactly the private key that key generation
+makes for this public key?</p>
 
 <p>It recomputes what key generation would have made from the private key's own
 parts and compares byte for byte:</p>
 
 <ol>
 <li>The private key starts with rho, K and tr, then holds s1, s2 and t0.</li>
-<li>Every s1 and s2 coefficient must be in range (a 3-bit field of at most 4).</li>
+<li>Every s1 and s2 coefficient must be in range for the level.</li>
 <li>t = A·s1 + s2, with A expanded from rho (FIPS 204 Algorithms 30, 32, 41, 42).</li>
 <li>t splits into t1 and t0 (Power2Round, Algorithm 35).</li>
 <li>rho and t1 must give the public key exactly, tr must be SHAKE256 of that
@@ -88,17 +92,18 @@ steps run in the Rust core (<code>proof_rules</code>), the one copy every SDK us
                 
                 
             </section>
-                <section id="mldsa44_keys_match">
+                <section id="mldsa_keys_match">
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">mldsa44_keys_match</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">public_key</span><span class="p">:</span> <span class="nb">bytes</span>, </span><span class="param"><span class="n">secret_key</span><span class="p">:</span> <span class="nb">bytes</span></span><span class="return-annotation">) -> <span class="nb">bool</span>:</span></span>
+        <span class="name">mldsa_keys_match</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">public_key</span><span class="p">:</span> <span class="nb">bytes</span>, </span><span class="param"><span class="n">secret_key</span><span class="p">:</span> <span class="nb">bytes</span></span><span class="return-annotation">) -> <span class="nb">bool</span>:</span></span>
 
         
     </div>
-    <a class="headerlink" href="#mldsa44_keys_match"></a>
+    <a class="headerlink" href="#mldsa_keys_match"></a>
     
-            <div class="docstring"><p>Whether <code>secret_key</code> is the ML-DSA-44 private key of <code>public_key</code>.</p>
+            <div class="docstring"><p>Whether <code>secret_key</code> is the ML-DSA private key of <code>public_key</code>,
+at any of the three levels (both of one level).</p>
 
 <p>Both are the raw FIPS 204 encodings. Returns False for any length, range
 or value that key generation could not have produced; never raises for
@@ -107,43 +112,55 @@ bad bytes.</p>
 
 
                 </section>
-                <section id="mldsa44_public_from_secret">
+                <section id="mldsa_public_from_secret">
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">mldsa44_public_from_secret</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">secret_key</span><span class="p">:</span> <span class="nb">bytes</span></span><span class="return-annotation">) -> <span class="n">Optional</span><span class="p">[</span><span class="nb">bytes</span><span class="p">]</span>:</span></span>
+        <span class="name">mldsa_public_from_secret</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">secret_key</span><span class="p">:</span> <span class="nb">bytes</span></span><span class="return-annotation">) -> <span class="n">Optional</span><span class="p">[</span><span class="nb">bytes</span><span class="p">]</span>:</span></span>
 
         
     </div>
-    <a class="headerlink" href="#mldsa44_public_from_secret"></a>
+    <a class="headerlink" href="#mldsa_public_from_secret"></a>
     
-            <div class="docstring"><p>The ML-DSA-44 public key that belongs to <code>secret_key</code>, recomputed the
-same way <code><a href="#mldsa44_keys_match">mldsa44_keys_match()</a></code> checks it, or None when the bytes are
+            <div class="docstring"><p>The ML-DSA public key that belongs to <code>secret_key</code>, recomputed the
+same way <code><a href="#mldsa_keys_match">mldsa_keys_match()</a></code> checks it, or None when the bytes are
 not a secret key generation could have produced.</p>
 </div>
 
 
                 </section>
-                <section id="PUBLIC_KEY_BYTES">
+                <section id="KEY_SIZES">
                     <div class="attr variable">
-            <span class="name">PUBLIC_KEY_BYTES</span>        =
-<span class="default_value">1312</span>
+            <span class="name">KEY_SIZES</span>        =
+<span class="default_value">((1312, 2560), (1952, 4032), (2592, 4896))</span>
 
         
     </div>
-    <a class="headerlink" href="#PUBLIC_KEY_BYTES"></a>
+    <a class="headerlink" href="#KEY_SIZES"></a>
     
     
 
                 </section>
-                <section id="SECRET_KEY_BYTES">
+                <section id="PUBLIC_KEY_SIZES">
                     <div class="attr variable">
-            <span class="name">SECRET_KEY_BYTES</span>        =
-<span class="default_value">2560</span>
+            <span class="name">PUBLIC_KEY_SIZES</span>        =
+<span class="default_value">(1312, 1952, 2592)</span>
 
         
     </div>
-    <a class="headerlink" href="#SECRET_KEY_BYTES"></a>
+    <a class="headerlink" href="#PUBLIC_KEY_SIZES"></a>
+    
+    
+
+                </section>
+                <section id="SECRET_KEY_SIZES">
+                    <div class="attr variable">
+            <span class="name">SECRET_KEY_SIZES</span>        =
+<span class="default_value">(2560, 4032, 4896)</span>
+
+        
+    </div>
+    <a class="headerlink" href="#SECRET_KEY_SIZES"></a>
     
     
 
