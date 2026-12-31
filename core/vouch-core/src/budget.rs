@@ -549,10 +549,15 @@ fn reset(request: &Value, budget: &Budget, now_ns: i128) -> Result<Value> {
         Stored::Text(text) => text,
     };
     let mut fresh = Totals::fresh(now_ns);
-    // A record that cannot be read is replaced as well.
-    if let Some(held) = Totals::load(&budget.key, Some(text), now_ns) {
-        fresh.count = held.count;
-        fresh.keep_until = held.keep_until;
+    match Totals::load(&budget.key, Some(text), now_ns) {
+        Some(held) => {
+            fresh.count = held.count;
+            fresh.keep_until = held.keep_until;
+        }
+        // A record that cannot be read is replaced as well. Its number is
+        // not known, so the new one counts on from the time in seconds: more
+        // than any number a record gets one change at a time.
+        None => fresh.count = u64::try_from(seconds(now_ns)).unwrap_or(0),
     }
     let Some((new, keep_until)) = fresh.written(&budget.key, budget.ends) else {
         return Ok(limit_record::done(refused(limit_record::FULL)));

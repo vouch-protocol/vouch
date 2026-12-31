@@ -15,9 +15,21 @@ import json
 import os
 import re
 import stat
+import threading
 import time
 from dataclasses import dataclass
-from typing import Any, Dict, Iterator, List, Mapping, Optional, Tuple
+from typing import (
+    Any,
+    Callable,
+    Dict,
+    Iterator,
+    List,
+    Mapping,
+    Optional,
+    Pattern,
+    Tuple,
+    TypeVar,
+)
 
 from vouch._paths import path_as_found
 from vouch.exceptions import PolicyError
@@ -173,8 +185,12 @@ def change_root(
     file, personal = policy_in_use(path, env)
     if personal and add:
         os.makedirs(os.path.dirname(os.path.realpath(file)), mode=0o700, exist_ok=True)
-    with one_at_a_time(file):
-        return _change(value, file, personal, add, confirmed)
+
+    def change() -> RootChange:
+        with one_at_a_time(file):
+            return _change(value, file, personal, add, confirmed)
+
+    return in_turns(change)
 
 
 def _change(value: str, file: str, personal: bool, add: bool, confirmed: bool) -> RootChange:
@@ -384,54 +400,164 @@ def _indent_of(text: str) -> Any:
 #: Windows nobody can.
 LOCK_NAME = ".vouch-revoked.lock"
 
-#: A lock file older than this, in seconds, was left by a change that never
-#: ended: a change takes milliseconds.
-LOCK_STALE_SECONDS = 60.0
+#: The end of the name, after ``<file>.``, of the new file a change makes.
+NEW_FILE = re.compile(r"[0-9a-f]{16}\.tmp")
+
+#: How long, in seconds, letting go of a lock file, or deleting another change's
+#: new file, is tried again on Windows, where a program that looks at a file can
+#: keep it for a moment.
+RELEASE_SECONDS = 2.0
+
+T = TypeVar("T")
+
+
+class _Held(threading.local):
+    """What this thread holds, and how its turn goes."""
+
+    def __init__(self) -> None:
+        #: The lock files, with what it wrote in each and the number of the
+        #: process: a child forked meanwhile holds none of them.
+        self.locks: Dict[str, Tuple[str, int]] = {}
+        #: Until when :func:`in_turns` tries. None outside of it.
+        self.until: Optional[float] = None
+        #: Another change took the lock, or the new file.
+        self.lost = False
+        #: A file was put in place, so the change cannot start again.
+        self.wrote = False
+
+
+_held = _Held()
+
+
+def in_turns(change: Callable[[], T]) -> T:
+    """Do ``change``, which calls :func:`one_at_a_time`, and do it again from
+    the start when another program took over before anything was written, for
+    at most :data:`LOCK_SECONDS`."""
+    _held.until = until = time.monotonic() + LOCK_SECONDS
+    try:
+        while True:
+            _held.lost = _held.wrote = False
+            try:
+                done = change()
+            except PolicyError:
+                if _held.lost and not _held.wrote and time.monotonic() < until:
+                    continue
+                raise
+            if not _held.lost or _held.wrote or time.monotonic() >= until:
+                return done
+    finally:
+        _held.until = None
 
 
 @contextlib.contextmanager
-def one_at_a_time(file: str) -> Iterator[None]:
+def one_at_a_time(file: str, *others: str) -> Iterator[None]:
     """Hold the folder of ``file`` while its policy is read and written, so
     two commands never work from the same old text. Two locks are taken: the
     operating system's (``flock`` on the folder, where there is one), which
     goes when the command ends however it ends, and the lock file
     :data:`LOCK_NAME` in the folder, which the Rust core and the TypeScript
-    SDK in Node take too.
+    SDK in Node take too. The first is held for as long as the second is
+    there, and the file says so: whoever holds the first later knows that a
+    file still there was left behind.
+
+    A lock file can be taken away from a program that still runs, such as one
+    that was stopped for a long time. Looking at the lock before the rename is
+    not enough: the program can be stopped between the two. So every change
+    goes in this order, in every language:
+
+    1. Take the lock.
+    2. Delete the new files that other changes made for each file it reads
+       (:func:`clear_new_files`).
+    3. Read.
+    4. Write its own new file.
+    5. See that the lock is still its own.
+    6. Rename the new file over the old one.
+
+    A new file that a slower program made before step 2 is gone, so its rename
+    fails. One it makes later is made after this change took the lock, so its
+    step 5 sees that. core/vouch-core/src/revoked_file.rs says more.
+
+    This does steps 1 and 2 for ``file`` and ``others``, all in one folder.
+    Another file the change reads needs :func:`clear_new_files` first.
+    :func:`replace_text` does steps 4 to 6.
 
     Raises:
       PolicyError: something else kept the folder locked for
         :data:`LOCK_SECONDS`.
     """
     folder = os.path.dirname(os.path.realpath(file)) or "."
-    until = time.monotonic() + LOCK_SECONDS
-    with _folder_locked(folder, until), _lock_file(folder, until):
+    until = time.monotonic() + LOCK_SECONDS if _held.until is None else _held.until
+    with _folder_locked(folder, until) as flock, _lock_file(folder, until, flock):
+        for each in (file, *others):
+            clear_new_files(each)
         yield
 
 
-def _busy(folder: str) -> PolicyError:
+def clear_new_files(file: str, ends: Pattern[str] = NEW_FILE) -> None:
+    """Delete the new files that other changes made for ``file``, before it is
+    read, so none of them can still take its place (:func:`one_at_a_time`).
+    ``ends``: how their names end after ``<file>.``. Only files with exactly
+    such a name go, never a link or a folder. It does nothing when this thread
+    has no lock file in the folder: then nothing in it can be changed.
+
+    Raises:
+      PolicyError: one cannot be deleted, so its program could still put it in
+        place.
+      OSError: the folder cannot be read.
+    """
+    folder, name = os.path.split(os.path.realpath(file))
+    if os.path.join(folder or ".", LOCK_NAME) not in _held.locks:
+        return
+    for entry in os.listdir(folder):
+        if not entry.startswith(name + ".") or not ends.fullmatch(entry[len(name) + 1 :]):
+            continue
+        left = os.path.join(folder, entry)
+        until = time.monotonic() + RELEASE_SECONDS
+        while True:
+            try:
+                if stat.S_ISREG(os.lstat(left).st_mode):
+                    os.unlink(left)
+            except FileNotFoundError:
+                pass
+            except OSError as e:
+                if os.name == "nt" and time.monotonic() < until:
+                    time.sleep(0.02)
+                    continue
+                raise PolicyError(
+                    f"cannot change {file}: another change left {left}, and it cannot be "
+                    f"deleted: {e.strerror}"
+                ) from None
+            break
+
+
+def _busy(folder: str, hint: str = "") -> PolicyError:
     return PolicyError(
         f"another program keeps the folder {folder} locked. Nothing was changed. Try again "
-        "when it is done"
+        f"when it is done{hint}"
     )
 
 
 @contextlib.contextmanager
-def _folder_locked(folder: str, until: float) -> Iterator[None]:
-    """``flock`` on the folder, where there is one."""
+def _folder_locked(folder: str, until: float) -> Iterator[bool]:
+    """``flock`` on the folder, where there is one. Gives whether it is held."""
     if os.name != "posix":  # pragma: no cover - a folder cannot be locked there
-        yield
+        yield False
         return
     import fcntl
+
+    me = os.getpid()
 
     try:
         fd = os.open(folder, os.O_RDONLY | getattr(os, "O_CLOEXEC", 0))
     except OSError:
-        yield  # no such folder, or not readable: what follows says so
+        yield False  # no such folder, or not readable: what follows says so
         return
+    held = False
     try:
         while True:
             try:
                 fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                held = True
             except BlockingIOError:
                 if time.monotonic() >= until:
                     raise _busy(folder) from None
@@ -440,33 +566,35 @@ def _folder_locked(folder: str, until: float) -> Iterator[None]:
             except OSError:  # a file system without locks
                 pass
             break
-        yield
+        yield held
     finally:
+        # Closing it is not enough: a child forked meanwhile has it open too,
+        # and would keep the lock. That child must not let it go either.
+        if held and os.getpid() == me:
+            fcntl.flock(fd, fcntl.LOCK_UN)
         os.close(fd)
 
 
-#: A lock file younger than this, in seconds, is never taken away, even when
-#: its program has ended: the number may already belong to a new program.
-LOCK_MIN_AGE_SECONDS = 2.0
+def _lock_rule(rule: str, **members: Any) -> Dict[str, Any]:
+    """One of the core's rules for the lock file, the same in every language."""
+    from vouch import _corecall
+
+    answer: Dict[str, Any] = _corecall.call("revoked_list_file", {"fn": rule, **members})
+    return answer
 
 
-def lock_text() -> str:
-    """What this program writes in a lock file: ``pid@host/namespace``, the
-    namespace being the inode of ``/proc/self/ns/pid`` (empty where there is
-    none). A program id means something only in its own namespace."""
-    import socket
-
-    try:
-        space = str(os.stat("/proc/self/ns/pid").st_ino)
-    except OSError:
-        space = ""
-    return f"{os.getpid()}@{socket.gethostname()}/{space}\n"
+def lock_text(flock: bool = False) -> str:
+    """What this program writes in a lock file. It names the program, when it
+    started, and this computer, says whether it holds ``flock`` on the folder,
+    and is new for every lock."""
+    return str(_lock_rule("lockText", flock=flock)["text"])
 
 
 @contextlib.contextmanager
-def _lock_file(folder: str, until: float) -> Iterator[None]:
+def _lock_file(folder: str, until: float, flock: bool) -> Iterator[None]:
     """The lock file in ``folder``, made only when it is not there, holding
-    :func:`lock_text`. Taken away afterwards, when it is still ours.
+    :func:`lock_text`. Taken away afterwards, when it is still ours. ``flock``:
+    the folder is held that way too.
 
     It goes on with no lock file only when the folder is not there, or (with
     ``flock`` held) when this user may not write it, so can change nothing in
@@ -476,13 +604,15 @@ def _lock_file(folder: str, until: float) -> Iterator[None]:
     import errno
 
     lock = os.path.join(folder, LOCK_NAME)
-    ours = lock_text()
+    ours = lock_text(flock)
     while True:
         try:
-            fd = os.open(lock, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            fd = os.open(lock, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644)
         except FileExistsError:
-            if not _clear_if_left_behind(lock) and time.monotonic() >= until:
-                raise _busy(folder) from None
+            # Taken away when its program has ended (core/vouch-core/src/lock_owner.rs).
+            looked = _lock_rule("lockClear", path=os.path.abspath(lock), flock=flock)
+            if not looked["cleared"] and time.monotonic() >= until:
+                raise _busy(folder, looked["hint"]) from None
             time.sleep(0.05)
             continue
         except (FileNotFoundError, NotADirectoryError):
@@ -501,14 +631,89 @@ def _lock_file(folder: str, until: float) -> Iterator[None]:
             continue
         break
     try:
-        with os.fdopen(fd, "w", encoding="utf-8") as made:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="") as made:
+            if os.name == "posix":
+                # Whatever this user's usual mode is. It holds nothing secret,
+                # and a program of another user has to see whose it is.
+                with contextlib.suppress(OSError):
+                    os.fchmod(fd, 0o644)
             made.write(ours)
+    except OSError as e:
+        # A full disk: take away what was written of it.
+        with contextlib.suppress(OSError):
+            if ours.startswith(_read_lock(lock)):
+                os.unlink(lock)
+        raise OSError(e.errno, e.strerror, folder) from None
+    me = os.getpid()
+    _held.locks[lock] = (ours, me)
+    try:
         yield
     finally:
-        with contextlib.suppress(OSError):
-            # Only our own: one taken over as left behind is another's now.
+        del _held.locks[lock]
+        if os.getpid() == me:  # and no child forked meanwhile
+            _let_go(lock, ours)
+
+
+def _let_go(lock: str, ours: str) -> None:
+    """Take the lock file away, when it is still ours. On Windows a program
+    that looks at it can keep it for a moment, so it is tried again for up to
+    two seconds."""
+    until = time.monotonic() + RELEASE_SECONDS
+    while True:
+        try:
             if _read_lock(lock) == ours:
                 os.unlink(lock)
+            return
+        except FileNotFoundError:
+            return
+        except OSError:
+            if os.name == "posix" or time.monotonic() >= until:
+                return
+        time.sleep(0.02)
+
+
+def still_held(file: str) -> None:
+    """Refuse to change ``file`` when a lock file this thread made is not its
+    own any more. Asked just before a new file takes the old one's place.
+
+    Raises:
+      PolicyError: one is gone, or another program's, such as the one this
+        process was forked from.
+    """
+    for lock, (ours, pid) in _held.locks.items():
+        try:
+            same = pid == os.getpid() and _read_lock(lock) == ours
+        except OSError:
+            same = False
+        if not same:
+            raise _lost(lock, file)
+
+
+def _lost(lock: str, file: str) -> PolicyError:
+    _held.lost = True
+    return PolicyError(
+        f"another program took over the lock {lock} before {file} was changed, so it was not "
+        "changed. Try again"
+    )
+
+
+def put_in_place(new: str, file: str, real: str) -> None:
+    """Rename ``new`` over ``real``, the file that ``file`` names, when the
+    locks are still this thread's. A new file that is not there any more was
+    taken away by the next change.
+
+    Raises:
+      PolicyError: another program has the turn now.
+      OSError: the rename failed.
+    """
+    still_held(file)
+    try:
+        os.replace(new, real)
+    except FileNotFoundError:
+        for lock in _held.locks:
+            raise _lost(lock, file) from None
+        raise
+    _held.wrote = True
 
 
 def _read_lock(lock: str) -> str:
@@ -551,88 +756,21 @@ def _read_shared(lock: str) -> str:  # pragma: no cover - Windows only
         return held.read()
 
 
-def _clear_if_left_behind(lock: str) -> bool:
-    """Take away a lock file whose change ended without letting go: its
-    program, on this computer and in this program namespace, is gone, or it
-    is older than :data:`LOCK_STALE_SECONDS`. Never one younger than
-    :data:`LOCK_MIN_AGE_SECONDS`. It is renamed first; when what was renamed
-    is not what was judged, it is put back and this waits. Whether the lock
-    may be tried again at once."""
-    try:
-        age = time.time() - os.lstat(lock).st_mtime
-        text = _read_lock(lock)
-    except FileNotFoundError:
-        return True  # gone already
-    except OSError:
-        return False  # being let go: wait
-    if age < LOCK_MIN_AGE_SECONDS:
-        return False
-    if age <= LOCK_STALE_SECONDS and not _owner_gone(text):
-        return False
-    aside = f"{lock}.{os.urandom(8).hex()}.stale"
-    try:
-        os.rename(lock, aside)
-    except FileNotFoundError:
-        return True  # another change moved it first
-    except OSError:
-        return False
-    try:
-        moved = _read_lock(aside)
-    except OSError:
-        moved = None
-    if moved is not None and moved != text:
-        # Another change's lock: put it back, and wait for it.
-        with contextlib.suppress(OSError):
-            os.link(aside, lock)  # not when a new one is there
-        with contextlib.suppress(OSError):
-            os.unlink(aside)
-        return False
-    with contextlib.suppress(OSError):
-        os.unlink(aside)
-    return True
-
-
-def _owner_gone(text: str) -> bool:
-    """Whether the lock file's text (:func:`lock_text`) names a program on
-    this computer, in this program namespace, that has ended. Only the lock's
-    age counts for any other, and on Windows, where asking would end the
-    program."""
-    pid, at, place = text.rstrip("\n").partition("@")
-    here = lock_text().rstrip("\n").partition("@")[2]  # host/namespace
-    if not at or not pid.isdigit() or place != here or os.name != "posix":
-        return False
-    try:
-        os.kill(int(pid), 0)
-    except ProcessLookupError:
-        return True
-    except OSError:
-        return False
-    return False
-
-
 def replace_text(
     file: str, text: str, *, private: bool = False, like: Optional[str] = None
 ) -> None:
     """Write ``text`` in place of ``file`` in one step. A link is followed to
     the file it names, and the owner and permissions stay; with ``private``
     others lose the right to change it. A new file gets the owner and the
-    permissions of ``like``. Call it inside :func:`one_at_a_time`."""
+    permissions of ``like``. Call it inside :func:`one_at_a_time`: it refuses
+    (PolicyError) when the lock is not this thread's any more."""
     real = os.path.realpath(file)
-    folder, name = os.path.split(real)
+    folder = os.path.dirname(real)
     try:
         old: Optional[os.stat_result] = os.stat(real)
     except FileNotFoundError:
         old = None if like is None else os.stat(like)
         os.makedirs(folder, mode=0o700, exist_ok=True)
-    left_over = re.compile(re.escape(name) + r"\.[0-9a-f]{16}\.tmp")
-    # What a killed command left: its exact name, and old. A young one may be
-    # a change at work in another language.
-    for entry in os.listdir(folder) if os.name == "posix" else ():
-        if left_over.fullmatch(entry):
-            with contextlib.suppress(OSError):
-                gone = os.path.join(folder, entry)
-                if time.time() - os.lstat(gone).st_mtime > LOCK_STALE_SECONDS:
-                    os.unlink(gone)
     temporary = f"{real}.{os.urandom(8).hex()}.tmp"
     try:
         fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
@@ -646,7 +784,7 @@ def replace_text(
             handle.write(text)
             handle.flush()
             os.fsync(handle.fileno())
-        os.replace(temporary, real)
+        put_in_place(temporary, file, real)
     except BaseException as e:
         with contextlib.suppress(OSError):
             os.unlink(temporary)
@@ -673,6 +811,8 @@ __all__ = [
     "RootChange",
     "callers_without_a_grant",
     "change_root",
+    "clear_new_files",
+    "in_turns",
     "one_at_a_time",
     "policy_in_use",
     "replace_text",

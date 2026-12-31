@@ -173,7 +173,6 @@ static void a_total_survives_a_new_store_on_the_same_file() {
 }
 
 static void a_limit_file_that_went_away_refuses() {
-#ifndef _WIN32  // the file store does not open on Windows
   const Money money;
   const fs::path path = scratch / "gone.json";
   const auto verifier = money.verifier(std::make_shared<vouch::FileLimitStore>(path.string()));
@@ -181,7 +180,25 @@ static void a_limit_file_that_went_away_refuses() {
   fs::remove(path);
   CHECK(!verifier.check_and_record({"60", "USD"}).allowed);
   CHECK(!fs::exists(path));
-#endif
+}
+
+// Another program holds the folder: a change waits as long as it was told,
+// then fails and writes nothing.
+static void a_file_store_waits_as_long_as_it_is_told() {
+  const fs::path folder = scratch / "waits";
+  fs::create_directory(folder);
+  const std::string path = (folder / "limits.json").string();
+  CHECK_THROWS(vouch::FileLimitStore(path, -1));
+  CHECK_THROWS(vouch::FileLimitStore(path, 86401));
+  vouch::FileLimitStore quick(path, 0.2);
+  CHECK(quick.swap("k", std::nullopt, "one", std::nullopt));
+  const fs::path held = folder / ".vouch-revoked.lock";
+  std::ofstream(held) << "held";
+  const auto started = std::chrono::steady_clock::now();
+  CHECK_THROWS(quick.swap("k", std::string("one"), "two", std::nullopt));
+  CHECK(std::chrono::steady_clock::now() - started < std::chrono::seconds(5));
+  fs::remove(held);
+  CHECK(quick.swap("k", std::string("one"), "two", std::nullopt));
 }
 
 static void a_store_that_cannot_answer_refuses() {
@@ -950,6 +967,7 @@ int main(int, char** argv) {
       {"a_budget_cannot_be_passed", a_budget_cannot_be_passed},
       {"a_total_survives_a_new_store_on_the_same_file", a_total_survives_a_new_store_on_the_same_file},
       {"a_limit_file_that_went_away_refuses", a_limit_file_that_went_away_refuses},
+      {"a_file_store_waits_as_long_as_it_is_told", a_file_store_waits_as_long_as_it_is_told},
       {"a_store_that_cannot_answer_refuses", a_store_that_cannot_answer_refuses},
       {"spends_at_the_same_time_never_pass_the_limit", spends_at_the_same_time_never_pass_the_limit},
       {"many_spenders_at_once_spend_exactly_the_cap", many_spenders_at_once_spend_exactly_the_cap},

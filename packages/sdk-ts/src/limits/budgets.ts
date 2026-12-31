@@ -21,7 +21,7 @@
 
 import { KeyObject } from 'node:crypto';
 
-import { toJsonText } from '../core';
+import { toJsonText, wideWholeNumber } from '../core';
 import { encodeEd25519Public } from '../multikey';
 import type { Signer } from '../signer';
 import {
@@ -62,6 +62,9 @@ export interface PaymentOptions {
 function amountMember(amount: unknown): unknown {
   // Text for what a JSON number would not hold as it is written.
   if (typeof amount === 'bigint' || (typeof amount === 'number' && !Number.isFinite(amount))) return String(amount);
+  // A whole number too large for JSON has lost its last digits already. The
+  // core refuses it, and takes no amount written with an exponent.
+  if (typeof amount === 'number' && wideWholeNumber(amount) !== null) return amount.toExponential();
   return amount === undefined ? null : amount;
 }
 
