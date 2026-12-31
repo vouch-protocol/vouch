@@ -155,6 +155,46 @@ func TestBudgetSurvivesARestartAndRefusesABrokenFile(t *testing.T) {
 	}
 }
 
+// Another program holds the folder: a change waits as long as it was told,
+// then fails and writes nothing.
+func TestAFileStoreWaitsAsLongAsItIsTold(t *testing.T) {
+	folder := t.TempDir()
+	store, err := NewFileLimitStore(filepath.Join(folder, "limits.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, bad := range []float64{-1, 86401} {
+		if _, err := store.WithWaitSeconds(bad); err == nil {
+			t.Fatalf("a wait of %v was taken", bad)
+		}
+	}
+	quick, err := store.WithWaitSeconds(0.2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := quick.Swap("k", nil, "one", time.Time{}); err != nil || !ok {
+		t.Fatal(ok, err)
+	}
+	lock := filepath.Join(folder, ".vouch-revoked.lock")
+	if err := os.WriteFile(lock, []byte("held"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	one := "one"
+	started := time.Now()
+	if _, err := quick.Swap("k", &one, "two", time.Time{}); err == nil {
+		t.Fatal("a held file was changed")
+	}
+	if time.Since(started) > 5*time.Second {
+		t.Fatal("the change waited longer than it was told")
+	}
+	if err := os.Remove(lock); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := quick.Swap("k", &one, "two", time.Time{}); err != nil || !ok {
+		t.Fatal(ok, err)
+	}
+}
+
 func TestBudgetRefusesALimitFileThatWentAway(t *testing.T) {
 	credential, key := testBudget(t, "100")
 	path := filepath.Join(t.TempDir(), "limits.json")

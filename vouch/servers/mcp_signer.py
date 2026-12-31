@@ -3097,6 +3097,8 @@ def create_authority_state(
     Returns:
         A compact JSON AuthorityState credential with an eddsa-jcs-2022 proof.
     """
+    from vouch.exceptions import PolicyError
+    from vouch.policy._edit import in_turns
     from vouch.status.authority import VALID_AUTHORITY_STATUSES
 
     signer = resolve_signer()
@@ -3130,9 +3132,8 @@ def create_authority_state(
         return refusal
     key = (signer.get_did(), subject)
     folder = _state_dir()
-    try:
-        if folder is not None:
-            _prepare_state_dir(folder)
+
+    def publish() -> str:
         with _epochs_locked(folder):
             # With a state folder the file is the record, read under the lock
             # every time; without one, the in-memory record.
@@ -3168,14 +3169,20 @@ def create_authority_state(
                 _write_epochs_file(folder, updated)
             else:
                 _authority_epochs[key] = authority_epoch
-    except _StateError as e:
+        return json.dumps(credential, separators=(",", ":"))
+
+    try:
+        if folder is None:
+            return publish()
+        _prepare_state_dir(folder)
+        return in_turns(publish)
+    except (PolicyError, _StateError) as e:
         return f"Error: {e}; nothing was published."
     except OSError as e:
         return (
             f"Error: the authority epoch could not be saved in {_STATE_LABEL} "
             f"({type(e).__name__}); nothing was published."
         )
-    return json.dumps(credential, separators=(",", ":"))
 
 
 #: The largest epoch create_authority_state signs: the largest integer every
@@ -3191,6 +3198,8 @@ _authority_epochs_lock = threading.Lock()
 _STATE_LABEL = "the MCP state folder ($VOUCH_DIR/mcp)"
 _EPOCHS_FILE = "authority-epochs.json"
 _EPOCHS_LOCK_FILE = "authority-epochs.lock"
+#: The end of the name of a server's new record, after ``.<record>.``.
+_NEW_EPOCHS_FILE = re.compile(r"[0-9]{1,10}\.[0-9a-f]{8}\.tmp")
 _MAX_STATE_BYTES = 1024 * 1024
 
 #: What is logged when the tools run without a state folder.
@@ -3235,8 +3244,13 @@ def _prepare_state_dir(folder: str) -> None:
 @contextlib.contextmanager
 def _epochs_locked(folder: Optional[str]) -> Iterator[None]:
     """Hold the epoch lock: the in-process lock, and with a state folder also
-    an advisory lock on a file in it, so two servers sharing the folder take
-    turns."""
+    two locks, so two servers sharing the folder take turns: the one a server
+    of version 5.0.0 takes (``flock`` on a file in it, where there is one), and
+    the one every change to a file takes (:func:`one_at_a_time`), which there is
+    on Windows too. Then no server that lost its turn can still put its record
+    in place."""
+    from vouch.policy._edit import clear_new_files, one_at_a_time
+
     with _authority_epochs_lock:
         if folder is None:
             yield
@@ -3250,7 +3264,15 @@ def _epochs_locked(folder: Optional[str]) -> Iterator[None]:
                 fcntl = None
             if fcntl is not None:
                 fcntl.flock(fd, fcntl.LOCK_EX)
-            yield
+            try:
+                record = os.path.join(folder, _EPOCHS_FILE)
+                with one_at_a_time(record):
+                    clear_new_files(os.path.join(folder, f".{_EPOCHS_FILE}"), _NEW_EPOCHS_FILE)
+                    yield
+            finally:
+                if fcntl is not None:
+                    # A child forked meanwhile has the file open too.
+                    fcntl.flock(fd, fcntl.LOCK_UN)
         finally:
             os.close(fd)
 
@@ -3338,6 +3360,8 @@ def _write_epochs_file(folder: str, epochs: dict) -> None:
         for (issuer, subject), epoch in sorted(epochs.items())
     ]
     body = json.dumps({"version": 1, "epochs": entries}, separators=(",", ":"), sort_keys=True)
+    from vouch.policy._edit import put_in_place
+
     path = os.path.join(folder, _EPOCHS_FILE)
     temporary = os.path.join(folder, f".{_EPOCHS_FILE}.{os.getpid()}.{secrets.token_hex(4)}.tmp")
     flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
@@ -3347,7 +3371,7 @@ def _write_epochs_file(folder: str, epochs: dict) -> None:
             handle.write(body + "\n")
             handle.flush()
             os.fsync(handle.fileno())
-        os.replace(temporary, path)
+        put_in_place(temporary, path, path)
     except BaseException:
         with contextlib.suppress(OSError):
             os.unlink(temporary)

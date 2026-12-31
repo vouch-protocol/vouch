@@ -1012,7 +1012,7 @@ New in 5.0.0. Give an agent a spending budget, keep its total across a restart, 
 
 Start with `BudgetVerifier`, `FileLimitStore`, `PaceKeeper`, `ReputationEngine`, `compileTask`, `TaskGrantGuard`, `IssuingEpochs`. The guide is at https://vouch-protocol.org/help/#limits-every-language
 
-`FileLimitStore` keeps totals over a restart on Linux and macOS.
+`FileLimitStore` keeps totals over a restart on macOS and Linux, in the one file every Vouch Protocol SDK shares (new in 5.1.0).
 
 Also new in 5.0.0: a signed list of an operator's devices. Start with `Pacing.enrollCensusDevice` and `Pacing.buildCensus`.
 

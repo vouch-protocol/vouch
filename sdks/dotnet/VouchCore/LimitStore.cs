@@ -135,27 +135,36 @@ public sealed class MemoryLimitStore : ILimitStore
 /// <summary>
 /// An <see cref="ILimitStore"/> in one file, so the records survive a restart
 /// (new in 5.0.0). Several programs on one computer can share the
-/// file: this SDK and the others that use the Vouch Protocol core's file store
-/// (Python keeps its own database file, so give it another one). A file that is
-/// not there is made on the first write, for its owner alone. A file that other
+/// file: this SDK and every other Vouch Protocol SDK, Python and TypeScript
+/// too (new in 5.1.0), keep it the same way. A file that is not there
+/// is made on the first write, for its owner alone. A file that other
 /// users may change, or that cannot be read, is an error, which a limit answers
 /// with a refusal. It keeps every record.
-/// A program keeps to the file it used: one that went away, or a folder put
-/// in its folder's place, is refused. On Windows the owner and
+/// A program keeps to the file it used: one that went away, another file or
+/// folder put in its place, or one in which a count is missing or went back,
+/// is refused. On Windows the owner and
 /// access list are checked, and a new file is for your user alone.
+/// A change waits up to <c>waitSeconds</c> for another program that is
+/// changing the file, and then fails, writing nothing, which a limit answers
+/// with a refusal.
 /// </summary>
 public sealed class FileLimitStore : ILimitStore
 {
     private readonly string _path;
+    private readonly double _waitSeconds;
 
     /// <summary>The records in this file.</summary>
     /// <param name="path">The file's full path.</param>
-    /// <exception cref="ArgumentException">It is not a full path.</exception>
-    public FileLimitStore(string path)
+    /// <param name="waitSeconds">How long a change waits for another program, from 0 to 86400 seconds (new in 5.1.0).</param>
+    /// <exception cref="ArgumentException">It is not a full path, or the wait is not from 0 to 86400 seconds.</exception>
+    public FileLimitStore(string path, double waitSeconds = 10)
     {
         if (!Path.IsPathFullyQualified(path))
             throw new ArgumentException("give the limit file's full path: a short name would start at zero in another folder");
+        if (!(waitSeconds >= 0 && waitSeconds <= 86400))
+            throw new ArgumentException("\"waitSeconds\" must be a number of seconds, from 0 to 86400");
         _path = path;
+        _waitSeconds = waitSeconds;
     }
 
     /// <inheritdoc/>
@@ -175,5 +184,6 @@ public sealed class FileLimitStore : ILimitStore
             ["key"] = key,
             ["old"] = old,
             ["new"] = next,
+            ["waitSeconds"] = _waitSeconds,
         })["swapped"]);
 }

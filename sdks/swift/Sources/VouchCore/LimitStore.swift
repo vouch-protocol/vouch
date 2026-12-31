@@ -116,13 +116,19 @@ public final class MemoryLimitStore: LimitStore, @unchecked Sendable {
 
 /// The records in one file, so they survive a restart. Several programs on one
 /// computer can share it. Give its full path. It keeps every record.
-/// A program keeps to the file it used: one that went away, or a folder put
-/// in its folder's place, is refused.
+/// A program keeps to the file it used: one that went away, another file or
+/// folder put in its place, or one in which a count is missing or went back,
+/// is refused.
 public struct FileLimitStore: LimitStore, Sendable {
     public let path: String
+    /// How long a change waits for another program that is changing the file,
+    /// from 0 to 86400 seconds. A change still waiting then fails, writing
+    /// nothing. A wait outside that makes every change fail. New in 5.1.0.
+    public let waitSeconds: Double
 
-    public init(_ path: String) {
+    public init(_ path: String, waitSeconds: Double = 10) {
         self.path = path
+        self.waitSeconds = waitSeconds
     }
 
     public func read(_ key: String) throws -> String? {
@@ -138,7 +144,10 @@ public struct FileLimitStore: LimitStore, Sendable {
     public func swap(_ key: String, old: String?, new: String, keepUntil: Date?) throws -> Bool {
         let answer = try Limits.rule(
             "limits.fileSwap",
-            [("path", .string(path)), ("key", .string(key)), ("old", .text(old)), ("new", .string(new))])
+            [
+                ("path", .string(path)), ("key", .string(key)), ("old", .text(old)), ("new", .string(new)),
+                ("waitSeconds", waitSeconds.isFinite ? .number("\(waitSeconds)") : .string("not a number")),
+            ])
         guard case .bool(let swapped)? = answer["swapped"] else { throw LimitStoreError.noAnswer }
         return swapped
     }
