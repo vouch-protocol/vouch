@@ -108,6 +108,15 @@ jobs:
           set -euo pipefail
           export VOUCH_DIR="$RUNNER_TEMP/own-vault"
           vouch init --yes
+          python - <<'PY'
+          import glob, json, os
+          (name,) = glob.glob(os.path.join(os.environ["VOUCH_DIR"], "keys", "*.json"))
+          saved = json.load(open(name, encoding="utf-8"))
+          want = {"macOS": "keychain", "Windows": "dpapi"}[os.environ["RUNNER_OS"]]
+          got = saved.get("kdf", {}).get("params", {}).get("vault")
+          assert saved.get("encrypted") is True and got == want, f"lock kept in {got}, not {want}"
+          print("the lock is kept in", got)
+          PY
           vouch sign --json '{"action":"read","target":"crm","resource":"customers/7"}' > own-vault.json
           vouch verify own-vault.json
 

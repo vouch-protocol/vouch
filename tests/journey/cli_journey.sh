@@ -21,6 +21,23 @@ WORK=$(mktemp -d)
 REAL_HOME=$HOME
 export HOME="$WORK/home"
 mkdir -p "$HOME"
+SIDECAR=
+# Stop the sidecar, and on a Mac take out of the Keychain only the locks of the
+# identities this run made.
+tidy() {
+  [ -z "$SIDECAR" ] || kill "$SIDECAR" 2>/dev/null
+  [ "$(uname)" = "Darwin" ] || return 0
+  $PY - "$WORK" <<'PY' | while read -r item; do
+import glob, json, sys
+for name in glob.glob(sys.argv[1] + "/*/keys/*.json"):
+    params = json.load(open(name)).get("kdf", {}).get("params", {})
+    if params.get("vault") == "keychain":
+        print("lock-" + params["item"])
+PY
+    security delete-generic-password -s vouch-protocol -a "$item" > /dev/null 2>&1
+  done
+}
+trap tidy EXIT
 # A Mac finds the login Keychain through the home folder, and `vouch init`
 # keeps each identity's lock there. So the empty home gets the real Keychain.
 if [ "$(uname)" = "Darwin" ]; then
@@ -128,7 +145,6 @@ POLICY
   PORT=${JOURNEY_SIDECAR_PORT:-18877}
   VOUCH_KEY=ephemeral $VOUCH sidecar --policy vouch-policy.json --port "$PORT" > sidecar.log 2>&1 &
   SIDECAR=$!
-  trap 'kill $SIDECAR 2>/dev/null' EXIT
   for _ in $(seq 1 60); do
     curl -fsS "http://127.0.0.1:$PORT/health" > /dev/null 2>&1 && break
     sleep 1
