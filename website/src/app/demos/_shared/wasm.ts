@@ -43,7 +43,6 @@ export type Core = {
   guardAudit: (requestJson: string) => string;
   policyRules: (requestJson: string) => string;
   accountabilityRules: (requestJson: string) => string;
-  limitsRules: (requestJson: string) => string;
   jobRules: (requestJson: string) => string;
   attachProof: (credentialJson: string, seedB64: string, verificationMethod: string, created: string) => string;
   canonicalize: (json: string) => string;
