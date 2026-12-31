@@ -119,17 +119,23 @@ def test_a_hundred_helpers_on_a_file_store(tmp_path):
     assert store.read()["lines"][0]["n"] == 20
 
 
-def _one_process(args: Tuple[Any, ...]) -> Tuple[bool, Any, Any, float]:
-    owner, store_id, folder, credential, arguments, barrier = args
-    # A process of its own: the same Ed25519-alone defaults as this test.
+def _one_process(args: Tuple[Any, ...]) -> Tuple[bool, Any, Any, float, float]:
+    owner, store_id, folder, home, credential, arguments, barrier = args
+    # A process of its own: this test's home folder, and the same
+    # Ed25519-alone defaults as this test.
+    import os
+
     import _classical
 
+    os.environ["HOME"], os.environ["VOUCH_DIR"] = home, os.path.join(home, ".vouch")
     _classical.apply_here()
     guard = _guard(owner, FileJobStore(store_id, folder=folder))
+    # The CPU this process used to get ready, from its start.
+    ready = time.process_time()
     barrier.wait()
     started = time.perf_counter()
     decision = _decide(guard, credential, arguments)
-    return decision.allowed, decision.code, decision.detail, time.perf_counter() - started
+    return decision.allowed, decision.code, decision.detail, time.perf_counter() - started, ready
 
 
 def _process_main(args: Tuple[Any, ...], out: Any) -> None:
@@ -141,16 +147,42 @@ class _Seen:
         self.allowed, self.code, self.detail, self.reason = allowed, code, detail, code
 
 
-def test_a_hundred_helpers_in_a_hundred_processes_on_a_file_store(tmp_path):
-    store = FileJobStore(rule("job.newIds")["storeId"], folder=str(tmp_path / "s"), create=True)
-    owner, calls = _family(store.store_id)
-    context = multiprocessing.get_context("spawn")
+def _processes() -> Any:
+    """Where the processes come from: copies (forks) of one process that
+    loaded this module and everything a process here uses, once
+    (``forkserver``). Where the system has no forkserver, fresh
+    interpreters (``spawn``).
+
+    With ``spawn``, each of 100 processes starts a new interpreter and loads
+    everything again, about 2 seconds of CPU each. On a 4-CPU CI runner that
+    keeps every CPU busy for about a minute, and the tests running beside
+    this one stall for seconds at a time. One of them, the swarm story,
+    runs a vitals counter: it could not answer a guard within the guard's
+    two tries of 2 seconds, and the guard refused the call, as it should.
+    These tests are about many processes counting on one folder at once,
+    and a fork is a process of its own."""
+    if "forkserver" not in multiprocessing.get_all_start_methods():
+        return multiprocessing.get_context("spawn")
+    import _classical
+
+    context = multiprocessing.get_context("forkserver")
+    # This module, and every module whose defaults a process turns off.
+    loaded = sorted({module for module, _, _ in _classical.DEFAULTS})
+    context.set_forkserver_preload([__name__, "_classical", *loaded])
+    return context
+
+
+def _in_processes(
+    store: Any, owner: str, calls: List[Tuple[Dict[str, Any], Dict[str, Any]]], home: str
+) -> List[Tuple[bool, Any, Any, float, float]]:
+    """Each call made in a process of its own, all at once."""
+    context = _processes()
     barrier = context.Barrier(len(calls))
     out = context.Queue()
     workers = [
         context.Process(
             target=_process_main,
-            args=((owner, store.store_id, store.folder, cred, arguments, barrier), out),
+            args=((owner, store.store_id, store.folder, home, cred, arguments, barrier), out),
         )
         for cred, arguments in calls
     ]
@@ -159,7 +191,28 @@ def test_a_hundred_helpers_in_a_hundred_processes_on_a_file_store(tmp_path):
     results = [out.get(timeout=300) for _ in workers]
     for w in workers:
         w.join(timeout=60)
-    _tally([(_Seen(a, c, d), t) for a, c, d, t in results], "file store, 100 processes")
+    return results
+
+
+def test_a_process_here_gets_ready_without_loading_everything_again(tmp_path):
+    """Each process starts with everything it uses loaded already, so getting
+    ready takes it a few hundredths of a second of CPU. A fresh interpreter
+    takes about 2 seconds, a hundred times over in the test below."""
+    if "forkserver" not in multiprocessing.get_all_start_methods():
+        pytest.skip("this system starts every process as a fresh interpreter")
+    store = FileJobStore(rule("job.newIds")["storeId"], folder=str(tmp_path / "s"), create=True)
+    owner, calls = _family(store.store_id)
+    results = _in_processes(store, owner, calls[:4], str(tmp_path))
+    assert [allowed for allowed, *_ in results] == [True] * 4
+    ready = [r[4] for r in results]
+    assert max(ready) < 0.5, ready
+
+
+def test_a_hundred_helpers_in_a_hundred_processes_on_a_file_store(tmp_path):
+    store = FileJobStore(rule("job.newIds")["storeId"], folder=str(tmp_path / "s"), create=True)
+    owner, calls = _family(store.store_id)
+    results = _in_processes(store, owner, calls, str(tmp_path))
+    _tally([(_Seen(a, c, d), t) for a, c, d, t, _ in results], "file store, 100 processes")
     assert store.read()["lines"][0]["n"] == 20
 
 
