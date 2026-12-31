@@ -7,7 +7,7 @@ import java.util.Map;
 /**
  * Sealed concerns, and the conditions that open them. Salts, blindings, secrets and keys are multibase text.
  * Records and lists of records are JSON text; anything that cannot be decided
- * is thrown, which means refuse. New in the next release.
+ * is thrown, which means refuse. New in 5.0.0.
  */
 public final class PacingDissent {
     private PacingDissent() {}

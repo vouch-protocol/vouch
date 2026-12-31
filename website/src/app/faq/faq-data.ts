@@ -436,7 +436,7 @@ On the receiving side, \`vouch.verify(credential, trusted_root=[agent_did])\` ch
 - **.NET**: \`dotnet add package VouchProtocol.Core\`.
 - **Swift, Java and Kotlin, C and C++**: native wrappers over the same core.
 
-Signed media, sealed envelopes and signed tool checks come to every one of these in the next release.
+Signed media, sealed envelopes and signed tool checks are in every one of these since 5.0.0 (TypeScript SDK 6.0.0, Go sidecar 1.0.0).
 
 Heartbeats and the vitals service run in all eight (the Rust SDK is \`vouch-core\` with its \`sdk\` feature).
 
@@ -974,7 +974,7 @@ So if an agent announces a one-day wait and you saw it an hour ago, the action i
       },
       {
         q: 'Can I check a reputation proof as of an earlier date?',
-        a: `Yes. \`verify_reputation_proof\` and \`verify_reputation_credential\` take \`at=\`, the moment to check, and \`clock_skew_seconds=\` from 0 to 120. The proof counts between its \`validFrom\` and \`validUntil\` dates. If the score store cannot answer, you get \`ReputationStoreError\`, so treat that agent as one you do not know. This is in Python. New in the next release: \`at=\`, \`clock_skew_seconds=\` and \`ReputationStoreError\`.`,
+        a: `Yes. \`verify_reputation_proof\` and \`verify_reputation_credential\` take \`at=\`, the moment to check, and \`clock_skew_seconds=\` from 0 to 120. The proof counts between its \`validFrom\` and \`validUntil\` dates. If the score store cannot answer, you get \`ReputationStoreError\`, so treat that agent as one you do not know. This is in Python. New in 5.0.0: \`at=\`, \`clock_skew_seconds=\` and \`ReputationStoreError\`.`,
         helpLinks: [{ label: 'Reputation', href: '/help/#reputation' }],
       },
       {
@@ -984,7 +984,7 @@ So if an agent announces a one-day wait and you saw it an hour ago, the action i
       },
       {
         q: 'Why do I need a key to check a log receipt or an outcome?',
-        a: `A receipt is only worth something if you know who signed it. For a log or a committer with a \`did:key\`, the key is in the name. For any other party, such as a \`did:web\`, pass the key you know for them: \`log_public_key=\` for \`check_inclusion\` and \`check_consistency\`, and \`committer_public_key=\` for \`verify_attestation\`. Without it you get \`log_public_key_required\` or \`committer_public_key_required\`. New in the next release: these two reasons.`,
+        a: `A receipt is only worth something if you know who signed it. For a log or a committer with a \`did:key\`, the key is in the name. For any other party, such as a \`did:web\`, pass the key you know for them: \`log_public_key=\` for \`check_inclusion\` and \`check_consistency\`, and \`committer_public_key=\` for \`verify_attestation\`. Without it you get \`log_public_key_required\` or \`committer_public_key_required\`. New in 5.0.0: these two reasons.`,
         helpLinks: [{ label: 'Proving a track record', href: '/help/#outcome-evidence' }],
       },
       {
@@ -1258,7 +1258,7 @@ For example: did anyone go over a compute limit? Were safety thresholds fixed be
 
 Every record is an ordinary signed credential, so it checks like any other.
 
-All of them are in every language from the next release.`,
+All of them are in every language since 5.0.0.`,
         helpLinks: [{ label: 'The Pacing Profile', href: '/help/#pacing-profile-overview' }],
       },
       {
@@ -1290,14 +1290,14 @@ All of them are in every language from the next release.`,
         q: 'Can the Go guard read an agent\'s DID document?',
         a: `Yes. Give it one function that gets JSON from a URL, with \`signer.WithGuardDIDDocumentFetcher(getJSON)\`. The guard works out the address from the agent's \`did:web\` name and reads the keys from the document. If the agent lists a post-quantum key there, the guard asks for that signature too.
 
-It asks your function only for agents your policy accepts, and only for hosts in \`network.fetchHosts\`. Your function should use HTTPS only, follow no redirects, reach public addresses only, set a time limit and a size limit, and reject a document that names a member twice. \`signer.WithGuardDIDLogFetcher\` does the same for \`did:webvh\`. New in the next release.`,
+It asks your function only for agents your policy accepts, and only for hosts in \`network.fetchHosts\`. Your function should use HTTPS only, follow no redirects, reach public addresses only, set a time limit and a size limit, and reject a document that names a member twice. \`signer.WithGuardDIDLogFetcher\` does the same for \`did:webvh\`. New in 5.0.0.`,
         helpLinks: [{ label: 'Guards and policy rules', href: '/help/#guard-engine' }],
       },
       {
         q: 'Which languages can put a guard in front of their code?',
         a: `All eight: Python, TypeScript, Go, Rust, C++, .NET, Java and Swift. Each checks a credential the same way and gives the same answers, because they share one core.
 
-You give a guard your policy file, or rules written in code, and ask it about one call. In Java: \`new Guard(Policy.load()).run(credential, call, () -> readReport())\` runs \`readReport\` only when the call is allowed. Python has \`vouch.guard.require\`, TypeScript \`requireGuard\`, Go \`signer.GuardFunction\`, Rust \`sdk::Guard::run\`, .NET \`Guard.Run\`, Swift \`Guard.run\`, and C++ has \`vouch::Guard\`. New in the next release: the guard in Go, Rust, C++, .NET, Java and Swift.`,
+You give a guard your policy file, or rules written in code, and ask it about one call. In Java: \`new Guard(Policy.load()).run(credential, call, () -> readReport())\` runs \`readReport\` only when the call is allowed. Python has \`vouch.guard.require\`, TypeScript \`requireGuard\`, Go \`signer.GuardFunction\`, Rust \`sdk::Guard::run\`, .NET \`Guard.Run\`, Swift \`Guard.run\`, and C++ has \`vouch::Guard\`. New in 5.0.0: the guard in Go, Rust, C++, .NET, Java and Swift.`,
         helpLinks: [{ label: 'Guards in every language', href: '/help/#guards-every-language' }],
       },
       {
@@ -1308,28 +1308,28 @@ You give a guard your policy file, or rules written in code, and ask it about on
 - OpenAI tool call: \`check_tool_call\` (Python), \`checkToolCall\` (TypeScript), \`CheckOpenAIToolCall\` (Go, .NET), \`checkOpenAIToolCall\` (Java, Swift), \`check_openai_tool_call\` (Rust, C++).
 - Hasura: \`HasuraWebhook\` in every language.
 
-A guard can also ask a list of revoked agents. Go asks only through a function you give it. New in the next release: these checks outside Python.`,
+A guard can also ask a list of revoked agents. Go asks only through a function you give it. New in 5.0.0: these checks outside Python.`,
         helpLinks: [{ label: 'Guards in every language', href: '/help/#guards-every-language' }],
       },
       {
         q: 'How does my client know what to sign for a tool?',
         a: `The guarded MCP server (such as one for your files or GitHub) says so. Each tool carries it in \`_meta\`: a resource template, or \`{"arguments": "all"}\` when the whole set of arguments is signed. \`call\` reads that and signs exactly it.
 
-A tool whose resource or amount is worked out by a function says nothing there, because only the server knows the function. So \`call\` does not send a call to it, and tells you why. New in the next release: \`call\`.`,
+A tool whose resource or amount is worked out by a function says nothing there, because only the server knows the function. So \`call\` does not send a call to it, and tells you why. New in 5.0.0: \`call\`.`,
         helpLinks: [{ label: 'Call a guarded tool', href: '/help/#mcp-call' }],
       },
       {
         q: 'Can I keep an audit trail and commit to outcomes outside Python?',
         a: `Yes. TypeScript, Go, Rust, C++, .NET, Java and Swift can keep an audit trail, commit to an outcome before an action, read an agent's history, pass on a permission with limits, and make a big action wait so a person can stop it.
 
-The audit trail is \`AuditTrail\` in every language. Outcomes are \`commit_outcome\` (Python, C++), \`commitOutcome\` (TypeScript), \`signer.CommitOutcome\` (Go), \`sdk::commit_outcome\` (Rust) and \`Accountability.commitOutcome\` (.NET spells it \`CommitOutcome\`; Java and Swift \`commitOutcome\`). Waiting is \`commit_intent\` or \`commitIntent\`, in the same style. New in the next release: these records outside Python.`,
+The audit trail is \`AuditTrail\` in every language. Outcomes are \`commit_outcome\` (Python, C++), \`commitOutcome\` (TypeScript), \`signer.CommitOutcome\` (Go), \`sdk::commit_outcome\` (Rust) and \`Accountability.commitOutcome\` (.NET spells it \`CommitOutcome\`; Java and Swift \`commitOutcome\`). Waiting is \`commit_intent\` or \`commitIntent\`, in the same style. New in 5.0.0: these records outside Python.`,
         helpLinks: [{ label: 'Records in every language', href: '/help/#accountability-languages' }],
       },
       {
         q: 'Can I sign pictures, send sealed envelopes and check signed tools outside Python?',
         a: `Yes. TypeScript, Go, Rust, C++, .NET, Java and Swift can sign a picture or a sound and check who made it, send a credential in a sealed envelope, sign where an agent can be reached, and check a signed tool before calling it. Your own code still opens the files and connects to the network.
 
-For pictures it is \`sign_image_native\` in Python, \`signImageNative\` in TypeScript, Java and Swift, and \`SignImageNative\` in Go and .NET. New in the next release: these outside Python.`,
+For pictures it is \`sign_image_native\` in Python, \`signImageNative\` in TypeScript, Java and Swift, and \`SignImageNative\` in Go and .NET. New in 5.0.0: these outside Python.`,
         helpLinks: [{ label: 'Sign pictures and sound', href: '/help/#signed-media' }],
       },
     ],
@@ -1544,7 +1544,7 @@ The tool has to be in the robot's signed grant, from an operator the robot trust
 
 A refused call never reaches the hardware. The model is told why in plain words, so it can plan another step, and every decision goes into a record.
 
-This is the permission and record layer. It works alongside the robot's own stop and safety controller, which stay in place. It works in Python, TypeScript, Rust, Go, C++, .NET, Java and Swift, new in the next release.`,
+This is the permission and record layer. It works alongside the robot's own stop and safety controller, which stay in place. It works in Python, TypeScript, Rust, Go, C++, .NET, Java and Swift, new in 5.0.0.`,
         helpLinks: [{ label: 'Gemini Robotics-ER 2', href: '/help/#robotics-gemini' }],
       },
       {
@@ -1640,7 +1640,7 @@ A robot credential signed in one language checks in every other. Status lists, w
       },
       {
         q: 'Why does is_live say my robot is not live?',
-        a: `A robot counts as live only when its heartbeat says its moves were checked against its limits (\`scopeChecked\` is true). So build the motion collector with the robot's scope, such as \`MotionCollector(scope=scope["physicalScope"])\` in Python. The heartbeat must also be recent, hold at least one move, and report no move outside the limits. With no setting of your own, a robot may miss 2 heartbeats. New in the next release: the \`scopeChecked\` rule and the grace of 2.`,
+        a: `A robot counts as live only when its heartbeat says its moves were checked against its limits (\`scopeChecked\` is true). So build the motion collector with the robot's scope, such as \`MotionCollector(scope=scope["physicalScope"])\` in Python. The heartbeat must also be recent, hold at least one move, and report no move outside the limits. With no setting of your own, a robot may miss 2 heartbeats. New in 5.0.0: the \`scopeChecked\` rule and the grace of 2.`,
         helpLinks: [{ label: 'Keep a robot live', href: '/help/#robot-liveness' }],
       },
     ],
@@ -1882,7 +1882,7 @@ Guards read the credential from the \`Vouch-Credential\` header and accept up to
       },
       {
         q: 'Can I load the key file `vouch init` made straight into the signer?',
-        a: `Yes, in Python. New in the next release: give \`Signer\` the path of the file. \`vouch init --no-passphrase\` writes one; a plain \`vouch init\` keeps the key's lock in your computer's vault and writes none (see the last part below).
+        a: `Yes, in Python. New in 5.0.0: give \`Signer\` the path of the file. \`vouch init --no-passphrase\` writes one; a plain \`vouch init\` keeps the key's lock in your computer's vault and writes none (see the last part below).
 
 \`\`\`python
 from pathlib import Path
@@ -2076,7 +2076,7 @@ Want to see refusals from partners you know? Name their DIDs with \`record_refus
 2. A server hands its guard the bindings it accepts, and passes the SPIFFE ID of each mutual TLS caller.
 3. A credential that arrives from any other workload is refused.
 
-It's in all eight SDKs (Python needs the \`spiffe\` extra), and it's off unless you turn it on. New in the next release, the guards in Rust, C++, .NET, Java and Swift read the ID from the caller's certificate too.
+It's in all eight SDKs (Python needs the \`spiffe\` extra), and it's off unless you turn it on. New in 5.0.0, the guards in Rust, C++, .NET, Java and Swift read the ID from the caller's certificate too.
 
 The MCP guard and the HTTP guards can also read the caller's SPIFFE ID from the client certificate of the TLS connection, so you don't pass it by hand. They check that it chains to the trust bundle of the domain it names, and they never read it from a header.`,
         helpLinks: [{ label: 'The SPIFFE bridge', href: '/help/#spiffe-bridge' }],
@@ -2088,7 +2088,7 @@ The MCP guard and the HTTP guards can also read the caller's SPIFFE ID from the 
 - In Python, that's a \`PeerCertificate\`, given as \`peer_certificate=\` to your MCP server or your route guard. An MCP server also needs the name your callers use, \`hostname="tools.example.org"\`. On uvicorn, add \`--http vouch.integrations.uvicorn_tls:HTTPProtocol\` to the command that starts it.
 - In TypeScript, it's the \`peerCertificate\` option on \`checkRequest\`, and on \`McpServer\` and \`guardServer\` from \`@vouch-protocol-official/mcp-guard\`, for servers on \`@modelcontextprotocol/sdk\` 1.x. There each request comes with its TLS connection.
 - In Go, it's \`spiffe.NewPeerReader\`.
-- In Rust, C++, .NET, Java and Swift (new in the next release), it's a \`PeerCertificate\` given to the guard, and you pass each call the certificate chain your TLS layer checked. Certificates may use ECDSA P-256 or P-384 with SHA-256 or SHA-384, RSA (PKCS #1 v1.5 or PSS) of 2048 to 16384 bits with SHA-256, SHA-384 or SHA-512, and ML-DSA-44, ML-DSA-65 and ML-DSA-87 (RFC 9881). An ML-DSA certificate marked for encryption is refused too. Anything else, such as Ed25519, P-521, SHA-1 or a smaller RSA key, is refused by name.
+- In Rust, C++, .NET, Java and Swift (new in 5.0.0), it's a \`PeerCertificate\` given to the guard, and you pass each call the certificate chain your TLS layer checked. Certificates may use ECDSA P-256 or P-384 with SHA-256 or SHA-384, RSA (PKCS #1 v1.5 or PSS) of 2048 to 16384 bits with SHA-256, SHA-384 or SHA-512, and ML-DSA-44, ML-DSA-65 and ML-DSA-87 (RFC 9881). An ML-DSA certificate marked for encryption is refused too. Anything else, such as Ed25519, P-521, SHA-1 or a smaller RSA key, is refused by name.
 
 Each one feeds the SPIFFE bridge.
 
@@ -2142,22 +2142,22 @@ A Vouch Protocol credential is a standard Verifiable Credential with one additio
 
 In Python it is \`AgentIdentity.from_backend(did, public_key, sign)\`, and \`Signer.from_backend\` for a bare signer. TypeScript has \`Signer.fromBackend\`, Go \`signer.NewBackend\`, Rust \`sdk::AgentIdentity::from_backend\`, C++ \`vouch::AgentIdentity::from_backend\`, .NET \`AgentIdentity.FromBackend\`, Java and Swift \`AgentIdentity.fromBackend\`.
 
-An identity like this can sign and delegate. It cannot sign post-quantum or save itself, because the key is not there. So pass \`post_quantum=False\` when it signs. New in the next release: \`AgentIdentity.from_backend\` in Python and the Rust, C++, .NET, Java and Swift names.`,
+An identity like this can sign and delegate. It cannot sign post-quantum or save itself, because the key is not there. So pass \`post_quantum=False\` when it signs. New in 5.0.0: \`AgentIdentity.from_backend\` in Python and the Rust, C++, .NET, Java and Swift names.`,
         helpLinks: [{ label: 'Open a saved identity', href: '/help/#open-saved-identity' }],
       },
       {
         q: 'Which languages have budgets, pacing, reputation and task limits?',
-        a: `All eight, from the next release: Python, TypeScript, Go, Rust, C++, .NET, Java and Swift. They use the same names and the same refusal words. A budget is a \`BudgetVerifier\`, a score is a \`ReputationEngine\`, a training pace starts at \`paceEpoch\`, a list of devices at \`enrollCensusDevice\`, and a task's limits start at \`compileTask\`.`,
+        a: `All eight, since 5.0.0: Python, TypeScript, Go, Rust, C++, .NET, Java and Swift. They use the same names and the same refusal words. A budget is a \`BudgetVerifier\`, a score is a \`ReputationEngine\`, a training pace starts at \`paceEpoch\`, a list of devices at \`enrollCensusDevice\`, and a task's limits start at \`compileTask\`.`,
         helpLinks: [{ label: 'Limits in every language', href: '/help/#limits-every-language' }],
       },
       {
         q: 'Do spending totals survive a restart?',
-        a: `They do when you give the \`BudgetVerifier\` a file: \`store=FileLimitStore("/var/lib/myapp/limits.db")\`, from \`vouch.limit_store\`. Several processes on one computer can share that file. Use the full path. The file and its folder must belong to the user that runs the program. On Windows, Python users pick \`MemoryLimitStore\` or a store of their own. TypeScript, Go, Rust, C++, .NET, Java and Swift have \`FileLimitStore\` too, with its own file format, so give them a different file from Python's. On Windows it opens in Go, Rust, C++, .NET and Java, and makes a new file for your user only. In TypeScript it does not open on Windows. New in the next release.`,
+        a: `They do when you give the \`BudgetVerifier\` a file: \`store=FileLimitStore("/var/lib/myapp/limits.db")\`, from \`vouch.limit_store\`. Several processes on one computer can share that file. Use the full path. The file and its folder must belong to the user that runs the program. On Windows, Python users pick \`MemoryLimitStore\` or a store of their own. TypeScript, Go, Rust, C++, .NET, Java and Swift have \`FileLimitStore\` too, with its own file format, so give them a different file from Python's. On Windows it opens in Go, Rust, C++, .NET and Java, and makes a new file for your user only. In TypeScript it does not open on Windows. New in 5.0.0.`,
         helpLinks: [{ label: 'Limits that survive a restart', href: '/help/#limits-survive-restart' }],
       },
       {
         q: 'If my governor restarts, do cancels still hold?',
-        a: `Yes, when you give \`IssuingEpochs\` a \`store\`. It writes down each worker's epoch before it publishes it, so after a restart it carries on. \`cancel\` returns only when every tool says it holds the new epoch. \`publish_to(tools, vitals)\`, from \`vouch.profiles.governor.authority\`, makes the publish function for you. Every language has \`IssuingEpochs\`. New in the next release.`,
+        a: `Yes, when you give \`IssuingEpochs\` a \`store\`. It writes down each worker's epoch before it publishes it, so after a restart it carries on. \`cancel\` returns only when every tool says it holds the new epoch. \`publish_to(tools, vitals)\`, from \`vouch.profiles.governor.authority\`, makes the publish function for you. Every language has \`IssuingEpochs\`. New in 5.0.0.`,
         helpLinks: [{ label: 'Limits that survive a restart', href: '/help/#limits-survive-restart' }],
       },
     ],
@@ -2391,21 +2391,21 @@ Run it with \`--verbose\` to see the startup details.`,
         q: 'A request says it did not verify. How do I know which check failed?',
         a: `Read the \`help\` line. It says which check failed in plain words. For example: "This request has expired: the end time it was signed with has passed by this server's clock. Sign a new one for this call. It was valid until 2026-05-01T12:04:00Z."
 
-A time is shown only when the signature checks out, because otherwise the time could have been changed too. In code, the signed time is \`window_time\` in Python, \`windowTime\` in TypeScript and \`WindowTime\` in Go. Python, TypeScript and Go say the same words. New in the next release.`,
+A time is shown only when the signature checks out, because otherwise the time could have been changed too. In code, the signed time is \`window_time\` in Python, \`windowTime\` in TypeScript and \`WindowTime\` in Go. Python, TypeScript and Go say the same words. New in 5.0.0.`,
         helpLinks: [{ label: 'Why was a call refused', href: '/help/#why-refused' }],
       },
       {
         q: 'The server refused my call. Does the tool even exist?',
         a: `If you can see the tool in the server's tool list, the help says so: "This tool exists, but the server's policy does not allow this identity to use it on this target." So the fix is in the server's policy. Ask its owner.
 
-A tool that the list does not show you gets the same answer as a tool that does not exist. Call through a connected MCP client to get the clearer help. A call your own code makes straight to the server object gets the older words. New in the next release.`,
+A tool that the list does not show you gets the same answer as a tool that does not exist. Call through a connected MCP client to get the clearer help. A call your own code makes straight to the server object gets the older words. New in 5.0.0.`,
         helpLinks: [{ label: 'Why was a call refused', href: '/help/#why-refused' }],
       },
       {
         q: 'Why is my agent card refused because of an address?',
         a: `Every address in the card must belong to the signer, written as plain \`https\`. A card signed by \`did:web:agents.acme.com\` can list \`https://agents.acme.com/a2a\`. An address on another host is refused unless your policy lists the signer. \`sign_agent_card\` tells you which member to change before it signs.
 
-For your own computer, \`http://localhost:4000\` is fine when your policy lists the signer. New in the next release.`,
+For your own computer, \`http://localhost:4000\` is fine when your policy lists the signer. New in 5.0.0.`,
         helpLinks: [{ label: 'Guards in every language', href: '/help/#guards-every-language' }],
       },
     ],

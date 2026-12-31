@@ -345,7 +345,7 @@ export default function RoboticsPage() {
                                 for a person&apos;s signed approval. A refused call comes back to the
                                 model in plain words, so it can plan another step. This is the
                                 permission and record layer, alongside the robot&apos;s own safety
-                                controller. Python and TypeScript, new in the next release.
+                                controller. New in Python 5.0.0 and TypeScript SDK 6.0.0.
                             </p>
                             <span className="font-mono text-burgundy text-[0.72rem] tracking-wider">
                                 examples/robotics/gemini_er2_mujoco

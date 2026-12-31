@@ -470,7 +470,7 @@ true. So build the `MotionCollector` with the robot's scope.
 
 With no setting of your own, a robot may miss 2 heartbeats before it stops
 counting as live (`grace_intervals` in Python, `graceIntervals` elsewhere).
-New in the next release: the `scopeChecked` rule and the grace of 2 (before, 3).
+New in 5.0.0: the `scopeChecked` rule and the grace of 2 (before, 3).
 
 The digest also says whether it was checked against a scope it could read in
 full (`scopeChecked`). A sample that leaves out a value the scope limits counts
@@ -1829,8 +1829,8 @@ grant cases). They exit 0 when each comes out as expected.
 
 ## Gemini Robotics-ER 2: check every tool call before the robot moves
 
-New in the next release, in Python, TypeScript, Rust, Go, C++, .NET, Java and
-Swift. Gemini Robotics-ER 2 plans a task and asks for the robot's tools through Gemini API function calling.
+New in 5.0.0, in Python, TypeScript, Rust, Go, C++, .NET, Java and
+Swift (TypeScript SDK 6.0.0, Go sidecar 1.0.0). Gemini Robotics-ER 2 plans a task and asks for the robot's tools through Gemini API function calling.
 Vouch Protocol sits between that call and the hardware, and checks the call
 against the robot's signed grant:
 

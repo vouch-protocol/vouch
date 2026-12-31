@@ -4,7 +4,7 @@ import Foundation
 // how fast authority fades, and a load authorization for a set of parameters.
 // The operator's device census is here too.
 // Records and credentials are JSON text. The Rust core holds every rule.
-// New in the next release.
+// New in 5.0.0.
 
 /// Who holds shares of the pace control, and how many must agree.
 public struct QuorumPolicy: Sendable, Equatable {

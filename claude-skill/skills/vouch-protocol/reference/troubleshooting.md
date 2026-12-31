@@ -816,13 +816,13 @@ When a credential does not verify, the `help` says which check failed. For examp
 
 A time is shown only when the signature checks out, because otherwise the time could have been changed. When the signature does not check out, the help says the request was changed after it was signed, or was not signed with this signer's key. Python, TypeScript and Go use the same words. The reasons, details and codes stay as they were.
 
-The signed time is in code too: `window_time` on Python's `VerifyOutcome`, `windowTime` on TypeScript's `VerifyOutcome`, `WindowTime` on Go's `VerifyOutcome`, and `"windowTime"` in the core's decision and fetch-plan answers. It is the end time for an expired request, or the start time for one not valid yet, in UTC. It is empty when the signature does not check out. New in the next release.
+The signed time is in code too: `window_time` on Python's `VerifyOutcome`, `windowTime` on TypeScript's `VerifyOutcome`, `WindowTime` on Go's `VerifyOutcome`, and `"windowTime"` in the core's decision and fetch-plan answers. It is the end time for an expired request, or the start time for one not valid yet, in UTC. It is empty when the signature does not check out. New in 5.0.0.
 
 ## The tool exists but is not allowed
 
 If a caller can see a tool in the server's tool list and a call is refused for "no matching rule", the help says: "This tool exists, but the server's policy does not allow this identity to use it on this target. Ask the owner of this server whether it should be allowed."
 
-A tool the list does not show the caller gets the same answer as a tool that does not exist, also when the call sends a `credential` argument. A call your code makes straight to the server object, such as `server.call_tool(...)` in a notebook, keeps the older help, because the server cannot tell which tools that caller may see. Connect a client to get the clearer words. The server's log tells its owner which policy file and action to change. `mcp-guard` for TypeScript does the same. New in the next release.
+A tool the list does not show the caller gets the same answer as a tool that does not exist, also when the call sends a `credential` argument. A call your code makes straight to the server object, such as `server.call_tool(...)` in a notebook, keeps the older help, because the server cannot tell which tools that caller may see. Connect a client to get the clearer words. The server's log tells its owner which policy file and action to change. `mcp-guard` for TypeScript does the same. New in 5.0.0.
 
 ## A private key file is refused
 

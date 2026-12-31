@@ -61,7 +61,7 @@ type RevocableAuthoritySource interface {
 }
 
 // WithGuardAuthority asks source whether the authority behind each call still
-// stands (new in the next release). A policy tier that checks the authority
+// stands (new in sidecar 1.0.0). A policy tier that checks the authority
 // epoch or asks for a live co-sign needs it. Without WithGuardEpochs, grant
 // epochs come from the source: from its Epoch method when it has one (as an
 // *AuthorityEpochs does), else from its LastSeenEpoch when a tier checks the

@@ -6,7 +6,7 @@ using System.Text.Json.Nodes;
 
 namespace VouchProtocol.Core;
 
-/// <summary>What checking a signed reputation record found (new in the next release).</summary>
+/// <summary>What checking a signed reputation record found (new in 5.0.0).</summary>
 public sealed class RecordCheck
 {
     internal RecordCheck(JsonObject answer)
@@ -29,7 +29,7 @@ public sealed class RecordCheck
     public string? Assertions { get; }
 }
 
-/// <summary>How good a score must be (new in the next release).</summary>
+/// <summary>How good a score must be (new in 5.0.0).</summary>
 public sealed class ReputationPolicy
 {
     private readonly string? _stakes;
@@ -70,7 +70,7 @@ public sealed class ReputationPolicy
     }
 }
 
-/// <summary>Whether a score is good enough (new in the next release).</summary>
+/// <summary>Whether a score is good enough (new in 5.0.0).</summary>
 public sealed class ReputationDecision
 {
     internal ReputationDecision(JsonObject answer)
@@ -94,7 +94,7 @@ public sealed class ReputationDecision
 }
 
 /// <summary>
-/// Signed reputation records (new in the next release): receipts, disputes,
+/// Signed reputation records (new in 5.0.0): receipts, disputes,
 /// signed scores and proofs of a score, and the decision whether a score is good
 /// enough. Records are JSON text.
 /// </summary>
@@ -243,7 +243,7 @@ public static class Reputation
             ("evidenceRoot", evidenceRoot)))["pointer"])!;
 }
 
-/// <summary>An agent's kept score (new in the next release).</summary>
+/// <summary>An agent's kept score (new in 5.0.0).</summary>
 public sealed class ReputationScore
 {
     internal ReputationScore(string did, JsonObject answer)
@@ -276,8 +276,8 @@ public sealed class ReputationScore
 }
 
 /// <summary>
-/// Keeps one score for each agent in an <see cref="ILimitStore"/> (new in the next
-/// release). Every method throws <see cref="LimitRefusedException"/> when the
+/// Keeps one score for each agent in an <see cref="ILimitStore"/> (new in
+/// 5.0.0). Every method throws <see cref="LimitRefusedException"/> when the
 /// store cannot answer: there is then no score.
 /// </summary>
 public sealed class ReputationEngine
@@ -320,7 +320,7 @@ public sealed class ReputationEngine
     }
 }
 
-/// <summary>Verified receipts in memory, each counted once (new in the next release).</summary>
+/// <summary>Verified receipts in memory, each counted once (new in 5.0.0).</summary>
 public sealed class ReputationLedger
 {
     private sealed record Held(string Text, string Issuer, string Digest, string WholeDigest);

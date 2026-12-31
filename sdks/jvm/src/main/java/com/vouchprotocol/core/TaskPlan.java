@@ -3,7 +3,7 @@ package com.vouchprotocol.core;
 import java.util.Map;
 
 /**
- * A compiled task (new in the next release): the signed grant chain for each
+ * A compiled task (new in 5.0.0): the signed grant chain for each
  * tool, where each argument came from, and the hash of the policy.
  */
 public final class TaskPlan {

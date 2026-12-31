@@ -74,7 +74,7 @@ Binary values are `Data`; credentials and proofs are JSON `String`s. The lower
 level UniFFI functions (`canonicalize(json:)`, `generateEd25519()`, ...) are also
 exported directly if you prefer them over the `Vouch` namespace.
 
-## Start here (new in the next release)
+## Start here (new in 5.0.0)
 
 Build the package as shown above, add it to your app, and put this in
 `main.swift`. It signs an action, checks it, gives a helper a permission, and
@@ -196,7 +196,7 @@ agent.stopHeartbeats()
 - After a failed send, `agent.heartbeat(to: did, retry: true)` gives the last heartbeat again.
 - An agent cannot be its own vitals service.
 
-## The caller's workload (new in the next release)
+## The caller's workload (new in 5.0.0)
 
 The guard can read the caller's SPIFFE ID from its TLS client certificate. An ID your code passes in then does not count.
 
@@ -318,11 +318,11 @@ print(try trail.verify()) // {"ok":true, ...}
 ## More examples
 
 Each block goes inside a function that can throw, with `import Foundation` and
-`import VouchCore`. A heading marked "new in the next release" uses names that 4.4.0 does not have.
+`import VouchCore`. A heading marked "new in 5.0.0" uses names that 4.4.0 does not have.
 `Vouch.generateEd25519()` gives a fresh
 key pair with its `seed`, `publicKey` and `didKey`.
 
-### Identities and keys (new in the next release)
+### Identities and keys (new in 5.0.0)
 
 ```swift
 // An identity for your own domain, saved locked with a password.
@@ -345,7 +345,7 @@ let paid = try remote.sign(
     action: "pay", target: "bank", resource: "accounts/7", options: SignOptions(postQuantum: false))
 ```
 
-### Say how much, and hand on a smaller permission (new in the next release)
+### Say how much, and hand on a smaller permission (new in 5.0.0)
 
 ```swift
 let boss = try AgentIdentity.create()
@@ -367,7 +367,7 @@ let outcome = try server.verify(credential, options: AgentVerifyOptions(trustedR
 print(outcome.valid, outcome.reason ?? "")
 ```
 
-### Read a credential, and sign any JSON document (new in the next release)
+### Read a credential, and sign any JSON document (new in 5.0.0)
 
 ```swift
 let agent = try AgentIdentity.create()
@@ -391,7 +391,7 @@ let good = try Vouch.verifyProof(signed, publicKey: key.publicKey)
 let canonical = try Vouch.canonicalize(#"{"b":1,"a":2}"#)  // {"a":2,"b":1}
 ```
 
-### Guard tool calls (new in the next release)
+### Guard tool calls (new in 5.0.0)
 
 ```swift
 let agent = try AgentIdentity.create()
@@ -428,7 +428,7 @@ let answer = hook.authenticate([])  // no credential: 401
 print(Vouch.help(forReason: GuardReason.alreadyUsed) ?? "")
 ```
 
-### Job cards (new in the next release)
+### Job cards (new in 5.0.0)
 
 A job card is one grant the owner signs for a whole job. It says what the agent, and every helper it makes, may do freely, may do only so many times, and must ask about first. The guard counts every call in one store, so the whole family shares one set of limits.
 
@@ -475,7 +475,7 @@ Guards on several servers count one card at the vitals service it names (`vouch 
 
 When the owner's key has an ML-DSA part, the card, the yes and the stop carry two signatures, Ed25519 and ML-DSA-44, and the guard checks both.
 
-### More checks on a guard (new in the next release)
+### More checks on a guard (new in 5.0.0)
 
 Each is a function of yours, or a store you fill. A function that throws
 refuses the call.
@@ -506,7 +506,7 @@ let gate = try Guard(
     onSpan: { span in print(span) })
 ```
 
-### Sign the calls your agent makes (new in the next release)
+### Sign the calls your agent makes (new in 5.0.0)
 
 ```swift
 let agent = try AgentIdentity.create()
@@ -527,7 +527,7 @@ let session = McpSession(
 let result = try agent.call(session, "read_customer", arguments: #"{"id":"7"}"#, target: "crm")
 ```
 
-### Fetch safely, and sign through the sidecar (new in the next release)
+### Fetch safely, and sign through the sidecar (new in 5.0.0)
 
 `VouchNetwork.tls` takes your own TLS function for https, because this package
 adds no TLS library.
@@ -550,7 +550,7 @@ do {
 }
 ```
 
-### Cancelled credentials, narrowing and roots of trust (new in the next release)
+### Cancelled credentials, narrowing and roots of trust (new in 5.0.0)
 
 ```swift
 let issuer = try Vouch.generateEd25519()
@@ -597,7 +597,7 @@ let found = try RootOfTrust.verifyIdentityChain(
 print(found.ok, found.issuerDid ?? "")
 ```
 
-### Fleets of devices (new in the next release)
+### Fleets of devices (new in 5.0.0)
 
 ```swift
 let fleet = try AgentIdentity.create()
@@ -620,7 +620,7 @@ print(checked.ok, checked.reason ?? "")
 registry.revoke(device.did)
 ```
 
-### Keys, DIDs and times (new in the next release)
+### Keys, DIDs and times (new in 5.0.0)
 
 ```swift
 let key = try Vouch.generateEd25519()
@@ -699,7 +699,7 @@ let parts = try Vouch.recoverySplitIdentity(key.seed.base64EncodedString(), thre
 let restored = try Vouch.recoveryRecoverIdentity(parts, did: key.didKey)
 ```
 
-### Records you can check later (new in the next release)
+### Records you can check later (new in 5.0.0)
 
 These take and give JSON text. The signer holds a key.
 
@@ -739,7 +739,7 @@ let waiting = try Reasoning.commitIntent(
         + #""reversibilityClass":"irreversible-financial","minSeconds":3600,"opensAt":"2026-07-01T00:00:00Z"}"#)
 ```
 
-### Reasons, sessions and authority (new in the next release)
+### Reasons, sessions and authority (new in 5.0.0)
 
 ```swift
 let key = try Vouch.generateEd25519()
@@ -789,7 +789,7 @@ print(try verifyEquivocationProof(proofJson: json(proof), publicKey: publicKey))
 `Vouch.authorityStateRules(_:)` checks a signed authority state against the
 authorities you trust.
 
-### Robots, media and messages (new in the next release)
+### Robots, media and messages (new in 5.0.0)
 
 ```swift
 let key = try Vouch.generateEd25519()
@@ -834,7 +834,7 @@ let delivered = try manager.dispatch(envelope["wire"] as! String)
 print(delivered.transport)
 ```
 
-### Why a check failed (new in the next release)
+### Why a check failed (new in 5.0.0)
 
 `Vouch.verifyDecision` takes one JSON request and answers in JSON. When the
 credential is refused for its dates, `cause` says if the signature holds, and
@@ -866,7 +866,7 @@ let stopped = try decide(request)
 print(stopped["reason"]!, stopped["revokedEntry"]!)
 ```
 
-### Limit how long a grant lasts, and leave things out of a rule (new in the next release)
+### Limit how long a grant lasts, and leave things out of a rule (new in 5.0.0)
 
 `credential.maxGrantLifetime` in the policy sets the longest a grant may last.
 A rule's `except` list names what the rule does not cover. A policy file or
@@ -901,7 +901,7 @@ let decision = try Guard(policy).check(asked, Call("read", "reports/q1"))
 print(decision.allowed, decision.detail ?? "")
 ```
 
-### Gemini Robotics tool calls (new in the next release)
+### Gemini Robotics tool calls (new in 5.0.0)
 
 A guard checks each robot tool call that Gemini Robotics-ER 2 asks for before the tool runs: it must fit the robot's signed grant, work area and limits. A refused call never reaches the hardware, and the model gets the reason in plain words.
 
@@ -968,12 +968,12 @@ Output is verified byte-for-byte against the shared cross-language vectors in
 
 ## Budgets, pacing, reputation and task limits
 
-New in the next release. Give an agent a spending budget, keep its total across a restart, hold a training run to an agreed pace, score an agent from signed receipts, and limit each tool call of a task. The names match Python's, and so do the refusal words.
+New in 5.0.0. Give an agent a spending budget, keep its total across a restart, hold a training run to an agreed pace, score an agent from signed receipts, and limit each tool call of a task. The names match Python's, and so do the refusal words.
 
 Start with `BudgetVerifier`, `FileLimitStore`, `PaceKeeper`, `ReputationEngine`, `compileTask`, `TaskGrantGuard`, `IssuingEpochs`. The guide is at https://vouch-protocol.org/help/#limits-every-language
 
 `FileLimitStore` keeps totals over a restart on Linux and macOS.
 
-Also new in the next release: a signed list of an operator's devices. Start with `Pacing.enrollCensusDevice` and `Pacing.buildCensus`.
+Also new in 5.0.0: a signed list of an operator's devices. Start with `Pacing.enrollCensusDevice` and `Pacing.buildCensus`.
 
-Also new in the next release: the other pacing rules, one type for each part, such as `PacingOrdering.provePosition`, `PacingPrereg.decideStepAdmission`, `PacingCustody.admitWorkload` and `PacingRestraint.attestRestraint`. Records go in and come out as JSON text.
+Also new in 5.0.0: the other pacing rules, one type for each part, such as `PacingOrdering.provePosition`, `PacingPrereg.decideStepAdmission`, `PacingCustody.admitWorkload` and `PacingRestraint.attestRestraint`. Records go in and come out as JSON text.

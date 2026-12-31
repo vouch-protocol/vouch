@@ -6,7 +6,7 @@ using System.Text.Json.Nodes;
 
 namespace VouchProtocol.Core;
 
-/// <summary>The limits of a new budget (new in the next release). Only the ones given are enforced.</summary>
+/// <summary>The limits of a new budget (new in 5.0.0). Only the ones given are enforced.</summary>
 public sealed class NewBudget
 {
     /// <summary>A budget for an agent.</summary>
@@ -67,7 +67,7 @@ public sealed class Payment
     public DateTimeOffset? Now { get; init; }
 }
 
-/// <summary>What a budget said of a payment (new in the next release).</summary>
+/// <summary>What a budget said of a payment (new in 5.0.0).</summary>
 public sealed class BudgetVerdict
 {
     internal BudgetVerdict(JsonObject answer)
@@ -88,7 +88,7 @@ public sealed class BudgetVerdict
 
 /// <summary>
 /// Holds payments to a budget credential, a signed limit on what an agent may
-/// spend (new in the next release). The totals of the day and of the month belong
+/// spend (new in 5.0.0). The totals of the day and of the month belong
 /// to the issuer, the agent, the currency and the scopes, so a renewed budget
 /// carries them on. They are kept in the store, not in this object. A total the
 /// store cannot give is a refusal.
@@ -151,7 +151,7 @@ public sealed class BudgetVerifier
     public void ResetTotals(DateTimeOffset? now = null) => LimitRules.MustAllow(Run("budget.reset", null, now));
 }
 
-/// <summary>Make a budget credential, and check an outside mandate against one (new in the next release).</summary>
+/// <summary>Make a budget credential, and check an outside mandate against one (new in 5.0.0).</summary>
 public static class Budgets
 {
     /// <summary>A budget credential signed by the principal that grants it, as JSON text.</summary>

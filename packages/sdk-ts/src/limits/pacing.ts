@@ -1,6 +1,6 @@
 /**
- * Graduated pace control and weight-bound load authorization (new in the next
- * release), as `vouch.profiles.pacing.pace`, `load_auth` and `census` do them
+ * Graduated pace control and weight-bound load authorization (new in
+ * 6.0.0), as `vouch.profiles.pacing.pace`, `load_auth` and `census` do them
  * in Python.
  * The rules, and every reason, are the Rust core's. Records are JSON objects.
  * An error is a refusal.
@@ -600,7 +600,7 @@ export function checkLoad(options: CheckLoadOptions): LoadDecision {
 // The device census.
 
 /**
- * An operator's enrolled devices for one period (new in the next release).
+ * An operator's enrolled devices for one period (new in 6.0.0).
  *
  * @example
  * ```ts

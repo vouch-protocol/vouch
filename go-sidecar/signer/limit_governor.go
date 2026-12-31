@@ -13,7 +13,7 @@ import (
 	"github.com/vouch-protocol/vouch/go-sidecar/internal/core"
 )
 
-// The task governor (new in the next release), as vouch.profiles.governor does
+// The task governor (new in sidecar 1.0.0), as vouch.profiles.governor does
 // it in Python. A governor decides what a worker agent may do for one request
 // and hands it grants that hold only that: these tools, these arguments, this
 // many calls. In the order the pieces are used:

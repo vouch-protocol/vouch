@@ -9,7 +9,7 @@ import java.util.Map;
 
 /**
  * Keeps the pace in force, so it survives restarts and never goes back (new in
- * the next release). On first use a keeper says where it starts: with the epoch
+ * 5.0.0). On first use a keeper says where it starts: with the epoch
  * an earlier keeper last accepted, or as a keeper that never had a pace.
  */
 public final class PaceKeeper {

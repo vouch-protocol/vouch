@@ -7,7 +7,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Signed reputation records (new in the next release): receipts, disputes,
+ * Signed reputation records (new in 5.0.0): receipts, disputes,
  * signed scores and proofs of a score, and the decision whether a score is good
  * enough. Records are JSON text.
  */

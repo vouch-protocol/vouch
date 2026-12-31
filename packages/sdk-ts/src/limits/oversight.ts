@@ -1,6 +1,6 @@
 /**
- * Oversight work measured against the compute it watches (new in the next
- * release), as `vouch.profiles.pacing.oversight` does it in Python. The
+ * Oversight work measured against the compute it watches (new in
+ * 6.0.0), as `vouch.profiles.pacing.oversight` does it in Python. The
  * rules, and every reason, are the Rust core's. Records are JSON objects. An
  * error is a refusal.
  */
