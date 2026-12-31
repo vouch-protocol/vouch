@@ -25,7 +25,7 @@ from test_job_card_wrappers import (  # noqa: F401
     _used,
 )
 from vouch import AgentIdentity, Guard, delegate, sign_intent
-from vouch.autosign import SigningRefusedError
+from vouch.autosign import SigningRefusedError, _current_credential
 from vouch.delegation.replica import issue_replica_identity
 from vouch.guard import Decision
 from vouch.integrations._toolsign import CallSigner, wrap_callable
@@ -36,6 +36,11 @@ pytestmark = pytest.mark.post_quantum_default
 @pytest.fixture()
 def job() -> Job:
     return Job()
+
+
+@pytest.fixture(autouse=True)
+def _no_credential_left_by_another_test():
+    _current_credential.set(None)
 
 
 class Kind(NamedTuple):
@@ -204,7 +209,7 @@ KINDS: Dict[str, Callable[[], Kind]] = {
     "agent framework": _agent_framework,
     "claude agent sdk": _claude,
 }
-#: Where 5.0.0 signed the tool you passed, so a program could ignore the list
+#: Where the tool you passed is signed too, so a program can ignore the list
 #: that came back.
 SIGNED_IN_PLACE = [
     "langchain",
@@ -214,6 +219,10 @@ SIGNED_IN_PLACE = [
     "crewai class",
     "openai agents",
     "openai shape",
+    "strands",
+    "llama index",
+    "agent framework",
+    "claude agent sdk",
 ]
 
 
@@ -307,7 +316,57 @@ def test_a_second_call_with_no_settings_gives_a_copy_of_its_own(job, in_place):
     assert [c["issuer"] for c in seen] == [job.first.did]
 
 
-def test_a_tool_that_cannot_be_copied_takes_one_agent(job):
+def test_the_same_agent_loaded_again_is_no_second_agent(in_place):
+    """All of these worked on 5.0.0: only another DID is another agent."""
+    owner, saved = AgentIdentity(persist=False), AgentIdentity(persist=False, allow_key_export=True)
+    again = AgentIdentity.load(saved.private_key_jwk, saved.did)
+    again.add_post_quantum_key()
+    assert again is not saved and again.did == saved.did
+
+    def grant() -> Any:
+        return delegate(
+            action="send_email", target="mail", resource="mail", to=saved.did, signer=owner
+        )
+
+    on = {"resource": "mail/{to}"}
+    for first, second in (
+        ({"signer": saved}, {"signer": again}),
+        ({"signer": saved}, {"signer": saved.signer}),
+        (
+            {"signer": saved, "parent_credential": grant(), **on},
+            {"signer": again, "parent_credential": grant(), **on},
+        ),
+        ({"signer": saved, "parent_credential": grant(), **on}, {"parent_credential": grant()}),
+    ):
+        seen: List[Any] = []
+        tool = in_place.make(_send_email(seen))
+        in_place.sign([tool], **first)
+        in_place.sign([tool], **second)
+        in_place.run(tool, {"to": "asha"})
+        assert [c["issuer"] for c in seen] == [saved.did]
+        # A new grant takes the place of the old one.
+        links = seen[0]["credentialSubject"].get("delegationChain") or [{}]
+        given = second.get("parent_credential")
+        assert links[-1].get("parentCredential") == given
+
+
+def test_signer_after_the_default_is_the_same_agent(in_place, monkeypatch):
+    me, other = AgentIdentity(persist=False), AgentIdentity(persist=False)
+    for own, refused in ((None, False), (me.signer, False), (other.signer, True)):
+        # No identity saved at first, this agent's own, or somebody else's.
+        found = {"it": own}
+        monkeypatch.setattr("vouch.autosign._answer", lambda: (found["it"], None))  # noqa: B023
+        seen: List[Any] = []
+        tool = in_place.make(_send_email(seen))
+        in_place.sign([tool])
+        in_place.sign([tool], signer=me)
+        said = _said(in_place, tool)
+        assert ("for two agents" in said) is refused
+        assert [c["issuer"] for c in seen] == ([] if refused else [me.did])
+
+
+@pytest.mark.parametrize("copies", ["raises", "gives itself"])
+def test_a_tool_that_cannot_be_copied_takes_one_agent(job, copies):
     from vouch.integrations.crewai import sign_tools
 
     class OneOfAKind:
@@ -317,15 +376,21 @@ def test_a_tool_that_cannot_be_copied_takes_one_agent(job):
             self.func = fn
 
         def __copy__(self) -> Any:
-            raise TypeError("cannot copy a live connection")
+            if copies == "raises":
+                raise TypeError("cannot copy a live connection")
+            return self
 
     seen: List[Any] = []
     tool = OneOfAKind(_send_email(seen))
     (signed,) = sign_tools([tool], signer=job.first)
+    # The same agent may set one more thing; another agent may not have it.
+    told: List[Any] = []
+    assert sign_tools([tool], signer=job.first.signer, on_signed=told.append)[0] is tool
+    sign_tools([tool], signer=job.first)
     with pytest.raises(ValueError, match="cannot be copied: make one tool for each agent"):
         sign_tools([tool], signer=job.second)
     signed.func(to="asha@acme.com")
-    assert [c["issuer"] for c in seen] == [job.first.did]
+    assert [c["issuer"] for c in seen] == [job.first.did] and len(told) == 1
 
 
 def test_an_mcp_tool_is_signed_for_each_agent(job):
@@ -775,15 +840,48 @@ def test_a_helper_signs_nothing_outside_its_grant(job, who):
         vouch.sign_tools([lambda customer: None], action="note", signer=agent)[0]("C1")
 
 
-def test_a_replica_under_no_job_signs_as_before(job):
-    """A replica's grant is for its own sign(). On 5.0.0 these calls were
-    signed without it, and they still are."""
+@pytest.mark.parametrize("name", list(KINDS), ids=lambda name: name.replace(" ", "-"))
+def test_a_replica_signs_under_its_grant_in_every_framework(name):
+    """A replica has nothing else to act on, whether a job card is behind its
+    grant or not."""
+    kind = KINDS[name]()
+    parent = AgentIdentity(persist=False)
+    ran: List[Any] = []
+    for to in ("asha", "bob"):
+        replica, grant = issue_replica_identity(
+            parent, action="send_email", target="mail", resource="mail/asha"
+        )
+        seen: List[Any] = []
+        (tool,) = kind.sign(
+            [kind.make(_send_email(ran))],
+            signer=replica,
+            resource="mail/{to}",
+            on_signed=seen.append,
+        )
+        said = _said(kind, tool, {"to": to})
+        if to == "asha":
+            (made,) = seen
+            assert made["issuer"] == replica.did
+            (link,) = made["credentialSubject"]["delegationChain"]
+            assert link["parentCredential"] == grant
+        else:
+            assert "was not run" in said and seen == []
+    assert len(ran) == 1
+
+
+def test_a_replica_signs_nothing_outside_its_grant_on_its_own():
     parent = AgentIdentity(persist=False)
     replica, _ = issue_replica_identity(parent, action="read", target="reports", resource="reports")
-    seen: List[Any] = []
-    vouch.sign_tools([lambda x: x], action="note", signer=replica, on_signed=seen.append)[0]("x")
-    seen.append(sign_intent("note", target="log", resource="day/1", signer=replica))
-    assert all(map(_plain_call, seen))
+    for resource, allowed in (("reports/q1", True), ("payroll/q1", False)):
+        for sign in (
+            lambda: sign_intent("read", target="reports", resource=resource, signer=replica),  # noqa: B023
+            lambda: CallSigner("t", signer=replica, resource=resource).sign("read", {}),  # noqa: B023
+        ):
+            if allowed:
+                assert not _plain_call(sign())
+            else:
+                with pytest.raises((ValueError, SigningRefusedError)):
+                    sign()
 
 
 def test_sign_intent_signs_a_helpers_call_as_sign_call_does(job):

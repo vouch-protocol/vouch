@@ -42,12 +42,13 @@ Install with ``pip install "vouch-protocol[pydantic-ai]"``.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Optional, Sequence
+from typing import TYPE_CHECKING, Any, Dict, Optional, Sequence
 
 from pydantic_ai.toolsets import AbstractToolset, FunctionToolset, WrapperToolset
 
 from vouch._wrapped import function_is_signed, handing_over
 from vouch.autosign import AmountField, IntentField, OnSigned
+from vouch.guard._resource import what_it_takes
 from vouch.integrations._toolsign import (
     ActionField,
     CallSigner,
@@ -82,7 +83,8 @@ class VouchToolset(WrapperToolset[Any]):
                 raise SigningRefusedError(f"{name} was not run: {e}") from e
             check = None
             if not signed_already:
-                check = await self.signing.over(function).acheck(name, lambda: tool_args)
+                signing = self.signing.over(function)
+                check = await signing.acheck(name, lambda: tool_args, _takes(tool))
         except SigningRefusedError as e:
             # The tool does not run. The refusal is the tool's answer, so the
             # model sees why and the run goes on.
@@ -98,6 +100,15 @@ def _function_of(tool: Any) -> Any:
     one (or this Pydantic AI release keeps it elsewhere)."""
     tool = getattr(tool, "source_tool", tool)  # a combined toolset's tool
     return getattr(getattr(getattr(tool, "call_func", None), "__self__", None), "function", None)
+
+
+def _takes(tool: Any) -> Dict[str, Any]:
+    """What a toolset's tool takes, from the JSON Schema the model is shown."""
+    takes = what_it_takes(getattr(tool.tool_def, "parameters_json_schema", None))
+    made_from = getattr(getattr(tool, "source_tool", tool), "call_func", None)
+    whole = getattr(getattr(made_from, "__self__", None), "single_arg_name", None)
+    # A function with one model as its argument: the schema is that model's.
+    return takes if whole is None else {**takes, "takes": [*takes["takes"], whole]}
 
 
 def sign_toolset(

@@ -133,7 +133,7 @@ from vouch.guard._resource import (
     call_spend,
     check_amount_setting,
     json_ready,
-    names_taken,
+    what_it_takes,
     resource_problem,
 )
 
@@ -1812,7 +1812,8 @@ def _wrap(
             # ones the tool runs with, or the ones the client sent.
             arguments=counted,
             arguments_as_sent=payload,
-            takes=None if open_ended else sendable if as_sent else names,
+            takes=(sendable if as_sent else names) or [],
+            takes_any=open_ended,
             amount=call_spend(counted, amount),
             peer_spiffe_id=_peer_of(peer_certificate, context),
         )
@@ -2738,9 +2739,9 @@ def guard_server(
         payload = {k: v for k, v in arguments.items() if k != CREDENTIAL_ARG}
         given = resources.get(name)
         counted = await with_defaults(name, payload, context)
-        takes = None
+        takes: Dict[str, Any] = {}
         if may_be_under_a_card(credential, guard.policy.credential.max_bytes):
-            takes = names_taken(await _tool_schema(server, lowlevel, name, context))
+            takes = what_it_takes(await _tool_schema(server, lowlevel, name, context))
         try:
             value, error = call_resource(payload if given is None else counted, given), None
         except Exception as exc:  # noqa: BLE001 - refused as not canonical
@@ -2763,7 +2764,7 @@ def guard_server(
             log_args=digest,
             resource_error=error,
             arguments=payload,
-            takes=takes,
+            **takes,
             amount=call_spend(counted, amounts.get(name)),
             peer_spiffe_id=_peer_of(peer_certificate, context),
         )

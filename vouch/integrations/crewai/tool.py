@@ -31,7 +31,13 @@ from vouch.autosign import (  # noqa: F401
     to_wrap,
 )
 from vouch.autosign import sign_tools as _protect_callables
-from vouch.integrations._toolclass import put_on_tool, signed_functions, signed_methods
+from vouch.integrations._toolclass import (
+    args_of,
+    check_reached,
+    put_on_tool,
+    sign_parts,
+    signed_functions,
+)
 from vouch.signer import ParentCredential
 
 
@@ -46,28 +52,32 @@ def _is_crewai_tool(obj: Any) -> bool:
     return callable(getattr(obj, "func", None)) and isinstance(getattr(obj, "name", None), str)
 
 
-def _set(obj: Any, attr: str, value: Any) -> None:
+def _base_tool_class() -> Any:
     try:
-        setattr(obj, attr, value)
-    except Exception:
-        object.__setattr__(obj, attr, value)  # a private attribute on a pydantic model
+        from crewai.tools import BaseTool
+    except ImportError:  # a tool that holds its function needs no class of CrewAI's
+        return object
+    return BaseTool
 
 
 def _functions(tool: Any) -> List[Any]:
-    fn = getattr(tool, "func", None)
-    if callable(fn):
-        return [fn]
-    from crewai.tools import BaseTool
-
-    return signed_functions(tool, BaseTool)
+    return signed_functions(tool, _base_tool_class(), "crewai")
 
 
 def _sign_tool(
     tool: Any, original: Optional[Original], options: bool, given: Dict[str, Any]
 ) -> None:
-    """Sign every way a CrewAI tool can run, where it is."""
+    """Sign every way a CrewAI tool can run, where it is.
 
-    def wrap(fn: Callable[..., Any], skip: Tuple[str, ...] = ()) -> Callable[..., Any]:
+    Raises:
+      TypeError: it runs in a way that signing does not reach.
+    """
+    runs = ("_run", "_arun", "func")
+    check_reached(tool, ("run", "arun", "invoke", "ainvoke"), "crewai", runs)
+
+    def wrap(
+        fn: Callable[..., Any], skip: Tuple[str, ...] = (), inside: Tuple[Any, ...] = ()
+    ) -> Callable[..., Any]:
         return sign_function(
             fn,
             given,
@@ -75,18 +85,11 @@ def _sign_tool(
             default_action=getattr(tool, "name", None),
             also_skip=skip,
             original=original,
+            schema=args_of(tool),
+            inside=inside,
         )
 
-    fn = getattr(tool, "func", None)
-    if callable(fn):
-        # A tool made by @tool: the function it was made from.
-        if to_wrap(fn, options) is not None:
-            _set(tool, "func", wrap(fn))
-        return
-
-    from crewai.tools import BaseTool
-
-    methods = signed_methods(tool, BaseTool, wrap, options)
+    _, methods = sign_parts(tool, _base_tool_class(), "crewai", wrap, options)
     if methods:
         put_on_tool(tool, methods)
 

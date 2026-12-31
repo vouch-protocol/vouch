@@ -39,7 +39,6 @@ from typing import (
     Optional,
     Sequence,
     Tuple,
-    get_args,
     get_type_hints,
 )
 
@@ -61,13 +60,17 @@ from vouch.autosign import (  # noqa: F401
 )
 from vouch.autosign import sign_tools as _protect_callables
 from vouch.integrations._toolclass import (
+    args_of,
+    check_reached,
     put_on_tool,
+    sign_parts,
     signed_functions,
-    signed_methods,
     unsigned_class,
 )
 from vouch.signer import ParentCredential
 
+#: Where LangChain keeps its own tool classes.
+_TOOLS = "langchain_core.tools"
 #: What LangChain itself passes to a tool that asks for it, by the name of the
 #: class: the callbacks of the run, and LangGraph's runtime.
 _PASSED_CLASSES = ("BaseCallbackManager", "BaseRunManager", "BaseCallbackHandler", "ToolRuntime")
@@ -96,13 +99,6 @@ def _base_tool_class() -> Any:
     return BaseTool
 
 
-def _set(obj: Any, attr: str, value: Any) -> None:
-    try:
-        object.__setattr__(obj, attr, value)  # pydantic models block plain setattr
-    except Exception:
-        setattr(obj, attr, value)
-
-
 def _is_run_object(value: Any) -> bool:
     if isinstance(value, list):  # callbacks: a list of handlers
         return bool(value) and all(map(_is_run_object, value))
@@ -113,25 +109,32 @@ def _is_run_object(value: Any) -> bool:
     )
 
 
+def _config_parameter(fn: Callable[..., Any]) -> Optional[str]:
+    """The one parameter LangChain fills with the run's config, as LangChain
+    itself picks it: the first one annotated as exactly ``RunnableConfig``.
+    The model is shown any other (``Optional[RunnableConfig]``, a second
+    one), and what it gives there is an argument like the rest."""
+    try:
+        from langchain_core.tools.base import _get_runnable_config_param
+    except ImportError:  # a release that keeps it elsewhere
+        from langchain_core.runnables import RunnableConfig
+
+        try:
+            hints = get_type_hints(fn)
+        except Exception:  # noqa: BLE001 - annotations that cannot be read name no config
+            return None
+        return next((name for name, hint in hints.items() if hint is RunnableConfig), None)
+    return _get_runnable_config_param(fn) or None
+
+
 def _passed_by_langchain(fn: Callable[..., Any]) -> Injected:
     """What LangChain passes to ``fn`` besides the model's arguments: the
-    objects of the run, and the config of a parameter annotated as
-    ``RunnableConfig``, which is how LangChain itself finds it. A parameter
-    that only has the name of one (``runtime: str``) is the tool's own."""
-    from langchain_core.runnables import RunnableConfig
-
-    try:
-        hints = get_type_hints(fn)
-    except Exception:  # noqa: BLE001 - annotations that cannot be read name no config
-        hints = {}
-    configs = {
-        name
-        for name, hint in hints.items()
-        if hint is RunnableConfig or RunnableConfig in get_args(hint)
-    }
+    objects of the run, and its config. A parameter that only has the name of
+    one (``runtime: str``) is the tool's own."""
+    config = _config_parameter(fn)
     return Injected(
         ("run_manager", "callbacks", "config", "runtime"),
-        lambda name, value: name in configs or _is_run_object(value),
+        lambda name, value: name == config or _is_run_object(value),
     )
 
 
@@ -219,7 +222,7 @@ def _signers(tool: Any, other_agent: bool) -> List[Any]:
 
         if signs_already(tool):
             return []
-    return signed_functions(tool, _base_tool_class())
+    return signed_functions(tool, _base_tool_class(), _TOOLS)
 
 
 def _sign_tool(
@@ -232,7 +235,12 @@ def _sign_tool(
     action: Optional[str],
     signed_kwargs: Dict[str, Any],
 ) -> None:
-    """Sign every way a LangChain tool can run, where it is."""
+    """Sign every way a LangChain tool can run, where it is.
+
+    Raises:
+      TypeError: it runs in a way that signing does not reach.
+    """
+    check_reached(tool, ("invoke", "ainvoke", "run", "arun"), _TOOLS, ("_run", "_arun"))
     record, hand_back = _hand_back_to_caller(unsigned_class(tool))
     if _is_mcp_adapter_tool(tool):
         if to_wrap(tool.coroutine, options) is None:
@@ -252,7 +260,9 @@ def _sign_tool(
         put_on_tool(tool, hand_back)
         return
 
-    def wrap(fn: Callable[..., Any], skip: Tuple[str, ...] = ()) -> Callable[..., Any]:
+    def wrap(
+        fn: Callable[..., Any], skip: Tuple[str, ...] = (), inside: Tuple[Any, ...] = ()
+    ) -> Callable[..., Any]:
         given = {
             **signed_kwargs,
             "action": action,
@@ -269,26 +279,12 @@ def _sign_tool(
             also_skip=skip,
             injected=_passed_by_langchain(fn),
             original=original,
+            schema=args_of(tool),
+            inside=inside,
         )
 
-    fields = getattr(type(tool), "model_fields", None) or {}
-    if "func" in fields or "coroutine" in fields:
-        # StructuredTool and Tool: the functions the tool was made from.
-        functions = {}
-        for attr in ("func", "coroutine"):
-            fn = getattr(tool, attr, None)
-            if callable(fn) and to_wrap(fn, options) is not None:
-                functions[attr] = wrap(fn)
-        for attr, fn in functions.items():
-            _set(tool, attr, fn)
-        if functions:
-            put_on_tool(tool, hand_back)
-        return
-
-    # A BaseTool subclass: its own _run, and _arun when it has one. The
-    # default _arun runs _run, which is then signed once.
-    methods = signed_methods(tool, _base_tool_class(), wrap, options)
-    if methods or any(attr in vars(tool) for attr in ("_run", "_arun")):
+    on_object, methods = sign_parts(tool, _base_tool_class(), _TOOLS, wrap, options)
+    if on_object or methods:
         put_on_tool(tool, {**hand_back, **methods})
 
 

@@ -587,9 +587,10 @@ class GuardCheck(NamedTuple):
     by ``on_signed``, right before the tool: the wrapper's own ``guard=``, when
     there is one, has to allow the call, and under a job card the arguments
     must still be the ones that were signed. ``now`` gives the arguments as
-    the tool would get them at that moment, and ``schema`` is the tool's JSON
-    Schema, for a tool that is handed the model's arguments before anything
-    checked them: the guard refuses one the tool does not take."""
+    the tool would get them at that moment, and ``takes`` says which arguments
+    the tool takes (:func:`vouch.guard._resource.what_it_takes`), for one that
+    is handed the model's arguments before anything checked them: the guard
+    refuses one the tool does not take."""
 
     guard: Optional["Guard"]
     signer: Any
@@ -598,7 +599,7 @@ class GuardCheck(NamedTuple):
     action: str
     now: Callable[[], Mapping[str, Any]]
     credential: Optional[Dict[str, Any]]
-    schema: Any = None
+    takes: Mapping[str, Any] = {}
 
     def run(self) -> None:
         """Returns when the tool may run with the arguments it has now.
@@ -636,7 +637,7 @@ class GuardCheck(NamedTuple):
     def _decide(self) -> Union["Decision", str]:
         """The guard's decision, or why there is none."""
         from vouch.guard import Decision
-        from vouch.guard._resource import json_ready, names_taken
+        from vouch.guard._resource import json_ready
 
         if self.guard is None or self.credential is None or _job_card_id(self.parent) is None:
             return "guard= checks calls under a job card, and this call is under none"
@@ -647,7 +648,7 @@ class GuardCheck(NamedTuple):
                     "arguments": json_ready(dict(self.now())),
                     "credential": self.credential,
                 },
-                takes=names_taken(self.schema),
+                **self.takes,
                 **session_passes(self.signer, self.credential),
             )
         except Exception as e:  # noqa: BLE001 - a check that fails refuses the call
@@ -1980,6 +1981,26 @@ def check_fits(func: Callable, args: tuple, kwargs: Dict[str, Any], injected: bo
         raise TypeError(f"{getattr(func, '__name__', 'the function')}(): {e}") from None
 
 
+def what_a_function_takes(func: Callable[..., Any], schema: Any = None) -> Dict[str, Any]:
+    """:func:`vouch.guard._resource.what_it_takes` for a tool made from
+    ``func``. A call that does not fit a function never runs, so this is only
+    for one that takes any argument (``**kwargs``, its own or a decorator's),
+    or whose arguments Python cannot read. It takes its own, those of the
+    tool's JSON ``schema`` when it has one, and any other."""
+    from vouch.guard._resource import what_it_takes
+
+    spread = inspect.Parameter.VAR_KEYWORD
+    named, outer = _naming_signature(func)[0], _call_signature(func)
+    seen = [p for sig in (named, outer) if sig is not None for p in sig.parameters.values()]
+    if named is not None and all(p.kind is not spread for p in seen):
+        return {}
+    own = [] if named is None else [p.name for p in named.parameters.values() if p.kind != spread]
+    listed = [] if schema is None else what_it_takes(schema)["takes"]
+    # A schema made from the function lists its **kwargs as one more argument.
+    whole = {p.name for p in seen if p.kind is spread}
+    return {"takes": [*own, *(n for n in listed if n not in whole)], "takes_any": True}
+
+
 def _intent_field(spec: Optional[IntentField], arguments: Dict[str, Any]) -> Optional[str]:
     """The value of an intent field given as a string, template or function."""
     if spec is None:
@@ -2135,7 +2156,8 @@ def signed(
     as ``parent_credential`` to hold the lead to it.
 
     ``skip_arguments`` names arguments that are no part of the call, such as a
-    session your program passes. Under a job card only an object may be left
+    session your program passes. What you leave out is not signed, so nobody
+    can tell later what it was. Under a job card only an object may be left
     out: a call that passes plain data in one of them is not run.
 
     Each credential made here carries two proofs, Ed25519 and ML-DSA.
@@ -2237,6 +2259,8 @@ def sign_function(
     also_skip: Iterable[str] = (),
     injected: Optional[Injected] = None,
     original: Optional[_wrapped.Original] = None,
+    schema: Any = None,
+    inside: Sequence[Any] = (),
 ) -> Callable:
     """What :func:`signed` does with one function and the settings ``given``.
 
@@ -2245,7 +2269,10 @@ def sign_function(
     an earlier signature name one, and ``also_skip`` names the object a method
     is called on. ``injected`` tells the objects the framework itself passes.
     ``original`` marks a tool that was signed where it is (see
-    :func:`vouch._wrapped.signed_copy`)."""
+    :func:`vouch._wrapped.signed_copy`). ``schema`` is the JSON Schema of the
+    tool made from ``func`` (see :func:`what_a_function_takes`). ``inside``
+    are signed functions that ``func`` may go on to: they get the credential
+    of its call, and sign nothing themselves."""
     for name in given:
         if name not in _SETTINGS:
             raise TypeError(f"signing got an unexpected keyword argument {name!r}")
@@ -2291,13 +2318,31 @@ def sign_function(
     )
     named_by_arguments = from_arguments(target, resource, amount)
 
+    def handing_on(func: Any, args: tuple, kwargs: Dict[str, Any], credential: Any) -> Any:
+        run = functools.partial(func, *args, **kwargs)
+        if not inside:
+            return run
+        if is_async_callable(func):
+
+            async def arun() -> Any:
+                with _wrapped.handing_over(inside, credential):
+                    return await run()
+
+            return arun
+
+        def signed_run() -> Any:
+            with _wrapped.handing_over(inside, credential):
+                return run()
+
+        return signed_run
+
     def sign_call(args: tuple, kwargs: Dict[str, Any]) -> Ready:
         handed = _wrapped.signed_outside(wrapper)
         if handed is not None:  # signed by the tool made from this function
             _current_credential.set(handed.credential)
             if wants_injection:
                 args, kwargs = _set_injected(func, args, kwargs, handed.credential)
-            return None, functools.partial(func, *args, **kwargs)
+            return None, handing_on(func, args, kwargs, handed.credential)
         # Nothing signed yet for this call: no earlier credential may stand in for it.
         _current_credential.set(None)
         if original is not None:
@@ -2371,11 +2416,18 @@ def sign_function(
         if cred is not None and on_signed is not None:
             tell_signed(on_signed, cred, resolved_action)
         check = GuardCheck(
-            guard, signer, parent, resolved_action, resolved_action, lambda: arguments, cred
+            guard,
+            signer,
+            parent,
+            resolved_action,
+            resolved_action,
+            lambda: arguments,
+            cred,
+            what_a_function_takes(func, schema),
         )
         if wants_injection:
             args, kwargs = _set_injected(func, args, kwargs, cred)
-        return check, functools.partial(func, *args, **kwargs)
+        return check, handing_on(func, args, kwargs, cred)
 
     if is_async_callable(func):
 

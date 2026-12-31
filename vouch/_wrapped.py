@@ -260,12 +260,23 @@ class Original:
 
 
 def _other_agent(before: Mapping[str, Any], given: Mapping[str, Any]) -> bool:
-    """Whether ``given`` signs as somebody else than ``before``, or under
-    another grant."""
-    return any(
-        _given(given.get(name)) and not _same(before.get(name), given[name])
-        for name in ("signer", "parent_credential")
-    )
+    """Whether ``given`` signs as another agent than ``before``: one with
+    another DID. The same agent, loaded again or under a new grant, is no
+    other, and neither is the first one that can sign at all."""
+    now, earlier = given.get("signer"), before.get("signer")
+    if now is None or now is earlier:
+        return False
+    was = _did_of(earlier)
+    return was is not None and was != _did_of(now)
+
+
+def _did_of(signer: Any) -> Optional[str]:
+    """The DID ``signer`` signs as (None: the process's own identity), or None
+    when there is no such identity."""
+    from vouch.autosign import resolve_signer
+
+    found = resolve_signer(signer)
+    return None if found is None else found.get_did()
 
 
 def signed_copy(
@@ -299,15 +310,18 @@ def signed_copy(
     again = original is not None or any(map(_given, given.values()))
     if not unsigned and not again:
         return tool  # signed already, and nothing new to sign it with
+    why: Optional[Exception] = None
     try:
         made = copy.copy(tool)
     except Exception as e:  # noqa: BLE001 - whatever its own copying raises
+        made, why = tool, e
+    if made is tool:  # it cannot be copied, or its copy is itself
         if not unsigned and other:
             name = getattr(tool, "name", None) or type(tool).__name__
             raise ValueError(
                 f"{name} is signed for another agent already, and this tool cannot be copied: "
                 "make one tool for each agent"
-            ) from e
+            ) from why
         sign(tool, original or Original(), again)
         return tool
     sign(made, None, again)
@@ -328,10 +342,10 @@ class _HandOver:
     current by then, so nothing signed in between (an ``on_signed`` that
     signs an audit note) can stand in for it."""
 
-    __slots__ = ("wrapper", "waiting", "credential")
+    __slots__ = ("wrappers", "waiting", "credential")
 
-    def __init__(self, wrapper: Any, credential: Optional[Dict[str, Any]]) -> None:
-        self.wrapper = wrapper
+    def __init__(self, wrappers: List[Any], credential: Optional[Dict[str, Any]]) -> None:
+        self.wrappers = wrappers
         self.waiting = True
         self.credential = credential
 
@@ -344,13 +358,15 @@ def handing_over(fn: Any, credential: Optional[Dict[str, Any]]) -> Iterator[None
     """While a framework's tool runs: the call is signed already, with
     ``credential`` (None: it runs unsigned), so the signing wrapper ``fn`` the
     tool was made from passes that credential on in place of signing with its
-    own settings. Does nothing for any other ``fn``. Never hold it across a
-    ``yield``: see :func:`each_step_handed_over`."""
-    own = own_mark(fn, SIGNED)
-    if own is None:
+    own settings. Does nothing for any other ``fn``. A list means whichever of
+    them runs first. Never hold it across a ``yield``: see
+    :func:`each_step_handed_over`."""
+    marks = [own_mark(one, SIGNED) for one in (fn if isinstance(fn, (list, tuple)) else (fn,))]
+    wrappers = [own.wrapper() for own in marks if own is not None]
+    if not wrappers:
         yield
         return
-    handed = _HandOver(own.wrapper(), credential)
+    handed = _HandOver(wrappers, credential)
     token = _hand_over.set(handed)
     try:
         yield
@@ -367,7 +383,7 @@ async def each_step_handed_over(
     never while one waits at a ``yield``, so code that runs then in the same
     task signs for itself."""
     own = own_mark(fn, SIGNED)
-    handed = None if own is None else _HandOver(own.wrapper(), credential)
+    handed = None if own is None else _HandOver([own.wrapper()], credential)
     try:
         while True:
             token = None if handed is None else _hand_over.set(handed)
@@ -389,7 +405,7 @@ def handed_over(wrapper: Any) -> bool:
     call now on its way to it. Unlike :func:`signed_outside`, this leaves the
     hand-over for the wrapper to take."""
     handed = _hand_over.get()
-    return handed is not None and handed.waiting and handed.wrapper is wrapper
+    return handed is not None and handed.waiting and any(w is wrapper for w in handed.wrappers)
 
 
 def signed_outside(wrapper: Any) -> Optional[_HandOver]:

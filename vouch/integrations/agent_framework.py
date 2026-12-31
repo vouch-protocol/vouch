@@ -41,10 +41,13 @@ package carries no extra dependency; install ``vouch-protocol[agent-framework]``
 
 from __future__ import annotations
 
-import copy
+import functools
 from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional, Sequence
 
+from vouch._wrapped import Original, handing_over, signed_copy
 from vouch.autosign import AmountField, IntentField, OnSigned
+from vouch.guard._resource import what_it_takes
+from vouch.integrations._toolclass import check_reached
 from vouch.integrations._toolsign import (
     ActionField,
     CallSigner,
@@ -93,7 +96,8 @@ def sign_tools(
     """Sign every tool in a list for ``Agent(tools=...)``.
 
     A ``FunctionTool`` (made with ``@tool``) is copied and its function is
-    signed; the tool you passed stays as it is. A plain function becomes a
+    signed. The tool you passed is signed too, for the first agent; signed for
+    a second agent, it refuses to run. A plain function becomes a
     ``FunctionTool`` whose calls are signed. A declaration-only tool (no
     function, the client runs it) is passed through, since nothing runs here.
     Anything else raises ``TypeError``, so a tool is never passed through
@@ -104,7 +108,8 @@ def sign_tools(
     options are those of :class:`vouch.integrations._toolsign.CallSigner`.
 
     Raises:
-        TypeError: an entry is not a tool or a function.
+        TypeError: an entry is not a tool or a function, or it is a tool whose
+            own ``invoke`` never comes to its function.
         ValueError: ``on_refused`` is not ``"answer"`` or ``"raise"``.
     """
     signing = CallSigner(
@@ -124,12 +129,12 @@ def sign_tools(
     out: List[Any] = []
     for t in tools:
         if _is_function_tool(t):
+            check_reached(t, ("invoke", "__call__"), "agent_framework", ("func",))
             if t.func is None:
                 out.append(t)
                 continue
-            signed_tool = copy.copy(t)
-            signed_tool.func = wrap_callable(t.func, t.name, signing, is_context=_is_context)
-            out.append(signed_tool)
+            sign = functools.partial(_sign_function_tool, signing=signing)
+            out.append(signed_copy(t, lambda tool: [tool.func], signing.given_settings, sign))
         elif callable(t) and not isinstance(t, type):
             from agent_framework import tool as make_tool
 
@@ -141,6 +146,22 @@ def sign_tools(
                 "a function, and sign MCP tools with signing_middleware"
             )
     return out
+
+
+def _sign_function_tool(
+    tool: Any, original: Optional[Original], options: bool, signing: CallSigner
+) -> None:
+    """Sign a ``FunctionTool`` where it is."""
+    signing = signing.for_original(original)
+    tool.func = wrap_callable(
+        tool.func, tool.name, signing, is_context=_is_context, schema=_schema_of(tool)
+    )
+
+
+def _schema_of(tool: Any) -> Any:
+    """The JSON Schema of a tool's arguments."""
+    parameters = getattr(tool, "parameters", None)
+    return parameters() if callable(parameters) else None
 
 
 def signing_middleware(
@@ -200,13 +221,16 @@ def signing_middleware(
     async def vouch_signing(context: Any, call_next: Callable[[], Any]) -> None:
         try:
             check = await signing.acheck(
-                context.function.name, lambda: _plain_arguments(context.arguments)
+                context.function.name,
+                lambda: _plain_arguments(context.arguments),
+                what_it_takes(_schema_of(context.function)),
             )
         except SigningRefusedError as e:
             # The function does not run: its result is the refusal.
             context.result = signing.refused(e)
             return
-        with check.counted():
+        function = getattr(context.function, "func", None)
+        with check.counted(), handing_over(function, check.credential):
             await call_next()
 
     return function_middleware(vouch_signing)

@@ -37,7 +37,7 @@ import {
 import { helpFor } from './help';
 import { canonicalizeToString } from './jcs';
 import { callPostQuantum, cardResource, sessionPasses } from './job';
-import { grantFor, grantedIntent, signChecked, signerWithout, type Under } from './operator-grant';
+import { grantFor, grantedIntent, signChecked, type Under } from './operator-grant';
 import { signsPostQuantum } from './pq-defaults';
 import { isPrintableChar } from './pycompat';
 import { checkResource, fillTemplate } from './template';
@@ -185,7 +185,7 @@ export async function callMcpTool<C extends McpClient>(
   // Everything below refuses before anything is sent.
   // The arguments are read first, once, so that nothing the caller changes later counts.
   const sent = asSent(args, refuse);
-  const under = await grantFor(agent, options?.parentCredential, { action: tool, target: options?.target }).catch((e: unknown) => refuse(messageOf(e)));
+  const under = await grantFor(agent, options?.parentCredential).catch((e: unknown) => refuse(messageOf(e)));
   const target = options?.target ?? grantedTarget(under) ??
     refuse(
       'say which server this is, with target (the name its policy checks calls against, by default the server\'s own ' +
@@ -201,7 +201,7 @@ export async function callMcpTool<C extends McpClient>(
         `${JSON.stringify(target)}. Check target`,
     );
   }
-  const intent = intentOf(tool, target, listed, JSON.parse(sent) as Obj, under, refuse);
+  const intent = intentOf(tool, target, listed, JSON.parse(sent) as Obj, under, (why) => refuse(why + under.hint));
   const postQuantum = callPostQuantum(options?.postQuantum, under.parent);
 
   /** One round's params, with a credential of its own. */
@@ -210,10 +210,10 @@ export async function callMcpTool<C extends McpClient>(
     try {
       const request: SignOptions = { intent: intent as SignOptions['intent'], validSeconds: VALID_SECONDS, postQuantum };
       if (under.parent !== undefined) request.parentCredential = under.parent;
-      credential = await signChecked(signerWithout(agent, under), request, under.parent);
+      credential = await signChecked(agent, request, under.parent);
     } catch (error) {
       throw new CallNotSent(
-        `${round > 1 ? 'the next round of ' : ''}${tool} was not sent: it cannot be signed${under.words} (${messageOf(error)})`,
+        `${round > 1 ? 'the next round of ' : ''}${tool} was not sent: it cannot be signed${under.words} (${messageOf(error)})${under.hint}`,
       );
     }
     // The arguments are read from the signed text each time, so nothing changes them in between.

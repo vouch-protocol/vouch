@@ -26,7 +26,7 @@
 
 import { REFUSAL_CODES, codeFor, helpFor, isTableText, type RefusalCode } from '../help';
 import { callResource } from '../guard/engine';
-import { Under, cardIdOf, deepFreeze, grantFor, grantedIntent, signChecked, signerWithout } from '../operator-grant';
+import { Under, cardIdOf, deepFreeze, grantFor, grantedIntent, signChecked } from '../operator-grant';
 import { fillTemplate } from '../template';
 import type { SignOptions, VouchCredential } from '../types';
 import { refuseRenamed } from '../renamed';
@@ -341,21 +341,21 @@ export function signToolRecord<T extends Record<string, unknown>>(
         input = inputCopy(given);
         const action = typeof options.action === 'function' ? options.action(name) : options.action ?? name;
         fromCheck = true;
-        under = await grantFor(options.signer, options.parentCredential, { action, target: options.target });
+        under = await grantFor(options.signer, options.parentCredential);
         fromCheck = false;
         const request = callRequest(action, input, options, under.parent, defaultTarget, defaults);
         fromCheck = true;
         // Only a credential for this very call lets the tool run: never
         // nothing, nor one the signer made for another call or gave before.
         // The tool and onSigned get the one frozen copy the check read.
-        credential = deepFreeze(await signChecked(signerWithout(options.signer, under), request, under.parent));
+        credential = deepFreeze(await signChecked(options.signer, request, under.parent));
       } catch (error) {
         const why = (error as Error).message;
         const hint =
           under?.parent && options.resource === undefined && cardIdOf(under.parent) === undefined ? resourceHint(under.parent, input) : '';
         const refused = new AiSdkSigningRefused(
           name,
-          `${name} was not run: ${under ? `it cannot be signed${under.words} (${why})${hint}` : why}`,
+          `${name} was not run: ${under ? `it cannot be signed${under.words} (${why})${hint}${under.hint}` : why}`,
           fromCheck ? codeFor(why) : null,
         );
         if (options.onRefused === 'throw') throw refused;
@@ -406,7 +406,7 @@ async function guardRefusal(
   try {
     decision = await guard.checkCall(
       { action, arguments: plainInput(input), credential },
-      { takes: await namesTaken(tool), ...(await sessionPasses(signer, credential)) },
+      { ...(await whatItTakes(tool)), ...(await sessionPasses(signer, credential)) },
     );
   } catch {
     return new AiSdkSigningRefused(name, `${name} was not run: the guard could not check it`, null);
@@ -425,18 +425,50 @@ async function guardRefusal(
 }
 
 /**
- * The arguments a tool with a JSON Schema (`jsonSchema({...})`, as MCP tools
- * have) takes, or undefined when it does not say. The model's input for such a
- * tool comes as it is; a Zod schema has dropped what it does not list already.
+ * `takes` and `takesAny` of the guard's call, from the tool's input schema: a
+ * Zod object, a JSON Schema (`jsonSchema({...})`, as MCP tools have), or
+ * another validator that gives one. A schema that names no arguments takes
+ * none. One that says it takes others too, or that is not known, takes any.
  */
-async function namesTaken(tool: object): Promise<string[] | undefined> {
+async function whatItTakes(tool: object): Promise<{ takes: string[]; takesAny: boolean }> {
   const { inputSchema, parameters } = tool as { inputSchema?: unknown; parameters?: unknown };
-  const schema = (await ((inputSchema ?? parameters) as { jsonSchema?: unknown } | undefined)?.jsonSchema) as
+  let given: unknown = inputSchema ?? parameters;
+  // The AI SDK takes a function that gives the schema too.
+  if (typeof given === 'function' && !('~standard' in given)) given = given();
+  const held = given as SchemaLike | undefined;
+  const zod = held?._zod?.def ?? held?._def;
+  if (zod) {
+    const shape = typeof held?.shape === 'function' ? (held.shape as () => object)() : held?.shape;
+    // passthrough() or catchall() in Zod 3, loose() or catchall() in Zod 4.
+    const rest = zod.catchall?._zod?.def.type ?? zod.catchall?._def?.typeName;
+    const keeps = zod.unknownKeys === 'passthrough' || (rest !== undefined && rest !== 'never' && rest !== 'ZodNever');
+    return { takes: Object.keys(shape ?? {}), takesAny: !shape || keeps };
+  }
+  const schema = (await ((held?.jsonSchema ?? held?.['~standard']?.jsonSchema?.output?.({ target: 'draft-07' }) ?? held) as unknown)) as
     | Record<string, unknown>
     | undefined;
-  const open = ['additionalProperties', 'patternProperties', '$ref', 'allOf', 'anyOf', 'oneOf'];
-  if (!schema?.properties || open.some((key) => schema[key])) return undefined;
-  return Object.keys(schema.properties);
+  const known = schema !== undefined && schema !== null && ('type' in schema || 'properties' in schema);
+  const more = ['additionalProperties', 'patternProperties', '$ref', 'allOf', 'anyOf', 'oneOf'];
+  return {
+    takes: Object.keys((known && schema.properties) || {}),
+    // {} as additionalProperties takes anything, as true does.
+    takesAny: !known || more.some((key) => schema[key] !== undefined && schema[key] !== false),
+  };
+}
+
+/** What is read of a tool's schema: Zod 3 and 4, the AI SDK's own, and Standard JSON Schema. */
+interface SchemaLike {
+  _zod?: { def: ZodDef };
+  _def?: ZodDef;
+  shape?: unknown;
+  jsonSchema?: unknown;
+  '~standard'?: { jsonSchema?: { output?: (options: { target: string }) => unknown } };
+}
+interface ZodDef {
+  type?: string;
+  typeName?: string;
+  unknownKeys?: string;
+  catchall?: SchemaLike;
 }
 
 /** A tool that fails after the guard counted its call: its error says that the call still counts. */

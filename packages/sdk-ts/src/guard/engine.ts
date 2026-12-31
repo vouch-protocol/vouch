@@ -386,6 +386,13 @@ export interface Call {
    * checked.
    */
   takes?: readonly string[];
+  /**
+   * The tool takes arguments that are not in `takes` too, such as one whose
+   * schema has `additionalProperties`. Nobody can say what it does with one of
+   * those. So when the job card goes by an argument, a call that sends one
+   * sends only the arguments the card's lines name, or it is refused.
+   */
+  takesAny?: boolean;
   tier?: string;
   livePass?: unknown;
   /**
@@ -793,6 +800,34 @@ const NOT_TAKEN: JobDecision = {
   code: 'job_outside',
   detail: 'the call has an argument this tool does not take',
 };
+
+const NOT_ON_THE_LINE: JobDecision = {
+  allowed: false,
+  code: 'job_outside',
+  detail: 'this tool takes any argument, so a call may only send the ones its line on the job card names',
+};
+
+/** The arguments the card's lines for `action` go by: the ones they rule on, count or add up. */
+function argumentsNamed(card: unknown, action: unknown): Set<string> {
+  const lines = (jobOf(card)?.lines ?? []) as { action: string; where?: object; different?: string; total?: { argument: string } }[];
+  return new Set(
+    lines
+      .filter((line) => line.action === action)
+      .flatMap((line) => [...Object.keys(line.where ?? {}), line.different, line.total?.argument])
+      .filter((name): name is string => name !== undefined),
+  );
+}
+
+/** The refusal of a call under a job card that sends an argument the tool may not read. */
+function notTaken(credential: unknown, call: Call): JobDecision | undefined {
+  if (call.takes === undefined && !call.takesAny) return undefined;
+  const sent = Object.keys(call.arguments ?? {});
+  if (sent.every((name) => call.takes?.includes(name))) return undefined;
+  if (!call.takesAny) return NOT_TAKEN;
+  const { delegationChain } = (credential as { credentialSubject: { delegationChain: { parentCredential: unknown }[] } }).credentialSubject;
+  const named = argumentsNamed(delegationChain[0].parentCredential, call.action);
+  return named.size === 0 || sent.every((name) => named.has(name)) ? undefined : NOT_ON_THE_LINE;
+}
 
 /** The guard's refusal for the core's job answer, in its words. */
 function jobRefusal(decided: JobDecision | undefined): Decision {
@@ -1679,10 +1714,8 @@ export class Guard {
         if (!job.job) job = undefined;
         else if (!job.decision?.allowed) return withExtra(jobRefusal(job.decision), { issuer: shown, passport });
       }
-      const takes = call.takes;
-      if (job !== undefined && takes !== undefined && Object.keys(call.arguments ?? {}).some((name) => !takes.includes(name))) {
-        return withExtra(jobRefusal(NOT_TAKEN), { issuer: shown, passport });
-      }
+      const refused = job === undefined ? undefined : notTaken(credential, call);
+      if (refused) return withExtra(jobRefusal(refused), { issuer: shown, passport });
     }
 
     const allowed: Decision = { allowed: true, passport, ruleId: rules.ruleId, issuer: shown };

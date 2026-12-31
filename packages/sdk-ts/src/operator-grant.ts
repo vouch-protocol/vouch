@@ -525,6 +525,8 @@ export class Under {
     readonly words = '',
     /** The file `VOUCH_GRANT` names, when the grant is that one. */
     readonly path?: string,
+    /** What a refused call is told on top, when it was signed under the job card a lead keeps. */
+    readonly hint = '',
   ) {}
 
   /** `error` again, naming the grant when the code did not give it. */
@@ -743,49 +745,23 @@ export function heldChainOf(agent: unknown): VouchCredential[] | undefined {
   return held === undefined ? undefined : [...held];
 }
 
-/**
- * The job card, or the grant under one, that `agent` signs a tool call under.
- * A helper has nothing else to act on, so each of its calls is under its
- * grant, and one outside that is refused. A lead only keeps the card it made
- * its helpers under: a call is under it when the card names the call's action
- * (and its target, when the caller gave one), and the lead signs any other as
- * it would without a helper. A held grant that is no job card is for the
- * agent's own `sign`.
- */
-function chainForCall(agent: unknown, call: { action: unknown; target?: unknown }): VouchCredential[] | undefined {
-  const held = heldChainOf(agent);
-  if (cardIdOf(held) === undefined) return undefined;
-  if (madeWithChain.has(agent as object)) return held;
-  const granted = grantedIntent(held);
-  const named = [granted.action].flat().includes(call.action);
-  return named && (typeof call.target !== 'string' || call.target === granted.target) ? held : undefined;
-}
+/** For a lead, which may sign outside the card too. A helper or a replica may not. */
+const LEAD_HINT =
+  '. This agent keeps the job card it made its helpers under, and signs its calls under it. ' +
+  'To sign an ordinary call on purpose, outside the job card, sign it with agent.signer';
 
 /**
- * What signs a call that {@link grantFor} found no grant for: `signer`, or for
- * an agent that keeps a grant which is not for this call, the `Signer` it
- * holds, whose `sign` does not put the call under that grant.
- */
-export function signerWithout<T>(signer: T, under: Under): T {
-  if (under.parent !== undefined || heldChainOf(signer) === undefined) return signer;
-  return (signer as unknown as { signer: T }).signer;
-}
-
-/**
- * What `signer` signs a call under: `parent` when it is given, else, for a
- * tool `call`, the job card or grant an `AgentIdentity` holds (see
- * {@link chainForCall}), else the grant `VOUCH_GRANT` names when that one is
+ * What `signer` signs a call under: `parent` when it is given, else the grant
+ * an `AgentIdentity` holds (a helper's, a replica's, or the job card a lead
+ * made its helpers under), else the grant `VOUCH_GRANT` names when that one is
  * for this agent.
  *
  * @throws OperatorGrantError `VOUCH_GRANT` is set and names no usable grant.
  */
-export async function grantFor(
-  signer: unknown,
-  parent?: unknown,
-  call?: { action: unknown; target?: unknown },
-): Promise<Under> {
-  if (call !== undefined) parent ??= chainForCall(signer, call);
+export async function grantFor(signer: unknown, parent?: unknown): Promise<Under> {
   if (parent !== undefined && parent !== null) return new Under(parent as Parent, ' under the grant');
+  const held = heldChainOf(signer);
+  if (held) return new Under(held, ' under the grant', undefined, madeWithChain.has(signer as object) ? '' : LEAD_HINT);
   const source = typeof process === 'undefined' ? undefined : process.env?.[GRANT_ENV];
   if (source === undefined) return NO_GRANT;
   const did = didOf(signer);

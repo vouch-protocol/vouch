@@ -554,12 +554,16 @@ def args_digest(args: Dict[str, Any]) -> str:
     return "args=sha256:" + hashlib.sha256(canonical.encode("utf-8")).hexdigest()[:16]
 
 
-def names_taken(schema: Any) -> Optional[List[str]]:
-    """The arguments a tool's published JSON Schema lists, or None when it does
-    not say which it takes, or says that it takes others too."""
-    properties = schema.get("properties") if isinstance(schema, Mapping) else None
-    if not isinstance(properties, Mapping) or schema.get("additionalProperties"):
-        return None
-    if any(schema.get(key) for key in ("patternProperties", "$ref", "allOf", "anyOf", "oneOf")):
-        return None
-    return list(properties)
+def what_it_takes(schema: Any) -> Dict[str, Any]:
+    """``takes`` and ``takes_any`` of a :class:`~vouch.guard.Call`, from a
+    tool's published JSON Schema. A schema that names no arguments takes none.
+    One that says it takes others too, or that is not known, takes any."""
+    if not isinstance(schema, Mapping):
+        return {"takes": [], "takes_any": True}
+    listed = schema.get("properties")
+    more = ("additionalProperties", "patternProperties", "$ref", "allOf", "anyOf", "oneOf")
+    return {
+        "takes": list(listed) if isinstance(listed, Mapping) else [],
+        # {} as additionalProperties takes anything, as true does.
+        "takes_any": any(schema.get(key) not in (None, False) for key in more),
+    }

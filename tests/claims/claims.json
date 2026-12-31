@@ -145,7 +145,8 @@
         "tests/test_job_card_mcp.py::test_an_argument_the_tool_does_not_take_is_refused_under_a_card",
         "tests/test_job_card_mcp.py::test_a_wrapper_with_the_guard_refuses_it_too",
         "packages/vouch-mcp-ts/src/job-card.test.ts::refuses an argument the tool does not list",
-        "packages/sdk-ts/tests/job-card-tools.test.ts::refuses an argument that a tool with a JSON Schema does not take"
+        "packages/sdk-ts/tests/job-card-tools.test.ts::reads the tools the frameworks make",
+        "tests/test_job_card_tool_shapes.py::test_an_open_tool_gets_what_it_lists_or_what_the_card_names"
       ],
       "languages": [
         "python",
@@ -5456,6 +5457,18 @@
       "text": "In TypeScript, a core call that runs out of stack stops the core for the rest of the process.",
       "tests": [
         "packages/sdk-ts/src/core-stop.test.ts::refuses every later call"
+      ],
+      "languages": [
+        "typescript"
+      ]
+    },
+    {
+      "id": "cl-510-a-lead-outside-its-card-in-typescript",
+      "source": "CHANGELOG.md",
+      "text": "In TypeScript, it is refused, and the message now says how to sign it on purpose: `signer: lead.signer`.",
+      "tests": [
+        "packages/sdk-ts/tests/job-card-tools.test.ts::refuses a call a lead makes outside the card it keeps, and says how to sign it on purpose",
+        "packages/sdk-ts/tests/job-card-tools.test.ts::does not send a call of a lead outside the card it keeps, and says how to send it on purpose"
       ],
       "languages": [
         "typescript"

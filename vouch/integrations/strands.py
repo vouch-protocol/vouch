@@ -37,18 +37,29 @@ Install with ``pip install "vouch-protocol[strands]"``.
 
 from __future__ import annotations
 
+import functools
 from typing import TYPE_CHECKING, Any, AsyncGenerator, Callable, Dict, List, Optional, Sequence
 
 from strands.types.events import ToolResultEvent
 from strands.types.tools import AgentTool
 
-from vouch._wrapped import each_step_handed_over, function_is_signed
+from vouch._wrapped import (
+    Original,
+    each_step_handed_over,
+    function_is_signed,
+    is_signed,
+    settings_of,
+    signed_copy,
+)
 from vouch.autosign import AmountField, IntentField, OnSigned, to_wrap
+from vouch.guard._resource import what_it_takes
+from vouch.integrations._toolclass import is_frameworks
 from vouch.integrations._toolsign import (
     ActionField,
     CallSigner,
     SigningRefusedError,
     refusal_text,
+    wrap_callable,
 )
 from vouch.signer import ParentCredential, Signer
 
@@ -93,10 +104,12 @@ def _refusal_event(
     )
 
 
-def _schema_of(tool: Optional[AgentTool]) -> Any:
-    """The JSON Schema of a tool's input, which Strands does not hold the
-    model's arguments to."""
-    return None if tool is None else tool.tool_spec.get("inputSchema", {}).get("json")
+def _takes(tool: Optional[AgentTool]) -> Dict[str, Any]:
+    """What a tool takes, from the JSON Schema of its input, which Strands
+    does not hold the model's arguments to."""
+    return what_it_takes(
+        None if tool is None else tool.tool_spec.get("inputSchema", {}).get("json")
+    )
 
 
 class SignedTool(AgentTool):
@@ -135,7 +148,7 @@ class SignedTool(AgentTool):
     ) -> AsyncGenerator[Any, None]:
         try:
             check = await self._signing.acheck(
-                self.tool_name, lambda: _model_input(tool_use.get("input")), _schema_of(self._tool)
+                self.tool_name, lambda: _model_input(tool_use.get("input")), _takes(self._tool)
             )
         except SigningRefusedError as e:
             # The tool does not run: the model gets the refusal as its result.
@@ -168,7 +181,10 @@ def sign_tools(
 
     A ``@tool`` function or any other ``AgentTool`` is held by a
     :class:`SignedTool`; a plain function is made a tool with ``strands.tool``
-    first. Each call is signed under the tool's name with the input the model
+    first. A ``@tool`` function you passed is signed too, for the first agent;
+    signed for a second agent, it refuses to run. Any other ``AgentTool`` you
+    passed still runs unsigned: hand the agent only the list that comes back.
+    Each call is signed under the tool's name with the input the model
     gave. Anything else (a module, a file path) raises ``TypeError``, so a
     tool is never passed through unsigned.
 
@@ -200,9 +216,7 @@ def sign_tools(
         if isinstance(t, SignedTool):
             out.append(SignedTool(t._tool, signing.over(t._signing)) if options else t)
         elif isinstance(t, AgentTool):
-            function = getattr(t, "_tool_func", None)
-            signed_inside = function_is_signed(function, signing.given_settings)
-            out.append(t if signed_inside else SignedTool(t, signing.over(function)))
+            out.append(_signed_tool(t, signing))
         elif callable(t) and not isinstance(t, type):
             from strands import tool as make_tool
 
@@ -218,6 +232,33 @@ def sign_tools(
                 "an AgentTool or a function, and sign MCP tools with signing_middleware"
             )
     return out
+
+
+def _signed_tool(tool: AgentTool, signing: CallSigner) -> AgentTool:
+    """``tool`` with every call signed, once."""
+    if not callable(getattr(tool, "_tool_func", None)) or not is_frameworks(
+        tool, "stream", "strands"
+    ):
+        return SignedTool(tool, signing)
+    function = tool._tool_func
+    if is_signed(function) and settings_of(function).get("original") is None:
+        # Signed by you: it signs its own calls, or gets the holder's credential.
+        if function_is_signed(function, signing.given_settings):
+            return tool
+        return SignedTool(tool, signing.over(function))
+
+    def sign(tool: Any, original: Optional[Original], options: bool) -> None:
+        tool._tool_func = wrap_callable(
+            tool._tool_func,
+            tool.tool_name,
+            signing.for_original(original),
+            is_context=_is_framework_object,
+        )
+
+    held = signed_copy(tool, lambda tool: [tool._tool_func], signing.given_settings, sign)
+    # The holder signs the input the model gave, and hands that credential to
+    # the signed function inside.
+    return SignedTool(held, signing.over(held._tool_func))
 
 
 def signing_middleware(
@@ -270,13 +311,14 @@ def signing_middleware(
             check = await signing.acheck(
                 str(tool_use.get("name")),
                 lambda: _model_input(tool_use.get("input")),
-                _schema_of(context.tool),
+                _takes(context.tool),
             )
         except SigningRefusedError as e:
             yield _refusal_event(tool_use, signing, e)
             return
+        function = getattr(context.tool, "_tool_func", None)
         with check.counted():
-            async for event in next_fn(context):
+            async for event in each_step_handed_over(function, next_fn(context), check.credential):
                 yield event
 
     return vouch_signing

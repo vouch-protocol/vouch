@@ -33,6 +33,7 @@ from vouch.autosign import (
     to_wrap,
 )
 from vouch.autosign import sign_tools as _protect_callables
+from vouch.integrations._toolclass import check_reached
 from vouch.signer import ParentCredential
 
 
@@ -58,7 +59,12 @@ def _is_function_tool(obj: Any) -> bool:
 
 
 def _sign(tool: Any, original: Optional[Original], options: bool, given: Dict[str, Any]) -> None:
-    """Sign a ``FunctionTool`` where it is."""
+    """Sign a ``FunctionTool`` where it is.
+
+    Raises:
+      TypeError: it runs in a way that signing does not reach.
+    """
+    check_reached(tool, ("run", "run_json"), "autogen_core", ("_func",))
     if to_wrap(tool._func, options) is not None:
         tool._func = sign_function(
             tool._func,

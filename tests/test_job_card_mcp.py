@@ -447,10 +447,14 @@ def test_an_argument_the_tool_does_not_take_is_refused_under_a_card(pay_job, kin
         ({"properties": {"amount": {"type": "integer"}}}, False),
         ({"properties": {}}, False),
         ({"properties": {"cents": {}, "amount": {}}}, True),
-        # These take more than they list, or do not say what they take.
-        ({"properties": {"amount": {}}, "additionalProperties": True}, True),
-        ({"properties": {"amount": {}}, "patternProperties": {"^c": {}}}, True),
-        ({}, True),
+        # One that names none takes none.
+        ({}, False),
+        # These take more than they list, so nobody can say which one they read.
+        ({"properties": {"amount": {}}, "additionalProperties": True}, False),
+        ({"properties": {"amount": {}}, "additionalProperties": {}}, False),
+        ({"properties": {"amount": {}}, "patternProperties": {"^c": {}}}, False),
+        ({"additionalProperties": True}, False),
+        ({"properties": {"cents": {}, "amount": {}}, "additionalProperties": True}, True),
     ],
 )
 def test_a_low_level_tool_is_held_to_the_arguments_it_lists(pay_job, schema, runs):

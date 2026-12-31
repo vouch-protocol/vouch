@@ -21,6 +21,7 @@ one place, so every wrapper refuses the same calls with the same words.
 
 from __future__ import annotations
 
+import copy
 import functools
 from typing import (
     TYPE_CHECKING,
@@ -36,7 +37,7 @@ from typing import (
 
 from vouch._help import help_for, is_table_text
 from vouch._person import offer_identity_soon
-from vouch._wrapped import post_quantum_setting, settings_of, signed_outside
+from vouch._wrapped import Original, post_quantum_setting, settings_of, signed_outside
 from vouch.autosign import (
     AmountField,
     GuardCheck,
@@ -75,6 +76,7 @@ from vouch.autosign import (
     tell_signed,
     through_args,
     to_wrap,
+    what_a_function_takes,
     with_earlier,
     without_skipped,
 )
@@ -208,6 +210,14 @@ class CallSigner:
         self._skip: Tuple[str, ...] = ()
         self._default_target: Optional[Callable[[Dict[str, Any]], str]] = None
         self._default_resource: Optional[Callable[[Dict[str, Any]], str]] = None
+        self._original: Optional[Original] = None  # see for_original()
+
+    def for_original(self, original: Optional[Original]) -> "CallSigner":
+        """These settings for the tool you gave ``sign_tools()`` itself, which
+        ``original`` marks (None: for the copy that comes back)."""
+        out = copy.copy(self)
+        out._original = original
+        return out
 
     def _given(self) -> Dict[str, Any]:
         return {
@@ -244,6 +254,7 @@ class CallSigner:
             "skip_arguments": self._skip,
             "default_target": self._target_by_default,
             "default_resource": self._resource_by_default,
+            "original": self._original,
         }
 
     def over(self, earlier: Any) -> "CallSigner":
@@ -266,6 +277,7 @@ class CallSigner:
         out._skip = tuple(now.get("skip_arguments") or ())
         out._default_target = now.get("default_target")
         out._default_resource = now.get("default_resource")
+        out._original = self._original
         return out
 
     def _target_by_default(self, arguments: Dict[str, Any]) -> str:
@@ -292,14 +304,14 @@ class CallSigner:
         return value
 
     async def acheck(
-        self, tool_name: str, read: Callable[[], Any], schema: Any = None
+        self, tool_name: str, read: Callable[[], Any], takes: Mapping[str, Any]
     ) -> GuardCheck:
         """:meth:`sign` for an async call, up to the tool: run it inside
         ``with check.counted():``. ``read`` gives the call's arguments as the
         tool would get them now: they are read again once the guard has
-        answered, and a call whose arguments changed is refused. ``schema`` is
-        the tool's JSON Schema, for a framework that hands the tool whatever
-        the model gave. With no
+        answered, and a call whose arguments changed is refused. ``takes`` says
+        which arguments the tool takes (``what_it_takes`` of its JSON Schema),
+        for a framework that hands the tool whatever the model gave. With no
         identity saved at all, the person at the terminal is asked first,
         once, whether to make one now, while the event loop keeps running (see
         :func:`vouch._person.offer_identity_soon`).
@@ -308,7 +320,7 @@ class CallSigner:
             SigningRefusedError: as :meth:`sign`.
         """
         await offer_identity_soon(tool_name, self.signer, self.parent)
-        check = self.signed(tool_name, read)._replace(schema=schema)
+        check = self.signed(tool_name, read)._replace(takes=takes)
         await check.arun()
         return check
 
@@ -358,6 +370,8 @@ class CallSigner:
         """
         # Nothing signed yet for this call: no earlier credential may stand in for it.
         _current_credential.set(None)
+        if self._original is not None:
+            self._original.check(tool_name)
         try:
             name = self.action_for(tool_name)
         except Exception as e:  # noqa: BLE001 - an action function that fails refuses the call
@@ -478,6 +492,7 @@ def wrap_callable(
     *,
     is_context: Optional[Callable[[Any], bool]] = None,
     skip: Iterable[str] = (),
+    schema: Any = None,
 ) -> Callable[..., Any]:
     """Wrap a tool function so each call is signed before it runs.
 
@@ -486,6 +501,8 @@ def wrap_callable(
     run context (``is_context``) or named in ``skip`` are not signed. An
     ``async def`` stays async. A refused call returns the refusal text (or
     raises, under ``on_refused="raise"``) and the function does not run.
+    ``schema`` is the JSON Schema of the tool made from ``fn`` (see
+    :func:`vouch.autosign.what_a_function_takes`).
 
     A function that is signed already stays as it is when ``signing`` has no
     settings. When it does, they change the ones the function is signed with
@@ -497,7 +514,9 @@ def wrap_callable(
             takes, while what is signed comes from them (see
             :func:`vouch.autosign.check_layout`).
     """
-    kept, fn = fn, to_wrap(fn, signing.given_settings)
+    # The tool you passed, signed where it is: its copy is signed on its own.
+    marked = settings_of(fn).get("original") is not None
+    kept, fn = fn, to_wrap(fn, marked or signing.given_settings)
     if fn is None:
         return kept
     signing = signing.over(kept)
@@ -531,7 +550,7 @@ def wrap_callable(
             arguments,
             with_own_defaults(fn, {}, skip),
             passed_through_args=through_args(fn, args),
-        )
+        )._replace(takes=what_a_function_takes(fn, schema))
         return check, run
 
     if is_async_callable(fn):

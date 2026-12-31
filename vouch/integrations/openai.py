@@ -108,9 +108,11 @@ from vouch.autosign import (
     through_args,
     to_wrap,
     settings_action,
+    what_a_function_takes,
     with_earlier,
     without_skipped,
 )
+from vouch.guard._resource import what_it_takes
 from vouch.guard._tool_calls import _extract, _json_safe, _parse_args  # noqa: F401
 from vouch.signer import ParentCredential
 
@@ -232,7 +234,8 @@ def signed_tool(
                 k: v for k, v in call_arguments(func, args, kwargs).items() if not _is_context(v)
             }
             defaults = with_own_defaults(func, {})
-            return _sign(settings, arguments, defaults, through_args(func, args)), tool
+            check = _sign(settings, arguments, defaults, through_args(func, args))
+            return check._replace(takes=what_a_function_takes(func)), tool
 
         if is_async_callable(func):
 
@@ -497,6 +500,12 @@ def _sign_function_tool(
         "original": original,
     }
 
+    def takes() -> Dict[str, Any]:
+        schema = getattr(tool, "params_json_schema", None)
+        # A function with **kwargs takes more than its tool's schema says.
+        known = what_a_function_takes(function, schema) if callable(function) else {}
+        return known or what_it_takes(schema)
+
     async def on_invoke_tool(ctx: Any, input_json: str) -> Any:
         await _ask_first(settings)
 
@@ -504,9 +513,7 @@ def _sign_function_tool(
             # Nothing signed yet for this call, also when its arguments refuse it.
             _current_credential.set(None)
             try:
-                check = _sign(settings, _parse_args(input_json))._replace(
-                    schema=getattr(tool, "params_json_schema", None)
-                )
+                check = _sign(settings, _parse_args(input_json))._replace(takes=takes())
             except ValueError as e:
                 raise SigningRefusedError(str(e)) from e
             return check, functools.partial(run, check.credential)

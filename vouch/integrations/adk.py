@@ -69,6 +69,7 @@ from vouch.autosign import (
     tell_signed,
     through_args,
     to_wrap,
+    what_a_function_takes,
     settings_action,
     with_earlier,
     run_signed,
@@ -587,6 +588,8 @@ class VouchIntegrator:
                     with_own_defaults(tool, {}, _INJECTED),
                     through,
                 )
+                if check is not None:
+                    check = check._replace(takes=what_a_function_takes(tool))
             return _SignedCall(timestamp, args_hash, error_msg, refusal, check)
 
         def steps(

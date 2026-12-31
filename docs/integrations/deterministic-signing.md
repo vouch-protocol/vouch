@@ -235,7 +235,8 @@ signed under the job card it holds (from 5.1.0). With `guard=`, the order is
 fixed: sign, then `on_signed`, then the guard, then the function. If `on_signed`
 raises, the call is not counted. If the arguments changed since the call was
 signed, the function does not run. A `skip_arguments` name can hold only an
-object under a job card: plain data there refuses the call. See
+object under a job card: plain data there refuses the call. With no job card,
+what you leave out is not signed, so nobody can tell later what it was. See
 [a helper under a job card](agent-frameworks.md#a-helper-under-a-job-card).
 
 A key that is only meant for tests is always explicit: nothing makes up an

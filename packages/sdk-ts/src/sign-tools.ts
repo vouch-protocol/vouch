@@ -45,7 +45,10 @@ const DEFAULTS: CallDefaults = {
  *
  * Pass a helper made with `agent.helper()` as the `signer`, and each call is
  * signed under the job card it holds, for the hash of its arguments. With
- * `guard`, that guard checks and counts the call before the function runs.
+ * `guard`, that guard checks and counts the call before the function runs. A
+ * function does not say which arguments it takes, so when the card's line goes
+ * by an argument, a call may only send the ones that line names. For a tool
+ * that takes others too, use {@link signAiSdkTools} with an `inputSchema`.
  *
  * @example
  * ```ts

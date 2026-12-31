@@ -9,6 +9,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { z } from 'zod';
 
 import {
   AgentIdentity,
@@ -19,6 +20,7 @@ import {
   Vitals,
   callMcpTool,
   checkToolCall,
+  issueReplicaIdentity,
   policyFromObject,
   signAiSdkTools,
   signMastraTools,
@@ -93,7 +95,7 @@ type Wrap = (options: AiSdkSignOptions, names?: string[]) => Wrapped;
 
 const body = (name: string) => async (args: Obj) => {
   ran.push(`${name} ${JSON.stringify(args)}`);
-  if (args.fail === true) throw new Error('the tool broke');
+  if (args.customer_id === 'BREAKS') throw new Error('the tool broke');
   return `${name} done`;
 };
 
@@ -128,6 +130,9 @@ async function outcome(call: Promise<unknown>): Promise<string> {
     return error.code ?? error.message;
   }
 }
+
+/** What a refused call says. */
+const message = (call: Promise<unknown>): Promise<string> => call.then(() => 'ran', (error: Error) => error.message);
 
 /** Sign one call with `wrap` and return its credential. */
 async function signedBy(wrap: Wrap, options: AiSdkSignOptions, name: string, args: Obj): Promise<VouchCredential> {
@@ -200,7 +205,7 @@ describe.each(Object.entries(WRAPPERS))('%s under a job card', (_name, wrap) => 
     const { helper, guard } = await job();
     const seen: number[] = [];
     const tools = wrap({ signer: await helper(), guard, onSigned: () => seen.push(ran.length) });
-    await expect(tools('crm_lookup', { customer_id: 'C1', fail: true })).rejects.toThrow('the tool broke');
+    await expect(tools('crm_lookup', { customer_id: 'BREAKS' })).rejects.toThrow('the tool broke');
     expect(await outcome(tools('crm_lookup', { customer_id: 'C2' }))).toBe('ran');
     expect(await outcome(tools('crm_lookup', { customer_id: 'C3' }))).toBe('job_full');
     expect(seen).toEqual([0, 1, 2]);
@@ -265,22 +270,41 @@ describe.each(Object.entries(WRAPPERS))('%s under a job card', (_name, wrap) => 
     expect(signed).toEqual([two.did, one.did]);
   });
 
-  it('changes none of the calls a lead makes outside the card it keeps', async () => {
+  it('refuses a call a lead makes outside the card it keeps, and says how to sign it on purpose', async () => {
     const { lead, helper, guard } = await job({ ...BODY, lines: [{ action: 'crm_lookup', max: 2 }] });
     const args = { to: 'asha@acme.com' };
     const before = await signedBy(wrap, { signer: lead }, 'send_email', args);
     await helper(); // the lead keeps the card from now on
-    const after = await signedBy(wrap, { signer: lead }, 'send_email', args);
+    ran = [];
+    const onPurpose = 'To sign an ordinary call on purpose, outside the job card, sign it with agent.signer';
+    expect(await message(wrap({ signer: lead })('send_email', args))).toContain(onPurpose);
+    expect(await message(wrap({ signer: lead, target: 'warehouse' })('crm_lookup', { customer_id: 'C1' }))).toContain(onPurpose);
+    expect(ran).toEqual([]);
+    // Said on purpose, it is the ordinary call it was before there was a card.
+    const after = await signedBy(wrap, { signer: lead.signer }, 'send_email', args);
     expect(intentOf(after)).toEqual(intentOf(before));
     expect(after.credentialSubject).not.toHaveProperty('delegationChain');
     expect(proofs(after)).toBe(2);
-    const elsewhere = await signedBy(wrap, { signer: lead, target: 'warehouse' }, 'crm_lookup', { customer_id: 'C1' });
-    expect(elsewhere.credentialSubject).not.toHaveProperty('delegationChain');
-    // A call the card names is under it, and with the guard here nothing else runs.
     const own = await signedBy(wrap, { signer: lead }, 'crm_lookup', { customer_id: 'C1' });
     expect(own.credentialSubject).toHaveProperty('delegationChain');
     ran = [];
-    expect(await outcome(wrap({ signer: lead, guard })('send_email', args))).toContain('under none');
+    expect(await outcome(wrap({ signer: lead.signer, guard })('send_email', args))).toContain('under none');
+    // A helper has nothing but its grant, so it is told of no other way.
+    expect(await message(wrap({ signer: await helper() })('send_email', args))).not.toContain('agent.signer');
+    expect(ran).toEqual([]);
+  });
+
+  it('signs a call of a replica under its grant, and refuses one outside it', async () => {
+    const parent = await newAgent();
+    const { replica, grant } = await issueReplicaIdentity(parent, { action: 'read', target: 'calendar', resource: 'cal:alice' });
+    const options = { signer: replica, action: 'read', resource: 'cal:{user}' };
+    const signed = await signedBy(wrap, options, 'crm_lookup', { user: 'alice' });
+    expect(signed.issuer).toBe(replica.did);
+    expect(signed.credentialSubject.delegationChain).toMatchObject([{ parentCredential: grant }]);
+    ran = [];
+    for (const [args, more] of [[{ user: 'bob' }, {}], [{ user: 'alice' }, { action: 'write' }], [{ user: 'alice' }, { target: 'mail' }]]) {
+      expect(await outcome(wrap({ ...options, ...more })('crm_lookup', args))).not.toBe('ran');
+    }
     expect(ran).toEqual([]);
   });
 
@@ -300,7 +324,7 @@ describe.each(Object.entries(WRAPPERS))('%s under a job card', (_name, wrap) => 
     const warned = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     const said = 'crm_lookup was let through under its job card before it failed, so the call still counts.';
     try {
-      const failing = { customer_id: 'C1', fail: true };
+      const failing = { customer_id: 'BREAKS' };
       const error = await wrap({ signer, guard })('crm_lookup', failing).catch((e: unknown) => e);
       expect(error).toMatchObject({ message: 'the tool broke', vouchNote: said });
       expect(warned).toHaveBeenCalledWith(`Vouch Protocol: ${said}`);
@@ -321,19 +345,72 @@ describe.each(Object.entries(WRAPPERS))('%s under a job card', (_name, wrap) => 
   });
 });
 
-it('refuses an argument that a tool with a JSON Schema does not take', async () => {
-  const { helper, guard } = await job({ ...BODY, lines: [{ action: 'pay', total: { argument: 'cents', max: 500 } }] });
-  const signer = await helper(['pay']);
-  const pay = (jsonSchema: Obj) =>
-    signAiSdkTools({ pay: { inputSchema: { jsonSchema }, execute: body('pay') } }, { signer, guard, onRefused: 'throw' }).pay
-      .execute as unknown as (a: Obj) => Promise<unknown>;
-  const args = { cents: 1, amount: 99999 };
-  const error = await pay({ type: 'object', properties: { amount: {} } })(args).catch((e: unknown) => e);
-  expect(error).toMatchObject({ code: 'job_outside' });
-  expect((error as Error).message).toContain('the call has an argument this tool does not take');
-  expect(ran).toEqual([]);
-  expect(await outcome(pay({ type: 'object', properties: { cents: {}, amount: {} } })(args))).toBe('ran');
-  expect(await outcome(pay({ type: 'object', properties: { cents: {} }, additionalProperties: {} })(args))).toBe('ran');
+describe('an argument the tool may not read', () => {
+  const object = { type: 'object', properties: { cents: {}, amount: {} } };
+  const listed = { cents: z.number(), amount: z.number() };
+  const both = { cents: 1, amount: 99999 };
+  const standard = (output: () => unknown) => ({ '~standard': { jsonSchema: { output } } });
+  const CLOSED = 'the call has an argument this tool does not take';
+  const OPEN = 'this tool takes any argument, so a call may only send the ones its line on the job card names';
+
+  it.each<[string, unknown, Obj, string]>([
+    ['a JSON Schema that lists both', { jsonSchema: object }, both, 'ran'],
+    ['one that comes later', { jsonSchema: Promise.resolve(object) }, both, 'ran'],
+    ['one a function gives', () => ({ jsonSchema: object }), both, 'ran'],
+    ['a plain JSON Schema', object, both, 'ran'],
+    ['another validator', standard(() => object), both, 'ran'],
+    ['a Zod object that lists both', z.object(listed), both, 'ran'],
+    ['one that keeps others and lists both', z.object(listed).passthrough(), both, 'ran'],
+    ['a list without the counted one', { jsonSchema: { type: 'object', properties: { amount: {} } } }, both, CLOSED],
+    ['a schema that names nothing', { jsonSchema: { type: 'object' } }, both, CLOSED],
+    ['the same, for the counted one alone', { jsonSchema: { type: 'object' } }, { cents: 1 }, CLOSED],
+    ['a Zod object that names nothing', z.object({}), both, CLOSED],
+    ['a strict Zod object', z.object({ amount: z.number() }).strict(), both, CLOSED],
+    ['more properties: true', { jsonSchema: { ...object, properties: { cents: {} }, additionalProperties: true } }, both, OPEN],
+    ['more properties: {}', { jsonSchema: { type: 'object', properties: { amount: {} }, additionalProperties: {} } }, both, OPEN],
+    ['anyOf', { jsonSchema: { type: 'object', anyOf: [object] } }, both, OPEN],
+    ['a loose Zod object', z.object({ amount: z.number() }).passthrough(), both, OPEN],
+    ['a Zod object with a catchall', z.object({ amount: z.number() }).catchall(z.any()), both, OPEN],
+    ['a validator that gives no schema', { '~standard': {} }, both, OPEN],
+    ['no schema', undefined, both, OPEN],
+    ['no schema, and only the counted one', undefined, { cents: 1 }, 'ran'],
+  ])('%s', async (_name, inputSchema, args, said) => {
+    const { helper, guard } = await job({ ...BODY, lines: [{ action: 'pay', total: { argument: 'cents', max: 500 } }] });
+    const options = { signer: await helper(['pay']), guard, onRefused: 'throw' as const };
+    for (const sign of [signAiSdkTools, signMastraTools]) {
+      ran = [];
+      const { pay } = sign({ pay: { inputSchema, execute: body('pay') } }, options);
+      expect(await message((pay.execute as unknown as (a: Obj) => Promise<unknown>)(args))).toContain(said);
+      expect(ran).toHaveLength(said === 'ran' ? 1 : 0);
+    }
+  });
+
+  it('is let through by a line that goes by no argument', async () => {
+    const { helper, guard } = await job({ ...BODY, lines: [{ action: 'pay', max: 1 }] });
+    const { pay } = signTools({ pay: body('pay') }, { signer: await helper(['pay']), guard });
+    expect(await pay(both)).toBe('pay done');
+  });
+
+  it('reads the tools the frameworks make', async () => {
+    const { helper, guard } = await job({ ...BODY, lines: [{ action: 'pay', total: { argument: 'cents', max: 500 } }] });
+    const options = { signer: await helper(['pay']), guard, onRefused: 'throw' as const };
+    const { tool, jsonSchema } = await import('ai');
+    const { createTool } = await import('@mastra/core/tools');
+    for (const [schema, args, said] of [
+      [z.object(listed), both, 'ran'],
+      [z.object({ amount: z.number() }), both, CLOSED],
+      [z.object({ amount: z.number() }).passthrough(), both, OPEN],
+    ] as const) {
+      const made = signAiSdkTools({ pay: tool({ inputSchema: schema as never, execute: body('pay') as never }) }, options);
+      expect(await message((made.pay.execute as unknown as (a: Obj, o: Obj) => Promise<unknown>)(args, {}))).toContain(said);
+      const own = createTool({ id: 'pay', description: 'Pay.', inputSchema: schema as never, execute: body('pay') as never });
+      const mastra = signMastraTools({ pay: own }, options);
+      expect(await message((mastra.pay.execute as unknown as (a: Obj, o: Obj) => Promise<unknown>)(args, {}))).toContain(said);
+    }
+    const plain = tool({ inputSchema: jsonSchema(object as never), execute: body('pay') as never });
+    const signed = signAiSdkTools({ pay: plain }, options);
+    expect(await message((signed.pay.execute as unknown as (a: Obj, o: Obj) => Promise<unknown>)(both, {}))).toBe('ran');
+  });
 });
 
 it('answers the model with the refusal of the guard by default', async () => {
@@ -378,15 +455,33 @@ function served(guard: Guard) {
 }
 
 describe('callMcpTool under a job card', () => {
-  it('changes none of the calls a lead sends outside the card it keeps', async () => {
+  it('does not send a call of a lead outside the card it keeps, and says how to send it on purpose', async () => {
     const { lead, helper } = await job({ ...BODY, lines: [{ action: 'send_email', max: 1 }] });
     await helper(['send_email']);
     const guard = { checkCall: async () => ({ allowed: true }) } as unknown as Guard;
     const server = served(guard);
-    await callMcpTool(lead, server as never, 'crm_lookup', { customer_id: 'C1' }, { target: TARGET });
+    const call = (agent: never) => callMcpTool(agent, server as never, 'crm_lookup', { customer_id: 'C1' }, { target: TARGET });
+    expect(await message(call(lead as never))).toContain('sign it with agent.signer');
+    expect(server.sent).toEqual([]);
+    await call(lead.signer as never);
     const credential = (server.sent[0]._meta as Obj)['com.vouch-protocol/credential'] as VouchCredential;
     expect(intentOf(credential).resource).toBe('any/C1');
     expect(credential.credentialSubject).not.toHaveProperty('delegationChain');
+  });
+
+  it('sends a call of a replica under its grant, and none outside it', async () => {
+    const { replica, grant } = await issueReplicaIdentity(await newAgent(), {
+      action: 'crm_lookup',
+      target: TARGET,
+      resource: 'any/C1',
+    });
+    const server = served({ checkCall: async () => ({ allowed: true }) } as unknown as Guard);
+    await callMcpTool(replica, server as never, 'crm_lookup', { customer_id: 'C1' });
+    const credential = (server.sent[0]._meta as Obj)['com.vouch-protocol/credential'] as VouchCredential;
+    expect(credential.credentialSubject.delegationChain).toMatchObject([{ parentCredential: grant }]);
+    const other = callMcpTool(replica, server as never, 'crm_lookup', { customer_id: 'C2' });
+    await expect(other).rejects.toThrow('was not sent');
+    expect(server.sent).toHaveLength(1);
   });
 
   it('signs under the card the helper holds, for its target, and shares the limit', async () => {

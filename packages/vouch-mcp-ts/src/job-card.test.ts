@@ -477,6 +477,10 @@ describe('a card that counts by an argument the tool does not take', () => {
     return ok;
   };
   const outside = { code: 'job_outside', detail: 'the call has an argument this tool does not take' };
+  const open = {
+    code: 'job_outside',
+    detail: 'this tool takes any argument, so a call may only send the ones its line on the job card names',
+  };
 
   describe.each(LINES)('mcp $line', ({ entry, connect }) => {
     it('refuses an argument the tool does not list', async () => {
@@ -501,30 +505,33 @@ describe('a card that counts by an argument the tool does not take', () => {
   });
 
   it.each([
-    ['a shape', { amount: z.number() }, true],
-    ['a strict object', z.object({ amount: z.number() }).strict(), true],
-    ['an object that keeps other fields', z.object({ amount: z.number() }).passthrough(), false],
-    ['an object with a type for other fields', z.object({ amount: z.number() }).catchall(z.number()), false],
-  ])('guardServer: %s', async (_name, inputSchema, refuses) => {
+    ['a shape', { amount: z.number() }, outside],
+    ['a strict object', z.object({ amount: z.number() }).strict(), outside],
+    ['an object that keeps other fields', z.object({ amount: z.number() }).passthrough(), open],
+    ['one that keeps others and lists the counted one', z.object({ amount: z.number(), cents: z.number() }).passthrough(), undefined],
+    ['an object with a type for other fields', z.object({ amount: z.number() }).catchall(z.number()), open],
+  ])('guardServer: %s', async (_name, inputSchema, refused) => {
     const { guard, pay } = await payJob();
     const server = new SdkOne({ name: TARGET, version: '1.0.0' });
     server.registerTool('pay', { inputSchema: inputSchema as Any }, body as Any);
     const client = await LINES[0].connect(one.guardServer(server as Any, { guard }));
     const said = await pay(client, { cents: 1, amount: 99999 });
-    if (refuses) expect(said).toMatchObject(outside);
+    if (refused) expect(said).toMatchObject(refused);
     else expect(said).toBeUndefined();
-    expect(ran).toHaveLength(refuses ? 0 : 1);
+    expect(ran).toHaveLength(refused ? 0 : 1);
     await client.close();
   });
 
   it.each([
-    [{ properties: { amount: {} } }, true],
-    [{ properties: {} }, true],
-    [{ properties: { amount: {} }, additionalProperties: false }, true],
-    [{ properties: { amount: {}, cents: {} } }, false],
-    [{ properties: { amount: {} }, additionalProperties: true }, false],
-    [{}, false],
-  ])('guardServer on a low-level server that lists %j', async (listed, refuses) => {
+    [{ properties: { amount: {} } }, outside],
+    [{ properties: {} }, outside],
+    [{ properties: { amount: {} }, additionalProperties: false }, outside],
+    [{ properties: { amount: {}, cents: {} } }, undefined],
+    [{ properties: { amount: {}, cents: {} }, additionalProperties: true }, undefined],
+    [{ properties: { amount: {} }, additionalProperties: true }, open],
+    [{ properties: { amount: {} }, additionalProperties: {} }, open],
+    [{}, outside],
+  ])('guardServer on a low-level server that lists %j', async (listed, refused) => {
     const { guard, pay } = await payJob();
     const low = new LowServer({ name: TARGET, version: '1.0.0' }, { capabilities: { tools: {} } });
     low.setRequestHandler(ListToolsRequestSchema, async () => ({
@@ -533,7 +540,7 @@ describe('a card that counts by an argument the tool does not take', () => {
     low.setRequestHandler(CallToolRequestSchema, async (request) => body(request.params.arguments ?? {}) as Any);
     const client = await LINES[0].connect(one.guardServer(low as Any, { guard }));
     const said = await pay(client, { cents: 1, amount: 99999 });
-    if (refuses) expect(said).toMatchObject(outside);
+    if (refused) expect(said).toMatchObject(refused);
     else expect(said).toBeUndefined();
     await client.close();
   });

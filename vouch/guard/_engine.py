@@ -299,6 +299,10 @@ class Call:
         them. A call under a job card that has any other argument is refused:
         the tool would run without it, and the card may count by it. None
         (the default) checks nothing.
+      takes_any: the tool takes arguments that are not in ``takes`` too, such
+        as a function with ``**kwargs``. Nobody can say what it does with one
+        of those. So when the job card goes by an argument, a call that sends
+        one sends only the arguments the card's lines name, or it is refused.
       amount: what this call really spends, read by the tool from its own
         arguments. When set, the credential's ``intent.amount`` must equal it,
         so an agent cannot state a small amount and spend a large one. A
@@ -343,6 +347,7 @@ class Call:
     arguments: Optional[Mapping[str, Any]] = field(default=None, repr=False, compare=False)
     arguments_as_sent: Optional[Mapping[str, Any]] = field(default=None, repr=False, compare=False)
     takes: Optional[Collection[str]] = field(default=None, repr=False, compare=False)
+    takes_any: bool = field(default=False, repr=False, compare=False)
 
 
 @dataclass(frozen=True, init=False)
@@ -1369,9 +1374,10 @@ class Guard:
                     return _with(
                         _job_decision(job["decision"]), issuer=printable, passport=passport
                     )
-            if job is not None and call.takes is not None:
-                if not set(call.arguments or {}) <= set(call.takes):
-                    return _with(_NOT_TAKEN, issuer=printable, passport=passport)
+            if job is not None:
+                not_taken = _not_taken(credential, call)
+                if not_taken is not None:
+                    return _with(not_taken, issuer=printable, passport=passport)
         allowed = Decision(True, passport=passport, rule_id=rules.rule_id, issuer=printable)
         if job is not None and not _carries_mldsa(credential):
             # Helpers are made while the job runs, so no guard can pin their
@@ -2885,6 +2891,29 @@ _NOT_TAKEN = Decision(
     "the call has an argument this tool does not take",
     code="job_outside",
 )
+_NOT_ON_THE_LINE = Decision(
+    False,
+    "outside the job card",
+    "this tool takes any argument, so a call may only send the ones its line on the job card names",
+    code="job_outside",
+)
+
+
+def _not_taken(credential: Mapping[str, Any], call: Call) -> Optional[Decision]:
+    """The refusal of a call under a job card that sends an argument the tool
+    may not read, or None."""
+    from vouch.job import _rules as job_rules
+
+    if call.takes is None and not call.takes_any:
+        return None
+    sent = set(call.arguments or {})
+    if sent <= set(call.takes or ()):
+        return None
+    if not call.takes_any:
+        return _NOT_TAKEN
+    links = credential["credentialSubject"]["delegationChain"]
+    named = job_rules.arguments_named(links[0]["parentCredential"], call.action)
+    return None if not named or sent <= named else _NOT_ON_THE_LINE
 
 
 def _job_resource(claimed: Any, arguments: Mapping[str, Any]) -> Optional[str]:
