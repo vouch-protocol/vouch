@@ -24,6 +24,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
@@ -730,7 +731,9 @@ struct DelegateOptions {
   Amount reputation_score;
   std::string parent_credential;  // The grant you hold, to pass on part of it.
   // Both proofs, Ed25519 and ML-DSA, as sign makes them. false: Ed25519 alone.
-  bool post_quantum = true;
+  // Left unset, a part of the job card this identity holds carries the Ed25519
+  // proof alone. true asks for both there too.
+  std::optional<bool> post_quantum;
 };
 
 // How AgentIdentity::verify judges a credential when you name whom you trust.
@@ -891,7 +894,7 @@ class AgentIdentity {
                    const SignOptions& options) const {
     Json what = intent(action, target, resource);
     if (options.amount.given) what.set("amount", Json::number(options.amount.value));
-    return made(what, options.valid_seconds, options.reputation_score, under(options.parent_credential),
+    return made(what, options.valid_seconds, options.reputation_score, options.parent_credential,
                 options.post_quantum);
   }
 
@@ -949,14 +952,24 @@ class AgentIdentity {
 
   // Give another agent (`to`, its DID) a permission: this action, at this
   // service, on this and what is under it. Returns the grant, or under
-  // VOUCH_GRANT the whole chain, ready to hand on.
+  // VOUCH_GRANT or the chain this identity holds (helper) the whole chain,
+  // ready to hand on.
   std::string delegate(const std::string& to, const std::string& action, const std::string& target,
                        const std::string& resource, const DelegateOptions& options = DelegateOptions()) const {
     Json what = intent(action, target, resource);
     what.set("delegatee", Json::text(to));
     if (options.max_spend.given) what.set("maxSpend", Json::number(options.max_spend.value));
-    return made(what, options.valid_seconds, options.reputation_score, under(options.parent_credential),
-                options.post_quantum);
+    // No guard can know the ML-DSA key of a helper, so a part of its card
+    // carries the Ed25519 proof alone.
+    const Json card = held();
+    bool both = true;
+    if (options.parent_credential.empty() && !card.is_null()) {
+      Json call = Json::object();
+      call.set("resource", Json::text(resource));
+      both = !is_for_card(card, std::move(call));
+    }
+    return made(what, options.valid_seconds, options.reputation_score, options.parent_credential,
+                options.post_quantum.value_or(both));
   }
 
   // Make a helper: a new identity, kept in memory, with a grant from this
@@ -1410,7 +1423,7 @@ class AgentIdentity {
   // Sign `sign` (the core's S): under the grant given or the one VOUCH_GRANT
   // names, with this identity's key or with the function that holds it.
   std::string made(Json sign, int64_t valid_seconds, const Amount& reputation_score,
-                   const std::string& parent_credential, bool post_quantum) const {
+                   const std::string& parent_credential, bool post_quantum, bool use_held = true) const {
     std::string action, delegatee;
     const bool has_action = said(sign, "action", action);
     const bool has_delegatee = said(sign, "delegatee", delegatee);
@@ -1418,7 +1431,8 @@ class AgentIdentity {
     const std::string* shown_delegatee = has_delegatee ? &delegatee : nullptr;
     std::string signed_cred;
     try {
-      signed_cred = signing(std::move(sign), valid_seconds, reputation_score, parent_credential, post_quantum);
+      signed_cred = signing(std::move(sign), valid_seconds, reputation_score, parent_credential, post_quantum,
+                            use_held);
     } catch (...) {
       detail::signed_span(did_, shown_action, shown_delegatee, nullptr);
       throw;
@@ -1439,16 +1453,20 @@ class AgentIdentity {
     }
   }
 
+  // use_held false: no parent credential means the one VOUCH_GRANT names, or none.
   std::string signing(Json sign, int64_t valid_seconds, const Amount& reputation_score,
-                      const std::string& parent_credential, bool post_quantum) const {
+                      const std::string& parent_credential, bool post_quantum, bool use_held) const {
     try {
       sign.set("defaultValidSeconds", Json::integer(default_expiry_));
       if (valid_seconds != 0) sign.set("validSeconds", Json::integer(valid_seconds));
       if (reputation_score.given) sign.set("reputationScore", Json::number(reputation_score.value));
       const bool grant = sign.find("delegatee") != nullptr;
       const bool given = !parent_credential.empty();
+      const Json own = use_held ? held() : Json();
       if (given) {
         sign.set("parentCredential", Json::parse(parent_credential));
+      } else if (!own.is_null()) {
+        sign.set("parentCredential", own);
       } else {
         Json request = Json::object();
         request.set("fn", Json::text("grant"));
@@ -1516,18 +1534,9 @@ class AgentIdentity {
     }
   }
 
-  // The parent credential a signing uses: the one given, else the chain this
-  // identity holds, else empty (then VOUCH_GRANT).
-  std::string under(const std::string& given) const {
-    if (!given.empty()) return given;
-    const Json chain = held();
-    return chain.is_null() ? std::string() : chain.dump();
-  }
-
   // The whole chain this identity works under, root first: the one given,
   // the one it was made with, or the one VOUCH_GRANT names.
   Json held_chain(const std::string& given) const {
-    // The chain this identity was made with, or a card it was given once.
     Json found = given.empty() ? held() : Json();
     if (!given.empty()) {
       try {
@@ -1558,16 +1567,52 @@ class AgentIdentity {
     return *held_;
   }
 
+  // The chain a wrapped tool or an MCP call is signed under, or null. A helper
+  // has nothing else to act on than its grant under the job card. One that was
+  // given a card once signs the calls the card names under it, and its other
+  // tool calls without it. A replica's grant under no card is used only when it
+  // is given.
+  Json held_for(const std::string& action, const std::string& target) const {
+    Json chain;
+    bool given_once = false;
+    {
+      std::lock_guard<std::mutex> lock(*mutex_);
+      chain = *held_;
+      given_once = *given_once_;
+    }
+    if (chain.is_null()) return chain;
+    Json call = Json::object();
+    if (given_once) {
+      call.set("action", Json::text(action));
+      call.set("target", Json::text(target));
+    } else {
+      call.set("resource", chain.as_list().back().at("credentialSubject").at("intent").at("resource"));
+    }
+    return is_for_card(chain, std::move(call)) ? chain : Json();
+  }
+
+  // Whether a call is one for a job card, by the core's rule.
+  static bool is_for_card(const Json& card, Json call) {
+    call.set("fn", Json::text("job.forKeptCard"));
+    call.set("card", card);
+    return ask_core(vouch_job_rules, call).at("forCard").as_boolean();
+  }
+
   // Remember the chain a card was given with once (helper, sign_call), so
   // later calls need no parent credential. A chain already held is kept.
   void keep(const Json& chain, const std::string& given) const {
     if (given.empty()) return;
     std::lock_guard<std::mutex> lock(*mutex_);
-    if (held_->is_null()) *held_ = chain;
+    if (!held_->is_null()) return;
+    *held_ = chain;
+    *given_once_ = true;
   }
 
   // Start a new identity's own chain, apart from any AgentIdentity it was copied from.
-  void hold(Json chain) { held_ = std::make_shared<Json>(std::move(chain)); }
+  void hold(Json chain) {
+    held_ = std::make_shared<Json>(std::move(chain));
+    given_once_ = std::make_shared<bool>(false);
+  }
 
   // The chain `parent` (a grant or a chain) with `grant` as its last link.
   static Json chain_with(const Json& parent, const Json& grant) {
@@ -1614,6 +1659,8 @@ class AgentIdentity {
   // The grant chain this identity works under (root first), when helper()
   // made it or it is a replica; null otherwise.
   std::shared_ptr<Json> held_ = std::make_shared<Json>();
+  // True when that chain is a job card it was given once.
+  std::shared_ptr<bool> given_once_ = std::make_shared<bool>(false);
 };
 
 // What AgentIdentity::issue_replica can also say.

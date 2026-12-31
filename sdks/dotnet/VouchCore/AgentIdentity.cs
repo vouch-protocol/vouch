@@ -41,8 +41,11 @@ public sealed class DelegateOptions
     /// <summary>The grant you hold, to pass on part of it.</summary>
     public string? ParentCredential { get; init; }
 
-    /// <summary>Sign the grant with the post-quantum keys too. Default: true. False signs with the Ed25519 key alone.</summary>
-    public bool PostQuantum { get; init; } = true;
+    /// <summary>Sign the grant with the post-quantum keys too. Default: true. False signs with the Ed25519 key alone. Left out, a part of the job card this identity holds carries the Ed25519 proof alone. True asks for both there too.</summary>
+    public bool PostQuantum { get => PostQuantumChosen ?? true; init => PostQuantumChosen = value; }
+
+    // What the caller set, or null when it is left out.
+    internal bool? PostQuantumChosen { get; private init; }
 }
 
 /// <summary>How <see cref="AgentIdentity.VerifyWithOptions"/> judges a credential.</summary>
@@ -215,7 +218,8 @@ public sealed partial class AgentIdentity
     private Func<byte[], byte[]>? _backend;
 
     // The grant chain this identity works under (root first), when it was made
-    // by Helper or as a replica: what it signs under when no parent credential is given.
+    // by Helper or as a replica, or was given its job card once: what it signs under when no
+    // parent credential is given.
     private JsonArray? _held;
 
     /// <summary>
@@ -355,7 +359,10 @@ public sealed partial class AgentIdentity
         JsonObject what = Intent(action, target, resource);
         what["delegatee"] = to;
         if (options.MaxSpend is double most) what["maxSpend"] = Number(most);
-        return Made(what, options.ValidSeconds, options.ReputationScore, options.ParentCredential, options.PostQuantum);
+        // No guard can know the ML-DSA key of a helper, so a part of its card carries the Ed25519 proof alone.
+        bool onCard = string.IsNullOrEmpty(options.ParentCredential) && _held is JsonArray card
+            && Job.Ask("job.forKeptCard", ("card", card.DeepClone()), ("resource", resource))["forCard"]!.GetValue<bool>();
+        return Made(what, options.ValidSeconds, options.ReputationScore, options.ParentCredential, options.PostQuantumChosen ?? !onCard);
     }
 
     // A whole number as a whole number, so the credential reads the same in every language.

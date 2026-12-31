@@ -39,7 +39,8 @@ const (
 // an OpenAI model asked for. toolCall is the call as the API gives it, from
 // Chat Completions or from the Responses API: its JSON text, or a value that
 // encodes to it. The call is signed for the function's name and the RFC 8785
-// JSON of its arguments, or for what opts.Resource makes of them.
+// JSON of its arguments, or for what opts.Resource makes of them. A call under
+// a job card is signed for the hash of its arguments, as SignCall signs it.
 //
 // Run the function only when the answer is allowed, and run it with
 // Arguments: they are the ones that were checked. An argument called
@@ -80,6 +81,7 @@ func (g *Guard) CheckOpenAIToolCall(toolCall, credential any, opts OpenAIToolCal
 		call.Amount = &spends
 	}
 	call.logArgs = argumentsDigest(args)
+	call = g.withJobResource(credential, call, args)
 	// The arguments the function runs with, read before the decision, so
 	// that the decision recorded and logged is the one the caller gets.
 	encoded, encodeErr := core.Marshal(arguments)
@@ -89,7 +91,7 @@ func (g *Guard) CheckOpenAIToolCall(toolCall, credential any, opts OpenAIToolCal
 		if encodeErr != nil { // they were read from JSON a moment ago
 			return guardDeny(GuardReasonMismatch, GuardDetailNotCanonical)
 		}
-		return g.decide(credential, call)
+		return g.decideResource(credential, call, call.Resource, call.Resource, nil)
 	})
 	if out.Allowed {
 		out.Arguments = encoded

@@ -6,6 +6,7 @@
 
 use serde_json::{json, Value};
 
+use super::guard::Before;
 use super::{AgentIdentity, Call, Decision, Guard};
 use crate::authority_state::parse_json_no_duplicates;
 use crate::error::{CoreError, Result};
@@ -75,9 +76,9 @@ impl AgentIdentity {
                 parse_json_no_duplicates(text)
                     .map_err(|_| refused("parent_credential is not valid JSON"))?,
             ),
-            None => match self.held() {
+            None => match self.held().or_else(|| self.kept_card()) {
                 Some(chain) => Some(chain),
-                None => self.parent_of(None)?,
+                None => self.parent_of(None, "")?,
             },
         };
         match held {
@@ -90,12 +91,33 @@ impl AgentIdentity {
         }
     }
 
-    /// After a call that worked with a card given once, an identity that held
-    /// no chain keeps it, so its next helper or call needs none. A chain it
-    /// already holds is kept as it is.
+    /// The chain this identity was made with, when that is under a job card. A
+    /// replica's grant under no card is used only when it is given.
+    pub(super) fn held_card(&self) -> Option<Value> {
+        self.held()
+            .filter(|chain| crate::job::held_card_id(chain).is_some())
+    }
+
+    /// The card this identity was given once, or None.
+    pub(super) fn kept_card(&self) -> Option<Value> {
+        self.kept_card.lock().map(|c| c.clone()).unwrap_or(None)
+    }
+
+    /// The card this identity was given once, when `call` is one for it.
+    pub(super) fn kept_for(&self, call: &Value) -> Option<Value> {
+        self.kept_card()
+            .filter(|card| crate::job::for_kept_card(card, call))
+    }
+
+    /// After a call that worked with a card given once, the identity keeps
+    /// it, so its next `helper` or `sign_call` needs none. The first one
+    /// stays. A call that is not one for the card is signed without it.
     fn keep(&self, chain: &Value, given: Option<&str>) {
-        if given.is_some() && self.held().is_none() && chain.is_array() {
-            self.hold(chain.clone());
+        if given.is_none() || !chain.is_array() {
+            return;
+        }
+        if let Ok(mut card) = self.kept_card.lock() {
+            card.get_or_insert_with(|| chain.clone());
         }
     }
 
@@ -174,6 +196,17 @@ impl Guard {
     /// such as the live pass; `CheckCallOptions::default()` for nothing. Run
     /// the tool with exactly the request's `arguments`. Never panics.
     pub fn check_call(&self, request: &str, with: CheckCallOptions) -> Decision {
+        self.check_call_after(request, with, Before::default())
+    }
+
+    /// [`Self::check_call`], for a call that another guard of the same tool let
+    /// through a moment ago with this very credential.
+    pub(super) fn check_call_after(
+        &self,
+        request: &str,
+        with: CheckCallOptions,
+        before: Before,
+    ) -> Decision {
         let signed = parse_json_no_duplicates(request).unwrap_or(Value::Null);
         let read = crate::job::read_call(&signed);
         if let Some(refusal) = read.get("refusal") {
@@ -194,7 +227,7 @@ impl Guard {
         call.spiffe_binding = with.spiffe_binding;
         call.peer_certificate = with.peer_certificate;
         call.arguments = Some(asked["arguments"].clone());
-        self.check(&read["credential"].to_string(), &call)
+        self.check_after(&read["credential"].to_string(), &call, before)
     }
 }
 

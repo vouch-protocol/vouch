@@ -14,6 +14,7 @@
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 
+use crate::authority_state::parse_json_no_duplicates;
 use crate::error::{CoreError, Result};
 use crate::grant_chain::py_repr_str;
 use crate::jcs;
@@ -381,6 +382,9 @@ pub(crate) fn shown_resource(resource: &str) -> bool {
 ///
 /// `call` goes back to `step` exactly as it is. It may hold a `resourceError`,
 /// or an `amount` that is text: both mean that the call is refused.
+/// For a credential under a job card, `call` holds `takes` too, the names of
+/// the arguments the schema lists, and `takesAny`, whether the tool takes
+/// others or does not say: the job step holds the call to them.
 /// `arguments` is what the handler gets: the ones that were checked, with the
 /// tool's defaults filled in and without the credential.
 ///
@@ -495,7 +499,52 @@ pub(crate) fn tool_call_json(request: &Value) -> Result<Value> {
         Value::String(text) => text.clone(),
         other => other.to_string(),
     });
+    if names_a_job(credential.as_deref()) {
+        let schema = given("inputSchema");
+        let listed = schema
+            .and_then(|schema| schema.get("properties"))
+            .and_then(Value::as_object);
+        let names = listed.into_iter().flat_map(|listed| listed.keys());
+        let takes: Vec<&String> = names.filter(|n| *n != CREDENTIAL_ARG).collect();
+        call.insert("takes".into(), json!(takes));
+        call.insert("takesAny".into(), json!(takes_others(schema)));
+    }
     Ok(json!({ "credential": credential, "call": call, "arguments": arguments }))
+}
+
+/// Whether a tool takes arguments its schema's `properties` do not list: it
+/// says so, may say so somewhere else, or has no schema. `{}` as
+/// `additionalProperties` takes anything, as true does. Mirrors
+/// `what_it_takes` in vouch/guard/_resource.py.
+pub(crate) fn takes_others(schema: Option<&Value>) -> bool {
+    let Some(schema) = schema.and_then(Value::as_object) else {
+        return true;
+    };
+    let says = |name: &str| {
+        !matches!(
+            schema.get(name),
+            None | Some(Value::Null | Value::Bool(false))
+        )
+    };
+    [
+        "additionalProperties",
+        "patternProperties",
+        "$ref",
+        "allOf",
+        "anyOf",
+        "oneOf",
+    ]
+    .iter()
+    .any(|name| says(name))
+}
+
+/// Whether a credential says that it is for a call under a job card. Nothing
+/// is checked here: the guard does that.
+fn names_a_job(credential: Option<&str>) -> bool {
+    let read = credential.and_then(|text| parse_json_no_duplicates(text).ok());
+    read.as_ref()
+        .and_then(|c| c["credentialSubject"]["intent"]["resource"].as_str())
+        .is_some_and(|resource| crate::job::card_id_in(resource).is_some())
 }
 
 fn bad(text: &str) -> CoreError {

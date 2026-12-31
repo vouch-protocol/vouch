@@ -3,6 +3,8 @@
 //!
 //! [`AgentIdentity::call`] calls one tool on a guarded MCP server.
 //! [`sign_tools`] wraps functions so that each call is signed before it runs.
+//! Give either a helper made with [`AgentIdentity::helper`], and each call is
+//! signed under the job card it holds.
 //!
 //! ```
 //! use serde_json::{json, Value};
@@ -22,13 +24,16 @@
 //! # }
 //! ```
 
+use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::fmt;
+use std::rc::Rc;
 
 use serde_json::{json, Value};
 
 use super::fetch::rule;
-use super::{AgentIdentity, BoxError};
+use super::guard::Places;
+use super::{AgentIdentity, BoxError, CheckCallOptions, Guard};
 use crate::identity_store;
 
 /// A call that was not sent, or a function that was not run, and why.
@@ -60,6 +65,25 @@ impl fmt::Display for CallError {
 }
 
 impl std::error::Error for CallError {}
+
+/// Your function's own error, and that its call still counts.
+#[derive(Debug)]
+struct Counted {
+    said: String,
+    failed: BoxError,
+}
+
+impl fmt::Display for Counted {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{} ({})", self.failed, self.said)
+    }
+}
+
+impl std::error::Error for Counted {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        Some(&*self.failed)
+    }
+}
 
 fn not_sent(why: impl ToString) -> CallError {
     CallError::NotSent(why.to_string())
@@ -151,12 +175,17 @@ pub struct CallOptions<'a> {
     /// one your grant is for. It is never read from the server.
     pub target: Option<&'a str>,
     /// The grant, or grant chain, to sign under, as JSON text. Left out, it is
-    /// the one `VOUCH_GRANT` names.
+    /// the one the agent holds (a helper's), else the one `VOUCH_GRANT` names.
     pub parent_credential: Option<&'a str>,
     /// Sign each call with the identity's post-quantum key too. On by
     /// default; `false` signs with the Ed25519 key alone, for a key held
-    /// elsewhere or a server that opted out.
+    /// elsewhere or a server that opted out. Under a job card a call carries
+    /// the Ed25519 proof alone, as [`AgentIdentity::sign_call`] signs it: see
+    /// `post_quantum_under_card`.
     pub post_quantum: bool,
+    /// Sign a call under a job card with both keys too, for an agent whose
+    /// ML-DSA key the server's guard pins. Off by default. New in 5.1.0.
+    pub post_quantum_under_card: bool,
 }
 
 impl Default for CallOptions<'_> {
@@ -165,20 +194,39 @@ impl Default for CallOptions<'_> {
             target: None,
             parent_credential: None,
             post_quantum: true,
+            post_quantum_under_card: false,
         }
     }
 }
 
-/// The grant to sign under, the words that say which it is, and whether
+/// What the caller chose for the core's `postQuantum`: null when the options
+/// leave it to the core, which signs a call under a job card with Ed25519 alone.
+fn chosen(post_quantum: bool, under_card: bool) -> Value {
+    match (post_quantum, under_card) {
+        (false, _) => json!(false),
+        (true, true) => json!(true),
+        (true, false) => Value::Null,
+    }
+}
+
+/// The grant to sign a call of `action` under (the one given, else the one the
+/// agent holds, else the card it keeps when the call is one for that, else the
+/// one `VOUCH_GRANT` names), the words that say which it is, and whether
 /// `VOUCH_GRANT` named it.
 fn grant(
     agent: &AgentIdentity,
     given: Option<&str>,
+    action: &str,
+    target: Option<&str>,
 ) -> Result<(Option<Value>, &'static str, bool), String> {
     if let Some(text) = given {
         let parsed = crate::authority_state::parse_json_no_duplicates(text)
             .map_err(|_| "parent_credential is not valid JSON".to_string())?;
         return Ok((Some(parsed), " under the grant", false));
+    }
+    let call = json!({ "action": action, "target": target });
+    if let Some(held) = agent.held_card().or_else(|| agent.kept_for(&call)) {
+        return Ok((Some(held), " under the grant", false));
     }
     let mut answer =
         identity_store::rules_json_text(json!({"fn": "grant", "did": agent.did()}).to_string())
@@ -238,13 +286,19 @@ impl AgentIdentity {
                 "{tool} was not sent: an argument has no JSON form ({e})"
             ))
         })?;
-        let (parent, under, _) = grant(self, options.parent_credential)
-            .map_err(|why| not_sent(format!("{tool} was not sent: {why}")))?;
+        let (parent, under, _) = grant(
+            self,
+            options.parent_credential,
+            tool,
+            options.target.as_deref(),
+        )
+        .map_err(|why| not_sent(format!("{tool} was not sent: {why}")))?;
         let mut listed = false;
         let answer = loop {
             let answer = rule(json!({
                 "fn": "toolCall", "seen": session.seen, "tool": tool, "arguments": given,
                 "target": options.target, "parentCredential": parent, "listed": listed,
+                "postQuantum": chosen(options.post_quantum, options.post_quantum_under_card),
             }))
             .map_err(not_sent)?;
             if let Some(why) = answer["refusal"].as_str() {
@@ -258,6 +312,7 @@ impl AgentIdentity {
         };
 
         let sign = &answer["sign"];
+        let post_quantum = answer["postQuantum"] != false;
         let rounds = &answer["rounds"];
         let arguments = answer["arguments"].to_string();
         let mut round = 0u64;
@@ -278,7 +333,7 @@ impl AgentIdentity {
                 1 => format!("{tool} was not sent"),
                 _ => rounds["notSent"].as_str().unwrap_or_default().to_string(),
             };
-            let credential = issue(self, sign, parent.clone(), options.post_quantum)
+            let credential = issue(self, sign, parent.clone(), post_quantum)
                 .map_err(|e| not_sent(format!("{start}: it cannot be signed{under} ({e})")))?;
             let credential: Value = serde_json::from_str(&credential).map_err(not_sent)?;
             let result = (session.call_tool)(ToolRequest {
@@ -366,15 +421,26 @@ pub struct SignToolsOptions<'a> {
     /// The argument that holds what a call spends.
     pub amount: Option<&'a str>,
     /// The grant, or grant chain, to sign under, as JSON text. Left out, it is
-    /// the one `VOUCH_GRANT` names.
+    /// the one the agent holds (a helper's), else the one `VOUCH_GRANT` names.
+    /// Under a job card `resource` is not used: a call signs the hash of its
+    /// own arguments, and one the card does not allow does not run.
     pub parent_credential: Option<&'a str>,
     /// How long each credential lasts.
     pub valid_seconds: Option<i64>,
     /// Called with each credential before the function runs.
     pub on_signed: Option<&'a dyn Fn(&str)>,
     /// Sign each call with the identity's post-quantum key too. On by
-    /// default; `false` signs with the Ed25519 key alone.
+    /// default; `false` signs with the Ed25519 key alone. Under a job card a
+    /// call carries the Ed25519 proof alone: see `post_quantum_under_card`.
     pub post_quantum: bool,
+    /// Sign a call under a job card with both keys too, for an agent whose
+    /// ML-DSA key the guard pins. Off by default. New in 5.1.0.
+    pub post_quantum_under_card: bool,
+    /// A guard that checks each call under a job card right here, after it is
+    /// signed and before the function runs, so the card's limits hold for a
+    /// function in this process. Leave it out when a server with its own guard
+    /// checks the call: it would be counted twice. New in 5.1.0.
+    pub guard: Option<&'a Guard>,
 }
 
 impl Default for SignToolsOptions<'_> {
@@ -387,6 +453,8 @@ impl Default for SignToolsOptions<'_> {
             valid_seconds: None,
             on_signed: None,
             post_quantum: true,
+            post_quantum_under_card: false,
+            guard: None,
         }
     }
 }
@@ -399,38 +467,179 @@ pub struct SignedTool<'a> {
     options: SignToolsOptions<'a>,
 }
 
+/// A call that a guard here let through and counted, while its function runs.
+/// Another signed function inside it that makes the same call is that call: it
+/// runs with the same credential, a guard that checked it is not asked again,
+/// and another guard checks it without counting it twice in the same store. It
+/// is good for one call, so a second one counts, and so does a function that
+/// calls itself.
+struct Checked {
+    call: String,
+    credential: Option<String>,
+    went: Went,
+}
+
+/// What one call went through so far.
+#[derive(Clone, Default)]
+struct Went {
+    /// The signed functions and the guards that checked it: addresses,
+    /// compared and never read.
+    tools: Vec<*const ()>,
+    guards: Vec<(*const Guard, Places)>,
+    /// Why a guard refused it, for every function it went through.
+    refused: Rc<RefCell<Option<String>>>,
+}
+
+thread_local! {
+    /// The checked calls running on this thread, the outermost first.
+    static CHECKED: RefCell<Vec<Checked>> = const { RefCell::new(Vec::new()) };
+}
+
+/// The credential of `call`, and what it went through, when another signed
+/// function around `tool` had it checked and counted.
+fn handed_over(tool: *const (), call: &str) -> Option<(String, Went)> {
+    CHECKED.with_borrow_mut(|all| {
+        let mut around = all.iter_mut().rev();
+        around.find_map(|c| {
+            if c.call != call || c.went.tools.contains(&tool) {
+                return None;
+            }
+            Some((c.credential.take()?, c.went.clone()))
+        })
+    })
+}
+
+/// Takes the checked call away again when its function is done.
+struct Running;
+
+impl Running {
+    fn new(checked: Checked) -> Self {
+        CHECKED.with_borrow_mut(|all| all.push(checked));
+        Running
+    }
+}
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        CHECKED.with_borrow_mut(|all| all.pop());
+    }
+}
+
 impl SignedTool<'_> {
     /// Sign this call, then run the function. `arguments` is an object. A call
     /// that cannot be signed does not run.
     pub fn run(&self, arguments: &Value) -> Result<Value, CallError> {
         let name = &self.name;
         let cannot = |why: String| not_sent(format!("{name} was not run: {why}"));
-        let (parent, under, from_environment) =
-            grant(self.agent, self.options.parent_credential).map_err(cannot)?;
+        let (parent, under, from_environment) = grant(
+            self.agent,
+            self.options.parent_credential,
+            name,
+            self.options.target,
+        )
+        .map_err(cannot)?;
         let answer = rule(json!({
             "fn": "functionCall", "name": name, "arguments": arguments,
             "target": self.options.target, "resource": self.options.resource,
             "amount": self.options.amount, "parentCredential": parent,
             "grantFromEnvironment": from_environment,
             "validSeconds": self.options.valid_seconds,
+            "postQuantum":
+                chosen(self.options.post_quantum, self.options.post_quantum_under_card),
+            "guard": self.options.guard.is_some(),
         }))
         .map_err(cannot)?;
         if let Some(why) = answer["refusal"].as_str() {
             return Err(not_sent(why));
         }
-        let credential = issue(
-            self.agent,
-            &answer["sign"],
-            parent,
-            self.options.post_quantum,
-        )
-        .map_err(|e| cannot(format!("it cannot be signed{under} ({e})")))?;
-        if let Some(on_signed) = self.options.on_signed {
-            on_signed(&credential);
+        let mut same = answer["sign"].clone();
+        if let Some(same) = same.as_object_mut() {
+            // How long the credential lasts does not make it another call.
+            same.shift_remove("validSeconds");
         }
-        (self.tool)(&answer["arguments"], &credential).map_err(CallError::Failed)
+        let held = parent.as_ref().unwrap_or(&Value::Null);
+        let call = format!("{}{held}{same}", self.agent.did());
+        let tool = std::ptr::from_ref(self).cast::<()>();
+        let around = self.options.guard.and_then(|_| handed_over(tool, &call));
+        let counted = around.is_some();
+        let (credential, mut went) = match around {
+            Some(passed) => passed,
+            None => {
+                let signed = issue(
+                    self.agent,
+                    &answer["sign"],
+                    parent,
+                    answer["postQuantum"] != false,
+                )
+                .map_err(|e| cannot(format!("it cannot be signed{under} ({e})")))?;
+                if let Some(on_signed) = self.options.on_signed {
+                    on_signed(&signed);
+                }
+                (signed, Went::default())
+            }
+        };
+        let refused = went.refused.clone();
+        let mut running = None;
+        if let Some(guard) = self.options.guard {
+            let decision = if went.guards.iter().any(|(g, _)| std::ptr::eq(*g, guard)) {
+                None
+            } else {
+                let signed: Value = serde_json::from_str(&credential).map_err(not_sent)?;
+                let request = json!({
+                    "action": name, "arguments": answer["arguments"], "credential": signed,
+                });
+                let places: Vec<_> = went.guards.iter().map(|(_, places)| *places).collect();
+                Some(guard.check_call_after(
+                    &request.to_string(),
+                    CheckCallOptions::default(),
+                    guard.before(&places),
+                ))
+            };
+            if let Some(decision) = decision.filter(|d| !d.allowed) {
+                let detail = decision
+                    .detail
+                    .map(|d| format!(" ({d})"))
+                    .unwrap_or_default();
+                let reason = decision.reason.unwrap_or_default();
+                let still = if counted { STILL_COUNTS } else { "" };
+                let why =
+                    format!("{name} was not run: the guard refused it: {reason}{detail}{still}");
+                *refused.borrow_mut() = Some(why.clone());
+                return Err(not_sent(why));
+            }
+            went.tools.push(tool);
+            went.guards
+                .push((std::ptr::from_ref(guard), guard.places()));
+            running = Some(Running::new(Checked {
+                call,
+                credential: Some(credential.clone()),
+                went,
+            }));
+        }
+        let done = (self.tool)(&answer["arguments"], &credential);
+        drop(running);
+        // A function that a guard inside it refused this call gives no answer.
+        if let Some(why) = refused.borrow().as_ref() {
+            return Err(match done {
+                Ok(_) => not_sent(why),
+                Err(failed) => CallError::Failed(failed),
+            });
+        }
+        done.map_err(|failed| {
+            CallError::Failed(match answer["counted"].as_str() {
+                // The function around this one, which counted the call, says it.
+                Some(said) if !counted => Box::new(Counted {
+                    said: said.into(),
+                    failed,
+                }),
+                _ => failed,
+            })
+        })
     }
 }
+
+/// Said when a tool's second guard refuses a call that its first one counted.
+const STILL_COUNTS: &str = ". Another guard let it through first, so the call still counts";
 
 /// Wrap each function so that every call is signed by `agent` before it runs.
 pub fn sign_tools<'a>(

@@ -228,13 +228,16 @@ type CheckCallOptions struct {
 	SpiffeBinding any
 	// Transport is how the call came, for the trace span.
 	Transport string
+
+	// after is as GuardCall has it.
+	after *checkedCall
 }
 
 // guardCall is the call these options describe.
 func (o CheckCallOptions) guardCall() GuardCall {
 	return GuardCall{
 		Target: o.Target, Tier: o.Tier, Amount: o.Amount, LivePass: o.LivePass, SessionProof: o.SessionProof, PeerSpiffeID: o.PeerSpiffeID,
-		PeerRead: o.PeerRead, SpiffeBinding: o.SpiffeBinding, Transport: o.Transport,
+		PeerRead: o.PeerRead, SpiffeBinding: o.SpiffeBinding, Transport: o.Transport, after: o.after,
 	}
 }
 

@@ -358,6 +358,9 @@ type GuardCall struct {
 	// then runs on a call that is otherwise allowed, before the credential is
 	// marked used: a decision it returns is the answer instead.
 	then func(allowed GuardDecision) *GuardDecision
+	// after is this call as other guards of the same tool let it through a
+	// moment ago, with this very credential, or nil. Only SignTools sets it.
+	after *checkedCall
 	// What the log line shows in place of Resource: a text of the server's own
 	// (logResource), and the digest of the call's arguments, shown on a refused
 	// line as it is (logArgs).
@@ -367,6 +370,11 @@ type GuardCall struct {
 	// jobResource is the job call resource the credential claims for exactly
 	// these arguments, or "".
 	jobResource string
+	// takes is the names of the arguments the tool takes, nil when they are
+	// not known: a call under a job card is held to them. takesAny: the tool
+	// takes others too, or does not say.
+	takes    []string
+	takesAny bool
 }
 
 // PeerCheck is an extra check on who is calling, run after the credential
@@ -1186,7 +1194,7 @@ func (g *Guard) decideCall(raw any, call GuardCall) GuardDecision {
 				if !g.auditReady() {
 					return g.auditNotReady(shown)
 				}
-				if d, refused := g.markUsed(passport, ended, shown); refused {
+				if d, refused := g.markUsed(passport, ended, shown); refused && !(d.Reason == GuardReasonAlreadyUsed && call.after.marked(g)) {
 					return d
 				}
 				jobDone["marked"] = true
@@ -1202,7 +1210,11 @@ func (g *Guard) decideCall(raw any, call GuardCall) GuardDecision {
 				if !g.auditReady() {
 					return g.auditNotReady(shown)
 				}
-				jobDone["taken"] = g.jobTake(job, call, text)
+				taken := g.jobTake(job, call, text)
+				if taken["answer"] == "already_used" && call.after.counted(g) {
+					taken = map[string]any{"answer": "allowed"}
+				}
+				jobDone["taken"] = taken
 				counted, _ = job["check"].(map[string]any)
 			default:
 				break steps

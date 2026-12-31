@@ -564,9 +564,18 @@ public struct AgentIdentity {
     ) throws -> String {
         var what: [String: Any] = ["action": action, "target": target, "resource": resource, "delegatee": to]
         if let most = options.maxSpend { what["maxSpend"] = try AgentIdentity.number(most) }
+        // No guard can know the ML-DSA key of a helper, so a part of its card
+        // carries the Ed25519 proof alone.
+        var both = true
+        if (options.parentCredential ?? "").isEmpty, let card = held {
+            let answer = try Job.ask("job.forKeptCard", [
+                Json.Member("card", try JsonReader.read(card)), Json.Member("resource", .string(resource)),
+            ])
+            if case .bool(true)? = answer["forCard"] { both = false }
+        }
         return try made(
             what, validSeconds: options.validSeconds, reputationScore: options.reputationScore,
-            parentCredential: options.parentCredential, postQuantum: options.postQuantum)
+            parentCredential: options.parentCredential, postQuantum: options.postQuantumChosen ?? both)
     }
 
     // A whole number as a whole number, so the credential reads the same in every language.
@@ -831,16 +840,19 @@ public struct AgentIdentity {
     /// publishes for it, then send it. `arguments` is a JSON object. Returns the
     /// result of tools/call; a refusal by the server comes back the same way.
     /// A call that is not sent throws ``CallNotSent``. The call carries the
-    /// Ed25519 proof and the post-quantum proof.
+    /// Ed25519 proof and the post-quantum proof. Under a job card it carries the
+    /// Ed25519 proof alone, as `signCall` signs it. A grant given comes first,
+    /// then the one this identity holds, then the one VOUCH_GRANT names.
     public func call(_ session: McpSession, _ tool: String, arguments: String = "{}",
                      target: String? = nil, parentCredential: String? = nil) throws -> String {
         try callOnSession(session, tool, arguments: arguments, target: target, parentCredential: parentCredential,
-                          postQuantum: true)
+                          postQuantum: nil)
     }
 
     /// ``call(_:_:arguments:target:parentCredential:)``, with `postQuantum:
     /// false` to sign with the Ed25519 key alone, as an identity with no ML-DSA
-    /// key, or one whose key is held elsewhere, must.
+    /// key, or one whose key is held elsewhere, must. True signs with both,
+    /// under a job card too.
     public func call(_ session: McpSession, _ tool: String, arguments: String = "{}",
                      target: String? = nil, parentCredential: String? = nil,
                      postQuantum: Bool) throws -> String {
@@ -1004,18 +1016,25 @@ public struct DelegateOptions {
     /// this identity was made with, else the one VOUCH_GRANT names, if any.
     public var parentCredential: String?
     /// Sign the grant with the post-quantum keys too. True when left out.
-    /// False signs with the Ed25519 key alone.
-    public var postQuantum: Bool
+    /// False signs with the Ed25519 key alone. Left out, a part of the job card
+    /// this identity holds carries the Ed25519 proof alone. True asks for both
+    /// there too.
+    public var postQuantum: Bool {
+        get { postQuantumChosen ?? true }
+        set { postQuantumChosen = newValue }
+    }
+    // What the caller set, or nil when it is left out.
+    var postQuantumChosen: Bool?
 
     public init(
         maxSpend: Double? = nil, validSeconds: Int64? = nil, reputationScore: Int? = nil,
-        parentCredential: String? = nil, postQuantum: Bool = true
+        parentCredential: String? = nil, postQuantum: Bool? = nil
     ) {
         self.maxSpend = maxSpend
         self.validSeconds = validSeconds
         self.reputationScore = reputationScore
         self.parentCredential = parentCredential
-        self.postQuantum = postQuantum
+        self.postQuantumChosen = postQuantum
     }
 }
 

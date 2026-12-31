@@ -190,6 +190,23 @@ Decision d = gate.checkCall(request);                                  // run th
 - `signCall` refuses a tool that is not on the card or not in the helper's grant, before anything is signed. `checkCall` refuses a request whose arguments were changed after signing, and never throws.
 - `issueReplica` gives back the copy as an `AgentIdentity` (the entry's key) with its grant (the value). The copy remembers its grant, so it signs with no parent credential.
 
+### A helper with wrapped tools (new in 5.1.0)
+
+Wrap your own functions once with `VouchTools.signTools`, and give it the helper. Each call is signed under the card the helper holds, and says exactly which arguments it is for:
+
+```java
+Map<String, Function<String, String>> tools = VouchTools.signTools(helper,
+        Map.of("crm_lookup", (arguments, credential) -> lookUp(arguments)),   // your function
+        new VouchTools.SignToolsOptions().guard(gate));
+String customer = tools.get("crm_lookup").apply("{\"customer_id\":\"C1\"}");
+```
+
+`helper.call(session, "crm_lookup", arguments)` does the same for a tool on a guarded MCP server.
+
+A call the card does not allow, or outside the helper's own grant, is not signed and does not run. Each call carries the signatures that `signCall` gives it. Use `.postQuantum(true)` to send both. A grant you pass in (`parentCredential`) is used first, then the one the helper holds, then the one `VOUCH_GRANT` names. With `guard`, the guard checks and counts each call before the function runs. Leave it out when the tool's server has a guard of its own, or the call is counted twice. A tool with a guard inside another one with a guard: the same guard checks and counts the call once, and two different guards both check it, so the tool runs only when both say yes. Guards that share a job store count the call once, and guards with a store each count it in each.
+
+The tool runs with exactly the arguments that were signed. When a server lists what a tool takes, a call with an argument the tool does not take is refused. When the card's line goes by an argument, a tool that takes any argument gets only the ones it lists. One that lists none gets the ones that line names. A function you give a `guard` here is such a tool. A lead keeps the job card it made a helper under, and signs everything under it. A call outside the card does not run. To sign an ordinary call, load the lead again and use that one: it holds no card. A replica's tools sign under the replica's grant, and a call outside that grant does not run. Handing on a part of the card (`delegate`) gives back the whole chain, for the other agent to sign with. When a call the guard counted then fails, the error or the log says that it still counts.
+
 ## Stop an agent from code (new in 5.0.0)
 
 Something went wrong with an agent, and you want it out now. A guard can stop it for you, and let it in again later.

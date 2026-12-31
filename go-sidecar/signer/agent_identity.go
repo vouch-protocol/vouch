@@ -39,7 +39,7 @@ type AgentIdentity struct {
 	held map[string]any
 	// chain is the grant chain this identity works under (root first), when
 	// it was made by Helper or IssueReplica, or was given its job card once:
-	// Sign, Delegate, Helper and SignCall use it when no grant is given.
+	// whatever it signs is under it when no grant is given.
 	// chainMu guards it, as one identity may sign from many goroutines.
 	chainMu sync.Mutex
 	chain   []map[string]any
@@ -375,8 +375,10 @@ type DelegateOptions struct {
 	// IssueReplica), else the grant VOUCH_GRANT names, when there is one.
 	ParentChain []map[string]any
 	// PostQuantum says whether the grant carries the post-quantum proofs
-	// too. nil, the default, means yes; Bool(false) signs it with the
-	// Ed25519 key alone (as SignOptions.PostQuantum).
+	// too. nil, the default, means yes, but for a part of the job card this
+	// agent holds, which is signed with the Ed25519 key alone. Bool(true)
+	// asks for both there too, and Bool(false) signs with the Ed25519 key
+	// alone (as SignOptions.PostQuantum).
 	PostQuantum *bool
 }
 
@@ -394,6 +396,16 @@ func (a *AgentIdentity) Delegate(opts DelegateOptions) ([]map[string]any, error)
 	}
 	if opts.ParentChain == nil {
 		opts.ParentChain = a.heldOwn()
+		if opts.ParentChain != nil && opts.PostQuantum == nil {
+			// No guard can know the ML-DSA key of a helper.
+			answer, err := jobRule("job.forKeptCard", map[string]any{"card": opts.ParentChain, "resource": opts.Resource})
+			if err != nil {
+				return nil, err
+			}
+			if answer["forCard"] == true {
+				opts.PostQuantum = Bool(false)
+			}
+		}
 	}
 	intent := map[string]any{"action": opts.Action, "target": opts.Target, "resource": opts.Resource, "delegatee": opts.To}
 	if opts.MaxSpend != nil {

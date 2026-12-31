@@ -63,12 +63,15 @@ type CallOptions struct {
 	// it is the one your grant is for. It is never read from the server.
 	Target string
 	// ParentChain is the grant chain to sign under, root first (one grant is a
-	// chain of one). Left out, it is the grant VOUCH_GRANT names.
+	// chain of one). Left out, it is the one the agent holds (a helper's), else
+	// the grant VOUCH_GRANT names.
 	ParentChain []map[string]any
 	// PostQuantum says whether each call carries the post-quantum proof too.
 	// nil, the default, means yes: the Ed25519 proof plus the ML-DSA proof.
 	// An identity with no ML-DSA key then refuses and says how to add one.
-	// Bool(false) signs with the Ed25519 key alone.
+	// Under a job card nil means the Ed25519 proof alone, as SignCall signs it.
+	// Bool(true) asks for both there too, and Bool(false) signs with the
+	// Ed25519 key alone.
 	PostQuantum *bool
 }
 
@@ -192,6 +195,15 @@ func (a *AgentIdentity) grantUnder(given []map[string]any) ([]map[string]any, st
 	return chain, " under the grant " + grantEnv + " names", os.Getenv(grantEnv) != "", nil
 }
 
+// proofsFor is the PostQuantum option a call is signed with: the core's no for
+// a call under a job card, else what the caller chose.
+func proofsFor(answer map[string]json.RawMessage, chosen *bool) *bool {
+	if string(answer["postQuantum"]) == "false" {
+		return Bool(false)
+	}
+	return chosen
+}
+
 // signRequest signs the core's "sign" object with this identity.
 func (a *AgentIdentity) signRequest(sign map[string]json.RawMessage, chain []map[string]any, postQuantum *bool) (map[string]any, error) {
 	intent := map[string]any{}
@@ -252,7 +264,7 @@ func (a *AgentIdentity) Call(ctx context.Context, session *McpSession, tool stri
 
 	var answer map[string]json.RawMessage
 	for listed := false; ; listed = true {
-		request := map[string]any{"fn": "toolCall", "tool": tool, "arguments": json.RawMessage(given), "listed": listed}
+		request := map[string]any{"fn": "toolCall", "tool": tool, "arguments": json.RawMessage(given), "listed": listed, "postQuantum": opts.PostQuantum}
 		if session.seen != "" {
 			request["seen"] = session.seen
 		}
@@ -286,6 +298,7 @@ func (a *AgentIdentity) Call(ctx context.Context, session *McpSession, tool stri
 	if json.Unmarshal(answer["sign"], &sign) != nil || json.Unmarshal(answer["rounds"], &rounds) != nil {
 		return nil, notSent("the core gave an answer that cannot be read")
 	}
+	postQuantum := proofsFor(answer, opts.PostQuantum)
 	var responses json.RawMessage
 	state := ""
 	withoutAnswers := 0
@@ -300,7 +313,7 @@ func (a *AgentIdentity) Call(ctx context.Context, session *McpSession, tool stri
 		if round > 1 {
 			start = rounds.NotSent
 		}
-		credential, err := a.signRequest(sign, chain, opts.PostQuantum)
+		credential, err := a.signRequest(sign, chain, postQuantum)
 		if err != nil {
 			return nil, &CallNotSent{Why: fmt.Sprintf("%s: it cannot be signed%s (%v)", start, under, err)}
 		}

@@ -46,6 +46,8 @@ mod guard;
 mod identity;
 mod job;
 pub mod job_store;
+#[cfg(test)]
+mod job_tools_tests;
 mod peer;
 mod policy;
 mod replay;

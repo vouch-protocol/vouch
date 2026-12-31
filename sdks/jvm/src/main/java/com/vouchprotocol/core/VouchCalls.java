@@ -29,6 +29,11 @@ final class VouchCalls {
         JsonReader.objectStrict(arguments);
     }
 
+    // The core's own answer: does this call carry both proofs?
+    static boolean postQuantum(Map<String, Object> answer) {
+        return !Boolean.FALSE.equals(answer.get("postQuantum"));
+    }
+
     // Sign the core's "sign" object. The grant VOUCH_GRANT names is read where
     // every credential is made, so only a grant the caller named goes in.
     @SuppressWarnings("unchecked")
@@ -48,7 +53,7 @@ final class VouchCalls {
 
     @SuppressWarnings("unchecked")
     static String call(AgentIdentity agent, McpSession session, String tool, String arguments, String target,
-            String parentCredential, boolean postQuantum) {
+            String parentCredential, Boolean postQuantum) {
         java.util.Objects.requireNonNull(session, "session");
         if (tool == null || tool.isEmpty()) {
             throw new IllegalArgumentException("call() takes the tool's name as text, such as \"read_customer\"");
@@ -59,20 +64,18 @@ final class VouchCalls {
         } catch (IllegalArgumentException e) {
             throw new CallNotSentException(notSent + "an argument has no JSON form (" + e.getMessage() + ")");
         }
-        Object parent;
+        AgentIdentity.GrantUnder grant;
         try {
-            parent = agent.grantUnder(parentCredential);
+            grant = agent.grantUnder(parentCredential);
         } catch (AgentIdentity.AgentIdentityException e) {
             throw new CallNotSentException(notSent + e.getMessage());
         }
-        boolean named = agent.named(parentCredential);
-        String under = parent == null ? ""
-                : named ? " under the grant" : " under the grant VOUCH_GRANT names";
         synchronized (session) {
             Map<String, Object> answer;
             for (boolean listed = false;; listed = true) {
                 Map<String, Object> ask = request("fn", "toolCall", "tool", tool, "listed", listed, "seen",
-                        session.seen, "target", target, "parentCredential", parent);
+                        session.seen, "target", target, "parentCredential", grant.parent);
+                ask.put("postQuantum", postQuantum);
                 try {
                     answer = AgentIdentity.coreRule(splice(ask, "arguments", arguments));
                 } catch (AgentIdentity.AgentIdentityException e) {
@@ -96,9 +99,10 @@ final class VouchCalls {
                 String start = round == 1 ? tool + " was not sent" : (String) rounds.get("notSent");
                 String credential;
                 try {
-                    credential = sign(agent, answer.get("sign"), named ? parentCredential : null, postQuantum);
+                    credential = sign(agent, answer.get("sign"), parentCredential,
+                            postQuantum(answer));
                 } catch (AgentIdentity.AgentIdentityException e) {
-                    throw new CallNotSentException(start + ": it cannot be signed" + under + " (" + e.getMessage() + ")");
+                    throw new CallNotSentException(start + ": it cannot be signed" + grant.words + " (" + e.getMessage() + ")");
                 }
                 String meta = "{\"com.vouch-protocol/credential\":" + credential + "}";
                 String result = session.callTool.apply(

@@ -1155,3 +1155,22 @@ A card counted at a vitals service needs two things with each call: that card's 
 Guards on several servers count one card at the vitals service it names (`vouch vitals --counter`). Include `vouch_job_vitals.hpp` and give each guard the counter there: `guard_options.job_store = std::make_shared<vouch::job::VitalsJobStore>("http://127.0.0.1:8088", vitals_did, store_id)`, where `store_id` is the card's `countedAt.store`, or the vitals DID when the card names `countedAt.vitals`. The guard sends each signed call to the vitals service, which checks it again, counts it and signs its answer. The guard believes only that service's answer to that very call, and asks once more, right before it allows the call, whether the job was stopped. Plain http goes only to this machine; use https for any other. When the counter cannot be reached, every call under the card is refused. A call can use a slot and still be refused, when its answer comes too late or the job was stopped in between, so a limit is never passed.
 
 When the owner's key has an ML-DSA part, as `AgentIdentity::create` makes it, the card, the yes and the stop carry two signatures, Ed25519 and ML-DSA-44. The guard checks both.
+
+### A helper with wrapped tools (new in 5.1.0)
+
+Wrap your own functions once with `vouch::sign_tools`, and give it the helper. Each call is signed under the card the helper holds, and says exactly which arguments it is for. Include `vouch_call.hpp`.
+
+```cpp
+auto tools = vouch::sign_tools(helper, {
+    {"crm_lookup", [&](const std::string& arguments, const std::string& credential) {
+       return look_up(arguments, credential);  // your function: send both to the tool's server
+     }},
+});
+std::string customer = tools.at("crm_lookup")(R"({"customer_id": "C1"})");
+```
+
+`helper.call(session, "crm_lookup", arguments)` does the same for a tool on a guarded MCP server.
+
+A call the card does not allow, or outside the helper's own grant, is not signed and does not run. Each call carries the signatures that `sign_call` gives it. Set `post_quantum = true` to send both. A grant you pass in (`parent_credential`) is used first, then the one the helper holds, then the one `VOUCH_GRANT` names. The server gives its guard the name, the arguments and the credential as one request, as `check_call` above takes it.
+
+The tool runs with exactly the arguments that were signed. When a server lists what a tool takes, a call with an argument the tool does not take is refused. When the card's line goes by an argument, a tool that takes any argument gets only the ones it lists. One that lists none gets the ones that line names. A lead keeps the job card it made a helper under, and its wrapped tools and MCP calls sign the calls the card names under it. Its other tool calls are signed as before, as ordinary calls. `sign` and `delegate` stay under the card. A replica of a helper signs under the card too. The tools of a replica with no card sign ordinary calls: pass its grant as `parent_credential` to sign them under it. Handing on a part of the card (`delegate`) gives back the whole chain, for the other agent to sign with.

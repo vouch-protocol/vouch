@@ -139,7 +139,7 @@ public final class AgentIdentity {
         private Integer validSeconds;
         private Integer reputationScore;
         private String parentCredential;
-        private boolean postQuantum = true;
+        private Boolean postQuantum;
 
         /** The most one action under the grant may spend. */
         public DelegateOptions maxSpend(Number value) {
@@ -163,7 +163,11 @@ public final class AgentIdentity {
             return this;
         }
 
-        /** Sign the grant with the post-quantum keys too. Default: true. False signs with the Ed25519 key alone. */
+        /**
+         * Sign the grant with the post-quantum keys too. Default: true. False signs with the Ed25519 key
+         * alone. Left out, a part of the job card this identity holds carries the Ed25519 proof alone.
+         * True asks for both there too.
+         */
         public DelegateOptions postQuantum(boolean value) {
             postQuantum = value;
             return this;
@@ -408,22 +412,9 @@ public final class AgentIdentity {
     private Map<String, Object> extra = new LinkedHashMap<>();
     private Function<byte[], byte[]> backend;
     // The grant chain this identity works under (root first), when it was
-    // made by helper or as a replica; null otherwise.
+    // made by helper or as a replica, or was given its job card once; null
+    // otherwise.
     private volatile List<Object> held;
-
-    // The grant (or chain) to sign under, as JSON: the one given, else the
-    // chain this identity was made with, else null (then VOUCH_GRANT).
-    final String under(String given) {
-        if (given != null && !given.isEmpty()) return given;
-        List<Object> chain = held;
-        return chain == null ? null : GuardNative.write(chain);
-    }
-
-    // True when the grant to sign under is one the code gave, or the chain
-    // this identity was made with, rather than the one VOUCH_GRANT names.
-    final boolean named(String given) {
-        return (given != null && !given.isEmpty()) || held != null;
-    }
 
     // One call of the core; a refusal is thrown.
     private static Map<String, Object> call(java.util.function.BiFunction<String, PointerByReference, Pointer> run,
@@ -471,12 +462,28 @@ public final class AgentIdentity {
         return store(request);
     }
 
-    // The grant to sign under, or null: the one given, else the chain this
-    // identity was made with, else the one VOUCH_GRANT names.
-    final Object grantUnder(String given) {
-        String chosen = under(given);
-        if (chosen != null) return grantOf(chosen);
-        return store(request("fn", "grant", "did", did)).get("parentCredential");
+    // A grant to sign under, or null, the words that say which it is, and
+    // whether it is the one VOUCH_GRANT names.
+    static final class GrantUnder {
+        final Object parent;
+        final boolean fromEnvironment;
+        final String words;
+
+        GrantUnder(Object parent, boolean fromEnvironment) {
+            this.parent = parent;
+            this.fromEnvironment = fromEnvironment;
+            words = parent == null ? ""
+                    : fromEnvironment ? " under the grant VOUCH_GRANT names" : " under the grant";
+        }
+    }
+
+    // The grant to sign under: the one given, else the chain this identity
+    // holds, else the one VOUCH_GRANT names.
+    final GrantUnder grantUnder(String given) {
+        if (given != null && !given.isEmpty()) return new GrantUnder(grantOf(given), false);
+        if (held != null) return new GrantUnder(held, false);
+        Object parent = store(request("fn", "grant", "did", did)).get("parentCredential");
+        return new GrantUnder(parent, parent != null);
     }
 
     /**
@@ -484,12 +491,13 @@ public final class AgentIdentity {
      * publishes for it, then send it. {@code arguments} is a JSON object. What
      * comes back is the result of tools/call; a refusal by the server comes
      * back the same way. The call carries the Ed25519 proof and the
-     * post-quantum proof.
+     * post-quantum proof. Under a job card it carries the Ed25519 proof alone,
+     * as {@code signCall} signs it.
      *
      * @throws CallNotSentException the call was not sent
      */
     public final String call(McpSession session, String tool, String arguments) {
-        return VouchCalls.call(this, session, tool, arguments, null, null, true);
+        return VouchCalls.call(this, session, tool, arguments, null, null, null);
     }
 
     /**
@@ -498,17 +506,19 @@ public final class AgentIdentity {
      * @param target the name the server's policy checks calls against, or null
      *     for the one your grant is for
      * @param parentCredential the grant, or grant chain, to sign under, as
-     *     JSON, or null for the one VOUCH_GRANT names
+     *     JSON, or null for the one this identity holds (a helper's), else the
+     *     one VOUCH_GRANT names
      */
     public final String call(McpSession session, String tool, String arguments, String target,
             String parentCredential) {
-        return VouchCalls.call(this, session, tool, arguments, target, parentCredential, true);
+        return VouchCalls.call(this, session, tool, arguments, target, parentCredential, null);
     }
 
     /**
      * {@link #call(McpSession, String, String, String, String)}, with
      * {@code postQuantum} false to sign with the Ed25519 key alone, as an
      * identity with no ML-DSA key, or one whose key is held elsewhere, must.
+     * True signs with both, under a job card too.
      */
     public final String call(McpSession session, String tool, String arguments, String target,
             String parentCredential, boolean postQuantum) {
@@ -757,7 +767,8 @@ public final class AgentIdentity {
     /**
      * Give another agent ({@code to}, its DID) a permission: this action, at this
      * service, on this and what is under it. Returns the grant, or under
-     * VOUCH_GRANT the whole chain, ready to hand on.
+     * VOUCH_GRANT or the chain this identity holds ({@link #helper}) the whole
+     * chain, ready to hand on.
      */
     public final String delegate(String to, String action, String target, String resource) {
         return delegate(to, action, target, resource, new DelegateOptions());
@@ -768,8 +779,14 @@ public final class AgentIdentity {
         Map<String, Object> what = intent(action, target, resource);
         what.put("delegatee", to);
         if (options.maxSpend != null) what.put("maxSpend", number(options.maxSpend));
+        // No guard can know the ML-DSA key of a helper, so a part of its card
+        // carries the Ed25519 proof alone.
+        List<Object> card = held;
+        boolean named = options.parentCredential != null && !options.parentCredential.isEmpty();
+        boolean onCard = !named && card != null && Boolean.TRUE.equals(
+                Job.ask("job.forKeptCard", "card", card, "resource", resource).get("forCard"));
         return made(what, options.validSeconds, options.reputationScore, options.parentCredential,
-                options.postQuantum);
+                options.postQuantum != null ? options.postQuantum : !onCard);
     }
 
     /**
@@ -1029,16 +1046,14 @@ public final class AgentIdentity {
     }
 
     private String signing(Map<String, Object> what, Integer validSeconds, Integer reputationScore,
-            String chosen, boolean postQuantum) {
-        String parentCredential = under(chosen);
+            String parentCredential, boolean postQuantum) {
         what.put("defaultValidSeconds", (long) defaultExpirySeconds);
         if (validSeconds != null) what.put("validSeconds", (long) validSeconds);
         if (reputationScore != null) what.put("reputationScore", (long) reputationScore);
         boolean grant = what.containsKey("delegatee");
         boolean given = parentCredential != null && !parentCredential.isEmpty();
-        Object parent = given
-                ? grantOf(parentCredential)
-                : store(request("fn", "grant", "did", did)).get("parentCredential");
+        Object parent = given ? grantOf(parentCredential) : held;
+        if (parent == null) parent = store(request("fn", "grant", "did", did)).get("parentCredential");
         if (parent != null) what.put("parentCredential", parent);
         Object credential;
         if (backend != null) {

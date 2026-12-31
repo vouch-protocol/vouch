@@ -60,29 +60,44 @@ public struct SignToolsOptions {
     /// target, url, endpoint, to, host and service that is text, else agent:tool-call.
     public var target: String?
     /// A template for the resource. Left out, it is the first of the arguments resource, path, id,
-    /// invoice_id, query and table that is not null, else the function's name.
+    /// invoice_id, query and table that is not null, else the function's name. It is not used under a
+    /// job card: a call there signs the hash of its own arguments.
     public var resource: String?
     /// The argument that holds what a call spends.
     public var amount: String?
+    /// The grant, or grant chain, to sign under, as JSON. Left out, it is the one the agent holds (a
+    /// helper's), else the one VOUCH_GRANT names. A call the job card does not allow does not run.
     public var parentCredential: String?
     public var validSeconds: Int?
     /// Called with each credential and tool name before the function runs.
     public var onSigned: ((String, String) -> Void)?
     /// Sign each call with the post-quantum keys too. Default: true. False
     /// signs with the Ed25519 key alone, as an identity with no ML-DSA key, or
-    /// one whose key is held elsewhere, must.
-    public var postQuantum: Bool
+    /// one whose key is held elsewhere, must. Left out, a call under a job card
+    /// carries the Ed25519 proof alone, as `signCall` signs it. True asks for
+    /// both there too.
+    public var postQuantum: Bool {
+        get { postQuantumChosen ?? true }
+        set { postQuantumChosen = newValue }
+    }
+    // What the caller set, or nil when it is left to the core.
+    var postQuantumChosen: Bool?
+    /// A guard that checks each call under a job card right here, after it is
+    /// signed and before the function runs, so the card's limits hold for a
+    /// function in this process. Leave it out when a server with its own guard
+    /// checks the call: it would be counted twice. New in 5.1.0.
+    public var `guard`: Guard?
 
     public init(target: String? = nil, resource: String? = nil, amount: String? = nil,
                 parentCredential: String? = nil, validSeconds: Int? = nil,
-                onSigned: ((String, String) -> Void)? = nil, postQuantum: Bool = true) {
+                onSigned: ((String, String) -> Void)? = nil, postQuantum: Bool? = nil) {
         self.target = target
         self.resource = resource
         self.amount = amount
         self.parentCredential = parentCredential
         self.validSeconds = validSeconds
         self.onSigned = onSigned
-        self.postQuantum = postQuantum
+        self.postQuantumChosen = postQuantum
     }
 }
 
@@ -117,6 +132,62 @@ private func count(_ value: Json?) -> Int {
     return 0
 }
 
+// The core's own answer: does this call carry both proofs?
+private func signsBoth(_ answer: Json) -> Bool {
+    if case .bool(false)? = answer["postQuantum"] { return false }
+    return true
+}
+
+// Which signed function this is.
+private final class SignedFunction {}
+
+// What one call went through so far, on its own thread: the signed functions,
+// the guards that let it through, and the refusal of one that did not.
+private final class Passage {
+    var tools: [SignedFunction] = []
+    var guards: [Guard] = []
+    var refused: SigningRefused?
+}
+
+// A call that a guard here let through and counted, while its function runs.
+// Another signed function inside it that makes the same call is that call: it
+// runs with the same credential, a guard that checked it is not asked again, and
+// another guard checks it without counting it twice in the same store. It is
+// good for one call, so a second one counts, and so does a function that calls
+// itself. It is kept for the thread the function runs on.
+private final class CheckedCall {
+    private let call: String
+    let outer: CheckedCall?
+    var credential: String?
+    private(set) var went = Passage()
+
+    init(_ call: String, _ outer: CheckedCall?) {
+        self.call = call
+        self.outer = outer
+    }
+
+    static var current: CheckedCall? {
+        get { Thread.current.threadDictionary["org.vouch-protocol.checked-call"] as? CheckedCall }
+        set { Thread.current.threadDictionary["org.vouch-protocol.checked-call"] = newValue }
+    }
+
+    // The credential of this call when another signed function around this one had
+    // it checked and counted.
+    func handedOver(_ tool: SignedFunction) -> String? {
+        var each = outer
+        while let around = each {
+            if around.call == call, !around.went.tools.contains(where: { $0 === tool }),
+                let passed = around.credential {
+                around.credential = nil
+                went = around.went
+                return passed
+            }
+            each = around.outer
+        }
+        return nil
+    }
+}
+
 private struct Grant {
     let parent: Json?
     let under: String
@@ -131,6 +202,9 @@ extension AgentIdentity {
             }
             return Grant(parent: parent, under: " under the grant", named: true)
         }
+        if let held = held {
+            return Grant(parent: try JsonReader.read(held), under: " under the grant", named: true)
+        }
         let found = try coreStore([Json.Member("fn", .string("grant")), Json.Member("did", .string(did))])
         guard let parent = found["parentCredential"], !parent.isNull else {
             return Grant(parent: nil, under: "", named: false)
@@ -138,8 +212,9 @@ extension AgentIdentity {
         return Grant(parent: parent, under: " under the grant VOUCH_GRANT names", named: false)
     }
 
-    // Sign the core's "sign" object. The grant VOUCH_GRANT names is read where
-    // every credential is made, so only a grant the caller named goes in.
+    // Sign the core's "sign" object. The grant held and the one VOUCH_GRANT names
+    // are read where every credential is made, so only a grant the caller named
+    // goes in.
     private func signCall(_ sign: Json, _ parentCredential: String?, postQuantum: Bool) throws -> String {
         let kept = (sign.members ?? []).filter {
             ["action", "target", "resource", "amount"].contains($0.name) && !$0.value.isNull
@@ -152,7 +227,7 @@ extension AgentIdentity {
     }
 
     func callOnSession(_ session: McpSession, _ tool: String, arguments: String,
-                       target: String?, parentCredential: String?, postQuantum: Bool) throws -> String {
+                       target: String?, parentCredential: String?, postQuantum: Bool?) throws -> String {
         let notSent = "\(tool) was not sent: "
         if tool.isEmpty { throw CallNotSent(message: "call() takes the tool's name as text, such as \"read_customer\"") }
         guard let sentArguments = readObject(arguments) else {
@@ -172,6 +247,7 @@ extension AgentIdentity {
             var request: [Json.Member] = [
                 Json.Member("fn", .string("toolCall")), Json.Member("tool", .string(tool)),
                 Json.Member("arguments", sentArguments), Json.Member("listed", .bool(listed)),
+                Json.Member("postQuantum", postQuantum.map { .bool($0) } ?? .null),
             ]
             request += optional("seen", session.seen) + optional("target", target)
             if let parent = grant.parent { request.append(Json.Member("parentCredential", parent)) }
@@ -201,7 +277,7 @@ extension AgentIdentity {
             let start = round == 1 ? "\(tool) was not sent" : rounds["notSent"]?.string ?? "\(tool) was not sent"
             let credential: String
             do {
-                credential = try signCall(sign, grant.named ? parentCredential : nil, postQuantum: postQuantum)
+                credential = try signCall(sign, parentCredential, postQuantum: signsBoth(answer))
             } catch {
                 throw CallNotSent(message: "\(start): it cannot be signed\(grant.under) (\(said(error)))")
             }
@@ -251,7 +327,8 @@ extension AgentIdentity {
     }
 
     fileprivate func runSigned(_ name: String, _ run: (String, String) throws -> String,
-                               _ options: SignToolsOptions, _ arguments: String) throws -> String {
+                               _ options: SignToolsOptions, _ arguments: String,
+                               _ tool: SignedFunction) throws -> String {
         let cannot = "\(name) was not run: "
         guard let given = readObject(arguments) else {
             throw SigningRefused(message: cannot + "an argument has no JSON form (expected a JSON object)")
@@ -264,6 +341,8 @@ extension AgentIdentity {
                 Json.Member("fn", .string("functionCall")), Json.Member("name", .string(name)),
                 Json.Member("arguments", given),
                 Json.Member("grantFromEnvironment", .bool(grant.parent != nil && !grant.named)),
+                Json.Member("postQuantum", options.postQuantumChosen.map { .bool($0) } ?? .null),
+                Json.Member("guard", .bool(options.guard != nil)),
             ]
             request += optional("target", options.target) + optional("resource", options.resource)
             request += optional("amount", options.amount)
@@ -279,15 +358,58 @@ extension AgentIdentity {
         guard let sign = answer["sign"], let sent = answer["arguments"]?.text else {
             throw SigningRefused(message: cannot + "the core gave nothing to sign")
         }
+        var call: CheckedCall?
+        var passed: String?
+        if options.guard != nil {
+            // How long the credential lasts does not make it another call.
+            let same = Json.object((sign.members ?? []).filter { $0.name != "validSeconds" }).text
+            let made = CheckedCall(did + (grant.parent?.text ?? "") + same, CheckedCall.current)
+            passed = made.handedOver(tool)
+            call = made
+        }
+        let counted = passed != nil
         let credential: String
         do {
-            credential = try signCall(sign, grant.named ? options.parentCredential : nil,
-                                      postQuantum: options.postQuantum)
+            credential = try passed ?? signCall(sign, options.parentCredential, postQuantum: signsBoth(answer))
         } catch {
             throw SigningRefused(message: cannot + "it cannot be signed\(grant.under) (\(said(error)))")
         }
-        options.onSigned?(credential, name)
-        return try run(sent, credential)
+        if !counted { options.onSigned?(credential, name) }
+        if let here = options.guard, let went = call?.went, !went.guards.contains(where: { $0 === here }) {
+            let request = "{\"action\":\(Json.string(name).text),\"arguments\":\(sent),\"credential\":\(credential)}"
+            let decision = here.checkCall(request, after: went.guards)
+            if !decision.allowed {
+                let detail = decision.detail.map { " (\($0))" } ?? ""
+                let still = counted ? ". Another guard let it through first, so the call still counts" : ""
+                let refusal = SigningRefused(
+                    message: cannot + "the guard refused it: \(decision.reason ?? "")\(detail)\(still)")
+                went.refused = refusal
+                throw refusal
+            }
+        }
+        guard let checked = call, let here = options.guard else { return try run(sent, credential) }
+        checked.went.tools.append(tool)
+        if !checked.went.guards.contains(where: { $0 === here }) { checked.went.guards.append(here) }
+        checked.credential = credential
+        CheckedCall.current = checked
+        defer {
+            checked.credential = nil
+            CheckedCall.current = checked.outer
+        }
+        let result: String
+        do {
+            result = try run(sent, credential)
+        } catch {
+            // The function's own error goes on. The log says that the call still counts.
+            // A function around this one, which counted the call, says it.
+            if !counted, checked.went.refused == nil, let said = answer["counted"]?.string {
+                FileHandle.standardError.write(Data(("Vouch Protocol: " + said + "\n").utf8))
+            }
+            throw error
+        }
+        // A function that a guard inside it refused this call gives no answer.
+        if let refusal = checked.went.refused { throw refusal }
+        return result
     }
 }
 
@@ -303,7 +425,8 @@ public extension VouchTools {
     ) -> [String: (String) throws -> String] {
         var signed: [String: (String) throws -> String] = [:]
         for (name, run) in tools {
-            signed[name] = { arguments in try agent.runSigned(name, run, options, arguments) }
+            let tool = SignedFunction()
+            signed[name] = { arguments in try agent.runSigned(name, run, options, arguments, tool) }
         }
         return signed
     }
