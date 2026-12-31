@@ -28,7 +28,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
-from vouch import timefmt
+from vouch import _steady_math, timefmt
 from vouch.profiles.pacing._common import (
     finite_non_negative,
     PacingError,
@@ -408,7 +408,7 @@ def effective_standing(
         return 0.0
     if elapsed == 0:
         return float(initial_standing)
-    return float(initial_standing) * math.exp(-float(pace_lambda) * elapsed)
+    return float(initial_standing) * _steady_math.exp(-float(pace_lambda) * elapsed)
 
 
 def permitted_classes(standing: float, thresholds: Optional[Dict[str, float]] = None) -> List[str]:
@@ -437,4 +437,4 @@ def half_life_seconds(pace_lambda: float) -> float:
     """How long a grant takes to lose half its standing at this rate."""
     if pace_lambda <= 0:
         return float("inf")
-    return math.log(2.0) / float(pace_lambda)
+    return _steady_math.log(2.0) / float(pace_lambda)

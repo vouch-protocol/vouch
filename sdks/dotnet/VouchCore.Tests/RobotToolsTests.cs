@@ -293,7 +293,7 @@ public class RobotToolsTests
     {
         var v = Vector();
         var cases = v["cases"]!.AsArray();
-        Assert.Equal(53, cases.Count);
+        Assert.Equal(55, cases.Count);
         var differ = new List<string>();
         foreach (var cv in cases)
         {

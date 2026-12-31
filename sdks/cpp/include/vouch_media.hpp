@@ -381,6 +381,10 @@ inline Json approve_tool(Json m) {
   return run("toolCheck", m, false);
 }
 inline Json tool_digest(const Json& m) { return run("toolDigest", m, false); }
+// Whether a set of tools can read private data, take in strange text and send
+// things out ("capabilities", or a "credential": the JSON text of a credential,
+// a grant or a grant chain). Throws when the credential cannot be read in full,
+// or names nothing.
 inline Json analyze_trifecta(const Json& m) { return run("trifecta", m, false); }
 // Find private keys in a text. The answer never holds a letter of a key.
 inline Json scan_text(const std::string& text) {

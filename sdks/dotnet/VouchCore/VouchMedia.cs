@@ -423,6 +423,8 @@ public static partial class VouchTools
     }
 
     public static JsonObject ToolDigest(JsonObject members) => Run("toolDigest", members, false);
+
+    /// <summary>Whether a set of tools can read private data, take in strange text and send things out ("capabilities", or a "credential": the JSON text of a credential, a grant or a grant chain). Throws when the credential cannot be read in full, or names nothing.</summary>
     public static JsonObject AnalyzeTrifecta(JsonObject members) => Run("trifecta", members, false);
 
     /// <summary>Find private keys in a text. The answer never holds a letter of a key.</summary>

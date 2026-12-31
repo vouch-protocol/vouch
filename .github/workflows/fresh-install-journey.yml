@@ -98,6 +98,28 @@ jobs:
         working-directory: ${{ runner.temp }}
         run: python "$JOURNEY/sdk_journey.py"
 
+      # As a person at their own Mac or Windows computer: the normal home folder,
+      # no passphrase, and the computer's own vault. Each command is a new
+      # process, so the lock has to come back out of the vault.
+      - name: Save an identity in the computer's own vault, then sign with it
+        if: runner.os != 'Linux'
+        working-directory: ${{ runner.temp }}
+        run: |
+          set -euo pipefail
+          export VOUCH_DIR="$RUNNER_TEMP/own-vault"
+          vouch init --yes
+          python - <<'PY'
+          import glob, json, os
+          (name,) = glob.glob(os.path.join(os.environ["VOUCH_DIR"], "keys", "*.json"))
+          saved = json.load(open(name, encoding="utf-8"))
+          want = {"macOS": "keychain", "Windows": "dpapi"}[os.environ["RUNNER_OS"]]
+          got = saved.get("kdf", {}).get("params", {}).get("vault")
+          assert saved.get("encrypted") is True and got == want, f"lock kept in {got}, not {want}"
+          print("the lock is kept in", got)
+          PY
+          vouch sign --json '{"action":"read","target":"crm","resource":"customers/7"}' > own-vault.json
+          vouch verify own-vault.json
+
       - name: Command-line journey, with the sidecar download
         working-directory: ${{ runner.temp }}
         env:

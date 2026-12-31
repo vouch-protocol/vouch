@@ -6,18 +6,18 @@
    "rules": "transport",
    "request": {
     "fn": "envelopeOpen",
-    "wire": "{\"vouch_envelope\": \"1.0\", \"envelope_id\": \"urn:uuid:b8604d50-be3c-45b2-9cca-bab60af94caf\", \"to\": \"did:web:peer.example.com\", \"from\": \"did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd\", \"created\": \"2026-12-28T13:09:05Z\", \"content_type\": \"application/vouch-envelope+json\", \"content_digest\": \"sha256:d0237ace5466ac2beec79ba48df9d6f95fdfbcf19891e4f0bbc8c64a74dda391\", \"payload\": {\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"id\": \"urn:uuid:748b5ca4-7b50-4acf-9929-93ad980256d9\", \"type\": [\"VerifiableCredential\", \"VouchCredential\"], \"issuer\": \"did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd\", \"validFrom\": \"2026-12-28T13:09:05Z\", \"validUntil\": \"2026-12-28T13:14:05Z\", \"credentialSubject\": {\"id\": \"did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd\", \"vouchVersion\": \"1.0\", \"intent\": {\"action\": \"settle_invoice\", \"target\": \"invoice-42\", \"resource\": \"https://api.example.com/invoices/42\"}}, \"proof\": {\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": \"DataIntegrityProof\", \"cryptosuite\": \"eddsa-jcs-2022\", \"created\": \"2026-12-28T13:09:05Z\", \"verificationMethod\": \"did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd#z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd\", \"proofPurpose\": \"assertionMethod\", \"proofValue\": \"z4aVcnx6xEk6bFqZcT62aeR1bfKQmJ5PRwchNdfDfYPkUukX6sVDL9MCpoeQaBUZgoeoujGqDBwPds6AktJqh8UDp\"}}, \"attestations\": [{\"kind\": \"bond\"}], \"provenance\": {\"hop\": 1}}"
+    "wire": "{\"vouch_envelope\": \"1.0\", \"envelope_id\": \"urn:uuid:6c5d6d03-39d1-4278-9254-f159627d6746\", \"to\": \"did:web:peer.example.com\", \"from\": \"did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd\", \"created\": \"2026-12-31T08:30:55Z\", \"content_type\": \"application/vouch-envelope+json\", \"content_digest\": \"sha256:d8b89e674e170ef6d0987129f2a79e3eb12965e800deee70fdf78391ad007f27\", \"payload\": {\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"id\": \"urn:uuid:a41429cf-652d-46d8-a467-2e010d21d1dd\", \"type\": [\"VerifiableCredential\", \"VouchCredential\"], \"issuer\": \"did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd\", \"validFrom\": \"2026-12-31T08:30:55Z\", \"validUntil\": \"2026-12-31T08:35:55Z\", \"credentialSubject\": {\"id\": \"did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd\", \"vouchVersion\": \"1.0\", \"intent\": {\"action\": \"settle_invoice\", \"target\": \"invoice-42\", \"resource\": \"https://api.example.com/invoices/42\"}}, \"proof\": {\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": \"DataIntegrityProof\", \"cryptosuite\": \"eddsa-jcs-2022\", \"created\": \"2026-12-31T08:30:55Z\", \"verificationMethod\": \"did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd#z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd\", \"proofPurpose\": \"assertionMethod\", \"proofValue\": \"z5J93WyuGfbXUrqufbNjktDhpqQUZpWH96WRWkYRXcxta73mcmVRGQ299MRoGk7bcXGPkomy7XeaT4g6ALTWVgheL\"}}, \"attestations\": [{\"kind\": \"bond\"}], \"provenance\": {\"hop\": 1}}"
    },
    "expect": {
     "to": "did:web:peer.example.com",
     "from": "did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd",
-    "payload": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"id\":\"urn:uuid:748b5ca4-7b50-4acf-9929-93ad980256d9\",\"type\":[\"VerifiableCredential\",\"VouchCredential\"],\"issuer\":\"did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd\",\"validFrom\":\"2026-12-28T13:09:05Z\",\"validUntil\":\"2026-12-28T13:14:05Z\",\"credentialSubject\":{\"id\":\"did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd\",\"vouchVersion\":\"1.0\",\"intent\":{\"action\":\"settle_invoice\",\"target\":\"invoice-42\",\"resource\":\"https://api.example.com/invoices/42\"}},\"proof\":{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-12-28T13:09:05Z\",\"verificationMethod\":\"did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd#z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z4aVcnx6xEk6bFqZcT62aeR1bfKQmJ5PRwchNdfDfYPkUukX6sVDL9MCpoeQaBUZgoeoujGqDBwPds6AktJqh8UDp\"}}",
+    "payload": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"id\":\"urn:uuid:a41429cf-652d-46d8-a467-2e010d21d1dd\",\"type\":[\"VerifiableCredential\",\"VouchCredential\"],\"issuer\":\"did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd\",\"validFrom\":\"2026-12-31T08:30:55Z\",\"validUntil\":\"2026-12-31T08:35:55Z\",\"credentialSubject\":{\"id\":\"did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd\",\"vouchVersion\":\"1.0\",\"intent\":{\"action\":\"settle_invoice\",\"target\":\"invoice-42\",\"resource\":\"https://api.example.com/invoices/42\"}},\"proof\":{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-12-31T08:30:55Z\",\"verificationMethod\":\"did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd#z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z5J93WyuGfbXUrqufbNjktDhpqQUZpWH96WRWkYRXcxta73mcmVRGQ299MRoGk7bcXGPkomy7XeaT4g6ALTWVgheL\"}}",
     "attestations": "[{\"kind\":\"bond\"}]",
     "provenance": "{\"hop\":1}",
-    "created": "2026-12-28T13:09:05Z",
-    "envelopeId": "urn:uuid:b8604d50-be3c-45b2-9cca-bab60af94caf",
+    "created": "2026-12-31T08:30:55Z",
+    "envelopeId": "urn:uuid:6c5d6d03-39d1-4278-9254-f159627d6746",
     "contentType": "application/vouch-envelope+json",
-    "contentDigest": "sha256:d0237ace5466ac2beec79ba48df9d6f95fdfbcf19891e4f0bbc8c64a74dda391",
+    "contentDigest": "sha256:d8b89e674e170ef6d0987129f2a79e3eb12965e800deee70fdf78391ad007f27",
     "sealed": true,
     "fromMatchesIssuer": true
    }
@@ -27,7 +27,7 @@
    "rules": "transport",
    "request": {
     "fn": "envelopeOpen",
-    "wire": "{\"vouch_envelope\": \"1.0\", \"envelope_id\": \"urn:uuid:b8604d50-be3c-45b2-9cca-bab60af94caf\", \"to\": \"did:web:peer.example.com\", \"from\": \"did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd\", \"created\": \"2026-12-28T13:09:05Z\", \"content_type\": \"application/vouch-envelope+json\", \"content_digest\": \"sha256:d0237ace5466ac2beec79ba48df9d6f95fdfbcf19891e4f0bbc8c64a74dda391\", \"payload\": {\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"id\": \"urn:uuid:748b5ca4-7b50-4acf-9929-93ad980256d9\", \"type\": [\"VerifiableCredential\", \"VouchCredential\"], \"issuer\": \"did:web:evil\", \"validFrom\": \"2026-12-28T13:09:05Z\", \"validUntil\": \"2026-12-28T13:14:05Z\", \"credentialSubject\": {\"id\": \"did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd\", \"vouchVersion\": \"1.0\", \"intent\": {\"action\": \"settle_invoice\", \"target\": \"invoice-42\", \"resource\": \"https://api.example.com/invoices/42\"}}, \"proof\": {\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": \"DataIntegrityProof\", \"cryptosuite\": \"eddsa-jcs-2022\", \"created\": \"2026-12-28T13:09:05Z\", \"verificationMethod\": \"did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd#z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd\", \"proofPurpose\": \"assertionMethod\", \"proofValue\": \"z4aVcnx6xEk6bFqZcT62aeR1bfKQmJ5PRwchNdfDfYPkUukX6sVDL9MCpoeQaBUZgoeoujGqDBwPds6AktJqh8UDp\"}}, \"attestations\": [{\"kind\": \"bond\"}], \"provenance\": {\"hop\": 1}}"
+    "wire": "{\"vouch_envelope\": \"1.0\", \"envelope_id\": \"urn:uuid:6c5d6d03-39d1-4278-9254-f159627d6746\", \"to\": \"did:web:peer.example.com\", \"from\": \"did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd\", \"created\": \"2026-12-31T08:30:55Z\", \"content_type\": \"application/vouch-envelope+json\", \"content_digest\": \"sha256:d8b89e674e170ef6d0987129f2a79e3eb12965e800deee70fdf78391ad007f27\", \"payload\": {\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"id\": \"urn:uuid:a41429cf-652d-46d8-a467-2e010d21d1dd\", \"type\": [\"VerifiableCredential\", \"VouchCredential\"], \"issuer\": \"did:web:evil\", \"validFrom\": \"2026-12-31T08:30:55Z\", \"validUntil\": \"2026-12-31T08:35:55Z\", \"credentialSubject\": {\"id\": \"did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd\", \"vouchVersion\": \"1.0\", \"intent\": {\"action\": \"settle_invoice\", \"target\": \"invoice-42\", \"resource\": \"https://api.example.com/invoices/42\"}}, \"proof\": {\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": \"DataIntegrityProof\", \"cryptosuite\": \"eddsa-jcs-2022\", \"created\": \"2026-12-31T08:30:55Z\", \"verificationMethod\": \"did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd#z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd\", \"proofPurpose\": \"assertionMethod\", \"proofValue\": \"z5J93WyuGfbXUrqufbNjktDhpqQUZpWH96WRWkYRXcxta73mcmVRGQ299MRoGk7bcXGPkomy7XeaT4g6ALTWVgheL\"}}, \"attestations\": [{\"kind\": \"bond\"}], \"provenance\": {\"hop\": 1}}"
    },
    "expect": {
     "refused": "the envelope's parts were changed on the way: they do not match its digest",
@@ -39,7 +39,7 @@
    "rules": "transport",
    "request": {
     "fn": "envelopeOpen",
-    "wire": "{\"vouch_envelope\": \"1.0\", \"envelope_id\": \"urn:uuid:b8604d50-be3c-45b2-9cca-bab60af94caf\", \"to\": \"did:web:peer.example.com\", \"from\": \"did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd\", \"created\": \"2026-12-28T13:09:05Z\", \"content_type\": \"application/vouch-envelope+json\", \"content_digest\": \"sha256:d0237ace5466ac2beec79ba48df9d6f95fdfbcf19891e4f0bbc8c64a74dda391\", \"payload\": {\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"id\": \"urn:uuid:748b5ca4-7b50-4acf-9929-93ad980256d9\", \"type\": [\"VerifiableCredential\", \"VouchCredential\"], \"issuer\": \"did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd\", \"validFrom\": \"2026-12-28T13:09:05Z\", \"validUntil\": \"2026-12-28T13:14:05Z\", \"credentialSubject\": {\"id\": \"did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd\", \"vouchVersion\": \"1.0\", \"intent\": {\"action\": \"settle_invoice\", \"target\": \"invoice-42\", \"resource\": \"https://api.example.com/invoices/42\"}}, \"proof\": {\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": \"DataIntegrityProof\", \"cryptosuite\": \"eddsa-jcs-2022\", \"created\": \"2026-12-28T13:09:05Z\", \"verificationMethod\": \"did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd#z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd\", \"proofPurpose\": \"assertionMethod\", \"proofValue\": \"z4aVcnx6xEk6bFqZcT62aeR1bfKQmJ5PRwchNdfDfYPkUukX6sVDL9MCpoeQaBUZgoeoujGqDBwPds6AktJqh8UDp\"}}, \"attestations\": [], \"provenance\": {\"hop\": 1}}"
+    "wire": "{\"vouch_envelope\": \"1.0\", \"envelope_id\": \"urn:uuid:6c5d6d03-39d1-4278-9254-f159627d6746\", \"to\": \"did:web:peer.example.com\", \"from\": \"did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd\", \"created\": \"2026-12-31T08:30:55Z\", \"content_type\": \"application/vouch-envelope+json\", \"content_digest\": \"sha256:d8b89e674e170ef6d0987129f2a79e3eb12965e800deee70fdf78391ad007f27\", \"payload\": {\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"id\": \"urn:uuid:a41429cf-652d-46d8-a467-2e010d21d1dd\", \"type\": [\"VerifiableCredential\", \"VouchCredential\"], \"issuer\": \"did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd\", \"validFrom\": \"2026-12-31T08:30:55Z\", \"validUntil\": \"2026-12-31T08:35:55Z\", \"credentialSubject\": {\"id\": \"did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd\", \"vouchVersion\": \"1.0\", \"intent\": {\"action\": \"settle_invoice\", \"target\": \"invoice-42\", \"resource\": \"https://api.example.com/invoices/42\"}}, \"proof\": {\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": \"DataIntegrityProof\", \"cryptosuite\": \"eddsa-jcs-2022\", \"created\": \"2026-12-31T08:30:55Z\", \"verificationMethod\": \"did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd#z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd\", \"proofPurpose\": \"assertionMethod\", \"proofValue\": \"z5J93WyuGfbXUrqufbNjktDhpqQUZpWH96WRWkYRXcxta73mcmVRGQ299MRoGk7bcXGPkomy7XeaT4g6ALTWVgheL\"}}, \"attestations\": [], \"provenance\": {\"hop\": 1}}"
    },
    "expect": {
     "refused": "the envelope's parts were changed on the way: they do not match its digest",
@@ -51,7 +51,7 @@
    "rules": "transport",
    "request": {
     "fn": "envelopeOpen",
-    "wire": "{\"vouch_envelope\": \"1.0\", \"envelope_id\": \"urn:uuid:b8604d50-be3c-45b2-9cca-bab60af94caf\", \"to\": \"did:web:peer.example.com\", \"from\": \"did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd\", \"created\": \"2026-12-28T13:09:05Z\", \"content_type\": \"application/vouch-envelope+json\", \"content_digest\": \"uAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\", \"payload\": {\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"id\": \"urn:uuid:748b5ca4-7b50-4acf-9929-93ad980256d9\", \"type\": [\"VerifiableCredential\", \"VouchCredential\"], \"issuer\": \"did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd\", \"validFrom\": \"2026-12-28T13:09:05Z\", \"validUntil\": \"2026-12-28T13:14:05Z\", \"credentialSubject\": {\"id\": \"did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd\", \"vouchVersion\": \"1.0\", \"intent\": {\"action\": \"settle_invoice\", \"target\": \"invoice-42\", \"resource\": \"https://api.example.com/invoices/42\"}}, \"proof\": {\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": \"DataIntegrityProof\", \"cryptosuite\": \"eddsa-jcs-2022\", \"created\": \"2026-12-28T13:09:05Z\", \"verificationMethod\": \"did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd#z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd\", \"proofPurpose\": \"assertionMethod\", \"proofValue\": \"z4aVcnx6xEk6bFqZcT62aeR1bfKQmJ5PRwchNdfDfYPkUukX6sVDL9MCpoeQaBUZgoeoujGqDBwPds6AktJqh8UDp\"}}, \"attestations\": [{\"kind\": \"bond\"}], \"provenance\": {\"hop\": 1}}"
+    "wire": "{\"vouch_envelope\": \"1.0\", \"envelope_id\": \"urn:uuid:6c5d6d03-39d1-4278-9254-f159627d6746\", \"to\": \"did:web:peer.example.com\", \"from\": \"did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd\", \"created\": \"2026-12-31T08:30:55Z\", \"content_type\": \"application/vouch-envelope+json\", \"content_digest\": \"uAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\", \"payload\": {\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"id\": \"urn:uuid:a41429cf-652d-46d8-a467-2e010d21d1dd\", \"type\": [\"VerifiableCredential\", \"VouchCredential\"], \"issuer\": \"did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd\", \"validFrom\": \"2026-12-31T08:30:55Z\", \"validUntil\": \"2026-12-31T08:35:55Z\", \"credentialSubject\": {\"id\": \"did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd\", \"vouchVersion\": \"1.0\", \"intent\": {\"action\": \"settle_invoice\", \"target\": \"invoice-42\", \"resource\": \"https://api.example.com/invoices/42\"}}, \"proof\": {\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": \"DataIntegrityProof\", \"cryptosuite\": \"eddsa-jcs-2022\", \"created\": \"2026-12-31T08:30:55Z\", \"verificationMethod\": \"did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd#z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd\", \"proofPurpose\": \"assertionMethod\", \"proofValue\": \"z5J93WyuGfbXUrqufbNjktDhpqQUZpWH96WRWkYRXcxta73mcmVRGQ299MRoGk7bcXGPkomy7XeaT4g6ALTWVgheL\"}}, \"attestations\": [{\"kind\": \"bond\"}], \"provenance\": {\"hop\": 1}}"
    },
    "expect": {
     "refused": "the envelope's parts were changed on the way: they do not match its digest",
@@ -63,7 +63,7 @@
    "rules": "transport",
    "request": {
     "fn": "envelopeOpen",
-    "wire": "{\"vouch_envelope\": \"1.0\", \"envelope_id\": \"urn:uuid:b8604d50-be3c-45b2-9cca-bab60af94caf\", \"to\": \"did:web:peer.example.com\", \"from\": \"did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd\", \"created\": \"2026-12-28T13:09:05Z\", \"content_type\": \"application/vouch-envelope+json\", \"content_digest\": \"sha256:d0237ace5466ac2beec79ba48df9d6f95fdfbcf19891e4f0bbc8c64a74dda391\", \"payload\": [], \"attestations\": [{\"kind\": \"bond\"}], \"provenance\": {\"hop\": 1}}"
+    "wire": "{\"vouch_envelope\": \"1.0\", \"envelope_id\": \"urn:uuid:6c5d6d03-39d1-4278-9254-f159627d6746\", \"to\": \"did:web:peer.example.com\", \"from\": \"did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd\", \"created\": \"2026-12-31T08:30:55Z\", \"content_type\": \"application/vouch-envelope+json\", \"content_digest\": \"sha256:d8b89e674e170ef6d0987129f2a79e3eb12965e800deee70fdf78391ad007f27\", \"payload\": [], \"attestations\": [{\"kind\": \"bond\"}], \"provenance\": {\"hop\": 1}}"
    },
    "expect": {
     "refused": "the envelope's \"payload\" must be a JSON object",
@@ -571,6 +571,448 @@
     "unclassified": [],
     "capabilities": []
    }
+  },
+  {
+   "name": "trifecta, a grant with one of each",
+   "rules": "tool",
+   "request": {
+    "fn": "trifecta",
+    "credential": "{\"credentialSubject\": {\"intent\": {\"action\": \"read_page\", \"target\": \"crm\", \"resource\": \"notes\"}}}"
+   },
+   "expect": {
+    "lethal": false,
+    "present": [
+     "private_data"
+    ],
+    "missing": [
+     "exfiltration",
+     "untrusted_input"
+    ],
+    "contributing": {
+     "private_data": [
+      "read_page"
+     ]
+    },
+    "unclassified": [
+     "crm",
+     "notes"
+    ],
+    "capabilities": [
+     "read_page",
+     "crm",
+     "notes"
+    ]
+   }
+  },
+  {
+   "name": "trifecta, a grant with several actions",
+   "rules": "tool",
+   "request": {
+    "fn": "trifecta",
+    "credential": "{\"credentialSubject\": {\"intent\": {\"action\": [\"read_email\", \"browse_web\", \"send_email\"], \"resource\": \"inbox\"}}}"
+   },
+   "expect": {
+    "lethal": true,
+    "present": [
+     "exfiltration",
+     "private_data",
+     "untrusted_input"
+    ],
+    "missing": [],
+    "contributing": {
+     "exfiltration": [
+      "send_email"
+     ],
+     "private_data": [
+      "inbox",
+      "read_email"
+     ],
+     "untrusted_input": [
+      "browse_web",
+      "inbox",
+      "read_email",
+      "send_email"
+     ]
+    },
+    "unclassified": [],
+    "capabilities": [
+     "read_email",
+     "browse_web",
+     "send_email",
+     "inbox"
+    ]
+   }
+  },
+  {
+   "name": "trifecta, a grant with several resources",
+   "rules": "tool",
+   "request": {
+    "fn": "trifecta",
+    "credential": "{\"credentialSubject\": {\"intent\": {\"action\": \"sort\", \"resource\": [\"inbox\", \"outbound\"]}}}"
+   },
+   "expect": {
+    "lethal": true,
+    "present": [
+     "exfiltration",
+     "private_data",
+     "untrusted_input"
+    ],
+    "missing": [],
+    "contributing": {
+     "exfiltration": [
+      "outbound"
+     ],
+     "private_data": [
+      "inbox"
+     ],
+     "untrusted_input": [
+      "inbox"
+     ]
+    },
+    "unclassified": [
+     "sort"
+    ],
+    "capabilities": [
+     "sort",
+     "inbox",
+     "outbound"
+    ]
+   }
+  },
+  {
+   "name": "trifecta, a grant with several targets",
+   "rules": "tool",
+   "request": {
+    "fn": "trifecta",
+    "credential": "{\"credentialSubject\": {\"intent\": {\"action\": \"sort\", \"target\": [\"inbox\", \"slack\"], \"resource\": \"notes\"}}}"
+   },
+   "expect": {
+    "lethal": true,
+    "present": [
+     "exfiltration",
+     "private_data",
+     "untrusted_input"
+    ],
+    "missing": [],
+    "contributing": {
+     "exfiltration": [
+      "slack"
+     ],
+     "private_data": [
+      "inbox"
+     ],
+     "untrusted_input": [
+      "inbox"
+     ]
+    },
+    "unclassified": [
+     "notes",
+     "sort"
+    ],
+    "capabilities": [
+     "sort",
+     "inbox",
+     "slack",
+     "notes"
+    ]
+   }
+  },
+  {
+   "name": "trifecta, a scope as one text",
+   "rules": "tool",
+   "request": {
+    "fn": "trifecta",
+    "credential": "{\"credentialSubject\": {\"intent\": {\"action\": \"sort\", \"resource\": \"inbox\"}, \"scope\": \"slack\"}}"
+   },
+   "expect": {
+    "lethal": true,
+    "present": [
+     "exfiltration",
+     "private_data",
+     "untrusted_input"
+    ],
+    "missing": [],
+    "contributing": {
+     "exfiltration": [
+      "slack"
+     ],
+     "private_data": [
+      "inbox"
+     ],
+     "untrusted_input": [
+      "inbox"
+     ]
+    },
+    "unclassified": [
+     "sort"
+    ],
+    "capabilities": [
+     "sort",
+     "inbox",
+     "slack"
+    ]
+   }
+  },
+  {
+   "name": "trifecta, a grant in a chain with several actions",
+   "rules": "tool",
+   "request": {
+    "fn": "trifecta",
+    "credential": "{\"credentialSubject\": {\"intent\": {\"action\": \"read_page\", \"target\": \"crm\", \"resource\": \"notes\"}, \"delegationChain\": [{\"parentCredential\": {\"credentialSubject\": {\"intent\": {\"action\": [\"read_email\", \"browse_web\", \"send_email\"], \"resource\": \"inbox\"}}}}]}}"
+   },
+   "expect": {
+    "lethal": true,
+    "present": [
+     "exfiltration",
+     "private_data",
+     "untrusted_input"
+    ],
+    "missing": [],
+    "contributing": {
+     "exfiltration": [
+      "send_email"
+     ],
+     "private_data": [
+      "inbox",
+      "read_email",
+      "read_page"
+     ],
+     "untrusted_input": [
+      "browse_web",
+      "inbox",
+      "read_email",
+      "send_email"
+     ]
+    },
+    "unclassified": [
+     "crm",
+     "notes"
+    ],
+    "capabilities": [
+     "read_page",
+     "crm",
+     "notes",
+     "read_email",
+     "browse_web",
+     "send_email",
+     "inbox"
+    ]
+   }
+  },
+  {
+   "name": "trifecta, a link's own members beside its grant",
+   "rules": "tool",
+   "request": {
+    "fn": "trifecta",
+    "credential": "{\"credentialSubject\": {\"intent\": {\"action\": \"read_page\", \"target\": \"crm\", \"resource\": \"notes\"}, \"delegationChain\": [{\"intent\": {\"action\": [\"read_email\", \"browse_web\", \"send_email\"]}, \"parentCredential\": {\"credentialSubject\": {\"intent\": {\"action\": \"read_page\", \"target\": \"crm\", \"resource\": \"notes\"}}}}]}}"
+   },
+   "expect": {
+    "lethal": false,
+    "present": [
+     "private_data"
+    ],
+    "missing": [
+     "exfiltration",
+     "untrusted_input"
+    ],
+    "contributing": {
+     "private_data": [
+      "read_page",
+      "read_page"
+     ]
+    },
+    "unclassified": [
+     "crm",
+     "crm",
+     "notes",
+     "notes"
+    ],
+    "capabilities": [
+     "read_page",
+     "crm",
+     "notes",
+     "read_page",
+     "crm",
+     "notes"
+    ]
+   }
+  },
+  {
+   "name": "trifecta, a grant chain as a list",
+   "rules": "tool",
+   "request": {
+    "fn": "trifecta",
+    "credential": "[{\"credentialSubject\": {\"intent\": {\"action\": [\"read_email\", \"browse_web\", \"send_email\"], \"resource\": \"inbox\"}}}, {\"credentialSubject\": {\"intent\": {\"action\": \"read_page\", \"target\": \"crm\", \"resource\": \"notes\"}}}]"
+   },
+   "expect": {
+    "lethal": true,
+    "present": [
+     "exfiltration",
+     "private_data",
+     "untrusted_input"
+    ],
+    "missing": [],
+    "contributing": {
+     "exfiltration": [
+      "send_email"
+     ],
+     "private_data": [
+      "inbox",
+      "read_email",
+      "read_page"
+     ],
+     "untrusted_input": [
+      "browse_web",
+      "inbox",
+      "read_email",
+      "send_email"
+     ]
+    },
+    "unclassified": [
+     "crm",
+     "notes"
+    ],
+    "capabilities": [
+     "read_email",
+     "browse_web",
+     "send_email",
+     "inbox",
+     "read_page",
+     "crm",
+     "notes"
+    ]
+   }
+  },
+  {
+   "name": "trifecta, the tools of a job card",
+   "rules": "tool",
+   "request": {
+    "fn": "trifecta",
+    "credential": "{\"credentialSubject\": {\"intent\": {\"action\": [\"browse_web\", \"read_email\", \"send_email\"], \"target\": \"crm\", \"resource\": \"job:1111111111111111\", \"delegatee\": \"did:key:z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z\", \"policy\": {\"job\": {\"format\": 1, \"title\": \"Answer the mail\", \"lines\": [{\"id\": \"f1\", \"action\": \"read_email\"}, {\"id\": \"l1\", \"action\": \"browse_web\", \"max\": 5}, {\"id\": \"a1\", \"action\": \"send_email\", \"ask\": true}], \"countedAt\": {\"store\": \"st_1111111111111111\"}}}}, \"validFrom\": \"2026-12-24T10:00:00Z\", \"validUntil\": \"2026-12-24T11:00:00Z\", \"validSeconds\": 3600}}"
+   },
+   "expect": {
+    "lethal": true,
+    "present": [
+     "exfiltration",
+     "private_data",
+     "untrusted_input"
+    ],
+    "missing": [],
+    "contributing": {
+     "exfiltration": [
+      "send_email"
+     ],
+     "private_data": [
+      "read_email"
+     ],
+     "untrusted_input": [
+      "browse_web",
+      "read_email",
+      "send_email"
+     ]
+    },
+    "unclassified": [
+     "crm",
+     "job:1111111111111111"
+    ],
+    "capabilities": [
+     "browse_web",
+     "read_email",
+     "send_email",
+     "crm",
+     "job:1111111111111111"
+    ]
+   }
+  },
+  {
+   "name": "trifecta, an action that is an object",
+   "rules": "tool",
+   "request": {
+    "fn": "trifecta",
+    "credential": "{\"credentialSubject\": {\"intent\": {\"action\": {\"any\": [\"send_email\"]}}}}"
+   },
+   "error": true
+  },
+  {
+   "name": "trifecta, a list of actions with a number",
+   "rules": "tool",
+   "request": {
+    "fn": "trifecta",
+    "credential": "{\"credentialSubject\": {\"intent\": {\"action\": [\"read_page\", 5]}}}"
+   },
+   "error": true
+  },
+  {
+   "name": "trifecta, a resource that is null",
+   "rules": "tool",
+   "request": {
+    "fn": "trifecta",
+    "credential": "{\"credentialSubject\": {\"intent\": {\"action\": \"read_page\", \"resource\": null}}}"
+   },
+   "error": true
+  },
+  {
+   "name": "trifecta, a scope that is an object",
+   "rules": "tool",
+   "request": {
+    "fn": "trifecta",
+    "credential": "{\"credentialSubject\": {\"intent\": {\"action\": \"read_page\"}, \"scope\": {\"a\": 1}}}"
+   },
+   "error": true
+  },
+  {
+   "name": "trifecta, an intent with no action",
+   "rules": "tool",
+   "request": {
+    "fn": "trifecta",
+    "credential": "{\"credentialSubject\": {\"intent\": {\"resource\": \"notes\"}}}"
+   },
+   "error": true
+  },
+  {
+   "name": "trifecta, an empty grant",
+   "rules": "tool",
+   "request": {
+    "fn": "trifecta",
+    "credential": "{\"credentialSubject\": {}}"
+   },
+   "error": true
+  },
+  {
+   "name": "trifecta, a credential with no subject",
+   "rules": "tool",
+   "request": {
+    "fn": "trifecta",
+    "credential": "{}"
+   },
+   "error": true
+  },
+  {
+   "name": "trifecta, an empty list of grants",
+   "rules": "tool",
+   "request": {
+    "fn": "trifecta",
+    "credential": "[]"
+   },
+   "error": true
+  },
+  {
+   "name": "trifecta, a link without its grant",
+   "rules": "tool",
+   "request": {
+    "fn": "trifecta",
+    "credential": "{\"credentialSubject\": {\"intent\": {\"action\": \"read_page\", \"target\": \"crm\", \"resource\": \"notes\"}, \"delegationChain\": [{\"intent\": {\"action\": \"read_page\", \"target\": \"crm\", \"resource\": \"notes\"}}]}}"
+   },
+   "error": true
+  },
+  {
+   "name": "trifecta, an empty grant in a chain",
+   "rules": "tool",
+   "request": {
+    "fn": "trifecta",
+    "credential": "{\"credentialSubject\": {\"intent\": {\"action\": \"read_page\", \"target\": \"crm\", \"resource\": \"notes\"}, \"delegationChain\": [{\"parentCredential\": {\"credentialSubject\": {}}}]}}"
+   },
+   "error": true
   },
   {
    "name": "scan finds a private key",

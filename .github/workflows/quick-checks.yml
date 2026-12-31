@@ -123,6 +123,11 @@ jobs:
             tests/test_trusted_roots_vector.py tests/test_replay_key_vector.py \
             tests/test_vector_runners.py tests/test_runtime_vectors.py
 
+      # These run with both signatures on, as a reader runs them.
+      - name: The AAT bridge and its README example
+        if: ${{ !cancelled() }}
+        run: python -m pytest -q integrations/aat/tests
+
       # A pull request that changes only docs, website or knowledge files skips
       # the Python jobs in test.yml, so the tests that read those files run here.
       - name: Is there any code in this change?

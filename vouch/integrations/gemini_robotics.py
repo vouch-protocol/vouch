@@ -70,6 +70,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from typing import Any, Callable, Deque, Dict, List, Mapping, Optional, Sequence, Tuple, Union
 
+from vouch import _steady_math
 from vouch.accountability.audit_trail import AuditTrail, signed_export
 from vouch.crypto.jcs import canonicalize
 
@@ -1631,7 +1632,13 @@ class RobotTools:
             parts = [args.get(n) for n in value]
             if not all(_finite(p) for p in parts):
                 return float("nan")
-            return math.sqrt(sum(float(p) ** 2 for p in parts))
+            try:
+                sizes = [float(p) for p in parts]
+            except OverflowError:  # a whole number too large for a float
+                return float("inf")
+            # p * p, added in turn, as the core does. `** 2` is the system's
+            # pow, and `sum` adds floats another way from Python 3.12 on.
+            return math.sqrt(_steady_math.total(p * p for p in sizes))
         return value
 
     def _resolved(self, tool: _Tool, checked: _Checked, cid: str) -> Dict[str, Any]:

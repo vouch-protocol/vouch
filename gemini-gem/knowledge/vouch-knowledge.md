@@ -3548,9 +3548,9 @@ Before deploying a sidecar to production:
 
 ## Post-Quantum Reference
 
-Every credential is signed twice by default (new in 5.0.0): once with today's
-signature (Ed25519) and once with a signature built to survive quantum
-computers (ML-DSA-44). `sign` and `delegate` add both, and verifiers expect
+Tool calls, grants, job cards and robot credentials are signed twice by default
+(new in 5.0.0): once with today's signature (Ed25519) and once with a signature
+built to survive quantum computers (ML-DSA-44). `sign` and `delegate` add both, and verifiers expect
 both. Pass `post_quantum=False` to sign with Ed25519 alone, and
 `require_post_quantum=False` to accept that.
 
@@ -13059,10 +13059,11 @@ Each of these returns an error in the microcontroller build, so nothing fails si
 - Fresh randomness: a new key, a random credential id, or a hedged post-quantum signature. Pass in a seed (`Ed25519KeyPair::from_seed`), a host nonce, or a `stateKey` instead.
 - The system clock (`LogClock::System`). Pass the time in.
 - Reading gzip. So bitstring status lists can't be read, and a check that needs one fails closed (refuses). Writing a status list works, with the same bytes as the default build.
-- Transcendental math: exponential trust decay, two-body orbit propagation and the narrow-beam check.
 - Threshold signing (FROST) and identity recovery (Shamir shares).
 
 One small difference: JSON text the microcontroller build hands back lists object members in sorted order. The default build keeps the order they were written in. Canonical bytes and signatures are the same.
+
+From 5.1.0, the maths behind fading trust, a node's standing, orbit positions and the narrow-beam check works on a microcontroller too, and gives the same answer on every platform. Before that, trust decay, orbit propagation and the narrow-beam check return an error on a microcontroller.
 
 ---
 
@@ -16228,8 +16229,12 @@ Go sidecar 1.0.0. Every other package shipped as 5.0.0. 4.4.1 shipped as Python
 TypeScript SDK 5.4.0 and sidecar 0.8.0.
 
 What 5.0.0 changed: post-quantum signatures are now the default. Every new
-identity has two keys, Ed25519 and ML-DSA. So every credential and every grant
-carries two signatures, and the checks ask for both. It also added job cards, an
+identity has two keys, Ed25519 and ML-DSA. So tool calls, grants, job cards,
+reasoned actions and robot credentials carry two signatures by default, and the
+checks ask for both. These still carry one Ed25519 signature: calls made under a
+job card, budgets, pacing and reputation records, audit exports, outcome records,
+capabilities, authority states, and media records outside C2PA. The credential
+inside a C2PA file carries two. It also added job cards, an
 audit trail by default and every feature in every language. Each thing now has
 one name.
 

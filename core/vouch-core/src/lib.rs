@@ -312,7 +312,9 @@ pub mod spiffe_binding;
 #[cfg(feature = "std")]
 pub mod standing;
 pub mod status_list;
-#[cfg(feature = "std")]
+// Only plain arithmetic, so the no_std build has it too. Some of it is used
+// by std-only modules alone.
+#[cfg_attr(not(feature = "std"), allow(dead_code))]
 mod steady_math;
 #[cfg(feature = "std")]
 pub mod task_call;

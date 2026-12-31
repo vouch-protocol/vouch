@@ -64,9 +64,11 @@ public class MediaTransportTests
             {
                 var found = VouchMedia.DetectWatermark(data, new JsonObject { ["sampleRate"] = request["sampleRate"]!.DeepClone() });
                 Assert.Equal((string)answer["payloadHash"]!, (string)found["payloadHash"]!);
+                // The very same samples on every platform.
+                Assert.Equal((string)c["markedDigest"]!, VouchMedia.ComputeFileDigest(data));
             }
         }
-        Assert.Equal(81, count);
+        Assert.Equal(100, count);
     }
 
     private static (byte[] Seed, string SeedB64, string Did) Agent()

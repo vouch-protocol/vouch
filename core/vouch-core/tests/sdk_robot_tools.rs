@@ -428,7 +428,7 @@ fn the_controller_checks_every_shared_order() {
 fn the_guard_plays_every_shared_case() {
     let v = vector();
     let cases = v["cases"].as_array().unwrap();
-    assert_eq!(cases.len(), 53);
+    assert_eq!(cases.len(), 55);
     let mut differ = Vec::new();
     for case in cases {
         let got = play(&v, case);

@@ -192,7 +192,14 @@ class AatVouchBridge:
                 }
             )
         )
-        rules = Rules(target=self.target, roots=[self.owner.did])
+        # The guard checks the owner's card with both of the owner's public keys.
+        owner_keys = {"ed25519": owner_signer.get_public_key_multikey()}
+        if mldsa is not None:
+            owner_keys["mldsa"] = owner_signer.public_key_mldsa_multikey()
+        rules = Rules(
+            target=self.target,
+            trust={"roots": [self.owner.did], "keys": {self.owner.did: owner_keys}},
+        )
         for action in self._card_actions:
             rules = rules.allow(action, resource=f"job:{self.card_id}/*")
         self.guard = Guard(
@@ -291,6 +298,10 @@ class AatVouchBridge:
             intent=child_intent,
             parent_credential=[self.card],
             valid_seconds=card_lifetime,
+            # A worker is made while the job runs, so nobody can pin its ML-DSA
+            # key: under the owner's card it signs with Ed25519 alone, as
+            # AgentIdentity.helper() and sign_call() do.
+            post_quantum=False,
             valid_from=self._card_valid_from_dt,
         )
         chain = grant_chain([self.card], child_grant)
@@ -509,6 +520,7 @@ class AatVouchBridge:
                         },
                         parent_credential=helper_chain,
                         valid_seconds=min(60, call_remaining),
+                        post_quantum=False,
                         valid_from=moment_dt,
                     )
                 except (TypeError, ValueError) as exc:
@@ -558,6 +570,7 @@ class AatVouchBridge:
                         args=plain_args,
                         now=moment_dt,
                         parent_credential=helper_chain,
+                        post_quantum=False,
                     )
 
                 return BridgeDecision(

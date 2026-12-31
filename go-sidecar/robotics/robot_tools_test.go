@@ -456,8 +456,8 @@ func TestRobotToolsPlayEverySharedCase(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	v := robotToolsVector(t)
 	cases := v["cases"].([]any)
-	if len(cases) != 53 {
-		t.Fatalf("want 53 cases, got %d", len(cases))
+	if len(cases) != 55 {
+		t.Fatalf("want 55 cases, got %d", len(cases))
 	}
 	var differ []string
 	for _, cv := range cases {

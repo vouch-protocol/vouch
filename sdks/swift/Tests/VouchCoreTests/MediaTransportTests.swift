@@ -55,9 +55,12 @@ final class MediaTransportTests: XCTestCase {
                 let found = try VouchMedia.detectWatermark(
                     XCTUnwrap(data), members: ["sampleRate": request["sampleRate"] as Any])
                 XCTAssertEqual(found["payloadHash"] as? String, answer["payloadHash"] as? String, name)
+                // The very same samples on every platform.
+                XCTAssertEqual(
+                    try VouchMedia.computeFileDigest(XCTUnwrap(data)), c["markedDigest"] as? String, name)
             }
         }
-        XCTAssertEqual(count, 81)
+        XCTAssertEqual(count, 100)
     }
 
     private func agent() throws -> (seed: Data, seedB64: String, did: String) {

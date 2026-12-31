@@ -40,7 +40,7 @@ export const FEATURES: Feature[] = [
   {
     num: 'vii.',
     title: 'Post-Quantum Ready',
-    body: 'Every credential carries separate Data Integrity proofs by default, one Ed25519 and one ML-DSA-44, with an optional hash-based SLH-DSA proof, all signing the same JCS bytes. A verifier can require the proofs it wants, and no bespoke composite cryptosuite is needed.',
+    body: 'Tool calls, grants, job cards and robot credentials carry two separate Data Integrity proofs by default, one Ed25519 and one ML-DSA-44, with an optional hash-based SLH-DSA proof, all signing the same JCS bytes. A verifier can require the proofs it wants, and no bespoke composite cryptosuite is needed.',
     spec: '§13 Crypto-Agility',
   },
   {

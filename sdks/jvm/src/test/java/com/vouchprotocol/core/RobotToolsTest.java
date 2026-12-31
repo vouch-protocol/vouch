@@ -342,7 +342,7 @@ class RobotToolsTest {
     void playsEverySharedCase() throws Exception {
         Map<String, Object> v = vector();
         List<Object> cases = list(v.get("cases"));
-        assertEquals(53, cases.size());
+        assertEquals(55, cases.size());
         List<String> differ = new ArrayList<>();
         for (Object cv : cases) {
             Map<String, Object> c = map(cv);

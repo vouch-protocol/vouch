@@ -506,6 +506,16 @@ You still install one package per language, with nothing extra to set up.`,
         helpLinks: [{ label: 'Other languages', href: '/help/#other-languages' }],
       },
       {
+        q: 'Will a check give the same answer on Windows, a phone and a microcontroller?',
+        a: `Yes, from 5.1.0.
+
+Some checks need maths. A robot's trust fades over time, and the check asks if it is still above a line. Computers can differ in the very last digit of such a sum, so right at the line one could say yes and another no. Vouch Protocol works the sum out itself, so every platform gets the same number.
+
+For example, a trust weight that sits exactly on the 0.9 "critical" line is allowed everywhere. One the smallest step below it is refused everywhere.
+
+The same goes for a node's standing, a predicted orbit position, whether a peer is inside a radio beam, and the tones of the sound mark. It also goes for a robot's speed worked out from its parts, a reputation score, and the wait a bigger AI step has to sit through.`,
+      },
+      {
         q: 'What does vouch init make, and do I need to host anything?',
         a: `On its own, \`vouch init\` makes a **did:key**, and you don't need to host anything. The public key is inside the name, so anyone can check its signatures straight away, even offline. \`vouch whoami\` prints the DID when you need to share it.
 
@@ -1620,7 +1630,7 @@ It verifies Ed25519 credentials, writes JSON in its fixed signing form, reads di
 
 Verifying one credential takes about 287 KiB of flash on the Pico and 357 KiB on the ESP32-C3. Give the main stack about 48 KiB.
 
-On a board, a few things return an error: anything that needs a random source, the system clock, reading gzip or transcendental math, and JSON nested more than 32 levels deep. Pass in a seed or a nonce where you need one.`,
+On a board, a few things return an error: anything that needs a random source, the system clock, reading gzip, and JSON nested more than 32 levels deep. Pass in a seed or a nonce where you need one. From 5.1.0, the trust fading, orbit and radio beam checks work on a board too.`,
         helpLinks: [{ label: 'Microcontrollers', href: '/help/#microcontrollers' }],
       },
       {

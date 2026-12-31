@@ -15,6 +15,7 @@
     "prestart": "npm run copy-static",
     "start": "next start",
     "lint": "next lint",
+    "test": "node --test scripts/email-off.test.mjs",
     "export-to-docs": "npm run build && rm -rf ../docs/_next && cp -r out/. ../docs/ && npm run check-pages && echo 'Exported to ../docs/. Commit and push to deploy via GH Pages. CI handles this automatically on push to main.'"
   },
   "dependencies": {

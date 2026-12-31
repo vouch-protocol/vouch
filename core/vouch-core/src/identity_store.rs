@@ -1239,7 +1239,7 @@ fn vault_put(env: &Env, did: &str) -> Said<Value> {
             "vault": lock.kind.name(),
             "words": lock.kind.words(),
         }}),
-        crate::os_vault::Put::NoVault(why) => json!({"lock": null, "why": no_vault(did, &why)}),
+        crate::os_vault::Put::NoVault(why) => json!({"lock": null, "why": no_vault(did, &why), "reason": why}),
     })
 }
 

@@ -123,6 +123,11 @@ TOOLS = [
         "defaults": {"note": None},
         "robotTool": {"force": 0, "speed": 0},
     },
+    {
+        "name": "fly",
+        "parameters": {"vx": "number", "vy": "number", "vz": "number"},
+        "robotTool": {"force": 0, "speed": ["vx", "vy", "vz"]},
+    },
 ]
 PICK = {"point": [500, 2000], "label": "red cup"}
 
@@ -265,6 +270,15 @@ def make_grants(parties: Dict[str, Party]) -> Dict[str, Any]:
         valid_seconds=TWENTY_YEARS,
         grant_id="urn:vouch:test:cell-stranger",
     )
+    flying = issue_robot_grant(
+        op.signer,
+        robot=robot.did,
+        tools=["fly"],
+        area=AREA,
+        limits={"maxForceN": 20, "maxSpeedMps": 2.33},
+        valid_seconds=TWENTY_YEARS,
+        grant_id="urn:vouch:test:cell-flying",
+    )
 
     def gating(tools: List[str], grant_id: str, limits: Any = LIMITS) -> Dict[str, Any]:
         return issue_robot_grant(
@@ -280,6 +294,7 @@ def make_grants(parties: Dict[str, Party]) -> Dict[str, Any]:
 
     return {
         "main": main,
+        "flying": flying,
         "gatesGrip": gating(["grip"], "urn:vouch:test:cell-gates-grip"),
         "gatesHandOff": gating(["run_instruction"], "urn:vouch:test:cell-gates-hand-off"),
         "gatesDrive": gating(["drive"], "urn:vouch:test:cell-gates-drive"),
@@ -607,6 +622,22 @@ CASES: List[Dict[str, Any]] = [
             step("drive", {"vx": 0.4, "vy": 0.4}),
             step("drive", {"vx": -0.6, "vy": 0}),
         ],
+    },
+    {
+        # The parts are squared and added in the order given, one after
+        # another. In the first order that comes out just over the 2.33 limit
+        # (2.3300000000000005), and in the second right on it.
+        "name": "the parts of a velocity are added one after another, in order",
+        "grant": "flying",
+        "steps": [
+            step("fly", {"vx": 1.36, "vy": 1.83, "vz": 0.48}),
+            step("fly", {"vx": 0.48, "vy": 1.36, "vz": 1.83}),
+        ],
+    },
+    {
+        "name": "a velocity too large to square is refused",
+        "grant": "flying",
+        "steps": [step("fly", {"vx": 1e200, "vy": 0, "vz": 0})],
     },
     {
         "name": "the same call sent again is answered without moving again",

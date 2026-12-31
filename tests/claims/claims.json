@@ -468,6 +468,17 @@
       ]
     },
     {
+      "id": "cl-an-orbit-with-no-answer-is-refused",
+      "source": "CHANGELOG.md",
+      "text": "**An orbit that cannot be worked out is always refused with `RoboticsError` in Python.** For a very fast escape path, `propagate_two_body` could raise `OverflowError` or `ValueError` instead.",
+      "tests": [
+        "tests/test_steady_math.py::test_an_orbit_with_no_answer_is_refused"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
       "id": "cl-174-c-net-and-java-text-that-holds-a-zero-character",
       "source": "CHANGELOG.md",
       "text": "**C++, .NET and Java: text that holds a zero character is refused.** Every call that sends text to the core stops with a clear error when the text holds a zero character, so the core always reads the whole text you pass.",
@@ -742,6 +753,18 @@
       ]
     },
     {
+      "id": "cl-aat-bridge-two-signatures",
+      "source": "CHANGELOG.md",
+      "text": "**The AAT bridge works with two signatures.** With 5.0.0, its example in `integrations/aat` refused every call, because it named only one of the owner's two keys.",
+      "tests": [
+        "integrations/aat/tests/test_aat02_jws.py::test_readme_quickstart_code_executes_cleanly",
+        "integrations/aat/tests/test_aat02_jws.py::test_aat02_bridge_20_workers_share_one_pool_and_instant_stop"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
       "id": "cl-web-host-header-lower-case",
       "source": "CHANGELOG.md",
       "text": "**The Host header must be in lower case.** Both web guards sign the Host header exactly as it was sent, and refuse one with an upper-case letter, such as `API.example.com`, as `invalid resource`.",
@@ -895,6 +918,18 @@
       "tests": [
         "tests/test_status_list_signing.py::test_a_list_signed_with_a_key_nobody_published_has_to_be_signed_again",
         "tests/test_status_list_signing.py::test_the_default_list_works_for_a_did_key_issuer"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
+      "id": "cl-vouch-init-says-why-the-key-vault-said-no",
+      "source": "CHANGELOG.md",
+      "text": "**`vouch init` says why your computer's key vault said no.** If the Mac Keychain or another vault refuses to keep a new identity's lock, the message now gives the reason it got.",
+      "tests": [
+        "tests/test_os_vault.py::test_init_says_what_the_vault_answered",
+        "tests/test_os_vault.py::test_the_core_gives_the_reason_on_its_own"
       ],
       "languages": [
         "python"
@@ -4740,6 +4775,18 @@
         "packages/sdk-ts/tests/policy-except.test.ts::the root's fence holds for a helper whose own rules are broader",
         "go-sidecar/signer::TestGuardHoldsTheRootsFenceForItsHelper",
         "go-sidecar/policy::TestTheSharedRuleCases"
+      ]
+    },
+    {
+      "id": "cl-a-robot-speed-gets-one-answer-on-every-python",
+      "source": "CHANGELOG.md",
+      "text": "For example, a robot moving at 1.36, 1.83 and 0.48 m/s in three directions, with a limit of 2.33 m/s, was allowed on Python 3.12 and refused on 3.11.",
+      "tests": [
+        "tests/test_steady_math.py::test_a_velocity_is_added_part_by_part",
+        "tests/test_gemini_robotics_vectors.py::test_the_guard_plays_the_shared_vector"
+      ],
+      "languages": [
+        "python"
       ]
     },
     {

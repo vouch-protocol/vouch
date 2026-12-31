@@ -121,7 +121,8 @@ class VouchRoboticsEdgeTest {
             Object want = c.get("expect");
             boolean ok = c.get("fn").equals("validate_safety_summary") || c.get("fn").equals("verify_chain_against_head")
                 ? ((Map<String, Object>) got).get("ok").equals(((Map<String, Object>) want).get("ok"))
-                : same(got, want, tol);
+                // An `exact` case's number decides something: no tolerance.
+                : same(got, want, Boolean.TRUE.equals(c.get("exact")) ? 0.0 : tol);
             if (!ok) failures.add(c.get("name") + ": got " + Json.write(got));
         }
         assertTrue(cases.size() >= 130, "edge vector too small");
