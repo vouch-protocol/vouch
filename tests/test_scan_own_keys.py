@@ -1089,7 +1089,12 @@ def test_a_share_cut_short_or_mistyped_is_still_named_and_hidden():
 
 
 def test_a_share_wrapped_over_lines_is_found_whole():
+    # About one random share in 500 looks typed and shows no hash, by design
+    # (see looks_random). This test compares hashes, so it takes shares that
+    # show one.
     shares = _shares()
+    while not scan_text(shares[0], "f")[0].matched_hash:
+        shares = _shares()
     for width in (60, 64, 76):
         wrapped = [
             "vouch-recovery-2:"
@@ -1556,12 +1561,14 @@ def _slashed_keys_case(count: int) -> Tuple[List[str], str, List[str]]:
 def _fastest_hide(answer: str, typed: List[str], tries: int) -> Tuple[float, str]:
     from vouch.tools.scan.finders import hide_keys
 
+    # The time this process worked. Time spent waiting for a busy machine is
+    # not counted.
     best = float("inf")
     shown = ""
     for _ in range(tries):
-        began = time.perf_counter()
+        began = time.process_time()
         shown = hide_keys(answer, typed)
-        best = min(best, time.perf_counter() - began)
+        best = min(best, time.process_time() - began)
     return best, shown
 
 
@@ -1575,7 +1582,7 @@ def test_many_typed_keys_split_by_slashes_are_hidden_quickly():
     _, small_answer, small_typed = _slashed_keys_case(1_125)
     keys, answer, typed = _slashed_keys_case(9_000)
     small, _ = _fastest_hide(small_answer, small_typed, tries=5)
-    large, shown = _fastest_hide(answer, typed, tries=2)
+    large, shown = _fastest_hide(answer, typed, tries=3)
     assert large < 10 * _SLOW
     assert large < 24 * max(small, 0.01), (small, large)
     for key in keys[:300]:

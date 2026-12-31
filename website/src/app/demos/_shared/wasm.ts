@@ -41,8 +41,79 @@ export type Core = {
   thresholdAggregate: (messageB64: string, commitmentsJson: string, sharesJson: string, groupKeyJson: string) => string;
   guardRules: (requestJson: string) => string;
   guardAudit: (requestJson: string) => string;
+  policyRules: (requestJson: string) => string;
   accountabilityRules: (requestJson: string) => string;
   jobRules: (requestJson: string) => string;
+  attachProof: (credentialJson: string, seedB64: string, verificationMethod: string, created: string) => string;
+  canonicalize: (json: string) => string;
+  ed25519Sign: (seedB64: string, messageB64: string) => string;
+  verifyProof: (credentialJson: string, publicB64: string) => boolean;
+  decodeMultikey: (multikey: string) => string;
+  canaryCommitment: (secret: string) => string;
+  canarySecret: () => string;
+  verifyEquivocationProof: (proofJson: string, publicKey: string) => string;
+  createDidWebvhLog: (requestJson: string) => string;
+  verifyDidWebvhLog: (requestJson: string) => string;
+  limitsRules: (requestJson: string) => string;
+  identityRules: (requestJson: string) => string;
+  mediaRules: (requestJson: string) => string;
+  mediaBytes: (requestJson: string, data: Uint8Array) => string;
+  toolRules: (requestJson: string) => string;
+  transportRules: (requestJson: string) => string;
+  roboticsCall: (name: string, requestJson: string) => string;
+  roboticsMintIdentity: (robotSeedB64: string, paramsJson: string) => string;
+  roboticsVerifyIdentity: (
+    credentialJson: string,
+    robotPublicB64: string,
+    issuerDid: string,
+    hardwareRootMultikey: string,
+    nowIso: string,
+    postQuantumJson: string,
+  ) => string;
+  roboticsBuildKillswitch: (authoritySeedB64: string, paramsJson: string) => string;
+  roboticsVerifyKillswitch: (
+    credentialJson: string,
+    publicB64: string,
+    trustedAuthoritiesJson: string,
+    issuerDid: string,
+    nowIso: string,
+    postQuantumJson: string,
+  ) => string;
+  roboticsBuildHello: (seedB64: string, paramsJson: string) => string;
+  roboticsBuildAccept: (
+    seedB64: string,
+    helloJson: string,
+    helloPublicB64: string,
+    policyJson: string,
+    paramsJson: string,
+    postQuantumJson: string,
+  ) => string;
+  roboticsVerifyAccept: (
+    acceptJson: string,
+    acceptPublicB64: string,
+    helloJson: string,
+    expectedNonce: string,
+    policyJson: string,
+    responderDid: string,
+    nowIso: string,
+    postQuantumJson: string,
+  ) => string;
+  roboticsBuildConfirm: (
+    seedB64: string,
+    fromDid: string,
+    sessionJson: string,
+    created: string,
+    paramsJson: string,
+  ) => string;
+  roboticsVerifyConfirm: (
+    confirmJson: string,
+    confirmPublicB64: string,
+    acceptJson: string,
+    initiatorDid: string,
+    nowIso: string,
+    postQuantumJson: string,
+  ) => boolean;
+  roboticsBuildRangeObservation: (seedB64: string, paramsJson: string) => string;
 };
 
 let corePromise: Promise<Record<string, unknown>> | null = null;
@@ -163,3 +234,26 @@ export function issue(
     ),
   );
 }
+
+/** One rule of the core: a JSON request in, its JSON answer out. */
+export function ask<T = Json>(
+  core: Core,
+  entry: 'limitsRules' | 'identityRules' | 'mediaRules' | 'toolRules' | 'transportRules' | 'guardRules' | 'accountabilityRules' | 'policyRules',
+  request: Json,
+): T {
+  return JSON.parse(core[entry](JSON.stringify(request))) as T;
+}
+
+/** The name of a did:key's Ed25519 signing key. */
+export const methodOf = (by: Identity) => `${by.did_key}#${by.did_key.slice('did:key:'.length)}`;
+
+/** `record` with one Ed25519 proof of `by`'s, as the records that carry one signature have. */
+export const signOne = (core: Core, record: Json, by: Identity, at: string): string =>
+  core.attachProof(JSON.stringify(record), by.seed_b64, methodOf(by), at);
+
+/** Both keys of each signer, as a policy file's `trust.keys` names them. */
+export const trustKeys = (...signers: Identity[]) =>
+  Object.fromEntries(signers.map((s) => [s.did_key, { ed25519: s.multikey, mldsa: s.mldsa.multikey }]));
+
+/** Base64 to base64url with no padding, the form the robotics rules take keys in. */
+export const toUrl = (b64: string) => b64.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');

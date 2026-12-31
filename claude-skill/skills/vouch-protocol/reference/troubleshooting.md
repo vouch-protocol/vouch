@@ -144,9 +144,9 @@ Good to know:
 
 ## Installation
 
-### `npm install @vouch-protocol-official/sdk` fails on Node 16
+### `npm install @vouch-protocol-official/sdk` fails on an old Node
 
-The SDK needs Node 18+. Upgrade Node.
+The SDK needs Node 20 or newer. Upgrade Node.
 
 ### Go build error: `package github.com/cloudflare/circl/sign/mldsa/mldsa44`
 
@@ -381,7 +381,8 @@ the server already trusts. Do not add a root yourself to get past a refusal.
 If you own the server, deciding on purpose to trust that starting point, pick
 the one that fits:
 
-- In code, pass `trusted_root=[<root DID>]`.
+- In code, pass `trusted_root=[<root DID>]`. For did:key signers, also give
+  their ML-DSA keys (`mldsa_key_resolver=`).
 - For a service or the command-line tools, run `vouch trust <root DID>` once, in
   the folder the service starts from. Restart a service that is running.
 
@@ -699,10 +700,31 @@ verifier given no key source accepts a did:key issuer only once you name it.
 
 **Fix.** Any one of these:
 
-- pass `trusted_root=[issuer_did]` (TypeScript `trustedRoot`, Go
-  `WithTrustedRoot`)
-- pass its key
-- use a policy that names the issuer
+- pass both of its public keys: `public_key=` and `mldsa_public_key=`
+  (TypeScript: the key, then `{ mldsaPublicKey }`)
+- use a policy that pins both keys under `trust.keys`
+- for your own credential, use `AgentIdentity.load().verify(credential)`
+
+Naming the DID alone (`trusted_root=[issuer_did]`) is not enough for a signed
+call: a did:key holds only the Ed25519 key.
+
+## Why is a signed call refused with "credential did not verify"?
+
+Or with "no ML-DSA key to check the post-quantum proof with".
+
+**What it means.** A signed call, grant, job card and robot credential carries
+two signatures, Ed25519 and ML-DSA. A did:key name holds only the Ed25519 key,
+so the checker is missing the second one.
+
+**Fix.**
+
+- In code: `vouch.verify(c, public_key=o.public_key_jwk, mldsa_public_key=o.signer.public_key_mldsa())`,
+  where `o` is the signer.
+- In Python rules: `Rules(...).trust_key(owner).trust_key(agent)`.
+- In a policy file: `"trust": {"roots": [DID], "keys": {DID: {"ed25519": "...", "mldsa": "..."}}}`,
+  with an entry for every signer. `vouch whoami --mldsa-key` prints the second key.
+- For robots: `mldsa_keys={did: signer.public_key_mldsa_multikey()}`.
+- A did:web agent needs nothing more.
 
 On the command line, `vouch verify` accepts your own saved identities and takes
 `--trust <DID>` or `--key` for anyone else.
@@ -773,7 +795,9 @@ from vouch.crypto.data_integrity import hash_data
 
 signed = AgentIdentity(persist=False).sign(action="read", target="docs", resource="reports/q3.txt")
 
-unsigned_proof = {k: v for k, v in signed["proof"].items() if k != "proofValue"}
+# A signed call carries two proofs. This prints the input of the Ed25519 one.
+ed25519 = next(p for p in signed["proof"] if p["cryptosuite"] == "eddsa-jcs-2022")
+unsigned_proof = {k: v for k, v in ed25519.items() if k != "proofValue"}
 print(hash_data(signed, unsigned_proof).hex())
 ```
 

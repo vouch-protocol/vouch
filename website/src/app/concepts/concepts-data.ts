@@ -235,7 +235,7 @@ Nobody hands it out, and nobody can take it away. \`vouch init\` makes one.
 
 ## The three kinds
 
-- **did:key.** The public key is written into the name itself. There is nothing to host, and it checks offline. Good for tests, small setups and robots.
+- **did:key.** One of its two public keys is written into the name itself. There is nothing to host. A verifier is given the second key once, and then checks offline. Good for tests, small setups and robots.
 - **did:web.** The name is a domain, like \`did:web:acme.com\`. The key is published on that domain, so the name shows who stands behind the agent. Good for organisations.
 - **did:webvh.** A did:web that also keeps a signed history of every key it has had. Good for issuers that will be around for years.
 
@@ -290,12 +290,12 @@ The second answer is a no on purpose: \`vouch init\` never overwrites a key. For
         'It does not send the private key anywhere. Only the public name, the DID, is meant to be shared.',
       ],
       example: `
-Install Vouch Protocol, then make an identity and print its name. It was tested on release 4.4.1.
+Install Vouch Protocol, then make an identity and print its name. It was tested on release 5.0.0.
 
 \`\`\`bash
 pip install vouch-protocol
 vouch whoami
-vouch init -y
+vouch init --no-passphrase
 vouch whoami
 \`\`\`
 
@@ -303,6 +303,7 @@ It prints this (your DID will be different, and \`vouch init\` prints a few more
 
 \`\`\`text
 Error: No identity found. Run 'vouch init' to create one.
+What to do: There is no identity on this computer to sign with. Run vouch init to make one, or name a key with --key.
 🔑 NEW AGENT IDENTITY GENERATED
 
 DID: did:key:z6Mkvn21ZDujLmuGrs2pFg4fBnNK2LSaFGXvvyyWzTuomftq
@@ -312,7 +313,7 @@ DID: did:key:z6Mkvn21ZDujLmuGrs2pFg4fBnNK2LSaFGXvvyyWzTuomftq
 did:key:z6Mkvn21ZDujLmuGrs2pFg4fBnNK2LSaFGXvvyyWzTuomftq
 \`\`\`
 
-The warning is fine for a test. For real use, lock the key with a passphrase: see [Keys and passphrases](/concepts/keys/).
+\`--no-passphrase\` saves the key with no lock, which is fine for a test. For real use, leave it out, and your computer's vault keeps the lock: see [Keys and passphrases](/concepts/keys/).
 `,
     },
   },
@@ -429,7 +430,7 @@ A changed credential and a wrong key look the same to the check, so the answer d
         'It does not last. `vouch sign` makes one good for 5 minutes unless you ask for longer.',
       ],
       example: `
-With an identity from \`vouch init\`, sign one call, check it, then check a changed copy and an old one. It was tested on release 4.4.1.
+With an identity from \`vouch init\`, sign one call, check it, then check a changed copy and an old one. It was tested on release 5.0.0.
 
 \`\`\`bash
 vouch sign '{"action": "pay", "target": "bank", "resource": "accounts/7"}' --json > credential.json
@@ -451,8 +452,10 @@ The \`sed\` line makes a copy of the credential with account 7 changed to 8. The
    Signature checked against your local keystore
 ❌ INVALID
    Reason: the signature does not verify
+What to do: The signature does not match the credential: it was changed after signing, or signed with another key. Send the credential exactly as it was signed, with the issuer's current key.
 ❌ INVALID
    Reason: the credential expired
+What to do: The credential's time has run out. Sign a fresh one, and if it should not have run out yet, check the clocks of the signer and this machine.
 \`\`\`
 `,
     },
@@ -483,7 +486,7 @@ Anyone can make a did:key in a millisecond, for free. An attacker makes one, sig
 
 It is a real signature, by a real key: the attacker's.
 
-Checking the signature needs no list at all. The server gets the public key from the DID itself. Vouch Protocol does this for every credential.
+Checking the signature needs no list at all. A did:web name leads to both of the signer's public keys. A did:key name holds one of the two, so the server is given the second one once.
 
 So a signature works like a signed letter. It proves who wrote it. It does not prove the writer may come in. Trust is the server deciding whose signed letters count.
 
@@ -702,7 +705,7 @@ The first no comes when the helper tries to sign, so nothing is sent. The other 
         'It does not make a call by itself. A guard refuses a grant sent in place of a call: `credential does not match request`.',
       ],
       example: `
-Save this as \`grant.py\` and run \`python grant.py\`. It needs only \`pip install vouch-protocol\`, and was tested on release 4.4.1.
+Save this as \`grant.py\` and run \`python grant.py\`. It needs only \`pip install vouch-protocol\`, and was tested on release 5.0.0.
 
 \`\`\`python
 import vouch
@@ -714,7 +717,9 @@ helper = AgentIdentity(persist=False)  # the one it hands part of it to
 grant = owner.delegate(action="read", target="crm", resource="customers/42", to=helper.did)
 
 call = helper.sign(action="read", target="crm", resource="customers/42", parent_credential=grant)
-result = vouch.verify(call, trusted_root=[owner.did])
+# The second (ML-DSA) key of everyone in the chain. A did:key name holds only the first.
+second_keys = {a.did: a.signer.public_key_mldsa() for a in (owner, helper)}
+result = vouch.verify(call, trusted_root=[owner.did], mldsa_key_resolver=second_keys.get)
 print("helper reads 42:", result.valid)
 
 someone_else = AgentIdentity(persist=False)
@@ -732,8 +737,8 @@ It prints this (your DIDs will be different):
 \`\`\`text
 helper reads 42: True
 a verifier that trusts someone else: the chain's starting point is not trusted: run \`vouch trust did:key:z6Mkf4km83zMSBJKdFbKJX5wjjTL1dyf9ekXPhswdDkmurSE\` (it is not one of the trusted roots)
-helper read customers/7: not signed: Delegation violates resource-narrowing rule: child resource 'customers/7' is not a sub-resource of parent 'customers/42'
-helper delete customers/42: not signed: Delegation violates the non-expansion rule: the child is broader than the parent grant on 'action'
+helper read customers/7: not signed: Delegation violates resource-narrowing rule: child resource 'customers/7' is not a sub-resource of parent 'customers/42'. You asked to sign for 'customers/7', and the grant you sign under covers only 'customers/42'. Sign for a resource inside the grant, or ask whoever gave you the grant for a wider one
+helper delete customers/42: not signed: Delegation violates the non-expansion rule: the child is broader than the parent grant on 'action'. This asks for more than the grant you sign under allows, on 'action'. Ask for no more than the grant allows, or ask whoever gave you the grant for a wider one
 \`\`\`
 
 The second verifier trusts someone else, so it refuses the chain, and names the command that would make it trust the owner.
@@ -830,10 +835,17 @@ agent = AgentIdentity(persist=False)  # the agent you run three copies of
 copies = [issue_replica_identity(agent, action="read", target="crm", resource="customers") for _ in range(3)]
 
 
+# The second (ML-DSA) key of the agent and each copy. A did:key name holds only the first.
+everyone = [agent] + [copy for copy, _ in copies]
+second_keys = {a.did: a.signer.public_key_mldsa() for a in everyone}
+
+
 def read(n, revoked=None):
     copy, grant = copies[n - 1]
     call = copy.sign(action="read", target="crm", resource="customers/42", parent_credential=grant)
-    result = vouch.verify(call, trusted_root=[agent.did], revoked_list=revoked)
+    result = vouch.verify(
+        call, trusted_root=[agent.did], mldsa_key_resolver=second_keys.get, revoked_list=revoked
+    )
     return "allowed" if result.valid else f"refused: {result.reason}"
 
 
@@ -1005,6 +1017,8 @@ store = MemoryJobStore()  # the counter for this job
 
 # The tool side: a guard that trusts you, and counts at the store.
 rules = Rules(target="acme-dev", roots=[owner.did]).allow("crm_lookup", resource="job:*/*")
+# A did:key name holds one of the two keys, so the guard pins both, for everyone who signs.
+rules = rules.trust_key(owner).trust_key(lead).trust_key(helper)
 guard = Guard(rules, job_store=store, audit=False)
 
 
@@ -1104,7 +1118,7 @@ To stop one copy of an agent and keep the others running, give each copy its own
 
 ## With no network
 
-Checking a did:key signature needs no network, because the key is in the name.
+Checking a did:key signature needs no network: one key is in the name, and the verifier already holds the second.
 
 Checking revocation does need news from someone. A robot with no connection uses the list from its last contact. It says no to serious actions when that copy is too old.
 
@@ -1179,7 +1193,7 @@ When in doubt, the answer is no. An attacker who blocks the list gets a refusal,
         'It does not delete anything. The credential still exists, and every server that checks refuses it.',
       ],
       example: `
-One identity plays both the owner and the agent here, to keep it short. Save this as \`call.py\`. It needs only \`pip install vouch-protocol\`, and was tested on release 4.4.1.
+One identity plays both the owner and the agent here, to keep it short. Save this as \`call.py\`. It needs only \`pip install vouch-protocol\`, and was tested on release 5.0.0.
 
 \`\`\`python
 import subprocess
@@ -1200,6 +1214,7 @@ Run it, stop the agent at this server, and run it again:
 \`\`\`bash
 vouch init -y
 vouch policy init --root $(vouch whoami) --target bank --action pay --resource accounts
+vouch trust --mldsa-key $(vouch whoami)=$(vouch whoami --mldsa-key)   # pin the second key
 python call.py
 vouch revoke $(vouch whoami)
 python call.py
@@ -1208,12 +1223,15 @@ python call.py
 It prints this, after the lines from the first two commands (your DID and folder will be different):
 
 \`\`\`text
+Pinned: the ML-DSA key of did:key:z6MkvGJT8kKPhU2MdJxoQqMdvD3fmjNVGACgALmDomXARfmm (vouch-policy.json)
 allowed
 Revoked: did:key:z6MkvGJT8kKPhU2MdJxoQqMdvD3fmjNVGACgALmDomXARfmm
    Saved in /home/you/bank/vouch-revoked.json. A server that reads that file refuses, from the
    next call on, every call it signs, and every call under a grant it gave or was given.
    To take it back: vouch revoke --undo did:key:z6MkvGJT8kKPhU2MdJxoQqMdvD3fmjNVGACgALmDomXARfmm
-   This made a new list. If there was one before, put it back: it says who else is stopped.
+   This made a new revoked list, /home/you/bank/vouch-revoked.json, with only this entry in it.
+   If you had a revoked list before, keep using it instead (this entry moves into it): vouch revoke --list OLD-LIST.json
+   (OLD-LIST.json is where that list is.)
 refused: credential revoked (this server revoked the agent, or one above it)
 \`\`\`
 `,
@@ -1229,11 +1247,11 @@ refused: credential revoked (this server revoked the agent, or one above it)
     question: 'Where is my agent\'s key, and should it have a passphrase?',
     line: 'Everything rests on one secret key. Where it lives, and how to lock it.',
     intro:
-      'Your agent\'s private key is in `~/.vouch/keys`, readable by you alone. Whoever holds that key can sign as your agent. So yes, lock it with a passphrase. Then a copied file is useless without the passphrase.',
+      'Your agent\'s private key is in `~/.vouch/keys`, readable by you alone. Whoever holds that key can sign as your agent. So keep it locked. On your own computer `vouch init` does that for you: your computer\'s vault keeps the lock, so there is nothing to type, and a copied file is useless on its own.',
     flow: [
-      { lane: 'agent', text: 'You run `vouch init`. It asks for a passphrase.' },
-      { lane: 'agent', text: 'It saves the key in `~/.vouch/keys`, locked with that passphrase.' },
-      { lane: 'agent', text: 'To sign, the agent unlocks the key with the passphrase. On a server, it comes from `VOUCH_KEY_PASSPHRASE`.', no: ['Error: wrong passphrase for did:key:...'] },
+      { lane: 'agent', text: 'You run `vouch init`. It locks the new key.' },
+      { lane: 'agent', text: 'It saves the key in `~/.vouch/keys`. Your computer\'s vault keeps the lock.' },
+      { lane: 'agent', text: 'To sign, the agent gets the lock from the vault. A server with no vault uses a passphrase from `VOUCH_KEY_PASSPHRASE`.', no: ['Error: wrong passphrase for did:key:...'] },
       { lane: 'agent', text: 'The agent signs the call. The private key stays on this machine.', sends: 'credential' },
       { lane: 'server', text: 'The server checks the signature with the public key from the DID. It never needs the private key.' },
     ],
@@ -1242,24 +1260,24 @@ refused: credential revoked (this server revoked the agent, or one above it)
 
 \`vouch init\` saves the key in \`~/.vouch/keys\`, readable by you alone.
 
-If you skip the passphrase, it also writes a plain-text copy in \`~/.vouch/keyfiles/\`, for tools that need a file path. Protect both folders.
+With \`--no-passphrase\`, it also writes a plain-text copy in \`~/.vouch/keyfiles/\`, for tools that need a file path. Protect both folders.
 
 ## Why lock it
 
 Files get copied: into backups, a sync folder, a shared laptop, or by a harmful package that reads your home folder.
 
-With a passphrase, a copied file is scrambled bytes. Without one, whoever copies it can sign as your agent until you revoke the key.
+With a lock, a copied file is scrambled bytes. Without one, whoever copies it can sign as your agent until you revoke the key.
 
 ## Which setup fits
 
-- **Your own laptop:** a passphrase. \`vouch init\` asks for one.
-- **A throwaway test:** \`vouch init --yes\` or \`--no-passphrase\` is fine. Or set \`VOUCH_KEY=ephemeral\` for a key that lasts one run.
+- **Your own laptop:** \`vouch init\`. The vault (macOS Keychain, Windows, or the keyring or TPM on Linux) keeps the lock.
+- **A throwaway test:** \`vouch init --no-passphrase\` is fine. Or set \`VOUCH_KEY=ephemeral\` for a key that lasts one run.
 - **A server that runs on its own:** a locked file, with the passphrase in \`VOUCH_KEY_PASSPHRASE\` from your secret manager. Or keep the key in a cloud key service, such as AWS KMS.
 - **An agent run by a language model:** keep the key in the sidecar, a small separate program that signs for the agent. The model never sees the key.
 
 ## What --yes does
 
-It never asks a question. If \`VOUCH_KEY_PASSPHRASE\` is set, the key is locked with it. If not, the key is saved in plain text.
+It never asks a question. The lock goes in your computer's vault. With no vault, \`VOUCH_KEY_PASSPHRASE\` locks the key. With neither, nothing is saved, and it prints the command that saves the key with no lock.
 
 The same happens when there is no terminal, such as in CI. So a script never hangs waiting for input.
 
@@ -1461,7 +1479,11 @@ print("heartbeat accepted")
 guard = Guard({
     "version": 1,
     "target": "bank",
-    "trust": {"issuers": [agent.did]},
+    # A did:key name holds one of the two keys, so the policy lists both.
+    "trust": {"issuers": [agent.did], "keys": {agent.did: {
+        "ed25519": agent.signer.get_public_key_multikey(),
+        "mldsa": agent.signer.public_key_mldsa_multikey(),
+    }}},
     "rules": [{"did": agent.did, "allow": [{"action": "pay", "resource": "accounts/7"}]}],
     "heartbeat": {"vitals": [vitals.did]},
     "freshness": {"tiers": {"routine": {"requireSession": True}}},
@@ -1623,6 +1645,8 @@ Rules say who may do what, on which resource:
 }
 \`\`\`
 
+A did:web agent needs nothing more in the file. A did:key agent signs with two keys, and its name holds only one, so also pin its second key: \`vouch trust --mldsa-key DID=KEY\`, where \`vouch whoami --mldsa-key\` prints KEY on the agent's machine. Do the same for a did:key owner who gives grants. See [why a signed call is refused](/faq/#safety).
+
 In a resource, \`*\` matches one level, so \`invoices/*\` covers \`invoices/42\`. \`**\` matches any number of levels. A rule with \`"did": "*"\` is for every caller the trust section accepts. It does not mean "allow everything".
 
 ## Keep part of a folder closed
@@ -1698,7 +1722,7 @@ The policy doesn't refuse anything itself: these are the answers a guard gives w
         'It does not say what an agent may sign. The MCP signer and the sidecar each have a policy of their own for that.',
       ],
       example: `
-Write a policy, check it, then check a broken copy. It needs only \`pip install vouch-protocol\`, and was tested on release 4.4.1.
+Write a policy, check it, then check a broken copy. It needs only \`pip install vouch-protocol\`, and was tested on release 5.0.0.
 
 \`\`\`bash
 vouch policy init --root example.com --target crm --action read --resource customers
@@ -1714,7 +1738,7 @@ Wrote vouch-policy.json
    Who may call: anyone with a grant from did:web:example.com
    What they may do: what their grant allows, within the rules in vouch-policy.json
    Start your server in this folder. It reads the file by itself.
-   Then give each agent a grant, as the company named above:
+   Then give each agent a grant, signed as did:web:example.com:
    vouch delegate --to AGENT_DID --action read --target crm --resource customers --out grant.json
 the policy loads: vouch-policy.json
 vouch-policy.json: unknown key "rule"
@@ -1788,7 +1812,7 @@ The same guard, and the same policy file, checks other kinds of calls too:
 - **An A2A agent card,** before you talk to that agent. Every address the card tells you to call must be a plain https address on the signer's own host. A card that sends calls to someone else's host is refused, unless your policy trusts its signer.
 - **An OpenAI tool call,** in the shape the OpenAI API gives it. A call that names an argument twice, such as \`{"amount": 1, "amount": 1000}\`, is refused.
 - **A Hasura request,** which gets a Hasura role only when its credential passes.
-- **A web route,** in FastAPI or with \`checkRequest\` in TypeScript.
+- **A web route,** in FastAPI, with \`checkRequest\` in TypeScript, or with the HTTP guard in Go, Rust, C++, .NET, Java and Swift (new in 5.1.0). Its request needs a credential for that action and that exact request.
 
 ## In every language
 
@@ -1862,7 +1886,7 @@ Two rarer answers: a credential that isn't readable JSON gets \`credential not r
         'It does not keep the call\'s arguments. It records each decision in a trail where a changed line shows. See [Audit trails](/concepts/audit/).',
       ],
       example: `
-Install Vouch Protocol, save this as \`guarded.py\`, and run \`python guarded.py\`. It was tested on release 4.4.1.
+Install Vouch Protocol, save this as \`guarded.py\`, and run \`python guarded.py\`. It was tested on release 5.0.0.
 
 \`\`\`bash
 pip install vouch-protocol
@@ -1878,7 +1902,14 @@ agent = AgentIdentity(persist=False)  # the agent: a DID and its private key
 guard = Guard(Policy.from_dict({  # the policy, written by the owner
     "version": 1,
     "target": "bank",  # the name callers sign for
-    "trust": {"issuers": [agent.did]},  # whose signatures count
+    "trust": {
+        "issuers": [agent.did],  # whose signatures count
+        # A did:key name holds one of the agent's two keys, so list both.
+        "keys": {agent.did: {
+            "ed25519": agent.signer.get_public_key_multikey(),
+            "mldsa": agent.signer.public_key_mldsa_multikey(),
+        }},
+    },
     "rules": [{"did": agent.did, "allow": [{"action": "pay", "resource": "accounts/7"}]}],
 }))
 
@@ -2015,7 +2046,7 @@ When the answer is no, the call is never sent. The AI assistant is told why, so 
         'It does not log you in to a server that wants a password or OAuth.',
       ],
       example: `
-You need three small files: a protected MCP server (here, one with customer tools), an owner who gives you a grant, and a stand-in for your AI assistant. Install with \`pip install "vouch-protocol[mcp]"\` (Python 3.10 or newer). It was tested on release 4.4.1.
+You need three small files: a protected MCP server (here, one with customer tools), an owner who gives you a grant, and a stand-in for your AI assistant. Install with \`pip install "vouch-protocol[mcp]"\` (Python 3.10 or newer). It was tested on release 5.0.0.
 
 \`server.py\`, a protected MCP server with two tools:
 
@@ -2057,6 +2088,11 @@ grant = owner.delegate(action="read_customer", target="customers", resource="cus
 json.dump(grant, open("grant.json", "w"))
 subprocess.run(["vouch", "policy", "init", "--root", owner.did, "--target", "customers",
                 "--action", "read_customer,delete_customer", "--resource", "customers"], check=True)
+
+# A did:key name holds one of an identity's two keys, so pin the second key of both signers.
+mine = subprocess.run(["vouch", "whoami", "--mldsa-key"], capture_output=True, text=True).stdout.strip()
+for did, key in [(owner.did, owner.signer.public_key_mldsa_multikey()), (you, mine)]:
+    subprocess.run(["vouch", "trust", "--mldsa-key", f"{did}={key}"], check=True)
 \`\`\`
 
 \`assistant.py\`, which starts \`vouch connect\` the way an AI assistant does and calls both tools. Notice that it holds no credential:
@@ -2098,8 +2134,10 @@ Wrote vouch-policy.json
    Who may call: anyone with a grant from did:key:z6MktREbzjc6rsx8haJPrbED7JN4LZFKQ7ALG6HBmZHeVGk8
    What they may do: what their grant allows, within the rules in vouch-policy.json
    Start your server in this folder. It reads the file by itself.
-   Then give each agent a grant, as the company named above:
+   Then give each agent a grant, signed as did:key:z6MktREbzjc6rsx8haJPrbED7JN4LZFKQ7ALG6HBmZHeVGk8:
    vouch delegate --to AGENT_DID --action read_customer,delete_customer --target customers --resource customers --out grant.json
+Pinned: the ML-DSA key of did:key:z6MktREbzjc6rsx8haJPrbED7JN4LZFKQ7ALG6HBmZHeVGk8 (vouch-policy.json)
+Pinned: the ML-DSA key of did:key:z6MkkPzQieqbyr29SiRCd66yRVGDVc98zsGqu5HzRFkiYdpt (vouch-policy.json)
 Connected to customers (/home/you/demo/.venv/bin/python3 server.py)
    read_customer    signed for customers/{customer_id}  (only what your grant covers)
    delete_customer  signed for customers/{customer_id}  (not in your grant)
@@ -2109,7 +2147,7 @@ Saved as customers. Add it to your AI assistant:
    Claude Code: claude mcp add customers --scope user -- /home/you/demo/.venv/bin/vouch connect customers
    Another MCP client: the command /home/you/demo/.venv/bin/vouch with the arguments connect customers
 read_customer: Ada Lovelace
-delete_customer: delete_customer was not sent: it cannot be signed under the grant VOUCH_GRANT names: Delegation violates the non-expansion rule: the child is broader than the parent grant on 'action'
+delete_customer: delete_customer was not sent: it cannot be signed under the grant VOUCH_GRANT names: Delegation violates the non-expansion rule: the child is broader than the parent grant on 'action'. This asks for more than the grant you sign under allows, on 'action'. Ask for no more than the grant allows, or ask whoever gave you the grant for a wider one
 \`\`\`
 
 The read was signed and allowed. The delete was never sent, because your grant covers only reading. The grant in this example lasts five minutes, so run the last two steps soon after the first two.
@@ -2180,7 +2218,7 @@ A refusal carries a \`fix\`: the exact command the owner runs to allow it. The m
         'It does not sign calls by itself. The AI assistant has to call its `sign` tool. To sign every call without asking, use [vouch connect](/concepts/connect/).',
       ],
       example: `
-Install it, make an identity and start it once, to see what it needs. It was tested on release 4.4.1.
+Install it, make an identity and start it once, to see what it needs. It was tested on release 5.0.0.
 
 \`\`\`bash
 pip install "vouch-protocol[mcp-signer]"
@@ -2189,7 +2227,8 @@ vouch mcp-signer
 \`\`\`
 
 \`\`\`text
-Vouch Protocol: the MCP server cannot start: it reads what it may sign from /home/you/.vouch/policy.json, and there is no such file. To make it: vouch policy init /home/you/.vouch/policy.json --signer --action ACTION (what it may sign for, such as send_email)
+Vouch Protocol: the MCP server cannot start: it reads what it may sign from /home/you/.vouch/policy.json, and there is no such file. To make it: vouch policy init /home/you/.vouch/policy.json --signer --action ACTION (what it may sign for, such as send_email).
+What to do: The policy file has a setting that is missing, misspelled or of the wrong kind, and each line says where. Fix each line it lists, then run vouch policy check.
 \`\`\`
 
 Follow the hint, and allow it to sign reads of customers on the server named \`crm\`:
@@ -2306,7 +2345,7 @@ The numbers are the HTTP status codes. Like the MCP signer, a refusal names the 
         'It does not remember anything between requests, so you can run as many copies as you need.',
       ],
       example: `
-Make an identity, allow it to sign \`pay\` on accounts, and start the sidecar. The first start downloads the sidecar program and checks it. It was tested on release 4.4.1, which uses sidecar 0.8.0.
+Make an identity, allow it to sign \`pay\` on accounts, and start the sidecar. The first start downloads the sidecar program and checks it. It was tested on release 5.0.0, which uses sidecar 1.0.0.
 
 \`\`\`bash
 pip install vouch-protocol
@@ -2318,9 +2357,10 @@ vouch sidecar
 The sidecar says where it listens (your DID and folder will be different):
 
 \`\`\`text
-vouch sidecar: downloading vouch-sidecar-linux-amd64 (sidecar-v0.8.0)
-vouch sidecar: SHA-256 matches the pinned hash and SHA256SUMS, installed /home/you/.vouch/bin/vouch-sidecar-0.8.0
-{"time":"2026-12-26T06:52:47.485739967Z","level":"INFO","msg":"vouch-sidecar listening","address":"127.0.0.1:8877","did":"did:key:z6Mkm72MncsBD3eczJwi13eMCr24o7NHvFHjSL7dAYHsP2J5","key":"keystore","public_key":"z6Mkm72MncsBD3eczJwi13eMCr24o7NHvFHjSL7dAYHsP2J5","mode":"standard","hybrid":false,"post_quantum_key":"saved","policy":"vouch-policy.json","default_validity":"5m","max_validity":"1h"}
+vouch sidecar: downloading vouch-sidecar-linux-amd64 (sidecar-v1.0.0)
+vouch sidecar: SHA-256 matches the pinned hash and SHA256SUMS, installed /home/you/.vouch/bin/vouch-sidecar-1.0.0
+{"time":"2026-12-31T07:29:53.330178335Z","level":"INFO","msg":"vouch-sidecar listening","address":"127.0.0.1:8877","did":"did:key:z6Mkm72MncsBD3eczJwi13eMCr24o7NHvFHjSL7dAYHsP2J5","key":"keystore","public_key":"z6Mkm72MncsBD3eczJwi13eMCr24o7NHvFHjSL7dAYHsP2J5","mode":"standard","hybrid":true,"post_quantum_key":"saved","policy":"vouch-policy.json","default_validity":"5m","max_validity":"1h"}
+{"time":"2026-12-31T07:29:53.330251469Z","level":"INFO","msg":"reading the policy vouch-policy.json (found in the folder the sidecar started in)"}
 \`\`\`
 
 In a second terminal, ask it to sign. The \`-s\` asks \`curl\` for quiet output, the \`-H\` line says the body is JSON, and \`head -c 120\` shows only the start of the credential:
@@ -2446,7 +2486,7 @@ Entries count from 0, so entry 1 is the second one. A log alone can't show a cut
         'It does not catch a cut end without a signed head. Keep the head where the log\'s writer can\'t reach it.',
       ],
       example: `
-Save this as \`audit.py\` and run \`python audit.py\`. It needs only \`pip install vouch-protocol\`, and was tested on release 4.4.1.
+Save this as \`audit.py\` and run \`python audit.py\`. It needs only \`pip install vouch-protocol\`, and was tested on release 5.0.0.
 
 \`\`\`python
 import json
@@ -2657,7 +2697,8 @@ from vouch.policy import Rules
 
 agent = AgentIdentity(persist=False)
 stranger = AgentIdentity(persist=False)
-guard = Guard(Rules(target="bank", issuers=[agent.did]).allow("pay", resource="accounts/7"))
+rules = Rules(target="bank", issuers=[agent.did]).allow("pay", resource="accounts/7")
+guard = Guard(rules.trust_key(agent))  # pin both keys: a did:key name holds only one
 
 
 def show(label, credential, action):
@@ -2784,7 +2825,8 @@ from vouch.policy import Rules
 
 owner = AgentIdentity(persist=False)  # the one who sets the limit
 agent = AgentIdentity(persist=False)  # the one who spends
-guard = Guard(Rules(target="shop", roots=[owner.did]).allow("pay", resource="payees/**"))
+rules = Rules(target="shop", roots=[owner.did]).allow("pay", resource="payees/**")
+guard = Guard(rules.trust_key(owner).trust_key(agent))  # pin both keys of each signer
 
 
 @require(guard, resource="payees/{payee}", amount="amount")

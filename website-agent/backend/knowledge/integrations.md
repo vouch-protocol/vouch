@@ -367,10 +367,12 @@ Verification is one line too. It's the other half of `sign_tools`.
 ```python
 import vouch
 
-# Name the issuers you trust. A did:key is accepted once it is listed (or its
-# key is passed with public_key=); a did:web issuer's key is read from its DID
-# document.
-ok, passport = vouch.verify(credential, trusted_root=["did:key:z6Mk..."])
+# A did:web agent's keys are read from its web document, so name it and check.
+ok, passport = vouch.verify(credential, trusted_root=["did:web:agent.example.com"])
+
+# A did:key agent signs with two keys, and its name holds only one. Pass both.
+ok, passport = vouch.verify(credential, public_key=agent_public_key,
+                            mldsa_public_key=agent_mldsa_key)
 ```
 
 To apply a policy file to a plain verification, pass `policy=`: `vouch.verify(credential, policy=load_policy())`. A credential from an issuer the policy doesn't trust comes back not valid. So does one whose action, target and resource the policy's rules don't allow. With a policy, check a delegation grant with `as_grant=True`.
@@ -384,7 +386,20 @@ vouch policy init --root yourcompany.com
 vouch policy check
 ```
 
-- `vouch policy init --root yourcompany.com` writes a policy that works as it is. Any agent holding a grant from that root may call, and may do what its grant allows.
+- `vouch policy init --root yourcompany.com` writes a policy for grants from your company. An agent holding a grant from that root may call, and may do what its grant allows.
+- An agent with a web address identity (did:web) needs nothing more. A did:key agent signs with two keys, and its name holds only one, so also add both keys under `trust.keys`, for every signer:
+
+  ```json
+  "trust": {
+    "roots": ["did:key:z6MkOwner..."],
+    "keys": {
+      "did:key:z6MkOwner...": {"ed25519": "z6MkOwner...", "mldsa": "u..."},
+      "did:key:z6MkAgent...": {"ed25519": "z6MkAgent...", "mldsa": "u..."}
+    }
+  }
+  ```
+
+  For a did:key, the `ed25519` value is the part after `did:key:`. `vouch whoami --mldsa-key` prints the `mldsa` value of a saved identity.
 - `--action read_file` and `--resource reports` narrow it. A web service also needs `--target api.example.com`, the name callers sign for. An MCP server uses its own name.
 - `--except reports/private` keeps one part of `--resource` closed. Give it more than once to keep more parts closed (see "Keep part of it out" below). (`except` and `--except` are new in 5.0.0; not in 4.4.1)
 - `vouch trust partner.com` adds another root to the policy in use, and `vouch untrust partner.com` takes it out. Both change only the lines they must, in JSON and in YAML, and keep your comments. Restart a running server afterwards.
@@ -442,7 +457,12 @@ agent = AgentIdentity(persist=False)
 json.dump({
     "version": 1,
     "target": "ledger",
-    "trust": {"issuers": [agent.did]},
+    "trust": {
+        "issuers": [agent.did],
+        # A did:key name holds one key of the two, so pin both.
+        "keys": {agent.did: {"ed25519": agent.signer.get_public_key_multikey(),
+                             "mldsa": agent.signer.public_key_mldsa_multikey()}},
+    },
     "rules": [{"did": agent.did, "allow": [{"action": "transfer", "resource": "**"}]}],
 }, open("vouch-policy.json", "w"))
 
@@ -529,7 +549,7 @@ The guard won't be built until the policy says who may call it. Use one of these
 Other options:
 
 - `resource=` on the dependency gives a fixed string, a template, or a function of the request, in place of the URL.
-- `amount="total"` names what a request spends: a path parameter, a query parameter the route declares, or a member of the JSON body. A spending cap (`maxSpend`) in the caller's grant then holds for it. The member has to be at the top of the body, not inside another one. A request has to say it once, as a number, in the place the route reads, and nowhere else. If it leaves the amount out, your route's own default counts, and without a default the request is refused. On a route that also takes the `Request` itself, or a body of any shape, the request has to say the amount, under the name in `amount=`, because that code may have a default of its own. The guard reads a JSON body through your route's own models, so a default, an alias or a choice between two models counts as your route sees it. Those models run only after the caller's signature and permission are checked. An amount that a function in `Depends()` changes counts as the request says it, so do such arithmetic in the route. A route that uses the name for two things, such as a query flag and a body member, or doesn't read it at all, raises an error that says what to change. Write `amount="query:total"` when the route reads it from the query without declaring it.
+- `amount="body:total"` names what a request spends, here `total` in the JSON body. Write the place your route reads: `body:total`, `path:total` or `query:total`. A spending cap (`maxSpend`) in the caller's grant then holds for it. The member has to be at the top of the body, not inside another one. A request has to say it once, as a number, in the place the route reads, and nowhere else. A name such as `Total` counts as somewhere else. If it leaves the amount out, your route's own default counts, and without a default the request is refused. On a route that also takes the `Request` itself, or a body of any shape, the request has to say the amount, under the name in `amount=`, because that code may have a default of its own. The guard reads a JSON body through your route's own models, so a default, an alias or a choice between two models counts as your route sees it. Those models run only after the caller's signature and permission are checked. An amount that a function in `Depends()` changes counts as the request says it, so do such arithmetic in the route. A route that uses the name for two things, such as a query flag and a body member, or doesn't read it at all, raises an error that says what to change. A plain `total` works too: it is the place the route declares. For a route that declares nothing and reads the `Request` by hand, it is the path parameter of that name, or else a member of the JSON body, or a query parameter on a GET. When the guard reads such a name outside the path, it logs once what to write. A POST that reads the query by hand needs `query:total`. Names such as `[total]` and `order.total` count as said too. Beside an amount in the URL, a body the guard cannot look into, such as an upload read by hand, is refused. Write `body_has_no_amount=True` when the route never takes the amount from its body.
 - `bind_body=False` leaves the body out. A route that takes a form or an upload needs this or `resource=`, because FastAPI has read the body before the guard runs.
 - `credential.maxBytes` (default 256 KiB) caps what the guard reads. A header or body over it answers 413.
 
@@ -850,6 +870,47 @@ A call under a job card is counted through the core: by default in the card's co
 
 For a server built another way, `guardServer(server)` from the same package guards it, and a refusal shows up as `VouchRefusedError`. Say what its tools act on with `guardServer(server, { resource: { read_report: 'reports/{path}' } })`. `amount: 'amount'` works there too, in the tool's config or by tool name. The rules are in both SDKs too, and both are checked against the same shared decision vectors.
 
+## Tools for your editor, your repository and CI
+
+- **VS Code extension** (source in `vscode-vouch/`). It inserts sign and verify
+  starter code for Python, TypeScript or Go, runs `vouch init --domain` for you,
+  and opens the Vouch Protocol AI Assistant.
+- **Browser extension** (Chrome and Edge, source in `browser-extension/`).
+  Select text, choose "Sign with Vouch", and others can check who signed it. It
+  uses the email of your browser account. The signed text, your email and your
+  public key are sent to our service to make a short link.
+- **GitHub Action** (`actions/vouch-scan`). Fails a pull request that leaks a
+  Vouch Protocol private key. One step:
+  `- uses: vouch-protocol/vouch/actions/vouch-scan@main`.
+- **GitHub App, the Gatekeeper** (`github-app/`). On each pull request it checks
+  who signed the commits against your policy, and looks for leaked keys.
+- **Signed git commits.** `vouch git init` sets up signing and adds a line that
+  names your agent to each commit. `vouch git verify --strict` checks the last
+  commits, and is meant for CI.
+- **Who wrote which line.** `vouch attribute` records AI edits, signs a list of
+  them for the session, and shows authorship line by line
+  (`vouch attribute blame FILE`).
+- **Grade a domain.** `vouch grade agent.example.com` grades how a domain
+  publishes its agent identity. `--badge grade.svg` writes a badge.
+- **Audit export.** `vouch audit export TRAIL --format bigquery --out NAME`
+  checks an audit trail's chain, then writes it for a data warehouse.
+- **Dangerous mix check.** `vouch trifecta` warns when one agent can read private
+  data, read text from strangers, and send data out. Together those let a planted
+  instruction steal data.
+
+  ```bash
+  vouch trifecta --scopes read_email,browse_web,send_email
+  # LETHAL TRIFECTA present. This capability set is dangerous:
+  ```
+
+  It exits with 1 when all three are present, so a build can stop on it.
+- **HTTP API clients** (`sdks/clients/`). Generated Python and TypeScript clients
+  for the media server (`vouch media serve`).
+- **Amnesia** (`vouch.integrations.amnesia`). Amnesia is a separate tool that
+  decides what code may be pushed. `attest_decision(decision, signer)` signs each
+  decision, so there is a record others can check. See
+  `docs/integrations/amnesia.md`.
+
 ## n8n
 
 `N8NHelper` gives you a ready-to-paste Python Code Node snippet, and can sign a single workflow item.
@@ -1054,11 +1115,12 @@ Each of these checks something specific. For each one, here's whom you trust and
   - Every request except the health checks sends `Authorization: Bearer <token>`. The token is `VOUCH_MEDIA_TOKEN`, or the one the server keeps in `$VOUCH_DIR/media-token`, which also limits it to this machine. Another address needs a token.
   - It signs with the key `VOUCH_KEY` names. The policy file's `network.allowedOrigins` and `network.allowedHosts` say which web origins and host names it serves.
   - Pass `--trust-anchors` the PEM file of the C2PA trust list (a PEM file with text around the certificates is accepted), and `--max-body-bytes` to cap a request.
-- **The signing sidecar and the browser extension**.
-  - The one Go sidecar (port 8877) is what the browser extension and the SDK clients talk to.
+- **The signing sidecar**.
+  - The one Go sidecar (port 8877) is what the SDK clients talk to.
   - A browser origin must be listed in the policy's `network.allowedOrigins` (which accepts `chrome-extension://...` and `moz-extension://...` origins besides http and https). Then every call carries a token.
-  - With `signing.consent` set to `first-use` or `always`, the sidecar asks the person at the machine before it signs. A first-use approval covers one kind of request (credentials or grants). `POST /sign/content` signs text for the extension and asks every time.
+  - With `signing.consent` set to `first-use` or `always`, the sidecar asks the person at the machine before it signs. A first-use approval covers one kind of request (credentials or grants). `POST /sign/content` signs text for a web page or a browser extension and asks every time.
 - **The browser extension**.
+  - It signs with its own key, kept in your browser. It does not use the sidecar.
   - A signer you haven't trusted shows as "Not verified", with a "Trust this key" button.
   - Trusting a key takes an explicit click and a confirmation.
   - A later block signed by a different key for the same email shows "Identity Changed!".
@@ -1156,14 +1218,20 @@ Each guarded tool says it in its `_meta` under `com.vouch-protocol/intent`: a re
 ## Rules in code
 
 ```python
+from vouch import AgentIdentity
 from vouch.policy import Rules
 
-rules = Rules(target="crm", roots=["did:key:z6Mk..."]).allow("read_customer", resource="customers/**")
+owner, agent = AgentIdentity(persist=False), AgentIdentity(persist=False)
+rules = Rules(target="crm", roots=[owner.did]).allow("read_customer", resource="customers/**")
+rules = rules.trust_key(owner).trust_key(agent)   # both keys of each did:key signer
 ```
 
 ```typescript
-const rules = new Rules({ target: 'crm', trustedRoot: ['did:key:z6Mk...'] })
-  .allow('read_customer', { resource: 'customers/**' });
+const rules = new Rules({ target: 'crm', trustedRoot: [owner.did] })
+  .allow('read_customer', { resource: 'customers/**' })
+  // Both keys of each did:key signer, for the owner and for the agent.
+  .trustKey(owner.did, owner.did.replace('did:key:', ''), owner.signer.publicKeyMLDSAMultikey())
+  .trustKey(agent.did, agent.did.replace('did:key:', ''), agent.signer.publicKeyMLDSAMultikey());
 ```
 
 `Rules` writes the same rules as `vouch-policy.json` and is checked the same way. A mistake gives the same message. `Rules()` on its own allows nothing. Use it wherever a policy goes: `Guard(rules)`, `FastMCP(policy=rules)`, the MCP signer and `vouch.verify(..., policy=rules)`. Names: Go `policy.NewRules()`, Rust `sdk::Rules`, C++ `vouch::Rules`, .NET, Java and Swift `Rules`. New in 5.0.0, in every language.

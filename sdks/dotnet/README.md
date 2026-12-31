@@ -125,6 +125,50 @@ Console.WriteLine(d.Allowed ? "go ahead" : d.Help);   // Help says what to do ne
 
 `Telemetry.Enable(hook)` gives your tracer one span for each `AgentIdentity` sign and verify, with the same names and fields as the Python SDK. A guard gives its own spans to its span option.
 
+## Check an HTTP request (new in 5.1.0)
+
+This runs on your server, before the handler. The request must bring a credential in the `Vouch-Credential` header that names this action and this exact request. It gives the same answers as the Python and TypeScript guards, and the refusal to send back (401, 403, 413 or 503).
+
+```csharp
+var call = new HttpCall { Method = "POST", Scheme = "https", Target = target,
+    Headers = headers, ReadBody = max => ReadAtMost(max + 1) };
+HttpDecision d = new HttpGuard(gate).Check(call, new HttpRoute("charge"));
+if (!d.Allowed) Respond(d.Status, d.ContentType, d.Body);
+```
+
+Give the handler `d.RequestBody`, the bytes that were checked.
+
+In ASP.NET Core, take the target as the client sent it, and give the path your router read beside it:
+
+```csharp
+string target = context.Features.Get<IHttpRequestFeature>()!.RawTarget;   // Microsoft.AspNetCore.Http.Features
+var call = new HttpCall { Target = target, RoutePath = context.Request.Path.Value, /* the rest as above */ };
+```
+
+Do not build `Target` from `Path.Value`. That text is decoded, so a `%3F` in it is a `?` already, and the query would start in another place. With `RoutePath`, the guard refuses a target that names another path than the one your router read.
+
+To hold a spending cap to what a request spends, name the amount and say where it is:
+
+```csharp
+// POST /pay/5: the path says it.
+new HttpRoute("pay") { Amount = "path:total", Parameters = new Dictionary<string, string> { ["total"] = "5" } };
+// POST /charge with {"total": 5}: the JSON body says it.
+new HttpRoute("charge") { Amount = "body:total" };
+```
+
+A few things to know:
+
+- `Target` is the path and query as the client sent them, with the whole path: `RawTarget` in ASP.NET Core. A router that takes a prefix off, such as `/admin`, still counts: a credential for `/x` does not open `/admin/x`.
+- `path:total` is a path parameter in `Parameters`, and `body:total` is a member of the JSON body. Write the place your handler reads. Plain `total` works too, and the guard then looks in the path, then in the JSON body, or in the query on a `GET`. When it reads the amount outside the path, it logs once what to write. For the query, write `query:total`. In the handler, take the amount with `[FromRoute]`, `[FromBody]` or `[FromQuery]`, so that no other place can say another one. A request that also says the amount somewhere else, or under a name such as `Total`, `[total]` or `order.total`, is refused.
+- Beside an amount in the URL, a body the guard cannot look into, such as an upload, is refused. Set `BodyHasNoAmount = true` when the handler never takes the amount from the body.
+- On a route with an amount, the query and a form may each have at most 500 parts, and a `GET` has no body. Some servers read no further than that.
+- Put `[FromRoute]` on every path parameter of an MVC action: `Get([FromRoute] string id)`. Without it, ASP.NET Core takes a form field called `id` before the path. So when `Resource` names `{id}`, the guard reads the fields of a form or an upload. It refuses one whose `id` differs from the path's, or with a field name it cannot read. A photo or another file in the upload is fine, as long as the whole upload fits in `credential.maxBytes` of your policy. When every path parameter has `[FromRoute]`, set `PathOnly = true`. The guard then does not look into the form for this, and a larger upload is fine too.
+- For an amount in the query, use `[FromQuery] decimal total`. It reads `2.5` the same for every caller. `decimal.Parse(text)` follows the caller's `Accept-Language` when your app uses request localization, and a German one makes 25 of it. If you parse by hand, pass `CultureInfo.InvariantCulture`.
+- Give `ReadBody` for every request, also for a `GET`. A body that cannot be read is refused.
+- A resource such as `files/{path...}` could not work. Setting `Resource` to it throws an `ArgumentException`.
+
+To read the caller's workload from its mTLS client certificate, build the guard with a `PeerCertificate` (below) and set `PeerCertificate` on the `HttpCall` to the chain your TLS layer verified.
+
 ## Stop an agent from code (new in 5.0.0)
 
 Something went wrong with an agent, and you want it out now. A guard can stop it for you, and let it in again later.
@@ -455,7 +499,9 @@ await pay("{\"invoice\":\"42\",\"cost\":10}");
 using System;
 
 var boss = AgentIdentity.Create();   // the caller
-var rules = new Rules(target: "crm", issuers: boss.Did).Allow("read_customer", resource: "customers/**");
+var rules = new Rules(target: "crm", issuers: boss.Did)
+    .TrustKey(boss)                                // both public keys of the caller
+    .Allow("read_customer", resource: "customers/**");
 var registry = new RevocationRegistry();           // DIDs you revoked
 registry.Revoke("did:web:gone.example");
 
@@ -485,7 +531,7 @@ Console.WriteLine(policy.CheckRules(boss.Did, "read_customer", "crm", "customers
 Console.WriteLine(Vouch.HelpFor(GuardReason.AlreadyUsed));
 
 // only accept a call that comes from the workload the agent is bound to (`vouch bind` writes the file)
-var meshGate = new Guard(new Rules(target: "crm", issuers: bound.Did).Allow("read_customer", resource: "customers/**"),
+var meshGate = new Guard(new Rules(target: "crm", issuers: bound.Did).TrustKey(bound).Allow("read_customer", resource: "customers/**"),
     new GuardOptions { Spiffe = SpiffeBindings.FromFile(bindingsFile) });
 Decision fromMesh = meshGate.Check(boundCredential, new Call("read_customer", "customers/7")
 {
@@ -779,6 +825,7 @@ var helper = AgentIdentity.Create();
 
 var limited = new Rules(target: "crm", trustedRoot: boss.Did,
         sections: new JsonObject { ["credential"] = new JsonObject { ["maxGrantLifetime"] = "1h" } })
+    .TrustKey(boss).TrustKey(helper)
     .Allow("read", resource: "customers/**", except: new[] { "customers/vip/**" });
 var door = new Guard(limited);
 

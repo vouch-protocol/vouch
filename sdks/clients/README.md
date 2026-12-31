@@ -5,8 +5,8 @@ Typed HTTP clients for the Vouch Protocol API (#35), generated from the OpenAPI 
 server (sign / verify / audio endpoints): `vouch media serve` from the
 `vouch-protocol` package (`pip install "vouch-protocol[media-server]"`), on
 `127.0.0.1:21001` by default. They are separate from the in-process `core` SDKs
-(which do crypto locally with no network), and from the signing sidecar the
-browser extension uses (`vouch sidecar`, port 8877).
+(which do crypto locally with no network), and from the signing sidecar (`vouch sidecar`,
+port 8877).
 
 ```
 sdks/clients/

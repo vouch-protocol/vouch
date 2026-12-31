@@ -273,7 +273,16 @@ const agent = await AgentIdentity.create(undefined, { persist: false });
 const guard = new Guard(policyFromObject({
   version: 1,
   target: 'ledger',
-  trust: { issuers: [agent.did] },
+  trust: {
+    issuers: [agent.did],
+    // A did:key name holds one key of the two, so pin both.
+    keys: {
+      [agent.did]: {
+        ed25519: agent.did.replace('did:key:', ''),   // a did:key is its Ed25519 key
+        mldsa: agent.signer.publicKeyMLDSAMultikey(),
+      },
+    },
+  },
   rules: [{ did: agent.did, allow: [{ action: 'transfer', resource: '**' }] }],
 }));
 
@@ -305,11 +314,16 @@ names.
 params: c.req.param() })` does the same for a web route. `params` is the route's
 path parameters (`c.req.param()` in Hono, `req.params` in Express).
 
-Add `amount: 'total'` when the request spends something. The guard then holds a
-spending cap in the caller's grant to it. It reads `total` from `params`, else
-from the JSON body (from the query, for a GET). If the handler of a POST reads
-it from the query, write `amount: 'query:total'`. Call `checkRequest` before
-anything else reads the body, such as a validator.
+Add `amount: 'body:total'` when the request spends something, here `total` in the
+JSON body. The guard then holds a spending cap in the caller's grant to it. Write
+the place your handler reads: `body:total`, `path:total` (from `params`) or
+`query:total`. A plain `total` works too: it is read from `params`, or else from
+the JSON body, or from the query on a GET, and the guard logs once what to write.
+A request that also says it somewhere else, or under a name such as `Total`, `[total]` or `order.total`, is refused.
+Call `checkRequest` before anything else reads the body, such as a validator.
+Beside an amount in the URL, a body that was read already, or an upload, is
+refused. Set `bodyHasNoAmount: true` when the handler never takes the amount from
+the body.
 
 The SDK also has `requireAll`, `checkRequest` for a web-standard `Request`,
 `httpResource`, `Refused`, and the types `Policy` and `Decision`. A refused
@@ -436,8 +450,10 @@ in a sidecar and use the sidecar client above.
 Anyone can make a did:key in a moment, so a verifier won't trust one until you
 say so.
 
-A verifier given no key source accepts a did:key issuer only once you name it:
-`verify(credential, undefined, { trustedRoot: [issuerDid] })`, or pass its key.
+A verifier given no key source accepts a did:key issuer only once you name it.
+A signed call carries two signatures, and a did:key name holds only the Ed25519
+key, so pass both: `verify(credential, publicKeyJwk, { mldsaPublicKey })`. A
+did:web agent needs neither, because its web document lists both.
 Otherwise it answers "the issuer is a did:key that was not pinned or listed"
 (`REASON_UNPINNED_DID_KEY`).
 

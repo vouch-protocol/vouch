@@ -91,8 +91,8 @@ pub use fetch::{safe_fetch_did_document, safe_fetch_did_log, safe_fetch_json, Ne
 pub use governor::*;
 pub use guard::{
     Audit, AuthorityEpochs, Call, Decision, Guard, GuardOptions, GuardReason, HasuraResponse,
-    HasuraWebhook, MemoryRevocationStore, Refused, RevocationRegistry, RevocationStore,
-    SpiffeBindings, ToolOptions,
+    HasuraWebhook, HttpCall, HttpDecision, HttpGuard, HttpRoute, MemoryRevocationStore, Refused,
+    RevocationRegistry, RevocationStore, SpiffeBindings, ToolOptions,
 };
 pub use heartbeat::{HeartbeatSession, HeartbeatTarget};
 pub use identity::{

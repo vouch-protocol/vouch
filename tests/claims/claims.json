@@ -814,6 +814,27 @@
       ]
     },
     {
+      "id": "http-tighter-checks-in-every-language",
+      "source": "CHANGELOG.md",
+      "text": "**Tighter checks on HTTP requests, in every language.** Write and sign a request like this, or the guard refuses it:",
+      "tests": [
+        "tests/test_http_call_vector.py::test_vector_is_up_to_date",
+        "core/vouch-core/tests/interop_http_call.rs::http_call_vectors",
+        "go-sidecar/signer::TestHTTPCallVector",
+        "sdks/dotnet/VouchCore.Tests/HttpGuardTests.cs::TheSharedCasesGiveTheSameAnswers",
+        "sdks/jvm/src/test/java/com/vouchprotocol/core/HttpGuardTest.java::theSharedCasesGiveTheSameAnswers",
+        "packages/sdk-ts/tests/guard-amount.test.ts::reads an amount only where the handler reads it"
+      ],
+      "languages": [
+        "python",
+        "rust",
+        "typescript",
+        "go",
+        "dotnet",
+        "java"
+      ]
+    },
+    {
       "id": "cl-codes-to-get-the-code-of-a-reason-you-already-have",
       "source": "CHANGELOG.md",
       "text": "**To get the code of a reason you already have,** for example from a log line, use `code_for` from `vouch.refusals` in Python, `codeFor` in TypeScript, or `help.CodeFor` in Go.",
@@ -2874,6 +2895,27 @@
       ]
     },
     {
+      "id": "http-body-that-does-not-reach-the-guard",
+      "source": "CHANGELOG.md",
+      "text": "A request that says it has a body is refused when the body does not reach the guard.",
+      "tests": [
+        "tests/test_http_call_vector.py::test_vector_is_up_to_date",
+        "core/vouch-core/tests/interop_http_call.rs::http_call_vectors",
+        "go-sidecar/signer::TestHTTPCallVector",
+        "sdks/dotnet/VouchCore.Tests/HttpGuardTests.cs::TheSharedCasesGiveTheSameAnswers",
+        "sdks/jvm/src/test/java/com/vouchprotocol/core/HttpGuardTest.java::theSharedCasesGiveTheSameAnswers",
+        "core/vouch-core/src/http_call.rs::a_body_that_is_not_whole_is_refused",
+        "go-sidecar/signer::TestHTTPGuardReadsTheWholeBodyOrRefuses"
+      ],
+      "languages": [
+        "python",
+        "rust",
+        "go",
+        "dotnet",
+        "java"
+      ]
+    },
+    {
       "id": "cl-sidecar-sign-takes-one-spelling-of-each-member",
       "source": "CHANGELOG.md",
       "text": "A request that sends `valid_seconds` or `parent_credential` is refused and told the names it takes.",
@@ -4033,6 +4075,29 @@
       ]
     },
     {
+      "id": "http-an-upload-beside-a-url-amount",
+      "source": "CHANGELOG.md",
+      "text": "An upload, XML or a compressed body is refused there.",
+      "tests": [
+        "tests/test_http_call_vector.py::test_vector_is_up_to_date",
+        "core/vouch-core/tests/interop_http_call.rs::http_call_vectors",
+        "go-sidecar/signer::TestHTTPCallVector",
+        "sdks/dotnet/VouchCore.Tests/HttpGuardTests.cs::TheSharedCasesGiveTheSameAnswers",
+        "sdks/jvm/src/test/java/com/vouchprotocol/core/HttpGuardTest.java::theSharedCasesGiveTheSameAnswers",
+        "core/vouch-core/src/http_call.rs::an_amount_said_under_another_spelling_is_not_said",
+        "tests/test_guard_http_amount.py::test_a_name_in_other_letter_case_counts_as_said_too",
+        "packages/sdk-ts/tests/guard-amount.test.ts::reads an amount only where the handler reads it"
+      ],
+      "languages": [
+        "python",
+        "rust",
+        "typescript",
+        "go",
+        "dotnet",
+        "java"
+      ]
+    },
+    {
       "id": "cl-a-refusal-names-the-limit-that-failed-first",
       "source": "CHANGELOG.md",
       "text": "And a call that breaks another limit first, such as an action the grant does not allow, is now refused for that limit, so the refusal names what really went wrong.",
@@ -5107,6 +5172,29 @@
       ]
     },
     {
+      "id": "http-amount-said-once",
+      "source": "CHANGELOG.md",
+      "text": "If it also says `Total`, `[total]` or `order.total`, or says it in a form beside the URL, it is refused.",
+      "tests": [
+        "tests/test_http_call_vector.py::test_vector_is_up_to_date",
+        "core/vouch-core/tests/interop_http_call.rs::http_call_vectors",
+        "go-sidecar/signer::TestHTTPCallVector",
+        "sdks/dotnet/VouchCore.Tests/HttpGuardTests.cs::TheSharedCasesGiveTheSameAnswers",
+        "sdks/jvm/src/test/java/com/vouchprotocol/core/HttpGuardTest.java::theSharedCasesGiveTheSameAnswers",
+        "core/vouch-core/src/http_call.rs::an_amount_said_under_another_spelling_is_not_said",
+        "tests/test_guard_http_amount.py::test_a_name_in_other_letter_case_counts_as_said_too",
+        "packages/sdk-ts/tests/guard-amount.test.ts::reads an amount only where the handler reads it"
+      ],
+      "languages": [
+        "python",
+        "rust",
+        "typescript",
+        "go",
+        "dotnet",
+        "java"
+      ]
+    },
+    {
       "id": "cl-44-refusal-shows-the-resource-to-write",
       "source": "CHANGELOG.md",
       "text": "If it does not, the refusal shows you the line to write.",
@@ -5184,6 +5272,29 @@
         "python",
         "rust",
         "typescript"
+      ]
+    },
+    {
+      "id": "http-a-body-without-an-amount",
+      "source": "CHANGELOG.md",
+      "text": "If the route never reads the amount from its body, set `bodyHasNoAmount` (`body_has_no_amount` in Python, Rust and C++), and any body is fine.",
+      "tests": [
+        "tests/test_http_call_vector.py::test_vector_is_up_to_date",
+        "core/vouch-core/tests/interop_http_call.rs::http_call_vectors",
+        "go-sidecar/signer::TestHTTPCallVector",
+        "sdks/dotnet/VouchCore.Tests/HttpGuardTests.cs::TheSharedCasesGiveTheSameAnswers",
+        "sdks/jvm/src/test/java/com/vouchprotocol/core/HttpGuardTest.java::theSharedCasesGiveTheSameAnswers",
+        "core/vouch-core/src/http_call.rs::an_amount_said_under_another_spelling_is_not_said",
+        "tests/test_guard_http_amount.py::test_a_name_in_other_letter_case_counts_as_said_too",
+        "packages/sdk-ts/tests/guard-amount.test.ts::reads an amount only where the handler reads it"
+      ],
+      "languages": [
+        "python",
+        "rust",
+        "typescript",
+        "go",
+        "dotnet",
+        "java"
       ]
     },
     {

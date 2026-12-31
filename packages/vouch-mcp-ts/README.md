@@ -44,7 +44,7 @@ Or, on the MCP SDK's 2.x line:
 npm install @vouch-protocol-official/mcp-guard @vouch-protocol-official/sdk @modelcontextprotocol/server zod
 ```
 
-It depends on `@vouch-protocol-official/sdk` 5.4 or newer (the guard engine lives in the SDK, and this package is the MCP adapter over it).
+It depends on `@vouch-protocol-official/sdk` 6.0.0 or newer (the guard engine lives in the SDK, and this package is the MCP adapter over it).
 
 It works with both lines of the MCP TypeScript SDK:
 
@@ -198,6 +198,20 @@ Rules live in the policy's `rules` section and match the same three fields a cre
   ]
 }
 ```
+
+A caller with a web address identity (did:web) needs nothing more here. A
+caller with a did:key, which `vouch init` makes, signs with two keys, and its
+name holds only the first. So pin both under `trust.keys`:
+
+```json
+"trust": {
+  "issuers": ["did:key:z6Mk..."],
+  "keys": { "did:key:z6Mk...": { "ed25519": "z6Mk...", "mldsa": "u..." } }
+}
+```
+
+The `ed25519` key is the text after `did:key:`. The caller prints the other one
+with `vouch whoami --mldsa-key`.
 
 A segment is the text between `/` separators. `*` matches exactly one segment
 and never crosses a `/`; `**` matches any number. Resources are normalised

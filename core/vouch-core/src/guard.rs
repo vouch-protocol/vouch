@@ -71,13 +71,18 @@ const RULES: &[&str] = &[
     "span",
     "registryAddress",
     "registryRead",
+    "httpRoute",
+    "httpCall",
+    "httpAnswer",
     "callResource",
     "peerId",
 ];
 
 /// Every guard rule as one JSON request: `{"fn": "start" | "reasons" |
-/// "toolCall" | "step" | ..., ...}`. The last six are the guard's extras:
+/// "toolCall" | "step" | ..., ...}`. The last eleven are the guard's extras:
 /// see [`crate::other_calls`], [`crate::span`] and [`crate::did_registry`].
+/// `httpCall` and `httpAnswer` read an HTTP request a server received, and
+/// `httpRoute` says whether a route could work.
 pub fn rules_json(request: &Value) -> Result<Value> {
     match rule_name(request)? {
         "start" => start_json(request),
@@ -90,6 +95,9 @@ pub fn rules_json(request: &Value) -> Result<Value> {
         "span" => crate::span::span_json(request),
         "registryAddress" => crate::did_registry::registry_address_json(request),
         "registryRead" => crate::did_registry::registry_read_json(request),
+        "httpRoute" => crate::http_call::http_route_json(request),
+        "httpCall" => crate::http_call::http_call_json(request),
+        "httpAnswer" => crate::http_call::http_answer_for_json(request),
         "callResource" => call_resource_json(request),
         "peerId" => crate::peer_cert::peer_id_json(request),
         "certificateUse" => crate::peer_cert::certificate_use_json(request),

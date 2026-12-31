@@ -152,6 +152,43 @@ std::string row = gate.run(credential, vouch::Call("read_customer", "customers/7
 
 `vouch::telemetry::enable(hook)` gives your tracer one span for each sign, verify and live pass check, with the same names and fields as the Python SDK. A guard gives its own spans to its span option. Heartbeat checks give no span.
 
+## Check an HTTP request (new in 5.1.0)
+
+This runs on your server, before the handler. The request must bring a credential in the `Vouch-Credential` header that names this action and this exact request. It gives the same answers as the Python and TypeScript guards, and the refusal to send back (401, 403, 413 or 503).
+
+```cpp
+vouch::HttpCall call{"POST", "https", target};          // the path and query as sent
+call.headers = headers;                                  // every header line, in order
+call.read_body = [&](size_t max) { return read_at_most(max + 1); };
+vouch::HttpDecision d = vouch::HttpGuard(gate).check(call, {"charge"});
+if (!d.allowed()) respond(d.status, d.content_type, d.body);
+```
+
+Include `vouch_http_guard.hpp`. Give the handler `d.request_body`, the bytes that were checked.
+
+To hold a spending cap to what a request spends, name the amount and say where it is:
+
+```cpp
+vouch::HttpRoute pay;                    // POST /pay/5: the path says it
+pay.action = "pay";
+pay.amount = "path:total";
+pay.params = {{"total", "5"}};           // what your router matched
+vouch::HttpRoute charge;                 // POST /charge with {"total": 5}: the JSON body says it
+charge.action = "charge";
+charge.amount = "body:total";
+```
+
+A few things to know:
+
+- `target` is the whole path the client asked for. A router that takes a prefix off, such as `/admin`, still counts: a credential for `/x` does not open `/admin/x`.
+- `path:total` is a path parameter in `route.params`, and `body:total` is a member of the JSON body. Write the place your handler reads. Plain `total` works too, and the guard then looks in the path, then in the JSON body, or in the query on a `GET`. When it reads the amount outside the path, it logs once what to write. For the query, write `query:total`, and read it from the query and nowhere else. A request that also says the amount somewhere else, or under a name such as `Total`, `[total]` or `order.total`, is refused.
+- Beside an amount in the URL, a body the guard cannot look into, such as an upload, is refused. Set `route.body_has_no_amount = true` when the handler never takes the amount from the body.
+- On a route with an amount, the query and a form may each have at most 500 parts, and a `GET` has no body. Some servers read no further than that.
+- Give `read_body` for every request, also for a `GET`. A body that cannot be read is refused.
+- A resource such as `files/{path...}` could not work. Setting `route.resource` to it throws a `vouch::VouchError`.
+
+To read the caller's workload from its mTLS client certificate, build the guard with a `PeerCertificate` (below) and set `call.peer_certificate` to the chain your TLS layer verified.
+
 ## Stop an agent from code (new in 5.0.0)
 
 Something went wrong with an agent, and you want it out now. A guard can stop it for you, and let it in again later.
@@ -457,6 +494,7 @@ std::string canonical = vouch::canonicalize(R"({"b":1,"a":2})");  // {"a":2,"b":
 vouch::AgentIdentity agent = vouch::AgentIdentity::create();
 vouch::Policy policy = vouch::Rules("crm")
                            .trusted_root(agent.did())
+                           .trust_key(agent)  // both public keys of the caller
                            .allow("read_customer", "customers/**")
                            .policy();
 
@@ -959,6 +997,8 @@ vouch::Policy policy =
     vouch::Rules::from_json(
         R"({"version":1,"target":"crm","credential":{"maxGrantLifetime":"30d"},"rules":[]})")
         .trusted_root(boss.did())
+        .trust_key(boss)
+        .trust_key(helper)
         .allow("read", "reports/**", not_pay)
         .policy();
 

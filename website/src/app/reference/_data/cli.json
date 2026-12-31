@@ -448,7 +448,7 @@
           "required": false,
           "repeatable": false,
           "takesValue": false,
-          "useWhen": "Every credential carries both proofs by default. Use --no-post-quantum only when the key you sign with has no post-quantum key, and the verifier sets requirePostQuantum to false."
+          "useWhen": "A signed call carries both proofs by default. Use --no-post-quantum only when the key you sign with has no post-quantum key, and the verifier sets requirePostQuantum to false."
         },
         {
           "name": "--parent FILE",
@@ -1541,7 +1541,7 @@
       "examples": [
         {
           "command": "vouch policy init --root yourcompany.com",
-          "says": "Write a policy that works at once: anyone with a grant from yourcompany.com may call, and may do what the grant allows.",
+          "says": "Write a policy: anyone with a grant from yourcompany.com may call, and may do what the grant allows.",
           "runs": true
         },
         {
@@ -2992,11 +2992,6 @@
           "command": "vouch trifecta --scopes read_email,browse_web",
           "says": "Check a set of scopes for the lethal trifecta. It exits with 1 when they hold all three legs.",
           "runs": true
-        },
-        {
-          "command": "vouch trifecta credential.json --json",
-          "says": "Check what a credential allows, as JSON.",
-          "runs": true
         }
       ]
     },
@@ -3913,7 +3908,7 @@
           "repeatable": false,
           "takesValue": false,
           "default": "true",
-          "useWhen": "Leave it on: every credential carries both proofs, Ed25519 and ML-DSA. Use -hybrid=false only when the verifiers you call accept Ed25519 alone; it wins over signing.hybrid in the policy."
+          "useWhen": "Leave it on: the credentials it signs carry both proofs, Ed25519 and ML-DSA. Use -hybrid=false only when the verifiers you call accept Ed25519 alone; it wins over signing.hybrid in the policy."
         },
         {
           "name": "-policy file",

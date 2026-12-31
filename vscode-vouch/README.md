@@ -7,23 +7,35 @@ puts a local-first sign + verify quickstart, an identity scaffolder, and a
 one-click link to the Vouch Protocol AI Assistant inside VS Code, so a developer building
 an AI agent never has to leave the editor to figure out the Vouch story.
 
+## Install
+
+The extension is not on the Marketplace. Build it from this folder, then use
+**Extensions: Install from VSIX** in VS Code:
+
+```bash
+npm install
+npx vsce package
+```
+
 ## Features
 
 ### 1. Local-first quickstart insertion
 
 Ctrl/Cmd-Shift-P → **Vouch: Insert local-first quickstart at cursor**. Pick
-Python, TypeScript, or Go. The extension drops in a working sign + verify
-snippet that runs entirely in your dev env - no domain, no hosting, no
-internet. Replace `domain="localhost"` with your real domain when you graduate
-to production.
+Python, TypeScript, or Go. No domain and no hosting are needed.
+
+- Python and TypeScript: sign one action, then check it with a guard.
+- Go: ask a local signing sidecar to sign one action. Start the sidecar first;
+  the steps are at the top of the inserted file.
 
 The same snippets are also available via IntelliSense:
 
 | Prefix | Language | What you get |
 |---|---|---|
-| `vouch-quickstart` | Python, TS, Go | Local-first sign + verify loop |
-| `vouch-hybrid-pq` | Python | Hybrid Ed25519 + ML-DSA-44 signer |
-| `vouch-middleware` | Python (FastAPI), TS (Express) | Verifier middleware |
+| `vouch-quickstart` | Python, TS | Sign one action and check it |
+| `vouch-quickstart` | Go | Ask a local sidecar to sign one action |
+| `vouch-hybrid-pq` | Python | Sign with two signatures, Ed25519 and ML-DSA-44 |
+| `vouch-middleware` | Python (FastAPI), TS (fetch-style handler) | Guard for a web route |
 
 ### 2. Identity scaffolding
 
@@ -74,9 +86,9 @@ Planned for v0.2:
 - Diagnostic that flags external tool calls without a Vouch wrapper in
   popular agent frameworks (LangChain, CrewAI, AutoGen, MCP). Opt-in only;
   the extension will ask before enabling.
-- Allow-list autogen: scan a project for `@vouch_tool`-decorated functions
+- Allow-list autogen: scan a project for tools wrapped with `sign_tools`
   and emit the rules of a `vouch-policy.json` from the inventory.
-- Quick-fix code actions to wrap a function with `@vouch_tool`.
+- Quick-fix code actions to wrap a tool with `sign_tools`.
 
 ## Contributing
 

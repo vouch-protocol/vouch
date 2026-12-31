@@ -39,7 +39,7 @@ const BENEFITS: Benefit[] = [
     title: 'Stop an action you didn\'t allow, before it happens.',
     body: "A call outside the agent's permission is refused before your tool does anything, with a plain reason.",
     seeHow: '/concepts/guards/',
-    tryIt: '/demos/envelope/',
+    tryIt: '/demos/spending-limits/',
   },
   {
     problem: 'An agent goes beyond its limits.',
@@ -309,7 +309,7 @@ export default function HomePage() {
           <p className="text-ink-soft max-w-prose mb-6 leading-relaxed">
             In orbit, on the lunar surface, deep underground, under water, in a jammed or
             infrastructure-poor theater, a round trip to a home server is impossible or too slow to be
-            part of a trust decision. Because a Vouch credential verifies entirely offline against
+            part of a trust decision. Because a Vouch Protocol credential verifies entirely offline against
             pre-distributed anchors, two nodes can authenticate each other and exchange authority at
             the edge with no live connection home. Space is simply the most demanding instance of a
             general capability for denied, degraded, intermittent, and limited-connectivity (DDIL)
@@ -318,7 +318,7 @@ export default function HomePage() {
           </p>
           <p className="text-ink-soft max-w-prose mb-12 leading-relaxed text-[0.9rem]">
             One honest caveat: offline trust is <em>enabled</em> by distributing trust anchors during a
-            contact window, not by removing that step. Vouch makes the offline exchange sound and makes
+            contact window, not by removing that step. Vouch Protocol makes the offline exchange sound and makes
             staleness explicit; it does not pretend a node can trust a peer it has never had any prior
             root for.
           </p>
@@ -405,7 +405,7 @@ export default function HomePage() {
             <h2>Built on open standards</h2>
           </div>
           <p className="text-ink-soft max-w-prose mb-10 leading-relaxed">
-            Vouch builds on existing widely-adopted open standards. No new cryptographic primitives are
+            Vouch Protocol builds on existing widely-adopted open standards. No new cryptographic primitives are
             introduced where existing standards suffice.
           </p>
           <div className="flex flex-wrap gap-2">
@@ -436,6 +436,11 @@ export default function HomePage() {
             your tools with <code>sign_tools([...])</code> and verifies with{' '}
             <code>vouch.verify(...)</code>, and the same credential verifies byte-identically
             across every SDK, so pick your language.
+          </p>
+          <p className="text-ink-soft max-w-prose mb-8 leading-relaxed">
+            Starting from nothing? <code>vouch onboard --quick</code> sets up an identity, a list of
+            what your agent may do, a check for your server and a heartbeat, without asking you
+            anything. It comes with <code>pip install vouch-protocol</code>.
           </p>
           <LangCodeBlock
             variants={[
