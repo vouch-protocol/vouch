@@ -535,9 +535,7 @@ const IN_PATH = 'path:';
 function nameParts(name: string): string[] {
   return (
     foldedName(name)
-      // eslint-disable-next-line no-control-regex
       .split(/[[\].\0]/)
-      // eslint-disable-next-line no-control-regex
       .map((part) => part.replace(/^[\0-\x20\x85\s?]+|[\0-\x20\x85\s?]+$/g, ''))
       .filter((part) => part !== '')
   );
@@ -742,7 +740,6 @@ function utf8(body: Uint8Array): string | undefined {
 }
 
 /** White space at the start, and what some readers drop as if it were. */
-// eslint-disable-next-line no-control-regex
 const AROUND = /^[\0-\x20\x85\s]+/;
 
 /** Whether a reader that takes comments or odd white space may find JSON in a text that is not declared an object. */
