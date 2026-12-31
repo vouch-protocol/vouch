@@ -1101,7 +1101,7 @@ fn shown(value: &Value) -> String {
 
 /// Python's `repr` text as its `ascii` writes it: every character past
 /// ASCII as `\x`, `\u` or `\U` and its number.
-fn ascii_only(repr: &str) -> String {
+pub(crate) fn ascii_only(repr: &str) -> String {
     let mut text = String::new();
     for c in repr.chars() {
         match c as u32 {

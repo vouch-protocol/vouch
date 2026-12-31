@@ -160,6 +160,32 @@ impl Default for DelegateOptions<'_> {
     }
 }
 
+/// What [`AgentIdentity::sign_agent_card_with`] can also say.
+#[derive(Debug, Clone)]
+pub struct AgentCardOptions<'a> {
+    /// How long the credential lasts. Left out, 30 days for a card that lists
+    /// the extension (the most a guard takes by default), and the identity's own default
+    /// for any other card.
+    pub valid_seconds: Option<i64>,
+    /// The grant you sign under: a grant, or a chain from [`grant_chain`]. Left
+    /// out, the card is signed under none: the one `VOUCH_GRANT` names is for
+    /// calls.
+    pub parent_credential: Option<&'a str>,
+    /// Add a post-quantum proof for each post-quantum key held. On by
+    /// default; `false` signs with the Ed25519 key alone.
+    pub post_quantum: bool,
+}
+
+impl Default for AgentCardOptions<'_> {
+    fn default() -> Self {
+        AgentCardOptions {
+            valid_seconds: None,
+            parent_credential: None,
+            post_quantum: true,
+        }
+    }
+}
+
 /// What [`AgentIdentity::verify`] found.
 #[must_use]
 #[non_exhaustive]
@@ -491,18 +517,43 @@ impl AgentIdentity {
         self.issue(intent, options.valid_seconds, parent, options.post_quantum)
     }
 
+    /// Sign an A2A Agent Card. `card` is the card as JSON text, as it will be
+    /// served. What comes back is the card with this identity's credential on
+    /// it: in the extension [`A2A_EXTENSION_URI`](crate::agent_card::A2A_EXTENSION_URI)
+    /// when the card declares it, else as its `vouchCredential`.
+    ///
+    /// ```
+    /// use vouch_core::sdk::AgentIdentity;
+    ///
+    /// # fn main() -> vouch_core::Result<()> {
+    /// let agent = AgentIdentity::create()?;
+    /// let card = r#"{"name": "Billing agent", "url": "https://agents.example.com/a2a"}"#;
+    /// let signed = agent.sign_agent_card(card)?;
+    /// assert!(signed.contains("vouchCredential"));
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn sign_agent_card(&self, card: &str) -> Result<String> {
+        self.sign_agent_card_with(card, AgentCardOptions::default())
+    }
+
+    /// [`Self::sign_agent_card`], and more about it.
+    ///
+    /// An error says which address in the card is not this identity's, and what
+    /// to do ([`intent_to_sign`](crate::agent_card::intent_to_sign)).
+    pub fn sign_agent_card_with(&self, card: &str, options: AgentCardOptions) -> Result<String> {
+        let parent = options.parent_credential.map(read_grant).transpose()?;
+        let (intent, lasts) = crate::agent_card::intent_to_sign(card, &self.did, parent.as_ref())?;
+        let valid_seconds = options.valid_seconds.or(lasts);
+        let credential = self.issue(intent, valid_seconds, parent, options.post_quantum)?;
+        let credential = read(&credential, "the credential")?;
+        Ok(crate::agent_card::with_credential(card, credential)?.to_string())
+    }
+
     /// The grant to sign under: the one given, else the one `VOUCH_GRANT` names.
     pub(super) fn parent_of(&self, given: Option<&str>) -> Result<Option<Value>> {
         if let Some(grant) = given {
-            // A grant is a credential or a chain: `null` is no grant, and is
-            // refused rather than read as "no parent".
-            let grant = read(grant, "parent_credential")?;
-            if !(grant.is_object() || grant.is_array()) {
-                return Err(refused(
-                    "parent_credential is not a grant or a chain of grants",
-                ));
-            }
-            return Ok(Some(grant));
+            return read_grant(grant).map(Some);
         }
         let mut answer = store(json!({"fn": "grant", "did": self.did}))?;
         Ok(Some(answer["parentCredential"].take()).filter(|v| !v.is_null()))
@@ -1014,6 +1065,18 @@ fn store(request: Value) -> Result<Value> {
         Some(said) => Err(refused(said)),
         None => Ok(answer),
     }
+}
+
+/// A grant is a credential or a chain: `null` is no grant, and is refused
+/// rather than read as "no parent".
+fn read_grant(grant: &str) -> Result<Value> {
+    let grant = read(grant, "parent_credential")?;
+    if !(grant.is_object() || grant.is_array()) {
+        return Err(refused(
+            "parent_credential is not a grant or a chain of grants",
+        ));
+    }
+    Ok(grant)
 }
 
 fn read(text: &str, name: &str) -> Result<Value> {

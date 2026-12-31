@@ -733,6 +733,19 @@ struct DelegateOptions {
   bool post_quantum = true;
 };
 
+// What AgentIdentity::sign_agent_card can also say.
+struct AgentCardOptions {
+  // The grant or grant chain to sign under, as JSON. Empty: the card is signed
+  // under none, for the one VOUCH_GRANT names is for calls.
+  std::string parent_credential;
+  // How long the credential lasts. 0: 30 days for a card that lists the
+  // extension (the most a guard takes by default), and the identity's own lifetime for any
+  // other card.
+  int64_t valid_seconds = 0;
+  // Both proofs, Ed25519 and ML-DSA, as sign makes them. false: Ed25519 alone.
+  bool post_quantum = true;
+};
+
 // How AgentIdentity::verify judges a credential when you name whom you trust.
 struct AgentVerifyOptions {
   // The DIDs that may start a chain of grants. Empty: this identity and the
@@ -981,6 +994,19 @@ class AgentIdentity {
   // card, or the action is not on the card or not in this agent's grant.
   std::string sign_call(const std::string& action, const std::string& arguments = "{}",
                         const SignCallOptions& options = SignCallOptions()) const;
+
+  // Sign an A2A Agent Card. `card` is the card as JSON text, as it will be
+  // served. What comes back is the card with this identity's credential on it:
+  // in the extension A2A_EXTENSION_URI when the card declares it, else as its
+  // vouchCredential. Whoever receives it checks it with Guard::check_agent_card.
+  //
+  //   std::string card = agent.sign_agent_card(
+  //       R"({"name": "Billing agent", "url": "https://agents.example.com/a2a"})");
+  //
+  // Throws IdentityError when an address in the card is not a plain https
+  // address, or does not belong to this identity. It says which one, and what
+  // to do.
+  std::string sign_agent_card(const std::string& card, const AgentCardOptions& options = AgentCardOptions()) const;
 
   // Make a replica identity of this agent, and the grant it acts under (the
   // port of Python's vouch.delegation.replica.issue_replica_identity). Two
@@ -1408,9 +1434,10 @@ class AgentIdentity {
   }
 
   // Sign `sign` (the core's S): under the grant given or the one VOUCH_GRANT
-  // names, with this identity's key or with the function that holds it.
+  // names (none at all when `alone`), with this identity's key or with the
+  // function that holds it.
   std::string made(Json sign, int64_t valid_seconds, const Amount& reputation_score,
-                   const std::string& parent_credential, bool post_quantum) const {
+                   const std::string& parent_credential, bool post_quantum, bool alone = false) const {
     std::string action, delegatee;
     const bool has_action = said(sign, "action", action);
     const bool has_delegatee = said(sign, "delegatee", delegatee);
@@ -1418,7 +1445,7 @@ class AgentIdentity {
     const std::string* shown_delegatee = has_delegatee ? &delegatee : nullptr;
     std::string signed_cred;
     try {
-      signed_cred = signing(std::move(sign), valid_seconds, reputation_score, parent_credential, post_quantum);
+      signed_cred = signing(std::move(sign), valid_seconds, reputation_score, parent_credential, post_quantum, alone);
     } catch (...) {
       detail::signed_span(did_, shown_action, shown_delegatee, nullptr);
       throw;
@@ -1440,7 +1467,7 @@ class AgentIdentity {
   }
 
   std::string signing(Json sign, int64_t valid_seconds, const Amount& reputation_score,
-                      const std::string& parent_credential, bool post_quantum) const {
+                      const std::string& parent_credential, bool post_quantum, bool alone) const {
     try {
       sign.set("defaultValidSeconds", Json::integer(default_expiry_));
       if (valid_seconds != 0) sign.set("validSeconds", Json::integer(valid_seconds));
@@ -1449,7 +1476,7 @@ class AgentIdentity {
       const bool given = !parent_credential.empty();
       if (given) {
         sign.set("parentCredential", Json::parse(parent_credential));
-      } else {
+      } else if (!alone) {
         Json request = Json::object();
         request.set("fn", Json::text("grant"));
         request.set("did", Json::text(did_));
@@ -1757,6 +1784,37 @@ inline std::string AgentIdentity::sign_call(const std::string& action, const std
   std::string request = out.dump();
   keep(chain, options.parent_credential);
   return request;
+}
+
+inline std::string AgentIdentity::sign_agent_card(const std::string& card, const AgentCardOptions& options) const {
+  const auto rule = [&card](const char* fn, const char* with, Json value) {
+    Json request = Json::object();
+    request.set("fn", Json::text(fn));
+    request.set("card", Json::text(card));
+    request.set(with, std::move(value));
+    return request;
+  };
+  Json request = rule("signCard", "issuer", Json::text(did_));
+  const bool alone = options.parent_credential.empty();
+  if (!alone) {
+    try {
+      request.set("parentCredential", Json::parse(options.parent_credential));
+    } catch (const JsonError&) {
+      throw IdentityError("parent_credential is not valid JSON");
+    }
+  }
+  Json asked;
+  try {
+    asked = ask_core(vouch_guard_rules, request);
+  } catch (const VouchError& e) {
+    const std::string why = e.what();
+    throw IdentityError(why.rfind("json error: ", 0) == 0 ? why.substr(12) : why);
+  }
+  int64_t lasts = options.valid_seconds;
+  if (lasts == 0 && !asked.at("validSeconds").is_null()) lasts = static_cast<int64_t>(asked.at("validSeconds").as_number());
+  const std::string credential =
+      made(asked.at("intent"), lasts, Amount(), options.parent_credential, options.post_quantum, alone);
+  return ask_core(vouch_guard_rules, rule("signedCard", "credential", Json::parse(credential))).at("card").dump();
 }
 
 // The digest of a signed grant (a JSON object, proof included): "u" +

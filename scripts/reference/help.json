@@ -101,6 +101,8 @@
         "nested too deeply": "The credential nests more levels than any real credential does. Send the credential the signer gave you, unchanged.",
         "credential must be a JSON object": "The credential is JSON, but not one object. Send the whole credential object the signer gave you.",
         "credential too large": "The credential is larger than this server accepts. Sign a smaller one, for example under a shorter grant chain.",
+        "the card must declare the Vouch Protocol extension once and hold its one credential there": "The agent card has its credential in the wrong place, or in two places. Ask the agent's owner to list the Vouch Protocol extension once in the card, and to sign the card again.",
+        "the card's signatures are not written the way A2A writes them": "The signatures member of the agent card holds something that is not an A2A signature. Ask the agent's owner to have their A2A library write that member again, or to take it out.",
         "an address in the card is not a plain https address": "An address in the agent card is not a plain https address. Ask the agent's owner to write each address as https, a host and a path, and to sign the card again."
       }
     },

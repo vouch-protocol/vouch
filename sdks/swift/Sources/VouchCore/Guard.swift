@@ -564,6 +564,11 @@ public final class Guard: @unchecked Sendable {
         withoutActuallyEscaping(amount) { checked(credential, call, amount: $0) }
     }
 
+    /// The A2A extension of Vouch Protocol. An agent card that declares it holds its
+    /// credential in the `params` of that declaration, and a signed call goes in the
+    /// `metadata` of an A2A message under it.
+    public static let a2aExtensionURI = "https://github.com/vouch-protocol/vouch/blob/main/docs/interop/a2a-extension-v1.md"
+
     /// Whether an A2A Agent Card's credential is good for the card. `card` is the
     /// text you received. A card is shown to many, so its credential is not used
     /// up, unless `singleUse` is true.

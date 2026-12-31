@@ -507,6 +507,14 @@ public final class Guard {
     }
 
     /**
+     * The A2A extension of Vouch Protocol. An agent card that declares it holds
+     * its credential in the {@code params} of that declaration, and a signed
+     * call goes in the {@code metadata} of an A2A message under it.
+     */
+    public static final String A2A_EXTENSION_URI =
+            "https://github.com/vouch-protocol/vouch/blob/main/docs/interop/a2a-extension-v1.md";
+
+    /**
      * Whether an A2A Agent Card's credential is good for the card. A card is
      * shown to many, so its credential is not used up, unless
      * {@code singleUse} is true.

@@ -30,7 +30,8 @@ func (n notYet) skip(t *testing.T) {
 func TestAgentCardVector(t *testing.T) {
 	realPQDefaults(t)
 	var vector struct {
-		Cases []*struct {
+		Extension string `json:"extension"`
+		Cases     []*struct {
 			guardCase
 			notYet
 			Card      string `json:"card"`
@@ -39,12 +40,22 @@ func TestAgentCardVector(t *testing.T) {
 		Digests []struct {
 			Name, Card, Target, Digest string
 		} `json:"digests"`
+		Signing []struct {
+			Name, Issuer, Card, Signed string
+			Seed                       []byte
+			ParentCredential           json.RawMessage
+			Intent                     map[string]any
+			Error                      *string
+		} `json:"signing"`
 		Unreadable []struct {
 			Name, Card, Policy string
 			Now                string
 		} `json:"unreadable"`
 	}
 	readSharedVector(t, &vector, "agent-card", "vector.json")
+	if vector.Extension != signer.A2AExtensionURI {
+		t.Errorf("the extension is %q in the vector", vector.Extension)
+	}
 	if len(vector.Cases) == 0 || len(vector.Digests) == 0 || len(vector.Unreadable) == 0 {
 		t.Fatal("the vector has no cases")
 	}
@@ -57,6 +68,51 @@ func TestAgentCardVector(t *testing.T) {
 			tableHelp(t, given.Name, d)
 			compareDecision(t, &given.guardCase, decisionValue(t, d, line), given.Expect)
 			compareHost(t, &given.guardCase, host)
+		})
+	}
+	for _, given := range vector.Signing {
+		t.Run("signing "+given.Name, func(t *testing.T) {
+			agent, err := signer.New(signer.Config{DID: given.Issuer, Ed25519Seed: given.Seed})
+			if err != nil {
+				t.Fatal(err)
+			}
+			opts := signer.AgentCardOptions{PostQuantum: signer.Bool(false)}
+			if given.ParentCredential != nil && json.Unmarshal(given.ParentCredential, &opts.ParentChain) != nil {
+				opts.ParentChain = make([]map[string]any, 1)
+				if err := json.Unmarshal(given.ParentCredential, &opts.ParentChain[0]); err != nil {
+					t.Fatal(err)
+				}
+			}
+			signed, err := agent.SignAgentCard(given.Card, opts)
+			if given.Error != nil {
+				if err == nil || err.Error() != *given.Error {
+					t.Fatalf("got the error %v, want %s", err, *given.Error)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			place := signed
+			if signed["vouchCredential"] == nil {
+				for _, entry := range signed["capabilities"].(map[string]any)["extensions"].([]any) {
+					if entry := entry.(map[string]any); entry["uri"] == signer.A2AExtensionURI {
+						place = entry["params"].(map[string]any)
+					}
+				}
+			}
+			intent := place["vouchCredential"].(map[string]any)["credentialSubject"].(map[string]any)["intent"]
+			if !reflect.DeepEqual(intent, given.Intent) {
+				t.Errorf("the intent is %v, want %v", intent, given.Intent)
+			}
+			place["vouchCredential"] = map[string]any{"id": "urn:example:credential"}
+			var want map[string]any
+			if err := json.Unmarshal([]byte(given.Signed), &want); err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(signed, want) {
+				t.Errorf("the card is %v, want %v", signed, want)
+			}
 		})
 	}
 	for _, given := range vector.Digests {

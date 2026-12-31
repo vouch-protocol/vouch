@@ -8,6 +8,8 @@ one Python does not give yet: the case then says ``notYet``, and that goes away
 by itself when Python gives it and this script runs again.
 """
 
+import base64
+import copy
 import json
 import sys
 from pathlib import Path
@@ -23,6 +25,8 @@ COMPANY, AGENT, HELPER = kit.Party(1), kit.Party(2), kit.Party(3)
 OWNER = kit.Party(5, "did:web:agents.acme.example")
 TEAM = kit.Party(6, "did:web:agents.acme.example:team")
 PORT = kit.Party(8, "did:web:agents.acme.example%3A8443")
+GRPC = kit.Party(10, "did:web:grpc.acme.example")
+GRPC_PORT = kit.Party(11, "did:web:grpc.acme.example%3A50051")
 
 RULES = [
     {"did": "*", "allow": [{"action": "operate", "target": "*", "resource": "a2a:agent-card"}]}
@@ -30,6 +34,7 @@ RULES = [
 ANYBODY = {"allowAnyIssuer": True}
 OWN = "https://agents.acme.example/a2a"
 OTHERS = "https://other.example/a2a"
+LISTED = {"issuers": [AGENT.did]}
 
 
 # ---------------------------------------------------------------------------
@@ -49,9 +54,10 @@ def checked(case: Dict[str, Any]) -> Dict[str, Any]:
 
 def read(card: Dict[str, Any]) -> Dict[str, Any]:
     """What the credential on ``card`` must name: its target and its digest."""
-    from vouch.guard._cards import card_digest, card_identity
+    from vouch.guard._cards import read_card
 
-    return {"target": card_identity(card), "digest": card_digest(card)}
+    seen = read_card(card)
+    return {"target": seen["target"], "digest": seen["digest"]}
 
 
 # ---------------------------------------------------------------------------
@@ -82,14 +88,45 @@ def on(card: Dict[str, Any], who: Any, wants: Optional[Dict[str, Any]] = None, *
 
 CARD = {"name": "Billing agent", "url": OWN, "version": "1.0.0"}
 
+#: The A2A extension a card declares to hold its credential in there.
+EXTENSION = "https://github.com/vouch-protocol/vouch/blob/main/docs/interop/a2a-extension-v1.md"
 
-def cases() -> List[Dict[str, Any]]:
-    out: List[Dict[str, Any]] = []
-    parties = {each.did: each.document() for each in (OWNER, TEAM, PORT)}
+
+def declaring(card: Dict[str, Any], **more: Any) -> Dict[str, Any]:
+    """``card`` as it is before it is signed, when it declares the extension
+    next to another one. ``more`` goes in the declaration. A member given as
+    ``...`` is left out."""
+    ours = {"uri": EXTENSION, "params": {}, **more}
+    ours = {name: value for name, value in ours.items() if value is not ...}
+    others = {"uri": "https://ext.example.org/v1", "params": {"a": 1}}
+    return {**card, "capabilities": {"streaming": True, "extensions": [others, ours]}}
+
+
+def holding(card: Dict[str, Any], credential: Any, at: int = 1) -> Dict[str, Any]:
+    """A copy of ``card`` with ``credential`` in the params of that extension."""
+    out = copy.deepcopy(card)
+    entry = out["capabilities"]["extensions"][at]
+    entry["params"] = {**entry.get("params", {}), "vouchCredential": credential}
+    return out
+
+
+def held(card: Dict[str, Any]) -> Any:
+    """The first credential on ``card``, wherever it is."""
+    declared = card.get("capabilities")
+    entries = declared.get("extensions") if isinstance(declared, dict) else None
+    listed = entries if isinstance(entries, list) else []
+    params = [entry.get("params") for entry in listed if isinstance(entry, dict)]
+    places = [card] + [each for each in params if isinstance(each, dict)]
+    return next((each["vouchCredential"] for each in places if each.get("vouchCredential")), None)
+
+
+def adder(out: List[Dict[str, Any]]) -> Any:
+    """What puts one case after the other in ``out``."""
+    parties = {each.did: each.document() for each in (OWNER, TEAM, PORT, GRPC, GRPC_PORT)}
 
     def add(name: str, card: str, trust: Any = ANYBODY, *, soon: Any = None, **more: Any) -> None:
         """``soon``: the reason and the detail of a refusal that is to come."""
-        issuer = json.loads(card).get("vouchCredential") or {}
+        issuer = held(json.loads(card)) or {}
         issuer = issuer.get("issuer") if isinstance(issuer, dict) else None
         policy = kit.policy(trust, rules=RULES, **more.pop("sections", {}))
         case: Dict[str, Any] = {
@@ -108,8 +145,29 @@ def cases() -> List[Dict[str, Any]]:
             case["answers"] = {}
         out.append(refused_soon(case, *soon) if soon else case)
 
+    return add
+
+
+def grant(target: Any = OWN, **more: Any) -> Dict[str, Any]:
+    wants = {
+        "action": "operate",
+        "target": target,
+        "resource": "a2a:agent-card",
+        "delegatee": AGENT.did,
+    }
+    return kit.credential(COMPANY, wants, seconds=30 * 86400, **more)
+
+
+def places(*urls: str) -> List[Dict[str, Any]]:
+    return [{"url": url, "protocolBinding": "JSONRPC"} for url in urls]
+
+
+def cases() -> List[Dict[str, Any]]:
+    out: List[Dict[str, Any]] = []
+    add = adder(out)
+
     # -- who signed it
-    listed = {"issuers": [AGENT.did]}
+    listed = LISTED
     add("signed by an issuer this server lists", on(CARD, AGENT), listed)
     add(
         "signed by an issuer whose key this server pins",
@@ -131,15 +189,6 @@ def cases() -> List[Dict[str, Any]]:
     )
 
     # -- under a grant
-    def grant(target: Any = OWN, **more: Any) -> Dict[str, Any]:
-        wants = {
-            "action": "operate",
-            "target": target,
-            "resource": "a2a:agent-card",
-            "delegatee": AGENT.did,
-        }
-        return kit.credential(COMPANY, wants, seconds=30 * 86400, **more)
-
     def acting(card: Dict[str, Any], given: Any) -> str:
         wants = intent_for(card)
         return on(card, AGENT, wants, subject=kit.under([given], wants))
@@ -226,9 +275,6 @@ def cases() -> List[Dict[str, Any]]:
     add("a changed card is not used up", late, listed, **single)
 
     # -- where a card says its address
-    def places(*urls: str) -> List[Dict[str, Any]]:
-        return [{"url": url, "protocolBinding": "JSONRPC"} for url in urls]
-
     new = {"name": "Billing agent", "supportedInterfaces": places(OWN, OWN + "/grpc")}
     add("a card of A2A 1.0", on(new, OWNER))
     add(
@@ -441,6 +487,512 @@ def cases() -> List[Dict[str, Any]]:
     return out
 
 
+def extension_cases() -> List[Dict[str, Any]]:
+    """A card that declares the A2A extension holds its credential there."""
+    out: List[Dict[str, Any]] = []
+    add = adder(out)
+    page = declaring(CARD)
+
+    def made(card: Dict[str, Any], who: Any = OWNER, seconds: int = 86400) -> Any:
+        return kit.credential(who, intent_for(card), seconds=seconds)
+
+    signed = made(page)
+    good = holding(page, signed)
+
+    def ext(name: str, card: Any, trust: Any = ANYBODY, **more: Any) -> None:
+        text = card if isinstance(card, str) else kit.compact(card)
+        add(f"extension: {name}", text, trust, **more)
+
+    ext("the credential is in its params", good)
+    ext("signed by an issuer this server lists", holding(page, made(page, AGENT)), LISTED)
+    ext("signed by somebody else", holding(page, made(page, AGENT)))
+    given = grant()
+    wants = intent_for(page)
+    under = kit.credential(AGENT, wants, seconds=86400, subject=kit.under([given], wants))
+    ext("under a grant from a trusted root", holding(page, under), {"roots": [COMPANY.did]})
+    ext("the credential as text", holding(page, json.dumps(made(page, AGENT))), LISTED)
+    full = declaring({"name": "Billing agent", "supportedInterfaces": places(OWN, OWN + "/grpc")})
+    ext("a card of A2A 1.0", holding(full, made(full)))
+    more = declaring(CARD, params={"cryptosuites": ["eddsa-jcs-2022"]}, required=False)
+    with_more = holding(more, made(more))
+    ext("its params hold more", with_more)
+    short = holding(page, made(page, seconds=300))
+    ext("for one use", short, singleUse=True)
+    ext("for one use, used before", short, store="used", singleUse=True)
+
+    ext("no credential", page)
+    ext("a credential that is null", holding(page, None))
+    for name, params in (("no params", ...), ("params that are a list", [signed])):
+        edited = copy.deepcopy(page)
+        entry = edited["capabilities"]["extensions"][1]
+        entry.pop("params") if params is ... else entry.update(params=params)
+        ext(name, edited)
+    ext("the credential is at the top", {**page, "vouchCredential": signed})
+    ext("a credential in both places", {**good, "vouchCredential": signed})
+    ext("null at the top, too", {**good, "vouchCredential": None})
+    twice = copy.deepcopy(good)
+    twice["capabilities"]["extensions"].append({"uri": EXTENSION})
+    ext("declared twice", twice)
+    twice = copy.deepcopy(good)
+    twice["capabilities"]["extensions"].insert(
+        0, copy.deepcopy(good["capabilities"]["extensions"][1])
+    )
+    ext("declared twice, with a credential in each", twice)
+    ext("the credential is in the params of another", holding(page, signed, at=0))
+
+    # Only the exact address counts. Any other one declares nothing, so the
+    # credential belongs at the top, as before the extension.
+    for name, uri in (
+        ("in capital letters", EXTENSION.upper()),
+        ("with a capital letter in the host", EXTENSION.replace("github", "GitHub")),
+        ("with a slash more", EXTENSION + "/"),
+        ("with a hash", EXTENSION + "#v1"),
+        ("with http", EXTENSION.replace("https", "http")),
+        ("with a space more", EXTENSION + " "),
+    ):
+        near = declaring(CARD, uri=uri)
+        ext(f"its address {name}, and the credential in its params", holding(near, made(near)))
+        ext(f"its address {name}, and the credential at the top", on(near, OWNER))
+        edited = copy.deepcopy(good)
+        edited["capabilities"]["extensions"][1]["uri"] = uri
+        taken = edited["capabilities"]["extensions"][1]["params"].pop("vouchCredential")
+        ext(f"its address changed after signing: {name}", {**edited, "vouchCredential": taken})
+    for name, where in (
+        ("a list that is an object", {"extensions": {"0": {"uri": EXTENSION}}}),
+        ("a member in capital letters", {"Extensions": [{"uri": EXTENSION}]}),
+        ("capabilities that are a list", [{"extensions": [{"uri": EXTENSION}]}]),
+    ):
+        ext(f"it is not declared: {name}", on({**CARD, "capabilities": where}, AGENT), LISTED)
+
+    # -- a card with the extension, changed after it was signed
+    def changed_to(name: str, edit: Any, card: Dict[str, Any] = good) -> None:
+        edited = copy.deepcopy(card)
+        edit(edited["capabilities"]["extensions"][1], edited)
+        ext(f"changed after signing: {name}", edited)
+
+    changed_to("another member of its params", lambda e, c: e["params"].update(a=1))
+    changed_to(
+        "a member of its params", lambda e, c: e["params"].update(cryptosuites=[]), with_more
+    )
+    changed_to(
+        "a member of its params is gone", lambda e, c: e["params"].pop("cryptosuites"), with_more
+    )
+    changed_to("it is required now", lambda e, c: e.update(required=True))
+    changed_to("a member that says false is left out", lambda e, c: e.pop("required"), with_more)
+    changed_to("another extension", lambda e, c: c["capabilities"]["extensions"].pop(0))
+    changed_to("the name of the card", lambda e, c: c.update(name="Another agent"))
+    old_card = json.loads(on(CARD, OWNER))
+    ext("the credential of the card without it", holding(page, old_card["vouchCredential"]))
+    ext("its credential on the card without it", {**CARD, "vouchCredential": signed})
+    theirs = declaring({**CARD, "name": "Another agent"})
+    ext("the credential of another card", holding(page, made(theirs)))
+
+    # -- A2A's own signatures: they come after the credential, which leaves
+    #    them out, and the check does not read them
+    one = {"protected": "eyJhbGciOiJFUzI1NiJ9", "signature": "QFdk"}
+    far = {**one, "header": {"jku": "https://keys.example.net/jwks.json"}}
+    for name, value in (
+        ("added after signing", [one]),
+        ("two of them", [one, far]),
+        ("with an address of another host", [far]),
+        ("none in the list", []),
+    ):
+        ext(f"signatures: {name}", {**good, "signatures": value})
+    for name, value in (
+        ("null", None),
+        ("a text", "QFdk"),
+        ("an object", one),
+        ("a text in the list", ["QFdk"]),
+        ("a list in the list", [[one]]),
+        ("one with no protected", [{"signature": "QFdk"}]),
+        ("one with a signature that is a number", [{**one, "signature": 7}]),
+        ("one with a header that is a text", [{**one, "header": "x"}]),
+        ("one with a member more", [one, {**one, "url": OTHERS}]),
+    ):
+        ext(f"signatures that are not A2A's: {name}", {**good, "signatures": value})
+    for name, edit in (
+        ("Signatures", {"Signatures": [one]}),
+        ("signature", {"signature": [one]}),
+        ("in the capabilities", {"capabilities": {**good["capabilities"], "signatures": [one]}}),
+    ):
+        ext(f"signatures in another place, after signing: {name}", {**good, **edit})
+    deeper = {**page, "more": {"signatures": [one]}}
+    ext("signatures in another place, before signing", holding(deeper, made(deeper)))
+    # A card without the extension, as before: the credential covers them.
+    ext("not declared, with signatures", on({**CARD, "signatures": [far]}, OWNER))
+    ext("not declared, signatures added after signing", {**old_card, "signatures": [one]})
+    ext("not declared, signatures that are not A2A's", on({**CARD, "signatures": "x"}, OWNER))
+    return out
+
+
+#: The two Agent Cards that A2A's own specification shows, of version 0.3.0 and
+#: 1.0.0, as they are written there.
+SAMPLES = json.loads((HERE / "a2a-samples.json").read_text(encoding="utf-8"))
+#: The agent those cards are of.
+SAMPLE = kit.Party(9, "did:web:georoute-agent.example.com")
+
+
+def place_cases() -> List[Dict[str, Any]]:
+    """A member is set aside under A2A's own name for it, in A2A's own place."""
+    out: List[Dict[str, Any]] = []
+    add = adder(out)
+    one = {"protected": "eyJhbGciOiJFUzI1NiJ9", "signature": "QFdk"}
+    far = [{**one, "header": {"url": OTHERS}}]
+    skill = {"id": "send", "name": "Send", "description": "Sends one.", "tags": ["invoice"]}
+    theirs = {"uri": "https://ext.example.org/v1"}
+
+    # -- the name is not A2A's, or the place is not
+    for name, more in (
+        ("Signatures", {"Signatures": far}),
+        ("SIGNATURES", {"SIGNATURES": far}),
+        ("signatures in a member of its own", {"more": {"signatures": far}}),
+        ("capabilities.Extensions", {"capabilities": {"Extensions": [{"uri": OTHERS}]}}),
+        ("extensions at the top", {"extensions": [{"uri": OTHERS}]}),
+        ("Capabilities.extensions", {"Capabilities": {"extensions": [{"uri": OTHERS}]}}),
+        ("provider.endpoint", {"provider": {"organization": "Acme", "endpoint": OTHERS}}),
+        ("provider.URL", {"provider": {"organization": "Acme", "URL": OTHERS}}),
+        ("Provider.url", {"Provider": {"organization": "Acme", "url": OTHERS}}),
+        ("provider in a member of its own", {"more": {"provider": {"url": OTHERS}}}),
+        ("a provider that is a text", {"provider": OTHERS}),
+        ("a list of providers", {"provider": [{"url": OTHERS}]}),
+        ("IconUrl", {"IconUrl": OTHERS}),
+        ("iconurl", {"iconurl": OTHERS}),
+        ("icon-url", {"icon-url": OTHERS}),
+        ("an icon that is an object", {"iconUrl": {"url": OTHERS}}),
+        ("a list of documents", {"documentationUrl": [OTHERS]}),
+        ("Description", {"Description": OTHERS}),
+        ("a description that is an object", {"description": {"endpoint": OTHERS}}),
+        ("a version that is a list", {"version": [OTHERS]}),
+        ("examples at the top", {"examples": [OTHERS]}),
+        ("tags at the top", {"tags": [OTHERS]}),
+        ("Security", {"Security": [{"x": [OTHERS]}]}),
+        ("security-schemes", {"security-schemes": {"a": {"tokenUrl": OTHERS}}}),
+        ("vouch_credential", {"vouch_credential": {"url": OTHERS}}),
+        ("VouchCredential", {"VouchCredential": {"url": OTHERS}}),
+        ("an extension's endpoint", {"capabilities": {"extensions": [{**theirs, "url": OTHERS}]}}),
+        ("Params in an extension", {"capabilities": {"extensions": [{"Params": {"a": OTHERS}}]}}),
+        ("an extension that is a text", {"capabilities": {"extensions": [OTHERS]}}),
+        ("an extension that is no list", {"capabilities": {"extensions": {"uri": OTHERS}}}),
+        ("a member of the capabilities", {"capabilities": {"streaming": OTHERS}}),
+        ("a skill's endpoint", {"skills": [{**skill, "endpoint": OTHERS}]}),
+        ("a skill's Examples", {"skills": [{**skill, "Examples": [OTHERS]}]}),
+        ("a skill's example that is an object", {"skills": [{"examples": [{"url": OTHERS}]}]}),
+        ("a skill's version", {"skills": [{**skill, "version": OTHERS}]}),
+        ("a skill that is a text", {"skills": [OTHERS]}),
+    ):
+        add(f"set aside only in its place: {name}", on({**CARD, **more}, OWNER))
+    for name, more in (
+        ("description", {"description": OTHERS}),
+        ("signatures", {"signatures": far}),
+        ("ProtocolBinding", {"ProtocolBinding": OTHERS}),
+        ("a binding that is an object", {"protocolBinding": {"url": OTHERS}}),
+        ("provider", {"provider": {"organization": "Acme", "url": OTHERS}}),
+    ):
+        card = {"name": "x", "supportedInterfaces": [{"url": OWN, **more}]}
+        add(f"set aside only in its place: {name} in an interface", on(card, OWNER))
+    lists = {"Signatures": far, "provider": {"endpoint": OTHERS}}
+    add("set aside only in its place: a listed issuer may", on({**CARD, **lists}, AGENT), LISTED)
+
+    # -- a host and a port, and names that end in url
+    for name, more in (
+        ("a host and a port in a text", {"note": "agents.acme.example:443 is ours"}),
+        ("a user name before the host", {"note": "me@other.example:443"}),
+        ("an IPv6 address and a port", {"note": "[2001:db8::7]:443"}),
+        ("a host written as a number", {"note": "3221225991:443"}),
+        ("a host written in hex", {"note": "0xc0000207:443"}),
+        ("a gRPC name", {"note": "dns:other.example"}),
+        ("wide letters", {"note": "\uff48ttps://other.example/"}),
+        ("a letter that does not show", {"note": "other.exam\u00adple:443"}),
+        ("healthUrl", {"healthUrl": "other.example"}),
+        ("callback_uri", {"callback_uri": "other.example"}),
+    ):
+        add(f"an address: {name}", on({**CARD, **more}, OWNER))
+    for name, more in (
+        ("a time", {"note": "12:30"}),
+        ("a ratio in a text", {"note": "1.5:1 is the ratio"}),
+        ("a link inside a text", {"note": "Ask https://other.example/ for more."}),
+        ("the name of a package", {"note": "com.acme.agent"}),
+        ("an image with a tag", {"note": "registry.example/acme/agent:1.2"}),
+        ("curl", {"curl": "see-readme"}),
+        ("an empty healthUrl", {"healthUrl": ""}),
+        ("a text in healthUrl", {"healthUrl": "set when the agent starts"}),
+    ):
+        add(f"no address: {name}", on({**CARD, **more}, OWNER))
+
+    # -- a tenant is one plain name, for any signer
+    def tenant(value: Any, member: str = "tenant") -> Dict[str, Any]:
+        return {"name": "x", "supportedInterfaces": [{"url": OWN}, {"url": OWN, member: value}]}
+
+    for value in ("t1", "T-1_x~y.z", "a+b=c", "", None):
+        add(f"tenant: {json.dumps(value)}", on(tenant(value), OWNER))
+    for value in (
+        "../other",
+        "..",
+        ".",
+        "%2e%2e",
+        "a/b",
+        "a\\b",
+        "a;b",
+        "a?b",
+        "a#b",
+        "a b",
+        "a:b",
+        "a@b",
+        "caf\u00e9",
+        OTHERS,
+        7,
+        True,
+        ["t1"],
+        {"id": "t1"},
+    ):
+        add(f"tenant: {json.dumps(value)}", on(tenant(value), AGENT), LISTED)
+    add("tenant: under the name Tenant", on(tenant("../other", "Tenant"), AGENT), LISTED)
+    old = {**CARD, "additional_interfaces": [{"url": OWN, "TENANT": "a/b"}]}
+    add("tenant: in the interfaces of A2A 0.3", on(old, OWNER))
+    add("tenant: outside of an interface it is any text", on({**CARD, "tenant": "a/b"}, OWNER))
+
+    # -- the address of a gRPC interface may be a host and a port
+    def speaks(url: str, **more: Any) -> Dict[str, Any]:
+        interface = {"url": url, **(more or {"protocolBinding": "GRPC"})}
+        return {"name": "Billing agent", "supportedInterfaces": [interface]}
+
+    here = "grpc.acme.example:443"
+    for name, card, who in (
+        ("the port that https has", speaks(here), GRPC),
+        ("its own port", speaks("grpc.acme.example:50051"), GRPC_PORT),
+        ("capital letters", speaks("GRPC.Acme.Example:443"), GRPC),
+        ("a plain https address", speaks("https://grpc.acme.example/"), GRPC),
+        ("as A2A 0.3 writes it", speaks(here, transport="GRPC"), GRPC),
+        ("as Python programs write it", speaks(here, protocol_binding="GRPC"), GRPC),
+        (
+            "the main address of A2A 0.3",
+            {"name": "x", "url": here, "preferredTransport": "GRPC"},
+            GRPC,
+        ),
+        ("another port", speaks("grpc.acme.example:50051"), GRPC),
+        ("no port of its own, for a DID with one", speaks(here), GRPC_PORT),
+        ("another host", speaks("other.example:443"), GRPC),
+        ("a host under its own", speaks("x.grpc.acme.example:443"), GRPC),
+        ("a DID with a path", speaks("agents.acme.example:443"), TEAM),
+    ):
+        add(f"grpc: {name}", on(card, who))
+    add("grpc: this computer", on(speaks("localhost:50051"), AGENT), LISTED)
+    add("grpc: an IPv6 address", on(speaks("[2001:db8::7]:50051"), AGENT), LISTED)
+    add("grpc: another host, from a listed issuer", on(speaks("other.example:443"), AGENT), LISTED)
+    for name, given in (
+        ("under a grant", grant([here])),
+        ("under a grant for another address", grant([OWN])),
+    ):
+        card = speaks(here)
+        wants = intent_for(card)
+        subject = kit.under([given], wants)
+        signed = on(card, AGENT, wants, subject=subject)
+        add(f"grpc: {name}", signed, {"roots": [COMPANY.did]})
+    for name, url in (
+        ("no port", "grpc.acme.example"),
+        ("an empty port", "grpc.acme.example:"),
+        ("port 0", "grpc.acme.example:0"),
+        ("a port that starts with 0", "grpc.acme.example:0443"),
+        ("a port that is too large", "grpc.acme.example:65536"),
+        ("a port in letters", "grpc.acme.example:https"),
+        ("a slash", "grpc.acme.example:443/"),
+        ("a path", "grpc.acme.example:443/other"),
+        ("a query", "grpc.acme.example:443?x=1"),
+        ("a hash", "grpc.acme.example:443#other.example:443"),
+        ("a user name", "me@grpc.acme.example:443"),
+        ("a user name that looks like a host", "other.example:443@grpc.acme.example:443"),
+        ("two addresses", "grpc.acme.example:443,other.example:443"),
+        ("a gRPC name", "dns:grpc.acme.example:443"),
+        ("a gRPC name with a server", "dns://other.example/grpc.acme.example:443"),
+        ("a gRPC scheme", "grpc://grpc.acme.example:443"),
+        ("http", "http://grpc.acme.example:443"),
+        ("a scheme and a port", "https:443"),
+        ("a socket", "unix:443"),
+        ("a name of one part", "billing:443"),
+        ("an IPv6 address without brackets", "2001:db8::7:443"),
+        ("an IPv6 address and no port", "[2001:db8::7]"),
+        ("a short form of an IP address", "127.1:443"),
+        ("a dot after the host", "grpc.acme.example.:443"),
+        ("a space in front", " grpc.acme.example:443"),
+        ("a new line behind", "grpc.acme.example:443\n"),
+        ("a backslash", "grpc.acme.example:443\\@other.example"),
+        ("a letter that is not ASCII", "gr\u0440c.acme.example:443"),
+        ("a letter that does not show", "grpc.acme\u200b.example:443"),
+    ):
+        add(f"grpc, not plain: {name}", on(speaks(url), AGENT), LISTED)
+    for name, more in (
+        ("JSONRPC", {"protocolBinding": "JSONRPC"}),
+        ("grpc in small letters", {"protocolBinding": "grpc"}),
+        ("a list", {"protocolBinding": ["GRPC"]}),
+        ("nothing", {"protocolVersion": "1.0"}),
+        ("two that differ", {"protocolBinding": "GRPC", "transport": "JSONRPC"}),
+        ("under the name ProtocolBinding", {"ProtocolBinding": "GRPC"}),
+    ):
+        add(f"grpc, another binding: {name}", on(speaks(here, **more), AGENT), LISTED)
+
+    # -- a DID with no path has the whole host, and one with a path only that path
+    for name, path in (
+        ("two dots", "a/../b"),
+        ("escaped dots", "a/%2e%2e/b"),
+        ("an escaped slash", "a%2Fb"),
+        ("two slashes", "a//b"),
+        ("two slashes at the end", "a//"),
+        ("an escaped letter", "caf%C3%A9"),
+        ("a semicolon", "a;v=1/b"),
+        ("a part that is no escape", "a%zz"),
+    ):
+        url = f"https://agents.acme.example/team/{path}"
+        add(f"whose: the whole host, {name}", on({**CARD, "url": url}, OWNER))
+        add(f"whose: its path, {name}", on({**CARD, "url": url}, TEAM))
+        add(
+            f"whose: its path, {name}, from a listed issuer",
+            on({**CARD, "url": url}, TEAM),
+            {"issuers": [TEAM.did]},
+        )
+
+    # -- honest cards
+    parties = {SAMPLE.did: SAMPLE.document()}
+    for version, sample in SAMPLES.items():
+        name = f"honest: the sample card of the A2A specification {version}"
+        given = {"can": ["documents", "statusLists"], "answers": {"documents": parties}}
+        add(name, on(sample, SAMPLE), **given)
+        page = {k: v for k, v in sample.items() if k != "signatures"}
+        page["capabilities"] = {**page["capabilities"], "extensions": [{"uri": EXTENSION}]}
+        page["capabilities"]["extensions"][0]["params"] = {}
+        credential = kit.credential(SAMPLE, intent_for(page), seconds=86400)
+        entry = {"uri": EXTENSION, "params": {"vouchCredential": credential}}
+        page["capabilities"] = {**page["capabilities"], "extensions": [entry]}
+        signed = {**page, "signatures": sample["signatures"]}
+        add(f"{name}, with the extension", kit.compact(signed), **given)
+    python = {
+        "name": "Billing agent",
+        "supported_interfaces": [
+            {"url": OWN, "protocol_binding": "https://bindings.example.net/x", "tenant": "t1"}
+        ],
+        "documentation_url": "https://docs.example.net/billing",
+        "icon_url": "https://cdn.example.net/icon.png",
+        "security_schemes": {"a": {"oauth2": {"token_url": "https://login.example.net/token"}}},
+        "default_input_modes": ["text/plain"],
+        "skills": [{**skill, "examples": ["https://docs.example.net/one"], "input_modes": ["a/b"]}],
+    }
+    add("honest: a whole card as Python programs write it", on(python, OWNER))
+    free = {
+        "$schema": "https://a2a.example.net/card.json",
+        "@context": ["https://www.w3.org/ns/credentials/v2"],
+        "authentication": {"schemes": ["Bearer"], "tokenUrl": "https://login.example.net/token"},
+        "termsOfService": "https://agents.acme.example/terms",
+    }
+    add("honest: members that A2A leaves free", on({**CARD, **free}, OWNER))
+    return out
+
+
+# ---------------------------------------------------------------------------
+# Signing a card
+# ---------------------------------------------------------------------------
+
+#: What stands for a credential in the signed cards here. A real one is new
+#: each time.
+STAND_IN = {"id": "urn:example:credential"}
+
+
+class Noted:
+    """A signer that notes what it is asked to sign."""
+
+    def __init__(self, did: str) -> None:
+        self.did, self.intent, self.lasts = did, None, None
+
+    def sign(
+        self, *, intent: Dict[str, Any], valid_seconds: Optional[int], **_options: Any
+    ) -> Dict[str, Any]:
+        self.intent, self.lasts = intent, valid_seconds
+        return STAND_IN
+
+
+def signing() -> List[Dict[str, Any]]:
+    """What a credential for each card says, and the card with it; or why the
+    card cannot be signed."""
+    from vouch.integrations.a2a import sign_agent_card
+
+    kit.COUNT["ids"] = 0  # the same ids whatever was made before
+    out: List[Dict[str, Any]] = []
+
+    def add(name: str, card: Any, who: Any = OWNER, seed: int = 5, given: Any = None) -> None:
+        signer = Noted(who.did)
+        text = kit.compact(card)
+        case = {
+            "name": name,
+            "issuer": who.did,
+            "seed": base64.b64encode(bytes([seed] * 32)).decode(),
+            "publicKey": base64.b64encode(who.raw).decode(),
+            "parentCredential": given,
+            "card": text,
+            "intent": None,
+            "validSeconds": None,
+            "signed": None,
+            "error": None,
+        }
+        try:
+            case["signed"] = kit.compact(
+                sign_agent_card(signer, json.loads(text), parent_credential=given)
+            )
+            case.update(intent=signer.intent, validSeconds=signer.lasts)
+        except ValueError as refused:
+            case["error"] = str(refused)
+        out.append(case)
+
+    page = declaring(CARD)
+    signature = {"protected": "a", "signature": "b"}
+    add("a card", CARD)
+    add("a card that was signed before", {"vouchCredential": {"id": "x"}, **CARD})
+    add("a card with signatures", {**CARD, "signatures": [signature]})
+    add("the extension is declared", page)
+    add("the extension has no params", declaring(CARD, params=...))
+    add("the params of the extension are null", declaring(CARD, params=None))
+    add("the params of the extension hold more", declaring(CARD, params={"a": 1.5}))
+    add("the extension holds a credential from before", holding(page, {"id": "x"}))
+    add("a credential from before in the old place", {**page, "vouchCredential": {"id": "x"}})
+    add("signatures from before", {**page, "signatures": [signature]})
+    add("signatures that are not A2A's", {**page, "signatures": "x"})
+    for version, sample in SAMPLES.items():
+        add(f"the sample card of the A2A specification {version}", sample, SAMPLE, 9)
+    add("a card with a name alone", {"name": "x"})
+    add("letters that are not ASCII", {**CARD, "name": "f\u00fcr \u6587\u4ef6 \U0001f4c4"})
+    add("a path of its own", {**CARD, "url": "https://agents.acme.example/team/a"}, TEAM, 6)
+    add("a key signs a card of any address", {**CARD, "endpoint": OTHERS}, AGENT, 2)
+
+    grpc = {"url": "agents.acme.example:443", "protocolBinding": "GRPC"}
+    add("a gRPC interface", {"name": "x", "supportedInterfaces": [grpc]})
+    add("a gRPC interface, second", {**CARD, "supportedInterfaces": [{"url": OWN}, grpc]})
+
+    grpc = {**grpc, "url": "agents.acme.example"}
+    add("no: a gRPC interface with no port", {"name": "x", "supportedInterfaces": [grpc]})
+    add("no: a number that is too large", declaring({**CARD, "n": [2**53]}))
+    add("no: declared twice", {"capabilities": {"extensions": [{"uri": EXTENSION}] * 2}})
+    add("no: params that are a list", declaring(CARD, params=[]))
+    add("no: an address that is not plain", {**CARD, "url": "http://agents.acme.example/"})
+    add("no: an address that is a number", {**CARD, "url": 7})
+    add("no: an interface with no address", {**CARD, "supportedInterfaces": [{}]})
+    add("no: interfaces that are a text", {**CARD, "supportedInterfaces": "x"})
+    add("no: interfaces that are an object", {**CARD, "supported_interfaces": {}})
+    add("no: interfaces that are true", {**CARD, "additionalInterfaces": True})
+    add("no: interfaces that are a number", {**CARD, "additionalInterfaces": 1.5})
+    strange = {"name": "x", "supportedInterfaces": [{"url": OWN, "tenant": "../other"}]}
+    add("no: a tenant that is not one plain name", strange)
+    add("no: no address where A2A puts it", {"name": "x", "URL": OWN})
+    add("no: an address of somebody else", {**CARD, "endpoint": OTHERS})
+    add("no: an address that is not https", {**CARD, "grpc": "agents.acme.example:443"})
+    add("no: Signatures", {**CARD, "Signatures": [{"url": OTHERS}]})
+    team = {**CARD, "url": "https://agents.acme.example/team/a", "x": OWN}
+    add("no: another path of the host", team, TEAM, 6)
+    add("no: a name that is not ASCII", {**CARD, "caf\u00e9 'x'": "https://\u00e9.example/"})
+    add("no: a long address", {**CARD, "endpoint": OTHERS + "/" + "a" * 300})
+    add("no: a long name", {**CARD, "n" * 300: OTHERS})
+    two = {**CARD, "additionalInterfaces": places(OWN, OTHERS)}
+    add("no: outside the grant", two, AGENT, 2, grant())
+    add("no: outside one grant of the chain", two, AGENT, 2, [grant([OWN, OTHERS]), grant()])
+    return out
+
+
 def digests() -> List[Dict[str, Any]]:
     signed = json.loads(on(CARD, AGENT))
     given: Sequence[Any] = (
@@ -470,6 +1022,25 @@ def digests() -> List[Dict[str, Any]]:
     return [{"name": name, "card": kit.compact(card), **read(card)} for name, card in given]
 
 
+def extension_digests() -> List[Dict[str, Any]]:
+    page = declaring(CARD)
+    signature = {"protected": "a", "signature": "b"}
+    given: Sequence[Any] = (
+        ("before it is signed", page),
+        ("its credential does not count", holding(page, {"any": 1})),
+        ("no params is another card", declaring(CARD, params=...)),
+        ("A2A's signatures do not count", {**page, "signatures": [signature]}),
+        (
+            "a credential of another extension is part of the card",
+            holding(page, {"any": 1}, at=0),
+        ),
+    )
+    return [
+        {"name": f"extension: {name}", "card": kit.compact(card), **read(card)}
+        for name, card in given
+    ]
+
+
 def unreadable() -> List[Dict[str, Any]]:
     """Texts that are no card. The first reading of the last few is a card that
     is signed."""
@@ -495,17 +1066,54 @@ def unreadable() -> List[Dict[str, Any]]:
     ]
 
 
+def odd_json() -> List[Dict[str, Any]]:
+    """Signed cards with odd JSON in A2A's signatures, which the digest leaves
+    out."""
+    page = declaring(CARD)
+    signed = holding(page, kit.credential(AGENT, intent_for(page), seconds=86400))
+    signed["signatures"] = [{"protected": "a", "signature": "b", "header": {"x": 0}}]
+    odd = kit.compact(signed)
+    assert odd.count('{"x":0}') == 1
+    policy = kit.policy({"issuers": [AGENT.did]}, rules=RULES)
+    return [
+        {
+            "name": f"in A2A's signatures, {name}",
+            "card": odd.replace('{"x":0}', value),
+            "policy": policy,
+            "now": kit.NOW,
+        }
+        for name, value in (
+            ("a member that is there twice", '{"x":0,"x":0}'),
+            ("not a number", '{"x":NaN}'),
+            ("a number with no end", '{"x":-Infinity}'),
+            ("half of a character", '{"x":"\\ud800"}'),
+            ("half of a character in a name", '{"\\udc00":0}'),
+            ("a whole number above 2^53", '{"x":9007199254740993}'),
+            ("a whole number under -2^53", '{"x":-9007199254740993}'),
+            ("a whole number of 30 digits", '{"x":' + "9" * 30 + "}"),
+            ("a large number with an exponent", '{"x":1e300}'),
+            ("a number that no program can hold", '{"x":1e999}'),
+            ("200 levels", '{"x":' + "[" * 200 + "]" * 200 + "}"),
+        )
+    ]
+
+
 def build() -> Dict[str, Any]:
     kit.COUNT["ids"] = 0
+    # New parts come last, so the cases from before them stay as they are.
+    before = {"cases": cases(), "digests": digests(), "unreadable": unreadable()}
+    extension = {"cases": extension_cases(), "digests": extension_digests()}
     return {
         "description": (
             "Whether the credential on an A2A Agent Card is good for that card. README.md says "
             "what each member is."
         ),
         "version": "1.0",
-        "cases": cases(),
-        "digests": digests(),
-        "unreadable": unreadable(),
+        "extension": EXTENSION,
+        "cases": before["cases"] + extension["cases"] + place_cases(),
+        "digests": before["digests"] + extension["digests"],
+        "unreadable": before["unreadable"] + odd_json(),
+        "signing": signing(),
     }
 
 

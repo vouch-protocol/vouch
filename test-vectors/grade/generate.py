@@ -29,12 +29,14 @@ import hashlib
 import json
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Callable
 
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec, rsa
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from vouch.crypto import data_integrity, multikey
+from vouch.guard._cards import read_card
 from vouch.profiles.reputation.grade import evidence_signals
 from vouch.status.list import StatusList
 from vouch.profiles.reputation.grade import (
@@ -383,6 +385,23 @@ def _card_credential(
     key: Ed25519PrivateKey = KEY1,
     vm: str = f"{DID}#key-1",
     subject: str = "",
+) -> Callable[[dict], dict]:
+    """What signs a card: given the card, it gives the credential for it."""
+
+    def signed(card: dict) -> dict:
+        intent = {
+            "action": "operate",
+            "target": target,
+            "resource": "a2a:agent-card",
+            "cardDigest": read_card(card)["digest"],
+        }
+        return _signed_card_credential(issuer, key, vm, subject or issuer, intent)
+
+    return signed
+
+
+def _signed_card_credential(
+    issuer: str, key: Ed25519PrivateKey, vm: str, subject: str, intent: dict
 ) -> dict:
     cred = {
         "@context": [
@@ -395,9 +414,9 @@ def _card_credential(
         "validFrom": VALID_FROM,
         "validUntil": VALID_UNTIL,
         "credentialSubject": {
-            "id": subject or issuer,
+            "id": subject,
             "vouchVersion": "1.0",
-            "intent": {"action": "operate", "target": target, "resource": "a2a:agent-card"},
+            "intent": intent,
         },
     }
     return _sign(cred, key, vm)
@@ -416,7 +435,23 @@ def _card(credential=None, **extra) -> dict:
     }
     card.update(extra)
     if credential is not None:
-        card["vouchCredential"] = credential
+        card["vouchCredential"] = credential(card)
+    return card
+
+
+#: The A2A extension whose entry in capabilities.extensions holds a card's
+#: credential, in its params.
+A2A_EXTENSION = "https://github.com/vouch-protocol/vouch/blob/main/docs/interop/a2a-extension-v1.md"
+
+
+def _extension_card(credential=None, **extra) -> dict:
+    """An A2A 1.0 card, with no url of its own, that declares the extension."""
+    entry = {"uri": A2A_EXTENSION, "params": {}}
+    card = _card(capabilities={"extensions": [entry]}, **extra)
+    del card["url"]
+    card["supportedInterfaces"] = [{"url": CARD_URL, "protocolBinding": "JSONRPC"}]
+    if credential is not None:
+        entry["params"]["vouchCredential"] = credential(card)
     return card
 
 
@@ -737,6 +772,12 @@ def cases() -> list:
         [f"{DID}#key-1"],
         SERVICE,
     )
+    page = _card()
+    new_page = {
+        **{k: v for k, v in page.items() if k != "url"},
+        "supportedInterfaces": [{"url": CARD_URL, "protocolBinding": "JSONRPC"}],
+    }
+    signature = {"protected": "e30", "signature": "Q"}
     return [
         _case(
             "real-mldsa44-key",
@@ -860,7 +901,89 @@ def cases() -> list:
             "Two cards: an unsigned one and a signed one; the signed one counts.",
             cards=[_card(), _card(_card_credential())],
         ),
+        _case(
+            "card-extension-signed",
+            "A card that declares the A2A extension and holds its credential there.",
+            cards=[_extension_card(_card_credential())],
+        ),
+        _case(
+            "card-extension-credential-at-the-top",
+            "A card that declares the A2A extension with its credential at the top.",
+            cards=[dict(_extension_card(), vouchCredential=_card_credential()(_extension_card()))],
+        ),
+        _case(
+            "card-extension-odd-signatures",
+            "A card that declares the A2A extension, and whose signatures are a text.",
+            cards=[dict(_extension_card(_card_credential()), signatures="x")],
+        ),
+        _case(
+            "card-of-a2a-1-bound-to-its-first-interface",
+            "An A2A 1.0 card with no url of its own, signed as it was before the extension.",
+            cards=[
+                dict(new_page, vouchCredential=_card_credential()(new_page)),
+            ],
+        ),
+        _case(
+            "card-changed-after-signing",
+            "A signed card whose description was changed.",
+            cards=[dict(_card(_card_credential()), description="Another agent.")],
+        ),
+        _case(
+            "card-with-a-member-added-after-signing",
+            "A signed card with a second address added to it.",
+            cards=[
+                dict(
+                    _card(_card_credential()),
+                    additionalInterfaces=[{"url": "https://elsewhere.example/a2a"}],
+                )
+            ],
+        ),
+        _case(
+            "card-nested-too-deeply",
+            "A signed card with a member that nests 200 levels deep.",
+            cards=[dict(_card(_card_credential()), more=json.loads("[" * 200 + "]" * 200))],
+        ),
+        _case(
+            "card-credential-names-no-digest",
+            "A card credential with no cardDigest in it.",
+            cards=[_card(_no_digest)],
+        ),
+        _case(
+            "card-changed-and-the-same-card-unchanged",
+            "Two cards: a changed one and the one that was signed; the signed one counts.",
+            cards=[dict(_card(_card_credential()), version="2.0.0"), _card(_card_credential())],
+        ),
+        _case(
+            "card-extension-changed-after-signing",
+            "A card that declares the A2A extension, with its name changed.",
+            cards=[dict(_extension_card(_card_credential()), name="Another agent")],
+        ),
+        _case(
+            "card-extension-signatures-added-after-signing",
+            "A card that declares the A2A extension, with A2A's own signatures added.",
+            cards=[dict(_extension_card(_card_credential()), signatures=[signature])],
+        ),
+        _case(
+            "card-extension-with-a-number-too-large",
+            "A card that declares the A2A extension, with a number above 2^53 in its signatures.",
+            cards=[
+                dict(
+                    _extension_card(_card_credential()),
+                    signatures=[dict(signature, header={"x": 2**53 + 1})],
+                )
+            ],
+        ),
+        _case(
+            "card-signatures-added-after-signing",
+            "A card without the extension, with A2A's own signatures added.",
+            cards=[dict(_card(_card_credential()), signatures=[signature])],
+        ),
     ]
+
+
+def _no_digest(card: dict) -> dict:
+    intent = {"action": "operate", "target": CARD_URL, "resource": "a2a:agent-card"}
+    return _signed_card_credential(DID, KEY1, f"{DID}#key-1", DID, intent)
 
 
 ED25519_P = 2**255 - 19
@@ -925,9 +1048,10 @@ def _forged_small_order_card() -> list:
     identity and S zero: an equation a cofactorless check accepts for any
     message, which the Rust core refuses."""
     identity = (1).to_bytes(32, "little")
-    cred = _card_credential()
-    cred["proof"]["proofValue"] = "z" + multikey._b58encode(identity + bytes(32))
-    return [_card(cred)]
+    card = _card(_card_credential())
+    forged = "z" + multikey._b58encode(identity + bytes(32))
+    card["vouchCredential"]["proof"]["proofValue"] = forged
+    return [card]
 
 
 def hardening_cases() -> list:
@@ -1132,7 +1256,15 @@ def _key_card(url: str = f"https://{AGENT}/a2a", key: Ed25519PrivateKey = KEY1, 
     multibase = DID_KEY[len("did:key:") :]
     signer = DID_KEY if key is KEY1 else "did:key:" + multikey.encode_ed25519_public(_raw_pub(key))
     cred = _card_credential(issuer=signer, target=url, key=key, vm=f"{signer}#{multibase}")
-    return dict(_card(cred, **extra), url=url)
+    return _card(cred, url=url, **extra)
+
+
+def _key_extension_card() -> dict:
+    entry = {"uri": A2A_EXTENSION, "params": {}}
+    card = _card(url=f"https://{AGENT}/a2a", capabilities={"extensions": [entry]})
+    made = _card_credential(issuer=DID_KEY, target=card["url"], vm=f"{DID_KEY}#{DID_KEY[8:]}")
+    entry["params"]["vouchCredential"] = made(card)
+    return card
 
 
 def _path_doc(did: str) -> dict:
@@ -1178,6 +1310,18 @@ def declared_cases() -> list:
             "on the domain.",
             DID_KEY,
             [_key_card()],
+        ),
+        case(
+            "did-key-signed-the-card-and-it-was-changed",
+            "A did:key that signed the card's vouchCredential, on a card that was changed after.",
+            DID_KEY,
+            [dict(_key_card(), description="Another agent.")],
+        ),
+        case(
+            "did-key-signed-the-card-in-the-extension",
+            "A did:key that signed the credential in the A2A extension the card declares.",
+            DID_KEY,
+            [_key_extension_card()],
         ),
         case(
             "did-key-signed-a-card-for-another-host",

@@ -187,17 +187,19 @@ def test_a2a_one_x_card_with_a_swapped_interface_url_is_refused():
     assert check_agent_card(guard, card).allowed is False
 
 
-def test_card_url_reads_both_card_shapes():
-    from vouch.guard._cards import card_identity, card_url
+def test_the_target_reads_both_card_shapes():
+    from vouch.guard._cards import read_card
 
-    assert card_url(_helper_card()) == HELPER_URL
-    assert card_url(_helper_card(one_x=True)) == HELPER_URL
-    assert card_url({"supported_interfaces": [{"url": HELPER_URL}]}) == HELPER_URL
-    assert card_url({"name": "x", "supportedInterfaces": []}) is None
-    assert card_url({"name": "x", "supportedInterfaces": [{"url": 5}]}) is None
-    assert card_url({"url": ""}) is None
-    assert card_identity({"name": "x"}) == "x"
-    assert card_identity({"name": 5}) == "a2a:agent"
+    def target(card):
+        return read_card(card)["target"]
+
+    assert target(_helper_card()) == HELPER_URL
+    assert target(_helper_card(one_x=True)) == HELPER_URL
+    assert target({"supported_interfaces": [{"url": HELPER_URL}]}) == HELPER_URL
+    assert target({"name": "x", "supportedInterfaces": []}) == "x"
+    assert target({"name": "x", "supportedInterfaces": [{"url": 5}]}) == "x"
+    assert target({"url": ""}) == "a2a:agent"
+    assert target({"name": 5}) == "a2a:agent"
 
 
 # ---------------------------------------------------------------------------

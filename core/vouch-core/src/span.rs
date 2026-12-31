@@ -133,6 +133,8 @@ const GUARD_DETAILS: &[&str] = &[
     crate::agent_card::DETAIL_CARD_CHANGED,
     crate::agent_card::DETAIL_CARD_ADDRESS,
     crate::agent_card::DETAIL_CARD_FOREIGN,
+    crate::agent_card::DETAIL_CARD_PLACE,
+    crate::agent_card::DETAIL_CARD_SIGNATURES,
 ];
 
 /// `{"fn": "span", "kind": ...}` to `{"name", "attributes": {...}, "events":

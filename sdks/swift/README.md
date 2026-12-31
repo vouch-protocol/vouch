@@ -136,7 +136,7 @@ A refusal throws a `RefusedError`. Its `help` says what the caller can do next. 
 - The guard fetches nothing by itself. To accept callers whose keys are on the web, pass `fetchDocument:`, `fetchDidLog:` and `fetchStatusList:`. A call that needs something nobody can fetch is refused.
 - Each decision is one line on standard error. Pass `log:` to send it to your own log.
 
-The guard also takes a revocation registry, authority epochs, SPIFFE bindings and a span hook, and checks agent cards (`checkAgentCard`), OpenAI tool calls (`checkOpenAIToolCall`) and Hasura requests (`HasuraWebhook`).
+The guard also takes a revocation registry, authority epochs, SPIFFE bindings and a span hook, and checks agent cards (`checkAgentCard`), OpenAI tool calls (`checkOpenAIToolCall`) and Hasura requests (`HasuraWebhook`). A card that lists the Vouch Protocol A2A extension (`Guard.a2aExtensionURI`) has its credential in that entry: see [the guide](https://github.com/vouch-protocol/vouch/blob/main/docs/interop/a2a-extension-v1.md).
 
 ## Stop an agent from code (new in 5.0.0)
 
@@ -504,6 +504,15 @@ let gate = try Guard(
     spiffe: SpiffeBindings(),
     // One span for each decision, to put on your tracer.
     onSpan: { span in print(span) })
+```
+
+### Sign an agent card
+
+```swift
+// The card exactly as you will serve it. Every address in it must be the agent's own.
+let billing = try AgentIdentity.create(domain: "agents.example.com")
+let signed = try billing.signAgentCard(#"{"name":"Billing agent","url":"https://agents.example.com/a2a"}"#)
+print(signed)
 ```
 
 ### Sign the calls your agent makes (new in 5.0.0)

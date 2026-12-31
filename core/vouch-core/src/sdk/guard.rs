@@ -2227,7 +2227,7 @@ mod tests {
 
     #[test]
     fn every_agent_card_of_the_shared_vectors_is_the_same() {
-        assert!(decisions_as_in("agent-card/vector.json") > 120);
+        assert!(decisions_as_in("agent-card/vector.json") > 195);
     }
 
     /// How many cases of a file of decisions ran, all as written.

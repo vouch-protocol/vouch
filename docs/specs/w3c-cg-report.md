@@ -1047,6 +1047,8 @@ The reference implementation, the Python module `vouch.servers.mcp_signer` (pack
 
 An agent card (as used by agent-to-agent protocols) MAY carry a Vouch Credential over its content. The reference checker reads the card's `url` and the `url` of every interface it lists. Each MUST be a plain `https` address, except on the local computer. Addresses in members the card format does not define are checked too. A card signed by `did:web:agents.example.com` speaks for addresses on `agents.example.com`, and an address on another host is refused unless the relying party's policy lists the signer in `trust.issuers`, `trust.keys` or `trust.roots`, or the card is signed under a grant from one of `trust.roots` whose `target` names that address. A `did:web` with a path speaks only for addresses under that path.
 
+An A2A Agent Card MAY declare the Vouch Protocol A2A extension ([`docs/interop/a2a-extension-v1.md`](https://github.com/vouch-protocol/vouch/blob/main/docs/interop/a2a-extension-v1.md)) in `capabilities.extensions`. The credential of such a card is in the `params.vouchCredential` of that entry. A card that declares the extension twice, or that also has a credential at its top level, is refused. The digest of such a card leaves out the credential and A2A's own top-level `signatures`. A verifier of the Vouch Credential does not verify those signatures, so anyone can add, change or remove them without affecting its result.
+
 ### 10.5 Algorithm Migration
 
 The Sidecar boundary makes cryptographic algorithm migration drop-in. The LLM never sees algorithm-specific material; transitioning from Ed25519 to the dual-proof post-quantum profile (Section 13) requires no LLM-side changes.

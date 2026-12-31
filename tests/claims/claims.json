@@ -1294,6 +1294,36 @@
       ]
     },
     {
+      "id": "cl-a2a-extension-signatures-shape",
+      "source": "CHANGELOG.md",
+      "text": "A card that lists the extension and has `signatures` A2A could not have written is refused.",
+      "tests": [
+        "tests/test_a2a_extension.py::test_signatures_hold_nothing_but_signatures",
+        "tests/test_guard_extra_vectors.py::test_card_the_guard_decides_as_the_vector_says"
+      ],
+      "languages": [
+        "python",
+        "rust",
+        "typescript",
+        "go"
+      ]
+    },
+    {
+      "id": "cl-a2a-extension-one-place",
+      "source": "CHANGELOG.md",
+      "text": "A card that lists the extension twice is refused, and so is one that also has a credential at the top.",
+      "tests": [
+        "tests/test_a2a_extension.py::test_a_credential_in_another_place_is_refused",
+        "tests/test_guard_extra_vectors.py::test_card_the_guard_decides_as_the_vector_says"
+      ],
+      "languages": [
+        "python",
+        "rust",
+        "typescript",
+        "go"
+      ]
+    },
+    {
       "id": "cl-14-a-card-tenant-is-one-plain-name",
       "source": "CHANGELOG.md",
       "text": "A card whose tenant holds a slash, a backslash, `%`, `;`, `:`, `@`, `?`, `#` or a blank is refused, whoever signed it.",
@@ -10299,6 +10329,21 @@
       ],
       "languages": [
         "rust"
+      ]
+    },
+    {
+      "id": "spec-a2a-extension-one-place",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "A card that declares the extension twice, or that also has a credential at its top level, is refused.",
+      "tests": [
+        "tests/test_a2a_extension.py::test_a_credential_in_another_place_is_refused",
+        "tests/test_guard_extra_vectors.py::test_card_the_guard_decides_as_the_vector_says"
+      ],
+      "languages": [
+        "python",
+        "rust",
+        "typescript",
+        "go"
       ]
     },
     {

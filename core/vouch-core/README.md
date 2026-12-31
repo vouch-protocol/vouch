@@ -322,7 +322,9 @@ reason: the issuer is not one of the trusted keys
 
 A guard says yes only when a rule allows the call. It takes an MCP
 `tools/call`, a tool call from the OpenAI API, an A2A agent card and a Hasura
-request.
+request. An agent card that lists the Vouch Protocol A2A extension
+(`agent_card::A2A_EXTENSION_URI`) has its credential in that entry: see
+[the guide](https://github.com/vouch-protocol/vouch/blob/main/docs/interop/a2a-extension-v1.md).
 
 ```rust
 use serde_json::{json, Value};
@@ -455,6 +457,23 @@ fn main() -> Result<(), vouch_core::sdk::BoxError> {
     // One span for each sign, verify and live pass check, such as for OpenTelemetry.
     telemetry::enable(|span| println!("{}", span["name"]));
     telemetry::disable();
+    Ok(())
+}
+```
+
+## Sign an agent card
+
+Give the card as the text you will serve. Every address in it must be the
+agent's own. An error says which one is not.
+
+```rust
+use vouch_core::sdk::AgentIdentity;
+
+fn main() -> vouch_core::Result<()> {
+    let agent = AgentIdentity::create_for_domain("agents.example.com")?;
+    let card = r#"{"name": "Billing agent", "url": "https://agents.example.com/a2a"}"#;
+    let signed = agent.sign_agent_card(card)?;
+    assert!(signed.contains("vouchCredential"));
     Ok(())
 }
 ```

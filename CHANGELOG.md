@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Vouch Protocol is now an A2A extension, in every language.** A2A is how agents from different companies talk to each other. It asks an extension to keep its data in its own place on the agent card. List `https://github.com/vouch-protocol/vouch/blob/main/docs/interop/a2a-extension-v1.md` in the card's `capabilities.extensions`, and `sign_agent_card` puts the credential in that entry's `params.vouchCredential`. The check reads the credential only there. A card that lists the extension twice is refused, and so is one that also has a credential at the top. A card that does not list it is signed and checked as in 5.0.0.
+- **An agent card can carry A2A's own `signatures` too.** Sign with Vouch Protocol first, then with your A2A library. Our check does not verify A2A's signatures, so verify them with your A2A library if you rely on them. A card that lists the extension and has `signatures` A2A could not have written is refused.
+- **Sign an agent card in every language.** Until now only Python could. For example, `agent.signAgentCard(card)` in TypeScript gives the card back with your agent's credential on it, and an error says which address in the card is not yours. Go, Rust, C++, .NET, Java and Swift have the same call.
+- **A signed card that lists the extension lasts 30 days.** Say another time if you want one, such as `sign_agent_card(agent, card, valid_seconds=86400)` for one day. Other cards keep the time they had.
+- **Check an agent card as the text you received.** `check_agent_card` in Python and `checkAgentCard` in TypeScript now take the text of the response, as the other languages do. An A2A library may write the card in another way when it reads it first.
+- **A gRPC address on an agent card.** An interface whose `protocolBinding` is `GRPC` may now give a host and a port, such as `agents.acme.com:443`, the way A2A writes it.
+- **[A guide to the A2A extension](docs/interop/a2a-extension-v1.md).** It shows how to sign a card, and how to send a signed call in an A2A message, with an example you can run.
 - **A guide for LangChain and LangGraph, with examples you can run.** It shows how to sign tool calls, ask a person before one exact call, and share one limit between helpers (`docs/interop/langchain-middleware.md`).
 - **Fifteen new demos on the website.** Try spending limits, payment checks, signed media, outcome evidence, `vouch trifecta`, robot checks and more. Each one runs the Vouch Protocol core in your browser.
 - **More guides, answers and examples.** The FAQ, help pages, README, Tools page and AI assistant files now cover job cards for swarms, budgets, payment checks, reputation, key recovery, Gemini Robotics checks and the other features that were hard to find.
@@ -32,6 +39,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **An orbit that cannot be worked out is always refused with `RoboticsError` in Python.** For a very fast escape path, `propagate_two_body` could raise `OverflowError` or `ValueError` instead. In every language, a state with no finite answer now gives an error.
 - **Python's exact maths is safe to use from many threads at once.** Two threads could sometimes stop with "dictionary changed size during iteration".
 - **A vitals quorum takes only ordinary numbers.** Weights and the threshold must be above zero and finite. Anything else now gives a clear `QuorumError` when you set the quorum up.
+
+### Changed
+
+- **Every language reads the addresses in an agent card the same way.** The provider's website, the documents and the icon may be on any host only in the member A2A gives them, with that exact name. For example, an address in `provider.url` may be anybody's, and one in `Provider.url` has to be the signer's. An interface's `tenant` has to be one plain name, such as `t1`. A `did:web` with no path speaks for every path on its host.
+- **`vouch grade` checks that a card is the one that was signed.** A card that was changed after signing now shows as `declared`, no longer as `verified`. Sign the card again after each change.
+
+### Good to know
+
+- Vouch Protocol 5.0.0 does not know the extension, so it finds no credential on a card that lists it. Update the side that checks before you add the extension to your card.
+- `vouch grade` and the Agent Trust Index read the credential in the extension too. They also accept a signed A2A 1.0 card, which has its address in `supportedInterfaces` and no `url` of its own.
 
 ## [5.0.0] - 2026-12-31
 

@@ -633,6 +633,14 @@ public sealed class Guard : IDisposable
         }, Plain(call));
 
     /// <summary>
+    /// The A2A extension of Vouch Protocol. An agent card that declares it holds its credential in the
+    /// <c>params</c> of that declaration, and a signed call goes in the <c>metadata</c> of an A2A message
+    /// under it.
+    /// </summary>
+    public const string A2AExtensionUri =
+        "https://github.com/vouch-protocol/vouch/blob/main/docs/interop/a2a-extension-v1.md";
+
+    /// <summary>
     /// Whether the credential of an A2A agent card is good for the card. A card is shown to many, so its
     /// credential is not used up, unless <paramref name="singleUse"/> is true.
     /// </summary>

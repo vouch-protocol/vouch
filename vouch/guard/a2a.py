@@ -6,12 +6,23 @@
     if not decision.allowed:
         ...  # refuse the peer: decision.reason
 
-The card's ``vouchCredential`` must name the action ``operate``, the card's
+The credential is the card's own ``vouchCredential``. When the card declares
+the A2A extension ``A2A_EXTENSION_URI`` in ``capabilities.extensions``, it is
+the ``vouchCredential`` in the ``params`` of that declaration, and nowhere else:
+a card that declares the extension twice, or has a credential in the old place
+too, is refused.
+
+The credential must name the action ``operate``, the card's
 ``url`` as its target (on an a2a-sdk 1.x card, which has no top-level url, the
 url of its first ``supportedInterfaces`` entry) and ``a2a:agent-card`` as its
 resource, and carry the
 digest of the whole card (``intent.cardDigest``), so a credential lifted onto
 another card, or a card edited after signing, is refused.
+
+On a card that declares the extension, the digest leaves out A2A's own
+``signatures`` too. They are made over the credential, so they are added after
+it. This check does not verify them, and nothing in them counts here. They must
+be a list of A2A signatures, and nothing else.
 
 Every address in the card must belong to the agent that signed it: its
 ``url``, the url of each entry of ``supportedInterfaces`` and
@@ -53,25 +64,15 @@ Signing stays on the sending side: ``vouch.integrations.a2a.sign_agent_card``.
 
 from __future__ import annotations
 
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, Optional
 
-from vouch.guard._cards import (
-    VOUCH_CARD_FIELD,
-    _issuer_owns_url,
-    card_addresses,
-    card_digest,
-    card_identity,
-    card_url,
-    foreign_address,
-    is_https_address,
-    unreadable_address,
-)
+from vouch.guard._cards import A2A_EXTENSION_URI, Card, ask
 
 from vouch.guard._engine import (
+    DETAIL_NOT_JSON,
     DETAIL_NOT_OBJECT,
     REASON_MISMATCH,
     REASON_NOT_READABLE,
-    REASON_UNTRUSTED_ISSUER,
     Call,
     Decision,
     Guard,
@@ -79,12 +80,15 @@ from vouch.guard._engine import (
 )
 
 __all__ = [
+    "A2A_EXTENSION_URI",
     "check_agent_card",
     "CARD_ACTION",
     "CARD_RESOURCE",
     "DETAIL_CARD_ADDRESS",
     "DETAIL_CARD_CHANGED",
     "DETAIL_CARD_FOREIGN",
+    "DETAIL_CARD_PLACE",
+    "DETAIL_CARD_SIGNATURES",
 ]
 
 CARD_ACTION = "operate"
@@ -101,99 +105,96 @@ DETAIL_CARD_CHANGED = (
 #: and no grant covers the card.
 DETAIL_CARD_ADDRESS = "an address in the card is not a plain https address"
 DETAIL_CARD_FOREIGN = "an address in the card does not belong to the agent that signed it"
-add_fixed_words(DETAIL_CARD_CHANGED, DETAIL_CARD_ADDRESS, DETAIL_CARD_FOREIGN)
+#: The refusal details for a card that declares the extension.
+DETAIL_CARD_PLACE = (
+    "the card must declare the Vouch Protocol extension once and hold its one credential there"
+)
+DETAIL_CARD_SIGNATURES = "the card's signatures are not written the way A2A writes them"
+add_fixed_words(
+    DETAIL_CARD_CHANGED,
+    DETAIL_CARD_ADDRESS,
+    DETAIL_CARD_FOREIGN,
+    DETAIL_CARD_PLACE,
+    DETAIL_CARD_SIGNATURES,
+)
 
 
-def check_agent_card(guard: Guard, card: Dict[str, Any], *, single_use: bool = False) -> Decision:
-    """Decide whether an Agent Card's credential is good for this card."""
+def check_agent_card(guard: Guard, card: Card, *, single_use: bool = False) -> Decision:
+    """Decide whether an Agent Card's credential is good for this card.
+
+    Give the card as you received it: the text or bytes of the response, or the
+    dict that ``json.loads`` makes of it. An object of an A2A library may write
+    the card in another way, and then it is another card.
+    """
     if not isinstance(guard, Guard):
         raise TypeError("check_agent_card takes a vouch.guard.Guard")
-    if not isinstance(card, dict):
-        return Decision(False, REASON_NOT_READABLE, DETAIL_NOT_OBJECT)
+    read: Dict[str, Any] = {}
+    problem = None if isinstance(card, (dict, str, bytes)) else DETAIL_NOT_OBJECT
+    if problem is None:
+        try:
+            read = ask("readCard", card)
+        except (TypeError, ValueError):
+            problem = DETAIL_NOT_JSON
+        else:
+            problem = (read.get("refusal") or {}).get("detail")
     call = Call(
         CARD_ACTION,
         CARD_RESOURCE,
-        target=card_identity(card),
+        target=read.get("target"),
         transport="a2a",
         consume=False,
         log_resource=CARD_RESOURCE,
     )
+    if problem is not None:
+        return guard._refused_early(Decision(False, REASON_NOT_READABLE, problem), call)
     # The card checks run after the guard's own and before the credential
     # is marked used, so a refused card leaves it unused, and the one log
     # line is the final answer. A single-use card is held to the single-use
     # lifetime cap (credential.maxLifetime).
     return guard._checked(
-        card.get(VOUCH_CARD_FIELD),
+        read["credential"],
         call,
         single_use=single_use,
         then=lambda decision, _listed: _card_refusal(guard, card, decision),
     )
 
 
-def _card_refusal(guard: Guard, card: Dict[str, Any], decision: Decision) -> Optional[Decision]:
+def _card_refusal(guard: Guard, card: Card, decision: Decision) -> Optional[Decision]:
     """None when the verified credential is good for this card, else the
-    refusal."""
+    refusal. The core says which."""
     passport = decision.passport
-    try:
-        digest = card_digest(card)
-    except (TypeError, ValueError):
-        digest = None
-    if digest is None or passport.intent.get("cardDigest") != digest:
-        return Decision(
-            False, REASON_MISMATCH, DETAIL_CARD_CHANGED, passport=passport, issuer=decision.issuer
-        )
-    addresses = card_addresses(card)
-    unreadable = unreadable_address(addresses)
-    if unreadable is not None:
-        return Decision(
-            False,
-            REASON_NOT_READABLE,
-            DETAIL_CARD_ADDRESS,
-            passport=passport,
-            issuer=decision.issuer,
-            note=unreadable.place,
-        )
     trust = guard.policy.trust
-    if (
-        passport.issuer in trust.issuers
-        or passport.issuer in trust.keys
-        or passport.issuer in trust.roots
-    ):
+    chain = getattr(passport, "delegation_chain", None) or []
+    refusal = ask(
+        "cardRefusal",
+        card,
+        passport={
+            "issuer": passport.issuer,
+            "intent": {"cardDigest": passport.intent.get("cardDigest")},
+            "delegationChain": [
+                {name: _link_member(link, name) for name in ("issuer", "intent")} for link in chain
+            ],
+        },
+        trust={
+            "issuers": list(trust.issuers),
+            "keys": list(trust.keys),
+            "roots": list(trust.roots),
+            "delegatesAccepted": trust.delegates_accepted,
+        },
+    )["refusal"]
+    if refusal is None:
         return None
-    grants = _grants_of_a_root(passport, trust)
-    foreign = foreign_address(addresses, passport.issuer, grants)
-    if foreign is None and (grants or card_url(card) is not None):
-        return None
-    detail = decision.issuer
-    if foreign is not None and (grants or _issuer_owns_url(passport.issuer, card_url(card))):
-        # The issuer is fine, one more address is not: it is somebody else's or
-        # outside the grant. Or, with no grant, it is not https, so nothing
-        # shows whose it is.
-        plain = bool(grants) or is_https_address(foreign.value)
-        detail = DETAIL_CARD_FOREIGN if plain else DETAIL_CARD_ADDRESS
+    # A card that was read is refused with its passport. A signer that may not
+    # speak for the card is refused as any other untrusted issuer, without it.
+    readable = refusal["reason"] in (REASON_MISMATCH, REASON_NOT_READABLE)
     return Decision(
         False,
-        REASON_UNTRUSTED_ISSUER,
-        detail,
+        refusal["reason"],
+        refusal["detail"] or decision.issuer,
+        passport=passport if readable else None,
         issuer=decision.issuer,
-        note=foreign.place if foreign is not None else None,
+        note=refusal["note"],
     )
-
-
-def _grants_of_a_root(passport: Any, trust: Any) -> List[Any]:
-    """The intent of every grant the credential is signed under, when the
-    policy accepts delegates and the credential, which the guard has verified,
-    reached its issuer through a delegation chain whose first grant was issued
-    by one of ``trust.roots``. Else none."""
-    if not trust.delegates_accepted:
-        return []
-    chain = getattr(passport, "delegation_chain", None) or []
-    if not chain:
-        return []
-    root = _link_member(chain[0], "issuer")
-    if not (isinstance(root, str) and root in trust.roots):
-        return []
-    return [_link_member(link, "intent") for link in chain]
 
 
 def _link_member(link: Any, name: str) -> Any:

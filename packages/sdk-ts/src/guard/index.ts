@@ -18,6 +18,7 @@ export { REASON_AUDIT_NOT_WRITTEN } from './audit';
 export type { AuditOptions, AuditSetting } from './audit';
 export type { RevocationCheck } from './engine';
 export { checkAgentCard, CARD_ACTION, CARD_RESOURCE, DETAIL_CARD_ADDRESS, DETAIL_CARD_CHANGED, DETAIL_CARD_FOREIGN } from './a2a';
+export { A2A_EXTENSION_URI } from './cards';
 export type { CheckAgentCardOptions } from './a2a';
 export { checkToolCall } from './openai';
 export type { CheckToolCallOptions } from './openai';

@@ -48,6 +48,7 @@ import { DID_ENV, PASSPHRASE_ENV, didKeyFor, keySpec, loadPrivateKey } from './k
 import { MLDSA44_CRYPTOSUITE_ID, mldsaLevelOfSuite } from './data-integrity-hybrid';
 import { ed25519KeyFromDidKey } from './did-resolve';
 import { grantChain, grantResourceProblem } from './grant-chain';
+import { cardRule } from './guard/cards';
 import { encodeMLDSAPublic, mldsaAlgorithmOfLength } from './multikey';
 import { POST_QUANTUM_DEFAULTS, signsPostQuantum, underCardPostQuantum } from './pq-defaults';
 import { callMcpTool, type McpCallOptions, type McpClient } from './mcp-call';
@@ -117,6 +118,23 @@ export interface AgentDelegateOptions {
    * Add the post-quantum proof (true by default), like `sign`. `false` signs
    * the grant with Ed25519 alone (a verifier then needs `requirePostQuantum: false`).
    */
+  postQuantum?: boolean;
+}
+
+/** Options for {@link AgentIdentity.signAgentCard}. */
+export interface AgentCardOptions {
+  /**
+   * The grant (or grant chain) to sign under. Left out, the card is signed
+   * under none: the one `VOUCH_GRANT` names is for calls.
+   */
+  parentCredential?: VouchCredential | VouchCredential[];
+  /**
+   * How long the credential lasts. Left out, 30 days for a card that lists the
+   * extension (the most a guard takes by default), and the agent's own default for any
+   * other card.
+   */
+  validSeconds?: number;
+  /** Add the post-quantum proof (true by default), like `sign`. */
   postQuantum?: boolean;
 }
 
@@ -602,6 +620,40 @@ export class AgentIdentity {
    */
   async sign(opts: SignOptions): Promise<VouchCredential> {
     return (await grantFor(this.signerInstance, this.under(opts?.parentCredential))).sign(this.signerInstance, opts);
+  }
+
+  /**
+   * Sign an A2A Agent Card, as it will be served. What comes back is a copy of
+   * the card with this agent's credential on it: in the extension
+   * `A2A_EXTENSION_URI` when the card declares it, else as its
+   * `vouchCredential`. Whoever receives it checks it with `checkAgentCard`.
+   *
+   * @throws Error an address in the card is not a plain https address, or does
+   *   not belong to this agent. The message says which one, and what to do.
+   *
+   * @example
+   * ```ts
+   * import { AgentIdentity } from '@vouch-protocol-official/sdk';
+   *
+   * const agent = await AgentIdentity.create(undefined, { persist: false });
+   * const card = await agent.signAgentCard({ name: 'Billing agent', url: 'https://agents.example.com/a2a' });
+   * console.log('vouchCredential' in card); // true
+   * ```
+   */
+  async signAgentCard<C extends object>(card: C, opts: AgentCardOptions = {}): Promise<C> {
+    const given = card as Record<string, unknown>;
+    const { parentCredential, validSeconds, postQuantum } = opts;
+    const asked = cardRule<{ intent: SignOptions['intent']; validSeconds: number | null }>('signCard', given, {
+      issuer: this.did,
+      parentCredential,
+    });
+    const credential = await this.signerInstance.sign({
+      intent: asked.intent,
+      parentCredential,
+      validSeconds: validSeconds ?? asked.validSeconds ?? undefined,
+      postQuantum,
+    });
+    return cardRule<{ card: C }>('signedCard', given, { credential }).card;
   }
 
   /**

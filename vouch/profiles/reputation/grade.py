@@ -960,12 +960,28 @@ def revocation_signal(doc: Any, did: str, fetch: Fetcher, now: datetime) -> Tupl
     return False, reason
 
 
+def _read_card(card: Dict[str, Any]) -> Dict[str, Any]:
+    """The credential on a card, with the target and the digest it must name.
+    Or the problem, when the card cannot be read."""
+    from vouch.guard._cards import read_card
+
+    try:
+        return read_card(card)
+    except (TypeError, UnicodeError):
+        return {"problem": "not valid JSON"}
+    except ValueError as exc:
+        return {"problem": str(exc)}
+
+
 def card_identity_signal(card: Any, doc: Any, did: str, now: datetime) -> Tuple[str, str]:
     """ "verified", "declared" or "no", with the reason."""
     if not isinstance(card, dict):
         return "no", "no agent card"
-    credential = card.get("vouchCredential")
     problem = "carries no vouchCredential"
+    read = _read_card(card)
+    credential = read.get("credential")
+    if "problem" in read:
+        problem = f"its vouchCredential cannot be read: {read['problem']}"
     if isinstance(credential, dict):
         resolved, missing = resolve_document(doc, did)
         if doc is None:
@@ -975,19 +991,20 @@ def card_identity_signal(card: Any, doc: Any, did: str, now: datetime) -> Tuple[
         else:
             ok, why = _verify_assertion(credential, resolved, did, now)
             if ok:
-                url, name = card.get("url"), card.get("name")
-                if isinstance(url, str) and url:
-                    expected = url
-                elif isinstance(name, str) and name:
-                    expected = name
-                else:
-                    expected = "a2a:agent"
+                expected = read["target"]
                 subject = credential.get("credentialSubject")
                 intent = subject.get("intent") if isinstance(subject, dict) else None
                 target = intent.get("target") if isinstance(intent, dict) else None
                 if target == expected:
-                    return "verified", f"vouchCredential {why}"
-                if isinstance(target, str):
+                    digest = intent.get("cardDigest")
+                    if digest == read["digest"]:
+                        return "verified", f"vouchCredential {why}"
+                    why = (
+                        "names no cardDigest"
+                        if digest is None
+                        else "does not match the card, which was changed after it was signed"
+                    )
+                elif isinstance(target, str):
                     bound = _shown(target) or "an unprintable target"
                     why = f"is bound to {bound}, not {_shown(expected) or 'this card'}"
                 else:
@@ -1142,7 +1159,7 @@ def declared_did_signals(
         for card in cards:
             if not isinstance(card, dict) or not _url_on_host(card.get("url"), domain):
                 continue
-            credential = card.get("vouchCredential")
+            credential = _read_card(card).get("credential")
             subject = credential.get("credentialSubject") if isinstance(credential, dict) else None
             about = subject.get("id") if isinstance(subject, dict) else None
             if about != did:

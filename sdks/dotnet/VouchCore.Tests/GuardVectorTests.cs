@@ -187,7 +187,7 @@ public partial class GuardVectorTests
 
     [Theory]
     [InlineData("guard-late/vector.json", 85)]
-    [InlineData("agent-card/vector.json", 120)]
+    [InlineData("agent-card/vector.json", 195)]
     public void EveryLateAndCardCaseGetsTheWholeDecision(string vector, int atLeast) => EveryCase(vector, atLeast);
 
     private void EveryCase(string vector, int atLeast)

@@ -569,6 +569,50 @@ public struct AgentIdentity {
             parentCredential: options.parentCredential, postQuantum: options.postQuantum)
     }
 
+    /// Sign an A2A Agent Card. `card` is the card as JSON text, as it will be
+    /// served. What comes back is the card with this identity's credential on
+    /// it: in the extension `Guard.a2aExtensionURI` when the card declares it,
+    /// else as its `vouchCredential`. Whoever receives it checks it with
+    /// `Guard.checkAgentCard`.
+    ///
+    /// Throws when an address in the card is not a plain https address, or does
+    /// not belong to this identity. The error says which one, and what to do.
+    public func signAgentCard(_ card: String, options: AgentCardOptions = AgentCardOptions()) throws -> String {
+        if let refusal = refusal { throw refusal }
+        let parent = options.parentCredential.flatMap { $0.isEmpty ? nil : $0 }
+        var request = [
+            Json.Member("fn", .string("signCard")), Json.Member("card", .string(card)),
+            Json.Member("issuer", .string(did)),
+        ]
+        if let parent = parent {
+            guard let read = try? JsonReader.read(parent) else {
+                throw VouchError.Core(message: "parent_credential is not valid JSON")
+            }
+            request.append(Json.Member("parentCredential", read))
+        }
+        let core = GuardCore()
+        let asked: Json
+        do {
+            asked = try core.askGuard(request)
+        } catch VouchError.Core(let message) where message.hasPrefix("json error: ") {
+            throw VouchError.Core(message: String(message.dropFirst("json error: ".count)))
+        }
+        guard let intent = asked["intent"],
+              let what = try JSONSerialization.jsonObject(with: Data(intent.text.utf8)) as? [String: Any]
+        else { throw VouchError.Core(message: "the core gave nothing to sign") }
+        var lasts = options.validSeconds
+        if lasts == nil, case .number(let seconds)? = asked["validSeconds"] { lasts = Int64(seconds) }
+        let credential = try made(
+            what, validSeconds: lasts, reputationScore: nil, parentCredential: parent,
+            postQuantum: options.postQuantum, alone: parent == nil)
+        let signed = try core.askGuard([
+            Json.Member("fn", .string("signedCard")), Json.Member("card", .string(card)),
+            Json.Member("credential", try JsonReader.read(credential)),
+        ])
+        guard let whole = signed["card"] else { throw VouchError.Core(message: "nothing was signed") }
+        return whole.text
+    }
+
     // A whole number as a whole number, so the credential reads the same in every language.
     private static func number(_ value: Double) throws -> Any {
         guard value.isFinite else { throw VouchError.Core(message: "an amount must be a finite number") }
@@ -594,10 +638,11 @@ public struct AgentIdentity {
     }
 
     // Sign `what` (the core's S): under the grant given or the one VOUCH_GRANT
-    // names, with this identity's key or with the function that holds it.
+    // names (none at all when `alone`), with this identity's key or with the
+    // function that holds it.
     func made(
         _ what: [String: Any], validSeconds: Int64?, reputationScore: Int?,
-        parentCredential: String?, postQuantum: Bool
+        parentCredential: String?, postQuantum: Bool, alone: Bool = false
     ) throws -> String {
         var signed: String?
         defer {
@@ -607,14 +652,14 @@ public struct AgentIdentity {
         }
         let credential = try signing(
             what, validSeconds: validSeconds, reputationScore: reputationScore,
-            parentCredential: parentCredential, postQuantum: postQuantum)
+            parentCredential: parentCredential, postQuantum: postQuantum, alone: alone)
         signed = credential
         return credential
     }
 
     private func signing(
         _ what: [String: Any], validSeconds: Int64?, reputationScore: Int?,
-        parentCredential: String?, postQuantum: Bool
+        parentCredential: String?, postQuantum: Bool, alone: Bool
     ) throws -> String {
         if let refusal = refusal { throw refusal }
         var sign = what
@@ -629,6 +674,8 @@ public struct AgentIdentity {
                 throw VouchError.Core(message: "parent_credential is not valid JSON")
             }
             parent = read
+        } else if alone {
+            parent = nil
         } else if let held = held {
             // The chain this identity was made with (helper or replica).
             parent = try JSONSerialization.jsonObject(with: Data(held.utf8))
@@ -990,6 +1037,26 @@ public struct SignOptions {
         self.validSeconds = validSeconds
         self.reputationScore = reputationScore
         self.parentCredential = parentCredential
+        self.postQuantum = postQuantum
+    }
+}
+
+/// What ``AgentIdentity/signAgentCard(_:options:)`` can also say.
+public struct AgentCardOptions {
+    /// The grant, or the grant chain, to sign under, as JSON. Left out, the
+    /// card is signed under none: the one VOUCH_GRANT names is for calls.
+    public var parentCredential: String?
+    /// How long the credential lasts. Left out, 30 days for a card that lists
+    /// the extension (the most a guard takes by default), and the identity's own default
+    /// for any other card.
+    public var validSeconds: Int64?
+    /// Sign the card with the post-quantum keys too. True when left out.
+    /// False signs with the Ed25519 key alone.
+    public var postQuantum: Bool
+
+    public init(parentCredential: String? = nil, validSeconds: Int64? = nil, postQuantum: Bool = true) {
+        self.parentCredential = parentCredential
+        self.validSeconds = validSeconds
         self.postQuantum = postQuantum
     }
 }

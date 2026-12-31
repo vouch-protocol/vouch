@@ -20,6 +20,7 @@ final class FeatureNamesTests: XCTestCase {
         _ = AgentIdentity.save(passphrase:keyDir:)
         _ = AgentIdentity.sign(action:target:resource:options:)
         _ = AgentIdentity.sign(action:target:resource:validSeconds:)
+        _ = AgentIdentity.signAgentCard(_:options:)
         _ = AgentIdentity.verify(_:)
         _ = AgentIdentity.verify(_:options:)
         _ = Attenuation.validateChain(_:options:)
