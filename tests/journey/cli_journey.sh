@@ -20,11 +20,16 @@ PY=${PYTHON:-python}
 WORK=$(mktemp -d)
 export HOME="$WORK/home"
 mkdir -p "$HOME"
+# Locks every identity made here, on a machine with an OS vault or without one.
+export VOUCH_KEY_PASSPHRASE="journey-$RANDOM$RANDOM$RANDOM"
 cd "$WORK" || exit 1
 fail() { echo "!! $*"; exit 1; }
 step() { echo "== $*"; }
 lead() { VOUCH_DIR="$WORK/lead" $VOUCH "$@"; }
 helper() { VOUCH_DIR="$WORK/helper" $VOUCH "$@"; }
+# DID=KEY for --mldsa-key: the ML-DSA key of the identity in a folder. A did:key
+# names only its Ed25519 key, so whoever checks its credentials pins this one too.
+mldsa() { echo "$2=$(VOUCH_DIR="$WORK/$1" $VOUCH whoami --mldsa-key 2>/dev/null | grep -o '^u[A-Za-z0-9_-]*' | head -1)"; }
 jsonget() { $PY -c "import json,sys; print(json.load(open(sys.argv[1]))$2)" "$1"; }
 
 step "init and whoami"
@@ -32,6 +37,8 @@ lead init --yes > init.log 2>&1 || { cat init.log; fail "vouch init"; }
 LEAD_DID=$(lead whoami 2>/dev/null | grep -o 'did:[a-z]*:[A-Za-z0-9._:%-]*' | head -1)
 [ -n "$LEAD_DID" ] || fail "whoami printed no DID"
 echo "lead $LEAD_DID"
+LEAD_KEY=$(mldsa lead "$LEAD_DID")
+[ "$LEAD_KEY" != "$LEAD_DID=" ] || fail "whoami --mldsa-key printed no key"
 
 step "sign and verify"
 INTENT='{"action":"pay_invoice","target":"payments","resource":"vendors/acme"}'
@@ -52,7 +59,7 @@ if lead verify tampered.json; then fail "a tampered credential verified"; fi
 verifier() { VOUCH_DIR="$WORK/verifier" $VOUCH "$@"; }
 step "another machine refuses an unnamed did:key until it is trusted"
 if verifier verify cred.json > unnamed.log 2>&1; then fail "an unnamed did:key verified"; fi
-verifier trust "$LEAD_DID" > trust.log 2>&1 || { cat trust.log; fail "vouch trust"; }
+verifier trust "$LEAD_DID" --mldsa-key "$LEAD_KEY" > trust.log 2>&1 || { cat trust.log; fail "vouch trust"; }
 verifier verify cred.json || fail "the credential did not verify once its signer was trusted"
 if verifier verify tampered.json; then fail "a tampered credential verified on the other machine"; fi
 
@@ -74,6 +81,7 @@ step "delegate to a second identity"
 helper init --yes > helper-init.log 2>&1 || { cat helper-init.log; fail "second vouch init"; }
 HELPER_DID=$(helper whoami 2>/dev/null | grep -o 'did:[a-z]*:[A-Za-z0-9._:%-]*' | head -1)
 [ -n "$HELPER_DID" ] && [ "$HELPER_DID" != "$LEAD_DID" ] || fail "no second identity"
+HELPER_KEY=$(mldsa helper "$HELPER_DID")
 lead delegate --to "$HELPER_DID" --action pay_invoice --resource vendors/acme \
   --target payments --valid-for 10m --out grant.json || fail "vouch delegate"
 
@@ -82,7 +90,7 @@ helper sign --json "$INTENT" --parent grant.json > hcred.json || fail "signing u
 if helper verify hcred.json > untrusted.log 2>&1; then
   fail "a chain from an untrusted root verified"
 fi
-helper verify hcred.json --trust "$LEAD_DID" || fail "the chain did not verify with its root trusted"
+helper verify hcred.json --trust "$LEAD_DID" --mldsa-key "$LEAD_KEY" --mldsa-key "$HELPER_KEY" || fail "the chain did not verify with its root trusted"
 
 step "out-of-grant requests are refused"
 if helper sign --json '{"action":"close_account","target":"payments","resource":"vendors/acme"}' \
@@ -93,6 +101,8 @@ if helper sign --json '{"action":"pay_invoice","target":"payments","resource":"v
 step "one setting signs under the grant, and one command stops the agent"
 mkdir server
 (cd server && $VOUCH policy init --root "$LEAD_DID" --target payments) > policy.log 2>&1 || { cat policy.log; fail "vouch policy init"; }
+$VOUCH trust "$LEAD_DID" --policy server/vouch-policy.json --mldsa-key "$LEAD_KEY" --mldsa-key "$HELPER_KEY" --yes \
+  > pins.log 2>&1 || { cat pins.log; fail "vouch trust --policy"; }
 VOUCH_GRANT=grant.json helper sign --json "$INTENT" > gcred.json || fail "signing with VOUCH_GRANT"
 $VOUCH verify --policy server/vouch-policy.json gcred.json || fail "the server's policy did not accept the call"
 (cd server && $VOUCH revoke "$HELPER_DID") > revoke.log 2>&1 || { cat revoke.log; fail "vouch revoke"; }
@@ -127,7 +137,10 @@ json.dump(c, open("sidecar-only.json", "w"))
 PY
   # The sidecar runs with a key of its own, so the verifier names it.
   SIDECAR_DID=$(jsonget sidecar-only.json '["issuer"]')
-  lead verify sidecar-only.json --trust "$SIDECAR_DID" || fail "the sidecar's credential did not verify"
+  curl -fsS "http://127.0.0.1:$PORT/.well-known/did.json" > sidecar-did.json || fail "the sidecar gave no DID document"
+  SIDECAR_KEY=$($PY -c 'import json; print(next(m["publicKeyMultibase"] for m in json.load(open("sidecar-did.json"))["verificationMethod"] if m["publicKeyMultibase"].startswith("u")))' | tr -d '\r')
+  [ -n "$SIDECAR_KEY" ] || fail "the sidecar's DID document holds no ML-DSA key"
+  lead verify sidecar-only.json --trust "$SIDECAR_DID" --mldsa-key "$SIDECAR_DID=$SIDECAR_KEY" || fail "the sidecar's credential did not verify"
   if lead verify sidecar-only.json > unpinned.log 2>&1; then
     fail "a credential from a did:key nobody named verified"
   fi
