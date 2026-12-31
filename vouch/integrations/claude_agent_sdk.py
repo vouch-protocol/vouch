@@ -50,9 +50,12 @@ core package carries no extra dependency; install
 from __future__ import annotations
 
 import dataclasses
-from typing import Any, Callable, Dict, List, Optional, Sequence
+import functools
+from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional, Sequence
 
+from vouch._wrapped import Original, settings_of, signed_copy
 from vouch.autosign import AmountField, IntentField, OnSigned, mark_signed, to_wrap
+from vouch.guard._resource import what_it_takes
 from vouch.integrations._toolsign import (
     ActionField,
     CallSigner,
@@ -60,6 +63,9 @@ from vouch.integrations._toolsign import (
     refusal_text,
 )
 from vouch.signer import ParentCredential, Signer
+
+if TYPE_CHECKING:
+    from vouch.guard import Guard
 
 __all__ = [
     "sign_tools",
@@ -97,20 +103,23 @@ def sign_tools(
     valid_seconds: Optional[int] = None,
     on_signed: Optional[OnSigned] = None,
     on_refused: str = "answer",
-    post_quantum: bool = True,
+    post_quantum: Optional[bool] = None,
+    guard: Optional[Guard] = None,
 ) -> List[Any]:
     """Sign the tools you pass to ``create_sdk_mcp_server``.
 
     Each ``SdkMcpTool`` (made with ``@tool``) is copied with a handler that
-    signs the call before the tool's own handler runs; the tool you passed
-    stays as it is. A refused call answers Claude with
+    signs the call before the tool's own handler runs. The tool you passed is
+    signed too, for the first agent; signed for a second agent, it refuses to
+    run. A refused call answers Claude with
     ``{"content": [{"type": "text", "text": <refusal>}], "is_error": True}``.
     Anything else raises ``TypeError``, so a tool is never passed through
     unsigned.
 
     The options are those of :class:`vouch.integrations._toolsign.CallSigner`:
-    each call carries both proofs, Ed25519 and ML-DSA, and
-    ``post_quantum=False`` signs with the Ed25519 key alone.
+    each call carries both proofs, Ed25519 and ML-DSA (a helper's calls under
+    its job card, the Ed25519 proof alone), and ``post_quantum=False`` signs with the Ed25519 key
+    alone.
 
     Raises:
         TypeError: an entry is not an ``SdkMcpTool``.
@@ -127,6 +136,7 @@ def sign_tools(
         on_signed=on_signed,
         on_refused=on_refused,
         post_quantum=post_quantum,
+        guard=guard,
     )
     out: List[Any] = []
     for t in tools:
@@ -135,26 +145,45 @@ def sign_tools(
                 f"vouch sign_tools() cannot sign a {type(t).__name__}: pass the tools made "
                 "with claude_agent_sdk.tool, and sign other tools with signing_hook"
             )
-        handler = to_wrap(t.handler, signing.given_settings)
-        if handler is None:
-            out.append(t)  # signed already, and nothing new to sign it with
-            continue
-        handler = _signed_handler(t.name, handler, signing.over(t.handler))
-        out.append(dataclasses.replace(t, handler=handler))
+        sign = functools.partial(_sign_tool, signing=signing)
+        out.append(signed_copy(t, lambda tool: [tool.handler], signing.given_settings, sign))
     return out
 
 
+def _sign_tool(tool: Any, original: Optional[Original], options: bool, signing: CallSigner) -> None:
+    """Sign an ``SdkMcpTool`` where it is."""
+    marked = settings_of(tool.handler).get("original") is not None
+    handler = to_wrap(tool.handler, marked or signing.given_settings)
+    if handler is not None:
+        signing = signing.for_original(original).over(tool.handler)
+        takes = what_it_takes(_json_schema(tool.input_schema))
+        tool.handler = _signed_handler(tool.name, handler, signing, takes)
+
+
+def _json_schema(given: Any) -> Any:
+    """What ``@tool`` was given as the tool's arguments, as a JSON Schema: it
+    takes one, a dict of names and types, or a ``TypedDict``."""
+    if hasattr(given, "__total__"):
+        given = given.__annotations__
+    if not isinstance(given, dict) or (
+        isinstance(given.get("type"), str) and "properties" in given
+    ):
+        return given
+    return {"properties": given}
+
+
 def _signed_handler(
-    name: str, handler: Callable[[Any], Any], signing: CallSigner
+    name: str, handler: Callable[[Any], Any], signing: CallSigner, takes: Dict[str, Any]
 ) -> Callable[[Any], Any]:
     async def signed_handler(args: Any) -> Dict[str, Any]:
         try:
-            await signing.asign(name, args if isinstance(args, dict) else {})
+            check = await signing.acheck(name, lambda: args, takes)
         except SigningRefusedError as e:
             # The tool does not run: Claude gets the refusal as an error result.
             text = signing.refused(e)
             return {"content": [{"type": "text", "text": text}], "is_error": True}
-        return await handler(args)
+        with check.counted():
+            return await handler(args)
 
     mark_signed(signed_handler, handler, settings=signing.settings(name))
     return signed_handler
@@ -171,7 +200,8 @@ def signing_hook(
     valid_seconds: Optional[int] = None,
     on_signed: Optional[OnSigned] = None,
     on_refused: str = "answer",
-    post_quantum: bool = True,
+    post_quantum: Optional[bool] = None,
+    guard: Optional[Guard] = None,
 ) -> Callable[..., Any]:
     """A ``PreToolUse`` hook callback that signs every tool call.
 
@@ -223,6 +253,7 @@ def signing_hook(
         on_signed=on_signed,
         on_refused=on_refused,
         post_quantum=post_quantum,
+        guard=guard,
     )
 
     async def vouch_signing(input_data: Any, tool_use_id: Any, context: Any) -> Dict[str, Any]:
@@ -242,7 +273,10 @@ def signing_hook(
                 raise SigningRefusedError(
                     f"{tool_name} was not run: its input is not an object, so it cannot be signed"
                 )
-            await signing.asign(tool_name, tool_input)
+            # Claude Code holds a call of its own tools to their arguments. What
+            # another server's tool takes is not known here.
+            theirs = what_it_takes(None) if tool_name.startswith("mcp__") else {}
+            await signing.acheck(tool_name, lambda: tool_input, theirs)
         except Exception as e:  # noqa: BLE001 - a hook that raises lets the tool run
             refusal = (
                 e

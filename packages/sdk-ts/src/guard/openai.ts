@@ -163,6 +163,7 @@ export async function checkToolCall(
     transport: 'openai',
     logArgs: argsDigest(args),
     resourceError: error,
+    arguments: args,
     amount: callSpend(args, amount),
   });
 }

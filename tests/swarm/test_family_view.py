@@ -15,7 +15,7 @@ import time
 import urllib.error
 import urllib.request
 from pathlib import Path
-from typing import Any, Dict, List, Tuple
+from typing import Any, Callable, Dict, List, Tuple
 
 import pytest
 
@@ -68,8 +68,9 @@ def _family(swarm: Swarm) -> Dict[str, Any]:
         return family_as(_owner_store(swarm), swarm.owner, swarm.card)
 
 
-def _story(swarm: Swarm) -> Dict[str, int]:
-    """Ram's story, up to the stop. Returns what ran."""
+def _story(swarm: Swarm, before_the_wait: Callable[[], None] = lambda: None) -> Dict[str, int]:
+    """Ram's story, up to the stop. Returns what ran. ``before_the_wait``
+    runs before the clock moves on two minutes."""
     swarm.make_helpers(20)
     lead, helpers = swarm.agents[0], swarm.agents[1:]
     quiet = helpers[-1]
@@ -97,6 +98,7 @@ def _story(swarm: Swarm) -> Dict[str, int]:
         ran["emails"] += bool(decision.allowed)
         ran["email_refused"] += decision.code == "job_full"
     # The quiet helper says nothing for 2 minutes while the rest go on.
+    before_the_wait()
     swarm.clock.advance(120)
     for n, agent in enumerate(swarm.agents):
         if agent is not quiet:
@@ -364,7 +366,17 @@ def _follow_the_story(swarm: Swarm, follow: Any, got: List[Any], done: threading
             break
         time.sleep(0.05)
     assert got and got[0][1] == "snapshot"
-    ran = _story(swarm)
+
+    def caught_up() -> None:
+        # A change read after it ran out is refused, so the reader must have
+        # every change so far before the clock moves on.
+        last = _family(swarm)["seq"]
+        until = time.monotonic() + 60
+        while got[-1][0] < last and reader.is_alive() and time.monotonic() < until:
+            time.sleep(0.05)
+        assert got[-1][0] >= last, "the reader fell behind the stream"
+
+    ran = _story(swarm, caught_up)
     time.sleep(1.5)  # a sweep sees the quiet helper
     swarm.owner_stop()
     assert done.wait(20), "the stream never sent the stop"

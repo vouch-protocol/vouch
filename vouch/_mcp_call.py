@@ -52,6 +52,7 @@ from vouch._mcp_sign import (
     NotSent,
     _published,
     check_strictly,
+    granted_target,
     read_listing,
 )
 
@@ -70,7 +71,7 @@ async def call_tool(
     target: Optional[str] = None,
     parent_credential: Any = None,
     more: Optional[Mapping[str, Any]] = None,
-    post_quantum: bool = True,
+    post_quantum: Optional[bool] = None,
 ) -> Any:
     """Sign one call to ``tool`` for exactly what the server publishes, and send it.
 
@@ -83,10 +84,12 @@ async def call_tool(
       target: the target the server checks calls against. Default: the one
         the agent's grant is for.
       parent_credential: the grant (or grant chain) to sign under. Default:
-        the one ``VOUCH_GRANT`` names, when there is one.
+        the one the agent holds, else the one ``VOUCH_GRANT`` names, when
+        there is one.
       more: more arguments, given by name.
-      post_quantum: sign with both proofs, Ed25519 and ML-DSA (the default).
-        False signs with the Ed25519 key alone.
+      post_quantum: True signs with both proofs, Ed25519 and ML-DSA. False
+        signs with the Ed25519 key alone. Default: both proofs, or Ed25519
+        alone under a job card.
 
     Returns:
       What ``session.call_tool`` returns. A refusal by the server comes back
@@ -99,7 +102,6 @@ async def call_tool(
     from vouch.autosign import (
         SigningRefusedError,
         _current_credential,
-        _parent_intent,
         signing_grant,
     )
 
@@ -113,24 +115,16 @@ async def call_tool(
 
     not_sent = f"{tool} was not sent"
     signing = CallSigning(
-        signer=agent.signer,
+        signer=agent,
         parent=parent_credential,
         valid_seconds=VALID_SECONDS,
         strict=True,
         post_quantum=post_quantum,
     )
     try:
-        grant = signing_grant(tool, agent.signer, parent_credential, "was not sent")
+        grant = signing_grant(tool, agent, parent_credential, "was not sent", target=target)
         if target is None:
-            granted = _parent_intent(grant.parent).get("target")
-            if not isinstance(granted, str) or not granted or "*" in granted:
-                raise NotSent(
-                    f"{not_sent}: say which server this is, with target= (the name its policy "
-                    "checks calls against, by default the server's own name). It is never read "
-                    "from the server, so that a credential for one server cannot be used at "
-                    "another"
-                )
-            target = granted
+            target = granted_target(tool, grant.parent)
         sent = _as_sent(given, not_sent)
         low, client = _sides(session, not_sent)
         listed = await read_listing(session, low, tool, not_sent)

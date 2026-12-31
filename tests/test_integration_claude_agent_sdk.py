@@ -106,16 +106,16 @@ async def test_signed_call_is_accepted_and_a_tampered_one_refused():
     assert not check(trusting(agent, "calendar"), tampered(seen[0]), "calendar").allowed
 
 
-async def test_the_original_tool_stays_unsigned_and_resigning_signs_once():
+async def test_the_original_tool_is_signed_too_and_resigning_signs_once():
     agent = party()
     ran, seen = [], []
     original = calendar(ran)
     [once] = sign_tools([original], signer=agent, on_signed=seen.append)
     [twice] = sign_tools([once], signer=agent, on_signed=seen.append)
     await original.handler({"user": "alice", "day": "mon"})
-    assert seen == []
-    await twice.handler({"user": "alice", "day": "tue"})
     assert len(seen) == 1
+    await twice.handler({"user": "alice", "day": "tue"})
+    assert len(seen) == 2
 
 
 # delegation ---------------------------------------------------------------
@@ -293,7 +293,7 @@ async def test_hook_denies_on_any_unexpected_error(monkeypatch):
     def broken(self, tool_name, arguments):
         raise RuntimeError("keystore exploded")
 
-    monkeypatch.setattr(toolsign.CallSigner, "sign", broken)
+    monkeypatch.setattr(toolsign.CallSigner, "signed", broken)
     hook = signing_hook(signer=party())
     reason = _denied(await hook(pre_tool_use("Bash", {"command": "ls"}), "t1", None))
     assert "keystore exploded" in reason
