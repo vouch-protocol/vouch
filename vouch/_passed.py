@@ -8,7 +8,10 @@ signed, checked and counted for itself. Counting a call twice is safe, and a
 call that nobody counted is not.
 
 The arguments are kept as they were when the call was signed, so changing a
-list afterwards makes it another call.
+list afterwards makes it another call. A value that the program fills in by
+itself (a ``default_factory``, or a validator that makes a new one) was in no
+arguments, so it may be another one, whoever changed it: reading the arguments
+again cannot tell a clock or a counter from a value the program's own code set.
 """
 
 import copy
@@ -46,7 +49,8 @@ class _Kept(NamedTuple):
     plain: bool
 
 
-def _text(value: Any) -> Optional[str]:
+def text_of(value: Any) -> Optional[str]:
+    """The JSON text of ``value``, the same for equal values. None: it has none."""
     from vouch.guard._resource import args_text, json_ready
 
     try:
@@ -66,7 +70,7 @@ def _is_plain(value: Any) -> bool:
 
 
 def _keep(value: Any) -> _Kept:
-    text = _text(value)
+    text = text_of(value)
     if text is None or _is_plain(value):
         return _Kept(text, value, text is not None)
     try:

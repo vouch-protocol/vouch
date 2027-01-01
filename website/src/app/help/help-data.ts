@@ -1849,7 +1849,7 @@ The only setup is your own pin, with both keys, as shown above. A guard then tak
 
 If the guard pins an agent's own ML-DSA key, that agent passes \`post_quantum=True\` to \`sign_call\`. A pinned key always needs its signature.
 
-From 5.1.0 (TypeScript SDK 6.1.0), a lead's tools, \`call\` and \`delegate\` sign with both keys. When the guard does not know the lead's ML-DSA key, it checks the lead's Ed25519 signature, and the log and the answer (\`one_signature\`, \`oneSignature\` in TypeScript) name the lead. Pin the lead's ML-DSA key too, and both are checked. The card limits what those calls can do, and the card itself has both signatures.
+From 5.1.0 (TypeScript SDK 6.1.0), a lead's tools, \`call\` and \`delegate\` sign with both keys. When any agent under the card, a lead or a helper, signs with both and the guard does not know its ML-DSA key, the guard checks its Ed25519 signature, and the log and the answer (\`one_signature\`, \`oneSignature\` in TypeScript) name that agent. Pin its ML-DSA key too, and both are checked. The card limits what those calls can do, and the card itself has both signatures.
 
 A call can also fail because the policy has no ML-DSA key for a \`did:key\` it trusts. The guard's log line then says so and shows the \`trust.keys\` entry to add. The caller is not told.
 

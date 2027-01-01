@@ -5432,10 +5432,11 @@
     {
       "id": "changelog-own-invoke-without-a-signed-call",
       "source": "CHANGELOG.md",
-      "text": "If a class has an `invoke` or `run` of its own that answers without a signed call, or after its call was refused, the log says so.",
+      "text": "If a class has an `invoke` or `run` of its own that answers without a signed call, or keeps a refused call to itself, the log says so.",
       "tests": [
         "tests/test_job_card_tool_shapes.py::test_an_entry_of_your_own_may_come_to_the_signed_run_in_any_way",
-        "tests/test_job_card_tool_shapes.py::test_work_done_after_the_guard_refused_is_held_back"
+        "tests/test_job_card_tool_shapes.py::test_work_done_after_the_guard_refused_is_held_back",
+        "tests/test_job_card_tool_shapes.py::test_a_smaller_payment_after_a_refused_one_is_the_answer"
       ],
       "languages": [
         "python"
@@ -7552,6 +7553,20 @@
       "languages": [
         "python",
         "typescript"
+      ]
+    },
+    {
+      "id": "changelog-each-run-of-a-tool-keeps-its-own-answer",
+      "source": "CHANGELOG.md",
+      "text": "So when two calls of one tool run at the same time, in AutoGen too, an allowed one never lets out the answer of a refused one.",
+      "tests": [
+        "tests/test_job_card_concurrent_calls.py::test_a_refused_call_stays_held_back_beside_an_allowed_one_in_gather",
+        "tests/test_job_card_concurrent_calls.py::test_a_refused_call_stays_held_back_beside_an_allowed_one_in_threads",
+        "tests/test_job_card_concurrent_calls.py::test_calls_noted_while_a_tool_call_reads_them_are_no_error_of_ours",
+        "tests/test_job_card_tool_shapes.py::test_an_autogen_run_that_goes_on_to_another_tool_gives_its_answer"
+      ],
+      "languages": [
+        "python"
       ]
     },
     {

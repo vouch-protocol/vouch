@@ -725,12 +725,13 @@ def run_signed(
     prepare: Callable[[], Ready],
     refused: Optional[Callable[[SigningRefusedError], Any]] = None,
     by: Any = None,
+    named: Optional[Callable[[], Mapping[str, Any]]] = None,
 ) -> Any:
     """One call of a tool, in the order every wrapper keeps: ``prepare`` signs
     it, the guard given allows it, its arguments are still the signed ones,
     and only then the tool runs. ``refused`` gives the answer to a refused
-    call; without it the refusal is raised. ``by`` is the signing wrapper, for
-    :func:`vouch._wrapped.note`.
+    call; without it the refusal is raised. ``by`` is the signing wrapper and
+    ``named`` gives the call's arguments, for :func:`vouch._wrapped.note`.
 
     Raises:
       SigningRefusedError: the call must not run.
@@ -740,11 +741,11 @@ def run_signed(
         if check is not None:
             check.run()
     except SigningRefusedError as e:
-        _wrapped.note(by, e)
+        _wrapped.note(by, e, named)
         if refused is None:
             raise
         return refused(e)
-    _wrapped.note(by)
+    _wrapped.note(by, None, named)
     with _wrapped.nothing_handed(), contextlib.nullcontext() if check is None else check.counted():
         return tool()
 
@@ -753,6 +754,7 @@ async def arun_signed(
     prepare: Callable[[], Ready],
     refused: Optional[Callable[[SigningRefusedError], Any]] = None,
     by: Any = None,
+    named: Optional[Callable[[], Mapping[str, Any]]] = None,
 ) -> Any:
     """:func:`run_signed` for a tool that is awaited."""
     try:
@@ -760,11 +762,11 @@ async def arun_signed(
         if check is not None:
             await check.arun()
     except SigningRefusedError as e:
-        _wrapped.note(by, e)
+        _wrapped.note(by, e, named)
         if refused is None:
             raise
         return refused(e)
-    _wrapped.note(by)
+    _wrapped.note(by, None, named)
     with _wrapped.nothing_handed(), contextlib.nullcontext() if check is None else check.counted():
         return await tool()
 
@@ -2270,7 +2272,7 @@ def with_earlier(
     for another agent is the guard given for that agent the only one: not in
     what goes ``around`` the tool and runs it."""
     out = {**earlier, **{name: v for name, v in given.items() if has_options(v)}}
-    anew = earlier.get("original") is not None and _wrapped.other_agent(earlier, given)
+    anew = earlier.get("original") is not None and _wrapped.known_other_agent(earlier, given)
     if around or not anew:
         out["guard"] = _wrapped.all_guards(earlier.get("guard"), given.get("guard"))
     return out
@@ -2492,14 +2494,18 @@ def sign_function(
             await _person.offer_identity_soon(
                 resolved_action, signer, settings.get("parent_credential"), wrapper
             )
-            return await arun_signed(lambda: sign_call(args, kwargs), by=wrapper)
+            return await arun_signed(
+                lambda: sign_call(args, kwargs), None, wrapper, lambda: own_arguments(args, kwargs)
+            )
 
         wrapper: Callable = async_wrapper
     else:
 
         @functools.wraps(func)
         def sync_wrapper(*args, **kwargs):
-            return run_signed(lambda: sign_call(args, kwargs), by=wrapper)
+            return run_signed(
+                lambda: sign_call(args, kwargs), None, wrapper, lambda: own_arguments(args, kwargs)
+            )
 
         wrapper = sync_wrapper
 
